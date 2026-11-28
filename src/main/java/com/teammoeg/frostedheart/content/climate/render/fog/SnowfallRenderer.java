@@ -283,7 +283,8 @@ public final class SnowfallRenderer {
     private static void renderPass(ClientLevel level, PoseStack poseStack, Matrix4f projectionMatrix, Camera camera,
             int translucentDepthTexture, boolean runUpdate, SkyDrawTimer activeDrawTimer) {
         double boxSide = 2.0 * SkySetting.SNOW_NEAR_RADIUS.get();
-        double flakeSize = SkySetting.SNOW_FLAKE_SIZE.get();
+        WeatherLaw law = ClimateWeather.law();
+        double flakeSize = SkySetting.SNOW_FLAKE_SIZE.get() * law.flakeSizeShare();
         double flakeShare = SkySetting.SNOW_FLAKE_SHARE.get();
         double extinction = WeatherFogRenderer.eyeExtinction();
         lastAskedCount = SnowFlakes.askedCount(extinction, flakeShare, flakeSize, boxSide);
@@ -344,10 +345,9 @@ public final class SnowfallRenderer {
             if (runUpdate) {
                 FlakeShapeTexture.prepare();
                 FarHeights farHeights = ClientSnowField.farHeights();
-                WeatherConditions conditions = WeatherFogRenderer.weather();
                 WeatherWind wind = WeatherFogRenderer.wind();
                 double flakeFallSpeed = SnowFlakes.fallSpeed(SkySetting.SNOW_FALL_SPEED.get(),
-                        SkySetting.SNOW_BLIZZARD_FALL_SPEED.get(), conditions.stormIntensity());
+                        SkySetting.SNOW_BLIZZARD_FALL_SPEED.get(), law.stormIntensity()) * law.flakeFallShare();
                 double flakeWindSpeed = SnowFlakes.driftSpeed(
                         SnowFlakes.windSpeed(wind.speed(), SkySetting.SNOW_WIND_SHARE.get()), flakeFallSpeed,
                         SkySetting.SNOW_MAX_DRIFT.get());

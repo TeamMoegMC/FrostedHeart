@@ -41,6 +41,7 @@ import javax.annotation.Nullable;
 import java.lang.ref.WeakReference;
 import java.util.Locale;
 import java.util.Map;
+import java.util.StringJoiner;
 
 /**
  * Feeds the session's WeatherLaw from the client level once per frame and holds what it fed it for the client command.
@@ -114,7 +115,7 @@ public final class ClimateWeather {
         updatedPartialTick = partialTick;
         surfaceTemperature = findSurfaceTemperature(level);
         LAW.update(stepSeconds, level.getRainLevel(partialTick), level.getThunderLevel(partialTick),
-                surfaceTemperature, ClientClimateData.getWind(),
+                CalculatedSkyScreenshots.isWeatherHeld(), surfaceTemperature, ClientClimateData.getWind(),
                 SkySetting.FOG_SNOW_VISIBILITY.get(), SkySetting.FOG_BLIZZARD_VISIBILITY.get(),
                 SkySetting.FOG_HEIGHT_SCALE.get(), SkySetting.FOG_SNOW_DECAY_LENGTH.get(),
                 SkySetting.FOG_BLIZZARD_DECAY_LENGTH.get(), SkySetting.FOG_WIND_SCALE.get(),
@@ -159,9 +160,13 @@ public final class ClimateWeather {
     }
 
     /**
-     * Holds the wind level of the law, or lets it go for NaN.
+     * Holds the wind level of the law, or lets it go for NaN. A change also sets the fog's wind speed to its new target
+     * at once.
      */
     public static void pinWindLevel(double level) {
+        if (Double.compare(level, LAW.pinnedWindLevel()) != 0) {
+            WeatherFogRenderer.wind().snapSpeed();
+        }
         LAW.pinWindLevel(level);
     }
 
@@ -184,6 +189,9 @@ public final class ClimateWeather {
                         dimensionTemperature, biomeTemperature, WeatherLaw.physicalTemperature(LAW.temperature())),
                 String.format(Locale.ROOT, "Wind level %.1f toward %d from the climate, fog wind %.2f blocks/s",
                         LAW.windLevel(), ClientClimateData.getWind(), LAW.windSpeed()),
+                String.format(Locale.ROOT, "Crystals %s; flake size x%.3f, fall x%.3f; cold enough to snow %s",
+                        describeCrystals(), LAW.flakeSizeShare(), LAW.flakeFallShare(),
+                        LAW.isColdEnoughToSnow() ? "yes" : "no"),
                 String.format(Locale.ROOT, "Sky rain %.3f, thunder %.3f; fog snowfall %.3f, storm %.3f, "
                                 + "extinction %.4f per block",
                         LAW.skyRainLevel(), LAW.skyThunderLevel(), LAW.snowfallIntensity(), LAW.stormIntensity(),
@@ -193,6 +201,15 @@ public final class ClimateWeather {
                         pinnedWeather == null ? "off" : pinnedWeather.name().toLowerCase(Locale.ROOT),
                         CalculatedSkyScreenshots.isWeatherHeld() ? "yes" : "no")
         };
+    }
+
+    private static String describeCrystals() {
+        StringJoiner crystals = new StringJoiner(", ");
+        for (FlakeShapeSet.ShapeCategory type : FlakeShapeSet.ShapeCategory.values()) {
+            crystals.add(String.format(Locale.ROOT, "%s %.2f", type.name().toLowerCase(Locale.ROOT),
+                    LAW.crystalWeight(type)));
+        }
+        return crystals.toString();
     }
 
     private static String describePin(double value, String format) {

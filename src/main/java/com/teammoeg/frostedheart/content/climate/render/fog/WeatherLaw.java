@@ -27,7 +27,9 @@ import javax.annotation.Nullable;
  * The weather the client draws, made from the climate the client knows: the rain and thunder levels, the air
  * temperature at the surface, and the wind level.
  * It gives the sky its rain and thunder levels and gives the fog renderers their WeatherConditions, which the falling
- * snow fog of ClientMockWeather works out. Pins replace an input for testing.
+ * snow fog of ClientMockWeather works out. From the smoothed temperature and wind level it keeps the crystal mix of
+ * SnowCrystalMix, which scales the drawn size and the fall speed of the flakes, and whether it is cold enough for the
+ * fog and its flakes to draw. Pins replace an input for testing.
  * It is a plain class that takes its inputs from the caller, so a dedicated server can load it. One instance lives for
  * the session and is updated every frame without allocating.
  */
@@ -50,6 +52,20 @@ public final class WeatherLaw implements WeatherConditions {
      */
     public static final double COLD_GAME_CELSIUS = -80.0;
     public static final double COLD_PHYSICAL_CELSIUS = -45.0;
+    /**
+     * The smoothed temperature in degrees Celsius above which the falling snow does not draw, unless a weather is
+     * pinned or held while the temperature is not pinned.
+     */
+    public static final double MELTING_CELSIUS = 0.0;
+    /**
+     * The range of temperatures in degrees Celsius that the client command and the screenshot harness pin.
+     */
+    public static final double LOWEST_PINNED_CELSIUS = -100.0;
+    public static final double HIGHEST_PINNED_CELSIUS = 50.0;
+    /**
+     * The highest wind level that the client command and the screenshot harness pin, which is the climate's highest.
+     */
+    public static final double HIGHEST_PINNED_WIND_LEVEL = 100.0;
 
     /**
      * A weather that a pin holds in place of the client's rain and thunder levels.
@@ -84,16 +100,24 @@ public final class WeatherLaw implements WeatherConditions {
     }
 
     private final ClientMockWeather snowfallFog = new ClientMockWeather();
+    private final double[] crystalWeights = new double[SnowCrystalMix.TYPE_COUNT];
     private double temperature = Double.NaN;
     private double windLevel = Double.NaN;
     private boolean snapTemperature = true;
     private boolean snapWind = true;
     private float skyRainLevel;
     private float skyThunderLevel;
+    private double flakeSizeShare = 1.0;
+    private double flakeFallShare = 1.0;
+    private boolean coldEnoughToSnow = true;
     private double pinnedTemperature = Double.NaN;
     private double pinnedWindLevel = Double.NaN;
     @Nullable
     private PinnedWeather pinnedWeather;
+
+    public WeatherLaw() {
+        SnowCrystalMix.weigh(Double.NaN, Double.NaN, crystalWeights);
+    }
 
     /**
      * Takes the weather of this frame.
@@ -101,6 +125,7 @@ public final class WeatherLaw implements WeatherConditions {
      * @param rainLevel the client's rain level, as Level.getRainLevel gives it
      * @param thunderLevel the client's thunder level, as Level.getThunderLevel gives it, already multiplied by the rain
      *        level
+     * @param weatherHeld whether the rain and thunder levels are held for testing, as the screenshot harness does
      * @param surfaceTemperature the air temperature in degrees Celsius at the surface of the camera's column, where NaN
      *        keeps the smoothed temperature
      * @param windLevel the wind level of the climate, from 0 to 100, where NaN keeps the smoothed wind level
@@ -114,9 +139,9 @@ public final class WeatherLaw implements WeatherConditions {
      * @param snowStructureShare the share of the fog of plain snowfall that sits in the structures
      * @param blizzardStructureShare the share of the fog of a full blizzard that sits in the structures
      */
-    public void update(double stepSeconds, float rainLevel, float thunderLevel, double surfaceTemperature,
-            double windLevel, double snowVisibility, double blizzardVisibility, double heightScale,
-            double snowDecayLength, double blizzardDecayLength, double windScale, double dayTicks,
+    public void update(double stepSeconds, float rainLevel, float thunderLevel, boolean weatherHeld,
+            double surfaceTemperature, double windLevel, double snowVisibility, double blizzardVisibility,
+            double heightScale, double snowDecayLength, double blizzardDecayLength, double windScale, double dayTicks,
             double snowStructureShare, double blizzardStructureShare) {
         double temperatureTarget = Double.isNaN(pinnedTemperature) ? surfaceTemperature : pinnedTemperature;
         double windTarget = Double.isNaN(pinnedWindLevel) ? windLevel : pinnedWindLevel;
@@ -129,6 +154,12 @@ public final class WeatherLaw implements WeatherConditions {
             this.windLevel = smooth(this.windLevel, windTarget, stepSeconds, WIND_TIME_CONSTANT_SECONDS, snapWind);
             snapWind = false;
         }
+        SnowCrystalMix.weigh(temperature, this.windLevel, crystalWeights);
+        flakeSizeShare = SnowCrystalMix.sizeShare(crystalWeights);
+        flakeFallShare = SnowCrystalMix.fallShare(crystalWeights);
+        // A weather held or pinned for testing snows wherever the camera is, unless the temperature is pinned too:
+        boolean weatherForced = weatherHeld || pinnedWeather != null;
+        coldEnoughToSnow = !(temperature > MELTING_CELSIUS) || (weatherForced && Double.isNaN(pinnedTemperature));
         float fogRainLevel;
         float fogThunderLevel;
         if (pinnedWeather == null) {
@@ -235,6 +266,35 @@ public final class WeatherLaw implements WeatherConditions {
      */
     public double windLevel() {
         return windLevel;
+    }
+
+    /**
+     * The share of a crystal type in the falling snow, from the smoothed temperature and wind level.
+     */
+    public double crystalWeight(FlakeShapeSet.ShapeCategory type) {
+        return crystalWeights[type.ordinal()];
+    }
+
+    /**
+     * What the drawn width of the flakes is multiplied by, 1 for the snow the flake settings were tuned in.
+     */
+    public double flakeSizeShare() {
+        return flakeSizeShare;
+    }
+
+    /**
+     * What the fall speed of the flakes is multiplied by, 1 for the snow the flake settings were tuned in.
+     */
+    public double flakeFallShare() {
+        return flakeFallShare;
+    }
+
+    /**
+     * Whether it is cold enough for the weather fog and its flakes to draw, which is true until an update gives a
+     * temperature.
+     */
+    public boolean isColdEnoughToSnow() {
+        return coldEnoughToSnow;
     }
 
     @Override

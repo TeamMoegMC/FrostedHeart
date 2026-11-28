@@ -133,13 +133,15 @@ public enum SkySetting {
             + "cover, which sets how many draw. They follow the snowfall, the storm and the height as the fog does.",
             Rebuilds.NOTHING, 0.5, 0.0, 1.0),
     SNOW_FLAKE_SIZE("snowFlakeSize", "Mean width in blocks of a round snowflake that blocks as much light as one "
-            + "flake, whose lacy shape draws wider. Larger flakes are fewer at the same share.", Rebuilds.NOTHING, 0.08,
-            0.01, 0.5),
+            + "flake, whose lacy shape draws wider. Larger flakes are fewer at the same share. This is the width at "
+            + "-30 C in light wind, and colder snow and strong wind draw finer flakes, warmer snow coarser ones.",
+            Rebuilds.NOTHING, 0.08, 0.01, 0.5),
     SNOW_FALL_SPEED("snowFallSpeed", "Median speed in blocks per second at which snowflakes fall in plain snowfall, "
-            + "give or take a third.", Rebuilds.NOTHING, 0.6, 0.05, 5.0),
+            + "give or take a third. This is the speed at -30 C in light wind, and colder snow and strong wind fall "
+            + "slower, warmer snow faster.", Rebuilds.NOTHING, 0.6, 0.05, 5.0),
     SNOW_BLIZZARD_FALL_SPEED("snowBlizzardFallSpeed", "Median speed in blocks per second at which snowflakes fall in "
-            + "a full blizzard. Plain snowfall uses snowFallSpeed and blends toward this as the storm grows.",
-            Rebuilds.NOTHING, 1.8, 0.05, 5.0),
+            + "a full blizzard at -30 C in light wind. Plain snowfall uses snowFallSpeed and blends toward this as the "
+            + "storm grows, and the temperature and the wind scale both alike.", Rebuilds.NOTHING, 1.8, 0.05, 5.0),
     SNOW_WIND_SHARE("snowWindShare", "Share of the wind speed that snowflakes and the lee map follow, while the fog "
             + "keeps the full wind.", Rebuilds.NOTHING, 0.5, 0.0, 1.0),
     SNOW_MAX_DRIFT("snowMaxDrift", "Most blocks that snowflakes drift sideways for each block they fall. They follow "

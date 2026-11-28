@@ -758,11 +758,11 @@ public final class WeatherFogRenderer {
             return;
         }
         BlockPos cameraBlock = camera.getBlockPosition();
-        if (!level.getBiome(cameraBlock).value().coldEnoughToSnow(cameraBlock)) {
+        ClimateWeather.update(level, (float) event.getPartialTick());
+        if (!ClimateWeather.law().isColdEnoughToSnow()) {
             clearFogBound();
             return;
         }
-        ClimateWeather.update(level, (float) event.getPartialTick());
         WeatherConditions conditions = weather();
         if (!(conditions.referenceExtinction() > 0.0)) {
             clearFogBound();
@@ -871,9 +871,10 @@ public final class WeatherFogRenderer {
     }
 
     /**
-     * Sets vanilla's fog color to the snow fog color while it snows in a cold biome, which is the color of a white face
-     * at full sky light. The sky shader's mix of its own sky toward this color, its horizon fade, the clouds and the
-     * culled terrain then all take the color that the fog, the terrain and the sky meet at. The color is set outright
+     * Sets vanilla's fog color to the snow fog color while it snows and the weather law finds it cold enough to snow,
+     * which is the color of a white face at full sky light. The sky shader's mix of its own sky toward this color, its
+     * horizon fade, the clouds and the culled terrain then all take the color that the fog, the terrain and the sky
+     * meet at. The color is set outright
      * rather than blended by the snowfall intensity, whose extinction already ramps, so that the sky and the fog never
      * disagree during a ramp.
      */
@@ -896,11 +897,7 @@ public final class WeatherFogRenderer {
         }
         ClimateWeather.update(level, (float) event.getPartialTick());
         double snowfallIntensity = weather().snowfallIntensity();
-        if (!(snowfallIntensity > 0.0)) {
-            return;
-        }
-        BlockPos cameraBlock = event.getCamera().getBlockPosition();
-        if (!level.getBiome(cameraBlock).value().coldEnoughToSnow(cameraBlock)) {
+        if (!(snowfallIntensity > 0.0) || !ClimateWeather.law().isColdEnoughToSnow()) {
             return;
         }
         updateSnowColor(level, (float) event.getPartialTick(), false);
@@ -922,11 +919,7 @@ public final class WeatherFogRenderer {
         if (!(conditions.referenceExtinction() > 0.0)) {
             return false;
         }
-        if (camera.getFluidInCamera() != FogType.NONE) {
-            return false;
-        }
-        BlockPos cameraBlock = camera.getBlockPosition();
-        if (!level.getBiome(cameraBlock).value().coldEnoughToSnow(cameraBlock)) {
+        if (camera.getFluidInCamera() != FogType.NONE || !ClimateWeather.law().isColdEnoughToSnow()) {
             return false;
         }
         viewProjection.set(projectionMatrix).mul(poseStack.last().pose());

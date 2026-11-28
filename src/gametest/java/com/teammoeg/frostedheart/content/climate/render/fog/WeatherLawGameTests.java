@@ -19,14 +19,19 @@
 
 package com.teammoeg.frostedheart.content.climate.render.fog;
 
+import com.teammoeg.frostedheart.content.climate.render.fog.FlakeShapeSet.ShapeCategory;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
+import java.util.Locale;
+
 /**
  * Checks the weather law: unpinned it passes the client's weathers through to the sky and the fog unchanged, its pins
- * replace them, its temperature and wind level smooth and snap as documented, and its temperature maps.
+ * replace them, its temperature and wind level smooth and snap as documented, and its temperature maps. Its crystal
+ * mix follows the table of SnowCrystalMix, the reference snow gives today's flakes exactly, and the cold gate follows
+ * the temperature and the pins.
  */
 @GameTestHolder("frostedheart_weather")
 @PrefixGameTestTemplate(false)
@@ -163,11 +168,191 @@ public final class WeatherLawGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void crystalMixFollowsTheTable(GameTestHelper helper) {
+        double[] weights = new double[SnowCrystalMix.TYPE_COUNT];
+        double[] previous = new double[SnowCrystalMix.TYPE_COUNT];
+        double[] reference = new double[SnowCrystalMix.TYPE_COUNT];
+        int boundaryCount = SnowCrystalMix.boundaryCount();
+        double halfWidth = SnowCrystalMix.BLEND_HALF_WIDTH_CELSIUS;
+        for (int row = 0; row <= boundaryCount; row++) {
+            double middle;
+            if (row == 0) {
+                middle = SnowCrystalMix.boundaryGameCelsius(0) + 10.0;
+            } else if (row == boundaryCount) {
+                middle = SnowCrystalMix.boundaryGameCelsius(boundaryCount - 1) - 10.0;
+            } else {
+                middle = 0.5 * (SnowCrystalMix.boundaryGameCelsius(row - 1) + SnowCrystalMix.boundaryGameCelsius(row));
+            }
+            SnowCrystalMix.weigh(middle, 0.0, weights);
+            assertRow(helper, "inside row " + row, weights, row);
+        }
+        for (int boundary = 0; boundary < boundaryCount; boundary++) {
+            double at = SnowCrystalMix.boundaryGameCelsius(boundary);
+            SnowCrystalMix.weigh(at + halfWidth, 0.0, weights);
+            assertRow(helper, "a half width above boundary " + boundary, weights, boundary);
+            SnowCrystalMix.weigh(at - halfWidth, 0.0, weights);
+            assertRow(helper, "a half width below boundary " + boundary, weights, boundary + 1);
+            SnowCrystalMix.weigh(at, 0.0, weights);
+            for (ShapeCategory type : ShapeCategory.values()) {
+                double halfway = 0.5 * (SnowCrystalMix.rowWeight(boundary, type)
+                        + SnowCrystalMix.rowWeight(boundary + 1, type));
+                assertClose(helper, "the " + typeName(type) + " share at boundary " + boundary,
+                        weights[type.ordinal()], halfway, VALUE_TOLERANCE);
+            }
+        }
+        assertClose(helper, "the physical temperature of the first boundary",
+                WeatherLaw.physicalTemperature(SnowCrystalMix.boundaryGameCelsius(0)), -4.0, VALUE_TOLERANCE);
+        // A step of 0.1 degrees moves a share by at most 0.1 over the blend's full width:
+        double largestStep = 0.1 / (2.0 * halfWidth) + VALUE_TOLERANCE;
+        for (double windLevel : new double[] {0.0, 60.0, 100.0}) {
+            SnowCrystalMix.weigh(10.0, windLevel, previous);
+            for (int step = 1; step <= 1100; step++) {
+                double temperature = 10.0 - 0.1 * step;
+                SnowCrystalMix.weigh(temperature, windLevel, weights);
+                String caseName = "at " + temperature + " C and wind " + windLevel;
+                assertClose(helper, "the sum of the shares " + caseName, sum(weights), 1.0, VALUE_TOLERANCE);
+                for (ShapeCategory type : ShapeCategory.values()) {
+                    double weight = weights[type.ordinal()];
+                    double change = Math.abs(weight - previous[type.ordinal()]);
+                    helper.assertTrue(weight >= 0.0 && change <= largestStep, "The " + typeName(type) + " share "
+                            + caseName + " is " + weight + " after a change of " + change);
+                }
+                System.arraycopy(weights, 0, previous, 0, weights.length);
+            }
+        }
+        assertClose(helper, "the fragments at wind 50", SnowCrystalMix.fragmentShare(50.0), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "the fragments at wind 60", SnowCrystalMix.fragmentShare(60.0), 0.25, VALUE_TOLERANCE);
+        assertClose(helper, "the fragments at wind 90", SnowCrystalMix.fragmentShare(90.0), 0.4, VALUE_TOLERANCE);
+        assertClose(helper, "the fragments in calm air", SnowCrystalMix.fragmentShare(0.0), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "the fragments of a NaN wind", SnowCrystalMix.fragmentShare(Double.NaN), 0.0,
+                VALUE_TOLERANCE);
+        SnowCrystalMix.weigh(-30.0, 0.0, reference);
+        SnowCrystalMix.weigh(-30.0, 60.0, weights);
+        for (ShapeCategory type : ShapeCategory.values()) {
+            double expected = 0.75 * reference[type.ordinal()] + (type == ShapeCategory.FRAGMENT ? 0.25 : 0.0);
+            assertClose(helper, "the " + typeName(type) + " share at wind 60", weights[type.ordinal()], expected,
+                    VALUE_TOLERANCE);
+        }
+        SnowCrystalMix.weigh(Double.NaN, Double.NaN, weights);
+        for (ShapeCategory type : ShapeCategory.values()) {
+            assertSame(helper, typeName(type) + " share", "a NaN temperature and wind", weights[type.ordinal()],
+                    reference[type.ordinal()]);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void flakeSharesFollowTheMix(GameTestHelper helper) {
+        double[] weights = new double[SnowCrystalMix.TYPE_COUNT];
+        SnowCrystalMix.weigh(SnowCrystalMix.REFERENCE_GAME_CELSIUS, 50.0, weights);
+        helper.assertTrue(SnowCrystalMix.sizeShare(weights) == 1.0 && SnowCrystalMix.fallShare(weights) == 1.0,
+                "The reference snow gives a size share of " + SnowCrystalMix.sizeShare(weights) + " and a fall share "
+                        + "of " + SnowCrystalMix.fallShare(weights) + " instead of exactly 1");
+        assertClose(helper, "the reference size", SnowCrystalMix.meanSizeMillimeters(weights), 3.0, VALUE_TOLERANCE);
+        assertClose(helper, "the reference fall speed", SnowCrystalMix.meanFallMetersPerSecond(weights), 0.54,
+                VALUE_TOLERANCE);
+        assertShares(helper, "warm clumps", -5.0, 0.0, Math.sqrt(4.0 / 3.0), 1.09 / 0.54);
+        assertShares(helper, "the coldest columns", -90.0, 0.0, Math.sqrt(0.66 / 3.0), 0.38 / 0.54);
+        assertShares(helper, "a blizzard at -40", -40.0, 90.0, Math.sqrt(2.0 / 3.0), 0.444 / 0.54);
+        assertShares(helper, "a blizzard at -50", -50.0, 90.0, Math.sqrt(0.95 / 3.0), 0.378 / 0.54);
+
+        WeatherLaw law = new WeatherLaw();
+        helper.assertTrue(law.flakeSizeShare() == 1.0 && law.flakeFallShare() == 1.0,
+                "A new law gives a size share of " + law.flakeSizeShare() + " and a fall share of "
+                        + law.flakeFallShare() + " instead of 1");
+        update(law, 0.0, FULL, 0.0F, -30.0, 50.0);
+        helper.assertTrue(law.flakeSizeShare() == 1.0 && law.flakeFallShare() == 1.0,
+                "The law in the reference snow gives a size share of " + law.flakeSizeShare() + " and a fall share "
+                        + "of " + law.flakeFallShare() + " instead of exactly 1");
+        update(law, 1.0, FULL, 0.0F, -50.0, 90.0);
+        SnowCrystalMix.weigh(law.temperature(), law.windLevel(), weights);
+        helper.assertTrue(law.temperature() > -50.0, "The law's temperature " + law.temperature()
+                + " did not smooth toward -50");
+        assertClose(helper, "the law's size share while smoothing", law.flakeSizeShare(),
+                SnowCrystalMix.sizeShare(weights), VALUE_TOLERANCE);
+        assertClose(helper, "the law's fall share while smoothing", law.flakeFallShare(),
+                SnowCrystalMix.fallShare(weights), VALUE_TOLERANCE);
+        for (ShapeCategory type : ShapeCategory.values()) {
+            assertClose(helper, "the law's " + typeName(type) + " share", law.crystalWeight(type),
+                    weights[type.ordinal()], VALUE_TOLERANCE);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void coldGateFollowsTheTemperatureAndThePins(GameTestHelper helper) {
+        WeatherLaw law = new WeatherLaw();
+        helper.assertTrue(law.isColdEnoughToSnow(), "A new law is not cold enough to snow");
+        update(law, 0.0, FULL, 0.0F, Double.NaN, 50.0);
+        helper.assertTrue(law.isColdEnoughToSnow(), "A law without a temperature is not cold enough to snow");
+        update(law, 0.0, FULL, 0.0F, -20.0, 50.0);
+        helper.assertTrue(law.isColdEnoughToSnow(), "-20 C is not cold enough to snow");
+        law.reset();
+        update(law, 0.0, FULL, 0.0F, WeatherLaw.MELTING_CELSIUS, 50.0);
+        helper.assertTrue(law.isColdEnoughToSnow(), "The melting point is not cold enough to snow");
+        law.reset();
+        update(law, 0.0, FULL, 0.0F, 5.0, 50.0);
+        helper.assertFalse(law.isColdEnoughToSnow(), "5 C is cold enough to snow");
+        update(law, 0.0, FULL, 0.0F, true, 5.0, 50.0);
+        helper.assertTrue(law.isColdEnoughToSnow(), "A held weather at 5 C does not snow");
+        law.pinWeather(WeatherLaw.PinnedWeather.SNOW);
+        update(law, 0.0, FULL, 0.0F, 5.0, 50.0);
+        helper.assertTrue(law.isColdEnoughToSnow(), "A pinned weather at 5 C does not snow");
+        law.pinTemperature(5.0);
+        update(law, 0.0, FULL, 0.0F, 5.0, 50.0);
+        helper.assertFalse(law.isColdEnoughToSnow(), "A pinned weather at a pinned 5 C snows");
+        update(law, 0.0, FULL, 0.0F, true, 5.0, 50.0);
+        helper.assertFalse(law.isColdEnoughToSnow(), "A held weather at a pinned 5 C snows");
+        law.pinWeather(null);
+        law.pinTemperature(-5.0);
+        update(law, 0.0, FULL, 0.0F, 5.0, 50.0);
+        helper.assertTrue(law.isColdEnoughToSnow(), "A pinned -5 C over a surface at 5 C does not snow");
+        law.pinTemperature(Double.NaN);
+        update(law, 1.0, FULL, 0.0F, 5.0, 50.0);
+        helper.assertFalse(law.isColdEnoughToSnow(), "The surface at 5 C snows after the pin was let go");
+        helper.succeed();
+    }
+
     private static void update(WeatherLaw law, double stepSeconds, float rainLevel, float thunderLevel,
             double surfaceTemperature, double windLevel) {
-        law.update(stepSeconds, rainLevel, thunderLevel, surfaceTemperature, windLevel, SNOW_VISIBILITY,
+        update(law, stepSeconds, rainLevel, thunderLevel, false, surfaceTemperature, windLevel);
+    }
+
+    private static void update(WeatherLaw law, double stepSeconds, float rainLevel, float thunderLevel,
+            boolean weatherHeld, double surfaceTemperature, double windLevel) {
+        law.update(stepSeconds, rainLevel, thunderLevel, weatherHeld, surfaceTemperature, windLevel, SNOW_VISIBILITY,
                 BLIZZARD_VISIBILITY, HEIGHT_SCALE, SNOW_DECAY_LENGTH, BLIZZARD_DECAY_LENGTH, WIND_SCALE, DAY_TICKS,
                 SNOW_STRUCTURE_SHARE, BLIZZARD_STRUCTURE_SHARE);
+    }
+
+    private static void assertRow(GameTestHelper helper, String caseName, double[] weights, int row) {
+        for (ShapeCategory type : ShapeCategory.values()) {
+            assertClose(helper, "the " + typeName(type) + " share " + caseName, weights[type.ordinal()],
+                    SnowCrystalMix.rowWeight(row, type), VALUE_TOLERANCE);
+        }
+    }
+
+    private static void assertShares(GameTestHelper helper, String caseName, double gameCelsius, double windLevel,
+            double expectedSizeShare, double expectedFallShare) {
+        double[] weights = new double[SnowCrystalMix.TYPE_COUNT];
+        SnowCrystalMix.weigh(gameCelsius, windLevel, weights);
+        assertClose(helper, "the size share of " + caseName, SnowCrystalMix.sizeShare(weights), expectedSizeShare,
+                VALUE_TOLERANCE);
+        assertClose(helper, "the fall share of " + caseName, SnowCrystalMix.fallShare(weights), expectedFallShare,
+                VALUE_TOLERANCE);
+    }
+
+    private static String typeName(ShapeCategory type) {
+        return type.name().toLowerCase(Locale.ROOT);
+    }
+
+    private static double sum(double[] weights) {
+        double sum = 0.0;
+        for (double weight : weights) {
+            sum += weight;
+        }
+        return sum;
     }
 
     private static void assertSameFog(GameTestHelper helper, String weatherName, WeatherConditions actual,

@@ -112,12 +112,14 @@ public final class CalculatedSkyClientCommand {
                 .then(literal("law").executes(CalculatedSkyClientCommand::law)
                         .then(literal("temperature")
                                 .then(literal("off").executes(context -> pinLawTemperature(context, Double.NaN)))
-                                .then(Commands.argument("celsius", DoubleArgumentType.doubleArg(-100.0, 50.0))
+                                .then(Commands.argument("celsius", DoubleArgumentType.doubleArg(
+                                        WeatherLaw.LOWEST_PINNED_CELSIUS, WeatherLaw.HIGHEST_PINNED_CELSIUS))
                                         .executes(context -> pinLawTemperature(context,
                                                 DoubleArgumentType.getDouble(context, "celsius")))))
                         .then(literal("wind")
                                 .then(literal("off").executes(context -> pinLawWind(context, Double.NaN)))
-                                .then(Commands.argument("level", DoubleArgumentType.doubleArg(0.0, 100.0))
+                                .then(Commands.argument("level", DoubleArgumentType.doubleArg(0.0,
+                                        WeatherLaw.HIGHEST_PINNED_WIND_LEVEL))
                                         .executes(context -> pinLawWind(context,
                                                 DoubleArgumentType.getDouble(context, "level")))))
                         .then(literal("weather").then(lawWeather("off", null))

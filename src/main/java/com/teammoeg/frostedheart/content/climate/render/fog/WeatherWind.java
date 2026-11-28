@@ -72,6 +72,13 @@ public final class WeatherWind {
     }
 
     /**
+     * Makes the next advance set the speed to its target at once, as the first advance does.
+     */
+    public void snapSpeed() {
+        advanced = false;
+    }
+
+    /**
      * The speed of the wind of the last advance, in blocks per second.
      */
     public double speed() {
