@@ -130,6 +130,23 @@ public final class SnowFlakes {
      * The longest streak of a flake that shows its full shape, in flake radii, so the shape stays readable in wind.
      */
     public static final double LONGEST_SHAPE_STREAK = 1.0;
+    /**
+     * Discrete box-side scales used when adaptive box shrinking keeps fine cold snow and blizzards dense without
+     * exceeding CAPACITY.
+     */
+    public static final double[] BOX_TIER_SCALES = {1.0, 0.7, 0.5};
+    /**
+     * Smallest box side allowed for shrunk tiers, matching twice the minimum snowNearRadius setting.
+     */
+    public static final double MINIMUM_BOX_SIDE = 16.0;
+    /**
+     * Share of CAPACITY below which an adaptive box tier steps back up to a larger box, avoiding pops near the limit.
+     */
+    public static final double BOX_TIER_GROW_SHARE = 0.75;
+    /**
+     * Share of the box side that bounds the fade band before the box faces on smaller adaptive boxes.
+     */
+    public static final double BOX_FADE_SHARE = 0.15;
     private static final double UNIT_SCALE = 1.0 / 16777216.0;
 
     private SnowFlakes() {
@@ -186,10 +203,21 @@ public final class SnowFlakes {
     }
 
     /**
-     * The horizontal speed in blocks per second at which snowflakes drift, which follows the flake wind speed in light
-     * wind and approaches maxDrift times the fall speed in strong wind, so the flakes never fall flatter than that.
-     * A maxDrift of 0 makes them fall straight.
-     * @param maxDrift the most blocks a flake drifts sideways for each block it falls
+     * The drift cap in blocks sideways per block of base fall for the current storm intensity, keeping plain snowfall
+     * at snowMaxDrift when stormIntensity is 0 and blending toward blizzardMaxDrift at stormIntensity 1.
+     */
+    public static double maxDrift(double snowMaxDrift, double blizzardMaxDrift, double stormIntensity) {
+        double snow = Double.isFinite(snowMaxDrift) && snowMaxDrift > 0.0 ? snowMaxDrift : 0.0;
+        double blizzard = Double.isFinite(blizzardMaxDrift) && blizzardMaxDrift > 0.0 ? blizzardMaxDrift : snow;
+        double storm = Double.isFinite(stormIntensity) ? clamp(stormIntensity) : 0.0;
+        return snow + (blizzard - snow) * storm;
+    }
+
+    /**
+     * The horizontal speed in blocks per second at which snowflakes drift, approaching maxDrift times fallSpeed
+     * smoothly along windSpeed / (1 + windSpeed / limit) so wind rises visibly across light and strong winds without
+     * turning ordinary snowfall horizontal. A maxDrift of 0 makes flakes fall straight.
+     * @param maxDrift the most blocks a flake drifts sideways for each block of base fall
      */
     public static double driftSpeed(double windSpeed, double fallSpeed, double maxDrift) {
         double limit = maxDrift * fallSpeed;
@@ -199,7 +227,7 @@ public final class SnowFlakes {
         if (Double.isInfinite(limit)) {
             return windSpeed;
         }
-        return limit * Math.tanh(windSpeed / limit);
+        return windSpeed / (1.0 + windSpeed / limit);
     }
 
     /**
@@ -326,6 +354,56 @@ public final class SnowFlakes {
      */
     public static double drawnCount(double extinction, double flakeShare, double flakeSize, double boxSide) {
         return Math.min(askedCount(extinction, flakeShare, flakeSize, boxSide), CAPACITY);
+    }
+
+    /**
+     * The side in blocks of the periodic box at an adaptive tier index, floored at MINIMUM_BOX_SIDE for shrunk tiers
+     * and never larger than baseBoxSide.
+     */
+    public static double boxSideForTier(double baseBoxSide, int tier) {
+        int clamped = Math.max(0, Math.min(BOX_TIER_SCALES.length - 1, tier));
+        if (clamped == 0 || !(baseBoxSide > 0.0) || !Double.isFinite(baseBoxSide)) {
+            return baseBoxSide;
+        }
+        return Math.min(baseBoxSide, Math.max(MINIMUM_BOX_SIDE, baseBoxSide * BOX_TIER_SCALES[clamped]));
+    }
+
+    /**
+     * Chooses the adaptive box tier for this frame with hysteresis: steps down to a smaller box when askedCount at the
+     * current box exceeds CAPACITY, and steps back up only when askedCount at the next larger box falls below
+     * BOX_TIER_GROW_SHARE of CAPACITY.
+     */
+    public static int chooseBoxTier(int currentTier, double extinction, double flakeShare, double flakeSize,
+            double baseBoxSide) {
+        int tier = Math.max(0, Math.min(BOX_TIER_SCALES.length - 1, currentTier));
+        while (tier + 1 < BOX_TIER_SCALES.length) {
+            double currentSide = boxSideForTier(baseBoxSide, tier);
+            double smallerSide = boxSideForTier(baseBoxSide, tier + 1);
+            if (!(smallerSide < currentSide)
+                    || !(askedCount(extinction, flakeShare, flakeSize, currentSide) > CAPACITY)) {
+                break;
+            }
+            tier++;
+        }
+        while (tier > 0) {
+            double largerSide = boxSideForTier(baseBoxSide, tier - 1);
+            if (!(askedCount(extinction, flakeShare, flakeSize, largerSide) < BOX_TIER_GROW_SHARE * CAPACITY)) {
+                break;
+            }
+            tier--;
+        }
+        return tier;
+    }
+
+    /**
+     * The fade width in blocks before the box faces, shrinking proportionally on compact adaptive boxes so flakes stay
+     * opaque across the inner core of the box.
+     */
+    public static double boxFadeWidth(double boxSide, double maxFadeWidth) {
+        if (!(boxSide > 0.0) || !Double.isFinite(boxSide) || !(maxFadeWidth > 0.0)) {
+            return 0.0;
+        }
+        return Math.min(maxFadeWidth, BOX_FADE_SHARE * boxSide);
     }
 
     /**

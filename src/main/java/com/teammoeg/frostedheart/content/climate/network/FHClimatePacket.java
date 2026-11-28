@@ -148,6 +148,7 @@ public class FHClimatePacket implements CMessage {
             ClientClimateData.climateTemperatureC = climateDeciC / 10.0F;
             ClientClimateData.lastSnowEndHour = lastSnowEndHour;
             ClientClimateData.nextSnowStartHour = nextSnowStartHour;
+            ClientClimateData.synced = true;
         });
         context.get().setPacketHandled(true);
     }

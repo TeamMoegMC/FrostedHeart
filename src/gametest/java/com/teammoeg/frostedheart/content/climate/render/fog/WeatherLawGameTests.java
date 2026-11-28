@@ -130,6 +130,15 @@ public final class WeatherLawGameTests {
         assertClose(helper, "the temperature after a NaN surface", law.temperature(), expectedTemperature,
                 VALUE_TOLERANCE);
         law.reset();
+        assertNaN(helper, "the temperature immediately after a reset", law.temperature());
+        assertNaN(helper, "the wind level immediately after a reset", law.windLevel());
+        helper.assertTrue(law.flakeSizeShare() == 1.0 && law.flakeFallShare() == 1.0 && law.isColdEnoughToSnow(),
+                "Reset did not restore default flake shares and cold gate");
+        update(law, 1.0, FULL, 0.0F, Double.NaN, Double.NaN);
+        assertNaN(helper, "the temperature after reset and NaN update", law.temperature());
+        assertNaN(helper, "the wind level after reset and NaN update", law.windLevel());
+        helper.assertTrue(law.flakeSizeShare() == 1.0 && law.flakeFallShare() == 1.0 && law.isColdEnoughToSnow(),
+                "A NaN update after reset leaked stale shares or closed the cold gate");
         update(law, 1.0, FULL, 0.0F, -40.0, 10.0);
         assertClose(helper, "the temperature after a reset", law.temperature(), -40.0, VALUE_TOLERANCE);
         assertClose(helper, "the wind level after a reset", law.windLevel(), 10.0, VALUE_TOLERANCE);
@@ -222,15 +231,18 @@ public final class WeatherLawGameTests {
             }
         }
         assertClose(helper, "the fragments at wind 50", SnowCrystalMix.fragmentShare(50.0), 0.0, VALUE_TOLERANCE);
-        assertClose(helper, "the fragments at wind 60", SnowCrystalMix.fragmentShare(60.0), 0.25, VALUE_TOLERANCE);
+        assertClose(helper, "the fragments at wind 60", SnowCrystalMix.fragmentShare(60.0), 0.1, VALUE_TOLERANCE);
+        assertClose(helper, "the fragments at wind 70", SnowCrystalMix.fragmentShare(70.0), 0.2, VALUE_TOLERANCE);
+        assertClose(helper, "the fragments at wind 80", SnowCrystalMix.fragmentShare(80.0), 0.3, VALUE_TOLERANCE);
         assertClose(helper, "the fragments at wind 90", SnowCrystalMix.fragmentShare(90.0), 0.4, VALUE_TOLERANCE);
+        assertClose(helper, "the fragments at wind 100", SnowCrystalMix.fragmentShare(100.0), 0.4, VALUE_TOLERANCE);
         assertClose(helper, "the fragments in calm air", SnowCrystalMix.fragmentShare(0.0), 0.0, VALUE_TOLERANCE);
         assertClose(helper, "the fragments of a NaN wind", SnowCrystalMix.fragmentShare(Double.NaN), 0.0,
                 VALUE_TOLERANCE);
         SnowCrystalMix.weigh(-30.0, 0.0, reference);
         SnowCrystalMix.weigh(-30.0, 60.0, weights);
         for (ShapeCategory type : ShapeCategory.values()) {
-            double expected = 0.75 * reference[type.ordinal()] + (type == ShapeCategory.FRAGMENT ? 0.25 : 0.0);
+            double expected = 0.9 * reference[type.ordinal()] + (type == ShapeCategory.FRAGMENT ? 0.1 : 0.0);
             assertClose(helper, "the " + typeName(type) + " share at wind 60", weights[type.ordinal()], expected,
                     VALUE_TOLERANCE);
         }

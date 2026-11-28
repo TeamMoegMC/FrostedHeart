@@ -25,8 +25,10 @@ import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.bootstrap.reference.FHParticleTypes;
 import com.teammoeg.frostedheart.bootstrap.reference.FHSoundEvents;
 import com.teammoeg.frostedheart.content.climate.render.InfraredViewRenderer;
+import com.teammoeg.frostedheart.content.climate.render.fog.ClimateWeather;
 import com.teammoeg.frostedheart.content.climate.render.fog.SnowfallRenderer;
 import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
+import com.teammoeg.frostedheart.content.climate.render.fog.WeatherLaw;
 import com.teammoeg.frostedheart.content.climate.render.sky.CalculatedSkyRenderer;
 import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherFrame;
 import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherState;
@@ -99,8 +101,15 @@ public abstract class LevelRendererMixin {
     @Inject(method = "renderSnowAndRain", at = @At("HEAD"), cancellable = true)
     private void frostedheart$selectPrecipitationOwner(LightTexture manager, float partialTicks,
                                                        double x, double y, double z, CallbackInfo ci) {
-        if (ClientWeatherFrame.INSTANCE.ownsPrecipitation() || SnowfallRenderer.ownsPrecipitation()) {
+        if (ClientWeatherFrame.INSTANCE.ownsPrecipitation() || SnowfallRenderer.ownsPrecipitation(level)) {
             ci.cancel();
+            return;
+        }
+        if (level != null && WeatherFogRenderer.isActive(level)) {
+            WeatherLaw law = ClimateWeather.law();
+            if (!law.isColdEnoughToSnow() || !(law.snowfallIntensity() > 0.0)) {
+                ci.cancel();
+            }
         }
     }
 
@@ -251,8 +260,35 @@ public abstract class LevelRendererMixin {
      */
     @Inject(method = "tickRain", at = @At("HEAD"), cancellable = true)
     private void addExtraSnowParticlesAndSounds(Camera camera, CallbackInfo ci) {
+        if (SnowfallRenderer.ownsPrecipitation(level)) {
+            if (FHConfig.CLIENT.windSounds.get() && windSoundTime-- < 0) {
+                final BlockPos playerPos = camera.getBlockPosition();
+                final Entity entity = camera.getEntity();
+                int light = entity != null ? entity.level().getBrightness(LightLayer.SKY, playerPos) : 0;
+                WeatherLaw law = ClimateWeather.law();
+                double snowfall = law.snowfallIntensity();
+                if (light > 3 && snowfall > 0.0 && law.isColdEnoughToSnow()) {
+                    double storm = law.stormIntensity();
+                    float volumeModifier = (float) ((0.2 + (light - 3) * 0.01) * snowfall * (1.0 + storm));
+                    float pitchModifier = camera.getFluidInCamera() != FogType.NONE ? 0.3f : 0.7f;
+                    windSoundTime = storm > 0.5 ? 20 * 3 + level.random.nextInt(20) : 20 * 6 + level.random.nextInt(30);
+                    level.playLocalSound(playerPos, FHSoundEvents.WIND.get(), SoundSource.WEATHER, volumeModifier, pitchModifier, false);
+                } else {
+                    windSoundTime += 5;
+                }
+            }
+            ci.cancel();
+            return;
+        }
+        if (level != null && WeatherFogRenderer.isActive(level)) {
+            WeatherLaw law = ClimateWeather.law();
+            if (!law.isColdEnoughToSnow() || !(law.snowfallIntensity() > 0.0)) {
+                ci.cancel();
+                return;
+            }
+        }
         if (ClientWeatherState.INSTANCE.tickOwnsPrecipitation()) {
-            if (!SnowfallRenderer.ownsPrecipitation()) {
+            if (!SnowfallRenderer.ownsPrecipitation(level)) {
                 SpatialWeatherRenderer.INSTANCE.tickGroundEffects(minecraft, level, camera);
             }
             ci.cancel();
@@ -290,7 +326,7 @@ public abstract class LevelRendererMixin {
                     final double fluidY = fluid.getHeight(level, pos);
                     final ParticleOptions particle = !fluid.is(FluidTags.LAVA) && !state.is(Blocks.MAGMA_BLOCK) && !CampfireBlock.isLitCampfire(state) ? FHParticleTypes.SNOW.get() : ParticleTypes.SMOKE;
 
-                    if (!SnowfallRenderer.ownsPrecipitation()) {
+                    if (!SnowfallRenderer.ownsPrecipitation(level)) {
                         level.addParticle(particle, pos.getX() + dx, pos.getY() + Math.max(blockY, fluidY), pos.getZ() + dz, 0d, 0d, 0d);
                     }
                 }

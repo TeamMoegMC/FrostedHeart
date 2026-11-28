@@ -54,6 +54,9 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
@@ -737,7 +740,8 @@ public final class WeatherFogRenderer {
         }
         ClientLevel level = Minecraft.getInstance().level;
         Camera camera = event.getCamera();
-        if (level == null || !isActive(level) || camera.getFluidInCamera() != FogType.NONE) {
+        if (level == null || !isActive(level) || camera.getFluidInCamera() != FogType.NONE
+                || hasFogMobEffect(camera)) {
             openAirSinceNanos = 0L;
             clearFogBound();
             return;
@@ -896,6 +900,9 @@ public final class WeatherFogRenderer {
             return;
         }
         ClimateWeather.update(level, (float) event.getPartialTick());
+        if (!CalculatedSkyRenderer.isDrawing(level) || hasFogMobEffect(event.getCamera())) {
+            return;
+        }
         double snowfallIntensity = weather().snowfallIntensity();
         if (!(snowfallIntensity > 0.0) || !ClimateWeather.law().isColdEnoughToSnow()) {
             return;
@@ -904,6 +911,15 @@ public final class WeatherFogRenderer {
         event.setRed(snowColor[0]);
         event.setGreen(snowColor[1]);
         event.setBlue(snowColor[2]);
+    }
+
+    /**
+     * Whether the camera entity has Blindness or Darkness, under which vanilla skips the sky and darkens the fog.
+     */
+    private static boolean hasFogMobEffect(Camera camera) {
+        Entity entity = camera.getEntity();
+        return entity instanceof LivingEntity living
+                && (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS));
     }
 
     /**

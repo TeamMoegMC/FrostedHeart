@@ -181,11 +181,17 @@ public final class WeatherLaw implements WeatherConditions {
     }
 
     /**
-     * Makes the next update take its targets at once, as after a change of level.
+     * Clears stale smoothed values and makes the next update take its targets at once, as after a change of level.
      */
     public void reset() {
+        temperature = Double.NaN;
+        windLevel = Double.NaN;
         snapTemperature = true;
         snapWind = true;
+        SnowCrystalMix.weigh(Double.NaN, Double.NaN, crystalWeights);
+        flakeSizeShare = 1.0;
+        flakeFallShare = 1.0;
+        coldEnoughToSnow = true;
     }
 
     /**

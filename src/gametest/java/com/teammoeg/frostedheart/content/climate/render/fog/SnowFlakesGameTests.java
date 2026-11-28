@@ -179,14 +179,20 @@ public final class SnowFlakesGameTests {
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 20)
     public static void driftCapKeepsFlakesSteepAndLeavesLightWind(GameTestHelper helper) {
-        double maxDrift = 1.5;
+        double snowMaxDrift = 4.0;
+        double blizzardMaxDrift = 10.0;
+        checkNear(helper, "maxDrift in plain snow", SnowFlakes.maxDrift(snowMaxDrift, blizzardMaxDrift, 0.0),
+                snowMaxDrift);
+        checkNear(helper, "maxDrift halfway", SnowFlakes.maxDrift(snowMaxDrift, blizzardMaxDrift, 0.5), 7.0);
+        checkNear(helper, "maxDrift in a blizzard", SnowFlakes.maxDrift(snowMaxDrift, blizzardMaxDrift, 1.0),
+                blizzardMaxDrift);
         double[] fallSpeeds = {0.6, 1.2, 1.8};
         for (double fallSpeed : fallSpeeds) {
-            double limit = maxDrift * fallSpeed;
+            double limit = snowMaxDrift * fallSpeed;
             double previous = 0.0;
             for (int step = 1; step <= 400; step++) {
                 double windSpeed = 0.01 * step * limit;
-                double drift = SnowFlakes.driftSpeed(windSpeed, fallSpeed, maxDrift);
+                double drift = SnowFlakes.driftSpeed(windSpeed, fallSpeed, snowMaxDrift);
                 if (!(drift > previous) || !(drift < limit) || !(drift <= windSpeed)) {
                     helper.fail("a flake falling at " + fallSpeed + " in a wind of " + windSpeed + " drifts at " + drift
                             + ", after " + previous + " in a lighter wind, against the limit " + limit);
@@ -194,27 +200,119 @@ public final class SnowFlakesGameTests {
                 }
                 previous = drift;
             }
-            double light = SnowFlakes.driftSpeed(0.1 * limit, fallSpeed, maxDrift);
-            helper.assertTrue(light >= 0.99 * 0.1 * limit, "a light wind of " + 0.1 * limit + " drifts flakes at only "
-                    + light);
-            double strong = SnowFlakes.driftSpeed(3.0 * limit, fallSpeed, maxDrift);
-            helper.assertTrue(strong >= 0.99 * limit, "a strong wind of " + 3.0 * limit + " drifts flakes at only "
-                    + strong + " below the limit " + limit);
+            double light = SnowFlakes.driftSpeed(0.1 * limit, fallSpeed, snowMaxDrift);
+            checkNear(helper, "light wind drift", light, 0.1 * limit / 1.1);
+            double strong = SnowFlakes.driftSpeed(3.0 * limit, fallSpeed, snowMaxDrift);
+            checkNear(helper, "strong wind drift", strong, 0.75 * limit);
         }
-        // Plain snow in a wind of 5 and a full blizzard in a wind of 12, with snowWindShare 0.5:
-        double snowDrift = SnowFlakes.driftSpeed(SnowFlakes.windSpeed(5.0, 0.5), 0.6, maxDrift);
-        helper.assertTrue(snowDrift > 0.88 && snowDrift < 0.9, "plain snow drifts at " + snowDrift
-                + " instead of about 0.89");
-        double blizzardDrift = SnowFlakes.driftSpeed(SnowFlakes.windSpeed(12.0, 0.5), 1.8, maxDrift);
-        helper.assertTrue(blizzardDrift > 2.6 && blizzardDrift < 2.7, "a blizzard drifts at " + blizzardDrift
-                + " instead of about 2.64");
+        // Plain snow across wind levels 10, 50 and 100 rises visibly without reaching 4 blocks sideways per fall block:
+        double snowDrift10 = SnowFlakes.driftSpeed(SnowFlakes.windSpeed(1.2, 0.5), 0.6, snowMaxDrift);
+        double snowDrift50 = SnowFlakes.driftSpeed(SnowFlakes.windSpeed(6.0, 0.5), 0.6, snowMaxDrift);
+        double snowDrift100 = SnowFlakes.driftSpeed(SnowFlakes.windSpeed(12.0, 0.5), 0.6, snowMaxDrift);
+        helper.assertTrue(snowDrift10 < snowDrift50 && snowDrift50 < snowDrift100,
+                "plain snow drift did not rise across wind 10, 50, 100: " + snowDrift10 + ", " + snowDrift50 + ", "
+                        + snowDrift100);
+        helper.assertTrue(snowDrift50 / 0.6 < 3.0,
+                "plain snow at wind 50 drifts too flat: " + (snowDrift50 / 0.6) + " blocks per fall block");
+        helper.assertTrue(snowDrift100 > 1.2 * snowDrift50,
+                "plain snow wind 100 (" + snowDrift100 + ") is not clearly faster than wind 50 (" + snowDrift50 + ")");
+        // Blizzard across wind levels 50, 90 and 100 goes faster and flatter than plain snow:
+        double blizzardDrift50 = SnowFlakes.driftSpeed(SnowFlakes.windSpeed(6.0, 0.5), 1.8, blizzardMaxDrift);
+        double blizzardDrift90 = SnowFlakes.driftSpeed(SnowFlakes.windSpeed(10.8, 0.5), 1.8, blizzardMaxDrift);
+        double blizzardDrift100 = SnowFlakes.driftSpeed(SnowFlakes.windSpeed(12.0, 0.5), 1.8, blizzardMaxDrift);
+        helper.assertTrue(blizzardDrift50 < blizzardDrift90 && blizzardDrift90 < blizzardDrift100,
+                "blizzard drift did not rise across wind 50, 90, 100: " + blizzardDrift50 + ", " + blizzardDrift90
+                        + ", " + blizzardDrift100);
+        helper.assertTrue(blizzardDrift90 > 1.5 * blizzardDrift50,
+                "blizzard wind 90 (" + blizzardDrift90 + ") is not clearly faster than wind 50 (" + blizzardDrift50
+                        + ")");
+        // With the drift cap decoupled from crystal fall share, total flake speed never drops as wind rises 10..100:
+        double[] weights = new double[SnowCrystalMix.TYPE_COUNT];
+        for (double temperature : new double[] {-15.0, -30.0, -50.0, -75.0}) {
+            for (double storm : new double[] {0.0, 1.0}) {
+                double baseFall = SnowFlakes.fallSpeed(0.6, 1.8, storm);
+                double maxDrift = SnowFlakes.maxDrift(snowMaxDrift, blizzardMaxDrift, storm);
+                double previousTotal = 0.0;
+                for (int windLevel = 10; windLevel <= 100; windLevel += 10) {
+                    SnowCrystalMix.weigh(temperature, windLevel, weights);
+                    double fall = baseFall * SnowCrystalMix.fallShare(weights);
+                    double drift = SnowFlakes.driftSpeed(SnowFlakes.windSpeed(0.12 * windLevel, 0.5), baseFall,
+                            maxDrift);
+                    double total = Math.hypot(drift, fall);
+                    helper.assertTrue(total > previousTotal, "total flake speed dropped at " + temperature
+                            + " C, storm " + storm + ", wind " + windLevel + ": " + total + " <= " + previousTotal);
+                    previousTotal = total;
+                }
+            }
+        }
         checkNear(helper, "drift without a cap", SnowFlakes.driftSpeed(2.5, 0.6, Double.POSITIVE_INFINITY), 2.5);
-        checkNear(helper, "drift with a huge cap", SnowFlakes.driftSpeed(2.5, 0.6, 1.0e9), 2.5);
+        checkNear(helper, "drift with a huge cap", SnowFlakes.driftSpeed(2.5, 0.6, 1.0e12), 2.5);
         checkNear(helper, "drift with the cap 0", SnowFlakes.driftSpeed(2.5, 0.6, 0.0), 0.0);
-        checkNear(helper, "drift in calm air", SnowFlakes.driftSpeed(0.0, 0.6, maxDrift), 0.0);
-        checkNear(helper, "drift in a NaN wind", SnowFlakes.driftSpeed(Double.NaN, 0.6, maxDrift), 0.0);
-        checkNear(helper, "drift at a NaN fall speed", SnowFlakes.driftSpeed(2.5, Double.NaN, maxDrift), 0.0);
+        checkNear(helper, "drift in calm air", SnowFlakes.driftSpeed(0.0, 0.6, snowMaxDrift), 0.0);
+        checkNear(helper, "drift in a NaN wind", SnowFlakes.driftSpeed(Double.NaN, 0.6, snowMaxDrift), 0.0);
+        checkNear(helper, "drift at a NaN fall speed", SnowFlakes.driftSpeed(2.5, Double.NaN, snowMaxDrift), 0.0);
         helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 20)
+    public static void adaptiveBoxTiersKeepColdBlizzardsDenseWithHysteresis(GameTestHelper helper) {
+        double baseBox = 40.0;
+        checkNear(helper, "tier 0 side", SnowFlakes.boxSideForTier(baseBox, 0), 40.0);
+        checkNear(helper, "tier 1 side", SnowFlakes.boxSideForTier(baseBox, 1), 28.0);
+        checkNear(helper, "tier 2 side", SnowFlakes.boxSideForTier(baseBox, 2), 20.0);
+        checkNear(helper, "small base box floor", SnowFlakes.boxSideForTier(16.0, 2), 16.0);
+        checkNear(helper, "fade width for 40-block box", SnowFlakes.boxFadeWidth(40.0, 4.0), 4.0);
+        checkNear(helper, "fade width for 28-block box", SnowFlakes.boxFadeWidth(28.0, 4.0), 4.0);
+        checkNear(helper, "fade width for 20-block box", SnowFlakes.boxFadeWidth(20.0, 4.0), 3.0);
+
+        double snowExtinction = HeightFog.extinctionFromVisibility(300.0);
+        double blizzardExtinction = HeightFog.extinctionFromVisibility(80.0);
+        double share = 0.5;
+        double[] weights = new double[SnowCrystalMix.TYPE_COUNT];
+        // Normal snow at -30 C stays at tier 0:
+        SnowCrystalMix.weigh(-30.0, 50.0, weights);
+        double sizeMinus30 = 0.08 * SnowCrystalMix.sizeShare(weights);
+        helper.assertTrue(SnowFlakes.chooseBoxTier(0, snowExtinction, share, sizeMinus30, baseBox) == 0,
+                "plain snow at -30 C shrunk the box unnecessarily");
+        // Blizzard at -30 C steps to tier 1 and covers 100% of its target area:
+        int tierMinus30 = SnowFlakes.chooseBoxTier(0, blizzardExtinction, share, sizeMinus30, baseBox);
+        helper.assertTrue(tierMinus30 == 1, "blizzard at -30 C chose tier " + tierMinus30 + " instead of 1");
+        double areaMinus30 = coveredAreaPerBlock(blizzardExtinction, share, sizeMinus30,
+                SnowFlakes.boxSideForTier(baseBox, tierMinus30));
+        // Cold blizzards at -50 C and -75 C step to tier 2 and stay at least as dense as an unshrunk -30 C blizzard:
+        SnowCrystalMix.weigh(-50.0, 90.0, weights);
+        double sizeMinus50 = 0.08 * SnowCrystalMix.sizeShare(weights);
+        int tierMinus50 = SnowFlakes.chooseBoxTier(tierMinus30, blizzardExtinction, share, sizeMinus50, baseBox);
+        helper.assertTrue(tierMinus50 == 2, "blizzard at -50 C chose tier " + tierMinus50 + " instead of 2");
+        double areaMinus50 = coveredAreaPerBlock(blizzardExtinction, share, sizeMinus50,
+                SnowFlakes.boxSideForTier(baseBox, tierMinus50));
+        helper.assertTrue(Math.abs(areaMinus50 - areaMinus30) < 1.0e-9,
+                "blizzard at -50 C covered " + areaMinus50 + " instead of full target " + areaMinus30);
+        SnowCrystalMix.weigh(-75.0, 90.0, weights);
+        double sizeMinus75 = 0.08 * SnowCrystalMix.sizeShare(weights);
+        int tierMinus75 = SnowFlakes.chooseBoxTier(tierMinus50, blizzardExtinction, share, sizeMinus75, baseBox);
+        helper.assertTrue(tierMinus75 == 2, "blizzard at -75 C chose tier " + tierMinus75 + " instead of 2");
+        double areaMinus75 = coveredAreaPerBlock(blizzardExtinction, share, sizeMinus75,
+                SnowFlakes.boxSideForTier(baseBox, tierMinus75));
+        double oldUnshrunkMinus30 = coveredAreaPerBlock(blizzardExtinction, share, sizeMinus30, baseBox);
+        helper.assertTrue(areaMinus75 > oldUnshrunkMinus30,
+                "blizzard at -75 C (" + areaMinus75 + ") is sparser than fixed-box -30 C (" + oldUnshrunkMinus30 + ")");
+
+        // Hysteresis holds tier 1 between 0.75 * CAPACITY and CAPACITY at tier 0, then steps back up below 0.75:
+        double extinctionAtCap = SnowFlakes.CAPACITY * SnowFlakes.meanArea(0.08) / (share * baseBox * baseBox * baseBox);
+        helper.assertTrue(SnowFlakes.chooseBoxTier(1, 0.85 * extinctionAtCap, share, 0.08, baseBox) == 1,
+                "tier 1 grew back inside the hysteresis band");
+        helper.assertTrue(SnowFlakes.chooseBoxTier(1, 0.70 * extinctionAtCap, share, 0.08, baseBox) == 0,
+                "tier 1 did not grow back below the hysteresis band");
+        // A base box already at the minimum side never steps down:
+        helper.assertTrue(SnowFlakes.chooseBoxTier(0, blizzardExtinction * 10.0, share, sizeMinus75, 16.0) == 0,
+                "minimum base box stepped to a redundant tier");
+        helper.succeed();
+    }
+
+    private static double coveredAreaPerBlock(double extinction, double flakeShare, double flakeSize, double boxSide) {
+        double drawn = SnowFlakes.drawnCount(extinction, flakeShare, flakeSize, boxSide);
+        return drawn * SnowFlakes.meanArea(flakeSize) / (boxSide * boxSide * boxSide);
     }
 
     private static void checkNear(GameTestHelper helper, String what, double actual, double expected) {

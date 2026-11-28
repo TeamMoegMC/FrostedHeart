@@ -144,9 +144,12 @@ public enum SkySetting {
             + "storm grows, and the temperature and the wind scale both alike.", Rebuilds.NOTHING, 1.8, 0.05, 5.0),
     SNOW_WIND_SHARE("snowWindShare", "Share of the wind speed that snowflakes and the lee map follow, while the fog "
             + "keeps the full wind.", Rebuilds.NOTHING, 0.5, 0.0, 1.0),
-    SNOW_MAX_DRIFT("snowMaxDrift", "Most blocks that snowflakes drift sideways for each block they fall. They follow "
-            + "snowWindShare of the wind in light wind and approach this in strong wind. 0 makes them fall straight.",
-            Rebuilds.NOTHING, 1.5, 0.0, 10.0),
+    SNOW_MAX_DRIFT("snowMaxDrift", "Most blocks that snowflakes drift sideways for each block of base fall in plain "
+            + "snowfall. Drift rises smoothly with the wind toward this limit without turning ordinary snowfall "
+            + "horizontal. 0 makes flakes fall straight.", Rebuilds.NOTHING, 4.0, 0.0, 10.0),
+    SNOW_BLIZZARD_MAX_DRIFT("snowBlizzardMaxDrift", "Most blocks that snowflakes drift sideways for each block of base "
+            + "fall in a full blizzard. Plain snowfall uses snowMaxDrift and blends toward this as the storm grows. 0 "
+            + "makes blizzard flakes fall straight.", Rebuilds.NOTHING, 10.0, 0.0, 20.0),
     SNOW_FLUTTER("snowFlutter", "Mean radius in blocks of the circles that snowflakes trace while they fall. 0 makes "
             + "them fall straight.", Rebuilds.NOTHING, 0.15, 0.0, 1.0),
     SNOW_STREAK_SECONDS("snowStreakSeconds", "Seconds of motion that a snowflake is smeared over, like a camera's "
@@ -156,6 +159,9 @@ public enum SkySetting {
             + "they show against the fog.", Rebuilds.NOTHING, 1.0, 0.0, 4.0),
     SNOW_NEAR_RADIUS("snowNearRadius", "Distance in blocks from the eye out to which snowflakes are drawn. Larger "
             + "draws more flakes at the same share.", Rebuilds.NOTHING, 20.0, 8.0, 32.0),
+    SNOW_ADAPTIVE_BOX("snowAdaptiveBox", "Shrinks the snowflake box around the eye in discrete steps when fine cold "
+            + "snow or blizzards would exceed the flake limit, keeping near snow dense. Off keeps twice "
+            + "snowNearRadius.", true, null),
     SNOW_COLLISION("snowCollision", "Stops snowflakes at the blocks they hit. A stopped flake shows again only after "
             + "it leaves the space around the eye. Off lets flakes fall through blocks.", true, null),
     SNOW_SPLAT_SECONDS("snowSplatSeconds", "Seconds that a snowflake stopped by a block shows as a splat on it, "

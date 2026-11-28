@@ -39,11 +39,13 @@ public final class FogSettingsGameTests {
         checkNumberSetting(helper, SkySetting.SNOW_FALL_SPEED, "snowFallSpeed", 0.6, 0.05, 5.0);
         checkNumberSetting(helper, SkySetting.SNOW_BLIZZARD_FALL_SPEED, "snowBlizzardFallSpeed", 1.8, 0.05, 5.0);
         checkNumberSetting(helper, SkySetting.SNOW_WIND_SHARE, "snowWindShare", 0.5, 0.0, 1.0);
-        checkNumberSetting(helper, SkySetting.SNOW_MAX_DRIFT, "snowMaxDrift", 1.5, 0.0, 10.0);
+        checkNumberSetting(helper, SkySetting.SNOW_MAX_DRIFT, "snowMaxDrift", 4.0, 0.0, 10.0);
+        checkNumberSetting(helper, SkySetting.SNOW_BLIZZARD_MAX_DRIFT, "snowBlizzardMaxDrift", 10.0, 0.0, 20.0);
         checkNumberSetting(helper, SkySetting.SNOW_FLUTTER, "snowFlutter", 0.15, 0.0, 1.0);
         checkNumberSetting(helper, SkySetting.SNOW_STREAK_SECONDS, "snowStreakSeconds", 0.02, 0.0, 0.2);
         checkNumberSetting(helper, SkySetting.SNOW_FLAKE_BRIGHTNESS, "snowFlakeBrightness", 1.0, 0.0, 4.0);
         checkNumberSetting(helper, SkySetting.SNOW_NEAR_RADIUS, "snowNearRadius", 20.0, 8.0, 32.0);
+        checkSwitchSetting(helper, SkySetting.SNOW_ADAPTIVE_BOX, "snowAdaptiveBox", true);
         checkSwitchSetting(helper, SkySetting.SNOW_COLLISION, "snowCollision", true);
         checkNumberSetting(helper, SkySetting.SNOW_SPLAT_SECONDS, "snowSplatSeconds", 1.5, 0.0, 10.0);
         checkSwitchSetting(helper, SkySetting.SNOW_LEE, "snowLee", true);
@@ -86,8 +88,9 @@ public final class FogSettingsGameTests {
 
         SkySetting[] weatherSettings = {SkySetting.SNOW_ENABLED, SkySetting.SNOW_FLAKE_SHARE,
                 SkySetting.SNOW_FLAKE_SIZE, SkySetting.SNOW_FALL_SPEED, SkySetting.SNOW_BLIZZARD_FALL_SPEED,
-                SkySetting.SNOW_WIND_SHARE, SkySetting.SNOW_MAX_DRIFT, SkySetting.SNOW_FLUTTER,
-                SkySetting.SNOW_STREAK_SECONDS, SkySetting.SNOW_FLAKE_BRIGHTNESS, SkySetting.SNOW_NEAR_RADIUS,
+                SkySetting.SNOW_WIND_SHARE, SkySetting.SNOW_MAX_DRIFT, SkySetting.SNOW_BLIZZARD_MAX_DRIFT,
+                SkySetting.SNOW_FLUTTER, SkySetting.SNOW_STREAK_SECONDS, SkySetting.SNOW_FLAKE_BRIGHTNESS,
+                SkySetting.SNOW_NEAR_RADIUS, SkySetting.SNOW_ADAPTIVE_BOX,
                 SkySetting.SNOW_COLLISION, SkySetting.SNOW_SPLAT_SECONDS, SkySetting.SNOW_LEE, SkySetting.SNOW_LEE_FILL,
                 SkySetting.SNOW_LEE_BAND,
                 SkySetting.SNOW_CAVITY_BRAKE_LENGTH, SkySetting.SNOW_CAVITY_SWIRL, SkySetting.SNOW_CAVITY_DOWNDRAFT,

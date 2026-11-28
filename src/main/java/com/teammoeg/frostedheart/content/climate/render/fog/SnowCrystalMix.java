@@ -116,8 +116,8 @@ public final class SnowCrystalMix {
         if (Double.isNaN(windLevel)) {
             return 0.0;
         }
-        double share = (windLevel - FRAGMENT_WIND_START_LEVEL) / FRAGMENT_WIND_RANGE_LEVELS;
-        return Math.max(0.0, Math.min(FRAGMENT_MOST_SHARE, share));
+        double ramp = Math.max(0.0, Math.min(1.0, (windLevel - FRAGMENT_WIND_START_LEVEL) / FRAGMENT_WIND_RANGE_LEVELS));
+        return FRAGMENT_MOST_SHARE * ramp;
     }
 
     /**

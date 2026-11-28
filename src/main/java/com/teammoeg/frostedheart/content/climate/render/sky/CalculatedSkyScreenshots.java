@@ -1014,6 +1014,8 @@ public final class CalculatedSkyScreenshots {
         private final float startThunderLevel;
         private final double startLawTemperature;
         private final double startLawWind;
+        @Nullable
+        private final WeatherLaw.PinnedWeather startLawWeather;
         private final boolean startHideGui;
         private final boolean startPauseOnLostFocus;
         private final List<String> manifest = new ArrayList<>();
@@ -1052,6 +1054,7 @@ public final class CalculatedSkyScreenshots {
             this.startThunderLevel = player.level().getThunderLevel(1.0F);
             this.startLawTemperature = ClimateWeather.law().pinnedTemperature();
             this.startLawWind = ClimateWeather.law().pinnedWindLevel();
+            this.startLawWeather = ClimateWeather.law().pinnedWeather();
             this.startHideGui = minecraft.options.hideGui;
             this.startPauseOnLostFocus = minecraft.options.pauseOnLostFocus;
         }
@@ -1076,14 +1079,23 @@ public final class CalculatedSkyScreenshots {
             double previousTemperature = shotIndex > 0 ? lawTemperature(shots.get(shotIndex - 1))
                     : startLawTemperature;
             double previousWind = shotIndex > 0 ? lawWind(shots.get(shotIndex - 1)) : startLawWind;
+            WeatherLaw.PinnedWeather previousLawWeather = shotIndex > 0 ? lawWeather(shots.get(shotIndex - 1))
+                    : startLawWeather;
+            boolean previousSky = shotIndex > 0 && shots.get(shotIndex - 1).variant().sky();
             index = shotIndex;
             Shot shot = shots.get(shotIndex);
             shot.variant().apply();
             ClimateWeather.pinTemperature(lawTemperature(shot));
             ClimateWeather.pinWindLevel(lawWind(shot));
+            WeatherLaw.PinnedWeather shotLawWeather = lawWeather(shot);
+            ClimateWeather.pinWeather(shotLawWeather);
+            boolean skyTurnedOn = shotIndex > 0 && shot.variant().sky() && !previousSky
+                    && shot.weather() != Weather.CLEAR;
             weatherChanged = shot.weather() != previousWeather
                     || Double.compare(lawTemperature(shot), previousTemperature) != 0
-                    || Double.compare(lawWind(shot), previousWind) != 0;
+                    || Double.compare(lawWind(shot), previousWind) != 0
+                    || shotLawWeather != previousLawWeather
+                    || skyTurnedOn;
             if (shot.weather() == Weather.WORLD) {
                 level.setRainLevel(startRainLevel);
                 level.setThunderLevel(startThunderLevel);
@@ -1097,6 +1109,15 @@ public final class CalculatedSkyScreenshots {
             }
             shotStartNanos = System.nanoTime();
             framesWaited = 0;
+        }
+
+        /**
+         * The pinned weather of the law for a shot. Shots that set their own weather clear any leftover pin so the
+         * shot's rain and thunder levels take effect, while WORLD shots keep the pin the run started with.
+         */
+        @Nullable
+        private WeatherLaw.PinnedWeather lawWeather(Shot shot) {
+            return shot.weather() == Weather.WORLD ? startLawWeather : null;
         }
 
         /**
@@ -1271,6 +1292,7 @@ public final class CalculatedSkyScreenshots {
             startVariant.apply();
             ClimateWeather.pinTemperature(startLawTemperature);
             ClimateWeather.pinWindLevel(startLawWind);
+            ClimateWeather.pinWeather(startLawWeather);
             minecraft.options.hideGui = startHideGui;
             minecraft.options.pauseOnLostFocus = startPauseOnLostFocus;
             ClientLevel level = minecraft.level;

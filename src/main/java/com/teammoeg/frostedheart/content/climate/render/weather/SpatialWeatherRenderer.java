@@ -128,7 +128,7 @@ public final class SpatialWeatherRenderer {
                 RenderSystem.setShaderTexture(0, WHITE_CURTAIN_TEXTURE);
                 renderWalls(frame, level, frustum, brightness);
             }
-            if (frame.ownsPrecipitation() && !SnowfallRenderer.ownsPrecipitation()) {
+            if (frame.ownsPrecipitation() && !SnowfallRenderer.ownsPrecipitation(level)) {
                 RenderSystem.setShaderTexture(0, SNOW_TEXTURE);
                 renderSnow(frame, brightness);
             }

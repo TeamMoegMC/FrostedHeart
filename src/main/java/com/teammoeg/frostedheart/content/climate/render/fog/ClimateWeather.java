@@ -113,9 +113,10 @@ public final class ClimateWeather {
         }
         updatedFrame = frame;
         updatedPartialTick = partialTick;
-        surfaceTemperature = findSurfaceTemperature(level);
+        surfaceTemperature = ClientClimateData.synced ? findSurfaceTemperature(level) : Double.NaN;
+        double climateWind = ClientClimateData.synced ? ClientClimateData.getWind() : Double.NaN;
         LAW.update(stepSeconds, level.getRainLevel(partialTick), level.getThunderLevel(partialTick),
-                CalculatedSkyScreenshots.isWeatherHeld(), surfaceTemperature, ClientClimateData.getWind(),
+                CalculatedSkyScreenshots.isWeatherHeld(), surfaceTemperature, climateWind,
                 SkySetting.FOG_SNOW_VISIBILITY.get(), SkySetting.FOG_BLIZZARD_VISIBILITY.get(),
                 SkySetting.FOG_HEIGHT_SCALE.get(), SkySetting.FOG_SNOW_DECAY_LENGTH.get(),
                 SkySetting.FOG_BLIZZARD_DECAY_LENGTH.get(), SkySetting.FOG_WIND_SCALE.get(),

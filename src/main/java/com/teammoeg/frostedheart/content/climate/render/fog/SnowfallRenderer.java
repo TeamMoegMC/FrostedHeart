@@ -168,6 +168,13 @@ public final class SnowfallRenderer {
      */
     private static double filledBoxSide;
     /**
+     * The active adaptive box tier index and the unshrunk box side it belongs to, reset when the level or setting
+     * changes.
+     */
+    private static int activeBoxTier;
+    private static double lastBaseBoxSide;
+    private static double lastBoxSide;
+    /**
      * The client level the state and splats belong to, so a level or dimension change refills state and clears splats.
      */
     @Nullable
@@ -208,11 +215,19 @@ public final class SnowfallRenderer {
     }
 
     /**
-     * Whether the snowfall replaces vanilla's snow and the ground particles of the snow in this frame, which needs the
-     * weather fog drawn in this frame, the snowfall setting on, and no earlier error. Between frames it answers for the
-     * last frame.
+     * Whether our snowfall owns precipitation for the level, suppressing vanilla and spatial snow curtains, legacy
+     * ground snow particles, and vanilla rain sounds. Ownership follows WeatherFogRenderer.isActive(level) rather than
+     * whether fog drew this frame, so vanilla snow never flashes on join, underwater, under Blindness or Darkness,
+     * when the cold gate closes, or when clear weather is pinned.
      */
-    public static boolean ownsPrecipitation() {
+    public static boolean ownsPrecipitation(@Nullable ClientLevel level) {
+        return level != null && !failed && SkySetting.SNOW_ENABLED.isOn() && WeatherFogRenderer.isActive(level);
+    }
+
+    /**
+     * Whether GPU snowfall passes may draw in this frame, which requires this frame's fog textures.
+     */
+    private static boolean canDrawThisFrame() {
         return !failed && SkySetting.SNOW_ENABLED.isOn() && WeatherFogRenderer.isDrawnThisFrame();
     }
 
@@ -229,9 +244,10 @@ public final class SnowfallRenderer {
         if (level != filledLevel) {
             filledLevel = null;
             stateFilled = false;
+            activeBoxTier = 0;
             SnowLeeMap.onLevelChanged(level);
         }
-        if (!ownsPrecipitation()) {
+        if (!canDrawThisFrame()) {
             return;
         }
         long allocatedBefore = LightPillarSources.allocatedBytes();
@@ -257,9 +273,10 @@ public final class SnowfallRenderer {
         if (level != filledLevel) {
             filledLevel = null;
             stateFilled = false;
+            activeBoxTier = 0;
             SnowLeeMap.onLevelChanged(level);
         }
-        if (level == null || !ownsPrecipitation()) {
+        if (level == null || !canDrawThisFrame()) {
             lastFrameAllocatedBytes = frameAllocatedBytes;
             frameAllocatedBytes = 0L;
             return;
@@ -282,11 +299,24 @@ public final class SnowfallRenderer {
 
     private static void renderPass(ClientLevel level, PoseStack poseStack, Matrix4f projectionMatrix, Camera camera,
             int translucentDepthTexture, boolean runUpdate, SkyDrawTimer activeDrawTimer) {
-        double boxSide = 2.0 * SkySetting.SNOW_NEAR_RADIUS.get();
+        double baseBoxSide = 2.0 * SkySetting.SNOW_NEAR_RADIUS.get();
+        if (baseBoxSide != lastBaseBoxSide) {
+            activeBoxTier = 0;
+            lastBaseBoxSide = baseBoxSide;
+        }
         WeatherLaw law = ClimateWeather.law();
         double flakeSize = SkySetting.SNOW_FLAKE_SIZE.get() * law.flakeSizeShare();
         double flakeShare = SkySetting.SNOW_FLAKE_SHARE.get();
         double extinction = WeatherFogRenderer.eyeExtinction();
+        if (SkySetting.SNOW_ADAPTIVE_BOX.isOn()) {
+            if (runUpdate) {
+                activeBoxTier = SnowFlakes.chooseBoxTier(activeBoxTier, extinction, flakeShare, flakeSize, baseBoxSide);
+            }
+        } else {
+            activeBoxTier = 0;
+        }
+        double boxSide = SnowFlakes.boxSideForTier(baseBoxSide, activeBoxTier);
+        lastBoxSide = boxSide;
         lastAskedCount = SnowFlakes.askedCount(extinction, flakeShare, flakeSize, boxSide);
         double drawnCount = SnowFlakes.drawnCount(extinction, flakeShare, flakeSize, boxSide);
         int instances = (int) Math.ceil(drawnCount);
@@ -346,11 +376,14 @@ public final class SnowfallRenderer {
                 FlakeShapeTexture.prepare();
                 FarHeights farHeights = ClientSnowField.farHeights();
                 WeatherWind wind = WeatherFogRenderer.wind();
-                double flakeFallSpeed = SnowFlakes.fallSpeed(SkySetting.SNOW_FALL_SPEED.get(),
-                        SkySetting.SNOW_BLIZZARD_FALL_SPEED.get(), law.stormIntensity()) * law.flakeFallShare();
+                double baseFallSpeed = SnowFlakes.fallSpeed(SkySetting.SNOW_FALL_SPEED.get(),
+                        SkySetting.SNOW_BLIZZARD_FALL_SPEED.get(), law.stormIntensity());
+                double flakeFallSpeed = baseFallSpeed * law.flakeFallShare();
+                double maxDrift = SnowFlakes.maxDrift(SkySetting.SNOW_MAX_DRIFT.get(),
+                        SkySetting.SNOW_BLIZZARD_MAX_DRIFT.get(), law.stormIntensity());
                 double flakeWindSpeed = SnowFlakes.driftSpeed(
-                        SnowFlakes.windSpeed(wind.speed(), SkySetting.SNOW_WIND_SHARE.get()), flakeFallSpeed,
-                        SkySetting.SNOW_MAX_DRIFT.get());
+                        SnowFlakes.windSpeed(wind.speed(), SkySetting.SNOW_WIND_SHARE.get()), baseFallSpeed,
+                        maxDrift);
                 double windDirection = wind.direction();
                 boolean wantsNoLeaves = SkySetting.SNOW_LEE.isOn() || FogCavityMap.isActive();
                 int noLeavesTexture = wantsNoLeaves ? ClientSnowField.prepareNoLeavesHeights() : 0;
@@ -744,10 +777,11 @@ public final class SnowfallRenderer {
                 ? String.format(Locale.ROOT, "%d bytes allocated in the last frame", lastFrameAllocatedBytes)
                 : "allocations not counted by this JVM";
         return String.format(Locale.ROOT, "Snowfall: %d flakes drawn in the last frame, %.0f asked by snowFlakeShare "
-                        + "of %d at most%s; update %s; behind %s; draw %s; %s; %s; %s; %s", lastInstances, lastAskedCount,
-                SnowFlakes.CAPACITY, lastAskedCount > SnowFlakes.CAPACITY ? " (capped)" : "", updateTimer.describe(),
-                behindDrawTimer.describe(), drawTimer.describe(), allocated, FlakeShapeTexture.describe(),
-                describeCollision(), SnowLeeMap.describe());
+                        + "of %d at most%s (box %.0f blocks, tier %d); update %s; behind %s; draw %s; %s; %s; %s; %s",
+                lastInstances, lastAskedCount, SnowFlakes.CAPACITY,
+                lastAskedCount > SnowFlakes.CAPACITY ? " (capped)" : "", lastBoxSide, activeBoxTier,
+                updateTimer.describe(), behindDrawTimer.describe(), drawTimer.describe(), allocated,
+                FlakeShapeTexture.describe(), describeCollision(), SnowLeeMap.describe());
     }
 
     /**
@@ -791,6 +825,7 @@ public final class SnowfallRenderer {
         private int windVelocityUniform;
         private int fallSpeedUniform;
         private int boxSideUniform;
+        private int boxFadeWidthUniform;
         private int flutterRadiusUniform;
         private int previousCameraInBoxUniform;
         private int cameraInBoxUniform;
@@ -887,7 +922,7 @@ public final class SnowfallRenderer {
                 lamps.locate(programId);
                 GL20.glUniform3i(GL20.glGetUniformLocation(programId, "shareLayout"), FogShareVolume.SIDE,
                         FogShareVolume.ORIGIN, FogShareVolume.TILES_ACROSS);
-                GL20.glUniform1f(GL20.glGetUniformLocation(programId, "boxFadeWidth"), BOX_FADE_WIDTH);
+                boxFadeWidthUniform = GL20.glGetUniformLocation(programId, "boxFadeWidth");
                 fillStateUniform = GL20.glGetUniformLocation(programId, "fillState");
                 stepSecondsUniform = GL20.glGetUniformLocation(programId, "stepSeconds");
                 windVelocityUniform = GL20.glGetUniformLocation(programId, "windVelocity");
@@ -970,6 +1005,7 @@ public final class SnowfallRenderer {
                     (float) (flakeWindSpeed * Math.sin(windDirection)));
             GL20.glUniform1f(fallSpeedUniform, (float) flakeFallSpeed);
             GL20.glUniform1f(boxSideUniform, (float) boxSide);
+            GL20.glUniform1f(boxFadeWidthUniform, (float) SnowFlakes.boxFadeWidth(boxSide, BOX_FADE_WIDTH));
             GL20.glUniform1f(flutterRadiusUniform, (float) SkySetting.SNOW_FLUTTER.get());
             GL20.glUniform3f(previousCameraInBoxUniform, (float) SnowFlakes.wrap(lastUpdateCameraX, boxSide),
                     (float) SnowFlakes.wrap(lastUpdateCameraY, boxSide),
