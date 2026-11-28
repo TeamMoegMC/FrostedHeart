@@ -74,6 +74,10 @@ uniform int hasNoLeavesHeights;
 uniform float blowingExtinction;
 uniform float blowingHeightScale;
 uniform float blowingStructureShare;
+// The fog day valley layer below fogDayRelativeTopY (topY - eyeBlock.y) with horizontal coverage modulation:
+uniform float fogDayExtinction;
+uniform float fogDayRelativeTopY;
+uniform float fogDayCoverageShare;
 
 // The side in blocks of the world-aligned cells that the far stretch of a piece is walked in, and the most cells that
 // the near and the far stretch of a piece visit, as SnowFogWalk.FAR_CELL_BLOCKS, SnowFogWalk.PIECE_MAXIMUM_STEPS and
@@ -100,6 +104,10 @@ const int FAR_HEIGHTS_UNKNOWN_THRESHOLD = -30000;
 const float SNOW_WALK_BLOWING_MAX_HEIGHT_MULTIPLES = 15.0;
 const float SNOW_WALK_BLOWING_UP_SCALE = 2.0;
 const float SNOW_WALK_BLOWING_ACROSS_SCALE = 3.0;
+const float SNOW_WALK_FOG_DAY_TOP_FADE = 8.0;
+const int SNOW_WALK_FOG_DAY_COVERAGE_TILE = 256;
+const int SNOW_WALK_FOG_DAY_COVERAGE_MASK = SNOW_WALK_FOG_DAY_COVERAGE_TILE - 1;
+const float SNOW_WALK_FOG_DAY_HORIZONTAL_EPSILON = 1.0e-5;
 // The size and valid threshold of the cavity enclosure map, as FogCavity:
 const int FOG_CAVITY_MAP_SIZE = 512;
 const float FOG_CAVITY_NO_HEIGHT_THRESHOLD = -30000.0;
@@ -230,6 +238,73 @@ float snowWalkBlowingSegmentDepth(int columnOffsetX, int columnOffsetZ, float un
     }
     float startExtinction = blowingExtinction * exp(-exponent);
     return fogOpticalDepth(startExtinction, segmentLength, clippedExitY - clippedEnterY, blowingHeightScale);
+}
+
+// Antiderivative of smoothstep(0, 1, u) = 3 u^2 - 2 u^3:
+float snowWalkFogDaySmoothstepIntegral(float u) {
+    float u3 = u * u * u;
+    return u3 * (1.0 - 0.5 * u);
+}
+
+// Smooth vertical density profile of a fog day valley layer at relative y (y - eyeBlock.y), matching FogDayLaw:
+float snowWalkFogDayHeightFactor(float relY) {
+    if (relY >= fogDayRelativeTopY) {
+        return 0.0;
+    }
+    float bottomY = fogDayRelativeTopY - SNOW_WALK_FOG_DAY_TOP_FADE;
+    if (relY <= bottomY) {
+        return 1.0;
+    }
+    float u = (fogDayRelativeTopY - relY) / SNOW_WALK_FOG_DAY_TOP_FADE;
+    return u * u * (3.0 - 2.0 * u);
+}
+
+// Closed-form optical depth of the fog day valley layer along [enter, exit], strictly 0 above fogDayRelativeTopY:
+float snowWalkFogDaySegmentDepth(float unitY, float enter, float exit) {
+    if (!(fogDayExtinction > 0.0) || !(exit > enter)) {
+        return 0.0;
+    }
+    float enterY = eyeFraction.y + enter * unitY;
+    float exitY = eyeFraction.y + exit * unitY;
+    if (enterY >= fogDayRelativeTopY && exitY >= fogDayRelativeTopY) {
+        return 0.0;
+    }
+    float bottomY = fogDayRelativeTopY - SNOW_WALK_FOG_DAY_TOP_FADE;
+    if (enterY <= bottomY && exitY <= bottomY) {
+        return fogDayExtinction * (exit - enter);
+    }
+    float deltaY = exitY - enterY;
+    if (abs(deltaY) < SNOW_WALK_FOG_DAY_HORIZONTAL_EPSILON) {
+        return fogDayExtinction * snowWalkFogDayHeightFactor(0.5 * (enterY + exitY)) * (exit - enter);
+    }
+    float lowY = min(enterY, exitY);
+    float highY = max(enterY, exitY);
+    float dsPerDy = (exit - enter) / (highY - lowY);
+    float depth = 0.0;
+    if (lowY < bottomY) {
+        float belowHigh = min(highY, bottomY);
+        depth += belowHigh - lowY;
+    }
+    float bandLow = max(lowY, bottomY);
+    float bandHigh = min(highY, fogDayRelativeTopY);
+    if (bandHigh > bandLow) {
+        float uLow = (fogDayRelativeTopY - bandHigh) / SNOW_WALK_FOG_DAY_TOP_FADE;
+        float uHigh = (fogDayRelativeTopY - bandLow) / SNOW_WALK_FOG_DAY_TOP_FADE;
+        depth += SNOW_WALK_FOG_DAY_TOP_FADE
+                * (snowWalkFogDaySmoothstepIntegral(uHigh) - snowWalkFogDaySmoothstepIntegral(uLow));
+    }
+    return fogDayExtinction * depth * dsPerDy;
+}
+
+// Gentle horizontal bank modulation around mean 1.0 for calm valley mist, matching FogDayLaw.coverageFactor:
+float snowWalkFogDayCoverage(vec2 offsetXZ) {
+    if (!(fogDayCoverageShare > 0.0)) {
+        return 1.0;
+    }
+    vec2 worldXZ = vec2(eyeBlock.xz & ivec2(SNOW_WALK_FOG_DAY_COVERAGE_MASK)) + eyeFraction.xz + offsetXZ;
+    vec2 uv = worldXZ / float(SNOW_WALK_FOG_DAY_COVERAGE_TILE);
+    float base = texture(fogStructure, vec3(uv.x, 0.5, uv.y)).r;
+    return 1.0 + fogDayCoverageShare * (2.0 * base - 1.0);
 }
 
 // The motion height of the column of a cell, which FarHeights.UNKNOWN makes open. The texel wraps with a bitwise and,
@@ -363,6 +438,8 @@ float snowWalkNearCells(vec3 unit, float startDistance, float endDistance, int m
     bool structureOn = structureShare > 0.0;
     bool blowingOn = hasNoLeavesHeights != 0 && blowingExtinction > 0.0;
     bool blowingStructureOn = blowingOn && blowingStructureShare > 0.0;
+    bool fogDayOn = fogDayExtinction > 0.0;
+    bool fogDayCoverageOn = fogDayOn && fogDayCoverageShare > 0.0;
     float depth = 0.0;
     float enter = startDistance;
     float enterDepth = snowWalkTauAt(enter, 1.0, unit.y);
@@ -376,9 +453,10 @@ float snowWalkNearCells(vec3 unit, float startDistance, float endDistance, int m
         if (share > 0.0) {
             float fallingPart = max(0.0, exitDepth - enterDepth);
             float blowingPart = blowingOn ? snowWalkBlowingSegmentDepth(cell.x, cell.z, unit.y, enter, exit) : 0.0;
-            if (fallingPart > 0.0 || blowingPart > 0.0) {
+            float fogDayPart = fogDayOn ? snowWalkFogDaySegmentDepth(unit.y, enter, exit) : 0.0;
+            if (fallingPart > 0.0 || blowingPart > 0.0 || fogDayPart > 0.0) {
                 float wispFactor = 1.0;
-                if (hasCavityMap != 0) {
+                if (hasCavityMap != 0 && (fallingPart > 0.0 || blowingPart > 0.0)) {
                     vec2 cavity = snowWalkCavityFactors(eyeBlock.x + cell.x, float(eyeBlock.y + cell.y) + 0.5,
                             eyeBlock.z + cell.z);
                     fallingPart *= cavity.x;
@@ -394,7 +472,10 @@ float snowWalkNearCells(vec3 unit, float startDistance, float endDistance, int m
                     float blowingDensity = snowWalkBlowingStructureDensity(middle * unit);
                     blowingPart *= 1.0 + wispFactor * (blowingDensity - 1.0);
                 }
-                depth += share * (fallingPart + blowingPart);
+                if (fogDayCoverageOn && fogDayPart > 0.0) {
+                    fogDayPart *= snowWalkFogDayCoverage(middle * unit.xz);
+                }
+                depth += share * (fallingPart + blowingPart + fogDayPart);
             }
         }
         enter = exit;
@@ -420,6 +501,9 @@ float snowWalkNearCells(vec3 unit, float startDistance, float endDistance, int m
     }
     if (!reachedEnd) {
         depth += max(0.0, snowWalkTauAt(endDistance, 1.0, unit.y) - enterDepth);
+        if (fogDayOn) {
+            depth += snowWalkFogDaySegmentDepth(unit.y, enter, endDistance);
+        }
     }
     capped = !reachedEnd;
     return depth;
@@ -467,6 +551,8 @@ float snowWalkFarCells(vec3 unit, float startDistance, float endDistance, int ma
     bool structureOn = structureShare > 0.0;
     bool blowingOn = hasNoLeavesHeights != 0 && blowingExtinction > 0.0;
     bool blowingStructureOn = blowingOn && blowingStructureShare > 0.0;
+    bool fogDayOn = fogDayExtinction > 0.0;
+    bool fogDayCoverageOn = fogDayOn && fogDayCoverageShare > 0.0;
     float depth = 0.0;
     float enter = startDistance;
     float enterDepth = snowWalkTauAt(enter, 1.0, unit.y);
@@ -483,9 +569,10 @@ float snowWalkFarCells(vec3 unit, float startDistance, float endDistance, int ma
             float fallingPart = max(0.0, exitDepth - enterDepth);
             float blowingPart = blowingOn
                     ? snowWalkBlowingSegmentDepth(columnCell.x, columnCell.z, unit.y, enter, exit) : 0.0;
-            if (fallingPart > 0.0 || blowingPart > 0.0) {
+            float fogDayPart = fogDayOn ? snowWalkFogDaySegmentDepth(unit.y, enter, exit) : 0.0;
+            if (fallingPart > 0.0 || blowingPart > 0.0 || fogDayPart > 0.0) {
                 float wispFactor = 1.0;
-                if (hasCavityMap != 0) {
+                if (hasCavityMap != 0 && (fallingPart > 0.0 || blowingPart > 0.0)) {
                     vec2 cavity = snowWalkCavityFactors(eyeBlock.x + columnCell.x, float(eyeBlock.y + columnCell.y),
                             eyeBlock.z + columnCell.z);
                     fallingPart *= cavity.x;
@@ -501,7 +588,10 @@ float snowWalkFarCells(vec3 unit, float startDistance, float endDistance, int ma
                     float blowingDensity = snowWalkBlowingStructureDensity(middle * unit);
                     blowingPart *= 1.0 + wispFactor * (blowingDensity - 1.0);
                 }
-                depth += share * (fallingPart + blowingPart);
+                if (fogDayCoverageOn && fogDayPart > 0.0) {
+                    fogDayPart *= snowWalkFogDayCoverage(middle * unit.xz);
+                }
+                depth += share * (fallingPart + blowingPart + fogDayPart);
             }
         }
         enter = exit;
@@ -527,6 +617,9 @@ float snowWalkFarCells(vec3 unit, float startDistance, float endDistance, int ma
     }
     if (!reachedEnd) {
         depth += max(0.0, snowWalkTauAt(endDistance, 1.0, unit.y) - enterDepth);
+        if (fogDayOn) {
+            depth += snowWalkFogDaySegmentDepth(unit.y, enter, endDistance);
+        }
     }
     capped = !reachedEnd;
     return depth;
@@ -545,7 +638,7 @@ float snowWalkPiece(vec3 unit, float startDistance, float endDistance, int partM
     nearCapped = false;
     farSteps = 0;
     farCapped = false;
-    if (!(eyeExtinction > 0.0 || (blowingExtinction > 0.0 && hasNoLeavesHeights != 0))
+    if (!(eyeExtinction > 0.0 || (blowingExtinction > 0.0 && hasNoLeavesHeights != 0) || fogDayExtinction > 0.0)
             || any(isnan(unit)) || any(isinf(unit))) {
         return 0.0;
     }
@@ -569,7 +662,8 @@ float snowWalkPiece(vec3 unit, float startDistance, float endDistance, int partM
     bool runsFar = (partMask & 2) != 0;
     float depth;
     if (!runsNear && !runsFar) {
-        depth = max(0.0, snowWalkTauAt(endDistance, 1.0, unit.y) - snowWalkTauAt(nearStart, 1.0, unit.y));
+        depth = max(0.0, snowWalkTauAt(endDistance, 1.0, unit.y) - snowWalkTauAt(nearStart, 1.0, unit.y))
+                + snowWalkFogDaySegmentDepth(unit.y, nearStart, endDistance);
     } else {
         depth = 0.0;
         if (nearEnd > nearStart) {
@@ -580,7 +674,8 @@ float snowWalkPiece(vec3 unit, float startDistance, float endDistance, int partM
                 nearSteps = steps;
                 nearCapped = isCapped;
             } else {
-                depth += max(0.0, snowWalkTauAt(nearEnd, 1.0, unit.y) - snowWalkTauAt(nearStart, 1.0, unit.y));
+                depth += max(0.0, snowWalkTauAt(nearEnd, 1.0, unit.y) - snowWalkTauAt(nearStart, 1.0, unit.y))
+                        + snowWalkFogDaySegmentDepth(unit.y, nearStart, nearEnd);
             }
         }
         if (endDistance > farStart) {
@@ -592,7 +687,8 @@ float snowWalkPiece(vec3 unit, float startDistance, float endDistance, int partM
                 farSteps = steps;
                 farCapped = isCapped;
             } else {
-                depth += max(0.0, snowWalkTauAt(endDistance, 1.0, unit.y) - snowWalkTauAt(farStart, 1.0, unit.y));
+                depth += max(0.0, snowWalkTauAt(endDistance, 1.0, unit.y) - snowWalkTauAt(farStart, 1.0, unit.y))
+                        + snowWalkFogDaySegmentDepth(unit.y, farStart, endDistance);
             }
         }
     }

@@ -33,6 +33,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.logging.LogUtils;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.client.FHShaders;
+import com.teammoeg.frostedheart.content.climate.render.fog.FogDayLaw;
 import com.teammoeg.frostedheart.content.climate.render.fog.HeightFog;
 import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
 import net.minecraft.client.Minecraft;
@@ -351,6 +352,14 @@ public final class LightPillarRenderer {
                 fade *= (float) LightPillarOptics.fogVisibility(
                         LightPillarOptics.fogDistance(offsetX, offsetY, offsetZ, cylinderFog), fogStart, fogEnd,
                         fogOpacity);
+                if (newFogDrawn && WeatherFogRenderer.fogDayExtinction() > 0.0) {
+                    double length = Math.sqrt(offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ);
+                    if (length > 0.0) {
+                        fade *= (float) HeightFog.transmittance(FogDayLaw.segmentOpticalDepth(
+                                WeatherFogRenderer.fogDayExtinction(), WeatherFogRenderer.fogDayTopY(), eyeY,
+                                offsetY / length, 0.0, length));
+                    }
+                }
             }
             if (!(fade > 0.0F)) {
                 continue;

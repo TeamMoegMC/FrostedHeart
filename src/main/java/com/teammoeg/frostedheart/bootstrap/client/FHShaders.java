@@ -213,7 +213,9 @@ public class FHShaders extends Shaders {
             diamondDustUnloadOnReload = true;
         }
         if (DIAMOND_DUST_VERTEX == null) {
-            String source = readShaderSource(FHMain.rl("shaders/lamp_light.glsl")) + "\n"
+            String source = readShaderSource(FHMain.rl("shaders/weather_fog.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/weather_fog_excess.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/lamp_light.glsl")) + "\n"
                     + readShaderSource(FHMain.rl("shaders/diamond_dust.glsl"));
             Shader vertex = Shader.loadShader(Shader.ShaderType.VERTEX,
                     "#version 150\n#define VERTEX_SHADER\n#define LAMP_LIGHT_FIELD\n" + source);

@@ -1374,6 +1374,87 @@ public final class SnowFogWalkGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void fogDayValleyLayerHasSmoothTopZeroAboveAndRespectsShelter(GameTestHelper helper) {
+        short[] openHeights = new short[FarHeights.SIZE * FarHeights.SIZE];
+        Arrays.fill(openHeights, (short) 63);
+        byte[] distances = new byte[FIELD_SIZE * FIELD_SIZE * FIELD_SIZE];
+        Arrays.fill(distances, (byte) 0);
+        float[] table = new float[SnowFogWalk.TABLE_SIZE];
+        SnowFogWalk.buildTable(FogDayLaw.DECAY_LENGTH, table);
+
+        SnowFogWalk walk = new SnowFogWalk();
+        walk.setField(distances, FIELD_SIZE);
+        walk.setShownBox(true, -64, 0, -64, 63, 127, 63);
+        walk.setHeights(openHeights);
+        walk.setTable(table);
+        walk.setRadius(FIELD_RADIUS);
+        walk.setFieldFade(1.0);
+        // Falling snow extinction is 0: only valley fog day is active.
+        walk.setFog(0.0, HEIGHT_SCALE);
+        double layerExtinction = FogDayLaw.extinction(48.0, 1.0);
+        double topY = 79.0;
+        walk.setFogDay(layerExtinction, topY, 0.0);
+
+        // Eye inside valley (y = 64.5 < topY - 8 = 71): horizontal ray matches exact depth across near & far cells.
+        walk.setEye(0, 64, 0, 0.5, 0.5, 0.5);
+        double expectedNear = 10.0 * layerExtinction;
+        double actualNear = walk.opticalDepth(10.0, 0.0, 0.0);
+        helper.assertTrue(Math.abs(actualNear - expectedNear) <= DEPTH_TOLERANCE,
+                "Fog day near horizontal optical depth is " + actualNear + " instead of " + expectedNear);
+
+        double expectedFar = 50.0 * layerExtinction;
+        double actualFar = walk.opticalDepth(50.0, 0.0, 0.0);
+        helper.assertTrue(Math.abs(actualFar - expectedFar) <= DEPTH_TOLERANCE,
+                "Fog day far horizontal optical depth is " + actualFar + " instead of " + expectedFar);
+
+        // Rising ray crossing topY matches exact FogDayLaw.segmentOpticalDepth, with zero sky tail above topY.
+        double dirLen = Math.sqrt(1.0 + 0.5 * 0.5);
+        double unitX = 1.0 / dirLen;
+        double unitY = 0.5 / dirLen;
+        double risingDist = 60.0;
+        double expectedRising = FogDayLaw.segmentOpticalDepth(layerExtinction, topY, 64.5, unitY, 0.0, risingDist);
+        double actualRising = walk.opticalDepth(unitX * risingDist, unitY * risingDist, 0.0);
+        helper.assertTrue(Math.abs(actualRising - expectedRising) <= DEPTH_TOLERANCE,
+                "Fog day rising optical depth is " + actualRising + " instead of " + expectedRising);
+        double skyRising = walk.skyOpticalDepth(unitX, unitY, 0.0, risingDist);
+        helper.assertTrue(Math.abs(skyRising - expectedRising) <= DEPTH_TOLERANCE,
+                "Fog day sky optical depth is " + skyRising + " instead of " + expectedRising);
+
+        // Eye above topY (y = 85.5 > 79.0): strictly 0 optical depth for level and sky rays.
+        walk.setEye(0, 85, 0, 0.5, 0.5, 0.5);
+        double aboveLevel = walk.opticalDepth(50.0, 0.0, 0.0);
+        double aboveSky = walk.skyOpticalDepth(1.0, 0.0, 0.0, 50.0);
+        helper.assertTrue(aboveLevel == 0.0 && aboveSky == 0.0,
+                "Fog day above topY gave level " + aboveLevel + " and sky " + aboveSky);
+
+        // Sheltered cells (indoors) give 0 valley fog even below topY.
+        Arrays.fill(distances, (byte) SnowField.SHELTERED);
+        walk.setEye(0, 64, 0, 0.5, 0.5, 0.5);
+        double shelteredDepth = walk.opticalDepth(10.0, 0.0, 0.0);
+        helper.assertTrue(shelteredDepth == 0.0, "Fog day inside shelter was " + shelteredDepth);
+
+        // Column excesses with eyeExtinction == 0 equal walked valley fog depth directly.
+        Arrays.fill(distances, (byte) 0);
+        double[] boundaries = {5.0, 10.0};
+        double[] excesses = new double[2];
+        walk.columnExcesses(1.0, 0.0, 0.0, boundaries, 2, excesses);
+        helper.assertTrue(Math.abs(excesses[1] - expectedNear) <= DEPTH_TOLERANCE,
+                "Fog day column excess at 10 blocks is " + excesses[1] + " instead of " + expectedNear);
+
+        // Horizontal coverage modulation with FogStructure produces finite positive depth.
+        byte[] structureTexels = new byte[STRUCTURE_TEXEL_COUNT];
+        FogStructure.build(FogStructure.SEED, structureTexels);
+        FogStructure structure = new FogStructure();
+        structure.setTexture(structureTexels);
+        walk.setStructure(structure);
+        walk.setFogDay(layerExtinction, topY, FogDayLaw.COVERAGE_MODULATION);
+        double modulatedDepth = walk.opticalDepth(50.0, 0.0, 0.0);
+        helper.assertTrue(Double.isFinite(modulatedDepth) && modulatedDepth > 0.0,
+                "Fog day depth with horizontal coverage modulation was " + modulatedDepth);
+        helper.succeed();
+    }
+
     static final class ReferenceLayout {
         private final byte[] distances;
         private final short[] heights;

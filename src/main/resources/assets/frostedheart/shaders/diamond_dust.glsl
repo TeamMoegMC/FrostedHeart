@@ -82,6 +82,11 @@ uniform vec2 eyeFraction;
 uniform float eyeY;
 // The gain on lamp glints, 0 while lamps light none:
 uniform float lampGain;
+// Weather fog transmittance from the froxel grid built earlier in the frame:
+uniform int hasWeatherFog;
+uniform float fogEyeExtinction;
+uniform float fogHeightScale;
+uniform vec2 fogScreenSize;
 
 flat out vec3 glintLight;
 noperspective out vec2 spriteCorner;
@@ -289,6 +294,13 @@ void main() {
 
     vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
     vec4 center = viewProjection * vec4(offset, 1.0);
+    if (hasWeatherFog != 0 && center.w > 0.0) {
+        vec2 fogPixel = ((center.xy / center.w) * 0.5 + 0.5) * fogScreenSize;
+        vec2 fogUv = clamp(fogPixel / (float(divisor) * vec2(columnCount, rowCount)), vec2(0.0), vec2(1.0));
+        float fogTau = clamp(fogOpticalDepth(fogEyeExtinction, eyeDistance, offset.y, fogHeightScale)
+                + froxelExcessAtDistance(eyeDistance, fogUv), 0.0, FOG_MAXIMUM_OPTICAL_DEPTH);
+        glintLight *= exp(-fogTau);
+    }
     center.xy += corner * radius * pixelToClip * center.w;
     gl_Position = center;
     spriteCorner = corner;

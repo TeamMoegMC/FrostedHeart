@@ -128,6 +128,12 @@ public final class CalculatedSkyClientCommand {
                                         WeatherLaw.HIGHEST_PINNED_HOURS_SINCE_SNOW))
                                         .executes(context -> pinLawHoursSinceSnow(context,
                                                 DoubleArgumentType.getDouble(context, "hours")))))
+                        .then(literal("humidity")
+                                .then(literal("off").executes(context -> pinLawHumidity(context, Double.NaN)))
+                                .then(Commands.argument("value", DoubleArgumentType.doubleArg(0.0,
+                                        WeatherLaw.HIGHEST_PINNED_HUMIDITY))
+                                        .executes(context -> pinLawHumidity(context,
+                                                DoubleArgumentType.getDouble(context, "value")))))
                         .then(literal("weather").then(lawWeather("off", null))
                                 .then(lawWeather("clear", WeatherLaw.PinnedWeather.CLEAR))
                                 .then(lawWeather("snow", WeatherLaw.PinnedWeather.SNOW))
@@ -333,6 +339,13 @@ public final class CalculatedSkyClientCommand {
         ClimateWeather.pinHoursSinceSnow(hours);
         send(context, Double.isNaN(hours) ? "Weather law hours since snow follows the climate"
                 : String.format(Locale.ROOT, "Weather law hours since snow pinned at %.1f h", hours));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int pinLawHumidity(CommandContext<CommandSourceStack> context, double humidity) {
+        ClimateWeather.pinHumidity(humidity);
+        send(context, Double.isNaN(humidity) ? "Weather law humidity follows the climate"
+                : String.format(Locale.ROOT, "Weather law humidity pinned at %.1f", humidity));
         return Command.SINGLE_SUCCESS;
     }
 

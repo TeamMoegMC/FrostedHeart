@@ -117,12 +117,14 @@ public final class ClimateWeather {
         updatedPartialTick = partialTick;
         surfaceTemperature = ClientClimateData.synced ? findSurfaceTemperature(level) : Double.NaN;
         double climateWind = ClientClimateData.synced ? ClientClimateData.getWind() : Double.NaN;
+        double climateHumidity = ClientClimateData.synced ? ClientClimateData.getHumidity() : Double.NaN;
         double hoursSinceSnow = Double.POSITIVE_INFINITY;
         if (ClientClimateData.synced && ClientClimateData.lastSnowEndHour >= 0L) {
             double climateHours = ClientWeatherState.INSTANCE.frameClimateSeconds(partialTick)
                     / SECONDS_PER_CLIMATE_HOUR;
             hoursSinceSnow = Math.max(0.0, climateHours - ClientClimateData.lastSnowEndHour);
         }
+        double fogDayTopY = level.getSeaLevel() + SkySetting.FOG_DAY_TOP_ABOVE_SEA.get();
         LAW.update(stepSeconds, level.getRainLevel(partialTick), level.getThunderLevel(partialTick),
                 CalculatedSkyScreenshots.isWeatherHeld(), surfaceTemperature, climateWind,
                 SkySetting.FOG_SNOW_VISIBILITY.get(), SkySetting.FOG_BLIZZARD_VISIBILITY.get(),
@@ -131,7 +133,8 @@ public final class ClimateWeather {
                 level.getDayTime() + partialTick,
                 SkySetting.FOG_SNOW_STRUCTURE_SHARE.get(), SkySetting.FOG_BLIZZARD_STRUCTURE_SHARE.get(),
                 hoursSinceSnow, SkySetting.WEATHER_BLOWING_ENABLED.isOn(),
-                SkySetting.WEATHER_BLOWING_VISIBILITY.get());
+                SkySetting.WEATHER_BLOWING_VISIBILITY.get(), climateHumidity, SkySetting.FOG_DAY_ENABLED.isOn(),
+                SkySetting.FOG_DAY_VISIBILITY.get(), fogDayTopY);
     }
 
     /**
@@ -189,6 +192,13 @@ public final class ClimateWeather {
     }
 
     /**
+     * Holds the humidity of the law, or lets it go for NaN.
+     */
+    public static void pinHumidity(double humidity) {
+        LAW.pinHumidity(humidity);
+    }
+
+    /**
      * Holds the weather of the law, or lets it go for null.
      */
     public static void pinWeather(@Nullable WeatherLaw.PinnedWeather weather) {
@@ -202,6 +212,8 @@ public final class ClimateWeather {
         WeatherLaw.PinnedWeather pinnedWeather = LAW.pinnedWeather();
         String hoursText = Double.isFinite(LAW.hoursSinceSnow())
                 ? String.format(Locale.ROOT, "%.1f h", LAW.hoursSinceSnow()) : "none";
+        String humidityText = Double.isFinite(LAW.humidity())
+                ? String.format(Locale.ROOT, "%.1f", LAW.humidity()) : "unknown";
         return new String[] {
                 String.format(Locale.ROOT, "Weather law temperature %.2f C toward %.2f at the surface y %d "
                                 + "(climate %.1f, dimension %.1f, biome %.1f), physical %.1f C",
@@ -219,10 +231,14 @@ public final class ClimateWeather {
                 String.format(Locale.ROOT, "Blowing snow amount %.3f, hours since snow %s, ground extinction %.4f "
                                 + "per block, Hb %.2f blocks",
                         LAW.blowingAmount(), hoursText, LAW.blowingExtinction(), LAW.blowingHeightScale()),
-                String.format(Locale.ROOT, "Pins: temperature %s, wind %s, hoursSinceSnow %s, weather %s; "
-                                + "screenshot weather held %s",
+                String.format(Locale.ROOT, "Fog day intensity %.3f, humidity %s (climate %.1f), extinction %.4f "
+                                + "per block, top y %.1f",
+                        LAW.fogDayIntensity(), humidityText, ClientClimateData.getHumidity(), LAW.fogDayExtinction(),
+                        LAW.fogDayTopY()),
+                String.format(Locale.ROOT, "Pins: temperature %s, wind %s, hoursSinceSnow %s, humidity %s, "
+                                + "weather %s; screenshot weather held %s",
                         describePin(LAW.pinnedTemperature(), "%.1f C"), describePin(LAW.pinnedWindLevel(), "%.1f"),
-                        describePin(LAW.pinnedHoursSinceSnow(), "%.1f h"),
+                        describePin(LAW.pinnedHoursSinceSnow(), "%.1f h"), describePin(LAW.pinnedHumidity(), "%.1f"),
                         pinnedWeather == null ? "off" : pinnedWeather.name().toLowerCase(Locale.ROOT),
                         CalculatedSkyScreenshots.isWeatherHeld() ? "yes" : "no")
         };

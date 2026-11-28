@@ -70,6 +70,10 @@ public final class WeatherLaw implements WeatherConditions {
      * The highest hours-since-snow value that the client command and the screenshot harness pin.
      */
     public static final double HIGHEST_PINNED_HOURS_SINCE_SNOW = BlowingSnowLaw.HIGHEST_PINNED_HOURS_SINCE_SNOW;
+    /**
+     * The highest humidity value that the client command and the screenshot harness pin.
+     */
+    public static final double HIGHEST_PINNED_HUMIDITY = FogDayLaw.MAXIMUM_HUMIDITY;
 
     /**
      * A weather that a pin holds in place of the client's rain and thunder levels.
@@ -118,9 +122,17 @@ public final class WeatherLaw implements WeatherConditions {
     private double blowingAmount;
     private double blowingExtinction;
     private double blowingHeightScale = BlowingSnowLaw.MINIMUM_HEIGHT_SCALE;
+    private double humidity = Double.NaN;
+    private double fogDayIntensity;
+    private double fogDayExtinction;
+    private double fogDayTopY = 79.0;
+    private boolean snapFogDay = true;
+    private boolean lastFogDayEnabled;
+    private double lastDayTicks = Double.NaN;
     private double pinnedTemperature = Double.NaN;
     private double pinnedWindLevel = Double.NaN;
     private double pinnedHoursSinceSnow = Double.NaN;
+    private double pinnedHumidity = Double.NaN;
     @Nullable
     private PinnedWeather pinnedWeather;
 
@@ -168,6 +180,25 @@ public final class WeatherLaw implements WeatherConditions {
             double heightScale, double snowDecayLength, double blizzardDecayLength, double windScale, double dayTicks,
             double snowStructureShare, double blizzardStructureShare, double hoursSinceSnow, boolean blowingEnabled,
             double blowingVisibility) {
+        update(stepSeconds, rainLevel, thunderLevel, weatherHeld, surfaceTemperature, windLevel, snowVisibility,
+                blizzardVisibility, heightScale, snowDecayLength, blizzardDecayLength, windScale, dayTicks,
+                snowStructureShare, blizzardStructureShare, hoursSinceSnow, blowingEnabled, blowingVisibility,
+                Double.NaN, false, 48.0, 79.0);
+    }
+
+    /**
+     * Takes the weather of this frame, including blowing snow and fog day inputs.
+     * @param humidity climate humidity in the range 0 to 50, or NaN when unknown
+     * @param fogDayEnabled whether calm humid valley fog days are enabled
+     * @param fogDayVisibility visibility in blocks inside a full valley fog layer
+     * @param fogDayTopY world height in blocks at and above which the valley fog layer ends
+     */
+    public void update(double stepSeconds, float rainLevel, float thunderLevel, boolean weatherHeld,
+            double surfaceTemperature, double windLevel, double snowVisibility, double blizzardVisibility,
+            double heightScale, double snowDecayLength, double blizzardDecayLength, double windScale, double dayTicks,
+            double snowStructureShare, double blizzardStructureShare, double hoursSinceSnow, boolean blowingEnabled,
+            double blowingVisibility, double humidity, boolean fogDayEnabled, double fogDayVisibility,
+            double fogDayTopY) {
         double temperatureTarget = Double.isNaN(pinnedTemperature) ? surfaceTemperature : pinnedTemperature;
         double windTarget = Double.isNaN(pinnedWindLevel) ? windLevel : pinnedWindLevel;
         if (!Double.isNaN(temperatureTarget)) {
@@ -212,6 +243,22 @@ public final class WeatherLaw implements WeatherConditions {
         this.blowingHeightScale = BlowingSnowLaw.heightScale(computedBlowingAmount);
         this.blowingExtinction = canBlow ? BlowingSnowLaw.groundExtinction(blowingVisibility, computedBlowingAmount)
                 : 0.0;
+        double effectiveHumidity = Double.isNaN(pinnedHumidity) ? humidity : pinnedHumidity;
+        this.humidity = effectiveHumidity;
+        boolean timeJumped = !Double.isNaN(lastDayTicks)
+                && Math.abs(dayTicks - lastDayTicks) > FogDayLaw.DAY_TIME_SNAP_TICKS;
+        lastDayTicks = dayTicks;
+        boolean fogDayToggled = fogDayEnabled != lastFogDayEnabled;
+        lastFogDayEnabled = fogDayEnabled;
+        double fogDayTarget = fogDayEnabled
+                ? FogDayLaw.targetIntensity(this.windLevel, effectiveHumidity, snowfallFog.snowfallIntensity(),
+                        dayTicks)
+                : 0.0;
+        this.fogDayIntensity = smooth(this.fogDayIntensity, fogDayTarget, stepSeconds,
+                FogDayLaw.INTENSITY_TIME_CONSTANT_SECONDS, snapFogDay || timeJumped || fogDayToggled || !fogDayEnabled);
+        snapFogDay = false;
+        this.fogDayTopY = fogDayTopY;
+        this.fogDayExtinction = fogDayEnabled ? FogDayLaw.extinction(fogDayVisibility, this.fogDayIntensity) : 0.0;
     }
 
     /**
@@ -230,6 +277,12 @@ public final class WeatherLaw implements WeatherConditions {
         blowingAmount = 0.0;
         blowingExtinction = 0.0;
         blowingHeightScale = BlowingSnowLaw.MINIMUM_HEIGHT_SCALE;
+        humidity = Double.NaN;
+        fogDayIntensity = 0.0;
+        fogDayExtinction = 0.0;
+        snapFogDay = true;
+        lastFogDayEnabled = false;
+        lastDayTicks = Double.NaN;
     }
 
     /**
@@ -251,6 +304,7 @@ public final class WeatherLaw implements WeatherConditions {
         if (Double.doubleToLongBits(level) != Double.doubleToLongBits(pinnedWindLevel)) {
             pinnedWindLevel = level;
             snapWind = true;
+            snapFogDay = true;
         }
     }
 
@@ -262,10 +316,24 @@ public final class WeatherLaw implements WeatherConditions {
     }
 
     /**
+     * Holds the humidity in place of the climate's humidity, or lets it go for NaN. A change makes the next update
+     * take the fog day intensity at once.
+     */
+    public void pinHumidity(double humidity) {
+        if (Double.doubleToLongBits(humidity) != Double.doubleToLongBits(pinnedHumidity)) {
+            pinnedHumidity = humidity;
+            snapFogDay = true;
+        }
+    }
+
+    /**
      * Holds a weather in place of the client's rain and thunder levels, or lets it go for null.
      */
     public void pinWeather(@Nullable PinnedWeather weather) {
-        pinnedWeather = weather;
+        if (weather != pinnedWeather) {
+            pinnedWeather = weather;
+            snapFogDay = true;
+        }
     }
 
     /**
@@ -287,6 +355,13 @@ public final class WeatherLaw implements WeatherConditions {
      */
     public double pinnedHoursSinceSnow() {
         return pinnedHoursSinceSnow;
+    }
+
+    /**
+     * The pinned humidity (0 to 50), or NaN when none is pinned.
+     */
+    public double pinnedHumidity() {
+        return pinnedHumidity;
     }
 
     /**
@@ -377,6 +452,10 @@ public final class WeatherLaw implements WeatherConditions {
 
     @Override
     public double decayLength() {
+        double snowfall = snowfallFog.snowfallIntensity();
+        if (fogDayExtinction > 0.0 && snowfall < 1.0) {
+            return FogDayLaw.DECAY_LENGTH + (snowfallFog.decayLength() - FogDayLaw.DECAY_LENGTH) * snowfall;
+        }
         return snowfallFog.decayLength();
     }
 
@@ -412,9 +491,31 @@ public final class WeatherLaw implements WeatherConditions {
         return blowingExtinction;
     }
 
+    /**
+     * Climate humidity (0 to 50) used by the last update, or NaN before an update gave one.
+     */
+    public double humidity() {
+        return humidity;
+    }
+
     @Override
     public double blowingHeightScale() {
         return blowingHeightScale;
+    }
+
+    @Override
+    public double fogDayIntensity() {
+        return fogDayIntensity;
+    }
+
+    @Override
+    public double fogDayExtinction() {
+        return fogDayExtinction;
+    }
+
+    @Override
+    public double fogDayTopY() {
+        return fogDayTopY;
     }
 
     /**

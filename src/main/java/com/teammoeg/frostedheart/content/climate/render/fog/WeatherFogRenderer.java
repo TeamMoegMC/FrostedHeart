@@ -348,6 +348,10 @@ public final class WeatherFogRenderer {
     private static double frameBlowingStructureShare;
     private static double frameBlowingEyeExtinction;
     private static int frameNoLeavesTexture;
+    private static double frameFogDayExtinction;
+    private static double frameFogDayTopY;
+    private static double frameFogDayCoverageShare;
+    private static double frameFogDayEyeExtinction;
     /**
      * When the shown box was filled, and whether it held a cell in the frame before, for the fade of the field.
      */
@@ -690,8 +694,9 @@ public final class WeatherFogRenderer {
      * The values it replaces are restored by restoreFittedFog at the end of the weather stage.
      */
     private static void fitFogAtEye() {
-        double effectiveExtinction = eyeExtinction + frameBlowingEyeExtinction;
-        if (!drawnThisFrame || !(eyeExtinction > 0.0 || frameBlowingEyeExtinction > 1.0e-4)) {
+        double effectiveExtinction = eyeExtinction + frameBlowingEyeExtinction + frameFogDayEyeExtinction;
+        if (!drawnThisFrame || !(eyeExtinction > 0.0 || frameBlowingEyeExtinction > 1.0e-4
+                || frameFogDayEyeExtinction > 1.0e-4)) {
             return;
         }
         savedFogStart = RenderSystem.getShaderFogStart();
@@ -913,14 +918,31 @@ public final class WeatherFogRenderer {
         if (!CalculatedSkyRenderer.isDrawing(level) || hasFogMobEffect(event.getCamera())) {
             return;
         }
-        double snowfallIntensity = weather().snowfallIntensity();
-        if (!(snowfallIntensity > 0.0) || !ClimateWeather.law().isColdEnoughToSnow()) {
+        WeatherConditions conditions = weather();
+        boolean coldEnough = ClimateWeather.law().isColdEnoughToSnow();
+        boolean snowing = coldEnough && conditions.snowfallIntensity() > 0.0;
+        double fogDayExtinction = conditions.fogDayExtinction();
+        if (!snowing && !(fogDayExtinction > 0.0)) {
             return;
         }
+        double colorBlend = 1.0;
+        if (!snowing) {
+            colorBlend = FogDayLaw.heightFactor(event.getCamera().getPosition().y, conditions.fogDayTopY());
+            if (!(colorBlend > 0.0)) {
+                return;
+            }
+        }
         updateSnowColor(level, (float) event.getPartialTick(), false);
-        event.setRed(snowColor[0]);
-        event.setGreen(snowColor[1]);
-        event.setBlue(snowColor[2]);
+        if (colorBlend >= 1.0) {
+            event.setRed(snowColor[0]);
+            event.setGreen(snowColor[1]);
+            event.setBlue(snowColor[2]);
+        } else {
+            float factor = (float) colorBlend;
+            event.setRed(event.getRed() + (snowColor[0] - event.getRed()) * factor);
+            event.setGreen(event.getGreen() + (snowColor[1] - event.getGreen()) * factor);
+            event.setBlue(event.getBlue() + (snowColor[2] - event.getBlue()) * factor);
+        }
     }
 
     /**
@@ -942,10 +964,14 @@ public final class WeatherFogRenderer {
         ClimateWeather.update(level, partialTick);
         advanceWind();
         WeatherConditions conditions = weather();
-        if (!(conditions.referenceExtinction() > 0.0 || conditions.blowingExtinction() > 0.0)) {
+        boolean coldEnough = ClimateWeather.law().isColdEnoughToSnow();
+        double fallingReference = coldEnough ? conditions.referenceExtinction() : 0.0;
+        double blowingGround = coldEnough ? conditions.blowingExtinction() : 0.0;
+        double fogDayLayer = conditions.fogDayExtinction();
+        if (!(fallingReference > 0.0 || blowingGround > 0.0 || fogDayLayer > 0.0)) {
             return false;
         }
-        if (camera.getFluidInCamera() != FogType.NONE || !ClimateWeather.law().isColdEnoughToSnow()) {
+        if (camera.getFluidInCamera() != FogType.NONE) {
             return false;
         }
         viewProjection.set(projectionMatrix).mul(poseStack.last().pose());
@@ -956,12 +982,16 @@ public final class WeatherFogRenderer {
         double eyeX = cameraPosition.x + eyeOffset.x;
         double eyeY = cameraPosition.y + eyeOffset.y;
         double eyeZ = cameraPosition.z + eyeOffset.z;
-        eyeExtinction = HeightFog.extinctionAt(conditions.referenceExtinction(), level.getSeaLevel(),
+        eyeExtinction = HeightFog.extinctionAt(fallingReference, level.getSeaLevel(),
                 conditions.heightScale(), eyeY);
-        frameBlowingExtinction = conditions.blowingExtinction();
+        frameBlowingExtinction = blowingGround;
         frameBlowingHeightScale = conditions.blowingHeightScale();
         frameBlowingStructureShare = frameBlowingExtinction > 0.0
                 ? BlowingSnowLaw.structureShare(conditions.structureShare()) : 0.0;
+        frameFogDayExtinction = fogDayLayer;
+        frameFogDayTopY = conditions.fogDayTopY();
+        frameFogDayCoverageShare = frameFogDayExtinction > 0.0 ? FogDayLaw.COVERAGE_MODULATION : 0.0;
+        frameFogDayEyeExtinction = FogDayLaw.extinctionAt(frameFogDayExtinction, eyeY, frameFogDayTopY);
         // The fog draws with the calculated sky, which needs its state built for the frame, as isDrawing tells:
         if (!CalculatedSkyRenderer.isDrawing(level)) {
             return false;
@@ -2102,8 +2132,22 @@ public final class WeatherFogRenderer {
     /**
      * The fog's height scale in blocks of the frame the fog was last drawn in.
      */
-    static double heightScale() {
+    public static double heightScale() {
         return frameHeightScale;
+    }
+
+    /**
+     * The fog day valley layer extinction per block of the frame the fog was last drawn in.
+     */
+    public static double fogDayExtinction() {
+        return frameFogDayExtinction;
+    }
+
+    /**
+     * The fog day valley top world height of the frame the fog was last drawn in.
+     */
+    public static double fogDayTopY() {
+        return frameFogDayTopY;
     }
 
     /**
@@ -2164,29 +2208,30 @@ public final class WeatherFogRenderer {
     }
 
     /**
-     * The excess array of the froxel grid of the frame and the grid's shape, which the snowflakes read the fog through.
+     * The excess array of the froxel grid of the frame and the grid's shape, which snowflakes and diamond dust glints
+     * read the fog through.
      */
-    static int excessTexture() {
+    public static int excessTexture() {
         return excessTexture;
     }
 
-    static int froxelColumnCount() {
+    public static int froxelColumnCount() {
         return frameColumnCount;
     }
 
-    static int froxelRowCount() {
+    public static int froxelRowCount() {
         return frameRowCount;
     }
 
-    static int froxelSliceCount() {
+    public static int froxelSliceCount() {
         return frameSliceCount;
     }
 
-    static double froxelRangeDistance() {
+    public static double froxelRangeDistance() {
         return frameRangeDistance;
     }
 
-    static int froxelDivisor() {
+    public static int froxelDivisor() {
         return frameFroxelDivisor;
     }
 
@@ -2201,20 +2246,31 @@ public final class WeatherFogRenderer {
      */
     public static void fitCloudFog(double cameraY, float cloudHeight) {
         try {
-            if (!drawnThisFrame || !(eyeExtinction > 0.0)) {
+            if (!drawnThisFrame) {
                 return;
             }
-            double visibility = HeightFog.VISIBILITY_OPTICAL_DEPTH / eyeExtinction;
-            RenderSystem.setShaderFogStart(0.0F);
-            RenderSystem.setShaderFogEnd((float) (visibility / 4.0));
-            double verticalOffset = cloudHeight - frameEyeY;
-            double cloudTransmittance = HeightFog.transmittance(HeightFog.opticalDepth(eyeExtinction,
-                    Math.abs(verticalOffset), verticalOffset, weather().heightScale()));
-            float[] fogColor = RenderSystem.getShaderFogColor();
-            savedCloudFogAlpha = fogColor[3];
-            RenderSystem.setShaderFogColor(fogColor[0], fogColor[1], fogColor[2],
-                    (float) (savedCloudFogAlpha * cloudTransmittance));
-            cloudFogFitted = true;
+            if (eyeExtinction > 0.0) {
+                double visibility = HeightFog.VISIBILITY_OPTICAL_DEPTH / eyeExtinction;
+                RenderSystem.setShaderFogStart(0.0F);
+                RenderSystem.setShaderFogEnd((float) (visibility / 4.0));
+                double verticalOffset = cloudHeight - frameEyeY;
+                double cloudTransmittance = HeightFog.transmittance(HeightFog.opticalDepth(eyeExtinction,
+                        Math.abs(verticalOffset), verticalOffset, weather().heightScale()));
+                float[] fogColor = RenderSystem.getShaderFogColor();
+                savedCloudFogAlpha = fogColor[3];
+                RenderSystem.setShaderFogColor(fogColor[0], fogColor[1], fogColor[2],
+                        (float) (savedCloudFogAlpha * cloudTransmittance));
+                cloudFogFitted = true;
+            } else if (frameFogDayEyeExtinction > 0.0) {
+                double verticalSpan = Math.max(0.0, cloudHeight - frameEyeY);
+                double cloudTransmittance = HeightFog.transmittance(FogDayLaw.segmentOpticalDepth(
+                        frameFogDayExtinction, frameFogDayTopY, frameEyeY, 1.0, 0.0, verticalSpan));
+                float[] fogColor = RenderSystem.getShaderFogColor();
+                savedCloudFogAlpha = fogColor[3];
+                RenderSystem.setShaderFogColor(fogColor[0], fogColor[1], fogColor[2],
+                        (float) (savedCloudFogAlpha * cloudTransmittance));
+                cloudFogFitted = true;
+            }
         } catch (RuntimeException exception) {
             stopAfterError(exception);
         }
@@ -2334,14 +2390,15 @@ public final class WeatherFogRenderer {
             windDegrees += 360.0;
         }
         return String.format(Locale.ROOT, "Weather fog %s in the last frame; %s; eye extinction %.5f per block "
-                        + "(blowing %.5f at eye, %.5f at ground, Hb %.2f), "
+                        + "(blowing %.5f at eye, %.5f at ground, Hb %.2f; fogDay %.5f at eye, %.5f layer, top y %.1f), "
                         + "visibility %.1f blocks, fitted fog end %s; reference extinction %.5f per block, height "
                         + "scale %.1f blocks; %s; %s, decay length %.2f blocks; R %.1f blocks, region half width %.1f "
                         + "blocks, fade %.2f, %s, %d of the %d cells of the region cube inside it, lag %d blocks, %s; "
                         + "froxel divisor %d at %d by %d columns, %d slices out to %.1f blocks; %s; %s; wind %.1f "
                         + "blocks per second toward %.0f degrees, displacement (%.1f, %.1f) blocks%s",
                 drawn, passTimer.describeTotal(), eyeExtinction, frameBlowingEyeExtinction, frameBlowingExtinction,
-                frameBlowingHeightScale, visibility, fittedEnd, weather().referenceExtinction(),
+                frameBlowingHeightScale, frameFogDayEyeExtinction, frameFogDayExtinction, frameFogDayTopY, visibility,
+                fittedEnd, weather().referenceExtinction(),
                 weather().heightScale(), describeSnowColor(), describeEyeShare(), weather().decayLength(), frameRadius,
                 frameHalfWidth, frameFieldFade, hasShownBox ? "a shown box" : "no shown box", insideCells, regionCells,
                 lag, describeShareVolume(), frameFroxelDivisor, frameColumnCount, frameRowCount, frameSliceCount,
@@ -2555,6 +2612,7 @@ public final class WeatherFogRenderer {
         selfTestWalk.setEye(eyeBlockX, eyeBlockY, eyeBlockZ, eyeFractionX, eyeFractionY, eyeFractionZ);
         selfTestWalk.setFog(eyeExtinction, frameHeightScale);
         selfTestWalk.setBlowingSnow(frameBlowingExtinction, frameBlowingHeightScale, frameBlowingStructureShare);
+        selfTestWalk.setFogDay(frameFogDayExtinction, frameFogDayTopY, frameFogDayCoverageShare);
         selfTestWalk.setRadius(frameRadius);
         selfTestWalk.setFieldFade(frameFieldFade);
         selfTestWalk.setStructure(structure);
@@ -2596,7 +2654,8 @@ public final class WeatherFogRenderer {
     private static void compareSelfTest(List<String> lines, int sliceCount, FloatBuffer excessReadback,
             FloatBuffer skyReadback) {
         boolean structureOn = structure.isOn()
-                || (frameBlowingExtinction > 0.0 && frameBlowingStructureShare > 0.0);
+                || (frameBlowingExtinction > 0.0 && frameBlowingStructureShare > 0.0)
+                || (frameFogDayExtinction > 0.0 && frameFogDayCoverageShare > 0.0);
         double[] boundaryDistances = new double[sliceCount];
         for (int boundary = 1; boundary <= sliceCount; boundary++) {
             boundaryDistances[boundary - 1] = FogFroxelGrid.boundaryDistance(boundary, sliceCount, frameRangeDistance);
@@ -3194,6 +3253,9 @@ public final class WeatherFogRenderer {
         private int blowingExtinctionUniform;
         private int blowingHeightScaleUniform;
         private int blowingStructureShareUniform;
+        private int fogDayExtinctionUniform;
+        private int fogDayRelativeTopYUniform;
+        private int fogDayCoverageShareUniform;
         protected int partMaskUniform;
 
         /**
@@ -3264,6 +3326,9 @@ public final class WeatherFogRenderer {
                 blowingExtinctionUniform = GL20.glGetUniformLocation(program.programId, "blowingExtinction");
                 blowingHeightScaleUniform = GL20.glGetUniformLocation(program.programId, "blowingHeightScale");
                 blowingStructureShareUniform = GL20.glGetUniformLocation(program.programId, "blowingStructureShare");
+                fogDayExtinctionUniform = GL20.glGetUniformLocation(program.programId, "fogDayExtinction");
+                fogDayRelativeTopYUniform = GL20.glGetUniformLocation(program.programId, "fogDayRelativeTopY");
+                fogDayCoverageShareUniform = GL20.glGetUniformLocation(program.programId, "fogDayCoverageShare");
                 // The share volume, cavity map, and no-leaves heights stay on their units for every frame:
                 GL20.glUniform1i(GL20.glGetUniformLocation(program.programId, "shareVolume"), SHARE_VOLUME_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(program.programId, "cavityMap"), CAVITY_UNIT);
@@ -3323,6 +3388,9 @@ public final class WeatherFogRenderer {
             GL20.glUniform1f(blowingHeightScaleUniform, (float) frameBlowingHeightScale);
             GL20.glUniform1f(blowingStructureShareUniform,
                     blowingActive && structure.range() > 0.0 ? (float) frameBlowingStructureShare : 0.0F);
+            GL20.glUniform1f(fogDayExtinctionUniform, (float) frameFogDayExtinction);
+            GL20.glUniform1f(fogDayRelativeTopYUniform, (float) (frameFogDayTopY - eyeBlockY));
+            GL20.glUniform1f(fogDayCoverageShareUniform, (float) frameFogDayCoverageShare);
             setOwnUniforms(mainTarget);
         }
 

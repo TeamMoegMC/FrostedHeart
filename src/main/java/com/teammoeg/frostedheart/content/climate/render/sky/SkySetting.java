@@ -250,7 +250,13 @@ public enum SkySetting {
             + "snow in strong wind. Off leaves only falling snow fog.", true, null),
     WEATHER_BLOWING_VISIBILITY("weatherBlowingVisibility", "Visibility in blocks right at the snow surface at full "
             + "blowing snow, keeping 2% of its contrast. The layer thins quickly with height above the ground.",
-            Rebuilds.NOTHING, 32.0, 4.0, 512.0);
+            Rebuilds.NOTHING, 32.0, 4.0, 512.0),
+    FOG_DAY_ENABLED("fogDayEnabled", "Draws calm humid valley fog from after sunset until after sunrise. Off turns "
+            + "fog days off.", true, null),
+    FOG_DAY_VISIBILITY("fogDayVisibility", "Visibility in blocks inside a full fog day valley layer, keeping 2% of "
+            + "its contrast. Higher makes valley fog thinner.", Rebuilds.NOTHING, 48.0, 8.0, 512.0),
+    FOG_DAY_TOP_ABOVE_SEA("fogDayTopAboveSea", "Height in blocks above sea level where the valley fog layer ends. "
+            + "Hills above this height stay clear.", Rebuilds.NOTHING, 16.0, -32.0, 128.0);
 
     /**
      * What a build does again when a setting changes. The views are built again with either part.

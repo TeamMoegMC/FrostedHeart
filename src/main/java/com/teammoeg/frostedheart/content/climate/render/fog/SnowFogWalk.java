@@ -133,6 +133,9 @@ public final class SnowFogWalk {
     private double blowingExtinction;
     private double blowingHeightScale = BlowingSnowLaw.MINIMUM_HEIGHT_SCALE;
     private double blowingStructureShare;
+    private double fogDayExtinction;
+    private double fogDayTopY;
+    private double fogDayCoverageShare;
     private double halfWidth = DEFAULT_RADIUS - REGION_MARGIN;
     private double fieldFade = 1.0;
     private FogStructure structure;
@@ -316,6 +319,30 @@ public final class SnowFogWalk {
         this.blowingExtinction = 0.0;
         this.blowingHeightScale = BlowingSnowLaw.MINIMUM_HEIGHT_SCALE;
         this.blowingStructureShare = 0.0;
+    }
+
+    /**
+     * Sets the fog day valley layer that the walk integrates below topY with a smooth C1 top and horizontal coverage
+     * modulation.
+     */
+    public void setFogDay(double layerExtinction, double topY, double coverageShare) {
+        this.fogDayExtinction = layerExtinction > 0.0 ? layerExtinction : 0.0;
+        this.fogDayTopY = topY;
+        if (!(coverageShare > 0.0)) {
+            this.fogDayCoverageShare = 0.0;
+        } else if (coverageShare > 1.0) {
+            this.fogDayCoverageShare = 1.0;
+        } else {
+            this.fogDayCoverageShare = coverageShare;
+        }
+    }
+
+    /**
+     * Turns the fog day valley layer off without allocating.
+     */
+    public void clearFogDay() {
+        this.fogDayExtinction = 0.0;
+        this.fogDayCoverageShare = 0.0;
     }
 
     /**
@@ -778,6 +805,8 @@ public final class SnowFogWalk {
         boolean blowingOn = blowingExtinction > 0.0 && noLeavesHeights != null;
         boolean blowingStructureOn = blowingOn && currentStructure != null && blowingStructureShare > 0.0
                 && currentStructure.range() > 0.0;
+        boolean fogDayOn = fogDayExtinction > 0.0;
+        boolean fogDayCoverageOn = fogDayOn && currentStructure != null && fogDayCoverageShare > 0.0;
         boolean cavityOn = cavityHeights != null && cavityFloor < 1.0;
         double depth = 0.0;
         double enter = startDistance;
@@ -792,9 +821,10 @@ public final class SnowFogWalk {
             if (share > 0.0) {
                 double fallingPart = Math.max(0.0, exitDepth - enterDepth);
                 double blowingPart = blowingOn ? blowingSegmentDepth(cellX, cellZ, unitY, enter, exit) : 0.0;
-                if (fallingPart > 0.0 || blowingPart > 0.0) {
+                double fogDayPart = fogDayOn ? fogDaySegmentDepth(unitY, enter, exit) : 0.0;
+                if (fallingPart > 0.0 || blowingPart > 0.0 || fogDayPart > 0.0) {
                     double wispFactor = 1.0;
-                    if (cavityOn) {
+                    if (cavityOn && (fallingPart > 0.0 || blowingPart > 0.0)) {
                         double openFactor = cavityOpenFactor(eyeBlockX + cellX, eyeBlockY + cellY + 0.5,
                                 eyeBlockZ + cellZ);
                         double densityFactor = cavityFloor + (1.0 - cavityFloor) * openFactor;
@@ -814,7 +844,10 @@ public final class SnowFogWalk {
                                 BlowingSnowLaw.STRUCTURE_ACROSS_SCALE);
                         blowingPart *= 1.0 + wispFactor * (blowingDensity - 1.0);
                     }
-                    depth += share * (fallingPart + blowingPart);
+                    if (fogDayCoverageOn && fogDayPart > 0.0) {
+                        fogDayPart *= fogDayCoverage(currentStructure, middle * unitX, middle * unitZ);
+                    }
+                    depth += share * (fallingPart + blowingPart + fogDayPart);
                 }
             }
             enter = exit;
@@ -840,6 +873,9 @@ public final class SnowFogWalk {
         }
         if (!reachedEnd) {
             depth += Math.max(0.0, tauAt(endDistance, unitY) - enterDepth);
+            if (fogDayOn) {
+                depth += fogDaySegmentDepth(unitY, enter, endDistance);
+            }
         }
         lastNearSteps = cellsWalked;
         lastNearCapped = !reachedEnd;
@@ -902,6 +938,8 @@ public final class SnowFogWalk {
         boolean blowingOn = blowingExtinction > 0.0 && noLeavesHeights != null;
         boolean blowingStructureOn = blowingOn && currentStructure != null && blowingStructureShare > 0.0
                 && currentStructure.range() > 0.0;
+        boolean fogDayOn = fogDayExtinction > 0.0;
+        boolean fogDayCoverageOn = fogDayOn && currentStructure != null && fogDayCoverageShare > 0.0;
         boolean cavityOn = cavityHeights != null && cavityFloor < 1.0;
         double depth = 0.0;
         double enter = startDistance;
@@ -920,9 +958,10 @@ public final class SnowFogWalk {
                 double fallingPart = Math.max(0.0, exitDepth - enterDepth);
                 double blowingPart = blowingOn ? blowingSegmentDepth(columnOffsetX, columnOffsetZ, unitY, enter, exit)
                         : 0.0;
-                if (fallingPart > 0.0 || blowingPart > 0.0) {
+                double fogDayPart = fogDayOn ? fogDaySegmentDepth(unitY, enter, exit) : 0.0;
+                if (fallingPart > 0.0 || blowingPart > 0.0 || fogDayPart > 0.0) {
                     double wispFactor = 1.0;
-                    if (cavityOn) {
+                    if (cavityOn && (fallingPart > 0.0 || blowingPart > 0.0)) {
                         double openFactor = cavityOpenFactor(eyeBlockX + columnOffsetX, eyeBlockY + columnOffsetY,
                                 eyeBlockZ + columnOffsetZ);
                         double densityFactor = cavityFloor + (1.0 - cavityFloor) * openFactor;
@@ -942,7 +981,10 @@ public final class SnowFogWalk {
                                 BlowingSnowLaw.STRUCTURE_ACROSS_SCALE);
                         blowingPart *= 1.0 + wispFactor * (blowingDensity - 1.0);
                     }
-                    depth += share * (fallingPart + blowingPart);
+                    if (fogDayCoverageOn && fogDayPart > 0.0) {
+                        fogDayPart *= fogDayCoverage(currentStructure, middle * unitX, middle * unitZ);
+                    }
+                    depth += share * (fallingPart + blowingPart + fogDayPart);
                 }
             }
             enter = exit;
@@ -968,6 +1010,9 @@ public final class SnowFogWalk {
         }
         if (!reachedEnd) {
             depth += Math.max(0.0, tauAt(endDistance, unitY) - enterDepth);
+            if (fogDayOn) {
+                depth += fogDaySegmentDepth(unitY, enter, endDistance);
+            }
         }
         lastFarSteps = cellsWalked;
         lastFarCapped = !reachedEnd;
@@ -990,7 +1035,26 @@ public final class SnowFogWalk {
      * Whether any fog term is active for this walk.
      */
     private boolean hasFog() {
-        return eyeExtinction > 0.0 || (blowingExtinction > 0.0 && noLeavesHeights != null);
+        return eyeExtinction > 0.0 || (blowingExtinction > 0.0 && noLeavesHeights != null) || fogDayExtinction > 0.0;
+    }
+
+    /**
+     * Optical depth of the smooth-top valley fog layer along [enter, exit].
+     */
+    private double fogDaySegmentDepth(double unitY, double enter, double exit) {
+        return FogDayLaw.segmentOpticalDepth(fogDayExtinction, fogDayTopY, eyeBlockY + eyeFractionY, unitY, enter,
+                exit);
+    }
+
+    /**
+     * Horizontal coverage multiplier for the valley fog layer at an offset from the eye.
+     */
+    private double fogDayCoverage(FogStructure currentStructure, double offsetX, double offsetZ) {
+        double worldX = (eyeBlockX & FogDayLaw.COVERAGE_TILE_MASK) + eyeFractionX + offsetX;
+        double worldZ = (eyeBlockZ & FogDayLaw.COVERAGE_TILE_MASK) + eyeFractionZ + offsetZ;
+        double base = currentStructure.sampleHorizontalCoverage(worldX / FogDayLaw.COVERAGE_TILE_BLOCKS,
+                worldZ / FogDayLaw.COVERAGE_TILE_BLOCKS);
+        return FogDayLaw.coverageFactor(base, fogDayCoverageShare);
     }
 
     /**

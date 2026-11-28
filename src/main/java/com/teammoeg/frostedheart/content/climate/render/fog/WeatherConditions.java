@@ -97,4 +97,28 @@ public interface WeatherConditions {
     default double blowingHeightScale() {
         return BlowingSnowLaw.MINIMUM_HEIGHT_SCALE;
     }
+
+    /**
+     * How strongly a calm, humid fog day is active, from 0 to 1.
+     * @return the fog day intensity, in the range 0 to 1
+     */
+    default double fogDayIntensity() {
+        return 0.0;
+    }
+
+    /**
+     * The valley fog layer's extinction per block below its top fade band, 0 outside fog days.
+     * @return the fog day extinction per block, not negative
+     */
+    default double fogDayExtinction() {
+        return 0.0;
+    }
+
+    /**
+     * World height in blocks at and above which the valley fog layer's extinction is strictly 0.
+     * @return the valley fog top height in blocks
+     */
+    default double fogDayTopY() {
+        return 0.0;
+    }
 }

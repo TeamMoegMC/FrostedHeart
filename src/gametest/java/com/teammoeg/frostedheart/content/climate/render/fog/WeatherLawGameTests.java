@@ -437,6 +437,199 @@ public final class WeatherLawGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void fogDayLawFollowsTimeWindHumidityAndProfile(GameTestHelper helper) {
+        assertClose(helper, "day hour at sunrise", FogDayLaw.dayHour(0.0), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "day hour at hour 1", FogDayLaw.dayHour(1000.0), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "day hour at sunset", FogDayLaw.dayHour(12000.0), 12.0, VALUE_TOLERANCE);
+        assertClose(helper, "day hour wraps at 24000", FogDayLaw.dayHour(24000.0), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "negative day hour wraps", FogDayLaw.dayHour(-1000.0), 23.0, VALUE_TOLERANCE);
+        assertNaN(helper, "day hour of NaN", FogDayLaw.dayHour(Double.NaN));
+
+        assertClose(helper, "time factor at sunset", FogDayLaw.timeFactor(12000.0), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "time factor halfway through evening ramp", FogDayLaw.timeFactor(12500.0), 0.5,
+                VALUE_TOLERANCE);
+        assertClose(helper, "time factor one hour after sunset", FogDayLaw.timeFactor(13000.0), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "time factor at midnight", FogDayLaw.timeFactor(18000.0), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "time factor at sunrise", FogDayLaw.timeFactor(0.0), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "time factor at wrapped sunrise", FogDayLaw.timeFactor(24000.0), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "time factor three hours after sunrise", FogDayLaw.timeFactor(3000.0), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "time factor halfway through morning burn-off", FogDayLaw.timeFactor(3500.0), 0.5,
+                VALUE_TOLERANCE);
+        assertClose(helper, "time factor four hours after sunrise", FogDayLaw.timeFactor(4000.0), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "time factor at noon", FogDayLaw.timeFactor(6000.0), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "time factor of NaN", FogDayLaw.timeFactor(Double.NaN), 0.0, VALUE_TOLERANCE);
+
+        assertClose(helper, "wind factor at calm 0", FogDayLaw.windFactor(0.0), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "wind factor at calm 15", FogDayLaw.windFactor(15.0), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "wind factor halfway at 18.5", FogDayLaw.windFactor(18.5), 0.5, VALUE_TOLERANCE);
+        assertClose(helper, "wind factor at 22", FogDayLaw.windFactor(22.0), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "wind factor of NaN", FogDayLaw.windFactor(Double.NaN), 0.0, VALUE_TOLERANCE);
+
+        assertClose(helper, "humidity factor at 0", FogDayLaw.humidityFactor(0.0), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "humidity factor at 26", FogDayLaw.humidityFactor(26.0), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "humidity factor at 28", FogDayLaw.humidityFactor(28.0), 0.5, VALUE_TOLERANCE);
+        assertClose(helper, "humidity factor at 30", FogDayLaw.humidityFactor(30.0), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "humidity factor at 50", FogDayLaw.humidityFactor(50.0), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "humidity factor of NaN", FogDayLaw.humidityFactor(Double.NaN), 0.0, VALUE_TOLERANCE);
+
+        assertClose(helper, "target intensity on calm humid clear sunrise",
+                FogDayLaw.targetIntensity(5.0, 40.0, 0.0, 1000.0), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "target intensity while snowing",
+                FogDayLaw.targetIntensity(5.0, 40.0, 1.0, 1000.0), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "target intensity at half snowfall",
+                FogDayLaw.targetIntensity(5.0, 40.0, 0.5, 1000.0), 0.5, VALUE_TOLERANCE);
+        assertClose(helper, "target intensity at noon",
+                FogDayLaw.targetIntensity(5.0, 40.0, 0.0, 6000.0), 0.0, VALUE_TOLERANCE);
+
+        double topY = 79.0;
+        assertClose(helper, "height factor inside valley", FogDayLaw.heightFactor(63.0, topY), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "height factor at fade bottom", FogDayLaw.heightFactor(71.0, topY), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "height factor halfway in fade band", FogDayLaw.heightFactor(75.0, topY), 0.5,
+                VALUE_TOLERANCE);
+        assertClose(helper, "height factor at top", FogDayLaw.heightFactor(79.0, topY), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "height factor above top", FogDayLaw.heightFactor(85.0, topY), 0.0, VALUE_TOLERANCE);
+
+        double layerExtinction = FogDayLaw.extinction(48.0, 1.0);
+        assertClose(helper, "fog day extinction at visibility 48", layerExtinction,
+                HeightFog.extinctionFromVisibility(48.0), VALUE_TOLERANCE);
+        double[][] cases = {
+                {64.5, 0.0, 0.0, 20.0},
+                {75.0, 0.0, 0.0, 20.0},
+                {85.0, 0.0, 0.0, 20.0},
+                {64.0, 0.5, 0.0, 50.0},
+                {85.0, -0.5, 0.0, 50.0},
+                {72.0, 0.25, 0.0, 20.0}
+        };
+        for (int index = 0; index < cases.length; index++) {
+            double eyeY = cases[index][0];
+            double unitY = cases[index][1];
+            double enter = cases[index][2];
+            double exit = cases[index][3];
+            double actual = FogDayLaw.segmentOpticalDepth(layerExtinction, topY, eyeY, unitY, enter, exit);
+            double numeric = integrateFogDayNumerically(layerExtinction, topY, eyeY, unitY, enter, exit, 4096);
+            assertClose(helper, "fog day segment integral case " + index, actual, numeric, 1.0e-5);
+        }
+        assertClose(helper, "fog day segment strictly zero above top",
+                FogDayLaw.segmentOpticalDepth(layerExtinction, topY, 85.0, 0.0, 0.0, 20.0), 0.0, VALUE_TOLERANCE);
+
+        assertClose(helper, "coverage factor at midpoint", FogDayLaw.coverageFactor(0.5, 0.3), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "coverage factor at 0", FogDayLaw.coverageFactor(0.0, 0.3), 0.7, VALUE_TOLERANCE);
+        assertClose(helper, "coverage factor at 1", FogDayLaw.coverageFactor(1.0, 0.3), 1.3, VALUE_TOLERANCE);
+        assertClose(helper, "coverage factor with modulation off", FogDayLaw.coverageFactor(0.0, 0.0), 1.0,
+                VALUE_TOLERANCE);
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void weatherLawComputesFogDaysAndPinsHumidity(GameTestHelper helper) {
+        WeatherLaw law = new WeatherLaw();
+        double topY = 79.0;
+        // Calm humid sunrise clear: fog day active, falling and blowing extinctions 0, decay length = FogDayLaw.DECAY_LENGTH.
+        law.update(0.0, 0.0F, 0.0F, false, -30.0, 5.0, SNOW_VISIBILITY, BLIZZARD_VISIBILITY, HEIGHT_SCALE,
+                SNOW_DECAY_LENGTH, BLIZZARD_DECAY_LENGTH, WIND_SCALE, 1000.0, SNOW_STRUCTURE_SHARE,
+                BLIZZARD_STRUCTURE_SHARE, 48.0, true, 32.0, 40.0, true, 48.0, topY);
+        assertClose(helper, "falling snow extinction on fog day", law.referenceExtinction(), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "blowing extinction on calm fog day", law.blowingExtinction(), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "fog day intensity on calm humid sunrise", law.fogDayIntensity(), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "fog day extinction on calm humid sunrise", law.fogDayExtinction(),
+                HeightFog.extinctionFromVisibility(48.0), VALUE_TOLERANCE);
+        assertClose(helper, "fog day topY", law.fogDayTopY(), topY, VALUE_TOLERANCE);
+        assertClose(helper, "fog day decay length", law.decayLength(), FogDayLaw.DECAY_LENGTH, VALUE_TOLERANCE);
+
+        // Warm air (+5 C) closes the cold gate for snow, while valley fog days still form.
+        law.reset();
+        law.update(0.0, 0.0F, 0.0F, false, 5.0, 5.0, SNOW_VISIBILITY, BLIZZARD_VISIBILITY, HEIGHT_SCALE,
+                SNOW_DECAY_LENGTH, BLIZZARD_DECAY_LENGTH, WIND_SCALE, 1000.0, SNOW_STRUCTURE_SHARE,
+                BLIZZARD_STRUCTURE_SHARE, 48.0, true, 32.0, 40.0, true, 48.0, topY);
+        helper.assertFalse(law.isColdEnoughToSnow(), "Warm air at 5 C did not close the snow cold gate");
+        assertClose(helper, "fog day intensity in warm valley", law.fogDayIntensity(), 1.0, VALUE_TOLERANCE);
+
+        // Off switch disables fog days immediately, and re-enabling snaps straight back on.
+        law.update(0.0, 0.0F, 0.0F, false, -30.0, 5.0, SNOW_VISIBILITY, BLIZZARD_VISIBILITY, HEIGHT_SCALE,
+                SNOW_DECAY_LENGTH, BLIZZARD_DECAY_LENGTH, WIND_SCALE, 1000.0, SNOW_STRUCTURE_SHARE,
+                BLIZZARD_STRUCTURE_SHARE, 48.0, true, 32.0, 40.0, false, 48.0, topY);
+        assertClose(helper, "fog day intensity when disabled", law.fogDayIntensity(), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "fog day extinction when disabled", law.fogDayExtinction(), 0.0, VALUE_TOLERANCE);
+        law.update(0.0, 0.0F, 0.0F, false, -30.0, 5.0, SNOW_VISIBILITY, BLIZZARD_VISIBILITY, HEIGHT_SCALE,
+                SNOW_DECAY_LENGTH, BLIZZARD_DECAY_LENGTH, WIND_SCALE, 1000.0, SNOW_STRUCTURE_SHARE,
+                BLIZZARD_STRUCTURE_SHARE, 48.0, true, 32.0, 40.0, true, 48.0, topY);
+        assertClose(helper, "fog day intensity snapped back when re-enabled", law.fogDayIntensity(), 1.0,
+                VALUE_TOLERANCE);
+
+        // In normal play, a drop in climate humidity glides smoothly over 10 s instead of popping.
+        law.update(1.0, 0.0F, 0.0F, false, -30.0, 5.0, SNOW_VISIBILITY, BLIZZARD_VISIBILITY, HEIGHT_SCALE,
+                SNOW_DECAY_LENGTH, BLIZZARD_DECAY_LENGTH, WIND_SCALE, 1020.0, SNOW_STRUCTURE_SHARE,
+                BLIZZARD_STRUCTURE_SHARE, 48.0, true, 32.0, 0.0, true, 48.0, topY);
+        double expectedGlide = Math.exp(-1.0 / FogDayLaw.INTENSITY_TIME_CONSTANT_SECONDS);
+        assertClose(helper, "fog day intensity gliding down after humidity drop", law.fogDayIntensity(), expectedGlide,
+                VALUE_TOLERANCE);
+
+        // Jumping day time to noon snaps fog day off immediately.
+        law.update(0.05, 0.0F, 0.0F, false, -30.0, 5.0, SNOW_VISIBILITY, BLIZZARD_VISIBILITY, HEIGHT_SCALE,
+                SNOW_DECAY_LENGTH, BLIZZARD_DECAY_LENGTH, WIND_SCALE, 6000.0, SNOW_STRUCTURE_SHARE,
+                BLIZZARD_STRUCTURE_SHARE, 48.0, true, 32.0, 40.0, true, 48.0, topY);
+        assertClose(helper, "fog day intensity snapped off at noon", law.fogDayIntensity(), 0.0, VALUE_TOLERANCE);
+
+        // Pinning humidity overrides climate humidity and snaps immediately.
+        law.pinHumidity(40.0);
+        law.update(0.0, 0.0F, 0.0F, false, -30.0, 5.0, SNOW_VISIBILITY, BLIZZARD_VISIBILITY, HEIGHT_SCALE,
+                SNOW_DECAY_LENGTH, BLIZZARD_DECAY_LENGTH, WIND_SCALE, 1000.0, SNOW_STRUCTURE_SHARE,
+                BLIZZARD_STRUCTURE_SHARE, 48.0, true, 32.0, 0.0, true, 48.0, topY);
+        assertClose(helper, "pinned humidity value", law.humidity(), 40.0, VALUE_TOLERANCE);
+        assertClose(helper, "fog day intensity with pinned humidity", law.fogDayIntensity(), 1.0, VALUE_TOLERANCE);
+
+        // Snowing shuts down fog days.
+        law.pinWeather(WeatherLaw.PinnedWeather.SNOW);
+        law.update(0.0, 0.0F, 0.0F, false, -30.0, 5.0, SNOW_VISIBILITY, BLIZZARD_VISIBILITY, HEIGHT_SCALE,
+                SNOW_DECAY_LENGTH, BLIZZARD_DECAY_LENGTH, WIND_SCALE, 1000.0, SNOW_STRUCTURE_SHARE,
+                BLIZZARD_STRUCTURE_SHARE, 48.0, true, 32.0, 40.0, true, 48.0, topY);
+        assertClose(helper, "fog day intensity while snowing", law.fogDayIntensity(), 0.0, VALUE_TOLERANCE);
+
+        law.pinWeather(null);
+        law.pinHumidity(Double.NaN);
+        law.reset();
+        assertNaN(helper, "humidity immediately after reset", law.humidity());
+        assertClose(helper, "fog day intensity immediately after reset", law.fogDayIntensity(), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "fog day extinction immediately after reset", law.fogDayExtinction(), 0.0, VALUE_TOLERANCE);
+        helper.succeed();
+    }
+
+    private static double integrateFogDayNumerically(double layerExtinction, double topY, double eyeY, double unitY,
+            double enter, double exit, int steps) {
+        double bottomY = topY - FogDayLaw.TOP_FADE_HEIGHT;
+        double[] cuts = new double[4];
+        int count = 0;
+        cuts[count++] = enter;
+        if (unitY != 0.0) {
+            double cBottom = (bottomY - eyeY) / unitY;
+            if (cBottom > enter && cBottom < exit) {
+                cuts[count++] = cBottom;
+            }
+            double cTop = (topY - eyeY) / unitY;
+            if (cTop > enter && cTop < exit) {
+                cuts[count++] = cTop;
+            }
+        }
+        cuts[count++] = exit;
+        java.util.Arrays.sort(cuts, 0, count);
+        double total = 0.0;
+        for (int segment = 0; segment < count - 1; segment++) {
+            double start = cuts[segment];
+            double end = cuts[segment + 1];
+            if (!(end > start)) {
+                continue;
+            }
+            double step = (end - start) / steps;
+            for (int index = 0; index < steps; index++) {
+                double s = start + (index + 0.5) * step;
+                double y = eyeY + s * unitY;
+                total += FogDayLaw.extinctionAt(layerExtinction, y, topY) * step;
+            }
+        }
+        return total;
+    }
+
     private static double integrateBlowingNumerically(double groundExtinction, double heightScale, double groundHeight,
             double eyeY, double unitY, double enter, double exit, int steps) {
         if (unitY != 0.0) {

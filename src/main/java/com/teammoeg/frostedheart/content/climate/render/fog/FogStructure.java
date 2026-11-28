@@ -527,6 +527,18 @@ public final class FogStructure {
         return densityAtWithAxes(offsetX, offsetY, offsetZ, clampedShare, upScale, acrossScale);
     }
 
+    /**
+     * Samples the equalized shape channel horizontally at v = 0.5 for calm valley fog coverage modulation, returning
+     * 0.5 when no texture is loaded.
+     */
+    public double sampleHorizontalCoverage(double u, double w) {
+        byte[] currentTexels = texels;
+        if (currentTexels == null) {
+            return 0.5;
+        }
+        return sampleChannel(currentTexels, SHAPE_CHANNEL, u, 0.5, w);
+    }
+
     private double densityAtWithAxes(double offsetX, double offsetY, double offsetZ, double activeShare,
             double upScale, double acrossScale) {
         double distance = Math.sqrt(offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ);
