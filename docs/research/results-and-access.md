@@ -15,11 +15,12 @@ result/access bridge and the existing topic/prototype formats. Existing `config/
 execution, research-institute work scheduling, and installed numerical upgrades remain outside the implemented knowledge
 core.
 
-Five result definitions exist:
+Six result definitions exist:
 
 | Type           | Stable payload                 |         Team acquisition | Direct consumer                                                                                                         |
 |----------------|--------------------------------|-------------------------:|-------------------------------------------------------------------------------------------------------------------------|
 | `finding`      | `id`, optional `views`         |                      yes | `KnowledgeProjection` only                                                                                              |
+| `theory`       | `id`                           |                      yes | research knowledge conditions                                                                                           |
 | `design`       | `id`, nonempty `recipes`       |                      yes | recipe access                                                                                                           |
 | `construction` | `id`, nonempty `multiblocks`   |                      yes | multiblock formation access                                                                                             |
 | `procedure`    | `id`, nonempty `usable_blocks` |                      yes | right-click block access                                                                                                |
@@ -42,7 +43,7 @@ A topic currently compiles only:
 
 - required `format: 3`;
 - optional `presentation.icon`;
-- a list of the five typed `results`;
+- a list of typed `results`;
 - ordinary item `rewards`, which are validated but not granted by `/research result grant`.
 
 Unknown future fields may remain in the JSON but have no runtime meaning yet. A prototype declaration currently requires

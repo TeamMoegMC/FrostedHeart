@@ -117,6 +117,7 @@ public final class TeamResearchService {
             TeamKnowledgeData data, ResourceLocation resultId) {
         Set<ResearchResult.ResultType> types = new LinkedHashSet<>();
         if (data.hasFinding(resultId)) types.add(ResearchResult.ResultType.FINDING);
+        if (data.hasTheory(resultId)) types.add(ResearchResult.ResultType.THEORY);
         if (data.hasDesign(resultId)) types.add(ResearchResult.ResultType.DESIGN);
         if (data.hasConstruction(resultId)) types.add(ResearchResult.ResultType.CONSTRUCTION);
         if (data.hasProcedure(resultId)) types.add(ResearchResult.ResultType.PROCEDURE);

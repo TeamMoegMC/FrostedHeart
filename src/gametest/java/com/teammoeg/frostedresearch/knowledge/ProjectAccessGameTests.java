@@ -232,6 +232,39 @@ public final class ProjectAccessGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void learnedTheoryOpensFollowupResearch(GameTestHelper h) {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            var base = install(fixture("projects/joint_study", ProjectDefinition.CODEC));
+            var theoryId = id("smelting_finding"); // Reuse the follow-up fixture's prerequisite ID.
+            var definition = ResultDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"title":"Smelting theory","body":"A theoretical result",
+                 "result":{"type":"theory","id":"example:smelting_finding"}}
+                """)).result().orElseThrow();
+            h.assertTrue(definition.result() instanceof ResearchResult.Theory, "theory decodes as a distinct result");
+            var results = new HashMap<>(base.results());
+            results.put(theoryId, definition);
+            var snapshot = new KnowledgeDefinitions.Snapshot(0, base.ideas(), results, Map.of(), Map.of(),
+                base.projects(), List.of());
+            h.assertTrue(KnowledgeDefinitions.validate(snapshot).isEmpty(), "a project may reference a theory");
+            KnowledgeDefinitions.install(snapshot);
+
+            var service = service();
+            var key = KnowledgeKey.result(theoryId);
+            service.receive(KnowledgeElement.result(theoryId), SOURCE);
+            h.assertTrue(service.startResearch(id("followup")).isEmpty(), "an unread theory cannot satisfy access");
+            h.assertTrue(service.learnInbox(key).succeeded(), "theory can be learned");
+            var restored = KnowledgeState.read(service.state().write());
+            h.assertTrue("theory".equals(restored.archive().entries().get(key).resultType()),
+                "theory subtype survives saving");
+            var restoredService = new KnowledgeService(UUID.randomUUID(), restored, 42, () -> {});
+            h.assertTrue(restoredService.startResearch(id("followup")).isPresent(),
+                "learned theory satisfies the follow-up prerequisite after reloading");
+            h.succeed();
+        } finally { KnowledgeDefinitions.install(previous); }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void observationUsesAndVersionThreeRoundTrip(GameTestHelper h) {
         var previous = KnowledgeDefinitions.current();
         try {

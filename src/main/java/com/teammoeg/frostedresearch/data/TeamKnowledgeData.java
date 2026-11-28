@@ -76,6 +76,11 @@ public final class TeamKnowledgeData extends KnowledgeState {
         return has(id, "finding");
     }
 
+    /** Returns whether the team's archive contains the specified theory result. */
+    public boolean hasTheory(ResourceLocation id) {
+        return has(id, "theory");
+    }
+
     public boolean hasDesign(ResourceLocation id) {
         return has(id, "design");
     }

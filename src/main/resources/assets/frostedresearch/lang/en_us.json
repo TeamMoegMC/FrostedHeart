@@ -381,6 +381,7 @@
   "gui.frostedresearch.journal.subtype.entity": "Creatures",
   "gui.frostedresearch.journal.subtype.item": "Items",
   "gui.frostedresearch.journal.subtype.finding": "Findings",
+  "gui.frostedresearch.journal.subtype.theory": "Theoretical Results",
   "gui.frostedresearch.journal.subtype.design": "Designs",
   "gui.frostedresearch.journal.subtype.construction": "Buildings",
   "gui.frostedresearch.journal.subtype.procedure": "Methods",

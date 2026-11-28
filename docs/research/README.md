@@ -29,7 +29,7 @@ Read in this order:
 
 1. [architecture.md](architecture.md) — mental model, ownership boundaries, package map, and lifecycle.
 2. [definitions-and-codecs.md](definitions-and-codecs.md) — research JSON, IDs, graph semantics, clue/effect types, and authoring compatibility.
-3. [results-and-access.md](results-and-access.md) — five result types, the compatibility topic catalogue, projections,
+3. [results-and-access.md](results-and-access.md) — result types, the compatibility topic catalogue, projections,
    legacy provenance, and physical prototype shell.
 4. [state-persistence-and-sync.md](state-persistence-and-sync.md) — team data structures, formulas, state transitions, files, and packets.
 5. [gameplay-and-integrations.md](gameplay-and-integrations.md) — drawing desk, experiment sources, unlock enforcement, APIs, events, commands, and optional mods.
