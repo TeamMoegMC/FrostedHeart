@@ -19,7 +19,6 @@ import org.lwjgl.glfw.GLFW;
 public final class ControlledFurnaceScreen extends AbstractContainerScreen<ControlledFurnaceMenu> {
     private static final ResourceLocation PANEL = new ResourceLocation("minecraft", "textures/gui/demo_background.png");
     private static final ResourceLocation FURNACE = new ResourceLocation("minecraft", "textures/gui/container/furnace.png");
-    private static final ResourceLocation FUEL_HINT = new ResourceLocation("frostedresearch", "textures/gui/furnace_fuel_hint.png");
     private static final int FLAME_WIDTH = 14;
     private static final int FLAME_HEIGHT = 13;
     private EditBox temperature, timer;
@@ -114,17 +113,14 @@ public final class ControlledFurnaceScreen extends AbstractContainerScreen<Contr
         graphics.blitNineSliced(PANEL, leftPos, topPos, imageWidth, imageHeight, 4, 248, 166, 0, 0);
         for (var slot : menu.slots)
             graphics.blit(FURNACE, leftPos + slot.x - 1, topPos + slot.y - 1, 55, 16, 18, 18);
+        int x = leftPos + ControlledFurnaceMenu.FUEL_X + 1;
+        int y = topPos + ControlledFurnaceMenu.FUEL_Y - FLAME_HEIGHT - 3;
+        graphics.blit(FURNACE, x, y, 56, 36, FLAME_WIDTH, FLAME_HEIGHT);
         var furnace = menu.getBlock();
         if (furnace.fuelTicks() > 0) {
-            int x = leftPos + ControlledFurnaceMenu.FUEL_X + 1;
-            int y = topPos + ControlledFurnaceMenu.FUEL_Y - FLAME_HEIGHT - 3;
             int height = (int) Math.ceil(FLAME_HEIGHT * (double) furnace.fuelTicks() / furnace.fuelDuration());
             int unlitHeight = FLAME_HEIGHT - height;
-            graphics.blit(FURNACE, x, y, 56, 36, FLAME_WIDTH, unlitHeight);
             graphics.blit(FURNACE, x, y + unlitHeight, 176, unlitHeight, FLAME_WIDTH, height);
-        } else if (fuelSlotEmpty()) {
-            graphics.blit(FUEL_HINT, leftPos + ControlledFurnaceMenu.FUEL_X + 2,
-                    topPos + ControlledFurnaceMenu.FUEL_Y + 2, 0, 0, 12, 12, 12, 12);
         }
     }
 
