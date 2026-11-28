@@ -1,0 +1,315 @@
+/*
+ * Copyright (c) 2026 TeamMoeg
+ *
+ * This file is part of Frosted Heart.
+ *
+ * Frosted Heart is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * Frosted Heart is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+
+package com.teammoeg.frostedheart.content.climate.render.fog;
+
+import com.teammoeg.frostedheart.content.climate.WorldTemperature;
+
+import javax.annotation.Nullable;
+
+/**
+ * The weather the client draws, made from the climate the client knows: the rain and thunder levels, the air
+ * temperature at the surface, and the wind level.
+ * It gives the sky its rain and thunder levels and gives the fog renderers their WeatherConditions, which the falling
+ * snow fog of ClientMockWeather works out. Pins replace an input for testing.
+ * It is a plain class that takes its inputs from the caller, so a dedicated server can load it. One instance lives for
+ * the session and is updated every frame without allocating.
+ */
+public final class WeatherLaw implements WeatherConditions {
+    /**
+     * The seconds over which the smoothed temperature approaches the surface temperature.
+     */
+    public static final double TEMPERATURE_TIME_CONSTANT_SECONDS = 10.0;
+    /**
+     * The seconds over which the smoothed wind level approaches the climate's wind level.
+     */
+    public static final double WIND_TIME_CONSTANT_SECONDS = 8.0;
+    /**
+     * The warm end of the map from the game's temperatures to the physical ones the crystal habits are known at.
+     */
+    public static final double WARM_GAME_CELSIUS = -15.0;
+    public static final double WARM_PHYSICAL_CELSIUS = -3.0;
+    /**
+     * The cold end of the map from the game's temperatures to the physical ones the crystal habits are known at.
+     */
+    public static final double COLD_GAME_CELSIUS = -80.0;
+    public static final double COLD_PHYSICAL_CELSIUS = -45.0;
+
+    /**
+     * A weather that a pin holds in place of the client's rain and thunder levels.
+     */
+    public enum PinnedWeather {
+        CLEAR(0.0F, 0.0F),
+        SNOW((float) ClientMockWeather.FULL_LEVEL, 0.0F),
+        BLIZZARD((float) ClientMockWeather.FULL_LEVEL, (float) ClientMockWeather.FULL_LEVEL);
+
+        private final float rainLevel;
+        private final float thunderLevel;
+
+        PinnedWeather(float rainLevel, float thunderLevel) {
+            this.rainLevel = rainLevel;
+            this.thunderLevel = thunderLevel;
+        }
+
+        /**
+         * The rain level of the weather, as the server sends it.
+         */
+        public float rainLevel() {
+            return rainLevel;
+        }
+
+        /**
+         * The thunder level of the weather as the server sends it, before Level.getThunderLevel multiplies it by the
+         * rain level.
+         */
+        public float thunderLevel() {
+            return thunderLevel;
+        }
+    }
+
+    private final ClientMockWeather snowfallFog = new ClientMockWeather();
+    private double temperature = Double.NaN;
+    private double windLevel = Double.NaN;
+    private boolean snapTemperature = true;
+    private boolean snapWind = true;
+    private float skyRainLevel;
+    private float skyThunderLevel;
+    private double pinnedTemperature = Double.NaN;
+    private double pinnedWindLevel = Double.NaN;
+    @Nullable
+    private PinnedWeather pinnedWeather;
+
+    /**
+     * Takes the weather of this frame.
+     * @param stepSeconds the seconds since the last update, where 0, negative or NaN holds the smoothed values
+     * @param rainLevel the client's rain level, as Level.getRainLevel gives it
+     * @param thunderLevel the client's thunder level, as Level.getThunderLevel gives it, already multiplied by the rain
+     *        level
+     * @param surfaceTemperature the air temperature in degrees Celsius at the surface of the camera's column, where NaN
+     *        keeps the smoothed temperature
+     * @param windLevel the wind level of the climate, from 0 to 100, where NaN keeps the smoothed wind level
+     * @param snowVisibility the fog visibility in blocks of plain snowfall, from the fog settings
+     * @param blizzardVisibility the fog visibility in blocks of a full blizzard, from the fog settings
+     * @param heightScale the height scale in blocks of the fog, from the fog settings
+     * @param snowDecayLength the decay length in blocks of the snow share in snowfall, from the fog settings
+     * @param blizzardDecayLength the decay length in blocks of the snow share in a full blizzard, from the fog settings
+     * @param windScale the speed in blocks per second of a full wind, from the fog settings
+     * @param dayTicks the day time in ticks with the partial tick, which sets the direction of the wind
+     * @param snowStructureShare the share of the fog of plain snowfall that sits in the structures
+     * @param blizzardStructureShare the share of the fog of a full blizzard that sits in the structures
+     */
+    public void update(double stepSeconds, float rainLevel, float thunderLevel, double surfaceTemperature,
+            double windLevel, double snowVisibility, double blizzardVisibility, double heightScale,
+            double snowDecayLength, double blizzardDecayLength, double windScale, double dayTicks,
+            double snowStructureShare, double blizzardStructureShare) {
+        double temperatureTarget = Double.isNaN(pinnedTemperature) ? surfaceTemperature : pinnedTemperature;
+        double windTarget = Double.isNaN(pinnedWindLevel) ? windLevel : pinnedWindLevel;
+        if (!Double.isNaN(temperatureTarget)) {
+            temperature = smooth(temperature, temperatureTarget, stepSeconds, TEMPERATURE_TIME_CONSTANT_SECONDS,
+                    snapTemperature);
+            snapTemperature = false;
+        }
+        if (!Double.isNaN(windTarget)) {
+            this.windLevel = smooth(this.windLevel, windTarget, stepSeconds, WIND_TIME_CONSTANT_SECONDS, snapWind);
+            snapWind = false;
+        }
+        float fogRainLevel;
+        float fogThunderLevel;
+        if (pinnedWeather == null) {
+            skyRainLevel = rainLevel;
+            skyThunderLevel = thunderLevel;
+            fogRainLevel = rainLevel;
+            // Level.getThunderLevel multiplies the thunder level by the rain level, so this divides it back out:
+            fogThunderLevel = rainLevel > 0.0F ? thunderLevel / rainLevel : 0.0F;
+        } else {
+            skyRainLevel = pinnedWeather.rainLevel();
+            skyThunderLevel = pinnedWeather.rainLevel() * pinnedWeather.thunderLevel();
+            fogRainLevel = pinnedWeather.rainLevel();
+            fogThunderLevel = pinnedWeather.thunderLevel();
+        }
+        // WeatherWind smooths the fog's wind speed itself, so the fog takes the wind level unsmoothed:
+        snowfallFog.update(fogRainLevel, fogThunderLevel, snowVisibility, blizzardVisibility, heightScale,
+                snowDecayLength, blizzardDecayLength, windTarget, windScale, dayTicks, snowStructureShare,
+                blizzardStructureShare);
+    }
+
+    /**
+     * Makes the next update take its targets at once, as after a change of level.
+     */
+    public void reset() {
+        snapTemperature = true;
+        snapWind = true;
+    }
+
+    /**
+     * Holds the temperature in degrees Celsius in place of the surface temperature, or lets it go for NaN. A change
+     * makes the next update take the temperature at once.
+     */
+    public void pinTemperature(double celsius) {
+        if (Double.doubleToLongBits(celsius) != Double.doubleToLongBits(pinnedTemperature)) {
+            pinnedTemperature = celsius;
+            snapTemperature = true;
+        }
+    }
+
+    /**
+     * Holds the wind level in place of the climate's wind level, or lets it go for NaN. A change makes the next update
+     * take the wind level at once.
+     */
+    public void pinWindLevel(double level) {
+        if (Double.doubleToLongBits(level) != Double.doubleToLongBits(pinnedWindLevel)) {
+            pinnedWindLevel = level;
+            snapWind = true;
+        }
+    }
+
+    /**
+     * Holds a weather in place of the client's rain and thunder levels, or lets it go for null.
+     */
+    public void pinWeather(@Nullable PinnedWeather weather) {
+        pinnedWeather = weather;
+    }
+
+    /**
+     * The pinned temperature in degrees Celsius, or NaN when none is pinned.
+     */
+    public double pinnedTemperature() {
+        return pinnedTemperature;
+    }
+
+    /**
+     * The pinned wind level, or NaN when none is pinned.
+     */
+    public double pinnedWindLevel() {
+        return pinnedWindLevel;
+    }
+
+    /**
+     * The pinned weather, or null when none is pinned.
+     */
+    @Nullable
+    public PinnedWeather pinnedWeather() {
+        return pinnedWeather;
+    }
+
+    /**
+     * The rain level the sky is drawn with, on the scale of Level.getRainLevel.
+     */
+    public float skyRainLevel() {
+        return skyRainLevel;
+    }
+
+    /**
+     * The thunder level the sky is drawn with, on the scale of Level.getThunderLevel, which multiplies it by the rain
+     * level.
+     */
+    public float skyThunderLevel() {
+        return skyThunderLevel;
+    }
+
+    /**
+     * The smoothed air temperature in degrees Celsius of the game, or NaN before an update gave one.
+     */
+    public double temperature() {
+        return temperature;
+    }
+
+    /**
+     * The smoothed wind level from 0 to 100, or NaN before an update gave one.
+     */
+    public double windLevel() {
+        return windLevel;
+    }
+
+    @Override
+    public double snowfallIntensity() {
+        return snowfallFog.snowfallIntensity();
+    }
+
+    @Override
+    public double stormIntensity() {
+        return snowfallFog.stormIntensity();
+    }
+
+    @Override
+    public double referenceExtinction() {
+        return snowfallFog.referenceExtinction();
+    }
+
+    @Override
+    public double heightScale() {
+        return snowfallFog.heightScale();
+    }
+
+    @Override
+    public double decayLength() {
+        return snowfallFog.decayLength();
+    }
+
+    @Override
+    public double windSpeed() {
+        return snowfallFog.windSpeed();
+    }
+
+    @Override
+    public double windDirection() {
+        return snowfallFog.windDirection();
+    }
+
+    @Override
+    public double structureShare() {
+        return snowfallFog.structureShare();
+    }
+
+    /**
+     * The natural air temperature at a surface height, as WorldTemperature adds it up outside of any cover.
+     * @param climateCelsius the temperature of the climate's hour
+     * @param dimensionCelsius the temperature of the dimension, from WorldTempData
+     * @param biomeCelsius the temperature of the biome, from BiomeTempData
+     * @param surfaceY the height of the surface
+     * @return the temperature in degrees Celsius
+     */
+    public static double surfaceAirTemperature(double climateCelsius, double dimensionCelsius, double biomeCelsius,
+            int surfaceY) {
+        return climateCelsius + dimensionCelsius + biomeCelsius + WorldTemperature.altitude(surfaceY, false);
+    }
+
+    /**
+     * The physical temperature that a temperature of the game stands for, which picks the crystal habits.
+     * The map is linear between its warm and cold ends and holds the end beyond them, and NaN gives NaN.
+     * @param gameCelsius the temperature of the game in degrees Celsius
+     * @return the physical temperature in degrees Celsius
+     */
+    public static double physicalTemperature(double gameCelsius) {
+        double physical = WARM_PHYSICAL_CELSIUS + (gameCelsius - WARM_GAME_CELSIUS)
+                * (COLD_PHYSICAL_CELSIUS - WARM_PHYSICAL_CELSIUS) / (COLD_GAME_CELSIUS - WARM_GAME_CELSIUS);
+        return Math.max(COLD_PHYSICAL_CELSIUS, Math.min(WARM_PHYSICAL_CELSIUS, physical));
+    }
+
+    private static double smooth(double current, double target, double stepSeconds, double timeConstantSeconds,
+            boolean snap) {
+        if (snap || Double.isNaN(current)) {
+            return target;
+        }
+        if (!(stepSeconds > 0.0)) {
+            return current;
+        }
+        return current + (target - current) * (1.0 - Math.exp(-stepSeconds / timeConstantSeconds));
+    }
+}

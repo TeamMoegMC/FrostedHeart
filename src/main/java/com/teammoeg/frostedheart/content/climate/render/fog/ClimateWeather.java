@@ -1,0 +1,201 @@
+/*
+ * Copyright (c) 2026 TeamMoeg
+ *
+ * This file is part of Frosted Heart.
+ *
+ * Frosted Heart is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * Frosted Heart is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+
+package com.teammoeg.frostedheart.content.climate.render.fog;
+
+import com.teammoeg.frostedheart.content.climate.ClientClimateData;
+import com.teammoeg.frostedheart.content.climate.data.BiomeTempData;
+import com.teammoeg.frostedheart.content.climate.data.WorldTempData;
+import com.teammoeg.frostedheart.content.climate.render.sky.CalculatedSkyScreenshots;
+import com.teammoeg.frostedheart.content.climate.render.sky.SkyFrame;
+import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
+import it.unimi.dsi.fastutil.objects.Object2FloatOpenHashMap;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.api.distmarker.OnlyIn;
+
+import javax.annotation.Nullable;
+import java.lang.ref.WeakReference;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Feeds the session's WeatherLaw from the client level once per frame and holds what it fed it for the client command.
+ * The temperature is the natural air temperature at the surface of the camera's column, so a cave or a house does not
+ * change the snow overhead. Render thread only.
+ */
+@OnlyIn(Dist.CLIENT)
+public final class ClimateWeather {
+    private static final WeatherLaw LAW = new WeatherLaw();
+    private static final BlockPos.MutableBlockPos surfacePosition = new BlockPos.MutableBlockPos();
+    private static final Object2FloatOpenHashMap<Biome> biomeTemperatures = new Object2FloatOpenHashMap<>();
+    private static WeakReference<ClientLevel> updatedLevel = new WeakReference<>(null);
+    private static Map<ResourceLocation, BiomeTempData> biomeTable;
+    private static Map<ResourceLocation, WorldTempData> dimensionTable;
+    private static long updatedFrame = Long.MIN_VALUE;
+    private static float updatedPartialTick = Float.NaN;
+    private static long updatedNanos;
+    private static float dimensionTemperature;
+    private static float biomeTemperature = Float.NaN;
+    private static int surfaceY;
+    private static double surfaceTemperature = Double.NaN;
+
+    static {
+        biomeTemperatures.defaultReturnValue(Float.NaN);
+    }
+
+    private ClimateWeather() {
+    }
+
+    /**
+     * The session's weather law, which the sky and the fog draw from.
+     */
+    public static WeatherLaw law() {
+        return LAW;
+    }
+
+    /**
+     * Brings the law up to this frame. Only the first call of a frame moves the smoothed values on, and a later call
+     * of the same frame with another partial tick takes the new levels without moving them.
+     */
+    public static void update(ClientLevel level, float partialTick) {
+        long frame = SkyFrame.frameNumber();
+        boolean newFrame = frame != updatedFrame;
+        if (!newFrame && partialTick == updatedPartialTick) {
+            return;
+        }
+        if (updatedLevel.get() != level) {
+            updatedLevel = new WeakReference<>(level);
+            LAW.reset();
+            biomeTemperatures.clear();
+            dimensionTable = null;
+            updatedNanos = 0L;
+        }
+        if (dimensionTable != WorldTempData.cacheList) {
+            dimensionTable = WorldTempData.cacheList;
+            dimensionTemperature = WorldTempData.getWorldTemp(level);
+        }
+        if (biomeTable != BiomeTempData.cacheList) {
+            biomeTable = BiomeTempData.cacheList;
+            biomeTemperatures.clear();
+        }
+        double stepSeconds = 0.0;
+        if (newFrame) {
+            long now = System.nanoTime();
+            if (updatedNanos != 0L && !Minecraft.getInstance().isPaused()) {
+                stepSeconds = Math.min((now - updatedNanos) * 1.0e-9, WeatherWind.MAXIMUM_STEP_SECONDS);
+            }
+            updatedNanos = now;
+        }
+        updatedFrame = frame;
+        updatedPartialTick = partialTick;
+        surfaceTemperature = findSurfaceTemperature(level);
+        LAW.update(stepSeconds, level.getRainLevel(partialTick), level.getThunderLevel(partialTick),
+                surfaceTemperature, ClientClimateData.getWind(),
+                SkySetting.FOG_SNOW_VISIBILITY.get(), SkySetting.FOG_BLIZZARD_VISIBILITY.get(),
+                SkySetting.FOG_HEIGHT_SCALE.get(), SkySetting.FOG_SNOW_DECAY_LENGTH.get(),
+                SkySetting.FOG_BLIZZARD_DECAY_LENGTH.get(), SkySetting.FOG_WIND_SCALE.get(),
+                level.getDayTime() + partialTick,
+                SkySetting.FOG_SNOW_STRUCTURE_SHARE.get(), SkySetting.FOG_BLIZZARD_STRUCTURE_SHARE.get());
+    }
+
+    /**
+     * The natural air temperature at the surface of the camera's column, or NaN before the camera is set up. A column
+     * whose chunk is not loaded counts its surface at sea level.
+     */
+    private static double findSurfaceTemperature(ClientLevel level) {
+        Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+        if (!camera.isInitialized()) {
+            return Double.NaN;
+        }
+        BlockPos cameraBlock = camera.getBlockPosition();
+        int x = cameraBlock.getX();
+        int z = cameraBlock.getZ();
+        if (level.hasChunk(SectionPos.blockToSectionCoord(x), SectionPos.blockToSectionCoord(z))) {
+            surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+        } else {
+            surfaceY = level.getSeaLevel();
+        }
+        surfacePosition.set(x, surfaceY, z);
+        Biome biome = level.getBiome(surfacePosition).value();
+        float cached = biomeTemperatures.getFloat(biome);
+        if (Float.isNaN(cached)) {
+            cached = BiomeTempData.getBiomeTemp(level, biome);
+            biomeTemperatures.put(biome, cached);
+        }
+        biomeTemperature = cached;
+        return WeatherLaw.surfaceAirTemperature(ClientClimateData.climateTemperatureC, dimensionTemperature,
+                biomeTemperature, surfaceY);
+    }
+
+    /**
+     * Holds the temperature of the law, or lets it go for NaN.
+     */
+    public static void pinTemperature(double celsius) {
+        LAW.pinTemperature(celsius);
+    }
+
+    /**
+     * Holds the wind level of the law, or lets it go for NaN.
+     */
+    public static void pinWindLevel(double level) {
+        LAW.pinWindLevel(level);
+    }
+
+    /**
+     * Holds the weather of the law, or lets it go for null.
+     */
+    public static void pinWeather(@Nullable WeatherLaw.PinnedWeather weather) {
+        LAW.pinWeather(weather);
+    }
+
+    /**
+     * Lines about the law as the last update left it, for the client command.
+     */
+    public static String[] describe() {
+        WeatherLaw.PinnedWeather pinnedWeather = LAW.pinnedWeather();
+        return new String[] {
+                String.format(Locale.ROOT, "Weather law temperature %.2f C toward %.2f at the surface y %d "
+                                + "(climate %.1f, dimension %.1f, biome %.1f), physical %.1f C",
+                        LAW.temperature(), surfaceTemperature, surfaceY, ClientClimateData.climateTemperatureC,
+                        dimensionTemperature, biomeTemperature, WeatherLaw.physicalTemperature(LAW.temperature())),
+                String.format(Locale.ROOT, "Wind level %.1f toward %d from the climate, fog wind %.2f blocks/s",
+                        LAW.windLevel(), ClientClimateData.getWind(), LAW.windSpeed()),
+                String.format(Locale.ROOT, "Sky rain %.3f, thunder %.3f; fog snowfall %.3f, storm %.3f, "
+                                + "extinction %.4f per block",
+                        LAW.skyRainLevel(), LAW.skyThunderLevel(), LAW.snowfallIntensity(), LAW.stormIntensity(),
+                        LAW.referenceExtinction()),
+                String.format(Locale.ROOT, "Pins: temperature %s, wind %s, weather %s; screenshot weather held %s",
+                        describePin(LAW.pinnedTemperature(), "%.1f C"), describePin(LAW.pinnedWindLevel(), "%.1f"),
+                        pinnedWeather == null ? "off" : pinnedWeather.name().toLowerCase(Locale.ROOT),
+                        CalculatedSkyScreenshots.isWeatherHeld() ? "yes" : "no")
+        };
+    }
+
+    private static String describePin(double value, String format) {
+        return Double.isNaN(value) ? "off" : String.format(Locale.ROOT, format, value);
+    }
+}

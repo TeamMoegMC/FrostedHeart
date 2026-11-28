@@ -20,10 +20,11 @@
 package com.teammoeg.frostedheart.content.climate.render.fog;
 
 /**
- * The WeatherConditions that the client already has, built from its own rain and thunder levels.
+ * The WeatherConditions of falling snow, built from the client's rain and thunder levels, which WeatherLaw gives the
+ * fog renderers.
  * It is named for its source rather than for being a test double: the caller passes the values in, so it stays a plain
- * class that a dedicated server can load. One instance lives for the session and is updated every frame, which keeps
- * its allocation at none.
+ * class that a dedicated server can load. WeatherLaw owns one instance and updates it every frame, which keeps its
+ * allocation at none.
  */
 public final class ClientMockWeather implements WeatherConditions {
     /**

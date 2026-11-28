@@ -27,6 +27,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientLampLight;
+import com.teammoeg.frostedheart.content.climate.render.fog.ClimateWeather;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientSnowField;
 import com.teammoeg.frostedheart.content.climate.render.fog.LampFogPass;
 import com.teammoeg.frostedheart.content.climate.render.fog.LampLightDebugView;
@@ -35,6 +36,7 @@ import com.teammoeg.frostedheart.content.climate.render.fog.LampLightTextures;
 import com.teammoeg.frostedheart.content.climate.render.fog.SnowFieldTextures;
 import com.teammoeg.frostedheart.content.climate.render.fog.SnowfallRenderer;
 import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
+import com.teammoeg.frostedheart.content.climate.render.fog.WeatherLaw;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
@@ -45,6 +47,7 @@ import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import javax.annotation.Nullable;
 import java.util.Locale;
 import java.util.StringJoiner;
 
@@ -106,6 +109,21 @@ public final class CalculatedSkyClientCommand {
                                 .then(fogDebugMode("nofar")).then(fogDebugMode("analytic"))
                                 .then(fogDebugMode("transmittance"))
                                 .then(fogDebugMode("structure"))))
+                .then(literal("law").executes(CalculatedSkyClientCommand::law)
+                        .then(literal("temperature")
+                                .then(literal("off").executes(context -> pinLawTemperature(context, Double.NaN)))
+                                .then(Commands.argument("celsius", DoubleArgumentType.doubleArg(-100.0, 50.0))
+                                        .executes(context -> pinLawTemperature(context,
+                                                DoubleArgumentType.getDouble(context, "celsius")))))
+                        .then(literal("wind")
+                                .then(literal("off").executes(context -> pinLawWind(context, Double.NaN)))
+                                .then(Commands.argument("level", DoubleArgumentType.doubleArg(0.0, 100.0))
+                                        .executes(context -> pinLawWind(context,
+                                                DoubleArgumentType.getDouble(context, "level")))))
+                        .then(literal("weather").then(lawWeather("off", null))
+                                .then(lawWeather("clear", WeatherLaw.PinnedWeather.CLEAR))
+                                .then(lawWeather("snow", WeatherLaw.PinnedWeather.SNOW))
+                                .then(lawWeather("blizzard", WeatherLaw.PinnedWeather.BLIZZARD))))
                 .then(set);
         CalculatedSkyScreenshots.addCommands(command);
         registerCommand(event.getDispatcher(), command);
@@ -280,6 +298,40 @@ public final class CalculatedSkyClientCommand {
         send(context, "Fog pass times reset: the following lines measure only the passes of the frames drawn from "
                 + "now on");
         return Command.SINGLE_SUCCESS;
+    }
+
+    private static int law(CommandContext<CommandSourceStack> context) {
+        for (String line : ClimateWeather.describe()) {
+            send(context, line);
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int pinLawTemperature(CommandContext<CommandSourceStack> context, double celsius) {
+        ClimateWeather.pinTemperature(celsius);
+        send(context, Double.isNaN(celsius) ? "Weather law temperature follows the surface"
+                : String.format(Locale.ROOT, "Weather law temperature pinned at %.1f C", celsius));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int pinLawWind(CommandContext<CommandSourceStack> context, double level) {
+        ClimateWeather.pinWindLevel(level);
+        send(context, Double.isNaN(level) ? "Weather law wind follows the climate"
+                : String.format(Locale.ROOT, "Weather law wind pinned at level %.1f", level));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    /**
+     * The weather subcommand of law for one weather, where null lets the pin go.
+     */
+    private static LiteralArgumentBuilder<CommandSourceStack> lawWeather(String key,
+            @Nullable WeatherLaw.PinnedWeather weather) {
+        return literal(key).executes(context -> {
+            ClimateWeather.pinWeather(weather);
+            send(context, weather == null ? "Weather law weather follows the client's rain and thunder levels"
+                    : "Weather law weather pinned at " + key + " for the sky and the fog");
+            return Command.SINGLE_SUCCESS;
+        });
     }
 
     private static int toggleFillView(CommandContext<CommandSourceStack> context) {

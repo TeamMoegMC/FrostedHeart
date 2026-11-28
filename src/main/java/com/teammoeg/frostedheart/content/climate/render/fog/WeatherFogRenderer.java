@@ -30,7 +30,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.logging.LogUtils;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.client.FHShaders;
-import com.teammoeg.frostedheart.content.climate.ClientClimateData;
 import com.teammoeg.frostedheart.content.climate.render.sky.CalculatedSkyRenderer;
 import com.teammoeg.frostedheart.content.climate.render.sky.LightPillarSources;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkyFrame;
@@ -176,7 +175,6 @@ public final class WeatherFogRenderer {
      */
     private static final double SELF_TEST_STRUCTURE_TOLERANCE_SHARE = 0.02;
 
-    private static final ClientMockWeather mockWeather = new ClientMockWeather();
     private static final FogPassTimer passTimer = new FogPassTimer();
     private static final SkyGlPass pass = new SkyGlPass(9);
     private static final ShareProgram sharePass = new ShareProgram();
@@ -448,23 +446,10 @@ public final class WeatherFogRenderer {
     }
 
     /**
-     * The weather that the fog is drawn from, which the client updates from its own rain and thunder levels each frame.
-     * This is the one place where a provider of the weather synced from the server replaces the mock.
+     * The weather that the fog is drawn from, the session's WeatherLaw, which ClimateWeather updates once per frame.
      */
     public static WeatherConditions weather() {
-        return mockWeather;
-    }
-
-    private static void updateWeather(ClientLevel level, float partialTick) {
-        float rainLevel = level.getRainLevel(partialTick);
-        // Level.getThunderLevel multiplies the thunder level by the rain level, so this divides it back out:
-        float thunderLevel = rainLevel > 0.0F ? level.getThunderLevel(partialTick) / rainLevel : 0.0F;
-        mockWeather.update(rainLevel, thunderLevel,
-                SkySetting.FOG_SNOW_VISIBILITY.get(), SkySetting.FOG_BLIZZARD_VISIBILITY.get(),
-                SkySetting.FOG_HEIGHT_SCALE.get(), SkySetting.FOG_SNOW_DECAY_LENGTH.get(),
-                SkySetting.FOG_BLIZZARD_DECAY_LENGTH.get(), ClientClimateData.getWind(),
-                SkySetting.FOG_WIND_SCALE.get(), level.getDayTime() + partialTick,
-                SkySetting.FOG_SNOW_STRUCTURE_SHARE.get(), SkySetting.FOG_BLIZZARD_STRUCTURE_SHARE.get());
+        return ClimateWeather.law();
     }
 
     /**
@@ -777,7 +762,7 @@ public final class WeatherFogRenderer {
             clearFogBound();
             return;
         }
-        updateWeather(level, (float) event.getPartialTick());
+        ClimateWeather.update(level, (float) event.getPartialTick());
         WeatherConditions conditions = weather();
         if (!(conditions.referenceExtinction() > 0.0)) {
             clearFogBound();
@@ -909,6 +894,7 @@ public final class WeatherFogRenderer {
         if (level == null || !isActive(level) || event.getCamera().getFluidInCamera() != FogType.NONE) {
             return;
         }
+        ClimateWeather.update(level, (float) event.getPartialTick());
         double snowfallIntensity = weather().snowfallIntensity();
         if (!(snowfallIntensity > 0.0)) {
             return;
@@ -930,7 +916,7 @@ public final class WeatherFogRenderer {
     private static boolean prepareFrame(ClientLevel level, PoseStack poseStack, Matrix4f projectionMatrix,
             Camera camera, float partialTick, RenderTarget mainTarget) {
         resetPassTimerIfSettingsChanged();
-        updateWeather(level, partialTick);
+        ClimateWeather.update(level, partialTick);
         advanceWind();
         WeatherConditions conditions = weather();
         if (!(conditions.referenceExtinction() > 0.0)) {

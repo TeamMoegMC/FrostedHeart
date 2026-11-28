@@ -140,6 +140,13 @@ public final class CalculatedSkyScreenshots {
         return activeRun != null;
     }
 
+    /**
+     * Whether the weather command or the shot of a run holds a weather in the level.
+     */
+    public static boolean isWeatherHeld() {
+        return heldWeather != null || (activeRun != null && activeRun.holdsWeather());
+    }
+
     private enum Weather {
         WORLD("world", 0.0F, 0.0F),
         CLEAR("clear", 0.0F, 0.0F),
@@ -952,6 +959,13 @@ public final class CalculatedSkyScreenshots {
         private boolean moved;
         @Nullable
         private Vec3 moveTarget;
+
+        /**
+         * Whether the current shot holds a weather rather than showing the world's.
+         */
+        boolean holdsWeather() {
+            return index < shots.size() && shots.get(index).weather() != Weather.WORLD;
+        }
 
         Run(ShotList shotList, String setLabel, Path output, String screenshotFolder, Minecraft minecraft,
                 LocalPlayer player, MinecraftServer server) {

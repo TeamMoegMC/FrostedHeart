@@ -21,8 +21,8 @@ package com.teammoeg.frostedheart.content.climate.render.fog;
 
 /**
  * The weather that the fog renderers read, which they take from this interface alone.
- * The client's own rain and thunder levels are enough at first, which ClientMockWeather turns into these values, and a
- * provider synced from the server can replace it later without touching the renderers.
+ * WeatherLaw gives it from the climate the client knows, and ClientMockWeather works out its falling snow fog from the
+ * rain and thunder levels.
  * Implementations are read on the render thread and allocate nothing.
  */
 public interface WeatherConditions {
