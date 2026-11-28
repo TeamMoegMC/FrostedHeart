@@ -267,11 +267,14 @@ public abstract class LevelRendererMixin {
                 int light = entity != null ? entity.level().getBrightness(LightLayer.SKY, playerPos) : 0;
                 WeatherLaw law = ClimateWeather.law();
                 double snowfall = law.snowfallIntensity();
-                if (light > 3 && snowfall > 0.0 && law.isColdEnoughToSnow()) {
+                double blowing = law.blowingAmount();
+                double windIntensity = Math.max(snowfall, blowing);
+                if (light > 3 && windIntensity > 0.0 && law.isColdEnoughToSnow()) {
                     double storm = law.stormIntensity();
-                    float volumeModifier = (float) ((0.2 + (light - 3) * 0.01) * snowfall * (1.0 + storm));
+                    float volumeModifier = (float) ((0.2 + (light - 3) * 0.01) * windIntensity * (1.0 + storm));
                     float pitchModifier = camera.getFluidInCamera() != FogType.NONE ? 0.3f : 0.7f;
-                    windSoundTime = storm > 0.5 ? 20 * 3 + level.random.nextInt(20) : 20 * 6 + level.random.nextInt(30);
+                    windSoundTime = (storm > 0.5 || blowing > 0.7)
+                            ? 20 * 3 + level.random.nextInt(20) : 20 * 6 + level.random.nextInt(30);
                     level.playLocalSound(playerPos, FHSoundEvents.WIND.get(), SoundSource.WEATHER, volumeModifier, pitchModifier, false);
                 } else {
                     windSoundTime += 5;

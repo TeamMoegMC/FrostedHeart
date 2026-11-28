@@ -66,6 +66,10 @@ public final class WeatherLaw implements WeatherConditions {
      * The highest wind level that the client command and the screenshot harness pin, which is the climate's highest.
      */
     public static final double HIGHEST_PINNED_WIND_LEVEL = 100.0;
+    /**
+     * The highest hours-since-snow value that the client command and the screenshot harness pin.
+     */
+    public static final double HIGHEST_PINNED_HOURS_SINCE_SNOW = BlowingSnowLaw.HIGHEST_PINNED_HOURS_SINCE_SNOW;
 
     /**
      * A weather that a pin holds in place of the client's rain and thunder levels.
@@ -110,8 +114,13 @@ public final class WeatherLaw implements WeatherConditions {
     private double flakeSizeShare = 1.0;
     private double flakeFallShare = 1.0;
     private boolean coldEnoughToSnow = true;
+    private double hoursSinceSnow = Double.POSITIVE_INFINITY;
+    private double blowingAmount;
+    private double blowingExtinction;
+    private double blowingHeightScale = BlowingSnowLaw.MINIMUM_HEIGHT_SCALE;
     private double pinnedTemperature = Double.NaN;
     private double pinnedWindLevel = Double.NaN;
+    private double pinnedHoursSinceSnow = Double.NaN;
     @Nullable
     private PinnedWeather pinnedWeather;
 
@@ -143,6 +152,22 @@ public final class WeatherLaw implements WeatherConditions {
             double surfaceTemperature, double windLevel, double snowVisibility, double blizzardVisibility,
             double heightScale, double snowDecayLength, double blizzardDecayLength, double windScale, double dayTicks,
             double snowStructureShare, double blizzardStructureShare) {
+        update(stepSeconds, rainLevel, thunderLevel, weatherHeld, surfaceTemperature, windLevel, snowVisibility,
+                blizzardVisibility, heightScale, snowDecayLength, blizzardDecayLength, windScale, dayTicks,
+                snowStructureShare, blizzardStructureShare, Double.POSITIVE_INFINITY, false, 32.0);
+    }
+
+    /**
+     * Takes the weather of this frame, including blowing snow inputs.
+     * @param hoursSinceSnow climate hours since the last snow or storm ended, or positive infinity when none is known
+     * @param blowingEnabled whether the blowing snow fog layer is enabled
+     * @param blowingVisibility ground visibility in blocks at full blowing snow
+     */
+    public void update(double stepSeconds, float rainLevel, float thunderLevel, boolean weatherHeld,
+            double surfaceTemperature, double windLevel, double snowVisibility, double blizzardVisibility,
+            double heightScale, double snowDecayLength, double blizzardDecayLength, double windScale, double dayTicks,
+            double snowStructureShare, double blizzardStructureShare, double hoursSinceSnow, boolean blowingEnabled,
+            double blowingVisibility) {
         double temperatureTarget = Double.isNaN(pinnedTemperature) ? surfaceTemperature : pinnedTemperature;
         double windTarget = Double.isNaN(pinnedWindLevel) ? windLevel : pinnedWindLevel;
         if (!Double.isNaN(temperatureTarget)) {
@@ -178,6 +203,15 @@ public final class WeatherLaw implements WeatherConditions {
         snowfallFog.update(fogRainLevel, fogThunderLevel, snowVisibility, blizzardVisibility, heightScale,
                 snowDecayLength, blizzardDecayLength, windTarget, windScale, dayTicks, snowStructureShare,
                 blizzardStructureShare);
+        double effectiveHours = Double.isNaN(pinnedHoursSinceSnow) ? hoursSinceSnow : pinnedHoursSinceSnow;
+        this.hoursSinceSnow = effectiveHours;
+        boolean canBlow = blowingEnabled && coldEnoughToSnow;
+        boolean snowing = snowfallFog.snowfallIntensity() > 0.0;
+        double computedBlowingAmount = canBlow ? BlowingSnowLaw.amount(this.windLevel, effectiveHours, snowing) : 0.0;
+        this.blowingAmount = computedBlowingAmount;
+        this.blowingHeightScale = BlowingSnowLaw.heightScale(computedBlowingAmount);
+        this.blowingExtinction = canBlow ? BlowingSnowLaw.groundExtinction(blowingVisibility, computedBlowingAmount)
+                : 0.0;
     }
 
     /**
@@ -192,6 +226,10 @@ public final class WeatherLaw implements WeatherConditions {
         flakeSizeShare = 1.0;
         flakeFallShare = 1.0;
         coldEnoughToSnow = true;
+        hoursSinceSnow = Double.POSITIVE_INFINITY;
+        blowingAmount = 0.0;
+        blowingExtinction = 0.0;
+        blowingHeightScale = BlowingSnowLaw.MINIMUM_HEIGHT_SCALE;
     }
 
     /**
@@ -217,6 +255,13 @@ public final class WeatherLaw implements WeatherConditions {
     }
 
     /**
+     * Holds the hours since snow in place of the climate history, or lets it go for NaN.
+     */
+    public void pinHoursSinceSnow(double hours) {
+        pinnedHoursSinceSnow = hours;
+    }
+
+    /**
      * Holds a weather in place of the client's rain and thunder levels, or lets it go for null.
      */
     public void pinWeather(@Nullable PinnedWeather weather) {
@@ -235,6 +280,13 @@ public final class WeatherLaw implements WeatherConditions {
      */
     public double pinnedWindLevel() {
         return pinnedWindLevel;
+    }
+
+    /**
+     * The pinned hours since snow, or NaN when none is pinned.
+     */
+    public double pinnedHoursSinceSnow() {
+        return pinnedHoursSinceSnow;
     }
 
     /**
@@ -338,9 +390,31 @@ public final class WeatherLaw implements WeatherConditions {
         return snowfallFog.windDirection();
     }
 
+    /**
+     * Climate hours since the last snow ended as used by the last update, or positive infinity when none is known.
+     */
+    public double hoursSinceSnow() {
+        return hoursSinceSnow;
+    }
+
     @Override
     public double structureShare() {
         return snowfallFog.structureShare();
+    }
+
+    @Override
+    public double blowingAmount() {
+        return blowingAmount;
+    }
+
+    @Override
+    public double blowingExtinction() {
+        return blowingExtinction;
+    }
+
+    @Override
+    public double blowingHeightScale() {
+        return blowingHeightScale;
     }
 
     /**

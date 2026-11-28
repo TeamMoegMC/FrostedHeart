@@ -25,6 +25,7 @@ import com.teammoeg.frostedheart.content.climate.data.WorldTempData;
 import com.teammoeg.frostedheart.content.climate.render.sky.CalculatedSkyScreenshots;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkyFrame;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
+import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherState;
 import it.unimi.dsi.fastutil.objects.Object2FloatOpenHashMap;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -50,6 +51,7 @@ import java.util.StringJoiner;
  */
 @OnlyIn(Dist.CLIENT)
 public final class ClimateWeather {
+    private static final double SECONDS_PER_CLIMATE_HOUR = 50.0;
     private static final WeatherLaw LAW = new WeatherLaw();
     private static final BlockPos.MutableBlockPos surfacePosition = new BlockPos.MutableBlockPos();
     private static final Object2FloatOpenHashMap<Biome> biomeTemperatures = new Object2FloatOpenHashMap<>();
@@ -115,13 +117,21 @@ public final class ClimateWeather {
         updatedPartialTick = partialTick;
         surfaceTemperature = ClientClimateData.synced ? findSurfaceTemperature(level) : Double.NaN;
         double climateWind = ClientClimateData.synced ? ClientClimateData.getWind() : Double.NaN;
+        double hoursSinceSnow = Double.POSITIVE_INFINITY;
+        if (ClientClimateData.synced && ClientClimateData.lastSnowEndHour >= 0L) {
+            double climateHours = ClientWeatherState.INSTANCE.frameClimateSeconds(partialTick)
+                    / SECONDS_PER_CLIMATE_HOUR;
+            hoursSinceSnow = Math.max(0.0, climateHours - ClientClimateData.lastSnowEndHour);
+        }
         LAW.update(stepSeconds, level.getRainLevel(partialTick), level.getThunderLevel(partialTick),
                 CalculatedSkyScreenshots.isWeatherHeld(), surfaceTemperature, climateWind,
                 SkySetting.FOG_SNOW_VISIBILITY.get(), SkySetting.FOG_BLIZZARD_VISIBILITY.get(),
                 SkySetting.FOG_HEIGHT_SCALE.get(), SkySetting.FOG_SNOW_DECAY_LENGTH.get(),
                 SkySetting.FOG_BLIZZARD_DECAY_LENGTH.get(), SkySetting.FOG_WIND_SCALE.get(),
                 level.getDayTime() + partialTick,
-                SkySetting.FOG_SNOW_STRUCTURE_SHARE.get(), SkySetting.FOG_BLIZZARD_STRUCTURE_SHARE.get());
+                SkySetting.FOG_SNOW_STRUCTURE_SHARE.get(), SkySetting.FOG_BLIZZARD_STRUCTURE_SHARE.get(),
+                hoursSinceSnow, SkySetting.WEATHER_BLOWING_ENABLED.isOn(),
+                SkySetting.WEATHER_BLOWING_VISIBILITY.get());
     }
 
     /**
@@ -172,6 +182,13 @@ public final class ClimateWeather {
     }
 
     /**
+     * Holds the hours since snow of the law, or lets it go for NaN.
+     */
+    public static void pinHoursSinceSnow(double hours) {
+        LAW.pinHoursSinceSnow(hours);
+    }
+
+    /**
      * Holds the weather of the law, or lets it go for null.
      */
     public static void pinWeather(@Nullable WeatherLaw.PinnedWeather weather) {
@@ -183,6 +200,8 @@ public final class ClimateWeather {
      */
     public static String[] describe() {
         WeatherLaw.PinnedWeather pinnedWeather = LAW.pinnedWeather();
+        String hoursText = Double.isFinite(LAW.hoursSinceSnow())
+                ? String.format(Locale.ROOT, "%.1f h", LAW.hoursSinceSnow()) : "none";
         return new String[] {
                 String.format(Locale.ROOT, "Weather law temperature %.2f C toward %.2f at the surface y %d "
                                 + "(climate %.1f, dimension %.1f, biome %.1f), physical %.1f C",
@@ -197,8 +216,13 @@ public final class ClimateWeather {
                                 + "extinction %.4f per block",
                         LAW.skyRainLevel(), LAW.skyThunderLevel(), LAW.snowfallIntensity(), LAW.stormIntensity(),
                         LAW.referenceExtinction()),
-                String.format(Locale.ROOT, "Pins: temperature %s, wind %s, weather %s; screenshot weather held %s",
+                String.format(Locale.ROOT, "Blowing snow amount %.3f, hours since snow %s, ground extinction %.4f "
+                                + "per block, Hb %.2f blocks",
+                        LAW.blowingAmount(), hoursText, LAW.blowingExtinction(), LAW.blowingHeightScale()),
+                String.format(Locale.ROOT, "Pins: temperature %s, wind %s, hoursSinceSnow %s, weather %s; "
+                                + "screenshot weather held %s",
                         describePin(LAW.pinnedTemperature(), "%.1f C"), describePin(LAW.pinnedWindLevel(), "%.1f"),
+                        describePin(LAW.pinnedHoursSinceSnow(), "%.1f h"),
                         pinnedWeather == null ? "off" : pinnedWeather.name().toLowerCase(Locale.ROOT),
                         CalculatedSkyScreenshots.isWeatherHeld() ? "yes" : "no")
         };

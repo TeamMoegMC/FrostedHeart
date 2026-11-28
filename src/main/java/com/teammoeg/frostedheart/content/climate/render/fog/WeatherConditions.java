@@ -73,4 +73,28 @@ public interface WeatherConditions {
      * @return the structure share from 0 for fog of an even density to 1 for fog that all sits in the structures
      */
     double structureShare();
+
+    /**
+     * How strongly wind lifts snow off the ground, from 0 when wind is calm to 1 in a fresh-snow gale.
+     * @return the blowing snow amount, in the range 0 to 1
+     */
+    default double blowingAmount() {
+        return 0.0;
+    }
+
+    /**
+     * The blowing snow layer's extinction per block right at the ground surface, 0 when snow is not blowing.
+     * @return the ground extinction per block, not negative
+     */
+    default double blowingExtinction() {
+        return 0.0;
+    }
+
+    /**
+     * The exponential scale height in blocks of the blowing snow layer above real ground height.
+     * @return the blowing scale height in blocks, positive
+     */
+    default double blowingHeightScale() {
+        return BlowingSnowLaw.MINIMUM_HEIGHT_SCALE;
+    }
 }

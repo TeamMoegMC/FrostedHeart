@@ -326,6 +326,143 @@ public final class WeatherLawGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void blowingSnowLawFollowsWindAndFreshness(GameTestHelper helper) {
+        assertClose(helper, "wind factor at 40", BlowingSnowLaw.windFactor(40.0), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "wind factor at 45", BlowingSnowLaw.windFactor(45.0), 0.0, VALUE_TOLERANCE);
+        double t65 = (65.0 - 45.0) / (80.0 - 45.0);
+        assertClose(helper, "wind factor at 65", BlowingSnowLaw.windFactor(65.0), t65 * t65 * (3.0 - 2.0 * t65),
+                VALUE_TOLERANCE);
+        assertClose(helper, "wind factor at 80", BlowingSnowLaw.windFactor(80.0), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "wind factor at 100", BlowingSnowLaw.windFactor(100.0), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "wind factor of NaN", BlowingSnowLaw.windFactor(Double.NaN), 0.0, VALUE_TOLERANCE);
+
+        assertClose(helper, "freshness while snowing", BlowingSnowLaw.freshness(100.0, true), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "freshness at hour 0", BlowingSnowLaw.freshness(0.0, false), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "freshness at hour 24", BlowingSnowLaw.freshness(24.0, false), Math.exp(-1.0),
+                VALUE_TOLERANCE);
+        assertClose(helper, "freshness at hour 48", BlowingSnowLaw.freshness(48.0, false),
+                BlowingSnowLaw.FRESHNESS_FLOOR, VALUE_TOLERANCE);
+        assertClose(helper, "freshness with no recent snow", BlowingSnowLaw.freshness(Double.POSITIVE_INFINITY, false),
+                BlowingSnowLaw.FRESHNESS_FLOOR, VALUE_TOLERANCE);
+        assertClose(helper, "freshness of NaN", BlowingSnowLaw.freshness(Double.NaN, false),
+                BlowingSnowLaw.FRESHNESS_FLOOR, VALUE_TOLERANCE);
+
+        assertClose(helper, "amount at wind 90 fresh", BlowingSnowLaw.amount(90.0, 0.0, false), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "amount at wind 90 old", BlowingSnowLaw.amount(90.0, 48.0, false),
+                BlowingSnowLaw.FRESHNESS_FLOOR, VALUE_TOLERANCE);
+        assertClose(helper, "amount at wind 90 snowing old history", BlowingSnowLaw.amount(90.0, 48.0, true), 1.0,
+                VALUE_TOLERANCE);
+        assertClose(helper, "scale height at amount 0", BlowingSnowLaw.heightScale(0.0),
+                BlowingSnowLaw.MINIMUM_HEIGHT_SCALE, VALUE_TOLERANCE);
+        assertClose(helper, "scale height at amount 1", BlowingSnowLaw.heightScale(1.0),
+                BlowingSnowLaw.MAXIMUM_HEIGHT_SCALE, VALUE_TOLERANCE);
+
+        double groundExtinction = BlowingSnowLaw.groundExtinction(32.0, 1.0);
+        assertClose(helper, "ground extinction at visibility 32", groundExtinction,
+                HeightFog.extinctionFromVisibility(32.0), VALUE_TOLERANCE);
+        assertClose(helper, "extinction below ground", BlowingSnowLaw.extinctionAt(groundExtinction, 3.0, 62.5, 63.0),
+                0.0, VALUE_TOLERANCE);
+        assertClose(helper, "extinction at ground", BlowingSnowLaw.extinctionAt(groundExtinction, 3.0, 63.0, 63.0),
+                groundExtinction, VALUE_TOLERANCE);
+        assertClose(helper, "extinction one scale height up",
+                BlowingSnowLaw.extinctionAt(groundExtinction, 3.0, 66.0, 63.0), groundExtinction * Math.exp(-1.0),
+                VALUE_TOLERANCE);
+
+        // Compare closed-form segment integral against numerical midpoint integration across level, rising, and
+        // ground-crossing segments:
+        double[][] cases = {
+                {63.0, 0.0, 0.0, 10.0},
+                {64.6, 0.0, 2.0, 12.0},
+                {61.0, 0.0, 0.0, 10.0},
+                {64.0, 0.3, 0.0, 15.0},
+                {62.0, 0.5, 0.0, 10.0},
+                {65.0, -0.5, 0.0, 10.0}
+        };
+        for (int index = 0; index < cases.length; index++) {
+            double eyeY = cases[index][0];
+            double unitY = cases[index][1];
+            double enter = cases[index][2];
+            double exit = cases[index][3];
+            double actual = BlowingSnowLaw.segmentOpticalDepth(groundExtinction, 2.5, 63.0, eyeY, unitY, enter, exit);
+            double numeric = integrateBlowingNumerically(groundExtinction, 2.5, 63.0, eyeY, unitY, enter, exit, 4096);
+            assertClose(helper, "blowing segment integral case " + index, actual, numeric, 1.0e-5);
+        }
+        assertClose(helper, "structure share off", BlowingSnowLaw.structureShare(0.0), 0.0, VALUE_TOLERANCE);
+        assertClose(helper, "structure share raised to minimum", BlowingSnowLaw.structureShare(0.2),
+                BlowingSnowLaw.STRUCTURE_MINIMUM_SHARE, VALUE_TOLERANCE);
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void weatherLawSplitsBlowingSnowAndPinsHours(GameTestHelper helper) {
+        WeatherLaw law = new WeatherLaw();
+        // Clear windy day on fresh snow: falling snow extinction stays 0 while blowing snow is active.
+        law.update(0.0, 0.0F, 0.0F, false, -30.0, 90.0, SNOW_VISIBILITY, BLIZZARD_VISIBILITY, HEIGHT_SCALE,
+                SNOW_DECAY_LENGTH, BLIZZARD_DECAY_LENGTH, WIND_SCALE, DAY_TICKS, SNOW_STRUCTURE_SHARE,
+                BLIZZARD_STRUCTURE_SHARE, 0.0, true, 32.0);
+        assertClose(helper, "falling snow extinction on clear windy day", law.referenceExtinction(), 0.0,
+                VALUE_TOLERANCE);
+        assertClose(helper, "blowing amount on clear windy fresh snow", law.blowingAmount(), 1.0, VALUE_TOLERANCE);
+        assertClose(helper, "blowing ground extinction on clear windy fresh snow", law.blowingExtinction(),
+                HeightFog.extinctionFromVisibility(32.0), VALUE_TOLERANCE);
+        assertClose(helper, "blowing scale height at full amount", law.blowingHeightScale(),
+                BlowingSnowLaw.MAXIMUM_HEIGHT_SCALE, VALUE_TOLERANCE);
+
+        // Off switch disables blowing snow cleanly.
+        law.update(0.0, 0.0F, 0.0F, false, -30.0, 90.0, SNOW_VISIBILITY, BLIZZARD_VISIBILITY, HEIGHT_SCALE,
+                SNOW_DECAY_LENGTH, BLIZZARD_DECAY_LENGTH, WIND_SCALE, DAY_TICKS, SNOW_STRUCTURE_SHARE,
+                BLIZZARD_STRUCTURE_SHARE, 0.0, false, 32.0);
+        assertClose(helper, "blowing extinction when disabled", law.blowingExtinction(), 0.0, VALUE_TOLERANCE);
+
+        // Pinning hoursSinceSnow overrides climate history.
+        law.pinHoursSinceSnow(48.0);
+        law.update(0.0, 0.0F, 0.0F, false, -30.0, 90.0, SNOW_VISIBILITY, BLIZZARD_VISIBILITY, HEIGHT_SCALE,
+                SNOW_DECAY_LENGTH, BLIZZARD_DECAY_LENGTH, WIND_SCALE, DAY_TICKS, SNOW_STRUCTURE_SHARE,
+                BLIZZARD_STRUCTURE_SHARE, 0.0, true, 32.0);
+        assertClose(helper, "pinned hours since snow", law.hoursSinceSnow(), 48.0, VALUE_TOLERANCE);
+        assertClose(helper, "blowing amount with pinned old snow", law.blowingAmount(), BlowingSnowLaw.FRESHNESS_FLOOR,
+                VALUE_TOLERANCE);
+
+        // Warm biome closes the cold gate and stops blowing snow too.
+        law.reset();
+        law.update(0.0, 0.0F, 0.0F, false, 5.0, 90.0, SNOW_VISIBILITY, BLIZZARD_VISIBILITY, HEIGHT_SCALE,
+                SNOW_DECAY_LENGTH, BLIZZARD_DECAY_LENGTH, WIND_SCALE, DAY_TICKS, SNOW_STRUCTURE_SHARE,
+                BLIZZARD_STRUCTURE_SHARE, 0.0, true, 32.0);
+        assertClose(helper, "blowing extinction above melting point", law.blowingExtinction(), 0.0, VALUE_TOLERANCE);
+
+        law.pinHoursSinceSnow(Double.NaN);
+        law.reset();
+        assertClose(helper, "blowing extinction immediately after reset", law.blowingExtinction(), 0.0, VALUE_TOLERANCE);
+        helper.succeed();
+    }
+
+    private static double integrateBlowingNumerically(double groundExtinction, double heightScale, double groundHeight,
+            double eyeY, double unitY, double enter, double exit, int steps) {
+        if (unitY != 0.0) {
+            double cross = (groundHeight - eyeY) / unitY;
+            if (cross > enter && cross < exit) {
+                return integrateBlowingRange(groundExtinction, heightScale, groundHeight, eyeY, unitY, enter, cross,
+                        steps)
+                        + integrateBlowingRange(groundExtinction, heightScale, groundHeight, eyeY, unitY, cross, exit,
+                                steps);
+            }
+        }
+        return integrateBlowingRange(groundExtinction, heightScale, groundHeight, eyeY, unitY, enter, exit, steps);
+    }
+
+    private static double integrateBlowingRange(double groundExtinction, double heightScale, double groundHeight,
+            double eyeY, double unitY, double start, double end, int steps) {
+        double step = (end - start) / steps;
+        double sum = 0.0;
+        for (int index = 0; index < steps; index++) {
+            double s = start + (index + 0.5) * step;
+            double y = eyeY + s * unitY;
+            sum += BlowingSnowLaw.extinctionAt(groundExtinction, heightScale, y, groundHeight) * step;
+        }
+        return sum;
+    }
+
     private static void update(WeatherLaw law, double stepSeconds, float rainLevel, float thunderLevel,
             double surfaceTemperature, double windLevel) {
         update(law, stepSeconds, rainLevel, thunderLevel, false, surfaceTemperature, windLevel);

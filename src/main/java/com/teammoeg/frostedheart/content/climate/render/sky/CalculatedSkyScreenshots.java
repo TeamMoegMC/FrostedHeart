@@ -110,9 +110,9 @@ public final class CalculatedSkyScreenshots {
     private static final double TIMEOUT_SECONDS = 20.0;
     private static final double ARRIVAL_DISTANCE_SQUARED = 0.25;
     private static final Set<String> SET_KEYS = Set.of("poses", "times", "weather", "lawTemperatures", "lawWinds",
-            "variants", "groups", "hud");
+            "lawHoursSinceSnow", "variants", "groups", "hud");
     private static final Set<String> GROUP_KEYS = Set.of("poses", "times", "weather", "lawTemperatures", "lawWinds",
-            "variants");
+            "lawHoursSinceSnow", "variants");
     private static final Set<String> POSE_KEYS = Set.of("name", "yaw", "pitch", "position", "offset", "times",
             "sunElevations", "sunBranch", "weather");
     private static final Set<String> VARIANT_KEYS = Stream.concat(Stream.of("name", "sky", "defaults"),
@@ -224,7 +224,7 @@ public final class CalculatedSkyScreenshots {
      * @param lawWind the wind level the shot pins in the weather law, or NaN to keep the pin the run started with
      */
     private record Shot(Pose pose, long time, Weather weather, double lawTemperature, double lawWind,
-            Variant variant) {
+            double lawHoursSinceSnow, Variant variant) {
     }
 
     private record ShotList(List<Shot> shots, boolean hud) {
@@ -671,12 +671,13 @@ public final class CalculatedSkyScreenshots {
         List<Weather> setWeathers = weathers(root, warnings);
         List<Double> setTemperatures = lawTemperatures(root, warnings);
         List<Double> setWinds = lawWinds(root, warnings);
+        List<Double> setHoursSinceSnow = lawHoursSinceSnow(root, warnings);
         List<Variant> setVariants = variants(root, startVariant, warnings);
         List<JsonObject> groups = objects(root, "groups", warnings);
         List<Shot> shots = new ArrayList<>();
         if (groups.isEmpty()) {
-            addShots(setPoses, setTimes, setWeathers, setTemperatures, setWinds, setVariants, startPose, startVariant,
-                    startTime, shots);
+            addShots(setPoses, setTimes, setWeathers, setTemperatures, setWinds, setHoursSinceSnow, setVariants,
+                    startPose, startVariant, startTime, shots);
         }
         for (JsonObject group : groups) {
             warnUnknownKeys(group, GROUP_KEYS, "a group", warnings);
@@ -685,27 +686,31 @@ public final class CalculatedSkyScreenshots {
             List<Weather> weathers = weathers(group, warnings);
             List<Double> temperatures = lawTemperatures(group, warnings);
             List<Double> winds = lawWinds(group, warnings);
+            List<Double> hoursSinceSnow = lawHoursSinceSnow(group, warnings);
             List<Variant> variants = variants(group, startVariant, warnings);
             addShots(poses.isEmpty() ? setPoses : poses, times.isEmpty() ? setTimes : times,
                     weathers.isEmpty() ? setWeathers : weathers,
                     temperatures.isEmpty() ? setTemperatures : temperatures, winds.isEmpty() ? setWinds : winds,
+                    hoursSinceSnow.isEmpty() ? setHoursSinceSnow : hoursSinceSnow,
                     variants.isEmpty() ? setVariants : variants, startPose, startVariant, startTime, shots);
         }
         return new ShotList(shots, bool(root, "hud", false, warnings));
     }
 
     /**
-     * Adds every combination in the order pose, weather, law temperature, law wind level, time, variant. Empty lists
-     * stand for the current pose, time, weather, and law pins, and for the sky off and on with the current config.
+     * Adds every combination in the order pose, weather, law temperature, law wind level, law hours since snow, time,
+     * variant. Empty lists stand for the current pose, time, weather, and law pins, and for the sky off and on with
+     * the current config.
      */
     private static void addShots(List<Pose> poses, List<Long> times, List<Weather> weathers,
-            List<Double> temperatures, List<Double> winds, List<Variant> variants, Pose startPose,
-            Variant startVariant, long startTime, List<Shot> shots) {
+            List<Double> temperatures, List<Double> winds, List<Double> hoursSinceSnow, List<Variant> variants,
+            Pose startPose, Variant startVariant, long startTime, List<Shot> shots) {
         List<Pose> usedPoses = poses.isEmpty() ? List.of(startPose) : poses;
         List<Long> usedTimes = times.isEmpty() ? List.of(startTime) : times;
         List<Weather> usedWeathers = weathers.isEmpty() ? List.of(Weather.WORLD) : weathers;
         List<Double> usedTemperatures = temperatures.isEmpty() ? List.of(Double.NaN) : temperatures;
         List<Double> usedWinds = winds.isEmpty() ? List.of(Double.NaN) : winds;
+        List<Double> usedHoursSinceSnow = hoursSinceSnow.isEmpty() ? List.of(Double.NaN) : hoursSinceSnow;
         List<Variant> usedVariants = variants.isEmpty()
                 ? List.of(startVariant.withSky("vanilla", false), startVariant.withSky("calculated", true))
                 : variants;
@@ -715,9 +720,11 @@ public final class CalculatedSkyScreenshots {
             for (Weather weather : poseWeathers) {
                 for (double temperature : usedTemperatures) {
                     for (double wind : usedWinds) {
-                        for (long time : poseTimes) {
-                            for (Variant variant : usedVariants) {
-                                shots.add(new Shot(pose, time, weather, temperature, wind, variant));
+                        for (double hours : usedHoursSinceSnow) {
+                            for (long time : poseTimes) {
+                                for (Variant variant : usedVariants) {
+                                    shots.add(new Shot(pose, time, weather, temperature, wind, hours, variant));
+                                }
                             }
                         }
                     }
@@ -807,6 +814,10 @@ public final class CalculatedSkyScreenshots {
 
     private static List<Double> lawWinds(JsonObject object, List<String> warnings) {
         return clampedNumbers(object, "lawWinds", 0.0, WeatherLaw.HIGHEST_PINNED_WIND_LEVEL, warnings);
+    }
+
+    private static List<Double> lawHoursSinceSnow(JsonObject object, List<String> warnings) {
+        return clampedNumbers(object, "lawHoursSinceSnow", 0.0, WeatherLaw.HIGHEST_PINNED_HOURS_SINCE_SNOW, warnings);
     }
 
     private static List<Double> clampedNumbers(JsonObject object, String key, double minimum, double maximum,
@@ -968,7 +979,8 @@ public final class CalculatedSkyScreenshots {
      */
     private static String manifestHeader() {
         List<String> columns = new ArrayList<>(List.of("index", "file", "pose", "x", "y", "z", "yaw", "pitch",
-                "time", "sunDegrees", "weather", "rain", "thunder", "lawTemperature", "lawWind", "variant", "sky"));
+                "time", "sunDegrees", "weather", "rain", "thunder", "lawTemperature", "lawWind", "lawHoursSinceSnow",
+                "variant", "sky"));
         for (SkySetting setting : SkySetting.values()) {
             columns.add(setting.key());
         }
@@ -1014,6 +1026,7 @@ public final class CalculatedSkyScreenshots {
         private final float startThunderLevel;
         private final double startLawTemperature;
         private final double startLawWind;
+        private final double startLawHoursSinceSnow;
         @Nullable
         private final WeatherLaw.PinnedWeather startLawWeather;
         private final boolean startHideGui;
@@ -1054,6 +1067,7 @@ public final class CalculatedSkyScreenshots {
             this.startThunderLevel = player.level().getThunderLevel(1.0F);
             this.startLawTemperature = ClimateWeather.law().pinnedTemperature();
             this.startLawWind = ClimateWeather.law().pinnedWindLevel();
+            this.startLawHoursSinceSnow = ClimateWeather.law().pinnedHoursSinceSnow();
             this.startLawWeather = ClimateWeather.law().pinnedWeather();
             this.startHideGui = minecraft.options.hideGui;
             this.startPauseOnLostFocus = minecraft.options.pauseOnLostFocus;
@@ -1079,6 +1093,8 @@ public final class CalculatedSkyScreenshots {
             double previousTemperature = shotIndex > 0 ? lawTemperature(shots.get(shotIndex - 1))
                     : startLawTemperature;
             double previousWind = shotIndex > 0 ? lawWind(shots.get(shotIndex - 1)) : startLawWind;
+            double previousHoursSinceSnow = shotIndex > 0 ? lawHoursSinceSnow(shots.get(shotIndex - 1))
+                    : startLawHoursSinceSnow;
             WeatherLaw.PinnedWeather previousLawWeather = shotIndex > 0 ? lawWeather(shots.get(shotIndex - 1))
                     : startLawWeather;
             boolean previousSky = shotIndex > 0 && shots.get(shotIndex - 1).variant().sky();
@@ -1087,6 +1103,7 @@ public final class CalculatedSkyScreenshots {
             shot.variant().apply();
             ClimateWeather.pinTemperature(lawTemperature(shot));
             ClimateWeather.pinWindLevel(lawWind(shot));
+            ClimateWeather.pinHoursSinceSnow(lawHoursSinceSnow(shot));
             WeatherLaw.PinnedWeather shotLawWeather = lawWeather(shot);
             ClimateWeather.pinWeather(shotLawWeather);
             boolean skyTurnedOn = shotIndex > 0 && shot.variant().sky() && !previousSky
@@ -1094,6 +1111,7 @@ public final class CalculatedSkyScreenshots {
             weatherChanged = shot.weather() != previousWeather
                     || Double.compare(lawTemperature(shot), previousTemperature) != 0
                     || Double.compare(lawWind(shot), previousWind) != 0
+                    || Double.compare(lawHoursSinceSnow(shot), previousHoursSinceSnow) != 0
                     || shotLawWeather != previousLawWeather
                     || skyTurnedOn;
             if (shot.weather() == Weather.WORLD) {
@@ -1134,6 +1152,10 @@ public final class CalculatedSkyScreenshots {
          */
         private double lawWind(Shot shot) {
             return Double.isNaN(shot.lawWind()) ? startLawWind : shot.lawWind();
+        }
+
+        private double lawHoursSinceSnow(Shot shot) {
+            return Double.isNaN(shot.lawHoursSinceSnow()) ? startLawHoursSinceSnow : shot.lawHoursSinceSnow();
         }
 
         /**
@@ -1257,8 +1279,10 @@ public final class CalculatedSkyScreenshots {
                 String status, double waited) {
             double temperature = lawTemperature(shot);
             double wind = lawWind(shot);
+            double hoursSinceSnow = lawHoursSinceSnow(shot);
             String lawTag = (Double.isNaN(temperature) ? "" : "_t" + pinText(temperature))
-                    + (Double.isNaN(wind) ? "" : "_w" + pinText(wind));
+                    + (Double.isNaN(wind) ? "" : "_w" + pinText(wind))
+                    + (Double.isNaN(hoursSinceSnow) ? "" : "_h" + pinText(hoursSinceSnow));
             String fileName = String.format(Locale.ROOT, "%03d_%s_%d_%s%s_%s.png", index + 1, shot.pose().name(),
                     shot.time(), shot.weather().key, lawTag, shot.variant().name());
             Screenshot.grab(minecraft.gameDirectory, screenshotFolder + "/" + fileName, minecraft.getMainRenderTarget(),
@@ -1270,7 +1294,8 @@ public final class CalculatedSkyScreenshots {
                     decimal(position.x), decimal(position.y), decimal(position.z), decimal(shot.pose().yaw()),
                     decimal(shot.pose().pitch()), Long.toString(shot.time()), decimal(sunDegrees), shot.weather().key,
                     decimal(level.getRainLevel(partialTick)), decimal(level.getThunderLevel(partialTick)),
-                    pinText(temperature), pinText(wind), variant.name(), Boolean.toString(variant.sky())));
+                    pinText(temperature), pinText(wind), pinText(hoursSinceSnow), variant.name(),
+                    Boolean.toString(variant.sky())));
             for (SkySetting setting : SkySetting.values()) {
                 double value = variant.settings().get(setting);
                 fields.add(setting.isSwitch() ? Boolean.toString(value != 0.0) : Double.toString(value));
@@ -1292,6 +1317,7 @@ public final class CalculatedSkyScreenshots {
             startVariant.apply();
             ClimateWeather.pinTemperature(startLawTemperature);
             ClimateWeather.pinWindLevel(startLawWind);
+            ClimateWeather.pinHoursSinceSnow(startLawHoursSinceSnow);
             ClimateWeather.pinWeather(startLawWeather);
             minecraft.options.hideGui = startHideGui;
             minecraft.options.pauseOnLostFocus = startPauseOnLostFocus;

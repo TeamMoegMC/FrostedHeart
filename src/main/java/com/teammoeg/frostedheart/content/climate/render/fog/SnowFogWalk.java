@@ -120,6 +120,7 @@ public final class SnowFogWalk {
     private int shownMaxY;
     private int shownMaxZ;
     private short[] heights;
+    private short[] noLeavesHeights;
     private float[] table;
     private int eyeBlockX;
     private int eyeBlockY;
@@ -129,6 +130,9 @@ public final class SnowFogWalk {
     private double eyeFractionZ;
     private double eyeExtinction;
     private double heightScale;
+    private double blowingExtinction;
+    private double blowingHeightScale = BlowingSnowLaw.MINIMUM_HEIGHT_SCALE;
+    private double blowingStructureShare;
     private double halfWidth = DEFAULT_RADIUS - REGION_MARGIN;
     private double fieldFade = 1.0;
     private FogStructure structure;
@@ -235,6 +239,18 @@ public final class SnowFogWalk {
     }
 
     /**
+     * Keeps the no-leaves heights of the window of FarHeights for the blowing snow ground layer, which this walk does
+     * not copy.
+     */
+    public void setNoLeavesHeights(short[] noLeavesHeights) {
+        if (noLeavesHeights != null && noLeavesHeights.length != FarHeights.SIZE * FarHeights.SIZE) {
+            throw new IllegalArgumentException("The no-leaves heights have " + noLeavesHeights.length
+                    + " entries instead of " + (FarHeights.SIZE * FarHeights.SIZE));
+        }
+        this.noLeavesHeights = noLeavesHeights;
+    }
+
+    /**
      * Keeps the share table that this walk reads, which it does not copy.
      * @param table the array of TABLE_SIZE floats that buildTable filled
      * @throws IllegalArgumentException when the array holds another number of entries
@@ -276,6 +292,30 @@ public final class SnowFogWalk {
     public void setFog(double eyeExtinction, double heightScale) {
         this.eyeExtinction = eyeExtinction;
         this.heightScale = heightScale;
+    }
+
+    /**
+     * Sets the blowing snow ground layer that the walk integrates above the real ground height of each column.
+     */
+    public void setBlowingSnow(double groundExtinction, double heightScale, double structureShare) {
+        this.blowingExtinction = groundExtinction > 0.0 ? groundExtinction : 0.0;
+        this.blowingHeightScale = heightScale > 0.0 ? heightScale : BlowingSnowLaw.MINIMUM_HEIGHT_SCALE;
+        if (!(structureShare > 0.0)) {
+            this.blowingStructureShare = 0.0;
+        } else if (structureShare > 1.0) {
+            this.blowingStructureShare = 1.0;
+        } else {
+            this.blowingStructureShare = structureShare;
+        }
+    }
+
+    /**
+     * Turns the blowing snow ground layer off without allocating.
+     */
+    public void clearBlowingSnow() {
+        this.blowingExtinction = 0.0;
+        this.blowingHeightScale = BlowingSnowLaw.MINIMUM_HEIGHT_SCALE;
+        this.blowingStructureShare = 0.0;
     }
 
     /**
@@ -326,7 +366,7 @@ public final class SnowFogWalk {
      */
     public double opticalDepth(double offsetX, double offsetY, double offsetZ) {
         resetLastWalk();
-        if (!(eyeExtinction > 0.0) || !Double.isFinite(offsetX) || !Double.isFinite(offsetY)
+        if (!hasFog() || !Double.isFinite(offsetX) || !Double.isFinite(offsetY)
                 || !Double.isFinite(offsetZ)) {
             return 0.0;
         }
@@ -396,7 +436,7 @@ public final class SnowFogWalk {
     public double pieceOpticalDepth(double directionX, double directionY, double directionZ, double startDistance,
             double endDistance) {
         resetLastWalk();
-        if (!(eyeExtinction > 0.0) || !Double.isFinite(startDistance) || !Double.isFinite(endDistance)
+        if (!hasFog() || !Double.isFinite(startDistance) || !Double.isFinite(endDistance)
                 || !(startDistance < endDistance)) {
             return 0.0;
         }
@@ -442,7 +482,7 @@ public final class SnowFogWalk {
         resetLastWalk();
         double directionLength = Math.sqrt(directionX * directionX + directionY * directionY
                 + directionZ * directionZ);
-        if (!(eyeExtinction > 0.0) || !(directionLength > 0.0) || !Double.isFinite(directionLength)) {
+        if (!hasFog() || !(directionLength > 0.0) || !Double.isFinite(directionLength)) {
             for (int boundary = 0; boundary < boundaryCount; boundary++) {
                 excesses[boundary] = 0.0;
             }
@@ -735,6 +775,9 @@ public final class SnowFogWalk {
         }
         FogStructure currentStructure = structure;
         boolean structureOn = currentStructure != null && currentStructure.isOn();
+        boolean blowingOn = blowingExtinction > 0.0 && noLeavesHeights != null;
+        boolean blowingStructureOn = blowingOn && currentStructure != null && blowingStructureShare > 0.0
+                && currentStructure.range() > 0.0;
         boolean cavityOn = cavityHeights != null && cavityFloor < 1.0;
         double depth = 0.0;
         double enter = startDistance;
@@ -746,22 +789,34 @@ public final class SnowFogWalk {
             double exit = Math.min(Math.min(nextBoundaryX, nextBoundaryY), Math.min(nextBoundaryZ, endDistance));
             double exitDepth = tauAt(exit, unitY);
             double share = cellShare(cellX, cellY, cellZ);
-            double partDepth = Math.max(0.0, exitDepth - enterDepth);
             if (share > 0.0) {
-                double wispFactor = 1.0;
-                if (cavityOn) {
-                    double openFactor = cavityOpenFactor(eyeBlockX + cellX, eyeBlockY + cellY + 0.5, eyeBlockZ + cellZ);
-                    partDepth *= cavityFloor + (1.0 - cavityFloor) * openFactor;
-                    wispFactor = 1.0 - cavityWindFactor * (1.0 - openFactor);
-                }
-                if (structureOn) {
+                double fallingPart = Math.max(0.0, exitDepth - enterDepth);
+                double blowingPart = blowingOn ? blowingSegmentDepth(cellX, cellZ, unitY, enter, exit) : 0.0;
+                if (fallingPart > 0.0 || blowingPart > 0.0) {
+                    double wispFactor = 1.0;
+                    if (cavityOn) {
+                        double openFactor = cavityOpenFactor(eyeBlockX + cellX, eyeBlockY + cellY + 0.5,
+                                eyeBlockZ + cellZ);
+                        double densityFactor = cavityFloor + (1.0 - cavityFloor) * openFactor;
+                        fallingPart *= densityFactor;
+                        blowingPart *= densityFactor;
+                        wispFactor = 1.0 - cavityWindFactor * (1.0 - openFactor);
+                    }
                     double middle = (enter + exit) * 0.5;
-                    double structureDensity = currentStructure.densityAt(middle * unitX, middle * unitY,
-                            middle * unitZ);
-                    partDepth *= 1.0 + wispFactor * (structureDensity - 1.0);
+                    if (structureOn && fallingPart > 0.0) {
+                        double structureDensity = currentStructure.densityAt(middle * unitX, middle * unitY,
+                                middle * unitZ);
+                        fallingPart *= 1.0 + wispFactor * (structureDensity - 1.0);
+                    }
+                    if (blowingStructureOn && blowingPart > 0.0) {
+                        double blowingDensity = currentStructure.densityAtStreaked(middle * unitX, middle * unitY,
+                                middle * unitZ, blowingStructureShare, BlowingSnowLaw.STRUCTURE_UP_SCALE,
+                                BlowingSnowLaw.STRUCTURE_ACROSS_SCALE);
+                        blowingPart *= 1.0 + wispFactor * (blowingDensity - 1.0);
+                    }
+                    depth += share * (fallingPart + blowingPart);
                 }
             }
-            depth += share * partDepth;
             enter = exit;
             enterDepth = exitDepth;
             if (!(exit < endDistance)) {
@@ -844,6 +899,9 @@ public final class SnowFogWalk {
         }
         FogStructure currentStructure = structure;
         boolean structureOn = currentStructure != null && currentStructure.isOn();
+        boolean blowingOn = blowingExtinction > 0.0 && noLeavesHeights != null;
+        boolean blowingStructureOn = blowingOn && currentStructure != null && blowingStructureShare > 0.0
+                && currentStructure.range() > 0.0;
         boolean cavityOn = cavityHeights != null && cavityFloor < 1.0;
         double depth = 0.0;
         double enter = startDistance;
@@ -859,21 +917,33 @@ public final class SnowFogWalk {
             int columnOffsetZ = (int) Math.floor((cellZ + 0.5) * FAR_CELL) - (eyeBlockZ & FAR_CELL_MASK);
             double share = heightShare(columnOffsetX, columnOffsetY, columnOffsetZ);
             if (share > 0.0) {
-                double partDepth = Math.max(0.0, exitDepth - enterDepth);
-                double wispFactor = 1.0;
-                if (cavityOn) {
-                    double openFactor = cavityOpenFactor(eyeBlockX + columnOffsetX, eyeBlockY + columnOffsetY,
-                            eyeBlockZ + columnOffsetZ);
-                    partDepth *= cavityFloor + (1.0 - cavityFloor) * openFactor;
-                    wispFactor = 1.0 - cavityWindFactor * (1.0 - openFactor);
-                }
-                if (structureOn) {
+                double fallingPart = Math.max(0.0, exitDepth - enterDepth);
+                double blowingPart = blowingOn ? blowingSegmentDepth(columnOffsetX, columnOffsetZ, unitY, enter, exit)
+                        : 0.0;
+                if (fallingPart > 0.0 || blowingPart > 0.0) {
+                    double wispFactor = 1.0;
+                    if (cavityOn) {
+                        double openFactor = cavityOpenFactor(eyeBlockX + columnOffsetX, eyeBlockY + columnOffsetY,
+                                eyeBlockZ + columnOffsetZ);
+                        double densityFactor = cavityFloor + (1.0 - cavityFloor) * openFactor;
+                        fallingPart *= densityFactor;
+                        blowingPart *= densityFactor;
+                        wispFactor = 1.0 - cavityWindFactor * (1.0 - openFactor);
+                    }
                     double middle = (enter + exit) * 0.5;
-                    double structureDensity = currentStructure.densityAt(middle * unitX, middle * unitY,
-                            middle * unitZ);
-                    partDepth *= 1.0 + wispFactor * (structureDensity - 1.0);
+                    if (structureOn && fallingPart > 0.0) {
+                        double structureDensity = currentStructure.densityAt(middle * unitX, middle * unitY,
+                                middle * unitZ);
+                        fallingPart *= 1.0 + wispFactor * (structureDensity - 1.0);
+                    }
+                    if (blowingStructureOn && blowingPart > 0.0) {
+                        double blowingDensity = currentStructure.densityAtStreaked(middle * unitX, middle * unitY,
+                                middle * unitZ, blowingStructureShare, BlowingSnowLaw.STRUCTURE_UP_SCALE,
+                                BlowingSnowLaw.STRUCTURE_ACROSS_SCALE);
+                        blowingPart *= 1.0 + wispFactor * (blowingDensity - 1.0);
+                    }
+                    depth += share * (fallingPart + blowingPart);
                 }
-                depth += share * partDepth;
             }
             enter = exit;
             enterDepth = exitDepth;
@@ -914,6 +984,36 @@ public final class SnowFogWalk {
             return FarHeights.UNKNOWN;
         }
         return currentHeights[FarHeights.texelOf(eyeBlockX + columnX, eyeBlockZ + columnZ)];
+    }
+
+    /**
+     * Whether any fog term is active for this walk.
+     */
+    private boolean hasFog() {
+        return eyeExtinction > 0.0 || (blowingExtinction > 0.0 && noLeavesHeights != null);
+    }
+
+    /**
+     * The no-leaves height of the column of a cell, or FarHeights.UNKNOWN when unavailable.
+     */
+    private int noLeavesHeightAt(int columnX, int columnZ) {
+        short[] currentHeights = noLeavesHeights;
+        if (currentHeights == null) {
+            return FarHeights.UNKNOWN;
+        }
+        return currentHeights[FarHeights.texelOf(eyeBlockX + columnX, eyeBlockZ + columnZ)];
+    }
+
+    /**
+     * Optical depth of the blowing snow ground layer along [enter, exit] in one column.
+     */
+    private double blowingSegmentDepth(int columnX, int columnZ, double unitY, double enter, double exit) {
+        int groundHeight = noLeavesHeightAt(columnX, columnZ);
+        if (groundHeight <= FarHeights.UNKNOWN) {
+            return 0.0;
+        }
+        return BlowingSnowLaw.segmentOpticalDepth(blowingExtinction, blowingHeightScale, groundHeight,
+                eyeBlockY + eyeFractionY, unitY, enter, exit);
     }
 
     /**

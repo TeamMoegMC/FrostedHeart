@@ -245,7 +245,12 @@ public enum SkySetting {
             Rebuilds.NOTHING, 1.0, 0.0, 4.0),
     FOG_LAMP_DIVISOR("fogLampDivisor", "Pixels per side of the pixels that the lamp glow of the weather fog is "
             + "marched in. Larger costs less GPU time and softens the glow's edges at walls and trees.",
-            Rebuilds.NOTHING, 4.0, 1.0, 8.0);
+            Rebuilds.NOTHING, 4.0, 1.0, 8.0),
+    WEATHER_BLOWING_ENABLED("weatherBlowingEnabled", "Draws the low drifting and blowing snow fog layer above open "
+            + "snow in strong wind. Off leaves only falling snow fog.", true, null),
+    WEATHER_BLOWING_VISIBILITY("weatherBlowingVisibility", "Visibility in blocks right at the snow surface at full "
+            + "blowing snow, keeping 2% of its contrast. The layer thins quickly with height above the ground.",
+            Rebuilds.NOTHING, 32.0, 4.0, 512.0);
 
     /**
      * What a build does again when a setting changes. The views are built again with either part.

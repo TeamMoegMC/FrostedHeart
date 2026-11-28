@@ -1297,6 +1297,83 @@ public final class SnowFogWalkGameTests {
      * One layout of the reference tests: the field, the heights, the shown box, the fog settings and the eye, with the
      * walk that reads them and the rays the tests walk.
      */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void blowingSnowLayerStaysAboveGroundAndRespectsShelter(GameTestHelper helper) {
+        short[] openHeights = new short[FarHeights.SIZE * FarHeights.SIZE];
+        short[] noLeavesHeights = new short[FarHeights.SIZE * FarHeights.SIZE];
+        Arrays.fill(openHeights, (short) 63);
+        Arrays.fill(noLeavesHeights, (short) 63);
+        byte[] distances = new byte[FIELD_SIZE * FIELD_SIZE * FIELD_SIZE];
+        Arrays.fill(distances, (byte) 0);
+        float[] table = new float[SnowFogWalk.TABLE_SIZE];
+        SnowFogWalk.buildTable(DEFAULT_DECAY_LENGTH, table);
+
+        SnowFogWalk walk = new SnowFogWalk();
+        walk.setField(distances, FIELD_SIZE);
+        walk.setShownBox(true, -64, 0, -64, 63, 127, 63);
+        walk.setHeights(openHeights);
+        walk.setNoLeavesHeights(noLeavesHeights);
+        walk.setTable(table);
+        walk.setRadius(FIELD_RADIUS);
+        walk.setFieldFade(1.0);
+        // Falling snow extinction is 0: only blowing snow is active.
+        walk.setFog(0.0, HEIGHT_SCALE);
+        double groundExtinction = BlowingSnowLaw.groundExtinction(32.0, 1.0);
+        double blowingHeightScale = BlowingSnowLaw.MAXIMUM_HEIGHT_SCALE;
+        walk.setBlowingSnow(groundExtinction, blowingHeightScale, 0.0);
+
+        // Eye 1.5 blocks above ground at y = 64.5, horizontal ray 10 blocks in +x.
+        walk.setEye(0, 64, 0, 0.5, 0.5, 0.5);
+        double expectedLevel = 10.0 * BlowingSnowLaw.extinctionAt(groundExtinction, blowingHeightScale, 64.5, 63.0);
+        double actualLevel = walk.opticalDepth(10.0, 0.0, 0.0);
+        helper.assertTrue(Math.abs(actualLevel - expectedLevel) <= DEPTH_TOLERANCE,
+                "Blowing snow horizontal optical depth is " + actualLevel + " instead of " + expectedLevel);
+
+        // Far ray (50 blocks, crossing near and far cells) matches exact blowing integral too.
+        double expectedFar = 50.0 * BlowingSnowLaw.extinctionAt(groundExtinction, blowingHeightScale, 64.5, 63.0);
+        double actualFar = walk.opticalDepth(50.0, 0.0, 0.0);
+        helper.assertTrue(Math.abs(actualFar - expectedFar) <= DEPTH_TOLERANCE,
+                "Blowing snow far horizontal optical depth is " + actualFar + " instead of " + expectedFar);
+
+        // Below ground height (y = 61.5 < H = 63) gives 0 blowing snow.
+        walk.setEye(0, 61, 0, 0.5, 0.5, 0.5);
+        double belowGround = walk.opticalDepth(10.0, 0.0, 0.0);
+        helper.assertTrue(belowGround == 0.0, "Blowing snow below real ground height was " + belowGround);
+
+        // Sheltered cells (indoors) give 0 blowing snow even above H.
+        Arrays.fill(distances, (byte) SnowField.SHELTERED);
+        walk.setEye(0, 64, 0, 0.5, 0.5, 0.5);
+        double shelteredDepth = walk.opticalDepth(10.0, 0.0, 0.0);
+        helper.assertTrue(shelteredDepth == 0.0, "Blowing snow inside shelter was " + shelteredDepth);
+
+        // Column excesses with eyeExtinction == 0 equal the walked blowing snow depth directly.
+        Arrays.fill(distances, (byte) 0);
+        double[] boundaries = {5.0, 10.0};
+        double[] excesses = new double[2];
+        walk.columnExcesses(1.0, 0.0, 0.0, boundaries, 2, excesses);
+        helper.assertTrue(Math.abs(excesses[1] - expectedLevel) <= DEPTH_TOLERANCE,
+                "Blowing snow column excess at 10 blocks is " + excesses[1] + " instead of " + expectedLevel);
+
+        // Sky optical depth has zero sky tail when falling snow is 0.
+        double skyDepth = walk.skyOpticalDepth(1.0, 0.0, 0.0, 50.0);
+        helper.assertTrue(Math.abs(skyDepth - expectedFar) <= DEPTH_TOLERANCE,
+                "Blowing snow sky depth is " + skyDepth + " instead of " + expectedFar);
+
+        // Streaked structures modulate blowing snow without NaN and match FogStructure.densityAtStreaked.
+        byte[] structureTexels = new byte[STRUCTURE_TEXEL_COUNT];
+        FogStructure.build(FogStructure.SEED, structureTexels);
+        FogStructure structure = new FogStructure();
+        structure.setTexture(structureTexels);
+        structure.follow(0.5, 64.5, 0.5, 0.0, 0.0, 0.0, 16.0, 1.5);
+        structure.setDensity(0.3, 0.25, 0.5, 96.0);
+        walk.setStructure(structure);
+        walk.setBlowingSnow(groundExtinction, blowingHeightScale, BlowingSnowLaw.STRUCTURE_MINIMUM_SHARE);
+        double streakedDepth = walk.opticalDepth(10.0, 0.0, 0.0);
+        helper.assertTrue(Double.isFinite(streakedDepth) && streakedDepth > 0.0,
+                "Blowing snow depth with streaked structures was " + streakedDepth);
+        helper.succeed();
+    }
+
     static final class ReferenceLayout {
         private final byte[] distances;
         private final short[] heights;

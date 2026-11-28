@@ -139,6 +139,7 @@ public final class WeatherFogRenderer {
     private static final int ATLAS_UNIT = 6;
     private static final int EXCESS_UNIT = 7;
     private static final int CAVITY_UNIT = 8;
+    private static final int NO_LEAVES_HEIGHT_UNIT = 9;
     private static final int COLOR_CHANNELS = 3;
     /**
      * The sky light of the two lightmap pixels whose mean the snow fog color is, at block light 0: the rows 14 and 15 of
@@ -179,7 +180,7 @@ public final class WeatherFogRenderer {
     private static final double SELF_TEST_STRUCTURE_TOLERANCE_SHARE = 0.02;
 
     private static final FogPassTimer passTimer = new FogPassTimer();
-    private static final SkyGlPass pass = new SkyGlPass(9);
+    private static final SkyGlPass pass = new SkyGlPass(10);
     private static final ShareProgram sharePass = new ShareProgram();
     private static final InjectProgram injectPass = new InjectProgram();
     private static final IntegrateProgram integratePass = new IntegrateProgram();
@@ -342,6 +343,11 @@ public final class WeatherFogRenderer {
     private static double frameCavityWindFactor;
     private static double frameCavityDecayLength = SnowFogWalk.MINIMUM_DECAY_LENGTH;
     private static boolean frameCavityActive;
+    private static double frameBlowingExtinction;
+    private static double frameBlowingHeightScale = BlowingSnowLaw.MINIMUM_HEIGHT_SCALE;
+    private static double frameBlowingStructureShare;
+    private static double frameBlowingEyeExtinction;
+    private static int frameNoLeavesTexture;
     /**
      * When the shown box was filled, and whether it held a cell in the frame before, for the fade of the field.
      */
@@ -684,13 +690,17 @@ public final class WeatherFogRenderer {
      * The values it replaces are restored by restoreFittedFog at the end of the weather stage.
      */
     private static void fitFogAtEye() {
-        if (!drawnThisFrame || !(eyeExtinction > 0.0)) {
+        double effectiveExtinction = eyeExtinction + frameBlowingEyeExtinction;
+        if (!drawnThisFrame || !(eyeExtinction > 0.0 || frameBlowingEyeExtinction > 1.0e-4)) {
             return;
         }
         savedFogStart = RenderSystem.getShaderFogStart();
         savedFogEnd = RenderSystem.getShaderFogEnd();
         savedFogShape = RenderSystem.getShaderFogShape();
-        float fittedEnd = (float) (HeightFog.VISIBILITY_OPTICAL_DEPTH / eyeExtinction);
+        float fittedEnd = (float) (HeightFog.VISIBILITY_OPTICAL_DEPTH / effectiveExtinction);
+        if (!(eyeExtinction > 0.0)) {
+            fittedEnd = Math.min(savedFogEnd, fittedEnd);
+        }
         RenderSystem.setShaderFogStart(0.0F);
         RenderSystem.setShaderFogEnd(fittedEnd);
         RenderSystem.setShaderFogShape(FogShape.SPHERE);
@@ -932,7 +942,7 @@ public final class WeatherFogRenderer {
         ClimateWeather.update(level, partialTick);
         advanceWind();
         WeatherConditions conditions = weather();
-        if (!(conditions.referenceExtinction() > 0.0)) {
+        if (!(conditions.referenceExtinction() > 0.0 || conditions.blowingExtinction() > 0.0)) {
             return false;
         }
         if (camera.getFluidInCamera() != FogType.NONE || !ClimateWeather.law().isColdEnoughToSnow()) {
@@ -948,6 +958,10 @@ public final class WeatherFogRenderer {
         double eyeZ = cameraPosition.z + eyeOffset.z;
         eyeExtinction = HeightFog.extinctionAt(conditions.referenceExtinction(), level.getSeaLevel(),
                 conditions.heightScale(), eyeY);
+        frameBlowingExtinction = conditions.blowingExtinction();
+        frameBlowingHeightScale = conditions.blowingHeightScale();
+        frameBlowingStructureShare = frameBlowingExtinction > 0.0
+                ? BlowingSnowLaw.structureShare(conditions.structureShare()) : 0.0;
         // The fog draws with the calculated sky, which needs its state built for the frame, as isDrawing tells:
         if (!CalculatedSkyRenderer.isDrawing(level)) {
             return false;
@@ -959,6 +973,17 @@ public final class WeatherFogRenderer {
         }
         updateSnowColor(level, partialTick, true);
         updateEye(eyeX, eyeY, eyeZ);
+        frameBlowingEyeExtinction = 0.0;
+        if (frameBlowingExtinction > 0.0) {
+            FarHeights farHeights = ClientSnowField.farHeights();
+            if (farHeights != null && farHeights.isPlaced()) {
+                int groundHeight = farHeights.noLeavesHeights()[FarHeights.texelOf(eyeBlockX, eyeBlockZ)];
+                if (groundHeight > FarHeights.UNKNOWN) {
+                    frameBlowingEyeExtinction = BlowingSnowLaw.extinctionAt(frameBlowingExtinction,
+                            frameBlowingHeightScale, eyeY, groundHeight);
+                }
+            }
+        }
         updateStructure(eyeX, eyeY, eyeZ);
         updateShareTable();
         updateFieldFade();
@@ -1293,9 +1318,11 @@ public final class WeatherFogRenderer {
             RenderSystem.disableCull();
             RenderSystem.disableScissor();
             RenderSystem.disableBlend();
+            boolean wantsNoLeaves = frameBlowingExtinction > 0.0 || frameCavityFloor < 1.0
+                    || SkySetting.SNOW_ENABLED.isOn();
+            frameNoLeavesTexture = wantsNoLeaves ? ClientSnowField.prepareNoLeavesHeights() : 0;
             if (frameCavityFloor < 1.0 || SkySetting.SNOW_ENABLED.isOn()) {
-                int noLeavesTexture = ClientSnowField.prepareNoLeavesHeights();
-                FogCavityMap.step(Minecraft.getInstance().level, ClientSnowField.farHeights(), noLeavesTexture);
+                FogCavityMap.step(Minecraft.getInstance().level, ClientSnowField.farHeights(), frameNoLeavesTexture);
             }
             frameCavityActive = frameCavityFloor < 1.0 && FogCavityMap.isActive();
             passTimer.beginFrame();
@@ -1536,9 +1563,11 @@ public final class WeatherFogRenderer {
             RenderSystem.disableCull();
             RenderSystem.disableScissor();
             RenderSystem.disableBlend();
+            boolean wantsNoLeaves = frameBlowingExtinction > 0.0 || frameCavityFloor < 1.0
+                    || SkySetting.SNOW_ENABLED.isOn();
+            frameNoLeavesTexture = wantsNoLeaves ? ClientSnowField.prepareNoLeavesHeights() : 0;
             if (frameCavityFloor < 1.0 || SkySetting.SNOW_ENABLED.isOn()) {
-                int noLeavesTexture = ClientSnowField.prepareNoLeavesHeights();
-                FogCavityMap.step(Minecraft.getInstance().level, ClientSnowField.farHeights(), noLeavesTexture);
+                FogCavityMap.step(Minecraft.getInstance().level, ClientSnowField.farHeights(), frameNoLeavesTexture);
             }
             frameCavityActive = frameCavityFloor < 1.0 && FogCavityMap.isActive();
             passTimer.beginFrame();
@@ -1746,6 +1775,8 @@ public final class WeatherFogRenderer {
         GL11.glBindTexture(GL12.GL_TEXTURE_3D, structureTexture);
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + CAVITY_UNIT);
         RenderSystem.bindTexture(frameCavityActive ? FogCavityMap.texture() : 0);
+        RenderSystem.activeTexture(GL13.GL_TEXTURE0 + NO_LEAVES_HEIGHT_UNIT);
+        RenderSystem.bindTexture(frameBlowingExtinction > 0.0 ? frameNoLeavesTexture : 0);
     }
 
     /**
@@ -2302,13 +2333,15 @@ public final class WeatherFogRenderer {
         if (windDegrees < 0.0) {
             windDegrees += 360.0;
         }
-        return String.format(Locale.ROOT, "Weather fog %s in the last frame; %s; eye extinction %.5f per block, "
+        return String.format(Locale.ROOT, "Weather fog %s in the last frame; %s; eye extinction %.5f per block "
+                        + "(blowing %.5f at eye, %.5f at ground, Hb %.2f), "
                         + "visibility %.1f blocks, fitted fog end %s; reference extinction %.5f per block, height "
                         + "scale %.1f blocks; %s; %s, decay length %.2f blocks; R %.1f blocks, region half width %.1f "
                         + "blocks, fade %.2f, %s, %d of the %d cells of the region cube inside it, lag %d blocks, %s; "
                         + "froxel divisor %d at %d by %d columns, %d slices out to %.1f blocks; %s; %s; wind %.1f "
                         + "blocks per second toward %.0f degrees, displacement (%.1f, %.1f) blocks%s",
-                drawn, passTimer.describeTotal(), eyeExtinction, visibility, fittedEnd, weather().referenceExtinction(),
+                drawn, passTimer.describeTotal(), eyeExtinction, frameBlowingEyeExtinction, frameBlowingExtinction,
+                frameBlowingHeightScale, visibility, fittedEnd, weather().referenceExtinction(),
                 weather().heightScale(), describeSnowColor(), describeEyeShare(), weather().decayLength(), frameRadius,
                 frameHalfWidth, frameFieldFade, hasShownBox ? "a shown box" : "no shown box", insideCells, regionCells,
                 lag, describeShareVolume(), frameFroxelDivisor, frameColumnCount, frameRowCount, frameSliceCount,
@@ -2517,9 +2550,11 @@ public final class WeatherFogRenderer {
                 SnowFieldTextures.shownMinY(), SnowFieldTextures.shownMinZ(), SnowFieldTextures.shownMaxX(),
                 SnowFieldTextures.shownMaxY(), SnowFieldTextures.shownMaxZ());
         selfTestWalk.setHeights(farHeights.heights());
+        selfTestWalk.setNoLeavesHeights(farHeights.noLeavesHeights());
         selfTestWalk.setTable(shareTable);
         selfTestWalk.setEye(eyeBlockX, eyeBlockY, eyeBlockZ, eyeFractionX, eyeFractionY, eyeFractionZ);
         selfTestWalk.setFog(eyeExtinction, frameHeightScale);
+        selfTestWalk.setBlowingSnow(frameBlowingExtinction, frameBlowingHeightScale, frameBlowingStructureShare);
         selfTestWalk.setRadius(frameRadius);
         selfTestWalk.setFieldFade(frameFieldFade);
         selfTestWalk.setStructure(structure);
@@ -2560,7 +2595,8 @@ public final class WeatherFogRenderer {
      */
     private static void compareSelfTest(List<String> lines, int sliceCount, FloatBuffer excessReadback,
             FloatBuffer skyReadback) {
-        boolean structureOn = structure.isOn();
+        boolean structureOn = structure.isOn()
+                || (frameBlowingExtinction > 0.0 && frameBlowingStructureShare > 0.0);
         double[] boundaryDistances = new double[sliceCount];
         for (int boundary = 1; boundary <= sliceCount; boundary++) {
             boundaryDistances[boundary - 1] = FogFroxelGrid.boundaryDistance(boundary, sliceCount, frameRangeDistance);
@@ -2776,6 +2812,7 @@ public final class WeatherFogRenderer {
             updateStructureTexture();
             RenderSystem.disableScissor();
             RenderSystem.disableCull();
+            frameNoLeavesTexture = frameBlowingExtinction > 0.0 ? ClientSnowField.prepareNoLeavesHeights() : 0;
             bindFieldTextures();
             boolean shareVolumeBound = prepareShareVolume();
             if (shareVolumeBound) {
@@ -3153,6 +3190,10 @@ public final class WeatherFogRenderer {
         private int cavityFloorUniform;
         private int cavityWindFactorUniform;
         private int cavityDecayLengthUniform;
+        private int hasNoLeavesHeightsUniform;
+        private int blowingExtinctionUniform;
+        private int blowingHeightScaleUniform;
+        private int blowingStructureShareUniform;
         protected int partMaskUniform;
 
         /**
@@ -3219,9 +3260,15 @@ public final class WeatherFogRenderer {
                 cavityFloorUniform = GL20.glGetUniformLocation(program.programId, "cavityFloor");
                 cavityWindFactorUniform = GL20.glGetUniformLocation(program.programId, "cavityWindFactor");
                 cavityDecayLengthUniform = GL20.glGetUniformLocation(program.programId, "cavityDecayLength");
-                // The share volume and cavity map stay on their units for every frame, so their samplers are set once:
+                hasNoLeavesHeightsUniform = GL20.glGetUniformLocation(program.programId, "hasNoLeavesHeights");
+                blowingExtinctionUniform = GL20.glGetUniformLocation(program.programId, "blowingExtinction");
+                blowingHeightScaleUniform = GL20.glGetUniformLocation(program.programId, "blowingHeightScale");
+                blowingStructureShareUniform = GL20.glGetUniformLocation(program.programId, "blowingStructureShare");
+                // The share volume, cavity map, and no-leaves heights stay on their units for every frame:
                 GL20.glUniform1i(GL20.glGetUniformLocation(program.programId, "shareVolume"), SHARE_VOLUME_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(program.programId, "cavityMap"), CAVITY_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(program.programId, "noLeavesHeights"),
+                        NO_LEAVES_HEIGHT_UNIT);
             }
             program.use();
         }
@@ -3270,6 +3317,12 @@ public final class WeatherFogRenderer {
                 GL20.glUniform1f(cavityWindFactorUniform, (float) frameCavityWindFactor);
                 GL20.glUniform1f(cavityDecayLengthUniform, (float) frameCavityDecayLength);
             }
+            boolean blowingActive = frameBlowingExtinction > 0.0 && frameNoLeavesTexture != 0;
+            GL20.glUniform1i(hasNoLeavesHeightsUniform, blowingActive ? 1 : 0);
+            GL20.glUniform1f(blowingExtinctionUniform, blowingActive ? (float) frameBlowingExtinction : 0.0F);
+            GL20.glUniform1f(blowingHeightScaleUniform, (float) frameBlowingHeightScale);
+            GL20.glUniform1f(blowingStructureShareUniform,
+                    blowingActive && structure.range() > 0.0 ? (float) frameBlowingStructureShare : 0.0F);
             setOwnUniforms(mainTarget);
         }
 

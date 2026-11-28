@@ -80,6 +80,9 @@ public final class FogSettingsGameTests {
         checkNumberSetting(helper, SkySetting.FOG_CAVITY_SHARE, "fogCavityShare", 0.0, 0.0, 1.0);
         checkNumberSetting(helper, SkySetting.FOG_LAMP_LIGHT, "fogLampLight", 1.0, 0.0, 4.0);
         checkNumberSetting(helper, SkySetting.FOG_LAMP_DIVISOR, "fogLampDivisor", 4.0, 1.0, 8.0);
+        checkSwitchSetting(helper, SkySetting.WEATHER_BLOWING_ENABLED, "weatherBlowingEnabled", true);
+        checkNumberSetting(helper, SkySetting.WEATHER_BLOWING_VISIBILITY, "weatherBlowingVisibility", 32.0, 4.0,
+                512.0);
 
         double snowVisibility = SkySetting.FOG_SNOW_VISIBILITY.defaultValue();
         double blizzardVisibility = SkySetting.FOG_BLIZZARD_VISIBILITY.defaultValue();
@@ -101,7 +104,8 @@ public final class FogSettingsGameTests {
                 SkySetting.FOG_SNOW_STRUCTURE_SHARE, SkySetting.FOG_BLIZZARD_STRUCTURE_SHARE,
                 SkySetting.FOG_STRUCTURE_COVERAGE, SkySetting.FOG_STRUCTURE_SIZE, SkySetting.FOG_STRUCTURE_STRETCH,
                 SkySetting.FOG_STRUCTURE_EROSION, SkySetting.FOG_STRUCTURE_RANGE, SkySetting.FOG_WIND_SCALE,
-                SkySetting.FOG_CAVITY_SHARE, SkySetting.FOG_LAMP_LIGHT, SkySetting.FOG_LAMP_DIVISOR};
+                SkySetting.FOG_CAVITY_SHARE, SkySetting.FOG_LAMP_LIGHT, SkySetting.FOG_LAMP_DIVISOR,
+                SkySetting.WEATHER_BLOWING_ENABLED, SkySetting.WEATHER_BLOWING_VISIBILITY};
         SkySetting[] settings = SkySetting.values();
         int lastIndex = settings.length - 1;
         helper.assertTrue(lastIndex + 1 >= weatherSettings.length, "SkySetting has " + settings.length

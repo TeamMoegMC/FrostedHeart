@@ -510,6 +510,25 @@ public final class FogStructure {
         if (!isOn()) {
             return 1.0;
         }
+        return densityAtWithAxes(offsetX, offsetY, offsetZ, share, 1.0, 1.0);
+    }
+
+    /**
+     * The density of the structures at an offset from the eye with an alternate share and integer vertical and
+     * across-wind pattern scales, used for blowing snow streaks along the wind without changing the eye wrap.
+     */
+    public double densityAtStreaked(double offsetX, double offsetY, double offsetZ, double streakedShare,
+            double upScale, double acrossScale) {
+        double clampedShare = clampShare(streakedShare);
+        if (texels == null || !(clampedShare > 0.0) || !(range > 0.0) || !(meanWithoutErosion > MINIMUM_MEAN)
+                || !(meanWithErosion > MINIMUM_MEAN)) {
+            return 1.0;
+        }
+        return densityAtWithAxes(offsetX, offsetY, offsetZ, clampedShare, upScale, acrossScale);
+    }
+
+    private double densityAtWithAxes(double offsetX, double offsetY, double offsetZ, double activeShare,
+            double upScale, double acrossScale) {
         double distance = Math.sqrt(offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ);
         double rangeWeight = clamp((range - distance) / (RANGE_FADE_SHARE * range), 0.0, 1.0);
         if (!(rangeWeight > 0.0)) {
@@ -518,8 +537,8 @@ public final class FogStructure {
         double detailWeight = clamp((DETAIL_FADE_END - distance) / (DETAIL_FADE_END - DETAIL_FADE_START), 0.0, 1.0);
         double localErosion = erosion * detailWeight;
         double pointU = patternCoordinate(0, offsetX, offsetY, offsetZ);
-        double pointV = patternCoordinate(1, offsetX, offsetY, offsetZ);
-        double pointW = patternCoordinate(2, offsetX, offsetY, offsetZ);
+        double pointV = patternCoordinate(1, offsetX, offsetY, offsetZ) * upScale;
+        double pointW = patternCoordinate(2, offsetX, offsetY, offsetZ) * acrossScale;
         double base = sampleChannel(texels, SHAPE_CHANNEL, pointU, pointV, pointW);
         double detail = 0.0;
         if (localErosion > 0.0) {
@@ -528,7 +547,7 @@ public final class FogStructure {
         }
         double structureShape = shape(base, detail, coverage, localErosion);
         double mean = meanWithoutErosion + (meanWithErosion - meanWithoutErosion) * detailWeight;
-        return 1.0 + rangeWeight * share * (structureShape / mean - 1.0);
+        return 1.0 + rangeWeight * activeShare * (structureShape / mean - 1.0);
     }
 
     /**

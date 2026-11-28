@@ -342,7 +342,7 @@ public final class LightPillarRenderer {
             double offsetX = selection.x(slot) - eyeX;
             double offsetY = selection.y(slot) - eyeY;
             double offsetZ = selection.z(slot) - eyeZ;
-            if (newFogDrawn) {
+            if (newFogDrawn && WeatherFogRenderer.eyeExtinction() > 0.0) {
                 // The fog draws at AFTER_TRIPWIRE_BLOCKS, earlier in the frame, so it has set this frame's fog by now:
                 double length = Math.sqrt(offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ);
                 fade *= (float) HeightFog.transmittance(HeightFog.opticalDepth(WeatherFogRenderer.eyeExtinction(),
