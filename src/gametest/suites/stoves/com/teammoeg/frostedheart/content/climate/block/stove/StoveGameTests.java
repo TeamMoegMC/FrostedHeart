@@ -26,6 +26,7 @@ import com.teammoeg.chorda.dataholders.team.TeamsAPI;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
+import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.StateStaticThermalResolver;
 import com.teammoeg.frostedresearch.ResearchHooks;
 import com.teammoeg.frostedresearch.api.TeamResearchService;
 import com.teammoeg.frostedresearch.knowledge.ResearchResult;
@@ -88,7 +89,7 @@ public final class StoveGameTests {
     private static final int HOPPER_CHARCOAL_OFFER = 32;
 
     @GameTest(template = TEMPLATE)
-    public static void cassetteSwitchIsEmptyMainHandOnAnyFace(GameTestHelper h) {
+    public static void cassetteSwitchIsEmptyMainHandOutsideThePlate(GameTestHelper h) {
         var f = new Fixture(h);
         for (Direction front : Direction.Plane.HORIZONTAL) {
             f.cassette(front);
@@ -115,26 +116,31 @@ public final class StoveGameTests {
     }
 
     @GameTest(template = TEMPLATE)
-    public static void stoveOutlinesMatchTheInstalledModelsInAllFacings(GameTestHelper h) {
+    public static void stoveOutlineAndCollisionShareOneBoxInAllFacings(GameTestHelper h) {
         var f = new Fixture(h);
         for (Direction front : Direction.Plane.HORIZONTAL) {
             Direction side = front.getClockWise();
             f.level.setBlockAndUpdate(f.pos.relative(side), Blocks.STONE.defaultBlockState());
             f.level.setBlockAndUpdate(f.pos.relative(side.getOpposite()), Blocks.STONE.defaultBlockState());
             f.cassette(front);
-            assertNaturalEnvelope(f, front, 5.04138852, 12.87049399);
+            assertOutlineEnvelope(f, front, CassetteStoveBlock.PLATE_Y, 11.13 * (12.05 * (16.0 / 14.98) / 12.22));
+            h.assertTrue(f.outline().toAabbs().size() == 1, "cassette targets with one low box: " + front);
+            h.assertTrue(!Shapes.joinIsNotEmpty(f.outline(), f.collision(), BooleanOp.NOT_SAME),
+                    "cassette uses the same shape for targeting and movement: " + front);
+            assertThermalGeometry(f, front);
             h.assertTrue(f.gas().getBlockState().canSurvive(f.level, f.pos), "cassette is supported on full stone");
-            f.food(3, new ItemStack(Items.BEEF));
-            h.assertTrue(f.gas().getFood(3).is(Items.BEEF), "plate remains accessible between flush neighbors");
+            f.food(new ItemStack(Items.BEEF));
+            h.assertTrue(f.gas().getFood(0).is(Items.BEEF), "plate remains accessible between flush neighbors");
             f.level.destroyBlock(f.pos, false);
             f.level.setBlockAndUpdate(f.pos.above(), Blocks.STONE.defaultBlockState());
             f.placeIron(front);
-            assertNaturalEnvelope(f, front, 15.875, 16.0);
-            assertIronLidAndFootGap(f);
+            assertIronFullCube(f, front);
+            assertThermalGeometry(f, front);
             f.held(new ItemStack(Items.COAL));
             f.click(f.face(front), MAIN);
             h.assertTrue(f.iron().getFuelTicks() == IRON_COAL_TICKS && f.lit(), "front remains accessible between flush neighbors");
-            assertIronLidAndFootGap(f);
+            assertIronFullCube(f, front);
+            assertThermalGeometry(f, front);
             h.assertTrue(f.level.getBlockState(f.pos.above()).is(Blocks.STONE),
                     "the taller stove still uses one block and does not displace the block above");
             f.level.destroyBlock(f.pos, false);
@@ -145,36 +151,33 @@ public final class StoveGameTests {
         h.succeed();
     }
 
-    private static void assertNaturalEnvelope(Fixture f, Direction front, double height, double depthUnits) {
+    private static void assertOutlineEnvelope(Fixture f, Direction front, double height, double depthUnits) {
         Direction.Axis width = front.getClockWise().getAxis();
         Direction.Axis depth = front.getAxis();
-        for (var shape : f.outlineAndCollision()) {
-            var bounds = shape.bounds();
-            f.h.assertTrue(bounds.min(width) == 0.0D && bounds.max(width) == 1.0D,
-                    "left/right envelope is exactly one cell wide: " + front + " " + bounds);
-            boolean fitsDepth = depthUnits == 16.0D
-                    ? bounds.min(depth) == 0.0D && bounds.max(depth) == 1.0D
-                    : bounds.min(depth) > 0.0D && bounds.max(depth) < 1.0D;
-            f.h.assertTrue(fitsDepth && Math.abs((bounds.max(depth) - bounds.min(depth)) * 16.0D - depthUnits) < 1.0E-6,
-                    "depth matches the installed model without crossing the block: " + front + " " + bounds);
-            f.h.assertTrue(bounds.minY == 0.0D && Math.abs(bounds.maxY * 16.0D - height) < 1.0E-6,
-                    "rests on its feet and keeps its natural height: " + front + " " + bounds);
-        }
+        var bounds = f.outline().bounds();
+        f.h.assertTrue(bounds.min(width) == 0.0D && bounds.max(width) == 1.0D,
+                "left/right envelope is exactly one cell wide: " + front + " " + bounds);
+        boolean fitsDepth = bounds.min(depth) > 0.0D && bounds.max(depth) < 1.0D;
+        f.h.assertTrue(fitsDepth && Math.abs((bounds.max(depth) - bounds.min(depth)) * 16.0D - depthUnits) < 1.0E-6,
+                "outline has the intended depth without crossing the block: " + front + " " + bounds);
+        f.h.assertTrue(bounds.minY == 0.0D && Math.abs(bounds.maxY * 16.0D - height) < 1.0E-6,
+                "outline reaches the intended top surface: " + front + " " + bounds);
     }
 
-    private static void assertIronLidAndFootGap(Fixture f) {
-        var lid = Shapes.box(0.0D, 15.0D / 16.0D, 0.0D, 1.0D, 15.875D / 16.0D, 1.0D);
-        var footGap = Shapes.box(0.4375D, 0.0D, 0.4375D, 0.5625D, 2.0D / 16.0D, 0.5625D);
-        for (var shape : f.outlineAndCollision()) {
-            f.h.assertTrue(!Shapes.joinIsNotEmpty(lid, shape, BooleanOp.ONLY_FIRST),
-                    "the full square cooktop is selectable and solid corner to corner");
-            f.h.assertTrue(!Shapes.joinIsNotEmpty(footGap, shape, BooleanOp.AND),
-                    "a real air gap remains between the four feet");
-        }
+    private static void assertIronFullCube(Fixture f, Direction front) {
+        f.h.assertTrue(f.outline() == Shapes.block() && f.collision() == Shapes.block(),
+                "iron stove uses the vanilla full cube for targeting and movement: " + front);
+    }
+
+    private static void assertThermalGeometry(Fixture f, Direction front) {
+        var state = f.level.getBlockState(f.pos);
+        f.h.assertTrue(StateStaticThermalResolver.ventilation(state) == 75
+                        && StateStaticThermalResolver.fullContactFaces(state) == 0,
+                "movement hitboxes must not change the thermal geometry: " + front);
     }
 
     @GameTest(template = TEMPLATE)
-    public static void cassetteQuadrantsRotateWithTheDrawnPlate(GameTestHelper h) {
+    public static void cassetteRepeatedClicksFillTheNextFreePlateSlot(GameTestHelper h) {
         var f = new Fixture(h);
         for (Direction front : Direction.Plane.HORIZONTAL) {
             f.cassette(front);
@@ -186,6 +189,7 @@ public final class StoveGameTests {
             f.click(f.plate(0), MAIN);
             h.assertTrue(f.player.getMainHandItem().getCount() == 2 && f.gas().getFood(0).isEmpty(),
                     "ordinary smelting alone does not admit an item");
+            var sameCorner = f.plate(3);
             for (int slot = 0; slot < 4; slot++) {
                 var held = new ItemStack(RAW[slot], 2);
                 held.setHoverName(Component.literal("portion " + slot));
@@ -193,23 +197,29 @@ public final class StoveGameTests {
                 f.click(f.face(front), MAIN);
                 f.click(f.bay(), MAIN);
                 f.player.setItemInHand(OFF, held.copy());
-                f.click(f.plate(slot), OFF);
+                f.click(sameCorner, OFF);
                 h.assertTrue(held.getCount() == 2 && f.gas().getFood(slot).isEmpty(),
                         "food requires a main-hand plate hit");
-                f.click(f.plate(slot), MAIN);
+                f.click(sameCorner, MAIN);
                 h.assertTrue(held.getCount() == 1 && ItemStack.matches(held, f.gas().getFood(slot)),
-                        "one named serving enters only the struck " + front + " corner " + slot);
-                f.click(f.plate(slot), MAIN);
-                h.assertTrue(held.getCount() == 1 && f.gas().getFood(slot).getCount() == 1,
-                        "occupied corner does not redirect into a free corner");
+                        "the same click adds one named serving to the first open slot " + front + "/" + slot);
             }
             for (int slot = 0; slot < 4; slot++)
                 h.assertTrue(f.gas().getFood(slot).is(RAW[slot]), "four distinct servings remain in model order");
+            var extra = new ItemStack(Items.BEEF, 2);
+            f.held(extra);
+            f.click(sameCorner, MAIN);
+            h.assertTrue(extra.getCount() == 2, "a full plate does not consume a serving");
             f.selectEmptyHand();
             f.player.setShiftKeyDown(true);
-            f.click(f.plate(3), MAIN);
-            h.assertTrue(f.gas().getFood(3).isEmpty() && f.player.getMainHandItem().is(RAW[3]) && !f.lit(),
-                    "crouched outer serving pickup still follows the taller outline in " + front);
+            f.click(f.plate(1), MAIN);
+            h.assertTrue(f.gas().getFood(1).isEmpty() && f.player.getMainHandItem().is(RAW[1]) && !f.lit(),
+                    "pickup still takes only the selected serving in " + front);
+            f.player.setShiftKeyDown(false);
+            f.held(extra);
+            f.click(sameCorner, MAIN);
+            h.assertTrue(extra.getCount() == 1 && f.gas().getFood(1).is(Items.BEEF),
+                    "the next click refills the gap even though it targets another corner");
             f.level.destroyBlock(f.pos, false);
         }
         h.succeed();
@@ -220,11 +230,13 @@ public final class StoveGameTests {
         var f = new Fixture(h);
         f.cassette(Direction.WEST);
         f.fuel(3);
-        for (int i = 0; i < 4; i++) f.food(i, new ItemStack(RAW[i]));
+        for (int i = 0; i < 4; i++) f.food(new ItemStack(RAW[i]));
         f.click(f.face(Direction.NORTH), MAIN);
         f.tick(1);
-        f.click(f.plate(2), MAIN); // Ordinary occupied cooktop click turns OFF, never picks up food.
-        h.assertTrue(!f.lit(), "standing click on an occupied slot extinguishes");
+        f.click(f.plate(2), MAIN);
+        h.assertTrue(f.lit() && f.player.getMainHandItem().isEmpty(), "an unfinished plate click neither takes raw food nor toggles");
+        f.click(f.face(Direction.NORTH), MAIN);
+        h.assertTrue(!f.lit(), "a barehanded body click extinguishes");
         f.tick(4);
         var restored = (CassetteStoveBlockEntity) f.reload();
         h.assertTrue(restored.getRemainingFuelTicks() == 2 && !f.lit(), "reload retains pause and exactly one paid tick");
@@ -260,7 +272,7 @@ public final class StoveGameTests {
     }
 
     @GameTest(template = TEMPLATE)
-    public static void recipeAssemblesOnceAndWaitsForDeliberatePickup(GameTestHelper h) {
+    public static void recipeAssemblesOnceAndBareHandServesAnywhereOnPlate(GameTestHelper h) {
         var f = new Fixture(h);
         f.cassette(Direction.NORTH);
         var manager = f.level.getRecipeManager();
@@ -277,8 +289,8 @@ public final class StoveGameTests {
             manager.replaceRecipes(List.of(recipe));
             f.fuel(20);
             var raw = new ItemStack(Items.BEETROOT).setHoverName(Component.literal("named input"));
-            f.food(0, raw.copy());
-            f.food(2, raw.copy());
+            f.food(raw.copy());
+            f.food(raw.copy());
             f.click(f.face(Direction.DOWN), MAIN);
             f.tick(2);
             h.assertTrue(assemblies[0] == 0 && ItemStack.matches(f.gas().getFood(0), raw) && ItemStack.matches(f.packetFood(0), raw),
@@ -286,26 +298,28 @@ public final class StoveGameTests {
             f.player.setShiftKeyDown(true);
             f.player.setItemInHand(OFF, new ItemStack(Items.SHIELD));
             // Test the Forge use-block gate too: normally sneaking with an occupied offhand bypasses Block#use.
-            f.player.gameMode.useItemOn(f.player, f.level, f.player.getMainHandItem(), MAIN, f.plate(2));
-            h.assertTrue(f.gas().getFood(2).isEmpty() && ItemStack.matches(f.find(Items.BEETROOT), raw),
+            f.player.gameMode.useItemOn(f.player, f.level, f.player.getMainHandItem(), MAIN, f.plate(1));
+            h.assertTrue(f.gas().getFood(1).isEmpty() && ItemStack.matches(f.find(Items.BEETROOT), raw),
                     "crouching takes the selected unfinished serving back unchanged");
             f.selectEmptyHand();
             f.player.setShiftKeyDown(false);
             f.tick(1);
             var result = f.gas().getFood(0);
             h.assertTrue(assemblies[0] == 1 && result.is(Items.BREAD) && result.getCount() == 2
-                    && result.getHoverName().equals(raw.getHoverName()) && ItemStack.matches(f.packetFood(0), result), "completion uses assemble, not the preview stack");
+                    && result.getHoverName().equals(raw.getHoverName()) && ItemStack.matches(f.packetFood(0), result)
+                    && f.level.getEntitiesOfClass(ItemEntity.class, new AABB(f.pos).inflate(1),
+                            entity -> entity.getItem().is(Items.BREAD)).isEmpty(),
+                    "the actual recipe result stays visible on the plate without ejecting items");
             f.reload();
             f.tick(3);
-            f.click(f.plate(0), MAIN);
-            h.assertTrue(!f.lit() && assemblies[0] == 1 && f.gas().getFood(0).getCount() == 2
-                    && f.player.getInventory().countItem(Items.BREAD) == 0, "completed food waits on the plate across reload/ticks/toggle");
-            f.player.setShiftKeyDown(true);
+            h.assertTrue(assemblies[0] == 1 && f.gas().getFood(0).getCount() == 2,
+                    "reload and further ticks do not produce another result");
             for (int clicks = 1; clicks <= 3; clicks++) {
                 f.selectEmptyHand();
-                f.click(f.plate(0), MAIN);
-                h.assertTrue(f.player.getInventory().countItem(Items.BREAD) == Math.min(clicks, 2)
-                        && f.gas().getFood(0).getCount() == Math.max(2 - clicks, 0), "take one item per deliberate click, never duplicate");
+                f.click(f.plate(3), MAIN);
+                h.assertTrue(f.lit() && f.player.getInventory().countItem(Items.BREAD) == Math.min(clicks, 2)
+                        && f.gas().getFood(0).getCount() == Math.max(2 - clicks, 0),
+                        "bare hand takes one result from anywhere and never toggles even when empty");
             }
         } finally {
             manager.replaceRecipes(original);
@@ -340,13 +354,13 @@ public final class StoveGameTests {
             var hit = f.plate(1);
             f.level.getBlockState(f.pos).use(f.level, owner, MAIN, hit);
             h.assertTrue(!ResearchHooks.canUseRecipe(owner, managedRecipe) && ItemStack.matches(input, before)
-                    && f.gas().getFood(1).isEmpty(), "locked design leaves both the real hand and targeted plate unchanged");
+                    && f.gas().getFood(0).isEmpty(), "locked design leaves both the real hand and first slot unchanged");
             granted = TeamResearchService.grantResult(owner, design).status() == TeamResearchService.Status.ACQUIRED;
             h.assertTrue(granted && ResearchHooks.canUseRecipe(owner, managedRecipe), "fixture grants this team its campfire recipe");
             f.level.getBlockState(f.pos).use(f.level, owner, MAIN, hit);
-            h.assertTrue(input.getCount() == 1 && ItemStack.matches(input, f.gas().getFood(1)), "same right click succeeds for the granted team");
-            f.food(0, before.copy());
-            h.assertTrue(f.player.getMainHandItem().getCount() == 2 && f.gas().getFood(0).isEmpty(),
+            h.assertTrue(input.getCount() == 1 && ItemStack.matches(input, f.gas().getFood(0)), "same right click succeeds for the granted team");
+            f.food(before.copy());
+            h.assertTrue(f.player.getMainHandItem().getCount() == 2 && f.gas().getFood(1).isEmpty(),
                     "one team's grant does not open a second slot to an ownerless player");
         } finally {
             try {
@@ -366,9 +380,9 @@ public final class StoveGameTests {
         var f = new Fixture(h);
         f.cassette(Direction.SOUTH);
         f.fuel(14);
-        f.food(0, new ItemStack(Items.COD));
+        f.food(new ItemStack(Items.COD));
         var fish = new ItemStack(Items.SALMON).setHoverName(Component.literal("mine"));
-        f.food(3, fish.copy());
+        f.food(fish.copy());
         f.click(f.bay(), MAIN);
         f.tick(3);
         h.assertTrue(f.level.destroyBlock(f.pos, true) && !f.level.destroyBlock(f.pos, true), "ordinary break removes the block once");
@@ -543,10 +557,8 @@ public final class StoveGameTests {
             level.setBlockAndUpdate(pos, FHBlocks.IRON_ROOM_STOVE.get().defaultBlockState()
                     .setValue(IronRoomStoveBlock.FACING, front));
         }
-        List<VoxelShape> outlineAndCollision() {
-            var state = level.getBlockState(pos);
-            return List.of(state.getShape(level, pos), state.getCollisionShape(level, pos));
-        }
+        VoxelShape outline() { return level.getBlockState(pos).getShape(level, pos); }
+        VoxelShape collision() { return level.getBlockState(pos).getCollisionShape(level, pos); }
         CassetteStoveBlockEntity gas() { return (CassetteStoveBlockEntity) level.getBlockEntity(pos); }
         IronRoomStoveBlockEntity iron() { return (IronRoomStoveBlockEntity) level.getBlockEntity(pos); }
         boolean lit() { return level.getBlockState(pos).getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT); }
@@ -567,7 +579,7 @@ public final class StoveGameTests {
         ItemStack find(Item item) {
             return player.getInventory().items.stream().filter(stack -> stack.is(item)).findFirst().orElse(ItemStack.EMPTY);
         }
-        void food(int slot, ItemStack input) { held(input); click(plate(slot), MAIN); }
+        void food(ItemStack input) { held(input); click(plate(3), MAIN); }
         void fuel(int remaining) {
             var can = new ItemStack(FHItems.ALKANE_CANISTER.get()).setHoverName(Component.literal("test can"));
             h.assertTrue(can.getMaxDamage() == 2400 && can.getMaxStackSize() == 1, "physical canister model is a single 2400-tick item");
@@ -586,6 +598,8 @@ public final class StoveGameTests {
         }
         void click(BlockHitResult hit, InteractionHand hand) { level.getBlockState(pos).use(level, player, hand, hit); }
         BlockHitResult face(Direction side) {
+            if (side == Direction.UP && level.getBlockState(pos).is(FHBlocks.CASSETTE_STOVE.get()))
+                return top(.05, .5); // Top of the chassis, not the cooking plate.
             var center = Vec3.atLowerCornerOf(pos).add(.5, level.getBlockState(pos).is(FHBlocks.CASSETTE_STOVE.get()) ? .13 : .42, .5);
             var offset = Vec3.atLowerCornerOf(side.getNormal()).scale(2);
             return hit(center.add(offset), center.subtract(offset), side);

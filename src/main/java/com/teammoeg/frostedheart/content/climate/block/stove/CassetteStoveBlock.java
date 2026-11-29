@@ -52,7 +52,6 @@ import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
-import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.eventbus.api.Event;
@@ -61,8 +60,6 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 import javax.annotation.Nullable;
-
-import static com.teammoeg.frostedheart.content.climate.block.stove.StoveGeometry.modelBox;
 
 /** Low portable cooktop. Model, picked surfaces and serving positions all use the same south-front frame. */
 @Mod.EventBusSubscriber(modid = FHMain.MODID)
@@ -80,34 +77,17 @@ public final class CassetteStoveBlock extends BaseEntityBlock {
     private static final VoxelShape[] SHAPES = new VoxelShape[4];
 
     static {
-        for (Direction front : Direction.Plane.HORIZONTAL) {
-            SHAPES[front.get2DDataValue()] = Shapes.or(
-                    cassetteBox(front, 1.08, 0, 3.37, 14.92, .43, 4.53),
-                    cassetteBox(front, 1.08, 0, 11.69, 14.92, .43, 12.84),
-                    cassetteBox(front, 0, .43, 2.52, 16, 2.40, 13.48), // full-width enamel case
-                    cassetteBox(front, 0, 2.40, 12.48, 16, 2.97, 13.59),
-                    cassetteBox(front, 0, 2.40, 2.46, 16, 2.97, 3.48),
-                    cassetteBox(front, 0, 2.40, 3.48, 1.42, 2.97, 12.48),
-                    cassetteBox(front, 9.68, 2.40, 3.48, BAY_LEFT, 2.97, 12.48),
-                    cassetteBox(front, 11.36, .59, 13.48, 14.78, 2.72, 13.81),
-                    cassetteBox(front, 11.750, .443, 13.81, 14.350, 2.878, 14.68), // envelope of both knob poses
-                    cassetteBox(front, 10.53, 2.40, BAY_BACK, 15.79, 3.17, BAY_FRONT), // rolled bay seat
-                    cassetteBox(front, 10.88, 3.17, 2.97, 15.45, 3.56, 13.02), // stepped approximation of curved shoulders
-                    cassetteBox(front, 11.37, 3.56, 2.94, 14.96, 3.91, 13.06),
-                    cassetteBox(front, 10.891, 3.60, 10.78, 11.629, 4.075, 12.16), // cover clasp
-                    cassetteBox(front, 2.12, 2.40, 4.17, 9.05, 3.74, 11.70),
-                    cassetteBox(front, PLATE_LEFT, 3.74, 3.68, PLATE_RIGHT, PLATE_SURFACE, PLATE_FRONT),
-                    cassetteBox(front, PLATE_LEFT, PLATE_SURFACE, 3.68, PLATE_RIGHT, 4.72, PLATE_BACK));
-        }
+        double back = modelDepth(2.46);
+        double front = modelDepth(13.59);
+        double height = PLATE_SURFACE * HEIGHT_SCALE;
+        SHAPES[Direction.SOUTH.get2DDataValue()] = box(0, 0, back, 16, height, front);
+        SHAPES[Direction.NORTH.get2DDataValue()] = box(0, 0, 16 - front, 16, height, 16 - back);
+        SHAPES[Direction.EAST.get2DDataValue()] = box(back, 0, 0, front, height, 16);
+        SHAPES[Direction.WEST.get2DDataValue()] = box(16 - front, 0, 0, 16 - back, height, 16);
     }
 
     private static double modelDepth(double z) {
         return 8.0 + (z - 8.0) * DEPTH_SCALE;
-    }
-
-    private static VoxelShape cassetteBox(Direction front, double x0, double y0, double z0,
-                                           double x1, double y1, double z1) {
-        return modelBox(front, x0, y0 * HEIGHT_SCALE, modelDepth(z0), x1, y1 * HEIGHT_SCALE, modelDepth(z1));
     }
 
     public CassetteStoveBlock(Properties properties) {
@@ -132,12 +112,6 @@ public final class CassetteStoveBlock extends BaseEntityBlock {
             return InteractionResult.PASS;
 
         ItemStack held = player.getItemInHand(hand);
-        // The standing empty-hand gesture always operates the knob, even at the center of a full plate.
-        if (held.isEmpty() && !player.isShiftKeyDown()) {
-            if (level instanceof ServerLevel server) stove.toggle(server, player);
-            return InteractionResult.sidedSuccess(level.isClientSide);
-        }
-
         Vec3 point = hit.getLocation();
         double x = (point.x - pos.getX()) * 16, z = (point.z - pos.getZ()) * 16;
         double y = (point.y - pos.getY()) * 16 / HEIGHT_SCALE;
@@ -145,24 +119,34 @@ public final class CassetteStoveBlock extends BaseEntityBlock {
         double localX = switch (front) { case WEST -> z; case NORTH -> 16 - x; case EAST -> 16 - z; default -> x; };
         double localZ = switch (front) { case WEST -> 16 - x; case NORTH -> 16 - z; case EAST -> x; default -> z; };
         localZ = 8.0 + (localZ - 8.0) / DEPTH_SCALE;
-        boolean bay = hit.getDirection() != Direction.DOWN && localX >= BAY_LEFT - 0.001 && localX <= 15.80
-                && localZ >= BAY_BACK - 0.001 && localZ <= BAY_FRONT + 0.001 && y >= 2.40 && y <= 4.076;
+        // The bay still uses the right-hand interaction region; a top hit now lands at plate height.
+        boolean bay = hit.getDirection() != Direction.DOWN && localX >= BAY_LEFT - 0.001 && localX <= 16.001
+                && localZ >= BAY_BACK - 0.001 && localZ <= BAY_FRONT + 0.001
+                && y >= 2.40 && y <= PLATE_SURFACE + 0.01;
+        boolean plate = hit.getDirection() == Direction.UP && Math.abs(y - PLATE_SURFACE) <= 0.01
+                && localX >= PLATE_LEFT && localX <= PLATE_RIGHT && localZ >= PLATE_BACK && localZ <= PLATE_FRONT;
+        if (held.isEmpty() && !player.isShiftKeyDown()) {
+            if (plate) {
+                if (level instanceof ServerLevel server) stove.takeReadyFood(server, player);
+                return InteractionResult.CONSUME;
+            }
+            if (level instanceof ServerLevel server) stove.toggle(server, player);
+            return InteractionResult.sidedSuccess(level.isClientSide);
+        }
         if (bay && (held.isEmpty() || held.is(FHItems.ALKANE_CANISTER.get()))) {
             if (level instanceof ServerLevel server) stove.useBay(server, player, held);
             return InteractionResult.sidedSuccess(level.isClientSide);
         }
-        if (hit.getDirection() != Direction.UP || Math.abs(y - PLATE_SURFACE) > 0.01
-                || localX < PLATE_LEFT || localX > PLATE_RIGHT || localZ < PLATE_BACK || localZ > PLATE_FRONT)
-            return InteractionResult.PASS;
+        if (!plate) return InteractionResult.PASS;
+        if (!held.isEmpty()) {
+            // Rejecting a full plate or unsuitable item still allows normal item/block placement.
+            return stove.tryPlaceFood(level, player, held)
+                    ? InteractionResult.sidedSuccess(level.isClientSide) : InteractionResult.PASS;
+        }
         int slot = (localX < (PLATE_LEFT + PLATE_RIGHT) / 2 ? 0 : 1)
                 + (localZ < (PLATE_BACK + PLATE_FRONT) / 2 ? 0 : 2);
-        if (held.isEmpty()) {
-            if (stove.getFood(slot).isEmpty()) return InteractionResult.PASS;
-            if (level instanceof ServerLevel server) stove.takeFood(server, player, slot);
-        } else if (!stove.tryPlaceFood(level, player, slot, held)) {
-            // Not a cookable serving, or the aimed spot is occupied: preserve normal item/block placement.
-            return InteractionResult.PASS;
-        }
+        if (stove.getFood(slot).isEmpty()) return InteractionResult.PASS;
+        if (level instanceof ServerLevel server) stove.takeFood(server, player, slot);
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
 

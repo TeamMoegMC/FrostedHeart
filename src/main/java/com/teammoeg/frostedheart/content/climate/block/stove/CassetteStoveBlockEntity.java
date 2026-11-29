@@ -132,8 +132,10 @@ public final class CassetteStoveBlockEntity extends BlockEntity {
     }
 
     /** Only insertion scans campfire recipes. The FH player research gate runs before taking the serving. */
-    boolean tryPlaceFood(Level level, Player player, int slot, ItemStack held) {
-        if (!food.get(slot).isEmpty()) return false;
+    boolean tryPlaceFood(Level level, Player player, ItemStack held) {
+        int slot = 0;
+        while (slot < FOOD_SLOTS && !food.get(slot).isEmpty()) slot++;
+        if (slot == FOOD_SLOTS) return false;
         var recipe = level.getRecipeManager().getRecipeFor(RecipeType.CAMPFIRE_COOKING,
                 new SimpleContainer(held.copyWithCount(1)), level).orElse(null);
         if (recipe == null || !ResearchHooks.canUseRecipe(player, recipe)) return false;
@@ -147,6 +149,17 @@ public final class CassetteStoveBlockEntity extends BlockEntity {
             server.playSound(null, worldPosition, SoundEvents.ITEM_FRAME_ADD_ITEM, SoundSource.BLOCKS, 0.38F, 1.05F);
         }
         return true;
+    }
+
+    /** Serve the first finished portion without requiring the player to aim at a slot. */
+    void takeReadyFood(ServerLevel server, Player player) {
+        for (int slot = 0; slot < FOOD_SLOTS; slot++) {
+            if (recipeIds[slot] == null && duration[slot] > 0 && progress[slot] >= duration[slot]
+                    && !food.get(slot).isEmpty()) {
+                takeFood(server, player, slot);
+                return;
+            }
+        }
     }
 
     void takeFood(ServerLevel server, Player player, int slot) {
@@ -211,6 +224,7 @@ public final class CassetteStoveBlockEntity extends BlockEntity {
             }
         }
         recipeIds[slot] = null;
+        progress[slot] = 0; // Cancelled raw food can still be retrieved deliberately, but is not a finished serving.
         return false;
     }
 
