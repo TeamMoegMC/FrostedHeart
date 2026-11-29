@@ -27,12 +27,11 @@ import net.minecraft.world.phys.AABB;
 /**
  * 客户端居民渲染状态，快照插值 + 16 向方向外推。
  * 渲染位置 = lerp(上一帧渲染位置（含外推尾巴）, 最新快照) + 超出窗口后沿当前方向
- * 按状态速度外推（钳制 {@value #EXTRAPOLATE_CLAMP} 秒）：新快照到达时以当前渲染
- * 位置为新插值起点，位置连续不瞬移，与服务端 Dead Reckoning 模型严格同源。
+ * 按实测前进速度外推（钳制 {@value #EXTRAPOLATE_CLAMP} 秒）：普通快照到达时以当前渲染
+ * 位置为新插值起点。服务端标记的离散换位及睡眠切换会重置插值端点。
  * <p>
  * Client-side citizen render state: snapshot interpolation plus directional
- * extrapolation along the synced 16-way direction, strictly mirroring the
- * server-side dead-reckoning model.
+ * extrapolation from observed travel along the synced 16-way direction.
  *
  * <p><b>朝向模型：</b>网络只同步 16 向移动方向 {@link #dir}（与状态打包为一个字节），
  * 连续视觉朝向 {@link #visYaw}（0-255）由客户端本地闭环追赶生成——按游戏时间步进，
@@ -53,7 +52,15 @@ public final class ClientCitizen {
     /** 大角度转向加速倍率：|diff| 超过 32 步（45°）时追赶提速，纯视觉收敛 */
     private static final double TURN_RATE_FAST = TURN_RATE * 4.0;
 
+    private static final double MIN_WINDOW = 1.0 / 20.0;
+    /** Covers the far tier at 10 server TPS and bounds the first window after a long idle period. */
+    private static final double MAX_WINDOW = 2.0;
+    /** A delayed batch may catch up at twice commuting speed, in blocks per local second. */
+    private static final double CATCH_UP_SPEED = 2.0 * 20 * CitizenState.SPEED[CitizenState.WORK] / CitizenState.FIXED_SCALE;
+    private static final PresentationClock CLOCK = new PresentationClock();
+
     public final int id;
+    boolean resetDetailedPosition;
     java.util.UUID roadTown;
     boolean roadPoseActive, roadClimbing;
     int roadYaw = -1;
@@ -63,8 +70,7 @@ public final class ClientCitizen {
         if (roadPoseActive && Math.abs(x - roadX1) + Math.abs(y - roadY1) + Math.abs(z - roadZ1) < .00001 && yaw == roadYaw) return;
         double[] previous = presentationPos(now);
         double oldX = previous[0], oldY = previous[1], oldZ = previous[2];
-        boolean snap = !roadPoseActive || Math.abs(x - oldX) + Math.abs(y - oldY) + Math.abs(z - oldZ) > 3;
-        roadX0 = snap ? x : oldX; roadY0 = snap ? y : oldY; roadZ0 = snap ? z : oldZ;
+        roadX0 = oldX; roadY0 = oldY; roadZ0 = oldZ;
         roadX1 = x; roadY1 = y; roadZ1 = z; roadTime = now;
         roadYaw = yaw; roadClimbing = yaw >= 0; roadPoseActive = true;
     }
@@ -109,6 +115,8 @@ public final class ClientCitizen {
     private double visYawLast = -1, turnAccum;
     /** 快照到达时间（游戏时间秒） / Snapshot arrival times (game-time seconds) */
     private double t0, t1;
+    /** Observed forward travel per local tick, initially zero until a second position arrives. */
+    private float extrapolationSpeed;
 	/** Shared CPU/Flywheel walk phase at the start of the current snapshot segment. */
 	private float walkPhase;
     private final double[] posBuf = new double[3];
@@ -174,18 +182,26 @@ public final class ClientCitizen {
 	}
 
 	void update(int px, int py, int pz, byte stateDir, double now) {
+        update(px, py, pz, stateDir, now, false);
+    }
+
+    /** Starts a continuous segment, or discards the old pose on a server-marked transfer. */
+    void update(int px, int py, int pz, byte stateDir, double now, boolean relocated) {
         advanceVisualYaw(now);
 		walkPhase = CitizenBatchRenderLayout.advanceWalkPhase(walkPhase, x0, z0, x1, z1);
         int newDir = CitizenState.unpackDir(stateDir);
         byte newState = (byte) CitizenState.unpackState(stateDir);
         boolean sleepTransition = newState != this.state
                 && (newState == CitizenState.SLEEP || this.state == CitizenState.SLEEP);
-        if (sleepTransition || Math.abs(px / 1024.0 - x1) + Math.abs(py / 1024.0 - y1) + Math.abs(pz / 1024.0 - z1) > 3) {
+        if (relocated || sleepTransition) {
             roadPoseActive = false;
+            roadClimbing = false;
+            resetDetailedPosition = true;
             this.x0 = this.x1 = px / 1024.0;
             this.y0 = this.y1 = py / 1024.0;
             this.z0 = this.z1 = pz / 1024.0;
             this.t0 = this.t1 = now;
+            extrapolationSpeed = 0;
             this.dir = newDir;
             this.state = newState;
             this.halt = CitizenState.unpackHalt(stateDir);
@@ -195,16 +211,26 @@ public final class ClientCitizen {
 			invalidateCullBox();
             return;
         }
-		double[] cur = renderPos(now);
-        double prevGap = now - this.t0;
+        double[] cur = renderPos(now);
+        double elapsed = now - t0;
+        double prevGap = Math.max(MIN_WINDOW, Math.min(MAX_WINDOW, elapsed));
+        double x = px / (double) CitizenState.FIXED_SCALE;
+        double y = py / (double) CitizenState.FIXED_SCALE;
+        double z = pz / (double) CitizenState.FIXED_SCALE;
+        double forward = ((x - x1) * CitizenState.DIR_X_16[newDir] + (z - z1) * CitizenState.DIR_Z_16[newDir])
+                / CitizenState.FIXED_SCALE;
+        double dx = x - cur[0], dy = y - cur[1], dz = z - cur[2];
+        double travelTime = Math.sqrt(dx * dx + dy * dy + dz * dz) / CATCH_UP_SPEED;
+        // Packets delivered in one local tick share the interpolation time already in progress.
+        double window = elapsed < MIN_WINDOW ? Math.max(prevGap, t1 - now) : prevGap;
         this.x0 = cur[0];
         this.y0 = cur[1];
         this.z0 = cur[2];
         this.t0 = now;
-        this.t1 = now + Math.max(prevGap, 0.05);
-        this.x1 = px / 1024.0;
-        this.y1 = py / 1024.0;
-        this.z1 = pz / 1024.0;
+        this.t1 = now + Math.max(window, travelTime);
+        this.x1 = x;
+        this.y1 = y;
+        this.z1 = z;
         if (newDir != this.dir) {
             // 回溯转向：dir 变化经过一个发包档位的网络延迟才到达，假设服务端
             // 在上一个快照后即开始转向，按实测包间隔 prevGap 预推进 visYaw
@@ -220,6 +246,11 @@ public final class ClientCitizen {
         this.dir = newDir;
         this.state = newState;
         this.halt = CitizenState.unpackHalt(stateDir);
+        extrapolationSpeed = 0;
+        if (isMoving() && elapsed >= MIN_WINDOW && forward > 0) {
+            double ratedSpeed = CitizenState.SPEED[newState] / (double) CitizenState.FIXED_SCALE;
+            extrapolationSpeed = (float) Math.min(ratedSpeed, forward / (20.0 * elapsed));
+        }
 		invalidateCullBox();
     }
 
@@ -275,9 +306,15 @@ public final class ClientCitizen {
 		return t0;
 	}
 
-	double snapshotEndSeconds() {
-		return t1;
+	/** Segment duration in seconds, shared with the CPU and GPU animation paths. */
+	double snapshotDurationSeconds() {
+		return t1 - t0;
 	}
+
+    /** Horizontal extrapolation speed in blocks per local tick, shared with both batch renderers. */
+    float extrapolationSpeedPerTick() {
+        return extrapolationSpeed;
+    }
 
 	float walkPhase() {
 		return walkPhase;
@@ -288,37 +325,24 @@ public final class ClientCitizen {
 	}
 
     /**
-     * 计算当前渲染位置（插值 + 沿 16 向同步方向外推，与服务端规范模型严格同源）。
+     * 计算当前渲染位置，插值窗口结束后按已观测到的速度沿同步方向外推。
      */
     public double[] renderPos() {
 		return renderPos(now());
 	}
 
 	double[] renderPos(double now) {
-        double interval = t1 - t0;
-        if (interval < 0.05) interval = 0.05;
-        else if (interval > 1.0) interval = 1.0;
-
-        double g = (now - t0) / interval;
-        if (g > 1.0) g = 1.0;
+        double interval = snapshotDurationSeconds();
+        double g = interval > 0.0 ? Math.max(0.0, Math.min(1.0, (now - t0) / interval)) : 1.0;
 
         double x = x0 + (x1 - x0) * g;
         double y = y0 + (y1 - y0) * g;
         double z = z0 + (z1 - z0) * g;
 
-        if (isMoving()) {
-            double extra = now - t1;
-            if (extra > EXTRAPOLATE_CLAMP) extra = EXTRAPOLATE_CLAMP;
-            // 外推无条件启用（extra>0 即插值窗口已耗尽、下一包迟到）：
-            // 服务端 Dead Reckoning 模型假设客户端时刻沿 dir 外推，客户端必须同源。
-            // 旧实现有 interval>0.35 的门限，近距档位（窗口 0.2s）永远不外推——
-            // 包稍晚到渲染就冻结在快照点，包到达后 lerp 加速追赶，
-            // "冻结→追赶"的碎步在视觉上就是小幅度瞬移。
-            if (extra > 0) {
-                double speed = CitizenState.SPEED[state & 0xFF] * 20.0 / CitizenState.FIXED_SCALE;
-                x += CitizenState.DIR_X_16[dir] / 1024.0 * speed * extra;
-                z += CitizenState.DIR_Z_16[dir] / 1024.0 * speed * extra;
-            }
+        if (extrapolationSpeed > 0 && now > t1) {
+            double distance = Math.min(now - t1, EXTRAPOLATE_CLAMP) * 20.0 * extrapolationSpeed;
+            x += CitizenState.DIR_X_16[dir] / (double) CitizenState.FIXED_SCALE * distance;
+            z += CitizenState.DIR_Z_16[dir] / (double) CitizenState.FIXED_SCALE * distance;
         }
         posBuf[0] = x;
         posBuf[1] = y;
@@ -368,14 +392,23 @@ public final class ClientCitizen {
 				maxX + 0.5 * modelScale, maxY + 2.0 * modelScale, maxZ + 0.5 * modelScale);
 	}
 
-    // 当前游戏时间（秒），暂停时不增长。与全部秒制常量（EXTRAPOLATE_CLAMP=1.5、
-    // 窗口钳制 0.05~1.0、TURN_RATE=60/s）一致；帧时间小数部分使包间间隔
-    // 精确到亚 tick。曾误返回 tick（回归 B：窗口坍缩为 1 tick，渲染位置分段冻结/瞬移）。
-    // Current game time in seconds (pause-aware). Matches the second-scale constants
-    // below; the frame-time fraction keeps inter-packet gaps sub-tick accurate.
+    /** Local presentation timeline shared by network handlers, picking and renderers. */
     private static double now() {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level == null) return 0.0;
-        return (mc.level.getGameTime() + mc.getFrameTime()) / 20.0;
+        return CLOCK.sample(mc.gui.getGuiTicks(), mc.getFrameTime(), mc.isPaused());
+    }
+
+    /** GUI ticks advance locally while unpaused. A partial-tick rollover can precede the next GUI tick. */
+    static final class PresentationClock {
+        private double lastTime;
+
+        double sample(int guiTicks, float partialTick, boolean paused) {
+            if (!paused) {
+                double seconds = (Integer.toUnsignedLong(guiTicks) + (double) partialTick) / 20.0;
+                lastTime = Math.max(lastTime, seconds);
+            }
+            return lastTime;
+        }
     }
 }

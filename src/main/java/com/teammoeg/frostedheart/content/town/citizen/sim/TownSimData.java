@@ -772,8 +772,12 @@ public class TownSimData implements CitizenContainer, ITownResidentListener {
 	private void placeAtHomeExit(int index, long worldDay) {
 		BlockPos anchor = BlockPos.of(homeEntrancePosition(index));
 		long seed = homeExitSeed(sim.homePos[index], sim.uuidHi[index], sim.uuidLo[index], worldDay);
-		BlockPos exit = CitizenSimScheduler.groundNear(activeLevel, anchor, sim.homeSlot[index], seed,
-				packedXZ -> isExitOccupied(index, packedXZ));
+        var navigation = roadNavigation();
+        BlockPos exit = navigation != null && sim.homePos[index] != CitizenSim.NO_HOME_POS
+                ? navigation.homeRoadExit(activeLevel, BlockPos.of(sim.homePos[index])) : null;
+        if (exit == null)
+            exit = CitizenSimScheduler.groundNear(activeLevel, anchor, sim.homeSlot[index], seed,
+                    packedXZ -> isExitOccupied(index, packedXZ));
 		sim.px[index] = (exit.getX() << 10) + 512;
 		sim.py[index] = exit.getY() << 10;
 		sim.pz[index] = (exit.getZ() << 10) + 512;
@@ -827,7 +831,7 @@ public class TownSimData implements CitizenContainer, ITownResidentListener {
 			sim.dir[index] = (byte) CitizenState.dirFromVector(facing.getStepX(), facing.getStepZ());
 			sim.presentationFlags[index] |= CitizenSim.PRESENT_ON_VALID_BED;
 			if (activeSched != null)
-				activeSched.sync.notifyImmediate(sim.id[index]);
+				activeSched.sync.notifyRelocated(sim.id[index]);
 		} else {
 			sim.presentationFlags[index] &= ~CitizenSim.PRESENT_ON_VALID_BED;
 			BlockPos indoorFallback = BlockPos.of(homeEntrancePosition(index));
@@ -844,7 +848,7 @@ public class TownSimData implements CitizenContainer, ITownResidentListener {
 		sim.presentationFlags[index] &= ~CitizenSim.PRESENT_ON_VALID_BED;
 		placeAtHomeExit(index, worldDay);
 		if (activeSched != null)
-			activeSched.sync.notifyImmediate(sim.id[index]);
+			activeSched.sync.notifyRelocated(sim.id[index]);
 	}
 
 	@Override

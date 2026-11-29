@@ -162,10 +162,11 @@ public final class FakeCitizenManager {
 			ent.setModelScale(c.modelScale());
         ent.roadClimbing = c.isRoadClimbing();
 			ent.setId(-c.id - 1);
+			c.resetDetailedPosition = false;
 			ent.setPos(pos[0], pos[1], pos[2]);
-			ent.xo = pos[0];
-			ent.yo = pos[1];
-			ent.zo = pos[2];
+			ent.xOld = ent.xo = pos[0];
+			ent.yOld = ent.yo = pos[1];
+			ent.zOld = ent.zo = pos[2];
 		// yawOf 返回 0~360°，而原版 setYRot/setYHeadRot/setYBodyRot 内部会用 wrapDegrees 折叠到 ±180°。
 		// 若 yRotO/yHeadRotO/yBodyRotO 仍存 0~360° 的原始值，渲染插值会走"0°→270°"的绕远长路径，
 		// 视觉上就是假实体(spawn)时抽搐/旋转一次。统一用 wrapDegrees 折叠，并让旧值与新值一致。
@@ -217,11 +218,12 @@ public final class FakeCitizenManager {
 	private static void drive(FakeCitizenEntity ent, ClientCitizen c, double[] pos, double now) {
 		ent.setModelScale(c.modelScale());
         ent.roadClimbing = c.isRoadClimbing();
-		double oldX = ent.getX();
-		double oldZ = ent.getZ();
-		ent.xo = oldX;
-		ent.yo = ent.getY();
-		ent.zo = oldZ;
+		double oldX = c.resetDetailedPosition ? pos[0] : ent.getX();
+		double oldZ = c.resetDetailedPosition ? pos[2] : ent.getZ();
+		ent.xOld = ent.xo = oldX;
+		ent.yOld = ent.yo = c.resetDetailedPosition ? pos[1] : ent.getY();
+		c.resetDetailedPosition = false;
+		ent.zOld = ent.zo = oldZ;
 		ent.setPos(pos[0], pos[1], pos[2]);
 		ent.tickCount++;
 		float moved = (float) Math.sqrt((pos[0] - oldX) * (pos[0] - oldX) + (pos[2] - oldZ) * (pos[2] - oldZ));

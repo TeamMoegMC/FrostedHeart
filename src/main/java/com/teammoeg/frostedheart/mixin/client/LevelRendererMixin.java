@@ -121,6 +121,12 @@ public abstract class LevelRendererMixin {
                 cameraPosition.x, cameraPosition.y, cameraPosition.z, pPartialTick);
     }
 
+    /** Limit the weather used for sky lighting to world rendering. */
+    @Inject(method = "renderLevel", at = @At("RETURN"))
+    private void frostedheart$finishWeatherFrame(CallbackInfo ci) {
+        ClientWeatherFrame.INSTANCE.finishWorldDraw();
+    }
+
     /**
      * Draws the calculated sky and its sun over the vanilla sky dome, so vanilla still draws the moon and stars on top.
      */

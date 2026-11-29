@@ -108,7 +108,7 @@ public final class ClientCitizenCache {
                 int px = baseX + e.lx() * S2CCitizenBatchPacket.LOCAL_QUANT;
                 int py = e.ly() << 6;
                 int pz = baseZ + e.lz() * S2CCitizenBatchPacket.LOCAL_QUANT;
-				c.update(px, py, pz, e.stateDir(), now);
+				c.update(px, py, pz, e.stateDir(), now, e.relocated());
 				if (updatedCitizens != null)
 					updatedCitizens.add(c);
             }

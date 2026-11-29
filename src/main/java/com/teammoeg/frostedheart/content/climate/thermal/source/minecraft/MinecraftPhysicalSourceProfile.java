@@ -28,7 +28,8 @@ import java.util.Set;
 /** Frozen physical defaults used by the Minecraft thermal runtime. */
 public final class MinecraftPhysicalSourceProfile {
     private static final double SHARE_TOLERANCE = 1.0e-12D;
-    private static final double CAMPFIRE_BODY_SHARE_OF_THERMAL_POWER = 0.25D;
+    /** Shares the existing heat budget; calibrated with the campfire's effective mean-temperature law. */
+    private static final double CAMPFIRE_BODY_SHARE_OF_THERMAL_POWER = 0.375D;
 
     private final int profileId;
     private final double ratedPowerW;

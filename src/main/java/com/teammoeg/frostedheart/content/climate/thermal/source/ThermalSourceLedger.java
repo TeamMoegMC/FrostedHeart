@@ -208,7 +208,13 @@ public final class ThermalSourceLedger implements AutoCloseable {
         cursorTick = initialTick;
     }
 
+    /** The source/port columns grow together; the lookup table can rehash independently. */
     public void recordBacking(AirBackingMeter meter) {
+        if (meter.summaries()) {
+            if (meter.visit(sourceIds)) meter.bytes(columnBytes(sourceIds.length));
+            if (meter.visit(tableSourceIds)) meter.bytes(indexBytes(tableSourceIds.length));
+            return;
+        }
         meter.array(sourceIds); meter.array(lifecycleGenerations); meter.array(sourceModes);
         meter.array(enabled); meter.array(occupied); meter.array(portCounts); meter.array(declaredPowerW);
         meter.array(lastEventTicks); meter.array(nextFree); meter.array(portIds);

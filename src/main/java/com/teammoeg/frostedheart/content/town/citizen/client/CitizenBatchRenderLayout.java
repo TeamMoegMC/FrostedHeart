@@ -170,18 +170,16 @@ final class CitizenBatchRenderLayout {
 	}
 
 	static void sampleBodyMotion(ClientCitizen citizen, double nowSeconds, MotionSample sample) {
-		double interval = Mth.clamp(citizen.snapshotEndSeconds() - citizen.snapshotStartSeconds(), 0.05, 1.0);
+		double interval = citizen.snapshotDurationSeconds();
 		float durationTicks = (float) (interval * 20.0);
 		float elapsedTicks = (float) Math.max(0.0, (nowSeconds - citizen.snapshotStartSeconds()) * 20.0);
-		float blend = Mth.clamp(elapsedTicks / durationTicks, 0.0f, 1.0f);
+		float blend = Mth.clamp(elapsedTicks / Math.max(1.0f, durationTicks), 0.0f, 1.0f);
 		float dx = (float) (citizen.x1 - citizen.x0);
 		float dz = (float) (citizen.z1 - citizen.z0);
 		float snapshotDistance = Mth.sqrt(dx * dx + dz * dz);
 		float extrapolationTicks = Mth.clamp(elapsedTicks - durationTicks, 0.0f, 30.0f);
-		float extrapolationSpeed = 0.0f;
-		if (citizen.isMoving())
-			extrapolationSpeed = CitizenState.SPEED[citizen.state & 0xFF] / (float) CitizenState.FIXED_SCALE;
-		float speed = extrapolationTicks > 0.0f ? extrapolationSpeed : snapshotDistance / durationTicks;
+		float extrapolationSpeed = citizen.extrapolationSpeedPerTick();
+		float speed = extrapolationTicks > 0.0f ? extrapolationSpeed : snapshotDistance / Math.max(1.0f, durationTicks);
 		float phase = citizen.walkPhase()
 				+ blend * snapshotDistance * WALK_PHASE_PER_BLOCK
 				+ extrapolationTicks * extrapolationSpeed * WALK_PHASE_PER_BLOCK;
