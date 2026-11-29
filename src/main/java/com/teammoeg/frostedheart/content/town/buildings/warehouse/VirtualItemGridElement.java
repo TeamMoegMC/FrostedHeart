@@ -42,7 +42,7 @@ import net.minecraft.world.item.ItemStack;
 
 public class VirtualItemGridElement extends UIElement{
     private final Supplier<List<VirtualItemStack>> itemSource; // 数据源
-    private float scrollOffset = 0.0f;
+    private double scrollRow;
     private boolean isScrolling = false;
 
     private final int cols;
@@ -81,9 +81,20 @@ public class VirtualItemGridElement extends UIElement{
 
     /** Scrolls back to the top, e.g. when the search changes. */
     public void resetScroll() {
-        scrollOffset = 0;
+        scrollRow = 0;
     }
 
+    /** Captures the scroll position in item slots so it can survive a change of column count. */
+    double getScrollItemOffset() {
+        int overflowRows = Math.max(0, totalRows(itemSource.get()) - rows);
+        return Math.min(scrollRow, overflowRows) * cols;
+    }
+
+    /** Restores a saved item-slot position and bounds it to the current viewport. */
+    void restoreScrollItemOffset(double itemOffset) {
+        int overflowRows = Math.max(0, totalRows(itemSource.get()) - rows);
+        scrollRow = Mth.clamp(itemOffset / cols, 0, overflowRows);
+    }
 
     @Override
     public void render(GuiGraphics guiGraphics, int x, int y, int w, int h, RenderingHint hint) {
@@ -91,7 +102,7 @@ public class VirtualItemGridElement extends UIElement{
         //槽位背景绘制
         List<VirtualItemStack> itemList = itemSource.get();
         // Rule only the rows in use and one spare, like entries in a ledger; the rest of the page stays blank.
-        int usedRows = itemList == null ? 0 : (int) Math.ceil((double) itemList.size() / cols);
+        int usedRows = totalRows(itemList);
         int ruled = compactRows ? Math.min(rows, Math.max(MIN_RULED_ROWS, usedRows + 1)) : rows;
         for (int r = 0; r < ruled; r++) {
             for (int c = 0; c < cols; c++) {
@@ -102,10 +113,9 @@ public class VirtualItemGridElement extends UIElement{
         if (itemList == null) return;
 
         //计算滚动索引（列表缩短时钳制，避免保留的滚动位置越界导致空白网格）
-        int totalRows = (int) Math.ceil((double) itemList.size() / cols);
-        int invisibleRows = Math.max(0, totalRows - rows);
-        int startRow = Math.min((int) (scrollOffset * invisibleRows), invisibleRows);
-        int startIndex = startRow * cols;
+        int overflowRows = Math.max(0, usedRows - rows);
+        scrollRow = Math.min(scrollRow, overflowRows);
+        int startIndex = (int) scrollRow * cols;
 
 
         guiGraphics.pose().pushPose();
@@ -157,22 +167,17 @@ public class VirtualItemGridElement extends UIElement{
         guiGraphics.pose().popPose();
 
         //渲染滑块
-        renderScrollBar(guiGraphics, x, y, h, hint);
+        renderScrollBar(guiGraphics, x, y, h, hint, usedRows);
     }
 
-    private void renderScrollBar(GuiGraphics guiGraphics, int x, int y, int h, RenderingHint hint) {
+    private void renderScrollBar(GuiGraphics guiGraphics, int x, int y, int h, RenderingHint hint, int totalRows) {
         int barX = x + getScrollBarXRelative(); // 屏幕绝对X
-        int trackH = h;
-        int thumbHeight = getThumbHeight();
+        hint.theme(this).drawSliderBackground(guiGraphics, barX, y, scrollBarWidth, h, false);
+        int overflowRows = totalRows - rows;
+        if (overflowRows <= 0) return;
 
-        hint.theme(this).drawSliderBackground(guiGraphics, barX, y, scrollBarWidth, trackH, false);
-        List<VirtualItemStack> list = itemSource.get();
-        int totalItems = list != null ? list.size() : 0;
-        int totalRows = (int) Math.ceil((double) totalItems / cols);
-
-        if (totalRows <= rows) return;
-
-        int thumbY = y + (int) (scrollOffset * (trackH - thumbHeight));
+        int thumbHeight = thumbHeight(totalRows, h);
+        int thumbY = y + (int) (scrollRow / overflowRows * (h - thumbHeight));
         hint.theme(this).drawSliderBar(guiGraphics, barX + 1, thumbY, scrollBarWidth - 2, thumbHeight, isScrolling);
     }
 
@@ -260,20 +265,16 @@ public class VirtualItemGridElement extends UIElement{
         if (this.isScrolling) {
             double my = getMouseY();
 
-            List<VirtualItemStack> list = itemSource.get();
-            int totalItems = list != null ? list.size() : 0;
-            int totalRows = (int) Math.ceil((double) totalItems / cols);
-
-            if (totalRows <= rows) return false;
+            int totalRows = totalRows(itemSource.get());
+            int overflowRows = totalRows - rows;
+            if (overflowRows <= 0) return false;
 
             int trackHeight = getHeight();
-            int thumbHeight = getThumbHeight();
-            float range = trackHeight - thumbHeight;
-
+            int thumbHeight = thumbHeight(totalRows, trackHeight);
+            int range = trackHeight - thumbHeight;
             if (range > 0) {
                 double relativeY = my - (thumbHeight / 2.0);
-                float newOffset = (float) (relativeY / range);
-                this.scrollOffset = Mth.clamp(newOffset, 0.0f, 1.0f);
+                scrollRow = Mth.clamp(relativeY / range, 0, 1) * overflowRows;
             }
             return true;
         }
@@ -283,12 +284,10 @@ public class VirtualItemGridElement extends UIElement{
     @Override
     public boolean onMouseScrolled(double scroll) {
         if (isMouseOver()) {
-            List<VirtualItemStack> list = itemSource.get();
-            int totalRows = (int) Math.ceil((double) (list != null ? list.size() : 0) / cols);
-            if (totalRows <= rows) return false;
+            int overflowRows = totalRows(itemSource.get()) - rows;
+            if (overflowRows <= 0) return false;
 
-            float step = 1.0f / (totalRows - rows);
-            this.scrollOffset = Mth.clamp(this.scrollOffset - (float) scroll * step, 0.0f, 1.0f);
+            scrollRow = Mth.clamp(Math.min(scrollRow, overflowRows) - scroll, 0, overflowRows);
             return true;
         }
         return false;
@@ -297,9 +296,8 @@ public class VirtualItemGridElement extends UIElement{
     private int getIndexAt(int row, int col) {
         List<VirtualItemStack> list = itemSource.get();
         if (list == null) return -1;
-        int totalRows = (int) Math.ceil((double) list.size() / cols);
-        int invisibleRows = Math.max(0, totalRows - rows);
-        int startRow = Math.min((int) (scrollOffset * invisibleRows), invisibleRows);
+        int overflowRows = Math.max(0, totalRows(list) - rows);
+        int startRow = (int) Math.min(scrollRow, overflowRows);
         return (startRow + row) * cols + col;
     }
 
@@ -307,17 +305,12 @@ public class VirtualItemGridElement extends UIElement{
         return (cols * slotSize) + 2;
     }
 
-    private int getThumbHeight() {
-        List<VirtualItemStack> list = itemSource.get();
-        int totalItems = list != null ? list.size() : 0;
-        if (totalItems == 0) return getHeight();
+    private int totalRows(List<VirtualItemStack> items) {
+        return items == null ? 0 : (int) Math.ceil((double) items.size() / cols);
+    }
 
-        int totalRows = (int) Math.ceil((double) totalItems / cols);
-        if (totalRows <= rows) return getHeight();
-
-        int trackH = getHeight();
-        int thumbHeight = (int) ((float) rows / totalRows * trackH);
-        return Math.max(thumbHeight, 10);
+    private int thumbHeight(int totalRows, int trackHeight) {
+        return Math.max((int) ((float) rows / totalRows * trackHeight), 10);
     }
 
     //数量字符(k,M)，不出现小数；准确数量在悬停提示里

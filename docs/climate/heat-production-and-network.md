@@ -1,7 +1,7 @@
 # Heat Production And Network
 
 - Status: `Transitional; current source and material ownership described below, earlier measurements retain their build scope`
-- Last verified: `2026-11-22` for T2 pressure accounting; `2026-11-20` for six-face campfire heat exchange and material-frontier propagation without a depth cutoff, `2026-11-19` for fixed-field outlet mixing and source-triggered coverage updates, `2026-11-17` for fixed T1/T2 exhaust power, 2,000 W radiation, four horizontal targets and smooth 5°C center boost; `2026-11-06` for energy-complete phase submission; `2026-10-25` for source ownership and internal subsystem retirement; `2026-10-12` for campfire fuel countdown. Other sections retain their existing provenance.
+- Last verified: `2026-11-29` for furnace and Steam Powered burner self-heating, `2026-11-22` for T2 pressure accounting; `2026-11-20` for six-face campfire heat exchange and material-frontier propagation without a depth cutoff, `2026-11-19` for fixed-field outlet mixing and source-triggered coverage updates, `2026-11-17` for fixed T1/T2 exhaust power, 2,000 W radiation, four horizontal targets and smooth 5°C center boost; `2026-11-06` for energy-complete phase submission; `2026-10-25` for source ownership and internal subsystem retirement; `2026-10-12` for campfire fuel countdown. Other sections retain their existing provenance.
 - Scope: physical Minecraft sources, worker energy integration, material/phase sinks, and the separate heat-network model
 - Primary code anchors: `MinecraftPhysicalSourceProfile`, `PhysicalSourceSpatialIndex`, `WorkerPhysicalSourceBindings`, `AirMixingRegion`, `SpatialSourceTimeline`, `SpatialSourceIngress`, `SpatialHeatStore`, `ThermalSourceBatch`, `ThermalSourceLedger`, `LocalMaterialBoundary`, `MaterialThermalLaw.initialBranch`, `RegionalQuerySnapshot.materialPerturbationAtSlotC`, `WorkerPageStore.collectMaterialFrontier`, `HeatEndpoint`, `HeatNetwork`
 
@@ -32,6 +32,8 @@ players and other queries do not hold Pages open.
 | Profile | Rated power | Thermal port | Other ports |
 |---|---:|---:|---|
 | Campfire and soul campfire | `8,000 W` default | `50%` to the Air above and `30%` to the campfire body at default settings | `20%` direct radiation by default |
+| Vanilla furnace | `1,500 W` while lit | `100%` to its own material cell | None |
+| Steam Powered boiler burners | `3,000 W` per lit block | `100%` to its own material cell | None |
 | T1 generator | `26,000 W` while emitting | Four horizontal exhaust targets, `6,000 W` each (`24,000 W` combined) | `2,000 W` radiation |
 | T2 generator | `34,000 W` while emitting | Four horizontal exhaust targets, `8,000 W` each (`32,000 W` combined) | `2,000 W` radiation |
 | Fountain | `2,000 W * level` | `90%` convection | `10%` radiation loss |
@@ -39,6 +41,18 @@ players and other queries do not hold Pages open.
 | [Cassette stove](stoves.md) | `2,000 W` while paying for a burn tick | `100%` to Air above | No direct radiation |
 | [Cast-iron room stove](stoves.md) | `10,000 W` while paying for a burn tick | `90%` to Air above; `10%` to the stove's own material | No direct radiation |
 
+
+### Furnace And Steam Powered Burner Self-Heating
+
+`BlockStatePhysicalSource` recognizes `minecraft:furnace`,
+`steampowered:bronze_burner`, `steampowered:cast_iron_burner`, and
+`steampowered:steel_burner`. `MinecraftPhysicalSourceProfile.FURNACE` (ID `8`)
+and `STEAM_BURNER` (ID `9`) supply fixed power while `BlockStateProperties.LIT`
+is true. Each registers one `SOURCE_MATERIAL` port at its own position. The block has
+zero static radiation and zero source radiation. `PhysicalSourceSpatialIndex`
+keeps these sources outside the radiating section index. The heated body
+exchanges heat across its normal material contacts. Steam Powered's boiler
+continues receiving its own HU from the burner through `BurnerBlockEntity.emitHeat`.
 
 ### Generator Horizontal Exhaust
 
@@ -247,7 +261,9 @@ whose Page query has not caught up to topology publication is retried with the s
 sequence; a missing Page lifecycle or changed block identity is rejected.
 
 Contact conductance uses the material category whether or not the state has phase
-transitions: earth `1.0 W/K`, masonry `1.4 W/K` per full block face. A recipe's
+transitions. The default conductance per full block face is `1.0 W/K` for earth,
+`1.4 W/K` for masonry, and `0.7 W/K` for glass blocks and panes in
+`MinecraftThermalProfiles.GameplayMaterial.GLASS`. A recipe's
 explicit `conductance_w_per_k` overrides that default. Adding a heating/cooling edge
 does not change conductance. The former `phaseFaceConductanceWPerK` override and
 configuration entry are removed; this applies to all phase-capable materials.
@@ -513,12 +529,15 @@ consumption: machines recover on their next valid normal tick. Merely loaded
 but non-ticking machines are not actively advanced; town/offline simulation
 is not a physical-source publisher.
 
-Campfires are discovered through the runtime's shared startup/load/retry queue
+Campfires, vanilla furnaces, and Steam Powered burners are discovered through the
+runtime's shared startup/load/retry queue
 after bootstrap by chunk load, first ignition, or the one-time loaded-source check
 at server start or after reloaded server tags bind. Ignition reuses the existing
 CampfireBlock mixin's `onPlace`, including same-block LIT transitions;
-there is no campfire tick poll. Subsequent changes use the source queue
-and final block-state mutation drain. Startup also attaches already-loaded
+furnaces and burners reuse the server `LevelChunk.setBlockState` return hook
+in `LevelChunkMixin_DormantThermal`, where `MinecraftThermalInput.onMaterialStateWritten`
+checks for a change in the emitting block. These sources need no per-tick poll.
+The shared source queue reconciles changes against the final block state. Startup also attaches already-loaded
 sections, so later ignition is observed even in an initially source-free section.
 `PhysicalSourceSpatialIndex.discoverChunk` reads pending/live BE positions and
 current states without creating BEs. Refueling still only changes BE data;
@@ -531,8 +550,9 @@ there is no one-shot source-support bit, seven-section support refresh, offline
 source integration or heat-network flow.
 
 Routine work is proportional to changed sources and affected target buckets.
-Stable campfires do not poll. Machines retain their existing O(1) observation
-per production tick; unchanged output produces no dirty worker message.
+Stable state-driven sources do not poll. Generators, fountains, and radiators
+retain their existing O(1) observation per production tick. Unchanged output
+produces no dirty worker message.
 Each dimension admits at most `65,536` physical sources and `131,072` retained
 source-node generations. A source refused at the physical-source cap cannot
 enter the worker batch. State-source refusals return a completion boolean and

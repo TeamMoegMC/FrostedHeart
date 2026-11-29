@@ -44,6 +44,8 @@ import com.teammoeg.frostedheart.content.town.buildings.warehouse.view.Warehouse
 import com.teammoeg.frostedheart.content.town.buildings.institute.ResearchInstituteBuilding;
 import com.teammoeg.frostedheart.content.town.buildings.institute.view.InstituteView;
 import com.teammoeg.frostedheart.content.town.buildings.institute.view.InstituteViewPresenter;
+import com.teammoeg.frostedheart.content.town.observation.TownOperationalStatusProvider;
+import com.teammoeg.frostedheart.content.town.observation.TownSignalEvent;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resident.ResidentNutrition;
 import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
@@ -78,6 +80,64 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public class TownUiGameTests {
     private static final Pattern DECIMAL = Pattern.compile("\\d[.,]\\d");
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 40)
+    public static void infantResidentsStayOutOfWorkIncapacity(GameTestHelper helper) {
+        TeamDataHolder holder = TownBuildingGameTests.newTeam(helper, "infant-work-count");
+        TeamTownData data = holder.getData(FHSpecialDataTypes.TOWN_DATA);
+        BlockPos home = helper.absolutePos(new BlockPos(2, 2, 2));
+        Resident infant = new Resident("Nell", "Snow", Resident.AGE_INFANT, 0);
+        Resident sickInfant = new Resident("Alma", "Snow", Resident.AGE_INFANT, 0);
+        Resident child = new Resident("Beth", "Snow", Resident.AGE_CHILD, 40);
+        Resident adult = new Resident("Ada", "Snow", Resident.AGE_ADULT, 65);
+        List<Resident> residents = List.of(infant, sickInfant, child, adult);
+        HouseBuilding house = new HouseBuilding(home);
+        house.setMaxResidents(residents.size());
+        for (Resident resident : residents) {
+            resident.setHealth(100);
+            resident.setMental(100);
+            data.residents.put(resident.getUUID(), resident);
+            house.addResident(resident);
+        }
+        data.getBuildingStore().install(house);
+        sickInfant.setHealth(0);
+        child.setHealth(0);
+
+        var counts = BoardPresenters.headcount(residents, java.util.Map.of());
+        helper.assertTrue(counts.total() == 4 && counts.young() == 2 && counts.resting() == 1 && counts.free() == 1,
+                "both infants must be grouped as young, with the sick working-age child still resting, got " + counts);
+        var status = TownOperationalStatusProvider.capture(helper.getLevel(), holder, data.createTeamTown(), home);
+        helper.assertTrue(status.population() == 4 && status.averageHealth() == 50.0 && status.exitRiskCount() == 2,
+                "infants must still contribute to population, health and exit risk");
+        helper.assertTrue(status.unableToWorkCount() == 1 && status.activeAlerts().stream().anyMatch(alert ->
+                        alert.type() == TownSignalEvent.Type.WORK_CAPACITY_LOST && alert.affectedCount() == 1),
+                "only the sick working-age child must contribute to the work count and alert");
+
+        TownHistoryEntry old = new TownHistoryEntry(1, 4, 50, 100, 0,
+                0, 0, 100, 100, 3, 2, false, 0, List.of());
+        data.history.add(old);
+        var legacyTag = TownBuildingGameTests.encodedTown(data);
+        helper.assertTrue(!legacyTag.contains("latestWorkCountExcludesInfants"), "legacy saves lack the baseline marker");
+        TeamTownData restored = TownBuildingGameTests.replaceTown(holder, legacyTag);
+        helper.assertTrue(restored.getHistory().get(0).unableToWorkCount() == 3, "legacy snapshots retain their original count");
+        var prepared = restored.prepareDayCommit(helper.getLevel(), holder);
+        TownHistoryEntry entry = prepared.entry();
+        helper.assertTrue(entry.unableToWorkCount() == 1
+                        && entry.events().stream().noneMatch(event -> event.type() == TownSignalEvent.Type.WORK_CAPACITY_RECOVERED),
+                "expected one unable to work and no recovery across rules, got "
+                        + entry.unableToWorkCount() + " with events " + entry.events());
+
+        restored.commitDay(prepared, java.util.OptionalLong.empty());
+        var newTag = TownBuildingGameTests.encodedTown(restored);
+        helper.assertTrue(newTag.getBoolean("latestWorkCountExcludesInfants"), "the current baseline must be persisted");
+        TeamTownData reloaded = TownBuildingGameTests.replaceTown(holder, newTag);
+        reloaded.residents.get(child.getUUID()).setHealth(100);
+        var next = reloaded.prepareDayCommit(helper.getLevel(), holder).entry();
+        helper.assertTrue(next.unableToWorkCount() == 0 && next.events().stream().anyMatch(event ->
+                        event.type() == TownSignalEvent.Type.WORK_CAPACITY_RECOVERED && event.affectedCount() == 1),
+                "the next snapshot must still report a real recovery");
+        helper.succeed();
+    }
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 20)
     public static void formatRulesKeepWholeNumbersAndBounds(GameTestHelper helper) {

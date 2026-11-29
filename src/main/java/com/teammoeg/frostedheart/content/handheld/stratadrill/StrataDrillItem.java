@@ -61,6 +61,7 @@ public class StrataDrillItem extends Item implements ICreativeModeTabItem {
     public static final String ID = "stratadrill";
     private static final int FUEL_BAR_WIDTH = 13;
     private static final int FUEL_BAR_COLOR = 0xB7C8CE;
+    private static final float SPIRAL_SPEED_MULTIPLIER = 2F;
     private static final float HARD_ROCK_START = 1.5F;
     private static final float HARD_ROCK_FULL = 3F;
     private static final float HARD_ROCK_MAX_BONUS = 0.30F;
@@ -127,7 +128,9 @@ public class StrataDrillItem extends Item implements ICreativeModeTabItem {
     }
 
     private static float nominalHeadSpeed(StrataDrillMaterials.Cutter cutter, StrataDrillAssembly assembly) {
-        return Math.max(1F, cutter.efficiency() + (assembly.wheel() ? -1.5F : 3F));
+        return assembly.wheel()
+                ? Math.max(1F, cutter.efficiency() - 1.5F)
+                : (cutter.efficiency() + 3F) * SPIRAL_SPEED_MULTIPLIER;
     }
 
     @Override

@@ -443,6 +443,34 @@ public final class TownBuildingGameTests {
     }
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 200)
+    public static void warehouseCapacityUsesHalfBaseAndSquareRootHeight(GameTestHelper helper) {
+        TeamDataHolder holder = newTeam(helper, "warehouse-height");
+        BlockPos origin = helper.absolutePos(new BlockPos(2, 2, 2));
+        buildEnclosedRoom(helper, origin);
+        var core = (WarehouseBlockEntity) placeCore(helper, holder, origin.offset(3, 0, 3), FHBlocks.WAREHOUSE.get());
+        WarehouseBuilding warehouse = core.getBuilding().orElseThrow();
+        core.refresh_safe(warehouse);
+        int area = warehouse.getArea();
+        helper.assertTrue(warehouse.isStructureValid() && area == 25 && warehouse.getVolume() == 3 * area,
+                "the first scan must see a five-by-five room with three blocks of headroom");
+        double threeBlockCapacity = warehouse.getCapacity();
+        for (int x = 1; x <= 5; x++) {
+            for (int z = 1; z <= 5; z++) {
+                helper.getLevel().setBlockAndUpdate(origin.offset(x, 3, z), Blocks.STONE.defaultBlockState());
+            }
+        }
+        core.refresh_safe(warehouse);
+        helper.assertTrue(warehouse.isStructureValid() && warehouse.getArea() == area && warehouse.getVolume() == 2 * area,
+                "the lowered ceiling must reduce volume while preserving the usable floor and door");
+        double twoBlockCapacity = warehouse.getCapacity();
+        helper.assertTrue(Math.abs(twoBlockCapacity - 1_365.9323648466026) < 1e-6,
+                "a two-block-high empty room must have half its former capacity, got " + twoBlockCapacity);
+        helper.assertTrue(Math.abs(threeBlockCapacity / twoBlockCapacity - Math.sqrt(1.5)) < 1e-6,
+                "capacity must scale with the square root of the height ratio, got " + threeBlockCapacity / twoBlockCapacity);
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 200)
     public static void warehouseCountsStorageRacksPlacedInTheRoom(GameTestHelper helper) {
         TeamDataHolder holder = newTeam(helper, "warehouse-racks");
         BlockPos origin = helper.absolutePos(new BlockPos(2, 2, 2));

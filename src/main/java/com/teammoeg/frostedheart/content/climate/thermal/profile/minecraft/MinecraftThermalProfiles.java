@@ -28,6 +28,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ResolvedThermalSignature;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ThermalSignatureTable;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft.MinecraftRadiationOcclusion;
+import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.BlockStatePhysicalSource;
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.MinecraftPhysicalSourceProfile;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
@@ -152,7 +153,8 @@ public final class MinecraftThermalProfiles {
                 if (staticRadiationEnabled && !isCampfire(state)) {
                     if (state.getFluidState().is(FluidTags.LAVA)) {
                         radiationProfileId = lavaRadiationProfile;
-                    } else if (FHTags.Blocks.STATIC_FIRE_RADIATORS.matches(state)) {
+                    } else if (FHTags.Blocks.STATIC_FIRE_RADIATORS.matches(state)
+                            && BlockStatePhysicalSource.forMachineState(state) == null) {
                         radiationProfileId = fireRadiationProfile;
                     }
                 }
@@ -340,7 +342,7 @@ public final class MinecraftThermalProfiles {
         CAMPFIRE(1.5D, 65.0D),
         EARTH(1.0D, 1_100.0D),
         MASONRY(1.4D, 900.0D),
-        GLASS(0.8D, 250.0D),
+        GLASS(0.7D, 250.0D),
         METAL(6.0D, 700.0D),
         GENERIC_SOLID(1.0D, 650.0D);
 

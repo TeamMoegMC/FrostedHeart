@@ -125,11 +125,18 @@ public final class BoardPresenters {
         return headcount(people);
     }
 
+    /** Groups infants as young when they are below working age or unable to work. */
     public static Headcount headcount(List<Person> people) {
         int onDuty = 0, free = 0, off = 0, resting = 0, young = 0;
         int workingAge = FHConfig.SERVER.TOWN.RESIDENT_RULES.minimumWorkingAge.get();
         for (Person person : people) {
-            switch (person.duty()) {
+            Duty duty = person.duty();
+            if (person.age() == Resident.AGE_INFANT
+                    && (person.age() < workingAge || duty == Duty.OFF || duty == Duty.RESTING)) {
+                young++;
+                continue;
+            }
+            switch (duty) {
                 case ON_DUTY -> onDuty++;
                 case OFF -> off++;
                 case RESTING -> resting++;

@@ -1245,6 +1245,8 @@
   "gui.frostedheart.board.stat.workers.empty": "空着 %s 个",
   "gui.frostedheart.board.stat.workers.full": "满员",
   "gui.frostedheart.board.workers.slot": "空位",
+  "gui.frostedheart.board.workers.previous_page": "上一页",
+  "gui.frostedheart.board.workers.next_page": "下一页",
   "gui.frostedheart.board.workers.empty_slot": "闲着的居民会自动补上",
   "gui.frostedheart.board.person.reason.unfit": "身体不适，干不了活",
   "gui.frostedheart.board.person.reason.workplace_stopped": "上工的地方停工了",

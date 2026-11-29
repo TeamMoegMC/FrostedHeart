@@ -50,7 +50,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 
 import java.util.Arrays;
 import java.util.Objects;
@@ -551,10 +550,10 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
 
     private static int sourceMaterialProfile(int stateId) {
         if (stateId < 0) return 0;
-        var block = Block.stateById(stateId).getBlock();
-        if (block == Blocks.CAMPFIRE || block == Blocks.SOUL_CAMPFIRE)
-            return MinecraftPhysicalSourceProfile.CAMPFIRE.profileId();
-        return block instanceof IronRoomStoveBlock ? MinecraftPhysicalSourceProfile.STOVE.profileId() : 0;
+        var state = Block.stateById(stateId);
+        if (state.getBlock() instanceof IronRoomStoveBlock) return MinecraftPhysicalSourceProfile.STOVE.profileId();
+        BlockStatePhysicalSource source = BlockStatePhysicalSource.forState(state);
+        return source == null ? 0 : source.profileId();
     }
 
     private int materialPortSlot(int sourceProfile, long position, int signature) {

@@ -58,7 +58,7 @@ public final class ContinuousAirSourceInputProductionGameTests {
             level.captureBlockSnapshots = false;
             helper.assertTrue(level.capturedBlockSnapshots.get(snapshots).restore(true, false), "real snapshot rollback must succeed");
             level.capturedBlockSnapshots.subList(snapshots, level.capturedBlockSnapshots.size()).clear();
-            sources.reconcileCampfireChanges();
+            sources.reconcileBlockSourceChanges();
             helper.assertTrue(sourcePresent(sources, fire) && chunk.getBlockState(fire).getValue(CampfireBlock.LIT),
                     "rollback must retain the burning source");
             level.captureBlockSnapshots = true;

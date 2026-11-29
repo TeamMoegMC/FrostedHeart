@@ -62,6 +62,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.messa
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ThermalInputEnvelope;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.BuoyancyConductance;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
+import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.BlockStatePhysicalSource;
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.MinecraftPhysicalSourceProfile;
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.PhysicalSourceSpatialIndex;
 import com.teammoeg.frostedheart.content.climate.thermal.topology.FarFieldSettings;
@@ -80,7 +81,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -383,7 +383,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         var diagnostics = com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalDiagnostics.observer;
         if (diagnostics != null) diagnostics.mainTick(level);
         drainCompletion();
-        physicalSources.reconcileCampfireChanges();
+        physicalSources.reconcileBlockSourceChanges();
         long gameTick = level.getGameTime();
         physicalSources.expireUnpaidStoves(gameTick);
         long alignedTick = alignedTick(gameTick);
@@ -1466,24 +1466,20 @@ public final class MinecraftThermalInput implements AutoCloseable {
         for (var holder : level.getChunkSource().chunkMap.getChunks()) {
             ChunkPos pos = holder.getPos();
             LevelChunk chunk = level.getChunkSource().getChunkNow(pos.x, pos.z);
-            MinecraftThermalInput input = chunk == null ? null : startFromCampfires(level, chunk);
+            MinecraftThermalInput input = chunk == null ? null : startFromChunkSources(level, chunk);
             if (input != null) return input;
             if (startupRetries.containsKey(level)) break;
         }
         return null;
     }
 
-    private static MinecraftThermalInput startFromCampfires(ServerLevel level, LevelChunk chunk) {
+    private static MinecraftThermalInput startFromChunkSources(ServerLevel level, LevelChunk chunk) {
         if (!level.getServer().isSameThread()) return null;
         var cold = dormantState(chunk);
         if (cold != null && !cold.coldPending().empty())
             return start(level, chunk.getPos().getMiddleBlockPosition(level.getMinBuildHeight()));
         for (BlockPos pos : chunk.getBlockEntitiesPos()) {
-            if (CampfireBlock.isLitCampfire(chunk.getBlockState(pos))) {
-                if (MinecraftThermalProfiles.prepare().tuning().campfire().ratedPowerW() <= 0)
-                    return null;
-                return start(level, pos);
-            }
+            if (isEmittingBlockSource(chunk.getBlockState(pos))) return start(level, pos);
         }
         return null;
     }
@@ -1560,7 +1556,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         MinecraftThermalInput input = active(level);
         if (input == null && state != null && !state.coldPending().empty())
             input = start(level, chunk.getPos().getMiddleBlockPosition(level.getMinBuildHeight()));
-        if (input == null) input = startFromCampfires(level, chunk);
+        if (input == null) input = startFromChunkSources(level, chunk);
         if (input != null) {
             input.attachLoadedChunk(chunk);
             if (input.blockRadiation != null) {
@@ -1622,8 +1618,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         LevelChunk chunk = level.getChunkSource().getChunkNow(preferred.getX() >> 4, preferred.getZ() >> 4);
         var stored = chunk == null ? null : dormantState(chunk);
         if (chunk != null && ((stored != null && !stored.coldPending().empty())
-                || CampfireBlock.isLitCampfire(chunk.getBlockState(preferred))
-                        && MinecraftThermalProfiles.prepare().tuning().campfire().ratedPowerW() > 0))
+                || isEmittingBlockSource(chunk.getBlockState(preferred))))
             return start(level, preferred);
         return startLoadedSources(level);
     }
@@ -1926,20 +1921,29 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 return;
             }
             LevelChunk chunk = level.getChunkSource().getChunkNow(position.getX() >> 4, position.getZ() >> 4);
-            MinecraftThermalInput input = active(level);
-            if (chunk == null) return;
-            if (level.captureBlockSnapshots) {
-                if (input != null) input.physicalSources.deferCampfireState(position.getX(), position.getY(), position.getZ());
-                return;
-            }
-            BlockState state = chunk.getBlockState(position);
-            if (input == null && CampfireBlock.isLitCampfire(state)
-                    && MinecraftThermalProfiles.prepare().tuning().campfire().ratedPowerW() > 0)
-                input = start(level, position);
-            if (input != null && !input.physicalSources.resyncBlock(
-                    position.getX(), position.getY(), position.getZ(), state))
-                input.enqueueSourceDiscovery(chunk);
+            if (chunk != null) resyncBlockSource(level, chunk, position, chunk.getBlockState(position));
         } finally { if (stageObserver != null) stageObserver.stage("thermal_campfire_input", false); }
+    }
+
+    private static boolean isEmittingBlockSource(BlockState state) {
+        BlockStatePhysicalSource source = BlockStatePhysicalSource.forState(state);
+        return source != null && BlockStatePhysicalSource.isLit(state)
+                && (source != BlockStatePhysicalSource.CAMPFIRE
+                        || MinecraftThermalProfiles.prepare().tuning().campfire().ratedPowerW() > 0);
+    }
+
+    private static void resyncBlockSource(ServerLevel level, LevelChunk chunk, BlockPos position, BlockState state) {
+        MinecraftThermalInput input = active(level);
+        if (level.captureBlockSnapshots) {
+            if (input != null) {
+                input.physicalSources.deferBlockSourceState(position.getX(), position.getY(), position.getZ());
+            }
+            return;
+        }
+        if (input == null && isEmittingBlockSource(state)) input = start(level, position);
+        if (input != null && !input.physicalSources.resyncBlock(position.getX(), position.getY(), position.getZ(), state)) {
+            input.enqueueSourceDiscovery(chunk);
+        }
     }
 
     /** Also runs without an active dimension worker; saved matter must follow world replacement. */
@@ -1956,6 +1960,10 @@ public final class MinecraftThermalInput implements AutoCloseable {
         }
         // onPlace may have performed another write before this setter returned.
         if (chunk.getBlockState(position) != next) return;
+        if (BlockStatePhysicalSource.machineEmissionChanged(previous, next)
+                && level.getChunkSource().getChunkNow(position.getX() >> 4, position.getZ() >> 4) == chunk) {
+            resyncBlockSource(level, chunk, position, next);
+        }
         DormantChunkThermalState stored = dormantState(chunk);
         int sectionY = SectionPos.blockToSectionCoord(position.getY());
         int sectionIndex = chunk.getSectionIndex(position.getY());

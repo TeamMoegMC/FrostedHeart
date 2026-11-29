@@ -103,6 +103,7 @@ public final class StrataDrillHarvestGameTests {
         var player = miner(h, pos);
         var spiral = holdDrill(h, player, false, false, 500);
         var before = spiral.getTag().copy();
+        assertSpeed(h, StrataDrillItem.nominalHeadSpeed(spiral), 18F, "iron spiral head speed");
         for (var block : List.of(Blocks.STONE, Blocks.COBBLESTONE, Blocks.DEEPSLATE, Blocks.FURNACE,
                 Blocks.OBSIDIAN, Blocks.TORCH, Blocks.BEDROCK)) {
             if (block == Blocks.TORCH) level.setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
@@ -121,9 +122,8 @@ public final class StrataDrillHarvestGameTests {
             }
             if (block == Blocks.STONE || block == Blocks.DEEPSLATE) {
                 float progress = state.getDestroyProgress(player, level, pos);
-                h.assertTrue(Math.ceil(1F / progress) == (block == Blocks.STONE ? 5 : 8)
-                                && Math.ceil(30F * hardness / base) == (block == Blocks.STONE ? 5 : 10),
-                        block + ": actual destroy progress versus original tick budget");
+                h.assertTrue(Math.ceil(1F / progress) == (block == Blocks.STONE ? 3 : 4),
+                        block + ": native destroy progress with the faster spiral");
             }
         }
 
@@ -148,14 +148,13 @@ public final class StrataDrillHarvestGameTests {
         level.setBlockAndUpdate(pos, slate);
         var wheel = holdDrill(h, player, false, true, 500);
         float wide = player.getDigSpeed(slate, pos);
-        assertSpeed(h, wide, StrataDrillItem.nominalHeadSpeed(wheel), "wheel keeps its fixed speed");
-        float focused = base * 1.3F;
-        h.assertTrue(focused > wide && focused < 3 * wide,
-                "one hard cell favors the spiral; three equal cells can favor the wheel");
+        assertSpeed(h, wide, 4.5F, "iron steam wheel speed");
+        h.assertTrue(base * 1.3F > wide && base * 1.3F < 9 * wide,
+                "the spiral is faster per cell and the wheel wins on a full face");
         var diesel = holdDrill(h, player, true, false, 500);
-        assertSpeed(h, player.getDigSpeed(slate, pos), StrataDrillItem.nominalHeadSpeed(diesel)
-                        * StrataDrillPower.DIESEL_SPEED_MULTIPLIER * 1.3F,
-                "diesel keeps its original drive multiplier alongside the spiral bonus");
+        assertSpeed(h, player.getDigSpeed(slate, pos), 22.5F * 1.3F, "iron diesel spiral on deepslate");
+        StrataDrillData.setCutter(diesel, "steel");
+        assertSpeed(h, player.getDigSpeed(slate, pos), 25F * 1.3F, "steel diesel spiral on deepslate");
         var pickaxe = new ItemStack(Items.IRON_PICKAXE);
         player.setItemInHand(InteractionHand.MAIN_HAND, pickaxe);
         assertSpeed(h, player.getDigSpeed(slate, pos), pickaxe.getDestroySpeed(slate),

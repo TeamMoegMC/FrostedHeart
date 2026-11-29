@@ -37,8 +37,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.server.level.ServerLevel;
@@ -80,7 +78,10 @@ public final class PhysicalSourceSpatialIndex
     private final MinecraftPageManager pages;
     private final MinecraftPhysicalSourceProfile campfireProfile;
     private final Long2IntOpenHashMap slotsById = new Long2IntOpenHashMap();
-    private final Long2ObjectOpenHashMap<IntOpenHashSet> sourcesByOriginSection =
+    // Partition the origin index so player queries never scan non-radiating machines.
+    private final Long2ObjectOpenHashMap<IntOpenHashSet> radiatingByOriginSection =
+            new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectOpenHashMap<IntOpenHashSet> nonRadiatingByOriginSection =
             new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<IntOpenHashSet> sourcesByOriginChunk =
             new Long2ObjectOpenHashMap<>();
@@ -190,22 +191,24 @@ public final class PhysicalSourceSpatialIndex
     }
 
     public boolean resyncBlock(int x, int y, int z, BlockState state) {
-        if (isCampfire(state)) {
-            return observeCampfire(x, y, z, state);
-        } else {
-            int slot = slotsById.get(BlockPos.asLong(x, y, z));
-            if (slot != NO_SLOT && isLive(slot)
-                    && profileIds[slot] == CAMPFIRE_PROFILE_ID) {
-                remove(x, y, z);
+        BlockStatePhysicalSource source = BlockStatePhysicalSource.forState(state);
+        if (source != null && BlockStatePhysicalSource.isLit(state)) {
+            MinecraftPhysicalSourceProfile profile = source.profile(campfireProfile);
+            if (profile.ratedPowerW() > 0.0D) {
+                return observe(x, y, z, x, y, z, profile, profile.ratedPowerW(), true);
             }
+        }
+        int slot = slotsById.get(BlockPos.asLong(x, y, z));
+        if (slot != NO_SLOT && isLive(slot) && BlockStatePhysicalSource.managesProfile(profileIds[slot])) {
+            remove(x, y, z);
         }
         return true;
     }
 
     /** A tentative lifecycle change only dirties an already owned source. */
-    public void deferCampfireState(int x, int y, int z) {
+    public void deferBlockSourceState(int x, int y, int z) {
         int slot = slotsById.get(BlockPos.asLong(x, y, z));
-        if (slot != NO_SLOT && flag(slot, PRESENT) && profileIds[slot] == CAMPFIRE_PROFILE_ID) {
+        if (slot != NO_SLOT && flag(slot, PRESENT) && BlockStatePhysicalSource.managesProfile(profileIds[slot])) {
             setFlag(slot, STATE_RECHECK, true);
             markDirty(slot);
         }
@@ -213,12 +216,16 @@ public final class PhysicalSourceSpatialIndex
 
     /** Structural dependency invalidation visits registered sources, never Section contents. */
     public void invalidateSection(long sectionKey) {
-        IntOpenHashSet indexed = sourcesByOriginSection.get(sectionKey);
+        invalidateOrigins(radiatingByOriginSection.get(sectionKey));
+        invalidateOrigins(nonRadiatingByOriginSection.get(sectionKey));
+    }
+
+    private void invalidateOrigins(IntOpenHashSet indexed) {
         if (indexed != null) {
             for (int slot : indexed) {
                 if (isLive(slot) && flag(slot, PRESENT)) {
                     setFlag(slot, TARGETS_CHANGED, true);
-                    if (profileIds[slot] == CAMPFIRE_PROFILE_ID) setFlag(slot, STATE_RECHECK, true);
+                    if (BlockStatePhysicalSource.managesProfile(profileIds[slot])) setFlag(slot, STATE_RECHECK, true);
                     markDirty(slot);
                 }
             }
@@ -226,7 +233,7 @@ public final class PhysicalSourceSpatialIndex
     }
 
     /** Resolve captured changes after confirmation/rollback, before reads or source transport. */
-    public void reconcileCampfireChanges() {
+    public void reconcileBlockSourceChanges() {
         if (level.captureBlockSnapshots) return;
         for (int index = 0; index < dirtyOrder.size(); index++) {
             int slot = dirtyOrder.getInt(index);
@@ -319,7 +326,7 @@ public final class PhysicalSourceSpatialIndex
     }
 
     public void flush(long eventTick) {
-        reconcileCampfireChanges();
+        reconcileBlockSourceChanges();
         int dirtyCount = dirtyOrder.size();
         int deferred = 0;
         Arrays.sort(dirtyOrder.elements(), 0, dirtyCount);
@@ -446,7 +453,7 @@ public final class PhysicalSourceSpatialIndex
         for (int y = centerY - radius; y <= centerY + radius; y++) {
             for (int z = centerZ - radius; z <= centerZ + radius; z++) {
                 for (int x = centerX - radius; x <= centerX + radius; x++) {
-                    IntOpenHashSet indexed = sourcesByOriginSection.get(
+                    IntOpenHashSet indexed = radiatingByOriginSection.get(
                             SectionPos.asLong(x, y, z));
                     if (indexed == null) {
                         continue;
@@ -481,7 +488,7 @@ public final class PhysicalSourceSpatialIndex
             int sectionZ,
             RadiationService.SourceVisitor visitor
     ) {
-        IntOpenHashSet indexed = sourcesByOriginSection.get(
+        IntOpenHashSet indexed = radiatingByOriginSection.get(
                 SectionPos.asLong(sectionX, sectionY, sectionZ));
         if (indexed == null) {
             return;
@@ -559,6 +566,13 @@ public final class PhysicalSourceSpatialIndex
                 paidStoves.remove(sourceIds[slot]);
             releaseRegistration(slot);
             releaseTargets(slot);
+            var previousOrigins = originSectionIndex(profile(slot));
+            var nextOrigins = originSectionIndex(profile);
+            if (previousOrigins != nextOrigins) {
+                long section = originSection(slot);
+                removeIndex(previousOrigins, section, slot);
+                nextOrigins.computeIfAbsent(section, ignored -> new IntOpenHashSet()).add(slot);
+            }
             profileIds[slot] = (byte) profile.profileId();
             anchorX[slot] = targetX;
             anchorY[slot] = targetY;
@@ -585,19 +599,6 @@ public final class PhysicalSourceSpatialIndex
             markDirty(slot);
         }
         return true;
-    }
-
-    private boolean observeCampfire(
-            int x,
-            int y,
-            int z,
-            BlockState state
-    ) {
-        return observe(
-                x, y, z, x, y, z,
-                campfireProfile,
-                campfireProfile.ratedPowerW(),
-                state.getValue(CampfireBlock.LIT));
     }
 
     public void remove(int x, int y, int z) {
@@ -696,7 +697,7 @@ public final class PhysicalSourceSpatialIndex
 
     private void indexOrigin(int slot) {
         long section = originSection(slot);
-        sourcesByOriginSection.computeIfAbsent(
+        originSectionIndex(profile(slot)).computeIfAbsent(
                 section,
                 ignored -> new IntOpenHashSet()).add(slot);
         sourcesByOriginChunk.computeIfAbsent(
@@ -707,8 +708,12 @@ public final class PhysicalSourceSpatialIndex
         pages.loadedSectionOrAttach(section);
     }
 
+    private Long2ObjectOpenHashMap<IntOpenHashSet> originSectionIndex(MinecraftPhysicalSourceProfile profile) {
+        return profile.radiativePowerW(1.0D) > 0.0D ? radiatingByOriginSection : nonRadiatingByOriginSection;
+    }
+
     private void unlinkOrigin(int slot) {
-        removeIndex(sourcesByOriginSection, originSection(slot), slot);
+        removeIndex(originSectionIndex(profile(slot)), originSection(slot), slot);
         removeIndex(sourcesByOriginChunk, originChunk(slot), slot);
     }
 
@@ -843,10 +848,6 @@ public final class PhysicalSourceSpatialIndex
         registrations = Arrays.copyOf(registrations, capacity);
     }
 
-    private static boolean isCampfire(BlockState state) {
-        return state.is(Blocks.CAMPFIRE) || state.is(Blocks.SOUL_CAMPFIRE);
-    }
-
     private void requireOpen() {
         if (closed) throw new IllegalStateException(
                 "physical source index is closed");
@@ -864,7 +865,8 @@ public final class PhysicalSourceSpatialIndex
         }
         slotsById.clear();
         paidStoves.clear();
-        sourcesByOriginSection.clear();
+        radiatingByOriginSection.clear();
+        nonRadiatingByOriginSection.clear();
         sourcesByOriginChunk.clear();
         sourcesByTargetSection.clear();
         dirtyOrder.clear();

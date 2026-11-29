@@ -144,6 +144,17 @@ public final class MinecraftPhysicalSourceProfile {
         return profileId == STOVE.profileId() || profileId == CASSETTE_STOVE.profileId();
     }
 
+    /** Vanilla furnace output while its fuel is burning. */
+    public static final MinecraftPhysicalSourceProfile FURNACE = selfHeating(8, 1_500.0D);
+
+    /** Self-heating output shared by the three Steam Powered boiler burner tiers. */
+    public static final MinecraftPhysicalSourceProfile STEAM_BURNER = selfHeating(9, 3_000.0D);
+
+    private static MinecraftPhysicalSourceProfile selfHeating(int profileId, double ratedPowerW) {
+        return new MinecraftPhysicalSourceProfile(profileId, ratedPowerW,
+                new Port[]{Port.sourceMaterial(0, 1.0D)}, 0.5D, 0.5D, 0.5D, 1.0D);
+    }
+
     public static MinecraftPhysicalSourceProfile byId(int profileId) {
         return switch (profileId) {
             case 1 -> CAMPFIRE;
@@ -153,6 +164,8 @@ public final class MinecraftPhysicalSourceProfile {
             case 5 -> GENERATOR_T2;
             case 6 -> STOVE;
             case 7 -> CASSETTE_STOVE;
+            case 8 -> FURNACE;
+            case 9 -> STEAM_BURNER;
             default -> throw new IllegalArgumentException(
                     "unknown Minecraft physical source profile: " + profileId);
         };
