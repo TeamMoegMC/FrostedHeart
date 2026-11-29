@@ -136,6 +136,7 @@
     "client.ToastComponentMixin",
     "client.create.ClientEventsMixin",
     "client.immersiveengineering.SawmillProcessMixin",
+    "client.stratadrill.GameRendererMixin_StrataDrillViewBob",
     "client.stratadrill.ItemInHandRendererMixin_StrataDrill",
     "create.MixinOpenConfigButtonHandler",
     "ftb.MixinCTeamManager",

@@ -30,6 +30,7 @@ import com.teammoeg.chorda.CompatModule;
 import com.teammoeg.chorda.client.cui.screenadapter.CUIOverlay;
 import com.teammoeg.chorda.client.ui.CGuiHelper;
 import com.teammoeg.chorda.util.ShaderCompatHelper;
+import com.teammoeg.frostedheart.content.climate.block.stove.client.CassetteStoveRenderer;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.client.FHKeyMappings;
 import com.teammoeg.frostedheart.bootstrap.client.FHScreens;
@@ -367,6 +368,7 @@ public class FHClientEventsMod {
         event.registerBlockEntityRenderer(FHMultiblocks.Registration.GENERATOR_T1.masterBE().get(), T1GeneratorRenderer::new);
         event.registerBlockEntityRenderer(FHMultiblocks.Registration.GENERATOR_T2.masterBE().get(), T2GeneratorRenderer::new);
         event.registerBlockEntityRenderer(FHBlockEntityTypes.CHARGER.get(), ChargerDockRenderer::new);
+        event.registerBlockEntityRenderer(FHBlockEntityTypes.CASSETTE_STOVE.get(), CassetteStoveRenderer::new);
         
         
         /*event.registerBlockEntityRenderer(FHBlockEntityTypes.HOUSE.get(), SpaceOutlineRenderer::new);

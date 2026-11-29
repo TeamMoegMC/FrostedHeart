@@ -41,8 +41,8 @@ import com.teammoeg.frostedheart.content.steamenergy.HeatEndpoint;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetwork;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetworkProvider;
 import com.teammoeg.frostedheart.content.steamenergy.capabilities.HeatStorageCapability;
-import com.teammoeg.frostedheart.content.stratadrill.StrataDrillAssembly;
-import com.teammoeg.frostedheart.content.stratadrill.StrataDrillPower;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillAssembly;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillPower;
 import com.teammoeg.frostedheart.util.Lang;
 import com.teammoeg.frostedheart.util.client.FHClientUtils;
 

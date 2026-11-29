@@ -1,0 +1,12 @@
+{
+  "block.frostedheart.cassette_stove": "卡式炉",
+  "block.frostedheart.iron_room_stove": "铸铁暖炉",
+  "item.frostedheart.alkane_canister": "烷烃罐",
+  "message.frostedheart.cassette_stove.no_fuel": "请在右侧罐仓插入有燃料的烷烃罐。",
+  "message.frostedheart.cassette_stove.turn_off": "取罐前先关火。",
+  "message.frostedheart.cassette_stove.bay_full": "请先取出罐仓里的罐。",
+  "message.frostedheart.iron_room_stove.full": "炉内已没有空间再加一份燃料。",
+  "message.frostedheart.iron_room_stove.burning": "铸铁暖炉已点燃（燃料剩余 %s 秒）。",
+  "message.frostedheart.iron_room_stove.paused": "铸铁暖炉已暂停（燃料剩余 %s 秒）。",
+  "message.frostedheart.iron_room_stove.empty": "请给炉子添加固体燃料。"
+}

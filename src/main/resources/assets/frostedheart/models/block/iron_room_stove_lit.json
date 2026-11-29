@@ -1,0 +1,6 @@
+{
+ "parent": "frostedheart:block/iron_room_stove",
+ "textures": {
+  "stove": "frostedheart:block/iron_room_stove_lit"
+ }
+}

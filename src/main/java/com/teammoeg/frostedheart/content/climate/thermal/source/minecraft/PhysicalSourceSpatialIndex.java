@@ -32,6 +32,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.source.SpatialSourceTim
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 import net.minecraft.core.BlockPos;
@@ -85,6 +86,8 @@ public final class PhysicalSourceSpatialIndex
             new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<IntOpenHashSet> sourcesByTargetSection =
             new Long2ObjectOpenHashMap<>();
+    // Only paid burners live here, oldest payment first; a paused but still loaded chunk cannot emit forever.
+    private final Long2LongLinkedOpenHashMap paidStoves = new Long2LongLinkedOpenHashMap();
     private final IntArrayList dirtyOrder = new IntArrayList();
     private final int maximumSources;
 
@@ -150,6 +153,40 @@ public final class PhysicalSourceSpatialIndex
                 profile,
                 profile.powerForLevel(level),
                 active);
+    }
+
+    /** Registers one already paid stove tick, or cuts a stopped burner at the end of its last payment. */
+    public void observeStoveOutput(
+            BlockPos source, MinecraftPhysicalSourceProfile profile, double outputW, long tick
+    ) {
+        long id = source.asLong();
+        if (!(outputW > 0.0D)) {
+            // An interaction can follow this tick's debit. The complete paid [tick,tick+1) still
+            // belongs to the original emitter; a cold stove need not tick once more to deliver it.
+            long lastPaid = paidStoves.getOrDefault(id, Long.MIN_VALUE);
+            if (lastPaid != Long.MIN_VALUE && lastPaid < tick) remove(source.getX(), source.getY(), source.getZ());
+            return;
+        }
+        int x = source.getX(), y = source.getY(), z = source.getZ();
+        if (!observe(x, y, z, x, y, z, profile, outputW, true)) return;
+        paidStoves.putAndMoveToLast(id, tick);
+        int slot = slotsById.get(id);
+        // Do not sample a one-tick burn at the next 20-tick cut. Its actual start or power change
+        // belongs to the existing timeline now. Identical renewals send no control or worker message.
+        if (!flag(slot, REGISTERED) || flag(slot, REGISTRATION_STALE) || offeredPowerW[slot] != outputW)
+            offerPresent(slot, tick);
+    }
+
+    /** After block-entity ticking, expire only the unpaid prefix; never scan blocks, chunks or idle stoves. */
+    public void expireUnpaidStoves(long tick) {
+        while (!paidStoves.isEmpty()) {
+            long id = paidStoves.firstLongKey();
+            if (paidStoves.get(id) >= tick) break;
+            paidStoves.removeFirstLong();
+            int slot = slotsById.get(id);
+            if (slot != NO_SLOT && MinecraftPhysicalSourceProfile.isPaidStoveProfile(profileIds[slot]))
+                remove(BlockPos.getX(id), BlockPos.getY(id), BlockPos.getZ(id));
+        }
     }
 
     public boolean resyncBlock(int x, int y, int z, BlockState state) {
@@ -311,77 +348,76 @@ public final class PhysicalSourceSpatialIndex
                 recycle(slot);
                 continue;
             }
-            if (flag(slot, REGISTRATION_STALE)
-                    && flag(slot, REGISTERED)) {
-                accumulator.unloadSource(
-                        sourceIds[slot],
-                        lifecycleGenerations[slot],
-                        eventTick);
-                setFlag(slot, REGISTERED, false);
-                setFlag(slot, REGISTRATION_STALE, false);
-                lifecycleGenerations[slot] = nextGeneration();
-            }
-            if (!flag(slot, REGISTERED) && !prepareRegistration(slot)) {
+            if (!offerPresent(slot, eventTick) && !flag(slot, DIRTY_QUEUED)) {
                 setFlag(slot, DIRTY_QUEUED, true);
                 dirtyOrder.set(deferred++, slot);
-                continue;
-            }
-            if (flag(slot, TARGETS_CHANGED)) {
-                refreshTargets(slot);
-                sourceFlags[slot] &= ~TARGETS_CHANGED;
-            }
-            if (!flag(slot, REGISTERED)) {
-                MinecraftPhysicalSourceProfile profile = profile(slot);
-                EmissionPort[] ports =
-                        WorkerPhysicalSourceBindings.initialPorts(
-                                sourceIds[slot], profile);
-                boolean admitted = accumulator.registerSource(
-                        sourceIds[slot],
-                        lifecycleGenerations[slot],
-                        ThermalSourceMode.POWER_SOURCE,
-                        desiredPowerW[slot],
-                        flag(slot, DESIRED_ENABLED),
-                        eventTick,
-                        anchorX[slot],
-                        anchorY[slot],
-                        anchorZ[slot],
-                        profile.profileId(),
-                        ports, registrations[slot]);
-                registrations[slot] = null;
-                if (!admitted) {
-                    if (!flag(slot, DIRTY_QUEUED)) {
-                        setFlag(slot, DIRTY_QUEUED, true);
-                        dirtyOrder.set(deferred++, slot);
-                    }
-                    continue;
-                }
-                setFlag(slot, REGISTERED, true);
-                offeredPowerW[slot] = desiredPowerW[slot];
-                setFlag(
-                        slot, OFFERED_ENABLED,
-                        flag(slot, DESIRED_ENABLED));
-                continue;
-            }
-            if (Double.compare(
-                    offeredPowerW[slot], desiredPowerW[slot]) != 0) {
-                accumulator.changeSourcePower(
-                        sourceIds[slot], desiredPowerW[slot], eventTick);
-                offeredPowerW[slot] = desiredPowerW[slot];
-            }
-            if (flag(slot, OFFERED_ENABLED)
-                    != flag(slot, DESIRED_ENABLED)) {
-                accumulator.changeSourceEnabled(
-                        sourceIds[slot],
-                        flag(slot, DESIRED_ENABLED),
-                        eventTick);
-                setFlag(
-                        slot, OFFERED_ENABLED,
-                        flag(slot, DESIRED_ENABLED));
             }
         }
         int added = dirtyOrder.size() - dirtyCount;
         System.arraycopy(dirtyOrder.elements(), dirtyCount, dirtyOrder.elements(), deferred, added);
         dirtyOrder.size(deferred + added);
+    }
+
+    /** Offers a single present source to the canonical producer; false leaves admission pending. */
+    private boolean offerPresent(int slot, long eventTick) {
+        if (flag(slot, REGISTRATION_STALE)
+                && flag(slot, REGISTERED)) {
+            accumulator.unloadSource(
+                    sourceIds[slot],
+                    lifecycleGenerations[slot],
+                    eventTick);
+            setFlag(slot, REGISTERED, false);
+            setFlag(slot, REGISTRATION_STALE, false);
+            lifecycleGenerations[slot] = nextGeneration();
+        }
+        if (!flag(slot, REGISTERED) && !prepareRegistration(slot)) return false;
+        if (flag(slot, TARGETS_CHANGED)) {
+            refreshTargets(slot);
+            sourceFlags[slot] &= ~TARGETS_CHANGED;
+        }
+        if (!flag(slot, REGISTERED)) {
+            MinecraftPhysicalSourceProfile profile = profile(slot);
+            EmissionPort[] ports =
+                    WorkerPhysicalSourceBindings.initialPorts(
+                            sourceIds[slot], profile);
+            boolean admitted = accumulator.registerSource(
+                    sourceIds[slot],
+                    lifecycleGenerations[slot],
+                    ThermalSourceMode.POWER_SOURCE,
+                    desiredPowerW[slot],
+                    flag(slot, DESIRED_ENABLED),
+                    eventTick,
+                    anchorX[slot],
+                    anchorY[slot],
+                    anchorZ[slot],
+                    profile.profileId(),
+                    ports, registrations[slot]);
+            registrations[slot] = null;
+            if (!admitted) return false;
+            setFlag(slot, REGISTERED, true);
+            offeredPowerW[slot] = desiredPowerW[slot];
+            setFlag(
+                    slot, OFFERED_ENABLED,
+                    flag(slot, DESIRED_ENABLED));
+            return true;
+        }
+        if (Double.compare(
+                offeredPowerW[slot], desiredPowerW[slot]) != 0) {
+            accumulator.changeSourcePower(
+                    sourceIds[slot], desiredPowerW[slot], eventTick);
+            offeredPowerW[slot] = desiredPowerW[slot];
+        }
+        if (flag(slot, OFFERED_ENABLED)
+                != flag(slot, DESIRED_ENABLED)) {
+            accumulator.changeSourceEnabled(
+                    sourceIds[slot],
+                    flag(slot, DESIRED_ENABLED),
+                    eventTick);
+            setFlag(
+                    slot, OFFERED_ENABLED,
+                    flag(slot, DESIRED_ENABLED));
+        }
+        return true;
     }
 
     public boolean hasAvailableCapacity() {
@@ -519,6 +555,8 @@ public final class PhysicalSourceSpatialIndex
                 || anchorX[slot] != targetX
                 || anchorY[slot] != targetY
                 || anchorZ[slot] != targetZ) {
+            if (MinecraftPhysicalSourceProfile.isPaidStoveProfile(profileIds[slot]))
+                paidStoves.remove(sourceIds[slot]);
             releaseRegistration(slot);
             releaseTargets(slot);
             profileIds[slot] = (byte) profile.profileId();
@@ -566,6 +604,17 @@ public final class PhysicalSourceSpatialIndex
         requireOpen();
         int slot = slotsById.get(BlockPos.asLong(x, y, z));
         if (slot != NO_SLOT && flag(slot, PRESENT)) {
+            if (MinecraftPhysicalSourceProfile.isPaidStoveProfile(profileIds[slot])) {
+                paidStoves.remove(sourceIds[slot]);
+                if (flag(slot, REGISTERED)) {
+                    // Close the last paid interval now. Its J remain owned by the ordinary pending-heat
+                    // ledger/checkpoint; the generic flush later recycles the index slot, not the J.
+                    accumulator.unloadSource(sourceIds[slot], lifecycleGenerations[slot], level.getGameTime());
+                    setFlag(slot, REGISTERED, false);
+                    setFlag(slot, REGISTRATION_STALE, false);
+                    lifecycleGenerations[slot] = nextGeneration();
+                }
+            }
             setFlag(slot, PRESENT, false);
             setFlag(slot, STATE_RECHECK, false);
             markDirty(slot);
@@ -711,6 +760,8 @@ public final class PhysicalSourceSpatialIndex
     }
 
     private void recycle(int slot) {
+        if (MinecraftPhysicalSourceProfile.isPaidStoveProfile(profileIds[slot]))
+            paidStoves.remove(sourceIds[slot]);
         releaseRegistration(slot);
         sourceFlags[slot] = 0;
         sourceIds[slot] = 0L;
@@ -812,6 +863,7 @@ public final class PhysicalSourceSpatialIndex
             }
         }
         slotsById.clear();
+        paidStoves.clear();
         sourcesByOriginSection.clear();
         sourcesByOriginChunk.clear();
         sourcesByTargetSection.clear();

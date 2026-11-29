@@ -19,7 +19,7 @@
 
 package com.teammoeg.frostedheart.mixin.tetra;
 
-import com.teammoeg.frostedheart.content.stratadrill.TetraStrataDrillItem;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.TetraStrataDrillItem;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;

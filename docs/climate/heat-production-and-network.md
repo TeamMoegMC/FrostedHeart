@@ -31,11 +31,14 @@ players and other queries do not hold Pages open.
 
 | Profile | Rated power | Thermal port | Other ports |
 |---|---:|---:|---|
-| Campfire and soul campfire | `8,000 W` default | `60%` to the Air above and `20%` to the campfire body at default settings | `20%` direct radiation by default |
+| Campfire and soul campfire | `8,000 W` default | `50%` to the Air above and `30%` to the campfire body at default settings | `20%` direct radiation by default |
 | T1 generator | `26,000 W` while emitting | Four horizontal exhaust targets, `6,000 W` each (`24,000 W` combined) | `2,000 W` radiation |
 | T2 generator | `34,000 W` while emitting | Four horizontal exhaust targets, `8,000 W` each (`32,000 W` combined) | `2,000 W` radiation |
 | Fountain | `2,000 W * level` | `90%` convection | `10%` radiation loss |
 | Radiator | `4,000 W * level` | `90%` convection | `10%` radiation loss |
+| [Cassette stove](stoves.md) | `2,000 W` while paying for a burn tick | `100%` to Air above | No direct radiation |
+| [Cast-iron room stove](stoves.md) | `10,000 W` while paying for a burn tick | `90%` to Air above; `10%` to the stove's own material | No direct radiation |
+
 
 ### Generator Horizontal Exhaust
 
@@ -108,9 +111,9 @@ of this declared radiation share.
 `MinecraftPhysicalSourceProfile.campfire` applies `campfirePowerW` (total power
 `P` in W, default `8,000 W`) and `campfireRadiationShare` (fraction `r` in `[0, 1]`,
 default `0.20`) from `FHConfig.COMMON.THERMAL_RUNTIME`. The shares of power are
-`0.75 × (1 − r) × P` for the upward `AIR_FACE` port, `0.25 × (1 − r) × P` for the
+`0.625 × (1 − r) × P` for the upward `AIR_FACE` port, `0.375 × (1 − r) × P` for the
 `SOURCE_MATERIAL` port at the campfire position, and `r × P` for direct radiation.
-At the defaults this gives `4,800 W`, `1,600 W`, and `1,600 W`, respectively.
+At the defaults this gives `4,000 W`, `2,400 W`, and `1,600 W`, respectively.
 The partition of the non-radiative share is a source default.
 
 `MinecraftThermalProfiles` gives `minecraft:campfire` and `minecraft:soul_campfire`

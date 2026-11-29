@@ -40,6 +40,7 @@
 | [calculated-sky.md](calculated-sky.md) | Optional overworld sky calculated from air, nanobot, and ice scattering, with ice crystal halos on sky-fixed texels, the fog color taken from it; config and client command | Partial; seen in game, edge cases not yet checked |
 | [player-temperature.md](player-temperature.md) | 玩家环境查询、分部位体温、衣物、效果与同步 | Current |
 | [heat-production-and-network.md](heat-production-and-network.md) | 物理 source、worker 能量、材料/phase 与独立热网 | Transitional |
+| [stoves.md](stoves.md) | 无界面卡式炉、篝火兼容四食位与固体燃料暖炉 | 实现及对应验证范围见文档 |
 | [data-lifecycle-and-integration.md](data-lifecycle-and-integration.md) | 配方、能力、持久化、服务端生命周期、网络与消费者 | Transitional |
 
 理解当前热系统先读[运行时控制说明](thermal-runtime-control.md)，公式与单位读[世界气候与温度](world-climate-and-temperature.md)。玩家体温、机器/热网和持久化分别从表中对应文档进入；城镇温度消费者见[城镇模型](../town/town-model.md)。按日期保留的试验只证明其对应版本，不能作为当前资格。

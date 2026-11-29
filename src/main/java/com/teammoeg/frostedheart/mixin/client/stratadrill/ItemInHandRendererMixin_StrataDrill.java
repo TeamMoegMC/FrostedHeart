@@ -20,9 +20,9 @@
 package com.teammoeg.frostedheart.mixin.client.stratadrill;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.teammoeg.frostedheart.content.stratadrill.StrataDrillAssembly;
-import com.teammoeg.frostedheart.content.stratadrill.client.StrataDrillHands;
-import com.teammoeg.frostedheart.content.stratadrill.client.StrataDrillHeldRenderer;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillAssembly;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.client.StrataDrillHands;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.client.StrataDrillHeldRenderer;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.ItemInHandRenderer;

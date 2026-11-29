@@ -47,7 +47,7 @@ import com.teammoeg.frostedheart.compat.create.CreateCompat;
 import com.teammoeg.frostedheart.compat.curios.CuriosCompat;
 import com.teammoeg.frostedheart.compat.ftbq.FHRewardTypes;
 import com.teammoeg.frostedheart.content.robotics.MachineTypes;
-import com.teammoeg.frostedheart.content.stratadrill.TetraStrataDrillItem;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.TetraStrataDrillItem;
 import com.teammoeg.frostedheart.content.town.provider.ITownProviderSerializable;
 import com.teammoeg.frostedheart.infrastructure.gen.FHRegistrate;
 import com.teammoeg.frostedheart.restarter.TssapProtocolHandler;

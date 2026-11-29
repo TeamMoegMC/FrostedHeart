@@ -126,6 +126,24 @@ public final class MinecraftPhysicalSourceProfile {
                     },
                     0.5D, 0.5D, 0.5D, 1.0D);
 
+    /** Cast-iron stove: heat the air above and the iron body, without direct radiation. */
+    public static final MinecraftPhysicalSourceProfile STOVE =
+            new MinecraftPhysicalSourceProfile(6, 10_000.0D, new Port[]{
+                    Port.airFace(0, 0.9D, 0, 1, 0, BlockFace.NEGATIVE_Y),
+                    Port.sourceMaterial(1, 0.1D)
+            }, 0.5D, 0.875D, 0.5D, 1.0D);
+
+    /** Cassette stove: all paid power reaches the upward air outlet; no direct radiation port. */
+    public static final MinecraftPhysicalSourceProfile CASSETTE_STOVE =
+            new MinecraftPhysicalSourceProfile(7, 2_000.0D, new Port[]{
+                    Port.airFace(0, 1.0D, 0, 1, 0, BlockFace.NEGATIVE_Y)
+            }, 0.5D, 0.875D, 0.5D, 1.0D);
+
+    /** Identifies profiles whose active interval is renewed by a stove's paid server tick. */
+    public static boolean isPaidStoveProfile(int profileId) {
+        return profileId == STOVE.profileId() || profileId == CASSETTE_STOVE.profileId();
+    }
+
     public static MinecraftPhysicalSourceProfile byId(int profileId) {
         return switch (profileId) {
             case 1 -> CAMPFIRE;
@@ -133,6 +151,8 @@ public final class MinecraftPhysicalSourceProfile {
             case 3 -> FOUNTAIN;
             case 4 -> RADIATOR;
             case 5 -> GENERATOR_T2;
+            case 6 -> STOVE;
+            case 7 -> CASSETTE_STOVE;
             default -> throw new IllegalArgumentException(
                     "unknown Minecraft physical source profile: " + profileId);
         };

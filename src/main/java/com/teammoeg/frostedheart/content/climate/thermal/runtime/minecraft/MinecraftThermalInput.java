@@ -385,6 +385,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         drainCompletion();
         physicalSources.reconcileCampfireChanges();
         long gameTick = level.getGameTime();
+        physicalSources.expireUnpaidStoves(gameTick);
         long alignedTick = alignedTick(gameTick);
         if (pendingSubmission != null
                 || gameTick % ThermalInputBatch.CUT_INTERVAL_TICKS != 0L
@@ -1737,6 +1738,22 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 profile,
                 thermalLevel,
                 active);
+    }
+
+    /**
+     * Publishes a burner payment for [this server tick, next tick), in total watts before the profile split.
+     * Report once per actually paid tick; zero cuts the source without discarding an already paid tick. A missed renewal expires even
+     * when the chunk is loaded but its block entities have stopped ticking. No offline fuel is simulated.
+     */
+    public static void onStoveOutput(
+            ServerLevel level, BlockPos stove, MinecraftPhysicalSourceProfile profile, double outputW
+    ) {
+        if (!level.getServer().isSameThread() || !Double.isFinite(outputW)) return;
+        MinecraftThermalInput input = active(level);
+        if (input == null && outputW > 0.0D) input = start(level, stove);
+        if (input != null) {
+            input.physicalSources.observeStoveOutput(stove, profile, outputW, level.getGameTime());
+        }
     }
 
     public static void onFountainTick(
