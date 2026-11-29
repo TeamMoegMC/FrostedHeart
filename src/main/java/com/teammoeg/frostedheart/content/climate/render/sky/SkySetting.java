@@ -162,6 +162,8 @@ public enum SkySetting {
     SNOW_ADAPTIVE_BOX("snowAdaptiveBox", "Shrinks the snowflake box around the eye in discrete steps when fine cold "
             + "snow or blizzards would exceed the flake limit, keeping near snow dense. Off keeps twice "
             + "snowNearRadius.", true, null),
+    SNOW_FAR_FIELD("snowFarField", "Draws nested world-anchored snowfall shells beyond the near flake box so snow "
+            + "continues seamlessly across open terrain and outside distant openings.", true, null),
     SNOW_COLLISION("snowCollision", "Stops snowflakes at the blocks they hit. A stopped flake shows again only after "
             + "it leaves the space around the eye. Off lets flakes fall through blocks.", true, null),
     SNOW_SPLAT_SECONDS("snowSplatSeconds", "Seconds that a snowflake stopped by a block shows as a splat on it, "

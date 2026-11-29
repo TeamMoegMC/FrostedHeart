@@ -99,6 +99,16 @@ public class FHShaders extends Shaders {
     private static Shader SNOW_FLAKES_COMPACT_VERTEX;
     private static int SNOW_FLAKES_COMPACT_GEOMETRY;
     private static boolean snowFlakesCompactUnloadOnReload;
+    private static Shader SNOW_FAR_CULL_VERTEX;
+    private static int SNOW_FAR_CULL_GEOMETRY;
+    private static boolean snowFarCullUnloadOnReload;
+    private static Shader SNOW_FAR_GENERATE_VERTEX;
+    private static int SNOW_FAR_GENERATE_GEOMETRY;
+    private static boolean snowFarGenerateUnloadOnReload;
+    private static Shader SNOW_FAR_DRAW_VERTEX;
+    private static int SNOW_FAR_DRAW_GEOMETRY;
+    private static Shader SNOW_FAR_DRAW_FRAGMENT;
+    private static boolean snowFarDrawUnloadOnReload;
     private static Shader SNOW_LEE_BUILD;
     private static boolean snowLeeBuildUnloadOnReload;
     private static Shader SNOW_SMOOTH_BUILD;
@@ -709,6 +719,170 @@ public class FHShaders extends Shaders {
             GL20.glDeleteShader(SNOW_FLAKES_COMPACT_GEOMETRY);
             SNOW_FLAKES_COMPACT_VERTEX = null;
             SNOW_FLAKES_COMPACT_GEOMETRY = 0;
+        }
+    }
+
+    /**
+     * The vertex stage of far-field cell frustum culling, snow_far_cull.glsl.
+     */
+    public static Shader getSnowFarCullVertex() {
+        loadSnowFarCull();
+        return SNOW_FAR_CULL_VERTEX;
+    }
+
+    /**
+     * The geometry stage of far-field cell frustum culling, snow_far_cull.glsl.
+     */
+    public static int getSnowFarCullGeometry() {
+        loadSnowFarCull();
+        return SNOW_FAR_CULL_GEOMETRY;
+    }
+
+    private static void loadSnowFarCull() {
+        if (!snowFarCullUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowFarCull);
+            snowFarCullUnloadOnReload = true;
+        }
+        if (SNOW_FAR_CULL_VERTEX == null) {
+            String source = readShaderSource(FHMain.rl("shaders/snow_far_cull.glsl"));
+            Shader vertex = Shader.loadShader(Shader.ShaderType.VERTEX,
+                    "#version 150\n#define VERTEX_SHADER\n" + source);
+            int geometry;
+            try {
+                geometry = compileGeometryShader("#version 150\n#define GEOMETRY_SHADER\n" + source);
+            } catch (RuntimeException exception) {
+                vertex.deleteShader();
+                throw exception;
+            }
+            SNOW_FAR_CULL_VERTEX = vertex;
+            SNOW_FAR_CULL_GEOMETRY = geometry;
+        }
+    }
+
+    private static void unloadSnowFarCull() {
+        if (SNOW_FAR_CULL_VERTEX != null) {
+            SNOW_FAR_CULL_VERTEX.deleteShader();
+            GL20.glDeleteShader(SNOW_FAR_CULL_GEOMETRY);
+            SNOW_FAR_CULL_VERTEX = null;
+            SNOW_FAR_CULL_GEOMETRY = 0;
+        }
+    }
+
+    /**
+     * The vertex stage of far-field flake generation, snow_far_generate.glsl.
+     */
+    public static Shader getSnowFarGenerateVertex() {
+        loadSnowFarGenerate();
+        return SNOW_FAR_GENERATE_VERTEX;
+    }
+
+    /**
+     * The geometry stage of far-field flake generation, prepending weather_fog.glsl, weather_fog_excess.glsl,
+     * snow_flakes.glsl, snow_lee.glsl and lamp_light.glsl with LAMP_LIGHT_FIELD defined.
+     */
+    public static int getSnowFarGenerateGeometry() {
+        loadSnowFarGenerate();
+        return SNOW_FAR_GENERATE_GEOMETRY;
+    }
+
+    private static void loadSnowFarGenerate() {
+        if (!snowFarGenerateUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowFarGenerate);
+            snowFarGenerateUnloadOnReload = true;
+        }
+        if (SNOW_FAR_GENERATE_VERTEX == null) {
+            String rawSource = readShaderSource(FHMain.rl("shaders/snow_far_generate.glsl"));
+            Shader vertex = Shader.loadShader(Shader.ShaderType.VERTEX,
+                    "#version 150\n#define VERTEX_SHADER\n" + rawSource);
+            String geometrySource = readShaderSource(FHMain.rl("shaders/weather_fog.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/weather_fog_excess.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_lee.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/lamp_light.glsl")) + "\n"
+                    + rawSource;
+            int geometry;
+            try {
+                geometry = compileGeometryShader("#version 150\n#define GEOMETRY_SHADER\n#define LAMP_LIGHT_FIELD\n"
+                        + geometrySource);
+            } catch (RuntimeException exception) {
+                vertex.deleteShader();
+                throw exception;
+            }
+            SNOW_FAR_GENERATE_VERTEX = vertex;
+            SNOW_FAR_GENERATE_GEOMETRY = geometry;
+        }
+    }
+
+    private static void unloadSnowFarGenerate() {
+        if (SNOW_FAR_GENERATE_VERTEX != null) {
+            SNOW_FAR_GENERATE_VERTEX.deleteShader();
+            GL20.glDeleteShader(SNOW_FAR_GENERATE_GEOMETRY);
+            SNOW_FAR_GENERATE_VERTEX = null;
+            SNOW_FAR_GENERATE_GEOMETRY = 0;
+        }
+    }
+
+    /**
+     * The vertex stage of far-field flake projection, snow_far_draw.glsl.
+     */
+    public static Shader getSnowFarDrawVertex() {
+        loadSnowFarDraw();
+        return SNOW_FAR_DRAW_VERTEX;
+    }
+
+    /**
+     * The geometry stage of far-field flake projection, snow_far_draw.glsl.
+     */
+    public static int getSnowFarDrawGeometry() {
+        loadSnowFarDraw();
+        return SNOW_FAR_DRAW_GEOMETRY;
+    }
+
+    /**
+     * The fragment stage of far-field flake projection, snow_far_draw.glsl.
+     */
+    public static Shader getSnowFarDrawFragment() {
+        loadSnowFarDraw();
+        return SNOW_FAR_DRAW_FRAGMENT;
+    }
+
+    private static void loadSnowFarDraw() {
+        if (!snowFarDrawUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowFarDraw);
+            snowFarDrawUnloadOnReload = true;
+        }
+        if (SNOW_FAR_DRAW_VERTEX == null) {
+            String source = readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_far_draw.glsl"));
+            Shader vertex = Shader.loadShader(Shader.ShaderType.VERTEX,
+                    "#version 150\n#define VERTEX_SHADER\n" + source);
+            int geometry = 0;
+            Shader fragment;
+            try {
+                geometry = compileGeometryShader("#version 150\n#define GEOMETRY_SHADER\n" + source);
+                fragment = Shader.loadShader(Shader.ShaderType.FRAGMENT,
+                        "#version 150\n#define FRAGMENT_SHADER\n" + source);
+            } catch (RuntimeException exception) {
+                if (geometry != 0) {
+                    GL20.glDeleteShader(geometry);
+                }
+                vertex.deleteShader();
+                throw exception;
+            }
+            SNOW_FAR_DRAW_VERTEX = vertex;
+            SNOW_FAR_DRAW_GEOMETRY = geometry;
+            SNOW_FAR_DRAW_FRAGMENT = fragment;
+        }
+    }
+
+    private static void unloadSnowFarDraw() {
+        if (SNOW_FAR_DRAW_VERTEX != null) {
+            SNOW_FAR_DRAW_VERTEX.deleteShader();
+            GL20.glDeleteShader(SNOW_FAR_DRAW_GEOMETRY);
+            SNOW_FAR_DRAW_FRAGMENT.deleteShader();
+            SNOW_FAR_DRAW_VERTEX = null;
+            SNOW_FAR_DRAW_GEOMETRY = 0;
+            SNOW_FAR_DRAW_FRAGMENT = null;
         }
     }
 

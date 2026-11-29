@@ -249,7 +249,7 @@ public final class WeatherFogRenderer {
     @Nullable
     private static CompletableFuture<BuiltStructure> structureGeneration;
     private static int shaderWarmupStep;
-    private static final int SHADER_WARMUP_STEPS = 14;
+    private static final int SHADER_WARMUP_STEPS = 17;
     private static int selfTestTexture;
     private static int selfTestFramebuffer;
     /**
@@ -1255,6 +1255,21 @@ public final class WeatherFogRenderer {
                 case 13:
                     if (SkySetting.SNOW_ENABLED.isOn()) {
                         SnowfallRenderer.warmupDrawProgram();
+                    }
+                    break;
+                case 14:
+                    if (SkySetting.SNOW_ENABLED.isOn() && SkySetting.SNOW_FAR_FIELD.isOn()) {
+                        SnowfallRenderer.warmupFarCullProgram();
+                    }
+                    break;
+                case 15:
+                    if (SkySetting.SNOW_ENABLED.isOn() && SkySetting.SNOW_FAR_FIELD.isOn()) {
+                        SnowfallRenderer.warmupFarGenerateProgram();
+                    }
+                    break;
+                case 16:
+                    if (SkySetting.SNOW_ENABLED.isOn() && SkySetting.SNOW_FAR_FIELD.isOn()) {
+                        SnowfallRenderer.warmupFarDrawProgram();
                     }
                     break;
                 default:
@@ -2362,6 +2377,31 @@ public final class WeatherFogRenderer {
      */
     static int shareVolumeTexture() {
         return shareVolumeFailed ? 0 : shareVolumeTexture;
+    }
+
+    /**
+     * The snow-share shelter decay length in blocks of the frame the fog was last drawn in.
+     */
+    static double decayLength() {
+        return frameCavityDecayLength;
+    }
+
+    /**
+     * How far the 3D snow-share field has faded in after its last whole fill, from 0 to 1.
+     */
+    static double fieldFade() {
+        return frameFieldFade;
+    }
+
+    /**
+     * Whether the eye's block sits in a solved cell of SnowField that is not directly open to the sky.
+     */
+    static boolean isEyeSheltered() {
+        SnowField field = ClientSnowField.field();
+        if (field == null || !field.isInSolvedBox(eyeBlockX, eyeBlockY, eyeBlockZ)) {
+            return false;
+        }
+        return field.distanceAt(eyeBlockX, eyeBlockY, eyeBlockZ) != 0;
     }
 
     /**

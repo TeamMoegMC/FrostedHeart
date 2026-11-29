@@ -1,0 +1,580 @@
+/*
+ * Copyright (c) 2026 TeamMoeg
+ *
+ * This file is part of Frosted Heart.
+ *
+ * Frosted Heart is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * Frosted Heart is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+
+package com.teammoeg.frostedheart.content.climate.render.fog;
+
+/**
+ * Plain-Java math twin of the GPU nested world-anchored far-field snowfall shells in snow_far_cull.glsl,
+ * snow_far_generate.glsl and snow_far_draw.glsl.
+ * Beyond the near periodic flake box (halfSide), three nested cubic shells extend falling snow out to
+ * min(8 * halfSide, fogFroxelRange, visibilityCutoff), using 8/16/32-block world cells for boxSide > 28 and
+ * 4/8/16-block cells for compact cold-blizzard tiers (boxSide <= 28). Shell weights form an exact partition of unity
+ * with the near box's edge fade and 15% complementary inter-shell crossfades. All shells preserve true physical flake
+ * size (radiusScale = 1.0) so flakes match near snow 1:1 at the seam and shrink naturally with perspective down to
+ * crisp sub-pixel streaks, with gentle per-shell cluster-energy caps preventing opaque distant confetti. World drift is
+ * tracked in double precision modulo MAX_CELL_SIZE (32 blocks, an exact multiple of all cell sizes) with integer cell
+ * carries so flake identities and world positions stay exact across wraps and far from the world origin.
+ * Plain Java with no client types so GameTests can verify every formula directly.
+ */
+public final class SnowFarField {
+    /**
+     * Number of nested far-field shells around the near flake box.
+     */
+    public static final int SHELL_COUNT = 3;
+    public static final int CELL_SIZE_COMPACT_0 = 4;
+    public static final int CELL_SIZE_0 = 8;
+    public static final int CELL_SIZE_1 = 16;
+    public static final int CELL_SIZE_2 = 32;
+    /**
+     * Largest world cell side in blocks, evenly divisible by every shell cell size (4, 8, 16, 32).
+     */
+    public static final int MAX_CELL_SIZE = CELL_SIZE_2;
+    /**
+     * Near box side threshold at or below which compact 4/8/16-block cells keep cold-blizzard far snow dense.
+     */
+    public static final double COMPACT_CELL_BOX_SIDE = 28.0;
+    /**
+     * World cell side in blocks for each nested shell in standard (boxSide > 28) and compact (boxSide <= 28) modes.
+     */
+    public static final int[] CELL_SIZES = {CELL_SIZE_0, CELL_SIZE_1, CELL_SIZE_2};
+    public static final int[] COMPACT_CELL_SIZES = {CELL_SIZE_COMPACT_0, CELL_SIZE_0, CELL_SIZE_1};
+    /**
+     * Maximum deterministic flakes expanded per cell-batch point in snow_far_generate.glsl.
+     */
+    public static final int BATCH_SIZE = 32;
+    /**
+     * Maximum batch points emitted for one surviving cell in snow_far_cull.glsl.
+     */
+    public static final int MAX_BATCHES_PER_CELL = 16;
+    /**
+     * Maximum flakes generated inside one world cell (BATCH_SIZE * MAX_BATCHES_PER_CELL).
+     */
+    public static final int MAX_FLAKES_PER_CELL = BATCH_SIZE * MAX_BATCHES_PER_CELL;
+    /**
+     * Transform feedback capacity in packed uint cell-batch keys emitted by Pass 1.
+     */
+    public static final int CELL_TF_CAPACITY = 16384;
+    /**
+     * Transform feedback capacity in visible far flakes emitted by Pass 2.
+     */
+    public static final int VISIBLE_TF_CAPACITY = 131072;
+    /**
+     * Bias added to signed local cell offsets (-128..127) when packing a cell-batch key into one 32-bit uint.
+     */
+    public static final int CELL_COORD_BIAS = 128;
+    /**
+     * Stride packing shapeIndex (0..47) above clusterEnergy (< 8) inside outStreakCluster.w.
+     */
+    public static final double DRAW_SHAPE_STRIDE = 8.0;
+    /**
+     * Complementary crossfade share across inter-shell boundaries and the outer range cutoff.
+     */
+    public static final double INTER_SHELL_FADE_SHARE = 0.15;
+    /**
+     * Half-extent in blocks of the 3D SnowField cube used for far shelter before crossing over to FarHeights.
+     */
+    public static final double FIELD_RADIUS = SnowField.DEFAULT_SIZE * 0.5;
+    /**
+     * Width in blocks (56..64) over which far shelter blends from 3D SnowField to 2D FarHeights.
+     */
+    public static final double FIELD_CROSSFADE_WIDTH = 8.0;
+    /**
+     * Optical depth threshold (~ln(512)) past which open-air fog hides far flakes below LEAST_ALPHA.
+     */
+    public static final double VISIBILITY_CUTOFF_OPTICAL_DEPTH = 6.24;
+    /**
+     * Extra range margin in blocks added to the visibility cutoff while the camera stands under shelter so snow
+     * outside distant cave mouths, archways and windows remains visible through clear interior air.
+     */
+    public static final double SHELTERED_EYE_RANGE_MARGIN = 64.0;
+    /**
+     * Exact LCM period in seconds for far-flake harmonic flutter (harmonics 2, 3, 4 -> periods 3.0, 2.0, 1.5 s) so
+     * wrapping the flutter clock modulo this cycle never pops any flake phase.
+     */
+    public static final double FLUTTER_CYCLE_SECONDS = 6.0;
+    /**
+     * Displacement scale in seconds applied to the 1-tap Shell 0 SnowTurbulence vector.
+     */
+    public static final double TURBULENCE_DISP_SECONDS = 0.35;
+    /**
+     * Maximum Shell 0 turbulence displacement in blocks so Pass 1 frustum padding remains conservative.
+     */
+    public static final double TURBULENCE_MAX_DISP = 1.5;
+    /**
+     * Base conservative padding in blocks around each cell AABB for flutter and cavity swirl.
+     */
+    public static final double CELL_BASE_PAD = 1.0;
+    /**
+     * Target frustum flake budget per shell before ground and shelter culling.
+     */
+    public static final double[] SHELL_FLAKE_BUDGETS = {65536.0, 40960.0, 24576.0};
+    /**
+     * Gentle per-shell cap on cluster opacity boost so distant sub-pixel flakes stay soft rather than turning into
+     * opaque bright white specks behind near snow.
+     */
+    public static final double[] MAX_CLUSTER_ENERGIES = {1.35, 1.6, 2.0};
+    /**
+     * Camera-orientation-invariant share of a cubic shell annulus visible inside a typical frustum.
+     */
+    public static final double ESTIMATED_FRUSTUM_SHARE = 0.18;
+    /**
+     * Cluster energy threshold above which Beer-Lambert soft saturation (1 - exp(-x)) prevents hard alpha clipping.
+     */
+    public static final double CLUSTER_SATURATION_THRESHOLD = 1.0001;
+    /**
+     * Sprite projection constants matching snow_flakes_draw.glsl and snow_far_draw.glsl.
+     */
+    public static final double NEAREST_W = 0.05;
+    public static final double LEAST_RADIUS_PIXELS = 0.75;
+    public static final double SPRITE_REACH = 1.5;
+    public static final double PROFILE_INNER = 0.5;
+    public static final double PROFILE_OUTER = 1.5;
+    public static final double LEAST_ALPHA = 1.0 / 512.0;
+
+    private SnowFarField() {
+    }
+
+    /**
+     * World cell side in blocks for the given shell and active near boxSide: 4/8/16 on compact adaptive tiers
+     * (boxSide <= 28) and 8/16/32 on full boxes (boxSide > 28).
+     */
+    public static int cellSize(int shell, double boxSide) {
+        int clamped = Math.max(0, Math.min(SHELL_COUNT - 1, shell));
+        return boxSide <= COMPACT_CELL_BOX_SIDE ? COMPACT_CELL_SIZES[clamped] : CELL_SIZES[clamped];
+    }
+
+    /**
+     * Outer Chebyshev range in blocks covered by the far-field shells, clamped by 8 * halfSide, fogFroxelRange and the
+     * fog visibility cutoff. Returns 0 when the near box already reaches past the effective visibility range.
+     */
+    public static double maxRange(double boxSide, double froxelRange, double eyeExtinction, boolean eyeSheltered) {
+        if (!(boxSide > 0.0) || !Double.isFinite(boxSide) || !(froxelRange > 0.0) || !Double.isFinite(froxelRange)) {
+            return 0.0;
+        }
+        double halfSide = 0.5 * boxSide;
+        double range = Math.min(8.0 * halfSide, froxelRange);
+        if (eyeExtinction > 0.0 && Double.isFinite(eyeExtinction)) {
+            double visibilityCutoff = VISIBILITY_CUTOFF_OPTICAL_DEPTH / eyeExtinction
+                    + (eyeSheltered ? SHELTERED_EYE_RANGE_MARGIN : 0.0);
+            range = Math.min(range, visibilityCutoff);
+        }
+        if (!(range > halfSide)) {
+            return 0.0;
+        }
+        return range;
+    }
+
+    /**
+     * Inner Chebyshev distance in blocks where the given shell's weight begins rising above zero.
+     */
+    public static double shellInnerBound(int shell, double halfSide, double edgeFade) {
+        if (shell <= 0) {
+            return Math.max(0.0, halfSide - edgeFade);
+        }
+        if (shell == 1) {
+            return 2.0 * halfSide * (1.0 - INTER_SHELL_FADE_SHARE);
+        }
+        return 4.0 * halfSide * (1.0 - INTER_SHELL_FADE_SHARE);
+    }
+
+    /**
+     * Outer Chebyshev distance in blocks where the given shell's weight reaches zero, clamped to maxRange.
+     */
+    public static double shellOuterBound(int shell, double halfSide, double maxRange) {
+        if (!(maxRange > halfSide)) {
+            return 0.0;
+        }
+        double nominalOuter;
+        if (shell <= 0) {
+            nominalOuter = 2.0 * halfSide;
+        } else if (shell == 1) {
+            nominalOuter = 4.0 * halfSide;
+        } else {
+            nominalOuter = 8.0 * halfSide;
+        }
+        return Math.min(nominalOuter, maxRange);
+    }
+
+    /**
+     * Whether the given shell spans a positive range inside maxRange and should run Pass 1 and Pass 2.
+     */
+    public static boolean isShellActive(int shell, double halfSide, double edgeFade, double maxRange) {
+        if (shell < 0 || shell >= SHELL_COUNT || !(maxRange > halfSide)) {
+            return false;
+        }
+        return shellOuterBound(shell, halfSide, maxRange) > shellInnerBound(shell, halfSide, edgeFade);
+    }
+
+    /**
+     * Near-box Chebyshev fade weight matching snowBoxWeight in snow_flake_look.fsh.
+     */
+    public static double nearBoxWeight(double boxDistance, double halfSide, double edgeFade) {
+        return 1.0 - smoothstep(halfSide - edgeFade, halfSide, boxDistance);
+    }
+
+    /**
+     * Smooth outer fade weight across the last INTER_SHELL_FADE_SHARE of maxRange, held at 1 inside halfSide so the
+     * near-to-far seam always partitions unity cleanly.
+     */
+    public static double outerFadeWeight(double boxDistance, double halfSide, double maxRange) {
+        if (!(maxRange > halfSide)) {
+            return 0.0;
+        }
+        double fadeStart = Math.max(halfSide, maxRange * (1.0 - INTER_SHELL_FADE_SHARE));
+        return 1.0 - smoothstep(fadeStart, maxRange, boxDistance);
+    }
+
+    /**
+     * Shell blend weight at Chebyshev distance boxDistance from the camera, matching farShellWeight in
+     * snow_far_generate.glsl. For all boxDistance up to max(halfSide, maxRange * (1 - INTER_SHELL_FADE_SHARE)),
+     * nearBoxWeight + shellWeight(0) + shellWeight(1) + shellWeight(2) equals 1 identically.
+     */
+    public static double shellWeight(int shell, double boxDistance, double halfSide, double edgeFade, double maxRange) {
+        if (shell < 0 || shell >= SHELL_COUNT || !(maxRange > halfSide)) {
+            return 0.0;
+        }
+        double u0 = smoothstep(halfSide - edgeFade, halfSide, boxDistance);
+        double r1 = 2.0 * halfSide;
+        double u1 = smoothstep(r1 * (1.0 - INTER_SHELL_FADE_SHARE), r1, boxDistance);
+        double r2 = 4.0 * halfSide;
+        double u2 = smoothstep(r2 * (1.0 - INTER_SHELL_FADE_SHARE), r2, boxDistance);
+        double outer = outerFadeWeight(boxDistance, halfSide, maxRange);
+        if (shell == 0) {
+            return u0 * (1.0 - u1) * outer;
+        }
+        if (shell == 1) {
+            return u1 * (1.0 - u2) * outer;
+        }
+        return u2 * outer;
+    }
+
+    /**
+     * Smooth fade of Shell 0's 1-tap SnowTurbulence displacement, full across the near-box seam and reaching 0 at
+     * 2 * halfSide where Shell 1 takes over.
+     */
+    public static double shell0TurbulenceFade(double boxDistance, double halfSide) {
+        return 1.0 - smoothstep(halfSide, 2.0 * halfSide, boxDistance);
+    }
+
+    /**
+     * Conservative half-extent in cells along each axis needed to cover [-shellOuter, +shellOuter] with cellPad.
+     */
+    public static int gridHalf(double shellOuter, int cellSize, double cellPad) {
+        if (!(shellOuter > 0.0) || cellSize <= 0) {
+            return 0;
+        }
+        int needed = (int) Math.ceil((shellOuter + Math.max(0.0, cellPad)) / cellSize) + 1;
+        return Math.max(1, Math.min(CELL_COORD_BIAS - 2, needed));
+    }
+
+    /**
+     * Conservative padding in blocks around a cell for Pass 1 frustum and shell-annulus culling.
+     */
+    public static double cellPad(int shell, double flutterRadius, double cavitySwirl, double turbulenceStrength) {
+        double flutterPad = Math.max(0.0, flutterRadius + Math.max(0.0, cavitySwirl))
+                * SnowFlakes.LARGEST_FLUTTER_RADIUS_SHARE;
+        double turbPad = shell == 0 && turbulenceStrength > 0.0
+                ? Math.min(TURBULENCE_MAX_DISP, TURBULENCE_DISP_SECONDS * turbulenceStrength) : 0.0;
+        return Math.max(CELL_BASE_PAD, flutterPad + turbPad);
+    }
+
+    /**
+     * Packs a surviving cell offset (-128..127 per axis), shell index (0..2) and batch index (0..15) into one 32-bit
+     * unsigned int key matching snow_far_cull.glsl and snow_far_generate.glsl.
+     */
+    public static int packCellBatchKey(int localX, int localY, int localZ, int shell, int batchIndex) {
+        int px = (localX + CELL_COORD_BIAS) & 0xFF;
+        int py = (localY + CELL_COORD_BIAS) & 0xFF;
+        int pz = (localZ + CELL_COORD_BIAS) & 0xFF;
+        int ps = shell & 0x3;
+        int pb = batchIndex & 0x3F;
+        return px | (py << 8) | (pz << 16) | (ps << 24) | (pb << 26);
+    }
+
+    public static int unpackLocalX(int key) {
+        return (key & 0xFF) - CELL_COORD_BIAS;
+    }
+
+    public static int unpackLocalY(int key) {
+        return ((key >>> 8) & 0xFF) - CELL_COORD_BIAS;
+    }
+
+    public static int unpackLocalZ(int key) {
+        return ((key >>> 16) & 0xFF) - CELL_COORD_BIAS;
+    }
+
+    public static int unpackShell(int key) {
+        return (key >>> 24) & 0x3;
+    }
+
+    public static int unpackBatchIndex(int key) {
+        return (key >>> 26) & 0x3F;
+    }
+
+    /**
+     * Conservative shell-annulus exclusion test matching snow_far_cull.glsl: returns true only when every point inside
+     * the padded cell AABB lies strictly inside shellInner or strictly outside shellOuter in Chebyshev distance.
+     */
+    public static boolean isCellOutsideShellAnnulus(double cellMinX, double cellMinY, double cellMinZ,
+            double cellSize, double cellPad, double shellInner, double shellOuter) {
+        double pad = Math.max(0.0, cellPad);
+        double minX = cellMinX - pad;
+        double minY = cellMinY - pad;
+        double minZ = cellMinZ - pad;
+        double maxX = cellMinX + cellSize + pad;
+        double maxY = cellMinY + cellSize + pad;
+        double maxZ = cellMinZ + cellSize + pad;
+        double farthestX = Math.max(Math.abs(minX), Math.abs(maxX));
+        double farthestY = Math.max(Math.abs(minY), Math.abs(maxY));
+        double farthestZ = Math.max(Math.abs(minZ), Math.abs(maxZ));
+        double maxBoxDist = Math.max(farthestX, Math.max(farthestY, farthestZ));
+        if (maxBoxDist <= shellInner) {
+            return true;
+        }
+        double nearestX = Math.abs(clampRange(0.0, minX, maxX));
+        double nearestY = Math.abs(clampRange(0.0, minY, maxY));
+        double nearestZ = Math.abs(clampRange(0.0, minZ, maxZ));
+        double minBoxDist = Math.max(nearestX, Math.max(nearestY, nearestZ));
+        return minBoxDist >= shellOuter;
+    }
+
+    /**
+     * Computes true-perspective LOD parameters for one shell: keeps radiusScale at 1.0 so far flakes match near snow
+     * 1:1 in physical size and shrink naturally with distance, caps per-cell counts within the shell's frustum budget,
+     * and gently boosts clusterEnergy (capped by MAX_CLUSTER_ENERGIES) without making distant flakes opaque or huge.
+     * Allocates nothing.
+     */
+    public static void computeShellLod(int shell, double nearDensity, double flakeSize, double halfSide,
+            double edgeFade, double maxRange, ShellLod out) {
+        if (shell < 0 || shell >= SHELL_COUNT || !(nearDensity > 0.0) || !Double.isFinite(nearDensity)
+                || !(flakeSize > 0.0) || !Double.isFinite(flakeSize)
+                || !isShellActive(shell, halfSide, edgeFade, maxRange)) {
+            out.cellSize = CELL_SIZES[Math.max(0, Math.min(SHELL_COUNT - 1, shell))];
+            out.radiusScale = 1.0;
+            out.flakesPerCell = 0.0;
+            out.clusterEnergy = 1.0;
+            out.batchCount = 0;
+            return;
+        }
+        int cellSize = cellSize(shell, 2.0 * halfSide);
+        double cellVolume = (double) cellSize * cellSize * cellSize;
+        double inner = shellInnerBound(shell, halfSide, edgeFade);
+        double outer = shellOuterBound(shell, halfSide, maxRange);
+        double annulusVolume = Math.max(cellVolume, Math.pow(2.0 * outer, 3.0) - Math.pow(2.0 * inner, 3.0));
+        double estimatedVisibleCells = Math.max(1.0, ESTIMATED_FRUSTUM_SHARE * annulusVolume / cellVolume);
+        double maxPerCell = Math.min(MAX_FLAKES_PER_CELL, SHELL_FLAKE_BUDGETS[shell] / estimatedVisibleCells);
+        double nearEquivPerCell = nearDensity * cellVolume;
+        double flakesPerCell = Math.min(maxPerCell, nearEquivPerCell);
+        if (!(flakesPerCell > 0.0)) {
+            out.cellSize = cellSize;
+            out.radiusScale = 1.0;
+            out.flakesPerCell = 0.0;
+            out.clusterEnergy = 1.0;
+            out.batchCount = 0;
+            return;
+        }
+        int batchCount = Math.min(MAX_BATCHES_PER_CELL, (int) Math.ceil(flakesPerCell / BATCH_SIZE));
+        double clampedPerCell = Math.min(flakesPerCell, batchCount * (double) BATCH_SIZE);
+        double rawRatio = nearEquivPerCell / clampedPerCell;
+        out.cellSize = cellSize;
+        out.radiusScale = 1.0;
+        out.flakesPerCell = clampedPerCell;
+        out.clusterEnergy = Math.min(MAX_CLUSTER_ENERGIES[shell], Math.max(1.0, rawRatio));
+        out.batchCount = batchCount;
+    }
+
+    /**
+     * Effective peak sprite opacity for one far flake, matching snow_far_draw.glsl. Models clusterEnergy independent
+     * overlapping particles as 1 - (1 - baseAlpha)^clusterEnergy when clusterEnergy exceeds
+     * CLUSTER_SATURATION_THRESHOLD, staying continuous across clusterEnergy = 1 and keeping fade weight strictly linear.
+     */
+    public static double effectivePeakAlpha(double weight, double energy, double streakShare, double clusterEnergy) {
+        if (!(weight > 0.0) || !(energy > 0.0) || !(streakShare > 0.0) || !(clusterEnergy > 0.0)) {
+            return 0.0;
+        }
+        double baseAlpha = Math.min(1.0, energy * streakShare);
+        double clusterAlpha;
+        if (baseAlpha >= 1.0) {
+            clusterAlpha = 1.0;
+        } else if (clusterEnergy > CLUSTER_SATURATION_THRESHOLD) {
+            clusterAlpha = 1.0 - Math.pow(1.0 - baseAlpha, clusterEnergy);
+        } else {
+            clusterAlpha = Math.min(1.0, baseAlpha * clusterEnergy);
+        }
+        return weight * clusterAlpha;
+    }
+
+    /**
+     * Decodes a SnowField distance byte analytically into a snow share in [0, 1], or -1 for SnowField.UNREAD,
+     * matching SnowFogWalk.buildTable and snow_far_generate.glsl.
+     */
+    public static double fieldShelterShare(int distanceByte, double decayLength) {
+        if (distanceByte >= SnowField.UNREAD) {
+            return -1.0;
+        }
+        if (distanceByte > SnowField.CAP) {
+            return 0.0;
+        }
+        double clampedDecay = clampDecayLength(decayLength);
+        return Math.exp(-Math.max(0, distanceByte) / (8.0 * clampedDecay));
+    }
+
+    /**
+     * Clamps decay length identically to SnowFogWalk.buildTable.
+     */
+    public static double clampDecayLength(double decayLength) {
+        if (!(decayLength >= SnowFogWalk.MINIMUM_DECAY_LENGTH)) {
+            return SnowFogWalk.MINIMUM_DECAY_LENGTH;
+        }
+        return Math.min(decayLength, SnowFogWalk.MAXIMUM_DECAY_LENGTH);
+    }
+
+    /**
+     * Combines 3D SnowField shelter (out to +-64 blocks with a 56..64 crossfade and shownBox edge protection) with 2D
+     * FarHeights shelter beyond 64 blocks, matching snow_far_generate.glsl.
+     */
+    public static double combinedShelterShare(double eyeChebyshev, double shownEdgeDistance, boolean hasSnowField,
+            double fieldFade, double fieldShare, double heightShare) {
+        if (!hasSnowField || !(shownEdgeDistance >= 0.0) || fieldShare < 0.0) {
+            return heightShare;
+        }
+        double distFade = clampUnit((FIELD_RADIUS - eyeChebyshev) / FIELD_CROSSFADE_WIDTH);
+        double boxEdgeFade = clampUnit((shownEdgeDistance + 1.0) / FIELD_CROSSFADE_WIDTH);
+        double weight = Math.min(distFade, boxEdgeFade) * clampUnit(fieldFade);
+        return heightShare + (fieldShare - heightShare) * weight;
+    }
+
+    /**
+     * Deterministic 32-bit flake hash for a permanent cell coordinate, local index and shell, matching
+     * farFlakeHash in snow_far_generate.glsl.
+     */
+    public static int flakeHash(int cellIdX, int cellIdY, int cellIdZ, int localIndex, int shell) {
+        int mixed = (cellIdX * 0x9e3779b1) ^ (cellIdY * 0x85ebca77) ^ (cellIdZ * 0xc2b2ae3d);
+        return SnowFlakes.hash(mixed ^ (shell * 0x27d4eb2f) ^ (localIndex * 0x165667b1));
+    }
+
+    private static double smoothstep(double edge0, double edge1, double value) {
+        if (!(edge1 > edge0)) {
+            return value >= edge1 ? 1.0 : 0.0;
+        }
+        double t = clampUnit((value - edge0) / (edge1 - edge0));
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    private static double clampUnit(double value) {
+        if (!(value > 0.0)) {
+            return 0.0;
+        }
+        return Math.min(1.0, value);
+    }
+
+    private static double clampRange(double value, double min, double max) {
+        if (!(value > min)) {
+            return min;
+        }
+        return Math.min(max, value);
+    }
+
+    /**
+     * Reusable mutable holder for one shell's computed LOD parameters to avoid per-frame allocations.
+     */
+    public static final class ShellLod {
+        public int cellSize;
+        public double radiusScale;
+        public double flakesPerCell;
+        public double clusterEnergy;
+        public int batchCount;
+    }
+
+    /**
+     * Tracks global wind and fall advection in double precision modulo MAX_CELL_SIZE (32 blocks) while carrying whole
+     * 32-block crossings into integer counters. Because every cell size (4, 8, 16, 32) divides 32 evenly, any cell size
+     * derives exact permanent cell IDs and camera-relative grid origins with zero wrap pops or float precision loss.
+     * Allocates nothing after construction.
+     */
+    public static final class DriftTracker {
+        private final long[] driftBlocks32 = new long[3];
+        private final double[] driftFraction32 = new double[3];
+        private double flutterTime;
+
+        public void reset() {
+            for (int axis = 0; axis < 3; axis++) {
+                driftBlocks32[axis] = 0L;
+                driftFraction32[axis] = 0.0;
+            }
+            flutterTime = 0.0;
+        }
+
+        /**
+         * Advances the global drift vector and the harmonic flutter clock by stepSeconds.
+         */
+        public void advance(double stepSeconds, double windVelX, double fallSpeed, double windVelZ) {
+            if (!(stepSeconds > 0.0) || !Double.isFinite(stepSeconds)) {
+                return;
+            }
+            advanceAxis(0, Double.isFinite(windVelX) ? windVelX * stepSeconds : 0.0);
+            advanceAxis(1, Double.isFinite(fallSpeed) ? -fallSpeed * stepSeconds : 0.0);
+            advanceAxis(2, Double.isFinite(windVelZ) ? windVelZ * stepSeconds : 0.0);
+            double nextFlutter = flutterTime + stepSeconds;
+            flutterTime = nextFlutter - FLUTTER_CYCLE_SECONDS * Math.floor(nextFlutter / FLUTTER_CYCLE_SECONDS);
+        }
+
+        private void advanceAxis(int axis, double delta) {
+            double next = driftFraction32[axis] + delta;
+            long whole = (long) Math.floor(next / MAX_CELL_SIZE);
+            if (whole != 0L) {
+                driftBlocks32[axis] += whole;
+                next -= whole * (double) MAX_CELL_SIZE;
+            }
+            driftFraction32[axis] = next;
+        }
+
+        /**
+         * Computes the stable 32-bit permanent cell ID at localCell = (0, 0, 0) and the camera-relative grid origin
+         * offset in (-cellSize, 0] for the given power-of-two cellSize dividing MAX_CELL_SIZE. Allocates nothing.
+         */
+        public void gridFrame(int cellSize, double cameraX, double cameraY, double cameraZ, int[] baseCellIdOut,
+                float[] gridOriginOffsetOut) {
+            gridAxis(0, cellSize, cameraX, baseCellIdOut, gridOriginOffsetOut);
+            gridAxis(1, cellSize, cameraY, baseCellIdOut, gridOriginOffsetOut);
+            gridAxis(2, cellSize, cameraZ, baseCellIdOut, gridOriginOffsetOut);
+        }
+
+        private void gridAxis(int axis, int cellSize, double camera, int[] baseCellIdOut,
+                float[] gridOriginOffsetOut) {
+            long cellsPer32 = MAX_CELL_SIZE / cellSize;
+            double frac32 = driftFraction32[axis];
+            long subCells = (long) Math.floor(frac32 / cellSize);
+            double frac = frac32 - subCells * (double) cellSize;
+            long driftCells = driftBlocks32[axis] * cellsPer32 + subCells;
+            long cameraGridCell = (long) Math.floor((camera - frac) / cellSize);
+            baseCellIdOut[axis] = (int) (cameraGridCell - driftCells);
+            gridOriginOffsetOut[axis] = (float) ((cameraGridCell * (double) cellSize - camera) + frac);
+        }
+
+        public double flutterTime() {
+            return flutterTime;
+        }
+
+        public double driftFraction(int cellSize, int axis) {
+            double frac32 = driftFraction32[axis];
+            return frac32 - cellSize * Math.floor(frac32 / cellSize);
+        }
+    }
+}
