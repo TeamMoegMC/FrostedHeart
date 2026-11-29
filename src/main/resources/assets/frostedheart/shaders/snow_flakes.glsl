@@ -42,8 +42,34 @@ const float SNOW_DIMMEST_BRIGHTNESS_SHARE = 0.85;
 const float SNOW_BRIGHTEST_BRIGHTNESS_SHARE = 1.15;
 // The width of the share over which a flake fades out under cover, as SnowFlakes.SHELTER_SOFTNESS:
 const float SNOW_SHELTER_SOFTNESS = 0.25;
-// The shapes that flakes take, as SnowFlakes.SHAPE_COUNT:
-const int SNOW_SHAPE_COUNT = 32;
+// The crystal categories and shapes that flakes take, as SnowFlakes:
+const int SNOW_CATEGORY_COUNT = 6;
+const int SNOW_SHAPES_PER_CATEGORY = 8;
+const int SNOW_SHAPE_COUNT = 48;
+const float SNOW_DRAW_SHAPE_STRIDE = 8.0;
+const float SNOW_MAX_STEP_BLOCKS = 3.5;
+const float SNOW_MINIMUM_CENTER_STEP_BLOCKS = 0.25;
+const float SNOW_INFLOW_TURBULENCE_FACTOR = 0.63661977;
+// Two-scale periodic turbulence tile periods and RMS-preserving weights, as SnowTurbulence:
+const float SNOW_TURB_PRIMARY_TILE = 64.0;
+const float SNOW_TURB_SECONDARY_TILE = 41.0;
+const float SNOW_TURB_PRIMARY_WEIGHT = 0.70710678;
+const float SNOW_TURB_SECONDARY_WEIGHT = 0.70710678;
+// Blowing grain capacity, category tag and ground-layer bounds, as SnowFlakes:
+const int SNOW_CAPACITY = 131072;
+const int SNOW_CATEGORY_FRAGMENT = 2;
+const float SNOW_BLOWING_CATEGORY_OFFSET = 8.0;
+const float SNOW_BLOWING_ENTRY_HEIGHT_MULTIPLES = 3.0;
+const float SNOW_BLOWING_LAYER_TOP_MULTIPLES = 4.0;
+const float SNOW_BLOWING_GROUND_FLUX_HEIGHT_MULTIPLES = 2.0;
+const float SNOW_BLOWING_TURBULENCE_HORIZONTAL_REPEAT = 2.0;
+const float SNOW_BLOWING_TURBULENCE_VERTICAL_ASPECT_PER_SCALE = 0.12;
+const float SNOW_BLOWING_TURBULENCE_MIN_VERTICAL_ASPECT = 0.06;
+const float SNOW_BLOWING_TURBULENCE_MAX_VERTICAL_ASPECT = 0.40;
+const float SNOW_BLOWING_GRAIN_GROUND_CLEARANCE = 0.08;
+const float SNOW_BLOWING_GROUND_FADE_HEIGHT = 0.2;
+const float SNOW_BLOWING_GRAIN_MINIMUM_SIZE = 0.03;
+const float SNOW_BLOWING_GRAIN_MINIMUM_DIAMETER = 0.02;
 
 // The 32-bit mix of a value, as SnowFlakes.hash:
 uint snowHash(uint value) {
@@ -79,6 +105,41 @@ float snowFlakeSizeShare(uint flake) {
 // The shape the flake takes, as SnowFlakes.shapeIndex:
 int snowFlakeShapeIndex(uint flake) {
     return int(snowHash(flake * 16u + SNOW_SALT_SHAPE) % uint(SNOW_SHAPE_COUNT));
+}
+
+// The shape layer within the flake's crystal category, as SnowFlakes.shapeIndexForCategory:
+int snowFlakeShapeForCategory(uint flake, int category) {
+    int clamped = clamp(category, 0, SNOW_CATEGORY_COUNT - 1);
+    return clamped * SNOW_SHAPES_PER_CATEGORY
+            + int(snowHash(flake * 16u + SNOW_SALT_SHAPE) % uint(SNOW_SHAPES_PER_CATEGORY));
+}
+
+// The clump shape layer for a splat, depending only on flake index, as SnowFlakes.splatShapeIndex:
+int snowSplatShapeIndex(uint flake) {
+    return snowFlakeShapeForCategory(flake, 0);
+}
+
+// Independent uniform hash in [0, 1) for choosing a crystal category on entry, as SnowFlakes.entryCategoryUnit:
+float snowEntryCategoryUnit(uint flake, uint counter) {
+    uint reseed = snowHash(flake ^ (counter * 0x9e3779b9u));
+    return float(snowHash(reseed + 5u) >> 8) * (1.0 / 16777216.0);
+}
+
+// Picks a crystal category ordinal from a uniform hash unit and weights summing to 1, as SnowCrystalMix.chooseCategory:
+int snowChooseCategory(float unit, float weights[SNOW_CATEGORY_COUNT]) {
+    float cumulative = 0.0;
+    int lastPositive = 0;
+    for (int category = 0; category < SNOW_CATEGORY_COUNT; category++) {
+        float weight = weights[category];
+        if (weight > 0.0) {
+            lastPositive = category;
+            cumulative += weight;
+            if (unit < cumulative) {
+                return category;
+            }
+        }
+    }
+    return lastPositive;
 }
 
 // The radians per second at which the flake circles while it falls, with a sign for the way it turns:
@@ -124,4 +185,23 @@ vec3 snowNearestOffset(vec3 offset, float side) {
 // Where a flake sits on its flutter circle, from the point its path passes:
 vec3 snowFlutterOffset(float phase, float circleRadius) {
     return vec3(cos(phase), 0.0, sin(phase)) * circleRadius;
+}
+
+// Vertical aspect ratio alpha for divergence-free blowing-layer turbulence squashing, as
+// SnowFlakes.blowingTurbulenceVerticalAspect:
+float snowBlowingTurbulenceVerticalAspect(float blowingHeightScale) {
+    float safeScale = max(0.5, blowingHeightScale);
+    return clamp(SNOW_BLOWING_TURBULENCE_VERTICAL_ASPECT_PER_SCALE * safeScale,
+            SNOW_BLOWING_TURBULENCE_MIN_VERTICAL_ASPECT, SNOW_BLOWING_TURBULENCE_MAX_VERTICAL_ASPECT);
+}
+
+// Entry height in blocks above local ground from the truncated exponential profile over [0, 3 * blowingHeightScale],
+// as SnowFlakes.blowingGrainEntryHeight:
+float snowBlowingGrainEntryHeight(float unit, float blowingHeightScale) {
+    if (!(blowingHeightScale > 0.0)) {
+        return 0.0;
+    }
+    float factor = 1.0 - exp(-SNOW_BLOWING_ENTRY_HEIGHT_MULTIPLES);
+    float inside = max(1.0e-7, 1.0 - clamp(unit, 0.0, 1.0) * factor);
+    return -blowingHeightScale * log(inside);
 }

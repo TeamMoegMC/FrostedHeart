@@ -90,6 +90,8 @@ public class FHShaders extends Shaders {
     private static boolean weatherFogLampUnloadOnReload;
     private static Shader SNOW_FLAKE_UPDATE;
     private static boolean snowFlakeUpdateUnloadOnReload;
+    private static Shader SNOW_FLAKE_LOOK;
+    private static boolean snowFlakeLookUnloadOnReload;
     private static Shader SNOW_FLAKES_VERTEX;
     private static int SNOW_FLAKES_GEOMETRY;
     private static Shader SNOW_FLAKES_FRAGMENT;
@@ -462,9 +464,8 @@ public class FHShaders extends Shaders {
     }
 
     /**
-     * The fragment stage of the pass that moves the snowflakes and precomputes each flake and splat's look for the
-     * draw passes, weather_fog.glsl, weather_fog_excess.glsl, snow_flakes.glsl, snow_lee.glsl, lamp_light.glsl and
-     * snow_flake_update.fsh in one source, compiled with LAMP_LIGHT_FIELD on first use.
+     * The fragment stage of the motion pass that advances snowflake positions, velocities, categories, collisions and
+     * splats, snow_flakes.glsl followed by snow_lee.glsl and snow_flake_update.fsh, compiled on first use.
      */
     public static Shader getSnowFlakeUpdate() {
         if (!snowFlakeUpdateUnloadOnReload) {
@@ -472,26 +473,55 @@ public class FHShaders extends Shaders {
             snowFlakeUpdateUnloadOnReload = true;
         }
         if (SNOW_FLAKE_UPDATE == null) {
-            String source = readShaderSource(FHMain.rl("shaders/weather_fog.glsl")) + "\n"
-                    + readShaderSource(FHMain.rl("shaders/weather_fog_excess.glsl")) + "\n"
-                    + readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+            String source = readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
                     + readShaderSource(FHMain.rl("shaders/snow_lee.glsl")) + "\n"
-                    + readShaderSource(FHMain.rl("shaders/lamp_light.glsl")) + "\n"
                     + readShaderSource(FHMain.rl("shaders/snow_flake_update.fsh"));
-            SNOW_FLAKE_UPDATE = Shader.loadShader(Shader.ShaderType.FRAGMENT,
-                    "#version 150\n#define LAMP_LIGHT_FIELD\n" + source);
+            SNOW_FLAKE_UPDATE = Shader.loadShader(Shader.ShaderType.FRAGMENT, "#version 150\n" + source);
         }
         return SNOW_FLAKE_UPDATE;
     }
 
     /**
-     * Deletes the update stage of the snowflakes after a resource reload, so the next use compiles it from the new
-     * resources.
+     * Deletes the motion update stage of the snowflakes after a resource reload, so the next use compiles it from the
+     * new resources.
      */
     private static void unloadSnowFlakeUpdate() {
         if (SNOW_FLAKE_UPDATE != null) {
             SNOW_FLAKE_UPDATE.deleteShader();
             SNOW_FLAKE_UPDATE = null;
+        }
+    }
+
+    /**
+     * The fragment stage of the look pass that precomputes each visible flake and splat's shelter, lee, lamp light,
+     * froxel fog and streak from the stored state and velocity textures, compiled with LAMP_LIGHT_FIELD on first use.
+     */
+    public static Shader getSnowFlakeLook() {
+        if (!snowFlakeLookUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowFlakeLook);
+            snowFlakeLookUnloadOnReload = true;
+        }
+        if (SNOW_FLAKE_LOOK == null) {
+            String source = readShaderSource(FHMain.rl("shaders/weather_fog.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/weather_fog_excess.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_lee.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/lamp_light.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_flake_look.fsh"));
+            SNOW_FLAKE_LOOK = Shader.loadShader(Shader.ShaderType.FRAGMENT,
+                    "#version 150\n#define LAMP_LIGHT_FIELD\n" + source);
+        }
+        return SNOW_FLAKE_LOOK;
+    }
+
+    /**
+     * Deletes the look pass stage of the snowflakes after a resource reload, so the next use compiles it from the new
+     * resources.
+     */
+    private static void unloadSnowFlakeLook() {
+        if (SNOW_FLAKE_LOOK != null) {
+            SNOW_FLAKE_LOOK.deleteShader();
+            SNOW_FLAKE_LOOK = null;
         }
     }
 

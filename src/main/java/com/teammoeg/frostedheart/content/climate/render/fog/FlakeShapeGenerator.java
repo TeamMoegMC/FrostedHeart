@@ -35,7 +35,12 @@ import java.util.Random;
  * Allocates, and takes about 0.2 seconds for the default set, so it runs off the render thread.
  */
 public final class FlakeShapeGenerator {
-    public static final int DEFAULT_COUNT = 32;
+    /**
+     * Number of distinct generated shapes per ShapeCategory in the default atlas, stored contiguously by category
+     * ordinal so shaders can pick within a flake's category without a lookup table.
+     */
+    public static final int SHAPES_PER_CATEGORY = 8;
+    public static final int DEFAULT_COUNT = ShapeCategory.values().length * SHAPES_PER_CATEGORY;
     public static final int DEFAULT_SIZE = 64;
     public static final long DEFAULT_SEED = 20261126L;
     private static final int SIMULATION_GRID_SIZE = 64;
@@ -87,40 +92,24 @@ public final class FlakeShapeGenerator {
     }
 
     /**
-     * The category of each shape, 14 aggregates, 6 rimed flakes, 6 fragments and 2 of each single kind for the default
-     * count and the same shares for another count, in an order shuffled by the seed.
+     * The category of each shape, SHAPES_PER_CATEGORY shapes per ShapeCategory in enum ordinal order for the default
+     * count, or distributed evenly in ordinal order for another count. Keeping each category contiguous lets the shader
+     * map a flake's category and hash straight to its atlas layer.
      */
     private static List<ShapeCategory> buildCategoryPlan(int count, Random random) {
         List<ShapeCategory> plan = new ArrayList<>(count);
+        ShapeCategory[] allCategories = ShapeCategory.values();
         if (count == DEFAULT_COUNT) {
-            addCategory(plan, ShapeCategory.AGGREGATE, 14, count);
-            addCategory(plan, ShapeCategory.RIMED, 6, count);
-            addCategory(plan, ShapeCategory.FRAGMENT, 6, count);
-            addCategory(plan, ShapeCategory.PLATE, 2, count);
-            addCategory(plan, ShapeCategory.DENDRITE, 2, count);
-            addCategory(plan, ShapeCategory.COLUMN, 2, count);
-        } else {
-            int aggregates = Math.max(1, (int) Math.round(count * 0.44));
-            int rimed = Math.max(0, (int) Math.round(count * 0.19));
-            int fragments = Math.max(0, (int) Math.round(count * 0.19));
-            int plates = Math.max(0, (int) Math.round(count * 0.06));
-            int dendrites = Math.max(0, (int) Math.round(count * 0.06));
-            int columns = Math.max(0, count - aggregates - rimed - fragments - plates - dendrites);
-            addCategory(plan, ShapeCategory.AGGREGATE, aggregates, count);
-            addCategory(plan, ShapeCategory.RIMED, rimed, count);
-            addCategory(plan, ShapeCategory.FRAGMENT, fragments, count);
-            addCategory(plan, ShapeCategory.PLATE, plates, count);
-            addCategory(plan, ShapeCategory.DENDRITE, dendrites, count);
-            addCategory(plan, ShapeCategory.COLUMN, columns, count);
-            while (plan.size() < count) {
-                plan.add(ShapeCategory.AGGREGATE);
+            for (ShapeCategory category : allCategories) {
+                addCategory(plan, category, SHAPES_PER_CATEGORY, count);
             }
-        }
-        for (int index = plan.size() - 1; index > 0; index--) {
-            int swapIndex = random.nextInt(index + 1);
-            ShapeCategory swapped = plan.get(index);
-            plan.set(index, plan.get(swapIndex));
-            plan.set(swapIndex, swapped);
+        } else {
+            int basePerCategory = count / allCategories.length;
+            int remainder = count - basePerCategory * allCategories.length;
+            for (int index = 0; index < allCategories.length; index++) {
+                int times = basePerCategory + (index < remainder ? 1 : 0);
+                addCategory(plan, allCategories[index], times, count);
+            }
         }
         return plan;
     }

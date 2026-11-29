@@ -8,7 +8,9 @@ const int SNOW_COMPACT_GROUP_SIZE = 32;
 #ifdef VERTEX_SHADER
 uniform sampler2D drawColor;
 uniform int splatPass;
-uniform int instanceCount;
+uniform int groupStart;
+uniform int startIndex;
+uniform int endIndex;
 
 flat out uint vMask;
 flat out uint vBaseEntry;
@@ -17,12 +19,13 @@ const float SNOW_LEAST_ALPHA = 1.0 / 512.0;
 const uint SNOW_SPLAT_FLAG = 0x80000000u;
 
 void main() {
-    int baseIndex = gl_VertexID * SNOW_COMPACT_GROUP_SIZE;
+    int baseIndex = (groupStart + gl_VertexID) * SNOW_COMPACT_GROUP_SIZE;
     int row = baseIndex / SNOW_STATE_WIDTH;
     int baseX = baseIndex - row * SNOW_STATE_WIDTH;
-    int limit = min(SNOW_COMPACT_GROUP_SIZE, instanceCount - baseIndex);
+    int firstBit = max(0, startIndex - baseIndex);
+    int limit = min(SNOW_COMPACT_GROUP_SIZE, endIndex - baseIndex);
     uint mask = 0u;
-    for (int bit = 0; bit < limit; bit++) {
+    for (int bit = firstBit; bit < limit; bit++) {
         if (texelFetch(drawColor, ivec2(baseX + bit, row), 0).a > SNOW_LEAST_ALPHA) {
             mask |= (1u << uint(bit));
         }

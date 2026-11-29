@@ -990,14 +990,15 @@ public final class SnowLeeGameTests {
     public static void sharedShaderConstantsMatchJavaDefinitions(GameTestHelper helper) {
         Map<String, Double> flakesGlsl = parseShaderConstants(helper, "snow_flakes.glsl");
         Map<String, Double> updateFsh = parseShaderConstants(helper, "snow_flake_update.fsh");
+        Map<String, Double> lookFsh = parseShaderConstants(helper, "snow_flake_look.fsh");
         Map<String, Double> drawGlsl = parseShaderConstants(helper, "snow_flakes_draw.glsl");
         Map<String, Double> leeGlsl = parseShaderConstants(helper, "snow_lee.glsl");
         Map<String, Double> leeBuildFsh = parseShaderConstants(helper, "snow_lee_build.fsh");
         Map<String, Double> smoothBuildFsh = parseShaderConstants(helper, "snow_smooth_build.fsh");
         Map<String, Double> cavityBuildFsh = parseShaderConstants(helper, "fog_cavity_build.fsh");
         Map<String, Double> snowWalkGlsl = parseShaderConstants(helper, "snow_walk.glsl");
-        if (flakesGlsl == null || updateFsh == null || drawGlsl == null || leeGlsl == null || leeBuildFsh == null
-                || smoothBuildFsh == null || cavityBuildFsh == null || snowWalkGlsl == null) {
+        if (flakesGlsl == null || updateFsh == null || lookFsh == null || drawGlsl == null || leeGlsl == null
+                || leeBuildFsh == null || smoothBuildFsh == null || cavityBuildFsh == null || snowWalkGlsl == null) {
             return;
         }
 
@@ -1041,7 +1042,54 @@ public final class SnowLeeGameTests {
         checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_LARGEST_SIZE_SHARE",
                 SnowFlakes.LARGEST_SIZE_SHARE, 0.0);
         checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_SIZE_SKEW", SnowFlakes.SIZE_SKEW, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_CATEGORY_COUNT",
+                SnowFlakes.CATEGORY_COUNT, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_SHAPES_PER_CATEGORY",
+                SnowFlakes.SHAPES_PER_CATEGORY, 0.0);
         checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_SHAPE_COUNT", SnowFlakes.SHAPE_COUNT, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_DRAW_SHAPE_STRIDE",
+                SnowFlakes.DRAW_SHAPE_STRIDE, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_MAX_STEP_BLOCKS",
+                SnowFlakes.MAX_STEP_BLOCKS, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_MINIMUM_CENTER_STEP_BLOCKS",
+                SnowFlakes.MINIMUM_CENTER_STEP_BLOCKS, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_INFLOW_TURBULENCE_FACTOR",
+                SnowFlakes.INFLOW_TURBULENCE_FACTOR, 1.0e-6);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_TURB_PRIMARY_TILE",
+                SnowTurbulence.PRIMARY_TILE_BLOCKS, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_TURB_SECONDARY_TILE",
+                SnowTurbulence.SECONDARY_TILE_BLOCKS, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_TURB_PRIMARY_WEIGHT",
+                SnowTurbulence.PRIMARY_WEIGHT, 1.0e-6);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_TURB_SECONDARY_WEIGHT",
+                SnowTurbulence.SECONDARY_WEIGHT, 1.0e-6);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_CAPACITY", SnowFlakes.CAPACITY, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_CATEGORY_FRAGMENT",
+                SnowFlakes.CATEGORY_FRAGMENT, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_BLOWING_CATEGORY_OFFSET",
+                SnowFlakes.BLOWING_CATEGORY_OFFSET, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_BLOWING_ENTRY_HEIGHT_MULTIPLES",
+                SnowFlakes.BLOWING_ENTRY_HEIGHT_MULTIPLES, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_BLOWING_LAYER_TOP_MULTIPLES",
+                SnowFlakes.BLOWING_LAYER_TOP_MULTIPLES, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_BLOWING_GROUND_FLUX_HEIGHT_MULTIPLES",
+                SnowFlakes.BLOWING_GROUND_FLUX_HEIGHT_MULTIPLES, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_BLOWING_TURBULENCE_HORIZONTAL_REPEAT",
+                SnowFlakes.BLOWING_TURBULENCE_HORIZONTAL_REPEAT, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_BLOWING_TURBULENCE_VERTICAL_ASPECT_PER_SCALE",
+                SnowFlakes.BLOWING_TURBULENCE_VERTICAL_ASPECT_PER_SCALE, 1.0e-6);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_BLOWING_TURBULENCE_MIN_VERTICAL_ASPECT",
+                SnowFlakes.BLOWING_TURBULENCE_MIN_VERTICAL_ASPECT, 1.0e-6);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_BLOWING_TURBULENCE_MAX_VERTICAL_ASPECT",
+                SnowFlakes.BLOWING_TURBULENCE_MAX_VERTICAL_ASPECT, 1.0e-6);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_BLOWING_GRAIN_GROUND_CLEARANCE",
+                SnowFlakes.BLOWING_GRAIN_GROUND_CLEARANCE, 1.0e-6);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_BLOWING_GROUND_FADE_HEIGHT",
+                SnowFlakes.BLOWING_GROUND_FADE_HEIGHT, 1.0e-6);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_BLOWING_GRAIN_MINIMUM_SIZE",
+                SnowFlakes.BLOWING_GRAIN_MINIMUM_SIZE, 1.0e-6);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_BLOWING_GRAIN_MINIMUM_DIAMETER",
+                SnowFlakes.BLOWING_GRAIN_MINIMUM_DIAMETER, 1.0e-6);
         checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_SHORTEST_FLUTTER_PERIOD",
                 SnowFlakes.SHORTEST_FLUTTER_PERIOD, 0.0);
         checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_LONGEST_FLUTTER_PERIOD",
@@ -1089,9 +1137,13 @@ public final class SnowLeeGameTests {
                 SnowFlakes.MOST_SUBSTEPS, 0.0);
         checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_HIT_REFINEMENTS",
                 SnowFlakes.HIT_REFINEMENTS, 0.0);
-        checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_COUNT_FADE",
+        checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_REENTRY_RIS_CANDIDATES",
+                SnowLee.REENTRY_RIS_CANDIDATES, 0.0);
+
+        // snow_flake_look.fsh:
+        checkShaderConstant(helper, "snow_flake_look.fsh", lookFsh, "SNOW_COUNT_FADE",
                 SnowFlakes.COUNT_FADE_FLAKES, 0.0);
-        checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_SHAPE_REACH", SnowFlakes.SHAPE_REACH,
+        checkShaderConstant(helper, "snow_flake_look.fsh", lookFsh, "SNOW_SHAPE_REACH", SnowFlakes.SHAPE_REACH,
                 1.0e-6);
 
         // snow_flakes_draw.glsl:
@@ -1770,17 +1822,27 @@ public final class SnowLeeGameTests {
     @GameTest(template = "phase0a_empty", timeoutTicks = 120)
     public static void snowfallDrawPrecomputeSplit(GameTestHelper helper) {
         String updateSource = readShaderSource(helper, "snow_flake_update.fsh");
+        String lookSource = readShaderSource(helper, "snow_flake_look.fsh");
         String compactSource = readShaderSource(helper, "snow_flakes_compact.glsl");
         String drawSource = readShaderSource(helper, "snow_flakes_draw.glsl");
-        if (updateSource == null || compactSource == null || drawSource == null) {
+        if (updateSource == null || lookSource == null || compactSource == null || drawSource == null) {
             return;
         }
-        String[] requiredOutputs = {"out vec4 nextState;", "out vec4 nextSplat;", "out vec4 flakeDrawColor;",
-                "out vec4 flakeDrawPos;", "out vec4 flakeDrawStreak;", "out vec4 splatDrawColor;"};
-        for (String output : requiredOutputs) {
+        String[] requiredMotionOutputs = {"out vec4 nextState;", "out vec4 nextSplat;", "out vec4 nextVelocity;"};
+        for (String output : requiredMotionOutputs) {
             helper.assertTrue(updateSource.contains(output),
                     "snow_flake_update.fsh is missing output declaration: " + output);
         }
+        String[] requiredLookOutputs = {"out vec4 flakeDrawColor;", "out vec4 flakeDrawPos;",
+                "out vec4 flakeDrawStreak;", "out vec4 splatDrawColor;"};
+        for (String output : requiredLookOutputs) {
+            helper.assertTrue(lookSource.contains(output),
+                    "snow_flake_look.fsh is missing output declaration: " + output);
+        }
+        helper.assertTrue(lookSource.contains("uniform sampler2D flakeVelocity;"),
+                "snow_flake_look.fsh is missing flakeVelocity sampler");
+        helper.assertTrue(!lookSource.contains("snowLeeVerticalVelocityAt"),
+                "snow_flake_look.fsh should read stored velocity instead of recomputing lee vertical velocity");
         helper.assertTrue(SnowFlakes.STATE_WIDTH % SnowFlakes.COMPACT_GROUP_SIZE == 0,
                 "SnowFlakes.COMPACT_GROUP_SIZE must divide STATE_WIDTH evenly");
         Map<String, Double> compactGlsl = parseShaderConstants(helper, "snow_flakes_compact.glsl");

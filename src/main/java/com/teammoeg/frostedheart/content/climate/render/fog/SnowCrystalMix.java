@@ -36,6 +36,11 @@ import com.teammoeg.frostedheart.content.climate.render.fog.FlakeShapeSet.ShapeC
 public final class SnowCrystalMix {
     public static final int TYPE_COUNT = ShapeCategory.values().length;
     /**
+     * Standard gravitational acceleration in meters per second squared used to derive a crystal's aerodynamic response
+     * time tau = V / g from its terminal fall speed.
+     */
+    public static final double GRAVITY = 9.81;
+    /**
      * The temperature in degrees Celsius of the game whose calm mix the flake settings stand for.
      */
     public static final double REFERENCE_GAME_CELSIUS = -30.0;
@@ -167,6 +172,91 @@ public final class SnowCrystalMix {
      */
     public static double fallShare(double[] weights) {
         return meanFallMetersPerSecond(weights) / REFERENCE_FALL_METERS_PER_SECOND;
+    }
+
+    /**
+     * Typical size in millimeters of one crystal category by ShapeCategory ordinal.
+     */
+    public static double typeSizeMillimeters(int category) {
+        return SIZE_MILLIMETERS[clampCategory(category)];
+    }
+
+    /**
+     * Typical terminal fall speed in meters per second of one crystal category by ShapeCategory ordinal.
+     */
+    public static double typeFallMetersPerSecond(int category) {
+        return FALL_METERS_PER_SECOND[clampCategory(category)];
+    }
+
+    /**
+     * Weighted typical size in millimeters of the calm reference mix at REFERENCE_GAME_CELSIUS.
+     */
+    public static double referenceSizeMillimeters() {
+        return REFERENCE_SIZE_MILLIMETERS;
+    }
+
+    /**
+     * Weighted terminal fall speed in meters per second of the calm reference mix at REFERENCE_GAME_CELSIUS.
+     */
+    public static double referenceFallMetersPerSecond() {
+        return REFERENCE_FALL_METERS_PER_SECOND;
+    }
+
+    /**
+     * Drawn width multiplier sqrt(typeSize / referenceSize) for a single flake of the given crystal category. Because
+     * drawn area scales with the square of this factor, its expectation over any crystal weight mix equals
+     * sizeShare(weights) squared.
+     */
+    public static double typeSizeShare(int category) {
+        return Math.sqrt(SIZE_MILLIMETERS[clampCategory(category)] / REFERENCE_SIZE_MILLIMETERS);
+    }
+
+    /**
+     * Fall speed multiplier typeFall / referenceFall for a single flake of the given crystal category. Its expectation
+     * over any crystal weight mix equals fallShare(weights).
+     */
+    public static double typeFallShare(int category) {
+        return FALL_METERS_PER_SECOND[clampCategory(category)] / REFERENCE_FALL_METERS_PER_SECOND;
+    }
+
+    /**
+     * Aerodynamic velocity response time tau = V / g in seconds for a single flake of the given crystal category at
+     * snowInertia = 1.
+     */
+    public static double typeResponseSeconds(int category) {
+        return FALL_METERS_PER_SECOND[clampCategory(category)] / GRAVITY;
+    }
+
+    /**
+     * Picks a crystal category ordinal from a uniform hash unit in [0, 1) and TYPE_COUNT weights summing to 1, falling
+     * back to the last category with positive weight so floating-point rounding near 1 never picks a zero-weight type.
+     * Matches snowChooseCategory in snow_flakes.glsl.
+     */
+    public static int chooseCategory(double unit, double[] weights) {
+        double clampedUnit = Double.isFinite(unit) ? Math.max(0.0, unit) : 0.0;
+        double cumulative = 0.0;
+        int lastPositive = 0;
+        for (int category = 0; category < TYPE_COUNT; category++) {
+            double weight = weights[category];
+            if (weight > 0.0) {
+                lastPositive = category;
+                cumulative += weight;
+                if (clampedUnit < cumulative) {
+                    return category;
+                }
+            }
+        }
+        return lastPositive;
+    }
+
+    private static int clampCategory(int category) {
+        if (category <= 0) {
+            return 0;
+        }
+        if (category >= TYPE_COUNT) {
+            return TYPE_COUNT - 1;
+        }
+        return category;
     }
 
     /**

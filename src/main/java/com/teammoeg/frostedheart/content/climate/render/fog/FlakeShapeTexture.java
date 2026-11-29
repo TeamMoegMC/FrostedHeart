@@ -49,7 +49,7 @@ final class FlakeShapeTexture {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final FloatBuffer tileScales = BufferUtils.createFloatBuffer(SnowFlakes.SHAPE_COUNT);
     @Nullable
-    private static CompletableFuture<FlakeShapeSet> generation;
+    private static CompletableFuture<BakedShapes> generation;
     private static int texture;
     private static float maxTileScale;
     private static boolean failed;
@@ -66,16 +66,15 @@ final class FlakeShapeTexture {
             return;
         }
         if (generation == null) {
-            generation = CompletableFuture.supplyAsync(
-                    () -> FlakeShapeGenerator.generate(FlakeShapeGenerator.DEFAULT_SEED), Util.backgroundExecutor());
+            generation = CompletableFuture.supplyAsync(FlakeShapeTexture::bakeAsync, Util.backgroundExecutor());
             return;
         }
         if (!generation.isDone()) {
             return;
         }
-        FlakeShapeSet shapes;
+        BakedShapes baked;
         try {
-            shapes = generation.join();
+            baked = generation.join();
         } catch (RuntimeException exception) {
             failed = true;
             LOGGER.error("The snowflake shapes cannot be generated, so the flakes draw as round dots.", exception);
@@ -83,6 +82,7 @@ final class FlakeShapeTexture {
         } finally {
             generation = null;
         }
+        FlakeShapeSet shapes = baked.shapes;
         if (shapes.count() != SnowFlakes.SHAPE_COUNT || shapes.size() != SnowFlakes.SHAPE_SIZE) {
             failed = true;
             LOGGER.error("The snowflake shapes came out as {} tiles of {} pixels instead of {} of {}, so the flakes "
@@ -90,7 +90,14 @@ final class FlakeShapeTexture {
                     SnowFlakes.SHAPE_SIZE);
             return;
         }
-        upload(shapes);
+        upload(shapes, baked.pixels);
+    }
+
+    private static BakedShapes bakeAsync() {
+        FlakeShapeSet shapes = FlakeShapeGenerator.generate(FlakeShapeGenerator.DEFAULT_SEED);
+        ByteBuffer pixels = BufferUtils.createByteBuffer(shapes.data().length);
+        pixels.put(shapes.data()).flip();
+        return new BakedShapes(shapes, pixels);
     }
 
     /**
@@ -128,11 +135,10 @@ final class FlakeShapeTexture {
         return SnowFlakes.SHAPE_COUNT + " flake shapes";
     }
 
-    private static void upload(FlakeShapeSet shapes) {
+    private static void upload(FlakeShapeSet shapes, ByteBuffer pixels) {
         int size = shapes.size();
         int count = shapes.count();
-        ByteBuffer pixels = BufferUtils.createByteBuffer(shapes.data().length);
-        pixels.put(shapes.data()).flip();
+        pixels.rewind();
         int previousTexture = GL11.glGetInteger(GL30.GL_TEXTURE_BINDING_2D_ARRAY);
         int created = GL11.glGenTextures();
         try {
@@ -169,5 +175,15 @@ final class FlakeShapeTexture {
             }
         }
         maxTileScale = largest;
+    }
+
+    private static final class BakedShapes {
+        private final FlakeShapeSet shapes;
+        private final ByteBuffer pixels;
+
+        private BakedShapes(FlakeShapeSet shapes, ByteBuffer pixels) {
+            this.shapes = shapes;
+            this.pixels = pixels;
+        }
     }
 }

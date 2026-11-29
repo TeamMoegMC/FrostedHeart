@@ -443,6 +443,21 @@ public final class FogStructure {
     }
 
     /**
+     * Keeps the texture along with precomputed means for the given coverage and erosion so the render thread does not
+     * scan all texels synchronously after an asynchronous texture build finishes.
+     */
+    public void setTextureWithCachedMeans(byte[] texels, double coverage, double erosion, double meanWithoutErosion,
+            double meanWithErosion) {
+        this.texels = texels;
+        this.meansTexels = texels;
+        this.meansCoverage = clampCoverage(coverage);
+        this.meansErosion = clampErosion(erosion);
+        this.meanWithoutErosion = meanWithoutErosion;
+        this.meanWithErosion = meanWithErosion;
+        this.hasMeans = texels != null;
+    }
+
+    /**
      * Sets the density of the structures, and computes its means from the texture when they changed.
      * @param share the share of the fog that sits in the structures, clamped to 0 to 1, where NaN counts as 0
      * @param coverage the share of space that the structures fill

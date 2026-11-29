@@ -83,10 +83,18 @@ public final class FlakeShapeGameTests {
             helper.assertTrue(farthest <= SnowFlakes.SHAPE_REACH * halfSide, "shape " + shape + " reaches "
                     + farthest + " pixels from the middle of its tile, past the reach of its quad");
         }
-        int[] expectedCounts = {14, 6, 6, 2, 2, 2};
+        int[] expectedCounts = {FlakeShapeGenerator.SHAPES_PER_CATEGORY, FlakeShapeGenerator.SHAPES_PER_CATEGORY,
+                FlakeShapeGenerator.SHAPES_PER_CATEGORY, FlakeShapeGenerator.SHAPES_PER_CATEGORY,
+                FlakeShapeGenerator.SHAPES_PER_CATEGORY, FlakeShapeGenerator.SHAPES_PER_CATEGORY};
         helper.assertTrue(Arrays.equals(categoryCounts, expectedCounts), "the shapes are "
                 + Arrays.toString(categoryCounts) + " of " + Arrays.toString(ShapeCategory.values()) + " instead of "
                 + Arrays.toString(expectedCounts));
+        ShapeCategory[] allCategories = ShapeCategory.values();
+        for (int shape = 0; shape < shapes.count(); shape++) {
+            ShapeCategory expectedCategory = allCategories[shape / FlakeShapeGenerator.SHAPES_PER_CATEGORY];
+            helper.assertTrue(shapes.category(shape) == expectedCategory, "shape " + shape + " has category "
+                    + shapes.category(shape) + " instead of contiguous category " + expectedCategory);
+        }
 
         FlakeShapeSet again = FlakeShapeGenerator.generate(FlakeShapeGenerator.DEFAULT_SEED);
         helper.assertTrue(Arrays.equals(shapes.data(), again.data()), "the same seed gave other shapes");

@@ -48,6 +48,7 @@ import me.jellysquid.mods.sodium.client.render.chunk.data.SectionRenderDataUnsaf
 import me.jellysquid.mods.sodium.client.render.chunk.lists.ChunkRenderList;
 import me.jellysquid.mods.sodium.client.render.chunk.lists.SortedRenderLists;
 import me.jellysquid.mods.sodium.client.render.chunk.terrain.DefaultTerrainRenderPasses;
+import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -85,6 +86,7 @@ import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Draws the fog of snow and blizzards over the frame after the translucent terrain and the tripwire layer and before
@@ -243,6 +245,11 @@ public final class WeatherFogRenderer {
     private static int shareTableTexture;
     private static int structureTexture;
     private static boolean structureTextureBuilt;
+    private static boolean structureTextureFailed;
+    @Nullable
+    private static CompletableFuture<BuiltStructure> structureGeneration;
+    private static int shaderWarmupStep;
+    private static final int SHADER_WARMUP_STEPS = 14;
     private static int selfTestTexture;
     private static int selfTestFramebuffer;
     /**
@@ -266,11 +273,10 @@ public final class WeatherFogRenderer {
      */
     private static final FogStructure structure = new FogStructure();
     /**
-     * The structure texture's bytes, which are built once, and the buffer that uploads them.
+     * The packed direct upload buffer for the structure texture until uploaded to OpenGL.
      */
-    private static final byte[] structureTexels =
-            new byte[FogStructure.SIZE * FogStructure.SIZE * FogStructure.SIZE * FogStructure.CHANNELS];
-    private static final ByteBuffer structureBuffer = BufferUtils.createByteBuffer(structureTexels.length);
+    @Nullable
+    private static ByteBuffer structureBuffer;
     /**
      * The share volume of the frame, which holds the share of every cell of the region cube, its framebuffer, and
      * whether making it failed, after which the walk takes the direct share of each cell for the rest of the session.
@@ -527,6 +533,11 @@ public final class WeatherFogRenderer {
             if (level == null || frameCamera == null || !isActive(level) || !CalculatedSkyRenderer.isDrawnThisFrame()) {
                 return;
             }
+            prepareStructureTexels();
+            if (structureTexture == 0 && structureTextureBuilt) {
+                updateStructureTexture();
+            }
+            warmupWeatherShaders();
             if (!prepareFrame(level, poseStack, projectionMatrix, frameCamera, framePartialTick, mainTarget)) {
                 translucentPassHandledFrame = SkyFrame.frameNumber();
                 return;
@@ -641,6 +652,11 @@ public final class WeatherFogRenderer {
             if (level == null || !isActive(level) || !CalculatedSkyRenderer.isDrawnThisFrame()) {
                 return;
             }
+            prepareStructureTexels();
+            if (structureTexture == 0 && structureTextureBuilt) {
+                updateStructureTexture();
+            }
+            warmupWeatherShaders();
             RenderTarget mainTarget = Minecraft.getInstance().getMainRenderTarget();
             if (!prepareFrame(level, event.getPoseStack(), event.getProjectionMatrix(), event.getCamera(),
                     event.getPartialTick(), mainTarget)) {
@@ -1115,7 +1131,7 @@ public final class WeatherFogRenderer {
      * from them.
      */
     private static void updateStructure(double eyeX, double eyeY, double eyeZ) {
-        buildStructureTexels();
+        prepareStructureTexels();
         structure.follow(eyeX, eyeY, eyeZ, wind.displacementX(), wind.displacementZ(), wind.direction(),
                 settingValue(SkySetting.FOG_STRUCTURE_SIZE), settingValue(SkySetting.FOG_STRUCTURE_STRETCH));
         updateStructureDensity();
@@ -1123,26 +1139,151 @@ public final class WeatherFogRenderer {
 
     /**
      * Sets the density of the structures from this frame's weather and the settings, which the walk and the bound of
-     * vanilla's fog both read. The bytes of their texture are built first, since the means of the density are computed
-     * from them.
+     * vanilla's fog both read. While the asynchronous texture build is still running, FogStructure stays off cleanly.
      */
     private static void updateStructureDensity() {
-        buildStructureTexels();
+        prepareStructureTexels();
         structure.setDensity(weather().structureShare(), settingValue(SkySetting.FOG_STRUCTURE_COVERAGE),
                 settingValue(SkySetting.FOG_STRUCTURE_EROSION), settingValue(SkySetting.FOG_STRUCTURE_RANGE));
     }
 
     /**
-     * Builds the bytes of the structure texture of FogStructure.SEED once and gives them to the structures. It runs
-     * before every setDensity, so that the means of the density are never computed from an empty texture.
+     * Starts building FogStructure.SEED's 64^3 texels, initial density means, and direct upload buffer asynchronously
+     * on Util.backgroundExecutor(), and installs them once ready without stalling the render thread.
      */
-    private static void buildStructureTexels() {
-        if (structureTextureBuilt) {
+    private static void prepareStructureTexels() {
+        if (structureTextureBuilt || structureTextureFailed) {
             return;
         }
-        FogStructure.build(FogStructure.SEED, structureTexels);
-        structure.setTexture(structureTexels);
+        if (structureGeneration == null) {
+            double coverage = settingValue(SkySetting.FOG_STRUCTURE_COVERAGE);
+            double erosion = settingValue(SkySetting.FOG_STRUCTURE_EROSION);
+            structureGeneration = CompletableFuture.supplyAsync(() -> buildStructureAsync(coverage, erosion),
+                    Util.backgroundExecutor());
+            return;
+        }
+        if (!structureGeneration.isDone()) {
+            return;
+        }
+        BuiltStructure built;
+        try {
+            built = structureGeneration.join();
+        } catch (RuntimeException exception) {
+            structureTextureFailed = true;
+            LOGGER.error("The fog structure texture could not be built, so fog structures stay off.", exception);
+            return;
+        } finally {
+            structureGeneration = null;
+        }
+        structureBuffer = built.uploadBuffer;
+        structure.setTextureWithCachedMeans(built.texels, built.coverage, built.erosion, built.meanWithoutErosion,
+                built.meanWithErosion);
         structureTextureBuilt = true;
+    }
+
+    private static BuiltStructure buildStructureAsync(double coverage, double erosion) {
+        byte[] texels = new byte[FogStructure.SIZE * FogStructure.SIZE * FogStructure.SIZE * FogStructure.CHANNELS];
+        FogStructure.build(FogStructure.SEED, texels);
+        double meanWithout = FogStructure.meanShape(texels, coverage, 0.0);
+        double meanWith = FogStructure.meanShape(texels, coverage, erosion);
+        ByteBuffer buffer = BufferUtils.createByteBuffer(texels.length);
+        buffer.put(texels).flip();
+        return new BuiltStructure(texels, buffer, coverage, erosion, meanWithout, meanWith);
+    }
+
+    /**
+     * Compiles and links one weather or snowfall shader program per frame while the weather renderer is active so
+     * entering snow or a blizzard does not stall the render thread linking all programs on a single frame.
+     */
+    private static void warmupWeatherShaders() {
+        if (shaderWarmupStep >= SHADER_WARMUP_STEPS) {
+            return;
+        }
+        int step = shaderWarmupStep++;
+        int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        try {
+            switch (step) {
+                case 0:
+                    sharePass.use();
+                    break;
+                case 1:
+                    injectPass.use();
+                    break;
+                case 2:
+                    integratePass.use();
+                    break;
+                case 3:
+                    compositePass.use();
+                    break;
+                case 4:
+                    translucentCompositePass.use();
+                    break;
+                case 5:
+                    translucentTarget.warmupProgram();
+                    break;
+                case 6:
+                    LampFogPass.warmupProgram();
+                    break;
+                case 7:
+                    FogCavityMap.warmupProgram();
+                    break;
+                case 8:
+                    if (SkySetting.SNOW_ENABLED.isOn()) {
+                        SnowLeeMap.warmupSmoothProgram();
+                    }
+                    break;
+                case 9:
+                    if (SkySetting.SNOW_ENABLED.isOn()) {
+                        SnowLeeMap.warmupLeeProgram();
+                    }
+                    break;
+                case 10:
+                    if (SkySetting.SNOW_ENABLED.isOn()) {
+                        SnowfallRenderer.warmupMotionProgram();
+                    }
+                    break;
+                case 11:
+                    if (SkySetting.SNOW_ENABLED.isOn()) {
+                        SnowfallRenderer.warmupLookProgram();
+                    }
+                    break;
+                case 12:
+                    if (SkySetting.SNOW_ENABLED.isOn()) {
+                        SnowfallRenderer.warmupCompactProgram();
+                    }
+                    break;
+                case 13:
+                    if (SkySetting.SNOW_ENABLED.isOn()) {
+                        SnowfallRenderer.warmupDrawProgram();
+                    }
+                    break;
+                default:
+                    break;
+            }
+        } catch (RuntimeException exception) {
+            LOGGER.warn("Weather shader warmup step {} failed and will retry on first use.", step, exception);
+        } finally {
+            GL20.glUseProgram(previousProgram);
+        }
+    }
+
+    private static final class BuiltStructure {
+        private final byte[] texels;
+        private final ByteBuffer uploadBuffer;
+        private final double coverage;
+        private final double erosion;
+        private final double meanWithoutErosion;
+        private final double meanWithErosion;
+
+        private BuiltStructure(byte[] texels, ByteBuffer uploadBuffer, double coverage, double erosion,
+                double meanWithoutErosion, double meanWithErosion) {
+            this.texels = texels;
+            this.uploadBuffer = uploadBuffer;
+            this.coverage = coverage;
+            this.erosion = erosion;
+            this.meanWithoutErosion = meanWithoutErosion;
+            this.meanWithErosion = meanWithErosion;
+        }
     }
 
     /**
@@ -1901,17 +2042,18 @@ public final class WeatherFogRenderer {
     }
 
     /**
-     * Uploads the bytes of the structure texture of FogStructure.SEED into a 3D texture with two channels, making it
-     * once on first use. The texture bound before stays bound.
+     * Uploads the bytes of the structure texture of FogStructure.SEED into a 3D texture with two channels once the
+     * background build has finished. The texture bound before stays bound.
      */
     private static void updateStructureTexture() {
         if (structureTexture != 0) {
             return;
         }
-        buildStructureTexels();
-        structureBuffer.clear();
-        structureBuffer.put(structureTexels);
-        structureBuffer.flip();
+        prepareStructureTexels();
+        if (!structureTextureBuilt || structureBuffer == null) {
+            return;
+        }
+        structureBuffer.rewind();
         int target = GL11.glGenTextures();
         int previousTexture = GL11.glGetInteger(GL12.GL_TEXTURE_BINDING_3D);
         try {
@@ -1933,6 +2075,7 @@ public final class WeatherFogRenderer {
             GL11.glBindTexture(GL12.GL_TEXTURE_3D, previousTexture);
         }
         structureTexture = target;
+        structureBuffer = null;
     }
 
     /**
@@ -2148,6 +2291,20 @@ public final class WeatherFogRenderer {
      */
     public static double fogDayTopY() {
         return frameFogDayTopY;
+    }
+
+    /**
+     * The blowing snow layer extinction per block right at the ground surface of the frame the fog was last drawn in.
+     */
+    static double blowingExtinction() {
+        return frameBlowingExtinction;
+    }
+
+    /**
+     * The exponential scale height in blocks of the blowing snow layer of the frame the fog was last drawn in.
+     */
+    static double blowingHeightScale() {
+        return frameBlowingHeightScale;
     }
 
     /**
@@ -2598,6 +2755,11 @@ public final class WeatherFogRenderer {
         if (!field.isDrained()) {
             lines.add("The self test waits for the solver of the snow field, since the bytes on the CPU and the bytes "
                     + "in its texture may differ until it is drained");
+            return;
+        }
+        prepareStructureTexels();
+        if (!structureTextureBuilt && !structureTextureFailed) {
+            lines.add("The self test waits for the fog structure texture to finish building");
             return;
         }
         RenderTarget mainTarget = Minecraft.getInstance().getMainRenderTarget();
@@ -3363,7 +3525,9 @@ public final class WeatherFogRenderer {
             GL20.glUniform1f(regionHalfWidthUniform, (float) frameHalfWidth);
             GL20.glUniform1f(fieldFadeUniform, (float) frameFieldFade);
             GL20.glUniform1i(partMaskUniform, partMask);
-            GL20.glUniform1f(structureShareUniform, structure.isOn() ? (float) structure.share() : 0.0F);
+            boolean structureReady = structureTexture != 0 && structureTextureBuilt;
+            GL20.glUniform1f(structureShareUniform,
+                    structureReady && structure.isOn() ? (float) structure.share() : 0.0F);
             GL20.glUniform1f(structureCoverageUniform, (float) structure.coverage());
             GL20.glUniform1f(structureErosionUniform, (float) structure.erosion());
             GL20.glUniform1f(structureRangeUniform, (float) structure.range());
@@ -3387,10 +3551,11 @@ public final class WeatherFogRenderer {
             GL20.glUniform1f(blowingExtinctionUniform, blowingActive ? (float) frameBlowingExtinction : 0.0F);
             GL20.glUniform1f(blowingHeightScaleUniform, (float) frameBlowingHeightScale);
             GL20.glUniform1f(blowingStructureShareUniform,
-                    blowingActive && structure.range() > 0.0 ? (float) frameBlowingStructureShare : 0.0F);
+                    blowingActive && structureReady && structure.range() > 0.0
+                            ? (float) frameBlowingStructureShare : 0.0F);
             GL20.glUniform1f(fogDayExtinctionUniform, (float) frameFogDayExtinction);
             GL20.glUniform1f(fogDayRelativeTopYUniform, (float) (frameFogDayTopY - eyeBlockY));
-            GL20.glUniform1f(fogDayCoverageShareUniform, (float) frameFogDayCoverageShare);
+            GL20.glUniform1f(fogDayCoverageShareUniform, structureReady ? (float) frameFogDayCoverageShare : 0.0F);
             setOwnUniforms(mainTarget);
         }
 

@@ -146,6 +146,11 @@ public final class SnowLee {
      * Steepest rise of the braking ceiling along the wind, in blocks per block, that sinks braked flakes.
      */
     public static final double CAVITY_SLOPE_LIMIT = 1.0;
+    /**
+     * Candidate count for resampled importance sampling on the six box faces when turbulence is active so flakes enter
+     * proportionally to local inward velocity max(0, v_rel . n_in) without bouncing off outward spots.
+     */
+    public static final int REENTRY_RIS_CANDIDATES = 8;
 
     private static final int CHUNK_WIDTH = 16;
     private static final int[] PASS_STRIDES = {1, 2, 4, 8, 16, 32, 64, 128};
@@ -156,6 +161,15 @@ public final class SnowLee {
      */
     public interface HeightLookup {
         short heightAt(int x, int z);
+    }
+
+    /**
+     * Evaluates the flake's relative displacement step (targetVelocity * dt - cameraStep) at a box-relative offset for
+     * turbulent six-face re-entry in GameTests without allocating.
+     */
+    @FunctionalInterface
+    public interface RelativeStepLookup {
+        void relativeStepAt(double offsetX, double offsetY, double offsetZ, double[] stepOut);
     }
 
     private SnowLee() {
@@ -507,11 +521,25 @@ public final class SnowLee {
      * Places a flake that just left the camera's periodic box onto one of the box's inflow faces weighted by the
      * height-profiled horizontal side-face flux (full wind above centerBrakeHeight, easing smoothly down to
      * CAVITY_WIND_FLOOR over brakeLength blocks below it) and the top/bottom vertical fluxes, placing side-face entries
-     * by height in proportion to that local flux. Matches snowReenterBoxOffset in snow_flake_update.fsh.
+     * by height in proportion to that local flux. Matches snowReenterBoxOffset in snow_flake_update.fsh with zero
+     * turbulence.
      */
     public static void reenterBoxOffset(int flake, int frameCounter, double windStepX, double cameraStepX,
             double relStepTopY, double relStepBottomY, double windStepZ, double cameraStepZ, double cameraWorldY,
             double centerBrakeHeight, double brakeLength, double boxSide, double[] offsetOut) {
+        reenterBoxOffset(flake, frameCounter, windStepX, cameraStepX, relStepTopY, relStepBottomY, windStepZ,
+                cameraStepZ, cameraWorldY, centerBrakeHeight, brakeLength, 0.0, boxSide, offsetOut);
+    }
+
+    /**
+     * Places a flake that just left the camera's periodic box onto one of the six box faces weighted by expected local
+     * inflow (combining mean drift, camera motion, height-profiled cavity braking, and turbulent RMS step). With
+     * turbulenceStep equal to 0, reduces identically to the non-turbulent four-inflow-face rule. Matches
+     * snowReenterBoxOffset in snow_flake_update.fsh.
+     */
+    public static void reenterBoxOffset(int flake, int frameCounter, double windStepX, double cameraStepX,
+            double relStepTopY, double relStepBottomY, double windStepZ, double cameraStepZ, double cameraWorldY,
+            double centerBrakeHeight, double brakeLength, double turbulenceStep, double boxSide, double[] offsetOut) {
         int reseed = SnowFlakes.hash(flake ^ (frameCounter * 0x9e3779b9));
         double pickUnit = ((SnowFlakes.hash(reseed + 1) >>> 8) + 0.5) * UNIT_SCALE;
         double depthUnit = ((SnowFlakes.hash(reseed + 2) >>> 8) + 0.5) * UNIT_SCALE;
@@ -521,62 +549,456 @@ public final class SnowLee {
         double yMin = cameraWorldY - halfSide;
         double yMax = cameraWorldY + halfSide;
         double safeBrakeLength = Double.isFinite(brakeLength) && brakeLength > 0.0 ? brakeLength : 0.0;
+        double safeTurb = Double.isFinite(turbulenceStep) && turbulenceStep > 0.0 ? turbulenceStep : 0.0;
         boolean profiled = centerBrakeHeight > NO_HEIGHT_THRESHOLD && centerBrakeHeight > yMin;
-        double fluxX = profiled
-                ? sideFluxArea(yMin, yMax, windStepX, cameraStepX, centerBrakeHeight, safeBrakeLength) / boxSide
-                : Math.abs(windStepX - cameraStepX);
-        double fluxTop = Math.max(0.0, -relStepTopY);
-        double fluxBottom = Math.max(0.0, relStepBottomY);
-        double fluxZ = profiled
-                ? sideFluxArea(yMin, yMax, windStepZ, cameraStepZ, centerBrakeHeight, safeBrakeLength) / boxSide
-                : Math.abs(windStepZ - cameraStepZ);
-        double totalFlux = fluxX + fluxTop + fluxBottom + fluxZ;
-        if (!(totalFlux > 1.0e-6) || Math.max(Math.max(fluxX, fluxZ), Math.max(fluxTop, fluxBottom)) >= boxSide) {
+
+        if (!(safeTurb > 0.0)) {
+            double fluxX = profiled
+                    ? sideFluxArea(yMin, yMax, windStepX, cameraStepX, centerBrakeHeight, safeBrakeLength) / boxSide
+                    : Math.abs(windStepX - cameraStepX);
+            double fluxTop = Math.max(0.0, -relStepTopY);
+            double fluxBottom = Math.max(0.0, relStepBottomY);
+            double fluxZ = profiled
+                    ? sideFluxArea(yMin, yMax, windStepZ, cameraStepZ, centerBrakeHeight, safeBrakeLength) / boxSide
+                    : Math.abs(windStepZ - cameraStepZ);
+            double totalFlux = fluxX + fluxTop + fluxBottom + fluxZ;
+            if (!(totalFlux > 1.0e-6) || Math.max(Math.max(fluxX, fluxZ), Math.max(fluxTop, fluxBottom)) >= boxSide) {
+                offsetOut[0] = (depthUnit - 0.5) * boxSide;
+                offsetOut[1] = (firstUnit - 0.5) * boxSide;
+                offsetOut[2] = (secondUnit - 0.5) * boxSide;
+                return;
+            }
+            double pick = pickUnit * totalFlux;
+            if (pick < fluxX) {
+                if (!profiled) {
+                    double relStepX = windStepX - cameraStepX;
+                    offsetOut[0] = (relStepX > 0.0 ? -1.0 : 1.0) * (halfSide - depthUnit * fluxX);
+                    offsetOut[1] = (firstUnit - 0.5) * boxSide;
+                } else {
+                    double worldY = sampleSideHeight(yMin, yMax, windStepX, cameraStepX, centerBrakeHeight,
+                            safeBrakeLength, firstUnit);
+                    double localStep = windStepX * brakeWindScaleAt(worldY, centerBrakeHeight, safeBrakeLength)
+                            - cameraStepX;
+                    double clampedStep = Math.min(Math.abs(localStep), boxSide);
+                    offsetOut[0] = (localStep > 0.0 ? -1.0 : 1.0) * (halfSide - depthUnit * clampedStep);
+                    offsetOut[1] = Math.max(-halfSide, Math.min(halfSide, worldY - cameraWorldY));
+                }
+                offsetOut[2] = (secondUnit - 0.5) * boxSide;
+            } else if (pick < fluxX + fluxTop) {
+                offsetOut[0] = (firstUnit - 0.5) * boxSide;
+                offsetOut[1] = halfSide - depthUnit * fluxTop;
+                offsetOut[2] = (secondUnit - 0.5) * boxSide;
+            } else if (pick < fluxX + fluxTop + fluxBottom) {
+                offsetOut[0] = (firstUnit - 0.5) * boxSide;
+                offsetOut[1] = -halfSide + depthUnit * fluxBottom;
+                offsetOut[2] = (secondUnit - 0.5) * boxSide;
+            } else {
+                offsetOut[0] = (firstUnit - 0.5) * boxSide;
+                if (!profiled) {
+                    double relStepZ = windStepZ - cameraStepZ;
+                    offsetOut[1] = (secondUnit - 0.5) * boxSide;
+                    offsetOut[2] = (relStepZ > 0.0 ? -1.0 : 1.0) * (halfSide - depthUnit * fluxZ);
+                } else {
+                    double worldY = sampleSideHeight(yMin, yMax, windStepZ, cameraStepZ, centerBrakeHeight,
+                            safeBrakeLength, secondUnit);
+                    double localStep = windStepZ * brakeWindScaleAt(worldY, centerBrakeHeight, safeBrakeLength)
+                            - cameraStepZ;
+                    double clampedStep = Math.min(Math.abs(localStep), boxSide);
+                    offsetOut[1] = Math.max(-halfSide, Math.min(halfSide, worldY - cameraWorldY));
+                    offsetOut[2] = (localStep > 0.0 ? -1.0 : 1.0) * (halfSide - depthUnit * clampedStep);
+                }
+            }
+            return;
+        }
+
+        double fluxNegX;
+        double fluxPosX;
+        double fluxTop;
+        double fluxBottom;
+        double fluxNegZ;
+        double fluxPosZ;
+        if (!profiled) {
+            double relStepX = windStepX - cameraStepX;
+            double relStepZ = windStepZ - cameraStepZ;
+            fluxNegX = SnowFlakes.inflowFlux(relStepX, safeTurb);
+            fluxPosX = SnowFlakes.inflowFlux(-relStepX, safeTurb);
+            fluxTop = SnowFlakes.inflowFlux(-relStepTopY, safeTurb);
+            fluxBottom = SnowFlakes.inflowFlux(relStepBottomY, safeTurb);
+            fluxNegZ = SnowFlakes.inflowFlux(relStepZ, safeTurb);
+            fluxPosZ = SnowFlakes.inflowFlux(-relStepZ, safeTurb);
+        } else {
+            double topTurb = safeTurb * brakeWindScaleAt(yMax, centerBrakeHeight, safeBrakeLength);
+            double bottomTurb = safeTurb * brakeWindScaleAt(yMin, centerBrakeHeight, safeBrakeLength);
+            fluxNegX = turbulentSideFluxArea(yMin, yMax, windStepX, cameraStepX, safeTurb, centerBrakeHeight,
+                    safeBrakeLength, 1.0) / boxSide;
+            fluxPosX = turbulentSideFluxArea(yMin, yMax, windStepX, cameraStepX, safeTurb, centerBrakeHeight,
+                    safeBrakeLength, -1.0) / boxSide;
+            fluxTop = SnowFlakes.inflowFlux(-relStepTopY, topTurb);
+            fluxBottom = SnowFlakes.inflowFlux(relStepBottomY, bottomTurb);
+            fluxNegZ = turbulentSideFluxArea(yMin, yMax, windStepZ, cameraStepZ, safeTurb, centerBrakeHeight,
+                    safeBrakeLength, 1.0) / boxSide;
+            fluxPosZ = turbulentSideFluxArea(yMin, yMax, windStepZ, cameraStepZ, safeTurb, centerBrakeHeight,
+                    safeBrakeLength, -1.0) / boxSide;
+        }
+        double totalFlux = fluxNegX + fluxPosX + fluxTop + fluxBottom + fluxNegZ + fluxPosZ;
+        double maxFlux = Math.max(Math.max(fluxNegX, fluxPosX),
+                Math.max(Math.max(fluxTop, fluxBottom), Math.max(fluxNegZ, fluxPosZ)));
+        if (!(totalFlux > 1.0e-6) || maxFlux >= boxSide) {
             offsetOut[0] = (depthUnit - 0.5) * boxSide;
             offsetOut[1] = (firstUnit - 0.5) * boxSide;
             offsetOut[2] = (secondUnit - 0.5) * boxSide;
             return;
         }
         double pick = pickUnit * totalFlux;
-        if (pick < fluxX) {
+        if (pick < fluxNegX) {
             if (!profiled) {
-                double relStepX = windStepX - cameraStepX;
-                offsetOut[0] = (relStepX > 0.0 ? -1.0 : 1.0) * (halfSide - depthUnit * fluxX);
+                offsetOut[0] = -halfSide + depthUnit * Math.min(fluxNegX, boxSide);
                 offsetOut[1] = (firstUnit - 0.5) * boxSide;
             } else {
-                double worldY = sampleSideHeight(yMin, yMax, windStepX, cameraStepX, centerBrakeHeight,
-                        safeBrakeLength, firstUnit);
-                double localStep = windStepX * brakeWindScaleAt(worldY, centerBrakeHeight, safeBrakeLength)
-                        - cameraStepX;
-                double clampedStep = Math.min(Math.abs(localStep), boxSide);
-                offsetOut[0] = (localStep > 0.0 ? -1.0 : 1.0) * (halfSide - depthUnit * clampedStep);
+                double worldY = sampleTurbulentSideHeight(yMin, yMax, windStepX, cameraStepX, safeTurb,
+                        centerBrakeHeight, safeBrakeLength, 1.0, firstUnit);
+                double localScale = brakeWindScaleAt(worldY, centerBrakeHeight, safeBrakeLength);
+                double localInflow = SnowFlakes.inflowFlux(windStepX * localScale - cameraStepX,
+                        safeTurb * localScale);
+                offsetOut[0] = -halfSide + depthUnit * Math.min(localInflow, boxSide);
                 offsetOut[1] = Math.max(-halfSide, Math.min(halfSide, worldY - cameraWorldY));
             }
             offsetOut[2] = (secondUnit - 0.5) * boxSide;
-        } else if (pick < fluxX + fluxTop) {
-            offsetOut[0] = (firstUnit - 0.5) * boxSide;
-            offsetOut[1] = halfSide - depthUnit * fluxTop;
+        } else if (pick < fluxNegX + fluxPosX) {
+            if (!profiled) {
+                offsetOut[0] = halfSide - depthUnit * Math.min(fluxPosX, boxSide);
+                offsetOut[1] = (firstUnit - 0.5) * boxSide;
+            } else {
+                double worldY = sampleTurbulentSideHeight(yMin, yMax, windStepX, cameraStepX, safeTurb,
+                        centerBrakeHeight, safeBrakeLength, -1.0, firstUnit);
+                double localScale = brakeWindScaleAt(worldY, centerBrakeHeight, safeBrakeLength);
+                double localInflow = SnowFlakes.inflowFlux(-(windStepX * localScale - cameraStepX),
+                        safeTurb * localScale);
+                offsetOut[0] = halfSide - depthUnit * Math.min(localInflow, boxSide);
+                offsetOut[1] = Math.max(-halfSide, Math.min(halfSide, worldY - cameraWorldY));
+            }
             offsetOut[2] = (secondUnit - 0.5) * boxSide;
-        } else if (pick < fluxX + fluxTop + fluxBottom) {
+        } else if (pick < fluxNegX + fluxPosX + fluxTop) {
             offsetOut[0] = (firstUnit - 0.5) * boxSide;
-            offsetOut[1] = -halfSide + depthUnit * fluxBottom;
+            offsetOut[1] = halfSide - depthUnit * Math.min(fluxTop, boxSide);
             offsetOut[2] = (secondUnit - 0.5) * boxSide;
+        } else if (pick < fluxNegX + fluxPosX + fluxTop + fluxBottom) {
+            offsetOut[0] = (firstUnit - 0.5) * boxSide;
+            offsetOut[1] = -halfSide + depthUnit * Math.min(fluxBottom, boxSide);
+            offsetOut[2] = (secondUnit - 0.5) * boxSide;
+        } else if (pick < fluxNegX + fluxPosX + fluxTop + fluxBottom + fluxNegZ) {
+            offsetOut[0] = (firstUnit - 0.5) * boxSide;
+            if (!profiled) {
+                offsetOut[1] = (secondUnit - 0.5) * boxSide;
+                offsetOut[2] = -halfSide + depthUnit * Math.min(fluxNegZ, boxSide);
+            } else {
+                double worldY = sampleTurbulentSideHeight(yMin, yMax, windStepZ, cameraStepZ, safeTurb,
+                        centerBrakeHeight, safeBrakeLength, 1.0, secondUnit);
+                double localScale = brakeWindScaleAt(worldY, centerBrakeHeight, safeBrakeLength);
+                double localInflow = SnowFlakes.inflowFlux(windStepZ * localScale - cameraStepZ,
+                        safeTurb * localScale);
+                offsetOut[1] = Math.max(-halfSide, Math.min(halfSide, worldY - cameraWorldY));
+                offsetOut[2] = -halfSide + depthUnit * Math.min(localInflow, boxSide);
+            }
         } else {
             offsetOut[0] = (firstUnit - 0.5) * boxSide;
             if (!profiled) {
-                double relStepZ = windStepZ - cameraStepZ;
                 offsetOut[1] = (secondUnit - 0.5) * boxSide;
-                offsetOut[2] = (relStepZ > 0.0 ? -1.0 : 1.0) * (halfSide - depthUnit * fluxZ);
+                offsetOut[2] = halfSide - depthUnit * Math.min(fluxPosZ, boxSide);
             } else {
-                double worldY = sampleSideHeight(yMin, yMax, windStepZ, cameraStepZ, centerBrakeHeight,
-                        safeBrakeLength, secondUnit);
-                double localStep = windStepZ * brakeWindScaleAt(worldY, centerBrakeHeight, safeBrakeLength)
-                        - cameraStepZ;
-                double clampedStep = Math.min(Math.abs(localStep), boxSide);
+                double worldY = sampleTurbulentSideHeight(yMin, yMax, windStepZ, cameraStepZ, safeTurb,
+                        centerBrakeHeight, safeBrakeLength, -1.0, secondUnit);
+                double localScale = brakeWindScaleAt(worldY, centerBrakeHeight, safeBrakeLength);
+                double localInflow = SnowFlakes.inflowFlux(-(windStepZ * localScale - cameraStepZ),
+                        safeTurb * localScale);
                 offsetOut[1] = Math.max(-halfSide, Math.min(halfSide, worldY - cameraWorldY));
-                offsetOut[2] = (localStep > 0.0 ? -1.0 : 1.0) * (halfSide - depthUnit * clampedStep);
+                offsetOut[2] = halfSide - depthUnit * Math.min(localInflow, boxSide);
             }
         }
+    }
+
+    /**
+     * Places a flake leaving the box onto one of the six faces weighted by exact local inward velocity
+     * max(0, (v_target(p) - v_camera) . n_in) via streaming weighted reservoir sampling over REENTRY_RIS_CANDIDATES
+     * draws from the six-face flux proposal, matching snowReenterBoxTurbulent in snow_flake_update.fsh.
+     * Falls back to reenterBoxOffset when turbulenceStep is 0.
+     */
+    public static void reenterBoxTurbulent(int flake, int frameCounter, double windStepX, double cameraStepX,
+            double relStepTopY, double relStepBottomY, double windStepZ, double cameraStepZ, double cameraWorldY,
+            double centerBrakeHeight, double brakeLength, double turbulenceStep, double boxSide,
+            RelativeStepLookup stepLookup, double[] stepScratch, double[] offsetOut) {
+        double safeTurb = Double.isFinite(turbulenceStep) && turbulenceStep > 0.0 ? turbulenceStep : 0.0;
+        if (!(safeTurb > 0.0)) {
+            reenterBoxOffset(flake, frameCounter, windStepX, cameraStepX, relStepTopY, relStepBottomY, windStepZ,
+                    cameraStepZ, cameraWorldY, centerBrakeHeight, brakeLength, 0.0, boxSide, offsetOut);
+            return;
+        }
+        double halfSide = 0.5 * boxSide;
+        double yMin = cameraWorldY - halfSide;
+        double yMax = cameraWorldY + halfSide;
+        double safeBrakeLength = Double.isFinite(brakeLength) && brakeLength > 0.0 ? brakeLength : 0.0;
+        boolean profiled = centerBrakeHeight > NO_HEIGHT_THRESHOLD && centerBrakeHeight > yMin;
+
+        double fluxNegX;
+        double fluxPosX;
+        double fluxTop;
+        double fluxBottom;
+        double fluxNegZ;
+        double fluxPosZ;
+        if (!profiled) {
+            double relStepX = windStepX - cameraStepX;
+            double relStepZ = windStepZ - cameraStepZ;
+            fluxNegX = SnowFlakes.inflowFlux(relStepX, safeTurb);
+            fluxPosX = SnowFlakes.inflowFlux(-relStepX, safeTurb);
+            fluxTop = SnowFlakes.inflowFlux(-relStepTopY, safeTurb);
+            fluxBottom = SnowFlakes.inflowFlux(relStepBottomY, safeTurb);
+            fluxNegZ = SnowFlakes.inflowFlux(relStepZ, safeTurb);
+            fluxPosZ = SnowFlakes.inflowFlux(-relStepZ, safeTurb);
+        } else {
+            double topTurb = safeTurb * brakeWindScaleAt(yMax, centerBrakeHeight, safeBrakeLength);
+            double bottomTurb = safeTurb * brakeWindScaleAt(yMin, centerBrakeHeight, safeBrakeLength);
+            fluxNegX = turbulentSideFluxArea(yMin, yMax, windStepX, cameraStepX, safeTurb, centerBrakeHeight,
+                    safeBrakeLength, 1.0) / boxSide;
+            fluxPosX = turbulentSideFluxArea(yMin, yMax, windStepX, cameraStepX, safeTurb, centerBrakeHeight,
+                    safeBrakeLength, -1.0) / boxSide;
+            fluxTop = SnowFlakes.inflowFlux(-relStepTopY, topTurb);
+            fluxBottom = SnowFlakes.inflowFlux(relStepBottomY, bottomTurb);
+            fluxNegZ = turbulentSideFluxArea(yMin, yMax, windStepZ, cameraStepZ, safeTurb, centerBrakeHeight,
+                    safeBrakeLength, 1.0) / boxSide;
+            fluxPosZ = turbulentSideFluxArea(yMin, yMax, windStepZ, cameraStepZ, safeTurb, centerBrakeHeight,
+                    safeBrakeLength, -1.0) / boxSide;
+        }
+        double totalFlux = fluxNegX + fluxPosX + fluxTop + fluxBottom + fluxNegZ + fluxPosZ;
+        double maxFlux = Math.max(Math.max(fluxNegX, fluxPosX),
+                Math.max(Math.max(fluxTop, fluxBottom), Math.max(fluxNegZ, fluxPosZ)));
+        if (!(totalFlux > 1.0e-6) || maxFlux >= boxSide) {
+            int reseed = SnowFlakes.hash(flake ^ (frameCounter * 0x9e3779b9));
+            double depthUnit = ((SnowFlakes.hash(reseed + 2) >>> 8) + 0.5) / 16777216.0;
+            double firstUnit = ((SnowFlakes.hash(reseed + 3) >>> 8) + 0.5) / 16777216.0;
+            double secondUnit = ((SnowFlakes.hash(reseed + 4) >>> 8) + 0.5) / 16777216.0;
+            offsetOut[0] = (depthUnit - 0.5) * boxSide;
+            offsetOut[1] = (firstUnit - 0.5) * boxSide;
+            offsetOut[2] = (secondUnit - 0.5) * boxSide;
+            return;
+        }
+
+        double weightSum = 0.0;
+        boolean found = false;
+        double bestX = 0.0;
+        double bestY = 0.0;
+        double bestZ = 0.0;
+        double bestNormalX = 0.0;
+        double bestNormalY = 0.0;
+        double bestNormalZ = 0.0;
+        double bestInward = 0.0;
+        double bestDepthUnit = 0.5;
+        double fallbackX = 0.0;
+        double fallbackY = 0.0;
+        double fallbackZ = 0.0;
+
+        for (int candidate = 0; candidate < REENTRY_RIS_CANDIDATES; candidate++) {
+            int reseed = SnowFlakes.hash(flake ^ (frameCounter * 0x9e3779b9) ^ (candidate * 0x85ebca6b));
+            double pickUnit = ((SnowFlakes.hash(reseed + 1) >>> 8) + 0.5) / 16777216.0;
+            double depthUnit = ((SnowFlakes.hash(reseed + 2) >>> 8) + 0.5) / 16777216.0;
+            double firstUnit = ((SnowFlakes.hash(reseed + 3) >>> 8) + 0.5) / 16777216.0;
+            double secondUnit = ((SnowFlakes.hash(reseed + 4) >>> 8) + 0.5) / 16777216.0;
+            double selectUnit = ((SnowFlakes.hash(reseed + 6) >>> 8) + 0.5) / 16777216.0;
+            double pick = pickUnit * totalFlux;
+
+            double faceX;
+            double faceY;
+            double faceZ;
+            double normalX = 0.0;
+            double normalY = 0.0;
+            double normalZ = 0.0;
+            double proposalFlux;
+            if (pick < fluxNegX) {
+                faceX = -halfSide;
+                normalX = 1.0;
+                if (!profiled) {
+                    faceY = (firstUnit - 0.5) * boxSide;
+                    proposalFlux = fluxNegX;
+                } else {
+                    double worldY = sampleTurbulentSideHeight(yMin, yMax, windStepX, cameraStepX, safeTurb,
+                            centerBrakeHeight, safeBrakeLength, 1.0, firstUnit);
+                    double localScale = brakeWindScaleAt(worldY, centerBrakeHeight, safeBrakeLength);
+                    faceY = Math.max(-halfSide, Math.min(halfSide, worldY - cameraWorldY));
+                    proposalFlux = SnowFlakes.inflowFlux(windStepX * localScale - cameraStepX, safeTurb * localScale);
+                }
+                faceZ = (secondUnit - 0.5) * boxSide;
+            } else if (pick < fluxNegX + fluxPosX) {
+                faceX = halfSide;
+                normalX = -1.0;
+                if (!profiled) {
+                    faceY = (firstUnit - 0.5) * boxSide;
+                    proposalFlux = fluxPosX;
+                } else {
+                    double worldY = sampleTurbulentSideHeight(yMin, yMax, windStepX, cameraStepX, safeTurb,
+                            centerBrakeHeight, safeBrakeLength, -1.0, firstUnit);
+                    double localScale = brakeWindScaleAt(worldY, centerBrakeHeight, safeBrakeLength);
+                    faceY = Math.max(-halfSide, Math.min(halfSide, worldY - cameraWorldY));
+                    proposalFlux = SnowFlakes.inflowFlux(-(windStepX * localScale - cameraStepX),
+                            safeTurb * localScale);
+                }
+                faceZ = (secondUnit - 0.5) * boxSide;
+            } else if (pick < fluxNegX + fluxPosX + fluxTop) {
+                faceX = (firstUnit - 0.5) * boxSide;
+                faceY = halfSide;
+                faceZ = (secondUnit - 0.5) * boxSide;
+                normalY = -1.0;
+                proposalFlux = fluxTop;
+            } else if (pick < fluxNegX + fluxPosX + fluxTop + fluxBottom) {
+                faceX = (firstUnit - 0.5) * boxSide;
+                faceY = -halfSide;
+                faceZ = (secondUnit - 0.5) * boxSide;
+                normalY = 1.0;
+                proposalFlux = fluxBottom;
+            } else if (pick < fluxNegX + fluxPosX + fluxTop + fluxBottom + fluxNegZ) {
+                faceX = (firstUnit - 0.5) * boxSide;
+                faceZ = -halfSide;
+                normalZ = 1.0;
+                if (!profiled) {
+                    faceY = (secondUnit - 0.5) * boxSide;
+                    proposalFlux = fluxNegZ;
+                } else {
+                    double worldY = sampleTurbulentSideHeight(yMin, yMax, windStepZ, cameraStepZ, safeTurb,
+                            centerBrakeHeight, safeBrakeLength, 1.0, secondUnit);
+                    double localScale = brakeWindScaleAt(worldY, centerBrakeHeight, safeBrakeLength);
+                    faceY = Math.max(-halfSide, Math.min(halfSide, worldY - cameraWorldY));
+                    proposalFlux = SnowFlakes.inflowFlux(windStepZ * localScale - cameraStepZ, safeTurb * localScale);
+                }
+            } else {
+                faceX = (firstUnit - 0.5) * boxSide;
+                faceZ = halfSide;
+                normalZ = -1.0;
+                if (!profiled) {
+                    faceY = (secondUnit - 0.5) * boxSide;
+                    proposalFlux = fluxPosZ;
+                } else {
+                    double worldY = sampleTurbulentSideHeight(yMin, yMax, windStepZ, cameraStepZ, safeTurb,
+                            centerBrakeHeight, safeBrakeLength, -1.0, secondUnit);
+                    double localScale = brakeWindScaleAt(worldY, centerBrakeHeight, safeBrakeLength);
+                    faceY = Math.max(-halfSide, Math.min(halfSide, worldY - cameraWorldY));
+                    proposalFlux = SnowFlakes.inflowFlux(-(windStepZ * localScale - cameraStepZ),
+                            safeTurb * localScale);
+                }
+            }
+
+            if (candidate == 0) {
+                double fallbackDepth = depthUnit * Math.min(proposalFlux, boxSide);
+                fallbackX = faceX + normalX * fallbackDepth;
+                fallbackY = faceY + normalY * fallbackDepth;
+                fallbackZ = faceZ + normalZ * fallbackDepth;
+            }
+
+            stepLookup.relativeStepAt(faceX, faceY, faceZ, stepScratch);
+            double localInward = stepScratch[0] * normalX + stepScratch[1] * normalY + stepScratch[2] * normalZ;
+            if (proposalFlux > 1.0e-7 && localInward > 0.0) {
+                double weight = localInward / proposalFlux;
+                weightSum += weight;
+                if (!found || selectUnit * weightSum < weight) {
+                    bestX = faceX;
+                    bestY = faceY;
+                    bestZ = faceZ;
+                    bestNormalX = normalX;
+                    bestNormalY = normalY;
+                    bestNormalZ = normalZ;
+                    bestInward = localInward;
+                    bestDepthUnit = depthUnit;
+                    found = true;
+                }
+            }
+        }
+
+        if (found) {
+            double depth = bestDepthUnit * Math.min(bestInward, boxSide);
+            offsetOut[0] = Math.max(-halfSide, Math.min(halfSide, bestX + bestNormalX * depth));
+            offsetOut[1] = Math.max(-halfSide, Math.min(halfSide, bestY + bestNormalY * depth));
+            offsetOut[2] = Math.max(-halfSide, Math.min(halfSide, bestZ + bestNormalZ * depth));
+        } else {
+            offsetOut[0] = fallbackX;
+            offsetOut[1] = fallbackY;
+            offsetOut[2] = fallbackZ;
+        }
+    }
+
+    private static double turbulentSideFluxArea(double yMin, double yMax, double windStep, double cameraStep,
+            double turbStep, double brakeHeight, double brakeLength, double inwardSign) {
+        double yBot = Math.max(yMin, Math.min(yMax, brakeHeight - brakeLength));
+        double yTop = Math.max(yMin, Math.min(yMax, brakeHeight));
+        double area = SnowFlakes.inflowFlux(inwardSign * (windStep * CAVITY_WIND_FLOOR - cameraStep),
+                turbStep * CAVITY_WIND_FLOOR) * Math.max(0.0, yBot - yMin);
+        double rampSpan = yTop - yBot;
+        if (rampSpan > 0.0) {
+            double binWidth = rampSpan * 0.25;
+            for (int bin = 0; bin < 4; bin++) {
+                double midY = yBot + (bin + 0.5) * binWidth;
+                double scale = brakeWindScaleAt(midY, brakeHeight, brakeLength);
+                area += SnowFlakes.inflowFlux(inwardSign * (windStep * scale - cameraStep), turbStep * scale)
+                        * binWidth;
+            }
+        }
+        area += SnowFlakes.inflowFlux(inwardSign * (windStep - cameraStep), turbStep) * Math.max(0.0, yMax - yTop);
+        return area;
+    }
+
+    private static double sampleTurbulentSideHeight(double yMin, double yMax, double windStep, double cameraStep,
+            double turbStep, double brakeHeight, double brakeLength, double inwardSign, double unit) {
+        double yBot = Math.max(yMin, Math.min(yMax, brakeHeight - brakeLength));
+        double yTop = Math.max(yMin, Math.min(yMax, brakeHeight));
+        double areaFloor = SnowFlakes.inflowFlux(inwardSign * (windStep * CAVITY_WIND_FLOOR - cameraStep),
+                turbStep * CAVITY_WIND_FLOOR) * Math.max(0.0, yBot - yMin);
+        double rampSpan = yTop - yBot;
+        double binWidth = rampSpan > 0.0 ? rampSpan * 0.25 : 0.0;
+        double binArea0 = 0.0;
+        double binArea1 = 0.0;
+        double binArea2 = 0.0;
+        double binArea3 = 0.0;
+        if (rampSpan > 0.0) {
+            double scale0 = brakeWindScaleAt(yBot + 0.5 * binWidth, brakeHeight, brakeLength);
+            double scale1 = brakeWindScaleAt(yBot + 1.5 * binWidth, brakeHeight, brakeLength);
+            double scale2 = brakeWindScaleAt(yBot + 2.5 * binWidth, brakeHeight, brakeLength);
+            double scale3 = brakeWindScaleAt(yBot + 3.5 * binWidth, brakeHeight, brakeLength);
+            binArea0 = SnowFlakes.inflowFlux(inwardSign * (windStep * scale0 - cameraStep), turbStep * scale0)
+                    * binWidth;
+            binArea1 = SnowFlakes.inflowFlux(inwardSign * (windStep * scale1 - cameraStep), turbStep * scale1)
+                    * binWidth;
+            binArea2 = SnowFlakes.inflowFlux(inwardSign * (windStep * scale2 - cameraStep), turbStep * scale2)
+                    * binWidth;
+            binArea3 = SnowFlakes.inflowFlux(inwardSign * (windStep * scale3 - cameraStep), turbStep * scale3)
+                    * binWidth;
+        }
+        double areaAbove = SnowFlakes.inflowFlux(inwardSign * (windStep - cameraStep), turbStep)
+                * Math.max(0.0, yMax - yTop);
+        double totalArea = areaFloor + binArea0 + binArea1 + binArea2 + binArea3 + areaAbove;
+        if (!(totalArea > 0.0)) {
+            return yMin + unit * (yMax - yMin);
+        }
+        double target = unit * totalArea;
+        if (target < areaFloor) {
+            return yMin + clamp(target / areaFloor) * (yBot - yMin);
+        }
+        target -= areaFloor;
+        if (target < binArea0) {
+            return yBot + clamp(target / binArea0) * binWidth;
+        }
+        target -= binArea0;
+        if (target < binArea1) {
+            return yBot + binWidth + clamp(target / binArea1) * binWidth;
+        }
+        target -= binArea1;
+        if (target < binArea2) {
+            return yBot + 2.0 * binWidth + clamp(target / binArea2) * binWidth;
+        }
+        target -= binArea2;
+        if (target < binArea3) {
+            return yBot + 3.0 * binWidth + clamp(target / binArea3) * binWidth;
+        }
+        target -= binArea3;
+        if (areaAbove > 0.0) {
+            return yTop + clamp(target / areaAbove) * (yMax - yTop);
+        }
+        return yTop;
     }
 
     private static double sideRampIntegral(double a, double b, double windStep, double cameraStep, double brakeHeight,

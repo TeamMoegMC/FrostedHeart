@@ -203,6 +203,10 @@ final class FogCavityMap {
     /**
      * Whether a published cavity enclosure map is ready for the fog walk to read this frame.
      */
+    static void warmupProgram() {
+        buildProgram.use();
+    }
+
     static boolean isActive() {
         return !failed && hasPublished && publishedTextures[publishedSlot] != 0;
     }

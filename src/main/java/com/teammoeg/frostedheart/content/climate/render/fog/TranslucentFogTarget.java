@@ -187,6 +187,10 @@ final class TranslucentFogTarget {
         failed = false;
     }
 
+    void warmupProgram() {
+        useDepthCopyProgram();
+    }
+
     private void useDepthCopyProgram() {
         Shader newFragment = FHShaders.getWeatherFogDepthCopy();
         if (depthCopyProgram == null || depthCopyFragment != newFragment) {

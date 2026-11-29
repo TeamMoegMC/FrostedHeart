@@ -119,8 +119,82 @@ public final class SnowFlakes {
     /**
      * The shapes that flakes take, as FlakeShapeGenerator makes them, and the side of each shape's tile in texels.
      */
+    public static final int CATEGORY_COUNT = SnowCrystalMix.TYPE_COUNT;
+    public static final int SHAPES_PER_CATEGORY = FlakeShapeGenerator.SHAPES_PER_CATEGORY;
     public static final int SHAPE_COUNT = FlakeShapeGenerator.DEFAULT_COUNT;
     public static final int SHAPE_SIZE = FlakeShapeGenerator.DEFAULT_SIZE;
+    /**
+     * Stride used to pack a flake's chosen shape index above its flutter phase (0..2*pi) inside flakeDrawPos.w.
+     */
+    public static final double DRAW_SHAPE_STRIDE = 8.0;
+    /**
+     * Standard gravity in meters per second squared matching SnowCrystalMix.GRAVITY.
+     */
+    public static final double GRAVITY = SnowCrystalMix.GRAVITY;
+    /**
+     * Maximum path length in blocks that one update moves a flake including its flutter offset so MOST_SUBSTEPS of
+     * SUBSTEP_BLOCKS still cover the collision segment during frame stalls or gusts.
+     */
+    public static final double MAX_STEP_BLOCKS = 3.5;
+    /**
+     * Floor in blocks on the allowed center displacement per update even when flutter radius is configured very large.
+     */
+    public static final double MINIMUM_CENTER_STEP_BLOCKS = 0.25;
+    /**
+     * Factor 2 / pi in the Gaussian expected-inflow flux formula 0.5 * (m + sqrt(m^2 + (2 / pi) * s^2)).
+     */
+    public static final double INFLOW_TURBULENCE_FACTOR = 2.0 / Math.PI;
+    /**
+     * Crystal category ordinal used for near-ground blowing snow grains.
+     */
+    public static final int CATEGORY_FRAGMENT = FlakeShapeSet.ShapeCategory.FRAGMENT.ordinal();
+    /**
+     * Offset added to the category stored in velocity.w to mark a blowing grain so role switches trigger immediate
+     * placement in the low blowing layer.
+     */
+    public static final double BLOWING_CATEGORY_OFFSET = 8.0;
+    /**
+     * Multiples of blowingHeightScale above local noLeavesHeights over which blowing grains enter (1 - e^-3 ~ 95%).
+     */
+    public static final double BLOWING_ENTRY_HEIGHT_MULTIPLES = 3.0;
+    /**
+     * Multiples of blowingHeightScale above local noLeavesHeights where lofted blowing grains fade out and recycle.
+     */
+    public static final double BLOWING_LAYER_TOP_MULTIPLES = 4.0;
+    /**
+     * Effective height in multiples of blowingHeightScale used to balance open-ground updraft entrainment against side
+     * box inflow across the mixed turbulent blowing layer.
+     */
+    public static final double BLOWING_GROUND_FLUX_HEIGHT_MULTIPLES = 2.0;
+    /**
+     * Exact integer horizontal spatial repeat of the periodic turbulence tiles for near-ground blowing grains so
+     * boundary-layer eddies stay half as wide as high-altitude falling-snow eddies with zero tile wrap seams.
+     */
+    public static final double BLOWING_TURBULENCE_HORIZONTAL_REPEAT = 2.0;
+    /**
+     * Vertical aspect ratio alpha per block of blowingHeightScale for divergence-free boundary-layer turbulence
+     * squashing (u_y = alpha * v_y(x, y / alpha, z)), keeping div(u) identically zero while preventing tall downdrafts
+     * from stripping shallow drift layers bare.
+     */
+    public static final double BLOWING_TURBULENCE_VERTICAL_ASPECT_PER_SCALE = 0.12;
+    public static final double BLOWING_TURBULENCE_MIN_VERTICAL_ASPECT = 0.06;
+    public static final double BLOWING_TURBULENCE_MAX_VERTICAL_ASPECT = 0.40;
+    /**
+     * Clearance in blocks above noLeavesHeights when placing or re-entering a blowing grain.
+     */
+    public static final double BLOWING_GRAIN_GROUND_CLEARANCE = 0.08;
+    /**
+     * Maximum height in blocks above local ground over which ground-launched blowing grains fade in smoothly.
+     */
+    public static final double BLOWING_GROUND_FADE_HEIGHT = 0.2;
+    /**
+     * Minimum mean width in blocks of a blowing grain so grains stay visible when snowFlakeSize is set small.
+     */
+    public static final double BLOWING_GRAIN_MINIMUM_SIZE = 0.03;
+    /**
+     * Minimum per-grain drawn diameter in blocks so blowing grains stay above the sub-pixel drawing floor.
+     */
+    public static final double BLOWING_GRAIN_MINIMUM_DIAMETER = 0.02;
     /**
      * How far a flake's quad reaches from its middle as a share of its tile's half side, which holds every pixel of a
      * shape, since a shape's bounding box can reach a little past the half side at its corners.
@@ -242,6 +316,127 @@ public final class SnowFlakes {
      */
     public static int shapeIndex(int flake) {
         return Integer.remainderUnsigned(hash(flake * 16 + SALT_SHAPE), SHAPE_COUNT);
+    }
+
+    /**
+     * The shape layer in the contiguous category atlas for a flake of the given ShapeCategory ordinal, matching
+     * snowFlakeShapeForCategory in snow_flakes.glsl.
+     */
+    public static int shapeIndexForCategory(int flake, int category) {
+        int clampedCategory = Math.max(0, Math.min(CATEGORY_COUNT - 1, category));
+        return clampedCategory * SHAPES_PER_CATEGORY
+                + Integer.remainderUnsigned(hash(flake * 16 + SALT_SHAPE), SHAPES_PER_CATEGORY);
+    }
+
+    /**
+     * The clump shape layer used for splats, derived solely from the flake index so a splat on a wall never changes
+     * shape when its flake re-enters as another category, matching snowSplatShapeIndex in snow_flakes.glsl.
+     */
+    public static int splatShapeIndex(int flake) {
+        return shapeIndexForCategory(flake, FlakeShapeSet.ShapeCategory.AGGREGATE.ordinal());
+    }
+
+    /**
+     * Independent uniform hash in [0, 1) used to pick a flake's crystal category when it enters the box on fill or
+     * re-entry, matching snowEntryCategoryUnit in snow_flakes.glsl.
+     */
+    public static double entryCategoryUnit(int flake, int frameCounter) {
+        int reseed = hash(flake ^ (frameCounter * 0x9e3779b9));
+        return (hash(reseed + 5) >>> 8) * UNIT_SCALE;
+    }
+
+    /**
+     * Exact aerodynamic response time tau in seconds for a flake of the given category under snowInertia. Zero or
+     * negative snowInertia disables inertia.
+     */
+    public static double responseTimeSeconds(int category, double inertiaSetting) {
+        if (!(inertiaSetting > 0.0) || !Double.isFinite(inertiaSetting)) {
+            return 0.0;
+        }
+        return SnowCrystalMix.typeResponseSeconds(category) * inertiaSetting;
+    }
+
+    /**
+     * Evaluates (1 - exp(-ratio)) / ratio cleanly for all non-negative ratios, using a five-term Taylor series below
+     * 0.05 to avoid cancellation in single precision. Matches snowDragPhi1 in snow_flake_update.fsh.
+     */
+    public static double dragPhi1(double ratio) {
+        if (!(ratio > 0.0) || !Double.isFinite(ratio)) {
+            return 1.0;
+        }
+        if (ratio < 0.05) {
+            return 1.0 - ratio * (0.5 - ratio * (1.0 / 6.0 - ratio * (1.0 / 24.0 - ratio * (1.0 / 120.0))));
+        }
+        return (1.0 - Math.exp(-ratio)) / ratio;
+    }
+
+    /**
+     * Integrates a flake's velocity and displacement over stepSeconds under exponential drag toward target velocity
+     * with response time tauSeconds, matching snowDragStep in snow_flake_update.fsh. When tauSeconds is 0, sets
+     * velocity directly to target and steps by target * stepSeconds.
+     */
+    public static void dragStep(double velocityX, double velocityY, double velocityZ, double targetX, double targetY,
+            double targetZ, double stepSeconds, double tauSeconds, double[] nextVelocityOut, double[] displacementOut) {
+        if (!(stepSeconds > 0.0) || !Double.isFinite(stepSeconds)) {
+            nextVelocityOut[0] = velocityX;
+            nextVelocityOut[1] = velocityY;
+            nextVelocityOut[2] = velocityZ;
+            displacementOut[0] = 0.0;
+            displacementOut[1] = 0.0;
+            displacementOut[2] = 0.0;
+            return;
+        }
+        if (!(tauSeconds > 0.0) || !Double.isFinite(tauSeconds)) {
+            nextVelocityOut[0] = targetX;
+            nextVelocityOut[1] = targetY;
+            nextVelocityOut[2] = targetZ;
+            displacementOut[0] = targetX * stepSeconds;
+            displacementOut[1] = targetY * stepSeconds;
+            displacementOut[2] = targetZ * stepSeconds;
+            return;
+        }
+        double ratio = stepSeconds / tauSeconds;
+        double decay = Math.exp(-ratio);
+        double phi1 = dragPhi1(ratio);
+        double deltaX = velocityX - targetX;
+        double deltaY = velocityY - targetY;
+        double deltaZ = velocityZ - targetZ;
+        nextVelocityOut[0] = targetX + deltaX * decay;
+        nextVelocityOut[1] = targetY + deltaY * decay;
+        nextVelocityOut[2] = targetZ + deltaZ * decay;
+        displacementOut[0] = (targetX + deltaX * phi1) * stepSeconds;
+        displacementOut[1] = (targetY + deltaY * phi1) * stepSeconds;
+        displacementOut[2] = (targetZ + deltaZ * phi1) * stepSeconds;
+    }
+
+    /**
+     * Caps a center displacement vector so the total drawn move including flutterMoveBlocks stays within
+     * MAX_STEP_BLOCKS, matching snow_flake_update.fsh.
+     */
+    public static void clampStepWithFlutter(double[] displacement, double flutterMoveBlocks) {
+        double flutter = Double.isFinite(flutterMoveBlocks) && flutterMoveBlocks > 0.0 ? flutterMoveBlocks : 0.0;
+        double maxCenterStep = Math.max(MINIMUM_CENTER_STEP_BLOCKS, MAX_STEP_BLOCKS - flutter);
+        double length = Math.sqrt(displacement[0] * displacement[0] + displacement[1] * displacement[1]
+                + displacement[2] * displacement[2]);
+        if (length > maxCenterStep) {
+            double scale = maxCenterStep / length;
+            displacement[0] *= scale;
+            displacement[1] *= scale;
+            displacement[2] *= scale;
+        }
+    }
+
+    /**
+     * Expected inward flux across a box face for mean inward step meanInwardStep and turbulent RMS step
+     * turbulenceRmsStep: 0.5 * (m + sqrt(m^2 + (2 / pi) * s^2)). Exact for s = 0 and satisfies
+     * inflowFlux(m, s) - inflowFlux(-m, s) = m for all m and s. Matches snowInflowFlux in snow_flake_update.fsh.
+     */
+    public static double inflowFlux(double meanInwardStep, double turbulenceRmsStep) {
+        if (!(turbulenceRmsStep > 0.0) || !Double.isFinite(turbulenceRmsStep)) {
+            return Math.max(0.0, meanInwardStep);
+        }
+        return 0.5 * (meanInwardStep + Math.sqrt(meanInwardStep * meanInwardStep
+                + INFLOW_TURBULENCE_FACTOR * turbulenceRmsStep * turbulenceRmsStep));
     }
 
     /**
@@ -411,6 +606,358 @@ public final class SnowFlakes {
      */
     public static double countWeight(int flake, double drawnCount) {
         return clamp((drawnCount - flake) / COUNT_FADE_FLAKES);
+    }
+
+    /**
+     * Mean width in blocks of a blowing snow grain: the FRAGMENT crystal size at baseFlakeSize, floored at
+     * BLOWING_GRAIN_MINIMUM_SIZE so grains stay above the drawing floor even when snowFlakeSize is small.
+     */
+    public static double blowingGrainSize(double baseFlakeSize) {
+        double safeBase = Double.isFinite(baseFlakeSize) && baseFlakeSize > 0.0 ? baseFlakeSize : 0.0;
+        return Math.max(safeBase * SnowCrystalMix.typeSizeShare(CATEGORY_FRAGMENT), BLOWING_GRAIN_MINIMUM_SIZE);
+    }
+
+    /**
+     * Drawn diameter in blocks of one blowing grain, floored at BLOWING_GRAIN_MINIMUM_DIAMETER to stay above the
+     * sub-pixel drawing floor, matching snow_flake_look.fsh.
+     */
+    public static double blowingGrainDiameter(double baseFlakeSize, int flake) {
+        return Math.max(blowingGrainSize(baseFlakeSize) * sizeShare(flake), BLOWING_GRAIN_MINIMUM_DIAMETER);
+    }
+
+    /**
+     * Blowing grains requested inside the box's horizontal footprint by integrating BlowingSnowLaw's exponential ground
+     * layer vertically (blowingExtinction * blowingHeightScale * boxSide^2 * flakeShare / meanArea(grainSize)).
+     */
+    public static double blowingGrainAskedCount(double blowingExtinction, double blowingHeightScale, double flakeShare,
+            double grainSize, double boxSide) {
+        double area = meanArea(grainSize);
+        if (!(blowingExtinction > 0.0) || !Double.isFinite(blowingExtinction) || !(blowingHeightScale > 0.0)
+                || !Double.isFinite(blowingHeightScale) || !(flakeShare > 0.0) || !Double.isFinite(flakeShare)
+                || !(boxSide > 0.0) || !Double.isFinite(boxSide) || !(area > 0.0)) {
+            return 0.0;
+        }
+        double count = flakeShare * blowingExtinction * blowingHeightScale * boxSide * boxSide / area;
+        if (!(count > 0.0) || Double.isInfinite(count)) {
+            return 0.0;
+        }
+        return count;
+    }
+
+    /**
+     * Blowing grains to draw inside the shared CAPACITY after counting falling flakes first.
+     */
+    public static double blowingGrainDrawnCount(double fallingDrawnCount, double blowingExtinction,
+            double blowingHeightScale, double flakeShare, double grainSize, double boxSide) {
+        double falling = Double.isFinite(fallingDrawnCount) && fallingDrawnCount > 0.0 ? fallingDrawnCount : 0.0;
+        double remaining = Math.max(0.0, CAPACITY - falling);
+        if (!(remaining > 0.0)) {
+            return 0.0;
+        }
+        return Math.min(blowingGrainAskedCount(blowingExtinction, blowingHeightScale, flakeShare, grainSize, boxSide),
+                remaining);
+    }
+
+    /**
+     * First texel index allocated to blowing grains (counting down from CAPACITY - 1), or CAPACITY when none draw.
+     * Always greater than or equal to the falling instance count so falling and blowing index ranges never overlap.
+     */
+    public static int blowingGrainStartIndex(double fallingDrawnCount, double blowingDrawnCount) {
+        double falling = Double.isFinite(fallingDrawnCount) && fallingDrawnCount > 0.0 ? fallingDrawnCount : 0.0;
+        double blowing = Double.isFinite(blowingDrawnCount) && blowingDrawnCount > 0.0 ? blowingDrawnCount : 0.0;
+        int fallingInstances = Math.min(CAPACITY, (int) Math.ceil(falling));
+        int blowingInstances = Math.min(CAPACITY - fallingInstances, (int) Math.ceil(blowing));
+        return CAPACITY - blowingInstances;
+    }
+
+    /**
+     * Count fade weight for a blowing grain at texel index flake, counting down from CAPACITY - 1.
+     */
+    public static double blowingGrainCountWeight(int flake, double blowingDrawnCount) {
+        int grainIndex = (CAPACITY - 1) - flake;
+        return countWeight(grainIndex, blowingDrawnCount);
+    }
+
+    /**
+     * Vertical aspect ratio alpha for divergence-free blowing-layer turbulence squashing at the given height scale,
+     * matching snowBlowingTurbulenceVerticalAspect in snow_flakes.glsl.
+     */
+    public static double blowingTurbulenceVerticalAspect(double blowingHeightScale) {
+        double safeScale = Double.isFinite(blowingHeightScale) && blowingHeightScale > 0.5 ? blowingHeightScale : 0.5;
+        return Math.max(BLOWING_TURBULENCE_MIN_VERTICAL_ASPECT,
+                Math.min(BLOWING_TURBULENCE_MAX_VERTICAL_ASPECT,
+                        BLOWING_TURBULENCE_VERTICAL_ASPECT_PER_SCALE * safeScale));
+    }
+
+    /**
+     * Entry height in blocks above local ground drawn from the truncated exponential profile exp(-h / Hb) over
+     * [0, BLOWING_ENTRY_HEIGHT_MULTIPLES * Hb], matching snowBlowingGrainEntryHeight in snow_flakes.glsl.
+     */
+    public static double blowingGrainEntryHeight(double unit, double blowingHeightScale) {
+        if (!(blowingHeightScale > 0.0) || !Double.isFinite(blowingHeightScale)) {
+            return 0.0;
+        }
+        double clampedUnit = Double.isFinite(unit) ? clamp(unit) : 0.0;
+        double factor = 1.0 - Math.exp(-BLOWING_ENTRY_HEIGHT_MULTIPLES);
+        double inside = Math.max(1.0e-7, 1.0 - clampedUnit * factor);
+        return -blowingHeightScale * Math.log(inside);
+    }
+
+    /**
+     * Places a re-entering blowing grain across the four vertical box faces weighted by horizontal inflow flux, then
+     * measures its entry height from noLeavesHeights at the chosen entry (x, z) column rather than the camera's ground.
+     * Matching snowBlowingGrainReenterOffset in snow_flake_update.fsh.
+     * @return whether the entry column has a known ground height and the entry height lies inside the box vertically
+     */
+    public static boolean blowingGrainReenterOffset(int flake, int frameCounter, double windStepX, double cameraStepX,
+            double windStepZ, double cameraStepZ, double turbulenceStep, double cameraWorldX, double cameraWorldY,
+            double cameraWorldZ, double blowingHeightScale, double boxSide, SnowLee.HeightLookup noLeavesHeights,
+            double[] offsetOut) {
+        int reseed = hash(flake ^ (frameCounter * 0x9e3779b9));
+        double pickUnit = ((hash(reseed + 1) >>> 8) + 0.5) * UNIT_SCALE;
+        double depthUnit = ((hash(reseed + 2) >>> 8) + 0.5) * UNIT_SCALE;
+        double alongUnit = ((hash(reseed + 3) >>> 8) + 0.5) * UNIT_SCALE;
+        double heightUnit = ((hash(reseed + 4) >>> 8) + 0.5) * UNIT_SCALE;
+        double halfSide = 0.5 * boxSide;
+        double safeTurb = Double.isFinite(turbulenceStep) && turbulenceStep > 0.0 ? turbulenceStep : 0.0;
+        double relStepX = windStepX - cameraStepX;
+        double relStepZ = windStepZ - cameraStepZ;
+        double fluxNegX = inflowFlux(relStepX, safeTurb);
+        double fluxPosX = inflowFlux(-relStepX, safeTurb);
+        double fluxNegZ = inflowFlux(relStepZ, safeTurb);
+        double fluxPosZ = inflowFlux(-relStepZ, safeTurb);
+        double totalFlux = fluxNegX + fluxPosX + fluxNegZ + fluxPosZ;
+        double maxFlux = Math.max(Math.max(fluxNegX, fluxPosX), Math.max(fluxNegZ, fluxPosZ));
+
+        double entryX;
+        double entryZ;
+        if (!(totalFlux > 1.0e-6) || maxFlux >= boxSide) {
+            entryX = (depthUnit - 0.5) * boxSide;
+            entryZ = (alongUnit - 0.5) * boxSide;
+        } else {
+            double pick = pickUnit * totalFlux;
+            if (pick < fluxNegX) {
+                entryX = -halfSide + depthUnit * Math.min(fluxNegX, boxSide);
+                entryZ = (alongUnit - 0.5) * boxSide;
+            } else if (pick < fluxNegX + fluxPosX) {
+                entryX = halfSide - depthUnit * Math.min(fluxPosX, boxSide);
+                entryZ = (alongUnit - 0.5) * boxSide;
+            } else if (pick < fluxNegX + fluxPosX + fluxNegZ) {
+                entryX = (alongUnit - 0.5) * boxSide;
+                entryZ = -halfSide + depthUnit * Math.min(fluxNegZ, boxSide);
+            } else {
+                entryX = (alongUnit - 0.5) * boxSide;
+                entryZ = halfSide - depthUnit * Math.min(fluxPosZ, boxSide);
+            }
+        }
+
+        int colX = (int) Math.floor(cameraWorldX + entryX);
+        int colZ = (int) Math.floor(cameraWorldZ + entryZ);
+        double groundHeight = noLeavesHeights != null ? noLeavesHeights.heightAt(colX, colZ) : SnowLee.NO_HEIGHT;
+        if (!(groundHeight > SnowLee.NO_HEIGHT_THRESHOLD)) {
+            offsetOut[0] = entryX;
+            offsetOut[1] = 0.0;
+            offsetOut[2] = entryZ;
+            return false;
+        }
+        double worldY = groundHeight + BLOWING_GRAIN_GROUND_CLEARANCE
+                + blowingGrainEntryHeight(heightUnit, blowingHeightScale);
+        double offsetY = worldY - cameraWorldY;
+        boolean valid = Math.abs(offsetY) < halfSide;
+        offsetOut[0] = entryX;
+        offsetOut[1] = Math.max(-halfSide + 0.01, Math.min(halfSide - 0.01, offsetY));
+        offsetOut[2] = entryZ;
+        return valid;
+    }
+
+    /**
+     * Evaluates the cavity openness factor (0 deep in a sheltered pit, 1 in open wind) at a world position, for the
+     * turbulent blowing-grain re-entry twin.
+     */
+    @FunctionalInterface
+    public interface CavityOpenLookup {
+        double cavityOpenAt(double worldX, double worldY, double worldZ, double groundHeight);
+    }
+
+    /**
+     * Turbulent blowing-grain re-entry over both the four vertical box faces and open-air ground updrafts using
+     * streaming weighted reservoir sampling (SnowLee.REENTRY_RIS_CANDIDATES draws), matching
+     * snowBlowingGrainEntryOffset in snow_flake_update.fsh. Sheltered cavities (cavityOpen < 0.5) never launch grains
+     * off the floor. Falls back to blowingGrainReenterOffset when turbulenceStep is 0.
+     */
+    public static boolean blowingGrainReenterTurbulent(int flake, int frameCounter, double windStepX,
+            double cameraStepX, double windStepZ, double cameraStepZ, double turbulenceStep, double cameraWorldX,
+            double cameraWorldY, double cameraWorldZ, double blowingHeightScale, double boxSide,
+            SnowLee.HeightLookup noLeavesHeights, CavityOpenLookup cavityLookup,
+            SnowLee.RelativeStepLookup turbulenceStepLookup, double[] turbScratch, double[] offsetOut) {
+        double safeTurb = Double.isFinite(turbulenceStep) && turbulenceStep > 0.0 ? turbulenceStep : 0.0;
+        if (!(safeTurb > 0.0)) {
+            return blowingGrainReenterOffset(flake, frameCounter, windStepX, cameraStepX, windStepZ, cameraStepZ, 0.0,
+                    cameraWorldX, cameraWorldY, cameraWorldZ, blowingHeightScale, boxSide, noLeavesHeights, offsetOut);
+        }
+        double halfSide = 0.5 * boxSide;
+        double safeScale = Math.max(0.5, blowingHeightScale);
+        double layerHeight = BLOWING_ENTRY_HEIGHT_MULTIPLES * safeScale;
+        double verticalAspect = blowingTurbulenceVerticalAspect(blowingHeightScale);
+        double relStepX = windStepX - cameraStepX;
+        double relStepZ = windStepZ - cameraStepZ;
+        double fluxNegX = inflowFlux(relStepX, safeTurb);
+        double fluxPosX = inflowFlux(-relStepX, safeTurb);
+        double fluxNegZ = inflowFlux(relStepZ, safeTurb);
+        double fluxPosZ = inflowFlux(-relStepZ, safeTurb);
+        double sideFluxSum = fluxNegX + fluxPosX + fluxNegZ + fluxPosZ;
+        double groundProposalFlux = inflowFlux(0.0, verticalAspect * safeTurb);
+        double groundFluxHeight = BLOWING_GROUND_FLUX_HEIGHT_MULTIPLES * safeScale;
+        double groundWeight = groundFluxHeight > 0.0 ? groundProposalFlux * (boxSide / groundFluxHeight) : 0.0;
+        double totalWeight = sideFluxSum + groundWeight;
+        double maxSideFlux = Math.max(Math.max(fluxNegX, fluxPosX), Math.max(fluxNegZ, fluxPosZ));
+        if (!(totalWeight > 1.0e-6) || maxSideFlux >= boxSide) {
+            return blowingGrainReenterOffset(flake, frameCounter, windStepX, cameraStepX, windStepZ, cameraStepZ, 0.0,
+                    cameraWorldX, cameraWorldY, cameraWorldZ, blowingHeightScale, boxSide, noLeavesHeights, offsetOut);
+        }
+
+        double weightSum = 0.0;
+        boolean found = false;
+        double bestX = 0.0;
+        double bestWorldY = cameraWorldY;
+        double bestZ = 0.0;
+        double bestGround = SnowLee.NO_HEIGHT;
+        double bestCavityOpen = 1.0;
+        double fallbackX = 0.0;
+        double fallbackWorldY = cameraWorldY;
+        double fallbackZ = 0.0;
+        double fallbackGround = SnowLee.NO_HEIGHT;
+        double fallbackCavityOpen = 1.0;
+
+        for (int candidate = 0; candidate < SnowLee.REENTRY_RIS_CANDIDATES; candidate++) {
+            int reseed = hash(flake ^ (frameCounter * 0x9e3779b9) ^ (candidate * 0x85ebca6b));
+            double pickUnit = ((hash(reseed + 1) >>> 8) + 0.5) * UNIT_SCALE;
+            double depthUnit = ((hash(reseed + 2) >>> 8) + 0.5) * UNIT_SCALE;
+            double alongUnit = ((hash(reseed + 3) >>> 8) + 0.5) * UNIT_SCALE;
+            double heightUnit = ((hash(reseed + 4) >>> 8) + 0.5) * UNIT_SCALE;
+            double selectUnit = ((hash(reseed + 6) >>> 8) + 0.5) * UNIT_SCALE;
+            double pick = pickUnit * totalWeight;
+
+            double candX;
+            double candZ;
+            double candGround;
+            double candWorldY;
+            double candCavityOpen = 1.0;
+            double weight = 0.0;
+            if (pick < sideFluxSum) {
+                double faceX;
+                double faceZ;
+                double normalX = 0.0;
+                double normalZ = 0.0;
+                double proposalFlux;
+                if (pick < fluxNegX) {
+                    faceX = -halfSide;
+                    faceZ = (alongUnit - 0.5) * boxSide;
+                    normalX = 1.0;
+                    proposalFlux = fluxNegX;
+                } else if (pick < fluxNegX + fluxPosX) {
+                    faceX = halfSide;
+                    faceZ = (alongUnit - 0.5) * boxSide;
+                    normalX = -1.0;
+                    proposalFlux = fluxPosX;
+                } else if (pick < fluxNegX + fluxPosX + fluxNegZ) {
+                    faceX = (alongUnit - 0.5) * boxSide;
+                    faceZ = -halfSide;
+                    normalZ = 1.0;
+                    proposalFlux = fluxNegZ;
+                } else {
+                    faceX = (alongUnit - 0.5) * boxSide;
+                    faceZ = halfSide;
+                    normalZ = -1.0;
+                    proposalFlux = fluxPosZ;
+                }
+                int colX = (int) Math.floor(cameraWorldX + faceX);
+                int colZ = (int) Math.floor(cameraWorldZ + faceZ);
+                candGround = noLeavesHeights != null ? noLeavesHeights.heightAt(colX, colZ) : SnowLee.NO_HEIGHT;
+                double sampleOffsetY = candGround > SnowLee.NO_HEIGHT_THRESHOLD
+                        ? (candGround + BLOWING_GRAIN_GROUND_CLEARANCE
+                                + blowingGrainEntryHeight(heightUnit, blowingHeightScale)) - cameraWorldY
+                        : 0.0;
+                turbulenceStepLookup.relativeStepAt(faceX, sampleOffsetY, faceZ, turbScratch);
+                double localInward = (relStepX + turbScratch[0]) * normalX + (relStepZ + turbScratch[2]) * normalZ;
+                double depth = depthUnit * Math.min(Math.max(0.0, localInward), boxSide);
+                candX = Math.max(-halfSide, Math.min(halfSide, faceX + normalX * depth));
+                candZ = Math.max(-halfSide, Math.min(halfSide, faceZ + normalZ * depth));
+                int entryColX = (int) Math.floor(cameraWorldX + candX);
+                int entryColZ = (int) Math.floor(cameraWorldZ + candZ);
+                candGround = noLeavesHeights != null ? noLeavesHeights.heightAt(entryColX, entryColZ)
+                        : SnowLee.NO_HEIGHT;
+                candWorldY = candGround > SnowLee.NO_HEIGHT_THRESHOLD
+                        ? candGround + BLOWING_GRAIN_GROUND_CLEARANCE
+                                + blowingGrainEntryHeight(heightUnit, blowingHeightScale)
+                        : cameraWorldY;
+                if (cavityLookup != null && candGround > SnowLee.NO_HEIGHT_THRESHOLD) {
+                    candCavityOpen = cavityLookup.cavityOpenAt(cameraWorldX + candX, candWorldY, cameraWorldZ + candZ,
+                            candGround);
+                }
+                if (proposalFlux > 1.0e-7 && localInward > 0.0) {
+                    weight = localInward / proposalFlux;
+                }
+            } else {
+                candX = (alongUnit - 0.5) * boxSide;
+                candZ = (heightUnit - 0.5) * boxSide;
+                int colX = (int) Math.floor(cameraWorldX + candX);
+                int colZ = (int) Math.floor(cameraWorldZ + candZ);
+                candGround = noLeavesHeights != null ? noLeavesHeights.heightAt(colX, colZ) : SnowLee.NO_HEIGHT;
+                candWorldY = candGround + BLOWING_GRAIN_GROUND_CLEARANCE;
+                if (candGround > SnowLee.NO_HEIGHT_THRESHOLD) {
+                    if (cavityLookup != null) {
+                        candCavityOpen = cavityLookup.cavityOpenAt(cameraWorldX + candX, candGround + 0.25,
+                                cameraWorldZ + candZ, candGround);
+                    }
+                    if (candCavityOpen >= 0.5) {
+                        turbulenceStepLookup.relativeStepAt(candX, candWorldY - cameraWorldY, candZ, turbScratch);
+                        double localUp = turbScratch[1];
+                        if (groundProposalFlux > 1.0e-7 && localUp > 0.0) {
+                            weight = localUp / groundProposalFlux;
+                            candWorldY += depthUnit * Math.min(localUp, layerHeight);
+                        }
+                    }
+                }
+            }
+
+            if (candidate == 0) {
+                fallbackX = candX;
+                fallbackWorldY = candWorldY;
+                fallbackZ = candZ;
+                fallbackGround = candGround;
+                fallbackCavityOpen = candCavityOpen;
+            }
+            if (weight > 0.0) {
+                weightSum += weight;
+                if (!found || selectUnit * weightSum < weight) {
+                    bestX = candX;
+                    bestWorldY = candWorldY;
+                    bestZ = candZ;
+                    bestGround = candGround;
+                    bestCavityOpen = candCavityOpen;
+                    found = true;
+                }
+            }
+        }
+
+        double chosenX = found ? bestX : fallbackX;
+        double chosenWorldY = found ? bestWorldY : fallbackWorldY;
+        double chosenZ = found ? bestZ : fallbackZ;
+        double chosenGround = found ? bestGround : fallbackGround;
+        double chosenCavityOpen = found ? bestCavityOpen : fallbackCavityOpen;
+        if (!(chosenGround > SnowLee.NO_HEIGHT_THRESHOLD)) {
+            offsetOut[0] = chosenX;
+            offsetOut[1] = 0.0;
+            offsetOut[2] = chosenZ;
+            return false;
+        }
+        double offsetY = chosenWorldY - cameraWorldY;
+        boolean valid = Math.abs(offsetY) < halfSide && chosenCavityOpen >= 0.25;
+        offsetOut[0] = chosenX;
+        offsetOut[1] = Math.max(-halfSide + 0.01, Math.min(halfSide - 0.01, offsetY));
+        offsetOut[2] = chosenZ;
+        return valid;
     }
 
     /**

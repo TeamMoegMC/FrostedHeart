@@ -54,6 +54,9 @@ public final class FogSettingsGameTests {
         checkNumberSetting(helper, SkySetting.SNOW_CAVITY_BRAKE_LENGTH, "snowCavityBrakeLength", 2.0, 0.0, 16.0);
         checkNumberSetting(helper, SkySetting.SNOW_CAVITY_SWIRL, "snowCavitySwirl", 0.25, 0.0, 4.0);
         checkNumberSetting(helper, SkySetting.SNOW_CAVITY_DOWNDRAFT, "snowCavityDowndraft", 0.5, 0.0, 1.0);
+        checkNumberSetting(helper, SkySetting.SNOW_INERTIA, "snowInertia", 1.0, 0.0, 4.0);
+        checkNumberSetting(helper, SkySetting.SNOW_TURBULENCE, "snowTurbulence", 0.5, 0.0, 3.0);
+        checkNumberSetting(helper, SkySetting.SNOW_TURBULENCE_SCALE, "snowTurbulenceScale", 1.0, 1.0, 4.0);
 
         checkSwitchSetting(helper, SkySetting.FOG_ENABLED, "fogEnabled", true);
 
@@ -83,6 +86,7 @@ public final class FogSettingsGameTests {
         checkSwitchSetting(helper, SkySetting.WEATHER_BLOWING_ENABLED, "weatherBlowingEnabled", true);
         checkNumberSetting(helper, SkySetting.WEATHER_BLOWING_VISIBILITY, "weatherBlowingVisibility", 32.0, 4.0,
                 512.0);
+        checkSwitchSetting(helper, SkySetting.WEATHER_BLOWING_GRAINS, "weatherBlowingGrains", true);
         checkSwitchSetting(helper, SkySetting.FOG_DAY_ENABLED, "fogDayEnabled", true);
         checkNumberSetting(helper, SkySetting.FOG_DAY_VISIBILITY, "fogDayVisibility", 48.0, 8.0, 512.0);
         checkNumberSetting(helper, SkySetting.FOG_DAY_TOP_ABOVE_SEA, "fogDayTopAboveSea", 16.0, -32.0, 128.0);
@@ -100,6 +104,7 @@ public final class FogSettingsGameTests {
                 SkySetting.SNOW_COLLISION, SkySetting.SNOW_SPLAT_SECONDS, SkySetting.SNOW_LEE, SkySetting.SNOW_LEE_FILL,
                 SkySetting.SNOW_LEE_BAND,
                 SkySetting.SNOW_CAVITY_BRAKE_LENGTH, SkySetting.SNOW_CAVITY_SWIRL, SkySetting.SNOW_CAVITY_DOWNDRAFT,
+                SkySetting.SNOW_INERTIA, SkySetting.SNOW_TURBULENCE, SkySetting.SNOW_TURBULENCE_SCALE,
                 SkySetting.FOG_ENABLED, SkySetting.FOG_SNOW_VISIBILITY, SkySetting.FOG_BLIZZARD_VISIBILITY,
                 SkySetting.FOG_HEIGHT_SCALE, SkySetting.FOG_LEAF_POROSITY, SkySetting.FOG_FIELD_BUDGET_MICROS,
                 SkySetting.LAMP_FIELD_BUDGET_MICROS, SkySetting.FOG_SNOW_DECAY_LENGTH, SkySetting.FOG_BLIZZARD_DECAY_LENGTH, SkySetting.FOG_FIELD_RADIUS,
@@ -109,6 +114,7 @@ public final class FogSettingsGameTests {
                 SkySetting.FOG_STRUCTURE_EROSION, SkySetting.FOG_STRUCTURE_RANGE, SkySetting.FOG_WIND_SCALE,
                 SkySetting.FOG_CAVITY_SHARE, SkySetting.FOG_LAMP_LIGHT, SkySetting.FOG_LAMP_DIVISOR,
                 SkySetting.WEATHER_BLOWING_ENABLED, SkySetting.WEATHER_BLOWING_VISIBILITY,
+                SkySetting.WEATHER_BLOWING_GRAINS,
                 SkySetting.FOG_DAY_ENABLED, SkySetting.FOG_DAY_VISIBILITY, SkySetting.FOG_DAY_TOP_ABOVE_SEA};
         SkySetting[] settings = SkySetting.values();
         int lastIndex = settings.length - 1;

@@ -305,6 +305,10 @@ public final class LampFogPass {
         return Math.min(setting.maximum(), value);
     }
 
+    static void warmupProgram() {
+        use();
+    }
+
     /**
      * Uses the program, making it first if needed, and points its samplers at their units once it links.
      */

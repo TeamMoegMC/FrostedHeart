@@ -184,6 +184,12 @@ public enum SkySetting {
     SNOW_CAVITY_DOWNDRAFT("snowCavityDowndraft", "Share of the wind that braking takes from snowflakes below a ravine "
             + "or street's braking ceiling that pulls them down instead, so they fall faster there and fewer show in "
             + "the air at once. 0 lets them fall at their own speed.", Rebuilds.NOTHING, 0.5, 0.0, 1.0),
+    SNOW_INERTIA("snowInertia", "Scales how slowly snowflakes adjust to changing wind and gusts. 1 uses each crystal "
+            + "type's physical response time, and 0 turns inertia off.", Rebuilds.NOTHING, 1.0, 0.0, 4.0),
+    SNOW_TURBULENCE("snowTurbulence", "Strength of 3D swirling turbulence and gusts in falling snow, as a multiple of "
+            + "the flakes' mean horizontal drift. 0 turns turbulence off.", Rebuilds.NOTHING, 0.5, 0.0, 3.0),
+    SNOW_TURBULENCE_SCALE("snowTurbulenceScale", "Scale multiplier on the 64-block and 41-block 3D turbulence tiles, "
+            + "at least 1 so both tiles stay larger than the snowflake box.", Rebuilds.NOTHING, 1.0, 1.0, 4.0),
     FOG_ENABLED("fogEnabled", "Draws the fog of snow and blizzards with the calculated sky, thicker in valleys "
             + "and thinner on hills, and as far at every render distance. Off keeps the older fog, which is a share "
             + "of the render distance.", true, null),
@@ -251,6 +257,8 @@ public enum SkySetting {
     WEATHER_BLOWING_VISIBILITY("weatherBlowingVisibility", "Visibility in blocks right at the snow surface at full "
             + "blowing snow, keeping 2% of its contrast. The layer thins quickly with height above the ground.",
             Rebuilds.NOTHING, 32.0, 4.0, 512.0),
+    WEATHER_BLOWING_GRAINS("weatherBlowingGrains", "Draws near-ground blowing snow grains while strong wind lifts "
+            + "snow off the ground. Off leaves only the blowing snow fog layer.", true, null),
     FOG_DAY_ENABLED("fogDayEnabled", "Draws calm humid valley fog from after sunset until after sunrise. Off turns "
             + "fog days off.", true, null),
     FOG_DAY_VISIBILITY("fogDayVisibility", "Visibility in blocks inside a full fog day valley layer, keeping 2% of "

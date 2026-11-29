@@ -319,6 +319,14 @@ final class SnowLeeMap {
     /**
      * Whether a published lee map and its smoothed terrain surface are ready for the flakes to read this frame.
      */
+    static void warmupSmoothProgram() {
+        smoothBuildProgram.use();
+    }
+
+    static void warmupLeeProgram() {
+        buildProgram.use();
+    }
+
     static boolean isActive() {
         return !failed && SkySetting.SNOW_LEE.isOn() && hasPublished && hasPublishedSmooth && !lastCalm
                 && textures[publishedSlot] != 0 && smoothTextures[smoothPublishedSlot] != 0;
