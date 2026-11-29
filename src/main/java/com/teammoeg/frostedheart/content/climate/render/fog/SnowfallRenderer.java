@@ -115,9 +115,10 @@ public final class SnowfallRenderer {
     static final int SMOOTH_HEIGHT_UNIT = 8;
     static final int CAVITY_MAP_UNIT = 9;
     /**
-     * The unit of vanilla's lightmap in look.
+     * The unit of vanilla's lightmap in look, and the 3D snow-share field in motion on a separate texture target.
      */
     private static final int LIGHTMAP_UNIT = 10;
+    private static final int SNOW_FIELD_UNIT = 10;
     private static final int DRAW_2D_TEXTURE_UNITS = 6;
     private static final int UPDATE_2D_TEXTURE_UNITS = 11;
     /**
@@ -418,6 +419,7 @@ public final class SnowfallRenderer {
         int previousExcessTexture = 0;
         int previousTurbulenceTexture = 0;
         int previousShapeVolumeTexture = 0;
+        int previousSnowFieldTexture = 0;
         int previousTransformFeedback = 0;
         boolean rasterizerDiscard = false;
         if (runUpdate) {
@@ -427,6 +429,8 @@ public final class SnowfallRenderer {
             previousTurbulenceTexture = getInteger(GL12.GL_TEXTURE_BINDING_3D);
             RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SHAPE_VOLUME_UNIT);
             previousShapeVolumeTexture = getInteger(GL12.GL_TEXTURE_BINDING_3D);
+            RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SNOW_FIELD_UNIT);
+            previousSnowFieldTexture = getInteger(GL12.GL_TEXTURE_BINDING_3D);
             previousTransformFeedback = getInteger(GL40.GL_TRANSFORM_FEEDBACK_BINDING);
             rasterizerDiscard = GL11.glIsEnabled(GL30.GL_RASTERIZER_DISCARD);
             lookProgram.lamps.save();
@@ -449,7 +453,8 @@ public final class SnowfallRenderer {
                         SnowFlakes.windSpeed(wind.speed(), SkySetting.SNOW_WIND_SHARE.get()), baseFallSpeed,
                         maxDrift);
                 double windDirection = wind.direction();
-                boolean wantsNoLeaves = SkySetting.SNOW_LEE.isOn() || FogCavityMap.isActive() || blowingGrainsActive;
+                boolean wantsNoLeaves = SkySetting.SNOW_LEE.isOn() || FogCavityMap.isActive() || blowingGrainsActive
+                        || SkySetting.SNOW_COLLISION.isOn();
                 int noLeavesTexture = wantsNoLeaves ? ClientSnowField.prepareNoLeavesHeights() : 0;
                 SnowLeeMap.step(level, farHeights, noLeavesTexture, windDirection, flakeWindSpeed, flakeFallSpeed);
                 boolean hasHeights = noLeavesTexture != 0 && farHeights != null && farHeights.isPlaced();
@@ -527,6 +532,8 @@ public final class SnowfallRenderer {
                 GL11.glBindTexture(GL12.GL_TEXTURE_3D, previousTurbulenceTexture);
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SHAPE_VOLUME_UNIT);
                 GL11.glBindTexture(GL12.GL_TEXTURE_3D, previousShapeVolumeTexture);
+                RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SNOW_FIELD_UNIT);
+                GL11.glBindTexture(GL12.GL_TEXTURE_3D, previousSnowFieldTexture);
                 lookProgram.lamps.restore();
             }
             for (int unit = 0; unit < saved2DUnits; unit++) {
@@ -571,7 +578,8 @@ public final class SnowfallRenderer {
             splatOriginY = blockY;
             splatOriginZ = blockZ;
         }
-        boolean bindNoLeaves = hasHeights && (leeActive || cavityActive || blowingGrainsActive);
+        boolean bindNoLeaves = hasHeights && (leeActive || cavityActive || blowingGrainsActive
+                || SkySetting.SNOW_COLLISION.isOn());
         RenderSystem.viewport(0, 0, SnowFlakes.STATE_WIDTH, SnowFlakes.STATE_HEIGHT);
         RenderSystem.disableBlend();
         RenderSystem.disableDepthTest();
@@ -599,6 +607,12 @@ public final class SnowfallRenderer {
             }
             turbulenceDrift.primaryEyeUv(camera.x, camera.y, camera.z, turbulenceScale, turbEyeUv1);
             turbulenceDrift.secondaryEyeUv(camera.x, camera.y, camera.z, turbulenceScale, turbEyeUv2);
+            SnowField snowField = ClientSnowField.field();
+            int snowFieldTexture = ClientSnowField.fieldTexture();
+            boolean hasSnowField = snowField != null && snowFieldTexture != 0 && SnowFieldTextures.hasShownBox();
+            int rawHighestSurface = ClientSnowField.highestSurface();
+            float highestSurface = rawHighestSurface == Integer.MAX_VALUE ? level.getMaxBuildHeight()
+                    : rawHighestSurface;
             int next = 1 - currentState;
             motionTimer.begin();
             try {
@@ -611,12 +625,15 @@ public final class SnowfallRenderer {
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SHAPE_VOLUME_UNIT);
                 GL11.glBindTexture(GL12.GL_TEXTURE_3D, SnowShapeTextures.volumeTexture());
                 bindTexture(SHAPE_ROWS_UNIT, SnowShapeTextures.rowsTexture());
+                RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SNOW_FIELD_UNIT);
+                GL11.glBindTexture(GL12.GL_TEXTURE_3D, hasSnowField ? snowFieldTexture : 0);
                 motionProgram.use();
                 motionProgram.setDrawBuffers();
                 motionProgram.setUniforms(law, fill, stepSeconds, windDirection, flakeWindSpeed, baseFallSpeed,
                         SkySetting.SNOW_INERTIA.get(), turbulenceStrength, turbulenceScale, turbEyeUv1, turbEyeUv2,
                         blowingGrainStart, blowingHeightScale, bindNoLeaves, boxSide, camera, blockX, blockY, blockZ,
-                        volume, farHeights, leeActive, cavityActive, updateFrameCounter);
+                        volume, snowField, hasSnowField, highestSurface, farHeights, leeActive, cavityActive,
+                        updateFrameCounter);
                 SkyGlPass.drawFullScreenQuad();
             } finally {
                 motionTimer.end();
@@ -1025,6 +1042,11 @@ public final class SnowfallRenderer {
         private int leeWindDirectionUniform;
         private int leeFallSpeedUniform;
         private int farHeightsMinUniform;
+        private int hasSnowFieldUniform;
+        private int fieldMaskUniform;
+        private int shownMinUniform;
+        private int shownMaxUniform;
+        private int highestSurfaceUniform;
 
         private void use() {
             Shader newFragment = FHShaders.getSnowFlakeUpdate();
@@ -1059,6 +1081,7 @@ public final class SnowfallRenderer {
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "noLeavesHeights"), NO_LEAVES_HEIGHT_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "smoothHeights"), SMOOTH_HEIGHT_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "cavityMap"), CAVITY_MAP_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "snowField"), SNOW_FIELD_UNIT);
                 crystalWeightsBuffer.clear();
                 for (int category = 0; category < SnowFlakes.CATEGORY_COUNT; category++) {
                     crystalWeightsBuffer.put(category, (float) SnowCrystalMix.typeFallShare(category));
@@ -1108,6 +1131,11 @@ public final class SnowfallRenderer {
                 leeWindDirectionUniform = GL20.glGetUniformLocation(programId, "leeWindDirection");
                 leeFallSpeedUniform = GL20.glGetUniformLocation(programId, "leeFallSpeed");
                 farHeightsMinUniform = GL20.glGetUniformLocation(programId, "farHeightsMin");
+                hasSnowFieldUniform = GL20.glGetUniformLocation(programId, "hasSnowField");
+                fieldMaskUniform = GL20.glGetUniformLocation(programId, "fieldMask");
+                shownMinUniform = GL20.glGetUniformLocation(programId, "shownMin");
+                shownMaxUniform = GL20.glGetUniformLocation(programId, "shownMax");
+                highestSurfaceUniform = GL20.glGetUniformLocation(programId, "highestSurface");
                 return;
             }
             GL20.glUseProgram(program.programId);
@@ -1125,8 +1153,9 @@ public final class SnowfallRenderer {
                 double flakeWindSpeed, double baseFallSpeed, double inertiaScale, double turbulenceStrength,
                 double turbulenceScale, float[] eyeUv1, float[] eyeUv2, int blowingGrainStart,
                 double blowingHeightScale, boolean hasNoLeavesHeights, double boxSide, Vec3 camera,
-                int blockX, int blockY, int blockZ, @Nullable SnowShapeVolume volume, @Nullable FarHeights farHeights,
-                boolean leeActive, boolean cavityActive, int frameCounter) {
+                int blockX, int blockY, int blockZ, @Nullable SnowShapeVolume volume, @Nullable SnowField snowField,
+                boolean hasSnowField, float highestSurface, @Nullable FarHeights farHeights, boolean leeActive,
+                boolean cavityActive, int frameCounter) {
             GL20.glUniform1i(fillStateUniform, fill ? 1 : 0);
             GL20.glUniform1f(stepSecondsUniform, (float) stepSeconds);
             GL20.glUniform2f(windVelocityUniform, (float) (flakeWindSpeed * Math.cos(windDirection)),
@@ -1159,6 +1188,15 @@ public final class SnowfallRenderer {
                 GL20.glUniform3i(volumeCornerUniform, volume.originX() - blockX, volume.originY() - blockY,
                         volume.originZ() - blockZ);
             }
+            GL20.glUniform1i(hasSnowFieldUniform, hasSnowField ? 1 : 0);
+            GL20.glUniform1i(fieldMaskUniform, hasSnowField && snowField != null ? snowField.size() - 1 : 0);
+            if (hasSnowField) {
+                GL20.glUniform3i(shownMinUniform, SnowFieldTextures.shownMinX(), SnowFieldTextures.shownMinY(),
+                        SnowFieldTextures.shownMinZ());
+                GL20.glUniform3i(shownMaxUniform, SnowFieldTextures.shownMaxX(), SnowFieldTextures.shownMaxY(),
+                        SnowFieldTextures.shownMaxZ());
+            }
+            GL20.glUniform1f(highestSurfaceUniform, highestSurface);
             GL20.glUniform1f(leafPorosityUniform, (float) SkySetting.FOG_LEAF_POROSITY.get());
             GL20.glUniform1f(splatSecondsUniform, (float) SkySetting.SNOW_SPLAT_SECONDS.get());
             GL20.glUniform1i(frameCounterUniform, frameCounter);

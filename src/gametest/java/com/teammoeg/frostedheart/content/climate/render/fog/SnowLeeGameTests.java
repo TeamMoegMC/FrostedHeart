@@ -1139,6 +1139,24 @@ public final class SnowLeeGameTests {
                 SnowFlakes.HIT_REFINEMENTS, 0.0);
         checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_REENTRY_RIS_CANDIDATES",
                 SnowLee.REENTRY_RIS_CANDIDATES, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_REENTRY_INFLOW_FACE_SAMPLES",
+                SnowLee.REENTRY_INFLOW_FACE_SAMPLES, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_REENTRY_TURB_FACE_SAMPLES",
+                SnowLee.REENTRY_TURB_FACE_SAMPLES, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_REENTRY_FACE_INSET",
+                SnowLee.REENTRY_FACE_INSET, 1.0e-7);
+        checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_ENTRY_OCCLUSION_ZONE1_MAX_STEPS",
+                SnowFlakes.ENTRY_OCCLUSION_ZONE1_MAX_STEPS, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_ENTRY_OCCLUSION_ZONE2_MAX_STEPS",
+                SnowFlakes.ENTRY_OCCLUSION_ZONE2_MAX_STEPS, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_ENTRY_OCCLUSION_ZONE2_STEP",
+                SnowFlakes.ENTRY_OCCLUSION_ZONE2_STEP, 1.0e-6);
+        checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_ENTRY_OCCLUSION_VERTICAL_RATIO",
+                SnowFlakes.ENTRY_OCCLUSION_VERTICAL_RATIO, 1.0e-6);
+        checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_FIELD_SHELTERED",
+                SnowField.SHELTERED, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.fsh", updateFsh, "SNOW_FIELD_UNREAD",
+                SnowField.UNREAD, 0.0);
 
         // snow_flake_look.fsh:
         checkShaderConstant(helper, "snow_flake_look.fsh", lookFsh, "SNOW_COUNT_FADE",
@@ -1950,6 +1968,346 @@ public final class SnowLeeGameTests {
         helper.assertTrue(culledCount > 0 && visibleCount > 0,
                 "Frustum cull test should exercise both culled (" + culledCount + ") and visible (" + visibleCount
                         + ") spheres");
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 40)
+    public static void volumetricReentryKeepsSkylightInvariantAcrossCameraPositions(GameTestHelper helper) {
+        double roofY = 85.0;
+        double floorY = 60.0;
+        double camY = 70.0;
+        double boxSide = 20.0;
+        double windX = 12.0;
+        double ownFall = 1.8;
+        double downdraft = 0.5;
+        double brakeLength = 2.0;
+        SnowTurbulence sharedTurb = SnowTurbulence.generate(SnowTurbulence.DEFAULT_SEED);
+
+        // 4x4 skylight shaft: density stays invariant whether the camera stands under the opening or under the roof
+        // upwind, downwind, or crosswind, and stays bounded near the wall-straddling face without starvation or spikes:
+        double smallHoleHalf = 2.0;
+        for (double turbRatio : new double[]{0.0, 0.5}) {
+            SnowTurbulence turb = turbRatio > 0.0 ? sharedTurb : null;
+            double underSkylight = simulateSkylightDensity(0.0, camY, 0.0, roofY, floorY, smallHoleHalf, boxSide,
+                    windX, ownFall, downdraft, brakeLength, turbRatio, turb);
+            double underRoofUpwind = simulateSkylightDensity(-6.0, camY, 0.0, roofY, floorY, smallHoleHalf, boxSide,
+                    windX, ownFall, downdraft, brakeLength, turbRatio, turb);
+            double underRoofDownwind = simulateSkylightDensity(6.0, camY, 0.0, roofY, floorY, smallHoleHalf, boxSide,
+                    windX, ownFall, downdraft, brakeLength, turbRatio, turb);
+            double nearBoundary = simulateSkylightDensity(7.8, camY, 0.0, roofY, floorY, smallHoleHalf, boxSide,
+                    windX, ownFall, downdraft, brakeLength, turbRatio, turb);
+            double underRoofCrosswind = simulateSkylightDensity(0.0, camY, 6.0, roofY, floorY, smallHoleHalf, boxSide,
+                    windX, ownFall, downdraft, brakeLength, turbRatio, turb);
+
+            double minInterior = Math.min(Math.min(underSkylight, underRoofUpwind),
+                    Math.min(underRoofDownwind, underRoofCrosswind));
+            double maxInterior = Math.max(Math.max(underSkylight, underRoofUpwind),
+                    Math.max(underRoofDownwind, underRoofCrosswind));
+            helper.assertTrue(minInterior >= 0.60,
+                    "4x4 skylight relative density starved (turbRatio=" + turbRatio + "): under=" + underSkylight
+                            + ", upwind=" + underRoofUpwind + ", downwind=" + underRoofDownwind
+                            + ", crosswind=" + underRoofCrosswind);
+            helper.assertTrue(maxInterior / minInterior <= 1.35,
+                    "4x4 skylight density varied too much with camera position (turbRatio=" + turbRatio + "): min="
+                            + minInterior + ", max=" + maxInterior + " (under=" + underSkylight + ", upwind="
+                            + underRoofUpwind + ", downwind=" + underRoofDownwind + ", cross=" + underRoofCrosswind
+                            + ")");
+            helper.assertTrue(nearBoundary >= 0.60 && nearBoundary <= 1.45,
+                    "4x4 skylight near-boundary density out of [0.60, 1.45] (turbRatio=" + turbRatio + "): "
+                            + nearBoundary);
+        }
+
+        // Wide 8x8 skylight with the -X box face sitting on or just outside the upwind rim (camX = +5.8 and +6.0):
+        // interior velocity guard prevents horizontal wall-teleportation spikes while keeping all spots populated:
+        double wideHoleHalf = 4.0;
+        for (double turbRatio : new double[]{0.0, 0.5}) {
+            SnowTurbulence turb = turbRatio > 0.0 ? sharedTurb : null;
+            double under = simulateSkylightDensity(0.0, camY, 0.0, roofY, floorY, wideHoleHalf, boxSide, windX,
+                    ownFall, downdraft, brakeLength, turbRatio, turb);
+            double upwind = simulateSkylightDensity(-6.0, camY, 0.0, roofY, floorY, wideHoleHalf, boxSide, windX,
+                    ownFall, downdraft, brakeLength, turbRatio, turb);
+            double nearBoundary = simulateSkylightDensity(5.8, camY, 0.0, roofY, floorY, wideHoleHalf, boxSide, windX,
+                    ownFall, downdraft, brakeLength, turbRatio, turb);
+            double downwind = simulateSkylightDensity(6.0, camY, 0.0, roofY, floorY, wideHoleHalf, boxSide, windX,
+                    ownFall, downdraft, brakeLength, turbRatio, turb);
+            double cross = simulateSkylightDensity(0.0, camY, 6.0, roofY, floorY, wideHoleHalf, boxSide, windX,
+                    ownFall, downdraft, brakeLength, turbRatio, turb);
+            double minDensity = Math.min(Math.min(under, upwind), Math.min(Math.min(nearBoundary, downwind), cross));
+            double maxDensity = Math.max(Math.max(under, upwind), Math.max(Math.max(nearBoundary, downwind), cross));
+            helper.assertTrue(minDensity >= 0.55 && maxDensity <= 1.55,
+                    "Wide 8x8 skylight density out of [0.55, 1.55] (turbRatio=" + turbRatio + "): under=" + under
+                            + ", upwind=" + upwind + ", nearBoundary=" + nearBoundary + ", downwind=" + downwind
+                            + ", cross=" + cross);
+        }
+
+        // Deep ravine standing on the floor (42% of the box underground): per-flake stopped velocity keeps live air
+        // density close to 1.0 without underground depletion:
+        for (double turbRatio : new double[]{0.0, 0.5}) {
+            SnowTurbulence turb = turbRatio > 0.0 ? sharedTurb : null;
+            double ravineDensity = simulateSkylightDensity(0.0, camY, 0.0, 95.0, 68.4, 200.0, boxSide, windX, ownFall,
+                    downdraft, brakeLength, turbRatio, turb);
+            helper.assertTrue(ravineDensity >= 0.85 && ravineDensity <= 1.15,
+                    "Deep ravine floor density drifted (turbRatio=" + turbRatio + "): " + ravineDensity);
+        }
+        helper.succeed();
+    }
+
+    private static double simulateSkylightDensity(double camX, double camY, double camZ, double roofY, double floorY,
+            double holeHalf, double boxSide, double windX, double ownFall, double downdraft, double brakeLength,
+            double turbRatio, SnowTurbulence turbField) {
+        int count = 2500;
+        double halfSide = 0.5 * boxSide;
+        double dt = 0.05;
+        int warmupFrames = 140;
+        int measureFrames = 120;
+        double turbStrength = windX * turbRatio;
+        SnowTurbulence.DriftTracker drift = new SnowTurbulence.DriftTracker();
+        float[] uv1 = new float[3];
+        float[] uv2 = new float[3];
+        double[] scratch1 = new double[3];
+        double[] scratch2 = new double[3];
+        double[] turbVel = new double[3];
+        double[] stepScratch = new double[3];
+        double[] reentry = new double[3];
+        double[] stoppedVel = new double[3];
+
+        double[] ox = new double[count];
+        double[] oy = new double[count];
+        double[] oz = new double[count];
+        boolean[] stopped = new boolean[count];
+        for (int flake = 0; flake < count; flake++) {
+            ox[flake] = (SnowFlakes.unit(flake, SnowFlakes.SALT_POSITION_X) - 0.5) * boxSide;
+            oy[flake] = (SnowFlakes.unit(flake, SnowFlakes.SALT_POSITION_Y) - 0.5) * boxSide;
+            oz[flake] = (SnowFlakes.unit(flake, SnowFlakes.SALT_POSITION_Z) - 0.5) * boxSide;
+            double wx = camX + ox[flake];
+            double wy = camY + oy[flake];
+            double wz = camZ + oz[flake];
+            boolean inHole = Math.abs(wx) < holeHalf && Math.abs(wz) < holeHalf;
+            stopped[flake] = !inHole || wy < floorY;
+        }
+
+        SnowLee.RelativeStepLookup stepLookup = (fx, fy, fz, out) -> {
+            double wx = camX + fx;
+            double wy = camY + fy;
+            double wz = camZ + fz;
+            boolean inHole = Math.abs(wx) < holeHalf && Math.abs(wz) < holeHalf;
+            double brakeHeight = inHole ? roofY : SnowLee.NO_HEIGHT;
+            double windScale = SnowLee.brakeWindScaleAt(wy, brakeHeight, brakeLength);
+            double vy = -ownFall + SnowLee.cavityDowndraftVelocity(windX, windScale, downdraft);
+            double tx = 0.0;
+            double ty = 0.0;
+            double tz = 0.0;
+            if (turbField != null) {
+                turbField.sampleTwoScale(uv1[0], uv1[1], uv1[2], uv2[0], uv2[1], uv2[2], fx, fy, fz, 1.0,
+                        turbStrength, scratch1, scratch2, turbVel);
+                tx = turbVel[0] * windScale;
+                ty = turbVel[1] * windScale;
+                tz = turbVel[2] * windScale;
+            }
+            out[0] = (windX * windScale + tx) * dt;
+            out[1] = (vy + ty) * dt;
+            out[2] = tz * dt;
+        };
+
+        // Overlap volume between skylight shaft and the camera box:
+        double overlapMinX = Math.max(-holeHalf, camX - halfSide);
+        double overlapMaxX = Math.min(holeHalf, camX + halfSide);
+        double overlapMinZ = Math.max(-holeHalf, camZ - halfSide);
+        double overlapMaxZ = Math.min(holeHalf, camZ + halfSide);
+        double overlapMinY = Math.max(floorY, camY - halfSide);
+        double overlapMaxY = Math.min(roofY, camY + halfSide);
+        double overlapVolume = Math.max(0.0, overlapMaxX - overlapMinX)
+                * Math.max(0.0, overlapMaxZ - overlapMinZ)
+                * Math.max(0.0, overlapMaxY - overlapMinY);
+        double expectedPerFrame = count * (overlapVolume / (boxSide * boxSide * boxSide));
+
+        long aliveInHoleSum = 0L;
+        for (int frame = 1; frame <= warmupFrames + measureFrames; frame++) {
+            if (turbField != null) {
+                drift.advance(dt, windX, 0.0, 1.0);
+                drift.primaryEyeUv(camX, camY, camZ, 1.0, uv1);
+                drift.secondaryEyeUv(camX, camY, camZ, 1.0, uv2);
+            }
+            boolean measure = frame > warmupFrames;
+            for (int flake = 0; flake < count; flake++) {
+                double wx = camX + ox[flake];
+                double wy = camY + oy[flake];
+                double wz = camZ + oz[flake];
+                boolean inHole = Math.abs(wx) < holeHalf && Math.abs(wz) < holeHalf;
+                double brakeHeight = inHole ? roofY : SnowLee.NO_HEIGHT;
+                double vx;
+                double vy;
+                double vz;
+                if (stopped[flake]) {
+                    double tx = 0.0;
+                    double ty = 0.0;
+                    double tz = 0.0;
+                    if (turbField != null) {
+                        turbField.sampleTwoScale(uv1[0], uv1[1], uv1[2], uv2[0], uv2[1], uv2[2], ox[flake], oy[flake],
+                                oz[flake], 1.0, turbStrength, scratch1, scratch2, turbVel);
+                        tx = turbVel[0];
+                        ty = turbVel[1];
+                        tz = turbVel[2];
+                    }
+                    SnowLee.stoppedVelocity(wy, brakeHeight, brakeLength, windX, 0.0, ownFall, downdraft, tx, ty, tz,
+                            stoppedVel);
+                    vx = stoppedVel[0];
+                    vy = stoppedVel[1];
+                    vz = stoppedVel[2];
+                } else {
+                    stepLookup.relativeStepAt(ox[flake], oy[flake], oz[flake], stepScratch);
+                    vx = stepScratch[0] / dt;
+                    vy = stepScratch[1] / dt;
+                    vz = stepScratch[2] / dt;
+                }
+                double nx = ox[flake] + vx * dt;
+                double ny = oy[flake] + vy * dt;
+                double nz = oz[flake] + vz * dt;
+                if (Math.abs(nx) >= halfSide || Math.abs(ny) >= halfSide || Math.abs(nz) >= halfSide) {
+                    SnowLee.reenterBoxVolumetric(flake, frame, windX * dt, 0.0, ownFall * dt, 0.0, 0.0, 0.0, windX,
+                            downdraft, 0.0, dt, turbStrength * dt, true, false, boxSide, stepLookup, stepScratch,
+                            reentry);
+                    ox[flake] = reentry[0];
+                    oy[flake] = reentry[1];
+                    oz[flake] = reentry[2];
+                    double ewx = camX + ox[flake];
+                    double ewy = camY + oy[flake];
+                    double ewz = camZ + oz[flake];
+                    boolean entryInHole = Math.abs(ewx) < holeHalf && Math.abs(ewz) < holeHalf;
+                    // Entry occlusion stops any flake entering under the surrounding roof or below the floor:
+                    stopped[flake] = !entryInHole || ewy < floorY;
+                } else {
+                    ox[flake] = nx;
+                    oy[flake] = ny;
+                    oz[flake] = nz;
+                    if (!stopped[flake]) {
+                        double nwx = camX + nx;
+                        double nwy = camY + ny;
+                        double nwz = camZ + nz;
+                        boolean nextInHole = Math.abs(nwx) < holeHalf && Math.abs(nwz) < holeHalf;
+                        if (!nextInHole || nwy < floorY) {
+                            stopped[flake] = true;
+                        }
+                    }
+                }
+                if (measure && !stopped[flake]) {
+                    double mwx = camX + ox[flake];
+                    double mwy = camY + oy[flake];
+                    double mwz = camZ + oz[flake];
+                    if (Math.abs(mwx) < holeHalf && Math.abs(mwz) < holeHalf && mwy >= floorY && mwy < roofY) {
+                        aliveInHoleSum++;
+                    }
+                }
+            }
+        }
+        return expectedPerFrame > 0.0 ? (aliveInHoleSum / (double) measureFrames) / expectedPerFrame : 0.0;
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 40)
+    public static void volumetricReentryConservesOpenPlainAndMovingCameraDensity(GameTestHelper helper) {
+        int count = 4000;
+        double boxSide = 40.0;
+        double halfSide = 0.5 * boxSide;
+        double windX = 8.0;
+        double windZ = 3.0;
+        double windSpeed = Math.hypot(windX, windZ);
+        double ownFall = 1.2;
+        double dt = 0.05;
+        double camStepX = 0.25;
+        double camStepY = -0.10;
+        double camStepZ = 0.15;
+        SnowTurbulence turbField = SnowTurbulence.generate(SnowTurbulence.DEFAULT_SEED);
+        double[] scratch1 = new double[3];
+        double[] scratch2 = new double[3];
+        double[] turbVel = new double[3];
+        float[] uv1 = new float[3];
+        float[] uv2 = new float[3];
+
+        for (double turbRatio : new double[]{0.0, 0.5}) {
+            double turbStrength = windSpeed * turbRatio;
+            SnowTurbulence.DriftTracker drift = new SnowTurbulence.DriftTracker();
+            double[] ox = new double[count];
+            double[] oy = new double[count];
+            double[] oz = new double[count];
+            for (int flake = 0; flake < count; flake++) {
+                ox[flake] = (SnowFlakes.unit(flake, SnowFlakes.SALT_POSITION_X) - 0.5) * boxSide;
+                oy[flake] = (SnowFlakes.unit(flake, SnowFlakes.SALT_POSITION_Y) - 0.5) * boxSide;
+                oz[flake] = (SnowFlakes.unit(flake, SnowFlakes.SALT_POSITION_Z) - 0.5) * boxSide;
+            }
+            SnowLee.RelativeStepLookup openLookup = (fx, fy, fz, out) -> {
+                double tx = 0.0;
+                double ty = 0.0;
+                double tz = 0.0;
+                if (turbStrength > 0.0) {
+                    turbField.sampleTwoScale(uv1[0], uv1[1], uv1[2], uv2[0], uv2[1], uv2[2], fx, fy, fz, 1.0,
+                            turbStrength, scratch1, scratch2, turbVel);
+                    tx = turbVel[0];
+                    ty = turbVel[1];
+                    tz = turbVel[2];
+                }
+                out[0] = (windX + tx) * dt - camStepX;
+                out[1] = (-ownFall + ty) * dt - camStepY;
+                out[2] = (windZ + tz) * dt - camStepZ;
+            };
+            double[] stepScratch = new double[3];
+            double[] reentry = new double[3];
+            int bins = 4;
+            long[] binCounts = new long[bins * bins * bins];
+            int warmupFrames = 120;
+            int measureFrames = 80;
+            double camX = 0.0;
+            double camY = 100.0;
+            double camZ = 0.0;
+            for (int frame = 1; frame <= warmupFrames + measureFrames; frame++) {
+                camX += camStepX;
+                camY += camStepY;
+                camZ += camStepZ;
+                if (turbStrength > 0.0) {
+                    drift.advance(dt, windX, windZ, 1.0);
+                    drift.primaryEyeUv(camX, camY, camZ, 1.0, uv1);
+                    drift.secondaryEyeUv(camX, camY, camZ, 1.0, uv2);
+                }
+                boolean measure = frame > warmupFrames;
+                for (int flake = 0; flake < count; flake++) {
+                    openLookup.relativeStepAt(ox[flake], oy[flake], oz[flake], stepScratch);
+                    double nx = ox[flake] + stepScratch[0];
+                    double ny = oy[flake] + stepScratch[1];
+                    double nz = oz[flake] + stepScratch[2];
+                    if (Math.abs(nx) >= halfSide || Math.abs(ny) >= halfSide || Math.abs(nz) >= halfSide) {
+                        SnowLee.reenterBoxVolumetric(flake, frame, windX * dt, camStepX, ownFall * dt, camStepY,
+                                windZ * dt, camStepZ, windSpeed, 0.5, 0.25 * windSpeed, dt, turbStrength * dt, true,
+                                true, boxSide, openLookup, stepScratch, reentry);
+                        ox[flake] = reentry[0];
+                        oy[flake] = reentry[1];
+                        oz[flake] = reentry[2];
+                    } else {
+                        ox[flake] = nx;
+                        oy[flake] = ny;
+                        oz[flake] = nz;
+                    }
+                    if (measure) {
+                        int bx = Math.max(0,
+                                Math.min(bins - 1, (int) Math.floor((ox[flake] + halfSide) * bins / boxSide)));
+                        int by = Math.max(0,
+                                Math.min(bins - 1, (int) Math.floor((oy[flake] + halfSide) * bins / boxSide)));
+                        int bz = Math.max(0,
+                                Math.min(bins - 1, (int) Math.floor((oz[flake] + halfSide) * bins / boxSide)));
+                        binCounts[(bz * bins + by) * bins + bx]++;
+                    }
+                }
+            }
+            double expected = (double) count * measureFrames / (bins * bins * bins);
+            double minRatio = Double.POSITIVE_INFINITY;
+            double maxRatio = 0.0;
+            for (long binCount : binCounts) {
+                double ratio = binCount / expected;
+                minRatio = Math.min(minRatio, ratio);
+                maxRatio = Math.max(maxRatio, ratio);
+            }
+            helper.assertTrue(minRatio >= 0.72 && maxRatio <= 1.35,
+                    "Volumetric re-entry distorted moving-camera open-plain density (turbRatio=" + turbRatio
+                            + "): minRatio=" + minRatio + ", maxRatio=" + maxRatio);
+        }
         helper.succeed();
     }
 

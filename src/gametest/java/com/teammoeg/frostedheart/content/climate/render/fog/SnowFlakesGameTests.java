@@ -21,6 +21,10 @@ package com.teammoeg.frostedheart.content.climate.render.fog;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -1061,6 +1065,174 @@ public final class SnowFlakesGameTests {
         double rimDensity = rimVisibleSum / Math.max(1.0, rimArea);
         double pitRelative = rimDensity > 0.0 ? pitDensity / rimDensity : 0.0;
         return new double[]{meanTileMin, meanTileMax, finalTileMax, surfaceSheetShare, activeShare, pitRelative};
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 20)
+    public static void entryOcclusionStopsTallCaveRoofsWallsAndSlabsAcrossAllThreeZones(GameTestHelper helper) {
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        BlockState topSlab = Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP);
+        BlockState leaves = Blocks.OAK_LEAVES.defaultBlockState();
+
+        // Zone 1 (SnowShapeVolume, +-32 around (0, 64, 0)):
+        // 1-block roof at y = 92 (28 blocks above camera) covering x in [-10, 10], z in [-10, 10],
+        // open upwind mouth for x < -10:
+        SnowShapeVolume zone1Roof = new SnowShapeVolume(new SnowShapes());
+        zone1Roof.fill(0, 64, 0);
+        for (int x = -10; x <= 10; x++) {
+            for (int z = -10; z <= 10; z++) {
+                zone1Roof.onBlockChanged(x, 92, z, stone);
+            }
+        }
+        SnowLee.HeightLookup roof92Heights = (x, z) -> (x >= -10 && x <= 10 && z >= -10 && z <= 10) ? (short) 93
+                : (short) 60;
+        SnowFlakes.FieldDistanceLookup openField = (x, y, z) -> 0;
+
+        // Calm vertical entry under 28-block roof (box top at y = 84 < 92): blocked in Zone 1!
+        helper.assertTrue(SnowFlakes.isEntryOccluded(zone1Roof, openField, roof92Heights, null, 7, 0.3,
+                        0.5, 84.0, 0.5, 0.0, 0.0, 0.6, 120.0),
+                "Calm vertical flake under 28-block-high roof should be occluded in Zone 1");
+        // Diagonal wind blowing in through open upwind mouth (wind +X, ray marches -X and +Y, passes x = -11 at y = 86):
+        helper.assertTrue(!SnowFlakes.isEntryOccluded(zone1Roof, openField, roof92Heights, null, 7, 0.3,
+                        -8.0, 84.0, 0.5, 4.0, 0.0, 1.0, 120.0),
+                "Flake entering diagonally through open upwind cave mouth should remain clear");
+        // Deeper under roof in same wind (hits 1-block roof at x = 0..10 before reaching mouth):
+        helper.assertTrue(SnowFlakes.isEntryOccluded(zone1Roof, openField, roof92Heights, null, 7, 0.3,
+                        8.0, 84.0, 0.5, 2.0, 0.0, 1.0, 120.0),
+                "Flake deeper under 28-block roof should hit roof along slanted backward ray");
+
+        // Thin 0.5-block top-slab roof at y = 90: DDA must never skip a half-block slab!
+        SnowShapeVolume slabVolume = new SnowShapeVolume(new SnowShapes());
+        slabVolume.fill(0, 64, 0);
+        for (int x = -4; x <= 4; x++) {
+            for (int z = -4; z <= 4; z++) {
+                slabVolume.onBlockChanged(x, 90, z, topSlab);
+            }
+        }
+        helper.assertTrue(SnowFlakes.isEntryOccluded(slabVolume, openField, (x, z) -> (short) 91, null, 11, 0.3,
+                        0.5, 84.0, 0.5, 0.0, 0.0, 0.6, 120.0),
+                "Zone 1 DDA must catch a 0.5-block top-slab roof");
+
+        // Tall forest canopy (25 blocks overhead at y = 89): passes deterministically at leafPorosity = 0.30!
+        SnowShapeVolume canopyVolume = new SnowShapeVolume(new SnowShapes());
+        canopyVolume.fill(0, 64, 0);
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                canopyVolume.onBlockChanged(x, 89, z, leaves);
+            }
+        }
+        int passedLeaves = 0;
+        int canopySamples = 400;
+        for (int flake = 0; flake < canopySamples; flake++) {
+            boolean occluded = SnowFlakes.isEntryOccluded(canopyVolume, openField, (x, z) -> (short) 60, null,
+                    flake, 0.30, 0.5, 84.0, 0.5, 0.0, 0.0, 0.6, 120.0);
+            boolean expectedPass = SnowFlakes.leafPassUnit(flake, 0, 89, 0) < 0.30;
+            helper.assertTrue(occluded == !expectedPass,
+                    "Overhead leaf occlusion should match deterministic leafPassUnit for flake " + flake);
+            if (!occluded) {
+                passedLeaves++;
+            }
+        }
+        double passShare = (double) passedLeaves / canopySamples;
+        helper.assertTrue(passShare >= 0.22 && passShare <= 0.38,
+                "Overhead leaf pass share should be near leafPorosity 0.30, got " + passShare);
+
+        // Zone 2 (SnowField 32..64 blocks away): 1-block roof at y = 114 (50 blocks above camera at y = 64),
+        // with skylight at x in [-4, 4), z in [-4, 4):
+        SnowShapeVolume emptyZone1 = new SnowShapeVolume(new SnowShapes());
+        emptyZone1.fill(0, 64, 0);
+        SnowFlakes.FieldDistanceLookup zone2CaveField = (x, y, z) -> {
+            if (x < -64 || x > 63 || y < 0 || y > 127 || z < -64 || z > 63) {
+                return SnowField.UNREAD;
+            }
+            boolean inSkylight = x >= -4 && x < 4 && z >= -4 && z < 4;
+            if (inSkylight) {
+                return 0;
+            }
+            if (y == 114) {
+                return SnowField.SHELTERED;
+            }
+            return y < 114 ? 48 : 0;
+        };
+        SnowLee.HeightLookup zone2Heights = (x, z) -> (x >= -4 && x < 4 && z >= -4 && z < 4) ? (short) 60 : (short) 115;
+        helper.assertTrue(SnowFlakes.isEntryOccluded(emptyZone1, zone2CaveField, zone2Heights, null, 3, 0.3,
+                        8.5, 84.0, 0.5, 0.0, 0.0, 0.6, 130.0),
+                "50-block-high roof in Zone 2 must occlude entering flake");
+        helper.assertTrue(!SnowFlakes.isEntryOccluded(emptyZone1, zone2CaveField, zone2Heights, null, 3, 0.3,
+                        0.5, 84.0, 0.5, 0.08, 0.0, 4.0, 130.0),
+                "Vertical wind-braked skylight in Zone 2 must pass via fieldByte == 0 shortcut");
+
+        // Zone 3 (beyond +-64 via noLeavesHeights): 80-block-high cavern roof at y = 144 with skylight:
+        SnowFlakes.FieldDistanceLookup deepCavernField = (x, y, z) -> {
+            if (x < -64 || x > 63 || y < 0 || y > 127 || z < -64 || z > 63) {
+                return SnowField.UNREAD;
+            }
+            boolean inSkylight = x >= -4 && x < 4 && z >= -4 && z < 4;
+            return inSkylight ? 0 : 40;
+        };
+        SnowLee.HeightLookup deepCavernHeights = (x, z) -> (x >= -4 && x < 4 && z >= -4 && z < 4)
+                ? (short) 60 : (short) 145;
+        helper.assertTrue(SnowFlakes.isEntryOccluded(emptyZone1, deepCavernField, deepCavernHeights, null, 5, 0.3,
+                        10.5, 84.0, 0.5, 0.0, 0.0, 0.6, 160.0),
+                "80-block-high cavern roof must occlude via Zone 3 noLeavesHeights");
+        helper.assertTrue(!SnowFlakes.isEntryOccluded(emptyZone1, deepCavernField, deepCavernHeights, null, 5, 0.3,
+                        0.5, 84.0, 0.5, 0.05, 0.0, 3.5, 160.0),
+                "80-block-high skylight must remain clear in Zone 3");
+
+        // Upwind wall 25 blocks upwind (Zone 1) and 45 blocks upwind (Zone 2) beyond halfSide = 20:
+        SnowShapeVolume wall25 = new SnowShapeVolume(new SnowShapes());
+        wall25.fill(0, 64, 0);
+        for (int y = 60; y <= 90; y++) {
+            for (int z = -10; z <= 10; z++) {
+                wall25.onBlockChanged(-25, y, z, stone);
+            }
+        }
+        helper.assertTrue(SnowFlakes.isEntryOccluded(wall25, openField, (x, z) -> x == -25 ? (short) 91 : (short) 60,
+                        null, 9, 0.3, -15.0, 70.0, 0.5, 6.0, 0.0, 1.2, 100.0),
+                "Upwind wall 25 blocks away (past halfSide) must cast wind shadow in Zone 1");
+        helper.assertTrue(!SnowFlakes.isEntryOccluded(wall25, openField, (x, z) -> x == -25 ? (short) 91 : (short) 60,
+                        null, 9, 0.3, -15.0, 92.0, 0.5, 6.0, 0.0, 1.2, 100.0),
+                "Flake above 25-block upwind wall must remain clear");
+
+        SnowFlakes.FieldDistanceLookup wall45Field = (x, y, z) -> {
+            if (x < -64 || x > 63 || y < 0 || y > 127 || z < -64 || z > 63) {
+                return SnowField.UNREAD;
+            }
+            return (x == -45 && y <= 90) ? SnowField.SHELTERED : 0;
+        };
+        helper.assertTrue(SnowFlakes.isEntryOccluded(emptyZone1, wall45Field,
+                        (x, z) -> x == -45 ? (short) 91 : (short) 60, null, 9, 0.3, -15.0, 70.0, 0.5,
+                        6.0, 0.0, 1.2, 100.0),
+                "Upwind wall 45 blocks away must cast wind shadow in Zone 2");
+
+        // Rounded snowy hill 40 blocks upwind rising at slope 0.40 (H == S, leeSlope = -0.40 along +X wind):
+        SnowFlakes.FieldDistanceLookup roundedHillField = (x, y, z) -> {
+            if (x < -64 || x > 63 || y < 0 || y > 127 || z < -64 || z > 63) {
+                return SnowField.UNREAD;
+            }
+            double hillH = 64.0 + Math.max(0.0, -x) * 0.40;
+            return y < (int) Math.floor(hillH) ? SnowField.SHELTERED : 0;
+        };
+        SnowLee.HeightLookup roundedHillHeights = (x, z) -> (short) Math.floor(64.0 + Math.max(0.0, -x) * 0.40);
+        SnowFlakes.TerrainSlopeLookup roundedHillSlope = (wx, wz, out) -> {
+            out[0] = -0.40;
+            out[1] = 64.0 + Math.max(0.0, -wx) * 0.40;
+        };
+        helper.assertTrue(!SnowFlakes.isEntryOccluded(emptyZone1, roundedHillField, roundedHillHeights,
+                        roundedHillSlope, 13, 0.3, -10.0, 70.0, 0.5, 12.0, 0.0, 1.8, 120.0),
+                "Terrain-following lift must clear a rounded snowy hill without casting a false dry shadow");
+
+        // SnowField UNREAD / shownBox lag fallback during fast flight must never falsely stop open-sky flakes:
+        SnowFlakes.FieldDistanceLookup unreadField = (x, y, z) -> SnowField.UNREAD;
+        helper.assertTrue(!SnowFlakes.isEntryOccluded(emptyZone1, unreadField, (x, z) -> (short) 64, null, 15, 0.3,
+                        0.5, 80.0, 0.5, 6.0, 0.0, 1.2, 100.0),
+                "Unread SnowField cells during fast flight must fall through to open sky instead of blocking");
+
+        // Open sky above highestSurface exits immediately clear even if a lookup were solid below:
+        helper.assertTrue(!SnowFlakes.isEntryOccluded(emptyZone1, (x, y, z) -> SnowField.SHELTERED,
+                        (x, z) -> (short) 64, null, 17, 0.3, 0.5, 105.0, 0.5, 6.0, 0.0, 1.2, 100.0),
+                "Entry above highestSurface must early-out clear immediately");
+
+        helper.succeed();
     }
 
     private static double smoothstep(double edge0, double edge1, double x) {

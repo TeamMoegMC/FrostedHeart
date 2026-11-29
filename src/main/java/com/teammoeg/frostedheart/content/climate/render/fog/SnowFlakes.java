@@ -85,6 +85,23 @@ public final class SnowFlakes {
      */
     public static final int HIT_REFINEMENTS = 4;
     /**
+     * Maximum 3D DDA block steps through SnowShapeVolume (Zone 1) during backward entry occlusion.
+     */
+    public static final int ENTRY_OCCLUSION_ZONE1_MAX_STEPS = 96;
+    /**
+     * Maximum steps through SnowField (Zone 2, 32 to 64 blocks) during backward entry occlusion.
+     */
+    public static final int ENTRY_OCCLUSION_ZONE2_MAX_STEPS = 80;
+    /**
+     * Maximum per-axis block advance per Zone 2 step so a 1-block roof or wall can never be skipped even with hill lift.
+     */
+    public static final double ENTRY_OCCLUSION_ZONE2_STEP = 0.95;
+    /**
+     * Horizontal-to-vertical ratio below which a backward entry ray counts as near-vertical for SnowField's exact
+     * distance-zero open-sky shortcut.
+     */
+    public static final double ENTRY_OCCLUSION_VERTICAL_RATIO = 0.05;
+    /**
      * What findHit gives when the flake passes, and when it starts inside a shape, which stops it without a splat.
      */
     public static final int NO_HIT = -1;
@@ -1106,6 +1123,223 @@ public final class SnowFlakes {
             return positive ? 0 : 1;
         }
         return positive ? 2 : 3;
+    }
+
+    /**
+     * Lookup of raw SnowField distance bytes (0..CAP, SnowField.SHELTERED, or SnowField.UNREAD outside the shown box)
+     * for the CPU entry-occlusion twin.
+     */
+    @FunctionalInterface
+    public interface FieldDistanceLookup {
+        int distanceAt(int worldX, int worldY, int worldZ);
+    }
+
+    /**
+     * Lookup of wind-aligned smoothed terrain slope (w . grad S in out[0]) and smoothed terrain height S (in out[1])
+     * at a world (x, z) position for the CPU entry-occlusion twin.
+     */
+    @FunctionalInterface
+    public interface TerrainSlopeLookup {
+        void slopeAndSmoothAt(double worldX, double worldZ, double[] slopeAndSmoothOut);
+    }
+
+    /**
+     * Tests whether a world point inside the given block lies in a filled voxel of a non-full SnowShapes shape.
+     */
+    private static boolean isBlockVoxelFilled(SnowShapes shapes, int shape, double worldX, double worldY,
+            double worldZ, int blockX, int blockY, int blockZ) {
+        int voxelX = Math.max(0, Math.min(SnowShapes.SIDE - 1,
+                (int) Math.floor((worldX - blockX) * SnowShapes.SIDE)));
+        int voxelY = Math.max(0, Math.min(SnowShapes.SIDE - 1,
+                (int) Math.floor((worldY - blockY) * SnowShapes.SIDE)));
+        int voxelZ = Math.max(0, Math.min(SnowShapes.SIDE - 1,
+                (int) Math.floor((worldZ - blockZ) * SnowShapes.SIDE)));
+        return shapes.isFilled(shape, voxelX, voxelY, voxelZ);
+    }
+
+    /**
+     * Traces backward from a falling flake's entry point along its mean incoming trajectory (without instantaneous
+     * turbulence and always upward) through Zone 1 (SnowShapeVolume 3D DDA), Zone 2 (SnowField with terrain-following
+     * hill lift), and Zone 3 (noLeavesHeights) to stop flakes whose path into the box is blocked by a roof or wall
+     * outside the near flake box. Matches snowEntryOccluded in snow_flake_update.fsh.
+     */
+    public static boolean isEntryOccluded(SnowShapeVolume volume, FieldDistanceLookup snowField,
+            SnowLee.HeightLookup noLeavesHeights, TerrainSlopeLookup terrainSlope, int flake, double leafPorosity,
+            double startX, double startY, double startZ, double meanWindX, double meanWindZ, double meanDownSpeed,
+            double highestSurface) {
+        if (volume != null && volume.hasPosition()) {
+            double[] entryPoint = {startX, startY, startZ};
+            if (hitIdAt(volume, flake, leafPorosity, entryPoint) != 0) {
+                return true;
+            }
+        }
+        if (startY >= highestSurface) {
+            return false;
+        }
+        double safeDown = Math.max(meanDownSpeed, 1.0e-4);
+        double horizWind = Math.hypot(meanWindX, meanWindZ);
+        double rawBaseX = -meanWindX;
+        double rawBaseY = safeDown;
+        double rawBaseZ = -meanWindZ;
+        double rawBaseLen = Math.sqrt(rawBaseX * rawBaseX + rawBaseY * rawBaseY + rawBaseZ * rawBaseZ);
+        double baseDirX = rawBaseX / rawBaseLen;
+        double baseDirY = rawBaseY / rawBaseLen;
+        double baseDirZ = rawBaseZ / rawBaseLen;
+        double baseHoriz = Math.hypot(baseDirX, baseDirZ);
+        boolean nearVertical = baseHoriz <= ENTRY_OCCLUSION_VERTICAL_RATIO * baseDirY;
+
+        double[] slopeScratch = terrainSlope != null ? new double[2] : null;
+        double zone1Up = safeDown;
+        if (terrainSlope != null && !nearVertical && horizWind > 1.0e-4) {
+            terrainSlope.slopeAndSmoothAt(startX, startZ, slopeScratch);
+            double localSlope = slopeScratch[0];
+            double localSmooth = slopeScratch[1];
+            if (localSlope < 0.0 && localSmooth > SnowLee.NO_HEIGHT_THRESHOLD) {
+                double heightFade = 1.0 - clamp((startY - localSmooth) / SnowLee.TERRAIN_FOLLOW_HEIGHT);
+                zone1Up += (-localSlope) * horizWind * heightFade;
+            }
+        }
+        double rawZ1Len = Math.sqrt(rawBaseX * rawBaseX + zone1Up * zone1Up + rawBaseZ * rawBaseZ);
+        double z1DirX = rawBaseX / rawZ1Len;
+        double z1DirY = zone1Up / rawZ1Len;
+        double z1DirZ = rawBaseZ / rawZ1Len;
+
+        double tEnter = 0.0;
+        if (volume != null && volume.hasPosition()) {
+            int blockX = (int) Math.floor(startX);
+            int blockY = (int) Math.floor(startY);
+            int blockZ = (int) Math.floor(startZ);
+            int stepX = 0;
+            int stepY = 0;
+            int stepZ = 0;
+            double tMaxX = 1.0e30;
+            double tMaxY = 1.0e30;
+            double tMaxZ = 1.0e30;
+            double tDeltaX = 1.0e30;
+            double tDeltaY = 1.0e30;
+            double tDeltaZ = 1.0e30;
+            if (z1DirX > 1.0e-6) {
+                stepX = 1;
+                tMaxX = (blockX + 1.0 - startX) / z1DirX;
+                tDeltaX = 1.0 / z1DirX;
+            } else if (z1DirX < -1.0e-6) {
+                stepX = -1;
+                tMaxX = (blockX - startX) / z1DirX;
+                tDeltaX = -1.0 / z1DirX;
+            }
+            if (z1DirY > 1.0e-6) {
+                stepY = 1;
+                tMaxY = (blockY + 1.0 - startY) / z1DirY;
+                tDeltaY = 1.0 / z1DirY;
+            }
+            if (z1DirZ > 1.0e-6) {
+                stepZ = 1;
+                tMaxZ = (blockZ + 1.0 - startZ) / z1DirZ;
+                tDeltaZ = 1.0 / z1DirZ;
+            } else if (z1DirZ < -1.0e-6) {
+                stepZ = -1;
+                tMaxZ = (blockZ - startZ) / z1DirZ;
+                tDeltaZ = -1.0 / z1DirZ;
+            }
+            SnowShapes shapes = volume.shapes();
+            for (int stepIndex = 0; stepIndex < ENTRY_OCCLUSION_ZONE1_MAX_STEPS; stepIndex++) {
+                if (!volume.contains(blockX, blockY, blockZ)) {
+                    break;
+                }
+                if (blockY >= highestSurface) {
+                    return false;
+                }
+                double tExit = Math.min(tMaxX, Math.min(tMaxY, tMaxZ));
+                int id = volume.idAt(blockX, blockY, blockZ);
+                int shape = SnowShapes.shapeIndex(id);
+                if (shape != SnowShapes.EMPTY_SHAPE) {
+                    boolean leafPasses = SnowShapes.isLeaves(id)
+                            && leafPassUnit(flake, blockX, blockY, blockZ) < leafPorosity;
+                    if (!leafPasses) {
+                        if (shape == SnowShapes.FULL_SHAPE) {
+                            return true;
+                        }
+                        double seg = Math.max(0.0, tExit - tEnter);
+                        double t25 = tEnter + 0.25 * seg;
+                        double t50 = tEnter + 0.5 * seg;
+                        double t75 = tEnter + 0.75 * seg;
+                        if (isBlockVoxelFilled(shapes, shape, startX + z1DirX * t25, startY + z1DirY * t25,
+                                startZ + z1DirZ * t25, blockX, blockY, blockZ)
+                                || isBlockVoxelFilled(shapes, shape, startX + z1DirX * t50, startY + z1DirY * t50,
+                                        startZ + z1DirZ * t50, blockX, blockY, blockZ)
+                                || isBlockVoxelFilled(shapes, shape, startX + z1DirX * t75, startY + z1DirY * t75,
+                                        startZ + z1DirZ * t75, blockX, blockY, blockZ)) {
+                            return true;
+                        }
+                    }
+                }
+                if (tMaxX <= tMaxY && tMaxX <= tMaxZ) {
+                    tEnter = tMaxX;
+                    tMaxX += tDeltaX;
+                    blockX += stepX;
+                } else if (tMaxY <= tMaxZ) {
+                    tEnter = tMaxY;
+                    tMaxY += tDeltaY;
+                    blockY += stepY;
+                } else {
+                    tEnter = tMaxZ;
+                    tMaxZ += tDeltaZ;
+                    blockZ += stepZ;
+                }
+            }
+        }
+
+        double rayX = startX + z1DirX * tEnter;
+        double rayY = startY + z1DirY * tEnter;
+        double rayZ = startZ + z1DirZ * tEnter;
+        if (snowField != null) {
+            for (int stepIndex = 0; stepIndex < ENTRY_OCCLUSION_ZONE2_MAX_STEPS; stepIndex++) {
+                int blockX = (int) Math.floor(rayX);
+                int blockY = (int) Math.floor(rayY);
+                int blockZ = (int) Math.floor(rayZ);
+                if (blockY >= highestSurface) {
+                    return false;
+                }
+                int fieldByte = snowField.distanceAt(blockX, blockY, blockZ);
+                if (fieldByte == SnowField.UNREAD) {
+                    break;
+                }
+                if (fieldByte >= SnowField.SHELTERED) {
+                    return true;
+                }
+                if (nearVertical && fieldByte == 0) {
+                    return false;
+                }
+                double stepYRate = baseDirY;
+                if (terrainSlope != null && !nearVertical) {
+                    terrainSlope.slopeAndSmoothAt(rayX, rayZ, slopeScratch);
+                    double leeSlope = slopeScratch[0];
+                    double smoothHeight = slopeScratch[1];
+                    if (leeSlope < 0.0 && smoothHeight > SnowLee.NO_HEIGHT_THRESHOLD) {
+                        double heightFade = 1.0 - clamp((rayY - smoothHeight) / SnowLee.TERRAIN_FOLLOW_HEIGHT);
+                        stepYRate = baseDirY + (-leeSlope) * baseHoriz * heightFade;
+                    }
+                }
+                double maxComponent = Math.max(Math.max(Math.abs(baseDirX), Math.abs(baseDirZ)), Math.abs(stepYRate));
+                double stepSize = ENTRY_OCCLUSION_ZONE2_STEP / Math.max(maxComponent, 1.0e-4);
+                rayX += baseDirX * stepSize;
+                rayY += stepYRate * stepSize;
+                rayZ += baseDirZ * stepSize;
+            }
+        }
+
+        if (rayY >= highestSurface) {
+            return false;
+        }
+        if (noLeavesHeights != null) {
+            int colX = (int) Math.floor(rayX);
+            int colZ = (int) Math.floor(rayZ);
+            double columnHeight = noLeavesHeights.heightAt(colX, colZ);
+            if (columnHeight > SnowLee.NO_HEIGHT_THRESHOLD && rayY < columnHeight) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

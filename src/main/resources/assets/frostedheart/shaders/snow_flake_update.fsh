@@ -54,6 +54,13 @@ uniform float typeResponseSeconds[SNOW_CATEGORY_COUNT];
 uniform int blowingGrainStart;
 uniform float blowingHeightScale;
 uniform int hasNoLeavesHeights;
+// 3D snow-share field for Zone 2 backward entry occlusion (32 to 64 blocks) and highest loaded surface for early-out:
+uniform sampler3D snowField;
+uniform int hasSnowField;
+uniform int fieldMask;
+uniform ivec3 shownMin;
+uniform ivec3 shownMax;
+uniform float highestSurface;
 
 out vec4 nextState;
 out vec4 nextSplat;
@@ -74,6 +81,15 @@ const float SNOW_SUBSTEP_BLOCKS = 0.25;
 const int SNOW_MOST_SUBSTEPS = 16;
 const int SNOW_HIT_REFINEMENTS = 4;
 const int SNOW_REENTRY_RIS_CANDIDATES = 8;
+const int SNOW_REENTRY_INFLOW_FACE_SAMPLES = 4;
+const int SNOW_REENTRY_TURB_FACE_SAMPLES = 2;
+const float SNOW_REENTRY_FACE_INSET = 1.0e-3;
+const int SNOW_ENTRY_OCCLUSION_ZONE1_MAX_STEPS = 96;
+const int SNOW_ENTRY_OCCLUSION_ZONE2_MAX_STEPS = 80;
+const float SNOW_ENTRY_OCCLUSION_ZONE2_STEP = 0.95;
+const float SNOW_ENTRY_OCCLUSION_VERTICAL_RATIO = 0.05;
+const int SNOW_FIELD_SHELTERED = 254;
+const int SNOW_FIELD_UNREAD = 255;
 
 // A number from 0 to just below 1 for a flake and a block, below leafPorosity when the flake passes the block's leaves,
 // as SnowFlakes.leafPassUnit:
@@ -142,6 +158,171 @@ int snowHitFace(vec3 passed, vec3 inside, uint flake, out vec3 hitPoint) {
         return direction.y > 0.0 ? 0 : 1;
     }
     return direction.z > 0.0 ? 2 : 3;
+}
+
+// Tests whether a camera-block-relative point inside relBlock lies in a filled voxel of a non-full SnowShapes shape:
+bool snowBlockVoxelFilled(uint shape, vec3 localPoint, ivec3 relBlock) {
+    ivec3 voxel = clamp(ivec3(floor((localPoint - vec3(relBlock)) * 16.0)), ivec3(0), ivec3(15));
+    ivec2 texel = ivec2(int(shape % SNOW_SHAPES_PER_ROW) * 16 + voxel.z,
+            int(shape / SNOW_SHAPES_PER_ROW) * 16 + voxel.y);
+    uint row = texelFetch(shapeRows, texel, 0).r;
+    return ((row >> uint(voxel.x)) & 1u) != 0u;
+}
+
+// Traces backward from a falling flake's entry point along its mean incoming trajectory (without instantaneous
+// turbulence and strictly upward) through Zone 1 (SnowShapeVolume 3D DDA), Zone 2 (SnowField with terrain-following
+// hill lift), and Zone 3 (noLeavesHeights) so roofs and walls beyond halfSide stop entering flakes. Matches
+// SnowFlakes.isEntryOccluded:
+bool snowEntryOccluded(vec3 startOffset, uint flake, vec2 meanWind, float meanDownSpeed, float cameraWorldY) {
+    if (snowHitId(startOffset, flake) != 0u) {
+        return true;
+    }
+    float startWorldY = cameraWorldY + startOffset.y;
+    if (startWorldY >= highestSurface) {
+        return false;
+    }
+    float safeDown = max(meanDownSpeed, 1.0e-4);
+    float horizWind = length(meanWind);
+    vec3 rawBaseDir = vec3(-meanWind.x, safeDown, -meanWind.y);
+    vec3 baseDir = rawBaseDir / length(rawBaseDir);
+    float baseHoriz = length(baseDir.xz);
+    bool nearVertical = baseHoriz <= SNOW_ENTRY_OCCLUSION_VERTICAL_RATIO * baseDir.y;
+
+    float zone1Up = safeDown;
+    if (hasLeeMap != 0 && !nearVertical && horizWind > 1.0e-4) {
+        float localSlope = snowLeeSampleAt(startOffset).y;
+        if (localSlope < 0.0) {
+            float localSmooth = snowSmoothHeightAt(startOffset);
+            if (localSmooth > SNOW_LEE_NO_HEIGHT_THRESHOLD) {
+                float heightFade = 1.0 - clamp((startWorldY - localSmooth) / SNOW_TERRAIN_FOLLOW_HEIGHT, 0.0, 1.0);
+                zone1Up += (-localSlope) * horizWind * heightFade;
+            }
+        }
+    }
+    vec3 rawZ1Dir = vec3(-meanWind.x, zone1Up, -meanWind.y);
+    vec3 z1Dir = rawZ1Dir / length(rawZ1Dir);
+
+    vec3 localStart = cameraFraction + startOffset;
+    ivec3 relBlock = ivec3(floor(localStart));
+    ivec3 cellStep = ivec3(0);
+    vec3 tMax = vec3(1.0e30);
+    vec3 tDelta = vec3(1.0e30);
+    if (z1Dir.x > 1.0e-6) {
+        cellStep.x = 1;
+        tMax.x = (float(relBlock.x + 1) - localStart.x) / z1Dir.x;
+        tDelta.x = 1.0 / z1Dir.x;
+    } else if (z1Dir.x < -1.0e-6) {
+        cellStep.x = -1;
+        tMax.x = (float(relBlock.x) - localStart.x) / z1Dir.x;
+        tDelta.x = -1.0 / z1Dir.x;
+    }
+    if (z1Dir.y > 1.0e-6) {
+        cellStep.y = 1;
+        tMax.y = (float(relBlock.y + 1) - localStart.y) / z1Dir.y;
+        tDelta.y = 1.0 / z1Dir.y;
+    }
+    if (z1Dir.z > 1.0e-6) {
+        cellStep.z = 1;
+        tMax.z = (float(relBlock.z + 1) - localStart.z) / z1Dir.z;
+        tDelta.z = 1.0 / z1Dir.z;
+    } else if (z1Dir.z < -1.0e-6) {
+        cellStep.z = -1;
+        tMax.z = (float(relBlock.z) - localStart.z) / z1Dir.z;
+        tDelta.z = -1.0 / z1Dir.z;
+    }
+
+    float tEnter = 0.0;
+    for (int stepIndex = 0; stepIndex < SNOW_ENTRY_OCCLUSION_ZONE1_MAX_STEPS; stepIndex++) {
+        if (any(lessThan(relBlock, volumeCorner))
+                || any(greaterThanEqual(relBlock, volumeCorner + ivec3(SNOW_VOLUME_SIZE)))) {
+            break;
+        }
+        ivec3 worldBlock = cameraBlock + relBlock;
+        if (float(worldBlock.y) >= highestSurface) {
+            return false;
+        }
+        float tExit = min(tMax.x, min(tMax.y, tMax.z));
+        uint id = texelFetch(shapeVolume, worldBlock & ivec3(SNOW_VOLUME_SIZE - 1), 0).r;
+        uint shape = id & SNOW_SHAPE_MASK;
+        if (shape != SNOW_EMPTY_SHAPE) {
+            bool leafPasses = (id & SNOW_LEAVES_FLAG) != 0u && snowLeafPassUnit(flake, worldBlock) < leafPorosity;
+            if (!leafPasses) {
+                if (shape == SNOW_FULL_SHAPE) {
+                    return true;
+                }
+                float seg = max(0.0, tExit - tEnter);
+                if (snowBlockVoxelFilled(shape, localStart + z1Dir * (tEnter + 0.25 * seg), relBlock)
+                        || snowBlockVoxelFilled(shape, localStart + z1Dir * (tEnter + 0.5 * seg), relBlock)
+                        || snowBlockVoxelFilled(shape, localStart + z1Dir * (tEnter + 0.75 * seg), relBlock)) {
+                    return true;
+                }
+            }
+        }
+        if (tMax.x <= tMax.y && tMax.x <= tMax.z) {
+            tEnter = tMax.x;
+            tMax.x += tDelta.x;
+            relBlock.x += cellStep.x;
+        } else if (tMax.y <= tMax.z) {
+            tEnter = tMax.y;
+            tMax.y += tDelta.y;
+            relBlock.y += cellStep.y;
+        } else {
+            tEnter = tMax.z;
+            tMax.z += tDelta.z;
+            relBlock.z += cellStep.z;
+        }
+    }
+
+    vec3 rayOffset = startOffset + z1Dir * tEnter;
+    if (hasSnowField != 0) {
+        for (int stepIndex = 0; stepIndex < SNOW_ENTRY_OCCLUSION_ZONE2_MAX_STEPS; stepIndex++) {
+            vec3 local = cameraFraction + rayOffset;
+            ivec3 worldBlock = cameraBlock + ivec3(floor(local));
+            if (float(worldBlock.y) >= highestSurface) {
+                return false;
+            }
+            if (any(lessThan(worldBlock, shownMin)) || any(greaterThan(worldBlock, shownMax))) {
+                break;
+            }
+            int fieldByte = int(texelFetch(snowField, worldBlock & ivec3(fieldMask), 0).r * 255.0 + 0.5);
+            if (fieldByte == SNOW_FIELD_UNREAD) {
+                break;
+            }
+            if (fieldByte >= SNOW_FIELD_SHELTERED) {
+                return true;
+            }
+            if (nearVertical && fieldByte == 0) {
+                return false;
+            }
+            float stepYRate = baseDir.y;
+            if (hasLeeMap != 0 && !nearVertical) {
+                float leeSlope = snowLeeSampleAt(rayOffset).y;
+                if (leeSlope < 0.0) {
+                    float smoothH = snowSmoothHeightAt(rayOffset);
+                    if (smoothH > SNOW_LEE_NO_HEIGHT_THRESHOLD) {
+                        float worldY = cameraWorldY + rayOffset.y;
+                        float heightFade = 1.0 - clamp((worldY - smoothH) / SNOW_TERRAIN_FOLLOW_HEIGHT, 0.0, 1.0);
+                        stepYRate = baseDir.y + (-leeSlope) * baseHoriz * heightFade;
+                    }
+                }
+            }
+            float maxComponent = max(max(abs(baseDir.x), abs(baseDir.z)), abs(stepYRate));
+            float stepSize = SNOW_ENTRY_OCCLUSION_ZONE2_STEP / max(maxComponent, 1.0e-4);
+            rayOffset += vec3(baseDir.x, stepYRate, baseDir.z) * stepSize;
+        }
+    }
+
+    float endWorldY = cameraWorldY + rayOffset.y;
+    if (endWorldY >= highestSurface) {
+        return false;
+    }
+    if (hasNoLeavesHeights != 0) {
+        float columnHeight = snowLeeColumnHeight(rayOffset, cameraBlock, cameraFraction);
+        if (columnHeight > SNOW_LEE_NO_HEIGHT_THRESHOLD && endWorldY < columnHeight) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // Exact (1 - exp(-x)) / x with a five-term Taylor series for small x, as SnowFlakes.dragPhi1:
@@ -222,9 +403,10 @@ vec3 snowBlowingTurbulenceAt(vec3 offsetFromCamera, float cameraWorldY) {
     return velocity;
 }
 
-// Target air-plus-fall velocity and local flutter circle radius at a flake center offset from the camera:
+// Target air-plus-fall velocity, local flutter circle radius, and turbulence-free mean wind/downward speed (for entry
+// occlusion) at a flake center offset from the camera:
 vec3 snowTargetVelocity(vec3 offsetFromCamera, float ownFall, float cameraWorldY, float windSpeed, float radiusShare,
-        out float outCircleRadius) {
+        out float outCircleRadius, out vec2 outMeanWind, out float outMeanDownSpeed) {
     outCircleRadius = flutterRadius * radiusShare;
     float flakeWorldY = cameraWorldY + offsetFromCamera.y;
     float flakeColumn = (hasLeeMap != 0 || hasCavityMap != 0)
@@ -241,6 +423,8 @@ vec3 snowTargetVelocity(vec3 offsetFromCamera, float ownFall, float cameraWorldY
                 windScale, windVelocity) + snowCavityDowndraftVelocity(windSpeed, windScale);
     }
     vec2 flakeWind = windVelocity * windScale;
+    outMeanWind = flakeWind;
+    outMeanDownSpeed = max(ownFall, ownFall - min(0.0, sinkVelocity));
     float verticalVelocity = -ownFall;
     if (hasLeeMap != 0) {
         vec2 leeSample = snowLeeSampleAt(offsetFromCamera);
@@ -256,500 +440,250 @@ vec3 snowTargetVelocity(vec3 offsetFromCamera, float ownFall, float cameraWorldY
     return velocity;
 }
 
-// Exact integral of (windStep * s(y) - cameraStep) over [a, b] inside the smoothstep braking ramp, as
-// SnowLee.sideRampIntegral:
-float snowSideRampIntegral(float a, float b, float windStep, float cameraStep, float brakeHeight, float brakeLength) {
-    float span = b - a;
-    if (!(span > 0.0) || !(brakeLength > 0.0)) {
-        return 0.0;
+// Drift velocity for a stopped falling flake using its own column's cavity braking height, downdraft, and local
+// divergence-free turbulence so stopped flakes match box-face re-entry flux without reading the camera column or
+// piling up along crosswind walls. Matches SnowLee.stoppedVelocity:
+vec3 snowStoppedVelocity(vec3 offsetFromCamera, float ownFall, float cameraWorldY, float windSpeed) {
+    float windScale = 1.0;
+    float downdraft = 0.0;
+    if (hasCavityMap != 0) {
+        float flakeColumn = snowLeeColumnHeight(offsetFromCamera, cameraBlock, cameraFraction);
+        vec2 flakeCavity = snowCavitySampleAt(offsetFromCamera, cameraBlock, cameraFraction);
+        float flakeBrakeHeight = snowCavityBrakeHeight(flakeCavity.x, flakeCavity.y, flakeColumn);
+        windScale = snowBrakeWindScaleAt(cameraWorldY + offsetFromCamera.y, flakeBrakeHeight);
+        downdraft = snowCavityDowndraftVelocity(windSpeed, windScale);
     }
-    float rampStart = brakeHeight - brakeLength;
-    float ta = clamp((a - rampStart) / brakeLength, 0.0, 1.0);
-    float tb = clamp((b - rampStart) / brakeLength, 0.0, 1.0);
-    float polyA = ta * ta * ta * (1.0 - 0.5 * ta);
-    float polyB = tb * tb * tb * (1.0 - 0.5 * tb);
-    return (windStep * SNOW_CAVITY_WIND_FLOOR - cameraStep) * span
-            + windStep * (1.0 - SNOW_CAVITY_WIND_FLOOR) * brakeLength * (polyB - polyA);
+    vec3 velocity = vec3(windVelocity.x * windScale, -ownFall + downdraft, windVelocity.y * windScale);
+    if (turbulenceStrength > 0.0) {
+        velocity += snowTurbulenceAt(offsetFromCamera) * windScale;
+    }
+    return velocity;
 }
 
-// Root in (yBot, yTop) where windStep * s(y) - cameraStep crosses 0, or yTop when sign stays constant:
-float snowSideSignSplit(float yBot, float yTop, float windStep, float cameraStep, float brakeHeight,
-        float brakeLength) {
-    if (!(yTop > yBot) || !(brakeLength > 0.0) || !(abs(windStep) > 1.0e-9)) {
-        return yTop;
-    }
-    float targetScale = cameraStep / windStep;
-    float botScale = snowBrakeWindScaleAt(yBot, brakeHeight);
-    float topScale = snowBrakeWindScaleAt(yTop, brakeHeight);
-    if (targetScale > botScale && targetScale < topScale && targetScale > SNOW_CAVITY_WIND_FLOOR
-            && targetScale < 1.0) {
-        float share = (targetScale - SNOW_CAVITY_WIND_FLOOR) / (1.0 - SNOW_CAVITY_WIND_FLOOR);
-        float sineArg = clamp(1.0 - 2.0 * share, -1.0, 1.0);
-        float tRoot = 0.5 - sin(asin(sineArg) / 3.0);
-        float root = brakeHeight - brakeLength + brakeLength * tRoot;
-        return clamp(root, yBot, yTop);
-    }
-    return yTop;
-}
-
-float snowSideFluxArea(float yMin, float yMax, float windStep, float cameraStep, float brakeHeight,
-        float brakeLength) {
-    float yBot = clamp(brakeHeight - brakeLength, yMin, yMax);
-    float yTop = clamp(brakeHeight, yMin, yMax);
-    float areaFloor = abs(windStep * SNOW_CAVITY_WIND_FLOOR - cameraStep) * max(0.0, yBot - yMin);
-    float split = snowSideSignSplit(yBot, yTop, windStep, cameraStep, brakeHeight, brakeLength);
-    float areaRamp1 = abs(snowSideRampIntegral(yBot, split, windStep, cameraStep, brakeHeight, brakeLength));
-    float areaRamp2 = abs(snowSideRampIntegral(split, yTop, windStep, cameraStep, brakeHeight, brakeLength));
-    float areaAbove = abs(windStep - cameraStep) * max(0.0, yMax - yTop);
-    return areaFloor + areaRamp1 + areaRamp2 + areaAbove;
-}
-
-float snowSolveSideRampHeight(float a, float b, float targetArea, float windStep, float cameraStep, float brakeHeight,
-        float brakeLength) {
-    float lo = a;
-    float hi = b;
-    float y = 0.5 * (lo + hi);
-    for (int iter = 0; iter < 8; iter++) {
-        float fVal = abs(snowSideRampIntegral(a, y, windStep, cameraStep, brakeHeight, brakeLength)) - targetArea;
-        if (fVal < 0.0) {
-            lo = y;
-        } else {
-            hi = y;
-        }
-        float deriv = abs(windStep * snowBrakeWindScaleAt(y, brakeHeight) - cameraStep);
-        float next = deriv > 1.0e-7 ? y - fVal / deriv : 0.5 * (lo + hi);
-        if (!(next > lo && next < hi)) {
-            next = 0.5 * (lo + hi);
-        }
-        y = next;
-    }
-    return y;
-}
-
-float snowSampleSideHeight(float yMin, float yMax, float windStep, float cameraStep, float brakeHeight,
-        float brakeLength, float unit) {
-    float yBot = clamp(brakeHeight - brakeLength, yMin, yMax);
-    float yTop = clamp(brakeHeight, yMin, yMax);
-    float areaFloor = abs(windStep * SNOW_CAVITY_WIND_FLOOR - cameraStep) * max(0.0, yBot - yMin);
-    float split = snowSideSignSplit(yBot, yTop, windStep, cameraStep, brakeHeight, brakeLength);
-    float areaRamp1 = abs(snowSideRampIntegral(yBot, split, windStep, cameraStep, brakeHeight, brakeLength));
-    float areaRamp2 = abs(snowSideRampIntegral(split, yTop, windStep, cameraStep, brakeHeight, brakeLength));
-    float areaAbove = abs(windStep - cameraStep) * max(0.0, yMax - yTop);
-    float totalArea = areaFloor + areaRamp1 + areaRamp2 + areaAbove;
-    if (!(totalArea > 0.0)) {
-        return yMin + unit * (yMax - yMin);
-    }
-    float target = unit * totalArea;
-    if (target < areaFloor) {
-        return yMin + clamp(target / areaFloor, 0.0, 1.0) * (yBot - yMin);
-    }
-    target -= areaFloor;
-    if (target < areaRamp1) {
-        return snowSolveSideRampHeight(yBot, split, target, windStep, cameraStep, brakeHeight, brakeLength);
-    }
-    target -= areaRamp1;
-    if (target < areaRamp2) {
-        return snowSolveSideRampHeight(split, yTop, target, windStep, cameraStep, brakeHeight, brakeLength);
-    }
-    target -= areaRamp2;
-    if (areaAbove > 0.0) {
-        return yTop + clamp(target / areaAbove, 0.0, 1.0) * (yMax - yTop);
-    }
-    return yTop;
-}
-
-float snowTurbulentSideFluxArea(float yMin, float yMax, float windStep, float cameraStep, float turbStep,
-        float brakeHeight, float brakeLength, float inwardSign) {
-    float yBot = clamp(brakeHeight - brakeLength, yMin, yMax);
-    float yTop = clamp(brakeHeight, yMin, yMax);
-    float area = snowInflowFlux(inwardSign * (windStep * SNOW_CAVITY_WIND_FLOOR - cameraStep),
-            turbStep * SNOW_CAVITY_WIND_FLOOR) * max(0.0, yBot - yMin);
-    float rampSpan = yTop - yBot;
-    if (rampSpan > 0.0) {
-        float binWidth = rampSpan * 0.25;
-        for (int bin = 0; bin < 4; bin++) {
-            float midY = yBot + (float(bin) + 0.5) * binWidth;
-            float scale = snowBrakeWindScaleAt(midY, brakeHeight);
-            area += snowInflowFlux(inwardSign * (windStep * scale - cameraStep), turbStep * scale) * binWidth;
-        }
-    }
-    area += snowInflowFlux(inwardSign * (windStep - cameraStep), turbStep) * max(0.0, yMax - yTop);
-    return area;
-}
-
-float snowSampleTurbulentSideHeight(float yMin, float yMax, float windStep, float cameraStep, float turbStep,
-        float brakeHeight, float brakeLength, float inwardSign, float unit) {
-    float yBot = clamp(brakeHeight - brakeLength, yMin, yMax);
-    float yTop = clamp(brakeHeight, yMin, yMax);
-    float areaFloor = snowInflowFlux(inwardSign * (windStep * SNOW_CAVITY_WIND_FLOOR - cameraStep),
-            turbStep * SNOW_CAVITY_WIND_FLOOR) * max(0.0, yBot - yMin);
-    float rampSpan = yTop - yBot;
-    float binWidth = rampSpan > 0.0 ? rampSpan * 0.25 : 0.0;
-    float binArea0 = 0.0;
-    float binArea1 = 0.0;
-    float binArea2 = 0.0;
-    float binArea3 = 0.0;
-    if (rampSpan > 0.0) {
-        float scale0 = snowBrakeWindScaleAt(yBot + 0.5 * binWidth, brakeHeight);
-        float scale1 = snowBrakeWindScaleAt(yBot + 1.5 * binWidth, brakeHeight);
-        float scale2 = snowBrakeWindScaleAt(yBot + 2.5 * binWidth, brakeHeight);
-        float scale3 = snowBrakeWindScaleAt(yBot + 3.5 * binWidth, brakeHeight);
-        binArea0 = snowInflowFlux(inwardSign * (windStep * scale0 - cameraStep), turbStep * scale0) * binWidth;
-        binArea1 = snowInflowFlux(inwardSign * (windStep * scale1 - cameraStep), turbStep * scale1) * binWidth;
-        binArea2 = snowInflowFlux(inwardSign * (windStep * scale2 - cameraStep), turbStep * scale2) * binWidth;
-        binArea3 = snowInflowFlux(inwardSign * (windStep * scale3 - cameraStep), turbStep * scale3) * binWidth;
-    }
-    float areaAbove = snowInflowFlux(inwardSign * (windStep - cameraStep), turbStep) * max(0.0, yMax - yTop);
-    float totalArea = areaFloor + binArea0 + binArea1 + binArea2 + binArea3 + areaAbove;
-    if (!(totalArea > 0.0)) {
-        return yMin + unit * (yMax - yMin);
-    }
-    float target = unit * totalArea;
-    if (target < areaFloor) {
-        return yMin + clamp(target / areaFloor, 0.0, 1.0) * (yBot - yMin);
-    }
-    target -= areaFloor;
-    if (target < binArea0) {
-        return yBot + clamp(target / binArea0, 0.0, 1.0) * binWidth;
-    }
-    target -= binArea0;
-    if (target < binArea1) {
-        return yBot + binWidth + clamp(target / binArea1, 0.0, 1.0) * binWidth;
-    }
-    target -= binArea1;
-    if (target < binArea2) {
-        return yBot + 2.0 * binWidth + clamp(target / binArea2, 0.0, 1.0) * binWidth;
-    }
-    target -= binArea2;
-    if (target < binArea3) {
-        return yBot + 3.0 * binWidth + clamp(target / binArea3, 0.0, 1.0) * binWidth;
-    }
-    target -= binArea3;
-    if (areaAbove > 0.0) {
-        return yTop + clamp(target / areaAbove, 0.0, 1.0) * (yMax - yTop);
-    }
-    return yTop;
-}
-
-// Places a flake leaving the camera's box onto one of the six box faces weighted by expected local inflow, matching
-// SnowLee.reenterBoxOffset:
-vec3 snowReenterBoxOffset(uint flake, uint counter, float windStepX, float cameraStepX, float relStepTopY,
-        float relStepBottomY, float windStepZ, float cameraStepZ, float cameraWorldY, float centerBrakeHeight,
-        float turbStep, float side) {
+// Uniform-flow six-face box re-entry when turbulence, lee and cavity braking are all off:
+vec3 snowReenterBoxUniform(uint flake, uint counter, float relStepX, float relStepY, float relStepZ, float side,
+        out vec3 outEntryFacePoint) {
     uint reseed = snowHash(flake ^ (counter * 0x9e3779b9u));
     float pickUnit = (float(snowHash(reseed + 1u) >> 8) + 0.5) * (1.0 / 16777216.0);
     float depthUnit = (float(snowHash(reseed + 2u) >> 8) + 0.5) * (1.0 / 16777216.0);
     float firstUnit = (float(snowHash(reseed + 3u) >> 8) + 0.5) * (1.0 / 16777216.0);
     float secondUnit = (float(snowHash(reseed + 4u) >> 8) + 0.5) * (1.0 / 16777216.0);
     float halfSide = 0.5 * side;
-    float yMin = cameraWorldY - halfSide;
-    float yMax = cameraWorldY + halfSide;
-    float safeBrakeLength = max(0.0, cavityBrakeLength);
-    bool profiled = centerBrakeHeight > SNOW_LEE_NO_HEIGHT_THRESHOLD && centerBrakeHeight > yMin;
-
-    if (!(turbStep > 0.0)) {
-        float fluxX = profiled
-                ? snowSideFluxArea(yMin, yMax, windStepX, cameraStepX, centerBrakeHeight, safeBrakeLength) / side
-                : abs(windStepX - cameraStepX);
-        float fluxTop = max(0.0, -relStepTopY);
-        float fluxBottom = max(0.0, relStepBottomY);
-        float fluxZ = profiled
-                ? snowSideFluxArea(yMin, yMax, windStepZ, cameraStepZ, centerBrakeHeight, safeBrakeLength) / side
-                : abs(windStepZ - cameraStepZ);
-        float totalFlux = fluxX + fluxTop + fluxBottom + fluxZ;
-        if (!(totalFlux > 1.0e-6) || max(max(fluxX, fluxZ), max(fluxTop, fluxBottom)) >= side) {
-            return (vec3(depthUnit, firstUnit, secondUnit) - vec3(0.5)) * side;
-        }
-        float pick = pickUnit * totalFlux;
-        if (pick < fluxX) {
-            if (!profiled) {
-                float relStepX = windStepX - cameraStepX;
-                float x = (relStepX > 0.0 ? -1.0 : 1.0) * (halfSide - depthUnit * fluxX);
-                return vec3(x, (firstUnit - 0.5) * side, (secondUnit - 0.5) * side);
-            }
-            float worldY = snowSampleSideHeight(yMin, yMax, windStepX, cameraStepX, centerBrakeHeight, safeBrakeLength,
-                    firstUnit);
-            float localStep = windStepX * snowBrakeWindScaleAt(worldY, centerBrakeHeight) - cameraStepX;
-            float clampedStep = min(abs(localStep), side);
-            float x = (localStep > 0.0 ? -1.0 : 1.0) * (halfSide - depthUnit * clampedStep);
-            return vec3(x, clamp(worldY - cameraWorldY, -halfSide, halfSide), (secondUnit - 0.5) * side);
-        }
-        if (pick < fluxX + fluxTop) {
-            return vec3((firstUnit - 0.5) * side, halfSide - depthUnit * fluxTop, (secondUnit - 0.5) * side);
-        }
-        if (pick < fluxX + fluxTop + fluxBottom) {
-            return vec3((firstUnit - 0.5) * side, -halfSide + depthUnit * fluxBottom, (secondUnit - 0.5) * side);
-        }
-        if (!profiled) {
-            float relStepZ = windStepZ - cameraStepZ;
-            float z = (relStepZ > 0.0 ? -1.0 : 1.0) * (halfSide - depthUnit * fluxZ);
-            return vec3((firstUnit - 0.5) * side, (secondUnit - 0.5) * side, z);
-        }
-        float worldY = snowSampleSideHeight(yMin, yMax, windStepZ, cameraStepZ, centerBrakeHeight, safeBrakeLength,
-                secondUnit);
-        float localStep = windStepZ * snowBrakeWindScaleAt(worldY, centerBrakeHeight) - cameraStepZ;
-        float clampedStep = min(abs(localStep), side);
-        float z = (localStep > 0.0 ? -1.0 : 1.0) * (halfSide - depthUnit * clampedStep);
-        return vec3((firstUnit - 0.5) * side, clamp(worldY - cameraWorldY, -halfSide, halfSide), z);
-    }
-
-    float fluxNegX;
-    float fluxPosX;
-    float fluxTop;
-    float fluxBottom;
-    float fluxNegZ;
-    float fluxPosZ;
-    if (!profiled) {
-        float relStepX = windStepX - cameraStepX;
-        float relStepZ = windStepZ - cameraStepZ;
-        fluxNegX = snowInflowFlux(relStepX, turbStep);
-        fluxPosX = snowInflowFlux(-relStepX, turbStep);
-        fluxTop = snowInflowFlux(-relStepTopY, turbStep);
-        fluxBottom = snowInflowFlux(relStepBottomY, turbStep);
-        fluxNegZ = snowInflowFlux(relStepZ, turbStep);
-        fluxPosZ = snowInflowFlux(-relStepZ, turbStep);
-    } else {
-        float topTurb = turbStep * snowBrakeWindScaleAt(yMax, centerBrakeHeight);
-        float bottomTurb = turbStep * snowBrakeWindScaleAt(yMin, centerBrakeHeight);
-        fluxNegX = snowTurbulentSideFluxArea(yMin, yMax, windStepX, cameraStepX, turbStep, centerBrakeHeight,
-                safeBrakeLength, 1.0) / side;
-        fluxPosX = snowTurbulentSideFluxArea(yMin, yMax, windStepX, cameraStepX, turbStep, centerBrakeHeight,
-                safeBrakeLength, -1.0) / side;
-        fluxTop = snowInflowFlux(-relStepTopY, topTurb);
-        fluxBottom = snowInflowFlux(relStepBottomY, bottomTurb);
-        fluxNegZ = snowTurbulentSideFluxArea(yMin, yMax, windStepZ, cameraStepZ, turbStep, centerBrakeHeight,
-                safeBrakeLength, 1.0) / side;
-        fluxPosZ = snowTurbulentSideFluxArea(yMin, yMax, windStepZ, cameraStepZ, turbStep, centerBrakeHeight,
-                safeBrakeLength, -1.0) / side;
-    }
-    float totalFlux = fluxNegX + fluxPosX + fluxTop + fluxBottom + fluxNegZ + fluxPosZ;
-    float maxFlux = max(max(fluxNegX, fluxPosX), max(max(fluxTop, fluxBottom), max(fluxNegZ, fluxPosZ)));
-    if (!(totalFlux > 1.0e-6) || maxFlux >= side) {
-        return (vec3(depthUnit, firstUnit, secondUnit) - vec3(0.5)) * side;
+    float fluxX = abs(relStepX);
+    float fluxTop = max(0.0, -relStepY);
+    float fluxBottom = max(0.0, relStepY);
+    float fluxZ = abs(relStepZ);
+    float totalFlux = fluxX + fluxTop + fluxBottom + fluxZ;
+    if (!(totalFlux > 1.0e-6) || max(max(fluxX, fluxZ), max(fluxTop, fluxBottom)) >= side) {
+        vec3 uniformPos = (vec3(depthUnit, firstUnit, secondUnit) - vec3(0.5)) * side;
+        outEntryFacePoint = uniformPos;
+        return uniformPos;
     }
     float pick = pickUnit * totalFlux;
-    if (pick < fluxNegX) {
-        if (!profiled) {
-            return vec3(-halfSide + depthUnit * min(fluxNegX, side), (firstUnit - 0.5) * side,
-                    (secondUnit - 0.5) * side);
-        }
-        float worldY = snowSampleTurbulentSideHeight(yMin, yMax, windStepX, cameraStepX, turbStep, centerBrakeHeight,
-                safeBrakeLength, 1.0, firstUnit);
-        float localScale = snowBrakeWindScaleAt(worldY, centerBrakeHeight);
-        float localInflow = snowInflowFlux(windStepX * localScale - cameraStepX, turbStep * localScale);
-        return vec3(-halfSide + depthUnit * min(localInflow, side), clamp(worldY - cameraWorldY, -halfSide, halfSide),
-                (secondUnit - 0.5) * side);
+    if (pick < fluxX) {
+        float inwardSign = relStepX > 0.0 ? 1.0 : -1.0;
+        float faceX = -inwardSign * halfSide;
+        float y = (firstUnit - 0.5) * side;
+        float z = (secondUnit - 0.5) * side;
+        outEntryFacePoint = vec3(faceX + inwardSign * SNOW_REENTRY_FACE_INSET, y, z);
+        return vec3(faceX + inwardSign * depthUnit * fluxX, y, z);
     }
-    if (pick < fluxNegX + fluxPosX) {
-        if (!profiled) {
-            return vec3(halfSide - depthUnit * min(fluxPosX, side), (firstUnit - 0.5) * side,
-                    (secondUnit - 0.5) * side);
-        }
-        float worldY = snowSampleTurbulentSideHeight(yMin, yMax, windStepX, cameraStepX, turbStep, centerBrakeHeight,
-                safeBrakeLength, -1.0, firstUnit);
-        float localScale = snowBrakeWindScaleAt(worldY, centerBrakeHeight);
-        float localInflow = snowInflowFlux(-(windStepX * localScale - cameraStepX), turbStep * localScale);
-        return vec3(halfSide - depthUnit * min(localInflow, side), clamp(worldY - cameraWorldY, -halfSide, halfSide),
-                (secondUnit - 0.5) * side);
+    if (pick < fluxX + fluxTop) {
+        float x = (firstUnit - 0.5) * side;
+        float z = (secondUnit - 0.5) * side;
+        outEntryFacePoint = vec3(x, halfSide - SNOW_REENTRY_FACE_INSET, z);
+        return vec3(x, halfSide - depthUnit * fluxTop, z);
     }
-    if (pick < fluxNegX + fluxPosX + fluxTop) {
-        return vec3((firstUnit - 0.5) * side, halfSide - depthUnit * min(fluxTop, side), (secondUnit - 0.5) * side);
+    if (pick < fluxX + fluxTop + fluxBottom) {
+        float x = (firstUnit - 0.5) * side;
+        float z = (secondUnit - 0.5) * side;
+        outEntryFacePoint = vec3(x, -halfSide + SNOW_REENTRY_FACE_INSET, z);
+        return vec3(x, -halfSide + depthUnit * fluxBottom, z);
     }
-    if (pick < fluxNegX + fluxPosX + fluxTop + fluxBottom) {
-        return vec3((firstUnit - 0.5) * side, -halfSide + depthUnit * min(fluxBottom, side),
-                (secondUnit - 0.5) * side);
-    }
-    if (pick < fluxNegX + fluxPosX + fluxTop + fluxBottom + fluxNegZ) {
-        if (!profiled) {
-            return vec3((firstUnit - 0.5) * side, (secondUnit - 0.5) * side,
-                    -halfSide + depthUnit * min(fluxNegZ, side));
-        }
-        float worldY = snowSampleTurbulentSideHeight(yMin, yMax, windStepZ, cameraStepZ, turbStep, centerBrakeHeight,
-                safeBrakeLength, 1.0, secondUnit);
-        float localScale = snowBrakeWindScaleAt(worldY, centerBrakeHeight);
-        float localInflow = snowInflowFlux(windStepZ * localScale - cameraStepZ, turbStep * localScale);
-        return vec3((firstUnit - 0.5) * side, clamp(worldY - cameraWorldY, -halfSide, halfSide),
-                -halfSide + depthUnit * min(localInflow, side));
-    }
-    if (!profiled) {
-        return vec3((firstUnit - 0.5) * side, (secondUnit - 0.5) * side, halfSide - depthUnit * min(fluxPosZ, side));
-    }
-    float worldY = snowSampleTurbulentSideHeight(yMin, yMax, windStepZ, cameraStepZ, turbStep, centerBrakeHeight,
-            safeBrakeLength, -1.0, secondUnit);
-    float localScale = snowBrakeWindScaleAt(worldY, centerBrakeHeight);
-    float localInflow = snowInflowFlux(-(windStepZ * localScale - cameraStepZ), turbStep * localScale);
-    return vec3((firstUnit - 0.5) * side, clamp(worldY - cameraWorldY, -halfSide, halfSide),
-            halfSide - depthUnit * min(localInflow, side));
+    float inwardSign = relStepZ > 0.0 ? 1.0 : -1.0;
+    float faceZ = -inwardSign * halfSide;
+    float x = (firstUnit - 0.5) * side;
+    float y = (secondUnit - 0.5) * side;
+    outEntryFacePoint = vec3(x, y, faceZ + inwardSign * SNOW_REENTRY_FACE_INSET);
+    return vec3(x, y, faceZ + inwardSign * depthUnit * fluxZ);
 }
 
-// Places a flake leaving the box onto one of the six faces weighted by local inward velocity
-// max(0, (v_target(p) - v_camera) . n_in) via streaming weighted reservoir sampling, matching
-// SnowLee.reenterBoxTurbulent:
-vec3 snowReenterBoxTurbulent(uint flake, uint counter, float windStepX, float cameraStepX, float relStepTopY,
-        float relStepBottomY, float windStepZ, float cameraStepZ, float cameraWorldY, float centerBrakeHeight,
-        float turbStep, float side) {
-    float halfSide = 0.5 * side;
-    float yMin = cameraWorldY - halfSide;
-    float yMax = cameraWorldY + halfSide;
-    float safeBrakeLength = max(0.0, cavityBrakeLength);
-    bool profiled = centerBrakeHeight > SNOW_LEE_NO_HEIGHT_THRESHOLD && centerBrakeHeight > yMin;
-    float topScale = profiled ? snowBrakeWindScaleAt(yMax, centerBrakeHeight) : 1.0;
-    float bottomScale = profiled ? snowBrakeWindScaleAt(yMin, centerBrakeHeight) : 1.0;
-
-    float fluxNegX;
-    float fluxPosX;
-    float fluxTop;
-    float fluxBottom;
-    float fluxNegZ;
-    float fluxPosZ;
-    if (!profiled) {
-        float relStepX = windStepX - cameraStepX;
-        float relStepZ = windStepZ - cameraStepZ;
-        fluxNegX = snowInflowFlux(relStepX, turbStep);
-        fluxPosX = snowInflowFlux(-relStepX, turbStep);
-        fluxTop = snowInflowFlux(-relStepTopY, turbStep);
-        fluxBottom = snowInflowFlux(relStepBottomY, turbStep);
-        fluxNegZ = snowInflowFlux(relStepZ, turbStep);
-        fluxPosZ = snowInflowFlux(-relStepZ, turbStep);
-    } else {
-        float topTurb = turbStep * topScale;
-        float bottomTurb = turbStep * bottomScale;
-        fluxNegX = snowTurbulentSideFluxArea(yMin, yMax, windStepX, cameraStepX, turbStep, centerBrakeHeight,
-                safeBrakeLength, 1.0) / side;
-        fluxPosX = snowTurbulentSideFluxArea(yMin, yMax, windStepX, cameraStepX, turbStep, centerBrakeHeight,
-                safeBrakeLength, -1.0) / side;
-        fluxTop = snowInflowFlux(-relStepTopY, topTurb);
-        fluxBottom = snowInflowFlux(relStepBottomY, bottomTurb);
-        fluxNegZ = snowTurbulentSideFluxArea(yMin, yMax, windStepZ, cameraStepZ, turbStep, centerBrakeHeight,
-                safeBrakeLength, 1.0) / side;
-        fluxPosZ = snowTurbulentSideFluxArea(yMin, yMax, windStepZ, cameraStepZ, turbStep, centerBrakeHeight,
-                safeBrakeLength, -1.0) / side;
+int snowReentryFaceSampleCount(float maxMeanInward, float turbStep) {
+    if (maxMeanInward > 1.0e-7) {
+        return SNOW_REENTRY_INFLOW_FACE_SAMPLES;
     }
-    float totalFlux = fluxNegX + fluxPosX + fluxTop + fluxBottom + fluxNegZ + fluxPosZ;
-    float maxFlux = max(max(fluxNegX, fluxPosX), max(max(fluxTop, fluxBottom), max(fluxNegZ, fluxPosZ)));
-    if (!(totalFlux > 1.0e-6) || maxFlux >= side) {
+    if (turbStep > 0.0) {
+        return SNOW_REENTRY_TURB_FACE_SAMPLES;
+    }
+    return 0;
+}
+
+// Local inward relative step along one box face normal at facePoint, evaluating only the fields needed for that axis:
+float snowFaceLocalInward(vec3 facePoint, int axis, float inwardSign, float ownFall, float cameraWorldY,
+        float windSpeed) {
+    float faceWorldY = cameraWorldY + facePoint.y;
+    float windScale = 1.0;
+    float flakeColumn = SNOW_LEE_NO_HEIGHT;
+    float sinkVelocity = 0.0;
+    if (hasCavityMap != 0 || (axis == 1 && hasLeeMap != 0)) {
+        flakeColumn = snowLeeColumnHeight(facePoint, cameraBlock, cameraFraction);
+    }
+    if (hasCavityMap != 0) {
+        vec2 flakeCavity = snowCavitySampleAt(facePoint, cameraBlock, cameraFraction);
+        float flakeBrakeHeight = snowCavityBrakeHeight(flakeCavity.x, flakeCavity.y, flakeColumn);
+        windScale = snowBrakeWindScaleAt(faceWorldY, flakeBrakeHeight);
+        if (axis == 1) {
+            sinkVelocity = snowCavitySinkVelocity(facePoint, cameraBlock, cameraFraction, flakeBrakeHeight, windScale,
+                    windVelocity) + snowCavityDowndraftVelocity(windSpeed, windScale);
+        }
+    }
+    vec3 localTurb = turbulenceStrength > 0.0 ? snowTurbulenceAt(facePoint) * (windScale * stepSeconds) : vec3(0.0);
+    if (axis == 0) {
+        return (windVelocity.x * windScale * stepSeconds + localTurb.x - cameraStep.x) * inwardSign;
+    }
+    if (axis == 2) {
+        return (windVelocity.y * windScale * stepSeconds + localTurb.z - cameraStep.z) * inwardSign;
+    }
+    float verticalVelocity = -ownFall;
+    if (hasLeeMap != 0) {
+        vec2 leeSample = snowLeeSampleAt(facePoint);
+        float flakeSmooth = snowSmoothHeightAt(facePoint);
+        verticalVelocity = snowLeeVerticalVelocityAt(faceWorldY, leeSample.x, flakeColumn, flakeSmooth, leeSample.y,
+                ownFall, windSpeed * windScale, leeFallSpeed * windScale);
+    }
+    verticalVelocity += sinkVelocity;
+    return (verticalVelocity * stepSeconds + localTurb.y - cameraStep.y) * inwardSign;
+}
+
+// Places a flake leaving the box onto one of the six faces weighted by its own local inward velocity
+// max(0, (v_target(p) - v_camera) . n_in) via stratified per-face weighted reservoir sampling without reading the
+// camera column, matching SnowLee.reenterBoxVolumetric:
+vec3 snowReenterBoxVolumetric(uint flake, uint counter, float ownFall, float cameraWorldY, float windSpeed,
+        float side, out vec3 outEntryFacePoint) {
+    float halfSide = 0.5 * side;
+    float windStepX = windVelocity.x * stepSeconds;
+    float windStepZ = windVelocity.y * stepSeconds;
+    float ownFallStep = ownFall * stepSeconds;
+    float turbStep = turbulenceStrength * stepSeconds;
+    float safeDowndraft = cavityDowndraft > 0.0 ? min(1.0, cavityDowndraft) : 0.0;
+    float cavityDownStep = hasCavityMap != 0
+            ? windSpeed * (safeDowndraft + SNOW_CAVITY_SLOPE_LIMIT) * stepSeconds : 0.0;
+    float leeDownStep = hasLeeMap != 0
+            ? max(0.0, leeFallSpeed - ownFall) * stepSeconds + windSpeed * stepSeconds : 0.0;
+    float leeUpStep = hasLeeMap != 0 ? windSpeed * stepSeconds : 0.0;
+
+    float maxNegX = windStepX - cameraStep.x;
+    float maxPosX = -(windStepX - cameraStep.x);
+    float maxNegZ = windStepZ - cameraStep.z;
+    float maxPosZ = -(windStepZ - cameraStep.z);
+    if (hasCavityMap != 0) {
+        maxNegX = max(maxNegX, windStepX * SNOW_CAVITY_WIND_FLOOR - cameraStep.x);
+        maxPosX = max(maxPosX, -(windStepX * SNOW_CAVITY_WIND_FLOOR - cameraStep.x));
+        maxNegZ = max(maxNegZ, windStepZ * SNOW_CAVITY_WIND_FLOOR - cameraStep.z);
+        maxPosZ = max(maxPosZ, -(windStepZ * SNOW_CAVITY_WIND_FLOOR - cameraStep.z));
+    }
+    float maxTop = ownFallStep + cavityDownStep + leeDownStep + cameraStep.y;
+    float maxBottom = -ownFallStep + leeUpStep - cameraStep.y;
+
+    int faceSamples[6];
+    faceSamples[0] = snowReentryFaceSampleCount(maxNegX, turbStep);
+    faceSamples[1] = snowReentryFaceSampleCount(maxPosX, turbStep);
+    faceSamples[2] = snowReentryFaceSampleCount(maxTop, turbStep);
+    faceSamples[3] = snowReentryFaceSampleCount(maxBottom, turbStep);
+    faceSamples[4] = snowReentryFaceSampleCount(maxNegZ, turbStep);
+    faceSamples[5] = snowReentryFaceSampleCount(maxPosZ, turbStep);
+    int totalSamples = faceSamples[0] + faceSamples[1] + faceSamples[2] + faceSamples[3]
+            + faceSamples[4] + faceSamples[5];
+    float maxEnvelope = max(max(max(0.0, maxNegX), max(0.0, maxPosX)),
+            max(max(max(0.0, maxTop), max(0.0, maxBottom)), max(max(0.0, maxNegZ), max(0.0, maxPosZ)))) + turbStep;
+    if (totalSamples <= 0 || maxEnvelope >= side) {
         uint reseed = snowHash(flake ^ (counter * 0x9e3779b9u));
         float depthUnit = (float(snowHash(reseed + 2u) >> 8) + 0.5) * (1.0 / 16777216.0);
         float firstUnit = (float(snowHash(reseed + 3u) >> 8) + 0.5) * (1.0 / 16777216.0);
         float secondUnit = (float(snowHash(reseed + 4u) >> 8) + 0.5) * (1.0 / 16777216.0);
-        return (vec3(depthUnit, firstUnit, secondUnit) - vec3(0.5)) * side;
+        vec3 uniformPos = (vec3(depthUnit, firstUnit, secondUnit) - vec3(0.5)) * side;
+        outEntryFacePoint = uniformPos;
+        return uniformPos;
     }
 
     float weightSum = 0.0;
     bool found = false;
+    vec3 bestPos = vec3(0.0);
     vec3 bestFace = vec3(0.0);
-    vec3 bestNormal = vec3(0.0);
-    float bestInward = 0.0;
-    float bestDepthUnit = 0.5;
-    vec3 fallback = vec3(0.0);
+    bool hasFallback = false;
+    vec3 fallbackPos = vec3(0.0);
+    vec3 fallbackFace = vec3(0.0);
+    float fallbackInward = -1.0e30;
+    int candidateIndex = 0;
+    bool checkInteriorHorizontal = hasCavityMap != 0 || turbulenceStrength > 0.0;
 
-    for (int candidate = 0; candidate < SNOW_REENTRY_RIS_CANDIDATES; candidate++) {
-        uint reseed = snowHash(flake ^ (counter * 0x9e3779b9u) ^ (uint(candidate) * 0x85ebca6bu));
-        float pickUnit = (float(snowHash(reseed + 1u) >> 8) + 0.5) * (1.0 / 16777216.0);
-        float depthUnit = (float(snowHash(reseed + 2u) >> 8) + 0.5) * (1.0 / 16777216.0);
-        float firstUnit = (float(snowHash(reseed + 3u) >> 8) + 0.5) * (1.0 / 16777216.0);
-        float secondUnit = (float(snowHash(reseed + 4u) >> 8) + 0.5) * (1.0 / 16777216.0);
-        float selectUnit = (float(snowHash(reseed + 6u) >> 8) + 0.5) * (1.0 / 16777216.0);
-        float pick = pickUnit * totalFlux;
-
-        vec3 facePoint;
-        vec3 inwardNormal;
-        float proposalFlux;
-        float meanInward;
-        float localScale = 1.0;
-        if (pick < fluxNegX) {
-            inwardNormal = vec3(1.0, 0.0, 0.0);
-            if (!profiled) {
-                facePoint = vec3(-halfSide, (firstUnit - 0.5) * side, (secondUnit - 0.5) * side);
-                proposalFlux = fluxNegX;
-            } else {
-                float worldY = snowSampleTurbulentSideHeight(yMin, yMax, windStepX, cameraStepX, turbStep,
-                        centerBrakeHeight, safeBrakeLength, 1.0, firstUnit);
-                localScale = snowBrakeWindScaleAt(worldY, centerBrakeHeight);
-                facePoint = vec3(-halfSide, clamp(worldY - cameraWorldY, -halfSide, halfSide),
-                        (secondUnit - 0.5) * side);
-                proposalFlux = snowInflowFlux(windStepX * localScale - cameraStepX, turbStep * localScale);
-            }
-            meanInward = windStepX * localScale - cameraStepX;
-        } else if (pick < fluxNegX + fluxPosX) {
-            inwardNormal = vec3(-1.0, 0.0, 0.0);
-            if (!profiled) {
-                facePoint = vec3(halfSide, (firstUnit - 0.5) * side, (secondUnit - 0.5) * side);
-                proposalFlux = fluxPosX;
-            } else {
-                float worldY = snowSampleTurbulentSideHeight(yMin, yMax, windStepX, cameraStepX, turbStep,
-                        centerBrakeHeight, safeBrakeLength, -1.0, firstUnit);
-                localScale = snowBrakeWindScaleAt(worldY, centerBrakeHeight);
-                facePoint = vec3(halfSide, clamp(worldY - cameraWorldY, -halfSide, halfSide),
-                        (secondUnit - 0.5) * side);
-                proposalFlux = snowInflowFlux(-(windStepX * localScale - cameraStepX), turbStep * localScale);
-            }
-            meanInward = -(windStepX * localScale - cameraStepX);
-        } else if (pick < fluxNegX + fluxPosX + fluxTop) {
-            inwardNormal = vec3(0.0, -1.0, 0.0);
-            facePoint = vec3((firstUnit - 0.5) * side, halfSide, (secondUnit - 0.5) * side);
-            proposalFlux = fluxTop;
-            localScale = topScale;
-            meanInward = -relStepTopY;
-        } else if (pick < fluxNegX + fluxPosX + fluxTop + fluxBottom) {
-            inwardNormal = vec3(0.0, 1.0, 0.0);
-            facePoint = vec3((firstUnit - 0.5) * side, -halfSide, (secondUnit - 0.5) * side);
-            proposalFlux = fluxBottom;
-            localScale = bottomScale;
-            meanInward = relStepBottomY;
-        } else if (pick < fluxNegX + fluxPosX + fluxTop + fluxBottom + fluxNegZ) {
-            inwardNormal = vec3(0.0, 0.0, 1.0);
-            if (!profiled) {
-                facePoint = vec3((firstUnit - 0.5) * side, (secondUnit - 0.5) * side, -halfSide);
-                proposalFlux = fluxNegZ;
-            } else {
-                float worldY = snowSampleTurbulentSideHeight(yMin, yMax, windStepZ, cameraStepZ, turbStep,
-                        centerBrakeHeight, safeBrakeLength, 1.0, secondUnit);
-                localScale = snowBrakeWindScaleAt(worldY, centerBrakeHeight);
-                facePoint = vec3((firstUnit - 0.5) * side, clamp(worldY - cameraWorldY, -halfSide, halfSide),
-                        -halfSide);
-                proposalFlux = snowInflowFlux(windStepZ * localScale - cameraStepZ, turbStep * localScale);
-            }
-            meanInward = windStepZ * localScale - cameraStepZ;
-        } else {
-            inwardNormal = vec3(0.0, 0.0, -1.0);
-            if (!profiled) {
-                facePoint = vec3((firstUnit - 0.5) * side, (secondUnit - 0.5) * side, halfSide);
-                proposalFlux = fluxPosZ;
-            } else {
-                float worldY = snowSampleTurbulentSideHeight(yMin, yMax, windStepZ, cameraStepZ, turbStep,
-                        centerBrakeHeight, safeBrakeLength, -1.0, secondUnit);
-                localScale = snowBrakeWindScaleAt(worldY, centerBrakeHeight);
-                facePoint = vec3((firstUnit - 0.5) * side, clamp(worldY - cameraWorldY, -halfSide, halfSide),
-                        halfSide);
-                proposalFlux = snowInflowFlux(-(windStepZ * localScale - cameraStepZ), turbStep * localScale);
-            }
-            meanInward = -(windStepZ * localScale - cameraStepZ);
+    for (int face = 0; face < 6; face++) {
+        int sampleCount = faceSamples[face];
+        if (sampleCount <= 0) {
+            continue;
         }
-
-        if (candidate == 0) {
-            fallback = facePoint + inwardNormal * (depthUnit * min(proposalFlux, side));
-        }
-
-        vec3 localTurb = snowTurbulenceAt(facePoint) * (localScale * stepSeconds);
-        float localInward = meanInward + dot(localTurb, inwardNormal);
-        if (proposalFlux > 1.0e-7 && localInward > 0.0) {
-            float weight = localInward / proposalFlux;
-            weightSum += weight;
-            if (!found || selectUnit * weightSum < weight) {
-                bestFace = facePoint;
-                bestNormal = inwardNormal;
-                bestInward = localInward;
-                bestDepthUnit = depthUnit;
-                found = true;
+        float invCount = 1.0 / float(sampleCount);
+        int axis = face < 2 ? 0 : (face < 4 ? 1 : 2);
+        float inwardSign = (face == 0 || face == 3 || face == 4) ? 1.0 : -1.0;
+        vec3 inwardNormal = axis == 0 ? vec3(inwardSign, 0.0, 0.0)
+                : (axis == 1 ? vec3(0.0, inwardSign, 0.0) : vec3(0.0, 0.0, inwardSign));
+        bool checkInterior = axis != 1 && checkInteriorHorizontal;
+        for (int sampleIndex = 0; sampleIndex < sampleCount; sampleIndex++) {
+            uint reseed = snowHash(flake ^ (counter * 0x9e3779b9u) ^ (uint(candidateIndex) * 0x85ebca6bu));
+            candidateIndex++;
+            float depthUnit = (float(snowHash(reseed + 2u) >> 8) + 0.5) * (1.0 / 16777216.0);
+            float firstUnit = (float(snowHash(reseed + 3u) >> 8) + 0.5) * (1.0 / 16777216.0);
+            float secondUnit = (float(snowHash(reseed + 4u) >> 8) + 0.5) * (1.0 / 16777216.0);
+            float selectUnit = (float(snowHash(reseed + 6u) >> 8) + 0.5) * (1.0 / 16777216.0);
+            vec3 facePoint;
+            if (axis == 0) {
+                facePoint = vec3(-inwardSign * halfSide, (firstUnit - 0.5) * side, (secondUnit - 0.5) * side);
+            } else if (axis == 1) {
+                facePoint = vec3((firstUnit - 0.5) * side, -inwardSign * halfSide, (secondUnit - 0.5) * side);
+            } else {
+                facePoint = vec3((firstUnit - 0.5) * side, (secondUnit - 0.5) * side, -inwardSign * halfSide);
+            }
+            vec3 probePoint = facePoint + inwardNormal * SNOW_REENTRY_FACE_INSET;
+            float localInward = snowFaceLocalInward(probePoint, axis, inwardSign, ownFall, cameraWorldY, windSpeed);
+            if (!hasFallback || localInward > fallbackInward) {
+                float fallbackDepth = depthUnit * min(max(0.0, localInward), side);
+                fallbackPos = clamp(facePoint + inwardNormal * fallbackDepth, vec3(-halfSide), vec3(halfSide));
+                fallbackFace = probePoint;
+                fallbackInward = localInward;
+                hasFallback = true;
+            }
+            if (localInward > 0.0) {
+                float effectiveInward = localInward;
+                float depth = depthUnit * min(localInward, side);
+                vec3 candidatePos = clamp(facePoint + inwardNormal * depth, vec3(-halfSide), vec3(halfSide));
+                if (checkInterior) {
+                    float interiorInward = snowFaceLocalInward(candidatePos, axis, inwardSign, ownFall, cameraWorldY,
+                            windSpeed);
+                    effectiveInward = min(localInward, max(0.0, interiorInward));
+                    if (effectiveInward > 0.0) {
+                        depth = depthUnit * min(effectiveInward, side);
+                        candidatePos = clamp(facePoint + inwardNormal * depth, vec3(-halfSide), vec3(halfSide));
+                    }
+                }
+                if (effectiveInward > 0.0) {
+                    float weight = effectiveInward * invCount;
+                    weightSum += weight;
+                    if (!found || selectUnit * weightSum < weight) {
+                        bestPos = candidatePos;
+                        bestFace = probePoint;
+                        found = true;
+                    }
+                }
             }
         }
     }
 
     if (found) {
-        return clamp(bestFace + bestNormal * (bestDepthUnit * min(bestInward, side)), vec3(-halfSide), vec3(halfSide));
+        outEntryFacePoint = bestFace;
+        return bestPos;
     }
-    return fallback;
+    outEntryFacePoint = fallbackFace;
+    return fallbackPos;
 }
 
 // Target air velocity for a blowing snow grain: strictly 3D equal-axis divergence-free turbulence plus flake wind,
@@ -1018,12 +952,6 @@ void main() {
     float windSpeed = length(windVelocity);
     float cameraWorldY = float(cameraBlock.y) + cameraFraction.y;
     float halfSide = 0.5 * boxSide;
-    float centerColumn = (hasLeeMap != 0 || hasCavityMap != 0)
-            ? snowLeeColumnHeight(vec3(0.0), cameraBlock, cameraFraction) : SNOW_LEE_NO_HEIGHT;
-    vec2 centerCavity = hasCavityMap != 0
-            ? snowCavitySampleAt(vec3(0.0), cameraBlock, cameraFraction) : vec2(SNOW_LEE_NO_HEIGHT);
-    float centerBrakeHeight = hasCavityMap != 0
-            ? snowCavityBrakeHeight(centerCavity.x, centerCavity.y, centerColumn) : SNOW_LEE_NO_HEIGHT;
 
     bool isBlowingGrain = int(flake) >= blowingGrainStart;
     vec4 state = vec4(0.0);
@@ -1047,6 +975,7 @@ void main() {
     if (isBlowingGrain) {
         float encodedCategory = float(SNOW_CATEGORY_FRAGMENT) + SNOW_BLOWING_CATEGORY_OFFSET;
         float ownFall = baseFallSpeed * typeFallShares[SNOW_CATEGORY_FRAGMENT] * snowFlakeFallShare(flake);
+        vec3 blowingStoppedVel = vec3(windVelocity.x, windSpeed < 0.1 ? -ownFall : 0.0, windVelocity.y);
         if (fillState != 0 || roleChanged) {
             bool valid;
             vec3 entryOffset = snowBlowingGrainEntryOffset(flake, uint(frameCounter), true,
@@ -1062,8 +991,7 @@ void main() {
             vec3 drawn = entryOffset + snowFlutterOffset(placedPhase, placedCircleRadius);
             bool placedStopped = !valid || (collides != 0 && snowHitId(drawn, flake) != 0u);
             if (placedStopped) {
-                vec2 stoppedWind = windVelocity * snowBrakeWindScaleAt(cameraWorldY + entryOffset.y, centerBrakeHeight);
-                placedVel = vec3(stoppedWind.x, windSpeed < 0.1 ? -ownFall : 0.0, stoppedWind.y);
+                placedVel = blowingStoppedVel;
             }
             nextState = vec4(placed, placedPhase + (placedStopped ? SNOW_STOPPED_PHASE : 0.0));
             nextSplat = vec4(0.0, 0.0, 0.0, -1.0);
@@ -1086,8 +1014,7 @@ void main() {
         vec3 nextVel;
         vec3 step;
         if (stopped) {
-            vec2 stoppedWind = windVelocity * snowBrakeWindScaleAt(cameraWorldY + pathStart.y, centerBrakeHeight);
-            nextVel = vec3(stoppedWind.x, windSpeed < 0.1 ? -ownFall : 0.0, stoppedWind.y);
+            nextVel = blowingStoppedVel;
             step = nextVel * stepSeconds;
         } else {
             vec3 targetVel = snowBlowingTargetVelocity(pathStart, ownFall, cameraWorldY, windSpeed, radiusShare,
@@ -1131,9 +1058,7 @@ void main() {
                                 needReenter = true;
                             } else {
                                 stopped = true;
-                                vec2 stoppedWind = windVelocity
-                                        * snowBrakeWindScaleAt(cameraWorldY + pathEnd.y, centerBrakeHeight);
-                                nextVel = vec3(stoppedWind.x, windSpeed < 0.1 ? -ownFall : 0.0, stoppedWind.y);
+                                nextVel = blowingStoppedVel;
                             }
                             break;
                         }
@@ -1144,8 +1069,7 @@ void main() {
                     } else {
                         stopped = true;
                     }
-                    vec2 stoppedWind = windVelocity * snowBrakeWindScaleAt(cameraWorldY + pathEnd.y, centerBrakeHeight);
-                    nextVel = vec3(stoppedWind.x, windSpeed < 0.1 ? -ownFall : 0.0, stoppedWind.y);
+                    nextVel = blowingStoppedVel;
                     break;
                 }
                 previous = point;
@@ -1167,8 +1091,7 @@ void main() {
             vec3 drawn = nextCenter + snowFlutterOffset(nextPhase, entryCircleRadius);
             stopped = !valid || (collides != 0 && snowHitId(drawn, flake) != 0u);
             if (stopped) {
-                vec2 stoppedWind = windVelocity * snowBrakeWindScaleAt(cameraWorldY + nextCenter.y, centerBrakeHeight);
-                nextVel = vec3(stoppedWind.x, windSpeed < 0.1 ? -ownFall : 0.0, stoppedWind.y);
+                nextVel = blowingStoppedVel;
             } else {
                 nextVel = entryVel;
             }
@@ -1188,13 +1111,15 @@ void main() {
         float placedPhase = snowFlakeUnit(flake, SNOW_SALT_FLUTTER_PHASE) * SNOW_TWO_PI;
         vec3 placedCenter = snowNearestOffset(placed - cameraInBox, boxSide);
         float placedCircleRadius;
+        vec2 placedMeanWind;
+        float placedMeanDown;
         vec3 placedVel = snowTargetVelocity(placedCenter, ownFall, cameraWorldY, windSpeed, radiusShare,
-                placedCircleRadius);
+                placedCircleRadius, placedMeanWind, placedMeanDown);
         vec3 drawn = placedCenter + snowFlutterOffset(placedPhase, placedCircleRadius);
-        bool placedInside = collides != 0 && snowHitId(drawn, flake) != 0u;
+        bool placedInside = collides != 0
+                && snowEntryOccluded(drawn, flake, placedMeanWind, placedMeanDown, cameraWorldY);
         if (placedInside) {
-            vec2 stoppedWind = windVelocity * snowBrakeWindScaleAt(cameraWorldY + placedCenter.y, centerBrakeHeight);
-            placedVel = vec3(stoppedWind.x, -ownFall, stoppedWind.y);
+            placedVel = snowStoppedVelocity(placedCenter, ownFall, cameraWorldY, windSpeed);
         }
         nextState = vec4(placed, placedPhase + (placedInside ? SNOW_STOPPED_PHASE : 0.0));
         nextSplat = vec4(0.0, 0.0, 0.0, -1.0);
@@ -1217,13 +1142,13 @@ void main() {
     vec3 nextVel;
     vec3 step;
     if (stopped) {
-        // Stopped flakes move with the wind of their own height under the center column's braking profile, so flakes
-        // stopped on roofs and rims above the brake height leave at full wind while flakes below it stay braked:
-        vec2 stoppedWind = windVelocity * snowBrakeWindScaleAt(cameraWorldY + pathStart.y, centerBrakeHeight);
-        nextVel = vec3(stoppedWind.x, -ownFall, stoppedWind.y);
+        nextVel = snowStoppedVelocity(pathStart, ownFall, cameraWorldY, windSpeed);
         step = nextVel * stepSeconds;
     } else {
-        vec3 targetVel = snowTargetVelocity(pathStart, ownFall, cameraWorldY, windSpeed, radiusShare, circleRadius);
+        vec2 unusedMeanWind;
+        float unusedMeanDown;
+        vec3 targetVel = snowTargetVelocity(pathStart, ownFall, cameraWorldY, windSpeed, radiusShare, circleRadius,
+                unusedMeanWind, unusedMeanDown);
         float tau = inertiaScale > 0.0 ? inertiaScale * typeResponseSeconds[category] : 0.0;
         snowDragStep(velCat.xyz, targetVel, stepSeconds, tau, nextVel, step);
         if (inertiaScale > 0.0 || turbulenceStrength > 0.0) {
@@ -1243,47 +1168,32 @@ void main() {
     if (any(greaterThanEqual(abs(pathEnd), vec3(halfSide)))) {
         category = snowChooseCategory(snowEntryCategoryUnit(flake, uint(frameCounter)), crystalWeights);
         ownFall = baseFallSpeed * typeFallShares[category] * snowFlakeFallShare(flake);
-        bool cavityInBox = centerBrakeHeight > SNOW_LEE_NO_HEIGHT_THRESHOLD
-                && centerBrakeHeight > cameraWorldY - halfSide;
-        if (inertiaScale > 0.0 || turbulenceStrength > 0.0 || hasLeeMap != 0 || cavityInBox) {
-            float topVelocityY = -ownFall;
-            float bottomVelocityY = -ownFall;
-            float topWindScale = snowBrakeWindScaleAt(cameraWorldY + halfSide, centerBrakeHeight);
-            float bottomWindScale = snowBrakeWindScaleAt(cameraWorldY - halfSide, centerBrakeHeight);
-            if (hasLeeMap != 0) {
-                vec2 centerLee = snowLeeSampleAt(vec3(0.0));
-                float centerSmooth = snowSmoothHeightAt(vec3(0.0));
-                topVelocityY = snowLeeVerticalVelocityAt(cameraWorldY + halfSide, centerLee.x, centerColumn,
-                        centerSmooth, centerLee.y, ownFall, windSpeed * topWindScale, leeFallSpeed * topWindScale);
-                bottomVelocityY = snowLeeVerticalVelocityAt(cameraWorldY - halfSide, centerLee.x, centerColumn,
-                        centerSmooth, centerLee.y, ownFall, windSpeed * bottomWindScale,
-                        leeFallSpeed * bottomWindScale);
-            }
-            topVelocityY += snowCavityDowndraftVelocity(windSpeed, topWindScale);
-            bottomVelocityY += snowCavityDowndraftVelocity(windSpeed, bottomWindScale);
-            vec3 entryOffset;
-            if (turbulenceStrength > 0.0) {
-                entryOffset = snowReenterBoxTurbulent(flake, uint(frameCounter),
-                        windVelocity.x * stepSeconds, cameraStep.x, topVelocityY * stepSeconds - cameraStep.y,
-                        bottomVelocityY * stepSeconds - cameraStep.y, windVelocity.y * stepSeconds, cameraStep.z,
-                        cameraWorldY, centerBrakeHeight, turbulenceStrength * stepSeconds, boxSide);
-            } else {
-                entryOffset = snowReenterBoxOffset(flake, uint(frameCounter),
-                        windVelocity.x * stepSeconds, cameraStep.x, topVelocityY * stepSeconds - cameraStep.y,
-                        bottomVelocityY * stepSeconds - cameraStep.y, windVelocity.y * stepSeconds, cameraStep.z,
-                        cameraWorldY, centerBrakeHeight, 0.0, boxSide);
-            }
+        vec3 entryFacePoint = vec3(0.0);
+        bool hasEntryFace = false;
+        if (turbulenceStrength > 0.0 || hasLeeMap != 0 || hasCavityMap != 0) {
+            vec3 entryOffset = snowReenterBoxVolumetric(flake, uint(frameCounter), ownFall, cameraWorldY, windSpeed,
+                    boxSide, entryFacePoint);
             position = snowWrap(cameraInBox + entryOffset, boxSide);
+            hasEntryFace = true;
+        } else if (inertiaScale > 0.0) {
+            vec3 entryOffset = snowReenterBoxUniform(flake, uint(frameCounter),
+                    windVelocity.x * stepSeconds - cameraStep.x, -ownFall * stepSeconds - cameraStep.y,
+                    windVelocity.y * stepSeconds - cameraStep.z, boxSide, entryFacePoint);
+            position = snowWrap(cameraInBox + entryOffset, boxSide);
+            hasEntryFace = true;
         }
         vec3 nextCenter = snowNearestOffset(position - cameraInBox, boxSide);
         float entryCircleRadius;
+        vec2 entryMeanWind;
+        float entryMeanDown;
         vec3 entryVel = snowTargetVelocity(nextCenter, ownFall, cameraWorldY, windSpeed, radiusShare,
-                entryCircleRadius);
+                entryCircleRadius, entryMeanWind, entryMeanDown);
         vec3 drawn = nextCenter + snowFlutterOffset(nextPhase, entryCircleRadius);
-        stopped = collides != 0 && snowHitId(drawn, flake) != 0u;
+        bool faceBlocked = collides != 0 && hasEntryFace && snowHitId(entryFacePoint, flake) != 0u;
+        stopped = faceBlocked
+                || (collides != 0 && snowEntryOccluded(drawn, flake, entryMeanWind, entryMeanDown, cameraWorldY));
         if (stopped) {
-            vec2 stoppedWind = windVelocity * snowBrakeWindScaleAt(cameraWorldY + nextCenter.y, centerBrakeHeight);
-            nextVel = vec3(stoppedWind.x, -ownFall, stoppedWind.y);
+            nextVel = snowStoppedVelocity(nextCenter, ownFall, cameraWorldY, windSpeed);
         } else {
             nextVel = entryVel;
         }
@@ -1304,8 +1214,7 @@ void main() {
                     int face = snowHitFace(previous, point, flake, hitPoint);
                     splat = vec4(cameraFromSplatOrigin + hitPoint, float(face) * SNOW_SPLAT_FACE_STRIDE);
                 }
-                vec2 stoppedWind = windVelocity * snowBrakeWindScaleAt(cameraWorldY + pathEnd.y, centerBrakeHeight);
-                nextVel = vec3(stoppedWind.x, -ownFall, stoppedWind.y);
+                nextVel = snowStoppedVelocity(pathEnd, ownFall, cameraWorldY, windSpeed);
                 break;
             }
             previous = point;

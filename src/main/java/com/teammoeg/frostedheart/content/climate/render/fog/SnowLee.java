@@ -147,10 +147,25 @@ public final class SnowLee {
      */
     public static final double CAVITY_SLOPE_LIMIT = 1.0;
     /**
-     * Candidate count for resampled importance sampling on the six box faces when turbulence is active so flakes enter
-     * proportionally to local inward velocity max(0, v_rel . n_in) without bouncing off outward spots.
+     * Candidate count for resampled importance sampling when turbulence is active on blowing-snow re-entry and legacy
+     * turbulent box re-entry.
      */
     public static final int REENTRY_RIS_CANDIDATES = 8;
+    /**
+     * Stratified candidate samples per box face whose mean or cavity-braked velocity can enter the box during
+     * volumetric six-face re-entry.
+     */
+    public static final int REENTRY_INFLOW_FACE_SAMPLES = 4;
+    /**
+     * Stratified candidate samples per turbulence-only box face whose mean velocity points outward during volumetric
+     * six-face re-entry.
+     */
+    public static final int REENTRY_TURB_FACE_SAMPLES = 2;
+    /**
+     * Inward offset in blocks applied to box-face probes during volumetric re-entry so boundary samples resolve inside
+     * the box rather than straddling a wall plane.
+     */
+    public static final double REENTRY_FACE_INSET = 1.0e-3;
 
     private static final int CHUNK_WIDTH = 16;
     private static final int[] PASS_STRIDES = {1, 2, 4, 8, 16, 32, 64, 128};
@@ -920,6 +935,196 @@ public final class SnowLee {
             offsetOut[1] = fallbackY;
             offsetOut[2] = fallbackZ;
         }
+    }
+
+    /**
+     * Places a flake leaving the box onto one of the six faces weighted by its own local inward velocity
+     * max(0, (v_target(p) - v_camera) . n_in) via stratified per-face weighted reservoir sampling without reading the
+     * camera column. Active inflow faces draw REENTRY_INFLOW_FACE_SAMPLES uniform points each and turbulence-only faces
+     * draw REENTRY_TURB_FACE_SAMPLES points each, weighted by effective inward step divided by face sample count, so
+     * uniform moving-camera flows stay exact and horizontal entries cannot step across a braking boundary into a
+     * sheltered shaft. Matches snowReenterBoxVolumetric in snow_flake_update.fsh.
+     */
+    public static void reenterBoxVolumetric(int flake, int frameCounter, double windStepX, double cameraStepX,
+            double ownFallStep, double cameraStepY, double windStepZ, double cameraStepZ, double windSpeed,
+            double cavityDowndraft, double leeFallSpeed, double stepSeconds, double turbulenceStep,
+            boolean hasCavity, boolean hasLee, double boxSide, RelativeStepLookup stepLookup, double[] stepScratch,
+            double[] offsetOut) {
+        double halfSide = 0.5 * boxSide;
+        double safeTurb = Double.isFinite(turbulenceStep) && turbulenceStep > 0.0 ? turbulenceStep : 0.0;
+        double safeWindSpeed = Double.isFinite(windSpeed) && windSpeed > 0.0 ? windSpeed : 0.0;
+        double safeDt = Double.isFinite(stepSeconds) && stepSeconds > 0.0 ? stepSeconds : 0.0;
+        double safeDowndraft = Double.isFinite(cavityDowndraft) && cavityDowndraft > 0.0
+                ? Math.min(1.0, cavityDowndraft) : 0.0;
+        double cavityDownStep = hasCavity ? safeWindSpeed * (safeDowndraft + CAVITY_SLOPE_LIMIT) * safeDt : 0.0;
+        double safeLeeFall = Double.isFinite(leeFallSpeed) && leeFallSpeed > 0.0 ? leeFallSpeed : 0.0;
+        double leeDownStep = hasLee ? Math.max(0.0, safeLeeFall * safeDt - ownFallStep) + safeWindSpeed * safeDt : 0.0;
+        double leeUpStep = hasLee ? safeWindSpeed * safeDt : 0.0;
+
+        double maxNegX = windStepX - cameraStepX;
+        double maxPosX = -(windStepX - cameraStepX);
+        double maxNegZ = windStepZ - cameraStepZ;
+        double maxPosZ = -(windStepZ - cameraStepZ);
+        if (hasCavity) {
+            maxNegX = Math.max(maxNegX, windStepX * CAVITY_WIND_FLOOR - cameraStepX);
+            maxPosX = Math.max(maxPosX, -(windStepX * CAVITY_WIND_FLOOR - cameraStepX));
+            maxNegZ = Math.max(maxNegZ, windStepZ * CAVITY_WIND_FLOOR - cameraStepZ);
+            maxPosZ = Math.max(maxPosZ, -(windStepZ * CAVITY_WIND_FLOOR - cameraStepZ));
+        }
+        double maxTop = ownFallStep + cavityDownStep + leeDownStep + cameraStepY;
+        double maxBottom = -ownFallStep + leeUpStep - cameraStepY;
+
+        int samples0 = reentryFaceSampleCount(maxNegX, safeTurb);
+        int samples1 = reentryFaceSampleCount(maxPosX, safeTurb);
+        int samples2 = reentryFaceSampleCount(maxTop, safeTurb);
+        int samples3 = reentryFaceSampleCount(maxBottom, safeTurb);
+        int samples4 = reentryFaceSampleCount(maxNegZ, safeTurb);
+        int samples5 = reentryFaceSampleCount(maxPosZ, safeTurb);
+        int totalSamples = samples0 + samples1 + samples2 + samples3 + samples4 + samples5;
+        double maxEnvelope = Math.max(Math.max(Math.max(0.0, maxNegX), Math.max(0.0, maxPosX)),
+                Math.max(Math.max(Math.max(0.0, maxTop), Math.max(0.0, maxBottom)),
+                        Math.max(Math.max(0.0, maxNegZ), Math.max(0.0, maxPosZ)))) + safeTurb;
+        if (totalSamples <= 0 || maxEnvelope >= boxSide) {
+            int reseed = SnowFlakes.hash(flake ^ (frameCounter * 0x9e3779b9));
+            double depthUnit = ((SnowFlakes.hash(reseed + 2) >>> 8) + 0.5) * UNIT_SCALE;
+            double firstUnit = ((SnowFlakes.hash(reseed + 3) >>> 8) + 0.5) * UNIT_SCALE;
+            double secondUnit = ((SnowFlakes.hash(reseed + 4) >>> 8) + 0.5) * UNIT_SCALE;
+            offsetOut[0] = (depthUnit - 0.5) * boxSide;
+            offsetOut[1] = (firstUnit - 0.5) * boxSide;
+            offsetOut[2] = (secondUnit - 0.5) * boxSide;
+            return;
+        }
+
+        int[] faceSamples = {samples0, samples1, samples2, samples3, samples4, samples5};
+        double weightSum = 0.0;
+        boolean found = false;
+        double bestX = 0.0;
+        double bestY = 0.0;
+        double bestZ = 0.0;
+        boolean hasFallback = false;
+        double fallbackX = 0.0;
+        double fallbackY = 0.0;
+        double fallbackZ = 0.0;
+        double fallbackInward = -Double.MAX_VALUE;
+        int candidateIndex = 0;
+        boolean checkInteriorHorizontal = hasCavity || safeTurb > 0.0;
+
+        for (int face = 0; face < 6; face++) {
+            int sampleCount = faceSamples[face];
+            if (sampleCount <= 0) {
+                continue;
+            }
+            double invCount = 1.0 / sampleCount;
+            int axis = face < 2 ? 0 : (face < 4 ? 1 : 2);
+            double inwardSign = (face == 0 || face == 3 || face == 4) ? 1.0 : -1.0;
+            double normalX = axis == 0 ? inwardSign : 0.0;
+            double normalY = axis == 1 ? inwardSign : 0.0;
+            double normalZ = axis == 2 ? inwardSign : 0.0;
+            boolean checkInterior = axis != 1 && checkInteriorHorizontal;
+            for (int sampleIndex = 0; sampleIndex < sampleCount; sampleIndex++) {
+                int reseed = SnowFlakes.hash(flake ^ (frameCounter * 0x9e3779b9) ^ (candidateIndex * 0x85ebca6b));
+                candidateIndex++;
+                double depthUnit = ((SnowFlakes.hash(reseed + 2) >>> 8) + 0.5) * UNIT_SCALE;
+                double firstUnit = ((SnowFlakes.hash(reseed + 3) >>> 8) + 0.5) * UNIT_SCALE;
+                double secondUnit = ((SnowFlakes.hash(reseed + 4) >>> 8) + 0.5) * UNIT_SCALE;
+                double selectUnit = ((SnowFlakes.hash(reseed + 6) >>> 8) + 0.5) * UNIT_SCALE;
+                double faceX;
+                double faceY;
+                double faceZ;
+                if (axis == 0) {
+                    faceX = -inwardSign * halfSide;
+                    faceY = (firstUnit - 0.5) * boxSide;
+                    faceZ = (secondUnit - 0.5) * boxSide;
+                } else if (axis == 1) {
+                    faceX = (firstUnit - 0.5) * boxSide;
+                    faceY = -inwardSign * halfSide;
+                    faceZ = (secondUnit - 0.5) * boxSide;
+                } else {
+                    faceX = (firstUnit - 0.5) * boxSide;
+                    faceY = (secondUnit - 0.5) * boxSide;
+                    faceZ = -inwardSign * halfSide;
+                }
+                double probeX = faceX + normalX * REENTRY_FACE_INSET;
+                double probeY = faceY + normalY * REENTRY_FACE_INSET;
+                double probeZ = faceZ + normalZ * REENTRY_FACE_INSET;
+                stepLookup.relativeStepAt(probeX, probeY, probeZ, stepScratch);
+                double localInward = stepScratch[0] * normalX + stepScratch[1] * normalY + stepScratch[2] * normalZ;
+                if (!hasFallback || localInward > fallbackInward) {
+                    double fallbackDepth = depthUnit * Math.min(Math.max(0.0, localInward), boxSide);
+                    fallbackX = Math.max(-halfSide, Math.min(halfSide, faceX + normalX * fallbackDepth));
+                    fallbackY = Math.max(-halfSide, Math.min(halfSide, faceY + normalY * fallbackDepth));
+                    fallbackZ = Math.max(-halfSide, Math.min(halfSide, faceZ + normalZ * fallbackDepth));
+                    fallbackInward = localInward;
+                    hasFallback = true;
+                }
+                if (localInward > 0.0) {
+                    double effectiveInward = localInward;
+                    double depth = depthUnit * Math.min(localInward, boxSide);
+                    double candX = Math.max(-halfSide, Math.min(halfSide, faceX + normalX * depth));
+                    double candY = Math.max(-halfSide, Math.min(halfSide, faceY + normalY * depth));
+                    double candZ = Math.max(-halfSide, Math.min(halfSide, faceZ + normalZ * depth));
+                    if (checkInterior) {
+                        stepLookup.relativeStepAt(candX, candY, candZ, stepScratch);
+                        double interiorInward = stepScratch[0] * normalX + stepScratch[1] * normalY
+                                + stepScratch[2] * normalZ;
+                        effectiveInward = Math.min(localInward, Math.max(0.0, interiorInward));
+                        if (effectiveInward > 0.0) {
+                            depth = depthUnit * Math.min(effectiveInward, boxSide);
+                            candX = Math.max(-halfSide, Math.min(halfSide, faceX + normalX * depth));
+                            candY = Math.max(-halfSide, Math.min(halfSide, faceY + normalY * depth));
+                            candZ = Math.max(-halfSide, Math.min(halfSide, faceZ + normalZ * depth));
+                        }
+                    }
+                    if (effectiveInward > 0.0) {
+                        double weight = effectiveInward * invCount;
+                        weightSum += weight;
+                        if (!found || selectUnit * weightSum < weight) {
+                            bestX = candX;
+                            bestY = candY;
+                            bestZ = candZ;
+                            found = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (found) {
+            offsetOut[0] = bestX;
+            offsetOut[1] = bestY;
+            offsetOut[2] = bestZ;
+        } else {
+            offsetOut[0] = fallbackX;
+            offsetOut[1] = fallbackY;
+            offsetOut[2] = fallbackZ;
+        }
+    }
+
+    private static int reentryFaceSampleCount(double maxMeanInward, double turbulenceStep) {
+        if (maxMeanInward > 1.0e-7) {
+            return REENTRY_INFLOW_FACE_SAMPLES;
+        }
+        if (turbulenceStep > 0.0) {
+            return REENTRY_TURB_FACE_SAMPLES;
+        }
+        return 0;
+    }
+
+    /**
+     * Computes a stopped falling flake's drift velocity using its own column's cavity braking height, downdraft, and
+     * local divergence-free turbulence so stopped flakes obey the same boundary flux as box-face re-entry without
+     * piling up on crosswind walls or depressing live snow density. Matches snowStoppedVelocity in
+     * snow_flake_update.fsh.
+     */
+    public static void stoppedVelocity(double worldY, double flakeBrakeHeight, double brakeLength, double windX,
+            double windZ, double ownFall, double cavityDowndraft, double turbX, double turbY, double turbZ,
+            double[] velocityOut) {
+        double windScale = brakeWindScaleAt(worldY, flakeBrakeHeight, brakeLength);
+        double windSpeed = Math.hypot(windX, windZ);
+        double downdraft = cavityDowndraftVelocity(windSpeed, windScale, cavityDowndraft);
+        velocityOut[0] = (windX + turbX) * windScale;
+        velocityOut[1] = -ownFall + downdraft + turbY * windScale;
+        velocityOut[2] = (windZ + turbZ) * windScale;
     }
 
     private static double turbulentSideFluxArea(double yMin, double yMax, double windStep, double cameraStep,
