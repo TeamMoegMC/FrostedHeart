@@ -1241,10 +1241,12 @@ public final class SnowLeeGameTests {
         checkShaderConstant(helper, "fog_cavity_build.fsh", cavityBuildFsh, "FOG_CAVITY_DIAGONAL_FINAL_PASS",
                 FogCavity.TOTAL_PASSES - 1, 0.0);
 
-        // snow_walk.glsl cavity constants:
+        // snow_walk.glsl cavity and blowing structure constants:
         checkShaderConstant(helper, "snow_walk.glsl", snowWalkGlsl, "FOG_CAVITY_MAP_SIZE", FogCavity.MAP_SIZE, 0.0);
         checkShaderConstant(helper, "snow_walk.glsl", snowWalkGlsl, "FOG_CAVITY_NO_HEIGHT_THRESHOLD",
                 FogCavity.NO_HEIGHT_THRESHOLD, 0.0);
+        checkShaderConstant(helper, "snow_walk.glsl", snowWalkGlsl, "SNOW_WALK_BLOWING_STRUCTURE_MIN_DEPTH",
+                SnowFogWalk.BLOWING_STRUCTURE_MIN_DEPTH, 1.0e-9);
 
         helper.succeed();
     }

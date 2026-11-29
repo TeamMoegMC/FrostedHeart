@@ -428,9 +428,12 @@ vec3 snowTargetVelocity(vec3 offsetFromCamera, float ownFall, float cameraWorldY
     float verticalVelocity = -ownFall;
     if (hasLeeMap != 0) {
         vec2 leeSample = snowLeeSampleAt(offsetFromCamera);
-        float flakeSmooth = snowSmoothHeightAt(offsetFromCamera);
+        float localWindSpeed = windSpeed * windScale;
+        bool needSmooth = flakeWorldY < flakeColumn - SNOW_OVERHANG_MARGIN
+                || (abs(leeSample.y) > 1.0e-6 && localWindSpeed > SNOW_LEE_MINIMUM_WIND_SPEED);
+        float flakeSmooth = needSmooth ? snowSmoothHeightAt(offsetFromCamera) : SNOW_LEE_NO_HEIGHT;
         verticalVelocity = snowLeeVerticalVelocityAt(flakeWorldY, leeSample.x, flakeColumn, flakeSmooth,
-                leeSample.y, ownFall, windSpeed * windScale, leeFallSpeed * windScale);
+                leeSample.y, ownFall, localWindSpeed, leeFallSpeed * windScale);
     }
     verticalVelocity += sinkVelocity;
     vec3 velocity = vec3(flakeWind.x, verticalVelocity, flakeWind.y);
@@ -547,9 +550,12 @@ float snowFaceLocalInward(vec3 facePoint, int axis, float inwardSign, float ownF
     float verticalVelocity = -ownFall;
     if (hasLeeMap != 0) {
         vec2 leeSample = snowLeeSampleAt(facePoint);
-        float flakeSmooth = snowSmoothHeightAt(facePoint);
+        float localWindSpeed = windSpeed * windScale;
+        bool needSmooth = faceWorldY < flakeColumn - SNOW_OVERHANG_MARGIN
+                || (abs(leeSample.y) > 1.0e-6 && localWindSpeed > SNOW_LEE_MINIMUM_WIND_SPEED);
+        float flakeSmooth = needSmooth ? snowSmoothHeightAt(facePoint) : SNOW_LEE_NO_HEIGHT;
         verticalVelocity = snowLeeVerticalVelocityAt(faceWorldY, leeSample.x, flakeColumn, flakeSmooth, leeSample.y,
-                ownFall, windSpeed * windScale, leeFallSpeed * windScale);
+                ownFall, localWindSpeed, leeFallSpeed * windScale);
     }
     verticalVelocity += sinkVelocity;
     return (verticalVelocity * stepSeconds + localTurb.y - cameraStep.y) * inwardSign;
@@ -708,9 +714,11 @@ vec3 snowBlowingTargetVelocity(vec3 offsetFromCamera, float ownFall, float camer
     float terrainFollow = 0.0;
     if (hasLeeMap != 0) {
         vec2 leeSample = snowLeeSampleAt(offsetFromCamera);
-        float flakeSmooth = snowSmoothHeightAt(offsetFromCamera);
-        float fade = clamp(1.0 - max(0.0, flakeWorldY - flakeSmooth) / SNOW_TERRAIN_FOLLOW_HEIGHT, 0.0, 1.0);
-        terrainFollow = leeSample.y * windSpeed * windScale * fade;
+        if (abs(leeSample.y) > 1.0e-6) {
+            float flakeSmooth = snowSmoothHeightAt(offsetFromCamera);
+            float fade = clamp(1.0 - max(0.0, flakeWorldY - flakeSmooth) / SNOW_TERRAIN_FOLLOW_HEIGHT, 0.0, 1.0);
+            terrainFollow = leeSample.y * windSpeed * windScale * fade;
+        }
     }
     float safeScale = max(0.5, blowingHeightScale);
     float topSettle = smoothstep(safeScale, SNOW_BLOWING_ENTRY_HEIGHT_MULTIPLES * safeScale, heightAboveGround);

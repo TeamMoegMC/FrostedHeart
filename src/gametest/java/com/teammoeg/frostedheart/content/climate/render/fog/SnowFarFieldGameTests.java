@@ -470,19 +470,26 @@ public final class SnowFarFieldGameTests {
             }
         }
 
-        // Two-step 4x4 Hi-Z reduction must match ceil(n / 16) identically for every viewport size:
+        // Two-step and three-step 4x4 Hi-Z reductions must match ceil(n / 16) and ceil(n / 64) for every viewport size:
         helper.assertTrue(SnowFarField.depthQuarterDimension(1920) == 480
-                        && SnowFarField.depthTileDimension(1920) == 120,
-                "1920px width should reduce to 480 quarter and 120 16x16 tiles");
+                        && SnowFarField.depthTileDimension(1920) == 120
+                        && SnowFarField.depthCoarseDimension(1920) == 30,
+                "1920px width should reduce to 480 quarter, 120 16x16 tiles, and 30 64x64 coarse tiles");
         helper.assertTrue(SnowFarField.depthQuarterDimension(1080) == 270
-                        && SnowFarField.depthTileDimension(1080) == 68,
-                "1080px height should reduce to 270 quarter and 68 16x16 tiles");
+                        && SnowFarField.depthTileDimension(1080) == 68
+                        && SnowFarField.depthCoarseDimension(1080) == 17,
+                "1080px height should reduce to 270 quarter, 68 16x16 tiles, and 17 64x64 coarse tiles");
         for (int dimension = 1; dimension <= 4096; dimension++) {
             int quarter = SnowFarField.depthQuarterDimension(dimension);
             int twoStep = SnowFarField.depthQuarterDimension(quarter);
             int direct = SnowFarField.depthTileDimension(dimension);
             helper.assertTrue(twoStep == direct,
                     "Two-step 4x4 reduction " + twoStep + " differs from direct 16x16 tile count " + direct
+                            + " for dimension " + dimension);
+            int threeStep = SnowFarField.depthQuarterDimension(twoStep);
+            int directCoarse = SnowFarField.depthCoarseDimension(dimension);
+            helper.assertTrue(threeStep == directCoarse,
+                    "Three-step 4x4 reduction " + threeStep + " differs from direct 64x64 tile count " + directCoarse
                             + " for dimension " + dimension);
         }
         helper.succeed();
@@ -518,6 +525,12 @@ public final class SnowFarFieldGameTests {
                 SnowFarField.LEAST_RADIUS_PIXELS, 1.0e-6);
         checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_SPRITE_REACH",
                 SnowFarField.SPRITE_REACH, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_COARSE_DEPTH_TILE_SHIFT",
+                SnowFarField.COARSE_DEPTH_TILE_SHIFT, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_CULL_DEPTH_TILE_MAX_COUNT",
+                SnowFarField.CULL_DEPTH_TILE_MAX_COUNT, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_DEPTH_CULL_MARGIN",
+                SnowFarField.DEPTH_CULL_MARGIN, 1.0e-9);
 
         // snow_far_generate.glsl:
         checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_SHELL_COUNT",
@@ -540,6 +553,8 @@ public final class SnowFarFieldGameTests {
                 SnowFarField.TURBULENCE_DISP_SECONDS, 1.0e-6);
         checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_TURBULENCE_MAX_DISP",
                 SnowFarField.TURBULENCE_MAX_DISP, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_TURBULENCE_PEAK_FACTOR",
+                SnowFarField.TURBULENCE_PEAK_FACTOR, 1.0e-6);
         checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_NEAREST_W",
                 SnowFarField.NEAREST_W, 1.0e-6);
         checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_LEAST_RADIUS_PIXELS",

@@ -16,6 +16,9 @@ const float FAR_LEAST_RADIUS_PIXELS = 0.75;
 const float FAR_SPRITE_REACH = 1.5;
 const float FAR_CORNER_DIAGONAL = 1.42;
 const float FAR_UNIT_CUBE_HALF_DIAG = 0.8660254;
+const int FAR_COARSE_DEPTH_TILE_SHIFT = 6;
+const int FAR_CULL_DEPTH_TILE_MAX_COUNT = 36;
+const float FAR_DEPTH_CULL_MARGIN = 1.0e-5;
 
 #ifdef VERTEX_SHADER
 uniform int shellIndex;
@@ -27,6 +30,7 @@ uniform float shellInnerBound;
 uniform float shellOuterBound;
 uniform float cellPad;
 uniform float maxHalfStreak;
+uniform float maxQuadReach;
 uniform mat4 viewProjection;
 uniform vec2 screenSize;
 uniform vec4 frustumPlaneScales;
@@ -39,6 +43,9 @@ uniform sampler2D cavityMap;
 uniform isampler2D noLeavesHeights;
 uniform ivec2 cavityMin;
 uniform ivec2 farHeightsMin;
+uniform sampler2D depthTiles;
+uniform ivec2 depthTileSize;
+uniform int hasDepthTiles;
 
 flat out int vSurvives;
 flat out uint vCellBaseKey;
@@ -51,6 +58,61 @@ bool isOutsideFrustum(float clipX, float clipY, float clipW, float radiusBlocks,
             || clipX > clipW + radiusBlocks * frustumPlaneScales.y + padX
             || clipY < -(clipW + radiusBlocks * frustumPlaneScales.z + padY)
             || clipY > clipW + radiusBlocks * frustumPlaneScales.w + padY;
+}
+
+bool cellOccludedByDepthTiles(vec3 boxMin, vec3 boxMax) {
+    if (hasDepthTiles == 0) {
+        return false;
+    }
+    float minDepth = 2.0;
+    vec2 minPixel = vec2(1.0e30);
+    vec2 maxPixel = vec2(-1.0e30);
+    for (int corner = 0; corner < 8; corner++) {
+        vec3 p = vec3(
+                (corner & 1) != 0 ? boxMax.x : boxMin.x,
+                (corner & 2) != 0 ? boxMax.y : boxMin.y,
+                (corner & 4) != 0 ? boxMax.z : boxMin.z);
+        vec4 clip = viewProjection * vec4(p, 1.0);
+        if (!(clip.w > FAR_NEAREST_W)) {
+            return false;
+        }
+        float invW = 1.0 / clip.w;
+        float depth = 0.5 * (clip.z * invW) + 0.5;
+        minDepth = min(minDepth, depth);
+        vec2 pixel = (clip.xy * invW * 0.5 + 0.5) * screenSize;
+        minPixel = min(minPixel, pixel);
+        maxPixel = max(maxPixel, pixel);
+    }
+    if (minDepth > 1.0) {
+        return true;
+    }
+    float pixelPad = FAR_CORNER_DIAGONAL * FAR_SPRITE_REACH * FAR_LEAST_RADIUS_PIXELS + 1.5;
+    minPixel -= vec2(pixelPad);
+    maxPixel += vec2(pixelPad);
+    if (maxPixel.x < 0.0 || minPixel.x > screenSize.x
+            || maxPixel.y < 0.0 || minPixel.y > screenSize.y) {
+        return true;
+    }
+    ivec2 maxScreenPixel = max(ivec2(screenSize) - ivec2(1), ivec2(0));
+    ivec2 minPx = clamp(ivec2(floor(minPixel)), ivec2(0), maxScreenPixel);
+    ivec2 maxPx = clamp(ivec2(floor(maxPixel)), ivec2(0), maxScreenPixel);
+    ivec2 maxTile = max(depthTileSize - ivec2(1), ivec2(0));
+    ivec2 tMin = min(minPx >> FAR_COARSE_DEPTH_TILE_SHIFT, maxTile);
+    ivec2 tMax = min(maxPx >> FAR_COARSE_DEPTH_TILE_SHIFT, maxTile);
+    int tilesX = tMax.x - tMin.x + 1;
+    int tilesY = tMax.y - tMin.y + 1;
+    if (tilesX * tilesY > FAR_CULL_DEPTH_TILE_MAX_COUNT) {
+        return false;
+    }
+    for (int ty = tMin.y; ty <= tMax.y; ty++) {
+        for (int tx = tMin.x; tx <= tMax.x; tx++) {
+            float tileMaxOpaque = texelFetch(depthTiles, ivec2(tx, ty), 0).r;
+            if (!(minDepth > tileMaxOpaque + FAR_DEPTH_CULL_MARGIN)) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 bool cellHasCavityBraking(vec3 paddedMin, vec3 paddedMax) {
@@ -124,13 +186,17 @@ void main() {
     }
 
     vec3 cellCenter = 0.5 * (cellMin + cellMax);
-    float boundingRadius = FAR_UNIT_CUBE_HALF_DIAG * cellSize + pad + max(0.0, maxHalfStreak);
+    float worldPad = max(0.0, maxHalfStreak) + max(0.0, maxQuadReach);
+    float boundingRadius = FAR_UNIT_CUBE_HALF_DIAG * cellSize + pad + worldPad;
     vec4 clipCenter = viewProjection * vec4(cellCenter, 1.0);
     if (!(clipCenter.w + boundingRadius > FAR_NEAREST_W)) {
         return;
     }
     float minRadiusPixels = FAR_CORNER_DIAGONAL * FAR_SPRITE_REACH * FAR_LEAST_RADIUS_PIXELS;
     if (isOutsideFrustum(clipCenter.x, clipCenter.y, clipCenter.w, boundingRadius, minRadiusPixels)) {
+        return;
+    }
+    if (cellOccludedByDepthTiles(paddedMin - vec3(worldPad), paddedMax + vec3(worldPad))) {
         return;
     }
 

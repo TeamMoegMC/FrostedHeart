@@ -54,10 +54,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
@@ -228,6 +231,16 @@ public final class WeatherFogRenderer {
      */
     private static final SnowFogWalk selfTestWalk = new SnowFogWalk();
     private static final FogCavity.NearCavityQuery nearCavityQuery = new FogCavity.NearCavityQuery();
+    private static final BlockPos.MutableBlockPos fluidCheckPos = new BlockPos.MutableBlockPos();
+    private static long fluidCheckFrame = -1L;
+    @Nullable
+    private static ClientLevel fluidCheckLevel;
+    @Nullable
+    private static Camera fluidCheckCamera;
+    private static double fluidCheckX = Double.NaN;
+    private static double fluidCheckY = Double.NaN;
+    private static double fluidCheckZ = Double.NaN;
+    private static FogType cachedFluidInCamera = FogType.NONE;
     /**
      * Whether the settings of the draw were read once, and the froxel divisor, the slice count, the range, the debug
      * mode and the lamp glow's divisor of the frame before, which start a new measurement of the passes when they
@@ -771,7 +784,7 @@ public final class WeatherFogRenderer {
         }
         ClientLevel level = Minecraft.getInstance().level;
         Camera camera = event.getCamera();
-        if (level == null || !isActive(level) || camera.getFluidInCamera() != FogType.NONE
+        if (level == null || !isActive(level) || fluidInCamera(level, camera) != FogType.NONE
                 || hasFogMobEffect(camera)) {
             openAirSinceNanos = 0L;
             clearFogBound();
@@ -927,7 +940,7 @@ public final class WeatherFogRenderer {
 
     private static void applyFogColor(ViewportEvent.ComputeFogColor event) {
         ClientLevel level = Minecraft.getInstance().level;
-        if (level == null || !isActive(level) || event.getCamera().getFluidInCamera() != FogType.NONE) {
+        if (level == null || !isActive(level) || fluidInCamera(level, event.getCamera()) != FogType.NONE) {
             return;
         }
         ClimateWeather.update(level, (float) event.getPartialTick());
@@ -962,6 +975,93 @@ public final class WeatherFogRenderer {
     }
 
     /**
+     * Zero-allocation mirror of Camera.getFluidInCamera, cached per frame and camera position so the three fog hooks
+     * (fog color, fog bound, and froxel prepare) do not allocate NearPlane / Vec3 / BlockPos objects each frame.
+     */
+    private static FogType fluidInCamera(ClientLevel level, Camera camera) {
+        if (!camera.isInitialized()) {
+            return FogType.NONE;
+        }
+        Vec3 position = camera.getPosition();
+        long frame = SkyFrame.frameNumber();
+        if (fluidCheckFrame == frame && fluidCheckLevel == level && fluidCheckCamera == camera
+                && position.x == fluidCheckX && position.y == fluidCheckY && position.z == fluidCheckZ) {
+            return cachedFluidInCamera;
+        }
+        FogType result = computeFluidInCamera(level, camera, position);
+        fluidCheckFrame = frame;
+        fluidCheckLevel = level;
+        fluidCheckCamera = camera;
+        fluidCheckX = position.x;
+        fluidCheckY = position.y;
+        fluidCheckZ = position.z;
+        cachedFluidInCamera = result;
+        return result;
+    }
+
+    private static FogType computeFluidInCamera(ClientLevel level, Camera camera, Vec3 position) {
+        BlockPos blockPos = camera.getBlockPosition();
+        FluidState blockFluid = level.getFluidState(blockPos);
+        if (blockFluid.is(FluidTags.WATER)
+                && position.y < (double) ((float) blockPos.getY() + blockFluid.getHeight(level, blockPos))) {
+            return FogType.WATER;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        int windowHeight = minecraft.getWindow().getHeight();
+        double aspect = windowHeight > 0 ? (double) minecraft.getWindow().getWidth() / (double) windowHeight : 1.0;
+        double halfHeight = Math.tan((double) ((float) minecraft.options.fov().get().intValue()
+                * ((float) Math.PI / 180.0F)) / 2.0) * (double) 0.05F;
+        double halfWidth = halfHeight * aspect;
+        Vector3f look = camera.getLookVector();
+        Vector3f left = camera.getLeftVector();
+        Vector3f up = camera.getUpVector();
+        double fx = look.x * (double) 0.05F;
+        double fy = look.y * (double) 0.05F;
+        double fz = look.z * (double) 0.05F;
+        double lx = left.x * halfWidth;
+        double ly = left.y * halfWidth;
+        double lz = left.z * halfWidth;
+        double ux = up.x * halfHeight;
+        double uy = up.y * halfHeight;
+        double uz = up.z * halfHeight;
+        for (int sample = 0; sample < 5; sample++) {
+            double ox = fx;
+            double oy = fy;
+            double oz = fz;
+            if (sample == 1) {
+                ox += ux + lx;
+                oy += uy + ly;
+                oz += uz + lz;
+            } else if (sample == 2) {
+                ox += ux - lx;
+                oy += uy - ly;
+                oz += uz - lz;
+            } else if (sample == 3) {
+                ox += -ux + lx;
+                oy += -uy + ly;
+                oz += -uz + lz;
+            } else if (sample == 4) {
+                ox += -ux - lx;
+                oy += -uy - ly;
+                oz += -uz - lz;
+            }
+            double px = position.x + ox;
+            double py = position.y + oy;
+            double pz = position.z + oz;
+            fluidCheckPos.set(Mth.floor(px), Mth.floor(py), Mth.floor(pz));
+            FluidState sampleFluid = level.getFluidState(fluidCheckPos);
+            if (sampleFluid.is(FluidTags.LAVA)) {
+                if (py <= (double) (sampleFluid.getHeight(level, fluidCheckPos) + (float) fluidCheckPos.getY())) {
+                    return FogType.LAVA;
+                }
+            } else if (level.getBlockState(fluidCheckPos).is(Blocks.POWDER_SNOW)) {
+                return FogType.POWDER_SNOW;
+            }
+        }
+        return FogType.NONE;
+    }
+
+    /**
      * Whether the camera entity has Blindness or Darkness, under which vanilla skips the sky and darkens the fog.
      */
     private static boolean hasFogMobEffect(Camera camera) {
@@ -987,7 +1087,7 @@ public final class WeatherFogRenderer {
         if (!(fallingReference > 0.0 || blowingGround > 0.0 || fogDayLayer > 0.0)) {
             return false;
         }
-        if (camera.getFluidInCamera() != FogType.NONE) {
+        if (fluidInCamera(level, camera) != FogType.NONE) {
             return false;
         }
         viewProjection.set(projectionMatrix).mul(poseStack.last().pose());
@@ -3462,6 +3562,7 @@ public final class WeatherFogRenderer {
         private int cavityWindFactorUniform;
         private int cavityDecayLengthUniform;
         private int hasNoLeavesHeightsUniform;
+        private int relativeHighestSurfaceUniform;
         private int blowingExtinctionUniform;
         private int blowingHeightScaleUniform;
         private int blowingStructureShareUniform;
@@ -3535,6 +3636,7 @@ public final class WeatherFogRenderer {
                 cavityWindFactorUniform = GL20.glGetUniformLocation(program.programId, "cavityWindFactor");
                 cavityDecayLengthUniform = GL20.glGetUniformLocation(program.programId, "cavityDecayLength");
                 hasNoLeavesHeightsUniform = GL20.glGetUniformLocation(program.programId, "hasNoLeavesHeights");
+                relativeHighestSurfaceUniform = GL20.glGetUniformLocation(program.programId, "relativeHighestSurface");
                 blowingExtinctionUniform = GL20.glGetUniformLocation(program.programId, "blowingExtinction");
                 blowingHeightScaleUniform = GL20.glGetUniformLocation(program.programId, "blowingHeightScale");
                 blowingStructureShareUniform = GL20.glGetUniformLocation(program.programId, "blowingStructureShare");
@@ -3597,7 +3699,11 @@ public final class WeatherFogRenderer {
                 GL20.glUniform1f(cavityDecayLengthUniform, (float) frameCavityDecayLength);
             }
             boolean blowingActive = frameBlowingExtinction > 0.0 && frameNoLeavesTexture != 0;
+            int rawHighestSurface = ClientSnowField.highestSurface();
+            float relativeHighestSurface = rawHighestSurface == Integer.MAX_VALUE
+                    ? 1.0e9F : (float) (rawHighestSurface - eyeBlockY);
             GL20.glUniform1i(hasNoLeavesHeightsUniform, blowingActive ? 1 : 0);
+            GL20.glUniform1f(relativeHighestSurfaceUniform, relativeHighestSurface);
             GL20.glUniform1f(blowingExtinctionUniform, blowingActive ? (float) frameBlowingExtinction : 0.0F);
             GL20.glUniform1f(blowingHeightScaleUniform, (float) frameBlowingHeightScale);
             GL20.glUniform1f(blowingStructureShareUniform,

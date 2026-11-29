@@ -79,7 +79,7 @@ void hideFlake() {
 }
 
 bool culledByDepthTiles(vec2 minPixel, vec2 maxPixel, float minQuadDepth, float maxQuadDepth) {
-    if (hasDepthTiles == 0) {
+    if (hasDepthTiles == 0 || clipAgainstTranslucent == 0) {
         return false;
     }
     if (maxPixel.x < 0.0 || minPixel.x > screenSize.x || maxPixel.y < 0.0 || minPixel.y > screenSize.y) {
@@ -96,23 +96,16 @@ bool culledByDepthTiles(vec2 minPixel, vec2 maxPixel, float minQuadDepth, float 
     if (tilesX * tilesY > SNOW_DEPTH_TILE_MAX_COUNT) {
         return false;
     }
-    float maxOpaqueDepth = 0.0;
-    float minTranslucentDepth = 1.0;
     for (int ty = tMin.y; ty <= tMax.y; ty++) {
         for (int tx = tMin.x; tx <= tMax.x; tx++) {
             vec2 tile = texelFetch(depthTiles, ivec2(tx, ty), 0).rg;
-            maxOpaqueDepth = max(maxOpaqueDepth, tile.r);
-            minTranslucentDepth = min(minTranslucentDepth, tile.g);
+            if (!(minQuadDepth > tile.r + SNOW_DEPTH_CULL_MARGIN)
+                    && tile.g < 1.0 && maxQuadDepth > tile.g - SNOW_DEPTH_CULL_MARGIN) {
+                return false;
+            }
         }
     }
-    if (minQuadDepth > maxOpaqueDepth + SNOW_DEPTH_CULL_MARGIN) {
-        return true;
-    }
-    if (clipAgainstTranslucent != 0
-            && (minTranslucentDepth >= 1.0 || maxQuadDepth <= minTranslucentDepth - SNOW_DEPTH_CULL_MARGIN)) {
-        return true;
-    }
-    return false;
+    return true;
 }
 
 // The half side in flake radii of the tile of a shape layer, or 0 while it has none:
@@ -184,7 +177,7 @@ void projectSplat(int index) {
     float worldExtent = reach * drawnRadius;
     vec4 stepX = viewProjection * vec4(tangent * worldExtent, 0.0);
     vec4 stepY = viewProjection * vec4(bitangent * worldExtent, 0.0);
-    if (hasDepthTiles != 0) {
+    if (hasDepthTiles != 0 && clipAgainstTranslucent != 0) {
         vec4 c0 = clipCenter - stepX - stepY;
         vec4 c1 = clipCenter + stepX - stepY;
         vec4 c2 = clipCenter - stepX + stepY;
@@ -248,8 +241,9 @@ void main() {
         hideFlake();
         return;
     }
-    vec4 clipStart = viewProjection * vec4(center - halfStreak, 1.0);
-    vec4 clipEnd = viewProjection * vec4(center + halfStreak, 1.0);
+    vec4 clipHalfStreak = viewProjection * vec4(halfStreak, 0.0);
+    vec4 clipStart = clipCenter - clipHalfStreak;
+    vec4 clipEnd = clipCenter + clipHalfStreak;
     if (!(clipStart.w > SNOW_NEAREST_W) || !(clipEnd.w > SNOW_NEAREST_W)) {
         clipStart = clipCenter;
         clipEnd = clipCenter;
@@ -272,7 +266,7 @@ void main() {
             * drawnRadius;
     float halfX = 0.5 * streakLength + reach;
     float halfY = reach;
-    if (hasDepthTiles != 0) {
+    if (hasDepthTiles != 0 && clipAgainstTranslucent != 0) {
         float halfExtentX = abs(along.x) * halfX + abs(along.y) * halfY + 0.5;
         float halfExtentY = abs(along.y) * halfX + abs(along.x) * halfY + 0.5;
         float flakeDepth = 0.5 * (clipCenter.z / clipCenter.w) + 0.5;
@@ -289,12 +283,17 @@ void main() {
     vSpriteHalfExtent = vec2(halfX, halfY);
     vSpriteGeom = vec4(along, 0.5 * streakLength, drawnRadius);
     vSpriteColor = vec4(look.rgb, look.a * energy);
-    // The flake turns and tips once per flutter circle, so both stay smooth where the circle's angle wraps:
-    float turn = phase + SNOW_TWO_PI * snowFlakeUnit(flake, SNOW_SALT_TURN);
-    float tilt = 2.0 * phase + SNOW_TWO_PI * snowFlakeUnit(flake, SNOW_SALT_TILT);
-    float squash = mix(SNOW_FLATTEST, 1.0, 0.5 + 0.5 * cos(tilt));
-    vSpriteShape = vec4(cos(turn), sin(turn), squash, shapeWeight);
-    vSpriteTileStreak = vec4(snowSpriteTile(shapeIndex, tileScale, drawnRadius, squash), streakShare);
+    if (shapeWeight > 0.0) {
+        // The flake turns and tips once per flutter circle, so both stay smooth where the circle's angle wraps:
+        float turn = phase + SNOW_TWO_PI * snowFlakeUnit(flake, SNOW_SALT_TURN);
+        float tilt = 2.0 * phase + SNOW_TWO_PI * snowFlakeUnit(flake, SNOW_SALT_TILT);
+        float squash = mix(SNOW_FLATTEST, 1.0, 0.5 + 0.5 * cos(tilt));
+        vSpriteShape = vec4(cos(turn), sin(turn), squash, shapeWeight);
+        vSpriteTileStreak = vec4(snowSpriteTile(shapeIndex, tileScale, drawnRadius, squash), streakShare);
+    } else {
+        vSpriteShape = vec4(1.0, 0.0, 1.0, 0.0);
+        vSpriteTileStreak = vec4(0.0, 1.0, 0.0, streakShare);
+    }
 }
 #endif
 

@@ -88,12 +88,15 @@ public final class SnowFarField {
      */
     public static final int VISIBLE_TF_CAPACITY = 262144;
     /**
-     * 16x16 Hi-Z depth tile pyramid constants shared by snow_depth_tiles.fsh, snow_far_generate.glsl,
-     * snow_far_draw.glsl and snow_flakes_draw.glsl.
+     * 16x16 and 64x64 Hi-Z depth tile pyramid constants shared by snow_depth_tiles.fsh, snow_far_cull.glsl,
+     * snow_far_generate.glsl, snow_far_draw.glsl and snow_flakes_draw.glsl.
      */
     public static final int DEPTH_TILE_SHIFT = 4;
     public static final int DEPTH_TILE_SIZE = 1 << DEPTH_TILE_SHIFT;
+    public static final int COARSE_DEPTH_TILE_SHIFT = 6;
+    public static final int COARSE_DEPTH_TILE_SIZE = 1 << COARSE_DEPTH_TILE_SHIFT;
     public static final int DEPTH_TILE_MAX_COUNT = 8;
+    public static final int CULL_DEPTH_TILE_MAX_COUNT = 36;
     public static final double DEPTH_CULL_MARGIN = 1.0e-5;
     /**
      * Drift stream constants packed into bit 31 of Pass 1's uint cell-batch key.
@@ -144,9 +147,13 @@ public final class SnowFarField {
      */
     public static final double TURBULENCE_DISP_SECONDS = 0.35;
     /**
-     * Maximum Shell 0 turbulence displacement in blocks so Pass 1 frustum padding remains conservative.
+     * Maximum Shell 0 turbulence displacement scale in blocks before multiplying by the unit-RMS turbulence sample.
      */
     public static final double TURBULENCE_MAX_DISP = 1.5;
+    /**
+     * Conservative peak multiplier for the unit-RMS baked SnowTurbulence vector used in culling and streak bounds.
+     */
+    public static final double TURBULENCE_PEAK_FACTOR = 4.5;
     /**
      * Base conservative padding in blocks around each cell AABB for flutter and cavity swirl.
      */
@@ -327,7 +334,8 @@ public final class SnowFarField {
         double flutterPad = Math.max(0.0, flutterRadius + Math.max(0.0, cavitySwirl))
                 * SnowFlakes.LARGEST_FLUTTER_RADIUS_SHARE;
         double turbPad = shell == 0 && turbulenceStrength > 0.0
-                ? Math.min(TURBULENCE_MAX_DISP, TURBULENCE_DISP_SECONDS * turbulenceStrength) : 0.0;
+                ? TURBULENCE_PEAK_FACTOR * Math.min(TURBULENCE_MAX_DISP, TURBULENCE_DISP_SECONDS * turbulenceStrength)
+                : 0.0;
         return Math.max(CELL_BASE_PAD, flutterPad + turbPad);
     }
 
@@ -401,6 +409,13 @@ public final class SnowFarField {
      */
     public static int depthTileDimension(int sourceDimension) {
         return Math.max(1, (sourceDimension + DEPTH_TILE_SIZE - 1) / DEPTH_TILE_SIZE);
+    }
+
+    /**
+     * Coarse 64x64 Hi-Z tile dimension (ceil(source / 64)) for Pass 1 cell culling, at least 1.
+     */
+    public static int depthCoarseDimension(int sourceDimension) {
+        return Math.max(1, (sourceDimension + COARSE_DEPTH_TILE_SIZE - 1) / COARSE_DEPTH_TILE_SIZE);
     }
 
     /**

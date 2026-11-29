@@ -86,8 +86,9 @@ void main() {
         hideFarFlake();
         return;
     }
-    vec4 clipStart = viewProjection * vec4(center - halfStreak, 1.0);
-    vec4 clipEnd = viewProjection * vec4(center + halfStreak, 1.0);
+    vec4 clipHalfStreak = viewProjection * vec4(halfStreak, 0.0);
+    vec4 clipStart = clipCenter - clipHalfStreak;
+    vec4 clipEnd = clipCenter + clipHalfStreak;
     if (!(clipStart.w > FAR_NEAREST_W) || !(clipEnd.w > FAR_NEAREST_W)) {
         clipStart = clipCenter;
         clipEnd = clipCenter;
@@ -112,11 +113,14 @@ void main() {
             : (clusterEnergy > FAR_CLUSTER_SATURATION_THRESHOLD
                     ? max(baseDot, min(FAR_CLUSTER_ALPHA_CAP, 1.0 - pow(1.0 - baseDot, clusterEnergy)))
                     : min(1.0, baseDot * clusterEnergy));
-    float baseShape = clamp(energy, 0.0, 1.0);
-    float shapeAlpha = baseShape >= 1.0 ? 1.0
-            : (clusterEnergy > FAR_CLUSTER_SATURATION_THRESHOLD
-                    ? max(baseShape, min(FAR_CLUSTER_ALPHA_CAP, 1.0 - pow(1.0 - baseShape, clusterEnergy)))
-                    : min(1.0, baseShape * clusterEnergy));
+    float shapeAlpha = 0.0;
+    if (shapeWeight > 0.0) {
+        float baseShape = clamp(energy, 0.0, 1.0);
+        shapeAlpha = baseShape >= 1.0 ? 1.0
+                : (clusterEnergy > FAR_CLUSTER_SATURATION_THRESHOLD
+                        ? max(baseShape, min(FAR_CLUSTER_ALPHA_CAP, 1.0 - pow(1.0 - baseShape, clusterEnergy)))
+                        : min(1.0, baseShape * clusterEnergy));
+    }
     if (!(weight * max(dotAlpha, shapeWeight * shapeAlpha) > FAR_LEAST_ALPHA)) {
         hideFarFlake();
         return;
@@ -144,13 +148,17 @@ void main() {
         int tilesY = tMax.y - tMin.y + 1;
         if (tilesX * tilesY <= FAR_DEPTH_TILE_MAX_COUNT) {
             float flakeDepth = 0.5 * (clipCenter.z / clipCenter.w) + 0.5;
-            float minTranslucentDepth = 1.0;
-            for (int ty = tMin.y; ty <= tMax.y; ty++) {
+            bool behindAnyTranslucent = false;
+            for (int ty = tMin.y; ty <= tMax.y && !behindAnyTranslucent; ty++) {
                 for (int tx = tMin.x; tx <= tMax.x; tx++) {
-                    minTranslucentDepth = min(minTranslucentDepth, texelFetch(depthTiles, ivec2(tx, ty), 0).g);
+                    float tileMinTranslucent = texelFetch(depthTiles, ivec2(tx, ty), 0).g;
+                    if (tileMinTranslucent < 1.0 && flakeDepth > tileMinTranslucent - FAR_DEPTH_CULL_MARGIN) {
+                        behindAnyTranslucent = true;
+                        break;
+                    }
                 }
             }
-            if (minTranslucentDepth >= 1.0 || flakeDepth <= minTranslucentDepth - FAR_DEPTH_CULL_MARGIN) {
+            if (!behindAnyTranslucent) {
                 hideFarFlake();
                 return;
             }
@@ -163,11 +171,16 @@ void main() {
     vSpriteHalfExtent = vec2(halfX, halfY);
     vSpriteGeom = vec4(along, 0.5 * streakLength, drawnRadius);
     vSpriteColor = vec4(color, weight);
-    float turn = float(shapeIndex) * 1.137;
-    vSpriteShape = vec4(cos(turn), sin(turn), FAR_SHAPE_SQUASH, shapeWeight);
-    float safeTileScale = max(tileScale, 1.0e-3);
-    float texelsPerPixel = FAR_SHAPE_SIZE / max(2.0 * safeTileScale * drawnRadius * FAR_SHAPE_SQUASH, 1.0e-3);
-    vSpriteTileAlpha = vec4(float(shapeIndex), safeTileScale, log2(max(texelsPerPixel, 1.0)), shapeAlpha);
+    if (shapeWeight > 0.0) {
+        float turn = float(shapeIndex) * 1.137;
+        vSpriteShape = vec4(cos(turn), sin(turn), FAR_SHAPE_SQUASH, shapeWeight);
+        float safeTileScale = max(tileScale, 1.0e-3);
+        float texelsPerPixel = FAR_SHAPE_SIZE / max(2.0 * safeTileScale * drawnRadius * FAR_SHAPE_SQUASH, 1.0e-3);
+        vSpriteTileAlpha = vec4(float(shapeIndex), safeTileScale, log2(max(texelsPerPixel, 1.0)), shapeAlpha);
+    } else {
+        vSpriteShape = vec4(1.0, 0.0, FAR_SHAPE_SQUASH, 0.0);
+        vSpriteTileAlpha = vec4(0.0, 1.0, 0.0, 0.0);
+    }
     vSpriteDotAlpha = dotAlpha;
 }
 #endif

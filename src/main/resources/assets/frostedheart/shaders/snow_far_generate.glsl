@@ -153,6 +153,7 @@ const int FAR_FIELD_UNREAD = 255;
 const float FAR_FLUTTER_CYCLE_SECONDS = 6.0;
 const float FAR_TURBULENCE_DISP_SECONDS = 0.35;
 const float FAR_TURBULENCE_MAX_DISP = 1.5;
+const float FAR_TURBULENCE_PEAK_FACTOR = 4.5;
 const float FAR_NEAREST_W = 0.05;
 const float FAR_LEAST_RADIUS_PIXELS = 0.75;
 const float FAR_SPRITE_REACH = 1.5;
@@ -317,10 +318,12 @@ void main() {
     float maxFlutterRadius = (flutterRadius + max(0.0, cavitySwirl)) * SNOW_LARGEST_FLUTTER_RADIUS_SHARE;
     float maxTurbDisp = stream == 0 && shell == 0 && turbulenceStrength > 0.0
             ? min(FAR_TURBULENCE_MAX_DISP, FAR_TURBULENCE_DISP_SECONDS * turbulenceStrength) : 0.0;
+    float maxTurbPad = FAR_TURBULENCE_PEAK_FACTOR * maxTurbDisp;
     float maxFlakeRadiusBlocks = 0.5 * baseFlakeSize * 2.5 * SNOW_LARGEST_SIZE_SHARE * radiusScale;
     float maxReachFactor = max(FAR_SPRITE_REACH, FAR_SHAPE_REACH * maxShapeTileScale);
-    float maxApproxPadding = maxFlutterRadius + maxTurbDisp
-            + 0.5 * max(0.0, shutterSeconds) * (baseWindSpeed + 2.0 * baseFallSpeed + turbulenceStrength)
+    float maxApproxPadding = maxFlutterRadius + maxTurbPad
+            + 0.5 * max(0.0, shutterSeconds) * (2.0 * baseWindSpeed + max(4.0 * baseFallSpeed, leeFallSpeed)
+                    + FAR_TURBULENCE_PEAK_FACTOR * turbulenceStrength)
             + 2.0 * FAR_CORNER_DIAGONAL * maxReachFactor * maxFlakeRadiusBlocks;
     float shellInner = shell == 0 ? max(0.0, halfSide - edgeFade)
             : (shell == 1 ? 2.0 * halfSide * (1.0 - FAR_INTER_SHELL_FADE_SHARE)
@@ -334,8 +337,8 @@ void main() {
     vec3 baseOffset = cellOrigin + posUnit * cellSize;
 
     float baseBoxDist = max(abs(baseOffset.x), max(abs(baseOffset.y), abs(baseOffset.z)));
-    if (baseBoxDist + maxFlutterRadius + maxTurbDisp <= shellInner
-            || baseBoxDist - (maxFlutterRadius + maxTurbDisp) >= shellOuter) {
+    if (baseBoxDist + maxFlutterRadius + maxTurbPad <= shellInner
+            || baseBoxDist - (maxFlutterRadius + maxTurbPad) >= shellOuter) {
         cullFarFlake();
         return;
     }
@@ -406,14 +409,52 @@ void main() {
     float ownFallSpeed = baseFallSpeed * typeFallShares[category] * snowFlakeFallShare(flake);
     vec2 localWind = stream == 0 ? windVelocity : vec2(0.0);
     float localWindSpeed = stream == 0 ? baseWindSpeed : 0.0;
+    float approxMaxVelY = stream == 0
+            ? (max(ownFallSpeed, leeFallSpeed) + localWindSpeed)
+            : (ownFallSpeed + 2.0 * baseWindSpeed);
     float approxHalfStreak = 0.5 * max(0.0, shutterSeconds)
-            * (localWindSpeed + ownFallSpeed + length(turbVel) + circleRadius * abs(angularRate)
-                    + (stream != 0 ? baseWindSpeed : 0.0));
+            * (localWindSpeed + approxMaxVelY + length(turbVel) + circleRadius * abs(angularRate));
     float maxQuadReachBlocks = 2.0 * FAR_CORNER_DIAGONAL * maxReachFactor * trueRadiusBlocks;
-    if (isOutsideFrustum(clipCenter.x, clipCenter.y, clipCenter.w,
-            approxHalfStreak + maxQuadReachBlocks, minRadiusPixels)) {
+    float approxWorldReach = approxHalfStreak + maxQuadReachBlocks;
+    if (isOutsideFrustum(clipCenter.x, clipCenter.y, clipCenter.w, approxWorldReach, minRadiusPixels)) {
         cullFarFlake();
         return;
+    }
+    float flakeDepth = 0.5 * (clipCenter.z / clipCenter.w) + 0.5;
+    if (hasDepthTiles != 0 && clipCenter.w > approxWorldReach + FAR_NEAREST_W) {
+        vec2 centerPixel = (clipCenter.xy / clipCenter.w * 0.5 + 0.5) * screenSize;
+        float invSafeW = 1.0 / (clipCenter.w - approxWorldReach);
+        vec2 pad = (vec2(approxWorldReach * pixelsPerBlock)
+                + abs(centerPixel - 0.5 * screenSize) * approxWorldReach) * invSafeW
+                + vec2(minRadiusPixels + 1.5);
+        if (centerPixel.x + pad.x < 0.0 || centerPixel.x - pad.x > screenSize.x
+                || centerPixel.y + pad.y < 0.0 || centerPixel.y - pad.y > screenSize.y) {
+            cullFarFlake();
+            return;
+        }
+        ivec2 maxScreenPixel = max(ivec2(screenSize) - ivec2(1), ivec2(0));
+        ivec2 minPx = clamp(ivec2(floor(centerPixel - pad)), ivec2(0), maxScreenPixel);
+        ivec2 maxPx = clamp(ivec2(floor(centerPixel + pad)), ivec2(0), maxScreenPixel);
+        ivec2 maxTile = max(depthTileSize - ivec2(1), ivec2(0));
+        ivec2 tMin = min(minPx >> FAR_DEPTH_TILE_SHIFT, maxTile);
+        ivec2 tMax = min(maxPx >> FAR_DEPTH_TILE_SHIFT, maxTile);
+        int tilesX = tMax.x - tMin.x + 1;
+        int tilesY = tMax.y - tMin.y + 1;
+        if (tilesX * tilesY <= FAR_DEPTH_TILE_MAX_COUNT) {
+            bool occluded = true;
+            for (int ty = tMin.y; ty <= tMax.y && occluded; ty++) {
+                for (int tx = tMin.x; tx <= tMax.x; tx++) {
+                    if (!(flakeDepth > texelFetch(depthTiles, ivec2(tx, ty), 0).r + FAR_DEPTH_CULL_MARGIN)) {
+                        occluded = false;
+                        break;
+                    }
+                }
+            }
+            if (occluded) {
+                cullFarFlake();
+                return;
+            }
+        }
     }
 
     vec3 fromFogEye = offset - fogEye;
@@ -435,7 +476,11 @@ void main() {
         vec2 leeSample = snowLeeSampleAt(offset);
         leeHeight = leeSample.x;
         terrainSlope = leeSample.y;
-        smoothHeight = snowSmoothHeightAt(offset);
+        bool needSmooth = worldY < columnHeight - SNOW_OVERHANG_MARGIN
+                || (stream == 0 && abs(terrainSlope) > 1.0e-6 && localWindSpeed > SNOW_LEE_MINIMUM_WIND_SPEED);
+        if (needSmooth) {
+            smoothHeight = snowSmoothHeightAt(offset);
+        }
         float leeWeight = snowLeeWeightAt(flake, worldY, leeHeight, columnHeight, smoothHeight, cavityOpen);
         weight *= leeWeight;
         if (!(weight > FAR_LEAST_ALPHA)) {
@@ -460,8 +505,9 @@ void main() {
             + vec3(-sin(phase), 0.0, cos(phase)) * (circleRadius * angularRate);
     vec3 halfStreak = 0.5 * shutterSeconds * velocity;
 
-    vec4 clipStart = viewProjection * vec4(offset - halfStreak, 1.0);
-    vec4 clipEnd = viewProjection * vec4(offset + halfStreak, 1.0);
+    vec4 clipHalfStreak = viewProjection * vec4(halfStreak, 0.0);
+    vec4 clipStart = clipCenter - clipHalfStreak;
+    vec4 clipEnd = clipCenter + clipHalfStreak;
     if (!(clipStart.w > FAR_NEAREST_W) || !(clipEnd.w > FAR_NEAREST_W)) {
         clipStart = clipCenter;
         clipEnd = clipCenter;
@@ -507,14 +553,16 @@ void main() {
         int tilesX = tMax.x - tMin.x + 1;
         int tilesY = tMax.y - tMin.y + 1;
         if (tilesX * tilesY <= FAR_DEPTH_TILE_MAX_COUNT) {
-            float flakeDepth = 0.5 * (clipCenter.z / clipCenter.w) + 0.5;
-            float maxOpaqueDepth = 0.0;
-            for (int ty = tMin.y; ty <= tMax.y; ty++) {
+            bool occluded = true;
+            for (int ty = tMin.y; ty <= tMax.y && occluded; ty++) {
                 for (int tx = tMin.x; tx <= tMax.x; tx++) {
-                    maxOpaqueDepth = max(maxOpaqueDepth, texelFetch(depthTiles, ivec2(tx, ty), 0).r);
+                    if (!(flakeDepth > texelFetch(depthTiles, ivec2(tx, ty), 0).r + FAR_DEPTH_CULL_MARGIN)) {
+                        occluded = false;
+                        break;
+                    }
                 }
             }
-            if (flakeDepth > maxOpaqueDepth + FAR_DEPTH_CULL_MARGIN) {
+            if (occluded) {
                 cullFarFlake();
                 return;
             }

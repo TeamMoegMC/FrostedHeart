@@ -94,6 +94,12 @@ public final class SnowFogWalk {
      * piece counts as the open fog at the density 1. It matches SNOW_WALK_PIECE_FAR_MAXIMUM_STEPS in snow_walk.glsl.
      */
     public static final int PIECE_FAR_MAXIMUM_STEPS = 32;
+    /**
+     * Minimum per-cell blowing snow optical depth below which the streaked 3D fog structure modulation is skipped to
+     * avoid extra 3D texture reads high above the ground. Matches SNOW_WALK_BLOWING_STRUCTURE_MIN_DEPTH in
+     * snow_walk.glsl.
+     */
+    public static final double BLOWING_STRUCTURE_MIN_DEPTH = 5.0e-4;
 
     /**
      * The radius in blocks of the region before setRadius, which is the default of fogFieldRadius.
@@ -838,7 +844,7 @@ public final class SnowFogWalk {
                                 middle * unitZ);
                         fallingPart *= 1.0 + wispFactor * (structureDensity - 1.0);
                     }
-                    if (blowingStructureOn && blowingPart > 0.0) {
+                    if (blowingStructureOn && blowingPart >= BLOWING_STRUCTURE_MIN_DEPTH) {
                         double blowingDensity = currentStructure.densityAtStreaked(middle * unitX, middle * unitY,
                                 middle * unitZ, blowingStructureShare, BlowingSnowLaw.STRUCTURE_UP_SCALE,
                                 BlowingSnowLaw.STRUCTURE_ACROSS_SCALE);
@@ -975,7 +981,7 @@ public final class SnowFogWalk {
                                 middle * unitZ);
                         fallingPart *= 1.0 + wispFactor * (structureDensity - 1.0);
                     }
-                    if (blowingStructureOn && blowingPart > 0.0) {
+                    if (blowingStructureOn && blowingPart >= BLOWING_STRUCTURE_MIN_DEPTH) {
                         double blowingDensity = currentStructure.densityAtStreaked(middle * unitX, middle * unitY,
                                 middle * unitZ, blowingStructureShare, BlowingSnowLaw.STRUCTURE_UP_SCALE,
                                 BlowingSnowLaw.STRUCTURE_ACROSS_SCALE);
