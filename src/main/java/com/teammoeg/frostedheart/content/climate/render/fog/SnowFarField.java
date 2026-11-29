@@ -21,7 +21,7 @@ package com.teammoeg.frostedheart.content.climate.render.fog;
 
 /**
  * Plain-Java math twin of the GPU nested world-anchored far-field snowfall shells in snow_far_cull.glsl,
- * snow_far_generate.glsl and snow_far_draw.glsl.
+ * snow_far_generate.glsl, snow_far_compact.glsl and snow_far_draw.glsl.
  * Beyond the near periodic flake box (halfSide), three nested cubic shells extend falling snow out to
  * min(8 * halfSide, fogFroxelRange, visibilityCutoff), using 8/16/32-block world cells for boxSide > 28 and
  * 4/8/16-block cells for compact cold-blizzard tiers (boxSide <= 28). Shell weights form an exact partition of unity
@@ -71,9 +71,30 @@ public final class SnowFarField {
      */
     public static final int CELL_TF_CAPACITY = 32768;
     /**
-     * Transform feedback capacity in visible far flakes emitted by Pass 2.
+     * Dimensions of farGenerateFramebuffer's 2D strip atlas: each row holds STRIPS_PER_ROW horizontal 32x1 batch
+     * strips so STRIP_ATLAS_STRIPS matches CELL_TF_CAPACITY exactly with 1-to-1 non-overlapping strip mapping.
+     */
+    public static final int STRIP_ATLAS_WIDTH = 1024;
+    public static final int STRIP_ATLAS_HEIGHT = 1024;
+    public static final int STRIPS_PER_ROW = STRIP_ATLAS_WIDTH / BATCH_SIZE;
+    public static final int STRIP_ATLAS_STRIPS = STRIPS_PER_ROW * STRIP_ATLAS_HEIGHT;
+    /**
+     * Bit packing constants for Pass 2B's 1-uint visible texel coordinate (y << TEXEL_Y_SHIFT) | x.
+     */
+    public static final int TEXEL_Y_SHIFT = 10;
+    public static final int TEXEL_X_MASK = STRIP_ATLAS_WIDTH - 1;
+    /**
+     * Transform feedback capacity in 1-uint visible far-flake texel entries emitted by Pass 2B.
      */
     public static final int VISIBLE_TF_CAPACITY = 262144;
+    /**
+     * 16x16 Hi-Z depth tile pyramid constants shared by snow_depth_tiles.fsh, snow_far_generate.glsl,
+     * snow_far_draw.glsl and snow_flakes_draw.glsl.
+     */
+    public static final int DEPTH_TILE_SHIFT = 4;
+    public static final int DEPTH_TILE_SIZE = 1 << DEPTH_TILE_SHIFT;
+    public static final int DEPTH_TILE_MAX_COUNT = 8;
+    public static final double DEPTH_CULL_MARGIN = 1.0e-5;
     /**
      * Drift stream constants packed into bit 31 of Pass 1's uint cell-batch key.
      */
@@ -350,6 +371,36 @@ public final class SnowFarField {
 
     public static int unpackDriftStream(int key) {
         return (key >>> 31) & 0x1;
+    }
+
+    /**
+     * Packs a strip-atlas texel coordinate (x in 0..1023, y in 0..1023) into one 32-bit unsigned int matching
+     * snow_far_compact.glsl and snow_far_draw.glsl.
+     */
+    public static int packVisibleTexel(int x, int y) {
+        return (x & TEXEL_X_MASK) | ((y & TEXEL_X_MASK) << TEXEL_Y_SHIFT);
+    }
+
+    public static int unpackVisibleTexelX(int packed) {
+        return packed & TEXEL_X_MASK;
+    }
+
+    public static int unpackVisibleTexelY(int packed) {
+        return (packed >>> TEXEL_Y_SHIFT) & TEXEL_X_MASK;
+    }
+
+    /**
+     * Quarter-resolution intermediate Hi-Z dimension (ceil(source / 4)), at least 1.
+     */
+    public static int depthQuarterDimension(int sourceDimension) {
+        return Math.max(1, (sourceDimension + 3) / 4);
+    }
+
+    /**
+     * Final 16x16 Hi-Z tile dimension (ceil(source / 16)), at least 1.
+     */
+    public static int depthTileDimension(int sourceDimension) {
+        return Math.max(1, (sourceDimension + DEPTH_TILE_SIZE - 1) / DEPTH_TILE_SIZE);
     }
 
     /**

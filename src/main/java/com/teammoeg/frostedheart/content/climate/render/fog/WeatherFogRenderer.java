@@ -249,7 +249,7 @@ public final class WeatherFogRenderer {
     @Nullable
     private static CompletableFuture<BuiltStructure> structureGeneration;
     private static int shaderWarmupStep;
-    private static final int SHADER_WARMUP_STEPS = 17;
+    private static final int SHADER_WARMUP_STEPS = 19;
     private static int selfTestTexture;
     private static int selfTestFramebuffer;
     /**
@@ -1270,6 +1270,16 @@ public final class WeatherFogRenderer {
                 case 16:
                     if (SkySetting.SNOW_ENABLED.isOn() && SkySetting.SNOW_FAR_FIELD.isOn()) {
                         SnowfallRenderer.warmupFarDrawProgram();
+                    }
+                    break;
+                case 17:
+                    if (SkySetting.SNOW_ENABLED.isOn() && SkySetting.SNOW_FAR_FIELD.isOn()) {
+                        SnowfallRenderer.warmupFarCompactProgram();
+                    }
+                    break;
+                case 18:
+                    if (SkySetting.SNOW_ENABLED.isOn()) {
+                        SnowfallRenderer.warmupDepthTilesProgram();
                     }
                     break;
                 default:

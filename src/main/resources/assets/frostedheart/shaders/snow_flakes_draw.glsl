@@ -11,6 +11,10 @@ uniform sampler2D flakeDrawColor;
 uniform sampler2D flakeDrawStreak;
 uniform sampler2D splatState;
 uniform sampler2D splatDrawColor;
+uniform sampler2D depthTiles;
+uniform ivec2 depthTileSize;
+uniform int hasDepthTiles;
+uniform int clipAgainstTranslucent;
 // The view projection without the camera's translation, so a position it takes is the offset from the camera:
 uniform mat4 viewProjection;
 uniform vec2 screenSize;
@@ -59,6 +63,9 @@ const float SNOW_SPLAT_SPREAD = 1.3;
 const float SNOW_SPLAT_LIFT = 0.01;
 const uint SNOW_SPLAT_FLAG = 0x80000000u;
 const uint SNOW_INDEX_MASK = 0x7FFFFFFFu;
+const int SNOW_DEPTH_TILE_SHIFT = 4;
+const int SNOW_DEPTH_TILE_MAX_COUNT = 8;
+const float SNOW_DEPTH_CULL_MARGIN = 1.0e-5;
 
 void hideFlake() {
     vClipOrigin = vec4(2.0, 2.0, 2.0, 1.0);
@@ -69,6 +76,43 @@ void hideFlake() {
     vSpriteColor = vec4(0.0);
     vSpriteShape = vec4(1.0, 0.0, 1.0, 0.0);
     vSpriteTileStreak = vec4(0.0, 1.0, 0.0, 1.0);
+}
+
+bool culledByDepthTiles(vec2 minPixel, vec2 maxPixel, float minQuadDepth, float maxQuadDepth) {
+    if (hasDepthTiles == 0) {
+        return false;
+    }
+    if (maxPixel.x < 0.0 || minPixel.x > screenSize.x || maxPixel.y < 0.0 || minPixel.y > screenSize.y) {
+        return true;
+    }
+    ivec2 maxScreenPixel = max(ivec2(screenSize) - ivec2(1), ivec2(0));
+    ivec2 minPx = clamp(ivec2(floor(minPixel)), ivec2(0), maxScreenPixel);
+    ivec2 maxPx = clamp(ivec2(floor(maxPixel)), ivec2(0), maxScreenPixel);
+    ivec2 maxTile = max(depthTileSize - ivec2(1), ivec2(0));
+    ivec2 tMin = min(minPx >> SNOW_DEPTH_TILE_SHIFT, maxTile);
+    ivec2 tMax = min(maxPx >> SNOW_DEPTH_TILE_SHIFT, maxTile);
+    int tilesX = tMax.x - tMin.x + 1;
+    int tilesY = tMax.y - tMin.y + 1;
+    if (tilesX * tilesY > SNOW_DEPTH_TILE_MAX_COUNT) {
+        return false;
+    }
+    float maxOpaqueDepth = 0.0;
+    float minTranslucentDepth = 1.0;
+    for (int ty = tMin.y; ty <= tMax.y; ty++) {
+        for (int tx = tMin.x; tx <= tMax.x; tx++) {
+            vec2 tile = texelFetch(depthTiles, ivec2(tx, ty), 0).rg;
+            maxOpaqueDepth = max(maxOpaqueDepth, tile.r);
+            minTranslucentDepth = min(minTranslucentDepth, tile.g);
+        }
+    }
+    if (minQuadDepth > maxOpaqueDepth + SNOW_DEPTH_CULL_MARGIN) {
+        return true;
+    }
+    if (clipAgainstTranslucent != 0
+            && (minTranslucentDepth >= 1.0 || maxQuadDepth <= minTranslucentDepth - SNOW_DEPTH_CULL_MARGIN)) {
+        return true;
+    }
+    return false;
 }
 
 // The half side in flake radii of the tile of a shape layer, or 0 while it has none:
@@ -138,9 +182,39 @@ void projectSplat(int index) {
     vec3 tangent = abs(normal.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
     vec3 bitangent = cross(normal, tangent);
     float worldExtent = reach * drawnRadius;
+    vec4 stepX = viewProjection * vec4(tangent * worldExtent, 0.0);
+    vec4 stepY = viewProjection * vec4(bitangent * worldExtent, 0.0);
+    if (hasDepthTiles != 0) {
+        vec4 c0 = clipCenter - stepX - stepY;
+        vec4 c1 = clipCenter + stepX - stepY;
+        vec4 c2 = clipCenter - stepX + stepY;
+        vec4 c3 = clipCenter + stepX + stepY;
+        if (c0.w > SNOW_NEAREST_W && c1.w > SNOW_NEAREST_W && c2.w > SNOW_NEAREST_W && c3.w > SNOW_NEAREST_W) {
+            float d0 = 0.5 * (c0.z / c0.w) + 0.5;
+            float d1 = 0.5 * (c1.z / c1.w) + 0.5;
+            float d2 = 0.5 * (c2.z / c2.w) + 0.5;
+            float d3 = 0.5 * (c3.z / c3.w) + 0.5;
+            float minDepth = min(min(d0, d1), min(d2, d3));
+            float maxDepth = max(max(d0, d1), max(d2, d3));
+            if (maxDepth < 0.0 || minDepth > 1.0) {
+                hideFlake();
+                return;
+            }
+            vec2 p0 = (c0.xy / c0.w * 0.5 + 0.5) * screenSize;
+            vec2 p1 = (c1.xy / c1.w * 0.5 + 0.5) * screenSize;
+            vec2 p2 = (c2.xy / c2.w * 0.5 + 0.5) * screenSize;
+            vec2 p3 = (c3.xy / c3.w * 0.5 + 0.5) * screenSize;
+            vec2 minPixel = min(min(p0, p1), min(p2, p3)) - vec2(0.5);
+            vec2 maxPixel = max(max(p0, p1), max(p2, p3)) + vec2(0.5);
+            if (culledByDepthTiles(minPixel, maxPixel, minDepth, maxDepth)) {
+                hideFlake();
+                return;
+            }
+        }
+    }
     vClipOrigin = clipCenter;
-    vClipStepX = viewProjection * vec4(tangent * worldExtent, 0.0);
-    vClipStepY = viewProjection * vec4(bitangent * worldExtent, 0.0);
+    vClipStepX = stepX;
+    vClipStepY = stepY;
     vSpriteHalfExtent = vec2(reach, reach);
     vSpriteGeom = vec4(1.0, 0.0, 0.0, 1.0);
     vSpriteColor = vec4(look.rgb, look.a * energy);
@@ -170,7 +244,7 @@ void main() {
     float phase = posPhase.w - float(shapeIndex) * SNOW_DRAW_SHAPE_STRIDE;
     vec3 halfStreak = streakRadius.xyz;
     vec4 clipCenter = viewProjection * vec4(center, 1.0);
-    if (!(clipCenter.w > SNOW_NEAREST_W)) {
+    if (!(clipCenter.w > SNOW_NEAREST_W) || abs(clipCenter.z) > clipCenter.w) {
         hideFlake();
         return;
     }
@@ -198,6 +272,16 @@ void main() {
             * drawnRadius;
     float halfX = 0.5 * streakLength + reach;
     float halfY = reach;
+    if (hasDepthTiles != 0) {
+        float halfExtentX = abs(along.x) * halfX + abs(along.y) * halfY + 0.5;
+        float halfExtentY = abs(along.y) * halfX + abs(along.x) * halfY + 0.5;
+        float flakeDepth = 0.5 * (clipCenter.z / clipCenter.w) + 0.5;
+        if (culledByDepthTiles(middlePixel - vec2(halfExtentX, halfExtentY),
+                middlePixel + vec2(halfExtentX, halfExtentY), flakeDepth, flakeDepth)) {
+            hideFlake();
+            return;
+        }
+    }
     vec2 pixelToClip = (2.0 * clipCenter.w) / screenSize;
     vClipOrigin = vec4((middlePixel / screenSize * 2.0 - 1.0) * clipCenter.w, clipCenter.z, clipCenter.w);
     vClipStepX = vec4(along * halfX * pixelToClip, 0.0, 0.0);

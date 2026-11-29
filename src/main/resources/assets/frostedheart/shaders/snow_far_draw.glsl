@@ -1,7 +1,8 @@
 // FHShaders prepends the version line, the stage's define and snow_flakes.glsl.
-// GPU Pass 3 for far-field snow: projects visible far flakes from farVisibleTF into soft streak quads, matching
-// snow_flakes_draw.glsl's FlakeShapeTexture crystal shapes above 2 px radius near the seam and staying pure ALU soft
-// streaks for all distant sub-2-px flakes. Runs in both behind-translucent and main snow draw passes.
+// GPU Pass 3 for far-field snow: projects compacted 1-uint visible far-flake texels from farVisibleTF by fetching
+// their precomputed attributes from farGenerateFramebuffer's three MRT textures, early-culls quads in the vertex stage
+// against the 16x16 Hi-Z depth tiles when clipping behind translucent terrain, and shades soft streak quads matching
+// snow_flakes_draw.glsl's FlakeShapeTexture crystal shapes above 2 px radius near the seam.
 
 const float FAR_NEAREST_W = 0.05;
 const float FAR_LEAST_RADIUS_PIXELS = 0.75;
@@ -19,12 +20,22 @@ const float FAR_SHAPE_SIZE = 64.0;
 const float FAR_SHAPE_REACH = 1.1;
 const float FAR_LONGEST_SHAPE_STREAK = 1.0;
 const float FAR_SHAPE_SQUASH = 0.85;
+const int FAR_TEXEL_Y_SHIFT = 10;
+const int FAR_TEXEL_X_MASK = 1023;
+const int FAR_DEPTH_TILE_SHIFT = 4;
+const int FAR_DEPTH_TILE_MAX_COUNT = 8;
+const float FAR_DEPTH_CULL_MARGIN = 1.0e-5;
 
 #ifdef VERTEX_SHADER
-in vec4 inPosRadius;
-in vec4 inStreakCluster;
-in vec4 inColorWeight;
+in uint farVisibleTexel;
 
+uniform sampler2D farDrawPosRadius;
+uniform sampler2D farDrawStreakCluster;
+uniform sampler2D farDrawColorWeight;
+uniform sampler2D depthTiles;
+uniform ivec2 depthTileSize;
+uniform int hasDepthTiles;
+uniform int clipAgainstTranslucent;
 uniform mat4 viewProjection;
 uniform vec2 screenSize;
 uniform float pixelsPerBlock;
@@ -53,16 +64,25 @@ void hideFarFlake() {
 }
 
 void main() {
+    ivec2 texel = ivec2(int(farVisibleTexel & uint(FAR_TEXEL_X_MASK)),
+            int(farVisibleTexel >> uint(FAR_TEXEL_Y_SHIFT)));
+    vec4 inColorWeight = texelFetch(farDrawColorWeight, texel, 0);
+    float weight = inColorWeight.a;
+    if (!(weight > FAR_LEAST_ALPHA)) {
+        hideFarFlake();
+        return;
+    }
+    vec4 inPosRadius = texelFetch(farDrawPosRadius, texel, 0);
+    vec4 inStreakCluster = texelFetch(farDrawStreakCluster, texel, 0);
     vec3 center = inPosRadius.xyz;
     float trueRadiusBlocks = inPosRadius.w;
     vec3 halfStreak = inStreakCluster.xyz;
     int shapeIndex = clamp(int(floor(inStreakCluster.w / FAR_DRAW_SHAPE_STRIDE)), 0, SNOW_SHAPE_COUNT - 1);
     float clusterEnergy = inStreakCluster.w - float(shapeIndex) * FAR_DRAW_SHAPE_STRIDE;
     vec3 color = inColorWeight.rgb;
-    float weight = inColorWeight.a;
 
     vec4 clipCenter = viewProjection * vec4(center, 1.0);
-    if (!(clipCenter.w > FAR_NEAREST_W) || !(weight > FAR_LEAST_ALPHA)) {
+    if (!(clipCenter.w > FAR_NEAREST_W) || abs(clipCenter.z) > clipCenter.w) {
         hideFarFlake();
         return;
     }
@@ -106,6 +126,36 @@ void main() {
             * drawnRadius;
     float halfX = 0.5 * streakLength + reach;
     float halfY = reach;
+    if (hasDepthTiles != 0 && clipAgainstTranslucent != 0) {
+        float halfExtentX = abs(along.x) * halfX + abs(along.y) * halfY + 0.5;
+        float halfExtentY = abs(along.y) * halfX + abs(along.x) * halfY + 0.5;
+        if (middlePixel.x + halfExtentX < 0.0 || middlePixel.x - halfExtentX > screenSize.x
+                || middlePixel.y + halfExtentY < 0.0 || middlePixel.y - halfExtentY > screenSize.y) {
+            hideFarFlake();
+            return;
+        }
+        ivec2 maxScreenPixel = max(ivec2(screenSize) - ivec2(1), ivec2(0));
+        ivec2 minPx = clamp(ivec2(floor(middlePixel - vec2(halfExtentX, halfExtentY))), ivec2(0), maxScreenPixel);
+        ivec2 maxPx = clamp(ivec2(floor(middlePixel + vec2(halfExtentX, halfExtentY))), ivec2(0), maxScreenPixel);
+        ivec2 maxTile = max(depthTileSize - ivec2(1), ivec2(0));
+        ivec2 tMin = min(minPx >> FAR_DEPTH_TILE_SHIFT, maxTile);
+        ivec2 tMax = min(maxPx >> FAR_DEPTH_TILE_SHIFT, maxTile);
+        int tilesX = tMax.x - tMin.x + 1;
+        int tilesY = tMax.y - tMin.y + 1;
+        if (tilesX * tilesY <= FAR_DEPTH_TILE_MAX_COUNT) {
+            float flakeDepth = 0.5 * (clipCenter.z / clipCenter.w) + 0.5;
+            float minTranslucentDepth = 1.0;
+            for (int ty = tMin.y; ty <= tMax.y; ty++) {
+                for (int tx = tMin.x; tx <= tMax.x; tx++) {
+                    minTranslucentDepth = min(minTranslucentDepth, texelFetch(depthTiles, ivec2(tx, ty), 0).g);
+                }
+            }
+            if (minTranslucentDepth >= 1.0 || flakeDepth <= minTranslucentDepth - FAR_DEPTH_CULL_MARGIN) {
+                hideFarFlake();
+                return;
+            }
+        }
+    }
     vec2 pixelToClip = (2.0 * clipCenter.w) / screenSize;
     vClipOrigin = vec4((middlePixel / screenSize * 2.0 - 1.0) * clipCenter.w, clipCenter.z, clipCenter.w);
     vClipStepX = vec4(along * halfX * pixelToClip, 0.0, 0.0);
