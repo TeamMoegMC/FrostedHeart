@@ -11,6 +11,7 @@ const float FAR_PROFILE_OUTER = 1.5;
 const float FAR_LEAST_ALPHA = 1.0 / 512.0;
 const float FAR_PI = 3.14159265359;
 const float FAR_CLUSTER_SATURATION_THRESHOLD = 1.0001;
+const float FAR_CLUSTER_ALPHA_CAP = 0.60;
 const float FAR_DRAW_SHAPE_STRIDE = 8.0;
 const float FAR_SHAPE_START_PIXELS = 2.0;
 const float FAR_SHAPE_FULL_PIXELS = 5.0;
@@ -89,11 +90,13 @@ void main() {
     float baseDot = clamp(energy * streakShare, 0.0, 1.0);
     float dotAlpha = baseDot >= 1.0 ? 1.0
             : (clusterEnergy > FAR_CLUSTER_SATURATION_THRESHOLD
-                    ? 1.0 - pow(1.0 - baseDot, clusterEnergy) : min(1.0, baseDot * clusterEnergy));
+                    ? max(baseDot, min(FAR_CLUSTER_ALPHA_CAP, 1.0 - pow(1.0 - baseDot, clusterEnergy)))
+                    : min(1.0, baseDot * clusterEnergy));
     float baseShape = clamp(energy, 0.0, 1.0);
     float shapeAlpha = baseShape >= 1.0 ? 1.0
             : (clusterEnergy > FAR_CLUSTER_SATURATION_THRESHOLD
-                    ? 1.0 - pow(1.0 - baseShape, clusterEnergy) : min(1.0, baseShape * clusterEnergy));
+                    ? max(baseShape, min(FAR_CLUSTER_ALPHA_CAP, 1.0 - pow(1.0 - baseShape, clusterEnergy)))
+                    : min(1.0, baseShape * clusterEnergy));
     if (!(weight * max(dotAlpha, shapeWeight * shapeAlpha) > FAR_LEAST_ALPHA)) {
         hideFarFlake();
         return;

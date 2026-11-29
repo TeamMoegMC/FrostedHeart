@@ -1,9 +1,16 @@
 // FHShaders prepends the version line and the stage's define.
 // GPU Pass 1 for far-field snow: tests every cubic grid cell of one active shell against the shell annulus, world
-// bottom and camera frustum, then emits surviving packed uint cell-batch keys into transform feedback.
+// bottom, view frustum and (for the vertical braked-cavity stream) FogCavityMap, then emits surviving packed uint
+// cell-batch keys into transform feedback.
 
-const int FAR_MAX_BATCHES_PER_CELL = 16;
+const int FAR_MAX_BATCHES_PER_CELL = 32;
 const int FAR_CELL_COORD_BIAS = 128;
+const int FAR_CAVITY_CULL_SAMPLES = 6;
+const int FAR_CAVITY_MAP_SIZE = 512;
+const int FAR_HEIGHTS_SIZE = 1024;
+const int FAR_HEIGHTS_MASK = 1023;
+const int FAR_UNKNOWN_HEIGHT = -32768;
+const float FAR_NO_HEIGHT_THRESHOLD = -30000.0;
 const float FAR_NEAREST_W = 0.05;
 const float FAR_LEAST_RADIUS_PIXELS = 0.75;
 const float FAR_SPRITE_REACH = 1.5;
@@ -12,6 +19,7 @@ const float FAR_UNIT_CUBE_HALF_DIAG = 0.8660254;
 
 #ifdef VERTEX_SHADER
 uniform int shellIndex;
+uniform int driftStream;
 uniform float cellSize;
 uniform int gridHalf;
 uniform vec3 gridOriginOffset;
@@ -24,6 +32,13 @@ uniform vec2 screenSize;
 uniform vec4 frustumPlaneScales;
 uniform float cameraWorldY;
 uniform float minBuildHeight;
+uniform ivec3 cameraBlock;
+uniform vec3 cameraFraction;
+uniform int hasCavityMap;
+uniform sampler2D cavityMap;
+uniform isampler2D noLeavesHeights;
+uniform ivec2 cavityMin;
+uniform ivec2 farHeightsMin;
 
 flat out int vSurvives;
 flat out uint vCellBaseKey;
@@ -36,6 +51,45 @@ bool isOutsideFrustum(float clipX, float clipY, float clipW, float radiusBlocks,
             || clipX > clipW + radiusBlocks * frustumPlaneScales.y + padX
             || clipY < -(clipW + radiusBlocks * frustumPlaneScales.z + padY)
             || clipY > clipW + radiusBlocks * frustumPlaneScales.w + padY;
+}
+
+bool cellHasCavityBraking(vec3 paddedMin, vec3 paddedMax) {
+    if (hasCavityMap == 0) {
+        return false;
+    }
+    float minWorldY = cameraWorldY + paddedMin.y;
+    ivec2 colMin = cameraBlock.xz + ivec2(floor(cameraFraction.xz + paddedMin.xz));
+    ivec2 colMax = cameraBlock.xz + ivec2(floor(cameraFraction.xz + paddedMax.xz));
+    ivec2 cavMax = cavityMin + ivec2(FAR_CAVITY_MAP_SIZE - 1);
+    ivec2 hMax = farHeightsMin + ivec2(FAR_HEIGHTS_SIZE - 1);
+    ivec2 startCol = max(colMin, max(cavityMin, farHeightsMin));
+    ivec2 endCol = min(colMax, min(cavMax, hMax));
+    if (startCol.x > endCol.x || startCol.y > endCol.y) {
+        return false;
+    }
+    int spanX = endCol.x - startCol.x;
+    int spanZ = endCol.y - startCol.y;
+    int stepsX = min(FAR_CAVITY_CULL_SAMPLES - 1, spanX);
+    int stepsZ = min(FAR_CAVITY_CULL_SAMPLES - 1, spanZ);
+    for (int iz = 0; iz <= stepsZ; iz++) {
+        int cz = stepsZ > 0 ? startCol.y + (spanZ * iz) / stepsZ : startCol.y;
+        for (int ix = 0; ix <= stepsX; ix++) {
+            int cx = stepsX > 0 ? startCol.x + (spanX * ix) / stepsX : startCol.x;
+            vec2 cavity = texelFetch(cavityMap, ivec2(cx, cz) - cavityMin, 0).rg;
+            if (!(cavity.x > FAR_NO_HEIGHT_THRESHOLD)) {
+                continue;
+            }
+            int colH = texelFetch(noLeavesHeights, ivec2(cx, cz) & ivec2(FAR_HEIGHTS_MASK), 0).r;
+            if (colH <= FAR_UNKNOWN_HEIGHT || !(cavity.x > float(colH))) {
+                continue;
+            }
+            float brakeHeight = cavity.y > FAR_NO_HEIGHT_THRESHOLD ? max(cavity.x, cavity.y) : cavity.x;
+            if (brakeHeight > minWorldY) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void main() {
@@ -80,18 +134,23 @@ void main() {
         return;
     }
 
+    if (driftStream != 0 && !cellHasCavityBraking(paddedMin, paddedMax)) {
+        return;
+    }
+
     uint px = uint(lx + FAR_CELL_COORD_BIAS) & 0xFFu;
     uint py = uint(ly + FAR_CELL_COORD_BIAS) & 0xFFu;
     uint pz = uint(lz + FAR_CELL_COORD_BIAS) & 0xFFu;
     uint ps = uint(shellIndex) & 0x3u;
-    vCellBaseKey = px | (py << 8u) | (pz << 16u) | (ps << 24u);
+    uint pd = (uint(driftStream) & 0x1u) << 31u;
+    vCellBaseKey = px | (py << 8u) | (pz << 16u) | (ps << 24u) | pd;
     vSurvives = 1;
 }
 #endif
 
 #ifdef GEOMETRY_SHADER
 layout(points) in;
-layout(points, max_vertices = 16) out;
+layout(points, max_vertices = 32) out;
 
 uniform int batchCount;
 
@@ -106,7 +165,7 @@ void main() {
     uint baseKey = vCellBaseKey[0];
     int count = min(batchCount, FAR_MAX_BATCHES_PER_CELL);
     for (int batch = 0; batch < count; batch++) {
-        farCellBatch = baseKey | (uint(batch) << 26u);
+        farCellBatch = baseKey | ((uint(batch) & 0x1Fu) << 26u);
         EmitVertex();
         EndPrimitive();
     }

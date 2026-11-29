@@ -250,20 +250,50 @@ public final class SnowFarFieldGameTests {
             for (int ly : new int[]{-127, 0, 127}) {
                 for (int lz : new int[]{-64, 0, 64}) {
                     for (int shell = 0; shell < SnowFarField.SHELL_COUNT; shell++) {
-                        for (int batch : new int[]{0, 1, 7, SnowFarField.MAX_BATCHES_PER_CELL - 1}) {
-                            int key = SnowFarField.packCellBatchKey(lx, ly, lz, shell, batch);
-                            helper.assertTrue(SnowFarField.unpackLocalX(key) == lx, "unpackLocalX mismatch for " + lx);
-                            helper.assertTrue(SnowFarField.unpackLocalY(key) == ly, "unpackLocalY mismatch for " + ly);
-                            helper.assertTrue(SnowFarField.unpackLocalZ(key) == lz, "unpackLocalZ mismatch for " + lz);
-                            helper.assertTrue(SnowFarField.unpackShell(key) == shell,
-                                    "unpackShell mismatch for " + shell);
-                            helper.assertTrue(SnowFarField.unpackBatchIndex(key) == batch,
-                                    "unpackBatchIndex mismatch for " + batch);
+                        for (int batch : new int[]{0, 1, 15, SnowFarField.MAX_BATCHES_PER_CELL - 1}) {
+                            for (int stream : new int[]{SnowFarField.DRIFT_STREAM_WIND,
+                                    SnowFarField.DRIFT_STREAM_VERTICAL}) {
+                                int key = SnowFarField.packCellBatchKey(lx, ly, lz, shell, batch, stream);
+                                helper.assertTrue(SnowFarField.unpackLocalX(key) == lx,
+                                        "unpackLocalX mismatch for " + lx);
+                                helper.assertTrue(SnowFarField.unpackLocalY(key) == ly,
+                                        "unpackLocalY mismatch for " + ly);
+                                helper.assertTrue(SnowFarField.unpackLocalZ(key) == lz,
+                                        "unpackLocalZ mismatch for " + lz);
+                                helper.assertTrue(SnowFarField.unpackShell(key) == shell,
+                                        "unpackShell mismatch for " + shell);
+                                helper.assertTrue(SnowFarField.unpackBatchIndex(key) == batch,
+                                        "unpackBatchIndex mismatch for " + batch);
+                                helper.assertTrue(SnowFarField.unpackDriftStream(key) == stream,
+                                        "unpackDriftStream mismatch for " + stream);
+                            }
                         }
                     }
                 }
             }
         }
+
+        // Dual-stream wind/vertical cavity crossfade partitions unity cleanly and decorrelates hashes:
+        for (double open : new double[]{0.0, 0.25, 0.5, 0.75, 1.0}) {
+            double windW = SnowFarField.driftStreamWeight(SnowFarField.DRIFT_STREAM_WIND, true, open);
+            double vertW = SnowFarField.driftStreamWeight(SnowFarField.DRIFT_STREAM_VERTICAL, true, open);
+            checkNear(helper, "dual-stream partition at cavityOpen " + open, windW + vertW, 1.0);
+            checkNear(helper, "wind stream weight at cavityOpen " + open, windW, open);
+            checkNear(helper, "vertical stream weight at cavityOpen " + open, vertW, 1.0 - open);
+        }
+        checkNear(helper, "no cavity map wind weight",
+                SnowFarField.driftStreamWeight(SnowFarField.DRIFT_STREAM_WIND, false, 0.0), 1.0);
+        checkNear(helper, "no cavity map vertical weight",
+                SnowFarField.driftStreamWeight(SnowFarField.DRIFT_STREAM_VERTICAL, false, 0.0), 0.0);
+        checkNear(helper, "vertical fall speed without downdraft",
+                SnowFarField.cavityVerticalFallSpeed(2.0, 8.0, 0.0), 2.0);
+        checkNear(helper, "vertical fall speed with downdraft",
+                SnowFarField.cavityVerticalFallSpeed(2.0, 10.0, 0.25),
+                2.0 + 10.0 * 0.25 * (1.0 - SnowLee.CAVITY_WIND_FLOOR));
+        helper.assertTrue(
+                SnowFarField.flakeHash(5, 10, -3, 7, 0, SnowFarField.DRIFT_STREAM_WIND)
+                        != SnowFarField.flakeHash(5, 10, -3, 7, 0, SnowFarField.DRIFT_STREAM_VERTICAL),
+                "Wind and vertical drift streams must hash to distinct flake identities");
 
         // Conservative annulus culling: a cell completely inside inner bound or completely outside outer bound culls,
         // while any cell touching the padded annulus survives:
@@ -336,7 +366,13 @@ public final class SnowFarFieldGameTests {
                 double farDensity = lod.flakesPerCell / cellVol;
                 double farArea = SnowFlakes.meanArea(flakeSize * lod.radiusScale);
                 double farExtinction = farDensity * farArea * lod.clusterEnergy;
-                // When uncapped by MAX_CLUSTER_ENERGIES (e.g., light snow shell 0), extinction matches near exactly:
+                if (shell == 0) {
+                    // Shell 0 keeps near-1:1 physical flake density even at the 131k blizzard cap:
+                    helper.assertTrue(farDensity >= 0.95 * nearDensity,
+                            "Shell 0 physical density dropped too far below near on box " + boxSide + ": "
+                                    + farDensity + " vs " + nearDensity);
+                }
+                // When uncapped by MAX_CLUSTER_ENERGIES (e.g., Shell 0 or moderate Shell 1), extinction matches near:
                 if (lod.clusterEnergy < SnowFarField.MAX_CLUSTER_ENERGIES[shell] - 1.0e-9) {
                     checkNear(helper, "uncapped extinction parity box " + boxSide + " shell " + shell,
                             farExtinction, nearExtinction);
@@ -347,7 +383,8 @@ public final class SnowFarFieldGameTests {
             }
         }
 
-        // Effective peak alpha is exact linear at clusterEnergy == 1, continuous across 1, and saturates below 1:
+        // Effective peak alpha is exact linear at clusterEnergy == 1, continuous across 1, caps sub-pixel boost at
+        // CLUSTER_ALPHA_CAP, and leaves resolved flakes (baseAlpha >= CLUSTER_ALPHA_CAP) unchanged:
         checkNear(helper, "linear peak alpha", SnowFarField.effectivePeakAlpha(0.5, 0.6, 0.4, 1.0), 0.12);
         double smallCluster = SnowFarField.effectivePeakAlpha(1.0, 0.05, 0.2, 2.0);
         checkNear(helper, "overlapping cluster alpha", smallCluster, 1.0 - Math.pow(1.0 - 0.01, 2.0));
@@ -355,11 +392,15 @@ public final class SnowFarFieldGameTests {
         double justAboveOne = SnowFarField.effectivePeakAlpha(1.0, 1.0, 0.8, 1.0002);
         helper.assertTrue(Math.abs(justAboveOne - atOne) < 1.0e-3,
                 "Cluster alpha should be continuous across clusterEnergy = 1: " + atOne + " vs " + justAboveOne);
+        checkNear(helper, "sub-pixel boost caps at CLUSTER_ALPHA_CAP",
+                SnowFarField.effectivePeakAlpha(1.0, 0.25, 1.0, 6.0), SnowFarField.CLUSTER_ALPHA_CAP);
+        checkNear(helper, "resolved clump above cap keeps exact baseAlpha",
+                SnowFarField.effectivePeakAlpha(0.75, 1.0, 0.8, 6.0), 0.75 * 0.8);
         checkNear(helper, "full-coverage seam flake keeps exact alpha",
                 SnowFarField.effectivePeakAlpha(0.75, 1.0, 1.0, 2.0), 0.75);
         double heavyCluster = SnowFarField.effectivePeakAlpha(0.75, 1.0, 0.5, 10.0);
-        helper.assertTrue(heavyCluster > 0.74 && heavyCluster <= 0.75,
-                "Cluster saturation should keep weight linear and alpha <= weight, got " + heavyCluster);
+        checkNear(helper, "weight scales linearly outside sub-pixel cap",
+                heavyCluster, 0.75 * SnowFarField.CLUSTER_ALPHA_CAP);
         helper.succeed();
     }
 
@@ -417,6 +458,15 @@ public final class SnowFarFieldGameTests {
                 SnowFarField.MAX_BATCHES_PER_CELL, 0.0);
         checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_CELL_COORD_BIAS",
                 SnowFarField.CELL_COORD_BIAS, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_CAVITY_CULL_SAMPLES",
+                SnowFarField.CAVITY_CULL_SAMPLES, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_CAVITY_MAP_SIZE",
+                SnowLee.CAVITY_MAP_SIZE, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_HEIGHTS_SIZE", FarHeights.SIZE, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_HEIGHTS_MASK", FarHeights.SIZE - 1, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_UNKNOWN_HEIGHT", FarHeights.UNKNOWN, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_NO_HEIGHT_THRESHOLD",
+                SnowLee.NO_HEIGHT_THRESHOLD, 0.0);
         checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_NEAREST_W", SnowFarField.NEAREST_W, 1.0e-6);
         checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_LEAST_RADIUS_PIXELS",
                 SnowFarField.LEAST_RADIUS_PIXELS, 1.0e-6);
@@ -452,6 +502,8 @@ public final class SnowFarFieldGameTests {
                 SnowFarField.SPRITE_REACH, 1.0e-6);
         checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_CLUSTER_SATURATION_THRESHOLD",
                 SnowFarField.CLUSTER_SATURATION_THRESHOLD, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_CLUSTER_ALPHA_CAP",
+                SnowFarField.CLUSTER_ALPHA_CAP, 1.0e-6);
         checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_DRAW_SHAPE_STRIDE",
                 SnowFarField.DRAW_SHAPE_STRIDE, 0.0);
 
@@ -467,6 +519,8 @@ public final class SnowFarFieldGameTests {
                 SnowFarField.PROFILE_OUTER, 1.0e-6);
         checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_CLUSTER_SATURATION_THRESHOLD",
                 SnowFarField.CLUSTER_SATURATION_THRESHOLD, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_CLUSTER_ALPHA_CAP",
+                SnowFarField.CLUSTER_ALPHA_CAP, 1.0e-6);
         checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_DRAW_SHAPE_STRIDE",
                 SnowFarField.DRAW_SHAPE_STRIDE, 0.0);
         checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_SHAPE_SIZE", SnowFlakes.SHAPE_SIZE, 0.0);

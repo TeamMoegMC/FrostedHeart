@@ -59,21 +59,31 @@ public final class SnowFarField {
      */
     public static final int BATCH_SIZE = 32;
     /**
-     * Maximum batch points emitted for one surviving cell in snow_far_cull.glsl.
+     * Maximum batch points emitted for one surviving cell in snow_far_cull.glsl (5-bit batch field 0..31).
      */
-    public static final int MAX_BATCHES_PER_CELL = 16;
+    public static final int MAX_BATCHES_PER_CELL = 32;
     /**
      * Maximum flakes generated inside one world cell (BATCH_SIZE * MAX_BATCHES_PER_CELL).
      */
     public static final int MAX_FLAKES_PER_CELL = BATCH_SIZE * MAX_BATCHES_PER_CELL;
     /**
-     * Transform feedback capacity in packed uint cell-batch keys emitted by Pass 1.
+     * Transform feedback capacity in packed uint cell-batch keys emitted by Pass 1 across wind and vertical streams.
      */
-    public static final int CELL_TF_CAPACITY = 16384;
+    public static final int CELL_TF_CAPACITY = 32768;
     /**
      * Transform feedback capacity in visible far flakes emitted by Pass 2.
      */
-    public static final int VISIBLE_TF_CAPACITY = 131072;
+    public static final int VISIBLE_TF_CAPACITY = 262144;
+    /**
+     * Drift stream constants packed into bit 31 of Pass 1's uint cell-batch key.
+     */
+    public static final int DRIFT_STREAM_WIND = 0;
+    public static final int DRIFT_STREAM_VERTICAL = 1;
+    /**
+     * Number of sample points per horizontal axis used by Pass 1 to test a cell against FogCavityMap for the vertical
+     * braked-cavity stream (early-exiting on the first braked column).
+     */
+    public static final int CAVITY_CULL_SAMPLES = 6;
     /**
      * Bias added to signed local cell offsets (-128..127) when packing a cell-batch key into one 32-bit uint.
      */
@@ -121,14 +131,20 @@ public final class SnowFarField {
      */
     public static final double CELL_BASE_PAD = 1.0;
     /**
-     * Target frustum flake budget per shell before ground and shelter culling.
+     * Target frustum flake budget per shell before ground and shelter culling, giving Shell 0 near-1:1 physical flake
+     * parity even at the blizzard cap while keeping outer shells dense across open views and cave mouths.
      */
-    public static final double[] SHELL_FLAKE_BUDGETS = {65536.0, 40960.0, 24576.0};
+    public static final double[] SHELL_FLAKE_BUDGETS = {196608.0, 114688.0, 65536.0};
     /**
-     * Gentle per-shell cap on cluster opacity boost so distant sub-pixel flakes stay soft rather than turning into
-     * opaque bright white specks behind near snow.
+     * Per-shell cap on cluster opacity boost so distant sub-pixel shells recover missing snow curtain extinction
+     * without inflating physical flake size (radiusScale stays 1.0).
      */
-    public static final double[] MAX_CLUSTER_ENERGIES = {1.35, 1.6, 2.0};
+    public static final double[] MAX_CLUSTER_ENERGIES = {1.5, 4.5, 6.0};
+    /**
+     * Soft peak-opacity ceiling applied only to cluster-boosted sub-pixel flakes so higher outer-shell clusterEnergy
+     * restores distant curtain density without turning resolved clumps or distant specks into opaque foreground dots.
+     */
+    public static final double CLUSTER_ALPHA_CAP = 0.60;
     /**
      * Camera-orientation-invariant share of a cubic shell annulus visible inside a typical frustum.
      */
@@ -295,16 +311,21 @@ public final class SnowFarField {
     }
 
     /**
-     * Packs a surviving cell offset (-128..127 per axis), shell index (0..2) and batch index (0..15) into one 32-bit
-     * unsigned int key matching snow_far_cull.glsl and snow_far_generate.glsl.
+     * Packs a surviving cell offset (-128..127 per axis), shell index (0..2), batch index (0..31) and drift stream
+     * (0 = wind, 1 = vertical) into one 32-bit unsigned int key matching snow_far_cull.glsl and snow_far_generate.glsl.
      */
-    public static int packCellBatchKey(int localX, int localY, int localZ, int shell, int batchIndex) {
+    public static int packCellBatchKey(int localX, int localY, int localZ, int shell, int batchIndex, int driftStream) {
         int px = (localX + CELL_COORD_BIAS) & 0xFF;
         int py = (localY + CELL_COORD_BIAS) & 0xFF;
         int pz = (localZ + CELL_COORD_BIAS) & 0xFF;
         int ps = shell & 0x3;
-        int pb = batchIndex & 0x3F;
-        return px | (py << 8) | (pz << 16) | (ps << 24) | (pb << 26);
+        int pb = batchIndex & 0x1F;
+        int pd = driftStream & 0x1;
+        return px | (py << 8) | (pz << 16) | (ps << 24) | (pb << 26) | (pd << 31);
+    }
+
+    public static int packCellBatchKey(int localX, int localY, int localZ, int shell, int batchIndex) {
+        return packCellBatchKey(localX, localY, localZ, shell, batchIndex, DRIFT_STREAM_WIND);
     }
 
     public static int unpackLocalX(int key) {
@@ -324,7 +345,37 @@ public final class SnowFarField {
     }
 
     public static int unpackBatchIndex(int key) {
-        return (key >>> 26) & 0x3F;
+        return (key >>> 26) & 0x1F;
+    }
+
+    public static int unpackDriftStream(int key) {
+        return (key >>> 31) & 0x1;
+    }
+
+    /**
+     * Partition-of-unity crossfade weight between the wind-advected open-air drift stream (0) and the purely vertical
+     * braked-cavity drift stream (1), matching snow_far_generate.glsl.
+     */
+    public static double driftStreamWeight(int driftStream, boolean hasCavityMap, double cavityOpen) {
+        if (!hasCavityMap) {
+            return driftStream == DRIFT_STREAM_WIND ? 1.0 : 0.0;
+        }
+        double clampedOpen = clampUnit(cavityOpen);
+        return driftStream == DRIFT_STREAM_WIND ? clampedOpen : 1.0 - clampedOpen;
+    }
+
+    /**
+     * Downward advection speed in blocks per second for the vertical braked-cavity drift stream, matching near-field
+     * cavity downdraft at CAVITY_WIND_FLOOR.
+     */
+    public static double cavityVerticalFallSpeed(double flakeFallSpeed, double windSpeed, double cavityDowndraft) {
+        double base = flakeFallSpeed > 0.0 && Double.isFinite(flakeFallSpeed) ? flakeFallSpeed : 0.0;
+        double downdraft = 0.0;
+        if (windSpeed > SnowLee.MINIMUM_WIND_SPEED && Double.isFinite(windSpeed) && cavityDowndraft > 0.0
+                && Double.isFinite(cavityDowndraft)) {
+            downdraft = windSpeed * Math.min(1.0, cavityDowndraft) * (1.0 - SnowLee.CAVITY_WIND_FLOOR);
+        }
+        return base + downdraft;
     }
 
     /**
@@ -402,7 +453,8 @@ public final class SnowFarField {
     /**
      * Effective peak sprite opacity for one far flake, matching snow_far_draw.glsl. Models clusterEnergy independent
      * overlapping particles as 1 - (1 - baseAlpha)^clusterEnergy when clusterEnergy exceeds
-     * CLUSTER_SATURATION_THRESHOLD, staying continuous across clusterEnergy = 1 and keeping fade weight strictly linear.
+     * CLUSTER_SATURATION_THRESHOLD, softly capping only the boosted sub-pixel portion at CLUSTER_ALPHA_CAP while
+     * preserving exact baseAlpha for resolved flakes and keeping fade weight strictly linear.
      */
     public static double effectivePeakAlpha(double weight, double energy, double streakShare, double clusterEnergy) {
         if (!(weight > 0.0) || !(energy > 0.0) || !(streakShare > 0.0) || !(clusterEnergy > 0.0)) {
@@ -413,7 +465,8 @@ public final class SnowFarField {
         if (baseAlpha >= 1.0) {
             clusterAlpha = 1.0;
         } else if (clusterEnergy > CLUSTER_SATURATION_THRESHOLD) {
-            clusterAlpha = 1.0 - Math.pow(1.0 - baseAlpha, clusterEnergy);
+            double boosted = 1.0 - Math.pow(1.0 - baseAlpha, clusterEnergy);
+            clusterAlpha = Math.max(baseAlpha, Math.min(CLUSTER_ALPHA_CAP, boosted));
         } else {
             clusterAlpha = Math.min(1.0, baseAlpha * clusterEnergy);
         }
@@ -461,12 +514,16 @@ public final class SnowFarField {
     }
 
     /**
-     * Deterministic 32-bit flake hash for a permanent cell coordinate, local index and shell, matching
+     * Deterministic 32-bit flake hash for a permanent cell coordinate, local index, shell and drift stream, matching
      * farFlakeHash in snow_far_generate.glsl.
      */
-    public static int flakeHash(int cellIdX, int cellIdY, int cellIdZ, int localIndex, int shell) {
+    public static int flakeHash(int cellIdX, int cellIdY, int cellIdZ, int localIndex, int shell, int driftStream) {
         int mixed = (cellIdX * 0x9e3779b1) ^ (cellIdY * 0x85ebca77) ^ (cellIdZ * 0xc2b2ae3d);
-        return SnowFlakes.hash(mixed ^ (shell * 0x27d4eb2f) ^ (localIndex * 0x165667b1));
+        return SnowFlakes.hash(mixed ^ (shell * 0x27d4eb2f) ^ (localIndex * 0x165667b1) ^ (driftStream * 0x517cc1b7));
+    }
+
+    public static int flakeHash(int cellIdX, int cellIdY, int cellIdZ, int localIndex, int shell) {
+        return flakeHash(cellIdX, cellIdY, cellIdZ, localIndex, shell, DRIFT_STREAM_WIND);
     }
 
     private static double smoothstep(double edge0, double edge1, double value) {

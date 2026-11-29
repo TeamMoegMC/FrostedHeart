@@ -179,6 +179,7 @@ public final class SnowfallRenderer {
     private static final FarDrawProgram farDrawProgram = new FarDrawProgram();
     private static final SnowTurbulence.DriftTracker turbulenceDrift = new SnowTurbulence.DriftTracker();
     private static final SnowFarField.DriftTracker farDrift = new SnowFarField.DriftTracker();
+    private static final SnowFarField.DriftTracker farVerticalDrift = new SnowFarField.DriftTracker();
     private static final SnowFarField.ShellLod[] farShellLods = {
             new SnowFarField.ShellLod(), new SnowFarField.ShellLod(), new SnowFarField.ShellLod()
     };
@@ -191,6 +192,10 @@ public final class SnowfallRenderer {
     private static final float[] farTempGridOrigin = new float[3];
     private static final IntBuffer farBaseCellIdBuffer = BufferUtils.createIntBuffer(SnowFarField.SHELL_COUNT * 3);
     private static final FloatBuffer farGridOriginBuffer = BufferUtils.createFloatBuffer(SnowFarField.SHELL_COUNT * 3);
+    private static final IntBuffer farVerticalBaseCellIdBuffer =
+            BufferUtils.createIntBuffer(SnowFarField.SHELL_COUNT * 3);
+    private static final FloatBuffer farVerticalGridOriginBuffer =
+            BufferUtils.createFloatBuffer(SnowFarField.SHELL_COUNT * 3);
     private static final FloatBuffer farShellFloatBuffer = BufferUtils.createFloatBuffer(SnowFarField.SHELL_COUNT);
     private static final float[] turbEyeUv1 = new float[3];
     private static final float[] turbEyeUv2 = new float[3];
@@ -323,6 +328,7 @@ public final class SnowfallRenderer {
             activeBoxTier = 0;
             turbulenceDrift.reset();
             farDrift.reset();
+            farVerticalDrift.reset();
             farHasVisible = false;
             lastFarActiveShells = 0;
             lastFarMaxRange = 0.0;
@@ -360,6 +366,7 @@ public final class SnowfallRenderer {
             activeBoxTier = 0;
             turbulenceDrift.reset();
             farDrift.reset();
+            farVerticalDrift.reset();
             farHasVisible = false;
             lastFarActiveShells = 0;
             lastFarMaxRange = 0.0;
@@ -802,6 +809,9 @@ public final class SnowfallRenderer {
         double windVelZ = flakeWindSpeed * Math.sin(windDirection);
         if (stepSeconds > 0.0) {
             farDrift.advance(stepSeconds, windVelX, flakeFallSpeed, windVelZ);
+            double verticalFallSpeed = SnowFarField.cavityVerticalFallSpeed(flakeFallSpeed, flakeWindSpeed,
+                    SkySetting.SNOW_CAVITY_DOWNDRAFT.get());
+            farVerticalDrift.advance(stepSeconds, 0.0, verticalFallSpeed, 0.0);
         }
         double flutterRadius = SkySetting.SNOW_FLUTTER.get();
         double cavitySwirl = SkySetting.SNOW_CAVITY_SWIRL.get();
@@ -817,6 +827,8 @@ public final class SnowfallRenderer {
         int activeShellCount = 0;
         farBaseCellIdBuffer.clear();
         farGridOriginBuffer.clear();
+        farVerticalBaseCellIdBuffer.clear();
+        farVerticalGridOriginBuffer.clear();
         for (int shell = 0; shell < SnowFarField.SHELL_COUNT; shell++) {
             SnowFarField.ShellLod lod = farShellLods[shell];
             SnowFarField.computeShellLod(shell, nearDensity, flakeSize, halfSide, edgeFade, maxRange, lod);
@@ -836,6 +848,14 @@ public final class SnowfallRenderer {
             farGridOriginBuffer.put(offset, farTempGridOrigin[0]);
             farGridOriginBuffer.put(offset + 1, farTempGridOrigin[1]);
             farGridOriginBuffer.put(offset + 2, farTempGridOrigin[2]);
+            farVerticalDrift.gridFrame(lod.cellSize, camera.x, camera.y, camera.z, farTempBaseCellId,
+                    farTempGridOrigin);
+            farVerticalBaseCellIdBuffer.put(offset, farTempBaseCellId[0]);
+            farVerticalBaseCellIdBuffer.put(offset + 1, farTempBaseCellId[1]);
+            farVerticalBaseCellIdBuffer.put(offset + 2, farTempBaseCellId[2]);
+            farVerticalGridOriginBuffer.put(offset, farTempGridOrigin[0]);
+            farVerticalGridOriginBuffer.put(offset + 1, farTempGridOrigin[1]);
+            farVerticalGridOriginBuffer.put(offset + 2, farTempGridOrigin[2]);
             if (active) {
                 activeShellCount++;
             }
@@ -861,9 +881,10 @@ public final class SnowfallRenderer {
         try {
             GL11.glEnable(GL30.GL_RASTERIZER_DISCARD);
             try {
-                // Pass 1: cull grid cells of each active shell into farCellTransformFeedback:
+                // Pass 1: cull grid cells of each active shell into farCellTransformFeedback (wind + vertical cavity):
                 farCullProgram.use();
-                farCullProgram.setFrameUniforms(mainTarget, maxHalfStreak, (float) camera.y, level.getMinBuildHeight());
+                farCullProgram.setFrameUniforms(mainTarget, maxHalfStreak, camera, blockX, blockY, blockZ,
+                        level.getMinBuildHeight(), cavityActive, farHeights);
                 GL30.glBindVertexArray(emptyVertexArray);
                 GL40.glBindTransformFeedback(GL40.GL_TRANSFORM_FEEDBACK, farCellTransformFeedback);
                 GL30.glBeginTransformFeedback(GL11.GL_POINTS);
@@ -876,11 +897,30 @@ public final class SnowfallRenderer {
                         int span = 2 * gridHalf + 1;
                         int cellCount = span * span * span;
                         int originOffset = shell * 3;
-                        farCullProgram.setShellUniforms(shell, farShellLods[shell].cellSize, gridHalf,
-                                farShellLods[shell].batchCount, farGridOriginBuffer.get(originOffset),
-                                farGridOriginBuffer.get(originOffset + 1), farGridOriginBuffer.get(originOffset + 2),
-                                farShellInner[shell], farShellOuter[shell], farShellCellPad[shell]);
+                        farCullProgram.setShellUniforms(shell, SnowFarField.DRIFT_STREAM_WIND,
+                                farShellLods[shell].cellSize, gridHalf, farShellLods[shell].batchCount,
+                                farGridOriginBuffer.get(originOffset), farGridOriginBuffer.get(originOffset + 1),
+                                farGridOriginBuffer.get(originOffset + 2), farShellInner[shell], farShellOuter[shell],
+                                farShellCellPad[shell]);
                         GL11.glDrawArrays(GL11.GL_POINTS, 0, cellCount);
+                    }
+                    if (cavityActive) {
+                        for (int shell = 0; shell < SnowFarField.SHELL_COUNT; shell++) {
+                            if (!farShellActive[shell]) {
+                                continue;
+                            }
+                            int gridHalf = farShellGridHalf[shell];
+                            int span = 2 * gridHalf + 1;
+                            int cellCount = span * span * span;
+                            int originOffset = shell * 3;
+                            farCullProgram.setShellUniforms(shell, SnowFarField.DRIFT_STREAM_VERTICAL,
+                                    farShellLods[shell].cellSize, gridHalf, farShellLods[shell].batchCount,
+                                    farVerticalGridOriginBuffer.get(originOffset),
+                                    farVerticalGridOriginBuffer.get(originOffset + 1),
+                                    farVerticalGridOriginBuffer.get(originOffset + 2), farShellInner[shell],
+                                    farShellOuter[shell], farShellCellPad[shell]);
+                            GL11.glDrawArrays(GL11.GL_POINTS, 0, cellCount);
+                        }
                     }
                 } finally {
                     GL30.glEndTransformFeedback();
@@ -1912,6 +1952,7 @@ public final class SnowfallRenderer {
         private Shader vertex;
         private int geometry;
         private int shellIndexUniform;
+        private int driftStreamUniform;
         private int cellSizeUniform;
         private int gridHalfUniform;
         private int batchCountUniform;
@@ -1925,6 +1966,11 @@ public final class SnowfallRenderer {
         private int frustumPlaneScalesUniform;
         private int cameraWorldYUniform;
         private int minBuildHeightUniform;
+        private int cameraBlockUniform;
+        private int cameraFractionUniform;
+        private int hasCavityMapUniform;
+        private int cavityMinUniform;
+        private int farHeightsMinUniform;
 
         private void use() {
             Shader newVertex = FHShaders.getSnowFarCullVertex();
@@ -1950,7 +1996,10 @@ public final class SnowfallRenderer {
                 geometry = newGeometry;
                 program.use();
                 int programId = program.programId;
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "cavityMap"), CAVITY_MAP_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "noLeavesHeights"), NO_LEAVES_HEIGHT_UNIT);
                 shellIndexUniform = GL20.glGetUniformLocation(programId, "shellIndex");
+                driftStreamUniform = GL20.glGetUniformLocation(programId, "driftStream");
                 cellSizeUniform = GL20.glGetUniformLocation(programId, "cellSize");
                 gridHalfUniform = GL20.glGetUniformLocation(programId, "gridHalf");
                 batchCountUniform = GL20.glGetUniformLocation(programId, "batchCount");
@@ -1964,26 +2013,41 @@ public final class SnowfallRenderer {
                 frustumPlaneScalesUniform = GL20.glGetUniformLocation(programId, "frustumPlaneScales");
                 cameraWorldYUniform = GL20.glGetUniformLocation(programId, "cameraWorldY");
                 minBuildHeightUniform = GL20.glGetUniformLocation(programId, "minBuildHeight");
+                cameraBlockUniform = GL20.glGetUniformLocation(programId, "cameraBlock");
+                cameraFractionUniform = GL20.glGetUniformLocation(programId, "cameraFraction");
+                hasCavityMapUniform = GL20.glGetUniformLocation(programId, "hasCavityMap");
+                cavityMinUniform = GL20.glGetUniformLocation(programId, "cavityMin");
+                farHeightsMinUniform = GL20.glGetUniformLocation(programId, "farHeightsMin");
                 return;
             }
             GL20.glUseProgram(program.programId);
         }
 
-        private void setFrameUniforms(RenderTarget mainTarget, double maxHalfStreak, float cameraWorldY,
-                int minBuildHeight) {
+        private void setFrameUniforms(RenderTarget mainTarget, double maxHalfStreak, Vec3 camera, int blockX,
+                int blockY, int blockZ, int minBuildHeight, boolean cavityActive, @Nullable FarHeights farHeights) {
             viewProjection.get(matrixBuffer);
             GL20.glUniformMatrix4fv(viewProjectionUniform, false, matrixBuffer);
             GL20.glUniform2f(screenSizeUniform, (float) mainTarget.width, (float) mainTarget.height);
             GL20.glUniform4f(frustumPlaneScalesUniform, frustumPlaneScales[0], frustumPlaneScales[1],
                     frustumPlaneScales[2], frustumPlaneScales[3]);
             GL20.glUniform1f(maxHalfStreakUniform, (float) maxHalfStreak);
-            GL20.glUniform1f(cameraWorldYUniform, cameraWorldY);
+            GL20.glUniform1f(cameraWorldYUniform, (float) camera.y);
             GL20.glUniform1f(minBuildHeightUniform, (float) minBuildHeight);
+            GL20.glUniform3i(cameraBlockUniform, blockX, blockY, blockZ);
+            GL20.glUniform3f(cameraFractionUniform, (float) (camera.x - blockX), (float) (camera.y - blockY),
+                    (float) (camera.z - blockZ));
+            GL20.glUniform1i(hasCavityMapUniform, cavityActive ? 1 : 0);
+            if (cavityActive && farHeights != null) {
+                GL20.glUniform2i(cavityMinUniform, FogCavityMap.publishedMinX(), FogCavityMap.publishedMinZ());
+                GL20.glUniform2i(farHeightsMinUniform, farHeights.originChunkX() * CHUNK_WIDTH,
+                        farHeights.originChunkZ() * CHUNK_WIDTH);
+            }
         }
 
-        private void setShellUniforms(int shell, int cellSize, int gridHalf, int batchCount, float originX,
-                float originY, float originZ, double shellInner, double shellOuter, double cellPad) {
+        private void setShellUniforms(int shell, int driftStream, int cellSize, int gridHalf, int batchCount,
+                float originX, float originY, float originZ, double shellInner, double shellOuter, double cellPad) {
             GL20.glUniform1i(shellIndexUniform, shell);
+            GL20.glUniform1i(driftStreamUniform, driftStream);
             GL20.glUniform1f(cellSizeUniform, (float) cellSize);
             GL20.glUniform1i(gridHalfUniform, gridHalf);
             GL20.glUniform1i(batchCountUniform, batchCount);
@@ -2010,6 +2074,8 @@ public final class SnowfallRenderer {
         private int shellCellSizesUniform;
         private int shellBaseCellIdsUniform;
         private int shellGridOriginOffsetsUniform;
+        private int shellVerticalBaseCellIdsUniform;
+        private int shellVerticalGridOriginOffsetsUniform;
         private int shellFlakesPerCellUniform;
         private int shellRadiusScalesUniform;
         private int shellClusterEnergiesUniform;
@@ -2116,6 +2182,9 @@ public final class SnowfallRenderer {
 
                 shellBaseCellIdsUniform = GL20.glGetUniformLocation(programId, "shellBaseCellIds");
                 shellGridOriginOffsetsUniform = GL20.glGetUniformLocation(programId, "shellGridOriginOffsets");
+                shellVerticalBaseCellIdsUniform = GL20.glGetUniformLocation(programId, "shellVerticalBaseCellIds");
+                shellVerticalGridOriginOffsetsUniform =
+                        GL20.glGetUniformLocation(programId, "shellVerticalGridOriginOffsets");
                 shellFlakesPerCellUniform = GL20.glGetUniformLocation(programId, "shellFlakesPerCell");
                 shellRadiusScalesUniform = GL20.glGetUniformLocation(programId, "shellRadiusScales");
                 shellClusterEnergiesUniform = GL20.glGetUniformLocation(programId, "shellClusterEnergies");
@@ -2191,6 +2260,10 @@ public final class SnowfallRenderer {
             GL20.glUniform3iv(shellBaseCellIdsUniform, farBaseCellIdBuffer);
             farGridOriginBuffer.rewind();
             GL20.glUniform3fv(shellGridOriginOffsetsUniform, farGridOriginBuffer);
+            farVerticalBaseCellIdBuffer.rewind();
+            GL20.glUniform3iv(shellVerticalBaseCellIdsUniform, farVerticalBaseCellIdBuffer);
+            farVerticalGridOriginBuffer.rewind();
+            GL20.glUniform3fv(shellVerticalGridOriginOffsetsUniform, farVerticalGridOriginBuffer);
 
             farShellFloatBuffer.clear();
             for (int shell = 0; shell < SnowFarField.SHELL_COUNT; shell++) {

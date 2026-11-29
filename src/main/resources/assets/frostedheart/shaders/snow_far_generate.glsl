@@ -14,6 +14,7 @@ in uint farCellBatch;
 flat out ivec3 vLocalCell;
 flat out int vShell;
 flat out int vBatch;
+flat out int vStream;
 
 void main() {
     int lx = int(farCellBatch & 0xFFu) - FAR_CELL_COORD_BIAS;
@@ -21,7 +22,8 @@ void main() {
     int lz = int((farCellBatch >> 16u) & 0xFFu) - FAR_CELL_COORD_BIAS;
     vLocalCell = ivec3(lx, ly, lz);
     vShell = int((farCellBatch >> 24u) & 0x3u);
-    vBatch = int((farCellBatch >> 26u) & 0x3Fu);
+    vBatch = int((farCellBatch >> 26u) & 0x1Fu);
+    vStream = int((farCellBatch >> 31u) & 0x1u);
 }
 #endif
 
@@ -32,6 +34,7 @@ layout(points, max_vertices = 32) out;
 flat in ivec3 vLocalCell[];
 flat in int vShell[];
 flat in int vBatch[];
+flat in int vStream[];
 
 out vec4 outPosRadius;
 out vec4 outStreakCluster;
@@ -40,6 +43,8 @@ out vec4 outColorWeight;
 uniform float shellCellSizes[FAR_SHELL_COUNT];
 uniform ivec3 shellBaseCellIds[FAR_SHELL_COUNT];
 uniform vec3 shellGridOriginOffsets[FAR_SHELL_COUNT];
+uniform ivec3 shellVerticalBaseCellIds[FAR_SHELL_COUNT];
+uniform vec3 shellVerticalGridOriginOffsets[FAR_SHELL_COUNT];
 uniform float shellFlakesPerCell[FAR_SHELL_COUNT];
 uniform float shellRadiusScales[FAR_SHELL_COUNT];
 uniform float shellClusterEnergies[FAR_SHELL_COUNT];
@@ -101,14 +106,16 @@ const float FAR_CORNER_DIAGONAL = 1.42;
 const float FAR_LEAST_ALPHA = 1.0 / 512.0;
 const float FAR_PI = 3.14159265359;
 const float FAR_CLUSTER_SATURATION_THRESHOLD = 1.0001;
+const float FAR_CLUSTER_ALPHA_CAP = 0.60;
 const float FAR_DRAW_SHAPE_STRIDE = 8.0;
 const float FAR_LIGHTMAP_LOWEST = 0.5 / 16.0;
 const float FAR_LIGHTMAP_HIGHEST = 15.5 / 16.0;
 const float FAR_LIGHTMAP_FULL_SKY = 15.0 / 16.0;
 
-uint farFlakeHash(ivec3 cellId, int localIndex, int shell) {
+uint farFlakeHash(ivec3 cellId, int localIndex, int shell, int stream) {
     uint mixed = uint(cellId.x) * 0x9e3779b1u ^ uint(cellId.y) * 0x85ebca77u ^ uint(cellId.z) * 0xc2b2ae3du;
-    return snowHash(mixed ^ (uint(shell) * 0x27d4eb2fu) ^ (uint(localIndex) * 0x165667b1u));
+    return snowHash(mixed ^ (uint(shell) * 0x27d4eb2fu) ^ (uint(localIndex) * 0x165667b1u)
+            ^ (uint(stream) * 0x517cc1b7u));
 }
 
 float farShellWeight(int shell, float boxDistance) {
@@ -211,20 +218,26 @@ void main() {
     }
     ivec3 localCell = vLocalCell[0];
     int batch = vBatch[0];
+    int stream = vStream[0];
+    if (stream != 0 && hasCavityMap == 0) {
+        return;
+    }
     float flakesInCell = shellFlakesPerCell[shell];
     int firstLocal = batch * FAR_BATCH_SIZE;
     if (!(float(firstLocal) < flakesInCell)) {
         return;
     }
     float cellSize = shellCellSizes[shell];
-    ivec3 cellId = shellBaseCellIds[shell] + localCell;
-    vec3 cellOrigin = vec3(localCell) * cellSize + shellGridOriginOffsets[shell];
+    ivec3 baseCellId = stream == 0 ? shellBaseCellIds[shell] : shellVerticalBaseCellIds[shell];
+    vec3 gridOrigin = stream == 0 ? shellGridOriginOffsets[shell] : shellVerticalGridOriginOffsets[shell];
+    ivec3 cellId = baseCellId + localCell;
+    vec3 cellOrigin = vec3(localCell) * cellSize + gridOrigin;
     float radiusScale = shellRadiusScales[shell];
     float clusterEnergy = shellClusterEnergies[shell];
     float baseWindSpeed = length(windVelocity);
     float minRadiusPixels = FAR_CORNER_DIAGONAL * FAR_SPRITE_REACH * FAR_LEAST_RADIUS_PIXELS;
     float maxFlutterRadius = (flutterRadius + max(0.0, cavitySwirl)) * SNOW_LARGEST_FLUTTER_RADIUS_SHARE;
-    float maxTurbDisp = shell == 0 && turbulenceStrength > 0.0
+    float maxTurbDisp = stream == 0 && shell == 0 && turbulenceStrength > 0.0
             ? min(FAR_TURBULENCE_MAX_DISP, FAR_TURBULENCE_DISP_SECONDS * turbulenceStrength) : 0.0;
     float maxFlakeRadiusBlocks = 0.5 * baseFlakeSize * 2.5 * SNOW_LARGEST_SIZE_SHARE * radiusScale;
     float maxApproxPadding = maxFlutterRadius + maxTurbDisp
@@ -241,7 +254,7 @@ void main() {
         if (!(countWeight > FAR_LEAST_ALPHA)) {
             break;
         }
-        uint flake = farFlakeHash(cellId, localIndex, shell);
+        uint flake = farFlakeHash(cellId, localIndex, shell, stream);
         vec3 posUnit = vec3(snowFlakeUnit(flake, SNOW_SALT_POSITION_X),
                 snowFlakeUnit(flake, SNOW_SALT_POSITION_Y),
                 snowFlakeUnit(flake, SNOW_SALT_POSITION_Z));
@@ -260,7 +273,7 @@ void main() {
 
         vec3 turbOffset = vec3(0.0);
         vec3 turbVel = vec3(0.0);
-        if (shell == 0 && turbulenceStrength > 0.0) {
+        if (stream == 0 && shell == 0 && turbulenceStrength > 0.0) {
             float turbFade = 1.0 - smoothstep(halfSide, 2.0 * halfSide, baseBoxDist);
             if (turbFade > 0.0) {
                 vec3 turbSample = textureLod(turbulenceField, turbEyeUv1 + baseOffset * invTurbPrimaryTile, 0.0).xyz;
@@ -288,12 +301,18 @@ void main() {
             brakeHeight = snowCavityBrakeHeight(cavity.x, cavity.y, columnHeight);
             cavityOpen = snowBrakeOpenFactorAt(approxWorldY, brakeHeight);
         }
+        float streamWeight = stream == 0
+                ? (hasCavityMap != 0 ? cavityOpen : 1.0)
+                : 1.0 - cavityOpen;
+        if (!(streamWeight > FAR_LEAST_ALPHA)) {
+            continue;
+        }
         float circleRadius = snowCavityCircleRadius(flutterRadius, cavityOpen, radiusShare);
         vec3 offset = approxOffset + snowFlutterOffset(phase, circleRadius);
 
         float boxDistance = max(abs(offset.x), max(abs(offset.y), abs(offset.z)));
         float shellWeight = farShellWeight(shell, boxDistance);
-        float baseWeight = countWeight * shellWeight;
+        float baseWeight = countWeight * shellWeight * streamWeight;
         if (!(baseWeight > FAR_LEAST_ALPHA)) {
             continue;
         }
@@ -307,12 +326,11 @@ void main() {
         float trueRadiusBlocks = 0.5 * baseFlakeSize * typeSizeShares[category] * snowFlakeSizeShare(flake)
                 * radiusScale;
         float ownFallSpeed = baseFallSpeed * typeFallShares[category] * snowFlakeFallShare(flake);
-        float windScale = snowCavityWindScale(cavityOpen);
-        vec2 localWind = windVelocity * windScale;
-        float localWindSpeed = length(localWind);
+        vec2 localWind = stream == 0 ? windVelocity : vec2(0.0);
+        float localWindSpeed = stream == 0 ? baseWindSpeed : 0.0;
         float approxHalfStreak = 0.5 * max(0.0, shutterSeconds)
                 * (localWindSpeed + ownFallSpeed + length(turbVel) + circleRadius * abs(angularRate)
-                        + baseWindSpeed * (1.0 - windScale));
+                        + (stream != 0 ? baseWindSpeed : 0.0));
         float maxQuadReachBlocks = 2.0 * FAR_CORNER_DIAGONAL * FAR_SPRITE_REACH * trueRadiusBlocks;
         if (isOutsideFrustum(clipCenter.x, clipCenter.y, clipCenter.w,
                 approxHalfStreak + maxQuadReachBlocks, minRadiusPixels)) {
@@ -345,13 +363,17 @@ void main() {
             }
         }
 
-        float velY = hasLeeMap != 0
-                ? snowLeeVerticalVelocityAt(worldY, leeHeight, columnHeight, smoothHeight, terrainSlope,
-                        ownFallSpeed, localWindSpeed, leeFallSpeed)
-                : -ownFallSpeed;
-        if (hasCavityMap != 0 && windScale < 1.0) {
-            velY += snowCavityDowndraftVelocity(baseWindSpeed, windScale);
-            velY += snowCavitySinkVelocity(offset, cameraBlock, cameraFraction, brakeHeight, windScale, windVelocity);
+        float velY;
+        if (stream == 0) {
+            velY = hasLeeMap != 0
+                    ? snowLeeVerticalVelocityAt(worldY, leeHeight, columnHeight, smoothHeight, terrainSlope,
+                            ownFallSpeed, localWindSpeed, leeFallSpeed)
+                    : -ownFallSpeed;
+        } else {
+            velY = -ownFallSpeed
+                    + snowCavityDowndraftVelocity(baseWindSpeed, SNOW_CAVITY_WIND_FLOOR)
+                    + snowCavitySinkVelocity(offset, cameraBlock, cameraFraction, brakeHeight,
+                            SNOW_CAVITY_WIND_FLOOR, windVelocity);
         }
         vec3 velocity = vec3(localWind.x, velY, localWind.y) + turbVel
                 + vec3(-sin(phase), 0.0, cos(phase)) * (circleRadius * angularRate);
@@ -376,7 +398,8 @@ void main() {
         float baseAlpha = clamp(energy * streakShare, 0.0, 1.0);
         float clusterAlpha = baseAlpha >= 1.0 ? 1.0
                 : (clusterEnergy > FAR_CLUSTER_SATURATION_THRESHOLD
-                        ? 1.0 - pow(1.0 - baseAlpha, clusterEnergy) : min(1.0, baseAlpha * clusterEnergy));
+                        ? max(baseAlpha, min(FAR_CLUSTER_ALPHA_CAP, 1.0 - pow(1.0 - baseAlpha, clusterEnergy)))
+                        : min(1.0, baseAlpha * clusterEnergy));
         if (!(weight * clusterAlpha > FAR_LEAST_ALPHA)) {
             continue;
         }
