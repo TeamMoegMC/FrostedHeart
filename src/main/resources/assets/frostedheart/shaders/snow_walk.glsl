@@ -412,6 +412,11 @@ float snowWalkNearCells(vec3 unit, float startDistance, float endDistance, int m
     bool fogDayOn = fogDayExtinction > 0.0;
     bool fogDayCoverageOn = fogDayOn && fogDayCoverageShare > 0.0;
     bool cavityOn = hasCavityMap != 0 && cavityFloor < 1.0;
+    float minSliceRelY = min(eyeFraction.y + startDistance * unit.y, eyeFraction.y + endDistance * unit.y);
+    bool aboveAllTerrain = minSliceRelY >= relativeHighestSurface + float(SNOW_WALK_FAR_CELL);
+    if (aboveAllTerrain) {
+        cavityOn = false;
+    }
     float blowingMaxRelY = relativeHighestSurface + SNOW_WALK_BLOWING_MAX_HEIGHT_MULTIPLES * blowingHeightScale;
     float structureCoverageClamped = clamp(structureCoverage, SNOW_WALK_MINIMUM_COVERAGE, 1.0);
     vec3 structureStep = vec3(dot(structureAlong, unit), dot(structureUp, unit), dot(structureAcross, unit));
@@ -430,7 +435,7 @@ float snowWalkNearCells(vec3 unit, float startDistance, float endDistance, int m
         cellsWalked = cellIndex + 1;
         float exit = min(min(nextBoundary.x, nextBoundary.y), min(nextBoundary.z, endDistance));
         float exitDepth = snowWalkTauAt(exit, 1.0, unit.y);
-        float share = snowWalkCellShare(cell);
+        float share = aboveAllTerrain ? 1.0 : snowWalkCellShare(cell);
         if (share > 0.0) {
             float fallingPart = max(0.0, exitDepth - enterDepth);
             float blowingPart = 0.0;
@@ -570,6 +575,11 @@ float snowWalkFarCells(vec3 unit, float startDistance, float endDistance, int ma
     bool fogDayOn = fogDayExtinction > 0.0;
     bool fogDayCoverageOn = fogDayOn && fogDayCoverageShare > 0.0;
     bool cavityOn = hasCavityMap != 0 && cavityFloor < 1.0;
+    float minSliceRelY = min(eyeFraction.y + startDistance * unit.y, eyeFraction.y + endDistance * unit.y);
+    bool aboveAllTerrain = minSliceRelY >= relativeHighestSurface + float(SNOW_WALK_FAR_CELL);
+    if (aboveAllTerrain) {
+        cavityOn = false;
+    }
     float blowingMaxRelY = relativeHighestSurface + SNOW_WALK_BLOWING_MAX_HEIGHT_MULTIPLES * blowingHeightScale;
     float structureCoverageClamped = clamp(structureCoverage, SNOW_WALK_MINIMUM_COVERAGE, 1.0);
     vec3 structureStep = vec3(dot(structureAlong, unit), dot(structureUp, unit), dot(structureAcross, unit));
@@ -590,7 +600,7 @@ float snowWalkFarCells(vec3 unit, float startDistance, float endDistance, int ma
         float exitDepth = snowWalkTauAt(exit, 1.0, unit.y);
         ivec3 columnCell = ivec3(floor((vec3(cell) + vec3(0.5)) * SNOW_WALK_FAR_CELL))
                 - (eyeBlock & ivec3(SNOW_WALK_FAR_CELL_MASK));
-        float share = snowWalkHeightShare(columnCell);
+        float share = aboveAllTerrain ? 1.0 : snowWalkHeightShare(columnCell);
         if (share > 0.0) {
             float fallingPart = max(0.0, exitDepth - enterDepth);
             float blowingPart = 0.0;
@@ -720,8 +730,14 @@ float snowWalkPiece(vec3 unit, float startDistance, float endDistance, int partM
     float farStart = max(startDistance, exitDistance);
     bool runsNear = (partMask & 1) != 0;
     bool runsFar = (partMask & 2) != 0;
+    float minPieceRelY = min(eyeFraction.y + nearStart * unit.y, eyeFraction.y + endDistance * unit.y);
+    bool openSkyUnstructured = minPieceRelY >= relativeHighestSurface + float(SNOW_WALK_FAR_CELL)
+            && !(hasNoLeavesHeights != 0 && blowingExtinction > 0.0 && blowingHeightScale > 0.0
+                    && minPieceRelY <= relativeHighestSurface + SNOW_WALK_BLOWING_MAX_HEIGHT_MULTIPLES * blowingHeightScale)
+            && !(fogDayExtinction > 0.0 && minPieceRelY < fogDayRelativeTopY)
+            && !(structureShare > 0.0 && structureRange > 0.0 && nearStart < structureRange);
     float depth;
-    if (!runsNear && !runsFar) {
+    if ((!runsNear && !runsFar) || openSkyUnstructured) {
         depth = max(0.0, snowWalkTauAt(endDistance, 1.0, unit.y) - snowWalkTauAt(nearStart, 1.0, unit.y))
                 + snowWalkFogDaySegmentDepth(unit.y, nearStart, endDistance);
     } else {

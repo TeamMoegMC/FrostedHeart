@@ -69,24 +69,28 @@ public final class SnowFarField {
     /**
      * Transform feedback capacity in packed uint cell-batch keys emitted by Pass 1 across wind and vertical streams.
      */
-    public static final int CELL_TF_CAPACITY = 32768;
+    public static final int CELL_TF_CAPACITY = 65536;
     /**
-     * Dimensions of farGenerateFramebuffer's 2D strip atlas: each row holds STRIPS_PER_ROW horizontal 32x1 batch
-     * strips so STRIP_ATLAS_STRIPS matches CELL_TF_CAPACITY exactly with 1-to-1 non-overlapping strip mapping.
+     * Dimensions of farGenerateFramebuffer's 2D batch-tile atlas: each surviving 32-flake cell batch rasterizes into
+     * an 8x4 tile (100% 2x2 pixel-quad utilization, zero wasted helper lanes), arranged TILES_PER_ROW across so
+     * STRIP_ATLAS_STRIPS matches CELL_TF_CAPACITY with 1-to-1 non-overlapping mapping.
      */
     public static final int STRIP_ATLAS_WIDTH = 1024;
-    public static final int STRIP_ATLAS_HEIGHT = 1024;
-    public static final int STRIPS_PER_ROW = STRIP_ATLAS_WIDTH / BATCH_SIZE;
-    public static final int STRIP_ATLAS_STRIPS = STRIPS_PER_ROW * STRIP_ATLAS_HEIGHT;
+    public static final int STRIP_ATLAS_HEIGHT = 2048;
+    public static final int BATCH_TILE_WIDTH = 8;
+    public static final int BATCH_TILE_HEIGHT = 4;
+    public static final int TILES_PER_ROW = STRIP_ATLAS_WIDTH / BATCH_TILE_WIDTH;
+    public static final int STRIP_ATLAS_STRIPS = TILES_PER_ROW * (STRIP_ATLAS_HEIGHT / BATCH_TILE_HEIGHT);
     /**
      * Bit packing constants for Pass 2B's 1-uint visible texel coordinate (y << TEXEL_Y_SHIFT) | x.
      */
     public static final int TEXEL_Y_SHIFT = 10;
     public static final int TEXEL_X_MASK = STRIP_ATLAS_WIDTH - 1;
+    public static final int TEXEL_Y_MASK = STRIP_ATLAS_HEIGHT - 1;
     /**
      * Transform feedback capacity in 1-uint visible far-flake texel entries emitted by Pass 2B.
      */
-    public static final int VISIBLE_TF_CAPACITY = 262144;
+    public static final int VISIBLE_TF_CAPACITY = 524288;
     /**
      * 16x16 and 64x64 Hi-Z depth tile pyramid constants shared by snow_depth_tiles.fsh, snow_far_cull.glsl,
      * snow_far_generate.glsl, snow_far_draw.glsl and snow_flakes_draw.glsl.
@@ -96,7 +100,7 @@ public final class SnowFarField {
     public static final int COARSE_DEPTH_TILE_SHIFT = 6;
     public static final int COARSE_DEPTH_TILE_SIZE = 1 << COARSE_DEPTH_TILE_SHIFT;
     public static final int DEPTH_TILE_MAX_COUNT = 8;
-    public static final int CULL_DEPTH_TILE_MAX_COUNT = 36;
+    public static final int CULL_DEPTH_TILE_MAX_COUNT = 128;
     public static final double DEPTH_CULL_MARGIN = 1.0e-5;
     /**
      * Drift stream constants packed into bit 31 of Pass 1's uint cell-batch key.
@@ -113,9 +117,9 @@ public final class SnowFarField {
      */
     public static final int CELL_COORD_BIAS = 128;
     /**
-     * Stride packing shapeIndex (0..47) above clusterEnergy (< 8) inside outStreakCluster.w.
+     * Stride packing shapeIndex (0..47) above dotAlpha (0..1) inside farDrawGeom0.w.
      */
-    public static final double DRAW_SHAPE_STRIDE = 8.0;
+    public static final double DRAW_SHAPE_STRIDE = 2.0;
     /**
      * Complementary crossfade share across inter-shell boundaries and the outer range cutoff.
      */
@@ -328,14 +332,43 @@ public final class SnowFarField {
     }
 
     /**
-     * Conservative padding in blocks around a cell for Pass 1 frustum and shell-annulus culling.
+     * Conservative flutter and cavity-swirl displacement bound in blocks around a far-field cell.
+     */
+    public static double cellFlutterPad(double flutterRadius, double cavitySwirl) {
+        return Math.max(0.0, flutterRadius + Math.max(0.0, cavitySwirl))
+                * SnowFlakes.LARGEST_FLUTTER_RADIUS_SHARE;
+    }
+
+    /**
+     * Conservative peak Shell 0 turbulence displacement bound in blocks for the given shell and drift stream, which is
+     * nonzero only for the wind-advected stream in Shell 0.
+     */
+    public static double cellTurbulenceMaxPad(int shell, int driftStream, double turbulenceStrength) {
+        if (shell != 0 || driftStream != DRIFT_STREAM_WIND || !(turbulenceStrength > 0.0)
+                || !Double.isFinite(turbulenceStrength)) {
+            return 0.0;
+        }
+        return TURBULENCE_PEAK_FACTOR * Math.min(TURBULENCE_MAX_DISP, TURBULENCE_DISP_SECONDS * turbulenceStrength);
+    }
+
+    /**
+     * Conservative padding in blocks around a cell whose closest unpadded point lies at Chebyshev distance
+     * minUnpaddedBoxDistance from the camera, exploiting monotonicity of shell0TurbulenceFade.
+     */
+    public static double cellPadAtDistance(int shell, int driftStream, double minUnpaddedBoxDistance, double halfSide,
+            double flutterRadius, double cavitySwirl, double turbulenceStrength) {
+        double flutterPad = cellFlutterPad(flutterRadius, cavitySwirl);
+        double turbMaxPad = cellTurbulenceMaxPad(shell, driftStream, turbulenceStrength);
+        double turbPad = turbMaxPad > 0.0 ? turbMaxPad * shell0TurbulenceFade(minUnpaddedBoxDistance, halfSide) : 0.0;
+        return Math.max(CELL_BASE_PAD, flutterPad + turbPad);
+    }
+
+    /**
+     * Worst-case conservative padding in blocks around a wind-stream cell at the near-to-far seam.
      */
     public static double cellPad(int shell, double flutterRadius, double cavitySwirl, double turbulenceStrength) {
-        double flutterPad = Math.max(0.0, flutterRadius + Math.max(0.0, cavitySwirl))
-                * SnowFlakes.LARGEST_FLUTTER_RADIUS_SHARE;
-        double turbPad = shell == 0 && turbulenceStrength > 0.0
-                ? TURBULENCE_PEAK_FACTOR * Math.min(TURBULENCE_MAX_DISP, TURBULENCE_DISP_SECONDS * turbulenceStrength)
-                : 0.0;
+        double flutterPad = cellFlutterPad(flutterRadius, cavitySwirl);
+        double turbPad = cellTurbulenceMaxPad(shell, DRIFT_STREAM_WIND, turbulenceStrength);
         return Math.max(CELL_BASE_PAD, flutterPad + turbPad);
     }
 
@@ -382,11 +415,11 @@ public final class SnowFarField {
     }
 
     /**
-     * Packs a strip-atlas texel coordinate (x in 0..1023, y in 0..1023) into one 32-bit unsigned int matching
+     * Packs a strip-atlas texel coordinate (x in 0..1023, y in 0..2047) into one 32-bit unsigned int matching
      * snow_far_compact.glsl and snow_far_draw.glsl.
      */
     public static int packVisibleTexel(int x, int y) {
-        return (x & TEXEL_X_MASK) | ((y & TEXEL_X_MASK) << TEXEL_Y_SHIFT);
+        return (x & TEXEL_X_MASK) | ((y & TEXEL_Y_MASK) << TEXEL_Y_SHIFT);
     }
 
     public static int unpackVisibleTexelX(int packed) {
@@ -394,7 +427,7 @@ public final class SnowFarField {
     }
 
     public static int unpackVisibleTexelY(int packed) {
-        return (packed >>> TEXEL_Y_SHIFT) & TEXEL_X_MASK;
+        return (packed >>> TEXEL_Y_SHIFT) & TEXEL_Y_MASK;
     }
 
     /**

@@ -1,7 +1,7 @@
 // FHShaders prepends the version line, the stage's define and snow_flakes.glsl.
-// Projects the compacted visible snowflakes and splats produced by snow_flake_update.fsh and snow_flakes_compact.glsl.
-// The vertex stage computes quad parameters once per visible item, the geometry stage expands each point into a quad,
-// and the fragment stage shades the dot or snowflake shape.
+// Projects the compacted visible snowflakes and splats produced by snow_flake_look.fsh and snow_flakes_compact.glsl,
+// reading pre-projected screen-space attributes once per flake in the vertex stage and expanding surviving quads in a
+// 4-vertex geometry shader.
 
 #ifdef VERTEX_SHADER
 in uint visibleEntry;
@@ -11,11 +11,7 @@ uniform sampler2D flakeDrawColor;
 uniform sampler2D flakeDrawStreak;
 uniform sampler2D splatState;
 uniform sampler2D splatDrawColor;
-uniform sampler2D depthTiles;
-uniform ivec2 depthTileSize;
-uniform int hasDepthTiles;
-uniform int clipAgainstTranslucent;
-// The view projection without the camera's translation, so a position it takes is the offset from the camera:
+// The view projection without the camera's translation, used for 3D face-aligned splats:
 uniform mat4 viewProjection;
 uniform vec2 screenSize;
 // The pixels that a block spans at a clip w of 1:
@@ -29,22 +25,28 @@ uniform float blowingGrainSize;
 // The half side in flake radii of each shape's tile, as SnowFlakes.shapeTileScale, all 0 while the shapes are not
 // ready:
 uniform float shapeTileScales[SNOW_SHAPE_COUNT];
+uniform int clipAgainstTranslucent;
 
-out vec4 vClipOrigin;
-out vec4 vClipStepX;
-out vec4 vClipStepY;
-out vec2 vSpriteHalfExtent;
-out vec4 vSpriteGeom;
-out vec4 vSpriteColor;
-out vec4 vSpriteShape;
-out vec4 vSpriteTileStreak;
+flat out int vVisible;
+flat out vec4 vCenter;
+flat out vec4 vStepX;
+flat out vec4 vStepY;
+flat out vec2 vHalfExtent;
+flat out float vHalfLength;
+flat out float vRadius;
+flat out vec4 vColor;
+flat out vec2 vAlong;
+flat out vec4 vShape;
+flat out vec3 vTile;
+flat out float vStreakShare;
 
-// The smallest clip w of a flake that is drawn, which is the near plane:
+// The smallest clip w of a splat that is drawn, which is the near plane:
 const float SNOW_NEAREST_W = 0.05;
 // The smallest drawn radius in pixels:
 const float SNOW_LEAST_RADIUS_PIXELS = 0.75;
 // How far the quad reaches past the streak, in drawn radii, which holds the whole soft edge of the sprite:
 const float SNOW_SPRITE_REACH = 1.5;
+const float SNOW_PROFILE_INNER = 0.5;
 const float SNOW_LEAST_ALPHA = 1.0 / 512.0;
 const float SNOW_PI = 3.14159265359;
 // The true radii in pixels over which a flake's shape replaces the round dot:
@@ -52,60 +54,29 @@ const float SNOW_SHAPE_START_PIXELS = 2.0;
 const float SNOW_SHAPE_FULL_PIXELS = 5.0;
 // The squash of a flake seen edge on:
 const float SNOW_FLATTEST = 0.45;
-// The side of a shape's tile in texels, as SnowFlakes.SHAPE_SIZE, how far the quad of a flake that shows its shape
-// reaches as a share of the tile's half side, as SnowFlakes.SHAPE_REACH, and the longest streak of a flake that shows
-// its full shape in flake radii, as SnowFlakes.LONGEST_SHAPE_STREAK:
+// The side of a shape's tile in texels, as SnowFlakes.SHAPE_SIZE, and how far the quad of a flake that shows its shape
+// reaches as a share of the tile's half side, as SnowFlakes.SHAPE_REACH:
 const float SNOW_SHAPE_SIZE = 64.0;
 const float SNOW_SHAPE_REACH = 1.1;
-const float SNOW_LONGEST_SHAPE_STREAK = 1.0;
 // How much wider a splat is than its flake and how far it sits off the face against depth fighting, in blocks:
 const float SNOW_SPLAT_SPREAD = 1.3;
 const float SNOW_SPLAT_LIFT = 0.01;
 const uint SNOW_SPLAT_FLAG = 0x80000000u;
 const uint SNOW_INDEX_MASK = 0x7FFFFFFFu;
-const int SNOW_DEPTH_TILE_SHIFT = 4;
-const int SNOW_DEPTH_TILE_MAX_COUNT = 8;
-const float SNOW_DEPTH_CULL_MARGIN = 1.0e-5;
 
 void hideFlake() {
-    vClipOrigin = vec4(2.0, 2.0, 2.0, 1.0);
-    vClipStepX = vec4(0.0);
-    vClipStepY = vec4(0.0);
-    vSpriteHalfExtent = vec2(0.0);
-    vSpriteGeom = vec4(1.0, 0.0, 0.0, 1.0);
-    vSpriteColor = vec4(0.0);
-    vSpriteShape = vec4(1.0, 0.0, 1.0, 0.0);
-    vSpriteTileStreak = vec4(0.0, 1.0, 0.0, 1.0);
-}
-
-bool culledByDepthTiles(vec2 minPixel, vec2 maxPixel, float minQuadDepth, float maxQuadDepth) {
-    if (hasDepthTiles == 0 || clipAgainstTranslucent == 0) {
-        return false;
-    }
-    if (maxPixel.x < 0.0 || minPixel.x > screenSize.x || maxPixel.y < 0.0 || minPixel.y > screenSize.y) {
-        return true;
-    }
-    ivec2 maxScreenPixel = max(ivec2(screenSize) - ivec2(1), ivec2(0));
-    ivec2 minPx = clamp(ivec2(floor(minPixel)), ivec2(0), maxScreenPixel);
-    ivec2 maxPx = clamp(ivec2(floor(maxPixel)), ivec2(0), maxScreenPixel);
-    ivec2 maxTile = max(depthTileSize - ivec2(1), ivec2(0));
-    ivec2 tMin = min(minPx >> SNOW_DEPTH_TILE_SHIFT, maxTile);
-    ivec2 tMax = min(maxPx >> SNOW_DEPTH_TILE_SHIFT, maxTile);
-    int tilesX = tMax.x - tMin.x + 1;
-    int tilesY = tMax.y - tMin.y + 1;
-    if (tilesX * tilesY > SNOW_DEPTH_TILE_MAX_COUNT) {
-        return false;
-    }
-    for (int ty = tMin.y; ty <= tMax.y; ty++) {
-        for (int tx = tMin.x; tx <= tMax.x; tx++) {
-            vec2 tile = texelFetch(depthTiles, ivec2(tx, ty), 0).rg;
-            if (!(minQuadDepth > tile.r + SNOW_DEPTH_CULL_MARGIN)
-                    && tile.g < 1.0 && maxQuadDepth > tile.g - SNOW_DEPTH_CULL_MARGIN) {
-                return false;
-            }
-        }
-    }
-    return true;
+    vVisible = 0;
+    vCenter = vec4(0.0);
+    vStepX = vec4(0.0);
+    vStepY = vec4(0.0);
+    vHalfExtent = vec2(0.0);
+    vHalfLength = 0.0;
+    vRadius = 1.0;
+    vColor = vec4(0.0);
+    vAlong = vec2(1.0, 0.0);
+    vShape = vec4(1.0, 0.0, 1.0, 0.0);
+    vTile = vec3(0.0, 1.0, 0.0);
+    vStreakShare = 1.0;
 }
 
 // The half side in flake radii of the tile of a shape layer, or 0 while it has none:
@@ -115,7 +86,8 @@ float snowTileScale(int shapeIndex) {
 
 // How much of the flake's shape shows instead of the round dot, by its true radius in pixels:
 float snowShapeWeight(float tileScale, float trueRadiusPixels) {
-    return tileScale > 0.0 ? smoothstep(SNOW_SHAPE_START_PIXELS, SNOW_SHAPE_FULL_PIXELS, trueRadiusPixels) : 0.0;
+    return (tileScale > 0.0 && trueRadiusPixels > SNOW_SHAPE_START_PIXELS)
+            ? smoothstep(SNOW_SHAPE_START_PIXELS, SNOW_SHAPE_FULL_PIXELS, trueRadiusPixels) : 0.0;
 }
 
 // The tile of a shape layer for spriteTile, with the mip level at which a texel spans about a pixel along the squashed
@@ -146,7 +118,12 @@ vec3 snowFaceNormal(int face) {
 void projectSplat(int index) {
     ivec2 texel = ivec2(index % SNOW_STATE_WIDTH, index / SNOW_STATE_WIDTH);
     vec4 look = texelFetch(splatDrawColor, texel, 0);
-    if (!(look.a > SNOW_LEAST_ALPHA)) {
+    if (clipAgainstTranslucent != 0 && look.a >= 0.0) {
+        hideFlake();
+        return;
+    }
+    float weight = abs(look.a);
+    if (!(weight > SNOW_LEAST_ALPHA)) {
         hideFlake();
         return;
     }
@@ -154,7 +131,8 @@ void projectSplat(int index) {
     vec4 splat = texelFetch(splatState, texel, 0);
     int face = int(floor(splat.w / SNOW_SPLAT_FACE_STRIDE));
     vec3 normal = snowFaceNormal(face);
-    vec3 center = splat.xyz - cameraFromSplatOrigin + normal * SNOW_SPLAT_LIFT;
+    vec3 offset = splat.xyz - cameraFromSplatOrigin;
+    vec3 center = offset + normal * SNOW_SPLAT_LIFT;
     vec4 clipCenter = viewProjection * vec4(center, 1.0);
     if (!(clipCenter.w > SNOW_NEAREST_W)) {
         hideFlake();
@@ -167,54 +145,38 @@ void projectSplat(int index) {
             : 0.5 * flakeSize * snowFlakeSizeShare(flake) * SNOW_SPLAT_SPREAD;
     float drawnRadius = max(trueRadius, SNOW_LEAST_RADIUS_PIXELS * clipCenter.w / pixelsPerBlock);
     float energy = (trueRadius / drawnRadius) * (trueRadius / drawnRadius);
+    float effectiveWeight = weight * energy;
+    if (!(effectiveWeight > SNOW_LEAST_ALPHA)) {
+        hideFlake();
+        return;
+    }
     float trueRadiusPixels = trueRadius * pixelsPerBlock / clipCenter.w;
     int shapeIndex = snowSplatShapeIndex(flake);
     float tileScale = snowTileScale(shapeIndex);
     float shapeWeight = snowShapeWeight(tileScale, trueRadiusPixels);
-    float reach = shapeWeight > 0.0 ? max(SNOW_SPRITE_REACH, SNOW_SHAPE_REACH * tileScale) : SNOW_SPRITE_REACH;
+    float dotReach = max(SNOW_PROFILE_INNER, SNOW_SPRITE_REACH - 0.98 * sqrt((SNOW_LEAST_ALPHA / effectiveWeight) / 3.0));
+    float reach = shapeWeight > 0.0 ? max(dotReach, SNOW_SHAPE_REACH * tileScale) : dotReach;
     vec3 tangent = abs(normal.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
     vec3 bitangent = cross(normal, tangent);
     float worldExtent = reach * drawnRadius;
-    vec4 stepX = viewProjection * vec4(tangent * worldExtent, 0.0);
-    vec4 stepY = viewProjection * vec4(bitangent * worldExtent, 0.0);
-    if (hasDepthTiles != 0 && clipAgainstTranslucent != 0) {
-        vec4 c0 = clipCenter - stepX - stepY;
-        vec4 c1 = clipCenter + stepX - stepY;
-        vec4 c2 = clipCenter - stepX + stepY;
-        vec4 c3 = clipCenter + stepX + stepY;
-        if (c0.w > SNOW_NEAREST_W && c1.w > SNOW_NEAREST_W && c2.w > SNOW_NEAREST_W && c3.w > SNOW_NEAREST_W) {
-            float d0 = 0.5 * (c0.z / c0.w) + 0.5;
-            float d1 = 0.5 * (c1.z / c1.w) + 0.5;
-            float d2 = 0.5 * (c2.z / c2.w) + 0.5;
-            float d3 = 0.5 * (c3.z / c3.w) + 0.5;
-            float minDepth = min(min(d0, d1), min(d2, d3));
-            float maxDepth = max(max(d0, d1), max(d2, d3));
-            if (maxDepth < 0.0 || minDepth > 1.0) {
-                hideFlake();
-                return;
-            }
-            vec2 p0 = (c0.xy / c0.w * 0.5 + 0.5) * screenSize;
-            vec2 p1 = (c1.xy / c1.w * 0.5 + 0.5) * screenSize;
-            vec2 p2 = (c2.xy / c2.w * 0.5 + 0.5) * screenSize;
-            vec2 p3 = (c3.xy / c3.w * 0.5 + 0.5) * screenSize;
-            vec2 minPixel = min(min(p0, p1), min(p2, p3)) - vec2(0.5);
-            vec2 maxPixel = max(max(p0, p1), max(p2, p3)) + vec2(0.5);
-            if (culledByDepthTiles(minPixel, maxPixel, minDepth, maxDepth)) {
-                hideFlake();
-                return;
-            }
-        }
+    vVisible = 1;
+    vCenter = clipCenter;
+    vStepX = viewProjection * vec4(tangent * worldExtent, 0.0);
+    vStepY = viewProjection * vec4(bitangent * worldExtent, 0.0);
+    vHalfExtent = vec2(reach, reach);
+    vHalfLength = 0.0;
+    vRadius = 1.0;
+    vColor = vec4(look.rgb, effectiveWeight);
+    vAlong = vec2(1.0, 0.0);
+    if (shapeWeight > 0.0) {
+        float turn = SNOW_TWO_PI * snowFlakeUnit(flake, SNOW_SALT_TURN);
+        vShape = vec4(cos(turn), sin(turn), 1.0, shapeWeight);
+        vTile = snowSpriteTile(shapeIndex, tileScale, max(trueRadiusPixels, SNOW_LEAST_RADIUS_PIXELS), 1.0);
+    } else {
+        vShape = vec4(1.0, 0.0, 1.0, 0.0);
+        vTile = vec3(0.0, 1.0, 0.0);
     }
-    vClipOrigin = clipCenter;
-    vClipStepX = stepX;
-    vClipStepY = stepY;
-    vSpriteHalfExtent = vec2(reach, reach);
-    vSpriteGeom = vec4(1.0, 0.0, 0.0, 1.0);
-    vSpriteColor = vec4(look.rgb, look.a * energy);
-    float turn = SNOW_TWO_PI * snowFlakeUnit(flake, SNOW_SALT_TURN);
-    vSpriteShape = vec4(cos(turn), sin(turn), 1.0, shapeWeight);
-    vSpriteTileStreak = vec4(snowSpriteTile(shapeIndex, tileScale, max(trueRadiusPixels, SNOW_LEAST_RADIUS_PIXELS),
-            1.0), 1.0);
+    vStreakShare = 1.0;
 }
 
 void main() {
@@ -225,75 +187,59 @@ void main() {
     }
     ivec2 texel = ivec2(index % SNOW_STATE_WIDTH, index / SNOW_STATE_WIDTH);
     vec4 look = texelFetch(flakeDrawColor, texel, 0);
-    if (!(look.a > SNOW_LEAST_ALPHA)) {
+    if (clipAgainstTranslucent != 0 && look.a >= 0.0) {
+        hideFlake();
+        return;
+    }
+    float effectiveWeight = abs(look.a);
+    if (!(effectiveWeight > SNOW_LEAST_ALPHA)) {
         hideFlake();
         return;
     }
     uint flake = uint(index);
     vec4 posPhase = texelFetch(flakeDrawPos, texel, 0);
     vec4 streakRadius = texelFetch(flakeDrawStreak, texel, 0);
-    vec3 center = posPhase.xyz;
+    vec2 middlePixel = posPhase.xy;
+    float ndcZ = posPhase.z;
     int shapeIndex = clamp(int(floor(posPhase.w / SNOW_DRAW_SHAPE_STRIDE)), 0, SNOW_SHAPE_COUNT - 1);
     float phase = posPhase.w - float(shapeIndex) * SNOW_DRAW_SHAPE_STRIDE;
-    vec3 halfStreak = streakRadius.xyz;
-    vec4 clipCenter = viewProjection * vec4(center, 1.0);
-    if (!(clipCenter.w > SNOW_NEAREST_W) || abs(clipCenter.z) > clipCenter.w) {
-        hideFlake();
-        return;
-    }
-    vec4 clipHalfStreak = viewProjection * vec4(halfStreak, 0.0);
-    vec4 clipStart = clipCenter - clipHalfStreak;
-    vec4 clipEnd = clipCenter + clipHalfStreak;
-    if (!(clipStart.w > SNOW_NEAREST_W) || !(clipEnd.w > SNOW_NEAREST_W)) {
-        clipStart = clipCenter;
-        clipEnd = clipCenter;
-    }
-    vec2 startPixel = (clipStart.xy / clipStart.w * 0.5 + 0.5) * screenSize;
-    vec2 endPixel = (clipEnd.xy / clipEnd.w * 0.5 + 0.5) * screenSize;
-    vec2 middlePixel = 0.5 * (startPixel + endPixel);
-    vec2 axis = endPixel - startPixel;
-    float streakLength = length(axis);
-    vec2 along = streakLength > 1.0e-4 ? axis / streakLength : vec2(1.0, 0.0);
+    vec2 along = streakRadius.xy;
     vec2 across = vec2(-along.y, along.x);
-    float trueRadius = streakRadius.w * pixelsPerBlock / clipCenter.w;
-    float drawnRadius = max(trueRadius, SNOW_LEAST_RADIUS_PIXELS);
-    float energy = (trueRadius / drawnRadius) * (trueRadius / drawnRadius);
+    float halfStreakLength = streakRadius.z;
+    float drawnRadius = streakRadius.w;
+
     float tileScale = snowTileScale(shapeIndex);
-    float shapeWeight = snowShapeWeight(tileScale, trueRadius);
-    streakLength = min(streakLength, mix(streakLength, SNOW_LONGEST_SHAPE_STREAK * trueRadius, shapeWeight));
-    float streakShare = SNOW_PI * drawnRadius / (2.0 * streakLength + SNOW_PI * drawnRadius);
-    float reach = (shapeWeight > 0.0 ? max(SNOW_SPRITE_REACH, SNOW_SHAPE_REACH * tileScale) : SNOW_SPRITE_REACH)
-            * drawnRadius;
-    float halfX = 0.5 * streakLength + reach;
+    float shapeWeight = snowShapeWeight(tileScale, drawnRadius);
+    float streakShare = SNOW_PI * drawnRadius / (4.0 * halfStreakLength + SNOW_PI * drawnRadius);
+    float peakDotAlpha = effectiveWeight * streakShare;
+    float dotReach = peakDotAlpha > SNOW_LEAST_ALPHA
+            ? max(SNOW_PROFILE_INNER, SNOW_SPRITE_REACH - 0.98 * sqrt((SNOW_LEAST_ALPHA / peakDotAlpha) / 3.0))
+            : SNOW_PROFILE_INNER;
+    float reach = (shapeWeight > 0.0 ? max(dotReach, SNOW_SHAPE_REACH * tileScale) : dotReach) * drawnRadius;
+    float halfX = halfStreakLength + reach;
     float halfY = reach;
-    if (hasDepthTiles != 0 && clipAgainstTranslucent != 0) {
-        float halfExtentX = abs(along.x) * halfX + abs(along.y) * halfY + 0.5;
-        float halfExtentY = abs(along.y) * halfX + abs(along.x) * halfY + 0.5;
-        float flakeDepth = 0.5 * (clipCenter.z / clipCenter.w) + 0.5;
-        if (culledByDepthTiles(middlePixel - vec2(halfExtentX, halfExtentY),
-                middlePixel + vec2(halfExtentX, halfExtentY), flakeDepth, flakeDepth)) {
-            hideFlake();
-            return;
-        }
-    }
-    vec2 pixelToClip = (2.0 * clipCenter.w) / screenSize;
-    vClipOrigin = vec4((middlePixel / screenSize * 2.0 - 1.0) * clipCenter.w, clipCenter.z, clipCenter.w);
-    vClipStepX = vec4(along * halfX * pixelToClip, 0.0, 0.0);
-    vClipStepY = vec4(across * halfY * pixelToClip, 0.0, 0.0);
-    vSpriteHalfExtent = vec2(halfX, halfY);
-    vSpriteGeom = vec4(along, 0.5 * streakLength, drawnRadius);
-    vSpriteColor = vec4(look.rgb, look.a * energy);
+    vec2 pixelToNdc = 2.0 / screenSize;
+    vVisible = 1;
+    vCenter = vec4(middlePixel * pixelToNdc - 1.0, ndcZ, 1.0);
+    vStepX = vec4(along * halfX * pixelToNdc, 0.0, 0.0);
+    vStepY = vec4(across * halfY * pixelToNdc, 0.0, 0.0);
+    vHalfExtent = vec2(halfX, halfY);
+    vHalfLength = halfStreakLength;
+    vRadius = drawnRadius;
+    vColor = vec4(look.rgb, effectiveWeight);
+    vAlong = along;
     if (shapeWeight > 0.0) {
         // The flake turns and tips once per flutter circle, so both stay smooth where the circle's angle wraps:
         float turn = phase + SNOW_TWO_PI * snowFlakeUnit(flake, SNOW_SALT_TURN);
         float tilt = 2.0 * phase + SNOW_TWO_PI * snowFlakeUnit(flake, SNOW_SALT_TILT);
         float squash = mix(SNOW_FLATTEST, 1.0, 0.5 + 0.5 * cos(tilt));
-        vSpriteShape = vec4(cos(turn), sin(turn), squash, shapeWeight);
-        vSpriteTileStreak = vec4(snowSpriteTile(shapeIndex, tileScale, drawnRadius, squash), streakShare);
+        vShape = vec4(cos(turn), sin(turn), squash, shapeWeight);
+        vTile = snowSpriteTile(shapeIndex, tileScale, drawnRadius, squash);
     } else {
-        vSpriteShape = vec4(1.0, 0.0, 1.0, 0.0);
-        vSpriteTileStreak = vec4(0.0, 1.0, 0.0, streakShare);
+        vShape = vec4(1.0, 0.0, 1.0, 0.0);
+        vTile = vec3(0.0, 1.0, 0.0);
     }
+    vStreakShare = streakShare;
 }
 #endif
 
@@ -301,14 +247,18 @@ void main() {
 layout(points) in;
 layout(triangle_strip, max_vertices = 4) out;
 
-in vec4 vClipOrigin[];
-in vec4 vClipStepX[];
-in vec4 vClipStepY[];
-in vec2 vSpriteHalfExtent[];
-in vec4 vSpriteGeom[];
-in vec4 vSpriteColor[];
-in vec4 vSpriteShape[];
-in vec4 vSpriteTileStreak[];
+flat in int vVisible[];
+flat in vec4 vCenter[];
+flat in vec4 vStepX[];
+flat in vec4 vStepY[];
+flat in vec2 vHalfExtent[];
+flat in float vHalfLength[];
+flat in float vRadius[];
+flat in vec4 vColor[];
+flat in vec2 vAlong[];
+flat in vec4 vShape[];
+flat in vec3 vTile[];
+flat in float vStreakShare[];
 
 out vec2 spritePosition;
 flat out float spriteHalfLength;
@@ -319,33 +269,27 @@ flat out vec4 spriteShape;
 flat out vec3 spriteTile;
 flat out float spriteStreakShare;
 
-const vec2 SNOW_CORNERS[4] = vec2[4](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(1.0, 1.0));
+void emitCorner(vec2 corner) {
+    gl_Position = vCenter[0] + corner.x * vStepX[0] + corner.y * vStepY[0];
+    spritePosition = corner * vHalfExtent[0];
+    spriteHalfLength = vHalfLength[0];
+    spriteRadius = vRadius[0];
+    spriteColor = vColor[0];
+    spriteAlong = vAlong[0];
+    spriteShape = vShape[0];
+    spriteTile = vTile[0];
+    spriteStreakShare = vStreakShare[0];
+    EmitVertex();
+}
 
 void main() {
-    vec4 color = vSpriteColor[0];
-    if (!(color.a > 0.0)) {
+    if (vVisible[0] == 0) {
         return;
     }
-    vec4 origin = vClipOrigin[0];
-    vec4 stepX = vClipStepX[0];
-    vec4 stepY = vClipStepY[0];
-    vec2 halfExtent = vSpriteHalfExtent[0];
-    vec4 geom = vSpriteGeom[0];
-    vec4 shape = vSpriteShape[0];
-    vec4 tileStreak = vSpriteTileStreak[0];
-    for (int cornerIndex = 0; cornerIndex < 4; cornerIndex++) {
-        vec2 corner = SNOW_CORNERS[cornerIndex];
-        gl_Position = origin + corner.x * stepX + corner.y * stepY;
-        spritePosition = corner * halfExtent;
-        spriteHalfLength = geom.z;
-        spriteRadius = geom.w;
-        spriteColor = color;
-        spriteAlong = geom.xy;
-        spriteShape = shape;
-        spriteTile = tileStreak.xyz;
-        spriteStreakShare = tileStreak.w;
-        EmitVertex();
-    }
+    emitCorner(vec2(-1.0, -1.0));
+    emitCorner(vec2(1.0, -1.0));
+    emitCorner(vec2(-1.0, 1.0));
+    emitCorner(vec2(1.0, 1.0));
     EndPrimitive();
 }
 #endif
@@ -393,8 +337,14 @@ void main() {
     // The offset from the nearest point of the streak, so a moving dot is smeared along its path:
     vec2 offset = vec2(spritePosition.x - clamp(spritePosition.x, -spriteHalfLength, spriteHalfLength),
             spritePosition.y);
-    float profile = spriteStreakShare * (1.0 - smoothstep(SNOW_PROFILE_INNER * spriteRadius,
-            SNOW_PROFILE_OUTER * spriteRadius, length(offset)));
+    float distSq = dot(offset, offset);
+    float outerRadius = SNOW_PROFILE_OUTER * spriteRadius;
+    float profile = 0.0;
+    if (distSq < outerRadius * outerRadius) {
+        profile = spriteStreakShare * (1.0 - smoothstep(SNOW_PROFILE_INNER * spriteRadius, outerRadius, sqrt(distSq)));
+    } else if (!(spriteShape.w > 0.0)) {
+        discard;
+    }
     if (spriteShape.w > 0.0) {
         // A moving shape is the mean of its copies spread evenly along the streak:
         float shape = 0.0;

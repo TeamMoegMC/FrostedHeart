@@ -1378,9 +1378,7 @@ public final class WeatherFogRenderer {
                     }
                     break;
                 case 18:
-                    if (SkySetting.SNOW_ENABLED.isOn()) {
-                        SnowfallRenderer.warmupDepthTilesProgram();
-                    }
+                    SnowfallRenderer.warmupDepthTilesProgram();
                     break;
                 default:
                     break;
@@ -1966,7 +1964,11 @@ public final class WeatherFogRenderer {
         if (!preparePieceAtlas()) {
             return false;
         }
+        int opaqueDepthTiles = debugMode == 0 ? SnowfallRenderer.updateOpaqueDepthTiles(mainTarget) : 0;
         int previousFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int previousActiveTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SCENE_DEPTH_UNIT);
+        int previousUnit0Texture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         viewportBuffer.clear();
         GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewportBuffer);
         int viewportX = viewportBuffer.get(0);
@@ -1974,14 +1976,22 @@ public final class WeatherFogRenderer {
         int viewportWidth = viewportBuffer.get(2);
         int viewportHeight = viewportBuffer.get(3);
         try {
+            if (opaqueDepthTiles != 0) {
+                RenderSystem.bindTexture(opaqueDepthTiles);
+            }
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, pieceAtlasFramebuffer);
             RenderSystem.viewport(0, 0, FogFroxelGrid.atlasWidth(frameColumnCount),
                     FogFroxelGrid.atlasDrawHeight(frameRowCount, frameSliceCount));
             injectPass.use();
             injectPass.setFrameUniforms(mainTarget);
             injectPass.setShareVolumeInUse(shareVolumeBound);
+            injectPass.setOpaqueDepthTiles(opaqueDepthTiles != 0, SnowfallRenderer.depthTileWidth(),
+                    SnowfallRenderer.depthTileHeight());
             SkyGlPass.drawFullScreenQuad();
         } finally {
+            RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SCENE_DEPTH_UNIT);
+            RenderSystem.bindTexture(previousUnit0Texture);
+            RenderSystem.activeTexture(previousActiveTexture);
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousFramebuffer);
             RenderSystem.viewport(viewportX, viewportY, viewportWidth, viewportHeight);
         }
@@ -3736,6 +3746,8 @@ public final class WeatherFogRenderer {
         private int divisorUniform;
         private int selfTestUniform;
         private int selfTestOffsetsUniform;
+        private int opaqueDepthTileSizeUniform;
+        private int hasOpaqueDepthTilesUniform;
 
         @Override
         protected Shader loadFragment() {
@@ -3744,6 +3756,7 @@ public final class WeatherFogRenderer {
 
         @Override
         protected void onLinked(ShaderProgram linked) {
+            GL20.glUniform1i(GL20.glGetUniformLocation(linked.programId, "opaqueDepthTiles"), SCENE_DEPTH_UNIT);
             GL20.glUniform1i(GL20.glGetUniformLocation(linked.programId, "snowField"), FIELD_UNIT);
             GL20.glUniform1i(GL20.glGetUniformLocation(linked.programId, "farHeights"), HEIGHT_UNIT);
             GL20.glUniform1i(GL20.glGetUniformLocation(linked.programId, "shareTable"), SHARE_TABLE_UNIT);
@@ -3755,6 +3768,8 @@ public final class WeatherFogRenderer {
             divisorUniform = GL20.glGetUniformLocation(linked.programId, "divisor");
             selfTestUniform = GL20.glGetUniformLocation(linked.programId, "selfTest");
             selfTestOffsetsUniform = GL20.glGetUniformLocation(linked.programId, "selfTestOffsets");
+            opaqueDepthTileSizeUniform = GL20.glGetUniformLocation(linked.programId, "opaqueDepthTileSize");
+            hasOpaqueDepthTilesUniform = GL20.glGetUniformLocation(linked.programId, "hasOpaqueDepthTiles");
         }
 
         @Override
@@ -3762,6 +3777,14 @@ public final class WeatherFogRenderer {
             setGridUniforms(columnCountUniform, rowCountUniform, sliceCountUniform, rangeDistanceUniform,
                     divisorUniform);
             GL20.glUniform1i(selfTestUniform, 0);
+            GL20.glUniform1i(hasOpaqueDepthTilesUniform, 0);
+        }
+
+        private void setOpaqueDepthTiles(boolean active, int tileWidth, int tileHeight) {
+            GL20.glUniform1i(hasOpaqueDepthTilesUniform, active ? 1 : 0);
+            if (active) {
+                GL20.glUniform2i(opaqueDepthTileSizeUniform, tileWidth, tileHeight);
+            }
         }
 
         /**
@@ -3773,6 +3796,7 @@ public final class WeatherFogRenderer {
          */
         private void setSelfTestUniforms(int sliceCount) {
             GL20.glUniform1i(selfTestUniform, 1);
+            GL20.glUniform1i(hasOpaqueDepthTilesUniform, 0);
             GL20.glUniform1i(partMaskUniform, 3);
             GL20.glUniform1i(columnCountUniform, SELF_TEST_RAY_COUNT);
             GL20.glUniform1i(rowCountUniform, 1);

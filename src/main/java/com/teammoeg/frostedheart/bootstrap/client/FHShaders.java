@@ -28,6 +28,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL32;
@@ -628,6 +629,9 @@ public class FHShaders extends Shaders {
         return SNOW_FLAKES_VERTEX;
     }
 
+    /**
+     * The geometry stage of the snowflake draw, expanding each surviving flake or splat point into a 4-vertex quad.
+     */
     public static int getSnowFlakesGeometry() {
         loadSnowFlakes();
         return SNOW_FLAKES_GEOMETRY;
@@ -655,10 +659,10 @@ public class FHShaders extends Shaders {
                 fragment = Shader.loadShader(Shader.ShaderType.FRAGMENT,
                         "#version 150\n#define FRAGMENT_SHADER\n" + source);
             } catch (RuntimeException exception) {
+                vertex.deleteShader();
                 if (geometry != 0) {
                     GL20.glDeleteShader(geometry);
                 }
-                vertex.deleteShader();
                 throw exception;
             }
             SNOW_FLAKES_VERTEX = vertex;
@@ -900,7 +904,9 @@ public class FHShaders extends Shaders {
         }
         if (SNOW_DEPTH_TILES == null) {
             String source = readShaderSource(FHMain.rl("shaders/snow_depth_tiles.fsh"));
-            SNOW_DEPTH_TILES = Shader.loadShader(Shader.ShaderType.FRAGMENT, "#version 150\n" + source);
+            String header = GL.getCapabilities().OpenGL40
+                    ? "#version 400\n#define USE_TEXTURE_GATHER\n" : "#version 150\n";
+            SNOW_DEPTH_TILES = Shader.loadShader(Shader.ShaderType.FRAGMENT, header + source);
         }
         return SNOW_DEPTH_TILES;
     }
@@ -921,7 +927,7 @@ public class FHShaders extends Shaders {
     }
 
     /**
-     * The geometry stage of far-field flake projection, snow_far_draw.glsl.
+     * The geometry stage of far-field flake projection, expanding surviving flakes into 4-vertex quads.
      */
     public static int getSnowFarDrawGeometry() {
         loadSnowFarDraw();
@@ -953,10 +959,10 @@ public class FHShaders extends Shaders {
                 fragment = Shader.loadShader(Shader.ShaderType.FRAGMENT,
                         "#version 150\n#define FRAGMENT_SHADER\n" + source);
             } catch (RuntimeException exception) {
+                vertex.deleteShader();
                 if (geometry != 0) {
                     GL20.glDeleteShader(geometry);
                 }
-                vertex.deleteShader();
                 throw exception;
             }
             SNOW_FAR_DRAW_VERTEX = vertex;

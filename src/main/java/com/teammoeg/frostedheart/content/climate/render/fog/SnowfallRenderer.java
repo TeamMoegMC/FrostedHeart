@@ -106,9 +106,11 @@ public final class SnowfallRenderer {
     private static final int FAR_DEPTH_TILES_UNIT = 4;
     private static final int DRAW_SPLAT_COLOR_UNIT = 4;
     /**
-     * The unit of the shape rows (2D) in motion, reused as 2D translucent depth in draw.
+     * The unit of the shape rows (2D) in motion, reused as 2D Hi-Z depth tiles in look and 2D translucent depth in
+     * draw.
      */
     private static final int SHAPE_ROWS_UNIT = 5;
+    private static final int LOOK_DEPTH_TILES_UNIT = 5;
     private static final int TRANSLUCENT_DEPTH_UNIT = 5;
     static final int LEE_MAP_UNIT = 6;
     /**
@@ -116,10 +118,6 @@ public final class SnowfallRenderer {
      */
     private static final int FLAKE_SHAPES_UNIT = 6;
     static final int NO_LEAVES_HEIGHT_UNIT = 7;
-    /**
-     * The unit of the 16x16 Hi-Z depth tiles (2D) in both far and near draw passes, distinct from FLAKE_SHAPES_UNIT.
-     */
-    private static final int DRAW_DEPTH_TILES_UNIT = 7;
     static final int SMOOTH_HEIGHT_UNIT = 8;
     static final int CAVITY_MAP_UNIT = 9;
     /**
@@ -127,7 +125,7 @@ public final class SnowfallRenderer {
      */
     private static final int LIGHTMAP_UNIT = 10;
     private static final int SNOW_FIELD_UNIT = 10;
-    private static final int DRAW_2D_TEXTURE_UNITS = 8;
+    private static final int DRAW_2D_TEXTURE_UNITS = 6;
     private static final int UPDATE_2D_TEXTURE_UNITS = 11;
     /**
      * The first of the units of the lamp light field's cascades in look, after the units above.
@@ -162,8 +160,8 @@ public final class SnowfallRenderer {
     private static int flakeDrawPosTexture;
     private static int flakeDrawStreakTexture;
     private static int splatDrawColorTexture;
-    private static int farDrawPosRadiusTexture;
-    private static int farDrawStreakClusterTexture;
+    private static int farDrawGeom0Texture;
+    private static int farDrawGeom1Texture;
     private static int farDrawColorWeightTexture;
     private static int depthTileQuarterTexture;
     private static int depthTileTexture;
@@ -188,6 +186,7 @@ public final class SnowfallRenderer {
     private static int depthTileCoarseHeight;
     private static boolean depthTilesReady;
     private static boolean depthTilesFailed;
+    private static long opaqueDepthTilesFrameNumber = -1L;
     private static final IntBuffer motionDrawBuffers = BufferUtils.createIntBuffer(MOTION_OUTPUT_COUNT);
     private static final IntBuffer lookDrawBuffers = BufferUtils.createIntBuffer(LOOK_OUTPUT_COUNT);
     private static final IntBuffer farGenerateDrawBuffers = BufferUtils.createIntBuffer(FAR_GENERATE_OUTPUT_COUNT);
@@ -217,9 +216,10 @@ public final class SnowfallRenderer {
     };
     private static final boolean[] farShellActive = new boolean[SnowFarField.SHELL_COUNT];
     private static final int[] farShellGridHalf = new int[SnowFarField.SHELL_COUNT];
+    private static final int[] farShellVerticalGridHalf = new int[SnowFarField.SHELL_COUNT];
     private static final double[] farShellInner = new double[SnowFarField.SHELL_COUNT];
     private static final double[] farShellOuter = new double[SnowFarField.SHELL_COUNT];
-    private static final double[] farShellCellPad = new double[SnowFarField.SHELL_COUNT];
+    private static final double[] farShellTurbMaxPad = new double[SnowFarField.SHELL_COUNT];
     private static final int[] farTempBaseCellId = new int[3];
     private static final float[] farTempGridOrigin = new float[3];
     private static final IntBuffer farBaseCellIdBuffer = BufferUtils.createIntBuffer(SnowFarField.SHELL_COUNT * 3);
@@ -371,6 +371,7 @@ public final class SnowfallRenderer {
             farVerticalDrift.reset();
             farHasVisible = false;
             depthTilesReady = false;
+            opaqueDepthTilesFrameNumber = -1L;
             lastFarActiveShells = 0;
             lastFarMaxRange = 0.0;
             SnowLeeMap.onLevelChanged(level);
@@ -410,6 +411,7 @@ public final class SnowfallRenderer {
             farVerticalDrift.reset();
             farHasVisible = false;
             depthTilesReady = false;
+            opaqueDepthTilesFrameNumber = -1L;
             lastFarActiveShells = 0;
             lastFarMaxRange = 0.0;
             SnowLeeMap.onLevelChanged(level);
@@ -573,15 +575,16 @@ public final class SnowfallRenderer {
                 double splatSeconds = SkySetting.SNOW_SPLAT_SECONDS.get();
                 updateTimer.begin();
                 try {
+                    boolean hasTranslucent = translucentDepthTexture != 0;
+                    updateDepthTiles(mainTarget, translucentDepthTexture);
                     update(level, mainTarget, law, cameraPosition, boxSide, baseFlakeSize, flakeSize, drawnCount,
                             blowingGrainStart, blowingDrawnCount, blowingGrainSize, blowingHeightScale, pixelsPerBlock,
                             farHeights, noLeavesTexture, hasHeights, leeActive, cavityActive, blowingGrainsActive,
-                            windDirection, flakeWindSpeed, baseFallSpeed, lampField);
+                            windDirection, flakeWindSpeed, baseFallSpeed, lampField, hasTranslucent);
                     compact(fallingInstances, blowingGrainStart, splatSeconds);
-                    updateDepthTiles(mainTarget, translucentDepthTexture);
                     updateFarField(level, mainTarget, law, cameraPosition, boxSide, baseFlakeSize, flakeSize,
                             drawnCount, extinction, pixelsPerBlock, farHeights, hasHeights, leeActive, cavityActive,
-                            windDirection, flakeWindSpeed, baseFallSpeed, flakeFallSpeed, lampField);
+                            windDirection, flakeWindSpeed, baseFallSpeed, flakeFallSpeed, lampField, hasTranslucent);
                     updatedFrameNumber = SkyFrame.frameNumber();
                 } finally {
                     updateTimer.end();
@@ -664,7 +667,7 @@ public final class SnowfallRenderer {
             double blowingDrawnCount, double blowingGrainSize, double blowingHeightScale, float pixelsPerBlock,
             @Nullable FarHeights farHeights, int noLeavesTexture, boolean hasHeights, boolean leeActive,
             boolean cavityActive, boolean blowingGrainsActive, double windDirection, double flakeWindSpeed,
-            double baseFallSpeed, @Nullable LampLightField lampField) {
+            double baseFallSpeed, @Nullable LampLightField lampField, boolean hasTranslucent) {
         double stepSeconds = WeatherFogRenderer.frameStepSeconds();
         int blockX = Mth.floor(camera.x);
         int blockY = Mth.floor(camera.y);
@@ -753,6 +756,8 @@ public final class SnowfallRenderer {
         SnowFlakes.frustumPlaneScales(viewProjection.m00(), viewProjection.m10(), viewProjection.m20(),
                 viewProjection.m01(), viewProjection.m11(), viewProjection.m21(), viewProjection.m03(),
                 viewProjection.m13(), viewProjection.m23(), frustumPlaneScales);
+        boolean useDepthTiles = depthTilesReady && depthTileSourceWidth == mainTarget.width
+                && depthTileSourceHeight == mainTarget.height;
         lookTimer.begin();
         try {
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, lookFramebuffer);
@@ -763,12 +768,14 @@ public final class SnowfallRenderer {
             bindTexture(SHARE_VOLUME_UNIT, shareVolume);
             bindTexture(SPLAT_UNIT, splatTextures[currentState]);
             bindTexture(LOOK_VELOCITY_UNIT, velocityTextures[currentState]);
+            bindTexture(LOOK_DEPTH_TILES_UNIT, useDepthTiles ? depthTileTexture : 0);
             bindLightmap(LIGHTMAP_UNIT, lampField != null);
             lookProgram.use();
             lookProgram.setDrawBuffers();
             lookProgram.setUniforms(mainTarget, boxSide, baseFlakeSize, splatFlakeSize, drawnCount, blowingGrainStart,
                     blowingDrawnCount, blowingGrainSize, blowingHeightScale, bindNoLeaves, pixelsPerBlock,
-                    shareVolume != 0, camera, blockX, blockY, blockZ, farHeights, leeActive, cavityActive);
+                    shareVolume != 0, camera, blockX, blockY, blockZ, farHeights, leeActive, cavityActive,
+                    useDepthTiles, hasTranslucent);
             lookProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
             SkyGlPass.drawFullScreenQuad();
         } finally {
@@ -823,16 +830,106 @@ public final class SnowfallRenderer {
     }
 
     /**
-     * Builds the two-step 16x16 Hi-Z depth tile texture (RG32F) for this frame: .r holds the conservative maximum
-     * opaque depth and .g holds the conservative minimum effective translucent depth (tDepth where tDepth < opaque,
-     * else 1.0). Runs once per frame before far-field generation and both draw passes. Allocates nothing.
+     * Builds the opaque-only 1/4, 1/16, and 1/64 Hi-Z depth tile textures ahead of weather fog injection so froxel
+     * slices strictly behind opaque geometry can early-out and SnowfallRenderer can reuse the opaque pyramid on the
+     * same frame. Saves and restores all GL bindings it touches. Allocates nothing.
+     * @return the 16x16 Hi-Z depth tile texture id, or 0 if unavailable
      */
-    private static void updateDepthTiles(RenderTarget mainTarget, int translucentDepthTexture) {
-        depthTilesReady = false;
+    static int updateOpaqueDepthTiles(RenderTarget mainTarget) {
         int mainDepthTexture = mainTarget.getDepthTextureId();
         if (depthTilesFailed || mainDepthTexture <= 0 || mainTarget.width <= 0 || mainTarget.height <= 0) {
+            return 0;
+        }
+        long frame = SkyFrame.frameNumber();
+        if (depthTilesReady && opaqueDepthTilesFrameNumber == frame && depthTileSourceWidth == mainTarget.width
+                && depthTileSourceHeight == mainTarget.height) {
+            return depthTileTexture;
+        }
+        if (!ensureDepthTileTargets(mainTarget.width, mainTarget.height)) {
+            return 0;
+        }
+        int previousFramebuffer = getInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int previousProgram = getInteger(GL20.GL_CURRENT_PROGRAM);
+        int previousActiveTexture = getInteger(GL13.GL_ACTIVE_TEXTURE);
+        RenderSystem.activeTexture(GL13.GL_TEXTURE0);
+        int previousTex0 = getInteger(GL11.GL_TEXTURE_BINDING_2D);
+        RenderSystem.activeTexture(GL13.GL_TEXTURE1);
+        int previousTex1 = getInteger(GL11.GL_TEXTURE_BINDING_2D);
+        viewportBuffer.clear();
+        GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewportBuffer);
+        int viewportX = viewportBuffer.get(0);
+        int viewportY = viewportBuffer.get(1);
+        int viewportWidth = viewportBuffer.get(2);
+        int viewportHeight = viewportBuffer.get(3);
+        try {
+            depthTilesProgram.use();
+            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, depthTileQuarterFramebuffer);
+            RenderSystem.viewport(0, 0, depthTileQuarterWidth, depthTileQuarterHeight);
+            bindTexture(0, mainDepthTexture);
+            bindTexture(1, 0);
+            depthTilesProgram.setUniforms(mainTarget.width, mainTarget.height, 0, false);
+            SkyGlPass.drawFullScreenQuad();
+
+            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, depthTileFramebuffer);
+            RenderSystem.viewport(0, 0, depthTileWidth, depthTileHeight);
+            bindTexture(0, depthTileQuarterTexture);
+            bindTexture(1, 0);
+            depthTilesProgram.setUniforms(depthTileQuarterWidth, depthTileQuarterHeight, 2, false);
+            SkyGlPass.drawFullScreenQuad();
+
+            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, depthTileCoarseFramebuffer);
+            RenderSystem.viewport(0, 0, depthTileCoarseWidth, depthTileCoarseHeight);
+            bindTexture(0, depthTileTexture);
+            bindTexture(1, 0);
+            depthTilesProgram.setUniforms(depthTileWidth, depthTileHeight, 2, false);
+            SkyGlPass.drawFullScreenQuad();
+
+            opaqueDepthTilesFrameNumber = frame;
+            depthTilesReady = true;
+            return depthTileTexture;
+        } catch (RuntimeException exception) {
+            depthTilesFailed = true;
+            depthTilesReady = false;
+            opaqueDepthTilesFrameNumber = -1L;
+            LOGGER.warn("The snowfall Hi-Z opaque depth tile pass failed; continuing without tile culling.", exception);
+            return 0;
+        } finally {
+            bindTexture(0, previousTex0);
+            bindTexture(1, previousTex1);
+            RenderSystem.activeTexture(previousActiveTexture);
+            GL20.glUseProgram(previousProgram);
+            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousFramebuffer);
+            RenderSystem.viewport(viewportX, viewportY, viewportWidth, viewportHeight);
+        }
+    }
+
+    static int depthTileWidth() {
+        return depthTileWidth;
+    }
+
+    static int depthTileHeight() {
+        return depthTileHeight;
+    }
+
+    /**
+     * Builds the three-step Hi-Z depth tile pyramid (RG32F) for this frame: .r holds the conservative maximum opaque
+     * depth and .g holds the conservative minimum effective translucent depth (tDepth where tDepth < opaque, else 1.0).
+     * Reuses the opaque-only pyramid already built for weather fog injection on the same frame when no translucent
+     * depth is present, and skips rebuilding the 1/64 coarse opaque level when already current. Allocates nothing.
+     */
+    private static void updateDepthTiles(RenderTarget mainTarget, int translucentDepthTexture) {
+        int mainDepthTexture = mainTarget.getDepthTextureId();
+        if (depthTilesFailed || mainDepthTexture <= 0 || mainTarget.width <= 0 || mainTarget.height <= 0) {
+            depthTilesReady = false;
             return;
         }
+        long frame = SkyFrame.frameNumber();
+        boolean opaqueCurrent = depthTilesReady && opaqueDepthTilesFrameNumber == frame
+                && depthTileSourceWidth == mainTarget.width && depthTileSourceHeight == mainTarget.height;
+        if (translucentDepthTexture == 0 && opaqueCurrent) {
+            return;
+        }
+        depthTilesReady = false;
         if (!ensureDepthTileTargets(mainTarget.width, mainTarget.height)) {
             return;
         }
@@ -850,15 +947,19 @@ public final class SnowfallRenderer {
             RenderSystem.viewport(0, 0, depthTileWidth, depthTileHeight);
             bindTexture(0, depthTileQuarterTexture);
             bindTexture(1, 0);
-            depthTilesProgram.setUniforms(depthTileQuarterWidth, depthTileQuarterHeight, 1, false);
+            depthTilesProgram.setUniforms(depthTileQuarterWidth, depthTileQuarterHeight,
+                    translucentDepthTexture != 0 ? 1 : 2, false);
             SkyGlPass.drawFullScreenQuad();
 
-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, depthTileCoarseFramebuffer);
-            RenderSystem.viewport(0, 0, depthTileCoarseWidth, depthTileCoarseHeight);
-            bindTexture(0, depthTileTexture);
-            bindTexture(1, 0);
-            depthTilesProgram.setUniforms(depthTileWidth, depthTileHeight, 1, false);
-            SkyGlPass.drawFullScreenQuad();
+            if (!opaqueCurrent) {
+                GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, depthTileCoarseFramebuffer);
+                RenderSystem.viewport(0, 0, depthTileCoarseWidth, depthTileCoarseHeight);
+                bindTexture(0, depthTileTexture);
+                bindTexture(1, 0);
+                depthTilesProgram.setUniforms(depthTileWidth, depthTileHeight, 2, false);
+                SkyGlPass.drawFullScreenQuad();
+                opaqueDepthTilesFrameNumber = frame;
+            }
 
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, mainTarget.frameBufferId);
             depthTilesReady = true;
@@ -1021,7 +1122,7 @@ public final class SnowfallRenderer {
             double boxSide, double baseFlakeSize, double flakeSize, double drawnCount, double extinction,
             float pixelsPerBlock, @Nullable FarHeights farHeights, boolean hasNoLeavesHeights, boolean leeActive,
             boolean cavityActive, double windDirection, double flakeWindSpeed, double baseFallSpeed,
-            double flakeFallSpeed, @Nullable LampLightField lampField) {
+            double flakeFallSpeed, @Nullable LampLightField lampField, boolean hasTranslucent) {
         farHasVisible = false;
         lastFarActiveShells = 0;
         lastFarMaxRange = 0.0;
@@ -1058,6 +1159,8 @@ public final class SnowfallRenderer {
         }
 
         int activeShellCount = 0;
+        double cellFlutterPad = SnowFarField.cellFlutterPad(flutterRadius, cavitySwirl);
+        double verticalOuterPad = Math.max(SnowFarField.CELL_BASE_PAD, cellFlutterPad);
         farBaseCellIdBuffer.clear();
         farGridOriginBuffer.clear();
         farVerticalBaseCellIdBuffer.clear();
@@ -1069,9 +1172,15 @@ public final class SnowfallRenderer {
             farShellActive[shell] = active;
             farShellInner[shell] = SnowFarField.shellInnerBound(shell, halfSide, edgeFade);
             farShellOuter[shell] = SnowFarField.shellOuterBound(shell, halfSide, maxRange);
-            farShellCellPad[shell] = SnowFarField.cellPad(shell, flutterRadius, cavitySwirl, turbulenceStrength);
+            farShellTurbMaxPad[shell] = SnowFarField.cellTurbulenceMaxPad(shell, SnowFarField.DRIFT_STREAM_WIND,
+                    turbulenceStrength);
+            double windOuterPad = SnowFarField.cellPadAtDistance(shell, SnowFarField.DRIFT_STREAM_WIND,
+                    farShellOuter[shell], halfSide, flutterRadius, cavitySwirl, turbulenceStrength);
             farShellGridHalf[shell] = active
-                    ? SnowFarField.gridHalf(farShellOuter[shell], lod.cellSize, farShellCellPad[shell])
+                    ? SnowFarField.gridHalf(farShellOuter[shell], lod.cellSize, windOuterPad)
+                    : 0;
+            farShellVerticalGridHalf[shell] = active
+                    ? SnowFarField.gridHalf(farShellOuter[shell], lod.cellSize, verticalOuterPad)
                     : 0;
             farDrift.gridFrame(lod.cellSize, camera.x, camera.y, camera.z, farTempBaseCellId, farTempGridOrigin);
             int offset = shell * 3;
@@ -1126,13 +1235,15 @@ public final class SnowfallRenderer {
 
         farUpdateTimer.begin();
         try {
-            // Pass 1: cull grid cells of each active shell into farCellTransformFeedback (wind + vertical cavity):
+            // Pass 1: cull grid cells of each active shell into farCellTransformFeedback (near shells first, wind +
+            // vertical cavity per shell):
             bindTexture(FAR_DEPTH_TILES_UNIT, useDepthTiles ? depthTileCoarseTexture : 0);
             GL11.glEnable(GL30.GL_RASTERIZER_DISCARD);
             try {
                 farCullProgram.use();
-                farCullProgram.setFrameUniforms(mainTarget, maxHalfStreak, maxQuadReach, camera, blockX, blockY,
-                        blockZ, level.getMinBuildHeight(), cavityActive, farHeights, useDepthTiles);
+                farCullProgram.setFrameUniforms(mainTarget, halfSide, cellFlutterPad, maxHalfStreak, maxQuadReach,
+                        camera, blockX, blockY, blockZ, level.getMinBuildHeight(), cavityActive, farHeights,
+                        useDepthTiles);
                 GL30.glBindVertexArray(emptyVertexArray);
                 GL40.glBindTransformFeedback(GL40.GL_TRANSFORM_FEEDBACK, farCellTransformFeedback);
                 GL30.glBeginTransformFeedback(GL11.GL_POINTS);
@@ -1141,33 +1252,27 @@ public final class SnowfallRenderer {
                         if (!farShellActive[shell]) {
                             continue;
                         }
-                        int gridHalf = farShellGridHalf[shell];
-                        int span = 2 * gridHalf + 1;
-                        int cellCount = span * span * span;
                         int originOffset = shell * 3;
+                        int windGridHalf = farShellGridHalf[shell];
+                        int windSpan = 2 * windGridHalf + 1;
+                        int windCellCount = windSpan * windSpan * windSpan;
                         farCullProgram.setShellUniforms(shell, SnowFarField.DRIFT_STREAM_WIND,
-                                farShellLods[shell].cellSize, gridHalf, farShellLods[shell].batchCount,
+                                farShellLods[shell].cellSize, windGridHalf, farShellLods[shell].batchCount,
                                 farGridOriginBuffer.get(originOffset), farGridOriginBuffer.get(originOffset + 1),
                                 farGridOriginBuffer.get(originOffset + 2), farShellInner[shell], farShellOuter[shell],
-                                farShellCellPad[shell]);
-                        GL11.glDrawArrays(GL11.GL_POINTS, 0, cellCount);
-                    }
-                    if (cavityActive) {
-                        for (int shell = 0; shell < SnowFarField.SHELL_COUNT; shell++) {
-                            if (!farShellActive[shell]) {
-                                continue;
-                            }
-                            int gridHalf = farShellGridHalf[shell];
-                            int span = 2 * gridHalf + 1;
-                            int cellCount = span * span * span;
-                            int originOffset = shell * 3;
+                                farShellTurbMaxPad[shell]);
+                        GL11.glDrawArrays(GL11.GL_POINTS, 0, windCellCount);
+                        if (cavityActive) {
+                            int vertGridHalf = farShellVerticalGridHalf[shell];
+                            int vertSpan = 2 * vertGridHalf + 1;
+                            int vertCellCount = vertSpan * vertSpan * vertSpan;
                             farCullProgram.setShellUniforms(shell, SnowFarField.DRIFT_STREAM_VERTICAL,
-                                    farShellLods[shell].cellSize, gridHalf, farShellLods[shell].batchCount,
+                                    farShellLods[shell].cellSize, vertGridHalf, farShellLods[shell].batchCount,
                                     farVerticalGridOriginBuffer.get(originOffset),
                                     farVerticalGridOriginBuffer.get(originOffset + 1),
                                     farVerticalGridOriginBuffer.get(originOffset + 2), farShellInner[shell],
-                                    farShellOuter[shell], farShellCellPad[shell]);
-                            GL11.glDrawArrays(GL11.GL_POINTS, 0, cellCount);
+                                    farShellOuter[shell], 0.0);
+                            GL11.glDrawArrays(GL11.GL_POINTS, 0, vertCellCount);
                         }
                     }
                 } finally {
@@ -1177,7 +1282,7 @@ public final class SnowfallRenderer {
                 GL11.glDisable(GL30.GL_RASTERIZER_DISCARD);
             }
 
-            // Pass 2A: rasterize each surviving cell batch into a 32x1 fragment strip across farGenerateFramebuffer:
+            // Pass 2A: rasterize each surviving cell batch into an 8x4 fragment tile across farGenerateFramebuffer:
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, farGenerateFramebuffer);
             RenderSystem.viewport(0, 0, SnowFarField.STRIP_ATLAS_WIDTH, SnowFarField.STRIP_ATLAS_HEIGHT);
             bindTexture(FAR_HEIGHTS_UNIT, hasFarHeights ? farHeightsTexture : 0);
@@ -1193,12 +1298,12 @@ public final class SnowfallRenderer {
                     farDrift.flutterTime(), windVelX, windVelZ, baseFallSpeed, baseFlakeSize, shutterSeconds,
                     pixelsPerBlock, camera, blockX, blockY, blockZ, turbulenceStrength, turbulenceScale,
                     turbEyeUv1, snowField, hasSnowField, farHeights, hasFarHeights, hasNoLeavesHeights, leeActive,
-                    cavityActive, flakeWindSpeed, useDepthTiles);
+                    cavityActive, flakeWindSpeed, useDepthTiles, hasTranslucent);
             farGenerateProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
             GL30.glBindVertexArray(farCellVertexArray);
             GL40.glDrawTransformFeedback(GL11.GL_POINTS, farCellTransformFeedback);
 
-            // Pass 2B: unbind farGenerateFramebuffer and compact surviving strip texels into 1-uint visible entries:
+            // Pass 2B: unbind farGenerateFramebuffer and compact surviving 8x4 tile texels into 1-uint entries:
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, mainTarget.frameBufferId);
             bindTexture(DRAW_FLAKE_COLOR_UNIT, farDrawColorWeightTexture);
             farCompactProgram.use();
@@ -1236,21 +1341,19 @@ public final class SnowfallRenderer {
         RenderSystem.enableBlend();
         RenderSystem.blendEquation(GL14.GL_FUNC_ADD);
         RenderSystem.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ZERO, GL11.GL_ONE);
-        boolean useDepthTiles = depthTilesReady && depthTileSourceWidth == mainTarget.width
-                && depthTileSourceHeight == mainTarget.height;
+        boolean behindPass = translucentDepthTexture != 0;
         bindTexture(TRANSLUCENT_DEPTH_UNIT, translucentDepthTexture);
-        bindTexture(DRAW_DEPTH_TILES_UNIT, useDepthTiles ? depthTileTexture : 0);
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + FLAKE_SHAPES_UNIT);
         GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, FlakeShapeTexture.texture());
         if (farHasVisible && SkySetting.SNOW_FAR_FIELD.isOn()) {
             activeFarDrawTimer.begin();
             try {
-                bindTexture(DRAW_FLAKE_POS_UNIT, farDrawPosRadiusTexture);
-                bindTexture(DRAW_FLAKE_COLOR_UNIT, farDrawStreakClusterTexture);
+                bindTexture(DRAW_FLAKE_POS_UNIT, farDrawGeom0Texture);
+                bindTexture(DRAW_FLAKE_COLOR_UNIT, farDrawGeom1Texture);
                 bindTexture(DRAW_FLAKE_STREAK_UNIT, farDrawColorWeightTexture);
                 farDrawProgram.use();
-                farDrawProgram.setUniforms(mainTarget, pixelsPerBlock, useDepthTiles);
-                farDrawProgram.setClipAgainstTranslucent(translucentDepthTexture != 0);
+                farDrawProgram.setUniforms(mainTarget);
+                farDrawProgram.setClipAgainstTranslucent(behindPass);
                 GL30.glBindVertexArray(farVisibleVertexArray);
                 GL40.glDrawTransformFeedback(GL11.GL_POINTS, farVisibleTransformFeedback);
             } finally {
@@ -1263,9 +1366,8 @@ public final class SnowfallRenderer {
         bindTexture(SPLAT_UNIT, splatTextures[currentState]);
         bindTexture(DRAW_SPLAT_COLOR_UNIT, splatDrawColorTexture);
         drawProgram.use();
-        drawProgram.setUniforms(mainTarget, camera, flakeSize, blowingGrainStart, blowingGrainSize, pixelsPerBlock,
-                useDepthTiles);
-        drawProgram.setClipAgainstTranslucent(translucentDepthTexture != 0);
+        drawProgram.setUniforms(mainTarget, camera, flakeSize, blowingGrainStart, blowingGrainSize, pixelsPerBlock);
+        drawProgram.setClipAgainstTranslucent(behindPass);
         GL30.glBindVertexArray(visibleVertexArray);
         GL40.glDrawTransformFeedback(GL11.GL_POINTS, visibleTransformFeedback);
     }
@@ -1314,7 +1416,7 @@ public final class SnowfallRenderer {
         // 0..1 state (RGBA32F), 2..3 splat (RGBA32F), 4..5 velocity (RGBA16F),
         // 6 flakeDrawColor (RGBA16F), 7 flakeDrawPos (RGBA32F), 8 flakeDrawStreak (RGBA16F), 9 splatDrawColor (RGBA16F):
         int[] textures = new int[10];
-        // 0 farDrawPosRadius (RGBA32F), 1 farDrawStreakCluster (RGBA32F), 2 farDrawColorWeight (RGBA16F):
+        // 0 farDrawGeom0 (RGBA32F), 1 farDrawGeom1 (RGBA16F), 2 farDrawColorWeight (RGBA16F):
         int[] farDrawTextures = new int[FAR_GENERATE_OUTPUT_COUNT];
         int[] createdMotionFramebuffers = new int[2];
         int createdLookFramebuffer = 0;
@@ -1384,7 +1486,7 @@ public final class SnowfallRenderer {
                         + lookStatus);
             }
             for (int attachment = 0; attachment < FAR_GENERATE_OUTPUT_COUNT; attachment++) {
-                boolean fullPrecision = attachment < 2;
+                boolean fullPrecision = attachment == 0;
                 farDrawTextures[attachment] = GL11.glGenTextures();
                 GL11.glBindTexture(GL11.GL_TEXTURE_2D, farDrawTextures[attachment]);
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
@@ -1408,6 +1510,8 @@ public final class SnowfallRenderer {
                 throw new IllegalStateException("The far-field snowflake generate framebuffer is incomplete with status "
                         + farGenStatus);
             }
+            createdEmptyVao = GL30.glGenVertexArrays();
+
             createdVisibleBuffer = GL15.glGenBuffers();
             GL15.glBindBuffer(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, createdVisibleBuffer);
             GL15.glBufferData(GL30.GL_TRANSFORM_FEEDBACK_BUFFER,
@@ -1415,7 +1519,6 @@ public final class SnowfallRenderer {
             createdTransformFeedback = GL40.glGenTransformFeedbacks();
             GL40.glBindTransformFeedback(GL40.GL_TRANSFORM_FEEDBACK, createdTransformFeedback);
             GL30.glBindBufferBase(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, 0, createdVisibleBuffer);
-            createdEmptyVao = GL30.glGenVertexArrays();
             createdVisibleVao = GL30.glGenVertexArrays();
             GL30.glBindVertexArray(createdVisibleVao);
             GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, createdVisibleBuffer);
@@ -1449,13 +1552,19 @@ public final class SnowfallRenderer {
             GL30.glVertexAttribIPointer(0, 1, GL11.GL_UNSIGNED_INT, Integer.BYTES, 0L);
         } catch (RuntimeException exception) {
             for (int texture = 0; texture < textures.length; texture++) {
-                GL11.glDeleteTextures(textures[texture]);
+                if (textures[texture] != 0) {
+                    GL11.glDeleteTextures(textures[texture]);
+                }
             }
             for (int attachment = 0; attachment < farDrawTextures.length; attachment++) {
-                GL11.glDeleteTextures(farDrawTextures[attachment]);
+                if (farDrawTextures[attachment] != 0) {
+                    GL11.glDeleteTextures(farDrawTextures[attachment]);
+                }
             }
             for (int state = 0; state < 2; state++) {
-                GL30.glDeleteFramebuffers(createdMotionFramebuffers[state]);
+                if (createdMotionFramebuffers[state] != 0) {
+                    GL30.glDeleteFramebuffers(createdMotionFramebuffers[state]);
+                }
             }
             if (createdLookFramebuffer != 0) {
                 GL30.glDeleteFramebuffers(createdLookFramebuffer);
@@ -1516,8 +1625,8 @@ public final class SnowfallRenderer {
         flakeDrawPosTexture = textures[7];
         flakeDrawStreakTexture = textures[8];
         splatDrawColorTexture = textures[9];
-        farDrawPosRadiusTexture = farDrawTextures[0];
-        farDrawStreakClusterTexture = farDrawTextures[1];
+        farDrawGeom0Texture = farDrawTextures[0];
+        farDrawGeom1Texture = farDrawTextures[1];
         farDrawColorWeightTexture = farDrawTextures[2];
         motionFramebuffers[0] = createdMotionFramebuffers[0];
         motionFramebuffers[1] = createdMotionFramebuffers[1];
@@ -1541,6 +1650,7 @@ public final class SnowfallRenderer {
     public static void clearFailure() {
         failed = false;
         depthTilesFailed = false;
+        opaqueDepthTilesFrameNumber = -1L;
         SnowLeeMap.clearFailure();
     }
 
@@ -1885,6 +1995,10 @@ public final class SnowfallRenderer {
         private int pixelsPerBlockUniform;
         private int frustumPlaneScalesUniform;
         private int maxShapeReachUniform;
+        private int shapeTileScalesUniform;
+        private int depthTileSizeUniform;
+        private int hasDepthTilesUniform;
+        private int hasTranslucentDepthUniform;
         private int drawnCountUniform;
         private int blowingGrainStartUniform;
         private int blowingDrawnCountUniform;
@@ -1945,6 +2059,7 @@ public final class SnowfallRenderer {
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "shareVolume"), SHARE_VOLUME_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "splatState"), SPLAT_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "flakeVelocity"), LOOK_VELOCITY_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "depthTiles"), LOOK_DEPTH_TILES_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "leeMap"), LEE_MAP_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "noLeavesHeights"), NO_LEAVES_HEIGHT_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "smoothHeights"), SMOOTH_HEIGHT_UNIT);
@@ -1972,6 +2087,10 @@ public final class SnowfallRenderer {
                 pixelsPerBlockUniform = GL20.glGetUniformLocation(programId, "pixelsPerBlock");
                 frustumPlaneScalesUniform = GL20.glGetUniformLocation(programId, "frustumPlaneScales");
                 maxShapeReachUniform = GL20.glGetUniformLocation(programId, "maxShapeReach");
+                shapeTileScalesUniform = GL20.glGetUniformLocation(programId, "shapeTileScales");
+                depthTileSizeUniform = GL20.glGetUniformLocation(programId, "depthTileSize");
+                hasDepthTilesUniform = GL20.glGetUniformLocation(programId, "hasDepthTiles");
+                hasTranslucentDepthUniform = GL20.glGetUniformLocation(programId, "hasTranslucentDepth");
                 drawnCountUniform = GL20.glGetUniformLocation(programId, "drawnCount");
                 blowingGrainStartUniform = GL20.glGetUniformLocation(programId, "blowingGrainStart");
                 blowingDrawnCountUniform = GL20.glGetUniformLocation(programId, "blowingDrawnCount");
@@ -2020,7 +2139,7 @@ public final class SnowfallRenderer {
                 double drawnCount, int blowingGrainStart, double blowingDrawnCount, double blowingGrainSize,
                 double blowingHeightScale, boolean hasNoLeavesHeights, float pixelsPerBlock, boolean hasShareVolume,
                 Vec3 camera, int blockX, int blockY, int blockZ, @Nullable FarHeights farHeights, boolean leeActive,
-                boolean cavityActive) {
+                boolean cavityActive, boolean useDepthTiles, boolean hasTranslucentDepth) {
             GL20.glUniform1f(boxSideUniform, (float) boxSide);
             GL20.glUniform1f(boxFadeWidthUniform, (float) SnowFlakes.boxFadeWidth(boxSide, BOX_FADE_WIDTH));
             GL20.glUniform1f(flutterRadiusUniform, (float) SkySetting.SNOW_FLUTTER.get());
@@ -2039,6 +2158,10 @@ public final class SnowfallRenderer {
             GL20.glUniform4f(frustumPlaneScalesUniform, frustumPlaneScales[0], frustumPlaneScales[1],
                     frustumPlaneScales[2], frustumPlaneScales[3]);
             GL20.glUniform1f(maxShapeReachUniform, FlakeShapeTexture.maxTileScale());
+            GL20.glUniform1fv(shapeTileScalesUniform, FlakeShapeTexture.tileScales());
+            GL20.glUniform2i(depthTileSizeUniform, depthTileWidth, depthTileHeight);
+            GL20.glUniform1i(hasDepthTilesUniform, useDepthTiles ? 1 : 0);
+            GL20.glUniform1i(hasTranslucentDepthUniform, hasTranslucentDepth ? 1 : 0);
             GL20.glUniform1f(drawnCountUniform, (float) drawnCount);
             GL20.glUniform1i(blowingGrainStartUniform, blowingGrainStart);
             GL20.glUniform1f(blowingDrawnCountUniform, (float) blowingDrawnCount);
@@ -2216,8 +2339,6 @@ public final class SnowfallRenderer {
         private int blowingGrainStartUniform;
         private int blowingGrainSizeUniform;
         private int shapeTileScalesUniform;
-        private int depthTileSizeUniform;
-        private int hasDepthTilesUniform;
         private int clipAgainstTranslucentUniform;
 
         private void use() {
@@ -2252,7 +2373,6 @@ public final class SnowfallRenderer {
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "splatDrawColor"), DRAW_SPLAT_COLOR_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "translucentDepth"), TRANSLUCENT_DEPTH_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "flakeShapes"), FLAKE_SHAPES_UNIT);
-                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "depthTiles"), DRAW_DEPTH_TILES_UNIT);
                 viewProjectionUniform = GL20.glGetUniformLocation(programId, "viewProjection");
                 screenSizeUniform = GL20.glGetUniformLocation(programId, "screenSize");
                 pixelsPerBlockUniform = GL20.glGetUniformLocation(programId, "pixelsPerBlock");
@@ -2261,8 +2381,6 @@ public final class SnowfallRenderer {
                 blowingGrainStartUniform = GL20.glGetUniformLocation(programId, "blowingGrainStart");
                 blowingGrainSizeUniform = GL20.glGetUniformLocation(programId, "blowingGrainSize");
                 shapeTileScalesUniform = GL20.glGetUniformLocation(programId, "shapeTileScales");
-                depthTileSizeUniform = GL20.glGetUniformLocation(programId, "depthTileSize");
-                hasDepthTilesUniform = GL20.glGetUniformLocation(programId, "hasDepthTiles");
                 clipAgainstTranslucentUniform = GL20.glGetUniformLocation(programId, "clipAgainstTranslucent");
                 return;
             }
@@ -2281,7 +2399,7 @@ public final class SnowfallRenderer {
          * Sets the projection uniforms of this frame on the program in use.
          */
         private void setUniforms(RenderTarget mainTarget, Vec3 camera, double flakeSize, int blowingGrainStart,
-                double blowingGrainSize, float pixelsPerBlock, boolean useDepthTiles) {
+                double blowingGrainSize, float pixelsPerBlock) {
             viewProjection.get(matrixBuffer);
             GL20.glUniformMatrix4fv(viewProjectionUniform, false, matrixBuffer);
             GL20.glUniform2f(screenSizeUniform, (float) mainTarget.width, (float) mainTarget.height);
@@ -2292,8 +2410,6 @@ public final class SnowfallRenderer {
             GL20.glUniform1i(blowingGrainStartUniform, blowingGrainStart);
             GL20.glUniform1f(blowingGrainSizeUniform, (float) blowingGrainSize);
             GL20.glUniform1fv(shapeTileScalesUniform, FlakeShapeTexture.tileScales());
-            GL20.glUniform2i(depthTileSizeUniform, depthTileWidth, depthTileHeight);
-            GL20.glUniform1i(hasDepthTilesUniform, useDepthTiles ? 1 : 0);
         }
     }
 
@@ -2315,9 +2431,11 @@ public final class SnowfallRenderer {
         private int gridHalfUniform;
         private int batchCountUniform;
         private int gridOriginOffsetUniform;
+        private int halfSideUniform;
         private int shellInnerBoundUniform;
         private int shellOuterBoundUniform;
-        private int cellPadUniform;
+        private int cellFlutterPadUniform;
+        private int cellTurbMaxPadUniform;
         private int maxHalfStreakUniform;
         private int maxQuadReachUniform;
         private int viewProjectionUniform;
@@ -2366,9 +2484,11 @@ public final class SnowfallRenderer {
                 gridHalfUniform = GL20.glGetUniformLocation(programId, "gridHalf");
                 batchCountUniform = GL20.glGetUniformLocation(programId, "batchCount");
                 gridOriginOffsetUniform = GL20.glGetUniformLocation(programId, "gridOriginOffset");
+                halfSideUniform = GL20.glGetUniformLocation(programId, "halfSide");
                 shellInnerBoundUniform = GL20.glGetUniformLocation(programId, "shellInnerBound");
                 shellOuterBoundUniform = GL20.glGetUniformLocation(programId, "shellOuterBound");
-                cellPadUniform = GL20.glGetUniformLocation(programId, "cellPad");
+                cellFlutterPadUniform = GL20.glGetUniformLocation(programId, "cellFlutterPad");
+                cellTurbMaxPadUniform = GL20.glGetUniformLocation(programId, "cellTurbMaxPad");
                 maxHalfStreakUniform = GL20.glGetUniformLocation(programId, "maxHalfStreak");
                 maxQuadReachUniform = GL20.glGetUniformLocation(programId, "maxQuadReach");
                 viewProjectionUniform = GL20.glGetUniformLocation(programId, "viewProjection");
@@ -2388,14 +2508,16 @@ public final class SnowfallRenderer {
             GL20.glUseProgram(program.programId);
         }
 
-        private void setFrameUniforms(RenderTarget mainTarget, double maxHalfStreak, double maxQuadReach, Vec3 camera,
-                int blockX, int blockY, int blockZ, int minBuildHeight, boolean cavityActive,
-                @Nullable FarHeights farHeights, boolean useDepthTiles) {
+        private void setFrameUniforms(RenderTarget mainTarget, double halfSide, double cellFlutterPad,
+                double maxHalfStreak, double maxQuadReach, Vec3 camera, int blockX, int blockY, int blockZ,
+                int minBuildHeight, boolean cavityActive, @Nullable FarHeights farHeights, boolean useDepthTiles) {
             viewProjection.get(matrixBuffer);
             GL20.glUniformMatrix4fv(viewProjectionUniform, false, matrixBuffer);
             GL20.glUniform2f(screenSizeUniform, (float) mainTarget.width, (float) mainTarget.height);
             GL20.glUniform4f(frustumPlaneScalesUniform, frustumPlaneScales[0], frustumPlaneScales[1],
                     frustumPlaneScales[2], frustumPlaneScales[3]);
+            GL20.glUniform1f(halfSideUniform, (float) halfSide);
+            GL20.glUniform1f(cellFlutterPadUniform, (float) cellFlutterPad);
             GL20.glUniform1f(maxHalfStreakUniform, (float) maxHalfStreak);
             GL20.glUniform1f(maxQuadReachUniform, (float) maxQuadReach);
             GL20.glUniform1f(cameraWorldYUniform, (float) camera.y);
@@ -2414,7 +2536,8 @@ public final class SnowfallRenderer {
         }
 
         private void setShellUniforms(int shell, int driftStream, int cellSize, int gridHalf, int batchCount,
-                float originX, float originY, float originZ, double shellInner, double shellOuter, double cellPad) {
+                float originX, float originY, float originZ, double shellInner, double shellOuter,
+                double cellTurbMaxPad) {
             GL20.glUniform1i(shellIndexUniform, shell);
             GL20.glUniform1i(driftStreamUniform, driftStream);
             GL20.glUniform1f(cellSizeUniform, (float) cellSize);
@@ -2423,18 +2546,18 @@ public final class SnowfallRenderer {
             GL20.glUniform3f(gridOriginOffsetUniform, originX, originY, originZ);
             GL20.glUniform1f(shellInnerBoundUniform, (float) shellInner);
             GL20.glUniform1f(shellOuterBoundUniform, (float) shellOuter);
-            GL20.glUniform1f(cellPadUniform, (float) cellPad);
+            GL20.glUniform1f(cellTurbMaxPadUniform, (float) cellTurbMaxPad);
         }
     }
 
     /**
-     * Pass 2A program (snow_far_generate.glsl): expands each surviving cell-batch key into a 32x1 fragment strip in
-     * farGenerateFramebuffer, shading visible far flakes across three MRT targets using 15 distinct texture units
-     * (within OpenGL 4.1's 16-sampler limit).
+     * Pass 2A program (snow_far_generate.glsl): expands each surviving cell-batch key into an 8x4 fragment tile in
+     * farGenerateFramebuffer, pre-projecting and shading visible far flakes across three MRT targets using 15 distinct
+     * texture units (within OpenGL 4.1's 16-sampler limit).
      */
     private static final class FarGenerateProgram {
         private static final String[] OUTPUT_NAMES = {
-                "farDrawPosRadius", "farDrawStreakCluster", "farDrawColorWeight"
+                "farDrawGeom0", "farDrawGeom1", "farDrawColorWeight"
         };
         private static final int[] OUTPUT_ATTACHMENTS = {
                 GL30.GL_COLOR_ATTACHMENT0, GL30.GL_COLOR_ATTACHMENT1, GL30.GL_COLOR_ATTACHMENT2
@@ -2479,8 +2602,10 @@ public final class SnowfallRenderer {
         private int pixelsPerBlockUniform;
         private int frustumPlaneScalesUniform;
         private int maxShapeTileScaleUniform;
+        private int shapeTileScalesUniform;
         private int depthTileSizeUniform;
         private int hasDepthTilesUniform;
+        private int hasTranslucentDepthUniform;
         private int turbulenceStrengthUniform;
         private int invTurbPrimaryTileUniform;
         private int turbEyeUv1Uniform;
@@ -2596,8 +2721,10 @@ public final class SnowfallRenderer {
                 pixelsPerBlockUniform = GL20.glGetUniformLocation(programId, "pixelsPerBlock");
                 frustumPlaneScalesUniform = GL20.glGetUniformLocation(programId, "frustumPlaneScales");
                 maxShapeTileScaleUniform = GL20.glGetUniformLocation(programId, "maxShapeTileScale");
+                shapeTileScalesUniform = GL20.glGetUniformLocation(programId, "shapeTileScales");
                 depthTileSizeUniform = GL20.glGetUniformLocation(programId, "depthTileSize");
                 hasDepthTilesUniform = GL20.glGetUniformLocation(programId, "hasDepthTiles");
+                hasTranslucentDepthUniform = GL20.glGetUniformLocation(programId, "hasTranslucentDepth");
                 turbulenceStrengthUniform = GL20.glGetUniformLocation(programId, "turbulenceStrength");
                 invTurbPrimaryTileUniform = GL20.glGetUniformLocation(programId, "invTurbPrimaryTile");
                 turbEyeUv1Uniform = GL20.glGetUniformLocation(programId, "turbEyeUv1");
@@ -2645,7 +2772,7 @@ public final class SnowfallRenderer {
                 int blockX, int blockY, int blockZ, double turbulenceStrength, double turbulenceScale, float[] eyeUv1,
                 @Nullable SnowField snowField, boolean hasSnowField, @Nullable FarHeights farHeights,
                 boolean hasFarHeights, boolean hasNoLeavesHeights, boolean leeActive, boolean cavityActive,
-                double flakeWindSpeed, boolean useDepthTiles) {
+                double flakeWindSpeed, boolean useDepthTiles, boolean hasTranslucentDepth) {
             farShellFloatBuffer.clear();
             for (int shell = 0; shell < SnowFarField.SHELL_COUNT; shell++) {
                 farShellFloatBuffer.put(shell, (float) farShellLods[shell].cellSize);
@@ -2717,8 +2844,10 @@ public final class SnowfallRenderer {
             GL20.glUniform4f(frustumPlaneScalesUniform, frustumPlaneScales[0], frustumPlaneScales[1],
                     frustumPlaneScales[2], frustumPlaneScales[3]);
             GL20.glUniform1f(maxShapeTileScaleUniform, FlakeShapeTexture.maxTileScale());
+            GL20.glUniform1fv(shapeTileScalesUniform, FlakeShapeTexture.tileScales());
             GL20.glUniform2i(depthTileSizeUniform, depthTileWidth, depthTileHeight);
             GL20.glUniform1i(hasDepthTilesUniform, useDepthTiles ? 1 : 0);
+            GL20.glUniform1i(hasTranslucentDepthUniform, hasTranslucentDepth ? 1 : 0);
 
             GL20.glUniform1f(turbulenceStrengthUniform, (float) turbulenceStrength);
             GL20.glUniform1f(invTurbPrimaryTileUniform,
@@ -2772,8 +2901,8 @@ public final class SnowfallRenderer {
     }
 
     /**
-     * Pass 2B program (snow_far_compact.glsl): scans each active 32-texel strip rasterized by Pass 2A and compacts
-     * surviving far-flake texel coordinates into 1-uint entries in farVisibleTransformFeedback.
+     * Pass 2B program (snow_far_compact.glsl): scans each active 8x4 tile rasterized by Pass 2A and compacts surviving
+     * far-flake texel coordinates into 1-uint entries in farVisibleTransformFeedback.
      */
     private static final class FarCompactProgram {
         private static final CharSequence[] FEEDBACK_VARYINGS = {"farVisibleTexel"};
@@ -2817,7 +2946,8 @@ public final class SnowfallRenderer {
 
     /**
      * Pass 3 program (snow_far_draw.glsl): projects compacted 1-uint visible far-flake texels from
-     * farVisibleTransformFeedback by fetching their attributes from farGenerateFramebuffer's three MRT textures.
+     * farVisibleTransformFeedback using pre-projected MRT attributes from farGenerateFramebuffer and expands surviving
+     * flakes into 4-vertex quads.
      */
     private static final class FarDrawProgram {
         @Nullable
@@ -2827,12 +2957,8 @@ public final class SnowfallRenderer {
         private int geometry;
         @Nullable
         private Shader fragment;
-        private int viewProjectionUniform;
         private int screenSizeUniform;
-        private int pixelsPerBlockUniform;
         private int shapeTileScalesUniform;
-        private int depthTileSizeUniform;
-        private int hasDepthTilesUniform;
         private int clipAgainstTranslucentUniform;
 
         private void use() {
@@ -2860,18 +2986,13 @@ public final class SnowfallRenderer {
                 fragment = newFragment;
                 program.use();
                 int programId = program.programId;
-                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "farDrawPosRadius"), DRAW_FLAKE_POS_UNIT);
-                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "farDrawStreakCluster"), DRAW_FLAKE_COLOR_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "farDrawGeom0"), DRAW_FLAKE_POS_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "farDrawGeom1"), DRAW_FLAKE_COLOR_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "farDrawColorWeight"), DRAW_FLAKE_STREAK_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "translucentDepth"), TRANSLUCENT_DEPTH_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "flakeShapes"), FLAKE_SHAPES_UNIT);
-                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "depthTiles"), DRAW_DEPTH_TILES_UNIT);
-                viewProjectionUniform = GL20.glGetUniformLocation(programId, "viewProjection");
                 screenSizeUniform = GL20.glGetUniformLocation(programId, "screenSize");
-                pixelsPerBlockUniform = GL20.glGetUniformLocation(programId, "pixelsPerBlock");
                 shapeTileScalesUniform = GL20.glGetUniformLocation(programId, "shapeTileScales");
-                depthTileSizeUniform = GL20.glGetUniformLocation(programId, "depthTileSize");
-                hasDepthTilesUniform = GL20.glGetUniformLocation(programId, "hasDepthTiles");
                 clipAgainstTranslucentUniform = GL20.glGetUniformLocation(programId, "clipAgainstTranslucent");
                 return;
             }
@@ -2882,14 +3003,9 @@ public final class SnowfallRenderer {
             GL20.glUniform1i(clipAgainstTranslucentUniform, clip ? 1 : 0);
         }
 
-        private void setUniforms(RenderTarget mainTarget, float pixelsPerBlock, boolean useDepthTiles) {
-            viewProjection.get(matrixBuffer);
-            GL20.glUniformMatrix4fv(viewProjectionUniform, false, matrixBuffer);
+        private void setUniforms(RenderTarget mainTarget) {
             GL20.glUniform2f(screenSizeUniform, (float) mainTarget.width, (float) mainTarget.height);
-            GL20.glUniform1f(pixelsPerBlockUniform, pixelsPerBlock);
             GL20.glUniform1fv(shapeTileScalesUniform, FlakeShapeTexture.tileScales());
-            GL20.glUniform2i(depthTileSizeUniform, depthTileWidth, depthTileHeight);
-            GL20.glUniform1i(hasDepthTilesUniform, useDepthTiles ? 1 : 0);
         }
     }
 }

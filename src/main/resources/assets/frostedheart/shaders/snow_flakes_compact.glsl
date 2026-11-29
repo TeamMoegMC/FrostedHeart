@@ -1,7 +1,7 @@
 // FHShaders prepends the version line, the stage's define and snow_flakes.glsl.
-// Compacts visible splat and flake indices into a transform feedback buffer once per frame so both snow draw passes
-// process only visible quads. Each point tests SNOW_COMPACT_GROUP_SIZE consecutive texels in a row and emits only
-// visible entries in order.
+// Compacts visible splat and flake indices from splatDrawColor / flakeDrawColor into a single uint transform feedback
+// buffer, batching SNOW_COMPACT_GROUP_SIZE consecutive state texels per point so the GPU emits 4096 groups instead of
+// 131072 points.
 
 const int SNOW_COMPACT_GROUP_SIZE = 32;
 
@@ -26,7 +26,7 @@ void main() {
     int limit = min(SNOW_COMPACT_GROUP_SIZE, endIndex - baseIndex);
     uint mask = 0u;
     for (int bit = firstBit; bit < limit; bit++) {
-        if (texelFetch(drawColor, ivec2(baseX + bit, row), 0).a > SNOW_LEAST_ALPHA) {
+        if (abs(texelFetch(drawColor, ivec2(baseX + bit, row), 0).a) > SNOW_LEAST_ALPHA) {
             mask |= (1u << uint(bit));
         }
     }

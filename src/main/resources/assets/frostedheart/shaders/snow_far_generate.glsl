@@ -1,38 +1,41 @@
 // FHShaders prepends the version line and stage define; for the fragment stage it also prepends LAMP_LIGHT_FIELD,
 // weather_fog.glsl, weather_fog_excess.glsl, snow_flakes.glsl, snow_lee.glsl and lamp_light.glsl.
-// GPU Pass 2A for far-field snow: expands each surviving cell-batch key from Pass 1 into a 32x1 pixel strip in
-// farGenerateFramebuffer via a minimal 4-vertex geometry shader, then evaluates per-flake deterministic world position,
-// shell blending, 3D SnowField / 2D FarHeights shelter, lee, overhang, cavity braking, conservative Hi-Z opaque depth
-// culling, lamp light and froxel fog transmittance in parallel fragment warps across three MRT attachments.
+// GPU Pass 2A for far-field snow: expands each surviving cell-batch key from Pass 1 into an 8x4 pixel tile in
+// farGenerateFramebuffer via a minimal 4-vertex geometry shader (100% 2x2 quad utilization), then evaluates per-flake
+// deterministic world position, shell blending, 3D SnowField / 2D FarHeights shelter, lee, overhang, cavity braking,
+// conservative Hi-Z opaque/translucent depth tests, lamp light, froxel fog transmittance and screen-space quad
+// projection in parallel fragment warps across three MRT attachments.
 
 const int FAR_SHELL_COUNT = 3;
 const int FAR_BATCH_SIZE = 32;
+const int FAR_BATCH_TILE_WIDTH = 8;
+const int FAR_BATCH_TILE_HEIGHT = 4;
 const int FAR_CELL_COORD_BIAS = 128;
 const int FAR_STRIP_ATLAS_WIDTH = 1024;
-const int FAR_STRIP_ATLAS_HEIGHT = 1024;
-const int FAR_STRIPS_PER_ROW = 32;
-const int FAR_STRIP_ATLAS_STRIPS = 32768;
+const int FAR_STRIP_ATLAS_HEIGHT = 2048;
+const int FAR_TILES_PER_ROW = 128;
+const int FAR_STRIP_ATLAS_STRIPS = 65536;
 
 #ifdef VERTEX_SHADER
 in uint farCellBatch;
 
 flat out uint vCellBatch;
-flat out int vStripX;
-flat out int vStripY;
+flat out int vTileX;
+flat out int vTileY;
 
 void main() {
     int stripIndex = gl_VertexID;
     if (stripIndex < 0 || stripIndex >= FAR_STRIP_ATLAS_STRIPS) {
         vCellBatch = 0u;
-        vStripX = -1;
-        vStripY = -1;
+        vTileX = -1;
+        vTileY = -1;
         return;
     }
-    int stripRow = stripIndex / FAR_STRIPS_PER_ROW;
-    int stripCol = stripIndex - stripRow * FAR_STRIPS_PER_ROW;
+    int tileRow = stripIndex / FAR_TILES_PER_ROW;
+    int tileCol = stripIndex - tileRow * FAR_TILES_PER_ROW;
     vCellBatch = farCellBatch;
-    vStripX = stripCol * FAR_BATCH_SIZE;
-    vStripY = stripRow;
+    vTileX = tileCol * FAR_BATCH_TILE_WIDTH;
+    vTileY = tileRow * FAR_BATCH_TILE_HEIGHT;
 }
 #endif
 
@@ -41,41 +44,46 @@ layout(points) in;
 layout(triangle_strip, max_vertices = 4) out;
 
 flat in uint vCellBatch[];
-flat in int vStripX[];
-flat in int vStripY[];
+flat in int vTileX[];
+flat in int vTileY[];
 
 flat out uint gCellBatch;
-flat out int gStripX;
+flat out int gTileX;
+flat out int gTileY;
 
 void main() {
-    int stripX = vStripX[0];
-    int stripY = vStripY[0];
-    if (stripY < 0) {
+    int tileX = vTileX[0];
+    int tileY = vTileY[0];
+    if (tileY < 0) {
         return;
     }
-    float x0 = (float(stripX) / float(FAR_STRIP_ATLAS_WIDTH)) * 2.0 - 1.0;
-    float x1 = (float(stripX + FAR_BATCH_SIZE) / float(FAR_STRIP_ATLAS_WIDTH)) * 2.0 - 1.0;
-    float y0 = (float(stripY) / float(FAR_STRIP_ATLAS_HEIGHT)) * 2.0 - 1.0;
-    float y1 = (float(stripY + 1) / float(FAR_STRIP_ATLAS_HEIGHT)) * 2.0 - 1.0;
+    float x0 = (float(tileX) / float(FAR_STRIP_ATLAS_WIDTH)) * 2.0 - 1.0;
+    float x1 = (float(tileX + FAR_BATCH_TILE_WIDTH) / float(FAR_STRIP_ATLAS_WIDTH)) * 2.0 - 1.0;
+    float y0 = (float(tileY) / float(FAR_STRIP_ATLAS_HEIGHT)) * 2.0 - 1.0;
+    float y1 = (float(tileY + FAR_BATCH_TILE_HEIGHT) / float(FAR_STRIP_ATLAS_HEIGHT)) * 2.0 - 1.0;
     uint cellBatch = vCellBatch[0];
 
     gCellBatch = cellBatch;
-    gStripX = stripX;
+    gTileX = tileX;
+    gTileY = tileY;
     gl_Position = vec4(x0, y0, 0.0, 1.0);
     EmitVertex();
 
     gCellBatch = cellBatch;
-    gStripX = stripX;
+    gTileX = tileX;
+    gTileY = tileY;
     gl_Position = vec4(x1, y0, 0.0, 1.0);
     EmitVertex();
 
     gCellBatch = cellBatch;
-    gStripX = stripX;
+    gTileX = tileX;
+    gTileY = tileY;
     gl_Position = vec4(x0, y1, 0.0, 1.0);
     EmitVertex();
 
     gCellBatch = cellBatch;
-    gStripX = stripX;
+    gTileX = tileX;
+    gTileY = tileY;
     gl_Position = vec4(x1, y1, 0.0, 1.0);
     EmitVertex();
     EndPrimitive();
@@ -84,10 +92,11 @@ void main() {
 
 #ifdef FRAGMENT_SHADER
 flat in uint gCellBatch;
-flat in int gStripX;
+flat in int gTileX;
+flat in int gTileY;
 
-out vec4 farDrawPosRadius;
-out vec4 farDrawStreakCluster;
+out vec4 farDrawGeom0;
+out vec4 farDrawGeom1;
 out vec4 farDrawColorWeight;
 
 uniform float shellCellSizes[FAR_SHELL_COUNT];
@@ -123,6 +132,7 @@ uniform vec2 screenSize;
 uniform float pixelsPerBlock;
 uniform vec4 frustumPlaneScales;
 uniform float maxShapeTileScale;
+uniform float shapeTileScales[SNOW_SHAPE_COUNT];
 
 uniform sampler3D turbulenceField;
 uniform float turbulenceStrength;
@@ -144,6 +154,7 @@ uniform sampler2D lampLightmap;
 uniform sampler2D depthTiles;
 uniform ivec2 depthTileSize;
 uniform int hasDepthTiles;
+uniform int hasTranslucentDepth;
 
 const float FAR_INTER_SHELL_FADE_SHARE = 0.15;
 const float FAR_FIELD_RADIUS = 64.0;
@@ -157,14 +168,17 @@ const float FAR_TURBULENCE_PEAK_FACTOR = 4.5;
 const float FAR_NEAREST_W = 0.05;
 const float FAR_LEAST_RADIUS_PIXELS = 0.75;
 const float FAR_SPRITE_REACH = 1.5;
+const float FAR_PROFILE_INNER = 0.5;
 const float FAR_SHAPE_START_PIXELS = 2.0;
+const float FAR_SHAPE_FULL_PIXELS = 5.0;
 const float FAR_SHAPE_REACH = 1.1;
+const float FAR_LONGEST_SHAPE_STREAK = 1.0;
 const float FAR_CORNER_DIAGONAL = 1.42;
 const float FAR_LEAST_ALPHA = 1.0 / 512.0;
 const float FAR_PI = 3.14159265359;
 const float FAR_CLUSTER_SATURATION_THRESHOLD = 1.0001;
 const float FAR_CLUSTER_ALPHA_CAP = 0.60;
-const float FAR_DRAW_SHAPE_STRIDE = 8.0;
+const float FAR_DRAW_SHAPE_STRIDE = 2.0;
 const float FAR_LIGHTMAP_LOWEST = 0.5 / 16.0;
 const float FAR_LIGHTMAP_HIGHEST = 15.5 / 16.0;
 const float FAR_LIGHTMAP_FULL_SKY = 15.0 / 16.0;
@@ -173,8 +187,8 @@ const int FAR_DEPTH_TILE_MAX_COUNT = 8;
 const float FAR_DEPTH_CULL_MARGIN = 1.0e-5;
 
 void cullFarFlake() {
-    farDrawPosRadius = vec4(0.0);
-    farDrawStreakCluster = vec4(0.0);
+    farDrawGeom0 = vec4(0.0);
+    farDrawGeom1 = vec4(0.0);
     farDrawColorWeight = vec4(0.0);
 }
 
@@ -232,29 +246,32 @@ float farHeightShareAt(ivec2 column, float worldY, float columnHeight) {
 }
 
 float farShelterShareAt(ivec3 worldBlock, vec3 fromFogEye, float worldY, float columnHeight) {
-    float heightShare = farHeightShareAt(worldBlock.xz, worldY, columnHeight);
     if (hasSnowField == 0 || !(fieldFade > 0.0)) {
-        return heightShare;
+        return farHeightShareAt(worldBlock.xz, worldY, columnHeight);
     }
     vec3 minEdge = vec3(worldBlock - shownMin);
     vec3 maxEdge = vec3(shownMax - worldBlock);
     float shownEdgeDist = min(min(minEdge.x, min(minEdge.y, minEdge.z)),
             min(maxEdge.x, min(maxEdge.y, maxEdge.z)));
     if (shownEdgeDist < 0.0) {
-        return heightShare;
+        return farHeightShareAt(worldBlock.xz, worldY, columnHeight);
     }
     float eyeCheb = max(abs(fromFogEye.x), max(abs(fromFogEye.y), abs(fromFogEye.z)));
     float distFade = clamp((FAR_FIELD_RADIUS - eyeCheb) / FAR_FIELD_CROSSFADE_WIDTH, 0.0, 1.0);
     float boxEdgeFade = clamp((shownEdgeDist + 1.0) / FAR_FIELD_CROSSFADE_WIDTH, 0.0, 1.0);
     float fieldWeight = min(distFade, boxEdgeFade) * clamp(fieldFade, 0.0, 1.0);
     if (!(fieldWeight > 0.0)) {
-        return heightShare;
+        return farHeightShareAt(worldBlock.xz, worldY, columnHeight);
     }
     int distanceByte = int(texelFetch(snowField, worldBlock & ivec3(fieldMask), 0).r * 255.0 + 0.5);
     if (distanceByte >= FAR_FIELD_UNREAD) {
-        return heightShare;
+        return farHeightShareAt(worldBlock.xz, worldY, columnHeight);
     }
     float fieldShare = distanceByte > FAR_FIELD_CAP ? 0.0 : exp(-float(distanceByte) * invBytesPerBlock);
+    if (fieldWeight >= 1.0) {
+        return fieldShare;
+    }
+    float heightShare = farHeightShareAt(worldBlock.xz, worldY, columnHeight);
     return heightShare + (fieldShare - heightShare) * fieldWeight;
 }
 
@@ -278,11 +295,13 @@ vec3 farLitColor(vec3 litColor, vec3 relativeColor, float distance, float height
 }
 
 void main() {
-    int slot = int(gl_FragCoord.x) - gStripX;
-    if (slot < 0 || slot >= FAR_BATCH_SIZE) {
+    int localX = int(gl_FragCoord.x) - gTileX;
+    int localY = int(gl_FragCoord.y) - gTileY;
+    if (localX < 0 || localX >= FAR_BATCH_TILE_WIDTH || localY < 0 || localY >= FAR_BATCH_TILE_HEIGHT) {
         cullFarFlake();
         return;
     }
+    int slot = localY * FAR_BATCH_TILE_WIDTH + localX;
     int shell = int((gCellBatch >> 24u) & 0x3u);
     if (shell < 0 || shell >= FAR_SHELL_COUNT) {
         cullFarFlake();
@@ -337,8 +356,11 @@ void main() {
     vec3 baseOffset = cellOrigin + posUnit * cellSize;
 
     float baseBoxDist = max(abs(baseOffset.x), max(abs(baseOffset.y), abs(baseOffset.z)));
-    if (baseBoxDist + maxFlutterRadius + maxTurbPad <= shellInner
-            || baseBoxDist - (maxFlutterRadius + maxTurbPad) >= shellOuter) {
+    float baseTurbFade = stream == 0 && shell == 0 && turbulenceStrength > 0.0
+            ? (1.0 - smoothstep(halfSide, 2.0 * halfSide, baseBoxDist)) : 0.0;
+    float flakeTurbPad = maxTurbPad * baseTurbFade;
+    if (baseBoxDist + maxFlutterRadius + flakeTurbPad <= shellInner
+            || baseBoxDist - (maxFlutterRadius + flakeTurbPad) >= shellOuter) {
         cullFarFlake();
         return;
     }
@@ -351,13 +373,10 @@ void main() {
 
     vec3 turbOffset = vec3(0.0);
     vec3 turbVel = vec3(0.0);
-    if (stream == 0 && shell == 0 && turbulenceStrength > 0.0) {
-        float turbFade = 1.0 - smoothstep(halfSide, 2.0 * halfSide, baseBoxDist);
-        if (turbFade > 0.0) {
-            vec3 turbSample = textureLod(turbulenceField, turbEyeUv1 + baseOffset * invTurbPrimaryTile, 0.0).xyz;
-            turbOffset = turbSample * (maxTurbDisp * turbFade);
-            turbVel = turbSample * (turbulenceStrength * turbFade);
-        }
+    if (baseTurbFade > 0.0) {
+        vec3 turbSample = textureLod(turbulenceField, turbEyeUv1 + baseOffset * invTurbPrimaryTile, 0.0).xyz;
+        turbOffset = turbSample * (maxTurbDisp * baseTurbFade);
+        turbVel = turbSample * (turbulenceStrength * baseTurbFade);
     }
 
     // Harmonic flutter (periods 3.0, 2.0, 1.5 s dividing FAR_FLUTTER_CYCLE_SECONDS = 6.0 s evenly):
@@ -420,7 +439,9 @@ void main() {
         cullFarFlake();
         return;
     }
-    float flakeDepth = 0.5 * (clipCenter.z / clipCenter.w) + 0.5;
+    float ndcZ = clipCenter.z / clipCenter.w;
+    float flakeDepth = 0.5 * ndcZ + 0.5;
+    bool earlyOpaqueChecked = false;
     if (hasDepthTiles != 0 && clipCenter.w > approxWorldReach + FAR_NEAREST_W) {
         vec2 centerPixel = (clipCenter.xy / clipCenter.w * 0.5 + 0.5) * screenSize;
         float invSafeW = 1.0 / (clipCenter.w - approxWorldReach);
@@ -441,13 +462,17 @@ void main() {
         int tilesX = tMax.x - tMin.x + 1;
         int tilesY = tMax.y - tMin.y + 1;
         if (tilesX * tilesY <= FAR_DEPTH_TILE_MAX_COUNT) {
+            earlyOpaqueChecked = true;
             bool occluded = true;
-            for (int ty = tMin.y; ty <= tMax.y && occluded; ty++) {
+            for (int ty = tMin.y; ty <= tMax.y; ty++) {
                 for (int tx = tMin.x; tx <= tMax.x; tx++) {
                     if (!(flakeDepth > texelFetch(depthTiles, ivec2(tx, ty), 0).r + FAR_DEPTH_CULL_MARGIN)) {
                         occluded = false;
                         break;
                     }
+                }
+                if (!occluded) {
+                    break;
                 }
             }
             if (occluded) {
@@ -518,35 +543,44 @@ void main() {
     vec2 axis = endPixel - startPixel;
     float streakLength = length(axis);
     vec2 along = streakLength > 1.0e-4 ? axis / streakLength : vec2(1.0, 0.0);
+    int shapeIndex = snowFlakeShapeForCategory(flake, category);
+    float tileScale = shapeTileScales[shapeIndex];
     float trueRadiusPixels = trueRadiusBlocks * pixelsPerBlock / clipCenter.w;
     float drawnRadius = max(trueRadiusPixels, FAR_LEAST_RADIUS_PIXELS);
     float energy = (trueRadiusPixels / drawnRadius) * (trueRadiusPixels / drawnRadius);
+    float shapeWeight = (tileScale > 0.0 && trueRadiusPixels > FAR_SHAPE_START_PIXELS)
+            ? smoothstep(FAR_SHAPE_START_PIXELS, FAR_SHAPE_FULL_PIXELS, trueRadiusPixels) : 0.0;
+    streakLength = min(streakLength, mix(streakLength, FAR_LONGEST_SHAPE_STREAK * trueRadiusPixels, shapeWeight));
     float streakShare = FAR_PI * drawnRadius / (2.0 * streakLength + FAR_PI * drawnRadius);
-    float baseAlpha = clamp(energy * streakShare, 0.0, 1.0);
-    float clusterAlpha = baseAlpha >= 1.0 ? 1.0
+    float baseDot = clamp(energy * streakShare, 0.0, 1.0);
+    float dotAlpha = baseDot >= 1.0 ? 1.0
             : (clusterEnergy > FAR_CLUSTER_SATURATION_THRESHOLD
-                    ? max(baseAlpha, min(FAR_CLUSTER_ALPHA_CAP, 1.0 - pow(1.0 - baseAlpha, clusterEnergy)))
-                    : min(1.0, baseAlpha * clusterEnergy));
-    if (!(weight * clusterAlpha > FAR_LEAST_ALPHA)) {
+                    ? max(baseDot, min(FAR_CLUSTER_ALPHA_CAP, 1.0 - pow(1.0 - baseDot, clusterEnergy)))
+                    : min(1.0, baseDot * clusterEnergy));
+    float peakDotAlpha = weight * dotAlpha;
+    if (!(max(peakDotAlpha, weight * shapeWeight) > FAR_LEAST_ALPHA)) {
         cullFarFlake();
         return;
     }
 
-    float maxReachPixels = (trueRadiusPixels > FAR_SHAPE_START_PIXELS ? maxReachFactor : FAR_SPRITE_REACH)
+    float dotReach = peakDotAlpha > FAR_LEAST_ALPHA
+            ? max(FAR_PROFILE_INNER, FAR_SPRITE_REACH - 0.98 * sqrt((FAR_LEAST_ALPHA / peakDotAlpha) / 3.0))
+            : FAR_PROFILE_INNER;
+    float maxReachPixels = (shapeWeight > 0.0 ? max(dotReach, FAR_SHAPE_REACH * tileScale) : dotReach)
             * drawnRadius;
-    float halfExtentX = abs(along.x) * (0.5 * streakLength + maxReachPixels) + abs(along.y) * maxReachPixels;
-    float halfExtentY = abs(along.y) * (0.5 * streakLength + maxReachPixels) + abs(along.x) * maxReachPixels;
+    float halfExtentX = abs(along.x) * (0.5 * streakLength + maxReachPixels) + abs(along.y) * maxReachPixels + 0.5;
+    float halfExtentY = abs(along.y) * (0.5 * streakLength + maxReachPixels) + abs(along.x) * maxReachPixels + 0.5;
     if (middlePixel.x + halfExtentX < 0.0 || middlePixel.x - halfExtentX > screenSize.x
             || middlePixel.y + halfExtentY < 0.0 || middlePixel.y - halfExtentY > screenSize.y) {
         cullFarFlake();
         return;
     }
 
-    if (hasDepthTiles != 0) {
+    bool behindTranslucent = hasTranslucentDepth != 0;
+    if (hasDepthTiles != 0 && (hasTranslucentDepth != 0 || !earlyOpaqueChecked)) {
         ivec2 maxScreenPixel = max(ivec2(screenSize) - ivec2(1), ivec2(0));
-        vec2 paddedHalf = vec2(halfExtentX + 1.0, halfExtentY + 1.0);
-        ivec2 minPx = clamp(ivec2(floor(middlePixel - paddedHalf)), ivec2(0), maxScreenPixel);
-        ivec2 maxPx = clamp(ivec2(floor(middlePixel + paddedHalf)), ivec2(0), maxScreenPixel);
+        ivec2 minPx = clamp(ivec2(floor(middlePixel - vec2(halfExtentX, halfExtentY))), ivec2(0), maxScreenPixel);
+        ivec2 maxPx = clamp(ivec2(floor(middlePixel + vec2(halfExtentX, halfExtentY))), ivec2(0), maxScreenPixel);
         ivec2 maxTile = max(depthTileSize - ivec2(1), ivec2(0));
         ivec2 tMin = min(minPx >> FAR_DEPTH_TILE_SHIFT, maxTile);
         ivec2 tMax = min(maxPx >> FAR_DEPTH_TILE_SHIFT, maxTile);
@@ -554,27 +588,38 @@ void main() {
         int tilesY = tMax.y - tMin.y + 1;
         if (tilesX * tilesY <= FAR_DEPTH_TILE_MAX_COUNT) {
             bool occluded = true;
-            for (int ty = tMin.y; ty <= tMax.y && occluded; ty++) {
+            bool anyTranslucent = false;
+            bool needTranslucent = hasTranslucentDepth != 0;
+            for (int ty = tMin.y; ty <= tMax.y; ty++) {
                 for (int tx = tMin.x; tx <= tMax.x; tx++) {
-                    if (!(flakeDepth > texelFetch(depthTiles, ivec2(tx, ty), 0).r + FAR_DEPTH_CULL_MARGIN)) {
+                    vec2 tile = texelFetch(depthTiles, ivec2(tx, ty), 0).rg;
+                    if (!(flakeDepth > tile.r + FAR_DEPTH_CULL_MARGIN)) {
                         occluded = false;
+                    }
+                    if (needTranslucent && tile.g < 1.0 && flakeDepth > tile.g - FAR_DEPTH_CULL_MARGIN) {
+                        anyTranslucent = true;
+                    }
+                    if (!occluded && (!needTranslucent || anyTranslucent)) {
                         break;
                     }
+                }
+                if (!occluded && (!needTranslucent || anyTranslucent)) {
+                    break;
                 }
             }
             if (occluded) {
                 cullFarFlake();
                 return;
             }
+            behindTranslucent = anyTranslucent;
         }
     }
 
     float distance = length(fromFogEye);
-    int shapeIndex = snowFlakeShapeForCategory(flake, category);
     vec3 color = farLitColor(farLampLitColor(offset), vec3(flakeBrightness * snowFlakeBrightnessShare(flake)),
             distance, fromFogEye.y, middlePixel);
-    farDrawPosRadius = vec4(offset, trueRadiusBlocks);
-    farDrawStreakCluster = vec4(halfStreak, float(shapeIndex) * FAR_DRAW_SHAPE_STRIDE + clusterEnergy);
-    farDrawColorWeight = vec4(color, weight);
+    farDrawGeom0 = vec4(middlePixel, ndcZ, float(shapeIndex) * FAR_DRAW_SHAPE_STRIDE + dotAlpha);
+    farDrawGeom1 = vec4(along, 0.5 * streakLength, drawnRadius);
+    farDrawColorWeight = vec4(color, behindTranslucent ? -weight : weight);
 }
 #endif

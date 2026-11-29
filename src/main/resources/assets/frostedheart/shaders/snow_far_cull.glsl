@@ -16,8 +16,9 @@ const float FAR_LEAST_RADIUS_PIXELS = 0.75;
 const float FAR_SPRITE_REACH = 1.5;
 const float FAR_CORNER_DIAGONAL = 1.42;
 const float FAR_UNIT_CUBE_HALF_DIAG = 0.8660254;
+const float FAR_CELL_BASE_PAD = 1.0;
 const int FAR_COARSE_DEPTH_TILE_SHIFT = 6;
-const int FAR_CULL_DEPTH_TILE_MAX_COUNT = 36;
+const int FAR_CULL_DEPTH_TILE_MAX_COUNT = 128;
 const float FAR_DEPTH_CULL_MARGIN = 1.0e-5;
 
 #ifdef VERTEX_SHADER
@@ -26,9 +27,11 @@ uniform int driftStream;
 uniform float cellSize;
 uniform int gridHalf;
 uniform vec3 gridOriginOffset;
+uniform float halfSide;
 uniform float shellInnerBound;
 uniform float shellOuterBound;
-uniform float cellPad;
+uniform float cellFlutterPad;
+uniform float cellTurbMaxPad;
 uniform float maxHalfStreak;
 uniform float maxQuadReach;
 uniform mat4 viewProjection;
@@ -166,7 +169,13 @@ void main() {
 
     vec3 cellMin = vec3(float(lx), float(ly), float(lz)) * cellSize + gridOriginOffset;
     vec3 cellMax = cellMin + vec3(cellSize);
-    float pad = max(0.0, cellPad);
+    float turbPad = 0.0;
+    if (cellTurbMaxPad > 0.0) {
+        vec3 nearestUnpadded = abs(clamp(vec3(0.0), cellMin, cellMax));
+        float minUnpaddedBoxDist = max(nearestUnpadded.x, max(nearestUnpadded.y, nearestUnpadded.z));
+        turbPad = cellTurbMaxPad * (1.0 - smoothstep(halfSide, 2.0 * halfSide, minUnpaddedBoxDist));
+    }
+    float pad = max(FAR_CELL_BASE_PAD, max(0.0, cellFlutterPad) + turbPad);
 
     if (cameraWorldY + cellMax.y + pad < minBuildHeight) {
         return;
@@ -187,7 +196,7 @@ void main() {
 
     vec3 cellCenter = 0.5 * (cellMin + cellMax);
     float worldPad = max(0.0, maxHalfStreak) + max(0.0, maxQuadReach);
-    float boundingRadius = FAR_UNIT_CUBE_HALF_DIAG * cellSize + pad + worldPad;
+    float boundingRadius = FAR_UNIT_CUBE_HALF_DIAG * (cellSize + 2.0 * pad) + worldPad;
     vec4 clipCenter = viewProjection * vec4(cellCenter, 1.0);
     if (!(clipCenter.w + boundingRadius > FAR_NEAREST_W)) {
         return;

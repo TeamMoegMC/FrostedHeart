@@ -24,15 +24,64 @@ uniform int partMask;
 // target:
 uniform int selfTest;
 uniform vec3 selfTestOffsets[64];
+// 16x16 Hi-Z opaque max-depth tiles (on unit 0) used to skip slices strictly behind all opaque pixels that can sample
+// this froxel column in bilinear filtering:
+uniform sampler2D opaqueDepthTiles;
+uniform ivec2 opaqueDepthTileSize;
+uniform int hasOpaqueDepthTiles;
 out vec4 fragColor;
 
 // The distance in blocks of the first slice boundary from the eye, as FogFroxelGrid.NEAR:
 const float FOG_FROXEL_NEAR = 1.0;
+const int FOG_DEPTH_TILE_SHIFT = 4;
 
 // The distance in blocks of a slice boundary from the eye, as FogFroxelGrid.boundaryDistance: the boundaries are
 // geometric, so that the slices are thin near the eye and thick far from it.
 float fogFroxelBoundaryDistance(int boundaryIndex, int sliceCount, float rangeDistance) {
     return FOG_FROXEL_NEAR * pow(rangeDistance / FOG_FROXEL_NEAR, float(boundaryIndex) / float(sliceCount));
+}
+
+// Conservative maximum world distance from the eye over all pixels whose bilinear froxel lookup can read (column, row),
+// or a negative value when any touched tile holds sky or unprojection is degenerate:
+float fogFroxelMaxOpaqueDistance(int column, int row) {
+    ivec2 maxScreenPixel = max(ivec2(screenSize) - ivec2(1), ivec2(0));
+    ivec2 minPx = clamp(ivec2(floor((vec2(column, row) - vec2(0.5)) * float(divisor))), ivec2(0), maxScreenPixel);
+    ivec2 maxPx = clamp(ivec2(floor((vec2(column, row) + vec2(1.5)) * float(divisor))), ivec2(0), maxScreenPixel);
+    ivec2 maxTile = max(opaqueDepthTileSize - ivec2(1), ivec2(0));
+    ivec2 tMin = min(minPx >> FOG_DEPTH_TILE_SHIFT, maxTile);
+    ivec2 tMax = min(maxPx >> FOG_DEPTH_TILE_SHIFT, maxTile);
+    float maxDepth = 0.0;
+    for (int ty = tMin.y; ty <= tMax.y; ty++) {
+        for (int tx = tMin.x; tx <= tMax.x; tx++) {
+            float tileDepth = texelFetch(opaqueDepthTiles, ivec2(tx, ty), 0).r;
+            if (tileDepth >= 1.0) {
+                return -1.0;
+            }
+            maxDepth = max(maxDepth, tileDepth);
+        }
+    }
+    vec2 ndcMin = (vec2(minPx) / screenSize) * 2.0 - 1.0;
+    vec2 ndcMax = ((vec2(maxPx) + vec2(1.0)) / screenSize) * 2.0 - 1.0;
+    float ndcZ = maxDepth * 2.0 - 1.0;
+    vec4 zBase = inverseViewProjection * vec4(0.0, 0.0, ndcZ, 1.0);
+    vec4 col0 = inverseViewProjection[0];
+    vec4 col1 = inverseViewProjection[1];
+    float maxDistSq = 0.0;
+    for (int corner = 0; corner < 4; corner++) {
+        float cx = (corner & 1) != 0 ? ndcMax.x : ndcMin.x;
+        float cy = (corner & 2) != 0 ? ndcMax.y : ndcMin.y;
+        vec4 p = zBase + cx * col0 + cy * col1;
+        if (!(p.w > 0.0)) {
+            return -1.0;
+        }
+        vec3 offset = p.xyz / p.w;
+        float dSq = dot(offset, offset);
+        if (isnan(dSq) || isinf(dSq)) {
+            return -1.0;
+        }
+        maxDistSq = max(maxDistSq, dSq);
+    }
+    return sqrt(maxDistSq) * 1.001 + 0.05;
 }
 
 // The unit direction of the center ray of a column, from the eye through the screen point at the center of the column's
@@ -61,6 +110,15 @@ void main() {
         direction = normalize(selfTestOffsets[column]);
     } else {
         direction = fogFroxelColumnDirection(column, row);
+        if (hasOpaqueDepthTiles != 0 && slice > 1) {
+            float maxOpaqueDist = fogFroxelMaxOpaqueDistance(column, row);
+            if (maxOpaqueDist >= 0.0 && startDistance > maxOpaqueDist) {
+                float analyticDepth = max(0.0,
+                        snowWalkTauAt(endDistance, 1.0, direction.y) - snowWalkTauAt(startDistance, 1.0, direction.y));
+                fragColor = vec4(analyticDepth, 0.0, 0.0, 0.0);
+                return;
+            }
+        }
     }
     int nearSteps;
     bool nearCapped;

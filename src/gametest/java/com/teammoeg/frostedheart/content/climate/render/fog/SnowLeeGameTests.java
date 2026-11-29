@@ -1163,13 +1163,13 @@ public final class SnowLeeGameTests {
                 SnowFlakes.COUNT_FADE_FLAKES, 0.0);
         checkShaderConstant(helper, "snow_flake_look.fsh", lookFsh, "SNOW_SHAPE_REACH", SnowFlakes.SHAPE_REACH,
                 1.0e-6);
+        checkShaderConstant(helper, "snow_flake_look.fsh", lookFsh, "SNOW_LONGEST_SHAPE_STREAK",
+                SnowFlakes.LONGEST_SHAPE_STREAK, 0.0);
 
         // snow_flakes_draw.glsl:
         checkShaderConstant(helper, "snow_flakes_draw.glsl", drawGlsl, "SNOW_SHAPE_SIZE", SnowFlakes.SHAPE_SIZE, 0.0);
         checkShaderConstant(helper, "snow_flakes_draw.glsl", drawGlsl, "SNOW_SHAPE_REACH", SnowFlakes.SHAPE_REACH,
                 1.0e-6);
-        checkShaderConstant(helper, "snow_flakes_draw.glsl", drawGlsl, "SNOW_LONGEST_SHAPE_STREAK",
-                SnowFlakes.LONGEST_SHAPE_STREAK, 0.0);
 
         // snow_lee.glsl:
         checkLeeShaderConstants(helper, "snow_lee.glsl", leeGlsl);
@@ -1861,6 +1861,8 @@ public final class SnowLeeGameTests {
         }
         helper.assertTrue(lookSource.contains("uniform sampler2D flakeVelocity;"),
                 "snow_flake_look.fsh is missing flakeVelocity sampler");
+        helper.assertTrue(lookSource.contains("uniform sampler2D depthTiles;"),
+                "snow_flake_look.fsh is missing depthTiles Hi-Z sampler");
         helper.assertTrue(!lookSource.contains("snowLeeVerticalVelocityAt"),
                 "snow_flake_look.fsh should read stored velocity instead of recomputing lee vertical velocity");
         helper.assertTrue(SnowFlakes.STATE_WIDTH % SnowFlakes.COMPACT_GROUP_SIZE == 0,
@@ -1886,7 +1888,7 @@ public final class SnowLeeGameTests {
                     "snow_flakes_draw.glsl is missing precomputed sampler: " + sampler);
         }
         String[] forbiddenDrawLookups = {"shareVolume", "excesses", "leeMap", "cavityMap", "lampLightmap",
-                "lampShownLevelAt"};
+                "lampShownLevelAt", "depthTiles"};
         for (String lookup : forbiddenDrawLookups) {
             helper.assertTrue(!drawSource.contains(lookup),
                     "snow_flakes_draw.glsl should not perform precomputed lookup: " + lookup);

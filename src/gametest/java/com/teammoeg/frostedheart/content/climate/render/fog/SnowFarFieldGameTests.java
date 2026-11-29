@@ -316,6 +316,35 @@ public final class SnowFarFieldGameTests {
             helper.assertTrue(half >= 1 && half < SnowFarField.CELL_COORD_BIAS,
                     "gridHalf out of packable bounds for shell " + shell + ": " + half);
         }
+
+        // Per-cell turbulence pad matches seam peak inside halfSide, fades monotonically to 0 at 2 * halfSide, and
+        // stays 0 for the vertical cavity stream and outer shells:
+        double halfSide = 10.0;
+        double flutter = 0.35;
+        double swirl = 0.5;
+        double turbStrength = 6.0;
+        double basePad = Math.max(SnowFarField.CELL_BASE_PAD, SnowFarField.cellFlutterPad(flutter, swirl));
+        double fullSeamPad = SnowFarField.cellPad(0, flutter, swirl, turbStrength);
+        checkNear(helper, "wind shell 0 pad at seam",
+                SnowFarField.cellPadAtDistance(0, SnowFarField.DRIFT_STREAM_WIND, halfSide, halfSide, flutter, swirl,
+                        turbStrength),
+                fullSeamPad);
+        checkNear(helper, "wind shell 0 pad at outer boundary",
+                SnowFarField.cellPadAtDistance(0, SnowFarField.DRIFT_STREAM_WIND, 2.0 * halfSide, halfSide, flutter,
+                        swirl, turbStrength),
+                basePad);
+        double midPad = SnowFarField.cellPadAtDistance(0, SnowFarField.DRIFT_STREAM_WIND, 1.5 * halfSide, halfSide,
+                flutter, swirl, turbStrength);
+        helper.assertTrue(midPad > basePad && midPad < fullSeamPad,
+                "Wind shell 0 pad at 1.5 * halfSide should lie strictly between basePad and seam pad: " + midPad);
+        checkNear(helper, "vertical shell 0 pad has no turbulence",
+                SnowFarField.cellPadAtDistance(0, SnowFarField.DRIFT_STREAM_VERTICAL, halfSide, halfSide, flutter,
+                        swirl, turbStrength),
+                basePad);
+        checkNear(helper, "wind shell 1 pad has no turbulence",
+                SnowFarField.cellPadAtDistance(1, SnowFarField.DRIFT_STREAM_WIND, halfSide, halfSide, flutter, swirl,
+                        turbStrength),
+                basePad);
         helper.succeed();
     }
 
@@ -446,27 +475,33 @@ public final class SnowFarFieldGameTests {
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 20)
     public static void stripAtlasTexelPackingAndDepthTileDimensions(GameTestHelper helper) {
-        helper.assertTrue(SnowFarField.STRIP_ATLAS_WIDTH == SnowFarField.STRIPS_PER_ROW * SnowFarField.BATCH_SIZE,
-                "Strip atlas width must equal strips per row times batch size");
+        helper.assertTrue(SnowFarField.BATCH_TILE_WIDTH * SnowFarField.BATCH_TILE_HEIGHT == SnowFarField.BATCH_SIZE,
+                "Batch tile area must equal BATCH_SIZE");
+        helper.assertTrue(SnowFarField.STRIP_ATLAS_WIDTH == SnowFarField.TILES_PER_ROW * SnowFarField.BATCH_TILE_WIDTH,
+                "Strip atlas width must equal tiles per row times batch tile width");
         helper.assertTrue(SnowFarField.STRIP_ATLAS_STRIPS == SnowFarField.CELL_TF_CAPACITY,
                 "Strip atlas capacity must match Pass 1 CELL_TF_CAPACITY");
 
-        // Every strip index maps 1-to-1 to a unique non-overlapping 32x1 strip, and base + slot never carries into y:
-        int[] sampleStrips = {0, 1, 31, 32, 33, 512, 16384, SnowFarField.STRIP_ATLAS_STRIPS - 1};
-        for (int stripIndex : sampleStrips) {
-            int row = stripIndex / SnowFarField.STRIPS_PER_ROW;
-            int col = stripIndex - row * SnowFarField.STRIPS_PER_ROW;
-            int baseX = col * SnowFarField.BATCH_SIZE;
-            int basePacked = SnowFarField.packVisibleTexel(baseX, row);
-            for (int slot = 0; slot < SnowFarField.BATCH_SIZE; slot++) {
-                int packedByAdd = basePacked + slot;
-                int packedDirect = SnowFarField.packVisibleTexel(baseX + slot, row);
-                helper.assertTrue(packedByAdd == packedDirect,
-                        "Strip base + slot must equal direct packing without carry into y");
-                helper.assertTrue(SnowFarField.unpackVisibleTexelX(packedByAdd) == baseX + slot,
-                        "Unpacked x mismatch for strip " + stripIndex + " slot " + slot);
-                helper.assertTrue(SnowFarField.unpackVisibleTexelY(packedByAdd) == row,
-                        "Unpacked y mismatch for strip " + stripIndex + " slot " + slot);
+        // Every tile index maps 1-to-1 to a unique non-overlapping 8x4 tile and round-trips through 1-uint packing:
+        int[] sampleTiles = {0, 1, 127, 128, 129, 512, 16384, 32768, 49152, SnowFarField.STRIP_ATLAS_STRIPS - 1};
+        for (int tileIndex : sampleTiles) {
+            int tileRow = tileIndex / SnowFarField.TILES_PER_ROW;
+            int tileCol = tileIndex - tileRow * SnowFarField.TILES_PER_ROW;
+            int baseX = tileCol * SnowFarField.BATCH_TILE_WIDTH;
+            int baseY = tileRow * SnowFarField.BATCH_TILE_HEIGHT;
+            helper.assertTrue(baseX + SnowFarField.BATCH_TILE_WIDTH <= SnowFarField.STRIP_ATLAS_WIDTH
+                            && baseY + SnowFarField.BATCH_TILE_HEIGHT <= SnowFarField.STRIP_ATLAS_HEIGHT,
+                    "Tile " + tileIndex + " falls outside the far-field atlas");
+            for (int ly = 0; ly < SnowFarField.BATCH_TILE_HEIGHT; ly++) {
+                for (int lx = 0; lx < SnowFarField.BATCH_TILE_WIDTH; lx++) {
+                    int x = baseX + lx;
+                    int y = baseY + ly;
+                    int packed = SnowFarField.packVisibleTexel(x, y);
+                    helper.assertTrue(SnowFarField.unpackVisibleTexelX(packed) == x,
+                            "Unpacked x mismatch for tile " + tileIndex + " offset (" + lx + ", " + ly + ")");
+                    helper.assertTrue(SnowFarField.unpackVisibleTexelY(packed) == y,
+                            "Unpacked y mismatch for tile " + tileIndex + " offset (" + lx + ", " + ly + ")");
+                }
             }
         }
 
@@ -501,8 +536,10 @@ public final class SnowFarFieldGameTests {
         Map<String, Double> genGlsl = parseShaderConstants(helper, "snow_far_generate.glsl");
         Map<String, Double> compactGlsl = parseShaderConstants(helper, "snow_far_compact.glsl");
         Map<String, Double> drawGlsl = parseShaderConstants(helper, "snow_far_draw.glsl");
-        Map<String, Double> nearDrawGlsl = parseShaderConstants(helper, "snow_flakes_draw.glsl");
-        if (cullGlsl == null || genGlsl == null || compactGlsl == null || drawGlsl == null || nearDrawGlsl == null) {
+        Map<String, Double> nearLookGlsl = parseShaderConstants(helper, "snow_flake_look.fsh");
+        Map<String, Double> fogInjectGlsl = parseShaderConstants(helper, "weather_fog_inject.fsh");
+        if (cullGlsl == null || genGlsl == null || compactGlsl == null || drawGlsl == null || nearLookGlsl == null
+                || fogInjectGlsl == null) {
             return;
         }
 
@@ -525,6 +562,8 @@ public final class SnowFarFieldGameTests {
                 SnowFarField.LEAST_RADIUS_PIXELS, 1.0e-6);
         checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_SPRITE_REACH",
                 SnowFarField.SPRITE_REACH, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_CELL_BASE_PAD",
+                SnowFarField.CELL_BASE_PAD, 1.0e-6);
         checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_COARSE_DEPTH_TILE_SHIFT",
                 SnowFarField.COARSE_DEPTH_TILE_SHIFT, 0.0);
         checkShaderConstant(helper, "snow_far_cull.glsl", cullGlsl, "FAR_CULL_DEPTH_TILE_MAX_COUNT",
@@ -571,12 +610,18 @@ public final class SnowFarFieldGameTests {
                 SnowFarField.STRIP_ATLAS_WIDTH, 0.0);
         checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_STRIP_ATLAS_HEIGHT",
                 SnowFarField.STRIP_ATLAS_HEIGHT, 0.0);
-        checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_STRIPS_PER_ROW",
-                SnowFarField.STRIPS_PER_ROW, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_BATCH_TILE_WIDTH",
+                SnowFarField.BATCH_TILE_WIDTH, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_BATCH_TILE_HEIGHT",
+                SnowFarField.BATCH_TILE_HEIGHT, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_TILES_PER_ROW",
+                SnowFarField.TILES_PER_ROW, 0.0);
         checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_STRIP_ATLAS_STRIPS",
                 SnowFarField.STRIP_ATLAS_STRIPS, 0.0);
         checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_SHAPE_REACH",
                 SnowFlakes.SHAPE_REACH, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_LONGEST_SHAPE_STREAK",
+                SnowFlakes.LONGEST_SHAPE_STREAK, 0.0);
         checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_DEPTH_TILE_SHIFT",
                 SnowFarField.DEPTH_TILE_SHIFT, 0.0);
         checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_DEPTH_TILE_MAX_COUNT",
@@ -585,17 +630,18 @@ public final class SnowFarFieldGameTests {
                 SnowFarField.DEPTH_CULL_MARGIN, 1.0e-9);
 
         // snow_far_compact.glsl:
-        checkShaderConstant(helper, "snow_far_compact.glsl", compactGlsl, "FAR_BATCH_SIZE",
-                SnowFarField.BATCH_SIZE, 0.0);
-        checkShaderConstant(helper, "snow_far_compact.glsl", compactGlsl, "FAR_STRIPS_PER_ROW",
-                SnowFarField.STRIPS_PER_ROW, 0.0);
+        checkShaderConstant(helper, "snow_far_compact.glsl", compactGlsl, "FAR_BATCH_TILE_WIDTH",
+                SnowFarField.BATCH_TILE_WIDTH, 0.0);
+        checkShaderConstant(helper, "snow_far_compact.glsl", compactGlsl, "FAR_BATCH_TILE_HEIGHT",
+                SnowFarField.BATCH_TILE_HEIGHT, 0.0);
+        checkShaderConstant(helper, "snow_far_compact.glsl", compactGlsl, "FAR_TILES_PER_ROW",
+                SnowFarField.TILES_PER_ROW, 0.0);
         checkShaderConstant(helper, "snow_far_compact.glsl", compactGlsl, "FAR_STRIP_ATLAS_STRIPS",
                 SnowFarField.STRIP_ATLAS_STRIPS, 0.0);
         checkShaderConstant(helper, "snow_far_compact.glsl", compactGlsl, "FAR_TEXEL_Y_SHIFT",
                 SnowFarField.TEXEL_Y_SHIFT, 0.0);
 
         // snow_far_draw.glsl:
-        checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_NEAREST_W", SnowFarField.NEAREST_W, 1.0e-6);
         checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_LEAST_RADIUS_PIXELS",
                 SnowFarField.LEAST_RADIUS_PIXELS, 1.0e-6);
         checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_SPRITE_REACH",
@@ -604,49 +650,63 @@ public final class SnowFarFieldGameTests {
                 SnowFarField.PROFILE_INNER, 1.0e-6);
         checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_PROFILE_OUTER",
                 SnowFarField.PROFILE_OUTER, 1.0e-6);
-        checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_CLUSTER_SATURATION_THRESHOLD",
-                SnowFarField.CLUSTER_SATURATION_THRESHOLD, 1.0e-6);
-        checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_CLUSTER_ALPHA_CAP",
-                SnowFarField.CLUSTER_ALPHA_CAP, 1.0e-6);
         checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_DRAW_SHAPE_STRIDE",
                 SnowFarField.DRAW_SHAPE_STRIDE, 0.0);
         checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_SHAPE_SIZE", SnowFlakes.SHAPE_SIZE, 0.0);
         checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_SHAPE_REACH", SnowFlakes.SHAPE_REACH, 1.0e-6);
-        checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_LONGEST_SHAPE_STREAK",
-                SnowFlakes.LONGEST_SHAPE_STREAK, 0.0);
         checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_TEXEL_Y_SHIFT",
                 SnowFarField.TEXEL_Y_SHIFT, 0.0);
         checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_TEXEL_X_MASK",
                 SnowFarField.TEXEL_X_MASK, 0.0);
-        checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_DEPTH_TILE_SHIFT",
+
+        // snow_flake_look.fsh:
+        checkShaderConstant(helper, "snow_flake_look.fsh", nearLookGlsl, "SNOW_DEPTH_TILE_SHIFT",
                 SnowFarField.DEPTH_TILE_SHIFT, 0.0);
-        checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_DEPTH_TILE_MAX_COUNT",
+        checkShaderConstant(helper, "snow_flake_look.fsh", nearLookGlsl, "SNOW_DEPTH_TILE_MAX_COUNT",
                 SnowFarField.DEPTH_TILE_MAX_COUNT, 0.0);
-        checkShaderConstant(helper, "snow_far_draw.glsl", drawGlsl, "FAR_DEPTH_CULL_MARGIN",
+        checkShaderConstant(helper, "snow_flake_look.fsh", nearLookGlsl, "SNOW_DEPTH_CULL_MARGIN",
                 SnowFarField.DEPTH_CULL_MARGIN, 1.0e-9);
 
-        // snow_flakes_draw.glsl:
-        checkShaderConstant(helper, "snow_flakes_draw.glsl", nearDrawGlsl, "SNOW_DEPTH_TILE_SHIFT",
+        // weather_fog_inject.fsh:
+        checkShaderConstant(helper, "weather_fog_inject.fsh", fogInjectGlsl, "FOG_DEPTH_TILE_SHIFT",
                 SnowFarField.DEPTH_TILE_SHIFT, 0.0);
-        checkShaderConstant(helper, "snow_flakes_draw.glsl", nearDrawGlsl, "SNOW_DEPTH_TILE_MAX_COUNT",
-                SnowFarField.DEPTH_TILE_MAX_COUNT, 0.0);
-        checkShaderConstant(helper, "snow_flakes_draw.glsl", nearDrawGlsl, "SNOW_DEPTH_CULL_MARGIN",
-                SnowFarField.DEPTH_CULL_MARGIN, 1.0e-9);
+
+        String farCompactSource = readShaderSource(helper, "snow_far_compact.glsl");
+        String farDrawSource = readShaderSource(helper, "snow_far_draw.glsl");
+        if (farCompactSource == null || farDrawSource == null) {
+            return;
+        }
+        helper.assertTrue(farCompactSource.contains("layout(points, max_vertices = 32) out;"),
+                "snow_far_compact.glsl is missing 32-vertex point compaction output");
+        helper.assertTrue(farCompactSource.contains("flat out uint farVisibleTexel;"),
+                "snow_far_compact.glsl is missing farVisibleTexel transform feedback output");
+        helper.assertTrue(farDrawSource.contains("in uint farVisibleTexel;"),
+                "snow_far_draw.glsl is missing compacted farVisibleTexel input");
+        helper.assertTrue(farDrawSource.contains("layout(triangle_strip, max_vertices = 4) out;"),
+                "snow_far_draw.glsl is missing 4-vertex quad expansion geometry stage");
+        helper.assertTrue(!farDrawSource.contains("depthTiles"),
+                "snow_far_draw.glsl should not sample depthTiles after Pass 2A culling");
 
         helper.succeed();
     }
 
-    private static Map<String, Double> parseShaderConstants(GameTestHelper helper, String shaderFile) {
+    private static String readShaderSource(GameTestHelper helper, String shaderFile) {
         String resourcePath = "/assets/frostedheart/shaders/" + shaderFile;
-        String source;
         try (InputStream stream = SnowFarField.class.getResourceAsStream(resourcePath)) {
             if (stream == null) {
                 helper.fail("Shader resource " + resourcePath + " was not found on the classpath");
                 return null;
             }
-            source = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException exception) {
             helper.fail("Failed to read shader resource " + resourcePath + ": " + exception.getMessage());
+            return null;
+        }
+    }
+
+    private static Map<String, Double> parseShaderConstants(GameTestHelper helper, String shaderFile) {
+        String source = readShaderSource(helper, shaderFile);
+        if (source == null) {
             return null;
         }
         Map<String, Double> constants = new HashMap<>();
