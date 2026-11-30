@@ -17,7 +17,7 @@
  *
  */
 
-package com.teammoeg.frostedheart.content.climate.render;
+package com.teammoeg.frostedheart.content.climate.render.goggle;
 
 import blusunrize.immersiveengineering.api.multiblocks.blocks.logic.IMultiblockBE;
 import blusunrize.immersiveengineering.api.multiblocks.blocks.logic.IMultiblockState;
@@ -38,7 +38,7 @@ public record GoggleOverlayContext(Minecraft minecraft, ClientLevel level, Block
         boolean hasPlantInformation) {
     /** Resolves the proxy target once and snapshots the equipment and multiblock state. */
     public static GoggleOverlayContext at(Minecraft mc, BlockPos target) {
-        BlockPos position = TemperatureGoogleRenderer.proxiedOverlayPosition(mc.level, target);
+        BlockPos position = TemperatureGoggleRenderer.proxiedOverlayPosition(mc.level, target);
         BlockState state = mc.level.getBlockState(position);
         BlockEntity entity = mc.level.getBlockEntity(position);
         IMultiblockState multiblock = entity instanceof IMultiblockBE be ? be.getHelper().getState() : null;

@@ -26,7 +26,7 @@ import com.teammoeg.frostedheart.bootstrap.reference.FHParticleTypes;
 import com.teammoeg.frostedheart.bootstrap.reference.FHSoundEvents;
 import com.teammoeg.frostedheart.content.climate.block.generator.GeneratorScreen;
 import com.teammoeg.frostedheart.content.climate.player.PlayerTemperatureData;
-import com.teammoeg.frostedheart.content.climate.render.TemperatureGoogleRenderer;
+import com.teammoeg.frostedheart.content.climate.render.goggle.TemperatureGoggleRenderer;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.sounds.SoundSource;
@@ -123,7 +123,7 @@ public class ClimateClientEvents {
     public static class ModBusEvents {
         @SubscribeEvent
         public static void registerGuiOverlays(RegisterGuiOverlaysEvent event) {
-            event.registerAboveAll("temperature_google_info", TemperatureGoogleRenderer.OVERLAY);
+            event.registerAboveAll("temperature_google_info", TemperatureGoggleRenderer.OVERLAY);
         }
     }
     

@@ -19,36 +19,28 @@
 
 package com.teammoeg.frostedheart.content.incubator;
 
-import javax.annotation.Nonnull;
-
 import com.simibubi.create.content.equipment.goggles.IHaveGoggleInformation;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
-
-import com.teammoeg.frostedheart.content.climate.render.TemperatureGoogleRenderer;
-import com.teammoeg.frostedheart.content.steamenergy.ClientHeatNetworkData;
+import com.teammoeg.frostedheart.content.climate.render.goggle.TemperatureGoggleRenderer;
 import com.teammoeg.frostedheart.content.steamenergy.HeatEndpoint;
-
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetwork;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetworkProvider;
-import com.teammoeg.frostedheart.util.Lang;
-import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.util.LazyOptional;
 import org.jetbrains.annotations.Nullable;
 
+import javax.annotation.Nonnull;
 import java.util.List;
-
-import static net.minecraft.ChatFormatting.GRAY;
 
 public class HeatIncubatorTileEntity extends IncubatorTileEntity implements HeatNetworkProvider, IHaveGoggleInformation {
     HeatEndpoint network = HeatEndpoint.consumer(10, 5);
@@ -125,6 +117,6 @@ public class HeatIncubatorTileEntity extends IncubatorTileEntity implements Heat
 
     @Override
     public boolean addToGoggleTooltip(List<Component> tooltip, boolean isPlayerSneaking) {
-        return TemperatureGoogleRenderer.addHeatNetworkInfoToTooltip(tooltip, isPlayerSneaking, worldPosition);
+        return TemperatureGoggleRenderer.addHeatNetworkInfoToTooltip(tooltip, isPlayerSneaking, worldPosition);
     }
 }

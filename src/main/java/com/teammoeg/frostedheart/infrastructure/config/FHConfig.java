@@ -23,13 +23,11 @@ import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import com.teammoeg.chorda.client.cui.screenadapter.OverlayPositioner;
 import com.teammoeg.chorda.math.Colors;
 import com.teammoeg.frostedheart.content.climate.FHTemperatureDifficulty;
-import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
-import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.ClimateEventModel;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClockSource;
+import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
+import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
 import com.teammoeg.frostedheart.content.town.model.TownModelParameters;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.biome.Biomes;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.config.ModConfig;
@@ -38,7 +36,6 @@ import net.minecraftforge.fml.event.config.ModConfigEvent;
 import java.time.MonthDay;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Stream;
 
 public class FHConfig {
 	/**
@@ -245,7 +242,6 @@ public class FHConfig {
 	 * 
 	 */
 	public static class Common {
-		public final ForgeConfigSpec.IntValue sledGroundTransitionTicks;
 		public static class ThermalRuntime {
 			public final ForgeConfigSpec.DoubleValue airHeatCapacityJPerBlockK;
 			public final ForgeConfigSpec.BooleanValue continuousAirNativeCheckpoint;
@@ -325,11 +321,6 @@ public class FHConfig {
 		public final ForgeConfigSpec.ConfigValue<Boolean> enableUpdateReminder;
 
 		Common(ForgeConfigSpec.Builder builder) {
-			builder.push("Sled");
-			sledGroundTransitionTicks = builder
-				.comment("Ticks to smoothly transition sled ground friction and forward acceleration. 20 ticks = 1 second; 0 switches immediately.")
-				.defineInRange("sledGroundTransitionTicks", 10, 0, Integer.MAX_VALUE);
-			builder.pop();
 			THERMAL_RUNTIME = new ThermalRuntime(builder);
 
 			builder.push("Miscellaneous");
@@ -2188,6 +2179,7 @@ public class FHConfig {
 			public final ForgeConfigSpec.BooleanValue keepEquipments;
 			public final ForgeConfigSpec.BooleanValue fixEssJeiIssue;
 			public final ForgeConfigSpec.ConfigValue<List<? extends String>> developers;
+			public final ForgeConfigSpec.IntValue sledGroundTransitionTicks;
 			public final ForgeConfigSpec.ConfigValue<Boolean> enablePlayerPooping;
 			public final ForgeConfigSpec.BooleanValue enableDailyKitchen;
 			public final ForgeConfigSpec.ConfigValue<Boolean> enableScenario;
@@ -2206,6 +2198,11 @@ public class FHConfig {
 				developers = builder
 					.comment("Special array of players")
 					.defineList("Player Whitelist", DEFAULT_WHITELIST, s -> true);
+				builder.push("Sled");
+				sledGroundTransitionTicks = builder
+						.comment("Ticks to smoothly transition sled ground friction and forward acceleration. 20 ticks = 1 second; 0 switches immediately.")
+						.defineInRange("sledGroundTransitionTicks", 20, 0, Integer.MAX_VALUE);
+				builder.pop();
 				enablePlayerPooping = builder
 					.comment("Enables the pooping mechanic through shifting.")
 					.define("enablePlayerPooping", true);

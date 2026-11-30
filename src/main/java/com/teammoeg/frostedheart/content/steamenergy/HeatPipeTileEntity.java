@@ -20,13 +20,12 @@
 package com.teammoeg.frostedheart.content.steamenergy;
 
 import com.simibubi.create.content.equipment.goggles.IHaveGoggleInformation;
+import com.teammoeg.chorda.block.entity.CTickableBlockEntity;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
+import com.teammoeg.frostedheart.content.climate.render.goggle.TemperatureGoggleRenderer;
 import com.teammoeg.frostedheart.content.steamenergy.pipe.CPipeBlock;
 import com.teammoeg.frostedheart.content.steamenergy.pipe.CPipeBlockEntity;
 import com.teammoeg.frostedheart.util.Lang;
-import com.teammoeg.chorda.block.entity.CTickableBlockEntity;
-import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
-import com.teammoeg.frostedheart.content.climate.render.TemperatureGoogleRenderer;
-
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -87,8 +86,8 @@ public class HeatPipeTileEntity extends CPipeBlockEntity implements NetworkConne
     public boolean addToGoggleTooltip(List<Component> tooltip, boolean isPlayerSneaking) {
         Lang.tooltip("heat_stats").forGoggles(tooltip);
 
-        if (TemperatureGoogleRenderer.hasHeatNetworkData()) {
-            ClientHeatNetworkData data = TemperatureGoogleRenderer.getHeatNetworkData();
+        if (TemperatureGoggleRenderer.hasHeatNetworkData()) {
+            ClientHeatNetworkData data = TemperatureGoggleRenderer.getHeatNetworkData();
 
             Lang.translate("tooltip", "pressure.network")
                     .style(GRAY)

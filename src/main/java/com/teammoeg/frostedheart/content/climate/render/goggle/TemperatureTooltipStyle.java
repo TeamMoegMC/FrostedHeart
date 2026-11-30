@@ -1,8 +1,7 @@
-package com.teammoeg.frostedheart.content.climate.render;
+package com.teammoeg.frostedheart.content.climate.render.goggle;
 
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.vertex.PoseStack;
-import java.util.List;
 import com.simibubi.create.compat.Mods;
 import com.simibubi.create.foundation.gui.RemovedGuiUtils;
 import com.simibubi.create.foundation.gui.Theme;
@@ -17,8 +16,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.util.Mth;
 
+import java.util.List;
+
 /** Original Create-compatible tooltip layout, colors and animation. */
-public final class TemperatureTooltipStyle implements TemperatureGoogleRenderer.OverlayStyle {
+public final class TemperatureTooltipStyle implements TemperatureGoggleRenderer.OverlayStyle {
     @Override
     public void render(GuiGraphics graphics, List<Component> tooltip, float partialTicks, int width, int height) {
         Minecraft mc = Minecraft.getInstance();
@@ -46,7 +47,7 @@ public final class TemperatureTooltipStyle implements TemperatureGoogleRenderer.
         posX = Math.min(posX, width - tooltipTextWidth - 20);
         posY = Math.min(posY, height - tooltipHeight - 20);
 
-        float fade = Mth.clamp((TemperatureGoogleRenderer.hoverTicks + partialTicks) / 24f, 0, 1);
+        float fade = Mth.clamp((TemperatureGoggleRenderer.hoverTicks + partialTicks) / 24f, 0, 1);
         Boolean useCustom = cfg.overlayCustomColor.get();
         Color colorBackground = useCustom ? new Color(cfg.overlayBackgroundColor.get())
                 : Theme.c(Theme.Key.VANILLA_TOOLTIP_BACKGROUND)

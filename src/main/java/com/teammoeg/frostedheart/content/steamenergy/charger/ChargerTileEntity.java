@@ -19,15 +19,6 @@
 
 package com.teammoeg.frostedheart.content.steamenergy.charger;
 
-import static net.minecraft.ChatFormatting.GRAY;
-
-import java.util.List;
-import java.util.Objects;
-
-import com.teammoeg.frostedheart.content.climate.render.TemperatureGoogleRenderer;
-import com.teammoeg.frostedheart.content.steamenergy.ClientHeatNetworkData;
-import org.jetbrains.annotations.Nullable;
-
 import com.simibubi.create.content.equipment.goggles.IHaveGoggleInformation;
 import com.teammoeg.chorda.block.CBlockInterfaces;
 import com.teammoeg.chorda.block.entity.CBlockEntity;
@@ -37,15 +28,16 @@ import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
 import com.teammoeg.frostedheart.bootstrap.reference.FHParticleTypes;
 import com.teammoeg.frostedheart.content.climate.recipe.CampfireDefrostRecipe;
+import com.teammoeg.frostedheart.content.climate.render.goggle.TemperatureGoggleRenderer;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillAssembly;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillPower;
+import com.teammoeg.frostedheart.content.steamenergy.ClientHeatNetworkData;
 import com.teammoeg.frostedheart.content.steamenergy.HeatEndpoint;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetwork;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetworkProvider;
 import com.teammoeg.frostedheart.content.steamenergy.capabilities.HeatStorageCapability;
-import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillAssembly;
-import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillPower;
 import com.teammoeg.frostedheart.util.Lang;
 import com.teammoeg.frostedheart.util.client.FHClientUtils;
-
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -71,6 +63,12 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.util.LazyOptional;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+import java.util.Objects;
+
+import static net.minecraft.ChatFormatting.GRAY;
 
 public class ChargerTileEntity extends CBlockEntity implements CTickableBlockEntity, CBlockInterfaces.IActiveState,
         IHaveGoggleInformation, HeatNetworkProvider {
@@ -404,8 +402,8 @@ public class ChargerTileEntity extends CBlockEntity implements CTickableBlockEnt
                     .forGoggles(tooltip);
         }
 
-        if (TemperatureGoogleRenderer.hasHeatNetworkData()) {
-            ClientHeatNetworkData data = TemperatureGoogleRenderer.getHeatNetworkData();
+        if (TemperatureGoggleRenderer.hasHeatNetworkData()) {
+            ClientHeatNetworkData data = TemperatureGoggleRenderer.getHeatNetworkData();
 
             Lang.translate("tooltip", "pressure.network")
                     .style(GRAY)

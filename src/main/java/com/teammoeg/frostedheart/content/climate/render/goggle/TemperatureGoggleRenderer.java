@@ -17,18 +17,14 @@
  *
  */
 
-package com.teammoeg.frostedheart.content.climate.render;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
+package com.teammoeg.frostedheart.content.climate.render.goggle;
 
 import com.simibubi.create.CreateClient;
 import com.simibubi.create.content.equipment.goggles.IProxyHoveringInformation;
 import com.simibubi.create.foundation.blockEntity.behaviour.ValueBox;
 import com.simibubi.create.foundation.outliner.Outliner;
+import com.teammoeg.chorda.client.cui.screenadapter.CUIOverlay;
 import com.teammoeg.frostedheart.content.steamenergy.ClientHeatNetworkData;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
@@ -40,15 +36,19 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.client.gui.overlay.ForgeGui;
 import net.minecraftforge.client.gui.overlay.IGuiOverlay;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
 
 /**
  * Adapted from @link{com.simibubi.create.content.equipment.goggles.GoggleOverlayRenderer}
  * <p>
  * Add temperature info to goggles overlay
  */
-public class TemperatureGoogleRenderer {
+public class TemperatureGoggleRenderer {
     /** Uses the same named primary-layer and child-element structure as the other CUI HUDs. */
-    public static final IGuiOverlay OVERLAY = new com.teammoeg.chorda.client.cui.screenadapter.CUIOverlay(TemperatureOverlay.INSTANCE);
+    public static final IGuiOverlay OVERLAY = new CUIOverlay(GoggleOverlay.INSTANCE);
 
     /** Presentation contract for alternate overlay styles. */
     @FunctionalInterface

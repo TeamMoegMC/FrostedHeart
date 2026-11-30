@@ -17,9 +17,8 @@
  *
  */
 
-package com.teammoeg.frostedheart.content.climate.render;
+package com.teammoeg.frostedheart.content.climate.render.goggle;
 
-import java.util.List;
 import com.simibubi.create.content.equipment.goggles.IHaveGoggleInformation;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.content.steamenergy.ClientHeatNetworkData;
@@ -30,6 +29,8 @@ import com.teammoeg.frostedheart.util.Lang;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+
+import java.util.List;
 
 /** Owns live heat-network data and its goggles text adapter. */
 final class HeatNetworkOverlayInformation {

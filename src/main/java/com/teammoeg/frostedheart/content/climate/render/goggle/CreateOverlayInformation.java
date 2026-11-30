@@ -17,10 +17,8 @@
  *
  */
 
-package com.teammoeg.frostedheart.content.climate.render;
+package com.teammoeg.frostedheart.content.climate.render.goggle;
 
-import java.util.ArrayList;
-import java.util.List;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.contraptions.IDisplayAssemblyExceptions;
 import com.simibubi.create.content.contraptions.piston.MechanicalPistonBlock;
@@ -33,6 +31,9 @@ import com.simibubi.create.foundation.utility.Iterate;
 import com.simibubi.create.foundation.utility.Lang;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /** Create and Immersive Engineering information adapters; presentation lives in OverlayStyle. */
 final class CreateOverlayInformation {

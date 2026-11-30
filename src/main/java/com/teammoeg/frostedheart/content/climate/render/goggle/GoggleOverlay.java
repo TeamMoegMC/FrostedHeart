@@ -17,9 +17,8 @@
  *
  */
 
-package com.teammoeg.frostedheart.content.climate.render;
+package com.teammoeg.frostedheart.content.climate.render.goggle;
 
-import java.util.List;
 import com.teammoeg.chorda.client.ClientUtils;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.PrimaryLayer;
@@ -27,12 +26,16 @@ import com.teammoeg.chorda.client.cui.base.UIElement;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
+import java.util.List;
+
 /** CUI primary layer for the goggles readout, following KeyHintOverlay and TipOverlay's lifecycle. */
-public final class TemperatureOverlay extends PrimaryLayer {
-    public static final TemperatureOverlay INSTANCE = new TemperatureOverlay();
+public final class GoggleOverlay extends PrimaryLayer {
+    public static final GoggleOverlay INSTANCE = new GoggleOverlay();
     private final ReadoutElement readout = new ReadoutElement(this);
 
-    private TemperatureOverlay() {}
+    private GoggleOverlay() {
+        setScissorEnabled(false);
+    }
 
     @Override
     public void addChildUIElements() {
@@ -43,12 +46,12 @@ public final class TemperatureOverlay extends PrimaryLayer {
     @Override
     public void onBeforeRender() {
         super.onBeforeRender();
-        readout.lines = TemperatureGoogleRenderer.collectFrameInformation();
+        readout.lines = TemperatureGoggleRenderer.collectFrameInformation();
         // Styles own screen-relative placement; the element supplies their full viewport.
-        int width = ClientUtils.screenWidth();
-        int height = ClientUtils.screenHeight();
-        setSize(width, height);
-        readout.setSize(width, height);
+//        int width = ClientUtils.screenWidth();
+//        int height = ClientUtils.screenHeight();
+//        setSize(width, height);
+//        readout.setSize(width, height);
     }
 
     @Override
@@ -73,7 +76,8 @@ public final class TemperatureOverlay extends PrimaryLayer {
 
         @Override
         public void render(GuiGraphics graphics, int x, int y, int width, int height, RenderingHint hint) {
-            TemperatureGoogleRenderer.drawReadout(graphics, lines, framePartialTick, width, height);
+//            hint.theme(this).drawTooltip(graphics, lines, x ,y, 0);
+            TemperatureGoggleRenderer.drawReadout(graphics, lines, framePartialTick, ClientUtils.screenWidth(), ClientUtils.screenHeight());
         }
     }
 }

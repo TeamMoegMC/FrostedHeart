@@ -19,32 +19,30 @@
 
 package com.teammoeg.frostedheart.content.climate.block.generator.t2;
 
-import static net.minecraft.ChatFormatting.*;
-
-import java.util.List;
-
-import org.jetbrains.annotations.Nullable;
-
+import blusunrize.immersiveengineering.api.multiblocks.blocks.util.StoredCapability;
 import com.simibubi.create.content.equipment.goggles.IHaveGoggleInformation;
-import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
+import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.climate.block.generator.GeneratorData;
 import com.teammoeg.frostedheart.content.climate.block.generator.GeneratorState;
-import com.teammoeg.frostedheart.content.climate.render.TemperatureGoogleRenderer;
+import com.teammoeg.frostedheart.content.climate.render.goggle.TemperatureGoggleRenderer;
 import com.teammoeg.frostedheart.content.steamenergy.ClientHeatNetworkData;
 import com.teammoeg.frostedheart.content.steamenergy.HeatEndpoint;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetwork;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetworkProvider;
 import com.teammoeg.frostedheart.util.Lang;
-
-import blusunrize.immersiveengineering.api.multiblocks.blocks.util.StoredCapability;
 import net.minecraft.ChatFormatting;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.world.level.Level;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.Level;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fluids.capability.templates.FluidTank;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+
+import static net.minecraft.ChatFormatting.GRAY;
 
 public class T2GeneratorState extends GeneratorState implements HeatNetworkProvider, IHaveGoggleInformation {
     // A saved zero is authoritative too; it must not be replaced by a stale team offer.
@@ -118,8 +116,8 @@ public class T2GeneratorState extends GeneratorState implements HeatNetworkProvi
     public boolean addToGoggleTooltip(List<Component> tooltip, boolean isPlayerSneaking) {
         Lang.tooltip("heat_stats").forGoggles(tooltip);
 
-        if (TemperatureGoogleRenderer.hasHeatNetworkData()) {
-            ClientHeatNetworkData data = TemperatureGoogleRenderer.getHeatNetworkData();
+        if (TemperatureGoggleRenderer.hasHeatNetworkData()) {
+            ClientHeatNetworkData data = TemperatureGoggleRenderer.getHeatNetworkData();
 
             Lang.translate("tooltip", "pressure.network")
                     .style(GRAY)

@@ -17,9 +17,8 @@
  *
  */
 
-package com.teammoeg.frostedheart.content.climate.render;
+package com.teammoeg.frostedheart.content.climate.render.goggle;
 
-import java.util.List;
 import com.simibubi.create.foundation.utility.Components;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.content.climate.network.SoilThermometerRequestPacket;
@@ -28,6 +27,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+
+import java.util.List;
 
 /** Owns plant readout requests, target lifetime and server-authoritative cached data. */
 final class PlantOverlayInformation {
