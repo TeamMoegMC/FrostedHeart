@@ -133,6 +133,34 @@ public class CropFertilizationGameTests {
         });
     }
 
+    /** Verifies each grade and partial-cycle credit without stochastic item rounding. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void gradeAndPartialGrowthCalculation(GameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 3, 2));
+        level.setBlock(pos.east(), Blocks.GLOWSTONE.defaultBlockState(), 18);
+        helper.runAfterDelay(10, () -> {
+            CropBlock wheat = (CropBlock) Blocks.WHEAT;
+            for (var grade : Fertilizer.FertilizerGrade.values()) {
+                var soil = FHBlocks.FERTILIZED_FARMLAND.getDefaultState()
+                    .setValue(FertilizedDirt.FERTILIZER, Fertilizer.FertilizerType.INCREASING)
+                    .setValue(FertilizedDirt.GRADE, grade).setValue(FertilizedDirt.STORAGE, 8)
+                    .setValue(net.minecraft.world.level.block.FarmBlock.MOISTURE, 7);
+                level.setBlock(pos.below(), soil, 18);
+                level.setBlock(pos, wheat.getStateForAge(0), 18);
+                growToMaturity(level, pos);
+                helper.assertTrue(harvestCount(level, pos) == 7 * (int) grade.productivity,
+                    grade + " full-cycle yield");
+                level.setBlock(pos, wheat.getStateForAge(0), 18);
+                level.setBlock(pos, wheat.getStateForAge(4), 18);
+                growToMaturity(level, pos);
+                helper.assertTrue(harvestCount(level, pos) == 7 + 3 * ((int) grade.productivity - 1),
+                    grade + " only final three fertilized stages earn credit");
+            }
+            helper.succeed();
+        });
+    }
+
     private static void growToMaturity(net.minecraft.server.level.ServerLevel level, BlockPos pos) {
         CropBlock wheat = (CropBlock) Blocks.WHEAT;
         for (int age = wheat.getAge(level.getBlockState(pos)); age < wheat.getMaxAge(); age++) {

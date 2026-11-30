@@ -26,7 +26,7 @@
 
 增产记录保存在本维度 SavedData `frostedheart_crop_fertilization`，包含位置、方块注册名和额外倍率。读取掉落时查询，作物替换、年龄回退时清除；无掉落移除在本 tick 结束时清除。不会把肥料储量转换成可追溯的收获收益。掉落预览不会消耗增产记录，真正收获导致的移除或重置负责清理。
 
-专用验证入口：`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_fertilizer -PgameTestDirectory=build/fertilizer-gametest`。测试代码位于 `src/gametest/java/com/teammoeg/frostedheart/content/agriculture/CropFertilizationGameTests.java`。
+专用验证入口：`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_fertilizer -PgameTestDirectory=build/fertilizer-gametest`。测试代码位于 `src/gametest/suites/agriculture/com/teammoeg/frostedheart/content/agriculture/CropFertilizationGameTests.java`。
 
 连续收割验证：`createConsecutiveHarvests` 调用 Create `HarvesterMovementBehaviour.visitNewPosition` 的收割、种子预留和补种逻辑，仅替换掉落接收端以计数。三轮依次为施肥、不施肥、重新施肥；小麦产量验证为 2、1、2，每轮补种为年龄 0 且旧增产记录为 0。生长阶段由测试推进并调用结算事件，不代表自然随机生长全周期或客户端运动装置验收。
 
@@ -39,3 +39,13 @@
 `ThermalCropGameTests` 使用真实耕地和小麦，覆盖无热源、只点篝火、只有能量塔解析场和同时供热。另用带热场的冷材料记录核对作物面板与服务端生长判定的一致性。保温肥料用例在同一读数下验证生长和死亡判断。运行 `./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_crop_temperature`。面板随服务端取温回包刷新，`FHNetwork.protocolVersion` 的 `soil-thermometer-4` 对应含位置、生长温度、天气暴露标志和可选树苗状态的读数包。
 
 栽培树木成功扣4格另由完整树木专项30/30验证（三类三档、实际生成、失败免费、余量耗尽及2×2单次扣费），日志 `build/cultivated-fertilizer-open-sky-validation.log`；本轮未重跑普通作物独立专项。
+
+## 2026-11-30 计算回归验证
+
+合并运行 `frostedheart_fertilizer,frostedheart_crop_temperature`：6/6 通过。
+新增 `gradeAndPartialGrowthCalculation` 验证三级全周期产量为基础产量的 2、3、4 倍，
+以及只在最后三个年龄阶段受肥时的按阶段增产。另覆盖成熟后施肥、NBT 恢复、
+无生长不扣费、竖直作物根部、Create 连续收割与保温肥料低温生长/高温死亡判定。
+日志：`build/fertilizer-validation-expanded-20261130/logs/latest.log`。
+这些结算用例直接推进年龄并调用结算事件，没有提高随机刻速率，
+不构成自然随机生长耗时、增速倍率或扣费概率分布的统计验证。
