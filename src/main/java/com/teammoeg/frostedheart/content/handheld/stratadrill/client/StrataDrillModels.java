@@ -170,7 +170,9 @@ public final class StrataDrillModels {
     }
 
     private static BakedModel withQuads(BakedModel reference, RenderTypeGroup type, List<BakedQuad> quads) {
-        return new SimpleBakedModel(quads, NO_CULLED_FACES, reference.useAmbientOcclusion(),
+        // FerriteCore replaces face lists in place while constructing the model.
+        // Give each model its own writable map; the empty face lists remain shared.
+        return new SimpleBakedModel(quads, new EnumMap<>(NO_CULLED_FACES), reference.useAmbientOcclusion(),
                 reference.usesBlockLight(), true, reference.getParticleIcon(), reference.getTransforms(),
                 ItemOverrides.EMPTY, type);
     }

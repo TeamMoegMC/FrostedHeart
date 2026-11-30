@@ -88,6 +88,8 @@ FH 原生内置铁（耐久 9000、铁镐级、效率基准 6、中性白）和�
 
 ## 资源与渲染
 
+模型优化兼容性（2026-11-30 核对）：`StrataDrillModels.withQuads` 为每个 `SimpleBakedModel` 传入独立的可变 `EnumMap<>(NO_CULLED_FACES)`。`NO_CULLED_FACES` 仍是包含六个方向的不可变模板，内部空面列表继续共享；不把模板直接交给会在构造函数中原地替换列表的模型优化器。FerriteCore 6.0.1 的 `ModelSidesImpl.minimizeCulled` 会对该 Map 执行 `put`，此前直接传模板会触发 `UnsupportedOperationException`。已在 Minecraft 1.20.1 / Forge 47.3.0 / FerriteCore 6.0.1 客户端确认优化 Mixin 生效、旧模板输入复现异常、修复后的首次烘焙与资源重载成功。
+
 已批准的 V3.7 `.bbmodel` 是机架、握把、蒸汽盒及钻头的几何底稿，当前使用统一铸铁材质及下述加长螺旋。[`Scripts/export-stratadrill.py`](../Scripts/export-stratadrill.py) 生成五份实体 OBJ（机身、蒸汽盒、柴油盒、螺旋头、轮头）、共用 MTL、三张 PNG 和两个模型 JSON。物品入口 `item/stratadrill.json` 直接烘焙机身并保留原展示变换、粒子和光照；组装资源 `item/stratadrill/parts.json` 通过 Forge 原生 `forge:composite` 定义另外九个 `forge:obj` 子视图。蒸汽曲柄、连杆、活塞，柴油飞轮和轮头转子仍各有命名组；`visibility` 仅在烘焙时选择 OBJ 组，不在每帧筛面。
 
 柴油盒沿用 B2 矮立鳍缸的三层实体鳍、油匣、加注帽和供油接座。飞轮、贯通轴和固定护罩一同移至机身侧上方；固定斜传动座与对侧轴承接回实体机架。飞轮外径由 2.298 增至 3.447 建模单位（+50%），固定护弧保留并按实轮留隙。轮缘的浅色加工面、辐条空隙和不对称配重随同一根轴转动；另一侧的小贯通轴端共用这组，并非第二个飞轮。固定缸／油匣、护弧不转。`diesel.obj` 仍只有 `diesel_fixed`（205 面）和 `diesel_flywheel`（73 面）两个视图组，绕真实枢轴 `(9.10, 9.70, 10.69)` 转动（旧 `10, 7.65, 10.69`）；沿用原 128×64 `cast_iron` 图集和原不透明物品层。
