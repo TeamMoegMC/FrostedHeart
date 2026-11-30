@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.content.climate.render.fog;
 
+import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.SectionPos;
@@ -45,7 +46,8 @@ import java.util.regex.Pattern;
  * Checks the LampLightField against sums over a fake world's light: the cells of every cascade, the sky light that
  * sections without data take from above, closed and windowed rooms, unloaded chunks, clearing, moved and budgeted
  * fields against fresh ones, the filter and the blend of the cascades, the lit boxes, the fog march's twin
- * LampFogMarch, the shaders' constants, and that a warm field allocates nothing.
+ * LampFogMarch and its froxel march, the shaders' constants, the reach of the near snow's lamp light, and that a warm
+ * field allocates nothing.
  */
 @GameTestHolder("frostedheart_weather")
 @PrefixGameTestTemplate(false)
@@ -76,8 +78,18 @@ public final class LampLightGameTests {
     private static final double EVEN_EYE_Y = GROUND_Y + 8.4;
     private static final double EVEN_EYE_Z = BASE_Z - 0.2;
     private static final float[] EVEN_LIFT = {0.6F, 0.45F, 0.3F};
+    /**
+     * The froxel grid of the froxel march's checks, and the torches of the open air scene, one near the eye and one
+     * about 50 blocks from it.
+     */
+    private static final int FROXEL_SLICES = FogFroxelGrid.DEFAULT_SLICES;
+    private static final double FROXEL_RANGE = FogFroxelGrid.DEFAULT_RANGE;
+    private static final double[] OPEN_AIR_NEAR_TORCH = {BASE_X + 4, GROUND_Y + 5, BASE_Z + 2};
+    private static final double[] OPEN_AIR_FAR_TORCH = {BASE_X + 40, GROUND_Y + 5, BASE_Z + 30};
     private static final Pattern GLSL_CONST_PATTERN = Pattern.compile(
             "^\\s*const\\s+(?:int|uint|float)\\s+([A-Z0-9_]+)\\s*=\\s*([^;]+);");
+    private static final Pattern COMPUTE_LAYOUT_PATTERN = Pattern.compile(
+            "local_size_x\\s*=\\s*(\\d+)\\s*,\\s*local_size_y\\s*=\\s*(\\d+)");
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 400)
     public static void lampCellsHoldTheLightOfTheirOutdoorAir(GameTestHelper helper) {
@@ -619,6 +631,279 @@ public final class LampLightGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "phase0a_empty", timeoutTicks = 600)
+    public static void lampFroxelMarchOfAnEvenFieldGivesTheFogsOpacityAtEveryBoundary(GameTestHelper helper) {
+        LampLightField field = evenField();
+        LampFogMarch march = new LampFogMarch();
+        helper.assertTrue(march.prepare(field, EVEN_EYE_X, EVEN_EYE_Y, EVEN_EYE_Z), "the even field holds no light");
+        float[] lifts = testLifts();
+        float[] slices = new float[3 * FROXEL_SLICES];
+        float[] passSlices = new float[3 * FROXEL_SLICES];
+        float[] light = new float[3];
+        // A rising depth, one that falls as into a shelter, one that falls and rises past where it fell from, and one
+        // so thick that the march stops early, which leaves out less than the last share of light it walks on to:
+        LampFogMarch.OpticalDepth[] depths = {distance -> 0.01 * distance,
+                distance -> distance <= 40.0 ? 0.075 * distance : 1.0,
+                distance -> distance <= 40.0 ? 0.05 * distance
+                        : distance <= 80.0 ? 1.0 : 1.0 + 0.02 * (distance - 80.0),
+                distance -> 0.6 * distance};
+        double[] stoppedShares = {0.0, 0.0, 0.0, LampFogMarch.LEAST_TRANSMITTANCE};
+        for (int depthIndex = 0; depthIndex < depths.length; depthIndex++) {
+            LampFogMarch.OpticalDepth depth = depths[depthIndex];
+            for (int ray = 0; ray < 8; ray++) {
+                double angle = ray * 2.0 * Math.PI / 8.0 + 0.1;
+                double directionY = (ray % 3 - 1) * 0.01;
+                double horizontal = Math.sqrt(1.0 - directionY * directionY);
+                double directionX = horizontal * Math.cos(angle);
+                double directionZ = horizontal * Math.sin(angle);
+                march.marchFroxels(directionX, directionY, directionZ, FROXEL_RANGE, FROXEL_SLICES, FROXEL_RANGE,
+                        1.0F, lifts, depth, slices);
+                march.marchFroxelPasses(directionX, directionY, directionZ, FROXEL_RANGE, FROXEL_SLICES,
+                        FROXEL_RANGE, LampFogMarch.FROXEL_FALLBACK_SLICES_PER_PASS, 1.0F, lifts, depth, passSlices);
+                for (int slice = 1; slice <= FROXEL_SLICES; slice++) {
+                    double boundary = FogFroxelGrid.boundaryDistance(slice, FROXEL_SLICES, FROXEL_RANGE);
+                    double opacity = 1.0 - Math.exp(-depth.at(boundary));
+                    march.march(directionX, directionY, directionZ, boundary, 1.0F, lifts, depth, light);
+                    for (int channel = 0; channel < 3; channel++) {
+                        double expected = EVEN_LIFT[channel] * opacity;
+                        double allowed = 1.0e-4 * expected + 1.0e-6 + stoppedShares[depthIndex] * EVEN_LIFT[channel];
+                        float actual = slices[3 * (slice - 1) + channel];
+                        float passed = passSlices[3 * (slice - 1) + channel];
+                        helper.assertTrue(Math.abs(actual - expected) <= allowed, "depth " + depthIndex + " ray " + ray
+                                + " gives " + actual + " in channel " + channel + " at boundary " + slice + ", "
+                                + boundary + " blocks, instead of the lamp color times the fog's opacity, " + expected);
+                        helper.assertTrue(Math.abs(passed - expected) <= allowed, "depth " + depthIndex + " ray " + ray
+                                + " gives " + passed + " in channel " + channel + " at boundary " + slice
+                                + " in passes of " + LampFogMarch.FROXEL_FALLBACK_SLICES_PER_PASS
+                                + " boundaries instead of " + expected);
+                        helper.assertTrue(Math.abs(actual - light[channel]) <= allowed, "depth " + depthIndex + " ray "
+                                + ray + " gives " + actual + " in channel " + channel + " at boundary " + slice
+                                + " while the march to it gives " + light[channel]);
+                    }
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 600)
+    public static void lampFroxelMarchGivesTheMarchToEveryBoundary(GameTestHelper helper) {
+        FakeSource source = openAirScene();
+        LampLightField field = filledField(source, EYE_X, EYE_Y, EYE_Z);
+        LampFogMarch march = new LampFogMarch();
+        helper.assertTrue(march.prepare(field, EYE_X, EYE_Y, EYE_Z), "the scene holds no light");
+        float[] lifts = testLifts();
+        float[] slices = new float[3 * FROXEL_SLICES];
+        float[] passSlices = new float[3 * FROXEL_SLICES];
+        float[] light = new float[3];
+        // The near torch, a point past it whose rays leave its light for the dark, and the far torch across a dark
+        // foreground:
+        double[][] targets = {OPEN_AIR_NEAR_TORCH, {BASE_X + 12, GROUND_Y + 7, BASE_Z + 5}, OPEN_AIR_FAR_TORCH};
+        LampFogMarch.OpticalDepth depth = distance -> 0.02 * distance;
+        Random random = new Random(61L);
+        int litBoundaries = 0;
+        int wallRays = 0;
+        for (int ray = 0; ray < 180; ray++) {
+            double[] target = targets[ray % targets.length];
+            double offsetX = target[0] + random.nextGaussian() * 2.0 - EYE_X;
+            double offsetY = target[1] + random.nextGaussian() * 1.0 - EYE_Y;
+            double offsetZ = target[2] + random.nextGaussian() * 2.0 - EYE_Z;
+            double length = Math.sqrt(offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ);
+            double unitX = offsetX / length;
+            double unitY = offsetY / length;
+            double unitZ = offsetZ / length;
+            // Every other ray ends at a wall short of the range, behind or before the light it aims at, and every ray
+            // ends at the ground as a froxel column ends at the terrain:
+            boolean walled = (ray / targets.length) % 2 == 1;
+            double endDistance = walled ? Math.min(FROXEL_RANGE, length * (0.5 + random.nextDouble()))
+                    : FROXEL_RANGE;
+            if (unitY < 0.0) {
+                endDistance = Math.min(endDistance, (EYE_Y - (GROUND_Y + 0.5)) / -unitY);
+            }
+            if (walled) {
+                wallRays++;
+            }
+            march.marchFroxels(unitX, unitY, unitZ, endDistance, FROXEL_SLICES, FROXEL_RANGE, 1.0F, lifts, depth,
+                    slices);
+            helper.assertTrue(march.lastSteps() < LampFogMarch.MAXIMUM_STEPS, "ray " + ray + " ran out of steps");
+            march.marchFroxelPasses(unitX, unitY, unitZ, endDistance, FROXEL_SLICES, FROXEL_RANGE,
+                    LampFogMarch.FROXEL_FALLBACK_SLICES_PER_PASS, 1.0F, lifts, depth, passSlices);
+            for (int slice = 1; slice <= FROXEL_SLICES; slice++) {
+                double boundary = FogFroxelGrid.boundaryDistance(slice, FROXEL_SLICES, FROXEL_RANGE);
+                march.march(unitX, unitY, unitZ, Math.min(boundary, endDistance), 1.0F, lifts, depth, light);
+                float brightest = Math.max(light[0], Math.max(light[1], light[2]));
+                if (brightest > 1.0e-3F) {
+                    litBoundaries++;
+                }
+                // The march takes a piece's light at its middle, so cutting the pieces at the boundaries moves it a
+                // little where the filter of the cells bends:
+                for (int channel = 0; channel < 3; channel++) {
+                    float actual = slices[3 * (slice - 1) + channel];
+                    helper.assertTrue(Math.abs(actual - light[channel]) <= 5.0e-2 * brightest + 5.0e-4, "ray " + ray
+                            + " toward " + unitX + " " + unitY + " " + unitZ + " to " + endDistance + " blocks gives "
+                            + actual + " in channel " + channel + " at boundary " + slice + ", " + boundary
+                            + " blocks, while the march to it gives " + light[channel]);
+                    float passed = passSlices[3 * (slice - 1) + channel];
+                    helper.assertTrue(Math.abs(passed - actual) <= 1.0e-4 * brightest + 1.0e-6, "ray " + ray
+                            + " gives " + passed + " in channel " + channel + " at boundary " + slice + " in passes of "
+                            + LampFogMarch.FROXEL_FALLBACK_SLICES_PER_PASS + " boundaries and " + actual + " in one");
+                }
+            }
+        }
+        helper.assertTrue(litBoundaries > 180 * FROXEL_SLICES / 4, "only " + litBoundaries + " boundaries are lit, "
+                + "so the check shows little");
+        helper.assertTrue(wallRays > 0, "no ray ends at a wall");
+        // A ray without a direction stays dark:
+        march.marchFroxels(0.0, 0.0, 0.0, FROXEL_RANGE, FROXEL_SLICES, FROXEL_RANGE, 1.0F, lifts, depth, slices);
+        for (int entry = 0; entry < slices.length; entry++) {
+            helper.assertTrue(slices[entry] == 0.0F, "a ray without a direction gives " + slices[entry] + " at entry "
+                    + entry);
+        }
+        // A warm froxel march allocates nothing:
+        com.sun.management.ThreadMXBean threads = ManagementFactory.getThreadMXBean()
+                instanceof com.sun.management.ThreadMXBean counter && counter.isThreadAllocatedMemorySupported()
+                && counter.isThreadAllocatedMemoryEnabled() ? counter : null;
+        if (threads != null) {
+            LampFogMarch.OpticalDepth linear = depth;
+            double unitX = Math.cos(0.7);
+            double unitZ = Math.sin(0.7);
+            march.marchFroxels(unitX, 0.0, unitZ, FROXEL_RANGE, FROXEL_SLICES, FROXEL_RANGE, 1.0F, lifts, linear,
+                    slices);
+            long before = threads.getCurrentThreadAllocatedBytes();
+            for (int iteration = 0; iteration < 32; iteration++) {
+                march.marchFroxels(unitX, 0.01 * (iteration % 5 - 2), unitZ, 20.0 + 5.0 * iteration, FROXEL_SLICES,
+                        FROXEL_RANGE, 1.0F, lifts, linear, slices);
+                march.marchFroxelPasses(unitX, 0.0, unitZ, FROXEL_RANGE, FROXEL_SLICES, FROXEL_RANGE,
+                        LampFogMarch.FROXEL_FALLBACK_SLICES_PER_PASS, 1.0F, lifts, linear, passSlices);
+            }
+            long allocated = threads.getCurrentThreadAllocatedBytes() - before;
+            helper.assertTrue(allocated == 0L, "warm froxel marches allocated " + allocated + " bytes");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 600)
+    public static void lampFroxelReadGivesTheMarchBetweenBoundaries(GameTestHelper helper) {
+        LampLightField field = evenField();
+        LampFogMarch march = new LampFogMarch();
+        helper.assertTrue(march.prepare(field, EVEN_EYE_X, EVEN_EYE_Y, EVEN_EYE_Z), "the even field holds no light");
+        float[] lifts = testLifts();
+        float[] slices = new float[3 * FROXEL_SLICES];
+        float[] read = new float[3];
+        double extinction = 0.01;
+        double directionX = Math.cos(0.3);
+        double directionZ = Math.sin(0.3);
+        march.marchFroxels(directionX, 0.0, directionZ, FROXEL_RANGE, FROXEL_SLICES, FROXEL_RANGE, 1.0F, lifts,
+                distance -> extinction * distance, slices);
+        LampFogMarch.froxelLampAtDistance(0.0, slices, FROXEL_SLICES, FROXEL_RANGE, read);
+        helper.assertTrue(read[0] == 0.0F && read[1] == 0.0F && read[2] == 0.0F, "the eye reads the lamp light "
+                + read[0] + " " + read[1] + " " + read[2]);
+        for (int slice = 1; slice <= FROXEL_SLICES; slice++) {
+            double boundary = FogFroxelGrid.boundaryDistance(slice, FROXEL_SLICES, FROXEL_RANGE);
+            LampFogMarch.froxelLampAtDistance(boundary, slices, FROXEL_SLICES, FROXEL_RANGE, read);
+            for (int channel = 0; channel < 3; channel++) {
+                float stored = slices[3 * (slice - 1) + channel];
+                helper.assertTrue(Math.abs(read[channel] - stored) <= 1.0e-5 * stored + 1.0e-7, "boundary " + slice
+                        + " reads " + read[channel] + " in channel " + channel + " instead of its own " + stored);
+            }
+        }
+        Random random = new Random(71L);
+        for (int sample = 0; sample < 400; sample++) {
+            double distance = sample < 40 ? 1.3 * random.nextDouble() : FROXEL_RANGE * 1.1 * random.nextDouble();
+            LampFogMarch.froxelLampAtDistance(distance, slices, FROXEL_SLICES, FROXEL_RANGE, read);
+            double transmittance = Math.exp(-extinction * Math.min(distance, FROXEL_RANGE));
+            for (int channel = 0; channel < 3; channel++) {
+                double expected = EVEN_LIFT[channel] * (1.0 - transmittance);
+                float shown = LampFogMarch.clampInscatter(read[channel], EVEN_LIFT[channel], transmittance);
+                helper.assertTrue(Math.abs(shown - expected) <= 1.0e-2 * expected + 1.0e-6, "a point at "
+                        + distance + " blocks reads " + read[channel] + " in channel " + channel + ", held to "
+                        + shown + ", while the march to it gives " + expected);
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void lampFroxelShaderConstantsMatchTheMarch(GameTestHelper helper) {
+        String include = "weather_fog_lamp_froxels.glsl";
+        Map<String, Double> march = parseShaderConstants(helper, include);
+        checkConstant(helper, include, march, "LAMP_LEAST_TRANSMITTANCE", LampFogMarch.LEAST_TRANSMITTANCE);
+        checkConstant(helper, include, march, "LAMP_MAXIMUM_STEPS", LampFogMarch.MAXIMUM_STEPS);
+        checkConstant(helper, include, march, "LAMP_NO_CROSSING", LampFogMarch.NO_CROSSING);
+        checkConstant(helper, include, march, "LAMP_LIFT_LEVELS", LampFogMarch.LIFT_LEVELS);
+        checkConstant(helper, include, march, "LAMP_LEAST_SCALED_DEPTH", LampFogMarch.LEAST_SCALED_DEPTH);
+        checkConstant(helper, include, march, "LAMP_STEP_CELLS", LampFogMarch.STEP_CELLS);
+        checkConstant(helper, include, march, "LAMP_COARSE_SAFE_MARGIN", LampFogMarch.COARSE_SAFE_MARGIN);
+        checkConstant(helper, include, march, "LAMP_COARSE_SHIFT", LampLightCascade.COARSE_SHIFT);
+        checkConstant(helper, include, march, "LAMP_COARSE_SIZE", LampLightCascade.COARSE_SIZE);
+        checkConstant(helper, include, march, "LAMP_COARSE_VECS_PER_CASCADE",
+                LampLightField.COARSE_VECS_PER_CASCADE);
+        checkConstant(helper, include, march, "FOG_DEPTH_TILE_SHIFT", SnowFarField.DEPTH_TILE_SHIFT);
+        Map<String, Double> lampMarch = parseShaderConstants(helper, "weather_fog_lamp.fsh");
+        checkConstant(helper, "weather_fog_lamp.fsh", lampMarch, "LAMP_COARSE_SAFE_MARGIN",
+                LampFogMarch.COARSE_SAFE_MARGIN);
+        Map<String, Double> excess = parseShaderConstants(helper, "weather_fog_excess.glsl");
+        checkConstant(helper, "weather_fog_excess.glsl", excess, "FOG_FROXEL_NEAR", FogFroxelGrid.NEAR);
+        String fallback = "weather_fog_lamp_froxels.fsh";
+        Map<String, Double> fallbackConstants = parseShaderConstants(helper, fallback);
+        checkConstant(helper, fallback, fallbackConstants, "LAMP_FROXEL_SLICES_PER_PASS",
+                LampFogMarch.FROXEL_FALLBACK_SLICES_PER_PASS);
+        String fallbackText = shaderText(helper, fallback);
+        for (int output = 0; output <= LampFogMarch.FROXEL_FALLBACK_SLICES_PER_PASS; output++) {
+            String declaration = output < LampFogMarch.FROXEL_FALLBACK_SLICES_PER_PASS
+                    ? "out vec4 froxelLamp" + output + ";" : "out vec4 carryOut;";
+            helper.assertTrue(fallbackText.contains(declaration), fallback + " does not declare " + declaration);
+        }
+        helper.assertTrue(!fallbackText.contains("out vec4 froxelLamp" + LampFogMarch.FROXEL_FALLBACK_SLICES_PER_PASS
+                + ";"), fallback + " declares more slice outputs than " + LampFogMarch.FROXEL_FALLBACK_SLICES_PER_PASS);
+        String compute = "weather_fog_lamp_froxels.comp";
+        Matcher layout = COMPUTE_LAYOUT_PATTERN.matcher(shaderText(helper, compute));
+        helper.assertTrue(layout.find(), compute + " declares no work group size");
+        int sizeX = Integer.parseInt(layout.group(1));
+        int sizeY = Integer.parseInt(layout.group(2));
+        helper.assertTrue(sizeX == LampFogMarch.FROXEL_COMPUTE_GROUP_SIZE
+                && sizeY == LampFogMarch.FROXEL_COMPUTE_GROUP_SIZE, compute + " takes work groups of " + sizeX + " by "
+                + sizeY + " instead of " + LampFogMarch.FROXEL_COMPUTE_GROUP_SIZE);
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 400)
+    public static void nearSnowLampLightStaysInsideTheCascadesItReads(GameTestHelper helper) {
+        Map<String, Double> lamp = parseShaderConstants(helper, "lamp_light.glsl");
+        checkConstant(helper, "lamp_light.glsl", lamp, "LAMP_READ_CASCADES", SnowFlakes.LOOK_LAMP_CASCADES);
+        Map<String, Double> flakes = parseShaderConstants(helper, "snow_flakes.glsl");
+        checkConstant(helper, "snow_flakes.glsl", flakes, "SNOW_LARGEST_FLUTTER_RADIUS_SHARE",
+                SnowFlakes.LARGEST_FLUTTER_RADIUS_SHARE);
+        Map<String, Double> look = parseShaderConstants(helper, "snow_flake_look.fsh");
+        Double splatReach = look.get("SNOW_SPLAT_SHARE_REACH");
+        helper.assertTrue(splatReach != null, "snow_flake_look.fsh is missing const SNOW_SPLAT_SHARE_REACH");
+        // The farthest a near flake's center or a splat's lamp sample gets from the eye along any axis:
+        double reach = SkySetting.SNOW_NEAR_RADIUS.maximum() + (SkySetting.SNOW_FLUTTER.maximum()
+                + SkySetting.SNOW_CAVITY_SWIRL.maximum()) * SnowFlakes.LARGEST_FLUTTER_RADIUS_SHARE + splatReach;
+        LampLightField field = filledField(new FakeSource(), EYE_X, EYE_Y, EYE_Z);
+        int last = SnowFlakes.LOOK_LAMP_CASCADES - 1;
+        LampLightCascade cascade = field.cascade(last);
+        double acrossBandStart = LampLightField.BAND_START * 0.5 * cascade.sizeX() * LampLightField.cellWidth(last);
+        double upBandStart = LampLightField.BAND_START * 0.5 * cascade.sizeY() * LampLightField.cellHeight(last);
+        helper.assertTrue(reach < acrossBandStart && reach < upBandStart, "near snow reaches " + reach + " blocks "
+                + "from the eye, past where cascade " + last + " starts to blend into the next, " + acrossBandStart
+                + " blocks across and " + upBandStart + " up");
+        for (String consumer : new String[] {"snow_flake_look.fsh", "snow_far_generate.comp",
+                "snow_far_generate.glsl"}) {
+            String text = shaderText(helper, consumer);
+            helper.assertTrue(text.contains("froxelExcessAndLampAtDistance("), consumer + " does not add the lamp "
+                    + "light of the fog in front of the snow");
+            helper.assertTrue(!text.contains("froxelExcessAtDistance("), consumer + " still reads the excess without "
+                    + "the lamp light");
+            helper.assertTrue(text.contains("lampLiftMax"), consumer + " does not hold the lamp light to the fog's "
+                    + "opacity");
+        }
+        String excess = shaderText(helper, "weather_fog_excess.glsl");
+        helper.assertTrue(excess.contains("#ifdef LAMP_FROXEL_INSCATTER"), "weather_fog_excess.glsl declares the lamp "
+                + "froxels outside LAMP_FROXEL_INSCATTER");
+        helper.succeed();
+    }
+
     /**
      * Compares each cascade's lit box with a scan of every cell of its window.
      */
@@ -1064,6 +1349,18 @@ public final class LampLightGameTests {
     }
 
     /**
+     * Two torches in open air over flat ground, so the lamp light along a ray that stays above the ground has no edge.
+     */
+    private static FakeSource openAirScene() {
+        FakeSource source = new FakeSource();
+        placeTorch(source, (int) OPEN_AIR_NEAR_TORCH[0], (int) OPEN_AIR_NEAR_TORCH[1], (int) OPEN_AIR_NEAR_TORCH[2],
+                TORCH_LEVEL, false);
+        placeTorch(source, (int) OPEN_AIR_FAR_TORCH[0], (int) OPEN_AIR_FAR_TORCH[1], (int) OPEN_AIR_FAR_TORCH[2],
+                TORCH_LEVEL, false);
+        return source;
+    }
+
+    /**
      * Gives the air around a point the diamond of block light a torch makes, down to level 1 and not below the ground,
      * staying inside the point's chunk when asked.
      */
@@ -1277,18 +1574,7 @@ public final class LampLightGameTests {
     }
 
     private static Map<String, Double> parseShaderConstants(GameTestHelper helper, String shaderFile) {
-        String resourcePath = "/assets/frostedheart/shaders/" + shaderFile;
-        String text;
-        try (InputStream stream = LampLightField.class.getResourceAsStream(resourcePath)) {
-            if (stream == null) {
-                helper.fail("Shader resource " + resourcePath + " was not found on the classpath");
-                return Map.of();
-            }
-            text = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException exception) {
-            helper.fail("Failed to read shader resource " + resourcePath + ": " + exception.getMessage());
-            return Map.of();
-        }
+        String text = shaderText(helper, shaderFile);
         Map<String, Double> constants = new HashMap<>();
         for (String line : text.split("\\R")) {
             Matcher matcher = GLSL_CONST_PATTERN.matcher(line);
@@ -1301,6 +1587,20 @@ public final class LampLightGameTests {
             }
         }
         return constants;
+    }
+
+    private static String shaderText(GameTestHelper helper, String shaderFile) {
+        String resourcePath = "/assets/frostedheart/shaders/" + shaderFile;
+        try (InputStream stream = LampLightField.class.getResourceAsStream(resourcePath)) {
+            if (stream == null) {
+                helper.fail("Shader resource " + resourcePath + " was not found on the classpath");
+                return "";
+            }
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException exception) {
+            helper.fail("Failed to read shader resource " + resourcePath + ": " + exception.getMessage());
+            return "";
+        }
     }
 
     private static void checkConstant(GameTestHelper helper, String shaderFile, Map<String, Double> constants,

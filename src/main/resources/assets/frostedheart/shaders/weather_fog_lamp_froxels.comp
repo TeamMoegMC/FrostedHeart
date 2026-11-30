@@ -1,0 +1,23 @@
+// FHShaders prepends "#version 430 core", "#define LAMP_LIGHT_FIELD", weather_fog.glsl, weather_fog_excess.glsl,
+// lamp_light.glsl and weather_fog_lamp_froxels.glsl.
+// OpenGL 4.3+ build of the lamp froxels: one invocation per froxel column marches the column's ray from the eye to its
+// end in one pass and stores the light marched up to each slice boundary in the layer of that boundary. In self test
+// mode the columns are the rays of the self test and the grid is 64 by 1.
+// The work group's sides must match LampFogMarch.FROXEL_COMPUTE_GROUP_SIZE:
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(r11f_g11f_b10f, binding = 0) writeonly uniform image2DArray lampFroxelsImage;
+
+void lampFroxelEmit(int slice, vec3 light) {
+    imageStore(lampFroxelsImage, ivec3(lampFroxelColumn, slice - 1), vec4(light, 0.0));
+}
+
+void main() {
+    int column = int(gl_GlobalInvocationID.x);
+    int row = int(gl_GlobalInvocationID.y);
+    if (column >= columnCount || row >= rowCount) {
+        return;
+    }
+    float endDistance = lampFroxelPrepare(column, row);
+    lampFroxelMarch(0.0, endDistance, 1, sliceCount);
+}

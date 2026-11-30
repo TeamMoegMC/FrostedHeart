@@ -51,7 +51,17 @@ public final class LampFogMarch {
      * weather_fog_lamp.fsh.
      */
     public static final double STEP_CELLS = 2.0;
-    private static final double COARSE_SAFE_MARGIN = 0.501;
+    /**
+     * How far inside a dark coarse block a skip may land, in cascade cells. It must match weather_fog_lamp.fsh and
+     * weather_fog_lamp_froxels.glsl.
+     */
+    public static final double COARSE_SAFE_MARGIN = 0.501;
+    /**
+     * The slice boundaries that one draw of the OpenGL 4.1 build of the lamp froxels writes, and the side of the work
+     * groups of its OpenGL 4.3 build. These must match weather_fog_lamp_froxels.fsh and weather_fog_lamp_froxels.comp.
+     */
+    public static final int FROXEL_FALLBACK_SLICES_PER_PASS = 7;
+    public static final int FROXEL_COMPUTE_GROUP_SIZE = 8;
     private static final double FRUSTUM_BOX_PAD = 0.05;
     private static final double INNER_REACH_MARGIN = 0.5;
     private static final int CASCADES = LampLightField.CASCADE_COUNT;
@@ -90,6 +100,18 @@ public final class LampFogMarch {
     private boolean splitCaptured;
     private int steps;
     private final float[] splitScratch = new float[3];
+    /**
+     * The state of a froxel march: the light marched so far, the slice lights it writes, its optical depth, the slices
+     * and the range of its grid, and the next boundary it hands the light to and the last one of its pass.
+     */
+    private final float[] froxelLight = new float[3];
+    private float[] froxelSlices = new float[0];
+    private OpticalDepth froxelDepth = distance -> 0.0;
+    private int froxelSliceCount;
+    private double froxelRangeDistance;
+    private int froxelNextSlice;
+    private int froxelLastSlice;
+    private double froxelNextBoundary;
 
     /**
      * Takes a field's uniforms for an eye, as LampFogPass sets them for the shader.
@@ -802,6 +824,435 @@ public final class LampFogMarch {
             }
         }
         return false;
+    }
+
+    /**
+     * Marches a ray from the eye of the last prepare as weather_fog_lamp_froxels.comp marches a froxel column, and
+     * writes the light the fog adds up to each slice boundary. The pieces are those of march, and a piece also ends at
+     * every boundary it crosses. The light at a boundary is scaled down to the fog's opacity there where the optical
+     * depth at the boundary lies below the largest the march found, so each boundary takes what march gives a ray that
+     * ends there, up to the pieces cut at the boundaries before it. Allocates nothing.
+     * @param directionX the unit direction of the ray, with directionY and directionZ, or 0 for a ray without light
+     * @param endDistance the distance at which the march stops, past which the boundaries take the light marched to it
+     * @param sliceCount the slices of the froxel grid, positive
+     * @param rangeDistance the distance of the grid's last boundary, above FogFroxelGrid.NEAR
+     * @param fade the share the field has faded in by
+     * @param lifts the lamp color of each level from 0 to 15, 3 entries per level
+     * @param sliceLights receives the red, green and blue of the boundaries 1 to sliceCount, 3 entries each
+     */
+    public void marchFroxels(double directionX, double directionY, double directionZ, double endDistance,
+            int sliceCount, double rangeDistance, float fade, float[] lifts, OpticalDepth depth, float[] sliceLights) {
+        marchFroxelPasses(directionX, directionY, directionZ, endDistance, sliceCount, rangeDistance, sliceCount, fade,
+                lifts, depth, sliceLights);
+    }
+
+    /**
+     * Marches as marchFroxels does, in passes of slicesPerPass boundaries as the draws of weather_fog_lamp_froxels.fsh
+     * march them: each pass marches from the boundary before its first to its last one and carries on from the light
+     * and the largest optical depth of the pass before it. The passes give the light of marchFroxels. Allocates
+     * nothing.
+     * @param slicesPerPass the boundaries of a pass, where 0 or less marches all of them in one pass
+     */
+    public void marchFroxelPasses(double directionX, double directionY, double directionZ, double endDistance,
+            int sliceCount, double rangeDistance, int slicesPerPass, float fade, float[] lifts, OpticalDepth depth,
+            float[] sliceLights) {
+        froxelSlices = sliceLights;
+        froxelDepth = depth;
+        froxelSliceCount = sliceCount;
+        froxelRangeDistance = rangeDistance;
+        froxelLight[0] = 0.0F;
+        froxelLight[1] = 0.0F;
+        froxelLight[2] = 0.0F;
+        runningDepth = 0.0;
+        lastSteps = 0;
+        boolean hasDirection = directionX * directionX + directionY * directionY + directionZ * directionZ > 0.0;
+        double rayEnd = hasDirection ? Math.min(endDistance, rangeDistance) : 0.0;
+        int passSlices = slicesPerPass > 0 ? slicesPerPass : sliceCount;
+        for (int firstSlice = 1; firstSlice <= sliceCount; firstSlice += passSlices) {
+            int lastSlice = Math.min(sliceCount, firstSlice + passSlices - 1);
+            double marchStart = firstSlice == 1 ? 0.0 : froxelBoundary(firstSlice - 1);
+            double marchEnd = Math.min(rayEnd, froxelBoundary(lastSlice));
+            steps = 0;
+            marchFroxelPass(directionX, directionY, directionZ, marchStart, marchEnd, firstSlice, lastSlice, fade,
+                    lifts);
+            lastSteps += steps;
+        }
+    }
+
+    /**
+     * Marches one pass of a froxel march, as lampFroxelMarch in weather_fog_lamp_froxels.glsl does.
+     */
+    private void marchFroxelPass(double directionX, double directionY, double directionZ, double marchStart,
+            double marchEnd, int firstSlice, int lastSlice, float fade, float[] lifts) {
+        froxelNextSlice = firstSlice;
+        froxelLastSlice = lastSlice;
+        froxelNextBoundary = froxelBoundary(firstSlice);
+        runningTransmittance = Math.exp(-runningDepth);
+        // The march from the eye holds the depth at the eye, and one from a boundary reads depths as it needs them:
+        depthDistance = marchStart > 0.0 ? -1.0 : 0.0;
+        if (!(marchStart < marchEnd) || runningTransmittance < LEAST_TRANSMITTANCE) {
+            flushFroxels(NO_CROSSING);
+            return;
+        }
+        double regionStart = marchStart;
+        if (count > 0) {
+            boxSpan(0, directionX, directionY, directionZ, ownSpan);
+        } else {
+            ownSpan[0] = 1.0;
+            ownSpan[1] = 0.0;
+        }
+        for (int cascade = 0; cascade < count && regionStart < marchEnd; cascade++) {
+            int base = 3 * cascade;
+            double bandRate = Math.max(Math.max(Math.abs(directionX) * inverseReaches[base],
+                    Math.abs(directionY) * inverseReaches[base + 1]), Math.abs(directionZ) * inverseReaches[base + 2]);
+            double bandStart = bandRate > 0.0 ? LampLightField.BAND_START / bandRate : NO_CROSSING;
+            double bandEnd = bandRate > 0.0 ? LampLightField.BAND_END / bandRate : NO_CROSSING;
+            boolean hasNext = cascade + 1 < count;
+            if (hasNext) {
+                boxSpan(cascade + 1, directionX, directionY, directionZ, nextSpan);
+            } else {
+                nextSpan[0] = 1.0;
+                nextSpan[1] = 0.0;
+            }
+            if (ownSpan[0] > ownSpan[1] && nextSpan[0] > nextSpan[1]) {
+                regionStart = Math.max(regionStart, bandEnd);
+                ownSpan[0] = nextSpan[0];
+                ownSpan[1] = nextSpan[1];
+                continue;
+            }
+            double rateX = directionX * cellsPerBlock[base];
+            double rateY = directionY * cellsPerBlock[base + 1];
+            double rateZ = directionZ * cellsPerBlock[base + 2];
+            double absRateX = Math.abs(rateX);
+            double absRateY = Math.abs(rateY);
+            double absRateZ = Math.abs(rateZ);
+            double majorSlotEye;
+            double majorRate;
+            if (absRateX >= absRateY && absRateX >= absRateZ) {
+                majorSlotEye = slotOrigins[base] + eyesInCascade[base];
+                majorRate = rateX;
+            } else if (absRateY >= absRateZ) {
+                majorSlotEye = slotOrigins[base + 1] + eyesInCascade[base + 1];
+                majorRate = rateY;
+            } else {
+                majorSlotEye = slotOrigins[base + 2] + eyesInCascade[base + 2];
+                majorRate = rateZ;
+            }
+            double slabStep = Math.abs(majorRate) > 0.0 ? STEP_CELLS / Math.abs(majorRate) : NO_CROSSING;
+            for (int part = 0; part < 2; part++) {
+                double partStart = part == 0 ? regionStart : Math.max(regionStart, bandStart);
+                double partEnd = Math.min(marchEnd, part == 0 ? bandStart : bandEnd);
+                span[0] = ownSpan[0];
+                span[1] = ownSpan[1];
+                if (part == 1 && nextSpan[0] <= nextSpan[1]) {
+                    if (ownSpan[0] <= ownSpan[1]) {
+                        span[0] = Math.min(ownSpan[0], nextSpan[0]);
+                        span[1] = Math.max(ownSpan[1], nextSpan[1]);
+                    } else {
+                        span[0] = nextSpan[0];
+                        span[1] = nextSpan[1];
+                    }
+                }
+                double spanStart = Math.max(partStart, span[0]);
+                double spanEnd = Math.min(partEnd, span[1]);
+                if (!(spanStart < spanEnd)) {
+                    continue;
+                }
+                double start = partStart;
+                double nextSlab;
+                if (majorRate > 0.0) {
+                    double spanPlane = Math.floor((majorSlotEye + spanStart * majorRate) / STEP_CELLS) * STEP_CELLS;
+                    double planeDistance = (spanPlane - majorSlotEye) / majorRate;
+                    if (planeDistance > partStart) {
+                        start = Math.min(planeDistance, spanStart);
+                        nextSlab = (spanPlane + STEP_CELLS - majorSlotEye) / majorRate;
+                    } else {
+                        double startPosition = majorSlotEye + partStart * majorRate;
+                        double nextPlane = (Math.floor(startPosition / STEP_CELLS) + 1.0) * STEP_CELLS;
+                        nextSlab = partStart + (nextPlane - startPosition) / majorRate;
+                    }
+                } else if (majorRate < 0.0) {
+                    double spanPlane = Math.ceil((majorSlotEye + spanStart * majorRate) / STEP_CELLS) * STEP_CELLS;
+                    double planeDistance = (spanPlane - majorSlotEye) / majorRate;
+                    if (planeDistance > partStart) {
+                        start = Math.min(planeDistance, spanStart);
+                        nextSlab = (spanPlane - STEP_CELLS - majorSlotEye) / majorRate;
+                    } else {
+                        double startPosition = majorSlotEye + partStart * majorRate;
+                        double nextPlane = (Math.ceil(startPosition / STEP_CELLS) - 1.0) * STEP_CELLS;
+                        nextSlab = partStart + (nextPlane - startPosition) / majorRate;
+                    }
+                } else {
+                    nextSlab = NO_CROSSING;
+                }
+                if (!(nextSlab > start)) {
+                    nextSlab = start + slabStep;
+                }
+                flushFroxels(start);
+                // A pass that starts its walk where the pass starts reads no depth there, as one march would not:
+                if (start != marchStart && depthDistance != start) {
+                    double startDepth = clampedDepth(froxelDepth, start);
+                    if (startDepth > runningDepth) {
+                        runningDepth = startDepth;
+                        runningTransmittance = Math.exp(-runningDepth);
+                    }
+                    depthDistance = start;
+                }
+                if (runningTransmittance < LEAST_TRANSMITTANCE
+                        || !walkFroxels(cascade, part == 1, hasNext, bandRate, directionX, directionY, directionZ,
+                                rateX, rateY, rateZ, start, nextSlab, slabStep, partEnd, spanEnd, fade, lifts)) {
+                    flushFroxels(NO_CROSSING);
+                    return;
+                }
+            }
+            regionStart = Math.max(regionStart, bandEnd);
+            ownSpan[0] = nextSpan[0];
+            ownSpan[1] = nextSpan[1];
+        }
+        flushFroxels(NO_CROSSING);
+    }
+
+    /**
+     * Walks a cascade's slabs as walk does, also ending a piece at the next slice boundary it crosses, and hands the
+     * light to the boundaries it reaches.
+     * @return whether the march goes on, false once the fog turned opaque or the steps ran out
+     */
+    private boolean walkFroxels(int cascade, boolean inBand, boolean hasNext, double bandRate, double directionX,
+            double directionY, double directionZ, double rateX, double rateY, double rateZ, double start,
+            double initialNextSlab, double slabStep, double end, double spanEnd, float fade, float[] lifts) {
+        int base = 3 * cascade;
+        double eyeInX = eyesInCascade[base];
+        double eyeInY = eyesInCascade[base + 1];
+        double eyeInZ = eyesInCascade[base + 2];
+        double sizeX = sizes[base];
+        double sizeY = sizes[base + 1];
+        double sizeZ = sizes[base + 2];
+        double slotOriginX = slotOrigins[base];
+        double slotOriginY = slotOrigins[base + 1];
+        double slotOriginZ = slotOrigins[base + 2];
+        int nextBase = base + 3;
+        double nextRateX = hasNext ? directionX * cellsPerBlock[nextBase] : 0.0;
+        double nextRateY = hasNext ? directionY * cellsPerBlock[nextBase + 1] : 0.0;
+        double nextRateZ = hasNext ? directionZ * cellsPerBlock[nextBase + 2] : 0.0;
+        LampLightCascade own = field.cascade(cascade);
+        double nextSlab = initialNextSlab;
+        double distance = start;
+        while (steps < MAXIMUM_STEPS) {
+            steps++;
+            double exit = Math.min(nextSlab, end);
+            boolean splitsSlice = froxelNextSlice <= froxelLastSlice && distance < froxelNextBoundary
+                    && froxelNextBoundary < exit;
+            if (splitsSlice) {
+                exit = froxelNextBoundary;
+            }
+            double middle = 0.5 * (distance + exit);
+            double midX = eyeInX + middle * rateX;
+            double midY = eyeInY + middle * rateY;
+            double midZ = eyeInZ + middle * rateZ;
+            boolean mayBeLit = true;
+            if (clipped) {
+                boolean ownLit = sampleMayBeLit(cascade, midX, midY, midZ, coarseScratch);
+                mayBeLit = ownLit;
+                if (inBand && !ownLit && hasNext) {
+                    double nextMidX = eyesInCascade[nextBase] + middle * nextRateX;
+                    double nextMidY = eyesInCascade[nextBase + 1] + middle * nextRateY;
+                    double nextMidZ = eyesInCascade[nextBase + 2] + middle * nextRateZ;
+                    mayBeLit = sampleMayBeLit(cascade + 1, nextMidX, nextMidY, nextMidZ, coarseScratch);
+                }
+            }
+            if (!mayBeLit) {
+                boolean insideWindow = midX >= 0.5 && midX <= sizeX - 0.5 && midY >= 0.5 && midY <= sizeY - 0.5
+                        && midZ >= 0.5 && midZ <= sizeZ - 0.5;
+                boolean singleCoarse = coarseScratch[0] == coarseScratch[3] && coarseScratch[1] == coarseScratch[4]
+                        && coarseScratch[2] == coarseScratch[5];
+                if (!inBand && !splitsSlice && insideWindow && singleCoarse && exit == nextSlab) {
+                    double coarseSize = LampLightCascade.COARSE_SIZE;
+                    double blockBaseX = Math.floor((slotOriginX + midX) / coarseSize) * coarseSize;
+                    double blockBaseY = Math.floor((slotOriginY + midY) / coarseSize) * coarseSize;
+                    double blockBaseZ = Math.floor((slotOriginZ + midZ) / coarseSize) * coarseSize;
+                    double safeLowX = Math.max(blockBaseX + COARSE_SAFE_MARGIN - slotOriginX, 0.5);
+                    double safeLowY = Math.max(blockBaseY + COARSE_SAFE_MARGIN - slotOriginY, 0.5);
+                    double safeLowZ = Math.max(blockBaseZ + COARSE_SAFE_MARGIN - slotOriginZ, 0.5);
+                    double safeHighX = Math.min(blockBaseX + (coarseSize - COARSE_SAFE_MARGIN) - slotOriginX,
+                            sizeX - 0.5);
+                    double safeHighY = Math.min(blockBaseY + (coarseSize - COARSE_SAFE_MARGIN) - slotOriginY,
+                            sizeY - 0.5);
+                    double safeHighZ = Math.min(blockBaseZ + (coarseSize - COARSE_SAFE_MARGIN) - slotOriginZ,
+                            sizeZ - 0.5);
+                    double safeExit = NO_CROSSING;
+                    if (rateX > 0.0) {
+                        safeExit = Math.min(safeExit, middle + (safeHighX - midX) / rateX);
+                    } else if (rateX < 0.0) {
+                        safeExit = Math.min(safeExit, middle + (safeLowX - midX) / rateX);
+                    }
+                    if (rateY > 0.0) {
+                        safeExit = Math.min(safeExit, middle + (safeHighY - midY) / rateY);
+                    } else if (rateY < 0.0) {
+                        safeExit = Math.min(safeExit, middle + (safeLowY - midY) / rateY);
+                    }
+                    if (rateZ > 0.0) {
+                        safeExit = Math.min(safeExit, middle + (safeHighZ - midZ) / rateZ);
+                    } else if (rateZ < 0.0) {
+                        safeExit = Math.min(safeExit, middle + (safeLowZ - midZ) / rateZ);
+                    }
+                    double jumpLimit = Math.min(safeExit, Math.min(end, spanEnd));
+                    if (jumpLimit > nextSlab) {
+                        double extraSlabs = Math.floor((jumpLimit - nextSlab) / slabStep);
+                        if (extraSlabs > 0.0) {
+                            exit = Math.min(nextSlab + extraSlabs * slabStep, end);
+                            nextSlab = exit;
+                        }
+                    }
+                }
+            } else {
+                double offsetX = middle * directionX;
+                double offsetY = middle * directionY;
+                double offsetZ = middle * directionZ;
+                field.filter(own, eyeX, eyeY, eyeZ, offsetX, offsetY, offsetZ, shares);
+                if (inBand) {
+                    double weight = Math.max(0.0, Math.min(1.0, (middle * bandRate - LampLightField.BAND_START)
+                            / (LampLightField.BAND_END - LampLightField.BAND_START)));
+                    if (hasNext) {
+                        field.filter(field.cascade(cascade + 1), eyeX, eyeY, eyeZ, offsetX, offsetY, offsetZ,
+                                nextShares);
+                    } else {
+                        nextShares[0] = 0.0F;
+                        nextShares[1] = 1.0F;
+                    }
+                    shares[0] = (float) (shares[0] + weight * (nextShares[0] - shares[0]));
+                    shares[1] = (float) (shares[1] + weight * (nextShares[1] - shares[1]));
+                }
+                float brightness = shares[1] > LampLightField.NO_AIR ? shares[0] / shares[1] : 0.0F;
+                float level = fade * LampLightField.levelOfBrightness(brightness);
+                if (level > 0.0F) {
+                    if (depthDistance != distance) {
+                        double startDepth = clampedDepth(froxelDepth, distance);
+                        if (startDepth > runningDepth) {
+                            runningDepth = startDepth;
+                            runningTransmittance = Math.exp(-runningDepth);
+                        }
+                        depthDistance = distance;
+                    }
+                    double exitDepth = clampedDepth(froxelDepth, exit);
+                    if (exitDepth > runningDepth) {
+                        double exitTransmittance = Math.exp(-exitDepth);
+                        addLift(lifts, level, runningTransmittance - exitTransmittance, froxelLight);
+                        runningDepth = exitDepth;
+                        runningTransmittance = exitTransmittance;
+                    }
+                    depthDistance = exit;
+                }
+            }
+            flushFroxels(exit);
+            if (runningTransmittance < LEAST_TRANSMITTANCE) {
+                return false;
+            }
+            if (!splitsSlice && !(exit < spanEnd)) {
+                return true;
+            }
+            distance = exit;
+            if (nextSlab <= exit) {
+                nextSlab += slabStep;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Writes the light marched so far to every boundary of the pass that the march reached, scaled down to the fog's
+     * opacity at the boundary where the optical depth there lies below the largest found.
+     */
+    private void flushFroxels(double reached) {
+        while (froxelNextSlice <= froxelLastSlice && !(reached < froxelNextBoundary)) {
+            double scale = 1.0;
+            if (runningDepth > LEAST_SCALED_DEPTH
+                    && (froxelLight[0] > 0.0F || froxelLight[1] > 0.0F || froxelLight[2] > 0.0F)) {
+                double boundaryDepth = clampedDepth(froxelDepth, froxelNextBoundary);
+                if (boundaryDepth < runningDepth) {
+                    scale = (1.0 - Math.exp(-boundaryDepth)) / (1.0 - Math.exp(-runningDepth));
+                }
+            }
+            int base = 3 * (froxelNextSlice - 1);
+            froxelSlices[base] = (float) (froxelLight[0] * scale);
+            froxelSlices[base + 1] = (float) (froxelLight[1] * scale);
+            froxelSlices[base + 2] = (float) (froxelLight[2] * scale);
+            froxelNextSlice++;
+            froxelNextBoundary = froxelBoundary(froxelNextSlice);
+        }
+    }
+
+    /**
+     * The distance of a boundary of the froxel march's grid, exactly the range at the last one and past it.
+     */
+    private double froxelBoundary(int boundaryIndex) {
+        return boundaryIndex >= froxelSliceCount ? froxelRangeDistance
+                : FogFroxelGrid.boundaryDistance(boundaryIndex, froxelSliceCount, froxelRangeDistance);
+    }
+
+    /**
+     * The lamp light that the fog adds in front of a point at a distance along a froxel column's ray, from the light a
+     * froxel march wrote at the column's boundaries, as froxelExcessAndLampAtDistance in weather_fog_excess.glsl reads
+     * it for one column: blended in slice position between the boundaries around the distance, the last boundary's
+     * light at or past the range, and the first boundary's light shared out evenly over the distance from the eye
+     * before it. Allocates nothing.
+     * @param sliceLights the red, green and blue of the boundaries 1 to sliceCount, 3 entries each
+     * @param result receives the red, green and blue
+     */
+    public static void froxelLampAtDistance(double distance, float[] sliceLights, int sliceCount,
+            double rangeDistance, float[] result) {
+        result[0] = 0.0F;
+        result[1] = 0.0F;
+        result[2] = 0.0F;
+        if (!(sliceCount > 0) || !(rangeDistance > FogFroxelGrid.NEAR)) {
+            return;
+        }
+        if (!(distance > FogFroxelGrid.NEAR)) {
+            froxelLampNearEye(distance, sliceLights, sliceCount, rangeDistance, result);
+            return;
+        }
+        if (distance >= rangeDistance) {
+            System.arraycopy(sliceLights, 3 * (sliceCount - 1), result, 0, 3);
+            return;
+        }
+        double position = Math.min(sliceCount, FogFroxelGrid.slicePosition(distance, sliceCount, rangeDistance));
+        if (!(position > 0.0)) {
+            froxelLampNearEye(distance, sliceLights, sliceCount, rangeDistance, result);
+            return;
+        }
+        int lowBoundary = (int) Math.floor(position);
+        if (!(position > lowBoundary)) {
+            System.arraycopy(sliceLights, 3 * (lowBoundary - 1), result, 0, 3);
+            return;
+        }
+        if (lowBoundary == 0) {
+            froxelLampNearEye(distance, sliceLights, sliceCount, rangeDistance, result);
+            return;
+        }
+        double fraction = position - lowBoundary;
+        for (int channel = 0; channel < 3; channel++) {
+            float below = sliceLights[3 * (lowBoundary - 1) + channel];
+            float above = sliceLights[3 * lowBoundary + channel];
+            result[channel] = (float) (below + fraction * (above - below));
+        }
+    }
+
+    private static void froxelLampNearEye(double distance, float[] sliceLights, int sliceCount,
+            double rangeDistance, float[] result) {
+        double firstBoundary = FogFroxelGrid.boundaryDistance(1, sliceCount, rangeDistance);
+        double share = distance > 0.0 ? Math.min(distance / firstBoundary, 1.0) : 0.0;
+        for (int channel = 0; channel < 3; channel++) {
+            result[channel] = (float) (share * sliceLights[channel]);
+        }
+    }
+
+    /**
+     * The lamp light that the fog in front of a point adds, held to what the brightest lamp color could add through the
+     * fog's opacity there, as snowLitColor in snow_flake_look.fsh holds it.
+     * @param brightestLift the brightest lamp color of a level in the channel
+     * @param transmittance the share of the light behind the point that reaches the eye
+     */
+    public static float clampInscatter(float light, float brightestLift, double transmittance) {
+        return (float) Math.min(light, brightestLift * (1.0 - transmittance));
     }
 
     /**

@@ -19,11 +19,20 @@ float lampLevelOfShares(vec2 shares) {
 }
 
 #ifdef LAMP_LIGHT_FIELD
+// With LAMP_NEAR_CASCADES_ONLY defined, a program whose reads stay within the first two cascades' blend bands binds
+// only those two, and the cascades it reads are capped there:
+#ifdef LAMP_NEAR_CASCADES_ONLY
+const int LAMP_READ_CASCADES = 2;
+#else
+const int LAMP_READ_CASCADES = LAMP_CASCADE_COUNT;
+#endif
 uniform sampler3D lampCascade0;
 uniform sampler3D lampCascade1;
+#ifndef LAMP_NEAR_CASCADES_ONLY
 uniform sampler3D lampCascade2;
 uniform sampler3D lampCascade3;
 uniform sampler3D lampCascade4;
+#endif
 uniform int lampCascadeCount;
 // How far the field has faded in after its last whole fill, from 0 to 1:
 uniform float lampFieldFade;
@@ -42,6 +51,9 @@ vec2 lampCascadeShares(int cascade, vec3 coordinate) {
     if (cascade == 1) {
         return textureLod(lampCascade1, coordinate, 0.0).rg;
     }
+#ifdef LAMP_NEAR_CASCADES_ONLY
+    return vec2(0.0, 1.0);
+#else
     if (cascade == 2) {
         return textureLod(lampCascade2, coordinate, 0.0).rg;
     }
@@ -49,6 +61,7 @@ vec2 lampCascadeShares(int cascade, vec3 coordinate) {
         return textureLod(lampCascade3, coordinate, 0.0).rg;
     }
     return textureLod(lampCascade4, coordinate, 0.0).rg;
+#endif
 }
 
 // One cascade's filtered shares at an offset from the eye, clamped to half a cell inside its window.
@@ -64,7 +77,7 @@ vec2 lampCascadeSharesAt(int cascade, vec3 offsetFromEye) {
 vec2 lampSharesAt(vec3 offsetFromEye) {
     vec2 shares = vec2(0.0);
     float remaining = 1.0;
-    for (int cascade = 0; cascade < LAMP_CASCADE_COUNT; cascade++) {
+    for (int cascade = 0; cascade < LAMP_READ_CASCADES; cascade++) {
         if (cascade >= lampCascadeCount || remaining <= 0.0) {
             break;
         }

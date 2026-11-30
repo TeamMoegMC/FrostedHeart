@@ -1,5 +1,5 @@
-// FHShaders prepends the version line, LAMP_LIGHT_FIELD, weather_fog.glsl, weather_fog_excess.glsl, snow_flakes.glsl,
-// snow_lee.glsl and lamp_light.glsl.
+// FHShaders prepends the version line, LAMP_LIGHT_FIELD, LAMP_NEAR_CASCADES_ONLY, LAMP_FROXEL_INSCATTER,
+// weather_fog.glsl, weather_fog_excess.glsl, snow_flakes.glsl, snow_lee.glsl and lamp_light.glsl.
 // Look pass for near snowflakes: reads the current state, velocity and splat targets produced by snow_flake_update.fsh
 // and precomputes shelter, lee weight, lamp lighting, froxel fog transmittance, streak and packed shape index for
 // visible flakes and splats into four draw targets.
@@ -139,12 +139,20 @@ vec3 snowLampLitColor(vec3 offset) {
 }
 
 // The color of a flake or splat of the given color relative to the color of a white top face where it is, which the
-// fog between the eye and it brings toward the fog color:
+// fog between the eye and it brings toward the fog color, plus the lamp light that this fog scatters toward the eye.
+// The lamp light is held to what the brightest lamp color could add through the fog's opacity:
 vec3 snowLitColor(vec3 litColor, vec3 relativeColor, float distance, float heightFromFogEye, vec2 pixel) {
     vec2 uv = pixel / (float(divisor) * vec2(columnCount, rowCount));
-    float tau = clamp(fogOpticalDepth(eyeExtinction, distance, heightFromFogEye, heightScale)
-            + froxelExcessAtDistance(distance, uv), 0.0, FOG_MAXIMUM_OPTICAL_DEPTH);
-    return mix(snowColor, litColor * relativeColor, exp(-tau));
+    float excess;
+    vec3 lampFog;
+    froxelExcessAndLampAtDistance(distance, uv, excess, lampFog);
+    float tau = clamp(fogOpticalDepth(eyeExtinction, distance, heightFromFogEye, heightScale) + excess, 0.0,
+            FOG_MAXIMUM_OPTICAL_DEPTH);
+    float transmittance = exp(-tau);
+    if (hasLampFroxels != 0) {
+        lampFog = min(lampFog, lampLiftMax * (1.0 - transmittance));
+    }
+    return mix(snowColor, litColor * relativeColor, transmittance) + lampFog;
 }
 
 // The shade vanilla gives a block face numbered as Direction.get3DDataValue in a world without constant ambient light:

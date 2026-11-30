@@ -90,6 +90,10 @@ public class FHShaders extends Shaders {
     private static boolean weatherFogDepthCopyUnloadOnReload;
     private static Shader WEATHER_FOG_LAMP;
     private static boolean weatherFogLampUnloadOnReload;
+    private static ComputeShader WEATHER_FOG_LAMP_FROXELS_COMPUTE;
+    private static boolean weatherFogLampFroxelsComputeUnloadOnReload;
+    private static Shader WEATHER_FOG_LAMP_FROXELS_FRAGMENT;
+    private static boolean weatherFogLampFroxelsFragmentUnloadOnReload;
     private static Shader SNOW_FLAKE_UPDATE;
     private static boolean snowFlakeUpdateUnloadOnReload;
     private static Shader SNOW_FLAKE_LOOK;
@@ -508,6 +512,68 @@ public class FHShaders extends Shaders {
     }
 
     /**
+     * The sources that both builds of the lamp froxels share, weather_fog.glsl followed by weather_fog_excess.glsl,
+     * lamp_light.glsl and weather_fog_lamp_froxels.glsl.
+     */
+    private static String readWeatherFogLampFroxelsIncludes() {
+        return readShaderSource(FHMain.rl("shaders/weather_fog.glsl")) + "\n"
+                + readShaderSource(FHMain.rl("shaders/weather_fog_excess.glsl")) + "\n"
+                + readShaderSource(FHMain.rl("shaders/lamp_light.glsl")) + "\n"
+                + readShaderSource(FHMain.rl("shaders/weather_fog_lamp_froxels.glsl")) + "\n";
+    }
+
+    /**
+     * OpenGL 4.3+ compute shader that marches the lamp light of the froxel fog along every froxel column, the shared
+     * lamp froxel sources followed by weather_fog_lamp_froxels.comp, compiled with LAMP_LIGHT_FIELD on first use.
+     */
+    public static ComputeShader getWeatherFogLampFroxelsCompute() {
+        if (!weatherFogLampFroxelsComputeUnloadOnReload) {
+            addReloadListener(FHShaders::unloadWeatherFogLampFroxelsCompute);
+            weatherFogLampFroxelsComputeUnloadOnReload = true;
+        }
+        if (WEATHER_FOG_LAMP_FROXELS_COMPUTE == null) {
+            String source = readWeatherFogLampFroxelsIncludes()
+                    + readShaderSource(FHMain.rl("shaders/weather_fog_lamp_froxels.comp"));
+            WEATHER_FOG_LAMP_FROXELS_COMPUTE = new ComputeShader(
+                    compileComputeShader("#version 430 core\n#define LAMP_LIGHT_FIELD\n" + source));
+        }
+        return WEATHER_FOG_LAMP_FROXELS_COMPUTE;
+    }
+
+    private static void unloadWeatherFogLampFroxelsCompute() {
+        if (WEATHER_FOG_LAMP_FROXELS_COMPUTE != null) {
+            GL20.glDeleteShader(WEATHER_FOG_LAMP_FROXELS_COMPUTE.shaderId());
+            WEATHER_FOG_LAMP_FROXELS_COMPUTE = null;
+        }
+    }
+
+    /**
+     * The fragment stage of the OpenGL 4.1 build of the lamp froxels, which marches a stretch of slices along every
+     * froxel column per draw, the shared lamp froxel sources followed by weather_fog_lamp_froxels.fsh, compiled with
+     * LAMP_LIGHT_FIELD on first use.
+     */
+    public static Shader getWeatherFogLampFroxelsFragment() {
+        if (!weatherFogLampFroxelsFragmentUnloadOnReload) {
+            addReloadListener(FHShaders::unloadWeatherFogLampFroxelsFragment);
+            weatherFogLampFroxelsFragmentUnloadOnReload = true;
+        }
+        if (WEATHER_FOG_LAMP_FROXELS_FRAGMENT == null) {
+            String source = readWeatherFogLampFroxelsIncludes()
+                    + readShaderSource(FHMain.rl("shaders/weather_fog_lamp_froxels.fsh"));
+            WEATHER_FOG_LAMP_FROXELS_FRAGMENT = Shader.loadShader(Shader.ShaderType.FRAGMENT,
+                    "#version 150\n#define LAMP_LIGHT_FIELD\n" + source);
+        }
+        return WEATHER_FOG_LAMP_FROXELS_FRAGMENT;
+    }
+
+    private static void unloadWeatherFogLampFroxelsFragment() {
+        if (WEATHER_FOG_LAMP_FROXELS_FRAGMENT != null) {
+            WEATHER_FOG_LAMP_FROXELS_FRAGMENT.deleteShader();
+            WEATHER_FOG_LAMP_FROXELS_FRAGMENT = null;
+        }
+    }
+
+    /**
      * The fragment stage of the motion pass that advances snowflake positions, velocities, categories, collisions and
      * splats, snow_flakes.glsl followed by snow_lee.glsl and snow_flake_update.fsh, compiled on first use.
      */
@@ -538,7 +604,8 @@ public class FHShaders extends Shaders {
 
     /**
      * The fragment stage of the look pass that precomputes each visible flake and splat's shelter, lee, lamp light,
-     * froxel fog and streak from the stored state and velocity textures, compiled with LAMP_LIGHT_FIELD on first use.
+     * froxel fog and streak from the stored state and velocity textures, compiled on first use with LAMP_LIGHT_FIELD,
+     * LAMP_NEAR_CASCADES_ONLY and LAMP_FROXEL_INSCATTER.
      */
     public static Shader getSnowFlakeLook() {
         if (!snowFlakeLookUnloadOnReload) {
@@ -553,7 +620,8 @@ public class FHShaders extends Shaders {
                     + readShaderSource(FHMain.rl("shaders/lamp_light.glsl")) + "\n"
                     + readShaderSource(FHMain.rl("shaders/snow_flake_look.fsh"));
             SNOW_FLAKE_LOOK = Shader.loadShader(Shader.ShaderType.FRAGMENT,
-                    "#version 150\n#define LAMP_LIGHT_FIELD\n" + source);
+                    "#version 150\n#define LAMP_LIGHT_FIELD\n#define LAMP_NEAR_CASCADES_ONLY\n"
+                            + "#define LAMP_FROXEL_INSCATTER\n" + source);
         }
         return SNOW_FLAKE_LOOK;
     }
@@ -823,7 +891,7 @@ public class FHShaders extends Shaders {
 
     /**
      * The fragment stage of far-field flake generation, prepending weather_fog.glsl, weather_fog_excess.glsl,
-     * snow_flakes.glsl, snow_lee.glsl and lamp_light.glsl with LAMP_LIGHT_FIELD defined.
+     * snow_flakes.glsl, snow_lee.glsl and lamp_light.glsl with LAMP_LIGHT_FIELD and LAMP_FROXEL_INSCATTER defined.
      */
     public static Shader getSnowFarGenerateFragment() {
         loadSnowFarGenerate();
@@ -850,7 +918,8 @@ public class FHShaders extends Shaders {
                         + readShaderSource(FHMain.rl("shaders/lamp_light.glsl")) + "\n"
                         + rawSource;
                 fragment = Shader.loadShader(Shader.ShaderType.FRAGMENT,
-                        "#version 150\n#define FRAGMENT_SHADER\n#define LAMP_LIGHT_FIELD\n" + fragmentSource);
+                        "#version 150\n#define FRAGMENT_SHADER\n#define LAMP_LIGHT_FIELD\n"
+                                + "#define LAMP_FROXEL_INSCATTER\n" + fragmentSource);
             } catch (RuntimeException exception) {
                 if (geometry != 0) {
                     GL20.glDeleteShader(geometry);
@@ -1049,7 +1118,8 @@ public class FHShaders extends Shaders {
 
     /**
      * OpenGL 4.3+ compute Pass 2 shader for far-field snow generation and compaction, prepending weather_fog.glsl,
-     * weather_fog_excess.glsl, snow_flakes.glsl, snow_lee.glsl and lamp_light.glsl with LAMP_LIGHT_FIELD defined.
+     * weather_fog_excess.glsl, snow_flakes.glsl, snow_lee.glsl and lamp_light.glsl with LAMP_LIGHT_FIELD and
+     * LAMP_FROXEL_INSCATTER defined.
      */
     public static ComputeShader getSnowFarComputeGenerate() {
         if (!snowFarComputeGenerateUnloadOnReload) {
@@ -1063,8 +1133,8 @@ public class FHShaders extends Shaders {
                     + readShaderSource(FHMain.rl("shaders/snow_lee.glsl")) + "\n"
                     + readShaderSource(FHMain.rl("shaders/lamp_light.glsl")) + "\n"
                     + readShaderSource(FHMain.rl("shaders/snow_far_generate.comp"));
-            SNOW_FAR_COMPUTE_GENERATE = new ComputeShader(
-                    compileComputeShader("#version 430 core\n#define LAMP_LIGHT_FIELD\n" + source));
+            SNOW_FAR_COMPUTE_GENERATE = new ComputeShader(compileComputeShader(
+                    "#version 430 core\n#define LAMP_LIGHT_FIELD\n#define LAMP_FROXEL_INSCATTER\n" + source));
         }
         return SNOW_FAR_COMPUTE_GENERATE;
     }

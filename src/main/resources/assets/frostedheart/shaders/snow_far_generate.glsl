@@ -1,5 +1,6 @@
 // FHShaders prepends the version line and stage define; for the fragment stage it also prepends LAMP_LIGHT_FIELD,
-// weather_fog.glsl, weather_fog_excess.glsl, snow_flakes.glsl, snow_lee.glsl and lamp_light.glsl.
+// LAMP_FROXEL_INSCATTER, weather_fog.glsl, weather_fog_excess.glsl, snow_flakes.glsl, snow_lee.glsl and
+// lamp_light.glsl.
 // GPU Pass 2A for far-field snow: expands each surviving cell-batch key from Pass 1 into an 8x4 pixel tile in
 // farGenerateFramebuffer via a minimal 4-vertex geometry shader (100% 2x2 quad utilization), then evaluates per-flake
 // deterministic world position, shell blending, 3D SnowField / 2D FarHeights shelter, lee, overhang, cavity braking,
@@ -289,9 +290,16 @@ vec3 farLampLitColor(vec3 offset) {
 
 vec3 farLitColor(vec3 litColor, vec3 relativeColor, float distance, float heightFromFogEye, vec2 pixel) {
     vec2 uv = pixel / (float(divisor) * vec2(columnCount, rowCount));
-    float tau = clamp(fogOpticalDepth(eyeExtinction, distance, heightFromFogEye, heightScale)
-            + froxelExcessAtDistance(distance, uv), 0.0, FOG_MAXIMUM_OPTICAL_DEPTH);
-    return mix(snowColor, litColor * relativeColor, exp(-tau));
+    float excess;
+    vec3 lampFog;
+    froxelExcessAndLampAtDistance(distance, uv, excess, lampFog);
+    float tau = clamp(fogOpticalDepth(eyeExtinction, distance, heightFromFogEye, heightScale) + excess, 0.0,
+            FOG_MAXIMUM_OPTICAL_DEPTH);
+    float transmittance = exp(-tau);
+    if (hasLampFroxels != 0) {
+        lampFog = min(lampFog, lampLiftMax * (1.0 - transmittance));
+    }
+    return mix(snowColor, litColor * relativeColor, transmittance) + lampFog;
 }
 
 void main() {

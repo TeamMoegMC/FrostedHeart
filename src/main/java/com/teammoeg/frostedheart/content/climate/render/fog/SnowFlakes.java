@@ -119,6 +119,12 @@ public final class SnowFlakes {
     public static final double LONGEST_FLUTTER_PERIOD = 3.0;
     public static final double SMALLEST_FLUTTER_RADIUS_SHARE = 0.5;
     public static final double LARGEST_FLUTTER_RADIUS_SHARE = 1.5;
+    /**
+     * The cascades of the lamp light field that the look pass reads, as LAMP_READ_CASCADES in lamp_light.glsl with
+     * LAMP_NEAR_CASCADES_ONLY defined. Every flake and splat of the near box lies inside the last of them before its
+     * blend band.
+     */
+    public static final int LOOK_LAMP_CASCADES = 2;
     public static final double DIMMEST_BRIGHTNESS_SHARE = 0.85;
     public static final double BRIGHTEST_BRIGHTNESS_SHARE = 1.15;
     /**

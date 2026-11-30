@@ -135,6 +135,12 @@ public final class SnowfallRenderer {
      * The first of the units of the lamp light field's cascades in look, after the units above.
      */
     private static final int FIRST_LAMP_UNIT = UPDATE_2D_TEXTURE_UNITS;
+    /**
+     * The units of the lamp froxels (2D array): in look after the cascades it reads, and in far generate the one unit
+     * its other textures leave free.
+     */
+    private static final int LOOK_LAMP_FROXELS_UNIT = FIRST_LAMP_UNIT + SnowFlakes.LOOK_LAMP_CASCADES;
+    private static final int FAR_LAMP_FROXELS_UNIT = 5;
     private static final int MOTION_OUTPUT_COUNT = 3;
     private static final int LOOK_OUTPUT_COUNT = 4;
     private static final int FAR_GENERATE_OUTPUT_COUNT = 3;
@@ -221,6 +227,10 @@ public final class SnowfallRenderer {
     private static final FarDrawProgram farDrawProgram = new FarDrawProgram();
     private static final FarComputeCullProgram farComputeCullProgram = new FarComputeCullProgram();
     private static final FarComputeGenerateProgram farComputeGenerateProgram = new FarComputeGenerateProgram();
+    /**
+     * Saves and restores the 3D bindings of all the lamp cascade units that the update programs bind.
+     */
+    private static final LampLightBinding lampUnits = new LampLightBinding(FIRST_LAMP_UNIT);
     private static final FarIndirectDrawProgram farDrawDotForegroundProgram = new FarIndirectDrawProgram(false, false);
     private static final FarIndirectDrawProgram farDrawDotBehindProgram = new FarIndirectDrawProgram(false, true);
     private static final FarIndirectDrawProgram farDrawShapeForegroundProgram = new FarIndirectDrawProgram(true, false);
@@ -677,6 +687,8 @@ public final class SnowfallRenderer {
         int previousTurbulenceTexture = 0;
         int previousShapeVolumeTexture = 0;
         int previousSnowFieldTexture = 0;
+        int previousLookFroxels = 0;
+        int previousFarFroxels = 0;
         int previousTransformFeedback = 0;
         boolean rasterizerDiscard = false;
         boolean saveComputeState = isFarComputeSupported() && (useFarCompute() || farLastUsedCompute);
@@ -707,7 +719,9 @@ public final class SnowfallRenderer {
             previousSnowFieldTexture = getInteger(GL12.GL_TEXTURE_BINDING_3D);
             previousTransformFeedback = getInteger(GL40.GL_TRANSFORM_FEEDBACK_BINDING);
             rasterizerDiscard = GL11.glIsEnabled(GL30.GL_RASTERIZER_DISCARD);
-            lookProgram.lamps.save();
+            previousLookFroxels = arrayTextureOn(LOOK_LAMP_FROXELS_UNIT);
+            previousFarFroxels = arrayTextureOn(FAR_LAMP_FROXELS_UNIT);
+            lampUnits.save();
         }
         try {
             RenderSystem.disableScissor();
@@ -813,7 +827,9 @@ public final class SnowfallRenderer {
                 GL11.glBindTexture(GL12.GL_TEXTURE_3D, previousShapeVolumeTexture);
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SNOW_FIELD_UNIT);
                 GL11.glBindTexture(GL12.GL_TEXTURE_3D, previousSnowFieldTexture);
-                lookProgram.lamps.restore();
+                bindArrayTexture(LOOK_LAMP_FROXELS_UNIT, previousLookFroxels);
+                bindArrayTexture(FAR_LAMP_FROXELS_UNIT, previousFarFroxels);
+                lampUnits.restore();
             }
             if (saveComputeState) {
                 for (int slot = 0; slot < savedSsboSlots; slot++) {
@@ -964,6 +980,7 @@ public final class SnowfallRenderer {
                     shareVolume != 0, camera, blockX, blockY, blockZ, farHeights, leeActive, cavityActive,
                     useDepthTiles, hasTranslucent);
             lookProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
+            bindLampFroxels(LOOK_LAMP_FROXELS_UNIT, lookProgram.hasLampFroxelsUniform, lookProgram.lampLiftMaxUniform);
             SkyGlPass.drawFullScreenQuad();
         } finally {
             lookTimer.end();
@@ -1088,6 +1105,13 @@ public final class SnowfallRenderer {
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousFramebuffer);
             RenderSystem.viewport(viewportX, viewportY, viewportWidth, viewportHeight);
         }
+    }
+
+    /**
+     * The 16x16 Hi-Z tiles of the opaque depth that updateOpaqueDepthTiles built this frame, or 0 when it built none.
+     */
+    static int opaqueDepthTileTexture() {
+        return depthTilesReady && opaqueDepthTilesFrameNumber == SkyFrame.frameNumber() ? depthTileTexture : 0;
     }
 
     static int depthTileWidth() {
@@ -1529,6 +1553,8 @@ public final class SnowfallRenderer {
                 snowField, hasSnowField, farHeights, hasFarHeights, hasNoLeavesHeights, leeActive, cavityActive,
                 flakeWindSpeed, useDepthTiles, hasTranslucent);
         farComputeGenerateProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
+        bindLampFroxels(FAR_LAMP_FROXELS_UNIT, farComputeGenerateProgram.hasLampFroxelsUniform,
+                farComputeGenerateProgram.lampLiftMaxUniform);
         GL15.glBindBuffer(GL43.GL_DISPATCH_INDIRECT_BUFFER, farControlBuffer);
         GL43.glDispatchComputeIndirect(SnowFarField.COMPUTE_DISPATCH_INDIRECT_OFFSET);
         GL42.glMemoryBarrier(GL43.GL_SHADER_STORAGE_BARRIER_BIT | GL42.GL_COMMAND_BARRIER_BIT);
@@ -1610,6 +1636,8 @@ public final class SnowfallRenderer {
                 snowField, hasSnowField, farHeights, hasFarHeights, hasNoLeavesHeights, leeActive, cavityActive,
                 flakeWindSpeed, useDepthTiles, hasTranslucent);
         farGenerateProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
+        bindLampFroxels(FAR_LAMP_FROXELS_UNIT, farGenerateProgram.hasLampFroxelsUniform,
+                farGenerateProgram.lampLiftMaxUniform);
         GL30.glBindVertexArray(farCellVertexArray);
         GL40.glDrawTransformFeedback(GL11.GL_POINTS, farCellTransformFeedback);
 
@@ -1727,6 +1755,40 @@ public final class SnowfallRenderer {
     private static void bindTexture(int unit, int texture) {
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + unit);
         RenderSystem.bindTexture(texture);
+    }
+
+    /**
+     * The 2D array texture bound on a unit, read straight through GL since GlStateManager tracks only the 2D textures
+     * of its first units. The active unit is set back after it.
+     */
+    private static int arrayTextureOn(int unit) {
+        int previousActive = getInteger(GL13.GL_ACTIVE_TEXTURE);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
+        int texture = getInteger(GL30.GL_TEXTURE_BINDING_2D_ARRAY);
+        GL13.glActiveTexture(previousActive);
+        return texture;
+    }
+
+    /**
+     * Binds a 2D array texture on a unit straight through GL, setting the active unit back after it.
+     */
+    private static void bindArrayTexture(int unit, int texture) {
+        int previousActive = getInteger(GL13.GL_ACTIVE_TEXTURE);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
+        GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, texture);
+        GL13.glActiveTexture(previousActive);
+    }
+
+    /**
+     * Binds the lamp froxels of this frame on a unit for the program in use and tells the program whether the frame
+     * built them, with the brightest lamp color that bounds the light they add.
+     */
+    private static void bindLampFroxels(int unit, int hasLampFroxelsUniform, int lampLiftMaxUniform) {
+        int froxels = LampFogPass.activeFroxelTexture();
+        bindArrayTexture(unit, froxels);
+        GL20.glUniform1i(hasLampFroxelsUniform, froxels != 0 ? 1 : 0);
+        GL20.glUniform3f(lampLiftMaxUniform, LampFogPass.shownMaxLift(0), LampFogPass.shownMaxLift(1),
+                LampFogPass.shownMaxLift(2));
     }
 
     /**
@@ -2427,12 +2489,14 @@ public final class SnowfallRenderer {
         private static final int[] OUTPUT_ATTACHMENTS = {GL30.GL_COLOR_ATTACHMENT0, GL30.GL_COLOR_ATTACHMENT1,
                 GL30.GL_COLOR_ATTACHMENT2, GL30.GL_COLOR_ATTACHMENT3};
 
-        private final LampLightBinding lamps = new LampLightBinding(FIRST_LAMP_UNIT);
+        private final LampLightBinding lamps = new LampLightBinding(FIRST_LAMP_UNIT, SnowFlakes.LOOK_LAMP_CASCADES);
         private final int[] drawAttachments = new int[LOOK_OUTPUT_COUNT];
         @Nullable
         private ShaderProgram program;
         @Nullable
         private Shader fragment;
+        private int hasLampFroxelsUniform;
+        private int lampLiftMaxUniform;
         private int boxSideUniform;
         private int boxFadeWidthUniform;
         private int flutterRadiusUniform;
@@ -2517,6 +2581,9 @@ public final class SnowfallRenderer {
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "cavityMap"), CAVITY_MAP_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "lampLightmap"), LIGHTMAP_UNIT);
                 lamps.locate(programId);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "lampFroxels"), LOOK_LAMP_FROXELS_UNIT);
+                hasLampFroxelsUniform = GL20.glGetUniformLocation(programId, "hasLampFroxels");
+                lampLiftMaxUniform = GL20.glGetUniformLocation(programId, "lampLiftMax");
                 GL20.glUniform3i(GL20.glGetUniformLocation(programId, "shareLayout"), FogShareVolume.SIDE,
                         FogShareVolume.ORIGIN, FogShareVolume.TILES_ACROSS);
                 crystalWeightsBuffer.clear();
@@ -3023,6 +3090,8 @@ public final class SnowfallRenderer {
         private int geometry;
         @Nullable
         private Shader fragment;
+        private int hasLampFroxelsUniform;
+        private int lampLiftMaxUniform;
         private int shellCellSizesUniform;
         private int shellBaseCellIdsUniform;
         private int shellGridOriginOffsetsUniform;
@@ -3126,6 +3195,9 @@ public final class SnowfallRenderer {
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "cavityMap"), CAVITY_MAP_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "snowField"), SNOW_FIELD_UNIT);
                 lamps.locate(programId);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "lampFroxels"), FAR_LAMP_FROXELS_UNIT);
+                hasLampFroxelsUniform = GL20.glGetUniformLocation(programId, "hasLampFroxels");
+                lampLiftMaxUniform = GL20.glGetUniformLocation(programId, "lampLiftMax");
                 shellCellSizesUniform = GL20.glGetUniformLocation(programId, "shellCellSizes");
 
                 crystalWeightsBuffer.clear();
@@ -3460,7 +3532,7 @@ public final class SnowfallRenderer {
         }
     }
 
-    private static int linkComputeProgram(int computeShaderId) {
+    static int linkComputeProgram(int computeShaderId) {
         int programId = GL20.glCreateProgram();
         if (programId == 0) {
             throw new IllegalStateException("Unable to create compute shader program");
@@ -3606,6 +3678,8 @@ public final class SnowfallRenderer {
         private int programId;
         @Nullable
         private FHShaders.ComputeShader computeShader;
+        private int hasLampFroxelsUniform;
+        private int lampLiftMaxUniform;
         private int shellCellSizesUniform;
         private int shellBaseCellIdsUniform;
         private int shellGridOriginOffsetsUniform;
@@ -3691,6 +3765,9 @@ public final class SnowfallRenderer {
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "cavityMap"), CAVITY_MAP_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "snowField"), SNOW_FIELD_UNIT);
                 lamps.locate(programId);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "lampFroxels"), FAR_LAMP_FROXELS_UNIT);
+                hasLampFroxelsUniform = GL20.glGetUniformLocation(programId, "hasLampFroxels");
+                lampLiftMaxUniform = GL20.glGetUniformLocation(programId, "lampLiftMax");
                 shellCellSizesUniform = GL20.glGetUniformLocation(programId, "shellCellSizes");
 
                 crystalWeightsBuffer.clear();

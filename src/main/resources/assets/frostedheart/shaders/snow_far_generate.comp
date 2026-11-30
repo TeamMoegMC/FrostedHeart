@@ -1,5 +1,5 @@
-// FHShaders prepends "#version 430 core", "#define LAMP_LIGHT_FIELD", weather_fog.glsl, weather_fog_excess.glsl,
-// snow_flakes.glsl, snow_lee.glsl and lamp_light.glsl.
+// FHShaders prepends "#version 430 core", "#define LAMP_LIGHT_FIELD", "#define LAMP_FROXEL_INSCATTER",
+// weather_fog.glsl, weather_fog_excess.glsl, snow_flakes.glsl, snow_lee.glsl and lamp_light.glsl.
 // OpenGL 4.3+ compute Pass 2 for far-field snow: expands two surviving 32-flake cell batches per 64-thread workgroup
 // via indirect dispatch, evaluates world position, shell weights, 3D SnowField / 2D FarHeights shelter, lee, cavity,
 // Hi-Z depth culling, lamp light, froxel fog transmittance and screen-space projection, then compacts visible flakes
@@ -263,9 +263,16 @@ vec3 farLampLitColor(vec3 offset) {
 
 vec3 farLitColor(vec3 litColor, vec3 relativeColor, float distance, float heightFromFogEye, vec2 pixel) {
     vec2 uv = pixel / (float(divisor) * vec2(columnCount, rowCount));
-    float tau = clamp(fogOpticalDepth(eyeExtinction, distance, heightFromFogEye, heightScale)
-            + froxelExcessAtDistance(distance, uv), 0.0, FOG_MAXIMUM_OPTICAL_DEPTH);
-    return mix(snowColor, litColor * relativeColor, exp(-tau));
+    float excess;
+    vec3 lampFog;
+    froxelExcessAndLampAtDistance(distance, uv, excess, lampFog);
+    float tau = clamp(fogOpticalDepth(eyeExtinction, distance, heightFromFogEye, heightScale) + excess, 0.0,
+            FOG_MAXIMUM_OPTICAL_DEPTH);
+    float transmittance = exp(-tau);
+    if (hasLampFroxels != 0) {
+        lampFog = min(lampFog, lampLiftMax * (1.0 - transmittance));
+    }
+    return mix(snowColor, litColor * relativeColor, transmittance) + lampFog;
 }
 
 bool evaluateFarFlake(uint cellBatch, int slot, out FarFlake outFlake, out bool outShaped, out bool outBehind) {

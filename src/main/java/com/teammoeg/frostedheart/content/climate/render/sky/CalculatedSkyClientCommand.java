@@ -100,6 +100,15 @@ public final class CalculatedSkyClientCommand {
                 .then(literal("lamps").executes(CalculatedSkyClientCommand::lamps)
                         .then(literal("verify").executes(CalculatedSkyClientCommand::verifyLampTextures))
                         .then(literal("selftest").executes(CalculatedSkyClientCommand::selfTestLampMarch))
+                        .then(literal("froxels").executes(CalculatedSkyClientCommand::lampFroxels)
+                                .then(literal("auto").executes(
+                                        context -> setLampFroxels(context, LampFogPass.FroxelMode.AUTO)))
+                                .then(literal("compute").executes(
+                                        context -> setLampFroxels(context, LampFogPass.FroxelMode.COMPUTE)))
+                                .then(literal("fallback").executes(
+                                        context -> setLampFroxels(context, LampFogPass.FroxelMode.FALLBACK)))
+                                .then(literal("off").executes(
+                                        context -> setLampFroxels(context, LampFogPass.FroxelMode.OFF))))
                         .then(literal("debug").then(literal("off").executes(context -> showLampCascade(context,
                                         LampLightDebugView.OFF)))
                                 .then(Commands.argument("cascade",
@@ -264,6 +273,19 @@ public final class CalculatedSkyClientCommand {
     private static int lamps(CommandContext<CommandSourceStack> context) {
         send(context, ClientLampLight.describe());
         send(context, LampLightTextures.describe());
+        send(context, LampFogPass.describeFroxelMode());
+        send(context, LampFogPass.describeFroxelTiming());
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int lampFroxels(CommandContext<CommandSourceStack> context) {
+        send(context, LampFogPass.describeFroxelMode());
+        send(context, LampFogPass.describeFroxelTiming());
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int setLampFroxels(CommandContext<CommandSourceStack> context, LampFogPass.FroxelMode mode) {
+        send(context, LampFogPass.setFroxelMode(mode));
         return Command.SINGLE_SUCCESS;
     }
 

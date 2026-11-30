@@ -34,10 +34,10 @@ import java.nio.IntBuffer;
 
 /**
  * Binds the cascades of the lamp light field for a program that reads lamp_light.glsl with LAMP_LIGHT_FIELD defined,
- * on CASCADE_COUNT units from a first unit, and sets the field's uniforms on it. Each program keeps its own binding,
- * which finds the uniforms again whenever the program is made again. A program bound without a field reads dark open
- * air. The cascade textures are bound straight through GL, since GlStateManager tracks only the 2D textures of its
- * first units. Allocates nothing. Render thread only.
+ * on CASCADE_COUNT units from a first unit, or on fewer for a program that reads only the nearest cascades, and sets
+ * the field's uniforms on it. Each program keeps its own binding, which finds the uniforms again whenever the program
+ * is made again. A program bound without a field reads dark open air. The cascade textures are bound straight through
+ * GL, since GlStateManager tracks only the 2D textures of its first units. Allocates nothing. Render thread only.
  */
 @OnlyIn(Dist.CLIENT)
 public final class LampLightBinding {
@@ -47,6 +47,7 @@ public final class LampLightBinding {
     private static final IntBuffer intQueryBuffer = BufferUtils.createIntBuffer(1);
 
     private final int firstUnit;
+    private final int maxCascades;
     private final int[] previousTextures = new int[CASCADES];
     private final float[] sizes = new float[3 * CASCADES];
     private final float[] slotOrigins = new float[3 * CASCADES];
@@ -63,7 +64,22 @@ public final class LampLightBinding {
     private int inverseReachUniform = -1;
 
     public LampLightBinding(int firstUnit) {
+        this(firstUnit, CASCADES);
+    }
+
+    /**
+     * A binding for a program that reads only the nearest cascades, as lamp_light.glsl does with
+     * LAMP_NEAR_CASCADES_ONLY defined. It binds them on maxCascades units from firstUnit and gives the program at most
+     * that many cascades.
+     * @param maxCascades the cascades the program declares, from 1 to CASCADE_COUNT
+     */
+    public LampLightBinding(int firstUnit, int maxCascades) {
+        if (maxCascades < 1 || maxCascades > CASCADES) {
+            throw new IllegalArgumentException("A lamp light binding takes 1 to " + CASCADES + " cascades, not "
+                    + maxCascades);
+        }
         this.firstUnit = firstUnit;
+        this.maxCascades = maxCascades;
     }
 
     /**
@@ -71,7 +87,7 @@ public final class LampLightBinding {
      * linked.
      */
     public void locate(int programId) {
-        for (int index = 0; index < CASCADES; index++) {
+        for (int index = 0; index < maxCascades; index++) {
             GL20.glUniform1i(GL20.glGetUniformLocation(programId, SAMPLERS[index]), firstUnit + index);
         }
         countUniform = GL20.glGetUniformLocation(programId, "lampCascadeCount");
@@ -89,7 +105,7 @@ public final class LampLightBinding {
     public void save() {
         int previousActive = getInteger(GL13.GL_ACTIVE_TEXTURE);
         try {
-            for (int index = 0; index < CASCADES; index++) {
+            for (int index = 0; index < maxCascades; index++) {
                 GL13.glActiveTexture(GL13.GL_TEXTURE0 + firstUnit + index);
                 previousTextures[index] = getInteger(GL12.GL_TEXTURE_BINDING_3D);
             }
@@ -113,12 +129,12 @@ public final class LampLightBinding {
         int count = 0;
         if (field != null) {
             LampLightTextures.upload(field);
-            count = field.shaderUniforms(eyeX, eyeY, eyeZ, sizes, slotOrigins, eyesInCascade, cellsPerBlock,
-                    inverseReaches);
+            count = Math.min(maxCascades, field.shaderUniforms(eyeX, eyeY, eyeZ, sizes, slotOrigins, eyesInCascade,
+                    cellsPerBlock, inverseReaches));
         }
         int previousActive = getInteger(GL13.GL_ACTIVE_TEXTURE);
         try {
-            for (int index = 0; index < CASCADES; index++) {
+            for (int index = 0; index < maxCascades; index++) {
                 GL13.glActiveTexture(GL13.GL_TEXTURE0 + firstUnit + index);
                 GL11.glBindTexture(GL12.GL_TEXTURE_3D, index < count ? LampLightTextures.texture(index) : 0);
             }
@@ -142,7 +158,7 @@ public final class LampLightBinding {
     public void restore() {
         int previousActive = getInteger(GL13.GL_ACTIVE_TEXTURE);
         try {
-            for (int index = 0; index < CASCADES; index++) {
+            for (int index = 0; index < maxCascades; index++) {
                 GL13.glActiveTexture(GL13.GL_TEXTURE0 + firstUnit + index);
                 GL11.glBindTexture(GL12.GL_TEXTURE_3D, previousTextures[index]);
             }

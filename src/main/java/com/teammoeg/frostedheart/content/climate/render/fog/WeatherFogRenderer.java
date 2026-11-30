@@ -262,7 +262,7 @@ public final class WeatherFogRenderer {
     @Nullable
     private static CompletableFuture<BuiltStructure> structureGeneration;
     private static int shaderWarmupStep;
-    private static final int SHADER_WARMUP_STEPS = 19;
+    private static final int SHADER_WARMUP_STEPS = 20;
     private static int selfTestTexture;
     private static int selfTestFramebuffer;
     /**
@@ -1380,6 +1380,11 @@ public final class WeatherFogRenderer {
                 case 18:
                     SnowfallRenderer.warmupDepthTilesProgram();
                     break;
+                case 19:
+                    if (SkySetting.SNOW_ENABLED.isOn()) {
+                        LampFogPass.warmupFroxelsProgram();
+                    }
+                    break;
                 default:
                     break;
             }
@@ -1697,7 +1702,9 @@ public final class WeatherFogRenderer {
             boolean lampFogDrawn = LampFogPass.draw(mainTarget, viewProjection, inverseViewProjection,
                     eyeBlockX + eyeFractionX, eyeBlockY + eyeFractionY, eyeBlockZ + eyeFractionZ, eyeExtinction,
                     frameHeightScale, frameColumnCount, frameRowCount, frameSliceCount, frameRangeDistance,
-                    frameFroxelDivisor, snowColorFromLightmap, translucentDepthTexture);
+                    frameFroxelDivisor, snowColorFromLightmap, translucentDepthTexture,
+                    SnowfallRenderer.opaqueDepthTileTexture(), SnowfallRenderer.depthTileWidth(),
+                    SnowfallRenderer.depthTileHeight(), SkySetting.SNOW_ENABLED.isOn());
             passTimer.endSegment(FogPassTimer.PASS_LAMP_GLOW);
             if (lampFogDrawn) {
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0 + LampFogPass.TARGET_UNIT);
@@ -1898,7 +1905,9 @@ public final class WeatherFogRenderer {
             boolean lampFogDrawn = debugMode == 0 && LampFogPass.draw(mainTarget, viewProjection, inverseViewProjection,
                     eyeBlockX + eyeFractionX, eyeBlockY + eyeFractionY, eyeBlockZ + eyeFractionZ, eyeExtinction,
                     frameHeightScale, frameColumnCount, frameRowCount, frameSliceCount, frameRangeDistance,
-                    frameFroxelDivisor, snowColorFromLightmap, 0);
+                    frameFroxelDivisor, snowColorFromLightmap, 0, SnowfallRenderer.opaqueDepthTileTexture(),
+                    SnowfallRenderer.depthTileWidth(), SnowfallRenderer.depthTileHeight(),
+                    SkySetting.SNOW_ENABLED.isOn());
             passTimer.endSegment(FogPassTimer.PASS_LAMP_GLOW);
             if (lampFogDrawn) {
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0 + LampFogPass.TARGET_UNIT);
