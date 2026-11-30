@@ -21,6 +21,7 @@
 | generator_T1 | the_winter_rescue:generator_t1 | 158adfb5d2a649d0→generator_t1_design，91c6a3ae87914f7a→generator_t1_construction。实物奖励沿用原领取状态 |
 | transmission_machinery | the_winter_rescue:transmission_machinery | 6aa606dd64b94197→shaft_design，7866174699b54cd8→hand_crank_design，afbec057af9c49af→bronze_cogwheel_design，a6ea06ff08b4a27→bronze_cogwheel_design |
 | fluid_transport | the_winter_rescue:fluid_transport | bb870b08370d472f→fluid_pipe_design，9bb14fc7e47640d6→mechanical_pump_design，31145c0bc7d4435b→fluid_tank_design |
+| mixer | the_winter_rescue:material_mixing | ffd2c74f98494956→mechanical_mixer_design。工作盆配方公开，原工作盆奖励保留在旧档案 |
 | coke_oven | the_winter_rescue:coke_oven | 5938110ad0154232→coke_brick_design，6d782276c0774dd4→coke_oven_construction |
 
 旧finished承接对应成果并记旧完成信用，不伪造新实验记录；仅已领取某效果则只承接该映射，不能冒充完成。部分旧投入只授予新想法，保留原材料/点数/线索记录，不把百分比换成实验成功。成功导入有回执，重复登录/重载不重放奖励，遗忘导入成果也不强行补回。有效替换映射停用时恢复旧路线，例如整包撤除或目标配方不可用；原投入可重新选择继续。
@@ -87,7 +88,7 @@
 | `mechanics_tools` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanics_tools.json) |
 | `metal_press` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/metal_press.json) |
 | `millstone` | 退役，石磨配方公开 | [工作台配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes/shaped/new.js) |
-| `mixer` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mixer.json) |
+| `mixer` | 由新材料混合项目接替 | [现行流程](../knowledge/material-mixing.md) · [旧定义](../../../TheWinterRescue/config/fhresearches/mixer.json) |
 | `multiblock_structure` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/multiblock_structure.json) |
 | `precision_mechanism` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/precision_mechanism.json) |
 | `propaganda` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/propaganda.json) |
