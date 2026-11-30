@@ -531,6 +531,63 @@ public final class SnowFarFieldGameTests {
     }
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 20)
+    public static void computeDispatchCountsAndShapeMetaPackingAreExact(GameTestHelper helper) {
+        helper.assertTrue(SnowFarField.COMPUTE_GENERATE_GROUP_SIZE
+                        == SnowFarField.BATCH_SIZE * SnowFarField.COMPUTE_BATCHES_PER_GROUP,
+                "Compute generate group size must equal BATCH_SIZE * COMPUTE_BATCHES_PER_GROUP");
+        helper.assertTrue(SnowFarField.COMPUTE_CONTROL_INTS * Integer.BYTES >= 96,
+                "Compute control buffer must hold dispatch command, 4 draw commands and 4 counters");
+        helper.assertTrue(SnowFarField.COMPUTE_DISPATCH_INDIRECT_OFFSET == 0L
+                        && SnowFarField.COMPUTE_DOT_DRAW_OFFSET == 16L
+                        && SnowFarField.COMPUTE_SHAPE_DRAW_OFFSET == 32L
+                        && SnowFarField.COMPUTE_BEHIND_DOT_DRAW_OFFSET == 48L
+                        && SnowFarField.COMPUTE_BEHIND_SHAPE_DRAW_OFFSET == 64L,
+                "Compute indirect command offsets must match std430 FarControlBuffer layout");
+
+        // Pass 1 cell cull group counts:
+        helper.assertTrue(SnowFarField.computeCullGroupCount(0) == 0, "Zero cells need 0 groups");
+        helper.assertTrue(SnowFarField.computeCullGroupCount(1) == 1, "1 cell needs 1 group");
+        helper.assertTrue(SnowFarField.computeCullGroupCount(64) == 1, "64 cells need 1 group");
+        helper.assertTrue(SnowFarField.computeCullGroupCount(65) == 2, "65 cells need 2 groups");
+        helper.assertTrue(SnowFarField.computeCullGroupCount(3375) == 53, "15^3 cells need 53 groups");
+
+        // Pass 2 generate group counts cap cleanly within OpenGL 4.3's 65535 minimum workgroup count:
+        helper.assertTrue(SnowFarField.computeGenerateGroupCount(0) == 0, "Zero batches need 0 groups");
+        helper.assertTrue(SnowFarField.computeGenerateGroupCount(1) == 1, "1 batch needs 1 group");
+        helper.assertTrue(SnowFarField.computeGenerateGroupCount(2) == 1, "2 batches need 1 group");
+        helper.assertTrue(SnowFarField.computeGenerateGroupCount(3) == 2, "3 batches need 2 groups");
+        int maxGroups = SnowFarField.computeGenerateGroupCount(SnowFarField.CELL_TF_CAPACITY);
+        helper.assertTrue(maxGroups == 32768 && maxGroups <= 65535,
+                "Max Pass 2 groups must cap at 32768 <= 65535, got " + maxGroups);
+        helper.assertTrue(SnowFarField.computeGenerateGroupCount(SnowFarField.CELL_TF_CAPACITY + 9999) == maxGroups,
+                "Overflowing batch counts must clamp to maxGroups");
+
+        // Shape metadata bit-packing round-trips all 48 shape indices, arbitrary 16-bit dotAlpha bits and weights:
+        int[] halfPatterns = {0x0000, 0x1234, 0x3C00, 0x7BFF, 0xFFFF};
+        double[] weights = {0.0, SnowFarField.COMPUTE_MIN_SHAPE_WEIGHT, 0.25, 0.5, 0.75, 1.0};
+        for (int shapeIndex = 0; shapeIndex < SnowFlakes.SHAPE_COUNT; shapeIndex++) {
+            for (int halfBits : halfPatterns) {
+                for (double weight : weights) {
+                    int packed = SnowFarField.packShapeMeta(halfBits, weight, shapeIndex);
+                    helper.assertTrue(SnowFarField.unpackShapeDotAlphaBits(packed) == halfBits,
+                            "dotAlpha bits corrupted for shape " + shapeIndex);
+                    helper.assertTrue(SnowFarField.unpackShapeIndex(packed) == shapeIndex,
+                            "shapeIndex mismatch for shape " + shapeIndex);
+                    double unpackedWeight = SnowFarField.unpackShapeWeight(packed);
+                    helper.assertTrue(Math.abs(unpackedWeight - weight) <= 0.5 / SnowFarField.COMPUTE_SHAPE_WEIGHT_MAX
+                                    + 1.0e-12,
+                            "shapeWeight quantization error too large: " + unpackedWeight + " vs " + weight);
+                    if (weight >= SnowFarField.COMPUTE_MIN_SHAPE_WEIGHT) {
+                        helper.assertTrue(unpackedWeight > 0.0,
+                                "Weights at or above COMPUTE_MIN_SHAPE_WEIGHT must quantize positive");
+                    }
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 20)
     public static void farShaderConstantsMatchJavaDefinitions(GameTestHelper helper) {
         Map<String, Double> cullGlsl = parseShaderConstants(helper, "snow_far_cull.glsl");
         Map<String, Double> genGlsl = parseShaderConstants(helper, "snow_far_generate.glsl");
@@ -538,8 +595,12 @@ public final class SnowFarFieldGameTests {
         Map<String, Double> drawGlsl = parseShaderConstants(helper, "snow_far_draw.glsl");
         Map<String, Double> nearLookGlsl = parseShaderConstants(helper, "snow_flake_look.fsh");
         Map<String, Double> fogInjectGlsl = parseShaderConstants(helper, "weather_fog_inject.fsh");
+        Map<String, Double> computeCullGlsl = parseShaderConstants(helper, "snow_far_cull.comp");
+        Map<String, Double> computeGenGlsl = parseShaderConstants(helper, "snow_far_generate.comp");
+        Map<String, Double> drawIndirectGlsl = parseShaderConstants(helper, "snow_far_draw_indirect.glsl");
         if (cullGlsl == null || genGlsl == null || compactGlsl == null || drawGlsl == null || nearLookGlsl == null
-                || fogInjectGlsl == null) {
+                || fogInjectGlsl == null || computeCullGlsl == null || computeGenGlsl == null
+                || drawIndirectGlsl == null) {
             return;
         }
 
@@ -686,6 +747,139 @@ public final class SnowFarFieldGameTests {
                 "snow_far_draw.glsl is missing 4-vertex quad expansion geometry stage");
         helper.assertTrue(!farDrawSource.contains("depthTiles"),
                 "snow_far_draw.glsl should not sample depthTiles after Pass 2A culling");
+
+        // snow_far_cull.comp:
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_MAX_BATCHES_PER_CELL",
+                SnowFarField.MAX_BATCHES_PER_CELL, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_CELL_COORD_BIAS",
+                SnowFarField.CELL_COORD_BIAS, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_CAVITY_CULL_SAMPLES",
+                SnowFarField.CAVITY_CULL_SAMPLES, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_CAVITY_MAP_SIZE",
+                SnowLee.CAVITY_MAP_SIZE, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_HEIGHTS_SIZE", FarHeights.SIZE, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_HEIGHTS_MASK", FarHeights.SIZE - 1,
+                0.0);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_UNKNOWN_HEIGHT", FarHeights.UNKNOWN,
+                0.0);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_NO_HEIGHT_THRESHOLD",
+                SnowLee.NO_HEIGHT_THRESHOLD, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_NEAREST_W", SnowFarField.NEAREST_W,
+                1.0e-6);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_LEAST_RADIUS_PIXELS",
+                SnowFarField.LEAST_RADIUS_PIXELS, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_SPRITE_REACH",
+                SnowFarField.SPRITE_REACH, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_CELL_BASE_PAD",
+                SnowFarField.CELL_BASE_PAD, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_COARSE_DEPTH_TILE_SHIFT",
+                SnowFarField.COARSE_DEPTH_TILE_SHIFT, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_CULL_DEPTH_TILE_MAX_COUNT",
+                SnowFarField.CULL_DEPTH_TILE_MAX_COUNT, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_DEPTH_CULL_MARGIN",
+                SnowFarField.DEPTH_CULL_MARGIN, 1.0e-9);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_CELL_CAPACITY",
+                SnowFarField.CELL_TF_CAPACITY, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_COMPUTE_CULL_GROUP_SIZE",
+                SnowFarField.COMPUTE_CULL_GROUP_SIZE, 0.0);
+        checkShaderConstant(helper, "snow_far_cull.comp", computeCullGlsl, "FAR_COMPUTE_BATCHES_PER_GROUP",
+                SnowFarField.COMPUTE_BATCHES_PER_GROUP, 0.0);
+
+        // snow_far_generate.comp:
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_SHELL_COUNT",
+                SnowFarField.SHELL_COUNT, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_BATCH_SIZE",
+                SnowFarField.BATCH_SIZE, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_CELL_COORD_BIAS",
+                SnowFarField.CELL_COORD_BIAS, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_CELL_CAPACITY",
+                SnowFarField.CELL_TF_CAPACITY, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_VISIBLE_CAPACITY",
+                SnowFarField.VISIBLE_TF_CAPACITY, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_SHAPE_CAPACITY",
+                SnowFarField.COMPUTE_SHAPE_CAPACITY, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_COMPUTE_GENERATE_GROUP_SIZE",
+                SnowFarField.COMPUTE_GENERATE_GROUP_SIZE, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_QUAD_VERTICES",
+                SnowFarField.COMPUTE_QUAD_VERTICES, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_SHAPE_WEIGHT_MAX",
+                SnowFarField.COMPUTE_SHAPE_WEIGHT_MAX, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_SHAPE_WEIGHT_SHIFT",
+                SnowFarField.COMPUTE_SHAPE_WEIGHT_SHIFT, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_SHAPE_INDEX_SHIFT",
+                SnowFarField.COMPUTE_SHAPE_INDEX_SHIFT, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_INTER_SHELL_FADE_SHARE",
+                SnowFarField.INTER_SHELL_FADE_SHARE, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_FIELD_RADIUS",
+                SnowFarField.FIELD_RADIUS, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_FIELD_CROSSFADE_WIDTH",
+                SnowFarField.FIELD_CROSSFADE_WIDTH, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_FIELD_CAP", SnowField.CAP, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_FIELD_UNREAD", SnowField.UNREAD,
+                0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_FLUTTER_CYCLE_SECONDS",
+                SnowFarField.FLUTTER_CYCLE_SECONDS, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_TURBULENCE_DISP_SECONDS",
+                SnowFarField.TURBULENCE_DISP_SECONDS, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_TURBULENCE_MAX_DISP",
+                SnowFarField.TURBULENCE_MAX_DISP, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_TURBULENCE_PEAK_FACTOR",
+                SnowFarField.TURBULENCE_PEAK_FACTOR, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_NEAREST_W", SnowFarField.NEAREST_W,
+                1.0e-6);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_LEAST_RADIUS_PIXELS",
+                SnowFarField.LEAST_RADIUS_PIXELS, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_SPRITE_REACH",
+                SnowFarField.SPRITE_REACH, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_CLUSTER_SATURATION_THRESHOLD",
+                SnowFarField.CLUSTER_SATURATION_THRESHOLD, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_CLUSTER_ALPHA_CAP",
+                SnowFarField.CLUSTER_ALPHA_CAP, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_SHAPE_REACH",
+                SnowFlakes.SHAPE_REACH, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_LONGEST_SHAPE_STREAK",
+                SnowFlakes.LONGEST_SHAPE_STREAK, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_DEPTH_TILE_SHIFT",
+                SnowFarField.DEPTH_TILE_SHIFT, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_DEPTH_TILE_MAX_COUNT",
+                SnowFarField.DEPTH_TILE_MAX_COUNT, 0.0);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_DEPTH_CULL_MARGIN",
+                SnowFarField.DEPTH_CULL_MARGIN, 1.0e-9);
+
+        // snow_far_draw_indirect.glsl:
+        checkShaderConstant(helper, "snow_far_draw_indirect.glsl", drawIndirectGlsl, "FAR_SPRITE_REACH",
+                SnowFarField.SPRITE_REACH, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_draw_indirect.glsl", drawIndirectGlsl, "FAR_PROFILE_INNER",
+                SnowFarField.PROFILE_INNER, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_draw_indirect.glsl", drawIndirectGlsl, "FAR_PROFILE_OUTER",
+                SnowFarField.PROFILE_OUTER, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_draw_indirect.glsl", drawIndirectGlsl, "FAR_SHAPE_SIZE",
+                SnowFlakes.SHAPE_SIZE, 0.0);
+        checkShaderConstant(helper, "snow_far_draw_indirect.glsl", drawIndirectGlsl, "FAR_SHAPE_REACH",
+                SnowFlakes.SHAPE_REACH, 1.0e-6);
+        checkShaderConstant(helper, "snow_far_draw_indirect.glsl", drawIndirectGlsl, "FAR_QUAD_VERTICES",
+                SnowFarField.COMPUTE_QUAD_VERTICES, 0.0);
+        checkShaderConstant(helper, "snow_far_draw_indirect.glsl", drawIndirectGlsl, "FAR_SHAPE_WEIGHT_MAX",
+                SnowFarField.COMPUTE_SHAPE_WEIGHT_MAX, 0.0);
+        checkShaderConstant(helper, "snow_far_draw_indirect.glsl", drawIndirectGlsl, "FAR_SHAPE_WEIGHT_SHIFT",
+                SnowFarField.COMPUTE_SHAPE_WEIGHT_SHIFT, 0.0);
+        checkShaderConstant(helper, "snow_far_draw_indirect.glsl", drawIndirectGlsl, "FAR_SHAPE_INDEX_SHIFT",
+                SnowFarField.COMPUTE_SHAPE_INDEX_SHIFT, 0.0);
+
+        String computeCullSource = readShaderSource(helper, "snow_far_cull.comp");
+        String computeGenSource = readShaderSource(helper, "snow_far_generate.comp");
+        String drawIndirectSource = readShaderSource(helper, "snow_far_draw_indirect.glsl");
+        if (computeCullSource == null || computeGenSource == null || drawIndirectSource == null) {
+            return;
+        }
+        helper.assertTrue(computeCullSource.contains("layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;"),
+                "snow_far_cull.comp must use a 64-thread workgroup");
+        helper.assertTrue(computeGenSource.contains("layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;"),
+                "snow_far_generate.comp must use a 64-thread workgroup");
+        helper.assertTrue(!drawIndirectSource.contains("GEOMETRY_SHADER"),
+                "snow_far_draw_indirect.glsl must not use a geometry shader");
+        helper.assertTrue(!drawIndirectSource.contains("depthTiles"),
+                "snow_far_draw_indirect.glsl should not sample depthTiles after compute Pass 2 culling");
 
         helper.succeed();
     }

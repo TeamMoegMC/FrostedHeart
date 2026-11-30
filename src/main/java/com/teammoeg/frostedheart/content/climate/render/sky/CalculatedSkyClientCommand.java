@@ -89,7 +89,14 @@ public final class CalculatedSkyClientCommand {
                                 IntegerArgumentType.integer(0, LightPillarRenderer.LAST_DEBUG_MODE))
                                 .executes(CalculatedSkyClientCommand::setDebugMode))))
                 .then(literal("dust").executes(CalculatedSkyClientCommand::dust))
-                .then(literal("snow").executes(CalculatedSkyClientCommand::snow))
+                .then(literal("snow").executes(CalculatedSkyClientCommand::snow)
+                        .then(literal("compute").executes(CalculatedSkyClientCommand::snowCompute)
+                                .then(literal("auto").executes(
+                                        context -> setSnowCompute(context, SnowfallRenderer.FarComputeMode.AUTO)))
+                                .then(literal("on").executes(
+                                        context -> setSnowCompute(context, SnowfallRenderer.FarComputeMode.ON)))
+                                .then(literal("off").executes(
+                                        context -> setSnowCompute(context, SnowfallRenderer.FarComputeMode.OFF)))))
                 .then(literal("lamps").executes(CalculatedSkyClientCommand::lamps)
                         .then(literal("verify").executes(CalculatedSkyClientCommand::verifyLampTextures))
                         .then(literal("selftest").executes(CalculatedSkyClientCommand::selfTestLampMarch))
@@ -240,6 +247,17 @@ public final class CalculatedSkyClientCommand {
 
     private static int snow(CommandContext<CommandSourceStack> context) {
         send(context, SnowfallRenderer.describe());
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int snowCompute(CommandContext<CommandSourceStack> context) {
+        send(context, SnowfallRenderer.describeFarComputeMode());
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int setSnowCompute(CommandContext<CommandSourceStack> context,
+            SnowfallRenderer.FarComputeMode mode) {
+        send(context, SnowfallRenderer.setFarComputeMode(mode));
         return Command.SINGLE_SUCCESS;
     }
 

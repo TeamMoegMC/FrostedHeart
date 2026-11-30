@@ -32,6 +32,7 @@ import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL43;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -114,6 +115,32 @@ public class FHShaders extends Shaders {
     private static int SNOW_FAR_DRAW_GEOMETRY;
     private static Shader SNOW_FAR_DRAW_FRAGMENT;
     private static boolean snowFarDrawUnloadOnReload;
+    private static ComputeShader SNOW_FAR_COMPUTE_CULL;
+    private static boolean snowFarComputeCullUnloadOnReload;
+    private static ComputeShader SNOW_FAR_COMPUTE_GENERATE;
+    private static boolean snowFarComputeGenerateUnloadOnReload;
+    private static Shader SNOW_FAR_DRAW_DOT_VERTEX;
+    private static Shader SNOW_FAR_DRAW_DOT_FRAGMENT;
+    private static Shader SNOW_FAR_DRAW_DOT_BEHIND_VERTEX;
+    private static Shader SNOW_FAR_DRAW_DOT_BEHIND_FRAGMENT;
+    private static boolean snowFarDrawDotUnloadOnReload;
+    private static Shader SNOW_FAR_DRAW_SHAPE_VERTEX;
+    private static Shader SNOW_FAR_DRAW_SHAPE_FRAGMENT;
+    private static Shader SNOW_FAR_DRAW_SHAPE_BEHIND_VERTEX;
+    private static Shader SNOW_FAR_DRAW_SHAPE_BEHIND_FRAGMENT;
+    private static boolean snowFarDrawShapeUnloadOnReload;
+    private static final String[] SNOW_FAR_DRAW_DOT_DEFINES = {
+            "#define VERTEX_SHADER\n",
+            "#define FRAGMENT_SHADER\n",
+            "#define VERTEX_SHADER\n#define CLIP_TRANSLUCENT\n",
+            "#define FRAGMENT_SHADER\n#define CLIP_TRANSLUCENT\n"
+    };
+    private static final String[] SNOW_FAR_DRAW_SHAPE_DEFINES = {
+            "#define VERTEX_SHADER\n#define SHAPED_FLAKE\n",
+            "#define FRAGMENT_SHADER\n#define SHAPED_FLAKE\n",
+            "#define VERTEX_SHADER\n#define SHAPED_FLAKE\n#define CLIP_TRANSLUCENT\n",
+            "#define FRAGMENT_SHADER\n#define SHAPED_FLAKE\n#define CLIP_TRANSLUCENT\n"
+    };
     private static Shader SNOW_DEPTH_TILES;
     private static boolean snowDepthTilesUnloadOnReload;
     private static Shader SNOW_LEE_BUILD;
@@ -980,6 +1007,212 @@ public class FHShaders extends Shaders {
             SNOW_FAR_DRAW_GEOMETRY = 0;
             SNOW_FAR_DRAW_FRAGMENT = null;
         }
+    }
+
+    /**
+     * Compiled OpenGL 4.3+ compute shader handle wrapped in a unique object per reload so linked programs always
+     * detect resource reloads even when the GL driver reuses shader IDs.
+     */
+    public static final class ComputeShader {
+        private final int shaderId;
+
+        private ComputeShader(int shaderId) {
+            this.shaderId = shaderId;
+        }
+
+        public int shaderId() {
+            return shaderId;
+        }
+    }
+
+    /**
+     * OpenGL 4.3+ compute Pass 1 shader for far-field snow cell culling, snow_far_cull.comp.
+     */
+    public static ComputeShader getSnowFarComputeCull() {
+        if (!snowFarComputeCullUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowFarComputeCull);
+            snowFarComputeCullUnloadOnReload = true;
+        }
+        if (SNOW_FAR_COMPUTE_CULL == null) {
+            String source = readShaderSource(FHMain.rl("shaders/snow_far_cull.comp"));
+            SNOW_FAR_COMPUTE_CULL = new ComputeShader(compileComputeShader("#version 430 core\n" + source));
+        }
+        return SNOW_FAR_COMPUTE_CULL;
+    }
+
+    private static void unloadSnowFarComputeCull() {
+        if (SNOW_FAR_COMPUTE_CULL != null) {
+            GL20.glDeleteShader(SNOW_FAR_COMPUTE_CULL.shaderId());
+            SNOW_FAR_COMPUTE_CULL = null;
+        }
+    }
+
+    /**
+     * OpenGL 4.3+ compute Pass 2 shader for far-field snow generation and compaction, prepending weather_fog.glsl,
+     * weather_fog_excess.glsl, snow_flakes.glsl, snow_lee.glsl and lamp_light.glsl with LAMP_LIGHT_FIELD defined.
+     */
+    public static ComputeShader getSnowFarComputeGenerate() {
+        if (!snowFarComputeGenerateUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowFarComputeGenerate);
+            snowFarComputeGenerateUnloadOnReload = true;
+        }
+        if (SNOW_FAR_COMPUTE_GENERATE == null) {
+            String source = readShaderSource(FHMain.rl("shaders/weather_fog.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/weather_fog_excess.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_lee.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/lamp_light.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_far_generate.comp"));
+            SNOW_FAR_COMPUTE_GENERATE = new ComputeShader(
+                    compileComputeShader("#version 430 core\n#define LAMP_LIGHT_FIELD\n" + source));
+        }
+        return SNOW_FAR_COMPUTE_GENERATE;
+    }
+
+    private static void unloadSnowFarComputeGenerate() {
+        if (SNOW_FAR_COMPUTE_GENERATE != null) {
+            GL20.glDeleteShader(SNOW_FAR_COMPUTE_GENERATE.shaderId());
+            SNOW_FAR_COMPUTE_GENERATE = null;
+        }
+    }
+
+    /**
+     * Indirect pure-dot vertex and fragment stages of snow_far_draw_indirect.glsl for foreground and behind-translucent
+     * draws on the OpenGL 4.3+ compute fast path.
+     */
+    public static Shader getSnowFarDrawDotVertex() {
+        loadSnowFarDrawDotIndirect();
+        return SNOW_FAR_DRAW_DOT_VERTEX;
+    }
+
+    public static Shader getSnowFarDrawDotFragment() {
+        loadSnowFarDrawDotIndirect();
+        return SNOW_FAR_DRAW_DOT_FRAGMENT;
+    }
+
+    public static Shader getSnowFarDrawDotBehindVertex() {
+        loadSnowFarDrawDotIndirect();
+        return SNOW_FAR_DRAW_DOT_BEHIND_VERTEX;
+    }
+
+    public static Shader getSnowFarDrawDotBehindFragment() {
+        loadSnowFarDrawDotIndirect();
+        return SNOW_FAR_DRAW_DOT_BEHIND_FRAGMENT;
+    }
+
+    private static void loadSnowFarDrawDotIndirect() {
+        if (!snowFarDrawDotUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowFarDrawDotIndirect);
+            snowFarDrawDotUnloadOnReload = true;
+        }
+        if (SNOW_FAR_DRAW_DOT_VERTEX == null) {
+            String source = readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_far_draw_indirect.glsl"));
+            Shader[] stages = loadIndirectDrawStages(source, SNOW_FAR_DRAW_DOT_DEFINES);
+            SNOW_FAR_DRAW_DOT_VERTEX = stages[0];
+            SNOW_FAR_DRAW_DOT_FRAGMENT = stages[1];
+            SNOW_FAR_DRAW_DOT_BEHIND_VERTEX = stages[2];
+            SNOW_FAR_DRAW_DOT_BEHIND_FRAGMENT = stages[3];
+        }
+    }
+
+    private static void unloadSnowFarDrawDotIndirect() {
+        if (SNOW_FAR_DRAW_DOT_VERTEX != null) {
+            SNOW_FAR_DRAW_DOT_VERTEX.deleteShader();
+            SNOW_FAR_DRAW_DOT_FRAGMENT.deleteShader();
+            SNOW_FAR_DRAW_DOT_BEHIND_VERTEX.deleteShader();
+            SNOW_FAR_DRAW_DOT_BEHIND_FRAGMENT.deleteShader();
+            SNOW_FAR_DRAW_DOT_VERTEX = null;
+            SNOW_FAR_DRAW_DOT_FRAGMENT = null;
+            SNOW_FAR_DRAW_DOT_BEHIND_VERTEX = null;
+            SNOW_FAR_DRAW_DOT_BEHIND_FRAGMENT = null;
+        }
+    }
+
+    /**
+     * Indirect shaped-clump vertex and fragment stages of snow_far_draw_indirect.glsl for foreground and
+     * behind-translucent draws on the OpenGL 4.3+ compute fast path.
+     */
+    public static Shader getSnowFarDrawShapeVertex() {
+        loadSnowFarDrawShapeIndirect();
+        return SNOW_FAR_DRAW_SHAPE_VERTEX;
+    }
+
+    public static Shader getSnowFarDrawShapeFragment() {
+        loadSnowFarDrawShapeIndirect();
+        return SNOW_FAR_DRAW_SHAPE_FRAGMENT;
+    }
+
+    public static Shader getSnowFarDrawShapeBehindVertex() {
+        loadSnowFarDrawShapeIndirect();
+        return SNOW_FAR_DRAW_SHAPE_BEHIND_VERTEX;
+    }
+
+    public static Shader getSnowFarDrawShapeBehindFragment() {
+        loadSnowFarDrawShapeIndirect();
+        return SNOW_FAR_DRAW_SHAPE_BEHIND_FRAGMENT;
+    }
+
+    private static void loadSnowFarDrawShapeIndirect() {
+        if (!snowFarDrawShapeUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowFarDrawShapeIndirect);
+            snowFarDrawShapeUnloadOnReload = true;
+        }
+        if (SNOW_FAR_DRAW_SHAPE_VERTEX == null) {
+            String source = readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_far_draw_indirect.glsl"));
+            Shader[] stages = loadIndirectDrawStages(source, SNOW_FAR_DRAW_SHAPE_DEFINES);
+            SNOW_FAR_DRAW_SHAPE_VERTEX = stages[0];
+            SNOW_FAR_DRAW_SHAPE_FRAGMENT = stages[1];
+            SNOW_FAR_DRAW_SHAPE_BEHIND_VERTEX = stages[2];
+            SNOW_FAR_DRAW_SHAPE_BEHIND_FRAGMENT = stages[3];
+        }
+    }
+
+    private static void unloadSnowFarDrawShapeIndirect() {
+        if (SNOW_FAR_DRAW_SHAPE_VERTEX != null) {
+            SNOW_FAR_DRAW_SHAPE_VERTEX.deleteShader();
+            SNOW_FAR_DRAW_SHAPE_FRAGMENT.deleteShader();
+            SNOW_FAR_DRAW_SHAPE_BEHIND_VERTEX.deleteShader();
+            SNOW_FAR_DRAW_SHAPE_BEHIND_FRAGMENT.deleteShader();
+            SNOW_FAR_DRAW_SHAPE_VERTEX = null;
+            SNOW_FAR_DRAW_SHAPE_FRAGMENT = null;
+            SNOW_FAR_DRAW_SHAPE_BEHIND_VERTEX = null;
+            SNOW_FAR_DRAW_SHAPE_BEHIND_FRAGMENT = null;
+        }
+    }
+
+    private static Shader[] loadIndirectDrawStages(String source, String[] defines) {
+        Shader[] stages = new Shader[defines.length];
+        try {
+            for (int stage = 0; stage < stages.length; stage++) {
+                Shader.ShaderType type = stage % 2 == 0 ? Shader.ShaderType.VERTEX : Shader.ShaderType.FRAGMENT;
+                stages[stage] = Shader.loadShader(type, "#version 430 core\n" + defines[stage] + source);
+            }
+        } catch (RuntimeException exception) {
+            for (Shader loaded : stages) {
+                if (loaded != null) {
+                    loaded.deleteShader();
+                }
+            }
+            throw exception;
+        }
+        return stages;
+    }
+
+    private static int compileComputeShader(String source) {
+        int shaderId = GL20.glCreateShader(GL43.GL_COMPUTE_SHADER);
+        if (shaderId == 0) {
+            throw new IllegalStateException("Unable to create compute shader object");
+        }
+        GL20.glShaderSource(shaderId, source);
+        GL20.glCompileShader(shaderId);
+        if (GL20.glGetShaderi(shaderId, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
+            String log = GL20.glGetShaderInfoLog(shaderId, GL20.glGetShaderi(shaderId, GL20.GL_INFO_LOG_LENGTH));
+            GL20.glDeleteShader(shaderId);
+            throw new IllegalStateException("Unable to compile compute shader:\n" + log);
+        }
+        return shaderId;
     }
 
     private static int compileGeometryShader(String source) {

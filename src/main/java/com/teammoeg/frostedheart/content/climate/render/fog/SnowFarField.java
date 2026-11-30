@@ -88,9 +88,31 @@ public final class SnowFarField {
     public static final int TEXEL_X_MASK = STRIP_ATLAS_WIDTH - 1;
     public static final int TEXEL_Y_MASK = STRIP_ATLAS_HEIGHT - 1;
     /**
-     * Transform feedback capacity in 1-uint visible far-flake texel entries emitted by Pass 2B.
+     * Transform feedback capacity in 1-uint visible far-flake texel entries emitted by Pass 2B, also used as the
+     * visible pure-dot SSBO capacity on the OpenGL 4.3+ compute fast path.
      */
     public static final int VISIBLE_TF_CAPACITY = 524288;
+    /**
+     * OpenGL 4.3+ compute fast-path workgroup sizes, SSBO capacities, indirect control buffer offsets and bit-packing
+     * constants shared by snow_far_cull.comp, snow_far_generate.comp and snow_far_draw_indirect.glsl.
+     */
+    public static final int COMPUTE_CULL_GROUP_SIZE = 64;
+    public static final int COMPUTE_BATCHES_PER_GROUP = 2;
+    public static final int COMPUTE_GENERATE_GROUP_SIZE = BATCH_SIZE * COMPUTE_BATCHES_PER_GROUP;
+    public static final int COMPUTE_SHAPE_CAPACITY = 131072;
+    public static final int COMPUTE_FLAKE_RECORD_BYTES = 32;
+    public static final int COMPUTE_QUAD_VERTICES = 6;
+    public static final int COMPUTE_CONTROL_INTS = 24;
+    public static final long COMPUTE_DISPATCH_INDIRECT_OFFSET = 0L;
+    public static final long COMPUTE_DOT_DRAW_OFFSET = 16L;
+    public static final long COMPUTE_SHAPE_DRAW_OFFSET = 32L;
+    public static final long COMPUTE_BEHIND_DOT_DRAW_OFFSET = 48L;
+    public static final long COMPUTE_BEHIND_SHAPE_DRAW_OFFSET = 64L;
+    public static final int COMPUTE_SHAPE_WEIGHT_MAX = 1023;
+    public static final int COMPUTE_SHAPE_WEIGHT_SHIFT = 16;
+    public static final int COMPUTE_SHAPE_INDEX_SHIFT = 26;
+    public static final int COMPUTE_SHAPE_INDEX_MASK = 0x3F;
+    public static final double COMPUTE_MIN_SHAPE_WEIGHT = 0.5 / COMPUTE_SHAPE_WEIGHT_MAX;
     /**
      * 16x16 and 64x64 Hi-Z depth tile pyramid constants shared by snow_depth_tiles.fsh, snow_far_cull.glsl,
      * snow_far_generate.glsl, snow_far_draw.glsl and snow_flakes_draw.glsl.
@@ -428,6 +450,54 @@ public final class SnowFarField {
 
     public static int unpackVisibleTexelY(int packed) {
         return (packed >>> TEXEL_Y_SHIFT) & TEXEL_Y_MASK;
+    }
+
+    /**
+     * Number of Pass 1 compute workgroups required to test cellCount cells in snow_far_cull.comp.
+     */
+    public static int computeCullGroupCount(int cellCount) {
+        if (cellCount <= 0) {
+            return 0;
+        }
+        return (cellCount + COMPUTE_CULL_GROUP_SIZE - 1) / COMPUTE_CULL_GROUP_SIZE;
+    }
+
+    /**
+     * Number of Pass 2 compute workgroups needed for totalBatches surviving cell batches in snow_far_generate.comp,
+     * capped at CELL_TF_CAPACITY so dispatchGroupsX never exceeds 32768 (within OpenGL 4.3's 65535 minimum limit).
+     */
+    public static int computeGenerateGroupCount(int totalBatches) {
+        if (totalBatches <= 0) {
+            return 0;
+        }
+        int capped = Math.min(totalBatches, CELL_TF_CAPACITY);
+        return (capped + COMPUTE_BATCHES_PER_GROUP - 1) / COMPUTE_BATCHES_PER_GROUP;
+    }
+
+    /**
+     * Packs an IEEE 754 half-float dotAlpha bit pattern (bits 0..15), a 10-bit normalized shapeWeight (bits 16..25)
+     * and a 6-bit crystal shapeIndex (bits 26..31) into one uint matching snow_far_generate.comp and
+     * snow_far_draw_indirect.glsl.
+     */
+    public static int packShapeMeta(int halfDotAlphaBits, double shapeWeight, int shapeIndex) {
+        int lowHalf = halfDotAlphaBits & 0xFFFF;
+        int quantizedWeight = (int) Math.round(clampUnit(shapeWeight) * COMPUTE_SHAPE_WEIGHT_MAX);
+        int clampedShape = Math.max(0, Math.min(COMPUTE_SHAPE_INDEX_MASK, shapeIndex));
+        return lowHalf | ((quantizedWeight & COMPUTE_SHAPE_WEIGHT_MAX) << COMPUTE_SHAPE_WEIGHT_SHIFT)
+                | ((clampedShape & COMPUTE_SHAPE_INDEX_MASK) << COMPUTE_SHAPE_INDEX_SHIFT);
+    }
+
+    public static int unpackShapeDotAlphaBits(int packed) {
+        return packed & 0xFFFF;
+    }
+
+    public static double unpackShapeWeight(int packed) {
+        return ((packed >>> COMPUTE_SHAPE_WEIGHT_SHIFT) & COMPUTE_SHAPE_WEIGHT_MAX)
+                / (double) COMPUTE_SHAPE_WEIGHT_MAX;
+    }
+
+    public static int unpackShapeIndex(int packed) {
+        return (packed >>> COMPUTE_SHAPE_INDEX_SHIFT) & COMPUTE_SHAPE_INDEX_MASK;
     }
 
     /**
