@@ -19,6 +19,14 @@
 
 package com.teammoeg.frostedheart.content.utility.vawt;
 
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
+import com.teammoeg.frostedheart.bootstrap.common.FHItems;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.BlockHitResult;
+
 import com.simibubi.create.content.kinetics.base.KineticBlock;
 import com.simibubi.create.foundation.block.IBE;
 import com.teammoeg.chorda.text.CFormatHelper;
@@ -115,6 +123,9 @@ public class VAWTBlock extends KineticBlock implements IBE<VAWTBlockEntity> {
 
     @Override
     public List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
+        if (this == FHBlocks.VAWT_PROTOTYPE_ONE.get() && state.getValue(DAMAGED)) {
+            return List.of(new ItemStack(FHItems.DAMAGED_VAWT_PROTOTYPE.get()));
+        }
         BlockEntity be = params.getOptionalParameter(LootContextParams.BLOCK_ENTITY);
         if (be instanceof VAWTBlockEntity vbe) {
             return List.of(setNBTOnStack(new ItemStack(this), vbe, state));
@@ -143,10 +154,26 @@ public class VAWTBlock extends KineticBlock implements IBE<VAWTBlockEntity> {
 	public void setPlacedBy(Level worldIn, BlockPos pos, BlockState state, LivingEntity placer, ItemStack stack) {
 		super.setPlacedBy(worldIn, pos, state, placer, stack);
 		BlockEntity blockEntity = worldIn.getBlockEntity(pos);
-		if (blockEntity instanceof VAWTBlockEntity vawt)
-			vawt.setDamage(VAWTItem.getWear(stack));
+        if (blockEntity instanceof VAWTBlockEntity vawt) {
+            vawt.setDamage(VAWTItem.getWear(stack));
+            if (placer instanceof ServerPlayer player && VawtTrials.isPrototype(state)) {
+                VawtTrials.placed(vawt, player, state);
+            }
+        }
 
 	}
+
+    /** Selects the player's current trial when more than one record can use this prototype. */
+    @Override
+    public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        if (!VawtTrials.isPrototype(state) || state.getValue(DAMAGED) || !player.getItemInHand(hand).isEmpty()) {
+            return super.use(state, level, pos, player, hand, hit);
+        }
+        if (player instanceof ServerPlayer serverPlayer && level.getBlockEntity(pos) instanceof VAWTBlockEntity turbine) {
+            VawtTrials.select(turbine, serverPlayer, state);
+        }
+        return InteractionResult.sidedSuccess(level.isClientSide);
+    }
 
     @Override
     public int getLightBlock(BlockState pState, BlockGetter pLevel, BlockPos pPos) {

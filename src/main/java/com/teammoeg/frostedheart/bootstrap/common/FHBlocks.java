@@ -2442,6 +2442,22 @@ public class FHBlocks {
             .item((b,p)->new VAWTItem(b,p,b.type))
             .model(FHBlockStateGen.existingItemModel()).build()
             .register();
+    public static final BlockEntry<VAWTBlock> VAWT_PROTOTYPE_ONE = vawtPrototype("vawt_prototype_one", "Wind Turbine Prototype I");
+    public static final BlockEntry<VAWTBlock> VAWT_PROTOTYPE_TWO = vawtPrototype("vawt_prototype_two", "Wind Turbine Prototype II");
+
+    private static BlockEntry<VAWTBlock> vawtPrototype(String id, String name) {
+        return REGISTRATE.block(id,
+                        p -> VAWTBlock.create(FHProps.woodenProps, "fabric", 120, 1.25F,
+                                Shapes.or(Block.box(0, 9, 0, 16, 32, 16), Block.box(6, 0, 6, 10, 9, 10))))
+                .blockstate(FHBlockStateGen.existed())
+                .tag(FHTags.Blocks.WOODEN_MACHINES.tag)
+                .tag(BlockTags.SNOW_LAYER_CANNOT_SURVIVE_ON)
+                .lang(name)
+                .item((b, p) -> new VAWTItem(b, p, b.type))
+                .model(FHBlockStateGen.existingItemModel()).build()
+                .register();
+    }
+
     public static final BlockEntry<VAWTBlock> METAL_VAWT = REGISTRATE.block("metal_vawt",
                     p -> VAWTBlock.create(FHProps.metalDecoProps, "metal", 240, 1F,Shapes.or(Block.box(0, 9, 0, 16, 32, 16), Block.box(6, 0, 6, 10, 9, 10))))
             .blockstate(FHBlockStateGen.existed())

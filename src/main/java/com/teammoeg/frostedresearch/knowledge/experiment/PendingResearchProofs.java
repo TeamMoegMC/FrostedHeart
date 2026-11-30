@@ -34,6 +34,13 @@ public final class PendingResearchProofs extends SavedData {
     public static void put(ServerLevel level,BlockPos pos,ResearchSampleBinding binding) {
         removeBinding(binding);var data=get(level);data.add(pos.asLong(),binding);data.setDirty();
     }
+    /** Returns whether an earlier result for this task is still available to observe. */
+    public static boolean hasBinding(ServerLevel level, ResearchSampleBinding binding) {
+        for (ServerLevel dimension : level.getServer().getAllLevels()) {
+            if (get(dimension).bindings.containsKey(binding)) return true;
+        }
+        return false;
+    }
     public static void removeBinding(ResearchSampleBinding binding) {
         var server=ServerLifecycleHooks.getCurrentServer();if(server==null) return;
         for(var level:server.getAllLevels()) { var data=get(level);var position=data.bindings.get(binding);if(position!=null) data.remove(position); }

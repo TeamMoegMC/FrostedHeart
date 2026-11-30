@@ -19,6 +19,9 @@
 
 package com.teammoeg.frostedheart.content.utility.vawt;
 
+import com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.server.level.ServerLevel;
 import com.simibubi.create.content.equipment.goggles.IHaveGoggleInformation;
 import com.simibubi.create.content.kinetics.base.GeneratingKineticBlockEntity;
 import com.simibubi.create.foundation.item.TooltipHelper;
@@ -68,6 +71,17 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
     @Getter
     private long damage = 0; // ms
 
+    private ResearchSampleBinding trial;
+
+    ResearchSampleBinding trial() {
+        return trial;
+    }
+
+    void setTrial(ResearchSampleBinding binding) {
+        trial = binding;
+        setChanged();
+    }
+
     public VAWTBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
         /*if (state.getBlock() instanceof VAWTBlock vawt) {
@@ -102,6 +116,9 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
         }
         // Publish only the final state, including exhaustion during this interval.
         this.updateGeneratedRotation();
+        if (trial != null && generatable && !damaged && level instanceof ServerLevel server) {
+            VawtTrials.tryRun(server, this);
+        }
     }
 
     public void setDamage(long damage) {
@@ -319,6 +336,11 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
     protected void read(CompoundTag compound, boolean clientPacket) {
         super.read(compound, clientPacket);
         this.damage = Math.max(0L, compound.getLong("damage"));
+        if (!clientPacket) {
+            trial = compound.contains(ResearchSampleBinding.TAG)
+                    ? ResearchSampleBinding.CODEC.parse(NbtOps.INSTANCE, compound.get(ResearchSampleBinding.TAG)).result().orElse(null)
+                    : null;
+        }
         this.damaged = getDurability() <= 0;
         this.reason = compound.getString("reason");
         this.speedEffect = compound.getFloat("speed_effect");
@@ -330,6 +352,10 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
     protected void write(CompoundTag compound, boolean clientPacket) {
         super.write(compound, clientPacket);
         compound.putLong("damage", damage);
+        if (!clientPacket && trial != null) {
+            ResearchSampleBinding.CODEC.encodeStart(NbtOps.INSTANCE, trial).result()
+                    .ifPresent(tag -> compound.put(ResearchSampleBinding.TAG, tag));
+        }
         compound.putString("reason", reason);
         compound.putFloat("speed_effect", speedEffect);
         compound.putFloat("damage_effect", damageEffect);

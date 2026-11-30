@@ -113,7 +113,7 @@
 | `thermos_T2` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/thermos_T2.json) |
 | `transmission_machinery` | 接续为阶段研究，保留旧成果映射 | [传动机械](../knowledge/transmission-machinery.md) · [原定义](../../../TheWinterRescue/config/fhresearches/transmission_machinery.json) |
 | `villager_language` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/villager_language.json) |
-| `wind_utilize` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/wind_utilize.json) |
+| `wind_utilize` | 由风力利用阶段研究接替，保留三个旧配方效果 | [正式流程](../knowledge/wind-utilize.md) |
 | `wool_armor` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/wool_armor.json) |
 
 ## 验证范围

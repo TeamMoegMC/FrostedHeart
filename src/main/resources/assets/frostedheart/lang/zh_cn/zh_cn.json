@@ -2657,5 +2657,11 @@
   "gui.frostedheart.temperature_sensor.inversion_off": "红石反转：关",
   "gui.frostedheart.temperature_sensor.target_label": "目标温度",
   "tips.frostedheart.town.event.tower_overdrive_warning": "能量塔过载已达危险！",
-  "tips.frostedheart.town.event.tower_overdrive_critical": "能量塔过载已达临界！"
+  "tips.frostedheart.town.event.tower_overdrive_critical": "能量塔过载已达临界！",
+  "block.frostedheart.vawt_prototype_one": "风力涡轮原型机一号",
+  "block.frostedheart.vawt_prototype_two": "风力涡轮原型机二号",
+  "item.frostedheart.damaged_vawt_prototype": "损坏的风力涡轮原型机",
+  "message.frostedheart.vawt_trial.no_task": "绘图台当前没有可用的试转任务。",
+  "message.frostedheart.vawt_trial.select": "有多项试转记录可用，空手右击原型机选择。",
+  "message.frostedheart.vawt_trial.selected": "原型机已关联试转记录 %s/%s。"
 }

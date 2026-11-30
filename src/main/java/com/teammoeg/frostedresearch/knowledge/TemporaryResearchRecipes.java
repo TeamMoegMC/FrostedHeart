@@ -7,6 +7,10 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 /** Reload-time fallback for the dedicated prototype product when its project pack is absent. */
 public final class TemporaryResearchRecipes {
+    private static final Set<ResourceLocation> PROTOTYPE_ITEMS = Set.of(
+        new ResourceLocation("frostedresearch:prototype_tuyere"),
+        new ResourceLocation("frostedheart:vawt_prototype_one"),
+        new ResourceLocation("frostedheart:vawt_prototype_two"));
     private static Set<ResourceLocation> prototypeRecipes=Set.of();
     private TemporaryResearchRecipes() {}
     public static Set<ResourceLocation> managed() { return prototypeRecipes; }
@@ -16,7 +20,7 @@ public final class TemporaryResearchRecipes {
         Set<ResourceLocation> ids=new HashSet<>();
         for(var recipe:server.getRecipeManager().getRecipes()) {
             var result=recipe.getResultItem(server.registryAccess());
-            if(new ResourceLocation("frostedresearch:prototype_tuyere").equals(ForgeRegistries.ITEMS.getKey(result.getItem()))) ids.add(recipe.getId());
+            if (!result.isEmpty() && PROTOTYPE_ITEMS.contains(ForgeRegistries.ITEMS.getKey(result.getItem()))) ids.add(recipe.getId());
         }
         prototypeRecipes=Set.copyOf(ids);TechnologyAccessResolver.invalidateAll();
     }

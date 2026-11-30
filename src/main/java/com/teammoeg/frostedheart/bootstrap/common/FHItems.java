@@ -1918,6 +1918,12 @@ thinner.png
             .lang("Iron Bottle")
             .register();
 
+    public static final ItemEntry<Item> DAMAGED_VAWT_PROTOTYPE = REGISTRATE
+            .item("damaged_vawt_prototype", Item::new)
+            .model(FHBlockStateGen.existingItemModel())
+            .lang("Damaged Wind Turbine Prototype")
+            .register();
+
     public static final ItemEntry<SledItem> SLED = REGISTRATE
             .item("sled", SledItem::new)
             .properties(p -> p.stacksTo(1))
