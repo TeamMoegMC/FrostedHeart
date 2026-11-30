@@ -24,12 +24,14 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
     private static final int VALUE_LEFT=LEFT+29, VALUE_RIGHT=LEFT+149;
     private static final int EDIT_TOP=97, REVIEW_TOP=112, NOTE_TOP=132, BACK_TOP=174;
     private static final int TARGET_INK=0xff726555, GUIDE_INK=0x3852647a, PREVIEW_INK=0x5050798b;
+    private static final double POINT_SNAP_PX=3.1, PROJECTION_SNAP_PX=2.17, TARGET_SNAP_PX=1.705;
     private final DrawDeskScreen desk;
     private final String run, task;
     private final Component title;
     private DraftingSheet sheet;
     private List<Curve> ink=List.of(), gaps=List.of(), green=List.of(), auxiliary=List.of();
     private List<P> snapPoints=List.of();
+    private List<P> targetSnapPoints=List.of();
     private final Deque<List<Curve>> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();
     private final List<P> anchors=new ArrayList<>();
     private Tool tool=Tool.CIRCLE;
@@ -59,7 +61,10 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
         pending=null;
         var paper=reply.getCompound("draft");
         if(!paper.contains("ink")) { sheet=null; feedback=tr("unavailable"); return; }
-        if(paper.contains("sheet")) sheet=DraftingSheet.read(JsonParser.parseString(paper.getString("sheet")).getAsJsonObject());
+        if(paper.contains("sheet")) {
+            sheet=DraftingSheet.read(JsonParser.parseString(paper.getString("sheet")).getAsJsonObject());
+            rebuildTargetSnapPoints();
+        }
         ink=DraftingSheet.curves(JsonParser.parseString(paper.getString("ink")).getAsJsonArray());
         revision=paper.getInt("revision"); done=paper.getBoolean("done"); remaining=paper.getLong("remaining");
         rebuild();
@@ -68,15 +73,21 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
         double e=sheet.extent();
         return List.of(Curve.line(new P(-e,0),new P(e,0)),Curve.line(new P(0,-e),new P(0,e)));
     }
+    /** Cache the unmarked target features that share the weak target snap radius. */
+    private void rebuildTargetSnapPoints() {
+        Set<P> points=new LinkedHashSet<>();
+        List<Curve> axes=axes();
+        for(Curve target:sheet.targets()) {
+            points.add(target.at(0));
+            points.add(target.at(1));
+            for(Curve axis:axes) points.addAll(intersections(target,axis));
+        }
+        targetSnapPoints=List.copyOf(points);
+    }
     private void rebuild() {
         gaps=sheet.gaps(ink);
         List<Curve> good=new ArrayList<>(),extra=new ArrayList<>(), guides=new ArrayList<>(axes());
         Set<P> points=new LinkedHashSet<>(sheet.datums());
-        for (Curve target : sheet.targets()) {
-            points.add(target.at(0));
-            points.add(target.at(1));
-            for (Curve axis : guides) points.addAll(intersections(target, axis));
-        }
         for(Curve c:ink) {
             points.add(c.a()); points.add(c.at(0)); points.add(c.at(1));
             for(Curve g:guides) points.addAll(intersections(c,g));
@@ -97,27 +108,41 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
     private P mouse() { return new P((getMouseX()-CX)/scale(),(getMouseY()-CY)/scale()); }
     private P nearest(P raw,List<P> points,double tolerance) {
         P best=null;
-        for(P p:points) if(raw.dist(p)<=tolerance) { best=p; tolerance=raw.dist(p); }
+        for(P p:points) {
+            double distance=raw.dist(p);
+            if(distance<=tolerance) { best=p; tolerance=distance; }
+        }
         return best;
     }
+    private P nearestProjection(P raw,List<Curve> curves,double tolerance) {
+        P best=null;
+        for(Curve curve:curves) {
+            P point=curve.nearest(raw);
+            double distance=raw.dist(point);
+            if(distance<=tolerance) { best=point; tolerance=distance; }
+        }
+        return best;
+    }
+    /** Resolve explicit and constructed points before weak features of the target drawing. */
     private P locate(P raw) {
-        double tol=3.1/scale();
-        P p=nearest(raw,snapPoints,tol);
+        double millimetresPerPixel=1/scale();
+        double pointRadius=POINT_SNAP_PX*millimetresPerPixel;
+        double projectionRadius=PROJECTION_SNAP_PX*millimetresPerPixel;
+        double targetRadius=TARGET_SNAP_PX*millimetresPerPixel;
+        P p=nearest(raw,snapPoints,pointRadius);
         if(p!=null) return p;
         if(hint>=0) {
-            p=nearest(raw,sheet.hints().get(hint).points(),tol);
+            p=nearest(raw,sheet.hints().get(hint).points(),pointRadius);
             if(p!=null) return p;
         }
-        List<P> projections=new ArrayList<>();
-        for(Curve c:ink) projections.add(c.nearest(raw));
-        for(Curve c:axes()) projections.add(c.nearest(raw));
-        p=nearest(raw,projections,tol*.7);
+        p=nearestProjection(raw,ink,projectionRadius);
         if(p!=null) return p;
-        projections.clear();
-        for(Curve c:sheet.targets()) {
-            projections.add(c.at(0)); projections.add(c.at(1)); projections.add(c.nearest(raw));
-        }
-        p=nearest(raw,projections,tol*.55);
+        p=nearest(raw,targetSnapPoints,targetRadius);
+        if(p!=null) return p;
+        // Every target–axis crossing lies within reach of the axis projection, so try the axis after it.
+        p=nearestProjection(raw,axes(),projectionRadius);
+        if(p!=null) return p;
+        p=nearestProjection(raw,sheet.targets(),targetRadius);
         return p!=null?p:raw;
     }
     private void update(List<Curve> next) {
@@ -284,12 +309,22 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
         centeredText(g,"+",right-VALUE_BUTTON_WIDTH,top+3,VALUE_BUTTON_WIDTH,0xff393026);
     }
     private void drawAction(GuiGraphics g,int x,int y,int top,int column,String text,boolean active) {
+        drawAction(g,x,y,top,column,text,active,false);
+    }
+    private void drawAction(GuiGraphics g,int x,int y,int top,int column,String text,boolean active,boolean primary) {
         int left=x+LEFT+column*COLUMN_STEP;
         boolean hovered=controlColumn((int)getMouseX(),(int)getMouseY(),top)==column;
         int background=hovered?0xffebddc2:active?0xffd8e3d4:0xffdbcdb2;
+        int outline=active?0xff477577:0xff928062;
+        int foreground=active?0xff234f54:0xff49382b;
+        if(primary) {
+            background=hovered?0xff347078:active?0xff1d454b:0xff245966;
+            outline=active?0xffcdb787:0xff193f46;
+            foreground=0xfffaf6e9;
+        }
         g.fill(left,y+top,left+BUTTON_WIDTH,y+top+BUTTON_HEIGHT,background);
-        g.renderOutline(left,y+top,BUTTON_WIDTH,BUTTON_HEIGHT,active?0xff477577:0xff928062);
-        centeredText(g,text,left,y+top+2,BUTTON_WIDTH,active?0xff234f54:0xff49382b);
+        g.renderOutline(left,y+top,BUTTON_WIDTH,BUTTON_HEIGHT,outline);
+        centeredText(g,text,left,y+top+2,BUTTON_WIDTH,foreground);
     }
     @Override public void render(GuiGraphics g,int x,int y,int w,int h,RenderingHint rh) {
         DrawDeskIcons.DIALOG.draw(g,x,y,w,h);
@@ -332,7 +367,7 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
         drawAction(g,x,y,EDIT_TOP,1,tr("redo"),false);
         drawAction(g,x,y,EDIT_TOP,2,tr("aux"),showAux);
         drawAction(g,x,y,REVIEW_TOP,0,tr("hint"),hint>=0);
-        drawAction(g,x,y,REVIEW_TOP,1,tr("check"),checked);
+        drawAction(g,x,y,REVIEW_TOP,1,tr("check"),checked,true);
         drawAction(g,x,y,REVIEW_TOP,2,remaining>=0?tr("cancel")+(remaining+19)/20:tr("auto")+sheet.seconds()+"s",remaining>=0);
         String note=done?tr("won"):!feedback.isEmpty()?feedback:checked && !gaps.isEmpty()?tr("gaps"):
             tool==Tool.CIRCLE && !anchors.isEmpty()?tr("rim"):

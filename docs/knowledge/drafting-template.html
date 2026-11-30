@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>尺规绘图审阅</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.5 "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+    color: #32291f; background: #e9e2d4; --ink: #32291f; --edge: #c3b496; --paper: #faf6e9; --accent: #245966; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: clamp(16px, 4vw, 52px) 16px; }
+  main { max-width: 980px; margin: auto; }
+  .desk { padding: clamp(14px, 3vw, 28px); border: 1px solid #ae9b7a; border-radius: 12px;
+    background: #f0e6d1; box-shadow: 0 6px 0 #bba583, 0 16px 40px #5039161c; }
+  .drawing { display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr); gap: clamp(15px, 3vw, 30px); }
+  h1 { margin: 0; font-size: clamp(20px, 2.8vw, 29px); line-height: 1.35; overflow-wrap: anywhere; }
+  .dimensions { margin: 3px 0 16px; min-height: 1.5em; font: 14px/1.5 Consolas, monospace; color: #62543f; }
+  canvas { width: 100%; aspect-ratio: 1; display: block; background: var(--paper);
+    outline: 1px solid #9d845c; cursor: crosshair; touch-action: none; }
+  .controls { align-self: center; }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; }
+  button { font: inherit; min-height: 39px; padding: 3px 4px; color: var(--ink);
+    border: 1px solid #988569; border-radius: 3px; background: #e4d6ba; cursor: pointer; }
+  button:enabled:hover { background: #f0e4cc; }
+  button:focus-visible, summary:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { cursor: default; opacity: .54; }
+  #tools button { background: #e0d4bd; border: 0; border-radius: 2px; box-shadow: inset 0 -2px #ac9d80; }
+  #tools button:enabled:hover { background: #efe2ca; }
+  #tools button[aria-pressed="true"] { color: #fff; background: var(--accent); box-shadow: inset 0 -2px #6ba5ab; }
+  .setting-row { min-height: 53px; display: grid; place-items: center; }
+  #setting { display: grid; grid-template-columns: 48px minmax(96px,1fr) 48px; align-items: center;
+    border: 1px solid #988569; border-radius: 4px; overflow: hidden; text-align: center; background: var(--paper); }
+  #setting[hidden] { display: none; }
+  #setting button { min-height: 32px; border: 0; border-radius: 0; background: #dbc6a1; }
+  #value { font: 16px Consolas, monospace; }
+  .actions { padding-top: 12px; border-top: 1px solid #b9aa8c; }
+  .actions button[aria-pressed="true"] { background: #d9e4d8; border-color: #547a79; color: #234f54; }
+  .actions #check { background: var(--accent); color: var(--paper); border-color: #193f46; font-weight: 700; }
+  .actions #check[aria-pressed="true"] { background: #1d454b; border-color: #cdb787; }
+  .actions #check:enabled:hover { background: #347078; }
+  #status { min-height: 4.5em; margin: 14px 0 0; font-size: 14px; color: #574834; }
+  .restart { display: flex; justify-content: flex-end; }
+  details { margin-top: 22px; font-size: 14px; }
+  summary { width: fit-content; cursor: pointer; font-weight: 600; }
+  details p { margin: 8px 0; }
+  textarea { width: 100%; min-height: 180px; padding: 10px; resize: vertical;
+    color: var(--ink); background: var(--paper); border: 1px solid var(--edge); font: 13px/1.5 Consolas, monospace; }
+  .author-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  .author-actions button { padding-inline: 12px; }
+  #author-status { margin: 0; }
+  @media (max-width: 700px) { .drawing { grid-template-columns: 1fr; } #status { min-height: 3em; } }
+</style>
+</head>
+<body>
+<main>
+  <section class="desk" aria-label="尺规绘图">
+    <div class="drawing">
+      <div>
+        <h1 id="title">尺规绘图</h1>
+        <p class="dimensions" id="dimensions"></p>
+        <canvas id="paper" aria-label="图纸画布">请使用支持 Canvas 的浏览器。</canvas>
+      </div>
+      <div class="controls">
+        <div class="grid" id="tools" role="group" aria-label="工具"></div>
+        <div class="setting-row">
+          <div id="setting" role="group" aria-label="数值调节" hidden>
+            <button id="minus" aria-label="减小">−</button><output id="value"></output><button id="plus" aria-label="增大">+</button>
+          </div>
+        </div>
+        <div class="grid actions" role="group" aria-label="动作">
+          <button id="undo">撤销</button><button id="redo">重做</button><button id="guides" aria-pressed="true">辅助线</button>
+          <button id="hint">提示</button><button id="check">校验</button><button id="auto">代绘</button>
+        </div>
+        <p id="status" role="status"></p>
+        <div class="restart"><button id="restart">重新试画</button></div>
+      </div>
+    </div>
+  </section>
+  <details id="author">
+    <summary>图纸数据</summary>
+    <p>粘贴与游戏数据包同格式的 JSON，点「应用」试画。下载的 HTML 会内置这份图纸，可以直接发给审阅者。</p>
+    <p>原点在纸心，x 向右，y 向下，单位为 mm。<code>extent</code> 是纸面半边长。<code>targets</code> 的线段写成 <code>[x1,y1,x2,y2]</code>，点用重合的两端表示。圆弧写成 <code>[cx,cy,r,起始角,扫角]</code>，0° 向右，顺时针为正，整圆扫 360°。<code>datums</code> 和提示的 <code>points</code> 使用 <code>[x,y]</code>。</p>
+    <label for="definition">图纸 JSON</label>
+    <textarea id="definition" spellcheck="false"></textarea>
+    <div class="author-actions">
+      <button id="apply">应用</button><button id="download">下载独立 HTML</button>
+      <p id="author-status" role="status"></p>
+    </div>
+  </details>
+</main>
+<!-- Replace this block to design a new sheet. Keep the game schema and escape literal "<" as \u003c. -->
+<script type="application/json" id="sheet-data">
+{
+  "title": "06 四叶螺旋桨泵",
+  "dimensions": "Ø96 · Ø24 | 4 × R20 @ R24",
+  "extent": 55,
+  "datums": [
+    [0, 0],
+    [24, 0]
+  ],
+  "targets": [
+    [0, 0, 48, 0, 360],
+    [0, 0, 12, 0, 360],
+    [24, 0, 20, -150.07356513338576, 150.07356513338576],
+    [12, 0, 44, 0],
+    [0, 24, 20, -60.073565133385756, 150.07356513338576],
+    [0, 12, 0, 44],
+    [-24, 0, 20, 29.926434866614244, 150.07356513338576],
+    [-12, 0, -44, 0],
+    [0, -24, 20, 119.92643486661424, 150.07356513338576],
+    [0, -12, 0, -44]
+  ],
+  "hints": [
+    {
+      "text": "以泵轴为圆心，分别作 R48 泵壳和 R12 轮毂。",
+      "points": [
+        [0, 0]
+      ]
+    },
+    {
+      "text": "以轴心画 R24 辅助圆，在它与两条轴线的四个交点各画一个 R20 圆。",
+      "points": [
+        [24, 0],
+        [0, 24],
+        [-24, 0],
+        [0, -24]
+      ]
+    },
+    {
+      "text": "横向连接左右叶尖，再竖向连接上下叶尖。",
+      "points": [
+        [44, 0],
+        [0, 44],
+        [-44, 0],
+        [0, -44]
+      ]
+    }
+  ]
+}
+</script>
+<script>
+"use strict";
+
+// The geometry below mirrors DraftingGeometry, DraftingSheet and DraftingDeskPanel.
+const EPS = 0.08;
+const RAD = Math.PI / 180;
+const HALF = 82;
+const POINT_SNAP_PX = 3.1;
+const PROJECTION_SNAP_PX = 2.17;
+const TARGET_SNAP_PX = 1.705;
+const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const mul = (p, k) => [p[0] * k, p[1] * k];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+const dist = (a, b) => Math.hypot(...sub(a, b));
+const line = (a, b) => ({a, b, radius: 0});
+const arc = (a, radius, start = 0, sweep = 360) => ({a, radius, start, sweep});
+const curved = c => c.radius > 0;
+const length = c => curved(c) ? c.radius * c.sweep * RAD : dist(c.a, c.b);
+
+function at(curve, t) {
+  if (!curved(curve)) return add(curve.a, mul(sub(curve.b, curve.a), t));
+  const angle = (curve.start + curve.sweep * t) * RAD;
+  return add(curve.a, mul([Math.cos(angle), Math.sin(angle)], curve.radius));
+}
+
+function parameter(curve, point) {
+  const delta = sub(point, curve.a);
+  if (curved(curve)) {
+    let angle = (Math.atan2(delta[1], delta[0]) / RAD - curve.start) % 360;
+    if (angle < -1e-8) angle += 360;
+    return angle / curve.sweep;
+  }
+  const axis = sub(curve.b, curve.a);
+  return dot(axis, axis) === 0 ? 0 : dot(axis, delta) / dot(axis, axis);
+}
+
+function nearest(curve, point) {
+  const t = parameter(curve, point);
+  if (t >= 0 && t <= 1) return at(curve, t);
+  const first = at(curve, 0), last = at(curve, 1);
+  return dist(first, point) < dist(last, point) ? first : last;
+}
+
+const contains = (curve, point) => dist(nearest(curve, point), point) <= EPS;
+
+function sameSupport(first, second) {
+  if (curved(first) !== curved(second)) return false;
+  if (curved(first)) return dist(first.a, second.a) <= EPS && Math.abs(first.radius - second.radius) <= EPS;
+  const firstLength = length(first), secondLength = length(second);
+  if (firstLength < EPS || secondLength < EPS) {
+    return firstLength < EPS && secondLength < EPS && dist(first.a, second.a) <= EPS;
+  }
+  const unit = mul(sub(first.b, first.a), 1 / firstLength);
+  return Math.abs(cross(sub(second.a, first.a), unit)) <= EPS &&
+    Math.abs(cross(sub(second.b, first.a), unit)) <= EPS;
+}
+
+function intersections(first, second) {
+  if (curved(first) && !curved(second)) return intersections(second, first);
+  const delta = sub(second.a, first.a);
+  let points = [];
+  if (!curved(first) && !curved(second)) {
+    const axis = sub(first.b, first.a), other = sub(second.b, second.a);
+    const determinant = cross(axis, other);
+    if (Math.abs(determinant) > 1e-9) points.push(add(first.a, mul(axis, cross(delta, other) / determinant)));
+  } else if (!curved(first)) {
+    const span = length(first);
+    if (span < EPS) return contains(second, first.a) ? [first.a] : [];
+    const unit = mul(sub(first.b, first.a), 1 / span);
+    const along = dot(delta, unit), heightSquared = second.radius ** 2 - cross(delta, unit) ** 2;
+    if (heightSquared >= -1e-8) {
+      points = [-1, 1].map(sign => add(first.a, mul(unit, along + sign * Math.sqrt(Math.max(0, heightSquared)))));
+    }
+  } else {
+    const span = dist(first.a, second.a);
+    if (span < EPS) return [];
+    const along = (first.radius ** 2 - second.radius ** 2 + span ** 2) / (2 * span);
+    const heightSquared = first.radius ** 2 - along ** 2;
+    if (heightSquared >= -1e-8) {
+      const unit = mul(delta, 1 / span);
+      const foot = add(first.a, mul(unit, along));
+      const normal = mul([-unit[1], unit[0]], Math.sqrt(Math.max(0, heightSquared)));
+      points = [add(foot, normal), sub(foot, normal)];
+    }
+  }
+  return points.filter(point => contains(first, point) && contains(second, point));
+}
+
+function split(curve, others, crossings) {
+  const span = length(curve);
+  if (span < EPS) return [curve];
+  const cuts = new Set([0, 1]);
+  for (const other of others) {
+    const points = sameSupport(curve, other) ? [at(other, 0), at(other, 1)] :
+      crossings ? intersections(curve, other) : [];
+    for (const point of points) {
+      if (!contains(curve, point)) continue;
+      const t = parameter(curve, point);
+      if (t > 0 && t < 1) cuts.add(t);
+    }
+  }
+  const pieces = [];
+  let from = 0;
+  for (const to of [...cuts].sort((a, b) => a - b)) {
+    if ((to - from) * span < 1e-7) continue;
+    pieces.push(curved(curve)
+      ? arc(curve.a, curve.radius, curve.start + curve.sweep * from, curve.sweep * (to - from))
+      : line(at(curve, from), at(curve, to)));
+    from = to;
+  }
+  return pieces;
+}
+
+const covered = (piece, ink) => ink.some(curve => sameSupport(piece, curve) && contains(curve, at(piece, 0.5)));
+const findGaps = (targets, ink) => targets.flatMap(target => split(target, ink, false)).filter(piece => !covered(piece, ink));
+
+function readSheet(data) {
+  if (!data || typeof data.title !== "string" || !data.title.trim() ||
+      typeof data.dimensions !== "string" || !Number.isFinite(data.extent) || data.extent <= 0) {
+    throw new Error("请填写图名、尺寸标注和大于零的 extent。");
+  }
+  const readPoints = points => {
+    if (!Array.isArray(points) || points.some(p => !Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite))) {
+      throw new Error("基准点和提示点需写成 [x,y]。");
+    }
+    return points;
+  };
+  if (!Array.isArray(data.targets) || !data.targets.length) throw new Error("请添加至少一个目标图元。");
+  const targets = data.targets.map((row, i) => {
+    if (Array.isArray(row) && row.every(Number.isFinite)) {
+      if (row.length === 4) return line(row.slice(0, 2), row.slice(2));
+      if (row.length === 5 && row[2] > 0 && row[4] > 0 && row[4] <= 360.000001) return arc(row.slice(0, 2), ...row.slice(2));
+    }
+    throw new Error("第 " + (i + 1) + " 个目标图元格式有误。");
+  });
+  const hints = data.hints ?? [];
+  if (!Array.isArray(hints) || hints.some(h => !h || typeof h.text !== "string")) throw new Error("每条提示应包含 text 与 points。");
+  const e = data.extent;
+  return {...data, targets, datums: readPoints(data.datums ?? []),
+    hints: hints.map(h => ({text: h.text, points: readPoints(h.points ?? [])})),
+    axes: [line([-e, 0], [e, 0]), line([0, -e], [0, e])],
+    seconds: 2 + targets.reduce((sum, c) => sum + (curved(c) && c.sweep < 360 ? 2 : 1), 0)};
+}
+
+// DraftingSheet.encode rounds every coordinate to six decimal places before server validation.
+function inkRow(curve) {
+  const values = curved(curve) ? [...curve.a, curve.radius, curve.start, curve.sweep] : [...curve.a, ...curve.b];
+  return values.map(value => {
+    const scaled = value * 1e6, floor = Math.floor(scaled);
+    return (scaled - floor === 0.5 ? floor + (Math.abs(floor) % 2) : Math.round(scaled)) / 1e6;
+  });
+}
+
+const $ = id => document.getElementById(id);
+const originalHtml = "<!doctype html>\n" + document.documentElement.outerHTML;
+const paper = $("paper");
+const context = paper.getContext("2d");
+const tools = [
+  ["circle", "圆规"], ["fixed", "定径圆规"], ["span", "两点取距"],
+  ["segment", "线段"], ["line", "直线"], ["ray", "射线"],
+  ["angle", "量角器"], ["box", "矩形"], ["point", "独立点"],
+  ["distance", "测距"], ["erase", "分段橡皮"], ["remove", "整笔移除"]
+];
+
+let sheet, ink, undo, redo, tool, radius, degrees, anchor, hover, hint, guideVisible, checked, done, feedback, deadline;
+let gaps, green, auxiliary, snapPoints, targetSnapPoints;
+let frame = 0;
+
+function rebuild() {
+  gaps = findGaps(sheet.targets, ink);
+  green = [];
+  auxiliary = [];
+  const points = new Map();
+  const addPoints = (...items) => {
+    for (const point of items) {
+      const key = point.join(",");
+      if (!points.has(key)) points.set(key, point);
+    }
+  };
+  const guides = [...sheet.axes];
+  addPoints(...sheet.datums);
+  for (const curve of ink) {
+    addPoints(curve.a, at(curve, 0), at(curve, 1));
+    for (const guide of guides) addPoints(...intersections(curve, guide));
+    guides.push(curve);
+    for (const piece of split(curve, sheet.targets, false)) {
+      (covered(piece, sheet.targets) ? green : auxiliary).push(piece);
+    }
+  }
+  snapPoints = [...points.values()];
+}
+
+function nearestWithin(raw, points, tolerance) {
+  let best = null;
+  for (const point of points) {
+    const separation = dist(raw, point);
+    if (separation <= tolerance) {
+      best = point;
+      tolerance = separation;
+    }
+  }
+  return best;
+}
+
+function locate(raw) {
+  const mmPerPixel = sheet.extent / HALF;
+  const pointRadius = POINT_SNAP_PX * mmPerPixel;
+  const projectionRadius = PROJECTION_SNAP_PX * mmPerPixel;
+  const targetRadius = TARGET_SNAP_PX * mmPerPixel;
+  // Try weak target points before axis projections so target–axis crossings can snap.
+  return nearestWithin(raw, snapPoints, pointRadius) ??
+    (hint >= 0 ? nearestWithin(raw, sheet.hints[hint].points, pointRadius) : null) ??
+    nearestWithin(raw, ink.map(curve => nearest(curve, raw)), projectionRadius) ??
+    nearestWithin(raw, targetSnapPoints, targetRadius) ??
+    nearestWithin(raw, sheet.axes.map(curve => nearest(curve, raw)), projectionRadius) ??
+    nearestWithin(raw, sheet.targets.map(curve => nearest(curve, raw)), targetRadius) ??
+    raw;
+}
+
+function ruled(a, b) {
+  if (tool === "segment") return line(a, b);
+  const delta = sub(b, a);
+  let lo = tool === "ray" ? 0 : -Infinity, hi = Infinity;
+  for (let axis = 0; axis < 2; axis++) {
+    if (Math.abs(delta[axis]) < 1e-10) continue;
+    const near = (-sheet.extent - a[axis]) / delta[axis];
+    const far = (sheet.extent - a[axis]) / delta[axis];
+    lo = Math.max(lo, Math.min(near, far));
+    hi = Math.min(hi, Math.max(near, far));
+  }
+  return line(add(a, mul(delta, lo)), add(a, mul(delta, hi)));
+}
+
+function edit(next) {
+  const rows = next.map(inkRow);
+  if (JSON.stringify(rows).length > 32767 || rows.some(row => row.length === 5 && (row[2] <= 0 || row[4] <= 0))) {
+    feedback = "笔迹超出图纸可用范围。";
+    return;
+  }
+  undo.push(ink);
+  redo = [];
+  ink = rows.map(row => row.length === 4 ? line(row.slice(0, 2), row.slice(2)) : arc(row.slice(0, 2), ...row.slice(2)));
+  checked = false;
+  rebuild();
+}
+
+function erase(raw) {
+  const boundaries = [...ink, ...sheet.targets, ...sheet.axes];
+  let best = 3 * sheet.extent / HALF, hit = null;
+  for (const [index, curve] of ink.entries()) {
+    if (dist(nearest(curve, raw), raw) > best) continue;
+    const pieces = tool === "remove" ? [curve] : split(curve, boundaries, true);
+    for (const part of pieces) {
+      const distance = dist(nearest(part, raw), raw);
+      if (distance <= best) {
+        best = distance;
+        hit = {index, part, pieces};
+      }
+    }
+  }
+  if (hit) edit([...ink.filter((_, i) => i !== hit.index), ...hit.pieces.filter(piece => piece !== hit.part)]);
+}
+
+function drawAt(raw) {
+  if (tool === "erase" || tool === "remove") return erase(raw);
+  const point = locate(raw);
+  if (tool === "fixed") return edit([...ink, arc(point, radius)]);
+  if (tool === "point") return edit([...ink, line(point, point)]);
+  if (!anchor) {
+    anchor = point;
+    return;
+  }
+  const a = anchor, span = dist(a, point);
+  if (span < EPS) return;
+  anchor = null;
+  switch (tool) {
+    case "circle":
+      radius = span;
+      edit([...ink, arc(a, radius)]);
+      break;
+    case "segment": case "line": case "ray":
+      edit([...ink, ruled(a, point)]);
+      break;
+    case "distance":
+      feedback = span.toFixed(2) + " mm";
+      break;
+    case "span":
+      radius = span;
+      tool = "fixed";
+      break;
+    case "angle": {
+      const delta = sub(point, a);
+      const angle = Math.atan2(delta[1], delta[0]) + degrees * RAD;
+      edit([...ink, line(a, add(a, mul([Math.cos(angle), Math.sin(angle)], span)))]);
+      break;
+    }
+    case "box": {
+      const b = [a[0], point[1]], d = [point[0], a[1]];
+      edit([...ink, line(a,b), line(b,point), line(point,d), line(d,a)]);
+      break;
+    }
+  }
+}
+
+function transfer(from, to) {
+  if (!from.length) return;
+  to.push(ink);
+  ink = from.pop();
+  checked = false;
+  rebuild();
+}
+
+function adjust(delta) {
+  if (tool === "angle") degrees = (degrees + delta) % 360;
+  if (tool === "fixed") radius = Math.max(0.1, Math.min(sheet.extent * 2, radius + delta));
+}
+
+function check(timed = false) {
+  checked = true;
+  if (!timed && gaps.length) return;
+  if (timed) {
+    ink = [...sheet.targets];
+    rebuild();
+  }
+  done = true;
+  deadline = null;
+}
+
+function stroke(curve, color) {
+  context.strokeStyle = color;
+  context.fillStyle = color;
+  if (length(curve) < 1e-9) {
+    const [x, y] = curve.a;
+    context.fillRect(x - context.lineWidth / 2, y - context.lineWidth / 2, context.lineWidth, context.lineWidth);
+    return;
+  }
+  context.beginPath();
+  if (curved(curve)) context.arc(...curve.a, curve.radius, curve.start * RAD, (curve.start + curve.sweep) * RAD);
+  else {
+    context.moveTo(...curve.a);
+    context.lineTo(...curve.b);
+  }
+  context.stroke();
+}
+
+function mark([x, y], color) {
+  const size = 4 * sheet.extent / HALF;
+  context.strokeStyle = color;
+  context.strokeRect(x - size / 2, y - size / 2, size, size);
+}
+
+function paint() {
+  const size = Math.max(1, Math.round(paper.clientWidth * devicePixelRatio));
+  if (paper.width !== size || paper.height !== size) paper.width = paper.height = size;
+  const scale = size / (2 * sheet.extent);
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, size, size);
+  context.setTransform(scale, 0, 0, scale, size / 2, size / 2);
+  context.lineWidth = sheet.extent / HALF;
+  for (const axis of sheet.axes) stroke(axis, "#c8bdad");
+  for (const curve of sheet.targets) stroke(curve, "#726555");
+  if (guideVisible) for (const curve of auxiliary) stroke(curve, "#52647a38");
+  const hue = performance.now() * 0.09;
+  for (const [i, curve] of green.entries()) stroke(curve, done ? "hsl(" + (hue + i * 36) + " 64% 41%)" : "#168153");
+  if (checked && !done) {
+    for (const curve of gaps) {
+      stroke(curve, "#c74835");
+      if (length(curve) * HALF / sheet.extent < 9) stroke(arc(at(curve, 0.5), 4 * sheet.extent / HALF), "#c74835");
+    }
+  }
+  for (const point of sheet.datums) mark(point, "#bd852c");
+  if (hint >= 0) for (const point of sheet.hints[hint].points) mark(point, "#ad683a");
+  if (hover && !done) {
+    const point = locate(hover), preview = "#50798b50";
+    if (tool === "circle" && anchor) stroke(arc(anchor, dist(anchor, point)), preview);
+    if (tool === "fixed") stroke(arc(point, radius), preview);
+    if (anchor) stroke(line(anchor, point), preview);
+    mark(point, "#32718a");
+  }
+}
+
+function refresh() {
+  cancelAnimationFrame(frame);
+  const now = performance.now();
+  if (deadline !== null && now >= deadline) check(true);
+  for (const button of $("tools").children) {
+    button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
+    button.disabled = done;
+  }
+  $("setting").hidden = tool !== "fixed" && tool !== "angle";
+  $("value").textContent = tool === "angle" ? degrees.toFixed(1) + "°" : "R" + radius.toFixed(1);
+  $("minus").disabled = $("plus").disabled = done;
+  $("undo").disabled = done || !undo.length;
+  $("redo").disabled = done || !redo.length;
+  $("hint").disabled = done || !sheet.hints.length;
+  $("check").disabled = $("auto").disabled = $("guides").disabled = done;
+  $("guides").setAttribute("aria-pressed", String(guideVisible));
+  $("hint").setAttribute("aria-pressed", String(hint >= 0));
+  $("check").setAttribute("aria-pressed", String(checked));
+  $("auto").textContent = deadline === null ? "代绘 " + sheet.seconds + "s" : "取消 " + Math.ceil((deadline - now) / 1000) + "s";
+  const message = done ? "图纸通过。" :
+    feedback || (checked && gaps.length ? "红色标出尚未覆盖的轮廓。" :
+      tool === "circle" && anchor ? "点圆周上的一点落笔，或右键取消。" :
+      hint >= 0 ? sheet.hints[hint].text : "圆规先点圆心，再点圆周。右键取消取点。定径圆规和量角器可用滚轮或 ± 调值。");
+  if ($("status").textContent !== message) $("status").textContent = message;
+  paint();
+  if (deadline !== null || done) frame = requestAnimationFrame(refresh);
+}
+
+function load(data) {
+  sheet = readSheet(data);
+  const features = new Map();
+  for (const target of sheet.targets) {
+    const points = [at(target, 0), at(target, 1), ...sheet.axes.flatMap(axis => intersections(target, axis))];
+    for (const point of points) {
+      const key = point.join(",");
+      if (!features.has(key)) features.set(key, point);
+    }
+  }
+  targetSnapPoints = [...features.values()];
+  ink = []; undo = []; redo = [];
+  tool = "circle"; radius = 24; degrees = 45;
+  anchor = null; hover = null; hint = -1; guideVisible = true;
+  checked = false; done = false; deadline = null; feedback = "";
+  $("title").textContent = sheet.title;
+  $("dimensions").textContent = sheet.dimensions;
+  document.title = sheet.title + " · 尺规绘图";
+  rebuild();
+  refresh();
+}
+
+function pointer(event) {
+  const bounds = paper.getBoundingClientRect();
+  const e = sheet.extent;
+  return [(2 * (event.clientX - bounds.left) / bounds.width - 1) * e,
+    (2 * (event.clientY - bounds.top) / bounds.height - 1) * e];
+}
+
+for (const [key, label] of tools) {
+  const button = document.createElement("button");
+  button.textContent = label;
+  button.dataset.tool = key;
+  button.addEventListener("click", () => {
+    tool = key;
+    anchor = null;
+    feedback = "";
+    refresh();
+  });
+  $("tools").append(button);
+}
+
+paper.addEventListener("pointermove", event => { hover = pointer(event); paint(); });
+paper.addEventListener("pointerleave", () => { hover = null; paint(); });
+paper.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || done) return;
+  hover = pointer(event);
+  drawAt(hover);
+  refresh();
+});
+document.querySelector(".desk").addEventListener("contextmenu", event => {
+  event.preventDefault();
+  anchor = null;
+  feedback = "";
+  refresh();
+});
+document.querySelector(".desk").addEventListener("wheel", event => {
+  if (done || (tool !== "fixed" && tool !== "angle")) return;
+  event.preventDefault();
+  if (event.deltaY !== 0) adjust(-Math.sign(event.deltaY));
+  refresh();
+}, {passive: false});
+$("minus").onclick = () => { adjust(-1); refresh(); };
+$("plus").onclick = () => { adjust(1); refresh(); };
+$("undo").onclick = () => { transfer(undo, redo); refresh(); };
+$("redo").onclick = () => { transfer(redo, undo); refresh(); };
+$("guides").onclick = () => { guideVisible = !guideVisible; refresh(); };
+$("hint").onclick = () => { hint = (hint + 1) % sheet.hints.length; feedback = ""; refresh(); };
+$("check").onclick = () => { check(); refresh(); };
+$("auto").onclick = () => {
+  deadline = deadline === null ? performance.now() + sheet.seconds * 1000 : null;
+  refresh();
+};
+
+let activeData = JSON.parse($("sheet-data").textContent);
+$("definition").value = JSON.stringify(activeData, null, 2);
+$("restart").onclick = () => load(activeData);
+$("apply").onclick = () => {
+  try {
+    const data = JSON.parse($("definition").value);
+    load(data);
+    activeData = data;
+    $("author-status").textContent = "已应用。";
+  } catch (error) {
+    $("author-status").textContent = error instanceof SyntaxError ? "JSON 语法有误。" : error.message;
+  }
+};
+$("download").onclick = () => {
+  const source = new DOMParser().parseFromString(originalHtml, "text/html");
+  source.getElementById("sheet-data").textContent = "\n" + JSON.stringify(activeData, null, 2).replaceAll("<", "\\u003c") + "\n";
+  const url = URL.createObjectURL(new Blob(["<!doctype html>\n", source.documentElement.outerHTML], {type: "text/html;charset=utf-8"}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "drafting-sketch.html";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+load(activeData);
+new ResizeObserver(paint).observe(paper);
+</script>
+</body>
+</html>
