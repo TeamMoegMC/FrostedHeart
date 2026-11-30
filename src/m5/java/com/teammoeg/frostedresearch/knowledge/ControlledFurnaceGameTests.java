@@ -442,8 +442,9 @@ public final class ControlledFurnaceGameTests {
             }
             var grid=new net.minecraft.world.inventory.TransientCraftingContainer(a.player.inventoryMenu,3,3);
             for(int i=0;i<9;i++)grid.setItem(i,new ItemStack(i<4?item("frostedheart:kaolin_dust"):i<8?item("frostedheart:bauxite_dust"):Items.CLAY_BALL));
-            var hand=manager.byKey(id("research/fire_clay_hand_mix")).orElseThrow();
-            h.assertTrue(((CraftingRecipe)hand).matches(grid,h.getLevel()) && ((CraftingRecipe)hand).assemble(grid,registry).getCount()==1 && ResearchHooks.canUseRecipe(a.team.getId(),hand),"actual public nine-grid hand recipe yields one clay before any research");
+            h.assertTrue(manager.getAllRecipesFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING).stream()
+                    .noneMatch(recipe -> recipe.matches(grid, h.getLevel()) && recipe.assemble(grid, registry).is(item("frostedheart:fire_clay_ball"))),
+                    "fire clay cannot be mixed in the crafting grid");
             for(int i=0;i<9;i++)grid.setItem(i,new ItemStack(i==3||i==5?Items.SAND:i==4?Items.CAMPFIRE:Items.CLAY_BALL));
             var furnaceRecipe=(CraftingRecipe)manager.byKey(id("research/controlled_furnace")).orElseThrow();
             h.assertTrue(furnaceRecipe.matches(grid,h.getLevel()) && furnaceRecipe.assemble(grid,registry).is(FRContents.Blocks.CONTROLLED_FURNACE.get().asItem())

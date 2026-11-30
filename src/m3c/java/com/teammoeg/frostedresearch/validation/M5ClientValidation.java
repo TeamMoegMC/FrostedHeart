@@ -156,7 +156,7 @@ public final class M5ClientValidation {
         switch(phase){
             case 700->{if(ticks<15||mc().screen!=null)return;use(TABLE);go(701);}
             case 701->{if(ticks<15||!(mc().player.containerMenu instanceof CraftingMenu))return;for(int i=0;i<9;i++)move(10+i,1+i);go(702);}
-            case 702->{if(ticks<20)return;var expected=mc().getSingleplayerServer().getRecipeManager().byKey(id(craftRecipe)).orElseThrow().getResultItem(mc().level.registryAccess());require(mc().player.containerMenu.getSlot(0).getItem().is(expected.getItem()),"actual crafting output "+craftRecipe);shot(craftRecipe.endsWith("hand_mix")?"14-real-hand-mix":"15-real-furnace-crafting");move(0,37+craftDestination);go(703);}
+            case 702->{if(ticks<20)return;var expected=mc().getSingleplayerServer().getRecipeManager().byKey(id(craftRecipe)).orElseThrow().getResultItem(mc().level.registryAccess());require(mc().player.containerMenu.getSlot(0).getItem().is(expected.getItem()),"actual crafting output "+craftRecipe);shot("15-real-furnace-crafting");move(0,37+craftDestination);go(703);}
             case 703->{if(ticks<15)return;facts.put("crafted_"+craftRecipe,true);close();go(craftReturn);}
         }
     }
@@ -204,12 +204,10 @@ public final class M5ClientValidation {
                 case 11->{if(ticks<20||!openDesk())return;focus();next();}
                 case 12->{if(ticks<20||!project().startStatus().equals("LEARNABLE"))return;require(project().accessConditions().stream().allMatch(KnowledgeJournalData.AccessCondition::met),"all start conditions via real observation and learning");shot("08-all-materials-ready");click("research.start");next();}
                 case 13->{if(ticks<20||project().openRun().isBlank())return;run=firstRun=UUID.fromString(project().openRun());require(current().stage().id().equals("prepare")&&current().stage().ready(),"manual preparation stage");shot("09-prepare-stage");click("research.advance_stage");next();}
-                case 14->{if(ticks<20||current()==null||!current().stage().id().equals("firing"))return;defaultMethod=current().stage().method().getString();require(defaultMethod.equals(Component.translatable("knowledge.the_winter_rescue.refractory_brick.method.default").getString()),"default hint without earlier reference");stageShot("10-default-firing-hint",145);}
-                case 145->{go(155);}
-                case 155->craft("the_winter_rescue:research/fire_clay_hand_mix",1,16);
+                case 14->{if(ticks<20||current()==null||!current().stage().id().equals("firing"))return;defaultMethod=current().stage().method().getString();require(defaultMethod.equals(Component.translatable("knowledge.the_winter_rescue.refractory_brick.method.default").getString()),"default hint without earlier reference");stageShot("10-default-firing-hint",16);}
                 case 16->craft("the_winter_rescue:research/controlled_furnace",0,17);
                 case 17->{if(ticks<20||mc().screen!=null)return;require(mc().player.getMainHandItem().is(item("frostedresearch:controlled_furnace")),"crafted furnace in hand");use(FURNACE.below());next();}
-                case 18->{if(ticks<20||!mc().level.getBlockState(FURNACE).is(FRContents.Blocks.CONTROLLED_FURNACE.get()))return;onServer(()->{player().getInventory().setItem(9,new ItemStack(Items.CHARCOAL));player().inventoryMenu.broadcastChanges();});next();}
+                case 18->{if(ticks<20||!mc().level.getBlockState(FURNACE).is(FRContents.Blocks.CONTROLLED_FURNACE.get()))return;onServer(()->{player().getInventory().setItem(1,new ItemStack(item("frostedheart:fire_clay_ball")));player().getInventory().setItem(9,new ItemStack(Items.CHARCOAL));player().inventoryMenu.broadcastChanges();});next();}
                 case 19->{if(ticks<20||!openFurnace())return;move(8,0);move(16,6);enterFurnaceSettings(1107,21);go(23);}
                 case 23->{if(ticks<10||!furnace().running())return;require(furnace().temperature()==1107,"exact manual temperature");shot("17-running");go(25);}
                 case 25->{if(furnace().running())return;var stack=mc().player.containerMenu.getSlot(0).getItem();require(stack.is(item("frostedheart:refractory_brick"))&&ResearchSampleBinding.read(stack).isEmpty(),"unbound result in its specimen slot");shot("18-fired-specimen");move(0,7);close();observe("19-trial-sample","frostedheart:refractory_brick",true,26,true);}
