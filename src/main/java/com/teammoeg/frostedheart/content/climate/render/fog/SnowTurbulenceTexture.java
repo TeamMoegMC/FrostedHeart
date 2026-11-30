@@ -37,7 +37,8 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * Owns the 64^3 GL_RGBA16F 3D texture holding SnowTurbulence's periodic divergence-free velocity field.
- * The field is baked once per session on Util.backgroundExecutor() starting on the first snowfall update, and uploaded
+ * The field is baked once per session on Util.backgroundExecutor() starting behind the loading screen of the first
+ * world entry or on the first snowfall update, whichever comes first, and uploaded
  * on the render thread once ready. Until then, or if generation or upload fails, texture() returns 0 and snowflakes
  * move without turbulence.
  * Render thread only.
@@ -95,6 +96,13 @@ final class SnowTurbulenceTexture {
      */
     static int texture() {
         return texture;
+    }
+
+    /**
+     * Whether the bake has ended, with the texture uploaded or with an error.
+     */
+    static boolean isSettled() {
+        return texture != 0 || failed;
     }
 
     static String describe() {

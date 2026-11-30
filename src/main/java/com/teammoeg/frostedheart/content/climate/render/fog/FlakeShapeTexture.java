@@ -39,8 +39,8 @@ import java.util.concurrent.CompletableFuture;
 /**
  * The shapes of the snowflakes as an R8 2D array texture with mip levels, one layer per shape, and the size of each
  * shape's tile, as SnowFlakes.shapeTileScale gives it.
- * The shapes are generated once per session on a background thread, starting with the first frame that draws snow,
- * and uploaded on the render thread once they are ready. Until then, and for good if they cannot be made, every tile
+ * The shapes are generated once per session on a background thread, starting behind the loading screen of the first
+ * world entry or with the first frame that draws snow, whichever comes first, and uploaded on the render thread once they are ready. Until then, and for good if they cannot be made, every tile
  * scale is 0, so the flakes draw as round dots.
  * Render thread only.
  */
@@ -105,6 +105,13 @@ final class FlakeShapeTexture {
      */
     static int texture() {
         return texture;
+    }
+
+    /**
+     * Whether the generation has ended, with the shapes uploaded or with an error.
+     */
+    static boolean isSettled() {
+        return texture != 0 || failed;
     }
 
     /**

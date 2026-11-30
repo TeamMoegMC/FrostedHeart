@@ -89,6 +89,7 @@ import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -1289,6 +1290,57 @@ public final class WeatherFogRenderer {
         ByteBuffer buffer = BufferUtils.createByteBuffer(texels.length);
         buffer.put(texels).flip();
         return new BuiltStructure(texels, buffer, coverage, erosion, meanWithout, meanWith);
+    }
+
+    /**
+     * Starts the background textures of the fog and the snowfall and compiles every weather shader program not yet
+     * compiled, for the loading screen of a world entry, which hides the stall. Does nothing where the new fog is not
+     * active in the level.
+     */
+    public static void prepareWorldEntry(ClientLevel level) {
+        if (!isActive(level)) {
+            return;
+        }
+        prepareStructureTexels();
+        if (SnowfallRenderer.ownsPrecipitation(level)) {
+            FlakeShapeTexture.prepare();
+            if (SkySetting.SNOW_TURBULENCE.get() > 0.0) {
+                SnowTurbulenceTexture.prepare();
+            }
+        }
+        while (shaderWarmupStep < SHADER_WARMUP_STEPS) {
+            warmupWeatherShaders();
+        }
+    }
+
+    /**
+     * Whether the fog and the snowfall have everything prepareWorldEntry starts for the level. Adds the name of each
+     * part still pending to pending.
+     */
+    public static boolean isReadyForWorldEntry(ClientLevel level, StringJoiner pending) {
+        if (!isActive(level)) {
+            return true;
+        }
+        boolean ready = true;
+        if (shaderWarmupStep < SHADER_WARMUP_STEPS) {
+            pending.add("weather shaders");
+            ready = false;
+        }
+        if (!structureTextureBuilt && !structureTextureFailed) {
+            pending.add("fog structures");
+            ready = false;
+        }
+        if (SnowfallRenderer.ownsPrecipitation(level)) {
+            if (!FlakeShapeTexture.isSettled()) {
+                pending.add("snowflake shapes");
+                ready = false;
+            }
+            if (SkySetting.SNOW_TURBULENCE.get() > 0.0 && !SnowTurbulenceTexture.isSettled()) {
+                pending.add("snow turbulence");
+                ready = false;
+            }
+        }
+        return ready;
     }
 
     /**
