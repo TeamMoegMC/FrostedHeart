@@ -125,7 +125,7 @@ public abstract class LevelRendererMixin {
         WeatherRenderingMode mode = FHConfig.CLIENT.weatherRenderChanges.get()
                 ? FHConfig.CLIENT.weatherRenderingMode.get()
                 : WeatherRenderingMode.COMPATIBILITY;
-        if (SpatialWeatherRenderer.INSTANCE.isQuarantined(level.dimension())) {
+        if (SpatialWeatherRenderer.INSTANCE.isQuarantined(level.dimension()) || WeatherFogRenderer.isActive(level)) {
             mode = WeatherRenderingMode.COMPATIBILITY;
         }
         var cameraPosition = pCamera.getPosition();

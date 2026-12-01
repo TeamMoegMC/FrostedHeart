@@ -39,6 +39,7 @@ import com.teammoeg.frostedheart.content.climate.network.C2SOpenClothesScreenMes
 import com.teammoeg.frostedheart.content.climate.player.PlayerTemperatureData;
 import com.teammoeg.frostedheart.content.climate.render.InfraredViewRenderer;
 import com.teammoeg.frostedheart.content.climate.render.fog.SnowfallRenderer;
+import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
 import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherFrame;
 import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherState;
 import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
@@ -395,7 +396,8 @@ public class FHClientEvents {
 	                    ? FHConfig.CLIENT.weatherRenderingMode.get()
 	                    : WeatherRenderingMode.COMPATIBILITY;
 	            boolean spatialAvailable = weatherMode.isSpatial()
-	                    && !SpatialWeatherRenderer.INSTANCE.isQuarantined(mc.level.dimension());
+	                    && !SpatialWeatherRenderer.INSTANCE.isQuarantined(mc.level.dimension())
+	                    && !WeatherFogRenderer.isActive(mc.level);
 	            if (spatialAvailable && mc.player != null) {
 	                WEATHER_EXPOSURE_POS.set(mc.player.getX(), mc.player.getEyeY(), mc.player.getZ());
 	                ClientWeatherState.INSTANCE.tick(
