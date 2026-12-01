@@ -19,6 +19,9 @@
 
 package com.teammoeg.frostedheart.content.health.screen;
 
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.client.gui.Font;
+import com.teammoeg.frostedheart.content.health.energy.PlayerEnergy;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.teammoeg.chorda.client.AnimationUtil;
@@ -150,6 +153,7 @@ public class HealthStatScreen extends Screen implements MenuAccess<HealthStatMen
         pose.scale(3-progress*2,3-progress*2,1.0f);
         RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, progress*progress);
         FGuis.fillRoundRect(pGuiGraphics,-100, -80, 200, 160, 0.05f,0x4091b6f7);
+        drawEnergy(pGuiGraphics, font, minecraft.player, 0, -77, 160);
         int trend = menu.coreTemperatureTrend.getValue();
         String trendKey = trend > 0 ? "warming" : trend < 0 ? "cooling" : "stable";
         int trendColor = trend > 0 ? 0xFFB36B : trend < 0 ? 0x76BFFF : 0xFFFFFF;
@@ -160,6 +164,21 @@ public class HealthStatScreen extends Screen implements MenuAccess<HealthStatMen
 
 
         super.render(pGuiGraphics, pMouseX, pMouseY, pPartialTick);
+    }
+
+    /** The light tick on the energy bar marks the neutral chance for event ideas. */
+    public static void drawEnergy(GuiGraphics graphics, Font font, Player player, int centerX, int y, int width) {
+        int points = PlayerEnergy.available(player);
+        String multiplier = String.format(java.util.Locale.ROOT, "%.2f", (double) points / PlayerEnergy.NEUTRAL);
+        graphics.drawCenteredString(font, Component.translatable("gui.frostedheart.energy.status", points, multiplier),
+                centerX, y, 0xffe7f5f5);
+        int x = centerX - width / 2;
+        int top = y + font.lineHeight + 1;
+        graphics.fill(x, top, x + width, top + 4, 0xff293840);
+        graphics.fill(x, top, x + width * Math.min(points, PlayerEnergy.REWARD_LIMIT) / PlayerEnergy.REWARD_LIMIT,
+                top + 4, 0xff70b9b2);
+        int neutral = x + width * PlayerEnergy.NEUTRAL / PlayerEnergy.REWARD_LIMIT;
+        graphics.fill(neutral, top - 1, neutral + 1, top + 5, 0xfffaf0cb);
     }
 
     @Override

@@ -1,4 +1,8 @@
 {
+  "gui.frostedresearch.auto.start": "一键完成",
+  "gui.frostedresearch.auto.cancel": "取消 %s秒",
+  "gui.frostedresearch.auto.price": "当前精力 %s · 消耗 %s · 用时 %s 秒",
+  "gui.frostedresearch.auto.shortfall": "还差 %s 精力",
   "gui.frostedresearch.journal.research.drafting_explain": "在绘图台用尺规描出灰色轮廓。圆规先点圆心，再点圆周。画完后点击校验。",
   "drafting.frostedresearch.rim": "点圆周上的一点落笔，或右键取消。",
   "drafting.frostedresearch.fixed": "定径圆规",
@@ -74,8 +78,6 @@
   "gui.frostedresearch.effect.stats": "提升属性",
   "gui.frostedresearch.effect.stats.generator_effi": "能量塔燃烧效率",
   "gui.frostedresearch.effect.stats.generator_heat": "能量塔热能产率",
-  "gui.frostedresearch.effect.stats.max_energy": "精力最大值",
-  "gui.frostedresearch.effect.stats.max_energy_multiplier": "精力最大值",
   "gui.frostedresearch.effect.use": "允许使用",
   "gui.frostedresearch.effect_unknown": "解锁研究后查看",
   "gui.frostedresearch.debug.reset_unlock": "重置已解锁的提示",

@@ -63,8 +63,6 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
     public static final int INK_SLOT = 2;
     public static final int PAPER_SLOT = 1;
     public static final int EXAMINE_SLOT = 0;
-    public static int ENERGY_PER_COMBINE = 100;
-    public static int ENERGY_PER_PAPER = 3000;
     protected ItemStackHandler inventory = new ItemStackHandler(3) {
 
         @Override
@@ -113,6 +111,16 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
     }
     private CompoundTag foldlineDrafts = new CompoundTag();
 
+    /** The open paper identifies the game the player has actually loaded at this desk. */
+    public boolean hasPaper(UUID run, String task, ResourceLocation game) {
+        return game.toString().equals(foldlineDrafts.getCompound(run.toString()).getCompound(task).getString("game"));
+    }
+
+    public void finishAutoDraft(UUID run, String task) {
+        foldlineDrafts.getCompound(run.toString()).getCompound(task).putBoolean("autoDrawn", true);
+        setChanged();
+    }
+
     public CompoundTag draftAction(KnowledgeService service, UUID run, String task, Action action,
                                    String revision, String layout) {
         var game = service.minigameId(run, task).filter(DraftingSheet::matches);
@@ -135,21 +143,16 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
             }
             boolean done = service.state().research().get(run).stageState().completedTasks().contains(task);
             int version = paper.getInt("revision");
-            long now = getLevel().getGameTime();
+
             if (!done && revision.equals(Integer.toString(version))) {
                 if (action == Action.EDIT_DRAFT) {
                     DraftingSheet.curves(com.google.gson.JsonParser.parseString(layout).getAsJsonArray());
                     paper.putString("ink", layout);
-                } else if (action == Action.TIMER_DRAFT) {
-                    if (paper.contains("until")) paper.remove("until");
-                    else paper.putLong("until", now + sheet.seconds()*20L);
+
                 } else if (action == Action.CHECK_DRAFT) {
-                    boolean timed = paper.contains("until") && now >= paper.getLong("until");
                     var ink = DraftingSheet.curves(com.google.gson.JsonParser.parseString(paper.getString("ink")).getAsJsonArray());
-                    if (timed || sheet.gaps(ink).isEmpty()) {
+                    if (sheet.gaps(ink).isEmpty()) {
                         done = service.recordMinigameWin(run,task,id).succeeded();
-                        if (timed && done) paper.putString("ink", DraftingSheet.encode(sheet.targets()));
-                        if (done) paper.remove("until");
                     }
                 }
                 if (action != Action.OPEN_DRAFT) {
@@ -160,7 +163,7 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
             var view = paper.copy();
             if (action == Action.OPEN_DRAFT) view.putString("sheet", definition.toString());
             view.putBoolean("done", done);
-            view.putLong("remaining", paper.contains("until") ? Math.max(0, paper.getLong("until")-now) : -1);
+            if (done && paper.getBoolean("autoDrawn")) view.putString("ink", DraftingSheet.encode(sheet.targets()));
             return view;
         } catch (java.io.IOException | RuntimeException e) {
             com.teammoeg.frostedresearch.FRMain.LOGGER.warn("Cannot read draft {} for {}", resource, task, e);
@@ -266,9 +269,7 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         if (lvl < 0) return false;
         Optional<ResearchPaperRecipe> pr = CUtils.filterRecipes(this.getLevel().getRecipeManager(), ResearchPaperRecipe.TYPE).stream().filter(r -> r.maxlevel >= GenerateInfo.toolLevel(lvl) && r.paper.test(inventory.getStackInSlot(PAPER_SLOT))).findAny();
         if (!pr.isPresent()) return false;
-        //if (EnergyCore.getEnergy(player) <= 0) return;
         if (!damageInk(player, 5, lvl)) return false;
-        //EnergyCore.costEnergy(player, 1);
         inventory.getStackInSlot(PAPER_SLOT).shrink(1);
         game.init(GenerateInfo.all[lvl], new Random());
         game.setLvl(lvl);

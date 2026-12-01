@@ -1,4 +1,5 @@
 {
+  "gui.frostedheart.energy.status": "Energy %s  ·  Idea chance ×%s",
   "attribute.frostedheart.heatproof": "Heat Resistance",
   "attribute.frostedheart.insulation": "Insulation",
   "attribute.frostedheart.windproof": "Fluid Resistance",

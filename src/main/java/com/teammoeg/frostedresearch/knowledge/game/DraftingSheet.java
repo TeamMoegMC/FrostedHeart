@@ -57,5 +57,4 @@ public record DraftingSheet(String title,String dimensions,double extent,List<P>
     public List<Curve> gaps(List<Curve> ink) {
         return targets.stream().flatMap(t->split(t,ink,false).stream()).filter(s->!covered(s,ink)).toList();
     }
-    public int seconds() { return 2+targets.stream().mapToInt(c->c.curved()&&c.sweep()<360?2:1).sum(); }
 }

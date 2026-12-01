@@ -322,6 +322,15 @@ public class PlayerTemperatureData implements NBTSerializable {
         return environmentEquivalentTemperatureC;
     }
 
+    /** Area-weighted fraction of environmental heat exchange remaining through equipped clothing. */
+    public double clothingExchangeFactor(Player player) {
+        double exchange = 0;
+        for (BodyPart part : BodyPart.VALUES) {
+            exchange += part.area * getClothDataByPart(player, part).environmentExchangeFactor;
+        }
+        return exchange;
+    }
+
     public float getTotalFeelTemp() {
         return getEnvTemp();
     }

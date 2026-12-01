@@ -72,6 +72,8 @@ public class HealthCommonEvents {
 			nutrition.addAttributes(player);
 		});
 
+        FHCapabilities.PLAYER_ENERGY.getCapability(original).ifPresent(old ->
+                FHCapabilities.PLAYER_ENERGY.getCapability(player).ifPresent(data -> data.copyFrom(old, event.isWasDeath())));
 		original.invalidateCaps();
 	}
 
@@ -79,6 +81,7 @@ public class HealthCommonEvents {
 	public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
 		if (!(event.getEntity() instanceof ServerPlayer player))
 			return;
+		syncEnergy(player);
 		// 登录时若当天已生成过想吃的菜，只重发消息（不重新生成）；
 		// 当天未生成（如离线跨日）时跳过，由玩家 tick 的补生成逻辑生成并发送新消息。
 		// On login, re-send today's wanted foods message if already generated today
@@ -86,15 +89,30 @@ public class HealthCommonEvents {
 		// skip and let the tick-based catch-up generation send a fresh message.
 		WantedFoodCapability cap = FHCapabilities.WANTED_FOOD.getCapability(player).orElse(null);
 		long today = player.level().getDayTime() / 24000L;
-		if (cap != null && today == cap.getLastGeneratedDay()) {
+		if (DailyKitchen.builtinEnabled() && cap != null && today == cap.getLastGeneratedDay()) {
 			DailyKitchen.sendWantedFoodsMessage(player);
 		}
 	}
+
+    private static void syncEnergy(ServerPlayer player) {
+        FHCapabilities.PLAYER_ENERGY.getCapability(player).ifPresent(data -> data.sync(player));
+    }
+
+    @SubscribeEvent
+    public static void syncAfterRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) syncEnergy(player);
+    }
+
+    @SubscribeEvent
+    public static void syncAfterTravel(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) syncEnergy(player);
+    }
 
 	@SubscribeEvent
 	public static void attachToPlayer(AttachCapabilitiesEvent<Entity> event) {
 		if (event.getObject() instanceof Player player) {
 			if (!(player instanceof FakePlayer)) {
+                event.addCapability(FHMain.rl("energy"), FHCapabilities.PLAYER_ENERGY.provider());
 				// Common capabilities
 				event.addCapability(FHMain.rl("nutrition"), FHCapabilities.PLAYER_NUTRITION.provider());
 				// Server only
@@ -111,7 +129,7 @@ public class HealthCommonEvents {
 	
 	@SubscribeEvent
 	public static void finishUsingItems(LivingEntityUseItemEvent.Finish event) {
-		DailyKitchen.tryGiveBenefits(event);
+		if (DailyKitchen.builtinEnabled()) DailyKitchen.tryGiveBenefits(event);
 		if (event.getEntity() instanceof ServerPlayer player) {
 			NutritionCapability.getCapability(player).ifPresent(e -> e.eat(player, event.getItem()));
 			// 记录吃过的食物种类（仅可食用），供每日厨房次日生成"想吃的菜"。
@@ -121,7 +139,7 @@ public class HealthCommonEvents {
 			// wanted foods next morning. Fluid containers (thermos) are resolved to their
 			// soup bowl Item via FluidFoodHelper first. Server only: WANTED_FOOD is attached
 			// to ServerPlayer.
-			if (!player.level().isClientSide) {
+			if (DailyKitchen.builtinEnabled()) {
 				FHCapabilities.WANTED_FOOD.getCapability(player).ifPresent(w -> w.addEatenFood(FluidFoodHelper.resolveFoodItem(event.getItem())));
 			}
 		}
@@ -132,13 +150,19 @@ public class HealthCommonEvents {
 		// InsightHandler.onPlayerTick(event);
 
 		Player player = event.player;
-		if (!(player instanceof ServerPlayer))
-			return;
-		if (!player.isAlive() || player.isRemoved() || player.isCreative() || player.isSpectator())
+		if (!(player instanceof ServerPlayer serverPlayer) || !player.isAlive() || player.isRemoved())
+            return;
+        if (event.phase == TickEvent.Phase.END && player.tickCount % 20 == 0)
+            FHCapabilities.PLAYER_ENERGY.getCapability(player).ifPresent(data -> data.tickSaunaSecond(serverPlayer));
+        if (player.isCreative() || player.isSpectator())
 			return;
 
 		long gameTime = event.player.tickCount;
 		if (event.phase == TickEvent.Phase.END) {
+            if (player.isSleeping() && player.getSleepTimer() >= 100)
+                FHCapabilities.PLAYER_ENERGY.getCapability(player).ifPresent(data -> data.recordSleep(serverPlayer));
+            if (gameTime % 20 == 0)
+                FHCapabilities.PLAYER_ENERGY.getCapability(player).ifPresent(data -> data.tickSecond(serverPlayer));
 			NutritionCapability.getCapability(player).ifPresent(nutrition -> {
 				nutrition.consume(player);
 				if (gameTime % 200 == 0) {

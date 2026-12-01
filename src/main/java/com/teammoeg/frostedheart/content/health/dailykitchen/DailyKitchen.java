@@ -49,6 +49,12 @@ import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import java.util.HashSet;
 
 public class DailyKitchen {
+    /** Installed standalone Daily Kitchen owns all wish generation and reward decisions. */
+    public static boolean builtinEnabled() {
+        return !net.minecraftforge.fml.ModList.get().isLoaded("dailykitchen")
+                && com.teammoeg.frostedheart.infrastructure.config.FHConfig.SERVER.MISC.enableDailyKitchen.get();
+    }
+
     /**
      * This function generates 1-3 foods that player wants to eat.It should be called once every morning(in frostedheart.events.FHCommonEvents.sendForecastMessages).
      * It records how many kinds of foods the player have eaten in wantedFoodCapability(It seems that diet mod doesn't record this), eatenFoodsAmount WON'T be changed until this function is called again. So the player will get same effect in one day.

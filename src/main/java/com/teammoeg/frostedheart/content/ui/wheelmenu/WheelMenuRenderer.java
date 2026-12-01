@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.content.ui.wheelmenu;
 
+import com.teammoeg.frostedheart.content.health.screen.HealthStatScreen;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
 import com.mojang.serialization.Codec;
@@ -209,6 +210,9 @@ public class WheelMenuRenderer {
 		String pageText=(wheelMenuPage+1)+"/"+maxPage;
 		CGuiHelper.drawStringLines(graphics, font, lines, 0, -lines.size() * 5, Colors.themeColor(), 1, true, Colors.setAlpha(Colors.BLACK, 128), Alignment.CENTER);
 		graphics.drawCenteredString(font, pageText, 0, 30, Colors.WHITE);
+        if (hoveredSelection != null && hoveredSelection == registeredSelections.get(FHMain.rl("health"))) {
+            HealthStatScreen.drawEnergy(graphics, font, ClientUtils.getPlayer(), 0, (int)wheelRadius + 6, 128);
+        }
 
 		// 渲染“鼠标”
 		if (FHConfig.CLIENT.enableWheelMenuCursor.get()) {

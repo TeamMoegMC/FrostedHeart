@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.content.steamenergy.sauna;
 
+
 import blusunrize.immersiveengineering.common.blocks.IEBaseBlockEntity;
 import blusunrize.immersiveengineering.common.util.inventory.IEInventoryHandler;
 import blusunrize.immersiveengineering.common.util.inventory.IIEInventory;
@@ -182,11 +183,11 @@ public class SaunaTileEntity extends CBlockEntity implements CTickableBlockEntit
             p.addEffect(new MobEffectInstance(FHMobEffects.WET.get(), 200, 0, true, false));
         }
 
-        // add sauna effect
+        if (level.getGameTime() % 1000 == 0)
+            FHCapabilities.PLAYER_ENERGY.getCapability(p).ifPresent(data -> data.startSauna(p));
+
+        // Short-lived room heat; the energy aftereffect continues outside the steam room.
         if (!p.hasEffect(FHMobEffects.SAUNA.get())) {
-            // initial reward
-            //EnergyCore.addEnergy(p, 1000);
-            // whole day reward
             p.addEffect(new MobEffectInstance(FHMobEffects.SAUNA.get(), 100, 0, true, false));
         }
 

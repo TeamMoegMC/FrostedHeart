@@ -1,5 +1,6 @@
 package com.teammoeg.frostedresearch.gui.drawdesk;
 
+import com.teammoeg.frostedresearch.knowledge.game.DeskCompletion;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.MouseButton;
 import com.teammoeg.chorda.client.cui.base.UIElement;
@@ -19,26 +20,23 @@ import java.util.UUID;
 import static com.teammoeg.frostedresearch.knowledge.client.KnowledgePresentation.t;
 import static com.teammoeg.frostedresearch.knowledge.client.ui.KnowledgeUiTheme.*;
 
-public final class FoldlineDeskPanel extends DeskMinigamePanel {
+public final class FoldlineDeskPanel extends TimedDeskPanel {
     private static final int CELL = 17;
     private static final int[] COLORS = {0xFF99471D, 0xFF147381, 0xFF78449A};
-    private final DrawDeskScreen desk;
-    private final String run, task;
-    private final Component title;
     private final ArrayDeque<String> undo = new ArrayDeque<>();
     private UUID pending;
     private FoldlineGame game;
     private String mirrors = "";
-    private boolean done, unavailable;
+    private boolean unavailable;
     private int focus = -1;
     private JournalButton stamp, revert, reset, reroll;
 
     public FoldlineDeskPanel(DrawDeskLayer parent, DrawDeskScreen desk, String run, String task, Component title) {
-        super(parent);
-        this.desk = desk; this.run = run; this.task = task; this.title = title;
+        super(parent, desk, run, task, title);
+
         setPosAndSize(165, 25, 213, 163);
     }
-    public Component projectTitle() { return title; }
+    @Override protected DeskCompletion offer() { return game == null ? null : DeskCompletion.forGame(FoldlineGame.ID, game.level); }
     public String statusKey() { return "research.foldline_controls"; }
     public void start() { send(Action.START_FOLDLINE, ""); }
     private void send(Action action, String value) {
@@ -80,6 +78,7 @@ public final class FoldlineDeskPanel extends DeskMinigamePanel {
         });
         reset = button("foldline_reset", 129, 82, 79, () -> edit(game.draft));
         reroll = button("foldline_reroll", 129, 100, 79, () -> send(Action.REROLL_FOLDLINE, ""));
+        addAutoButton(129, 118, 79, 16);
         stamp = button("foldline_stamp", 2, 142, 100, () -> send(Action.STAMP_FOLDLINE, ""));
         button("airflow_back", 108, 142, 100, desk::closeDeskGame);
     }

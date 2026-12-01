@@ -158,4 +158,4 @@ IdeaAcquisitionService.emit(player,
 
 `DraftingDeskPanel.locate` 依次尝试基准点与已有笔迹的关键点（3.1 GUI px）、当前提示点（3.1 GUI px）、已有笔迹的投影（2.17 GUI px）、目标端点和目标与轴线交点（1.705 GUI px）。最后依次尝试轴线投影（2.17 GUI px）和目标轮廓最近点（1.705 GUI px）。轴线投影排在弱吸附之后，使目标与轴线交点可被选到。
 
-`DraftingGeometry` 以 0.08 mm 公差比较几何支撑，按覆盖区间的边界分段。代绘耗时为 2 秒加各目标的工作量，圆弧每项 2 秒，整圆与线段每项 1 秒。计时采用服务器游戏刻，每秒按 20 刻计，按钮可取消。本图为 16 秒。绘图台将笔迹、修订号和代绘截止刻存入 `foldline_drafts` 下的研究运行 UUID / 任务 ID；重开同一台可续画。撤销、重做、提示和当前工具属于本次打开的界面。通过后调用 `KnowledgeService.recordMinigameWin`，回研究页后按原阶段规则推进或结题。
+`DraftingGeometry` 以 0.08 mm 公差比较几何支撑，按覆盖区间的边界分段。[一键完成](../research/player-energy.md)固定等待 30 秒，成功完成图纸消耗个人精力 25,000。取消或离开小游戏会结束等待。绘图台将笔迹和修订号存入 `foldline_drafts` 下的研究运行 UUID / 任务 ID，重开同一台可续画。撤销、重做、提示和当前工具属于本次打开的界面。通过后调用 `KnowledgeService.recordMinigameWin`，回研究页后按原阶段规则推进或结题。

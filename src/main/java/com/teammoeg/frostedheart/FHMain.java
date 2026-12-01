@@ -19,6 +19,9 @@
 
 package com.teammoeg.frostedheart;
 
+import java.util.function.ObjIntConsumer;
+import net.minecraftforge.fml.InterModComms;
+import com.teammoeg.frostedheart.content.health.energy.PlayerEnergy;
 import com.teammoeg.caupona.CPMain;
 import com.teammoeg.chorda.util.CRegistryHelper;
 import com.teammoeg.frostedheart.bootstrap.common.FHSpecialDataTypes;
@@ -334,6 +337,8 @@ public class FHMain {
 	 */
 	private void enqueueIMC(final InterModEnqueueEvent event) {
 		CuriosCompat.sendIMCS();
+        InterModComms.sendTo("dailykitchen", "wanted_food_reward",
+                () -> (ObjIntConsumer<net.minecraft.server.level.ServerPlayer>) PlayerEnergy::rewardWantedFood);
 	}
 
 	/**

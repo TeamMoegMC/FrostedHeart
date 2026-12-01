@@ -203,15 +203,6 @@ class MainGamePanel extends UILayer {
 			}
 			return;
 		}
-		
-		/*
-		 * if ((reset.isMouseOver() || rg.getLevel() == -1) &&
-		 * EnergyCore.getEnergy(ClientUtils.getPlayer()) <= 0) {
-		 * 
-		 * if (lstatus != 1) {
-		 * status.setText(Lang.translateGui("minigame.tired_to_research"));
-		 * status.setPosAndSize(22, 54, 108, 50); lstatus = 1; } return; }
-		 */
 		DrawingDeskTileEntity tile = ot.dd.getTile();
 		if (!tile.isInkSatisfied(reset.isMouseOver() ? 5 : 1)) {
 			if (lstatus != 2) {

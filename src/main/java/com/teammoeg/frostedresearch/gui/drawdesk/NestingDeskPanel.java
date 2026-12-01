@@ -1,5 +1,6 @@
 package com.teammoeg.frostedresearch.gui.drawdesk;
 
+import com.teammoeg.frostedresearch.knowledge.game.DeskCompletion;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.MouseButton;
 import com.teammoeg.chorda.client.cui.base.UIElement;
@@ -19,28 +20,25 @@ import java.util.UUID;
 import static com.teammoeg.frostedresearch.knowledge.client.KnowledgePresentation.t;
 import static com.teammoeg.frostedresearch.knowledge.client.ui.KnowledgeUiTheme.*;
 
-public final class NestingDeskPanel extends DeskMinigamePanel {
+public final class NestingDeskPanel extends TimedDeskPanel {
     private static final int CELL = 17, BOARD_X = 2, BOARD_Y = 5, TRAY_X = 111, SLOT_W = 47, SLOT_H = 30;
     private static final int[] COLORS = {0xFFBB7953,0xFF6899A4,0xFFC2A35C,0xFF82976A,0xFFA087A0,0xFF699A92};
-    private final DrawDeskScreen desk;
-    private final String run, task;
-    private final Component title;
     private final boolean fill;
     private final ArrayDeque<String> history = new ArrayDeque<>();
     private UUID pending;
     private Long seed;
     private NestingGame game;
     private String layout = "", expectedEdit;
-    private boolean done, dragging, unavailable;
+    private boolean dragging, unavailable;
     private int selected = -1, rotation, anchor;
     private JournalButton rotate, undo, shuffle, stamp;
 
     NestingDeskPanel(DrawDeskLayer parent, DrawDeskScreen desk, String run, String task, Component title, boolean fill) {
-        super(parent);
-        this.desk=desk; this.run=run; this.task=task; this.title=title; this.fill=fill;
+        super(parent, desk, run, task, title);
+        this.fill=fill;
         setPosAndSize(165,25,213,163);
     }
-    public Component projectTitle() { return title; }
+    @Override protected DeskCompletion offer() { return game == null ? null : DeskCompletion.PUZZLE; }
     public String statusKey() { return "research.nesting_controls"; }
     public void start() { send(Action.START_NESTING,""); }
     private boolean editable() { return game!=null && !done && pending==null; }
@@ -81,8 +79,9 @@ public final class NestingDeskPanel extends DeskMinigamePanel {
             if(editable() && !history.isEmpty()){selected=-1;expectedEdit=history.pop();send(Action.EDIT_NESTING,expectedEdit);}
         });
         shuffle=button("foldline_reroll",141,115,66,()->send(Action.REROLL_NESTING,""));
-        stamp=button("foldline_stamp",1,140,101,()->send(Action.STAMP_NESTING,""));
-        button("airflow_back",106,140,101,desk::closeDeskGame);
+        addAutoButton(71,140,66,17);
+        stamp=button("foldline_stamp",1,140,66,()->send(Action.STAMP_NESTING,""));
+        button("airflow_back",141,140,66,desk::closeDeskGame);
     }
     private void rotatePiece() { if(selected>=0 && editable()) rotation=(rotation+1)%4; }
     @Override public boolean onKeyPressed(int key,int scan,int mods) {

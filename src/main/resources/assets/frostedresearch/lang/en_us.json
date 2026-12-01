@@ -1,4 +1,8 @@
 {
+  "gui.frostedresearch.auto.start": "Auto-complete",
+  "gui.frostedresearch.auto.cancel": "Cancel %ss",
+  "gui.frostedresearch.auto.price": "Energy %s  ·  Cost %s  ·  %ss",
+  "gui.frostedresearch.auto.shortfall": "Need %s more energy",
   "gui.frostedresearch.journal.research.drafting_explain": "Trace the outline at the Drawing Desk. Click the centre and then the rim with the compass. Check the finished drawing.",
   "drafting.frostedresearch.rim": "Click a point on the rim to draw, or right-click to cancel.",
   "drafting.frostedresearch.fixed": "Fixed radius",
@@ -74,8 +78,6 @@
   "gui.frostedresearch.effect.stats": "Stats Upgrade",
   "gui.frostedresearch.effect.stats.generator_effi": "Generator Fuel Efficiency",
   "gui.frostedresearch.effect.stats.generator_heat": "Generator Energy Generation",
-  "gui.frostedresearch.effect.stats.max_energy": "Max Inspiration",
-  "gui.frostedresearch.effect.stats.max_energy_multiplier": "Max Inspiration",
   "gui.frostedresearch.effect.stats.vlg_relationship": "Villager Relationship",
   "gui.frostedresearch.effect.stats.vlg_forgive": "Villager Forgiveness",
   "gui.frostedresearch.effect.stats.has_forecast": "Has Forecast",

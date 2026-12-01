@@ -1,5 +1,6 @@
 package com.teammoeg.frostedresearch.gui.drawdesk;
 
+import com.teammoeg.frostedresearch.knowledge.game.DeskCompletion;
 import com.google.gson.JsonParser;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.MouseButton;
@@ -14,7 +15,7 @@ import net.minecraft.network.chat.Component;
 import java.util.*;
 import static com.teammoeg.frostedresearch.knowledge.game.DraftingGeometry.*;
 
-public final class DraftingDeskPanel extends DeskMinigamePanel {
+public final class DraftingDeskPanel extends TimedDeskPanel {
     private enum Tool { CIRCLE, FIXED, SPAN, SEGMENT, LINE, RAY, ANGLE, BOX, POINT, DISTANCE, ERASE, REMOVE }
     private static final Tool[] TOOLS=Tool.values();
     private static final int CX=96,CY=99,HALF=82;
@@ -25,9 +26,6 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
     private static final int EDIT_TOP=97, REVIEW_TOP=112, NOTE_TOP=132, BACK_TOP=174;
     private static final int TARGET_INK=0xff726555, GUIDE_INK=0x3852647a, PREVIEW_INK=0x5050798b;
     private static final double POINT_SNAP_PX=3.1, PROJECTION_SNAP_PX=2.17, TARGET_SNAP_PX=1.705;
-    private final DrawDeskScreen desk;
-    private final String run, task;
-    private final Component title;
     private DraftingSheet sheet;
     private List<Curve> ink=List.of(), gaps=List.of(), green=List.of(), auxiliary=List.of();
     private List<P> snapPoints=List.of();
@@ -37,17 +35,16 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
     private Tool tool=Tool.CIRCLE;
     private double radius=24, degrees=45;
     private int hint=-1,revision;
-    private long remaining=-1;
-    private boolean done,checked,showAux=true;
+    private boolean checked,showAux=true;
     private String feedback="";
     private UUID pending;
 
     public DraftingDeskPanel(DrawDeskLayer parent,DrawDeskScreen desk,String run,String task,Component title) {
-        super(parent); this.desk=desk; this.run=run; this.task=task; this.title=title;
+        super(parent, desk, run, task, title);
         setPosAndSize(3,2,381,198);
     }
     private static String tr(String key) { return Component.translatable("drafting.frostedresearch."+key).getString(); }
-    public Component projectTitle() { return title; }
+    @Override protected DeskCompletion offer() { return sheet == null ? null : DeskCompletion.DRAFT; }
     public String statusKey() { return "research.drafting_start"; }
     public void start() { send(Action.OPEN_DRAFT,""); }
     private void send(Action action,String value) {
@@ -66,7 +63,7 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
             rebuildTargetSnapPoints();
         }
         ink=DraftingSheet.curves(JsonParser.parseString(paper.getString("ink")).getAsJsonArray());
-        revision=paper.getInt("revision"); done=paper.getBoolean("done"); remaining=paper.getLong("remaining");
+        revision=paper.getInt("revision"); done=paper.getBoolean("done");
         rebuild();
     }
     private List<Curve> axes() {
@@ -97,12 +94,7 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
         }
         snapPoints=List.copyOf(points); green=good; auxiliary=extra;
     }
-    @Override public void tick() {
-        super.tick();
-        if(remaining>0) remaining--;
-        if(remaining==0 && !done && pending==null && sheet!=null) send(Action.CHECK_DRAFT,"");
-    }
-    @Override public void addUIElements() {}
+    @Override public void addUIElements() { addAutoButton(LEFT + 2 * COLUMN_STEP, REVIEW_TOP, BUTTON_WIDTH, BUTTON_HEIGHT); }
     @Override public void alignWidgets() {}
     private double scale() { return HALF/sheet.extent(); }
     private P mouse() { return new P((getMouseX()-CX)/scale(),(getMouseY()-CY)/scale()); }
@@ -227,6 +219,7 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
     }
     @Override public boolean onMousePressed(MouseButton button) {
         if(!isMouseOver()) return false;
+        if(super.onMousePressed(button)) return true;
         if(button==MouseButton.RIGHT) { anchors.clear(); feedback=""; return true; }
         if(button!=MouseButton.LEFT) return false;
         int x=(int)getMouseX(), y=(int)getMouseY();
@@ -257,7 +250,6 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
         switch(controlColumn(x,y,REVIEW_TOP)) {
             case 0 -> { if(!sheet.hints().isEmpty()) { hint=(hint+1)%sheet.hints().size(); feedback=""; } }
             case 1 -> { checked=true; send(Action.CHECK_DRAFT,""); }
-            case 2 -> send(Action.TIMER_DRAFT,"");
         }
         return true;
     }
@@ -336,6 +328,7 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
         g.fill(x+CX-HALF,y+CY-HALF,x+CX+HALF+1,y+CY+HALF+1,0xfffaf6e9);
         g.drawManaged(() -> drawGeometry(g,x,y));
         drawControls(g,x,y);
+        super.render(g,x,y,w,h,rh);
     }
     private void drawGeometry(GuiGraphics g,int x,int y) {
         for(Curve c:axes()) plot(g,x,y,c,0xffc8bdad,false);
@@ -368,7 +361,6 @@ public final class DraftingDeskPanel extends DeskMinigamePanel {
         drawAction(g,x,y,EDIT_TOP,2,tr("aux"),showAux);
         drawAction(g,x,y,REVIEW_TOP,0,tr("hint"),hint>=0);
         drawAction(g,x,y,REVIEW_TOP,1,tr("check"),checked,true);
-        drawAction(g,x,y,REVIEW_TOP,2,remaining>=0?tr("cancel")+(remaining+19)/20:tr("auto")+sheet.seconds()+"s",remaining>=0);
         String note=done?tr("won"):!feedback.isEmpty()?feedback:checked && !gaps.isEmpty()?tr("gaps"):
             tool==Tool.CIRCLE && !anchors.isEmpty()?tr("rim"):
             hint>=0?Component.translatable(sheet.hints().get(hint).text()).getString():tr("controls");

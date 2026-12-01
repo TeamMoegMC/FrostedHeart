@@ -74,8 +74,6 @@
   "gui.frostedheart.effect.stats": "Покращення статистики",
   "gui.frostedheart.effect.stats.generator_effi": "Ефективність використання палива генератором",
   "gui.frostedheart.effect.stats.generator_heat": "Генерація енергії генератором",
-  "gui.frostedheart.effect.stats.max_energy": "Макс. натхнення",
-  "gui.frostedheart.effect.stats.max_energy_multiplier": "Макс. натхнення",
   "gui.frostedheart.effect.use": "Нове застосування",
   "gui.frostedheart.effect_unknown": "Результати після завершення дослідження",
   "gui.frostedheart.generator.incomplete_research": "Потрібне додаткове дослідження",

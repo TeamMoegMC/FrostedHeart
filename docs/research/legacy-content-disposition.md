@@ -7,7 +7,7 @@
 
 ## 当前规则
 
-正式旧目录现有80份JSON。新数据包有效时，下表所列项目的旧推进入口由新项目接替。`banner` 和 `improve_energy` 仍隐藏且不可完成。`banner` 继续封锁四个多方块，`improve_energy` 定义没有 `effects` 字段。
+正式旧目录现有79份JSON。新数据包有效时，下表所列项目的旧推进入口由新项目接替。`banner` 保持隐藏，继续封锁四个多方块。`improve_energy`（论文练习）已退役，玩家精力使用个人基础参数。
 
 `millstone` 已退役，所有队伍都可在工作台合成石磨。已有队伍研究记录由 `TeamResearchData` 保留，已领取的木炭粉仍是普通物品。石磨任务改在工作台后开放。
 
@@ -76,7 +76,7 @@
 | `heating_basin` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/heating_basin.json) |
 | `heating_vest` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/heating_vest.json) |
 | `heavy_engineering` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/heavy_engineering.json) |
-| `improve_energy` | 保持既有隐藏/不可完成 | [原定义](../../../TheWinterRescue/config/fhresearches/improve_energy.json) |
+| `improve_energy` | 已退役 | [个人精力](player-energy.md) |
 | `incubator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/incubator.json) |
 | `industrial_electrolyzer` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/industrial_electrolyzer.json) |
 | `iron` | 由冶铁炉新项目接替 | [原定义](../../../TheWinterRescue/config/fhresearches/iron.json) |

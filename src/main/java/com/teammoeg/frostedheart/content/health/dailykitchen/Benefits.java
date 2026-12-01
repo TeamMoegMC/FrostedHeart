@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.content.health.dailykitchen;
 
+import com.teammoeg.frostedheart.content.health.energy.PlayerEnergy;
 import java.util.Random;
 
 import com.teammoeg.frostedheart.FHMain;
@@ -52,7 +53,7 @@ class Benefits {
 
 
     public void giveEnergy() {
-        //EnergyCore.addEnergy(player, (int) ((5000 + EnergyCore.getEnergy(player)) * Math.min((float) eatenFoodsAmount / 200, 0.5)));
+        PlayerEnergy.rewardWantedFood(player, eatenFoodsAmount);
     }
 
     /**

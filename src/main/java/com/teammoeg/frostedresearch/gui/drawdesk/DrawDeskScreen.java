@@ -252,6 +252,10 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
     }
 
     public boolean receiveAirflowReply(CompoundTag payload) {
+        if (payload.getString("action").startsWith("AUTO_")) {
+            if (deskGame instanceof TimedDeskPanel timed) timed.receiveAuto(payload);
+            return true;
+        }
         if (deskGame instanceof DraftingDeskPanel draft && payload.contains("draft")) {
             draft.receive(payload);
             return true;

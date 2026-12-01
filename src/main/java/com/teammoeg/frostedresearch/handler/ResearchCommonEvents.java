@@ -172,30 +172,4 @@ public class ResearchCommonEvents {
 	public static void addReloadListenersLowest(AddReloadListenerEvent event) {
 		event.addListener(new ServerReloadListener(event.getServerResources().getRecipeManager()));
 	}
-   /* @SubscribeEvent
-    public static void checkSleep(SleepingTimeCheckEvent event) {
-        if (event.getEntity().getSleepTimer() >= 100 && !event.getEntity().getCommandSenderWorld().isClientSide) {
-            EnergyCore.applySleep((ServerPlayer) event.getEntity());
-        }
-    }*/
-
-    /*@SubscribeEvent
-    public static void tickEnergy(TickEvent.PlayerTickEvent event) {
-        if (event.side == LogicalSide.SERVER && event.phase == TickEvent.Phase.START
-                && event.player instanceof ServerPlayer) {
-            ServerPlayer player = (ServerPlayer) event.player;
-            if (!player.isSpectator() && !player.isCreative() && player.tickCount % 20 == 0)
-                EnergyCore.dT(player);
-        }
-    }*/
-
-    /*@SubscribeEvent
-    public static void respawn(PlayerEvent.PlayerRespawnEvent event) {
-        if (event.getEntity() instanceof ServerPlayer && !(event.getEntity() instanceof FakePlayer)) {
-            EnergyCore.getCapability(event.getEntity()).ifPresent(t -> {
-                t.onrespawn();
-                t.sendUpdate((ServerPlayer) event.getEntity());
-            });
-        }
-    }*/
 }

@@ -21,10 +21,8 @@ package com.teammoeg.frostedheart.content.steamenergy.sauna;
 
 
 import com.google.common.collect.ImmutableList;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
@@ -40,17 +38,4 @@ public class SaunaEffect extends MobEffect {
         return ImmutableList.of();
     }
 
-    @Override
-    public boolean isDurationEffectTick(int duration, int amplifier) {
-        return duration % 100 == 0;
-    }
-
-    @Override
-    public void applyEffectTick(LivingEntity entity, int amplifier) {
-        if (entity instanceof ServerPlayer) {
-            ServerPlayer player = (ServerPlayer) entity;
-            
-            //EnergyCore.addEnergy(player, 9);
-        }
-    }
 }

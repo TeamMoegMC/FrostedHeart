@@ -69,7 +69,7 @@
         </div>
         <div class="grid actions" role="group" aria-label="动作">
           <button id="undo">撤销</button><button id="redo">重做</button><button id="guides" aria-pressed="true">辅助线</button>
-          <button id="hint">提示</button><button id="check">校验</button><button id="auto">代绘</button>
+          <button id="hint">提示</button><button id="check">校验</button><button id="auto" title="游戏内一键完成消耗 25,000 精力">一键完成</button>
         </div>
         <p id="status" role="status"></p>
         <div class="restart"><button id="restart">重新试画</button></div>
@@ -281,7 +281,7 @@ function readSheet(data) {
   return {...data, targets, datums: readPoints(data.datums ?? []),
     hints: hints.map(h => ({text: h.text, points: readPoints(h.points ?? [])})),
     axes: [line([-e, 0], [e, 0]), line([0, -e], [0, e])],
-    seconds: 2 + targets.reduce((sum, c) => sum + (curved(c) && c.sweep < 360 ? 2 : 1), 0)};
+    seconds: 30};
 }
 
 // DraftingSheet.encode rounds every coordinate to six decimal places before server validation.
@@ -539,7 +539,7 @@ function refresh() {
   $("guides").setAttribute("aria-pressed", String(guideVisible));
   $("hint").setAttribute("aria-pressed", String(hint >= 0));
   $("check").setAttribute("aria-pressed", String(checked));
-  $("auto").textContent = deadline === null ? "代绘 " + sheet.seconds + "s" : "取消 " + Math.ceil((deadline - now) / 1000) + "s";
+  $("auto").textContent = deadline === null ? "一键完成 " + sheet.seconds + "s" : "取消 " + Math.ceil((deadline - now) / 1000) + "s";
   const message = done ? "图纸通过。" :
     feedback || (checked && gaps.length ? "红色标出尚未覆盖的轮廓。" :
       tool === "circle" && anchor ? "点圆周上的一点落笔，或右键取消。" :

@@ -214,5 +214,6 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("infrared_continue_c2s", FHContinueInfraredViewPacket.class);
         registerMessage("stratadrill_work", StrataDrillWorkPacket.class);
         registerMessage("stratadrill_cutters", StrataDrillMaterials.Sync.class);
+        registerMessage("player_energy", com.teammoeg.frostedheart.content.health.energy.PlayerEnergySyncPacket.class);
     }
 }

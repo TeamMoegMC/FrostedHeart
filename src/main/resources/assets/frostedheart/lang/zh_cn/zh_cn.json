@@ -1,4 +1,5 @@
 {
+  "gui.frostedheart.energy.status": "精力 %s · 想法概率 ×%s",
   "attribute.frostedheart.heatproof": "热防护效率",
   "attribute.frostedheart.insulation": "保温系数",
   "attribute.frostedheart.windproof": "流体阻隔率",

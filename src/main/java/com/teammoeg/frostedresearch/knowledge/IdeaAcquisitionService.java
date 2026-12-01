@@ -1,5 +1,6 @@
 package com.teammoeg.frostedresearch.knowledge;
 
+import com.teammoeg.frostedheart.content.health.energy.PlayerEnergy;
 import com.teammoeg.frostedresearch.FRConfig;
 import com.teammoeg.frostedresearch.knowledge.definition.*;
 import com.teammoeg.frostedresearch.knowledge.event.KnowledgeBehaviorEvent;
@@ -35,9 +36,15 @@ public final class IdeaAcquisitionService {
             .filter(bonus -> service.matchKnowledge(bonus.condition()).isPresent())
             .mapToDouble(IdeaAcquisition.WeightedBonus::bonus)
             .sum();
-        return Math.min(1, acquisition.chance().orElse(FRConfig.SERVER.knowledgeBehaviorChance.get())
+        // Explicitly guaranteed acquisitions include one-shot research entrances.
+        if (acquisition.chance().orElse(0.0) == 1.0) return 1.0;
+        var server = com.teammoeg.chorda.util.CDistHelper.getServer();
+        int points = service.actor().map(id -> server == null ? null : server.getPlayerList().getPlayer(id))
+                .map(PlayerEnergy::available).orElse(PlayerEnergy.NEUTRAL);
+        double baseChance = acquisition.chance().orElse(FRConfig.SERVER.knowledgeBehaviorChance.get())
             + optionalCount(service, idea) * acquisition.optionalBonus().orElse(FRConfig.SERVER.knowledgeBehaviorOptionalBonus.get())
-            + weighted);
+            + weighted;
+        return Math.min(1, Math.min(1, baseChance) * points / PlayerEnergy.NEUTRAL);
     }
     /** Public server API for mods/KubeJS: one custom event ID and an optional immutable typed subject. */
     public static void emit(ServerPlayer player, ResourceLocation event, Optional<KnowledgeElement> subject) {

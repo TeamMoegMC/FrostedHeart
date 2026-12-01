@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.bootstrap.common;
 
+import com.teammoeg.frostedheart.content.health.energy.PlayerEnergy;
 import com.teammoeg.chorda.capability.types.nbt.NBTCapabilityType;
 import com.teammoeg.chorda.capability.types.nonpresistent.TransientCapability;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClimate;
@@ -46,7 +47,7 @@ public class FHCapabilities {
 	public static final NBTCapabilityType<WorldClimate> CLIMATE_DATA=register(WorldClimate.class);
 	public static final NBTCapabilityType<DeathInventoryData> DEATH_INV=register(DeathInventoryData.class);
 	public static final NBTCapabilityType<PlayerTemperatureData> PLAYER_TEMP=register(PlayerTemperatureData.class);
-	//public static final NBTCapabilityType<EnergyCore> ENERGY=register(EnergyCore.class);
+	public static final NBTCapabilityType<PlayerEnergy> PLAYER_ENERGY = register(PlayerEnergy.class);
 	public static final NBTCapabilityType<ScenarioConductor> SCENARIO=register(ScenarioConductor.class);
 	public static final NBTCapabilityType<PlayerTradeData> TRADE_PLAYER=register(PlayerTradeData.class);
 	

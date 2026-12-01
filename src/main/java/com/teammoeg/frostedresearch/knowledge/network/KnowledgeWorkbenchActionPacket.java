@@ -59,7 +59,7 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
         START_FOLDLINE, EDIT_FOLDLINE, STAMP_FOLDLINE, REROLL_FOLDLINE,
         START_NESTING, EDIT_NESTING, STAMP_NESTING, REROLL_NESTING,
         OPEN_DRAFT, EDIT_DRAFT, CHECK_DRAFT, TIMER_DRAFT,
-        CREATIVE_START_RESEARCH, CREATIVE_COMPLETE_RESEARCH
+        CREATIVE_START_RESEARCH, CREATIVE_COMPLETE_RESEARCH, AUTO_START, AUTO_CANCEL, AUTO_FINISH
     }
 
     public static final int REQUIREMENT_LIMIT = 64;
@@ -207,7 +207,9 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
                 }
                 case START_NESTING, EDIT_NESTING, STAMP_NESTING, REROLL_NESTING ->
                         response.put("nesting", desk.nestingAction(player, run(), requirement, action, title, remarks));
-                case OPEN_DRAFT, EDIT_DRAFT, CHECK_DRAFT, TIMER_DRAFT ->
+                case AUTO_START, AUTO_CANCEL, AUTO_FINISH ->
+                    ((DrawDeskContainer) player.containerMenu).autoComplete(player, service, run(), requirement, action, response);
+                case OPEN_DRAFT, EDIT_DRAFT, CHECK_DRAFT ->
                     response.put("draft", desk.draftAction(service, run(), requirement, action, title, remarks));
                 case ADVANCE_STAGE -> {
                     var result=service.advanceStage(run(),requirement);addResult(results,result,service);

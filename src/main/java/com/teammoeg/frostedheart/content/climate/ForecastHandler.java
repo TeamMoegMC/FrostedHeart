@@ -113,7 +113,7 @@ public class ForecastHandler {
             // today's wanted foods.
             WantedFoodCapability cap = FHCapabilities.WANTED_FOOD.getCapability(serverPlayer).orElse(null);
             long today = serverPlayer.level().getDayTime() / 24000L;
-            if (cap != null && today != cap.getLastGeneratedDay() && FHConfig.SERVER.MISC.enableDailyKitchen.get()) {
+            if (cap != null && today != cap.getLastGeneratedDay() && DailyKitchen.builtinEnabled()) {
                 DailyKitchen.generateWantedFood(serverPlayer);
                 cap.setLastGeneratedDay((int) today);
             }
