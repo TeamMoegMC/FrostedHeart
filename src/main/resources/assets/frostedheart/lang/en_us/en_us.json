@@ -77,6 +77,8 @@
   "ftbquests.reward.frostedheart.insight": "Insight",
   "ftbquests.reward.frostedheart.temperature_difficulty": "Temperature Difficulty",
   "ftbquests.reward.frostedheart.temperature_difficulty.temperature_difficulty": "Temperature Difficulty",
+  "gamerule.fhScenarioAutoStart": "Auto-start story scenario",
+  "gamerule.fhScenarioAutoStart.description": "Start the story (prologue and later acts) when a player joins. Worlds created in Creative mode have this off.",
   "gui.frostedheart.any_food": "Any food",
   "gui.frostedheart.archive.new_tip": "New Tip",
   "gui.frostedheart.archive.category.tips": "Tips",
