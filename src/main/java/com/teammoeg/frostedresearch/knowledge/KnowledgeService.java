@@ -906,10 +906,9 @@ public final class KnowledgeService {
         run=ResearchStages.update(this,run);
         if(!run.stageState().current().equals(expectedStage) || !ResearchStages.available(run) || ResearchStages.last(run)
             || !run.stageState().visits().get(expectedStage).ready()) return result(Status.REQUIREMENTS_UNMET,null);
-        int next=run.stageState().order().indexOf(expectedStage)+1;
-        var definition=KnowledgeDefinitions.current().projects().get(run.project()).stage(run.stageState().order().get(next)).orElse(null);
-        if(definition==null) return result(Status.DEFINITION_UNAVAILABLE,null);
-        run=run.withStages(ResearchStages.enter(this,run,definition));
+        var next=ResearchStages.next(this,run);
+        if(next.isEmpty()) return result(Status.DEFINITION_UNAVAILABLE,null);
+        run=run.withStages(next.get());
         state.recordResearch(ResearchStages.update(this,run));notifyChanged();return result(Status.SUCCESS,null);
     }
 

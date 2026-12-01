@@ -84,7 +84,10 @@ public final class TechnologyAccessResolver {
         ResearchResultCatalog.Snapshot catalog = ResearchResultCatalog.current();
         Set<ResourceLocation> managedRecipes = new LinkedHashSet<>(catalog.managedRecipes());
         managedRecipes.addAll(TemporaryResearchRecipes.managed());
-        KnowledgeDefinitions.current().projects().values().forEach(p -> p.orderedStages().forEach(stage -> managedRecipes.addAll(stage.completionRecipes())));
+        KnowledgeDefinitions.current().projects().values().forEach(project -> project.orderedStages().forEach(stage -> {
+            managedRecipes.addAll(stage.completionRecipes());
+            stage.variants().forEach(variant -> variant.completionRecipes().ifPresent(managedRecipes::addAll));
+        }));
         knowledge.research().values().forEach(run -> run.stageState().visits().values().forEach(v -> managedRecipes.addAll(v.temporaryRecipes())));
         Set<ResourceLocation> managedMultiblocks = new LinkedHashSet<>(catalog.managedMultiblocks());
         Set<ResourceLocation> managedBlocks = new LinkedHashSet<>(catalog.managedBlocks());
@@ -116,7 +119,8 @@ public final class TechnologyAccessResolver {
             if(project==null) continue;
             run.stageState().visits().forEach((stageId,visit) -> project.stage(stageId).ifPresent(stage -> {
                 if(!visit.ready() || !ResearchStages.availableVisit(run,stageId)) return;
-                for(var recipe:visit.temporaryRecipes()) if(stage.completionRecipes().contains(recipe) && server!=null && server.getRecipeManager().byKey(recipe).isPresent())
+                var declaredRecipes=stage.completionRecipesFor(visit.variant());
+                for(var recipe:visit.temporaryRecipes()) if(declaredRecipes.contains(recipe) && server!=null && server.getRecipeManager().byKey(recipe).isPresent())
                     add(recipeSources,recipe,new AccessSource.TemporaryResearchSource(run.project(),run.id(),stageId));
             }));
         }

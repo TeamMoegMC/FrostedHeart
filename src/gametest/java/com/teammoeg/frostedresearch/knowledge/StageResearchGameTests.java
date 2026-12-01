@@ -45,7 +45,9 @@ public final class StageResearchGameTests {
     }
     static void install(ProjectDefinition project) {
         var snapshot=new KnowledgeDefinitions.Snapshot(0,Map.of(id("idea"),new IdeaDefinition("Idea","",List.of(),List.of(id("project")),true),
-            id("reference"),new IdeaDefinition("Reference","",List.of(),List.of(),true)),Map.of(id("result"),new ResultDefinition(new ResearchResult.Finding(id("result"),List.of()),"Result","",List.of(),true)),
+            id("reference"),new IdeaDefinition("Reference","",List.of(),List.of(),true)),Map.of(
+                id("result"),new ResultDefinition(new ResearchResult.Finding(id("result"),List.of()),"Result","",List.of(),true),
+                id("theory"),new ResultDefinition(new ResearchResult.Theory(id("theory")),"Theory","",List.of(),true)),
             Map.of(),Map.of(),Map.of(id("project"),project),List.of());
         if(!KnowledgeDefinitions.validate(snapshot).isEmpty()) throw new IllegalStateException(KnowledgeDefinitions.validate(snapshot).toString());
         KnowledgeDefinitions.install(snapshot);
@@ -53,6 +55,68 @@ public final class StageResearchGameTests {
     static KnowledgeService service() {
         var s=new KnowledgeService(UUID.randomUUID(),new KnowledgeState(),1,() -> {});
         s.learn(KnowledgeElement.idea(id("idea")),SOURCE,KnowledgeService.Grant.NORMAL);return s;
+    }
+
+    @GameTest(batch="m4_stages",template="empty",timeoutTicks=60)
+    public static void savedAssemblyChoiceDeterminesRecipeAndSkips(GameTestHelper helper) {
+        var previous=KnowledgeDefinitions.current();
+        try {
+            var project=ProjectDefinition.CODEC.parse(JsonOps.INSTANCE,JsonParser.parseString("""
+                {"title":"Prototype","results":["stage_test:result"],"stages":[
+                  {"id":"assembly","tasks":[{"requirement":{"id":"assemble","type":"calculation","level":1}}],
+                   "completion_recipes":["minecraft:crafting_table"],"variants":[
+                     {"id":"theory","when":{"knowledge_all":[{"kind":"result","definition":"stage_test:theory"}]},
+                      "completion_recipes":["minecraft:stick"]},{"id":"default"}]},
+                  {"id":"trial","completion_recipes":["minecraft:furnace"],"variants":[
+                     {"id":"skip","when":{"variants_all":{"assembly":"theory"}},"skip_stage":true},{"id":"default"}]},
+                  {"id":"repair","variants":[
+                     {"id":"skip","when":{"variants_all":{"assembly":"theory"}},"skip_stage":true},{"id":"default"}]},
+                  {"id":"confirmation","tasks":[{"requirement":{"id":"confirm","type":"calculation","level":1}}]}
+                ]}
+                """)).getOrThrow(false,message -> {});
+            install(project);
+
+            var normal=service();
+            var normalRun=normal.startResearch(id("project")).orElseThrow();
+            normal.learn(KnowledgeElement.result(id("theory")),SOURCE,KnowledgeService.Grant.NORMAL);
+            normal.recordCalculation(normalRun,"assemble",1);
+            var normalAssembly=normal.state().research().get(normalRun).stageState().visits().get("assembly");
+            helper.assertTrue(normalAssembly.temporaryRecipes().equals(List.of(new ResourceLocation("minecraft:crafting_table"))),
+                    "learning after entry keeps the original assembly recipe");
+            normal.advanceStage(normalRun,"assembly");
+            helper.assertTrue(normal.state().research().get(normalRun).stageState().current().equals("trial"),
+                    "the original recipe and trial stay on the same route");
+
+            var knowledge=new com.teammoeg.frostedresearch.data.TeamKnowledgeData();
+            var legacy=new com.teammoeg.frostedresearch.data.TeamResearchData();
+            var theoryUser=new KnowledgeService(UUID.randomUUID(),knowledge,1,() -> {});
+            var directRecipe=new ResourceLocation("minecraft:stick");
+            helper.assertTrue(!TechnologyAccessResolver.project(knowledge,legacy).recipe(directRecipe).allowed(),
+                    "a variant recipe is managed before any visit");
+            theoryUser.learn(KnowledgeElement.idea(id("idea")),SOURCE,KnowledgeService.Grant.NORMAL);
+            theoryUser.learn(KnowledgeElement.result(id("theory")),SOURCE,KnowledgeService.Grant.NORMAL);
+            var theoryRun=theoryUser.startResearch(id("project")).orElseThrow();
+            theoryUser.forget(KnowledgeKey.result(id("theory")));
+            helper.assertTrue(!TechnologyAccessResolver.project(knowledge,legacy).recipe(directRecipe).allowed(),
+                    "a variant recipe requires assembly to be completed");
+            theoryUser.recordCalculation(theoryRun,"assemble",1);
+            var access=TechnologyAccessResolver.project(knowledge,legacy);
+            helper.assertTrue(access.recipe(directRecipe).allowed()
+                    && !access.recipe(new ResourceLocation("minecraft:crafting_table")).allowed(),
+                    "the assembly variant grants its replacement recipe");
+            helper.assertTrue(theoryUser.advanceStage(theoryRun,"assembly").succeeded(),"theory advances from assembly");
+            var stages=knowledge.research().get(theoryRun).stageState();
+            helper.assertTrue(stages.current().equals("confirmation") && stages.visits().keySet().equals(Set.of("assembly","confirmation")),
+                    "one advance skips trial and repair without recording either visit");
+            var finalAccess=TechnologyAccessResolver.project(knowledge,legacy);
+            helper.assertTrue(finalAccess.recipe(directRecipe).allowed(),"the direct recipe stays available during confirmation");
+            helper.assertTrue(!finalAccess.recipe(new ResourceLocation("minecraft:furnace")).allowed(),"a skipped stage grants no recipe");
+            theoryUser.recordCalculation(theoryRun,"confirm",1);
+            helper.assertTrue(theoryUser.finishResearch(theoryRun).get(0).succeeded(),"confirmation completes normally");
+            helper.assertTrue(!TechnologyAccessResolver.project(knowledge,legacy).recipe(directRecipe).allowed(),
+                    "finishing withdraws the temporary variant recipe");
+            helper.succeed();
+        } finally { KnowledgeDefinitions.install(previous); }
     }
     @GameTest(batch="m4_stages",template="empty",timeoutTicks=60)
     public static void stageChoicesFreezeOnlyOnEntryAndAdvanceIsExplicit(GameTestHelper h) {

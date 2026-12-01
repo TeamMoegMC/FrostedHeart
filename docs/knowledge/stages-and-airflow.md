@@ -15,9 +15,10 @@ Task 包装 requirement/optional/method；任务 ID 在项目内唯一，旧 cal
 绘图台 `minigame` 任务由 `game` 选择盘面。`frostedresearch:airflow` 用于风道，`frostedresearch:foldline` 用于[折线图纸校核](authoring-guide.md#折线图纸校核)。`frostedresearch:nesting_pack` 和 `frostedresearch:nesting_fill` 分别用于[布置零件和拼合衬板](authoring-guide.md#方块排样)。每项小游戏通关一次即可完成对应任务。observation 的 observation 包含 condition、可选 experiment、team_current_run。
 专用试验关联不增加知识记录或 M3 样品字段。
 
-变体按顺序选首个满足项；when.knowledge_all 查询有效入档知识，tasks_all 仅引用先前阶段可选任务的已成功事实。
-最后无 when 的项是默认路径。omit_tasks 只能省当前阶段任务，method 可替换说明；结果仍属于整个项目。
+变体按顺序选首个满足项。`when.knowledge_all` 查询有效入档知识，`tasks_all` 查询先前阶段可选任务的完成情况，`variants_all` 查询先前阶段保存的变体 ID。
+最后无 `when` 的项是默认路径。`omit_tasks` 可省当前阶段任务，`method` 可替换说明，变体的 `completion_recipes` 可替换就绪时发放的临时配方。成果仍属于整个项目。
 进入时保存 variant 和任务集合，中途补知识不重选；已就绪但尚未推进时仍可做可选任务。
+中间阶段可用 `skip_stage: true`。推进时按已保存的阶段顺序找下一个匹配阶段，被跳过的阶段不产生访问记录、任务完成记录或临时配方授权。首阶段与末阶段照常进入。见 [风力利用](wind-utilize.md)。
 
 每次任务提交统一经过当前阶段定位，更新 ready 与首次 completion_recipes，然后同步。
 ready 不自动前进；advanceStage(run,expectedStage) 只从当前就绪阶段前进一次。重复旧包或旧设备回调不能跳阶段。

@@ -123,7 +123,10 @@ public final class KnowledgeDefinitions {
             Set<String> requirements = new HashSet<>();
             if(!p.stages().isEmpty() && !p.requirements().isEmpty()) errors.add(id+": stages and top-level requirements cannot coexist");
             Set<String> stageIds=new HashSet<>(), previousOptional=new HashSet<>();
-            for(var stage:p.orderedStages()) {
+            Map<String,Set<String>> previousVariants=new HashMap<>();
+            var stages=p.orderedStages();
+            for(int stageIndex=0;stageIndex<stages.size();stageIndex++) {
+                var stage=stages.get(stageIndex);
                 if(stage.id().isBlank() || !stageIds.add(stage.id())) errors.add(id+": duplicate/blank stage id "+stage.id());
                 Set<String> taskIds=new HashSet<>();stage.tasks().forEach(t -> taskIds.add(t.requirement().id()));
                 Set<String> variants=new HashSet<>();
@@ -131,9 +134,15 @@ public final class KnowledgeDefinitions {
                     var variant=stage.variants().get(n);
                     if(variant.id().isBlank() || !variants.add(variant.id())) errors.add(id+": duplicate/blank variant");
                     if(!taskIds.containsAll(variant.omitTasks())) errors.add(id+": variant omits unknown task");
+                    if(variant.skipStage() && (stageIndex==0 || stageIndex==stages.size()-1))
+                        errors.add(id+": skip_stage is only supported between the first and final stages");
                     if(variant.when().isEmpty() && n!=stage.variants().size()-1) errors.add(id+": default variant must be last");
                     variant.when().ifPresent(when -> {
                         if(!previousOptional.containsAll(when.tasksAll())) errors.add(id+": tasks_all must refer to prior optional tasks");
+                        when.variantsAll().forEach((previous,choice) -> {
+                            if(!previousVariants.getOrDefault(previous,Set.of()).contains(choice))
+                                errors.add(id+": variants_all must refer to a prior stage variant: "+previous+"/"+choice);
+                        });
                         when.knowledgeAll().forEach(c -> {
                             c.validate(errors);
                             c.definition().ifPresent(def -> { if(c.kind()==KnowledgeKey.Kind.IDEA ? !s.ideas.containsKey(def) : !resultExists(s,def)) errors.add(id+": variant references missing knowledge "+def); });
@@ -142,6 +151,7 @@ public final class KnowledgeDefinitions {
                 }
                 if(!stage.variants().isEmpty() && stage.variants().get(stage.variants().size()-1).when().isPresent()) errors.add(id+": variants require a final default");
                 stage.tasks().stream().filter(StageDefinition.Task::optional).map(t -> t.requirement().id()).forEach(previousOptional::add);
+                previousVariants.put(stage.id(),variants.isEmpty() ? Set.of("default") : variants);
             }
             for (var requirement : p.allRequirements()) {
                 if (!requirements.add(requirement.id())) errors.add(id + ": duplicate requirement id " + requirement.id());

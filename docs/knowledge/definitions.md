@@ -439,8 +439,8 @@ Construction 的每个 multiblock 必须能由 IE `MultiblockHandler.getByUnique
 项目可写 stages，不能同时写非空顶层 requirements。无 stages 的项目继续按 main 单阶段执行。
 每阶段声明 id/title/objective/method/conclusion、tasks、variants、completion_recipes；任务为
 `{requirement: ProjectRequirement, optional: false, method: ""}`。任务ID在整个项目内唯一。
-变体为 `{id, when?: {knowledge_all: KnowledgeCondition[], tasks_all: string[]}, omit_tasks: string[], method?: string}`；
-最后无when的项是默认路径，按作者顺序首命中，省略的任务必须属于本阶段，tasks_all只能引用先前阶段可选任务。
+变体包含 `id`、可选 `when`、`omit_tasks`、可选 `method`、`skip_stage`（默认 `false`）和可选 `completion_recipes`。变体的配方列表替换阶段默认列表，省略字段时沿用默认列表。
+最后无 `when` 的项是默认路径，按作者顺序首命中。条件可用 `knowledge_all`、`tasks_all` 和 `variants_all`。后两者分别引用先前阶段的可选任务和已保存的阶段变体，`variants_all` 写作阶段 ID 到变体 ID 的映射。省略的任务必须属于本阶段。只有中间阶段可用 `skip_stage`，跳过时无任务和临时配方授权。
 全部阶段的证据、观察谓词及变体参考知识都会登记观察用途，不等进入阶段才允许观察入档。
 
 新增任务：minigame 的 game 固定 frostedresearch:airflow；observation 的 observation 包含 condition、可选experiment、

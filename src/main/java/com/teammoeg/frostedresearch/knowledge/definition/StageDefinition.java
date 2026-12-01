@@ -6,7 +6,7 @@ import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
 import net.minecraft.resources.ResourceLocation;
 import java.util.*;
 
-/** Ordered stage; variants only omit tasks and change the method. */
+/** Ordered stage with variants that can adjust its work, recipe grants, or whether it is visited. */
 public record StageDefinition(String id, String title, String objective, String method, String conclusion,
         List<Task> tasks, List<Variant> variants, List<ResourceLocation> completionRecipes) {
     public static final Codec<StageDefinition> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -27,20 +27,32 @@ public record StageDefinition(String id, String title, String objective, String 
             ProjectRequirement.field(Codec.STRING,"method","").forGetter(Task::method)
         ).apply(i,Task::new));
     }
-    public record When(List<KnowledgeCondition> knowledgeAll,List<String> tasksAll) {
+    /** Conditions evaluated when choosing a variant. Stage variants refer to prior saved visits. */
+    public record When(List<KnowledgeCondition> knowledgeAll,List<String> tasksAll,Map<String,String> variantsAll) {
         public static final Codec<When> CODEC=RecordCodecBuilder.create(i -> i.group(
             ProjectRequirement.field(KnowledgeCondition.CODEC.listOf(),"knowledge_all",List.of()).forGetter(When::knowledgeAll),
-            ProjectRequirement.field(Codec.STRING.listOf(),"tasks_all",List.of()).forGetter(When::tasksAll)
+            ProjectRequirement.field(Codec.STRING.listOf(),"tasks_all",List.of()).forGetter(When::tasksAll),
+            ProjectRequirement.field(Codec.unboundedMap(Codec.STRING,Codec.STRING),"variants_all",Map.of()).forGetter(When::variantsAll)
         ).apply(i,When::new));
-        public When { knowledgeAll=List.copyOf(knowledgeAll);tasksAll=List.copyOf(tasksAll); }
+        public When { knowledgeAll=List.copyOf(knowledgeAll);tasksAll=List.copyOf(tasksAll);variantsAll=Map.copyOf(variantsAll); }
     }
-    public record Variant(String id,Optional<When> when,List<String> omitTasks,Optional<String> method) {
+    /** A conditional stage configuration. An explicit recipe list replaces the stage's default list. */
+    public record Variant(String id,Optional<When> when,List<String> omitTasks,Optional<String> method,
+            boolean skipStage,Optional<List<ResourceLocation>> completionRecipes) {
         public static final Codec<Variant> CODEC=RecordCodecBuilder.create(i -> i.group(
             Codec.STRING.fieldOf("id").forGetter(Variant::id),
             KnowledgeKey.strictOptionalField(When.CODEC,"when").forGetter(Variant::when),
             ProjectRequirement.field(Codec.STRING.listOf(),"omit_tasks",List.of()).forGetter(Variant::omitTasks),
-            KnowledgeKey.strictOptionalField(Codec.STRING,"method").forGetter(Variant::method)
+            KnowledgeKey.strictOptionalField(Codec.STRING,"method").forGetter(Variant::method),
+            ProjectRequirement.field(Codec.BOOL,"skip_stage",false).forGetter(Variant::skipStage),
+            KnowledgeKey.strictOptionalField(ResourceLocation.CODEC.listOf(),"completion_recipes").forGetter(Variant::completionRecipes)
         ).apply(i,Variant::new));
-        public Variant { omitTasks=List.copyOf(omitTasks); }
+        public Variant { omitTasks=List.copyOf(omitTasks);completionRecipes=completionRecipes.map(List::copyOf); }
+    }
+
+    /** Resolves the recipe list for an existing visit without re-evaluating its knowledge conditions. */
+    public List<ResourceLocation> completionRecipesFor(String variantId) {
+        return variants.stream().filter(variant -> variant.id().equals(variantId)).findFirst()
+            .flatMap(Variant::completionRecipes).orElse(completionRecipes);
     }
 }

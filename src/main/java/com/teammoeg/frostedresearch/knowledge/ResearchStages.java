@@ -17,13 +17,37 @@ public final class ResearchStages {
         var state=new StageRunState(stages.stream().map(StageDefinition::id).toList(),stages.get(0).id(),Map.of(),Set.of(),archived);
         return run.withStages(enter(service,run.withStages(state),stages.get(0)));
     }
-    public static StageRunState enter(KnowledgeService service,ResearchHistory run,StageDefinition stage) {
-        StageDefinition.Variant selected=stage.variants().stream().filter(v -> v.when().isEmpty() ||
-            v.when().get().knowledgeAll().stream().allMatch(c -> service.matchKnowledge(c).isPresent()) &&
-            v.when().get().tasksAll().stream().allMatch(run.stageState().completedTasks()::contains)).findFirst().orElse(null);
+    private static StageRunState enter(KnowledgeService service,ResearchHistory run,StageDefinition stage) {
+        return enter(run,stage,selectVariant(service,run,stage));
+    }
+    private static StageDefinition.Variant selectVariant(KnowledgeService service,ResearchHistory run,StageDefinition stage) {
+        return stage.variants().stream().filter(variant -> variant.when().map(when ->
+            when.knowledgeAll().stream().allMatch(c -> service.matchKnowledge(c).isPresent()) &&
+            when.tasksAll().stream().allMatch(run.stageState().completedTasks()::contains) &&
+            when.variantsAll().entrySet().stream().allMatch(entry -> {
+                var visit=run.stageState().visits().get(entry.getKey());
+                return visit!=null && visit.variant().equals(entry.getValue());
+            })).orElse(true)).findFirst().orElse(null);
+    }
+    private static StageRunState enter(ResearchHistory run,StageDefinition stage,StageDefinition.Variant selected) {
         Set<String> omitted=selected==null ? Set.of() : new HashSet<>(selected.omitTasks());
         return run.stageState().enter(stage.id(),new StageRunState.Visit(selected==null ? "default" : selected.id(),
             stage.tasks().stream().map(t -> t.requirement().id()).filter(id -> !omitted.contains(id)).toList(),false,List.of()));
+    }
+    /** Finds the next visit in the saved order, leaving skipped stages without tasks or recipe grants. */
+    public static Optional<StageRunState> next(KnowledgeService service,ResearchHistory run) {
+        var project=KnowledgeDefinitions.current().projects().get(run.project());
+        var state=run.stageState();
+        int next=state.order().indexOf(state.current())+1;
+        for(int i=next;i<state.order().size();i++) {
+            var stage=project.stage(state.order().get(i)).orElse(null);
+            if(stage==null) return Optional.empty();
+            var variant=selectVariant(service,run,stage);
+            // An older run may have a different final stage in its saved order.
+            if(variant==null || !variant.skipStage() || i==state.order().size()-1)
+                return Optional.of(enter(run,stage,variant));
+        }
+        return Optional.empty();
     }
     public static Optional<StageDefinition> current(ResearchHistory run) {
         var project=KnowledgeDefinitions.current().projects().get(run.project());
@@ -52,7 +76,7 @@ public final class ResearchStages {
         for(var task:tasks(run)) if(service.requirementMet(run,task.requirement())) state=state.success(task.requirement().id());
         boolean flat=KnowledgeDefinitions.current().projects().get(run.project()).stages().isEmpty();
         boolean ready=tasks(run).stream().filter(t -> !t.optional()).allMatch(t -> service.requirementMet(run,t.requirement())) && (!flat || !tasks(run).isEmpty());
-        if(!visit.ready() && ready) state=state.enter(state.current(),new StageRunState.Visit(visit.variant(),visit.tasks(),true,stage.completionRecipes()));
+        if(!visit.ready() && ready) state=state.enter(state.current(),new StageRunState.Visit(visit.variant(),visit.tasks(),true,stage.completionRecipesFor(visit.variant())));
         return run.withStages(state);
     }
     public static boolean last(ResearchHistory run) {
