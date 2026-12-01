@@ -1,0 +1,20 @@
+{
+  "type": "frostedheart:station_supply",
+  "station": "columbiat",
+  "price": 20,
+  "stock": 8,
+  "contents": [
+    {
+      "id": "minecraft:bread",
+      "Count": 8
+    },
+    {
+      "id": "minecraft:torch",
+      "Count": 16
+    },
+    {
+      "id": "minecraft:charcoal",
+      "Count": 8
+    }
+  ]
+}

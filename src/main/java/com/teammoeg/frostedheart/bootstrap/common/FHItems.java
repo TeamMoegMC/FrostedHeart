@@ -1429,6 +1429,12 @@ thinner.png
             .model(FHBlockStateGen.existingItemModel())
             .lang("Huge Snow Sack")
             .register();
+    public static final ItemEntry<com.teammoeg.frostedheart.content.space.communications.RadioTelegraphItem> RADIO_TELEGRAPH = REGISTRATE
+            .item("radio_telegraph", com.teammoeg.frostedheart.content.space.communications.RadioTelegraphItem::new)
+            .properties(p -> p.stacksTo(1))
+            .model(FHBlockStateGen.existingItemModel())
+            .lang("Radio Telegraph")
+            .register();
     public static final ItemEntry<TownManagerItem> town_manager = REGISTRATE
             .item("mayors_seal", TownManagerItem::new)
             .tag(ItemTags.TOOLS)

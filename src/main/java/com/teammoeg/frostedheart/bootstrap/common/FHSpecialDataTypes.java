@@ -27,6 +27,12 @@ import com.teammoeg.frostedheart.content.town.TeamTownData;
 import com.teammoeg.frostedheart.content.world.dimensionalseed.DimensionalSeed;
 
 public class FHSpecialDataTypes {
+    public static final SpecialDataType<com.teammoeg.frostedheart.content.space.airdrop.StationAirdropQueue> AIRDROP_QUEUE =
+        new SpecialDataType<>("station_airdrops",holder->new com.teammoeg.frostedheart.content.space.airdrop.StationAirdropQueue(),
+            com.teammoeg.frostedheart.content.space.airdrop.StationAirdropQueue.CODEC);
+    public static final SpecialDataType<com.teammoeg.frostedheart.content.space.communications.StationCredits> STATION_CREDITS =
+        new SpecialDataType<>("station_credits", holder -> new com.teammoeg.frostedheart.content.space.communications.StationCredits(),
+            com.teammoeg.frostedheart.content.space.communications.StationCredits.CODEC);
 
 
 	public static final SpecialDataType<GeneratorData> GENERATOR_DATA=new SpecialDataType<>("generator",GeneratorData::new,GeneratorData.CODEC);

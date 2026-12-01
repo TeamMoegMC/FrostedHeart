@@ -109,3 +109,11 @@ the same position; increase `layerDepth` or `sectionArcLength` in that case.
 ```text
 ./gradlew test --tests "com.teammoeg.frostedheart.content.space.station.*"
 ```
+
+## 通讯终端
+
+独立通讯平板见 [无线电通讯平板](radio-communications.md)，与空间站经营模拟分离。
+
+补给礼包 recipe 与购买机制见 [空间站补给](supplies.md)。
+
+投放队列、领地筛选与空投实体见 [补给空投](airdrops.md)。
