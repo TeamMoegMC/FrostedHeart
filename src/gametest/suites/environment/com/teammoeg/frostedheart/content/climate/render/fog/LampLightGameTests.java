@@ -877,6 +877,10 @@ public final class LampLightGameTests {
         Map<String, Double> look = parseShaderConstants(helper, "snow_flake_look.fsh");
         Double splatReach = look.get("SNOW_SPLAT_SHARE_REACH");
         helper.assertTrue(splatReach != null, "snow_flake_look.fsh is missing const SNOW_SPLAT_SHARE_REACH");
+        Map<String, Double> lookComp = parseShaderConstants(helper, "snow_flake_look.comp");
+        Double compSplatReach = lookComp.get("SNOW_SPLAT_SHARE_REACH");
+        helper.assertTrue(compSplatReach != null && Math.abs(compSplatReach - splatReach) < 1.0e-6,
+                "snow_flake_look.comp SNOW_SPLAT_SHARE_REACH must match snow_flake_look.fsh");
         // The farthest a near flake's center or a splat's lamp sample gets from the eye along any axis:
         double reach = SkySetting.SNOW_NEAR_RADIUS.maximum() + (SkySetting.SNOW_FLUTTER.maximum()
                 + SkySetting.SNOW_CAVITY_SWIRL.maximum()) * SnowFlakes.LARGEST_FLUTTER_RADIUS_SHARE + splatReach;
@@ -888,7 +892,7 @@ public final class LampLightGameTests {
         helper.assertTrue(reach < acrossBandStart && reach < upBandStart, "near snow reaches " + reach + " blocks "
                 + "from the eye, past where cascade " + last + " starts to blend into the next, " + acrossBandStart
                 + " blocks across and " + upBandStart + " up");
-        for (String consumer : new String[] {"snow_flake_look.fsh", "snow_far_generate.comp",
+        for (String consumer : new String[] {"snow_flake_look.fsh", "snow_flake_look.comp", "snow_far_generate.comp",
                 "snow_far_generate.glsl"}) {
             String text = shaderText(helper, consumer);
             helper.assertTrue(text.contains("froxelExcessAndLampAtDistance("), consumer + " does not add the lamp "

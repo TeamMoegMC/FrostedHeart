@@ -28,6 +28,14 @@ import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 /**
  * Checks the Java twin of the snowflakes: the periodic box, the count drawn from the fog's extinction, the fades, the
  * spreads of each flake's own values, and the drift cap.
@@ -37,6 +45,8 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 public final class SnowFlakesGameTests {
     private static final double TOLERANCE = 1.0e-9;
     private static final double BOX_SIDE = 40.0;
+    private static final Pattern GLSL_CONST_PATTERN = Pattern.compile(
+            "^\\s*const\\s+(?:int|uint|float)\\s+([A-Z0-9_]+)\\s*=\\s*([^;]+);");
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 20)
     public static void flakesWrapIntoTheBoxAndDrawTheirNearestCopy(GameTestHelper helper) {
@@ -1233,6 +1243,258 @@ public final class SnowFlakesGameTests {
                 "Entry above highestSurface must early-out clear immediately");
 
         helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 20)
+    public static void nearComputeConstantsAndPackingAreExact(GameTestHelper helper) {
+        helper.assertTrue(SnowFlakes.SHAPE_COUNT <= 64,
+                "Near compute 6-bit shape index field requires SHAPE_COUNT <= 64, got " + SnowFlakes.SHAPE_COUNT);
+        helper.assertTrue(SnowFlakes.CAPACITY % SnowFlakes.COMPUTE_GROUP_SIZE == 0,
+                "CAPACITY must divide COMPUTE_GROUP_SIZE evenly");
+        helper.assertTrue(SnowFlakes.COMPUTE_DISPATCH_GROUPS == SnowFlakes.CAPACITY / SnowFlakes.COMPUTE_GROUP_SIZE
+                        && SnowFlakes.COMPUTE_DISPATCH_GROUPS <= 65535,
+                "COMPUTE_DISPATCH_GROUPS must equal CAPACITY / COMPUTE_GROUP_SIZE and fit in 65535");
+        helper.assertTrue(SnowFlakes.COMPUTE_DOT_CAPACITY == SnowFlakes.CAPACITY
+                        && SnowFlakes.COMPUTE_SHAPE_CAPACITY == SnowFlakes.CAPACITY
+                        && SnowFlakes.COMPUTE_SPLAT_CAPACITY == SnowFlakes.CAPACITY,
+                "Near dot, shape and splat SSBO capacities must all match CAPACITY");
+        helper.assertTrue(SnowFlakes.COMPUTE_STATE_OFFSET == 0
+                        && SnowFlakes.COMPUTE_SPLAT_OFFSET == SnowFlakes.CAPACITY
+                        && SnowFlakes.COMPUTE_VELOCITY_OFFSET == 2 * SnowFlakes.CAPACITY
+                        && SnowFlakes.COMPUTE_STATE_VEC4S == 3 * SnowFlakes.CAPACITY,
+                "Near SoA state offsets must partition three contiguous CAPACITY vec4 regions");
+        helper.assertTrue(SnowFlakes.COMPUTE_BEHIND_DOT_OFFSET == 0
+                        && SnowFlakes.COMPUTE_BEHIND_SHAPE_OFFSET == SnowFlakes.CAPACITY
+                        && SnowFlakes.COMPUTE_BEHIND_SPLAT_OFFSET == 2 * SnowFlakes.CAPACITY
+                        && SnowFlakes.COMPUTE_BEHIND_INDEX_ENTRIES == 3 * SnowFlakes.CAPACITY,
+                "Near behind-translucent index partitions must each hold CAPACITY entries");
+        helper.assertTrue(SnowFlakes.COMPUTE_CONTROL_INTS * Integer.BYTES >= 128,
+                "Near control buffer must hold 6 draw commands and 6 counters");
+        helper.assertTrue(SnowFlakes.COMPUTE_DOT_DRAW_OFFSET == 0L
+                        && SnowFlakes.COMPUTE_SHAPE_DRAW_OFFSET == 16L
+                        && SnowFlakes.COMPUTE_SPLAT_DRAW_OFFSET == 32L
+                        && SnowFlakes.COMPUTE_BEHIND_DOT_DRAW_OFFSET == 48L
+                        && SnowFlakes.COMPUTE_BEHIND_SHAPE_DRAW_OFFSET == 64L
+                        && SnowFlakes.COMPUTE_BEHIND_SPLAT_DRAW_OFFSET == 80L,
+                "Near indirect command offsets must match std430 NearControlBuffer layout");
+
+        int[] halfPatterns = {0x0000, 0x1234, 0x3C00, 0x7BFF, 0xFFFF};
+        double[] weights = {0.0, SnowFlakes.COMPUTE_MIN_SHAPE_WEIGHT, 0.25, 0.5, 0.75, 1.0};
+        for (int shapeIndex = 0; shapeIndex < SnowFlakes.SHAPE_COUNT; shapeIndex++) {
+            for (int halfBits : halfPatterns) {
+                for (double weight : weights) {
+                    int packed = SnowFlakes.packShapeMeta(halfBits, weight, shapeIndex);
+                    helper.assertTrue(SnowFlakes.unpackShapeLowHalfBits(packed) == halfBits,
+                            "Low half bits corrupted for shape " + shapeIndex);
+                    helper.assertTrue(SnowFlakes.unpackShapeIndex(packed) == shapeIndex,
+                            "shapeIndex mismatch for shape " + shapeIndex);
+                    double unpackedWeight = SnowFlakes.unpackShapeWeight(packed);
+                    helper.assertTrue(Math.abs(unpackedWeight - weight)
+                                    <= 0.5 / SnowFlakes.COMPUTE_SHAPE_WEIGHT_MAX + 1.0e-12,
+                            "shapeWeight quantization error too large: " + unpackedWeight + " vs " + weight);
+                    if (weight >= SnowFlakes.COMPUTE_MIN_SHAPE_WEIGHT) {
+                        helper.assertTrue(unpackedWeight > 0.0,
+                                "Weights at or above COMPUTE_MIN_SHAPE_WEIGHT must quantize positive");
+                    }
+                }
+            }
+        }
+
+        double[] turnUnits = {0.0, 0.125, 0.25, 0.5, 0.75, 0.9999};
+        for (int halfBits : halfPatterns) {
+            for (double turnUnit : turnUnits) {
+                int packed = SnowFlakes.packSplatMipTurn(halfBits, turnUnit);
+                helper.assertTrue(SnowFlakes.unpackSplatMipHalfBits(packed) == halfBits,
+                        "Splat mip half bits corrupted");
+                double expectedRadians = turnUnit * 2.0 * Math.PI;
+                double actualRadians = SnowFlakes.unpackSplatTurnRadians(packed);
+                helper.assertTrue(Math.abs(actualRadians - expectedRadians)
+                                <= (2.0 * Math.PI / SnowFlakes.COMPUTE_TURN_STEPS) + 1.0e-12,
+                        "Splat turn error too large: " + actualRadians + " vs " + expectedRadians);
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 20)
+    public static void nearComputeShaderConstantsAndContractsMatchJava(GameTestHelper helper) {
+        Map<String, Double> updateComp = parseShaderConstants(helper, "snow_flake_update.comp");
+        Map<String, Double> lookComp = parseShaderConstants(helper, "snow_flake_look.comp");
+        Map<String, Double> drawIndirect = parseShaderConstants(helper, "snow_flakes_draw_indirect.glsl");
+        if (updateComp == null || lookComp == null || drawIndirect == null) {
+            return;
+        }
+
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "NEAR_COMPUTE_GROUP_SIZE",
+                SnowFlakes.COMPUTE_GROUP_SIZE, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "NEAR_COMPUTE_DISPATCH_GROUPS",
+                SnowFlakes.COMPUTE_DISPATCH_GROUPS, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "NEAR_STATE_OFFSET",
+                SnowFlakes.COMPUTE_STATE_OFFSET, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "NEAR_SPLAT_OFFSET",
+                SnowFlakes.COMPUTE_SPLAT_OFFSET, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "NEAR_VELOCITY_OFFSET",
+                SnowFlakes.COMPUTE_VELOCITY_OFFSET, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "SNOW_SUBSTEP_BLOCKS",
+                SnowFlakes.SUBSTEP_BLOCKS, 1.0e-6);
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "SNOW_MOST_SUBSTEPS",
+                SnowFlakes.MOST_SUBSTEPS, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "SNOW_HIT_REFINEMENTS",
+                SnowFlakes.HIT_REFINEMENTS, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "SNOW_ENTRY_OCCLUSION_ZONE1_MAX_STEPS",
+                SnowFlakes.ENTRY_OCCLUSION_ZONE1_MAX_STEPS, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "SNOW_ENTRY_OCCLUSION_ZONE2_MAX_STEPS",
+                SnowFlakes.ENTRY_OCCLUSION_ZONE2_MAX_STEPS, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "SNOW_ENTRY_OCCLUSION_ZONE2_STEP",
+                SnowFlakes.ENTRY_OCCLUSION_ZONE2_STEP, 1.0e-6);
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "SNOW_ENTRY_OCCLUSION_VERTICAL_RATIO",
+                SnowFlakes.ENTRY_OCCLUSION_VERTICAL_RATIO, 1.0e-6);
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "SNOW_FIELD_SHELTERED",
+                SnowField.SHELTERED, 0.0);
+        checkShaderConstant(helper, "snow_flake_update.comp", updateComp, "SNOW_FIELD_UNREAD",
+                SnowField.UNREAD, 0.0);
+
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_COMPUTE_GROUP_SIZE",
+                SnowFlakes.COMPUTE_GROUP_SIZE, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_STATE_OFFSET",
+                SnowFlakes.COMPUTE_STATE_OFFSET, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_SPLAT_OFFSET",
+                SnowFlakes.COMPUTE_SPLAT_OFFSET, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_VELOCITY_OFFSET",
+                SnowFlakes.COMPUTE_VELOCITY_OFFSET, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_DOT_CAPACITY",
+                SnowFlakes.COMPUTE_DOT_CAPACITY, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_SHAPE_CAPACITY",
+                SnowFlakes.COMPUTE_SHAPE_CAPACITY, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_SPLAT_CAPACITY",
+                SnowFlakes.COMPUTE_SPLAT_CAPACITY, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_BEHIND_DOT_OFFSET",
+                SnowFlakes.COMPUTE_BEHIND_DOT_OFFSET, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_BEHIND_SHAPE_OFFSET",
+                SnowFlakes.COMPUTE_BEHIND_SHAPE_OFFSET, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_BEHIND_SPLAT_OFFSET",
+                SnowFlakes.COMPUTE_BEHIND_SPLAT_OFFSET, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_QUAD_VERTICES",
+                SnowFlakes.COMPUTE_QUAD_VERTICES, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_SHAPE_WEIGHT_MAX",
+                SnowFlakes.COMPUTE_SHAPE_WEIGHT_MAX, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_SHAPE_WEIGHT_SHIFT",
+                SnowFlakes.COMPUTE_SHAPE_WEIGHT_SHIFT, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_SHAPE_INDEX_SHIFT",
+                SnowFlakes.COMPUTE_SHAPE_INDEX_SHIFT, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_SHAPE_INDEX_MASK",
+                SnowFlakes.COMPUTE_SHAPE_INDEX_MASK, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_MIN_SHAPE_WEIGHT",
+                SnowFlakes.COMPUTE_MIN_SHAPE_WEIGHT, 1.0e-7);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_TURN_STEPS",
+                SnowFlakes.COMPUTE_TURN_STEPS, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_TURN_MASK",
+                SnowFlakes.COMPUTE_TURN_MASK, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "NEAR_TURN_SHIFT",
+                SnowFlakes.COMPUTE_TURN_SHIFT, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "SNOW_SHAPE_SIZE",
+                SnowFlakes.SHAPE_SIZE, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "SNOW_SHAPE_REACH",
+                SnowFlakes.SHAPE_REACH, 1.0e-6);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "SNOW_LONGEST_SHAPE_STREAK",
+                SnowFlakes.LONGEST_SHAPE_STREAK, 1.0e-6);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "SNOW_DEPTH_TILE_SHIFT",
+                SnowFarField.DEPTH_TILE_SHIFT, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "SNOW_DEPTH_TILE_MAX_COUNT",
+                SnowFarField.DEPTH_TILE_MAX_COUNT, 0.0);
+        checkShaderConstant(helper, "snow_flake_look.comp", lookComp, "SNOW_DEPTH_CULL_MARGIN",
+                SnowFarField.DEPTH_CULL_MARGIN, 1.0e-9);
+
+        checkShaderConstant(helper, "snow_flakes_draw_indirect.glsl", drawIndirect, "NEAR_QUAD_VERTICES",
+                SnowFlakes.COMPUTE_QUAD_VERTICES, 0.0);
+        checkShaderConstant(helper, "snow_flakes_draw_indirect.glsl", drawIndirect, "NEAR_BEHIND_DOT_OFFSET",
+                SnowFlakes.COMPUTE_BEHIND_DOT_OFFSET, 0.0);
+        checkShaderConstant(helper, "snow_flakes_draw_indirect.glsl", drawIndirect, "NEAR_BEHIND_SHAPE_OFFSET",
+                SnowFlakes.COMPUTE_BEHIND_SHAPE_OFFSET, 0.0);
+        checkShaderConstant(helper, "snow_flakes_draw_indirect.glsl", drawIndirect, "NEAR_BEHIND_SPLAT_OFFSET",
+                SnowFlakes.COMPUTE_BEHIND_SPLAT_OFFSET, 0.0);
+        checkShaderConstant(helper, "snow_flakes_draw_indirect.glsl", drawIndirect, "NEAR_SHAPE_WEIGHT_MAX",
+                SnowFlakes.COMPUTE_SHAPE_WEIGHT_MAX, 0.0);
+        checkShaderConstant(helper, "snow_flakes_draw_indirect.glsl", drawIndirect, "NEAR_SHAPE_WEIGHT_SHIFT",
+                SnowFlakes.COMPUTE_SHAPE_WEIGHT_SHIFT, 0.0);
+        checkShaderConstant(helper, "snow_flakes_draw_indirect.glsl", drawIndirect, "NEAR_SHAPE_INDEX_SHIFT",
+                SnowFlakes.COMPUTE_SHAPE_INDEX_SHIFT, 0.0);
+        checkShaderConstant(helper, "snow_flakes_draw_indirect.glsl", drawIndirect, "NEAR_SHAPE_INDEX_MASK",
+                SnowFlakes.COMPUTE_SHAPE_INDEX_MASK, 0.0);
+        checkShaderConstant(helper, "snow_flakes_draw_indirect.glsl", drawIndirect, "NEAR_TURN_STEPS",
+                SnowFlakes.COMPUTE_TURN_STEPS, 0.0);
+        checkShaderConstant(helper, "snow_flakes_draw_indirect.glsl", drawIndirect, "NEAR_TURN_MASK",
+                SnowFlakes.COMPUTE_TURN_MASK, 0.0);
+        checkShaderConstant(helper, "snow_flakes_draw_indirect.glsl", drawIndirect, "NEAR_TURN_SHIFT",
+                SnowFlakes.COMPUTE_TURN_SHIFT, 0.0);
+
+        String updateSource = readShaderSource(helper, "snow_flake_update.comp");
+        String lookSource = readShaderSource(helper, "snow_flake_look.comp");
+        String drawSource = readShaderSource(helper, "snow_flakes_draw_indirect.glsl");
+        if (updateSource == null || lookSource == null || drawSource == null) {
+            return;
+        }
+        String expectedLayout = "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;";
+        helper.assertTrue(updateSource.contains(expectedLayout),
+                "snow_flake_update.comp must use a 64-thread workgroup");
+        helper.assertTrue(lookSource.contains(expectedLayout),
+                "snow_flake_look.comp must use a 64-thread workgroup");
+        helper.assertTrue(updateSource.contains("snowField") && updateSource.contains("snowEntryOccluded"),
+                "snow_flake_update.comp must perform 3-zone snowField entry occlusion");
+        helper.assertTrue(!drawSource.contains("GEOMETRY_SHADER"),
+                "snow_flakes_draw_indirect.glsl must not use a geometry shader");
+        helper.assertTrue(!drawSource.contains("depthTiles"),
+                "snow_flakes_draw_indirect.glsl should not sample depthTiles after compute look culling");
+
+        helper.succeed();
+    }
+
+    private static String readShaderSource(GameTestHelper helper, String shaderFile) {
+        String resourcePath = "/assets/frostedheart/shaders/" + shaderFile;
+        try (InputStream stream = SnowFlakes.class.getResourceAsStream(resourcePath)) {
+            if (stream == null) {
+                helper.fail("Shader resource " + resourcePath + " was not found on the classpath");
+                return null;
+            }
+            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException exception) {
+            helper.fail("Failed to read shader resource " + resourcePath + ": " + exception.getMessage());
+            return null;
+        }
+    }
+
+    private static Map<String, Double> parseShaderConstants(GameTestHelper helper, String shaderFile) {
+        String source = readShaderSource(helper, shaderFile);
+        if (source == null) {
+            return null;
+        }
+        Map<String, Double> constants = new HashMap<>();
+        String[] lines = source.split("\\R");
+        for (String line : lines) {
+            Matcher matcher = GLSL_CONST_PATTERN.matcher(line);
+            if (!matcher.find()) {
+                continue;
+            }
+            String name = matcher.group(1);
+            String valueText = matcher.group(2).trim();
+            if (valueText.endsWith("u") || valueText.endsWith("U")) {
+                valueText = valueText.substring(0, valueText.length() - 1);
+            }
+            try {
+                constants.put(name, Double.parseDouble(valueText));
+            } catch (NumberFormatException ignored) {
+                // Skip non-literal expressions.
+            }
+        }
+        return constants;
+    }
+
+    private static void checkShaderConstant(GameTestHelper helper, String fileName, Map<String, Double> constants,
+            String name, double expected, double tolerance) {
+        Double actual = constants.get(name);
+        helper.assertTrue(actual != null, fileName + " is missing const " + name);
+        helper.assertTrue(Math.abs(actual - expected) <= tolerance, fileName + " defines " + name + " = " + actual
+                + " instead of Java value " + expected);
     }
 
     private static double smoothstep(double edge0, double edge1, double x) {

@@ -164,6 +164,7 @@ public final class SnowfallRenderer {
     private static final LongBuffer longQueryBuffer = BufferUtils.createLongBuffer(1);
     private static final ByteBuffer booleanQueryBuffer = BufferUtils.createByteBuffer(1);
     private static final IntBuffer farControlResetBuffer = createFarControlResetBuffer();
+    private static final IntBuffer nearControlResetBuffer = createNearControlResetBuffer();
     private static final Matrix4f viewProjection = new Matrix4f();
     private static final float[] frustumPlaneScales = new float[4];
     private static final int[] previousTextures = new int[UPDATE_2D_TEXTURE_UNITS];
@@ -227,6 +228,8 @@ public final class SnowfallRenderer {
     private static final FarDrawProgram farDrawProgram = new FarDrawProgram();
     private static final FarComputeCullProgram farComputeCullProgram = new FarComputeCullProgram();
     private static final FarComputeGenerateProgram farComputeGenerateProgram = new FarComputeGenerateProgram();
+    private static final NearComputeUpdateProgram nearComputeUpdateProgram = new NearComputeUpdateProgram();
+    private static final NearComputeLookProgram nearComputeLookProgram = new NearComputeLookProgram();
     /**
      * Saves and restores the 3D bindings of all the lamp cascade units that the update programs bind.
      */
@@ -235,6 +238,18 @@ public final class SnowfallRenderer {
     private static final FarIndirectDrawProgram farDrawDotBehindProgram = new FarIndirectDrawProgram(false, true);
     private static final FarIndirectDrawProgram farDrawShapeForegroundProgram = new FarIndirectDrawProgram(true, false);
     private static final FarIndirectDrawProgram farDrawShapeBehindProgram = new FarIndirectDrawProgram(true, true);
+    private static final NearIndirectDrawProgram nearDrawDotForegroundProgram =
+            new NearIndirectDrawProgram(NearIndirectDrawProgram.KIND_DOT, false);
+    private static final NearIndirectDrawProgram nearDrawDotBehindProgram =
+            new NearIndirectDrawProgram(NearIndirectDrawProgram.KIND_DOT, true);
+    private static final NearIndirectDrawProgram nearDrawShapeForegroundProgram =
+            new NearIndirectDrawProgram(NearIndirectDrawProgram.KIND_SHAPE, false);
+    private static final NearIndirectDrawProgram nearDrawShapeBehindProgram =
+            new NearIndirectDrawProgram(NearIndirectDrawProgram.KIND_SHAPE, true);
+    private static final NearIndirectDrawProgram nearDrawSplatForegroundProgram =
+            new NearIndirectDrawProgram(NearIndirectDrawProgram.KIND_SPLAT, false);
+    private static final NearIndirectDrawProgram nearDrawSplatBehindProgram =
+            new NearIndirectDrawProgram(NearIndirectDrawProgram.KIND_SPLAT, true);
     private static final SnowTurbulence.DriftTracker turbulenceDrift = new SnowTurbulence.DriftTracker();
     private static final SnowFarField.DriftTracker farDrift = new SnowFarField.DriftTracker();
     private static final SnowFarField.DriftTracker farVerticalDrift = new SnowFarField.DriftTracker();
@@ -317,11 +332,19 @@ public final class SnowfallRenderer {
     private static int farShapesBuffer;
     private static int farBehindDotIndicesBuffer;
     private static int farBehindShapeIndicesBuffer;
+    private static int nearControlBuffer;
+    private static int nearStateSoaBuffer;
+    private static int nearDotsBuffer;
+    private static int nearShapesBuffer;
+    private static int nearSplatsBuffer;
+    private static int nearBehindIndicesBuffer;
     private static FarComputeMode farComputeMode = FarComputeMode.AUTO;
     private static boolean farComputeChecked;
     private static boolean farComputeSupported;
     private static boolean farComputeFailed;
     private static boolean farLastUsedCompute;
+    private static boolean nearComputeFailed;
+    private static boolean nearLastUsedCompute;
     private static boolean farHasVisible;
     private static int lastFarActiveShells;
     private static double lastFarMaxRange;
@@ -358,6 +381,18 @@ public final class SnowfallRenderer {
         return buffer;
     }
 
+    private static IntBuffer createNearControlResetBuffer() {
+        IntBuffer buffer = BufferUtils.createIntBuffer(SnowFlakes.COMPUTE_CONTROL_INTS);
+        for (int command = 0; command < 6; command++) {
+            buffer.put(0).put(1).put(0).put(0);
+        }
+        for (int counter = 0; counter < 8; counter++) {
+            buffer.put(0);
+        }
+        buffer.flip();
+        return buffer;
+    }
+
     private static boolean isFarComputeSupported() {
         if (!farComputeChecked) {
             farComputeChecked = true;
@@ -377,11 +412,13 @@ public final class SnowfallRenderer {
         int maxInvocations = getInteger(GL43.GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS);
         int maxSharedBytes = getInteger(GL43.GL_MAX_COMPUTE_SHARED_MEMORY_SIZE);
         int maxWorkGroupsX = getIndexedInteger(GL43.GL_MAX_COMPUTE_WORK_GROUP_COUNT, 0);
-        int requiredGroupsX = SnowFarField.computeGenerateGroupCount(SnowFarField.CELL_TF_CAPACITY);
+        int requiredGroupsX = Math.max(SnowFarField.computeGenerateGroupCount(SnowFarField.CELL_TF_CAPACITY),
+                SnowFlakes.COMPUTE_DISPATCH_GROUPS);
+        int requiredInvocations = Math.max(SnowFarField.COMPUTE_GENERATE_GROUP_SIZE, SnowFlakes.COMPUTE_GROUP_SIZE);
         return maxComputeTextures >= 16
                 && maxComputeSsbos >= COMPUTE_SSBO_SLOTS
                 && maxVertexSsbos >= DRAW_SSBO_SLOTS
-                && maxInvocations >= SnowFarField.COMPUTE_GENERATE_GROUP_SIZE
+                && maxInvocations >= requiredInvocations
                 && maxSharedBytes >= 1024
                 && maxWorkGroupsX >= requiredGroupsX;
     }
@@ -390,34 +427,47 @@ public final class SnowfallRenderer {
         return farComputeMode != FarComputeMode.OFF && !farComputeFailed && isFarComputeSupported();
     }
 
+    private static boolean useNearCompute() {
+        return farComputeMode != FarComputeMode.OFF && !nearComputeFailed && isFarComputeSupported();
+    }
+
     /**
-     * Sets the runtime far-snow compute mode for A/B comparison between the OpenGL 4.3+ compute fast path and the
-     * OpenGL 4.0/4.1 macOS fallback path.
+     * Sets the runtime snowfall compute mode for A/B comparison between the OpenGL 4.3+ compute fast path and the
+     * OpenGL 4.0/4.1 macOS fallback path for both near and far snow.
      */
     public static String setFarComputeMode(FarComputeMode mode) {
+        if (mode != farComputeMode || (mode != FarComputeMode.OFF && nearComputeFailed)) {
+            stateFilled = false;
+        }
         farComputeMode = mode;
         if (mode != FarComputeMode.OFF) {
             farComputeFailed = false;
+            nearComputeFailed = false;
         }
         return describeFarComputeMode();
     }
 
     /**
-     * Reports the configured far-snow compute mode and which backend is active on this GPU.
+     * Reports the configured snowfall compute mode and which backend is active on this GPU for near and far snow.
      */
     public static String describeFarComputeMode() {
         boolean supported = RenderSystem.isOnRenderThread() ? isFarComputeSupported() : farComputeSupported;
-        boolean active = farComputeMode != FarComputeMode.OFF && !farComputeFailed && supported;
-        String activeLabel = active ? "compute (OpenGL 4.3+)" : "fallback (OpenGL 4.0/4.1)";
+        boolean nearActive = farComputeMode != FarComputeMode.OFF && !nearComputeFailed && supported;
+        boolean farActive = farComputeMode != FarComputeMode.OFF && !farComputeFailed && supported;
+        String modeName = farComputeMode.name().toLowerCase(Locale.ROOT);
         if (farComputeMode == FarComputeMode.ON && !supported) {
-            return "Far snow compute mode: on, but OpenGL 4.3 compute is unavailable on this GPU; using " + activeLabel;
+            return "Snow compute mode: on, but OpenGL 4.3 compute is unavailable on this GPU; using fallback "
+                    + "(OpenGL 4.0/4.1)";
         }
-        if (farComputeFailed && farComputeMode != FarComputeMode.OFF) {
-            return "Far snow compute mode: " + farComputeMode.name().toLowerCase(Locale.ROOT)
-                    + " (failed, see log); using " + activeLabel;
+        boolean nearWarn = nearComputeFailed && farComputeMode != FarComputeMode.OFF;
+        boolean farWarn = farComputeFailed && farComputeMode != FarComputeMode.OFF;
+        if (nearActive == farActive && !nearWarn && !farWarn) {
+            String activeLabel = nearActive ? "compute (OpenGL 4.3+)" : "fallback (OpenGL 4.0/4.1)";
+            return "Snow compute mode: " + modeName + "; active: " + activeLabel + " [near + far]";
         }
-        return "Far snow compute mode: " + farComputeMode.name().toLowerCase(Locale.ROOT)
-                + "; active: " + activeLabel;
+        String nearLabel = nearActive ? "compute" : (nearWarn ? "fallback (failed, see log)" : "fallback");
+        String farLabel = farActive ? "compute" : (farWarn ? "fallback (failed, see log)" : "fallback");
+        return "Snow compute mode: " + modeName + "; active: near " + nearLabel + ", far " + farLabel;
     }
 
     /**
@@ -438,18 +488,62 @@ public final class SnowfallRenderer {
     }
 
     static void warmupMotionProgram() {
+        if (useNearCompute()) {
+            try {
+                nearComputeUpdateProgram.use();
+                return;
+            } catch (RuntimeException exception) {
+                nearComputeFailed = true;
+                LOGGER.warn("Near-field compute motion shader failed during warmup; falling back to OpenGL 4.0/4.1.",
+                        exception);
+            }
+        }
         motionProgram.use();
     }
 
     static void warmupLookProgram() {
+        if (useNearCompute()) {
+            try {
+                nearComputeLookProgram.use();
+                return;
+            } catch (RuntimeException exception) {
+                nearComputeFailed = true;
+                LOGGER.warn("Near-field compute look shader failed during warmup; falling back to OpenGL 4.0/4.1.",
+                        exception);
+            }
+        }
         lookProgram.use();
     }
 
     static void warmupCompactProgram() {
+        if (useNearCompute()) {
+            try {
+                nearDrawSplatForegroundProgram.use();
+                nearDrawSplatBehindProgram.use();
+                nearDrawShapeForegroundProgram.use();
+                nearDrawShapeBehindProgram.use();
+                return;
+            } catch (RuntimeException exception) {
+                nearComputeFailed = true;
+                LOGGER.warn("Near-field indirect shape and splat draw shaders failed during warmup; falling back to "
+                        + "OpenGL 4.0/4.1.", exception);
+            }
+        }
         compactProgram.use();
     }
 
     static void warmupDrawProgram() {
+        if (useNearCompute()) {
+            try {
+                nearDrawDotForegroundProgram.use();
+                nearDrawDotBehindProgram.use();
+                return;
+            } catch (RuntimeException exception) {
+                nearComputeFailed = true;
+                LOGGER.warn("Near-field indirect dot draw shaders failed during warmup; falling back to "
+                        + "OpenGL 4.0/4.1.", exception);
+            }
+        }
         drawProgram.use();
     }
 
@@ -691,7 +785,8 @@ public final class SnowfallRenderer {
         int previousFarFroxels = 0;
         int previousTransformFeedback = 0;
         boolean rasterizerDiscard = false;
-        boolean saveComputeState = isFarComputeSupported() && (useFarCompute() || farLastUsedCompute);
+        boolean saveComputeState = isFarComputeSupported()
+                && (useFarCompute() || farLastUsedCompute || useNearCompute() || nearLastUsedCompute);
         int savedSsboSlots = runUpdate ? COMPUTE_SSBO_SLOTS : DRAW_SSBO_SLOTS;
         int previousSsboGeneric = 0;
         int previousDrawIndirectBuffer = 0;
@@ -762,10 +857,10 @@ public final class SnowfallRenderer {
                     boolean hasTranslucent = translucentDepthTexture != 0;
                     updateDepthTiles(mainTarget, translucentDepthTexture);
                     update(level, mainTarget, law, cameraPosition, boxSide, baseFlakeSize, flakeSize, drawnCount,
-                            blowingGrainStart, blowingDrawnCount, blowingGrainSize, blowingHeightScale, pixelsPerBlock,
-                            farHeights, noLeavesTexture, hasHeights, leeActive, cavityActive, blowingGrainsActive,
-                            windDirection, flakeWindSpeed, baseFallSpeed, lampField, hasTranslucent);
-                    compact(fallingInstances, blowingGrainStart, splatSeconds);
+                            fallingInstances, blowingGrainStart, blowingDrawnCount, blowingGrainSize,
+                            blowingHeightScale, splatSeconds, pixelsPerBlock, farHeights, noLeavesTexture, hasHeights,
+                            leeActive, cavityActive, blowingGrainsActive, windDirection, flakeWindSpeed, baseFallSpeed,
+                            lampField, hasTranslucent);
                     updateFarField(level, mainTarget, law, cameraPosition, boxSide, baseFlakeSize, flakeSize,
                             drawnCount, extinction, pixelsPerBlock, farHeights, hasHeights, leeActive, cavityActive,
                             windDirection, flakeWindSpeed, baseFallSpeed, flakeFallSpeed, lampField, hasTranslucent);
@@ -861,16 +956,18 @@ public final class SnowfallRenderer {
     }
 
     /**
-     * Runs the motion pass when the frame advances or refills state, then runs the look pass to refresh the four shared
-     * draw textures for the current camera and weather. While paused, the motion pass is skipped so state, splats and
-     * velocities stay frozen while the look pass still tracks camera movement.
+     * Runs the near-field motion and look passes on the OpenGL 4.3+ compute fast path when active, or on the OpenGL
+     * 4.0/4.1 MRT plus transform-feedback fallback path. While paused, motion and re-entry are skipped while look
+     * refreshes visibility for camera movement. On a mid-update compute failure, immediately initializes and runs the
+     * fallback path with fill = true on the same frame so no garbage frame is drawn.
      */
     private static void update(ClientLevel level, RenderTarget mainTarget, WeatherLaw law, Vec3 camera, double boxSide,
-            double baseFlakeSize, double splatFlakeSize, double drawnCount, int blowingGrainStart,
-            double blowingDrawnCount, double blowingGrainSize, double blowingHeightScale, float pixelsPerBlock,
-            @Nullable FarHeights farHeights, int noLeavesTexture, boolean hasHeights, boolean leeActive,
-            boolean cavityActive, boolean blowingGrainsActive, double windDirection, double flakeWindSpeed,
-            double baseFallSpeed, @Nullable LampLightField lampField, boolean hasTranslucent) {
+            double baseFlakeSize, double splatFlakeSize, double drawnCount, int fallingInstances,
+            int blowingGrainStart, double blowingDrawnCount, double blowingGrainSize, double blowingHeightScale,
+            double splatSeconds, float pixelsPerBlock, @Nullable FarHeights farHeights, int noLeavesTexture,
+            boolean hasHeights, boolean leeActive, boolean cavityActive, boolean blowingGrainsActive,
+            double windDirection, double flakeWindSpeed, double baseFallSpeed, @Nullable LampLightField lampField,
+            boolean hasTranslucent) {
         double stepSeconds = WeatherFogRenderer.frameStepSeconds();
         int blockX = Mth.floor(camera.x);
         int blockY = Mth.floor(camera.y);
@@ -892,16 +989,28 @@ public final class SnowfallRenderer {
         }
         boolean bindNoLeaves = hasHeights && (leeActive || cavityActive || blowingGrainsActive
                 || SkySetting.SNOW_COLLISION.isOn() || SkySetting.SNOW_FAR_FIELD.isOn());
-        RenderSystem.viewport(0, 0, SnowFlakes.STATE_WIDTH, SnowFlakes.STATE_HEIGHT);
-        RenderSystem.disableBlend();
-        RenderSystem.disableDepthTest();
         bindTexture(LEE_MAP_UNIT, leeActive ? SnowLeeMap.texture() : 0);
         bindTexture(NO_LEAVES_HEIGHT_UNIT, bindNoLeaves ? noLeavesTexture : 0);
         bindTexture(SMOOTH_HEIGHT_UNIT, leeActive ? SnowLeeMap.smoothTexture() : 0);
         bindTexture(CAVITY_MAP_UNIT, cavityActive ? FogCavityMap.texture() : 0);
 
+        SnowFlakes.frustumPlaneScales(viewProjection.m00(), viewProjection.m10(), viewProjection.m20(),
+                viewProjection.m01(), viewProjection.m11(), viewProjection.m21(), viewProjection.m03(),
+                viewProjection.m13(), viewProjection.m23(), frustumPlaneScales);
+        boolean useDepthTiles = depthTilesReady && depthTileSourceWidth == mainTarget.width
+                && depthTileSourceHeight == mainTarget.height;
+
+        SnowShapeVolume volume = null;
+        double turbulenceScale = 1.0;
+        int turbulenceTexture = 0;
+        double turbulenceStrength = 0.0;
+        SnowField snowField = null;
+        int snowFieldTexture = 0;
+        boolean hasSnowField = false;
+        float highestSurface = level.getMaxBuildHeight();
+        boolean motionPrepared = false;
         if (advance) {
-            SnowShapeVolume volume = SkySetting.SNOW_COLLISION.isOn() ? ClientSnowField.shapeVolume() : null;
+            volume = SkySetting.SNOW_COLLISION.isOn() ? ClientSnowField.shapeVolume() : null;
             if (volume != null && !volume.hasPosition()) {
                 volume = null;
             }
@@ -910,82 +1019,222 @@ public final class SnowfallRenderer {
             }
             lastCollided = volume != null;
             updateFrameCounter++;
-            double turbulenceScale = SnowTurbulence.clampScale(SkySetting.SNOW_TURBULENCE_SCALE.get());
-            int turbulenceTexture = SnowTurbulenceTexture.texture();
-            double turbulenceStrength = turbulenceTexture != 0
+            turbulenceScale = SnowTurbulence.clampScale(SkySetting.SNOW_TURBULENCE_SCALE.get());
+            turbulenceTexture = SnowTurbulenceTexture.texture();
+            turbulenceStrength = turbulenceTexture != 0
                     ? SnowTurbulence.strength(SkySetting.SNOW_TURBULENCE.get(), flakeWindSpeed) : 0.0;
             if (stepSeconds > 0.0 && turbulenceStrength > 0.0) {
                 turbulenceDrift.advance(stepSeconds, flakeWindSpeed, windDirection, turbulenceScale);
             }
             turbulenceDrift.primaryEyeUv(camera.x, camera.y, camera.z, turbulenceScale, turbEyeUv1);
             turbulenceDrift.secondaryEyeUv(camera.x, camera.y, camera.z, turbulenceScale, turbEyeUv2);
-            SnowField snowField = ClientSnowField.field();
-            int snowFieldTexture = ClientSnowField.fieldTexture();
-            boolean hasSnowField = snowField != null && snowFieldTexture != 0 && SnowFieldTextures.hasShownBox();
+            snowField = ClientSnowField.field();
+            snowFieldTexture = ClientSnowField.fieldTexture();
+            hasSnowField = snowField != null && snowFieldTexture != 0 && SnowFieldTextures.hasShownBox();
             int rawHighestSurface = ClientSnowField.highestSurface();
-            float highestSurface = rawHighestSurface == Integer.MAX_VALUE ? level.getMaxBuildHeight()
-                    : rawHighestSurface;
-            int next = 1 - currentState;
+            highestSurface = rawHighestSurface == Integer.MAX_VALUE ? level.getMaxBuildHeight() : rawHighestSurface;
+            motionPrepared = true;
+        }
+
+        boolean ranCompute = false;
+        if (useNearCompute()) {
+            try {
+                ensureNearComputeResources();
+                runNearCompute(mainTarget, law, fill, advance, stepSeconds, windDirection, flakeWindSpeed,
+                        baseFallSpeed, turbulenceStrength, turbulenceScale, turbulenceTexture, boxSide, baseFlakeSize,
+                        splatFlakeSize, drawnCount, fallingInstances, blowingGrainStart, blowingDrawnCount,
+                        blowingGrainSize, blowingHeightScale, pixelsPerBlock, camera, blockX, blockY, blockZ, volume,
+                        snowField, snowFieldTexture, hasSnowField, highestSurface, farHeights, bindNoLeaves, leeActive,
+                        cavityActive, lampField, useDepthTiles, hasTranslucent);
+                ranCompute = true;
+            } catch (RuntimeException exception) {
+                nearComputeFailed = true;
+                nearLastUsedCompute = false;
+                stateFilled = false;
+                LOGGER.warn("The OpenGL 4.3 near-field snowfall compute path failed; falling back to OpenGL 4.0/4.1.",
+                        exception);
+            }
+        }
+
+        boolean updatedCamera = advance;
+        if (!ranCompute) {
+            boolean fallbackFill = fill || !stateFilled;
+            boolean fallbackAdvance = advance || fallbackFill;
+            if (fallbackFill) {
+                lastUpdateCameraX = camera.x;
+                lastUpdateCameraY = camera.y;
+                lastUpdateCameraZ = camera.z;
+                filledBoxSide = boxSide;
+                filledLevel = level;
+                splatOriginX = blockX;
+                splatOriginY = blockY;
+                splatOriginZ = blockZ;
+            }
+            if (fallbackAdvance && !motionPrepared) {
+                volume = SkySetting.SNOW_COLLISION.isOn() ? ClientSnowField.shapeVolume() : null;
+                if (volume != null && !volume.hasPosition()) {
+                    volume = null;
+                }
+                if (volume != null) {
+                    SnowShapeTextures.upload(volume);
+                }
+                lastCollided = volume != null;
+                updateFrameCounter++;
+                turbulenceScale = SnowTurbulence.clampScale(SkySetting.SNOW_TURBULENCE_SCALE.get());
+                turbulenceTexture = SnowTurbulenceTexture.texture();
+                turbulenceStrength = turbulenceTexture != 0
+                        ? SnowTurbulence.strength(SkySetting.SNOW_TURBULENCE.get(), flakeWindSpeed) : 0.0;
+                if (stepSeconds > 0.0 && turbulenceStrength > 0.0) {
+                    turbulenceDrift.advance(stepSeconds, flakeWindSpeed, windDirection, turbulenceScale);
+                }
+                turbulenceDrift.primaryEyeUv(camera.x, camera.y, camera.z, turbulenceScale, turbEyeUv1);
+                turbulenceDrift.secondaryEyeUv(camera.x, camera.y, camera.z, turbulenceScale, turbEyeUv2);
+                snowField = ClientSnowField.field();
+                snowFieldTexture = ClientSnowField.fieldTexture();
+                hasSnowField = snowField != null && snowFieldTexture != 0 && SnowFieldTextures.hasShownBox();
+                int rawHighestSurface = ClientSnowField.highestSurface();
+                highestSurface = rawHighestSurface == Integer.MAX_VALUE ? level.getMaxBuildHeight() : rawHighestSurface;
+            }
+            ensureNearFallbackResources();
+            RenderSystem.viewport(0, 0, SnowFlakes.STATE_WIDTH, SnowFlakes.STATE_HEIGHT);
+            RenderSystem.disableBlend();
+            RenderSystem.disableDepthTest();
+            if (fallbackAdvance) {
+                int next = 1 - currentState;
+                motionTimer.begin();
+                try {
+                    GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, motionFramebuffers[next]);
+                    bindTexture(STATE_UNIT, stateTextures[currentState]);
+                    bindTexture(VELOCITY_UNIT, velocityTextures[currentState]);
+                    RenderSystem.activeTexture(GL13.GL_TEXTURE0 + TURBULENCE_UNIT);
+                    GL11.glBindTexture(GL12.GL_TEXTURE_3D, turbulenceTexture);
+                    bindTexture(SPLAT_UNIT, splatTextures[currentState]);
+                    RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SHAPE_VOLUME_UNIT);
+                    GL11.glBindTexture(GL12.GL_TEXTURE_3D, SnowShapeTextures.volumeTexture());
+                    bindTexture(SHAPE_ROWS_UNIT, SnowShapeTextures.rowsTexture());
+                    RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SNOW_FIELD_UNIT);
+                    GL11.glBindTexture(GL12.GL_TEXTURE_3D, hasSnowField ? snowFieldTexture : 0);
+                    motionProgram.use();
+                    motionProgram.setDrawBuffers();
+                    motionProgram.setUniforms(law, fallbackFill, stepSeconds, windDirection, flakeWindSpeed,
+                            baseFallSpeed, SkySetting.SNOW_INERTIA.get(), turbulenceStrength, turbulenceScale,
+                            turbEyeUv1, turbEyeUv2, blowingGrainStart, blowingHeightScale, bindNoLeaves, boxSide,
+                            camera, blockX, blockY, blockZ, volume, snowField, hasSnowField, highestSurface, farHeights,
+                            leeActive, cavityActive, updateFrameCounter);
+                    SkyGlPass.drawFullScreenQuad();
+                } finally {
+                    motionTimer.end();
+                }
+                currentState = next;
+                updatedCamera = true;
+            }
+
+            lookTimer.begin();
+            try {
+                GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, lookFramebuffer);
+                bindTexture(STATE_UNIT, stateTextures[currentState]);
+                RenderSystem.activeTexture(GL13.GL_TEXTURE0 + EXCESS_UNIT);
+                GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, WeatherFogRenderer.excessTexture());
+                int shareVolume = WeatherFogRenderer.shareVolumeTexture();
+                bindTexture(SHARE_VOLUME_UNIT, shareVolume);
+                bindTexture(SPLAT_UNIT, splatTextures[currentState]);
+                bindTexture(LOOK_VELOCITY_UNIT, velocityTextures[currentState]);
+                bindTexture(LOOK_DEPTH_TILES_UNIT, useDepthTiles ? depthTileTexture : 0);
+                bindLightmap(LIGHTMAP_UNIT, lampField != null);
+                lookProgram.use();
+                lookProgram.setDrawBuffers();
+                lookProgram.setUniforms(mainTarget, boxSide, baseFlakeSize, splatFlakeSize, drawnCount,
+                        blowingGrainStart, blowingDrawnCount, blowingGrainSize, blowingHeightScale, bindNoLeaves,
+                        pixelsPerBlock, shareVolume != 0, camera, blockX, blockY, blockZ, farHeights, leeActive,
+                        cavityActive, useDepthTiles, hasTranslucent);
+                lookProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
+                bindLampFroxels(LOOK_LAMP_FROXELS_UNIT, lookProgram.hasLampFroxelsUniform,
+                        lookProgram.lampLiftMaxUniform);
+                SkyGlPass.drawFullScreenQuad();
+            } finally {
+                lookTimer.end();
+            }
+            compact(fallingInstances, blowingGrainStart, splatSeconds);
+        }
+
+        nearLastUsedCompute = ranCompute;
+        if (updatedCamera) {
+            lastUpdateCameraX = camera.x;
+            lastUpdateCameraY = camera.y;
+            lastUpdateCameraZ = camera.z;
+        }
+        stateFilled = true;
+    }
+
+    /**
+     * OpenGL 4.3+ near-field compute fast path: runs single-pass in-place motion update over nearStateSoaBuffer when
+     * advancing or filling, then runs fused look and compaction into nearDots, nearShapes, nearSplats,
+     * behind-translucent index partitions and DrawArraysIndirectCommands.
+     */
+    private static void runNearCompute(RenderTarget mainTarget, WeatherLaw law, boolean fill, boolean advance,
+            double stepSeconds, double windDirection, double flakeWindSpeed, double baseFallSpeed,
+            double turbulenceStrength, double turbulenceScale, int turbulenceTexture, double boxSide,
+            double baseFlakeSize, double splatFlakeSize, double drawnCount, int fallingInstances,
+            int blowingGrainStart, double blowingDrawnCount, double blowingGrainSize, double blowingHeightScale,
+            float pixelsPerBlock, Vec3 camera, int blockX, int blockY, int blockZ, @Nullable SnowShapeVolume volume,
+            @Nullable SnowField snowField, int snowFieldTexture, boolean hasSnowField, float highestSurface,
+            @Nullable FarHeights farHeights, boolean bindNoLeaves, boolean leeActive, boolean cavityActive,
+            @Nullable LampLightField lampField, boolean useDepthTiles, boolean hasTranslucent) {
+        GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 1, nearStateSoaBuffer);
+
+        if (advance) {
             motionTimer.begin();
             try {
-                GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, motionFramebuffers[next]);
-                bindTexture(STATE_UNIT, stateTextures[currentState]);
-                bindTexture(VELOCITY_UNIT, velocityTextures[currentState]);
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0 + TURBULENCE_UNIT);
                 GL11.glBindTexture(GL12.GL_TEXTURE_3D, turbulenceTexture);
-                bindTexture(SPLAT_UNIT, splatTextures[currentState]);
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SHAPE_VOLUME_UNIT);
                 GL11.glBindTexture(GL12.GL_TEXTURE_3D, SnowShapeTextures.volumeTexture());
                 bindTexture(SHAPE_ROWS_UNIT, SnowShapeTextures.rowsTexture());
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SNOW_FIELD_UNIT);
                 GL11.glBindTexture(GL12.GL_TEXTURE_3D, hasSnowField ? snowFieldTexture : 0);
-                motionProgram.use();
-                motionProgram.setDrawBuffers();
-                motionProgram.setUniforms(law, fill, stepSeconds, windDirection, flakeWindSpeed, baseFallSpeed,
-                        SkySetting.SNOW_INERTIA.get(), turbulenceStrength, turbulenceScale, turbEyeUv1, turbEyeUv2,
-                        blowingGrainStart, blowingHeightScale, bindNoLeaves, boxSide, camera, blockX, blockY, blockZ,
-                        volume, snowField, hasSnowField, highestSurface, farHeights, leeActive, cavityActive,
-                        updateFrameCounter);
-                SkyGlPass.drawFullScreenQuad();
+                nearComputeUpdateProgram.use();
+                nearComputeUpdateProgram.setUniforms(law, fill, stepSeconds, windDirection, flakeWindSpeed,
+                        baseFallSpeed, SkySetting.SNOW_INERTIA.get(), turbulenceStrength, turbulenceScale, turbEyeUv1,
+                        turbEyeUv2, blowingGrainStart, blowingHeightScale, bindNoLeaves, boxSide, camera, blockX,
+                        blockY, blockZ, volume, snowField, hasSnowField, highestSurface, farHeights, leeActive,
+                        cavityActive, updateFrameCounter);
+                GL43.glDispatchCompute(SnowFlakes.COMPUTE_DISPATCH_GROUPS, 1, 1);
+                GL42.glMemoryBarrier(GL43.GL_SHADER_STORAGE_BARRIER_BIT);
             } finally {
                 motionTimer.end();
             }
-            lastUpdateCameraX = camera.x;
-            lastUpdateCameraY = camera.y;
-            lastUpdateCameraZ = camera.z;
-            currentState = next;
         }
 
-        SnowFlakes.frustumPlaneScales(viewProjection.m00(), viewProjection.m10(), viewProjection.m20(),
-                viewProjection.m01(), viewProjection.m11(), viewProjection.m21(), viewProjection.m03(),
-                viewProjection.m13(), viewProjection.m23(), frustumPlaneScales);
-        boolean useDepthTiles = depthTilesReady && depthTileSourceWidth == mainTarget.width
-                && depthTileSourceHeight == mainTarget.height;
         lookTimer.begin();
         try {
-            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, lookFramebuffer);
-            bindTexture(STATE_UNIT, stateTextures[currentState]);
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, nearControlBuffer);
+            nearControlResetBuffer.rewind();
+            GL15.glBufferSubData(GL43.GL_SHADER_STORAGE_BUFFER, 0L, nearControlResetBuffer);
+            GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, nearControlBuffer);
+            GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 2, nearDotsBuffer);
+            GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 3, nearShapesBuffer);
+            GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 4, nearSplatsBuffer);
+            GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 5, nearBehindIndicesBuffer);
             RenderSystem.activeTexture(GL13.GL_TEXTURE0 + EXCESS_UNIT);
             GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, WeatherFogRenderer.excessTexture());
             int shareVolume = WeatherFogRenderer.shareVolumeTexture();
             bindTexture(SHARE_VOLUME_UNIT, shareVolume);
-            bindTexture(SPLAT_UNIT, splatTextures[currentState]);
-            bindTexture(LOOK_VELOCITY_UNIT, velocityTextures[currentState]);
             bindTexture(LOOK_DEPTH_TILES_UNIT, useDepthTiles ? depthTileTexture : 0);
             bindLightmap(LIGHTMAP_UNIT, lampField != null);
-            lookProgram.use();
-            lookProgram.setDrawBuffers();
-            lookProgram.setUniforms(mainTarget, boxSide, baseFlakeSize, splatFlakeSize, drawnCount, blowingGrainStart,
-                    blowingDrawnCount, blowingGrainSize, blowingHeightScale, bindNoLeaves, pixelsPerBlock,
-                    shareVolume != 0, camera, blockX, blockY, blockZ, farHeights, leeActive, cavityActive,
-                    useDepthTiles, hasTranslucent);
-            lookProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
-            bindLampFroxels(LOOK_LAMP_FROXELS_UNIT, lookProgram.hasLampFroxelsUniform, lookProgram.lampLiftMaxUniform);
-            SkyGlPass.drawFullScreenQuad();
+            nearComputeLookProgram.use();
+            nearComputeLookProgram.setUniforms(mainTarget, boxSide, baseFlakeSize, splatFlakeSize, drawnCount,
+                    fallingInstances, blowingGrainStart, blowingDrawnCount, blowingGrainSize, blowingHeightScale,
+                    bindNoLeaves, pixelsPerBlock, shareVolume != 0, camera, blockX, blockY, blockZ, farHeights,
+                    leeActive, cavityActive, useDepthTiles, hasTranslucent);
+            nearComputeLookProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
+            bindLampFroxels(LOOK_LAMP_FROXELS_UNIT, nearComputeLookProgram.hasLampFroxelsUniform,
+                    nearComputeLookProgram.lampLiftMaxUniform);
+            GL43.glDispatchCompute(SnowFlakes.COMPUTE_DISPATCH_GROUPS, 1, 1);
+            GL42.glMemoryBarrier(GL43.GL_SHADER_STORAGE_BARRIER_BIT | GL42.GL_COMMAND_BARRIER_BIT
+                    | GL42.GL_BUFFER_UPDATE_BARRIER_BIT);
         } finally {
             lookTimer.end();
         }
-        stateFilled = true;
     }
 
     /**
@@ -1557,7 +1806,8 @@ public final class SnowfallRenderer {
                 farComputeGenerateProgram.lampLiftMaxUniform);
         GL15.glBindBuffer(GL43.GL_DISPATCH_INDIRECT_BUFFER, farControlBuffer);
         GL43.glDispatchComputeIndirect(SnowFarField.COMPUTE_DISPATCH_INDIRECT_OFFSET);
-        GL42.glMemoryBarrier(GL43.GL_SHADER_STORAGE_BARRIER_BIT | GL42.GL_COMMAND_BARRIER_BIT);
+        GL42.glMemoryBarrier(GL43.GL_SHADER_STORAGE_BARRIER_BIT | GL42.GL_COMMAND_BARRIER_BIT
+                | GL42.GL_BUFFER_UPDATE_BARRIER_BIT);
     }
 
     /**
@@ -1681,30 +1931,37 @@ public final class SnowfallRenderer {
             activeFarDrawTimer.begin();
             try {
                 if (farLastUsedCompute) {
-                    GL30.glBindVertexArray(emptyVertexArray);
-                    GL15.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, farControlBuffer);
-                    if (behindPass) {
-                        GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, farDotsBuffer);
-                        GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 1, farBehindDotIndicesBuffer);
-                        farDrawDotBehindProgram.use();
-                        farDrawDotBehindProgram.setUniforms(mainTarget);
-                        GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFarField.COMPUTE_BEHIND_DOT_DRAW_OFFSET);
+                    try {
+                        GL30.glBindVertexArray(emptyVertexArray);
+                        GL15.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, farControlBuffer);
+                        if (behindPass) {
+                            GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, farDotsBuffer);
+                            GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 1, farBehindDotIndicesBuffer);
+                            farDrawDotBehindProgram.use();
+                            farDrawDotBehindProgram.setUniforms(mainTarget);
+                            GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFarField.COMPUTE_BEHIND_DOT_DRAW_OFFSET);
 
-                        GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, farShapesBuffer);
-                        GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 1, farBehindShapeIndicesBuffer);
-                        farDrawShapeBehindProgram.use();
-                        farDrawShapeBehindProgram.setUniforms(mainTarget);
-                        GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFarField.COMPUTE_BEHIND_SHAPE_DRAW_OFFSET);
-                    } else {
-                        GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, farDotsBuffer);
-                        farDrawDotForegroundProgram.use();
-                        farDrawDotForegroundProgram.setUniforms(mainTarget);
-                        GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFarField.COMPUTE_DOT_DRAW_OFFSET);
+                            GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, farShapesBuffer);
+                            GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 1, farBehindShapeIndicesBuffer);
+                            farDrawShapeBehindProgram.use();
+                            farDrawShapeBehindProgram.setUniforms(mainTarget);
+                            GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFarField.COMPUTE_BEHIND_SHAPE_DRAW_OFFSET);
+                        } else {
+                            GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, farDotsBuffer);
+                            farDrawDotForegroundProgram.use();
+                            farDrawDotForegroundProgram.setUniforms(mainTarget);
+                            GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFarField.COMPUTE_DOT_DRAW_OFFSET);
 
-                        GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, farShapesBuffer);
-                        farDrawShapeForegroundProgram.use();
-                        farDrawShapeForegroundProgram.setUniforms(mainTarget);
-                        GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFarField.COMPUTE_SHAPE_DRAW_OFFSET);
+                            GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, farShapesBuffer);
+                            farDrawShapeForegroundProgram.use();
+                            farDrawShapeForegroundProgram.setUniforms(mainTarget);
+                            GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFarField.COMPUTE_SHAPE_DRAW_OFFSET);
+                        }
+                    } catch (RuntimeException exception) {
+                        farComputeFailed = true;
+                        farLastUsedCompute = false;
+                        LOGGER.warn("The OpenGL 4.3 far-field snowfall indirect draw failed; falling back to "
+                                + "OpenGL 4.0/4.1.", exception);
                     }
                 } else {
                     bindTexture(DRAW_FLAKE_POS_UNIT, farDrawGeom0Texture);
@@ -1719,6 +1976,52 @@ public final class SnowfallRenderer {
             } finally {
                 activeFarDrawTimer.end();
             }
+        }
+        if (nearLastUsedCompute) {
+            try {
+                GL30.glBindVertexArray(emptyVertexArray);
+                GL15.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, nearControlBuffer);
+                if (behindPass) {
+                    GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 1, nearBehindIndicesBuffer);
+
+                    GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, nearSplatsBuffer);
+                    nearDrawSplatBehindProgram.use();
+                    nearDrawSplatBehindProgram.setUniforms(mainTarget);
+                    GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFlakes.COMPUTE_BEHIND_SPLAT_DRAW_OFFSET);
+
+                    GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, nearDotsBuffer);
+                    nearDrawDotBehindProgram.use();
+                    nearDrawDotBehindProgram.setUniforms(mainTarget);
+                    GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFlakes.COMPUTE_BEHIND_DOT_DRAW_OFFSET);
+
+                    GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, nearShapesBuffer);
+                    nearDrawShapeBehindProgram.use();
+                    nearDrawShapeBehindProgram.setUniforms(mainTarget);
+                    GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFlakes.COMPUTE_BEHIND_SHAPE_DRAW_OFFSET);
+                } else {
+                    GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, nearSplatsBuffer);
+                    nearDrawSplatForegroundProgram.use();
+                    nearDrawSplatForegroundProgram.setUniforms(mainTarget);
+                    GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFlakes.COMPUTE_SPLAT_DRAW_OFFSET);
+
+                    GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, nearDotsBuffer);
+                    nearDrawDotForegroundProgram.use();
+                    nearDrawDotForegroundProgram.setUniforms(mainTarget);
+                    GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFlakes.COMPUTE_DOT_DRAW_OFFSET);
+
+                    GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, nearShapesBuffer);
+                    nearDrawShapeForegroundProgram.use();
+                    nearDrawShapeForegroundProgram.setUniforms(mainTarget);
+                    GL40.glDrawArraysIndirect(GL11.GL_TRIANGLES, SnowFlakes.COMPUTE_SHAPE_DRAW_OFFSET);
+                }
+            } catch (RuntimeException exception) {
+                nearComputeFailed = true;
+                nearLastUsedCompute = false;
+                stateFilled = false;
+                LOGGER.warn("The OpenGL 4.3 near-field snowfall indirect draw failed; falling back to "
+                        + "OpenGL 4.0/4.1.", exception);
+            }
+            return;
         }
         bindTexture(DRAW_FLAKE_POS_UNIT, flakeDrawPosTexture);
         bindTexture(DRAW_FLAKE_COLOR_UNIT, flakeDrawColorTexture);
@@ -1808,21 +2111,128 @@ public final class SnowfallRenderer {
     }
 
     /**
-     * Makes the two pairs of state and splat textures, the four shared draw textures and their framebuffers on first
-     * use and keeps them for the session. Textures that cannot be made are deleted again, and the snowfall stops with a
-     * log line, so vanilla's snow draws instead.
-     * @return whether the state textures exist
+     * Makes the shared empty vertex array needed by both the OpenGL 4.3+ compute indirect draw path and the OpenGL
+     * 4.0/4.1 compaction fallback. Backend-specific VRAM buffers and textures are allocated lazily on first use.
+     * @return whether snowfall rendering can run on this context
      */
     private static boolean prepareState() {
-        if (stateTextures[0] != 0) {
+        if (emptyVertexArray != 0) {
             return true;
+        }
+        int createdEmptyVao = 0;
+        try {
+            if (!isFarComputeSupported()) {
+                GLCapabilities capabilities = GL.getCapabilities();
+                if (!capabilities.OpenGL40 && !capabilities.GL_ARB_transform_feedback2) {
+                    throw new IllegalStateException("Transform feedback objects (OpenGL 4.0) are not supported");
+                }
+            }
+            createdEmptyVao = GL30.glGenVertexArrays();
+        } catch (RuntimeException exception) {
+            if (createdEmptyVao != 0) {
+                GL30.glDeleteVertexArrays(createdEmptyVao);
+            }
+            failed = true;
+            LOGGER.error("The snowflake state cannot be made, so vanilla's snow draws instead.", exception);
+            return false;
+        }
+        emptyVertexArray = createdEmptyVao;
+        stateFilled = false;
+        return true;
+    }
+
+    /**
+     * Lazily allocates the six SSBOs used by the OpenGL 4.3+ near-field compute fast path so Windows/Linux never
+     * allocate the 20 MB fallback 2D textures and transform-feedback objects unless the fallback path runs.
+     */
+    private static void ensureNearComputeResources() {
+        if (nearControlBuffer != 0) {
+            return;
+        }
+        int createdControl = 0;
+        int createdStateSoa = 0;
+        int createdDots = 0;
+        int createdShapes = 0;
+        int createdSplats = 0;
+        int createdBehindIndices = 0;
+        int previousSsbo = getInteger(GL43.GL_SHADER_STORAGE_BUFFER_BINDING);
+        try {
+            createdControl = GL15.glGenBuffers();
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, createdControl);
+            GL15.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER,
+                    (long) SnowFlakes.COMPUTE_CONTROL_INTS * Integer.BYTES, GL15.GL_DYNAMIC_COPY);
+
+            createdStateSoa = GL15.glGenBuffers();
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, createdStateSoa);
+            GL15.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER,
+                    (long) SnowFlakes.COMPUTE_STATE_VEC4S * SnowFlakes.COMPUTE_STATE_VEC4_BYTES, GL15.GL_DYNAMIC_COPY);
+
+            createdDots = GL15.glGenBuffers();
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, createdDots);
+            GL15.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER,
+                    (long) SnowFlakes.COMPUTE_DOT_CAPACITY * SnowFlakes.COMPUTE_DOT_RECORD_BYTES, GL15.GL_DYNAMIC_COPY);
+
+            createdShapes = GL15.glGenBuffers();
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, createdShapes);
+            GL15.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER,
+                    (long) SnowFlakes.COMPUTE_SHAPE_CAPACITY * SnowFlakes.COMPUTE_SHAPE_RECORD_BYTES,
+                    GL15.GL_DYNAMIC_COPY);
+
+            createdSplats = GL15.glGenBuffers();
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, createdSplats);
+            GL15.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER,
+                    (long) SnowFlakes.COMPUTE_SPLAT_CAPACITY * SnowFlakes.COMPUTE_SPLAT_RECORD_BYTES,
+                    GL15.GL_DYNAMIC_COPY);
+
+            createdBehindIndices = GL15.glGenBuffers();
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, createdBehindIndices);
+            GL15.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER,
+                    (long) SnowFlakes.COMPUTE_BEHIND_INDEX_ENTRIES * Integer.BYTES, GL15.GL_DYNAMIC_COPY);
+        } catch (RuntimeException exception) {
+            if (createdControl != 0) {
+                GL15.glDeleteBuffers(createdControl);
+            }
+            if (createdStateSoa != 0) {
+                GL15.glDeleteBuffers(createdStateSoa);
+            }
+            if (createdDots != 0) {
+                GL15.glDeleteBuffers(createdDots);
+            }
+            if (createdShapes != 0) {
+                GL15.glDeleteBuffers(createdShapes);
+            }
+            if (createdSplats != 0) {
+                GL15.glDeleteBuffers(createdSplats);
+            }
+            if (createdBehindIndices != 0) {
+                GL15.glDeleteBuffers(createdBehindIndices);
+            }
+            throw exception;
+        } finally {
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, previousSsbo);
+        }
+        nearControlBuffer = createdControl;
+        nearStateSoaBuffer = createdStateSoa;
+        nearDotsBuffer = createdDots;
+        nearShapesBuffer = createdShapes;
+        nearSplatsBuffer = createdSplats;
+        nearBehindIndicesBuffer = createdBehindIndices;
+    }
+
+    /**
+     * Lazily allocates the OpenGL 4.0/4.1 macOS fallback near-field resources (ping-pong state, splat and velocity
+     * textures, four shared draw textures, framebuffers and transform-feedback compaction objects) only when the
+     * fallback path actually runs.
+     */
+    private static void ensureNearFallbackResources() {
+        if (stateTextures[0] != 0) {
+            return;
         }
         // 0..1 state (RGBA32F), 2..3 splat (RGBA32F), 4..5 velocity (RGBA16F),
         // 6 flakeDrawColor (RGBA16F), 7 flakeDrawPos (RGBA32F), 8 flakeDrawStreak (RGBA16F), 9 splatDrawColor (RGBA16F):
         int[] textures = new int[10];
         int[] createdMotionFramebuffers = new int[2];
         int createdLookFramebuffer = 0;
-        int createdEmptyVao = 0;
         int createdVisibleVao = 0;
         int createdVisibleBuffer = 0;
         int createdTransformFeedback = 0;
@@ -1880,7 +2290,6 @@ public final class SnowfallRenderer {
                 throw new IllegalStateException("The snowflake look framebuffer is incomplete with status "
                         + lookStatus);
             }
-            createdEmptyVao = GL30.glGenVertexArrays();
 
             createdVisibleBuffer = GL15.glGenBuffers();
             GL15.glBindBuffer(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, createdVisibleBuffer);
@@ -1914,15 +2323,10 @@ public final class SnowfallRenderer {
             if (createdVisibleBuffer != 0) {
                 GL15.glDeleteBuffers(createdVisibleBuffer);
             }
-            if (createdEmptyVao != 0) {
-                GL30.glDeleteVertexArrays(createdEmptyVao);
-            }
             if (createdVisibleVao != 0) {
                 GL30.glDeleteVertexArrays(createdVisibleVao);
             }
-            failed = true;
-            LOGGER.error("The snowflake state cannot be made, so vanilla's snow draws instead.", exception);
-            return false;
+            throw exception;
         } finally {
             GL30.glBindVertexArray(previousVertexArray);
             BufferUploader.invalidate();
@@ -1946,13 +2350,10 @@ public final class SnowfallRenderer {
         motionFramebuffers[0] = createdMotionFramebuffers[0];
         motionFramebuffers[1] = createdMotionFramebuffers[1];
         lookFramebuffer = createdLookFramebuffer;
-        emptyVertexArray = createdEmptyVao;
         visibleVertexArray = createdVisibleVao;
         visibleBuffer = createdVisibleBuffer;
         visibleTransformFeedback = createdTransformFeedback;
         currentState = 0;
-        stateFilled = false;
-        return true;
     }
 
     /**
@@ -2162,6 +2563,8 @@ public final class SnowfallRenderer {
         failed = false;
         depthTilesFailed = false;
         farComputeFailed = false;
+        nearComputeFailed = false;
+        stateFilled = false;
         opaqueDepthTilesFrameNumber = -1L;
         SnowLeeMap.clearFailure();
     }
@@ -2180,15 +2583,17 @@ public final class SnowfallRenderer {
         String allocated = LightPillarSources.countsAllocations()
                 ? String.format(Locale.ROOT, "%d bytes allocated in the last frame", lastFrameAllocatedBytes)
                 : "allocations not counted by this JVM";
+        String nearBackend = nearLastUsedCompute ? "compute" : "fallback";
         String farBackend = farLastUsedCompute ? "compute" : "fallback";
         String farSummary = !SkySetting.SNOW_FAR_FIELD.isOn() ? "far off"
                 : String.format(Locale.ROOT, "far %d shells to %.0f blocks [%s] (update %s; behind %s; draw %s)",
                         lastFarActiveShells, lastFarMaxRange, farBackend, farUpdateTimer.describe(),
                         farBehindDrawTimer.describe(), farDrawTimer.describe());
-        return String.format(Locale.ROOT, "Snowfall: %d falling + %d blowing flakes drawn in the last frame "
+        return String.format(Locale.ROOT, "Snowfall [%s]: %d falling + %d blowing flakes drawn in the last frame "
                         + "(%.0f falling + %.0f blowing asked of %d at most%s, box %.0f blocks, tier %d); "
                         + "update %s (motion %s; look %s; depth %s); behind %s; draw %s; %s; %s; %s; %s; %s; %s",
-                lastInstances, lastBlowingInstances, lastAskedCount, lastBlowingAskedCount, SnowFlakes.CAPACITY,
+                nearBackend, lastInstances, lastBlowingInstances, lastAskedCount, lastBlowingAskedCount,
+                SnowFlakes.CAPACITY,
                 (lastAskedCount + lastBlowingAskedCount) > SnowFlakes.CAPACITY ? " (capped)" : "", lastBoxSide,
                 activeBoxTier, updateTimer.describe(), motionTimer.describe(), lookTimer.describe(),
                 depthTilesTimer.describe(), behindDrawTimer.describe(), drawTimer.describe(), farSummary, allocated,
@@ -4052,6 +4457,529 @@ public final class SnowfallRenderer {
         private void setUniforms(RenderTarget mainTarget) {
             GL20.glUniform2f(screenSizeUniform, (float) mainTarget.width, (float) mainTarget.height);
             if (shaped) {
+                GL20.glUniform1fv(shapeTileScalesUniform, FlakeShapeTexture.tileScales());
+            }
+        }
+    }
+
+    /**
+     * OpenGL 4.3+ single-pass motion compute program (snow_flake_update.comp): updates near flake states, velocities
+     * and splats in place across nearStateSoaBuffer.
+     */
+    private static final class NearComputeUpdateProgram {
+        private int programId;
+        @Nullable
+        private FHShaders.ComputeShader computeShader;
+        private int fillStateUniform;
+        private int stepSecondsUniform;
+        private int windVelocityUniform;
+        private int baseFallSpeedUniform;
+        private int inertiaScaleUniform;
+        private int turbulenceStrengthUniform;
+        private int turbulenceScaleUniform;
+        private int turbEyeUv1Uniform;
+        private int turbEyeUv2Uniform;
+        private int boxSideUniform;
+        private int flutterRadiusUniform;
+        private int previousCameraInBoxUniform;
+        private int cameraInBoxUniform;
+        private int cameraStepUniform;
+        private int cameraFromSplatOriginUniform;
+        private int collidesUniform;
+        private int cameraBlockUniform;
+        private int cameraFractionUniform;
+        private int volumeCornerUniform;
+        private int leafPorosityUniform;
+        private int splatSecondsUniform;
+        private int frameCounterUniform;
+        private int crystalWeightsUniform;
+        private int blowingGrainStartUniform;
+        private int blowingHeightScaleUniform;
+        private int hasNoLeavesHeightsUniform;
+        private int hasLeeMapUniform;
+        private int hasCavityMapUniform;
+        private int cavityMinUniform;
+        private int cavityBrakeLengthUniform;
+        private int cavitySwirlUniform;
+        private int cavityDowndraftUniform;
+        private int cameraFromLeeAnchorUniform;
+        private int cameraFromSmoothMinUniform;
+        private int leeWindDirectionUniform;
+        private int leeFallSpeedUniform;
+        private int farHeightsMinUniform;
+        private int hasSnowFieldUniform;
+        private int fieldMaskUniform;
+        private int shownMinUniform;
+        private int shownMaxUniform;
+        private int highestSurfaceUniform;
+
+        private void use() {
+            FHShaders.ComputeShader newShader = FHShaders.getSnowNearComputeUpdate();
+            if (programId == 0 || computeShader != newShader) {
+                if (programId != 0) {
+                    GL20.glDeleteProgram(programId);
+                    programId = 0;
+                }
+                int created = linkComputeProgram(newShader.shaderId());
+                programId = created;
+                computeShader = newShader;
+                GL20.glUseProgram(programId);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "turbulenceField"), TURBULENCE_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "shapeVolume"), SHAPE_VOLUME_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "shapeRows"), SHAPE_ROWS_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "leeMap"), LEE_MAP_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "noLeavesHeights"), NO_LEAVES_HEIGHT_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "smoothHeights"), SMOOTH_HEIGHT_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "cavityMap"), CAVITY_MAP_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "snowField"), SNOW_FIELD_UNIT);
+                crystalWeightsBuffer.clear();
+                for (int category = 0; category < SnowFlakes.CATEGORY_COUNT; category++) {
+                    crystalWeightsBuffer.put(category, (float) SnowCrystalMix.typeFallShare(category));
+                }
+                crystalWeightsBuffer.rewind();
+                GL20.glUniform1fv(GL20.glGetUniformLocation(programId, "typeFallShares"), crystalWeightsBuffer);
+                crystalWeightsBuffer.clear();
+                for (int category = 0; category < SnowFlakes.CATEGORY_COUNT; category++) {
+                    crystalWeightsBuffer.put(category, (float) SnowCrystalMix.typeResponseSeconds(category));
+                }
+                crystalWeightsBuffer.rewind();
+                GL20.glUniform1fv(GL20.glGetUniformLocation(programId, "typeResponseSeconds"), crystalWeightsBuffer);
+                fillStateUniform = GL20.glGetUniformLocation(programId, "fillState");
+                stepSecondsUniform = GL20.glGetUniformLocation(programId, "stepSeconds");
+                windVelocityUniform = GL20.glGetUniformLocation(programId, "windVelocity");
+                baseFallSpeedUniform = GL20.glGetUniformLocation(programId, "baseFallSpeed");
+                inertiaScaleUniform = GL20.glGetUniformLocation(programId, "inertiaScale");
+                turbulenceStrengthUniform = GL20.glGetUniformLocation(programId, "turbulenceStrength");
+                turbulenceScaleUniform = GL20.glGetUniformLocation(programId, "turbulenceScale");
+                turbEyeUv1Uniform = GL20.glGetUniformLocation(programId, "turbEyeUv1");
+                turbEyeUv2Uniform = GL20.glGetUniformLocation(programId, "turbEyeUv2");
+                boxSideUniform = GL20.glGetUniformLocation(programId, "boxSide");
+                flutterRadiusUniform = GL20.glGetUniformLocation(programId, "flutterRadius");
+                previousCameraInBoxUniform = GL20.glGetUniformLocation(programId, "previousCameraInBox");
+                cameraInBoxUniform = GL20.glGetUniformLocation(programId, "cameraInBox");
+                cameraStepUniform = GL20.glGetUniformLocation(programId, "cameraStep");
+                cameraFromSplatOriginUniform = GL20.glGetUniformLocation(programId, "cameraFromSplatOrigin");
+                collidesUniform = GL20.glGetUniformLocation(programId, "collides");
+                cameraBlockUniform = GL20.glGetUniformLocation(programId, "cameraBlock");
+                cameraFractionUniform = GL20.glGetUniformLocation(programId, "cameraFraction");
+                volumeCornerUniform = GL20.glGetUniformLocation(programId, "volumeCorner");
+                leafPorosityUniform = GL20.glGetUniformLocation(programId, "leafPorosity");
+                splatSecondsUniform = GL20.glGetUniformLocation(programId, "splatSeconds");
+                frameCounterUniform = GL20.glGetUniformLocation(programId, "frameCounter");
+                crystalWeightsUniform = GL20.glGetUniformLocation(programId, "crystalWeights");
+                blowingGrainStartUniform = GL20.glGetUniformLocation(programId, "blowingGrainStart");
+                blowingHeightScaleUniform = GL20.glGetUniformLocation(programId, "blowingHeightScale");
+                hasNoLeavesHeightsUniform = GL20.glGetUniformLocation(programId, "hasNoLeavesHeights");
+                hasLeeMapUniform = GL20.glGetUniformLocation(programId, "hasLeeMap");
+                hasCavityMapUniform = GL20.glGetUniformLocation(programId, "hasCavityMap");
+                cavityMinUniform = GL20.glGetUniformLocation(programId, "cavityMin");
+                cavityBrakeLengthUniform = GL20.glGetUniformLocation(programId, "cavityBrakeLength");
+                cavitySwirlUniform = GL20.glGetUniformLocation(programId, "cavitySwirl");
+                cavityDowndraftUniform = GL20.glGetUniformLocation(programId, "cavityDowndraft");
+                cameraFromLeeAnchorUniform = GL20.glGetUniformLocation(programId, "cameraFromLeeAnchor");
+                cameraFromSmoothMinUniform = GL20.glGetUniformLocation(programId, "cameraFromSmoothMin");
+                leeWindDirectionUniform = GL20.glGetUniformLocation(programId, "leeWindDirection");
+                leeFallSpeedUniform = GL20.glGetUniformLocation(programId, "leeFallSpeed");
+                farHeightsMinUniform = GL20.glGetUniformLocation(programId, "farHeightsMin");
+                hasSnowFieldUniform = GL20.glGetUniformLocation(programId, "hasSnowField");
+                fieldMaskUniform = GL20.glGetUniformLocation(programId, "fieldMask");
+                shownMinUniform = GL20.glGetUniformLocation(programId, "shownMin");
+                shownMaxUniform = GL20.glGetUniformLocation(programId, "shownMax");
+                highestSurfaceUniform = GL20.glGetUniformLocation(programId, "highestSurface");
+                return;
+            }
+            GL20.glUseProgram(programId);
+        }
+
+        private void setUniforms(WeatherLaw law, boolean fill, double stepSeconds, double windDirection,
+                double flakeWindSpeed, double baseFallSpeed, double inertiaScale, double turbulenceStrength,
+                double turbulenceScale, float[] eyeUv1, float[] eyeUv2, int blowingGrainStart,
+                double blowingHeightScale, boolean hasNoLeavesHeights, double boxSide, Vec3 camera, int blockX,
+                int blockY, int blockZ, @Nullable SnowShapeVolume volume, @Nullable SnowField snowField,
+                boolean hasSnowField, float highestSurface, @Nullable FarHeights farHeights, boolean leeActive,
+                boolean cavityActive, int frameCounter) {
+            GL20.glUniform1i(fillStateUniform, fill ? 1 : 0);
+            GL20.glUniform1f(stepSecondsUniform, (float) stepSeconds);
+            GL20.glUniform2f(windVelocityUniform, (float) (flakeWindSpeed * Math.cos(windDirection)),
+                    (float) (flakeWindSpeed * Math.sin(windDirection)));
+            GL20.glUniform1f(baseFallSpeedUniform, (float) baseFallSpeed);
+            GL20.glUniform1f(inertiaScaleUniform, (float) inertiaScale);
+            GL20.glUniform1f(turbulenceStrengthUniform, (float) turbulenceStrength);
+            GL20.glUniform1f(turbulenceScaleUniform, (float) turbulenceScale);
+            GL20.glUniform3f(turbEyeUv1Uniform, eyeUv1[0], eyeUv1[1], eyeUv1[2]);
+            GL20.glUniform3f(turbEyeUv2Uniform, eyeUv2[0], eyeUv2[1], eyeUv2[2]);
+            GL20.glUniform1i(blowingGrainStartUniform, blowingGrainStart);
+            GL20.glUniform1f(blowingHeightScaleUniform, (float) blowingHeightScale);
+            GL20.glUniform1i(hasNoLeavesHeightsUniform, hasNoLeavesHeights ? 1 : 0);
+            GL20.glUniform1f(boxSideUniform, (float) boxSide);
+            GL20.glUniform1f(flutterRadiusUniform, (float) SkySetting.SNOW_FLUTTER.get());
+            GL20.glUniform3f(previousCameraInBoxUniform, (float) SnowFlakes.wrap(lastUpdateCameraX, boxSide),
+                    (float) SnowFlakes.wrap(lastUpdateCameraY, boxSide),
+                    (float) SnowFlakes.wrap(lastUpdateCameraZ, boxSide));
+            GL20.glUniform3f(cameraInBoxUniform, (float) SnowFlakes.wrap(camera.x, boxSide),
+                    (float) SnowFlakes.wrap(camera.y, boxSide), (float) SnowFlakes.wrap(camera.z, boxSide));
+            GL20.glUniform3f(cameraStepUniform, (float) (camera.x - lastUpdateCameraX),
+                    (float) (camera.y - lastUpdateCameraY), (float) (camera.z - lastUpdateCameraZ));
+            GL20.glUniform3f(cameraFromSplatOriginUniform, (float) (camera.x - splatOriginX),
+                    (float) (camera.y - splatOriginY), (float) (camera.z - splatOriginZ));
+            GL20.glUniform1i(collidesUniform, volume != null ? 1 : 0);
+            GL20.glUniform3i(cameraBlockUniform, blockX, blockY, blockZ);
+            GL20.glUniform3f(cameraFractionUniform, (float) (camera.x - blockX), (float) (camera.y - blockY),
+                    (float) (camera.z - blockZ));
+            if (volume != null) {
+                GL20.glUniform3i(volumeCornerUniform, volume.originX() - blockX, volume.originY() - blockY,
+                        volume.originZ() - blockZ);
+            }
+            GL20.glUniform1i(hasSnowFieldUniform, hasSnowField ? 1 : 0);
+            GL20.glUniform1i(fieldMaskUniform, hasSnowField && snowField != null ? snowField.size() - 1 : 0);
+            if (hasSnowField) {
+                GL20.glUniform3i(shownMinUniform, SnowFieldTextures.shownMinX(), SnowFieldTextures.shownMinY(),
+                        SnowFieldTextures.shownMinZ());
+                GL20.glUniform3i(shownMaxUniform, SnowFieldTextures.shownMaxX(), SnowFieldTextures.shownMaxY(),
+                        SnowFieldTextures.shownMaxZ());
+            }
+            GL20.glUniform1f(highestSurfaceUniform, highestSurface);
+            GL20.glUniform1f(leafPorosityUniform, (float) SkySetting.FOG_LEAF_POROSITY.get());
+            GL20.glUniform1f(splatSecondsUniform, (float) SkySetting.SNOW_SPLAT_SECONDS.get());
+            GL20.glUniform1i(frameCounterUniform, frameCounter);
+            crystalWeightsBuffer.clear();
+            for (int category = 0; category < SHAPE_CATEGORIES.length; category++) {
+                crystalWeightsBuffer.put(category, (float) law.crystalWeight(SHAPE_CATEGORIES[category]));
+            }
+            crystalWeightsBuffer.rewind();
+            GL20.glUniform1fv(crystalWeightsUniform, crystalWeightsBuffer);
+            GL20.glUniform1i(hasLeeMapUniform, leeActive ? 1 : 0);
+            GL20.glUniform1i(hasCavityMapUniform, cavityActive ? 1 : 0);
+            GL20.glUniform1f(cavityBrakeLengthUniform, (float) SkySetting.SNOW_CAVITY_BRAKE_LENGTH.get());
+            GL20.glUniform1f(cavitySwirlUniform, (float) SkySetting.SNOW_CAVITY_SWIRL.get());
+            GL20.glUniform1f(cavityDowndraftUniform, (float) SkySetting.SNOW_CAVITY_DOWNDRAFT.get());
+            if (cavityActive) {
+                GL20.glUniform2i(cavityMinUniform, FogCavityMap.publishedMinX(), FogCavityMap.publishedMinZ());
+            }
+            if ((leeActive || cavityActive || hasNoLeavesHeights) && farHeights != null) {
+                GL20.glUniform2i(farHeightsMinUniform, farHeights.originChunkX() * CHUNK_WIDTH,
+                        farHeights.originChunkZ() * CHUNK_WIDTH);
+            }
+            if (leeActive && farHeights != null) {
+                GL20.glUniform2f(cameraFromLeeAnchorUniform, (float) (camera.x - SnowLeeMap.publishedAnchorX()),
+                        (float) (camera.z - SnowLeeMap.publishedAnchorZ()));
+                GL20.glUniform2f(cameraFromSmoothMinUniform, (float) (camera.x - SnowLeeMap.publishedSmoothMinX()),
+                        (float) (camera.z - SnowLeeMap.publishedSmoothMinZ()));
+                GL20.glUniform2f(leeWindDirectionUniform, (float) SnowLeeMap.publishedDirX(),
+                        (float) SnowLeeMap.publishedDirZ());
+                GL20.glUniform1f(leeFallSpeedUniform,
+                        (float) SnowLee.leeFallSpeed(SnowLeeMap.publishedSlope(), flakeWindSpeed));
+            }
+        }
+    }
+
+    /**
+     * OpenGL 4.3+ fused look and compaction compute program (snow_flake_look.comp): evaluates near flake and splat
+     * visibility, shading and projection, then compacts surviving records into nearDots, nearShapes, nearSplats,
+     * behind-translucent index partitions and DrawArraysIndirectCommands.
+     */
+    private static final class NearComputeLookProgram {
+        private final LampLightBinding lamps = new LampLightBinding(FIRST_LAMP_UNIT, SnowFlakes.LOOK_LAMP_CASCADES);
+        private int programId;
+        @Nullable
+        private FHShaders.ComputeShader computeShader;
+        private int hasLampFroxelsUniform;
+        private int lampLiftMaxUniform;
+        private int boxSideUniform;
+        private int boxFadeWidthUniform;
+        private int flutterRadiusUniform;
+        private int cameraInBoxUniform;
+        private int cameraFromSplatOriginUniform;
+        private int cameraBlockUniform;
+        private int cameraFractionUniform;
+        private int splatSecondsUniform;
+        private int viewProjectionUniform;
+        private int screenSizeUniform;
+        private int pixelsPerBlockUniform;
+        private int frustumPlaneScalesUniform;
+        private int maxShapeReachUniform;
+        private int shapeTileScalesUniform;
+        private int depthTileSizeUniform;
+        private int hasDepthTilesUniform;
+        private int hasTranslucentDepthUniform;
+        private int fallingInstancesUniform;
+        private int drawnCountUniform;
+        private int blowingGrainStartUniform;
+        private int blowingDrawnCountUniform;
+        private int blowingGrainSizeUniform;
+        private int blowingHeightScaleUniform;
+        private int hasNoLeavesHeightsUniform;
+        private int baseFlakeSizeUniform;
+        private int splatFlakeSizeUniform;
+        private int shutterSecondsUniform;
+        private int flakeBrightnessUniform;
+        private int snowColorUniform;
+        private int eyeExtinctionUniform;
+        private int heightScaleUniform;
+        private int fogEyeUniform;
+        private int fogEyeFractionUniform;
+        private int hasShareVolumeUniform;
+        private int columnCountUniform;
+        private int rowCountUniform;
+        private int sliceCountUniform;
+        private int rangeDistanceUniform;
+        private int divisorUniform;
+        private int hasLeeMapUniform;
+        private int hasCavityMapUniform;
+        private int cavityMinUniform;
+        private int cavityBrakeLengthUniform;
+        private int cavitySwirlUniform;
+        private int cameraFromLeeAnchorUniform;
+        private int cameraFromSmoothMinUniform;
+        private int leeWindDirectionUniform;
+        private int leeBandUniform;
+        private int farHeightsMinUniform;
+
+        private void use() {
+            FHShaders.ComputeShader newShader = FHShaders.getSnowNearComputeLook();
+            if (programId == 0 || computeShader != newShader) {
+                if (programId != 0) {
+                    GL20.glDeleteProgram(programId);
+                    programId = 0;
+                }
+                int created = linkComputeProgram(newShader.shaderId());
+                programId = created;
+                computeShader = newShader;
+                GL20.glUseProgram(programId);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "excesses"), EXCESS_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "shareVolume"), SHARE_VOLUME_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "depthTiles"), LOOK_DEPTH_TILES_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "leeMap"), LEE_MAP_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "noLeavesHeights"), NO_LEAVES_HEIGHT_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "smoothHeights"), SMOOTH_HEIGHT_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "cavityMap"), CAVITY_MAP_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "lampLightmap"), LIGHTMAP_UNIT);
+                lamps.locate(programId);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "lampFroxels"), LOOK_LAMP_FROXELS_UNIT);
+                hasLampFroxelsUniform = GL20.glGetUniformLocation(programId, "hasLampFroxels");
+                lampLiftMaxUniform = GL20.glGetUniformLocation(programId, "lampLiftMax");
+                GL20.glUniform3i(GL20.glGetUniformLocation(programId, "shareLayout"), FogShareVolume.SIDE,
+                        FogShareVolume.ORIGIN, FogShareVolume.TILES_ACROSS);
+                crystalWeightsBuffer.clear();
+                for (int category = 0; category < SnowFlakes.CATEGORY_COUNT; category++) {
+                    crystalWeightsBuffer.put(category, (float) SnowCrystalMix.typeSizeShare(category));
+                }
+                crystalWeightsBuffer.rewind();
+                GL20.glUniform1fv(GL20.glGetUniformLocation(programId, "typeSizeShares"), crystalWeightsBuffer);
+                boxSideUniform = GL20.glGetUniformLocation(programId, "boxSide");
+                boxFadeWidthUniform = GL20.glGetUniformLocation(programId, "boxFadeWidth");
+                flutterRadiusUniform = GL20.glGetUniformLocation(programId, "flutterRadius");
+                cameraInBoxUniform = GL20.glGetUniformLocation(programId, "cameraInBox");
+                cameraFromSplatOriginUniform = GL20.glGetUniformLocation(programId, "cameraFromSplatOrigin");
+                cameraBlockUniform = GL20.glGetUniformLocation(programId, "cameraBlock");
+                cameraFractionUniform = GL20.glGetUniformLocation(programId, "cameraFraction");
+                splatSecondsUniform = GL20.glGetUniformLocation(programId, "splatSeconds");
+                viewProjectionUniform = GL20.glGetUniformLocation(programId, "viewProjection");
+                screenSizeUniform = GL20.glGetUniformLocation(programId, "screenSize");
+                pixelsPerBlockUniform = GL20.glGetUniformLocation(programId, "pixelsPerBlock");
+                frustumPlaneScalesUniform = GL20.glGetUniformLocation(programId, "frustumPlaneScales");
+                maxShapeReachUniform = GL20.glGetUniformLocation(programId, "maxShapeReach");
+                shapeTileScalesUniform = GL20.glGetUniformLocation(programId, "shapeTileScales");
+                depthTileSizeUniform = GL20.glGetUniformLocation(programId, "depthTileSize");
+                hasDepthTilesUniform = GL20.glGetUniformLocation(programId, "hasDepthTiles");
+                hasTranslucentDepthUniform = GL20.glGetUniformLocation(programId, "hasTranslucentDepth");
+                fallingInstancesUniform = GL20.glGetUniformLocation(programId, "fallingInstances");
+                drawnCountUniform = GL20.glGetUniformLocation(programId, "drawnCount");
+                blowingGrainStartUniform = GL20.glGetUniformLocation(programId, "blowingGrainStart");
+                blowingDrawnCountUniform = GL20.glGetUniformLocation(programId, "blowingDrawnCount");
+                blowingGrainSizeUniform = GL20.glGetUniformLocation(programId, "blowingGrainSize");
+                blowingHeightScaleUniform = GL20.glGetUniformLocation(programId, "blowingHeightScale");
+                hasNoLeavesHeightsUniform = GL20.glGetUniformLocation(programId, "hasNoLeavesHeights");
+                baseFlakeSizeUniform = GL20.glGetUniformLocation(programId, "baseFlakeSize");
+                splatFlakeSizeUniform = GL20.glGetUniformLocation(programId, "splatFlakeSize");
+                shutterSecondsUniform = GL20.glGetUniformLocation(programId, "shutterSeconds");
+                flakeBrightnessUniform = GL20.glGetUniformLocation(programId, "flakeBrightness");
+                snowColorUniform = GL20.glGetUniformLocation(programId, "snowColor");
+                eyeExtinctionUniform = GL20.glGetUniformLocation(programId, "eyeExtinction");
+                heightScaleUniform = GL20.glGetUniformLocation(programId, "heightScale");
+                fogEyeUniform = GL20.glGetUniformLocation(programId, "fogEye");
+                fogEyeFractionUniform = GL20.glGetUniformLocation(programId, "fogEyeFraction");
+                hasShareVolumeUniform = GL20.glGetUniformLocation(programId, "hasShareVolume");
+                columnCountUniform = GL20.glGetUniformLocation(programId, "columnCount");
+                rowCountUniform = GL20.glGetUniformLocation(programId, "rowCount");
+                sliceCountUniform = GL20.glGetUniformLocation(programId, "sliceCount");
+                rangeDistanceUniform = GL20.glGetUniformLocation(programId, "rangeDistance");
+                divisorUniform = GL20.glGetUniformLocation(programId, "divisor");
+                hasLeeMapUniform = GL20.glGetUniformLocation(programId, "hasLeeMap");
+                hasCavityMapUniform = GL20.glGetUniformLocation(programId, "hasCavityMap");
+                cavityMinUniform = GL20.glGetUniformLocation(programId, "cavityMin");
+                cavityBrakeLengthUniform = GL20.glGetUniformLocation(programId, "cavityBrakeLength");
+                cavitySwirlUniform = GL20.glGetUniformLocation(programId, "cavitySwirl");
+                cameraFromLeeAnchorUniform = GL20.glGetUniformLocation(programId, "cameraFromLeeAnchor");
+                cameraFromSmoothMinUniform = GL20.glGetUniformLocation(programId, "cameraFromSmoothMin");
+                leeWindDirectionUniform = GL20.glGetUniformLocation(programId, "leeWindDirection");
+                leeBandUniform = GL20.glGetUniformLocation(programId, "leeBand");
+                farHeightsMinUniform = GL20.glGetUniformLocation(programId, "farHeightsMin");
+                return;
+            }
+            GL20.glUseProgram(programId);
+        }
+
+        private void setUniforms(RenderTarget mainTarget, double boxSide, double baseFlakeSize, double splatFlakeSize,
+                double drawnCount, int fallingInstances, int blowingGrainStart, double blowingDrawnCount,
+                double blowingGrainSize, double blowingHeightScale, boolean hasNoLeavesHeights, float pixelsPerBlock,
+                boolean hasShareVolume, Vec3 camera, int blockX, int blockY, int blockZ,
+                @Nullable FarHeights farHeights, boolean leeActive, boolean cavityActive, boolean useDepthTiles,
+                boolean hasTranslucentDepth) {
+            GL20.glUniform1f(boxSideUniform, (float) boxSide);
+            GL20.glUniform1f(boxFadeWidthUniform, (float) SnowFlakes.boxFadeWidth(boxSide, BOX_FADE_WIDTH));
+            GL20.glUniform1f(flutterRadiusUniform, (float) SkySetting.SNOW_FLUTTER.get());
+            GL20.glUniform3f(cameraInBoxUniform, (float) SnowFlakes.wrap(camera.x, boxSide),
+                    (float) SnowFlakes.wrap(camera.y, boxSide), (float) SnowFlakes.wrap(camera.z, boxSide));
+            GL20.glUniform3f(cameraFromSplatOriginUniform, (float) (camera.x - splatOriginX),
+                    (float) (camera.y - splatOriginY), (float) (camera.z - splatOriginZ));
+            GL20.glUniform3i(cameraBlockUniform, blockX, blockY, blockZ);
+            GL20.glUniform3f(cameraFractionUniform, (float) (camera.x - blockX), (float) (camera.y - blockY),
+                    (float) (camera.z - blockZ));
+            GL20.glUniform1f(splatSecondsUniform, (float) SkySetting.SNOW_SPLAT_SECONDS.get());
+            viewProjection.get(matrixBuffer);
+            GL20.glUniformMatrix4fv(viewProjectionUniform, false, matrixBuffer);
+            GL20.glUniform2f(screenSizeUniform, (float) mainTarget.width, (float) mainTarget.height);
+            GL20.glUniform1f(pixelsPerBlockUniform, pixelsPerBlock);
+            GL20.glUniform4f(frustumPlaneScalesUniform, frustumPlaneScales[0], frustumPlaneScales[1],
+                    frustumPlaneScales[2], frustumPlaneScales[3]);
+            GL20.glUniform1f(maxShapeReachUniform, FlakeShapeTexture.maxTileScale());
+            GL20.glUniform1fv(shapeTileScalesUniform, FlakeShapeTexture.tileScales());
+            GL20.glUniform2i(depthTileSizeUniform, depthTileWidth, depthTileHeight);
+            GL20.glUniform1i(hasDepthTilesUniform, useDepthTiles ? 1 : 0);
+            GL20.glUniform1i(hasTranslucentDepthUniform, hasTranslucentDepth ? 1 : 0);
+            GL20.glUniform1i(fallingInstancesUniform, fallingInstances);
+            GL20.glUniform1f(drawnCountUniform, (float) drawnCount);
+            GL20.glUniform1i(blowingGrainStartUniform, blowingGrainStart);
+            GL20.glUniform1f(blowingDrawnCountUniform, (float) blowingDrawnCount);
+            GL20.glUniform1f(blowingGrainSizeUniform, (float) blowingGrainSize);
+            GL20.glUniform1f(blowingHeightScaleUniform, (float) blowingHeightScale);
+            GL20.glUniform1i(hasNoLeavesHeightsUniform, hasNoLeavesHeights ? 1 : 0);
+            GL20.glUniform1f(baseFlakeSizeUniform, (float) baseFlakeSize);
+            GL20.glUniform1f(splatFlakeSizeUniform, (float) splatFlakeSize);
+            GL20.glUniform1f(shutterSecondsUniform, (float) SkySetting.SNOW_STREAK_SECONDS.get());
+            GL20.glUniform1f(flakeBrightnessUniform, (float) SkySetting.SNOW_FLAKE_BRIGHTNESS.get());
+            GL20.glUniform3f(snowColorUniform, WeatherFogRenderer.snowColor(0), WeatherFogRenderer.snowColor(1),
+                    WeatherFogRenderer.snowColor(2));
+            GL20.glUniform1f(eyeExtinctionUniform, (float) WeatherFogRenderer.eyeExtinction());
+            GL20.glUniform1f(heightScaleUniform, (float) WeatherFogRenderer.heightScale());
+            GL20.glUniform3f(fogEyeUniform, WeatherFogRenderer.eyeOffset(0), WeatherFogRenderer.eyeOffset(1),
+                    WeatherFogRenderer.eyeOffset(2));
+            GL20.glUniform3f(fogEyeFractionUniform, (float) WeatherFogRenderer.eyeFractionX(),
+                    (float) WeatherFogRenderer.eyeFractionY(), (float) WeatherFogRenderer.eyeFractionZ());
+            GL20.glUniform1i(hasShareVolumeUniform, hasShareVolume ? 1 : 0);
+            GL20.glUniform1i(columnCountUniform, WeatherFogRenderer.froxelColumnCount());
+            GL20.glUniform1i(rowCountUniform, WeatherFogRenderer.froxelRowCount());
+            GL20.glUniform1i(sliceCountUniform, WeatherFogRenderer.froxelSliceCount());
+            GL20.glUniform1f(rangeDistanceUniform, (float) WeatherFogRenderer.froxelRangeDistance());
+            GL20.glUniform1i(divisorUniform, WeatherFogRenderer.froxelDivisor());
+            GL20.glUniform1i(hasLeeMapUniform, leeActive ? 1 : 0);
+            GL20.glUniform1i(hasCavityMapUniform, cavityActive ? 1 : 0);
+            GL20.glUniform1f(cavityBrakeLengthUniform, (float) SkySetting.SNOW_CAVITY_BRAKE_LENGTH.get());
+            GL20.glUniform1f(cavitySwirlUniform, (float) SkySetting.SNOW_CAVITY_SWIRL.get());
+            if (cavityActive) {
+                GL20.glUniform2i(cavityMinUniform, FogCavityMap.publishedMinX(), FogCavityMap.publishedMinZ());
+            }
+            if ((leeActive || cavityActive || hasNoLeavesHeights) && farHeights != null) {
+                GL20.glUniform2i(farHeightsMinUniform, farHeights.originChunkX() * CHUNK_WIDTH,
+                        farHeights.originChunkZ() * CHUNK_WIDTH);
+            }
+            if (leeActive && farHeights != null) {
+                GL20.glUniform2f(cameraFromLeeAnchorUniform, (float) (camera.x - SnowLeeMap.publishedAnchorX()),
+                        (float) (camera.z - SnowLeeMap.publishedAnchorZ()));
+                GL20.glUniform2f(cameraFromSmoothMinUniform, (float) (camera.x - SnowLeeMap.publishedSmoothMinX()),
+                        (float) (camera.z - SnowLeeMap.publishedSmoothMinZ()));
+                GL20.glUniform2f(leeWindDirectionUniform, (float) SnowLeeMap.publishedDirX(),
+                        (float) SnowLeeMap.publishedDirZ());
+                GL20.glUniform1f(leeBandUniform, (float) SkySetting.SNOW_LEE_BAND.get());
+            }
+        }
+    }
+
+    /**
+     * OpenGL 4.3+ indirect draw program (snow_flakes_draw_indirect.glsl): vertex + fragment stages only (zero geometry
+     * shader), specialized for pure-dot flakes, shaped flakes or face-aligned splats and foreground vs
+     * behind-translucent passes.
+     */
+    private static final class NearIndirectDrawProgram {
+        private static final int KIND_DOT = 0;
+        private static final int KIND_SHAPE = 1;
+        private static final int KIND_SPLAT = 2;
+
+        private final int kind;
+        private final boolean behind;
+        @Nullable
+        private ShaderProgram program;
+        @Nullable
+        private Shader vertex;
+        @Nullable
+        private Shader fragment;
+        private int screenSizeUniform;
+        private int shapeTileScalesUniform;
+
+        private NearIndirectDrawProgram(int kind, boolean behind) {
+            this.kind = kind;
+            this.behind = behind;
+        }
+
+        private void use() {
+            Shader newVertex;
+            Shader newFragment;
+            if (kind == KIND_DOT) {
+                newVertex = behind ? FHShaders.getSnowNearDrawDotBehindVertex() : FHShaders.getSnowNearDrawDotVertex();
+                newFragment = behind ? FHShaders.getSnowNearDrawDotBehindFragment()
+                        : FHShaders.getSnowNearDrawDotFragment();
+            } else if (kind == KIND_SHAPE) {
+                newVertex = behind ? FHShaders.getSnowNearDrawShapeBehindVertex()
+                        : FHShaders.getSnowNearDrawShapeVertex();
+                newFragment = behind ? FHShaders.getSnowNearDrawShapeBehindFragment()
+                        : FHShaders.getSnowNearDrawShapeFragment();
+            } else {
+                newVertex = behind ? FHShaders.getSnowNearDrawSplatBehindVertex()
+                        : FHShaders.getSnowNearDrawSplatVertex();
+                newFragment = behind ? FHShaders.getSnowNearDrawSplatBehindFragment()
+                        : FHShaders.getSnowNearDrawSplatFragment();
+            }
+            if (program == null || vertex != newVertex || fragment != newFragment) {
+                if (program != null) {
+                    program.delete();
+                    program = null;
+                }
+                ShaderProgram created = new ShaderProgram();
+                try {
+                    created.attach(newVertex).attach(newFragment);
+                    created.linkProgram();
+                } catch (RuntimeException exception) {
+                    created.delete();
+                    throw exception;
+                }
+                program = created;
+                vertex = newVertex;
+                fragment = newFragment;
+                program.use();
+                int programId = program.programId;
+                if (kind == KIND_DOT || kind == KIND_SHAPE) {
+                    screenSizeUniform = GL20.glGetUniformLocation(programId, "screenSize");
+                }
+                if (kind == KIND_SHAPE || kind == KIND_SPLAT) {
+                    GL20.glUniform1i(GL20.glGetUniformLocation(programId, "flakeShapes"), FLAKE_SHAPES_UNIT);
+                }
+                if (kind == KIND_SPLAT) {
+                    shapeTileScalesUniform = GL20.glGetUniformLocation(programId, "shapeTileScales");
+                }
+                if (behind) {
+                    GL20.glUniform1i(GL20.glGetUniformLocation(programId, "translucentDepth"), TRANSLUCENT_DEPTH_UNIT);
+                }
+                return;
+            }
+            GL20.glUseProgram(program.programId);
+        }
+
+        private void setUniforms(RenderTarget mainTarget) {
+            if (kind == KIND_DOT || kind == KIND_SHAPE) {
+                GL20.glUniform2f(screenSizeUniform, (float) mainTarget.width, (float) mainTarget.height);
+            }
+            if (kind == KIND_SPLAT) {
                 GL20.glUniform1fv(shapeTileScalesUniform, FlakeShapeTexture.tileScales());
             }
         }

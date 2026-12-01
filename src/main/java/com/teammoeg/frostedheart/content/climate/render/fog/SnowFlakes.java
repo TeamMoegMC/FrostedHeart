@@ -46,6 +46,44 @@ public final class SnowFlakes {
      */
     public static final int COMPACT_GROUP_SIZE = 32;
     /**
+     * OpenGL 4.3+ near-field compute fast-path workgroup size, SoA state layout, SSBO capacities, indirect control
+     * buffer offsets and bit-packing constants shared by snow_flake_update.comp, snow_flake_look.comp and
+     * snow_flakes_draw_indirect.glsl.
+     */
+    public static final int COMPUTE_GROUP_SIZE = 64;
+    public static final int COMPUTE_DISPATCH_GROUPS = CAPACITY / COMPUTE_GROUP_SIZE;
+    public static final int COMPUTE_STATE_OFFSET = 0;
+    public static final int COMPUTE_SPLAT_OFFSET = CAPACITY;
+    public static final int COMPUTE_VELOCITY_OFFSET = 2 * CAPACITY;
+    public static final int COMPUTE_STATE_VEC4S = 3 * CAPACITY;
+    public static final int COMPUTE_STATE_VEC4_BYTES = 16;
+    public static final int COMPUTE_DOT_CAPACITY = CAPACITY;
+    public static final int COMPUTE_SHAPE_CAPACITY = CAPACITY;
+    public static final int COMPUTE_SPLAT_CAPACITY = CAPACITY;
+    public static final int COMPUTE_DOT_RECORD_BYTES = 32;
+    public static final int COMPUTE_SHAPE_RECORD_BYTES = 48;
+    public static final int COMPUTE_SPLAT_RECORD_BYTES = 64;
+    public static final int COMPUTE_BEHIND_DOT_OFFSET = 0;
+    public static final int COMPUTE_BEHIND_SHAPE_OFFSET = CAPACITY;
+    public static final int COMPUTE_BEHIND_SPLAT_OFFSET = 2 * CAPACITY;
+    public static final int COMPUTE_BEHIND_INDEX_ENTRIES = 3 * CAPACITY;
+    public static final int COMPUTE_QUAD_VERTICES = 6;
+    public static final int COMPUTE_CONTROL_INTS = 32;
+    public static final long COMPUTE_DOT_DRAW_OFFSET = 0L;
+    public static final long COMPUTE_SHAPE_DRAW_OFFSET = 16L;
+    public static final long COMPUTE_SPLAT_DRAW_OFFSET = 32L;
+    public static final long COMPUTE_BEHIND_DOT_DRAW_OFFSET = 48L;
+    public static final long COMPUTE_BEHIND_SHAPE_DRAW_OFFSET = 64L;
+    public static final long COMPUTE_BEHIND_SPLAT_DRAW_OFFSET = 80L;
+    public static final int COMPUTE_SHAPE_WEIGHT_MAX = 1023;
+    public static final int COMPUTE_SHAPE_WEIGHT_SHIFT = 16;
+    public static final int COMPUTE_SHAPE_INDEX_SHIFT = 26;
+    public static final int COMPUTE_SHAPE_INDEX_MASK = 0x3F;
+    public static final double COMPUTE_MIN_SHAPE_WEIGHT = 0.5 / COMPUTE_SHAPE_WEIGHT_MAX;
+    public static final int COMPUTE_TURN_STEPS = 65536;
+    public static final int COMPUTE_TURN_MASK = COMPUTE_TURN_STEPS - 1;
+    public static final int COMPUTE_TURN_SHIFT = 16;
+    /**
      * The flakes over which the last drawn ones fade as the drawn count changes.
      */
     public static final double COUNT_FADE_FLAKES = 1024.0;
@@ -1395,6 +1433,46 @@ public final class SnowFlakes {
                 || clipX > clipW + radiusBlocks * frustumPlaneScales[1] + padX
                 || clipY < -(clipW + radiusBlocks * frustumPlaneScales[2] + padY)
                 || clipY > clipW + radiusBlocks * frustumPlaneScales[3] + padY;
+    }
+
+    public static int packShapeMeta(int lowHalfBits, double shapeWeight, int shapeIndex) {
+        int clampedIndex = Math.max(0, Math.min(SHAPE_COUNT - 1, shapeIndex)) & COMPUTE_SHAPE_INDEX_MASK;
+        int quantizedWeight = 0;
+        if (shapeWeight >= COMPUTE_MIN_SHAPE_WEIGHT) {
+            quantizedWeight = (int) Math.max(1L, Math.min(COMPUTE_SHAPE_WEIGHT_MAX,
+                    Math.round(clamp(shapeWeight) * COMPUTE_SHAPE_WEIGHT_MAX)));
+        }
+        return (lowHalfBits & 0xFFFF)
+                | (quantizedWeight << COMPUTE_SHAPE_WEIGHT_SHIFT)
+                | (clampedIndex << COMPUTE_SHAPE_INDEX_SHIFT);
+    }
+
+    public static int unpackShapeLowHalfBits(int packed) {
+        return packed & 0xFFFF;
+    }
+
+    public static double unpackShapeWeight(int packed) {
+        int quantized = (packed >>> COMPUTE_SHAPE_WEIGHT_SHIFT) & COMPUTE_SHAPE_WEIGHT_MAX;
+        return quantized / (double) COMPUTE_SHAPE_WEIGHT_MAX;
+    }
+
+    public static int unpackShapeIndex(int packed) {
+        return (packed >>> COMPUTE_SHAPE_INDEX_SHIFT) & COMPUTE_SHAPE_INDEX_MASK;
+    }
+
+    public static int packSplatMipTurn(int mipHalfBits, double turnUnit) {
+        double wrapped = turnUnit - Math.floor(turnUnit);
+        int quantizedTurn = ((int) Math.floor(wrapped * COMPUTE_TURN_STEPS)) & COMPUTE_TURN_MASK;
+        return (mipHalfBits & 0xFFFF) | (quantizedTurn << COMPUTE_TURN_SHIFT);
+    }
+
+    public static int unpackSplatMipHalfBits(int packed) {
+        return packed & 0xFFFF;
+    }
+
+    public static double unpackSplatTurnRadians(int packed) {
+        int quantizedTurn = (packed >>> COMPUTE_TURN_SHIFT) & COMPUTE_TURN_MASK;
+        return quantizedTurn * (2.0 * Math.PI / COMPUTE_TURN_STEPS);
     }
 
     private static float vectorLength(float x, float y, float z) {

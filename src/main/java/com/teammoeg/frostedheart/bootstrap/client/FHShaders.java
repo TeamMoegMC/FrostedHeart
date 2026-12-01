@@ -147,6 +147,43 @@ public class FHShaders extends Shaders {
             "#define VERTEX_SHADER\n#define SHAPED_FLAKE\n#define CLIP_TRANSLUCENT\n",
             "#define FRAGMENT_SHADER\n#define SHAPED_FLAKE\n#define CLIP_TRANSLUCENT\n"
     };
+    private static ComputeShader SNOW_NEAR_COMPUTE_UPDATE;
+    private static boolean snowNearComputeUpdateUnloadOnReload;
+    private static ComputeShader SNOW_NEAR_COMPUTE_LOOK;
+    private static boolean snowNearComputeLookUnloadOnReload;
+    private static Shader SNOW_NEAR_DRAW_DOT_VERTEX;
+    private static Shader SNOW_NEAR_DRAW_DOT_FRAGMENT;
+    private static Shader SNOW_NEAR_DRAW_DOT_BEHIND_VERTEX;
+    private static Shader SNOW_NEAR_DRAW_DOT_BEHIND_FRAGMENT;
+    private static boolean snowNearDrawDotUnloadOnReload;
+    private static Shader SNOW_NEAR_DRAW_SHAPE_VERTEX;
+    private static Shader SNOW_NEAR_DRAW_SHAPE_FRAGMENT;
+    private static Shader SNOW_NEAR_DRAW_SHAPE_BEHIND_VERTEX;
+    private static Shader SNOW_NEAR_DRAW_SHAPE_BEHIND_FRAGMENT;
+    private static boolean snowNearDrawShapeUnloadOnReload;
+    private static Shader SNOW_NEAR_DRAW_SPLAT_VERTEX;
+    private static Shader SNOW_NEAR_DRAW_SPLAT_FRAGMENT;
+    private static Shader SNOW_NEAR_DRAW_SPLAT_BEHIND_VERTEX;
+    private static Shader SNOW_NEAR_DRAW_SPLAT_BEHIND_FRAGMENT;
+    private static boolean snowNearDrawSplatUnloadOnReload;
+    private static final String[] SNOW_NEAR_DRAW_DOT_DEFINES = {
+            "#define VERTEX_SHADER\n#define NEAR_DRAW_DOT\n",
+            "#define FRAGMENT_SHADER\n#define NEAR_DRAW_DOT\n",
+            "#define VERTEX_SHADER\n#define NEAR_DRAW_DOT\n#define CLIP_TRANSLUCENT\n",
+            "#define FRAGMENT_SHADER\n#define NEAR_DRAW_DOT\n#define CLIP_TRANSLUCENT\n"
+    };
+    private static final String[] SNOW_NEAR_DRAW_SHAPE_DEFINES = {
+            "#define VERTEX_SHADER\n#define NEAR_DRAW_SHAPE\n",
+            "#define FRAGMENT_SHADER\n#define NEAR_DRAW_SHAPE\n",
+            "#define VERTEX_SHADER\n#define NEAR_DRAW_SHAPE\n#define CLIP_TRANSLUCENT\n",
+            "#define FRAGMENT_SHADER\n#define NEAR_DRAW_SHAPE\n#define CLIP_TRANSLUCENT\n"
+    };
+    private static final String[] SNOW_NEAR_DRAW_SPLAT_DEFINES = {
+            "#define VERTEX_SHADER\n#define NEAR_DRAW_SPLAT\n",
+            "#define FRAGMENT_SHADER\n#define NEAR_DRAW_SPLAT\n",
+            "#define VERTEX_SHADER\n#define NEAR_DRAW_SPLAT\n#define CLIP_TRANSLUCENT\n",
+            "#define FRAGMENT_SHADER\n#define NEAR_DRAW_SPLAT\n#define CLIP_TRANSLUCENT\n"
+    };
     private static Shader SNOW_DEPTH_TILES;
     private static boolean snowDepthTilesUnloadOnReload;
     private static Shader SNOW_LEE_BUILD;
@@ -1282,6 +1319,221 @@ public class FHShaders extends Shaders {
             SNOW_FAR_DRAW_SHAPE_FRAGMENT = null;
             SNOW_FAR_DRAW_SHAPE_BEHIND_VERTEX = null;
             SNOW_FAR_DRAW_SHAPE_BEHIND_FRAGMENT = null;
+        }
+    }
+
+    /**
+     * OpenGL 4.3+ single-pass motion compute shader for near-field snow, prepending snow_flakes.glsl and snow_lee.glsl
+     * before snow_flake_update.comp.
+     */
+    public static ComputeShader getSnowNearComputeUpdate() {
+        if (!snowNearComputeUpdateUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowNearComputeUpdate);
+            snowNearComputeUpdateUnloadOnReload = true;
+        }
+        if (SNOW_NEAR_COMPUTE_UPDATE == null) {
+            String source = readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_lee.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_flake_update.comp"));
+            SNOW_NEAR_COMPUTE_UPDATE = new ComputeShader(compileComputeShader("#version 430 core\n" + source));
+        }
+        return SNOW_NEAR_COMPUTE_UPDATE;
+    }
+
+    private static void unloadSnowNearComputeUpdate() {
+        if (SNOW_NEAR_COMPUTE_UPDATE != null) {
+            GL20.glDeleteShader(SNOW_NEAR_COMPUTE_UPDATE.shaderId());
+            SNOW_NEAR_COMPUTE_UPDATE = null;
+        }
+    }
+
+    /**
+     * OpenGL 4.3+ fused look and compaction compute shader for near-field snow, prepending weather_fog.glsl,
+     * weather_fog_excess.glsl, snow_flakes.glsl, snow_lee.glsl and lamp_light.glsl with LAMP_LIGHT_FIELD,
+     * LAMP_NEAR_CASCADES_ONLY and LAMP_FROXEL_INSCATTER defined.
+     */
+    public static ComputeShader getSnowNearComputeLook() {
+        if (!snowNearComputeLookUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowNearComputeLook);
+            snowNearComputeLookUnloadOnReload = true;
+        }
+        if (SNOW_NEAR_COMPUTE_LOOK == null) {
+            String source = readShaderSource(FHMain.rl("shaders/weather_fog.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/weather_fog_excess.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_lee.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/lamp_light.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_flake_look.comp"));
+            SNOW_NEAR_COMPUTE_LOOK = new ComputeShader(compileComputeShader(
+                    "#version 430 core\n#define LAMP_LIGHT_FIELD\n#define LAMP_NEAR_CASCADES_ONLY\n"
+                            + "#define LAMP_FROXEL_INSCATTER\n" + source));
+        }
+        return SNOW_NEAR_COMPUTE_LOOK;
+    }
+
+    private static void unloadSnowNearComputeLook() {
+        if (SNOW_NEAR_COMPUTE_LOOK != null) {
+            GL20.glDeleteShader(SNOW_NEAR_COMPUTE_LOOK.shaderId());
+            SNOW_NEAR_COMPUTE_LOOK = null;
+        }
+    }
+
+    /**
+     * Indirect pure-dot vertex and fragment stages of snow_flakes_draw_indirect.glsl for foreground and
+     * behind-translucent draws on the OpenGL 4.3+ near-snow compute fast path.
+     */
+    public static Shader getSnowNearDrawDotVertex() {
+        loadSnowNearDrawDotIndirect();
+        return SNOW_NEAR_DRAW_DOT_VERTEX;
+    }
+
+    public static Shader getSnowNearDrawDotFragment() {
+        loadSnowNearDrawDotIndirect();
+        return SNOW_NEAR_DRAW_DOT_FRAGMENT;
+    }
+
+    public static Shader getSnowNearDrawDotBehindVertex() {
+        loadSnowNearDrawDotIndirect();
+        return SNOW_NEAR_DRAW_DOT_BEHIND_VERTEX;
+    }
+
+    public static Shader getSnowNearDrawDotBehindFragment() {
+        loadSnowNearDrawDotIndirect();
+        return SNOW_NEAR_DRAW_DOT_BEHIND_FRAGMENT;
+    }
+
+    private static void loadSnowNearDrawDotIndirect() {
+        if (!snowNearDrawDotUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowNearDrawDotIndirect);
+            snowNearDrawDotUnloadOnReload = true;
+        }
+        if (SNOW_NEAR_DRAW_DOT_VERTEX == null) {
+            String source = readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_flakes_draw_indirect.glsl"));
+            Shader[] stages = loadIndirectDrawStages(source, SNOW_NEAR_DRAW_DOT_DEFINES);
+            SNOW_NEAR_DRAW_DOT_VERTEX = stages[0];
+            SNOW_NEAR_DRAW_DOT_FRAGMENT = stages[1];
+            SNOW_NEAR_DRAW_DOT_BEHIND_VERTEX = stages[2];
+            SNOW_NEAR_DRAW_DOT_BEHIND_FRAGMENT = stages[3];
+        }
+    }
+
+    private static void unloadSnowNearDrawDotIndirect() {
+        if (SNOW_NEAR_DRAW_DOT_VERTEX != null) {
+            SNOW_NEAR_DRAW_DOT_VERTEX.deleteShader();
+            SNOW_NEAR_DRAW_DOT_FRAGMENT.deleteShader();
+            SNOW_NEAR_DRAW_DOT_BEHIND_VERTEX.deleteShader();
+            SNOW_NEAR_DRAW_DOT_BEHIND_FRAGMENT.deleteShader();
+            SNOW_NEAR_DRAW_DOT_VERTEX = null;
+            SNOW_NEAR_DRAW_DOT_FRAGMENT = null;
+            SNOW_NEAR_DRAW_DOT_BEHIND_VERTEX = null;
+            SNOW_NEAR_DRAW_DOT_BEHIND_FRAGMENT = null;
+        }
+    }
+
+    /**
+     * Indirect shaped-flake vertex and fragment stages of snow_flakes_draw_indirect.glsl for foreground and
+     * behind-translucent draws on the OpenGL 4.3+ near-snow compute fast path.
+     */
+    public static Shader getSnowNearDrawShapeVertex() {
+        loadSnowNearDrawShapeIndirect();
+        return SNOW_NEAR_DRAW_SHAPE_VERTEX;
+    }
+
+    public static Shader getSnowNearDrawShapeFragment() {
+        loadSnowNearDrawShapeIndirect();
+        return SNOW_NEAR_DRAW_SHAPE_FRAGMENT;
+    }
+
+    public static Shader getSnowNearDrawShapeBehindVertex() {
+        loadSnowNearDrawShapeIndirect();
+        return SNOW_NEAR_DRAW_SHAPE_BEHIND_VERTEX;
+    }
+
+    public static Shader getSnowNearDrawShapeBehindFragment() {
+        loadSnowNearDrawShapeIndirect();
+        return SNOW_NEAR_DRAW_SHAPE_BEHIND_FRAGMENT;
+    }
+
+    private static void loadSnowNearDrawShapeIndirect() {
+        if (!snowNearDrawShapeUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowNearDrawShapeIndirect);
+            snowNearDrawShapeUnloadOnReload = true;
+        }
+        if (SNOW_NEAR_DRAW_SHAPE_VERTEX == null) {
+            String source = readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_flakes_draw_indirect.glsl"));
+            Shader[] stages = loadIndirectDrawStages(source, SNOW_NEAR_DRAW_SHAPE_DEFINES);
+            SNOW_NEAR_DRAW_SHAPE_VERTEX = stages[0];
+            SNOW_NEAR_DRAW_SHAPE_FRAGMENT = stages[1];
+            SNOW_NEAR_DRAW_SHAPE_BEHIND_VERTEX = stages[2];
+            SNOW_NEAR_DRAW_SHAPE_BEHIND_FRAGMENT = stages[3];
+        }
+    }
+
+    private static void unloadSnowNearDrawShapeIndirect() {
+        if (SNOW_NEAR_DRAW_SHAPE_VERTEX != null) {
+            SNOW_NEAR_DRAW_SHAPE_VERTEX.deleteShader();
+            SNOW_NEAR_DRAW_SHAPE_FRAGMENT.deleteShader();
+            SNOW_NEAR_DRAW_SHAPE_BEHIND_VERTEX.deleteShader();
+            SNOW_NEAR_DRAW_SHAPE_BEHIND_FRAGMENT.deleteShader();
+            SNOW_NEAR_DRAW_SHAPE_VERTEX = null;
+            SNOW_NEAR_DRAW_SHAPE_FRAGMENT = null;
+            SNOW_NEAR_DRAW_SHAPE_BEHIND_VERTEX = null;
+            SNOW_NEAR_DRAW_SHAPE_BEHIND_FRAGMENT = null;
+        }
+    }
+
+    /**
+     * Indirect splat vertex and fragment stages of snow_flakes_draw_indirect.glsl for foreground and
+     * behind-translucent draws on the OpenGL 4.3+ near-snow compute fast path.
+     */
+    public static Shader getSnowNearDrawSplatVertex() {
+        loadSnowNearDrawSplatIndirect();
+        return SNOW_NEAR_DRAW_SPLAT_VERTEX;
+    }
+
+    public static Shader getSnowNearDrawSplatFragment() {
+        loadSnowNearDrawSplatIndirect();
+        return SNOW_NEAR_DRAW_SPLAT_FRAGMENT;
+    }
+
+    public static Shader getSnowNearDrawSplatBehindVertex() {
+        loadSnowNearDrawSplatIndirect();
+        return SNOW_NEAR_DRAW_SPLAT_BEHIND_VERTEX;
+    }
+
+    public static Shader getSnowNearDrawSplatBehindFragment() {
+        loadSnowNearDrawSplatIndirect();
+        return SNOW_NEAR_DRAW_SPLAT_BEHIND_FRAGMENT;
+    }
+
+    private static void loadSnowNearDrawSplatIndirect() {
+        if (!snowNearDrawSplatUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowNearDrawSplatIndirect);
+            snowNearDrawSplatUnloadOnReload = true;
+        }
+        if (SNOW_NEAR_DRAW_SPLAT_VERTEX == null) {
+            String source = readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_flakes_draw_indirect.glsl"));
+            Shader[] stages = loadIndirectDrawStages(source, SNOW_NEAR_DRAW_SPLAT_DEFINES);
+            SNOW_NEAR_DRAW_SPLAT_VERTEX = stages[0];
+            SNOW_NEAR_DRAW_SPLAT_FRAGMENT = stages[1];
+            SNOW_NEAR_DRAW_SPLAT_BEHIND_VERTEX = stages[2];
+            SNOW_NEAR_DRAW_SPLAT_BEHIND_FRAGMENT = stages[3];
+        }
+    }
+
+    private static void unloadSnowNearDrawSplatIndirect() {
+        if (SNOW_NEAR_DRAW_SPLAT_VERTEX != null) {
+            SNOW_NEAR_DRAW_SPLAT_VERTEX.deleteShader();
+            SNOW_NEAR_DRAW_SPLAT_FRAGMENT.deleteShader();
+            SNOW_NEAR_DRAW_SPLAT_BEHIND_VERTEX.deleteShader();
+            SNOW_NEAR_DRAW_SPLAT_BEHIND_FRAGMENT.deleteShader();
+            SNOW_NEAR_DRAW_SPLAT_VERTEX = null;
+            SNOW_NEAR_DRAW_SPLAT_FRAGMENT = null;
+            SNOW_NEAR_DRAW_SPLAT_BEHIND_VERTEX = null;
+            SNOW_NEAR_DRAW_SPLAT_BEHIND_FRAGMENT = null;
         }
     }
 
