@@ -61,6 +61,38 @@ public final class LegacyResearchBridgeGameTests {
         }
     }
     @GameTest(batch="m3_bridge_import",template="empty",timeoutTicks=80)
+    public static void splitMachineEffectsAndSharedFinding(GameTestHelper h) {
+        var previous = KnowledgeDefinitions.current();
+        var base = definitions(true, true);
+        var rotor = id("rotor");
+        var fan = id("fan");
+        var results = new HashMap<>(base.results());
+        results.put(rotor, new ResultDefinition(new ResearchResult.Finding(rotor, List.of()), "Rotor", "", List.of(), true));
+        var primary = new ProjectDefinition("Mill", "", List.of(DESIGN), List.of(), Optional.empty(),
+                Optional.of(new LegacyReplacement(OLD, Map.of(DN, DESIGN), IDEA)));
+        var secondary = new ProjectDefinition("Fan", "", List.of(CONSTRUCTION, rotor), List.of(), Optional.empty(),
+                Optional.of(new LegacyReplacement(OLD, Map.of(CN, CONSTRUCTION), IDEA, false, true, List.of(rotor))));
+        KnowledgeDefinitions.install(new KnowledgeDefinitions.Snapshot(0, base.ideas(), results, Map.of(), Map.of(),
+                Map.of(PROJECT, primary, fan, secondary), List.of()));
+        try (var partial = new Actor(h); var done = new Actor(h); var fresh = new Actor(h)) {
+            partial.raw().setEffectGranted(CN, true);
+            partial.reconcile();
+            h.assertTrue(partial.service.isActive(KnowledgeKey.result(CONSTRUCTION))
+                    && !partial.service.isActive(KnowledgeKey.result(rotor)) && !partial.service.isActive(KnowledgeKey.result(DESIGN)),
+                    "a single granted effect imports only its machine");
+            done.raw().setFinished(true);
+            done.reconcile();
+            h.assertTrue(done.service.legacyCompleted(PROJECT) && done.service.legacyCompleted(fan)
+                    && done.service.isActive(KnowledgeKey.result(rotor)), "full completion carries both devices and the finding");
+            fresh.service.completeCreativeResearch(fan);
+            h.assertTrue(!LegacyResearchBridge.isPrerequisiteCompleted(fresh.team, OLD), "optional machine does not grant downstream credit");
+            fresh.service.completeCreativeResearch(PROJECT);
+            h.assertTrue(LegacyResearchBridge.isPrerequisiteCompleted(fresh.team, OLD), "primary machine grants downstream credit");
+            h.succeed();
+        } finally { KnowledgeDefinitions.install(previous); LegacyResearchBridge.refreshDefinitions(); }
+    }
+
+    @GameTest(batch="m3_bridge_import",template="empty",timeoutTicks=80)
     public static void legacyFactsRetryReceiptsAndNoFabricatedHistory(GameTestHelper h) {
         var previous=KnowledgeDefinitions.current(); install(true,true);
         try (var done=new Actor(h); var single=new Actor(h); var partial=new Actor(h); var fresh=new Actor(h)) {

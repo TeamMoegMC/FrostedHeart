@@ -288,6 +288,13 @@ public final class KnowledgeService {
         state.removeInbox(key);
         if (pending == null) state.recordAcquisition(entry);
         if (pending == null && key.kind() == KnowledgeKey.Kind.OBSERVATION) refreshRecordedObservations();
+        if (key.kind() == KnowledgeKey.Kind.RESULT) {
+            for (var run : ResearchRuns.sorted(state)) {
+                if (!runActive(run)) continue;
+                var next = ResearchStages.skipKnownOpening(this, run);
+                if (next != run) state.recordResearch(ResearchStages.update(this, next));
+            }
+        }
         committed(operation, entry);
         notifyChanged();
         return result(Status.SUCCESS, key);
@@ -746,6 +753,11 @@ public final class KnowledgeService {
         if (requirement == null) return result(Status.NOT_FOUND, null);
         if (playerRemaining(run, requirement) == 0) return result(Status.ALREADY_OWNED, null);
         state.recordResearch(ResearchStages.update(this, run.withExperiment(requirement.id())));
+        var project = KnowledgeDefinitions.current().projects().get(run.project());
+        if (project.labAssembly()) {
+            finishResearch(runId);
+            return result(Status.SUCCESS, null);
+        }
         notifyChanged();
         return result(Status.SUCCESS, null);
     }

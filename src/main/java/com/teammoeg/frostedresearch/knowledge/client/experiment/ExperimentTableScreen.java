@@ -55,7 +55,10 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
     /** Colours of the desk panel's plain column and of its inventory cells. */
     private static final int COLUMN = 0xFF8F683A, COLUMN_EDGE = 0xFFAB8454, CELL_EDGE = 0xFF573B1F, CELL = 0xFF694929;
 
-    private record Option(String run, String requirement, Component title) {
+    private record Option(String run, String requirement, Component title, boolean startProject) {
+        Option(String run, String requirement, Component title) {
+            this(run, requirement, title, false);
+        }
     }
 
     private final JournalText text;
@@ -97,6 +100,12 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
                     // Required institute labor may still be open after the table's own runs are done.
                     if (requirement.experiment() && !requirement.satisfied() && requirement.playerRemaining() > 0)
                         list.add(new Option(run.id(), requirement.id(), t("option", run.copies()>1 ? run.title().copy().append(" · ").append(KnowledgeJournalData.runLabel(run)) : run.title(), requirement.title())));
+        for (var project : data.projects) {
+            if (project.labAssembly() && project.startStatus().equals("LEARNABLE")) {
+                var assembly = project.requirements().get(0);
+                list.add(new Option(project.id(), assembly.id(), assembly.title(), true));
+            }
+        }
         options = List.copyOf(list);
         var table = table();
         for (int i = 0; i < options.size(); i++)
@@ -161,7 +170,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
 
         int third = (width - 8) / 3;
         if (option != null && !chosen(option)) {
-            button(RIGHT, 182, width, 19, t("select"), false, () -> send(Action.SELECT, option))
+            button(RIGHT, 182, width, 19, t("select"), false, () -> send(option.startProject() ? Action.SELECT_ASSEMBLY : Action.SELECT, option))
                     .tooltip(t(table.status() == ExperimentTableBlockEntity.Status.IDLE ? "select.help" : "select.stops"));
             return;
         }

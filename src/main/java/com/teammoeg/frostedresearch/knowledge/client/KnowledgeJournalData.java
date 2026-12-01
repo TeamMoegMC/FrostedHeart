@@ -49,10 +49,10 @@ public final class KnowledgeJournalData {
 
     public record Project(String id, Component title, List<KnowledgeKey> sources, List<Component> outputTitles,
                           boolean active, boolean completed, Component body, List<Requirement> requirements,
-                          String startStatus, String openRun, List<AccessCondition> accessConditions, List<AccessGroup> groups, boolean staged) {
+                          String startStatus, String openRun, List<AccessCondition> accessConditions, List<AccessGroup> groups, boolean staged, boolean labAssembly) {
         public Project(String id,Component title,List<KnowledgeKey> sources,List<Component> outputTitles,boolean active,boolean completed,
                 Component body,List<Requirement> requirements,String startStatus,String openRun,List<AccessCondition> accessConditions,List<AccessGroup> groups) {
-            this(id,title,sources,outputTitles,active,completed,body,requirements,startStatus,openRun,accessConditions,groups,false);
+            this(id,title,sources,outputTitles,active,completed,body,requirements,startStatus,openRun,accessConditions,groups,false,false);
         }
         public Project(String id, Component title, List<KnowledgeKey> sources, List<Component> outputTitles, boolean active, boolean completed) {
             this(id, title, sources, outputTitles, active, completed, Component.empty(), List.of(), "", "", List.of(), List.of());
@@ -231,7 +231,8 @@ public final class KnowledgeJournalData {
             projects.add(new Project(project.getString("id"), KnowledgePresentation.text(project.getString("title")), List.copyOf(origins),
                     List.copyOf(outputs), project.getBoolean("active"), project.getBoolean("completed"),
                     KnowledgePresentation.text(project.getString("body")), requirements(project.getList("requirements", Tag.TAG_COMPOUND)),
-                    project.getString("start_status"), project.getString("open_run"), accessConditions(project), accessGroups(project),project.getBoolean("staged")));
+                    project.getString("start_status"), project.getString("open_run"), accessConditions(project), accessGroups(project),
+                    project.getBoolean("staged"), project.getBoolean("lab_assembly")));
         }
         return List.copyOf(projects);
     }

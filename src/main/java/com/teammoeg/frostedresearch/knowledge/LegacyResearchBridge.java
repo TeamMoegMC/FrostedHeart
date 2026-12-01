@@ -22,25 +22,39 @@ import java.util.*;
 public final class LegacyResearchBridge {
     public static final String RECEIPTS = "frostedresearch:legacy_replacements";
     private static Map<String, ResourceLocation> active = Map.of();
+    /** Secondary projects import their share of an old research. The primary project owns its downstream credit. */
+    private record Import(ResourceLocation project, LegacyReplacement mapping) {}
+    private static Set<Import> imports = Set.of();
     private static long revision = -1;
     private LegacyResearchBridge() {}
-    public static void clear() { active = Map.of(); revision = -1; }
+    public static void clear() { active = Map.of(); imports = Set.of(); revision = -1; }
     /** Refresh at final recipes/tags and load/login; incomplete content restores the old route. */
     public static void refreshDefinitions() {
         var defs = KnowledgeDefinitions.current();
         Map<String, ResourceLocation> next = new LinkedHashMap<>();
         Set<String> duplicates = new HashSet<>();
+        Set<Import> accepted = new LinkedHashSet<>();
         defs.projects().forEach((id, p) -> p.legacyReplacements().forEach(m -> {
             String problem = problem(p, m);
             if (problem != null) {
                 if (revision != defs.revision()) FRMain.LOGGER.warn("Legacy replacement {} disabled: {}", id, problem);
-            } else if (next.putIfAbsent(m.research(), id) != null) duplicates.add(m.research());
+            } else {
+                accepted.add(new Import(id, m));
+                if (!m.importOnly() && next.putIfAbsent(m.research(), id) != null) duplicates.add(m.research());
+            }
         }));
         duplicates.forEach(key -> { next.remove(key); if (revision != defs.revision()) FRMain.LOGGER.warn("Duplicate legacy replacement: {}", key); });
+        accepted.removeIf(entry -> !next.containsKey(entry.mapping().research()));
+        imports = Set.copyOf(accepted);
         active = Map.copyOf(next); revision = defs.revision();
     }
     private static String problem(ProjectDefinition p, LegacyReplacement m) {
         if (m.research().isBlank() || m.effects().keySet().stream().anyMatch(String::isBlank) || m.effects().isEmpty() || !p.results().containsAll(m.effects().values())) return "requires nonempty mapped project results";
+        for (var id : m.completionFindings()) {
+            var result = KnowledgeDefinitions.current().results().get(id);
+            if (!p.results().contains(id) || result == null || !result.enabled() || !(result.result() instanceof ResearchResult.Finding))
+                return "completion finding unavailable: " + id;
+        }
         var idea = KnowledgeDefinitions.current().ideas().get(m.partialIdea());
         if (idea == null || !idea.enabled()) return "partial idea unavailable: " + m.partialIdea();
         var server = ServerLifecycleHooks.getCurrentServer();
@@ -69,8 +83,9 @@ public final class LegacyResearchBridge {
         if (definition == null || definition.legacyReplacements().isEmpty()) return false;
         var receipt = data.getVariants().getCompound(RECEIPTS).getCompound(project.toString());
         boolean single = definition.legacyReplacements().size() == 1;
+        replacements();
         return definition.legacyReplacements().stream().allMatch(mapping ->
-                project.equals(replacements().get(mapping.research())) && hasCredit(receipt, mapping.research(), single));
+                imports.contains(new Import(project, mapping)) && hasCredit(receipt, mapping.research(), single));
     }
 
     private static boolean hasCredit(CompoundTag receipt, String old, boolean single) {
@@ -88,29 +103,34 @@ public final class LegacyResearchBridge {
         legacy.clearReplacedSelection(team);
         var root = legacy.getVariants().getCompound(RECEIPTS).copy();
         boolean changed = false;
-        for (var e : replacements().entrySet()) {
-            var raw = legacy.getExistingData(e.getKey()).orElse(null);
+        for (var entry : imports) {
+            var m = entry.mapping();
+            var raw = legacy.getExistingData(m.research()).orElse(null);
             if (raw == null) continue;
-            var definition = KnowledgeDefinitions.current().projects().get(e.getValue());
-            var m = mapping(definition, e.getKey());
+            var definition = KnowledgeDefinitions.current().projects().get(entry.project());
             boolean single = definition.legacyReplacements().size() == 1;
-            var tag = root.getCompound(e.getValue().toString()).copy(); var before = tag.copy();
+            var tag = root.getCompound(entry.project().toString()).copy(); var before = tag.copy();
             Set<String> imported = new TreeSet<>();
             tag.getList("imported_results", Tag.TAG_STRING).forEach(t -> imported.add(t.getAsString()));
-            var source = new AcquisitionSource("legacy_research:" + e.getKey(), Optional.empty(), service.time());
+            var source = new AcquisitionSource("legacy_research:" + m.research(), Optional.empty(), service.time());
+            Set<ResourceLocation> earned = new LinkedHashSet<>();
             m.effects().forEach((nonce, id) -> {
-                if (!imported.contains(id.toString()) && (raw.isCompleted() || raw.isEffectGranted(nonce))) {
+                if (raw.isCompleted() || raw.isEffectGranted(nonce)) earned.add(id);
+            });
+            if (raw.isCompleted()) earned.addAll(m.completionFindings());
+            for (var id : earned) {
+                if (!imported.contains(id.toString())) {
                     var result = service.learn(KnowledgeElement.result(id), source, KnowledgeService.Grant.NORMAL);
                     if (result.succeeded() || service.query(KnowledgeKey.result(id)).inArchive()) imported.add(id.toString());
                 }
-            });
+            }
             ListTag list = new ListTag(); imported.forEach(id -> list.add(StringTag.valueOf(id))); tag.put("imported_results", list);
             if (raw.isCompleted()) {
                 if (single) {
                     tag.putBoolean("completed_credit", true);
                 } else {
                     var completed = tag.getCompound("completed_researches");
-                    completed.putBoolean(e.getKey(), true);
+                    completed.putBoolean(m.research(), true);
                     tag.put("completed_researches", completed);
                 }
             }
@@ -120,7 +140,7 @@ public final class LegacyResearchBridge {
                 var query = service.query(KnowledgeKey.idea(m.partialIdea()));
                 if (query.inArchive() || query.inInbox()) tag.putBoolean("partial_idea_granted", true);
             }
-            if (!tag.equals(before)) { root.put(e.getValue().toString(), tag); changed = true; }
+            if (!tag.equals(before)) { root.put(entry.project().toString(), tag); changed = true; }
         }
         if (changed) { legacy.getVariants().put(RECEIPTS, root); TeamResearchService.sync(team); }
         if (reconcileExpandedProjects(service)) TeamResearchService.sync(team);
@@ -134,11 +154,13 @@ public final class LegacyResearchBridge {
             var project = entry.getKey();
             var runs = entry.getValue();
             var definition = KnowledgeDefinitions.current().projects().get(project);
-            if (definition == null || definition.legacyReplacements().size() < 2) continue;
+            if (definition == null) continue;
             var missing = new LinkedHashSet<KnowledgeKey>();
             for (var mapping : definition.legacyReplacements()) {
-                if (project.equals(replacements().get(mapping.research()))) {
-                    mapping.effects().values().stream().map(KnowledgeKey::result).forEach(missing::add);
+                if (imports.contains(new Import(project, mapping))) {
+                    if (definition.legacyReplacements().size() >= 2)
+                        mapping.effects().values().stream().map(KnowledgeKey::result).forEach(missing::add);
+                    mapping.completionFindings().stream().map(KnowledgeKey::result).forEach(missing::add);
                 }
             }
             runs.forEach(run -> missing.removeAll(run.results()));

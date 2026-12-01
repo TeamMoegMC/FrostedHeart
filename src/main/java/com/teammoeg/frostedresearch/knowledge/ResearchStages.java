@@ -9,16 +9,22 @@ public final class ResearchStages {
     private ResearchStages() {}
     public static ResearchHistory prepare(KnowledgeService service,ResearchHistory run) {
         var project=KnowledgeDefinitions.current().projects().get(run.project());
-        if(project==null || !run.open() || !run.stageState().visits().isEmpty()) return run;
+        if(project==null || !run.open()) return run;
+        // A project converted to one laboratory assembly keeps its run identity and past task counters.
+        if (project.labAssembly() && !run.stageState().order().equals(List.of("main"))) {
+            var old = run.stageState();
+            var migrated = run.withStages(new StageRunState(List.of("main"), "main", old.visits(),
+                    old.completedTasks(), old.legacyProgress()));
+            return migrated.withStages(nextVisit(service, migrated, 0).orElseThrow());
+        }
+        if (!run.stageState().visits().isEmpty()) return run;
         var stages=project.orderedStages();
         var ids=stages.get(0).tasks().stream().map(t -> t.requirement().id()).collect(java.util.stream.Collectors.toSet());
         var archived=project.stages().isEmpty() ? LegacyStageProgress.empty() : LegacyStageProgress.excluded(run,ids);
         if(!project.stages().isEmpty()) run=run.retainTasks(ids);
         var state=new StageRunState(stages.stream().map(StageDefinition::id).toList(),stages.get(0).id(),Map.of(),Set.of(),archived);
-        return run.withStages(enter(service,run.withStages(state),stages.get(0)));
-    }
-    private static StageRunState enter(KnowledgeService service,ResearchHistory run,StageDefinition stage) {
-        return enter(run,stage,selectVariant(service,run,stage));
+        var initial = run.withStages(state);
+        return initial.withStages(nextVisit(service, initial, 0).orElseThrow());
     }
     private static StageDefinition.Variant selectVariant(KnowledgeService service,ResearchHistory run,StageDefinition stage) {
         return stage.variants().stream().filter(variant -> variant.when().map(when ->
@@ -36,9 +42,11 @@ public final class ResearchStages {
     }
     /** Finds the next visit in the saved order, leaving skipped stages without tasks or recipe grants. */
     public static Optional<StageRunState> next(KnowledgeService service,ResearchHistory run) {
+        return nextVisit(service, run, run.stageState().order().indexOf(run.stageState().current()) + 1);
+    }
+    private static Optional<StageRunState> nextVisit(KnowledgeService service, ResearchHistory run, int next) {
         var project=KnowledgeDefinitions.current().projects().get(run.project());
         var state=run.stageState();
-        int next=state.order().indexOf(state.current())+1;
         for(int i=next;i<state.order().size();i++) {
             var stage=project.stage(state.order().get(i)).orElse(null);
             if(stage==null) return Optional.empty();
@@ -48,6 +56,15 @@ public final class ResearchStages {
                 return Optional.of(enter(run,stage,variant));
         }
         return Optional.empty();
+    }
+    /** A shared finding can also arrive while the team already has the other project's opening drawing open. */
+    public static ResearchHistory skipKnownOpening(KnowledgeService service, ResearchHistory run) {
+        var state = run.stageState();
+        if (!run.open() || state.order().size() < 2 || !state.current().equals(state.order().get(0))) return run;
+        var stage = current(run).orElse(null);
+        if (stage == null || stage.variants().stream().noneMatch(StageDefinition.Variant::skipStage)) return run;
+        var variant = selectVariant(service, run, stage);
+        return variant != null && variant.skipStage() ? next(service, run).map(run::withStages).orElse(run) : run;
     }
     public static Optional<StageDefinition> current(ResearchHistory run) {
         var project=KnowledgeDefinitions.current().projects().get(run.project());
@@ -70,7 +87,7 @@ public final class ResearchStages {
         return current(run).orElseThrow().tasks().stream().filter(t -> visit.tasks().contains(t.requirement().id())).toList();
     }
     public static ResearchHistory update(KnowledgeService service,ResearchHistory raw) {
-        var run=prepare(service,raw);
+        var run=skipKnownOpening(service,prepare(service,raw));
         if(!available(run)) return run;
         var state=run.stageState();var stage=current(run).orElseThrow();var visit=state.visits().get(state.current());
         for(var task:tasks(run)) if(service.requirementMet(run,task.requirement())) state=state.success(task.requirement().id());

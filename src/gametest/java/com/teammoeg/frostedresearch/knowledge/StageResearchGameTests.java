@@ -58,6 +58,58 @@ public final class StageResearchGameTests {
     }
 
     @GameTest(batch="m4_stages",template="empty",timeoutTicks=60)
+    public static void existingMixerRunAdoptsPaidAssembly(GameTestHelper helper) {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            install(definition());
+            var team = service();
+            var run = team.startResearch(id("project")).orElseThrow();
+            var assembly = ProjectDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"lab_assembly":true,"results":["stage_test:result"],"requirements":[
+                  {"id":"assemble","title":"Assemble the compass","type":"experiment","duration":200,"materials":[
+                    {"item":"minecraft:iron_ingot"},{"item":"minecraft:stone"},{"item":"minecraft:stick"},{"item":"minecraft:string"}],
+                   "result":{"item":"minecraft:compass"}}]}
+                """)).getOrThrow(false, message -> {});
+            install(assembly);
+            team.initialize();
+            helper.assertTrue(team.experimentRequirement(run, "assemble").isPresent() && !team.requirementsMet(run),
+                    "existing team can assemble using its original run");
+            helper.assertTrue(team.recordExperiment(run, "assemble").succeeded() && team.state().research().get(run).completed()
+                    && team.isActive(KnowledgeKey.result(id("result"))), "assembly finishes and grants its design");
+            helper.assertTrue(!team.recordExperiment(run, "assemble").succeeded(), "a stale callback cannot repeat the grant");
+            helper.succeed();
+        } finally { KnowledgeDefinitions.install(previous); }
+    }
+
+    @GameTest(batch="m4_stages",template="empty",timeoutTicks=60)
+    public static void knownRotorSkipsOpeningBeforeOrAfterStarting(GameTestHelper helper) {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            install(ProjectDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"results":["stage_test:result"],"stages":[
+                  {"id":"drawing","tasks":[{"requirement":{"id":"draw","type":"calculation","level":1}}],
+                   "variants":[{"id":"known","when":{"knowledge_all":[{"kind":"result","definition":"stage_test:theory"}]},
+                   "skip_stage":true},{"id":"default"}]},
+                  {"id":"assembly","tasks":[{"requirement":{"id":"build","type":"calculation","level":1}}]}]}
+                """)).getOrThrow(false, message -> {}));
+            for (boolean alreadyKnown : List.of(false, true)) {
+                var team = service();
+                var rotor = KnowledgeElement.result(id("theory"));
+                if (alreadyKnown) team.learn(rotor, SOURCE, KnowledgeService.Grant.NORMAL);
+                var run = team.startResearch(id("project")).orElseThrow();
+                if (!alreadyKnown) {
+                    helper.assertTrue(team.state().research().get(run).stageState().current().equals("drawing"), "first rotor requires drawing");
+                    team.learn(rotor, SOURCE, KnowledgeService.Grant.NORMAL);
+                }
+                var state = team.state().research().get(run).stageState();
+                helper.assertTrue(state.current().equals("assembly") && !state.completedTasks().contains("draw"), "skip drawing without recording a win");
+                helper.assertTrue(!team.requirementsMet(run), "assembly is still required");
+            }
+            helper.succeed();
+        } finally { KnowledgeDefinitions.install(previous); }
+    }
+
+    @GameTest(batch="m4_stages",template="empty",timeoutTicks=60)
     public static void savedAssemblyChoiceDeterminesRecipeAndSkips(GameTestHelper helper) {
         var previous=KnowledgeDefinitions.current();
         try {

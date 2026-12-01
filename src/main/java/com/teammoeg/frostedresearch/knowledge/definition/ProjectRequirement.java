@@ -55,7 +55,7 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     public static final int MAX_CALCULATION_LEVEL = GenerateInfo.MAX_LEVEL;
     public static final int MAX_CALCULATION_COUNT = 16;
     /** Experiment table material slots. */
-    public static final int MAX_MATERIALS = 3;
+    public static final int MAX_MATERIALS = 4;
     public static final int MIN_DURATION = 20;
     public static final int MAX_DURATION = 72_000;
     /** Largest room the experiment table scans, in air blocks. */

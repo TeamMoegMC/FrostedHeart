@@ -28,15 +28,15 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * 实验台菜单：「材料」下一排三个材料槽，玩家物品栏沿用绘图台左侧面板的格子。
- * Experiment table menu: a row of three material slots under the materials label, and the player inventory on the
+ * 实验台菜单：「材料」下一排四个材料槽，玩家物品栏沿用绘图台左侧面板的格子。
+ * Experiment table menu: a row of four material slots under the materials label, and the player inventory on the
  * drawing desk panel's grid.
  */
 public class ExperimentTableMenu extends CBlockEntityMenu<ExperimentTableBlockEntity> {
     /** Material slots sit in a row on the panel's paper; the screen draws their frames. */
-    public static final int[][] MATERIAL_POSITIONS = {{21, 34}, {41, 34}, {61, 34}};
+    public static final int[][] MATERIAL_POSITIONS = {{21, 34}, {41, 34}, {61, 34}, {81, 34}};
 
-    public static final int[][] OUTPUT_POSITIONS = {{21, 68}, {41, 68}, {61, 68}, {81, 68}};
+    public static final int[][] OUTPUT_POSITIONS = {{21, 68}, {41, 68}, {61, 68}, {81, 68}, {101, 68}};
 
     @Override
     public QuickMoveStackBuilder defineQuickMoveStack() {

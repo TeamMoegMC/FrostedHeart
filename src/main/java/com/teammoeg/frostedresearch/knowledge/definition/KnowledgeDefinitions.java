@@ -121,6 +121,11 @@ public final class KnowledgeDefinitions {
                 }));
             });
             Set<String> requirements = new HashSet<>();
+            if (p.labAssembly() && (!p.stages().isEmpty() || p.requirements().size() != 1
+                    || p.requirements().get(0).type() != ProjectRequirement.Type.EXPERIMENT
+                    || p.requirements().get(0).count() != 1 || p.requirements().get(0).result().isEmpty()
+                    || p.requirements().get(0).labor().isPresent()))
+                errors.add(id + ": lab assembly requires one experiment producing an item in one run");
             if(!p.stages().isEmpty() && !p.requirements().isEmpty()) errors.add(id+": stages and top-level requirements cannot coexist");
             Set<String> stageIds=new HashSet<>(), previousOptional=new HashSet<>();
             Map<String,Set<String>> previousVariants=new HashMap<>();
@@ -134,8 +139,8 @@ public final class KnowledgeDefinitions {
                     var variant=stage.variants().get(n);
                     if(variant.id().isBlank() || !variants.add(variant.id())) errors.add(id+": duplicate/blank variant");
                     if(!taskIds.containsAll(variant.omitTasks())) errors.add(id+": variant omits unknown task");
-                    if(variant.skipStage() && (stageIndex==0 || stageIndex==stages.size()-1))
-                        errors.add(id+": skip_stage is only supported between the first and final stages");
+                    if(variant.skipStage() && stageIndex==stages.size()-1)
+                        errors.add(id+": the final stage cannot be skipped");
                     if(variant.when().isEmpty() && n!=stage.variants().size()-1) errors.add(id+": default variant must be last");
                     variant.when().ifPresent(when -> {
                         if(!previousOptional.containsAll(when.tasksAll())) errors.add(id+": tasks_all must refer to prior optional tasks");

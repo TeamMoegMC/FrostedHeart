@@ -26,11 +26,13 @@ import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
+import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
 import com.teammoeg.frostedresearch.mixinutil.IOwnerTile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.items.ItemHandlerHelper;
@@ -171,6 +173,15 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         refresh(definition.get(), true);
     }
 
+    /** Opens an eligible single-experiment project from the laboratory and reuses a teammate's open run. */
+    public boolean selectAssembly(ServerPlayer player, ResourceLocation project, String task) {
+        var definition = KnowledgeDefinitions.current().projects().get(project);
+        if (definition == null || !definition.labAssembly() || definition.requirement(task).isEmpty()) return false;
+        var service = KnowledgeService.forPlayer(player);
+        return service.openRun(project).map(history -> history.id()).or(() -> service.startResearch(project))
+                .filter(id -> select(player, id, task)).isPresent();
+    }
+
     /**
      * Starts when every condition and material is present, consuming the materials.
      */
@@ -278,7 +289,17 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         }
         if(message.equals("standby"))message="";
         var definition = target(service.get());
+        var history = service.get().state().research().get(run);
+        var project = history == null ? null : KnowledgeDefinitions.current().projects().get(history.project());
+        // Two tables may already have paid for the same assembly when the first one finishes.
+        boolean alreadyAssembled = definition.isEmpty() && status != Status.IDLE && history != null
+                && history.completed() && project != null && project.labAssembly();
+        if (alreadyAssembled) definition = project.requirement(requirement);
         if (definition.isEmpty()) {
+            // The previous mixer trial reserved the participant's whisk for return when they started it.
+            if (status != Status.IDLE && project != null && project.labAssembly()
+                    && history.project().toString().equals("the_winter_rescue:material_mixing") && requirement.equals("test_material_mixing"))
+                deliverPending();
             clearTarget("unavailable");
             setChanged();
             syncData();
@@ -297,10 +318,9 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         status = report.ok() ? Status.RUNNING : Status.PAUSED;
         if (status == Status.RUNNING) progress += CHECK_INTERVAL;
         if (progress >= duration) {
-            boolean counted = service.get().recordExperiment(run, requirement).succeeded();
+            boolean counted = alreadyAssembled || service.get().recordExperiment(run, requirement).succeeded();
             if (counted) {
-                for (int slot = 0; slot < OUTPUT_SLOTS; slot++)
-                    outputs.insertItem(slot, pending.getStackInSlot(slot), false);
+                deliverPending();
                 completed++;
             }
             pending = new ItemStackHandler(OUTPUT_SLOTS);
@@ -315,12 +335,17 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         syncData();
     }
 
+    private void deliverPending() {
+        for (int slot = 0; slot < OUTPUT_SLOTS; slot++)
+            outputs.insertItem(slot, pending.getStackInSlot(slot), false);
+    }
+
     @Override
     public void readCustomNBT(CompoundTag nbt, boolean descPacket) {
-        if (!descPacket && nbt.contains("inventory")) inventory.deserializeNBT(nbt.getCompound("inventory"));
         if (!descPacket) {
-            outputs.deserializeNBT(nbt.getCompound("outputs"));
-            pending.deserializeNBT(nbt.getCompound("pending"));
+            loadSlots(inventory, nbt.getCompound("inventory"), MATERIAL_SLOTS);
+            loadSlots(outputs, nbt.getCompound("outputs"), OUTPUT_SLOTS);
+            loadSlots(pending, nbt.getCompound("pending"), OUTPUT_SLOTS);
         }
         run = nbt.hasUUID("run") ? nbt.getUUID("run") : null;
         requirement = nbt.getString("requirement");
@@ -335,6 +360,13 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         message = nbt.getString("message");
         report = ExperimentReport.read(nbt.getCompound("report"));
         spaceLines = List.of();
+    }
+
+    /** Forge restores the serialized handler size; expand older tables without moving any stacks. */
+    private static void loadSlots(ItemStackHandler handler, CompoundTag saved, int size) {
+        var tag = saved.copy();
+        tag.putInt("Size", size);
+        handler.deserializeNBT(tag);
     }
 
     @Override

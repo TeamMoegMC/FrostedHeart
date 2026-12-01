@@ -220,7 +220,7 @@ research topic 内。类型效果结构见 [成果与权限](../research/results
 `distinct` 中每组的 `field` 必须是已知观察字段，`slots` 至少列出两个不同的已有槽位，表示这些槽位在该字段上两两不同；校验时展开为两两
 `ne` 比较，因此未知或不适用的值同样不满足。证据需求的条件不进入客户端快照，玩家看到的是作者撰写的 `title`，所以证据需求必须提供它。
 
-`duration`、`materials`、`result`、`space` 只属于实验需求。`materials` 至多 3 项，在实验开始时一次投入：每项写 `item` 或 `tag`
+`duration`、`materials`、`result`、`space` 只属于实验需求。`materials` 至多 4 项，在实验开始时一次投入：每项写 `item` 或 `tag`
 （两者都写时都要满足）和 `count`（1–64，默认 1）。`tool_action` 可作为独立或附加的条件，按实际物品堆的 Forge 工具动作匹配。材料可加 `"return_on_complete": true`，每次成功计数后归还实际扣下的那几件，保留名称、耐久和 NBT。默认消耗。
 实验还可加一个 `result`，用已注册的具体物品 ID 和数量指定每次成功的固定产物。数量默认 1，最多一组。两种返还可以同时使用，例如：
 
@@ -425,7 +425,7 @@ M3-A：ProjectRequirement.type=sample 使用 sample.experiment 与 sample.item�
 `effects` 的键是旧效果 nonce。effects 必须非空，目标属于本项目 results，支持 Design、Construction 和带工具动作的 Procedure。同一 Design 可承载多条生产配方。
 映射成果必须启用、understanding 为空；Design 的每个 recipe 必须在当前服务器 RecipeManager 中存在，
 Construction 的每个 multiblock 必须能由 IE `MultiblockHandler.getByUniqueName` 解析；partial_idea 也必须存在且启用。
-同一旧 ID 多重映射停用该 ID 的替换并告警。缺任一映射定义或目标时记录诊断，保留旧入口；最终 recipes/tags、
+每个旧 ID 有一个主项目，承担下游前置。其他项目可以通过 `import_only: true` 承接各自的旧配方效果和完成记录。`completion_findings` 指定完整旧研究承接的发现，也补给改版前已经完成该新项目的队伍。重复的主项目映射会停用该替换。缺任一映射定义或目标时记录诊断，保留旧入口；最终 recipes/tags、
 队伍加载与登录重新核对。映射成果/想法引用缺席属于桥接局部不可用，不以保留上一快照的方式留住已失效替换。
 其他项目引用错误仍遵守现有原子重载验证。
 
@@ -435,11 +435,13 @@ Construction 的每个 multiblock 必须能由 IE `MultiblockHandler.getByUnique
 
 ## 有序阶段（M4）
 
+`lab_assembly: true` 适用于只有一项单次实验、会交付固定成品的平铺项目。实验台可直接选用已满足开题条件的装配，成功时自动结题并授予成果。
+
 项目可写 stages，不能同时写非空顶层 requirements。无 stages 的项目继续按 main 单阶段执行。
 每阶段声明 id/title/objective/method/conclusion、tasks、variants、completion_recipes；任务为
 `{requirement: ProjectRequirement, optional: false, method: ""}`。任务ID在整个项目内唯一。
 变体包含 `id`、可选 `when`、`omit_tasks`、可选 `method`、`skip_stage`（默认 `false`）和可选 `completion_recipes`。变体的配方列表替换阶段默认列表，省略字段时沿用默认列表。
-最后无 `when` 的项是默认路径，按作者顺序首命中。条件可用 `knowledge_all`、`tasks_all` 和 `variants_all`。后两者分别引用先前阶段的可选任务和已保存的阶段变体，`variants_all` 写作阶段 ID 到变体 ID 的映射。省略的任务必须属于本阶段。只有中间阶段可用 `skip_stage`，跳过时无任务和临时配方授权。
+最后无 `when` 的项是默认路径，按作者顺序首命中。条件可用 `knowledge_all`、`tasks_all` 和 `variants_all`。后两者分别引用先前阶段的可选任务和已保存的阶段变体，`variants_all` 写作阶段 ID 到变体 ID 的映射。省略的任务必须属于本阶段。除末阶段外可用 `skip_stage`。首阶段按条件直接跳过，进行中取得相应成果也可跳过首阶段，进入下一项任务。
 全部阶段的证据、观察谓词及变体参考知识都会登记观察用途，不等进入阶段才允许观察入档。
 
 新增任务：minigame 的 game 固定 frostedresearch:airflow；observation 的 observation 包含 condition、可选experiment、

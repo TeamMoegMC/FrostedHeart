@@ -1,7 +1,7 @@
 # 旧研究目录与新项目衔接
 
 - Status: `Verified`（目录与现行替换映射）
-- Last verified: `2026-11-28`（焦炉承接）
+- Last verified: `2026-12-02`（简单机械与转子）
 - Scope: TWR 旧研究的当前处置、旧存档承接与验证边界。
 - Code anchors: [LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)、[TeamResearchData](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java)、[KnowledgeService](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
@@ -20,8 +20,10 @@
 | thermos_T1 | the_winter_rescue:thermos | 915e5759ba344d58→thermos_design。旧档案仍可领取完成后未领的实物奖励 |
 | generator_T1 | the_winter_rescue:generator_t1 | 158adfb5d2a649d0→generator_t1_design，91c6a3ae87914f7a→generator_t1_construction。实物奖励沿用原领取状态 |
 | transmission_machinery | the_winter_rescue:transmission_machinery | 6aa606dd64b94197→shaft_design，7866174699b54cd8→hand_crank_design，afbec057af9c49af→bronze_cogwheel_design，a6ea06ff08b4a27→bronze_cogwheel_design |
-| fluid_transport | the_winter_rescue:fluid_transport | bb870b08370d472f→fluid_pipe_design，9bb14fc7e47640d6→mechanical_pump_design，31145c0bc7d4435b→fluid_tank_design |
+| fluid_transport | the_winter_rescue:fluid_transport | bb870b08370d472f→fluid_pipe_design，9bb14fc7e47640d6→mechanical_pump_design，31145c0bc7d4435b→fluid_tank_design。完整研究另授转子设计 |
 | mixer | the_winter_rescue:material_mixing | ffd2c74f98494956→mechanical_mixer_design。工作盆配方公开，原工作盆奖励保留在旧档案 |
+| simple_machines | the_winter_rescue:powered_millstone、the_winter_rescue:encased_fan | dc0086f2b0a04669→动力石磨设计，3d71b57970614d47→鼓风机设计。动力石磨承担旧前置。旧项目完成时同时取得转子设计 |
+| mechanical_saw | the_winter_rescue:mechanical_saw | 68704f366ba4fcd→动力锯设计。工业锯木机读取简单机械与重型工程完成 |
 | coke_oven | the_winter_rescue:coke_oven | 5938110ad0154232→coke_brick_design，6d782276c0774dd4→coke_oven_construction |
 
 旧finished承接对应成果并记旧完成信用，不伪造新实验记录；仅已领取某效果则只承接该映射，不能冒充完成。部分旧投入只授予新想法，保留原材料/点数/线索记录，不把百分比换成实验成功。成功导入有回执，重复登录/重载不重放奖励，遗忘导入成果也不强行补回。有效替换映射停用时恢复旧路线，例如整包撤除或目标配方不可用；原投入可重新选择继续。
@@ -83,7 +85,7 @@
 | `mechanical_calculator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_calculator.json) |
 | `mechanical_crafter` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_crafter.json) |
 | `mechanical_press` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_press.json) |
-| `mechanical_saw` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_saw.json) |
+| `mechanical_saw` | 由动力锯装配接替 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_saw.json) |
 | `mechanics_measurement` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanics_measurement.json) |
 | `mechanics_tools` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanics_tools.json) |
 | `metal_press` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/metal_press.json) |
@@ -99,7 +101,7 @@
 | `rubbing_tool` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/rubbing_tool.json) |
 | `sauna_vent` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/sauna_vent.json) |
 | `sawmill` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/sawmill.json) |
-| `simple_machines` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/simple_machines.json) |
+| `simple_machines` | 分别由动力石磨装配和鼓风机研究承接 | [原定义](../../../TheWinterRescue/config/fhresearches/simple_machines.json) |
 | `soil_thermometer` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/soil_thermometer.json) |
 | `squeezer` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/squeezer.json) |
 | `steam_heater` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/steam_heater.json) |
