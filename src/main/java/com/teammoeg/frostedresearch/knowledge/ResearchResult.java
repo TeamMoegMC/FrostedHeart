@@ -32,7 +32,7 @@ import net.minecraft.resources.ResourceLocation;
 import java.util.List;
 
 /** Stable, data-authored outcomes produced by the generative research system. */
-public sealed interface ResearchResult permits ResearchResult.Finding, ResearchResult.Theory, ResearchResult.Design,
+public sealed interface ResearchResult permits ResearchResult.Finding, ResearchResult.Design,
         ResearchResult.Construction, ResearchResult.Procedure, ResearchResult.Prototype {
     Codec<ResultType> RESULT_TYPE_CODEC = Codec.STRING.comapFlatMap(token -> {
         for (ResultType value : ResultType.values()) {
@@ -74,7 +74,6 @@ public sealed interface ResearchResult permits ResearchResult.Finding, ResearchR
     private static Codec<? extends ResearchResult> codecFor(ResultType type) {
         return switch (type) {
             case FINDING -> Finding.CODEC.codec();
-            case THEORY -> Theory.CODEC.codec();
             case DESIGN -> Design.CODEC.codec();
             case CONSTRUCTION -> Construction.CODEC.codec();
             case PROCEDURE -> Procedure.CODEC.codec();
@@ -87,8 +86,7 @@ public sealed interface ResearchResult permits ResearchResult.Finding, ResearchR
         DESIGN("design"),
         CONSTRUCTION("construction"),
         PROCEDURE("procedure"),
-        PROTOTYPE("prototype"),
-        THEORY("theory");
+        PROTOTYPE("prototype");
 
         private final String token;
 
@@ -121,17 +119,6 @@ public sealed interface ResearchResult permits ResearchResult.Finding, ResearchR
         @Override
         public ResultType type() {
             return ResultType.FINDING;
-        }
-    }
-
-    /** Knowledge that can satisfy research conditions through its result ID. */
-    record Theory(ResourceLocation id) implements ResearchResult {
-        static final MapCodec<Theory> CODEC = ResourceLocation.CODEC.fieldOf("id")
-                .xmap(Theory::new, Theory::id);
-
-        @Override
-        public ResultType type() {
-            return ResultType.THEORY;
         }
     }
 

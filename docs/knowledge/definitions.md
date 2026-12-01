@@ -139,13 +139,12 @@ LinkRule.inputs 仍必填，作者可显式给 0–5 槽。0 槽表示明确配�
 ```
 
 `result` 复用已有 [`ResearchResult`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResult.java) 的
-`finding`、`design`、`construction`、`procedure`、`prototype`、`theory` 六类结构，嵌入的 `id` 必须等于资源路径标识。它不需要嵌在旧
+`finding`、`design`、`construction`、`procedure`、`prototype` 五类结构，嵌入的 `id` 必须等于资源路径标识。它不需要嵌在旧
 research topic 内。类型效果结构见 [成果与权限](../research/results-and-access.md)。
 
-**理论成果**的 `result` 只需填写 `{"type":"theory","id":"example:heat_transfer"}`。产出它的项目在
+理论性知识使用**发现**，例如 `{"type":"finding","id":"example:heat_transfer"}`。产出它的项目在
 `results` 列出该 ID。其他项目用 `{"kind":"result","definition":"example:heat_transfer"}`
-引用它，可作为开题条件或阶段变体条件。队伍学会该成果后即满足这项知识条件。理论成果的作用限于知识条件，
-没有配方、设备使用权限或数值效果。
+引用它，可作为开题条件或阶段变体条件。队伍学会该成果后即满足这项知识条件。
 
 项目定义声明成果关系和研究需求：
 

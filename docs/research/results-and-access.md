@@ -15,12 +15,11 @@ result/access bridge and the existing topic/prototype formats. Existing `config/
 execution, research-institute work scheduling, and installed numerical upgrades remain outside the implemented knowledge
 core.
 
-Six result definitions exist:
+Five result definitions exist:
 
 | Type           | Stable payload                 |         Team acquisition | Direct consumer                                                                                                         |
 |----------------|--------------------------------|-------------------------:|-------------------------------------------------------------------------------------------------------------------------|
 | `finding`      | `id`, optional `views`         |                      yes | `KnowledgeProjection` only                                                                                              |
-| `theory`       | `id`                           |                      yes | research knowledge conditions                                                                                           |
 | `design`       | `id`, nonempty `recipes`       |                      yes | recipe access                                                                                                           |
 | `construction` | `id`, nonempty `multiblocks`   |                      yes | multiblock formation access                                                                                             |
 | `procedure`    | `id`, nonempty `usable_blocks` |                      yes | right-click block access                                                                                                |

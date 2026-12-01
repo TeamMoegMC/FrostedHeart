@@ -35,7 +35,7 @@ It is not stored in a player capability. `ResearchDataAPI.getData(Player)` resol
 
 `TeamKnowledgeData` remains independent of `TeamResearchData` and now extends `KnowledgeState`. The archive preserves
 learned observation, idea, and result identities; missing definitions or observation uses make entries dormant instead
-of deleting them. All result kinds, including Theory and Prototype, may be archived. The older physical `upgrade_prototype`
+of deleting them. All result kinds, including Prototype, may be archived. The older physical `upgrade_prototype`
 item identity remains a separate object. The four-set experimental knowledge schema is not migrated by this rewrite.
 See [knowledge state and API](../knowledge/state-and-api.md) for the authoritative knowledge contract; the research
 migration rules below apply to `TeamResearchData`.

@@ -344,6 +344,8 @@ KnowledgeService.sampleTargets(experiment) 只列当前开放且未满足的 sam
 
 ## 旧研究承接与完成等价查询（M3-B）
 
+0.7 研究系统的存档兼容范围为 0.6 存档。0.7 开发期间的研究数据格式可以随实现调整。
+
 [`LegacyResearchBridge`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)
 仅在当前有效 `legacy_replacement` 存在时接替旧入口。`KnowledgeService.initialize` 在队伍加载、登录和最终数据包
 同步时执行 reconcile；没有逐 tick 重试。最终 OnDatapackSyncEvent 全局分支先刷新映射有效性，即使零在线玩家也执行；

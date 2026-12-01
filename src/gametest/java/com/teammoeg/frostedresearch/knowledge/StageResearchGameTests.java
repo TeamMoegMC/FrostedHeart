@@ -47,7 +47,7 @@ public final class StageResearchGameTests {
         var snapshot=new KnowledgeDefinitions.Snapshot(0,Map.of(id("idea"),new IdeaDefinition("Idea","",List.of(),List.of(id("project")),true),
             id("reference"),new IdeaDefinition("Reference","",List.of(),List.of(),true)),Map.of(
                 id("result"),new ResultDefinition(new ResearchResult.Finding(id("result"),List.of()),"Result","",List.of(),true),
-                id("theory"),new ResultDefinition(new ResearchResult.Theory(id("theory")),"Theory","",List.of(),true)),
+                id("theory"),new ResultDefinition(new ResearchResult.Finding(id("theory"),List.of()),"Theory","",List.of(),true)),
             Map.of(),Map.of(),Map.of(id("project"),project),List.of());
         if(!KnowledgeDefinitions.validate(snapshot).isEmpty()) throw new IllegalStateException(KnowledgeDefinitions.validate(snapshot).toString());
         KnowledgeDefinitions.install(snapshot);
