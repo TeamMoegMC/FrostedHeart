@@ -7,10 +7,11 @@
 uniform sampler2D translucentColor;
 uniform sampler2D translucentDepth;
 // The lamp glow that weather_fog_lamp.fsh marched up to translucent surfaces at a share of the resolution, each texel
-// holding its light and the distance its ray ended at, and the frame pixels per side of a texel, 0 while there is no
-// glow:
+// holding its light and the distance its ray ended at, the frame pixels per side of a texel (0 while there is no
+// glow), and the inclusive coarse texel bounds [minX, minY, maxX, maxY] of visible lit blocks:
 uniform sampler2D lampFog;
 uniform int lampFogDivisor;
+uniform ivec4 lampFogBounds;
 uniform vec2 screenSize;
 uniform mat4 inverseViewProjection;
 uniform float eyeExtinction;
@@ -36,16 +37,22 @@ vec3 lampGlowAt(vec2 pixel, float distance, out float weightedDistance) {
         weightedDistance = distance;
         return vec3(0.0);
     }
-    ivec2 size = textureSize(lampFog, 0);
     vec2 position = (pixel - (float(lampFogDivisor / 2) + 0.5)) / float(lampFogDivisor);
     vec2 low = floor(position);
+    ivec2 lowTexel = ivec2(low);
+    if (lowTexel.x + 1 < lampFogBounds.x || lowTexel.x > lampFogBounds.z
+            || lowTexel.y + 1 < lampFogBounds.y || lowTexel.y > lampFogBounds.w) {
+        weightedDistance = distance;
+        return vec3(0.0);
+    }
+    ivec2 size = textureSize(lampFog, 0);
     vec2 fraction = position - low;
     vec3 light = vec3(0.0);
     float distanceSum = 0.0;
     float total = 0.0;
     for (int corner = 0; corner < 4; corner++) {
         ivec2 cornerStep = ivec2(corner & 1, corner >> 1);
-        vec4 texelValue = texelFetch(lampFog, clamp(ivec2(low) + cornerStep, ivec2(0), size - 1), 0);
+        vec4 texelValue = texelFetch(lampFog, clamp(lowTexel + cornerStep, ivec2(0), size - 1), 0);
         float bilinear = (cornerStep.x == 1 ? fraction.x : 1.0 - fraction.x)
                 * (cornerStep.y == 1 ? fraction.y : 1.0 - fraction.y);
         float difference = abs(texelValue.a - distance) / (LAMP_UPSAMPLE_DEPTH_SHARE * max(distance, 1.0));
@@ -67,30 +74,35 @@ void main() {
     float depth = texelFetch(translucentDepth, pixel, 0).r;
     gl_FragDepth = depth;
     if (lampFogDivisor > 0 && depth < 1.0) {
-        vec3 ndc = vec3(gl_FragCoord.xy / screenSize * 2.0 - 1.0, depth * 2.0 - 1.0);
-        vec4 position = inverseViewProjection * vec4(ndc, 1.0);
-        vec3 offset = position.xyz / position.w;
-        if (!any(isnan(offset)) && !any(isinf(offset))) {
-            float distance = min(length(offset), LAMP_SKY_DISTANCE);
-            float weightedDistance;
-            vec3 glow = lampGlowAt(gl_FragCoord.xy, distance, weightedDistance);
-            if (weightedDistance > distance * LAMP_THIN_DEPTH_RATIO
-                    && (glow.r > 0.0 || glow.g > 0.0 || glow.b > 0.0)) {
-                float directionY = distance > 0.0 ? offset.y / distance : 0.0;
-                vec2 uv = gl_FragCoord.xy / (float(divisor) * vec2(columnCount, rowCount));
-                float tau = clamp(fogOpticalDepth(eyeExtinction, distance, offset.y, heightScale)
-                        + froxelExcessAtDistance(distance, uv), 0.0, FOG_MAXIMUM_OPTICAL_DEPTH);
-                float sampleTau = clamp(fogOpticalDepth(eyeExtinction, weightedDistance,
-                        weightedDistance * directionY, heightScale)
-                        + froxelExcessAtDistance(weightedDistance, uv), 0.0, FOG_MAXIMUM_OPTICAL_DEPTH);
-                float sampleOpacity = 1.0 - exp(-sampleTau);
-                if (sampleOpacity > LAMP_LEAST_SCALED_OPACITY) {
-                    glow *= min(1.0, (1.0 - exp(-tau)) / sampleOpacity);
-                } else {
-                    glow = vec3(0.0);
+        vec2 lampPosition = (gl_FragCoord.xy - (float(lampFogDivisor / 2) + 0.5)) / float(lampFogDivisor);
+        ivec2 lampLowTexel = ivec2(floor(lampPosition));
+        if (lampLowTexel.x + 1 >= lampFogBounds.x && lampLowTexel.x <= lampFogBounds.z
+                && lampLowTexel.y + 1 >= lampFogBounds.y && lampLowTexel.y <= lampFogBounds.w) {
+            vec3 ndc = vec3(gl_FragCoord.xy / screenSize * 2.0 - 1.0, depth * 2.0 - 1.0);
+            vec4 position = inverseViewProjection * vec4(ndc, 1.0);
+            vec3 offset = position.xyz / position.w;
+            if (!any(isnan(offset)) && !any(isinf(offset))) {
+                float distance = min(length(offset), LAMP_SKY_DISTANCE);
+                float weightedDistance;
+                vec3 glow = lampGlowAt(gl_FragCoord.xy, distance, weightedDistance);
+                if (weightedDistance > distance * LAMP_THIN_DEPTH_RATIO
+                        && (glow.r > 0.0 || glow.g > 0.0 || glow.b > 0.0)) {
+                    float directionY = distance > 0.0 ? offset.y / distance : 0.0;
+                    vec2 uv = gl_FragCoord.xy / (float(divisor) * vec2(columnCount, rowCount));
+                    float tau = clamp(fogOpticalDepth(eyeExtinction, distance, offset.y, heightScale)
+                            + froxelExcessAtDistance(distance, uv), 0.0, FOG_MAXIMUM_OPTICAL_DEPTH);
+                    float sampleTau = clamp(fogOpticalDepth(eyeExtinction, weightedDistance,
+                            weightedDistance * directionY, heightScale)
+                            + froxelExcessAtDistance(weightedDistance, uv), 0.0, FOG_MAXIMUM_OPTICAL_DEPTH);
+                    float sampleOpacity = 1.0 - exp(-sampleTau);
+                    if (sampleOpacity > LAMP_LEAST_SCALED_OPACITY) {
+                        glow *= min(1.0, (1.0 - exp(-tau)) / sampleOpacity);
+                    } else {
+                        glow = vec3(0.0);
+                    }
                 }
+                color.rgb += color.a * glow;
             }
-            color.rgb += color.a * glow;
         }
     }
     fragColor = color;

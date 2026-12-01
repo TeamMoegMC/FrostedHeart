@@ -689,6 +689,8 @@ public final class SnowFarFieldGameTests {
                 SnowFarField.DEPTH_TILE_MAX_COUNT, 0.0);
         checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_DEPTH_CULL_MARGIN",
                 SnowFarField.DEPTH_CULL_MARGIN, 1.0e-9);
+        checkShaderConstant(helper, "snow_far_generate.glsl", genGlsl, "FAR_VISIBLE_CONTRAST_THRESHOLD",
+                SnowFarField.VISIBLE_CONTRAST_THRESHOLD, 1.0e-9);
 
         // snow_far_compact.glsl:
         checkShaderConstant(helper, "snow_far_compact.glsl", compactGlsl, "FAR_BATCH_TILE_WIDTH",
@@ -845,6 +847,8 @@ public final class SnowFarFieldGameTests {
                 SnowFarField.DEPTH_TILE_MAX_COUNT, 0.0);
         checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_DEPTH_CULL_MARGIN",
                 SnowFarField.DEPTH_CULL_MARGIN, 1.0e-9);
+        checkShaderConstant(helper, "snow_far_generate.comp", computeGenGlsl, "FAR_VISIBLE_CONTRAST_THRESHOLD",
+                SnowFarField.VISIBLE_CONTRAST_THRESHOLD, 1.0e-9);
 
         // snow_far_draw_indirect.glsl:
         checkShaderConstant(helper, "snow_far_draw_indirect.glsl", drawIndirectGlsl, "FAR_SPRITE_REACH",

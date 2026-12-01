@@ -1,4 +1,5 @@
-// FHShaders prepends the version line, weather_fog.glsl, snow_walk.glsl and weather_fog_excess.glsl.
+// FHShaders prepends the version line, weather_fog.glsl, weather_fog_excess.glsl, and for debug builds also
+// "#define WEATHER_FOG_COMPOSITE_DEBUG" and snow_walk.glsl.
 // Draws the fog of snow and blizzards over the frame at full resolution: a pixel reads the depth of the main target,
 // takes the analytic height fog along its own ray, adds the excess that weather_fog_integrate.fsh stored at the
 // boundaries around its distance, which is the walk of the froxels of its column, and writes the fog color with the
@@ -15,6 +16,11 @@ uniform vec2 screenSize;
 uniform vec3 snowColor;
 // The view projection translated by the eye offset and inverted, so a position it gives is the offset from the eye:
 uniform mat4 inverseViewProjection;
+#ifndef WEATHER_FOG_COMPOSITE_DEBUG
+// The extinction at the eye and the fog's height scale, declared here when snow_walk.glsl is not prepended:
+uniform float eyeExtinction;
+uniform float heightScale;
+#else
 // What the debug view shows instead of the fog, 0 for the fog itself, 1 for the share of the field, 2 for the piece that
 // holds the pixel's distance, 3 for the transmittance and 4 for the fog structures:
 uniform int debugMode;
@@ -24,14 +30,18 @@ uniform int partMask;
 // target:
 uniform int selfTest;
 uniform vec3 selfTestOffsets[64];
+#endif
 // The lamp glow that weather_fog_lamp.fsh marched at a share of the resolution, each texel holding its light and the
-// distance its ray ended at, and the frame pixels per side of a texel, 0 while there is no glow:
+// distance its ray ended at, the frame pixels per side of a texel (0 while there is no glow), and the inclusive coarse
+// texel bounds [minX, minY, maxX, maxY] of visible lit blocks:
 uniform sampler2D lampFog;
 uniform int lampFogDivisor;
+uniform ivec4 lampFogBounds;
 out vec4 fragColor;
 
 // The opacity below which the fog leaves a pixel as it is:
 const float LEAST_OPACITY = 1.0 / 512.0;
+#ifdef WEATHER_FOG_COMPOSITE_DEBUG
 // The opacity of the debug views, which draw over every pixel:
 const float DEBUG_FIELD_OPACITY = 0.75;
 const float DEBUG_FROXEL_OPACITY = 0.85;
@@ -50,6 +60,7 @@ const float DEBUG_STRUCTURE_CELL = float(DEBUG_STRUCTURE_CELL_BLOCKS);
 const int DEBUG_STRUCTURE_MAXIMUM_STEPS = 64;
 // The smallest analytic depth that the ratio of the structure view divides by:
 const float DEBUG_STRUCTURE_MINIMUM_ANALYTIC_DEPTH = 1.0e-6;
+#endif
 // The distance a ray of the sky ends at in the lamp glow, as LampFogMarch.SKY_DISTANCE, the share of a pixel's
 // distance by which a texel's distance may differ before its weight halves, and the least bilinear weight of a texel,
 // so that the texel closest in distance wins where all four differ:
@@ -64,15 +75,20 @@ vec3 lampGlowAt(vec2 pixel, float distance) {
     if (lampFogDivisor <= 0) {
         return vec3(0.0);
     }
-    ivec2 size = textureSize(lampFog, 0);
     vec2 position = (pixel - (float(lampFogDivisor / 2) + 0.5)) / float(lampFogDivisor);
     vec2 low = floor(position);
+    ivec2 lowTexel = ivec2(low);
+    if (lowTexel.x + 1 < lampFogBounds.x || lowTexel.x > lampFogBounds.z
+            || lowTexel.y + 1 < lampFogBounds.y || lowTexel.y > lampFogBounds.w) {
+        return vec3(0.0);
+    }
+    ivec2 size = textureSize(lampFog, 0);
     vec2 fraction = position - low;
     vec3 light = vec3(0.0);
     float total = 0.0;
     for (int corner = 0; corner < 4; corner++) {
         ivec2 cornerStep = ivec2(corner & 1, corner >> 1);
-        vec4 texelValue = texelFetch(lampFog, clamp(ivec2(low) + cornerStep, ivec2(0), size - 1), 0);
+        vec4 texelValue = texelFetch(lampFog, clamp(lowTexel + cornerStep, ivec2(0), size - 1), 0);
         float bilinear = (cornerStep.x == 1 ? fraction.x : 1.0 - fraction.x)
                 * (cornerStep.y == 1 ? fraction.y : 1.0 - fraction.y);
         float difference = abs(texelValue.a - distance) / (LAMP_UPSAMPLE_DEPTH_SHARE * max(distance, 1.0));
@@ -83,6 +99,15 @@ vec3 lampGlowAt(vec2 pixel, float distance) {
     return light / total;
 }
 
+// The optical depth of the sky along a unit direction whose last boundary holds the given excess: the analytic height
+// fog at the range, the excess there and the tail past the range, clamped to the maximum optical depth:
+float fogSkyTau(vec3 direction, float lastExcess) {
+    return clamp(fogOpticalDepth(eyeExtinction, rangeDistance, rangeDistance * direction.y, heightScale) + lastExcess
+            + fogSkyTailOpticalDepth(eyeExtinction, rangeDistance, direction.y, heightScale), 0.0,
+            FOG_MAXIMUM_OPTICAL_DEPTH);
+}
+
+#ifdef WEATHER_FOG_COMPOSITE_DEBUG
 // The distance in blocks of a slice boundary from the eye, as FogFroxelGrid.boundaryDistance: the boundaries are
 // geometric, so that the slices are thin near the eye and thick far from it.
 float fogFroxelBoundaryDistance(int boundaryIndex, int sliceCount, float rangeDistance) {
@@ -101,14 +126,6 @@ vec3 fogFroxelColumnDirection(int column, int row) {
         return vec3(0.0);
     }
     return offset / offsetLength;
-}
-
-// The optical depth of the sky along a unit direction whose last boundary holds the given excess: the analytic height
-// fog at the range, the excess there and the tail past the range, clamped to the maximum optical depth:
-float fogSkyTau(vec3 direction, float lastExcess) {
-    return clamp(fogOpticalDepth(eyeExtinction, rangeDistance, rangeDistance * direction.y, heightScale) + lastExcess
-            + fogSkyTailOpticalDepth(eyeExtinction, rangeDistance, direction.y, heightScale), 0.0,
-            FOG_MAXIMUM_OPTICAL_DEPTH);
 }
 
 // The share of the fog at the point a quarter block in front of the surface of the pixel, for the debug view of the
@@ -248,8 +265,10 @@ vec4 debugStructure(vec3 offset) {
     }
     return vec4(mix(vec3(0.85), vec3(0.95, 0.1, 0.05), clamp((ratio - 1.0) / 2.0, 0.0, 1.0)), 1.0);
 }
+#endif
 
 void main() {
+#ifdef WEATHER_FOG_COMPOSITE_DEBUG
     if (selfTest != 0) {
         int ray = int(gl_FragCoord.x);
         vec3 direction = normalize(selfTestOffsets[ray]);
@@ -258,7 +277,9 @@ void main() {
         fragColor = vec4(fogSkyTau(direction, lastExcess), 0.0, 0.0, 0.0);
         return;
     }
+#endif
     float depth = texelFetch(sceneDepth, ivec2(gl_FragCoord.xy), 0).r;
+#ifdef WEATHER_FOG_COMPOSITE_DEBUG
     int column = int(gl_FragCoord.x / float(divisor));
     int row = int(gl_FragCoord.y / float(divisor));
     // The structure view draws every pixel, the sky included: a sky pixel shows the far plane of its pixel, which is
@@ -276,13 +297,16 @@ void main() {
         fragColor = debugStructure(structureOffset);
         return;
     }
+#endif
     vec2 uv = gl_FragCoord.xy / (float(divisor) * vec2(columnCount, rowCount));
     float tau;
     float rayEnd = LAMP_SKY_DISTANCE;
     if (depth >= 1.0) {
+#ifdef WEATHER_FOG_COMPOSITE_DEBUG
         if (debugMode == DEBUG_MODE_FIELD) {
             discard;
         }
+#endif
         vec3 skyNdc = vec3(gl_FragCoord.xy / screenSize * 2.0 - 1.0, 1.0);
         vec4 skyPosition = inverseViewProjection * vec4(skyNdc, 1.0);
         vec3 skyOffset = skyPosition.xyz / skyPosition.w;
@@ -291,10 +315,12 @@ void main() {
             discard;
         }
         vec3 skyDirection = skyOffset / skyLength;
+#ifdef WEATHER_FOG_COMPOSITE_DEBUG
         if (debugMode == DEBUG_MODE_FROXEL) {
             fragColor = debugFroxel(column, row, true, 0.0);
             return;
         }
+#endif
         tau = fogSkyTau(skyDirection, froxelBoundaryExcess(uv, sliceCount));
     } else {
         vec3 ndc = vec3(gl_FragCoord.xy / screenSize * 2.0 - 1.0, depth * 2.0 - 1.0);
@@ -304,23 +330,29 @@ void main() {
         if (any(isnan(offset)) || any(isinf(offset))) {
             discard;
         }
+#ifdef WEATHER_FOG_COMPOSITE_DEBUG
         if (debugMode == DEBUG_MODE_FIELD) {
             fragColor = debugField(offset);
             return;
         }
+#endif
         float distance = length(offset);
+#ifdef WEATHER_FOG_COMPOSITE_DEBUG
         if (debugMode == DEBUG_MODE_FROXEL) {
             fragColor = debugFroxel(column, row, false, distance);
             return;
         }
+#endif
         tau = clamp(fogOpticalDepth(eyeExtinction, distance, offset.y, heightScale)
                 + froxelExcessAtDistance(distance, uv), 0.0, FOG_MAXIMUM_OPTICAL_DEPTH);
         rayEnd = min(distance, LAMP_SKY_DISTANCE);
     }
+#ifdef WEATHER_FOG_COMPOSITE_DEBUG
     if (debugMode == DEBUG_MODE_TRANSMITTANCE) {
         fragColor = vec4(vec3(exp(-tau)), 1.0);
         return;
     }
+#endif
     float opacity = 1.0 - exp(-tau);
     if (opacity < LEAST_OPACITY) {
         discard;

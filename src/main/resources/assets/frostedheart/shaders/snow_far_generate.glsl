@@ -176,6 +176,7 @@ const float FAR_SHAPE_REACH = 1.1;
 const float FAR_LONGEST_SHAPE_STREAK = 1.0;
 const float FAR_CORNER_DIAGONAL = 1.42;
 const float FAR_LEAST_ALPHA = 1.0 / 512.0;
+const float FAR_VISIBLE_CONTRAST_THRESHOLD = 0.00048828125;
 const float FAR_PI = 3.14159265359;
 const float FAR_CLUSTER_SATURATION_THRESHOLD = 1.0001;
 const float FAR_CLUSTER_ALPHA_CAP = 0.60;
@@ -286,20 +287,6 @@ vec3 farLampLitColor(vec3 offset) {
             0.0).rgb;
     vec3 unlit = textureLod(lampLightmap, vec2(FAR_LIGHTMAP_LOWEST, FAR_LIGHTMAP_FULL_SKY), 0.0).rgb;
     return snowColor + max(lit - unlit, vec3(0.0));
-}
-
-vec3 farLitColor(vec3 litColor, vec3 relativeColor, float distance, float heightFromFogEye, vec2 pixel) {
-    vec2 uv = pixel / (float(divisor) * vec2(columnCount, rowCount));
-    float excess;
-    vec3 lampFog;
-    froxelExcessAndLampAtDistance(distance, uv, excess, lampFog);
-    float tau = clamp(fogOpticalDepth(eyeExtinction, distance, heightFromFogEye, heightScale) + excess, 0.0,
-            FOG_MAXIMUM_OPTICAL_DEPTH);
-    float transmittance = exp(-tau);
-    if (hasLampFroxels != 0) {
-        lampFog = min(lampFog, lampLiftMax * (1.0 - transmittance));
-    }
-    return mix(snowColor, litColor * relativeColor, transmittance) + lampFog;
 }
 
 void main() {
@@ -450,6 +437,8 @@ void main() {
     float ndcZ = clipCenter.z / clipCenter.w;
     float flakeDepth = 0.5 * ndcZ + 0.5;
     bool earlyOpaqueChecked = false;
+    bool earlyTranslucentChecked = false;
+    bool earlyAnyTranslucent = false;
     if (hasDepthTiles != 0 && clipCenter.w > approxWorldReach + FAR_NEAREST_W) {
         vec2 centerPixel = (clipCenter.xy / clipCenter.w * 0.5 + 0.5) * screenSize;
         float invSafeW = 1.0 / (clipCenter.w - approxWorldReach);
@@ -469,7 +458,18 @@ void main() {
         ivec2 tMax = min(maxPx >> FAR_DEPTH_TILE_SHIFT, maxTile);
         int tilesX = tMax.x - tMin.x + 1;
         int tilesY = tMax.y - tMin.y + 1;
-        if (tilesX * tilesY <= FAR_DEPTH_TILE_MAX_COUNT) {
+        if (tilesX == 1 && tilesY == 1) {
+            earlyOpaqueChecked = true;
+            earlyTranslucentChecked = true;
+            vec2 tile = texelFetch(depthTiles, tMin, 0).rg;
+            if (flakeDepth > tile.r + FAR_DEPTH_CULL_MARGIN) {
+                cullFarFlake();
+                return;
+            }
+            if (hasTranslucentDepth != 0 && tile.g < 1.0 && flakeDepth > tile.g - FAR_DEPTH_CULL_MARGIN) {
+                earlyAnyTranslucent = true;
+            }
+        } else if (tilesX * tilesY <= FAR_DEPTH_TILE_MAX_COUNT) {
             earlyOpaqueChecked = true;
             bool occluded = true;
             for (int ty = tMin.y; ty <= tMax.y; ty++) {
@@ -566,7 +566,8 @@ void main() {
                     ? max(baseDot, min(FAR_CLUSTER_ALPHA_CAP, 1.0 - pow(1.0 - baseDot, clusterEnergy)))
                     : min(1.0, baseDot * clusterEnergy));
     float peakDotAlpha = weight * dotAlpha;
-    if (!(max(peakDotAlpha, weight * shapeWeight) > FAR_LEAST_ALPHA)) {
+    float peakAlpha = max(peakDotAlpha, weight * shapeWeight);
+    if (!(peakAlpha > FAR_LEAST_ALPHA)) {
         cullFarFlake();
         return;
     }
@@ -584,8 +585,8 @@ void main() {
         return;
     }
 
-    bool behindTranslucent = hasTranslucentDepth != 0;
-    if (hasDepthTiles != 0 && (hasTranslucentDepth != 0 || !earlyOpaqueChecked)) {
+    bool behindTranslucent = earlyTranslucentChecked ? earlyAnyTranslucent : (hasTranslucentDepth != 0);
+    if (hasDepthTiles != 0 && (!earlyOpaqueChecked || (hasTranslucentDepth != 0 && !earlyTranslucentChecked))) {
         ivec2 maxScreenPixel = max(ivec2(screenSize) - ivec2(1), ivec2(0));
         ivec2 minPx = clamp(ivec2(floor(middlePixel - vec2(halfExtentX, halfExtentY))), ivec2(0), maxScreenPixel);
         ivec2 maxPx = clamp(ivec2(floor(middlePixel + vec2(halfExtentX, halfExtentY))), ivec2(0), maxScreenPixel);
@@ -624,8 +625,26 @@ void main() {
     }
 
     float distance = length(fromFogEye);
-    vec3 color = farLitColor(farLampLitColor(offset), vec3(flakeBrightness * snowFlakeBrightnessShare(flake)),
-            distance, fromFogEye.y, middlePixel);
+    vec2 uv = middlePixel / (float(divisor) * vec2(columnCount, rowCount));
+    float excess;
+    vec3 lampFog;
+    froxelExcessAndLampAtDistance(distance, uv, excess, lampFog);
+    float tau = clamp(fogOpticalDepth(eyeExtinction, distance, fromFogEye.y, heightScale) + excess, 0.0,
+            FOG_MAXIMUM_OPTICAL_DEPTH);
+    float transmittance = exp(-tau);
+    float relativeBrightness = flakeBrightness * snowFlakeBrightnessShare(flake);
+    float snowMax = max(snowColor.r, max(snowColor.g, snowColor.b));
+    float maxLampLift = hasLampFroxels != 0 ? max(lampLiftMax.r, max(lampLiftMax.g, lampLiftMax.b)) : 0.0;
+    float contrastBound = max((snowMax + 1.0) * relativeBrightness, max(snowMax, 1.0) + maxLampLift);
+    if (!(transmittance > FAR_LEAST_ALPHA)
+            || !(peakAlpha * transmittance * contrastBound > FAR_VISIBLE_CONTRAST_THRESHOLD)) {
+        cullFarFlake();
+        return;
+    }
+    if (hasLampFroxels != 0) {
+        lampFog = min(lampFog, lampLiftMax * (1.0 - transmittance));
+    }
+    vec3 color = mix(snowColor, farLampLitColor(offset) * relativeBrightness, transmittance) + lampFog;
     farDrawGeom0 = vec4(middlePixel, ndcZ, float(shapeIndex) * FAR_DRAW_SHAPE_STRIDE + dotAlpha);
     farDrawGeom1 = vec4(along, 0.5 * streakLength, drawnRadius);
     farDrawColorWeight = vec4(color, behindTranslucent ? -weight : weight);

@@ -21,6 +21,8 @@ package com.teammoeg.frostedheart.content.climate.render.fog;
 
 import org.joml.Matrix4f;
 
+import javax.annotation.Nullable;
+
 /**
  * The Java twin of the lamp march of weather_fog_lamp.fsh, which the GameTests and the self test of LampFogPass compare
  * with the shader. A ray from the eye walks the world-aligned major-axis cell slabs of each cascade of a
@@ -64,6 +66,7 @@ public final class LampFogMarch {
     public static final int FROXEL_COMPUTE_GROUP_SIZE = 8;
     private static final double FRUSTUM_BOX_PAD = 0.05;
     private static final double INNER_REACH_MARGIN = 0.5;
+    private static final double MIN_PROJECT_W = 1.0e-3;
     private static final int CASCADES = LampLightField.CASCADE_COUNT;
 
     /**
@@ -143,6 +146,27 @@ public final class LampFogMarch {
      */
     public static boolean clipLitBoxesToFrustum(Matrix4f viewProjection, LampLightField field, double eyeX,
             double eyeY, double eyeZ, float[] litLows, float[] litHighs) {
+        return clipLitBoxesToFrustum(viewProjection, field, eyeX, eyeY, eyeZ, litLows, litHighs, null);
+    }
+
+    /**
+     * Culls cascades whose lit coarse blocks lie outside the view frustum, tightens each remaining cascade's lit box
+     * to the union of its visible lit coarse blocks, and optionally writes the conservative screen-space NDC bounding
+     * rectangle [minX, minY, maxX, maxY] in [-1, 1] of all surviving lit coarse blocks. Any visible coarse block whose
+     * corner approaches or crosses the eye plane (clip.w <= MIN_PROJECT_W) conservatively expands the bounds to the
+     * full screen [-1, -1, 1, 1]. Allocates nothing.
+     * @param viewProjection the matrix mapping fog-eye-relative offsets to clip space
+     * @param screenNdcBounds optional 4-float output receiving [minX, minY, maxX, maxY] in NDC
+     * @return whether any cascade remains visible
+     */
+    public static boolean clipLitBoxesToFrustum(Matrix4f viewProjection, LampLightField field, double eyeX,
+            double eyeY, double eyeZ, float[] litLows, float[] litHighs, @Nullable float[] screenNdcBounds) {
+        if (screenNdcBounds != null) {
+            screenNdcBounds[0] = 1.0F;
+            screenNdcBounds[1] = 1.0F;
+            screenNdcBounds[2] = -1.0F;
+            screenNdcBounds[3] = -1.0F;
+        }
         float m00 = viewProjection.m00();
         float m01 = viewProjection.m01();
         float m03 = viewProjection.m03();
@@ -159,6 +183,9 @@ public final class LampFogMarch {
                 || !Float.isFinite(m10) || !Float.isFinite(m11) || !Float.isFinite(m13)
                 || !Float.isFinite(m20) || !Float.isFinite(m21) || !Float.isFinite(m23)
                 || !Float.isFinite(m30) || !Float.isFinite(m31) || !Float.isFinite(m33)) {
+            if (screenNdcBounds != null) {
+                setFullScreenNdcBounds(screenNdcBounds);
+            }
             return true;
         }
         boolean anyVisible = false;
@@ -195,7 +222,7 @@ public final class LampFogMarch {
             }
             if (!cascadeBoxVisible(viewProjection, eyeInX, eyeInY, eyeInZ, width, height, reachXZ, reachY,
                     innerReachXZ, innerReachY, litLows[base], litLows[base + 1], litLows[base + 2], litHighs[base],
-                    litHighs[base + 1], litHighs[base + 2])) {
+                    litHighs[base + 1], litHighs[base + 2], null)) {
                 clearLitBox(litLows, litHighs, base);
                 continue;
             }
@@ -272,7 +299,7 @@ public final class LampFogMarch {
                                 }
                                 if (cascadeBoxVisible(viewProjection, eyeInX, eyeInY, eyeInZ, width, height, reachXZ,
                                         reachY, innerReachXZ, innerReachY, blockLowX, blockLowY, blockLowZ, blockHighX,
-                                        blockHighY, blockHighZ)) {
+                                        blockHighY, blockHighZ, screenNdcBounds)) {
                                     anyCoarseVisible = true;
                                     if (blockLowX < visibleLowX) {
                                         visibleLowX = blockLowX;
@@ -310,7 +337,54 @@ public final class LampFogMarch {
             litHighs[base + 2] = visibleHighZ;
             anyVisible = true;
         }
+        if (anyVisible && screenNdcBounds != null && (!(screenNdcBounds[0] <= screenNdcBounds[2])
+                || !(screenNdcBounds[1] <= screenNdcBounds[3]))) {
+            setFullScreenNdcBounds(screenNdcBounds);
+        }
         return anyVisible;
+    }
+
+    /**
+     * Converts a screen-space NDC bounding rectangle [minX, minY, maxX, maxY] to conservative inclusive coarse lamp
+     * texel bounds [txMin, tyMin, txMax, tyMax] for a lamp target sized ceil(screenWidth / lampDivisor) by
+     * ceil(screenHeight / lampDivisor) whose texel centers sample frame pixel tx * lampDivisor + lampDivisor / 2 + 0.5.
+     * Allocates nothing.
+     */
+    public static void litTexelBounds(float[] screenNdcBounds, int screenWidth, int screenHeight, int lampDivisor,
+            int[] outBounds) {
+        int safeDivisor = Math.max(1, lampDivisor);
+        int lampWidth = Math.max(1, (screenWidth + safeDivisor - 1) / safeDivisor);
+        int lampHeight = Math.max(1, (screenHeight + safeDivisor - 1) / safeDivisor);
+        if (screenWidth <= 0 || screenHeight <= 0 || screenNdcBounds == null
+                || !(screenNdcBounds[0] <= screenNdcBounds[2])
+                || !(screenNdcBounds[1] <= screenNdcBounds[3])) {
+            outBounds[0] = 0;
+            outBounds[1] = 0;
+            outBounds[2] = lampWidth - 1;
+            outBounds[3] = lampHeight - 1;
+            return;
+        }
+        double centerOffset = (safeDivisor / 2) + 0.5;
+        double invDivisor = 1.0 / safeDivisor;
+        double minPxX = (Math.max(-1.0, Math.min(1.0, screenNdcBounds[0])) * 0.5 + 0.5) * screenWidth;
+        double minPxY = (Math.max(-1.0, Math.min(1.0, screenNdcBounds[1])) * 0.5 + 0.5) * screenHeight;
+        double maxPxX = (Math.max(-1.0, Math.min(1.0, screenNdcBounds[2])) * 0.5 + 0.5) * screenWidth;
+        double maxPxY = (Math.max(-1.0, Math.min(1.0, screenNdcBounds[3])) * 0.5 + 0.5) * screenHeight;
+        int txMin = (int) Math.floor((minPxX - centerOffset) * invDivisor);
+        int tyMin = (int) Math.floor((minPxY - centerOffset) * invDivisor);
+        int txMax = (int) Math.ceil((maxPxX - centerOffset) * invDivisor);
+        int tyMax = (int) Math.ceil((maxPxY - centerOffset) * invDivisor);
+        outBounds[0] = Math.max(0, Math.min(lampWidth - 1, txMin));
+        outBounds[1] = Math.max(0, Math.min(lampHeight - 1, tyMin));
+        outBounds[2] = Math.max(outBounds[0], Math.min(lampWidth - 1, txMax));
+        outBounds[3] = Math.max(outBounds[1], Math.min(lampHeight - 1, tyMax));
+    }
+
+    private static void setFullScreenNdcBounds(float[] screenNdcBounds) {
+        screenNdcBounds[0] = -1.0F;
+        screenNdcBounds[1] = -1.0F;
+        screenNdcBounds[2] = 1.0F;
+        screenNdcBounds[3] = 1.0F;
     }
 
     private static void clearLitBox(float[] litLows, float[] litHighs, int base) {
@@ -324,7 +398,8 @@ public final class LampFogMarch {
 
     private static boolean cascadeBoxVisible(Matrix4f viewProjection, double eyeInX, double eyeInY, double eyeInZ,
             int width, int height, double reachXZ, double reachY, double innerReachXZ, double innerReachY,
-            float boxLowX, float boxLowY, float boxLowZ, float boxHighX, float boxHighY, float boxHighZ) {
+            float boxLowX, float boxLowY, float boxLowZ, float boxHighX, float boxHighY, float boxHighZ,
+            @Nullable float[] screenNdcBounds) {
         double minX = Math.max(-reachXZ, (boxLowX - eyeInX) * width);
         double maxX = Math.min(reachXZ, (boxHighX - eyeInX) * width);
         if (!(minX <= maxX)) {
@@ -380,7 +455,66 @@ public final class LampFogMarch {
         if (boxOutsidePlane(m03 - m01, m13 - m11, m23 - m21, m33 - m31, minX, minY, minZ, maxX, maxY, maxZ)) {
             return false;
         }
+        if (screenNdcBounds != null) {
+            accumulateScreenNdcBounds(m00, m10, m20, m30, m01, m11, m21, m31, m03, m13, m23, m33,
+                    minX, minY, minZ, maxX, maxY, maxZ, screenNdcBounds);
+        }
         return true;
+    }
+
+    private static void accumulateScreenNdcBounds(double m00, double m10, double m20, double m30,
+            double m01, double m11, double m21, double m31, double m03, double m13, double m23, double m33,
+            double minX, double minY, double minZ, double maxX, double maxY, double maxZ, float[] bounds) {
+        if (bounds[0] <= -1.0F && bounds[1] <= -1.0F && bounds[2] >= 1.0F && bounds[3] >= 1.0F) {
+            return;
+        }
+        double boxMinX = 1.0;
+        double boxMinY = 1.0;
+        double boxMaxX = -1.0;
+        double boxMaxY = -1.0;
+        for (int corner = 0; corner < 8; corner++) {
+            double x = (corner & 1) == 0 ? minX : maxX;
+            double y = (corner & 2) == 0 ? minY : maxY;
+            double z = (corner & 4) == 0 ? minZ : maxZ;
+            double clipW = m03 * x + m13 * y + m23 * z + m33;
+            double clipX = m00 * x + m10 * y + m20 * z + m30;
+            double clipY = m01 * x + m11 * y + m21 * z + m31;
+            if (!(clipW > MIN_PROJECT_W) || !Double.isFinite(clipW) || !Double.isFinite(clipX)
+                    || !Double.isFinite(clipY)) {
+                setFullScreenNdcBounds(bounds);
+                return;
+            }
+            double ndcX = clipX / clipW;
+            double ndcY = clipY / clipW;
+            if (ndcX < boxMinX) {
+                boxMinX = ndcX;
+            }
+            if (ndcX > boxMaxX) {
+                boxMaxX = ndcX;
+            }
+            if (ndcY < boxMinY) {
+                boxMinY = ndcY;
+            }
+            if (ndcY > boxMaxY) {
+                boxMaxY = ndcY;
+            }
+        }
+        float clampedMinX = (float) Math.max(-1.0, Math.min(1.0, boxMinX));
+        float clampedMinY = (float) Math.max(-1.0, Math.min(1.0, boxMinY));
+        float clampedMaxX = (float) Math.max(-1.0, Math.min(1.0, boxMaxX));
+        float clampedMaxY = (float) Math.max(-1.0, Math.min(1.0, boxMaxY));
+        if (clampedMinX < bounds[0]) {
+            bounds[0] = clampedMinX;
+        }
+        if (clampedMinY < bounds[1]) {
+            bounds[1] = clampedMinY;
+        }
+        if (clampedMaxX > bounds[2]) {
+            bounds[2] = clampedMaxX;
+        }
+        if (clampedMaxY > bounds[3]) {
+            bounds[3] = clampedMaxY;
+        }
     }
 
     private static boolean boxOutsidePlane(double normalX, double normalY, double normalZ, double distance,

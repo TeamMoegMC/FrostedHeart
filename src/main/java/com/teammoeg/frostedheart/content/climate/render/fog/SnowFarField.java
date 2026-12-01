@@ -216,6 +216,11 @@ public final class SnowFarField {
     public static final double PROFILE_INNER = 0.5;
     public static final double PROFILE_OUTER = 1.5;
     public static final double LEAST_ALPHA = 1.0 / 512.0;
+    /**
+     * Conservative per-channel visible contrast floor after fog attenuation (1 / 2048, under 1/8 of an 8-bit step),
+     * matching FAR_VISIBLE_CONTRAST_THRESHOLD in snow_far_generate.comp and snow_far_generate.glsl.
+     */
+    public static final double VISIBLE_CONTRAST_THRESHOLD = 0.25 * LEAST_ALPHA;
 
     private SnowFarField() {
     }

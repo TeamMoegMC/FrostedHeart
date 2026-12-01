@@ -135,6 +135,8 @@ public final class LampFogPass {
     private static final float[] shownLifts = new float[3 * LEVELS];
     private static final float[] litLows = new float[3 * CASCADES];
     private static final float[] litHighs = new float[3 * CASCADES];
+    private static final float[] litScreenNdcBounds = new float[4];
+    private static final int[] litTexelBounds = new int[4];
     private static final int[] coarseMasks = new int[CASCADES * LampLightField.COARSE_WORDS_PER_CASCADE];
     private static final FloatBuffer matrixBuffer = BufferUtils.createFloatBuffer(16);
     private static final FloatBuffer liftBuffer = BufferUtils.createFloatBuffer(3 * LEVELS);
@@ -143,6 +145,7 @@ public final class LampFogPass {
             CASCADES * LampLightField.COARSE_WORDS_PER_CASCADE);
     private static final FloatBuffer selfTestOffsetBuffer = BufferUtils.createFloatBuffer(3 * SELF_TEST_RAYS);
     private static final IntBuffer viewportBuffer = BufferUtils.createIntBuffer(16);
+    private static final IntBuffer scissorBoxBuffer = BufferUtils.createIntBuffer(4);
     private static final IntBuffer drawBuffers = BufferUtils.createIntBuffer(2);
     private static final IntBuffer intQueryBuffer = BufferUtils.createIntBuffer(1);
     private static final float[] liftMaxima = new float[3];
@@ -251,6 +254,27 @@ public final class LampFogPass {
 
     static int divisor() {
         return frameDivisor;
+    }
+
+    /**
+     * Inclusive coarse lamp texel bounds [minX, minY, maxX, maxY] enclosing every visible lit coarse block in the last
+     * draw. The pass renders a 1-texel border around these bounds so depth-aware 2x2 upsampling never reads stale
+     * texels.
+     */
+    static int litTexelMinX() {
+        return litTexelBounds[0];
+    }
+
+    static int litTexelMinY() {
+        return litTexelBounds[1];
+    }
+
+    static int litTexelMaxX() {
+        return litTexelBounds[2];
+    }
+
+    static int litTexelMaxY() {
+        return litTexelBounds[3];
     }
 
     static void clearFailure() {
@@ -368,13 +392,22 @@ public final class LampFogPass {
         if (field == null || !(fade > 0.0F) || !(strength > 0.0F) || !field.shaderLitBoxes(litLows, litHighs)) {
             return false;
         }
-        if (!LampFogMarch.clipLitBoxesToFrustum(viewProjection, field, eyeX, eyeY, eyeZ, litLows, litHighs)) {
+        if (!LampFogMarch.clipLitBoxesToFrustum(viewProjection, field, eyeX, eyeY, eyeZ, litLows, litHighs,
+                litScreenNdcBounds)) {
             return false;
         }
         field.shaderCoarseMasks(coarseMasks);
         int divisor = divisorOf(SkySetting.FOG_LAMP_DIVISOR.get());
         int width = (mainTarget.width + divisor - 1) / divisor;
         int height = (mainTarget.height + divisor - 1) / divisor;
+        LampFogMarch.litTexelBounds(litScreenNdcBounds, mainTarget.width, mainTarget.height, divisor, litTexelBounds);
+        int scissorX = Math.max(0, litTexelBounds[0] - 1);
+        int scissorY = Math.max(0, litTexelBounds[1] - 1);
+        int scissorRight = Math.min(width - 1, litTexelBounds[2] + 1);
+        int scissorTop = Math.min(height - 1, litTexelBounds[3] + 1);
+        int scissorWidth = scissorRight - scissorX + 1;
+        int scissorHeight = scissorTop - scissorY + 1;
+        boolean useScissor = scissorX > 0 || scissorY > 0 || scissorWidth < width || scissorHeight < height;
         int previousFramebuffer = getInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + TRANSLUCENT_DEPTH_UNIT);
         int previousTranslucentDepth = getInteger(GL11.GL_TEXTURE_BINDING_2D);
@@ -405,7 +438,26 @@ public final class LampFogPass {
             GL20.glUniform1i(selfTestUniform, 0);
             setMarchUniforms(strength);
             lamps.bind(field, eyeX, eyeY, eyeZ, fade);
-            SkyGlPass.drawFullScreenQuad();
+            if (useScissor) {
+                boolean previousScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+                scissorBoxBuffer.clear();
+                GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissorBoxBuffer);
+                GL11.glEnable(GL11.GL_SCISSOR_TEST);
+                GL11.glScissor(scissorX, scissorY, scissorWidth, scissorHeight);
+                try {
+                    SkyGlPass.drawFullScreenQuad();
+                } finally {
+                    GL11.glScissor(scissorBoxBuffer.get(0), scissorBoxBuffer.get(1), scissorBoxBuffer.get(2),
+                            scissorBoxBuffer.get(3));
+                    if (previousScissor) {
+                        GL11.glEnable(GL11.GL_SCISSOR_TEST);
+                    } else {
+                        GL11.glDisable(GL11.GL_SCISSOR_TEST);
+                    }
+                }
+            } else {
+                SkyGlPass.drawFullScreenQuad();
+            }
             frameDivisor = divisor;
             if (wantsSnowFroxels && froxelMode != FroxelMode.OFF && !froxelsFailed) {
                 buildFrameFroxels(mainTarget, inverseViewProjection, eyeX, eyeY, eyeZ, eyeExtinction, heightScale,

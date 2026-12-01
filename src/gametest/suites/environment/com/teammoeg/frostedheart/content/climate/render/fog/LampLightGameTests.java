@@ -1155,6 +1155,129 @@ public final class LampLightGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "phase0a_empty", timeoutTicks = 600)
+    public static void screenBoundsTightlyEncloseDistantLampsAndFallbackNearEye(GameTestHelper helper) {
+        Matrix4f viewProjection = new Matrix4f()
+                .perspective((float) Math.toRadians(70.0), 16.0F / 9.0F, 0.05F, 512.0F);
+        Matrix4f inverseViewProjection = new Matrix4f(viewProjection).invert();
+        float[] litLows = new float[3 * LampLightField.CASCADE_COUNT];
+        float[] litHighs = new float[3 * LampLightField.CASCADE_COUNT];
+        float[] ndcBounds = new float[4];
+        int[] texelBounds = new int[4];
+
+        // 1. A distant off-center torch produces tight NDC bounds and zero glow outside litTexelBounds:
+        FakeSource distantSource = new FakeSource();
+        placeTorch(distantSource, BASE_X + 24, GROUND_Y + 1, BASE_Z - 64, TORCH_LEVEL, false);
+        LampLightField distantField = filledField(distantSource, EYE_X, EYE_Y, EYE_Z);
+        helper.assertTrue(distantField.shaderLitBoxes(litLows, litHighs), "distant torch lights no cascade");
+        helper.assertTrue(LampFogMarch.clipLitBoxesToFrustum(viewProjection, distantField, EYE_X, EYE_Y, EYE_Z,
+                litLows, litHighs, ndcBounds), "distant visible torch was culled");
+        float ndcArea = (ndcBounds[2] - ndcBounds[0]) * (ndcBounds[3] - ndcBounds[1]);
+        helper.assertTrue(ndcBounds[0] > -0.25F && ndcArea < 2.0F,
+                "distant torch NDC bounds were not tight: [" + ndcBounds[0] + ", " + ndcBounds[1] + ", "
+                        + ndcBounds[2] + ", " + ndcBounds[3] + "]");
+
+        int screenWidth = 1920;
+        int screenHeight = 1080;
+        int lampDivisor = 4;
+        int lampWidth = (screenWidth + lampDivisor - 1) / lampDivisor;
+        int lampHeight = (screenHeight + lampDivisor - 1) / lampDivisor;
+        LampFogMarch.litTexelBounds(ndcBounds, screenWidth, screenHeight, lampDivisor, texelBounds);
+        int scissorMinX = Math.max(0, texelBounds[0] - 1);
+        int scissorMinY = Math.max(0, texelBounds[1] - 1);
+        int scissorMaxX = Math.min(lampWidth - 1, texelBounds[2] + 1);
+        int scissorMaxY = Math.min(lampHeight - 1, texelBounds[3] + 1);
+
+        // Verify every coarse texel strictly outside litTexelBounds marches zero light:
+        LampFogMarch whole = new LampFogMarch();
+        helper.assertTrue(whole.prepare(distantField, EYE_X, EYE_Y, EYE_Z), "distant march holds no light");
+        whole.setClipped(false);
+        float[] lifts = testLifts();
+        float[] light = new float[3];
+        org.joml.Vector4f corner = new org.joml.Vector4f();
+        for (int ty = 0; ty < lampHeight; ty += 5) {
+            for (int tx = 0; tx < lampWidth; tx += 5) {
+                if (tx >= texelBounds[0] && tx <= texelBounds[2] && ty >= texelBounds[1] && ty <= texelBounds[3]) {
+                    continue;
+                }
+                int framePxX = Math.min(tx * lampDivisor + lampDivisor / 2, screenWidth - 1);
+                int framePxY = Math.min(ty * lampDivisor + lampDivisor / 2, screenHeight - 1);
+                float ndcX = (framePxX + 0.5F) / screenWidth * 2.0F - 1.0F;
+                float ndcY = (framePxY + 0.5F) / screenHeight * 2.0F - 1.0F;
+                corner.set(ndcX, ndcY, 1.0F, 1.0F).mul(inverseViewProjection);
+                double ox = corner.x / corner.w;
+                double oy = corner.y / corner.w;
+                double oz = corner.z / corner.w;
+                double len = Math.sqrt(ox * ox + oy * oy + oz * oz);
+                whole.march(ox / len, oy / len, oz / len, 200.0, 1.0F, lifts, distance -> 0.004 * distance, light);
+                float brightest = Math.max(light[0], Math.max(light[1], light[2]));
+                helper.assertTrue(brightest <= 1.0e-6F,
+                        "coarse texel (" + tx + ", " + ty + ") outside litTexelBounds marched light " + brightest);
+            }
+        }
+
+        // Verify every screen pixel not early-outed by lampFogBounds reads only inside the 1-texel padded scissor:
+        for (int py = 0; py < screenHeight; py += 7) {
+            for (int px = 0; px < screenWidth; px += 7) {
+                double posX = ((px + 0.5) - (lampDivisor / 2 + 0.5)) / lampDivisor;
+                double posY = ((py + 0.5) - (lampDivisor / 2 + 0.5)) / lampDivisor;
+                int lowX = (int) Math.floor(posX);
+                int lowY = (int) Math.floor(posY);
+                if (lowX + 1 < texelBounds[0] || lowX > texelBounds[2]
+                        || lowY + 1 < texelBounds[1] || lowY > texelBounds[3]) {
+                    continue;
+                }
+                for (int dy = 0; dy <= 1; dy++) {
+                    for (int dx = 0; dx <= 1; dx++) {
+                        int tapX = Math.max(0, Math.min(lampWidth - 1, lowX + dx));
+                        int tapY = Math.max(0, Math.min(lampHeight - 1, lowY + dy));
+                        helper.assertTrue(tapX >= scissorMinX && tapX <= scissorMaxX
+                                && tapY >= scissorMinY && tapY <= scissorMaxY,
+                                "pixel (" + px + ", " + py + ") sampled tap (" + tapX + ", " + tapY
+                                        + ") outside scissor [" + scissorMinX + ", " + scissorMinY + ", "
+                                        + scissorMaxX + ", " + scissorMaxY + "]");
+                    }
+                }
+            }
+        }
+
+        // 2. A torch beside the eye whose coarse box straddles clip.w <= 0 falls back conservatively to full screen:
+        FakeSource nearSource = new FakeSource();
+        placeTorch(nearSource, BASE_X, GROUND_Y + 1, BASE_Z - 1, TORCH_LEVEL, false);
+        LampLightField nearField = filledField(nearSource, EYE_X, EYE_Y, EYE_Z);
+        helper.assertTrue(nearField.shaderLitBoxes(litLows, litHighs), "near torch lights no cascade");
+        helper.assertTrue(LampFogMarch.clipLitBoxesToFrustum(viewProjection, nearField, EYE_X, EYE_Y, EYE_Z,
+                litLows, litHighs, ndcBounds), "near torch was culled");
+        helper.assertTrue(ndcBounds[0] == -1.0F && ndcBounds[1] == -1.0F
+                && ndcBounds[2] == 1.0F && ndcBounds[3] == 1.0F,
+                "near-plane torch did not fall back to full-screen NDC bounds");
+        LampFogMarch.litTexelBounds(ndcBounds, 1001, 603, 8, texelBounds);
+        helper.assertTrue(texelBounds[0] == 0 && texelBounds[1] == 0 && texelBounds[2] == 125 && texelBounds[3] == 75,
+                "full-screen NDC bounds did not map to full odd-sized lamp target");
+
+        // 3. Warm 7-arg clipLitBoxesToFrustum + litTexelBounds allocates zero bytes:
+        com.sun.management.ThreadMXBean threads = ManagementFactory.getThreadMXBean()
+                instanceof com.sun.management.ThreadMXBean counter && counter.isThreadAllocatedMemorySupported()
+                && counter.isThreadAllocatedMemoryEnabled() ? counter : null;
+        if (threads != null) {
+            distantField.shaderLitBoxes(litLows, litHighs);
+            LampFogMarch.clipLitBoxesToFrustum(viewProjection, distantField, EYE_X, EYE_Y, EYE_Z,
+                    litLows, litHighs, ndcBounds);
+            LampFogMarch.litTexelBounds(ndcBounds, screenWidth, screenHeight, lampDivisor, texelBounds);
+            long before = threads.getCurrentThreadAllocatedBytes();
+            for (int iteration = 0; iteration < 32; iteration++) {
+                distantField.shaderLitBoxes(litLows, litHighs);
+                LampFogMarch.clipLitBoxesToFrustum(viewProjection, distantField, EYE_X, EYE_Y, EYE_Z,
+                        litLows, litHighs, ndcBounds);
+                LampFogMarch.litTexelBounds(ndcBounds, screenWidth, screenHeight, lampDivisor, texelBounds);
+            }
+            long allocated = threads.getCurrentThreadAllocatedBytes() - before;
+            helper.assertTrue(allocated == 0L,
+                    "warm 7-arg clipLitBoxesToFrustum + litTexelBounds allocated " + allocated + " bytes");
+        }
+        helper.succeed();
+    }
+
     private static void checkCoarseOccupancy(GameTestHelper helper, LampLightField field, String when) {
         int[] masks = new int[LampLightField.CASCADE_COUNT * LampLightField.COARSE_WORDS_PER_CASCADE];
         field.shaderCoarseMasks(masks);

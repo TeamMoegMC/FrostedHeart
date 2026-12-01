@@ -191,6 +191,7 @@ public final class WeatherFogRenderer {
     private static final InjectProgram injectPass = new InjectProgram();
     private static final IntegrateProgram integratePass = new IntegrateProgram();
     private static final CompositeProgram compositePass = new CompositeProgram();
+    private static final CompositeDebugProgram compositeDebugPass = new CompositeDebugProgram();
     private static final TranslucentCompositeProgram translucentCompositePass = new TranslucentCompositeProgram();
     private static final TranslucentFogTarget translucentTarget = new TranslucentFogTarget();
     private static final WeatherWind wind = new WeatherWind();
@@ -1770,8 +1771,12 @@ public final class WeatherFogRenderer {
             RenderSystem.blendFuncSeparate(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ZERO, GL11.GL_ONE);
             compositePass.use();
             compositePass.setFrameUniforms(mainTarget);
-            compositePass.setShareVolumeInUse(frameShareVolumeBound);
-            compositePass.setLampFog(lampFogDrawn ? LampFogPass.divisor() : 0);
+            if (lampFogDrawn) {
+                compositePass.setLampFog(LampFogPass.divisor(), LampFogPass.litTexelMinX(), LampFogPass.litTexelMinY(),
+                        LampFogPass.litTexelMaxX(), LampFogPass.litTexelMaxY());
+            } else {
+                compositePass.setLampFog(0, 0, 0, -1, -1);
+            }
             SkyGlPass.drawFullScreenQuad();
             passTimer.endSegment(FogPassTimer.PASS_OPAQUE_COMPOSITE);
             return lampFogDrawn;
@@ -1845,7 +1850,12 @@ public final class WeatherFogRenderer {
             RenderSystem.blendEquation(GL14.GL_FUNC_ADD);
             RenderSystem.blendFuncSeparate(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ZERO, GL11.GL_ONE);
             translucentCompositePass.use();
-            translucentCompositePass.setFrameUniforms(mainTarget, lampFogDrawn ? LampFogPass.divisor() : 0);
+            if (lampFogDrawn) {
+                translucentCompositePass.setFrameUniforms(mainTarget, LampFogPass.divisor(), LampFogPass.litTexelMinX(),
+                        LampFogPass.litTexelMinY(), LampFogPass.litTexelMaxX(), LampFogPass.litTexelMaxY());
+            } else {
+                translucentCompositePass.setFrameUniforms(mainTarget, 0, 0, 0, -1, -1);
+            }
             SkyGlPass.drawFullScreenQuad();
             passTimer.endSegment(FogPassTimer.PASS_TRANSLUCENT_COMPOSITE);
         } finally {
@@ -1974,14 +1984,27 @@ public final class WeatherFogRenderer {
             // their color and an opacity:
             if (debugMode == 0) {
                 RenderSystem.blendFuncSeparate(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ZERO, GL11.GL_ONE);
+                compositePass.use();
+                compositePass.setFrameUniforms(mainTarget);
+                if (lampFogDrawn) {
+                    compositePass.setLampFog(LampFogPass.divisor(), LampFogPass.litTexelMinX(),
+                            LampFogPass.litTexelMinY(), LampFogPass.litTexelMaxX(), LampFogPass.litTexelMaxY());
+                } else {
+                    compositePass.setLampFog(0, 0, 0, -1, -1);
+                }
             } else {
                 RenderSystem.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ZERO,
                         GL11.GL_ONE);
+                compositeDebugPass.use();
+                compositeDebugPass.setFrameUniforms(mainTarget);
+                compositeDebugPass.setShareVolumeInUse(shareVolumeBound);
+                if (lampFogDrawn) {
+                    compositeDebugPass.setLampFog(LampFogPass.divisor(), LampFogPass.litTexelMinX(),
+                            LampFogPass.litTexelMinY(), LampFogPass.litTexelMaxX(), LampFogPass.litTexelMaxY());
+                } else {
+                    compositeDebugPass.setLampFog(0, 0, 0, -1, -1);
+                }
             }
-            compositePass.use();
-            compositePass.setFrameUniforms(mainTarget);
-            compositePass.setShareVolumeInUse(shareVolumeBound);
-            compositePass.setLampFog(lampFogDrawn ? LampFogPass.divisor() : 0);
             SkyGlPass.drawFullScreenQuad();
             passTimer.endSegment(FogPassTimer.PASS_OPAQUE_COMPOSITE);
             passTimer.endFrame();
@@ -3338,10 +3361,10 @@ public final class WeatherFogRenderer {
         RenderSystem.viewport(0, 0, SELF_TEST_RAY_COUNT, 1);
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + EXCESS_UNIT);
         GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, selfTestExcessTexture);
-        compositePass.use();
-        compositePass.setFrameUniforms(mainTarget);
-        compositePass.setShareVolumeInUse(shareVolumeBound);
-        compositePass.setSelfTestUniforms(sliceCount);
+        compositeDebugPass.use();
+        compositeDebugPass.setFrameUniforms(mainTarget);
+        compositeDebugPass.setShareVolumeInUse(shareVolumeBound);
+        compositeDebugPass.setSelfTestUniforms(sliceCount);
         SkyGlPass.drawFullScreenQuad();
     }
 
@@ -3997,10 +4020,93 @@ public final class WeatherFogRenderer {
     }
 
     /**
-     * The program of the composite, weather_fog.glsl and snow_walk.glsl followed by weather_fog_composite.fsh, and the
-     * uniforms that only it has: the snow fog color, the debug view, the froxel grid, the self test and the lamp glow.
+     * The production program of the composite, weather_fog.glsl and weather_fog_excess.glsl followed by
+     * weather_fog_composite.fsh, without snow_walk.glsl or debug uniforms.
      */
-    private static final class CompositeProgram extends FogProgramBase {
+    private static final class CompositeProgram {
+        @Nullable
+        private ShaderProgram program;
+        @Nullable
+        private Shader fragment;
+        private int screenSizeUniform;
+        private int inverseViewProjectionUniform;
+        private int eyeExtinctionUniform;
+        private int heightScaleUniform;
+        private int snowColorUniform;
+        private int columnCountUniform;
+        private int rowCountUniform;
+        private int sliceCountUniform;
+        private int rangeDistanceUniform;
+        private int divisorUniform;
+        private int lampFogDivisorUniform;
+        private int lampFogBoundsUniform;
+
+        private void use() {
+            Shader newFragment = FHShaders.getWeatherFogComposite();
+            if (program == null || fragment != newFragment) {
+                if (program != null) {
+                    program.delete();
+                    program = null;
+                }
+                ShaderProgram created = new ShaderProgram();
+                try {
+                    created.attach(FHShaders.IMAGE_V).attach(newFragment);
+                } catch (RuntimeException exception) {
+                    created.delete();
+                    throw exception;
+                }
+                program = created;
+                fragment = newFragment;
+                program.use();
+                int programId = program.programId;
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "sceneDepth"), SCENE_DEPTH_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "excesses"), EXCESS_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "lampFog"), LampFogPass.TARGET_UNIT);
+                screenSizeUniform = GL20.glGetUniformLocation(programId, "screenSize");
+                inverseViewProjectionUniform = GL20.glGetUniformLocation(programId, "inverseViewProjection");
+                eyeExtinctionUniform = GL20.glGetUniformLocation(programId, "eyeExtinction");
+                heightScaleUniform = GL20.glGetUniformLocation(programId, "heightScale");
+                snowColorUniform = GL20.glGetUniformLocation(programId, "snowColor");
+                columnCountUniform = GL20.glGetUniformLocation(programId, "columnCount");
+                rowCountUniform = GL20.glGetUniformLocation(programId, "rowCount");
+                sliceCountUniform = GL20.glGetUniformLocation(programId, "sliceCount");
+                rangeDistanceUniform = GL20.glGetUniformLocation(programId, "rangeDistance");
+                divisorUniform = GL20.glGetUniformLocation(programId, "divisor");
+                lampFogDivisorUniform = GL20.glGetUniformLocation(programId, "lampFogDivisor");
+                lampFogBoundsUniform = GL20.glGetUniformLocation(programId, "lampFogBounds");
+            }
+            program.use();
+        }
+
+        private void setFrameUniforms(RenderTarget mainTarget) {
+            GL20.glUniform2f(screenSizeUniform, (float) mainTarget.width, (float) mainTarget.height);
+            inverseViewProjection.get(matrixBuffer);
+            GL20.glUniformMatrix4fv(inverseViewProjectionUniform, false, matrixBuffer);
+            GL20.glUniform1f(eyeExtinctionUniform, (float) eyeExtinction);
+            GL20.glUniform1f(heightScaleUniform, (float) frameHeightScale);
+            GL20.glUniform3f(snowColorUniform, snowColor[0], snowColor[1], snowColor[2]);
+            setGridUniforms(columnCountUniform, rowCountUniform, sliceCountUniform, rangeDistanceUniform,
+                    divisorUniform);
+            GL20.glUniform1i(lampFogDivisorUniform, 0);
+        }
+
+        /**
+         * Sets the frame pixels per side of a texel of the lamp glow that the composite adds (or 0 to add none) and
+         * the inclusive coarse texel bounds [minX, minY, maxX, maxY] enclosing visible lit blocks.
+         */
+        private void setLampFog(int divisor, int minX, int minY, int maxX, int maxY) {
+            GL20.glUniform1i(lampFogDivisorUniform, divisor);
+            if (divisor > 0) {
+                GL20.glUniform4i(lampFogBoundsUniform, minX, minY, maxX, maxY);
+            }
+        }
+    }
+
+    /**
+     * The debug and self-test program of the composite, weather_fog.glsl, snow_walk.glsl and weather_fog_excess.glsl
+     * followed by weather_fog_composite.fsh with WEATHER_FOG_COMPOSITE_DEBUG defined.
+     */
+    private static final class CompositeDebugProgram extends FogProgramBase {
         private int snowColorUniform;
         private int debugModeUniform;
         private int columnCountUniform;
@@ -4011,17 +4117,22 @@ public final class WeatherFogRenderer {
         private int selfTestUniform;
         private int selfTestOffsetsUniform;
         private int lampFogDivisorUniform;
+        private int lampFogBoundsUniform;
 
         @Override
         protected Shader loadFragment() {
-            return FHShaders.getWeatherFogComposite();
+            return FHShaders.getWeatherFogCompositeDebug();
         }
 
         /**
-         * Sets the frame pixels per side of a texel of the lamp glow that the composite adds, or 0 to add none.
+         * Sets the frame pixels per side of a texel of the lamp glow that the composite adds (or 0 to add none) and
+         * the inclusive coarse texel bounds [minX, minY, maxX, maxY] enclosing visible lit blocks.
          */
-        private void setLampFog(int divisor) {
+        private void setLampFog(int divisor, int minX, int minY, int maxX, int maxY) {
             GL20.glUniform1i(lampFogDivisorUniform, divisor);
+            if (divisor > 0) {
+                GL20.glUniform4i(lampFogBoundsUniform, minX, minY, maxX, maxY);
+            }
         }
 
         @Override
@@ -4034,6 +4145,7 @@ public final class WeatherFogRenderer {
             GL20.glUniform1i(GL20.glGetUniformLocation(linked.programId, "excesses"), EXCESS_UNIT);
             GL20.glUniform1i(GL20.glGetUniformLocation(linked.programId, "lampFog"), LampFogPass.TARGET_UNIT);
             lampFogDivisorUniform = GL20.glGetUniformLocation(linked.programId, "lampFogDivisor");
+            lampFogBoundsUniform = GL20.glGetUniformLocation(linked.programId, "lampFogBounds");
             snowColorUniform = GL20.glGetUniformLocation(linked.programId, "snowColor");
             debugModeUniform = GL20.glGetUniformLocation(linked.programId, "debugMode");
             columnCountUniform = GL20.glGetUniformLocation(linked.programId, "columnCount");
@@ -4107,6 +4219,7 @@ public final class WeatherFogRenderer {
         @Nullable
         private Shader fragment;
         private int lampFogDivisorUniform;
+        private int lampFogBoundsUniform;
         private int screenSizeUniform;
         private int inverseViewProjectionUniform;
         private int eyeExtinctionUniform;
@@ -4140,6 +4253,7 @@ public final class WeatherFogRenderer {
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "lampFog"), LampFogPass.TARGET_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "excesses"), EXCESS_UNIT);
                 lampFogDivisorUniform = GL20.glGetUniformLocation(programId, "lampFogDivisor");
+                lampFogBoundsUniform = GL20.glGetUniformLocation(programId, "lampFogBounds");
                 screenSizeUniform = GL20.glGetUniformLocation(programId, "screenSize");
                 inverseViewProjectionUniform = GL20.glGetUniformLocation(programId, "inverseViewProjection");
                 eyeExtinctionUniform = GL20.glGetUniformLocation(programId, "eyeExtinction");
@@ -4153,8 +4267,12 @@ public final class WeatherFogRenderer {
             program.use();
         }
 
-        private void setFrameUniforms(RenderTarget mainTarget, int lampFogDivisor) {
+        private void setFrameUniforms(RenderTarget mainTarget, int lampFogDivisor, int lampMinX, int lampMinY,
+                int lampMaxX, int lampMaxY) {
             GL20.glUniform1i(lampFogDivisorUniform, lampFogDivisor);
+            if (lampFogDivisor > 0) {
+                GL20.glUniform4i(lampFogBoundsUniform, lampMinX, lampMinY, lampMaxX, lampMaxY);
+            }
             GL20.glUniform2f(screenSizeUniform, (float) mainTarget.width, (float) mainTarget.height);
             inverseViewProjection.get(matrixBuffer);
             GL20.glUniformMatrix4fv(inverseViewProjectionUniform, false, matrixBuffer);

@@ -84,6 +84,8 @@ public class FHShaders extends Shaders {
     private static boolean weatherFogIntegrateUnloadOnReload;
     private static Shader WEATHER_FOG_COMPOSITE;
     private static boolean weatherFogCompositeUnloadOnReload;
+    private static Shader WEATHER_FOG_COMPOSITE_DEBUG;
+    private static boolean weatherFogCompositeDebugUnloadOnReload;
     private static Shader WEATHER_FOG_TRANSLUCENT_COMPOSITE;
     private static boolean weatherFogTranslucentCompositeUnloadOnReload;
     private static Shader WEATHER_FOG_DEPTH_COPY;
@@ -381,7 +383,7 @@ public class FHShaders extends Shaders {
     }
 
     /**
-     * The fragment stage of the composite of the froxel fog, weather_fog.glsl followed by snow_walk.glsl,
+     * The fragment stage of the production composite of the froxel fog, weather_fog.glsl followed by
      * weather_fog_excess.glsl and weather_fog_composite.fsh in one source, which is compiled on first use.
      */
     public static Shader getWeatherFogComposite() {
@@ -391,7 +393,6 @@ public class FHShaders extends Shaders {
         }
         if (WEATHER_FOG_COMPOSITE == null) {
             String source = readShaderSource(FHMain.rl("shaders/weather_fog.glsl")) + "\n"
-                    + readShaderSource(FHMain.rl("shaders/snow_walk.glsl")) + "\n"
                     + readShaderSource(FHMain.rl("shaders/weather_fog_excess.glsl")) + "\n"
                     + readShaderSource(FHMain.rl("shaders/weather_fog_composite.fsh"));
             WEATHER_FOG_COMPOSITE = Shader.loadShader(Shader.ShaderType.FRAGMENT, "#version 150\n" + source);
@@ -407,6 +408,38 @@ public class FHShaders extends Shaders {
         if (WEATHER_FOG_COMPOSITE != null) {
             WEATHER_FOG_COMPOSITE.deleteShader();
             WEATHER_FOG_COMPOSITE = null;
+        }
+    }
+
+    /**
+     * The fragment stage of the debug and self-test composite of the froxel fog, weather_fog.glsl followed by
+     * snow_walk.glsl, weather_fog_excess.glsl and weather_fog_composite.fsh with WEATHER_FOG_COMPOSITE_DEBUG defined,
+     * compiled on first use.
+     */
+    public static Shader getWeatherFogCompositeDebug() {
+        if (!weatherFogCompositeDebugUnloadOnReload) {
+            addReloadListener(FHShaders::unloadWeatherFogCompositeDebug);
+            weatherFogCompositeDebugUnloadOnReload = true;
+        }
+        if (WEATHER_FOG_COMPOSITE_DEBUG == null) {
+            String source = readShaderSource(FHMain.rl("shaders/weather_fog.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_walk.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/weather_fog_excess.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/weather_fog_composite.fsh"));
+            WEATHER_FOG_COMPOSITE_DEBUG = Shader.loadShader(Shader.ShaderType.FRAGMENT,
+                    "#version 150\n#define WEATHER_FOG_COMPOSITE_DEBUG\n" + source);
+        }
+        return WEATHER_FOG_COMPOSITE_DEBUG;
+    }
+
+    /**
+     * Deletes the debug composite stage of the froxel fog after a resource reload, so the next use compiles it from the
+     * new resources.
+     */
+    private static void unloadWeatherFogCompositeDebug() {
+        if (WEATHER_FOG_COMPOSITE_DEBUG != null) {
+            WEATHER_FOG_COMPOSITE_DEBUG.deleteShader();
+            WEATHER_FOG_COMPOSITE_DEBUG = null;
         }
     }
 
