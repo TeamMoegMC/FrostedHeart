@@ -2,6 +2,9 @@ package com.teammoeg.frostedheart.content.climate.render.goggle;
 
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.vertex.PoseStack;
+import java.util.List;
+import com.simibubi.create.AllItems;
+import com.simibubi.create.foundation.gui.element.GuiGameElement;
 import com.simibubi.create.compat.Mods;
 import com.simibubi.create.foundation.gui.RemovedGuiUtils;
 import com.simibubi.create.foundation.gui.Theme;
@@ -16,12 +19,19 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.util.Mth;
 
-import java.util.List;
 
 /** Original Create-compatible tooltip layout, colors and animation. */
 public final class TemperatureTooltipStyle implements TemperatureGoggleRenderer.OverlayStyle {
     @Override
     public void render(GuiGraphics graphics, List<Component> tooltip, float partialTicks, int width, int height) {
+        render(graphics, new TemperatureGoggleRenderer.OverlayReadout(tooltip, AllItems.GOGGLES.asStack()),
+                partialTicks, width, height);
+    }
+
+    @Override
+    public void render(GuiGraphics graphics, TemperatureGoggleRenderer.OverlayReadout readout,
+            float partialTicks, int width, int height) {
+        List<Component> tooltip = readout.tooltip();
         Minecraft mc = Minecraft.getInstance();
         PoseStack poseStack = graphics.pose();
         poseStack.pushPose();
@@ -66,10 +76,10 @@ public final class TemperatureTooltipStyle implements TemperatureGoggleRenderer.
             colorBorderBot.scaleAlpha(fade);
         }
 
-        // Render google item
-//        GuiGameElement.of(item)
-//                .at(posX + 10, posY - 16, 450)
-//                .render(graphics);
+        // Match Create's icon anchor and share the tooltip's slide-in transform.
+        if (!readout.icon().isEmpty()) {
+            GuiGameElement.of(readout.icon()).at(posX + 10, posY - 16, 450).render(graphics);
+        }
 
         // Render hovering text
         if (!Mods.MODERNUI.isLoaded()) {

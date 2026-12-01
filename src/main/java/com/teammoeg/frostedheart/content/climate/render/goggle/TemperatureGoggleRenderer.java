@@ -29,6 +29,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -50,10 +51,20 @@ public class TemperatureGoggleRenderer {
     /** Uses the same named primary-layer and child-element structure as the other CUI HUDs. */
     public static final IGuiOverlay OVERLAY = new CUIOverlay(GoggleOverlay.INSTANCE);
 
+    /** One frame's text and provider-selected icon, shared by CUI and presentation styles. */
+    public record OverlayReadout(List<Component> tooltip, ItemStack icon) {
+        static final OverlayReadout EMPTY = new OverlayReadout(List.of(), ItemStack.EMPTY);
+    }
+
     /** Presentation contract for alternate overlay styles. */
     @FunctionalInterface
     public interface OverlayStyle {
         void render(GuiGraphics graphics, List<Component> tooltip, float partialTicks, int width, int height);
+
+        /** Supplies the icon to data-aware styles while retaining existing text-only implementations. */
+        default void render(GuiGraphics graphics, OverlayReadout readout, float partialTicks, int width, int height) {
+            render(graphics, readout.tooltip(), partialTicks, width, height);
+        }
     }
 
     private static OverlayStyle overlayStyle = new TemperatureTooltipStyle();
@@ -108,25 +119,25 @@ public class TemperatureGoggleRenderer {
     }
 
     /** Collects one frame before CUI updates and renders its child elements. */
-    static List<Component> collectFrameInformation() {
+    static OverlayReadout collectFrameInformation() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.options.hideGui || mc.gameMode.getPlayerMode() == GameType.SPECTATOR) return List.of();
+        if (mc.options.hideGui || mc.gameMode.getPlayerMode() == GameType.SPECTATOR) return OverlayReadout.EMPTY;
         if (!(mc.hitResult instanceof BlockHitResult hit)) {
             plantInformation.clearTarget();
             hoverTicks = 0;
-            return List.of();
+            return OverlayReadout.EMPTY;
         }
-        if (hasActiveValueBox()) return List.of();
+        if (hasActiveValueBox()) return OverlayReadout.EMPTY;
         GoggleOverlayContext context = GoggleOverlayContext.at(mc, hit.getBlockPos());
         int previousHoverTicks = hoverTicks++;
-        List<Component> tooltip = collectInformation(context, previousHoverTicks);
-        if (tooltip.isEmpty()) hoverTicks = 0;
-        return tooltip;
+        OverlayReadout readout = collectInformation(context, previousHoverTicks);
+        if (readout.tooltip().isEmpty()) hoverTicks = 0;
+        return readout;
     }
 
     /** Draws the already-collected readout; this stage does not collect information or send requests. */
-    static void drawReadout(GuiGraphics graphics, List<Component> tooltip, float partialTick, int width, int height) {
-        if (!tooltip.isEmpty()) overlayStyle.render(graphics, tooltip, partialTick, width, height);
+    static void drawReadout(GuiGraphics graphics, OverlayReadout readout, float partialTick, int width, int height) {
+        if (!readout.tooltip().isEmpty()) overlayStyle.render(graphics, readout, partialTick, width, height);
     }
 
     private static boolean hasActiveValueBox() {
@@ -136,16 +147,16 @@ public class TemperatureGoggleRenderer {
         return false;
     }
 
-    private static List<Component> collectInformation(GoggleOverlayContext context, int previousHoverTicks) {
+    private static OverlayReadout collectInformation(GoggleOverlayContext context, int previousHoverTicks) {
         var readout = new CreateOverlayInformation.Readout(context);
         heatInformation.request(context);
         CreateOverlayInformation.appendGogglesAndHover(context, readout);
         boolean plantAdded = plantInformation.append(context, readout.tooltip);
         if (CreateOverlayInformation.appendAssemblyAndTrain(context, readout)) hoverTicks = previousHoverTicks + 1;
         if (readout.suppresses(context.hasPlantInformation(), plantAdded)
-                || !CreateOverlayInformation.appendPiston(context, readout.tooltip)) return List.of();
+                || !CreateOverlayInformation.appendPiston(context, readout.tooltip)) return OverlayReadout.EMPTY;
         for (var provider : informationProviders) provider.accept(context, readout.tooltip);
-        return readout.tooltip;
+        return new OverlayReadout(readout.tooltip, readout.icon);
     }
 
     public static BlockPos proxiedOverlayPosition(Level level, BlockPos pos) {

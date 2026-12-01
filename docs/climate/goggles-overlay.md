@@ -1,9 +1,9 @@
 # 护目镜信息覆盖层
 
-状态：接口、离线强制编译及下述客户端视觉回归已验证。最后核对：2026-11-28。
-范围：`TemperatureGoogleRenderer`、目标上下文及信息适配器、`TemperatureTooltipStyle`、`CUIOverlay`。
+状态：接口、离线强制编译及下述客户端视觉回归已验证。最后核对：2026-12-01（图标修复；历史完整矩阵见下文）。
+范围：`TemperatureGoggleRenderer`、目标上下文及信息适配器、`TemperatureTooltipStyle`、`CUIOverlay`。
 
-`TemperatureGoogleRenderer.OVERLAY` 包装具名主层 `TemperatureOverlay.INSTANCE`。结构参考 `KeyHintOverlay`、`TipOverlay` 和 `PopupOverlay`：主层在 `addChildUIElements` 挂载一个持久的 `ReadoutElement`，在 `onBeforeRender` 更新本帧数据及视口，子元素的 `render` 只调用所选样式绘制。不在图层 `drawBackground` 中采集信息或发送请求。该覆盖层不交互、不绘制屏幕背景渐变。
+`TemperatureGoggleRenderer.OVERLAY` 包装具名主层 `GoggleOverlay.INSTANCE`。结构参考 `KeyHintOverlay`、`TipOverlay` 和 `PopupOverlay`：主层在 `addChildUIElements` 挂载一个持久的 `ReadoutElement`，在 `onBeforeRender` 更新本帧数据及视口，子元素的 `render` 只调用所选样式绘制。不在图层 `drawBackground` 中采集信息或发送请求。该覆盖层不交互、不绘制屏幕背景渐变。
 `ClimateClientEvents.suppressCreateGoggleOverlay` 在 Forge 的 `RenderGuiOverlayEvent.Pre` 中取消 Create 原生 `GoggleOverlayRenderer.OVERLAY`（注册 ID 为 `create:goggle_info`），避免与本覆盖层重复显示；其他 Create HUD 不受该取消条件影响。
 
 内置信息采集及网络请求保持原有顺序；`registerInformationProvider` 可在内置信息之后追加文本，回调接收代理后的方块位置和可修改的文本列表。注册与样式切换须在客户端线程进行，提供器应自行判断装备与目标条件。
@@ -12,11 +12,11 @@
 
 | 代码锚点 | 职责 |
 |---|---|
-| `TemperatureOverlay.onBeforeRender` | 按 CUI 生命周期调用采集器，更新持久读数组件的内容和视口 |
-| `TemperatureOverlay.ReadoutElement` | 内容为空时隐藏；保留准确的本帧插值（包括零）；在子元素 render 中绘制所选样式 |
-| `TemperatureGoogleRenderer.collectFrameInformation` | 可见性判断、淡入计数和信息采集；原 203 行混合入口已分离 |
-| `TemperatureGoogleRenderer.renderOverlay` | 保留给绕过 CUI 适配器直接调用的兼容入口 |
-| `TemperatureGoogleRenderer.collectInformation` | 按既有顺序串联提供器和扩展回调，保留隐藏条件 |
+| `GoggleOverlay.onBeforeRender` | 按 CUI 生命周期调用采集器，更新持久读数组件的内容和视口 |
+| `GoggleOverlay.ReadoutElement` | 内容为空时隐藏；保留准确的本帧插值（包括零）；在子元素 render 中绘制所选样式 |
+| `TemperatureGoggleRenderer.collectFrameInformation` | 可见性判断、淡入计数和信息采集；原 203 行混合入口已分离 |
+| `TemperatureGoggleRenderer.renderOverlay` | 保留给绕过 CUI 适配器直接调用的兼容入口 |
+| `TemperatureGoggleRenderer.collectInformation` | 按既有顺序串联提供器和扩展回调，保留隐藏条件 |
 | `GoggleOverlayContext.at` | 一帧内统一解析代理目标、方块/多方块状态、装备和植物类型 |
 | `CreateOverlayInformation` | 分别适配护目镜/悬浮信息、装配错误/列车信息、活塞长度；`Readout` 保存单帧文本和原有可见性标志 |
 | `PlantOverlayInformation` | 拥有弱引用世界和目标缓存；`updateTarget` 管理 20 tick 请求节流及目标切换，`readout` 选择服务端植物/树苗数据，`append` 处理段落间距 |
@@ -43,3 +43,15 @@
 第三轮（参考现有 CUIOverlay 实现）：离线 compileJava 成功（24 秒，退出码 0）；改为具名主层和持久子元素后，普通场景 30/30、ModernUI 36/36 组非空 A/B 截图 RGB 差异仍为 0，热网文本四种状态的 Component JSON 检查继续通过。测试范围及 ModernUI 实际缩放限制沿用上文。
 
 本轮独立证据：`build/overlay-validation/cui-normal-pixels.txt`、`cui-modern-pixels.txt`；`run/agent/screenshots/cui-*-comparison.png` 和 `*-cui-*-temperature-live.png`。两个控制桥客户端均正常退出。前面 provider-* 报告属于信息提供器拆分阶段，cui-* 报告验证后续 CUI 生命周期调整，二者不混用。
+
+## 护目镜图标恢复（2026-12-01）
+
+`CreateOverlayInformation.Readout` 默认使用 `AllItems.GOGGLES`，并保存方块和多方块 `IHaveGoggleInformation.getIcon(isShifting)` 的返回值，沿用多方块覆盖方块图标的顺序。此前这里只调用 getIcon 而未保存结果；默认绘制的图标代码也被注释，禁用 Create 原生层后便不再有图标来源。
+
+`TemperatureGoggleRenderer.OverlayReadout` 携带同一帧的文本与 ItemStack 图标，经 `GoggleOverlay.ReadoutElement` 交给样式。`OverlayStyle` 增加接收 OverlayReadout 的默认重载，默认转发旧的文字接口；旧样式及 lambda 仍可使用，支持图标的样式可覆盖新重载。
+
+`TemperatureTooltipStyle` 在文字之前使用 `GuiGameElement` 绘制非空图标，锚点与 Create 0.5.1.j 一致：`posX + 10, posY - 16, z=450`，共用原有滑入变换。空图标不绘制，不启用原生 create:goggle_info 层。
+
+本轮验证：离线 compileJava 正常退出 0（第一次日志虽成功但会话退出 143，已重跑确认）；控制桥真实客户端佩戴护目镜查看热管，GUI 实际缩放 3，截图确认图标出现。临时客户端探针通过默认护目镜、方块自定义、Shift 自定义、多方块优先级、旧文字样式适配五项检查（自定义方块和多方块使用临时上下文，未搭建实际多方块）。本轮未重跑 ModernUI 截图；图标绘制位于其分支前的共用路径。此前 66 组无图标截图不是本次新增图标的回归证据。
+
+证据：`run/agent/goggle-icon-validation.txt`、`build/goggle-icon-validation/compile-confirm.log`、`client.log`、`session-retry.json`；截图 `run/agent/screenshots/01796145040112075600-goggles-icon-restored.png`。首次桥接等待因启动较慢超时，沿用同一客户端完成截图并正常退出。临时探针不加入生产源码。
