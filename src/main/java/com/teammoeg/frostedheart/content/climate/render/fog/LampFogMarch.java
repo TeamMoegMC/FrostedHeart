@@ -49,8 +49,8 @@ public final class LampFogMarch {
      */
     public static final double LEAST_SCALED_DEPTH = 1.0e-6;
     /**
-     * Major-axis slab thickness in cascade cells, locked to multiples of this count in world cell space. It must match
-     * weather_fog_lamp.fsh.
+     * World-aligned 3D DDA cell stride in cascade cells, locked to multiples of this count in world cell space. It
+     * must match weather_fog_lamp.fsh and weather_fog_lamp_froxels.glsl.
      */
     public static final double STEP_CELLS = 2.0;
     /**
@@ -92,6 +92,7 @@ public final class LampFogMarch {
     private final double[] span = new double[2];
     private final double[] ownSpan = new double[2];
     private final double[] nextSpan = new double[2];
+    private final double[] ddaNextCross = new double[3];
     private final int[] coarseScratch = new int[6];
     private LampLightField field;
     private double eyeX;
@@ -716,22 +717,12 @@ public final class LampFogMarch {
             double rateX = directionX * cellsPerBlock[base];
             double rateY = directionY * cellsPerBlock[base + 1];
             double rateZ = directionZ * cellsPerBlock[base + 2];
-            double absRateX = Math.abs(rateX);
-            double absRateY = Math.abs(rateY);
-            double absRateZ = Math.abs(rateZ);
-            double majorSlotEye;
-            double majorRate;
-            if (absRateX >= absRateY && absRateX >= absRateZ) {
-                majorSlotEye = slotOrigins[base] + eyesInCascade[base];
-                majorRate = rateX;
-            } else if (absRateY >= absRateZ) {
-                majorSlotEye = slotOrigins[base + 1] + eyesInCascade[base + 1];
-                majorRate = rateY;
-            } else {
-                majorSlotEye = slotOrigins[base + 2] + eyesInCascade[base + 2];
-                majorRate = rateZ;
-            }
-            double slabStep = Math.abs(majorRate) > 0.0 ? STEP_CELLS / Math.abs(majorRate) : NO_CROSSING;
+            double slotEyeX = slotOrigins[base] + eyesInCascade[base];
+            double slotEyeY = slotOrigins[base + 1] + eyesInCascade[base + 1];
+            double slotEyeZ = slotOrigins[base + 2] + eyesInCascade[base + 2];
+            double stepX = rateX != 0.0 ? STEP_CELLS / Math.abs(rateX) : NO_CROSSING;
+            double stepY = rateY != 0.0 ? STEP_CELLS / Math.abs(rateY) : NO_CROSSING;
+            double stepZ = rateZ != 0.0 ? STEP_CELLS / Math.abs(rateZ) : NO_CROSSING;
             for (int part = 0; part < 2; part++) {
                 double partStart = part == 0 ? regionStart : Math.max(regionStart, bandStart);
                 double partEnd = Math.min(endDistance, part == 0 ? bandStart : bandEnd);
@@ -751,36 +742,8 @@ public final class LampFogMarch {
                 if (!(spanStart < spanEnd)) {
                     continue;
                 }
-                double start = partStart;
-                double nextSlab;
-                if (majorRate > 0.0) {
-                    double spanPlane = Math.floor((majorSlotEye + spanStart * majorRate) / STEP_CELLS) * STEP_CELLS;
-                    double planeDistance = (spanPlane - majorSlotEye) / majorRate;
-                    if (planeDistance > partStart) {
-                        start = Math.min(planeDistance, spanStart);
-                        nextSlab = (spanPlane + STEP_CELLS - majorSlotEye) / majorRate;
-                    } else {
-                        double startPosition = majorSlotEye + partStart * majorRate;
-                        double nextPlane = (Math.floor(startPosition / STEP_CELLS) + 1.0) * STEP_CELLS;
-                        nextSlab = partStart + (nextPlane - startPosition) / majorRate;
-                    }
-                } else if (majorRate < 0.0) {
-                    double spanPlane = Math.ceil((majorSlotEye + spanStart * majorRate) / STEP_CELLS) * STEP_CELLS;
-                    double planeDistance = (spanPlane - majorSlotEye) / majorRate;
-                    if (planeDistance > partStart) {
-                        start = Math.min(planeDistance, spanStart);
-                        nextSlab = (spanPlane - STEP_CELLS - majorSlotEye) / majorRate;
-                    } else {
-                        double startPosition = majorSlotEye + partStart * majorRate;
-                        double nextPlane = (Math.ceil(startPosition / STEP_CELLS) - 1.0) * STEP_CELLS;
-                        nextSlab = partStart + (nextPlane - startPosition) / majorRate;
-                    }
-                } else {
-                    nextSlab = NO_CROSSING;
-                }
-                if (!(nextSlab > start)) {
-                    nextSlab = start + slabStep;
-                }
+                double start = initDdaSpan(slotEyeX, slotEyeY, slotEyeZ, rateX, rateY, rateZ, stepX, stepY, stepZ,
+                        partStart, spanStart);
                 if (!splitCaptured && !(start < splitDistance)) {
                     captureSplit(light, splitLight);
                 }
@@ -799,7 +762,7 @@ public final class LampFogMarch {
                     return;
                 }
                 if (!walk(cascade, part == 1, hasNext, bandRate, directionX, directionY, directionZ, rateX, rateY,
-                        rateZ, start, nextSlab, slabStep, partEnd, spanEnd, splitDistance, fade, lifts, depth, light,
+                        rateZ, start, stepX, stepY, stepZ, partEnd, spanEnd, splitDistance, fade, lifts, depth, light,
                         splitLight)) {
                     return;
                 }
@@ -808,6 +771,57 @@ public final class LampFogMarch {
             ownSpan[0] = nextSpan[0];
             ownSpan[1] = nextSpan[1];
         }
+    }
+
+    private double initDdaSpan(double slotEyeX, double slotEyeY, double slotEyeZ, double rateX, double rateY,
+            double rateZ, double stepX, double stepY, double stepZ, double partStart, double spanStart) {
+        double prevX = partStart;
+        double prevY = partStart;
+        double prevZ = partStart;
+        double nextX = NO_CROSSING;
+        double nextY = NO_CROSSING;
+        double nextZ = NO_CROSSING;
+        if (rateX > 0.0) {
+            double spanPlane = Math.floor((slotEyeX + spanStart * rateX) / STEP_CELLS) * STEP_CELLS;
+            prevX = (spanPlane - slotEyeX) / rateX;
+            nextX = (spanPlane + STEP_CELLS - slotEyeX) / rateX;
+        } else if (rateX < 0.0) {
+            double spanPlane = Math.ceil((slotEyeX + spanStart * rateX) / STEP_CELLS) * STEP_CELLS;
+            prevX = (spanPlane - slotEyeX) / rateX;
+            nextX = (spanPlane - STEP_CELLS - slotEyeX) / rateX;
+        }
+        if (rateY > 0.0) {
+            double spanPlane = Math.floor((slotEyeY + spanStart * rateY) / STEP_CELLS) * STEP_CELLS;
+            prevY = (spanPlane - slotEyeY) / rateY;
+            nextY = (spanPlane + STEP_CELLS - slotEyeY) / rateY;
+        } else if (rateY < 0.0) {
+            double spanPlane = Math.ceil((slotEyeY + spanStart * rateY) / STEP_CELLS) * STEP_CELLS;
+            prevY = (spanPlane - slotEyeY) / rateY;
+            nextY = (spanPlane - STEP_CELLS - slotEyeY) / rateY;
+        }
+        if (rateZ > 0.0) {
+            double spanPlane = Math.floor((slotEyeZ + spanStart * rateZ) / STEP_CELLS) * STEP_CELLS;
+            prevZ = (spanPlane - slotEyeZ) / rateZ;
+            nextZ = (spanPlane + STEP_CELLS - slotEyeZ) / rateZ;
+        } else if (rateZ < 0.0) {
+            double spanPlane = Math.ceil((slotEyeZ + spanStart * rateZ) / STEP_CELLS) * STEP_CELLS;
+            prevZ = (spanPlane - slotEyeZ) / rateZ;
+            nextZ = (spanPlane - STEP_CELLS - slotEyeZ) / rateZ;
+        }
+        double start = Math.min(spanStart, Math.max(partStart, Math.max(prevX, Math.max(prevY, prevZ))));
+        if (rateX != 0.0 && !(nextX > start)) {
+            nextX += stepX;
+        }
+        if (rateY != 0.0 && !(nextY > start)) {
+            nextY += stepY;
+        }
+        if (rateZ != 0.0 && !(nextZ > start)) {
+            nextZ += stepZ;
+        }
+        ddaNextCross[0] = nextX;
+        ddaNextCross[1] = nextY;
+        ddaNextCross[2] = nextZ;
+        return start;
     }
 
     private void captureSplit(float[] light, float[] splitLight) {
@@ -881,14 +895,14 @@ public final class LampFogMarch {
     }
 
     /**
-     * Walks the world-aligned major-axis slabs of a cascade from a start, skipping dark coarse blocks when clipped,
-     * until a piece reaches the end of the lit span, and adds the light of its lit pieces.
+     * Walks the world-aligned 3D DDA cells of a cascade from a start, skipping dark coarse blocks when clipped, until a
+     * piece reaches the end of the lit span, and adds the light of its lit pieces.
      * @return whether the march goes on, false once the fog turned opaque or the steps ran out
      */
     private boolean walk(int cascade, boolean inBand, boolean hasNext, double bandRate, double directionX,
-            double directionY, double directionZ, double rateX, double rateY, double rateZ, double start,
-            double initialNextSlab, double slabStep, double end, double spanEnd, double splitDistance, float fade,
-            float[] lifts, OpticalDepth depth, float[] light, float[] splitLight) {
+            double directionY, double directionZ, double rateX, double rateY, double rateZ, double start, double stepX,
+            double stepY, double stepZ, double end, double spanEnd, double splitDistance, float fade, float[] lifts,
+            OpticalDepth depth, float[] light, float[] splitLight) {
         int base = 3 * cascade;
         double eyeInX = eyesInCascade[base];
         double eyeInY = eyesInCascade[base + 1];
@@ -904,11 +918,14 @@ public final class LampFogMarch {
         double nextRateY = hasNext ? directionY * cellsPerBlock[nextBase + 1] : 0.0;
         double nextRateZ = hasNext ? directionZ * cellsPerBlock[nextBase + 2] : 0.0;
         LampLightCascade own = field.cascade(cascade);
-        double nextSlab = initialNextSlab;
+        double nextCrossX = ddaNextCross[0];
+        double nextCrossY = ddaNextCross[1];
+        double nextCrossZ = ddaNextCross[2];
         double distance = start;
         while (steps < MAXIMUM_STEPS) {
             steps++;
-            double exit = Math.min(nextSlab, end);
+            double nextAxis = Math.min(nextCrossX, Math.min(nextCrossY, nextCrossZ));
+            double exit = Math.min(nextAxis, end);
             boolean splitsHere = !splitCaptured && distance < splitDistance && splitDistance < exit;
             if (splitsHere) {
                 exit = splitDistance;
@@ -933,7 +950,7 @@ public final class LampFogMarch {
                         && midZ >= 0.5 && midZ <= sizeZ - 0.5;
                 boolean singleCoarse = coarseScratch[0] == coarseScratch[3] && coarseScratch[1] == coarseScratch[4]
                         && coarseScratch[2] == coarseScratch[5];
-                if (!inBand && !splitsHere && insideWindow && singleCoarse && exit == nextSlab) {
+                if (!inBand && !splitsHere && insideWindow && singleCoarse && exit == nextAxis) {
                     double coarseSize = LampLightCascade.COARSE_SIZE;
                     double blockBaseX = Math.floor((slotOriginX + midX) / coarseSize) * coarseSize;
                     double blockBaseY = Math.floor((slotOriginY + midY) / coarseSize) * coarseSize;
@@ -964,11 +981,38 @@ public final class LampFogMarch {
                         safeExit = Math.min(safeExit, middle + (safeLowZ - midZ) / rateZ);
                     }
                     double jumpLimit = Math.min(safeExit, Math.min(end, spanEnd));
-                    if (jumpLimit > nextSlab) {
-                        double extraSlabs = Math.floor((jumpLimit - nextSlab) / slabStep);
-                        if (extraSlabs > 0.0) {
-                            exit = Math.min(nextSlab + extraSlabs * slabStep, end);
-                            nextSlab = exit;
+                    if (jumpLimit > nextAxis) {
+                        double skipExit = exit;
+                        double lastX = nextCrossX;
+                        double lastY = nextCrossY;
+                        double lastZ = nextCrossZ;
+                        boolean hitX = rateX != 0.0 && jumpLimit >= nextCrossX;
+                        boolean hitY = rateY != 0.0 && jumpLimit >= nextCrossY;
+                        boolean hitZ = rateZ != 0.0 && jumpLimit >= nextCrossZ;
+                        if (hitX) {
+                            lastX = nextCrossX + Math.floor((jumpLimit - nextCrossX) / stepX) * stepX;
+                            skipExit = Math.max(skipExit, lastX);
+                        }
+                        if (hitY) {
+                            lastY = nextCrossY + Math.floor((jumpLimit - nextCrossY) / stepY) * stepY;
+                            skipExit = Math.max(skipExit, lastY);
+                        }
+                        if (hitZ) {
+                            lastZ = nextCrossZ + Math.floor((jumpLimit - nextCrossZ) / stepZ) * stepZ;
+                            skipExit = Math.max(skipExit, lastZ);
+                        }
+                        skipExit = Math.min(skipExit, end);
+                        if (skipExit > exit) {
+                            exit = skipExit;
+                            if (hitX) {
+                                nextCrossX = lastX + stepX;
+                            }
+                            if (hitY) {
+                                nextCrossY = lastY + stepY;
+                            }
+                            if (hitZ) {
+                                nextCrossZ = lastZ + stepZ;
+                            }
                         }
                     }
                 }
@@ -1024,8 +1068,16 @@ public final class LampFogMarch {
                 return true;
             }
             distance = exit;
-            if (nextSlab <= exit) {
-                nextSlab += slabStep;
+            if (!splitsHere) {
+                if (nextCrossX <= exit) {
+                    nextCrossX += stepX;
+                }
+                if (nextCrossY <= exit) {
+                    nextCrossY += stepY;
+                }
+                if (nextCrossZ <= exit) {
+                    nextCrossZ += stepZ;
+                }
             }
         }
         return false;
@@ -1128,22 +1180,12 @@ public final class LampFogMarch {
             double rateX = directionX * cellsPerBlock[base];
             double rateY = directionY * cellsPerBlock[base + 1];
             double rateZ = directionZ * cellsPerBlock[base + 2];
-            double absRateX = Math.abs(rateX);
-            double absRateY = Math.abs(rateY);
-            double absRateZ = Math.abs(rateZ);
-            double majorSlotEye;
-            double majorRate;
-            if (absRateX >= absRateY && absRateX >= absRateZ) {
-                majorSlotEye = slotOrigins[base] + eyesInCascade[base];
-                majorRate = rateX;
-            } else if (absRateY >= absRateZ) {
-                majorSlotEye = slotOrigins[base + 1] + eyesInCascade[base + 1];
-                majorRate = rateY;
-            } else {
-                majorSlotEye = slotOrigins[base + 2] + eyesInCascade[base + 2];
-                majorRate = rateZ;
-            }
-            double slabStep = Math.abs(majorRate) > 0.0 ? STEP_CELLS / Math.abs(majorRate) : NO_CROSSING;
+            double slotEyeX = slotOrigins[base] + eyesInCascade[base];
+            double slotEyeY = slotOrigins[base + 1] + eyesInCascade[base + 1];
+            double slotEyeZ = slotOrigins[base + 2] + eyesInCascade[base + 2];
+            double stepX = rateX != 0.0 ? STEP_CELLS / Math.abs(rateX) : NO_CROSSING;
+            double stepY = rateY != 0.0 ? STEP_CELLS / Math.abs(rateY) : NO_CROSSING;
+            double stepZ = rateZ != 0.0 ? STEP_CELLS / Math.abs(rateZ) : NO_CROSSING;
             for (int part = 0; part < 2; part++) {
                 double partStart = part == 0 ? regionStart : Math.max(regionStart, bandStart);
                 double partEnd = Math.min(marchEnd, part == 0 ? bandStart : bandEnd);
@@ -1163,36 +1205,8 @@ public final class LampFogMarch {
                 if (!(spanStart < spanEnd)) {
                     continue;
                 }
-                double start = partStart;
-                double nextSlab;
-                if (majorRate > 0.0) {
-                    double spanPlane = Math.floor((majorSlotEye + spanStart * majorRate) / STEP_CELLS) * STEP_CELLS;
-                    double planeDistance = (spanPlane - majorSlotEye) / majorRate;
-                    if (planeDistance > partStart) {
-                        start = Math.min(planeDistance, spanStart);
-                        nextSlab = (spanPlane + STEP_CELLS - majorSlotEye) / majorRate;
-                    } else {
-                        double startPosition = majorSlotEye + partStart * majorRate;
-                        double nextPlane = (Math.floor(startPosition / STEP_CELLS) + 1.0) * STEP_CELLS;
-                        nextSlab = partStart + (nextPlane - startPosition) / majorRate;
-                    }
-                } else if (majorRate < 0.0) {
-                    double spanPlane = Math.ceil((majorSlotEye + spanStart * majorRate) / STEP_CELLS) * STEP_CELLS;
-                    double planeDistance = (spanPlane - majorSlotEye) / majorRate;
-                    if (planeDistance > partStart) {
-                        start = Math.min(planeDistance, spanStart);
-                        nextSlab = (spanPlane - STEP_CELLS - majorSlotEye) / majorRate;
-                    } else {
-                        double startPosition = majorSlotEye + partStart * majorRate;
-                        double nextPlane = (Math.ceil(startPosition / STEP_CELLS) - 1.0) * STEP_CELLS;
-                        nextSlab = partStart + (nextPlane - startPosition) / majorRate;
-                    }
-                } else {
-                    nextSlab = NO_CROSSING;
-                }
-                if (!(nextSlab > start)) {
-                    nextSlab = start + slabStep;
-                }
+                double start = initDdaSpan(slotEyeX, slotEyeY, slotEyeZ, rateX, rateY, rateZ, stepX, stepY, stepZ,
+                        partStart, spanStart);
                 flushFroxels(start);
                 // A pass that starts its walk where the pass starts reads no depth there, as one march would not:
                 if (start != marchStart && depthDistance != start) {
@@ -1205,7 +1219,7 @@ public final class LampFogMarch {
                 }
                 if (runningTransmittance < LEAST_TRANSMITTANCE
                         || !walkFroxels(cascade, part == 1, hasNext, bandRate, directionX, directionY, directionZ,
-                                rateX, rateY, rateZ, start, nextSlab, slabStep, partEnd, spanEnd, fade, lifts)) {
+                                rateX, rateY, rateZ, start, stepX, stepY, stepZ, partEnd, spanEnd, fade, lifts)) {
                     flushFroxels(NO_CROSSING);
                     return;
                 }
@@ -1218,13 +1232,13 @@ public final class LampFogMarch {
     }
 
     /**
-     * Walks a cascade's slabs as walk does, also ending a piece at the next slice boundary it crosses, and hands the
-     * light to the boundaries it reaches.
+     * Walks a cascade's 3D DDA cells as walk does, also ending a piece at the next slice boundary it crosses, and hands
+     * the light to the boundaries it reaches.
      * @return whether the march goes on, false once the fog turned opaque or the steps ran out
      */
     private boolean walkFroxels(int cascade, boolean inBand, boolean hasNext, double bandRate, double directionX,
-            double directionY, double directionZ, double rateX, double rateY, double rateZ, double start,
-            double initialNextSlab, double slabStep, double end, double spanEnd, float fade, float[] lifts) {
+            double directionY, double directionZ, double rateX, double rateY, double rateZ, double start, double stepX,
+            double stepY, double stepZ, double end, double spanEnd, float fade, float[] lifts) {
         int base = 3 * cascade;
         double eyeInX = eyesInCascade[base];
         double eyeInY = eyesInCascade[base + 1];
@@ -1240,11 +1254,14 @@ public final class LampFogMarch {
         double nextRateY = hasNext ? directionY * cellsPerBlock[nextBase + 1] : 0.0;
         double nextRateZ = hasNext ? directionZ * cellsPerBlock[nextBase + 2] : 0.0;
         LampLightCascade own = field.cascade(cascade);
-        double nextSlab = initialNextSlab;
+        double nextCrossX = ddaNextCross[0];
+        double nextCrossY = ddaNextCross[1];
+        double nextCrossZ = ddaNextCross[2];
         double distance = start;
         while (steps < MAXIMUM_STEPS) {
             steps++;
-            double exit = Math.min(nextSlab, end);
+            double nextAxis = Math.min(nextCrossX, Math.min(nextCrossY, nextCrossZ));
+            double exit = Math.min(nextAxis, end);
             boolean splitsSlice = froxelNextSlice <= froxelLastSlice && distance < froxelNextBoundary
                     && froxelNextBoundary < exit;
             if (splitsSlice) {
@@ -1270,7 +1287,7 @@ public final class LampFogMarch {
                         && midZ >= 0.5 && midZ <= sizeZ - 0.5;
                 boolean singleCoarse = coarseScratch[0] == coarseScratch[3] && coarseScratch[1] == coarseScratch[4]
                         && coarseScratch[2] == coarseScratch[5];
-                if (!inBand && insideWindow && singleCoarse && (splitsSlice || exit == nextSlab)) {
+                if (!inBand && insideWindow && singleCoarse && (splitsSlice || exit == nextAxis)) {
                     double coarseSize = LampLightCascade.COARSE_SIZE;
                     double blockBaseX = Math.floor((slotOriginX + midX) / coarseSize) * coarseSize;
                     double blockBaseY = Math.floor((slotOriginY + midY) / coarseSize) * coarseSize;
@@ -1301,13 +1318,39 @@ public final class LampFogMarch {
                         safeExit = Math.min(safeExit, middle + (safeLowZ - midZ) / rateZ);
                     }
                     double jumpLimit = Math.min(safeExit, Math.min(end, spanEnd));
-                    if (jumpLimit >= nextSlab) {
-                        double extraSlabs = Math.floor((jumpLimit - nextSlab) / slabStep);
-                        double skipExit = Math.min(nextSlab + extraSlabs * slabStep, end);
+                    if (jumpLimit >= nextAxis) {
+                        double skipExit = exit;
+                        double lastX = nextCrossX;
+                        double lastY = nextCrossY;
+                        double lastZ = nextCrossZ;
+                        boolean hitX = rateX != 0.0 && jumpLimit >= nextCrossX;
+                        boolean hitY = rateY != 0.0 && jumpLimit >= nextCrossY;
+                        boolean hitZ = rateZ != 0.0 && jumpLimit >= nextCrossZ;
+                        if (hitX) {
+                            lastX = nextCrossX + Math.floor((jumpLimit - nextCrossX) / stepX) * stepX;
+                            skipExit = Math.max(skipExit, lastX);
+                        }
+                        if (hitY) {
+                            lastY = nextCrossY + Math.floor((jumpLimit - nextCrossY) / stepY) * stepY;
+                            skipExit = Math.max(skipExit, lastY);
+                        }
+                        if (hitZ) {
+                            lastZ = nextCrossZ + Math.floor((jumpLimit - nextCrossZ) / stepZ) * stepZ;
+                            skipExit = Math.max(skipExit, lastZ);
+                        }
+                        skipExit = Math.min(skipExit, end);
                         if (skipExit > exit) {
                             exit = skipExit;
-                            nextSlab = skipExit;
                             splitsSlice = false;
+                            if (hitX) {
+                                nextCrossX = lastX + stepX;
+                            }
+                            if (hitY) {
+                                nextCrossY = lastY + stepY;
+                            }
+                            if (hitZ) {
+                                nextCrossZ = lastZ + stepZ;
+                            }
                         }
                     } else if (splitsSlice && jumpLimit >= spanEnd && spanEnd > exit) {
                         exit = spanEnd;
@@ -1361,8 +1404,16 @@ public final class LampFogMarch {
                 return true;
             }
             distance = exit;
-            if (nextSlab <= exit) {
-                nextSlab += slabStep;
+            if (!splitsSlice) {
+                if (nextCrossX <= exit) {
+                    nextCrossX += stepX;
+                }
+                if (nextCrossY <= exit) {
+                    nextCrossY += stepY;
+                }
+                if (nextCrossZ <= exit) {
+                    nextCrossZ += stepZ;
+                }
             }
         }
         return false;

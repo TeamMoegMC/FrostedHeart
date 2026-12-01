@@ -1551,6 +1551,9 @@ public final class LampLightGameTests {
             LampFogMarch.litFroxelBounds(ndcBounds, screenWidth, screenHeight, froxelDivisor, columnCount, rowCount,
                     froxelBounds);
             LampFogMarch.activeFroxelSliceCount(80.0, FROXEL_SLICES, FROXEL_RANGE);
+            LampFogMarch.froxelColumnSnowLimit(0.6, 0.0, 0.8, 80.0, 1.18);
+            SnowFlakes.computeFrameSizing(2, false, true, true, 40.0, 0.05, 0.5, 0.06, 0.06,
+                    true, 0.12, 3.0, true, sizing);
             SnowFlakes.froxelSnowReach(2, false, true, 40.0, 0.05, 0.5, 0.06, 0.06,
                     true, 0.12, 3.0, true, true, FROXEL_RANGE, false, 0.5, 0.25, scratch);
             long before = threads.getCurrentThreadAllocatedBytes();
@@ -1567,6 +1570,71 @@ public final class LampLightGameTests {
             long allocated = threads.getCurrentThreadAllocatedBytes() - before;
             helper.assertTrue(allocated == 0L, "warm Option A helpers allocated " + allocated + " bytes");
         }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 600)
+    public static void lampMarchIsContinuousAcrossMajorAxisSeam(GameTestHelper helper) {
+        FakeSource source = openAirScene();
+        float[] lifts = testLifts();
+        double[] excesses = new double[FROXEL_SLICES];
+        for (int slice = 1; slice <= FROXEL_SLICES; slice++) {
+            double boundary = FogFroxelGrid.boundaryDistance(slice, FROXEL_SLICES, FROXEL_RANGE);
+            excesses[slice - 1] = 1.0 * Math.min(boundary, 3.0);
+        }
+        LampFogMarch.OpticalDepth puffDepth = distance -> 0.06 * distance
+                + FogFroxelGrid.excessAtDistance(distance, excesses, FROXEL_SLICES, FROXEL_RANGE);
+        double[][][] seamPairs = {
+                {{1.001, -0.3, -0.999}, {0.999, -0.3, -1.001}},
+                {{1.001, -0.999, -0.5}, {0.999, -1.001, -0.5}},
+                {{0.5, -0.999, -1.001}, {0.5, -1.001, -0.999}}
+        };
+        LampFogMarch clipped = new LampFogMarch();
+        LampFogMarch whole = new LampFogMarch();
+        whole.setClipped(false);
+        float[] firstLight = new float[3];
+        float[] secondLight = new float[3];
+        float[] wholeLight = new float[3];
+        int litChecks = 0;
+        for (int phase = 0; phase < 4; phase++) {
+            double eyeX = BASE_X - 2.0 + 0.45 * phase;
+            double eyeY = GROUND_Y + 2.62;
+            double eyeZ = BASE_Z + 5.0 + 0.35 * phase;
+            LampLightField field = filledField(source, eyeX, eyeY, eyeZ);
+            helper.assertTrue(clipped.prepare(field, eyeX, eyeY, eyeZ), "seam scene holds no light");
+            whole.prepare(field, eyeX, eyeY, eyeZ);
+            for (int pair = 0; pair < seamPairs.length; pair++) {
+                double[] d0 = seamPairs[pair][0];
+                double[] d1 = seamPairs[pair][1];
+                double len0 = Math.sqrt(d0[0] * d0[0] + d0[1] * d0[1] + d0[2] * d0[2]);
+                double len1 = Math.sqrt(d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2]);
+                clipped.march(d0[0] / len0, d0[1] / len0, d0[2] / len0, 24.0, 1.0F, lifts, puffDepth, firstLight);
+                clipped.march(d1[0] / len1, d1[1] / len1, d1[2] / len1, 24.0, 1.0F, lifts, puffDepth, secondLight);
+                whole.march(d0[0] / len0, d0[1] / len0, d0[2] / len0, 24.0, 1.0F, lifts, puffDepth, wholeLight);
+                float brightest = Math.max(firstLight[0], Math.max(firstLight[1], firstLight[2]));
+                if (brightest > 1.0e-2F) {
+                    litChecks++;
+                }
+                for (int channel = 0; channel < 3; channel++) {
+                    double seamDiff = Math.abs(firstLight[channel] - secondLight[channel]);
+                    helper.assertTrue(seamDiff <= 4.0e-3 * Math.max(brightest, 0.25F) + 1.0e-3,
+                            "major-axis seam pair " + pair + " at phase " + phase + " jumped by " + seamDiff
+                                    + " in channel " + channel + " (" + firstLight[channel] + " vs "
+                                    + secondLight[channel] + ")");
+                    double clipDiff = Math.abs(firstLight[channel] - wholeLight[channel]);
+                    helper.assertTrue(clipDiff <= 1.0e-4 * brightest + 1.0e-6,
+                            "3D DDA clipped march differed from unclipped by " + clipDiff + " in channel " + channel);
+                }
+            }
+        }
+        helper.assertTrue(litChecks >= 4, "too few lit major-axis seam checks: " + litChecks);
+
+        String lampShader = shaderText(helper, "weather_fog_lamp.fsh");
+        String froxelShader = shaderText(helper, "weather_fog_lamp_froxels.glsl");
+        helper.assertTrue(lampShader.contains("ddaStep") && !lampShader.contains("majorSlotEye"),
+                "weather_fog_lamp.fsh should use 3D DDA without major-axis switching");
+        helper.assertTrue(froxelShader.contains("ddaStep") && !froxelShader.contains("majorSlotEye"),
+                "weather_fog_lamp_froxels.glsl should use 3D DDA without major-axis switching");
         helper.succeed();
     }
 

@@ -252,9 +252,12 @@ public final class FogFroxelGameTests {
             excesses[index] = index + 1.0;
         }
         int sliceCount = FogFroxelGrid.MAXIMUM_SLICES;
-        assertExcess(helper, 0.5, excesses, sliceCount, 0.0);
-        assertExcess(helper, 1.0, excesses, sliceCount, 0.0);
-        assertExcess(helper, FogFroxelGrid.boundaryDistance(1, sliceCount, RANGE), excesses, sliceCount, 1.0);
+        double firstBoundary = FogFroxelGrid.boundaryDistance(1, sliceCount, RANGE);
+        assertExcess(helper, -1.0, excesses, sliceCount, 0.0);
+        assertExcess(helper, 0.0, excesses, sliceCount, 0.0);
+        assertExcess(helper, 0.5, excesses, sliceCount, 0.5 / firstBoundary);
+        assertExcess(helper, 1.0, excesses, sliceCount, 1.0 / firstBoundary);
+        assertExcess(helper, firstBoundary, excesses, sliceCount, 1.0);
         int[] boundaries = {1, 2, 3, 16, 32, 47, 62, 63, 64};
         for (int boundaryIndex = 0; boundaryIndex < boundaries.length; boundaryIndex++) {
             int boundary = boundaries[boundaryIndex];

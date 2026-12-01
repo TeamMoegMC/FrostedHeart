@@ -237,22 +237,23 @@ float lampFroxelBoundaryExcess(int boundaryIndex) {
 
 // The excess of the column at a distance along its ray, blended between the boundaries around it:
 float lampFroxelExcess(float distance) {
-    if (!(distance > FOG_FROXEL_NEAR) || !(lampFroxelInvLogRange > 0.0)) {
+    if (!(distance > 0.0) || !(lampFroxelInvLogRange > 0.0)) {
         return 0.0;
     }
     if (distance >= rangeDistance) {
         return lampFroxelBoundaryExcess(sliceCount);
     }
-    float position = min(float(sliceCount), log(distance / FOG_FROXEL_NEAR) * lampFroxelInvLogRange);
-    if (!(position > 0.0)) {
-        return 0.0;
+    float firstBoundary = min(rangeDistance, FOG_FROXEL_NEAR * froxelStepRatio);
+    if (distance <= firstBoundary) {
+        return (distance / firstBoundary) * lampFroxelBoundaryExcess(1);
     }
+    float position = clamp(log(distance / FOG_FROXEL_NEAR) * lampFroxelInvLogRange, 1.0, float(sliceCount));
     int lowBoundary = int(floor(position));
     float frac = position - float(lowBoundary);
     if (!(frac > 0.0)) {
         return lampFroxelBoundaryExcess(lowBoundary);
     }
-    float belowExcess = lowBoundary > 0 ? lampFroxelBoundaryExcess(lowBoundary) : 0.0;
+    float belowExcess = lampFroxelBoundaryExcess(lowBoundary);
     float aboveExcess = lampFroxelBoundaryExcess(lowBoundary + 1);
     return belowExcess + frac * (aboveExcess - belowExcess);
 }
@@ -410,27 +411,17 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
         }
         vec3 ownSize = lampCascadeSize[cascade];
         ivec3 ownIntSize = ivec3(ownSize + 0.5);
-        ivec3 ownIntSlotOrigin = ivec3(lampSlotOrigin[cascade] + 0.5);
+        vec3 slotOrigin = lampSlotOrigin[cascade];
+        ivec3 ownIntSlotOrigin = ivec3(slotOrigin + 0.5);
         vec3 nextSize = hasNext ? lampCascadeSize[cascade + 1] : vec3(0.0);
         ivec3 nextIntSize = hasNext ? ivec3(nextSize + 0.5) : ivec3(0);
         ivec3 nextIntSlotOrigin = hasNext ? ivec3(lampSlotOrigin[cascade + 1] + 0.5) : ivec3(0);
+        vec3 slotEye = slotOrigin + lampEyeInCascade[cascade];
         vec3 rate = direction * lampCellsPerBlock[cascade];
-        vec3 absRate = abs(rate);
-        // Align slab planes in slot space so multiples of LAMP_STEP_CELLS stay locked to world cell planes across
-        // cascade window recentering:
-        float majorSlotEye;
-        float majorRate;
-        if (absRate.x >= absRate.y && absRate.x >= absRate.z) {
-            majorSlotEye = lampSlotOrigin[cascade].x + lampEyeInCascade[cascade].x;
-            majorRate = rate.x;
-        } else if (absRate.y >= absRate.z) {
-            majorSlotEye = lampSlotOrigin[cascade].y + lampEyeInCascade[cascade].y;
-            majorRate = rate.y;
-        } else {
-            majorSlotEye = lampSlotOrigin[cascade].z + lampEyeInCascade[cascade].z;
-            majorRate = rate.z;
-        }
-        float slabStep = abs(majorRate) > 0.0 ? LAMP_STEP_CELLS / abs(majorRate) : LAMP_NO_CROSSING;
+        vec3 ddaStep = vec3(
+                rate.x != 0.0 ? LAMP_STEP_CELLS / abs(rate.x) : LAMP_NO_CROSSING,
+                rate.y != 0.0 ? LAMP_STEP_CELLS / abs(rate.y) : LAMP_NO_CROSSING,
+                rate.z != 0.0 ? LAMP_STEP_CELLS / abs(rate.z) : LAMP_NO_CROSSING);
         // Part 0 is where this cascade alone holds the ray and part 1 its band, where the next one blends in:
         for (int part = 0; part < 2; part++) {
             float partStart = part == 0 ? regionStart : max(regionStart, bandStart);
@@ -445,36 +436,45 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
             if (!(spanStart < spanEnd)) {
                 continue;
             }
-            // The walk takes the whole world-aligned major-axis slabs that the lit span touches:
-            float start = partStart;
-            float nextSlab;
-            if (majorRate > 0.0) {
-                float spanPlane = floor((majorSlotEye + spanStart * majorRate) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
-                float planeDistance = (spanPlane - majorSlotEye) / majorRate;
-                if (planeDistance > partStart) {
-                    start = min(planeDistance, spanStart);
-                    nextSlab = (spanPlane + LAMP_STEP_CELLS - majorSlotEye) / majorRate;
-                } else {
-                    float startPosition = majorSlotEye + partStart * majorRate;
-                    float nextPlane = (floor(startPosition / LAMP_STEP_CELLS) + 1.0) * LAMP_STEP_CELLS;
-                    nextSlab = partStart + (nextPlane - startPosition) / majorRate;
-                }
-            } else if (majorRate < 0.0) {
-                float spanPlane = ceil((majorSlotEye + spanStart * majorRate) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
-                float planeDistance = (spanPlane - majorSlotEye) / majorRate;
-                if (planeDistance > partStart) {
-                    start = min(planeDistance, spanStart);
-                    nextSlab = (spanPlane - LAMP_STEP_CELLS - majorSlotEye) / majorRate;
-                } else {
-                    float startPosition = majorSlotEye + partStart * majorRate;
-                    float nextPlane = (ceil(startPosition / LAMP_STEP_CELLS) - 1.0) * LAMP_STEP_CELLS;
-                    nextSlab = partStart + (nextPlane - startPosition) / majorRate;
-                }
-            } else {
-                nextSlab = LAMP_NO_CROSSING;
+            // The walk steps across world-aligned 3D cells of LAMP_STEP_CELLS on all axes:
+            vec3 prevCross = vec3(partStart);
+            vec3 nextCross = vec3(LAMP_NO_CROSSING);
+            if (rate.x > 0.0) {
+                float spanPlane = floor((slotEye.x + spanStart * rate.x) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                prevCross.x = (spanPlane - slotEye.x) / rate.x;
+                nextCross.x = (spanPlane + LAMP_STEP_CELLS - slotEye.x) / rate.x;
+            } else if (rate.x < 0.0) {
+                float spanPlane = ceil((slotEye.x + spanStart * rate.x) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                prevCross.x = (spanPlane - slotEye.x) / rate.x;
+                nextCross.x = (spanPlane - LAMP_STEP_CELLS - slotEye.x) / rate.x;
             }
-            if (!(nextSlab > start)) {
-                nextSlab = start + slabStep;
+            if (rate.y > 0.0) {
+                float spanPlane = floor((slotEye.y + spanStart * rate.y) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                prevCross.y = (spanPlane - slotEye.y) / rate.y;
+                nextCross.y = (spanPlane + LAMP_STEP_CELLS - slotEye.y) / rate.y;
+            } else if (rate.y < 0.0) {
+                float spanPlane = ceil((slotEye.y + spanStart * rate.y) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                prevCross.y = (spanPlane - slotEye.y) / rate.y;
+                nextCross.y = (spanPlane - LAMP_STEP_CELLS - slotEye.y) / rate.y;
+            }
+            if (rate.z > 0.0) {
+                float spanPlane = floor((slotEye.z + spanStart * rate.z) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                prevCross.z = (spanPlane - slotEye.z) / rate.z;
+                nextCross.z = (spanPlane + LAMP_STEP_CELLS - slotEye.z) / rate.z;
+            } else if (rate.z < 0.0) {
+                float spanPlane = ceil((slotEye.z + spanStart * rate.z) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                prevCross.z = (spanPlane - slotEye.z) / rate.z;
+                nextCross.z = (spanPlane - LAMP_STEP_CELLS - slotEye.z) / rate.z;
+            }
+            float start = min(spanStart, max(partStart, max(prevCross.x, max(prevCross.y, prevCross.z))));
+            if (rate.x != 0.0 && !(nextCross.x > start)) {
+                nextCross.x += ddaStep.x;
+            }
+            if (rate.y != 0.0 && !(nextCross.y > start)) {
+                nextCross.y += ddaStep.y;
+            }
+            if (rate.z != 0.0 && !(nextCross.z > start)) {
+                nextCross.z += ddaStep.z;
             }
             lampFroxelFlush(start);
             // A march from a boundary that starts its walk there reads no depth, as the march from the eye does not:
@@ -495,7 +495,8 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
             bool walking = true;
             while (walking && steps < LAMP_MAXIMUM_STEPS) {
                 steps++;
-                float exit = min(nextSlab, partEnd);
+                float nextAxis = min(nextCross.x, min(nextCross.y, nextCross.z));
+                float exit = min(nextAxis, partEnd);
                 bool splitsSlice = lampFroxelNextSlice <= lampFroxelLastSlice && distance < lampFroxelNextBoundary
                         && lampFroxelNextBoundary < exit;
                 if (splitsSlice) {
@@ -521,8 +522,7 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
                             nextInWindow, nextLowCoarse, nextHighCoarse, nextInside);
                 }
                 if (!mayBeLit) {
-                    if (part == 0 && insideWindow && lowCoarse == highCoarse && (splitsSlice || exit == nextSlab)) {
-                        vec3 slotOrigin = lampSlotOrigin[cascade];
+                    if (part == 0 && insideWindow && lowCoarse == highCoarse && (splitsSlice || exit == nextAxis)) {
                         float coarseSize = float(LAMP_COARSE_SIZE);
                         vec3 blockBase = floor((slotOrigin + midPos) / coarseSize) * coarseSize - slotOrigin;
                         vec3 target = mix(max(blockBase + LAMP_COARSE_SAFE_MARGIN, vec3(0.5)),
@@ -533,13 +533,39 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
                                 rate.y != 0.0 ? (target.y - midPos.y) / rate.y : LAMP_NO_CROSSING,
                                 rate.z != 0.0 ? (target.z - midPos.z) / rate.z : LAMP_NO_CROSSING);
                         float jumpLimit = min(middle + min(dt.x, min(dt.y, dt.z)), min(partEnd, spanEnd));
-                        if (jumpLimit >= nextSlab) {
-                            float extraSlabs = floor((jumpLimit - nextSlab) / slabStep);
-                            float skipExit = min(nextSlab + extraSlabs * slabStep, partEnd);
+                        if (jumpLimit >= nextAxis) {
+                            float skipExit = exit;
+                            float lastX = nextCross.x;
+                            float lastY = nextCross.y;
+                            float lastZ = nextCross.z;
+                            bool hitX = rate.x != 0.0 && jumpLimit >= nextCross.x;
+                            bool hitY = rate.y != 0.0 && jumpLimit >= nextCross.y;
+                            bool hitZ = rate.z != 0.0 && jumpLimit >= nextCross.z;
+                            if (hitX) {
+                                lastX = nextCross.x + floor((jumpLimit - nextCross.x) / ddaStep.x) * ddaStep.x;
+                                skipExit = max(skipExit, lastX);
+                            }
+                            if (hitY) {
+                                lastY = nextCross.y + floor((jumpLimit - nextCross.y) / ddaStep.y) * ddaStep.y;
+                                skipExit = max(skipExit, lastY);
+                            }
+                            if (hitZ) {
+                                lastZ = nextCross.z + floor((jumpLimit - nextCross.z) / ddaStep.z) * ddaStep.z;
+                                skipExit = max(skipExit, lastZ);
+                            }
+                            skipExit = min(skipExit, partEnd);
                             if (skipExit > exit) {
                                 exit = skipExit;
-                                nextSlab = skipExit;
                                 splitsSlice = false;
+                                if (hitX) {
+                                    nextCross.x = lastX + ddaStep.x;
+                                }
+                                if (hitY) {
+                                    nextCross.y = lastY + ddaStep.y;
+                                }
+                                if (hitZ) {
+                                    nextCross.z = lastZ + ddaStep.z;
+                                }
                             }
                         } else if (splitsSlice && jumpLimit >= spanEnd && spanEnd > exit) {
                             exit = spanEnd;
@@ -548,7 +574,7 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
                     }
                 } else {
                     vec2 shares = lampCascadeShares(cascade,
-                            (lampSlotOrigin[cascade] + ownInWindow) / ownSize);
+                            (slotOrigin + ownInWindow) / ownSize);
                     if (part == 1) {
                         float weight = clamp((middle * bandRate - LAMP_BAND_START) / (LAMP_BAND_END - LAMP_BAND_START),
                                 0.0, 1.0);
@@ -590,8 +616,16 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
                     walking = false;
                 } else {
                     distance = exit;
-                    if (nextSlab <= exit) {
-                        nextSlab += slabStep;
+                    if (!splitsSlice) {
+                        if (nextCross.x <= exit) {
+                            nextCross.x += ddaStep.x;
+                        }
+                        if (nextCross.y <= exit) {
+                            nextCross.y += ddaStep.y;
+                        }
+                        if (nextCross.z <= exit) {
+                            nextCross.z += ddaStep.z;
+                        }
                     }
                 }
             }

@@ -76,20 +76,31 @@ float froxelInterpolatedExcess(vec2 uv, int lowBoundary, float frac) {
     return belowExcess + frac * (aboveExcess - belowExcess);
 }
 
+// The share of the distance from the eye to the first slice boundary, clamped to [0, 1]:
+float froxelNearEyeShare(float distance) {
+    if (!(distance > 0.0) || !(sliceCount > 0) || isnan(distance) || isinf(distance)
+            || !(rangeDistance > FOG_FROXEL_NEAR)) {
+        return 0.0;
+    }
+    float firstBoundary = FOG_FROXEL_NEAR * pow(rangeDistance / FOG_FROXEL_NEAR, 1.0 / float(sliceCount));
+    return min(distance / firstBoundary, 1.0);
+}
+
 // The excess of the walked optical depth over the analytic height fog at a distance along a ray, as
-// FogFroxelGrid.excessAtDistance: 0 at or below FOG_FROXEL_NEAR, the last boundary at or past the range, and else the
-// linear blend between the boundaries that surround the distance. The read takes the columns of the grid bilinearly at
-// uv:
+// FogFroxelGrid.excessAtDistance: 0 at or below 0, ramped linearly to boundary 1 before boundary 1, the last boundary
+// at or past the range, and else the linear blend in slice position between the boundaries that surround the distance.
+// The read takes the columns of the grid bilinearly at uv:
 float froxelExcessAtDistance(float distance, vec2 uv) {
-    if (!(distance > FOG_FROXEL_NEAR)) {
+    if (!(distance > 0.0) || !(sliceCount > 0) || isnan(distance) || isinf(distance)
+            || !(rangeDistance > FOG_FROXEL_NEAR)) {
         return 0.0;
     }
     if (distance >= rangeDistance) {
         return froxelBoundaryExcess(uv, sliceCount);
     }
     float position = min(float(sliceCount), fogFroxelSlicePosition(distance, sliceCount, rangeDistance));
-    if (!(position > 0.0)) {
-        return 0.0;
+    if (position < 1.0) {
+        return froxelNearEyeShare(distance) * textureLod(excesses, vec3(uv, 0.0), 0.0).r;
     }
     int lowBoundary = int(floor(position));
     if (!(position > float(lowBoundary))) {
@@ -114,19 +125,16 @@ vec3 froxelBoundaryLamp(vec2 uv, int boundaryIndex) {
     return textureLod(lampFroxels, vec3(uv, float(clampedBoundary - 1)), 0.0).rgb;
 }
 
-// The lamp light marched up to the first boundary, shared out evenly over the distance from the eye to it:
-vec3 froxelLampNearEye(float distance, vec2 uv) {
-    float firstBoundary = FOG_FROXEL_NEAR * pow(rangeDistance / FOG_FROXEL_NEAR, 1.0 / float(sliceCount));
-    float share = distance > 0.0 ? min(distance / firstBoundary, 1.0) : 0.0;
-    return share * froxelBoundaryLamp(uv, 1);
-}
-
 // The excess of froxelExcessAtDistance, and the lamp light that the fog adds in front of a point at the distance,
-// blended between the boundaries around it as the excess is, and toward 0 at the eye before the first boundary.
-// LampFogMarch.froxelLampAtDistance is the Java twin of the lamp light.
+// blended between the boundaries around it as the excess is, and ramped linearly toward 0 at the eye before the first
+// boundary. LampFogMarch.froxelLampAtDistance is the Java twin of the lamp light.
 void froxelExcessAndLampAtDistance(float distance, vec2 uv, out float outExcess, out vec3 outLamp) {
     outExcess = 0.0;
     outLamp = vec3(0.0);
+    if (!(distance > 0.0) || !(sliceCount > 0) || isnan(distance) || isinf(distance)
+            || !(rangeDistance > FOG_FROXEL_NEAR)) {
+        return;
+    }
     bool readLamp = hasLampFroxels != 0 && lampFroxelActiveSlices > 0;
     if (readLamp) {
         vec2 froxelPos = uv * vec2(columnCount, rowCount) - vec2(0.5);
@@ -136,12 +144,6 @@ void froxelExcessAndLampAtDistance(float distance, vec2 uv, out float outExcess,
             readLamp = false;
         }
     }
-    if (!(distance > FOG_FROXEL_NEAR)) {
-        if (readLamp) {
-            outLamp = froxelLampNearEye(distance, uv);
-        }
-        return;
-    }
     if (distance >= rangeDistance) {
         outExcess = froxelBoundaryExcess(uv, sliceCount);
         if (readLamp) {
@@ -150,9 +152,11 @@ void froxelExcessAndLampAtDistance(float distance, vec2 uv, out float outExcess,
         return;
     }
     float position = min(float(sliceCount), fogFroxelSlicePosition(distance, sliceCount, rangeDistance));
-    if (!(position > 0.0)) {
+    if (position < 1.0) {
+        float share = froxelNearEyeShare(distance);
+        outExcess = share * textureLod(excesses, vec3(uv, 0.0), 0.0).r;
         if (readLamp) {
-            outLamp = froxelLampNearEye(distance, uv);
+            outLamp = share * froxelBoundaryLamp(uv, 1);
         }
         return;
     }
@@ -167,16 +171,12 @@ void froxelExcessAndLampAtDistance(float distance, vec2 uv, out float outExcess,
     float frac = position - float(lowBoundary);
     outExcess = froxelInterpolatedExcess(uv, lowBoundary, frac);
     if (readLamp) {
-        if (lowBoundary > 0) {
-            if (lowBoundary >= lampFroxelActiveSlices) {
-                outLamp = froxelBoundaryLamp(uv, lampFroxelActiveSlices);
-            } else {
-                vec3 belowLamp = froxelBoundaryLamp(uv, lowBoundary);
-                vec3 aboveLamp = froxelBoundaryLamp(uv, lowBoundary + 1);
-                outLamp = belowLamp + frac * (aboveLamp - belowLamp);
-            }
+        if (lowBoundary >= lampFroxelActiveSlices) {
+            outLamp = froxelBoundaryLamp(uv, lampFroxelActiveSlices);
         } else {
-            outLamp = froxelLampNearEye(distance, uv);
+            vec3 belowLamp = froxelBoundaryLamp(uv, lowBoundary);
+            vec3 aboveLamp = froxelBoundaryLamp(uv, lowBoundary + 1);
+            outLamp = belowLamp + frac * (aboveLamp - belowLamp);
         }
     }
 }

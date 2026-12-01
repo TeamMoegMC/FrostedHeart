@@ -43,7 +43,7 @@ const int LAMP_LIFT_LEVELS = 16;
 // The optical depth below which the light is not scaled to the opacity at the ray's end, since that light is too faint
 // to see:
 const float LAMP_LEAST_SCALED_DEPTH = 1.0e-6;
-// Major-axis slab thickness in cascade cells, locked to multiples of this count in world cell space:
+// World-aligned 3D DDA cell stride in cascade cells, locked to multiples of this count in world cell space:
 const float LAMP_STEP_CELLS = 2.0;
 const float LAMP_COARSE_SAFE_MARGIN = 0.501;
 
@@ -66,34 +66,35 @@ float lampBoundaryExcess(vec2 uv, int boundaryIndex, inout int cachedLayer, inou
 }
 
 // The froxel excess at distance along the ray, reusing the last fetched 4-slice layer texel:
-float lampFroxelExcess(float distance, vec2 uv, float invLogRange, inout int cachedLayer, inout vec4 cachedTexel) {
-    if (!(distance > FOG_FROXEL_NEAR) || !(invLogRange > 0.0)) {
+float lampFroxelExcess(float distance, vec2 uv, float invLogRange, float firstBoundary, inout int cachedLayer,
+        inout vec4 cachedTexel) {
+    if (!(distance > 0.0) || !(invLogRange > 0.0)) {
         return 0.0;
     }
     if (distance >= rangeDistance) {
         return lampBoundaryExcess(uv, sliceCount, cachedLayer, cachedTexel);
     }
-    float position = min(float(sliceCount), log(distance / FOG_FROXEL_NEAR) * invLogRange);
-    if (!(position > 0.0)) {
-        return 0.0;
+    if (distance <= firstBoundary) {
+        return (distance / firstBoundary) * lampBoundaryExcess(uv, 1, cachedLayer, cachedTexel);
     }
+    float position = clamp(log(distance / FOG_FROXEL_NEAR) * invLogRange, 1.0, float(sliceCount));
     int lowBoundary = int(floor(position));
     float frac = position - float(lowBoundary);
     if (!(frac > 0.0)) {
         return lampBoundaryExcess(uv, lowBoundary, cachedLayer, cachedTexel);
     }
-    float belowExcess = lowBoundary > 0 ? lampBoundaryExcess(uv, lowBoundary, cachedLayer, cachedTexel) : 0.0;
+    float belowExcess = lampBoundaryExcess(uv, lowBoundary, cachedLayer, cachedTexel);
     float aboveExcess = lampBoundaryExcess(uv, lowBoundary + 1, cachedLayer, cachedTexel);
     return belowExcess + frac * (aboveExcess - belowExcess);
 }
 
 // The fog's optical depth from the eye to a distance along a unit direction, with the excess of the froxels at uv
 // unless the self test runs:
-float lampOpticalDepth(float distance, vec3 direction, vec2 uv, float invLogRange, inout int cachedLayer,
-        inout vec4 cachedTexel) {
+float lampOpticalDepth(float distance, vec3 direction, vec2 uv, float invLogRange, float firstBoundary,
+        inout int cachedLayer, inout vec4 cachedTexel) {
     float depth = fogOpticalDepth(eyeExtinction, distance, distance * direction.y, heightScale);
     if (selfTest == 0) {
-        depth += lampFroxelExcess(distance, uv, invLogRange, cachedLayer, cachedTexel);
+        depth += lampFroxelExcess(distance, uv, invLogRange, firstBoundary, cachedLayer, cachedTexel);
     }
     return clamp(depth, 0.0, FOG_MAXIMUM_OPTICAL_DEPTH);
 }
@@ -182,9 +183,10 @@ vec2 lampBoxSpan(int cascade, vec3 direction, vec3 low, vec3 high) {
 // scaleLampLight, with an optional split snapshot at splitDistance (< endDistance) and the largest optical depth found
 // up to each endpoint:
 vec3 lampFogMarched(vec3 direction, float endDistance, float splitDistance, vec2 uv, float invLogRange,
-        out float runningDepth, out float runningTransmittance, out float endDepthDistance, out float endDepthValue,
-        inout int cachedLayer, inout vec4 cachedTexel, out vec3 splitLight, out float splitRunningDepth,
-        out float splitRunningTransmittance, out float splitDepthDistance, out float splitDepthValue) {
+        float firstBoundary, out float runningDepth, out float runningTransmittance, out float endDepthDistance,
+        out float endDepthValue, inout int cachedLayer, inout vec4 cachedTexel, out vec3 splitLight,
+        out float splitRunningDepth, out float splitRunningTransmittance, out float splitDepthDistance,
+        out float splitDepthValue) {
     vec3 light = vec3(0.0);
     // The largest optical depth found so far and its cached transmittance, which the pieces carry on:
     runningDepth = 0.0;
@@ -219,27 +221,17 @@ vec3 lampFogMarched(vec3 direction, float endDistance, float splitDistance, vec2
         }
         vec3 ownSize = lampCascadeSize[cascade];
         ivec3 ownIntSize = ivec3(ownSize + 0.5);
-        ivec3 ownIntSlotOrigin = ivec3(lampSlotOrigin[cascade] + 0.5);
+        vec3 slotOrigin = lampSlotOrigin[cascade];
+        ivec3 ownIntSlotOrigin = ivec3(slotOrigin + 0.5);
         vec3 nextSize = hasNext ? lampCascadeSize[cascade + 1] : vec3(0.0);
         ivec3 nextIntSize = hasNext ? ivec3(nextSize + 0.5) : ivec3(0);
         ivec3 nextIntSlotOrigin = hasNext ? ivec3(lampSlotOrigin[cascade + 1] + 0.5) : ivec3(0);
+        vec3 slotEye = slotOrigin + lampEyeInCascade[cascade];
         vec3 rate = direction * lampCellsPerBlock[cascade];
-        vec3 absRate = abs(rate);
-        // Align slab planes in slot space so multiples of LAMP_STEP_CELLS stay locked to world cell planes across
-        // cascade window recentering:
-        float majorSlotEye;
-        float majorRate;
-        if (absRate.x >= absRate.y && absRate.x >= absRate.z) {
-            majorSlotEye = lampSlotOrigin[cascade].x + lampEyeInCascade[cascade].x;
-            majorRate = rate.x;
-        } else if (absRate.y >= absRate.z) {
-            majorSlotEye = lampSlotOrigin[cascade].y + lampEyeInCascade[cascade].y;
-            majorRate = rate.y;
-        } else {
-            majorSlotEye = lampSlotOrigin[cascade].z + lampEyeInCascade[cascade].z;
-            majorRate = rate.z;
-        }
-        float slabStep = abs(majorRate) > 0.0 ? LAMP_STEP_CELLS / abs(majorRate) : LAMP_NO_CROSSING;
+        vec3 ddaStep = vec3(
+                rate.x != 0.0 ? LAMP_STEP_CELLS / abs(rate.x) : LAMP_NO_CROSSING,
+                rate.y != 0.0 ? LAMP_STEP_CELLS / abs(rate.y) : LAMP_NO_CROSSING,
+                rate.z != 0.0 ? LAMP_STEP_CELLS / abs(rate.z) : LAMP_NO_CROSSING);
         // Part 0 is where this cascade alone holds the ray and part 1 its band, where the next one blends in:
         for (int part = 0; part < 2; part++) {
             float partStart = part == 0 ? regionStart : max(regionStart, bandStart);
@@ -254,36 +246,45 @@ vec3 lampFogMarched(vec3 direction, float endDistance, float splitDistance, vec2
             if (!(spanStart < spanEnd)) {
                 continue;
             }
-            // The walk takes the whole world-aligned major-axis slabs that the lit span touches:
-            float start = partStart;
-            float nextSlab;
-            if (majorRate > 0.0) {
-                float spanPlane = floor((majorSlotEye + spanStart * majorRate) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
-                float planeDistance = (spanPlane - majorSlotEye) / majorRate;
-                if (planeDistance > partStart) {
-                    start = min(planeDistance, spanStart);
-                    nextSlab = (spanPlane + LAMP_STEP_CELLS - majorSlotEye) / majorRate;
-                } else {
-                    float startPosition = majorSlotEye + partStart * majorRate;
-                    float nextPlane = (floor(startPosition / LAMP_STEP_CELLS) + 1.0) * LAMP_STEP_CELLS;
-                    nextSlab = partStart + (nextPlane - startPosition) / majorRate;
-                }
-            } else if (majorRate < 0.0) {
-                float spanPlane = ceil((majorSlotEye + spanStart * majorRate) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
-                float planeDistance = (spanPlane - majorSlotEye) / majorRate;
-                if (planeDistance > partStart) {
-                    start = min(planeDistance, spanStart);
-                    nextSlab = (spanPlane - LAMP_STEP_CELLS - majorSlotEye) / majorRate;
-                } else {
-                    float startPosition = majorSlotEye + partStart * majorRate;
-                    float nextPlane = (ceil(startPosition / LAMP_STEP_CELLS) - 1.0) * LAMP_STEP_CELLS;
-                    nextSlab = partStart + (nextPlane - startPosition) / majorRate;
-                }
-            } else {
-                nextSlab = LAMP_NO_CROSSING;
+            // The walk steps across world-aligned 3D cells of LAMP_STEP_CELLS on all axes:
+            vec3 prevCross = vec3(partStart);
+            vec3 nextCross = vec3(LAMP_NO_CROSSING);
+            if (rate.x > 0.0) {
+                float spanPlane = floor((slotEye.x + spanStart * rate.x) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                prevCross.x = (spanPlane - slotEye.x) / rate.x;
+                nextCross.x = (spanPlane + LAMP_STEP_CELLS - slotEye.x) / rate.x;
+            } else if (rate.x < 0.0) {
+                float spanPlane = ceil((slotEye.x + spanStart * rate.x) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                prevCross.x = (spanPlane - slotEye.x) / rate.x;
+                nextCross.x = (spanPlane - LAMP_STEP_CELLS - slotEye.x) / rate.x;
             }
-            if (!(nextSlab > start)) {
-                nextSlab = start + slabStep;
+            if (rate.y > 0.0) {
+                float spanPlane = floor((slotEye.y + spanStart * rate.y) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                prevCross.y = (spanPlane - slotEye.y) / rate.y;
+                nextCross.y = (spanPlane + LAMP_STEP_CELLS - slotEye.y) / rate.y;
+            } else if (rate.y < 0.0) {
+                float spanPlane = ceil((slotEye.y + spanStart * rate.y) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                prevCross.y = (spanPlane - slotEye.y) / rate.y;
+                nextCross.y = (spanPlane - LAMP_STEP_CELLS - slotEye.y) / rate.y;
+            }
+            if (rate.z > 0.0) {
+                float spanPlane = floor((slotEye.z + spanStart * rate.z) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                prevCross.z = (spanPlane - slotEye.z) / rate.z;
+                nextCross.z = (spanPlane + LAMP_STEP_CELLS - slotEye.z) / rate.z;
+            } else if (rate.z < 0.0) {
+                float spanPlane = ceil((slotEye.z + spanStart * rate.z) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                prevCross.z = (spanPlane - slotEye.z) / rate.z;
+                nextCross.z = (spanPlane - LAMP_STEP_CELLS - slotEye.z) / rate.z;
+            }
+            float start = min(spanStart, max(partStart, max(prevCross.x, max(prevCross.y, prevCross.z))));
+            if (rate.x != 0.0 && !(nextCross.x > start)) {
+                nextCross.x += ddaStep.x;
+            }
+            if (rate.y != 0.0 && !(nextCross.y > start)) {
+                nextCross.y += ddaStep.y;
+            }
+            if (rate.z != 0.0 && !(nextCross.z > start)) {
+                nextCross.z += ddaStep.z;
             }
             if (!splitCaptured && !(start < splitDistance)) {
                 splitLight = light;
@@ -294,7 +295,8 @@ vec3 lampFogMarched(vec3 direction, float endDistance, float splitDistance, vec2
                 splitCaptured = true;
             }
             if (depthDistance != start) {
-                float startDepth = lampOpticalDepth(start, direction, uv, invLogRange, cachedLayer, cachedTexel);
+                float startDepth = lampOpticalDepth(start, direction, uv, invLogRange, firstBoundary, cachedLayer,
+                        cachedTexel);
                 if (startDepth > runningDepth) {
                     runningDepth = startDepth;
                     runningTransmittance = exp(-runningDepth);
@@ -319,7 +321,8 @@ vec3 lampFogMarched(vec3 direction, float endDistance, float splitDistance, vec2
             bool walking = true;
             while (walking && steps < LAMP_MAXIMUM_STEPS) {
                 steps++;
-                float exit = min(nextSlab, partEnd);
+                float nextAxis = min(nextCross.x, min(nextCross.y, nextCross.z));
+                float exit = min(nextAxis, partEnd);
                 bool splitsHere = !splitCaptured && distance < splitDistance && splitDistance < exit;
                 if (splitsHere) {
                     exit = splitDistance;
@@ -344,8 +347,7 @@ vec3 lampFogMarched(vec3 direction, float endDistance, float splitDistance, vec2
                             nextInWindow, nextLowCoarse, nextHighCoarse, nextInside);
                 }
                 if (!mayBeLit) {
-                    if (part == 0 && !splitsHere && insideWindow && lowCoarse == highCoarse && exit == nextSlab) {
-                        vec3 slotOrigin = lampSlotOrigin[cascade];
+                    if (part == 0 && !splitsHere && insideWindow && lowCoarse == highCoarse && exit == nextAxis) {
                         float coarseSize = float(LAMP_COARSE_SIZE);
                         vec3 blockBase = floor((slotOrigin + midPos) / coarseSize) * coarseSize - slotOrigin;
                         vec3 target = mix(max(blockBase + LAMP_COARSE_SAFE_MARGIN, vec3(0.5)),
@@ -356,17 +358,44 @@ vec3 lampFogMarched(vec3 direction, float endDistance, float splitDistance, vec2
                                 rate.y != 0.0 ? (target.y - midPos.y) / rate.y : LAMP_NO_CROSSING,
                                 rate.z != 0.0 ? (target.z - midPos.z) / rate.z : LAMP_NO_CROSSING);
                         float jumpLimit = min(middle + min(dt.x, min(dt.y, dt.z)), min(partEnd, spanEnd));
-                        if (jumpLimit > nextSlab) {
-                            float extraSlabs = floor((jumpLimit - nextSlab) / slabStep);
-                            if (extraSlabs > 0.0) {
-                                exit = min(nextSlab + extraSlabs * slabStep, partEnd);
-                                nextSlab = exit;
+                        if (jumpLimit > nextAxis) {
+                            float skipExit = exit;
+                            float lastX = nextCross.x;
+                            float lastY = nextCross.y;
+                            float lastZ = nextCross.z;
+                            bool hitX = rate.x != 0.0 && jumpLimit >= nextCross.x;
+                            bool hitY = rate.y != 0.0 && jumpLimit >= nextCross.y;
+                            bool hitZ = rate.z != 0.0 && jumpLimit >= nextCross.z;
+                            if (hitX) {
+                                lastX = nextCross.x + floor((jumpLimit - nextCross.x) / ddaStep.x) * ddaStep.x;
+                                skipExit = max(skipExit, lastX);
+                            }
+                            if (hitY) {
+                                lastY = nextCross.y + floor((jumpLimit - nextCross.y) / ddaStep.y) * ddaStep.y;
+                                skipExit = max(skipExit, lastY);
+                            }
+                            if (hitZ) {
+                                lastZ = nextCross.z + floor((jumpLimit - nextCross.z) / ddaStep.z) * ddaStep.z;
+                                skipExit = max(skipExit, lastZ);
+                            }
+                            skipExit = min(skipExit, partEnd);
+                            if (skipExit > exit) {
+                                exit = skipExit;
+                                if (hitX) {
+                                    nextCross.x = lastX + ddaStep.x;
+                                }
+                                if (hitY) {
+                                    nextCross.y = lastY + ddaStep.y;
+                                }
+                                if (hitZ) {
+                                    nextCross.z = lastZ + ddaStep.z;
+                                }
                             }
                         }
                     }
                 } else {
                     vec2 shares = lampCascadeShares(cascade,
-                            (lampSlotOrigin[cascade] + ownInWindow) / ownSize);
+                            (slotOrigin + ownInWindow) / ownSize);
                     if (part == 1) {
                         float weight = clamp((middle * bandRate - LAMP_BAND_START) / (LAMP_BAND_END - LAMP_BAND_START),
                                 0.0, 1.0);
@@ -377,8 +406,8 @@ vec3 lampFogMarched(vec3 direction, float endDistance, float splitDistance, vec2
                     float level = lampFieldFade * lampLevelOfShares(shares);
                     if (level > 0.0) {
                         if (depthDistance != distance) {
-                            float startDepth = lampOpticalDepth(distance, direction, uv, invLogRange, cachedLayer,
-                                    cachedTexel);
+                            float startDepth = lampOpticalDepth(distance, direction, uv, invLogRange, firstBoundary,
+                                    cachedLayer, cachedTexel);
                             if (startDepth > runningDepth) {
                                 runningDepth = startDepth;
                                 runningTransmittance = exp(-runningDepth);
@@ -386,7 +415,8 @@ vec3 lampFogMarched(vec3 direction, float endDistance, float splitDistance, vec2
                             depthDistance = distance;
                             depthValue = startDepth;
                         }
-                        float exitDepth = lampOpticalDepth(exit, direction, uv, invLogRange, cachedLayer, cachedTexel);
+                        float exitDepth = lampOpticalDepth(exit, direction, uv, invLogRange, firstBoundary, cachedLayer,
+                                cachedTexel);
                         if (exitDepth > runningDepth) {
                             float exitTransmittance = exp(-exitDepth);
                             light += lampLiftOfLevel(level) * (runningTransmittance - exitTransmittance);
@@ -422,8 +452,16 @@ vec3 lampFogMarched(vec3 direction, float endDistance, float splitDistance, vec2
                     walking = false;
                 } else {
                     distance = exit;
-                    if (nextSlab <= exit) {
-                        nextSlab += slabStep;
+                    if (!splitsHere) {
+                        if (nextCross.x <= exit) {
+                            nextCross.x += ddaStep.x;
+                        }
+                        if (nextCross.y <= exit) {
+                            nextCross.y += ddaStep.y;
+                        }
+                        if (nextCross.z <= exit) {
+                            nextCross.z += ddaStep.z;
+                        }
                     }
                 }
             }
@@ -447,11 +485,11 @@ vec3 lampFogMarched(vec3 direction, float endDistance, float splitDistance, vec2
 // largest the march found, so the glow never outshines the fog it lights:
 vec3 scaleLampLight(vec3 light, float runningDepth, float runningTransmittance, float endDistance,
         float cachedDepthDistance, float cachedDepthValue, vec3 direction, vec2 uv, float invLogRange,
-        inout int cachedLayer, inout vec4 cachedTexel) {
+        float firstBoundary, inout int cachedLayer, inout vec4 cachedTexel) {
     if (runningDepth > LAMP_LEAST_SCALED_DEPTH && (light.r > 0.0 || light.g > 0.0 || light.b > 0.0)) {
         float endDepth = cachedDepthDistance == endDistance
                 ? cachedDepthValue
-                : lampOpticalDepth(endDistance, direction, uv, invLogRange, cachedLayer, cachedTexel);
+                : lampOpticalDepth(endDistance, direction, uv, invLogRange, firstBoundary, cachedLayer, cachedTexel);
         if (endDepth < runningDepth) {
             float runningOpacity = 1.0 - runningTransmittance;
             if (runningOpacity > 0.0) {
@@ -466,8 +504,13 @@ vec3 scaleLampLight(vec3 light, float runningDepth, float runningTransmittance, 
 // splitDistance in the same walk:
 void lampFogAlongSplit(vec3 direction, float endDistance, float splitDistance, vec2 uv, out vec3 opaqueLight,
         out vec3 translucentLight) {
-    float invLogRange = (selfTest == 0 && sliceCount > 0 && rangeDistance > FOG_FROXEL_NEAR)
-            ? float(sliceCount) / log(rangeDistance / FOG_FROXEL_NEAR) : 0.0;
+    float invLogRange = 0.0;
+    float firstBoundary = rangeDistance;
+    if (selfTest == 0 && sliceCount > 0 && rangeDistance > FOG_FROXEL_NEAR) {
+        float logRange = log(rangeDistance / FOG_FROXEL_NEAR);
+        invLogRange = float(sliceCount) / logRange;
+        firstBoundary = min(rangeDistance, FOG_FROXEL_NEAR * exp(logRange / float(sliceCount)));
+    }
     float runningDepth;
     float runningTransmittance;
     float endDepthDistance;
@@ -479,14 +522,15 @@ void lampFogAlongSplit(vec3 direction, float endDistance, float splitDistance, v
     float splitRunningTransmittance;
     float splitDepthDistance;
     float splitDepthValue;
-    vec3 light = lampFogMarched(direction, endDistance, splitDistance, uv, invLogRange, runningDepth,
+    vec3 light = lampFogMarched(direction, endDistance, splitDistance, uv, invLogRange, firstBoundary, runningDepth,
             runningTransmittance, endDepthDistance, endDepthValue, cachedLayer, cachedTexel, splitLight,
             splitRunningDepth, splitRunningTransmittance, splitDepthDistance, splitDepthValue);
     opaqueLight = scaleLampLight(light, runningDepth, runningTransmittance, endDistance, endDepthDistance,
-            endDepthValue, direction, uv, invLogRange, cachedLayer, cachedTexel);
+            endDepthValue, direction, uv, invLogRange, firstBoundary, cachedLayer, cachedTexel);
     if (splitDistance < endDistance) {
         translucentLight = scaleLampLight(splitLight, splitRunningDepth, splitRunningTransmittance, splitDistance,
-                splitDepthDistance, splitDepthValue, direction, uv, invLogRange, cachedLayer, cachedTexel);
+                splitDepthDistance, splitDepthValue, direction, uv, invLogRange, firstBoundary, cachedLayer,
+                cachedTexel);
     } else {
         translucentLight = opaqueLight;
     }

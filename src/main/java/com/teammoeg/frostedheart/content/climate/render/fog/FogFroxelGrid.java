@@ -336,9 +336,10 @@ public final class FogFroxelGrid {
 
     /**
      * The excess of the walked optical depth over the analytic height fog at a distance along a ray, which is the
-     * composite lookup: 0 at or below NEAR, the last entry at or past the range, and else the linear blend between the
-     * boundaries that surround the distance. The composite's froxelExcessAtDistance in weather_fog_composite.fsh is
-     * the GLSL twin this method mirrors, the rule every terrain pixel reads.
+     * composite lookup: 0 at or below 0, ramped linearly from 0 to the first boundary's excess before the first
+     * boundary, the last entry at or past the range, and else the linear blend in slice position between the
+     * boundaries that surround the distance. The composite's froxelExcessAtDistance in weather_fog_excess.glsl is the
+     * GLSL twin this method mirrors, the rule every terrain pixel reads.
      * @param distance the distance in blocks from the eye, along the ray
      * @param excesses the excesses of the boundaries 1 to sliceCount, which hold at least sliceCount entries
      * @param sliceCount the depth slices of a ray, positive
@@ -351,24 +352,22 @@ public final class FogFroxelGrid {
             throw new IllegalArgumentException("The excesses of the slice count " + sliceCount + " have "
                     + excesses.length + " entries instead of " + sliceCount);
         }
-        if (!(sliceCount > 0) || !Double.isFinite(distance) || !(rangeDistance > NEAR)) {
-            return 0.0;
-        }
-        if (!(distance > NEAR)) {
+        if (!(sliceCount > 0) || !Double.isFinite(distance) || !(rangeDistance > NEAR) || !(distance > 0.0)) {
             return 0.0;
         }
         if (distance >= rangeDistance) {
             return excesses[sliceCount - 1];
         }
         double position = Math.min(sliceCount, slicePosition(distance, sliceCount, rangeDistance));
-        if (!(position > 0.0)) {
-            return 0.0;
+        if (position < 1.0) {
+            double firstBoundary = boundaryDistance(1, sliceCount, rangeDistance);
+            return Math.min(distance / firstBoundary, 1.0) * excesses[0];
         }
         int lowBoundary = (int) Math.floor(position);
         if (!(position > lowBoundary)) {
             return excesses[lowBoundary - 1];
         }
-        double belowExcess = lowBoundary > 0 ? excesses[lowBoundary - 1] : 0.0;
+        double belowExcess = excesses[lowBoundary - 1];
         double aboveExcess = excesses[lowBoundary];
         return belowExcess + (position - lowBoundary) * (aboveExcess - belowExcess);
     }
