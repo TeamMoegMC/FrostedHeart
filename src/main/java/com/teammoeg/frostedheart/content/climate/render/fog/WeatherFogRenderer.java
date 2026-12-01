@@ -1730,6 +1730,17 @@ public final class WeatherFogRenderer {
      * composites opaque fog over mainTarget using mainTarget's opaque-only depth. Restores all GL state it modifies.
      * @return whether lamp glow was drawn for this frame
      */
+    private static double activeSnowFroxelReach() {
+        double reach = SnowfallRenderer.activeFroxelSnowReach(Minecraft.getInstance().level, eyeExtinction,
+                blowingExtinction(), blowingHeightScale(), frameRangeDistance, isEyeSheltered());
+        if (!(reach > 0.0)) {
+            return 0.0;
+        }
+        double eyeOffsetMax = Math.max(Math.abs(eyeOffset.x),
+                Math.max(Math.abs(eyeOffset.y), Math.abs(eyeOffset.z)));
+        return reach + eyeOffsetMax;
+    }
+
     private static boolean drawOpaqueAfterTranslucent(RenderTarget mainTarget, int translucentDepthTexture) {
         pass.begin();
         int sourceColor = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
@@ -1757,7 +1768,7 @@ public final class WeatherFogRenderer {
                     frameHeightScale, frameColumnCount, frameRowCount, frameSliceCount, frameRangeDistance,
                     frameFroxelDivisor, snowColorFromLightmap, translucentDepthTexture,
                     SnowfallRenderer.opaqueDepthTileTexture(), SnowfallRenderer.depthTileWidth(),
-                    SnowfallRenderer.depthTileHeight(), SkySetting.SNOW_ENABLED.isOn());
+                    SnowfallRenderer.depthTileHeight(), activeSnowFroxelReach());
             passTimer.endSegment(FogPassTimer.PASS_LAMP_GLOW);
             if (lampFogDrawn) {
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0 + LampFogPass.TARGET_UNIT);
@@ -1968,8 +1979,7 @@ public final class WeatherFogRenderer {
                     eyeBlockX + eyeFractionX, eyeBlockY + eyeFractionY, eyeBlockZ + eyeFractionZ, eyeExtinction,
                     frameHeightScale, frameColumnCount, frameRowCount, frameSliceCount, frameRangeDistance,
                     frameFroxelDivisor, snowColorFromLightmap, 0, SnowfallRenderer.opaqueDepthTileTexture(),
-                    SnowfallRenderer.depthTileWidth(), SnowfallRenderer.depthTileHeight(),
-                    SkySetting.SNOW_ENABLED.isOn());
+                    SnowfallRenderer.depthTileWidth(), SnowfallRenderer.depthTileHeight(), activeSnowFroxelReach());
             passTimer.endSegment(FogPassTimer.PASS_LAMP_GLOW);
             if (lampFogDrawn) {
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0 + LampFogPass.TARGET_UNIT);

@@ -28,6 +28,9 @@ uniform ivec2 opaqueDepthTileSize;
 // one per column of its 64 by 1 grid:
 uniform int selfTest;
 uniform vec3 selfTestOffsets[64];
+uniform float froxelStepRatio;
+uniform float snowChebyshevReach;
+uniform ivec4 litFroxelBounds;
 
 // These must match LampFogMarch:
 const float LAMP_LEAST_TRANSMITTANCE = 0.001953125;
@@ -38,6 +41,8 @@ const float LAMP_LEAST_SCALED_DEPTH = 1.0e-6;
 const float LAMP_STEP_CELLS = 2.0;
 const float LAMP_COARSE_SAFE_MARGIN = 0.501;
 const int FOG_DEPTH_TILE_SHIFT = 4;
+const float LAMP_FROXEL_SNOW_DIRECTION_MARGIN = 1.12;
+const float LAMP_FROXEL_SQRT_THREE = 1.7320508075688772;
 
 // Stores the light marched up to the far boundary of a slice:
 void lampFroxelEmit(int slice, vec3 light);
@@ -52,9 +57,17 @@ int lampFroxelCachedLayer;
 vec4 lampFroxelCachedTexel;
 vec3 lampFroxelLight;
 float lampFroxelRunningDepth;
+float lampFroxelRunningTransmittance;
+float lampFroxelDepthDistance;
+float lampFroxelDepthAtDistance;
 int lampFroxelNextSlice;
 int lampFroxelLastSlice;
 float lampFroxelNextBoundary;
+
+bool lampFroxelColumnIsLit(int column, int row) {
+    return column >= litFroxelBounds.x && column <= litFroxelBounds.z
+            && row >= litFroxelBounds.y && row <= litFroxelBounds.w;
+}
 
 // The lamp color of a level over 15, blended between the entries of the levels around it:
 vec3 lampLiftOfLevel(float level) {
@@ -98,17 +111,14 @@ bool lampAnyCoarseLit(int cascade, ivec3 lowCoarse, ivec3 highCoarse) {
 }
 
 // Whether the trilinear filter footprint at positionInCascade touches any lit coarse slot block:
-bool lampSampleMayBeLit(int cascade, vec3 positionInCascade, out vec3 inWindow, out ivec3 lowCoarse,
-        out ivec3 highCoarse, out bool insideWindow) {
-    vec3 size = lampCascadeSize[cascade];
-    ivec3 intSize = ivec3(size + 0.5);
+bool lampSampleMayBeLit(int cascade, vec3 size, ivec3 intSize, ivec3 intSlotOrigin, vec3 positionInCascade,
+        out vec3 inWindow, out ivec3 lowCoarse, out ivec3 highCoarse, out bool insideWindow) {
     insideWindow = positionInCascade.x >= 0.5 && positionInCascade.x <= size.x - 0.5
             && positionInCascade.y >= 0.5 && positionInCascade.y <= size.y - 0.5
             && positionInCascade.z >= 0.5 && positionInCascade.z <= size.z - 0.5;
     inWindow = clamp(positionInCascade, vec3(0.5), size - 0.5);
     ivec3 lowCell = clamp(ivec3(floor(inWindow - 0.5)), ivec3(0), intSize - 1);
     ivec3 highCell = min(lowCell + 1, intSize - 1);
-    ivec3 intSlotOrigin = ivec3(lampSlotOrigin[cascade] + 0.5);
     ivec3 lowSlot = intSlotOrigin + lowCell;
     lowSlot -= ivec3(greaterThanEqual(lowSlot, intSize)) * intSize;
     ivec3 highSlot = intSlotOrigin + highCell;
@@ -257,14 +267,34 @@ float lampFroxelOpticalDepth(float distance) {
     return clamp(depth, 0.0, FOG_MAXIMUM_OPTICAL_DEPTH);
 }
 
+float lampFroxelBoundaryOpticalDepth(int slice, float boundary) {
+    float depth = fogOpticalDepth(eyeExtinction, boundary, boundary * lampFroxelDirection.y, heightScale);
+    if (selfTest == 0) {
+        depth += lampFroxelBoundaryExcess(slice);
+    }
+    return clamp(depth, 0.0, FOG_MAXIMUM_OPTICAL_DEPTH);
+}
+
+float lampFroxelAdvanceBoundary(int nextSlice, float previousBoundary) {
+    if (nextSlice >= sliceCount) {
+        return rangeDistance;
+    }
+    return min(rangeDistance, previousBoundary * froxelStepRatio);
+}
+
 // The light marched so far as it shows at a boundary, scaled down to the fog's opacity there where the optical depth at
 // the boundary lies below the largest the march found:
-vec3 lampFroxelShownLight(float boundary) {
+vec3 lampFroxelShownLight(int slice, float boundary) {
     vec3 shown = lampFroxelLight;
     if (lampFroxelRunningDepth > LAMP_LEAST_SCALED_DEPTH && (shown.r > 0.0 || shown.g > 0.0 || shown.b > 0.0)) {
-        float boundaryDepth = lampFroxelOpticalDepth(boundary);
+        float boundaryDepth = lampFroxelDepthDistance == boundary
+                ? lampFroxelDepthAtDistance
+                : lampFroxelBoundaryOpticalDepth(slice, boundary);
         if (boundaryDepth < lampFroxelRunningDepth) {
-            shown *= (1.0 - exp(-boundaryDepth)) / (1.0 - exp(-lampFroxelRunningDepth));
+            float runningOpacity = 1.0 - lampFroxelRunningTransmittance;
+            if (runningOpacity > 0.0) {
+                shown *= (1.0 - exp(-boundaryDepth)) / runningOpacity;
+            }
         }
     }
     return shown;
@@ -272,10 +302,31 @@ vec3 lampFroxelShownLight(float boundary) {
 
 // Hands the light to every boundary of the march that the walk has reached:
 void lampFroxelFlush(float reached) {
+    if (lampFroxelNextSlice > lampFroxelLastSlice || reached < lampFroxelNextBoundary) {
+        return;
+    }
+    bool hasLight = lampFroxelRunningDepth > LAMP_LEAST_SCALED_DEPTH
+            && (lampFroxelLight.r > 0.0 || lampFroxelLight.g > 0.0 || lampFroxelLight.b > 0.0);
+    if (!hasLight) {
+        if (reached >= LAMP_NO_CROSSING) {
+            for (int slice = lampFroxelNextSlice; slice <= lampFroxelLastSlice; slice++) {
+                lampFroxelEmit(slice, lampFroxelLight);
+            }
+            lampFroxelNextSlice = lampFroxelLastSlice + 1;
+            lampFroxelNextBoundary = rangeDistance;
+            return;
+        }
+        while (lampFroxelNextSlice <= lampFroxelLastSlice && !(reached < lampFroxelNextBoundary)) {
+            lampFroxelEmit(lampFroxelNextSlice, lampFroxelLight);
+            lampFroxelNextSlice++;
+            lampFroxelNextBoundary = lampFroxelAdvanceBoundary(lampFroxelNextSlice, lampFroxelNextBoundary);
+        }
+        return;
+    }
     while (lampFroxelNextSlice <= lampFroxelLastSlice && !(reached < lampFroxelNextBoundary)) {
-        lampFroxelEmit(lampFroxelNextSlice, lampFroxelShownLight(lampFroxelNextBoundary));
+        lampFroxelEmit(lampFroxelNextSlice, lampFroxelShownLight(lampFroxelNextSlice, lampFroxelNextBoundary));
         lampFroxelNextSlice++;
-        lampFroxelNextBoundary = lampFroxelBoundary(lampFroxelNextSlice);
+        lampFroxelNextBoundary = lampFroxelAdvanceBoundary(lampFroxelNextSlice, lampFroxelNextBoundary);
     }
 }
 
@@ -288,6 +339,9 @@ float lampFroxelPrepare(int column, int row) {
     lampFroxelCachedTexel = vec4(0.0);
     lampFroxelLight = vec3(0.0);
     lampFroxelRunningDepth = 0.0;
+    lampFroxelRunningTransmittance = 1.0;
+    lampFroxelDepthDistance = 0.0;
+    lampFroxelDepthAtDistance = 0.0;
     lampFroxelInvLogRange = (selfTest == 0 && sliceCount > 0 && rangeDistance > FOG_FROXEL_NEAR)
             ? float(sliceCount) / log(rangeDistance / FOG_FROXEL_NEAR) : 0.0;
     float endDistance = rangeDistance;
@@ -298,6 +352,15 @@ float lampFroxelPrepare(int column, int row) {
         endDistance = min(endDistance, testLength);
     } else {
         lampFroxelDirection = fogFroxelColumnDirection(column, row);
+        if (snowChebyshevReach > 0.0 && length(lampFroxelDirection) > 0.0) {
+            vec3 absDir = abs(lampFroxelDirection);
+            float maxComp = max(absDir.x, max(absDir.y, absDir.z));
+            float euclideanBound = snowChebyshevReach * LAMP_FROXEL_SQRT_THREE;
+            float directionalBound = maxComp > 0.0
+                    ? (snowChebyshevReach / maxComp) * LAMP_FROXEL_SNOW_DIRECTION_MARGIN : euclideanBound;
+            float snowLimit = min(euclideanBound, directionalBound) * max(froxelStepRatio, 1.0);
+            endDistance = min(endDistance, snowLimit);
+        }
         if (hasOpaqueDepthTiles != 0) {
             float maxOpaqueDistance = fogFroxelMaxOpaqueDistance(column, row);
             if (maxOpaqueDistance >= 0.0) {
@@ -314,11 +377,14 @@ float lampFroxelPrepare(int column, int row) {
 void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastSlice) {
     lampFroxelNextSlice = firstSlice;
     lampFroxelLastSlice = lastSlice;
-    lampFroxelNextBoundary = lampFroxelBoundary(firstSlice);
-    float runningTransmittance = exp(-lampFroxelRunningDepth);
+    lampFroxelNextBoundary = firstSlice == 1
+            ? (firstSlice >= sliceCount ? rangeDistance : min(rangeDistance, FOG_FROXEL_NEAR * froxelStepRatio))
+            : lampFroxelBoundary(firstSlice);
+    lampFroxelRunningTransmittance = exp(-lampFroxelRunningDepth);
     // The march from the eye holds the depth at the eye, and one from a boundary reads the depth where it is needed:
-    float depthDistance = marchStart > 0.0 ? -1.0 : 0.0;
-    if (!(marchStart < marchEnd) || runningTransmittance < LAMP_LEAST_TRANSMITTANCE) {
+    lampFroxelDepthDistance = marchStart > 0.0 ? -1.0 : 0.0;
+    lampFroxelDepthAtDistance = 0.0;
+    if (!(marchStart < marchEnd) || lampFroxelRunningTransmittance < LAMP_LEAST_TRANSMITTANCE) {
         lampFroxelFlush(LAMP_NO_CROSSING);
         return;
     }
@@ -342,6 +408,12 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
             ownSpan = nextSpan;
             continue;
         }
+        vec3 ownSize = lampCascadeSize[cascade];
+        ivec3 ownIntSize = ivec3(ownSize + 0.5);
+        ivec3 ownIntSlotOrigin = ivec3(lampSlotOrigin[cascade] + 0.5);
+        vec3 nextSize = hasNext ? lampCascadeSize[cascade + 1] : vec3(0.0);
+        ivec3 nextIntSize = hasNext ? ivec3(nextSize + 0.5) : ivec3(0);
+        ivec3 nextIntSlotOrigin = hasNext ? ivec3(lampSlotOrigin[cascade + 1] + 0.5) : ivec3(0);
         vec3 rate = direction * lampCellsPerBlock[cascade];
         vec3 absRate = abs(rate);
         // Align slab planes in slot space so multiples of LAMP_STEP_CELLS stay locked to world cell planes across
@@ -406,15 +478,16 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
             }
             lampFroxelFlush(start);
             // A march from a boundary that starts its walk there reads no depth, as the march from the eye does not:
-            if (start != marchStart && depthDistance != start) {
+            if (start != marchStart && lampFroxelDepthDistance != start) {
                 float startDepth = lampFroxelOpticalDepth(start);
                 if (startDepth > lampFroxelRunningDepth) {
                     lampFroxelRunningDepth = startDepth;
-                    runningTransmittance = exp(-lampFroxelRunningDepth);
+                    lampFroxelRunningTransmittance = exp(-lampFroxelRunningDepth);
                 }
-                depthDistance = start;
+                lampFroxelDepthDistance = start;
+                lampFroxelDepthAtDistance = startDepth;
             }
-            if (runningTransmittance < LAMP_LEAST_TRANSMITTANCE) {
+            if (lampFroxelRunningTransmittance < LAMP_LEAST_TRANSMITTANCE) {
                 lampFroxelFlush(LAMP_NO_CROSSING);
                 return;
             }
@@ -434,7 +507,8 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
                 ivec3 lowCoarse;
                 ivec3 highCoarse;
                 bool insideWindow;
-                bool ownLit = lampSampleMayBeLit(cascade, midPos, ownInWindow, lowCoarse, highCoarse, insideWindow);
+                bool ownLit = lampSampleMayBeLit(cascade, ownSize, ownIntSize, ownIntSlotOrigin, midPos, ownInWindow,
+                        lowCoarse, highCoarse, insideWindow);
                 bool mayBeLit = ownLit;
                 if (part == 1 && !ownLit && hasNext) {
                     vec3 nextInWindow;
@@ -443,34 +517,38 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
                     bool nextInside;
                     vec3 nextMidPos = lampEyeInCascade[cascade + 1]
                             + (middle * direction) * lampCellsPerBlock[cascade + 1];
-                    mayBeLit = lampSampleMayBeLit(cascade + 1, nextMidPos, nextInWindow, nextLowCoarse,
-                            nextHighCoarse, nextInside);
+                    mayBeLit = lampSampleMayBeLit(cascade + 1, nextSize, nextIntSize, nextIntSlotOrigin, nextMidPos,
+                            nextInWindow, nextLowCoarse, nextHighCoarse, nextInside);
                 }
                 if (!mayBeLit) {
-                    if (part == 0 && !splitsSlice && insideWindow && lowCoarse == highCoarse && exit == nextSlab) {
+                    if (part == 0 && insideWindow && lowCoarse == highCoarse && (splitsSlice || exit == nextSlab)) {
                         vec3 slotOrigin = lampSlotOrigin[cascade];
                         float coarseSize = float(LAMP_COARSE_SIZE);
                         vec3 blockBase = floor((slotOrigin + midPos) / coarseSize) * coarseSize - slotOrigin;
                         vec3 target = mix(max(blockBase + LAMP_COARSE_SAFE_MARGIN, vec3(0.5)),
-                                min(blockBase + (coarseSize - LAMP_COARSE_SAFE_MARGIN),
-                                        lampCascadeSize[cascade] - 0.5),
+                                min(blockBase + (coarseSize - LAMP_COARSE_SAFE_MARGIN), ownSize - 0.5),
                                 greaterThan(rate, vec3(0.0)));
                         vec3 dt = vec3(
                                 rate.x != 0.0 ? (target.x - midPos.x) / rate.x : LAMP_NO_CROSSING,
                                 rate.y != 0.0 ? (target.y - midPos.y) / rate.y : LAMP_NO_CROSSING,
                                 rate.z != 0.0 ? (target.z - midPos.z) / rate.z : LAMP_NO_CROSSING);
                         float jumpLimit = min(middle + min(dt.x, min(dt.y, dt.z)), min(partEnd, spanEnd));
-                        if (jumpLimit > nextSlab) {
+                        if (jumpLimit >= nextSlab) {
                             float extraSlabs = floor((jumpLimit - nextSlab) / slabStep);
-                            if (extraSlabs > 0.0) {
-                                exit = min(nextSlab + extraSlabs * slabStep, partEnd);
-                                nextSlab = exit;
+                            float skipExit = min(nextSlab + extraSlabs * slabStep, partEnd);
+                            if (skipExit > exit) {
+                                exit = skipExit;
+                                nextSlab = skipExit;
+                                splitsSlice = false;
                             }
+                        } else if (splitsSlice && jumpLimit >= spanEnd && spanEnd > exit) {
+                            exit = spanEnd;
+                            splitsSlice = false;
                         }
                     }
                 } else {
                     vec2 shares = lampCascadeShares(cascade,
-                            (lampSlotOrigin[cascade] + ownInWindow) / lampCascadeSize[cascade]);
+                            (lampSlotOrigin[cascade] + ownInWindow) / ownSize);
                     if (part == 1) {
                         float weight = clamp((middle * bandRate - LAMP_BAND_START) / (LAMP_BAND_END - LAMP_BAND_START),
                                 0.0, 1.0);
@@ -480,26 +558,31 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
                     }
                     float level = lampFieldFade * lampLevelOfShares(shares);
                     if (level > 0.0) {
-                        if (depthDistance != distance) {
+                        if (lampFroxelDepthDistance != distance) {
                             float startDepth = lampFroxelOpticalDepth(distance);
                             if (startDepth > lampFroxelRunningDepth) {
                                 lampFroxelRunningDepth = startDepth;
-                                runningTransmittance = exp(-lampFroxelRunningDepth);
+                                lampFroxelRunningTransmittance = exp(-lampFroxelRunningDepth);
                             }
-                            depthDistance = distance;
+                            lampFroxelDepthDistance = distance;
+                            lampFroxelDepthAtDistance = startDepth;
                         }
-                        float exitDepth = lampFroxelOpticalDepth(exit);
+                        float exitDepth = splitsSlice
+                                ? lampFroxelBoundaryOpticalDepth(lampFroxelNextSlice, exit)
+                                : lampFroxelOpticalDepth(exit);
                         if (exitDepth > lampFroxelRunningDepth) {
                             float exitTransmittance = exp(-exitDepth);
-                            lampFroxelLight += lampLiftOfLevel(level) * (runningTransmittance - exitTransmittance);
+                            lampFroxelLight += lampLiftOfLevel(level)
+                                    * (lampFroxelRunningTransmittance - exitTransmittance);
                             lampFroxelRunningDepth = exitDepth;
-                            runningTransmittance = exitTransmittance;
+                            lampFroxelRunningTransmittance = exitTransmittance;
                         }
-                        depthDistance = exit;
+                        lampFroxelDepthDistance = exit;
+                        lampFroxelDepthAtDistance = exitDepth;
                     }
                 }
                 lampFroxelFlush(exit);
-                if (runningTransmittance < LAMP_LEAST_TRANSMITTANCE) {
+                if (lampFroxelRunningTransmittance < LAMP_LEAST_TRANSMITTANCE) {
                     lampFroxelFlush(LAMP_NO_CROSSING);
                     return;
                 }

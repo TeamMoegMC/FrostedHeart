@@ -839,11 +839,21 @@ public final class LampLightGameTests {
         checkConstant(helper, include, march, "LAMP_COARSE_VECS_PER_CASCADE",
                 LampLightField.COARSE_VECS_PER_CASCADE);
         checkConstant(helper, include, march, "FOG_DEPTH_TILE_SHIFT", SnowFarField.DEPTH_TILE_SHIFT);
+        checkConstant(helper, include, march, "LAMP_FROXEL_SNOW_DIRECTION_MARGIN",
+                LampFogMarch.FROXEL_SNOW_DIRECTION_MARGIN);
+        Double sqrtThree = march.get("LAMP_FROXEL_SQRT_THREE");
+        helper.assertTrue(sqrtThree != null && Math.abs(sqrtThree - Math.sqrt(3.0)) < 1.0e-5,
+                include + " LAMP_FROXEL_SQRT_THREE does not match sqrt(3)");
         Map<String, Double> lampMarch = parseShaderConstants(helper, "weather_fog_lamp.fsh");
         checkConstant(helper, "weather_fog_lamp.fsh", lampMarch, "LAMP_COARSE_SAFE_MARGIN",
                 LampFogMarch.COARSE_SAFE_MARGIN);
         Map<String, Double> excess = parseShaderConstants(helper, "weather_fog_excess.glsl");
         checkConstant(helper, "weather_fog_excess.glsl", excess, "FOG_FROXEL_NEAR", FogFroxelGrid.NEAR);
+        String excessText = shaderText(helper, "weather_fog_excess.glsl");
+        helper.assertTrue(excessText.contains("uniform ivec4 lampFroxelBounds;"),
+                "weather_fog_excess.glsl must declare uniform ivec4 lampFroxelBounds");
+        helper.assertTrue(excessText.contains("uniform int lampFroxelActiveSlices;"),
+                "weather_fog_excess.glsl must declare uniform int lampFroxelActiveSlices");
         String fallback = "weather_fog_lamp_froxels.fsh";
         Map<String, Double> fallbackConstants = parseShaderConstants(helper, fallback);
         checkConstant(helper, fallback, fallbackConstants, "LAMP_FROXEL_SLICES_PER_PASS",
@@ -857,7 +867,14 @@ public final class LampLightGameTests {
         helper.assertTrue(!fallbackText.contains("out vec4 froxelLamp" + LampFogMarch.FROXEL_FALLBACK_SLICES_PER_PASS
                 + ";"), fallback + " declares more slice outputs than " + LampFogMarch.FROXEL_FALLBACK_SLICES_PER_PASS);
         String compute = "weather_fog_lamp_froxels.comp";
-        Matcher layout = COMPUTE_LAYOUT_PATTERN.matcher(shaderText(helper, compute));
+        String computeText = shaderText(helper, compute);
+        helper.assertTrue(computeText.contains("uniform int activeSliceCount;"),
+                compute + " must declare uniform int activeSliceCount");
+        helper.assertTrue(computeText.contains("uniform ivec2 froxelWriteOrigin;"),
+                compute + " must declare uniform ivec2 froxelWriteOrigin");
+        helper.assertTrue(computeText.contains("uniform ivec2 froxelWriteLimit;"),
+                compute + " must declare uniform ivec2 froxelWriteLimit");
+        Matcher layout = COMPUTE_LAYOUT_PATTERN.matcher(computeText);
         helper.assertTrue(layout.find(), compute + " declares no work group size");
         int sizeX = Integer.parseInt(layout.group(1));
         int sizeY = Integer.parseInt(layout.group(2));
@@ -1278,6 +1295,277 @@ public final class LampLightGameTests {
             long allocated = threads.getCurrentThreadAllocatedBytes() - before;
             helper.assertTrue(allocated == 0L,
                     "warm 7-arg clipLitBoxesToFrustum + litTexelBounds allocated " + allocated + " bytes");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 600)
+    public static void lampFroxelDarkCoarseSkipAcrossSliceBoundariesReducesStepsAndMatches(GameTestHelper helper) {
+        FakeSource source = new FakeSource();
+        placeTorch(source, BASE_X - 24, GROUND_Y + 1, BASE_Z - 24, TORCH_LEVEL, false);
+        placeTorch(source, BASE_X + 24, GROUND_Y + 1, BASE_Z + 26, TORCH_LEVEL, false);
+        LampLightField field = filledField(source, EYE_X, EYE_Y, EYE_Z);
+        LampFogMarch clipped = new LampFogMarch();
+        LampFogMarch unclipped = new LampFogMarch();
+        helper.assertTrue(clipped.prepare(field, EYE_X, EYE_Y, EYE_Z), "scene holds no light");
+        helper.assertTrue(unclipped.prepare(field, EYE_X, EYE_Y, EYE_Z), "scene holds no light");
+        unclipped.setClipped(false);
+        float[] lifts = testLifts();
+        float[] clippedSlices = new float[3 * FROXEL_SLICES];
+        float[] passSlices = new float[3 * FROXEL_SLICES];
+        float[] unclippedSlices = new float[3 * FROXEL_SLICES];
+        LampFogMarch.OpticalDepth depth = distance -> 0.015 * distance;
+        int reducedRays = 0;
+        int litRays = 0;
+        for (int index = 0; index < 12; index++) {
+            double targetX = BASE_X + 24 + (index - 6) * 0.6;
+            double targetY = GROUND_Y + 1.5 + (index % 3) * 0.5;
+            double targetZ = BASE_Z + 26 + (index % 4 - 1.5) * 0.6;
+            double ox = targetX - EYE_X;
+            double oy = targetY - EYE_Y;
+            double oz = targetZ - EYE_Z;
+            double length = Math.sqrt(ox * ox + oy * oy + oz * oz);
+            double ux = ox / length;
+            double uy = oy / length;
+            double uz = oz / length;
+            clipped.marchFroxels(ux, uy, uz, FROXEL_RANGE, FROXEL_SLICES, FROXEL_RANGE, 1.0F, lifts, depth,
+                    clippedSlices);
+            int clippedSteps = clipped.lastSteps();
+            clipped.marchFroxelPasses(ux, uy, uz, FROXEL_RANGE, FROXEL_SLICES, FROXEL_RANGE,
+                    LampFogMarch.FROXEL_FALLBACK_SLICES_PER_PASS, 1.0F, lifts, depth, passSlices);
+            unclipped.marchFroxels(ux, uy, uz, FROXEL_RANGE, FROXEL_SLICES, FROXEL_RANGE, 1.0F, lifts, depth,
+                    unclippedSlices);
+            int unclippedSteps = unclipped.lastSteps();
+            if (clippedSteps < unclippedSteps) {
+                reducedRays++;
+            }
+            float finalBrightest = Math.max(unclippedSlices[3 * (FROXEL_SLICES - 1)],
+                    Math.max(unclippedSlices[3 * (FROXEL_SLICES - 1) + 1],
+                            unclippedSlices[3 * (FROXEL_SLICES - 1) + 2]));
+            if (finalBrightest > 1.0e-3F) {
+                litRays++;
+            }
+            for (int slice = 0; slice < FROXEL_SLICES; slice++) {
+                int base = 3 * slice;
+                float brightest = Math.max(unclippedSlices[base],
+                        Math.max(unclippedSlices[base + 1], unclippedSlices[base + 2]));
+                double allowed = 1.0e-4 * brightest + 1.0e-6;
+                for (int channel = 0; channel < 3; channel++) {
+                    helper.assertTrue(Math.abs(clippedSlices[base + channel] - unclippedSlices[base + channel])
+                            <= allowed, "clipped dark-skip froxel march diverged at ray " + index + " slice "
+                            + (slice + 1));
+                    helper.assertTrue(Math.abs(passSlices[base + channel] - clippedSlices[base + channel])
+                            <= allowed, "7-slice fallback diverged from single-pass at ray " + index + " slice "
+                            + (slice + 1));
+                }
+            }
+        }
+        helper.assertTrue(litRays > 0, "none of the test rays hit the distant torch");
+        helper.assertTrue(reducedRays == 12, "dark coarse skip did not reduce steps on all rays: " + reducedRays);
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 600)
+    public static void lampFroxelBoundsAndSnowReachCoverAllLitColumnsAndFlakes(GameTestHelper helper) {
+        Matrix4f viewProjection = new Matrix4f()
+                .perspective((float) Math.toRadians(70.0), 16.0F / 9.0F, 0.05F, 512.0F);
+        Matrix4f inverseViewProjection = new Matrix4f(viewProjection).invert();
+        float[] litLows = new float[3 * LampLightField.CASCADE_COUNT];
+        float[] litHighs = new float[3 * LampLightField.CASCADE_COUNT];
+        float[] ndcBounds = new float[4];
+        int[] froxelBounds = new int[4];
+
+        FakeSource distantSource = new FakeSource();
+        int torchX = BASE_X + 24;
+        int torchY = GROUND_Y + 1;
+        int torchZ = BASE_Z - 64;
+        placeTorch(distantSource, torchX, torchY, torchZ, TORCH_LEVEL, false);
+        LampLightField distantField = filledField(distantSource, EYE_X, EYE_Y, EYE_Z);
+        helper.assertTrue(distantField.shaderLitBoxes(litLows, litHighs), "distant torch lights no cascade");
+        helper.assertTrue(LampFogMarch.clipLitBoxesToFrustum(viewProjection, distantField, EYE_X, EYE_Y, EYE_Z,
+                litLows, litHighs, ndcBounds), "distant visible torch was culled");
+
+        int screenWidth = 1920;
+        int screenHeight = 1080;
+        int froxelDivisor = 8;
+        int columnCount = (screenWidth + froxelDivisor - 1) / froxelDivisor;
+        int rowCount = (screenHeight + froxelDivisor - 1) / froxelDivisor;
+        LampFogMarch.litFroxelBounds(ndcBounds, screenWidth, screenHeight, froxelDivisor, columnCount, rowCount,
+                froxelBounds);
+        int writeMinX = Math.max(0, froxelBounds[0] - LampFogMarch.FROXEL_WRITE_BORDER_COLUMNS);
+        int writeMinY = Math.max(0, froxelBounds[1] - LampFogMarch.FROXEL_WRITE_BORDER_COLUMNS);
+        int writeMaxX = Math.min(columnCount - 1, froxelBounds[2] + LampFogMarch.FROXEL_WRITE_BORDER_COLUMNS);
+        int writeMaxY = Math.min(rowCount - 1, froxelBounds[3] + LampFogMarch.FROXEL_WRITE_BORDER_COLUMNS);
+        helper.assertTrue(froxelBounds[0] > 0 && froxelBounds[2] < columnCount - 1,
+                "distant torch froxel bounds were not tight");
+
+        // Every froxel column strictly outside litFroxelBounds marches zero light:
+        LampFogMarch whole = new LampFogMarch();
+        helper.assertTrue(whole.prepare(distantField, EYE_X, EYE_Y, EYE_Z), "distant march holds no light");
+        whole.setClipped(false);
+        float[] lifts = testLifts();
+        float[] light = new float[3];
+        org.joml.Vector4f projected = new org.joml.Vector4f();
+        for (int row = 0; row < rowCount; row += 3) {
+            for (int col = 0; col < columnCount; col += 3) {
+                if (col >= froxelBounds[0] && col <= froxelBounds[2]
+                        && row >= froxelBounds[1] && row <= froxelBounds[3]) {
+                    continue;
+                }
+                float ndcX = ((col + 0.5F) * froxelDivisor) / screenWidth * 2.0F - 1.0F;
+                float ndcY = ((row + 0.5F) * froxelDivisor) / screenHeight * 2.0F - 1.0F;
+                projected.set(ndcX, ndcY, 1.0F, 1.0F).mul(inverseViewProjection);
+                double ox = projected.x / projected.w;
+                double oy = projected.y / projected.w;
+                double oz = projected.z / projected.w;
+                double len = Math.sqrt(ox * ox + oy * oy + oz * oz);
+                whole.march(ox / len, oy / len, oz / len, 200.0, 1.0F, lifts, distance -> 0.004 * distance, light);
+                float brightest = Math.max(light[0], Math.max(light[1], light[2]));
+                helper.assertTrue(brightest <= 1.0e-6F,
+                        "froxel column (" + col + ", " + row + ") outside litFroxelBounds marched light " + brightest);
+            }
+        }
+
+        // Random points around the torch project inside litFroxelBounds:
+        Random random = new Random(17L);
+        for (int sample = 0; sample < 64; sample++) {
+            float rx = (float) (torchX + 0.5 - EYE_X + (random.nextDouble() - 0.5) * 4.0);
+            float ry = (float) (torchY + 0.5 - EYE_Y + (random.nextDouble() - 0.5) * 4.0);
+            float rz = (float) (torchZ + 0.5 - EYE_Z + (random.nextDouble() - 0.5) * 4.0);
+            projected.set(rx, ry, rz, 1.0F).mul(viewProjection);
+            float px = (projected.x / projected.w * 0.5F + 0.5F) * screenWidth;
+            float py = (projected.y / projected.w * 0.5F + 0.5F) * screenHeight;
+            int nearestCol = Math.max(0, Math.min(columnCount - 1, (int) Math.floor(px / froxelDivisor)));
+            int nearestRow = Math.max(0, Math.min(rowCount - 1, (int) Math.floor(py / froxelDivisor)));
+            helper.assertTrue(nearestCol >= froxelBounds[0] && nearestCol <= froxelBounds[2]
+                    && nearestRow >= froxelBounds[1] && nearestRow <= froxelBounds[3],
+                    "lit sample projected to (" + nearestCol + ", " + nearestRow + ") outside litFroxelBounds");
+        }
+
+        // Every pixel passing the consumer lampFroxelBounds gate reads strictly inside writeBounds even with +-1 guard:
+        for (int py = 0; py < screenHeight; py += 7) {
+            for (int px = 0; px < screenWidth; px += 7) {
+                double uvX = (px + 0.5) / (froxelDivisor * (double) columnCount);
+                double uvY = (py + 0.5) / (froxelDivisor * (double) rowCount);
+                int lowCol = (int) Math.floor(uvX * columnCount - 0.5);
+                int lowRow = (int) Math.floor(uvY * rowCount - 0.5);
+                if (lowCol + 1 < froxelBounds[0] || lowCol > froxelBounds[2]
+                        || lowRow + 1 < froxelBounds[1] || lowRow > froxelBounds[3]) {
+                    continue;
+                }
+                for (int dy = -1; dy <= 2; dy++) {
+                    for (int dx = -1; dx <= 2; dx++) {
+                        int tapX = Math.max(0, Math.min(columnCount - 1, lowCol + dx));
+                        int tapY = Math.max(0, Math.min(rowCount - 1, lowRow + dy));
+                        helper.assertTrue(tapX >= writeMinX && tapX <= writeMaxX
+                                && tapY >= writeMinY && tapY <= writeMaxY,
+                                "pixel (" + px + ", " + py + ") tap (" + tapX + ", " + tapY
+                                        + ") escaped writeBounds");
+                    }
+                }
+            }
+        }
+
+        // Odd non-divisible screen sizes map full-screen NDC bounds to the full froxel grid:
+        float[] fullNdc = {-1.0F, -1.0F, 1.0F, 1.0F};
+        LampFogMarch.litFroxelBounds(fullNdc, 1001, 603, 8, 126, 76, froxelBounds);
+        helper.assertTrue(froxelBounds[0] == 0 && froxelBounds[1] == 0
+                && froxelBounds[2] == 125 && froxelBounds[3] == 75,
+                "full-screen NDC bounds did not map to odd-sized froxel grid");
+
+        // activeFroxelSliceCount covers every distance up to R * sqrt(3) including the upper interpolation boundary:
+        double[] reaches = {0.5, 5.0, 10.0, 20.0, 50.0, 80.0, 120.0};
+        int[] sliceCounts = {32, 64};
+        for (int slices : sliceCounts) {
+            double stepRatio = LampFogMarch.froxelStepRatio(slices, FROXEL_RANGE);
+            for (double reach : reaches) {
+                int active = LampFogMarch.activeFroxelSliceCount(reach, slices, FROXEL_RANGE);
+                helper.assertTrue(active >= 1 && active <= slices, "active slices out of range: " + active);
+                double maxDist = Math.min(FROXEL_RANGE, reach * Math.sqrt(3.0));
+                if (maxDist <= FogFroxelGrid.NEAR) {
+                    helper.assertTrue(active >= 1, "near-eye reach must keep slice 1 active");
+                } else if (maxDist < FROXEL_RANGE) {
+                    double position = FogFroxelGrid.slicePosition(maxDist, slices, FROXEL_RANGE);
+                    int upperBoundary = Math.min(slices, (int) Math.floor(position) + 1);
+                    helper.assertTrue(upperBoundary <= active,
+                            "reach " + reach + " needs boundary " + upperBoundary + " > active " + active);
+                } else {
+                    helper.assertTrue(active == slices, "reach exceeding range must keep all slices active");
+                }
+                // Per-column cap covers neighboring-direction flake distances up to the next slice boundary:
+                for (int sample = 0; sample < 40; sample++) {
+                    double fx = (random.nextDouble() * 2.0 - 1.0) * reach;
+                    double fy = (random.nextDouble() * 2.0 - 1.0) * reach;
+                    double fz = (random.nextDouble() * 2.0 - 1.0) * reach;
+                    double dist = Math.sqrt(fx * fx + fy * fy + fz * fz);
+                    if (!(dist > 1.0e-3)) {
+                        continue;
+                    }
+                    double ux = fx / dist;
+                    double uy = fy / dist;
+                    double uz = fz / dist;
+                    // Perturb direction by ~2.5 deg (worst-case 1-column neighbor at 720p, 110 deg FOV, divisor 16):
+                    double nx = ux + (random.nextDouble() * 2.0 - 1.0) * 0.035;
+                    double ny = uy + (random.nextDouble() * 2.0 - 1.0) * 0.035;
+                    double nz = uz + (random.nextDouble() * 2.0 - 1.0) * 0.035;
+                    double nLen = Math.sqrt(nx * nx + ny * ny + nz * nz);
+                    double cap = LampFogMarch.froxelColumnSnowLimit(nx / nLen, ny / nLen, nz / nLen, reach, stepRatio);
+                    double neededUpper = Math.min(FROXEL_RANGE, dist * stepRatio);
+                    helper.assertTrue(cap + 1.0e-6 >= neededUpper,
+                            "per-column cap " + cap + " fell below upper boundary " + neededUpper);
+                }
+            }
+        }
+
+        // Shared SnowFlakes sizing and froxelSnowReach parity across calm, flutter, tier and radius changes:
+        SnowFlakes.FrameSizing sizing = new SnowFlakes.FrameSizing();
+        SnowFlakes.FrameSizing scratch = new SnowFlakes.FrameSizing();
+        double calmReach = SnowFlakes.froxelSnowReach(0, false, true, 40.0, 0.0, 0.5, 0.06, 0.06,
+                true, 0.0, 3.0, true, true, FROXEL_RANGE, false, 0.5, 0.25, scratch);
+        helper.assertTrue(calmReach == 0.0, "calm fog day should skip lamp froxels, got reach " + calmReach);
+        double nearOnlyReach = SnowFlakes.froxelSnowReach(2, false, true, 40.0, 0.05, 0.5, 0.06, 0.06,
+                true, 0.12, 3.0, true, false, FROXEL_RANGE, false, 0.6, 0.4, scratch);
+        SnowFlakes.computeFrameSizing(2, false, true, true, 40.0, 0.05, 0.5, 0.06, 0.06,
+                true, 0.12, 3.0, true, sizing);
+        double expectedFlutter = (0.6 + 0.4) * SnowFlakes.LARGEST_FLUTTER_RADIUS_SHARE;
+        helper.assertTrue(nearOnlyReach + 1.0e-6 >= 0.5 * sizing.boxSide + expectedFlutter,
+                "near-only reach missed flutter margin: " + nearOnlyReach);
+        // When runUpdate is false and current tier (1) has a larger box than predicted tier (2), reach uses larger box:
+        SnowFlakes.computeFrameSizing(1, false, true, false, 40.0, 0.08, 0.5, 0.06, 0.06,
+                true, 0.12, 3.0, true, sizing);
+        double heldTierReach = SnowFlakes.froxelSnowReach(1, false, true, 40.0, 0.08, 0.5, 0.06, 0.06,
+                true, 0.12, 3.0, true, true, FROXEL_RANGE, false, 0.5, 0.25, scratch);
+        double expectedHeldFar = SnowFarField.maxRange(sizing.boxSide, FROXEL_RANGE, 0.08, false);
+        helper.assertTrue(heldTierReach + 1.0e-6 >= Math.max(0.5 * sizing.boxSide, expectedHeldFar),
+                "reach underestimated held tier box when runUpdate is false");
+        // Radius change resets base tier to 0:
+        double radiusResetReach = SnowFlakes.froxelSnowReach(2, true, true, 48.0, 0.05, 0.5, 0.06, 0.06,
+                true, 0.12, 3.0, true, false, FROXEL_RANGE, false, 0.5, 0.0, scratch);
+        helper.assertTrue(radiusResetReach >= 24.0, "radius change did not conservatively cover tier 0 box");
+
+        // Warm calls allocate zero bytes:
+        com.sun.management.ThreadMXBean threads = ManagementFactory.getThreadMXBean()
+                instanceof com.sun.management.ThreadMXBean counter && counter.isThreadAllocatedMemorySupported()
+                && counter.isThreadAllocatedMemoryEnabled() ? counter : null;
+        if (threads != null) {
+            LampFogMarch.litFroxelBounds(ndcBounds, screenWidth, screenHeight, froxelDivisor, columnCount, rowCount,
+                    froxelBounds);
+            LampFogMarch.activeFroxelSliceCount(80.0, FROXEL_SLICES, FROXEL_RANGE);
+            SnowFlakes.froxelSnowReach(2, false, true, 40.0, 0.05, 0.5, 0.06, 0.06,
+                    true, 0.12, 3.0, true, true, FROXEL_RANGE, false, 0.5, 0.25, scratch);
+            long before = threads.getCurrentThreadAllocatedBytes();
+            for (int iteration = 0; iteration < 32; iteration++) {
+                LampFogMarch.litFroxelBounds(ndcBounds, screenWidth, screenHeight, froxelDivisor, columnCount, rowCount,
+                        froxelBounds);
+                LampFogMarch.activeFroxelSliceCount(80.0, FROXEL_SLICES, FROXEL_RANGE);
+                LampFogMarch.froxelColumnSnowLimit(0.6, 0.0, 0.8, 80.0, 1.18);
+                SnowFlakes.computeFrameSizing(2, false, true, true, 40.0, 0.05, 0.5, 0.06, 0.06,
+                        true, 0.12, 3.0, true, sizing);
+                SnowFlakes.froxelSnowReach(2, false, true, 40.0, 0.05, 0.5, 0.06, 0.06,
+                        true, 0.12, 3.0, true, true, FROXEL_RANGE, false, 0.5, 0.25, scratch);
+            }
+            long allocated = threads.getCurrentThreadAllocatedBytes() - before;
+            helper.assertTrue(allocated == 0L, "warm Option A helpers allocated " + allocated + " bytes");
         }
         helper.succeed();
     }

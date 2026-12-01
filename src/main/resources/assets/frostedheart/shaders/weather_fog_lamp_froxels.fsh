@@ -31,15 +31,20 @@ void main() {
     for (int index = 0; index < LAMP_FROXEL_SLICES_PER_PASS; index++) {
         lampFroxelPassLights[index] = vec3(0.0);
     }
-    float endDistance = lampFroxelPrepare(texel.x, texel.y);
-    float marchStart = 0.0;
-    if (firstSlice > 1) {
-        vec4 carry = texelFetch(carryInput, texel, 0);
-        lampFroxelLight = carry.rgb;
-        lampFroxelRunningDepth = carry.a;
-        marchStart = lampFroxelBoundary(firstSlice - 1);
+    if (selfTest == 0 && !lampFroxelColumnIsLit(texel.x, texel.y)) {
+        lampFroxelLight = vec3(0.0);
+        lampFroxelRunningDepth = 0.0;
+    } else {
+        float endDistance = lampFroxelPrepare(texel.x, texel.y);
+        float marchStart = 0.0;
+        if (firstSlice > 1) {
+            vec4 carry = texelFetch(carryInput, texel, 0);
+            lampFroxelLight = carry.rgb;
+            lampFroxelRunningDepth = carry.a;
+            marchStart = lampFroxelBoundary(firstSlice - 1);
+        }
+        lampFroxelMarch(marchStart, min(endDistance, lampFroxelBoundary(lastSlice)), firstSlice, lastSlice);
     }
-    lampFroxelMarch(marchStart, min(endDistance, lampFroxelBoundary(lastSlice)), firstSlice, lastSlice);
     froxelLamp0 = vec4(lampFroxelPassLights[0], 0.0);
     froxelLamp1 = vec4(lampFroxelPassLights[1], 0.0);
     froxelLamp2 = vec4(lampFroxelPassLights[2], 0.0);

@@ -7,17 +7,28 @@
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 layout(r11f_g11f_b10f, binding = 0) writeonly uniform image2DArray lampFroxelsImage;
+uniform int activeSliceCount;
+uniform ivec2 froxelWriteOrigin;
+uniform ivec2 froxelWriteLimit;
 
 void lampFroxelEmit(int slice, vec3 light) {
     imageStore(lampFroxelsImage, ivec3(lampFroxelColumn, slice - 1), vec4(light, 0.0));
 }
 
 void main() {
-    int column = int(gl_GlobalInvocationID.x);
-    int row = int(gl_GlobalInvocationID.y);
-    if (column >= columnCount || row >= rowCount) {
+    int column = froxelWriteOrigin.x + int(gl_GlobalInvocationID.x);
+    int row = froxelWriteOrigin.y + int(gl_GlobalInvocationID.y);
+    if (column > froxelWriteLimit.x || row > froxelWriteLimit.y) {
+        return;
+    }
+    int lastSlice = min(sliceCount, activeSliceCount);
+    if (selfTest == 0 && !lampFroxelColumnIsLit(column, row)) {
+        lampFroxelColumn = ivec2(column, row);
+        for (int slice = 1; slice <= lastSlice; slice++) {
+            lampFroxelEmit(slice, vec3(0.0));
+        }
         return;
     }
     float endDistance = lampFroxelPrepare(column, row);
-    lampFroxelMarch(0.0, endDistance, 1, sliceCount);
+    lampFroxelMarch(0.0, endDistance, 1, lastSlice);
 }

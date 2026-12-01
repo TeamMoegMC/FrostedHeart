@@ -64,6 +64,10 @@ public final class LampFogMarch {
      */
     public static final int FROXEL_FALLBACK_SLICES_PER_PASS = 7;
     public static final int FROXEL_COMPUTE_GROUP_SIZE = 8;
+    public static final int FROXEL_WRITE_BORDER_COLUMNS = 2;
+    public static final double FROXEL_SNOW_DIRECTION_MARGIN = 1.12;
+    private static final double SQRT_THREE = Math.sqrt(3.0);
+    private static final double ACTIVE_SLICE_SAFETY = 1.001;
     private static final double FRUSTUM_BOX_PAD = 0.05;
     private static final double INNER_REACH_MARGIN = 0.5;
     private static final double MIN_PROJECT_W = 1.0e-3;
@@ -378,6 +382,73 @@ public final class LampFogMarch {
         outBounds[1] = Math.max(0, Math.min(lampHeight - 1, tyMin));
         outBounds[2] = Math.max(outBounds[0], Math.min(lampWidth - 1, txMax));
         outBounds[3] = Math.max(outBounds[1], Math.min(lampHeight - 1, tyMax));
+    }
+
+    public static void litFroxelBounds(float[] screenNdcBounds, int screenWidth, int screenHeight, int froxelDivisor,
+            int columnCount, int rowCount, int[] outBounds) {
+        int safeColumns = Math.max(1, columnCount);
+        int safeRows = Math.max(1, rowCount);
+        int safeDivisor = Math.max(1, froxelDivisor);
+        if (screenWidth <= 0 || screenHeight <= 0 || screenNdcBounds == null
+                || !(screenNdcBounds[0] <= screenNdcBounds[2])
+                || !(screenNdcBounds[1] <= screenNdcBounds[3])) {
+            outBounds[0] = 0;
+            outBounds[1] = 0;
+            outBounds[2] = safeColumns - 1;
+            outBounds[3] = safeRows - 1;
+            return;
+        }
+        double invDivisor = 1.0 / safeDivisor;
+        double minPxX = (Math.max(-1.0, Math.min(1.0, screenNdcBounds[0])) * 0.5 + 0.5) * screenWidth;
+        double minPxY = (Math.max(-1.0, Math.min(1.0, screenNdcBounds[1])) * 0.5 + 0.5) * screenHeight;
+        double maxPxX = (Math.max(-1.0, Math.min(1.0, screenNdcBounds[2])) * 0.5 + 0.5) * screenWidth;
+        double maxPxY = (Math.max(-1.0, Math.min(1.0, screenNdcBounds[3])) * 0.5 + 0.5) * screenHeight;
+        int colMin = (int) Math.floor(minPxX * invDivisor - 0.5);
+        int rowMin = (int) Math.floor(minPxY * invDivisor - 0.5);
+        int colMax = (int) Math.ceil(maxPxX * invDivisor - 0.5);
+        int rowMax = (int) Math.ceil(maxPxY * invDivisor - 0.5);
+        outBounds[0] = Math.max(0, Math.min(safeColumns - 1, colMin));
+        outBounds[1] = Math.max(0, Math.min(safeRows - 1, rowMin));
+        outBounds[2] = Math.max(outBounds[0], Math.min(safeColumns - 1, colMax));
+        outBounds[3] = Math.max(outBounds[1], Math.min(safeRows - 1, rowMax));
+    }
+
+    public static double froxelStepRatio(int sliceCount, double rangeDistance) {
+        if (sliceCount <= 0 || !(rangeDistance > FogFroxelGrid.NEAR)) {
+            return 1.0;
+        }
+        return Math.pow(rangeDistance / FogFroxelGrid.NEAR, 1.0 / sliceCount);
+    }
+
+    public static double froxelColumnSnowLimit(double directionX, double directionY, double directionZ,
+            double snowChebyshevReach, double stepRatio) {
+        if (!(snowChebyshevReach > 0.0) || !Double.isFinite(snowChebyshevReach)) {
+            return NO_CROSSING;
+        }
+        double maxComponent = Math.max(Math.abs(directionX), Math.max(Math.abs(directionY), Math.abs(directionZ)));
+        double euclideanBound = snowChebyshevReach * SQRT_THREE;
+        double directionalBound = maxComponent > 0.0
+                ? (snowChebyshevReach / maxComponent) * FROXEL_SNOW_DIRECTION_MARGIN : euclideanBound;
+        double safeRatio = stepRatio > 1.0 && Double.isFinite(stepRatio) ? stepRatio : 1.0;
+        return Math.min(euclideanBound, directionalBound) * safeRatio;
+    }
+
+    public static int activeFroxelSliceCount(double snowChebyshevReach, int sliceCount, double rangeDistance) {
+        if (sliceCount <= 1 || !(rangeDistance > FogFroxelGrid.NEAR) || !(snowChebyshevReach > 0.0)
+                || !Double.isFinite(snowChebyshevReach)) {
+            return Math.max(1, sliceCount);
+        }
+        double stepRatio = froxelStepRatio(sliceCount, rangeDistance);
+        double requiredBoundary = snowChebyshevReach * SQRT_THREE * stepRatio * ACTIVE_SLICE_SAFETY;
+        if (requiredBoundary >= rangeDistance) {
+            return sliceCount;
+        }
+        for (int slice = 1; slice < sliceCount; slice++) {
+            if (FogFroxelGrid.boundaryDistance(slice, sliceCount, rangeDistance) >= requiredBoundary) {
+                return slice;
+            }
+        }
+        return sliceCount;
     }
 
     private static void setFullScreenNdcBounds(float[] screenNdcBounds) {
@@ -1199,7 +1270,7 @@ public final class LampFogMarch {
                         && midZ >= 0.5 && midZ <= sizeZ - 0.5;
                 boolean singleCoarse = coarseScratch[0] == coarseScratch[3] && coarseScratch[1] == coarseScratch[4]
                         && coarseScratch[2] == coarseScratch[5];
-                if (!inBand && !splitsSlice && insideWindow && singleCoarse && exit == nextSlab) {
+                if (!inBand && insideWindow && singleCoarse && (splitsSlice || exit == nextSlab)) {
                     double coarseSize = LampLightCascade.COARSE_SIZE;
                     double blockBaseX = Math.floor((slotOriginX + midX) / coarseSize) * coarseSize;
                     double blockBaseY = Math.floor((slotOriginY + midY) / coarseSize) * coarseSize;
@@ -1230,12 +1301,17 @@ public final class LampFogMarch {
                         safeExit = Math.min(safeExit, middle + (safeLowZ - midZ) / rateZ);
                     }
                     double jumpLimit = Math.min(safeExit, Math.min(end, spanEnd));
-                    if (jumpLimit > nextSlab) {
+                    if (jumpLimit >= nextSlab) {
                         double extraSlabs = Math.floor((jumpLimit - nextSlab) / slabStep);
-                        if (extraSlabs > 0.0) {
-                            exit = Math.min(nextSlab + extraSlabs * slabStep, end);
-                            nextSlab = exit;
+                        double skipExit = Math.min(nextSlab + extraSlabs * slabStep, end);
+                        if (skipExit > exit) {
+                            exit = skipExit;
+                            nextSlab = skipExit;
+                            splitsSlice = false;
                         }
+                    } else if (splitsSlice && jumpLimit >= spanEnd && spanEnd > exit) {
+                        exit = spanEnd;
+                        splitsSlice = false;
                     }
                 }
             } else {

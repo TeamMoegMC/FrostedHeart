@@ -137,6 +137,7 @@ public final class LampFogPass {
     private static final float[] litHighs = new float[3 * CASCADES];
     private static final float[] litScreenNdcBounds = new float[4];
     private static final int[] litTexelBounds = new int[4];
+    private static final int[] litFroxelBounds = new int[4];
     private static final int[] coarseMasks = new int[CASCADES * LampLightField.COARSE_WORDS_PER_CASCADE];
     private static final FloatBuffer matrixBuffer = BufferUtils.createFloatBuffer(16);
     private static final FloatBuffer liftBuffer = BufferUtils.createFloatBuffer(3 * LEVELS);
@@ -212,6 +213,7 @@ public final class LampFogPass {
     private static boolean froxelComputeChecked;
     private static boolean froxelComputeSupported;
     private static long froxelsFrameNumber = -1L;
+    private static int activeFroxelSlices;
 
     /**
      * Which build makes the lamp froxels: the compute build where the driver offers it and the OpenGL 4.1 draws
@@ -288,6 +290,26 @@ public final class LampFogPass {
      */
     static int activeFroxelTexture() {
         return froxelsFrameNumber == SkyFrame.frameNumber() ? frameFroxels.texture : 0;
+    }
+
+    static int litFroxelMinX() {
+        return litFroxelBounds[0];
+    }
+
+    static int litFroxelMinY() {
+        return litFroxelBounds[1];
+    }
+
+    static int litFroxelMaxX() {
+        return litFroxelBounds[2];
+    }
+
+    static int litFroxelMaxY() {
+        return litFroxelBounds[3];
+    }
+
+    static int activeFroxelSlices() {
+        return froxelsFrameNumber == SkyFrame.frameNumber() ? activeFroxelSlices : 0;
     }
 
     /**
@@ -375,14 +397,15 @@ public final class LampFogPass {
      * @param snowColorFromLightmap whether the fog color of the frame came from the lightmap
      * @param translucentDepthTexture the depth texture of the translucent target, or 0 when no translucent chunks drew
      * @param opaqueDepthTiles the 16 by 16 tiles of the frame's farthest opaque depth, or 0 when none were made
-     * @param wantsSnowFroxels whether snowfall draws this frame, which reads the lamp froxels
+     * @param snowChebyshevReach conservative Chebyshev reach in blocks of active snowflakes from the fog eye, or 0
+     *        when no snowflakes draw this frame
      * @return whether the target holds the frame's lamp light, which the composites then read
      */
     static boolean draw(RenderTarget mainTarget, Matrix4f viewProjection, Matrix4f inverseViewProjection, double eyeX,
             double eyeY, double eyeZ, double eyeExtinction, double heightScale, int columnCount, int rowCount,
             int sliceCount, double rangeDistance, int froxelDivisor, boolean snowColorFromLightmap,
             int translucentDepthTexture, int opaqueDepthTiles, int opaqueDepthTileWidth, int opaqueDepthTileHeight,
-            boolean wantsSnowFroxels) {
+            double snowChebyshevReach) {
         if (failed || !snowColorFromLightmap || !liftsRead) {
             return false;
         }
@@ -459,10 +482,10 @@ public final class LampFogPass {
                 SkyGlPass.drawFullScreenQuad();
             }
             frameDivisor = divisor;
-            if (wantsSnowFroxels && froxelMode != FroxelMode.OFF && !froxelsFailed) {
+            if (snowChebyshevReach > 0.0 && froxelMode != FroxelMode.OFF && !froxelsFailed) {
                 buildFrameFroxels(mainTarget, inverseViewProjection, eyeX, eyeY, eyeZ, eyeExtinction, heightScale,
                         columnCount, rowCount, sliceCount, rangeDistance, froxelDivisor, opaqueDepthTiles,
-                        opaqueDepthTileWidth, opaqueDepthTileHeight, field, fade);
+                        opaqueDepthTileWidth, opaqueDepthTileHeight, field, fade, snowChebyshevReach);
             }
             return true;
         } catch (RuntimeException exception) {
@@ -706,7 +729,7 @@ public final class LampFogPass {
     private static void buildFrameFroxels(RenderTarget mainTarget, Matrix4f inverseViewProjection, double eyeX,
             double eyeY, double eyeZ, double eyeExtinction, double heightScale, int columnCount, int rowCount,
             int sliceCount, double rangeDistance, int froxelDivisor, int opaqueDepthTiles, int opaqueDepthTileWidth,
-            int opaqueDepthTileHeight, LampLightField field, float fade) {
+            int opaqueDepthTileHeight, LampLightField field, float fade, double snowChebyshevReach) {
         if (columnCount < 1 || rowCount < 1 || sliceCount < 1 || sliceCount > FogFroxelGrid.MAXIMUM_SLICES
                 || !(rangeDistance > FogFroxelGrid.NEAR)) {
             return;
@@ -714,6 +737,14 @@ public final class LampFogPass {
         froxelsTimer.begin();
         try {
             frameFroxels.prepareTexture(columnCount, rowCount, sliceCount);
+            LampFogMarch.litFroxelBounds(litScreenNdcBounds, mainTarget.width, mainTarget.height, froxelDivisor,
+                    columnCount, rowCount, litFroxelBounds);
+            int writeMinX = Math.max(0, litFroxelBounds[0] - LampFogMarch.FROXEL_WRITE_BORDER_COLUMNS);
+            int writeMinY = Math.max(0, litFroxelBounds[1] - LampFogMarch.FROXEL_WRITE_BORDER_COLUMNS);
+            int writeMaxX = Math.min(columnCount - 1, litFroxelBounds[2] + LampFogMarch.FROXEL_WRITE_BORDER_COLUMNS);
+            int writeMaxY = Math.min(rowCount - 1, litFroxelBounds[3] + LampFogMarch.FROXEL_WRITE_BORDER_COLUMNS);
+            int activeSlices = LampFogMarch.activeFroxelSliceCount(snowChebyshevReach, sliceCount, rangeDistance);
+            float stepRatio = (float) LampFogMarch.froxelStepRatio(sliceCount, rangeDistance);
             RenderSystem.activeTexture(GL13.GL_TEXTURE0 + DEPTH_TILES_UNIT);
             RenderSystem.bindTexture(opaqueDepthTiles);
             boolean computed = false;
@@ -723,9 +754,11 @@ public final class LampFogPass {
                     computeUniforms.setView(inverseViewProjection, mainTarget.width, mainTarget.height,
                             froxelDivisor, opaqueDepthTiles, opaqueDepthTileWidth, opaqueDepthTileHeight);
                     computeUniforms.setGrid(columnCount, rowCount, sliceCount, rangeDistance, eyeExtinction,
-                            heightScale, false);
+                            heightScale, false, stepRatio, (float) snowChebyshevReach, activeSlices, writeMinX,
+                            writeMinY, writeMaxX, writeMaxY, litFroxelBounds[0], litFroxelBounds[1],
+                            litFroxelBounds[2], litFroxelBounds[3]);
                     computeUniforms.lamps.bind(field, eyeX, eyeY, eyeZ, fade);
-                    dispatchFroxels(frameFroxels, columnCount, rowCount);
+                    dispatchFroxels(frameFroxels, writeMaxX - writeMinX + 1, writeMaxY - writeMinY + 1);
                     computed = true;
                 } catch (RuntimeException exception) {
                     disableFroxelCompute(exception);
@@ -737,13 +770,18 @@ public final class LampFogPass {
                 fallbackUniforms.setView(inverseViewProjection, mainTarget.width, mainTarget.height, froxelDivisor,
                         opaqueDepthTiles, opaqueDepthTileWidth, opaqueDepthTileHeight);
                 fallbackUniforms.setGrid(columnCount, rowCount, sliceCount, rangeDistance, eyeExtinction,
-                        heightScale, false);
+                        heightScale, false, stepRatio, (float) snowChebyshevReach, activeSlices, writeMinX, writeMinY,
+                        writeMaxX, writeMaxY, litFroxelBounds[0], litFroxelBounds[1], litFroxelBounds[2],
+                        litFroxelBounds[3]);
                 fallbackUniforms.lamps.bind(field, eyeX, eyeY, eyeZ, fade);
-                drawFroxels(frameFroxels, columnCount, rowCount, sliceCount);
+                drawFroxels(frameFroxels, columnCount, rowCount, activeSlices, writeMinX, writeMinY, writeMaxX,
+                        writeMaxY);
             }
+            activeFroxelSlices = activeSlices;
             froxelsFrameNumber = SkyFrame.frameNumber();
         } catch (RuntimeException exception) {
             froxelsFailed = true;
+            activeFroxelSlices = 0;
             frameFroxels.delete();
             LOGGER.warn("The lamp froxels stopped after an error, so the snow shows no lamp light of the fog for the "
                     + "rest of the session.", exception);
@@ -756,7 +794,7 @@ public final class LampFogPass {
      * Marches every column in one dispatch of the compute program in use and writes the froxels through image unit 0,
      * whose binding is set back after it.
      */
-    private static void dispatchFroxels(FroxelTargets targets, int columnCount, int rowCount) {
+    private static void dispatchFroxels(FroxelTargets targets, int writeWidth, int writeHeight) {
         int previousName = getIndexedInteger(GL42.GL_IMAGE_BINDING_NAME, FROXEL_IMAGE_UNIT);
         int previousLevel = getIndexedInteger(GL42.GL_IMAGE_BINDING_LEVEL, FROXEL_IMAGE_UNIT);
         int previousLayered = getIndexedInteger(GL42.GL_IMAGE_BINDING_LAYERED, FROXEL_IMAGE_UNIT);
@@ -766,8 +804,8 @@ public final class LampFogPass {
         try {
             GL42.glBindImageTexture(FROXEL_IMAGE_UNIT, targets.texture, 0, true, 0, GL15.GL_WRITE_ONLY,
                     GL30.GL_R11F_G11F_B10F);
-            GL43.glDispatchCompute((columnCount + GROUP_SIZE - 1) / GROUP_SIZE,
-                    (rowCount + GROUP_SIZE - 1) / GROUP_SIZE, 1);
+            GL43.glDispatchCompute((writeWidth + GROUP_SIZE - 1) / GROUP_SIZE,
+                    (writeHeight + GROUP_SIZE - 1) / GROUP_SIZE, 1);
             GL42.glMemoryBarrier(GL42.GL_TEXTURE_FETCH_BARRIER_BIT | GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
         } finally {
             if (previousName == 0) {
@@ -784,15 +822,35 @@ public final class LampFogPass {
      * on from the light and the depth that the draw before it left. The viewport is left at the grid's size, and unit
      * 2's 2D binding is set back after it.
      */
-    private static void drawFroxels(FroxelTargets targets, int columnCount, int rowCount, int sliceCount) {
+    private static void drawFroxels(FroxelTargets targets, int columnCount, int rowCount, int activeSlices,
+            int writeMinX, int writeMinY, int writeMaxX, int writeMaxY) {
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + CARRY_UNIT);
         int previousCarry = getInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int writeWidth = writeMaxX - writeMinX + 1;
+        int writeHeight = writeMaxY - writeMinY + 1;
+        boolean useScissor = writeMinX > 0 || writeMinY > 0 || writeWidth < columnCount || writeHeight < rowCount;
+        boolean previousScissor = false;
+        int savedScissorX = 0;
+        int savedScissorY = 0;
+        int savedScissorWidth = 0;
+        int savedScissorHeight = 0;
+        if (useScissor) {
+            previousScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+            scissorBoxBuffer.clear();
+            GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissorBoxBuffer);
+            savedScissorX = scissorBoxBuffer.get(0);
+            savedScissorY = scissorBoxBuffer.get(1);
+            savedScissorWidth = scissorBoxBuffer.get(2);
+            savedScissorHeight = scissorBoxBuffer.get(3);
+            GL11.glEnable(GL11.GL_SCISSOR_TEST);
+            GL11.glScissor(writeMinX, writeMinY, writeWidth, writeHeight);
+        }
         try {
             RenderSystem.viewport(0, 0, columnCount, rowCount);
-            int passes = fallbackPassCount(sliceCount);
+            int passes = fallbackPassCount(activeSlices);
             for (int pass = 0; pass < passes; pass++) {
                 int firstSlice = FALLBACK_SLICES * pass + 1;
-                int lastSlice = Math.min(sliceCount, firstSlice + FALLBACK_SLICES - 1);
+                int lastSlice = Math.min(activeSlices, firstSlice + FALLBACK_SLICES - 1);
                 GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, targets.framebuffers[pass]);
                 setFallbackDrawBuffers(lastSlice - firstSlice + 1);
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0 + CARRY_UNIT);
@@ -802,6 +860,14 @@ public final class LampFogPass {
                 SkyGlPass.drawFullScreenQuad();
             }
         } finally {
+            if (useScissor) {
+                GL11.glScissor(savedScissorX, savedScissorY, savedScissorWidth, savedScissorHeight);
+                if (previousScissor) {
+                    GL11.glEnable(GL11.GL_SCISSOR_TEST);
+                } else {
+                    GL11.glDisable(GL11.GL_SCISSOR_TEST);
+                }
+            }
             RenderSystem.activeTexture(GL13.GL_TEXTURE0 + CARRY_UNIT);
             RenderSystem.bindTexture(previousCarry);
         }
@@ -1227,7 +1293,7 @@ public final class LampFogPass {
                 useFroxelFallbackProgram();
                 fallbackUniforms.setSelfTest(sliceCount, rangeDistance);
                 fallbackUniforms.lamps.bind(field, eye.x, eye.y, eye.z, fade);
-                drawFroxels(selfTestFroxels, SELF_TEST_RAYS, 1, sliceCount);
+                drawFroxels(selfTestFroxels, SELF_TEST_RAYS, 1, sliceCount, 0, 0, SELF_TEST_RAYS - 1, 0);
             }
             int previousArray = getInteger(GL30.GL_TEXTURE_BINDING_2D_ARRAY);
             try {
@@ -1271,6 +1337,12 @@ public final class LampFogPass {
         private int coarseBitsUniform;
         private int selfTestUniform;
         private int selfTestOffsetsUniform;
+        private int froxelStepRatioUniform;
+        private int snowChebyshevReachUniform;
+        private int activeSliceCountUniform;
+        private int froxelWriteOriginUniform;
+        private int froxelWriteLimitUniform;
+        private int litFroxelBoundsUniform;
         private int firstSliceUniform;
         private int lastSliceUniform;
 
@@ -1299,6 +1371,12 @@ public final class LampFogPass {
             coarseBitsUniform = GL20.glGetUniformLocation(programId, "lampCoarseBits");
             selfTestUniform = GL20.glGetUniformLocation(programId, "selfTest");
             selfTestOffsetsUniform = GL20.glGetUniformLocation(programId, "selfTestOffsets");
+            froxelStepRatioUniform = GL20.glGetUniformLocation(programId, "froxelStepRatio");
+            snowChebyshevReachUniform = GL20.glGetUniformLocation(programId, "snowChebyshevReach");
+            activeSliceCountUniform = GL20.glGetUniformLocation(programId, "activeSliceCount");
+            froxelWriteOriginUniform = GL20.glGetUniformLocation(programId, "froxelWriteOrigin");
+            froxelWriteLimitUniform = GL20.glGetUniformLocation(programId, "froxelWriteLimit");
+            litFroxelBoundsUniform = GL20.glGetUniformLocation(programId, "litFroxelBounds");
             firstSliceUniform = GL20.glGetUniformLocation(programId, "firstSlice");
             lastSliceUniform = GL20.glGetUniformLocation(programId, "lastSlice");
         }
@@ -1322,7 +1400,9 @@ public final class LampFogPass {
          * the program in use.
          */
         private void setGrid(int columnCount, int rowCount, int sliceCount, double rangeDistance, double eyeExtinction,
-                double heightScale, boolean selfTest) {
+                double heightScale, boolean selfTest, float froxelStepRatio, float snowChebyshevReach,
+                int activeSliceCount, int writeMinX, int writeMinY, int writeMaxX, int writeMaxY, int litMinX,
+                int litMinY, int litMaxX, int litMaxY) {
             GL20.glUniform1i(columnCountUniform, columnCount);
             GL20.glUniform1i(rowCountUniform, rowCount);
             GL20.glUniform1i(sliceCountUniform, sliceCount);
@@ -1330,6 +1410,12 @@ public final class LampFogPass {
             GL20.glUniform1f(eyeExtinctionUniform, (float) eyeExtinction);
             GL20.glUniform1f(heightScaleUniform, (float) heightScale);
             GL20.glUniform1i(selfTestUniform, selfTest ? 1 : 0);
+            GL20.glUniform1f(froxelStepRatioUniform, froxelStepRatio);
+            GL20.glUniform1f(snowChebyshevReachUniform, snowChebyshevReach);
+            GL20.glUniform1i(activeSliceCountUniform, activeSliceCount);
+            GL20.glUniform2i(froxelWriteOriginUniform, writeMinX, writeMinY);
+            GL20.glUniform2i(froxelWriteLimitUniform, writeMaxX, writeMaxY);
+            GL20.glUniform4i(litFroxelBoundsUniform, litMinX, litMinY, litMaxX, litMaxY);
             uploadMarchUniforms(liftUniform, litLowUniform, litHighUniform, coarseBitsUniform);
         }
 
@@ -1337,9 +1423,11 @@ public final class LampFogPass {
          * Sets the self test's 64 by 1 grid, its analytic fog and its rays on the program in use.
          */
         private void setSelfTest(int sliceCount, double rangeDistance) {
+            float stepRatio = (float) LampFogMarch.froxelStepRatio(sliceCount, rangeDistance);
             GL20.glUniform1i(hasOpaqueDepthTilesUniform, 0);
             GL20.glUniform3fv(selfTestOffsetsUniform, selfTestOffsetBuffer);
-            setGrid(SELF_TEST_RAYS, 1, sliceCount, rangeDistance, SELF_TEST_EXTINCTION, SELF_TEST_HEIGHT_SCALE, true);
+            setGrid(SELF_TEST_RAYS, 1, sliceCount, rangeDistance, SELF_TEST_EXTINCTION, SELF_TEST_HEIGHT_SCALE, true,
+                    stepRatio, 0.0F, sliceCount, 0, 0, SELF_TEST_RAYS - 1, 0, 0, 0, SELF_TEST_RAYS - 1, 0);
         }
     }
 

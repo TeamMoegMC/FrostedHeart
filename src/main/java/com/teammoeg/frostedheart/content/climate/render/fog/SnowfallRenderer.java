@@ -256,6 +256,8 @@ public final class SnowfallRenderer {
     private static final SnowFarField.ShellLod[] farShellLods = {
             new SnowFarField.ShellLod(), new SnowFarField.ShellLod(), new SnowFarField.ShellLod()
     };
+    private static final SnowFlakes.FrameSizing frameSizing = new SnowFlakes.FrameSizing();
+    private static final SnowFlakes.FrameSizing froxelReachSizing = new SnowFlakes.FrameSizing();
     private static final boolean[] farShellActive = new boolean[SnowFarField.SHELL_COUNT];
     private static final int[] farShellGridHalf = new int[SnowFarField.SHELL_COUNT];
     private static final int[] farShellVerticalGridHalf = new int[SnowFarField.SHELL_COUNT];
@@ -487,6 +489,25 @@ public final class SnowfallRenderer {
         return !failed && SkySetting.SNOW_ENABLED.isOn() && WeatherFogRenderer.isDrawnThisFrame();
     }
 
+    static double activeFroxelSnowReach(@Nullable ClientLevel level, double extinction, double blowingExtinction,
+            double blowingHeightScale, double froxelRange, boolean eyeSheltered) {
+        if (failed || !SkySetting.SNOW_ENABLED.isOn() || level == null) {
+            return 0.0;
+        }
+        double baseBoxSide = 2.0 * SkySetting.SNOW_NEAR_RADIUS.get();
+        boolean levelOrRadiusChanged = level != filledLevel || baseBoxSide != lastBaseBoxSide;
+        WeatherLaw law = ClimateWeather.law();
+        double baseFlakeSize = SkySetting.SNOW_FLAKE_SIZE.get();
+        double flakeSize = baseFlakeSize * law.flakeSizeShare();
+        double flakeShare = SkySetting.SNOW_FLAKE_SHARE.get();
+        FarHeights farHeights = ClientSnowField.farHeights();
+        boolean hasFarHeights = farHeights != null && farHeights.isPlaced();
+        return SnowFlakes.froxelSnowReach(activeBoxTier, levelOrRadiusChanged, SkySetting.SNOW_ADAPTIVE_BOX.isOn(),
+                baseBoxSide, extinction, flakeShare, baseFlakeSize, flakeSize, SkySetting.WEATHER_BLOWING_GRAINS.isOn(),
+                blowingExtinction, blowingHeightScale, hasFarHeights, SkySetting.SNOW_FAR_FIELD.isOn(), froxelRange,
+                eyeSheltered, SkySetting.SNOW_FLUTTER.get(), SkySetting.SNOW_CAVITY_SWIRL.get(), froxelReachSizing);
+    }
+
     static void warmupMotionProgram() {
         if (useNearCompute()) {
             try {
@@ -704,8 +725,8 @@ public final class SnowfallRenderer {
             int translucentDepthTexture, boolean runUpdate, SkyDrawTimer activeDrawTimer,
             SkyDrawTimer activeFarDrawTimer) {
         double baseBoxSide = 2.0 * SkySetting.SNOW_NEAR_RADIUS.get();
-        if (baseBoxSide != lastBaseBoxSide) {
-            activeBoxTier = 0;
+        boolean radiusChanged = baseBoxSide != lastBaseBoxSide;
+        if (radiusChanged) {
             lastBaseBoxSide = baseBoxSide;
         }
         WeatherLaw law = ClimateWeather.law();
@@ -713,34 +734,24 @@ public final class SnowfallRenderer {
         double flakeSize = baseFlakeSize * law.flakeSizeShare();
         double flakeShare = SkySetting.SNOW_FLAKE_SHARE.get();
         double extinction = WeatherFogRenderer.eyeExtinction();
-        if (SkySetting.SNOW_ADAPTIVE_BOX.isOn()) {
-            if (runUpdate) {
-                activeBoxTier = SnowFlakes.chooseBoxTier(activeBoxTier, extinction, flakeShare, flakeSize, baseBoxSide);
-            }
-        } else {
-            activeBoxTier = 0;
-        }
-        double boxSide = SnowFlakes.boxSideForTier(baseBoxSide, activeBoxTier);
-        lastBoxSide = boxSide;
-        lastAskedCount = SnowFlakes.askedCount(extinction, flakeShare, flakeSize, boxSide);
-        double drawnCount = SnowFlakes.drawnCount(extinction, flakeShare, flakeSize, boxSide);
-        int fallingInstances = (int) Math.ceil(drawnCount);
         FarHeights farHeights = ClientSnowField.farHeights();
-        double blowingExtinction = SkySetting.WEATHER_BLOWING_GRAINS.isOn()
-                ? WeatherFogRenderer.blowingExtinction() : 0.0;
+        double blowingExtinction = WeatherFogRenderer.blowingExtinction();
         double blowingHeightScale = WeatherFogRenderer.blowingHeightScale();
-        double blowingGrainSize = SnowFlakes.blowingGrainSize(baseFlakeSize);
-        boolean blowingGrainsActive = blowingExtinction > 0.0 && farHeights != null && farHeights.isPlaced();
-        double blowingAskedCount = blowingGrainsActive
-                ? SnowFlakes.blowingGrainAskedCount(blowingExtinction, blowingHeightScale, flakeShare,
-                        blowingGrainSize, boxSide)
-                : 0.0;
-        double blowingDrawnCount = blowingGrainsActive
-                ? SnowFlakes.blowingGrainDrawnCount(drawnCount, blowingExtinction, blowingHeightScale, flakeShare,
-                        blowingGrainSize, boxSide)
-                : 0.0;
-        int blowingGrainStart = SnowFlakes.blowingGrainStartIndex(drawnCount, blowingDrawnCount);
-        int blowingInstances = SnowFlakes.CAPACITY - blowingGrainStart;
+        SnowFlakes.computeFrameSizing(activeBoxTier, radiusChanged, SkySetting.SNOW_ADAPTIVE_BOX.isOn(), runUpdate,
+                baseBoxSide, extinction, flakeShare, baseFlakeSize, flakeSize, SkySetting.WEATHER_BLOWING_GRAINS.isOn(),
+                blowingExtinction, blowingHeightScale, farHeights != null && farHeights.isPlaced(), frameSizing);
+        activeBoxTier = frameSizing.boxTier;
+        double boxSide = frameSizing.boxSide;
+        lastBoxSide = boxSide;
+        lastAskedCount = frameSizing.askedCount;
+        double drawnCount = frameSizing.drawnCount;
+        int fallingInstances = frameSizing.fallingInstances;
+        double blowingGrainSize = frameSizing.blowingGrainSize;
+        boolean blowingGrainsActive = frameSizing.blowingGrainsActive;
+        double blowingAskedCount = frameSizing.blowingAskedCount;
+        double blowingDrawnCount = frameSizing.blowingDrawnCount;
+        int blowingGrainStart = frameSizing.blowingGrainStart;
+        int blowingInstances = frameSizing.blowingInstances;
         if (fallingInstances + blowingInstances <= 0 || !prepareState()) {
             return;
         }
@@ -1149,7 +1160,8 @@ public final class SnowfallRenderer {
                         cavityActive, useDepthTiles, hasTranslucent);
                 lookProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
                 bindLampFroxels(LOOK_LAMP_FROXELS_UNIT, lookProgram.hasLampFroxelsUniform,
-                        lookProgram.lampLiftMaxUniform);
+                        lookProgram.lampLiftMaxUniform, lookProgram.lampFroxelBoundsUniform,
+                        lookProgram.lampFroxelActiveSlicesUniform);
                 SkyGlPass.drawFullScreenQuad();
             } finally {
                 lookTimer.end();
@@ -1228,7 +1240,8 @@ public final class SnowfallRenderer {
                     leeActive, cavityActive, useDepthTiles, hasTranslucent);
             nearComputeLookProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
             bindLampFroxels(LOOK_LAMP_FROXELS_UNIT, nearComputeLookProgram.hasLampFroxelsUniform,
-                    nearComputeLookProgram.lampLiftMaxUniform);
+                    nearComputeLookProgram.lampLiftMaxUniform, nearComputeLookProgram.lampFroxelBoundsUniform,
+                    nearComputeLookProgram.lampFroxelActiveSlicesUniform);
             GL43.glDispatchCompute(SnowFlakes.COMPUTE_DISPATCH_GROUPS, 1, 1);
             GL42.glMemoryBarrier(GL43.GL_SHADER_STORAGE_BARRIER_BIT | GL42.GL_COMMAND_BARRIER_BIT
                     | GL42.GL_BUFFER_UPDATE_BARRIER_BIT);
@@ -1803,7 +1816,8 @@ public final class SnowfallRenderer {
                 flakeWindSpeed, useDepthTiles, hasTranslucent);
         farComputeGenerateProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
         bindLampFroxels(FAR_LAMP_FROXELS_UNIT, farComputeGenerateProgram.hasLampFroxelsUniform,
-                farComputeGenerateProgram.lampLiftMaxUniform);
+                farComputeGenerateProgram.lampLiftMaxUniform, farComputeGenerateProgram.lampFroxelBoundsUniform,
+                farComputeGenerateProgram.lampFroxelActiveSlicesUniform);
         GL15.glBindBuffer(GL43.GL_DISPATCH_INDIRECT_BUFFER, farControlBuffer);
         GL43.glDispatchComputeIndirect(SnowFarField.COMPUTE_DISPATCH_INDIRECT_OFFSET);
         GL42.glMemoryBarrier(GL43.GL_SHADER_STORAGE_BARRIER_BIT | GL42.GL_COMMAND_BARRIER_BIT
@@ -1887,7 +1901,8 @@ public final class SnowfallRenderer {
                 flakeWindSpeed, useDepthTiles, hasTranslucent);
         farGenerateProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
         bindLampFroxels(FAR_LAMP_FROXELS_UNIT, farGenerateProgram.hasLampFroxelsUniform,
-                farGenerateProgram.lampLiftMaxUniform);
+                farGenerateProgram.lampLiftMaxUniform, farGenerateProgram.lampFroxelBoundsUniform,
+                farGenerateProgram.lampFroxelActiveSlicesUniform);
         GL30.glBindVertexArray(farCellVertexArray);
         GL40.glDrawTransformFeedback(GL11.GL_POINTS, farCellTransformFeedback);
 
@@ -2086,12 +2101,21 @@ public final class SnowfallRenderer {
      * Binds the lamp froxels of this frame on a unit for the program in use and tells the program whether the frame
      * built them, with the brightest lamp color that bounds the light they add.
      */
-    private static void bindLampFroxels(int unit, int hasLampFroxelsUniform, int lampLiftMaxUniform) {
+    private static void bindLampFroxels(int unit, int hasLampFroxelsUniform, int lampLiftMaxUniform,
+            int lampFroxelBoundsUniform, int lampFroxelActiveSlicesUniform) {
         int froxels = LampFogPass.activeFroxelTexture();
         bindArrayTexture(unit, froxels);
         GL20.glUniform1i(hasLampFroxelsUniform, froxels != 0 ? 1 : 0);
         GL20.glUniform3f(lampLiftMaxUniform, LampFogPass.shownMaxLift(0), LampFogPass.shownMaxLift(1),
                 LampFogPass.shownMaxLift(2));
+        if (froxels != 0) {
+            GL20.glUniform4i(lampFroxelBoundsUniform, LampFogPass.litFroxelMinX(), LampFogPass.litFroxelMinY(),
+                    LampFogPass.litFroxelMaxX(), LampFogPass.litFroxelMaxY());
+            GL20.glUniform1i(lampFroxelActiveSlicesUniform, LampFogPass.activeFroxelSlices());
+        } else {
+            GL20.glUniform4i(lampFroxelBoundsUniform, 0, 0, -1, -1);
+            GL20.glUniform1i(lampFroxelActiveSlicesUniform, 0);
+        }
     }
 
     /**
@@ -2902,6 +2926,8 @@ public final class SnowfallRenderer {
         private Shader fragment;
         private int hasLampFroxelsUniform;
         private int lampLiftMaxUniform;
+        private int lampFroxelBoundsUniform;
+        private int lampFroxelActiveSlicesUniform;
         private int boxSideUniform;
         private int boxFadeWidthUniform;
         private int flutterRadiusUniform;
@@ -2989,6 +3015,8 @@ public final class SnowfallRenderer {
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "lampFroxels"), LOOK_LAMP_FROXELS_UNIT);
                 hasLampFroxelsUniform = GL20.glGetUniformLocation(programId, "hasLampFroxels");
                 lampLiftMaxUniform = GL20.glGetUniformLocation(programId, "lampLiftMax");
+                lampFroxelBoundsUniform = GL20.glGetUniformLocation(programId, "lampFroxelBounds");
+                lampFroxelActiveSlicesUniform = GL20.glGetUniformLocation(programId, "lampFroxelActiveSlices");
                 GL20.glUniform3i(GL20.glGetUniformLocation(programId, "shareLayout"), FogShareVolume.SIDE,
                         FogShareVolume.ORIGIN, FogShareVolume.TILES_ACROSS);
                 crystalWeightsBuffer.clear();
@@ -3497,6 +3525,8 @@ public final class SnowfallRenderer {
         private Shader fragment;
         private int hasLampFroxelsUniform;
         private int lampLiftMaxUniform;
+        private int lampFroxelBoundsUniform;
+        private int lampFroxelActiveSlicesUniform;
         private int shellCellSizesUniform;
         private int shellBaseCellIdsUniform;
         private int shellGridOriginOffsetsUniform;
@@ -3603,6 +3633,8 @@ public final class SnowfallRenderer {
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "lampFroxels"), FAR_LAMP_FROXELS_UNIT);
                 hasLampFroxelsUniform = GL20.glGetUniformLocation(programId, "hasLampFroxels");
                 lampLiftMaxUniform = GL20.glGetUniformLocation(programId, "lampLiftMax");
+                lampFroxelBoundsUniform = GL20.glGetUniformLocation(programId, "lampFroxelBounds");
+                lampFroxelActiveSlicesUniform = GL20.glGetUniformLocation(programId, "lampFroxelActiveSlices");
                 shellCellSizesUniform = GL20.glGetUniformLocation(programId, "shellCellSizes");
 
                 crystalWeightsBuffer.clear();
@@ -4085,6 +4117,8 @@ public final class SnowfallRenderer {
         private FHShaders.ComputeShader computeShader;
         private int hasLampFroxelsUniform;
         private int lampLiftMaxUniform;
+        private int lampFroxelBoundsUniform;
+        private int lampFroxelActiveSlicesUniform;
         private int shellCellSizesUniform;
         private int shellBaseCellIdsUniform;
         private int shellGridOriginOffsetsUniform;
@@ -4173,6 +4207,8 @@ public final class SnowfallRenderer {
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "lampFroxels"), FAR_LAMP_FROXELS_UNIT);
                 hasLampFroxelsUniform = GL20.glGetUniformLocation(programId, "hasLampFroxels");
                 lampLiftMaxUniform = GL20.glGetUniformLocation(programId, "lampLiftMax");
+                lampFroxelBoundsUniform = GL20.glGetUniformLocation(programId, "lampFroxelBounds");
+                lampFroxelActiveSlicesUniform = GL20.glGetUniformLocation(programId, "lampFroxelActiveSlices");
                 shellCellSizesUniform = GL20.glGetUniformLocation(programId, "shellCellSizes");
 
                 crystalWeightsBuffer.clear();
@@ -4685,6 +4721,8 @@ public final class SnowfallRenderer {
         private FHShaders.ComputeShader computeShader;
         private int hasLampFroxelsUniform;
         private int lampLiftMaxUniform;
+        private int lampFroxelBoundsUniform;
+        private int lampFroxelActiveSlicesUniform;
         private int boxSideUniform;
         private int boxFadeWidthUniform;
         private int flutterRadiusUniform;
@@ -4758,6 +4796,8 @@ public final class SnowfallRenderer {
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "lampFroxels"), LOOK_LAMP_FROXELS_UNIT);
                 hasLampFroxelsUniform = GL20.glGetUniformLocation(programId, "hasLampFroxels");
                 lampLiftMaxUniform = GL20.glGetUniformLocation(programId, "lampLiftMax");
+                lampFroxelBoundsUniform = GL20.glGetUniformLocation(programId, "lampFroxelBounds");
+                lampFroxelActiveSlicesUniform = GL20.glGetUniformLocation(programId, "lampFroxelActiveSlices");
                 GL20.glUniform3i(GL20.glGetUniformLocation(programId, "shareLayout"), FogShareVolume.SIDE,
                         FogShareVolume.ORIGIN, FogShareVolume.TILES_ACROSS);
                 crystalWeightsBuffer.clear();

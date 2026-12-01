@@ -1475,6 +1475,89 @@ public final class SnowFlakes {
         return quantizedTurn * (2.0 * Math.PI / COMPUTE_TURN_STEPS);
     }
 
+    public static final class FrameSizing {
+        public int boxTier;
+        public double boxSide;
+        public double askedCount;
+        public double drawnCount;
+        public int fallingInstances;
+        public double blowingGrainSize;
+        public boolean blowingGrainsActive;
+        public double blowingAskedCount;
+        public double blowingDrawnCount;
+        public int blowingGrainStart;
+        public int blowingInstances;
+    }
+
+    public static void computeFrameSizing(int currentTier, boolean radiusChanged, boolean adaptiveBox,
+            boolean updateTier, double baseBoxSide, double extinction, double flakeShare, double baseFlakeSize,
+            double flakeSize, boolean blowingGrainsEnabled, double blowingExtinction, double blowingHeightScale,
+            boolean hasFarHeights, FrameSizing out) {
+        int tier = radiusChanged ? 0 : currentTier;
+        if (adaptiveBox) {
+            if (updateTier) {
+                tier = chooseBoxTier(tier, extinction, flakeShare, flakeSize, baseBoxSide);
+            }
+        } else {
+            tier = 0;
+        }
+        double boxSide = boxSideForTier(baseBoxSide, tier);
+        double askedCount = askedCount(extinction, flakeShare, flakeSize, boxSide);
+        double drawnCount = drawnCount(extinction, flakeShare, flakeSize, boxSide);
+        int fallingInstances = (int) Math.ceil(drawnCount);
+        double blowingGrainSize = blowingGrainSize(baseFlakeSize);
+        boolean blowingGrainsActive = blowingGrainsEnabled && blowingExtinction > 0.0 && hasFarHeights;
+        double blowingAskedCount = blowingGrainsActive
+                ? blowingGrainAskedCount(blowingExtinction, blowingHeightScale, flakeShare, blowingGrainSize, boxSide)
+                : 0.0;
+        double blowingDrawnCount = blowingGrainsActive
+                ? blowingGrainDrawnCount(drawnCount, blowingExtinction, blowingHeightScale, flakeShare,
+                        blowingGrainSize, boxSide)
+                : 0.0;
+        int blowingGrainStart = blowingGrainStartIndex(drawnCount, blowingDrawnCount);
+        int blowingInstances = CAPACITY - blowingGrainStart;
+        out.boxTier = tier;
+        out.boxSide = boxSide;
+        out.askedCount = askedCount;
+        out.drawnCount = drawnCount;
+        out.fallingInstances = fallingInstances;
+        out.blowingGrainSize = blowingGrainSize;
+        out.blowingGrainsActive = blowingGrainsActive;
+        out.blowingAskedCount = blowingAskedCount;
+        out.blowingDrawnCount = blowingDrawnCount;
+        out.blowingGrainStart = blowingGrainStart;
+        out.blowingInstances = blowingInstances;
+    }
+
+    public static double froxelSnowReach(int currentTier, boolean levelOrRadiusChanged, boolean adaptiveBox,
+            double baseBoxSide, double extinction, double flakeShare, double baseFlakeSize, double flakeSize,
+            boolean blowingGrainsEnabled, double blowingExtinction, double blowingHeightScale, boolean hasFarHeights,
+            boolean farFieldEnabled, double froxelRange, boolean eyeSheltered, double flutterRadius,
+            double cavitySwirl, FrameSizing scratch) {
+        int baseTier = levelOrRadiusChanged ? 0 : currentTier;
+        computeFrameSizing(baseTier, false, adaptiveBox, true, baseBoxSide, extinction, flakeShare, baseFlakeSize,
+                flakeSize, blowingGrainsEnabled, blowingExtinction, blowingHeightScale, hasFarHeights, scratch);
+        int conservativeTier = adaptiveBox ? Math.min(baseTier, scratch.boxTier) : 0;
+        if (conservativeTier != scratch.boxTier) {
+            computeFrameSizing(conservativeTier, false, adaptiveBox, false, baseBoxSide, extinction, flakeShare,
+                    baseFlakeSize, flakeSize, blowingGrainsEnabled, blowingExtinction, blowingHeightScale,
+                    hasFarHeights, scratch);
+        }
+        if (scratch.fallingInstances + scratch.blowingInstances <= 0 || !(scratch.boxSide > 0.0)) {
+            return 0.0;
+        }
+        double flutterMargin = (Math.max(0.0, flutterRadius) + Math.max(0.0, cavitySwirl))
+                * LARGEST_FLUTTER_RADIUS_SHARE;
+        double reach = 0.5 * scratch.boxSide + flutterMargin;
+        if (farFieldEnabled && scratch.drawnCount > 0.0) {
+            double farRange = SnowFarField.maxRange(scratch.boxSide, froxelRange, extinction, eyeSheltered);
+            if (farRange > reach) {
+                reach = farRange;
+            }
+        }
+        return reach;
+    }
+
     private static float vectorLength(float x, float y, float z) {
         return (float) Math.sqrt((double) x * x + (double) y * y + (double) z * z);
     }
