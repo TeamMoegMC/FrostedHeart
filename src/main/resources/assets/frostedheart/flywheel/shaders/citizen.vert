@@ -17,7 +17,9 @@ const float CITIZEN_SLEEP_ORIGIN = -1.18;
 const float CITIZEN_SLEEP_SURFACE_Y = 0.58;
 
 float citizenElapsed(float start) {
-    return mod(uTime - start + CITIZEN_TIME_PERIOD, CITIZEN_TIME_PERIOD);
+    float elapsed = uTime - start;
+    if (elapsed < -CITIZEN_TIME_PERIOD * 0.5) elapsed += CITIZEN_TIME_PERIOD;
+    return max(0.0, elapsed);
 }
 
 void citizenRotateX(inout vec3 pos, inout vec3 normal, vec3 pivot, float angle) {
@@ -31,13 +33,13 @@ void citizenRotateX(inout vec3 pos, inout vec3 normal, vec3 pivot, float angle) 
 
 void vertex(inout Vertex v, Citizen citizen) {
     float snapshotElapsed = citizenElapsed(citizen.timing.x);
-    float duration = max(citizen.timing.y, 1.0);
-    float blend = clamp(snapshotElapsed / duration, 0.0, 1.0);
+    float duration = citizen.timing.y;
+    float blend = clamp(snapshotElapsed / max(duration, 1.0), 0.0, 1.0);
     vec3 base = mix(citizen.pos0, citizen.pos1, blend);
     float extrapolation = clamp(snapshotElapsed - duration, 0.0, 30.0);
     base.xz += citizen.velocity * extrapolation;
     float snapshotDistance = length(citizen.pos1.xz - citizen.pos0.xz);
-    float snapshotSpeed = snapshotDistance / duration;
+    float snapshotSpeed = snapshotDistance / max(duration, 1.0);
     float extrapolationSpeed = length(citizen.velocity);
     float walkSpeed = extrapolation > 0.0 ? extrapolationSpeed : snapshotSpeed;
     float walkPhase = citizen.flags.z * CITIZEN_PI2 / 256.0

@@ -84,6 +84,7 @@ public final class ThermalDimensionEngine implements AutoCloseable, MaterialStat
     private final ThermalSourceLedger sources;
     private final WorkerPhysicalSourceBindings sourceBindings;
     private final TopologyUpdatePlanner topologyPlan;
+    private final long emptyTopologyPreparationBytes;
     private final PendingGeometryBoundaries pendingGeometryBoundaries;
     private final TiledThermalField fixedField;
     private final SpatialHeatBuffer fixedHeat;
@@ -200,6 +201,7 @@ public final class ThermalDimensionEngine implements AutoCloseable, MaterialStat
                 compiler,
                 parameters,
                 limits);
+        emptyTopologyPreparationBytes = topologyPlan.preparationRetainedBytes();
         pendingGeometryBoundaries = new PendingGeometryBoundaries(topologyPlan, pages);
         try {
             backingMeter = new AirBackingMeter(airBudget);
@@ -608,8 +610,7 @@ public final class ThermalDimensionEngine implements AutoCloseable, MaterialStat
                 candidate -> candidate == input, this::fixedGrowthOnly);
         topologyInputs.complete(completed);
         long section = input.page().sectionKey(); retireInputSlot(section); refreshChunkInputHold(chunkForSection(section));
-        sourceBindings.rebindDirty(sources, id -> sourceBindings.geometryCurrent(id,
-                key -> sourceGeometryTick(key) == Long.MAX_VALUE));
+        rebindAfterFixedCut(input.batch().targetTick());
         sourceIngress.dependenciesChanged(); fixedInputs.geometryChanged();
     }
 
@@ -760,6 +761,12 @@ public final class ThermalDimensionEngine implements AutoCloseable, MaterialStat
         return fixedStorageWait < 0 || fixedStorageWait != airBudget.capacityRevision();
     }
 
+    /** Bind against this committed geometry before delivering heat in the interval to a later cut. */
+    private void rebindAfterFixedCut(long tick) {
+        java.util.function.LongPredicate current = section -> sourceGeometryTick(section) > tick;
+        sourceBindings.rebindDirty(sources, id -> sourceBindings.geometryCurrent(id, current));
+    }
+
     private long sourceGeometryTick(long section) {
         return topologyInputs.firstTick(section, input -> !fixedGrowthOnly(input));
     }
@@ -787,8 +794,7 @@ public final class ThermalDimensionEngine implements AutoCloseable, MaterialStat
         sourceBindings.mixingCommitted(revision, selected.mixing());
         topologyInputs.complete(inputs);
         retireInputSlot(section); refreshChunkInputHold(chunkForSection(section));
-        sourceBindings.rebindDirty(sources, id -> sourceBindings.geometryCurrent(id,
-                key -> sourceGeometryTick(key) == Long.MAX_VALUE));
+        rebindAfterFixedCut(tick);
         sourceIngress.dependenciesChanged(); fixedInputs.geometryChanged();
         var observer = com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalDiagnostics.observer;
         if (observer != null) observer.mixingUpdated(tick == input.targetTick() ? input
@@ -917,7 +923,9 @@ public final class ThermalDimensionEngine implements AutoCloseable, MaterialStat
             boundary = topologyPlan.continuationBoundary(seeds, true);
             input = TopologyInbox.combine(inputs, first.batch().sequence(), applicationTick);
             for (var selected : inputs) mixing.addAll(selected.mixing());
-            credit = airBudget.reserveCompletion(32768L + topologyPlan.preparationScratchBytes(input));
+            // Only new private directories and the incoming payload belong to this reservation.
+            credit = airBudget.reserveCompletion(32768L + emptyTopologyPreparationBytes
+                    + TopologyUpdatePlanner.initialPreparationGrowthBytes(input));
             planner = topologyPlan.forFixedInput(boundary.sections()); planner.beginCut();
             for (var ack : input.phaseAcks()) phases.applyAck(ack.request(), ack.outcome());
             for (var intent : input.phaseIntents()) {
@@ -1020,8 +1028,7 @@ public final class ThermalDimensionEngine implements AutoCloseable, MaterialStat
             for (var selected : inputs) {
                 long section = selected.page().sectionKey(); retireInputSlot(section); refreshChunkInputHold(chunkForSection(section));
             }
-            sourceBindings.rebindDirty(sources, id -> sourceBindings.geometryCurrent(id,
-                    section -> sourceGeometryTick(section) == Long.MAX_VALUE));
+            rebindAfterFixedCut(publicationTick);
             sourceIngress.dependenciesChanged();
             fixedInputs.geometryChanged();
             for (var write : prepared.pageWrites) if (!write.retirement)
@@ -1835,30 +1842,31 @@ public final class ThermalDimensionEngine implements AutoCloseable, MaterialStat
 
     }
 
+    /** Reconciles the service subtotal and installed union in one traversal of their shared worker state. */
     private void reserveAirBacking() {
-        // Capture services first: main may offer more source metadata while the
-        // complete union is scanned, and that later growth must remain payable.
-        long services = fixedServiceBackingBytes();
-        reserveAirBacking(airBackingBytes());
-        {
-            fixedServiceBackingBytes = services;
-            fixedUnreconciledBackingBytes = 0;
-            fixedBackingTick = fixedField.acceptedTick();
-            backingNeedsReclaim = false;
-        }
-    }
-
-    /** One retained union for the fixed field's original worker services and installed geometry. */
-    private long airBackingBytes() {
-        backingInventoryRuns++;
         var meter = backingMeter;
+        long serviceDirectories;
         try {
-            sourceIngress.recordBacking(meter); queries.recordAirLayoutBacking(meter);
-            sourceBindings.recordMixingBacking(meter);
-            arena.recordBacking(meter); solver.recordBacking(meter); sources.recordBacking(meter); pages.recordBacking(meter);
-            sourceBindings.recordBacking(meter); phases.recordBacking(meter);
-            return Math.max(1L, meter.bytes());
+            // These private directories are disjoint from the worker payload graph.
+            recordFixedScheduleBacking(meter);
+            sourceIngress.recordTransportBacking(meter);
+            serviceDirectories = meter.bytes();
         } finally { meter.clear(); }
+        backingInventoryRuns++;
+        try {
+            recordWorkerServiceBacking(meter);
+            long services = Math.addExact(serviceDirectories, meter.bytes());
+            queries.recordAirLayoutBacking(meter);
+            arena.recordGeometryBacking(meter);
+            pages.recordInstalledBacking(meter);
+            // Include offers that arrived after the service subtotal was sampled.
+            sourceIngress.recordTransportBacking(meter);
+            reserveAirBacking(Math.max(1L, meter.bytes()));
+            fixedServiceBackingBytes = services;
+        } finally { meter.clear(); }
+        fixedUnreconciledBackingBytes = 0;
+        fixedBackingTick = fixedField.acceptedTick();
+        backingNeedsReclaim = false;
     }
 
     /** New installed payload keeps the task's prepaid credit until a retained-union reconciliation. */
@@ -1889,17 +1897,22 @@ public final class ThermalDimensionEngine implements AutoCloseable, MaterialStat
         return fixedCapacityWait == revision || fixedGeometry != null && fixedGeometry.capacityWait == revision;
     }
 
-    private long fixedServiceBackingBytes() {
-        var meter = backingMeter;
-        try { recordFixedServiceBacking(meter); return meter.bytes(); }
-        finally { meter.clear(); }
+    /** Service backing participating in a geometry handoff's identity union. */
+    private void recordFixedServiceBacking(AirBackingMeter meter) {
+        recordWorkerServiceBacking(meter);
+        sourceIngress.recordTransportBacking(meter);
+        recordFixedScheduleBacking(meter);
     }
 
-    /** Mutable service capacities; unchanged Page geometry and route payloads are not traversed here. */
-    private void recordFixedServiceBacking(AirBackingMeter meter) {
+    /** Worker-owned backing shared by both inventories, including precomputed fragment bytes. */
+    private void recordWorkerServiceBacking(AirBackingMeter meter) {
         arena.recordStorageBacking(meter); solver.recordBacking(meter); sources.recordBacking(meter);
         pages.recordDirectoryBacking(meter); sourceBindings.recordBacking(meter);
-        sourceIngress.recordBacking(meter); phases.recordBacking(meter);
+        sourceIngress.recordWorkerBacking(meter); phases.recordBacking(meter);
+    }
+
+    /** Private scheduling directories and their shared boundary sets. */
+    private void recordFixedScheduleBacking(AirBackingMeter meter) {
         meter.container(fixedPhysicalCuts, fixedPhysicalCuts.size(), 16);
         meter.container(fixedNextPhysicalCuts, fixedNextPhysicalCuts.size(), 16);
         pendingGeometryBoundaries.recordBacking(meter);

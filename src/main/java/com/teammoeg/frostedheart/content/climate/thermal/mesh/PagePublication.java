@@ -114,8 +114,32 @@ public final class PagePublication {
     public void recordBacking(AirBackingMeter meter) {
         if (!meter.objectOnce(this, 48)) return;
         meter.array(bricks);
-        for (var brick : bricks) if (meter.objectOnce(brick, 64) && brick.blockLayout() != null)
-            brick.blockLayout().recordBacking(meter);
+        for (var brick : bricks) recordBrickBacking(meter, brick);
+    }
+
+    /** Charge retained versions together. Equal ends delimit the part of the previous page that needs a visit. */
+    public void recordBackingWithPrevious(AirBackingMeter meter, PagePublication previous) {
+        recordBacking(meter);
+        if (previous == null || previous == this) return;
+        Brick[] prior = previous.bricks;
+        if (prior == bricks) {
+            meter.objectOnce(previous, 48);
+            return;
+        }
+        int first = 0, end = bricks.length;
+        if (prior[0] != bricks[0] && prior[end - 1] != bricks[end - 1]) {
+            previous.recordBacking(meter);
+            return;
+        }
+        if (!meter.objectOnce(previous, 48)) return;
+        meter.array(prior);
+        while (first < end && prior[first] == bricks[first]) first++;
+        while (end > first && prior[end - 1] == bricks[end - 1]) end--;
+        for (int index = first; index < end; index++) recordBrickBacking(meter, prior[index]);
+    }
+
+    private static void recordBrickBacking(AirBackingMeter meter, Brick brick) {
+        if (meter.objectOnce(brick, 64) && brick.blockLayout() != null) brick.blockLayout().recordBacking(meter);
     }
 
     public Brick brick(int index) {

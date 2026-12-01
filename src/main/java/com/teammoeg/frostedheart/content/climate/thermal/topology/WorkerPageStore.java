@@ -167,9 +167,7 @@ public final class WorkerPageStore implements AutoCloseable, AirGeometryView {
                         long bit = 1L << brick;
                         double threshold = (state.hot & bit) == 0 ? ThermalRetentionPolicy.ENTER_C : ThermalRetentionPolicy.EXIT_C;
                         boolean hot = fixedField != null && fixedField.activeBrick(page.handle.sectionKey(), brick, threshold);
-                        for (int slot = topology.span.firstSlot(); slot < topology.span.endSlotExclusive(); slot++) {
-                            if (arena.hasMaterialTransition(slot)) phaseDirty.accept(slot);
-                        }
+                        for (int slot : topology.phaseSlots) phaseDirty.accept(slot);
                         if (hot) state.nextHot |= bit;
                         state.remainingBricks &= state.remainingBricks - 1;
                     }
@@ -629,6 +627,11 @@ public final class WorkerPageStore implements AutoCloseable, AirGeometryView {
 
     public void recordBacking(com.teammoeg.frostedheart.content.climate.thermal.mesh.AirBackingMeter meter) {
         recordDirectoryBacking(meter);
+        recordInstalledBacking(meter);
+    }
+
+    /** Installed Page and route payloads share the inventory of published geometry. */
+    public void recordInstalledBacking(com.teammoeg.frostedheart.content.climate.thermal.mesh.AirBackingMeter meter) {
         for (var page : activeBySection.values()) page.recordBacking(meter);
         if (airRoutes != null) airRoutes.recordComponentBacking(meter);
     }

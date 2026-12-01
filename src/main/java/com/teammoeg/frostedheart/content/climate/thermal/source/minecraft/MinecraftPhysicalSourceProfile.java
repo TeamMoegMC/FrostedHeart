@@ -28,7 +28,8 @@ import java.util.Set;
 /** Frozen physical defaults used by the Minecraft thermal runtime. */
 public final class MinecraftPhysicalSourceProfile {
     private static final double SHARE_TOLERANCE = 1.0e-12D;
-    private static final double CAMPFIRE_BODY_SHARE_OF_THERMAL_POWER = 0.25D;
+    /** Shares the existing heat budget; calibrated with the campfire's effective mean-temperature law. */
+    private static final double CAMPFIRE_BODY_SHARE_OF_THERMAL_POWER = 0.375D;
 
     private final int profileId;
     private final double ratedPowerW;
@@ -125,6 +126,35 @@ public final class MinecraftPhysicalSourceProfile {
                     },
                     0.5D, 0.5D, 0.5D, 1.0D);
 
+    /** Cast-iron stove: heat the air above and the iron body, without direct radiation. */
+    public static final MinecraftPhysicalSourceProfile STOVE =
+            new MinecraftPhysicalSourceProfile(6, 10_000.0D, new Port[]{
+                    Port.airFace(0, 0.9D, 0, 1, 0, BlockFace.NEGATIVE_Y),
+                    Port.sourceMaterial(1, 0.1D)
+            }, 0.5D, 0.875D, 0.5D, 1.0D);
+
+    /** Cassette stove: all paid power reaches the upward air outlet; no direct radiation port. */
+    public static final MinecraftPhysicalSourceProfile CASSETTE_STOVE =
+            new MinecraftPhysicalSourceProfile(7, 2_000.0D, new Port[]{
+                    Port.airFace(0, 1.0D, 0, 1, 0, BlockFace.NEGATIVE_Y)
+            }, 0.5D, 0.875D, 0.5D, 1.0D);
+
+    /** Identifies profiles whose active interval is renewed by a stove's paid server tick. */
+    public static boolean isPaidStoveProfile(int profileId) {
+        return profileId == STOVE.profileId() || profileId == CASSETTE_STOVE.profileId();
+    }
+
+    /** Vanilla furnace output while its fuel is burning. */
+    public static final MinecraftPhysicalSourceProfile FURNACE = selfHeating(8, 1_500.0D);
+
+    /** Self-heating output shared by the three Steam Powered boiler burner tiers. */
+    public static final MinecraftPhysicalSourceProfile STEAM_BURNER = selfHeating(9, 3_000.0D);
+
+    private static MinecraftPhysicalSourceProfile selfHeating(int profileId, double ratedPowerW) {
+        return new MinecraftPhysicalSourceProfile(profileId, ratedPowerW,
+                new Port[]{Port.sourceMaterial(0, 1.0D)}, 0.5D, 0.5D, 0.5D, 1.0D);
+    }
+
     public static MinecraftPhysicalSourceProfile byId(int profileId) {
         return switch (profileId) {
             case 1 -> CAMPFIRE;
@@ -132,6 +162,10 @@ public final class MinecraftPhysicalSourceProfile {
             case 3 -> FOUNTAIN;
             case 4 -> RADIATOR;
             case 5 -> GENERATOR_T2;
+            case 6 -> STOVE;
+            case 7 -> CASSETTE_STOVE;
+            case 8 -> FURNACE;
+            case 9 -> STEAM_BURNER;
             default -> throw new IllegalArgumentException(
                     "unknown Minecraft physical source profile: " + profileId);
         };

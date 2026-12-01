@@ -20,10 +20,9 @@
 package com.teammoeg.frostedheart.content.climate.block.radiator;
 
 import blusunrize.immersiveengineering.api.multiblocks.blocks.util.StoredCapability;
-
 import com.simibubi.create.content.equipment.goggles.IHaveGoggleInformation;
 import com.teammoeg.frostedheart.content.climate.block.generator.HeatingState;
-import com.teammoeg.frostedheart.content.climate.render.TemperatureGoogleRenderer;
+import com.teammoeg.frostedheart.content.climate.render.goggle.TemperatureGoggleRenderer;
 import com.teammoeg.frostedheart.content.steamenergy.ClientHeatNetworkData;
 import com.teammoeg.frostedheart.content.steamenergy.HeatEndpoint;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetwork;
@@ -87,8 +86,8 @@ public class RadiatorState extends HeatingState implements HeatNetworkProvider, 
     public boolean addToGoggleTooltip(List<Component> tooltip, boolean isPlayerSneaking) {
         Lang.tooltip("heat_stats").forGoggles(tooltip);
 
-        if (TemperatureGoogleRenderer.hasHeatNetworkData()) {
-            ClientHeatNetworkData data = TemperatureGoogleRenderer.getHeatNetworkData();
+        if (TemperatureGoggleRenderer.hasHeatNetworkData()) {
+            ClientHeatNetworkData data = TemperatureGoggleRenderer.getHeatNetworkData();
 
             Lang.translate("tooltip", "pressure.network")
                     .style(GRAY)

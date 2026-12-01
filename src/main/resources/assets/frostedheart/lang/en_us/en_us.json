@@ -1248,6 +1248,8 @@
   "gui.frostedheart.board.stat.workers.empty": "%s empty",
   "gui.frostedheart.board.stat.workers.full": "full",
   "gui.frostedheart.board.workers.slot": "Empty",
+  "gui.frostedheart.board.workers.previous_page": "Previous page",
+  "gui.frostedheart.board.workers.next_page": "Next page",
   "gui.frostedheart.board.workers.empty_slot": "An idle resident will fill it",
   "gui.frostedheart.board.person.reason.unfit": "Not fit to work",
   "gui.frostedheart.board.person.reason.workplace_stopped": "Their workplace has stopped",
@@ -2039,5 +2041,7 @@
   "gui.frostedheart.temperature_sensor.output": "Redstone output: %s",
   "gui.frostedheart.temperature_sensor.inversion_on": "Invert: On",
   "gui.frostedheart.temperature_sensor.inversion_off": "Invert: Off",
-  "gui.frostedheart.temperature_sensor.target_label": "Target"
+  "gui.frostedheart.temperature_sensor.target_label": "Target",
+  "tips.frostedheart.town.event.tower_overdrive_warning": "Generator stress has reached dangerous levels!",
+  "tips.frostedheart.town.event.tower_overdrive_critical": "Generator stress has reached critical levels!"
 }

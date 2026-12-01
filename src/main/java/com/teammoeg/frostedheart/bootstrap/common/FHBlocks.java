@@ -47,6 +47,8 @@ import com.teammoeg.frostedheart.content.climate.block.ThinIceBlock;
 import com.teammoeg.frostedheart.content.climate.block.IcicleBlock;
 import com.teammoeg.frostedheart.content.climate.block.EaveIcicleBlock;
 import com.teammoeg.frostedheart.content.climate.block.wardrobe.WardrobeBlock;
+import com.teammoeg.frostedheart.content.climate.block.stove.CassetteStoveBlock;
+import com.teammoeg.frostedheart.content.climate.block.stove.IronRoomStoveBlock;
 import com.teammoeg.frostedheart.content.climate.player.thermalitem.ThermalReservoirBlock;
 import com.teammoeg.frostedheart.content.climate.player.thermalitem.WarmStoneItem;
 import com.teammoeg.frostedheart.content.climate.player.thermalitem.WearableThermalProfile;
@@ -2325,6 +2327,26 @@ public class FHBlocks {
             .item()
             .model(FHBlockStateGen.existingItemModel())
             .build()
+            .register();
+
+    public static final BlockEntry<CassetteStoveBlock> CASSETTE_STOVE = REGISTRATE
+            .block("cassette_stove", CassetteStoveBlock::new)
+            .properties(p -> p.mapColor(MapColor.METAL).sound(SoundType.METAL)
+                    .strength(2.0F, 6.0F).requiresCorrectToolForDrops().noOcclusion())
+            .blockstate(FHBlockStateGen.existed())
+            .tag(BlockTags.MINEABLE_WITH_PICKAXE, FHTags.Blocks.METAL_MACHINES.tag)
+            .item().model(FHBlockStateGen.existingItemModel()).build()
+            .lang("Cassette Stove")
+            .register();
+
+    public static final BlockEntry<IronRoomStoveBlock> IRON_ROOM_STOVE = REGISTRATE
+            .block("iron_room_stove", IronRoomStoveBlock::new)
+            .properties(p -> p.mapColor(MapColor.METAL).sound(SoundType.METAL)
+                    .strength(3.0F, 10.0F).requiresCorrectToolForDrops().noOcclusion())
+            .blockstate(FHBlockStateGen.existed())
+            .tag(BlockTags.MINEABLE_WITH_PICKAXE, FHTags.Blocks.METAL_MACHINES.tag)
+            .item().model(FHBlockStateGen.existingItemModel()).build()
+            .lang("Cast-Iron Room Stove")
             .register();
 
     // CHARGER

@@ -141,9 +141,7 @@ public final class QueryPublication implements AutoCloseable {
    public synchronized void recordAirLayoutBacking(AirBackingMeter meter) {
         if (fixedField == null) return;
         for (var section : fixedSections.values()) {
-            section.geometry.recordBacking(meter);
-            var previous = section.handle.previousPublication();
-            if (previous != null) previous.recordBacking(meter);
+            section.geometry.recordBackingWithPrevious(meter, section.handle.previousPublication());
         }
 }
 

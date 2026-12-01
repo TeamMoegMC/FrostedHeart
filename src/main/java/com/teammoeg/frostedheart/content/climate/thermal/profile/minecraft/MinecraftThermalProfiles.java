@@ -28,6 +28,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ResolvedThermalSignature;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ThermalSignatureTable;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft.MinecraftRadiationOcclusion;
+import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.BlockStatePhysicalSource;
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.MinecraftPhysicalSourceProfile;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
@@ -41,7 +42,6 @@ import net.minecraftforge.common.Tags;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,10 +73,12 @@ public final class MinecraftThermalProfiles {
                         config.dormantTemperatureHalfLifeSeconds.get(),
                         MinecraftPhysicalSourceProfile.campfire(
                                 config.campfirePowerW.get(), config.campfireRadiationShare.get()));
-        List<Block> blocks = new ArrayList<>(ForgeRegistries.BLOCKS.getValues());
-        blocks.sort(
-                Comparator.comparing(
-                        block -> String.valueOf(ForgeRegistries.BLOCKS.getKey(block))));
+        // Profile IDs follow the full registry-name string order. Build each sort key once.
+        List<Block> blocks = ForgeRegistries.BLOCKS.getValues().stream()
+                .map(block -> Map.entry(String.valueOf(ForgeRegistries.BLOCKS.getKey(block)), block))
+                .sorted(Map.Entry.comparingByKey())
+                .map(Map.Entry::getValue)
+                .toList();
         Map<BodyKey, Integer> bodyIds = new LinkedHashMap<>();
         List<MaterialBoundaryRegistry.Profile> profiles = new ArrayList<>();
         List<StateTransitionData.Edge> heatingData = new ArrayList<>(),
@@ -151,7 +153,8 @@ public final class MinecraftThermalProfiles {
                 if (staticRadiationEnabled && !isCampfire(state)) {
                     if (state.getFluidState().is(FluidTags.LAVA)) {
                         radiationProfileId = lavaRadiationProfile;
-                    } else if (FHTags.Blocks.STATIC_FIRE_RADIATORS.matches(state)) {
+                    } else if (FHTags.Blocks.STATIC_FIRE_RADIATORS.matches(state)
+                            && BlockStatePhysicalSource.forMachineState(state) == null) {
                         radiationProfileId = fireRadiationProfile;
                     }
                 }
@@ -335,10 +338,11 @@ public final class MinecraftThermalProfiles {
         INSULATING_FABRIC(0.12D, 120.0D),
         CROP(2.5D, 120.0D),
         WOOD(0.45D, 450.0D),
-        CAMPFIRE(3.0D, 150.0D),
+        // Effective mean body temperature: bodyCapacity multiplies this reference amount by six (390 J/K).
+        CAMPFIRE(1.5D, 65.0D),
         EARTH(1.0D, 1_100.0D),
         MASONRY(1.4D, 900.0D),
-        GLASS(0.8D, 250.0D),
+        GLASS(0.7D, 250.0D),
         METAL(6.0D, 700.0D),
         GENERIC_SOLID(1.0D, 650.0D);
 

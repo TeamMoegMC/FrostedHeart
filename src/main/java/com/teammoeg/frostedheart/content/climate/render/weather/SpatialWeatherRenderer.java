@@ -51,7 +51,7 @@ import java.util.function.Supplier;
 /** V1 bounded wall, precipitation and ground-impact renderer. */
 public final class SpatialWeatherRenderer {
     private static final ResourceLocation SNOW_TEXTURE =
-            new ResourceLocation("minecraft", "textures/environment/snow.png");
+            FHMain.rl("textures/particle/snow_0.png");
     private static final ResourceLocation WHITE_CURTAIN_TEXTURE =
             new ResourceLocation(FHMain.MODID, "textures/environment/white_curtain.png");
     private static final int MAX_SNOW_COLUMNS = WeatherQualityProfile.FANCY.precipitationColumns();
@@ -130,7 +130,7 @@ public final class SpatialWeatherRenderer {
             }
             if (frame.ownsPrecipitation() && !SnowfallRenderer.ownsPrecipitation(level)) {
                 RenderSystem.setShaderTexture(0, SNOW_TEXTURE);
-                renderSnow(frame, brightness);
+                renderSnow(frame, brightness, (level.getGameTime() + frame.partialTick()) / 20.0);
             }
         } finally {
             RenderSystem.depthMask(true);
@@ -290,14 +290,13 @@ public final class SpatialWeatherRenderer {
                 .uv2(LightTexture.FULL_BRIGHT).endVertex();
     }
 
-    private void renderSnow(ClientWeatherFrame frame, float brightness) {
+    private void renderSnow(ClientWeatherFrame frame, float brightness, double time) {
         WeatherQualityProfile profile = frame.profile();
         int side = profile == WeatherQualityProfile.FAST ? 16 : 32;
         int spacing = profile == WeatherQualityProfile.FAST ? 2 : 1;
         int baseCellX = snowGridCellStart(frame.cameraX(), spacing, side);
         int baseCellZ = snowGridCellStart(frame.cameraZ(), spacing, side);
         prepareSnowLattice(baseCellX, baseCellZ, side, spacing);
-        double time = ClientWeatherState.INSTANCE.frameClimateSeconds(frame.partialTick());
         double radius = side * spacing * 0.5;
         double radiusSquared = radius * radius;
         Tesselator tesselator = Tesselator.getInstance();
@@ -321,19 +320,34 @@ public final class SpatialWeatherRenderer {
             if (columnSample.snowIntensity <= 0.02F) {
                 continue;
             }
-            double inverse = 1.0 / Math.max(1.0, Math.sqrt(dx * dx + dz * dz));
+            // Stagger short flights per world cell. Both ends fade before the centre wraps upwind.
+            double cycle = time * (0.55 + ((hash >>> 16) & 7) * 0.035) + (hash & 0xffff) / 65536.0;
+            double flight = cycle - Math.floor(cycle);
+            double drift = (flight - 0.5) * 10.0 * columnSample.windIntensity;
+            worldX += columnSample.windX * drift;
+            worldZSample += columnSample.windZ * drift;
+            float flightFade = (float)Math.min(1.0, 8.0 * Math.min(flight, 1.0 - flight));
+            // The stationary anchor fade already reaches zero on the changing lattice borders.
+            dx = worldX - frame.cameraX();
+            dz = worldZSample - frame.cameraZ();
+            double horizontalDistance2 = dx * dx + dz * dz;
+            double altitude = ((hash >>> 32) & 0xffff) / 65536.0 * 15.0;
+            double eyeOffsetY = altitude - 6.0 - flight * 1.7;
+            // Fade a passing snow sprite before perspective magnifies its straight edges across the view.
+            float nearFade = (float) Mth.clamp((horizontalDistance2 + eyeOffsetY * eyeOffsetY - 4.0) / 12.0, 0.0, 1.0);
+            if (nearFade == 0.0F) continue;
+            nearFade *= nearFade * (3.0F - 2.0F * nearFade);
+            double inverse = 1.0 / Math.max(1.0, Math.sqrt(horizontalDistance2));
             double rightX = -dz * inverse;
             double rightZ = dx * inverse;
-            double width = 0.12 + columnSample.whiteoutIntensity * 0.16;
-            double phase = positiveModulo((hash & 0xffff) * 0.001
-                    + time * (0.75 + ((hash >>> 16) & 7) * 0.04), 24.0);
-            double centerY = frame.cameraY() - 8.0 + phase;
-            double halfHeight = 1.5 + columnSample.whiteoutIntensity * 2.0;
-            double windLean = columnSample.windIntensity * (1.0 + halfHeight * 0.35);
-            float alpha = columnSample.snowIntensity * radialFade * 0.72F;
+            double width = 0.09 + columnSample.whiteoutIntensity * 0.06;
+            double centerY = frame.cameraY() + eyeOffsetY;
+            double halfHeight = 0.08 + columnSample.whiteoutIntensity * 0.05;
+            double windLean = columnSample.windIntensity * (0.54 + ((hash >>> 8) & 7) * 0.10);
+            float alpha = columnSample.snowIntensity * radialFade * flightFade * nearFade * 0.88F;
             emitSnowQuad(buffer, frame, worldX, centerY, worldZSample,
                     rightX * width, rightZ * width,
-                    columnSample.windX * windLean, columnSample.windZ * windLean,
+                    -columnSample.windX * windLean, -columnSample.windZ * windLean,
                     halfHeight, alpha, brightness);
             emitted = true;
             snowQuads++;
@@ -347,6 +361,7 @@ public final class SpatialWeatherRenderer {
         }
     }
 
+    /** Frames the three grains in the lower three rows of the shared 8-pixel snow sprite. */
     private static void emitSnowQuad(BufferBuilder buffer, ClientWeatherFrame frame,
                                      double x, double y, double z, double rightX, double rightZ,
                                      double windX, double windZ, double halfHeight,
@@ -358,16 +373,16 @@ public final class SpatialWeatherRenderer {
         double bottom = y - halfHeight - frame.cameraY();
         double top = y + halfHeight - frame.cameraY();
         buffer.vertex(bottomX - rightX, bottom, bottomZ - rightZ)
-                .uv(0.0F, 1.0F).color(brightness, brightness, brightness, alpha)
+                .uv(0.125F, 1.0F).color(brightness, brightness, brightness, alpha)
                 .uv2(LightTexture.FULL_BRIGHT).endVertex();
         buffer.vertex(bottomX + rightX, bottom, bottomZ + rightZ)
-                .uv(1.0F, 1.0F).color(brightness, brightness, brightness, alpha)
+                .uv(0.75F, 1.0F).color(brightness, brightness, brightness, alpha)
                 .uv2(LightTexture.FULL_BRIGHT).endVertex();
         buffer.vertex(topX + rightX, top, topZ + rightZ)
-                .uv(1.0F, 0.0F).color(brightness, brightness, brightness, alpha)
+                .uv(0.75F, 0.625F).color(brightness, brightness, brightness, alpha)
                 .uv2(LightTexture.FULL_BRIGHT).endVertex();
         buffer.vertex(topX - rightX, top, topZ - rightZ)
-                .uv(0.0F, 0.0F).color(brightness, brightness, brightness, alpha)
+                .uv(0.125F, 0.625F).color(brightness, brightness, brightness, alpha)
                 .uv2(LightTexture.FULL_BRIGHT).endVertex();
     }
 
@@ -391,8 +406,10 @@ public final class SpatialWeatherRenderer {
                 continue;
             }
             effectPos.set(x, y, z);
-            level.addParticle(FHParticleTypes.SNOW.get(), x + level.random.nextDouble(), y + 0.05,
-                    z + level.random.nextDouble(), 0.0, 0.0, 0.0);
+            var wind = state.tickCameraSample();
+            double drift = wind.windIntensity * 0.32;
+            level.addParticle(FHParticleTypes.SNOW.get(), x + level.random.nextDouble(), y + 0.12,
+                    z + level.random.nextDouble(), wind.windX * drift, 0.06, wind.windZ * drift);
         }
     }
 

@@ -20,6 +20,7 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.source.minecraft;
 
+import com.teammoeg.frostedheart.content.climate.block.stove.IronRoomStoveBlock;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ThermalSignatureTable;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.AirBackingMeter;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
@@ -49,7 +50,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 
 import java.util.Arrays;
 import java.util.Objects;
@@ -543,16 +543,22 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
         return new SpatialHeatInput.Target(position, face, -1, 0, 0, 0, descriptor.sourceId(), descriptor.generation());
     }
 
-    /** Unbound material input can target the campfire body even after the lit state changes. */
+    /** A material heat port can follow its source block through lit and unlit states. */
     public static boolean isSourceMaterialState(int stateId) {
-        if (stateId < 0) return false;
-        var block = Block.stateById(stateId).getBlock();
-        return block == Blocks.CAMPFIRE || block == Blocks.SOUL_CAMPFIRE;
+        return sourceMaterialProfile(stateId) != 0;
     }
 
-    private int materialPortSlot(long position, int signature) {
+    private static int sourceMaterialProfile(int stateId) {
+        if (stateId < 0) return 0;
+        var state = Block.stateById(stateId);
+        if (state.getBlock() instanceof IronRoomStoveBlock) return MinecraftPhysicalSourceProfile.STOVE.profileId();
+        BlockStatePhysicalSource source = BlockStatePhysicalSource.forState(state);
+        return source == null ? 0 : source.profileId();
+    }
+
+    private int materialPortSlot(int sourceProfile, long position, int signature) {
         if (!signatures.valid(signature)) return WorkerPageStore.PORT_TOPOLOGY_UNAVAILABLE;
-        if (!isSourceMaterialState(signatures.materialStateId(signature))) return -1;
+        if (sourceMaterialProfile(signatures.materialStateId(signature)) != sourceProfile) return -1;
         int slot = pages.materialSlot(position, signatures.materialProfileId(signature));
         return slot >= 0 ? slot : WorkerPageStore.PORT_TOPOLOGY_UNAVAILABLE;
     }
@@ -578,7 +584,7 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
             if (port.kind() == PortKind.RADIATION_LOSS) return SpatialSourceTimeline.PortDestination.loss(true);
             long position = BlockPos.asLong(descriptor.x(), descriptor.y(), descriptor.z());
             int signature = pages.signatureAtWorld(descriptor.x(), descriptor.y(), descriptor.z());
-            int slot = materialPortSlot(position, signature);
+            int slot = materialPortSlot(descriptor.profile(), position, signature);
             if (slot < 0) return SpatialSourceTimeline.PortDestination.loss(slot != WorkerPageStore.PORT_TOPOLOGY_UNAVAILABLE);
             return SpatialSourceTimeline.PortDestination.thermal(new SpatialHeatInput.Target(position, SpatialHeatInput.MATERIAL,
                     slot, arena.lifecycleGeneration(slot), signatures.materialProfileId(signature), arena.materialIncarnation(slot),
@@ -604,7 +610,7 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
         if (port.kind() == PortKind.SOURCE_MATERIAL) {
             long position = BlockPos.asLong(descriptor.x(), descriptor.y(), descriptor.z());
             return ownsTarget.test(position)
-                    && materialPortSlot(position, pages.signatureAtWorld(descriptor.x(), descriptor.y(), descriptor.z())) >= 0;
+                    && materialPortSlot(descriptor.profile(), position, pages.signatureAtWorld(descriptor.x(), descriptor.y(), descriptor.z())) >= 0;
         }
         int slot = pages.resolveAirFaceTarget(descriptor.x() + port.offsetX(), descriptor.y() + port.offsetY(),
                 descriptor.z() + port.offsetZ(), port.targetFace(), signatures, airTarget);
@@ -656,7 +662,7 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
             if (port.kind() == PortKind.SOURCE_MATERIAL) {
                 long position = BlockPos.asLong(source.anchorX, source.anchorY, source.anchorZ);
                 int signature = pages.signatureAtWorld(source.anchorX, source.anchorY, source.anchorZ);
-                int slot = materialPortSlot(position, signature);
+                int slot = materialPortSlot(source.profile.profileId(), position, signature);
                 if (slot >= 0) {
                     source.bindings[index] = SourceBinding.thermalNode(slot, arena.lifecycleGeneration(slot));
                 } else if (slot == WorkerPageStore.PORT_TOPOLOGY_UNAVAILABLE) {

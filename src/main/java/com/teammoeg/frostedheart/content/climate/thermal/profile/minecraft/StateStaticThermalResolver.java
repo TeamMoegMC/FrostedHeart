@@ -20,6 +20,7 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft;
 
+import com.teammoeg.frostedheart.content.climate.block.stove.IronRoomStoveBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -54,6 +55,8 @@ public final class StateStaticThermalResolver {
     /** Full material contact faces, in BlockFace's X/Y/Z paired order. */
     public static int fullContactFaces(BlockState state) {
         if (state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) return 63;
+        // A tall freestanding stove has no full thermal contact faces, despite its full movement box.
+        if (state.getBlock() instanceof IronRoomStoveBlock) return 0;
         if (state.getBlock().hasDynamicShape()) return ventilation(state) == 0 ? 63 : 0;
         try {
             VoxelShape shape = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
@@ -79,7 +82,7 @@ public final class StateStaticThermalResolver {
         if (state.is(com.teammoeg.frostedheart.bootstrap.common.FHMultiblocks.Registration.GENERATOR_T1.block().get())
                 || state.is(com.teammoeg.frostedheart.bootstrap.common.FHMultiblocks.Registration.GENERATOR_T2.block().get()))
             return 0;
-        if (block.hasDynamicShape()) return 75;
+        if (block instanceof IronRoomStoveBlock || block.hasDynamicShape()) return 75;
         try {
             VoxelShape shape = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             if (shape.isEmpty()) return 100;

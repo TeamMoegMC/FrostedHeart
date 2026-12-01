@@ -397,12 +397,12 @@ final class FlywheelCitizenBackend implements CitizenRenderBackend, InstancingEn
 		float animationNow = AnimationTickHolder.getRenderTime();
 		data.snapshotTime = wrapAnimationTime(animationNow
 				+ (float) (((citizen.roadPoseActive ? citizen.roadTime : citizen.snapshotStartSeconds()) - gameNow) * 20.0));
-		double interval = Mth.clamp(citizen.snapshotEndSeconds() - citizen.snapshotStartSeconds(), 0.05, 1.0);
+		double interval = citizen.snapshotDurationSeconds();
 		data.snapshotDuration = citizen.roadPoseActive ? 1 : (float) (interval * 20.0);
 
 		boolean moving = citizen.isMoving();
 		if (moving && !citizen.roadPoseActive) {
-			float speed = CitizenState.SPEED[citizen.state & 0xFF] / (float) CitizenState.FIXED_SCALE;
+			float speed = citizen.extrapolationSpeedPerTick();
 			data.velocityX = CitizenState.DIR_X_16[citizen.dir] / (float) CitizenState.FIXED_SCALE * speed;
 			data.velocityZ = CitizenState.DIR_Z_16[citizen.dir] / (float) CitizenState.FIXED_SCALE * speed;
 		} else {

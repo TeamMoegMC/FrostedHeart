@@ -41,6 +41,10 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.block.state.BlockState;
 
 public class WarehouseBlockEntity extends AbstractTownBuildingBlockEntity<WarehouseBuilding> implements MenuProvider {
+    private static final double REFERENCE_ROOM_HEIGHT = 2.0;
+    /** Capacity per floor cell at the reference height, half of the previous formula's value. */
+    private static final double BASE_CAPACITY_PER_FLOOR_CELL = 990.0 * Math.pow(0.02 * REFERENCE_ROOM_HEIGHT, 0.9);
+    private static final int CAPACITY_PER_STORAGE_RACK = 512;
 
     public WarehouseBlockEntity(BlockPos pos, BlockState state) {
         super(FHBlockEntityTypes.WAREHOUSE.get(),pos,state);
@@ -64,8 +68,13 @@ public class WarehouseBlockEntity extends AbstractTownBuildingBlockEntity<Wareho
         // Racks have full collision, so the scanner treats them as walls and they never enter the
         // occupied cells; count those inside or bordering the room instead.
         int storageRacks = room.countAllBlock(state -> state.getBlock() instanceof WarehouseStorageRackBlock);
-        double capacity = room.area <= 0 ? 0.0
-                : room.area * Math.pow(room.volume * 0.02 / room.area, 0.9) * 1980 + storageRacks * 512;
+        double capacity = 0.0;
+        if (room.area > 0) {
+            double averageHeight = (double) room.volume / room.area;
+            double heightMultiplier = Math.sqrt(averageHeight / REFERENCE_ROOM_HEIGHT);
+            capacity = room.area * BASE_CAPACITY_PER_FLOOR_CELL * heightMultiplier
+                    + storageRacks * CAPACITY_PER_STORAGE_RACK;
+        }
         building.setOccupiedVolume(room.occupiedCells);
         building.setArea(room.area);
         building.setVolume(room.volume);

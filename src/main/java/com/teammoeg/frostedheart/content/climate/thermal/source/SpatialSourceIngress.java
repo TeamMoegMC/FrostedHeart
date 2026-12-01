@@ -460,8 +460,18 @@ public final class SpatialSourceIngress implements AutoCloseable, ThermalSourceL
         }
     }
     public void recordBacking(AirBackingMeter meter) {
+        recordWorkerBacking(meter);
+        recordTransportBacking(meter);
+    }
+
+    /** Worker-owned section and binding metadata. */
+    public void recordWorkerBacking(AirBackingMeter meter) {
         meter.container(boundSections, boundSections.size(), 8);
         airLoads.recordBacking(meter);
+    }
+
+    /** The producer may grow these two private directories during a worker inventory. */
+    public void recordTransportBacking(AirBackingMeter meter) {
         synchronized (transport) { meter.container(sources, sources.size(), 32); meter.container(scheduled, scheduled.size(), 8); }
     }
     @Override public void close() {

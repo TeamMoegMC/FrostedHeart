@@ -37,7 +37,8 @@ sourceSets {
         }
     }
     gameTest {
-        java.srcDirs = ["$rootDir/src/gametest/java"]
+        // Each suite is a Java source root so package-private fixtures keep their package access.
+        java.srcDirs = file('src/gametest/suites').listFiles().findAll { it.isDirectory() }.sort { it.name }
         resources.srcDirs = ["$rootDir/src/gametest/resources"]
         compileClasspath += main.output + main.compileClasspath
         runtimeClasspath += output + main.runtimeClasspath
@@ -58,6 +59,21 @@ sourceSets {
 }
 
 def gameTestRunDirectory = file(providers.gradleProperty('gameTestDirectory').getOrElse('run-gametest'))
+def defaultGameTestNamespaces = 'frostedresearch,frostedheart,frostedresearch_knowledge_login,frostedheart_thin_ice,frostedheart_icicle'
+def consolidatedGameTestNamespaces = [
+        'frostedheart_cultivated_oak',
+        'frostedheart_geometry_preparation',
+        'frostedheart_fixed_mixing',
+        'frostedheart_tiled_thermal',
+        'frostedheart_heat_buffer',
+        'frostedheart_town_connectivity',
+        'frostedheart_section_cache',
+        'frostedheart_infrared_network',
+        'frostedheart_calculated_sky',
+].join(',')
+def selectedGameTestNamespaces = providers.gradleProperty('gameTestNamespaces').getOrElse(
+        providers.gradleProperty('consolidatedGameTests').isPresent() ? consolidatedGameTestNamespaces : defaultGameTestNamespaces)
+
 
 tasks.named('compileGameTestJava') {
     options.encoding = 'UTF-8'
@@ -165,8 +181,7 @@ minecraft {
             }
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${buildDir}/createSrgToMcp/output.srg"
-            property 'forge.enabledGameTestNamespaces',
-                    providers.gradleProperty('gameTestNamespaces').getOrElse('frostedresearch,frostedheart,frostedresearch_knowledge_login,frostedheart_thin_ice,frostedheart_icicle')
+            property 'forge.enabledGameTestNamespaces', selectedGameTestNamespaces
             property 'forge.logging.console.level', 'info'
             arg "-mixin.config=frostedheart.mixins.json"
             arg "-mixin.config=frostedresearch.mixins.json"

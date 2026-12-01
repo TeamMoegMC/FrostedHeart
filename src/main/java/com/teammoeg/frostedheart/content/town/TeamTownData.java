@@ -157,8 +157,8 @@ import java.util.Collections;
 public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentComponent {
     public static final MapCodec<TeamTownData> MAP_CODEC = createMapCodec(BuildingRecordsCodec.DISK, true);
     public static final Codec<TeamTownData> MANAGEMENT_CODEC = createMapCodec(BuildingRecordsCodec.MANAGEMENT, false).codec();
-    /** {@code withRoads}: the save keeps the road view; clients get links with each building and ask for routes apart. */
-    private static MapCodec<TeamTownData> createMapCodec(MapCodec<TownBuildingStore> buildingFields, boolean withRoads) {
+    /** The disk format includes the saved road view and the daily work-count baseline marker. */
+    private static MapCodec<TeamTownData> createMapCodec(MapCodec<TownBuildingStore> buildingFields, boolean persistent) {
         return CodecUtil.mapCodec(t->t
     	.add(CodecUtil.wrap(CodecUtil.defaultSupply(Codec.STRING, () -> "Default Town")
     	    .fieldOf("name").forGetter(o -> o.name)))
@@ -195,10 +195,14 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
         .add(CodecUtil.wrap(AutoSettlementState.CODEC.optionalFieldOf("autoSettlement", AutoSettlementState.pendingLegacy())
             .forGetter(TeamTownData::getAutoSettlement)))
         // Older saves have no road view: their links come back with the first scan, as before.
-        .add(CodecUtil.wrap((withRoads
+        .add(CodecUtil.wrap((persistent
                 ? CodecUtil.defaultSupply(CodecUtil.catchingCodec(TownConnectivity.RESULT_CODEC), () -> TownConnectivity.EMPTY).fieldOf("roads")
                 : MapCodec.unit(TownConnectivity.EMPTY))
             .forGetter(o -> o.connectivity.view())))
+        .add(CodecUtil.wrap((persistent
+                ? Codec.BOOL.optionalFieldOf("latestWorkCountExcludesInfants", false)
+                : MapCodec.unit(false))
+            .forGetter(o -> o.latestWorkCountExcludesInfants)))
         .apply(TeamTownData::new));
     }
 
@@ -237,6 +241,8 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
      * to clients with the full town data sync.
      */
     List<TownHistoryEntry> history = new ArrayList<>();
+    /** Whether the latest saved day used the work count that excludes infants. */
+    private boolean latestWorkCountExcludesInfants;
 
     public List<TownHistoryEntry> getHistory() {
         return Collections.unmodifiableList(history);
@@ -467,8 +473,20 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
     }
 
     public TeamTownData(String name, TeamTownResourceHolder resources, TownBuildingStore decodedBuildings, Map<UUID, Resident> residents, Map<TerrainResourceType, TerrainResourceData> terrainResource, List<TownHistoryEntry> history, long townDay, TownStaffingPlan staffingPlan, TownHousingPlan housingPlan, TownPolicyState policyState, TownTransportState transportState, P2PBindingState p2pBindingState, P2PFilterSummaryState p2pFilterSummaryState, long lastRefugeeSpawnDay, AutoSettlementState autoSettlement, TownConnectivity.Result roads) {
+        this(name, resources, decodedBuildings, residents, terrainResource, history, townDay, staffingPlan, housingPlan,
+                policyState, transportState, p2pBindingState, p2pFilterSummaryState, lastRefugeeSpawnDay, autoSettlement, roads, false);
+    }
+
+    private TeamTownData(String name, TeamTownResourceHolder resources, TownBuildingStore decodedBuildings,
+                         Map<UUID, Resident> residents, Map<TerrainResourceType, TerrainResourceData> terrainResource,
+                         List<TownHistoryEntry> history, long townDay, TownStaffingPlan staffingPlan,
+                         TownHousingPlan housingPlan, TownPolicyState policyState, TownTransportState transportState,
+                         P2PBindingState p2pBindingState, P2PFilterSummaryState p2pFilterSummaryState,
+                         long lastRefugeeSpawnDay, AutoSettlementState autoSettlement, TownConnectivity.Result roads,
+                         boolean latestWorkCountExcludesInfants) {
         super();
         this.history = new ArrayList<>(history);
+        this.latestWorkCountExcludesInfants = latestWorkCountExcludesInfants;
         this.townDay = townDay >= 0L ? townDay : history.size();
         this.name = name;
         this.resources = resources;
@@ -1037,6 +1055,12 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
         }
     }
 
+    /** Queues a generator threshold warning through the existing tower popup channel. */
+    public void queueTowerOverdriveWarning(TownSignalEvent.Type type) {
+        pendingTowerTipSignals.add(new TownSignalNotice(
+                type, TownSignalEventModel.defaultSeverity(type), 1));
+    }
+
     private void queueTowerServiceCrossing(ServerLevel world, boolean active) {
         if (lastObservedTowerActive != null && lastObservedTowerActive != active) {
             int hour = (int) ((world.getDayTime() % 24000L) / 1000L);
@@ -1136,6 +1160,7 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
 
     void commitDay(PreparedDayCommit prepared, java.util.OptionalLong automaticWindow) {
         history = prepared.history();
+        latestWorkCountExcludesInfants = true;
         townDay = prepared.townDay();
         if (automaticWindow.isPresent()) autoSettlement = autoSettlement.afterCompletion(automaticWindow.getAsLong());
         pendingDailySignals.subList(0, Math.min(prepared.signalCount(), pendingDailySignals.size())).clear();
@@ -1161,7 +1186,7 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
         commitDay(prepared, java.util.OptionalLong.empty());
         publishDayEffects(prepared, holder);
     }
-    private static void addDailyThresholdSignals(
+    private void addDailyThresholdSignals(
             long day,
             TownHistoryEntry previous,
             TownOperationalStatus current,
@@ -1176,9 +1201,11 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
             addUniqueSignal(signals, new TownSignalEvent(day, 0, TownSignalEvent.Type.CLIMATE_COLD_ENDED,
                     TownSignalEvent.Severity.INFORMATION, 1, "current temperature category returned to normal"));
         }
-        addCountCrossing(day, previous.unableToWorkCount(), current.unableToWorkCount(),
-                TownSignalEvent.Type.WORK_CAPACITY_LOST,
-                TownSignalEvent.Type.WORK_CAPACITY_RECOVERED, signals);
+        if (latestWorkCountExcludesInfants) {
+            addCountCrossing(day, previous.unableToWorkCount(), current.unableToWorkCount(),
+                    TownSignalEvent.Type.WORK_CAPACITY_LOST,
+                    TownSignalEvent.Type.WORK_CAPACITY_RECOVERED, signals);
+        }
         addCountCrossing(day, previous.exitRiskCount(), current.exitRiskCount(),
                 TownSignalEvent.Type.EXIT_RISK_ENTERED,
                 TownSignalEvent.Type.EXIT_RISK_RECOVERED, signals);

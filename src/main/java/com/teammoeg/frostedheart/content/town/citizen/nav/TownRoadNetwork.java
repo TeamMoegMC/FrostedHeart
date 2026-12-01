@@ -1,11 +1,15 @@
 package com.teammoeg.frostedheart.content.town.citizen.nav;
 
 import java.util.*;
+import com.teammoeg.frostedheart.content.town.block.blockscanner.AbstractWorld;
+import com.teammoeg.frostedheart.content.town.block.blockscanner.RoomPathfinder;
 import com.teammoeg.frostedheart.content.town.block.blockscanner.TownConnectivity;
 import net.minecraft.core.BlockPos;
 
 /** Immutable building-node graph; every entrance of a building is the same logical node. */
 public final class TownRoadNetwork {
+    private static final int MAX_JOIN_STEPS = 8;
+
     public record Waypoint(BlockPos pos, boolean buildingTransfer) {}
     private record Edge(BlockPos to, List<BlockPos> steps) {}
     private record Pair(BlockPos from, BlockPos to) {}
@@ -79,42 +83,90 @@ public final class TownRoadNetwork {
             for (BlockPos node = to; !node.equals(from); node = parent.get(node)) segments.add(via.get(node));
             Collections.reverse(segments);
             List<Waypoint> path = new ArrayList<>();
-            for (Edge edge : segments) append(path, edge.steps());
+            for (Edge edge : segments) append(path, edge.steps(), !path.isEmpty());
             return List.copyOf(path);
         });
     }
-    private static void append(List<Waypoint> result, List<BlockPos> steps) {
+
+    private static void append(List<Waypoint> path, List<BlockPos> steps, boolean transferAtStart) {
         for (int i = 0; i < steps.size(); i++) {
             BlockPos pos = steps.get(i);
-            if (!result.isEmpty() && result.get(result.size() - 1).pos().equals(pos)) continue;
-            result.add(new Waypoint(pos, i == 0));
+            if (!path.isEmpty() && path.get(path.size() - 1).pos().equals(pos)) continue;
+            path.add(new Waypoint(pos, i == 0 && transferAtStart));
         }
     }
-    public List<Waypoint> fromPosition(BlockPos position, BlockPos home, BlockPos target, BlockPos entrance) {
-        if (!working(home) || !edges.containsKey(target)
-                || !Objects.equals(components.get(home), components.get(target))) return List.of();
-        Location best = null;
-        double distance = Double.MAX_VALUE;
-        for (BlockPos pos : BlockPos.betweenClosed(position.offset(-2, -2, -2), position.offset(2, 2, 2))) {
-            List<Location> candidates = locations.get(pos);
-            if (candidates == null) continue;
-            for (Location location : candidates) {
-                if (!Objects.equals(components.get(home), components.get(location.node()))) continue;
-                double score = pos.distSqr(position) + (location.prefix().size() + between(location.node(), target).size()) * .0001;
-                if (score < distance) { distance = score; best = location; }
+
+    /**
+     * Resumes at the resident's physical feet. An off-road resident may walk up to eight
+     * traversable steps to their component. Only a crossing between two ports of a building
+     * already reached on this route can produce a transfer waypoint.
+     *
+     * @return the physical approach and road route, or an empty list to wait in place
+     */
+    public List<Waypoint> fromPosition(BlockPos position, BlockPos home, BlockPos target, BlockPos entrance,
+            AbstractWorld terrain) {
+        if (!working(home) || !Objects.equals(components.get(home), components.get(target))) return List.of();
+        BlockPos destinationEntrance = home.equals(target) ? entrance : null;
+        Location road = bestAt(position, home, target);
+        if (road != null || position.equals(destinationEntrance))
+            return finishRoute(new ArrayList<>(), position, road, target, destinationEntrance);
+
+        if (terrain.getBlockType(position) == AbstractWorld.BlockType.WALL
+                || terrain.getBlockType(position.above()) == AbstractWorld.BlockType.WALL) return List.of();
+        // Allocate a connector search only on a route miss, never during ordinary road movement.
+        Map<BlockPos, BlockPos> parent = new HashMap<>();
+        ArrayDeque<BlockPos> frontier = new ArrayDeque<>();
+        parent.put(position, position);
+        frontier.add(position);
+        for (int depth = 0; depth < MAX_JOIN_STEPS && !frontier.isEmpty(); depth++) {
+            for (int count = frontier.size(); count > 0; count--) {
+                BlockPos current = frontier.remove();
+                for (BlockPos next : RoomPathfinder.getNeighbors(terrain, position, current)) {
+                    if (parent.putIfAbsent(next, current) != null) continue;
+                    road = bestAt(next, home, target);
+                    if (road != null || next.equals(destinationEntrance)) {
+                        List<Waypoint> path = new ArrayList<>();
+                        for (BlockPos step = next; !step.equals(position); step = parent.get(step))
+                            path.add(new Waypoint(step, false));
+                        if (RoomPathfinder.canStandAt(terrain, position)) path.add(new Waypoint(position, false));
+                        Collections.reverse(path);
+                        return finishRoute(path, next, road, target, destinationEntrance);
+                    }
+                    frontier.add(next);
+                }
             }
         }
-        List<Waypoint> path = new ArrayList<>();
-        if (best != null) {
-            append(path, best.prefix()); appendWaypoints(path, between(best.node(), target));
-        } else {
-            appendWaypoints(path, between(home, target));
-            if (path.isEmpty() && home.equals(target)) path.add(new Waypoint(entrance, true));
+        return List.of();
+    }
+
+    private Location bestAt(BlockPos position, BlockPos home, BlockPos target) {
+        List<Location> candidates = locations.get(position);
+        if (candidates == null) return null;
+        Location best = null;
+        int shortest = Integer.MAX_VALUE;
+        for (Location candidate : candidates) {
+            if (!Objects.equals(components.get(home), components.get(candidate.node()))) continue;
+            int length = candidate.prefix().size() + between(candidate.node(), target).size();
+            if (length < shortest) {
+                shortest = length;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private List<Waypoint> finishRoute(List<Waypoint> path, BlockPos join, Location road, BlockPos target,
+            BlockPos destinationEntrance) {
+        if (join.equals(destinationEntrance))
+            return path.isEmpty() ? List.of(new Waypoint(join, false)) : List.copyOf(path);
+        append(path, road.prefix(), false);
+        List<Waypoint> onward = between(road.node(), target);
+        if (!onward.isEmpty()) {
+            // Our prefix ended at this building. Only its other exit is a discrete transfer.
+            Waypoint first = onward.get(0);
+            if (!path.get(path.size() - 1).pos().equals(first.pos())) path.add(new Waypoint(first.pos(), true));
+            path.addAll(onward.subList(1, onward.size()));
         }
         return List.copyOf(path);
-    }
-    private static void appendWaypoints(List<Waypoint> path, List<Waypoint> extra) {
-        for (Waypoint point : extra)
-            if (path.isEmpty() || !path.get(path.size() - 1).pos().equals(point.pos())) path.add(point);
     }
 }

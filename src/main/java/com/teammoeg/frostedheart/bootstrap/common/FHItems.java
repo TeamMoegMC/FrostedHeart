@@ -22,15 +22,19 @@ package com.teammoeg.frostedheart.bootstrap.common;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyItem;
 import com.simibubi.create.foundation.item.ItemDescription;
 import com.teammoeg.caupona.CPTags;
+import com.teammoeg.chorda.CompatModule;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.client.FHTabs;
 import com.teammoeg.frostedheart.bootstrap.reference.FHArmorMaterial;
 import com.teammoeg.frostedheart.bootstrap.reference.FHFoodProperties;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.agriculture.Fertilizer;
+import com.teammoeg.frostedheart.content.climate.block.stove.CassetteStoveBlockEntity;
 import com.teammoeg.frostedheart.content.health.food.CannedFoodItem;
 import com.teammoeg.frostedheart.content.health.food.FHSoupItem;
 import com.teammoeg.frostedheart.content.steamenergy.debug.HeatDebugItem;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillItem;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.TetraStrataDrillItem;
 import com.teammoeg.frostedheart.content.town.transport.device.FreightRouteCardItem;
 import com.teammoeg.frostedheart.content.utility.*;
 import com.teammoeg.frostedheart.content.utility.handstoves.CoalHandStove;
@@ -81,6 +85,13 @@ import static com.teammoeg.frostedheart.bootstrap.reference.FHTags.forgeItemTag;
 public class FHItems {
 
     public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, FHMain.MODID);
+    public static final RegistryObject<Item> ALKANE_CANISTER = ITEMS.register("alkane_canister",
+            () -> new Item(new Item.Properties().durability(CassetteStoveBlockEntity.FULL_CANISTER_TICKS)
+                    .setNoRepair()) {
+                // Reuse the stack's stored amount and bar, not tool repair or XP mending.
+                @Override public boolean isDamageable(ItemStack stack) { return false; }
+                @Override public boolean isBarVisible(ItemStack stack) { return stack.getDamageValue() > 0; }
+            });
 
     @Deprecated
     protected static RegistryObject<Item> register(String name) {
@@ -97,7 +108,15 @@ public class FHItems {
     }
 
     public static void init() {
+        ITEMS.register(StrataDrillItem.ID, () -> CompatModule.isTetraLoaded()
+                ? TetraDrillFactory.create() : new StrataDrillItem());
+    }
 
+    /** Keep the Tetra subtype out of verifier/linker paths on the ordinary item. */
+    private static final class TetraDrillFactory {
+        private static StrataDrillItem create() {
+            return new TetraStrataDrillItem();
+        }
     }
 
     private static ItemEntry<Item> ingredient(String name) {

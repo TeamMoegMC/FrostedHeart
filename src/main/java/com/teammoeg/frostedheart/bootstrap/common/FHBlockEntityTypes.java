@@ -28,6 +28,8 @@ import com.simibubi.create.content.kinetics.base.KineticBlockEntityRenderer;
 import com.simibubi.create.content.kinetics.base.SingleRotatingInstance;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.block.wardrobe.WardrobeBlockEntity;
+import com.teammoeg.frostedheart.content.climate.block.stove.CassetteStoveBlockEntity;
+import com.teammoeg.frostedheart.content.climate.block.stove.IronRoomStoveBlockEntity;
 import com.teammoeg.frostedheart.content.climate.player.thermalitem.ThermalReservoirBlockEntity;
 import com.teammoeg.frostedheart.content.decoration.RelicChestTileEntity;
 import com.teammoeg.frostedheart.content.incubator.HeatIncubatorTileEntity;
@@ -97,6 +99,11 @@ public class FHBlockEntityTypes {
     public static final RegistryObject<BlockEntityType<DebugHeaterTileEntity>> DEBUGHEATER = REGISTER.register(
             "debug_heater", makeType(DebugHeaterTileEntity::new,  FHBlocks.DEBUG_HEATER::get)
     );
+    public static final RegistryObject<BlockEntityType<CassetteStoveBlockEntity>> CASSETTE_STOVE = REGISTER.register(
+            "cassette_stove", makeType(CassetteStoveBlockEntity::new, FHBlocks.CASSETTE_STOVE::get));
+    public static final RegistryObject<BlockEntityType<IronRoomStoveBlockEntity>> IRON_ROOM_STOVE = REGISTER.register(
+            "iron_room_stove", makeType(IronRoomStoveBlockEntity::new, FHBlocks.IRON_ROOM_STOVE::get));
+
     public static final RegistryObject<BlockEntityType<ChargerTileEntity>> CHARGER = REGISTER.register(
             "charger", makeType(ChargerTileEntity::new, FHBlocks.CHARGER::get)
     );

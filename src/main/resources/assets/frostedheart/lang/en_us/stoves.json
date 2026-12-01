@@ -1,0 +1,12 @@
+{
+  "block.frostedheart.cassette_stove": "Cassette Stove",
+  "block.frostedheart.iron_room_stove": "Cast-Iron Room Stove",
+  "item.frostedheart.alkane_canister": "Alkane Canister",
+  "message.frostedheart.cassette_stove.no_fuel": "Insert a fueled canister in the right bay.",
+  "message.frostedheart.cassette_stove.turn_off": "Turn the stove off before removing the canister.",
+  "message.frostedheart.cassette_stove.bay_full": "Remove the installed canister first.",
+  "message.frostedheart.iron_room_stove.full": "The stove is too full for another piece of fuel.",
+  "message.frostedheart.iron_room_stove.burning": "Room stove on (%s s of fuel left).",
+  "message.frostedheart.iron_room_stove.paused": "Room stove paused (%s s of fuel left).",
+  "message.frostedheart.iron_room_stove.empty": "Add solid fuel to the stove."
+}
