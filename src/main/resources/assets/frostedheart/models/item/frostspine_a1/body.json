@@ -1,0 +1,19 @@
+{
+  "loader": "forge:obj",
+  "model": "frostedheart:models/item/frostspine_a1/body.obj",
+  "mtl_override": "body.mtl",
+  "automatic_culling": false,
+  "flip_v": true,
+  "emissive_ambient": false,
+  "render_type": "minecraft:solid",
+  "textures": {
+    "particle": "frostedheart:item/frostspine_a1/atlas"
+  },
+  "transform": {
+    "matrix": [
+      [0, 0, 0.0625, 0.03125],
+      [0, 0.0625, 0, 0.0771875],
+      [-0.0625, 0, 0, -0.0346875]
+    ]
+  }
+}

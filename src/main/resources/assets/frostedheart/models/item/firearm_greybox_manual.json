@@ -1,0 +1,42 @@
+{
+  "parent": "builtin/entity",
+  "gui_light": "side",
+  "textures": {
+    "particle": "frostedheart:item/frostspine_a1/atlas"
+  },
+  "display": {
+    "gui": {
+      "rotation": [40, -64, 0],
+      "scale": [0.94, 0.94, 0.94]
+    },
+    "ground": {
+      "rotation": [10, -25, -7],
+      "translation": [0, 2, 0],
+      "scale": [0.48, 0.48, 0.48]
+    },
+    "fixed": {
+      "rotation": [18, -76, 0],
+      "scale": [0.88, 0.88, 0.88]
+    },
+    "firstperson_righthand": {
+      "rotation": [0, 20, 0],
+      "translation": [1.0, 1.8, 0],
+      "scale": [0.93, 0.93, 0.93]
+    },
+    "firstperson_lefthand": {
+      "rotation": [0, 20, 0],
+      "translation": [1.0, 1.8, 0],
+      "scale": [0.93, 0.93, 0.93]
+    },
+    "thirdperson_righthand": {
+      "rotation": [58, 0, 0],
+      "translation": [0, 2.97, -2.02],
+      "scale": [0.78, 0.78, 0.78]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [58, 0, 0],
+      "translation": [0, 2.97, -2.02],
+      "scale": [0.78, 0.78, 0.78]
+    }
+  }
+}

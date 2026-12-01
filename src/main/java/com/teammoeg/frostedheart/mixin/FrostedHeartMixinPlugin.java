@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.mixin;
 
 import com.lowdragmc.lowdraglib.core.mixins.MixinPluginShared;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxFeature;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -41,6 +42,9 @@ public class FrostedHeartMixinPlugin implements IMixinConfigPlugin, MixinPluginS
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if (mixinClassName.endsWith(".ServerGamePacketListenerMixin_GreyboxHeld")) {
+            return GreyboxFeature.ENABLED;
+        }
         if (mixinClassName.contains("com.teammoeg.frostedheart.mixin.oculus")) {
             return IS_OCULUS_LOAD;
         }

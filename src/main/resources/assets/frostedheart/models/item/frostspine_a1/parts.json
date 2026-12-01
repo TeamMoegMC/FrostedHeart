@@ -1,0 +1,31 @@
+{
+  "loader": "forge:composite",
+  "textures": {
+    "particle": "frostedheart:item/frostspine_a1/atlas"
+  },
+  "item_render_order": [],
+  "children": {
+    "shell": {
+      "parent": "frostedheart:item/frostspine_a1/body",
+      "visibility": {
+        "independent_outer_gray_accent": false
+      }
+    },
+    "accent": {
+      "parent": "frostedheart:item/frostspine_a1/body",
+      "visibility": {
+        "tail_wood_mass": false,
+        "heel_edge_gray": false,
+        "fore_wood_mass": false,
+        "closed_dark_housing": false,
+        "lower_dark_visual": false,
+        "shallow_lower_outline": false,
+        "solid_long_upper_shape": false,
+        "soft_surface_band_near": false,
+        "soft_surface_band_far": false,
+        "low_top_silhouette_inset": false,
+        "tiny_top_silhouette_at_tip": false
+      }
+    }
+  }
+}

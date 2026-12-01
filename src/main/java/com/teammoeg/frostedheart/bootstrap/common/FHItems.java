@@ -29,6 +29,8 @@ import com.teammoeg.frostedheart.bootstrap.reference.FHArmorMaterial;
 import com.teammoeg.frostedheart.bootstrap.reference.FHFoodProperties;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.agriculture.Fertilizer;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxFeature;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxItem;
 import com.teammoeg.frostedheart.content.climate.block.stove.CassetteStoveBlockEntity;
 import com.teammoeg.frostedheart.content.health.food.CannedFoodItem;
 import com.teammoeg.frostedheart.content.health.food.FHSoupItem;
@@ -108,6 +110,7 @@ public class FHItems {
     }
 
     public static void init() {
+        if (GreyboxFeature.ENABLED) GreyboxItem.register(ITEMS);
         ITEMS.register(StrataDrillItem.ID, () -> CompatModule.isTetraLoaded()
                 ? TetraDrillFactory.create() : new StrataDrillItem());
     }
