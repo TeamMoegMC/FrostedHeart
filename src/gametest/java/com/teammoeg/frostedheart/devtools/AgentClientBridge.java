@@ -196,7 +196,8 @@ public final class AgentClientBridge {
     }
 
     private static void start(Minecraft mc) throws Exception {
-        root = FMLPaths.GAMEDIR.get().resolve("agent").toAbsolutePath();
+        // A second client in the same game directory reads its own command folder (-Dfrostedheart.agentBridge.dir).
+        root = FMLPaths.GAMEDIR.get().resolve(System.getProperty("frostedheart.agentBridge.dir", "agent")).toAbsolutePath();
         Files.createDirectories(root.resolve("inbox"));
         Files.createDirectories(root.resolve("outbox"));
         Files.createDirectories(root.resolve("screenshots"));
@@ -373,9 +374,10 @@ public final class AgentClientBridge {
                 };
             }
             case "lookat" -> {
-                Vec3 target = new Vec3(Math.floor(Double.parseDouble(arg(args, 0, "x"))) + 0.5,
-                        Math.floor(Double.parseDouble(arg(args, 1, "y"))) + 0.5,
-                        Math.floor(Double.parseDouble(arg(args, 2, "z"))) + 0.5);
+                // A block's centre, or with "exact" the point itself, e.g. the top board of a bench.
+                boolean exact = args.length > 3 && args[3].equals("exact");
+                double tx = Double.parseDouble(arg(args, 0, "x")), ty = Double.parseDouble(arg(args, 1, "y")), tz = Double.parseDouble(arg(args, 2, "z"));
+                Vec3 target = exact ? new Vec3(tx, ty, tz) : new Vec3(Math.floor(tx) + 0.5, Math.floor(ty) + 0.5, Math.floor(tz) + 0.5);
                 job.tick = (mc, j) -> {
                     if (j.age == 0) {
                         LocalPlayer player = requirePlayer(mc);
@@ -587,6 +589,54 @@ public final class AgentClientBridge {
                     return true;
                 };
             }
+            case "experiment-preview" -> job.tick = (mc, j) -> {
+                // The client's experiment-site preview, which the HUD and the in-world outline draw from.
+                var preview = com.teammoeg.frostedresearch.knowledge.client.experiment.ExperimentSitePreview.preview();
+                j.out.put("active", preview.isPresent());
+                preview.ifPresent(watched -> {
+                    j.out.put("table", List.of(watched.table().getX(), watched.table().getY(), watched.table().getZ()));
+                    j.out.put("dimension", watched.dimension().location().toString());
+                    j.out.put("tone", watched.scan().tone().name());
+                });
+                return true;
+            };
+            case "sneak" -> {
+                boolean on = onOff(arg(args, 0, "on|off"));
+                job.tick = (mc, j) -> {
+                    // Holds the sneak key until 'sneak off'; opening a screen releases every key, so set it after.
+                    if (j.age == 0) mc.options.keyShift.setDown(on);
+                    if (j.age < 3) return false;
+                    j.out.put("sneaking", mc.player != null && mc.player.isShiftKeyDown());
+                    return true;
+                };
+            }
+            case "subtitles" -> {
+                boolean on = onOff(arg(args, 0, "on|off"));
+                job.tick = (mc, j) -> {
+                    // Not written to options.txt here, but a later options save would keep it: set it back before quitting.
+                    mc.options.showSubtitles().set(on);
+                    return true;
+                };
+            }
+            case "clearchat" -> job.tick = (mc, j) -> {
+                // Clears the visible chat only; 'messages' keeps its own history.
+                mc.gui.getChat().clearMessages(false);
+                return true;
+            };
+            case "guiscale" -> {
+                int scale = Integer.parseInt(arg(args, 0, "GUI scale (0 = auto)"));
+                job.tick = (mc, j) -> {
+                    if (j.age == 0) {
+                        // Not written to options.txt here, but a later options save would keep it: set it back before quitting.
+                        mc.options.guiScale().set(scale);
+                        mc.resizeDisplay();
+                    }
+                    if (j.age < 2) return false;
+                    j.out.put("guiScale", mc.getWindow().getGuiScale());
+                    j.out.put("gui", List.of(mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight()));
+                    return true;
+                };
+            }
             case "quit" -> {
                 job.stopAfter = true;
                 job.tick = (mc, j) -> true;
@@ -727,6 +777,12 @@ public final class AgentClientBridge {
 
     private static long window(Minecraft mc) {
         return mc.getWindow().getWindow();
+    }
+
+    private static boolean onOff(String value) {
+        if ("on".equalsIgnoreCase(value)) return true;
+        if ("off".equalsIgnoreCase(value)) return false;
+        throw new IllegalArgumentException("expected on or off, got '" + value + "'");
     }
 
     private static void press(Minecraft mc, InputConstants.Key key) {

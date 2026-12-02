@@ -41,13 +41,17 @@ import java.util.*;
 
 /**
  * 研究项目的一项需求；id 在项目内唯一，作为进度身份。证据复用联络规则的槽位与跨条件语言；实验在实验台上进行。
- * 计算与实验可以写人力协作 {@code labor}，由城镇研究所的研究员完成。
+ * 演算可以写理论推导人力 {@code labor}，由城镇研究所的研究员完成；实验改用场地中的 {@code researchers}（实验操作岗位），
+ * 旧定义里实验的 {@code labor} 在读取时舍去。
  * One project requirement; its id is the progress identity. Evidence reuses the link slot and cross-condition language;
- * experiments run on an experiment table. Calculations and experiments may ask for {@code labor} from town researchers.
+ * experiments run on an experiment table. Calculations may ask for theory {@code labor} from town researchers;
+ * experiments ask for {@code researchers} in their space instead, and an old experiment's {@code labor} is dropped.
  */
 public record ProjectRequirement(String id, Type type, String title, int level, int count,
                                  List<LinkRule.Slot> inputs, List<LinkRule.CrossCondition> conditions,
-                                 List<Distinct> distinct, int duration, List<Material> materials, Space space, Optional<Sample> sample, Optional<ResourceLocation> game, Optional<ObservationTask> observation, Optional<Result> result, Optional<Labor> labor) {
+                                 List<Distinct> distinct, int duration, List<Material> materials, Space space,
+                                 Optional<Sample> sample, Optional<ResourceLocation> game,
+                                 Optional<ObservationTask> observation, List<Result> results, Optional<Labor> labor) {
     public enum Type {EVIDENCE, CALCULATION, EXPERIMENT, SAMPLE, MINIGAME, OBSERVATION}
 
     public static final int MAX_EVIDENCE_SLOTS = 8;
@@ -55,12 +59,37 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     public static final int MAX_CALCULATION_LEVEL = GenerateInfo.MAX_LEVEL;
     public static final int MAX_CALCULATION_COUNT = 16;
     /** Experiment table material slots. */
-    public static final int MAX_MATERIALS = 4;
+    /**
+     * Materials and products an experiment lists, and the benches it may ask for at most.
+     */
+    public static final int MAX_MATERIALS = 16, MAX_PRODUCTS = 16, MAX_BENCHES = 32;
+    /**
+     * The experiment bench, which the space counts on its own rather than as a block.
+     */
+    public static final ResourceLocation EXPERIMENT_BENCH = new ResourceLocation("frostedresearch", "experiment_bench");
     public static final int MIN_DURATION = 20;
     public static final int MAX_DURATION = 72_000;
-    /** Largest room the experiment table scans, in air blocks. */
+    /** Largest room the experiment table scans, in passable blocks. */
     public static final int MAX_VOLUME = 4096;
     public static final int MAX_SPACE_BLOCKS = 8;
+    public static final int MAX_SPACE_ENTITIES = 4;
+    /**
+     * Site box side and height limits; the side is odd so the table sits in the middle.
+     */
+    public static final int MIN_SITE_SIZE = 5, MAX_SITE_SIZE = 15, MIN_SITE_HEIGHT = 5, MAX_SITE_HEIGHT = 12;
+    /**
+     * Tallest room an enclosed site may ask about, the world's full height.
+     */
+    public static final int MAX_ROOM_HEIGHT = 384;
+    /**
+     * Share of passable cells a site needs when the definition does not say.
+     */
+    public static final double DEFAULT_OPENNESS = 0.5;
+    public static final int MAX_RESEARCHERS = 8;
+    /**
+     * Longest requirement id; the experiment table's packets carry it.
+     */
+    public static final int MAX_ID_LENGTH = 64;
     public static final int MAX_LABOR_WORKERS = 32;
     public static final int MAX_LABOR_DAYS = 100;
     /** Highest resident education level. */
@@ -81,8 +110,8 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
             field(Space.CODEC, "space", Space.NONE).forGetter(ProjectRequirement::space),
             KnowledgeKey.strictOptionalField(Sample.CODEC, "sample").forGetter(ProjectRequirement::sample),
             KnowledgeKey.strictOptionalField(ResourceLocation.CODEC,"game").forGetter(ProjectRequirement::game),
-            KnowledgeKey.strictOptionalField(ObservationTask.CODEC,"observation").forGetter(ProjectRequirement::observation),
-            KnowledgeKey.strictOptionalField(Result.CODEC, "result").forGetter(ProjectRequirement::result),
+            KnowledgeKey.strictOptionalField(ObservationTask.CODEC, "observation").forGetter(ProjectRequirement::observation),
+            field(Result.LIST_CODEC, "result", List.of()).forGetter(ProjectRequirement::results),
             KnowledgeKey.strictOptionalField(Labor.CODEC, "labor").forGetter(ProjectRequirement::labor)
     ).apply(i, ProjectRequirement::new));
 
@@ -145,25 +174,235 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     }
 
     /**
-     * 实验空间。封闭时从实验台上方的空气开始扫描房间，体积以空气格计，方块计入与房间空气相邻的全部方块；
-     * 温度取实验台所在位置。省略整个对象表示不要求空间。
-     * The experiment space. An enclosed room is scanned from the air beside the table: its volume counts air blocks and
-     * its blocks are every block touching that air. Temperature is read at the table. Omitting it requires no space.
+     * 实验场地方框：以实验台为中心的正方形，边长为奇数，底面是实验台脚下那一层，高度从实验台所在层向上数。
+     * The experiment site box: a square centred on the table with an odd side, standing on the layer under the table
+     * and reaching {@code height} layers up from the table's own layer.
      */
-    public record Space(boolean enclosed, int minVolume, int maxVolume, Optional<Double> minTemperature,
-                        Optional<Double> maxTemperature, List<BlockCount> blocks) {
-        public static final Space NONE = new Space(false, 1, MAX_VOLUME, Optional.empty(), Optional.empty(), List.of());
-        public static final Codec<Space> CODEC = RecordCodecBuilder.create(i -> i.group(
-                field(Codec.BOOL, "enclosed", true).forGetter(Space::enclosed),
-                field(Codec.INT, "min_volume", 1).forGetter(Space::minVolume),
-                field(Codec.INT, "max_volume", MAX_VOLUME).forGetter(Space::maxVolume),
-                KnowledgeKey.strictOptionalField(Codec.DOUBLE, "min_temperature").forGetter(Space::minTemperature),
-                KnowledgeKey.strictOptionalField(Codec.DOUBLE, "max_temperature").forGetter(Space::maxTemperature),
-                field(BlockCount.CODEC.listOf(), "blocks", List.of()).forGetter(Space::blocks)
-        ).apply(i, Space::new));
+    public record Site(int size, int height) {
+        public static final Site DEFAULT = new Site(MIN_SITE_SIZE, MIN_SITE_HEIGHT);
+        public static final Codec<Site> CODEC = RecordCodecBuilder.create(i -> i.group(
+                field(Codec.INT, "size", MIN_SITE_SIZE).forGetter(Site::size),
+                field(Codec.INT, "height", MIN_SITE_HEIGHT).forGetter(Site::height)
+        ).apply(i, Site::new));
+
+        /**
+         * Floor cells under the box.
+         */
+        public int area() {
+            return size * size;
+        }
+
+        /**
+         * Cells from the table to the box edge.
+         */
+        public int radius() {
+            return size / 2;
+        }
+    }
+
+    /**
+     * 场地对天空的要求：不限、封闭房间或露天。 / What the site must be to the sky: anything, an enclosed room or open air.
+     */
+    public enum Exposure {ANY, ENCLOSED, OPEN_AIR}
+
+    /**
+     * 封闭场地所在房间的上限：地面面积、高度与可通行格体积。 / Limits on the room around an enclosed site.
+     */
+    public record Room(int maxArea, int maxHeight, int minVolume, int maxVolume) {
+        public static final Room ANY = new Room(MAX_VOLUME, MAX_ROOM_HEIGHT, 1, MAX_VOLUME);
+        public static final Codec<Room> CODEC = RecordCodecBuilder.create(i -> i.group(
+                field(Codec.INT, "max_area", MAX_VOLUME).forGetter(Room::maxArea),
+                field(Codec.INT, "max_height", MAX_ROOM_HEIGHT).forGetter(Room::maxHeight),
+                field(Codec.INT, "min_volume", 1).forGetter(Room::minVolume),
+                field(Codec.INT, "max_volume", MAX_VOLUME).forGetter(Room::maxVolume)
+        ).apply(i, Room::new));
+    }
+
+    /**
+     * 闭区间；缺省一端表示该端不限。 / A closed range; a missing end is unbounded.
+     */
+    public record Bounds(Optional<Double> min, Optional<Double> max) {
+        public static final Bounds ANY = new Bounds(Optional.empty(), Optional.empty());
+        public static final Codec<Bounds> CODEC = RecordCodecBuilder.create(i -> i.group(
+                KnowledgeKey.strictOptionalField(Codec.DOUBLE, "min").forGetter(Bounds::min),
+                KnowledgeKey.strictOptionalField(Codec.DOUBLE, "max").forGetter(Bounds::max)
+        ).apply(i, Bounds::new));
+
+        public boolean any() {
+            return min.isEmpty() && max.isEmpty();
+        }
+
+        public boolean contains(double value) {
+            return Double.isFinite(value) && min.map(m -> value >= m).orElse(true) && max.map(m -> value <= m).orElse(true);
+        }
+
+        private Bounds or(Bounds fallback) {
+            return new Bounds(min.or(fallback::min), max.or(fallback::max));
+        }
+    }
+
+    /**
+     * 场地内需要的生物：实体类型或实体类型标签与数量。 / Living entities the site must hold.
+     */
+    public record EntityCount(Optional<ResourceLocation> entity, Optional<ResourceLocation> tag, int count) {
+        public static final Codec<EntityCount> CODEC = RecordCodecBuilder.create(i -> i.group(
+                ResourceLocation.CODEC.optionalFieldOf("entity").forGetter(EntityCount::entity),
+                ResourceLocation.CODEC.optionalFieldOf("tag").forGetter(EntityCount::tag),
+                field(Codec.INT, "count", 1).forGetter(EntityCount::count)
+        ).apply(i, EntityCount::new));
+
+        public boolean matches(net.minecraft.world.entity.EntityType<?> type) {
+            return entity.map(id -> id.equals(ForgeRegistries.ENTITY_TYPES.getKey(type))).orElse(true)
+                    && tag.map(id -> type.is(TagKey.create(Registries.ENTITY_TYPE, id))).orElse(true);
+        }
+    }
+
+    /**
+     * 实验操作岗位：需要研究所安排的研究员人数与最低教育等级。研究员在上工时间进入场地。
+     * The experiment post: how many institute researchers of at least {@code education} must work at the site.
+     */
+    public record Researchers(int count, int education) {
+        public static final Codec<Researchers> CODEC = RecordCodecBuilder.create(i -> i.group(
+                field(Codec.INT, "count", 1).forGetter(Researchers::count),
+                field(Codec.INT, "education", 0).forGetter(Researchers::education)
+        ).apply(i, Researchers::new));
+    }
+
+    /**
+     * 实验空间。写了 {@code site} 时，以实验台为中心的方框必须地面平整、足够空旷（基本需求），其余条件是特殊需求；
+     * 没写场地时温度、光照、群系和海拔在实验台处读取。省略整个对象表示不要求空间。
+     * <p>
+     * 旧格式（{@code enclosed}、{@code min_volume}、{@code max_volume}、{@code min_temperature}、
+     * {@code max_temperature}，以及没写场地的 {@code blocks}）照常读取：封闭或方块要求补上默认 5×5×5 场地。
+     * <p>
+     * The experiment space. With a {@code site}, the box centred on the table must have a sturdy floor and enough
+     * passable room (the base requirements); everything else is a special requirement. Without a site, temperature,
+     * light, biome and altitude are read at the table. Omitting the object requires no space. The old format still
+     * decodes; an enclosed room or a block list without a site gets the default 5×5×5 site.
+     */
+    public record Space(Optional<Site> site, double minOpenness, Exposure exposure, Room room, Bounds temperature,
+                        List<String> biomes, Bounds altitude, Bounds light, List<BlockCount> blocks,
+                        List<EntityCount> entities, Optional<Researchers> researchers) {
+        public static final Space NONE = new Space(Optional.empty(), DEFAULT_OPENNESS, Exposure.ANY, Room.ANY, Bounds.ANY,
+                List.of(), Bounds.ANY, Bounds.ANY, List.of(), List.of(), Optional.empty());
+
+        /**
+         * Every key as written, new and old, before the old format is translated.
+         */
+        private record Written(Optional<Site> site, Optional<Double> minOpenness, Optional<Exposure> exposure,
+                               Optional<Room> room, Optional<Bounds> temperature, Optional<List<String>> biomes,
+                               Optional<Bounds> altitude, Optional<Bounds> light, Optional<List<BlockCount>> blocks,
+                               Optional<List<EntityCount>> entities, Optional<Researchers> researchers,
+                               Optional<Boolean> enclosed, Optional<Integer> minVolume, Optional<Integer> maxVolume,
+                               Optional<Double> minTemperature, Optional<Double> maxTemperature) {
+            private static final Codec<Written> CODEC = RecordCodecBuilder.create(i -> i.group(
+                    KnowledgeKey.strictOptionalField(Site.CODEC, "site").forGetter(Written::site),
+                    KnowledgeKey.strictOptionalField(Codec.DOUBLE, "min_openness").forGetter(Written::minOpenness),
+                    KnowledgeKey.strictOptionalField(KnowledgeKey.enumCodec(Exposure.class), "exposure").forGetter(Written::exposure),
+                    KnowledgeKey.strictOptionalField(Room.CODEC, "room").forGetter(Written::room),
+                    KnowledgeKey.strictOptionalField(Bounds.CODEC, "temperature").forGetter(Written::temperature),
+                    KnowledgeKey.strictOptionalField(Codec.STRING.listOf(), "biomes").forGetter(Written::biomes),
+                    KnowledgeKey.strictOptionalField(Bounds.CODEC, "altitude").forGetter(Written::altitude),
+                    KnowledgeKey.strictOptionalField(Bounds.CODEC, "light").forGetter(Written::light),
+                    KnowledgeKey.strictOptionalField(BlockCount.CODEC.listOf(), "blocks").forGetter(Written::blocks),
+                    KnowledgeKey.strictOptionalField(EntityCount.CODEC.listOf(), "entities").forGetter(Written::entities),
+                    KnowledgeKey.strictOptionalField(Researchers.CODEC, "researchers").forGetter(Written::researchers),
+                    KnowledgeKey.strictOptionalField(Codec.BOOL, "enclosed").forGetter(Written::enclosed),
+                    KnowledgeKey.strictOptionalField(Codec.INT, "min_volume").forGetter(Written::minVolume),
+                    KnowledgeKey.strictOptionalField(Codec.INT, "max_volume").forGetter(Written::maxVolume),
+                    KnowledgeKey.strictOptionalField(Codec.DOUBLE, "min_temperature").forGetter(Written::minTemperature),
+                    KnowledgeKey.strictOptionalField(Codec.DOUBLE, "max_temperature").forGetter(Written::maxTemperature)
+            ).apply(i, Written::new));
+
+            private boolean legacy() {
+                return enclosed.isPresent() || minVolume.isPresent() || maxVolume.isPresent() || minTemperature.isPresent()
+                        || maxTemperature.isPresent() || blocks.filter(list -> !list.isEmpty()).isPresent() && site.isEmpty() && exposure.isEmpty();
+            }
+
+            private Space read() {
+                Bounds temperatureRange = temperature.orElse(Bounds.ANY);
+                if (!legacy())
+                    return new Space(site, minOpenness.orElse(DEFAULT_OPENNESS), exposure.orElse(Exposure.ANY), room.orElse(Room.ANY),
+                            temperatureRange, biomes.orElse(List.of()), altitude.orElse(Bounds.ANY), light.orElse(Bounds.ANY),
+                            blocks.orElse(List.of()), entities.orElse(List.of()), researchers);
+                // The old codec defaulted to an enclosed room; its block counts and volume both belonged to that room.
+                Exposure legacyExposure = exposure.orElse(enclosed.orElse(true) ? Exposure.ENCLOSED : Exposure.ANY);
+                List<BlockCount> legacyBlocks = blocks.orElse(List.of());
+                Optional<Site> legacySite = site.or(() -> legacyExposure != Exposure.ANY || !legacyBlocks.isEmpty()
+                        ? Optional.of(Site.DEFAULT) : Optional.empty());
+                Room legacyRoom = room.orElse(legacyExposure == Exposure.ENCLOSED
+                        ? new Room(MAX_VOLUME, MAX_ROOM_HEIGHT, minVolume.orElse(1), maxVolume.orElse(MAX_VOLUME)) : Room.ANY);
+                com.teammoeg.frostedresearch.FRMain.LOGGER.warn("experiment space uses the old format; read as site {}, exposure {}",
+                        legacySite.map(Site::size).map(Object::toString).orElse("none"), legacyExposure);
+                return new Space(legacySite, minOpenness.orElse(DEFAULT_OPENNESS), legacyExposure, legacyRoom,
+                        temperatureRange.or(new Bounds(minTemperature, maxTemperature)), biomes.orElse(List.of()),
+                        altitude.orElse(Bounds.ANY), light.orElse(Bounds.ANY), legacyBlocks, entities.orElse(List.of()), researchers);
+            }
+
+            private static Written of(Space space) {
+                return new Written(space.site(), space.minOpenness() == DEFAULT_OPENNESS ? Optional.empty() : Optional.of(space.minOpenness()),
+                        space.exposure() == Exposure.ANY ? Optional.empty() : Optional.of(space.exposure()),
+                        space.room().equals(Room.ANY) ? Optional.empty() : Optional.of(space.room()),
+                        space.temperature().any() ? Optional.empty() : Optional.of(space.temperature()),
+                        space.biomes().isEmpty() ? Optional.empty() : Optional.of(space.biomes()),
+                        space.altitude().any() ? Optional.empty() : Optional.of(space.altitude()),
+                        space.light().any() ? Optional.empty() : Optional.of(space.light()),
+                        space.blocks().isEmpty() ? Optional.empty() : Optional.of(space.blocks()),
+                        space.entities().isEmpty() ? Optional.empty() : Optional.of(space.entities()), space.researchers(),
+                        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
+            }
+        }
+
+        public static final Codec<Space> CODEC = Written.CODEC.xmap(Written::read, Written::of);
 
         public Space {
+            biomes = List.copyOf(biomes);
             blocks = List.copyOf(blocks);
+            entities = List.copyOf(entities);
+        }
+
+        /**
+         * A site box centred on the table, with its default for spaces that only read the weather.
+         */
+        public static Space site(Site site, Exposure exposure, List<BlockCount> blocks) {
+            return new Space(Optional.of(site), DEFAULT_OPENNESS, exposure, Room.ANY, Bounds.ANY, List.of(), Bounds.ANY,
+                    Bounds.ANY, blocks, List.of(), Optional.empty());
+        }
+
+        public Space withSite(Site site) {
+            return new Space(Optional.of(site), minOpenness, exposure, room, temperature, biomes, altitude, light, blocks, entities, researchers);
+        }
+
+        public Space withRoom(Room room) {
+            return new Space(site, minOpenness, exposure, room, temperature, biomes, altitude, light, blocks, entities, researchers);
+        }
+
+        public Space withTemperature(Bounds temperature) {
+            return new Space(site, minOpenness, exposure, room, temperature, biomes, altitude, light, blocks, entities, researchers);
+        }
+
+        public Space withResearchers(Researchers researchers) {
+            return new Space(site, minOpenness, exposure, room, temperature, biomes, altitude, light, blocks, entities, Optional.of(researchers));
+        }
+
+        /**
+         * Whether any condition must be read in the world.
+         */
+        public boolean any() {
+            return !equals(NONE);
+        }
+
+        /**
+         * Whether the biome holder matches one of the listed ids or {@code #tags}; an empty list matches every biome.
+         */
+        public boolean biomeMatches(net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> biome) {
+            if (biomes.isEmpty()) return true;
+            for (String entry : biomes) {
+                ResourceLocation id = ResourceLocation.tryParse(entry.startsWith("#") ? entry.substring(1) : entry);
+                if (id == null) continue;
+                if (entry.startsWith("#") ? biome.is(TagKey.create(Registries.BIOME, id)) : biome.is(id)) return true;
+            }
+            return false;
         }
     }
 
@@ -185,6 +424,12 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
                 ResourceLocation.CODEC.fieldOf("item").forGetter(Result::item),
                 field(Codec.INT, "count", 1).forGetter(Result::count)
         ).apply(i, Result::new));
+        /**
+         * One product as an object, or several as a list; one product is written back as an object.
+         */
+        public static final Codec<List<Result>> LIST_CODEC = Codec.either(CODEC, CODEC.listOf()).xmap(
+                either -> either.map(List::of, list -> list),
+                list -> list.size() == 1 ? com.mojang.datafixers.util.Either.left(list.get(0)) : com.mojang.datafixers.util.Either.right(list));
 
         public ItemStack stack() {
             return new ItemStack(ForgeRegistries.ITEMS.getValue(item), count);
@@ -193,16 +438,16 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
 
     public ProjectRequirement(String id, Type type, String title, int level, int count, List<LinkRule.Slot> inputs,
             List<LinkRule.CrossCondition> conditions, List<Distinct> distinct, int duration, List<Material> materials,
-            Space space, Optional<Sample> sample, Optional<ResourceLocation> game, Optional<ObservationTask> observation) {
-        this(id, type, title, level, count, inputs, conditions, distinct, duration, materials, space, sample, game, observation, Optional.empty());
+                              Space space, Optional<Sample> sample, Optional<ResourceLocation> game, Optional<ObservationTask> observation) {
+        this(id, type, title, level, count, inputs, conditions, distinct, duration, materials, space, sample, game, observation, List.of());
     }
 
     public ProjectRequirement(String id, Type type, String title, int level, int count,
-            List<LinkRule.Slot> inputs, List<LinkRule.CrossCondition> conditions, List<Distinct> distinct,
+                              List<LinkRule.Slot> inputs, List<LinkRule.CrossCondition> conditions, List<Distinct> distinct,
             int duration, List<Material> materials, Space space, Optional<Sample> sample,
-            Optional<ResourceLocation> game, Optional<ObservationTask> observation, Optional<Result> result) {
+                              Optional<ResourceLocation> game, Optional<ObservationTask> observation, List<Result> results) {
         this(id, type, title, level, count, inputs, conditions, distinct, duration, materials, space,
-                sample, game, observation, result, Optional.empty());
+                sample, game, observation, results, Optional.empty());
     }
 
     public record Sample(ResourceLocation experiment, ResourceLocation item) {
@@ -252,7 +497,20 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
         conditions = List.copyOf(conditions);
         distinct = List.copyOf(distinct);
         materials = List.copyOf(materials);
+        results = results == null ? List.of() : List.copyOf(results);
         labor = labor == null ? Optional.empty() : labor;
+        space = space == null ? Space.NONE : space;
+        if (type == Type.EXPERIMENT && labor.isPresent()) {
+            // Experiments are worked at the table by researchers on an experiment post, not by pooled worker-days.
+            com.teammoeg.frostedresearch.FRMain.LOGGER.warn("experiment {} lists labor, which experiments no longer take; use space.researchers", id);
+            labor = Optional.empty();
+        }
+        if (type == Type.EXPERIMENT && count > 0 && space.site().isEmpty() && (!materials.isEmpty() || !results.isEmpty())) {
+            // Materials and products stand on experiment benches, and benches only count inside a site.
+            com.teammoeg.frostedresearch.FRMain.LOGGER.warn("experiment {} has materials or products but no site; it gets the default {}x{}x{} site",
+                    id, Site.DEFAULT.size(), Site.DEFAULT.size(), Site.DEFAULT.height());
+            space = space.withSite(Site.DEFAULT);
+        }
     }
 
     public static ProjectRequirement calculation(String id, String title, int level, int count) {
@@ -271,7 +529,15 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     /** The same requirement asking for this labor. */
     public ProjectRequirement withLabor(Labor labor) {
         return new ProjectRequirement(id, type, title, level, count, inputs, conditions, distinct, duration, materials, space,
-                sample, game, observation, result, Optional.of(labor));
+                sample, game, observation, results, Optional.of(labor));
+    }
+
+    /**
+     * The same experiment making these products.
+     */
+    public ProjectRequirement withResults(List<Result> results) {
+        return new ProjectRequirement(id, type, title, level, count, inputs, conditions, distinct, duration, materials, space,
+                sample, game, observation, results, labor);
     }
 
     /** Whether residents must also work on this requirement. */
@@ -301,16 +567,19 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
 
     public void validate(List<String> errors) {
         if (id.isBlank()) errors.add("Requirement id must not be blank");
+        if (id.length() > MAX_ID_LENGTH) errors.add(id + ": requirement ids are at most " + MAX_ID_LENGTH + " characters");
         if (type != Type.EXPERIMENT && (duration != 0 || !materials.isEmpty() || !space.equals(Space.NONE)))
             errors.add(id + ": only experiments take duration, materials or space");
-        if (type != Type.EXPERIMENT && result.isPresent()) errors.add(id + ": result only applies to experiments");
+        if (type != Type.EXPERIMENT && !results.isEmpty()) errors.add(id + ": result only applies to experiments");
         if (type != Type.SAMPLE && sample.isPresent()) errors.add(id + ": sample only applies to sample tasks");
-        if (type != Type.MINIGAME && game.isPresent()) errors.add(id+": game only applies to minigame");
-        if (type != Type.OBSERVATION && observation.isPresent()) errors.add(id+": observation only applies to observation tasks");
-        // Required labor may carry the whole requirement, so the player's own count may then be zero.
-        int minimumCount = laborRequired() ? 0 : 1;
-        if (labor.isPresent() && type != Type.CALCULATION && type != Type.EXPERIMENT)
-            errors.add(id + ": only calculations and experiments take labor");
+        if (type != Type.MINIGAME && game.isPresent()) errors.add(id + ": game only applies to minigame");
+        if (type != Type.OBSERVATION && observation.isPresent())
+            errors.add(id + ": observation only applies to observation tasks");
+        // Required labor may carry a whole calculation, so the player's own count may then be zero. An experiment
+        // read from an old labor-only definition keeps its zero count and is simply already met.
+        int minimumCount = laborRequired() || type == Type.EXPERIMENT ? 0 : 1;
+        if (labor.isPresent() && type != Type.CALCULATION)
+            errors.add(id + ": only calculations take labor");
         labor.ifPresent(value -> validate(value, errors));
         switch (type) {
             case MINIGAME, OBSERVATION -> {
@@ -367,12 +636,13 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
                 if (!inputs.isEmpty() || !conditions.isEmpty() || !distinct.isEmpty())
                     errors.add(id + ": experiments read no observations");
                 if (count == 0) {
-                    // Labor alone carries it: nothing runs on an experiment table.
+                    // Nothing runs on a table; old labor-only experiments read this way and count as met.
                     if (duration != 0 || !materials.isEmpty() || !space.equals(Space.NONE))
-                        errors.add(id + ": an experiment done by labor alone takes no duration, materials or space");
+                        errors.add(id + ": an experiment with no runs takes no duration, materials or space");
                 } else if (duration < MIN_DURATION || duration > MAX_DURATION)
                     errors.add(id + ": experiment duration must be " + MIN_DURATION + " to " + MAX_DURATION + " ticks");
                 if (materials.size() > MAX_MATERIALS) errors.add(id + ": experiments take at most " + MAX_MATERIALS + " materials");
+                if (results.size() > MAX_PRODUCTS) errors.add(id + ": experiments make at most " + MAX_PRODUCTS + " products");
                 for (Material material : materials) {
                     if (material.item().isEmpty() && material.tag().isEmpty() && material.toolAction().isEmpty())
                         errors.add(id + ": a material needs an item, tag or tool action");
@@ -380,13 +650,16 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
                         errors.add(id + ": a material tool action cannot be blank");
                     material.item().filter(item -> !ForgeRegistries.ITEMS.containsKey(item))
                             .ifPresent(item -> errors.add(id + ": unknown material item " + item));
-                    if (material.count() < 1 || material.count() > 64) errors.add(id + ": material count must be 1 to 64");
+                    if (material.count() < 1 || material.count() > 64)
+                        errors.add(id + ": material count must be 1 to 64");
                 }
-                result.ifPresent(output -> {
-                    if (!ForgeRegistries.ITEMS.containsKey(output.item()) || output.stack().isEmpty()
-                            || output.count() > output.stack().getMaxStackSize())
-                        errors.add(id + ": result must be a registered item in a positive, single-stack quantity");
-                });
+                for (Result output : results)
+                    if (!ForgeRegistries.ITEMS.containsKey(output.item()) || output.count() < 1 || output.count() > 64 || output.stack().isEmpty())
+                        errors.add(id + ": product " + output.item() + " must be a registered item, 1 to 64 of it");
+                // Tags read as full stacks here: their members are not bound yet while definitions load.
+                int benches = com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenches.atLeast(this);
+                if (benches > MAX_BENCHES)
+                    errors.add(id + ": an experiment asks for at most " + MAX_BENCHES + " experiment benches, this one for " + benches);
                 validate(space, errors);
             }
         }
@@ -409,23 +682,67 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     }
 
     private void validate(Space space, List<String> errors) {
-        if (space.minTemperature().isPresent() && space.maxTemperature().isPresent()
-                && space.minTemperature().get() > space.maxTemperature().get())
-            errors.add(id + ": minimum temperature exceeds maximum temperature");
-        if (!space.enclosed()) {
-            if (space.minVolume() != 1 || space.maxVolume() != MAX_VOLUME || !space.blocks().isEmpty())
-                errors.add(id + ": volume and blocks need an enclosed space");
+        validate(space.temperature(), "temperature", Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, errors);
+        validate(space.altitude(), "altitude", -2048, 2048, errors);
+        validate(space.light(), "light", 0, 15, errors);
+        for (String biome : space.biomes())
+            if (ResourceLocation.tryParse(biome.startsWith("#") ? biome.substring(1) : biome) == null)
+                errors.add(id + ": biome " + biome + " is neither an id nor a #tag");
+        if (space.site().isEmpty()) {
+            // Without a box only the weather at the table can be read.
+            if (space.exposure() != Exposure.ANY || !space.room().equals(Room.ANY) || !space.blocks().isEmpty()
+                    || !space.entities().isEmpty() || space.researchers().isPresent() || space.minOpenness() != DEFAULT_OPENNESS)
+                errors.add(id + ": exposure, room, openness, blocks, entities and researchers need a site");
             return;
         }
-        if (space.minVolume() < 1 || space.maxVolume() > MAX_VOLUME || space.minVolume() > space.maxVolume())
-            errors.add(id + ": space volume must lie within 1 to " + MAX_VOLUME);
+        Site site = space.site().get();
+        if (site.size() < MIN_SITE_SIZE || site.size() > MAX_SITE_SIZE || site.size() % 2 == 0)
+            errors.add(id + ": site size must be an odd number from " + MIN_SITE_SIZE + " to " + MAX_SITE_SIZE);
+        if (site.height() < MIN_SITE_HEIGHT || site.height() > MAX_SITE_HEIGHT)
+            errors.add(id + ": site height must be " + MIN_SITE_HEIGHT + " to " + MAX_SITE_HEIGHT);
+        if (!(space.minOpenness() >= 0 && space.minOpenness() <= 1)) errors.add(id + ": min_openness must be 0 to 1");
+        Room room = space.room();
+        if (!room.equals(Room.ANY) && space.exposure() != Exposure.ENCLOSED)
+            errors.add(id + ": room limits need an enclosed site");
+        if (room.minVolume() < 1 || room.maxVolume() > MAX_VOLUME || room.minVolume() > room.maxVolume())
+            errors.add(id + ": room volume must lie within 1 to " + MAX_VOLUME);
+        if (room.maxArea() < site.area() || room.maxArea() > MAX_VOLUME)
+            errors.add(id + ": room max_area must be at least the site's " + site.area() + " cells and at most " + MAX_VOLUME);
+        if (room.maxHeight() < site.height() || room.maxHeight() > MAX_ROOM_HEIGHT)
+            errors.add(id + ": room max_height must be " + site.height() + " to " + MAX_ROOM_HEIGHT);
         if (space.blocks().size() > MAX_SPACE_BLOCKS) errors.add(id + ": a space lists at most " + MAX_SPACE_BLOCKS + " blocks");
         for (BlockCount block : space.blocks()) {
-            if (block.block().isEmpty() && block.tag().isEmpty()) errors.add(id + ": a space block needs a block or a tag");
+            if (block.block().isEmpty() && block.tag().isEmpty())
+                errors.add(id + ": a space block needs a block or a tag");
+            if (block.block().filter(EXPERIMENT_BENCH::equals).isPresent())
+                errors.add(id + ": experiment benches are counted from the materials and products, not as space blocks");
             block.block().filter(name -> !ForgeRegistries.BLOCKS.containsKey(name))
                     .ifPresent(name -> errors.add(id + ": unknown space block " + name));
             if (block.count() < 1 || block.count() > 64) errors.add(id + ": space block count must be 1 to 64");
         }
+        if (space.entities().size() > MAX_SPACE_ENTITIES)
+            errors.add(id + ": a space lists at most " + MAX_SPACE_ENTITIES + " entities");
+        for (EntityCount entity : space.entities()) {
+            if (entity.entity().isEmpty() && entity.tag().isEmpty())
+                errors.add(id + ": a space entity needs an entity or a tag");
+            entity.entity().filter(name -> !ForgeRegistries.ENTITY_TYPES.containsKey(name))
+                    .ifPresent(name -> errors.add(id + ": unknown space entity " + name));
+            if (entity.count() < 1 || entity.count() > 16) errors.add(id + ": space entity count must be 1 to 16");
+        }
+        space.researchers().ifPresent(researchers -> {
+            if (researchers.count() < 1 || researchers.count() > MAX_RESEARCHERS)
+                errors.add(id + ": researchers count must be 1 to " + MAX_RESEARCHERS);
+            if (researchers.education() < 0 || researchers.education() > MAX_EDUCATION)
+                errors.add(id + ": researchers education must be 0 to " + MAX_EDUCATION);
+        });
+    }
+
+    private void validate(Bounds bounds, String name, double lowest, double highest, List<String> errors) {
+        if (bounds.min().filter(value -> !(value >= lowest && value <= highest)).isPresent()
+                || bounds.max().filter(value -> !(value >= lowest && value <= highest)).isPresent())
+            errors.add(id + ": " + name + " must lie within " + lowest + " to " + highest);
+        if (bounds.min().isPresent() && bounds.max().isPresent() && bounds.min().get() > bounds.max().get())
+            errors.add(id + ": minimum " + name + " exceeds maximum " + name);
     }
 
     private static void validate(Distinct group, Map<String, LinkRule.Slot> slots, List<String> errors) {

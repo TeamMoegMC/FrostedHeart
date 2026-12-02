@@ -1,0 +1,64 @@
+{
+  "title": "实验台测试：额外空桌",
+  "body": "剪刀留在桌上、两张纸用掉，产出一本书和一个碗：纸空出的桌子放书，碗要一张额外的空桌。",
+  "results": [
+    "experiment_test:benches_extra_result"
+  ],
+  "access": {
+    "conditions": {
+      "idea": {
+        "kind": "idea",
+        "definition": "experiment_test:test_idea"
+      }
+    },
+    "start_all": [
+      "idea"
+    ],
+    "groups": [
+      {
+        "id": "test",
+        "reveal_any": [
+          "idea"
+        ],
+        "conditions": [
+          "idea"
+        ]
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "id": "run",
+      "type": "experiment",
+      "title": "额外空桌试验",
+      "duration": 200,
+      "space": {
+        "site": {
+          "size": 5,
+          "height": 5
+        }
+      },
+      "materials": [
+        {
+          "item": "minecraft:shears",
+          "count": 1,
+          "return_on_complete": true
+        },
+        {
+          "item": "minecraft:paper",
+          "count": 2
+        }
+      ],
+      "result": [
+        {
+          "item": "minecraft:book",
+          "count": 1
+        },
+        {
+          "item": "minecraft:bowl",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

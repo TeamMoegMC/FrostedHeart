@@ -1,0 +1,8 @@
+{
+  "title": "多种产物结论",
+  "body": "完成了「多种产物」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:benches_products_result"
+  }
+}

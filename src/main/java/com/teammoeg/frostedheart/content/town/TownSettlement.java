@@ -71,6 +71,10 @@ public final class TownSettlement {
             recalcOreChunkResources(data);
             data.residents.values().forEach(Resident::resetDailyProficiencyGrowth);
 
+            // Today's experiment posts follow the new assignments before researchers work.
+            com.teammoeg.frostedheart.content.town.buildings.institute.ResearchPostPlanner.plan(town,
+                    com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableIndex.posts(holder.getId()));
+
             stage = "production and meals";
             buildingsWork(data, level);
             // Research institute labor goes to knowledge research once every building has worked.

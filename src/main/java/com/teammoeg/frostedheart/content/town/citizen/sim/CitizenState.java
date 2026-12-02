@@ -53,10 +53,16 @@ public final class CitizenState {
 	public static final byte SLEEP = 3;
 	/** 工作 / Working */
 	public static final byte WORK = 4;
+    /**
+     * 实验：研究所实验操作岗位上的研究员在实验台的场地方框内走动，不按作息切换，由岗位安排进出。
+     * Experiment: a researcher on an experiment post walks inside the table's site box; the post, not the routine,
+     * moves them in and out.
+     */
+    public static final byte SITE = 5;
 	/** 状态总数（用于客户端配色表） / Total state count (used by client color table) */
-	public static final int STATE_COUNT = 5;
+    public static final int STATE_COUNT = 6;
 	/** 状态展示名（调试与交互反馈用） / State display names (debug and interaction feedback) */
-	public static final String[] STATE_NAMES = { "空闲", "闲逛", "回家", "睡觉", "工作" };
+    public static final String[] STATE_NAMES = {"空闲", "闲逛", "回家", "睡觉", "工作", "实验" };
 
 	/**
 	 * 各状态移动速度，单位：定点单位/tick。0 表示该状态下不移动。
@@ -91,6 +97,7 @@ public final class CitizenState {
 		SPEED[RETURN_HOME] = 200; // ≈ 3.9 方块/秒
 		SPEED[SLEEP] = 0;
 		SPEED[WORK] = 200; // ≈ 3.9 方块/秒（通勤；到岗后 dir==NONE 自然静止）
+        SPEED[SITE] = 70; // ≈ 1.4 方块/秒：在实验场地里慢慢走动
 		for (int i = 0; i < STATE_COUNT; i++){
 			MOVING[i] = SPEED[i] > 0;
         }

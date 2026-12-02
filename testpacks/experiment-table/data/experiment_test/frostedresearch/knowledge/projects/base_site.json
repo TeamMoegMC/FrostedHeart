@@ -1,0 +1,43 @@
+{
+  "title": "实验台测试：基本场地",
+  "body": "5×5、高 5 的平整空地，空旷度不低于一半。",
+  "results": [
+    "experiment_test:base_site_result"
+  ],
+  "access": {
+    "conditions": {
+      "idea": {
+        "kind": "idea",
+        "definition": "experiment_test:test_idea"
+      }
+    },
+    "start_all": [
+      "idea"
+    ],
+    "groups": [
+      {
+        "id": "test",
+        "reveal_any": [
+          "idea"
+        ],
+        "conditions": [
+          "idea"
+        ]
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "id": "run",
+      "type": "experiment",
+      "title": "基本场地试验",
+      "duration": 200,
+      "space": {
+        "site": {
+          "size": 5,
+          "height": 5
+        }
+      }
+    }
+  ]
+}

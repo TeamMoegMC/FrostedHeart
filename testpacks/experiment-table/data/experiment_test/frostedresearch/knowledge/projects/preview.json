@@ -1,0 +1,51 @@
+{
+  "title": "实验台测试：预览与声音",
+  "body": "5×5、高 5 的场地，温度在 -60 到 60°C 之间，限平原或森林；用来测预览的各种结束方式、英文界面和音效字幕。",
+  "results": [
+    "experiment_test:preview_result"
+  ],
+  "access": {
+    "conditions": {
+      "idea": {
+        "kind": "idea",
+        "definition": "experiment_test:test_idea"
+      }
+    },
+    "start_all": [
+      "idea"
+    ],
+    "groups": [
+      {
+        "id": "test",
+        "reveal_any": [
+          "idea"
+        ],
+        "conditions": [
+          "idea"
+        ]
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "id": "run",
+      "type": "experiment",
+      "title": "预览与声音试验",
+      "duration": 200,
+      "space": {
+        "site": {
+          "size": 5,
+          "height": 5
+        },
+        "temperature": {
+          "min": -60,
+          "max": 60
+        },
+        "biomes": [
+          "minecraft:plains",
+          "#minecraft:is_forest"
+        ]
+      }
+    }
+  ]
+}

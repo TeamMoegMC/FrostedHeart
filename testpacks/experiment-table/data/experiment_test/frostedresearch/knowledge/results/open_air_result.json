@@ -1,0 +1,8 @@
+{
+  "title": "露天观测结论",
+  "body": "完成了「露天观测」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:open_air_result"
+  }
+}

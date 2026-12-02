@@ -1,7 +1,7 @@
 # 知识定义、观察快照与联络规则
 
 - Status: `Current`
-- Last verified: `2026-11-19`（物品观察环境字段与用途匹配）
+- Last verified: `2026-12-01`（实验空间 v2、实验研究员与取消实验人·天；此前 2026-11-19 核对物品观察环境字段与用途匹配）
 - Scope: 知识身份、不可变观察、独立想法/成果定义、项目关系与研究需求、物品检索规则、服务端联络匹配及观察用途判定。
 - Code anchors: [
   `KnowledgeElement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/model/KnowledgeElement.java)、[
@@ -174,7 +174,8 @@ research topic 内。类型效果结构见 [成果与权限](../research/results
       "title": "knowledge.example.tracking.cold_trial",
       "duration": 1200,
       "materials": [{"item": "minecraft:feather", "count": 2}],
-      "space": {"min_volume": 8, "max_temperature": 0, "blocks": [{"tag": "minecraft:logs", "count": 4}]}
+      "space": {"site": {"size": 5, "height": 5}, "exposure": "enclosed", "temperature": {"max": 0},
+                "blocks": [{"tag": "minecraft:logs", "count": 4}]}
     }
   ]
 }
@@ -209,46 +210,65 @@ research topic 内。类型效果结构见 [成果与权限](../research/results
 
 每项需求的 `id` 在项目内唯一，是进度身份：增删一项需求不会让其他需求的进度错位。`type` 取（另有独立实物类型 sample，见[小炉与实物提交](trial-kilns-and-samples.md)）：
 
-| 类型            | 字段                                                    | 含义与校验                                                                                       |
-|---------------|-------------------------------------------------------|---------------------------------------------------------------------------------------------|
-| `evidence`    | `title`（必填）、`inputs`、`conditions`、`distinct`          | 提交一组观察，一份记录占一个槽位。`inputs` 为 1–8 个观察槽位，写法同联络规则；`conditions` 最多 10 条跨条件；不使用 `level`/`count` |
-| `calculation` | `title`（可选）、`level`（0–7，默认 0）、`count`（1–16，默认 1）、`labor` | 在绘图台赢下 `count` 局难度不低于 `level` 的连连看；不读取观察                                                   |
-| `experiment`  | `title`（必填）、`count`（1–16，默认 1）、`duration`、`materials`、`result`、`space`、`labor` | 在实验台完成 `count` 次实验，每次连续运行 `duration` tick（20–72000）；不读取观察，不使用 `level`                             |
+| 类型            | 字段                                                                     | 含义与校验                                                                                                       |
+|---------------|------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------|
+| `evidence`    | `title`（必填）、`inputs`、`conditions`、`distinct`                           | 提交一组观察，一份记录占一个槽位。`inputs` 为 1–8 个观察槽位，写法同联络规则；`conditions` 最多 10 条跨条件；不使用 `level`/`count`                   |
+| `calculation` | `title`（可选）、`level`（0–7，默认 0）、`count`（1–16，默认 1）、`labor`               | 在绘图台赢下 `count` 局难度不低于 `level` 的连连看；不读取观察                                                                    |
+| `experiment`  | `title`（必填）、`count`（1–16，默认 1）、`duration`、`materials`、`result`、`space` | 在实验台完成 `count` 次实验，每次连续运行 `duration` tick（20–72000）；不读取观察，不使用 `level`。不接受 `labor`，研究员写在 `space.researchers` |
 
 连连看 `level` 是兼容编号：0/1/2/3 对应4/5/6/7个顺序数字，新增4/5/6/7对应0/1/2/3个数字。是否足够难按实际数字数判断，不直接比较编号；纸笔等级与[完整难度表、调试研究](../research/gameplay-and-integrations.md#theory-card-game)一致。默认 level 0 仍是旧初级，避免改变既有项目和胜局。
 
 `distinct` 中每组的 `field` 必须是已知观察字段，`slots` 至少列出两个不同的已有槽位，表示这些槽位在该字段上两两不同；校验时展开为两两
 `ne` 比较，因此未知或不适用的值同样不满足。证据需求的条件不进入客户端快照，玩家看到的是作者撰写的 `title`，所以证据需求必须提供它。
 
-`duration`、`materials`、`result`、`space` 只属于实验需求。`materials` 至多 4 项，在实验开始时一次投入：每项写 `item` 或 `tag`
-（两者都写时都要满足）和 `count`（1–64，默认 1）。`tool_action` 可作为独立或附加的条件，按实际物品堆的 Forge 工具动作匹配。材料可加 `"return_on_complete": true`，每次成功计数后归还实际扣下的那几件，保留名称、耐久和 NBT。默认消耗。
-实验还可加一个 `result`，用已注册的具体物品 ID 和数量指定每次成功的固定产物。数量默认 1，最多一组。两种返还可以同时使用，例如：
+`duration`、`materials`、`result`、`space`
+只属于实验需求。材料和产物都放在实验空间里的实验桌上，规则与桌数见[实验桌](experiment-table.md#实验桌)。
+
+- `materials` 至多 16 项。每项写 `item` 或 `tag`（两者都写时都要满足）和 `count`（1–64，默认 1）。`tool_action`
+  可作为独立或附加的条件，按实际物品堆的 Forge 工具动作匹配。材料在实验完成时才用掉；加 `"return_on_complete": true`
+  的不用掉，连名称、耐久和 NBT 原样留在桌上。默认用掉。
+- `result` 是每次成功的固定产物：已注册的具体物品 ID 和数量（1–64，默认 1）。可以写一个对象，也可以写一组（至多 16
+  项），产物可以占用多张实验桌。
+- 一次实验要摆的实验桌按定义算出，至多 32 张。读取定义时标签还没绑定成员，这条上限按每组 64 个算标签材料。
+- 有材料或产物却没写 `space.site` 时，读取时补默认 5×5×5 场地并记一条警告，因为实验桌只在场地里算数。
+
+例如剪刀留在桌上、纸用掉，书放在纸空出的那张桌上，碗另要一张空桌：
 
 ```json
 {
   "id": "cut_sample", "type": "experiment", "title": "剪切试验", "duration": 200,
+  "space": {"site": {"size": 5, "height": 5}},
   "materials": [
     {"item": "minecraft:shears", "return_on_complete": true},
-    {"item": "minecraft:paper"}
+    {"item": "minecraft:paper", "count": 2}
   ],
-  "result": {"item": "minecraft:string", "count": 2}
+  "result": [{"item": "minecraft:book"}, {"item": "minecraft:bowl"}]
 }
 ```
 
-`space` 省略时不要求房间；写出时各字段为：
+`space` 省略时不要求空间；写出时各字段为（规则与界面见[实验台与实验空间](experiment-table.md)）：
 
-| 字段                                    | 默认           | 含义                                                         |
-|---------------------------------------|--------------|------------------------------------------------------------|
-| `enclosed`                            | `true`       | 实验台必须在封闭房间里。为 `false` 时只能写温度，不能写体积和方块                      |
-| `min_volume` / `max_volume`           | `1` / `4096` | 房间的空气格数，`1 ≤ min ≤ max ≤ 4096`                              |
-| `min_temperature` / `max_temperature` | 不限           | 用 `WorldTemperature.getTempAtBlock` 读取实验台所在位置的温度（°C），下限不得高于上限                                    |
-| `blocks`                              | `[]`         | 至多 8 项，每项写 `block` 或 `tag` 和 `count`（1–64）；计入房间边界和室内可通行格里的非空气方块 |
+| 字段             | 默认    | 含义                                                                                              |
+|----------------|-------|-------------------------------------------------------------------------------------------------|
+| `site`         | 无     | `{"size": 5, "height": 5}`：以实验台为中心的正方形方框，`size` 为 5–15 的奇数，`height` 为 5–12。写了它才检查基本需求（地面平整、空旷度） |
+| `min_openness` | `0.5` | 方框内可通行格的最低占比，0–1；需要 `site`                                                                      |
+| `exposure`     | 不限    | `enclosed`（方框所在房间封闭）或 `open_air`（方框顶以上无遮挡）；需要 `site`                                            |
+| `room`         | 不限    | 仅 `enclosed`：`max_area`（不小于场地面积）、`max_height`（不小于场地高度）、`min_volume`、`max_volume`（1–4096）        |
+| `temperature`  | 不限    | `{"min": .., "max": ..}`，°C；有场地取方框底层最多 9 个站立格的平均，没有场地取实验台处                                      |
+| `light`        | 不限    | `{"min": .., "max": ..}`，0–15，`getMaxLocalRawBrightness`（含天光）；取样位置同温度                           |
+| `biomes`       | 不限    | 群系 id 或 `#标签` 列表，读实验台所在位置                                                                       |
+| `altitude`     | 不限    | `{"min": .., "max": ..}`，实验台的 Y                                                                 |
+| `blocks`       | `[]`  | 至多 8 项，每项 `block` 或 `tag` 和 `count`（1–64），计入方框内和底层；不计实验桌，也不能要求实验桌；需要 `site`                     |
+| `entities`     | `[]`  | 至多 4 项，每项 `entity` 或 `tag` 和 `count`（1–16），计方框内的非玩家活体；需要 `site`                                 |
+| `researchers`  | 无     | `{"count": 1–8, "education": 0–5}`：研究所的实验操作岗位；需要 `site`                                         |
 
-房间是从实验台相邻的空气连通出去的空间：先取上方，被占时依次取北、东、南、西侧；梯子按空气计。连通空气超过 4096 格，或任何一格空气向上直通
-建筑高度上限，都视为不封闭。物品和方块 ID 必须已注册；标签不检查是否存在，空标签永远凑不够数量。实验的条件同样不进入客户端快照，玩家在研究页
-看到的是标题、次数与每次时长，在实验台上看到逐项检查结果。
+基本需求不满足时方框为红，其余（特殊与研究员）不满足为橙，全部满足为绿；实验桌不改变方框颜色。旧格式继续读取并记一条加载警告：
+`enclosed`（旧默认为真）映射为 `exposure`，`min_volume`/`max_volume` 映射为 `room` 体积，`min_temperature`/`max_temperature`
+映射为 `temperature`；写了封闭或方块却没写 `site` 时补默认 5×5×5。物品和方块 ID 必须已注册；标签不检查是否存在，空标签永远凑不够数量。需求
+id 至多 64 字符。
 
-计算与实验可以写可选的 `labor`，交给城镇研究所的研究员协作：
+计算可以写可选的 `labor`，交给城镇研究所做「理论推导」的研究员协作。实验不再接受 `labor`：旧定义里实验的 `labor`
+在读取时舍去并记警告，只靠人力的旧实验（`count` 为 0）读作已满足：
 
 ```json
 "labor": {
@@ -260,16 +280,16 @@ research topic 内。类型效果结构见 [成果与权限](../research/results
 }
 ```
 
-| 字段          | 默认      | 含义                                                                                   |
-|-------------|---------|--------------------------------------------------------------------------------------|
-| `required`  | `false` | 为假时，每完成一份协作抵玩家一局演算或一次实验；为真时，玩家的 `count` 次与一份协作都要完成，此时 `count` 可以为 0（只靠人力） |
-| `workers`   | `1`     | 每天最多投入的标准研究员，1–32                                                                  |
-| `days`      | `1`     | 一份协作的天数，1–100；一份协作共需 `workers × days` 人·天                                          |
-| `education` | `0`     | 研究员的最低教育等级，0–5；高等级研究员也可以做低等级的工作                                                    |
-| `items`     | `[]`    | 至多 4 项，每项写 `item` 或 `tag` 和 `count`（1–64）：投入满 `workers` 人的一天从城镇仓库取用的物品           |
+| 字段          | 默认      | 含义                                                                     |
+|-------------|---------|------------------------------------------------------------------------|
+| `required`  | `false` | 为假时，每完成一份协作抵玩家一局演算；为真时，玩家的 `count` 局与一份协作都要完成，此时 `count` 可以为 0（只靠人力）   |
+| `workers`   | `1`     | 每天最多投入的标准研究员，1–32                                                      |
+| `days`      | `1`     | 一份协作的天数，1–100；一份协作共需 `workers × days` 人·天                              |
+| `education` | `0`     | 研究员的最低教育等级，0–5；高等级研究员也可以做低等级的工作                                        |
+| `items`     | `[]`    | 至多 4 项，每项写 `item` 或 `tag` 和 `count`（1–64）：投入满 `workers` 人的一天从城镇仓库取用的物品 |
 
 人力不足时按实际投入的人·天累计；物品按投入比例扣除，可以是小数，物品不够时按最短缺的一项缩减当天投入。证据需求不能写
-`labor`。只靠人力的实验（`count` 为 0）不写 `duration`、`materials` 或 `space`。省略 `labor` 时居民不参与这项需求。分配与进度规则见
+`labor`。省略 `labor` 时居民不参与这项需求。分配与进度规则见
 [状态与 API](state-and-api.md#研究所人力)。
 
 需求与项目字段使用严格可选字段：字段存在但无法解码时报告错误，而不是静默回落到默认值。进度规则见

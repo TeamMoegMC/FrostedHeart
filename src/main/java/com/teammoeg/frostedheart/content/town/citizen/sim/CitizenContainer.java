@@ -68,6 +68,24 @@ public interface CitizenContainer {
 				: BlockPos.asLong(data.homeX[index], 0, data.homeZ[index]);
 	}
 
+    /**
+     * 居民在实验场地上的站立格（打包的方块坐标），不在实验岗位上时为 null。
+     * <p>
+     * Standing cells (packed block positions) of the experiment site a citizen works in, or null off any post.
+     */
+    default long[] siteCells(int index) {
+        return null;
+    }
+
+    /**
+     * 实验岗位结束后让居民离开场地：放回能正常导航的位置，恢复日常作息。
+     * <p>
+     * Takes a citizen off an ended experiment post back to where its routine can navigate again.
+     */
+    default void leaveSite(int index) {
+        sim().state[index] = CitizenState.IDLE;
+    }
+
 	/** Called after the authoritative state changes to {@link CitizenState#SLEEP}. */
 	default void onSleepEntered(int index) {
 	}

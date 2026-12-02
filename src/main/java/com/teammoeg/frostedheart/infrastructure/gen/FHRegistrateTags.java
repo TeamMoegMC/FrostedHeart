@@ -114,8 +114,13 @@ public class FHRegistrateTags {
                 .addTag(FHTags.Blocks.SOIL.tag);
 
         prov.tag(BlockTags.MINEABLE_WITH_AXE)
+                .add(FRContents.Blocks.EXPERIMENT_BENCH.get())
                 .addTag(FHTags.Blocks.TOWN_BLOCKS.tag)
                 .addTag(FHTags.Blocks.WOODEN_MACHINES.tag);
+
+        // Snow on a bench would block the free space above it that a bench needs.
+        prov.tag(BlockTags.SNOW_LAYER_CANNOT_SURVIVE_ON)
+                .add(FRContents.Blocks.EXPERIMENT_BENCH.get());
 
         prov.tag(BlockTags.MINEABLE_WITH_HOE);
 
@@ -183,6 +188,9 @@ public class FHRegistrateTags {
         prov.tag(AllTags.AllBlockTags.NON_MOVABLE.tag)
                 // multi parts
                 .add(FRContents.Blocks.DRAWING_DESK.get())
+                // bench locks and table holds record absolute positions
+                .add(FRContents.Blocks.EXPERIMENT_TABLE.get())
+                .add(FRContents.Blocks.EXPERIMENT_BENCH.get())
                 .add(IEBlocks.MetalDevices.FLUID_PUMP.get())
                 .add(IEBlocks.MetalDevices.BLAST_FURNACE_PREHEATER.get())
                 // MBS

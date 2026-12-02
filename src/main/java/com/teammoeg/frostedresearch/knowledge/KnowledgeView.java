@@ -143,7 +143,30 @@ public final class KnowledgeView {
         });
         view.put("acquisitions", history);
         service.state().laborReport().ifPresent(report -> view.put("labor_report", laborReport(service, report)));
+        view.put("experiment_tables", experimentTables(service));
         return view;
+    }
+
+    /**
+     * The team's loaded experiment tables, for "running at another table" and the journal's table status.
+     */
+    private static ListTag experimentTables(KnowledgeService service) {
+        ListTag tables = new ListTag();
+        if (service.teamId() == null) return tables;
+        for (var entry : com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableIndex.tables(service.teamId())) {
+            CompoundTag tag = new CompoundTag();
+            tag.putString("dimension", entry.dimension().location().toString());
+            tag.putLong("pos", entry.pos().asLong());
+            tag.putString("run", entry.run().toString());
+            tag.putString("requirement", entry.requirement());
+            tag.putString("status", entry.status().name());
+            tag.putInt("progress", entry.progress());
+            tag.putInt("duration", entry.duration());
+            tag.putString("reason", entry.reason());
+            tag.putLong("sync_time", entry.syncTime());
+            tables.add(tag);
+        }
+        return tables;
     }
 
     private static CompoundTag project(KnowledgeService service, net.minecraft.resources.ResourceLocation id,
@@ -315,7 +338,33 @@ public final class KnowledgeView {
         tag.putInt("level", requirement.level());
         requirement.game().ifPresent(id -> tag.putString("game", id.toString()));
         tag.putInt("count", requirement.count());
-        if (requirement.type() == ProjectRequirement.Type.EXPERIMENT) tag.putInt("duration", requirement.duration());
+        if (requirement.type() == ProjectRequirement.Type.EXPERIMENT) {
+            tag.putInt("duration", requirement.duration());
+            // What a table and the journal show before any table has looked at it: materials, outputs and the site's needs.
+            ListTag materials = new ListTag();
+            for (ProjectRequirement.Material material : requirement.materials()) {
+                CompoundTag entry = new CompoundTag();
+                material.item().ifPresent(id -> entry.putString("item", id.toString()));
+                material.tag().ifPresent(id -> entry.putString("tag", id.toString()));
+                material.toolAction().ifPresent(action -> entry.putString("tool", action));
+                entry.putInt("count", material.count());
+                if (material.returnOnComplete()) entry.putBoolean("returned", true);
+                materials.add(entry);
+            }
+            tag.put("materials", materials);
+            ListTag products = new ListTag();
+            for (ProjectRequirement.Result result : requirement.results()) {
+                CompoundTag output = new CompoundTag();
+                output.putString("item", result.item().toString());
+                output.putInt("count", result.count());
+                products.add(output);
+            }
+            tag.put("results", products);
+            List<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Line> needs =
+                    new ArrayList<>(com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSite.needs(requirement.space()));
+            needs.addAll(com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenches.needs(requirement));
+            tag.put("needs", new com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport(needs).write());
+        }
         requirement.labor().ifPresent(labor -> {
             CompoundTag value = new CompoundTag();
             value.putBoolean("required", labor.required());

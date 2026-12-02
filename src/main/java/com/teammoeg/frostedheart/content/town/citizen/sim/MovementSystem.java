@@ -95,6 +95,13 @@ public final class MovementSystem {
 			int oldTargetZ = sim.tz[i];
 			byte oldDir = sim.dir[i];
 
+                if (sim.state[i] == CitizenState.SITE) {
+                    // On an experiment site: straight steps between neighbouring standing cells, off the roads.
+                    stepOnSite(sim, i);
+                    sim.halt[i] = (byte) (sim.px[i] == oldX && sim.pz[i] == oldZ ? 1 : 0);
+                    persistedChanged |= oldX != sim.px[i] || oldZ != sim.pz[i] || oldDir != sim.dir[i];
+                    continue;
+                }
             if (roads != null) {
                 roads.tick(sched, c, sim, level, i, gameTime);
                 persistedChanged |= oldX != sim.px[i] || oldY != sim.py[i] || oldZ != sim.pz[i]
@@ -129,6 +136,28 @@ public final class MovementSystem {
      * 合成基础移动方向位移与分离力，并执行轴分离移动。
      * 基础移动速度由状态速度决定；分离力来自邻居，限制在 SEP_MAX 内。
      */
+    /**
+     * 实验场地上的一步：朝目标格中心直线移动，到达即停。目标总是相邻的站立格，所以不必绕障。
+     * <p>
+     * One step on an experiment site: straight toward the target cell's centre, stopping there. Targets are always
+     * neighbouring standing cells, so nothing needs to be walked around.
+     */
+    private static void stepOnSite(CitizenSim sim, int i) {
+        int dx = sim.tx[i] - sim.px[i], dz = sim.tz[i] - sim.pz[i];
+        long distance2 = (long) dx * dx + (long) dz * dz;
+        int speed = CitizenState.SPEED[CitizenState.SITE];
+        if (distance2 == 0) return;
+        if (distance2 <= (long) speed * speed) {
+            sim.px[i] = sim.tx[i];
+            sim.pz[i] = sim.tz[i];
+            return;
+        }
+        double distance = Math.sqrt(distance2);
+        sim.px[i] += (int) Math.round(dx * speed / distance);
+        sim.pz[i] += (int) Math.round(dz * speed / distance);
+        sim.dir[i] = (byte) CitizenState.dirFromVector(dx, dz);
+    }
+
     private void step(CitizenSimScheduler sched, CitizenSim sim, ServerLevel level, int i, long gameTime, boolean doSeparation) {
         int dx = sim.tx[i] - sim.px[i];
         int dz = sim.tz[i] - sim.pz[i];

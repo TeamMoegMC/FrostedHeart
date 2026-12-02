@@ -1,0 +1,17 @@
+// Opt-in: a disposable dedicated server for multiplayer tests. Does not alter build.gradle or the server files in run/.
+//   ./gradlew runServer -I Scripts/dedicated_server_test.init.gradle [-PserverWorld=NAME] [-PserverPort=25566]
+//
+// The server works in run/server-test (its own server.properties, eula.txt, ops.json, logs and configs), so it neither
+// opens run/world nor writes into the client's run/logs. Its world is run/saves/<serverWorld>, like every test world.
+// Scripts/experiment_table_validation.py prepares run/server-test (offline mode, flat, creative, peaceful, both test
+// players as operators) before starting it; stop the server with /stop from an operator.
+allprojects {
+    afterEvaluate {
+        minecraft.runs.server {
+            workingDirectory file("$rootDir/run/server-test")
+            // The world goes to run/saves; the server's own files (usercache.json among them) stay in run/server-test.
+            args '--nogui', '--world', '../saves/' + (project.findProperty('serverWorld') ?: 'exp-table-dedicated'),
+                    '--port', (project.findProperty('serverPort') ?: '25566')
+        }
+    }
+}

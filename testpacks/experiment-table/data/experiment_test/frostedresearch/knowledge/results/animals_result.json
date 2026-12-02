@@ -1,0 +1,8 @@
+{
+  "title": "动物观察结论",
+  "body": "完成了「动物观察」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:animals_result"
+  }
+}

@@ -22,6 +22,7 @@
     "frostedheart:transport_station",
     "frostedheart:research_institute",
     "#frostedheart:town/blocks",
-    "#frostedheart:machines/wooden"
+    "#frostedheart:machines/wooden",
+    "frostedresearch:experiment_bench"
   ]
 }

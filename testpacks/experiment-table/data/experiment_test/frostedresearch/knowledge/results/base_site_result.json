@@ -1,0 +1,8 @@
+{
+  "title": "基本场地结论",
+  "body": "完成了「基本场地」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:base_site_result"
+  }
+}

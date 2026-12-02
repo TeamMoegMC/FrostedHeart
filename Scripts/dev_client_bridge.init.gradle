@@ -3,6 +3,11 @@
 //   ./gradlew runClient -I Scripts/dev_client_bridge.init.gradle
 // Then drive it with: python3 Scripts/agent_client.py "<command>" ...
 //
+// A second client for multiplayer tests runs in the same game directory run/ with its own command folder and name:
+//   ./gradlew runClient -I Scripts/dev_client_bridge.init.gradle -PagentBridgeDir=agent2 -PagentUsername=Dev2
+// and is driven with: python3 Scripts/agent_client.py --dir run/agent2 "<command>" ...
+// Both clients share run/options.txt and run/logs; check options.txt afterwards.
+//
 // The bridge is compiled on its own, into an agentBridge source set made only of the devtools package of
 // src/gametest/java, with no resources. Do not add the whole gameTest source set to this run: it also brings
 // in src/gametest/resources (the frostedheart_deposits:* test dimensions, test worldgen, a flat world preset
@@ -23,6 +28,8 @@ allprojects {
         minecraft.runs.client {
             mods { frostedheart { source agentBridge } }
             property 'frostedheart.agentBridge', 'true'
+            if (project.hasProperty('agentBridgeDir')) property 'frostedheart.agentBridge.dir', project.property('agentBridgeDir')
+            if (project.hasProperty('agentUsername')) args '--username', project.property('agentUsername')
             // A fixed window keeps screenshot sizes and GUI coordinates comparable between runs.
             args '--width', '1280', '--height', '720'
         }

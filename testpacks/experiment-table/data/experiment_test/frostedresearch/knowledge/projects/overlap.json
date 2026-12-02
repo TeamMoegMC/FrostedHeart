@@ -1,0 +1,50 @@
+{
+  "title": "实验台测试：实验空间重叠",
+  "body": "一份黏土，7×7 的场地，时长 1 分钟，要做两次；两张实验台的方框重叠时，先开始的占用空间。",
+  "results": [
+    "experiment_test:overlap_result"
+  ],
+  "access": {
+    "conditions": {
+      "idea": {
+        "kind": "idea",
+        "definition": "experiment_test:test_idea"
+      }
+    },
+    "start_all": [
+      "idea"
+    ],
+    "groups": [
+      {
+        "id": "test",
+        "reveal_any": [
+          "idea"
+        ],
+        "conditions": [
+          "idea"
+        ]
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "id": "run",
+      "type": "experiment",
+      "title": "重叠试验",
+      "count": 2,
+      "duration": 1200,
+      "space": {
+        "site": {
+          "size": 7,
+          "height": 5
+        }
+      },
+      "materials": [
+        {
+          "item": "minecraft:clay_ball",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

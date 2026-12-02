@@ -62,20 +62,40 @@ public final class MergedRunDeviceGameTests {
             h.succeed();
         }
     }
+    /** A stone floor under the default 5x5 site of a table at {@code pos}, and the table, owned by the actor's team. */
+    static ExperimentTableBlockEntity table(GameTestHelper h, ControlledFurnaceGameTests.Actor actor, BlockPos pos) {
+        for (int x = -2; x <= 2; x++)
+            for (int z = -2; z <= 2; z++) h.setBlock(pos.offset(x, -1, z), net.minecraft.world.level.block.Blocks.STONE);
+        h.setBlock(pos, FRContents.Blocks.EXPERIMENT_TABLE.get());
+        var table = (ExperimentTableBlockEntity) h.getBlockEntity(pos);
+        com.teammoeg.frostedresearch.mixinutil.IOwnerTile.trySetOwner(table, actor.team.getId());
+        return table;
+    }
+
+    /** An experiment bench holding a copy of {@code stack}, or nothing. */
+    static ExperimentBenchBlockEntity bench(GameTestHelper h, BlockPos pos, ItemStack stack) {
+        h.setBlock(pos, FRContents.Blocks.EXPERIMENT_BENCH.get());
+        var bench = (ExperimentBenchBlockEntity) h.getBlockEntity(pos);
+        bench.setStack(stack);
+        return bench;
+    }
+
     @GameTest(batch="m6_invested_experiment",template="trial_kiln_empty",timeoutTicks=160)
-    public static void experimentStandbyPreservesSpentMaterialsAndProgressIncludingStaleMenuActions(GameTestHelper h){
+    public static void experimentStandbyKeepsHeldBenchesAndProgressIncludingStaleMenuActions(GameTestHelper h){
         var scope=new ControlledFurnaceGameTests.Scope();try{
             install();var a=scope.actor(h);var s=a.service();mergePair(s);
-            h.setBlock(new BlockPos(1,1,1),FRContents.Blocks.EXPERIMENT_TABLE.get());var table=(ExperimentTableBlockEntity)h.getBlockEntity(new BlockPos(1,1,1));
-            com.teammoeg.frostedresearch.mixinutil.IOwnerTile.trySetOwner(table,a.team.getId());
-            table.getInventory().setStackInSlot(0,new ItemStack(Items.CLAY_BALL));
-            h.assertTrue(table.select(a.player,EARLY,"early_experiment") && table.start(a.player),"start actual optional experiment with one paid clay");
+            var table=table(h,a,new BlockPos(3,1,3));
+            var clay=bench(h,new BlockPos(3,1,5),new ItemStack(Items.CLAY_BALL));
+            h.assertTrue(table.select(a.player,EARLY,"early_experiment") && table.start(a.player),"start actual optional experiment with one clay on a bench");
             h.runAfterDelay(25,()->ControlledFurnaceGameTests.guard(scope,()->{
-                int progress=table.progress();h.assertTrue(progress>0 && table.getInventory().getStackInSlot(0).isEmpty(),"real ticks accrued paid progress");
-                s.recordCalculation(LATE,"finish",1);s.finishResearch(LATE);table.check(a.player);
+                int progress=table.progress();
+                h.assertTrue(progress>0 && clay.stack().is(Items.CLAY_BALL) && clay.lockKind()==ExperimentBenchBlockEntity.Kind.SUPPLY,
+                    "real ticks accrued progress while the clay stays locked on its bench");
+                s.recordCalculation(LATE,"finish",1);s.finishResearch(LATE);
                 h.assertTrue(!table.start(a.player) && table.progress()==progress && table.run().equals(EARLY),"stale check/start cannot clear standby investment");
                 h.runAfterDelay(30,()->ControlledFurnaceGameTests.guard(scope,()->{
-                    h.assertTrue(table.progress()==progress && table.status()==ExperimentTableBlockEntity.Status.PAUSED,"loaded ticks pause without clearing progress");
+                    h.assertTrue(table.progress()==progress && table.status()==ExperimentTableBlockEntity.Status.PAUSED
+                        && clay.lockKind()==ExperimentBenchBlockEntity.Kind.SUPPLY,"loaded ticks pause without clearing progress or the bench");
                     s.forget(KnowledgeKey.result(RESULT));
                     h.runAfterDelay(30,()->ControlledFurnaceGameTests.guard(scope,()->{
                         try{h.assertTrue(table.progress()>progress && table.run().equals(EARLY) && !table.message().equals("standby"),"forget resumes paid experiment and clears obsolete pause message");h.succeed();}
@@ -86,8 +106,13 @@ public final class MergedRunDeviceGameTests {
         }catch(RuntimeException|Error e){scope.close();throw e;}
     }
 
+    /**
+     * 两张实验台做同一项只算一次的实验：存档读档后持有关系仍在；只有算数的那台用掉黏土、产出瓶子，另一台什么也不用掉。
+     * Two tables run an experiment that counts once: the holds survive a save and load, only the credited table uses
+     * up its clay and makes the bottles, and the other uses up nothing.
+     */
     @GameTest(batch="experiment_returns",template="trial_kiln_empty",timeoutTicks=100)
-    public static void experimentReturnsSurviveSaveAndOnlyPayOnce(GameTestHelper h) {
+    public static void experimentRunsSurviveSaveAndOnlyPayOnce(GameTestHelper h) {
         var scope = new ControlledFurnaceGameTests.Scope();
         try {
             install();
@@ -97,44 +122,85 @@ public final class MergedRunDeviceGameTests {
             tool.setDamageValue(17);
             tool.setHoverName(net.minecraft.network.chat.Component.literal("Lab shears"));
             var tables = new ArrayList<ExperimentTableBlockEntity>();
-            for (var pos : List.of(new BlockPos(1, 1, 1), new BlockPos(3, 1, 1))) {
-                h.setBlock(pos, FRContents.Blocks.EXPERIMENT_TABLE.get());
-                var table = (ExperimentTableBlockEntity) h.getBlockEntity(pos);
+            var benches = new ArrayList<ExperimentBenchBlockEntity>();
+            for (int x : new int[]{2, 8}) {
+                var table = table(h, actor, new BlockPos(x, 1, 3));
                 tables.add(table);
-                com.teammoeg.frostedresearch.mixinutil.IOwnerTile.trySetOwner(table, actor.team.getId());
+                var shears = bench(h, new BlockPos(x - 1, 1, 5), tool);
+                var clay = bench(h, new BlockPos(x, 1, 5), new ItemStack(Items.CLAY_BALL, 2));
+                benches.add(shears);
+                benches.add(clay);
                 h.assertTrue(table.select(actor.player, EARLY, "return_test"), "target is available");
-                table.getInventory().setStackInSlot(0, tool.copy());
-                table.getInventory().setStackInSlot(1, new ItemStack(Items.CLAY_BALL));
-                for (int i = 0; i < table.getOutputs().getSlots(); i++)
-                    table.getOutputs().setStackInSlot(i, new ItemStack(Items.STONE, 64));
-                h.assertTrue(!table.start(actor.player) && ItemStack.matches(tool, table.getInventory().getStackInSlot(0))
-                        && table.getInventory().getStackInSlot(1).getCount() == 1, "full outputs preserve both inputs");
-                for (int i = 0; i < table.getOutputs().getSlots(); i++) table.getOutputs().extractItem(i, 64, false);
-                table.getOutputs().setStackInSlot(0, new ItemStack(Items.GLASS_BOTTLE, 8));
-                h.assertTrue(table.start(actor.player), "can reserve room alongside earlier products");
-                var menu = new ExperimentTableMenu(1, actor.player.getInventory(), table);
-                int outputIndex = ExperimentTableBlockEntity.MATERIAL_SLOTS;
-                h.assertTrue(!menu.getSlot(outputIndex).mayPlace(new ItemStack(Items.GLASS_BOTTLE)),
-                        "players cannot fill reserved output slots");
-                h.assertTrue(menu.quickMoveStack(actor.player, outputIndex).getCount() == 8
-                        && table.getOutputs().getStackInSlot(0).isEmpty(), "previous output remains collectible during a run");
+                h.assertTrue(!table.start(actor.player) && clay.stack().getCount() == 2 && clay.lockKind() == null && shears.lockKind() == null,
+                        "two clay leave one on the bench, so the bottles have nowhere to go and nothing starts");
+                clay.setStack(new ItemStack(Items.CLAY_BALL));
+                h.assertTrue(table.start(actor.player), "with exactly one clay its bench takes the bottles");
+                h.assertTrue(shears.lockKind() == ExperimentBenchBlockEntity.Kind.SUPPLY && clay.lockKind() == ExperimentBenchBlockEntity.Kind.SUPPLY,
+                        "both benches are locked for the run");
+                h.assertTrue(new ExperimentTableMenu(1, actor.player.getInventory(), table).slots.isEmpty(), "the table has no slots");
                 var saved = table.saveWithFullMetadata();
-                table.stop();
+                table.stop(actor.player);
+                h.assertTrue(shears.lockKind() == null && clay.stack().getCount() == 1, "stopping frees the benches and uses up nothing");
                 table.load(saved);
             }
             h.runAfterDelay(45, () -> ControlledFurnaceGameTests.guard(scope, () -> {
                 try {
-                    int bottles = 0, tools = 0, completed = 0;
-                    for (var table : tables) {
-                        completed += table.completed();
-                        for (int i = 0; i < table.getOutputs().getSlots(); i++) {
-                            var stack = table.getOutputs().getStackInSlot(i);
-                            if (stack.is(Items.GLASS_BOTTLE)) bottles += stack.getCount();
-                            else if (ItemStack.matches(tool, stack)) tools++;
-                            else h.assertTrue(stack.isEmpty(), "only the exact original and the defined result are returned");
-                        }
+                    int bottles = 0, tools = 0, clay = 0, completed = 0;
+                    for (var table : tables) completed += table.completed();
+                    for (var bench : benches) {
+                        var stack = bench.stack();
+                        if (stack.is(Items.GLASS_BOTTLE)) bottles += stack.getCount();
+                        else if (ItemStack.matches(tool, stack)) tools++;
+                        else if (stack.is(Items.CLAY_BALL)) clay += stack.getCount();
+                        else h.assertTrue(stack.isEmpty(), "only the exact tool, the clay and the defined product are on the benches");
+                        h.assertTrue(bench.lockKind() == null, "no bench stays locked once the runs are over");
                     }
-                    h.assertTrue(completed == 1 && tools == 1 && bottles == 2, "one credited run delivers both products exactly once");
+                    // The credited table makes its product once; the table beaten to it uses up nothing.
+                    h.assertTrue(completed == 1 && bottles == 2 && tools == 2 && clay == 1,
+                            "one credited run makes the bottles once and the other keeps its clay: bottles " + bottles + ", tools " + tools + ", clay " + clay);
+                    h.succeed();
+                } finally {
+                    scope.close();
+                }
+            }));
+        } catch (RuntimeException | Error e) {
+            scope.close();
+            throw e;
+        }
+    }
+
+    /**
+     * 玩家停止、阶段推进让实验台放下实验，都不用掉任何东西，实验桌解锁。
+     * Neither a player's stop nor a stage change that takes the experiment away uses up anything; the benches unlock.
+     */
+    @GameTest(batch="experiment_refunds",template="trial_kiln_empty",timeoutTicks=100)
+    public static void stoppingAndAnEndedTargetUseUpNothing(GameTestHelper h) {
+        var scope = new ControlledFurnaceGameTests.Scope();
+        try {
+            install();
+            var actor = scope.actor(h);
+            var service = actor.service();
+            mergePair(service);
+            var table = table(h, actor, new BlockPos(3, 1, 3));
+            var tool = new ItemStack(Items.SHEARS);
+            tool.setDamageValue(9);
+            var shears = bench(h, new BlockPos(2, 1, 5), tool);
+            var clay = bench(h, new BlockPos(3, 1, 5), new ItemStack(Items.CLAY_BALL));
+            h.assertTrue(table.select(actor.player, EARLY, "return_test"), "the return test is available");
+            h.assertTrue(table.start(actor.player) && clay.stack().getCount() == 1 && clay.lockKind() == ExperimentBenchBlockEntity.Kind.SUPPLY,
+                    "the run locks the clay where it lies");
+            table.stop(actor.player);
+            h.assertTrue(table.status() == ExperimentTableBlockEntity.Status.PREPARING && ItemStack.matches(tool, shears.stack())
+                    && clay.stack().getCount() == 1 && clay.lockKind() == null && shears.lockKind() == null, "stopping uses up nothing and frees the benches");
+            h.assertTrue(table.start(actor.player), "a second run starts");
+            // Moving the record to its next stage takes the experiment away from the table.
+            service.recordCalculation(EARLY, "first", 1);
+            service.advanceStage(EARLY, "early");
+            h.runAfterDelay(25, () -> ControlledFurnaceGameTests.guard(scope, () -> {
+                try {
+                    h.assertTrue(table.run() == null && table.status() == ExperimentTableBlockEntity.Status.IDLE, "the table lets the experiment go");
+                    h.assertTrue(ItemStack.matches(tool, shears.stack()) && clay.stack().getCount() == 1 && clay.lockKind() == null && shears.lockKind() == null,
+                            "an ended target leaves the tool and the clay on their free benches");
                     h.succeed();
                 } finally {
                     scope.close();
@@ -158,13 +224,13 @@ public final class MergedRunDeviceGameTests {
     public static void staleSharedDeviceClicksKeepOtherPlayersChosenAndPaidRun(GameTestHelper h){
         var scope=new ControlledFurnaceGameTests.Scope();try{
             install();var a=scope.actor(h);var b=scope.actor(h);scope.share(b,a);var service=a.service();mergePair(service);
-            h.setBlock(new BlockPos(1,1,1),FRContents.Blocks.EXPERIMENT_TABLE.get());var table=(ExperimentTableBlockEntity)h.getBlockEntity(new BlockPos(1,1,1));
-            com.teammoeg.frostedresearch.mixinutil.IOwnerTile.trySetOwner(table,a.team.getId());
+            var table=table(h,a,new BlockPos(3,1,3));
+            var clay=bench(h,new BlockPos(3,1,5),ItemStack.EMPTY);
             a.player.containerMenu=new ExperimentTableMenu(20,a.player.getInventory(),table);b.player.containerMenu=new ExperimentTableMenu(21,b.player.getInventory(),table);
             wire(new ExperimentTableActionPacket(table.getBlockPos(),ExperimentTableActionPacket.Action.SELECT,EARLY.toString(),"early_experiment")).apply(a.player);
             var delayedStop=wire(new ExperimentTableActionPacket(table.getBlockPos(),ExperimentTableActionPacket.Action.STOP,EARLY.toString(),"early_experiment"));
             var delayedStart=wire(new ExperimentTableActionPacket(table.getBlockPos(),ExperimentTableActionPacket.Action.START,EARLY.toString(),"early_experiment"));
-            table.getInventory().setStackInSlot(0,new ItemStack(Items.CLAY_BALL));
+            clay.setStack(new ItemStack(Items.CLAY_BALL));
             wire(new ExperimentTableActionPacket(table.getBlockPos(),ExperimentTableActionPacket.Action.SELECT,LATE.toString(),"late_experiment")).apply(b.player);
             wire(new ExperimentTableActionPacket(table.getBlockPos(),ExperimentTableActionPacket.Action.START,LATE.toString(),"late_experiment")).apply(b.player);
             h.runAfterDelay(25,()->ControlledFurnaceGameTests.guard(scope,()->{
@@ -172,7 +238,8 @@ public final class MergedRunDeviceGameTests {
                     int progress=table.progress();h.assertTrue(progress>0 && table.status()==ExperimentTableBlockEntity.Status.RUNNING,"B really started and paid for R2 on the shared table");
                     delayedStop.apply(a.player);delayedStart.apply(a.player);
                     h.assertTrue(table.run().equals(LATE) && table.requirement().equals("late_experiment") && table.progress()==progress
-                        && table.status()==ExperimentTableBlockEntity.Status.RUNNING && table.getInventory().getStackInSlot(0).isEmpty(),"A's old R1 stop/start only refresh; R2 paid progress is intact");
+                        && table.status()==ExperimentTableBlockEntity.Status.RUNNING && clay.lockKind()==ExperimentBenchBlockEntity.Kind.SUPPLY,
+                        "A's old R1 stop/start only refresh; R2's progress and its locked clay are intact");
                     var f=ControlledFurnaceGameTests.furnace(h,new BlockPos(4,1,1));
                     f.claim(a.player);
                     ControlledFurnaceGameTests.fill(f, 1, 2);

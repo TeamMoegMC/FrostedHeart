@@ -34,6 +34,7 @@ import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
 import com.teammoeg.frostedheart.bootstrap.common.FHEntityTypes;
 import com.teammoeg.frostedheart.bootstrap.common.FHFluids;
+import com.teammoeg.frostedheart.bootstrap.common.FHGameRules;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
 import com.teammoeg.frostedheart.bootstrap.common.FHLoot;
 import com.teammoeg.frostedheart.bootstrap.common.FHMenuTypes;
@@ -243,11 +244,13 @@ public class FHMain {
 		
 		// modify default value
 		GameRules.GAME_RULE_TYPES.put(GameRules.RULE_SPAWN_RADIUS, IntegerValue.create(0));
+		event.enqueueWork(FHGameRules::init);
 
 		//town stuff
 		ITownProviderSerializable.registerAll();
 		// Research institutes grant their teams knowledge capacity.
 		com.teammoeg.frostedheart.content.town.buildings.institute.InstituteKnowledgeCapacity.register();
+        com.teammoeg.frostedheart.content.town.buildings.institute.ResearchPostPlanner.register();
 
 		// stupid vanilla
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHBlocks.RYE_BLOCK.asItem(), 0.3f);

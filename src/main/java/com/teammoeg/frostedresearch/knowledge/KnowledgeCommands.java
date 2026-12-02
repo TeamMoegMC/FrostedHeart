@@ -68,6 +68,17 @@ public final class KnowledgeCommands {
             return feedback(c, "SUCCESS");
         })));
         root.then(Commands.literal("research").requires(source -> source.hasPermission(2))
+                // Opens a run as the creative catalogue does, without its prerequisites; for testing and authoring.
+                .then(Commands.literal("start")
+                        .then(Commands.argument("project", ResourceLocationArgument.id())
+                                .suggests((context, builder) -> SharedSuggestionProvider.suggestResource(KnowledgeDefinitions.current().projects().keySet(), builder))
+                                .executes(context -> {
+                                    ResourceLocation project = ResourceLocationArgument.getId(context, "project");
+                                    if (!KnowledgeDefinitions.current().projects().containsKey(project))
+                                        return feedback(context, "NOT_FOUND");
+                                    var run = KnowledgeService.forPlayer(context.getSource().getPlayerOrException()).creativeResearchRun(project);
+                                    return feedback(context, run.isPresent() ? "SUCCESS" : "UNAVAILABLE");
+                                })))
                 .then(Commands.literal("complete")
                         .then(Commands.argument("project", ResourceLocationArgument.id())
                                 .suggests((context, builder) -> SharedSuggestionProvider.suggestResource(KnowledgeDefinitions.current().projects().keySet(), builder))

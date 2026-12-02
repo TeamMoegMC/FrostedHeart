@@ -23,11 +23,13 @@ package com.teammoeg.frostedresearch.knowledge.experiment;
 import com.teammoeg.chorda.block.CBlock;
 import com.teammoeg.chorda.block.CEntityBlock;
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
+import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedresearch.FRContents;
-import com.teammoeg.frostedresearch.Lang;
+import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.mixinutil.IOwnerTile;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -55,16 +57,39 @@ public class ExperimentTableBlock extends CBlock implements CEntityBlock<Experim
         return FRContents.BlockEntityTypes.EXPERIMENT_TABLE;
     }
 
+    /**
+     * 右键打开本队的实验台；第一次使用时归属使用者的队伍。空手潜行右键结束自己在这张实验台的场地预览。
+     * Opens a table of the player's team, claiming an unowned one; an empty-handed sneak-use ends the player's preview.
+     */
     @Override
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
-        if (!level.isClientSide && hand == InteractionHand.MAIN_HAND && !player.isShiftKeyDown()
+        if (!level.isClientSide && hand == InteractionHand.MAIN_HAND && player instanceof ServerPlayer server
                 && CUtils.getExistingTileEntity(level, pos) instanceof ExperimentTableBlockEntity table) {
-            UUID team = CTeamDataManager.get(player).getId();
-            IOwnerTile.trySetOwner(table, team);
-            if (team != null && team.equals(IOwnerTile.getOwner(table)))
-                NetworkHooks.openScreen((ServerPlayer) player, table, pos);
-            else
-                player.displayClientMessage(Lang.translateMessage("research.not_owned"), true);
+            TeamDataHolder holder = CTeamDataManager.get(player);
+            UUID team = holder == null ? null : holder.getId();
+            if (team != null && IOwnerTile.getOwner(table) == null) {
+                IOwnerTile.trySetOwner(table, team);
+                table.setChanged();
+            }
+            UUID owner = IOwnerTile.getOwner(table);
+            if (team == null || !team.equals(owner)) {
+                TeamDataHolder owners = owner == null || CTeamDataManager.INSTANCE == null ? null : CTeamDataManager.INSTANCE.get(owner);
+                String name = owners == null ? null : owners.getOwnerName();
+                // A team record can lack its owner's name until the team next changes; the team's own name says the same.
+                if ((name == null || name.isBlank()) && owners != null && owners.getTeam() != null)
+                    name = owners.getTeam().getName();
+                // A team that is gone or never had a name is just "another team".
+                player.displayClientMessage(name == null || name.isBlank()
+                        ? Component.translatable("message.frostedresearch.experiment.not_owned.unknown")
+                        : Component.translatable("message.frostedresearch.experiment.not_owned", name), true);
+            } else if (player.isShiftKeyDown()) {
+                table.handBack(server);
+                table.unwatch(server, true);
+                FRNetwork.INSTANCE.sendPlayer(server, new ExperimentSitePacket(pos, "", "", ExperimentSite.Scan.NONE));
+            } else {
+                table.handBack(server);
+                NetworkHooks.openScreen(server, table, pos);
+            }
         }
         return InteractionResult.SUCCESS;
     }
@@ -72,15 +97,8 @@ public class ExperimentTableBlock extends CBlock implements CEntityBlock<Experim
     @SuppressWarnings("deprecation")
     @Override
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
-        if (level.getBlockEntity(pos) instanceof ExperimentTableBlockEntity table && state.getBlock() != newState.getBlock()) {
-            for (var inventory : java.util.List.of(table.getInventory(), table.getOutputs())) {
-                for (int i = 0; i < inventory.getSlots(); i++) {
-                    ItemStack stack = inventory.getStackInSlot(i);
-                    inventory.setStackInSlot(i, ItemStack.EMPTY);
-                    if (!stack.isEmpty()) popResource(level, pos, stack);
-                }
-            }
-        }
+        if (level.getBlockEntity(pos) instanceof ExperimentTableBlockEntity table && state.getBlock() != newState.getBlock())
+            table.broken();
         super.onRemove(state, level, pos, newState, isMoving);
     }
 }

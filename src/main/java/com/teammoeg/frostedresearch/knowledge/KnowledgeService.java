@@ -608,8 +608,9 @@ public final class KnowledgeService {
 
     /**
      * Stored progress counts only while it satisfies the current definition, so changed requirements may need new work.
-     * A calculation or experiment is met once the player's games or experiments, together with any labor shares
-     * standing in for them, reach its count, and any required labor is finished.
+     * A calculation is met once the player's games, together with any labor shares standing in for them, reach its
+     * count and any required labor is finished; an experiment once its table runs reach its count. Experiments take no
+     * labor: their researchers work at the table on an experiment post.
      */
     public boolean requirementMet(ResearchHistory run, ProjectRequirement requirement) {
         return switch (requirement.type()) {
@@ -995,7 +996,8 @@ public final class KnowledgeService {
         record Demand(UUID run, ProjectRequirement requirement, ProjectRequirement.Labor labor, double wanted) {
         }
         List<Demand> demands = new ArrayList<>();
-        List<ResearchHistory> runs = state.research().values().stream().filter(ResearchHistory::open)
+        // Only runs a player could advance take labor; standby and legacy-superseded runs keep their progress for later.
+        List<ResearchHistory> runs = state.research().values().stream().filter(this::runActive)
                 .sorted(Comparator.comparingLong(ResearchHistory::time).thenComparing(run -> run.id().toString())).toList();
         for (ResearchHistory run : runs)
             for (ProjectRequirement requirement : requirements(run)) {

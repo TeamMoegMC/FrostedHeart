@@ -1,0 +1,51 @@
+{
+  "title": "实验台测试：多人与专用服务器",
+  "body": "5×5、高 5 的场地，温度在 -60 到 60°C 之间，限平原或森林；在专用服务器上由两名玩家一起测。",
+  "results": [
+    "experiment_test:team_result"
+  ],
+  "access": {
+    "conditions": {
+      "idea": {
+        "kind": "idea",
+        "definition": "experiment_test:test_idea"
+      }
+    },
+    "start_all": [
+      "idea"
+    ],
+    "groups": [
+      {
+        "id": "test",
+        "reveal_any": [
+          "idea"
+        ],
+        "conditions": [
+          "idea"
+        ]
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "id": "run",
+      "type": "experiment",
+      "title": "多人协作试验",
+      "duration": 1200,
+      "space": {
+        "site": {
+          "size": 5,
+          "height": 5
+        },
+        "temperature": {
+          "min": -60,
+          "max": 60
+        },
+        "biomes": [
+          "minecraft:plains",
+          "#minecraft:is_forest"
+        ]
+      }
+    }
+  ]
+}

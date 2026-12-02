@@ -6,5 +6,106 @@
   "mc_roll": {
     "subtitle": "subtitle.frostedresearch.mechanical_calculator_roll",
     "sounds": [ "frostedresearch:mech_calc_roll" ]
+  },
+  "experiment_start": {
+    "subtitle": "subtitle.frostedresearch.experiment_start",
+    "sounds": [
+      {
+        "name": "minecraft:block/smithing_table/smithing_table1",
+        "volume": 0.7
+      },
+      {
+        "name": "minecraft:block/smithing_table/smithing_table2",
+        "volume": 0.7
+      }
+    ]
+  },
+  "experiment_pause": {
+    "subtitle": "subtitle.frostedresearch.experiment_pause",
+    "sounds": [
+      {
+        "name": "minecraft:note/bass",
+        "volume": 0.8,
+        "pitch": 0.6
+      }
+    ]
+  },
+  "experiment_resume": {
+    "subtitle": "subtitle.frostedresearch.experiment_resume",
+    "sounds": [
+      {
+        "name": "minecraft:note/hat",
+        "volume": 0.6,
+        "pitch": 1.2
+      }
+    ]
+  },
+  "experiment_complete": {
+    "subtitle": "subtitle.frostedresearch.experiment_complete",
+    "sounds": [
+      {
+        "name": "minecraft:block/amethyst/resonate1",
+        "volume": 1.0
+      },
+      {
+        "name": "minecraft:block/amethyst/resonate2",
+        "volume": 1.0
+      }
+    ]
+  },
+  "experiment_ready": {
+    "subtitle": "subtitle.frostedresearch.experiment_ready",
+    "sounds": [
+      {
+        "name": "minecraft:note/icechime",
+        "volume": 0.6
+      }
+    ]
+  },
+  "experiment_check": {
+    "sounds": [
+      {
+        "name": "minecraft:note/hat",
+        "volume": 0.35
+      }
+    ]
+  },
+  "experiment_bench_put": {
+    "subtitle": "subtitle.frostedresearch.experiment_bench_put",
+    "sounds": [
+      {
+        "name": "minecraft:entity.item_frame.add_item",
+        "type": "event"
+      }
+    ]
+  },
+  "experiment_bench_take": {
+    "subtitle": "subtitle.frostedresearch.experiment_bench_take",
+    "sounds": [
+      {
+        "name": "minecraft:entity.item_frame.remove_item",
+        "type": "event"
+      }
+    ]
+  },
+  "experiment_bench_locked": {
+    "subtitle": "subtitle.frostedresearch.experiment_bench_locked",
+    "sounds": [
+      {
+        "name": "minecraft:block.chest.locked",
+        "type": "event",
+        "volume": 0.6
+      }
+    ]
+  },
+  "experiment_bench_product": {
+    "subtitle": "subtitle.frostedresearch.experiment_bench_product",
+    "sounds": [
+      {
+        "name": "minecraft:block.amethyst_block.chime",
+        "type": "event",
+        "pitch": 1.2
+      }
+    ]
   }
 }

@@ -7,6 +7,8 @@ Commands run one at a time, in order; the script prints each JSON result and sto
 Commands may be queued before the client has finished starting. GUI coordinates are the scaled GUI
 coordinates reported by 'screen' (multiply by guiScale for screenshot pixels).
 
+A second client started with -PagentBridgeDir=agent2 -PagentUsername=Dev2 is driven with --dir run/agent2.
+
 Apart from the bridge class, the client has the same mods and data as a plain ./gradlew runClient
 (no GameTest resources), so a plain client can open the worlds it creates or opens.
 
@@ -19,7 +21,7 @@ Apart from the bridge class, the client has the same mods and data as a plain ./
     command <text>                 send a chat message
     messages                       recent chat and system messages
     look <yaw> <pitch>             set the view direction
-    lookat <x> <y> <z>             look at the centre of a block
+    lookat <x> <y> <z> [exact]     look at the centre of a block, or with "exact" at that very point
     key <name>                     press a key: e, escape, key.mouse.right (use the looked-at block), ...
     type <text>                    type text into the open screen
     click <x> <y> [left|right|middle]       click inside the open screen
@@ -35,6 +37,11 @@ Apart from the bridge class, the client has the same mods and data as a plain ./
     cui-get <JSON>                 read property/field: selector, field, optional direct
     cui-set <JSON>                 set property/field: selector, field, value, optional direct
     screenshot [name]              save a PNG of the next frame and return its path
+    guiscale <n>                   set the GUI scale (0 = auto) and report the scaled size; set it back before quitting
+    clearchat                      clear the chat on screen (before a screenshot); 'messages' keeps its history
+    experiment-preview             whether the experiment-site preview (HUD and outline) is active, and for which table
+    sneak on|off                   hold or release the sneak key (a screen opening releases it)
+    subtitles on|off               show or hide sound subtitles; set it back before quitting
     wait <ticks>                   wait for game ticks
     roads setup|populate|status    disposable town-road fixture / real residents / rendering observations
     roads hunting                 create a hunting sample in a disposable fixture

@@ -75,7 +75,9 @@ import com.teammoeg.frostedheart.item.snowsack.network.ToggleDeleteOverflowMessa
 
 public class FHNetwork extends CBaseNetwork {
     @Override
-    protected String protocolVersion(String modVersion) { return modVersion + ":town-view-1:building-data-3:town-ui-3:infrared-stream-1:citizen-road-1:soil-thermometer-4:stratadrill-work-1:stratadrill-materials-1"; }
+    protected String protocolVersion(String modVersion) {
+        return modVersion + ":town-view-1:building-data-4:town-ui-4:infrared-stream-1:citizen-road-2:soil-thermometer-4:stratadrill-work-1:stratadrill-materials-1";
+    }
 	private FHNetwork() {
 		super(FHMain.MODID);
 	}
@@ -153,6 +155,7 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("town_tower_update", com.teammoeg.frostedheart.content.town.network.TownTowerUpdatePacket.class);
         registerMessage("town_ui_mode", com.teammoeg.frostedheart.content.town.ui.TownUiModeS2CPacket.class);
         registerMessage("town_building_rename", com.teammoeg.frostedheart.content.town.network.TownBuildingRenameRequestPacket.class);
+        registerMessage("town_institute_post_pause", com.teammoeg.frostedheart.content.town.network.InstitutePostPauseRequestPacket.class);
         registerMessage("town_resident_name_edit_request", TownResidentNameEditRequestPacket.class);
         registerMessage("town_signal_notification", TownSignalNotificationPacket.class);
         registerMessage("town_transport_shortage_notification", TownTransportShortageNotificationPacket.class);

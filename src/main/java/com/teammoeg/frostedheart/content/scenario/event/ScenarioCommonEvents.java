@@ -21,6 +21,7 @@ package com.teammoeg.frostedheart.content.scenario.event;
 
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
+import com.teammoeg.frostedheart.bootstrap.common.FHGameRules;
 import com.teammoeg.frostedheart.content.scenario.EventTriggerType;
 import com.teammoeg.frostedheart.content.scenario.FHScenario;
 import com.teammoeg.frostedheart.content.scenario.runner.ScenarioConductor;
@@ -28,10 +29,13 @@ import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.storage.ServerLevelData;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.AttachCapabilitiesEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.LogicalSide;
@@ -57,6 +61,19 @@ public class ScenarioCommonEvents {
             if (runner != null)
                 runner.tick(player);
         }
+    }
+
+    /**
+     * 新建创造模式世界时关闭剧情自动开始，进测试世界就不用每次跳过序章。
+     * <p>
+     * Turns off scenario auto-start when a world is created in creative mode, so test worlds don't open the prologue.
+     */
+    @SubscribeEvent(receiveCanceled = true)
+    public static void disableAutoStartInCreativeWorlds(LevelEvent.CreateSpawnPosition event) {
+        // Only fires while a brand-new world is set up; receiveCanceled so a mod that places spawn itself can't skip it.
+        ServerLevelData world = event.getSettings();
+        if (world.getGameType() == GameType.CREATIVE)
+            world.getGameRules().getRule(FHGameRules.SCENARIO_AUTO_START).set(false, event.getLevel().getServer());
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

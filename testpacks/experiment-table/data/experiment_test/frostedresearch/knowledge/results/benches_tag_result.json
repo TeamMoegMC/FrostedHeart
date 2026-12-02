@@ -1,0 +1,8 @@
+{
+  "title": "标签材料结论",
+  "body": "完成了「标签材料」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:benches_tag_result"
+  }
+}

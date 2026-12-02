@@ -1,0 +1,8 @@
+{
+  "title": "外部取消结论",
+  "body": "完成了「外部取消」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:refund_result"
+  }
+}

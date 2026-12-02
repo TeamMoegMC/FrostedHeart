@@ -1,0 +1,55 @@
+{
+  "title": "实验台测试：露天观测",
+  "body": "7×7 露天场地，光照至少 7，温度在 -60 到 60°C 之间，限平原群系。",
+  "results": [
+    "experiment_test:open_air_result"
+  ],
+  "access": {
+    "conditions": {
+      "idea": {
+        "kind": "idea",
+        "definition": "experiment_test:test_idea"
+      }
+    },
+    "start_all": [
+      "idea"
+    ],
+    "groups": [
+      {
+        "id": "test",
+        "reveal_any": [
+          "idea"
+        ],
+        "conditions": [
+          "idea"
+        ]
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "id": "run",
+      "type": "experiment",
+      "title": "露天观测试验",
+      "duration": 200,
+      "space": {
+        "site": {
+          "size": 7,
+          "height": 5
+        },
+        "exposure": "open_air",
+        "light": {
+          "min": 7
+        },
+        "temperature": {
+          "min": -60,
+          "max": 60
+        },
+        "biomes": [
+          "minecraft:plains",
+          "#minecraft:is_forest"
+        ]
+      }
+    }
+  ]
+}
