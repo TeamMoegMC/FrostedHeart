@@ -147,11 +147,14 @@ public final class FakeCitizenManager {
 			}
 		}
 
+		double tickTime = ClientCitizen.tickTimeSeconds();
 		for (int citizenId : SELECTED) {
 			ClientCitizen c = ClientCitizenCache.get(citizenId);
 			if (c == null || c.state == CitizenState.SLEEP)
 				continue;
-			double[] pos = c.presentationPos(now);
+			// Vanilla renders lerp(partialTick, previous, current): store the position one tick ahead
+			// so the proxy shows what the batch renderers would show in the same frame.
+			double[] pos = c.tickTargetPos(tickTime);
 			FakeCitizenEntity ent = ACTIVE.get(citizenId);
 			if (ent != null) {
 				drive(ent, c, pos, now);
