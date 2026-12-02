@@ -87,6 +87,7 @@ import static com.teammoeg.frostedheart.bootstrap.reference.FHTags.forgeItemTag;
 public class FHItems {
 
     public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, FHMain.MODID);
+    public static final RegistryObject<Item> TOWN_PATTERN = ITEMS.register("town_pattern", com.teammoeg.frostedheart.content.town.pattern.PatternItem::new);
     public static final RegistryObject<Item> ALKANE_CANISTER = ITEMS.register("alkane_canister",
             () -> new Item(new Item.Properties().durability(CassetteStoveBlockEntity.FULL_CANISTER_TICKS)
                     .setNoRepair()) {

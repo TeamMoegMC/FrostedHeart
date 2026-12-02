@@ -192,6 +192,11 @@ public class FHBlockEntityTypes {
     public static final RegistryObject<BlockEntityType<TransportStationBlockEntity>> TRANSPORT_STATION = REGISTER.register(
             "transport_station", makeType(TransportStationBlockEntity::new, FHBlocks.TRANSPORT_STATION::get)
     );
+    public static final RegistryObject<BlockEntityType<com.teammoeg.frostedheart.content.town.buildings.workshop.CraftingWorkshopBlockEntity>> CRAFTING_WORKSHOP = REGISTER.register(
+        "crafting_workshop", makeType(com.teammoeg.frostedheart.content.town.buildings.workshop.CraftingWorkshopBlockEntity::new, FHBlocks.CRAFTING_WORKSHOP::get));
+    public static final RegistryObject<BlockEntityType<com.teammoeg.frostedheart.content.town.buildings.workshop.BlacksmithBlockEntity>> BLACKSMITH = REGISTER.register(
+        "blacksmith", makeType(com.teammoeg.frostedheart.content.town.buildings.workshop.BlacksmithBlockEntity::new, FHBlocks.BLACKSMITH::get));
+
     public static final RegistryObject<BlockEntityType<ResearchInstituteBlockEntity>> RESEARCH_INSTITUTE = REGISTER.register(
             "research_institute", makeType(ResearchInstituteBlockEntity::new, FHBlocks.RESEARCH_INSTITUTE::get)
     );

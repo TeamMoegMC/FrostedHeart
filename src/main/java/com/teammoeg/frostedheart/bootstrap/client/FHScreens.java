@@ -65,6 +65,8 @@ import java.util.function.Function;
 
 public class FHScreens {
     public static void init() {
+        registerCUIScreen(FHMenuTypes.WORKSHOP.get(), com.teammoeg.frostedheart.content.town.buildings.workshop.WorkshopScreen::new);
+        MenuScreens.register(FHMenuTypes.PATTERN_WORKBENCH.get(), com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchScreen::new);
         MenuScreens.register(FHMenuTypes.TEMPERATURE_SENSOR.get(), TemperatureSensorScreen::new);
         // Register screens
         MenuScreens.register(FHMenuTypes.GENERATOR_T1.getType(), GeneratorScreen<T1GeneratorState, T1GeneratorLogic>::new);

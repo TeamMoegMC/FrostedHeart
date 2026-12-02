@@ -38,6 +38,13 @@ import net.minecraftforge.fml.common.Mod;
 
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.MOD)
 public class FHMenuSlots {
+    public static final NetworkEncoder<net.minecraft.nbt.CompoundTag> WORKSHOP_CONFIGURATION_ENCODER =
+        CCustomMenuSlot.Encoders.codec(net.minecraft.nbt.CompoundTag.CODEC);
+    public static final OtherDataSlotEncoder<net.minecraft.nbt.CompoundTag> WORKSHOP_CONFIGURATION_SLOT = new OtherDataSlotEncoder<>() {
+        @Override public net.minecraft.nbt.CompoundTag copy(net.minecraft.nbt.CompoundTag value) { return value.copy(); }
+        @Override public net.minecraft.nbt.CompoundTag getDefault() { return new net.minecraft.nbt.CompoundTag(); }
+        @Override public NetworkEncoder<net.minecraft.nbt.CompoundTag> getEncoder() { return WORKSHOP_CONFIGURATION_ENCODER; }
+    };
 	public static final NetworkEncoder<Filter> FILTER_ENCODER=CCustomMenuSlot.Encoders.codec(Filter.CODEC);
 	public static final NetworkEncoder<WarehouseInterfaceTarget> WAREHOUSE_INTERFACE_TARGET_ENCODER =
 			CCustomMenuSlot.Encoders.codec(WarehouseInterfaceTarget.CODEC);
@@ -141,6 +148,7 @@ public class FHMenuSlots {
 	@SubscribeEvent
 	public static void registerMenuSlot(MenuSlotEncoderRegisterEvent event) {
 		event.getRegistry().register(FILTER_ENCODER);
+        event.getRegistry().register(WORKSHOP_CONFIGURATION_ENCODER);
 		event.getRegistry().register(WAREHOUSE_INTERFACE_TARGET_ENCODER);
 		event.getRegistry().register(SIMPLE_ITEM_KEY_ENCODER);
 		event.getRegistry().register(WAREHOUSE_INTERFACE_TRANSPORT_VIEW_ENCODER);

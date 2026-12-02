@@ -350,6 +350,18 @@ public final class TownHallPresenter {
             } else if (building instanceof ResearchInstituteBuilding institute) {
                 header = InstituteViewPresenter.present(new InstituteViewPresenter.Inputs(institute, pos, workers, town, null, name, day)).header();
                 icon = net.minecraft.world.item.Items.BOOK;
+            } else if (building instanceof com.teammoeg.frostedheart.content.town.buildings.workshop.CraftingWorkshopBuilding workshop) {
+                int employed = town == null ? 0 : workshop.availableWorkers(town);
+                Status workshopStatus = !workshop.isBuildingWorkable() ? Status.STOPPED : employed == 0 ? Status.LIMITED : Status.RUNNING;
+                header = new Header(TownBuildingLabels.name(buildings, pos, building), Component.empty(), workshopStatus,
+                    List.of(Component.translatable("gui.frostedheart.crafting_workshop.staffing", employed, workshop.getMaxResidents())), 0);
+                icon = net.minecraft.world.item.Items.CRAFTING_TABLE;
+            } else if (building instanceof com.teammoeg.frostedheart.content.town.buildings.workshop.BlacksmithBuilding workshop) {
+                int employed = town == null ? 0 : workshop.availableWorkers(town);
+                Status workshopStatus = !workshop.isBuildingWorkable() ? Status.STOPPED : employed == 0 ? Status.LIMITED : Status.RUNNING;
+                header = new Header(TownBuildingLabels.name(buildings, pos, building), Component.empty(), workshopStatus,
+                    List.of(Component.translatable("gui.frostedheart.blacksmith.staffing", employed, workshop.getMaxResidents())), 0);
+                icon = net.minecraft.world.item.Items.BLAST_FURNACE;
             } else continue;
             Component line = header.reasons().isEmpty() ? t("building.fine") : header.reasons().get(0);
             cards.add(new BuildingCard(new ItemStack(icon), TownBuildingLabels.name(buildings, pos, building), header.status(),

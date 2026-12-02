@@ -1,0 +1,10 @@
+{
+  "workshop.frostedheart.title": "Workshop",
+  "workshop.frostedheart.apply": "Apply",
+  "workshop.frostedheart.invalid_limit": "Use a nonnegative integer, or -1 / ∞ for unlimited",
+  "workshop.frostedheart.status": "Pattern %s · Threads %s · Work %s",
+  "workshop.frostedheart.minimum": "Input %s · %s×%s minimum",
+  "workshop.frostedheart.maximum": "Output %s · %s×%s maximum",
+  "workshop.frostedheart.inventory": "Inventory",
+  "workshop.frostedheart.page": "%s / %s"
+}

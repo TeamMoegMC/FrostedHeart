@@ -1,0 +1,13 @@
+{
+  "block.frostedheart.pattern_workbench": "Pattern Workbench",
+  "item.frostedheart.town_pattern": "Town Production Pattern",
+  "pattern.frostedheart.blank": "Blank work order · Record at a pattern workbench",
+  "pattern.frostedheart.exact": "Exact item selected",
+  "pattern.frostedheart.encode": "Record",
+  "pattern.frostedheart.invalid": "Cannot simulate recipe: check inputs and type",
+  "pattern.frostedheart.hint": "Hold: place; left: tag; right: clear",
+  "pattern.frostedheart.type.crafting": "Crafting pattern",
+  "pattern.frostedheart.type.smelting": "Furnace pattern",
+  "pattern.frostedheart.type.blasting": "Blast furnace pattern",
+  "pattern.frostedheart.preview": "Result preview"
+}
