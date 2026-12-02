@@ -1,0 +1,27 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "frostedheart:block/mine_base"
+    },
+    "facing=east": {
+      "model": "frostedheart:block/mine_base",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "frostedheart:block/mine_base",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "frostedheart:block/mine_base",
+      "y": 270
+    },
+    "facing=up": {
+      "model": "frostedheart:block/mine_base",
+      "y": 180
+    },
+    "facing=down": {
+      "model": "frostedheart:block/mine_base",
+      "y": 180
+    }
+  }
+}

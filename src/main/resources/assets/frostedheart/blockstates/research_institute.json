@@ -1,0 +1,27 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "frostedheart:block/research_institute"
+    },
+    "facing=east": {
+      "model": "frostedheart:block/research_institute",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "frostedheart:block/research_institute",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "frostedheart:block/research_institute",
+      "y": 270
+    },
+    "facing=up": {
+      "model": "frostedheart:block/research_institute",
+      "y": 180
+    },
+    "facing=down": {
+      "model": "frostedheart:block/research_institute",
+      "y": 180
+    }
+  }
+}

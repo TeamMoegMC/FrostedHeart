@@ -2508,7 +2508,8 @@ public class FHBlocks {
     public static final BlockEntry<HouseBlock> HOUSE = REGISTRATE.block("house", HouseBlock::new)
             .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
             .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
-            .simpleItem()
+            .blockstate(FHBlockStateGen.existed())
+            .item().model(existingItemModel()).build()
             .lang("House")
             .register();
 
@@ -2516,7 +2517,8 @@ public class FHBlocks {
             .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
             .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
             .transform(axeOnly())
-            .simpleItem()
+            .blockstate(FHBlockStateGen.existed())
+            .item().model(existingItemModel()).build()
             .lang("Warehouse")
             .register();
 
@@ -2535,6 +2537,7 @@ public class FHBlocks {
     public static final BlockEntry<TemperatureSensorBlock> TEMPERATURE_SENSOR =
             REGISTRATE.block("temperature_sensor", TemperatureSensorBlock::new)
                     .initialProperties(() -> Blocks.IRON_BLOCK)
+                    .properties(BlockBehaviour.Properties::noOcclusion)
                     .tag(FHTags.Blocks.METAL_MACHINES.tag)
                     .blockstate(FHBlockStateGen.existed())
                     .item().model(existingItemModel()).build()
@@ -2592,7 +2595,8 @@ public class FHBlocks {
             .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
             .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
             .transform(axeOnly())
-            .simpleItem()
+            .blockstate(FHBlockStateGen.existed())
+            .item().model(existingItemModel()).build()
             .lang("Mining Camp")
             .register();
 
@@ -2600,7 +2604,8 @@ public class FHBlocks {
             .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
             .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
             .transform(axeOnly())
-            .simpleItem()
+            .blockstate(FHBlockStateGen.existed())
+            .item().model(existingItemModel()).build()
             .lang("Mining Base")
             .register();
 
@@ -2608,7 +2613,8 @@ public class FHBlocks {
             .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
             .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
             .transform(axeOnly())
-            .simpleItem()
+            .blockstate(FHBlockStateGen.existed())
+            .item().model(existingItemModel()).build()
             .lang("Hunting Base")
             .register();
 
@@ -2617,8 +2623,8 @@ public class FHBlocks {
             .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
             .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
             .transform(axeOnly())
-            .blockstate(FHBlockStateGen.simpleCubeAll("transport_station"))
-            .simpleItem()
+            .blockstate(FHBlockStateGen.existed())
+            .item().model(existingItemModel()).build()
             .lang("Labor Dispatch Agency")
             .register();
 
@@ -2627,7 +2633,8 @@ public class FHBlocks {
             .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
             .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
             .transform(axeOnly())
-            .simpleItem()
+            .blockstate(FHBlockStateGen.existed())
+            .item().model(existingItemModel()).build()
             .lang("Transport Station")
             .register();
 
@@ -2636,7 +2643,8 @@ public class FHBlocks {
             .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
             .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
             .transform(axeOnly())
-            .simpleItem()
+            .blockstate(FHBlockStateGen.existed())
+            .item().model(existingItemModel()).build()
             .lang("Research Institute")
             .register();
     // Logistic blocks

@@ -1,0 +1,27 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "frostedheart:block/warehouse"
+    },
+    "facing=east": {
+      "model": "frostedheart:block/warehouse",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "frostedheart:block/warehouse",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "frostedheart:block/warehouse",
+      "y": 270
+    },
+    "facing=up": {
+      "model": "frostedheart:block/warehouse",
+      "y": 180
+    },
+    "facing=down": {
+      "model": "frostedheart:block/warehouse",
+      "y": 180
+    }
+  }
+}
