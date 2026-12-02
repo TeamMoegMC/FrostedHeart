@@ -151,6 +151,10 @@ public enum SkySetting {
             + "anti-solar cloud edges.", Rebuilds.NOTHING, 0.55, 0.0, 1.0),
     CLOUD_GROUND_BOUNCE_WEIGHT("cloudGroundBounceWeight", "Weight of upward snow-pack bounce radiance on cloud "
             + "undersides.", Rebuilds.NOTHING, 0.45, 0.0, 1.0),
+    CLOUD_DAYLIGHT_DIMMING("cloudDaylightDimming", "Maximum share by which a full overcast cloud deck dims terrain "
+            + "daylight. 0 disables cloud daylight dimming.", Rebuilds.NOTHING, 0.60, 0.0, 0.85),
+    CLOUD_HORIZON_OVERCAST("cloudHorizonOvercast", "Strength of horizon fog desaturation and overcast blending under "
+            + "heavy cloud cover. 0 disables cloud horizon modulation.", Rebuilds.NOTHING, 0.75, 0.0, 1.0),
     SNOW_ENABLED("snowEnabled", "Draws the falling snow near the eye with the weather fog, in place of vanilla's snow. "
             + "It draws only while the weather fog draws.", true, null),
     SNOW_FLAKE_SHARE("snowFlakeShare", "Share of the fog's extinction at the eye that the snowflakes near the eye "

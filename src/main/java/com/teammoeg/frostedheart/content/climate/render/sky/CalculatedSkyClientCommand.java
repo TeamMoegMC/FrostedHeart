@@ -27,6 +27,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.render.cloud.CloudRenderer;
+import com.teammoeg.frostedheart.content.climate.render.cloud.CloudWeatherLaw;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientLampLight;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClimateWeather;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientSnowField;
@@ -92,6 +93,7 @@ public final class CalculatedSkyClientCommand {
                 .then(literal("dust").executes(CalculatedSkyClientCommand::dust))
                 .then(literal("clouds").executes(CalculatedSkyClientCommand::clouds)
                         .then(literal("pin")
+                                .then(literal("off").executes(CalculatedSkyClientCommand::clearCloudPins))
                                 .then(literal("coverage")
                                         .then(literal("off").executes(
                                                 context -> pinCloudCoverage(context, Double.NaN)))
@@ -103,6 +105,20 @@ public final class CalculatedSkyClientCommand {
                                                 context -> pinCloudType(context, Double.NaN)))
                                         .then(Commands.argument("value", DoubleArgumentType.doubleArg(0.0, 1.0))
                                                 .executes(context -> pinCloudType(context,
+                                                        DoubleArgumentType.getDouble(context, "value")))))
+                                .then(literal("density")
+                                        .then(literal("off").executes(
+                                                context -> pinCloudDensity(context, Double.NaN)))
+                                        .then(Commands.argument("value", DoubleArgumentType.doubleArg(
+                                                CloudWeatherLaw.MINIMUM_DENSITY_SCALE,
+                                                CloudWeatherLaw.MAXIMUM_DENSITY_SCALE))
+                                                .executes(context -> pinCloudDensity(context,
+                                                        DoubleArgumentType.getDouble(context, "value")))))
+                                .then(literal("overcast")
+                                        .then(literal("off").executes(
+                                                context -> pinCloudOvercast(context, Double.NaN)))
+                                        .then(Commands.argument("value", DoubleArgumentType.doubleArg(0.0, 1.0))
+                                                .executes(context -> pinCloudOvercast(context,
                                                         DoubleArgumentType.getDouble(context, "value"))))))
                         .then(literal("freeze").executes(CalculatedSkyClientCommand::toggleCloudFreeze)
                                 .then(literal("on").executes(context -> setCloudFreeze(context, true)))
@@ -290,6 +306,26 @@ public final class CalculatedSkyClientCommand {
         CloudRenderer.pinCloudType(cloudType);
         send(context, Double.isNaN(cloudType) ? "Cloud type pin cleared"
                 : String.format(Locale.ROOT, "Cloud type pinned at %.2f", cloudType));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int pinCloudDensity(CommandContext<CommandSourceStack> context, double density) {
+        CloudRenderer.pinDensityScale(density);
+        send(context, Double.isNaN(density) ? "Cloud density pin cleared"
+                : String.format(Locale.ROOT, "Cloud density pinned at %.2f", density));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int pinCloudOvercast(CommandContext<CommandSourceStack> context, double overcast) {
+        CloudRenderer.pinOvercast(overcast);
+        send(context, Double.isNaN(overcast) ? "Cloud overcast pin cleared"
+                : String.format(Locale.ROOT, "Cloud overcast pinned at %.2f", overcast));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int clearCloudPins(CommandContext<CommandSourceStack> context) {
+        CloudRenderer.clearPins();
+        send(context, "All cloud pins cleared");
         return Command.SINGLE_SUCCESS;
     }
 

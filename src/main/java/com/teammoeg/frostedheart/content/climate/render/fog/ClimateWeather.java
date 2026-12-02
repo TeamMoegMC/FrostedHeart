@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.content.climate.render.fog;
 import com.teammoeg.frostedheart.content.climate.ClientClimateData;
 import com.teammoeg.frostedheart.content.climate.data.BiomeTempData;
 import com.teammoeg.frostedheart.content.climate.data.WorldTempData;
+import com.teammoeg.frostedheart.content.climate.render.cloud.CloudWeatherLaw;
 import com.teammoeg.frostedheart.content.climate.render.sky.CalculatedSkyScreenshots;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkyFrame;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
@@ -53,6 +54,7 @@ import java.util.StringJoiner;
 public final class ClimateWeather {
     private static final double SECONDS_PER_CLIMATE_HOUR = 50.0;
     private static final WeatherLaw LAW = new WeatherLaw();
+    private static final CloudWeatherLaw CLOUD_LAW = new CloudWeatherLaw();
     private static final BlockPos.MutableBlockPos surfacePosition = new BlockPos.MutableBlockPos();
     private static final Object2FloatOpenHashMap<Biome> biomeTemperatures = new Object2FloatOpenHashMap<>();
     private static WeakReference<ClientLevel> updatedLevel = new WeakReference<>(null);
@@ -81,6 +83,13 @@ public final class ClimateWeather {
     }
 
     /**
+     * The session's cloud weather law, which the cloud renderer, daylight modulation, and horizon fog draw from.
+     */
+    public static CloudWeatherLaw clouds() {
+        return CLOUD_LAW;
+    }
+
+    /**
      * Brings the law up to this frame. Only the first call of a frame moves the smoothed values on, and a later call
      * of the same frame with another partial tick takes the new levels without moving them.
      */
@@ -93,6 +102,7 @@ public final class ClimateWeather {
         if (updatedLevel.get() != level) {
             updatedLevel = new WeakReference<>(level);
             LAW.reset();
+            CLOUD_LAW.reset();
             biomeTemperatures.clear();
             dimensionTable = null;
             updatedNanos = 0L;
@@ -119,22 +129,36 @@ public final class ClimateWeather {
         double climateWind = ClientClimateData.synced ? ClientClimateData.getWind() : Double.NaN;
         double climateHumidity = ClientClimateData.synced ? ClientClimateData.getHumidity() : Double.NaN;
         double hoursSinceSnow = Double.POSITIVE_INFINITY;
-        if (ClientClimateData.synced && ClientClimateData.lastSnowEndHour >= 0L) {
+        double hoursUntilSnow = Double.POSITIVE_INFINITY;
+        if (ClientClimateData.synced) {
             double climateHours = ClientWeatherState.INSTANCE.frameClimateSeconds(partialTick)
                     / SECONDS_PER_CLIMATE_HOUR;
-            hoursSinceSnow = Math.max(0.0, climateHours - ClientClimateData.lastSnowEndHour);
+            if (ClientClimateData.lastSnowEndHour >= 0L) {
+                hoursSinceSnow = Math.max(0.0, climateHours - ClientClimateData.lastSnowEndHour);
+            }
+            if (ClientClimateData.nextSnowStartHour >= 0L) {
+                hoursUntilSnow = Math.max(0.0, ClientClimateData.nextSnowStartHour - climateHours);
+            }
         }
+        boolean isCloudyClimate = ClientClimateData.synced && ClientClimateData.climate != null
+                && ClientClimateData.climate.isCloudy();
+        double dayTicks = level.getDayTime() + partialTick;
+        boolean weatherHeld = CalculatedSkyScreenshots.isWeatherHeld();
         double fogDayTopY = level.getSeaLevel() + SkySetting.FOG_DAY_TOP_ABOVE_SEA.get();
         LAW.update(stepSeconds, level.getRainLevel(partialTick), level.getThunderLevel(partialTick),
-                CalculatedSkyScreenshots.isWeatherHeld(), surfaceTemperature, climateWind,
+                weatherHeld, surfaceTemperature, climateWind,
                 SkySetting.FOG_SNOW_VISIBILITY.get(), SkySetting.FOG_BLIZZARD_VISIBILITY.get(),
                 SkySetting.FOG_HEIGHT_SCALE.get(), SkySetting.FOG_SNOW_DECAY_LENGTH.get(),
                 SkySetting.FOG_BLIZZARD_DECAY_LENGTH.get(), SkySetting.FOG_WIND_SCALE.get(),
-                level.getDayTime() + partialTick,
+                dayTicks,
                 SkySetting.FOG_SNOW_STRUCTURE_SHARE.get(), SkySetting.FOG_BLIZZARD_STRUCTURE_SHARE.get(),
                 hoursSinceSnow, SkySetting.WEATHER_BLOWING_ENABLED.isOn(),
                 SkySetting.WEATHER_BLOWING_VISIBILITY.get(), climateHumidity, SkySetting.FOG_DAY_ENABLED.isOn(),
                 SkySetting.FOG_DAY_VISIBILITY.get(), fogDayTopY);
+        CLOUD_LAW.update(stepSeconds, hoursUntilSnow, LAW.hoursSinceSnow(), LAW.snowfallIntensity(),
+                LAW.stormIntensity(), isCloudyClimate, LAW.humidity(), LAW.temperature(), LAW.windLevel(), dayTicks,
+                LAW.pinnedWeather() == WeatherLaw.PinnedWeather.CLEAR, SkySetting.CLOUD_DAYLIGHT_DIMMING.get(),
+                SkySetting.CLOUD_HORIZON_OVERCAST.get(), weatherHeld);
     }
 
     /**
@@ -170,6 +194,9 @@ public final class ClimateWeather {
      * Holds the temperature of the law, or lets it go for NaN.
      */
     public static void pinTemperature(double celsius) {
+        if (Double.doubleToLongBits(celsius) != Double.doubleToLongBits(LAW.pinnedTemperature())) {
+            CLOUD_LAW.snapNextUpdate();
+        }
         LAW.pinTemperature(celsius);
     }
 
@@ -180,6 +207,7 @@ public final class ClimateWeather {
     public static void pinWindLevel(double level) {
         if (Double.compare(level, LAW.pinnedWindLevel()) != 0) {
             WeatherFogRenderer.wind().snapSpeed();
+            CLOUD_LAW.snapNextUpdate();
         }
         LAW.pinWindLevel(level);
     }
@@ -188,6 +216,9 @@ public final class ClimateWeather {
      * Holds the hours since snow of the law, or lets it go for NaN.
      */
     public static void pinHoursSinceSnow(double hours) {
+        if (Double.doubleToLongBits(hours) != Double.doubleToLongBits(LAW.pinnedHoursSinceSnow())) {
+            CLOUD_LAW.snapNextUpdate();
+        }
         LAW.pinHoursSinceSnow(hours);
     }
 
@@ -195,6 +226,9 @@ public final class ClimateWeather {
      * Holds the humidity of the law, or lets it go for NaN.
      */
     public static void pinHumidity(double humidity) {
+        if (Double.doubleToLongBits(humidity) != Double.doubleToLongBits(LAW.pinnedHumidity())) {
+            CLOUD_LAW.snapNextUpdate();
+        }
         LAW.pinHumidity(humidity);
     }
 
@@ -202,6 +236,9 @@ public final class ClimateWeather {
      * Holds the weather of the law, or lets it go for null.
      */
     public static void pinWeather(@Nullable WeatherLaw.PinnedWeather weather) {
+        if (weather != LAW.pinnedWeather()) {
+            CLOUD_LAW.snapNextUpdate();
+        }
         LAW.pinWeather(weather);
     }
 

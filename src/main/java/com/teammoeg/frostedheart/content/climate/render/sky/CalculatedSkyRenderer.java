@@ -26,6 +26,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.logging.LogUtils;
 import com.teammoeg.frostedheart.bootstrap.client.FHShaders;
 import com.teammoeg.frostedheart.content.climate.render.cloud.CloudRenderer;
+import com.teammoeg.frostedheart.content.climate.render.fog.ClimateWeather;
 import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.irisshaders.iris.api.v0.IrisApi;
@@ -256,9 +257,11 @@ public final class CalculatedSkyRenderer {
             double horizontalFraction = Math.min(1.0, Math.sqrt(look.x() * look.x() + look.z() * look.z()));
             double azimuth = Math.atan2(look.z(), look.x() * frame.light().side());
             double exposure = exposure(current, frame);
+            boolean cloudsActive = CloudRenderer.isActive(level);
+            double horizonOvercast = cloudsActive ? ClimateWeather.clouds().horizonOvercast() : 0.0;
             current.views().horizonDisplayColor(viewBlend(current, frame), depthBlend(current, frame), azimuth,
                     horizontalFraction, exposure, lightScale(current, frame), frame.nightFloor(),
-                    frame.rainLevel(), frame.thunderLevel(), reusedFogColor);
+                    frame.rainLevel(), frame.thunderLevel(), horizonOvercast, cloudsActive, reusedFogColor);
             return reusedFogColor;
         } catch (RuntimeException exception) {
             fail("computing the fog color", exception);
@@ -279,8 +282,12 @@ public final class CalculatedSkyRenderer {
         try {
             SkyFrame frame = SkyFrame.current(level, partialTick);
             double exposure = exposure(current, frame);
+            boolean cloudsActive = CloudRenderer.isActive(level);
+            double daylightAttenuation = cloudsActive ? ClimateWeather.clouds().daylightAttenuation() : 1.0;
+            double overcastFactor = cloudsActive ? ClimateWeather.clouds().overcastFactor() : 0.0;
             current.views().daylightColor(viewBlend(current, frame), depthBlend(current, frame), exposure,
-                    daylightScale(current, frame), frame.rainLevel(), skyDarken, result);
+                    daylightScale(current, frame), frame.rainLevel(), skyDarken, daylightAttenuation,
+                    overcastFactor, cloudsActive, result);
             return true;
         } catch (RuntimeException exception) {
             fail("computing the terrain light", exception);

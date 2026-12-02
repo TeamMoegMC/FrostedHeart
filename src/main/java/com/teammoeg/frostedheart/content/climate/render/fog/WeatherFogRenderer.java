@@ -30,7 +30,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.logging.LogUtils;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.client.FHShaders;
+import com.teammoeg.frostedheart.content.climate.render.cloud.CloudRenderer;
 import com.teammoeg.frostedheart.content.climate.render.sky.CalculatedSkyRenderer;
+import com.teammoeg.frostedheart.content.climate.render.sky.CalculatedSkyScreenshots;
 import com.teammoeg.frostedheart.content.climate.render.sky.LightPillarSources;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkyFrame;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkyGlPass;
@@ -83,6 +85,7 @@ import org.lwjgl.opengl.GL30;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
+import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
@@ -162,6 +165,7 @@ public final class WeatherFogRenderer {
      * does not move the fog end every frame.
      */
     private static final double OPEN_AIR_SECONDS = 1.0;
+    private static final double SNOW_COLOR_BLEND_SECONDS = 1.5;
     /**
      * The rays of the self test, the width of its target in texels, and the values it writes for each ray.
      */
@@ -201,6 +205,10 @@ public final class WeatherFogRenderer {
     private static final Vector3f eyeOffset = new Vector3f();
     private static final FloatBuffer matrixBuffer = BufferUtils.createFloatBuffer(16);
     private static final float[] snowColor = new float[COLOR_CHANNELS];
+    private static WeakReference<ClientLevel> snowColorBlendLevel = new WeakReference<>(null);
+    private static double smoothedSnowColorBlend;
+    private static long lastSnowColorBlendFrame = Long.MIN_VALUE;
+    private static long lastSnowColorBlendNanos;
     /**
      * The number of frames whose snow fog color came from the config colors because the lightmap could not be read, and
      * whether the color of the last frame came from the lightmap, for the client command.
@@ -963,14 +971,49 @@ public final class WeatherFogRenderer {
         boolean coldEnough = ClimateWeather.law().isColdEnoughToSnow();
         boolean snowing = coldEnough && conditions.snowfallIntensity() > 0.0;
         double fogDayExtinction = conditions.fogDayExtinction();
-        if (!snowing && !(fogDayExtinction > 0.0)) {
-            return;
-        }
-        double colorBlend = 1.0;
-        if (!snowing) {
-            colorBlend = FogDayLaw.heightFactor(event.getCamera().getPosition().y, conditions.fogDayTopY());
-            if (!(colorBlend > 0.0)) {
+        boolean cloudsActive = CloudRenderer.isActive(level);
+        double colorBlend;
+        if (cloudsActive) {
+            if (snowColorBlendLevel.get() != level) {
+                snowColorBlendLevel = new WeakReference<>(level);
+                smoothedSnowColorBlend = snowing ? 1.0 : 0.0;
+                lastSnowColorBlendFrame = Long.MIN_VALUE;
+                lastSnowColorBlendNanos = 0L;
+            }
+            long frame = SkyFrame.frameNumber();
+            double snowTarget = snowing ? 1.0 : 0.0;
+            if (frame != lastSnowColorBlendFrame) {
+                long now = System.nanoTime();
+                if (lastSnowColorBlendNanos == 0L || CalculatedSkyScreenshots.isWeatherHeld()) {
+                    smoothedSnowColorBlend = snowTarget;
+                } else if (!Minecraft.getInstance().isPaused()) {
+                    double dt = Math.min((now - lastSnowColorBlendNanos) * 1.0e-9, WeatherWind.MAXIMUM_STEP_SECONDS);
+                    if (dt > 0.0) {
+                        smoothedSnowColorBlend += (snowTarget - smoothedSnowColorBlend)
+                                * (1.0 - Math.exp(-dt / SNOW_COLOR_BLEND_SECONDS));
+                    }
+                }
+                lastSnowColorBlendFrame = frame;
+                lastSnowColorBlendNanos = now;
+            }
+            double overcastBlend = ClimateWeather.clouds().horizonOvercast();
+            double fogDayBlend = fogDayExtinction > 0.0
+                    ? FogDayLaw.heightFactor(event.getCamera().getPosition().y, conditions.fogDayTopY()) : 0.0;
+            colorBlend = Math.max(fogDayBlend, Math.max(overcastBlend, smoothedSnowColorBlend));
+            if (!(colorBlend > 1.0e-4)) {
                 return;
+            }
+        } else {
+            smoothedSnowColorBlend = snowing ? 1.0 : 0.0;
+            if (!snowing && !(fogDayExtinction > 0.0)) {
+                return;
+            }
+            colorBlend = 1.0;
+            if (!snowing) {
+                colorBlend = FogDayLaw.heightFactor(event.getCamera().getPosition().y, conditions.fogDayTopY());
+                if (!(colorBlend > 0.0)) {
+                    return;
+                }
             }
         }
         updateSnowColor(level, (float) event.getPartialTick(), false);

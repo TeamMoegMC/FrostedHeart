@@ -84,9 +84,6 @@ public final class CloudRenderer {
      */
     public static final int CLOUD_CUBE_UNIT = 12;
     private static final int STAGE1_FACE_SIZE = 256;
-    private static final double DEFAULT_STAGE2_COVERAGE = 0.55;
-    private static final double DEFAULT_STAGE2_CLOUD_TYPE = 0.50;
-    private static final double DEFAULT_STAGE2_DENSITY_SCALE = 1.0;
     private static final int[] ACTIVE_FACES = {
             CloudGeometry.FACE_POSITIVE_X,
             CloudGeometry.FACE_NEGATIVE_X,
@@ -127,8 +124,6 @@ public final class CloudRenderer {
     private static final float[] aerialParams = new float[4];
     private static WeakReference<ClientLevel> motionLevel = new WeakReference<>(null);
     private static long lastMotionNanos;
-    private static double pinnedCoverage = Double.NaN;
-    private static double pinnedCloudType = Double.NaN;
 
     private record BuiltNoise(ByteBuffer shapeBuffer, ByteBuffer weatherBuffer, double buildMilliseconds) {
     }
@@ -604,14 +599,6 @@ public final class CloudRenderer {
         }
     }
 
-    private static double effectiveCoverage() {
-        return Double.isFinite(pinnedCoverage) ? pinnedCoverage : DEFAULT_STAGE2_COVERAGE;
-    }
-
-    private static double effectiveCloudType() {
-        return Double.isFinite(pinnedCloudType) ? pinnedCloudType : DEFAULT_STAGE2_CLOUD_TYPE;
-    }
-
     private static void marchCubemap(ClientLevel level, Camera camera, SkyFrame frame, SkyViewSet views,
             SkyTables lowDepthTables, SkyTables highDepthTables, double viewBlend, double depthBlend) {
         ShaderProgram program = marchProgram();
@@ -623,9 +610,10 @@ public final class CloudRenderer {
         double observerAboveSea = CloudGeometry.clampObserverAltitude(cameraPosition.y - level.getSeaLevel(),
                 baseAltitude);
         SkyLight light = frame.light();
+        CloudWeatherLaw cloudWeather = ClimateWeather.clouds();
         double cloudMidAltitudeKm = (baseAltitude + 0.5 * thickness) * 0.001;
         lighting.update(views, lowDepthTables, highDepthTables, viewBlend, depthBlend, light.elevationRadians(),
-                cloudMidAltitudeKm, 1.0);
+                cloudMidAltitudeKm, cloudWeather.daylightAttenuation());
 
         double observerRadius = curvatureRadius + observerAboveSea;
         double deltaEnter = baseAltitude - observerAboveSea;
@@ -704,9 +692,9 @@ public final class CloudRenderer {
             GL20.glUniform1f(marchMorphPhaseUniform, (float) motion.morphPhase());
             GL20.glUniform2f(marchWindDirectionUniform, (float) motion.windDirectionX(),
                     (float) motion.windDirectionZ());
-            GL20.glUniform1f(marchGlobalCoverageUniform, (float) effectiveCoverage());
-            GL20.glUniform1f(marchGlobalCloudTypeUniform, (float) effectiveCloudType());
-            GL20.glUniform1f(marchGlobalDensityScaleUniform, (float) DEFAULT_STAGE2_DENSITY_SCALE);
+            GL20.glUniform1f(marchGlobalCoverageUniform, (float) cloudWeather.coverage());
+            GL20.glUniform1f(marchGlobalCloudTypeUniform, (float) cloudWeather.cloudType());
+            GL20.glUniform1f(marchGlobalDensityScaleUniform, (float) cloudWeather.densityScale());
             GL20.glUniform3f(marchDirectLightUniform, (float) directLight[0], (float) directLight[1],
                     (float) directLight[2]);
             GL20.glUniform3f(marchSkyTopLightUniform, (float) skyTopLight[0], (float) skyTopLight[1],
@@ -996,19 +984,23 @@ public final class CloudRenderer {
     }
 
     public static void pinCoverage(double coverage) {
-        if (Double.isNaN(coverage)) {
-            pinnedCoverage = Double.NaN;
-        } else {
-            pinnedCoverage = Math.max(0.0, Math.min(1.0, coverage));
-        }
+        ClimateWeather.clouds().pinCoverage(coverage);
     }
 
     public static void pinCloudType(double cloudType) {
-        if (Double.isNaN(cloudType)) {
-            pinnedCloudType = Double.NaN;
-        } else {
-            pinnedCloudType = Math.max(0.0, Math.min(1.0, cloudType));
-        }
+        ClimateWeather.clouds().pinCloudType(cloudType);
+    }
+
+    public static void pinDensityScale(double densityScale) {
+        ClimateWeather.clouds().pinDensityScale(densityScale);
+    }
+
+    public static void pinOvercast(double overcast) {
+        ClimateWeather.clouds().pinOvercast(overcast);
+    }
+
+    public static void clearPins() {
+        ClimateWeather.clouds().clearPins();
     }
 
     public static boolean toggleFreeze() {
@@ -1069,19 +1061,27 @@ public final class CloudRenderer {
         String allocated = LightPillarSources.countsAllocations()
                 ? String.format(Locale.ROOT, "%d B", lastFrameAllocatedBytes)
                 : "not measured";
-        String coveragePin = Double.isFinite(pinnedCoverage)
-                ? String.format(Locale.ROOT, "%.2f (pinned)", pinnedCoverage)
-                : String.format(Locale.ROOT, "%.2f", DEFAULT_STAGE2_COVERAGE);
-        String typePin = Double.isFinite(pinnedCloudType)
-                ? String.format(Locale.ROOT, "%.2f (pinned)", pinnedCloudType)
-                : String.format(Locale.ROOT, "%.2f", DEFAULT_STAGE2_CLOUD_TYPE);
+        CloudWeatherLaw cloudWeather = ClimateWeather.clouds();
+        String coverageText = Double.isFinite(cloudWeather.pinnedCoverage())
+                ? String.format(Locale.ROOT, "%.2f (pinned)", cloudWeather.coverage())
+                : String.format(Locale.ROOT, "%.2f->%.2f", cloudWeather.coverage(), cloudWeather.targetCoverage());
+        String typeText = Double.isFinite(cloudWeather.pinnedCloudType())
+                ? String.format(Locale.ROOT, "%.2f (pinned)", cloudWeather.cloudType())
+                : String.format(Locale.ROOT, "%.2f->%.2f", cloudWeather.cloudType(), cloudWeather.targetCloudType());
+        String densityText = Double.isFinite(cloudWeather.pinnedDensityScale())
+                ? String.format(Locale.ROOT, "%.2f (pinned)", cloudWeather.densityScale())
+                : String.format(Locale.ROOT, "%.2f", cloudWeather.densityScale());
+        String overcastText = Double.isFinite(cloudWeather.pinnedOvercast())
+                ? String.format(Locale.ROOT, "%.2f (pinned)", cloudWeather.overcastFactor())
+                : String.format(Locale.ROOT, "%.2f", cloudWeather.overcastFactor());
         return String.format(Locale.ROOT,
                 "Clouds: %s (cube %dx%d, base %.0f m, thickness %.0f m, radius %.0f m, coverage %s, type %s, "
-                        + "drift %.1f m/s%s, noise %.1f ms, weatherFogHandlesSky %s); march %s; allocated %s in the "
-                        + "last frame",
+                        + "density %s, overcast %s, daylight %.2f, horizon %.2f, drift %.1f m/s%s, noise %.1f ms, "
+                        + "weatherFogHandlesSky %s); march %s; allocated %s in the last frame",
                 describeState(level), cloudCubeSize > 0 ? cloudCubeSize : STAGE1_FACE_SIZE,
                 cloudCubeSize > 0 ? cloudCubeSize : STAGE1_FACE_SIZE, baseAltitude, thickness, curvatureRadius,
-                coveragePin, typePin, motion.currentSpeed(), motion.isFrozen() ? " frozen" : "", noiseBuildMilliseconds,
-                weatherFogHandlesSky, timer.describe(), allocated);
+                coverageText, typeText, densityText, overcastText, cloudWeather.daylightAttenuation(),
+                cloudWeather.horizonOvercast(), motion.currentSpeed(), motion.isFrozen() ? " frozen" : "",
+                noiseBuildMilliseconds, weatherFogHandlesSky, timer.describe(), allocated);
     }
 }
