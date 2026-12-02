@@ -104,6 +104,7 @@ public final class CalculatedSkyRenderer {
     private static int rainLevelUniform;
     private static int thunderLevelUniform;
     private static int weatherFogHandlesSkyUniform;
+    private static int cloudAerialParamsUniform;
     private static int nightFloorUniform;
     private static float starScale = 1.0F;
     private static boolean failed;
@@ -173,7 +174,9 @@ public final class CalculatedSkyRenderer {
             if (failed || current == null || camera.getFluidInCamera() != FogType.NONE) {
                 return;
             }
-            int cloudCubeTexture = CloudRenderer.prepareForSky(level, camera, frame, partialTick);
+            int cloudCubeTexture = CloudRenderer.prepareForSky(level, camera, frame, current.views(),
+                    current.lowDepthTables(), current.highDepthTables(), viewBlend(current, frame),
+                    depthBlend(current, frame), partialTick);
             boolean weatherFogHandlesSky = CloudRenderer.isDrawnThisFrame() && WeatherFogRenderer.willCoverSky(level);
             timer.begin();
             try {
@@ -422,6 +425,9 @@ public final class CalculatedSkyRenderer {
                 GL20.glUniform1f(rainLevelUniform, frame.rainLevel());
                 GL20.glUniform1f(thunderLevelUniform, frame.thunderLevel());
                 GL20.glUniform1f(weatherFogHandlesSkyUniform, weatherFogHandlesSky ? 1.0F : 0.0F);
+                float[] cloudAerialParams = CloudRenderer.aerialParams();
+                GL20.glUniform4f(cloudAerialParamsUniform, cloudAerialParams[0], cloudAerialParams[1],
+                        cloudAerialParams[2], cloudAerialParams[3]);
                 double[] nightFloor = frame.nightFloor();
                 GL20.glUniform3f(nightFloorUniform, (float) nightFloor[0], (float) nightFloor[1], (float) nightFloor[2]);
                 SkyGlPass.drawFullScreenQuad();
@@ -471,6 +477,7 @@ public final class CalculatedSkyRenderer {
         rainLevelUniform = GL20.glGetUniformLocation(programId, "rainLevel");
         thunderLevelUniform = GL20.glGetUniformLocation(programId, "thunderLevel");
         weatherFogHandlesSkyUniform = GL20.glGetUniformLocation(programId, "weatherFogHandlesSky");
+        cloudAerialParamsUniform = GL20.glGetUniformLocation(programId, "cloudAerialParams");
         nightFloorUniform = GL20.glGetUniformLocation(programId, "nightFloor");
     }
 

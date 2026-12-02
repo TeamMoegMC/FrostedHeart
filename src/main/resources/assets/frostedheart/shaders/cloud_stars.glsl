@@ -28,7 +28,7 @@ const float HORIZON_FADE = 0.08;
 void main() {
     vec3 direction = normalize(worldDirection);
     float horizonFade = smoothstep(0.0, HORIZON_FADE, direction.y);
-    float cloudTransmittance = mix(1.0, clamp(texture(cloudCube, direction).a, 0.0, 1.0), horizonFade);
+    float cloudTransmittance = clamp(texture(cloudCube, direction).a, 0.0, 1.0);
     float visibility = cloudTransmittance * horizonFade;
     fragColor = vec4(colorModulator.rgb * visibility, colorModulator.a);
 }

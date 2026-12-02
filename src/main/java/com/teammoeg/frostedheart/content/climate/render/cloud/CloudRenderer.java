@@ -37,6 +37,8 @@ import com.teammoeg.frostedheart.content.climate.render.sky.SkyFrame;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkyGlPass;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkyLight;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
+import com.teammoeg.frostedheart.content.climate.render.sky.SkyTables;
+import com.teammoeg.frostedheart.content.climate.render.sky.SkyViewSet;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.mixin.minecraft.accessors.BiomeManagerAccessor;
 import net.minecraft.Util;
@@ -121,6 +123,8 @@ public final class CloudRenderer {
     private static double noiseBuildMilliseconds;
 
     private static final CloudMotion motion = new CloudMotion();
+    private static final CloudLighting lighting = new CloudLighting();
+    private static final float[] aerialParams = new float[4];
     private static WeakReference<ClientLevel> motionLevel = new WeakReference<>(null);
     private static long lastMotionNanos;
     private static double pinnedCoverage = Double.NaN;
@@ -149,6 +153,12 @@ public final class CloudRenderer {
     private static int marchGlobalCoverageUniform;
     private static int marchGlobalCloudTypeUniform;
     private static int marchGlobalDensityScaleUniform;
+    private static int marchDirectLightUniform;
+    private static int marchSkyTopLightUniform;
+    private static int marchSkyHorizonLightUniform;
+    private static int marchGroundBounceLightUniform;
+    private static int marchPhaseParamsUniform;
+    private static int marchScatteringParamsUniform;
 
     @Nullable
     private static ShaderProgram moonProgram;
@@ -270,13 +280,16 @@ public final class CloudRenderer {
      * Updates the cloud cubemap for the current frame when active and returns the cubemap texture handle to bind on
      * CLOUD_CUBE_UNIT (either the active cloud cubemap or the 1x1 transparent dummy cubemap).
      */
-    public static int prepareForSky(ClientLevel level, Camera camera, SkyFrame frame, float partialTick) {
+    public static int prepareForSky(ClientLevel level, Camera camera, SkyFrame frame, SkyViewSet views,
+            SkyTables lowDepthTables, SkyTables highDepthTables, double viewBlend, double depthBlend,
+            float partialTick) {
         long currentFrame = SkyFrame.frameNumber();
         if (allocationFrameNumber != currentFrame) {
             lastFrameAllocatedBytes = frameAllocatedBytes;
             frameAllocatedBytes = 0L;
             allocationFrameNumber = currentFrame;
         }
+        aerialParams[3] = 0.0F;
         long allocatedBefore = LightPillarSources.allocatedBytes();
         try {
             ensureDummyCubemap();
@@ -296,18 +309,28 @@ public final class CloudRenderer {
             ensureEmptyVao();
             timer.begin();
             try {
-                marchCubemap(level, camera, frame);
+                marchCubemap(level, camera, frame, views, lowDepthTables, highDepthTables, viewBlend, depthBlend);
             } finally {
                 timer.end();
             }
             drawnFrameNumber = currentFrame;
             return cloudCubeTexture;
         } catch (RuntimeException exception) {
+            aerialParams[3] = 0.0F;
             fail("marching clouds", exception);
             return dummyCubeTexture;
         } finally {
             frameAllocatedBytes += LightPillarSources.allocatedBytes() - allocatedBefore;
         }
+    }
+
+    /**
+     * Curved-shell aerial perspective parameters for calculated_sky.fsh: (observerRadius, deltaMid, deltaEnter,
+     * maxHorizonDistance). The fourth component is 0 when clouds were not drawn this frame. The returned array is
+     * reused by the next frame.
+     */
+    public static float[] aerialParams() {
+        return aerialParams;
     }
 
     /**
@@ -589,7 +612,8 @@ public final class CloudRenderer {
         return Double.isFinite(pinnedCloudType) ? pinnedCloudType : DEFAULT_STAGE2_CLOUD_TYPE;
     }
 
-    private static void marchCubemap(ClientLevel level, Camera camera, SkyFrame frame) {
+    private static void marchCubemap(ClientLevel level, Camera camera, SkyFrame frame, SkyViewSet views,
+            SkyTables lowDepthTables, SkyTables highDepthTables, double viewBlend, double depthBlend) {
         ShaderProgram program = marchProgram();
         double baseAltitude = CloudGeometry.clampBaseAltitude(SkySetting.CLOUD_BASE_ALTITUDE.get());
         double thickness = CloudGeometry.clampThickness(SkySetting.CLOUD_THICKNESS.get());
@@ -599,6 +623,29 @@ public final class CloudRenderer {
         double observerAboveSea = CloudGeometry.clampObserverAltitude(cameraPosition.y - level.getSeaLevel(),
                 baseAltitude);
         SkyLight light = frame.light();
+        double cloudMidAltitudeKm = (baseAltitude + 0.5 * thickness) * 0.001;
+        lighting.update(views, lowDepthTables, highDepthTables, viewBlend, depthBlend, light.elevationRadians(),
+                cloudMidAltitudeKm, 1.0);
+
+        double observerRadius = curvatureRadius + observerAboveSea;
+        double deltaEnter = baseAltitude - observerAboveSea;
+        double deltaMid = deltaEnter + 0.5 * thickness;
+        double deltaExit = deltaEnter + thickness;
+        double maxHorizonDistance = Math.sqrt(deltaExit * (2.0 * observerRadius + deltaExit));
+        aerialParams[0] = (float) observerRadius;
+        aerialParams[1] = (float) deltaMid;
+        aerialParams[2] = (float) deltaEnter;
+        aerialParams[3] = (float) maxHorizonDistance;
+
+        double[] directLight = lighting.directLight();
+        double[] skyTopLight = lighting.skyTopLight();
+        double[] skyHorizonLight = lighting.skyHorizonLight();
+        double[] groundBounceLight = lighting.groundBounceLight();
+        float forwardScatter = (float) SkySetting.CLOUD_FORWARD_SCATTER.get();
+        float backScatter = (float) SkySetting.CLOUD_BACK_SCATTER.get();
+        float backScatterWeight = (float) SkySetting.CLOUD_BACK_SCATTER_WEIGHT.get();
+        float powderStrength = (float) SkySetting.CLOUD_POWDER_STRENGTH.get();
+        float groundBounceWeight = (float) SkySetting.CLOUD_GROUND_BOUNCE_WEIGHT.get();
 
         int previousDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int previousReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
@@ -660,6 +707,16 @@ public final class CloudRenderer {
             GL20.glUniform1f(marchGlobalCoverageUniform, (float) effectiveCoverage());
             GL20.glUniform1f(marchGlobalCloudTypeUniform, (float) effectiveCloudType());
             GL20.glUniform1f(marchGlobalDensityScaleUniform, (float) DEFAULT_STAGE2_DENSITY_SCALE);
+            GL20.glUniform3f(marchDirectLightUniform, (float) directLight[0], (float) directLight[1],
+                    (float) directLight[2]);
+            GL20.glUniform3f(marchSkyTopLightUniform, (float) skyTopLight[0], (float) skyTopLight[1],
+                    (float) skyTopLight[2]);
+            GL20.glUniform3f(marchSkyHorizonLightUniform, (float) skyHorizonLight[0], (float) skyHorizonLight[1],
+                    (float) skyHorizonLight[2]);
+            GL20.glUniform3f(marchGroundBounceLightUniform, (float) groundBounceLight[0],
+                    (float) groundBounceLight[1], (float) groundBounceLight[2]);
+            GL20.glUniform3f(marchPhaseParamsUniform, forwardScatter, backScatter, backScatterWeight);
+            GL20.glUniform2f(marchScatteringParamsUniform, powderStrength, groundBounceWeight);
 
             int sideRows = CloudGeometry.sideFaceActiveRows(cloudCubeSize);
             for (int index = 0; index < ACTIVE_FACES.length; index++) {
@@ -872,6 +929,12 @@ public final class CloudRenderer {
         marchGlobalCoverageUniform = GL20.glGetUniformLocation(programId, "globalCoverage");
         marchGlobalCloudTypeUniform = GL20.glGetUniformLocation(programId, "globalCloudType");
         marchGlobalDensityScaleUniform = GL20.glGetUniformLocation(programId, "globalDensityScale");
+        marchDirectLightUniform = GL20.glGetUniformLocation(programId, "directLight");
+        marchSkyTopLightUniform = GL20.glGetUniformLocation(programId, "skyTopLight");
+        marchSkyHorizonLightUniform = GL20.glGetUniformLocation(programId, "skyHorizonLight");
+        marchGroundBounceLightUniform = GL20.glGetUniformLocation(programId, "groundBounceLight");
+        marchPhaseParamsUniform = GL20.glGetUniformLocation(programId, "phaseParams");
+        marchScatteringParamsUniform = GL20.glGetUniformLocation(programId, "scatteringParams");
     }
 
     private static ShaderProgram moonProgram() {

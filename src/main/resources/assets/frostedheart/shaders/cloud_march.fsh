@@ -2,7 +2,7 @@
 
 // Volumetric cloud ray-march into one face of the RGBA16F cubemap.
 // Output rgb holds unscaled linear cloud radiance (lightScale is applied in calculated_sky.fsh to avoid FP16 night
-// subnormal banding), and output a holds linear transmittance T_cloud in [0, 1].
+// subnormal banding), and output a holds pure linear cloud transmittance T_cloud in [0, 1].
 
 uniform sampler3D shapeNoise;
 uniform sampler2D weatherMap;
@@ -21,13 +21,29 @@ uniform vec2 windDirection;
 uniform float globalCoverage;
 uniform float globalCloudType;
 uniform float globalDensityScale;
+uniform vec3 directLight;
+uniform vec3 skyTopLight;
+uniform vec3 skyHorizonLight;
+uniform vec3 groundBounceLight;
+uniform vec3 phaseParams;
+uniform vec2 scatteringParams;
 
 out vec4 fragColor;
 
+const float PI = 3.141592653589793;
 const float FINE_STEP_COUNT = 48.0;
 const int MAX_ITERATIONS = 64;
 const float MIN_TRANSMITTANCE = 6.0e-5;
-const float EXTINCTION_SCALE = 0.028;
+const float EXTINCTION_SCALE = 0.045;
+
+// Normalized 3-octave multi-scattering (a = 0.55 normalized to sum = 1, b = 0.45, c = 0.50).
+const float MS_WEIGHT_0 = 0.539811;
+const float MS_WEIGHT_1 = 0.296896;
+const float MS_WEIGHT_2 = 0.163293;
+const float MS_TAU_DECAY = 0.45;
+const float MS_PHASE_DECAY = 0.50;
+// Converts 1/(4*pi) spherical phase normalization to conservative hemispherical multi-scatter reflectance (albedo/pi).
+const float MULTI_SCATTER_ALBEDO_SCALE = 3.6;
 
 // Exact divisors of CloudMotion.SCROLL_WRAP_METERS (65536.0) so horizontal wrap is seamless.
 const float WEATHER_TILE_METERS = 16384.0;
@@ -66,6 +82,16 @@ float interleavedGradientNoise(vec2 pixelCoord, int face) {
     return fract(52.9829189 * fract(dot(shifted, vec2(0.06711056, 0.00583715))));
 }
 
+float henyeyGreenstein(float cosTheta, float asymmetry) {
+    float g2 = asymmetry * asymmetry;
+    float denominator = max(1.0 + g2 - 2.0 * asymmetry * cosTheta, 1.0e-4);
+    return (1.0 - g2) / (4.0 * PI * denominator * sqrt(denominator));
+}
+
+float dualLobePhase(float cosTheta, float forwardG, float backG, float backWeight) {
+    return mix(henyeyGreenstein(cosTheta, forwardG), henyeyGreenstein(cosTheta, backG), backWeight);
+}
+
 // Single seam for horizontal weather queries so a future sweeping storm front can modulate coverage, type, and density.
 void sampleCloudWeather(vec2 worldXZ, out float coverage, out float cloudType, out float densityScale) {
     vec2 drifted = worldXZ - cloudScroll;
@@ -95,11 +121,9 @@ float heightGradient(float heightFraction, float cloudType) {
     return mix(mix(stratus, stratocumulus, lowBlend), nimbostratus, highBlend);
 }
 
-float sampleDensity(vec2 worldXZ, float heightFraction, bool applyErosion) {
-    float coverage;
-    float cloudType;
-    float densityScale;
-    sampleCloudWeather(worldXZ, coverage, cloudType, densityScale);
+float sampleDensityWithWeather(vec2 worldXZ, float heightFraction, float coverage, float cloudType, float densityScale,
+        bool applyErosion, out float coarseDensity) {
+    coarseDensity = 0.0;
     if (coverage <= 1.0e-4) {
         return 0.0;
     }
@@ -115,8 +139,9 @@ float sampleDensity(vec2 worldXZ, float heightFraction, bool applyErosion) {
 
     float shapedCloud = baseShape * verticalProfile;
     float baseCloud = remapClamped(shapedCloud, 1.0 - coverage, 1.0, 0.0, 1.0);
+    coarseDensity = baseCloud * densityScale;
     if (!applyErosion || baseCloud <= 1.0e-4) {
-        return baseCloud * densityScale;
+        return coarseDensity;
     }
 
     vec3 erosionCoord = vec3(shearedXZ / EROSION_TILE_METERS, heightFraction * 1.8 - morphPhase * 0.5);
@@ -128,13 +153,70 @@ float sampleDensity(vec2 worldXZ, float heightFraction, bool applyErosion) {
     return erodedCloud * baseTaper * densityScale;
 }
 
-float sampleHeightFraction(vec3 offset) {
+float sampleDensity(vec2 worldXZ, float heightFraction, bool applyErosion, out float coverage, out float cloudType,
+        out float densityScale, out float coarseDensity) {
+    sampleCloudWeather(worldXZ, coverage, cloudType, densityScale);
+    return sampleDensityWithWeather(worldXZ, heightFraction, coverage, cloudType, densityScale, applyErosion,
+            coarseDensity);
+}
+
+float sampleRawHeightFraction(vec3 offset) {
     float horizontalSquared = dot(offset.xz, offset.xz);
     float yAboveSea = cameraPosition.y + offset.y;
     float verticalRadius = curvatureRadius + yAboveSea;
     float altitudeAboveSea = yAboveSea + horizontalSquared
             / (sqrt(horizontalSquared + verticalRadius * verticalRadius) + verticalRadius);
-    return clamp((altitudeAboveSea - baseAltitude) / thickness, 0.0, 1.0);
+    return (altitudeAboveSea - baseAltitude) / thickness;
+}
+
+float marchLightOpticalDepth(vec3 originOffset, vec2 anchorXZ, float localCoverage, float localCloudType,
+        float localDensityScale, float lightJitter, float lowSunStretch) {
+    float step0 = 0.06 * thickness;
+    float step1 = 0.12 * thickness;
+    float step2 = 0.24 * thickness;
+    float step3 = 0.48 * thickness * lowSunStretch;
+
+    float opticalDepth = 0.0;
+    float distanceStart = 0.0;
+    for (int tap = 0; tap < 4; tap++) {
+        float stepLength;
+        if (tap == 0) {
+            stepLength = step0;
+        } else if (tap == 1) {
+            stepLength = step1;
+        } else if (tap == 2) {
+            stepLength = step2;
+        } else {
+            stepLength = step3;
+        }
+        float sampleDistance = distanceStart + (0.35 + 0.30 * lightJitter) * stepLength;
+        distanceStart += stepLength;
+
+        vec3 lightOffset = originOffset + sunDirection * sampleDistance;
+        float rawLightHeight = sampleRawHeightFraction(lightOffset);
+        if (rawLightHeight <= 0.0 || rawLightHeight >= 1.0) {
+            break;
+        }
+
+        vec2 lightXZ = anchorXZ + lightOffset.xz;
+        float unusedCoarse;
+        float tapDensity;
+        if (tap == 0) {
+            tapDensity = sampleDensityWithWeather(lightXZ, rawLightHeight, localCoverage, localCloudType,
+                    localDensityScale, true, unusedCoarse);
+        } else if (tap == 1) {
+            tapDensity = sampleDensityWithWeather(lightXZ, rawLightHeight, localCoverage, localCloudType,
+                    localDensityScale, false, unusedCoarse) * 0.80;
+        } else {
+            float farCoverage;
+            float farCloudType;
+            float farDensityScale;
+            tapDensity = sampleDensity(lightXZ, rawLightHeight, false, farCoverage, farCloudType, farDensityScale,
+                    unusedCoarse) * 0.80;
+        }
+        opticalDepth += tapDensity * EXTINCTION_SCALE * stepLength;
+    }
+    return opticalDepth;
 }
 
 void main() {
@@ -153,7 +235,6 @@ void main() {
     float discriminantExit = deltaExit * (2.0 * observerRadius + deltaExit);
     float tEnter = discriminantEnter / (sqrt(projection * projection + discriminantEnter) + projection);
     float tExit = discriminantExit / (sqrt(projection * projection + discriminantExit) + projection);
-    float maxHorizonDistance = sqrt(discriminantExit);
 
     float pathLength = max(tExit - tEnter, 1.0);
     float fineStep = pathLength / FINE_STEP_COUNT;
@@ -161,10 +242,23 @@ void main() {
     float jitter = interleavedGradientNoise(gl_FragCoord.xy, faceIndex);
     float rayDistance = tEnter + jitter * fineStep;
 
+    float cosTheta = clamp(dot(direction, sunDirection), -1.0, 1.0);
+    float forwardG = phaseParams.x;
+    float backG = phaseParams.y;
+    float backWeight = phaseParams.z;
+    float phase0 = dualLobePhase(cosTheta, forwardG, backG, backWeight);
+    float phase1 = dualLobePhase(cosTheta, forwardG * MS_PHASE_DECAY, backG * MS_PHASE_DECAY, backWeight);
+    float phase2 = dualLobePhase(cosTheta, forwardG * MS_PHASE_DECAY * MS_PHASE_DECAY,
+            backG * MS_PHASE_DECAY * MS_PHASE_DECAY, backWeight);
+    float sunRelax = smoothstep(0.25, 0.85, cosTheta);
+    float powderStrength = scatteringParams.x;
+    float groundBounceWeight = scatteringParams.y;
+    bool hasDirectLight = dot(directLight, vec3(1.0)) > 1.0e-6;
+    float lowSunStretch = mix(1.0, 2.2, 1.0 - smoothstep(0.05, 0.35, max(sunDirection.y, 0.0)));
+
     vec2 anchorXZ = cameraPosition.xz * parallaxScale;
     vec3 accumulatedRadiance = vec3(0.0);
     float transmittance = 1.0;
-    float sunAlignment = 0.5 + 0.5 * clamp(dot(direction, sunDirection), -1.0, 1.0);
 
     bool inCloud = false;
     int zeroFineSteps = 0;
@@ -174,12 +268,18 @@ void main() {
             break;
         }
         vec3 offset = direction * rayDistance;
-        float heightFraction = sampleHeightFraction(offset);
+        float heightFraction = clamp(sampleRawHeightFraction(offset), 0.0, 1.0);
         vec2 worldXZ = anchorXZ + offset.xz;
 
+        float coverage;
+        float cloudType;
+        float densityScale;
+        float coarseDensity;
+
         if (!inCloud) {
-            float coarseDensity = sampleDensity(worldXZ, heightFraction, false);
-            if (coarseDensity > 1.0e-3) {
+            float coarseSample = sampleDensity(worldXZ, heightFraction, false, coverage, cloudType, densityScale,
+                    coarseDensity);
+            if (coarseSample > 1.0e-3) {
                 rayDistance = max(tEnter, rayDistance - fineStep);
                 inCloud = true;
                 zeroFineSteps = 0;
@@ -189,14 +289,37 @@ void main() {
             continue;
         }
 
-        float density = sampleDensity(worldXZ, heightFraction, true);
+        float density = sampleDensity(worldXZ, heightFraction, true, coverage, cloudType, densityScale, coarseDensity);
         if (density > 1.0e-4) {
             zeroFineSteps = 0;
             float sigma = density * EXTINCTION_SCALE;
             float stepTransmittance = exp(-sigma * fineStep);
-            // Stage 2 simple top-to-bottom height shading so silhouette, erosion, and motion can be judged cleanly.
-            vec3 sampleRadiance = mix(vec3(0.06, 0.07, 0.09), vec3(0.32, 0.34, 0.38), heightFraction)
-                    * (0.82 + 0.36 * sunAlignment);
+
+            vec3 directScattered = vec3(0.0);
+            if (hasDirectLight) {
+                float lightJitter = fract(jitter + 0.61803399 * float(iteration));
+                float lightOpticalDepth = marchLightOpticalDepth(offset, anchorXZ, coverage, cloudType, densityScale,
+                        lightJitter, lowSunStretch);
+                float multiScatter =
+                        MS_WEIGHT_0 * exp(-lightOpticalDepth) * phase0
+                        + MS_WEIGHT_1 * exp(-lightOpticalDepth * MS_TAU_DECAY) * phase1
+                        + MS_WEIGHT_2 * exp(-lightOpticalDepth * MS_TAU_DECAY * MS_TAU_DECAY) * phase2;
+                float powderRaw = 1.0 - exp(-lightOpticalDepth * 2.0);
+                float heightRelax = mix(0.0, 0.45, smoothstep(0.35, 0.95, heightFraction));
+                float powderFactor = mix(mix(1.0, powderRaw, powderStrength * (1.0 - heightRelax)), 1.0, sunRelax);
+                directScattered = directLight * (multiScatter * MULTI_SCATTER_ALBEDO_SCALE * powderFactor);
+            }
+
+            float skyTopWeight = mix(0.20, 0.85, smoothstep(0.0, 0.85, heightFraction));
+            float skyHorizonWeight = 0.28 * (1.0 - abs(2.0 * heightFraction - 1.0) * 0.5);
+            float groundWeight = (1.0 - smoothstep(0.0, 0.70, heightFraction)) * groundBounceWeight;
+            float skyAo = mix(1.0, 0.35, clamp(coarseDensity * 1.15, 0.0, 1.0) * (1.0 - heightFraction * 0.75));
+            float groundAo = mix(1.0, 0.45, clamp(coarseDensity * 1.10, 0.0, 1.0));
+            vec3 ambientScattered = 0.5 * ((skyTopLight * skyTopWeight + skyHorizonLight * skyHorizonWeight) * skyAo
+                    + groundBounceLight * (groundWeight * groundAo));
+
+            vec3 sampleRadiance = directScattered + ambientScattered;
+            // Energy-conserving analytical slab integration for pure scattering (sigma_s = sigma_t):
             accumulatedRadiance += transmittance * sampleRadiance * (1.0 - stepTransmittance);
             transmittance *= stepTransmittance;
             if (transmittance < MIN_TRANSMITTANCE) {
@@ -211,8 +334,5 @@ void main() {
         rayDistance += fineStep;
     }
 
-    float distanceFade = 1.0 - smoothstep(maxHorizonDistance * 0.45, maxHorizonDistance * 0.95, tEnter);
-    accumulatedRadiance *= distanceFade;
-    transmittance = mix(1.0, transmittance, distanceFade);
     fragColor = vec4(accumulatedRadiance, transmittance);
 }

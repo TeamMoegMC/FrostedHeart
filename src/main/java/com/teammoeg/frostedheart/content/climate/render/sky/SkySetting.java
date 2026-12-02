@@ -141,6 +141,16 @@ public enum SkySetting {
             0.0, 1.0),
     CLOUD_WIND_SPEED_SCALE("cloudWindSpeedScale", "Multiplier on the weather wind speed added to the cloud deck's base "
             + "drift speed.", Rebuilds.NOTHING, 2.5, 0.0, 10.0),
+    CLOUD_FORWARD_SCATTER("cloudForwardScatter", "Forward Henyey-Greenstein asymmetry g0 for cloud silver linings.",
+            Rebuilds.NOTHING, 0.80, 0.0, 0.95),
+    CLOUD_BACK_SCATTER("cloudBackScatter", "Backward Henyey-Greenstein asymmetry g1 for anti-solar cloud shaping.",
+            Rebuilds.NOTHING, -0.25, -0.8, 0.0),
+    CLOUD_BACK_SCATTER_WEIGHT("cloudBackScatterWeight", "Blend weight of the backward lobe in the dual-lobe cloud "
+            + "phase function.", Rebuilds.NOTHING, 0.35, 0.0, 1.0),
+    CLOUD_POWDER_STRENGTH("cloudPowderStrength", "Strength of in-scattering crevice darkening on shadowed and "
+            + "anti-solar cloud edges.", Rebuilds.NOTHING, 0.55, 0.0, 1.0),
+    CLOUD_GROUND_BOUNCE_WEIGHT("cloudGroundBounceWeight", "Weight of upward snow-pack bounce radiance on cloud "
+            + "undersides.", Rebuilds.NOTHING, 0.45, 0.0, 1.0),
     SNOW_ENABLED("snowEnabled", "Draws the falling snow near the eye with the weather fog, in place of vanilla's snow. "
             + "It draws only while the weather fog draws.", true, null),
     SNOW_FLAKE_SHARE("snowFlakeShare", "Share of the fog's extinction at the eye that the snowflakes near the eye "

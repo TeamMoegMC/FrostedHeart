@@ -35,6 +35,7 @@ uniform vec3 fogColor;
 uniform float rainLevel;
 uniform float thunderLevel;
 uniform float weatherFogHandlesSky;
+uniform vec4 cloudAerialParams;
 // Linear per channel, as NightSkyDimming.floorColor gives it:
 uniform vec3 nightFloor;
 
@@ -92,6 +93,25 @@ float sunCloudTransmittance(float cloudTransmittance) {
     return cloudTransmittance * smoothstep(6.5e-5, 2.5e-4, cloudTransmittance);
 }
 
+// Directional aerial perspective transmittance for clouds at the curved shell's midpoint distance:
+float cloudAerialTransmittance(float dirY) {
+    if (cloudAerialParams.w <= 0.0 || dirY <= 0.0) {
+        return 1.0;
+    }
+    float observerRadius = cloudAerialParams.x;
+    float deltaMid = cloudAerialParams.y;
+    float deltaEnter = cloudAerialParams.z;
+    float maxHorizonDistance = cloudAerialParams.w;
+    float projection = observerRadius * dirY;
+    float discriminantMid = deltaMid * (2.0 * observerRadius + deltaMid);
+    float midDistance = discriminantMid / (sqrt(projection * projection + discriminantMid) + projection);
+    float excessDistance = max(0.0, midDistance - deltaEnter);
+    float aerialExtinction = 1.15 / maxHorizonDistance;
+    float exponentialFade = exp(-aerialExtinction * excessDistance);
+    float horizonClamp = 1.0 - smoothstep(maxHorizonDistance * 0.62, maxHorizonDistance * 0.96, midDistance);
+    return exponentialFade * horizonClamp;
+}
+
 // Returns how much of the pixel the sun's square covers, with edges along the sun's path as vanilla draws it:
 float sunCoverage(vec3 direction, float pixelAngle) {
     float forward = dot(direction, sunDirection);
@@ -134,7 +154,7 @@ void main() {
     vec3 highDepthSun = texture(rowTables, vec2(0.375, tableCoordinate.y)).rgb;
     vec3 lowDepthDiffraction = texture(rowTables, vec2(0.625, tableCoordinate.y)).rgb;
     vec3 highDepthDiffraction = texture(rowTables, vec2(0.875, tableCoordinate.y)).rgb;
-    vec3 radiance = mix(lowDepthSky, highDepthSky, depthBlend);
+    vec3 skyRadiance = mix(lowDepthSky, highDepthSky, depthBlend);
     vec3 ice = mix(lowDepthIce, highDepthIce, depthBlend);
     // Each depth's diffraction weight scales its own ice view, so the blend matches the blend of whole radiances:
     vec3 diffractedIce = mix(lowDepthDiffraction * lowDepthIce, highDepthDiffraction * highDepthIce, depthBlend);
@@ -144,17 +164,21 @@ void main() {
     vec3 crystalPhase = texture(haloProfile, vec2(sunAngle / PI, 0.25)).rgb;
     vec2 haloCoordinate = vec2(abs(azimuth) / PI, (elevation - haloLowestElevation) / haloElevationSpan);
     crystalPhase += mix(texture(lowHaloMap, haloCoordinate).rgb, texture(highHaloMap, haloCoordinate).rgb, haloBlend);
-    radiance += crystalPhase * ice + texture(haloProfile, vec2(sunAngle / PI, 0.75)).rgb * diffractedIce;
+    vec3 iceRadiance = crystalPhase * ice + texture(haloProfile, vec2(sunAngle / PI, 0.75)).rgb * diffractedIce;
     // The sun's tables also draw the moon's sky, dimmed and tinted by the light's scale:
-    radiance *= lightScale;
+    skyRadiance *= lightScale;
+    iceRadiance *= lightScale;
     vec3 sunRadiance = sunScale * sunCoverage(pixelDirection, pixelAngle) * mix(lowDepthSun, highDepthSun, depthBlend)
             * lightScale;
 
     float horizonFade = smoothstep(0.0, HORIZON_FADE, direction.y);
     vec4 cloud = texture(cloudCube, pixelDirection);
-    float cloudTransmittance = mix(1.0, clamp(cloud.a, 0.0, 1.0), horizonFade);
-    vec3 cloudRadiance = max(cloud.rgb, vec3(0.0)) * lightScale * horizonFade;
-    radiance = radiance * cloudTransmittance + cloudRadiance;
+    float cloudTransmittance = clamp(cloud.a, 0.0, 1.0);
+    float aerialWeight = cloudAerialTransmittance(pixelDirection.y) * horizonFade;
+    float skyCloudTransmittance = mix(1.0, cloudTransmittance, aerialWeight);
+    vec3 cloudRadiance = max(cloud.rgb, vec3(0.0)) * lightScale * aerialWeight;
+    // Stratospheric ice halos sit at 11 km behind the cloud deck, so they attenuate by pure cloud transmittance:
+    vec3 radiance = skyRadiance * skyCloudTransmittance + iceRadiance * cloudTransmittance + cloudRadiance;
     sunRadiance *= sunCloudTransmittance(cloudTransmittance);
 
     vec3 color = encodeSrgb(withFloor(1.0 - exp(-exposure * max(radiance, vec3(0.0)))));
