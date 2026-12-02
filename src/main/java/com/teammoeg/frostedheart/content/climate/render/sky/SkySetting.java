@@ -136,6 +136,11 @@ public enum SkySetting {
             550.0, 120.0, 1500.0),
     CLOUD_CURVATURE_RADIUS("cloudCurvatureRadius", "Curvature radius in blocks of the cloud shell above the horizon.",
             Rebuilds.NOTHING, 40000.0, 10000.0, 100000.0),
+    CLOUD_PARALLAX_SCALE("cloudParallaxScale", "Share of horizontal camera motion applied to the cloud deck. 1 gives "
+            + "full world-anchored parallax and 0 locks the deck overhead like a sky dome.", Rebuilds.NOTHING, 1.0,
+            0.0, 1.0),
+    CLOUD_WIND_SPEED_SCALE("cloudWindSpeedScale", "Multiplier on the weather wind speed added to the cloud deck's base "
+            + "drift speed.", Rebuilds.NOTHING, 2.5, 0.0, 10.0),
     SNOW_ENABLED("snowEnabled", "Draws the falling snow near the eye with the weather fog, in place of vanilla's snow. "
             + "It draws only while the weather fog draws.", true, null),
     SNOW_FLAKE_SHARE("snowFlakeShare", "Share of the fog's extinction at the eye that the snowflakes near the eye "

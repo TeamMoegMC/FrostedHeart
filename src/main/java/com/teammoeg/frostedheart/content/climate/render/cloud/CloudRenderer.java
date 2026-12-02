@@ -27,8 +27,10 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.logging.LogUtils;
 import com.teammoeg.frostedheart.bootstrap.client.FHShaders;
+import com.teammoeg.frostedheart.content.climate.render.fog.ClimateWeather;
 import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
 import com.teammoeg.frostedheart.content.climate.render.sky.CalculatedSkyRenderer;
+import com.teammoeg.frostedheart.content.climate.render.sky.CalculatedSkyScreenshots;
 import com.teammoeg.frostedheart.content.climate.render.sky.LightPillarSources;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkyDrawTimer;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkyFrame;
@@ -36,6 +38,8 @@ import com.teammoeg.frostedheart.content.climate.render.sky.SkyGlPass;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkyLight;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
+import com.teammoeg.frostedheart.mixin.minecraft.accessors.BiomeManagerAccessor;
+import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
@@ -58,11 +62,13 @@ import org.lwjgl.opengl.GL32;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
+import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.Locale;
 import java.util.StringJoiner;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Renders the volumetric cloud deck into an upper-hemisphere RGBA16F cubemap for linear-HDR integration inside
@@ -76,6 +82,9 @@ public final class CloudRenderer {
      */
     public static final int CLOUD_CUBE_UNIT = 12;
     private static final int STAGE1_FACE_SIZE = 256;
+    private static final double DEFAULT_STAGE2_COVERAGE = 0.55;
+    private static final double DEFAULT_STAGE2_CLOUD_TYPE = 0.50;
+    private static final double DEFAULT_STAGE2_DENSITY_SCALE = 1.0;
     private static final int[] ACTIVE_FACES = {
             CloudGeometry.FACE_POSITIVE_X,
             CloudGeometry.FACE_NEGATIVE_X,
@@ -98,6 +107,27 @@ public final class CloudRenderer {
     private static int cubeFramebuffer;
     private static int dummyCubeTexture;
     private static int emptyVao;
+    private static int shapeNoiseTexture;
+    private static int weatherMapTexture;
+
+    private static boolean noiseBuilt;
+    private static boolean noiseFailed;
+    @Nullable
+    private static CompletableFuture<BuiltNoise> noiseGeneration;
+    @Nullable
+    private static ByteBuffer pendingShapeBuffer;
+    @Nullable
+    private static ByteBuffer pendingWeatherBuffer;
+    private static double noiseBuildMilliseconds;
+
+    private static final CloudMotion motion = new CloudMotion();
+    private static WeakReference<ClientLevel> motionLevel = new WeakReference<>(null);
+    private static long lastMotionNanos;
+    private static double pinnedCoverage = Double.NaN;
+    private static double pinnedCloudType = Double.NaN;
+
+    private record BuiltNoise(ByteBuffer shapeBuffer, ByteBuffer weatherBuffer, double buildMilliseconds) {
+    }
 
     @Nullable
     private static ShaderProgram marchProgram;
@@ -111,7 +141,14 @@ public final class CloudRenderer {
     private static int marchBaseAltitudeUniform;
     private static int marchThicknessUniform;
     private static int marchCurvatureRadiusUniform;
+    private static int marchParallaxScaleUniform;
     private static int marchSunDirectionUniform;
+    private static int marchCloudScrollUniform;
+    private static int marchMorphPhaseUniform;
+    private static int marchWindDirectionUniform;
+    private static int marchGlobalCoverageUniform;
+    private static int marchGlobalCloudTypeUniform;
+    private static int marchGlobalDensityScaleUniform;
 
     @Nullable
     private static ShaderProgram moonProgram;
@@ -151,15 +188,23 @@ public final class CloudRenderer {
     }
 
     /**
-     * Whether volumetric clouds are active for the given level. Respects calculatedSky, cloudsEnabled, vanilla's
-     * Clouds video setting, Oculus shader packs, dimension, and earlier errors.
+     * Whether volumetric clouds are enabled by config, video settings, dimension, and shader-pack state.
      */
-    public static boolean isActive(@Nullable ClientLevel level) {
+    private static boolean isEnabled(@Nullable ClientLevel level) {
         return level != null
                 && !failed
+                && !noiseFailed
                 && SkySetting.CLOUDS_ENABLED.isOn()
                 && Minecraft.getInstance().options.getCloudsType() != CloudStatus.OFF
                 && CalculatedSkyRenderer.isAllowed(level);
+    }
+
+    /**
+     * Whether volumetric clouds are active for the given level. Respects calculatedSky, cloudsEnabled, vanilla's
+     * Clouds video setting, Oculus shader packs, dimension, earlier errors, and async noise readiness.
+     */
+    public static boolean isActive(@Nullable ClientLevel level) {
+        return isEnabled(level) && noiseBuilt;
     }
 
     /**
@@ -170,17 +215,21 @@ public final class CloudRenderer {
     }
 
     /**
-     * Compiles cloud shaders and allocates the dummy cubemap behind ReceivingLevelScreen so entering a world does not
-     * stall on first sky render. Never blocks on a cubemap march.
+     * Starts async cloud noise generation, compiles cloud shaders, and allocates the dummy cubemap behind
+     * ReceivingLevelScreen so entering a world does not stall on first sky render. Never blocks on a cubemap march.
      */
     public static void prepareWorldEntry(ClientLevel level) {
-        if (!isActive(level)) {
+        if (!isEnabled(level)) {
             return;
         }
         try {
+            pollNoiseGeneration();
             ensureDummyCubemap();
             ensureCloudCubemap(STAGE1_FACE_SIZE);
             ensureEmptyVao();
+            if (noiseBuilt) {
+                ensureNoiseTextures();
+            }
             if (!shadersWarmed) {
                 int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
                 try {
@@ -198,25 +247,30 @@ public final class CloudRenderer {
     }
 
     /**
-     * Whether the cloud renderer has finished world-entry shader warmup. Never waits for an initial cubemap flush, so
-     * joining underground or underwater cannot stall ReceivingLevelScreen.
+     * Whether the cloud renderer has finished world-entry shader warmup and async noise generation. Never waits for an
+     * initial cubemap flush, so joining underground or underwater cannot stall ReceivingLevelScreen.
      */
     public static boolean isReadyForWorldEntry(ClientLevel level, StringJoiner pending) {
-        if (!isActive(level)) {
+        if (!isEnabled(level)) {
             return true;
         }
+        boolean ready = true;
         if (!shadersWarmed) {
             pending.add("cloud shaders");
-            return false;
+            ready = false;
         }
-        return true;
+        if (!noiseBuilt && !noiseFailed) {
+            pending.add("cloud noise");
+            ready = false;
+        }
+        return ready;
     }
 
     /**
      * Updates the cloud cubemap for the current frame when active and returns the cubemap texture handle to bind on
      * CLOUD_CUBE_UNIT (either the active cloud cubemap or the 1x1 transparent dummy cubemap).
      */
-    public static int prepareForSky(ClientLevel level, Camera camera, SkyFrame frame) {
+    public static int prepareForSky(ClientLevel level, Camera camera, SkyFrame frame, float partialTick) {
         long currentFrame = SkyFrame.frameNumber();
         if (allocationFrameNumber != currentFrame) {
             lastFrameAllocatedBytes = frameAllocatedBytes;
@@ -226,9 +280,18 @@ public final class CloudRenderer {
         long allocatedBefore = LightPillarSources.allocatedBytes();
         try {
             ensureDummyCubemap();
-            if (!isActive(level)) {
+            if (!isEnabled(level)) {
                 return dummyCubeTexture;
             }
+            pollNoiseGeneration();
+            if (!noiseBuilt) {
+                return dummyCubeTexture;
+            }
+            ensureNoiseTextures();
+            if (shapeNoiseTexture == 0 || weatherMapTexture == 0) {
+                return dummyCubeTexture;
+            }
+            updateMotion(level, partialTick);
             ensureCloudCubemap(STAGE1_FACE_SIZE);
             ensureEmptyVao();
             timer.begin();
@@ -394,11 +457,144 @@ public final class CloudRenderer {
                 .rotateX(timeOfDayAngle);
     }
 
+    private static void updateMotion(ClientLevel level, float partialTick) {
+        if (motionLevel.get() != level) {
+            motionLevel = new WeakReference<>(level);
+            long worldSeed = ((BiomeManagerAccessor) level.getBiomeManager()).getBiomeZoomSeed();
+            motion.reset(worldSeed);
+            lastMotionNanos = 0L;
+        }
+        long now = System.nanoTime();
+        double stepSeconds = 0.0;
+        if (lastMotionNanos != 0L) {
+            stepSeconds = (now - lastMotionNanos) * 1.0e-9;
+        }
+        lastMotionNanos = now;
+
+        boolean paused = Minecraft.getInstance().isPaused();
+        boolean deterministicHold = CalculatedSkyScreenshots.isRunning() || CalculatedSkyScreenshots.isWeatherHeld();
+        double dayTicks = level.getDayTime() + partialTick;
+        double weatherWindSpeed = ClimateWeather.law().windSpeed();
+        double windDirection = ClimateWeather.law().windDirection();
+        double windSpeedScale = SkySetting.CLOUD_WIND_SPEED_SCALE.get();
+        motion.update(stepSeconds, dayTicks, weatherWindSpeed, windDirection, windSpeedScale, paused,
+                deterministicHold);
+    }
+
+    private static void pollNoiseGeneration() {
+        if (noiseBuilt || noiseFailed) {
+            return;
+        }
+        if (noiseGeneration == null) {
+            noiseGeneration = CompletableFuture.supplyAsync(CloudRenderer::buildNoiseAsync, Util.backgroundExecutor());
+            return;
+        }
+        if (!noiseGeneration.isDone()) {
+            return;
+        }
+        BuiltNoise built;
+        try {
+            built = noiseGeneration.join();
+        } catch (RuntimeException exception) {
+            noiseFailed = true;
+            LOGGER.error("Cloud noise textures could not be built; volumetric clouds will stay off.", exception);
+            return;
+        } finally {
+            noiseGeneration = null;
+        }
+        pendingShapeBuffer = built.shapeBuffer();
+        pendingWeatherBuffer = built.weatherBuffer();
+        noiseBuildMilliseconds = built.buildMilliseconds();
+        noiseBuilt = true;
+    }
+
+    private static BuiltNoise buildNoiseAsync() {
+        long startNanos = System.nanoTime();
+        CloudNoiseGenerator.NoiseData data = CloudNoiseGenerator.buildDefault();
+        ByteBuffer shapeBuffer = BufferUtils.createByteBuffer(data.shapeVolume().length);
+        shapeBuffer.put(data.shapeVolume()).flip();
+        ByteBuffer weatherBuffer = BufferUtils.createByteBuffer(data.weatherMap().length);
+        weatherBuffer.put(data.weatherMap()).flip();
+        double elapsedMs = (System.nanoTime() - startNanos) * 1.0e-6;
+        return new BuiltNoise(shapeBuffer, weatherBuffer, elapsedMs);
+    }
+
+    private static void ensureNoiseTextures() {
+        if (shapeNoiseTexture != 0 && weatherMapTexture != 0) {
+            return;
+        }
+        if (pendingShapeBuffer == null || pendingWeatherBuffer == null) {
+            return;
+        }
+        int previousActive = GlStateManager._getActiveTexture();
+        RenderSystem.activeTexture(GL13.GL_TEXTURE0);
+        int previous3d = GL11.glGetInteger(GL12.GL_TEXTURE_BINDING_3D);
+        int previous2d = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int created3d = 0;
+        int created2d = 0;
+        try {
+            GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
+            GlStateManager._pixelStore(GL12.GL_UNPACK_IMAGE_HEIGHT, 0);
+            GlStateManager._pixelStore(GL12.GL_UNPACK_SKIP_IMAGES, 0);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 1);
+
+            pendingShapeBuffer.rewind();
+            created3d = GL11.glGenTextures();
+            GL11.glBindTexture(GL12.GL_TEXTURE_3D, created3d);
+            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
+            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL12.GL_TEXTURE_WRAP_R, GL11.GL_REPEAT);
+            GL12.glTexImage3D(GL12.GL_TEXTURE_3D, 0, GL30.GL_RG8, CloudNoiseGenerator.VOLUME_SIZE,
+                    CloudNoiseGenerator.VOLUME_SIZE, CloudNoiseGenerator.VOLUME_SIZE, 0, GL30.GL_RG,
+                    GL11.GL_UNSIGNED_BYTE, pendingShapeBuffer);
+
+            pendingWeatherBuffer.rewind();
+            created2d = GL11.glGenTextures();
+            RenderSystem.bindTexture(created2d);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RG8, CloudNoiseGenerator.WEATHER_SIZE,
+                    CloudNoiseGenerator.WEATHER_SIZE, 0, GL30.GL_RG, GL11.GL_UNSIGNED_BYTE, pendingWeatherBuffer);
+
+            shapeNoiseTexture = created3d;
+            weatherMapTexture = created2d;
+            created3d = 0;
+            created2d = 0;
+            pendingShapeBuffer = null;
+            pendingWeatherBuffer = null;
+        } finally {
+            if (created3d != 0) {
+                GL11.glDeleteTextures(created3d);
+            }
+            if (created2d != 0) {
+                GL11.glDeleteTextures(created2d);
+            }
+            GL11.glBindTexture(GL12.GL_TEXTURE_3D, previous3d);
+            RenderSystem.bindTexture(previous2d);
+            RenderSystem.activeTexture(previousActive);
+        }
+    }
+
+    private static double effectiveCoverage() {
+        return Double.isFinite(pinnedCoverage) ? pinnedCoverage : DEFAULT_STAGE2_COVERAGE;
+    }
+
+    private static double effectiveCloudType() {
+        return Double.isFinite(pinnedCloudType) ? pinnedCloudType : DEFAULT_STAGE2_CLOUD_TYPE;
+    }
+
     private static void marchCubemap(ClientLevel level, Camera camera, SkyFrame frame) {
         ShaderProgram program = marchProgram();
         double baseAltitude = CloudGeometry.clampBaseAltitude(SkySetting.CLOUD_BASE_ALTITUDE.get());
         double thickness = CloudGeometry.clampThickness(SkySetting.CLOUD_THICKNESS.get());
         double curvatureRadius = CloudGeometry.clampCurvatureRadius(SkySetting.CLOUD_CURVATURE_RADIUS.get());
+        double parallaxScale = SkySetting.CLOUD_PARALLAX_SCALE.get();
         Vec3 cameraPosition = camera.getPosition();
         double observerAboveSea = CloudGeometry.clampObserverAltitude(cameraPosition.y - level.getSeaLevel(),
                 baseAltitude);
@@ -407,6 +603,11 @@ public final class CloudRenderer {
         int previousDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int previousReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        int previousActiveTexture = GlStateManager._getActiveTexture();
+        RenderSystem.activeTexture(GL13.GL_TEXTURE0);
+        int previousUnit0Texture3d = GL11.glGetInteger(GL12.GL_TEXTURE_BINDING_3D);
+        RenderSystem.activeTexture(GL13.GL_TEXTURE1);
+        int previousUnit1Texture2d = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         viewportBuffer.clear();
         GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewportBuffer);
         int previousViewportX = viewportBuffer.get(0);
@@ -434,6 +635,11 @@ public final class CloudRenderer {
             RenderSystem.disableCull();
             RenderSystem.colorMask(true, true, true, true);
 
+            RenderSystem.activeTexture(GL13.GL_TEXTURE0);
+            GL11.glBindTexture(GL12.GL_TEXTURE_3D, shapeNoiseTexture);
+            RenderSystem.activeTexture(GL13.GL_TEXTURE1);
+            RenderSystem.bindTexture(weatherMapTexture);
+
             program.use();
             if (marchUniformsProgram != program) {
                 setMarchFixedUniforms(program.programId);
@@ -445,7 +651,15 @@ public final class CloudRenderer {
             GL20.glUniform1f(marchBaseAltitudeUniform, (float) baseAltitude);
             GL20.glUniform1f(marchThicknessUniform, (float) thickness);
             GL20.glUniform1f(marchCurvatureRadiusUniform, (float) curvatureRadius);
+            GL20.glUniform1f(marchParallaxScaleUniform, (float) parallaxScale);
             GL20.glUniform3f(marchSunDirectionUniform, light.x(), light.y(), 0.0F);
+            GL20.glUniform2f(marchCloudScrollUniform, (float) motion.scrollX(), (float) motion.scrollZ());
+            GL20.glUniform1f(marchMorphPhaseUniform, (float) motion.morphPhase());
+            GL20.glUniform2f(marchWindDirectionUniform, (float) motion.windDirectionX(),
+                    (float) motion.windDirectionZ());
+            GL20.glUniform1f(marchGlobalCoverageUniform, (float) effectiveCoverage());
+            GL20.glUniform1f(marchGlobalCloudTypeUniform, (float) effectiveCloudType());
+            GL20.glUniform1f(marchGlobalDensityScaleUniform, (float) DEFAULT_STAGE2_DENSITY_SCALE);
 
             int sideRows = CloudGeometry.sideFaceActiveRows(cloudCubeSize);
             for (int index = 0; index < ACTIVE_FACES.length; index++) {
@@ -458,6 +672,11 @@ public final class CloudRenderer {
                 SkyGlPass.drawFullScreenQuad();
             }
         } finally {
+            RenderSystem.activeTexture(GL13.GL_TEXTURE0);
+            GL11.glBindTexture(GL12.GL_TEXTURE_3D, previousUnit0Texture3d);
+            RenderSystem.activeTexture(GL13.GL_TEXTURE1);
+            RenderSystem.bindTexture(previousUnit1Texture2d);
+            RenderSystem.activeTexture(previousActiveTexture);
             GL20.glUseProgram(previousProgram);
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousDrawFbo);
             GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previousReadFbo);
@@ -637,13 +856,22 @@ public final class CloudRenderer {
     }
 
     private static void setMarchFixedUniforms(int programId) {
+        GL20.glUniform1i(GL20.glGetUniformLocation(programId, "shapeNoise"), 0);
+        GL20.glUniform1i(GL20.glGetUniformLocation(programId, "weatherMap"), 1);
         marchFaceIndexUniform = GL20.glGetUniformLocation(programId, "faceIndex");
         marchFaceSizeUniform = GL20.glGetUniformLocation(programId, "faceSize");
         marchCameraPositionUniform = GL20.glGetUniformLocation(programId, "cameraPosition");
         marchBaseAltitudeUniform = GL20.glGetUniformLocation(programId, "baseAltitude");
         marchThicknessUniform = GL20.glGetUniformLocation(programId, "thickness");
         marchCurvatureRadiusUniform = GL20.glGetUniformLocation(programId, "curvatureRadius");
+        marchParallaxScaleUniform = GL20.glGetUniformLocation(programId, "parallaxScale");
         marchSunDirectionUniform = GL20.glGetUniformLocation(programId, "sunDirection");
+        marchCloudScrollUniform = GL20.glGetUniformLocation(programId, "cloudScroll");
+        marchMorphPhaseUniform = GL20.glGetUniformLocation(programId, "morphPhase");
+        marchWindDirectionUniform = GL20.glGetUniformLocation(programId, "windDirection");
+        marchGlobalCoverageUniform = GL20.glGetUniformLocation(programId, "globalCoverage");
+        marchGlobalCloudTypeUniform = GL20.glGetUniformLocation(programId, "globalCloudType");
+        marchGlobalDensityScaleUniform = GL20.glGetUniformLocation(programId, "globalDensityScale");
     }
 
     private static ShaderProgram moonProgram() {
@@ -700,7 +928,36 @@ public final class CloudRenderer {
 
     public static void clearFailure() {
         failed = false;
+        noiseFailed = false;
         shadersWarmed = false;
+    }
+
+    public static void pinCoverage(double coverage) {
+        if (Double.isNaN(coverage)) {
+            pinnedCoverage = Double.NaN;
+        } else {
+            pinnedCoverage = Math.max(0.0, Math.min(1.0, coverage));
+        }
+    }
+
+    public static void pinCloudType(double cloudType) {
+        if (Double.isNaN(cloudType)) {
+            pinnedCloudType = Double.NaN;
+        } else {
+            pinnedCloudType = Math.max(0.0, Math.min(1.0, cloudType));
+        }
+    }
+
+    public static boolean toggleFreeze() {
+        return motion.toggleFrozen();
+    }
+
+    public static void setFrozen(boolean frozen) {
+        motion.setFrozen(frozen);
+    }
+
+    public static boolean isFrozen() {
+        return motion.isFrozen();
     }
 
     /**
@@ -716,7 +973,7 @@ public final class CloudRenderer {
         if (Minecraft.getInstance().options.getCloudsType() == CloudStatus.OFF) {
             return "off (Minecraft Clouds video setting is Off)";
         }
-        if (failed) {
+        if (failed || noiseFailed) {
             return "stopped after an error, see the log";
         }
         if (level == null || level.dimension() != Level.OVERWORLD) {
@@ -724,6 +981,9 @@ public final class CloudRenderer {
         }
         if (!CalculatedSkyRenderer.isAllowed(level)) {
             return "off (calculated sky inactive or shader pack in use)";
+        }
+        if (!noiseBuilt) {
+            return "building cloud noise";
         }
         return "on";
     }
@@ -746,11 +1006,19 @@ public final class CloudRenderer {
         String allocated = LightPillarSources.countsAllocations()
                 ? String.format(Locale.ROOT, "%d B", lastFrameAllocatedBytes)
                 : "not measured";
+        String coveragePin = Double.isFinite(pinnedCoverage)
+                ? String.format(Locale.ROOT, "%.2f (pinned)", pinnedCoverage)
+                : String.format(Locale.ROOT, "%.2f", DEFAULT_STAGE2_COVERAGE);
+        String typePin = Double.isFinite(pinnedCloudType)
+                ? String.format(Locale.ROOT, "%.2f (pinned)", pinnedCloudType)
+                : String.format(Locale.ROOT, "%.2f", DEFAULT_STAGE2_CLOUD_TYPE);
         return String.format(Locale.ROOT,
-                "Clouds: %s (cube %dx%d, base %.0f m, thickness %.0f m, radius %.0f m, weatherFogHandlesSky %s); "
-                        + "march %s; allocated %s in the last frame",
+                "Clouds: %s (cube %dx%d, base %.0f m, thickness %.0f m, radius %.0f m, coverage %s, type %s, "
+                        + "drift %.1f m/s%s, noise %.1f ms, weatherFogHandlesSky %s); march %s; allocated %s in the "
+                        + "last frame",
                 describeState(level), cloudCubeSize > 0 ? cloudCubeSize : STAGE1_FACE_SIZE,
                 cloudCubeSize > 0 ? cloudCubeSize : STAGE1_FACE_SIZE, baseAltitude, thickness, curvatureRadius,
+                coveragePin, typePin, motion.currentSpeed(), motion.isFrozen() ? " frozen" : "", noiseBuildMilliseconds,
                 weatherFogHandlesSky, timer.describe(), allocated);
     }
 }

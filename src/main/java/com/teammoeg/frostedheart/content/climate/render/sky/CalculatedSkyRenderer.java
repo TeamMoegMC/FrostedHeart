@@ -173,7 +173,7 @@ public final class CalculatedSkyRenderer {
             if (failed || current == null || camera.getFluidInCamera() != FogType.NONE) {
                 return;
             }
-            int cloudCubeTexture = CloudRenderer.prepareForSky(level, camera, frame);
+            int cloudCubeTexture = CloudRenderer.prepareForSky(level, camera, frame, partialTick);
             boolean weatherFogHandlesSky = CloudRenderer.isDrawnThisFrame() && WeatherFogRenderer.willCoverSky(level);
             timer.begin();
             try {

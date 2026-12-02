@@ -36,6 +36,7 @@
     "immersiveengineering.UtilsMixin_HotSpring",
     "immersiveengineering.OwnerableStateMixin",
     "immersiveengineering.ToolboxItemMixin",
+    "minecraft.accessors.BiomeManagerAccessor",
     "minecraft.accessors.BlockBehaviourAccessor_LightPillars",
     "minecraft.accessors.BlockStateBaseAccessor_StrataHardness",
     "minecraft.accessors.CacheAllInCellAccessor",

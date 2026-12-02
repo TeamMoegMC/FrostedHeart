@@ -90,7 +90,23 @@ public final class CalculatedSkyClientCommand {
                                 IntegerArgumentType.integer(0, LightPillarRenderer.LAST_DEBUG_MODE))
                                 .executes(CalculatedSkyClientCommand::setDebugMode))))
                 .then(literal("dust").executes(CalculatedSkyClientCommand::dust))
-                .then(literal("clouds").executes(CalculatedSkyClientCommand::clouds))
+                .then(literal("clouds").executes(CalculatedSkyClientCommand::clouds)
+                        .then(literal("pin")
+                                .then(literal("coverage")
+                                        .then(literal("off").executes(
+                                                context -> pinCloudCoverage(context, Double.NaN)))
+                                        .then(Commands.argument("value", DoubleArgumentType.doubleArg(0.0, 1.0))
+                                                .executes(context -> pinCloudCoverage(context,
+                                                        DoubleArgumentType.getDouble(context, "value")))))
+                                .then(literal("type")
+                                        .then(literal("off").executes(
+                                                context -> pinCloudType(context, Double.NaN)))
+                                        .then(Commands.argument("value", DoubleArgumentType.doubleArg(0.0, 1.0))
+                                                .executes(context -> pinCloudType(context,
+                                                        DoubleArgumentType.getDouble(context, "value"))))))
+                        .then(literal("freeze").executes(CalculatedSkyClientCommand::toggleCloudFreeze)
+                                .then(literal("on").executes(context -> setCloudFreeze(context, true)))
+                                .then(literal("off").executes(context -> setCloudFreeze(context, false)))))
                 .then(literal("snow").executes(CalculatedSkyClientCommand::snow)
                         .then(literal("compute").executes(CalculatedSkyClientCommand::snowCompute)
                                 .then(literal("auto").executes(
@@ -260,6 +276,32 @@ public final class CalculatedSkyClientCommand {
 
     private static int clouds(CommandContext<CommandSourceStack> context) {
         send(context, CloudRenderer.describe(Minecraft.getInstance().level));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int pinCloudCoverage(CommandContext<CommandSourceStack> context, double coverage) {
+        CloudRenderer.pinCoverage(coverage);
+        send(context, Double.isNaN(coverage) ? "Cloud coverage pin cleared"
+                : String.format(Locale.ROOT, "Cloud coverage pinned at %.2f", coverage));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int pinCloudType(CommandContext<CommandSourceStack> context, double cloudType) {
+        CloudRenderer.pinCloudType(cloudType);
+        send(context, Double.isNaN(cloudType) ? "Cloud type pin cleared"
+                : String.format(Locale.ROOT, "Cloud type pinned at %.2f", cloudType));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int toggleCloudFreeze(CommandContext<CommandSourceStack> context) {
+        boolean frozen = CloudRenderer.toggleFreeze();
+        send(context, frozen ? "Cloud drift frozen" : "Cloud drift resumed");
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int setCloudFreeze(CommandContext<CommandSourceStack> context, boolean frozen) {
+        CloudRenderer.setFrozen(frozen);
+        send(context, frozen ? "Cloud drift frozen" : "Cloud drift resumed");
         return Command.SINGLE_SUCCESS;
     }
 
