@@ -38,6 +38,7 @@ void main() {
 uniform sampler2D moonTexture;
 uniform samplerCube cloudCube;
 uniform vec4 colorModulator;
+uniform vec4 cloudReprojParams;
 
 in vec2 texCoord;
 in vec3 worldDirection;
@@ -46,10 +47,18 @@ out vec4 fragColor;
 
 const float HORIZON_FADE = 0.08;
 
+vec3 reprojectCloudDirection(vec3 dir) {
+    if (cloudReprojParams.w <= 0.0 || (cloudReprojParams.x == 0.0 && cloudReprojParams.y == 0.0)) {
+        return dir;
+    }
+    float approxDist = min(cloudReprojParams.z / max(dir.y, 0.08), cloudReprojParams.w);
+    return normalize(dir * approxDist + vec3(cloudReprojParams.x, 0.0, cloudReprojParams.y));
+}
+
 void main() {
     vec3 direction = normalize(worldDirection);
     float horizonFade = smoothstep(0.0, HORIZON_FADE, direction.y);
-    float cloudTransmittance = clamp(texture(cloudCube, direction).a, 0.0, 1.0);
+    float cloudTransmittance = clamp(texture(cloudCube, reprojectCloudDirection(direction)).a, 0.0, 1.0);
     float visibility = cloudTransmittance * horizonFade;
     vec4 moonSample = texture(moonTexture, texCoord) * colorModulator;
     fragColor = vec4(moonSample.rgb * visibility, moonSample.a);

@@ -36,6 +36,7 @@ uniform float rainLevel;
 uniform float thunderLevel;
 uniform float weatherFogHandlesSky;
 uniform vec4 cloudAerialParams;
+uniform vec4 cloudReprojParams;
 // Linear per channel, as NightSkyDimming.floorColor gives it:
 uniform vec3 nightFloor;
 
@@ -91,6 +92,15 @@ vec3 texelCenter(vec3 direction, out vec2 texelPosition) {
 // FTZ-safe transmittance curve for the HDR sun square over the normal FP16 band above the subnormal threshold:
 float sunCloudTransmittance(float cloudTransmittance) {
     return cloudTransmittance * smoothstep(6.5e-5, 2.5e-4, cloudTransmittance);
+}
+
+// Reprojects the cloud lookup direction between cubemap cycle swaps using horizontal camera and wind drift:
+vec3 reprojectCloudDirection(vec3 dir) {
+    if (cloudReprojParams.w <= 0.0 || (cloudReprojParams.x == 0.0 && cloudReprojParams.y == 0.0)) {
+        return dir;
+    }
+    float approxDist = min(cloudReprojParams.z / max(dir.y, 0.08), cloudReprojParams.w);
+    return normalize(dir * approxDist + vec3(cloudReprojParams.x, 0.0, cloudReprojParams.y));
 }
 
 // Directional aerial perspective transmittance for clouds at the curved shell's midpoint distance:
@@ -172,7 +182,8 @@ void main() {
             * lightScale;
 
     float horizonFade = smoothstep(0.0, HORIZON_FADE, direction.y);
-    vec4 cloud = texture(cloudCube, pixelDirection);
+    vec3 cloudDirection = reprojectCloudDirection(pixelDirection);
+    vec4 cloud = texture(cloudCube, cloudDirection);
     float cloudTransmittance = clamp(cloud.a, 0.0, 1.0);
     float aerialWeight = cloudAerialTransmittance(pixelDirection.y) * horizonFade;
     float skyCloudTransmittance = mix(1.0, cloudTransmittance, aerialWeight);

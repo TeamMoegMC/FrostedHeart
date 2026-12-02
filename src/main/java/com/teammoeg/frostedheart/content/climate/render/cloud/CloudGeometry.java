@@ -231,6 +231,23 @@ public final class CloudGeometry {
     }
 
     /**
+     * Shortest signed difference (current - previous) on a periodic coordinate of the given period.
+     */
+    public static double wrappedDelta(double current, double previous, double period) {
+        double delta = current - previous;
+        if (!(period > 0.0) || !Double.isFinite(delta)) {
+            return 0.0;
+        }
+        double halfPeriod = 0.5 * period;
+        if (delta > halfPeriod) {
+            delta -= Math.floor((delta + halfPeriod) / period) * period;
+        } else if (delta < -halfPeriod) {
+            delta += Math.floor((-delta + halfPeriod) / period) * period;
+        }
+        return delta;
+    }
+
+    /**
      * Reprojects a viewing direction by a horizontal world-space offset deltaXZ at the cloud deck's approximate mid
      * altitude, writing the normalized direction to result[0..2].
      */

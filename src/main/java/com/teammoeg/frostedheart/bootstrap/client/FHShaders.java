@@ -70,6 +70,9 @@ public class FHShaders extends Shaders {
     private static Shader CLOUD_STARS_VERTEX;
     private static Shader CLOUD_STARS_FRAGMENT;
     private static boolean cloudStarsUnloadOnReload;
+    private static Shader CLOUD_VISIBILITY_VERTEX;
+    private static Shader CLOUD_VISIBILITY_FRAGMENT;
+    private static boolean cloudVisibilityUnloadOnReload;
     private static Shader LIGHT_PILLARS_VERTEX;
     private static Shader LIGHT_PILLARS_FRAGMENT;
     private static Shader LIGHT_PILLAR_CELLS_VERTEX;
@@ -315,6 +318,49 @@ public class FHShaders extends Shaders {
             CLOUD_STARS_FRAGMENT.deleteShader();
             CLOUD_STARS_VERTEX = null;
             CLOUD_STARS_FRAGMENT = null;
+        }
+    }
+
+    /**
+     * Vertex stage of cloud_visibility.vsh for the AFTER_CUTOUT_BLOCKS sky visibility occlusion probe.
+     */
+    public static Shader getCloudVisibilityVertex() {
+        loadCloudVisibility();
+        return CLOUD_VISIBILITY_VERTEX;
+    }
+
+    public static Shader getCloudVisibilityFragment() {
+        loadCloudVisibility();
+        return CLOUD_VISIBILITY_FRAGMENT;
+    }
+
+    private static void loadCloudVisibility() {
+        if (!cloudVisibilityUnloadOnReload) {
+            addReloadListener(FHShaders::unloadCloudVisibility);
+            cloudVisibilityUnloadOnReload = true;
+        }
+        if (CLOUD_VISIBILITY_VERTEX == null) {
+            String vertexSource = readShaderSource(FHMain.rl("shaders/cloud_visibility.vsh"));
+            String fragmentSource = readShaderSource(FHMain.rl("shaders/cloud_visibility.fsh"));
+            Shader vertex = Shader.loadShader(Shader.ShaderType.VERTEX, vertexSource);
+            Shader fragment;
+            try {
+                fragment = Shader.loadShader(Shader.ShaderType.FRAGMENT, fragmentSource);
+            } catch (RuntimeException exception) {
+                vertex.deleteShader();
+                throw exception;
+            }
+            CLOUD_VISIBILITY_VERTEX = vertex;
+            CLOUD_VISIBILITY_FRAGMENT = fragment;
+        }
+    }
+
+    private static void unloadCloudVisibility() {
+        if (CLOUD_VISIBILITY_VERTEX != null) {
+            CLOUD_VISIBILITY_VERTEX.deleteShader();
+            CLOUD_VISIBILITY_FRAGMENT.deleteShader();
+            CLOUD_VISIBILITY_VERTEX = null;
+            CLOUD_VISIBILITY_FRAGMENT = null;
         }
     }
     /**

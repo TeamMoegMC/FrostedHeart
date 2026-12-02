@@ -516,6 +516,34 @@ public final class WeatherFogRenderer {
     }
 
     /**
+     * Minimum open-air weather-fog optical depth straight overhead from eyeY to the sky, using HeightFog and the
+     * conservative lower bound of FogDayLaw horizontal coverage modulation. Returns 0 when weather fog will not
+     * composite over the sky or while a fog debug view is active. Allocates nothing.
+     */
+    public static double minSkyFogOpticalDepth(ClientLevel level, double eyeY) {
+        if (debugMode != 0 || !willCoverSky(level)) {
+            return 0.0;
+        }
+        WeatherConditions conditions = weather();
+        double referenceExtinction = conditions.referenceExtinction();
+        double heightScale = conditions.heightScale();
+        double opticalDepth = 0.0;
+        if (referenceExtinction > 0.0 && heightScale > 0.0) {
+            double eyeFallingExtinction = HeightFog.extinctionAt(referenceExtinction, level.getSeaLevel(),
+                    heightScale, eyeY);
+            opticalDepth += HeightFog.skyOpticalDepth(eyeFallingExtinction, 1.0, heightScale);
+        }
+        double fogDayExtinction = conditions.fogDayExtinction();
+        double fogDayTopY = conditions.fogDayTopY();
+        if (fogDayExtinction > 0.0 && eyeY < fogDayTopY) {
+            double valleyOverhead = FogDayLaw.segmentOpticalDepth(fogDayExtinction, fogDayTopY, eyeY, 1.0, 0.0,
+                    fogDayTopY - eyeY);
+            opticalDepth += valleyOverhead * (1.0 - FogDayLaw.COVERAGE_MODULATION);
+        }
+        return Math.min(HeightFog.MAXIMUM_OPTICAL_DEPTH, opticalDepth);
+    }
+
+    /**
      * Records the frame's camera and partial tick at the start of LevelRenderer.renderLevel so the translucent terrain
      * hooks have the same inputs as RenderLevelStageEvent. Allocates nothing.
      */

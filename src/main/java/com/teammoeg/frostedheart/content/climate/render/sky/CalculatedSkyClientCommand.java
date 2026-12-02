@@ -26,6 +26,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.climate.render.cloud.CloudQuality;
 import com.teammoeg.frostedheart.content.climate.render.cloud.CloudRenderer;
 import com.teammoeg.frostedheart.content.climate.render.cloud.CloudWeatherLaw;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientLampLight;
@@ -122,7 +123,17 @@ public final class CalculatedSkyClientCommand {
                                                         DoubleArgumentType.getDouble(context, "value"))))))
                         .then(literal("freeze").executes(CalculatedSkyClientCommand::toggleCloudFreeze)
                                 .then(literal("on").executes(context -> setCloudFreeze(context, true)))
-                                .then(literal("off").executes(context -> setCloudFreeze(context, false)))))
+                                .then(literal("off").executes(context -> setCloudFreeze(context, false))))
+                        .then(literal("quality")
+                                .then(literal("low").executes(
+                                        context -> setCloudQuality(context, CloudQuality.Preset.LOW)))
+                                .then(literal("medium").executes(
+                                        context -> setCloudQuality(context, CloudQuality.Preset.MEDIUM)))
+                                .then(literal("high").executes(
+                                        context -> setCloudQuality(context, CloudQuality.Preset.HIGH)))
+                                .then(literal("ultra").executes(
+                                        context -> setCloudQuality(context, CloudQuality.Preset.ULTRA))))
+                        .then(literal("flush").executes(CalculatedSkyClientCommand::flushClouds)))
                 .then(literal("snow").executes(CalculatedSkyClientCommand::snow)
                         .then(literal("compute").executes(CalculatedSkyClientCommand::snowCompute)
                                 .then(literal("auto").executes(
@@ -338,6 +349,21 @@ public final class CalculatedSkyClientCommand {
     private static int setCloudFreeze(CommandContext<CommandSourceStack> context, boolean frozen) {
         CloudRenderer.setFrozen(frozen);
         send(context, frozen ? "Cloud drift frozen" : "Cloud drift resumed");
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int setCloudQuality(CommandContext<CommandSourceStack> context, CloudQuality.Preset preset) {
+        CloudRenderer.applyQualityPreset(preset);
+        send(context, String.format(Locale.ROOT,
+                "Cloud quality set to %s (cube %dx%d, slices %d, view steps %d, light steps %d)",
+                preset.key(), preset.faceSize(), preset.faceSize(), preset.sliceCount(),
+                preset.viewSteps(), preset.lightSteps()));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int flushClouds(CommandContext<CommandSourceStack> context) {
+        CloudRenderer.requestFlush();
+        send(context, "Cloud cubemap flush scheduled for the next sky frame");
         return Command.SINGLE_SUCCESS;
     }
 

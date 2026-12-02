@@ -106,6 +106,7 @@ public final class CalculatedSkyRenderer {
     private static int thunderLevelUniform;
     private static int weatherFogHandlesSkyUniform;
     private static int cloudAerialParamsUniform;
+    private static int cloudReprojParamsUniform;
     private static int nightFloorUniform;
     private static float starScale = 1.0F;
     private static boolean failed;
@@ -435,6 +436,9 @@ public final class CalculatedSkyRenderer {
                 float[] cloudAerialParams = CloudRenderer.aerialParams();
                 GL20.glUniform4f(cloudAerialParamsUniform, cloudAerialParams[0], cloudAerialParams[1],
                         cloudAerialParams[2], cloudAerialParams[3]);
+                float[] cloudReprojParams = CloudRenderer.reprojParams();
+                GL20.glUniform4f(cloudReprojParamsUniform, cloudReprojParams[0], cloudReprojParams[1],
+                        cloudReprojParams[2], cloudReprojParams[3]);
                 double[] nightFloor = frame.nightFloor();
                 GL20.glUniform3f(nightFloorUniform, (float) nightFloor[0], (float) nightFloor[1], (float) nightFloor[2]);
                 SkyGlPass.drawFullScreenQuad();
@@ -485,6 +489,7 @@ public final class CalculatedSkyRenderer {
         thunderLevelUniform = GL20.glGetUniformLocation(programId, "thunderLevel");
         weatherFogHandlesSkyUniform = GL20.glGetUniformLocation(programId, "weatherFogHandlesSky");
         cloudAerialParamsUniform = GL20.glGetUniformLocation(programId, "cloudAerialParams");
+        cloudReprojParamsUniform = GL20.glGetUniformLocation(programId, "cloudReprojParams");
         nightFloorUniform = GL20.glGetUniformLocation(programId, "nightFloor");
     }
 

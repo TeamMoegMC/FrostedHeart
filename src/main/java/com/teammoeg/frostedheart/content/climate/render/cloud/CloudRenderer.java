@@ -21,11 +21,13 @@ package com.teammoeg.frostedheart.content.climate.render.cloud;
 
 import com.lowdragmc.lowdraglib.client.shader.management.Shader;
 import com.lowdragmc.lowdraglib.client.shader.management.ShaderProgram;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.logging.LogUtils;
+import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.client.FHShaders;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClimateWeather;
 import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
@@ -49,18 +51,26 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL33;
+import org.lwjgl.opengl.GLCapabilities;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -73,27 +83,37 @@ import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Renders the volumetric cloud deck into an upper-hemisphere RGBA16F cubemap for linear-HDR integration inside
- * calculated_sky.fsh, and provides cloud-occluded moon and star passes. Render thread only.
+ * Renders the volumetric cloud deck into a double-buffered, cycle-locked upper-hemisphere RGBA16F cubemap for
+ * linear-HDR integration inside calculated_sky.fsh, drives an AFTER_CUTOUT_BLOCKS GL_ANY_SAMPLES_PASSED sky
+ * visibility probe for zero-cost indoor pausing, skips marching behind opaque blizzard fog, and provides
+ * cloud-occluded moon and star passes. Render thread only.
  */
 @OnlyIn(Dist.CLIENT)
+@Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public final class CloudRenderer {
     private static final Logger LOGGER = LogUtils.getLogger();
     /**
      * Raw OpenGL texture unit used for the cloud cubemap, outside GlStateManager's 12-unit 2D texture cache.
      */
     public static final int CLOUD_CUBE_UNIT = 12;
-    private static final int STAGE1_FACE_SIZE = 256;
-    private static final int[] ACTIVE_FACES = {
-            CloudGeometry.FACE_POSITIVE_X,
-            CloudGeometry.FACE_NEGATIVE_X,
-            CloudGeometry.FACE_POSITIVE_Y,
-            CloudGeometry.FACE_POSITIVE_Z,
-            CloudGeometry.FACE_NEGATIVE_Z
-    };
+    /**
+     * Minimum overhead weather-fog optical depth above which the sky is >99.5% obscured by snow fog and cloud GPU
+     * marching is skipped completely.
+     */
+    public static final double OPAQUE_FOG_OPTICAL_DEPTH = 5.3;
+    private static final int CUBE_BUFFER_COUNT = 2;
+    private static final int PROBE_QUERY_SLOTS = 3;
+    private static final int OCCLUDED_FRAMES_TO_PAUSE = 2;
+
+    private static final int MARCH_MODE_ACTIVE = 0;
+    private static final int MARCH_MODE_PAUSED_VISIBILITY = 1;
+    private static final int MARCH_MODE_SKIPPED_FOG = 2;
+    private static final int MARCH_MODE_IDLE_SCREENSHOT = 3;
 
     private static final SkyDrawTimer timer = new SkyDrawTimer();
     private static final IntBuffer viewportBuffer = BufferUtils.createIntBuffer(16);
+    private static final IntBuffer scissorBuffer = BufferUtils.createIntBuffer(4);
+    private static final IntBuffer probeQueryBuffer = BufferUtils.createIntBuffer(1);
     private static final ByteBuffer colorMaskBuffer = BufferUtils.createByteBuffer(4);
     private static final FloatBuffer clearColorBuffer = BufferUtils.createFloatBuffer(4);
     private static final Matrix4f modelViewProjection = new Matrix4f();
@@ -101,13 +121,26 @@ public final class CloudRenderer {
     private static final FloatBuffer matrix4Buffer = BufferUtils.createFloatBuffer(16);
     private static final FloatBuffer matrix3Buffer = BufferUtils.createFloatBuffer(9);
 
-    private static int cloudCubeTexture;
+    private static final int[] cubeTextures = new int[CUBE_BUFFER_COUNT];
     private static int cloudCubeSize;
     private static int cubeFramebuffer;
     private static int dummyCubeTexture;
     private static int emptyVao;
     private static int shapeNoiseTexture;
     private static int weatherMapTexture;
+
+    private static final int[] probeQueries = new int[PROBE_QUERY_SLOTS];
+    private static final boolean[] probePending = new boolean[PROBE_QUERY_SLOTS];
+    private static boolean probeChecked;
+    private static boolean probeSupported;
+    private static int probeNextSlot;
+    private static int probeReadSlot;
+    private static int probeIgnoreCount;
+    private static int consecutiveOccludedFrames;
+    private static boolean pausedByVisibility;
+    private static boolean skippedByOpaqueFog;
+    private static double lastMinSkyFogOpticalDepth;
+    private static int lastMarchMode = MARCH_MODE_ACTIVE;
 
     private static boolean noiseBuilt;
     private static boolean noiseFailed;
@@ -121,9 +154,17 @@ public final class CloudRenderer {
 
     private static final CloudMotion motion = new CloudMotion();
     private static final CloudLighting lighting = new CloudLighting();
+    private static final CloudCycleScheduler scheduler = new CloudCycleScheduler();
+    private static final CloudCycleScheduler.Snapshot workingSnapshot = new CloudCycleScheduler.Snapshot();
+    private static final int[] sliceFaces = new int[CloudQuality.MAX_DRAWS_PER_STEP];
+    private static final int[] sliceYStarts = new int[CloudQuality.MAX_DRAWS_PER_STEP];
+    private static final int[] sliceYHeights = new int[CloudQuality.MAX_DRAWS_PER_STEP];
     private static final float[] aerialParams = new float[4];
+    private static final float[] reprojParams = new float[4];
     private static WeakReference<ClientLevel> motionLevel = new WeakReference<>(null);
-    private static long lastMotionNanos;
+    private static long lastFrameNanos;
+    private static long lastPreparedFrameNumber = -1L;
+    private static boolean lastScreenshotMatched;
 
     private record BuiltNoise(ByteBuffer shapeBuffer, ByteBuffer weatherBuffer, double buildMilliseconds) {
     }
@@ -154,6 +195,7 @@ public final class CloudRenderer {
     private static int marchGroundBounceLightUniform;
     private static int marchPhaseParamsUniform;
     private static int marchScatteringParamsUniform;
+    private static int marchStepCountsUniform;
 
     @Nullable
     private static ShaderProgram moonProgram;
@@ -167,6 +209,7 @@ public final class CloudRenderer {
     private static int moonSkyToWorldUniform;
     private static int moonUvRectUniform;
     private static int moonColorModulatorUniform;
+    private static int moonReprojParamsUniform;
 
     @Nullable
     private static ShaderProgram starsProgram;
@@ -179,6 +222,14 @@ public final class CloudRenderer {
     private static int starsMvpUniform;
     private static int starsSkyToWorldUniform;
     private static int starsColorModulatorUniform;
+    private static int starsReprojParamsUniform;
+
+    @Nullable
+    private static ShaderProgram visibilityProgram;
+    @Nullable
+    private static Shader visibilityVertexShader;
+    @Nullable
+    private static Shader visibilityFragmentShader;
 
     private static boolean shadersWarmed;
     private static boolean failed;
@@ -213,10 +264,35 @@ public final class CloudRenderer {
     }
 
     /**
-     * Whether volumetric clouds were updated and bound for the current frame's sky draw.
+     * Whether volumetric clouds were bound for the current frame's sky draw (false when disabled or skipped behind
+     * opaque blizzard fog).
      */
     public static boolean isDrawnThisFrame() {
         return drawnFrameNumber == SkyFrame.frameNumber();
+    }
+
+    /**
+     * Whether volumetric clouds are settled for a deterministic screenshot capture. Returns immediately when clouds
+     * are disabled, underwater, paused indoors, or skipped behind opaque blizzard fog so screenshot runs never stall.
+     */
+    public static boolean isSettled(@Nullable ClientLevel level, float partialTick) {
+        if (!isEnabled(level)) {
+            return true;
+        }
+        if (!noiseBuilt || !shadersWarmed) {
+            return false;
+        }
+        Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+        if (camera.getFluidInCamera() != FogType.NONE) {
+            return true;
+        }
+        if (skippedByOpaqueFog || pausedByVisibility) {
+            return true;
+        }
+        return lastPreparedFrameNumber == SkyFrame.frameNumber()
+                && scheduler.isFrontValid()
+                && !scheduler.isBackInProgress()
+                && lastScreenshotMatched;
     }
 
     /**
@@ -230,8 +306,9 @@ public final class CloudRenderer {
         try {
             pollNoiseGeneration();
             ensureDummyCubemap();
-            ensureCloudCubemap(STAGE1_FACE_SIZE);
+            ensureCloudCubemaps(configuredFaceSize());
             ensureEmptyVao();
+            ensureVisibilityProbe();
             if (noiseBuilt) {
                 ensureNoiseTextures();
             }
@@ -241,6 +318,7 @@ public final class CloudRenderer {
                     marchProgram().use();
                     moonProgram().use();
                     starsProgram().use();
+                    visibilityProgram().use();
                 } finally {
                     GL20.glUseProgram(previousProgram);
                 }
@@ -272,8 +350,8 @@ public final class CloudRenderer {
     }
 
     /**
-     * Updates the cloud cubemap for the current frame when active and returns the cubemap texture handle to bind on
-     * CLOUD_CUBE_UNIT (either the active cloud cubemap or the 1x1 transparent dummy cubemap).
+     * Updates the double-buffered cloud cubemap for the current frame when active and returns the cubemap texture
+     * handle to bind on CLOUD_CUBE_UNIT (either frontCube or the 1x1 transparent dummy cubemap).
      */
     public static int prepareForSky(ClientLevel level, Camera camera, SkyFrame frame, SkyViewSet views,
             SkyTables lowDepthTables, SkyTables highDepthTables, double viewBlend, double depthBlend,
@@ -284,11 +362,14 @@ public final class CloudRenderer {
             frameAllocatedBytes = 0L;
             allocationFrameNumber = currentFrame;
         }
-        aerialParams[3] = 0.0F;
+        clearDrawParams();
+        lastScreenshotMatched = false;
         long allocatedBefore = LightPillarSources.allocatedBytes();
         try {
             ensureDummyCubemap();
             if (!isEnabled(level)) {
+                skippedByOpaqueFog = false;
+                lastMinSkyFogOpticalDepth = 0.0;
                 return dummyCubeTexture;
             }
             pollNoiseGeneration();
@@ -299,21 +380,166 @@ public final class CloudRenderer {
             if (shapeNoiseTexture == 0 || weatherMapTexture == 0) {
                 return dummyCubeTexture;
             }
-            updateMotion(level, partialTick);
-            ensureCloudCubemap(STAGE1_FACE_SIZE);
-            ensureEmptyVao();
-            timer.begin();
-            try {
-                marchCubemap(level, camera, frame, views, lowDepthTables, highDepthTables, viewBlend, depthBlend);
-            } finally {
-                timer.end();
+
+            double stepSeconds = advanceFrameClockAndMotion(level, partialTick);
+            Vec3 cameraPosition = camera.getPosition();
+            lastMinSkyFogOpticalDepth = WeatherFogRenderer.minSkyFogOpticalDepth(level, cameraPosition.y);
+            if (lastMinSkyFogOpticalDepth > OPAQUE_FOG_OPTICAL_DEPTH) {
+                skippedByOpaqueFog = true;
+                lastMarchMode = MARCH_MODE_SKIPPED_FOG;
+                scheduler.recordPauseTime(stepSeconds);
+                lastPreparedFrameNumber = currentFrame;
+                return dummyCubeTexture;
             }
+            skippedByOpaqueFog = false;
+
+            ensureVisibilityProbe();
+            pollVisibilityProbe();
+            if (pausedByVisibility) {
+                lastMarchMode = MARCH_MODE_PAUSED_VISIBILITY;
+                scheduler.recordPauseTime(stepSeconds);
+                lastPreparedFrameNumber = currentFrame;
+                int existingFront = activeFrontCubeTexture();
+                if (existingFront != 0) {
+                    applyFrontDrawParams(cameraPosition.x, cameraPosition.z);
+                    drawnFrameNumber = currentFrame;
+                    return existingFront;
+                }
+                return dummyCubeTexture;
+            }
+
+            int faceSize = configuredFaceSize();
+            ensureCloudCubemaps(faceSize);
+            ensureEmptyVao();
+            // Touch marchProgram before planning so F3+T shader reloads trigger a synchronous flush.
+            marchProgram();
+
+            fillWorkingSnapshot(level, cameraPosition, frame, views, lowDepthTables, highDepthTables, viewBlend,
+                    depthBlend, faceSize);
+            boolean screenshotMode = CalculatedSkyScreenshots.isRunning();
+            CloudCycleScheduler.Plan plan = scheduler.planFrame(workingSnapshot, stepSeconds, screenshotMode);
+
+            if (plan.sliceCountToMarch > 0) {
+                CloudCycleScheduler.Snapshot marchSnapshot = plan.fullFlush
+                        ? scheduler.frontSnapshot() : scheduler.backSnapshot();
+                timer.begin();
+                try {
+                    marchCubemap(plan, marchSnapshot);
+                } finally {
+                    timer.end();
+                }
+                scheduler.commitMarch(plan);
+                lastMarchMode = MARCH_MODE_ACTIVE;
+            } else {
+                lastMarchMode = MARCH_MODE_IDLE_SCREENSHOT;
+            }
+
+            lastScreenshotMatched = !screenshotMode || scheduler.frontSnapshot().matchesScreenshotExact(workingSnapshot);
+            lastPreparedFrameNumber = currentFrame;
+            int frontTexture = activeFrontCubeTexture();
+            if (frontTexture == 0) {
+                return dummyCubeTexture;
+            }
+            applyFrontDrawParams(cameraPosition.x, cameraPosition.z);
             drawnFrameNumber = currentFrame;
-            return cloudCubeTexture;
+            return frontTexture;
         } catch (RuntimeException exception) {
-            aerialParams[3] = 0.0F;
+            clearDrawParams();
             fail("marching clouds", exception);
             return dummyCubeTexture;
+        } finally {
+            frameAllocatedBytes += LightPillarSources.allocatedBytes() - allocatedBefore;
+        }
+    }
+
+    /**
+     * Runs the zero-stall GL_ANY_SAMPLES_PASSED sky visibility probe immediately after opaque terrain renders so
+     * cubemap marching pauses to 0.000 ms GPU whenever no sky pixel survives depth testing.
+     */
+    @SubscribeEvent
+    public static void onRenderLevelStage(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_CUTOUT_BLOCKS) {
+            return;
+        }
+        ClientLevel level = Minecraft.getInstance().level;
+        if (!isActive(level) || !CalculatedSkyRenderer.isDrawnThisFrame() || skippedByOpaqueFog) {
+            return;
+        }
+        RenderTarget mainTarget = Minecraft.getInstance().getMainRenderTarget();
+        if (GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING) != mainTarget.frameBufferId) {
+            return;
+        }
+        long allocatedBefore = LightPillarSources.allocatedBytes();
+        try {
+            ensureEmptyVao();
+            ensureVisibilityProbe();
+            if (!probeSupported || probePending[probeNextSlot]) {
+                return;
+            }
+            ShaderProgram program = visibilityProgram();
+            int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+            int previousVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+            boolean previousDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+            int previousDepthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
+            boolean previousDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+            boolean previousBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+            boolean previousCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+            boolean previousScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+            colorMaskBuffer.clear();
+            GL11.glGetBooleanv(GL11.GL_COLOR_WRITEMASK, colorMaskBuffer);
+            boolean previousMaskR = colorMaskBuffer.get(0) != 0;
+            boolean previousMaskG = colorMaskBuffer.get(1) != 0;
+            boolean previousMaskB = colorMaskBuffer.get(2) != 0;
+            boolean previousMaskA = colorMaskBuffer.get(3) != 0;
+
+            try {
+                RenderSystem.enableDepthTest();
+                GL11.glDepthFunc(GL11.GL_EQUAL);
+                RenderSystem.depthMask(false);
+                RenderSystem.colorMask(false, false, false, false);
+                RenderSystem.disableBlend();
+                RenderSystem.disableCull();
+                GL11.glDisable(GL11.GL_SCISSOR_TEST);
+
+                program.use();
+                GL30.glBindVertexArray(emptyVao);
+                GL15C.glBeginQuery(GL33.GL_ANY_SAMPLES_PASSED, probeQueries[probeNextSlot]);
+                try {
+                    GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+                } finally {
+                    GL15C.glEndQuery(GL33.GL_ANY_SAMPLES_PASSED);
+                }
+                probePending[probeNextSlot] = true;
+                probeNextSlot = (probeNextSlot + 1) % PROBE_QUERY_SLOTS;
+            } finally {
+                GL30.glBindVertexArray(previousVao);
+                GL20.glUseProgram(previousProgram);
+                GL11.glDepthFunc(previousDepthFunc);
+                if (previousDepthTest) {
+                    RenderSystem.enableDepthTest();
+                } else {
+                    RenderSystem.disableDepthTest();
+                }
+                RenderSystem.depthMask(previousDepthMask);
+                RenderSystem.colorMask(previousMaskR, previousMaskG, previousMaskB, previousMaskA);
+                if (previousBlend) {
+                    RenderSystem.enableBlend();
+                } else {
+                    RenderSystem.disableBlend();
+                }
+                if (previousCull) {
+                    RenderSystem.enableCull();
+                } else {
+                    RenderSystem.disableCull();
+                }
+                if (previousScissor) {
+                    GL11.glEnable(GL11.GL_SCISSOR_TEST);
+                } else {
+                    GL11.glDisable(GL11.GL_SCISSOR_TEST);
+                }
+            }
+        } catch (RuntimeException exception) {
+            fail("probing sky visibility", exception);
         } finally {
             frameAllocatedBytes += LightPillarSources.allocatedBytes() - allocatedBefore;
         }
@@ -326,6 +552,15 @@ public final class CloudRenderer {
      */
     public static float[] aerialParams() {
         return aerialParams;
+    }
+
+    /**
+     * Continuous horizontal ray reprojection parameters for calculated_sky.fsh, cloud_moon.glsl, and cloud_stars.glsl:
+     * (deltaX, deltaZ, cloudMidAltitude, maxHorizonDistance). The fourth component is 0 when reprojection is inactive.
+     * The returned array is reused by the next frame.
+     */
+    public static float[] reprojParams() {
+        return reprojParams;
     }
 
     /**
@@ -361,7 +596,8 @@ public final class CloudRenderer {
      */
     public static void drawMoon(ClientLevel level, PoseStack poseStack, Matrix4f projectionMatrix, float partialTick,
             ResourceLocation moonLocation) {
-        if (!isDrawnThisFrame() || cloudCubeTexture == 0) {
+        int frontTexture = activeFrontCubeTexture();
+        if (!isDrawnThisFrame() || frontTexture == 0) {
             return;
         }
         long allocatedBefore = LightPillarSources.allocatedBytes();
@@ -390,7 +626,7 @@ public final class CloudRenderer {
             RenderSystem.activeTexture(GL13.GL_TEXTURE0);
             int previousUnit0Texture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
 
-            bindCloudCube(cloudCubeTexture);
+            bindCloudCube(frontTexture);
             try {
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0);
                 RenderSystem.bindTexture(moonTextureId);
@@ -406,6 +642,8 @@ public final class CloudRenderer {
                 GL20.glUniform4f(moonUvRectUniform, uMin, vMin, uMax, vMax);
                 GL20.glUniform4f(moonColorModulatorUniform, shaderColor[0], shaderColor[1], shaderColor[2],
                         shaderColor[3]);
+                GL20.glUniform4f(moonReprojParamsUniform, reprojParams[0], reprojParams[1], reprojParams[2],
+                        reprojParams[3]);
                 GL30.glBindVertexArray(emptyVao);
                 GL11.glDrawArrays(GL11.GL_TRIANGLE_STRIP, 0, 4);
             } finally {
@@ -429,7 +667,8 @@ public final class CloudRenderer {
      */
     public static void drawStars(VertexBuffer starBuffer, ClientLevel level, Matrix4f modelViewMatrix,
             Matrix4f projectionMatrix, float partialTick) {
-        if (!isDrawnThisFrame() || cloudCubeTexture == 0) {
+        int frontTexture = activeFrontCubeTexture();
+        if (!isDrawnThisFrame() || frontTexture == 0) {
             return;
         }
         long allocatedBefore = LightPillarSources.allocatedBytes();
@@ -443,7 +682,7 @@ public final class CloudRenderer {
 
             ShaderProgram program = starsProgram();
             int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
-            bindCloudCube(cloudCubeTexture);
+            bindCloudCube(frontTexture);
             try {
                 program.use();
                 if (starsUniformsProgram != program) {
@@ -456,6 +695,8 @@ public final class CloudRenderer {
                 GL20.glUniformMatrix3fv(starsSkyToWorldUniform, false, matrix3Buffer);
                 GL20.glUniform4f(starsColorModulatorUniform, shaderColor[0], shaderColor[1], shaderColor[2],
                         shaderColor[3]);
+                GL20.glUniform4f(starsReprojParamsUniform, reprojParams[0], reprojParams[1], reprojParams[2],
+                        reprojParams[3]);
                 starBuffer.draw();
             } finally {
                 unbindCloudCube();
@@ -468,6 +709,48 @@ public final class CloudRenderer {
         }
     }
 
+    private static int activeFrontCubeTexture() {
+        if (!scheduler.isFrontValid()) {
+            return 0;
+        }
+        return cubeTextures[scheduler.frontCubeIndex()];
+    }
+
+    private static void clearDrawParams() {
+        aerialParams[0] = 0.0F;
+        aerialParams[1] = 0.0F;
+        aerialParams[2] = 0.0F;
+        aerialParams[3] = 0.0F;
+        reprojParams[0] = 0.0F;
+        reprojParams[1] = 0.0F;
+        reprojParams[2] = 0.0F;
+        reprojParams[3] = 0.0F;
+    }
+
+    private static void applyFrontDrawParams(double currentCameraX, double currentCameraZ) {
+        CloudCycleScheduler.Snapshot front = scheduler.frontSnapshot();
+        for (int index = 0; index < 4; index++) {
+            aerialParams[index] = front.aerialParams[index];
+        }
+        scheduler.computeReprojection(currentCameraX, currentCameraZ, motion.scrollX(), motion.scrollZ(), reprojParams);
+    }
+
+    private static int configuredFaceSize() {
+        return CloudQuality.clampFaceSize(SkySetting.CLOUD_FACE_SIZE.get());
+    }
+
+    private static int configuredSliceCount() {
+        return CloudQuality.clampSliceCount(SkySetting.CLOUD_SLICE_COUNT.get());
+    }
+
+    private static int configuredViewSteps() {
+        return CloudQuality.clampViewSteps(SkySetting.CLOUD_VIEW_STEPS.get());
+    }
+
+    private static int configuredLightSteps() {
+        return CloudQuality.clampLightSteps(SkySetting.CLOUD_LIGHT_STEPS.get());
+    }
+
     private static void fillSkyToWorld(ClientLevel level, float partialTick) {
         float timeOfDayAngle = (float) (level.getTimeOfDay(partialTick) * Math.PI * 2.0);
         skyToWorld.identity()
@@ -475,19 +758,21 @@ public final class CloudRenderer {
                 .rotateX(timeOfDayAngle);
     }
 
-    private static void updateMotion(ClientLevel level, float partialTick) {
+    private static double advanceFrameClockAndMotion(ClientLevel level, float partialTick) {
         if (motionLevel.get() != level) {
             motionLevel = new WeakReference<>(level);
             long worldSeed = ((BiomeManagerAccessor) level.getBiomeManager()).getBiomeZoomSeed();
             motion.reset(worldSeed);
-            lastMotionNanos = 0L;
+            scheduler.reset();
+            resetVisibilityProbeState();
+            lastFrameNanos = 0L;
         }
         long now = System.nanoTime();
         double stepSeconds = 0.0;
-        if (lastMotionNanos != 0L) {
-            stepSeconds = (now - lastMotionNanos) * 1.0e-9;
+        if (lastFrameNanos != 0L) {
+            stepSeconds = (now - lastFrameNanos) * 1.0e-9;
         }
-        lastMotionNanos = now;
+        lastFrameNanos = now;
 
         boolean paused = Minecraft.getInstance().isPaused();
         boolean deterministicHold = CalculatedSkyScreenshots.isRunning() || CalculatedSkyScreenshots.isWeatherHeld();
@@ -497,6 +782,115 @@ public final class CloudRenderer {
         double windSpeedScale = SkySetting.CLOUD_WIND_SPEED_SCALE.get();
         motion.update(stepSeconds, dayTicks, weatherWindSpeed, windDirection, windSpeedScale, paused,
                 deterministicHold);
+        return stepSeconds;
+    }
+
+    private static void fillWorkingSnapshot(ClientLevel level, Vec3 cameraPosition, SkyFrame frame, SkyViewSet views,
+            SkyTables lowDepthTables, SkyTables highDepthTables, double viewBlend, double depthBlend, int faceSize) {
+        double baseAltitude = CloudGeometry.clampBaseAltitude(SkySetting.CLOUD_BASE_ALTITUDE.get());
+        double thickness = CloudGeometry.clampThickness(SkySetting.CLOUD_THICKNESS.get());
+        double curvatureRadius = CloudGeometry.clampCurvatureRadius(SkySetting.CLOUD_CURVATURE_RADIUS.get());
+        double parallaxScale = SkySetting.CLOUD_PARALLAX_SCALE.get();
+        double observerAboveSea = CloudGeometry.clampObserverAltitude(cameraPosition.y - level.getSeaLevel(),
+                baseAltitude);
+        SkyLight light = frame.light();
+        CloudWeatherLaw cloudWeather = ClimateWeather.clouds();
+        double cloudMidAltitudeKm = (baseAltitude + 0.5 * thickness) * 0.001;
+        lighting.update(views, lowDepthTables, highDepthTables, viewBlend, depthBlend, light.elevationRadians(),
+                cloudMidAltitudeKm, cloudWeather.daylightAttenuation());
+
+        workingSnapshot.valid = true;
+        workingSnapshot.cameraX = cameraPosition.x;
+        workingSnapshot.cameraY = observerAboveSea;
+        workingSnapshot.cameraZ = cameraPosition.z;
+        workingSnapshot.scrollX = motion.scrollX();
+        workingSnapshot.scrollZ = motion.scrollZ();
+        workingSnapshot.morphPhase = motion.morphPhase();
+        workingSnapshot.windDirectionX = motion.windDirectionX();
+        workingSnapshot.windDirectionZ = motion.windDirectionZ();
+        workingSnapshot.baseAltitude = baseAltitude;
+        workingSnapshot.thickness = thickness;
+        workingSnapshot.curvatureRadius = curvatureRadius;
+        workingSnapshot.parallaxScale = parallaxScale;
+        workingSnapshot.sunDirectionX = light.x();
+        workingSnapshot.sunDirectionY = light.y();
+        workingSnapshot.sunDirectionZ = 0.0;
+        workingSnapshot.coverage = cloudWeather.coverage();
+        workingSnapshot.cloudType = cloudWeather.cloudType();
+        workingSnapshot.densityScale = cloudWeather.densityScale();
+        double[] directLight = lighting.directLight();
+        double[] skyTopLight = lighting.skyTopLight();
+        double[] skyHorizonLight = lighting.skyHorizonLight();
+        double[] groundBounceLight = lighting.groundBounceLight();
+        for (int channel = 0; channel < CloudLighting.CHANNELS; channel++) {
+            workingSnapshot.directLight[channel] = directLight[channel];
+            workingSnapshot.skyTopLight[channel] = skyTopLight[channel];
+            workingSnapshot.skyHorizonLight[channel] = skyHorizonLight[channel];
+            workingSnapshot.groundBounceLight[channel] = groundBounceLight[channel];
+        }
+        workingSnapshot.forwardScatter = (float) SkySetting.CLOUD_FORWARD_SCATTER.get();
+        workingSnapshot.backScatter = (float) SkySetting.CLOUD_BACK_SCATTER.get();
+        workingSnapshot.backScatterWeight = (float) SkySetting.CLOUD_BACK_SCATTER_WEIGHT.get();
+        workingSnapshot.powderStrength = (float) SkySetting.CLOUD_POWDER_STRENGTH.get();
+        workingSnapshot.groundBounceWeight = (float) SkySetting.CLOUD_GROUND_BOUNCE_WEIGHT.get();
+        workingSnapshot.faceSize = faceSize;
+        workingSnapshot.sliceCount = configuredSliceCount();
+        workingSnapshot.viewSteps = configuredViewSteps();
+        workingSnapshot.lightSteps = configuredLightSteps();
+        workingSnapshot.computeAerialParams();
+    }
+
+    private static void ensureVisibilityProbe() {
+        if (probeChecked) {
+            return;
+        }
+        GLCapabilities capabilities = GL.getCapabilities();
+        probeSupported = capabilities.OpenGL33 || capabilities.GL_ARB_occlusion_query2;
+        if (probeSupported) {
+            GL15C.glGenQueries(probeQueries);
+        }
+        probeChecked = true;
+    }
+
+    private static void resetVisibilityProbeState() {
+        int pendingCount = 0;
+        for (int slot = 0; slot < PROBE_QUERY_SLOTS; slot++) {
+            if (probePending[slot]) {
+                pendingCount++;
+            }
+        }
+        probeIgnoreCount = pendingCount;
+        consecutiveOccludedFrames = 0;
+        pausedByVisibility = false;
+    }
+
+    private static void pollVisibilityProbe() {
+        if (!probeSupported) {
+            return;
+        }
+        while (probePending[probeReadSlot]) {
+            GL15C.glGetQueryObjectiv(probeQueries[probeReadSlot], GL15C.GL_QUERY_RESULT_AVAILABLE, probeQueryBuffer);
+            if (probeQueryBuffer.get(0) == 0) {
+                break;
+            }
+            GL15C.glGetQueryObjectiv(probeQueries[probeReadSlot], GL15C.GL_QUERY_RESULT, probeQueryBuffer);
+            boolean anySkyPixel = probeQueryBuffer.get(0) != 0;
+            probePending[probeReadSlot] = false;
+            probeReadSlot = (probeReadSlot + 1) % PROBE_QUERY_SLOTS;
+            if (probeIgnoreCount > 0) {
+                probeIgnoreCount--;
+                continue;
+            }
+            if (anySkyPixel) {
+                consecutiveOccludedFrames = 0;
+                pausedByVisibility = false;
+            } else {
+                consecutiveOccludedFrames++;
+                if (consecutiveOccludedFrames >= OCCLUDED_FRAMES_TO_PAUSE) {
+                    pausedByVisibility = true;
+                }
+            }
+        }
     }
 
     private static void pollNoiseGeneration() {
@@ -599,41 +993,9 @@ public final class CloudRenderer {
         }
     }
 
-    private static void marchCubemap(ClientLevel level, Camera camera, SkyFrame frame, SkyViewSet views,
-            SkyTables lowDepthTables, SkyTables highDepthTables, double viewBlend, double depthBlend) {
+    private static void marchCubemap(CloudCycleScheduler.Plan plan, CloudCycleScheduler.Snapshot snapshot) {
         ShaderProgram program = marchProgram();
-        double baseAltitude = CloudGeometry.clampBaseAltitude(SkySetting.CLOUD_BASE_ALTITUDE.get());
-        double thickness = CloudGeometry.clampThickness(SkySetting.CLOUD_THICKNESS.get());
-        double curvatureRadius = CloudGeometry.clampCurvatureRadius(SkySetting.CLOUD_CURVATURE_RADIUS.get());
-        double parallaxScale = SkySetting.CLOUD_PARALLAX_SCALE.get();
-        Vec3 cameraPosition = camera.getPosition();
-        double observerAboveSea = CloudGeometry.clampObserverAltitude(cameraPosition.y - level.getSeaLevel(),
-                baseAltitude);
-        SkyLight light = frame.light();
-        CloudWeatherLaw cloudWeather = ClimateWeather.clouds();
-        double cloudMidAltitudeKm = (baseAltitude + 0.5 * thickness) * 0.001;
-        lighting.update(views, lowDepthTables, highDepthTables, viewBlend, depthBlend, light.elevationRadians(),
-                cloudMidAltitudeKm, cloudWeather.daylightAttenuation());
-
-        double observerRadius = curvatureRadius + observerAboveSea;
-        double deltaEnter = baseAltitude - observerAboveSea;
-        double deltaMid = deltaEnter + 0.5 * thickness;
-        double deltaExit = deltaEnter + thickness;
-        double maxHorizonDistance = Math.sqrt(deltaExit * (2.0 * observerRadius + deltaExit));
-        aerialParams[0] = (float) observerRadius;
-        aerialParams[1] = (float) deltaMid;
-        aerialParams[2] = (float) deltaEnter;
-        aerialParams[3] = (float) maxHorizonDistance;
-
-        double[] directLight = lighting.directLight();
-        double[] skyTopLight = lighting.skyTopLight();
-        double[] skyHorizonLight = lighting.skyHorizonLight();
-        double[] groundBounceLight = lighting.groundBounceLight();
-        float forwardScatter = (float) SkySetting.CLOUD_FORWARD_SCATTER.get();
-        float backScatter = (float) SkySetting.CLOUD_BACK_SCATTER.get();
-        float backScatterWeight = (float) SkySetting.CLOUD_BACK_SCATTER_WEIGHT.get();
-        float powderStrength = (float) SkySetting.CLOUD_POWDER_STRENGTH.get();
-        float groundBounceWeight = (float) SkySetting.CLOUD_GROUND_BOUNCE_WEIGHT.get();
+        int targetCubeTexture = cubeTextures[plan.targetCubeIndex];
 
         int previousDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int previousReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
@@ -649,6 +1011,12 @@ public final class CloudRenderer {
         int previousViewportY = viewportBuffer.get(1);
         int previousViewportWidth = viewportBuffer.get(2);
         int previousViewportHeight = viewportBuffer.get(3);
+        scissorBuffer.clear();
+        GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissorBuffer);
+        int previousScissorX = scissorBuffer.get(0);
+        int previousScissorY = scissorBuffer.get(1);
+        int previousScissorWidth = scissorBuffer.get(2);
+        int previousScissorHeight = scissorBuffer.get(3);
         boolean previousScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
         boolean previousBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean previousDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
@@ -663,7 +1031,7 @@ public final class CloudRenderer {
 
         try {
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, cubeFramebuffer);
-            GL11.glDisable(GL11.GL_SCISSOR_TEST);
+            GL11.glEnable(GL11.GL_SCISSOR_TEST);
             RenderSystem.disableBlend();
             RenderSystem.disableDepthTest();
             RenderSystem.depthMask(false);
@@ -680,41 +1048,50 @@ public final class CloudRenderer {
                 setMarchFixedUniforms(program.programId);
                 marchUniformsProgram = program;
             }
-            GL20.glUniform1f(marchFaceSizeUniform, (float) cloudCubeSize);
-            GL20.glUniform3f(marchCameraPositionUniform, (float) cameraPosition.x, (float) observerAboveSea,
-                    (float) cameraPosition.z);
-            GL20.glUniform1f(marchBaseAltitudeUniform, (float) baseAltitude);
-            GL20.glUniform1f(marchThicknessUniform, (float) thickness);
-            GL20.glUniform1f(marchCurvatureRadiusUniform, (float) curvatureRadius);
-            GL20.glUniform1f(marchParallaxScaleUniform, (float) parallaxScale);
-            GL20.glUniform3f(marchSunDirectionUniform, light.x(), light.y(), 0.0F);
-            GL20.glUniform2f(marchCloudScrollUniform, (float) motion.scrollX(), (float) motion.scrollZ());
-            GL20.glUniform1f(marchMorphPhaseUniform, (float) motion.morphPhase());
-            GL20.glUniform2f(marchWindDirectionUniform, (float) motion.windDirectionX(),
-                    (float) motion.windDirectionZ());
-            GL20.glUniform1f(marchGlobalCoverageUniform, (float) cloudWeather.coverage());
-            GL20.glUniform1f(marchGlobalCloudTypeUniform, (float) cloudWeather.cloudType());
-            GL20.glUniform1f(marchGlobalDensityScaleUniform, (float) cloudWeather.densityScale());
-            GL20.glUniform3f(marchDirectLightUniform, (float) directLight[0], (float) directLight[1],
-                    (float) directLight[2]);
-            GL20.glUniform3f(marchSkyTopLightUniform, (float) skyTopLight[0], (float) skyTopLight[1],
-                    (float) skyTopLight[2]);
-            GL20.glUniform3f(marchSkyHorizonLightUniform, (float) skyHorizonLight[0], (float) skyHorizonLight[1],
-                    (float) skyHorizonLight[2]);
-            GL20.glUniform3f(marchGroundBounceLightUniform, (float) groundBounceLight[0],
-                    (float) groundBounceLight[1], (float) groundBounceLight[2]);
-            GL20.glUniform3f(marchPhaseParamsUniform, forwardScatter, backScatter, backScatterWeight);
-            GL20.glUniform2f(marchScatteringParamsUniform, powderStrength, groundBounceWeight);
+            GL20.glUniform1f(marchFaceSizeUniform, (float) snapshot.faceSize);
+            GL20.glUniform3f(marchCameraPositionUniform, (float) snapshot.cameraX, (float) snapshot.cameraY,
+                    (float) snapshot.cameraZ);
+            GL20.glUniform1f(marchBaseAltitudeUniform, (float) snapshot.baseAltitude);
+            GL20.glUniform1f(marchThicknessUniform, (float) snapshot.thickness);
+            GL20.glUniform1f(marchCurvatureRadiusUniform, (float) snapshot.curvatureRadius);
+            GL20.glUniform1f(marchParallaxScaleUniform, (float) snapshot.parallaxScale);
+            GL20.glUniform3f(marchSunDirectionUniform, (float) snapshot.sunDirectionX, (float) snapshot.sunDirectionY,
+                    (float) snapshot.sunDirectionZ);
+            GL20.glUniform2f(marchCloudScrollUniform, (float) snapshot.scrollX, (float) snapshot.scrollZ);
+            GL20.glUniform1f(marchMorphPhaseUniform, (float) snapshot.morphPhase);
+            GL20.glUniform2f(marchWindDirectionUniform, (float) snapshot.windDirectionX,
+                    (float) snapshot.windDirectionZ);
+            GL20.glUniform1f(marchGlobalCoverageUniform, (float) snapshot.coverage);
+            GL20.glUniform1f(marchGlobalCloudTypeUniform, (float) snapshot.cloudType);
+            GL20.glUniform1f(marchGlobalDensityScaleUniform, (float) snapshot.densityScale);
+            GL20.glUniform3f(marchDirectLightUniform, (float) snapshot.directLight[0], (float) snapshot.directLight[1],
+                    (float) snapshot.directLight[2]);
+            GL20.glUniform3f(marchSkyTopLightUniform, (float) snapshot.skyTopLight[0], (float) snapshot.skyTopLight[1],
+                    (float) snapshot.skyTopLight[2]);
+            GL20.glUniform3f(marchSkyHorizonLightUniform, (float) snapshot.skyHorizonLight[0],
+                    (float) snapshot.skyHorizonLight[1], (float) snapshot.skyHorizonLight[2]);
+            GL20.glUniform3f(marchGroundBounceLightUniform, (float) snapshot.groundBounceLight[0],
+                    (float) snapshot.groundBounceLight[1], (float) snapshot.groundBounceLight[2]);
+            GL20.glUniform3f(marchPhaseParamsUniform, snapshot.forwardScatter, snapshot.backScatter,
+                    snapshot.backScatterWeight);
+            GL20.glUniform2f(marchScatteringParamsUniform, snapshot.powderStrength, snapshot.groundBounceWeight);
+            GL20.glUniform2i(marchStepCountsUniform, snapshot.viewSteps, snapshot.lightSteps);
 
-            int sideRows = CloudGeometry.sideFaceActiveRows(cloudCubeSize);
-            for (int index = 0; index < ACTIVE_FACES.length; index++) {
-                int face = ACTIVE_FACES[index];
-                GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0,
-                        GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, cloudCubeTexture, 0);
-                int rows = face == CloudGeometry.FACE_POSITIVE_Y ? cloudCubeSize : sideRows;
-                GL11.glViewport(0, 0, cloudCubeSize, rows);
-                GL20.glUniform1i(marchFaceIndexUniform, face);
-                SkyGlPass.drawFullScreenQuad();
+            int endSlice = plan.startSlice + plan.sliceCountToMarch;
+            for (int step = plan.startSlice; step < endSlice; step++) {
+                int drawCount = CloudQuality.sliceDrawsForStep(snapshot.faceSize, snapshot.sliceCount, step,
+                        sliceFaces, sliceYStarts, sliceYHeights);
+                for (int drawIndex = 0; drawIndex < drawCount; drawIndex++) {
+                    int face = sliceFaces[drawIndex];
+                    int yStart = sliceYStarts[drawIndex];
+                    int yHeight = sliceYHeights[drawIndex];
+                    GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0,
+                            GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, targetCubeTexture, 0);
+                    GL11.glViewport(0, yStart, snapshot.faceSize, yHeight);
+                    GL11.glScissor(0, yStart, snapshot.faceSize, yHeight);
+                    GL20.glUniform1i(marchFaceIndexUniform, face);
+                    SkyGlPass.drawFullScreenQuad();
+                }
             }
         } finally {
             RenderSystem.activeTexture(GL13.GL_TEXTURE0);
@@ -726,6 +1103,7 @@ public final class CloudRenderer {
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousDrawFbo);
             GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previousReadFbo);
             GL11.glViewport(previousViewportX, previousViewportY, previousViewportWidth, previousViewportHeight);
+            GL11.glScissor(previousScissorX, previousScissorY, previousScissorWidth, previousScissorHeight);
             if (previousScissor) {
                 GL11.glEnable(GL11.GL_SCISSOR_TEST);
             } else {
@@ -780,11 +1158,12 @@ public final class CloudRenderer {
         }
     }
 
-    private static void ensureCloudCubemap(int faceSize) {
-        if (cloudCubeTexture != 0 && cloudCubeSize == faceSize && cubeFramebuffer != 0) {
+    private static void ensureCloudCubemaps(int faceSize) {
+        if (cubeTextures[0] != 0 && cubeTextures[1] != 0 && cloudCubeSize == faceSize && cubeFramebuffer != 0) {
             return;
         }
-        deleteCloudCubemap();
+        deleteCloudCubemaps();
+        scheduler.invalidateFront();
         int cachedActive = GlStateManager._getActiveTexture();
         GL13.glActiveTexture(GL13.GL_TEXTURE0 + CLOUD_CUBE_UNIT);
         int previousCube = GL11.glGetInteger(GL13.GL_TEXTURE_BINDING_CUBE_MAP);
@@ -810,49 +1189,36 @@ public final class CloudRenderer {
         boolean previousMaskB = colorMaskBuffer.get(2) != 0;
         boolean previousMaskA = colorMaskBuffer.get(3) != 0;
 
-        int texture = 0;
+        int texture0 = 0;
+        int texture1 = 0;
         int fbo = 0;
         try {
-            texture = GL11.glGenTextures();
-            GL11.glBindTexture(GL13.GL_TEXTURE_CUBE_MAP, texture);
-            GL11.glTexParameteri(GL13.GL_TEXTURE_CUBE_MAP, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-            GL11.glTexParameteri(GL13.GL_TEXTURE_CUBE_MAP, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-            GL11.glTexParameteri(GL13.GL_TEXTURE_CUBE_MAP, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
-            GL11.glTexParameteri(GL13.GL_TEXTURE_CUBE_MAP, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
-            GL11.glTexParameteri(GL13.GL_TEXTURE_CUBE_MAP, GL12.GL_TEXTURE_WRAP_R, GL12.GL_CLAMP_TO_EDGE);
-            for (int face = 0; face < CloudGeometry.FACE_COUNT; face++) {
-                GL11.glTexImage2D(GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL30.GL_RGBA16F, faceSize, faceSize,
-                        0, GL11.GL_RGBA, GL30.GL_HALF_FLOAT, (ByteBuffer) null);
-            }
+            texture0 = allocateCloudCubemapTexture(faceSize);
+            texture1 = allocateCloudCubemapTexture(faceSize);
             fbo = GL30.glGenFramebuffers();
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
             GL11.glDisable(GL11.GL_SCISSOR_TEST);
             GL11.glViewport(0, 0, faceSize, faceSize);
             RenderSystem.colorMask(true, true, true, true);
             GL11.glClearColor(0.0F, 0.0F, 0.0F, 1.0F);
-            for (int face = 0; face < CloudGeometry.FACE_COUNT; face++) {
-                GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0,
-                        GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, texture, 0);
-                if (face == 0) {
-                    int status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
-                    if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
-                        throw new IllegalStateException("Cloud cubemap framebuffer incomplete: status 0x"
-                                + Integer.toHexString(status));
-                    }
-                }
-                GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
-            }
-            cloudCubeTexture = texture;
+            clearCubemapFaces(texture0, true);
+            clearCubemapFaces(texture1, false);
+            cubeTextures[0] = texture0;
+            cubeTextures[1] = texture1;
             cloudCubeSize = faceSize;
             cubeFramebuffer = fbo;
-            texture = 0;
+            texture0 = 0;
+            texture1 = 0;
             fbo = 0;
         } finally {
             if (fbo != 0) {
                 GL30.glDeleteFramebuffers(fbo);
             }
-            if (texture != 0) {
-                GL11.glDeleteTextures(texture);
+            if (texture0 != 0) {
+                GL11.glDeleteTextures(texture0);
+            }
+            if (texture1 != 0) {
+                GL11.glDeleteTextures(texture1);
             }
             GL11.glClearColor(previousClearR, previousClearG, previousClearB, previousClearA);
             RenderSystem.colorMask(previousMaskR, previousMaskG, previousMaskB, previousMaskA);
@@ -869,14 +1235,46 @@ public final class CloudRenderer {
         }
     }
 
-    private static void deleteCloudCubemap() {
+    private static int allocateCloudCubemapTexture(int faceSize) {
+        int texture = GL11.glGenTextures();
+        GL11.glBindTexture(GL13.GL_TEXTURE_CUBE_MAP, texture);
+        GL11.glTexParameteri(GL13.GL_TEXTURE_CUBE_MAP, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        GL11.glTexParameteri(GL13.GL_TEXTURE_CUBE_MAP, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        GL11.glTexParameteri(GL13.GL_TEXTURE_CUBE_MAP, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+        GL11.glTexParameteri(GL13.GL_TEXTURE_CUBE_MAP, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+        GL11.glTexParameteri(GL13.GL_TEXTURE_CUBE_MAP, GL12.GL_TEXTURE_WRAP_R, GL12.GL_CLAMP_TO_EDGE);
+        for (int face = 0; face < CloudGeometry.FACE_COUNT; face++) {
+            GL11.glTexImage2D(GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL30.GL_RGBA16F, faceSize, faceSize,
+                    0, GL11.GL_RGBA, GL30.GL_HALF_FLOAT, (ByteBuffer) null);
+        }
+        return texture;
+    }
+
+    private static void clearCubemapFaces(int texture, boolean verifyFramebuffer) {
+        for (int face = 0; face < CloudGeometry.FACE_COUNT; face++) {
+            GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0,
+                    GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, texture, 0);
+            if (verifyFramebuffer && face == 0) {
+                int status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
+                if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
+                    throw new IllegalStateException("Cloud cubemap framebuffer incomplete: status 0x"
+                            + Integer.toHexString(status));
+                }
+            }
+            GL11.glClear(GL11.GL_COLOR_BUFFER_BIT);
+        }
+    }
+
+    private static void deleteCloudCubemaps() {
         if (cubeFramebuffer != 0) {
             GL30.glDeleteFramebuffers(cubeFramebuffer);
             cubeFramebuffer = 0;
         }
-        if (cloudCubeTexture != 0) {
-            GL11.glDeleteTextures(cloudCubeTexture);
-            cloudCubeTexture = 0;
+        for (int index = 0; index < CUBE_BUFFER_COUNT; index++) {
+            if (cubeTextures[index] != 0) {
+                GL11.glDeleteTextures(cubeTextures[index]);
+                cubeTextures[index] = 0;
+            }
         }
         cloudCubeSize = 0;
     }
@@ -896,6 +1294,7 @@ public final class CloudRenderer {
             marchProgram = new ShaderProgram().attach(FHShaders.IMAGE_V).attach(fragment);
             marchShader = fragment;
             marchUniformsProgram = null;
+            scheduler.requestFlush();
         }
         return marchProgram;
     }
@@ -923,6 +1322,7 @@ public final class CloudRenderer {
         marchGroundBounceLightUniform = GL20.glGetUniformLocation(programId, "groundBounceLight");
         marchPhaseParamsUniform = GL20.glGetUniformLocation(programId, "phaseParams");
         marchScatteringParamsUniform = GL20.glGetUniformLocation(programId, "scatteringParams");
+        marchStepCountsUniform = GL20.glGetUniformLocation(programId, "stepCounts");
     }
 
     private static ShaderProgram moonProgram() {
@@ -947,6 +1347,7 @@ public final class CloudRenderer {
         moonSkyToWorldUniform = GL20.glGetUniformLocation(programId, "skyToWorld");
         moonUvRectUniform = GL20.glGetUniformLocation(programId, "uvRect");
         moonColorModulatorUniform = GL20.glGetUniformLocation(programId, "colorModulator");
+        moonReprojParamsUniform = GL20.glGetUniformLocation(programId, "cloudReprojParams");
     }
 
     private static ShaderProgram starsProgram() {
@@ -969,6 +1370,21 @@ public final class CloudRenderer {
         starsMvpUniform = GL20.glGetUniformLocation(programId, "modelViewProjection");
         starsSkyToWorldUniform = GL20.glGetUniformLocation(programId, "skyToWorld");
         starsColorModulatorUniform = GL20.glGetUniformLocation(programId, "colorModulator");
+        starsReprojParamsUniform = GL20.glGetUniformLocation(programId, "cloudReprojParams");
+    }
+
+    private static ShaderProgram visibilityProgram() {
+        Shader vertex = FHShaders.getCloudVisibilityVertex();
+        Shader fragment = FHShaders.getCloudVisibilityFragment();
+        if (visibilityProgram == null || visibilityVertexShader != vertex || visibilityFragmentShader != fragment) {
+            if (visibilityProgram != null) {
+                visibilityProgram.delete();
+            }
+            visibilityProgram = new ShaderProgram().attach(vertex).attach(fragment);
+            visibilityVertexShader = vertex;
+            visibilityFragmentShader = fragment;
+        }
+        return visibilityProgram;
     }
 
     private static void fail(String stage, Throwable cause) {
@@ -981,26 +1397,45 @@ public final class CloudRenderer {
         failed = false;
         noiseFailed = false;
         shadersWarmed = false;
+        scheduler.requestFlush();
+    }
+
+    public static void requestFlush() {
+        scheduler.requestFlush();
+    }
+
+    public static void applyQualityPreset(CloudQuality.Preset preset) {
+        SkySetting.CLOUD_FACE_SIZE.set(preset.faceSize());
+        SkySetting.CLOUD_SLICE_COUNT.set(preset.sliceCount());
+        SkySetting.CLOUD_VIEW_STEPS.set(preset.viewSteps());
+        SkySetting.CLOUD_LIGHT_STEPS.set(preset.lightSteps());
+        SkySetting.CLOUD_FACE_SIZE.save();
+        scheduler.requestFlush();
     }
 
     public static void pinCoverage(double coverage) {
         ClimateWeather.clouds().pinCoverage(coverage);
+        scheduler.requestFlush();
     }
 
     public static void pinCloudType(double cloudType) {
         ClimateWeather.clouds().pinCloudType(cloudType);
+        scheduler.requestFlush();
     }
 
     public static void pinDensityScale(double densityScale) {
         ClimateWeather.clouds().pinDensityScale(densityScale);
+        scheduler.requestFlush();
     }
 
     public static void pinOvercast(double overcast) {
         ClimateWeather.clouds().pinOvercast(overcast);
+        scheduler.requestFlush();
     }
 
     public static void clearPins() {
         ClimateWeather.clouds().clearPins();
+        scheduler.requestFlush();
     }
 
     public static boolean toggleFreeze() {
@@ -1040,13 +1475,28 @@ public final class CloudRenderer {
         if (!noiseBuilt) {
             return "building cloud noise";
         }
+        if (skippedByOpaqueFog) {
+            return String.format(Locale.ROOT, "skipped (opaque weather fog, tau %.2f)", lastMinSkyFogOpticalDepth);
+        }
+        if (pausedByVisibility) {
+            return "paused (sky occluded)";
+        }
         return "on";
     }
 
     /**
-     * Mean CPU and GPU times of the cloud cubemap march pass.
+     * Mean CPU and GPU times of the cloud cubemap march pass, explicitly noting zero-cost skip/pause states.
      */
     public static String describeDrawTime() {
+        if (lastMarchMode == MARCH_MODE_SKIPPED_FOG) {
+            return "0.000 ms (skipped behind opaque fog; last active: " + timer.describe() + ")";
+        }
+        if (lastMarchMode == MARCH_MODE_PAUSED_VISIBILITY) {
+            return "0.000 ms (paused, sky occluded; last active: " + timer.describe() + ")";
+        }
+        if (lastMarchMode == MARCH_MODE_IDLE_SCREENSHOT) {
+            return "0.000 ms (settled for screenshot; last active: " + timer.describe() + ")";
+        }
         return timer.describe();
     }
 
@@ -1054,6 +1504,11 @@ public final class CloudRenderer {
      * Detailed status string for /calculatedSky clouds.
      */
     public static String describe(@Nullable ClientLevel level) {
+        int faceSize = cloudCubeSize > 0 ? cloudCubeSize : configuredFaceSize();
+        int sliceCount = configuredSliceCount();
+        int viewSteps = configuredViewSteps();
+        int lightSteps = configuredLightSteps();
+        String presetName = CloudQuality.describePreset(faceSize, sliceCount, viewSteps, lightSteps);
         double baseAltitude = CloudGeometry.clampBaseAltitude(SkySetting.CLOUD_BASE_ALTITUDE.get());
         double thickness = CloudGeometry.clampThickness(SkySetting.CLOUD_THICKNESS.get());
         double curvatureRadius = CloudGeometry.clampCurvatureRadius(SkySetting.CLOUD_CURVATURE_RADIUS.get());
@@ -1061,6 +1516,9 @@ public final class CloudRenderer {
         String allocated = LightPillarSources.countsAllocations()
                 ? String.format(Locale.ROOT, "%d B", lastFrameAllocatedBytes)
                 : "not measured";
+        String probeStatus = !probeSupported ? "unsupported"
+                : pausedByVisibility ? "occluded" : "visible";
+        String cadenceNote = scheduler.isFastTravelActive() ? " fast-travel 2/f" : "";
         CloudWeatherLaw cloudWeather = ClimateWeather.clouds();
         String coverageText = Double.isFinite(cloudWeather.pinnedCoverage())
                 ? String.format(Locale.ROOT, "%.2f (pinned)", cloudWeather.coverage())
@@ -1075,13 +1533,15 @@ public final class CloudRenderer {
                 ? String.format(Locale.ROOT, "%.2f (pinned)", cloudWeather.overcastFactor())
                 : String.format(Locale.ROOT, "%.2f", cloudWeather.overcastFactor());
         return String.format(Locale.ROOT,
-                "Clouds: %s (cube %dx%d, base %.0f m, thickness %.0f m, radius %.0f m, coverage %s, type %s, "
-                        + "density %s, overcast %s, daylight %.2f, horizon %.2f, drift %.1f m/s%s, noise %.1f ms, "
+                "Clouds: %s (quality %s, cube %dx%d, slices %d%s, steps %d/%d, probe %s, skyFogTau %.2f, "
+                        + "base %.0f m, thickness %.0f m, radius %.0f m, coverage %s, type %s, density %s, "
+                        + "overcast %s, daylight %.2f, horizon %.2f, drift %.1f m/s%s, lastFlush %s, noise %.1f ms, "
                         + "weatherFogHandlesSky %s); march %s; allocated %s in the last frame",
-                describeState(level), cloudCubeSize > 0 ? cloudCubeSize : STAGE1_FACE_SIZE,
-                cloudCubeSize > 0 ? cloudCubeSize : STAGE1_FACE_SIZE, baseAltitude, thickness, curvatureRadius,
-                coverageText, typeText, densityText, overcastText, cloudWeather.daylightAttenuation(),
+                describeState(level), presetName, faceSize, faceSize, sliceCount, cadenceNote, viewSteps, lightSteps,
+                probeStatus, lastMinSkyFogOpticalDepth, baseAltitude, thickness, curvatureRadius, coverageText,
+                typeText, densityText, overcastText, cloudWeather.daylightAttenuation(),
                 cloudWeather.horizonOvercast(), motion.currentSpeed(), motion.isFrozen() ? " frozen" : "",
-                noiseBuildMilliseconds, weatherFogHandlesSky, timer.describe(), allocated);
+                scheduler.lastFlushReason(), noiseBuildMilliseconds, weatherFogHandlesSky, describeDrawTime(),
+                allocated);
     }
 }

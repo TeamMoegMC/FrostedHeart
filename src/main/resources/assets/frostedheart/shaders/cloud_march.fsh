@@ -27,12 +27,13 @@ uniform vec3 skyHorizonLight;
 uniform vec3 groundBounceLight;
 uniform vec3 phaseParams;
 uniform vec2 scatteringParams;
+uniform ivec2 stepCounts;
 
 out vec4 fragColor;
 
 const float PI = 3.141592653589793;
-const float FINE_STEP_COUNT = 48.0;
-const int MAX_ITERATIONS = 64;
+const int HARD_MAX_ITERATIONS = 80;
+const int HARD_MAX_LIGHT_STEPS = 5;
 const float MIN_TRANSMITTANCE = 6.0e-5;
 const float EXTINCTION_SCALE = 0.045;
 
@@ -170,24 +171,44 @@ float sampleRawHeightFraction(vec3 offset) {
 }
 
 float marchLightOpticalDepth(vec3 originOffset, vec2 anchorXZ, float localCoverage, float localCloudType,
-        float localDensityScale, float lightJitter, float lowSunStretch) {
-    float step0 = 0.06 * thickness;
-    float step1 = 0.12 * thickness;
-    float step2 = 0.24 * thickness;
-    float step3 = 0.48 * thickness * lowSunStretch;
-
+        float localDensityScale, float lightJitter, float lowSunStretch, int lightSteps) {
     float opticalDepth = 0.0;
     float distanceStart = 0.0;
-    for (int tap = 0; tap < 4; tap++) {
+    for (int tap = 0; tap < HARD_MAX_LIGHT_STEPS; tap++) {
+        if (tap >= lightSteps) {
+            break;
+        }
         float stepLength;
-        if (tap == 0) {
-            stepLength = step0;
-        } else if (tap == 1) {
-            stepLength = step1;
-        } else if (tap == 2) {
-            stepLength = step2;
+        if (lightSteps <= 3) {
+            if (tap == 0) {
+                stepLength = 0.08 * thickness;
+            } else if (tap == 1) {
+                stepLength = 0.22 * thickness;
+            } else {
+                stepLength = 0.56 * thickness * lowSunStretch;
+            }
+        } else if (lightSteps == 4) {
+            if (tap == 0) {
+                stepLength = 0.06 * thickness;
+            } else if (tap == 1) {
+                stepLength = 0.12 * thickness;
+            } else if (tap == 2) {
+                stepLength = 0.24 * thickness;
+            } else {
+                stepLength = 0.48 * thickness * lowSunStretch;
+            }
         } else {
-            stepLength = step3;
+            if (tap == 0) {
+                stepLength = 0.05 * thickness;
+            } else if (tap == 1) {
+                stepLength = 0.10 * thickness;
+            } else if (tap == 2) {
+                stepLength = 0.18 * thickness;
+            } else if (tap == 3) {
+                stepLength = 0.30 * thickness;
+            } else {
+                stepLength = 0.48 * thickness * lowSunStretch;
+            }
         }
         float sampleDistance = distanceStart + (0.35 + 0.30 * lightJitter) * stepLength;
         distanceStart += stepLength;
@@ -236,8 +257,12 @@ void main() {
     float tEnter = discriminantEnter / (sqrt(projection * projection + discriminantEnter) + projection);
     float tExit = discriminantExit / (sqrt(projection * projection + discriminantExit) + projection);
 
+    int viewSteps = clamp(stepCounts.x, 16, 64);
+    int lightSteps = clamp(stepCounts.y, 3, HARD_MAX_LIGHT_STEPS);
+    int maxIterations = min(HARD_MAX_ITERATIONS, viewSteps + 16);
+
     float pathLength = max(tExit - tEnter, 1.0);
-    float fineStep = pathLength / FINE_STEP_COUNT;
+    float fineStep = pathLength / float(viewSteps);
     float coarseStep = fineStep * 2.0;
     float jitter = interleavedGradientNoise(gl_FragCoord.xy, faceIndex);
     float rayDistance = tEnter + jitter * fineStep;
@@ -263,8 +288,8 @@ void main() {
     bool inCloud = false;
     int zeroFineSteps = 0;
 
-    for (int iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
-        if (rayDistance >= tExit) {
+    for (int iteration = 0; iteration < HARD_MAX_ITERATIONS; iteration++) {
+        if (iteration >= maxIterations || rayDistance >= tExit) {
             break;
         }
         vec3 offset = direction * rayDistance;
@@ -299,7 +324,7 @@ void main() {
             if (hasDirectLight) {
                 float lightJitter = fract(jitter + 0.61803399 * float(iteration));
                 float lightOpticalDepth = marchLightOpticalDepth(offset, anchorXZ, coverage, cloudType, densityScale,
-                        lightJitter, lowSunStretch);
+                        lightJitter, lowSunStretch, lightSteps);
                 float multiScatter =
                         MS_WEIGHT_0 * exp(-lightOpticalDepth) * phase0
                         + MS_WEIGHT_1 * exp(-lightOpticalDepth * MS_TAU_DECAY) * phase1

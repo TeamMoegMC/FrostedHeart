@@ -155,6 +155,14 @@ public enum SkySetting {
             + "daylight. 0 disables cloud daylight dimming.", Rebuilds.NOTHING, 0.60, 0.0, 0.85),
     CLOUD_HORIZON_OVERCAST("cloudHorizonOvercast", "Strength of horizon fog desaturation and overcast blending under "
             + "heavy cloud cover. 0 disables cloud horizon modulation.", Rebuilds.NOTHING, 0.75, 0.0, 1.0),
+    CLOUD_FACE_SIZE("cloudFaceSize", "Resolution per edge of each cloud cubemap face, snapped to 192, 256, 384, or "
+            + "512.", Rebuilds.NOTHING, 384.0, 192.0, 512.0),
+    CLOUD_SLICE_COUNT("cloudSliceCount", "Number of spatial slices used to amortize each cloud cubemap update across "
+            + "frames, snapped to 1, 6, 12, or 16.", Rebuilds.NOTHING, 12.0, 1.0, 16.0),
+    CLOUD_VIEW_STEPS("cloudViewSteps", "Fine ray-march step count through the cloud layer.", Rebuilds.NOTHING, 48.0,
+            24.0, 64.0),
+    CLOUD_LIGHT_STEPS("cloudLightSteps", "Light-march tap count toward the sun or moon per cloud sample (3 to 5).",
+            Rebuilds.NOTHING, 4.0, 3.0, 5.0),
     SNOW_ENABLED("snowEnabled", "Draws the falling snow near the eye with the weather fog, in place of vanilla's snow. "
             + "It draws only while the weather fog draws.", true, null),
     SNOW_FLAKE_SHARE("snowFlakeShare", "Share of the fog's extinction at the eye that the snowflakes near the eye "
