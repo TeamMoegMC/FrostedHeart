@@ -5,6 +5,8 @@
 - Scope: 数据包内容作者的入口与可复制范例，不替代完整字段参考。
 - Code anchors: [ProjectDefinition](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/ProjectDefinition.java)、[StageDefinition](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/StageDefinition.java)、[IdeaAcquisitionService.emit](../../src/main/java/com/teammoeg/frostedresearch/knowledge/IdeaAcquisitionService.java)。
 
+先用[研究项目设计清单](project-design.md)确定生存流程，再用[研究内容简报模板](content-template.md)记录每项条件、操作与成果。
+
 ## 绘图台小游戏的开发称呼
 
 | 开发称呼 | 配置 ID | 判定目标 |
@@ -71,7 +73,7 @@
 | 知识影响下一阶段提示 | [耐火砖](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/refractory_brick.json) | 有序 variants、参考知识与默认路径；进入阶段时固定 |
 | 可选任务减少后续任务 | [阶段格式](stages-and-airflow.md)、[可执行的阶段测试](../../src/gametest/java/com/teammoeg/frostedresearch/knowledge/StageResearchGameTests.java) | when.tasks_all 与 omit_tasks；不改变最终成果 |
 
-人类或 AI 作者都先填写[研究内容简报模板](content-template.md)，再按其中的系统能力表确定哪些可纯数据配置、哪些要接到已有 Java 事件、哪些要新增机制。正式项目应从实际路线复制；旧 `trial_kiln` sample 是独立示例包中的消耗提交范例，不代表正式土制炉流程。示例包不会自动加载，也不保证任意设备能承载任意任务。
+按下文的[系统能力参考](#系统能力参考)确定哪些可纯数据配置、哪些要接到已有 Java 事件、哪些要新增机制。正式项目优先从已投入使用的路线复制。旧 `trial_kiln` sample 来自需要单独加载的示例包，演示消耗实物的提交。选用范例时核对目标设备能否承载所需任务。
 
 简报分别记录阶段目标、方法、判据和结论，便于开发者核对研究逻辑；这些栏目不是玩家文案格式。玩家看到的标题、方法和结论应像研究者自然写下的内容，不必逐项列出简报栏目，也不要提前透露尚未披露的要求。中英文内容放在资源包语言文件中。完整字段及可用观察谓词见[定义参考](definitions.md)。
 

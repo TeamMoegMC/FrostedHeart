@@ -8,7 +8,7 @@
 
 阅读顺序：
 
-第一次游玩先读[开始研究](player-guide.md)；下面是实现和内容作者参考。
+第一次游玩可从[开始研究](player-guide.md)入门。设计新项目先看[研究项目设计清单](project-design.md)，再按[研究内容简报模板](content-template.md)记录细节。
 
 1. [状态、API 与生命周期](state-and-api.md)：档案、来件、事件、休眠、历史、权限与系统边界。
 2. [定义与联络规则](definitions.md)：数据包格式、有类型的条件、匹配和观察用途扩展。
@@ -20,7 +20,7 @@
 7. [土制冶炼炉正式路线](earthen-smelter.md)：整合包中的发现、材料准备、试烧与正式解锁。
 8. [阶段与风道](stages-and-airflow.md)：阶段选择、可选任务、临时配方与鼓风口试验。
 9. [冶铁炉正式路线](iron-bloomery.md)：材料观察、风道规划、风箱试吹与最终生产配方。
-10. [编写研究内容](authoring-guide.md)：可复制的项目、知识入口、自定义事件及最小验证步骤；新内容先填[内容模板](content-template.md)。
+10. [编写研究内容](authoring-guide.md)：可复制的项目、知识入口、自定义事件及最小验证步骤。
 11. [控温实验炉](controlled-furnace.md)：温度、倒计时、样品格与停炉结算。
 12. [普通耐火砖正式路线](refractory-brick.md)：原料、参考知识、试烧与批量生产。
 13. [探矿镐的使用方法](prospecting.md)说明观察、实验台、探测权限与旧档承接。
