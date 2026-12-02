@@ -63,7 +63,15 @@ public final class InstituteViewPresenter {
      * @param knowledge   队伍的知识快照 / the team's knowledge snapshot
      */
     public record Inputs(@Nullable ResearchInstituteBuilding building, BlockPos pos, List<Resident> researchers,
-                         @Nullable TeamTown town, @Nullable KnowledgeJournalData knowledge, String townName, long townDay) {
+                         @Nullable TeamTown town, @Nullable KnowledgeJournalData knowledge, String townName,
+                         long townDay, long dayTime) {
+        /**
+         * Inputs at noon, for callers that do not show experiment post shifts.
+         */
+        public Inputs(@Nullable ResearchInstituteBuilding building, BlockPos pos, List<Resident> researchers,
+                      @Nullable TeamTown town, @Nullable KnowledgeJournalData knowledge, String townName, long townDay) {
+            this(building, pos, researchers, town, knowledge, townName, townDay, 6000);
+        }
     }
 
     private InstituteViewPresenter() {
@@ -96,10 +104,12 @@ public final class InstituteViewPresenter {
         int bestEducation = in.researchers().stream().filter(r -> canWork(building, r))
                 .mapToInt(Resident::getEducationLevel).max().orElse(-1);
 
-        Header header = header(in, building, buildings, hands);
-        Research research = research(knowledge, day, hands, bestEducation);
+        // Researchers on this institute's experiment posts work at their tables, not on theory.
+        int posted = building == null ? 0 : building.getPosts().experiment().size();
+        Header header = header(in, building, buildings, hands, posted);
+        Research research = research(knowledge, day, hands, posted, bestEducation, posts(in));
         Association association = association(day, people, knowledge, minEducation, bestEducation);
-        Overview overview = overview(building, people, hands, knowledge, research, association, in.town());
+        Overview overview = overview(building, people, hands, posted, knowledge, research, association, in.town());
         List<Note> notes = notes(in, building, people, buildings, knowledge, research, minEducation, bestEducation);
         List<Note> talk = talk(building, people, research, day, Math.max(0, MAX_NOTES - notes.size()));
         Researchers team = new Researchers(researchersHeadline(forecast, hands), people,
@@ -110,13 +120,14 @@ public final class InstituteViewPresenter {
 
     // ---------------------------------------------------------------- header and status
 
-    private static Header header(Inputs in, ResearchInstituteBuilding building, Map<BlockPos, AbstractTownBuilding> buildings, double hands) {
+    private static Header header(Inputs in, ResearchInstituteBuilding building, Map<BlockPos, AbstractTownBuilding> buildings, double hands,
+                                 int posted) {
         if (building == null)
             return new Header(t("name.unknown"), Component.empty(), Status.STOPPED, List.of(b("reason.missing")), 0);
         FHConfig.Server.Town.ResearchInstitute config = FHConfig.SERVER.TOWN.RESEARCH_INSTITUTE;
         List<Component> stopped = new ArrayList<>(stopReasons(building));
         stopped.addAll(BoardPresenters.roadReasons(building, in.town()));
-        if (stopped.isEmpty() && TownFormat.whole(hands) == 0 && !TownFormat.underOne(hands))
+        if (stopped.isEmpty() && posted == 0 && TownFormat.whole(hands) == 0 && !TownFormat.underOne(hands))
             stopped = List.of(b("reason.no_workers"));
         List<Component> limited = new ArrayList<>();
         if (stopped.isEmpty()) {
@@ -148,13 +159,14 @@ public final class InstituteViewPresenter {
 
     // ---------------------------------------------------------------- overview
 
-    private static Overview overview(ResearchInstituteBuilding building, List<Person> people, double hands,
+    private static Overview overview(ResearchInstituteBuilding building, List<Person> people, double hands, int posted,
                                      KnowledgeJournalData knowledge, Research research, Association association,
                                      @Nullable TeamTown town) {
         FHConfig.Server.Town.ResearchInstitute config = FHConfig.SERVER.TOWN.RESEARCH_INSTITUTE;
         int slots = building == null ? 0 : building.getMaxResidents();
         Stat researchers = BoardPresenters.workersStat(t("stat.researchers"), people, slots);
-        Stat handsStat = new Stat(t("stat.hands"), TownFormat.hands(hands), t("stat.hands.sub"), Tone.MUTED, List.of(t("stat.hands.tooltip")), 2);
+        Stat handsStat = new Stat(t("stat.hands"), TownFormat.hands(hands), posted > 0 ? t("stat.hands.sub.posts", posted) : t("stat.hands.sub"),
+                Tone.MUTED, List.of(t("stat.hands.tooltip")), 2);
 
         KnowledgeJournalData.Capacity capacity = knowledge == null ? KnowledgeJournalData.Capacity.UNKNOWN : knowledge.capacity;
         int shelves = building == null ? 0 : building.getBookshelves();
@@ -217,11 +229,15 @@ public final class InstituteViewPresenter {
     private static Person researcher(@Nullable ResearchInstituteBuilding building, Resident resident, Map<BlockPos, AbstractTownBuilding> buildings) {
         FHConfig.Server.Town.ResearchInstitute config = FHConfig.SERVER.TOWN.RESEARCH_INSTITUTE;
         Component capable = resident.getEducationLevel() <= 0 ? t("person.capable.basic") : t("person.capable", education(resident.getEducationLevel()));
+        List<Component> lines = new ArrayList<>(List.of(capable));
+        // Which table a researcher on an experiment post works at.
+        var post = building == null ? null : building.getPosts().experiment().get(resident.getUUID());
+        if (post != null) lines.add(t("person.post", post.table().getX() + ", " + post.table().getY() + ", " + post.table().getZ()));
         // On duty only while the institute works; canWork alone still decides who counts for the schooling notes.
         return BoardPresenters.person(resident, canWork(building, resident) && (building == null || building.isBuildingWorkable()),
                 building == null ? 0 : building.getResearcherLabor(resident),
                 ResearchInstituteBuilding.class, t("person.skill"), "intelligence", config.physicalActivity.get(), config.learningActivity.get(),
-                List.of(capable), buildings);
+                lines, buildings);
     }
 
     private static Component researchersHeadline(List<Double> forecast, double hands) {
@@ -243,8 +259,47 @@ public final class InstituteViewPresenter {
 
     // ---------------------------------------------------------------- collaborative research
 
+    /**
+     * 本队的实验操作岗位：知识快照里选用了带研究员要求的实验的实验台，以及各研究所把谁安排在那里。
+     * The team's experiment posts: tables whose chosen experiment asks for researchers, and whom the institutes put there.
+     */
+    static List<InstituteView.Post> posts(Inputs in) {
+        KnowledgeJournalData knowledge = in.knowledge();
+        if (knowledge == null || in.town() == null) return List.of();
+        List<ResearchInstituteBuilding> institutes = new ArrayList<>();
+        for (AbstractTownBuilding building : in.town().getTownBuildings().values())
+            if (building instanceof ResearchInstituteBuilding institute) institutes.add(institute);
+        boolean workTime = com.teammoeg.frostedheart.content.town.citizen.sim.BehaviorSystem.isWorkTime(in.dayTime());
+        List<InstituteView.Post> posts = new ArrayList<>();
+        for (var table : knowledge.tables) {
+            KnowledgeJournalData.Run run = knowledge.runs.stream().filter(candidate -> candidate.id().equals(table.run())).findFirst().orElse(null);
+            if (run == null) continue;
+            var requirement = run.requirements().stream().filter(candidate -> candidate.id().equals(table.requirement())).findFirst().orElse(null);
+            if (requirement == null || requirement.setup() == null) continue;
+            var need = requirement.setup().needs().stream().filter(line -> line.key().equals("need.researchers")).findFirst().orElse(null);
+            if (need == null) continue;
+            int required = Integer.parseInt(need.args().get(0).value()), education = Integer.parseInt(need.args().get(1).value());
+            var dimension = net.minecraft.resources.ResourceLocation.tryParse(table.dimension());
+            var ref = new ResearchInstituteBuilding.PostRef(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, dimension), table.pos());
+            List<Component> names = new ArrayList<>();
+            boolean paused = false;
+            for (var institute : institutes) {
+                paused |= institute.getPosts().paused().contains(ref);
+                for (var entry : institute.getPosts().experiment().entrySet())
+                    if (entry.getValue().equals(ref))
+                        in.town().getResident(entry.getKey()).ifPresent(resident -> names.add(Component.literal(resident.getFirstName() + " " + resident.getLastName())));
+            }
+            InstituteView.PostState state = paused ? InstituteView.PostState.PAUSED : names.size() < required ? InstituteView.PostState.SHORT
+                    : !table.started() ? InstituteView.PostState.WAITING : workTime ? InstituteView.PostState.ON_POST : InstituteView.PostState.OFF_SHIFT;
+            Component where = t("post.where", table.pos().getX(), table.pos().getY(), table.pos().getZ());
+            posts.add(new InstituteView.Post(requirement.title(), run.title(), where, names.size(), required, education, List.copyOf(names), state, paused,
+                    dimension, table.pos()));
+        }
+        return List.copyOf(posts);
+    }
+
     private static Research research(@Nullable KnowledgeJournalData knowledge, @Nullable KnowledgeJournalData.LaborDay day, double hands,
-                                     int bestEducation) {
+                                     int posted, int bestEducation, List<InstituteView.Post> posts) {
         List<WorkOrder> orders = new ArrayList<>();
         if (knowledge != null) {
             for (KnowledgeJournalData.Run run : knowledge.runs) {
@@ -257,17 +312,22 @@ public final class InstituteViewPresenter {
         }
         Component idle;
         boolean idleLinks = true;
+        // Last morning's idle labor, but never more than today's theory labor: posts taken since then use it up. With no
+        // theory work left, all of today's theory labor is idle.
+        boolean theoryLeft = orders.stream().anyMatch(order -> order.stamp() != OrderStamp.DONE);
+        double idleTotal = day == null ? 0 : !theoryLeft ? hands : posted > 0 ? Math.min(day.idleTotal(), hands) : day.idleTotal();
         if (day == null) {
             idle = Component.empty();
             idleLinks = false;
-        } else if (TownFormat.underOne(day.idleTotal())) idle = t("research.idle.less");
-        else if (TownFormat.whole(day.idleTotal()) > 0) idle = t("research.idle", TownFormat.whole(day.idleTotal()));
+        } else if (TownFormat.underOne(idleTotal)) idle = t("research.idle.less");
+        else if (TownFormat.whole(idleTotal) > 0) idle = t("research.idle", TownFormat.whole(idleTotal));
         else {
             idle = t("research.idle.none");
             idleLinks = false;
         }
-        return new Research(t("research.headline", TownFormat.hands(hands)), List.of(t("research.headline.tooltip")), orders, idle, idleLinks,
-                t("research.empty"));
+        Component headline = posted > 0 ? t("research.headline.posts", TownFormat.hands(hands), posted) : t("research.headline", TownFormat.hands(hands));
+        return new Research(headline, List.of(t("research.headline.tooltip")), orders, idle, idleLinks,
+                t("research.empty"), posts);
     }
 
     private static WorkOrder order(KnowledgeJournalData.Run run, KnowledgeJournalData.Requirement requirement,

@@ -67,11 +67,11 @@ public final class KnowledgeJournalData {
      */
     public record Requirement(String id, String type, Component title, int level, int count, int done, boolean satisfied,
                               boolean ready, List<Integer> slots, List<KnowledgeKey> bound, int duration, boolean optional, Component method, String game,
-                              int playerDone, int playerRemaining, Labor labor) {
+                              int playerDone, int playerRemaining, Labor labor, Experiment setup) {
         public boolean sample() { return type.equals("sample"); }
         public Requirement(String id, String type, Component title, int level, int count, int done, boolean satisfied,
                            boolean ready, List<Integer> slots, List<KnowledgeKey> bound, int duration) {
-            this(id, type, title, level, count, done, satisfied, ready, slots, bound, duration, false, Component.empty(), "", done, Math.max(0, count - done), null);
+            this(id, type, title, level, count, done, satisfied, ready, slots, bound, duration, false, Component.empty(), "", done, Math.max(0, count - done), null, null);
         }
 
         public boolean evidence() {
@@ -80,6 +80,53 @@ public final class KnowledgeJournalData {
 
         public boolean experiment() {
             return type.equals("experiment");
+        }
+    }
+
+    /**
+     * 一项实验的准备事项：材料、完成后的产物与场地要求，按定义给出，不依赖实验台的检查。
+     * What an experiment needs before any table checks it: its materials, its products and the site's needs.
+     *
+     * @param materials 每项材料一行，参数为名称与数量 / one line per material, name and count
+     * @param result    完成后得到的物品与数量，没有为空 / the item and count each run yields, or null
+     * @param needs     场地要求的说明行 / the site's needs as explanation lines
+     */
+    public record Experiment(List<Material> materials, List<Material> results,
+                             List<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Line> needs) {
+        /**
+         * One material; {@code returned} materials come back when a run completes. {@code name} is the fixed name
+         * ({@link com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg#component()}); {@code arg}
+         * gives screens the icons and the names to cycle through; {@code icon} is its first icon, or null.
+         */
+        public record Material(Component name, int count, boolean returned, net.minecraft.world.item.ItemStack icon,
+                               com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg arg) {
+            Material(com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg arg, int count, boolean returned) {
+                this(arg.component(), count, returned, arg.icons().isEmpty() ? null : arg.icons().get(0), arg);
+            }
+        }
+
+        public boolean hasSite() {
+            return needs.stream().anyMatch(line -> line.key().equals("need.site"));
+        }
+    }
+
+    /**
+     * 一张已加载实验台的状态。 / One loaded experiment table as it stands.
+     *
+     * @param syncTime 记录进度时的游戏刻 / game time the progress was taken at
+     */
+    public record Table(String dimension, net.minecraft.core.BlockPos pos, String run, String requirement,
+                        String status,
+                        int progress, int duration, String reason, long syncTime) {
+        public boolean started() {
+            return status.equals("RUNNING") || status.equals("PAUSED");
+        }
+
+        /**
+         * Progress advanced to the given game time while running.
+         */
+        public int progressAt(long gameTime) {
+            return status.equals("RUNNING") ? (int) Math.min(duration, progress + Math.max(0, gameTime - syncTime)) : progress;
         }
     }
 
@@ -155,6 +202,10 @@ public final class KnowledgeJournalData {
     public final Capacity capacity;
     /** Null before any institute has worked. */
     public final LaborDay laborDay;
+    /**
+     * The team's loaded experiment tables.
+     */
+    public final List<Table> tables;
     private final Map<KnowledgeKey, Entry> entries;
 
     public KnowledgeJournalData(CompoundTag snapshot) {
@@ -214,6 +265,7 @@ public final class KnowledgeJournalData {
         capacity = c.isEmpty() ? Capacity.UNKNOWN : new Capacity(c.getInt("archive_used"), c.getInt("archive_limit"), c.getInt("archive_base"),
                 c.getInt("inbox_used"), c.getInt("inbox_limit"), c.getInt("inbox_base"));
         laborDay = snapshot.contains("labor_report", Tag.TAG_COMPOUND) ? laborDay(snapshot.getCompound("labor_report")) : null;
+        tables = tables(snapshot.getList("experiment_tables", Tag.TAG_COMPOUND));
     }
 
     private static List<Project> projects(ListTag tags) {
@@ -296,10 +348,20 @@ public final class KnowledgeJournalData {
                 tag.getDouble("done"), tag.getDouble("remaining"), tag.getInt("shares"));
     }
 
+    /** An item tag by its translation, or by its members ("Copper Plate or 2 more"); #id only when it is empty. */
     private static Component tagName(String id) {
-        ResourceLocation location = ResourceLocation.tryParse(id);
-        if (location == null) return Component.literal("#" + id);
-        return Component.translatableWithFallback("tag.item." + location.getNamespace() + "." + location.getPath().replace('/', '.'), "#" + id);
+        return com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg.tag("item", id).component();
+    }
+
+    /**
+     * A snapshot material or result entry as an argument: an item, a tool action or an item tag.
+     */
+    private static com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg arg(CompoundTag entry) {
+        ResourceLocation item = entry.contains("item") ? ResourceLocation.tryParse(entry.getString("item")) : null;
+        if (item != null) return com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg.item(item);
+        if (entry.contains("tool"))
+            return com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg.tool(entry.getString("tool"));
+        return com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg.tag("item", entry.getString("tag"));
     }
 
     private static List<Requirement> requirements(ListTag list) {
@@ -320,9 +382,43 @@ public final class KnowledgeJournalData {
                     tag.getInt("level"), tag.getInt("count"), done, tag.getBoolean("satisfied"), tag.getBoolean("ready"),
                     List.copyOf(slots), List.copyOf(bound), tag.getInt("duration"), tag.getBoolean("optional"), requirementMethod(tag),
                     tag.getString("game"), playerDone, playerRemaining,
-                    tag.contains("labor", Tag.TAG_COMPOUND) ? labor(tag.getCompound("labor")) : null));
+                    tag.contains("labor", Tag.TAG_COMPOUND) ? labor(tag.getCompound("labor")) : null,
+                    tag.contains("needs", Tag.TAG_COMPOUND) ? experiment(tag) : null));
         }
         return List.copyOf(result);
+    }
+
+    private static Experiment experiment(CompoundTag tag) {
+        List<Experiment.Material> materials = new ArrayList<>();
+        for (Tag raw : tag.getList("materials", Tag.TAG_COMPOUND)) {
+            CompoundTag entry = (CompoundTag) raw;
+            materials.add(new Experiment.Material(arg(entry), entry.getInt("count"), entry.getBoolean("returned")));
+        }
+        List<Experiment.Material> results = new ArrayList<>();
+        for (Tag raw : tag.getList("results", Tag.TAG_COMPOUND)) {
+            CompoundTag output = (CompoundTag) raw;
+            results.add(new Experiment.Material(arg(output), output.getInt("count"), false));
+        }
+        return new Experiment(List.copyOf(materials), List.copyOf(results),
+                com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.read(tag.getCompound("needs")).lines());
+    }
+
+    private static List<Table> tables(ListTag list) {
+        List<Table> tables = new ArrayList<>();
+        for (Tag raw : list) {
+            CompoundTag tag = (CompoundTag) raw;
+            tables.add(new Table(tag.getString("dimension"), net.minecraft.core.BlockPos.of(tag.getLong("pos")), tag.getString("run"),
+                    tag.getString("requirement"), tag.getString("status"), tag.getInt("progress"), tag.getInt("duration"),
+                    tag.getString("reason"), tag.getLong("sync_time")));
+        }
+        return List.copyOf(tables);
+    }
+
+    /**
+     * The loaded tables working on one experiment requirement of a run.
+     */
+    public List<Table> tablesFor(String run, String requirement) {
+        return tables.stream().filter(table -> table.run().equals(run) && table.requirement().equals(requirement)).toList();
     }
 
     private static Component requirementMethod(CompoundTag tag) {

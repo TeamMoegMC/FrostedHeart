@@ -22,25 +22,30 @@
         }
       ],
       "space": {
-        "min_volume": 4,
-        "max_volume": 256,
-        "max_temperature": 40,
+        "site": {
+          "size": 5,
+          "height": 5
+        },
+        "exposure": "enclosed",
+        "room": {
+          "max_area": 64,
+          "max_height": 6,
+          "min_volume": 4,
+          "max_volume": 256
+        },
+        "temperature": {
+          "max": 40
+        },
         "blocks": [
           {
             "tag": "minecraft:planks",
             "count": 8
           }
-        ]
-      },
-      "labor": {
-        "workers": 2,
-        "days": 1,
-        "items": [
-          {
-            "tag": "minecraft:planks",
-            "count": 4
-          }
-        ]
+        ],
+        "researchers": {
+          "count": 2,
+          "education": 0
+        }
       }
     }
   ]

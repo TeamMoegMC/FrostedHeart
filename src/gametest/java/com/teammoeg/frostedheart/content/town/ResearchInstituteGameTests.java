@@ -220,15 +220,19 @@ public final class ResearchInstituteGameTests {
         ResearchInstituteBuilding institute = new ResearchInstituteBuilding(new BlockPos(1, 2, 3), true, true,
                 com.teammoeg.frostedheart.content.town.block.OccupiedZoneInfo.EMPTY, List.of(UUID.randomUUID()), 20, 60, 2,
                 12.5, 24, 9.5, 6, 2, 0.4,
-                new ResearchInstituteBuilding.InstituteDailyReport(true, 1, List.of(0.0, 1.25), TownProductionStopReason.NONE));
+                new ResearchInstituteBuilding.InstituteDailyReport(true, 1, List.of(0.0, 1.25), TownProductionStopReason.NONE, 1),
+                new ResearchInstituteBuilding.Posts(java.util.Map.of(UUID.randomUUID(), new ResearchInstituteBuilding.PostRef(
+                        net.minecraft.world.level.Level.OVERWORLD, new BlockPos(4, 5, 6))), List.of(new ResearchInstituteBuilding.PostRef(
+                        net.minecraft.world.level.Level.OVERWORLD, new BlockPos(7, 8, 9)))));
         Tag encoded = ITownBuilding.CODEC.encodeStart(NbtOps.INSTANCE, institute).getOrThrow(false, message -> {});
         ResearchInstituteBuilding restored = (ResearchInstituteBuilding) ITownBuilding.CODEC.parse(NbtOps.INSTANCE, encoded)
                 .getOrThrow(false, message -> {});
         helper.assertTrue(restored.getBookshelves() == 6 && restored.getDesks() == 2 && restored.getAverageLight() == 9.5
                         && restored.getDecorationRating() == 0.4 && restored.getTemperatureModifier() == 24
                         && restored.getMaxResidents() == 2 && restored.getResidentsID().size() == 1
-                        && restored.getDailyReport().at(1) == 1.25,
-                "every saved institute field survives the building codec");
+                        && restored.getDailyReport().at(1) == 1.25 && restored.getDailyReport().experimentWorkers() == 1
+                        && restored.getPosts().equals(institute.getPosts()),
+                "every saved institute field, posts included, survives the building codec");
         helper.succeed();
     }
 
@@ -282,9 +286,14 @@ public final class ResearchInstituteGameTests {
         var labor = new ProjectRequirement.Labor(true, 2, 3, 2, List.of(paper(1)));
         List<String> errors = new ArrayList<>();
         ProjectRequirement.calculation("pure", "", 0, 0).withLabor(labor).validate(errors);
-        ProjectRequirement.experiment("staffed", "title", 0, 0, List.of(), ProjectRequirement.Space.NONE).withLabor(labor).validate(errors);
         ProjectRequirement.calculation("assist", "", 1, 2).withLabor(new ProjectRequirement.Labor(false, 1, 1, 0, List.of())).validate(errors);
-        helper.assertTrue(errors.isEmpty(), "required labor may carry a requirement alone: " + errors);
+        helper.assertTrue(errors.isEmpty(), "required labor may carry a calculation alone: " + errors);
+        // Experiments are worked by researchers on an experiment post; a definition's labor is dropped on reading.
+        var staffed = ProjectRequirement.experiment("staffed", "title", 0, 0, List.of(), ProjectRequirement.Space.NONE).withLabor(labor);
+        helper.assertTrue(staffed.labor().isEmpty(), "an experiment keeps no labor");
+        List<String> staffedErrors = new ArrayList<>();
+        staffed.validate(staffedErrors);
+        helper.assertTrue(staffedErrors.isEmpty(), "an old labor-only experiment reads as already met: " + staffedErrors);
         List<String> bad = new ArrayList<>();
         ProjectRequirement.calculation("optional_zero", "", 0, 0).withLabor(new ProjectRequirement.Labor(false, 1, 1, 0, List.of())).validate(bad);
         ProjectRequirement.calculation("workers", "", 0, 1).withLabor(new ProjectRequirement.Labor(false, 0, 1, 0, List.of())).validate(bad);

@@ -1,7 +1,7 @@
 # 知识状态、API 与生命周期
 
 - Status: `Current`（源码与本轮自动化测试核对；游戏内视觉与多人联机流程尚未人工验收）
-- Last verified: `2026-11-18`（创造模式独立项目目录；其余验证见各节）
+- Last verified: `2026-12-01`（研究所人力只服务演算、实验操作岗位衔接；此前 2026-11-18 核对创造模式独立项目目录；其余验证见各节）
 - Scope: 队伍知识身份、档案、来件、学习与忘记、理解与休眠、联络、历史、联想、队伍迁移、权限桥接及同步
 - Code anchors: [`KnowledgeService`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)、[
   `KnowledgeState`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/state/KnowledgeState.java)、[
@@ -217,22 +217,30 @@ KnowledgeLinkSessions 是每玩家临时联络棋盘，不写存档。关闭绘�
 进度每次按当前定义判断：证据副本必须仍能完整绑定当前槽位与条件，计算只计难度不低于当前 `level` 的胜局，实验按完成次数与当前 `count` 比较。作者修改需求后，玩家可能需要重新提交。
 证据可以来自档案或来件，提交不消耗观察；之后删除来件或忘记档案条目不影响已提交的副本。同一观察可以用于不同项目，同一需求内各槽位必须是不同记录。
 
-计算与实验写了 `labor` 时：可选协作每完成一份（`workers × days` 人·天）抵一次玩家的演算或实验，玩家次数加份数达到 `count` 即满足；必须协作要求玩家次数达到
-`count`（可以为 0）且人力达到一份。
+计算写了 `labor` 时：可选协作每完成一份（`workers × days` 人·天）抵一次玩家的演算，玩家次数加份数达到 `count`
+即满足；必须协作要求玩家次数达到
+`count`（可以为 0）且人力达到一份。实验不接受 `labor`（读取时舍去），只按实验台完成的次数与 `count` 比较；需要研究员的实验写
+`space.researchers`，由研究所的实验操作岗位完成，见[实验台与实验空间](experiment-table.md#研究所的实验操作岗位)。
 
 每个启动记录只有一个实际来源知识列表 `origins`，完成重复调用不会重新产出。获得成果失败时保留来件，研究关系仍属于实际历史。原型数值升级尚未实现，
 见 [研究项目执行计划](../../plans/2026-10-18_23-42-16_knowledge-research-project-execution.md)。
 
 ### 研究所人力
 
-城镇研究所每天清晨把研究人力交给知识系统（见 [town-model.md §24](../town/town-model.md)）。知识侧只接收两个接口：
+城镇研究所的研究员分为两种岗位：做「实验操作」的人在实验台的场地上工作，不产出这里的人力；其余做「理论推导」，每天清晨把研究人力交给知识系统（见 [town-model.md §24](../town/town-model.md)
+）。实验操作岗位经 [
+`ExperimentStaffing`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentStaffing.java)
+扩展点与 [
+`ExperimentTableIndex`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentTableIndex.java)
+衔接：实验台只挂出岗位需求并读取研究所的安排，知识模块不引用城镇类型。下面是理论推导的部分。知识侧只接收两个接口：
 
 - [`ResearchLaborPool`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/labor/ResearchLaborPool.java)：按教育等级 0–5 分级的人力，以标准研究员计。需求要求教育等级 ≥ E 时，可以使用等级 ≥ E 的人力；取用时先用满足条件的最低等级。
 - [`ResearchSupplies`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/labor/ResearchSupplies.java)：每天物品的来源。`share` 给出现有库存能满足的比例，`take` 要么全部扣除、要么不动。城镇实现从仓库取用，与住宅取食物相同。
 
 `workLabor(pool, supplies)` 的规则：
 
-1. 收集全部进行中启动里写了 `labor` 的需求，当天想要 `min(workers, laborRemaining)` 人·天。已满足的需求、可选协作中玩家已经做完的部分不再要人力。
+1. 收集全部可推进启动（`runActive`：不含待机与已被旧档取代的记录）里写了 `labor` 的演算需求，当天想要
+   `min(workers, laborRemaining)` 人·天。已满足的需求、可选协作中玩家已经做完的部分不再要人力。
 2. 按所需教育等级从高到低分配，同级按启动时间、需求顺序。
 3. 实际投入 = min(想要的, 合格人力)；物品按投入比例取用：`count × 投入 / workers`。库存不够时按 `share` 缩减当天投入并记为物品不足；共同取用失败（重叠标签）时减半重试，最多 4 次。
 4. 投入记入启动记录的 `labor`，从 `pool` 中扣除；剩余的就是当天的空闲人力。返回每项需求的 `Allocation(run, requirement, wanted, given, itemsShort)`。

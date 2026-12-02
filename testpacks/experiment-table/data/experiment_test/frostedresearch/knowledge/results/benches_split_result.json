@@ -1,0 +1,8 @@
+{
+  "title": "一样材料两张桌结论",
+  "body": "完成了「一样材料两张桌」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:benches_split_result"
+  }
+}

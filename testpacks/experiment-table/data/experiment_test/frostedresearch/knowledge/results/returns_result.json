@@ -1,0 +1,8 @@
+{
+  "title": "工具归还结论",
+  "body": "完成了「工具归还」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:returns_result"
+  }
+}

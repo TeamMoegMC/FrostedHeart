@@ -1,0 +1,47 @@
+{
+  "title": "实验台测试：无场地",
+  "body": "定义里没写场地，但有材料：读取时补上默认 5×5×5 场地并记一条警告。黏土放在实验桌上。",
+  "results": [
+    "experiment_test:no_site_result"
+  ],
+  "access": {
+    "conditions": {
+      "idea": {
+        "kind": "idea",
+        "definition": "experiment_test:test_idea"
+      }
+    },
+    "start_all": [
+      "idea"
+    ],
+    "groups": [
+      {
+        "id": "test",
+        "reveal_any": [
+          "idea"
+        ],
+        "conditions": [
+          "idea"
+        ]
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "id": "run",
+      "type": "experiment",
+      "title": "无场地试验",
+      "duration": 100,
+      "materials": [
+        {
+          "item": "minecraft:clay_ball",
+          "count": 1
+        }
+      ],
+      "result": {
+        "item": "minecraft:brick",
+        "count": 1
+      }
+    }
+  ]
+}

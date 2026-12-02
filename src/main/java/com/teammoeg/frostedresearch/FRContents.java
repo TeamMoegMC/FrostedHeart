@@ -94,6 +94,15 @@ public class FRContents {
 				.mapColor(MapColor.WOOD)
 				.sound(SoundType.WOOD)
 				.strength(2, 6)));
+        // EXPERIMENT_BENCH: holds one stack inside an experiment space
+        public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlock> EXPERIMENT_BENCH = register("experiment_bench",
+                () -> new com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlock(BlockBehaviour.Properties.of()
+                        .mapColor(MapColor.WOOD)
+                        .sound(SoundType.WOOD)
+                        .strength(2, 3)
+                        .ignitedByLava()
+                        .noOcclusion()),
+                blk -> new com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlock.BenchItem(blk, new Item.Properties()));
         public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock> TRIAL_KILN_CLAY_RICH = trialKiln("trial_kiln_clay_rich", false);
         public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock> TRIAL_KILN_SAND_RICH = trialKiln("trial_kiln_sand_rich", false);
         public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock> TRIAL_KILN_BALANCED = trialKiln("trial_kiln_balanced", true);
@@ -160,6 +169,8 @@ public class FRContents {
 			"drawing_desk", makeType(DrawingDeskTileEntity::new, Blocks.DRAWING_DESK::get));
 		public static final RegistryObject<BlockEntityType<ExperimentTableBlockEntity>> EXPERIMENT_TABLE = REGISTER.register(
 			"experiment_table", makeType(ExperimentTableBlockEntity::new, Blocks.EXPERIMENT_TABLE::get));
+        public static final RegistryObject<BlockEntityType<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlockEntity>> EXPERIMENT_BENCH = REGISTER.register(
+                "experiment_bench", makeType(com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlockEntity::new, Blocks.EXPERIMENT_BENCH::get));
         public static final RegistryObject<BlockEntityType<com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlockEntity>> TRIAL_KILN = REGISTER.register(
             "trial_kiln", makeType(com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlockEntity::new,
                 Blocks.TRIAL_KILN_CLAY_RICH::get, Blocks.TRIAL_KILN_SAND_RICH::get, Blocks.TRIAL_KILN_BALANCED::get));
@@ -245,6 +256,22 @@ public class FRContents {
 	    public static final DeferredRegister<SoundEvent> SOUNDS = DeferredRegister.create(ForgeRegistries.SOUND_EVENTS, FRMain.MODID);
 	    public static final RegistryObject<SoundEvent> MC_BELL = makeReference("mc_bell");
 	    public static final RegistryObject<SoundEvent> MC_ROLL = makeReference("mc_roll");
+        /**
+         * Experiment table: a run starts, pauses, resumes or finishes; a previewed site turns green; a check line flips.
+         */
+        public static final RegistryObject<SoundEvent> EXPERIMENT_START = makeReference("experiment_start");
+        public static final RegistryObject<SoundEvent> EXPERIMENT_PAUSE = makeReference("experiment_pause");
+        public static final RegistryObject<SoundEvent> EXPERIMENT_RESUME = makeReference("experiment_resume");
+        public static final RegistryObject<SoundEvent> EXPERIMENT_COMPLETE = makeReference("experiment_complete");
+        public static final RegistryObject<SoundEvent> EXPERIMENT_READY = makeReference("experiment_ready");
+        public static final RegistryObject<SoundEvent> EXPERIMENT_CHECK = makeReference("experiment_check");
+        /**
+         * Experiment bench: an item is put on it or taken off, a locked bench refuses, a product appears.
+         */
+        public static final RegistryObject<SoundEvent> EXPERIMENT_BENCH_PUT = makeReference("experiment_bench_put");
+        public static final RegistryObject<SoundEvent> EXPERIMENT_BENCH_TAKE = makeReference("experiment_bench_take");
+        public static final RegistryObject<SoundEvent> EXPERIMENT_BENCH_LOCKED = makeReference("experiment_bench_locked");
+        public static final RegistryObject<SoundEvent> EXPERIMENT_BENCH_PRODUCT = makeReference("experiment_bench_product");
 	    public static RegistryObject<SoundEvent> makeReference(String name){
 	    	return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(FRMain.rl(name)));
 	    }

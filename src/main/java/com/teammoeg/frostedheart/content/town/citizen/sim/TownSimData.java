@@ -129,6 +129,7 @@ public class TownSimData implements CitizenContainer, ITownResidentListener {
 
     public void detach() {
         roads.clear();
+        sites.clear();
         if (activeSched != null) activeSched.detachContainer(this);
         if (activeTown != null) activeTown.getTownData().ifPresent(data -> data.setResidentListener(null));
         activeSched = null;
@@ -798,6 +799,90 @@ public class TownSimData implements CitizenContainer, ITownResidentListener {
 		return false;
 	}
 
+    /* ===================== Experiment posts ===================== */
+
+    /**
+     * 实验操作岗位：居民 id → 场地站立格（打包坐标）。只在内存中，研究所的岗位安排每秒重新确认。
+     * Experiment posts, citizen id → standing cells of the site; kept in memory and re-confirmed every second by the
+     * institute's post planner.
+     */
+    private final transient Int2ObjectOpenHashMap<long[]> sites = new Int2ObjectOpenHashMap<>();
+
+    /**
+     * 让居民在实验场地上工作。第一次进入时瞬移到一个随机站立格（设计稿中的「随机刷新」），之后只更新站立格。
+     * <p>
+     * Puts a resident to work on an experiment site. Arriving, they appear on a random standing cell; later calls only
+     * update the cells.
+     *
+     * @return 居民是否在本镇的模拟中 / whether the resident is simulated in this town
+     */
+    public boolean assignSite(UUID resident, java.util.List<BlockPos> cells) {
+        if (activeSched == null || activeLevel == null || cells.isEmpty())
+            return false;
+        int i = findResidentSlot(resident.getMostSignificantBits(), resident.getLeastSignificantBits());
+        if (i < 0)
+            return false;
+        long[] packed = cells.stream().mapToLong(BlockPos::asLong).toArray();
+        sites.put(sim.id[i], packed);
+        long here = BlockPos.asLong(sim.px[i] >> 10, sim.py[i] >> 10, sim.pz[i] >> 10);
+        if (sim.state[i] == CitizenState.SITE && java.util.Arrays.stream(packed).anyMatch(cell -> cell == here))
+            return true;
+        BlockPos cell = cells.get(Math.floorMod(CitizenState.nextRand(sim.id[i], activeLevel.getGameTime()), cells.size()));
+        roads.remove(sim.id[i]);
+        sim.px[i] = (cell.getX() << 10) + 512;
+        sim.py[i] = cell.getY() << 10;
+        sim.pz[i] = (cell.getZ() << 10) + 512;
+        sim.tx[i] = sim.px[i];
+        sim.tz[i] = sim.pz[i];
+        sim.sepX[i] = 0;
+        sim.sepZ[i] = 0;
+        sim.halt[i] = 0;
+        sim.stuckTick[i] = 0;
+        sim.bestDist2[i] = Long.MAX_VALUE;
+        sim.presentationFlags[i] &= ~CitizenSim.PRESENT_ON_VALID_BED;
+        sim.state[i] = CitizenState.SITE;
+        activeSched.sync.notifyImmediate(sim.id[i]);
+        markDirty();
+        return true;
+    }
+
+    /**
+     * Takes a resident off a site, if they are on one.
+     */
+    public void clearSite(UUID resident) {
+        int i = findResidentSlot(resident.getMostSignificantBits(), resident.getLeastSignificantBits());
+        if (i < 0)
+            return;
+        if (sim.state[i] == CitizenState.SITE)
+            leaveSite(i);
+        else
+            sites.remove(sim.id[i]);
+    }
+
+    /**
+     * The level this town's citizens are simulated in, or null before the scheduler adopts it.
+     */
+    public ServerLevel activeLevel() {
+        return activeLevel;
+    }
+
+    @Override
+    public long[] siteCells(int index) {
+        return sites.get(sim.id[index]);
+    }
+
+    @Override
+    public void leaveSite(int index) {
+        sites.remove(sim.id[index]);
+        roads.remove(sim.id[index]);
+        sim.state[index] = CitizenState.IDLE;
+        if (activeLevel != null)
+            placeAtHomeExit(index, Math.floorDiv(activeLevel.getDayTime(), 24000L));
+        if (activeSched != null)
+            activeSched.sync.notifyImmediate(sim.id[index]);
+        markDirty();
+    }
+
 	/* ===================== CitizenContainer ===================== */
 
 	@Override
@@ -866,6 +951,7 @@ public class TownSimData implements CitizenContainer, ITownResidentListener {
 	@Override
 	public void onDataRemoved(int citizenId) {
         roads.remove(citizenId);
+        sites.remove(citizenId);
 		tradeData.remove(citizenId);
 		nameCache.remove(citizenId);
 	}

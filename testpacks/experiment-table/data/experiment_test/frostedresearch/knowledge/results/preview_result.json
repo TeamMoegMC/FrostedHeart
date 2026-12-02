@@ -1,0 +1,8 @@
+{
+  "title": "预览与声音结论",
+  "body": "完成了「预览与声音」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:preview_result"
+  }
+}

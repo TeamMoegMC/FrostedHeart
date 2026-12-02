@@ -516,6 +516,21 @@ python3 Scripts/agent_client.py 'screenshot cui-inspection'
 ```
 
 它将下一批新渲染帧中的画面保存到 `run/agent/screenshots/` 并返回文件路径。
+截图前可先 `clearchat` 清掉屏幕上的聊天行（`messages` 的历史不受影响），免得调试命令的回执挡住画面。
+要比较不同界面缩放下的布局，用 `guiscale <n>` 切换（0 为自动），返回实际缩放和 GUI 尺寸；它不直接写 `options.txt`
+，但游戏之后保存设置时会一并写入，结束前请改回原值。
+`sneak on|off` 按住或松开潜行键，用来测试潜行右键之类的操作；打开任何界面都会松开所有按键，所以要在关闭界面后再按住。
+`subtitles on|off` 开关声音字幕，截图里就能看到哪些声音播放了；同样不直接写 `options.txt`，结束前改回原值。
+`experiment-preview` 返回客户端是否正在预览实验空间（提示面板和世界里的方框）以及是哪张实验台，用来判断预览有没有结束。
+`lookat <x> <y> <z>` 看向方块中心；加 `exact` 时看向给出的那一点，例如实验桌只有台面和四条腿，对着中心看会从腿间穿过去，要对准台面
+`lookat <x+0.5> <y+0.97> <z+0.5> exact` 再 `key key.mouse.right`。
+
+多人测试：第二个客户端同样在 `run/` 下启动，加 `-PagentBridgeDir=agent2 -PagentUsername=Dev2`，用
+`python3 Scripts/agent_client.py --dir run/agent2 ...` 驱动；两个客户端共用 `run/options.txt` 和 `run/logs`，测完要核对
+`options.txt`。开发客户端没有 Mojang 账号，加入不了开放到局域网的单人世界，所以多人测试要用离线模式的专用服务器：
+`./gradlew runServer -I Scripts/dedicated_server_test.init.gradle -PserverWorld=<名字>` 在 `run/server-test` 里运行，世界放在
+`run/saves/<名字>`，不会打开 `run/world`。服务器目录里的文件由 `Scripts/experiment_table_validation.py --prepare-server`
+准备，包括离线模式的 `server.properties`、两名测试玩家的 `ops.json`，以及从 `run/` 复制的 `config` 和 `kubejs`。
 录屏视频里的中文命令面板是录制脚本额外叠加的说明，不是 `screenshot` 或 CUI 框架自带界面。
 
 ## 8. 常见结果与排查

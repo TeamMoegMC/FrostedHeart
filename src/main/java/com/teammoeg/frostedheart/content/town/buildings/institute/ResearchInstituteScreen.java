@@ -107,8 +107,9 @@ public class ResearchInstituteScreen extends NoticeBoardBuildingScreen<ResearchI
     protected void beforeRebuild() {
         TeamTown town = menu.getTown().orElse(null);
         long day = TownClientUpdates.currentTown().map(TeamTownData::getTownDay).orElse(0L);
+        long dayTime = net.minecraft.client.Minecraft.getInstance().level == null ? 6000 : net.minecraft.client.Minecraft.getInstance().level.getDayTime();
         view = InstituteViewPresenter.present(new InstituteViewPresenter.Inputs(menu.getBuilding().orElse(null), pos(),
-                menu.getResidents(), town, knowledge(), town == null ? "" : town.getName(), day));
+                menu.getResidents(), town, knowledge(), town == null ? "" : town.getName(), day, dayTime));
         composeNotes(view.notes(), view.talk());
         trackStatus(view.header().status());
         trackFrost(view.header().frost());
@@ -186,7 +187,7 @@ public class ResearchInstituteScreen extends NoticeBoardBuildingScreen<ResearchI
         int top = 30;
         BoardWidgets.woodText(layer, research.headline(), 2, top, w - 4, research.headlineTooltip(), null);
         int listTop = top + 14, listH = h - listTop - 14;
-        if (research.orders().isEmpty()) {
+        if (research.orders().isEmpty() && research.posts().isEmpty()) {
             PaperCard empty = new PaperCard(layer).pin(NoticeBoardIcons.PIN_RED).painter((g, x, y, cw, ch) ->
                     BoardDraw.wrapped(g, research.empty(), x + 10, y + 12, cw - 20, NoticeBoardTheme.INK, 4));
             empty.setPosAndSize(w / 8, listTop + 10, w * 3 / 4, 56);
@@ -194,6 +195,14 @@ public class ResearchInstituteScreen extends NoticeBoardBuildingScreen<ResearchI
         } else {
             ScrollColumn column = new ScrollColumn(layer, 8, scroll, c -> {
                 float tilt = -0.3f;
+                // Experiment posts first: they move researchers out of theory work.
+                if (!research.posts().isEmpty())
+                    c.add(sectionLabel(c, t("posts.experiment", research.posts().size()), w - 12));
+                for (InstituteView.Post post : research.posts()) {
+                    c.add(experimentPost(c, post, w - 12, tilt));
+                    tilt = -tilt;
+                }
+                if (!research.orders().isEmpty()) c.add(sectionLabel(c, t("posts.theory"), w - 12));
                 for (WorkOrder order : research.orders()) {
                     c.add(workOrder(c, order, w - 12, tilt));
                     tilt = -tilt;
@@ -205,6 +214,64 @@ public class ResearchInstituteScreen extends NoticeBoardBuildingScreen<ResearchI
         if (!research.idle().getString().isEmpty())
             BoardWidgets.woodText(layer, research.idle(), 2, h - 10, w - 4, List.of(),
                     research.idleLinksAssociation() ? () -> openTab(ASSOCIATION) : null);
+    }
+
+    private com.teammoeg.chorda.client.cui.base.UIElement sectionLabel(UILayer parent, Component text, int w) {
+        var label = new com.teammoeg.chorda.client.cui.base.UIElement(parent) {
+            @Override
+            public void render(net.minecraft.client.gui.GuiGraphics g, int x, int y, int cw, int ch, com.teammoeg.chorda.client.RenderingHint hint) {
+                BoardDraw.text(g, text.copy().withStyle(ChatFormatting.BOLD), x + 2, y + 2, cw - 4, NoticeBoardTheme.ON_WOOD);
+            }
+        };
+        label.setSize(w, 12);
+        label.setX(6);
+        return label;
+    }
+
+    /**
+     * 一个实验操作岗位的便签：实验与实验台、在岗人员、状态章，以及暂停或恢复按钮。
+     * A post card: the experiment and table, who holds it, a status stamp and a pause or resume button.
+     */
+    private PaperCard experimentPost(UILayer parent, InstituteView.Post post, int w, float tilt) {
+        int frost = sheetFrost();
+        boolean warn = post.state() == InstituteView.PostState.SHORT || post.state() == InstituteView.PostState.PAUSED;
+        PaperCard card = new PaperCard(parent).tilt(tilt).frost(() -> frost).pin(warn ? NoticeBoardIcons.PIN_RED : NoticeBoardIcons.PIN_BLUE)
+                .painter((g, x, y, cw, ch) -> {
+                    int px = x + 8, py = y + 6;
+                    int drawn = BoardDraw.text(g, post.title().copy().withStyle(ChatFormatting.BOLD), px, py, cw - 96, NoticeBoardTheme.INK);
+                    BoardDraw.chip(g, t("post.need", post.required(), post.education()), px + drawn + 6, py - 1, NoticeBoardTheme.MUTED);
+                    py += 12;
+                    MutableComponent line = Component.empty().append(post.project()).append(b("separator")).append(post.where());
+                    BoardDraw.text(g, line, px, py, cw - 96, NoticeBoardTheme.MUTED);
+                    py += 11;
+                    MutableComponent names = Component.empty();
+                    if (post.names().isEmpty()) names.append(t("post.nobody"));
+                    for (int i = 0; i < post.names().size(); i++) {
+                        if (i > 0) names.append(b("separator"));
+                        names.append(post.names().get(i));
+                    }
+                    BoardDraw.text(g, t("post.holders", post.assigned(), post.required(), names), px, py, cw - 96, NoticeBoardTheme.INK);
+                    int stampColor = switch (post.state()) {
+                        case ON_POST -> NoticeBoardTheme.GREEN_FILL;
+                        case OFF_SHIFT, WAITING -> NoticeBoardTheme.MUTED;
+                        case SHORT -> NoticeBoardTheme.AMBER;
+                        case PAUSED -> NoticeBoardTheme.RED;
+                    };
+                    BoardDraw.stamp(g, t("post.state." + post.state().name().toLowerCase(java.util.Locale.ROOT)), x + cw - 52, y + 16, stampColor,
+                            post.state() == InstituteView.PostState.PAUSED, -8, 1);
+                });
+        card.setSize(w, 46);
+        card.setX(6);
+        Component action = t(post.paused() ? "post.resume" : "post.pause");
+        card.content(c -> c.add(new com.teammoeg.frostedheart.content.town.client.board.HitArea(c, w - 58, 30, 50, 12)
+                .painter((g, x, y, cw, ch) -> BoardDraw.textRight(g, action.copy().withStyle(ChatFormatting.UNDERLINE), x + cw, y + 2, NoticeBoardTheme.INK))
+                .tooltip(List.of(t(post.paused() ? "post.resume.tooltip" : "post.pause.tooltip")))
+                .onClick(() -> {
+                    var key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, post.dimension());
+                    com.teammoeg.frostedheart.FHNetwork.INSTANCE.sendToServer(new com.teammoeg.frostedheart.content.town.network.InstitutePostPauseRequestPacket(
+                            new ResearchInstituteBuilding.PostRef(key, post.table()), !post.paused()));
+                })));
+        return card;
     }
 
     private PaperCard workOrder(UILayer parent, WorkOrder order, int w, float tilt) {

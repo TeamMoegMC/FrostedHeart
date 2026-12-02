@@ -1974,6 +1974,28 @@ Stage 3/4 长期模拟从食物 recipe 读取四通道原始值，经共享 `/40
 
 研究员每个工作日记录学习活动 1.0、体力活动 0.1（狩猎、采矿、货运站为 0.25 / 1.0），并获得一次研究熟练度。智力成长仍由 §23.1 的 `settleDailyAttribute` 在当日结算。
 
+### 24.3.1 研究岗位
+
+研究员始终是研究所的人，城镇的人员分配（谁在哪栋建筑工作）不因研究而改变。研究所内部只有两种岗位，记在建筑数据 `posts`（
+`ResearchInstituteBuilding.Posts`，协议 `building-data-4`）：
+
+- **实验操作**：实验台选用了写有 `space.researchers` 的实验后挂出岗位，[
+  `ResearchPostPlanner`](../../src/main/java/com/teammoeg/frostedheart/content/town/buildings/institute/ResearchPostPlanner.java)
+  立即补齐。已在岗且仍合格（教育等级 ≥ 要求、`canWork`）的人留任；缺口先用离实验台最近的研究所，再用满足条件的最低教育等级，同级按
+  UUID。暂停的岗位（`posts.paused`，对本队全部研究所生效）不派人。
+- **理论推导**：其余研究员。`work` 只把这些人的人力计入 `RESEARCH_LABOR`，日报的 `experimentWorkers`
+  记实验操作岗位的人数；人力预测同样只计理论推导。
+
+岗位在收到 `ExperimentTableIndex.PostChanged` 时立即重排，并在清晨结算的人员分配之后、`buildingsWork`
+之前再重排一次。实验运行且在上工时间（游戏刻 2000–12500）时，岗位上的研究员在模拟中进入 `SITE`
+状态：瞬移到实验场地方框内的随机站立格，只在相邻站立格间走动；下班、实验结束或撤岗时回到住宅门口，恢复日常作息（协议
+`citizen-road-2`
+）。实验是否推进只看岗位与时间，与模拟位置无关。玩家规则与实验台界面见[实验台与实验空间](../knowledge/experiment-table.md#研究所的实验操作岗位)。
+
+研究所界面的「岗位」页（原「协作研究」）先列实验操作岗位：实验、项目、实验台坐标、需要的人数与教育等级、在岗名单、状态章（在岗、下班、待开工、人手不足、已暂停），以及经
+`InstitutePostPauseRequestPacket` 暂停或恢复（协议 `town-ui-4`）；其下是理论推导订单。研究员都在实验岗位上、理论推导人力为 0
+时，研究所不显示停工：页首写明两种岗位各几人，总览的研究人手卡片注明在实验岗位的人数，闲置人力的提示不超过当天的理论推导人力。
+
 ### 24.4 结算顺序
 
 研究所与其他工作建筑一起在 `buildingsWork` 中工作；不可工作时写入 `BUILDING_UNWORKABLE` 日报，没有合格研究员时写入 `NO_ELIGIBLE_WORKERS`。全部建筑工作并完成运力日报后，`TownSettlement.advanceOneDay` 新增一步 `TownResearchSettlement.settle`，位于住宅供餐之前：

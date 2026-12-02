@@ -1,0 +1,8 @@
+{
+  "title": "多人实验结论",
+  "body": "完成了「多人实验」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:crewed_result"
+  }
+}

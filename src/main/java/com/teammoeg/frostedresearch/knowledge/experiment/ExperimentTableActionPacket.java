@@ -29,17 +29,35 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.network.NetworkEvent;
 
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * 实验台界面的操作；服务端按当前队伍状态重新判断。 / Experiment table screen actions, judged again on the server.
+ * 实验台的操作；服务端按当前队伍状态重新判断。界面中的选用、开始和停止要求打开着这张实验台；
+ * 预览（{@link Action#PREVIEW}、{@link Action#END_PREVIEW}）在界面关闭后进行，只要求在实验台附近且属于本队。
+ * <p>
+ * Experiment table actions, judged again on the server. Selecting, starting and stopping need the table's screen
+ * open; previews run after the screen closes and only need the player near a table of their team.
  */
 public record ExperimentTableActionPacket(BlockPos pos, Action action, String run, String requirement) implements CMessage {
-    public enum Action {SELECT, CHECK, START, STOP}
+    /**
+     * Longest requirement id the packets carry, the definition limit.
+     */
+    public static final int MAX_ID = 64;
+    /**
+     * How near a previewing player must stay, in blocks.
+     */
+    public static final double PREVIEW_RANGE = 48;
+
+    /**
+     * {@code WATCH}/{@code UNWATCH} subscribe the open screen to live checks of the viewed experiment;
+     * {@code PREVIEW}/{@code END_PREVIEW} do the same for a site preview in the world.
+     */
+    public enum Action {SELECT, START, STOP, WATCH, UNWATCH, PREVIEW, END_PREVIEW}
 
     public ExperimentTableActionPacket(FriendlyByteBuf buffer) {
-        this(buffer.readBlockPos(), buffer.readEnum(Action.class), buffer.readUtf(64), buffer.readUtf(64));
+        this(buffer.readBlockPos(), buffer.readEnum(Action.class), buffer.readUtf(64), buffer.readUtf(MAX_ID));
     }
 
     @Override
@@ -47,45 +65,60 @@ public record ExperimentTableActionPacket(BlockPos pos, Action action, String ru
         buffer.writeBlockPos(pos);
         buffer.writeEnum(action);
         buffer.writeUtf(run, 64);
-        buffer.writeUtf(requirement, 64);
+        buffer.writeUtf(requirement, MAX_ID);
     }
 
     @Override
     public void handle(Supplier<NetworkEvent.Context> context) {
         context.get().enqueueWork(() -> {
-            ServerPlayer player=context.get().getSender();
-            if(player!=null)apply(player);
+            ServerPlayer player = context.get().getSender();
+            if (player != null) apply(player);
         });
         context.get().setPacketHandled(true);
     }
 
     /** Execute the clicked target, never a different teammate's newly selected experiment. */
     public void apply(ServerPlayer player) {
-        var table=table(player);if(table==null)return;
-        if(action!=Action.SELECT && (!java.util.Objects.equals(table.run(),uuid(run)) || !table.requirement().equals(requirement))) {
-            table.syncData();return;
+        boolean screen = action != Action.PREVIEW && action != Action.END_PREVIEW;
+        var table = table(player, screen);
+        if (table == null) return;
+        UUID id = uuid(run);
+        if ((action == Action.START || action == Action.STOP)
+                && (!Objects.equals(table.run(), id) || !table.requirement().equals(requirement))) {
+            table.syncData();
+            return;
         }
-        switch(action) {
-            case SELECT -> {UUID id=uuid(run);if(id!=null)table.select(player,id,requirement);}
-            case CHECK -> table.check(player);
+        switch (action) {
+            case SELECT -> {
+                if (id != null) table.select(player, id, requirement);
+            }
             case START -> table.start(player);
-            case STOP -> table.stop();
+            case STOP -> table.stop(player);
+            case WATCH -> table.watch(player, id, requirement, false);
+            case PREVIEW -> table.watch(player, id, requirement, true);
+            case UNWATCH, END_PREVIEW -> table.unwatch(player, action == Action.END_PREVIEW);
         }
-        table.setChanged();table.syncData();
+        table.setChanged();
+        table.syncData();
     }
 
-    private ExperimentTableBlockEntity table(ServerPlayer player) {
-        if (!(player.containerMenu instanceof ExperimentTableMenu menu)) return null;
-        ExperimentTableBlockEntity table = menu.getBlock();
+    private ExperimentTableBlockEntity table(ServerPlayer player, boolean screen) {
+        ExperimentTableBlockEntity table;
+        if (screen) {
+            if (!(player.containerMenu instanceof ExperimentTableMenu menu)) return null;
+            table = menu.getBlock();
+        } else
+            table = player.serverLevel().getBlockEntity(pos) instanceof ExperimentTableBlockEntity found ? found : null;
+        double range = screen ? 8 : PREVIEW_RANGE;
         if (table == null || table.isRemoved() || !pos.equals(table.getBlockPos()) || table.getLevel() != player.serverLevel()
-                || player.distanceToSqr(Vec3.atCenterOf(pos)) > 64) return null;
+                || player.distanceToSqr(Vec3.atCenterOf(pos)) > range * range) return null;
         var team = CTeamDataManager.get(player);
         return team != null && team.getId().equals(IOwnerTile.getOwner(table)) ? table : null;
     }
 
-    private static UUID uuid(String value) {
+    static UUID uuid(String value) {
         try {
-            return UUID.fromString(value);
+            return value.isEmpty() ? null : UUID.fromString(value);
         } catch (IllegalArgumentException invalid) {
             return null;
         }

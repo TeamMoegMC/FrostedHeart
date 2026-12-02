@@ -1,0 +1,8 @@
+{
+  "title": "额外空桌结论",
+  "body": "完成了「额外空桌」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:benches_extra_result"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "title": "实验台测试：工具归还",
+  "body": "剪刀和两张纸摆在实验桌上，完成后纸用掉、剪刀留下，书出现在纸空出的那张桌上。",
+  "results": [
+    "experiment_test:returns_result"
+  ],
+  "access": {
+    "conditions": {
+      "idea": {
+        "kind": "idea",
+        "definition": "experiment_test:test_idea"
+      }
+    },
+    "start_all": [
+      "idea"
+    ],
+    "groups": [
+      {
+        "id": "test",
+        "reveal_any": [
+          "idea"
+        ],
+        "conditions": [
+          "idea"
+        ]
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "id": "run",
+      "type": "experiment",
+      "title": "工具归还试验",
+      "duration": 400,
+      "space": {
+        "site": {
+          "size": 5,
+          "height": 5
+        }
+      },
+      "materials": [
+        {
+          "item": "minecraft:shears",
+          "count": 1,
+          "return_on_complete": true
+        },
+        {
+          "item": "minecraft:paper",
+          "count": 2
+        }
+      ],
+      "result": {
+        "item": "minecraft:book",
+        "count": 1
+      }
+    }
+  ]
+}

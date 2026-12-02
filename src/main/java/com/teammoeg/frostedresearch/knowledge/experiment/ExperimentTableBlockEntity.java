@@ -22,77 +22,156 @@ package com.teammoeg.frostedresearch.knowledge.experiment;
 
 import com.teammoeg.chorda.block.entity.CBlockEntity;
 import com.teammoeg.chorda.block.entity.CTickableBlockEntity;
+import com.teammoeg.chorda.client.popup.DisplayPopupPacket;
+import com.teammoeg.chorda.ChordaNetwork;
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.frostedresearch.FRContents;
+import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Line;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Tier;
 import com.teammoeg.frostedresearch.mixinutil.IOwnerTile;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.items.ItemHandlerHelper;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.Containers;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.items.ItemStackHandler;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.*;
+import java.util.function.Supplier;
 
 /**
- * 实验台：为队伍某次研究的一项实验需求投入材料并持续运行。条件不满足时暂停，不清进度、不退材料；
- * 运行不需要玩家在场，只需要区块保持加载。
- * An experiment table runs one experiment requirement of a team's research. A failing condition pauses it without
- * losing progress or returning materials; it needs no player nearby, only a loaded chunk.
+ * 实验台：为队伍某次研究的一项实验需求准备场地并持续运行。材料和产物都在实验空间里的实验桌上，实验台本身不放物品。
+ * <ul>
+ *   <li>选用后处于准备中；场地、研究员与实验桌全部满足时可以开始。开始时锁定用到的实验桌，物品这时不扣。</li>
+ *   <li>运行中任一场地条件或实验桌不满足就暂停，保留进度，恢复后继续；运行不需要玩家在场，只需区块在模拟距离内。</li>
+ *   <li>完成时才用掉要消耗的材料，工具留在桌上，产物放到空出的或空着的实验桌上。停止、改选、研究结束、别处先完成或拆掉实验台，
+ *   都不消耗任何东西，只是进度清零。</li>
+ *   <li>一个实验空间里的实验已经开始时，别的实验台不能开始一项空间与它重叠的实验，不分队伍。</li>
+ *   <li>打开界面或预览场地的玩家会收到场地的实时检查，用于逐项显示与在世界里画出方框和实验桌。</li>
+ * </ul>
+ * An experiment table prepares a site and runs one experiment requirement of a team's research. Materials and products
+ * stand on experiment benches in the space; the table holds no items. A chosen experiment is prepared; it can start
+ * once the site, researchers and benches all hold, which locks the benches it uses without taking anything. While
+ * running, a failing site condition or bench pauses it with progress kept. Only completion uses up the materials it
+ * consumes; tools stay on their benches and products appear on emptied or empty benches. Stopping, switching, the
+ * research ending, another table finishing first or breaking the table use up nothing and only lose the progress.
+ * Once an experiment has started in a space, no other table of any team can start one whose space overlaps it.
+ * Players with the screen open or the site previewed receive live checks for the checklist and the box drawn in the
+ * world.
  */
 public class ExperimentTableBlockEntity extends CBlockEntity implements CTickableBlockEntity, MenuProvider {
-    public static final int MATERIAL_SLOTS = ProjectRequirement.MAX_MATERIALS;
-    /** Ticks between condition checks while running; progress advances by the same step. */
+    /**
+     * Ticks between checks of a chosen experiment; progress advances by the same step.
+     */
     public static final int CHECK_INTERVAL = 20;
-    /** Room scans happen on every fifth check; temperature is read on every check. */
+    /** The whole site is checked every fifth check; weather and researchers on every check. */
     public static final int SCAN_EVERY = 5;
+    /**
+     * Ticks between checks sent to watching players.
+     */
+    public static final int WATCH_INTERVAL = 10;
+    /**
+     * A site preview ends by itself after ten minutes.
+     */
+    public static final int PREVIEW_TICKS = 20 * 60 * 10;
+    /**
+     * A running table syncs every fifth check; status changes sync at once.
+     */
+    public static final int SYNC_EVERY = 5;
+    /**
+     * Teammates within this many blocks hear about pauses on their action bar.
+     */
+    public static final double NOTICE_RANGE = 32;
 
-    public enum Status {IDLE, RUNNING, PAUSED}
-
-    private final ItemStackHandler inventory = new ItemStackHandler(MATERIAL_SLOTS) {
-        @Override
-        protected void onContentsChanged(int slot) {
-            setChanged();
-        }
-    };
-    public static final int OUTPUT_SLOTS = MATERIAL_SLOTS + 1;
-    private final ItemStackHandler outputs = new ItemStackHandler(OUTPUT_SLOTS) {
-        @Override
-        protected void onContentsChanged(int slot) {
-            setChanged();
-        }
-    };
-    // Only the additional items for each reserved output slot, independent of earlier items players may take.
-    private ItemStackHandler pending = new ItemStackHandler(OUTPUT_SLOTS);
-
-    public ItemStackHandler getOutputs() {
-        return outputs;
+    public enum Status {
+        /**
+         * No experiment chosen.
+         */
+        IDLE,
+        /**
+         * An experiment is chosen and its site, researchers and materials are being prepared.
+         */
+        PREPARING,
+        RUNNING,
+        PAUSED
     }
+
+    private record Watch(UUID run, String requirement, boolean preview, long since) {
+    }
+
+    /**
+     * This run's id, new at each start; the benches it locks carry it, so a later run cannot inherit them.
+     */
+    private UUID session;
+    /**
+     * The benches the started run holds: what each supplies, and which product it takes when the run finishes.
+     */
+    private List<ExperimentBenches.Use> holds = new ArrayList<>();
+    /** Items an old save kept in the table's slots, handed back to the next teammate who uses the table. */
+    private List<ItemStack> legacy = new ArrayList<>();
 
     private UUID run;
     private String requirement = "";
     private Status status = Status.IDLE;
+    /** Key of the line holding a run back or keeping it from starting, or {@code standby}; empty when none. */
+    private String reason = "";
     private int progress, duration, checks, completed;
+    /** Game time {@link #progress} was taken at, so clients can advance it between syncs. */
+    private long syncTime;
     private ExperimentReport report = ExperimentReport.EMPTY;
-    private List<ExperimentReport.Line> spaceLines = List.of();
+    private ExperimentReport.Tone tone = ExperimentReport.Tone.GOOD;
     /** Last notable outcome for the screen, such as a finished run; a suffix of gui.frostedresearch.experiment.message. */
     private String message = "";
+
+    private ExperimentSite.Scan site = ExperimentSite.Scan.NONE;
+    /**
+     * Live-check subscriptions, one per player for the screen and one for a preview; both may run at once.
+     */
+    private final Map<UUID, Watch> screens = new HashMap<>(), previews = new HashMap<>();
+    private final Map<UUID, ExperimentSite.Scan> sentScreens = new HashMap<>(), sentPreviews = new HashMap<>();
+    private boolean needsPublish = true;
+    /** A bench in or near the space changed; watchers see it on the next tick instead of the next round. */
+    private boolean benchesMoved;
 
     public ExperimentTableBlockEntity(BlockPos pos, BlockState state) {
         super(FRContents.BlockEntityTypes.EXPERIMENT_TABLE.get(), pos, state);
     }
 
-    public ItemStackHandler getInventory() {
-        return inventory;
+    /**
+     * The benches the started run holds.
+     */
+    public List<ExperimentBenches.Use> held() {
+        return List.copyOf(holds);
+    }
+
+    /**
+     * The started run's id, or null.
+     */
+    public UUID session() {
+        return session;
+    }
+
+    /** Items from an old save still waiting to be handed back. */
+    public List<ItemStack> legacyItems() {
+        return List.copyOf(legacy);
     }
 
     public UUID run() {
@@ -107,6 +186,10 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         return status;
     }
 
+    public String reason() {
+        return reason;
+    }
+
     public int progress() {
         return progress;
     }
@@ -119,208 +202,653 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         return report;
     }
 
+    public ExperimentReport.Tone tone() {
+        return tone;
+    }
+
     public String message() {
         return message;
     }
 
     /**
-     * Experiments this table has finished, for display only.
+     * Experiments this table has finished.
      */
     public int completed() {
         return completed;
     }
 
-    private Optional<KnowledgeService> service() {
+    /**
+     * 本台这次实验是否仍持有这张实验桌；桌子据此判断锁是否有效。
+     * Whether this table's started run, under {@code session}, still holds the bench; a bench drops a lock this denies.
+     */
+    public boolean holds(BlockPos bench, UUID session) {
+        if (!started() || this.session == null || !this.session.equals(session)) return false;
+        for (var use : holds) if (use.pos().equals(bench)) return true;
+        return false;
+    }
+
+    /**
+     * Called when a bench in or near this table's space changes, so whoever watches sees it at once.
+     */
+    public void benchesChanged() {
+        benchesMoved = true;
+    }
+
+    /**
+     * Whether a run has started and holds its benches.
+     */
+    public boolean started() {
+        return status == Status.RUNNING || status == Status.PAUSED;
+    }
+
+    /**
+     * 客户端在两次同步之间推算的进度。 / Progress a client estimates between syncs.
+     */
+    public int progressAt(long gameTime) {
+        if (status != Status.RUNNING) return progress;
+        return (int) Math.min(duration, progress + Math.max(0, gameTime - syncTime));
+    }
+
+    private Optional<TeamDataHolder> team() {
         UUID owner = IOwnerTile.getOwner(this);
-        TeamDataHolder team = owner == null || level == null || CTeamDataManager.INSTANCE == null ? null : CTeamDataManager.INSTANCE.get(owner);
-        return team == null ? Optional.empty() : Optional.of(KnowledgeService.forTeam(team, level.getGameTime()));
+        return owner == null || level == null || CTeamDataManager.INSTANCE == null ? Optional.empty() : Optional.ofNullable(CTeamDataManager.INSTANCE.get(owner));
+    }
+
+    private Optional<KnowledgeService> service() {
+        return team().map(team -> KnowledgeService.forTeam(team, level.getGameTime()));
     }
 
     private Optional<ProjectRequirement> target(KnowledgeService service) {
         return run == null ? Optional.empty() : service.experimentRequirement(run, requirement);
     }
 
+    /** Spreads the tables' checks over the second so they do not all scan on one tick. */
+    private int phase() {
+        return Math.floorMod(worldPosition.hashCode(), CHECK_INTERVAL);
+    }
+
     /**
-     * Points the table at one experiment requirement and checks it. A running experiment is abandoned.
+     * 选用一项实验。正在运行另一项时视为停止：实验桌上的东西都留着，进度清零。
+     * Chooses one experiment requirement. Switching away from a running one stops it: the benches keep everything.
      */
     public boolean select(ServerPlayer player, UUID run, String requirement) {
-        var definition = KnowledgeService.forPlayer(player).experimentRequirement(run, requirement);
+        var service = service().orElse(null);
+        var definition = service == null ? Optional.<ProjectRequirement>empty() : service.experimentRequirement(run, requirement);
         if (definition.isEmpty()) {
             message = "unavailable";
             return false;
         }
-        pending = new ItemStackHandler(OUTPUT_SLOTS);
+        if (Objects.equals(this.run, run) && this.requirement.equals(requirement)) return true;
+        resetRun();
         this.run = run;
         this.requirement = requirement;
-        status = Status.IDLE;
-        progress = 0;
+        status = Status.PREPARING;
+        reason = "";
         duration = definition.get().duration();
         message = "";
+        site = ExperimentSite.Scan.NONE;
+        // Post first, so the institute has staffed it before the first check reads the staffing.
+        publish(definition);
         refresh(definition.get(), true);
+        publish(definition);
         return true;
     }
 
-    public void check(ServerPlayer player) {
-        if(KnowledgeService.forPlayer(player).standby(run)){message="standby";return;}
-        var definition = target(KnowledgeService.forPlayer(player));
-        if (definition.isEmpty()) {
-            clearTarget("unavailable");
-            return;
-        }
-        message = "";
-        refresh(definition.get(), true);
-    }
-
     /**
-     * Starts when every condition and material is present, consuming the materials.
+     * 场地、研究员与实验桌全部满足时开始，并锁定用到的实验桌；物品要到完成时才用掉。
+     * Starts when everything holds, locking the benches the run uses; nothing is used up before it finishes.
      */
     public boolean start(ServerPlayer player) {
-        if(KnowledgeService.forPlayer(player).standby(run)){message="standby";return false;}
-        var definition = target(KnowledgeService.forPlayer(player));
+        var service = service().orElse(null);
+        if (service == null) return false;
+        if (service.standby(run)) {
+            message = "standby";
+            return false;
+        }
+        var definition = target(service);
         if (definition.isEmpty()) {
             clearTarget("unavailable");
             return false;
         }
-        if (status != Status.IDLE) return false;
-        var allocation = refresh(definition.get(), true);
-        if (!report.ok()) {
+        if (status != Status.PREPARING) return false;
+        var plan = refresh(definition.get(), true);
+        if (!report.ok() || !plan.ready()) {
             message = "not_ready";
             return false;
         }
-        var reserved = reserveOutputs(definition.get(), allocation);
-        if (reserved == null) {
-            message = "output_full";
-            return false;
-        }
-        pending = reserved;
-        allocation.consume(inventory);
+        session = UUID.randomUUID();
+        holds = new ArrayList<>(plan.held());
+        lockHolds();
         status = Status.RUNNING;
         progress = 0;
-        duration = definition.get().duration();
         checks = 0;
+        reason = "";
+        syncTime = level.getGameTime();
         message = "started";
         refresh(definition.get(), false);
+        publish(definition);
+        sound(FRContents.Sounds.EXPERIMENT_START);
+        particles(ParticleTypes.CLOUD, 6);
         return true;
     }
 
     /**
-     * Stops a running experiment. Its materials are already spent and are not returned.
+     * 玩家停止运行：实验桌解锁，桌上的东西都留着，进度清零，保留选用。
+     * The player stops the run: its benches are unlocked with everything still on them, the progress is lost and the
+     * experiment stays chosen.
      */
-    public void stop() {
-        if (status == Status.IDLE) return;
-        status = Status.IDLE;
-        progress = 0;
-        pending = new ItemStackHandler(OUTPUT_SLOTS);
+    public void stop(ServerPlayer player) {
+        if (!started()) return;
+        resetRun();
+        status = Status.PREPARING;
         message = "stopped";
-    }
-
-    private void clearTarget(String reason) {
-        pending = new ItemStackHandler(OUTPUT_SLOTS);
-        run = null;
-        requirement = "";
-        status = Status.IDLE;
-        progress = 0;
-        duration = 0;
-        report = ExperimentReport.EMPTY;
-        spaceLines = List.of();
-        message = reason;
+        service().flatMap(this::target).ifPresentOrElse(definition -> {
+            refresh(definition, true);
+            publish(Optional.of(definition));
+        }, () -> clearTarget("unavailable"));
     }
 
     /**
-     * Rebuilds the report. Before a run starts it lists the materials the slots can supply; while running the
-     * materials are already in the experiment. The room is scanned only when {@code scan} asks for it.
+     * 订阅一项实验的实时检查：界面打开时（{@code preview} 为假）或在世界里预览场地时。实验台没有选用时，预览顺带选用它。
+     * Subscribes a player to live checks of one experiment, for the open screen or a site preview; previewing on a
+     * table with nothing chosen also chooses it.
      */
-    private ExperimentConditions.Materials refresh(ProjectRequirement definition, boolean scan) {
-        if (scan || spaceLines.isEmpty() && definition.space().enclosed())
-            spaceLines = ExperimentConditions.space(level, worldPosition, definition.space());
-        List<ExperimentReport.Line> lines = new ArrayList<>(spaceLines);
-        ExperimentConditions.temperature(level, worldPosition, definition.space()).ifPresent(lines::add);
-        ExperimentConditions.Materials allocation = null;
-        if (status == Status.IDLE) {
-            allocation = ExperimentConditions.allocate(inventory, definition.materials());
-            lines.addAll(allocation.checks());
-            definition.result().ifPresent(result -> lines.add(new ExperimentReport.Line("result",
-                    List.of(ExperimentReport.Arg.key(result.stack().getDescriptionId()), ExperimentReport.Arg.text(result.count())), true)));
-        }
-        report = new ExperimentReport(lines);
-        return allocation;
+    public void watch(ServerPlayer player, UUID run, String requirement, boolean preview) {
+        if (run == null || !(level instanceof ServerLevel server)) return;
+        if (preview && this.run == null) select(player, run, requirement);
+        Watch watch = new Watch(run, requirement, preview, server.getGameTime());
+        (preview ? previews : screens).put(player.getUUID(), watch);
+        (preview ? sentPreviews : sentScreens).remove(player.getUUID());
+        refreshWatched();
+        serve(server, Map.of(player.getUUID(), watch), preview);
     }
 
-    private ItemStackHandler reserveOutputs(ProjectRequirement definition, ExperimentConditions.Materials allocation) {
-        ItemStackHandler simulated = new ItemStackHandler(OUTPUT_SLOTS);
-        for (int slot = 0; slot < OUTPUT_SLOTS; slot++)
-            simulated.setStackInSlot(slot, outputs.getStackInSlot(slot).copy());
-        List<ItemStack> products = new ArrayList<>(allocation.returns());
-        definition.result().ifPresent(result -> products.add(result.stack()));
-        for (ItemStack product : products)
-            if (!ItemHandlerHelper.insertItemStacked(simulated, product, false).isEmpty()) return null;
+    /**
+     * 有人在看本台选用的实验时，按观看节奏检查整个场地，方块上方的状态、界面和预览因此一致。
+     * While someone watches this table's own experiment, the whole site is checked at the watching pace, so the label
+     * above the table, the screen and the preview agree.
+     */
+    private void refreshWatched() {
+        if (run == null || !watched(run, requirement)) return;
+        var definition = service().flatMap(this::target).orElse(null);
+        if (definition == null) return;
+        ExperimentReport before = report;
+        String reasonBefore = reason;
+        refresh(definition, true);
+        if (status == Status.PREPARING && !reason.equals(reasonBefore)) publish(Optional.of(definition));
+        if (!report.equals(before)) syncData();
+    }
 
-        ItemStackHandler reserved = new ItemStackHandler(OUTPUT_SLOTS);
-        for (int slot = 0; slot < OUTPUT_SLOTS; slot++) {
-            ItemStack after = simulated.getStackInSlot(slot);
-            int added = after.getCount() - outputs.getStackInSlot(slot).getCount();
-            if (added > 0) reserved.setStackInSlot(slot, after.copyWithCount(added));
+    private boolean watched(UUID run, String requirement) {
+        for (Watch watch : screens.values())
+            if (watch.run().equals(run) && watch.requirement().equals(requirement)) return true;
+        for (Watch watch : previews.values())
+            if (watch.run().equals(run) && watch.requirement().equals(requirement)) return true;
+        return false;
+    }
+
+    /**
+     * 退订：界面关闭时只撤界面订阅，结束预览时只撤预览，二者互不影响。 / Unsubscribes the screen or the preview.
+     */
+    public void unwatch(ServerPlayer player, boolean preview) {
+        (preview ? previews : screens).remove(player.getUUID());
+        (preview ? sentPreviews : sentScreens).remove(player.getUUID());
+    }
+
+    /**
+     * Clears a run's progress and frees its benches with everything still on them.
+     */
+    private void resetRun() {
+        release();
+        progress = 0;
+        checks = 0;
+    }
+
+    /**
+     * Unlocks the benches the run holds; a bench in an unloaded chunk drops its lock once it finds the run gone.
+     */
+    private void release() {
+        if (session != null && level != null)
+            for (var use : holds)
+                if (level.isLoaded(use.pos()) && level.getBlockEntity(use.pos()) instanceof ExperimentBenchBlockEntity bench)
+                    bench.unlock(worldPosition, session);
+        holds = new ArrayList<>();
+        session = null;
+    }
+
+    private void lockHolds() {
+        for (var use : holds)
+            if (level.getBlockEntity(use.pos()) instanceof ExperimentBenchBlockEntity bench) {
+                bench.lock(worldPosition, session, use.role() == ExperimentBenches.Role.MATERIAL
+                        ? ExperimentBenchBlockEntity.Kind.SUPPLY : ExperimentBenchBlockEntity.Kind.PRODUCT);
+                benchParticles(use.pos(), ParticleTypes.CLOUD, 2);
+            }
+    }
+
+    /**
+     * Locks the held benches again without a show, for a run loaded from a save or benches that lost their lock.
+     */
+    private void relock() {
+        for (var use : holds)
+            if (level.getBlockEntity(use.pos()) instanceof ExperimentBenchBlockEntity bench)
+                bench.lock(worldPosition, session, use.role() == ExperimentBenches.Role.MATERIAL
+                        ? ExperimentBenchBlockEntity.Kind.SUPPLY : ExperimentBenchBlockEntity.Kind.PRODUCT);
+    }
+
+    /**
+     * Moves the run to other benches of the box, keeping its id.
+     */
+    private void moveHolds(List<ExperimentBenches.Use> next) {
+        Set<BlockPos> keep = new HashSet<>();
+        for (var use : next) keep.add(use.pos());
+        for (var use : holds)
+            if (!keep.contains(use.pos()) && level.isLoaded(use.pos()) && level.getBlockEntity(use.pos()) instanceof ExperimentBenchBlockEntity bench)
+                bench.unlock(worldPosition, session);
+        holds = new ArrayList<>(next);
+        lockHolds();
+        setChanged();
+    }
+
+    /** The table loses its experiment; a started run frees its benches with everything still on them. */
+    private void clearTarget(String reason) {
+        resetRun();
+        run = null;
+        requirement = "";
+        status = Status.IDLE;
+        this.reason = "";
+        duration = 0;
+        report = ExperimentReport.EMPTY;
+        tone = ExperimentReport.Tone.GOOD;
+        site = ExperimentSite.Scan.NONE;
+        message = reason;
+        publish(Optional.empty());
+    }
+
+    /**
+     * 重建检查结果：场地、研究员、实验桌，以及实验空间是否被别处进行中的实验占用。运行中核对持有的实验桌，缺了能换就换。
+     * {@code full} 为真时检查整个场地，否则只重读天气与研究员；实验桌每次都看。
+     * <p>
+     * Rebuilds the report: the site, the researchers, the benches, and whether a running experiment elsewhere holds the
+     * space. A running table checks the benches it holds and moves to others when that works out. A full check reads
+     * the whole site, otherwise only weather and researchers are read again; the benches are looked at every time.
+     */
+    private ExperimentBenches.Plan refresh(ProjectRequirement definition, boolean full) {
+        Optional<Line> crew = staffing(definition, true);
+        ExperimentSite.Scan scanned = full || site == ExperimentSite.Scan.NONE
+                ? ExperimentSite.scan(level, worldPosition, definition.space(), crew)
+                : ExperimentSite.refreshWeather(level, worldPosition, definition.space(), site, crew);
+        List<ExperimentBenches.Found> found = scanned.box().map(box -> ExperimentBenches.find(level, box)).orElse(List.of());
+        ExperimentBenches.Plan plan;
+        if (started()) {
+            var held = ExperimentBenches.hold(definition, holds, found);
+            if (held.holds() != holds) moveHolds(held.holds());
+            else if (held.plan().ready()) relock();
+            plan = held.plan();
+        } else plan = ExperimentBenches.plan(definition, found);
+        site = occupancy(scanned, started()).withBenches(plan.lines(), plan.marks(definition));
+        report = new ExperimentReport(site.lines());
+        tone = site.tone();
+        if (status == Status.PREPARING) reason = firstFailing(site.lines());
+        return plan;
+    }
+
+    /**
+     * 一项实验的空间是否被别处已开始的实验占用。本台已开始的实验占着它自己的空间，不再查。
+     * Whether started experiments elsewhere, of any team, hold the space; a started run of this table keeps its own.
+     */
+    private ExperimentSite.Scan occupancy(ExperimentSite.Scan scanned, boolean running) {
+        if (running || scanned.box().isEmpty() || level == null)
+            return scanned.withOccupied(List.of(), Optional.empty());
+        var others = ExperimentTableIndex.occupying(level.dimension(), scanned.box().get(), worldPosition);
+        if (others.isEmpty()) return scanned.withOccupied(List.of(), Optional.empty());
+        BlockPos at = others.get(0).pos();
+        return scanned.withOccupied(others.stream().map(entry -> entry.box().orElseThrow()).toList(), Optional.of(new Line("site.occupied",
+                List.of(Arg.text(at.getX() + ", " + at.getY() + ", " + at.getZ())), false, Tier.BASE)));
+    }
+
+    /**
+     * A look at an experiment this table has not chosen: its site, its benches and whether the space is taken.
+     */
+    private ExperimentSite.Scan look(ProjectRequirement definition, Optional<Line> crew) {
+        ExperimentSite.Scan scanned = ExperimentSite.scan(level, worldPosition, definition.space(), crew);
+        var plan = scanned.box().map(box -> ExperimentBenches.plan(definition, ExperimentBenches.find(level, box))).orElse(ExperimentBenches.Plan.NONE);
+        return occupancy(scanned, false).withBenches(plan.lines(), plan.marks(definition));
+    }
+
+    /**
+     * 研究员一项。{@code bound} 为假表示玩家只是在看一项还没选用的实验：岗位尚未挂出，这一行只作说明、不算未满足。
+     * The researcher line. For an experiment the table has not chosen, no post is up yet, so the line only explains.
+     */
+    private Optional<Line> staffing(ProjectRequirement definition, boolean bound) {
+        return definition.space().researchers().map(need -> {
+            if (!bound)
+                return new Line("researchers.pending", List.of(Arg.text(need.count()), Arg.text(need.education())), true, Tier.CREW);
+            var team = team().orElse(null);
+            return (team == null || !(level instanceof ServerLevel server) ? ExperimentStaffing.Status.noInstitute(need)
+                    : ExperimentStaffing.status(team, server, worldPosition, need)).line();
+        });
+    }
+
+    private static String firstFailing(List<Line> lines) {
+        for (Tier tier : List.of(Tier.BASE, Tier.SPECIAL, Tier.CREW, Tier.BENCH))
+            for (Line line : lines)
+                if (!line.ok() && line.tier() == tier) return line.key();
+        return "";
+    }
+
+    /**
+     * 把实验台的现状登记到队伍索引；研究所据此安排岗位。 / Records the table in the team index the institute staffs from.
+     */
+    private void publish(Optional<ProjectRequirement> definition) {
+        UUID team = IOwnerTile.getOwner(this);
+        if (team == null || level == null || level.isClientSide) return;
+        var key = new ExperimentTableIndex.Key(level.dimension(), worldPosition);
+        var before = ExperimentTableIndex.table(team, key);
+        if (run == null || definition.isEmpty()) {
+            ExperimentTableIndex.remove(team, key);
+        } else {
+            var space = definition.get().space();
+            ExperimentTableIndex.update(team, new ExperimentTableIndex.Entry(level.dimension(), worldPosition, run, requirement, status,
+                    progress, duration, reason, space.site().map(value -> ExperimentSite.Box.of(worldPosition, value)), space.researchers(),
+                    level.getGameTime()));
         }
-        return reserved;
+        // The journal and other tables' screens show where each experiment runs; tell the team when that changed.
+        var after = ExperimentTableIndex.table(team, key);
+        if (before.map(entry -> entry.status() + entry.reason() + entry.run() + entry.requirement()).orElse("")
+                .equals(after.map(entry -> entry.status() + entry.reason() + entry.run() + entry.requirement()).orElse("")))
+            return;
+        team().ifPresent(com.teammoeg.frostedresearch.api.TeamResearchService::sync);
     }
 
     @Override
     public void tick() {
-        if (level == null || level.isClientSide || run == null || level.getGameTime() % CHECK_INTERVAL != 0) return;
-        var service = service();
+        if (!(level instanceof ServerLevel server)) return;
+        long time = server.getGameTime() + phase();
+        if ((time % WATCH_INTERVAL == 0 || benchesMoved) && (!screens.isEmpty() || !previews.isEmpty())) {
+            benchesMoved = false;
+            refreshWatched();
+            if (!screens.isEmpty()) serve(server, Map.copyOf(screens), false);
+            if (!previews.isEmpty()) serve(server, Map.copyOf(previews), true);
+        }
+        if (run == null || time % CHECK_INTERVAL != 0) return;
+        var service = service().orElse(null);
         // Without the owner team's data there is nothing to judge against; keep the run and look again next check.
-        if (service.isEmpty()) return;
-        if(service.get().standby(run)) {
-            if(status!=Status.IDLE && (status!=Status.PAUSED || !message.equals("standby"))) {
-                status=Status.PAUSED;message="standby";setChanged();syncData();
+        if (service == null) return;
+        if (service.standby(run)) {
+            if (started() && !(status == Status.PAUSED && reason.equals("standby"))) {
+                Status was = status;
+                status = Status.PAUSED;
+                reason = "standby";
+                publish(target(service));
+                announce(was, Component.translatable("gui.frostedresearch.experiment.message.standby"));
+                syncData();
             }
             return;
         }
-        if(message.equals("standby"))message="";
-        var definition = target(service.get());
+        if (message.equals("standby")) message = "";
+        var definition = target(service);
         if (definition.isEmpty()) {
+            boolean wasStarted = started();
             clearTarget("unavailable");
-            setChanged();
+            if (wasStarted)
+                notifyTeam(Component.translatable("message.frostedresearch.experiment.cancelled", position()), false);
             syncData();
             return;
         }
-        if (status == Status.IDLE) {
-            // Materials and temperature follow the slots and the weather; the room is rescanned only on request.
-            // Reading the slots here also covers changes the item handler is not told about, such as merged stacks.
+        if (needsPublish) {
+            needsPublish = false;
+            publish(definition);
+        }
+        if (status == Status.PREPARING) {
             ExperimentReport before = report;
-            refresh(definition.get(), false);
+            String reasonBefore = reason;
+            refresh(definition.get(), ++checks % SCAN_EVERY == 0);
+            if (!reason.equals(reasonBefore)) publish(definition);
             if (!report.equals(before)) syncData();
             return;
         }
+        Status was = status;
+        String reasonBefore = reason;
         refresh(definition.get(), ++checks % SCAN_EVERY == 0);
-        // A failing condition only pauses; progress and spent materials stay with the experiment.
-        status = report.ok() ? Status.RUNNING : Status.PAUSED;
+        // A failing condition or bench only pauses; the progress and the benches stay with the experiment.
+        Optional<Line> holding = report.lines().stream().filter(line -> line.pauses() && !line.ok()).findFirst();
+        status = holding.isEmpty() ? Status.RUNNING : Status.PAUSED;
+        reason = holding.map(Line::key).orElse("");
         if (status == Status.RUNNING) progress += CHECK_INTERVAL;
+        syncTime = server.getGameTime();
         if (progress >= duration) {
-            boolean counted = service.get().recordExperiment(run, requirement).succeeded();
-            if (counted) {
-                for (int slot = 0; slot < OUTPUT_SLOTS; slot++)
-                    outputs.insertItem(slot, pending.getStackInSlot(slot), false);
-                completed++;
-            }
-            pending = new ItemStackHandler(OUTPUT_SLOTS);
-            status = Status.IDLE;
-            progress = 0;
-            message = counted ? "completed" : "unavailable";
-            // The next experiment for the same requirement starts from a fresh check; a satisfied one clears the target.
-            if (service.get().experimentRequirement(run, requirement).isEmpty()) clearTarget(message);
-            else refresh(definition.get(), true);
+            complete(service, definition.get());
+            syncData();
+            return;
         }
+        if (status != was || !reason.equals(reasonBefore)) {
+            publish(definition);
+            announce(was, holding.map(Line::component).orElse(Component.empty()));
+            syncData();
+        } else if (checks % SYNC_EVERY == 0) syncData();
+        else setChanged();
+        if (status == Status.RUNNING && server.random.nextInt(3) == 0) particles(ParticleTypes.CLOUD, 1);
+    }
+
+    private void complete(KnowledgeService service, ProjectRequirement definition) {
+        boolean counted = service.recordExperiment(run, requirement).succeeded();
+        if (counted) {
+            boolean dropped = settle();
+            completed++;
+            sound(FRContents.Sounds.EXPERIMENT_COMPLETE);
+            particles(ParticleTypes.HAPPY_VILLAGER, 12);
+            notifyTeam(Component.translatable("message.frostedresearch.experiment.completed",
+                    Component.translatable(definition.title()), position()), true);
+            if (dropped) notifyNearby(Component.translatable("message.frostedresearch.experiment.products_dropped"));
+        }
+        resetRun();
+        status = Status.PREPARING;
+        reason = "";
+        message = counted ? "completed" : "unavailable";
+        // The next experiment for the same requirement starts from a fresh check; a satisfied one clears the target.
+        var next = service.experimentRequirement(run, requirement);
+        if (next.isEmpty()) clearTarget(message);
+        else {
+            refresh(next.get(), true);
+            publish(next);
+        }
+    }
+
+    /**
+     * 完成时：用掉该用掉的材料，工具连耐久和名字原样留在桌上，产物放到留给它的桌上；万一放不下就找方框里别的空桌，
+     * 再没有就掉在实验台边。返回是否有产物掉在了地上。
+     * <p>
+     * Settles a finished run: the used-up materials go, tools stay on their benches as they are, and each product goes
+     * onto its bench. A product that cannot go there takes another empty bench of the box, or drops beside the table.
+     * Returns whether any product dropped.
+     */
+    private boolean settle() {
+        for (var use : holds)
+            if (use.role() == ExperimentBenches.Role.MATERIAL && use.consumes() && level.getBlockEntity(use.pos()) instanceof ExperimentBenchBlockEntity bench) {
+                bench.take(use.supply());
+                benchParticles(use.pos(), ParticleTypes.SMOKE, 6);
+            }
+        List<ItemStack> spill = new ArrayList<>();
+        for (var use : holds) {
+            if (use.output().isEmpty()) continue;
+            if (level.getBlockEntity(use.pos()) instanceof ExperimentBenchBlockEntity bench && bench.receive(use.output()))
+                produced(use.pos());
+            else spill.add(use.output().copy());
+        }
+        if (spill.isEmpty()) return false;
+        if (site.box().isPresent())
+            for (var bench : ExperimentBenches.find(level, site.box().get())) {
+                if (spill.isEmpty()) break;
+                if (bench.problem() == ExperimentBenches.Problem.NONE && bench.stack().isEmpty()
+                        && level.getBlockEntity(bench.pos()) instanceof ExperimentBenchBlockEntity target && target.receive(spill.get(0))) {
+                    spill.remove(0);
+                    produced(bench.pos());
+                }
+            }
+        for (ItemStack stack : spill)
+            Containers.dropItemStack(level, worldPosition.getX() + 0.5, worldPosition.getY() + 1.1, worldPosition.getZ() + 0.5, stack);
+        return !spill.isEmpty();
+    }
+
+    private void produced(BlockPos bench) {
+        benchParticles(bench, ParticleTypes.HAPPY_VILLAGER, 8);
+        level.playSound(null, bench, FRContents.Sounds.EXPERIMENT_BENCH_PRODUCT.get(), SoundSource.BLOCKS, 0.8F, 1.0F);
+    }
+
+    private void benchParticles(BlockPos bench, ParticleOptions particle, int count) {
+        if (level instanceof ServerLevel server)
+            server.sendParticles(particle, bench.getX() + 0.5, bench.getY() + 1.15, bench.getZ() + 0.5, count, 0.2, 0.05, 0.2, 0.01);
+    }
+
+    /**
+     * Sounds and tells nearby teammates when a run pauses or resumes.
+     */
+    private void announce(Status was, Component why) {
+        if (was == status) return;
+        if (status == Status.PAUSED) {
+            sound(FRContents.Sounds.EXPERIMENT_PAUSE);
+            particles(ParticleTypes.SMOKE, 4);
+            notifyNearby(Component.translatable("message.frostedresearch.experiment.paused", why));
+        } else if (status == Status.RUNNING && was == Status.PAUSED) {
+            sound(FRContents.Sounds.EXPERIMENT_RESUME);
+            notifyNearby(Component.translatable("message.frostedresearch.experiment.resumed"));
+        }
+    }
+
+    private Component position() {
+        return Component.literal(worldPosition.getX() + ", " + worldPosition.getY() + ", " + worldPosition.getZ());
+    }
+
+    private void notifyNearby(Component message) {
+        team().ifPresent(team -> {
+            for (ServerPlayer player : team.getOnlineMembers())
+                if (player.level() == level && player.distanceToSqr(Vec3.atCenterOf(worldPosition)) <= NOTICE_RANGE * NOTICE_RANGE)
+                    player.displayClientMessage(message, true);
+        });
+    }
+
+    /**
+     * Pops the message up for every online teammate, and with {@code chat} also leaves it in their chat.
+     */
+    private void notifyTeam(Component message, boolean chat) {
+        team().ifPresent(team -> {
+            for (ServerPlayer player : team.getOnlineMembers()) {
+                ChordaNetwork.INSTANCE.sendPlayer(player, new DisplayPopupPacket(message, 4000));
+                if (chat) player.sendSystemMessage(message);
+            }
+        });
+    }
+
+    private void sound(Supplier<SoundEvent> sound) {
+        if (level != null) level.playSound(null, worldPosition, sound.get(), SoundSource.BLOCKS, 0.8F, 1.0F);
+    }
+
+    private void particles(ParticleOptions particle, int count) {
+        if (level instanceof ServerLevel server)
+            server.sendParticles(particle, worldPosition.getX() + 0.5, worldPosition.getY() + 1.05, worldPosition.getZ() + 0.5,
+                    count, 0.25, 0.05, 0.25, 0.01);
+    }
+
+    /**
+     * 给订阅的玩家发送场地检查；离线、离开、换维度、界面已关或预览超时的订阅随之撤销，预览结束会告知客户端。
+     * Sends site checks to subscribed players, dropping a subscription whose player left, closed the screen or let
+     * the preview run out; an ended preview is told to the client.
+     */
+    private void serve(ServerLevel server, Map<UUID, Watch> targets, boolean previewing) {
+        var service = service().orElse(null);
+        Map<UUID, Watch> watchers = previewing ? previews : screens;
+        Map<UUID, ExperimentSite.Scan> sent = previewing ? sentPreviews : sentScreens;
+        Map<String, ExperimentSite.Scan> scans = new HashMap<>();
+        for (var entry : targets.entrySet()) {
+            ServerPlayer player = server.getServer().getPlayerList().getPlayer(entry.getKey());
+            Watch watch = entry.getValue();
+            double range = watch.preview() ? ExperimentTableActionPacket.PREVIEW_RANGE : 10;
+            boolean gone = player == null || player.level() != server
+                    || player.distanceToSqr(Vec3.atCenterOf(worldPosition)) > range * range
+                    || (watch.preview() ? server.getGameTime() - watch.since() > PREVIEW_TICKS
+                    : !(player.containerMenu instanceof ExperimentTableMenu menu && menu.getBlock() == this));
+            var definition = gone || service == null ? Optional.<ProjectRequirement>empty() : service.experimentRequirement(watch.run(), watch.requirement());
+            if (definition.isEmpty()) {
+                watchers.remove(entry.getKey());
+                sent.remove(entry.getKey());
+                if (player != null && watch.preview())
+                    FRNetwork.INSTANCE.sendPlayer(player, new ExperimentSitePacket(worldPosition, "", "", ExperimentSite.Scan.NONE));
+                continue;
+            }
+            boolean bound = Objects.equals(run, watch.run()) && requirement.equals(watch.requirement());
+            String key = watch.run() + "/" + watch.requirement();
+            // The table's own experiment was just checked in full by refreshWatched; others are scanned for the watcher.
+            ExperimentSite.Scan scan = scans.computeIfAbsent(key, ignored -> bound && site != ExperimentSite.Scan.NONE
+                    ? site : look(definition.get(), staffing(definition.get(), bound)));
+            if (scan.equals(sent.get(entry.getKey()))) continue;
+            sent.put(entry.getKey(), scan);
+            FRNetwork.INSTANCE.sendPlayer(player, new ExperimentSitePacket(worldPosition, watch.run().toString(), watch.requirement(), scan));
+        }
+    }
+
+    /**
+     * The table is broken: its benches are unlocked with everything still on them, and items from an old save drop.
+     */
+    public void broken() {
+        if (level == null) return;
+        release();
+        for (ItemStack stack : legacy)
+            Containers.dropItemStack(level, worldPosition.getX(), worldPosition.getY(), worldPosition.getZ(), stack);
+        legacy = new ArrayList<>();
+    }
+
+    /**
+     * 旧存档里实验台格子中的物品，交给下一个使用它的本队玩家，只交一次；背包满了就掉在脚边。
+     * Hands the items an old save kept in the table's slots to a teammate using it, once; what does not fit drops at
+     * their feet.
+     */
+    public void handBack(ServerPlayer player) {
+        if (legacy.isEmpty()) return;
+        for (ItemStack stack : legacy) player.getInventory().placeItemBackInInventory(stack.copy());
+        legacy = new ArrayList<>();
         setChanged();
-        syncData();
+        player.displayClientMessage(Component.translatable("message.frostedresearch.experiment.legacy_returned"), false);
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        needsPublish = true;
+    }
+
+    @Override
+    public void onRemoved() {
+        forget();
+    }
+
+    @Override
+    public void onUnloaded() {
+        forget();
+    }
+
+    private void forget() {
+        UUID team = IOwnerTile.getOwner(this);
+        if (team != null && level != null && !level.isClientSide)
+            ExperimentTableIndex.remove(team, new ExperimentTableIndex.Key(level.dimension(), worldPosition));
+        screens.clear();
+        previews.clear();
+        sentScreens.clear();
+        sentPreviews.clear();
     }
 
     @Override
     public void readCustomNBT(CompoundTag nbt, boolean descPacket) {
-        if (!descPacket && nbt.contains("inventory")) inventory.deserializeNBT(nbt.getCompound("inventory"));
+        boolean slotted = false;
         if (!descPacket) {
-            outputs.deserializeNBT(nbt.getCompound("outputs"));
-            pending.deserializeNBT(nbt.getCompound("pending"));
+            session = nbt.hasUUID("session") ? nbt.getUUID("session") : null;
+            holds = new ArrayList<>(ExperimentBenches.Use.read(nbt.getList("holds", Tag.TAG_COMPOUND)));
+            legacy = new ArrayList<>(items(nbt.getList("legacy_items", Tag.TAG_COMPOUND)));
+            // Tables saved before the benches kept materials and products in slots; those items wait to be handed back.
+            slotted = nbt.contains("inventory") || nbt.contains("outputs") || nbt.contains("spent");
+            if (slotted) {
+                legacy.addAll(slots(nbt.getCompound("inventory")));
+                legacy.addAll(slots(nbt.getCompound("outputs")));
+            }
         }
         run = nbt.hasUUID("run") ? nbt.getUUID("run") : null;
         requirement = nbt.getString("requirement");
@@ -329,29 +857,73 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         } catch (IllegalArgumentException unknown) {
             status = Status.IDLE;
         }
+        // Tables saved before the rework were idle while holding a chosen experiment.
+        if (status == Status.IDLE && run != null) status = Status.PREPARING;
+        if (status != Status.IDLE && run == null) status = Status.IDLE;
+        reason = nbt.getString("reason");
         progress = nbt.getInt("progress");
+        // An old run had taken its materials at the start; it starts over from the benches, and they come back.
+        if (!descPacket && (status == Status.RUNNING || status == Status.PAUSED) && (slotted || session == null)) {
+            if (slotted) legacy.addAll(items(nbt.getList("spent", Tag.TAG_COMPOUND)));
+            status = Status.PREPARING;
+            reason = "";
+            progress = 0;
+            session = null;
+            holds = new ArrayList<>();
+        }
         duration = nbt.getInt("duration");
         completed = nbt.getInt("completed");
+        syncTime = nbt.getLong("sync_time");
         message = nbt.getString("message");
         report = ExperimentReport.read(nbt.getCompound("report"));
-        spaceLines = List.of();
+        try {
+            tone = ExperimentReport.Tone.valueOf(nbt.getString("tone"));
+        } catch (IllegalArgumentException unknown) {
+            tone = report.tone();
+        }
+        if (!descPacket) site = ExperimentSite.Scan.NONE;
     }
 
     @Override
     public void writeCustomNBT(CompoundTag nbt, boolean descPacket) {
         if (!descPacket) {
-            nbt.put("inventory", inventory.serializeNBT());
-            nbt.put("outputs", outputs.serializeNBT());
-            nbt.put("pending", pending.serializeNBT());
+            if (session != null) nbt.putUUID("session", session);
+            if (!holds.isEmpty()) nbt.put("holds", ExperimentBenches.Use.write(holds));
+            if (!legacy.isEmpty()) nbt.put("legacy_items", items(legacy));
         }
         if (run != null) nbt.putUUID("run", run);
         nbt.putString("requirement", requirement);
         nbt.putString("status", status.name());
+        nbt.putString("reason", reason);
         nbt.putInt("progress", progress);
         nbt.putInt("duration", duration);
         nbt.putInt("completed", completed);
+        nbt.putLong("sync_time", syncTime);
         nbt.putString("message", message);
         nbt.put("report", report.write());
+        nbt.putString("tone", tone.name());
+    }
+
+    private static ListTag items(List<ItemStack> stacks) {
+        ListTag list = new ListTag();
+        for (ItemStack stack : stacks) list.add(stack.save(new CompoundTag()));
+        return list;
+    }
+
+    /**
+     * The stacks of a saved item handler, the slot layout an old table saved.
+     */
+    private static List<ItemStack> slots(CompoundTag handler) {
+        return items(handler.getList("Items", Tag.TAG_COMPOUND));
+    }
+
+    private static List<ItemStack> items(ListTag list) {
+        List<ItemStack> stacks = new ArrayList<>();
+        for (Tag tag : list) {
+            ItemStack stack = ItemStack.of((CompoundTag) tag);
+            if (!stack.isEmpty()) stacks.add(stack);
+        }
+        return stacks;
     }
 
     @Override

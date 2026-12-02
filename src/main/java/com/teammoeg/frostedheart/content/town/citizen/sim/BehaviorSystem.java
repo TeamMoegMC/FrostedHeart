@@ -46,7 +46,7 @@ public final class BehaviorSystem {
 	/** 闲逛半径（方块） / Wander radius in blocks */
 	private static final int WANDER_RADIUS = 12;
 	/** 工作时间窗起点（世界日时刻，24000 制，约 07:20） / Work window start (world day time, 07:20) */
-	private static final long WORK_START = 2000;
+    public static final long WORK_START = 2000;
 	/** 工作时间窗终点（约 18:20；夜晚 12542 前到家） / Work window end (18:20; home before night 12542) */
 	private static final long WORK_END = 12500;
 	/** 睡眠开始时刻 / Sleep-period start. */
@@ -114,6 +114,10 @@ public final class BehaviorSystem {
 
 	void tickOne(CitizenContainer container, CitizenSim sim, ServerLevel level, int i,
 			boolean night, boolean workTime, long dayTime, long gameTime) {
+        if (sim.state[i] == CitizenState.SITE) {
+            tickSite(container, sim, i, gameTime);
+            return;
+        }
         var roads = container.roadNavigation();
         boolean arrived = roads == null ? isArrived(sim, i) : roads.arrived(sim, i);
 		switch (sim.state[i]) {
@@ -180,6 +184,37 @@ public final class BehaviorSystem {
 		}
 	}
 
+    /**
+     * 实验岗位：在场地站立格之间随机走到相邻格，平均每四秒挪一步；岗位撤下时离开场地。进出由岗位安排，不看作息。
+     * <p>
+     * An experiment post: now and then step to a neighbouring standing cell, about every four seconds; leave when the
+     * post is gone. The post, not the routine, decides when the citizen is here.
+     */
+    private void tickSite(CitizenContainer container, CitizenSim sim, int i, long gameTime) {
+        long[] cells = container.siteCells(i);
+        if (cells == null || cells.length == 0) {
+            container.leaveSite(i);
+            return;
+        }
+        if (!isArrived(sim, i) || (CitizenState.nextRand(sim.id[i], gameTime) & 0xFF) >= SITE_STEP_CHANCE)
+            return;
+        int x = sim.px[i] >> 10, z = sim.pz[i] >> 10;
+        long[] near = new long[4];
+        int count = 0;
+        for (long cell : cells) {
+            int dx = BlockPos.getX(cell) - x, dz = BlockPos.getZ(cell) - z;
+            if (Math.abs(dx) + Math.abs(dz) == 1) near[count++] = cell;
+        }
+        if (count == 0) return;
+        long next = near[Math.floorMod(CitizenState.nextRand(sim.id[i], gameTime + 3), count)];
+        startMove(sim, i, BlockPos.getX(next) << 10, BlockPos.getZ(next) << 10, CitizenState.SITE, gameTime);
+    }
+
+    /**
+     * Chance per decision, out of 256, that a researcher on site takes a step.
+     */
+    private static final int SITE_STEP_CHANCE = 64;
+
 	private void startReturnHome(CitizenContainer container, CitizenSim sim, int i, long gameTime) {
 		long entrance = container.homeEntrancePosition(i);
 		startMove(sim, i, BlockPos.getX(entrance) << 10, BlockPos.getZ(entrance) << 10,
@@ -242,9 +277,9 @@ public final class BehaviorSystem {
 	 */
 	public static boolean isWorkTime(ServerLevel level) {
 		return isWorkTime(level.getDayTime());
-	}
+    }
 
-	static boolean isWorkTime(long dayTime) {
+    public static boolean isWorkTime(long dayTime) {
 		long day = Math.floorMod(dayTime, 24000L);
 		return day >= WORK_START && day < WORK_END;
 	}

@@ -62,7 +62,42 @@ public record InstituteView(Header header, Overview overview, List<Note> notes, 
     }
 
     public record Research(Component headline, List<Component> headlineTooltip, List<WorkOrder> orders,
-                           Component idle, boolean idleLinksAssociation, Component empty) {
+                           Component idle, boolean idleLinksAssociation, Component empty, List<Post> posts) {
+    }
+
+    /**
+     * 实验操作岗位的状态。 / How an experiment post stands.
+     */
+    public enum PostState {
+        /**
+         * Staffed and the experiment runs during work hours.
+         */
+        ON_POST,
+        /**
+         * Staffed, outside work hours.
+         */
+        OFF_SHIFT,
+        /**
+         * Staffed, the experiment has not started yet.
+         */
+        WAITING,
+        /**
+         * Not enough qualified researchers.
+         */
+        SHORT,
+        PAUSED
+    }
+
+    /**
+     * 一个实验操作岗位：哪项实验、哪张实验台、需要几名什么教育等级的研究员、现在谁在岗。
+     * One experiment post: the experiment, its table, how many researchers of what education it needs and who holds it.
+     *
+     * @param dimension 实验台所在维度 / the table's dimension, for the pause request
+     */
+    public record Post(Component title, Component project, Component where, int assigned, int required, int education,
+                       List<Component> names, PostState state, boolean paused,
+                       net.minecraft.resources.ResourceLocation dimension,
+                       net.minecraft.core.BlockPos table) {
     }
 
     public enum Outcome {

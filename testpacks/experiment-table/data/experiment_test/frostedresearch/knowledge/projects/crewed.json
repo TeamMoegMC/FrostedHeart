@@ -1,0 +1,47 @@
+{
+  "title": "实验台测试：多人实验",
+  "body": "7×7 场地，需要研究所安排两名研究员。",
+  "results": [
+    "experiment_test:crewed_result"
+  ],
+  "access": {
+    "conditions": {
+      "idea": {
+        "kind": "idea",
+        "definition": "experiment_test:test_idea"
+      }
+    },
+    "start_all": [
+      "idea"
+    ],
+    "groups": [
+      {
+        "id": "test",
+        "reveal_any": [
+          "idea"
+        ],
+        "conditions": [
+          "idea"
+        ]
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "id": "run",
+      "type": "experiment",
+      "title": "多人实验试验",
+      "duration": 3600,
+      "space": {
+        "site": {
+          "size": 7,
+          "height": 5
+        },
+        "researchers": {
+          "count": 2,
+          "education": 0
+        }
+      }
+    }
+  ]
+}

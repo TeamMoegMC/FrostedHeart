@@ -773,6 +773,34 @@ public final class KnowledgeLayer extends UILayer {
         return r.count() == 0 ? institute : t("research.labor.with", own, institute);
     }
 
+    /**
+     * 实验的现场与准备：哪张实验台在做、做到哪一步，以及要准备的材料、产物和场地要求。
+     * Where an experiment runs and how far it is, then the materials, products and site it needs.
+     */
+    private List<Component> experimentDetails(KnowledgeJournalData.Requirement r, KnowledgeJournalData.Run run) {
+        List<Component> lines = new ArrayList<>();
+        long time = net.minecraft.client.Minecraft.getInstance().level == null ? 0 : net.minecraft.client.Minecraft.getInstance().level.getGameTime();
+        var tables = data.tablesFor(run.id(), r.id());
+        // A finished experiment needs no table any more; only point to one while runs are still owed.
+        if (tables.isEmpty() && !r.satisfied() && r.playerRemaining() > 0) lines.add(t("research.experiment.no_table"));
+        for (var table : tables) {
+            Component at = Component.literal(table.pos().getX() + ", " + table.pos().getY() + ", " + table.pos().getZ());
+            lines.add(switch (table.status()) {
+                case "RUNNING" -> t("research.experiment.table.running", at,
+                        Math.round(100F * table.progressAt(time) / Math.max(1, table.duration())));
+                case "PAUSED" -> t("research.experiment.table.paused", at, Component.translatableWithFallback(
+                        "gui.frostedresearch.experiment.reason." + (table.reason().isEmpty() ? "other" : table.reason()),
+                        Component.translatable("gui.frostedresearch.experiment.reason.other").getString()));
+                default -> t("research.experiment.table.preparing", at);
+            });
+        }
+        // The site's needs, then the benches: how many, each material used up or kept, and the products.
+        for (var need : r.setup().needs())
+            lines.add(need.key().equals("need.bench") || need.key().equals("need.bench.extra")
+                    ? t("research.experiment.benches", need.component()) : t("research.experiment.need", need.component()));
+        return lines;
+    }
+
     private List<Component> requirementDetails(KnowledgeJournalData.Requirement r, KnowledgeJournalData.Run run) {
         List<Component> lines = new ArrayList<>();
         if(r.type().equals("observation")) return lines;
@@ -780,7 +808,7 @@ public final class KnowledgeLayer extends UILayer {
         if (r.sample()) { lines.add(t("research.sample.explain")); return lines; }
         if (r.experiment()) {
             if (r.count() > 0) lines.add(t("research.experiment.explain", r.duration() / 20));
-            if (r.labor() != null) lines.addAll(laborDetails(r, run));
+            if (r.setup() != null) lines.addAll(experimentDetails(r, run));
             return lines;
         }
         if (!r.evidence()) {

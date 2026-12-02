@@ -247,6 +247,7 @@ public class FHMain {
 		ITownProviderSerializable.registerAll();
 		// Research institutes grant their teams knowledge capacity.
 		com.teammoeg.frostedheart.content.town.buildings.institute.InstituteKnowledgeCapacity.register();
+        com.teammoeg.frostedheart.content.town.buildings.institute.ResearchPostPlanner.register();
 
 		// stupid vanilla
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHBlocks.RYE_BLOCK.asItem(), 0.3f);

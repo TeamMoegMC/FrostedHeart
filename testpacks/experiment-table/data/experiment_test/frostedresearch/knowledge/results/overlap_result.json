@@ -1,0 +1,8 @@
+{
+  "title": "实验空间重叠结论",
+  "body": "完成了「实验空间重叠」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:overlap_result"
+  }
+}

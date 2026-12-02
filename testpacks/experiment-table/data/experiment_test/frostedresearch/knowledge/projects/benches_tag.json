@@ -1,0 +1,53 @@
+{
+  "title": "实验台测试：标签材料",
+  "body": "任意木板和任意书类物品：名字和图标每秒轮换，书类一组上限不同，桌数是一个范围。",
+  "results": [
+    "experiment_test:benches_tag_result"
+  ],
+  "access": {
+    "conditions": {
+      "idea": {
+        "kind": "idea",
+        "definition": "experiment_test:test_idea"
+      }
+    },
+    "start_all": [
+      "idea"
+    ],
+    "groups": [
+      {
+        "id": "test",
+        "reveal_any": [
+          "idea"
+        ],
+        "conditions": [
+          "idea"
+        ]
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "id": "run",
+      "type": "experiment",
+      "title": "标签材料试验",
+      "duration": 200,
+      "space": {
+        "site": {
+          "size": 5,
+          "height": 5
+        }
+      },
+      "materials": [
+        {
+          "tag": "minecraft:planks",
+          "count": 4
+        },
+        {
+          "tag": "minecraft:bookshelf_books",
+          "count": 2
+        }
+      ]
+    }
+  ]
+}

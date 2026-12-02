@@ -38,5 +38,9 @@ public class ResearchClientEventsMod {
 	public static void registerBERenders(RegisterRenderers event){
 		FRMain.LOGGER.info("===========Dynamic Block Renderers========");
         event.registerBlockEntityRenderer(FRContents.BlockEntityTypes.MECH_CALC.get(), MechCalcRenderer::new);
+        event.registerBlockEntityRenderer(FRContents.BlockEntityTypes.EXPERIMENT_TABLE.get(),
+                com.teammoeg.frostedresearch.knowledge.client.experiment.ExperimentTableRenderer::new);
+        event.registerBlockEntityRenderer(FRContents.BlockEntityTypes.EXPERIMENT_BENCH.get(),
+                com.teammoeg.frostedresearch.knowledge.client.experiment.ExperimentBenchRenderer::new);
 	}
 }

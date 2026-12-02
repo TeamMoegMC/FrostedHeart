@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -51,6 +52,8 @@ import lombok.Getter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.resources.ResourceKey;
 
 /**
  * 研究所的持久化建筑状态与每日工作。
@@ -65,19 +68,27 @@ public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding 
      * 最近一次结算：工作人数、各教育等级的研究人力与停止原因。 / The last settlement: researchers who worked, their labor
      * by education level and why work stopped, if it did.
      */
-    public record InstituteDailyReport(boolean hasData, int workerCount, List<Double> labor, TownProductionStopReason stopReason) {
+    public record InstituteDailyReport(boolean hasData, int workerCount, List<Double> labor,
+                                       TownProductionStopReason stopReason,
+                                       int experimentWorkers) {
         public static final InstituteDailyReport EMPTY =
-                new InstituteDailyReport(false, 0, List.of(), TownProductionStopReason.NONE);
+                new InstituteDailyReport(false, 0, List.of(), TownProductionStopReason.NONE, 0);
         public static final Codec<InstituteDailyReport> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 strict(Codec.BOOL).optionalFieldOf("hasData", false).forGetter(InstituteDailyReport::hasData),
                 strict(Codec.INT).optionalFieldOf("workerCount", 0).forGetter(InstituteDailyReport::workerCount),
                 strict(Codec.DOUBLE.listOf()).optionalFieldOf("labor", List.of()).forGetter(InstituteDailyReport::labor),
                 strict(TownProductionStopReason.CODEC).optionalFieldOf("stopReason", TownProductionStopReason.NONE)
-                        .forGetter(InstituteDailyReport::stopReason)
+                        .forGetter(InstituteDailyReport::stopReason),
+                strict(Codec.INT).optionalFieldOf("experimentWorkers", 0).forGetter(InstituteDailyReport::experimentWorkers)
         ).apply(instance, InstituteDailyReport::new));
+
+        public InstituteDailyReport(boolean hasData, int workerCount, List<Double> labor, TownProductionStopReason stopReason) {
+            this(hasData, workerCount, labor, stopReason, 0);
+        }
 
         public InstituteDailyReport {
             workerCount = Math.max(0, workerCount);
+            experimentWorkers = Math.max(0, experimentWorkers);
             labor = labor == null ? List.of() : labor.stream().map(value -> Double.isFinite(value) ? Math.max(0, value) : 0).toList();
             stopReason = stopReason == null ? TownProductionStopReason.NONE : stopReason;
         }
@@ -88,6 +99,43 @@ public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding 
 
         public double at(int education) {
             return education >= 0 && education < labor.size() ? labor.get(education) : 0;
+        }
+    }
+
+    /**
+     * 一个实验操作岗位：某维度中的一张实验台。 / One experiment post: an experiment table in a dimension.
+     */
+    public record PostRef(ResourceKey<Level> dimension, BlockPos table) {
+        public static final Codec<PostRef> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                Level.RESOURCE_KEY_CODEC.fieldOf("dimension").forGetter(PostRef::dimension),
+                BlockPos.CODEC.fieldOf("table").forGetter(PostRef::table)
+        ).apply(instance, PostRef::new));
+    }
+
+    /**
+     * 研究所内部的研究岗位。研究员要么在某张实验台的「实验操作」岗位上，要么做「理论推导」（演算协作与联想）；
+     * 城镇的人员分配不因此改变。{@code paused} 是研究所不再派人的实验岗位。
+     * <p>
+     * The institute's research posts. A researcher either holds an experiment post at a table or does theory work,
+     * the calculation labor and association; the town's staffing is unchanged. {@code paused} lists experiment posts
+     * the institute no longer staffs.
+     *
+     * @param experiment 实验操作岗位：居民 → 实验台 / experiment posts, resident to table
+     */
+    public record Posts(Map<UUID, PostRef> experiment, List<PostRef> paused) {
+        public static final Posts EMPTY = new Posts(Map.of(), List.of());
+        public static final Codec<Posts> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                strict(Codec.unboundedMap(UUIDUtil.STRING_CODEC, PostRef.CODEC)).optionalFieldOf("experiment", Map.of()).forGetter(Posts::experiment),
+                strict(PostRef.CODEC.listOf()).optionalFieldOf("paused", List.of()).forGetter(Posts::paused)
+        ).apply(instance, Posts::new));
+
+        public Posts {
+            experiment = Map.copyOf(experiment);
+            paused = List.copyOf(paused);
+        }
+
+        public boolean holds(UUID resident) {
+            return experiment.containsKey(resident);
         }
     }
 
@@ -108,7 +156,8 @@ public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding 
             strict(Codec.INT).optionalFieldOf("desks", 0).forGetter(ResearchInstituteBuilding::getDesks),
             strict(Codec.DOUBLE).optionalFieldOf("decorationRating", 0D).forGetter(ResearchInstituteBuilding::getDecorationRating),
             strict(InstituteDailyReport.CODEC).optionalFieldOf("dailyReport", InstituteDailyReport.EMPTY)
-                    .forGetter(ResearchInstituteBuilding::getDailyReport)
+                    .forGetter(ResearchInstituteBuilding::getDailyReport),
+            strict(Posts.CODEC).optionalFieldOf("posts", Posts.EMPTY).forGetter(ResearchInstituteBuilding::getPosts)
     ).apply(t, ResearchInstituteBuilding::new)));
     public static final Codec<ResearchInstituteBuilding> CODEC = MAP_CODEC.codec();
 
@@ -133,6 +182,11 @@ public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding 
     private double decorationRating;
     @Getter
     private InstituteDailyReport dailyReport = InstituteDailyReport.EMPTY;
+    /**
+     * Who holds an experiment post and which posts are paused; everyone else does theory work.
+     */
+    @Getter
+    private Posts posts = Posts.EMPTY;
 
     public ResearchInstituteBuilding(BlockPos pos) {
         super(pos);
@@ -141,7 +195,7 @@ public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding 
     public ResearchInstituteBuilding(BlockPos pos, boolean initialized, boolean structureValid, OccupiedZoneInfo occupiedVolume,
                                      List<UUID> residentsID, int area, int volume, int maxResidents, double temperature,
                                      double temperatureModifier, double averageLight, int bookshelves, int desks,
-                                     double decorationRating, InstituteDailyReport dailyReport) {
+                                     double decorationRating, InstituteDailyReport dailyReport, Posts posts) {
         super(pos);
         setInitialized(initialized);
         setIsStructureValid(structureValid);
@@ -157,6 +211,17 @@ public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding 
         setDesks(desks);
         setDecorationRating(decorationRating);
         this.dailyReport = dailyReport == null ? InstituteDailyReport.EMPTY : dailyReport;
+        this.posts = posts == null ? Posts.EMPTY : posts;
+    }
+
+    /**
+     * Replaces the institute's posts; the post planner owns the experiment posts, the screen the paused list.
+     */
+    public void setPosts(Posts posts) {
+        Posts next = posts == null ? Posts.EMPTY : posts;
+        if (next.equals(this.posts)) return;
+        this.posts = next;
+        fireChange();
     }
 
     public void setArea(int area) {
@@ -268,11 +333,14 @@ public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding 
             setDailyReport(new InstituteDailyReport(true, 0, List.of(), TownProductionStopReason.BUILDING_UNWORKABLE));
             return false;
         }
-        List<Resident> researchers = eligibleResearchers(teamTown);
-        if (researchers.isEmpty()) {
+        List<Resident> eligible = eligibleResearchers(teamTown);
+        if (eligible.isEmpty()) {
             setDailyReport(new InstituteDailyReport(true, 0, List.of(), TownProductionStopReason.NO_ELIGIBLE_WORKERS));
             return false;
         }
+        // Researchers on an experiment post work at their table today, not on theory.
+        List<Resident> researchers = eligible.stream().filter(resident -> !posts.holds(resident.getUUID())).toList();
+        int experimentWorkers = eligible.size() - researchers.size();
         List<Double> labor = laborByEducation(researchers);
         for (int education = 0; education < labor.size(); education++) {
             double amount = labor.get(education);
@@ -281,8 +349,8 @@ public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding 
                     VirtualResourceType.RESEARCH_LABOR.generateAttribute(education), amount,
                     ResourceActionType.ADD, ResourceActionMode.ATTEMPT));
         }
-        recordStudy(researchers);
-        setDailyReport(new InstituteDailyReport(true, researchers.size(), labor, TownProductionStopReason.NONE));
+        recordStudy(eligible);
+        setDailyReport(new InstituteDailyReport(true, researchers.size(), labor, TownProductionStopReason.NONE, experimentWorkers));
         return true;
     }
 
@@ -291,7 +359,7 @@ public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding 
      */
     public List<Double> forecastLabor(TeamTown town) {
         if (!isBuildingWorkable()) return laborByEducation(List.of());
-        return laborByEducation(eligibleResearchers(town));
+        return laborByEducation(eligibleResearchers(town).stream().filter(resident -> !posts.holds(resident.getUUID())).toList());
     }
 
     @Override
@@ -314,7 +382,10 @@ public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding 
         return List.copyOf(result);
     }
 
-    private List<Resident> eligibleResearchers(TeamTown town) {
+    /**
+     * Researchers who can work today, in UUID order.
+     */
+    public List<Resident> eligibleResearchers(TeamTown town) {
         if (town == null) return List.of();
         return getResidents(town).stream()
                 .filter(Objects::nonNull)
