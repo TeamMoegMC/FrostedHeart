@@ -93,7 +93,8 @@ public final class ExperimentTableRenderer implements BlockEntityRenderer<Experi
                 color = GREEN;
             }
         }
-        WorldLabels.draw(pose, buffers, text, color, light, 1.45, center);
+        // Above the retort stand on the top.
+        WorldLabels.draw(pose, buffers, text, color, light, 1.8, center);
     }
 
     /**

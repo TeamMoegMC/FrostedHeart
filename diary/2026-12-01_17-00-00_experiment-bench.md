@@ -42,6 +42,20 @@
     - m5 的 `ExperimentBenchRunGameTests`（6 项），并改写 `MergedRunDeviceGameTests` 的 4 项实验台测试。
     - 实机脚本改为在世界里摆实验桌，新增 6 个情形；AgentBridge 的 `lookat` 加 `exact`，用来对准桌子的台面。
 
+## 外观重做
+
+所有者觉得实验台和实验桌的外观太草率，要求重做模型和贴图。
+
+- **实验台**：改成朝向放置者的橡木实验桌。
+  - 石板台面，四角包铜，前沿有铜铭牌。
+  - 一侧是带铜拉手的三层抽屉柜，另一侧是放书的搁板。
+  - 台面上有铁架台夹着的圆底烧瓶、酒精灯、试管架和摊开的笔记本。
+  - 方块加了 `facing`；不再是整块，加了 `noOcclusion`；上方状态行抬到 1.8 格。
+- **实验桌**：瓷砖台面镶在橡木围边里、四角包铁，四条腿带铁脚，下面一层搁板；碰撞箱随新外形。
+- **生成器**：贴图和模型都由 [`Scripts/experiment_table_art/`](../Scripts/experiment_table_art/build.py)
+  生成，附离线预览。从仓库重新生成的结果与模组里的文件逐字节相同。
+- 进游戏看新外观还没做：当时所有者自己的开发客户端开着，按规矩没有再开第二个。
+
 ## 实机测试
 
 AgentBridge 开发客户端，[`Scripts/experiment_table_validation.py`](../Scripts/experiment_table_validation.py) 配合测试数据包，

@@ -64,10 +64,11 @@ import java.util.function.Supplier;
 @Mod.EventBusSubscriber(modid = FRMain.MODID)
 public class ExperimentBenchBlock extends CBlock implements CEntityBlock<ExperimentBenchBlockEntity> {
     /**
-     * A table: a top board and four legs.
+     * A small table: the top board, the apron under it, four legs and the shelf between them.
      */
-    private static final VoxelShape SHAPE = Shapes.or(Block.box(0, 12, 0, 16, 16, 16),
-            Block.box(1, 0, 1, 4, 12, 4), Block.box(12, 0, 1, 15, 12, 4), Block.box(1, 0, 12, 4, 12, 15), Block.box(12, 0, 12, 15, 12, 15));
+    private static final VoxelShape SHAPE = Shapes.or(Block.box(0, 13, 0, 16, 16, 16), Block.box(1.5, 11, 1.5, 14.5, 13, 14.5),
+            Block.box(1.5, 0, 1.5, 4, 11, 4), Block.box(12, 0, 1.5, 14.5, 11, 4), Block.box(1.5, 0, 12, 4, 11, 14.5),
+            Block.box(12, 0, 12, 14.5, 11, 14.5), Block.box(2.5, 3, 2.5, 13.5, 4, 13.5));
 
     public ExperimentBenchBlock(Properties properties) {
         super(properties);
