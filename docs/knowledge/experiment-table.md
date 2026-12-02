@@ -60,12 +60,14 @@
 ## 实验桌
 
 实验桌用 3 个木台阶放在上面、2 根木棍放在下面两侧合成（`SSS` / `T T`），得到 1
-张，斧子挖得快。外形是一张小实验桌：瓷砖台面镶在橡木围边里、四角包铁，围板正中一块小铜牌，四条腿带铁脚，下面一层搁板。四面一样，不分朝向。
+张，斧子挖得快。外形是一张小实验桌：瓷砖台面镶在橡木围边里、四角包铁，围板正中两颗铆钉，四条腿带铁脚，下面一层搁板。四面一样，不分朝向。
 
-实验台和实验桌的贴图（32×32，配色取自绘图台）与方块模型都由 [
-`Scripts/experiment_table_art/build.py`](../../Scripts/experiment_table_art/build.py) 逐像素生成。改外观时改脚本：直接运行会在
-`build/art-preview/` 里画出贴图并渲染几个角度的预览，加 `--install` 再写进模组。侧面贴图画成立面图，各部件按 Minecraft 的默认
-UV 取自己那部分像素；台面上的器具用单独的器具图集和显式 UV。预览不算光照和环境光遮蔽，改完仍要进游戏看。
+实验台和实验桌的贴图（16×16，每个模型单位一像素，与城镇方块共用橡木、深色钢和黄铜配色）与方块模型都由
+[`Scripts/block_art/build.py`](../../Scripts/block_art/build.py)（`experiment_table.py`、`experiment_bench.py`）逐像素生成，贴图在
+`frostedresearch:block/experiment/`。改外观时改脚本：`python3 Scripts/block_art/build.py experiment_table experiment_bench` 会在
+`build/art-preview/block_art/` 里画出贴图并渲染几个角度的预览，加 `--install` 再写进模组。侧面贴图画成立面图，各部件按
+Minecraft 的默认 UV 取自己那部分像素；台面上的器具用单独的器具图集和显式 UV。实验桌的碰撞箱
+（`ExperimentBenchBlock.SHAPE`）与模型的盒子一致。预览不算光照和环境光遮蔽，改完仍要进游戏看。
 
 - **放取**：
     - 手持物品右键：桌子空着时放上整组；已有同种物品时补到一组满。潜行右键只放一个。

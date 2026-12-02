@@ -53,6 +53,9 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.util.LazyOptional;
+import com.teammoeg.frostedheart.content.town.TeamTown;
+import com.teammoeg.frostedheart.content.town.ui.view.BoardView;
+import com.teammoeg.frostedheart.content.town.buildings.institute.view.InstituteViewPresenter;
 
 /**
  * 研究所核心：房间扫描统计书架、绘图台与装饰，环境刷新采样温度与方块光，北面接热网。
@@ -220,5 +223,17 @@ public class ResearchInstituteBlockEntity extends AbstractTownBuildingBlockEntit
     @Override
     public Component getDisplayName() {
         return Component.translatable("container.frostedheart.research_institute");
+    }
+
+    /**
+     * 与看板相同的状态章：复用 {@link InstituteViewPresenter}，输入与看板界面的相同（服务端不需要的文字留空）。
+     * <p>
+     * The board's own stamp: reuses {@link InstituteViewPresenter} with the inputs its screen passes (text the server does not need is
+     * left empty).
+     */
+    @Override
+    protected BoardView.Status boardStatus(ResearchInstituteBuilding building, TeamTown town) {
+        return InstituteViewPresenter.present(new InstituteViewPresenter.Inputs(building, worldPosition, residentsHere(town, false), town,
+                null, "", 0, level == null ? 0 : level.getDayTime())).header().status();
     }
 }

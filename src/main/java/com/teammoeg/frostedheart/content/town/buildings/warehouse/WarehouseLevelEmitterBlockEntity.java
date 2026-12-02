@@ -47,6 +47,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -334,15 +335,32 @@ public class WarehouseLevelEmitterBlockEntity extends CBlockEntity implements IW
                 WarehouseLevelEmitterModel.compareState(
                         lastKnownStock, emitterOn, stock, on);
         if (!change.changed()) {
+            // Also brings a block saved before it had a powered property in step with its output.
+            showPowered(on);
             return;
         }
         this.lastKnownStock = stock;
         this.emitterOn = on;
         setChanged();
+        showPowered(on);
         if (change.outputChanged() && level != null) {
             level.updateNeighborsAt(worldPosition, getBlockState().getBlock());
             Direction facing = getBlockState().getValue(WarehouseLevelEmitterBlock.FACING);
             level.updateNeighborsAt(worldPosition.relative(facing), getBlockState().getBlock());
+        }
+    }
+
+    /**
+     * 让方块状态的 powered 与输出一致，客户端据此点亮红石灯；只在不一致时写入。
+     * <p>
+     * Keeps the block's powered property in step with the output so clients light the redstone lamp; writes only on
+     * a difference.
+     */
+    private void showPowered(boolean on) {
+        if (level == null || level.isClientSide) return;
+        BlockState state = level.getBlockState(worldPosition);
+        if (state.getBlock() instanceof WarehouseLevelEmitterBlock && state.getValue(WarehouseLevelEmitterBlock.POWERED) != on) {
+            level.setBlock(worldPosition, state.setValue(WarehouseLevelEmitterBlock.POWERED, on), Block.UPDATE_CLIENTS);
         }
     }
 

@@ -1,417 +1,309 @@
-"""Hunting base: a hunter's trunk — walnut boards bound with leather straps and iron corners, rope handles at the ends —
-with a fur pelt thrown over the lid and hanging down the front, a recurve bow lying across it and a leather quiver of
-fletched arrows standing at the back corner.
+"""Hunting base: the hunters' drying frame — two oak posts on trestle feet with a crossbar and a lower bar, a hide laced
+into the frame with cord, a pair of antlers on the crossbar, and in front of it an iron brazier cage on a copper band,
+fed by the heat network.
 
-The trunk is centred in x and z, so opposite faces sample the same columns of their elevation textures; the pelt, bow,
-quiver, arrows and handles are props on the gear sheet.
+State: warm (lit) shows coals glowing through the cage's slots; cold has grey ash and rime on the tops. The frame
+shows how the hunt goes: when it runs, a hide is laced in the frame and a second pelt is thrown over the crossbar; when
+it is held back (a cool room, hunters missing, game piling up or running out) only the laced hide is left; when it has
+stopped the frame is bare, its cords hanging loose. The beacon over the right post gives the board's status.
 """
-import random
-
-from kit import (WALNUT, LEATHER, FUR, STEEL, BRASS, BURLAP, CLOTH, RED, BLACK, Tex, Sheet, box, face, prop, planks,
-                 rivet, hline, vline, line, fill_region, bevel_region, strip_region, ref, horizontal_blockstate)
+from kit import Sheet, prop
+from style import (OAK, STEEL, COPPER, EMBER, FROST, SOOT, boards, fill, STATUS, beacon, core_blockstate, core_model,
+                   core_states, LAMPS, LAMP_REF, ref)
 
 NAME = "hunting_base"
 DIR = "town"
-PREVIEWS = [(NAME, False)]
+HEATED = True
+ITEM_MODEL = core_model(NAME, "running", True, HEATED)
+STATES = core_states(NAME, HEATED)
 
-BODY_X, BODY_Z, BODY_TOP = (1, 15), (2.5, 13.5), 8  # the box
-LID_X, LID_Z, LID_TOP = (0.5, 15.5), (2, 14), 10.5  # the lid, overhanging by half a unit
-PELT_X = (3.5, 12.5)
-STRAPS = ((2.5, 3.5), (12.5, 13.5))  # x of the two straps, which run up the front, over the lid and down the back
-ROPE = "#b59c68"
-ROPE_DARK = "#7f6a42"
-BOW = ["#1f130a", "#3a2412", "#5a3a1e", "#b5803f", "#cfa05a"]
-
-
-def px(v):
-    return int(round(v * 2))
-
-
-# Rows: the lid is y 8–10.5 (rows 11–15), the body y 0–8 (rows 16–31).
-
-def corner_iron(t, x0, x1, y0, y1, left):
-    """An L of iron over a corner of the body: a vertical leg along the edge and a foot along the bottom."""
-    t.rect(x0, y0, x1, y1, STEEL[4])
-    for y in range(y0, y1):
-        t.set(x0, y, STEEL[6])
-        t.set(x1 - 1, y, STEEL[2])
-    t.set(x0, y0, STEEL[7])
-    rivet(t, x0 + (0 if left else x1 - x0 - 2), y0 + 2, STEEL)
-    rivet(t, x0 + (0 if left else x1 - x0 - 2), y1 - 4, STEEL)
-
-
-def body_boards(t, x0, x1, seed):
-    planks(t, x0, 16, x1, 32, seed, board=5, palette=WALNUT, base=4)
-    hline(t, x0, x1, 16, WALNUT[0])  # in the shadow of the lid
-    hline(t, x0, x1, 17, WALNUT[2])
-    # The bottom rail: a darker board the trunk stands on.
-    t.rect(x0, 29, x1, 32, WALNUT[3])
-    hline(t, x0, x1, 29, WALNUT[5])
-    hline(t, x0, x1, 31, WALNUT[1])
-    vline(t, x0, 16, 32, WALNUT[5])
-    vline(t, x1 - 1, 16, 32, WALNUT[1])
-
-
-def lid_band(t, x0, x1, seed):
-    planks(t, x0, 11, x1, 16, seed, board=6, palette=WALNUT, base=5)
-    hline(t, x0, x1, 11, WALNUT[7])
-    hline(t, x0, x1, 15, WALNUT[2])
-    # Iron caps over the lid's corners.
-    for cx in (x0, x1 - 3):
-        t.rect(cx, 11, cx + 3, 16, STEEL[4])
-        hline(t, cx, cx + 3, 11, STEEL[6])
-        hline(t, cx, cx + 3, 15, STEEL[2])
-        t.set(cx + 1, 13, STEEL[7])
-        t.set(cx + 2, 14, STEEL[1])
+# The laced hide is a pale caribou, the thrown pelt a grey wolf; both muted to sit with the oak. Dark → light.
+CARIBOU = ["#5b4a37", "#7d6a52", "#9c8a6f", "#b5a68a", "#cbbfa3"]
+WOLF = ["#36312c", "#4f4840", "#6a6157", "#877d70", "#a39889"]
+SKIN = ["#6d5b43", "#8a7556", "#a38d69"]
+BONE = ["#5f5644", "#8f8466", "#b8ab87", "#d6cba9"]
+CORD = "#2a1d12"
+# The frame's opening, 10 × 9: a hide stretched by its four leg tabs, with cords out to the posts and bars.
+LACED = [
+    "c........c",
+    ".XX....XX.",
+    ".XXXXXXXX.",
+    "c.XXXXXX.c",
+    "..XXXXXX..",
+    "c.XXXXXX.c",
+    ".XXXXXXXX.",
+    ".XX.XX.XX.",
+    "c........c",
+]
+# The bare frame: only the cords, hanging from the crossbar.
+LOOSE = [
+    ".c......c.",
+    ".c......c.",
+    ".c......c.",
+    "..........",
+    "..........",
+    "..........",
+    "..........",
+    "..........",
+    "..........",
+]
+ANTLERS = ["X...X", "XX.XX", ".XXX."]
+# The brazier cage's side: a lit rim, two slots the coals glow through, a copper band at the foot. 6 × 4.
+CAGE = ["RRRRRR", "S.SS.S", "S.SS.S", "CCCCCC"]
 
 
-def strap(t, col, y0, y1, buckle=None):
-    """A leather strap two pixels wide, with stitching on its lit edge and an optional brass buckle at row buckle."""
-    for y in range(y0, y1):
-        t.set(col, y, LEATHER[3])
-        t.set(col + 1, y, LEATHER[1])
-        if y % 3 == 0:
-            t.set(col, y, LEATHER[2])
-    if buckle is not None:
-        t.outline(col - 1, buckle, col + 3, buckle + 4, BRASS[5], BRASS[2])
-        t.set(col, buckle + 1, BRASS[4])
-        t.set(col + 1, buckle + 2, LEATHER[0])
-
-
-def front():
-    t = Tex()
-    x0, x1 = px(16 - BODY_X[1]), px(16 - BODY_X[0])
-    body_boards(t, x0, x1, 11)
-    lid_band(t, px(16 - LID_X[1]), px(16 - LID_X[0]), 12)
-    corner_iron(t, x0, x0 + 3, 18, 32, True)
-    corner_iron(t, x1 - 3, x1, 18, 32, False)
-    for a, b in STRAPS:
-        col = px(16 - b)
-        strap(t, col, 11, 29, buckle=21)
-    return t
-
-
-def back():
-    t = Tex()
-    x0, x1 = px(BODY_X[0]), px(BODY_X[1])
-    body_boards(t, x0, x1, 21)
-    lid_band(t, px(LID_X[0]), px(LID_X[1]), 22)
-    corner_iron(t, x0, x0 + 3, 18, 32, True)
-    corner_iron(t, x1 - 3, x1, 18, 32, False)
-    for a, b in STRAPS:
-        strap(t, px(a), 11, 29)
-    # Two hinges across the seam between lid and body.
-    for hx in (10, 20):
-        t.rect(hx, 12, hx + 3, 19, STEEL[3])
-        vline(t, hx, 12, 19, STEEL[5])
-        vline(t, hx + 2, 12, 19, STEEL[1])
-        hline(t, hx, hx + 3, 15, STEEL[6])
-        t.set(hx + 1, 13, STEEL[6])
-        t.set(hx + 1, 17, STEEL[6])
-    return t
-
-
-def side():
-    t = Tex()
-    x0, x1 = px(BODY_Z[0]), px(BODY_Z[1])
-    body_boards(t, x0, x1, 31)
-    lid_band(t, px(LID_Z[0]), px(LID_Z[1]), 32)
-    corner_iron(t, x0, x0 + 3, 18, 32, True)
-    corner_iron(t, x1 - 3, x1, 18, 32, False)
-    return t
-
-
-def top():
-    t = Tex()
-    x0, x1, z0, z1 = px(LID_X[0]), px(LID_X[1]), px(LID_Z[0]), px(LID_Z[1])
-    planks(t, x0, z0, x1, z1, 41, board=6, palette=WALNUT, base=5)
-    t.outline(x0, z0, x1, z1, WALNUT[7], WALNUT[2])
-    for cx, cz in ((x0, z0), (x1 - 3, z0), (x0, z1 - 3), (x1 - 3, z1 - 3)):
-        t.rect(cx, cz, cx + 3, cz + 3, STEEL[4])
-        t.outline(cx, cz, cx + 3, cz + 3, STEEL[6], STEEL[2])
-        t.set(cx + 1, cz + 1, STEEL[7])
-    for a, b in STRAPS:
-        col = px(a)
-        for z in range(z0, z1):
-            t.set(col, z, LEATHER[3])
-            t.set(col + 1, z, LEATHER[2])
-            if z % 3 == 0:
-                t.set(col, z, LEATHER[2])
-    return t
-
-
-def bottom():
-    t = Tex()
-    planks(t, 0, 0, 32, 32, 51, board=8, palette=WALNUT, base=2)
-    return t
-
-
-# --- The gear sheet. -------------------------------------------------------------------------------------------------
-
-gear = Sheet("hunting_base_gear")
-
-
-def fur_fill(t, x0, y0, x1, y1, seed):
-    """Fur, hair lying away from the region's top edge: a darker spine down the middle, lighter flanks, and soft
-    streaks one shade either side of the ground they lie on."""
-    rnd = random.Random(seed)
-    w = x1 - x0
-    tone = {}
-    for y in range(y0, y1):
-        for x in range(x0, x1):
-            d = abs((x - x0) + 0.5 - w / 2) / (w / 2)  # 0 on the spine, 1 at the edges
-            k = 2 if d < 0.2 else 3 if d < 0.45 else 4 if d < 0.82 else 5
-            tone[x, y] = k
-            t.set(x, y, FUR[k])
-    for _ in range(w * (y1 - y0) // 9):
-        x = rnd.randrange(x0, x1)
-        y = rnd.randrange(y0, y1)
-        k = tone[x, y] + (1 if rnd.random() < 0.45 else -1)
-        for i in range(rnd.randrange(2, 4)):
-            if y + i < y1:
-                t.set(x, y + i, FUR[max(0, min(7, k))])
-
-
-CLEAR = (0, 0, 0, 0)
-
-
-def hide_outline(t, x0, y0, x1, y1, seed, top_full=True):
-    """Cuts the outline of a hide out of a filled region: sides ragged by a pixel, the far end ragged and three or four
-    pixels short in the middle, a leg flap reaching to the end at each corner, a dark rim of hair along the cut."""
-    rnd = random.Random(seed)
-    w, h = x1 - x0, y1 - y0
-    for i in range(w):
-        middle = abs(i + 0.5 - w / 2) / (w / 2)
-        if middle > 0.72:
-            cut = 0 if 0.8 < middle < 0.97 else 1  # the legs, a little ragged at their tips
-        else:
-            cut = 3 + rnd.randrange(0, 2)
-        for y in range(y1 - cut, y1):
-            t.set(x0 + i, y, CLEAR)
-        t.set(x0 + i, y1 - cut - 1, FUR[0] if middle < 0.4 else FUR[1])
-    for y in range(y0 + (2 if top_full else 0), y1):
-        for x in (x0, x1 - 1):
-            if rnd.random() < 0.45:
-                t.set(x, y, CLEAR)
-
-
-def draw_pelt_drape(t, x0, y0, x1, y1):
-    fur_fill(t, x0, y0, x1, y1, 61)
-    hline(t, x0, x1, y0, FUR[4])  # the fold over the lid's edge catches the light
-    for x in range(x0 + 2, x1 - 2):
-        if abs(x + 0.5 - (x0 + x1) / 2) < 2:
-            t.set(x, y0, FUR[2])
-    hide_outline(t, x0, y0, x1, y1, 62)
-
-
-def draw_pelt_top(t, x0, y0, x1, y1):
-    """The pelt seen from above: the spine running back from the fold to the hide's ragged end and its hind legs."""
-    fur_fill(t, x0, y0, x1, y1, 71)
-    hide_outline(t, x0, y0, x1, y1, 72)
-
-
-def draw_pelt_edge(t, x0, y0, x1, y1):
-    """The pelt's thickness seen from the side, gapped like the ragged edge above it."""
-    rnd = random.Random(x0 * 31 + y0)
-    for x in range(x0, x1):
-        if rnd.random() < 0.8:
-            t.set(x, y0, FUR[2] if rnd.random() < 0.5 else FUR[3])
-
-
-PELT_W = PELT_X[1] - PELT_X[0]
-gear.add("pelt_drape", PELT_W, 8.5, draw_pelt_drape)
-gear.add("pelt_drape_side", 0.5, 8.5, lambda t, x0, y0, x1, y1: [t.set(x0, y, FUR[2]) for y in range(y0, y1 - 4)])
-gear.add("pelt_top", PELT_W, 11, draw_pelt_top)
-gear.add("pelt_top_side", 11, 0.5, draw_pelt_edge)
-gear.add("pelt_top_front", PELT_W, 0.5, fill_region(FUR[4]))
-
-
-def draw_bow(t, x0, y0, x1, y1):
-    """A recurve bow seen from above, 26 × 10 px: a leather grip at the top edge, dark lacquered limbs sweeping down
-    towards the string, horn tips flicking back away from it, and the string straight across near the bottom."""
-    w = x1 - x0
-    for i in range(w):
-        d = abs(i + 0.5 - w / 2) / (w / 2)  # 0 at the grip, 1 at a tip
-        if d < 0.84:
-            row = 1.0 + 5.6 * (d / 0.84) ** 1.7
-        else:
-            row = 6.6 - 3.0 * ((d - 0.84) / 0.16)
-        r = int(round(row))
-        x = x0 + i
-        if d < 0.92:
-            t.set(x, y0 + r, BOW[2])
-            t.set(x, y0 + r + 1, BOW[0])
-        else:
-            t.set(x, y0 + r, CLOTH[3])  # horn nock
-    mid = x0 + w // 2
-    for x in range(mid - 2, mid + 2):
-        t.set(x, y0 + 0, LEATHER[3])
-        t.set(x, y0 + 1, LEATHER[2])
-        t.set(x, y0 + 2, LEATHER[1])
-    t.set(mid - 1, y0 + 1, BRASS[4])
-    hline(t, x0 + 2, x1 - 2, y0 + 8, CLOTH[4])
-
-
-gear.add("bow", 13, 5, draw_bow)
-
-BUCKSKIN = ["#4a3a22", "#6b5534", "#8a7246", "#a08756", "#b89f6c", "#cdb684"]
-QUIVER_DARK = ["#24160c", "#352214", "#4a301c"]
-
-
-def draw_quiver(t, x0, y0, x1, y1):
-    """A buckskin quiver, 5 × 10 px: a dark leather collar, a laced seam, a fringe along its foot."""
-    t.rect(x0, y0, x1, y1, BUCKSKIN[3])
-    vline(t, x0, y0, y1, BUCKSKIN[4])
-    vline(t, x1 - 1, y0, y1, BUCKSKIN[1])
-    t.rect(x0, y0, x1, y0 + 2, QUIVER_DARK[2])
-    hline(t, x0, x1, y0, QUIVER_DARK[1] if False else "#5f3f25")
-    hline(t, x0, x1, y0 + 2, BUCKSKIN[1])
-    for y in range(y0 + 3, y1 - 3):
-        t.set(x0 + 2, y, BUCKSKIN[2] if (y - y0) % 2 else QUIVER_DARK[1])
-    for x in range(x0, x1):
-        for y in range(y1 - 3, y1):
-            t.set(x, y, BUCKSKIN[4] if (x - x0) % 2 == 0 else BUCKSKIN[1])
-    hline(t, x0, x1, y1 - 4, QUIVER_DARK[1])
-
-
-def draw_quiver_top(t, x0, y0, x1, y1):
-    t.rect(x0, y0, x1, y1, "#5f3f25")
-    t.rect(x0 + 1, y0 + 1, x1 - 1, y1 - 1, BLACK[0])
-
-
-gear.add("quiver_side", 2.5, 5, draw_quiver)
-gear.add("quiver_top", 2.5, 2.5, draw_quiver_top)
-
-
-def draw_shaft(t, x0, y0, x1, y1):
-    for y in range(y0, y1):
-        t.set(x0, y, BOW[4] if y < y1 - 1 else BOW[3])
-    t.set(x0, y0, BLACK[1])  # the nock
-
-
-def draw_fletch(colors):
+def laced(rows, cold):
+    """The frame's opening: cords, and a hide whose outline is a shade darker than its body, with a darker saddle."""
     def draw(t, x0, y0, x1, y1):
-        """Three pixels wide, four tall: a vane either side of the shaft, barred, trimmed to a slope."""
-        a, b = colors
-        for y in range(y0, y1):
-            k = y - y0
-            if k >= 1:
-                t.set(x0, y, a if k % 2 else b)
-                t.set(x1 - 1, y, a if k % 2 else b)
-            if k == 0:
-                t.set(x0 + 1, y, BLACK[1])
-            else:
-                t.set(x0 + 1, y, BOW[4])
-        t.set(x0, y1 - 1, (0, 0, 0, 0))
-        t.set(x1 - 1, y1 - 1, (0, 0, 0, 0))
+        def inside(i, j):
+            return 0 <= j < len(rows) and 0 <= i < len(rows[j]) and rows[j][i] == "X"
 
+        for j, row in enumerate(rows):
+            for i, c in enumerate(row):
+                if c == "c":
+                    t.set(x0 + i, y0 + j, CORD)
+                elif c == "X":
+                    edge = not all(inside(i + di, j + dj) for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+                    color = CARIBOU[1] if edge else CARIBOU[3]
+                    if not edge and 3 <= i <= 6 and 2 <= j <= 4:
+                        color = CARIBOU[2]  # the darker saddle along the back
+                    if not edge and (i + j) % 5 == 0:
+                        color = CARIBOU[4]
+                    t.set(x0 + i, y0 + j, color)
+        if cold:
+            for i in (3, 6):
+                t.set(x0 + i, y0 + 2, FROST[2])
     return draw
 
 
-gear.add("shaft", 0.5, 3, draw_shaft)
-gear.add("shaft_top", 0.5, 0.5, fill_region(BLACK[1]))
-gear.add("fletch_white", 1.5, 2, draw_fletch((CLOTH[4], CLOTH[2])))
-gear.add("fletch_red", 1.5, 2, draw_fletch((RED[3], CLOTH[4])))
+def laced_back(rows):
+    """The same hide from behind: its scraped skin."""
+    def draw(t, x0, y0, x1, y1):
+        for j, row in enumerate(rows):
+            for i, c in enumerate(row):
+                if c == "c":
+                    t.set(x0 + i, y0 + j, CORD)
+                elif c == "X":
+                    color = SKIN[0] if i in (1, 8) or j in (1, 7) else SKIN[2] if (i * 3 + j) % 7 == 0 else SKIN[1]
+                    t.set(x0 + i, y0 + j, color)
+    return draw
 
 
-def draw_rope(t, x0, y0, x1, y1):
-    """A twisted rope seen side on: diagonal strands, lit above and shaded below."""
-    for x in range(x0, x1):
+def pelt(rows, cold, top_row_frost=True):
+    """Wolf fur for the thrown pelt: lighter at the edges of a flap, ragged where a flap ends."""
+    def draw(t, x0, y0, x1, y1):
+        for j, row in enumerate(rows):
+            for i, c in enumerate(row):
+                if c == "X":
+                    color = WOLF[3] if (i + j) % 3 else WOLF[2]
+                    if i in (0, len(row) - 1):
+                        color = WOLF[2]
+                    if j == len(rows) - 1:
+                        color = WOLF[1]
+                    t.set(x0 + i, y0 + j, color)
+        if cold and top_row_frost:
+            for i in range(0, x1 - x0, 2):
+                t.set(x0 + i, y0, FROST[2])
+    return draw
+
+
+def skin(rows):
+    def draw(t, x0, y0, x1, y1):
+        for j, row in enumerate(rows):
+            for i, c in enumerate(row):
+                if c == "X":
+                    t.set(x0 + i, y0 + j, SKIN[0] if j == len(rows) - 1 else SKIN[2] if (i * 3 + j) % 7 == 0 else SKIN[1])
+    return draw
+
+
+FRONT_FLAP = ["XXXXX"] * 5 + ["XX.XX", "X...X"]  # 5 × 7, down the front of the crossbar
+BACK_FLAP = ["XXXXX"] * 3 + ["X.XXX", "X..X."]   # 5 × 5, down the back
+OVER = ["XXXXX"] * 4                             # 5 × 4, over the top of the bar
+EDGE_NS = ["XXXXX"]
+EDGE_EW = ["XXXX"]
+
+
+def antlers(cold):
+    def draw(t, x0, y0, x1, y1):
+        for j, row in enumerate(ANTLERS):
+            for i, c in enumerate(row):
+                if c == "X":
+                    color = BONE[3] if j == 0 else BONE[2] if j == 1 else BONE[1]
+                    t.set(x0 + i, y0 + j, FROST[3] if cold and j == 0 else color)
+    return draw
+
+
+def post(t, x0, y0, x1, y1):
+    """An oak post seen side on: lit and shaded halves, a steel band with a rivet near its foot."""
+    t.vline(x0, y0, y1, OAK[5])
+    t.vline(x1 - 1, y0, y1, OAK[3])
+    for y in range(y0 + 2, y1 - 3, 4):
+        t.set(x0, y, OAK[4])
+    t.hline(x0, x1, y1 - 3, STEEL[6])
+    t.hline(x0, x1, y1 - 2, STEEL[4])
+    t.set(x0, y1 - 3, STEEL[8])
+
+
+def bar(cold, nails=True):
+    def draw(t, x0, y0, x1, y1):
+        t.rect(x0, y0, x1, y1, OAK[4])
+        t.hline(x0, x1, y0, OAK[5])
+        if y1 - y0 > 1:
+            t.hline(x0, x1, y1 - 1, OAK[2])
+        if nails:
+            for x in range(x0 + 1, x1 - 1, 5):
+                t.set(x, y1 - 1 if y1 - y0 > 1 else y0, OAK[0])
+        if cold:
+            for x in range(x0 + 1, x1, 4):
+                t.set(x, y0, FROST[1])
+    return draw
+
+
+def bar_top(cold):
+    def draw(t, x0, y0, x1, y1):
+        t.rect(x0, y0, x1, y1, OAK[5])
+        t.hline(x0, x1, y1 - 1, OAK[3])
+        for x in range(x0 + 3, x1, 6):
+            t.set(x, y0, OAK[3])
+        if cold:
+            for x in range(x0, x1, 2):
+                t.set(x, y0 + (x // 2) % 2, FROST[2] if x % 4 else FROST[3])
+    return draw
+
+
+def end_grain(t, x0, y0, x1, y1):
+    t.rect(x0, y0, x1, y1, OAK[3])
+    t.set(x0, y0, OAK[5])
+    t.set(x1 - 1, y1 - 1, OAK[1])
+
+
+def cage_side(cold):
+    def draw(t, x0, y0, x1, y1):
+        for j, row in enumerate(CAGE):
+            for i, c in enumerate(row):
+                color = {"R": STEEL[7], "S": STEEL[4], "C": COPPER[4], ".": None}[c]
+                if c == "S" and i in (2, 3):
+                    color = STEEL[5]
+                t.set(x0 + i, y0 + j, color)
+        t.set(x0, y0 + 3, COPPER[5])
+        t.set(x1 - 1, y0 + 3, COPPER[2])
+        if cold:
+            t.set(x0 + 1, y0, FROST[3])
+            t.set(x0 + 4, y0, FROST[2])
+    return draw
+
+
+def cage_top(cold):
+    """The cage seen from above: a steel rim round the coal bed, which shows through the open middle."""
+    def draw(t, x0, y0, x1, y1):
+        t.rect(x0, y0, x1, y1, None)
+        t.outline(x0, y0, x1, y1, STEEL[7], STEEL[3])
+        if cold:
+            for x, y in ((x0 + 1, y0), (x1 - 1, y0 + 2), (x0, y1 - 2)):
+                t.set(x, y, FROST[3])
+    return draw
+
+
+def coals(warm, seed):
+    """The coal bed: glowing when the base draws heat, grey ash with a little rime when it does not."""
+    def draw(t, x0, y0, x1, y1):
         for y in range(y0, y1):
-            lit = (x + (y - y0)) % 3 != 0
-            if y - y0 == 0:
-                t.set(x, y, ROPE if lit else ROPE_DARK)
-            else:
-                t.set(x, y, ROPE_DARK if lit else "#5c4a2c")
+            for x in range(x0, x1):
+                k = (x * 5 + y * 3 + seed) % 7
+                if warm:
+                    color = EMBER[6] if k == 0 else EMBER[4] if k in (1, 4) else EMBER[5]
+                else:
+                    color = SOOT[3] if k in (0, 3) else SOOT[1] if k == 5 else SOOT[2]
+                t.set(x, y, color)
+        if not warm:
+            t.set(x0 + 1, y0, FROST[1])
+    return draw
 
 
-gear.add("rope", 5, 1, draw_rope)
-gear.add("rope_top", 0.5, 5, fill_region(ROPE))
-gear.add("rope_end", 0.5, 1, fill_region(ROPE_DARK))
-gear.add("cleat_face", 1, 2.5, bevel_region(STEEL, 4))
-gear.add("cleat_edge", 0.5, 2.5, fill_region(STEEL[3]))
-gear.add("cleat_top", 0.5, 1, fill_region(STEEL[5]))
+def sheet(cold):
+    s = Sheet("hunting_base_gear_cold" if cold else "hunting_base_gear_warm")
+    s.add("foot_end", 2, 1, end_grain)
+    s.add("foot_side", 8, 1, bar(False, nails=False))
+    s.add("foot_top", 2, 8, lambda t, x0, y0, x1, y1: boards(t, x0, y0, x1, y1, seed=21, band=2, nails=False,
+                                                             vertical=True, base=4))
+    s.add("post", 2, 12, post)
+    s.add("bar_ns", 16, 2, bar(cold))
+    s.add("bar_end", 2, 2, end_grain)
+    s.add("bar_top", 16, 2, bar_top(cold))
+    s.add("bar_down", 16, 2, fill(OAK[2]))
+    s.add("low_ns", 10, 1, bar(False, nails=False))
+    s.add("low_top", 10, 2, bar_top(cold))
+    s.add("laced_front", 10, 9, laced(LACED, cold))
+    s.add("laced_back", 10, 9, laced_back(LACED))
+    s.add("loose", 10, 9, laced(LOOSE, False))
+    s.add("flap_front", 5, 7, pelt(FRONT_FLAP, False))
+    s.add("flap_front_skin", 5, 7, skin(FRONT_FLAP))
+    s.add("flap_back", 5, 5, pelt(BACK_FLAP, False))
+    s.add("flap_back_skin", 5, 5, skin(BACK_FLAP))
+    s.add("over_top", 5, 4, pelt(OVER, cold))
+    s.add("over_ns", 5, 1, pelt(EDGE_NS, False))
+    s.add("over_ew", 4, 1, pelt(EDGE_EW, False))
+    s.add("antlers", 5, 3, antlers(cold))
+    s.add("leg", 1, 1, fill(STEEL[2]))
+    s.add("cage_side", 6, 4, cage_side(cold))
+    s.add("cage_top", 6, 6, cage_top(cold))
+    s.add("cage_bottom", 6, 6, fill(STEEL[2]))
+    s.add("coal_side", 4, 3, coals(not cold, 1))
+    s.add("coal_top", 4, 4, coals(not cold, 4))
+    return s
 
 
-def handle(side):
-    """Two iron cleats on an end of the trunk and a rope grip between them; side is +1 for east, -1 for west."""
+WARM, COLD = sheet(False), sheet(True)
+
+
+def model(status, warm):
+    s = WARM if warm else COLD
     T = "#gear"
-    if side > 0:
-        x_cleat, x_rope = (BODY_X[1], BODY_X[1] + 0.5), (BODY_X[1] + 0.5, BODY_X[1] + 1)
-        out = {"east": "cleat_face"}
-        rope_out = {"east": "rope"}
-    else:
-        x_cleat, x_rope = (BODY_X[0] - 0.5, BODY_X[0]), (BODY_X[0] - 1, BODY_X[0] - 0.5)
-        out = {"west": "cleat_face"}
-        rope_out = {"west": "rope"}
-    parts = []
-    for z0 in (5.5, 9.5):
-        parts.append(prop([x_cleat[0], 4, z0], [x_cleat[1], 6.5, z0 + 1], gear, T, ns="cleat_edge", up="cleat_top",
-                          **out))
-    parts.append(prop([x_rope[0], 4.5, 5.5], [x_rope[1], 5.5, 10.5], gear, T, ns="rope_end", up="rope_top",
-                      down="rope_top", **rope_out))
-    return parts
-
-
-def arrow(x, z, top, fletch):
-    """A shaft from the quiver's mouth to top, fletched by two crossed vanes."""
-    return [
-        prop([x, top - 3, z], [x + 0.5, top, z + 0.5], gear, "#gear", ns="shaft", ew="shaft", up="shaft_top"),
-        prop([x - 0.5, top - 2, z + 0.25], [x + 1, top, z + 0.25], gear, "#gear", ns=fletch),
-        prop([x + 0.25, top - 2, z - 0.5], [x + 0.25, top, z + 1], gear, "#gear", ew=fletch),
-    ]
-
-
-def model():
-    T = "#gear"
-    bx0, bx1 = BODY_X
-    bz0, bz1 = BODY_Z
-    lx0, lx1 = LID_X
-    lz0, lz1 = LID_Z
-    p0, p1 = PELT_X
     elements = [
-        # The body and the lid.
-        box([bx0, 0, bz0], [bx1, BODY_TOP, bz1], {"north": face("#front"), "south": face("#back"),
-                                                  "west": face("#side"), "east": face("#side"),
-                                                  "down": face("#bottom", cull="down")}),
-        box([lx0, BODY_TOP, lz0], [lx1, LID_TOP, lz1], {"north": face("#front"), "south": face("#back"),
-                                                        "west": face("#side"), "east": face("#side"),
-                                                        "up": face("#top"), "down": face("#bottom")}),
-        # The pelt: lying on the lid, folded over its front edge and hanging down the front.
-        prop([p0, LID_TOP, 1.5], [p1, LID_TOP + 0.5, 12.5], gear, T, up="pelt_top", north="pelt_top_front",
-             west="pelt_top_side", east=("pelt_top_side", True)),
-        prop([p0, 2, 1.5], [p1, LID_TOP, 2], gear, T, north="pelt_drape", ew="pelt_drape_side"),
-        # The bow, lying across the pelt.
-        prop([1.5, LID_TOP + 0.6, 4.5], [14.5, LID_TOP + 0.6, 9.5], gear, T, up="bow",
-             rotation={"origin": [8, LID_TOP + 0.6, 7], "axis": "y", "angle": 22.5}),
-        # The quiver at the back corner.
-        prop([12.75, LID_TOP, 9.5], [15.25, 15.5, 12], gear, T, ns="quiver_side", ew="quiver_side",
-             up="quiver_top"),
-        *arrow(13.25, 10.0, 19, "fletch_white"),
-        *arrow(14.25, 10.5, 18.25, "fletch_red"),
-        *arrow(13.5, 11.0, 19.5, "fletch_white"),
-        # Rope handles at both ends.
-        *handle(1),
-        *handle(-1),
+        # Trestle feet along z, the posts on them, the crossbar resting on the posts, the lower bar between them.
+        prop([1, 0, 5], [3, 1, 13], s, T, ns="foot_end", ew="foot_side", up="foot_top", down="foot_top",
+             cull=("down",)),
+        prop([13, 0, 5], [15, 1, 13], s, T, ns="foot_end", ew="foot_side", up="foot_top", down="foot_top",
+             cull=("down",)),
+        prop([1, 1, 8], [3, 13, 10], s, T, ns="post", ew="post"),
+        prop([13, 1, 8], [15, 13, 10], s, T, ns="post", ew="post"),
+        prop([0, 13, 8], [16, 15, 10], s, T, ns="bar_ns", ew="bar_end", up="bar_top", down="bar_down"),
+        prop([3, 3, 8], [13, 4, 10], s, T, ns="low_ns", up="low_top", down="low_top"),
+        # Antlers on the crossbar, seen from both sides.
+        prop([8, 15, 9], [13, 18, 9], s, T, ns="antlers"),
+        # The brazier: four feet, an inner bed of coals, the slotted cage round it.
+        prop([5, 0, 1], [6, 1, 2], s, T, ns="leg", ew="leg"),
+        prop([10, 0, 1], [11, 1, 2], s, T, ns="leg", ew="leg"),
+        prop([5, 0, 6], [6, 1, 7], s, T, ns="leg", ew="leg"),
+        prop([10, 0, 6], [11, 1, 7], s, T, ns="leg", ew="leg"),
+        prop([6, 1, 2], [10, 4, 6], s, T, ns="coal_side", ew="coal_side", up="coal_top", light=9 if warm else None),
+        prop([5, 1, 1], [11, 5, 7], s, T, ns="cage_side", ew="cage_side", up="cage_top", down="cage_bottom"),
     ]
-    return {
-        "parent": "minecraft:block/block",
-        "render_type": "minecraft:cutout",
-        "textures": {"particle": ref(DIR, "hunting_base_side"), "front": ref(DIR, "hunting_base_front"),
-                     "back": ref(DIR, "hunting_base_back"), "side": ref(DIR, "hunting_base_side"),
-                     "top": ref(DIR, "hunting_base_top"), "bottom": ref(DIR, "hunting_base_bottom"),
-                     "gear": ref(DIR, "hunting_base_gear")},
-        "elements": elements,
-    }
+    # The frame's opening, in the middle of the bars' thickness: a laced hide, or only its loose cords.
+    if status == "stopped":
+        elements.append(prop([3, 4, 9], [13, 13, 9], s, T, ns="loose"))
+    else:
+        elements.append(prop([3, 4, 9], [13, 13, 9], s, T, north="laced_front", south="laced_back"))
+    if status == "running":
+        # A wolf pelt thrown over the crossbar: a flap down each side and the fold over the top.
+        elements += [
+            prop([3, 8, 7], [8, 15, 8], s, T, north="flap_front", south="flap_front_skin"),
+            prop([3, 10, 10], [8, 15, 11], s, T, south="flap_back", north="flap_back_skin"),
+            prop([3, 15, 7], [8, 16, 11], s, T, up="over_top", ns="over_ns", ew="over_ew"),
+        ]
+    elements += beacon(13, 15, 8, status)
+    textures = {"particle": ref("frostedheart", DIR, "hunting_base_gear_warm"),
+                "gear": ref("frostedheart", DIR, s.name), "lamp": LAMP_REF}
+    return {"parent": "minecraft:block/block", "render_type": "minecraft:cutout", "textures": textures,
+            "elements": elements}
 
 
 def models():
-    return {NAME: model()}
+    return {core_model(NAME, st, w, HEATED): model(st, w) for st in STATUS for w in (True, False)}
 
 
 def blockstate():
-    return horizontal_blockstate(lambda c: "frostedheart:block/hunting_base", legacy_vertical="south")
+    return core_blockstate(NAME, HEATED)
 
 
-TEXTURES = {"hunting_base_front": front, "hunting_base_back": back, "hunting_base_side": side,
-            "hunting_base_top": top, "hunting_base_bottom": bottom, "hunting_base_gear": gear.draw}
+TEXTURES = {"hunting_base_gear_warm": WARM.draw, "hunting_base_gear_cold": COLD.draw, "signal_lamp": LAMPS.draw}

@@ -39,6 +39,11 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.block.state.BlockState;
+import com.teammoeg.frostedheart.content.town.ui.view.BoardView;
+import java.util.List;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.view.WarehouseViewPresenter;
+import com.teammoeg.frostedheart.content.town.observation.TownOperationalStatus;
+import com.teammoeg.frostedheart.content.town.observation.TownOperationalStatusProvider;
 
 public class WarehouseBlockEntity extends AbstractTownBuildingBlockEntity<WarehouseBuilding> implements MenuProvider {
 
@@ -97,5 +102,18 @@ public class WarehouseBlockEntity extends AbstractTownBuildingBlockEntity<Wareho
     @Override
     public @NotNull WarehouseBuilding createBuilding() {
         return new WarehouseBuilding(this.getBlockPos());
+    }
+
+    /**
+     * 与看板相同的状态章：复用 {@link WarehouseViewPresenter}，输入与看板界面的相同（服务端不需要的文字留空）。
+     * <p>
+     * The board's own stamp: reuses {@link WarehouseViewPresenter} with the inputs its screen passes (text the server does not need is
+     * left empty).
+     */
+    @Override
+    protected BoardView.Status boardStatus(WarehouseBuilding building, TeamTown town) {
+        TownOperationalStatus.Metric food = TownOperationalStatusProvider.foodReserveDays(town);
+        return WarehouseViewPresenter.present(new WarehouseViewPresenter.Inputs(building, worldPosition, town, "", 0, List.of(),
+                food.available() ? food.value() : null, town.getAllResidents().size())).header().status();
     }
 }

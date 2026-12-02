@@ -15,21 +15,6 @@
       "model": "frostedheart:block/warehouse_interface",
       "y": 270
     },
-    "facing=north,transport_state=disabled": {
-      "model": "frostedheart:block/warehouse_interface_disabled"
-    },
-    "facing=east,transport_state=disabled": {
-      "model": "frostedheart:block/warehouse_interface_disabled",
-      "y": 90
-    },
-    "facing=south,transport_state=disabled": {
-      "model": "frostedheart:block/warehouse_interface_disabled",
-      "y": 180
-    },
-    "facing=west,transport_state=disabled": {
-      "model": "frostedheart:block/warehouse_interface_disabled",
-      "y": 270
-    },
     "facing=north,transport_state=shortage": {
       "model": "frostedheart:block/warehouse_interface_shortage"
     },
@@ -43,6 +28,21 @@
     },
     "facing=west,transport_state=shortage": {
       "model": "frostedheart:block/warehouse_interface_shortage",
+      "y": 270
+    },
+    "facing=north,transport_state=disabled": {
+      "model": "frostedheart:block/warehouse_interface_disabled"
+    },
+    "facing=east,transport_state=disabled": {
+      "model": "frostedheart:block/warehouse_interface_disabled",
+      "y": 90
+    },
+    "facing=south,transport_state=disabled": {
+      "model": "frostedheart:block/warehouse_interface_disabled",
+      "y": 180
+    },
+    "facing=west,transport_state=disabled": {
+      "model": "frostedheart:block/warehouse_interface_disabled",
       "y": 270
     },
     "facing=north,transport_state=unavailable": {

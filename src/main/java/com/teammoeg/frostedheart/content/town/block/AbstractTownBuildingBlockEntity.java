@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.content.town.block;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.jetbrains.annotations.NotNull;
@@ -35,10 +36,13 @@ import com.teammoeg.frostedheart.content.town.ITownWithBuildings;
 import com.teammoeg.frostedheart.content.town.TeamTownData;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 import com.teammoeg.frostedheart.content.town.provider.ITownProviderSerializable;
+import com.teammoeg.frostedheart.content.town.resident.Resident;
+import com.teammoeg.frostedheart.content.town.ui.view.BoardView;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -56,6 +60,9 @@ public abstract class AbstractTownBuildingBlockEntity<T extends AbstractTownBuil
 
     private static final int ENVIRONMENT_REFRESH_TICKS = 20;
     private static final int STRUCTURE_REFRESH_TICKS = 200;
+    private static final int STATUS_REFRESH_TICKS = 40;
+    private long nextStatusRefresh;
+    private boolean statusFailureLogged;
     private SchedulerQueue.Registration scanRegistration;
     private long nextStructureRefresh;
     private long nextEnvironmentRefresh;
@@ -109,6 +116,68 @@ public abstract class AbstractTownBuildingBlockEntity<T extends AbstractTownBuil
         long now = level.getGameTime();
         nextStructureRefresh = now + (lastScanCompleted ? STRUCTURE_REFRESH_TICKS : ENVIRONMENT_REFRESH_TICKS);
         nextEnvironmentRefresh = now + ENVIRONMENT_REFRESH_TICKS;
+        refreshStatus();
+    }
+
+    /**
+     * 这座建筑的看板此刻会在页首盖哪枚状态章。仅在服务端调用；实现应复用看板的展示逻辑，使方块与界面永远一致。
+     * <p>
+     * The stamp this building's board would show in its header right now. Server side only; implementations reuse the
+     * board's presenter so that the block and the screen always agree.
+     *
+     * @param building 建筑 / the building
+     * @param town     建筑所属城镇 / the building's town
+     * @return 看板状态 / the board status
+     */
+    protected BoardView.Status boardStatus(T building, TeamTown town) {
+        return building.isBuildingWorkable() ? BoardView.Status.RUNNING : BoardView.Status.STOPPED;
+    }
+
+    /**
+     * 住在（或在）这座建筑工作的居民，与建筑菜单列出的相同，供 {@link #boardStatus} 构造看板输入。
+     * <p>
+     * The residents who live (or work) at this core, as the building's menu lists them, for {@link #boardStatus}.
+     *
+     * @param town 城镇 / the town
+     * @param home true 取住户，false 取员工 / true for those housed here, false for those working here
+     * @return 居民列表 / the residents
+     */
+    protected List<Resident> residentsHere(TeamTown town, boolean home) {
+        return town.getAllResidents().stream()
+                .filter(resident -> worldPosition.equals(home ? resident.getHousePos() : resident.getWorkPos()))
+                .toList();
+    }
+
+    /**
+     * 重新求出看板状态，变化时写入方块状态的 {@link AbstractTownBuildingBlock#STATUS}，客户端随之换模型。
+     * <p>
+     * Works out the board status again and, when it changed, writes it to the block's
+     * {@link AbstractTownBuildingBlock#STATUS} so that clients switch the model.
+     */
+    public void refreshStatus() {
+        if (!(level instanceof ServerLevel) || !isStillValid()) {
+            return;
+        }
+        nextStatusRefresh = level.getGameTime() + STATUS_REFRESH_TICKS;
+        TownCoreStatus status = TownCoreStatus.STOPPED;
+        try {
+            Optional<T> building = getBuilding();
+            if (building.isPresent() && getTown() instanceof TeamTown town) {
+                status = TownCoreStatus.of(boardStatus(building.get(), town));
+            }
+        } catch (RuntimeException failure) {
+            if (!statusFailureLogged) {
+                statusFailureLogged = true;
+                FHMain.LOGGER.error("Town building status failed at {}", worldPosition, failure);
+            }
+            return;
+        }
+        BlockState state = getBlockState();
+        if (state.hasProperty(AbstractTownBuildingBlock.STATUS) && state.getValue(AbstractTownBuildingBlock.STATUS) != status) {
+            BlockState next = state.setValue(AbstractTownBuildingBlock.STATUS, status);
+            level.setBlock(worldPosition, next, Block.UPDATE_CLIENTS);
+            setBlockState(next);
+        }
     }
 
     @Override
@@ -134,6 +203,9 @@ public abstract class AbstractTownBuildingBlockEntity<T extends AbstractTownBuil
                 nextEnvironmentRefresh = now + ENVIRONMENT_REFRESH_TICKS;
             }
         });
+        if (level.getGameTime() >= nextStatusRefresh) {
+            refreshStatus();
+        }
     }
 
     public boolean isStillValid(){
@@ -164,6 +236,7 @@ public abstract class AbstractTownBuildingBlockEntity<T extends AbstractTownBuil
         super.onLoad();
         nextStructureRefresh = 0;
         nextEnvironmentRefresh = 0;
+        nextStatusRefresh = 0;
         addToSchedulerQueue();
     }
 

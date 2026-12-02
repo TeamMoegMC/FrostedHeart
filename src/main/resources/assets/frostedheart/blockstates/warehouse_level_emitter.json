@@ -1,18 +1,33 @@
 {
   "variants": {
-    "facing=north": {
+    "facing=north,powered=false": {
       "model": "frostedheart:block/warehouse_level_emitter"
     },
-    "facing=east": {
+    "facing=east,powered=false": {
       "model": "frostedheart:block/warehouse_level_emitter",
       "y": 90
     },
-    "facing=south": {
+    "facing=south,powered=false": {
       "model": "frostedheart:block/warehouse_level_emitter",
       "y": 180
     },
-    "facing=west": {
+    "facing=west,powered=false": {
       "model": "frostedheart:block/warehouse_level_emitter",
+      "y": 270
+    },
+    "facing=north,powered=true": {
+      "model": "frostedheart:block/warehouse_level_emitter_on"
+    },
+    "facing=east,powered=true": {
+      "model": "frostedheart:block/warehouse_level_emitter_on",
+      "y": 90
+    },
+    "facing=south,powered=true": {
+      "model": "frostedheart:block/warehouse_level_emitter_on",
+      "y": 180
+    },
+    "facing=west,powered=true": {
+      "model": "frostedheart:block/warehouse_level_emitter_on",
       "y": 270
     }
   }

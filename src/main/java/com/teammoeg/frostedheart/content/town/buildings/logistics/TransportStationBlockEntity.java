@@ -37,6 +37,9 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.block.state.BlockState;
+import com.teammoeg.frostedheart.content.town.TeamTown;
+import com.teammoeg.frostedheart.content.town.ui.view.BoardView;
+import com.teammoeg.frostedheart.content.town.buildings.logistics.view.TransportStationViewPresenter;
 
 /** Scans and exposes the logical building owned by a transport-station core. */
 public class TransportStationBlockEntity
@@ -112,5 +115,17 @@ public class TransportStationBlockEntity
     @Override
     public Component getDisplayName() {
         return Component.translatable("container.frostedheart.transport_station");
+    }
+
+    /**
+     * 与看板相同的状态章：复用 {@link TransportStationViewPresenter}，输入与看板界面的相同（服务端不需要的文字留空）。
+     * <p>
+     * The board's own stamp: reuses {@link TransportStationViewPresenter} with the inputs its screen passes (text the server does not need is
+     * left empty).
+     */
+    @Override
+    protected BoardView.Status boardStatus(TransportStationBuilding building, TeamTown town) {
+        return TransportStationViewPresenter.present(new TransportStationViewPresenter.Inputs(building, worldPosition,
+                residentsHere(town, false), town, "", 0)).header().status();
     }
 }

@@ -31,7 +31,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
-import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
@@ -43,9 +42,6 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.shapes.CollisionContext;
-import net.minecraft.world.phys.shapes.Shapes;
-import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
@@ -57,7 +53,6 @@ public final class P2PTerminalBlock extends CGuiBlock<P2PTerminalBlockEntity> {
     public static final EnumProperty<P2PTerminalVisualState> VISUAL_STATE =
             EnumProperty.create("visual_state", P2PTerminalVisualState.class);
 
-    private static final VoxelShape BODY = Block.box(1, 0, 1, 15, 14, 15);
     private final P2PTerminalRole role;
 
     public P2PTerminalBlock(Properties properties, P2PTerminalRole role) {
@@ -157,41 +152,6 @@ public final class P2PTerminalBlock extends CGuiBlock<P2PTerminalBlockEntity> {
                 && level.getBlockEntity(pos) instanceof P2PTerminalBlockEntity terminal) {
             terminal.onNeighborFactChanged();
         }
-    }
-
-    @Override
-    public VoxelShape getShape(
-            BlockState state,
-            BlockGetter level,
-            BlockPos pos,
-            CollisionContext context
-    ) {
-        Direction facing = state.getValue(FACING);
-        return switch (role) {
-            case SHIPPING -> BODY;
-            case RECEIVING -> Shapes.or(BODY, frontPort(facing, 4, 12));
-            case BIDIRECTIONAL -> Shapes.or(BODY, frontPort(facing, 6, 10),
-                    sideMeter(facing));
-        };
-    }
-
-    private static VoxelShape frontPort(Direction facing, int from, int to) {
-        return switch (facing) {
-            case NORTH -> Block.box(from, 4, 0, to, 12, 2);
-            case SOUTH -> Block.box(from, 4, 14, to, 12, 16);
-            case WEST -> Block.box(0, 4, from, 2, 12, to);
-            case EAST -> Block.box(14, 4, from, 16, 12, to);
-            case UP -> Block.box(from, 14, 4, to, 16, 12);
-            case DOWN -> Block.box(from, 0, 4, to, 2, 12);
-        };
-    }
-
-    private static VoxelShape sideMeter(Direction facing) {
-        return switch (facing) {
-            case NORTH, SOUTH -> Block.box(0, 7, 5, 2, 13, 11);
-            case WEST, EAST -> Block.box(5, 7, 0, 11, 13, 2);
-            case UP, DOWN -> Block.box(0, 5, 5, 2, 11, 11);
-        };
     }
 
     @Override

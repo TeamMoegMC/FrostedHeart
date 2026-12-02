@@ -1,0 +1,254 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "particle": "frostedheart:block/town/warehouse_gear",
+    "gear": "frostedheart:block/town/warehouse_gear",
+    "lamp": "frostedheart:block/town/signal_lamp"
+  },
+  "elements": [
+    {
+      "from": [
+        1,
+        0,
+        1
+      ],
+      "to": [
+        15,
+        2,
+        15
+      ],
+      "faces": {
+        "north": {
+          "texture": "#gear",
+          "uv": [
+            0.0,
+            12.5,
+            7.0,
+            13.5
+          ]
+        },
+        "south": {
+          "texture": "#gear",
+          "uv": [
+            0.0,
+            12.5,
+            7.0,
+            13.5
+          ]
+        },
+        "west": {
+          "texture": "#gear",
+          "uv": [
+            0.0,
+            12.5,
+            7.0,
+            13.5
+          ]
+        },
+        "east": {
+          "texture": "#gear",
+          "uv": [
+            0.0,
+            12.5,
+            7.0,
+            13.5
+          ]
+        },
+        "up": {
+          "texture": "#gear",
+          "uv": [
+            0.0,
+            0.0,
+            7.0,
+            7.0
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        2,
+        2
+      ],
+      "to": [
+        14,
+        9,
+        14
+      ],
+      "faces": {
+        "north": {
+          "texture": "#gear",
+          "uv": [
+            7.0,
+            6.0,
+            13.0,
+            9.5
+          ]
+        },
+        "south": {
+          "texture": "#gear",
+          "uv": [
+            7.0,
+            6.0,
+            13.0,
+            9.5
+          ]
+        },
+        "west": {
+          "texture": "#gear",
+          "uv": [
+            7.0,
+            6.0,
+            13.0,
+            9.5
+          ]
+        },
+        "east": {
+          "texture": "#gear",
+          "uv": [
+            7.0,
+            6.0,
+            13.0,
+            9.5
+          ]
+        },
+        "up": {
+          "texture": "#gear",
+          "uv": [
+            7.0,
+            0.0,
+            13.0,
+            6.0
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        7,
+        9,
+        7
+      ],
+      "to": [
+        9,
+        11,
+        9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#lamp",
+          "uv": [
+            6.0,
+            5.0,
+            8.0,
+            7.0
+          ],
+          "forge_data": {
+            "block_light": 12,
+            "sky_light": 12
+          }
+        },
+        "south": {
+          "texture": "#lamp",
+          "uv": [
+            6.0,
+            5.0,
+            8.0,
+            7.0
+          ],
+          "forge_data": {
+            "block_light": 12,
+            "sky_light": 12
+          }
+        },
+        "west": {
+          "texture": "#lamp",
+          "uv": [
+            6.0,
+            5.0,
+            8.0,
+            7.0
+          ],
+          "forge_data": {
+            "block_light": 12,
+            "sky_light": 12
+          }
+        },
+        "east": {
+          "texture": "#lamp",
+          "uv": [
+            6.0,
+            5.0,
+            8.0,
+            7.0
+          ],
+          "forge_data": {
+            "block_light": 12,
+            "sky_light": 12
+          }
+        }
+      }
+    },
+    {
+      "from": [
+        7,
+        11,
+        7
+      ],
+      "to": [
+        9,
+        12,
+        9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#lamp",
+          "uv": [
+            12.0,
+            5.0,
+            14.0,
+            6.0
+          ]
+        },
+        "south": {
+          "texture": "#lamp",
+          "uv": [
+            12.0,
+            5.0,
+            14.0,
+            6.0
+          ]
+        },
+        "west": {
+          "texture": "#lamp",
+          "uv": [
+            12.0,
+            5.0,
+            14.0,
+            6.0
+          ]
+        },
+        "east": {
+          "texture": "#lamp",
+          "uv": [
+            12.0,
+            5.0,
+            14.0,
+            6.0
+          ]
+        },
+        "up": {
+          "texture": "#lamp",
+          "uv": [
+            8.0,
+            3.0,
+            10.0,
+            5.0
+          ]
+        }
+      }
+    }
+  ]
+}

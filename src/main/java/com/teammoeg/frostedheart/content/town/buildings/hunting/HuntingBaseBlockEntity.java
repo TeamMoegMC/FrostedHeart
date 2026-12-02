@@ -47,6 +47,9 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.util.LazyOptional;
+import com.teammoeg.frostedheart.content.town.TeamTown;
+import com.teammoeg.frostedheart.content.town.ui.view.BoardView;
+import com.teammoeg.frostedheart.content.town.buildings.hunting.view.HuntingBaseViewPresenter;
 
 public class HuntingBaseBlockEntity extends AbstractTownBuildingBlockEntity<HuntingBaseBuilding> implements MenuProvider {
 	final HeatEndpoint endpoint;
@@ -225,5 +228,17 @@ public class HuntingBaseBlockEntity extends AbstractTownBuildingBlockEntity<Hunt
     @Override
     public Component getDisplayName() {
         return Component.translatable("container.frostedheart.hunting_base");
+    }
+
+    /**
+     * 与看板相同的状态章：复用 {@link HuntingBaseViewPresenter}，输入与看板界面的相同（服务端不需要的文字留空）。
+     * <p>
+     * The board's own stamp: reuses {@link HuntingBaseViewPresenter} with the inputs its screen passes (text the server does not need is
+     * left empty).
+     */
+    @Override
+    protected BoardView.Status boardStatus(HuntingBaseBuilding building, TeamTown town) {
+        return HuntingBaseViewPresenter.present(new HuntingBaseViewPresenter.Inputs(building, worldPosition, residentsHere(town, false),
+                town, "", 0)).header().status();
     }
 }

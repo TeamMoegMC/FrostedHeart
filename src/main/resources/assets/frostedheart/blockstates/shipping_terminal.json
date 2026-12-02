@@ -1,10 +1,188 @@
 {
   "variants": {
-    "facing=north": { "model": "frostedheart:block/shipping_terminal" },
-    "facing=east": { "model": "frostedheart:block/shipping_terminal", "y": 90 },
-    "facing=south": { "model": "frostedheart:block/shipping_terminal", "y": 180 },
-    "facing=west": { "model": "frostedheart:block/shipping_terminal", "y": 270 },
-    "facing=up": { "model": "frostedheart:block/shipping_terminal", "x": 270 },
-    "facing=down": { "model": "frostedheart:block/shipping_terminal", "x": 90 }
+    "facing=north,visual_state=unbound": {
+      "model": "frostedheart:block/shipping_terminal_unbound"
+    },
+    "facing=east,visual_state=unbound": {
+      "model": "frostedheart:block/shipping_terminal_unbound",
+      "y": 90
+    },
+    "facing=south,visual_state=unbound": {
+      "model": "frostedheart:block/shipping_terminal_unbound",
+      "y": 180
+    },
+    "facing=west,visual_state=unbound": {
+      "model": "frostedheart:block/shipping_terminal_unbound",
+      "y": 270
+    },
+    "facing=up,visual_state=unbound": {
+      "model": "frostedheart:block/shipping_terminal_unbound",
+      "x": 270
+    },
+    "facing=down,visual_state=unbound": {
+      "model": "frostedheart:block/shipping_terminal_unbound",
+      "x": 90
+    },
+    "facing=north,visual_state=idle": {
+      "model": "frostedheart:block/shipping_terminal_idle"
+    },
+    "facing=east,visual_state=idle": {
+      "model": "frostedheart:block/shipping_terminal_idle",
+      "y": 90
+    },
+    "facing=south,visual_state=idle": {
+      "model": "frostedheart:block/shipping_terminal_idle",
+      "y": 180
+    },
+    "facing=west,visual_state=idle": {
+      "model": "frostedheart:block/shipping_terminal_idle",
+      "y": 270
+    },
+    "facing=up,visual_state=idle": {
+      "model": "frostedheart:block/shipping_terminal_idle",
+      "x": 270
+    },
+    "facing=down,visual_state=idle": {
+      "model": "frostedheart:block/shipping_terminal_idle",
+      "x": 90
+    },
+    "facing=north,visual_state=transferring": {
+      "model": "frostedheart:block/shipping_terminal_transferring"
+    },
+    "facing=east,visual_state=transferring": {
+      "model": "frostedheart:block/shipping_terminal_transferring",
+      "y": 90
+    },
+    "facing=south,visual_state=transferring": {
+      "model": "frostedheart:block/shipping_terminal_transferring",
+      "y": 180
+    },
+    "facing=west,visual_state=transferring": {
+      "model": "frostedheart:block/shipping_terminal_transferring",
+      "y": 270
+    },
+    "facing=up,visual_state=transferring": {
+      "model": "frostedheart:block/shipping_terminal_transferring",
+      "x": 270
+    },
+    "facing=down,visual_state=transferring": {
+      "model": "frostedheart:block/shipping_terminal_transferring",
+      "x": 90
+    },
+    "facing=north,visual_state=redstone_paused": {
+      "model": "frostedheart:block/shipping_terminal_redstone_paused"
+    },
+    "facing=east,visual_state=redstone_paused": {
+      "model": "frostedheart:block/shipping_terminal_redstone_paused",
+      "y": 90
+    },
+    "facing=south,visual_state=redstone_paused": {
+      "model": "frostedheart:block/shipping_terminal_redstone_paused",
+      "y": 180
+    },
+    "facing=west,visual_state=redstone_paused": {
+      "model": "frostedheart:block/shipping_terminal_redstone_paused",
+      "y": 270
+    },
+    "facing=up,visual_state=redstone_paused": {
+      "model": "frostedheart:block/shipping_terminal_redstone_paused",
+      "x": 270
+    },
+    "facing=down,visual_state=redstone_paused": {
+      "model": "frostedheart:block/shipping_terminal_redstone_paused",
+      "x": 90
+    },
+    "facing=north,visual_state=shortage": {
+      "model": "frostedheart:block/shipping_terminal_shortage"
+    },
+    "facing=east,visual_state=shortage": {
+      "model": "frostedheart:block/shipping_terminal_shortage",
+      "y": 90
+    },
+    "facing=south,visual_state=shortage": {
+      "model": "frostedheart:block/shipping_terminal_shortage",
+      "y": 180
+    },
+    "facing=west,visual_state=shortage": {
+      "model": "frostedheart:block/shipping_terminal_shortage",
+      "y": 270
+    },
+    "facing=up,visual_state=shortage": {
+      "model": "frostedheart:block/shipping_terminal_shortage",
+      "x": 270
+    },
+    "facing=down,visual_state=shortage": {
+      "model": "frostedheart:block/shipping_terminal_shortage",
+      "x": 90
+    },
+    "facing=north,visual_state=receiver_container_unavailable": {
+      "model": "frostedheart:block/shipping_terminal_receiver_container_unavailable"
+    },
+    "facing=east,visual_state=receiver_container_unavailable": {
+      "model": "frostedheart:block/shipping_terminal_receiver_container_unavailable",
+      "y": 90
+    },
+    "facing=south,visual_state=receiver_container_unavailable": {
+      "model": "frostedheart:block/shipping_terminal_receiver_container_unavailable",
+      "y": 180
+    },
+    "facing=west,visual_state=receiver_container_unavailable": {
+      "model": "frostedheart:block/shipping_terminal_receiver_container_unavailable",
+      "y": 270
+    },
+    "facing=up,visual_state=receiver_container_unavailable": {
+      "model": "frostedheart:block/shipping_terminal_receiver_container_unavailable",
+      "x": 270
+    },
+    "facing=down,visual_state=receiver_container_unavailable": {
+      "model": "frostedheart:block/shipping_terminal_receiver_container_unavailable",
+      "x": 90
+    },
+    "facing=north,visual_state=peer_unloaded": {
+      "model": "frostedheart:block/shipping_terminal_peer_unloaded"
+    },
+    "facing=east,visual_state=peer_unloaded": {
+      "model": "frostedheart:block/shipping_terminal_peer_unloaded",
+      "y": 90
+    },
+    "facing=south,visual_state=peer_unloaded": {
+      "model": "frostedheart:block/shipping_terminal_peer_unloaded",
+      "y": 180
+    },
+    "facing=west,visual_state=peer_unloaded": {
+      "model": "frostedheart:block/shipping_terminal_peer_unloaded",
+      "y": 270
+    },
+    "facing=up,visual_state=peer_unloaded": {
+      "model": "frostedheart:block/shipping_terminal_peer_unloaded",
+      "x": 270
+    },
+    "facing=down,visual_state=peer_unloaded": {
+      "model": "frostedheart:block/shipping_terminal_peer_unloaded",
+      "x": 90
+    },
+    "facing=north,visual_state=unavailable": {
+      "model": "frostedheart:block/shipping_terminal_unavailable"
+    },
+    "facing=east,visual_state=unavailable": {
+      "model": "frostedheart:block/shipping_terminal_unavailable",
+      "y": 90
+    },
+    "facing=south,visual_state=unavailable": {
+      "model": "frostedheart:block/shipping_terminal_unavailable",
+      "y": 180
+    },
+    "facing=west,visual_state=unavailable": {
+      "model": "frostedheart:block/shipping_terminal_unavailable",
+      "y": 270
+    },
+    "facing=up,visual_state=unavailable": {
+      "model": "frostedheart:block/shipping_terminal_unavailable",
+      "x": 270
+    },
+    "facing=down,visual_state=unavailable": {
+      "model": "frostedheart:block/shipping_terminal_unavailable",
+      "x": 90
+    }
   }
 }

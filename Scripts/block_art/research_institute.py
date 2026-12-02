@@ -1,361 +1,273 @@
-"""Research institute: a card-catalogue cabinet — an oak case of sixteen small drawers, each with a brass label holder
-and a ring pull, on a walnut plinth under a top board — with one drawer pulled out on its index cards, and on top a
-brass microscope and a stack of bound reports.
+"""Research institute: an engineer's drafting table — oak legs on steel shoes with steel braces, a drawing board tilted
+toward the drafter with a pencil ledge along its foot, and under it a copper serpentine heater fed by the heat network.
+The back-right leg rises as a post for the beacon.
 
-The front's grid is 26 × 22 px: pairs of 5 px drawers either side of a 2 px centre stile, four rows of 4 px. The case
-is centred in x and z, so the two sides sample the same columns of their elevation texture.
+State: warm (lit) glows ember-red between the coil's turns; cold has the coil dark and rime on the tops. The board
+shows how the work goes: when it runs, a blueprint pinned out with loose sheets, a set square and pencils on the
+ledge; when it is held back (empty desks, researchers off duty, a cool or dim room) the blueprint alone; when it has
+stopped, the board is covered by a canvas sheet. The beacon gives the board's status.
 """
-import random
-
-from kit import (WOOD, WALNUT, BRASS, BLACK, CREAM, PAPER, RED, BLUE, GREEN, LEATHER, GOLD_LEAF, GLASS, INK,
-                 Tex, Sheet, box, face, prop, planks, grain, hline, vline, fill_region, bevel_region, strip_region, ref,
-                 horizontal_blockstate)
+from kit import Sheet, Tex, prop
+from style import (OAK, STEEL, COPPER, EMBER, FROST, SOOT, BRASS, CANVAS, PAPER, boards, fill, STATUS, beacon,
+                   core_blockstate, core_model, core_states, LAMPS, LAMP_REF, ref)
 
 NAME = "research_institute"
 DIR = "town"
-PREVIEWS = [(NAME, False)]
+HEATED = True
+ITEM_MODEL = core_model(NAME, "running", True, HEATED)
+STATES = core_states(NAME, HEATED)
 
-CASE_X, CASE_Z = (1.5, 14.5), (2.5, 13.5)
-BOARD_X, BOARD_Z = (1, 15), (2, 14)  # the top board and the plinth share a footprint
-PLINTH_TOP, CASE_TOP, BOARD_TOP = 1, 12, 13
-# Columns of the drawers on the front texture (x0 of each 5 px drawer) and rows (y0 of each 4 px drawer).
-COLS = (4, 10, 17, 23)
-ROWS = (9, 14, 19, 24)
-PULLED = (2, 1)  # (column, row) of the drawer that is pulled out
-
-
-def px(v):
-    return int(round(v * 2))
+# Blueprint paper, muted to sit with the steel. Dark → light.
+PRINT = ["#1f3245", "#2a435b", "#365470", "#7d98ae", "#b3c5d3"]
+PENCIL = {"yellow": "#b8952e", "red": "#8f3026", "lead": "#2a2a2a"}
+CORD = "#4a3c26"
+# The drawing board leans toward the drafter at the north: its far edge rises.
+TILT = {"origin": [8, 11, 8], "axis": "x", "angle": -22.5}
 
 
-def drawer_front(t, x0, y0, seed):
-    """A 5 × 4 px drawer: a lit top-left bevel, a brass label holder with a card in it, a ring pull below."""
-    rnd = random.Random(seed)
-    t.rect(x0, y0, x0 + 5, y0 + 4, WOOD[5])
-    for x in range(x0 + 1, x0 + 4):
-        if rnd.random() < 0.3:
-            t.set(x, y0 + 2, WOOD[4])
-    hline(t, x0, x0 + 5, y0, WOOD[6])
-    vline(t, x0, y0, y0 + 4, WOOD[6])
-    hline(t, x0, x0 + 5, y0 + 3, WOOD[3])
-    vline(t, x0 + 4, y0, y0 + 4, WOOD[3])
-    t.set(x0 + 1, y0 + 1, BRASS[3])
-    t.set(x0 + 2, y0 + 1, CREAM[3] if rnd.random() < 0.75 else CREAM[2])
-    t.set(x0 + 3, y0 + 1, BRASS[2])
-    t.set(x0 + 2, y0 + 2, BRASS[4])
+def turned(fn, w, h):
+    """Draws a picture the way the drafter at the north sees it: an up face's texture reads upside down to them."""
+    def draw(t, x0, y0, x1, y1):
+        tmp = Tex(max(w, h))
+        fn(tmp, 0, 0, w, h)
+        for y in range(h):
+            for x in range(w):
+                t.set(x0 + w - 1 - x, y0 + h - 1 - y, tmp.get(x, y))
+    return draw
 
 
-def front():
-    t = Tex()
-    # Top board edge (rows 6–7) and the walnut plinth (rows 30–31), the full footprint wide.
-    grain(t, 2, 6, 30, 8, 11, vertical=False, palette=WOOD, base=5)
-    hline(t, 2, 30, 6, WOOD[7])
-    hline(t, 2, 30, 7, WOOD[3])
-    t.rect(13, 6, 19, 8, BRASS[3])
-    hline(t, 13, 19, 6, BRASS[5])
-    for x in (14, 15, 17):
-        t.set(x, 7, BRASS[1])
-    t.rect(2, 30, 30, 32, WALNUT[3])
-    hline(t, 2, 30, 30, WALNUT[5])
-    hline(t, 2, 30, 31, WALNUT[1])
-    # The case front: a frame and stiles of a darker oak with the drawers set into it.
-    x0, x1 = px(16 - CASE_X[1]), px(16 - CASE_X[0])
-    t.rect(x0, 8, x1, 30, WOOD[3])
-    hline(t, x0, x1, 8, WOOD[1])  # shadow under the board
-    vline(t, x0, 8, 30, WOOD[4])
-    vline(t, x1 - 1, 8, 30, WOOD[2])
-    vline(t, 15, 9, 28, WOOD[4])
-    vline(t, 16, 9, 28, WOOD[2])
-    hline(t, x0, x1, 28, WOOD[4])
-    hline(t, x0, x1, 29, WOOD[2])
-    for c, cx in enumerate(COLS):
-        for r, cy in enumerate(ROWS):
-            if (c, r) == PULLED:
-                t.rect(cx, cy, cx + 5, cy + 4, WOOD[0])  # the empty slot
-                hline(t, cx, cx + 5, cy + 3, WOOD[1])
-            else:
-                drawer_front(t, cx, cy, c * 7 + r)
-    return t
-
-
-def side():
-    """The case's side, a frame round a raised panel; the board edge above and the plinth below."""
-    t = Tex()
-    grain(t, px(BOARD_Z[0]), 6, px(BOARD_Z[1]), 8, 21, vertical=False, palette=WOOD, base=5)
-    hline(t, px(BOARD_Z[0]), px(BOARD_Z[1]), 6, WOOD[7])
-    hline(t, px(BOARD_Z[0]), px(BOARD_Z[1]), 7, WOOD[3])
-    t.rect(px(BOARD_Z[0]), 30, px(BOARD_Z[1]), 32, WALNUT[3])
-    hline(t, px(BOARD_Z[0]), px(BOARD_Z[1]), 30, WALNUT[5])
-    hline(t, px(BOARD_Z[0]), px(BOARD_Z[1]), 31, WALNUT[1])
-    x0, x1 = px(CASE_Z[0]), px(CASE_Z[1])
-    t.rect(x0, 8, x1, 30, WOOD[4])
-    hline(t, x0, x1, 8, WOOD[1])
-    vline(t, x0, 8, 30, WOOD[5])
-    vline(t, x1 - 1, 8, 30, WOOD[2])
-    grain(t, x0 + 3, 11, x1 - 3, 27, 22, vertical=True, palette=WOOD, base=4)
-    t.outline(x0 + 2, 10, x1 - 2, 28, WOOD[2], WOOD[6])  # the recess
-    t.outline(x0 + 3, 11, x1 - 3, 27, WOOD[6], WOOD[3])  # the panel's raised field
-    return t
-
-
-def back():
-    t = Tex()
-    grain(t, 2, 6, 30, 8, 31, vertical=False, palette=WOOD, base=5)
-    hline(t, 2, 30, 6, WOOD[7])
-    hline(t, 2, 30, 7, WOOD[3])
-    t.rect(2, 30, 30, 32, WALNUT[3])
-    hline(t, 2, 30, 30, WALNUT[5])
-    hline(t, 2, 30, 31, WALNUT[1])
-    x0, x1 = px(CASE_X[0]), px(CASE_X[1])
-    planks(t, x0, 8, x1, 30, 32, board=6, vertical=True, palette=WOOD, base=3)
-    hline(t, x0, x1, 8, WOOD[1])
-    return t
-
-
-def top():
-    t = Tex()
-    x0, x1, z0, z1 = px(BOARD_X[0]), px(BOARD_X[1]), px(BOARD_Z[0]), px(BOARD_Z[1])
-    planks(t, x0, z0, x1, z1, 41, board=8, palette=WOOD, base=5)
-    t.outline(x0, z0, x1, z1, WOOD[7], WOOD[3])
-    # A moulded lip just inside the edge.
-    t.outline(x0 + 1, z0 + 1, x1 - 1, z1 - 1, WOOD[6], WOOD[4])
-    return t
-
-
-def bottom():
-    t = Tex()
-    planks(t, 0, 0, 32, 32, 51, board=8, palette=WALNUT, base=3)
-    return t
-
-
-# --- The gear sheet: the pulled drawer and its cards, the microscope, the reports. ---------------------------------
-
-gear = Sheet("research_institute_gear")
-
-
-def draw_pulled_front(t, x0, y0, x1, y1):
-    drawer_front(t, x0, y0, 99)
-
-
-def draw_drawer_side(t, x0, y0, x1, y1):
-    t.rect(x0, y0, x1, y1, WOOD[4])
-    hline(t, x0, x1, y0, WOOD[6])
-    hline(t, x0, x1, y1 - 1, WOOD[2])
-
-
-def draw_drawer_top(t, x0, y0, x1, y1):
-    """The open drawer from above, 5 × 4 px: its rim and the index cards' top edges packed inside."""
-    t.rect(x0, y0, x1, y1, WOOD[5])
-    for y in range(y0 + 1, y1):
-        for x in range(x0 + 1, x1 - 1):
-            t.set(x, y, CREAM[4] if (y - y0) % 2 else CREAM[2])
-
-
-def draw_cards_front(t, x0, y0, x1, y1):
-    """The front card of the stack standing proud of the drawer, with an index tab and a ruled line."""
-    t.rect(x0, y0, x1, y1, CREAM[4])
-    t.set(x0 + 1, y0, BLUE[2])
-
-
-def draw_cards_top(t, x0, y0, x1, y1):
+def speckle_frost(t, x0, y0, x1, y1, seed, back_row=True):
     for y in range(y0, y1):
         for x in range(x0, x1):
-            t.set(x, y, CREAM[5] if (y - y0) % 2 == 0 else CREAM[1])
-    t.set(x0 + 1, y0, BLUE[2])
-    t.set(x1 - 2, y0 + 2, RED[2])
+            k = (x * 7 + y * 13 + seed) % 17
+            if k == 0:
+                t.set(x, y, FROST[2])
+            elif k == 9 and (x + y) % 2:
+                t.set(x, y, FROST[3])
+    if back_row:
+        for x in range(x0, x1, 2):
+            t.set(x, y0, FROST[3])
 
 
-gear.add("pulled_front", 2.5, 2, draw_pulled_front)
-gear.add("pulled_side", 2, 2, draw_drawer_side)
-gear.add("pulled_top", 2.5, 2, draw_drawer_top)
-gear.add("pulled_bottom", 2.5, 2, fill_region(WOOD[2]))
-gear.add("cards_front", 2, 0.5, draw_cards_front)
-gear.add("cards_side", 1.5, 0.5, fill_region(CREAM[2]))
-gear.add("cards_top", 2, 1.5, draw_cards_top)
+def board_top(extras, cold):
+    """The board seen by the drafter: an oak rim, the blueprint pinned at its corners, and for a working table loose
+    sheets and a set square. Drawn upright, then turned for the up face."""
+    def picture(t, x0, y0, x1, y1):
+        boards(t, x0, y0, x1, y1, seed=61, band=4, nails=False, base=4)
+        bx0, by0, bx1, by1 = x0 + 1, y0 + 1, x1 - 1, y1 - 1
+        t.rect(bx0, by0, bx1, by1, PRINT[1])
+        for y in range(by0 + 2, by1, 3):
+            for x in range(bx0 + 1, bx1, 3):
+                t.set(x, y, PRINT[2])
+        t.outline(bx0 + 1, by0 + 1, bx1 - 1, by1 - 1, PRINT[2], PRINT[2])
+        # A flywheel with its hub, its shaft out to a cylinder, a title block in the lower right.
+        cx, cy = bx0 + 3, by0 + 4
+        for dx, dy in ((-1, -2), (0, -2), (1, -2), (2, -1), (2, 0), (2, 1), (1, 2), (0, 2), (-1, 2), (-2, 1),
+                       (-2, 0), (-2, -1)):
+            t.set(cx + dx, cy + dy, PRINT[4])
+        t.set(cx, cy, PRINT[4])
+        t.hline(cx + 3, cx + 6, cy, PRINT[3])
+        t.outline(cx + 6, cy - 2, cx + 9, cy + 3, PRINT[3], PRINT[3])
+        t.rect(bx1 - 4, by1 - 3, bx1 - 1, by1 - 1, PRINT[3])
+        t.hline(bx1 - 4, bx1 - 1, by1 - 2, PRINT[2])
+        for x, y in ((bx0, by0), (bx1 - 1, by0), (bx0, by1 - 1), (bx1 - 1, by1 - 1)):
+            t.set(x, y, BRASS[4])
+        if extras:
+            # A loose sheet of notes over the lower left, a set square laid at the top right.
+            t.rect(bx0 + 1, by1 - 4, bx0 + 5, by1, PAPER[3])
+            t.hline(bx0 + 1, bx0 + 5, by1 - 4, PAPER[2])
+            for y in (by1 - 3, by1 - 1):
+                t.hline(bx0 + 2, bx0 + 4, y, PAPER[0])
+            sq = [(0, 0), (0, 1), (1, 1), (0, 2), (2, 2), (0, 3), (1, 3), (2, 3), (3, 3)]
+            for dx, dy in sq:
+                t.set(bx1 - 5 + dx, by0 + dy, "#a98d5e")
+        if cold:
+            speckle_frost(t, x0, y0, x1, y1, seed=3, back_row=False)
+            t.hline(x0, x1, y0, FROST[3])  # rime along the far edge, the top of the picture
+    return turned(picture, 14, 12)
 
 
-# The microscope: a black japanned foot and stage, a brass pillar, limb and tube, black knobs and eyepiece.
-def draw_foot_top(t, x0, y0, x1, y1):
-    """The horseshoe foot from above: black with a brass edge, open towards the front."""
-    t.rect(x0, y0, x1, y1, BLACK[2])
-    t.outline(x0, y0, x1, y1, BLACK[3], BLACK[0])
-    for x in range(x0 + 2, x1 - 2):
-        for y in range(y0, y0 + 3):
-            t.set(x, y, (0, 0, 0, 0))
-    t.set(x0 + 1, y1 - 2, BRASS[4])
-    t.set(x1 - 2, y1 - 2, BRASS[4])
-
-
-def draw_foot_front(t, x0, y0, x1, y1):
-    t.rect(x0, y0, x1, y1, BLACK[1])
-    for x in range(x0 + 2, x1 - 2):
-        t.set(x, y0, (0, 0, 0, 0))
-
-
-gear.add("foot_top", 4, 4.5, draw_foot_top)
-gear.add("foot_front", 4, 0.5, draw_foot_front)
-gear.add("foot_side", 4.5, 0.5, fill_region(BLACK[1]))
-gear.add("pillar", 1, 2.5, strip_region(BRASS, 3, vertical=True))
-gear.add("pillar_top", 1, 1, fill_region(BRASS[4]))
-
-
-def draw_stage_top(t, x0, y0, x1, y1):
-    t.rect(x0, y0, x1, y1, BLACK[2])
-    t.outline(x0, y0, x1, y1, BLACK[3], BLACK[0])
-    t.set(x0 + 2, y0 + 2, GLASS[4])  # the slide's aperture
-    t.set(x0 + 1, y0 + 2, CREAM[5])  # a slide clipped across it
-    t.set(x0 + 3, y0 + 2, CREAM[5])
-    t.set(x0 + 4, y0 + 2, CREAM[4])
-
-
-gear.add("stage_top", 3, 2.5, draw_stage_top)
-gear.add("stage_edge", 3, 0.5, fill_region(BLACK[1]))
-gear.add("stage_end", 2.5, 0.5, fill_region(BLACK[1]))
-gear.add("limb", 1, 3, strip_region(BRASS, 2, vertical=True))
-gear.add("limb_side", 1.5, 3, bevel_region(BRASS, 2, 1, 1))
-gear.add("limb_top", 1, 1.5, fill_region(BRASS[3]))
-
-
-def draw_tube(t, x0, y0, x1, y1):
-    """The body tube, 2 × 9 px: lacquered brass with a highlight down one side and a draw-tube line near the top."""
-    t.rect(x0, y0, x1, y1, BRASS[3])
-    vline(t, x0, y0, y1, BRASS[5])
-    vline(t, x1 - 1, y0, y1, BRASS[2])
-    hline(t, x0, x1, y0 + 2, BRASS[1])
-
-
-gear.add("tube", 1, 4.5, draw_tube)
-gear.add("tube_end", 1, 1, fill_region(BRASS[4]))
-gear.add("eyepiece", 1.5, 0.5, fill_region(BLACK[2]))
-gear.add("eyepiece_top", 1.5, 1.5, bevel_region(BLACK, 1, 2, 1))
-gear.add("nose", 0.5, 0.5, fill_region(BRASS[5]))
-gear.add("knob_end", 1, 1, bevel_region(BLACK, 2, 1, 1))
-gear.add("knob_edge", 0.5, 1, fill_region(BLACK[1]))
-
-
-# Two bound reports lying one on the other.
-def draw_cover(palette, style):
-    """A board seen from above: cloth with a gilt rule inset round it, or leather with two gilt title bars."""
-
+def cover_top(cold):
+    """A canvas sheet thrown over the board: fold shadows, a lighter crest, a cord tied across."""
     def draw(t, x0, y0, x1, y1):
-        t.rect(x0, y0, x1, y1, palette[1])
-        t.outline(x0, y0, x1, y1, palette[2], palette[0])
-        if style == "rule":
-            t.outline(x0 + 1, y0 + 1, x1 - 1, y1 - 1, GOLD_LEAF[2], GOLD_LEAF[1])
-            t.rect(x0 + 2, y0 + 2, x1 - 2, y1 - 2, palette[1])
-        else:
-            hline(t, x0 + 2, x1 - 2, y0 + 2, GOLD_LEAF[3])
-            hline(t, x0 + 3, x1 - 3, y0 + 4, GOLD_LEAF[2])
-
+        t.rect(x0, y0, x1, y1, CANVAS[2])
+        for i in range(-4, x1 - x0, 5):
+            for d in range(y1 - y0):
+                x = x0 + i + d // 2
+                if x0 <= x < x1:
+                    t.set(x, y0 + d, CANVAS[1])
+                if x0 <= x + 1 < x1:
+                    t.set(x + 1, y0 + d, CANVAS[3])
+        t.hline(x0, x1, y0 + (y1 - y0) // 2, CORD)
+        t.outline(x0, y0, x1, y1, CANVAS[3], CANVAS[0])
+        if cold:
+            speckle_frost(t, x0, y0, x1, y1, seed=8)
     return draw
 
 
-def draw_spine(palette):
+def leg(steel_top=False, cold=False):
+    """An oak leg seen side on: lit and shaded halves on a steel shoe; the beacon's post also has a steel cap."""
     def draw(t, x0, y0, x1, y1):
-        t.rect(x0, y0, x1, y1, palette[1])
-        hline(t, x0, x1, y0, palette[2])
-        for x in (x0 + 2, x1 - 3):
-            vline(t, x, y0, y1, GOLD_LEAF[3])
-
+        t.vline(x0, y0, y1, OAK[5])
+        t.vline(x1 - 1, y0, y1, OAK[3])
+        for y in range(y0 + 3, y1 - 2, 4):
+            t.set(x0, y, OAK[4])
+        t.hline(x0, x1, y1 - 2, STEEL[6])
+        t.hline(x0, x1, y1 - 1, STEEL[4])
+        if steel_top:
+            t.hline(x0, x1, y0, STEEL[7])
+            t.hline(x0, x1, y0 + 1, STEEL[5])
+            t.set(x0, y0 + 1, STEEL[8])
     return draw
 
 
-def draw_pages(cover):
-    """Page edges between the boards, seen end on."""
-
+def leg_top(cold):
     def draw(t, x0, y0, x1, y1):
-        hline(t, x0, x1, y0, cover[1])
-        for y in range(y0 + 1, y1 - 1):
-            hline(t, x0, x1, y, PAPER[3])
-        hline(t, x0, x1, y1 - 1, cover[0])
-
+        t.rect(x0, y0, x1, y1, OAK[4])
+        t.set(x0, y0, FROST[3] if cold else OAK[6])
     return draw
 
 
-gear.add("report_a_cover", 5, 6, draw_cover(GREEN, "rule"))
-gear.add("report_a_spine", 6, 1.5, draw_spine(GREEN))
-gear.add("report_a_pages_long", 6, 1.5, draw_pages(GREEN))
-gear.add("report_a_pages_end", 5, 1.5, draw_pages(GREEN))
-gear.add("report_b_cover", 4, 5, draw_cover(LEATHER, "title"))
-gear.add("report_b_spine", 5, 1, draw_spine(LEATHER))
-gear.add("report_b_pages_long", 5, 1, lambda t, x0, y0, x1, y1: (hline(t, x0, x1, y0, PAPER[3]),
-                                                                 hline(t, x0, x1, y1 - 1, LEATHER[0])))
-gear.add("report_b_pages_end", 4, 1, lambda t, x0, y0, x1, y1: (hline(t, x0, x1, y0, PAPER[3]),
-                                                                hline(t, x0, x1, y1 - 1, LEATHER[0])))
+def brace(t, x0, y0, x1, y1):
+    t.rect(x0, y0, x1, y1, STEEL[5])
+    t.set(x0, y0, STEEL[8])
+    t.set(x1 - 1, y1 - 1, STEEL[8])
 
 
-def model():
+def tube_top(cold):
+    def draw(t, x0, y0, x1, y1):
+        t.hline(x0, x1, y0, COPPER[5])
+        t.hline(x0, x1, y1 - 1, COPPER[3])
+        if cold:
+            for x in range(x0, x1, 3):
+                t.set(x, y0, FROST[3])
+    return draw
+
+
+def glow(warm):
+    def draw(t, x0, y0, x1, y1):
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                t.set(x, y, (EMBER[5] if (x + y) % 3 else EMBER[6]) if warm else SOOT[1])
+    return draw
+
+
+def ledge_up(pencils):
+    def draw(t, x0, y0, x1, y1):
+        t.hline(x0, x1, y0, OAK[6])
+        if pencils:
+            t.hline(x0 + 3, x0 + 6, y0, PENCIL["yellow"])
+            t.set(x0 + 6, y0, PENCIL["lead"])
+            t.hline(x0 + 8, x0 + 10, y0, PENCIL["red"])
+            t.set(x0 + 10, y0, PENCIL["lead"])
+    return draw
+
+
+def sheet(cold):
+    s = Sheet("research_institute_gear_cold" if cold else "research_institute_gear_warm")
+    s.add("board_top_running", 14, 12, board_top(True, cold))
+    s.add("board_top_limited", 14, 12, board_top(False, cold))
+    s.add("board_down", 14, 12, lambda t, x0, y0, x1, y1: boards(t, x0, y0, x1, y1, seed=62, band=4, nails=False,
+                                                                 base=2))
+    s.add("board_edge", 14, 1, lambda t, x0, y0, x1, y1: (t.hline(x0, x1, y0, OAK[4]), t.set(x0, y0, OAK[2]),
+                                                          t.set(x1 - 1, y0, OAK[2])))
+    s.add("board_edge_ew", 12, 1, fill(OAK[3]))
+    s.add("ledge_ns", 14, 2, lambda t, x0, y0, x1, y1: (t.hline(x0, x1, y0, OAK[5]), t.hline(x0, x1, y0 + 1, OAK[3])))
+    s.add("ledge_up", 14, 1, ledge_up(False))
+    s.add("ledge_up_pencils", 14, 1, ledge_up(True))
+    s.add("ledge_ew", 1, 2, fill(OAK[3]))
+    s.add("ledge_down", 14, 1, fill(OAK[2]))
+    s.add("cover_top", 16, 14, cover_top(cold))
+    s.add("cover_ns", 16, 2, lambda t, x0, y0, x1, y1: (t.hline(x0, x1, y0, CANVAS[3]), t.hline(x0, x1, y0 + 1, CANVAS[1])))
+    s.add("cover_ew", 14, 2, lambda t, x0, y0, x1, y1: (t.hline(x0, x1, y0, CANVAS[3]), t.hline(x0, x1, y0 + 1, CANVAS[1])))
+    s.add("cover_down", 16, 14, fill(CANVAS[1]))
+    s.add("leg9", 2, 9, leg())
+    s.add("leg13", 2, 13, leg())
+    s.add("post15", 2, 15, leg(steel_top=True))
+    s.add("leg_top", 2, 2, leg_top(cold))
+    s.add("brace_long", 8, 1, brace)
+    s.add("brace_top", 2, 8, fill(STEEL[6]))
+    s.add("brace_back", 10, 1, brace)
+    s.add("brace_back_top", 10, 1, fill(STEEL[6]))
+    s.add("tube_ns", 8, 1, lambda t, x0, y0, x1, y1: [t.set(x, y0, COPPER[3] if x % 4 else COPPER[5]) for x in range(x0, x1)])
+    s.add("tube_top", 8, 2, tube_top(cold))
+    s.add("tube_down", 8, 2, fill(COPPER[2]))
+    s.add("bend_ns", 1, 3, fill(COPPER[3]))
+    s.add("bend_ew", 2, 3, lambda t, x0, y0, x1, y1: (t.vline(x0, y0, y1, COPPER[4]), t.vline(x0 + 1, y0, y1, COPPER[2])))
+    s.add("bend_top", 1, 2, fill(FROST[2] if cold else COPPER[5]))
+    s.add("collar_ns", 1, 1, fill(STEEL[6]))
+    s.add("collar_ew", 2, 1, fill(STEEL[5]))
+    s.add("collar_top", 1, 2, fill(STEEL[7]))
+    s.add("feed_ns", 1, 1, fill(COPPER[3]))
+    s.add("feed_ew", 2, 1, fill(COPPER[2]))
+    s.add("foot_ns", 1, 1, fill(STEEL[3]))
+    s.add("foot_ew", 2, 1, fill(STEEL[2]))
+    s.add("glow_ns", 8, 1, glow(not cold))
+    s.add("glow_ew", 2, 1, glow(not cold))
+    return s
+
+
+WARM, COLD = sheet(False), sheet(True)
+
+
+def model(status, warm):
+    s = WARM if warm else COLD
     T = "#gear"
-    cx0, cx1 = CASE_X
-    cz0, cz1 = CASE_Z
-    bx0, bx1 = BOARD_X
-    bz0, bz1 = BOARD_Z
-    # The pulled drawer: its slot on the front texture, converted to model units.
-    col, row = PULLED
-    dx1 = 16 - COLS[col] / 2
-    dx0 = dx1 - 2.5
-    dy1 = 16 - ROWS[row] / 2
-    dy0 = dy1 - 2
-    tilt = {"origin": [11.5, 16, 8.5], "axis": "x", "angle": -22.5}
     elements = [
-        # Plinth, case, top board.
-        box([bx0, 0, bz0], [bx1, PLINTH_TOP, bz1], {"north": face("#front"), "south": face("#back"),
-                                                    "west": face("#side"), "east": face("#side"),
-                                                    "up": face("#top"), "down": face("#bottom", cull="down")}),
-        box([cx0, PLINTH_TOP, cz0], [cx1, CASE_TOP, cz1], {"north": face("#front"), "south": face("#back"),
-                                                           "west": face("#side"), "east": face("#side")}),
-        box([bx0, CASE_TOP, bz0], [bx1, BOARD_TOP, bz1], {"north": face("#front"), "south": face("#back"),
-                                                          "west": face("#side"), "east": face("#side"),
-                                                          "up": face("#top"), "down": face("#bottom")}),
-        # The pulled drawer and the cards standing in it.
-        prop([dx0, dy0, cz0 - 2], [dx1, dy1, cz0], gear, T, north="pulled_front", ew="pulled_side", up="pulled_top",
-             down="pulled_bottom"),
-        prop([dx0 + 0.25, dy1, cz0 - 1.5], [dx1 - 0.25, dy1 + 0.5, cz0], gear, T, north="cards_front",
-             ew="cards_side", up="cards_top"),
-        # Microscope: foot, pillar, stage, limb, then the tilted tube with its objective and eyepiece.
-        prop([9.5, BOARD_TOP, 6], [13.5, BOARD_TOP + 0.5, 10.5], gear, T, north="foot_front", south="foot_front",
-             ew="foot_side", up="foot_top"),
-        prop([11, BOARD_TOP + 0.5, 9], [12, BOARD_TOP + 3, 10], gear, T, ns="pillar", ew="pillar", up="pillar_top"),
-        prop([10, BOARD_TOP + 2.5, 6.5], [13, BOARD_TOP + 3, 9], gear, T, ns="stage_edge", ew="stage_end",
-             up="stage_top", down="stage_top"),
-        prop([11, BOARD_TOP + 3, 8.5], [12, BOARD_TOP + 6, 10], gear, T, ns="limb", ew="limb_side", up="limb_top",
-             rotation=tilt),
-        prop([10.5, BOARD_TOP + 4.5, 8.75], [11, BOARD_TOP + 5.5, 9.75], gear, T, west="knob_end", ns="knob_edge",
-             rotation=tilt),
-        prop([12, BOARD_TOP + 4.5, 8.75], [12.5, BOARD_TOP + 5.5, 9.75], gear, T, east="knob_end", ns="knob_edge",
-             rotation=tilt),
-        prop([11, BOARD_TOP + 3.5, 7.5], [12, BOARD_TOP + 8, 8.5], gear, T, ns="tube", ew="tube", down="tube_end",
-             rotation=tilt),
-        prop([11.25, BOARD_TOP + 3, 7.75], [11.75, BOARD_TOP + 3.5, 8.25], gear, T, ns="nose", ew="nose",
-             rotation=tilt),
-        prop([10.75, BOARD_TOP + 8, 7.25], [12.25, BOARD_TOP + 8.5, 8.75], gear, T, ns="eyepiece", ew="eyepiece",
-             up="eyepiece_top", rotation=tilt),
-        # Two bound reports, the upper one turned a little.
-        prop([2, BOARD_TOP, 4.5], [7, BOARD_TOP + 1.5, 10.5], gear, T, up="report_a_cover", west="report_a_spine",
-             east="report_a_pages_long", ns="report_a_pages_end"),
-        prop([2.5, BOARD_TOP + 1.5, 5], [6.5, BOARD_TOP + 2.5, 10], gear, T, up="report_b_cover",
-             west="report_b_spine", east="report_b_pages_long", ns="report_b_pages_end",
-             rotation={"origin": [4.5, BOARD_TOP + 1.5, 7.5], "axis": "y", "angle": 22.5}),
+        # Legs: low at the front, taller at the back, the back-right one a post for the beacon.
+        prop([1, 0, 2], [3, 9, 4], s, T, ns="leg9", ew="leg9", up="leg_top"),
+        prop([13, 0, 2], [15, 9, 4], s, T, ns="leg9", ew="leg9", up="leg_top"),
+        prop([1, 0, 12], [3, 13, 14], s, T, ns="leg13", ew="leg13", up="leg_top"),
+        prop([13, 0, 12], [15, 15, 14], s, T, ns="post15", ew="post15"),
+        # Steel braces low between the legs: along both sides and across the back.
+        prop([1, 2, 4], [3, 3, 12], s, T, ew="brace_long", up="brace_top", down="brace_top"),
+        prop([13, 2, 4], [15, 3, 12], s, T, ew="brace_long", up="brace_top", down="brace_top"),
+        prop([3, 2, 12], [13, 3, 13], s, T, ns="brace_back", up="brace_back_top", down="brace_back_top"),
+        # The heater: three copper runs joined at alternate ends, on two steel feet, fed from a pipe in the floor.
+        prop([4, 0, 6], [5, 1, 8], s, T, ns="foot_ns", ew="foot_ew"),
+        prop([11, 0, 6], [12, 1, 8], s, T, ns="foot_ns", ew="foot_ew"),
+        prop([4, 1, 6], [12, 2, 8], s, T, ns="tube_ns", up="tube_top", down="tube_down"),
+        prop([4, 3, 6], [12, 4, 8], s, T, ns="tube_ns", up="tube_top", down="tube_down"),
+        prop([4, 5, 6], [12, 6, 8], s, T, ns="tube_ns", up="tube_top", down="tube_down"),
+        prop([3, 1, 6], [4, 4, 8], s, T, ns="bend_ns", west="bend_ew", up="bend_top", down="bend_top"),
+        prop([12, 3, 6], [13, 6, 8], s, T, ns="bend_ns", east="bend_ew", up="bend_top", down="bend_top"),
+        prop([12, 1, 6], [13, 2, 8], s, T, ns="collar_ns", ew="collar_ew", up="collar_top"),
+        prop([3, 5, 6], [4, 6, 8], s, T, ns="collar_ns", ew="collar_ew", up="collar_top", down="collar_top"),
+        prop([12, 0, 6], [13, 1, 8], s, T, ns="feed_ns", ew="feed_ew"),
+        # The gaps between the runs: ember light while the institute is warm, dark while it is cold.
+        prop([4, 2, 6], [12, 3, 8], s, T, ns="glow_ns", ew="glow_ew", light=9 if warm else None),
+        prop([4, 4, 6], [12, 5, 8], s, T, ns="glow_ns", ew="glow_ew", light=9 if warm else None),
     ]
-    return {
-        "parent": "minecraft:block/block",
-        "render_type": "minecraft:cutout",
-        "textures": {"particle": ref(DIR, "research_institute_side"), "front": ref(DIR, "research_institute_front"),
-                     "back": ref(DIR, "research_institute_back"), "side": ref(DIR, "research_institute_side"),
-                     "top": ref(DIR, "research_institute_top"), "bottom": ref(DIR, "research_institute_bottom"),
-                     "gear": ref(DIR, "research_institute_gear")},
-        "elements": elements,
-    }
+    if status == "stopped":
+        # The board under a canvas sheet: the board's own top and its ledge are hidden, so they are left out.
+        elements += [
+            prop([1, 11, 2], [15, 12, 14], s, T, down="board_down", ns="board_edge", ew="board_edge_ew",
+                 rotation=TILT),
+            prop([0, 12, 1], [16, 14, 15], s, T, up="cover_top", down="cover_down", ns="cover_ns", ew="cover_ew",
+                 rotation=TILT),
+        ]
+    else:
+        top = "board_top_running" if status == "running" else "board_top_limited"
+        elements += [
+            prop([1, 11, 2], [15, 12, 14], s, T, up=top, down="board_down", ns="board_edge", ew="board_edge_ew",
+                 rotation=TILT),
+            prop([1, 11, 1], [15, 13, 2], s, T, ns="ledge_ns", ew="ledge_ew", down="ledge_down",
+                 up="ledge_up_pencils" if status == "running" else "ledge_up", rotation=TILT),
+        ]
+    elements += beacon(13, 15, 12, status)
+    textures = {"particle": ref("frostedheart", DIR, "research_institute_gear_warm"),
+                "gear": ref("frostedheart", DIR, s.name), "lamp": LAMP_REF}
+    return {"parent": "minecraft:block/block", "render_type": "minecraft:cutout", "textures": textures,
+            "elements": elements}
 
 
 def models():
-    return {NAME: model()}
+    return {core_model(NAME, st, w, HEATED): model(st, w) for st in STATUS for w in (True, False)}
 
 
 def blockstate():
-    return horizontal_blockstate(lambda c: "frostedheart:block/research_institute", legacy_vertical="south")
+    return core_blockstate(NAME, HEATED)
 
 
-TEXTURES = {"research_institute_front": front, "research_institute_back": back, "research_institute_side": side,
-            "research_institute_top": top, "research_institute_bottom": bottom,
-            "research_institute_gear": gear.draw}
+TEXTURES = {"research_institute_gear_warm": WARM.draw, "research_institute_gear_cold": COLD.draw,
+            "signal_lamp": LAMPS.draw}

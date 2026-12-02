@@ -1,26 +1,141 @@
 {
   "variants": {
-    "facing=north": {
-      "model": "frostedheart:block/hunting_base"
+    "facing=north,status=stopped,lit=false": {
+      "model": "frostedheart:block/hunting_base_stopped_cold"
     },
-    "facing=east": {
-      "model": "frostedheart:block/hunting_base",
+    "facing=east,status=stopped,lit=false": {
+      "model": "frostedheart:block/hunting_base_stopped_cold",
       "y": 90
     },
-    "facing=south": {
-      "model": "frostedheart:block/hunting_base",
+    "facing=south,status=stopped,lit=false": {
+      "model": "frostedheart:block/hunting_base_stopped_cold",
       "y": 180
     },
-    "facing=west": {
-      "model": "frostedheart:block/hunting_base",
+    "facing=west,status=stopped,lit=false": {
+      "model": "frostedheart:block/hunting_base_stopped_cold",
       "y": 270
     },
-    "facing=up": {
-      "model": "frostedheart:block/hunting_base",
+    "facing=up,status=stopped,lit=false": {
+      "model": "frostedheart:block/hunting_base_stopped_cold",
       "y": 180
     },
-    "facing=down": {
-      "model": "frostedheart:block/hunting_base",
+    "facing=down,status=stopped,lit=false": {
+      "model": "frostedheart:block/hunting_base_stopped_cold",
+      "y": 180
+    },
+    "facing=north,status=stopped,lit=true": {
+      "model": "frostedheart:block/hunting_base_stopped_warm"
+    },
+    "facing=east,status=stopped,lit=true": {
+      "model": "frostedheart:block/hunting_base_stopped_warm",
+      "y": 90
+    },
+    "facing=south,status=stopped,lit=true": {
+      "model": "frostedheart:block/hunting_base_stopped_warm",
+      "y": 180
+    },
+    "facing=west,status=stopped,lit=true": {
+      "model": "frostedheart:block/hunting_base_stopped_warm",
+      "y": 270
+    },
+    "facing=up,status=stopped,lit=true": {
+      "model": "frostedheart:block/hunting_base_stopped_warm",
+      "y": 180
+    },
+    "facing=down,status=stopped,lit=true": {
+      "model": "frostedheart:block/hunting_base_stopped_warm",
+      "y": 180
+    },
+    "facing=north,status=limited,lit=false": {
+      "model": "frostedheart:block/hunting_base_limited_cold"
+    },
+    "facing=east,status=limited,lit=false": {
+      "model": "frostedheart:block/hunting_base_limited_cold",
+      "y": 90
+    },
+    "facing=south,status=limited,lit=false": {
+      "model": "frostedheart:block/hunting_base_limited_cold",
+      "y": 180
+    },
+    "facing=west,status=limited,lit=false": {
+      "model": "frostedheart:block/hunting_base_limited_cold",
+      "y": 270
+    },
+    "facing=up,status=limited,lit=false": {
+      "model": "frostedheart:block/hunting_base_limited_cold",
+      "y": 180
+    },
+    "facing=down,status=limited,lit=false": {
+      "model": "frostedheart:block/hunting_base_limited_cold",
+      "y": 180
+    },
+    "facing=north,status=limited,lit=true": {
+      "model": "frostedheart:block/hunting_base_limited_warm"
+    },
+    "facing=east,status=limited,lit=true": {
+      "model": "frostedheart:block/hunting_base_limited_warm",
+      "y": 90
+    },
+    "facing=south,status=limited,lit=true": {
+      "model": "frostedheart:block/hunting_base_limited_warm",
+      "y": 180
+    },
+    "facing=west,status=limited,lit=true": {
+      "model": "frostedheart:block/hunting_base_limited_warm",
+      "y": 270
+    },
+    "facing=up,status=limited,lit=true": {
+      "model": "frostedheart:block/hunting_base_limited_warm",
+      "y": 180
+    },
+    "facing=down,status=limited,lit=true": {
+      "model": "frostedheart:block/hunting_base_limited_warm",
+      "y": 180
+    },
+    "facing=north,status=running,lit=false": {
+      "model": "frostedheart:block/hunting_base_running_cold"
+    },
+    "facing=east,status=running,lit=false": {
+      "model": "frostedheart:block/hunting_base_running_cold",
+      "y": 90
+    },
+    "facing=south,status=running,lit=false": {
+      "model": "frostedheart:block/hunting_base_running_cold",
+      "y": 180
+    },
+    "facing=west,status=running,lit=false": {
+      "model": "frostedheart:block/hunting_base_running_cold",
+      "y": 270
+    },
+    "facing=up,status=running,lit=false": {
+      "model": "frostedheart:block/hunting_base_running_cold",
+      "y": 180
+    },
+    "facing=down,status=running,lit=false": {
+      "model": "frostedheart:block/hunting_base_running_cold",
+      "y": 180
+    },
+    "facing=north,status=running,lit=true": {
+      "model": "frostedheart:block/hunting_base_running_warm"
+    },
+    "facing=east,status=running,lit=true": {
+      "model": "frostedheart:block/hunting_base_running_warm",
+      "y": 90
+    },
+    "facing=south,status=running,lit=true": {
+      "model": "frostedheart:block/hunting_base_running_warm",
+      "y": 180
+    },
+    "facing=west,status=running,lit=true": {
+      "model": "frostedheart:block/hunting_base_running_warm",
+      "y": 270
+    },
+    "facing=up,status=running,lit=true": {
+      "model": "frostedheart:block/hunting_base_running_warm",
+      "y": 180
+    },
+    "facing=down,status=running,lit=true": {
+      "model": "frostedheart:block/hunting_base_running_warm",
       "y": 180
     }
   }

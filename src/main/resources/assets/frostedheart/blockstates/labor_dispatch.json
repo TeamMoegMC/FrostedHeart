@@ -1,26 +1,72 @@
 {
   "variants": {
-    "facing=north": {
-      "model": "frostedheart:block/labor_dispatch"
+    "facing=north,status=stopped": {
+      "model": "frostedheart:block/labor_dispatch_stopped"
     },
-    "facing=east": {
-      "model": "frostedheart:block/labor_dispatch",
+    "facing=east,status=stopped": {
+      "model": "frostedheart:block/labor_dispatch_stopped",
       "y": 90
     },
-    "facing=south": {
-      "model": "frostedheart:block/labor_dispatch",
+    "facing=south,status=stopped": {
+      "model": "frostedheart:block/labor_dispatch_stopped",
       "y": 180
     },
-    "facing=west": {
-      "model": "frostedheart:block/labor_dispatch",
+    "facing=west,status=stopped": {
+      "model": "frostedheart:block/labor_dispatch_stopped",
       "y": 270
     },
-    "facing=up": {
-      "model": "frostedheart:block/labor_dispatch",
+    "facing=up,status=stopped": {
+      "model": "frostedheart:block/labor_dispatch_stopped",
       "y": 180
     },
-    "facing=down": {
-      "model": "frostedheart:block/labor_dispatch",
+    "facing=down,status=stopped": {
+      "model": "frostedheart:block/labor_dispatch_stopped",
+      "y": 180
+    },
+    "facing=north,status=limited": {
+      "model": "frostedheart:block/labor_dispatch_limited"
+    },
+    "facing=east,status=limited": {
+      "model": "frostedheart:block/labor_dispatch_limited",
+      "y": 90
+    },
+    "facing=south,status=limited": {
+      "model": "frostedheart:block/labor_dispatch_limited",
+      "y": 180
+    },
+    "facing=west,status=limited": {
+      "model": "frostedheart:block/labor_dispatch_limited",
+      "y": 270
+    },
+    "facing=up,status=limited": {
+      "model": "frostedheart:block/labor_dispatch_limited",
+      "y": 180
+    },
+    "facing=down,status=limited": {
+      "model": "frostedheart:block/labor_dispatch_limited",
+      "y": 180
+    },
+    "facing=north,status=running": {
+      "model": "frostedheart:block/labor_dispatch_running"
+    },
+    "facing=east,status=running": {
+      "model": "frostedheart:block/labor_dispatch_running",
+      "y": 90
+    },
+    "facing=south,status=running": {
+      "model": "frostedheart:block/labor_dispatch_running",
+      "y": 180
+    },
+    "facing=west,status=running": {
+      "model": "frostedheart:block/labor_dispatch_running",
+      "y": 270
+    },
+    "facing=up,status=running": {
+      "model": "frostedheart:block/labor_dispatch_running",
+      "y": 180
+    },
+    "facing=down,status=running": {
+      "model": "frostedheart:block/labor_dispatch_running",
       "y": 180
     }
   }

@@ -50,10 +50,17 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.server.level.ServerLevel;
 
 public abstract class AbstractTownBuildingBlock extends CBlock {
     public static final BooleanProperty LIT = BlockStateProperties.LIT;
+    /**
+     * 建筑看板页首的状态章，由服务端定期刷新；方块模型据此切换信号灯与陈设。
+     * <p>
+     * The stamp of the building board's header, refreshed by the server; the model switches its beacon and props on it.
+     */
+    public static final EnumProperty<TownCoreStatus> STATUS = EnumProperty.create("status", TownCoreStatus.class);
     public static final Properties TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY = Block.Properties
             .of()
             .sound(SoundType.WOOD)
@@ -63,13 +70,14 @@ public abstract class AbstractTownBuildingBlock extends CBlock {
 
     public AbstractTownBuildingBlock(Properties blockProps) {
         super(blockProps);
-        this.registerDefaultState(this.stateDefinition.any().setValue(LIT, Boolean.FALSE).setValue(BlockStateProperties.FACING, Direction.SOUTH));
+        this.registerDefaultState(this.stateDefinition.any().setValue(LIT, Boolean.FALSE).setValue(BlockStateProperties.FACING, Direction.SOUTH)
+                .setValue(STATUS, TownCoreStatus.STOPPED));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.@NotNull Builder<Block, BlockState> builder) {
         super.createBlockStateDefinition(builder);
-        builder.add(LIT,BlockStateProperties.FACING);
+        builder.add(LIT, BlockStateProperties.FACING, STATUS);
     }
 
     @Override

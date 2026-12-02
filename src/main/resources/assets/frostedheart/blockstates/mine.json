@@ -1,26 +1,72 @@
 {
   "variants": {
-    "facing=north": {
-      "model": "frostedheart:block/mine"
+    "facing=north,status=stopped": {
+      "model": "frostedheart:block/mine_stopped"
     },
-    "facing=east": {
-      "model": "frostedheart:block/mine",
+    "facing=east,status=stopped": {
+      "model": "frostedheart:block/mine_stopped",
       "y": 90
     },
-    "facing=south": {
-      "model": "frostedheart:block/mine",
+    "facing=south,status=stopped": {
+      "model": "frostedheart:block/mine_stopped",
       "y": 180
     },
-    "facing=west": {
-      "model": "frostedheart:block/mine",
+    "facing=west,status=stopped": {
+      "model": "frostedheart:block/mine_stopped",
       "y": 270
     },
-    "facing=up": {
-      "model": "frostedheart:block/mine",
+    "facing=up,status=stopped": {
+      "model": "frostedheart:block/mine_stopped",
       "y": 180
     },
-    "facing=down": {
-      "model": "frostedheart:block/mine",
+    "facing=down,status=stopped": {
+      "model": "frostedheart:block/mine_stopped",
+      "y": 180
+    },
+    "facing=north,status=limited": {
+      "model": "frostedheart:block/mine_limited"
+    },
+    "facing=east,status=limited": {
+      "model": "frostedheart:block/mine_limited",
+      "y": 90
+    },
+    "facing=south,status=limited": {
+      "model": "frostedheart:block/mine_limited",
+      "y": 180
+    },
+    "facing=west,status=limited": {
+      "model": "frostedheart:block/mine_limited",
+      "y": 270
+    },
+    "facing=up,status=limited": {
+      "model": "frostedheart:block/mine_limited",
+      "y": 180
+    },
+    "facing=down,status=limited": {
+      "model": "frostedheart:block/mine_limited",
+      "y": 180
+    },
+    "facing=north,status=running": {
+      "model": "frostedheart:block/mine_running"
+    },
+    "facing=east,status=running": {
+      "model": "frostedheart:block/mine_running",
+      "y": 90
+    },
+    "facing=south,status=running": {
+      "model": "frostedheart:block/mine_running",
+      "y": 180
+    },
+    "facing=west,status=running": {
+      "model": "frostedheart:block/mine_running",
+      "y": 270
+    },
+    "facing=up,status=running": {
+      "model": "frostedheart:block/mine_running",
+      "y": 180
+    },
+    "facing=down,status=running": {
+      "model": "frostedheart:block/mine_running",
       "y": 180
     }
   }

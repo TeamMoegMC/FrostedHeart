@@ -35,6 +35,8 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.block.state.BlockState;
+import com.teammoeg.frostedheart.content.town.TeamTown;
+import com.teammoeg.frostedheart.content.town.ui.view.BoardView;
 
 /** Scans and exposes the logical building owned by a labor-dispatch core. */
 public class LaborDispatchBlockEntity
@@ -97,5 +99,20 @@ public class LaborDispatchBlockEntity
     @Override
     public Component getDisplayName() {
         return Component.translatable("container.frostedheart.labor_dispatch");
+    }
+
+    /**
+     * 劳务派遣所没有看板，按它的界面所示判断：房间不合格或没有能上工的人为停止，有空岗或有人不能上工为受限，否则为运转。
+     * <p>
+     * The dispatch agency has no board, so this follows what its screen shows: stopped while its room does not count or
+     * nobody on its roster can work, limited while slots are empty or someone on the roster cannot work, running
+     * otherwise.
+     */
+    @Override
+    protected BoardView.Status boardStatus(LaborDispatchBuilding building, TeamTown town) {
+        int able = building.availableWorkers(town);
+        if (!building.isBuildingWorkable() || able == 0) return BoardView.Status.STOPPED;
+        int roster = building.getResidentsID().size();
+        return roster < building.getMaxResidents() || able < roster ? BoardView.Status.LIMITED : BoardView.Status.RUNNING;
     }
 }

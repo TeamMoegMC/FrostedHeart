@@ -41,6 +41,8 @@ import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.phys.BlockHitResult;
 
@@ -54,16 +56,23 @@ import net.minecraft.world.phys.BlockHitResult;
  */
 public class WarehouseLevelEmitterBlock extends CGuiBlock<WarehouseLevelEmitterBlockEntity> {
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
+    /**
+     * 是否正在输出信号，只用于外观（红石灯与库存条）；信号本身仍由方块实体给出。
+     * <p>
+     * Whether the emitter is giving its signal, for the look only (the redstone lamp and the stock bar); the signal
+     * itself still comes from the block entity.
+     */
+    public static final BooleanProperty POWERED = BlockStateProperties.POWERED;
 
     public WarehouseLevelEmitterBlock(Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
+        registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH).setValue(POWERED, false));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<net.minecraft.world.level.block.Block, BlockState> builder) {
         super.createBlockStateDefinition(builder);
-        builder.add(FACING);
+        builder.add(FACING, POWERED);
     }
 
     @Nullable

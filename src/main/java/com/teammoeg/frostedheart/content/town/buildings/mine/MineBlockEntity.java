@@ -37,6 +37,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.state.BlockState;
+import com.teammoeg.frostedheart.content.town.TeamTown;
+import com.teammoeg.frostedheart.content.town.ui.view.BoardView;
+import com.teammoeg.frostedheart.content.town.buildings.mine.view.MineViewPresenter;
 
 public class MineBlockEntity extends AbstractTownBuildingBlockEntity<MineBuilding> implements MenuProvider {
 
@@ -79,5 +82,16 @@ public class MineBlockEntity extends AbstractTownBuildingBlockEntity<MineBuildin
     @Override
     public Component getDisplayName() {
         return Component.translatable("container.frostedheart.mine");
+    }
+
+    /**
+     * 与看板相同的状态章：复用 {@link MineViewPresenter}，输入与看板界面的相同（服务端不需要的文字留空）。
+     * <p>
+     * The board's own stamp: reuses {@link MineViewPresenter} with the inputs its screen passes (text the server does not need is
+     * left empty).
+     */
+    @Override
+    protected BoardView.Status boardStatus(MineBuilding building, TeamTown town) {
+        return MineViewPresenter.present(new MineViewPresenter.Inputs(building, worldPosition, town, "", 0)).header().status();
     }
 }

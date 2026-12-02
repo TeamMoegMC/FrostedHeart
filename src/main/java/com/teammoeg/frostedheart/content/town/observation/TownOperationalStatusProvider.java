@@ -55,6 +55,44 @@ public final class TownOperationalStatusProvider {
     private TownOperationalStatusProvider() {
     }
 
+    /**
+     * 全镇存粮够吃几天，与镇长印章和仓库看板显示的相同；供仓库核心方块在服务端求状态。
+     * <p>
+     * How many days the town's stored food lasts, as the mayor's seal and the warehouse board show it; the warehouse
+     * core uses it to work out its status on the server.
+     *
+     * @param town 城镇 / the town
+     * @return 天数，人口为零等无法计算时不可用 / the days, unavailable when they cannot be known
+     */
+    public static TownOperationalStatus.Metric foodReserveDays(TeamTown town) {
+        return foodReserveDays(town, observeResidents(town));
+    }
+
+    private static TownOperationalStatus.Metric foodReserveDays(TeamTown town, TownObservationModel.ResidentSnapshot residents) {
+        return TownOperationalStatusModel.foodReserveDays(
+                town.getResourceHolder().get(ItemResourceType.RESIDENT_FOOD_LEVEL),
+                residents.population(), FHConfig.SERVER.TOWN.HOUSING.foodConsumptionPerResidentDay.get());
+    }
+
+    private static TownObservationModel.ResidentSnapshot observeResidents(TeamTown town) {
+        FHConfig.Server.Town.ResidentRules residentConfig = FHConfig.SERVER.TOWN.RESIDENT_RULES;
+        List<TownObservationModel.ResidentStatus> residentStatuses = town.getAllResidents().stream()
+                .map(resident -> new TownObservationModel.ResidentStatus(
+                        resident.getUUID().toString(), resident.getAge(), resident.getHealth(), resident.getMental(),
+                        resident.getHousePos() != null))
+                .toList();
+        return TownObservationModel.observeResidents(
+                residentStatuses,
+                new TownObservationModel.ResidentRules(
+                        residentConfig.homelessHealthLossPerDay.get(),
+                        residentConfig.removalHealthThreshold.get(),
+                        residentConfig.removalMentalThreshold.get(),
+                        residentConfig.minimumWorkingAge.get(),
+                        residentConfig.minimumWorkingHealthExclusive.get(),
+                        residentConfig.minimumWorkingMentalExclusive.get(),
+                        residentConfig.workRequiresHousing.get()));
+    }
+
     public static TownOperationalStatus capture(ServerPlayer player) {
         ServerLevel world = player.serverLevel();
         var teamData = CTeamDataManager.get(player);
@@ -69,23 +107,7 @@ public final class TownOperationalStatusProvider {
             TeamTown town,
             BlockPos fallbackClimatePosition
     ) {
-        FHConfig.Server.Town.ResidentRules residentConfig = FHConfig.SERVER.TOWN.RESIDENT_RULES;
-
-        List<TownObservationModel.ResidentStatus> residentStatuses = town.getAllResidents().stream()
-                .map(resident -> new TownObservationModel.ResidentStatus(
-                        resident.getUUID().toString(), resident.getAge(), resident.getHealth(), resident.getMental(),
-                        resident.getHousePos() != null))
-                .toList();
-        TownObservationModel.ResidentSnapshot residents = TownObservationModel.observeResidents(
-                residentStatuses,
-                new TownObservationModel.ResidentRules(
-                        residentConfig.homelessHealthLossPerDay.get(),
-                        residentConfig.removalHealthThreshold.get(),
-                        residentConfig.removalMentalThreshold.get(),
-                        residentConfig.minimumWorkingAge.get(),
-                        residentConfig.minimumWorkingHealthExclusive.get(),
-                        residentConfig.minimumWorkingMentalExclusive.get(),
-                        residentConfig.workRequiresHousing.get()));
+        TownObservationModel.ResidentSnapshot residents = observeResidents(town);
 
         int homeless = 0;
         int unemployed = 0;
@@ -117,9 +139,7 @@ public final class TownOperationalStatusProvider {
             minBuildingTemperature = TownOperationalStatus.Metric.available(buildingMinimum);
         }
 
-        TownOperationalStatus.Metric foodReserve = TownOperationalStatusModel.foodReserveDays(
-                town.getResourceHolder().get(ItemResourceType.RESIDENT_FOOD_LEVEL),
-                residents.population(), FHConfig.SERVER.TOWN.HOUSING.foodConsumptionPerResidentDay.get());
+        TownOperationalStatus.Metric foodReserve = foodReserveDays(town, residents);
 
         // Only a tower in the town's own dimension serves it; one elsewhere reads as no tower.
         GeneratorData generator = TeamTownData.townGenerator(teamData).orElse(null);

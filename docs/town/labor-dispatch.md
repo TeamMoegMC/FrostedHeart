@@ -44,7 +44,7 @@
 
 每名符合资格的在岗居民提供 1 点 `LaborTypes.WORKER`。服务器城镇 tick 汇总所有有效派遣机构，替换该队伍的额外 worker 提供量，不随每日结算累加；无有效机构时归零。此额外 worker 来源由城镇统一管理，方块提供者不受影响。建筑失效、移除、居民资格变化后在下一次城镇 tick 更新。读档后亦重新计算。
 
-右键界面显示可用基础工人和工位；市长印章可用于城镇人员分配。建筑暂用货运站核心贴图，无新增合成配方。
+右键界面显示可用基础工人和工位；市长印章可用于城镇人员分配。核心方块是一张调度柜台，后面挂工牌的木板随状态变化：运转时每个挂钩都挂着工牌，受限时只剩一部分，停止时挂一块红色“停办”牌。无新增合成配方。
 
 ## 验证
 
@@ -52,4 +52,4 @@
 
 本用例直接构造有效建筑状态，未覆盖完整房间扫描、每日自动分配、非零工人池到机器等级的完整链路、客户端界面或独立进程重启读档。
 
-生成资源：`FHBlocks.LABOR_DISPATCH` 显式使用 `FHBlockStateGen.simpleCubeAll("transport_station")`，使 datagen 与运行时一致复用货运站贴图。2026-11-13 完整离线 `runData` 验证成功。
+生成资源：方块状态、模型与贴图由 [`Scripts/block_art/labor_dispatch.py`](../../Scripts/block_art/labor_dispatch.py) 生成并提交在 `src/main/resources`，`FHBlocks.LABOR_DISPATCH` 使用 `FHBlockStateGen.existed()`。派遣所没有看板，`LaborDispatchBlockEntity#boardStatus` 按界面所示判断状态：房间不合格或没人能上工为停止，有空岗或有人不能上工为受限，否则为运转。

@@ -25,12 +25,15 @@ P2P 物流是城镇运力的同维度点对点物品传输设备。连接、设�
 中复核菜单、方块实体、八格交互距离、队伍、维度和端点角色。授权成功后的视觉刷新会重新读取已解析城镇的当前
 `P2PBindingState`；打开菜单、调整速率或编辑过滤器不会先把已绑定终端写成 `UNBOUND`。
 
-三类终端均可按玩家视线放置为上下东南西北六向。角色图形所在面是正面；发货端和收货端只与正面反方向的相邻物品能力
-主动交互。该容器连接面保留货运站铆接外框，中央开口连边框严格为 `6x6` 像素：发货端使用蓝色边框的
-`frostedheart:block/shipping_terminal_port`，收货端使用橙色边框的 `frostedheart:block/receiving_terminal_port`。
-其余非功能面使用带信封标识的 `frostedheart:block/transport_station` 材质，不存在固定的世界顶面。双向端没有专用容器面；
-除角色正面外的五面均使用货运站材质，且 `P2PTerminalBlockEntity#getCapability` 对六个方向和无方向查询都返回同一受限缓存
-能力。这里的“所有面可交互”不表示它会主动扫描或搬运相邻容器。
+三类终端均可按玩家视线放置为上下东南西北六向，都是完整方块，方便管道和其他方块从任意一面接驳。角色图形所在面是正面：
+顶部横梁上的信号灯随 `visual_state` 变色——未绑定熄灭、空闲蓝、传输中绿、红石暂停红、运力不足琥珀、收货端无可用容器红、
+对端未加载琥珀、不可用红；下方货槽画蓝色向上箭头（发货）、橙色向下箭头（收货）或两者（双向），传输中时箭头发光。
+发货端和收货端只与正面反方向的相邻物品能力主动交互。该容器连接面中央开口连边框严格为 `6x6` 像素：发货端使用蓝色边框的
+`frostedheart:block/town/shipping_terminal_port`，收货端使用橙色边框的 `frostedheart:block/town/receiving_terminal_port`。
+其余非功能面使用物流设备共用的钢框橡木板 `frostedheart:block/town/device_panel`（随朝向一起旋转，不存在固定的世界顶面）。
+双向端没有专用容器面；除角色正面外的五面均使用共用面板，且 `P2PTerminalBlockEntity#getCapability` 对六个方向和无方向查询
+都返回同一受限缓存能力。这里的“所有面可交互”不表示它会主动扫描或搬运相邻容器。外观由
+[`Scripts/block_art/terminals.py`](../../Scripts/block_art/terminals.py) 生成。
 
 ## 配对与拓扑
 
