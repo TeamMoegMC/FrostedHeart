@@ -1,5 +1,7 @@
 # Thermal Runtime Architecture
 
+本文是过渡性历史文档（Transitional），并非当前材料类别清单；当前九类默认值、热容换算及覆盖顺序见[完整材料表](world-climate-and-temperature.md#材料热物性完整表)。
+
 - Status: `Transitional; current control contract linked below, historical implementation sections retain their dated provenance`
 - Last verified: `2026-10-22; current control contract and final 15-group/24-required qualification verified; dated trials remain historical`
 - Scope: server-side thermal capture, asynchronous dimension workers, Page/Brick topology, source energy, phase requests, query publication, and hot-path cost bounds
@@ -317,7 +319,7 @@ of exposure. Its ventilation contributes geometric routes, never gap-Air capacit
 or a second temperature. The ordinary Brick total remains at most 64 nodes.
 
 `MinecraftThermalProfiles.prepare` selects face conductance from the material
-category (earth 1.0 W/K, masonry 1.4 W/K), then applies an explicit recipe
+category (see the [complete current material table](world-climate-and-temperature.md#材料热物性完整表)), then applies an explicit recipe
 `conductance_w_per_k` if present. Phase capability does not override conductance;
 the former common `phaseFaceConductanceWPerK` setting is removed. Energy laws,
 capacities and latent endpoints remain independent of this contact parameter.
