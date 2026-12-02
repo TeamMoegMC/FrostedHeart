@@ -1,18 +1,27 @@
 # 知识札记：界面与交互
 
-- Status: `Current`（源码、构建和布局/展示测试核对；尚未完成更新后界面的游戏内视觉验收）
-- Last verified: `2026-11-27`（新增创造模式直接开始和完成；11月13日Playtest实际确认主页面/搜索焦点Esc直接关闭、抄录与旧画布返回札记；新增预览尚待游戏内视觉验收）
-- Scope: 玩家阅读与整理、CUI 绘图台知识页、物品抄录、联络、脉络与观察预览、研究页与实验台
+- Status: `Current`（源码、编译与 Agent Bridge 实机截图视觉验收；二次细节精修待唤醒显示器后补充复拍）
+- Last verified: `2026-12-02`（完成「寒冬学者精装手账 / 活页工程档案夹」视觉体系重绘与 22
+  张实机截图审查；精修印章、顶栏书签贴合、脉络图首屏缩放及实验台标线后编译通过）
+- Scope: 玩家阅读与整理、CUI 绘图台知识页、物品抄录、联络、脉络与观察预览、新版研究档案与实验台
 - Code anchors: [
   `KnowledgeLayer`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/KnowledgeLayer.java)、[
+  `KnowledgeLayout`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/KnowledgeLayout.java)、[
   `KnowledgeJournalData`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/KnowledgeJournalData.java)、[
   `KnowledgeGraphViewport`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/KnowledgeGraphViewport.java)、[
   `KnowledgeNodeSheet`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/KnowledgeNodeSheet.java)、[
   `KnowledgePresentation`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/KnowledgePresentation.java)、[
   `KnowledgeUiTheme`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/KnowledgeUiTheme.java)、[
+  `JournalIcons`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/JournalIcons.java)、[
+  `JournalDraw`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/JournalDraw.java)、[
+  `ResearchTaskList`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/ResearchTaskList.java)、[
+  `ObservationProgressScreen`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/observation/ObservationProgressScreen.java)、[
+  `ObservationRecordScreen`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/observation/ObservationRecordScreen.java)、[
+  `InventoryObservationOverlay`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/observation/InventoryObservationOverlay.java)、[
   `DrawDeskScreen`](../../src/main/java/com/teammoeg/frostedresearch/gui/drawdesk/DrawDeskScreen.java)、[
   `ExperimentTableBlockEntity`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentTableBlockEntity.java)、[
-  `ExperimentTableScreen`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/experiment/ExperimentTableScreen.java)
+  `ExperimentTableScreen`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/experiment/ExperimentTableScreen.java)、[
+  `Scripts/gen_journal_ui_textures.py`](../../Scripts/gen_journal_ui_textures.py)
 
 ## 一册可以翻阅的札记
 
@@ -23,11 +32,15 @@
 知识页是 `DrawDeskScreen` 内独立的 Chorda `UILayer`，沿用同一个 `DrawDeskContainer`
 。切换知识页不会关闭容器，也不会打开另一套原版按钮界面。旧研究 archive、小游戏与进度仍是独立页面。
 
-画面使用暖纸、深墨、旧铜和少量青绿色强调。纸边、分隔线、槽框与按钮框来自现有 `draw_desk.png`、`escritoire.png`，由
-`KnowledgeUiTheme` 统一处理。没有新增位图资源。
+画面采用「寒冬学者精装手账 / 活页工程档案夹」视觉体系：深胡桃皮面封面与明线缝合、鎏金黄铜包角、棉麻暖纸双页与中央线装书脊（
+`spine.png`）、顶部凸出的彩色丝带活页书签（`tab_top.png`）、黄铜标本框（`slot.png`）、双框档案印章（`stamp_rect.png`
+）、铜绿釉/暖纸/暗红确认三态实体按钮，以及档案页底部镶嵌式橡木推演条（`desk_strip.png`，带 `I`–`V` 凹刻罗马数字槽位）。全部 17
+张像素位图由确定性脚本 [`Scripts/gen_journal_ui_textures.py`](../../Scripts/gen_journal_ui_textures.py) 生成至
+`assets/frostedresearch/textures/gui/journal/`，由 `JournalIcons`、`KnowledgeUiTheme` 与 `JournalDraw` 统一绘制。
 
-顶部书签为「来件」「档案」「脉络」「随想」「研究」。左侧翻找条目，右侧阅读。常规页面按窗口大小计算布局，上限 660×420 GUI 像素；宽度不足
-`KnowledgeLayout.WIDE = 460` 时书签独占第二行。抄录页沿用现有物品槽坐标，宽度不超过 440、高度 210。
+顶部凸出书签为「来件」「档案」「脉络」「随想」「研究」，宽屏（`>= KnowledgeLayout.WIDE = 440`）全部显示定制像素徽章，有待办数量时附带计数角标；书签条占顶部
+`KnowledgeLayout.TAB_BAND = 20` 像素并紧贴皮革封面顶边。左侧翻找条目，右侧带稿纸横线的阅读页，翻页与按钮均配备翻书/点击音效。常规页面按窗口大小计算布局，上限
+660×420 GUI 像素；抄录页沿用现有物品槽坐标，宽度不超过 440、高度 210，由同套皮面黄铜封面包裹左侧木质槽位与右侧两张图钉工作卡片。
 
 ## 先阅读，再整理
 
@@ -50,11 +63,13 @@
 
 本局难度在开局时固定，补知识后可按「重新排列」重算并开新局。按Esc或点击「知识札记」取消并返回原札记，保留桌面选择；若帮助页已打开，首次Esc先关闭帮助。关闭容器、离线、换队、必要知识失效或队友已取得该想法时结束本局，不记成获胜。棋盘是每玩家的临时状态，不写存档。联络期间显示原桌面布局与玩家背包，纸笔/检视三工具槽和旧研究切换操作停用；原槽内容保留。原绘图台研究演算与此局分别结算，原棋盘不被替换或清空；已有联络历史保留。
 
-「脉络」使用独立的 `KnowledgeGraphViewport`，复用 Chorda 的 `PanZoomViewport` 相机而不依赖旧研究
-archive。整个阅读区域展示知识、实际联络以及由当前 access 发现或仍进行中的项目。待研究项目用虚线连接，实际研究和推导用实线连接；共同输入仍先汇入联络连接点。
+「脉络」使用独立的 `KnowledgeGraphViewport`，复用 Chorda 的 `PanZoomViewport` 相机而不依赖旧研究 archive。画布铺设普鲁士蓝工程制图网格底板（
+`blueprint.png`），左下角常驻分类图例、右下角显示缩放百分比。首次打开时若全图缩放低于可读阈值，自动聚焦于顶层主干的 68%
+卡片比例；点击「全图」可完整浏览整张网络。任意缩放比例下均以屏幕空间清晰绘制图标与名称，低倍率下自动切换为不重叠的紧凑铭牌/图钉胶囊，悬停节点时高亮其直接因果上下游节点与金铜连线并压暗其余节点。待研究项目用青蓝虚线连接，实际研究和推导用古金实线连接；共同输入汇入黄铜菱形联络卡扣。
 
 滚轮以鼠标位置缩放，空白或节点上拖动可平移，「全图」重新适配。点击而非拖动节点时，`KnowledgeNodeSheet`
-在画布上打开第二张纸，展示该札记、项目或联络；关闭后不会跳回档案，也不重置相机。历史开关允许查看旧关系；历史引用没有当前操作权限。项目浮纸的「查看研究」转到研究页。
+在画布上以皮面黄铜浮纸打开第二张纸，展示该札记、项目或联络（联络以 `JournalRelation`
+渲染为水平输入卡片流→徽章卡扣→输出卡片）；关闭后不会跳回档案，也不重置相机。历史开关允许查看旧关系；历史引用没有当前操作权限。项目浮纸的「查看研究」转到研究页。
 已放弃的启动只在历史视图出现，不把待研究的虚线改成实线。
 
 ## 研究页
@@ -62,9 +77,15 @@ archive。整个阅读区域展示知识、实际联络以及由当前 access �
 创造模式可在旧研究总览顶部点击书本图标「新研究（创造模式）」，查看全部数据包研究，包括未发现项目。可按标题或项目ID搜索，详情复用这里的三分页，展示全部开始条件及各阶段基础任务。目录底部的「直接开始」跳过发现和开始知识条件。「直接完成」可用于未开始或进行中的项目，跳过阶段任务和成果理解条件，将成果写入队伍档案。关闭详情返回原目录。普通札记研究列表仍遵循原有发现规则。
 
 「研究」左侧列出当前发现的项目及仍在进行的启动，顺序为进行中、可开启、尚缺前置知识或当前不可用、已完成；同组保留原有顺序。已完成项目的备用记录不算进行中，遗忘成果后可恢复的记录按当前状态排序。仅历史项目由历史视图显示；副标题说明可以开始、进行中几项已完成、已完成或缺少什么。
-右侧只展示项目状态、当前阶段及成果概览，点击「查看研究详情」进入独立项目工作区，隐藏札记书签和列表。新旧研究共用 `ResearchProjectFrame` 的 `TechIcons.DIALOG` 底板、35像素标题栏与20像素分页绘制；新项目保持较大的窗口自适应阅读区域，不回到旧页302×170的固定尺寸。
+右侧展示项目徽章、双框状态印章、进度条、成果预期标签芯片与简明阶段/任务摘要，点击「查看研究详情」进入摊开双页的研究档案夹，隐藏主札记书签和列表。新版研究档案夹使用
+`KnowledgeUiTheme.drawLedgerSpread` 绘制真实皮面双页（不再拉伸旧版 `TechIcons.DIALOG` 导致中线横切文字；
+`ResearchProjectFrame`
+保持原样仅供待废弃的旧研究工作区使用）：左页为项目封面、状态印章、进度条、内容自适应高度的当前阶段图钉卡、成果芯片与开始/推进/完成/放弃按钮；右页顶部挂接三枚活页书签（「研究说明」「开始条件」「阶段任务」），任务页内由可点击卡片列表 [
+`ResearchTaskList`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/ResearchTaskList.java)
+直接切换当前任务，同时保留底部的 ‹ › 切换与主操作按钮。
 
-项目详情按「研究说明」「前置知识」「阶段任务」分开阅读。第一项放项目正文和成果目标；第二项列知识条件和未知占位；第三项放当前阶段的方法、任务及实验操作。开始研究成功后进入阶段任务。保留底部开始/推进/完成/放弃操作，正文可用滚轮阅读；右上角关闭按钮或 Esc 返回概览，风道中的 Esc 先返回详情。分页不会改变选中的研究记录。旧页的积分、线索和控制包仍由旧系统处理，新页继续使用知识系统快照和操作包，数据包无需更改。
+项目详情按「研究说明」「开始条件」「阶段任务」分开阅读。第一项放项目正文和成果目标；第二项列知识条件和未知占位；第三项放当前阶段的方法、可点击任务卡片与实验操作。开始研究成功后进入阶段任务。保留底部开始/推进/完成/放弃操作，正文可用滚轮阅读；左上角「‹
+返回」或 Esc 返回概览，风道中的 Esc 先返回详情。分页不会改变选中的研究记录。旧页的积分、线索和控制包仍由旧系统处理，新页继续使用知识系统快照和操作包，数据包无需更改。
 
 阶段任务按条目直接展示`StageDefinition.Task.method`及其完成状态，制作和设备操作可作为说明步骤，不额外增加判定或任务数量。观察任务不再重复显示“进度会直接记录、无需另行入档”的正文和灰色底栏；全为观察任务时省去任务切换行，保留完成/放弃操作。三个正式项目的简介只概述目的、实验物品和成果，操作细节放在任务页，物品名称对应JEI可搜索名称。
 
@@ -124,7 +145,12 @@ Escape 或返回先关闭次级页面、结束整理或收起桌面选择，再�
 - 普通阅读、列表、提示和笔记物品名不输出 UUID、原始游戏刻、NBT、规则槽位名、Java 枚举或注册 ID。
 - 定义的标题、正文和提示可以是翻译键，也可以是作者直接书写的文本。存在翻译时按当前语言显示；无法解析的技术引用使用简短的未知内容措辞。
 
-观察完成预览也是 Chorda CUI 纸页：物件图标和译名为主，摘要可直接阅读，详情按需展开，底部「留下记录」「舍弃」保持可见。观察要求持续按住配置的观察键，或在持放大镜时持续按使用键；松开或按 Esc 取消，一次长按只生成一次记录。世界进度与文字抬高到物品栏及状态球上方。容器观察在原窗口上显示进度和记录覆盖层，接受或舍弃记录后仍保留容器及光标物品；不通过切换 Screen 关闭原菜单。入口、时长和中断规则见[观察与研究笔记](observations-and-notes.md)。
+观察聚焦（`ObservationProgressScreen`）在实时世界上绘制带黄铜 L 形取景框的暗角遮罩与皮面黄铜底部观察卡片；观察完成预览（
+`ObservationRecordScreen`）同样采用寒冬学者手账单页样式：28×28
+黄铜标本框配实物图标、顶右双框分类/错误印章、带稿纸横线的摘要与按需展开详情，以及底部铜绿「留下记录」与暖纸「舍弃」按钮。观察要求持续按住配置的观察键，或在持放大镜时持续按使用键；松开或按
+Esc 取消，一次长按只生成一次记录。世界进度与文字抬高到物品栏及状态球上方。容器观察（`InventoryObservationOverlay`
+）在原窗口上叠加同套图钉进度卡与记录页，接受或舍弃记录后仍保留容器及光标物品；不通过切换 Screen
+关闭原菜单。入口、时长和中断规则见[观察与研究笔记](observations-and-notes.md)。
 
 示例包使用 `knowledge.knowledge_example.*` 翻译键，中英文内容分别位于模组语言文件。本轮同时把扩展定义同步到了
 `run/saves/knowledge-test/datapacks/example-datapack`；其他手工复制的旧示例包需要更新后重载。已保存提示在加载或重载时按当前阶段整理和去重，避免原文改为翻译键后再出现一份副本。
@@ -144,12 +170,24 @@ Codec。
 
 知识状态仍由压缩 128 KiB 分片快照原子安装；操作回复只传结果与候选。数据模型与事务规则见[状态和 API](state-and-api.md)。
 
-## 现有素材与可选补充
+## 像素贴图资产与生成脚本
 
-现有研究纸张、边框、线条、复选框和物件图标足够完成本轮。可选补画三个 16×16
-单色分类章：观察、想法、成果，各提供普通/选中状态；目前使用实际物品图标、羽毛与纸张作为占位。没有必须补齐才能使用的资产。
+知识札记、新版研究档案、实验台与观察界面的全部 17 张专属像素贴图均存放在
+`src/main/resources/assets/frostedresearch/textures/gui/journal/`，由纯标准库 Python 脚本 [
+`Scripts/gen_journal_ui_textures.py`](../../Scripts/gen_journal_ui_textures.py) 确定性生成（无需 Pillow
+依赖），贴图尺寸与九宫格切边合约由脚本头部表格和 [
+`JournalIcons`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/JournalIcons.java) 共同维护：
 
-本轮按用户提供的 `15.28.18` 至 `16.10.13` 截图调整，完成编译并运行了既有知识状态、展示、布局、笔记和示例包检查。没有新增测试，也没有把这些检查当作更新后版本的游戏内交互验收。
+- 结构底板：`cover.png`（64×64 深胡桃皮面与黄铜包角）、`page.png`（48×48 棉麻暖纸）、`page_card.png` / `page_recess.png`（32×32
+  卡片与凹槽）、`spine.png`（24×32 线装书脊阴影）、`blueprint.png`（64×64 普鲁士蓝制图底板）、`desk_strip.png`（48×32 橡木推演条）。
+- 交互控件：`tab_top.png`（96×24 四态顶部书签与可染色丝带）、`btn_primary.png` / `btn_paper.png` / `btn_danger.png`（72×20
+  三态按钮）、`stamp_rect.png`（32×16 双框档案印章）、`bar.png`（16×16 进度槽与光泽填充条）、`slot.png`（24×24 黄铜角标本框）、
+  `pins.png`（32×8 四色图钉）。
+- 定制徽章与微图标：`emblems.png`（128×32 共 16 枚 16×16
+  专属像素图标：观察放大镜、想法灯泡、成果卷轴、研究册、随想弯月、联络链环、抄录鹅毛笔、绘图三角尺、发现/设计/施工/工艺/原型五类成果、锁、烧瓶、研究所）与
+  `mini_icons.png`（96×12 共 8 枚 12×12 工具微图标）。
+
+修改视觉细节时直接编辑 `Scripts/gen_journal_ui_textures.py` 并重新运行即可覆盖生成，无需手工逐像素修图。
 
 M3-A实物任务：成功样可直接留在背包/快捷栏，在研究详情选择sample任务并提交；工具页检视物槽仍可用，不需检视或学习。服务端优先桌面合格样，再扫描36格主背包/快捷栏，只扣一件本队本次任务的样品；重复提交不继续扣物。
 服务器按当前开放 run、任务、队伍、实验与物品核对；重复操作不再扣除，之后正常点击完成研究。设备制作与样品绑定见[小炉与实物提交](trial-kilns-and-samples.md)。

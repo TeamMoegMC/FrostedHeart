@@ -3,6 +3,9 @@ package com.teammoeg.frostedresearch.knowledge.client.observation;
 
 import com.teammoeg.frostedresearch.FRMain;
 import com.teammoeg.frostedresearch.FRNetwork;
+import com.teammoeg.frostedresearch.knowledge.client.ui.JournalDraw;
+import com.teammoeg.frostedresearch.knowledge.client.ui.JournalIcons;
+import com.teammoeg.frostedresearch.knowledge.client.ui.KnowledgeUiTheme;
 import com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval;
 import com.teammoeg.frostedresearch.knowledge.item.MagnifyingGlassItem;
 import com.teammoeg.frostedresearch.knowledge.model.Observation;
@@ -68,12 +71,16 @@ public final class InventoryObservationOverlay {
         if (!mc.isWindowActive() || mc.screen != rightCaptureHost) rightCaptureHost = null;
         if (host == null) return;
         if (mc.screen != host) {
-            if (record != null)
+            if (record != null) {
                 FRNetwork.INSTANCE.sendToServer(new ObservationActionPacket(ObservationActionPacket.Action.DISCARD));
+            }
             ObservationClient.cancelHeld();
             clear();
-        } else if (record != null) record.tick();
-        else if (duration > 0) elapsed++;
+        } else if (record != null) {
+            record.tick();
+        } else if (duration > 0) {
+            elapsed++;
+        }
     }
 
     @SubscribeEvent
@@ -83,17 +90,24 @@ public final class InventoryObservationOverlay {
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 500);
         if (record != null) {
-            if (record.width != host.width || record.height != host.height)
+            if (record.width != host.width || record.height != host.height) {
                 record.resize(Minecraft.getInstance(), host.width, host.height);
-            graphics.fill(0, 0, host.width, host.height, 0x80000000);
+            }
+            graphics.fill(0, 0, host.width, host.height, 0x880C1216);
             record.render(graphics, event.getMouseX(), event.getMouseY(), event.getPartialTick());
         } else if (duration > 0) {
-            int x = host.width / 2, y = host.height - 34;
-            float progress = Math.min(1, (elapsed + event.getPartialTick()) / duration);
-            graphics.fill(x - 110, y - 5, x + 110, y + 25, 0xE0302A21);
-            graphics.drawCenteredString(Minecraft.getInstance().font, t("observation.hold", ObservationClient.inputHint()), x, y, 0xFFD8C69E);
-            graphics.fill(x - 64, y + 16, x + 64, y + 18, 0xFF625B4C);
-            graphics.fill(x - 64, y + 16, x - 64 + Math.round(128 * progress), y + 18, 0xFFD8C69E);
+            var font = Minecraft.getInstance().font;
+            var hint = t("observation.hold", ObservationClient.inputHint());
+            int cardW = Math.max(176, font.width(hint) + 34);
+            int cardH = 30;
+            int cx = (host.width - cardW) / 2;
+            int cy = host.height - 42;
+            float progress = Math.min(1f, (elapsed + event.getPartialTick()) / Math.max(1, duration));
+            JournalIcons.COVER.draw(graphics, cx - 3, cy - 3, cardW + 6, cardH + 6);
+            JournalIcons.PAGE_CARD.draw(graphics, cx, cy, cardW, cardH);
+            JournalIcons.EMBLEM_OBSERVATION.draw(graphics, cx + 6, cy + 4, 12, 12);
+            graphics.drawString(font, hint, cx + 22, cy + 6, KnowledgeUiTheme.INK, false);
+            JournalDraw.progressBar(graphics, cx + 6, cy + 19, cardW - 12, 7, progress, KnowledgeUiTheme.ACCENT, false);
         }
         graphics.pose().popPose();
     }
@@ -108,7 +122,6 @@ public final class InventoryObservationOverlay {
                 && screen.getMenu().getCarried().getItem() instanceof MagnifyingGlassItem) {
             Slot slot = screen.getSlotUnderMouse();
             if (slot != null && slot.isActive() && ItemRetrieval.canObserve(slot.getItem())) {
-                // A cancelled press must not leak its release/drag into vanilla slot placement.
                 rightCaptureHost = screen;
                 event.setCanceled(true);
             }
@@ -132,7 +145,9 @@ public final class InventoryObservationOverlay {
         if (event.getScreen() == host && record != null) {
             record.mouseDragged(event.getMouseX(), event.getMouseY(), event.getMouseButton(), event.getDragX(), event.getDragY());
             event.setCanceled(true);
-        } else if (event.getScreen() == rightCaptureHost && event.getMouseButton() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) event.setCanceled(true);
+        } else if (event.getScreen() == rightCaptureHost && event.getMouseButton() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent
@@ -149,7 +164,9 @@ public final class InventoryObservationOverlay {
             record.keyPressed(event.getKeyCode(), event.getScanCode(), event.getModifiers());
             event.setCanceled(true);
         } else if (event.getScreen() instanceof AbstractContainerScreen<?>
-                && ObservationClient.OBSERVE.matches(event.getKeyCode(), event.getScanCode())) event.setCanceled(true);
+                && ObservationClient.OBSERVE.matches(event.getKeyCode(), event.getScanCode())) {
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent

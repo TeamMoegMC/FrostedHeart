@@ -20,6 +20,7 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedresearch.knowledge.client.experiment;
 
+import com.teammoeg.chorda.client.CInputHelper.Cursor;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.HidesSidebarButtons;
 import com.teammoeg.chorda.client.cui.base.MenuPrimaryLayer;
@@ -30,14 +31,17 @@ import com.teammoeg.chorda.compat.jei.JEICompat;
 import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeClientState;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeJournalData;
-import com.teammoeg.frostedresearch.knowledge.client.ui.JournalButton;
-import com.teammoeg.frostedresearch.knowledge.client.ui.KnowledgeUiTheme;
 import com.teammoeg.frostedresearch.knowledge.client.experiment.ExperimentTableViewPresenter.*;
+import com.teammoeg.frostedresearch.knowledge.client.ui.JournalButton;
+import com.teammoeg.frostedresearch.knowledge.client.ui.JournalDraw;
+import com.teammoeg.frostedresearch.knowledge.client.ui.JournalIcons;
+import com.teammoeg.frostedresearch.knowledge.client.ui.KnowledgeUiTheme;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableActionPacket;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableActionPacket.Action;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableBlockEntity;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableMenu;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -46,32 +50,29 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
-import net.minecraft.ChatFormatting;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * 实验台界面。左侧是材料、产物与背包；右侧列出队伍还需要在实验台完成的实验（每行带「构建实验空间」），
- * 选中的实验显示状态章、按「基本 / 特殊 / 人员」分组的场地检查、材料与产物，底部是进度和操作。
- * 场地检查来自服务端的实时推送；停止与改选需要第二次点击确认。所有判断仍在服务端。
+ * 实验台界面（寒冬学者实验日志簿主题）：左侧为进行中实验目录与「构建实验空间」按钮，中央装订书脊分隔右侧实时场地检查清单、
+ * 实验桌材料与产物槽位、状态印章和带刻度进度条。全部判定仍由服务端权威执行。
  * <p>
- * The experiment table screen. It holds no items: materials and products stand on experiment benches in the world.
- * The list holds the experiments the team still needs at a table, each with a "build the experiment space" button,
- * and the chosen one shows its status stamp, the site checks grouped as base, special and researchers, the benches
- * with their materials and products, and progress and actions at the bottom. Site checks are pushed live by the
- * server; stopping and switching take a second click. The server still judges everything.
+ * Experiment table screen styled as a matching brass-bound field laboratory logbook. Preserves live server site pushes,
+ * JEI icon lookups, wide/narrow responsiveness, and two-click confirmation for destructive actions.
  */
 public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTableMenu> implements HidesSidebarButtons {
-    private static final int MIN_WIDTH = 320, MAX_WIDTH = 560, MIN_HEIGHT = 210, MAX_HEIGHT = 300, RIGHT = 8, LIST = 150;
+    private static final int MIN_WIDTH = 320, MAX_WIDTH = 560, MIN_HEIGHT = 216, MAX_HEIGHT = 310;
+    private static final int PAD_X = 14, LIST_W = 152, SPINE_GAP = 22;
     /**
-     * Below this width beside the list the list folds into a ‹ › switcher.
+     * Below this content width the list folds into a ‹ › switcher.
      */
-    private static final int WIDE = 430;
+    private static final int WIDE = 420;
     /**
      * Tag and tool names show at most this many choices on hover.
      */
@@ -79,10 +80,8 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
     /**
      * Tone colours on paper: a held line, a special or researcher gap, a base gap.
      */
-    static final int GREEN = 0xFF4F7D3F, AMBER = 0xFF9C6A1F, RED = KnowledgeUiTheme.RED;
-    /**
-     * Ticks a stop or switch waits for its second click.
-     */
+    static final int GREEN = KnowledgeUiTheme.PINE, AMBER = KnowledgeUiTheme.AMBER, RED = KnowledgeUiTheme.CRIMSON;
+    /** Ticks a stop or switch waits for its second click. */
     private static final int CONFIRM_TICKS = 60;
 
     private List<Option> options = List.of();
@@ -109,7 +108,8 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
     @Override
     public boolean onInit() {
         var window = Minecraft.getInstance().getWindow();
-        setSize(Mth.clamp(window.getGuiScaledWidth() - 16, MIN_WIDTH, MAX_WIDTH), Mth.clamp(window.getGuiScaledHeight() - 16, MIN_HEIGHT, MAX_HEIGHT));
+        setSize(Mth.clamp(window.getGuiScaledWidth() - 16, MIN_WIDTH, MAX_WIDTH),
+                Mth.clamp(window.getGuiScaledHeight() - 16, MIN_HEIGHT, MAX_HEIGHT));
         return super.onInit();
     }
 
@@ -118,7 +118,11 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
     }
 
     private boolean wide() {
-        return getWidth() - RIGHT - 8 >= WIDE;
+        return getWidth() - PAD_X * 2 >= WIDE;
+    }
+
+    private int spineX() {
+        return PAD_X + LIST_W + SPINE_GAP / 2;
     }
 
     /** Experiments the team still needs at a table, from the visible snapshot; the table's own target leads the list. */
@@ -127,21 +131,25 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         var data = new KnowledgeJournalData(KnowledgeClientState.snapshot());
         var table = table();
         List<Option> list = new ArrayList<>();
-        for (var run : data.runs)
-            if (run.open())
-                for (var requirement : run.requirements())
+        for (var run : data.runs) {
+            if (run.open()) {
+                for (var requirement : run.requirements()) {
                     if (requirement.experiment() && !requirement.satisfied() && requirement.playerRemaining() > 0) {
                         Component project = run.copies() > 1 ? run.title().copy().append(" · ").append(KnowledgeJournalData.runLabel(run)) : run.title();
                         list.add(new Option(run.id(), requirement.id(), requirement.title(), project, requirement.done(), requirement.count(),
                                 requirement.duration(), requirement.setup(), data.tablesFor(run.id(), requirement.id()), requirement.method()));
                     }
+                }
+            }
+        }
         String boundRun = table.run() == null ? "" : table.run().toString();
         list.sort((a, b) -> Boolean.compare(b.is(boundRun, table.requirement()), a.is(boundRun, table.requirement())));
         Option previous = options.isEmpty() ? null : options.get(Math.floorMod(viewed, options.size()));
         options = List.copyOf(list);
         viewed = 0;
-        for (int i = 0; i < options.size(); i++)
+        for (int i = 0; i < options.size(); i++) {
             if (previous != null && options.get(i).is(previous.run(), previous.requirement())) viewed = i;
+        }
         watch();
     }
 
@@ -149,9 +157,6 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         return options.isEmpty() ? null : options.get(Math.floorMod(viewed, options.size()));
     }
 
-    /**
-     * Subscribes to live checks of the experiment on view.
-     */
     private void watch() {
         Option option = option();
         if (option == null) ExperimentSitePreview.unwatchScreen(table().getBlockPos());
@@ -184,9 +189,6 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
                 option == null ? "" : option.run(), option == null ? "" : option.requirement()));
     }
 
-    /**
-     * Runs a destructive action on its second click within a few seconds.
-     */
     private void confirmThen(String what, Runnable action) {
         if (confirm.equals(what) && confirmTicks > 0) {
             confirm = "";
@@ -227,48 +229,52 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
     public void addChildUIElements() {
         if (serial != KnowledgeClientState.serial()) reloadOptions();
         view = ExperimentTableViewPresenter.present(inputs());
-        int right = getWidth() - RIGHT - 8;
-        int top = 30, bottom = getHeight() - 8;
-        int detailX = RIGHT, detailWidth = right;
+        int innerW = getWidth() - PAD_X * 2;
+        int top = 36, bottom = getHeight() - 14;
+        int detailX = PAD_X, detailWidth = innerW;
         if (wide()) {
-            list.setPosAndSize(RIGHT, top, LIST, bottom - top);
+            list.setPosAndSize(PAD_X, top, LIST_W, bottom - top);
             add(list);
-            detailX = RIGHT + LIST + 8;
-            detailWidth = right - LIST - 8;
+            detailX = PAD_X + LIST_W + SPINE_GAP;
+            detailWidth = innerW - LIST_W - SPINE_GAP;
         } else if (options.size() > 1) {
-            button(RIGHT, top, 18, 16, Component.literal("‹"), true, () -> view(viewed - 1));
-            // Which experiment of how many is on view, between the arrows.
-            button(RIGHT + 22, top, right - 44, 16, t("switcher", Math.floorMod(viewed, options.size()) + 1, options.size()), true, () -> {
+            button(PAD_X, top, 18, 16, Component.literal("‹"), true, () -> view(viewed - 1));
+            button(PAD_X + 21, top, innerW - 42, 16, t("switcher", Math.floorMod(viewed, options.size()) + 1, options.size()), true, () -> {
             }).setEnabled(false);
-            button(RIGHT + right - 18, top, 18, 16, Component.literal("›"), true, () -> view(viewed + 1));
+            button(PAD_X + innerW - 18, top, 18, 16, Component.literal("›"), true, () -> view(viewed + 1));
             top += 20;
-        } else top += 4;
+        }
         var shown = view.detail().orElse(null);
-        int footer = bottom - 21;
-        detail.setPosAndSize(detailX, top, detailWidth, footer - top - 4);
+        int footer = bottom - 20;
+        detail.setPosAndSize(detailX, top, detailWidth, Math.max(40, footer - top - 4));
         add(detail);
         if (shown == null) return;
         Option option = option();
         int third = (detailWidth - 8) / 3;
-        apply(button(detailX, footer, third, 19, shown.preview().label(), true, () -> preview(option)), shown.preview());
+        JournalButton previewBtn = apply(button(detailX, footer, third, 19, shown.preview().label(), true, () -> preview(option)), shown.preview());
+        previewBtn.icon(JournalIcons.MINI_SITE_CUBE, 10);
         var table = table();
         boolean bound = option != null && table.run() != null && option.is(table.run().toString(), table.requirement());
         if (!bound) {
             boolean switching = table.status() == ExperimentTableBlockEntity.Status.RUNNING || table.status() == ExperimentTableBlockEntity.Status.PAUSED;
-            apply(button(detailX + third + 4, footer, detailWidth - third - 4, 19, shown.primary().label(), false,
+            JournalButton selectBtn = apply(button(detailX + third + 4, footer, detailWidth - third - 4, 19, shown.primary().label(), false,
                     () -> {
                         if (switching) confirmThen("select", () -> send(Action.SELECT, option));
                         else send(Action.SELECT, option);
                     }), shown.primary());
+            if ("select".equals(confirm) && confirmTicks > 0) selectBtn.danger();
         } else {
             apply(button(detailX + third + 4, footer, third, 19, shown.primary().label(), false, () -> send(Action.START, option)), shown.primary());
             int stopX = detailX + 2 * third + 8, stopWidth = detailWidth - 2 * third - 8;
             var stop = shown.secondary().orElse(null);
-            if (stop != null)
-                apply(button(stopX, footer, stopWidth, 19, stop.label(), true, () -> confirmThen("stop", () -> send(Action.STOP, option))), stop);
-            else
+            if (stop != null) {
+                JournalButton stopBtn = apply(button(stopX, footer, stopWidth, 19, stop.label(), true,
+                        () -> confirmThen("stop", () -> send(Action.STOP, option))), stop);
+                if ("stop".equals(confirm) && confirmTicks > 0) stopBtn.danger();
+            } else {
                 button(stopX, footer, stopWidth, 19, t("stop"), true, () -> {
                 }).setEnabled(false);
+            }
         }
     }
 
@@ -286,17 +292,16 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         Option option = option();
         var scan = option == null ? Optional.empty() : ExperimentSitePreview.screen(table.getBlockPos(), UUID.fromString(option.run()), option.requirement())
                 .map(ExperimentSitePreview.Watched::received);
-        // Progress is drawn live; only what changes the layout or the words rebuilds the widgets.
         int now = Objects.hash(table.run(), table.requirement(), table.status(), table.reason(), table.message(), table.report(),
                 KnowledgeClientState.serial(), Language.getInstance(), scan, viewed);
         if (now != signature) {
             signature = now;
-            if (lastStatus != null && lastStatus != table.status())
+            if (lastStatus != null && lastStatus != table.status()) {
                 Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.BOOK_PUT, 0.8F));
+            }
             lastStatus = table.status();
             refresh();
         } else if (cycling() && System.currentTimeMillis() / 1000 != shownSecond) {
-            // Tag names and icons turn over each second; the words change but the widgets stay.
             view = ExperimentTableViewPresenter.present(inputs());
         }
         shownSecond = System.currentTimeMillis() / 1000;
@@ -315,23 +320,36 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
 
     @Override
     public void drawBackground(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
-        KnowledgeUiTheme.drawPaper(g, x, y, w, h);
-        g.drawString(getFont(), Component.translatable("block.frostedresearch.experiment_table"), x + RIGHT, y + 12, KnowledgeUiTheme.INK, false);
+        if (wide()) {
+            KnowledgeUiTheme.drawLedgerSpread(g, x, y, w, h, 0, spineX(), KnowledgeUiTheme.COVER_INSET);
+        } else {
+            KnowledgeUiTheme.drawPaper(g, x, y, w, h);
+        }
+        // Header strip with laboratory flask emblem, title, and angled table status stamp
+        JournalIcons.EMBLEM_EXPERIMENT.draw(g, x + PAD_X, y + 12, 16, 16);
+        g.drawString(getFont(), Component.translatable("block.frostedresearch.experiment_table"), x + PAD_X + 20, y + 16, KnowledgeUiTheme.INK, false);
         var table = table();
         Component state = switch (table.status()) {
             case IDLE -> t("header.idle");
             case PREPARING -> t("header.preparing");
-            case RUNNING ->
-                    t("header.running", Math.round(ExperimentTableViewPresenter.share(table.progressAt(time()), table.duration()) * 100));
+            case RUNNING -> t("header.running", Math.round(ExperimentTableViewPresenter.share(table.progressAt(time()), table.duration()) * 100));
             case PAUSED -> t("header.paused");
         };
         int color = switch (table.status()) {
             case RUNNING -> GREEN;
             case PAUSED -> AMBER;
+            case PREPARING -> KnowledgeUiTheme.ACCENT;
             default -> KnowledgeUiTheme.MUTED;
         };
-        g.drawString(getFont(), state, x + w - 8 - getFont().width(state), y + 12, color, false);
-        KnowledgeUiTheme.rule(g, x + RIGHT, y + 24, w - RIGHT - 8);
+        int chipW = getFont().width(state) + 8;
+        JournalDraw.chip(g, getFont(), state, x + w - PAD_X - chipW, y + 14, color);
+        if (wide()) {
+            JournalDraw.brassRule(g, x + PAD_X, y + 31, LIST_W);
+            int rx = x + PAD_X + LIST_W + SPINE_GAP;
+            JournalDraw.brassRule(g, rx, y + 31, (x + w - PAD_X) - rx);
+        } else {
+            JournalDraw.brassRule(g, x + PAD_X, y + 31, w - PAD_X * 2);
+        }
     }
 
     private static long time() {
@@ -347,8 +365,8 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
     }
 
     /**
-     * 左侧实验列表：每行一项实验，状态点、标题、项目与次数、迷你进度，以及行尾的「构建实验空间」。滚轮翻动。
-     * The experiment list: a status dot, title, project and count, a mini progress bar and the site button per row.
+     * 左侧实验列表：每行一项实验，状态点、标题、项目与次数、迷你进度条及行尾「构建实验空间」立方按钮。
+     * Preserves {@code ROW = 30} and {@code BUTTON = 13} hit geometry.
      */
     private final class ListView extends UIElement {
         private static final int ROW = 30, BUTTON = 13;
@@ -370,13 +388,20 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         }
 
         @Override
+        public Cursor getCursor() {
+            return hovered() >= 0 ? Cursor.HAND : super.getCursor();
+        }
+
+        @Override
         public boolean onMousePressed(MouseButton button) {
             int index = hovered();
             if (index < 0 || button != MouseButton.LEFT) return false;
             if (overButton()) {
                 Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
                 preview(options.get(index));
-            } else view(index);
+            } else {
+                view(index);
+            }
             return true;
         }
 
@@ -400,7 +425,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             }
             tooltip.accept(row.title());
             tooltip.accept(row.subtitle());
-            tooltip.accept(t("row.state." + row.state().name().toLowerCase(java.util.Locale.ROOT)).copy()
+            tooltip.accept(t("row.state." + row.state().name().toLowerCase(Locale.ROOT)).copy()
                     .withStyle(s -> s.withColor(KnowledgeUiTheme.MUTED)));
         }
 
@@ -408,67 +433,62 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
             var font = getFont();
             if (view.rows().isEmpty()) {
-                drawWrapped(g, t("empty"), x + 2, y + 2, w - 4, KnowledgeUiTheme.MUTED);
+                drawWrapped(g, t("empty"), x + 2, y + 4, w - 4, KnowledgeUiTheme.MUTED);
                 return;
             }
+            int visible = Math.max(1, h / ROW);
+            boolean hasBar = view.rows().size() > visible;
+            int cardW = w - (hasBar ? 5 : 0);
             g.enableScissor(x, y, x + w, y + h);
             int hover = hovered();
             for (int i = scroll; i < view.rows().size() && (i - scroll) * ROW < h; i++) {
                 Row row = view.rows().get(i);
                 int top = y + (i - scroll) * ROW;
-                if (row.viewed()) g.fill(x, top, x + w, top + ROW - 2, KnowledgeUiTheme.PAPER_DARK);
-                else if (i == hover) g.fill(x, top, x + w, top + ROW - 2, 0x33786C57);
                 int dot = switch (row.state()) {
                     case RUNNING_HERE, READY_HERE -> GREEN;
                     case PAUSED_HERE -> AMBER;
                     case PREPARING_HERE -> toneColor(row.tone());
                     case RUNNING_ELSEWHERE -> KnowledgeUiTheme.ACCENT;
-                    case OPEN -> 0xFFB5A887;
+                    case OPEN -> 0xFFB0A082;
                 };
-                g.fill(x + 3, top + 5, x + 8, top + 10, dot);
-                int textWidth = w - 14 - BUTTON - 4;
-                g.drawString(font, clip(row.title(), textWidth), x + 11, top + 4, KnowledgeUiTheme.INK, false);
-                g.drawString(font, clip(row.subtitle(), textWidth), x + 11, top + 15, KnowledgeUiTheme.MUTED, false);
-                if (row.progress() >= 0) {
-                    g.fill(x + 11, top + ROW - 5, x + w - 4, top + ROW - 4, 0xFFC9BA94);
-                    g.fill(x + 11, top + ROW - 5, x + 11 + (int) ((w - 15) * row.progress()), top + ROW - 4,
-                            row.state() == RowState.PAUSED_HERE ? AMBER : row.state() == RowState.RUNNING_ELSEWHERE ? KnowledgeUiTheme.ACCENT : GREEN);
+                if (row.viewed()) {
+                    JournalIcons.PAGE_CARD.draw(g, x, top, cardW, ROW - 1);
+                    g.fill(x + 1, top + 2, x + 4, top + ROW - 3, dot);
+                } else {
+                    if (i == hover) g.fill(x + 1, top, x + cardW - 1, top + ROW - 2, KnowledgeUiTheme.HOVER_WASH);
+                    g.fill(x + 3, top + ROW - 1, x + cardW - 3, top + ROW, KnowledgeUiTheme.RULE_FAINT);
                 }
-                // The row's site button, the design's "build the experiment space" beside every experiment.
+                JournalDraw.statusPip(g, x + 5, top + 6, dot);
+                int textWidth = w - 16 - BUTTON - 4;
+                g.drawString(font, clip(row.title(), textWidth), x + 13, top + 4, KnowledgeUiTheme.INK, false);
+                g.drawString(font, clip(row.subtitle(), textWidth), x + 13, top + 15, KnowledgeUiTheme.MUTED, false);
+                if (row.progress() >= 0) {
+                    int barW = Math.max(12, cardW - 18);
+                    g.fill(x + 13, top + ROW - 5, x + 13 + barW, top + ROW - 3, KnowledgeUiTheme.PAPER_DARK);
+                    int fillCol = row.state() == RowState.PAUSED_HERE ? AMBER
+                            : row.state() == RowState.RUNNING_ELSEWHERE ? KnowledgeUiTheme.ACCENT : GREEN;
+                    g.fill(x + 13, top + ROW - 5, x + 13 + (int) (barW * row.progress()), top + ROW - 3, fillCol);
+                }
+                // "Build experiment space" cube button at exact right edge (x + w - BUTTON - 2, top + 3)
                 int bx = x + w - BUTTON - 2, by = top + 3;
                 boolean overThis = i == hover && overButton();
-                g.fill(bx, by, bx + BUTTON, by + BUTTON, overThis ? KnowledgeUiTheme.PAPER : 0x55786C57);
-                drawFrame(g, bx + 3, by + 3, BUTTON - 6, BUTTON - 6, overThis ? KnowledgeUiTheme.ACCENT : KnowledgeUiTheme.MUTED);
-                g.fill(bx + BUTTON / 2, by + BUTTON / 2, bx + BUTTON / 2 + 1, by + BUTTON / 2 + 1, overThis ? KnowledgeUiTheme.ACCENT : KnowledgeUiTheme.MUTED);
+                KnowledgeUiTheme.drawPaperButton(g, bx, by, BUTTON, BUTTON, overThis, true);
+                JournalIcons.MINI_SITE_CUBE.draw(g, bx + 1, by + 1, 11, 11);
             }
             g.disableScissor();
-            int visible = Math.max(1, h / ROW);
-            if (view.rows().size() > visible) {
-                int thumb = Math.max(8, h * visible / view.rows().size());
-                int offset = (h - thumb) * scroll / Math.max(1, view.rows().size() - visible);
-                g.fill(x + w - 1, y, x + w, y + h, KnowledgeUiTheme.PAPER_DARK);
-                g.fill(x + w - 1, y + offset, x + w, y + offset + thumb, KnowledgeUiTheme.MUTED);
+            if (hasBar) {
+                JournalDraw.scrollbar(g, x + w - 4, y + 1, h - 2, scroll, Math.max(1, view.rows().size() - visible),
+                        visible / (float) view.rows().size());
             }
         }
     }
 
     /**
-     * 详情：标题与状态章、场地标题与总色、分组的检查清单（悬停看怎么做）、提示语和进度条。写到物品的行带图标，
-     * 标签与工具类型的名字和图标按秒轮换，悬停列出全部，点图标可在 JEI 查配方（右键查用途）。内容过长时滚轮翻动。
-     * <p>
-     * The detail: title and stamp, the site heading and colour, the grouped checklist with help on hover, a note and
-     * the progress bar. Lines about items carry their icon; tag and tool names and icons turn over each second and list
-     * everything that counts on hover, and clicking the icon looks it up in JEI (right click for uses). Long content
-     * scrolls with the wheel.
+     * 右侧实验详情页：标题与倾斜印章、场地状态横幅、分组检查清单（物品挂载黄铜槽位，支持 JEI 查配方/用途）和进度刻度条。
      */
     private final class DetailView extends UIElement {
-        /**
-         * @param mark   标记的颜色，没有为 -1 / the mark's colour, or -1 for none
-         * @param height 这一行的高度：带图标的行更高 / the row's height, taller with an icon
-         */
         private record Painted(FormattedCharSequence text, int color, int indent, Component help, int mark,
-                               String symbol,
-                               ItemStack icon, List<Component> choices, int height) {
+                               String symbol, ItemStack icon, List<Component> choices, int height, boolean groupHeader) {
         }
 
         private final List<Painted> lines = new ArrayList<>();
@@ -479,11 +499,10 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             super(parent);
         }
 
-        private static final int HEADER = 36, PROGRESS = 16, LINE = 11, ICON_LINE = 18, ICON_X = 11, ICON_INDENT = 30;
+        private static final int HEADER = 42, PROGRESS = 20, LINE = 12, ICON_LINE = 20, ICON_X = 11, ICON_INDENT = 33;
 
         private void wrap(Detail detail, int width) {
             if (detail == wrapped && width == wrappedWidth) return;
-            // Words that turn over each second keep the scroll; a different list starts at the top.
             boolean same = wrapped != null && shape(detail) == shape(wrapped) && Objects.equals(detail.note(), wrapped.note());
             wrapped = detail;
             wrappedWidth = width;
@@ -491,13 +510,13 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             lines.clear();
             var font = getFont();
             for (Group group : detail.groups()) {
-                lines.add(new Painted(group.label().getVisualOrderText(), KnowledgeUiTheme.MUTED, 0, group.help(), -1, "", ItemStack.EMPTY, List.of(), LINE));
+                lines.add(new Painted(group.label().getVisualOrderText(), KnowledgeUiTheme.BRASS_DARK, 2, group.help(),
+                        -1, "", ItemStack.EMPTY, List.of(), LINE + 2, true));
                 for (Check check : group.checks()) {
                     int color = switch (check.mark()) {
                         case OK, INFO -> KnowledgeUiTheme.INK;
                         case HINT -> AMBER;
-                        case FAIL ->
-                                check.tier() == ExperimentReport.Tier.BASE || check.tier() == ExperimentReport.Tier.BENCH ? RED : AMBER;
+                        case FAIL -> check.tier() == ExperimentReport.Tier.BASE || check.tier() == ExperimentReport.Tier.BENCH ? RED : AMBER;
                     };
                     int mark = switch (check.mark()) {
                         case OK -> GREEN;
@@ -511,24 +530,23 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
                         case HINT -> "!";
                     };
                     boolean icon = !check.icon().isEmpty();
-                    int indent = icon ? ICON_INDENT : 10;
+                    int indent = icon ? ICON_INDENT : 11;
                     boolean first = true;
-                    for (FormattedCharSequence part : font.split(check.text(), Math.max(10, width - indent - 2))) {
+                    for (FormattedCharSequence part : font.split(check.text(), Math.max(10, width - indent - 4))) {
                         lines.add(new Painted(part, color, indent, check.help(), first ? mark : -1, symbol,
-                                first ? check.icon() : ItemStack.EMPTY, check.choices(), first && icon ? ICON_LINE : LINE));
+                                first ? check.icon() : ItemStack.EMPTY, check.choices(), first && icon ? ICON_LINE : LINE, false));
                         first = false;
                     }
                 }
-                lines.add(new Painted(FormattedCharSequence.EMPTY, 0, 0, null, -1, "", ItemStack.EMPTY, List.of(), LINE));
+                lines.add(new Painted(FormattedCharSequence.EMPTY, 0, 0, null, -1, "", ItemStack.EMPTY, List.of(), 6, false));
             }
-            if (!detail.note().getString().isEmpty())
-                for (FormattedCharSequence part : font.split(detail.note(), Math.max(10, width)))
-                    lines.add(new Painted(part, KnowledgeUiTheme.ACCENT, 0, null, -1, "", ItemStack.EMPTY, List.of(), LINE));
+            if (!detail.note().getString().isEmpty()) {
+                for (FormattedCharSequence part : font.split(detail.note(), Math.max(10, width - 4))) {
+                    lines.add(new Painted(part, KnowledgeUiTheme.ACCENT, 2, null, -1, "", ItemStack.EMPTY, List.of(), LINE, false));
+                }
+            }
         }
 
-        /**
-         * The groups, their lines and which lines have icons, as one number.
-         */
         private static int shape(Detail detail) {
             int hash = detail.groups().size();
             for (Group group : detail.groups())
@@ -542,12 +560,9 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         }
 
         private int listHeight(Detail detail) {
-            return getHeight() - listTop() - (detail.progress() >= 0 || detail.paused() ? PROGRESS : 0);
+            return Math.max(16, getHeight() - listTop() - (detail.progress() >= 0 || detail.paused() ? PROGRESS : 0));
         }
 
-        /**
-         * The furthest the list scrolls: the last rows just fill the space.
-         */
         private int maxScroll(int height) {
             int used = 0;
             for (int i = lines.size() - 1; i >= 0; i--) {
@@ -557,9 +572,6 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             return 0;
         }
 
-        /**
-         * The row under the mouse, or -1.
-         */
         private int rowAt(int my, Detail detail) {
             int ly = listTop(), bottom = listTop() + listHeight(detail);
             if (my < ly || my >= bottom) return -1;
@@ -585,7 +597,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             if (detail == null || !isMouseOver()) return false;
             int index = rowAt((int) getMouseY(), detail);
             if (index < 0 || lines.get(index).icon().isEmpty()) return false;
-            if (getMouseX() < ICON_X - 1 || getMouseX() > ICON_X + 17) return false;
+            if (getMouseX() < ICON_X - 1 || getMouseX() > ICON_X + 19) return false;
             switch (button) {
                 case LEFT -> JEICompat.showJEIFor(lines.get(index).icon());
                 case RIGHT -> JEICompat.showJEIUsageFor(lines.get(index).icon());
@@ -601,7 +613,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             var detail = view.detail().orElse(null);
             if (detail == null || !isMouseOver()) return;
             int my = (int) getMouseY();
-            if (my < HEADER && getMouseX() > getWidth() - 70) {
+            if (my < HEADER && getMouseX() > getWidth() - 74) {
                 tooltip.accept(detail.stamp());
                 return;
             }
@@ -610,10 +622,12 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             Painted line = lines.get(index);
             if (!line.choices().isEmpty()) {
                 tooltip.accept(t("tag.list"));
-                for (int i = 0; i < Math.min(MAX_CHOICES, line.choices().size()); i++)
+                for (int i = 0; i < Math.min(MAX_CHOICES, line.choices().size()); i++) {
                     tooltip.accept(Component.literal(" ").append(line.choices().get(i)).withStyle(ChatFormatting.GRAY));
-                if (line.choices().size() > MAX_CHOICES)
+                }
+                if (line.choices().size() > MAX_CHOICES) {
                     tooltip.accept(t("tag.more", line.choices().size() - MAX_CHOICES).copy().withStyle(ChatFormatting.GRAY));
+                }
             }
             Component help = line.help();
             if (help != null && !help.getString().isEmpty()) tooltip.accept(help);
@@ -624,28 +638,29 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             var font = getFont();
             var detail = view.detail().orElse(null);
             if (detail == null) {
-                drawWrapped(g, t("empty.detail"), x, y + 2, w, KnowledgeUiTheme.MUTED);
+                JournalDraw.pinnedCard(g, x, y + 6, w, 46, JournalIcons.PIN_BRASS);
+                drawWrapped(g, t("empty.detail"), x + 10, y + 16, w - 20, KnowledgeUiTheme.MUTED);
                 return;
             }
-            // Stamp: a framed status word, in the run's colour.
+
+            // Title + tilted archival status stamp
             Component stamp = detail.stamp();
             int stampColor = detail.stampTone().map(ExperimentTableScreen::toneColor).orElse(KnowledgeUiTheme.MUTED);
-            int sw = font.width(stamp) + 8;
-            drawFrame(g, x + w - sw, y, sw, 13, stampColor);
-            g.drawString(font, stamp, x + w - sw + 4, y + 3, stampColor, false);
-            g.drawString(font, clip(detail.title(), w - sw - 6), x, y + 2, KnowledgeUiTheme.INK, false);
-            g.drawString(font, clip(detail.subtitle(), w), x, y + 14, KnowledgeUiTheme.MUTED, false);
-            // Site heading with its colour chip.
-            int siteColor = detail.siteTone().map(ExperimentTableScreen::toneColor).orElse(KnowledgeUiTheme.MUTED);
-            g.drawString(font, clip(detail.siteHeader(), w / 2), x, y + 26, KnowledgeUiTheme.INK, false);
-            if (!detail.siteState().getString().isEmpty()) {
-                int stateWidth = font.width(detail.siteState());
-                g.fill(x + w - stateWidth - 10, y + 27, x + w - stateWidth - 4, y + 33, siteColor);
-                g.drawString(font, detail.siteState(), x + w - stateWidth, y + 26, siteColor, false);
-            }
-            KnowledgeUiTheme.rule(g, x, y + HEADER, w);
+            int sw = JournalDraw.stamp(g, font, stamp, x + w - 2, y + 1, stampColor, -2.5f);
+            g.drawString(font, clip(detail.title(), Math.max(20, w - sw - 8)), x, y + 1, KnowledgeUiTheme.INK, false);
+            g.drawString(font, clip(detail.subtitle(), Math.max(20, w - sw - 8)), x, y + 13, KnowledgeUiTheme.MUTED, false);
 
-            wrap(detail, w - 3);
+            // Site summary banner strip
+            int siteColor = detail.siteTone().map(ExperimentTableScreen::toneColor).orElse(KnowledgeUiTheme.MUTED);
+            int stripY = y + 25;
+            JournalIcons.PAGE_RECESS.draw(g, x, stripY, w, 16);
+            g.drawString(font, clip(detail.siteHeader(), w / 2 + 12), x + 5, stripY + 4, KnowledgeUiTheme.INK, false);
+            if (!detail.siteState().getString().isEmpty()) {
+                int stateW = font.width(detail.siteState()) + 10;
+                JournalDraw.chip(g, font, detail.siteState(), x + w - stateW - 2, stripY + 2, siteColor);
+            }
+
+            wrap(detail, w - 6);
             int top = y + listTop(), height = listHeight(detail);
             scroll = Mth.clamp(scroll, 0, maxScroll(height));
             int hovered = isMouseOver() ? rowAt((int) getMouseY(), detail) : -1;
@@ -653,47 +668,46 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             int ly = top;
             for (int i = scroll; i < lines.size() && ly < top + height; i++) {
                 Painted line = lines.get(i);
-                int textY = ly + (line.height() - 8) / 2 - (line.height() == LINE ? 1 : 0);
-                if (!line.icon().isEmpty()) {
-                    if (i == hovered && getMouseX() >= ICON_X - 1 && getMouseX() <= ICON_X + 17)
-                        g.fill(x + ICON_X - 1, ly, x + ICON_X + 17, ly + 18, 0x33FFFFFF);
-                    g.renderFakeItem(line.icon(), x + ICON_X, ly + 1);
+                if (line.groupHeader()) {
+                    g.drawString(font, line.text(), x + line.indent(), ly + 1, line.color(), false);
+                    g.fill(x + 2, ly + line.height() - 2, x + w - 8, ly + line.height() - 1, KnowledgeUiTheme.RULE);
+                    ly += line.height();
+                    continue;
                 }
-                if (line.mark() != -1) g.drawString(font, line.symbol(), x + 1, textY, line.mark(), false);
+                int textY = ly + (line.height() - 8) / 2;
+                if (!line.icon().isEmpty()) {
+                    int sx = x + ICON_X, sy = ly + 1;
+                    JournalIcons.SLOT.draw(g, sx, sy, 18, 18);
+                    if (i == hovered && getMouseX() >= ICON_X - 1 && getMouseX() <= ICON_X + 19) {
+                        g.fill(sx + 1, sy + 1, sx + 17, sy + 17, 0x44FFF8DC);
+                    }
+                    g.renderFakeItem(line.icon(), sx + 1, sy + 1);
+                }
+                if (line.mark() != -1) g.drawString(font, line.symbol(), x + 2, textY, line.mark(), false);
                 g.drawString(font, line.text(), x + line.indent(), textY, line.color(), false);
                 ly += line.height();
             }
             g.disableScissor();
+
             int total = 0, before = 0;
             for (int i = 0; i < lines.size(); i++) {
                 if (i < scroll) before += lines.get(i).height();
                 total += lines.get(i).height();
             }
             if (total > height) {
-                int thumb = Math.max(8, height * height / total);
-                int offset = (height - thumb) * before / Math.max(1, total - height);
-                offset = Math.min(offset, height - thumb);
-                g.fill(x + w - 2, top, x + w - 1, top + height, KnowledgeUiTheme.PAPER_DARK);
-                g.fill(x + w - 2, top + offset, x + w - 1, top + offset + thumb, KnowledgeUiTheme.MUTED);
+                JournalDraw.scrollbar(g, x + w - 4, top + 1, height - 2, before, Math.max(1, total - height),
+                        height / (float) total);
             }
+
             if (detail.progress() >= 0 || detail.paused()) {
-                int by = y + h - PROGRESS + 3;
+                int by = y + h - 8;
                 float share = live(detail);
-                g.fill(x, by, x + w, by + 5, 0xFFC9BA94);
-                int filled = (int) (w * share);
-                if (detail.paused()) {
-                    // Amber stripes while paused, so a stopped bar never reads as running.
-                    for (int sx = 0; sx < filled; sx += 4)
-                        g.fill(x + sx, by, x + Math.min(filled, sx + 2), by + 5, AMBER);
-                } else g.fill(x, by, x + filled, by + 5, GREEN);
                 Component text = detail.paused() ? detail.progressText() : liveText(detail, share);
-                g.drawString(font, clip(text, w), x, by - 10, detail.paused() ? AMBER : KnowledgeUiTheme.MUTED, false);
+                g.drawString(font, clip(text, w), x, by - 11, detail.paused() ? AMBER : KnowledgeUiTheme.MUTED, false);
+                JournalDraw.progressBar(g, x, by, w, 7, share, detail.paused() ? AMBER : GREEN, detail.paused());
             }
         }
 
-        /**
-         * Progress advanced every frame between syncs.
-         */
         private float live(Detail detail) {
             var table = table();
             return detail.paused() || table.status() != ExperimentTableBlockEntity.Status.RUNNING ? Math.max(0, detail.progress())
@@ -708,21 +722,13 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
     }
 
     private FormattedCharSequence clip(Component text, int width) {
-        var font = getFont();
-        if (font.width(text) <= width) return text.getVisualOrderText();
-        return Language.getInstance().getVisualOrder(font.substrByWidth(text, Math.max(1, width - font.width("…"))));
+        return JournalDraw.clip(getFont(), text, width);
     }
 
     private void drawWrapped(GuiGraphics g, Component text, int x, int y, int width, int color) {
         int line = 0;
-        for (FormattedCharSequence part : getFont().split(text, Math.max(10, width)))
+        for (FormattedCharSequence part : getFont().split(text, Math.max(10, width))) {
             g.drawString(getFont(), part, x, y + line++ * 11, color, false);
-    }
-
-    private static void drawFrame(GuiGraphics g, int x, int y, int w, int h, int color) {
-        g.fill(x, y, x + w, y + 1, color);
-        g.fill(x, y + h - 1, x + w, y + h, color);
-        g.fill(x, y, x + 1, y + h, color);
-        g.fill(x + w - 1, y, x + w, y + h, color);
+        }
     }
 }
