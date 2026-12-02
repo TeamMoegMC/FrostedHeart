@@ -44,11 +44,14 @@ public final class StageResearchGameTests {
         """)).getOrThrow(false,s -> {});
     }
     static void install(ProjectDefinition project) {
-        var snapshot=new KnowledgeDefinitions.Snapshot(0,Map.of(id("idea"),new IdeaDefinition("Idea","",List.of(),List.of(id("project")),true),
+        install(id("project"), project);
+    }
+    static void install(ResourceLocation projectId, ProjectDefinition project) {
+        var snapshot=new KnowledgeDefinitions.Snapshot(0,Map.of(id("idea"),new IdeaDefinition("Idea","",List.of(),List.of(projectId),true),
             id("reference"),new IdeaDefinition("Reference","",List.of(),List.of(),true)),Map.of(
                 id("result"),new ResultDefinition(new ResearchResult.Finding(id("result"),List.of()),"Result","",List.of(),true),
                 id("theory"),new ResultDefinition(new ResearchResult.Finding(id("theory"),List.of()),"Theory","",List.of(),true)),
-            Map.of(),Map.of(),Map.of(id("project"),project),List.of());
+            Map.of(),Map.of(),Map.of(projectId,project),List.of());
         if(!KnowledgeDefinitions.validate(snapshot).isEmpty()) throw new IllegalStateException(KnowledgeDefinitions.validate(snapshot).toString());
         KnowledgeDefinitions.install(snapshot);
     }
@@ -58,25 +61,46 @@ public final class StageResearchGameTests {
     }
 
     @GameTest(batch="m4_stages",template="empty",timeoutTicks=60)
-    public static void existingMixerRunAdoptsPaidAssembly(GameTestHelper helper) {
+    public static void flatExperimentRequiresAnOpenRunAndExplicitFinish(GameTestHelper helper) {
         var previous = KnowledgeDefinitions.current();
         try {
-            install(definition());
+            var mixer = new ResourceLocation("the_winter_rescue", "material_mixing");
+            var oldMixer = ProjectDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                    {"results":["stage_test:result"],"stages":[{"id":"layout"},{"id":"trial"}]}
+                    """)).getOrThrow(false, message -> {});
+            install(mixer, oldMixer);
             var team = service();
-            var run = team.startResearch(id("project")).orElseThrow();
+            var run = team.startResearch(mixer).orElseThrow();
             var assembly = ProjectDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
-                {"lab_assembly":true,"results":["stage_test:result"],"requirements":[
-                  {"id":"assemble","title":"Assemble the compass","type":"experiment","duration":200,"materials":[
+                {"results":["stage_test:result"],"requirements":[
+                  {"id":"assemble_mechanical_mixer","title":"Assemble the mixer","type":"experiment","duration":200,"materials":[
                     {"item":"minecraft:iron_ingot"},{"item":"minecraft:stone"},{"item":"minecraft:stick"},{"item":"minecraft:string"}],
-                   "result":{"item":"minecraft:compass"}}]}
+                   "result":{"item":"create:mechanical_mixer"}}]}
                 """)).getOrThrow(false, message -> {});
-            install(assembly);
+            install(mixer, assembly);
+            String task = "assemble_mechanical_mixer";
+            var fresh = service();
+            helper.assertTrue(fresh.openRun(mixer).isEmpty()
+                    && fresh.researchStartStatus(mixer) == KnowledgeService.Status.LEARNABLE,
+                    "learning the idea makes the project available at the desk");
+            helper.assertTrue(!fresh.recordExperiment(run, task).succeeded() && fresh.state().research().isEmpty(),
+                    "an experiment cannot start a project");
             team.initialize();
-            helper.assertTrue(team.experimentRequirement(run, "assemble").isPresent() && !team.requirementsMet(run),
+            helper.assertTrue(team.experimentRequirement(run, task).isPresent() && !team.requirementsMet(run),
                     "existing team can assemble using its original run");
-            helper.assertTrue(team.recordExperiment(run, "assemble").succeeded() && team.state().research().get(run).completed()
-                    && team.isActive(KnowledgeKey.result(id("result"))), "assembly finishes and grants its design");
-            helper.assertTrue(!team.recordExperiment(run, "assemble").succeeded(), "a stale callback cannot repeat the grant");
+            var freshRun = fresh.startResearch(mixer).orElseThrow();
+            for (var entry : Map.of(team, run, fresh, freshRun).entrySet()) {
+                var researcher = entry.getKey();
+                var active = entry.getValue();
+                helper.assertTrue(researcher.openRun(mixer).orElseThrow().id().equals(active), "use the original open run");
+                helper.assertTrue(!researcher.requirementsMet(active), "the desk still requires assembly");
+                helper.assertTrue(researcher.recordExperiment(active, task).succeeded()
+                        && researcher.requirementsMet(active) && researcher.state().research().get(active).open()
+                        && !researcher.isActive(KnowledgeKey.result(id("result"))), "the bench records only the experiment");
+                helper.assertTrue(!researcher.recordExperiment(active, task).succeeded(), "count the experiment once");
+                helper.assertTrue(researcher.finishResearch(active).get(0).succeeded()
+                        && researcher.isActive(KnowledgeKey.result(id("result"))), "finalizing at the desk grants the design");
+            }
             helper.succeed();
         } finally { KnowledgeDefinitions.install(previous); }
     }

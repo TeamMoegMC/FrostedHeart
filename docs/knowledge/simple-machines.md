@@ -3,11 +3,11 @@
 - 状态｜已实装
 - 核对日期｜2026-12-02
 - 范围｜动力石磨、动力锯、鼓风机的想法、首台设备和旧档接续
-- 源码锚点｜`MillstoneBlockMixin`、`TreeStumpTileEntityMixin`、`ExperimentTableBlockEntity.selectAssembly`、`ResearchStages.skipKnownOpening`、`LegacyResearchBridge`
+- 源码锚点｜`MillstoneBlockMixin`、`TreeStumpTileEntityMixin`、`ExperimentTableBlockEntity.select`、`KnowledgeService.finishResearch`、`ResearchStages.skipKnownOpening`、`LegacyResearchBridge`
 
 ## 动力石磨与动力锯
 
-学会相应想法后，在封闭实验室打开实验台，选用装配项目并投入材料。运行 200 游戏刻（20 TPS 时为 10 秒）后，成品进入实验台输出格，队伍取得该机的工作台配方。
+学会相应想法后，在绘图台开启研究。到封闭实验室，在实验台选用该项目的装配实验，把材料摆在场地内的实验桌上并开始装配。运行 200 游戏刻（20 TPS 时为 10 秒）后，从实验桌取下首台设备。回绘图台完成研究后，队伍取得该机设计和工作台配方。
 
 | 设备 | 世界中的想法入口 | 绘图台联络 | 装配一台的用料 |
 |---|---|---|---|

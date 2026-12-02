@@ -34,7 +34,7 @@
   "gui.frostedresearch.draw_desk.examine": "Examine item",
   "gui.frostedresearch.draw_desk.help": "Help",
   "gui.frostedresearch.draw_desk.reset": "Create new paper",
-  "gui.frostedresearch.experiment.empty": "Learn an assembly idea or begin a study with an experiment at the drafting desk to see it here.",
+  "gui.frostedresearch.experiment.empty": "Start a study with an experiment at the drafting desk to see its experiment here.",
   "gui.frostedresearch.experiment.select": "Use this experiment",
   "gui.frostedresearch.experiment.select.help": "Prepare this experiment on this table and start checking its site.",
   "gui.frostedresearch.experiment.select.stops": "This table is running another experiment: switching stops it and loses its progress; everything stays on the benches.",

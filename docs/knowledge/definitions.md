@@ -455,8 +455,6 @@ Construction 的每个 multiblock 必须能由 IE `MultiblockHandler.getByUnique
 
 ## 有序阶段（M4）
 
-`lab_assembly: true` 适用于只有一项单次实验、会交付固定成品的平铺项目。实验台可直接选用已满足开题条件的装配，成功时自动结题并授予成果。
-
 项目可写 stages，不能同时写非空顶层 requirements。无 stages 的项目继续按 main 单阶段执行。
 每阶段声明 id/title/objective/method/conclusion、tasks、variants、completion_recipes；任务为
 `{requirement: ProjectRequirement, optional: false, method: ""}`。任务ID在整个项目内唯一。

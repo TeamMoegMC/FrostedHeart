@@ -30,12 +30,10 @@ import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
-import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Line;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Tier;
 import com.teammoeg.frostedresearch.mixinutil.IOwnerTile;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
@@ -262,15 +260,6 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
 
     private Optional<ProjectRequirement> target(KnowledgeService service) {
         return run == null ? Optional.empty() : service.experimentRequirement(run, requirement);
-    }
-
-    /** Opens an eligible single-experiment project from the laboratory and reuses a teammate's open run. */
-    public boolean selectAssembly(ServerPlayer player, ResourceLocation project, String task) {
-        var definition = KnowledgeDefinitions.current().projects().get(project);
-        if (definition == null || !definition.labAssembly() || definition.requirement(task).isEmpty()) return false;
-        var service = KnowledgeService.forPlayer(player);
-        return service.openRun(project).map(history -> history.id()).or(() -> service.startResearch(project))
-                .filter(id -> select(player, id, task)).isPresent();
     }
 
     /** Spreads the tables' checks over the second so they do not all scan on one tick. */
@@ -598,15 +587,6 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         }
         if (message.equals("standby")) message = "";
         var definition = target(service);
-        boolean alreadyAssembled = false;
-        if (definition.isEmpty() && started()) {
-            var history = service.state().research().get(run);
-            var project = history == null ? null : KnowledgeDefinitions.current().projects().get(history.project());
-            if (project != null && project.labAssembly() && history.completed()) {
-                definition = project.requirement(requirement);
-                alreadyAssembled = definition.isPresent();
-            }
-        }
         if (definition.isEmpty()) {
             boolean wasStarted = started();
             clearTarget("unavailable");
@@ -637,7 +617,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         if (status == Status.RUNNING) progress += CHECK_INTERVAL;
         syncTime = server.getGameTime();
         if (progress >= duration) {
-            complete(service, definition.get(), alreadyAssembled);
+            complete(service, definition.get());
             syncData();
             return;
         }
@@ -650,8 +630,8 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         if (status == Status.RUNNING && server.random.nextInt(3) == 0) particles(ParticleTypes.CLOUD, 1);
     }
 
-    private void complete(KnowledgeService service, ProjectRequirement definition, boolean alreadyAssembled) {
-        boolean counted = alreadyAssembled || service.recordExperiment(run, requirement).succeeded();
+    private void complete(KnowledgeService service, ProjectRequirement definition) {
+        boolean counted = service.recordExperiment(run, requirement).succeeded();
         if (counted) {
             boolean dropped = settle();
             completed++;

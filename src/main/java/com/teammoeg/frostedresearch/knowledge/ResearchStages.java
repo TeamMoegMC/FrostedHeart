@@ -2,16 +2,20 @@ package com.teammoeg.frostedresearch.knowledge;
 
 import com.teammoeg.frostedresearch.knowledge.definition.*;
 import com.teammoeg.frostedresearch.knowledge.state.*;
+import net.minecraft.resources.ResourceLocation;
 import java.util.*;
 
 /** Pure stage resolution; callers persist entry choices only at actual lifecycle/actions. */
 public final class ResearchStages {
+    private static final ResourceLocation MATERIAL_MIXING = new ResourceLocation("the_winter_rescue", "material_mixing");
+
     private ResearchStages() {}
     public static ResearchHistory prepare(KnowledgeService service,ResearchHistory run) {
         var project=KnowledgeDefinitions.current().projects().get(run.project());
         if(project==null || !run.open()) return run;
-        // A project converted to one laboratory assembly keeps its run identity and past task counters.
-        if (project.labAssembly() && !run.stageState().order().equals(List.of("main"))) {
+        // Keep the open run of the former layout/trial mixer study when loading its single assembly task.
+        if (MATERIAL_MIXING.equals(run.project()) && run.stageState().order().equals(List.of("layout", "trial"))
+                && project.requirements().stream().anyMatch(task -> task.id().equals("assemble_mechanical_mixer"))) {
             var old = run.stageState();
             var migrated = run.withStages(new StageRunState(List.of("main"), "main", old.visits(),
                     old.completedTasks(), old.legacyProgress()));

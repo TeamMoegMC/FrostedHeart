@@ -121,11 +121,6 @@ public final class KnowledgeDefinitions {
                 }));
             });
             Set<String> requirements = new HashSet<>();
-            if (p.labAssembly() && (!p.stages().isEmpty() || p.requirements().size() != 1
-                    || p.requirements().get(0).type() != ProjectRequirement.Type.EXPERIMENT
-                    || p.requirements().get(0).count() != 1 || p.requirements().get(0).results().isEmpty()
-                    || p.requirements().get(0).labor().isPresent()))
-                errors.add(id + ": lab assembly requires one experiment producing an item in one run");
             if(!p.stages().isEmpty() && !p.requirements().isEmpty()) errors.add(id+": stages and top-level requirements cannot coexist");
             Set<String> stageIds=new HashSet<>(), previousOptional=new HashSet<>();
             Map<String,Set<String>> previousVariants=new HashMap<>();

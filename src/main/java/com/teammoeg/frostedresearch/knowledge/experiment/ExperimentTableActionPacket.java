@@ -54,7 +54,7 @@ public record ExperimentTableActionPacket(BlockPos pos, Action action, String ru
      * {@code WATCH}/{@code UNWATCH} subscribe the open screen to live checks of the viewed experiment;
      * {@code PREVIEW}/{@code END_PREVIEW} do the same for a site preview in the world.
      */
-    public enum Action {SELECT, START, STOP, WATCH, UNWATCH, PREVIEW, END_PREVIEW, SELECT_ASSEMBLY}
+    public enum Action {SELECT, START, STOP, WATCH, UNWATCH, PREVIEW, END_PREVIEW}
 
     public ExperimentTableActionPacket(FriendlyByteBuf buffer) {
         this(buffer.readBlockPos(), buffer.readEnum(Action.class), buffer.readUtf(64), buffer.readUtf(MAX_ID));
@@ -91,10 +91,6 @@ public record ExperimentTableActionPacket(BlockPos pos, Action action, String ru
         switch (action) {
             case SELECT -> {
                 if (id != null) table.select(player, id, requirement);
-            }
-            case SELECT_ASSEMBLY -> {
-                var project = net.minecraft.resources.ResourceLocation.tryParse(run);
-                if (project != null) table.selectAssembly(player, project, requirement);
             }
             case START -> table.start(player);
             case STOP -> table.stop(player);

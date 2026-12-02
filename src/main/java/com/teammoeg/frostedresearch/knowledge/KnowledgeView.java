@@ -199,7 +199,6 @@ public final class KnowledgeView {
             definition.requirements().forEach(requirement -> requirements.add(requirement(requirement)));
         }
         project.putBoolean("staged", !definition.stages().isEmpty());
-        project.putBoolean("lab_assembly", definition.labAssembly());
         project.put("requirements", requirements);
         project.putString("start_status", evaluation.startStatus().name());
         accessView(service, id, project, evaluation, preview);

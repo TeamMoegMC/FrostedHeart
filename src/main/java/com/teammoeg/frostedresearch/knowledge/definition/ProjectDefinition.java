@@ -33,7 +33,7 @@ import java.util.Optional;
  * A project with its results and research requirements; progress lives in each research run.
  */
 public record ProjectDefinition(String title, String body, List<ResourceLocation> results,
-                                List<ProjectRequirement> requirements, Optional<ProjectAccess> access, List<LegacyReplacement> legacyReplacements, List<StageDefinition> stages, boolean labAssembly) {
+                                List<ProjectRequirement> requirements, Optional<ProjectAccess> access, List<LegacyReplacement> legacyReplacements, List<StageDefinition> stages) {
     private static final Codec<List<LegacyReplacement>> LEGACY_REPLACEMENTS =
             Codec.either(LegacyReplacement.CODEC, LegacyReplacement.CODEC.listOf()).xmap(
                     value -> value.map(List::of, entries -> entries),
@@ -45,8 +45,7 @@ public record ProjectDefinition(String title, String body, List<ResourceLocation
             ProjectRequirement.field(ProjectRequirement.CODEC.listOf(), "requirements", List.of()).forGetter(ProjectDefinition::requirements),
             com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey.strictOptionalField(ProjectAccess.CODEC, "access").forGetter(ProjectDefinition::access),
             ProjectRequirement.field(LEGACY_REPLACEMENTS, "legacy_replacement", List.of()).forGetter(ProjectDefinition::legacyReplacements),
-            ProjectRequirement.field(StageDefinition.CODEC.listOf(), "stages", List.of()).forGetter(ProjectDefinition::stages),
-            Codec.BOOL.optionalFieldOf("lab_assembly", false).forGetter(ProjectDefinition::labAssembly)
+            ProjectRequirement.field(StageDefinition.CODEC.listOf(), "stages", List.of()).forGetter(ProjectDefinition::stages)
     ).apply(i, ProjectDefinition::new));
 
     public ProjectDefinition {
@@ -58,11 +57,6 @@ public record ProjectDefinition(String title, String body, List<ResourceLocation
 
     public ProjectDefinition(String title, String body, List<ResourceLocation> results, List<ProjectRequirement> requirements) {
         this(title, body, results, requirements, Optional.empty(), List.of(), List.of());
-    }
-
-    public ProjectDefinition(String title, String body, List<ResourceLocation> results, List<ProjectRequirement> requirements,
-            Optional<ProjectAccess> access, List<LegacyReplacement> replacements, List<StageDefinition> stages) {
-        this(title, body, results, requirements, access, replacements, stages, false);
     }
 
     public ProjectDefinition(String title, String body, List<ResourceLocation> results, List<ProjectRequirement> requirements, Optional<ProjectAccess> access) {

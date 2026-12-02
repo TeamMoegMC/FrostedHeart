@@ -53,7 +53,7 @@ public final class ExperimentTableViewPresenter {
     public record Option(String run, String requirement, Component title, Component project, int done, int count,
                          int duration,
                          KnowledgeJournalData.Experiment setup, List<KnowledgeJournalData.Table> tables,
-                         Component method, boolean startProject) {
+                         Component method) {
         public boolean is(String run, String requirement) {
             return this.run.equals(run) && this.requirement.equals(requirement);
         }
@@ -267,7 +267,7 @@ public final class ExperimentTableViewPresenter {
         Component note = bound && !message.isBlank() ? t("message." + message) : Component.empty();
 
         Action preview = inputs.previewing() ? new Action(t("preview.end"), true, t("preview.end.help"))
-                : new Action(t("preview.start"), hasSite && !option.startProject(), option.startProject() ? t("select.help") : hasSite ? t("preview.start.help") : t("detail.no_site"));
+                : new Action(t("preview.start"), hasSite, hasSite ? t("preview.start.help") : t("detail.no_site"));
         Action primary;
         Optional<Action> secondary = Optional.empty();
         if (!bound) {

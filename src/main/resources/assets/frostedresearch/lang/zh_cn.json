@@ -34,7 +34,7 @@
   "gui.frostedresearch.draw_desk.examine": "研究物品",
   "gui.frostedresearch.draw_desk.help": "使用方法",
   "gui.frostedresearch.draw_desk.reset": "创建新论文",
-  "gui.frostedresearch.experiment.empty": "学会装配想法，或在绘图台开启有实验任务的研究后，可以在这里选用。",
+  "gui.frostedresearch.experiment.empty": "在绘图台开启有实验任务的研究后，可以在这里选用该实验。",
   "gui.frostedresearch.experiment.select": "选用这项实验",
   "gui.frostedresearch.experiment.select.help": "让这张实验台准备这项实验，并开始检查场地。",
   "gui.frostedresearch.experiment.select.stops": "这张实验台正在做另一项实验：改选会停止它，进度清零，实验桌上的东西都留着。",

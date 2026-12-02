@@ -133,15 +133,8 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
                     if (requirement.experiment() && !requirement.satisfied() && requirement.playerRemaining() > 0) {
                         Component project = run.copies() > 1 ? run.title().copy().append(" · ").append(KnowledgeJournalData.runLabel(run)) : run.title();
                         list.add(new Option(run.id(), requirement.id(), requirement.title(), project, requirement.done(), requirement.count(),
-                                requirement.duration(), requirement.setup(), data.tablesFor(run.id(), requirement.id()), requirement.method(), false));
+                                requirement.duration(), requirement.setup(), data.tablesFor(run.id(), requirement.id()), requirement.method()));
                     }
-        for (var project : data.projects) {
-            if (project.labAssembly() && project.startStatus().equals("LEARNABLE")) {
-                var task = project.requirements().get(0);
-                list.add(new Option(project.id(), task.id(), task.title(), project.title(), task.done(), task.count(),
-                        task.duration(), task.setup(), List.of(), task.method(), true));
-            }
-        }
         String boundRun = table.run() == null ? "" : table.run().toString();
         list.sort((a, b) -> Boolean.compare(b.is(boundRun, table.requirement()), a.is(boundRun, table.requirement())));
         Option previous = options.isEmpty() ? null : options.get(Math.floorMod(viewed, options.size()));
@@ -161,7 +154,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
      */
     private void watch() {
         Option option = option();
-        if (option == null || option.startProject()) ExperimentSitePreview.unwatchScreen(table().getBlockPos());
+        if (option == null) ExperimentSitePreview.unwatchScreen(table().getBlockPos());
         else ExperimentSitePreview.watchScreen(table().getBlockPos(), UUID.fromString(option.run()), option.requirement());
     }
 
@@ -175,7 +168,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
     }
 
     void preview(Option option) {
-        if (option == null || option.startProject()) return;
+        if (option == null) return;
         var table = table();
         if (ExperimentSitePreview.previewing(table.getBlockPos(), UUID.fromString(option.run()), option.requirement())) {
             ExperimentSitePreview.endPreview(true);
@@ -211,9 +204,9 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         Option option = option();
         var tableView = new Table(table.getBlockPos(), table.run() == null ? "" : table.run().toString(), table.requirement(), table.status(),
                 table.reason(), table.progressAt(time), table.duration(), table.report().lines(), table.message());
-        var scan = option == null || option.startProject() ? Optional.<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSite.Scan>empty()
+        var scan = option == null ? Optional.<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSite.Scan>empty()
                 : ExperimentSitePreview.screen(table.getBlockPos(), UUID.fromString(option.run()), option.requirement()).map(ExperimentSitePreview.Watched::scan);
-        boolean previewing = option != null && !option.startProject() && ExperimentSitePreview.previewing(table.getBlockPos(), UUID.fromString(option.run()), option.requirement());
+        boolean previewing = option != null && ExperimentSitePreview.previewing(table.getBlockPos(), UUID.fromString(option.run()), option.requirement());
         return new Inputs(options, viewed, tableView, scan, previewing, confirmTicks > 0 ? confirm : "", time, System.currentTimeMillis() / 1000);
     }
 
@@ -264,8 +257,8 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             boolean switching = table.status() == ExperimentTableBlockEntity.Status.RUNNING || table.status() == ExperimentTableBlockEntity.Status.PAUSED;
             apply(button(detailX + third + 4, footer, detailWidth - third - 4, 19, shown.primary().label(), false,
                     () -> {
-                        if (switching) confirmThen("select", () -> send(option.startProject() ? Action.SELECT_ASSEMBLY : Action.SELECT, option));
-                        else send(option.startProject() ? Action.SELECT_ASSEMBLY : Action.SELECT, option);
+                        if (switching) confirmThen("select", () -> send(Action.SELECT, option));
+                        else send(Action.SELECT, option);
                     }), shown.primary());
         } else {
             apply(button(detailX + third + 4, footer, third, 19, shown.primary().label(), false, () -> send(Action.START, option)), shown.primary());
@@ -291,7 +284,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             refresh();
         }
         Option option = option();
-        var scan = option == null || option.startProject() ? Optional.empty() : ExperimentSitePreview.screen(table.getBlockPos(), UUID.fromString(option.run()), option.requirement())
+        var scan = option == null ? Optional.empty() : ExperimentSitePreview.screen(table.getBlockPos(), UUID.fromString(option.run()), option.requirement())
                 .map(ExperimentSitePreview.Watched::received);
         // Progress is drawn live; only what changes the layout or the words rebuilds the widgets.
         int now = Objects.hash(table.run(), table.requirement(), table.status(), table.reason(), table.message(), table.report(),
