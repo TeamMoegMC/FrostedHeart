@@ -93,7 +93,8 @@ public class FRContents {
 			BlockBehaviour.Properties.of()
 				.mapColor(MapColor.WOOD)
 				.sound(SoundType.WOOD)
-				.strength(2, 6)));
+					.strength(2, 6)
+					.noOcclusion()));
         // EXPERIMENT_BENCH: holds one stack inside an experiment space
         public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlock> EXPERIMENT_BENCH = register("experiment_bench",
                 () -> new com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlock(BlockBehaviour.Properties.of()

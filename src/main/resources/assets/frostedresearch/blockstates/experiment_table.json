@@ -1,7 +1,19 @@
 {
   "variants": {
-    "": {
+    "facing=north": {
       "model": "frostedresearch:block/experiment_table"
+    },
+    "facing=east": {
+      "model": "frostedresearch:block/experiment_table",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "frostedresearch:block/experiment_table",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "frostedresearch:block/experiment_table",
+      "y": 270
     }
   }
 }
