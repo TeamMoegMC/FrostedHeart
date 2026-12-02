@@ -213,12 +213,27 @@ render frame 只更新全局时间和摄像机 uniform；位置插值与动画�
 
 年龄复用 `flags` 原来的末尾保留字节，因此 `CitizenInstanceType.FORMAT` 仍为 `58 B`。年龄改变时只把既有实例标脏一次；不会扩展移动快照，也不会创建按年龄拆分的实例类型或渲染类。
 
-Flywheel timing contract: `FlywheelCitizenBackend.writeSnapshot` samples
-`com.jozufozu.flywheel.util.AnimationTickHolder.getRenderTime()`, the same
-clock domain that Flywheel exposes to shader `uTime`. Create's same-named
-`AnimationTickHolder` is not interchangeable; using it advances a fresh
-4-tick segment before the shader sees its true start and produces a visible
-first-frame position/yaw jump.
+Flywheel timing contract: `FlywheelCitizenBackend.writeSnapshot` maps
+presentation-clock seconds (`ClientCitizen.currentTimeSeconds`, GUI ticks
+plus partial tick) into the shader `uTime` domain,
+`com.jozufozu.flywheel.util.AnimationTickHolder.getRenderTime()`, by adding
+`animationOffsetTicks`. `FlywheelCitizenBackend.render` measures that offset
+once per frame as `rint(getRenderTime() - currentTimeSeconds * 20)`: both
+clocks advance once per unpaused client tick and share the frame's partial
+tick, so the offset is a whole tick count. Snapshots are also written during
+the client tick, where Flywheel's own END-phase handler may run before or
+after Citizen's; measuring at render time keeps the mapping independent of
+that order (before the first frame the offset is measured on the spot).
+Create's same-named `AnimationTickHolder` is not interchangeable; using it
+advances a fresh 4-tick segment before the shader sees its true start and
+produces a visible first-frame position/yaw jump.
+
+All CPU, Flywheel, detailed-entity and picking paths sample the same
+presentation clock. Until 2026-12-01 `ClientCitizenRenderer` still read
+`level.getGameTime() + partialTick` after `ClientCitizen.now()` had moved to
+GUI ticks, so the CPU fallback (for example with an Oculus shader pack)
+rendered every resident at the end of its 1.5 s extrapolation and snapped back
+on each packet; world time now only schedules its light resampling.
 
 ### Flywheel 接入方式
 
@@ -465,6 +480,27 @@ Flywheel 实机预期：1024 moving/64 详细名额且测试网格全在 68 格�
 准星选取和距离选择共用 `presentationPos`；Flywheel 使用相同表现端点、时钟和朝向更新 GPU 实例，
 表现模式关闭横向额外外推。静止且表现位置未变化时不重复改写表现快照；GPU 仅在表现时间或状态改变时写脏。
 `CitizenRenderCoordinator` 在换世界、退出及重载生命周期中清理站位缓存。
+
+表现连续性合同（2026-12-01，源码锚点 `CitizenRoadPresentation.tick`、`ClientCitizen.updateRoadPose`、
+`ClientCitizen.endRoadPose`、`ClientCitizen.tickTargetPos`、`ClientCitizen.tickTimeSeconds`）：
+
+- 采样时刻是不含 partial tick 的名义 tick 时刻 `T`，目标取快照插值在 `T + 1 tick` 的位置；
+  渲染帧在 `[T, T + 1 tick)` 内从上一目标混合到本目标，显示时刻与普通快照插值相同。
+  若带上处理该 tick 那一帧的 partial tick，采样间隔会随帧率抖动，低帧率下表现速度忽快忽慢。
+- 详细实体每 tick 写入 `tickTargetPos`（道路表现取本 tick 目标，否则取下一 tick 的快照插值），
+  原版 partial tick 插值因此与批量渲染显示同一位置，16/20 格 LOD 切换不跳。
+- 侧向偏移是带符号的标量 `roadLane`，以平滑后的视觉朝向（`headingYaw`）为基准施加：转弯时偏移随朝向旋转，
+  不再在转向瞬间翻到另一侧（旧实现以 16 向 `dir` 为基准，阶梯形路线每格翻转一次，单 tick 横移可达 1.27 格）。
+- 偏移变化限速：向路线中心收窄 `LANE_NARROW_RATE = 4` 格/秒，向外放宽 `LANE_WIDEN_RATE = 1.2` 格/秒；
+  目标取当前格与前方 1 格两者中较窄者，提前为门、台阶和墙收窄。逐 tick 净空检查失败时依次尝试一半偏移和零偏移。
+- 离开道路邻域时先把偏移收回到零再调用 `endRoadPose` 退出，不再瞬间跳回基础位置；睡眠、建筑端口转接仍立即重置。
+- 站立（`!isMoving()`）的居民偏移目标钳制在 `STANDING_LANE = 0.2` 格内：服务端已把它们分到不同格，
+  相邻格的身体中心因此至少相距 0.6 格，不会重叠。
+- 走上或走下梯面时，行走位置与梯面姿态之差记为残余偏移 `roadCarryX/Z`，按 `POSE_CARRY_RATE = 4` 格/秒衰减到零，
+  不再一 tick 内贴到梯面或弹回路线（旧实现在梯子脚下单帧横移最多约 0.4 格）。
+- 进入、换段与退出道路表现都从当前显示位置和当前步态相位开始；道路段携带自己的累计相位 `roadWalkPhase`，
+  CPU `CitizenBatchRenderLayout.sampleBodyMotion` 与 Flywheel `flags` 使用同一段与相位。旧实现给 GPU 的道路段
+  配网络段相位，四肢每 tick 回跳一次。网络包到达时 `walkPhase` 取 `networkWalkPhaseAt(now)`，不再加上整段距离。
 
 居民存在时，即使未按 J 开启区域高亮，也会按道路视图版本请求共享数据；没有居民且视图关闭时停止请求。
 收到新道路版本才重建道路格索引；J 仅控制是否绘制高亮，不控制居民是否有道路表现。

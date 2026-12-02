@@ -158,32 +158,29 @@ final class CitizenBatchRenderLayout {
 		return wrapWalkPhase((citizenId & 7) * 1.7f);
 	}
 
-	static float advanceWalkPhase(float phase, double x0, double z0, double x1, double z1) {
-		double dx = x1 - x0;
-		double dz = z1 - z0;
-		return wrapWalkPhase(phase + (float) Math.sqrt(dx * dx + dz * dz) * WALK_PHASE_PER_BLOCK);
-	}
-
 	static float wrapWalkPhase(float phase) {
 		float wrapped = phase % WALK_PHASE_PERIOD;
 		return wrapped < 0.0f ? wrapped + WALK_PHASE_PERIOD : wrapped;
 	}
 
 	static void sampleBodyMotion(ClientCitizen citizen, double nowSeconds, MotionSample sample) {
+		if (citizen.roadPoseActive) {
+			// Road presentation moves along one-tick segments; Flywheel receives the same segment and phase.
+			float distance = citizen.roadSegmentDistance();
+			sample.swing = Mth.sin(citizen.roadWalkPhaseAt(nowSeconds))
+					* (citizen.roadBlend(nowSeconds) < 1.0f ? distance : 0.0f);
+			return;
+		}
 		double interval = citizen.snapshotDurationSeconds();
 		float durationTicks = (float) (interval * 20.0);
 		float elapsedTicks = (float) Math.max(0.0, (nowSeconds - citizen.snapshotStartSeconds()) * 20.0);
-		float blend = Mth.clamp(elapsedTicks / Math.max(1.0f, durationTicks), 0.0f, 1.0f);
 		float dx = (float) (citizen.x1 - citizen.x0);
 		float dz = (float) (citizen.z1 - citizen.z0);
 		float snapshotDistance = Mth.sqrt(dx * dx + dz * dz);
 		float extrapolationTicks = Mth.clamp(elapsedTicks - durationTicks, 0.0f, 30.0f);
-		float extrapolationSpeed = citizen.extrapolationSpeedPerTick();
-		float speed = extrapolationTicks > 0.0f ? extrapolationSpeed : snapshotDistance / Math.max(1.0f, durationTicks);
-		float phase = citizen.walkPhase()
-				+ blend * snapshotDistance * WALK_PHASE_PER_BLOCK
-				+ extrapolationTicks * extrapolationSpeed * WALK_PHASE_PER_BLOCK;
-		sample.swing = Mth.sin(wrapWalkPhase(phase)) * speed;
+		float speed = extrapolationTicks > 0.0f ? citizen.extrapolationSpeedPerTick()
+				: snapshotDistance / Math.max(1.0f, durationTicks);
+		sample.swing = Mth.sin(citizen.networkWalkPhaseAt(nowSeconds)) * speed;
 	}
 
 	static float limbAngle(BodyPart part, MotionSample sample) {

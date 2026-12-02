@@ -37,6 +37,7 @@ Apart from the bridge class, the client has the same mods and data as a plain ./
     screenshot [name]              save a PNG of the next frame and return its path
     wait <ticks>                   wait for game ticks
     roads setup|populate|status    disposable town-road fixture / real residents / rendering observations
+    roads motion <ticks> [label]   per-frame drawn resident positions to <gameDir>/agent/motion-<label>.csv
     roads hunting                 create a hunting sample in a disposable fixture
     roads temperature <celsius>   hold sample temperatures AFTER opening the menu; sync via TownSync
     roads language zh_cn|en_us     switch language and reload resources
