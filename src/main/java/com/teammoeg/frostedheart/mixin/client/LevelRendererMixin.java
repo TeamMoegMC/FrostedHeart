@@ -21,10 +21,12 @@ package com.teammoeg.frostedheart.mixin.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.bootstrap.reference.FHParticleTypes;
 import com.teammoeg.frostedheart.bootstrap.reference.FHSoundEvents;
 import com.teammoeg.frostedheart.content.climate.render.InfraredViewRenderer;
+import com.teammoeg.frostedheart.content.climate.render.cloud.CloudRenderer;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClimateWeather;
 import com.teammoeg.frostedheart.content.climate.render.fog.SnowfallRenderer;
 import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
@@ -41,6 +43,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleOptions;
@@ -85,6 +88,9 @@ public abstract class LevelRendererMixin {
     @Shadow
     @Final
     private static ResourceLocation SNOW_LOCATION;
+    @Shadow
+    @Final
+    private static ResourceLocation MOON_LOCATION;
 
     @Shadow
     @Final
@@ -154,6 +160,40 @@ public abstract class LevelRendererMixin {
     @ModifyConstant(method = "renderSky", constant = @Constant(floatValue = 30.0F, ordinal = 0), require = 0)
     private float frostedheart$hideVanillaSun(float sunHalfSize) {
         return CalculatedSkyRenderer.isSunDrawn() ? 0.0F : sunHalfSize;
+    }
+
+    /**
+     * Gives vanilla's moon quad no size when volumetric clouds draw the cloud-occluded moon quad in its place.
+     */
+    @ModifyConstant(method = "renderSky", constant = @Constant(floatValue = 20.0F, ordinal = 0), require = 0)
+    private float frostedheart$hideVanillaMoon(float moonHalfSize) {
+        return CloudRenderer.isDrawnThisFrame() ? 0.0F : moonHalfSize;
+    }
+
+    /**
+     * Draws vanilla's moon texture occluded by the volumetric cloud cubemap when volumetric clouds drew this frame.
+     */
+    @Inject(method = "renderSky", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/BufferUploader;drawWithShader(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V", ordinal = 2, shift = At.Shift.AFTER), require = 0)
+    private void frostedheart$drawCloudOccludedMoon(PoseStack poseStack, Matrix4f projectionMatrix, float partialTick,
+                                                    Camera camera, boolean isFoggy, Runnable skyFogSetup, CallbackInfo ci) {
+        if (CloudRenderer.isDrawnThisFrame()) {
+            CloudRenderer.drawMoon(level, poseStack, projectionMatrix, partialTick, MOON_LOCATION);
+        }
+    }
+
+    /**
+     * Routes vanilla's starBuffer draw through the cloud-occluded star shader when volumetric clouds drew this frame.
+     */
+    @Redirect(method = "renderSky", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/VertexBuffer;drawWithShader(Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lnet/minecraft/client/renderer/ShaderInstance;)V", ordinal = 1), require = 0)
+    private void frostedheart$drawCloudOccludedStars(VertexBuffer starBuffer, Matrix4f modelViewMatrix,
+                                                     Matrix4f projectionMatrix, ShaderInstance shader,
+                                                     PoseStack poseStack, Matrix4f skyProjection, float partialTick,
+                                                     Camera camera, boolean isFoggy, Runnable skyFogSetup) {
+        if (CloudRenderer.isDrawnThisFrame()) {
+            CloudRenderer.drawStars(starBuffer, level, modelViewMatrix, projectionMatrix, partialTick);
+        } else {
+            starBuffer.drawWithShader(modelViewMatrix, projectionMatrix, shader);
+        }
     }
 
     /**

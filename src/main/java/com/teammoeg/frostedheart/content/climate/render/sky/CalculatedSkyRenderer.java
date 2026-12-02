@@ -25,6 +25,8 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.logging.LogUtils;
 import com.teammoeg.frostedheart.bootstrap.client.FHShaders;
+import com.teammoeg.frostedheart.content.climate.render.cloud.CloudRenderer;
+import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Camera;
@@ -101,6 +103,7 @@ public final class CalculatedSkyRenderer {
     private static int fogColorUniform;
     private static int rainLevelUniform;
     private static int thunderLevelUniform;
+    private static int weatherFogHandlesSkyUniform;
     private static int nightFloorUniform;
     private static float starScale = 1.0F;
     private static boolean failed;
@@ -170,9 +173,11 @@ public final class CalculatedSkyRenderer {
             if (failed || current == null || camera.getFluidInCamera() != FogType.NONE) {
                 return;
             }
+            int cloudCubeTexture = CloudRenderer.prepareForSky(level, camera, frame);
+            boolean weatherFogHandlesSky = CloudRenderer.isDrawnThisFrame() && WeatherFogRenderer.willCoverSky(level);
             timer.begin();
             try {
-                draw(current, frame, poseStack, projection);
+                draw(current, frame, poseStack, projection, cloudCubeTexture, weatherFogHandlesSky);
             } finally {
                 timer.end();
             }
@@ -372,7 +377,8 @@ public final class CalculatedSkyRenderer {
         builder.request(settings, frame.light().kind(), frame.haloIndex(), frame.depthIndex(), frame.viewIndex());
     }
 
-    private static void draw(SkyState current, SkyFrame frame, PoseStack poseStack, Matrix4f projection) {
+    private static void draw(SkyState current, SkyFrame frame, PoseStack poseStack, Matrix4f projection,
+            int cloudCubeTexture, boolean weatherFogHandlesSky) {
         ShaderProgram shaderProgram = program();
         inverseViewProjection.set(projection).mul(poseStack.last().pose()).invert();
         float[] fogColor = RenderSystem.getShaderFogColor();
@@ -392,30 +398,36 @@ public final class CalculatedSkyRenderer {
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0 + unit);
                 RenderSystem.bindTexture(drawnTextures[unit]);
             }
-            shaderProgram.use();
-            if (uniformsProgram != shaderProgram) {
-                setFixedUniforms(shaderProgram.programId);
-                uniformsProgram = shaderProgram;
+            CloudRenderer.bindCloudCube(cloudCubeTexture);
+            try {
+                shaderProgram.use();
+                if (uniformsProgram != shaderProgram) {
+                    setFixedUniforms(shaderProgram.programId);
+                    uniformsProgram = shaderProgram;
+                }
+                GL20.glUniform1f(viewBlendUniform, viewBlend(current, frame));
+                GL20.glUniform1f(depthBlendUniform, (float) depthBlend(current, frame));
+                inverseViewProjection.get(matrixBuffer);
+                GL20.glUniformMatrix4fv(inverseViewProjectionUniform, false, matrixBuffer);
+                SkyLight light = frame.light();
+                GL20.glUniform3f(sunDirectionUniform, light.x(), light.y(), 0.0F);
+                GL20.glUniform1f(sunSideUniform, light.side());
+                double[] lightScale = lightScale(current, frame);
+                GL20.glUniform3f(lightScaleUniform, (float) lightScale[0], (float) lightScale[1], (float) lightScale[2]);
+                GL20.glUniform1f(sunScaleUniform, light.kind() == SkyLight.Kind.SUN ? 1.0F : 0.0F);
+                GL20.glUniform1f(exposureUniform, (float) exposure(current, frame));
+                GL20.glUniform1f(texelFaceSizeUniform, current.settings().texelFaceSize());
+                GL20.glUniform1f(haloBlendUniform, haloBlend(current, frame));
+                GL20.glUniform3f(fogColorUniform, fogColor[0], fogColor[1], fogColor[2]);
+                GL20.glUniform1f(rainLevelUniform, frame.rainLevel());
+                GL20.glUniform1f(thunderLevelUniform, frame.thunderLevel());
+                GL20.glUniform1f(weatherFogHandlesSkyUniform, weatherFogHandlesSky ? 1.0F : 0.0F);
+                double[] nightFloor = frame.nightFloor();
+                GL20.glUniform3f(nightFloorUniform, (float) nightFloor[0], (float) nightFloor[1], (float) nightFloor[2]);
+                SkyGlPass.drawFullScreenQuad();
+            } finally {
+                CloudRenderer.unbindCloudCube();
             }
-            GL20.glUniform1f(viewBlendUniform, viewBlend(current, frame));
-            GL20.glUniform1f(depthBlendUniform, (float) depthBlend(current, frame));
-            inverseViewProjection.get(matrixBuffer);
-            GL20.glUniformMatrix4fv(inverseViewProjectionUniform, false, matrixBuffer);
-            SkyLight light = frame.light();
-            GL20.glUniform3f(sunDirectionUniform, light.x(), light.y(), 0.0F);
-            GL20.glUniform1f(sunSideUniform, light.side());
-            double[] lightScale = lightScale(current, frame);
-            GL20.glUniform3f(lightScaleUniform, (float) lightScale[0], (float) lightScale[1], (float) lightScale[2]);
-            GL20.glUniform1f(sunScaleUniform, light.kind() == SkyLight.Kind.SUN ? 1.0F : 0.0F);
-            GL20.glUniform1f(exposureUniform, (float) exposure(current, frame));
-            GL20.glUniform1f(texelFaceSizeUniform, current.settings().texelFaceSize());
-            GL20.glUniform1f(haloBlendUniform, haloBlend(current, frame));
-            GL20.glUniform3f(fogColorUniform, fogColor[0], fogColor[1], fogColor[2]);
-            GL20.glUniform1f(rainLevelUniform, frame.rainLevel());
-            GL20.glUniform1f(thunderLevelUniform, frame.thunderLevel());
-            double[] nightFloor = frame.nightFloor();
-            GL20.glUniform3f(nightFloorUniform, (float) nightFloor[0], (float) nightFloor[1], (float) nightFloor[2]);
-            SkyGlPass.drawFullScreenQuad();
         } finally {
             pass.end();
         }
@@ -438,6 +450,7 @@ public final class CalculatedSkyRenderer {
         GL20.glUniform1i(GL20.glGetUniformLocation(programId, "highHaloMap"), HALO_MAP_UNIT + 1);
         GL20.glUniform1i(GL20.glGetUniformLocation(programId, "haloProfile"), HALO_PROFILE_UNIT);
         GL20.glUniform1i(GL20.glGetUniformLocation(programId, "rowTables"), ROW_TABLE_UNIT);
+        GL20.glUniform1i(GL20.glGetUniformLocation(programId, "cloudCube"), CloudRenderer.CLOUD_CUBE_UNIT);
         GL20.glUniform1f(GL20.glGetUniformLocation(programId, "sunHalfTangent"), (float) SkyTables.SUN_HALF_TANGENT);
         GL20.glUniform1f(GL20.glGetUniformLocation(programId, "horizonDip"), (float) SkyAtmosphere.HORIZON_DIP_RADIANS);
         GL20.glUniform1f(GL20.glGetUniformLocation(programId, "haloLowestElevation"),
@@ -457,6 +470,7 @@ public final class CalculatedSkyRenderer {
         fogColorUniform = GL20.glGetUniformLocation(programId, "fogColor");
         rainLevelUniform = GL20.glGetUniformLocation(programId, "rainLevel");
         thunderLevelUniform = GL20.glGetUniformLocation(programId, "thunderLevel");
+        weatherFogHandlesSkyUniform = GL20.glGetUniformLocation(programId, "weatherFogHandlesSky");
         nightFloorUniform = GL20.glGetUniformLocation(programId, "nightFloor");
     }
 

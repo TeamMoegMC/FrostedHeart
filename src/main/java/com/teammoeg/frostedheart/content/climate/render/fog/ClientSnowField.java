@@ -329,6 +329,13 @@ public final class ClientSnowField {
     }
 
     /**
+     * Whether the snow field and far heights are built for the given level without an earlier error.
+     */
+    public static boolean isReady(@Nullable ClientLevel level) {
+        return !failed && level != null && level == trackedLevel && field != null && farHeights != null;
+    }
+
+    /**
      * Uploads the field and the far heights for the frame that draws the fog, which must happen before the draw. An
      * error of the render thread is the caller's to catch, since the fog pass turns itself off on a RuntimeException.
      * @return whether there is a field of the level of the game, which makes both textures current

@@ -33,6 +33,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.logging.LogUtils;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.client.FHShaders;
+import com.teammoeg.frostedheart.content.climate.render.cloud.CloudRenderer;
 import com.teammoeg.frostedheart.content.climate.render.fog.FogDayLaw;
 import com.teammoeg.frostedheart.content.climate.render.fog.HeightFog;
 import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
@@ -239,7 +240,7 @@ public final class LightPillarRenderer {
             return;
         }
         advanceTwinkle(eyeX, eyeY, eyeZ);
-        float cloudHeight = level.effects().getCloudHeight();
+        float cloudHeight = CloudRenderer.isActive(level) ? Float.NaN : level.effects().getCloudHeight();
         float cloudHeightAboveEye = Float.isFinite(cloudHeight) ? (float) (cloudHeight - eyeY) : NO_CLOUD_HEIGHT;
         timer.begin();
         try {

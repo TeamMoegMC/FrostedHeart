@@ -16,6 +16,7 @@ uniform sampler2D highHaloMap;
 uniform sampler2D haloProfile;
 // Columns hold the sun's radiance at the low and the high depth, then the diffraction weights at the low and the high depth:
 uniform sampler2D rowTables;
+uniform samplerCube cloudCube;
 uniform mat4 inverseViewProjection;
 uniform vec3 sunDirection;
 uniform float sunSide;
@@ -33,6 +34,7 @@ uniform float haloElevationSpan;
 uniform vec3 fogColor;
 uniform float rainLevel;
 uniform float thunderLevel;
+uniform float weatherFogHandlesSky;
 // Linear per channel, as NightSkyDimming.floorColor gives it:
 uniform vec3 nightFloor;
 
@@ -83,6 +85,11 @@ vec3 texelCenter(vec3 direction, out vec2 texelPosition) {
     vec2 center = snapOnFace(direction.xy / absolute.z, cell);
     texelPosition = cell + vec2(face * texelFaceSize, 0.0);
     return normalize(vec3(center, direction.z > 0.0 ? 1.0 : -1.0));
+}
+
+// FTZ-safe transmittance curve for the HDR sun square over the normal FP16 band above the subnormal threshold:
+float sunCloudTransmittance(float cloudTransmittance) {
+    return cloudTransmittance * smoothstep(6.5e-5, 2.5e-4, cloudTransmittance);
 }
 
 // Returns how much of the pixel the sun's square covers, with edges along the sun's path as vanilla draws it:
@@ -143,26 +150,34 @@ void main() {
     vec3 sunRadiance = sunScale * sunCoverage(pixelDirection, pixelAngle) * mix(lowDepthSun, highDepthSun, depthBlend)
             * lightScale;
 
+    float horizonFade = smoothstep(0.0, HORIZON_FADE, direction.y);
+    vec4 cloud = texture(cloudCube, pixelDirection);
+    float cloudTransmittance = mix(1.0, clamp(cloud.a, 0.0, 1.0), horizonFade);
+    vec3 cloudRadiance = max(cloud.rgb, vec3(0.0)) * lightScale * horizonFade;
+    radiance = radiance * cloudTransmittance + cloudRadiance;
+    sunRadiance *= sunCloudTransmittance(cloudTransmittance);
+
     vec3 color = encodeSrgb(withFloor(1.0 - exp(-exposure * max(radiance, vec3(0.0)))));
+    float legacyRain = weatherFogHandlesSky > 0.5 ? 0.0 : rainLevel;
+    float legacyThunder = weatherFogHandlesSky > 0.5 ? 0.0 : thunderLevel;
     vec3 sunAdded = vec3(0.0);
     if (any(greaterThan(sunRadiance, vec3(0.0)))) {
         // In clear weather the sun adds what it adds to the sky's radiance, and as the rain level rises its own display, as vanilla adds its sun:
         vec3 litColor = encodeSrgb(withFloor(1.0 - exp(-exposure * max(radiance + sunRadiance, vec3(0.0)))));
         vec3 sunColor = encodeSrgb(1.0 - exp(-exposure * sunRadiance));
-        sunAdded = mix(litColor - color, sunColor, rainLevel);
+        sunAdded = mix(litColor - color, sunColor, legacyRain);
     }
 
     // Same weather graying as ClientLevel.getSkyColor and SkyViewSet.horizonDisplayColor:
     float rainGray = dot(color, vec3(0.3, 0.59, 0.11)) * 0.6;
-    color = mix(vec3(rainGray), color, 1.0 - rainLevel * 0.75);
+    color = mix(vec3(rainGray), color, 1.0 - legacyRain * 0.75);
     float thunderGray = dot(color, vec3(0.3, 0.59, 0.11)) * 0.2;
-    color = mix(vec3(thunderGray), color, 1.0 - thunderLevel * 0.75);
+    color = mix(vec3(thunderGray), color, 1.0 - legacyThunder * 0.75);
 
-    color = mix(color, fogColor, rainLevel);
-    float horizonFade = smoothstep(0.0, HORIZON_FADE, direction.y);
+    color = mix(color, fogColor, legacyRain);
     color = mix(fogColor, color, horizonFade);
     // The sun goes over the weather faded by the rain level, as vanilla's sun does, so it shows through snow:
-    color += sunAdded * ((1.0 - rainLevel) * horizonFade);
+    color += sunAdded * ((1.0 - legacyRain) * horizonFade);
     color += (interleavedGradientNoise(noisePosition) - 0.5) / 255.0;
     fragColor = vec4(color, 1.0);
 }

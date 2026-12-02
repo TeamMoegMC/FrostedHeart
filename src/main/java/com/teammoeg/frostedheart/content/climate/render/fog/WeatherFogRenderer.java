@@ -498,6 +498,16 @@ public final class WeatherFogRenderer {
     }
 
     /**
+     * Whether the weather fog will composite cold precipitation fog over the sky on this frame. False in fallback
+     * modes such as Fabulous graphics, fogEnabled off, warm rain, before the snow field is ready, or after a fog
+     * error, so calculated_sky.fsh keeps its legacy rain graying and fog mix in those modes.
+     */
+    public static boolean willCoverSky(ClientLevel level) {
+        return isActive(level) && !froxelTargetFailed && ClientSnowField.isReady(level)
+                && ClimateWeather.law().isColdEnoughToSnow();
+    }
+
+    /**
      * Records the frame's camera and partial tick at the start of LevelRenderer.renderLevel so the translucent terrain
      * hooks have the same inputs as RenderLevelStageEvent. Allocates nothing.
      */

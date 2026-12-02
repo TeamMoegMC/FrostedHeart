@@ -27,6 +27,7 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.climate.render.cloud.CloudRenderer;
 import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
 import com.teammoeg.frostedheart.content.climate.render.sky.CalculatedSkyRenderer;
 
@@ -81,15 +82,17 @@ public final class WorldEntryWait {
         }
         try {
             WeatherFogRenderer.prepareWorldEntry(level);
+            CloudRenderer.prepareWorldEntry(level);
             StringJoiner waiting = new StringJoiner(", ");
             boolean weatherReady = WeatherFogRenderer.isReadyForWorldEntry(level, waiting);
+            boolean cloudsReady = CloudRenderer.isReadyForWorldEntry(level, waiting);
             boolean skyReady = !CalculatedSkyRenderer.isAllowed(level)
                     || CalculatedSkyRenderer.isSettled(level, event.renderTickTime);
             if (!skyReady) {
                 waiting.add("calculated sky");
             }
             pending = waiting.toString();
-            if (skyReady && weatherReady) {
+            if (skyReady && weatherReady && cloudsReady) {
                 readyLevel = level;
             }
         } catch (RuntimeException exception) {

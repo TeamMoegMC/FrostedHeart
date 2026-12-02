@@ -62,6 +62,14 @@ public class FHShaders extends Shaders {
     }
     private static RegionShaders REGION;
     private static Shader CALCULATED_SKY;
+    private static Shader CLOUD_MARCH;
+    private static boolean cloudMarchUnloadOnReload;
+    private static Shader CLOUD_MOON_VERTEX;
+    private static Shader CLOUD_MOON_FRAGMENT;
+    private static boolean cloudMoonUnloadOnReload;
+    private static Shader CLOUD_STARS_VERTEX;
+    private static Shader CLOUD_STARS_FRAGMENT;
+    private static boolean cloudStarsUnloadOnReload;
     private static Shader LIGHT_PILLARS_VERTEX;
     private static Shader LIGHT_PILLARS_FRAGMENT;
     private static Shader LIGHT_PILLAR_CELLS_VERTEX;
@@ -200,6 +208,114 @@ public class FHShaders extends Shaders {
             runAndAddReloadListener(() -> CALCULATED_SKY = load(Shader.ShaderType.FRAGMENT, FHMain.rl("calculated_sky")));
         }
         return CALCULATED_SKY;
+    }
+
+    /**
+     * The fragment stage that marches volumetric clouds into one face of the cloud cubemap, compiled on first use.
+     */
+    public static Shader getCloudMarch() {
+        if (!cloudMarchUnloadOnReload) {
+            addReloadListener(FHShaders::unloadCloudMarch);
+            cloudMarchUnloadOnReload = true;
+        }
+        if (CLOUD_MARCH == null) {
+            String source = readShaderSource(FHMain.rl("shaders/cloud_march.fsh"));
+            CLOUD_MARCH = Shader.loadShader(Shader.ShaderType.FRAGMENT, source);
+        }
+        return CLOUD_MARCH;
+    }
+
+    private static void unloadCloudMarch() {
+        if (CLOUD_MARCH != null) {
+            CLOUD_MARCH.deleteShader();
+            CLOUD_MARCH = null;
+        }
+    }
+
+    /**
+     * The vertex stage of cloud_moon.glsl, which draws vanilla's moon texture occluded by the cloud cubemap.
+     */
+    public static Shader getCloudMoonVertex() {
+        loadCloudMoon();
+        return CLOUD_MOON_VERTEX;
+    }
+
+    public static Shader getCloudMoonFragment() {
+        loadCloudMoon();
+        return CLOUD_MOON_FRAGMENT;
+    }
+
+    private static void loadCloudMoon() {
+        if (!cloudMoonUnloadOnReload) {
+            addReloadListener(FHShaders::unloadCloudMoon);
+            cloudMoonUnloadOnReload = true;
+        }
+        if (CLOUD_MOON_VERTEX == null) {
+            String source = readShaderSource(FHMain.rl("shaders/cloud_moon.glsl"));
+            Shader vertex = Shader.loadShader(Shader.ShaderType.VERTEX, "#version 150\n#define VERTEX_SHADER\n" + source);
+            Shader fragment;
+            try {
+                fragment = Shader.loadShader(Shader.ShaderType.FRAGMENT,
+                        "#version 150\n#define FRAGMENT_SHADER\n" + source);
+            } catch (RuntimeException exception) {
+                vertex.deleteShader();
+                throw exception;
+            }
+            CLOUD_MOON_VERTEX = vertex;
+            CLOUD_MOON_FRAGMENT = fragment;
+        }
+    }
+
+    private static void unloadCloudMoon() {
+        if (CLOUD_MOON_VERTEX != null) {
+            CLOUD_MOON_VERTEX.deleteShader();
+            CLOUD_MOON_FRAGMENT.deleteShader();
+            CLOUD_MOON_VERTEX = null;
+            CLOUD_MOON_FRAGMENT = null;
+        }
+    }
+
+    /**
+     * The vertex stage of cloud_stars.glsl, which draws vanilla's starBuffer occluded by the cloud cubemap.
+     */
+    public static Shader getCloudStarsVertex() {
+        loadCloudStars();
+        return CLOUD_STARS_VERTEX;
+    }
+
+    public static Shader getCloudStarsFragment() {
+        loadCloudStars();
+        return CLOUD_STARS_FRAGMENT;
+    }
+
+    private static void loadCloudStars() {
+        if (!cloudStarsUnloadOnReload) {
+            addReloadListener(FHShaders::unloadCloudStars);
+            cloudStarsUnloadOnReload = true;
+        }
+        if (CLOUD_STARS_VERTEX == null) {
+            String source = readShaderSource(FHMain.rl("shaders/cloud_stars.glsl"));
+            Shader vertex = Shader.loadShader(Shader.ShaderType.VERTEX, "#version 150\n#define VERTEX_SHADER\n" + source);
+            Shader fragment;
+            try {
+                fragment = Shader.loadShader(Shader.ShaderType.FRAGMENT,
+                        "#version 150\n#define FRAGMENT_SHADER\n" + source);
+            } catch (RuntimeException exception) {
+                vertex.deleteShader();
+                throw exception;
+            }
+            CLOUD_STARS_VERTEX = vertex;
+            CLOUD_STARS_FRAGMENT = fragment;
+        }
+    }
+
+    private static void unloadCloudStars() {
+        if (CLOUD_STARS_VERTEX != null) {
+            CLOUD_STARS_VERTEX.deleteShader();
+            CLOUD_STARS_FRAGMENT.deleteShader();
+            CLOUD_STARS_VERTEX = null;
+            CLOUD_STARS_FRAGMENT = null;
+        }
     }
     /**
      * The vertex stage of light_pillars.glsl. Both stages come from that one file, compiled with a define for each.

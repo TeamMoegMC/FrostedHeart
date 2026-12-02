@@ -26,6 +26,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.climate.render.cloud.CloudRenderer;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientLampLight;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClimateWeather;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientSnowField;
@@ -89,6 +90,7 @@ public final class CalculatedSkyClientCommand {
                                 IntegerArgumentType.integer(0, LightPillarRenderer.LAST_DEBUG_MODE))
                                 .executes(CalculatedSkyClientCommand::setDebugMode))))
                 .then(literal("dust").executes(CalculatedSkyClientCommand::dust))
+                .then(literal("clouds").executes(CalculatedSkyClientCommand::clouds))
                 .then(literal("snow").executes(CalculatedSkyClientCommand::snow)
                         .then(literal("compute").executes(CalculatedSkyClientCommand::snowCompute)
                                 .then(literal("auto").executes(
@@ -189,6 +191,7 @@ public final class CalculatedSkyClientCommand {
             DustGlitterRenderer.clearFailure();
             WeatherFogRenderer.clearFailure();
             SnowfallRenderer.clearFailure();
+            CloudRenderer.clearFailure();
         }
         return status(context);
     }
@@ -226,6 +229,7 @@ public final class CalculatedSkyClientCommand {
                 CalculatedSkyRenderer.lastTablesMilliseconds(), CalculatedSkyRenderer.lastHaloProfileMilliseconds(),
                 CalculatedSkyRenderer.lastHaloMapMilliseconds(), CalculatedSkyRenderer.lastViewMilliseconds()));
         send(context, "Sky draw: " + CalculatedSkyRenderer.describeDrawTime());
+        send(context, "Cloud draw: " + CloudRenderer.describeDrawTime());
         send(context, "Fog draw: " + WeatherFogRenderer.describeDrawTime());
         return Command.SINGLE_SUCCESS;
     }
@@ -251,6 +255,11 @@ public final class CalculatedSkyClientCommand {
         send(context, DustGlitterRenderer.describe());
         send(context, DustColumns.describe());
         send(context, ClientLampLight.describe());
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int clouds(CommandContext<CommandSourceStack> context) {
+        send(context, CloudRenderer.describe(Minecraft.getInstance().level));
         return Command.SINGLE_SUCCESS;
     }
 

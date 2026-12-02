@@ -127,6 +127,15 @@ public enum SkySetting {
             + "within 16 blocks, as many as dustGlitterPlainShare. 0 draws none.", Rebuilds.NOTHING, 1.0, 0.0, 10.0),
     TEXEL_DEGREES("texelDegrees", "Size of the sky's square texels in degrees. They are fixed to the sky like the "
             + "sun's texture. 0 draws a smooth sky.", Rebuilds.HALOS, 0.5, 0.0, 5.0),
+    CLOUDS_ENABLED("cloudsEnabled", "Draws volumetric clouds above the world with the calculated sky, in place of "
+            + "vanilla clouds. Respects the Clouds video setting and turns off while a shader pack is active.",
+            true, null),
+    CLOUD_BASE_ALTITUDE("cloudBaseAltitude", "Base altitude of the volumetric cloud deck in blocks above sea level, "
+            + "kept strictly above world build height.", Rebuilds.NOTHING, 800.0, 320.0, 2500.0),
+    CLOUD_THICKNESS("cloudThickness", "Vertical thickness of the volumetric cloud deck in blocks.", Rebuilds.NOTHING,
+            550.0, 120.0, 1500.0),
+    CLOUD_CURVATURE_RADIUS("cloudCurvatureRadius", "Curvature radius in blocks of the cloud shell above the horizon.",
+            Rebuilds.NOTHING, 40000.0, 10000.0, 100000.0),
     SNOW_ENABLED("snowEnabled", "Draws the falling snow near the eye with the weather fog, in place of vanilla's snow. "
             + "It draws only while the weather fog draws.", true, null),
     SNOW_FLAKE_SHARE("snowFlakeShare", "Share of the fog's extinction at the eye that the snowflakes near the eye "
