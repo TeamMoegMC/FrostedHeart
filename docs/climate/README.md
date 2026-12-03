@@ -38,6 +38,7 @@
 | [ice-cave-blocks.md](ice-cave-blocks.md) | 冰晶、荧石晶体、软锰矿与装饰热液岩 | Partial |
 | [weather-rendering.md](weather-rendering.md) | 暴风雪与白幕的空间状态、天气同步、降水/雾/粒子/声音渲染 | Current |
 | [calculated-sky.md](calculated-sky.md) | Optional overworld sky calculated from air, nanobot, and ice scattering, with ice crystal halos on sky-fixed texels, the fog color taken from it; config and client command | Partial; seen in game, edge cases not yet checked |
+| [clouds.md](clouds.md) | Volumetric cloud deck integrated into the calculated sky, weather-driven coverage and daylight/horizon coupling, double-buffered amortization, visibility probe, blizzard skip, config, and commands | Current for source and GameTests; overworld edge-case matrix in progress |
 | [player-temperature.md](player-temperature.md) | 玩家环境查询、分部位体温、衣物、效果与同步 | Current |
 | [heat-production-and-network.md](heat-production-and-network.md) | 物理 source、worker 能量、材料/phase 与独立热网 | Transitional |
 | [stoves.md](stoves.md) | 无界面卡式炉、篝火兼容四食位与固体燃料暖炉 | 实现及对应验证范围见文档 |

@@ -47,6 +47,7 @@ import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.ResourceLocation;
@@ -115,6 +116,7 @@ public final class CloudRenderer {
     private static final IntBuffer scissorBuffer = BufferUtils.createIntBuffer(4);
     private static final IntBuffer probeQueryBuffer = BufferUtils.createIntBuffer(1);
     private static final ByteBuffer colorMaskBuffer = BufferUtils.createByteBuffer(4);
+    private static final ByteBuffer depthMaskBuffer = BufferUtils.createByteBuffer(1);
     private static final FloatBuffer clearColorBuffer = BufferUtils.createFloatBuffer(4);
     private static final Matrix4f modelViewProjection = new Matrix4f();
     private static final Matrix3f skyToWorld = new Matrix3f();
@@ -251,8 +253,17 @@ public final class CloudRenderer {
                 && !failed
                 && !noiseFailed
                 && SkySetting.CLOUDS_ENABLED.isOn()
-                && Minecraft.getInstance().options.getCloudsType() != CloudStatus.OFF
+                && isCloudsOptionOn()
                 && CalculatedSkyRenderer.isAllowed(level);
+    }
+
+    /**
+     * The vanilla rule of Options.getCloudsType, read directly because Oculus injects into that method and allocates on
+     * every call. The Oculus override only applies with a shader pack, which turns these clouds off anyway.
+     */
+    private static boolean isCloudsOptionOn() {
+        Options options = Minecraft.getInstance().options;
+        return options.getEffectiveRenderDistance() >= 4 && options.cloudStatus().get() != CloudStatus.OFF;
     }
 
     /**
@@ -296,6 +307,35 @@ public final class CloudRenderer {
     }
 
     /**
+     * Names the conditions that keep isSettled false, for the timeout status of a screenshot run.
+     */
+    public static String describeUnsettled(@Nullable ClientLevel level, float partialTick) {
+        if (isSettled(level, partialTick)) {
+            return "settled";
+        }
+        StringJoiner pending = new StringJoiner(", ");
+        if (!noiseBuilt) {
+            pending.add("noise not built");
+        }
+        if (!shadersWarmed) {
+            pending.add("shaders not warmed");
+        }
+        if (lastPreparedFrameNumber != SkyFrame.frameNumber()) {
+            pending.add("not prepared this frame");
+        }
+        if (!scheduler.isFrontValid()) {
+            pending.add("front invalid");
+        }
+        if (scheduler.isBackInProgress()) {
+            pending.add("back cycle in progress");
+        }
+        if (!lastScreenshotMatched) {
+            pending.add("front does not match the shot, last flush " + scheduler.lastFlushReason());
+        }
+        return pending.toString();
+    }
+
+    /**
      * Starts async cloud noise generation, compiles cloud shaders, and allocates the dummy cubemap behind
      * ReceivingLevelScreen so entering a world does not stall on first sky render. Never blocks on a cubemap march.
      */
@@ -312,21 +352,29 @@ public final class CloudRenderer {
             if (noiseBuilt) {
                 ensureNoiseTextures();
             }
-            if (!shadersWarmed) {
-                int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
-                try {
-                    marchProgram().use();
-                    moonProgram().use();
-                    starsProgram().use();
-                    visibilityProgram().use();
-                } finally {
-                    GL20.glUseProgram(previousProgram);
-                }
-                shadersWarmed = true;
-            }
+            warmShaders();
         } catch (RuntimeException exception) {
             fail("warming up shaders", exception);
         }
+    }
+
+    /**
+     * Builds and links all four cloud programs unless they are already warm for the loaded shaders.
+     */
+    private static void warmShaders() {
+        if (shadersWarmed) {
+            return;
+        }
+        int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        try {
+            marchProgram().use();
+            moonProgram().use();
+            starsProgram().use();
+            visibilityProgram().use();
+        } finally {
+            GL20.glUseProgram(previousProgram);
+        }
+        shadersWarmed = true;
     }
 
     /**
@@ -372,6 +420,7 @@ public final class CloudRenderer {
                 lastMinSkyFogOpticalDepth = 0.0;
                 return dummyCubeTexture;
             }
+            warmShaders();
             pollNoiseGeneration();
             if (!noiseBuilt) {
                 return dummyCubeTexture;
@@ -481,7 +530,9 @@ public final class CloudRenderer {
             int previousVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
             boolean previousDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
             int previousDepthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
-            boolean previousDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+            depthMaskBuffer.clear();
+            GL11.glGetBooleanv(GL11.GL_DEPTH_WRITEMASK, depthMaskBuffer);
+            boolean previousDepthMask = depthMaskBuffer.get(0) != 0;
             boolean previousBlend = GL11.glIsEnabled(GL11.GL_BLEND);
             boolean previousCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
             boolean previousScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
@@ -1020,7 +1071,9 @@ public final class CloudRenderer {
         boolean previousScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
         boolean previousBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean previousDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
-        boolean previousDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        depthMaskBuffer.clear();
+        GL11.glGetBooleanv(GL11.GL_DEPTH_WRITEMASK, depthMaskBuffer);
+        boolean previousDepthMask = depthMaskBuffer.get(0) != 0;
         boolean previousCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         colorMaskBuffer.clear();
         GL11.glGetBooleanv(GL11.GL_COLOR_WRITEMASK, colorMaskBuffer);
@@ -1292,6 +1345,7 @@ public final class CloudRenderer {
                 marchProgram.delete();
             }
             marchProgram = new ShaderProgram().attach(FHShaders.IMAGE_V).attach(fragment);
+            shadersWarmed = false;
             marchShader = fragment;
             marchUniformsProgram = null;
             scheduler.requestFlush();
@@ -1333,6 +1387,7 @@ public final class CloudRenderer {
                 moonProgram.delete();
             }
             moonProgram = new ShaderProgram().attach(vertex).attach(fragment);
+            shadersWarmed = false;
             moonVertexShader = vertex;
             moonFragmentShader = fragment;
             moonUniformsProgram = null;
@@ -1358,6 +1413,7 @@ public final class CloudRenderer {
                 starsProgram.delete();
             }
             starsProgram = new ShaderProgram().attach(vertex).attach(fragment);
+            shadersWarmed = false;
             starsVertexShader = vertex;
             starsFragmentShader = fragment;
             starsUniformsProgram = null;
@@ -1381,6 +1437,7 @@ public final class CloudRenderer {
                 visibilityProgram.delete();
             }
             visibilityProgram = new ShaderProgram().attach(vertex).attach(fragment);
+            shadersWarmed = false;
             visibilityVertexShader = vertex;
             visibilityFragmentShader = fragment;
         }

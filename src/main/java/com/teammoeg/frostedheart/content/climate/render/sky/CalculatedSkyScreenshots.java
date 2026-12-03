@@ -34,7 +34,9 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.logging.LogUtils;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.ClimateType;
 import com.teammoeg.frostedheart.content.climate.player.PlayerWeatherCompatibilityModel;
+import com.teammoeg.frostedheart.content.climate.render.cloud.CloudQuality;
 import com.teammoeg.frostedheart.content.climate.render.cloud.CloudRenderer;
+import com.teammoeg.frostedheart.content.climate.render.cloud.CloudWeatherLaw;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientLampLight;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClimateWeather;
 import com.teammoeg.frostedheart.content.climate.render.fog.WeatherLaw;
@@ -111,12 +113,14 @@ public final class CalculatedSkyScreenshots {
     private static final double TIMEOUT_SECONDS = 20.0;
     private static final double ARRIVAL_DISTANCE_SQUARED = 0.25;
     private static final Set<String> SET_KEYS = Set.of("poses", "times", "weather", "lawTemperatures", "lawWinds",
-            "lawHoursSinceSnow", "lawHumidities", "variants", "groups", "hud");
+            "lawHoursSinceSnow", "lawHumidities", "cloudCoverages", "cloudTypes", "cloudDensities", "cloudOvercasts",
+            "variants", "groups", "hud");
     private static final Set<String> GROUP_KEYS = Set.of("poses", "times", "weather", "lawTemperatures", "lawWinds",
-            "lawHoursSinceSnow", "lawHumidities", "variants");
+            "lawHoursSinceSnow", "lawHumidities", "cloudCoverages", "cloudTypes", "cloudDensities", "cloudOvercasts",
+            "variants");
     private static final Set<String> POSE_KEYS = Set.of("name", "yaw", "pitch", "position", "offset", "times",
             "sunElevations", "sunBranch", "weather");
-    private static final Set<String> VARIANT_KEYS = Stream.concat(Stream.of("name", "sky", "defaults"),
+    private static final Set<String> VARIANT_KEYS = Stream.concat(Stream.of("name", "sky", "defaults", "cloudQuality"),
             Arrays.stream(SkySetting.values()).map(SkySetting::key)).collect(Collectors.toUnmodifiableSet());
     private static final String MANIFEST_HEADER = manifestHeader();
 
@@ -225,7 +229,8 @@ public final class CalculatedSkyScreenshots {
      * @param lawWind the wind level the shot pins in the weather law, or NaN to keep the pin the run started with
      */
     private record Shot(Pose pose, long time, Weather weather, double lawTemperature, double lawWind,
-            double lawHoursSinceSnow, double lawHumidity, Variant variant) {
+            double lawHoursSinceSnow, double lawHumidity, double cloudCoverage, double cloudType, double cloudDensity,
+            double cloudOvercast, Variant variant) {
     }
 
     private record ShotList(List<Shot> shots, boolean hud) {
@@ -638,6 +643,7 @@ public final class CalculatedSkyScreenshots {
         activeRun = run;
         if (shotList.shots().stream().anyMatch(shot -> shot.variant().sky())) {
             CalculatedSkyRenderer.clearFailure();
+            CloudRenderer.clearFailure();
         }
         run.begin(0, minecraft, level, player);
         run.register();
@@ -674,11 +680,16 @@ public final class CalculatedSkyScreenshots {
         List<Double> setWinds = lawWinds(root, warnings);
         List<Double> setHoursSinceSnow = lawHoursSinceSnow(root, warnings);
         List<Double> setHumidities = lawHumidities(root, warnings);
+        List<Double> setCloudCoverages = cloudCoverages(root, warnings);
+        List<Double> setCloudTypes = cloudTypes(root, warnings);
+        List<Double> setCloudDensities = cloudDensities(root, warnings);
+        List<Double> setCloudOvercasts = cloudOvercasts(root, warnings);
         List<Variant> setVariants = variants(root, startVariant, warnings);
         List<JsonObject> groups = objects(root, "groups", warnings);
         List<Shot> shots = new ArrayList<>();
         if (groups.isEmpty()) {
             addShots(setPoses, setTimes, setWeathers, setTemperatures, setWinds, setHoursSinceSnow, setHumidities,
+                    setCloudCoverages, setCloudTypes, setCloudDensities, setCloudOvercasts,
                     setVariants, startPose, startVariant, startTime, shots);
         }
         for (JsonObject group : groups) {
@@ -690,12 +701,20 @@ public final class CalculatedSkyScreenshots {
             List<Double> winds = lawWinds(group, warnings);
             List<Double> hoursSinceSnow = lawHoursSinceSnow(group, warnings);
             List<Double> humidities = lawHumidities(group, warnings);
+            List<Double> cloudCoverages = cloudCoverages(group, warnings);
+            List<Double> cloudTypes = cloudTypes(group, warnings);
+            List<Double> cloudDensities = cloudDensities(group, warnings);
+            List<Double> cloudOvercasts = cloudOvercasts(group, warnings);
             List<Variant> variants = variants(group, startVariant, warnings);
             addShots(poses.isEmpty() ? setPoses : poses, times.isEmpty() ? setTimes : times,
                     weathers.isEmpty() ? setWeathers : weathers,
                     temperatures.isEmpty() ? setTemperatures : temperatures, winds.isEmpty() ? setWinds : winds,
                     hoursSinceSnow.isEmpty() ? setHoursSinceSnow : hoursSinceSnow,
                     humidities.isEmpty() ? setHumidities : humidities,
+                    cloudCoverages.isEmpty() ? setCloudCoverages : cloudCoverages,
+                    cloudTypes.isEmpty() ? setCloudTypes : cloudTypes,
+                    cloudDensities.isEmpty() ? setCloudDensities : cloudDensities,
+                    cloudOvercasts.isEmpty() ? setCloudOvercasts : cloudOvercasts,
                     variants.isEmpty() ? setVariants : variants, startPose, startVariant, startTime, shots);
         }
         return new ShotList(shots, bool(root, "hud", false, warnings));
@@ -703,12 +722,14 @@ public final class CalculatedSkyScreenshots {
 
     /**
      * Adds every combination in the order pose, weather, law temperature, law wind level, law hours since snow, law
-     * humidity, time, variant. Empty lists stand for the current pose, time, weather, and law pins, and for the sky
-     * off and on with the current config.
+     * humidity, cloud pins, time, variant. Empty lists stand for the current pose, time, weather, and pins, and for
+     * the sky off and on with the current config.
      */
     private static void addShots(List<Pose> poses, List<Long> times, List<Weather> weathers,
             List<Double> temperatures, List<Double> winds, List<Double> hoursSinceSnow, List<Double> humidities,
-            List<Variant> variants, Pose startPose, Variant startVariant, long startTime, List<Shot> shots) {
+            List<Double> cloudCoverages, List<Double> cloudTypes, List<Double> cloudDensities,
+            List<Double> cloudOvercasts, List<Variant> variants, Pose startPose, Variant startVariant, long startTime,
+            List<Shot> shots) {
         List<Pose> usedPoses = poses.isEmpty() ? List.of(startPose) : poses;
         List<Long> usedTimes = times.isEmpty() ? List.of(startTime) : times;
         List<Weather> usedWeathers = weathers.isEmpty() ? List.of(Weather.WORLD) : weathers;
@@ -716,6 +737,10 @@ public final class CalculatedSkyScreenshots {
         List<Double> usedWinds = winds.isEmpty() ? List.of(Double.NaN) : winds;
         List<Double> usedHoursSinceSnow = hoursSinceSnow.isEmpty() ? List.of(Double.NaN) : hoursSinceSnow;
         List<Double> usedHumidities = humidities.isEmpty() ? List.of(Double.NaN) : humidities;
+        List<Double> usedCloudCoverages = cloudCoverages.isEmpty() ? List.of(Double.NaN) : cloudCoverages;
+        List<Double> usedCloudTypes = cloudTypes.isEmpty() ? List.of(Double.NaN) : cloudTypes;
+        List<Double> usedCloudDensities = cloudDensities.isEmpty() ? List.of(Double.NaN) : cloudDensities;
+        List<Double> usedCloudOvercasts = cloudOvercasts.isEmpty() ? List.of(Double.NaN) : cloudOvercasts;
         List<Variant> usedVariants = variants.isEmpty()
                 ? List.of(startVariant.withSky("vanilla", false), startVariant.withSky("calculated", true))
                 : variants;
@@ -727,10 +752,19 @@ public final class CalculatedSkyScreenshots {
                     for (double wind : usedWinds) {
                         for (double hours : usedHoursSinceSnow) {
                             for (double humidity : usedHumidities) {
-                                for (long time : poseTimes) {
-                                    for (Variant variant : usedVariants) {
-                                        shots.add(new Shot(pose, time, weather, temperature, wind, hours, humidity,
-                                                variant));
+                                for (double cloudCoverage : usedCloudCoverages) {
+                                    for (double cloudType : usedCloudTypes) {
+                                        for (double cloudDensity : usedCloudDensities) {
+                                            for (double cloudOvercast : usedCloudOvercasts) {
+                                                for (long time : poseTimes) {
+                                                    for (Variant variant : usedVariants) {
+                                                        shots.add(new Shot(pose, time, weather, temperature, wind,
+                                                                hours, humidity, cloudCoverage, cloudType,
+                                                                cloudDensity, cloudOvercast, variant));
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -832,6 +866,23 @@ public final class CalculatedSkyScreenshots {
         return clampedNumbers(object, "lawHumidities", 0.0, WeatherLaw.HIGHEST_PINNED_HUMIDITY, warnings);
     }
 
+    private static List<Double> cloudCoverages(JsonObject object, List<String> warnings) {
+        return clampedNumbers(object, "cloudCoverages", 0.0, 1.0, warnings);
+    }
+
+    private static List<Double> cloudTypes(JsonObject object, List<String> warnings) {
+        return clampedNumbers(object, "cloudTypes", 0.0, 1.0, warnings);
+    }
+
+    private static List<Double> cloudDensities(JsonObject object, List<String> warnings) {
+        return clampedNumbers(object, "cloudDensities", CloudWeatherLaw.MINIMUM_DENSITY_SCALE,
+                CloudWeatherLaw.MAXIMUM_DENSITY_SCALE, warnings);
+    }
+
+    private static List<Double> cloudOvercasts(JsonObject object, List<String> warnings) {
+        return clampedNumbers(object, "cloudOvercasts", 0.0, 1.0, warnings);
+    }
+
     private static List<Double> clampedNumbers(JsonObject object, String key, double minimum, double maximum,
             List<String> warnings) {
         List<Double> numbers = new ArrayList<>();
@@ -858,6 +909,20 @@ public final class CalculatedSkyScreenshots {
             String name = name(entry, "variant" + (variants.size() + 1), warnings);
             boolean sky = bool(entry, "sky", startVariant.sky(), warnings);
             SkySettings base = bool(entry, "defaults", false, warnings) ? SkySettings.DEFAULT : startVariant.settings();
+            JsonElement qualityElement = entry.get("cloudQuality");
+            if (qualityElement != null) {
+                CloudQuality.Preset preset = qualityElement.isJsonPrimitive()
+                        && qualityElement.getAsJsonPrimitive().isString()
+                        ? CloudQuality.Preset.byKey(qualityElement.getAsString()) : null;
+                if (preset != null) {
+                    base = base.with(SkySetting.CLOUD_FACE_SIZE, preset.faceSize())
+                            .with(SkySetting.CLOUD_SLICE_COUNT, preset.sliceCount())
+                            .with(SkySetting.CLOUD_VIEW_STEPS, preset.viewSteps())
+                            .with(SkySetting.CLOUD_LIGHT_STEPS, preset.lightSteps());
+                } else {
+                    warnings.add("\"cloudQuality\" should be low, medium, high, or ultra: " + qualityElement);
+                }
+            }
             SkySettings settings = base;
             for (SkySetting setting : SkySetting.values()) {
                 double startValue = base.get(setting);
@@ -992,12 +1057,12 @@ public final class CalculatedSkyScreenshots {
     private static String manifestHeader() {
         List<String> columns = new ArrayList<>(List.of("index", "file", "pose", "x", "y", "z", "yaw", "pitch",
                 "time", "sunDegrees", "weather", "rain", "thunder", "lawTemperature", "lawWind", "lawHoursSinceSnow",
-                "lawHumidity", "variant", "sky"));
+                "lawHumidity", "cloudCoverage", "cloudType", "cloudDensity", "cloudOvercast", "variant", "sky"));
         for (SkySetting setting : SkySetting.values()) {
             columns.add(setting.key());
         }
-        columns.addAll(List.of("drawnIceOpticalDepth", "drawnDustExtinction", "status", "framesPerSecond",
-                "waitSeconds"));
+        columns.addAll(List.of("drawnIceOpticalDepth", "drawnDustExtinction", "drawnCloudCoverage",
+                "drawnCloudOvercast", "status", "framesPerSecond", "waitSeconds"));
         return String.join("\t", columns);
     }
 
@@ -1040,6 +1105,10 @@ public final class CalculatedSkyScreenshots {
         private final double startLawWind;
         private final double startLawHoursSinceSnow;
         private final double startLawHumidity;
+        private final double startCloudCoverage;
+        private final double startCloudType;
+        private final double startCloudDensity;
+        private final double startCloudOvercast;
         @Nullable
         private final WeatherLaw.PinnedWeather startLawWeather;
         private final boolean startHideGui;
@@ -1082,6 +1151,10 @@ public final class CalculatedSkyScreenshots {
             this.startLawWind = ClimateWeather.law().pinnedWindLevel();
             this.startLawHoursSinceSnow = ClimateWeather.law().pinnedHoursSinceSnow();
             this.startLawHumidity = ClimateWeather.law().pinnedHumidity();
+            this.startCloudCoverage = ClimateWeather.clouds().pinnedCoverage();
+            this.startCloudType = ClimateWeather.clouds().pinnedCloudType();
+            this.startCloudDensity = ClimateWeather.clouds().pinnedDensityScale();
+            this.startCloudOvercast = ClimateWeather.clouds().pinnedOvercast();
             this.startLawWeather = ClimateWeather.law().pinnedWeather();
             this.startHideGui = minecraft.options.hideGui;
             this.startPauseOnLostFocus = minecraft.options.pauseOnLostFocus;
@@ -1110,6 +1183,10 @@ public final class CalculatedSkyScreenshots {
             double previousHoursSinceSnow = shotIndex > 0 ? lawHoursSinceSnow(shots.get(shotIndex - 1))
                     : startLawHoursSinceSnow;
             double previousHumidity = shotIndex > 0 ? lawHumidity(shots.get(shotIndex - 1)) : startLawHumidity;
+            double previousCloudCoverage = shotIndex > 0 ? cloudCoverage(shots.get(shotIndex - 1)) : startCloudCoverage;
+            double previousCloudType = shotIndex > 0 ? cloudType(shots.get(shotIndex - 1)) : startCloudType;
+            double previousCloudDensity = shotIndex > 0 ? cloudDensity(shots.get(shotIndex - 1)) : startCloudDensity;
+            double previousCloudOvercast = shotIndex > 0 ? cloudOvercast(shots.get(shotIndex - 1)) : startCloudOvercast;
             WeatherLaw.PinnedWeather previousLawWeather = shotIndex > 0 ? lawWeather(shots.get(shotIndex - 1))
                     : startLawWeather;
             boolean previousSky = shotIndex > 0 && shots.get(shotIndex - 1).variant().sky();
@@ -1120,6 +1197,10 @@ public final class CalculatedSkyScreenshots {
             ClimateWeather.pinWindLevel(lawWind(shot));
             ClimateWeather.pinHoursSinceSnow(lawHoursSinceSnow(shot));
             ClimateWeather.pinHumidity(lawHumidity(shot));
+            ClimateWeather.clouds().pinCoverage(cloudCoverage(shot));
+            ClimateWeather.clouds().pinCloudType(cloudType(shot));
+            ClimateWeather.clouds().pinDensityScale(cloudDensity(shot));
+            ClimateWeather.clouds().pinOvercast(cloudOvercast(shot));
             WeatherLaw.PinnedWeather shotLawWeather = lawWeather(shot);
             ClimateWeather.pinWeather(shotLawWeather);
             boolean skyTurnedOn = shotIndex > 0 && shot.variant().sky() && !previousSky
@@ -1129,6 +1210,10 @@ public final class CalculatedSkyScreenshots {
                     || Double.compare(lawWind(shot), previousWind) != 0
                     || Double.compare(lawHoursSinceSnow(shot), previousHoursSinceSnow) != 0
                     || Double.compare(lawHumidity(shot), previousHumidity) != 0
+                    || Double.compare(cloudCoverage(shot), previousCloudCoverage) != 0
+                    || Double.compare(cloudType(shot), previousCloudType) != 0
+                    || Double.compare(cloudDensity(shot), previousCloudDensity) != 0
+                    || Double.compare(cloudOvercast(shot), previousCloudOvercast) != 0
                     || shotLawWeather != previousLawWeather
                     || skyTurnedOn;
             if (shot.weather() == Weather.WORLD) {
@@ -1177,6 +1262,22 @@ public final class CalculatedSkyScreenshots {
 
         private double lawHumidity(Shot shot) {
             return Double.isNaN(shot.lawHumidity()) ? startLawHumidity : shot.lawHumidity();
+        }
+
+        private double cloudCoverage(Shot shot) {
+            return Double.isNaN(shot.cloudCoverage()) ? startCloudCoverage : shot.cloudCoverage();
+        }
+
+        private double cloudType(Shot shot) {
+            return Double.isNaN(shot.cloudType()) ? startCloudType : shot.cloudType();
+        }
+
+        private double cloudDensity(Shot shot) {
+            return Double.isNaN(shot.cloudDensity()) ? startCloudDensity : shot.cloudDensity();
+        }
+
+        private double cloudOvercast(Shot shot) {
+            return Double.isNaN(shot.cloudOvercast()) ? startCloudOvercast : shot.cloudOvercast();
         }
 
         /**
@@ -1229,9 +1330,11 @@ public final class CalculatedSkyScreenshots {
             boolean moving = moveTarget != null && player.position().distanceToSqr(moveTarget) > ARRIVAL_DISTANCE_SQUARED;
             boolean terrainPending = moveTarget != null && !minecraft.levelRenderer.hasRenderedAllChunks();
             boolean skyDrawn = shot.variant().sky() && CalculatedSkyRenderer.isAllowed(level);
-            boolean skyPending = skyDrawn && (!CalculatedSkyRenderer.isSettled(level, event.renderTickTime)
-                    || !CloudRenderer.isSettled(level, event.renderTickTime)
-                    || DustColumns.isReading() || ClientLampLight.isReading());
+            boolean skyBuildPending = skyDrawn && !CalculatedSkyRenderer.isSettled(level, event.renderTickTime);
+            boolean cloudsPending = skyDrawn && !CloudRenderer.isSettled(level, event.renderTickTime);
+            boolean dustPending = skyDrawn && DustColumns.isReading();
+            boolean lampsPending = skyDrawn && ClientLampLight.isReading();
+            boolean skyPending = skyBuildPending || cloudsPending || dustPending || lampsPending;
             boolean ready = !settling && !moving && !terrainPending && !skyPending;
             if (!ready && waited < TIMEOUT_SECONDS) {
                 return;
@@ -1246,8 +1349,17 @@ public final class CalculatedSkyScreenshots {
                 if (terrainPending) {
                     pending.add("the terrain");
                 }
-                if (skyPending) {
-                    pending.add("the sky");
+                if (skyBuildPending) {
+                    pending.add("the sky build");
+                }
+                if (cloudsPending) {
+                    pending.add("the clouds (" + CloudRenderer.describeUnsettled(level, event.renderTickTime) + ")");
+                }
+                if (dustPending) {
+                    pending.add("the dust");
+                }
+                if (lampsPending) {
+                    pending.add("the lamps");
                 }
                 status = "timed out waiting for " + pending;
             } else if (shot.variant().sky() && !skyDrawn) {
@@ -1303,10 +1415,18 @@ public final class CalculatedSkyScreenshots {
             double wind = lawWind(shot);
             double hoursSinceSnow = lawHoursSinceSnow(shot);
             double humidity = lawHumidity(shot);
+            double cloudCoverage = cloudCoverage(shot);
+            double cloudType = cloudType(shot);
+            double cloudDensity = cloudDensity(shot);
+            double cloudOvercast = cloudOvercast(shot);
             String lawTag = (Double.isNaN(temperature) ? "" : "_t" + pinText(temperature))
                     + (Double.isNaN(wind) ? "" : "_w" + pinText(wind))
                     + (Double.isNaN(hoursSinceSnow) ? "" : "_h" + pinText(hoursSinceSnow))
-                    + (Double.isNaN(humidity) ? "" : "_u" + pinText(humidity));
+                    + (Double.isNaN(humidity) ? "" : "_u" + pinText(humidity))
+                    + (Double.isNaN(cloudCoverage) ? "" : "_cc" + pinText(cloudCoverage))
+                    + (Double.isNaN(cloudType) ? "" : "_ct" + pinText(cloudType))
+                    + (Double.isNaN(cloudDensity) ? "" : "_cd" + pinText(cloudDensity))
+                    + (Double.isNaN(cloudOvercast) ? "" : "_co" + pinText(cloudOvercast));
             String fileName = String.format(Locale.ROOT, "%03d_%s_%d_%s%s_%s.png", index + 1, shot.pose().name(),
                     shot.time(), shot.weather().key, lawTag, shot.variant().name());
             Screenshot.grab(minecraft.gameDirectory, screenshotFolder + "/" + fileName, minecraft.getMainRenderTarget(),
@@ -1318,14 +1438,17 @@ public final class CalculatedSkyScreenshots {
                     decimal(position.x), decimal(position.y), decimal(position.z), decimal(shot.pose().yaw()),
                     decimal(shot.pose().pitch()), Long.toString(shot.time()), decimal(sunDegrees), shot.weather().key,
                     decimal(level.getRainLevel(partialTick)), decimal(level.getThunderLevel(partialTick)),
-                    pinText(temperature), pinText(wind), pinText(hoursSinceSnow), pinText(humidity), variant.name(),
-                    Boolean.toString(variant.sky())));
+                    pinText(temperature), pinText(wind), pinText(hoursSinceSnow), pinText(humidity),
+                    pinText(cloudCoverage), pinText(cloudType), pinText(cloudDensity), pinText(cloudOvercast),
+                    variant.name(), Boolean.toString(variant.sky())));
             for (SkySetting setting : SkySetting.values()) {
                 double value = variant.settings().get(setting);
                 fields.add(setting.isSwitch() ? Boolean.toString(value != 0.0) : Double.toString(value));
             }
+            CloudWeatherLaw cloudLaw = ClimateWeather.clouds();
             fields.addAll(List.of(decimal(IceWeatherDepth.update(partialTick)),
-                    decimal(DiamondDustExtinction.lastValue()), status,
+                    decimal(DiamondDustExtinction.lastValue()), decimal(cloudLaw.coverage()),
+                    decimal(cloudLaw.overcastFactor()), status,
                     decimal(framesWaited / Math.max(waited, 1.0e-3)), decimal(waited)));
             manifest.add(String.join("\t", fields));
         }
@@ -1343,6 +1466,10 @@ public final class CalculatedSkyScreenshots {
             ClimateWeather.pinWindLevel(startLawWind);
             ClimateWeather.pinHoursSinceSnow(startLawHoursSinceSnow);
             ClimateWeather.pinHumidity(startLawHumidity);
+            ClimateWeather.clouds().pinCoverage(startCloudCoverage);
+            ClimateWeather.clouds().pinCloudType(startCloudType);
+            ClimateWeather.clouds().pinDensityScale(startCloudDensity);
+            ClimateWeather.clouds().pinOvercast(startCloudOvercast);
             ClimateWeather.pinWeather(startLawWeather);
             minecraft.options.hideGui = startHideGui;
             minecraft.options.pauseOnLostFocus = startPauseOnLostFocus;
