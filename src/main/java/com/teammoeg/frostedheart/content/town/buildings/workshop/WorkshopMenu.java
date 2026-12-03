@@ -61,6 +61,6 @@ public class WorkshopMenu extends CBlockEntityMenu<AbstractWorkshopBlockEntity<?
     }
     @Override public boolean stillValid(Player player) {
         return player == owner && !blockEntity.isRemoved() && player.level() == blockEntity.getLevel()
-            && player.distanceToSqr(blockEntity.getBlockPos().getCenter()) <= 64;
+            && (isOpenedByMayorsSeal() || player.distanceToSqr(blockEntity.getBlockPos().getCenter()) <= 64);
     }
 }

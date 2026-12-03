@@ -37,6 +37,32 @@ public class TownManagerItem extends FHBaseItem {
         super(properties);
     }
 
+    /** Opens the loaded building whose scanned room contains the player's feet. */
+    private void openCurrentRoom(Level level, ServerPlayer player) {
+        var feet = player.blockPosition();
+        var cell = new com.teammoeg.frostedheart.content.town.block.blockscanner.RoomPathfinder.OccupiedCell(feet, 1);
+        for (var entry : com.teammoeg.frostedheart.content.town.TeamTown.from(player).getTownBuildings().entrySet()) {
+            var pos = entry.getKey();
+            if (!level.hasChunkAt(pos)) continue;
+            if (!(level.getBlockEntity(pos) instanceof com.teammoeg.frostedheart.content.town.block.AbstractTownBuildingBlockEntity buildingEntity)) continue;
+            if (buildingEntity.getBuilding().orElse(null) != entry.getValue()) continue;
+            var geometry = entry.getValue().getOccupiedVolume();
+            if (geometry.getOccupiedCells().stream().noneMatch(room -> room.isOverlap(cell))) continue;
+            if (buildingEntity instanceof net.minecraft.world.MenuProvider provider) {
+                buildingEntity.refresh_safe(entry.getValue());
+                var sealProvider = new net.minecraft.world.SimpleMenuProvider((id, inventory, menuPlayer) -> {
+                    var menu = provider.createMenu(id, inventory, menuPlayer);
+                    if (menu instanceof com.teammoeg.chorda.menu.CBlockEntityMenu<?> blockMenu) {
+                        blockMenu.setOpenedByMayorsSeal();
+                    }
+                    return menu;
+                }, provider.getDisplayName());
+                net.minecraftforge.network.NetworkHooks.openScreen(player, sealProvider, pos);
+                return;
+            }
+        }
+    }
+
     @Override
     public @NotNull InteractionResultHolder<ItemStack> use(Level level, Player player, @NotNull InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
@@ -44,6 +70,7 @@ public class TownManagerItem extends FHBaseItem {
         if (level.isClientSide) {
             DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> TownManagerClientHelper::openScreen);
         } else if (player instanceof ServerPlayer serverPlayer) {
+            openCurrentRoom(level, serverPlayer);
             // The standalone CUI shares the same baseline as building menus.
             com.teammoeg.frostedheart.content.town.TownSync.ensureCurrent(serverPlayer);
         }
