@@ -26,7 +26,6 @@ import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.handheld.firearms.greybox.FrostspinePose.ClipSet;
 import com.teammoeg.frostedheart.content.handheld.firearms.greybox.FrostspinePose.Cue;
 import com.teammoeg.frostedheart.content.handheld.firearms.greybox.FrostspinePose.Key;
-import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxFeature;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
@@ -44,11 +43,11 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 
-/** Reloads the small A1 first-person clip snapshot, never reading assets while drawing a frame. */
+/** Reloads the first-person grip pose snapshot, never reading assets while drawing a frame. */
 @Mod.EventBusSubscriber(modid = FHMain.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 public final class FrostspineClips extends SimplePreparableReloadListener<ClipSet> {
     private static final ResourceLocation RESOURCE = new ResourceLocation(FHMain.MODID,
-            "animations/handheld/frostspine_a1.json");
+            "animations/handheld/woodtrim_view.json");
     private static final Logger LOGGER = LogUtils.getLogger();
     private static volatile ClipSet current = ClipSet.IDENTITY;
 
@@ -61,7 +60,7 @@ public final class FrostspineClips extends SimplePreparableReloadListener<ClipSe
 
     @SubscribeEvent
     public static void register(RegisterClientReloadListenersEvent event) {
-        if (GreyboxFeature.ENABLED) event.registerReloadListener(new FrostspineClips());
+        event.registerReloadListener(new FrostspineClips());
     }
 
     @Override
@@ -73,7 +72,9 @@ public final class FrostspineClips extends SimplePreparableReloadListener<ClipSe
                 JsonObject document = JsonParser.parseReader(reader).getAsJsonObject();
                 var tracks = new EnumMap<Cue, List<Key>>(Cue.class);
                 for (Cue cue : Cue.values()) {
-                    var track = GsonHelper.getAsJsonArray(document, cue.name().toLowerCase(Locale.ROOT));
+                    String name = cue.name().toLowerCase(Locale.ROOT);
+                    if (cue == Cue.CYCLE_AIM && !document.has(name)) continue;
+                    var track = GsonHelper.getAsJsonArray(document, name);
                     var keys = new ArrayList<Key>(track.size());
                     for (var entry : track) {
                         JsonObject k = entry.getAsJsonObject();
@@ -88,7 +89,7 @@ public final class FrostspineClips extends SimplePreparableReloadListener<ClipSe
                 return new ClipSet(tracks);
             }
         } catch (IOException | RuntimeException invalid) {
-            LOGGER.warn("Could not load A1 pose clips {}; using neutral poses", RESOURCE, invalid);
+            LOGGER.warn("Could not load view pose clips {}; using neutral poses", RESOURCE, invalid);
             return ClipSet.IDENTITY;
         }
     }

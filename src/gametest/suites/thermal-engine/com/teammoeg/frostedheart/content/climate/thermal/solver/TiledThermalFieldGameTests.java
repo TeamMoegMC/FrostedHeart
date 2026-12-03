@@ -1,7 +1,11 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.solver;
 
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
+import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockBrickLayout;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
@@ -12,6 +16,10 @@ import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.Minec
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.ThermalMemoryBudget;
 import com.teammoeg.frostedheart.content.climate.thermal.source.SpatialEnergyBanks;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -27,7 +35,25 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder("frostedheart_tiled_thermal")
 @PrefixGameTestTemplate(false)
 public final class TiledThermalFieldGameTests {
-    /** Common mixing weights and continuous buoyancy weights must reproduce the generic physical pair. */
+    /** Exact arguments, adjacent doubles and evicted entries keep the reference relaxation bits. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void repeatedMaterialRelaxationMatchesDirectEvaluation(GameTestHelper helper) {
+        var result = new ThermalExchangeKernel.MutableMaterialPairResult();
+        double[] arguments = {0.0, -0.0, Double.MIN_VALUE, 1e-12, 0.125, Math.nextUp(0.125), 1, 1e6};
+        for (int pass = 0; pass < 2; pass++) {
+            for (double x : arguments) {
+                for (int i = 0; i < 2; i++) {
+                    helper.assertTrue(Double.doubleToRawLongBits(result.relaxation(x))
+                                    == Double.doubleToRawLongBits(-Math.expm1(-x)),
+                            "material relaxation must reproduce the exact exponent at " + x);
+                }
+            }
+            for (int i = 0; i < 128; i++) result.relaxation(i * 0.03125);
+        }
+        helper.succeed();
+    }
+
+    /** Precomputed air exchange weights must reproduce the generic pair calculation. */
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void equalAirPairWeightsMatchTheGenericKernel(GameTestHelper helper) {
         var generic = new ThermalExchangeKernel.MutablePairResult();
@@ -53,12 +79,321 @@ public final class TiledThermalFieldGameTests {
         helper.succeed();
     }
 
+    /** Twelve isolated pairs share a cut and its coefficient cache. Each world face touches both air and solid. */
+    @GameTest(template = "phase0a_empty", batch = "directional_material_faces")
+    public static void worldFacesUseOpposingMaterialValues(GameTestHelper helper) throws Exception {
+        var cache = StateTransitionData.class.getDeclaredField("cache");
+        cache.setAccessible(true);
+        @SuppressWarnings("unchecked") var old = (Map<BlockState, StateTransitionData>) cache.get(null);
+        var stone = StateTransitionData.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"block":{"Name":"minecraft:stone"},"conductance_w_per_k":1.4,
+                 "face_conductance_w_per_k":{"west":0,"east":2,"down":3,"up":4,"north":5,"south":6}}
+                """)).result().orElseThrow();
+        var cobble = StateTransitionData.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                {"block":{"Name":"minecraft:cobblestone"},"face_conductance_w_per_k":{"down":9}}
+                """)).result().orElseThrow();
+        var roundTrip = StateTransitionData.CODEC.encodeStart(JsonOps.INSTANCE, stone)
+                .flatMap(json -> StateTransitionData.CODEC.parse(JsonOps.INSTANCE, json));
+        helper.assertTrue(roundTrip.result().orElseThrow().equals(stone), "directional recipe round-trip");
+        try {
+            var definitions = new HashMap<>(old);
+            definitions.put(stone.block(), stone);
+            definitions.put(cobble.block(), cobble);
+            cache.set(null, Map.copyOf(definitions));
+            MinecraftThermalProfiles.invalidate();
+            var profiles = MinecraftThermalProfiles.prepare();
+            int stoneSignature = profiles.states().signatureId(stone.block());
+            int solid = profiles.states().signatureId(cobble.block());
+            int air = profiles.states().signatureId(Blocks.AIR.defaultBlockState());
+            int[] geometry = new int[4096];
+            Arrays.fill(geometry, ThermalSignatureTable.UNRESOLVED);
+            double[] initial = new double[4096];
+            var sides = new Direction[]{Direction.WEST, Direction.EAST, Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH};
+            double[] g = {0, 2, 3, 4, 5, 6};
+            var centers = new BlockPos[12];
+            var stoneLaw = MinecraftThermalProfiles.materialLaw(stone.block());
+            var solidLaw = MinecraftThermalProfiles.materialLaw(cobble.block());
+            for (int pair = 0; pair < centers.length; pair++) {
+                var center = centers[pair] = new BlockPos(1 + 4 * (pair % 4), 5, 1 + 4 * (pair / 4));
+                geometry[packedCell(center)] = stoneSignature;
+                geometry[packedCell(center.relative(sides[pair % 6]))] = pair < 6 ? air : solid;
+                initial[packedCell(center)] = stoneLaw.enthalpyAtTemperature(100);
+            }
+            var budget = new ThermalMemoryBudget(2L << 20);
+            try (var banks = new SpatialEnergyBanks(budget, 4, 4, 0); var field = field(budget, profiles, 1)) {
+                helper.assertTrue(field.admit(0L, geometry, -1L, 0), "admit isolated faces");
+                step(field, banks, 0);
+                helper.assertTrue(field.restoreValues(0L, initial, new byte[4096]), "install hot stone");
+                step(field, banks, 20);
+                var sample = new TiledThermalField.Sample();
+                for (int pair = 0; pair < centers.length; pair++) {
+                    int face = pair % 6;
+                    boolean otherSolid = pair >= 6;
+                    double partner = sides[face] == Direction.UP ? 9 : 10;
+                    double conductance = otherSolid ? 2 * g[face] * partner / (g[face] + partner) : g[face];
+                    double capacity = otherSolid ? solidLaw.capacityJPerK() : profiles.tuning().airHeatCapacityJPerBlockK();
+                    double slope = 1 / stoneLaw.capacityJPerK() + 1 / capacity;
+                    double expected = 100 * -Math.expm1(-conductance * slope) / slope;
+                    helper.assertTrue(field.read(centers[pair].relative(sides[face]).asLong(), otherSolid, sample), "read partner");
+                    near(helper, expected, sample.enthalpyJ(), "received joules at " + sides[face] + ", solid=" + otherSolid);
+                    helper.assertTrue(field.read(centers[pair].asLong(), true, sample), "read hot stone");
+                    near(helper, initial[packedCell(centers[pair])] - expected, sample.enthalpyJ(), "source joules after exchange");
+                }
+            }
+        } finally {
+            cache.set(null, old);
+            MinecraftThermalProfiles.invalidate();
+        }
+        helper.succeed();
+    }
+
+    /** Checks the shared solid-contact scale through the real registry, including the farmland recipe. */
+    @GameTest(template = "phase0a_empty")
+    public static void allMaterialFamiliesUseTheStoneContactScale(GameTestHelper helper) {
+        var profiles = MinecraftThermalProfiles.prepare();
+        Map<Block, Double> baseValues = Map.ofEntries(
+                Map.entry(Blocks.WHITE_WOOL, 0.12), Map.entry(Blocks.WHEAT, 2.5), Map.entry(Blocks.OAK_PLANKS, 0.45),
+                Map.entry(Blocks.CAMPFIRE, 1.5), Map.entry(Blocks.DIRT, 1.0), Map.entry(Blocks.STONE, 1.4),
+                Map.entry(Blocks.STONE_BRICKS, 1.4), Map.entry(Blocks.GLASS, 0.7), Map.entry(Blocks.IRON_BLOCK, 6.0),
+                Map.entry(Blocks.CACTUS, 1.0), Map.entry(Blocks.FARMLAND, 1.5));
+        for (var entry : baseValues.entrySet()) {
+            int signature = profiles.states().signatureId(entry.getKey().defaultBlockState());
+            int body = profiles.signatures().materialProfileId(signature);
+            double base = entry.getValue();
+            var materials = profiles.materials();
+            near(helper, base, materials.contactConductance(body, 0, 1, 0), "air at " + entry.getKey());
+            near(helper, base * 50 / 7, materials.contactConductance(body, body, 1, 0), "solid at " + entry.getKey());
+        }
+        helper.succeed();
+    }
+
+    /** Checks real compiled profiles and the first second of an isolated whole-face rock contact. */
+    @GameTest(template = "phase0a_empty")
+    public static void stonePairTransfersHeatAtTenWattsPerKelvin(GameTestHelper helper) {
+        var profiles = MinecraftThermalProfiles.prepare();
+        var stone = Blocks.STONE.defaultBlockState();
+        int signature = profiles.states().signatureId(stone);
+        int body = profiles.signatures().materialProfileId(signature);
+        int ore = profiles.signatures().materialProfileId(profiles.states().signatureId(Blocks.COPPER_ORE.defaultBlockState()));
+        var materials = profiles.materials();
+        double contact = materials.contactConductance(body, body, 1, 0);
+        near(helper, 10, contact, "two full stone faces");
+        near(helper, 10, materials.contactConductance(body, ore, 1, 0), "stone and copper ore");
+        near(helper, 5, materials.contactConductance(body, ore, .5, 0), "half the contact area");
+        near(helper, 1.4, materials.contactConductance(body, 0, 1, 0), "stone exposed to air");
+        near(helper, 1.4, materials.contactConductance(0, body, 1, 0), "air exposed to stone");
+        var hot = new BlockPos(2, 2, 2);
+        var cold = hot.east();
+        int[] geometry = new int[4096];
+        Arrays.fill(geometry, ThermalSignatureTable.UNRESOLVED);
+        geometry[packedCell(hot)] = geometry[packedCell(cold)] = signature;
+        double[] initial = new double[4096];
+        initial[packedCell(hot)] = 20 * 5400;
+        var budget = new ThermalMemoryBudget(2L << 20);
+        try (var banks = new SpatialEnergyBanks(budget, 4, 4, 0); var field = field(budget, profiles, 1)) {
+            advanceSeededSection(helper, field, banks, geometry, initial);
+            var sample = new TiledThermalField.Sample();
+            helper.assertTrue(field.read(cold.asLong(), true, sample), "read cold stone");
+            near(helper, 54000 * -Math.expm1(-20.0 / 5400), sample.enthalpyJ(), "heat reaching stone in one second");
+        }
+        helper.succeed();
+    }
+
+    /** A single burner/rock interface transfers 600 W initially at a 20 K difference. */
+    @GameTest(template = "phase0a_empty")
+    public static void steamBurnerTopTransfersHeatIntoStone(GameTestHelper helper) {
+        var profiles = MinecraftThermalProfiles.prepare();
+        var burner = com.teammoeg.steampowered.registrate.SPBlocks.CAST_IRON_BURNER.get().defaultBlockState();
+        var stone = Blocks.STONE.defaultBlockState();
+        var hot = new BlockPos(2, 2, 2);
+        var cold = hot.above();
+        int[] geometry = new int[4096];
+        Arrays.fill(geometry, ThermalSignatureTable.UNRESOLVED);
+        geometry[packedCell(hot)] = profiles.states().signatureId(burner);
+        geometry[packedCell(cold)] = profiles.states().signatureId(stone);
+        double[] initial = new double[4096];
+        initial[packedCell(hot)] = 20 * 5400;
+        var budget = new ThermalMemoryBudget(2L << 20);
+        try (var banks = new SpatialEnergyBanks(budget, 4, 4, 0); var field = field(budget, profiles, 1)) {
+            advanceSeededSection(helper, field, banks, geometry, initial);
+            var sample = new TiledThermalField.Sample();
+            helper.assertTrue(field.read(cold.asLong(), true, sample), "read heated stone");
+            double stoneJ = sample.enthalpyJ();
+            near(helper, 54000 * -Math.expm1(-60.0 / 5400), stoneJ, "stone heat at 30 W/K");
+            helper.assertTrue(field.read(hot.asLong(), true, sample), "read cooled burner");
+            near(helper, initial[packedCell(hot)], sample.enthalpyJ() + stoneJ, "conserved interface heat");
+        }
+        helper.succeed();
+    }
+
+    /** Publishes an isolated section, seeds its starting enthalpy, and advances it by one second. */
+    private static void advanceSeededSection(GameTestHelper helper, TiledThermalField field, SpatialEnergyBanks banks,
+            int[] geometry, double[] initial) {
+        helper.assertTrue(field.admit(0L, geometry, -1L, 0), "admit the test section");
+        step(field, banks, 0);
+        helper.assertTrue(field.restoreValues(0L, initial, new byte[4096]), "restore initial enthalpy");
+        step(field, banks, 20);
+    }
+
+    private static int packedCell(BlockPos pos) {
+        return pos.getX() | pos.getZ() << 4 | pos.getY() << 8;
+    }
+
+    /** Reopening a previously airless Brick restores vertical air mixing, including edits made while frozen. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void reopeningAirlessBrickRestoresBuoyancy(GameTestHelper helper) {
+        var profiles = MinecraftThermalProfiles.prepare();
+        int air = profiles.states().signatureId(Blocks.AIR.defaultBlockState());
+        int stone = profiles.states().signatureId(Blocks.STONE.defaultBlockState());
+        BlockPos lower = new BlockPos(12, 13, 12), upper = lower.above();
+        double reference = 0;
+        for (var layout : new String[]{"air", "stone", "frozen stone"}) {
+            var budget = new ThermalMemoryBudget(2L << 20);
+            try (var banks = new SpatialEnergyBanks(budget, 4, 4, 0); var field = field(budget, profiles, 1)) {
+                int[] geometry = new int[4096];
+                Arrays.fill(geometry, ThermalSignatureTable.UNRESOLVED);
+                int initial = layout.equals("air") ? air : stone;
+                geometry[packedCell(lower)] = geometry[packedCell(upper)] = initial;
+                helper.assertTrue(field.admit(0, geometry, 1L << 63, 0), "admit sparse corner Brick");
+                step(field, banks, 20);
+                if (initial == stone) {
+                    boolean frozen = layout.equals("frozen stone");
+                    if (frozen) helper.assertTrue(field.freeze(0), "freeze solid Brick");
+                    for (var pos : new BlockPos[]{lower, upper}) {
+                        helper.assertTrue(field.changeCell(pos.asLong(), air, TiledThermalField.Change.REPLACEMENT), "open air passage");
+                    }
+                    if (frozen) helper.assertTrue(field.thaw(0, 0, 10), "thaw edited Brick");
+                }
+                step(field, banks, 20);
+                double[] heat = new double[4096];
+                heat[packedCell(lower)] = 12000;
+                helper.assertTrue(field.restoreValues(0, heat, new byte[4096]), "heat the lower air cell");
+                step(field, banks, 40);
+                var sample = new TiledThermalField.Sample();
+                helper.assertTrue(field.read(upper.asLong(), false, sample) && sample.enthalpyJ() > 0, "upper air receives heat");
+                if (initial == air) reference = sample.enthalpyJ();
+                else helper.assertTrue(sample.enthalpyJ() == reference, "edited and initially open air exchange identical joules");
+            }
+        }
+        helper.succeed();
+    }
+
+    /** Check both directions at the 1 K thresholds, including source mixing and a Section boundary. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void verticalAirBandsFollowTheFacingPair(GameTestHelper helper) {
+        var profiles = MinecraftThermalProfiles.prepare();
+        for (double difference : new double[]{-20, -1, -.99, 0, .99, 1, 20}) {
+            for (int mixedEnds = 0; mixedEnds <= 2; mixedEnds++) {
+                checkAirFace(helper, profiles, Direction.UP, difference, mixedEnds);
+                checkAirFace(helper, profiles, Direction.EAST, difference, mixedEnds);
+            }
+        }
+        helper.succeed();
+    }
+
+    private static void checkAirFace(GameTestHelper helper, MinecraftThermalProfiles.Snapshot profiles,
+            Direction direction, double difference, int mixedEnds) {
+        var budget = new ThermalMemoryBudget(2L << 20);
+        double capacity = 1200, conductance = 96;
+        var first = direction == Direction.UP ? new BlockPos(0, 15, 0) : new BlockPos(15, 0, 0);
+        var positions = new BlockPos[]{first, first.relative(direction)};
+        var outlet = mixedEnds == 1 ? first.relative(direction.getOpposite(), AirMixingRegion.RADIUS) : first;
+        int air = profiles.states().signatureId(Blocks.AIR.defaultBlockState());
+        double[] joules = {difference * capacity, 0};
+        try (var banks = new SpatialEnergyBanks(budget, 4, 4, 0);
+                var field = new TiledThermalField(budget, profiles.signatures(), profiles.materials(), capacity, conductance, 0, 2, 0)) {
+            for (var pos : positions) {
+                var local = new BlockPos(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
+                int brick = (local.getX() >> 2) | (local.getZ() >> 2) << 2 | (local.getY() >> 2) << 4;
+                int[] cells = new int[4096];
+                Arrays.fill(cells, ThermalSignatureTable.UNRESOLVED);
+                cells[packedCell(local)] = air;
+                long section = SectionPos.asLong(pos);
+                helper.assertTrue(field.admit(section, cells, 1L << brick, 0), "admit isolated face endpoint");
+                var mixing = new AirMixingRegion();
+                mixing.reset(pos.getX() & ~3, pos.getY() & ~3, pos.getZ() & ~3);
+                if (mixedEnds > 0) mixing.include(outlet.getX(), outlet.getY(), outlet.getZ());
+                helper.assertTrue(field.replaceMixing(section, brick, mixing), "install outlet coverage");
+            }
+            step(field, banks, 0);
+            double[] energy = new double[4096];
+            energy[packedCell(first)] = joules[0];
+            helper.assertTrue(field.restoreValues(0, energy, new byte[4096]), "set starting temperature");
+            var sample = new TiledThermalField.Sample();
+            int tick = 0;
+            for (int ticks : new int[]{20, 20, 4, 40}) {
+                for (int half = 0; half < 2; half++) {
+                    double delta = (joules[0] - joules[1]) / capacity;
+                    double factor = 1;
+                    if (direction == Direction.UP && delta >= 1) factor = 2;
+                    if (direction == Direction.UP && delta <= -1) factor = .5;
+                    double g = conductance * (1 + 1.5 * mixedEnds) * factor;
+                    double transfer = capacity / 2 * -Math.expm1(-2 * g / capacity * ticks / 40.0) * delta;
+                    joules[0] -= transfer;
+                    joules[1] += transfer;
+                }
+                tick += ticks;
+                step(field, banks, tick);
+                for (int i = 0; i < positions.length; i++) {
+                    helper.assertTrue(field.read(positions[i].asLong(), false, sample), "read air endpoint");
+                    near(helper, joules[i], sample.enthalpyJ(), "air face " + direction + ", initial K=" + difference + ", mixed=" + mixedEnds);
+                }
+            }
+        }
+    }
+
+    /** Each face transfers the expected heat between an isolated warm stove and cold stone. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void ironStoveHeatsStoneOnAllFacesDuringFixedStep(GameTestHelper helper) {
+        var profiles = MinecraftThermalProfiles.prepare();
+        var stove = FHBlocks.IRON_ROOM_STOVE.get().defaultBlockState();
+        var stone = Blocks.STONE.defaultBlockState();
+        int stoveSignature = profiles.states().signatureId(stove);
+        int stoneSignature = profiles.states().signatureId(stone);
+        var stoveLaw = MinecraftThermalProfiles.materialLaw(stove);
+        var stoneLaw = MinecraftThermalProfiles.materialLaw(stone);
+        var sides = Direction.values();
+        var stonePositions = new BlockPos[sides.length];
+        int[] geometry = new int[4096];
+        Arrays.fill(geometry, ThermalSignatureTable.UNRESOLVED);
+        double[] initial = new double[4096];
+        for (int i = 0; i < sides.length; i++) {
+            var center = new BlockPos(2 + 4 * (i % 3), 5, 2 + 4 * (i / 3));
+            stonePositions[i] = center.relative(sides[i]);
+            geometry[packedCell(center)] = stoveSignature;
+            geometry[packedCell(stonePositions[i])] = stoneSignature;
+            initial[packedCell(center)] = stoveLaw.enthalpyAtTemperature(100);
+        }
+        var budget = new ThermalMemoryBudget(2L << 20);
+        try (var banks = new SpatialEnergyBanks(budget, 4, 4, 0); var field = field(budget, profiles, 1)) {
+            advanceSeededSection(helper, field, banks, geometry, initial);
+            double stoveFace = 1.5 * 50 / 7;
+            double g = 2 * stoveFace * 10 / (stoveFace + 10);
+            double slope = 1 / stoveLaw.capacityJPerK() + 1 / stoneLaw.capacityJPerK();
+            double expected = 100 * -Math.expm1(-g * slope) / slope;
+            var sample = new TiledThermalField.Sample();
+            for (int i = 0; i < sides.length; i++) {
+                helper.assertTrue(field.read(stonePositions[i].asLong(), true, sample), "read stone on " + sides[i]);
+                near(helper, expected, sample.enthalpyJ(), "heat on " + sides[i]);
+            }
+        }
+        helper.succeed();
+    }
+
     /** Changing the physical duration must refresh material contact coefficients even across Tile boundaries. */
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void materialFacesMatchEachHalfStepAcrossDurationChanges(GameTestHelper helper) {
         var profiles = MinecraftThermalProfiles.prepare();
         var bottom = Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM);
         int bottomId = profiles.states().signatureId(bottom);
+        var signatures = profiles.signatures();
+        int topId = profiles.states().signatureId(bottom.setValue(SlabBlock.TYPE, SlabType.TOP));
+        int stone = profiles.states().signatureId(Blocks.STONE.defaultBlockState());
+        int granite = profiles.states().signatureId(Blocks.GRANITE.defaultBlockState());
+        helper.assertTrue(signatures.contactClass(stone) == signatures.contactClass(granite),
+                "Distinct full rock states with identical thermal profiles can reuse all three coefficients");
+        helper.assertTrue(signatures.contactClass(bottomId) != signatures.contactClass(topId),
+                "Opposing slabs of the same material need distinct contact classes");
         int[] neighbours = {profiles.states().signatureId(Blocks.AIR.defaultBlockState()),
                 profiles.states().signatureId(Blocks.STONE.defaultBlockState()), bottomId,
                 profiles.states().signatureId(bottom.setValue(SlabBlock.TYPE, SlabType.TOP))};
@@ -71,7 +406,8 @@ public final class TiledThermalFieldGameTests {
             double g = first.faceConductanceWPerK();
             if (!air) {
                 double area = profiles.signatures().contactFraction(bottomId, neighbour, BlockFace.POSITIVE_X.ordinal());
-                double otherG = second.faceConductanceWPerK();
+                g = first.solidFaceConductanceWPerK();
+                double otherG = second.solidFaceConductanceWPerK();
                 g = area * 2 * g * otherG / (g + otherG);
             }
             int[] left = new int[4096], right = new int[4096];
@@ -324,6 +660,60 @@ public final class TiledThermalFieldGameTests {
                 }
             }
             helper.assertTrue(calmBudget.usedBytes() == 0 && windyBudget.usedBytes() == 0, "Wind checks release numerical storage");
+        }
+        helper.succeed();
+    }
+
+    /** Layout metadata must survive cancelled trials, buffered edits, frozen edits and repeated frame swaps. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void layoutIdentitySurvivesFramePublication(GameTestHelper helper) {
+        var profiles = MinecraftThermalProfiles.prepare();
+        var budget = new ThermalMemoryBudget(1 << 20);
+        int stone = profiles.states().signatureId(Blocks.STONE.defaultBlockState());
+        int wood = profiles.states().signatureId(Blocks.OAK_PLANKS.defaultBlockState());
+        int[] cells = new int[4096];
+        Arrays.fill(cells, ThermalSignatureTable.UNRESOLVED);
+        cells[0] = stone;
+        cells[4] = wood;
+        var saved = new TiledThermalField.SectionSnapshot();
+        try (var banks = new SpatialEnergyBanks(budget, 4, 4, 0); var field = field(budget, profiles, 1)) {
+            helper.assertTrue(field.admit(0, cells, 1, 0), "admit first Brick");
+            step(field, banks, 0);
+            helper.assertTrue(field.snapshotAccepted(0, saved), "read initial layout");
+            int initial = saved.materialGenerations[0];
+            helper.assertTrue(field.changeCell(0, stone, TiledThermalField.Change.REPLACEMENT) && field.grow(0, cells, 2),
+                    "stage same-state replacement and grow a second Brick");
+            helper.assertTrue(field.snapshot(0, saved), "read staged edit");
+            int replacement = saved.materialGenerations[0];
+            helper.assertTrue(replacement > initial && field.begin(banks.seal(20)), "begin replacement trial");
+            finish(field);
+            field.cancel();
+            helper.assertTrue(field.snapshotAccepted(0, saved) && saved.materialGenerations[0] == initial
+                    && saved.activeBricks == 1, "cancel preserves the previous accepted identity and coverage");
+            step(field, banks, 20);
+            for (int tick = 40; tick <= 80; tick += 20) {
+                step(field, banks, tick);
+                helper.assertTrue(field.snapshotAccepted(0, saved) && saved.materialGenerations[0] == replacement
+                        && saved.signatures[4] == wood, "stable frame swaps retain the replacement and grown geometry");
+            }
+            helper.assertTrue(field.changeCell(0, wood, TiledThermalField.Change.REPLACEMENT) && field.freeze(0),
+                    "freeze publishes a pending replacement");
+            helper.assertTrue(field.snapshotAccepted(0, saved) && saved.signatures[0] == wood, "freeze accepted new state");
+            int beforeFrozenEdit = saved.materialGenerations[0];
+            helper.assertTrue(field.changeCell(0, wood, TiledThermalField.Change.REPLACEMENT)
+                    && field.snapshotAccepted(0, saved), "same-state replacement while frozen");
+            int frozenGeneration = saved.materialGenerations[0];
+            helper.assertTrue(frozenGeneration > beforeFrozenEdit && field.thaw(0, 0, 10), "thaw the new generation");
+            step(field, banks, 100);
+            helper.assertTrue(field.snapshotAccepted(0, saved) && saved.materialGenerations[0] == frozenGeneration,
+                    "first stable swap after thaw keeps the frozen edit");
+            helper.assertTrue(field.changeCell(BlockPos.asLong(4, 0, 0), ThermalSignatureTable.UNRESOLVED,
+                    TiledThermalField.Change.PHYSICAL), "release last cell in second Brick");
+            step(field, banks, 120);
+            helper.assertTrue(field.compact(0) && field.sectionCellCount(0) == 64, "shrink to one Brick");
+            step(field, banks, 140);
+            helper.assertTrue(field.snapshotAccepted(0, saved) && saved.signatures[0] == wood
+                    && saved.materialGenerations[0] == frozenGeneration, "compact layout keeps the surviving identity");
         }
         helper.succeed();
     }

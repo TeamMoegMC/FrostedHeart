@@ -121,7 +121,7 @@ public final class NaturalBackgroundFieldGameTests {
     }
 
     @GameTest(template = "phase0a_empty", batch = "climate_cover_field", timeoutTicks = 100)
-    public static void slabMassAndContactFollowTheOccupiedHalf(GameTestHelper helper) {
+    public static void slabMassFollowsShapeAndContactUsesFullFaces(GameTestHelper helper) {
         var profiles = MinecraftThermalProfiles.prepare();
         var bottom = Blocks.OAK_SLAB.defaultBlockState();
         var top = bottom.setValue(net.minecraft.world.level.block.SlabBlock.TYPE, net.minecraft.world.level.block.state.properties.SlabType.TOP);
@@ -130,8 +130,8 @@ public final class NaturalBackgroundFieldGameTests {
         int solid = profiles.states().signatureId(full);
         near(helper, MinecraftThermalProfiles.materialLaw(full).capacityJPerK() / 2,
                 MinecraftThermalProfiles.materialLaw(bottom).capacityJPerK(), 1e-6, "single slab has half the timber");
-        near(helper, .5, profiles.signatures().contactFraction(lower, lower, 1), 0, "horizontal half-face");
-        near(helper, 0, profiles.signatures().contactFraction(lower, upper, 1), 0, "offset halves do not touch");
+        near(helper, 1, profiles.signatures().contactFraction(lower, lower, 1), 0, "side-by-side lower slabs use a full face");
+        near(helper, 1, profiles.signatures().contactFraction(lower, upper, 1), 0, "offset halves also conduct across adjacent cells");
         near(helper, 1, profiles.signatures().contactFraction(lower, solid, 2), 0, "slab rests on a full base");
         near(helper, .75, MinecraftThermalProfiles.materialLaw(Blocks.OAK_STAIRS.defaultBlockState()).capacityJPerK()
                 / MinecraftThermalProfiles.materialLaw(full).capacityJPerK(), 1e-6, "straight stair occupies six octants");

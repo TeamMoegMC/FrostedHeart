@@ -2,12 +2,17 @@ package com.teammoeg.frostedheart.content.handheld.firearms.greybox;
 
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.FHNetwork;
+import com.teammoeg.frostedheart.bootstrap.reference.FHSoundEvents;
+import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
+import net.minecraft.world.item.Item;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.player.PlayerContainerEvent;
@@ -31,21 +36,11 @@ import java.util.Set;
  */
 @Mod.EventBusSubscriber(modid = FHMain.MODID)
 public final class GreyboxActions {
-    static final int CYCLE_TICKS = 7;
-    static final int REPLENISH_TICKS = 10;
+    static final int CYCLE_TICKS = 32;
+    static final int REPLENISH_TICKS = 36;
     static final int CHARGE_TICKS = 8;
 
-    public enum Phase { READY, NEEDS_CYCLE, CYCLING, CHARGING, REPLENISHING, UNBOUND }
-
-    /** Fixed presentation lengths for transient phases; only the server completes an action. */
-    public static int displayDuration(Phase phase) {
-        return switch (phase) {
-            case CYCLING -> CYCLE_TICKS;
-            case CHARGING -> CHARGE_TICKS;
-            case REPLENISHING -> REPLENISH_TICKS;
-            default -> 0;
-        };
-    }
+    public enum Phase { READY, NEEDS_CYCLE, CYCLING, CHARGING, REPLENISHING, UNBOUND, LOW_READY }
 
     @FunctionalInterface
     interface Sink {
@@ -65,9 +60,13 @@ public final class GreyboxActions {
         final ItemStack stack;
         final GreyboxItem item;
         final long id;
+        final UUID stackId;
         int sequence;
         Phase phase = Phase.READY;
         long deadline;
+        int duration;
+        long feedAt;
+        @Nullable GreyboxConfig.Reload pendingReload;
         long lastRefusal = Long.MIN_VALUE;
 
         Session(ServerPlayer player, ItemStack stack, GreyboxItem item, long id) {
@@ -77,6 +76,7 @@ public final class GreyboxActions {
             this.stack = stack;
             this.item = item;
             this.id = id;
+            this.stackId = item.bindIdentity(stack);
         }
 
         boolean stillHeld() {
@@ -89,8 +89,15 @@ public final class GreyboxActions {
             return phase;
         }
 
+        int actionDuration() {
+            return switch (phase) {
+                case CYCLING, CHARGING, REPLENISHING -> duration;
+                default -> 0;
+            };
+        }
+
         int remaining(long now) {
-            return phase == Phase.READY ? 0 : (int) Math.max(0, deadline - now);
+            return actionDuration() == 0 ? 0 : (int) Math.max(0, deadline - now);
         }
     }
 
@@ -150,7 +157,18 @@ public final class GreyboxActions {
             case GreyboxInput.REPLENISH -> {
                 if (s.phase == Phase.READY && s.item.profile == GreyboxItem.Profile.MANUAL
                         && s.item.units(s.stack) < s.item.capacity()) {
-                    begin(s, Phase.REPLENISHING, now, REPLENISH_TICKS);
+                    var reload = FHConfig.SERVER.BOLT_ACTION_RIFLE.reload();
+                    if (hasReplenishStock(s.player.getInventory(), reload.supplyItem())) {
+                        s.pendingReload = reload;
+                        s.feedAt = now + reload.feedTicks();
+                        begin(s, Phase.REPLENISHING, now, reload.totalTicks());
+                    } else refused(s, now);
+                }
+            }
+            case GreyboxInput.TOGGLE_LOW_READY -> {
+                if (s.item.profile == GreyboxItem.Profile.MANUAL && (s.phase == Phase.READY || s.phase == Phase.LOW_READY)) {
+                    s.phase = s.phase == Phase.READY ? Phase.LOW_READY : Phase.READY;
+                    state(s, now);
                 }
             }
             case GreyboxInput.CANCEL -> invalidate(player);
@@ -170,17 +188,18 @@ public final class GreyboxActions {
             s = new Session(player, stack, item, ++nextSession);
             sessions.put(player, s);
         }
-        emit(s, player, GreyboxDisplay.bound(player.getId(), s.id, input.token(), item.bindIdentity(stack),
-                s.displayPhase(), s.remaining(now)));
+        emit(s, player, GreyboxDisplay.bound(player.getId(), s.id, input.token(), s.stackId,
+                s.displayPhase(), s.remaining(now), s.actionDuration()));
     }
 
     private void primaryDown(Session s, long now) {
         if (s.phase != Phase.READY) return;
         if (s.item.profile == GreyboxItem.Profile.CHARGE) {
-            if (s.item.units(s.stack) >= s.item.profile.cost) begin(s, Phase.CHARGING, now, CHARGE_TICKS);
+            if (s.item.units(s.stack) >= s.item.profile.cost && GreyboxHit.canFire(s.player)) begin(s, Phase.CHARGING, now, CHARGE_TICKS);
             else refused(s, now);
         } else if (s.item.needsCycle(s.stack)) {
-            begin(s, Phase.CYCLING, now, CYCLE_TICKS);
+            var config = FHConfig.SERVER.BOLT_ACTION_RIFLE;
+            begin(s, Phase.CYCLING, now, config.cycleTicks.get());
         } else if (!shoot(s, now)) {
             refused(s, now);
         }
@@ -189,13 +208,14 @@ public final class GreyboxActions {
     private void primaryUp(Session s, long now) {
         if (s.phase != Phase.CHARGING) return;
         s.phase = Phase.READY;
-        if (now >= s.deadline && shoot(s, now)) return;
-        state(s, now);
+        if (now < s.deadline) state(s, now);
+        else if (!shoot(s, now)) refused(s, now);
     }
 
     private void begin(Session s, Phase phase, long now, int ticks) {
         s.phase = phase;
         s.deadline = now + ticks;
+        s.duration = ticks;
         if (phase == Phase.CYCLING || phase == Phase.REPLENISHING) timers.add(s);
         state(s, now);
     }
@@ -204,18 +224,23 @@ public final class GreyboxActions {
         // Persist the commit before invoking the Minecraft damage callbacks. A miss, an occluded
         // result or a Forge-triggered refusal does not refund a valid attempt.
         int units = s.item.units(s.stack);
-        if (units < s.item.profile.cost) return false;
+        if (units < s.item.profile.cost || !GreyboxHit.canFire(s.player)) return false;
         s.item.writeUnits(s.stack, units - s.item.profile.cost);
         if (s.item.profile == GreyboxItem.Profile.MANUAL) s.item.writeCycle(s.stack, true);
         ++shots;
-        GreyboxHit.Result hit = GreyboxHit.resolve(s.player);
+        var config = FHConfig.SERVER.BOLT_ACTION_RIFLE;
+        boolean rifle = s.item.isBoltAction();
+        play(s, rifle ? config.shotSound() : FHSoundEvents.RIFLE_SHOT.get(), .95F);
+        int range = rifle ? config.range.get() : GreyboxHit.MAX_BLOCKS;
+        float damage = rifle ? config.damage.get().floatValue() : (float) GreyboxHit.DAMAGE;
+        GreyboxHit.Result hit = GreyboxHit.resolve(s.player, range, damage);
         visitedBlocks += hit.blocksVisited();
         entityCandidates += hit.entityCandidates();
         // A mod damage event may move, replace or drop the item synchronously.
         if (!s.stillHeld()) observeHand(s.player);
         if (s.player.isRemoved() || s.player.serverLevel() != s.level) return true;
         Phase next = sessions.get(s.player) == s ? s.displayPhase() : Phase.UNBOUND;
-        emit(s, null, GreyboxDisplay.shot(s.player.getId(), s.id, next, hit.outcome(), hit.end()));
+        emit(s, null, GreyboxDisplay.shot(s.player.getId(), s.id, s.stackId, next, hit.outcome(), hit.end()));
         return true;
     }
 
@@ -230,18 +255,43 @@ public final class GreyboxActions {
                 invalidate(s.player);
                 continue;
             }
+            var reload = s.pendingReload;
+            if (reload != null && now >= s.feedAt) {
+                s.pendingReload = null;
+                if (!replenish(s, reload.supplyItem())) {
+                    i.remove();
+                    s.phase = Phase.READY;
+                    refused(s, now);
+                    continue;
+                }
+                play(s, reload.sound(), .42F);
+            }
             if (now < s.deadline) continue;
             i.remove();
-            boolean dry = false;
-            if (s.phase == Phase.CYCLING) s.item.writeCycle(s.stack, false);
-            else if (s.phase == Phase.REPLENISHING) dry = !replenish(s);
+            if (s.phase == Phase.CYCLING) {
+                s.item.writeCycle(s.stack, false);
+                play(s, FHConfig.SERVER.BOLT_ACTION_RIFLE.cycleSound(), .42F);
+            }
             s.phase = Phase.READY;
-            if (dry) refused(s, now);
-            else state(s, now);
+            state(s, now);
         }
     }
 
-    private boolean replenish(Session s) {
+    private static void play(Session session, SoundEvent sound, float volume) {
+        session.level.playSound(null, session.player.getX(), session.player.getY(), session.player.getZ(),
+                sound, SoundSource.PLAYERS, volume, 1);
+    }
+
+    /** The first matching stack is enough to start the gesture. Stock is checked again at the feed tick. */
+    private boolean hasReplenishStock(Inventory inventory, Item supplyItem) {
+        for (ItemStack stack : inventory.items) {
+            ++reloadSlots;
+            if (stack.is(supplyItem)) return true;
+        }
+        return false;
+    }
+
+    private boolean replenish(Session s, Item supplyItem) {
         // Only on the commit, only the main inventory, and only up to the small item's room.
         Inventory inventory = s.player.getInventory();
         int old = s.item.units(s.stack);
@@ -250,7 +300,7 @@ public final class GreyboxActions {
         for (int slot = 0; moved < room && slot < inventory.items.size(); ++slot) {
             ++reloadSlots;
             ItemStack stack = inventory.items.get(slot);
-            if (!stack.is(Items.IRON_NUGGET)) continue;
+            if (!stack.is(supplyItem)) continue;
             int amount = Math.min(room - moved, stack.getCount());
             stack.shrink(amount);
             moved += amount;
@@ -265,11 +315,11 @@ public final class GreyboxActions {
     private void refused(Session s, long now) {
         if (s.lastRefusal == now) return;
         s.lastRefusal = now;
-        emit(s, s.player, GreyboxDisplay.refused(s.player.getId(), s.id, s.displayPhase(), s.remaining(now)));
+        emit(s, s.player, GreyboxDisplay.refused(s.player.getId(), s.id, s.displayPhase(), s.remaining(now), s.actionDuration()));
     }
 
     private void state(Session s, long now) {
-        emit(s, null, GreyboxDisplay.state(s.player.getId(), s.id, s.displayPhase(), s.remaining(now)));
+        emit(s, null, GreyboxDisplay.state(s.player.getId(), s.id, s.stackId, s.displayPhase(), s.remaining(now), s.actionDuration()));
     }
 
     private void emit(Session s, @Nullable ServerPlayer viewer, GreyboxDisplay message) {
@@ -286,7 +336,7 @@ public final class GreyboxActions {
         Session s = sessions.remove(player);
         if (s != null) {
             timers.remove(s);
-            emit(s, null, GreyboxDisplay.state(player.getId(), s.id, Phase.UNBOUND, 0));
+            emit(s, null, GreyboxDisplay.state(player.getId(), s.id, s.stackId, Phase.UNBOUND, 0, 0));
         }
     }
 
@@ -294,7 +344,7 @@ public final class GreyboxActions {
         Session s = sessions.get(actor);
         if (s != null && s.stillHeld() && s.phase != Phase.READY) {
             ++snapshots;
-            emit(s, viewer, GreyboxDisplay.state(actor.getId(), s.id, s.displayPhase(), s.remaining(now)));
+            emit(s, viewer, GreyboxDisplay.state(actor.getId(), s.id, s.stackId, s.displayPhase(), s.remaining(now), s.actionDuration()));
         }
     }
 
@@ -322,7 +372,7 @@ public final class GreyboxActions {
 
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
-        if (!GreyboxFeature.ENABLED || event.phase != TickEvent.Phase.END) return;
+        if (event.phase != TickEvent.Phase.END) return;
         GreyboxActions a = SERVERS.get(event.getServer());
         if (a != null) a.tick(event.getServer().getTickCount());
     }
@@ -334,7 +384,7 @@ public final class GreyboxActions {
 
     @SubscribeEvent
     public static void onTracking(PlayerEvent.StartTracking event) {
-        if (GreyboxFeature.ENABLED && event.getTarget() instanceof ServerPlayer actor
+        if (event.getTarget() instanceof ServerPlayer actor
                 && event.getEntity() instanceof ServerPlayer viewer) {
             MinecraftServer server = actor.serverLevel().getServer();
             GreyboxActions a = SERVERS.get(server);
@@ -344,21 +394,21 @@ public final class GreyboxActions {
 
     @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (GreyboxFeature.ENABLED && event.getEntity() instanceof ServerPlayer p) clear(p);
+        if (event.getEntity() instanceof ServerPlayer p) clear(p);
     }
 
     @SubscribeEvent
     public static void onChangeDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (GreyboxFeature.ENABLED && event.getEntity() instanceof ServerPlayer p) clear(p);
+        if (event.getEntity() instanceof ServerPlayer p) clear(p);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDeath(LivingDeathEvent event) {
-        if (GreyboxFeature.ENABLED && event.getEntity() instanceof ServerPlayer p) clear(p);
+        if (event.getEntity() instanceof ServerPlayer p) clear(p);
     }
 
     @SubscribeEvent
     public static void onContainer(PlayerContainerEvent.Open event) {
-        if (GreyboxFeature.ENABLED && event.getEntity() instanceof ServerPlayer p) clear(p);
+        if (event.getEntity() instanceof ServerPlayer p) clear(p);
     }
 }

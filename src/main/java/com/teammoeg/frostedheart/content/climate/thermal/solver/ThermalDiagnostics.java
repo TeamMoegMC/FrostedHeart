@@ -45,11 +45,6 @@ public final class ThermalDiagnostics {
         default void checkpointEncoded(long chunk, net.minecraft.nbt.CompoundTag pending) { }
         default void sourceEvent(com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.WorkerPhysicalSourceBindings source,
                 com.teammoeg.frostedheart.content.climate.thermal.source.SpatialSourceTimeline.Descriptor descriptor, boolean registration) { }
-        default void sourceFrozen(com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.WorkerPhysicalSourceBindings source,
-                com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.WorkerPhysicalSourceBindings.FrozenSources frozen) { }
-        default void sourceFrozen(com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.WorkerPhysicalSourceBindings source,
-                com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.WorkerPhysicalSourceBindings.FrozenSources frozen,
-                it.unimi.dsi.fastutil.longs.LongSet sections, long tick) { sourceFrozen(source, frozen); }
         default void sourceCommitted(com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.WorkerPhysicalSourceBindings source,
                 long cutoff, it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap changes) { }
         default void sourceCommitted(com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.WorkerPhysicalSourceBindings source,

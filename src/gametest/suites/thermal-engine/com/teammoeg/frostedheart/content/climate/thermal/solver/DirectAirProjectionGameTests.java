@@ -68,7 +68,7 @@ public final class DirectAirProjectionGameTests {
         while (!grid.run(Long.MAX_VALUE)) { }
         var layout = grid.layout();
         var bindings = new WorkerPhysicalSourceBindings(null, null, ThermalSignatureTable.builder().build(),
-                MinecraftPhysicalSourceProfile.CAMPFIRE, new AirLoadTable()).freeze();
+                MinecraftPhysicalSourceProfile.CAMPFIRE, true, new AirLoadTable()).freeze();
         var volumes = new AirOperatorFragment.UnitGridPreparation(layout, 128, 1, bindings);
         while (!volumes.run(Long.MAX_VALUE)) { }
         var preparing = new CoupledThermalOperator.Preparation(layout, volumes.result,

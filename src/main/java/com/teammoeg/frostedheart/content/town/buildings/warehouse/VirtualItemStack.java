@@ -21,6 +21,8 @@ package com.teammoeg.frostedheart.content.town.buildings.warehouse;
 
 import java.util.Locale;
 
+import com.teammoeg.frostedheart.content.town.ui.TownFormat;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
 public class VirtualItemStack {
@@ -29,6 +31,7 @@ public class VirtualItemStack {
     // 客户端惰性缓存的小写显示名，用于搜索过滤与按名称排序。
     // 不参与网络传输；同一实例的物品种类不变，缓存始终有效。
     private String cachedLowercaseName;
+    private Component cachedAmountLabel;
 
     public VirtualItemStack(SimpleItemKey key, long amount) {
         this.key = key;
@@ -48,7 +51,16 @@ public class VirtualItemStack {
     }
 
     public void setAmount(long amount) {
-        this.amount = amount;
+        if (this.amount != amount) {
+            this.amount = amount;
+            cachedAmountLabel = null;
+        }
+    }
+
+    /** The compact count printed on the stock grid. Reused until the quantity changes. */
+    Component getAmountLabel() {
+        if (cachedAmountLabel == null) cachedAmountLabel = Component.literal(TownFormat.compact(amount));
+        return cachedAmountLabel;
     }
 
     /**

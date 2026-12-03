@@ -20,8 +20,19 @@
 package com.teammoeg.frostedheart.content.handheld.firearms.greybox;
 
 import com.mojang.authlib.GameProfile;
+import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
+import com.teammoeg.frostedheart.bootstrap.common.FHItems;
+import com.teammoeg.frostedheart.bootstrap.client.FHTabs;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraftforge.registries.ForgeRegistries;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -76,14 +87,14 @@ public final class GreyboxGameTests {
     }
 
     private static Fixture setup(GameTestHelper h, GreyboxItem.Profile profile, int units) {
-        h.assertTrue(GreyboxFeature.ENABLED, "Enable the greybox JVM flag for this test namespace");
         FakePlayer player = new FakePlayer(h.getLevel(), new GameProfile(UUID.randomUUID(), "GreyboxFixture"));
         BlockPos eye = h.absolutePos(new BlockPos(2, 3, 3));
         Vec3 p = Vec3.atCenterOf(eye);
         player.setPos(p.x, p.y - player.getEyeHeight(), p.z);
         player.setXRot(0);
         player.setYRot(-90);
-        GreyboxItem item = GreyboxItem.of(profile);
+        GreyboxItem item = profile == GreyboxItem.Profile.MANUAL ? FHItems.BOLT_ACTION_RIFLE.get()
+                : (GreyboxItem) ForgeRegistries.ITEMS.getValue(new ResourceLocation(FHMain.MODID, "firearm_greybox_charge"));
         ItemStack stack = new ItemStack(item);
         item.bindIdentity(stack);
         item.writeUnits(stack, units);
@@ -97,6 +108,20 @@ public final class GreyboxGameTests {
         mob.setNoAi(true);
         mob.setNoGravity(true);
         return mob;
+    }
+
+    /** Covers the public item ID, discoverability and an empty stack obtained in a normal world. */
+    @GameTest(template = "phase0a_empty")
+    public static void rifleAvailableInTools(GameTestHelper h) {
+        var rifle = FHItems.BOLT_ACTION_RIFLE.get();
+        var id = new ResourceLocation(FHMain.MODID, "bolt_action_rifle");
+        h.assertTrue(ForgeRegistries.ITEMS.getValue(id) == rifle, "Public rifle registry ID");
+        var tools = FHTabs.TOOLS.get();
+        tools.buildContents(new CreativeModeTab.ItemDisplayParameters(h.getLevel().enabledFeatures(), false,
+                h.getLevel().registryAccess()));
+        h.assertTrue(tools.getDisplayItems().stream().anyMatch(stack -> stack.is(rifle)), "Missing rifle in FH Tools");
+        h.assertTrue(rifle.units(new ItemStack(rifle)) == 0, "New rifle starts empty");
+        h.succeed();
     }
 
     @GameTest(template = "phase0a_empty")
@@ -127,6 +152,73 @@ public final class GreyboxGameTests {
         f.act(GreyboxInput.PRIMARY_DOWN, id, 4, 22);
         f.expect(h, GreyboxHit.Outcome.MISS);
         h.assertTrue(f.item.units(f.stack) == 1 && f.actions.counts().shots() == 2, "Miss is still one accepted debit");
+        h.succeed();
+    }
+
+    /** Use the vanilla server interaction path with a rifle equipped. */
+    @GameTest(template = "phase0a_empty")
+    public static void equippedRifleCanUseDoorAndChest(GameTestHelper h) {
+        Fixture f = setup(h, GreyboxItem.Profile.MANUAL, 3);
+        var level = h.getLevel();
+        BlockPos pos = f.eye.east();
+        level.setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
+        var door = Blocks.OAK_DOOR.defaultBlockState();
+        level.setBlock(pos, door, 2);
+        level.setBlock(pos.above(), door.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), 2);
+        var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.WEST, pos, false);
+        var used = f.player.gameMode.useItemOn(f.player, level, f.stack, InteractionHand.MAIN_HAND, hit);
+        h.assertTrue(used.consumesAction() && level.getBlockState(pos).getValue(DoorBlock.OPEN), "Rifle holder opens the door");
+        level.setBlockAndUpdate(pos, Blocks.CHEST.defaultBlockState());
+        used = f.player.gameMode.useItemOn(f.player, level, f.stack, InteractionHand.MAIN_HAND, hit);
+        h.assertTrue(used.consumesAction() && f.player.containerMenu instanceof net.minecraft.world.inventory.ChestMenu,
+                "Rifle holder opens the chest menu");
+        h.assertTrue(f.item.units(f.stack) == 3, "Block use preserves ammunition");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty")
+    public static void loweredRifleRejectsWithoutSpending(GameTestHelper h) {
+        Fixture f = setup(h, GreyboxItem.Profile.MANUAL, 2);
+        long session = f.bind(10);
+        var wall = f.eye.east();
+        h.getLevel().setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+        f.act(GreyboxInput.PRIMARY_DOWN, session, 1, 11);
+        h.assertTrue(f.lastEvent().kind() == GreyboxDisplay.REFUSED && f.item.units(f.stack) == 2
+                && !f.item.needsCycle(f.stack), "A close wall must reject before payment or cycling");
+        h.getLevel().setBlockAndUpdate(wall, Blocks.AIR.defaultBlockState());
+        f.player.setSprinting(true);
+        f.act(GreyboxInput.PRIMARY_DOWN, session, 2, 12);
+        f.player.setSprinting(false);
+        f.actions.tick(20);
+        h.assertTrue(f.actions.counts().shots() == 0 && f.item.units(f.stack) == 2, "Leaving sprint cannot replay a click");
+        f.act(GreyboxInput.PRIMARY_DOWN, session, 3, 21);
+        h.assertTrue(f.actions.counts().shots() == 1 && f.item.units(f.stack) == 1, "A fresh clear click commits once");
+        h.succeed();
+    }
+
+    /** Low ready belongs to the held session and preserves the pending manual cycle across posture changes. */
+    @GameTest(template = "phase0a_empty")
+    public static void manualLowReadyPreservesCycle(GameTestHelper h) {
+        Fixture f = setup(h, GreyboxItem.Profile.MANUAL, 2);
+        long id = f.bind(0);
+        f.act(GreyboxInput.TOGGLE_LOW_READY, id, 1, 1);
+        f.act(GreyboxInput.PRIMARY_DOWN, id, 2, 2);
+        f.act(GreyboxInput.REPLENISH, id, 3, 3);
+        h.assertTrue(f.lastEvent().phase() == GreyboxActions.Phase.LOW_READY.ordinal()
+                && f.item.units(f.stack) == 2 && f.actions.counts().shots() == 0, "Lowered input must preserve supply");
+        f.act(GreyboxInput.TOGGLE_LOW_READY, id, 4, 4);
+        f.act(GreyboxInput.PRIMARY_DOWN, id, 5, 5);
+        f.act(GreyboxInput.TOGGLE_LOW_READY, id, 6, 6);
+        f.act(GreyboxInput.PRIMARY_DOWN, id, 7, 7);
+        f.actions.tick(30);
+        f.act(GreyboxInput.TOGGLE_LOW_READY, id, 8, 31);
+        h.assertTrue(f.lastEvent().phase() == GreyboxActions.Phase.NEEDS_CYCLE.ordinal()
+                && f.item.units(f.stack) == 1 && f.actions.counts().shots() == 1, "Raising must restore the pending cycle");
+        f.act(GreyboxInput.PRIMARY_DOWN, id, 9, 32);
+        f.act(GreyboxInput.TOGGLE_LOW_READY, id, 10, 33);
+        h.assertTrue(f.lastEvent().phase() == GreyboxActions.Phase.CYCLING.ordinal(), "Busy cycle owns its transition");
+        f.actions.tick(32 + GreyboxActions.CYCLE_TICKS);
+        h.assertTrue(!f.item.needsCycle(f.stack) && f.actions.counts().shots() == 1, "Cycle completes once");
         h.succeed();
     }
 
@@ -176,6 +268,105 @@ public final class GreyboxGameTests {
     }
 
     @GameTest(template = "phase0a_empty")
+    public static void configuredRefillCommitsOnceBeforeRecovery(GameTestHelper h) {
+        var config = FHConfig.SERVER.BOLT_ACTION_RIFLE;
+        int originalTotal = config.reloadTicks.get();
+        int originalFeed = config.feedTicks.get();
+        int originalCapacity = config.capacity.get();
+        String originalSupply = config.supplyItem.get();
+        try {
+            config.reloadTicks.set(44);
+            config.feedTicks.set(12);
+            config.capacity.set(5);
+            config.supplyItem.set("minecraft:gold_nugget");
+            Fixture f = setup(h, GreyboxItem.Profile.MANUAL, 0);
+            ItemStack gold = new ItemStack(Items.GOLD_NUGGET, 7);
+            ItemStack iron = new ItemStack(Items.IRON_NUGGET, 3);
+            f.player.getInventory().setItem(4, gold);
+            f.player.getInventory().setItem(5, iron);
+            long token = f.bind(100);
+            f.act(GreyboxInput.REPLENISH, token, 1, 100);
+            GreyboxDisplay start = f.lastEvent();
+            h.assertTrue(start.duration() == 44 && start.ticks() == 44, "Reload edge uses the configured duration");
+
+            config.reloadTicks.set(30);
+            config.feedTicks.set(30);
+            config.supplyItem.set("minecraft:iron_nugget");
+            f.actions.tick(111);
+            h.assertTrue(f.item.units(f.stack) == 0 && gold.getCount() == 7, "Stock is untouched before the captured feed tick");
+            f.actions.tick(112);
+            h.assertTrue(f.item.units(f.stack) == 5 && gold.getCount() == 2 && iron.getCount() == 3,
+                    "Feed applies the chosen item and respects the configured capacity");
+            var afterFeed = f.actions.counts();
+            f.actions.tick(113);
+            f.act(GreyboxInput.PRIMARY_DOWN, token, 2, 113);
+            h.assertTrue(f.actions.counts().shots() == 0 && f.actions.counts().reloadSlots() == afterFeed.reloadSlots(),
+                    "Recovery stays locked and does not scan inventory again");
+            f.actions.track(f.player, f.player, 122);
+            GreyboxDisplay snapshot = f.lastEvent();
+            var playback = new GreyboxMotion.Playback();
+            playback.update(snapshot.session(), GreyboxActions.Phase.REPLENISHING, snapshot.ticks(), snapshot.duration(), 50, true);
+            h.assertTrue(snapshot.duration() == 44 && snapshot.ticks() == 22 && playback.progress(50, 0) == .5F,
+                    "A late viewer starts halfway through the original duration");
+            f.actions.tick(143);
+            h.assertTrue(f.lastEvent() == snapshot, "Total time retains the original deadline after a tuning change");
+            f.actions.tick(144);
+            h.assertTrue(f.lastEvent().phase() == GreyboxActions.Phase.READY.ordinal() && f.lastEvent().duration() == 0
+                    && f.item.units(f.stack) == 5, "Finishing recovery releases the tool without a second transfer");
+
+            f.item.writeUnits(f.stack, 0);
+            config.reloadTicks.set(9);
+            config.feedTicks.set(900);
+            f.act(GreyboxInput.REPLENISH, token, 3, 150);
+            f.actions.tick(158);
+            h.assertTrue(iron.getCount() == 3 && f.item.units(f.stack) == 0, "Feed above total waits until the total tick");
+            f.actions.tick(159);
+            h.assertTrue(iron.isEmpty() && f.item.units(f.stack) == 3 && f.lastEvent().duration() == 0,
+                    "Feed is capped at the total duration and the next action uses the new settings");
+        } finally {
+            config.reloadTicks.set(originalTotal);
+            config.feedTicks.set(originalFeed);
+            config.capacity.set(originalCapacity);
+            config.supplyItem.set(originalSupply);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty")
+    public static void configuredRangeDamageAndCycle(GameTestHelper h) {
+        var config = FHConfig.SERVER.BOLT_ACTION_RIFLE;
+        int originalRange = config.range.get();
+        double originalDamage = config.damage.get();
+        int originalCycle = config.cycleTicks.get();
+        try {
+            config.range.set(2);
+            config.damage.set(4.0);
+            config.cycleTicks.set(7);
+            Fixture f = setup(h, GreyboxItem.Profile.MANUAL, 2);
+            LivingEntity target = target(h, 6);
+            float health = target.getHealth();
+            long token = f.bind(100);
+            f.act(GreyboxInput.PRIMARY_DOWN, token, 1, 100);
+            f.expect(h, GreyboxHit.Outcome.MISS);
+            h.assertTrue(target.getHealth() == health, "Short configured range cannot reach the target");
+            f.act(GreyboxInput.PRIMARY_DOWN, token, 2, 101);
+            h.assertTrue(f.lastEvent().ticks() == 7 && f.lastEvent().duration() == 7, "Cycle edge uses its configured duration");
+            f.actions.tick(107);
+            h.assertTrue(f.item.needsCycle(f.stack), "Cycle remains pending before tick seven");
+            f.actions.tick(108);
+            config.range.set(9);
+            f.act(GreyboxInput.PRIMARY_DOWN, token, 3, 109);
+            f.expect(h, GreyboxHit.Outcome.ENTITY);
+            h.assertTrue(target.getHealth() == health - 4, "A reachable target receives the configured damage");
+        } finally {
+            config.range.set(originalRange);
+            config.damage.set(originalDamage);
+            config.cycleTicks.set(originalCycle);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty")
     public static void observedSwitchConservationAndStaleSession(GameTestHelper h) {
         Fixture f = setup(h, GreyboxItem.Profile.MANUAL, 0);
         ItemStack stock = new ItemStack(Items.IRON_NUGGET, 2);
@@ -190,12 +381,13 @@ public final class GreyboxGameTests {
         h.assertTrue(stock.getCount() == 2 && f.item.units(f.stack) == 0, "Observed A-B-A does not settle a canceled refill");
         long b = f.bind(21);
         h.assertTrue(a != b, "Instance ID and current held session are distinct");
+        var beforeLateIntent = f.actions.counts();
         f.act(GreyboxInput.REPLENISH, a, 999, 21);
         f.actions.tick(31);
-        h.assertTrue(f.actions.counts().reloadSlots() == 0, "Late intent scans no inventory");
+        h.assertTrue(f.actions.counts().reloadSlots() == beforeLateIntent.reloadSlots(), "Late intent scans no inventory");
         f.act(GreyboxInput.REPLENISH, b, 1, 32);
         f.act(GreyboxInput.REPLENISH, b, 1, 32);
-        f.actions.tick(42);
+        f.actions.tick(32 + GreyboxActions.REPLENISH_TICKS);
         f.player.getInventory().selected = 1;
         f.actions.observeHand(f.player);
         ItemStack restored = ItemStack.of(f.stack.save(new CompoundTag()));
@@ -207,6 +399,12 @@ public final class GreyboxGameTests {
 
     @GameTest(template = "phase0a_empty")
     public static void chargeReleaseDeadlineAndExhaustion(GameTestHelper h) {
+        var id = new ResourceLocation(FHMain.MODID, "firearm_greybox_charge");
+        if (!GreyboxFeature.CHARGE_PROTOTYPE) {
+            h.assertTrue(!ForgeRegistries.ITEMS.containsKey(id), "Experimental charge item should require opt-in");
+            h.succeed();
+            return;
+        }
         Fixture f = setup(h, GreyboxItem.Profile.CHARGE, 2);
         long a = f.bind(100);
         f.act(GreyboxInput.PRIMARY_DOWN, a, 1, 101);
@@ -273,6 +471,7 @@ public final class GreyboxGameTests {
         for (int t = 1; t <= 100; t++) f.actions.tick(t);
         f.actions.track(f.player, viewer, 100);
         h.assertTrue(f.actions.counts().equals(empty), "100 idle action ticks: no queries, inventory walks, timers or events");
+        f.player.getInventory().setItem(4, new ItemStack(Items.IRON_NUGGET));
         f.act(GreyboxInput.REPLENISH, a, 1, 100);
         f.actions.track(f.player, viewer, 101);
         GreyboxDisplay snapshot = f.lastEvent();
@@ -280,8 +479,9 @@ public final class GreyboxGameTests {
         try {
             snapshot.encode(buf);
             int bytes = buf.readableBytes();
-            h.assertTrue(snapshot.equals(new GreyboxDisplay(buf)) && bytes <= 24 && !buf.isReadable()
-                    && snapshot.ticks() == 9 && f.actions.counts().snapshots() == 1, "One bounded phase snapshot with 9 ticks remaining");
+            h.assertTrue(snapshot.equals(new GreyboxDisplay(buf)) && bytes <= 40 && GreyboxItem.identity(f.stack).equals(snapshot.stackId()) && !buf.isReadable()
+                    && snapshot.ticks() == GreyboxActions.REPLENISH_TICKS - 1 && f.actions.counts().snapshots() == 1,
+                    "One bounded phase snapshot with the authored action time remaining");
             buf.clear();
             GreyboxInput intent = GreyboxInput.action(GreyboxInput.PRIMARY_DOWN, a, 2);
             intent.encode(buf);
@@ -342,6 +542,26 @@ public final class GreyboxGameTests {
     }
 
     @GameTest(template = "phase0a_empty")
+    public static void viewmodelRetractsAgainstBlockShapes(GameTestHelper h) {
+        Fixture f = setup(h, GreyboxItem.Profile.MANUAL, 2);
+        f.player.setYRot(0);
+        f.player.setXRot(0);
+        // Position the eyes just above block center and face +Z, half a block from its north face.
+        BlockPos eye = f.eye;
+        f.player.setPos(eye.getX() + .5, eye.getY() + .70 - f.player.getEyeHeight(), eye.getZ() + .5);
+        var level = h.getLevel();
+        level.setBlockAndUpdate(eye.south(), Blocks.STONE.defaultBlockState());
+        float wall = GreyboxMotion.wallLowering(f.player);
+        h.assertTrue(wall > .80F && wall < .83F, "Expected graduated response half a block from wall: " + wall);
+        level.setBlockAndUpdate(eye.south(), Blocks.SMOOTH_STONE_SLAB.defaultBlockState());
+        h.assertTrue(GreyboxMotion.wallLowering(f.player) == 0, "Clear space above a bottom slab should leave sight free");
+        float lowering = 0;
+        for (int i = 0; i < 3; i++) lowering = GreyboxMotion.approachLowering(lowering, 1);
+        h.assertTrue(lowering == 1 && GreyboxMotion.approachLowering(lowering, 0) == .8F, "Posture entry and return rates");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty")
     public static void inspectionGestureTapHoldAndInvalidation(GameTestHelper h) {
         var gesture = new GreyboxMotion.InspectionGesture();
         int threshold = GreyboxMotion.InspectionGesture.HOLD_MILLIS;
@@ -353,8 +573,10 @@ public final class GreyboxGameTests {
         gesture.press(20);
         gesture.press(20 + threshold - 1);
         h.assertTrue(gesture.isInspecting(20 + threshold) && gesture.poseWeight(20 + threshold + 50) > 0
-                        && gesture.poseWeight(20 + threshold + 100) == 1
-                        && !gesture.release(20 + threshold) && !gesture.isTracking(),
+                        && !gesture.canRead(20 + threshold + GreyboxMotion.InspectionGesture.TURN_MILLIS - 1)
+                        && gesture.canRead(20 + threshold + GreyboxMotion.InspectionGesture.TURN_MILLIS)
+                        && gesture.poseWeight(20 + threshold + GreyboxMotion.InspectionGesture.TURN_MILLIS) == 1
+                        && !gesture.release(20 + threshold) && !gesture.isTracking() && !gesture.canRead(1000),
                 "Repeat cannot extend the threshold; holding opens the view and release never refills");
         gesture.press(40);
         h.assertTrue(!gesture.release(40 + threshold), "A long release cannot become a tap without a rendered frame");
@@ -370,11 +592,11 @@ public final class GreyboxGameTests {
 
         var playback = new GreyboxMotion.Playback();
         h.assertTrue(!playback.isIdle(), "An unbound item cannot be inspected");
-        playback.update(1, GreyboxActions.Phase.NEEDS_CYCLE, 0, 70, false);
+        playback.update(1, GreyboxActions.Phase.NEEDS_CYCLE, 0, 0, 70, false);
         h.assertTrue(playback.isIdle(), "Waiting for a cycle is distinct from actively cycling");
-        playback.update(1, GreyboxActions.Phase.CYCLING, GreyboxActions.CYCLE_TICKS, 71, true);
+        playback.update(1, GreyboxActions.Phase.CYCLING, GreyboxActions.CYCLE_TICKS, GreyboxActions.CYCLE_TICKS, 71, true);
         h.assertTrue(!playback.isIdle(), "A timed cycle blocks inspection");
-        playback.update(1, GreyboxActions.Phase.REPLENISHING, GreyboxActions.REPLENISH_TICKS, 80, true);
+        playback.update(1, GreyboxActions.Phase.REPLENISHING, GreyboxActions.REPLENISH_TICKS, GreyboxActions.REPLENISH_TICKS, 80, true);
         h.assertTrue(!playback.isIdle(), "A timed refill blocks inspection");
         h.succeed();
     }
@@ -383,6 +605,7 @@ public final class GreyboxGameTests {
     public static void a1PoseMixStartsAtAppliedPose(GameTestHelper h) {
         var tracks = new java.util.EnumMap<FrostspinePose.Cue, List<FrostspinePose.Key>>(FrostspinePose.Cue.class);
         for (var cue : FrostspinePose.Cue.values()) {
+            if (cue == FrostspinePose.Cue.CYCLE_AIM) continue; // This fixture uses legacy view tracks.
             float x = cue == FrostspinePose.Cue.AIM ? .125F : cue == FrostspinePose.Cue.REFILL ? -.25F : 0;
             float accent = cue == FrostspinePose.Cue.CYCLE ? 1 : 0;
             tracks.put(cue, List.of(new FrostspinePose.Key(0, 0, 0, 0, 0, 0, 0, 0, 0),
@@ -390,6 +613,14 @@ public final class GreyboxGameTests {
                     new FrostspinePose.Key(1, x, 0, 0, 0, 0, 0, -2 * x, 0)));
         }
         var clips = new FrostspinePose.ClipSet(tracks);
+        for (var feedback : List.of(FrostspinePose.Cue.ACCEPTED, FrostspinePose.Cue.REFUSED)) {
+            var aimed = new FrostspinePose.Mixer();
+            aimed.sample(clips, FrostspinePose.Cue.AIM, 1, 0);
+            aimed.sample(clips, FrostspinePose.Cue.AIM, 1, 3);
+            aimed.sample(clips, feedback, .5F, 3, 1);
+            h.assertTrue(aimed.sample(clips, feedback, .5F, 5, 1).x() == .125F,
+                    "Shot and refusal feedback must preserve the held aim offset");
+        }
         var mixer = new FrostspinePose.Mixer();
         var aim = FrostspinePose.Cue.AIM;
         var refill = FrostspinePose.Cue.REFILL;
@@ -450,9 +681,9 @@ public final class GreyboxGameTests {
     @GameTest(template = "phase0a_empty")
     public static void playbackRecoversFromEarlyReleaseAndClearsOnInvalidation(GameTestHelper h) {
         GreyboxMotion.Playback playback = new GreyboxMotion.Playback();
-        playback.update(7, GreyboxActions.Phase.CHARGING, GreyboxActions.CHARGE_TICKS, 100, true);
+        playback.update(7, GreyboxActions.Phase.CHARGING, GreyboxActions.CHARGE_TICKS, GreyboxActions.CHARGE_TICKS, 100, true);
         var before = playback.sample(104, 0, true);
-        playback.update(7, GreyboxActions.Phase.READY, 0, 104, true);
+        playback.update(7, GreyboxActions.Phase.READY, 0, 0, 104, true);
         var first = playback.sample(104, 0, true);
         var halfway = playback.sample(106, 0, true);
         var neutral = GreyboxMotion.pose(GreyboxActions.Phase.READY, 0, true, 0, false);
@@ -462,10 +693,10 @@ public final class GreyboxGameTests {
                 "Early release uses the new stable light immediately and eases the marker back in four ticks");
         playback.flash(108, true);
         h.assertTrue(playback.sample(108, 0, true).light() == GreyboxMotion.Light.RED, "Dry feedback is visible");
-        playback.update(7, GreyboxActions.Phase.CHARGING, GreyboxActions.CHARGE_TICKS, 109, true);
+        playback.update(7, GreyboxActions.Phase.CHARGING, GreyboxActions.CHARGE_TICKS, GreyboxActions.CHARGE_TICKS, 109, true);
         h.assertTrue(playback.sample(109, 0, true).light() == GreyboxMotion.Light.TEAL, "New action clears the old flash");
-        playback.update(0, GreyboxActions.Phase.UNBOUND, 0, 110, false);
-        playback.update(8, GreyboxActions.Phase.READY, 0, 110, false);
+        playback.update(0, GreyboxActions.Phase.UNBOUND, 0, 0, 110, false);
+        playback.update(8, GreyboxActions.Phase.READY, 0, 0, 110, false);
         h.assertTrue(playback.sample(110, 0, true).equals(neutral),
                 "A switched-away session cannot resume its old cue after rebinding");
         h.succeed();

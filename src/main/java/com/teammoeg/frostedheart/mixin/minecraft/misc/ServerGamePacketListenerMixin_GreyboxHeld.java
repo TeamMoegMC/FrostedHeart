@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Opt-in only. A same-tick A-to-B-to-A is observable here after B actually takes effect. */
+/** A same-tick A-to-B-to-A is observable here after B actually takes effect. */
 @Mixin(ServerGamePacketListenerImpl.class)
 public abstract class ServerGamePacketListenerMixin_GreyboxHeld {
     @Shadow public ServerPlayer player;

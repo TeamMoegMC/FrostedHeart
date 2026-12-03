@@ -10,7 +10,7 @@ import java.util.function.Supplier;
 
 /** C2S game intent; no hit, rotation, quantity, target or damage is supplied by the client. */
 public record GreyboxInput(int op, long token, int number, int profile) implements CMessage {
-    public static final int BIND = 0, PRIMARY_DOWN = 1, PRIMARY_UP = 2, REPLENISH = 3, CANCEL = 4;
+    public static final int BIND = 0, PRIMARY_DOWN = 1, PRIMARY_UP = 2, REPLENISH = 3, CANCEL = 4, TOGGLE_LOW_READY = 5;
 
     public static GreyboxInput bind(long request, int slot, int profile) {
         return new GreyboxInput(BIND, request, slot, profile);
@@ -35,8 +35,8 @@ public record GreyboxInput(int op, long token, int number, int profile) implemen
     @Override
     public void handle(Supplier<NetworkEvent.Context> supplier) {
         NetworkEvent.Context context = supplier.get();
-        if (GreyboxFeature.ENABLED && context.getDirection() == NetworkDirection.PLAY_TO_SERVER
-                && op >= BIND && op <= CANCEL) {
+        if (context.getDirection() == NetworkDirection.PLAY_TO_SERVER
+                && op >= BIND && op <= TOGGLE_LOW_READY) {
             context.enqueueWork(() -> {
                 ServerPlayer sender = context.getSender();
                 if (sender != null && sender.connection.isAcceptingMessages()) GreyboxActions.receive(sender, this);

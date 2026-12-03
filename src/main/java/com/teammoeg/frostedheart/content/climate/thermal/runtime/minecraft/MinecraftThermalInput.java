@@ -60,7 +60,6 @@ import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.messa
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ThermalCompletion;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ThermalInputBatch;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ThermalInputEnvelope;
-import com.teammoeg.frostedheart.content.climate.thermal.solver.BuoyancyConductance;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.BlockStatePhysicalSource;
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.MinecraftPhysicalSourceProfile;
@@ -335,13 +334,12 @@ public final class MinecraftThermalInput implements AutoCloseable {
         try {
             publication = QueryPublication.createFixed(MEMORY.createCategory(), limits.maximumPages(), field);
             var topology = new ThermalTopologyParameters(tuning.airHeatCapacityJPerBlockK(), referenceTemperatureC,
-                    tuning.airMixingWPerBlockK(), new BuoyancyConductance.Parameters(0.25D, 4.0D, 10.0D),
-                    1024, Math.toIntExact(8 * ThermalInputBatch.CUT_INTERVAL_TICKS));
+                    tuning.airMixingWPerBlockK(), 1024, Math.toIntExact(8 * ThermalInputBatch.CUT_INTERVAL_TICKS));
             var arena = new ThermalCellArena(256);
             var farField = new FarFieldSettings(tuning.farFieldConductanceWPerK(), 32.0D);
             engine = new ThermalDimensionEngine(dimensionGeneration, initialTick, arena, profiles.signatures(),
-                    profiles.materials(), topology, farField, tuning.campfire(), limits, publication,
-                    MEMORY.createCategory());
+                    profiles.materials(), topology, farField, tuning.campfire(),
+                    tuning.enableHeatSourceAirMixing(), limits, publication, MEMORY.createCategory());
             mailbox = new ThermalDimensionMailbox(ThermalWorkerPool.shared(), engine);
             workerEngine = engine;
             queryPublication = publication;
@@ -635,7 +633,8 @@ public final class MinecraftThermalInput implements AutoCloseable {
         AirSampleSource source = AirSampleSource.CURRENT;
         boolean read = queryPublication.tryReadAir(x, y, z, querySample);
         if (!read && page != null && page.pendingFullGeometryResync() == null
-                && level.getBlockState(new BlockPos(blockX, blockY, blockZ)).isAir()) {
+                && profiles.signatures().isAir(profiles.states().signatureId(
+                        level.getBlockState(new BlockPos(blockX, blockY, blockZ))))) {
             read = queryPublication.tryReadCapturedAir(x, y, z, sampleTick, maximumAgeTicks, querySample);
             source = AirSampleSource.CAPTURED;
         }

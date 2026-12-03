@@ -34,6 +34,7 @@ public final class MinecraftPhysicalSourceProfile {
     private final int profileId;
     private final double ratedPowerW;
     private final Port[] ports;
+    private final boolean hasAirMixingOutlets;
     private final double radiativePowerShare;
     private final double radiationOffsetX;
     private final double radiationOffsetY;
@@ -131,7 +132,7 @@ public final class MinecraftPhysicalSourceProfile {
             new MinecraftPhysicalSourceProfile(6, 10_000.0D, new Port[]{
                     Port.airFace(0, 0.9D, 0, 1, 0, BlockFace.NEGATIVE_Y),
                     Port.sourceMaterial(1, 0.1D)
-            }, 0.5D, 0.875D, 0.5D, 1.0D);
+            }, 0.5D, 0.875D, 0.5D, 1.0D, false);
 
     /** Cassette stove: all paid power reaches the upward air outlet; no direct radiation port. */
     public static final MinecraftPhysicalSourceProfile CASSETTE_STOVE =
@@ -180,6 +181,21 @@ public final class MinecraftPhysicalSourceProfile {
             double radiationOffsetZ,
             double radiationDirectionalUpperBound
     ) {
+        this(profileId, ratedPowerW, ports, radiationOffsetX, radiationOffsetY, radiationOffsetZ,
+                radiationDirectionalUpperBound, true);
+    }
+
+    /** Defines a source whose air outlets may be excluded from the local mixing boost. */
+    private MinecraftPhysicalSourceProfile(
+            int profileId,
+            double ratedPowerW,
+            Port[] ports,
+            double radiationOffsetX,
+            double radiationOffsetY,
+            double radiationOffsetZ,
+            double radiationDirectionalUpperBound,
+            boolean allowAirMixing
+    ) {
         if (profileId < 0) {
             throw new IllegalArgumentException("profileId must be non-negative");
         }
@@ -203,12 +219,14 @@ public final class MinecraftPhysicalSourceProfile {
         Set<Integer> portIds = new HashSet<>();
         double share = 0.0D;
         double radiationShare = 0.0D;
+        boolean hasAirOutlet = false;
         for (Port port : ports) {
             Objects.requireNonNull(port, "ports contains null");
             if (!portIds.add(port.portId())) {
                 throw new IllegalArgumentException("duplicate portId: " + port.portId());
             }
             share += port.powerShare();
+            hasAirOutlet |= port.kind() == PortKind.AIR_FACE && port.powerShare() > 0;
             if (port.kind() == PortKind.RADIATION_LOSS) {
                 radiationShare += port.powerShare();
             }
@@ -219,6 +237,7 @@ public final class MinecraftPhysicalSourceProfile {
         this.profileId = profileId;
         this.ratedPowerW = ratedPowerW;
         this.ports = ports;
+        this.hasAirMixingOutlets = allowAirMixing && hasAirOutlet;
         this.radiativePowerShare = radiationShare;
         this.radiationOffsetX = radiationOffsetX;
         this.radiationOffsetY = radiationOffsetY;
@@ -226,6 +245,9 @@ public final class MinecraftPhysicalSourceProfile {
         this.radiationDirectionalUpperBound =
                 radiationDirectionalUpperBound;
     }
+
+    /** Whether this source defines a positive-power outlet eligible for local air mixing. */
+    public boolean hasAirMixingOutlets() { return hasAirMixingOutlets; }
 
     public int profileId() { return profileId; }
     public double ratedPowerW() { return ratedPowerW; }

@@ -19,8 +19,8 @@
 
 package com.teammoeg.frostedheart.content.climate.thermal.solver;
 
-/** Symmetric gameplay-scale buoyancy adjustment for vertical air conductance. */
-public final class BuoyancyConductance {
+/** Continuous buoyancy parameters for the volume-based reference solver used by GameTests. */
+final class BuoyancyConductance {
     private BuoyancyConductance() {
     }
 

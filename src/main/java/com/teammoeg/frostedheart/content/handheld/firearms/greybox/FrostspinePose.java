@@ -25,7 +25,7 @@ import java.util.Map;
 
 /** Prop pose channels for Minecraft's first-person renderer; no action state or camera effects. */
 public final class FrostspinePose {
-    public enum Cue { REST, AIM, PREPARE, INSPECT, NEEDS_CYCLE, CYCLE, REFILL, ACCEPTED, REFUSED }
+    public enum Cue { REST, AIM, PREPARE, INSPECT, NEEDS_CYCLE, CYCLE, REFILL, ACCEPTED, REFUSED, CHARGE, RECOVER, CYCLE_AIM }
 
     private FrostspinePose() {}
 
@@ -100,6 +100,7 @@ public final class FrostspinePose {
         public ClipSet(Map<Cue, List<Key>> source) {
             for (Cue cue : Cue.values()) {
                 List<Key> keys = source.get(cue);
+                if (cue == Cue.CYCLE_AIM && keys == null) continue;
                 if (keys == null || keys.size() < 3 || keys.size() > 5) {
                     throw new IllegalArgumentException("Expected 3–5 A1 keys for " + cue);
                 }
@@ -124,7 +125,8 @@ public final class FrostspinePose {
 
         private void sample(Cue cue, float progress, Pose out) {
             Key[] track = tracks[cue.ordinal()];
-            float p = unit(progress);
+            // Aim is one continuous gesture even when the resource contains a middle key.
+            float p = cue == Cue.AIM ? ease(progress) : unit(progress);
             if (track.length == 1 || p == 0) {
                 out.set(track[0]);
                 return;
@@ -136,7 +138,8 @@ public final class FrostspinePose {
                 out.set(b);
                 return;
             }
-            float t = ease((p - a.t) / (b.t - a.t));
+            float t = (p - a.t) / (b.t - a.t);
+            if (cue != Cue.AIM) t = ease(t);
             out.set(lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.z, b.z, t),
                     lerp(a.pitch, b.pitch, t), lerp(a.yaw, b.yaw, t), lerp(a.roll, b.roll, t),
                     lerp(a.support, b.support, t), unit(lerp(a.accent, b.accent, t)));
@@ -146,8 +149,13 @@ public final class FrostspinePose {
     /** One render-thread mixer per held view. The returned pose is overwritten on the next sample. */
     public static final class Mixer {
         private static final double BLEND_TICKS = 2;
-        private final Pose origin = new Pose(), target = new Pose(), applied = new Pose();
+        private final Pose origin = new Pose(), target = new Pose(), applied = new Pose(), aimOffset = new Pose();
         private Cue activeCue;
+        private float progress;
+
+        /** Current action and unblended service-clock fraction for the part animation. */
+        public Cue cue() { return activeCue; }
+        public float progress() { return progress; }
         private ClipSet activeClips;
         private double switchedAt;
         private float blend;
@@ -163,6 +171,11 @@ public final class FrostspinePose {
 
         /** A cue or reload begins at the last applied sample, then blends to the live target fraction. */
         public Pose sample(ClipSet clips, Cue cue, float normalizedProgress, double clientTickWithPartial) {
+            return sample(clips, cue, normalizedProgress, clientTickWithPartial, 0);
+        }
+
+        /** Layers owner feedback and the manual cycle over the live sight picture. */
+        public Pose sample(ClipSet clips, Cue cue, float normalizedProgress, double clientTickWithPartial, float aim) {
             if (cue != activeCue || clips != activeClips) {
                 origin.set(applied);
                 activeCue = cue;
@@ -170,8 +183,29 @@ public final class FrostspinePose {
                 switchedAt = clientTickWithPartial;
                 blend = 0;
             }
-            blend = Math.max(blend, ease((float) ((clientTickWithPartial - switchedAt) / BLEND_TICKS)));
-            clips.sample(cue, normalizedProgress, target);
+            blend = Math.max(blend, ease((float) ((clientTickWithPartial - switchedAt) / (cue == Cue.ACCEPTED ? .5 : BLEND_TICKS))));
+            progress = unit(normalizedProgress);
+            clips.sample(cue, progress, target);
+            // Blend the two authored views using the live aim weight, including mid-cycle releases.
+            if (aim > 0 && (cue == Cue.ACCEPTED || cue == Cue.REFUSED || cue == Cue.CYCLE || cue == Cue.RECOVER)) {
+                float sightWeight = aim;
+                if (cue == Cue.CYCLE && clips.tracks[Cue.CYCLE_AIM.ordinal()] != null) {
+                    float contact = target.accent;
+                    clips.sample(Cue.CYCLE_AIM, progress, aimOffset);
+                    target.blend(target, aimOffset, ease(aim));
+                    target.accent = contact;
+                } else if (cue == Cue.CYCLE) {
+                    sightWeight *= 1 - .78F * target.accent; // Older packs define only the hip cycle.
+                }
+                clips.sample(Cue.AIM, sightWeight, aimOffset);
+                target.x += aimOffset.x;
+                target.y += aimOffset.y;
+                target.z += aimOffset.z;
+                target.pitch += aimOffset.pitch;
+                target.yaw += aimOffset.yaw;
+                target.roll += aimOffset.roll;
+                target.support = Math.max(-1, Math.min(1, target.support + aimOffset.support));
+            }
             applied.blend(origin, target, blend);
             return applied;
         }

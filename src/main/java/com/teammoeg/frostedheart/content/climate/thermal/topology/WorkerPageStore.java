@@ -693,7 +693,8 @@ public final class WorkerPageStore implements AutoCloseable, AirGeometryView {
                     int neighbor = signatureAtWorld(nx, ny, nz);
                     if (signatureTable.isAir(neighbor) && signatureTable.ventilation(neighbor) != 0
                             || signatureTable.materialProfileId(neighbor) != 0
-                            && signatureTable.contactFraction(sourceSignature, neighbor, face) > 0) {
+                            && (signatureTable.contactFraction(sourceSignature, neighbor, face) > 0
+                                || signatureTable.passageSurfaceFraction(neighbor, sourceSignature, face ^ 1) > 0)) {
                         orDesired(section, 1L << neighborBrick);
                     }
                 }

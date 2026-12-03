@@ -24,7 +24,14 @@ import com.mojang.math.Axis;
 import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxActions.Phase;
 import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxItem;
 import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxMotion;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.FrostspinePose.Cue;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.AnimationUtils;
+import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.util.Mth;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -34,9 +41,38 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraftforge.client.extensions.common.IClientItemExtensions;
 
-/** Abstract voxel instrument with a colored moving marker; no real mechanism or on-model text. */
+/** Renders baked WoodTrim inventory and observer views, with a block-model fallback during reload. */
 public final class GreyboxVisuals extends BlockEntityWithoutLevelRenderer {
+    private static final HumanoidModel.ArmPose RIFLE_HOLD = HumanoidModel.ArmPose.create(
+            "FROSTEDHEART_RIFLE_HOLD", true, GreyboxVisuals::poseArms);
+
+    private static void poseArms(HumanoidModel<?> model, LivingEntity holder, HumanoidArm arm) {
+        boolean right = arm == HumanoidArm.RIGHT;
+        AnimationUtils.animateCrossbowHold(model.rightArm, model.leftArm, model.head, right);
+        var primary = right ? model.rightArm : model.leftArm;
+        var support = right ? model.leftArm : model.rightArm;
+        var playback = GreyboxClient.heldPlayback(holder.getMainHandItem());
+        float lowered = holder.isSprinting() || (playback != null && playback.phase() == Phase.LOW_READY) ? .65F : 0;
+        if (playback != null && (playback.phase() == Phase.CYCLING || playback.phase() == Phase.REPLENISHING)) {
+            float partial = Minecraft.getInstance().getFrameTime();
+            float progress = playback.progress((int) GreyboxClient.frostspineClock(0), partial);
+            float reach = Mth.sin(progress * Mth.PI);
+            var movingArm = playback.phase() == Phase.CYCLING ? primary : support;
+            movingArm.yRot += (right ? -1 : 1) * .34F * reach;
+            lowered += .24F * reach;
+        }
+        primary.xRot += lowered;
+        support.xRot += lowered;
+    }
+
     private static final IClientItemExtensions EXTENSION = new IClientItemExtensions() {
+        @Override
+        public HumanoidModel.ArmPose getArmPose(LivingEntity holder, InteractionHand hand, ItemStack stack) {
+            if (FrostspineHeldRenderer.drawingFirstPersonSkin || holder.isSwimming() || holder.isFallFlying()
+                    || holder.isUsingItem() || hand != InteractionHand.MAIN_HAND) return null;
+            return holder.getOffhandItem().isEmpty() ? RIFLE_HOLD : null;
+        }
+
         @Override
         public BlockEntityWithoutLevelRenderer getCustomRenderer() {
             if (renderer == null) renderer = new GreyboxVisuals(Minecraft.getInstance());
@@ -59,30 +95,32 @@ public final class GreyboxVisuals extends BlockEntityWithoutLevelRenderer {
     public void renderByItem(ItemStack stack, ItemDisplayContext display, PoseStack poses,
                              MultiBufferSource buffers, int light, int overlay) {
         if (!(stack.getItem() instanceof GreyboxItem item)) return;
-        if (FrostspineHeldRenderer.isManual(stack)) {
-            var model = FrostspineModels.model();
-            if (model != null) {
-                // ItemRenderer has already applied display transforms and raw model centering.
-                FrostspineHeldRenderer.drawModel(model, stack, poses, buffers, light, overlay);
-                return;
-            }
-        }
         float partialTick = client.getFrameTime();
+        if (FrostspineModels.available()) {
+            boolean held = display.firstPerson() || display == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
+                    || display == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
+            var playback = held ? GreyboxClient.heldPlayback(stack) : null;
+            double now = GreyboxClient.frostspineClock(partialTick);
+            int tick = (int) Math.floor(now);
+            Cue cue = playback == null ? Cue.REST : GreyboxClient.phaseCue(playback.phase());
+            float progress = playback == null ? 0 : playback.progress(tick, partialTick);
+            if (cue == Cue.REST && playback != null && playback.flashWeight(tick, partialTick) > 0) {
+                cue = playback.didRefuse() ? Cue.REFUSED : Cue.ACCEPTED;
+                progress = 1 - playback.flashWeight(tick, partialTick);
+            }
+            FrostspineModels.draw(cue, progress, null, now, stack, poses, buffers, light, overlay);
+            if (item.profileCode() == GreyboxItem.Profile.CHARGE.ordinal()) {
+                indicator(stack, playback, poses, buffers, light, overlay, tick, partialTick);
+            }
+            return;
+        }
         boolean hasSupply = item.units(stack) > 0;
         var motion = GreyboxClient.heldPose(stack, display, partialTick, hasSupply);
         if (motion == null) {
             Phase phase = item.needsCycle(stack) ? Phase.NEEDS_CYCLE : Phase.READY;
             motion = GreyboxMotion.pose(phase, 0, hasSupply, 0, false);
         }
-        Block signal = switch (motion.light()) {
-            case READY -> Blocks.GREEN_TERRACOTTA;
-            case EMPTY -> Blocks.GRAY_TERRACOTTA;
-            case AMBER -> Blocks.ORANGE_CONCRETE;
-            case TEAL -> Blocks.CYAN_CONCRETE;
-            case LIT -> Blocks.SEA_LANTERN;
-            case VIOLET -> Blocks.PURPLE_CONCRETE;
-            case RED -> Blocks.RED_CONCRETE;
-        };
+        Block signal = signal(motion.light());
         poses.pushPose();
         poses.translate(.5, .5, .5);
         if (display.firstPerson()) {
@@ -113,12 +151,39 @@ public final class GreyboxVisuals extends BlockEntityWithoutLevelRenderer {
         poses.popPose();
     }
 
-    private void part(Block block, PoseStack poses, MultiBufferSource buffers, int light, int overlay,
+    /** A small status lamp keeps the two variants distinguishable in the inventory and in hand. */
+    static void chargeIndicator(ItemStack stack, PoseStack poses, MultiBufferSource buffers, int light, int overlay, float partial) {
+        indicator(stack, GreyboxClient.heldPlayback(stack), poses, buffers, light, overlay,
+                (int) GreyboxClient.frostspineClock(0), partial);
+    }
+
+    private static void indicator(ItemStack stack, GreyboxMotion.Playback playback, PoseStack poses, MultiBufferSource buffers,
+                                  int light, int overlay, int tick, float partial) {
+        boolean supplied = ((GreyboxItem) stack.getItem()).units(stack) > 0;
+        var color = playback == null ? (supplied ? GreyboxMotion.Light.READY : GreyboxMotion.Light.EMPTY)
+                : playback.sample(tick, partial, supplied).light();
+        part(signal(color), poses, buffers, color == GreyboxMotion.Light.LIT ? LightTexture.FULL_BRIGHT : light, overlay,
+                .476F, .571F, .714F, .048F, .022F, .055F);
+    }
+
+    private static Block signal(GreyboxMotion.Light light) {
+        return switch (light) {
+            case READY -> Blocks.GREEN_TERRACOTTA;
+            case EMPTY -> Blocks.GRAY_TERRACOTTA;
+            case AMBER -> Blocks.ORANGE_CONCRETE;
+            case TEAL -> Blocks.CYAN_CONCRETE;
+            case LIT -> Blocks.SEA_LANTERN;
+            case VIOLET -> Blocks.PURPLE_CONCRETE;
+            case RED -> Blocks.RED_CONCRETE;
+        };
+    }
+
+    private static void part(Block block, PoseStack poses, MultiBufferSource buffers, int light, int overlay,
                       float x, float y, float z, float sx, float sy, float sz) {
         poses.pushPose();
         poses.translate(x, y, z);
         poses.scale(sx, sy, sz);
-        client.getBlockRenderer().renderSingleBlock(block.defaultBlockState(), poses, buffers, light, overlay);
+        Minecraft.getInstance().getBlockRenderer().renderSingleBlock(block.defaultBlockState(), poses, buffers, light, overlay);
         poses.popPose();
     }
 }

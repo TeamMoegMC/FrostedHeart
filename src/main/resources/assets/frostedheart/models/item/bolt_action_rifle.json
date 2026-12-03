@@ -2,7 +2,7 @@
   "parent": "builtin/entity",
   "gui_light": "side",
   "textures": {
-    "particle": "frostedheart:item/frostspine_a1/atlas"
+    "particle": "frostedheart:item/woodtrim/atlas"
   },
   "display": {
     "gui": {
@@ -29,14 +29,14 @@
       "scale": [0.93, 0.93, 0.93]
     },
     "thirdperson_righthand": {
-      "rotation": [58, 0, 0],
-      "translation": [0, 2.97, -2.02],
-      "scale": [0.78, 0.78, 0.78]
+      "rotation": [7, 15, 0],
+      "translation": [0, 0.75, -1.75],
+      "scale": [1.05, 1.05, 1.05]
     },
     "thirdperson_lefthand": {
-      "rotation": [58, 0, 0],
-      "translation": [0, 2.97, -2.02],
-      "scale": [0.78, 0.78, 0.78]
+      "rotation": [7, 15, 0],
+      "translation": [0, 0.75, -1.75],
+      "scale": [1.05, 1.05, 1.05]
     }
   }
 }

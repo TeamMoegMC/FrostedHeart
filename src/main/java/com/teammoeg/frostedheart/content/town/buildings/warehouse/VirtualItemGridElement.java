@@ -104,11 +104,14 @@ public class VirtualItemGridElement extends UIElement{
         // Rule only the rows in use and one spare, like entries in a ledger; the rest of the page stays blank.
         int usedRows = totalRows(itemList);
         int ruled = compactRows ? Math.min(rows, Math.max(MIN_RULED_ROWS, usedRows + 1)) : rows;
-        for (int r = 0; r < ruled; r++) {
-            for (int c = 0; c < cols; c++) {
-                hint.theme(this).drawSlot(guiGraphics, x + c * slotSize + 1, y + r * slotSize + 1, 16, 16);
+        var theme = hint.theme(this);
+        guiGraphics.drawManaged(() -> {
+            for (int row = 0; row < ruled; row++) {
+                for (int col = 0; col < cols; col++) {
+                    theme.drawSlot(guiGraphics, x + col * slotSize + 1, y + row * slotSize + 1, 16, 16);
+                }
             }
-        }
+        });
 
         if (itemList == null) return;
 
@@ -118,53 +121,41 @@ public class VirtualItemGridElement extends UIElement{
         int startIndex = (int) scrollRow * cols;
 
 
-        guiGraphics.pose().pushPose();
-//        guiGraphics.pose().translate(0, 0, 100);
+        int visibleCount = Math.min(rows * cols, itemList.size() - startIndex);
         Minecraft mc = ClientUtils.getMc();
-        // 获取鼠标相对坐标用于高亮判断
-        double relMouseX = getMouseX();
-        double relMouseY = getMouseY();
+        for (int slot = 0; slot < visibleCount; slot++) {
+            ItemStack display = itemList.get(startIndex + slot).getDisplayStack();
+            int sx = x + slot % cols * slotSize + 1;
+            int sy = y + slot / cols * slotSize + 1;
+            guiGraphics.renderItem(display, sx, sy);
+            guiGraphics.renderItemDecorations(mc.font, display, sx, sy);
+        }
 
-        for (int i = 0; i < rows * cols; i++) {
-            int index = startIndex + i;
-            if (index >= itemList.size()) break;
+        // Draw all stock counts above the finished item models with one buffer submission.
+        guiGraphics.pose().pushPose();
+        guiGraphics.pose().translate(0, 0, 200);
+        var matrix = guiGraphics.pose().last().pose();
+        for (int slot = 0; slot < visibleCount; slot++) {
+            var label = itemList.get(startIndex + slot).getAmountLabel().getVisualOrderText();
+            int sx = x + slot % cols * slotSize + 17 - mc.font.width(label);
+            int sy = y + slot / cols * slotSize + 9;
+            mc.font.drawInBatch8xOutline(label, sx, sy, 0xFFFFFFFF, 0xFF2C2C2A, matrix,
+                    guiGraphics.bufferSource(), net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
+        }
+        guiGraphics.flush();
+        guiGraphics.pose().popPose();
 
-            VirtualItemStack vStack = itemList.get(index);
-            // 计算当前槽位在屏幕上的绝对位置
-            int col = i % cols;
-            int row = i / cols;
-            int sx = x + col * slotSize;
-            int sy = y + row * slotSize;
-
-            // 绘制物品
-            guiGraphics.renderItem(vStack.getDisplayStack(), sx + 1, sy + 1);
-            //绘制耐久条
-            guiGraphics.renderItemDecorations(mc.font, vStack.getDisplayStack(), sx + 1, sy + 1, null);
-
-            // 绘制数量
-            guiGraphics.pose().pushPose();
-            guiGraphics.pose().translate(0, 0, 200);
-            String amountStr = formatAmount(vStack.getAmount());
-            int strWidth = mc.font.width(amountStr);
-            // 右下角对齐；白字描一圈深色边，压在浅色物品图标和纸色底上也看得清。
-            // Bottom-right, white with a dark outline all round, so it reads over pale icons on the paper as well.
-            mc.font.drawInBatch8xOutline(Component.literal(amountStr).getVisualOrderText(), sx + 17 - strWidth, sy + 9,
-                    0xFFFFFFFF, 0xFF2C2C2A, guiGraphics.pose().last().pose(), guiGraphics.bufferSource(),
-                    net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
-            guiGraphics.flush();
-            guiGraphics.pose().popPose();
-
-            // 悬停高亮 (判断相对坐标)
-            int relSx = col * slotSize;
-            int relSy = row * slotSize;
-            if (isMouseOver() && relMouseX >= relSx && relMouseX < relSx + slotSize && relMouseY >= relSy && relMouseY < relSy + slotSize) {
+        if (isMouseOver() && getMouseX() >= 0 && getMouseY() >= 0) {
+            int col = (int) getMouseX() / slotSize;
+            int row = (int) getMouseY() / slotSize;
+            if (col < cols && row * cols + col < visibleCount) {
+                int sx = x + col * slotSize + 1;
+                int sy = y + row * slotSize + 1;
                 RenderSystem.disableDepthTest();
-                guiGraphics.fill(sx + 1, sy + 1, sx + 17, sy + 17, 0x80FFFFFF);
+                guiGraphics.fill(sx, sy, sx + 16, sy + 16, 0x80FFFFFF);
                 RenderSystem.enableDepthTest();
             }
         }
-
-        guiGraphics.pose().popPose();
 
         //渲染滑块
         renderScrollBar(guiGraphics, x, y, h, hint, usedRows);
@@ -311,11 +302,6 @@ public class VirtualItemGridElement extends UIElement{
 
     private int thumbHeight(int totalRows, int trackHeight) {
         return Math.max((int) ((float) rows / totalRows * trackHeight), 10);
-    }
-
-    //数量字符(k,M)，不出现小数；准确数量在悬停提示里
-    private String formatAmount(long amount) {
-        return com.teammoeg.frostedheart.content.town.ui.TownFormat.compact(amount);
     }
 
     private void playClickSound() {

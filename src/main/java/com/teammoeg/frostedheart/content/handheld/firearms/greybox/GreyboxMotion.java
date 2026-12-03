@@ -21,6 +21,12 @@ package com.teammoeg.frostedheart.content.handheld.firearms.greybox;
 
 import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxActions.Phase;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
 import org.jetbrains.annotations.Nullable;
 
 /** Model-only pose of the existing graybox marker and body. Never changes a gameplay deadline. */
@@ -31,10 +37,37 @@ public final class GreyboxMotion {
 
     public record Pose(float markerSide, float markerTravel, float markerHeight, float lean, float roll, Light light) {}
 
+    /** First-person pose weight in [0, 1]. Measured along the view ray in Minecraft blocks. */
+    public static float wallLowering(Player player) {
+        return wallLowering(player, player.level());
+    }
+
+    /** Probe the view center and the held side against the same Minecraft collision shapes. */
+    static float wallLowering(Player player, BlockGetter world) {
+        final double reach = 1.15;
+        Vec3 eye = player.getEyePosition();
+        Vec3 end = eye.add(player.getLookAngle().scale(reach));
+        double side = player.getMainArm() == HumanoidArm.RIGHT ? -.18 : .18;
+        double yaw = Math.toRadians(player.getYRot());
+        Vec3 heldEnd = end.add(Math.cos(yaw) * side, -.08, Math.sin(yaw) * side);
+        double nearest = Math.min(clearFraction(player, world, eye, end), clearFraction(player, world, eye, heldEnd));
+        return (float) Mth.clamp((1 - nearest) * reach / (reach - .35), 0, 1);
+    }
+
+    private static double clearFraction(Player player, BlockGetter world, Vec3 from, Vec3 to) {
+        var hit = world.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
+        return hit.getType() == HitResult.Type.MISS ? 1 : Math.sqrt(from.distanceToSqr(hit.getLocation()) / from.distanceToSqr(to));
+    }
+
+    /** Faster tuck, slower return. Advance once per client tick and interpolate for rendering. */
+    public static float approachLowering(float current, float target) {
+        return current + Mth.clamp(target - current, -.20F, .35F);
+    }
+
     /** Monotonic client input time for one real key press. A cleared gesture cannot be completed by its late release. */
     public static final class InspectionGesture {
         public static final int HOLD_MILLIS = 300;
-        private static final float TURN_MILLIS = 100;
+        public static final int TURN_MILLIS = 250;
         private boolean tracking;
         private long pressedAt;
 
@@ -59,13 +92,18 @@ public final class GreyboxMotion {
             return tracking && now - pressedAt >= HOLD_MILLIS;
         }
 
+        /** Reveal the synchronized count when the held inspection reaches its reading pose. */
+        public boolean canRead(long now) {
+            return tracking && now - pressedAt >= HOLD_MILLIS + TURN_MILLIS;
+        }
+
         public float prepareProgress(long now) {
             return tracking ? Mth.clamp((float) (now - pressedAt) / HOLD_MILLIS, 0, 1) : 0;
         }
 
         public float poseWeight(long now) {
             if (!isInspecting(now)) return 0;
-            return ease(Mth.clamp((now - pressedAt - HOLD_MILLIS) / TURN_MILLIS, 0, 1));
+            return ease(Mth.clamp((now - pressedAt - HOLD_MILLIS) / (float) TURN_MILLIS, 0, 1));
         }
 
         public void clear() {
@@ -95,8 +133,8 @@ public final class GreyboxMotion {
             return phase == Phase.READY || phase == Phase.NEEDS_CYCLE;
         }
 
-        public void update(long nextSession, Phase next, int remaining, int tick, boolean stateEdge) {
-            int nextDuration = GreyboxActions.displayDuration(next);
+        /** Anchors playback to the server's action duration and the remaining ticks at this edge. */
+        public void update(long nextSession, Phase next, int remaining, int nextDuration, int tick, boolean stateEdge) {
             if (nextSession != session || next != phase) {
                 recoveryOrigin = stateEdge && nextSession == session && duration > 0 && nextDuration == 0
                         && next != Phase.UNBOUND ? pose(phase, progress(tick, 0), true, 0, false) : null;

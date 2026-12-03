@@ -111,7 +111,9 @@ public class FHItems {
     }
 
     public static void init() {
-        if (GreyboxFeature.ENABLED) GreyboxItem.register(ITEMS);
+        if (GreyboxFeature.CHARGE_PROTOTYPE) {
+            ITEMS.register("firearm_greybox_charge", () -> new GreyboxItem(createProps(), GreyboxItem.Profile.CHARGE));
+        }
         ITEMS.register(StrataDrillItem.ID, () -> CompatModule.isTetraLoaded()
                 ? TetraDrillFactory.create() : new StrataDrillItem());
     }
@@ -1356,6 +1358,12 @@ thinner.png
     static {
         REGISTRATE.setCreativeTab(FHTabs.TOOLS);
     }
+
+    public static final ItemEntry<GreyboxItem> BOLT_ACTION_RIFLE = REGISTRATE
+            .item("bolt_action_rifle", properties -> new GreyboxItem(properties, GreyboxItem.Profile.MANUAL))
+            .lang("Bolt-Action Rifle")
+            .model(FHBlockStateGen.existingItemModel())
+            .register();
 
     // Equipment and tools
     public static final ItemEntry<OxygenCandleItem> oxygen_candle = REGISTRATE.item("oxygen_candle", OxygenCandleItem::new)

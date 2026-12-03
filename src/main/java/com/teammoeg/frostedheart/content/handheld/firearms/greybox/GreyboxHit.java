@@ -21,6 +21,7 @@ import org.jetbrains.annotations.Nullable;
 /** One bounded Minecraft query after settlement, with no entity representing a traveling shot. */
 final class GreyboxHit {
     static final int MAX_BLOCKS = 24;
+    static final double DAMAGE = 2.0;
     private static final double EPSILON = 1.0e-7;
     private static final EntityTypeTest<net.minecraft.world.entity.Entity, LivingEntity> LIVING =
             EntityTypeTest.forClass(LivingEntity.class);
@@ -32,17 +33,29 @@ final class GreyboxHit {
 
     private GreyboxHit() {}
 
-    static Result resolve(ServerPlayer source) {
+    /** Check close obstructions at action time using only chunks already loaded on this server. */
+    static boolean canFire(ServerPlayer player) {
+        if (player.isSprinting()) return false;
+        LoadedBlocks view = new LoadedBlocks(player.serverLevel());
+        return GreyboxMotion.wallLowering(player, view) == 0 && !view.missing;
+    }
+
+    static Result resolve(ServerPlayer source, int range, float damage) {
         Vec3 from = source.getEyePosition();
-        return resolve(source, from, from.add(Vec3.directionFromRotation(source.getXRot(), source.getYRot()).scale(MAX_BLOCKS)));
+        Vec3 end = from.add(Vec3.directionFromRotation(source.getXRot(), source.getYRot()).scale(range));
+        return resolve(source, from, end, range, damage);
     }
 
     /** Segment overload keeps block/occlusion tests independent of how an input packet is received. */
     static Result resolve(ServerPlayer source, Vec3 from, Vec3 requestedEnd) {
+        return resolve(source, from, requestedEnd, MAX_BLOCKS, (float) DAMAGE);
+    }
+
+    private static Result resolve(ServerPlayer source, Vec3 from, Vec3 requestedEnd, int range, float damage) {
         Vec3 delta = requestedEnd.subtract(from);
         double length = delta.length();
         if (!(length > EPSILON) || !Double.isFinite(length)) return new Result(Outcome.MISS, from, 0, 0);
-        Vec3 to = length > MAX_BLOCKS ? from.add(delta.scale(MAX_BLOCKS / length)) : requestedEnd;
+        Vec3 to = length > range ? from.add(delta.scale(range / length)) : requestedEnd;
         ServerLevel level = source.serverLevel();
         LoadedBlocks world = new LoadedBlocks(level);
         ClipContext clip = new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, source);
@@ -83,7 +96,7 @@ final class GreyboxHit {
         if (closest == null) return new Result(stop.outcome, stop.point, world.visited, candidates.size());
         // Ordinary Minecraft damage attribution retains the target's PvP, team and Forge damage hooks.
         // A refused hit still occludes the entity behind it. No projectile or melee-attack event is emitted.
-        boolean applied = closest.hurt(source.damageSources().playerAttack(source), 2);
+        boolean applied = closest.hurt(source.damageSources().playerAttack(source), damage);
         return new Result(applied ? Outcome.ENTITY : Outcome.PROTECTED, impact, world.visited, candidates.size());
     }
 

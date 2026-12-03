@@ -1,0 +1,10 @@
+{
+  "loader": "forge:obj",
+  "model": "frostedheart:models/item/woodtrim/refill_cartridge.obj",
+  "mtl_override": "refill_cartridge.mtl",
+  "automatic_culling": false,
+  "flip_v": true,
+  "textures": {
+    "particle": "frostedheart:item/woodtrim/refill_cartridge"
+  }
+}

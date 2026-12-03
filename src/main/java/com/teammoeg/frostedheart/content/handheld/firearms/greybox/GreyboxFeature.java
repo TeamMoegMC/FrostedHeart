@@ -1,9 +1,9 @@
 package com.teammoeg.frostedheart.content.handheld.firearms.greybox;
 
-/** Explicit opt-in for the development-only Minecraft item, packet and hook registrations. */
+/** Opt-in for the experimental charge item. The bolt-action rifle is always available. */
 public final class GreyboxFeature {
     public static final String PROPERTY = "frostedheart.firearmGreybox";
-    public static final boolean ENABLED = Boolean.getBoolean(PROPERTY);
+    public static final boolean CHARGE_PROTOTYPE = Boolean.getBoolean(PROPERTY);
 
     private GreyboxFeature() {}
 }

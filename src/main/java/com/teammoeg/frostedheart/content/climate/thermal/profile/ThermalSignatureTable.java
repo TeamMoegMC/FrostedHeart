@@ -20,6 +20,8 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.profile;
 
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,7 +34,8 @@ public final class ThermalSignatureTable {
     private final int[] materials;
     private final int[] materialStates;
     private final int[] materialTypes;
-    private final int[] contactPatches;
+    private final int[] contactClasses;
+    private final int[] patchesByContactClass;
     private final boolean[] airMatter;
     private final Integer[] payloads;
 
@@ -41,7 +44,10 @@ public final class ThermalSignatureTable {
         materials = new int[values.size()];
         materialStates = new int[values.size()];
         materialTypes = new int[values.size()];
-        contactPatches = new int[values.size()];
+        contactClasses = new int[values.size()];
+        var contactIds = new Long2IntOpenHashMap();
+        var patches = new IntArrayList();
+        patches.add(0); // zero is reserved for a missing contact class
         airMatter = new boolean[values.size()];
         payloads = new Integer[values.size()];
         for (int i = 0; i < values.size(); i++) {
@@ -49,10 +55,20 @@ public final class ThermalSignatureTable {
             materials[i] = values.get(i).materialProfileId();
             materialStates[i] = values.get(i).materialStateId();
             materialTypes[i] = values.get(i).materialTypeId();
-            contactPatches[i] = values.get(i).contactPatches();
+            int facePatches = values.get(i).contactPatches();
+            int thermalProfile = values.get(i).airMatter() ? 0 : materials[i];
+            long contactKey = (long) thermalProfile << 32 | Integer.toUnsignedLong(facePatches);
+            int contact = contactIds.get(contactKey);
+            if (contact == 0) {
+                contact = patches.size();
+                patches.add(facePatches);
+                contactIds.put(contactKey, contact);
+            }
+            contactClasses[i] = contact;
             airMatter[i] = values.get(i).airMatter();
             payloads[i] = i;
         }
+        patchesByContactClass = patches.toIntArray();
     }
     public boolean valid(int id) { return id >= 0 && id < ventilation.length; }
     public int ventilation(int id) { return valid(id) ? ventilation[id] : 0; }
@@ -63,19 +79,30 @@ public final class ThermalSignatureTable {
     public boolean samePhysicalProperties(int first, int second) {
         return valid(first) && valid(second) && (first == second
                 || ventilation[first] == ventilation[second] && materials[first] == materials[second]
-                && materialTypes[first] == materialTypes[second] && contactPatches[first] == contactPatches[second]
+                && materialTypes[first] == materialTypes[second] && contactClasses[first] == contactClasses[second]
                 && airMatter[first] == airMatter[second]);
     }
     public boolean sameMaterialType(int first, int second) {
         return valid(first) && valid(second) && (materialTypes[first] < 0 || materialTypes[second] < 0
                 || materialTypes[first] == materialTypes[second]);
     }
-    /** Occupied quadrants on one face of the material cell. */
-    public int facePatches(int id, int face) { return valid(id) ? (contactPatches[id] >>> (4 * face)) & 15 : 0; }
+    /** Material law/profile and six contact patches, shared by states with identical heat exchange properties. */
+    public int contactClass(int signature) { return contactClasses[signature]; }
 
-    /** Fraction of the shared face occupied by both adjacent bodies. */
+    /** Occupied quadrants on one face of the material cell. */
+    public int facePatches(int id, int face) { return valid(id) ? (patchesByContactClass[contactClasses[id]] >>> (4 * face)) & 15 : 0; }
+
+    /** Open fraction on the passage side of a face ending at a non-ventilated material. */
+    public double passageSurfaceFraction(int passage, int target, int face) {
+        if (ventilation(passage) == 0 || isAir(passage) || ventilation(target) != 0 || materialProfileId(target) == 0) return 0;
+        return (4 - Integer.bitCount(facePatches(passage, face))) * .25;
+    }
+
+    /** Effective area for direct conduction between face-adjacent material bodies, in whole faces. */
     public double contactFraction(int first, int second, int firstFace) {
-        return Integer.bitCount(facePatches(first, firstFace) & facePatches(second, firstFace ^ 1)) * .25;
+        // Partial solid contact is suspended. Passage openings still use the original face patches.
+        // return Integer.bitCount(facePatches(first, firstFace) & facePatches(second, firstFace ^ 1)) * .25;
+        return materialProfileId(first) != 0 && materialProfileId(second) != 0 ? 1.0 : 0.0;
     }
     public boolean mergeable(int id) { return isAir(id) && ventilation(id) == 100 && materialProfileId(id) == 0; }
     public Integer uniformPayload(int id) { return id == UNRESOLVED ? UNRESOLVED : payloads[id]; }

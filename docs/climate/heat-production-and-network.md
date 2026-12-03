@@ -1,7 +1,7 @@
 # Heat Production And Network
 
 - Status: `Transitional; current source and material ownership described below, earlier measurements retain their build scope`
-- Last verified: `2026-11-29` for furnace and Steam Powered burner self-heating, `2026-11-22` for T2 pressure accounting; `2026-11-20` for six-face campfire heat exchange and material-frontier propagation without a depth cutoff, `2026-11-19` for fixed-field outlet mixing and source-triggered coverage updates, `2026-11-17` for fixed T1/T2 exhaust power, 2,000 W radiation, four horizontal targets and smooth 5°C center boost; `2026-11-06` for energy-complete phase submission; `2026-10-25` for source ownership and internal subsystem retirement; `2026-10-12` for campfire fuel countdown. Other sections retain their existing provenance.
+- Last verified: `2026-12-03` for material-to-solid conductance, campfire ground heating and Steam Powered burner top-face contact, `2026-12-02` for world-face material conductance, `2026-12-01` for the shared heat-source mixing switch (source inspection), `2026-11-29` for furnace and Steam Powered burner self-heating, `2026-11-22` for T2 pressure accounting; `2026-11-20` for six-face campfire heat exchange and material-frontier propagation without a depth cutoff, `2026-11-19` for fixed-field outlet mixing and source-triggered coverage updates, `2026-11-17` for fixed T1/T2 exhaust power, 2,000 W radiation, four horizontal targets and smooth 5°C center boost; `2026-11-06` for energy-complete phase submission; `2026-10-25` for source ownership and internal subsystem retirement; `2026-10-12` for campfire fuel countdown. Other sections retain their existing provenance.
 - Scope: physical Minecraft sources, worker energy integration, material/phase sinks, and the separate heat-network model
 - Primary code anchors: `MinecraftPhysicalSourceProfile`, `PhysicalSourceSpatialIndex`, `WorkerPhysicalSourceBindings`, `AirMixingRegion`, `SpatialSourceTimeline`, `SpatialSourceIngress`, `SpatialHeatStore`, `ThermalSourceBatch`, `ThermalSourceLedger`, `LocalMaterialBoundary`, `MaterialThermalLaw.initialBranch`, `RegionalQuerySnapshot.materialPerturbationAtSlotC`, `WorkerPageStore.collectMaterialFrontier`, `HeatEndpoint`, `HeatNetwork`
 
@@ -53,6 +53,8 @@ zero static radiation and zero source radiation. `PhysicalSourceSpatialIndex`
 keeps these sources outside the radiating section index. The heated body
 exchanges heat across its normal material contacts. Steam Powered's boiler
 continues receiving its own HU from the burner through `BurnerBlockEntity.emitHeat`.
+
+The bronze, cast-iron, and steel burner recipes in `recipes/state_transition/steampowered/` set `up` to `5.6 W/K` for every state. A solid directly above the burner uses the top-face `solid_contact_boost` of `117/28`. Whole-face conductance is **30 W/K** with either ordinary rock or a boiler. At a 20 K difference the stone initially receives 600 W. The four sides and bottom use ordinary stone values (10 W/K against a full stone block and 1.4 W/K to air). An exposed burner top exchanges with air at 5.6 W/K.
 
 ### Generator Horizontal Exhaust
 
@@ -131,16 +133,16 @@ At the defaults this gives `4,000 W`, `2,400 W`, and `1,600 W`, respectively.
 The partition of the non-radiative share is a source default.
 
 `MinecraftThermalProfiles` gives `minecraft:campfire` and `minecraft:soul_campfire`
-an effective material heat capacity of `900 J/K` and per-face conductance of
-`3 W/K` before waterlogging and material data overrides. It assigns six thermal
+an effective material heat capacity of `390 J/K` before waterlogging and overrides. Each face has a base air conductance of `1.5 W/K` and a solid conductance of about `10.71 W/K`. It assigns six thermal
 contact faces to represent the area around the fuel and flame. `TiledThermalField`
 exchanges heat between the body and each face-adjacent Air or contacting material
 cell according to the modeled temperature difference and contact conductance.
+In the open stone-floor calibration at −20°C, with 8 kW of fuel power, the fire body reached 135°C after 15 minutes and transferred about 226 kJ into the ground in the first three minutes. The test's 200–300°C body-temperature target is still open.
 `PhysicalSourceSpatialIndex.refreshTargets` retains the positive-share port
 targets: the body and the upward Air target (at most two distinct Bricks).
 `WorkerPageStore.collectMaterialFrontier` admits contacting neighbors once the
 body's Accepted temperature differs from its natural material background by at
-least 1 K; an existing request uses 0.5 K. This applies to every material on a
+least 1 K. An existing request uses 0.5 K. This applies to every material on a
 Brick boundary, including completely enclosed campfires and heated inner stone.
 The six neighbors are not unconditional source seeds.
 Neighbors already inside a captured Brick can exchange immediately; a neighbor
@@ -177,11 +179,17 @@ coalesced by position, and a lit/unlit change with identical thermal signature
 updates the source state and the nearby Air coefficients. The campfire body
 carries its accumulated heat through the lit state transition.
 
-Each air cell whose center lies within 4 blocks of a positive-share `AIR_FACE`
-outlet on an emitting source gets a mixing factor of 4. The factor is 1 outside
-the union of these spheres. At a direct horizontal air-to-air face the solver
+`enableHeatSourceAirMixing` in `config/frostedheart-common.toml` under
+`["Thermal Runtime"]` defaults to `true`. Setting it to `false` disables the boost
+for all sources after restarting the dedicated server or single-player client.
+
+When enabled, each air cell whose center lies within 4 blocks of a positive-share
+`AIR_FACE` outlet on an emitting, eligible source gets a mixing factor of 4.
+The factor is 1 outside the union of these spheres. Source eligibility comes from
+`MinecraftPhysicalSourceProfile.hasAirMixingOutlets()`. The cast-iron stove profile
+opts out. At a direct horizontal air-to-air face the solver
 averages the two cells’ factors, so a face crossing the radius uses 2.5 times
-its base conductance. Vertical exchange also applies each cell’s buoyancy factor.
+its base conductance. Vertical air-to-air exchange scales this face conductance by 2 when the lower cell is at least 1°C warmer, by 0.5 when the upper cell is at least 1°C warmer, and by 1 between those thresholds.
 The radius defines the local mixing boost. Heat continues to propagate across its boundary.
 
 `AirMixingRegion.cellMask` computes the union. `TiledThermalField.replaceMixing`
@@ -260,24 +268,53 @@ thread's 8-per-tick mutation limit can be used throughout the cut. A matching bo
 whose Page query has not caught up to topology publication is retried with the same
 sequence; a missing Page lifecycle or changed block identity is rejected.
 
-Contact conductance uses the material category whether or not the state has phase
-transitions. The default conductance per full block face is `1.0 W/K` for earth,
-`1.4 W/K` for masonry, and `0.7 W/K` for glass blocks and panes in
-`MinecraftThermalProfiles.GameplayMaterial.GLASS`. A recipe's
-explicit `conductance_w_per_k` overrides that default. Adding a heating/cooling edge
-does not change conductance. The former `phaseFaceConductanceWPerK` override and
-configuration entry are removed; this applies to all phase-capable materials.
+Each material has a base full-face conductance in W/K. The air-facing side uses the base value. For contact with solids, `MinecraftThermalProfiles.SOLID_CONTACT_SCALE` scales the base by `10 / 1.4` when the material profiles are compiled. Rock and other masonry therefore use 10 W/K for solid contact. Two full stone blocks at a 20 K difference exchange 200 W initially. With 5,400 J/K in each block, the difference halves in about 187 seconds in isolation.
+
+| Material | Base / air (W/K) | Solid (W/K, rounded) |
+|---|---:|---:|
+| Insulating fabric and foliage | 0.12 | 0.86 |
+| Wood | 0.45 | 3.21 |
+| Glass | 0.7 | 5.00 |
+| Earth and generic solid | 1.0 | 7.14 |
+| Stone, ores and masonry | 1.4 | 10.00 |
+| Campfire, cast-iron room stove, farmland | 1.5 | 10.71 |
+| Crops | 2.5 | 17.86 |
+| Metal | 6.0 | 42.86 |
+
+A recipe's `conductance_w_per_k` supplies the base for both calculations. An explicit world-face entry in `face_conductance_w_per_k` supplies the final face value to both air and solid contacts. Face-adjacent material bodies currently use the full interface and the two opposing conductances.
+The bundled bronze burner recipe uses `up` for the positive world Y face.
+`all_states` applies the entry to all orientations and both lit and unlit states.
+The same field is available to every block state with a material body.
+
+```json
+{
+  "type": "frostedheart:state_transition",
+  "conditions": [{"type": "forge:mod_loaded", "modid": "steampowered"}],
+  "block": {"Name": "steampowered:bronze_burner"},
+  "all_states": true,
+  "face_conductance_w_per_k": {"up": 5.6},
+  "solid_contact_boost": {"up": 4.178571428571429}
+}
+```
+
+For two touching solids, the solver reads the facing sides. For contact area
+fraction `A` (currently 1 for adjacent material bodies) and face values `a` and `b`, it uses `A × 2ab/(a+b)` W/K. A zero on
+either side insulates that contact. For boosted faces the solver then multiplies by the larger of the two facing `solid_contact_boost` values. On a burner facing rock this gives `2 × 5.6 × 10 / (5.6 + 10) × (117/28) = 30 W/K` at full contact. A direct material-to-air contact uses the
+material's value. An indirect air passage uses the first face of the selected
+path at the material body. Fuel power and Steam Powered boiler HU still follow
+their respective source and block entity definitions. See the [face exchange tests and timing record](../../diary/2026-12-04_03-25-00_thermal-development-and-validation.md#材料六面热导).
+
 Latent energy comes from the source/target C/O references described below.
 The old `phaseBaseEnergyJPerHeatCapacity` probability-derived configuration is removed.
 
 Blocks in `#minecraft:crops` use `GameplayMaterial.CROP` with a source-default
-heat capacity of `720 J/K` and per-face conductance of `2.5 W/K`. See
+heat capacity of `720 J/K` and per-face conductance of `2.5 W/K` to air or about `17.86 W/K` to solids. See
 [crop temperature](crop-fertilization.md#生长温度) for the gameplay reader.
 
-Ordinary `minecraft:farmland` has a per-face conductance of `1.5 W/K` across
+Ordinary `minecraft:farmland` has a base per-face conductance of `1.5 W/K` across
 all moisture states. The source recipe sets `capacity_j_per_k` to `6,600`
 and the freezing transition to `frostedheart:dirt_permafrost` at `−10°C`.
-The value applies to physical exchange with air and adjacent solids. Glass
+Its solid-contact face value is about `10.71 W/K`. Glass
 shelter ventilation and the amount of heat supplied govern the long-term soil
 temperature. Crop status reads the surroundings at the crop position as
 described in [Crop Temperature and Fertilizer](crop-fertilization.md).
@@ -303,10 +340,10 @@ latent progress and pending input retain their existing owners. See [residual li
 Material conduction has no fixed layer-depth cutoff or exclusive surface owner.
 Adjacent inner bodies can exchange and carry heat through the third and deeper
 layers. The fixed solver and reference contact compiler use
-`ThermalSignatureTable.contactFraction`. A slab or stair contributes its occupied
-eighths to the category-default heat capacity. Two adjacent bottom slabs share
-half a horizontal face; opposite halves share none. Full blocks use the full-face
-conductance. Material admission examines actual boundary-material perturbation
+`MaterialBoundaryRegistry.fullFaceConductance` for adjacent material bodies. A slab or stair contributes its occupied
+eighths to the category-default heat capacity. Direct conduction temporarily uses a full face
+for every face-adjacent pair of material bodies, including offset slabs, torches and hoppers.
+The retained face patches still determine open area for routed air-to-material exchange. Material admission examines actual boundary-material perturbation
 with the existing 1 K / 0.5 K thresholds, whether the body is exposed to Air or
 buried inside a wall. A heated inner boundary can request the next contacting
 Brick; capture alone does not create heat or authorize a cold chain of requests.
@@ -400,7 +437,9 @@ disabled cooling declarations in the table, without changing the shipped behavio
 | `block`, `all_states` | Exact BlockState, or expand its block's states; `all_states=false` |
 | `capacity_j_per_k` | C in J/K; omitted uses material category defaults |
 | `enthalpy_offset_j` | O in J at 0°C; default 0 |
-| `conductance_w_per_k` | Per full-face conductance in W/K; omitted uses shared defaults |
+| `conductance_w_per_k` | Base full-face conductance in W/K, supplied by the material category when omitted. The solid default is this value times `10 / 1.4`. |
+| `face_conductance_w_per_k` | Optional map of `west`, `east`, `down`, `up`, `north`, `south` to finite W/K values ≥ 0. An omitted face uses the air or solid default for its neighbour. |
+| `solid_contact_boost` | Optional world-face multipliers for contacting solids, each ≥ 1. Omitted faces use 1. |
 | `heating`, `cooling` | Independent optional edges: `target` BlockState and `temperature_c` in °C |
 | edge `latent_heat_j` | Used only when target has no material law; default 38,000 J |
 | edge `world_conditions` | Optional flat `min_y_exclusive`, `fluid_boundary_tag`, `excluded_biome_tag` |
@@ -415,6 +454,8 @@ and installs the target law, so its temperature is Tp. With no target body, the
 edge instead ends at Hs±L and removes the source record. Broad definitions scale
 C and O together by the existing effective quantity ratio. Exact definitions override
 broad definitions; within the same specificity, later sorted recipe IDs win.
+
+`MinecraftThermalProfiles.StateDefaults` prepares material categories and occupied eighths by state ID for each build. Heat capacity and contact geometry read these same values. Static collision shapes share full-face masks and stair occupancy samples for the duration of that build. Recipe overrides, ventilation and energy-law compilation keep their own rules.
 
 The compiler makes two passes at startup/reload: establish references, then resolve
 edges. It contains no material IDs, phase-family graph solver or strategy handlers.
