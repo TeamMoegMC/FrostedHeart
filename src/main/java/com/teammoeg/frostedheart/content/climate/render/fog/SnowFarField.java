@@ -239,11 +239,23 @@ public final class SnowFarField {
      * fog visibility cutoff. Returns 0 when the near box already reaches past the effective visibility range.
      */
     public static double maxRange(double boxSide, double froxelRange, double eyeExtinction, boolean eyeSheltered) {
-        if (!(boxSide > 0.0) || !Double.isFinite(boxSide) || !(froxelRange > 0.0) || !Double.isFinite(froxelRange)) {
+        return maxRange(boxSide, froxelRange, eyeExtinction, eyeSheltered, SHELL_COUNT);
+    }
+
+    /**
+     * Outer Chebyshev range in blocks covered by at most maxShells nested far-field shells, clamped by
+     * (1 << clampedShells) * halfSide, fogFroxelRange, and the fog visibility cutoff.
+     */
+    public static double maxRange(double boxSide, double froxelRange, double eyeExtinction, boolean eyeSheltered,
+            int maxShells) {
+        if (!(boxSide > 0.0) || !Double.isFinite(boxSide) || !(froxelRange > 0.0) || !Double.isFinite(froxelRange)
+                || maxShells <= 0) {
             return 0.0;
         }
+        int clampedShells = Math.min(SHELL_COUNT, maxShells);
         double halfSide = 0.5 * boxSide;
-        double range = Math.min(8.0 * halfSide, froxelRange);
+        double shellReach = (1 << clampedShells) * halfSide;
+        double range = Math.min(shellReach, froxelRange);
         if (eyeExtinction > 0.0 && Double.isFinite(eyeExtinction)) {
             double visibilityCutoff = VISIBILITY_CUTOFF_OPTICAL_DEPTH / eyeExtinction
                     + (eyeSheltered ? SHELTERED_EYE_RANGE_MARGIN : 0.0);
@@ -290,7 +302,15 @@ public final class SnowFarField {
      * Whether the given shell spans a positive range inside maxRange and should run Pass 1 and Pass 2.
      */
     public static boolean isShellActive(int shell, double halfSide, double edgeFade, double maxRange) {
-        if (shell < 0 || shell >= SHELL_COUNT || !(maxRange > halfSide)) {
+        return isShellActive(shell, halfSide, edgeFade, maxRange, SHELL_COUNT);
+    }
+
+    /**
+     * Whether the given shell is within maxShells and spans a positive range inside maxRange.
+     */
+    public static boolean isShellActive(int shell, double halfSide, double edgeFade, double maxRange, int maxShells) {
+        int clampedShells = Math.max(0, Math.min(SHELL_COUNT, maxShells));
+        if (shell < 0 || shell >= clampedShells || !(maxRange > halfSide)) {
             return false;
         }
         return shellOuterBound(shell, halfSide, maxRange) > shellInnerBound(shell, halfSide, edgeFade);
@@ -321,7 +341,17 @@ public final class SnowFarField {
      * nearBoxWeight + shellWeight(0) + shellWeight(1) + shellWeight(2) equals 1 identically.
      */
     public static double shellWeight(int shell, double boxDistance, double halfSide, double edgeFade, double maxRange) {
-        if (shell < 0 || shell >= SHELL_COUNT || !(maxRange > halfSide)) {
+        return shellWeight(shell, boxDistance, halfSide, edgeFade, maxRange, SHELL_COUNT);
+    }
+
+    /**
+     * Shell blend weight for at most maxShells active shells, keeping nearBoxWeight plus the active shell weights
+     * identically equal to 1 up to max(halfSide, maxRange * (1 - INTER_SHELL_FADE_SHARE)) with a single outer fade.
+     */
+    public static double shellWeight(int shell, double boxDistance, double halfSide, double edgeFade, double maxRange,
+            int maxShells) {
+        int clampedShells = Math.max(0, Math.min(SHELL_COUNT, maxShells));
+        if (shell < 0 || shell >= clampedShells || !(maxRange > halfSide)) {
             return 0.0;
         }
         double u0 = smoothstep(halfSide - edgeFade, halfSide, boxDistance);
@@ -331,10 +361,10 @@ public final class SnowFarField {
         double u2 = smoothstep(r2 * (1.0 - INTER_SHELL_FADE_SHARE), r2, boxDistance);
         double outer = outerFadeWeight(boxDistance, halfSide, maxRange);
         if (shell == 0) {
-            return u0 * (1.0 - u1) * outer;
+            return clampedShells == 1 ? u0 * outer : u0 * (1.0 - u1) * outer;
         }
         if (shell == 1) {
-            return u1 * (1.0 - u2) * outer;
+            return clampedShells == 2 ? u1 * outer : u1 * (1.0 - u2) * outer;
         }
         return u2 * outer;
     }
@@ -587,9 +617,19 @@ public final class SnowFarField {
      */
     public static void computeShellLod(int shell, double nearDensity, double flakeSize, double halfSide,
             double edgeFade, double maxRange, ShellLod out) {
+        computeShellLod(shell, nearDensity, flakeSize, halfSide, edgeFade, maxRange, SHELL_COUNT, 1.0, out);
+    }
+
+    /**
+     * Computes true-perspective LOD parameters for one shell with at most maxShells active shells and the shell's
+     * flake budget multiplied by budgetScale. Allocates nothing.
+     */
+    public static void computeShellLod(int shell, double nearDensity, double flakeSize, double halfSide,
+            double edgeFade, double maxRange, int maxShells, double budgetScale, ShellLod out) {
         if (shell < 0 || shell >= SHELL_COUNT || !(nearDensity > 0.0) || !Double.isFinite(nearDensity)
                 || !(flakeSize > 0.0) || !Double.isFinite(flakeSize)
-                || !isShellActive(shell, halfSide, edgeFade, maxRange)) {
+                || !(budgetScale > 0.0) || !Double.isFinite(budgetScale)
+                || !isShellActive(shell, halfSide, edgeFade, maxRange, maxShells)) {
             out.cellSize = CELL_SIZES[Math.max(0, Math.min(SHELL_COUNT - 1, shell))];
             out.radiusScale = 1.0;
             out.flakesPerCell = 0.0;
@@ -603,7 +643,8 @@ public final class SnowFarField {
         double outer = shellOuterBound(shell, halfSide, maxRange);
         double annulusVolume = Math.max(cellVolume, Math.pow(2.0 * outer, 3.0) - Math.pow(2.0 * inner, 3.0));
         double estimatedVisibleCells = Math.max(1.0, ESTIMATED_FRUSTUM_SHARE * annulusVolume / cellVolume);
-        double maxPerCell = Math.min(MAX_FLAKES_PER_CELL, SHELL_FLAKE_BUDGETS[shell] / estimatedVisibleCells);
+        double scaledBudget = SHELL_FLAKE_BUDGETS[shell] * budgetScale;
+        double maxPerCell = Math.min(MAX_FLAKES_PER_CELL, scaledBudget / estimatedVisibleCells);
         double nearEquivPerCell = nearDensity * cellVolume;
         double flakesPerCell = Math.min(maxPerCell, nearEquivPerCell);
         if (!(flakesPerCell > 0.0)) {

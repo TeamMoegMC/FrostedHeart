@@ -385,7 +385,9 @@ public final class LampLightGameTests {
         checkConstant(helper, "weather_fog_lamp.fsh", march, "LAMP_LIFT_LEVELS", LampFogMarch.LIFT_LEVELS);
         checkConstant(helper, "weather_fog_lamp.fsh", march, "LAMP_LEAST_SCALED_DEPTH",
                 LampFogMarch.LEAST_SCALED_DEPTH);
-        checkConstant(helper, "weather_fog_lamp.fsh", march, "LAMP_STEP_CELLS", LampFogMarch.STEP_CELLS);
+        checkConstant(helper, "weather_fog_lamp.fsh", march, "LAMP_DEFAULT_STEP_CELLS", LampFogMarch.STEP_CELLS);
+        helper.assertTrue(shaderText(helper, "weather_fog_lamp.fsh").contains("uniform float lampStepCells;"),
+                "weather_fog_lamp.fsh must declare uniform float lampStepCells");
         checkConstant(helper, "weather_fog_lamp.fsh", march, "LAMP_COARSE_SHIFT", LampLightCascade.COARSE_SHIFT);
         checkConstant(helper, "weather_fog_lamp.fsh", march, "LAMP_COARSE_SIZE", LampLightCascade.COARSE_SIZE);
         checkConstant(helper, "weather_fog_lamp.fsh", march, "LAMP_COARSE_VECS_PER_CASCADE",
@@ -832,7 +834,9 @@ public final class LampLightGameTests {
         checkConstant(helper, include, march, "LAMP_NO_CROSSING", LampFogMarch.NO_CROSSING);
         checkConstant(helper, include, march, "LAMP_LIFT_LEVELS", LampFogMarch.LIFT_LEVELS);
         checkConstant(helper, include, march, "LAMP_LEAST_SCALED_DEPTH", LampFogMarch.LEAST_SCALED_DEPTH);
-        checkConstant(helper, include, march, "LAMP_STEP_CELLS", LampFogMarch.STEP_CELLS);
+        checkConstant(helper, include, march, "LAMP_DEFAULT_STEP_CELLS", LampFogMarch.STEP_CELLS);
+        helper.assertTrue(shaderText(helper, include).contains("uniform float lampStepCells;"),
+                include + " must declare uniform float lampStepCells");
         checkConstant(helper, include, march, "LAMP_COARSE_SAFE_MARGIN", LampFogMarch.COARSE_SAFE_MARGIN);
         checkConstant(helper, include, march, "LAMP_COARSE_SHIFT", LampLightCascade.COARSE_SHIFT);
         checkConstant(helper, include, march, "LAMP_COARSE_SIZE", LampLightCascade.COARSE_SIZE);

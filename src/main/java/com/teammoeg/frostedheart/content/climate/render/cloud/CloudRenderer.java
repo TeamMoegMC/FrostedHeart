@@ -167,6 +167,11 @@ public final class CloudRenderer {
     private static long lastFrameNanos;
     private static long lastPreparedFrameNumber = -1L;
     private static boolean lastScreenshotMatched;
+    private static boolean timerQualityKnown;
+    private static int timerFaceSize;
+    private static int timerSliceCount;
+    private static int timerViewSteps;
+    private static int timerLightSteps;
 
     private record BuiltNoise(ByteBuffer shapeBuffer, ByteBuffer weatherBuffer, double buildMilliseconds) {
     }
@@ -465,6 +470,8 @@ public final class CloudRenderer {
 
             fillWorkingSnapshot(level, cameraPosition, frame, views, lowDepthTables, highDepthTables, viewBlend,
                     depthBlend, faceSize);
+            resetTimerIfQualityChanged(faceSize, workingSnapshot.sliceCount, workingSnapshot.viewSteps,
+                    workingSnapshot.lightSteps);
             boolean screenshotMode = CalculatedSkyScreenshots.isRunning();
             CloudCycleScheduler.Plan plan = scheduler.planFrame(workingSnapshot, stepSeconds, screenshotMode);
 
@@ -1467,7 +1474,73 @@ public final class CloudRenderer {
         SkySetting.CLOUD_VIEW_STEPS.set(preset.viewSteps());
         SkySetting.CLOUD_LIGHT_STEPS.set(preset.lightSteps());
         SkySetting.CLOUD_FACE_SIZE.save();
+        timer.reset();
         scheduler.requestFlush();
+    }
+
+    /**
+     * Resets the cloud march draw timer so rolling averages start clean after quality changes or /calculatedSky
+     * timings reset.
+     */
+    public static void resetTimer() {
+        timer.reset();
+    }
+
+    /**
+     * Name of the cloud quality preset matching the current config values, or "custom".
+     */
+    public static String describeQualityPreset() {
+        int faceSize = cloudCubeSize > 0 ? cloudCubeSize : configuredFaceSize();
+        return CloudQuality.describePreset(faceSize, configuredSliceCount(), configuredViewSteps(),
+                configuredLightSteps());
+    }
+
+    /**
+     * Compact state tag for /calculatedSky timings: empty when cloud cubemap marching ran on the last frame, or one of
+     * "off", "skipped", "paused", or "settled" when marching contributed 0.000 ms.
+     */
+    public static String timingStateTag(@Nullable ClientLevel level) {
+        if (!isEnabled(level) || !noiseBuilt || lastPreparedFrameNumber != SkyFrame.frameNumber()) {
+            return "off";
+        }
+        if (lastMarchMode == MARCH_MODE_SKIPPED_FOG) {
+            return "skipped";
+        }
+        if (lastMarchMode == MARCH_MODE_PAUSED_VISIBILITY) {
+            return "paused";
+        }
+        if (lastMarchMode == MARCH_MODE_IDLE_SCREENSHOT) {
+            return "settled";
+        }
+        return "";
+    }
+
+    /**
+     * Mean GPU time of cloud cubemap marching in milliseconds, or 0 when clouds are inactive, skipped, paused, or
+     * settled.
+     */
+    public static double timingGpuMillis(@Nullable ClientLevel level) {
+        return timingStateTag(level).isEmpty() ? timer.meanGpuMillis() : 0.0;
+    }
+
+    /**
+     * Mean CPU time of cloud cubemap marching in milliseconds, or 0 when clouds are inactive, skipped, paused, or
+     * settled.
+     */
+    public static double timingCpuMillis(@Nullable ClientLevel level) {
+        return timingStateTag(level).isEmpty() ? timer.meanCpuMillis() : 0.0;
+    }
+
+    private static void resetTimerIfQualityChanged(int faceSize, int sliceCount, int viewSteps, int lightSteps) {
+        if (timerQualityKnown && (faceSize != timerFaceSize || sliceCount != timerSliceCount
+                || viewSteps != timerViewSteps || lightSteps != timerLightSteps)) {
+            timer.reset();
+        }
+        timerQualityKnown = true;
+        timerFaceSize = faceSize;
+        timerSliceCount = sliceCount;
+        timerViewSteps = viewSteps;
+        timerLightSteps = lightSteps;
     }
 
     public static void pinCoverage(double coverage) {

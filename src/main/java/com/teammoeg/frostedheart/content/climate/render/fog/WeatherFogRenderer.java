@@ -260,8 +260,12 @@ public final class WeatherFogRenderer {
     private static int passTimerFroxelDivisor;
     private static int passTimerSliceCount;
     private static double passTimerRangeDistance;
+    private static double passTimerFieldRadius;
+    private static double passTimerStructureRange;
+    private static double passTimerStructureErosion;
     private static int passTimerDebugMode;
     private static int passTimerLampDivisor;
+    private static int passTimerLampStepCells;
 
     @Nullable
     private static ClientLevel keptFrameLevel;
@@ -1277,18 +1281,32 @@ public final class WeatherFogRenderer {
         int froxelDivisor = FogFroxelGrid.divisorOf(SkySetting.FOG_FROXEL_DIVISOR.get());
         int sliceCount = FogFroxelGrid.sliceCountOf(SkySetting.FOG_FROXEL_SLICES.get());
         double rangeDistance = FogFroxelGrid.rangeOf(SkySetting.FOG_FROXEL_RANGE.get());
+        double fieldRadius = settingValue(SkySetting.FOG_FIELD_RADIUS);
+        double structureRange = settingValue(SkySetting.FOG_STRUCTURE_RANGE);
+        double structureErosion = settingValue(SkySetting.FOG_STRUCTURE_EROSION);
         int lampDivisor = LampFogPass.divisorOf(SkySetting.FOG_LAMP_DIVISOR.get());
+        int lampStepCells = FogQuality.clampLampStepCells(SkySetting.FOG_LAMP_STEP_CELLS.get());
         if (passTimerSettingsKnown && (froxelDivisor != passTimerFroxelDivisor || sliceCount != passTimerSliceCount
-                || Double.compare(rangeDistance, passTimerRangeDistance) != 0 || debugMode != passTimerDebugMode
-                || lampDivisor != passTimerLampDivisor)) {
+                || Double.compare(rangeDistance, passTimerRangeDistance) != 0
+                || Double.compare(fieldRadius, passTimerFieldRadius) != 0
+                || Double.compare(structureRange, passTimerStructureRange) != 0
+                || Double.compare(structureErosion, passTimerStructureErosion) != 0
+                || debugMode != passTimerDebugMode
+                || lampDivisor != passTimerLampDivisor
+                || lampStepCells != passTimerLampStepCells)) {
             passTimer.reset();
+            LampFogPass.resetFroxelTimer();
         }
         passTimerSettingsKnown = true;
-        passTimerLampDivisor = lampDivisor;
         passTimerFroxelDivisor = froxelDivisor;
         passTimerSliceCount = sliceCount;
         passTimerRangeDistance = rangeDistance;
+        passTimerFieldRadius = fieldRadius;
+        passTimerStructureRange = structureRange;
+        passTimerStructureErosion = structureErosion;
         passTimerDebugMode = debugMode;
+        passTimerLampDivisor = lampDivisor;
+        passTimerLampStepCells = lampStepCells;
     }
 
     /**
@@ -2881,16 +2899,17 @@ public final class WeatherFogRenderer {
         if (windDegrees < 0.0) {
             windDegrees += 360.0;
         }
-        return String.format(Locale.ROOT, "Weather fog %s in the last frame; %s; eye extinction %.5f per block "
+        return String.format(Locale.ROOT,
+                "Weather fog %s in the last frame (quality %s); %s; eye extinction %.5f per block "
                         + "(blowing %.5f at eye, %.5f at ground, Hb %.2f; fogDay %.5f at eye, %.5f layer, top y %.1f), "
                         + "visibility %.1f blocks, fitted fog end %s; reference extinction %.5f per block, height "
                         + "scale %.1f blocks; %s; %s, decay length %.2f blocks; R %.1f blocks, region half width %.1f "
                         + "blocks, fade %.2f, %s, %d of the %d cells of the region cube inside it, lag %d blocks, %s; "
                         + "froxel divisor %d at %d by %d columns, %d slices out to %.1f blocks; %s; %s; wind %.1f "
                         + "blocks per second toward %.0f degrees, displacement (%.1f, %.1f) blocks%s",
-                drawn, passTimer.describeTotal(), eyeExtinction, frameBlowingEyeExtinction, frameBlowingExtinction,
-                frameBlowingHeightScale, frameFogDayEyeExtinction, frameFogDayExtinction, frameFogDayTopY, visibility,
-                fittedEnd, weather().referenceExtinction(),
+                drawn, describeQualityPreset(), passTimer.describeTotal(), eyeExtinction, frameBlowingEyeExtinction,
+                frameBlowingExtinction, frameBlowingHeightScale, frameFogDayEyeExtinction, frameFogDayExtinction,
+                frameFogDayTopY, visibility, fittedEnd, weather().referenceExtinction(),
                 weather().heightScale(), describeSnowColor(), describeEyeShare(), weather().decayLength(), frameRadius,
                 frameHalfWidth, frameFieldFade, hasShownBox ? "a shown box" : "no shown box", insideCells, regionCells,
                 lag, describeShareVolume(), frameFroxelDivisor, frameColumnCount, frameRowCount, frameSliceCount,
@@ -3009,11 +3028,92 @@ public final class WeatherFogRenderer {
     }
 
     /**
+     * Applies a named fog quality preset to the client config, saves it, and resets fog and lamp froxel timers.
+     */
+    public static void applyQualityPreset(FogQuality.Preset preset) {
+        SkySetting.FOG_FROXEL_DIVISOR.set(preset.froxelDivisor());
+        SkySetting.FOG_FROXEL_RANGE.set(preset.froxelRange());
+        SkySetting.FOG_FIELD_RADIUS.set(preset.fieldRadius());
+        SkySetting.FOG_STRUCTURE_RANGE.set(preset.structureRange());
+        SkySetting.FOG_STRUCTURE_EROSION.set(preset.structureErosion());
+        SkySetting.FOG_LAMP_DIVISOR.set(preset.lampDivisor());
+        SkySetting.FOG_LAMP_STEP_CELLS.set(preset.lampStepCells());
+        SkySetting.FOG_FROXEL_DIVISOR.save();
+        resetPassTimes();
+    }
+
+    /**
+     * Name of the fog quality preset matching the current config values, or "custom".
+     */
+    public static String describeQualityPreset() {
+        int froxelDivisor = FogFroxelGrid.divisorOf(SkySetting.FOG_FROXEL_DIVISOR.get());
+        double froxelRange = FogFroxelGrid.rangeOf(SkySetting.FOG_FROXEL_RANGE.get());
+        double fieldRadius = settingValue(SkySetting.FOG_FIELD_RADIUS);
+        double structureRange = settingValue(SkySetting.FOG_STRUCTURE_RANGE);
+        double structureErosion = settingValue(SkySetting.FOG_STRUCTURE_EROSION);
+        int lampDivisor = LampFogPass.divisorOf(SkySetting.FOG_LAMP_DIVISOR.get());
+        int lampStepCells = FogQuality.clampLampStepCells(SkySetting.FOG_LAMP_STEP_CELLS.get());
+        return FogQuality.describePreset(froxelDivisor, froxelRange, fieldRadius, structureRange, structureErosion,
+                lampDivisor, lampStepCells);
+    }
+
+    /**
      * Clears the measured pass times, for the client command, so that the following lines measure only the passes of the
      * frames drawn from now on.
      */
     public static void resetPassTimes() {
         passTimer.reset();
+        LampFogPass.resetFroxelTimer();
+    }
+
+    /**
+     * Compact state tag for /calculatedSky timings: empty when fog drew on the last frame, "off" when disabled or
+     * errored, or "idle" when clear weather skipped fog rendering.
+     */
+    public static String timingStateTag(@Nullable ClientLevel level) {
+        if (failed || !FHConfig.CLIENT.calculatedSky.get() || !SkySetting.FOG_ENABLED.isOn() || level == null) {
+            return "off";
+        }
+        if (!drawnThisFrame) {
+            return "idle";
+        }
+        return "";
+    }
+
+    /**
+     * Mean total GPU time of all measured weather fog passes in milliseconds, or 0 when fog did not draw.
+     */
+    public static double timingTotalGpuMillis() {
+        return drawnThisFrame ? passTimer.meanTotalGpuMillis() : 0.0;
+    }
+
+    /**
+     * Mean total CPU time of all measured weather fog passes in milliseconds, or 0 when fog did not draw.
+     */
+    public static double timingTotalCpuMillis() {
+        return drawnThisFrame ? passTimer.meanTotalCpuMillis() : 0.0;
+    }
+
+    /**
+     * Mean GPU time of the fog froxel inject pass in milliseconds, or 0 when fog did not draw.
+     */
+    public static double timingInjectGpuMillis() {
+        return drawnThisFrame ? passTimer.meanGpuMillis(FogPassTimer.PASS_INJECT) : 0.0;
+    }
+
+    /**
+     * Mean GPU time of the fog froxel integrate pass in milliseconds (clock-throttling canary), or 0 when fog did not
+     * draw.
+     */
+    public static double timingIntegrateGpuMillis() {
+        return drawnThisFrame ? passTimer.meanGpuMillis(FogPassTimer.PASS_INTEGRATE) : 0.0;
+    }
+
+    /**
+     * Mean GPU time of the lamp glow and lamp froxel pass in milliseconds, or 0 when fog did not draw.
+     */
+    public static double timingLampGpuMillis() {
+        return drawnThisFrame ? passTimer.meanGpuMillis(FogPassTimer.PASS_LAMP_GLOW) : 0.0;
     }
 
     /**

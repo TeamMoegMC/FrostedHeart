@@ -605,11 +605,26 @@ public final class SnowFlakes {
     }
 
     /**
+     * Clamps an active near-flake slot cap to [0, CAPACITY].
+     */
+    public static int clampCapacity(int maxFlakes) {
+        return Math.max(0, Math.min(CAPACITY, maxFlakes));
+    }
+
+    /**
      * The number of flakes to draw, which is askedCount capped at CAPACITY. It may end in a fraction, which fades the
      * last flake.
      */
     public static double drawnCount(double extinction, double flakeShare, double flakeSize, double boxSide) {
-        return Math.min(askedCount(extinction, flakeShare, flakeSize, boxSide), CAPACITY);
+        return drawnCount(extinction, flakeShare, flakeSize, boxSide, CAPACITY);
+    }
+
+    /**
+     * The number of flakes to draw, which is askedCount capped at the active maxFlakes limit (at most CAPACITY).
+     */
+    public static double drawnCount(double extinction, double flakeShare, double flakeSize, double boxSide,
+            int maxFlakes) {
+        return Math.min(askedCount(extinction, flakeShare, flakeSize, boxSide), clampCapacity(maxFlakes));
     }
 
     /**
@@ -631,19 +646,30 @@ public final class SnowFlakes {
      */
     public static int chooseBoxTier(int currentTier, double extinction, double flakeShare, double flakeSize,
             double baseBoxSide) {
+        return chooseBoxTier(currentTier, extinction, flakeShare, flakeSize, baseBoxSide, CAPACITY);
+    }
+
+    /**
+     * Chooses the adaptive box tier for this frame with hysteresis against the active maxFlakes limit (at most
+     * CAPACITY).
+     */
+    public static int chooseBoxTier(int currentTier, double extinction, double flakeShare, double flakeSize,
+            double baseBoxSide, int maxFlakes) {
+        int effectiveCapacity = clampCapacity(maxFlakes);
         int tier = Math.max(0, Math.min(BOX_TIER_SCALES.length - 1, currentTier));
         while (tier + 1 < BOX_TIER_SCALES.length) {
             double currentSide = boxSideForTier(baseBoxSide, tier);
             double smallerSide = boxSideForTier(baseBoxSide, tier + 1);
             if (!(smallerSide < currentSide)
-                    || !(askedCount(extinction, flakeShare, flakeSize, currentSide) > CAPACITY)) {
+                    || !(askedCount(extinction, flakeShare, flakeSize, currentSide) > effectiveCapacity)) {
                 break;
             }
             tier++;
         }
         while (tier > 0) {
             double largerSide = boxSideForTier(baseBoxSide, tier - 1);
-            if (!(askedCount(extinction, flakeShare, flakeSize, largerSide) < BOX_TIER_GROW_SHARE * CAPACITY)) {
+            if (!(askedCount(extinction, flakeShare, flakeSize, largerSide)
+                    < BOX_TIER_GROW_SHARE * effectiveCapacity)) {
                 break;
             }
             tier--;
@@ -710,8 +736,18 @@ public final class SnowFlakes {
      */
     public static double blowingGrainDrawnCount(double fallingDrawnCount, double blowingExtinction,
             double blowingHeightScale, double flakeShare, double grainSize, double boxSide) {
+        return blowingGrainDrawnCount(fallingDrawnCount, blowingExtinction, blowingHeightScale, flakeShare, grainSize,
+                boxSide, CAPACITY);
+    }
+
+    /**
+     * Blowing grains to draw inside the active maxFlakes cap (at most CAPACITY) after counting falling flakes first.
+     */
+    public static double blowingGrainDrawnCount(double fallingDrawnCount, double blowingExtinction,
+            double blowingHeightScale, double flakeShare, double grainSize, double boxSide, int maxFlakes) {
+        int effectiveCapacity = clampCapacity(maxFlakes);
         double falling = Double.isFinite(fallingDrawnCount) && fallingDrawnCount > 0.0 ? fallingDrawnCount : 0.0;
-        double remaining = Math.max(0.0, CAPACITY - falling);
+        double remaining = Math.max(0.0, effectiveCapacity - falling);
         if (!(remaining > 0.0)) {
             return 0.0;
         }
@@ -724,18 +760,38 @@ public final class SnowFlakes {
      * Always greater than or equal to the falling instance count so falling and blowing index ranges never overlap.
      */
     public static int blowingGrainStartIndex(double fallingDrawnCount, double blowingDrawnCount) {
+        return blowingGrainStartIndex(fallingDrawnCount, blowingDrawnCount, CAPACITY);
+    }
+
+    /**
+     * First slot index allocated to blowing grains counting down from effectiveCapacity - 1, or effectiveCapacity when
+     * none draw. Always greater than or equal to the falling instance count so ranges stay disjoint.
+     */
+    public static int blowingGrainStartIndex(double fallingDrawnCount, double blowingDrawnCount, int maxFlakes) {
+        int effectiveCapacity = clampCapacity(maxFlakes);
         double falling = Double.isFinite(fallingDrawnCount) && fallingDrawnCount > 0.0 ? fallingDrawnCount : 0.0;
         double blowing = Double.isFinite(blowingDrawnCount) && blowingDrawnCount > 0.0 ? blowingDrawnCount : 0.0;
-        int fallingInstances = Math.min(CAPACITY, (int) Math.ceil(falling));
-        int blowingInstances = Math.min(CAPACITY - fallingInstances, (int) Math.ceil(blowing));
-        return CAPACITY - blowingInstances;
+        int fallingInstances = Math.min(effectiveCapacity, (int) Math.ceil(falling));
+        int blowingInstances = Math.min(effectiveCapacity - fallingInstances, (int) Math.ceil(blowing));
+        return effectiveCapacity - blowingInstances;
     }
 
     /**
      * Count fade weight for a blowing grain at texel index flake, counting down from CAPACITY - 1.
      */
     public static double blowingGrainCountWeight(int flake, double blowingDrawnCount) {
-        int grainIndex = (CAPACITY - 1) - flake;
+        return blowingGrainCountWeight(flake, blowingDrawnCount, CAPACITY);
+    }
+
+    /**
+     * Count fade weight for a blowing grain at slot index flake, counting down from effectiveCapacity - 1.
+     */
+    public static double blowingGrainCountWeight(int flake, double blowingDrawnCount, int maxFlakes) {
+        int effectiveCapacity = clampCapacity(maxFlakes);
+        if (flake < 0 || flake >= effectiveCapacity) {
+            return 0.0;
+        }
+        int grainIndex = (effectiveCapacity - 1) - flake;
         return countWeight(grainIndex, blowingDrawnCount);
     }
 
@@ -1493,17 +1549,27 @@ public final class SnowFlakes {
             boolean updateTier, double baseBoxSide, double extinction, double flakeShare, double baseFlakeSize,
             double flakeSize, boolean blowingGrainsEnabled, double blowingExtinction, double blowingHeightScale,
             boolean hasFarHeights, FrameSizing out) {
+        computeFrameSizing(currentTier, radiusChanged, adaptiveBox, updateTier, baseBoxSide, extinction, flakeShare,
+                baseFlakeSize, flakeSize, blowingGrainsEnabled, blowingExtinction, blowingHeightScale, hasFarHeights,
+                CAPACITY, out);
+    }
+
+    public static void computeFrameSizing(int currentTier, boolean radiusChanged, boolean adaptiveBox,
+            boolean updateTier, double baseBoxSide, double extinction, double flakeShare, double baseFlakeSize,
+            double flakeSize, boolean blowingGrainsEnabled, double blowingExtinction, double blowingHeightScale,
+            boolean hasFarHeights, int maxFlakes, FrameSizing out) {
+        int effectiveCapacity = clampCapacity(maxFlakes);
         int tier = radiusChanged ? 0 : currentTier;
         if (adaptiveBox) {
             if (updateTier) {
-                tier = chooseBoxTier(tier, extinction, flakeShare, flakeSize, baseBoxSide);
+                tier = chooseBoxTier(tier, extinction, flakeShare, flakeSize, baseBoxSide, effectiveCapacity);
             }
         } else {
             tier = 0;
         }
         double boxSide = boxSideForTier(baseBoxSide, tier);
         double askedCount = askedCount(extinction, flakeShare, flakeSize, boxSide);
-        double drawnCount = drawnCount(extinction, flakeShare, flakeSize, boxSide);
+        double drawnCount = drawnCount(extinction, flakeShare, flakeSize, boxSide, effectiveCapacity);
         int fallingInstances = (int) Math.ceil(drawnCount);
         double blowingGrainSize = blowingGrainSize(baseFlakeSize);
         boolean blowingGrainsActive = blowingGrainsEnabled && blowingExtinction > 0.0 && hasFarHeights;
@@ -1512,10 +1578,10 @@ public final class SnowFlakes {
                 : 0.0;
         double blowingDrawnCount = blowingGrainsActive
                 ? blowingGrainDrawnCount(drawnCount, blowingExtinction, blowingHeightScale, flakeShare,
-                        blowingGrainSize, boxSide)
+                        blowingGrainSize, boxSide, effectiveCapacity)
                 : 0.0;
-        int blowingGrainStart = blowingGrainStartIndex(drawnCount, blowingDrawnCount);
-        int blowingInstances = CAPACITY - blowingGrainStart;
+        int blowingGrainStart = blowingGrainStartIndex(drawnCount, blowingDrawnCount, effectiveCapacity);
+        int blowingInstances = effectiveCapacity - blowingGrainStart;
         out.boxTier = tier;
         out.boxSide = boxSide;
         out.askedCount = askedCount;
@@ -1534,14 +1600,26 @@ public final class SnowFlakes {
             boolean blowingGrainsEnabled, double blowingExtinction, double blowingHeightScale, boolean hasFarHeights,
             boolean farFieldEnabled, double froxelRange, boolean eyeSheltered, double flutterRadius,
             double cavitySwirl, FrameSizing scratch) {
+        return froxelSnowReach(currentTier, levelOrRadiusChanged, adaptiveBox, baseBoxSide, extinction, flakeShare,
+                baseFlakeSize, flakeSize, blowingGrainsEnabled, blowingExtinction, blowingHeightScale, hasFarHeights,
+                farFieldEnabled, froxelRange, eyeSheltered, flutterRadius, cavitySwirl, CAPACITY,
+                SnowFarField.SHELL_COUNT, scratch);
+    }
+
+    public static double froxelSnowReach(int currentTier, boolean levelOrRadiusChanged, boolean adaptiveBox,
+            double baseBoxSide, double extinction, double flakeShare, double baseFlakeSize, double flakeSize,
+            boolean blowingGrainsEnabled, double blowingExtinction, double blowingHeightScale, boolean hasFarHeights,
+            boolean farFieldEnabled, double froxelRange, boolean eyeSheltered, double flutterRadius,
+            double cavitySwirl, int maxFlakes, int maxFarShells, FrameSizing scratch) {
         int baseTier = levelOrRadiusChanged ? 0 : currentTier;
         computeFrameSizing(baseTier, false, adaptiveBox, true, baseBoxSide, extinction, flakeShare, baseFlakeSize,
-                flakeSize, blowingGrainsEnabled, blowingExtinction, blowingHeightScale, hasFarHeights, scratch);
+                flakeSize, blowingGrainsEnabled, blowingExtinction, blowingHeightScale, hasFarHeights, maxFlakes,
+                scratch);
         int conservativeTier = adaptiveBox ? Math.min(baseTier, scratch.boxTier) : 0;
         if (conservativeTier != scratch.boxTier) {
             computeFrameSizing(conservativeTier, false, adaptiveBox, false, baseBoxSide, extinction, flakeShare,
                     baseFlakeSize, flakeSize, blowingGrainsEnabled, blowingExtinction, blowingHeightScale,
-                    hasFarHeights, scratch);
+                    hasFarHeights, maxFlakes, scratch);
         }
         if (scratch.fallingInstances + scratch.blowingInstances <= 0 || !(scratch.boxSide > 0.0)) {
             return 0.0;
@@ -1550,7 +1628,8 @@ public final class SnowFlakes {
                 * LARGEST_FLUTTER_RADIUS_SHARE;
         double reach = 0.5 * scratch.boxSide + flutterMargin;
         if (farFieldEnabled && scratch.drawnCount > 0.0) {
-            double farRange = SnowFarField.maxRange(scratch.boxSide, froxelRange, extinction, eyeSheltered);
+            double farRange = SnowFarField.maxRange(scratch.boxSide, froxelRange, extinction, eyeSheltered,
+                    maxFarShells);
             if (farRange > reach) {
                 reach = farRange;
             }

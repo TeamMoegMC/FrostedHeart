@@ -29,6 +29,7 @@ import org.lwjgl.opengl.GLCapabilities;
 
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
+import java.util.Arrays;
 import java.util.Locale;
 
 /**
@@ -47,6 +48,7 @@ public final class SkyDrawTimer {
     private final int[] startQueries = new int[QUERY_PAIRS];
     private final int[] endQueries = new int[QUERY_PAIRS];
     private final boolean[] pending = new boolean[QUERY_PAIRS];
+    private final boolean[] discarded = new boolean[QUERY_PAIRS];
     private final long[] gpuNanos = new long[AVERAGED_DRAWS];
     private final long[] cpuNanos = new long[AVERAGED_DRAWS];
     private int gpuCount;
@@ -78,6 +80,7 @@ public final class SkyDrawTimer {
         collect();
         measuringGpu = !pending[nextPair];
         if (measuringGpu) {
+            discarded[nextPair] = false;
             GL33C.glQueryCounter(startQueries[nextPair], GL33C.GL_TIMESTAMP);
         }
     }
@@ -89,7 +92,7 @@ public final class SkyDrawTimer {
             nextPair = (nextPair + 1) % QUERY_PAIRS;
             measuringGpu = false;
         }
-        long nanos = System.nanoTime() - beginNanos;
+        long nanos = Math.max(0L, System.nanoTime() - beginNanos);
         cpuSum += nanos - cpuNanos[cpuNext];
         cpuNanos[cpuNext] = nanos;
         cpuNext = (cpuNext + 1) % AVERAGED_DRAWS;
@@ -107,14 +110,69 @@ public final class SkyDrawTimer {
                 long endTimestamp = queryLongBuffer.get(0);
                 GL33C.glGetQueryObjecti64v(startQueries[pair], GL15C.GL_QUERY_RESULT, queryLongBuffer);
                 long startTimestamp = queryLongBuffer.get(0);
-                long nanos = endTimestamp - startTimestamp;
+                long nanos = Math.max(0L, endTimestamp - startTimestamp);
+                boolean discard = discarded[pair];
                 pending[pair] = false;
-                gpuSum += nanos - gpuNanos[gpuNext];
-                gpuNanos[gpuNext] = nanos;
-                gpuNext = (gpuNext + 1) % AVERAGED_DRAWS;
-                gpuCount = Math.min(gpuCount + 1, AVERAGED_DRAWS);
+                discarded[pair] = false;
+                if (!discard) {
+                    gpuSum += nanos - gpuNanos[gpuNext];
+                    gpuNanos[gpuNext] = nanos;
+                    gpuNext = (gpuNext + 1) % AVERAGED_DRAWS;
+                    gpuCount = Math.min(gpuCount + 1, AVERAGED_DRAWS);
+                }
             }
         }
+    }
+
+    /**
+     * Clears accumulated CPU and GPU averages and marks any in-flight GPU timestamp queries to be drained and
+     * discarded when they arrive so samples from prior settings never pollute the new average. Allocates nothing.
+     */
+    public void reset() {
+        Arrays.fill(gpuNanos, 0L);
+        Arrays.fill(cpuNanos, 0L);
+        gpuCount = 0;
+        gpuNext = 0;
+        gpuSum = 0L;
+        cpuCount = 0;
+        cpuNext = 0;
+        cpuSum = 0L;
+        for (int pair = 0; pair < QUERY_PAIRS; pair++) {
+            if (pending[pair]) {
+                discarded[pair] = true;
+            }
+        }
+        measuringGpu = false;
+    }
+
+    /**
+     * Whether at least one CPU sample has been recorded since creation or the last reset. Allocates nothing.
+     */
+    public boolean hasCpuSamples() {
+        return cpuCount > 0;
+    }
+
+    /**
+     * Whether timer queries are supported and at least one GPU sample has been collected since creation or the last
+     * reset. Allocates nothing.
+     */
+    public boolean hasGpuSamples() {
+        return supported && gpuCount > 0;
+    }
+
+    /**
+     * Rolling mean CPU duration in milliseconds, or 0 when no samples have been recorded yet. Allocates nothing.
+     */
+    public double meanCpuMillis() {
+        return cpuCount > 0 ? cpuSum / 1.0e6 / cpuCount : 0.0;
+    }
+
+    /**
+     * Rolling mean GPU duration in milliseconds, or 0 when GPU timer queries are unavailable or not yet collected.
+     * Allocates nothing.
+     */
+    public double meanGpuMillis() {
+        return supported && gpuCount > 0 ? gpuSum / 1.0e6 / gpuCount : 0.0;
     }
 
     /**

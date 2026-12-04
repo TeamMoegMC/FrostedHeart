@@ -44,9 +44,12 @@ public final class FogSettingsGameTests {
         checkNumberSetting(helper, SkySetting.SNOW_FLUTTER, "snowFlutter", 0.15, 0.0, 1.0);
         checkNumberSetting(helper, SkySetting.SNOW_STREAK_SECONDS, "snowStreakSeconds", 0.02, 0.0, 0.2);
         checkNumberSetting(helper, SkySetting.SNOW_FLAKE_BRIGHTNESS, "snowFlakeBrightness", 1.0, 0.0, 4.0);
-        checkNumberSetting(helper, SkySetting.SNOW_NEAR_RADIUS, "snowNearRadius", 20.0, 8.0, 32.0);
+        checkNumberSetting(helper, SkySetting.SNOW_NEAR_RADIUS, "snowNearRadius", 18.0, 8.0, 32.0);
+        checkNumberSetting(helper, SkySetting.SNOW_MAX_FLAKES, "snowMaxFlakes", 98304.0, 16384.0, 131072.0);
         checkSwitchSetting(helper, SkySetting.SNOW_ADAPTIVE_BOX, "snowAdaptiveBox", true);
         checkSwitchSetting(helper, SkySetting.SNOW_FAR_FIELD, "snowFarField", true);
+        checkNumberSetting(helper, SkySetting.SNOW_FAR_SHELLS, "snowFarShells", 3.0, 1.0, 3.0);
+        checkNumberSetting(helper, SkySetting.SNOW_FAR_BUDGET_SCALE, "snowFarBudgetScale", 0.65, 0.25, 1.5);
         checkSwitchSetting(helper, SkySetting.SNOW_COLLISION, "snowCollision", true);
         checkNumberSetting(helper, SkySetting.SNOW_SPLAT_SECONDS, "snowSplatSeconds", 1.5, 0.0, 10.0);
         checkSwitchSetting(helper, SkySetting.SNOW_LEE, "snowLee", true);
@@ -69,21 +72,22 @@ public final class FogSettingsGameTests {
         checkNumberSetting(helper, SkySetting.LAMP_FIELD_BUDGET_MICROS, "lampFieldBudgetMicros", 500.0, 50.0, 5000.0);
         checkNumberSetting(helper, SkySetting.FOG_SNOW_DECAY_LENGTH, "fogSnowDecayLength", 1.5, 0.25, 4.3);
         checkNumberSetting(helper, SkySetting.FOG_BLIZZARD_DECAY_LENGTH, "fogBlizzardDecayLength", 4.0, 0.25, 4.3);
-        checkNumberSetting(helper, SkySetting.FOG_FIELD_RADIUS, "fogFieldRadius", 32.0, 12.0, 40.0);
-        checkNumberSetting(helper, SkySetting.FOG_FROXEL_DIVISOR, "fogFroxelDivisor", 8.0, 4.0, 16.0);
+        checkNumberSetting(helper, SkySetting.FOG_FIELD_RADIUS, "fogFieldRadius", 28.0, 12.0, 40.0);
+        checkNumberSetting(helper, SkySetting.FOG_FROXEL_DIVISOR, "fogFroxelDivisor", 10.0, 4.0, 16.0);
         checkNumberSetting(helper, SkySetting.FOG_FROXEL_SLICES, "fogFroxelSlices", 32.0, 32.0, 64.0);
-        checkNumberSetting(helper, SkySetting.FOG_FROXEL_RANGE, "fogFroxelRange", 192.0, 64.0, 512.0);
+        checkNumberSetting(helper, SkySetting.FOG_FROXEL_RANGE, "fogFroxelRange", 160.0, 64.0, 512.0);
         checkNumberSetting(helper, SkySetting.FOG_SNOW_STRUCTURE_SHARE, "fogSnowStructureShare", 0.3, 0.0, 1.0);
         checkNumberSetting(helper, SkySetting.FOG_BLIZZARD_STRUCTURE_SHARE, "fogBlizzardStructureShare", 0.2, 0.0, 1.0);
         checkNumberSetting(helper, SkySetting.FOG_STRUCTURE_COVERAGE, "fogStructureCoverage", 0.25, 0.05, 1.0);
         checkNumberSetting(helper, SkySetting.FOG_STRUCTURE_SIZE, "fogStructureSize", 16.0, 16.0, 512.0);
         checkNumberSetting(helper, SkySetting.FOG_STRUCTURE_STRETCH, "fogStructureStretch", 1.5, 1.0, 6.0);
         checkNumberSetting(helper, SkySetting.FOG_STRUCTURE_EROSION, "fogStructureErosion", 0.5, 0.0, 0.9);
-        checkNumberSetting(helper, SkySetting.FOG_STRUCTURE_RANGE, "fogStructureRange", 96.0, 32.0, 160.0);
+        checkNumberSetting(helper, SkySetting.FOG_STRUCTURE_RANGE, "fogStructureRange", 80.0, 32.0, 160.0);
         checkNumberSetting(helper, SkySetting.FOG_WIND_SCALE, "fogWindScale", 12.0, 0.0, 40.0);
         checkNumberSetting(helper, SkySetting.FOG_CAVITY_SHARE, "fogCavityShare", 0.0, 0.0, 1.0);
         checkNumberSetting(helper, SkySetting.FOG_LAMP_LIGHT, "fogLampLight", 1.0, 0.0, 4.0);
         checkNumberSetting(helper, SkySetting.FOG_LAMP_DIVISOR, "fogLampDivisor", 4.0, 1.0, 8.0);
+        checkNumberSetting(helper, SkySetting.FOG_LAMP_STEP_CELLS, "fogLampStepCells", 4.0, 1.0, 4.0);
         checkSwitchSetting(helper, SkySetting.WEATHER_BLOWING_ENABLED, "weatherBlowingEnabled", true);
         checkNumberSetting(helper, SkySetting.WEATHER_BLOWING_VISIBILITY, "weatherBlowingVisibility", 32.0, 4.0,
                 512.0);
@@ -101,7 +105,8 @@ public final class FogSettingsGameTests {
                 SkySetting.SNOW_FLAKE_SIZE, SkySetting.SNOW_FALL_SPEED, SkySetting.SNOW_BLIZZARD_FALL_SPEED,
                 SkySetting.SNOW_WIND_SHARE, SkySetting.SNOW_MAX_DRIFT, SkySetting.SNOW_BLIZZARD_MAX_DRIFT,
                 SkySetting.SNOW_FLUTTER, SkySetting.SNOW_STREAK_SECONDS, SkySetting.SNOW_FLAKE_BRIGHTNESS,
-                SkySetting.SNOW_NEAR_RADIUS, SkySetting.SNOW_ADAPTIVE_BOX, SkySetting.SNOW_FAR_FIELD,
+                SkySetting.SNOW_NEAR_RADIUS, SkySetting.SNOW_MAX_FLAKES, SkySetting.SNOW_ADAPTIVE_BOX,
+                SkySetting.SNOW_FAR_FIELD, SkySetting.SNOW_FAR_SHELLS, SkySetting.SNOW_FAR_BUDGET_SCALE,
                 SkySetting.SNOW_COLLISION, SkySetting.SNOW_SPLAT_SECONDS, SkySetting.SNOW_LEE, SkySetting.SNOW_LEE_FILL,
                 SkySetting.SNOW_LEE_BAND,
                 SkySetting.SNOW_CAVITY_BRAKE_LENGTH, SkySetting.SNOW_CAVITY_SWIRL, SkySetting.SNOW_CAVITY_DOWNDRAFT,
@@ -114,6 +119,7 @@ public final class FogSettingsGameTests {
                 SkySetting.FOG_STRUCTURE_COVERAGE, SkySetting.FOG_STRUCTURE_SIZE, SkySetting.FOG_STRUCTURE_STRETCH,
                 SkySetting.FOG_STRUCTURE_EROSION, SkySetting.FOG_STRUCTURE_RANGE, SkySetting.FOG_WIND_SCALE,
                 SkySetting.FOG_CAVITY_SHARE, SkySetting.FOG_LAMP_LIGHT, SkySetting.FOG_LAMP_DIVISOR,
+                SkySetting.FOG_LAMP_STEP_CELLS,
                 SkySetting.WEATHER_BLOWING_ENABLED, SkySetting.WEATHER_BLOWING_VISIBILITY,
                 SkySetting.WEATHER_BLOWING_GRAINS,
                 SkySetting.FOG_DAY_ENABLED, SkySetting.FOG_DAY_VISIBILITY, SkySetting.FOG_DAY_TOP_ABOVE_SEA};

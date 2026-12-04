@@ -10,6 +10,8 @@ uniform vec2 screenSize;
 uniform mat4 inverseViewProjection;
 uniform float eyeExtinction;
 uniform float heightScale;
+// World-aligned 3D DDA cell stride in cascade cells (1, 2, or 4):
+uniform float lampStepCells;
 // The lamp color that each level from 0 to 15 adds to the fog, as display values:
 uniform vec3 lampLift[16];
 // Per cascade, the box of its lit cells in cells from its lowest cell, grown by half a cell:
@@ -38,7 +40,7 @@ const int LAMP_MAXIMUM_STEPS = 512;
 const float LAMP_NO_CROSSING = 1.0e30;
 const int LAMP_LIFT_LEVELS = 16;
 const float LAMP_LEAST_SCALED_DEPTH = 1.0e-6;
-const float LAMP_STEP_CELLS = 2.0;
+const float LAMP_DEFAULT_STEP_CELLS = 2.0;
 const float LAMP_COARSE_SAFE_MARGIN = 0.501;
 const int FOG_DEPTH_TILE_SHIFT = 4;
 const float LAMP_FROXEL_SNOW_DIRECTION_MARGIN = 1.12;
@@ -418,10 +420,11 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
         ivec3 nextIntSlotOrigin = hasNext ? ivec3(lampSlotOrigin[cascade + 1] + 0.5) : ivec3(0);
         vec3 slotEye = slotOrigin + lampEyeInCascade[cascade];
         vec3 rate = direction * lampCellsPerBlock[cascade];
+        float stepCells = lampStepCells > 0.0 ? lampStepCells : LAMP_DEFAULT_STEP_CELLS;
         vec3 ddaStep = vec3(
-                rate.x != 0.0 ? LAMP_STEP_CELLS / abs(rate.x) : LAMP_NO_CROSSING,
-                rate.y != 0.0 ? LAMP_STEP_CELLS / abs(rate.y) : LAMP_NO_CROSSING,
-                rate.z != 0.0 ? LAMP_STEP_CELLS / abs(rate.z) : LAMP_NO_CROSSING);
+                rate.x != 0.0 ? stepCells / abs(rate.x) : LAMP_NO_CROSSING,
+                rate.y != 0.0 ? stepCells / abs(rate.y) : LAMP_NO_CROSSING,
+                rate.z != 0.0 ? stepCells / abs(rate.z) : LAMP_NO_CROSSING);
         // Part 0 is where this cascade alone holds the ray and part 1 its band, where the next one blends in:
         for (int part = 0; part < 2; part++) {
             float partStart = part == 0 ? regionStart : max(regionStart, bandStart);
@@ -436,35 +439,35 @@ void lampFroxelMarch(float marchStart, float marchEnd, int firstSlice, int lastS
             if (!(spanStart < spanEnd)) {
                 continue;
             }
-            // The walk steps across world-aligned 3D cells of LAMP_STEP_CELLS on all axes:
+            // The walk steps across world-aligned 3D cells of stepCells on all axes:
             vec3 prevCross = vec3(partStart);
             vec3 nextCross = vec3(LAMP_NO_CROSSING);
             if (rate.x > 0.0) {
-                float spanPlane = floor((slotEye.x + spanStart * rate.x) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                float spanPlane = floor((slotEye.x + spanStart * rate.x) / stepCells) * stepCells;
                 prevCross.x = (spanPlane - slotEye.x) / rate.x;
-                nextCross.x = (spanPlane + LAMP_STEP_CELLS - slotEye.x) / rate.x;
+                nextCross.x = (spanPlane + stepCells - slotEye.x) / rate.x;
             } else if (rate.x < 0.0) {
-                float spanPlane = ceil((slotEye.x + spanStart * rate.x) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                float spanPlane = ceil((slotEye.x + spanStart * rate.x) / stepCells) * stepCells;
                 prevCross.x = (spanPlane - slotEye.x) / rate.x;
-                nextCross.x = (spanPlane - LAMP_STEP_CELLS - slotEye.x) / rate.x;
+                nextCross.x = (spanPlane - stepCells - slotEye.x) / rate.x;
             }
             if (rate.y > 0.0) {
-                float spanPlane = floor((slotEye.y + spanStart * rate.y) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                float spanPlane = floor((slotEye.y + spanStart * rate.y) / stepCells) * stepCells;
                 prevCross.y = (spanPlane - slotEye.y) / rate.y;
-                nextCross.y = (spanPlane + LAMP_STEP_CELLS - slotEye.y) / rate.y;
+                nextCross.y = (spanPlane + stepCells - slotEye.y) / rate.y;
             } else if (rate.y < 0.0) {
-                float spanPlane = ceil((slotEye.y + spanStart * rate.y) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                float spanPlane = ceil((slotEye.y + spanStart * rate.y) / stepCells) * stepCells;
                 prevCross.y = (spanPlane - slotEye.y) / rate.y;
-                nextCross.y = (spanPlane - LAMP_STEP_CELLS - slotEye.y) / rate.y;
+                nextCross.y = (spanPlane - stepCells - slotEye.y) / rate.y;
             }
             if (rate.z > 0.0) {
-                float spanPlane = floor((slotEye.z + spanStart * rate.z) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                float spanPlane = floor((slotEye.z + spanStart * rate.z) / stepCells) * stepCells;
                 prevCross.z = (spanPlane - slotEye.z) / rate.z;
-                nextCross.z = (spanPlane + LAMP_STEP_CELLS - slotEye.z) / rate.z;
+                nextCross.z = (spanPlane + stepCells - slotEye.z) / rate.z;
             } else if (rate.z < 0.0) {
-                float spanPlane = ceil((slotEye.z + spanStart * rate.z) / LAMP_STEP_CELLS) * LAMP_STEP_CELLS;
+                float spanPlane = ceil((slotEye.z + spanStart * rate.z) / stepCells) * stepCells;
                 prevCross.z = (spanPlane - slotEye.z) / rate.z;
-                nextCross.z = (spanPlane - LAMP_STEP_CELLS - slotEye.z) / rate.z;
+                nextCross.z = (spanPlane - stepCells - slotEye.z) / rate.z;
             }
             float start = min(spanStart, max(partStart, max(prevCross.x, max(prevCross.y, prevCross.z))));
             if (rate.x != 0.0 && !(nextCross.x > start)) {

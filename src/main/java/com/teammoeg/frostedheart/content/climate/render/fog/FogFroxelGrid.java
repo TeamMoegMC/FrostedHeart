@@ -45,7 +45,7 @@ public final class FogFroxelGrid {
     /**
      * The divisor in pixels per side of a column before the settings say otherwise.
      */
-    public static final int DEFAULT_DIVISOR = 8;
+    public static final int DEFAULT_DIVISOR = 10;
     /**
      * The smallest number of depth slices of a ray.
      */
@@ -73,7 +73,7 @@ public final class FogFroxelGrid {
     /**
      * The range in blocks out to which the slices are walked before the settings say otherwise.
      */
-    public static final double DEFAULT_RANGE = 192.0;
+    public static final double DEFAULT_RANGE = 160.0;
     /**
      * The slice boundaries that one layer of the array texture holds, which is also the number of channels of a texel.
      */

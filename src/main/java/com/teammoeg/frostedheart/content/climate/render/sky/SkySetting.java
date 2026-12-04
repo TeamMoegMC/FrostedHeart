@@ -194,12 +194,20 @@ public enum SkySetting {
     SNOW_FLAKE_BRIGHTNESS("snowFlakeBrightness", "Brightness of snowflakes as a factor on the fog's color. Above 1 "
             + "they show against the fog.", Rebuilds.NOTHING, 1.0, 0.0, 4.0),
     SNOW_NEAR_RADIUS("snowNearRadius", "Distance in blocks from the eye out to which snowflakes are drawn. Larger "
-            + "draws more flakes at the same share.", Rebuilds.NOTHING, 20.0, 8.0, 32.0),
+            + "draws more flakes at the same share.", Rebuilds.NOTHING, 18.0, 8.0, 32.0),
+    SNOW_MAX_FLAKES("snowMaxFlakes", "Active cap on near falling and blowing snowflake slots inside the fixed 131072 "
+            + "buffers, snapped to multiples of 512. Smaller costs less GPU time.", Rebuilds.NOTHING, 98304.0, 16384.0,
+            131072.0),
     SNOW_ADAPTIVE_BOX("snowAdaptiveBox", "Shrinks the snowflake box around the eye in discrete steps when fine cold "
             + "snow or blizzards would exceed the flake limit, keeping near snow dense. Off keeps twice "
             + "snowNearRadius.", true, null),
     SNOW_FAR_FIELD("snowFarField", "Draws nested world-anchored snowfall shells beyond the near flake box so snow "
             + "continues seamlessly across open terrain and outside distant openings.", true, null),
+    SNOW_FAR_SHELLS("snowFarShells", "Number of nested far-field snowfall shells drawn beyond the near flake box, "
+            + "from 1 to 3. Fewer costs less GPU time and ends far snow closer to the eye.", Rebuilds.NOTHING, 3.0, 1.0,
+            3.0),
+    SNOW_FAR_BUDGET_SCALE("snowFarBudgetScale", "Multiplier on each far-field shell's flake budget before density "
+            + "compensation. Smaller costs less GPU time.", Rebuilds.NOTHING, 0.65, 0.25, 1.5),
     SNOW_COLLISION("snowCollision", "Stops snowflakes at the blocks they hit. A stopped flake shows again only after "
             + "it leaves the space around the eye. Off lets flakes fall through blocks.", true, null),
     SNOW_SPLAT_SECONDS("snowSplatSeconds", "Seconds that a snowflake stopped by a block shows as a splat on it, "
@@ -255,15 +263,15 @@ public enum SkySetting {
             + "under cover.", Rebuilds.NOTHING, 4.0, 0.25, 4.3),
     FOG_FIELD_RADIUS("fogFieldRadius", "Distance in blocks around the eye within which the fog follows every block of "
             + "shelter. Beyond it, the fog follows the height of the highest block of each column. More costs GPU "
-            + "time.", Rebuilds.NOTHING, 32.0, 12.0, 40.0),
+            + "time.", Rebuilds.NOTHING, 28.0, 12.0, 40.0),
     FOG_FROXEL_DIVISOR("fogFroxelDivisor", "Pixels per side of the columns that the weather fog is walked in. Larger "
             + "costs less GPU time and blurs the fog of thin shelters; smaller costs more. The fog of open air stays "
-            + "exact at every value.", Rebuilds.NOTHING, 8.0, 4.0, 16.0),
+            + "exact at every value.", Rebuilds.NOTHING, 10.0, 4.0, 16.0),
     FOG_FROXEL_SLICES("fogFroxelSlices", "Depth slices of the fog's grid from the eye out to fogFroxelRange, rounded "
             + "to a multiple of 8. More keeps the fog's depth profile sharper through structures and costs a little "
             + "GPU time.", Rebuilds.NOTHING, 32.0, 32.0, 64.0),
     FOG_FROXEL_RANGE("fogFroxelRange", "Distance in blocks out to which the fog's grid is walked. Beyond it the fog "
-            + "counts as open air, and cover that far away is ignored.", Rebuilds.NOTHING, 192.0, 64.0, 512.0),
+            + "counts as open air, and cover that far away is ignored.", Rebuilds.NOTHING, 160.0, 64.0, 512.0),
     FOG_SNOW_STRUCTURE_SHARE("fogSnowStructureShare", "Share of the fog of snowfall that gathers into moving "
             + "structures, with the rest spread thin as clear air between them. 0 draws fog of an even density, and "
             + "the mean visibility is the same at every share.", Rebuilds.NOTHING, 0.3, 0.0, 1.0),
@@ -278,7 +286,7 @@ public enum SkySetting {
     FOG_STRUCTURE_EROSION("fogStructureErosion", "How much a fine pattern eats the edges of the fog structures into "
             + "wisps, near the eye only. 0 leaves smooth edges.", Rebuilds.NOTHING, 0.5, 0.0, 0.9),
     FOG_STRUCTURE_RANGE("fogStructureRange", "Distance in blocks out to which the fog shows structures. Beyond it the "
-            + "fog has its mean density. More costs GPU time.", Rebuilds.NOTHING, 96.0, 32.0, 160.0),
+            + "fog has its mean density. More costs GPU time.", Rebuilds.NOTHING, 80.0, 32.0, 160.0),
     FOG_WIND_SCALE("fogWindScale", "Wind speed in blocks per second at the wind level 100, which sets how fast the "
             + "structures of the fog drift along with it.", Rebuilds.NOTHING, 12.0, 0.0, 40.0),
     FOG_CAVITY_SHARE("fogCavityShare", "Lowest fog density share deep inside a narrow open-sky ravine or walled "
@@ -290,6 +298,9 @@ public enum SkySetting {
     FOG_LAMP_DIVISOR("fogLampDivisor", "Pixels per side of the pixels that the lamp glow of the weather fog is "
             + "marched in. Larger costs less GPU time and softens the glow's edges at walls and trees.",
             Rebuilds.NOTHING, 4.0, 1.0, 8.0),
+    FOG_LAMP_STEP_CELLS("fogLampStepCells", "Cascade cell stride of the lamp fog 3D DDA march, snapped to 1, 2, or 4. "
+            + "Larger costs less GPU time and softens close lamp glow transitions.",
+            Rebuilds.NOTHING, 4.0, 1.0, 4.0),
     WEATHER_BLOWING_ENABLED("weatherBlowingEnabled", "Draws the low drifting and blowing snow fog layer above open "
             + "snow in strong wind. Off leaves only falling snow fog.", true, null),
     WEATHER_BLOWING_VISIBILITY("weatherBlowingVisibility", "Visibility in blocks right at the snow surface at full "

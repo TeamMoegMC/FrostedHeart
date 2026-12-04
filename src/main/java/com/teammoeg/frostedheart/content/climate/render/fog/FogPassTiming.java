@@ -174,6 +174,36 @@ final class FogPassTiming {
         return gpuCount;
     }
 
+    boolean hasCpuSamples() {
+        return cpuCount > 0;
+    }
+
+    boolean hasGpuSamples(boolean gpuSupported) {
+        return gpuSupported && gpuCount > 0;
+    }
+
+    double meanGpuMillis(int pass, boolean gpuSupported) {
+        if (!gpuSupported || gpuCount <= 0 || pass < 0 || pass > PASS_COUNT) {
+            return 0.0;
+        }
+        return gpuSums[pass] / 1.0e6 / gpuCount;
+    }
+
+    double meanCpuMillis(int pass) {
+        if (cpuCount <= 0 || pass < 0 || pass > PASS_COUNT) {
+            return 0.0;
+        }
+        return cpuSums[pass] / 1.0e6 / cpuCount;
+    }
+
+    double meanTotalGpuMillis(boolean gpuSupported) {
+        return meanGpuMillis(PASS_COUNT, gpuSupported);
+    }
+
+    double meanTotalCpuMillis() {
+        return meanCpuMillis(PASS_COUNT);
+    }
+
     long cpuSumNanos(int pass) {
         return cpuSums[pass];
     }

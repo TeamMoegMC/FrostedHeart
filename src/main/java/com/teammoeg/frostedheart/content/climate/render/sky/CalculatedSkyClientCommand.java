@@ -32,14 +32,17 @@ import com.teammoeg.frostedheart.content.climate.render.cloud.CloudWeatherLaw;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientLampLight;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClimateWeather;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientSnowField;
+import com.teammoeg.frostedheart.content.climate.render.fog.FogQuality;
 import com.teammoeg.frostedheart.content.climate.render.fog.LampFogPass;
 import com.teammoeg.frostedheart.content.climate.render.fog.LampLightDebugView;
 import com.teammoeg.frostedheart.content.climate.render.fog.LampLightField;
 import com.teammoeg.frostedheart.content.climate.render.fog.LampLightTextures;
 import com.teammoeg.frostedheart.content.climate.render.fog.SnowFieldTextures;
+import com.teammoeg.frostedheart.content.climate.render.fog.SnowQuality;
 import com.teammoeg.frostedheart.content.climate.render.fog.SnowfallRenderer;
 import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
 import com.teammoeg.frostedheart.content.climate.render.fog.WeatherLaw;
+import com.teammoeg.frostedheart.content.climate.render.fog.WeatherTimingSummary;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
@@ -86,6 +89,8 @@ public final class CalculatedSkyClientCommand {
                 .then(literal("on").executes(context -> setEnabled(context, true)))
                 .then(literal("off").executes(context -> setEnabled(context, false)))
                 .then(literal("reset").executes(CalculatedSkyClientCommand::reset))
+                .then(literal("timings").executes(CalculatedSkyClientCommand::timings)
+                        .then(literal("reset").executes(CalculatedSkyClientCommand::resetTimings)))
                 .then(literal("pillars").executes(CalculatedSkyClientCommand::pillars)
                         .then(literal("fill").executes(CalculatedSkyClientCommand::toggleFillView))
                         .then(literal("debug").then(Commands.argument("mode",
@@ -135,6 +140,15 @@ public final class CalculatedSkyClientCommand {
                                         context -> setCloudQuality(context, CloudQuality.Preset.ULTRA))))
                         .then(literal("flush").executes(CalculatedSkyClientCommand::flushClouds)))
                 .then(literal("snow").executes(CalculatedSkyClientCommand::snow)
+                        .then(literal("quality")
+                                .then(literal("low").executes(
+                                        context -> setSnowQuality(context, SnowQuality.Preset.LOW)))
+                                .then(literal("medium").executes(
+                                        context -> setSnowQuality(context, SnowQuality.Preset.MEDIUM)))
+                                .then(literal("high").executes(
+                                        context -> setSnowQuality(context, SnowQuality.Preset.HIGH)))
+                                .then(literal("ultra").executes(
+                                        context -> setSnowQuality(context, SnowQuality.Preset.ULTRA))))
                         .then(literal("compute").executes(CalculatedSkyClientCommand::snowCompute)
                                 .then(literal("auto").executes(
                                         context -> setSnowCompute(context, SnowfallRenderer.FarComputeMode.AUTO)))
@@ -165,6 +179,15 @@ public final class CalculatedSkyClientCommand {
                         .then(literal("selftest").executes(CalculatedSkyClientCommand::fogSelfTest))
                         .then(literal("passes").executes(CalculatedSkyClientCommand::fogPasses)
                                 .then(literal("reset").executes(CalculatedSkyClientCommand::resetFogPasses)))
+                        .then(literal("quality")
+                                .then(literal("low").executes(
+                                        context -> setFogQuality(context, FogQuality.Preset.LOW)))
+                                .then(literal("medium").executes(
+                                        context -> setFogQuality(context, FogQuality.Preset.MEDIUM)))
+                                .then(literal("high").executes(
+                                        context -> setFogQuality(context, FogQuality.Preset.HIGH)))
+                                .then(literal("ultra").executes(
+                                        context -> setFogQuality(context, FogQuality.Preset.ULTRA))))
                         .then(literal("debug").then(fogDebugMode("off")).then(fogDebugMode("field"))
                                 .then(fogDebugMode("froxel")).then(fogDebugMode("noregion"))
                                 .then(fogDebugMode("nofar")).then(fogDebugMode("analytic"))
@@ -244,6 +267,43 @@ public final class CalculatedSkyClientCommand {
         // Saving one value writes the whole client config file:
         SkySetting.EXPOSURE.save();
         return status(context);
+    }
+
+    private static int timings(CommandContext<CommandSourceStack> context) {
+        var level = Minecraft.getInstance().level;
+        String[] lines = WeatherTimingSummary.format(
+                WeatherFogRenderer.describeQualityPreset(),
+                SnowfallRenderer.describeQualityPreset(),
+                CloudRenderer.describeQualityPreset(),
+                WeatherFogRenderer.timingStateTag(level),
+                WeatherFogRenderer.timingTotalGpuMillis(),
+                WeatherFogRenderer.timingTotalCpuMillis(),
+                WeatherFogRenderer.timingInjectGpuMillis(),
+                WeatherFogRenderer.timingIntegrateGpuMillis(),
+                WeatherFogRenderer.timingLampGpuMillis(),
+                SnowfallRenderer.timingStateTag(level),
+                SnowfallRenderer.timingUpdateGpuMillis(),
+                SnowfallRenderer.timingBehindGpuMillis(),
+                SnowfallRenderer.timingDrawGpuMillis(),
+                SnowfallRenderer.timingTotalCpuMillis(),
+                CloudRenderer.timingStateTag(level),
+                CloudRenderer.timingGpuMillis(level),
+                CloudRenderer.timingCpuMillis(level),
+                CalculatedSkyRenderer.timingStateTag(level),
+                CalculatedSkyRenderer.timingGpuMillis(level));
+        for (String line : lines) {
+            send(context, line);
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int resetTimings(CommandContext<CommandSourceStack> context) {
+        WeatherFogRenderer.resetPassTimes();
+        SnowfallRenderer.resetTimers();
+        CloudRenderer.resetTimer();
+        CalculatedSkyRenderer.resetDrawTimer();
+        send(context, "Weather and sky timers reset");
+        return Command.SINGLE_SUCCESS;
     }
 
     private static int status(CommandContext<CommandSourceStack> context) {
@@ -372,6 +432,14 @@ public final class CalculatedSkyClientCommand {
         return Command.SINGLE_SUCCESS;
     }
 
+    private static int setSnowQuality(CommandContext<CommandSourceStack> context, SnowQuality.Preset preset) {
+        SnowfallRenderer.applyQualityPreset(preset);
+        send(context, String.format(Locale.ROOT,
+                "Snow quality set to %s (maxFlakes %d, nearRadius %.0f, farShells %d, farBudgetScale %.2f)",
+                preset.key(), preset.maxFlakes(), preset.nearRadius(), preset.farShells(), preset.farBudgetScale()));
+        return Command.SINGLE_SUCCESS;
+    }
+
     private static int snowCompute(CommandContext<CommandSourceStack> context) {
         send(context, SnowfallRenderer.describeFarComputeMode());
         return Command.SINGLE_SUCCESS;
@@ -464,6 +532,16 @@ public final class CalculatedSkyClientCommand {
         WeatherFogRenderer.resetPassTimes();
         send(context, "Fog pass times reset: the following lines measure only the passes of the frames drawn from "
                 + "now on");
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int setFogQuality(CommandContext<CommandSourceStack> context, FogQuality.Preset preset) {
+        WeatherFogRenderer.applyQualityPreset(preset);
+        send(context, String.format(Locale.ROOT,
+                "Fog quality set to %s (froxel div %d, range %.0f, field R %.0f, struct range %.0f, erosion %.1f, "
+                        + "lamp div %d, step %d)",
+                preset.key(), preset.froxelDivisor(), preset.froxelRange(), preset.fieldRadius(),
+                preset.structureRange(), preset.structureErosion(), preset.lampDivisor(), preset.lampStepCells()));
         return Command.SINGLE_SUCCESS;
     }
 

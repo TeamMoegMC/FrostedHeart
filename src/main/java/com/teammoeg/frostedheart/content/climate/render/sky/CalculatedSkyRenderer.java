@@ -557,6 +557,30 @@ public final class CalculatedSkyRenderer {
         return timer.describe();
     }
 
+    /**
+     * Resets the calculated sky draw timer.
+     */
+    public static void resetDrawTimer() {
+        timer.reset();
+    }
+
+    /**
+     * Compact state tag for /calculatedSky timings: empty when the calculated sky drew on the last frame, or "off".
+     */
+    public static String timingStateTag(@Nullable ClientLevel level) {
+        if (level == null || !isAllowed(level) || !isDrawnThisFrame()) {
+            return "off";
+        }
+        return "";
+    }
+
+    /**
+     * Mean GPU time of the calculated sky draw in milliseconds, or 0 when the sky did not draw on the last frame.
+     */
+    public static double timingGpuMillis(@Nullable ClientLevel level) {
+        return timingStateTag(level).isEmpty() ? timer.meanGpuMillis() : 0.0;
+    }
+
     private static final class OculusShaderPack {
         private static boolean isInUse() {
             return IrisApi.getInstance().isShaderPackInUse();

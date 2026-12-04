@@ -39,6 +39,8 @@ import com.teammoeg.frostedheart.content.climate.render.cloud.CloudRenderer;
 import com.teammoeg.frostedheart.content.climate.render.cloud.CloudWeatherLaw;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientLampLight;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClimateWeather;
+import com.teammoeg.frostedheart.content.climate.render.fog.FogQuality;
+import com.teammoeg.frostedheart.content.climate.render.fog.SnowQuality;
 import com.teammoeg.frostedheart.content.climate.render.fog.WeatherLaw;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.minecraft.ChatFormatting;
@@ -120,7 +122,8 @@ public final class CalculatedSkyScreenshots {
             "variants");
     private static final Set<String> POSE_KEYS = Set.of("name", "yaw", "pitch", "position", "offset", "times",
             "sunElevations", "sunBranch", "weather");
-    private static final Set<String> VARIANT_KEYS = Stream.concat(Stream.of("name", "sky", "defaults", "cloudQuality"),
+    private static final Set<String> VARIANT_KEYS = Stream.concat(
+            Stream.of("name", "sky", "defaults", "cloudQuality", "fogQuality", "snowQuality"),
             Arrays.stream(SkySetting.values()).map(SkySetting::key)).collect(Collectors.toUnmodifiableSet());
     private static final String MANIFEST_HEADER = manifestHeader();
 
@@ -921,6 +924,37 @@ public final class CalculatedSkyScreenshots {
                             .with(SkySetting.CLOUD_LIGHT_STEPS, preset.lightSteps());
                 } else {
                     warnings.add("\"cloudQuality\" should be low, medium, high, or ultra: " + qualityElement);
+                }
+            }
+            JsonElement fogQualityElement = entry.get("fogQuality");
+            if (fogQualityElement != null) {
+                FogQuality.Preset preset = fogQualityElement.isJsonPrimitive()
+                        && fogQualityElement.getAsJsonPrimitive().isString()
+                        ? FogQuality.Preset.byKey(fogQualityElement.getAsString()) : null;
+                if (preset != null) {
+                    base = base.with(SkySetting.FOG_FROXEL_DIVISOR, preset.froxelDivisor())
+                            .with(SkySetting.FOG_FROXEL_RANGE, preset.froxelRange())
+                            .with(SkySetting.FOG_FIELD_RADIUS, preset.fieldRadius())
+                            .with(SkySetting.FOG_STRUCTURE_RANGE, preset.structureRange())
+                            .with(SkySetting.FOG_STRUCTURE_EROSION, preset.structureErosion())
+                            .with(SkySetting.FOG_LAMP_DIVISOR, preset.lampDivisor())
+                            .with(SkySetting.FOG_LAMP_STEP_CELLS, preset.lampStepCells());
+                } else {
+                    warnings.add("\"fogQuality\" should be low, medium, high, or ultra: " + fogQualityElement);
+                }
+            }
+            JsonElement snowQualityElement = entry.get("snowQuality");
+            if (snowQualityElement != null) {
+                SnowQuality.Preset preset = snowQualityElement.isJsonPrimitive()
+                        && snowQualityElement.getAsJsonPrimitive().isString()
+                        ? SnowQuality.Preset.byKey(snowQualityElement.getAsString()) : null;
+                if (preset != null) {
+                    base = base.with(SkySetting.SNOW_MAX_FLAKES, preset.maxFlakes())
+                            .with(SkySetting.SNOW_NEAR_RADIUS, preset.nearRadius())
+                            .with(SkySetting.SNOW_FAR_SHELLS, preset.farShells())
+                            .with(SkySetting.SNOW_FAR_BUDGET_SCALE, preset.farBudgetScale());
+                } else {
+                    warnings.add("\"snowQuality\" should be low, medium, high, or ultra: " + snowQualityElement);
                 }
             }
             SkySettings settings = base;

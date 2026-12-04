@@ -26,8 +26,6 @@ import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL33C;
 import org.lwjgl.opengl.GLCapabilities;
 
-import java.util.Arrays;
-
 /**
  * Measures the CPU and GPU time of each pass of the fog's draw, as means, medians and maxima over the frames kept. The
  * GPU times come from timestamp queries, read some frames later so that the CPU never waits for them. Without timer
@@ -63,6 +61,7 @@ public final class FogPassTimer {
     private final FogPassTiming timing = new FogPassTiming();
     private final int[][] segmentQueries = new int[QUERY_SETS][QUERIES_PER_SET];
     private final boolean[] pending = new boolean[QUERY_SETS];
+    private final boolean[] discarded = new boolean[QUERY_SETS];
     private final int[] pendingMask = new int[QUERY_SETS];
     private final int[] pendingLastQuery = new int[QUERY_SETS];
     private final long[] collectedGpuNanos = new long[PASS_COUNT];
@@ -138,6 +137,7 @@ public final class FogPassTimer {
         if (measuringGpu && frameLastQuery != 0) {
             pendingMask[nextQuerySet] = completedMask;
             pendingLastQuery[nextQuerySet] = frameLastQuery;
+            discarded[nextQuerySet] = false;
             pending[nextQuerySet] = true;
             nextQuerySet = (nextQuerySet + 1) % QUERY_SETS;
         }
@@ -165,7 +165,12 @@ public final class FogPassTimer {
             if (GL15C.glGetQueryObjecti(pendingLastQuery[querySet], GL15C.GL_QUERY_RESULT_AVAILABLE) == 0) {
                 continue;
             }
+            boolean discard = discarded[querySet];
             pending[querySet] = false;
+            discarded[querySet] = false;
+            if (discard) {
+                continue;
+            }
             int mask = pendingMask[querySet];
             for (int pass = 0; pass < PASS_COUNT; pass++) {
                 long nanos = 0L;
@@ -183,14 +188,56 @@ public final class FogPassTimer {
     }
 
     /**
-     * Clears the samples kept so far and drops the frames still in flight, so that a new measurement starts clean, for
-     * example after a setting changed the passes. The queries are kept and are written again by the following frames.
+     * Clears the samples kept so far and marks in-flight query sets to be drained and discarded when they arrive, so a
+     * new measurement starts clean after a setting change without reusing active query objects prematurely.
      */
     public void reset() {
         timing.reset();
-        Arrays.fill(pending, false);
-        Arrays.fill(pendingMask, 0);
-        Arrays.fill(pendingLastQuery, 0);
+        for (int querySet = 0; querySet < QUERY_SETS; querySet++) {
+            if (pending[querySet]) {
+                discarded[querySet] = true;
+            }
+        }
+        measuringGpu = false;
+    }
+
+    /**
+     * Whether at least one CPU frame has been recorded since creation or the last reset. Allocates nothing.
+     */
+    public boolean hasCpuSamples() {
+        return timing.hasCpuSamples();
+    }
+
+    /**
+     * Whether GPU timer queries are supported and at least one GPU frame has been collected since creation or the last
+     * reset. Allocates nothing.
+     */
+    public boolean hasGpuSamples() {
+        return timing.hasGpuSamples(supported);
+    }
+
+    /**
+     * Rolling mean GPU duration of one fog pass (0..PASS_COUNT - 1) or the total (PASS_COUNT) in milliseconds, or 0
+     * when unavailable. Allocates nothing.
+     */
+    public double meanGpuMillis(int pass) {
+        return timing.meanGpuMillis(pass, supported);
+    }
+
+    /**
+     * Rolling mean total GPU duration of the measured fog passes in milliseconds, or 0 when unavailable. Allocates
+     * nothing.
+     */
+    public double meanTotalGpuMillis() {
+        return timing.meanTotalGpuMillis(supported);
+    }
+
+    /**
+     * Rolling mean total CPU duration of the measured fog passes in milliseconds, or 0 when unavailable. Allocates
+     * nothing.
+     */
+    public double meanTotalCpuMillis() {
+        return timing.meanTotalCpuMillis();
     }
 
     /**

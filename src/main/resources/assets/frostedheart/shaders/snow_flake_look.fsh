@@ -29,6 +29,7 @@ uniform int hasDepthTiles;
 uniform int hasTranslucentDepth;
 // Flake look parameters: baseFlakeSize is snowFlakeSize before per-category scaling, splatFlakeSize is the mix-scaled
 // size for splats, and blowingGrainStart/blowingDrawnCount/blowingGrainSize configure near-ground blowing grains:
+uniform int activeCapacity;
 uniform float drawnCount;
 uniform int blowingGrainStart;
 uniform float blowingDrawnCount;
@@ -194,13 +195,18 @@ bool isOutsideFrustum(float clipX, float clipY, float clipW, float radiusBlocks,
             || clipY > clipW + radiusBlocks * frustumPlaneScales.w + padY;
 }
 
+uint snowActiveCapacity() {
+    return activeCapacity > 0 ? min(uint(activeCapacity), uint(SNOW_CAPACITY)) : uint(SNOW_CAPACITY);
+}
+
 void prepareFlakeDraw(uint flake, vec4 state, vec4 velCat) {
     flakeDrawColor = vec4(0.0);
     flakeDrawPos = vec4(0.0);
     flakeDrawStreak = vec4(0.0);
+    uint effectiveCapacity = snowActiveCapacity();
     bool isBlowingGrain = int(flake) >= blowingGrainStart;
     float countWeight = isBlowingGrain
-            ? clamp((blowingDrawnCount - float((uint(SNOW_CAPACITY) - 1u) - flake)) / SNOW_COUNT_FADE, 0.0, 1.0)
+            ? clamp((blowingDrawnCount - float((effectiveCapacity - 1u) - flake)) / SNOW_COUNT_FADE, 0.0, 1.0)
             : clamp((drawnCount - float(flake)) / SNOW_COUNT_FADE, 0.0, 1.0);
     vec3 offset = snowNearestOffset(state.xyz - cameraInBox, boxSide);
     float boxWeight = snowBoxWeight(offset);
@@ -383,9 +389,10 @@ void prepareFlakeDraw(uint flake, vec4 state, vec4 velCat) {
 
 void prepareSplatDraw(uint flake, vec4 splat) {
     splatDrawColor = vec4(0.0);
+    uint effectiveCapacity = snowActiveCapacity();
     bool isBlowingGrain = int(flake) >= blowingGrainStart;
     float countWeight = isBlowingGrain
-            ? clamp((blowingDrawnCount - float((uint(SNOW_CAPACITY) - 1u) - flake)) / SNOW_COUNT_FADE, 0.0, 1.0)
+            ? clamp((blowingDrawnCount - float((effectiveCapacity - 1u) - flake)) / SNOW_COUNT_FADE, 0.0, 1.0)
             : clamp((drawnCount - float(flake)) / SNOW_COUNT_FADE, 0.0, 1.0);
     if (!(splatSeconds > 0.0) || !(splat.w >= 0.0) || !(countWeight > 0.0)) {
         return;

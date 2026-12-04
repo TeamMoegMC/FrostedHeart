@@ -64,6 +64,7 @@ uniform int frameCounter;
 uniform float crystalWeights[SNOW_CATEGORY_COUNT];
 uniform float typeFallShares[SNOW_CATEGORY_COUNT];
 uniform float typeResponseSeconds[SNOW_CATEGORY_COUNT];
+uniform int activeCapacity;
 uniform int blowingGrainStart;
 uniform float blowingHeightScale;
 uniform int hasNoLeavesHeights;
@@ -901,7 +902,8 @@ vec3 snowBlowingGrainEntryOffset(uint flake, uint counter, bool fillPlacement, f
 
 void main() {
     uint flake = gl_GlobalInvocationID.x;
-    if (flake >= uint(SNOW_CAPACITY)) {
+    uint effectiveCapacity = activeCapacity > 0 ? min(uint(activeCapacity), uint(SNOW_CAPACITY)) : uint(SNOW_CAPACITY);
+    if (flake >= effectiveCapacity) {
         return;
     }
     float radiusShare = snowFlakeFlutterRadiusShare(flake);

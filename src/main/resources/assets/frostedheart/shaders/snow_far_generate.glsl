@@ -112,6 +112,7 @@ uniform float shellClusterEnergies[FAR_SHELL_COUNT];
 uniform float halfSide;
 uniform float edgeFade;
 uniform float maxRange;
+uniform int activeShellCount;
 uniform float flutterRadius;
 uniform float flutterTime;
 uniform vec2 windVelocity;
@@ -201,7 +202,8 @@ uint farFlakeHash(ivec3 cellId, int localIndex, int shell, int stream) {
 }
 
 float farShellWeight(int shell, float boxDistance) {
-    if (!(maxRange > halfSide)) {
+    int shells = activeShellCount > 0 ? min(activeShellCount, FAR_SHELL_COUNT) : FAR_SHELL_COUNT;
+    if (shell < 0 || shell >= shells || !(maxRange > halfSide)) {
         return 0.0;
     }
     float u0 = smoothstep(halfSide - edgeFade, halfSide, boxDistance);
@@ -212,10 +214,10 @@ float farShellWeight(int shell, float boxDistance) {
     float fadeStart = max(halfSide, maxRange * (1.0 - FAR_INTER_SHELL_FADE_SHARE));
     float outer = 1.0 - smoothstep(fadeStart, maxRange, boxDistance);
     if (shell == 0) {
-        return u0 * (1.0 - u1) * outer;
+        return shells == 1 ? u0 * outer : u0 * (1.0 - u1) * outer;
     }
     if (shell == 1) {
-        return u1 * (1.0 - u2) * outer;
+        return shells == 2 ? u1 * outer : u1 * (1.0 - u2) * outer;
     }
     return u2 * outer;
 }
@@ -297,8 +299,9 @@ void main() {
         return;
     }
     int slot = localY * FAR_BATCH_TILE_WIDTH + localX;
+    int shells = activeShellCount > 0 ? min(activeShellCount, FAR_SHELL_COUNT) : FAR_SHELL_COUNT;
     int shell = int((gCellBatch >> 24u) & 0x3u);
-    if (shell < 0 || shell >= FAR_SHELL_COUNT) {
+    if (shell < 0 || shell >= shells) {
         cullFarFlake();
         return;
     }

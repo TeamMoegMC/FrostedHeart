@@ -34,6 +34,7 @@ import com.teammoeg.frostedheart.content.climate.render.sky.SkyDrawTimer;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkyFrame;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkyGlPass;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
+import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.mixin.client.LightTextureAccessor_WeatherFog;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -285,6 +286,7 @@ public final class SnowfallRenderer {
      * The side of the box the state was filled for, since positions of another side mean other places.
      */
     private static double filledBoxSide;
+    private static int filledCapacity;
     /**
      * The active adaptive box tier index and the unshrunk box side it belongs to, reset when the level or setting
      * changes.
@@ -292,6 +294,23 @@ public final class SnowfallRenderer {
     private static int activeBoxTier;
     private static double lastBaseBoxSide;
     private static double lastBoxSide;
+    private static int lastEffectiveCapacity = SnowQuality.Preset.HIGH.maxFlakes();
+    private static long lastRenderFrame = -1L;
+    private static long lastUpdateFrame = -1L;
+    private static long lastBehindFrame = -1L;
+    private static long lastDrawFrame = -1L;
+    private static boolean timerSettingsKnown;
+    private static int timerMaxFlakes;
+    private static double timerNearRadius;
+    private static boolean timerFarField;
+    private static int timerFarShells;
+    private static double timerFarBudgetScale;
+    private static boolean timerCollision;
+    private static double timerSplatSeconds;
+    private static boolean timerLee;
+    private static boolean timerBlowingGrains;
+    private static boolean timerNearCompute;
+    private static boolean timerFarCompute;
     /**
      * The client level the state and splats belong to, so a level or dimension change refills state and clears splats.
      */
@@ -440,6 +459,7 @@ public final class SnowfallRenderer {
     public static String setFarComputeMode(FarComputeMode mode) {
         if (mode != farComputeMode || (mode != FarComputeMode.OFF && nearComputeFailed)) {
             stateFilled = false;
+            resetTimers();
         }
         farComputeMode = mode;
         if (mode != FarComputeMode.OFF) {
@@ -494,8 +514,11 @@ public final class SnowfallRenderer {
         if (failed || !SkySetting.SNOW_ENABLED.isOn() || level == null) {
             return 0.0;
         }
-        double baseBoxSide = 2.0 * SkySetting.SNOW_NEAR_RADIUS.get();
-        boolean levelOrRadiusChanged = level != filledLevel || baseBoxSide != lastBaseBoxSide;
+        double baseBoxSide = 2.0 * SnowQuality.clampNearRadius(SkySetting.SNOW_NEAR_RADIUS.get());
+        int effectiveCapacity = SnowQuality.clampMaxFlakes(SkySetting.SNOW_MAX_FLAKES.get());
+        int maxFarShells = SnowQuality.clampFarShells(SkySetting.SNOW_FAR_SHELLS.get());
+        boolean levelOrRadiusChanged = level != filledLevel || baseBoxSide != lastBaseBoxSide
+                || effectiveCapacity != lastEffectiveCapacity;
         WeatherLaw law = ClimateWeather.law();
         double baseFlakeSize = SkySetting.SNOW_FLAKE_SIZE.get();
         double flakeSize = baseFlakeSize * law.flakeSizeShare();
@@ -505,7 +528,8 @@ public final class SnowfallRenderer {
         return SnowFlakes.froxelSnowReach(activeBoxTier, levelOrRadiusChanged, SkySetting.SNOW_ADAPTIVE_BOX.isOn(),
                 baseBoxSide, extinction, flakeShare, baseFlakeSize, flakeSize, SkySetting.WEATHER_BLOWING_GRAINS.isOn(),
                 blowingExtinction, blowingHeightScale, hasFarHeights, SkySetting.SNOW_FAR_FIELD.isOn(), froxelRange,
-                eyeSheltered, SkySetting.SNOW_FLUTTER.get(), SkySetting.SNOW_CAVITY_SWIRL.get(), froxelReachSizing);
+                eyeSheltered, SkySetting.SNOW_FLUTTER.get(), SkySetting.SNOW_CAVITY_SWIRL.get(), effectiveCapacity,
+                maxFarShells, froxelReachSizing);
     }
 
     static void warmupMotionProgram() {
@@ -643,6 +667,7 @@ public final class SnowfallRenderer {
         if (level != filledLevel) {
             filledLevel = null;
             stateFilled = false;
+            filledCapacity = 0;
             activeBoxTier = 0;
             turbulenceDrift.reset();
             farDrift.reset();
@@ -676,6 +701,7 @@ public final class SnowfallRenderer {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_WEATHER) {
             return;
         }
+        lastRenderFrame = SkyFrame.frameNumber();
         lastInstances = 0;
         lastBlowingInstances = 0;
         lastBlowingAskedCount = 0.0;
@@ -683,6 +709,7 @@ public final class SnowfallRenderer {
         if (level != filledLevel) {
             filledLevel = null;
             stateFilled = false;
+            filledCapacity = 0;
             activeBoxTier = 0;
             turbulenceDrift.reset();
             farDrift.reset();
@@ -724,10 +751,14 @@ public final class SnowfallRenderer {
     private static void renderPass(ClientLevel level, PoseStack poseStack, Matrix4f projectionMatrix, Camera camera,
             int translucentDepthTexture, boolean runUpdate, SkyDrawTimer activeDrawTimer,
             SkyDrawTimer activeFarDrawTimer) {
-        double baseBoxSide = 2.0 * SkySetting.SNOW_NEAR_RADIUS.get();
-        boolean radiusChanged = baseBoxSide != lastBaseBoxSide;
-        if (radiusChanged) {
+        double baseBoxSide = 2.0 * SnowQuality.clampNearRadius(SkySetting.SNOW_NEAR_RADIUS.get());
+        int effectiveCapacity = SnowQuality.clampMaxFlakes(SkySetting.SNOW_MAX_FLAKES.get());
+        boolean sizingChanged = baseBoxSide != lastBaseBoxSide || effectiveCapacity != lastEffectiveCapacity;
+        if (baseBoxSide != lastBaseBoxSide) {
             lastBaseBoxSide = baseBoxSide;
+        }
+        if (effectiveCapacity != lastEffectiveCapacity) {
+            lastEffectiveCapacity = effectiveCapacity;
         }
         WeatherLaw law = ClimateWeather.law();
         double baseFlakeSize = SkySetting.SNOW_FLAKE_SIZE.get();
@@ -737,9 +768,10 @@ public final class SnowfallRenderer {
         FarHeights farHeights = ClientSnowField.farHeights();
         double blowingExtinction = WeatherFogRenderer.blowingExtinction();
         double blowingHeightScale = WeatherFogRenderer.blowingHeightScale();
-        SnowFlakes.computeFrameSizing(activeBoxTier, radiusChanged, SkySetting.SNOW_ADAPTIVE_BOX.isOn(), runUpdate,
+        SnowFlakes.computeFrameSizing(activeBoxTier, sizingChanged, SkySetting.SNOW_ADAPTIVE_BOX.isOn(), runUpdate,
                 baseBoxSide, extinction, flakeShare, baseFlakeSize, flakeSize, SkySetting.WEATHER_BLOWING_GRAINS.isOn(),
-                blowingExtinction, blowingHeightScale, farHeights != null && farHeights.isPlaced(), frameSizing);
+                blowingExtinction, blowingHeightScale, farHeights != null && farHeights.isPlaced(), effectiveCapacity,
+                frameSizing);
         activeBoxTier = frameSizing.boxTier;
         double boxSide = frameSizing.boxSide;
         lastBoxSide = boxSide;
@@ -854,7 +886,7 @@ public final class SnowfallRenderer {
                 boolean hasHeights = noLeavesTexture != 0 && farHeights != null && farHeights.isPlaced();
                 if (!hasHeights) {
                     blowingDrawnCount = 0.0;
-                    blowingGrainStart = SnowFlakes.CAPACITY;
+                    blowingGrainStart = effectiveCapacity;
                     blowingInstances = 0;
                     blowingGrainsActive = false;
                 }
@@ -863,19 +895,23 @@ public final class SnowfallRenderer {
                 LampLightField lampField = WeatherFogRenderer.isSnowColorFromLightmap() ? ClientLampLight.field(level)
                         : null;
                 double splatSeconds = SkySetting.SNOW_SPLAT_SECONDS.get();
+                resetTimersIfSettingsChanged(effectiveCapacity, 0.5 * baseBoxSide, splatSeconds, useNearCompute(),
+                        useFarCompute());
                 updateTimer.begin();
                 try {
                     boolean hasTranslucent = translucentDepthTexture != 0;
                     updateDepthTiles(mainTarget, translucentDepthTexture);
-                    update(level, mainTarget, law, cameraPosition, boxSide, baseFlakeSize, flakeSize, drawnCount,
-                            fallingInstances, blowingGrainStart, blowingDrawnCount, blowingGrainSize,
+                    update(level, mainTarget, law, cameraPosition, boxSide, effectiveCapacity, baseFlakeSize, flakeSize,
+                            drawnCount, fallingInstances, blowingGrainStart, blowingDrawnCount, blowingGrainSize,
                             blowingHeightScale, splatSeconds, pixelsPerBlock, farHeights, noLeavesTexture, hasHeights,
                             leeActive, cavityActive, blowingGrainsActive, windDirection, flakeWindSpeed, baseFallSpeed,
                             lampField, hasTranslucent);
                     updateFarField(level, mainTarget, law, cameraPosition, boxSide, baseFlakeSize, flakeSize,
                             drawnCount, extinction, pixelsPerBlock, farHeights, hasHeights, leeActive, cavityActive,
                             windDirection, flakeWindSpeed, baseFallSpeed, flakeFallSpeed, lampField, hasTranslucent);
-                    updatedFrameNumber = SkyFrame.frameNumber();
+                    long currentFrame = SkyFrame.frameNumber();
+                    updatedFrameNumber = currentFrame;
+                    lastUpdateFrame = currentFrame;
                 } finally {
                     updateTimer.end();
                 }
@@ -884,6 +920,12 @@ public final class SnowfallRenderer {
             try {
                 draw(mainTarget, cameraPosition, flakeSize, blowingGrainStart, blowingGrainSize, pixelsPerBlock,
                         translucentDepthTexture, activeFarDrawTimer);
+                long currentFrame = SkyFrame.frameNumber();
+                if (translucentDepthTexture != 0) {
+                    lastBehindFrame = currentFrame;
+                } else {
+                    lastDrawFrame = currentFrame;
+                }
             } finally {
                 activeDrawTimer.end();
             }
@@ -973,7 +1015,7 @@ public final class SnowfallRenderer {
      * fallback path with fill = true on the same frame so no garbage frame is drawn.
      */
     private static void update(ClientLevel level, RenderTarget mainTarget, WeatherLaw law, Vec3 camera, double boxSide,
-            double baseFlakeSize, double splatFlakeSize, double drawnCount, int fallingInstances,
+            int effectiveCapacity, double baseFlakeSize, double splatFlakeSize, double drawnCount, int fallingInstances,
             int blowingGrainStart, double blowingDrawnCount, double blowingGrainSize, double blowingHeightScale,
             double splatSeconds, float pixelsPerBlock, @Nullable FarHeights farHeights, int noLeavesTexture,
             boolean hasHeights, boolean leeActive, boolean cavityActive, boolean blowingGrainsActive,
@@ -986,13 +1028,15 @@ public final class SnowfallRenderer {
         boolean originTooFar = stateFilled && (Math.abs((long) blockX - splatOriginX) > SPLAT_ORIGIN_LIMIT
                 || Math.abs((long) blockY - splatOriginY) > SPLAT_ORIGIN_LIMIT
                 || Math.abs((long) blockZ - splatOriginZ) > SPLAT_ORIGIN_LIMIT);
-        boolean fill = !stateFilled || boxSide != filledBoxSide || level != filledLevel || originTooFar;
+        boolean fill = !stateFilled || boxSide != filledBoxSide || effectiveCapacity != filledCapacity
+                || level != filledLevel || originTooFar;
         boolean advance = fill || stepSeconds > 0.0;
         if (fill) {
             lastUpdateCameraX = camera.x;
             lastUpdateCameraY = camera.y;
             lastUpdateCameraZ = camera.z;
             filledBoxSide = boxSide;
+            filledCapacity = effectiveCapacity;
             filledLevel = level;
             splatOriginX = blockX;
             splatOriginY = blockY;
@@ -1052,11 +1096,12 @@ public final class SnowfallRenderer {
             try {
                 ensureNearComputeResources();
                 runNearCompute(mainTarget, law, fill, advance, stepSeconds, windDirection, flakeWindSpeed,
-                        baseFallSpeed, turbulenceStrength, turbulenceScale, turbulenceTexture, boxSide, baseFlakeSize,
-                        splatFlakeSize, drawnCount, fallingInstances, blowingGrainStart, blowingDrawnCount,
-                        blowingGrainSize, blowingHeightScale, pixelsPerBlock, camera, blockX, blockY, blockZ, volume,
-                        snowField, snowFieldTexture, hasSnowField, highestSurface, farHeights, bindNoLeaves, leeActive,
-                        cavityActive, lampField, useDepthTiles, hasTranslucent);
+                        baseFallSpeed, turbulenceStrength, turbulenceScale, turbulenceTexture, boxSide,
+                        effectiveCapacity, baseFlakeSize, splatFlakeSize, drawnCount, fallingInstances,
+                        blowingGrainStart, blowingDrawnCount, blowingGrainSize, blowingHeightScale, pixelsPerBlock,
+                        camera, blockX, blockY, blockZ, volume, snowField, snowFieldTexture, hasSnowField,
+                        highestSurface, farHeights, bindNoLeaves, leeActive, cavityActive, lampField, useDepthTiles,
+                        hasTranslucent);
                 ranCompute = true;
             } catch (RuntimeException exception) {
                 nearComputeFailed = true;
@@ -1076,6 +1121,7 @@ public final class SnowfallRenderer {
                 lastUpdateCameraY = camera.y;
                 lastUpdateCameraZ = camera.z;
                 filledBoxSide = boxSide;
+                filledCapacity = effectiveCapacity;
                 filledLevel = level;
                 splatOriginX = blockX;
                 splatOriginY = blockY;
@@ -1107,7 +1153,8 @@ public final class SnowfallRenderer {
                 highestSurface = rawHighestSurface == Integer.MAX_VALUE ? level.getMaxBuildHeight() : rawHighestSurface;
             }
             ensureNearFallbackResources();
-            RenderSystem.viewport(0, 0, SnowFlakes.STATE_WIDTH, SnowFlakes.STATE_HEIGHT);
+            int activeRows = Math.max(1, effectiveCapacity / SnowFlakes.STATE_WIDTH);
+            RenderSystem.viewport(0, 0, SnowFlakes.STATE_WIDTH, activeRows);
             RenderSystem.disableBlend();
             RenderSystem.disableDepthTest();
             if (fallbackAdvance) {
@@ -1154,10 +1201,10 @@ public final class SnowfallRenderer {
                 bindLightmap(LIGHTMAP_UNIT, lampField != null);
                 lookProgram.use();
                 lookProgram.setDrawBuffers();
-                lookProgram.setUniforms(mainTarget, boxSide, baseFlakeSize, splatFlakeSize, drawnCount,
-                        blowingGrainStart, blowingDrawnCount, blowingGrainSize, blowingHeightScale, bindNoLeaves,
-                        pixelsPerBlock, shareVolume != 0, camera, blockX, blockY, blockZ, farHeights, leeActive,
-                        cavityActive, useDepthTiles, hasTranslucent);
+                lookProgram.setUniforms(mainTarget, boxSide, effectiveCapacity, baseFlakeSize, splatFlakeSize,
+                        drawnCount, blowingGrainStart, blowingDrawnCount, blowingGrainSize, blowingHeightScale,
+                        bindNoLeaves, pixelsPerBlock, shareVolume != 0, camera, blockX, blockY, blockZ, farHeights,
+                        leeActive, cavityActive, useDepthTiles, hasTranslucent);
                 lookProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
                 bindLampFroxels(LOOK_LAMP_FROXELS_UNIT, lookProgram.hasLampFroxelsUniform,
                         lookProgram.lampLiftMaxUniform, lookProgram.lampFroxelBoundsUniform,
@@ -1166,7 +1213,7 @@ public final class SnowfallRenderer {
             } finally {
                 lookTimer.end();
             }
-            compact(fallingInstances, blowingGrainStart, splatSeconds);
+            compact(effectiveCapacity, fallingInstances, blowingGrainStart, splatSeconds);
         }
 
         nearLastUsedCompute = ranCompute;
@@ -1186,12 +1233,13 @@ public final class SnowfallRenderer {
     private static void runNearCompute(RenderTarget mainTarget, WeatherLaw law, boolean fill, boolean advance,
             double stepSeconds, double windDirection, double flakeWindSpeed, double baseFallSpeed,
             double turbulenceStrength, double turbulenceScale, int turbulenceTexture, double boxSide,
-            double baseFlakeSize, double splatFlakeSize, double drawnCount, int fallingInstances,
+            int effectiveCapacity, double baseFlakeSize, double splatFlakeSize, double drawnCount, int fallingInstances,
             int blowingGrainStart, double blowingDrawnCount, double blowingGrainSize, double blowingHeightScale,
             float pixelsPerBlock, Vec3 camera, int blockX, int blockY, int blockZ, @Nullable SnowShapeVolume volume,
             @Nullable SnowField snowField, int snowFieldTexture, boolean hasSnowField, float highestSurface,
             @Nullable FarHeights farHeights, boolean bindNoLeaves, boolean leeActive, boolean cavityActive,
             @Nullable LampLightField lampField, boolean useDepthTiles, boolean hasTranslucent) {
+        int dispatchGroups = Math.max(1, effectiveCapacity / SnowFlakes.COMPUTE_GROUP_SIZE);
         GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 1, nearStateSoaBuffer);
 
         if (advance) {
@@ -1207,10 +1255,10 @@ public final class SnowfallRenderer {
                 nearComputeUpdateProgram.use();
                 nearComputeUpdateProgram.setUniforms(law, fill, stepSeconds, windDirection, flakeWindSpeed,
                         baseFallSpeed, SkySetting.SNOW_INERTIA.get(), turbulenceStrength, turbulenceScale, turbEyeUv1,
-                        turbEyeUv2, blowingGrainStart, blowingHeightScale, bindNoLeaves, boxSide, camera, blockX,
-                        blockY, blockZ, volume, snowField, hasSnowField, highestSurface, farHeights, leeActive,
-                        cavityActive, updateFrameCounter);
-                GL43.glDispatchCompute(SnowFlakes.COMPUTE_DISPATCH_GROUPS, 1, 1);
+                        turbEyeUv2, effectiveCapacity, blowingGrainStart, blowingHeightScale, bindNoLeaves, boxSide,
+                        camera, blockX, blockY, blockZ, volume, snowField, hasSnowField, highestSurface, farHeights,
+                        leeActive, cavityActive, updateFrameCounter);
+                GL43.glDispatchCompute(dispatchGroups, 1, 1);
                 GL42.glMemoryBarrier(GL43.GL_SHADER_STORAGE_BARRIER_BIT);
             } finally {
                 motionTimer.end();
@@ -1234,15 +1282,15 @@ public final class SnowfallRenderer {
             bindTexture(LOOK_DEPTH_TILES_UNIT, useDepthTiles ? depthTileTexture : 0);
             bindLightmap(LIGHTMAP_UNIT, lampField != null);
             nearComputeLookProgram.use();
-            nearComputeLookProgram.setUniforms(mainTarget, boxSide, baseFlakeSize, splatFlakeSize, drawnCount,
-                    fallingInstances, blowingGrainStart, blowingDrawnCount, blowingGrainSize, blowingHeightScale,
-                    bindNoLeaves, pixelsPerBlock, shareVolume != 0, camera, blockX, blockY, blockZ, farHeights,
-                    leeActive, cavityActive, useDepthTiles, hasTranslucent);
+            nearComputeLookProgram.setUniforms(mainTarget, boxSide, effectiveCapacity, baseFlakeSize, splatFlakeSize,
+                    drawnCount, fallingInstances, blowingGrainStart, blowingDrawnCount, blowingGrainSize,
+                    blowingHeightScale, bindNoLeaves, pixelsPerBlock, shareVolume != 0, camera, blockX, blockY, blockZ,
+                    farHeights, leeActive, cavityActive, useDepthTiles, hasTranslucent);
             nearComputeLookProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
             bindLampFroxels(LOOK_LAMP_FROXELS_UNIT, nearComputeLookProgram.hasLampFroxelsUniform,
                     nearComputeLookProgram.lampLiftMaxUniform, nearComputeLookProgram.lampFroxelBoundsUniform,
                     nearComputeLookProgram.lampFroxelActiveSlicesUniform);
-            GL43.glDispatchCompute(SnowFlakes.COMPUTE_DISPATCH_GROUPS, 1, 1);
+            GL43.glDispatchCompute(dispatchGroups, 1, 1);
             GL42.glMemoryBarrier(GL43.GL_SHADER_STORAGE_BARRIER_BIT | GL42.GL_COMMAND_BARRIER_BIT
                     | GL42.GL_BUFFER_UPDATE_BARRIER_BIT);
         } finally {
@@ -1252,15 +1300,17 @@ public final class SnowfallRenderer {
 
     /**
      * Compacts visible splat indices followed by visible flake indices into visibleBuffer via transform feedback,
-     * covering disjoint falling ([0, fallingInstances)) and blowing ([blowingGrainStart, CAPACITY)) index ranges
-     * with all splats ordered ahead of all flakes so both draw passes issue a single glDrawTransformFeedback call.
+     * covering disjoint falling ([0, fallingInstances)) and blowing ([blowingGrainStart, effectiveCapacity)) index
+     * ranges with all splats ordered ahead of all flakes so both draw passes issue a single glDrawTransformFeedback
+     * call.
      */
-    private static void compact(int fallingInstances, int blowingGrainStart, double splatSeconds) {
+    private static void compact(int effectiveCapacity, int fallingInstances, int blowingGrainStart,
+            double splatSeconds) {
         int fallingGroups = (fallingInstances + SnowFlakes.COMPACT_GROUP_SIZE - 1) / SnowFlakes.COMPACT_GROUP_SIZE;
-        int blowingInstances = SnowFlakes.CAPACITY - blowingGrainStart;
+        int blowingInstances = effectiveCapacity - blowingGrainStart;
         int blowingFirstGroup = blowingGrainStart / SnowFlakes.COMPACT_GROUP_SIZE;
         int blowingGroups = blowingInstances > 0
-                ? (SnowFlakes.CAPACITY / SnowFlakes.COMPACT_GROUP_SIZE) - blowingFirstGroup : 0;
+                ? (effectiveCapacity / SnowFlakes.COMPACT_GROUP_SIZE) - blowingFirstGroup : 0;
         compactProgram.use();
         GL30.glBindVertexArray(emptyVertexArray);
         GL40.glBindTransformFeedback(GL40.GL_TRANSFORM_FEEDBACK, visibleTransformFeedback);
@@ -1275,7 +1325,7 @@ public final class SnowfallRenderer {
                     GL11.glDrawArrays(GL11.GL_POINTS, 0, fallingGroups);
                 }
                 if (blowingGroups > 0) {
-                    compactProgram.setRange(blowingFirstGroup, blowingGrainStart, SnowFlakes.CAPACITY);
+                    compactProgram.setRange(blowingFirstGroup, blowingGrainStart, effectiveCapacity);
                     GL11.glDrawArrays(GL11.GL_POINTS, 0, blowingGroups);
                 }
             }
@@ -1286,7 +1336,7 @@ public final class SnowfallRenderer {
                 GL11.glDrawArrays(GL11.GL_POINTS, 0, fallingGroups);
             }
             if (blowingGroups > 0) {
-                compactProgram.setRange(blowingFirstGroup, blowingGrainStart, SnowFlakes.CAPACITY);
+                compactProgram.setRange(blowingFirstGroup, blowingGrainStart, effectiveCapacity);
                 GL11.glDrawArrays(GL11.GL_POINTS, 0, blowingGroups);
             }
         } finally {
@@ -1606,7 +1656,9 @@ public final class SnowfallRenderer {
         double edgeFade = SnowFlakes.boxFadeWidth(boxSide, BOX_FADE_WIDTH);
         double froxelRange = WeatherFogRenderer.froxelRangeDistance();
         boolean eyeSheltered = WeatherFogRenderer.isEyeSheltered();
-        double maxRange = SnowFarField.maxRange(boxSide, froxelRange, extinction, eyeSheltered);
+        int maxFarShells = SnowQuality.clampFarShells(SkySetting.SNOW_FAR_SHELLS.get());
+        double farBudgetScale = SnowQuality.clampFarBudgetScale(SkySetting.SNOW_FAR_BUDGET_SCALE.get());
+        double maxRange = SnowFarField.maxRange(boxSide, froxelRange, extinction, eyeSheltered, maxFarShells);
         if (!(maxRange > halfSide)) {
             return;
         }
@@ -1640,7 +1692,8 @@ public final class SnowfallRenderer {
         farVerticalGridOriginBuffer.clear();
         for (int shell = 0; shell < SnowFarField.SHELL_COUNT; shell++) {
             SnowFarField.ShellLod lod = farShellLods[shell];
-            SnowFarField.computeShellLod(shell, nearDensity, flakeSize, halfSide, edgeFade, maxRange, lod);
+            SnowFarField.computeShellLod(shell, nearDensity, flakeSize, halfSide, edgeFade, maxRange, maxFarShells,
+                    farBudgetScale, lod);
             boolean active = lod.batchCount > 0 && lod.flakesPerCell > 0.0;
             farShellActive[shell] = active;
             farShellInner[shell] = SnowFarField.shellInnerBound(shell, halfSide, edgeFade);
@@ -1712,9 +1765,9 @@ public final class SnowfallRenderer {
             if (useFarCompute()) {
                 try {
                     ensureFarComputeResources();
-                    runFarFieldCompute(mainTarget, law, camera, halfSide, edgeFade, maxRange, flutterRadius,
-                            cellFlutterPad, maxHalfStreak, maxQuadReach, windVelX, windVelZ, baseFallSpeed,
-                            baseFlakeSize, shutterSeconds, pixelsPerBlock, blockX, blockY, blockZ,
+                    runFarFieldCompute(mainTarget, law, camera, halfSide, edgeFade, maxRange, maxFarShells,
+                            flutterRadius, cellFlutterPad, maxHalfStreak, maxQuadReach, windVelX, windVelZ,
+                            baseFallSpeed, baseFlakeSize, shutterSeconds, pixelsPerBlock, blockX, blockY, blockZ,
                             level.getMinBuildHeight(), turbulenceTexture, turbulenceStrength, turbulenceScale,
                             snowField, snowFieldTexture, hasSnowField, farHeights, farHeightsTexture, hasFarHeights,
                             hasNoLeavesHeights, leeActive, cavityActive, flakeWindSpeed, lampField, useDepthTiles,
@@ -1728,7 +1781,7 @@ public final class SnowfallRenderer {
             }
             if (!ranCompute) {
                 ensureFarFallbackResources();
-                runFarFieldFallback(mainTarget, law, camera, halfSide, edgeFade, maxRange, flutterRadius,
+                runFarFieldFallback(mainTarget, law, camera, halfSide, edgeFade, maxRange, maxFarShells, flutterRadius,
                         cellFlutterPad, maxHalfStreak, maxQuadReach, windVelX, windVelZ, baseFallSpeed, baseFlakeSize,
                         shutterSeconds, pixelsPerBlock, blockX, blockY, blockZ, level.getMinBuildHeight(),
                         turbulenceTexture, turbulenceStrength, turbulenceScale, snowField, snowFieldTexture,
@@ -1751,13 +1804,14 @@ public final class SnowfallRenderer {
      * DrawArraysIndirectCommands without any 2D MRT atlas or Pass 2B compaction.
      */
     private static void runFarFieldCompute(RenderTarget mainTarget, WeatherLaw law, Vec3 camera, double halfSide,
-            double edgeFade, double maxRange, double flutterRadius, double cellFlutterPad, double maxHalfStreak,
-            double maxQuadReach, double windVelX, double windVelZ, double baseFallSpeed, double baseFlakeSize,
-            double shutterSeconds, float pixelsPerBlock, int blockX, int blockY, int blockZ, int minBuildHeight,
-            int turbulenceTexture, double turbulenceStrength, double turbulenceScale, @Nullable SnowField snowField,
-            int snowFieldTexture, boolean hasSnowField, @Nullable FarHeights farHeights, int farHeightsTexture,
-            boolean hasFarHeights, boolean hasNoLeavesHeights, boolean leeActive, boolean cavityActive,
-            double flakeWindSpeed, @Nullable LampLightField lampField, boolean useDepthTiles, boolean hasTranslucent) {
+            double edgeFade, double maxRange, int maxFarShells, double flutterRadius, double cellFlutterPad,
+            double maxHalfStreak, double maxQuadReach, double windVelX, double windVelZ, double baseFallSpeed,
+            double baseFlakeSize, double shutterSeconds, float pixelsPerBlock, int blockX, int blockY, int blockZ,
+            int minBuildHeight, int turbulenceTexture, double turbulenceStrength, double turbulenceScale,
+            @Nullable SnowField snowField, int snowFieldTexture, boolean hasSnowField, @Nullable FarHeights farHeights,
+            int farHeightsTexture, boolean hasFarHeights, boolean hasNoLeavesHeights, boolean leeActive,
+            boolean cavityActive, double flakeWindSpeed, @Nullable LampLightField lampField, boolean useDepthTiles,
+            boolean hasTranslucent) {
         GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, farControlBuffer);
         farControlResetBuffer.rewind();
         GL15.glBufferSubData(GL43.GL_SHADER_STORAGE_BUFFER, 0L, farControlResetBuffer);
@@ -1768,7 +1822,7 @@ public final class SnowfallRenderer {
         farComputeCullProgram.use();
         farComputeCullProgram.setFrameUniforms(mainTarget, halfSide, cellFlutterPad, maxHalfStreak, maxQuadReach,
                 camera, blockX, blockY, blockZ, minBuildHeight, cavityActive, farHeights, useDepthTiles);
-        for (int shell = 0; shell < SnowFarField.SHELL_COUNT; shell++) {
+        for (int shell = 0; shell < maxFarShells; shell++) {
             if (!farShellActive[shell]) {
                 continue;
             }
@@ -1809,11 +1863,11 @@ public final class SnowfallRenderer {
         GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 4, farBehindDotIndicesBuffer);
         GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 5, farBehindShapeIndicesBuffer);
         farComputeGenerateProgram.use();
-        farComputeGenerateProgram.setUniforms(mainTarget, law, halfSide, edgeFade, maxRange, flutterRadius,
-                farDrift.flutterTime(), windVelX, windVelZ, baseFallSpeed, baseFlakeSize, shutterSeconds,
-                pixelsPerBlock, camera, blockX, blockY, blockZ, turbulenceStrength, turbulenceScale, turbEyeUv1,
-                snowField, hasSnowField, farHeights, hasFarHeights, hasNoLeavesHeights, leeActive, cavityActive,
-                flakeWindSpeed, useDepthTiles, hasTranslucent);
+        farComputeGenerateProgram.setUniforms(mainTarget, law, halfSide, edgeFade, maxRange, maxFarShells,
+                flutterRadius, farDrift.flutterTime(), windVelX, windVelZ, baseFallSpeed, baseFlakeSize,
+                shutterSeconds, pixelsPerBlock, camera, blockX, blockY, blockZ, turbulenceStrength, turbulenceScale,
+                turbEyeUv1, snowField, hasSnowField, farHeights, hasFarHeights, hasNoLeavesHeights, leeActive,
+                cavityActive, flakeWindSpeed, useDepthTiles, hasTranslucent);
         farComputeGenerateProgram.lamps.bind(lampField, camera, ClientLampLight.fade());
         bindLampFroxels(FAR_LAMP_FROXELS_UNIT, farComputeGenerateProgram.hasLampFroxelsUniform,
                 farComputeGenerateProgram.lampLiftMaxUniform, farComputeGenerateProgram.lampFroxelBoundsUniform,
@@ -1829,13 +1883,14 @@ public final class SnowfallRenderer {
      * three MRTs, and Pass 2B 1-uint TF compaction.
      */
     private static void runFarFieldFallback(RenderTarget mainTarget, WeatherLaw law, Vec3 camera, double halfSide,
-            double edgeFade, double maxRange, double flutterRadius, double cellFlutterPad, double maxHalfStreak,
-            double maxQuadReach, double windVelX, double windVelZ, double baseFallSpeed, double baseFlakeSize,
-            double shutterSeconds, float pixelsPerBlock, int blockX, int blockY, int blockZ, int minBuildHeight,
-            int turbulenceTexture, double turbulenceStrength, double turbulenceScale, @Nullable SnowField snowField,
-            int snowFieldTexture, boolean hasSnowField, @Nullable FarHeights farHeights, int farHeightsTexture,
-            boolean hasFarHeights, boolean hasNoLeavesHeights, boolean leeActive, boolean cavityActive,
-            double flakeWindSpeed, @Nullable LampLightField lampField, boolean useDepthTiles, boolean hasTranslucent) {
+            double edgeFade, double maxRange, int maxFarShells, double flutterRadius, double cellFlutterPad,
+            double maxHalfStreak, double maxQuadReach, double windVelX, double windVelZ, double baseFallSpeed,
+            double baseFlakeSize, double shutterSeconds, float pixelsPerBlock, int blockX, int blockY, int blockZ,
+            int minBuildHeight, int turbulenceTexture, double turbulenceStrength, double turbulenceScale,
+            @Nullable SnowField snowField, int snowFieldTexture, boolean hasSnowField, @Nullable FarHeights farHeights,
+            int farHeightsTexture, boolean hasFarHeights, boolean hasNoLeavesHeights, boolean leeActive,
+            boolean cavityActive, double flakeWindSpeed, @Nullable LampLightField lampField, boolean useDepthTiles,
+            boolean hasTranslucent) {
         // Pass 1: cull grid cells of each active shell into farCellTransformFeedback (near shells first, wind +
         // vertical cavity per shell):
         bindTexture(FAR_DEPTH_TILES_UNIT, useDepthTiles ? depthTileCoarseTexture : 0);
@@ -1848,7 +1903,7 @@ public final class SnowfallRenderer {
             GL40.glBindTransformFeedback(GL40.GL_TRANSFORM_FEEDBACK, farCellTransformFeedback);
             GL30.glBeginTransformFeedback(GL11.GL_POINTS);
             try {
-                for (int shell = 0; shell < SnowFarField.SHELL_COUNT; shell++) {
+                for (int shell = 0; shell < maxFarShells; shell++) {
                     if (!farShellActive[shell]) {
                         continue;
                     }
@@ -1894,7 +1949,7 @@ public final class SnowfallRenderer {
         GL11.glBindTexture(GL12.GL_TEXTURE_3D, hasSnowField ? snowFieldTexture : 0);
         farGenerateProgram.use();
         farGenerateProgram.setDrawBuffers();
-        farGenerateProgram.setUniforms(mainTarget, law, halfSide, edgeFade, maxRange, flutterRadius,
+        farGenerateProgram.setUniforms(mainTarget, law, halfSide, edgeFade, maxRange, maxFarShells, flutterRadius,
                 farDrift.flutterTime(), windVelX, windVelZ, baseFallSpeed, baseFlakeSize, shutterSeconds,
                 pixelsPerBlock, camera, blockX, blockY, blockZ, turbulenceStrength, turbulenceScale, turbEyeUv1,
                 snowField, hasSnowField, farHeights, hasFarHeights, hasNoLeavesHeights, leeActive, cavityActive,
@@ -2594,6 +2649,142 @@ public final class SnowfallRenderer {
     }
 
     /**
+     * Applies a named snowfall quality preset to the client config, saves it, and resets all snowfall draw timers.
+     */
+    public static void applyQualityPreset(SnowQuality.Preset preset) {
+        SkySetting.SNOW_MAX_FLAKES.set(preset.maxFlakes());
+        SkySetting.SNOW_NEAR_RADIUS.set(preset.nearRadius());
+        SkySetting.SNOW_FAR_SHELLS.set(preset.farShells());
+        SkySetting.SNOW_FAR_BUDGET_SCALE.set(preset.farBudgetScale());
+        SkySetting.SNOW_MAX_FLAKES.save();
+        resetTimers();
+    }
+
+    /**
+     * Name of the snowfall quality preset matching the current config values, or "custom".
+     */
+    public static String describeQualityPreset() {
+        int maxFlakes = SnowQuality.clampMaxFlakes(SkySetting.SNOW_MAX_FLAKES.get());
+        double nearRadius = SnowQuality.clampNearRadius(SkySetting.SNOW_NEAR_RADIUS.get());
+        int farShells = SnowQuality.clampFarShells(SkySetting.SNOW_FAR_SHELLS.get());
+        double farBudgetScale = SnowQuality.clampFarBudgetScale(SkySetting.SNOW_FAR_BUDGET_SCALE.get());
+        return SnowQuality.describePreset(maxFlakes, nearRadius, farShells, farBudgetScale);
+    }
+
+    /**
+     * Resets all snowfall CPU and GPU draw timers so rolling averages start clean after a setting or backend change.
+     */
+    public static void resetTimers() {
+        updateTimer.reset();
+        motionTimer.reset();
+        lookTimer.reset();
+        depthTilesTimer.reset();
+        farUpdateTimer.reset();
+        drawTimer.reset();
+        farDrawTimer.reset();
+        behindDrawTimer.reset();
+        farBehindDrawTimer.reset();
+    }
+
+    /**
+     * Resets snowfall timers whenever quality settings, active features, or the compute backend change so rolling
+     * averages never mix old and new settings. Allocates nothing.
+     */
+    private static void resetTimersIfSettingsChanged(int maxFlakes, double nearRadius, double splatSeconds,
+            boolean nearCompute, boolean farCompute) {
+        boolean farField = SkySetting.SNOW_FAR_FIELD.isOn();
+        int farShells = SnowQuality.clampFarShells(SkySetting.SNOW_FAR_SHELLS.get());
+        double farBudgetScale = SnowQuality.clampFarBudgetScale(SkySetting.SNOW_FAR_BUDGET_SCALE.get());
+        boolean collision = SkySetting.SNOW_COLLISION.isOn();
+        boolean lee = SkySetting.SNOW_LEE.isOn();
+        boolean blowingGrains = SkySetting.WEATHER_BLOWING_GRAINS.isOn();
+        if (timerSettingsKnown && (maxFlakes != timerMaxFlakes || nearRadius != timerNearRadius
+                || farField != timerFarField || farShells != timerFarShells || farBudgetScale != timerFarBudgetScale
+                || collision != timerCollision || splatSeconds != timerSplatSeconds || lee != timerLee
+                || blowingGrains != timerBlowingGrains || nearCompute != timerNearCompute
+                || farCompute != timerFarCompute)) {
+            resetTimers();
+        }
+        timerSettingsKnown = true;
+        timerMaxFlakes = maxFlakes;
+        timerNearRadius = nearRadius;
+        timerFarField = farField;
+        timerFarShells = farShells;
+        timerFarBudgetScale = farBudgetScale;
+        timerCollision = collision;
+        timerSplatSeconds = splatSeconds;
+        timerLee = lee;
+        timerBlowingGrains = blowingGrains;
+        timerNearCompute = nearCompute;
+        timerFarCompute = farCompute;
+    }
+
+    private static boolean ranOnLastFrame(long passFrame) {
+        return lastRenderFrame >= 0L && passFrame == lastRenderFrame;
+    }
+
+    /**
+     * Whether any snowfall pass ran on the last rendered frame.
+     */
+    public static boolean wasDrawnLastFrame() {
+        return ranOnLastFrame(lastUpdateFrame) || ranOnLastFrame(lastBehindFrame) || ranOnLastFrame(lastDrawFrame);
+    }
+
+    /**
+     * Compact state tag for /calculatedSky timings: empty when snow ran on the last frame, "off" when disabled or
+     * errored, or "idle" when weather produced zero flakes.
+     */
+    public static String timingStateTag(@Nullable ClientLevel level) {
+        if (failed || !SkySetting.SNOW_ENABLED.isOn() || !FHConfig.CLIENT.calculatedSky.get() || level == null) {
+            return "off";
+        }
+        if (!wasDrawnLastFrame()) {
+            return "idle";
+        }
+        return "";
+    }
+
+    /**
+     * Mean GPU time of the snow update pass (near motion/look + depth tiles + far update) in milliseconds, or 0 when
+     * snow did not update on the last frame.
+     */
+    public static double timingUpdateGpuMillis() {
+        return ranOnLastFrame(lastUpdateFrame) ? updateTimer.meanGpuMillis() : 0.0;
+    }
+
+    /**
+     * Mean GPU time of the behind-translucent snow draw pass in milliseconds, or 0 when that pass was skipped on the
+     * last frame so stale averages never inflate the total.
+     */
+    public static double timingBehindGpuMillis() {
+        return ranOnLastFrame(lastBehindFrame) ? behindDrawTimer.meanGpuMillis() : 0.0;
+    }
+
+    /**
+     * Mean GPU time of the foreground snow draw pass in milliseconds, or 0 when snow did not draw on the last frame.
+     */
+    public static double timingDrawGpuMillis() {
+        return ranOnLastFrame(lastDrawFrame) ? drawTimer.meanGpuMillis() : 0.0;
+    }
+
+    /**
+     * Mean total GPU time of all active snow passes on the last rendered frame, in milliseconds.
+     */
+    public static double timingTotalGpuMillis() {
+        return timingUpdateGpuMillis() + timingBehindGpuMillis() + timingDrawGpuMillis();
+    }
+
+    /**
+     * Mean total CPU time of all active snow passes on the last rendered frame, in milliseconds.
+     */
+    public static double timingTotalCpuMillis() {
+        double updateCpu = ranOnLastFrame(lastUpdateFrame) ? updateTimer.meanCpuMillis() : 0.0;
+        double behindCpu = ranOnLastFrame(lastBehindFrame) ? behindDrawTimer.meanCpuMillis() : 0.0;
+        double drawCpu = ranOnLastFrame(lastDrawFrame) ? drawTimer.meanCpuMillis() : 0.0;
+        return updateCpu + behindCpu + drawCpu;
+    }
+
+    /**
      * A line about the flakes drawn in the last frame, the time their passes take, and what the frame allocated, for the
      * client command.
      */
@@ -2607,18 +2798,19 @@ public final class SnowfallRenderer {
         String allocated = LightPillarSources.countsAllocations()
                 ? String.format(Locale.ROOT, "%d bytes allocated in the last frame", lastFrameAllocatedBytes)
                 : "allocations not counted by this JVM";
+        int activeCapacity = SnowQuality.clampMaxFlakes(SkySetting.SNOW_MAX_FLAKES.get());
         String nearBackend = nearLastUsedCompute ? "compute" : "fallback";
         String farBackend = farLastUsedCompute ? "compute" : "fallback";
         String farSummary = !SkySetting.SNOW_FAR_FIELD.isOn() ? "far off"
                 : String.format(Locale.ROOT, "far %d shells to %.0f blocks [%s] (update %s; behind %s; draw %s)",
                         lastFarActiveShells, lastFarMaxRange, farBackend, farUpdateTimer.describe(),
                         farBehindDrawTimer.describe(), farDrawTimer.describe());
-        return String.format(Locale.ROOT, "Snowfall [%s]: %d falling + %d blowing flakes drawn in the last frame "
-                        + "(%.0f falling + %.0f blowing asked of %d at most%s, box %.0f blocks, tier %d); "
+        return String.format(Locale.ROOT, "Snowfall [%s] (quality %s): %d falling + %d blowing flakes drawn in the "
+                        + "last frame (%.0f falling + %.0f blowing asked of %d at most%s, box %.0f blocks, tier %d); "
                         + "update %s (motion %s; look %s; depth %s); behind %s; draw %s; %s; %s; %s; %s; %s; %s",
-                nearBackend, lastInstances, lastBlowingInstances, lastAskedCount, lastBlowingAskedCount,
-                SnowFlakes.CAPACITY,
-                (lastAskedCount + lastBlowingAskedCount) > SnowFlakes.CAPACITY ? " (capped)" : "", lastBoxSide,
+                nearBackend, describeQualityPreset(), lastInstances, lastBlowingInstances, lastAskedCount,
+                lastBlowingAskedCount, activeCapacity,
+                (lastAskedCount + lastBlowingAskedCount) > activeCapacity ? " (capped)" : "", lastBoxSide,
                 activeBoxTier, updateTimer.describe(), motionTimer.describe(), lookTimer.describe(),
                 depthTilesTimer.describe(), behindDrawTimer.describe(), drawTimer.describe(), farSummary, allocated,
                 FlakeShapeTexture.describe(), SnowTurbulenceTexture.describe(), describeCollision(),
@@ -2945,6 +3137,7 @@ public final class SnowfallRenderer {
         private int depthTileSizeUniform;
         private int hasDepthTilesUniform;
         private int hasTranslucentDepthUniform;
+        private int activeCapacityUniform;
         private int drawnCountUniform;
         private int blowingGrainStartUniform;
         private int blowingDrawnCountUniform;
@@ -3042,6 +3235,7 @@ public final class SnowfallRenderer {
                 depthTileSizeUniform = GL20.glGetUniformLocation(programId, "depthTileSize");
                 hasDepthTilesUniform = GL20.glGetUniformLocation(programId, "hasDepthTiles");
                 hasTranslucentDepthUniform = GL20.glGetUniformLocation(programId, "hasTranslucentDepth");
+                activeCapacityUniform = GL20.glGetUniformLocation(programId, "activeCapacity");
                 drawnCountUniform = GL20.glGetUniformLocation(programId, "drawnCount");
                 blowingGrainStartUniform = GL20.glGetUniformLocation(programId, "blowingGrainStart");
                 blowingDrawnCountUniform = GL20.glGetUniformLocation(programId, "blowingDrawnCount");
@@ -3086,11 +3280,12 @@ public final class SnowfallRenderer {
             GL20.glDrawBuffers(lookDrawBuffers);
         }
 
-        private void setUniforms(RenderTarget mainTarget, double boxSide, double baseFlakeSize, double splatFlakeSize,
-                double drawnCount, int blowingGrainStart, double blowingDrawnCount, double blowingGrainSize,
-                double blowingHeightScale, boolean hasNoLeavesHeights, float pixelsPerBlock, boolean hasShareVolume,
-                Vec3 camera, int blockX, int blockY, int blockZ, @Nullable FarHeights farHeights, boolean leeActive,
-                boolean cavityActive, boolean useDepthTiles, boolean hasTranslucentDepth) {
+        private void setUniforms(RenderTarget mainTarget, double boxSide, int activeCapacity, double baseFlakeSize,
+                double splatFlakeSize, double drawnCount, int blowingGrainStart, double blowingDrawnCount,
+                double blowingGrainSize, double blowingHeightScale, boolean hasNoLeavesHeights, float pixelsPerBlock,
+                boolean hasShareVolume, Vec3 camera, int blockX, int blockY, int blockZ,
+                @Nullable FarHeights farHeights, boolean leeActive, boolean cavityActive, boolean useDepthTiles,
+                boolean hasTranslucentDepth) {
             GL20.glUniform1f(boxSideUniform, (float) boxSide);
             GL20.glUniform1f(boxFadeWidthUniform, (float) SnowFlakes.boxFadeWidth(boxSide, BOX_FADE_WIDTH));
             GL20.glUniform1f(flutterRadiusUniform, (float) SkySetting.SNOW_FLUTTER.get());
@@ -3113,6 +3308,7 @@ public final class SnowfallRenderer {
             GL20.glUniform2i(depthTileSizeUniform, depthTileWidth, depthTileHeight);
             GL20.glUniform1i(hasDepthTilesUniform, useDepthTiles ? 1 : 0);
             GL20.glUniform1i(hasTranslucentDepthUniform, hasTranslucentDepth ? 1 : 0);
+            GL20.glUniform1i(activeCapacityUniform, activeCapacity);
             GL20.glUniform1f(drawnCountUniform, (float) drawnCount);
             GL20.glUniform1i(blowingGrainStartUniform, blowingGrainStart);
             GL20.glUniform1f(blowingDrawnCountUniform, (float) blowingDrawnCount);
@@ -3538,6 +3734,7 @@ public final class SnowfallRenderer {
         private int halfSideUniform;
         private int edgeFadeUniform;
         private int maxRangeUniform;
+        private int activeShellCountUniform;
         private int flutterRadiusUniform;
         private int flutterTimeUniform;
         private int windVelocityUniform;
@@ -3662,6 +3859,7 @@ public final class SnowfallRenderer {
                 halfSideUniform = GL20.glGetUniformLocation(programId, "halfSide");
                 edgeFadeUniform = GL20.glGetUniformLocation(programId, "edgeFade");
                 maxRangeUniform = GL20.glGetUniformLocation(programId, "maxRange");
+                activeShellCountUniform = GL20.glGetUniformLocation(programId, "activeShellCount");
                 flutterRadiusUniform = GL20.glGetUniformLocation(programId, "flutterRadius");
                 flutterTimeUniform = GL20.glGetUniformLocation(programId, "flutterTime");
                 windVelocityUniform = GL20.glGetUniformLocation(programId, "windVelocity");
@@ -3727,12 +3925,12 @@ public final class SnowfallRenderer {
         }
 
         private void setUniforms(RenderTarget mainTarget, WeatherLaw law, double halfSide, double edgeFade,
-                double maxRange, double flutterRadius, double flutterTime, double windVelX, double windVelZ,
-                double baseFallSpeed, double baseFlakeSize, double shutterSeconds, float pixelsPerBlock, Vec3 camera,
-                int blockX, int blockY, int blockZ, double turbulenceStrength, double turbulenceScale, float[] eyeUv1,
-                @Nullable SnowField snowField, boolean hasSnowField, @Nullable FarHeights farHeights,
-                boolean hasFarHeights, boolean hasNoLeavesHeights, boolean leeActive, boolean cavityActive,
-                double flakeWindSpeed, boolean useDepthTiles, boolean hasTranslucentDepth) {
+                double maxRange, int activeShellCount, double flutterRadius, double flutterTime, double windVelX,
+                double windVelZ, double baseFallSpeed, double baseFlakeSize, double shutterSeconds,
+                float pixelsPerBlock, Vec3 camera, int blockX, int blockY, int blockZ, double turbulenceStrength,
+                double turbulenceScale, float[] eyeUv1, @Nullable SnowField snowField, boolean hasSnowField,
+                @Nullable FarHeights farHeights, boolean hasFarHeights, boolean hasNoLeavesHeights, boolean leeActive,
+                boolean cavityActive, double flakeWindSpeed, boolean useDepthTiles, boolean hasTranslucentDepth) {
             farShellFloatBuffer.clear();
             for (int shell = 0; shell < SnowFarField.SHELL_COUNT; shell++) {
                 farShellFloatBuffer.put(shell, (float) farShellLods[shell].cellSize);
@@ -3773,6 +3971,7 @@ public final class SnowfallRenderer {
             GL20.glUniform1f(halfSideUniform, (float) halfSide);
             GL20.glUniform1f(edgeFadeUniform, (float) edgeFade);
             GL20.glUniform1f(maxRangeUniform, (float) maxRange);
+            GL20.glUniform1i(activeShellCountUniform, activeShellCount);
             GL20.glUniform1f(flutterRadiusUniform, (float) flutterRadius);
             GL20.glUniform1f(flutterTimeUniform, (float) flutterTime);
             GL20.glUniform2f(windVelocityUniform, (float) windVelX, (float) windVelZ);
@@ -4130,6 +4329,7 @@ public final class SnowfallRenderer {
         private int halfSideUniform;
         private int edgeFadeUniform;
         private int maxRangeUniform;
+        private int activeShellCountUniform;
         private int flutterRadiusUniform;
         private int flutterTimeUniform;
         private int windVelocityUniform;
@@ -4236,6 +4436,7 @@ public final class SnowfallRenderer {
                 halfSideUniform = GL20.glGetUniformLocation(programId, "halfSide");
                 edgeFadeUniform = GL20.glGetUniformLocation(programId, "edgeFade");
                 maxRangeUniform = GL20.glGetUniformLocation(programId, "maxRange");
+                activeShellCountUniform = GL20.glGetUniformLocation(programId, "activeShellCount");
                 flutterRadiusUniform = GL20.glGetUniformLocation(programId, "flutterRadius");
                 flutterTimeUniform = GL20.glGetUniformLocation(programId, "flutterTime");
                 windVelocityUniform = GL20.glGetUniformLocation(programId, "windVelocity");
@@ -4293,12 +4494,12 @@ public final class SnowfallRenderer {
         }
 
         private void setUniforms(RenderTarget mainTarget, WeatherLaw law, double halfSide, double edgeFade,
-                double maxRange, double flutterRadius, double flutterTime, double windVelX, double windVelZ,
-                double baseFallSpeed, double baseFlakeSize, double shutterSeconds, float pixelsPerBlock, Vec3 camera,
-                int blockX, int blockY, int blockZ, double turbulenceStrength, double turbulenceScale, float[] eyeUv1,
-                @Nullable SnowField snowField, boolean hasSnowField, @Nullable FarHeights farHeights,
-                boolean hasFarHeights, boolean hasNoLeavesHeights, boolean leeActive, boolean cavityActive,
-                double flakeWindSpeed, boolean useDepthTiles, boolean hasTranslucentDepth) {
+                double maxRange, int activeShellCount, double flutterRadius, double flutterTime, double windVelX,
+                double windVelZ, double baseFallSpeed, double baseFlakeSize, double shutterSeconds,
+                float pixelsPerBlock, Vec3 camera, int blockX, int blockY, int blockZ, double turbulenceStrength,
+                double turbulenceScale, float[] eyeUv1, @Nullable SnowField snowField, boolean hasSnowField,
+                @Nullable FarHeights farHeights, boolean hasFarHeights, boolean hasNoLeavesHeights, boolean leeActive,
+                boolean cavityActive, double flakeWindSpeed, boolean useDepthTiles, boolean hasTranslucentDepth) {
             farShellFloatBuffer.clear();
             for (int shell = 0; shell < SnowFarField.SHELL_COUNT; shell++) {
                 farShellFloatBuffer.put(shell, (float) farShellLods[shell].cellSize);
@@ -4339,6 +4540,7 @@ public final class SnowfallRenderer {
             GL20.glUniform1f(halfSideUniform, (float) halfSide);
             GL20.glUniform1f(edgeFadeUniform, (float) edgeFade);
             GL20.glUniform1f(maxRangeUniform, (float) maxRange);
+            GL20.glUniform1i(activeShellCountUniform, activeShellCount);
             GL20.glUniform1f(flutterRadiusUniform, (float) flutterRadius);
             GL20.glUniform1f(flutterTimeUniform, (float) flutterTime);
             GL20.glUniform2f(windVelocityUniform, (float) windVelX, (float) windVelZ);
@@ -4529,6 +4731,7 @@ public final class SnowfallRenderer {
         private int splatSecondsUniform;
         private int frameCounterUniform;
         private int crystalWeightsUniform;
+        private int activeCapacityUniform;
         private int blowingGrainStartUniform;
         private int blowingHeightScaleUniform;
         private int hasNoLeavesHeightsUniform;
@@ -4603,6 +4806,7 @@ public final class SnowfallRenderer {
                 splatSecondsUniform = GL20.glGetUniformLocation(programId, "splatSeconds");
                 frameCounterUniform = GL20.glGetUniformLocation(programId, "frameCounter");
                 crystalWeightsUniform = GL20.glGetUniformLocation(programId, "crystalWeights");
+                activeCapacityUniform = GL20.glGetUniformLocation(programId, "activeCapacity");
                 blowingGrainStartUniform = GL20.glGetUniformLocation(programId, "blowingGrainStart");
                 blowingHeightScaleUniform = GL20.glGetUniformLocation(programId, "blowingHeightScale");
                 hasNoLeavesHeightsUniform = GL20.glGetUniformLocation(programId, "hasNoLeavesHeights");
@@ -4629,7 +4833,7 @@ public final class SnowfallRenderer {
 
         private void setUniforms(WeatherLaw law, boolean fill, double stepSeconds, double windDirection,
                 double flakeWindSpeed, double baseFallSpeed, double inertiaScale, double turbulenceStrength,
-                double turbulenceScale, float[] eyeUv1, float[] eyeUv2, int blowingGrainStart,
+                double turbulenceScale, float[] eyeUv1, float[] eyeUv2, int activeCapacity, int blowingGrainStart,
                 double blowingHeightScale, boolean hasNoLeavesHeights, double boxSide, Vec3 camera, int blockX,
                 int blockY, int blockZ, @Nullable SnowShapeVolume volume, @Nullable SnowField snowField,
                 boolean hasSnowField, float highestSurface, @Nullable FarHeights farHeights, boolean leeActive,
@@ -4644,6 +4848,7 @@ public final class SnowfallRenderer {
             GL20.glUniform1f(turbulenceScaleUniform, (float) turbulenceScale);
             GL20.glUniform3f(turbEyeUv1Uniform, eyeUv1[0], eyeUv1[1], eyeUv1[2]);
             GL20.glUniform3f(turbEyeUv2Uniform, eyeUv2[0], eyeUv2[1], eyeUv2[2]);
+            GL20.glUniform1i(activeCapacityUniform, activeCapacity);
             GL20.glUniform1i(blowingGrainStartUniform, blowingGrainStart);
             GL20.glUniform1f(blowingHeightScaleUniform, (float) blowingHeightScale);
             GL20.glUniform1i(hasNoLeavesHeightsUniform, hasNoLeavesHeights ? 1 : 0);
@@ -4740,6 +4945,7 @@ public final class SnowfallRenderer {
         private int depthTileSizeUniform;
         private int hasDepthTilesUniform;
         private int hasTranslucentDepthUniform;
+        private int activeCapacityUniform;
         private int fallingInstancesUniform;
         private int drawnCountUniform;
         private int blowingGrainStartUniform;
@@ -4823,6 +5029,7 @@ public final class SnowfallRenderer {
                 depthTileSizeUniform = GL20.glGetUniformLocation(programId, "depthTileSize");
                 hasDepthTilesUniform = GL20.glGetUniformLocation(programId, "hasDepthTiles");
                 hasTranslucentDepthUniform = GL20.glGetUniformLocation(programId, "hasTranslucentDepth");
+                activeCapacityUniform = GL20.glGetUniformLocation(programId, "activeCapacity");
                 fallingInstancesUniform = GL20.glGetUniformLocation(programId, "fallingInstances");
                 drawnCountUniform = GL20.glGetUniformLocation(programId, "drawnCount");
                 blowingGrainStartUniform = GL20.glGetUniformLocation(programId, "blowingGrainStart");
@@ -4860,12 +5067,12 @@ public final class SnowfallRenderer {
             GL20.glUseProgram(programId);
         }
 
-        private void setUniforms(RenderTarget mainTarget, double boxSide, double baseFlakeSize, double splatFlakeSize,
-                double drawnCount, int fallingInstances, int blowingGrainStart, double blowingDrawnCount,
-                double blowingGrainSize, double blowingHeightScale, boolean hasNoLeavesHeights, float pixelsPerBlock,
-                boolean hasShareVolume, Vec3 camera, int blockX, int blockY, int blockZ,
-                @Nullable FarHeights farHeights, boolean leeActive, boolean cavityActive, boolean useDepthTiles,
-                boolean hasTranslucentDepth) {
+        private void setUniforms(RenderTarget mainTarget, double boxSide, int activeCapacity, double baseFlakeSize,
+                double splatFlakeSize, double drawnCount, int fallingInstances, int blowingGrainStart,
+                double blowingDrawnCount, double blowingGrainSize, double blowingHeightScale,
+                boolean hasNoLeavesHeights, float pixelsPerBlock, boolean hasShareVolume, Vec3 camera, int blockX,
+                int blockY, int blockZ, @Nullable FarHeights farHeights, boolean leeActive, boolean cavityActive,
+                boolean useDepthTiles, boolean hasTranslucentDepth) {
             GL20.glUniform1f(boxSideUniform, (float) boxSide);
             GL20.glUniform1f(boxFadeWidthUniform, (float) SnowFlakes.boxFadeWidth(boxSide, BOX_FADE_WIDTH));
             GL20.glUniform1f(flutterRadiusUniform, (float) SkySetting.SNOW_FLUTTER.get());
@@ -4888,6 +5095,7 @@ public final class SnowfallRenderer {
             GL20.glUniform2i(depthTileSizeUniform, depthTileWidth, depthTileHeight);
             GL20.glUniform1i(hasDepthTilesUniform, useDepthTiles ? 1 : 0);
             GL20.glUniform1i(hasTranslucentDepthUniform, hasTranslucentDepth ? 1 : 0);
+            GL20.glUniform1i(activeCapacityUniform, activeCapacity);
             GL20.glUniform1i(fallingInstancesUniform, fallingInstances);
             GL20.glUniform1f(drawnCountUniform, (float) drawnCount);
             GL20.glUniform1i(blowingGrainStartUniform, blowingGrainStart);

@@ -49,8 +49,8 @@ public final class LampFogMarch {
      */
     public static final double LEAST_SCALED_DEPTH = 1.0e-6;
     /**
-     * World-aligned 3D DDA cell stride in cascade cells, locked to multiples of this count in world cell space. It
-     * must match weather_fog_lamp.fsh and weather_fog_lamp_froxels.glsl.
+     * Fallback world-aligned 3D DDA cell stride in cascade cells used when no preset stride is supplied. Matches
+     * LAMP_DEFAULT_STEP_CELLS in weather_fog_lamp.fsh and weather_fog_lamp_froxels.glsl.
      */
     public static final double STEP_CELLS = 2.0;
     /**
@@ -100,6 +100,7 @@ public final class LampFogMarch {
     private double eyeZ;
     private int count;
     private boolean clipped = true;
+    private double stepCells = STEP_CELLS;
     private int lastSteps;
     private double runningDepth;
     private double runningTransmittance;
@@ -606,6 +607,20 @@ public final class LampFogMarch {
     }
 
     /**
+     * The world-aligned 3D DDA cell stride in cascade cells used by the march.
+     */
+    public double stepCells() {
+        return stepCells;
+    }
+
+    /**
+     * Sets the world-aligned 3D DDA cell stride in cascade cells, snapped to a supported value in FogQuality.
+     */
+    public void setStepCells(double newStepCells) {
+        stepCells = FogQuality.clampLampStepCells(newStepCells);
+    }
+
+    /**
      * The pieces the last march walked.
      */
     public int lastSteps() {
@@ -720,9 +735,9 @@ public final class LampFogMarch {
             double slotEyeX = slotOrigins[base] + eyesInCascade[base];
             double slotEyeY = slotOrigins[base + 1] + eyesInCascade[base + 1];
             double slotEyeZ = slotOrigins[base + 2] + eyesInCascade[base + 2];
-            double stepX = rateX != 0.0 ? STEP_CELLS / Math.abs(rateX) : NO_CROSSING;
-            double stepY = rateY != 0.0 ? STEP_CELLS / Math.abs(rateY) : NO_CROSSING;
-            double stepZ = rateZ != 0.0 ? STEP_CELLS / Math.abs(rateZ) : NO_CROSSING;
+            double stepX = rateX != 0.0 ? stepCells / Math.abs(rateX) : NO_CROSSING;
+            double stepY = rateY != 0.0 ? stepCells / Math.abs(rateY) : NO_CROSSING;
+            double stepZ = rateZ != 0.0 ? stepCells / Math.abs(rateZ) : NO_CROSSING;
             for (int part = 0; part < 2; part++) {
                 double partStart = part == 0 ? regionStart : Math.max(regionStart, bandStart);
                 double partEnd = Math.min(endDistance, part == 0 ? bandStart : bandEnd);
@@ -782,31 +797,31 @@ public final class LampFogMarch {
         double nextY = NO_CROSSING;
         double nextZ = NO_CROSSING;
         if (rateX > 0.0) {
-            double spanPlane = Math.floor((slotEyeX + spanStart * rateX) / STEP_CELLS) * STEP_CELLS;
+            double spanPlane = Math.floor((slotEyeX + spanStart * rateX) / stepCells) * stepCells;
             prevX = (spanPlane - slotEyeX) / rateX;
-            nextX = (spanPlane + STEP_CELLS - slotEyeX) / rateX;
+            nextX = (spanPlane + stepCells - slotEyeX) / rateX;
         } else if (rateX < 0.0) {
-            double spanPlane = Math.ceil((slotEyeX + spanStart * rateX) / STEP_CELLS) * STEP_CELLS;
+            double spanPlane = Math.ceil((slotEyeX + spanStart * rateX) / stepCells) * stepCells;
             prevX = (spanPlane - slotEyeX) / rateX;
-            nextX = (spanPlane - STEP_CELLS - slotEyeX) / rateX;
+            nextX = (spanPlane - stepCells - slotEyeX) / rateX;
         }
         if (rateY > 0.0) {
-            double spanPlane = Math.floor((slotEyeY + spanStart * rateY) / STEP_CELLS) * STEP_CELLS;
+            double spanPlane = Math.floor((slotEyeY + spanStart * rateY) / stepCells) * stepCells;
             prevY = (spanPlane - slotEyeY) / rateY;
-            nextY = (spanPlane + STEP_CELLS - slotEyeY) / rateY;
+            nextY = (spanPlane + stepCells - slotEyeY) / rateY;
         } else if (rateY < 0.0) {
-            double spanPlane = Math.ceil((slotEyeY + spanStart * rateY) / STEP_CELLS) * STEP_CELLS;
+            double spanPlane = Math.ceil((slotEyeY + spanStart * rateY) / stepCells) * stepCells;
             prevY = (spanPlane - slotEyeY) / rateY;
-            nextY = (spanPlane - STEP_CELLS - slotEyeY) / rateY;
+            nextY = (spanPlane - stepCells - slotEyeY) / rateY;
         }
         if (rateZ > 0.0) {
-            double spanPlane = Math.floor((slotEyeZ + spanStart * rateZ) / STEP_CELLS) * STEP_CELLS;
+            double spanPlane = Math.floor((slotEyeZ + spanStart * rateZ) / stepCells) * stepCells;
             prevZ = (spanPlane - slotEyeZ) / rateZ;
-            nextZ = (spanPlane + STEP_CELLS - slotEyeZ) / rateZ;
+            nextZ = (spanPlane + stepCells - slotEyeZ) / rateZ;
         } else if (rateZ < 0.0) {
-            double spanPlane = Math.ceil((slotEyeZ + spanStart * rateZ) / STEP_CELLS) * STEP_CELLS;
+            double spanPlane = Math.ceil((slotEyeZ + spanStart * rateZ) / stepCells) * stepCells;
             prevZ = (spanPlane - slotEyeZ) / rateZ;
-            nextZ = (spanPlane - STEP_CELLS - slotEyeZ) / rateZ;
+            nextZ = (spanPlane - stepCells - slotEyeZ) / rateZ;
         }
         double start = Math.min(spanStart, Math.max(partStart, Math.max(prevX, Math.max(prevY, prevZ))));
         if (rateX != 0.0 && !(nextX > start)) {
@@ -1183,9 +1198,9 @@ public final class LampFogMarch {
             double slotEyeX = slotOrigins[base] + eyesInCascade[base];
             double slotEyeY = slotOrigins[base + 1] + eyesInCascade[base + 1];
             double slotEyeZ = slotOrigins[base + 2] + eyesInCascade[base + 2];
-            double stepX = rateX != 0.0 ? STEP_CELLS / Math.abs(rateX) : NO_CROSSING;
-            double stepY = rateY != 0.0 ? STEP_CELLS / Math.abs(rateY) : NO_CROSSING;
-            double stepZ = rateZ != 0.0 ? STEP_CELLS / Math.abs(rateZ) : NO_CROSSING;
+            double stepX = rateX != 0.0 ? stepCells / Math.abs(rateX) : NO_CROSSING;
+            double stepY = rateY != 0.0 ? stepCells / Math.abs(rateY) : NO_CROSSING;
+            double stepZ = rateZ != 0.0 ? stepCells / Math.abs(rateZ) : NO_CROSSING;
             for (int part = 0; part < 2; part++) {
                 double partStart = part == 0 ? regionStart : Math.max(regionStart, bandStart);
                 double partEnd = Math.min(marchEnd, part == 0 ? bandStart : bandEnd);
