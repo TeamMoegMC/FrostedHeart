@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.content.climate.thermal.mesh;
 
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -46,8 +47,20 @@ public final class MaterialBoundaryRegistry {
 
     private final Profile[] profiles;
 
-    private final double[][] directional;
-    private final double[][] solidBoosts;
+    private final FaceRules[] faceRules;
+
+    /** Shared by all states of one configured material. Each setting allocates only the six values it uses. */
+    private record FaceRules(double[] conductances, double[] solidBoosts) {
+        double conductance(int face, double fallback) {
+            if (conductances == null) return fallback;
+            double value = conductances[face];
+            return Double.isNaN(value) ? fallback : value;
+        }
+
+        double solidBoost(int face) {
+            return solidBoosts == null ? 1 : solidBoosts[face];
+        }
+    }
 
     public MaterialBoundaryRegistry(List<Profile> profiles) {
         this(profiles, Map.of());
@@ -62,48 +75,55 @@ public final class MaterialBoundaryRegistry {
     public MaterialBoundaryRegistry(List<Profile> profiles, Map<Integer, Map<BlockFace, Double>> overrides,
             Map<Integer, Map<BlockFace, Double>> boosts) {
         this.profiles = indexProfiles(profiles);
-        double[][] table = null;
-        for (var entry : overrides.entrySet()) {
-            int id = entry.getKey();
-            double scalar = this.profiles[id].faceConductanceWPerK();
-            for (var face : entry.getValue().entrySet()) {
+        var configured = new HashSet<>(overrides.keySet());
+        configured.addAll(boosts.keySet());
+        FaceRules[] rules = null;
+        for (int id : configured) {
+            var profile = this.profiles[id];
+            double[] conductances = null, factors = null;
+            for (var face : overrides.getOrDefault(id, Map.of()).entrySet()) {
                 double value = face.getValue();
                 if (!Double.isFinite(value) || value < 0) throw new IllegalArgumentException("invalid face conductance: " + value);
-                if (value == scalar && value == this.profiles[id].solidFaceConductanceWPerK()) continue;
-                if (table == null) table = new double[this.profiles.length][];
-                if (table[id] == null) {
-                    table[id] = new double[BlockFace.COUNT];
-                    Arrays.fill(table[id], Double.NaN);
+                if (value == profile.faceConductanceWPerK() && value == profile.solidFaceConductanceWPerK()) continue;
+                if (conductances == null) {
+                    conductances = new double[BlockFace.COUNT];
+                    Arrays.fill(conductances, Double.NaN);
                 }
-                table[id][face.getKey().ordinal()] = value;
+                conductances[face.getKey().ordinal()] = value;
+            }
+            for (var face : boosts.getOrDefault(id, Map.of()).entrySet()) {
+                double factor = face.getValue();
+                if (!Double.isFinite(factor) || factor < 1) throw new IllegalArgumentException("invalid solid contact boost: " + factor);
+                if (factor == 1) continue;
+                if (factors == null) {
+                    factors = new double[BlockFace.COUNT];
+                    Arrays.fill(factors, 1);
+                }
+                factors[face.getKey().ordinal()] = factor;
+            }
+            if (conductances != null || factors != null) {
+                if (rules == null) rules = new FaceRules[this.profiles.length];
+                rules[id] = new FaceRules(conductances, factors);
             }
         }
-        directional = table;
-        solidBoosts = boosts.isEmpty() ? null : new double[this.profiles.length][];
-        boosts.forEach((id, faces) -> {
-            double[] factors = new double[BlockFace.COUNT];
-            Arrays.fill(factors, 1);
-            faces.forEach((face, factor) -> {
-                if (!Double.isFinite(factor) || factor < 1) throw new IllegalArgumentException("invalid solid contact boost: " + factor);
-                factors[face.ordinal()] = factor;
-            });
-            solidBoosts[id] = factors;
-        });
+        faceRules = rules;
     }
 
-    public boolean hasDirectionalFaces(int id) { return directional != null && directional[id] != null; }
+    private FaceRules rulesFor(int id) {
+        return faceRules == null ? null : faceRules[id];
+    }
+
+    /** Whether an air passage must resolve its terminal world face to select the surface conductance. */
+    public boolean hasDirectionalFaces(int id) {
+        var rules = rulesFor(id);
+        return rules != null && rules.conductances != null;
+    }
 
     /** Full-face conductance to air on a world-space face, in W/K. */
     public double faceConductance(int body, int face) {
-        return resolveFace(body, face, profiles[body].faceConductanceWPerK());
-    }
-
-    private double resolveFace(int body, int face, double fallback) {
-        if (hasDirectionalFaces(body)) {
-            double override = directional[body][face];
-            if (!Double.isNaN(override)) return override;
-        }
-        return fallback;
+        double fallback = profiles[body].faceConductanceWPerK();
+        var rules = rulesFor(body);
+        return rules == null ? fallback : rules.conductance(face, fallback);
     }
 
     /** Direct exchange between adjacent cells uses a whole face. Zero denotes an air profile. */
@@ -116,16 +136,25 @@ public final class MaterialBoundaryRegistry {
         int negative = axis * 2;
         if (first == 0) return faceConductance(second, negative);
         if (second == 0) return faceConductance(first, negative + 1);
-        double a = resolveFace(first, negative + 1, profiles[first].solidFaceConductanceWPerK());
-        if (a == 0) return 0;
-        double b = resolveFace(second, negative, profiles[second].solidFaceConductanceWPerK());
-        double conductance = area * 2 * a * b / (a + b);
-        if (solidBoosts == null) return conductance;
-        double[] firstBoost = solidBoosts[first], secondBoost = solidBoosts[second];
-        if (firstBoost == null && secondBoost == null) return conductance;
-        // Each interface uses the strongest of its two facing features exactly once.
-        return conductance * Math.max(firstBoost == null ? 1 : firstBoost[negative + 1],
-                secondBoost == null ? 1 : secondBoost[negative]);
+        double a = profiles[first].solidFaceConductanceWPerK(), b = profiles[second].solidFaceConductanceWPerK();
+        FaceRules left = rulesFor(first), right = rulesFor(second);
+        if (left == null && right == null) return interfaceConductance(area, a, b);
+
+        double leftBoost = 1, rightBoost = 1;
+        if (left != null) {
+            a = left.conductance(negative + 1, a);
+            leftBoost = left.solidBoost(negative + 1);
+        }
+        if (right != null) {
+            b = right.conductance(negative, b);
+            rightBoost = right.solidBoost(negative);
+        }
+        return a == 0 ? 0 : interfaceConductance(area, a, b) * Math.max(leftBoost, rightBoost);
+    }
+
+    /** Two opposing solid faces in series, with the same full-face normalization for both sides. */
+    private static double interfaceConductance(double area, double a, double b) {
+        return area * 2 * a * b / (a + b);
     }
 
     public Profile profileOrNull(int id) {

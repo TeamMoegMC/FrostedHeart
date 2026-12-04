@@ -8,6 +8,7 @@ import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockBrickLayout;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialBoundaryRegistry;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
 import com.teammoeg.frostedheart.content.climate.thermal.source.AirMixingRegion;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.AirFieldCheckpoint;
@@ -17,6 +18,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.runtime.ThermalMemoryBu
 import com.teammoeg.frostedheart.content.climate.thermal.source.SpatialEnergyBanks;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
@@ -35,6 +37,29 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder("frostedheart_tiled_thermal")
 @PrefixGameTestTemplate(false)
 public final class TiledThermalFieldGameTests {
+    /** Boost-only rows must keep air passage routing scalar and use the strongest facing solid boost once. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void solidBoostAndAirFaceOverridesAreIndependent(GameTestHelper helper) {
+        var law = MaterialThermalLaw.sensible(5400);
+        int stone = 1, boostOnly = 2, both = 3;
+        var registry = new MaterialBoundaryRegistry(List.of(
+                new MaterialBoundaryRegistry.Profile(stone, 1.4, 10, law),
+                new MaterialBoundaryRegistry.Profile(boostOnly, 1.4, 10, law),
+                new MaterialBoundaryRegistry.Profile(both, 1.4, 10, law)),
+                Map.of(both, Map.of(BlockFace.NEGATIVE_Y, 5.0, BlockFace.POSITIVE_X, 0.0)),
+                Map.of(boostOnly, Map.of(BlockFace.POSITIVE_Y, 3.0), both, Map.of(BlockFace.NEGATIVE_Y, 2.0)));
+        helper.assertTrue(!registry.hasDirectionalFaces(boostOnly), "a solid boost alone keeps air routes scalar");
+        helper.assertTrue(registry.hasDirectionalFaces(both), "an air face override requires direction");
+        near(helper, 10, registry.fullFaceConductance(stone, stone, 1), "ordinary solid pair");
+        near(helper, 30, registry.fullFaceConductance(boostOnly, stone, 1), "boost-only upper face");
+        near(helper, 20, registry.fullFaceConductance(boostOnly, both, 1), "larger of the facing boosts");
+        near(helper, 10, registry.fullFaceConductance(both, boostOnly, 1), "reversed pair uses opposite faces");
+        near(helper, 1.4, registry.fullFaceConductance(boostOnly, 0, 1), "air above the boosted face");
+        near(helper, 5, registry.fullFaceConductance(0, both, 1), "air below the overridden face");
+        near(helper, 0, registry.fullFaceConductance(both, stone, 0), "insulating face override");
+        helper.succeed();
+    }
+
     /** Exact arguments, adjacent doubles and evicted entries keep the reference relaxation bits. */
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void repeatedMaterialRelaxationMatchesDirectEvaluation(GameTestHelper helper) {

@@ -304,6 +304,11 @@ material's value. An indirect air passage uses the first face of the selected
 path at the material body. Fuel power and Steam Powered boiler HU still follow
 their respective source and block entity definitions. See the [face exchange tests and timing record](../../diary/2026-12-04_03-25-00_thermal-development-and-validation.md#材料六面热导).
 
+`MaterialBoundaryRegistry` compiles face overrides and solid boosts into one sparse table indexed by material profile.
+An ordinary solid pair reads its two default conductances and returns after checking the two table entries.
+A profile with only a solid boost keeps scalar air-passage routing. `TiledThermalField` reuses the resulting
+three-axis weights in its eight-entry cache for sensible heat exchange.
+
 Latent energy comes from the source/target C/O references described below.
 The old `phaseBaseEnergyJPerHeatCapacity` probability-derived configuration is removed.
 
