@@ -55,6 +55,8 @@ public final class TownRoadNetwork {
         return steps.get(Math.min(1, steps.size() - 1));
     }
     public boolean working(BlockPos node) { return working.contains(node); }
+    /** Whether some road of this network steps on {@code pos}. */
+    public boolean onRoute(BlockPos pos) { return locations.containsKey(pos); }
     public BlockPos nodeAt(int x, int z, BlockPos fallback) {
         return working.stream().filter(pos -> pos.getX() == x && pos.getZ() == z).sorted().findFirst().orElse(fallback);
     }

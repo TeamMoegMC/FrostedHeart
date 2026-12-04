@@ -70,9 +70,9 @@ public final class CampfireCalibrationGameTests {
             var materials = profiles.materials();
             int fireSignature = profiles.states().signatureId(level.getBlockState(fire));
             var fireMaterial = materials.profileOrNull(profiles.signatures().materialProfileId(fireSignature));
-            double fireG = fireMaterial.faceConductanceWPerK();
+            double fireG = fireMaterial.solidFaceConductanceWPerK();
             int stone = profiles.states().signatureId(Blocks.STONE.defaultBlockState());
-            double stoneG = materials.profileOrNull(profiles.signatures().materialProfileId(stone)).faceConductanceWPerK();
+            double stoneG = materials.profileOrNull(profiles.signatures().materialProfileId(stone)).solidFaceConductanceWPerK();
             double contactG = 2 * fireG * stoneG / (fireG + stoneG);
             helper.assertTrue(producer.register(new SpatialSourceTimeline.Descriptor(fire.asLong(), 1, ThermalSourceMode.POWER_SOURCE,
                     fire.getX(), fire.getY(), fire.getZ(), source.profileId(), WorkerPhysicalSourceBindings.initialPorts(fire.asLong(), source)),

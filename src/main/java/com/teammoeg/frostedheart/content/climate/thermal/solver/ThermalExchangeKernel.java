@@ -73,6 +73,21 @@ public final class ThermalExchangeKernel {
 
     /** Caller-owned result for a pair that can cross sensible/latent branches. */
     public static final class MutableMaterialPairResult {
+        static final int RELAXATION_SLOTS = 16;
+        private final long[] exponentBits = new long[RELAXATION_SLOTS];
+        private final double[] relaxation = new double[RELAXATION_SLOTS];
+
+        /** Exact relaxation for a dimensionless exponent, shared by all pairs using this worker scratch. */
+        double relaxation(double exponent) {
+            long bits = Double.doubleToRawLongBits(exponent);
+            int slot = (int) it.unimi.dsi.fastutil.HashCommon.mix(bits) & (RELAXATION_SLOTS - 1);
+            if (exponentBits[slot] != bits) {
+                relaxation[slot] = -Math.expm1(-exponent);
+                exponentBits[slot] = bits;
+            }
+            return relaxation[slot];
+        }
+
         private double firstJ, secondJ;
         private byte firstBranch, secondBranch;
         private boolean firstWaiting, secondWaiting;
@@ -121,7 +136,7 @@ public final class ThermalExchangeKernel {
                 if (delta == 0 || Math.signum(delta) != direction) break;
                 double slope = first.slopeKPerJ(firstJ, firstBranch) + second.slopeKPerJ(secondJ, secondBranch);
                 double requested = slope == 0 ? Math.abs(delta) * conductance * remaining
-                        : Math.abs(delta) / slope * -Math.expm1(-conductance * slope * remaining);
+                        : Math.abs(delta) / slope * out.relaxation(conductance * slope * remaining);
                 double transferred = Math.min(requested, limit);
                 if (transferred == 0) break;
                 firstJ -= direction * transferred; secondJ += direction * transferred; updates++;

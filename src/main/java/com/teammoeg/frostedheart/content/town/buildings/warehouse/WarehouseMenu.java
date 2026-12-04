@@ -150,12 +150,12 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 
 			for (VirtualItemStack vStack : changes) {
 				this.clientItemList.add(vStack);
-				this.clientItemMap.put(SimpleItemKey.from(vStack), vStack);
+				this.clientItemMap.put(vStack.getKey(), vStack);
 			}
 		} else {
 			//增量模式
 			for (VirtualItemStack change : changes) {
-				SimpleItemKey key = SimpleItemKey.from(change);
+				SimpleItemKey key = change.getKey();
 				VirtualItemStack existing = this.clientItemMap.get(key);
 
 				if (change.getAmount() <= 0) {

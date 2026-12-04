@@ -264,3 +264,9 @@ store 以 `changeVersion` 与 `encodedVersion` 判断单栋缓存是否过期。
 - 任务书（整合包仓库 `twr_quests` 语言文件与 `building_town_expansion.snbt`）：“城镇建筑的基本规则”新增四段——
   什么算路（两格高、每步上下一格、梯子和门可过，不需特定方块）、从门口算起每段 60 步并可由建筑接力、矿井不用连路、
   连塔优先与无塔取最大片、J 视图的颜色；“城镇如何运转”补一句需要道路相连。
+
+## 镇长印章的房间快捷入口
+
+`TownManagerItem.use` 在服务端按玩家脚部方块匹配本队建筑的 `OccupiedZoneInfo`，复用已加载核心的菜单打开房间界面；没有匹配时保留城镇总览。不主动加载区块。
+
+通过镇长印章创建的 `CBlockEntityMenu` 在菜单初始化前设置 `openedByMayorsSeal`，公共校验器与 `WorkshopMenu.stillValid` 跳过距离限制，仍检查核心存续与维度。直接点击核心打开的菜单保持原有距离限制；标记仅属于当前菜单实例。

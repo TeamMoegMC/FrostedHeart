@@ -135,7 +135,8 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
         Double foodDays = status != null && status.foodReserveDays().available() ? status.foodReserveDays().value() : null;
         int population = status != null ? status.population() : town == null ? 0 : town.getAllResidents().size();
         view = WarehouseViewPresenter.present(new WarehouseViewPresenter.Inputs(menu.getBuilding().orElse(null), pos(), town,
-                town == null ? "" : town.getName(), day, menu.getAllResources(), foodDays, population));
+                town == null ? "" : town.getName(), day, menu.getAllResources(), foodDays, population),
+                activeTab == WarehouseViewPresenter.TAB_OVERVIEW);
         composeNotes(view.notes(), view.talk());
         trackStatus(view.header().status());
         trackFrost(view.header().frost());

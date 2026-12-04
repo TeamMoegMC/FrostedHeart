@@ -74,6 +74,12 @@ final class FlywheelCitizenBackend implements CitizenRenderBackend, InstancingEn
 	private int activeBatchCount;
 	private int lightSamplesSinceFrame;
 	private long dirtyBytesSinceFrame;
+	/**
+	 * Flywheel animation ticks minus presentation-clock ticks, measured while rendering. Both clocks
+	 * advance once per unpaused client tick, but during a client tick Flywheel's END handler may run
+	 * before or after ours; measuring in a frame keeps snapshot times independent of that order.
+	 */
+	private double animationOffsetTicks = Double.NaN;
 
 	@Override
 	public String name() {
@@ -138,6 +144,8 @@ final class FlywheelCitizenBackend implements CitizenRenderBackend, InstancingEn
 	@Override
 	public void render(RenderLevelStageEvent event) {
 		long frameStart = System.nanoTime();
+		// Both clocks share the frame's partial tick here, so their difference is a whole tick count.
+		animationOffsetTicks = Math.rint(AnimationTickHolder.getRenderTime() - ClientCitizen.currentTimeSeconds() * 20.0);
 		long dirtyBytes = dirtyBytesSinceFrame;
 		int lightSamples = lightSamplesSinceFrame;
 		dirtyBytesSinceFrame = 0L;
@@ -394,9 +402,9 @@ final class FlywheelCitizenBackend implements CitizenRenderBackend, InstancingEn
 		data.pos1Z = (float) ((citizen.roadPoseActive ? citizen.roadZ1 : citizen.z1) - originZ);
 
 		// Keep snapshot timestamps in the same clock domain as shader uniform uTime.
-		float animationNow = AnimationTickHolder.getRenderTime();
-		data.snapshotTime = wrapAnimationTime(animationNow
-				+ (float) (((citizen.roadPoseActive ? citizen.roadTime : citizen.snapshotStartSeconds()) - gameNow) * 20.0));
+		double animationOffset = animationOffsetTicks(gameNow);
+		data.snapshotTime = wrapAnimationTime((float) ((citizen.roadPoseActive ? citizen.roadTime
+				: citizen.snapshotStartSeconds()) * 20.0 + animationOffset));
 		double interval = citizen.snapshotDurationSeconds();
 		data.snapshotDuration = citizen.roadPoseActive ? 1 : (float) (interval * 20.0);
 
@@ -414,10 +422,11 @@ final class FlywheelCitizenBackend implements CitizenRenderBackend, InstancingEn
 		int yawTarget = citizen.roadClimbing ? citizen.roadYaw : CitizenState.DIR_TO_YAW[citizen.dir & 15] & 0xFF;
 		data.yawStart = yawStart;
 		data.yawDelta = shortYawDelta(yawStart, yawTarget);
-		data.yawTime = wrapAnimationTime(animationNow);
+		data.yawTime = wrapAnimationTime((float) (gameNow * 20.0 + animationOffset));
 		data.moving = (byte) (citizen.roadClimbing ? 2 : moving ? 1 : 0);
 		data.sleeping = (byte) ((citizen.state & 0xFF) == CitizenState.SLEEP ? 1 : 0);
-		data.phase = encodeWalkPhase(citizen.walkPhase());
+		// Road segments restart every tick, so they carry their own continuous phase.
+		data.phase = encodeWalkPhase(citizen.roadPoseActive ? citizen.roadWalkPhase : citizen.walkPhase());
 		data.age = (byte) citizen.age();
 	}
 
@@ -456,6 +465,12 @@ final class FlywheelCitizenBackend implements CitizenRenderBackend, InstancingEn
 	private void markDirty(CitizenInstanceData data) {
 		data.markDirty();
 		dirtyBytesSinceFrame += INSTANCE_STRIDE_BYTES;
+	}
+
+	/** Offset from presentation-clock ticks to shader ticks; before the first frame, measured on the spot. */
+	private double animationOffsetTicks(double gameNow) {
+		return Double.isNaN(animationOffsetTicks)
+				? AnimationTickHolder.getRenderTime() - gameNow * 20.0 : animationOffsetTicks;
 	}
 
 	static float wrapAnimationTime(float time) {

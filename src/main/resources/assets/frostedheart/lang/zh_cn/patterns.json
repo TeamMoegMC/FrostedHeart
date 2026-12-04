@@ -1,0 +1,13 @@
+{
+  "block.frostedheart.pattern_workbench": "样板工作台",
+  "item.frostedheart.town_pattern": "城镇生产样板",
+  "pattern.frostedheart.blank": "空白工单 · 在样板工作台记录",
+  "pattern.frostedheart.exact": "已切换为精确物品",
+  "pattern.frostedheart.encode": "写入样板",
+  "pattern.frostedheart.invalid": "无法模拟该配方，请检查材料及类型",
+  "pattern.frostedheart.hint": "持物放置 · 左键 Tag · 右键清除",
+  "pattern.frostedheart.type.crafting": "合成样板",
+  "pattern.frostedheart.type.smelting": "熔炉样板",
+  "pattern.frostedheart.type.blasting": "高炉样板",
+  "pattern.frostedheart.preview": "主产物预览"
+}

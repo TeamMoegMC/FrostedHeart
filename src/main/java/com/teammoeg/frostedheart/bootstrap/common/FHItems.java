@@ -29,6 +29,8 @@ import com.teammoeg.frostedheart.bootstrap.reference.FHArmorMaterial;
 import com.teammoeg.frostedheart.bootstrap.reference.FHFoodProperties;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.agriculture.Fertilizer;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxFeature;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxItem;
 import com.teammoeg.frostedheart.content.climate.block.stove.CassetteStoveBlockEntity;
 import com.teammoeg.frostedheart.content.health.food.CannedFoodItem;
 import com.teammoeg.frostedheart.content.health.food.FHSoupItem;
@@ -85,6 +87,7 @@ import static com.teammoeg.frostedheart.bootstrap.reference.FHTags.forgeItemTag;
 public class FHItems {
 
     public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, FHMain.MODID);
+    public static final RegistryObject<Item> TOWN_PATTERN = ITEMS.register("town_pattern", com.teammoeg.frostedheart.content.town.pattern.PatternItem::new);
     public static final RegistryObject<Item> ALKANE_CANISTER = ITEMS.register("alkane_canister",
             () -> new Item(new Item.Properties().durability(CassetteStoveBlockEntity.FULL_CANISTER_TICKS)
                     .setNoRepair()) {
@@ -108,6 +111,9 @@ public class FHItems {
     }
 
     public static void init() {
+        if (GreyboxFeature.CHARGE_PROTOTYPE) {
+            ITEMS.register("firearm_greybox_charge", () -> new GreyboxItem(createProps(), GreyboxItem.Profile.CHARGE));
+        }
         ITEMS.register(StrataDrillItem.ID, () -> CompatModule.isTetraLoaded()
                 ? TetraDrillFactory.create() : new StrataDrillItem());
     }
@@ -1353,6 +1359,12 @@ thinner.png
         REGISTRATE.setCreativeTab(FHTabs.TOOLS);
     }
 
+    public static final ItemEntry<GreyboxItem> BOLT_ACTION_RIFLE = REGISTRATE
+            .item("bolt_action_rifle", properties -> new GreyboxItem(properties, GreyboxItem.Profile.MANUAL))
+            .lang("Bolt-Action Rifle")
+            .model(FHBlockStateGen.existingItemModel())
+            .register();
+
     // Equipment and tools
     public static final ItemEntry<OxygenCandleItem> oxygen_candle = REGISTRATE.item("oxygen_candle", OxygenCandleItem::new)
             .tag(FHTags.Items.CURIOS_BACK.tag)
@@ -1425,6 +1437,12 @@ thinner.png
             .properties(p -> p.stacksTo(1))
             .model(FHBlockStateGen.existingItemModel())
             .lang("Huge Snow Sack")
+            .register();
+    public static final ItemEntry<com.teammoeg.frostedheart.content.space.communications.RadioTelegraphItem> RADIO_TELEGRAPH = REGISTRATE
+            .item("radio_telegraph", com.teammoeg.frostedheart.content.space.communications.RadioTelegraphItem::new)
+            .properties(p -> p.stacksTo(1))
+            .model(FHBlockStateGen.existingItemModel())
+            .lang("Radio Telegraph")
             .register();
     public static final ItemEntry<TownManagerItem> town_manager = REGISTRATE
             .item("mayors_seal", TownManagerItem::new)

@@ -1,7 +1,14 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft;
 
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
+import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
+import net.minecraft.world.level.block.state.BlockState;
+import java.util.HashMap;
+import java.util.Map;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ResolvedGeometryBatch;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ThermalInputBatch;
@@ -85,6 +92,46 @@ public final class TiledThermalGeometryGameTests {
         } finally {
             MinecraftThermalInput.closeActiveLevel(level);
             for (int x = firstChunk; x <= lastChunk; x++) level.setChunkForced(x, origin.getZ() >> 4, false);
+        }
+        helper.succeed();
+    }
+
+    /** A slab material's first step turns north before reaching an air outlet to its west. */
+    @GameTest(template = "phase0a_empty", batch = "material_face_passage", timeoutTicks = 600)
+    public static void bentPassageUsesFaceAtTheMaterial(GameTestHelper helper) throws Exception {
+        var level = helper.getLevel();
+        var origin = helper.absolutePos(new BlockPos(4, 8, 4));
+        origin = new BlockPos(origin.getX() & ~3, origin.getY() & ~3, origin.getZ() & ~3);
+        var air = origin.offset(1, 1, 1);
+        var elbow = air.east();
+        var body = elbow.south();
+        for (var pos : BlockPos.betweenClosed(origin, origin.offset(3, 3, 3)))
+            level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(air, Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(elbow, Blocks.OAK_SLAB.defaultBlockState());
+        level.setBlockAndUpdate(body, Blocks.STONE_SLAB.defaultBlockState());
+        var cache = StateTransitionData.class.getDeclaredField("cache");
+        cache.setAccessible(true);
+        @SuppressWarnings("unchecked") var previous = (Map<BlockState, StateTransitionData>) cache.get(null);
+        try {
+            for (String insulated : new String[]{"west", "north"}) {
+                var recipe = StateTransitionData.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+                        {"block":{"Name":"minecraft:stone_slab"},"face_conductance_w_per_k":{"%s":0}}
+                        """.formatted(insulated))).result().orElseThrow();
+                var rules = new HashMap<>(previous);
+                rules.put(level.getBlockState(body), recipe);
+                cache.set(null, Map.copyOf(rules));
+                MinecraftThermalInput.closeActiveLevel(level);
+                MinecraftThermalProfiles.invalidate();
+                try (var simulation = new ThermalMaterialBehaviorGameTests.Simulation(helper, origin, 4, 4, 4, 0, false)) {
+                    double g = simulation.airConductance(simulation.slot(body), simulation.slot(air));
+                    helper.assertTrue(insulated.equals("north") ? g == 0 : g > 0,
+                            "bend insulation at " + insulated + ": G=" + g);
+                }
+            }
+        } finally {
+            cache.set(null, previous);
+            MinecraftThermalProfiles.invalidate();
         }
         helper.succeed();
     }

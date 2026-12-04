@@ -24,9 +24,7 @@ import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.PrimaryLayer;
 import com.teammoeg.chorda.client.cui.base.UIElement;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.network.chat.Component;
 
-import java.util.List;
 
 /** CUI primary layer for the goggles readout, following KeyHintOverlay and TipOverlay's lifecycle. */
 public final class GoggleOverlay extends PrimaryLayer {
@@ -46,7 +44,7 @@ public final class GoggleOverlay extends PrimaryLayer {
     @Override
     public void onBeforeRender() {
         super.onBeforeRender();
-        readout.lines = TemperatureGoggleRenderer.collectFrameInformation();
+        readout.data = TemperatureGoggleRenderer.collectFrameInformation();
         // Styles own screen-relative placement; the element supplies their full viewport.
 //        int width = ClientUtils.screenWidth();
 //        int height = ClientUtils.screenHeight();
@@ -59,13 +57,13 @@ public final class GoggleOverlay extends PrimaryLayer {
 
     /** Persistent CUI leaf that renders the selected style from the current frame's data. */
     private static final class ReadoutElement extends UIElement {
-        private List<Component> lines = List.of();
+        private TemperatureGoggleRenderer.OverlayReadout data = TemperatureGoggleRenderer.OverlayReadout.EMPTY;
         private float framePartialTick;
 
         private ReadoutElement(PrimaryLayer parent) { super(parent); }
 
         @Override
-        public boolean isVisible() { return !lines.isEmpty(); }
+        public boolean isVisible() { return !data.tooltip().isEmpty(); }
 
         @Override
         public void updateRenderInfo(int x, int y, double mouseX, double mouseY, float partialTick) {
@@ -77,7 +75,7 @@ public final class GoggleOverlay extends PrimaryLayer {
         @Override
         public void render(GuiGraphics graphics, int x, int y, int width, int height, RenderingHint hint) {
 //            hint.theme(this).drawTooltip(graphics, lines, x ,y, 0);
-            TemperatureGoggleRenderer.drawReadout(graphics, lines, framePartialTick, ClientUtils.screenWidth(), ClientUtils.screenHeight());
+            TemperatureGoggleRenderer.drawReadout(graphics, data, framePartialTick, ClientUtils.screenWidth(), ClientUtils.screenHeight());
         }
     }
 }

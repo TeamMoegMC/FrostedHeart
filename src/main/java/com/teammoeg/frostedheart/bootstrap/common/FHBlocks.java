@@ -167,6 +167,7 @@ public class FHBlocks {
             .register();
 
     public static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, FHMain.MODID);
+    public static final RegistryObject<com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchBlock> PATTERN_WORKBENCH = register("pattern_workbench", com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchBlock::new, block -> new net.minecraft.world.item.BlockItem(block, new net.minecraft.world.item.Item.Properties()));
 
     @Deprecated
     protected static <T extends Block> RegistryObject<T> register(String name, Supplier<T> block, String itemName, Function<T, Item> item) {
@@ -2636,6 +2637,30 @@ public class FHBlocks {
             .simpleItem()
             .lang("Transport Station")
             .register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.town.buildings.workshop.CraftingWorkshopBlock> CRAFTING_WORKSHOP = REGISTRATE
+        .block("crafting_workshop", com.teammoeg.frostedheart.content.town.buildings.workshop.CraftingWorkshopBlock::new)
+        .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
+        .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
+        .transform(axeOnly())
+        .blockstate((ctx, provider) -> {
+            var side = provider.modLoc("block/transport_station");
+            provider.simpleBlock(ctx.get(), provider.models().cube(ctx.getName(), provider.mcLoc("block/spruce_planks"),
+                provider.mcLoc("block/crafting_table_top"), side, side, side, side).texture("particle", side));
+        })
+        .simpleItem().lang("Crafting Workshop").register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.town.buildings.workshop.BlacksmithBlock> BLACKSMITH = REGISTRATE
+        .block("blacksmith", com.teammoeg.frostedheart.content.town.buildings.workshop.BlacksmithBlock::new)
+        .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
+        .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
+        .transform(axeOnly())
+        .blockstate((ctx, provider) -> {
+            var side = provider.modLoc("block/transport_station");
+            provider.simpleBlock(ctx.get(), provider.models().cube(ctx.getName(), provider.mcLoc("block/spruce_planks"),
+                provider.mcLoc("block/smithing_table_top"), side, side, side, side).texture("particle", side));
+        })
+        .simpleItem().lang("Blacksmith").register();
 
     public static final BlockEntry<ResearchInstituteBlock> RESEARCH_INSTITUTE = REGISTRATE
             .block("research_institute", ResearchInstituteBlock::new)

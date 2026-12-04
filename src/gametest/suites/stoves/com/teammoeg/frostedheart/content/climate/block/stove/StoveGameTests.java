@@ -26,6 +26,8 @@ import com.teammoeg.chorda.dataholders.team.TeamsAPI;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
+import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.StateStaticThermalResolver;
 import com.teammoeg.frostedresearch.ResearchHooks;
 import com.teammoeg.frostedresearch.api.TeamResearchService;
@@ -171,9 +173,36 @@ public final class StoveGameTests {
 
     private static void assertThermalGeometry(Fixture f, Direction front) {
         var state = f.level.getBlockState(f.pos);
-        f.h.assertTrue(StateStaticThermalResolver.ventilation(state) == 75
-                        && StateStaticThermalResolver.fullContactFaces(state) == 0,
-                "movement hitboxes must not change the thermal geometry: " + front);
+        f.h.assertTrue(StateStaticThermalResolver.ventilation(state) == 75,
+                "both stove models retain airflow around their bodies: " + front);
+    }
+
+    @GameTest(template = TEMPLATE)
+    public static void ironStoveUsesCampfireExchangeOnAllFaces(GameTestHelper h) {
+        var profiles = MinecraftThermalProfiles.prepare();
+        var signatures = profiles.signatures();
+        int stone = profiles.states().signatureId(Blocks.STONE.defaultBlockState());
+        int campfire = profiles.states().signatureId(Blocks.CAMPFIRE.defaultBlockState());
+        int campfireBody = signatures.materialProfileId(campfire);
+        for (Direction front : Direction.Plane.HORIZONTAL) {
+            var stove = FHBlocks.IRON_ROOM_STOVE.get().defaultBlockState().setValue(IronRoomStoveBlock.FACING, front);
+            int cold = profiles.states().signatureId(stove);
+            int lit = profiles.states().signatureId(stove.setValue(IronRoomStoveBlock.LIT, true));
+            int body = signatures.materialProfileId(cold);
+            h.assertTrue(signatures.contactClass(cold) == signatures.contactClass(lit),
+                    "lighting does not change the exchange faces: " + front);
+            h.assertTrue(profiles.materials().profileOrNull(body).thermalLaw().capacityJPerK() == 4200,
+                    "the stove retains its metal body heat capacity");
+            for (BlockFace face : BlockFace.values()) {
+                int side = face.ordinal();
+                h.assertTrue(profiles.materials().faceConductance(body, side) == profiles.materials().faceConductance(campfireBody, side),
+                        "same air-side conductance as the campfire: " + face);
+                h.assertTrue(signatures.contactFraction(cold, stone, side) == 1
+                                && signatures.contactFraction(cold, stone, side) == signatures.contactFraction(campfire, stone, side),
+                        "same full-face solid contact as the campfire: " + face);
+            }
+        }
+        h.succeed();
     }
 
     @GameTest(template = TEMPLATE)

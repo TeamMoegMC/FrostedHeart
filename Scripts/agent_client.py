@@ -21,6 +21,7 @@ Apart from the bridge class, the client has the same mods and data as a plain ./
     look <yaw> <pitch>             set the view direction
     lookat <x> <y> <z>             look at the centre of a block
     key <name>                     press a key: e, escape, key.mouse.right (use the looked-at block), ...
+    mouseedge <button> <press|release|tap>  post an in-world Forge mouse edge without moving the cursor
     type <text>                    type text into the open screen
     click <x> <y> [left|right|middle]       click inside the open screen
     drag <x1> <y1> <x2> <y2>       press at x1,y1, drag to x2,y2 with the left button, release (sliders, reordering)
@@ -37,6 +38,7 @@ Apart from the bridge class, the client has the same mods and data as a plain ./
     screenshot [name]              save a PNG of the next frame and return its path
     wait <ticks>                   wait for game ticks
     roads setup|populate|status    disposable town-road fixture / real residents / rendering observations
+    roads motion <ticks> [label]   per-frame drawn resident positions to <gameDir>/agent/motion-<label>.csv
     roads hunting                 create a hunting sample in a disposable fixture
     roads temperature <celsius>   hold sample temperatures AFTER opening the menu; sync via TownSync
     roads language zh_cn|en_us     switch language and reload resources

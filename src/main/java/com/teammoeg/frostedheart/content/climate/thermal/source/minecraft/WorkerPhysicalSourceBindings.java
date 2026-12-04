@@ -38,6 +38,8 @@ import com.teammoeg.frostedheart.content.climate.thermal.topology.WorkerPageStor
 import com.teammoeg.frostedheart.content.climate.thermal.topology.AirGeometryView;
 import com.teammoeg.frostedheart.content.climate.thermal.topology.RegionalContinuationBoundary;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
@@ -61,10 +63,14 @@ import java.util.Objects;
  * 顺序更新 ledger，不扫描无关 Page。</p>
  */
 public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.BindingUpdates {
+    // Spare bit in the snapshot's face byte. Cleared when the mixing index is built.
+    private static final int MIXING_OUTLET_FLAG = 0x80;
+
     private final WorkerPageStore pages;
     private final ThermalCellArena arena;
     private final ThermalSignatureTable signatures;
     private final MinecraftPhysicalSourceProfile campfireProfile;
+    private final boolean enableHeatSourceAirMixing;
     private final AirLoadTable airLoads;
     private final Long2ObjectOpenHashMap<SourceDescriptor> sources = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<LongOpenHashSet> sourcesBySection =
@@ -72,7 +78,6 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
     private final LongOpenHashSet dirtySources = new LongOpenHashSet();
     private final LongArrayList dirtyOrder = new LongArrayList();
     private final Long2LongOpenHashMap mixingChanges = new Long2LongOpenHashMap();
-    private final LongSet pendingMixing = LongSets.unmodifiable(mixingChanges.keySet());
     private long mixingRevision;
     /** Sources whose bound air outlet can extend a Section boundary. */
     private final java.util.HashSet<SourceDescriptor> crossSectionSources = new java.util.HashSet<>();
@@ -81,12 +86,15 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
     private final WorkerPageStore.MutableAirTarget airTarget =
             new WorkerPageStore.MutableAirTarget();
 
+    /** Captures the source mixing switch once for this worker's lifetime. */
     public WorkerPhysicalSourceBindings(WorkerPageStore pages, ThermalCellArena arena, ThermalSignatureTable signatures,
-            MinecraftPhysicalSourceProfile campfireProfile, AirLoadTable airLoads) {
+            MinecraftPhysicalSourceProfile campfireProfile, boolean enableHeatSourceAirMixing,
+            AirLoadTable airLoads) {
         this.pages = pages;
         this.arena = arena;
         this.signatures = signatures;
         this.campfireProfile = Objects.requireNonNull(campfireProfile, "campfireProfile");
+        this.enableHeatSourceAirMixing = enableHeatSourceAirMixing;
         this.airLoads = airLoads;
     }
 
@@ -112,40 +120,17 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
         void accept(int x, int y, int z, BlockFace face);
     }
 
-    /**
-     * One private build's emitter membership and mixing invalidations. Positions retain
-     * the live traversal order; neither mutable descriptors nor binding addresses escape.
-     * Geometry remains owned by the topology plan for the duration of this build.
-     */
+    /** Captures the emitting air outlets in traversal order for an isolated geometry build. */
     public FrozenSources freeze() {
-        return freezeSources(sources.values(), null, Long.MAX_VALUE);
-    }
-
-    public FrozenSources freeze(LongSet sections, long tick) {
-        var selected = new LongOpenHashSet();
-        var entries = new java.util.ArrayList<SourceDescriptor>();
-        for (long section : sections) {
-            var indexed = sourcesBySection.get(section);
-            if (indexed == null) continue;
-            for (long id : indexed) if (selected.add(id)) {
-                var source = sources.get(id);
-                if (source != null && source.birthTick <= tick) entries.add(source);
-            }
-        }
-        return freezeSources(entries, sections, tick);
-    }
-
-    private FrozenSources freezeSources(java.util.Collection<SourceDescriptor> selected, LongSet sections, long tick) {
-        int count = 0;
-        for (var source : selected) if (source.emitting)
-            for (int port = 0; port < source.profile.portCount(); port++)
-                if (source.profile.port(port).kind() == PortKind.AIR_FACE && source.profile.port(port).powerShare() > 0) count++;
+        int count = activeAirPortCount();
         long[] positions = new long[count];
         byte[] faces = new byte[count];
-        var offsets = new Long2IntOpenHashMap(count);
+        Long2IntOpenHashMap offsets = null;
         int next = 0;
-        for (SourceDescriptor source : selected) {
+        for (SourceDescriptor source : sources.values()) {
             if (!source.emitting) continue;
+            boolean mixesAir = enableHeatSourceAirMixing && source.profile.hasAirMixingOutlets();
+            if (mixesAir && offsets == null) offsets = new Long2IntOpenHashMap(count);
             for (int index = 0; index < source.profile.portCount(); index++) {
                 Port port = source.profile.port(index);
                 if (port.kind() != PortKind.AIR_FACE || port.powerShare() == 0) continue;
@@ -153,50 +138,46 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
                 int y = source.anchorY + port.offsetY();
                 int z = source.anchorZ + port.offsetZ();
                 positions[next] = BlockPos.asLong(x, y, z);
-                faces[next++] = (byte) port.targetFace().ordinal();
-                offsets.addTo(sectionKey(x, y, z), 1);
+                int face = port.targetFace().ordinal();
+                if (mixesAir) {
+                    face |= MIXING_OUTLET_FLAG;
+                    offsets.addTo(sectionKey(x, y, z), 1);
+                }
+                faces[next++] = (byte) face;
             }
         }
-        var bySection = new Long2ObjectOpenHashMap<int[]>(offsets.size());
-        for (var entry : offsets.long2IntEntrySet()) {
-            bySection.put(entry.getLongKey(), new int[entry.getIntValue()]);
-            entry.setValue(0);
-        }
-        for (int index = 0; index < count; index++) {
-            long position = positions[index];
-            long section = sectionKey(BlockPos.getX(position), BlockPos.getY(position), BlockPos.getZ(position));
-            bySection.get(section)[offsets.addTo(section, 1)] = index;
-        }
-        var frozen = new FrozenSources(positions, faces, bySection,
-                new LongOpenHashSet(mixingChanges.keySet()), mixingRevision, signatures);
-        var diagnostics = com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalDiagnostics.observer;
-        if (diagnostics != null) diagnostics.sourceFrozen(this, frozen, sections, tick);
-        return frozen;
+        return new FrozenSources(positions, faces, indexMixingOutlets(positions, faces, offsets), signatures);
     }
 
-    /** Upper bound for new snapshot backing plus its temporary section counters. */
-    public long frozenPreparationBytes() {
-        // Empty backing: snapshot/arrays 96, section map 288, dirty set 160,
-        // temporary counters 224. The variable bound allows one section per port.
-        return 768L + 256L * activeAirPortCount() + 64L * mixingChanges.size();
+    private static Long2ObjectMap<int[]> indexMixingOutlets(long[] positions, byte[] faces,
+            Long2IntOpenHashMap offsets) {
+        if (offsets == null) return Long2ObjectMaps.emptyMap();
+        var mixingPortsBySection = new Long2ObjectOpenHashMap<int[]>(offsets.size());
+        for (var entry : offsets.long2IntEntrySet()) {
+            mixingPortsBySection.put(entry.getLongKey(), new int[entry.getIntValue()]);
+            entry.setValue(0);
+        }
+        for (int index = 0; index < positions.length; index++) {
+            if ((faces[index] & MIXING_OUTLET_FLAG) == 0) continue;
+            faces[index] ^= MIXING_OUTLET_FLAG;
+            long position = positions[index];
+            long section = sectionKey(BlockPos.getX(position), BlockPos.getY(position), BlockPos.getZ(position));
+            mixingPortsBySection.get(section)[offsets.addTo(section, 1)] = index;
+        }
+        return mixingPortsBySection;
     }
 
     public static final class FrozenSources {
         private final long[] positions;
         private final byte[] faces;
-        private final Long2ObjectOpenHashMap<int[]> bySection;
-        private final LongSet mixingChanges;
-        private final long mixingRevision;
+        private final Long2ObjectMap<int[]> mixingPortsBySection;
         private final ThermalSignatureTable signatures;
 
         private FrozenSources(long[] positions, byte[] faces,
-                Long2ObjectOpenHashMap<int[]> bySection, LongOpenHashSet mixingChanges, long mixingRevision,
-                ThermalSignatureTable signatures) {
+                Long2ObjectMap<int[]> mixingPortsBySection, ThermalSignatureTable signatures) {
             this.positions = positions;
             this.faces = faces;
-            this.bySection = bySection;
-            this.mixingChanges = LongSets.unmodifiable(mixingChanges);
-            this.mixingRevision = mixingRevision;
+            this.mixingPortsBySection = mixingPortsBySection;
             this.signatures = signatures;
         }
 
@@ -206,8 +187,6 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
             return geometry.resolveAirFaceTarget(BlockPos.getX(position), BlockPos.getY(position), BlockPos.getZ(position),
                     BlockFace.fromOrdinal(faces[index]), signatures, target) >= 0;
         }
-        public LongSet mixingChanges() { return mixingChanges; }
-        public long mixingRevision() { return mixingRevision; }
 
         /** Original emitter faces, before routing, for capturing this build's routing reads. */
         public void collectOriginalAirPorts(AirPortConsumer consumer) {
@@ -229,11 +208,11 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
         }
 
         public void collectMixingSources(AirMixingRegion region) {
-            if (positions.length == 0) return;
+            if (mixingPortsBySection.isEmpty()) return;
             for (int x = region.minX() >> 4; x <= region.maxX() >> 4; x++)
                 for (int y = region.minY() >> 4; y <= region.maxY() >> 4; y++)
                     for (int z = region.minZ() >> 4; z <= region.maxZ() >> 4; z++) {
-                        int[] ports = bySection.get(SectionPos.asLong(x, y, z));
+                        int[] ports = mixingPortsBySection.get(SectionPos.asLong(x, y, z));
                         if (ports == null) continue;
                         for (int port : ports) {
                             long position = positions[port];
@@ -245,9 +224,8 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
         public void recordBacking(AirBackingMeter meter) {
             if (!meter.objectOnce(this, 64)) return;
             meter.array(positions); meter.array(faces);
-            meter.container(bySection, bySection.size(), 16);
-            for (int[] ports : bySection.values()) meter.array(ports);
-            meter.container(mixingChanges, mixingChanges.size(), 8);
+            meter.container(mixingPortsBySection, mixingPortsBySection.size(), 16);
+            for (int[] ports : mixingPortsBySection.values()) meter.array(ports);
         }
     }
 
@@ -262,24 +240,7 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
         }
     }
 
-    /** Pending world Brick positions survive a work-limited topology attempt. */
-    public LongSet mixingChanges() {
-        return pendingMixing;
-    }
-
     public long mixingRevision() { return mixingRevision; }
-    public boolean mixingChangedAfter(long revision, java.util.function.LongPredicate section) {
-        if (revision >= mixingRevision) return false;
-        var entries = mixingChanges.long2LongEntrySet().fastIterator();
-        while (entries.hasNext()) {
-            var entry = entries.next();
-            if (entry.getLongValue() > revision) {
-                long block = entry.getLongKey();
-                if (section.test(sectionKey(BlockPos.getX(block), BlockPos.getY(block), BlockPos.getZ(block)))) return true;
-            }
-        }
-        return false;
-    }
 
     /** Iterator removal retains map capacity, even after all pending revisions are consumed. */
     public void recordMixingBacking(AirBackingMeter meter) {
@@ -322,7 +283,7 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
 
     /** Match the geometry snapshot's source birth cut without allocating another snapshot. */
     public void collectMixingSources(AirMixingRegion region, long tick) {
-        if (sourcesBySection.isEmpty()) return;
+        if (!enableHeatSourceAirMixing || sourcesBySection.isEmpty()) return;
         for (int x = region.minX() >> 4; x <= (region.maxX() >> 4); x++) {
             for (int y = region.minY() >> 4; y <= (region.maxY() >> 4); y++) {
                 for (int z = region.minZ() >> 4; z <= (region.maxZ() >> 4); z++) {
@@ -332,11 +293,10 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
                     var iterator = indexed.iterator();
                     while (iterator.hasNext()) {
                         SourceDescriptor source = sources.get(iterator.nextLong());
-                        if (!source.emitting || source.birthTick > tick) continue;
+                        if (!source.emitting || source.birthTick > tick || !source.profile.hasAirMixingOutlets()) continue;
                         for (int i = 0; i < source.profile.portCount(); i++) {
                             Port port = source.profile.port(i);
-                            if (port.kind() != PortKind.AIR_FACE || port.powerShare() == 0)
-                                continue;
+                            if (port.kind() != PortKind.AIR_FACE || port.powerShare() == 0) continue;
                             int px = source.anchorX + port.offsetX();
                             int py = source.anchorY + port.offsetY();
                             int pz = source.anchorZ + port.offsetZ();
@@ -350,6 +310,7 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
     }
 
     private void markMixingChanged(SourceDescriptor source) {
+        if (!enableHeatSourceAirMixing || !source.profile.hasAirMixingOutlets()) return;
         long revision = ++mixingRevision;
         forEachMixingBrick(source.profile, source.anchorX, source.anchorY, source.anchorZ,
                 brick -> mixingChanges.put(brick, revision));
@@ -359,7 +320,11 @@ public final class WorkerPhysicalSourceBindings implements ThermalSourceLedger.B
     /** Announce exactly the same resident footprint before an unbound control can change membership. */
     public void collectMixingFootprint(com.teammoeg.frostedheart.content.climate.thermal.source.SpatialSourceTimeline.Descriptor source,
             LongSet positions) {
-        forEachMixingBrick(profile(source.profile()), source.x(), source.y(), source.z(), positions::add);
+        if (!enableHeatSourceAirMixing) return;
+        var profile = profile(source.profile());
+        if (profile.hasAirMixingOutlets()) {
+            forEachMixingBrick(profile, source.x(), source.y(), source.z(), positions::add);
+        }
     }
 
     private void forEachMixingBrick(MinecraftPhysicalSourceProfile profile, int anchorX, int anchorY, int anchorZ,

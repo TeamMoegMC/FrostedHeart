@@ -143,7 +143,7 @@ public final class ThermalDimensionEngine implements AutoCloseable, MaterialStat
     public ThermalDimensionEngine(long dimensionGeneration, long initialTick, ThermalCellArena arena,
             ThermalSignatureTable signatures, MaterialBoundaryRegistry materials, ThermalTopologyParameters parameters,
             FarFieldSettings farField, MinecraftPhysicalSourceProfile campfireProfile,
-            ThermalDimensionLimits limits, QueryPublication queries, ThermalMemoryBudget airBudget) {
+            boolean enableHeatSourceAirMixing, ThermalDimensionLimits limits, QueryPublication queries, ThermalMemoryBudget airBudget) {
         if (dimensionGeneration < 0L || initialTick < 0L) {
             throw new IllegalArgumentException("engine identity is invalid");
         }
@@ -169,7 +169,7 @@ public final class ThermalDimensionEngine implements AutoCloseable, MaterialStat
         offeredThrough = initialTick;
         airLoads = new AirLoadTable();
         sourceBindings = new WorkerPhysicalSourceBindings(
-                pages, arena, catalog, Objects.requireNonNull(campfireProfile, "campfireProfile"), airLoads);
+                pages, arena, catalog, campfireProfile, enableHeatSourceAirMixing, airLoads);
         fixedHeat = new SpatialHeatBuffer(airBudget,
                 Math.min(32, SpatialSourceTimeline.MAX_PORTS_PER_SOURCE * limits.maximumSources()),
                 SpatialSourceTimeline.MAX_PORTS_PER_SOURCE * limits.maximumSources(), initialTick);

@@ -16,8 +16,8 @@ import com.teammoeg.frostedheart.content.climate.thermal.source.AirMixingRegion;
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.WorkerPhysicalSourceBindings.FrozenSources;
 import com.teammoeg.frostedheart.content.climate.thermal.topology.SharedAirGridCompiler;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -204,10 +204,11 @@ public final class CompactThermalDataGameTests {
 
     private static AirOperatorFragment[] fragments(AirFieldLayout layout) throws ReflectiveOperationException {
         var bySection = new Long2ObjectOpenHashMap<int[]>(); bySection.put(SectionPos.asLong(-1, 4, 0), new int[]{0});
-        var constructor = FrozenSources.class.getDeclaredConstructor(long[].class, byte[].class, Long2ObjectOpenHashMap.class,
-                LongOpenHashSet.class, long.class, ThermalSignatureTable.class); constructor.setAccessible(true);
+        var constructor = FrozenSources.class.getDeclaredConstructor(long[].class, byte[].class,
+                Long2ObjectMap.class, ThermalSignatureTable.class);
+        constructor.setAccessible(true);
         var sources = constructor.newInstance(new long[]{BlockPos.asLong(-8, 64, 0)}, new byte[]{0}, bySection,
-                new LongOpenHashSet(), 1L, ThermalSignatureTable.builder().build());
+                ThermalSignatureTable.builder().build());
         var preparing = new AirOperatorFragment.UnitGridPreparation(layout, 128, 1, sources);
         while (!preparing.run(0)) { }
         return preparing.result;

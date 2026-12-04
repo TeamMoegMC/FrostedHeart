@@ -462,6 +462,7 @@ public class FHClientEventsMod {
 
     @SubscribeEvent
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerEntityRenderer(FHEntityTypes.SUPPLY_AIRDROP.get(), com.teammoeg.frostedheart.content.space.airdrop.client.SupplyAirdropRenderer::new);
         event.registerEntityRenderer(FHEntityTypes.CURIOSITY.get(), CuriosityEntityRenderer::new);
         event.registerEntityRenderer(FHEntityTypes.CURIOSITY_MOUND.get(), CuriosityMoundRenderer::new);
         event.registerEntityRenderer(FHEntityTypes.WANDERING_REFUGEE.get(), WanderingRefugeeRenderer::new);

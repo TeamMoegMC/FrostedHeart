@@ -95,6 +95,7 @@ public class FHRecipes {
 		NutritionRecipe.TYPE = createRecipeType("diet_override");
 		ItemResourceAmountRecipe.TYPE = createRecipeType("item_resource_amount");
 		BiomeMineResourceRecipe.TYPE = createRecipeType("biome_mine_resource");
+        com.teammoeg.frostedheart.content.space.communications.StationSupplyRecipe.TYPE = createCodecRecipeType("station_supply", com.teammoeg.frostedheart.content.space.communications.StationSupplyRecipe.CODEC);
 		ArmorTempData.TYPE = createCodecRecipeType("armor_temp", ArmorTempData.CODEC);
 		BiomeTempData.TYPE = createCodecRecipeType("biome_temp", BiomeTempData.CODEC);
 		BlockTempData.TYPE = createCodecRecipeType("block_temp", BlockTempData.CODEC);

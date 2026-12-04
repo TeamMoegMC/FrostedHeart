@@ -1,0 +1,78 @@
+{
+  "loader": "forge:composite",
+  "textures": {
+    "particle": "frostedheart:item/woodtrim/atlas"
+  },
+  "children": {
+    "middle": {
+      "loader": "forge:obj",
+      "model": "frostedheart:models/item/woodtrim/middle.obj",
+      "mtl_override": "atlas.mtl",
+      "automatic_culling": false,
+      "flip_v": true,
+      "textures": {
+        "particle": "frostedheart:item/woodtrim/atlas"
+      }
+    },
+    "tail_align": {
+      "loader": "forge:obj",
+      "model": "frostedheart:models/item/woodtrim/tail_align.obj",
+      "mtl_override": "atlas.mtl",
+      "automatic_culling": false,
+      "flip_v": true,
+      "textures": {
+        "particle": "frostedheart:item/woodtrim/atlas"
+      }
+    },
+    "ring_align": {
+      "loader": "forge:obj",
+      "model": "frostedheart:models/item/woodtrim/ring_align.obj",
+      "mtl_override": "atlas.mtl",
+      "automatic_culling": false,
+      "flip_v": true,
+      "textures": {
+        "particle": "frostedheart:item/woodtrim/atlas"
+      }
+    },
+    "head_shell": {
+      "loader": "forge:obj",
+      "model": "frostedheart:models/item/woodtrim/head_shell.obj",
+      "mtl_override": "atlas.mtl",
+      "automatic_culling": false,
+      "flip_v": true,
+      "textures": {
+        "particle": "frostedheart:item/woodtrim/atlas"
+      }
+    },
+    "tail_flex": {
+      "loader": "forge:obj",
+      "model": "frostedheart:models/item/woodtrim/tail_flex.obj",
+      "mtl_override": "atlas.mtl",
+      "automatic_culling": false,
+      "flip_v": true,
+      "textures": {
+        "particle": "frostedheart:item/woodtrim/atlas"
+      }
+    },
+    "fx_shell": {
+      "loader": "forge:obj",
+      "model": "frostedheart:models/item/woodtrim/fx_shell.obj",
+      "mtl_override": "atlas.mtl",
+      "automatic_culling": false,
+      "flip_v": true,
+      "textures": {
+        "particle": "frostedheart:item/woodtrim/atlas"
+      }
+    },
+    "body": {
+      "loader": "forge:obj",
+      "model": "frostedheart:models/item/woodtrim/body.obj",
+      "mtl_override": "atlas.mtl",
+      "automatic_culling": false,
+      "flip_v": true,
+      "textures": {
+        "particle": "frostedheart:item/woodtrim/atlas"
+      }
+    }
+  }
+}

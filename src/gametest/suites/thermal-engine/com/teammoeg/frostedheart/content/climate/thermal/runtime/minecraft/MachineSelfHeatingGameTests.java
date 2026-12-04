@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft;
 import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalLoadedWorldGameTests.owner;
 import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalLoadedWorldGameTests.read;
 
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.MinecraftPhysicalSourceProfile;
@@ -84,6 +85,7 @@ public final class MachineSelfHeatingGameTests {
             positions[i] = pos;
             level.setBlockAndUpdate(pos, burners[i].defaultBlockState());
             level.setBlockAndUpdate(pos.above(), boilers[i].defaultBlockState());
+            assertBoilerContact(helper, pos);
             cold[i] = MinecraftThermalInput.sampleMaterialTemperatureWithEstimate(level, pos);
             var handler = level.getBlockEntity(pos).getCapability(ForgeCapabilities.ITEM_HANDLER)
                     .orElseThrow(() -> new AssertionError("Missing Steam Powered fuel handler"));
@@ -91,7 +93,10 @@ public final class MachineSelfHeatingGameTests {
                     "Steam Powered accepted the fuel");
         }
         helper.startSequence().thenWaitUntil(() -> {
-            for (int i = 0; i < positions.length; i++) assertSelfHeating(helper, positions[i], 3000, cold[i]);
+            for (int i = 0; i < positions.length; i++) {
+                assertSelfHeating(helper, positions[i], 3000, cold[i]);
+                assertBoilerContact(helper, positions[i]);
+            }
             helper.assertTrue(sourceCount(level, positions[0]) == 3, "Boilers add no separate thermal source");
         }).thenExecute(() -> {
             MinecraftThermalInput.closeActiveLevel(level);
@@ -106,6 +111,43 @@ public final class MachineSelfHeatingGameTests {
         }).thenWaitUntil(() -> {
             helper.assertTrue(sourceCount(level, positions[0]) == 0, "Removing the burners retires their sources");
         }).thenSucceed();
+    }
+
+    private static void assertBoilerContact(GameTestHelper helper, BlockPos pos) {
+        var level = helper.getLevel();
+        var profiles = MinecraftThermalProfiles.prepare();
+        var signatures = profiles.signatures();
+        var materials = profiles.materials();
+        int burner = profiles.states().signatureId(level.getBlockState(pos));
+        int boiler = profiles.states().signatureId(level.getBlockState(pos.above()));
+        int burnerBody = signatures.materialProfileId(burner);
+        int boilerBody = signatures.materialProfileId(boiler);
+        for (BlockFace face : BlockFace.values()) {
+            double expected = face == BlockFace.POSITIVE_Y ? 5.6 : 1.4;
+            helper.assertTrue(materials.faceConductance(burnerBody, face.ordinal()) == expected,
+                    "Steam Powered burner uses the loaded conductance on " + face);
+        }
+        helper.assertTrue(materials.faceConductance(boilerBody, BlockFace.NEGATIVE_Y.ordinal()) == 1.4,
+                "Steam Powered boiler uses the ordinary bottom face conductance");
+        int stone = profiles.states().signatureId(Blocks.STONE.defaultBlockState());
+        double stoneArea = signatures.contactFraction(burner, stone, BlockFace.POSITIVE_Y.ordinal());
+        double stoneContact = materials.contactConductance(burnerBody, signatures.materialProfileId(stone), stoneArea, 1);
+        helper.assertTrue(Math.abs(stoneContact - 30) < 1e-12, "burner top to full stone at 30 W/K: " + stoneContact);
+        int stoneBody = signatures.materialProfileId(stone);
+        helper.assertTrue(Math.abs(materials.contactConductance(burnerBody, stoneBody, 0.5, 1) - 15) < 1e-12,
+                "half the area transfers half the heat");
+        for (BlockFace face : BlockFace.values()) {
+            if (face == BlockFace.POSITIVE_Y) continue;
+            int side = face.ordinal();
+            boolean positive = (side & 1) != 0;
+            double actual = materials.contactConductance(positive ? burnerBody : stoneBody,
+                    positive ? stoneBody : burnerBody, 1, side / 2);
+            helper.assertTrue(Math.abs(actual - 10) < 1e-12, "burner face against stone at 10 W/K: " + face);
+        }
+        double area = signatures.contactFraction(burner, boiler, BlockFace.POSITIVE_Y.ordinal());
+        double conductance = materials.contactConductance(burnerBody, boilerBody, area, 1);
+        helper.assertTrue(area == 1 && Math.abs(conductance - 30) < 1e-12,
+                "the boiler contacts the full burner top at 30 W/K: " + conductance);
     }
 
     private static int sourceCount(ServerLevel level, BlockPos pos) {

@@ -1,0 +1,20 @@
+{
+  "type": "frostedheart:station_supply",
+  "station": "columbiat",
+  "price": 30,
+  "stock": 6,
+  "contents": [
+    {
+      "id": "minecraft:cooked_beef",
+      "Count": 8
+    },
+    {
+      "id": "minecraft:baked_potato",
+      "Count": 12
+    },
+    {
+      "id": "minecraft:apple",
+      "Count": 4
+    }
+  ]
+}

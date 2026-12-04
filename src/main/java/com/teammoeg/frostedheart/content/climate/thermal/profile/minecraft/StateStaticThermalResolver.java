@@ -31,11 +31,16 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import java.util.IdentityHashMap;
+
 /** Startup-only coarse classification. Ventilation is not occupied volume. */
 public final class StateStaticThermalResolver {
-    private StateStaticThermalResolver() {}
+    private final IdentityHashMap<VoxelShape, Integer> stairOctants = new IdentityHashMap<>();
+    private final IdentityHashMap<VoxelShape, Integer> contactFaces = new IdentityHashMap<>();
+
+    StateStaticThermalResolver() {}
     /** Occupied eighths for slab and stair shapes. Other bodies keep their configured reference amount. */
-    static int occupiedOctants(BlockState state) {
+    int occupiedOctants(BlockState state) {
         if (state.getBlock() instanceof net.minecraft.world.level.block.SlabBlock)
             return switch (state.getValue(BlockStateProperties.SLAB_TYPE)) {
                 case BOTTOM -> 0x33;
@@ -43,7 +48,12 @@ public final class StateStaticThermalResolver {
                 case DOUBLE -> 0xff;
             };
         if (!(state.getBlock() instanceof net.minecraft.world.level.block.StairBlock) || state.getBlock().hasDynamicShape()) return -1;
-        var boxes = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).toAabbs();
+        VoxelShape shape = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+        return stairOctants.computeIfAbsent(shape, StateStaticThermalResolver::sampleOctants);
+    }
+
+    private static int sampleOctants(VoxelShape shape) {
+        var boxes = shape.toAabbs();
         int mask = 0;
         for (int i = 0; i < 8; i++) {
             double x = .25 + .5 * (i & 1), y = .25 + .5 * (i >> 1 & 1), z = .25 + .5 * (i >> 2);
@@ -54,24 +64,35 @@ public final class StateStaticThermalResolver {
 
     /** Full material contact faces, in BlockFace's X/Y/Z paired order. */
     public static int fullContactFaces(BlockState state) {
+        return fullContactFaces(state, state.getBlock().hasDynamicShape() ? ventilation(state) : 0, null);
+    }
+
+    int contactFaces(BlockState state, int ventilation) {
+        return fullContactFaces(state, ventilation, contactFaces);
+    }
+
+    private static int fullContactFaces(BlockState state, int ventilation, IdentityHashMap<VoxelShape, Integer> cache) {
         if (state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) return 63;
-        // A tall freestanding stove has no full thermal contact faces, despite its full movement box.
-        if (state.getBlock() instanceof IronRoomStoveBlock) return 0;
-        if (state.getBlock().hasDynamicShape()) return ventilation(state) == 0 ? 63 : 0;
+        if (state.getBlock().hasDynamicShape()) return ventilation == 0 ? 63 : 0;
         try {
             VoxelShape shape = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
-            int faces = 0;
-            if (Block.isFaceFull(shape, Direction.WEST)) faces |= 1;
-            if (Block.isFaceFull(shape, Direction.EAST)) faces |= 2;
-            if (Block.isFaceFull(shape, Direction.DOWN)) faces |= 4;
-            if (Block.isFaceFull(shape, Direction.UP)) faces |= 8;
-            if (Block.isFaceFull(shape, Direction.NORTH)) faces |= 16;
-            if (Block.isFaceFull(shape, Direction.SOUTH)) faces |= 32;
-            return faces;
+            return cache == null ? faceMask(shape) : cache.computeIfAbsent(shape, StateStaticThermalResolver::faceMask);
         } catch (RuntimeException unsupported) {
             return 0;
         }
     }
+
+    private static int faceMask(VoxelShape shape) {
+        int faces = 0;
+        if (Block.isFaceFull(shape, Direction.WEST)) faces |= 1;
+        if (Block.isFaceFull(shape, Direction.EAST)) faces |= 2;
+        if (Block.isFaceFull(shape, Direction.DOWN)) faces |= 4;
+        if (Block.isFaceFull(shape, Direction.UP)) faces |= 8;
+        if (Block.isFaceFull(shape, Direction.NORTH)) faces |= 16;
+        if (Block.isFaceFull(shape, Direction.SOUTH)) faces |= 32;
+        return faces;
+    }
+
     public static int ventilation(BlockState state) {
         if (!state.getFluidState().isEmpty()) return 0;
         Block block = state.getBlock();

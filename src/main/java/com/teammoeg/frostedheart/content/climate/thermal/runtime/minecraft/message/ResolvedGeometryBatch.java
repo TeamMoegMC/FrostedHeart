@@ -32,19 +32,16 @@ import java.util.Objects;
  */
 public final class ResolvedGeometryBatch {
     private static final int BLOCKS_PER_PAGE = 16 * 16 * 16;
-    private static final byte[] NO_BYTES = new byte[0];
     private static final long[] NO_LONGS = new long[0];
-    private static final int[] NO_INTS = new int[0];
-    private static final ThermalPageHandle[] NO_PAGES = new ThermalPageHandle[0];
     private static final PageSignatures[] NO_PAGE_SIGNATURES =
             new PageSignatures[0];
     public static final ResolvedGeometryBatch EMPTY = new ResolvedGeometryBatch(
-            NO_BYTES,
-            NO_PAGES,
+            MaterialChanges.NO_BYTES,
+            MaterialChanges.NO_PAGES,
             NO_LONGS,
-            NO_INTS,
-            NO_INTS,
-            NO_BYTES,
+            MaterialChanges.NO_INTS,
+            MaterialChanges.NO_INTS,
+            MaterialChanges.NO_BYTES,
             NO_PAGE_SIGNATURES, MaterialChanges.EMPTY, new HaloUpdate[0]);
 
     private static final Kind[] KINDS = Kind.values();
@@ -101,6 +98,10 @@ public final class ResolvedGeometryBatch {
 
     /** Ordered matter changes survive geometry coalescing, including A -> Air -> A. */
     public static final class MaterialChanges {
+        // The empty change set can be initialized before the enclosing geometry batch.
+        private static final byte[] NO_BYTES = new byte[0];
+        private static final int[] NO_INTS = new int[0];
+        private static final ThermalPageHandle[] NO_PAGES = new ThermalPageHandle[0];
         public static final byte REPLACE = 1, MASS_CHANGE = 2, THERMAL_TRANSITION = 3, GAMEPLAY_TRANSITION = 4;
         public static final MaterialChanges EMPTY = new MaterialChanges(NO_PAGES, NO_INTS, NO_INTS, NO_INTS, NO_BYTES);
         private final ThermalPageHandle[] pages;
@@ -165,9 +166,9 @@ public final class ResolvedGeometryBatch {
         private PageSignatures[] fullPageSignatures =
                 new PageSignatures[INITIAL_CAPACITY];
         private int size;
-        private ThermalPageHandle[] materialPages = NO_PAGES;
-        private int[] materialPositions = NO_INTS, previousMaterialSignatures = NO_INTS, nextMaterialSignatures = NO_INTS;
-        private byte[] materialCauses = NO_BYTES;
+        private ThermalPageHandle[] materialPages = MaterialChanges.NO_PAGES;
+        private int[] materialPositions = MaterialChanges.NO_INTS, previousMaterialSignatures = MaterialChanges.NO_INTS, nextMaterialSignatures = MaterialChanges.NO_INTS;
+        private byte[] materialCauses = MaterialChanges.NO_BYTES;
         private int materialCount;
         private final java.util.LinkedHashMap<ThermalPageHandle, HaloUpdate> haloUpdates = new java.util.LinkedHashMap<>();
 

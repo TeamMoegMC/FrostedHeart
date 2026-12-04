@@ -773,8 +773,9 @@ public class TownSimData implements CitizenContainer, ITownResidentListener {
 		BlockPos anchor = BlockPos.of(homeEntrancePosition(index));
 		long seed = homeExitSeed(sim.homePos[index], sim.uuidHi[index], sim.uuidLo[index], worldDay);
         var navigation = roadNavigation();
+        // Housemates spread over free cells around the road exit instead of all standing on it.
         BlockPos exit = navigation != null && sim.homePos[index] != CitizenSim.NO_HOME_POS
-                ? navigation.homeRoadExit(activeLevel, BlockPos.of(sim.homePos[index])) : null;
+                ? navigation.homeRoadSpot(activeLevel, BlockPos.of(sim.homePos[index]), sim, index) : null;
         if (exit == null)
             exit = CitizenSimScheduler.groundNear(activeLevel, anchor, sim.homeSlot[index], seed,
                     packedXZ -> isExitOccupied(index, packedXZ));

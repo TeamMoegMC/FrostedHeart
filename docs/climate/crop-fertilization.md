@@ -1,6 +1,6 @@
 # 作物温度与肥料
 
-- 状态　当前实现。最后核对日期 2026-11-20，核对植株材料参数、材料优先的取温与服务端生长判定。
+- 状态　当前实现。2026-12-03 核对植株换热参数，2026-11-20 核对材料优先的取温与服务端生长判定。
 - 范围　速率、保温、存活条件、作物面板与生长期间的增产。
 - 代码锚点　`MinecraftThermalProfiles.classify`、`WorldTemperature.getTempAtBlock`、`WorldTemperature.checkPlantStatus`、`SoilThermometerUpdatePacket.sample`、`PlantTempStats.getStats`、`ClimateCommonEvents.beforeCropGrow`、`CropFertilization`、`BlockFertilizerLootMixin`、`SugarCaneFertilizerMixin`。
 
@@ -8,7 +8,7 @@
 
 对准作物时，土壤温度计的作物面板显示 **生长温度**。服务端用摄氏度，通过 `WorldTemperature.getTempAtBlock(level, pos)` 读取作物所在格。作物生长、适宜温度下的加速和温度死亡都使用这一读数。优先读取作物本身已有的材料温度，读不到时使用同格的环境气温。右键测耕地采用同一规则，取样位置为准星命中的耕地格，聊天注明读数来自材料还是环境气温。
 
-带 `#minecraft:crops` 标签的作物使用 `GameplayMaterial.CROP`。源码默认热容为 `720 J/K`，每面换热导纳为 `2.5 W/K`。植株放置时按所在格的自然温度初始化，随后与邻格换热。数据包可用 `frostedheart:state_transition` 配方的 `conductance_w_per_k` 覆盖默认导纳。
+带 `#minecraft:crops` 标签的作物使用 `GameplayMaterial.CROP`。源码默认热容为 `720 J/K`，每面向空气的热导为 `2.5 W/K`，与固体接触时的面热导约为 `17.86 W/K`。植株放置时按所在格的自然温度初始化，随后与邻格换热。数据包可用 `frostedheart:state_transition` 配方的 `conductance_w_per_k` 覆盖默认导纳。
 
 - 篝火直接加热上方空气，本体也向六面换热。作物有可读材料记录时，读数随材料换热而变。使用环境气温回退时，读数反映该格的空气场与解析热场。[篝火供热](heat-production-and-network.md#campfire-body-and-six-face-exchange)
 - 能量塔的解析场在环境气温回退中提供保底，取当地自然温度加上该位置的塔温升。篝火和塔同时工作时，这个回退取当地空气温度与保底中的较高值。参见[能量塔供热](heat-production-and-network.md#generator-gameplay-floor)。

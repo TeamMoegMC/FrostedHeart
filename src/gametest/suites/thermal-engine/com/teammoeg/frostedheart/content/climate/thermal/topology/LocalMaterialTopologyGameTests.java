@@ -4,6 +4,8 @@ package com.teammoeg.frostedheart.content.climate.thermal.topology;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
 
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.ArenaSpan;
@@ -16,7 +18,6 @@ import com.teammoeg.frostedheart.content.climate.thermal.profile.ResolvedThermal
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ThermalSignatureTable;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.InstallToken;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ThermalInputBatch;
-import com.teammoeg.frostedheart.content.climate.thermal.solver.BuoyancyConductance;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalFragment;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalSolver;
 
@@ -41,6 +42,11 @@ public final class LocalMaterialTopologyGameTests {
         helper.succeed();
     }
 
+    private static double expectedFace(int id, Direction face) {
+        if (id == 1) return face == Direction.UP ? 2 : .125;
+        return face == Direction.WEST ? 4 : face == Direction.DOWN ? 3 : 8;
+    }
+
     private static int verify(GameTestHelper helper, int origin) {
         var arena = new ThermalCellArena(64);
         var signatures = ThermalSignatureTable.builder();
@@ -48,9 +54,12 @@ public final class LocalMaterialTopologyGameTests {
         int firstMaterial = signatures.intern(new ResolvedThermalSignature(0, 1));
         int secondMaterial = signatures.intern(new ResolvedThermalSignature(0, 2));
         var catalog = signatures.build();
+        boolean directional = origin < 0;
         var materials = new MaterialBoundaryRegistry(List.of(
                 new MaterialBoundaryRegistry.Profile(1, .125, MaterialThermalLaw.sensible(100)),
-                new MaterialBoundaryRegistry.Profile(2, 8, MaterialThermalLaw.sensible(200))));
+                new MaterialBoundaryRegistry.Profile(2, 8, MaterialThermalLaw.sensible(200))),
+                directional ? Map.of(1, Map.of(BlockFace.POSITIVE_Y, 2.0),
+                        2, Map.of(BlockFace.NEGATIVE_X, 4.0, BlockFace.NEGATIVE_Y, 3.0)) : Map.of());
         var positions = new HashMap<BlockPos, Integer>();
         int[][] blocks = {{1, 1, 1}, {3, 2, 2}, {4, 2, 2}, {2, 3, 5}, {2, 4, 5}, {5, 5, 3}, {5, 5, 4}};
         for (int index = 0; index < blocks.length; index++) {
@@ -62,7 +71,7 @@ public final class LocalMaterialTopologyGameTests {
             var draftsBySlot = new Int2ObjectOpenHashMap<TopologyUpdatePlanner.PageDraft>();
             var view = new TopologyView(pages, draftsBySection, draftsBySlot);
             view.airRoutes(new AirRouteCompiler(catalog, arena, 4096));
-            var parameters = new ThermalTopologyParameters(100, 0, 1, new BuoyancyConductance.Parameters(1, 1, 1), 64, 64);
+            var parameters = new ThermalTopologyParameters(100, 0, 1, 64, 64);
             var compiler = new BrickTopologyCompiler(arena, catalog, materials, parameters, new FarFieldSettings(1, 16), 4096, ignored -> { });
             var pageList = new ArrayList<WorkerPageStore.PageState>();
             for (int y = origin; y < origin + 8; y += 4) for (int z = origin; z < origin + 8; z += 4)
@@ -97,8 +106,9 @@ public final class LocalMaterialTopologyGameTests {
                 Integer other = positions.get(neighbor);
                 if (other != null && first > second) continue;
                 double conductance = materials.profileOrNull(entry.getValue()).faceConductanceWPerK();
+                if (directional) conductance = expectedFace(entry.getValue(), face);
                 if (other != null) {
-                    double next = materials.profileOrNull(other).faceConductanceWPerK();
+                    double next = directional ? expectedFace(other, face.getOpposite()) : materials.profileOrNull(other).faceConductanceWPerK();
                     conductance = 2 * conductance * next / (conductance + next);
                     if (!SectionPos.of(position).equals(SectionPos.of(neighbor))) acrossSections++;
                 }

@@ -96,7 +96,11 @@ public class FHMenuTypes {
 
 	public static final DeferredRegister<MenuType<?>> CONTAINERS = DeferredRegister.create(ForgeRegistries.MENU_TYPES,
 		FHMain.MODID);
-	public static final RegistryObject<MenuType<TradeContainer>> TRADE_GUI = CONTAINERS.register("trade", () -> IForgeMenuType.create(TradeContainer::new));
+	public static final RegistryObject<MenuType<com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchMenu>> PATTERN_WORKBENCH = CONTAINERS.register("pattern_workbench", () -> new MenuType<>(com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
+	public static final RegistryObject<MenuType<com.teammoeg.frostedheart.content.town.buildings.workshop.WorkshopMenu>> WORKSHOP =
+        register(com.teammoeg.frostedheart.content.town.buildings.workshop.AbstractWorkshopBlockEntity.class, "workshop",
+            com.teammoeg.frostedheart.content.town.buildings.workshop.WorkshopMenu::new);
+    public static final RegistryObject<MenuType<TradeContainer>> TRADE_GUI = CONTAINERS.register("trade", () -> IForgeMenuType.create(TradeContainer::new));
 	public static final RegistryObject<MenuType<HeatStatContainer>> HEAT_STAT = CONTAINERS.register("heat_stat", () -> IForgeMenuType.create(HeatStatContainer::new));
 	public static final RegistryObject<MenuType<ClothesInventoryMenu>> CLOTHES_GUI = CONTAINERS.register("clothes", () -> IForgeMenuType.create(ClothesInventoryMenu::new));
 	public static final RegistryObject<MenuType<HealthStatMenu>> NUTRITION_GUI = CONTAINERS.register("nutrition", () -> IForgeMenuType.create(HealthStatMenu::new));

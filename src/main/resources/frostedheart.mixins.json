@@ -66,6 +66,7 @@
     "minecraft.misc.ServerLevelMixin_Seed",
     "minecraft.misc.ServerLevelMixin_IcicleVibrations",
     "minecraft.misc.ServerPlayerGameModeMixin_BlockUseComplete",
+    "minecraft.misc.ServerGamePacketListenerMixin_GreyboxHeld",
     "minecraft.misc.ServerPlayerGameModeMixin_StrataDrill",
     "minecraft.thermal.CampfireBlockMixin_TimeLimit",
     "minecraft.thermal.CampfireTileEntityMixin_TimeLimit",

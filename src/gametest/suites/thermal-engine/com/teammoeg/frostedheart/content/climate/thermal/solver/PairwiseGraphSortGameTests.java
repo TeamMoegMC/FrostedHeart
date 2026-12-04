@@ -38,7 +38,7 @@ public final class PairwiseGraphSortGameTests {
         while (!grid.run(0)) { }
         var layout = grid.layout();
         var sources = new WorkerPhysicalSourceBindings(null, null, ThermalSignatureTable.builder().build(),
-                MinecraftPhysicalSourceProfile.CAMPFIRE, new AirLoadTable()).freeze();
+                MinecraftPhysicalSourceProfile.CAMPFIRE, true, new AirLoadTable()).freeze();
         var units = new AirOperatorFragment.UnitGridPreparation(layout, 128, 1, sources);
         while (!units.run(0)) { }
         assertGraph(helper, units.result, layout.coefficientCount());

@@ -317,8 +317,8 @@ of exposure. Its ventilation contributes geometric routes, never gap-Air capacit
 or a second temperature. The ordinary Brick total remains at most 64 nodes.
 
 `MinecraftThermalProfiles.prepare` selects face conductance from the material
-category (earth 1.0 W/K, masonry 1.4 W/K), then applies an explicit recipe
-`conductance_w_per_k` if present. Phase capability does not override conductance;
+category (earth 1.0 W/K, masonry 1.4 W/K) or an explicit recipe
+`conductance_w_per_k`. It compiles the base value for air and `base × (10 / 1.4)` for solids. Explicit directional face values take precedence. Phase capability does not override conductance;
 the former common `phaseFaceConductanceWPerK` setting is removed. Energy laws,
 capacities and latent endpoints remain independent of this contact parameter.
 

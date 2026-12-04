@@ -85,6 +85,8 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientChatReceivedEvent;
+import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -454,6 +456,24 @@ public final class AgentClientBridge {
                         rest.codePoints().forEach(c -> invoke(KEYBOARD_CHAR, mc.keyboardHandler, window(mc), c, 0));
                     }
                     return j.age >= 2;
+                };
+            }
+            case "mouseedge" -> {
+                int button = parseButton(arg(args, 0, "mouse button"));
+                String edge = arg(args, 1, "press, release or tap");
+                int action = switch (edge) {
+                    case "press", "tap" -> GLFW.GLFW_PRESS;
+                    case "release" -> GLFW.GLFW_RELEASE;
+                    default -> throw new IllegalArgumentException("mouseedge <button> <press|release|tap>");
+                };
+                job.tick = (mc, j) -> {
+                    if (mc.level == null || mc.screen != null) throw new IllegalStateException("mouseedge requires an open gameplay view");
+                    // Deliver the same Forge post-event as a physical mouse edge without grabbing the OS cursor.
+                    MinecraftForge.EVENT_BUS.post(new InputEvent.MouseButton.Post(button, action, 0));
+                    if (edge.equals("tap")) {
+                        MinecraftForge.EVENT_BUS.post(new InputEvent.MouseButton.Post(button, GLFW.GLFW_RELEASE, 0));
+                    }
+                    return true;
                 };
             }
             case "click" -> {

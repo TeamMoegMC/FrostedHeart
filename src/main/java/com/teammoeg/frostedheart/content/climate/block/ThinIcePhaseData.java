@@ -1,14 +1,16 @@
 package com.teammoeg.frostedheart.content.climate.block;
 
-import static com.teammoeg.frostedheart.content.climate.WorldTemperature.BlockTemperatureUse.PHASE_CHANGE;
-
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
+import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -22,21 +24,14 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.AABB;
 
 /**
- * Sparse, saved phase-work progress for thin-ice cracks, using the material phase
- * temperature path. Partial stage work is separate from the body's enthalpy;
- * actual melting remains owned by the thermal runtime.
+ * Updates thin-ice cracks from the thermal runtime's melt progress and saves partial cold-repair work.
  */
 public final class ThinIcePhaseData extends SavedData {
     private static final String ID = "frostedheart_thin_ice";
     private static final int INTERVAL = 20;
-    private final Long2ObjectOpenHashMap<Progress> progress = new Long2ObjectOpenHashMap<>();
+    private static final MaterialSample SAMPLE = new MaterialSample();
+    private final Long2DoubleOpenHashMap repairWorkJ = new Long2DoubleOpenHashMap();
     private final LongOpenHashSet active = new LongOpenHashSet();
-
-    private static final class Progress {
-        double workJ;
-        boolean invalid;
-        Progress(double workJ) { this.workJ = workJ; }
-    }
 
     public static ThinIcePhaseData get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(ThinIcePhaseData::load, ThinIcePhaseData::new, ID);
@@ -46,7 +41,9 @@ public final class ThinIcePhaseData extends SavedData {
         var data = new ThinIcePhaseData();
         for (var item : tag.getList("progress", Tag.TAG_COMPOUND)) {
             var entry = (CompoundTag) item;
-            data.progress.put(entry.getLong("position"), new Progress(entry.getDouble("work_j")));
+            // Old saves also used positive work for heat cracks. The material record now owns that progress.
+            double work = entry.getDouble("work_j");
+            if (work < 0) data.repairWorkJ.put(entry.getLong("position"), -work);
         }
         return data;
     }
@@ -54,11 +51,10 @@ public final class ThinIcePhaseData extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag) {
         var list = new ListTag();
-        for (var entry : progress.long2ObjectEntrySet()) {
-            if (entry.getValue().invalid) continue;
+        for (var entry : repairWorkJ.long2DoubleEntrySet()) {
             var item = new CompoundTag();
             item.putLong("position", entry.getLongKey());
-            item.putDouble("work_j", entry.getValue().workJ);
+            item.putDouble("work_j", -entry.getDoubleValue());
             list.add(item);
         }
         tag.put("progress", list);
@@ -68,25 +64,16 @@ public final class ThinIcePhaseData extends SavedData {
     public static void discard(ServerLevel level, BlockPos pos) {
         var data = level.getDataStorage().get(ThinIcePhaseData::load, ID);
         if (data == null) return;
-        var entry = data.progress.get(pos.asLong());
-        if (entry != null) {
-            entry.invalid = true;
-            data.progress.remove(pos.asLong());
-            data.setDirty();
-        }
+        if (data.repairWorkJ.remove(pos.asLong()) != 0) data.setDirty();
     }
 
-    static double temperature(ServerLevel level, BlockPos pos) {
-        return WorldTemperature.getTempAtBlock(level, pos, PHASE_CHANGE);
-    }
-
-    public static int warmLimit(double temperature, int stages) {
-        return temperature > 0 && temperature < 9 ? Math.min(stages, 1 + (int) (temperature / 3)) : 0;
-    }
-
-    public static double heatingBudgetJ() {
-        var edge = MinecraftThermalProfiles.materialLaw(FHBlocks.THIN_ICE_BLOCK.get().defaultBlockState()).heating();
-        return (edge.targetEnthalpyJ() - edge.sourceEnthalpyJ()) / 4;
+    /** Returns the visible crack stage earned by this body's heating branch. */
+    static int meltCrackStage(MaterialSample sample, int fractureStages) {
+        if (sample.branch() != MaterialThermalLaw.HEATING) return 0;
+        var edge = sample.law().heating();
+        double progress = edge.progress(sample.enthalpyJ());
+        // The last stage would break the block and bypass the material's melt result.
+        return Math.max(0, Math.min(fractureStages - 1, (int) (4 * progress)));
     }
 
     public static double coolingBudgetJ() {
@@ -94,22 +81,20 @@ public final class ThinIcePhaseData extends SavedData {
         return (edge.sourceEnthalpyJ() - edge.targetEnthalpyJ()) / 4;
     }
 
+    /** Activates a body already in its melt interval or eligible for cold repair. */
     public static void observe(ServerLevel level, BlockPos pos, BlockState state) {
-        var ice = (ThinIceBlock) state.getBlock();
-        double temperature = temperature(level, pos);
-        if (!Double.isFinite(temperature)) return;
-        if (warmLimit(temperature, ice.fractureStages(state)) <= state.getValue(ThinIceBlock.CRACK)
-                && !(temperature < WorldTemperature.WATER_FREEZES && state.getValue(ThinIceBlock.CRACK) > 0
-                && ThinIceBlock.hasAdjacentWater(level, pos))) return;
-        var data = get(level);
-        var entry = data.progress.get(pos.asLong());
-        if (entry == null || entry.invalid) {
-            data.progress.put(pos.asLong(), new Progress(0));
-            data.setDirty();
+        int crack = state.getValue(ThinIceBlock.CRACK);
+        double temperature = MinecraftThermalInput.sampleMaterialTemperatureWithEstimate(level, pos, SAMPLE);
+        if (SAMPLE.branch() == MaterialThermalLaw.HEATING || canRepair(level, pos, crack, temperature)) {
+            get(level).active.add(pos.asLong());
         }
-        data.active.add(pos.asLong());
     }
 
+    private static boolean canRepair(ServerLevel level, BlockPos pos, int crack, double temperature) {
+        return crack > 0 && temperature < WorldTemperature.WATER_FREEZES && ThinIceBlock.hasAdjacentWater(level, pos);
+    }
+
+    /** Updates active ice once per second of game time on the server thread. */
     public static void tick(ServerLevel level) {
         if (level.getGameTime() % INTERVAL != 0) return;
         var data = level.getDataStorage().get(ThinIcePhaseData::load, ID);
@@ -117,18 +102,12 @@ public final class ThinIcePhaseData extends SavedData {
         if (level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING) <= 0) return;
         double capacity = MinecraftThermalProfiles.materialLaw(FHBlocks.THIN_ICE_BLOCK.get().defaultBlockState()).capacityJPerK();
         double conductance = DormantThermalCooling.rate(MinecraftThermalProfiles.dormantTemperatureHalfLifeSeconds()) * capacity;
-        double heatingBudget = heatingBudgetJ(), coolingBudget = coolingBudgetJ();
+        double coolingBudget = coolingBudgetJ();
         var iterator = data.active.iterator();
         while (iterator.hasNext()) {
             long key = iterator.nextLong();
             var pos = BlockPos.of(key);
-            var value = data.progress.get(key);
-            if (value == null || value.invalid) {
-                iterator.remove();
-                data.setDirty();
-                continue;
-            }
-            // Unloaded positions retain progress but accrue no off-screen work.
+            // Unloaded positions retain repair progress and leave the active set.
             if (!level.hasChunkAt(pos) || !level.isPositionEntityTicking(pos)) {
                 iterator.remove();
                 continue;
@@ -136,48 +115,33 @@ public final class ThinIcePhaseData extends SavedData {
             var state = level.getBlockState(pos);
             if (!(state.getBlock() instanceof ThinIceBlock ice)) {
                 iterator.remove();
-                data.progress.remove(key);
-                data.setDirty();
-                continue;
-            }
-            double temperature = temperature(level, pos);
-            if (!Double.isFinite(temperature)) {
-                iterator.remove();
+                if (data.repairWorkJ.remove(key) != 0) data.setDirty();
                 continue;
             }
             int crack = state.getValue(ThinIceBlock.CRACK);
-            int limit = warmLimit(temperature, ice.fractureStages(state));
-            if (crack < limit) {
-                value.workJ += conductance * temperature * (INTERVAL / 20.0);
-                int amount = Math.min(limit - crack, (int) Math.floor(Math.max(0, value.workJ) / heatingBudget));
-                if (amount > 0) {
-                    value.workJ -= amount * heatingBudget;
-                    ice.advanceCrack(level, pos, amount);
-                }
-                data.setDirty();
-            } else if (crack > 0 && temperature < WorldTemperature.WATER_FREEZES
-                    && ThinIceBlock.hasAdjacentWater(level, pos)
+            double temperature = MinecraftThermalInput.sampleMaterialTemperatureWithEstimate(level, pos, SAMPLE);
+            if (SAMPLE.branch() == MaterialThermalLaw.HEATING) {
+                int stage = meltCrackStage(SAMPLE, ice.fractureStages(state));
+                if (stage > crack) ice.advanceCrack(level, pos, stage - crack);
+            } else if (canRepair(level, pos, crack, temperature)
                     && level.getEntitiesOfClass(LivingEntity.class,
-                    new AABB(pos.getX(), pos.getY() + state.getCollisionShape(level, pos).max(net.minecraft.core.Direction.Axis.Y) - 0.01,
+                    new AABB(pos.getX(), pos.getY() + state.getCollisionShape(level, pos).max(Direction.Axis.Y) - 0.01,
                             pos.getZ(), pos.getX() + 1, pos.getY() + 1.1, pos.getZ() + 1),
                     ThinIceBlock::canCrack).isEmpty()) {
-                value.workJ -= conductance * (WorldTemperature.WATER_FREEZES - temperature) * (INTERVAL / 20.0);
-                int amount = Math.min(crack, (int) Math.floor(Math.max(0, -value.workJ) / coolingBudget));
+                double work = data.repairWorkJ.get(key)
+                        + conductance * (WorldTemperature.WATER_FREEZES - temperature) * (INTERVAL / 20.0);
+                int amount = Math.min(crack, (int) (work / coolingBudget));
                 if (amount > 0) {
-                    value.workJ += amount * coolingBudget;
                     level.setBlockAndUpdate(pos, state.setValue(ThinIceBlock.CRACK, crack - amount));
-                    level.sendParticles(ParticleTypes.SNOWFLAKE, pos.getX() + 0.5, pos.getY() + 1, pos.getZ() + 0.5, 2, 0.2, 0.05, 0.2, 0);
+                    level.sendParticles(ParticleTypes.SNOWFLAKE, pos.getX() + 0.5, pos.getY() + 1, pos.getZ() + 0.5,
+                            2, 0.2, 0.05, 0.2, 0);
+                    work -= amount * coolingBudget;
                 }
+                if (amount == crack) data.repairWorkJ.remove(key);
+                else data.repairWorkJ.put(key, work);
                 data.setDirty();
             } else {
                 iterator.remove();
-                if (value.workJ == 0) data.progress.remove(key);
-                data.setDirty();
-                continue;
-            }
-            if (value.invalid || !(level.getBlockState(pos).getBlock() instanceof ThinIceBlock)) {
-                iterator.remove();
-                data.setDirty();
             }
         }
     }

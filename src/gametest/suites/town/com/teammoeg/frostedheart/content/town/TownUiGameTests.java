@@ -321,8 +321,11 @@ public class TownUiGameTests {
                 new VirtualItemStack(SimpleItemKey.from(new net.minecraft.world.item.ItemStack(Items.COBBLESTONE)), 12_345),
                 new VirtualItemStack(SimpleItemKey.from(new net.minecraft.world.item.ItemStack(Items.BREAD)), 37),
                 new VirtualItemStack(SimpleItemKey.from(new net.minecraft.world.item.ItemStack(Items.OAK_LOG)), 640));
-        WarehouseView hungry = WarehouseViewPresenter.present(new WarehouseViewPresenter.Inputs(warehouse, pos, town, "Cedar Hollow", 9,
-                stock, 2.71, 4));
+        var inputs = new WarehouseViewPresenter.Inputs(warehouse, pos, town, "Cedar Hollow", 9, stock, 2.71, 4);
+        WarehouseView hungry = WarehouseViewPresenter.present(inputs);
+        WarehouseView ledger = WarehouseViewPresenter.present(inputs, false);
+        helper.assertTrue(ledger.topItems().isEmpty() && ledger.kinds() == hungry.kinds()
+                        && ledger.capacity().equals(hungry.capacity()), "the ledger keeps its stock totals without a ranked overview");
         helper.assertTrue(hungry.header().status() == BoardView.Status.LIMITED && hungry.notes().stream().anyMatch(n -> n.problem().equals("food")),
                 "food for two days makes things tight and gets a note, got " + hungry.header().status() + " " + problems(hungry.notes()));
         helper.assertTrue(flatten(hungry.foodLine()).contains("food.days 2"), "2.71 days reads as 2: " + flatten(hungry.foodLine()));

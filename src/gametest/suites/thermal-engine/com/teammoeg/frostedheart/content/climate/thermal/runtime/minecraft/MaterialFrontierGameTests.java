@@ -1,7 +1,6 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft;
 
-import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.GeometryHalo;
@@ -40,15 +39,12 @@ public final class MaterialFrontierGameTests {
                 sim.tick = tick;
                 sim.publish(ResolvedGeometryBatch.EMPTY, ThermalInputBatch.NO_PHASE_ACKS);
             }
-            double minimumDeepC = Double.POSITIVE_INFINITY;
             for (BlockFace face : BlockFace.values()) for (int distance : new int[]{1, 2, 4}) {
                 var point = source.offset(face.stepX() * distance, face.stepY() * distance, face.stepZ() * distance);
                 double value = temperature(helper, sim, point);
                 helper.assertTrue(value > 1e-5, "Material receives heat beyond two layers: " + face + " distance=" + distance + " C=" + value);
-                if (distance == 4) minimumDeepC = Math.min(minimumDeepC, value);
             }
             near(helper, before, sim.totalEnergy() + sim.fixed.externalEnergyJ(), "Material relaying conserves finite source heat");
-            FHMain.LOGGER.info("MATERIAL_FRONTIER_UNLIMITED_DEPTH,cells=1728,simulatedTicks=4000,sixDirections=true,minDistanceFourC={}", minimumDeepC);
         } finally { MinecraftThermalInput.closeActiveLevel(helper.getLevel()); }
         helper.succeed();
     }
@@ -77,7 +73,6 @@ public final class MaterialFrontierGameTests {
                 sim.publish(ResolvedGeometryBatch.EMPTY, ThermalInputBatch.NO_PHASE_ACKS);
             }
             helper.assertTrue(requested(sim, origin), "The actual source seed retains its input receiver");
-            FHMain.LOGGER.info("MATERIAL_FRONTIER_SIX_FACE_THRESHOLDS,enterK=1,exitK=0.5,buriedStone=true,positiveAndNegative=true,coldNeighborsRetained=false");
         } finally { MinecraftThermalInput.closeActiveLevel(helper.getLevel()); }
         helper.succeed();
     }
@@ -114,13 +109,12 @@ public final class MaterialFrontierGameTests {
             setTemperature(sim, origin.offset(11, 1, 1), 1.25);
             sim.publish(ResolvedGeometryBatch.EMPTY, ThermalInputBatch.NO_PHASE_ACKS);
             helper.assertTrue(requested(sim, fourth), "Once heated, the third Brick continues the same boundary rule");
-            FHMain.LOGGER.info("MATERIAL_FRONTIER_SEQUENTIAL_GROWTH,thirdCaptured=true,fourthRequestedAfterHeating=true,noColdCascade=true");
         } finally { MinecraftThermalInput.closeActiveLevel(helper.getLevel()); }
         helper.succeed();
     }
 
     @GameTest(template = "phase0a_empty", batch = "material_frontier_contacts", timeoutTicks = 300)
-    public static void sharedMaterialCanHeatBothSidesAndShapesStillRequireContact(GameTestHelper helper) {
+    public static void sharedMaterialHeatsBothSidesAndAdjacentCellsUseFullFaces(GameTestHelper helper) {
         var origin = new BlockPos(429056, 192, 425984);
         fill(helper, origin, 8, 4, 4);
         var left = origin.offset(2, 1, 1);
@@ -136,8 +130,8 @@ public final class MaterialFrontierGameTests {
             helper.assertTrue(temperature(helper, sim, right) > 1e-5, "The intervening stone no longer has an exclusive surface owner");
             int bottom = sim.profiles.states().signatureId(Blocks.STONE_SLAB.defaultBlockState());
             int top = sim.profiles.states().signatureId(Blocks.STONE_SLAB.defaultBlockState().setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP));
-            near(helper, 0, sim.profiles.signatures().contactFraction(bottom, top, 1), "Opposite slab halves still have no direct contact");
-            near(helper, .5, sim.profiles.signatures().contactFraction(bottom, bottom, 1), "Matching slab halves retain partial contact");
+            near(helper, 1, sim.profiles.signatures().contactFraction(bottom, top, 1), "Offset slabs use full direct contact");
+            near(helper, 1, sim.profiles.signatures().contactFraction(bottom, bottom, 1), "Matching slabs use full direct contact");
         } finally { MinecraftThermalInput.closeActiveLevel(helper.getLevel()); }
         helper.succeed();
     }

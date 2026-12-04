@@ -28,6 +28,7 @@ import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClockSour
 import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
 import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
 import com.teammoeg.frostedheart.content.town.model.TownModelParameters;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxConfig;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.config.ModConfig;
@@ -43,6 +44,7 @@ public class FHConfig {
 	 * 
 	 */
 	public static class Client {
+		public final GreyboxConfig.View BOLT_ACTION_RIFLE;
 		public final ForgeConfigSpec.BooleanValue enablesTemperatureOrb;
 		public final ForgeConfigSpec.BooleanValue enableUI;
 		public final ForgeConfigSpec.IntValue tempOrbOffsetX;
@@ -86,6 +88,7 @@ public class FHConfig {
 		public final ForgeConfigSpec.IntValue maxDetailedCitizenEntities;
 
 		Client(ForgeConfigSpec.Builder builder) {
+			BOLT_ACTION_RIFLE = new GreyboxConfig.View(builder);
 			builder.push("Frosted HUD");
 			enableUI = builder
 				.comment("Enables The Winter Rescue HUD. THIS IS MODPACK CORE FEATURE, DISABLING IS NOT RECOMMENDED. ")
@@ -250,6 +253,7 @@ public class FHConfig {
 			public final ForgeConfigSpec.IntValue thermalMemoryTargetMiB;
 
 			public final ForgeConfigSpec.DoubleValue airMixingWPerBlockK;
+			public final ForgeConfigSpec.BooleanValue enableHeatSourceAirMixing;
 			public final ForgeConfigSpec.DoubleValue farFieldConductanceWPerK;
 			public final ForgeConfigSpec.DoubleValue campfirePowerW;
 			public final ForgeConfigSpec.DoubleValue campfireRadiationShare;
@@ -283,6 +287,9 @@ public class FHConfig {
 				airMixingWPerBlockK = builder
 					.comment("Effective Air mixing conductance in W/(block*K).")
 					.defineInRange("airMixingWPerBlockK", 96.0D, 0.001D, 1_000_000.0D);
+				enableHeatSourceAirMixing = builder
+					.comment("Enable the local 4x air mixing boost around eligible heat source outlets.")
+					.define("enableHeatSourceAirMixing", true);
 				farFieldConductanceWPerK = builder
 					.comment("Base conductance from exposed Air boundaries to natural temperature in W/K.")
 					.defineInRange("farFieldConductanceWPerK", 7_747.2298793470545D, 0.001D, 1.0e9D);
@@ -345,6 +352,7 @@ public class FHConfig {
 	 * 
 	 */
 	public static class Server {
+		public final GreyboxConfig.Rifle BOLT_ACTION_RIFLE;
 		public static class WeatherForecast {
 			public final ForgeConfigSpec.BooleanValue enablesTemperatureForecast;
 			public final ForgeConfigSpec.BooleanValue forceEnableTemperatureForecast;
@@ -2353,6 +2361,7 @@ public class FHConfig {
 		public final Curiosity CURIOSITY;
 
 		Server(ForgeConfigSpec.Builder builder) {
+			BOLT_ACTION_RIFLE = new GreyboxConfig.Rifle(builder);
 			WEATHER_FORECAST = new WeatherForecast(builder);
 			CLIMATE = new Climate(builder);
 			STEAM_CORE = new SteamCore(builder);

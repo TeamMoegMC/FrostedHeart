@@ -47,7 +47,6 @@ import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.engin
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ResolvedGeometryBatch;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ThermalCompletion;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ThermalInputBatch;
-import com.teammoeg.frostedheart.content.climate.thermal.solver.BuoyancyConductance;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.PhaseTransitionRuntime;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalSolver;
 import com.teammoeg.frostedheart.content.climate.thermal.topology.FarFieldSettings;
@@ -502,10 +501,9 @@ public final class ThermalMaterialBehaviorGameTests {
                     profiles.signatures(), profiles.materials(), tuning.airHeatCapacityJPerBlockK(), tuning.airMixingWPerBlockK(), 0, maximumPages, initialTick);
             query = QueryPublication.createFixed(budget.createCategory(), maximumPages, fixed);
             engine = new ThermalDimensionEngine(1, initialTick, arena, profiles.signatures(), profiles.materials(),
-                    new ThermalTopologyParameters(tuning.airHeatCapacityJPerBlockK(), 0, tuning.airMixingWPerBlockK(),
-                            new BuoyancyConductance.Parameters(.25, 4, 10), 1024, 8),
+                    new ThermalTopologyParameters(tuning.airHeatCapacityJPerBlockK(), 0, tuning.airMixingWPerBlockK(), 1024, 8),
                     new FarFieldSettings(tuning.farFieldConductanceWPerK(), 32), tuning.campfire(),
-                    ThermalDimensionLimits.sharedGrid(maximumPages, 128), query, budget.createCategory());
+                    tuning.enableHeatSourceAirMixing(), ThermalDimensionLimits.sharedGrid(maximumPages, 128), query, budget.createCategory());
             material = engine;
             LinkedHashMap<Long, Long> masks = new LinkedHashMap<>();
             for (int x = 0; x < sizeX; x += 4) for (int y = 0; y < sizeY; y += 4) for (int z = 0; z < sizeZ; z += 4) {

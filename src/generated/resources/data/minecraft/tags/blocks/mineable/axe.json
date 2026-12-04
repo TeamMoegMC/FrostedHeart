@@ -22,6 +22,8 @@
     "frostedheart:transport_station",
     "frostedheart:research_institute",
     "#frostedheart:town/blocks",
-    "#frostedheart:machines/wooden"
+    "#frostedheart:machines/wooden",
+    "frostedheart:crafting_workshop",
+    "frostedheart:blacksmith"
   ]
 }

@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.content.climate.render.goggle;
 
 import com.simibubi.create.AllBlocks;
+import com.simibubi.create.AllItems;
 import com.simibubi.create.content.contraptions.IDisplayAssemblyExceptions;
 import com.simibubi.create.content.contraptions.piston.MechanicalPistonBlock;
 import com.simibubi.create.content.contraptions.piston.PistonExtensionPoleBlock;
@@ -31,6 +32,7 @@ import com.simibubi.create.foundation.utility.Iterate;
 import com.simibubi.create.foundation.utility.Lang;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,6 +44,7 @@ final class CreateOverlayInformation {
     /** Per-frame readout and provider flags used by the legacy visibility rule. */
     static final class Readout {
         final List<Component> tooltip = new ArrayList<>();
+        ItemStack icon = AllItems.GOGGLES.asStack();
         final boolean hasGoggleInformation;
         boolean hasHoveringInformation;
         boolean goggleAddedInformation;
@@ -65,11 +68,11 @@ final class CreateOverlayInformation {
         if (context.wearingGoggles()) {
             if (context.blockEntity() instanceof IHaveGoggleInformation info) {
                 readout.goggleAddedInformation = info.addToGoggleTooltip(readout.tooltip, shifting);
-                info.getIcon(shifting);
+                readout.icon = info.getIcon(shifting);
             }
             if (context.multiblock() instanceof IHaveGoggleInformation info) {
                 readout.goggleAddedInformation = info.addToGoggleTooltip(readout.tooltip, shifting);
-                info.getIcon(shifting);
+                readout.icon = info.getIcon(shifting);
             }
         }
         if (context.blockEntity() instanceof IHaveHoveringInformation info) {

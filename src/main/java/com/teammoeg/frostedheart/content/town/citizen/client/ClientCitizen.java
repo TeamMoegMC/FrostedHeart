@@ -59,32 +59,133 @@ public final class ClientCitizen {
     private static final double CATCH_UP_SPEED = 2.0 * 20 * CitizenState.SPEED[CitizenState.WORK] / CitizenState.FIXED_SCALE;
     private static final PresentationClock CLOCK = new PresentationClock();
 
+    /** One client tick in seconds: the road presentation segment length and the detailed-entity lead. */
+    static final double TICK_SECONDS = 1.0 / 20.0;
+
     public final int id;
     boolean resetDetailedPosition;
     java.util.UUID roadTown;
     boolean roadPoseActive, roadClimbing;
     int roadYaw = -1;
+    /** Road presentation segment: previous and current tick targets, and the nominal tick time of the current one. */
     double roadX0, roadY0, roadZ0, roadX1, roadY1, roadZ1, roadTime;
+    /** Signed lateral lane offset applied to the road pose, in blocks; changes are rate-limited. */
+    double roadLane;
+    /**
+     * Horizontal offset still being absorbed after a discrete pose change (stepping onto or off a ladder face),
+     * in blocks; it decays to zero instead of letting the body snap.
+     */
+    double roadCarryX, roadCarryZ;
+    /** Shared CPU/Flywheel walk phase at the start of the current road presentation segment. */
+    float roadWalkPhase;
     private final double[] roadBuffer = new double[3];
+
+    /**
+     * 写入本 tick 的道路表现目标。新段从当前表现位置与当前步态相位开始，
+     * 所以进入道路表现、换段和换方向都不会让位置或四肢跳变。
+     * <p>
+     * Sets this tick's road presentation target. The new segment starts at the current
+     * presented position and walk phase, so entering road presentation, ordinary segment
+     * changes and turns never make the body or limbs jump.
+     */
     void updateRoadPose(double x, double y, double z, int yaw, double now) {
         if (roadPoseActive && Math.abs(x - roadX1) + Math.abs(y - roadY1) + Math.abs(z - roadZ1) < .00001 && yaw == roadYaw) return;
+        float phase = roadPoseActive ? roadWalkPhaseAt(now) : networkWalkPhaseAt(now);
         double[] previous = presentationPos(now);
-        double oldX = previous[0], oldY = previous[1], oldZ = previous[2];
-        roadX0 = oldX; roadY0 = oldY; roadZ0 = oldZ;
+        roadX0 = previous[0]; roadY0 = previous[1]; roadZ0 = previous[2];
         roadX1 = x; roadY1 = y; roadZ1 = z; roadTime = now;
+        roadWalkPhase = phase;
         roadYaw = yaw; roadClimbing = yaw >= 0; roadPoseActive = true;
     }
+
+    /**
+     * 退出道路表现，回到网络快照插值。调用方需先把横向偏移收回到零，
+     * 此时两种表现位置一致；步态相位在这里对齐。
+     * <p>
+     * Leaves road presentation for plain snapshot interpolation. Callers first bring the
+     * lane back to zero, where both presentations agree; the walk phase is aligned here.
+     */
+    void endRoadPose(double now) {
+        if (!roadPoseActive)
+            return;
+        walkPhase = CitizenBatchRenderLayout.wrapWalkPhase(walkPhase + roadWalkPhaseAt(now) - networkWalkPhaseAt(now));
+        roadPoseActive = false;
+        roadClimbing = false;
+        roadLane = 0;
+        roadCarryX = roadCarryZ = 0;
+    }
+
     public boolean hasRoadPresentation() { return roadPoseActive; }
     public boolean isRoadClimbing() { return roadClimbing; }
     public double[] presentationPos(double now) {
         if (!roadPoseActive) return renderPos(now);
-        double blend = Math.max(0, Math.min(1, (now - roadTime) / .05));
+        double blend = roadBlend(now);
         roadBuffer[0] = roadX0 + (roadX1 - roadX0) * blend;
         roadBuffer[1] = roadY0 + (roadY1 - roadY0) * blend;
         roadBuffer[2] = roadZ0 + (roadZ1 - roadZ0) * blend;
         return roadBuffer;
     }
     public double[] presentationPos() { return presentationPos(now()); }
+
+    /**
+     * 详细实体本 tick 写入的位置。原版实体渲染在上一 tick 与本 tick 的位置之间按 partial tick
+     * 插值，所以这里取比 tick 时刻领先一个 tick 的位置：道路表现取本 tick 目标，否则取下一 tick
+     * 的快照插值。这样详细实体与批量渲染在同一时刻显示同一位置，LOD 切换不跳。
+     * <p>
+     * Position a detailed entity stores this tick. Vanilla entity rendering lerps from the
+     * previous tick's position to this one by the partial tick, so this leads the tick time by
+     * one tick: the current road target, or the snapshot interpolation one tick ahead. Detailed
+     * entities and the batch paths then show the same position at the same time.
+     *
+     * @param tickTime 本 tick 的名义时刻（秒） / nominal time of this tick in seconds
+     * @return 复用的位置缓冲 / a reused position buffer
+     */
+    double[] tickTargetPos(double tickTime) {
+        if (!roadPoseActive)
+            return renderPos(tickTime + TICK_SECONDS);
+        roadBuffer[0] = roadX1;
+        roadBuffer[1] = roadY1;
+        roadBuffer[2] = roadZ1;
+        return roadBuffer;
+    }
+
+    /** Progress through the current one-tick road presentation segment. */
+    float roadBlend(double now) {
+        return (float) Math.max(0, Math.min(1, (now - roadTime) / TICK_SECONDS));
+    }
+
+    /** Horizontal length of the current road presentation segment, in blocks. */
+    float roadSegmentDistance() {
+        double dx = roadX1 - roadX0;
+        double dz = roadZ1 - roadZ0;
+        return (float) Math.sqrt(dx * dx + dz * dz);
+    }
+
+    /** Walk phase presented at {@code now} along the current road presentation segment. */
+    float roadWalkPhaseAt(double now) {
+        return CitizenBatchRenderLayout.wrapWalkPhase(roadWalkPhase
+                + roadBlend(now) * roadSegmentDistance() * CitizenBatchRenderLayout.WALK_PHASE_PER_BLOCK);
+    }
+
+    /**
+     * 网络快照插值在 {@code now} 时刻显示的步态相位，与 CPU/Flywheel 的步态公式一致：
+     * 段起点相位 + 已插值距离 + 已外推距离。
+     * <p>
+     * Walk phase that snapshot interpolation presents at {@code now}, using the same formula
+     * as the CPU and Flywheel gaits: segment-start phase, plus interpolated and extrapolated travel.
+     */
+    float networkWalkPhaseAt(double now) {
+        float durationTicks = (float) (snapshotDurationSeconds() * 20.0);
+        float elapsedTicks = (float) Math.max(0.0, (now - t0) * 20.0);
+        float blend = Math.max(0.0f, Math.min(1.0f, elapsedTicks / Math.max(1.0f, durationTicks)));
+        double dx = x1 - x0;
+        double dz = z1 - z0;
+        float distance = (float) Math.sqrt(dx * dx + dz * dz);
+        float extrapolationTicks = Math.max(0.0f, Math.min(30.0f, elapsedTicks - durationTicks));
+        return CitizenBatchRenderLayout.wrapWalkPhase(walkPhase
+                + (blend * distance + extrapolationTicks * extrapolationSpeed)
+                * CitizenBatchRenderLayout.WALK_PHASE_PER_BLOCK);
+    }
     /** 真实姓名（spawn 包同步，城镇托管居民）；空串 = 未托管，回退 CitizenNames 派生名 */
     public final String name;
 	/** Mirrored Resident age group used only for presentation. */
@@ -188,7 +289,9 @@ public final class ClientCitizen {
     /** Starts a continuous segment, or discards the old pose on a server-marked transfer. */
     void update(int px, int py, int pz, byte stateDir, double now, boolean relocated) {
         advanceVisualYaw(now);
-		walkPhase = CitizenBatchRenderLayout.advanceWalkPhase(walkPhase, x0, z0, x1, z1);
+        // Continue the gait from what is on screen now. Adding the whole previous segment instead
+        // made the limbs jump whenever a packet arrived before or after that segment finished.
+		walkPhase = networkWalkPhaseAt(now);
         int newDir = CitizenState.unpackDir(stateDir);
         byte newState = (byte) CitizenState.unpackState(stateDir);
         boolean sleepTransition = newState != this.state
@@ -196,6 +299,8 @@ public final class ClientCitizen {
         if (relocated || sleepTransition) {
             roadPoseActive = false;
             roadClimbing = false;
+            roadLane = 0;
+            roadCarryX = roadCarryZ = 0;
             resetDetailedPosition = true;
             this.x0 = this.x1 = px / 1024.0;
             this.y0 = this.y1 = py / 1024.0;
@@ -324,6 +429,25 @@ public final class ClientCitizen {
 		return now();
 	}
 
+	/**
+	 * 当前客户端 tick 的名义时刻（秒），不含 partial tick。tick 内采样的表现目标必须用它：
+	 * 若带上处理该 tick 那一帧的 partial tick，采样间隔会随帧率抖动，低帧率下表现速度忽快忽慢。
+	 * <p>
+	 * Nominal time of the current client tick in seconds, without the partial tick. Targets
+	 * sampled during a tick must use it: including the partial tick of the frame that ran the
+	 * tick spaces the samples unevenly, which makes presented speed pulse at low frame rates.
+	 */
+	static double tickTimeSeconds() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc == null || mc.level == null) return 0.0;
+		return CLOCK.sample(mc.gui.getGuiTicks(), 0.0f, mc.isPaused());
+	}
+
+	/** Smoothed walking heading (0-255) for lane placement; ignores the ladder pose. */
+	int headingYaw(double now) {
+		return advanceVisualYaw(now);
+	}
+
     /**
      * 计算当前渲染位置，插值窗口结束后按已观测到的速度沿同步方向外推。
      */
@@ -355,7 +479,7 @@ public final class ClientCitizen {
 			cullBox = createCullingBox(x0, y0, z0, x1, y1, z1, state & 0xFF, dir, halt, modelScale());
 			cullBoxDirty = false;
 		}
-		return roadPoseActive ? cullBox.inflate(1.05) : cullBox;
+		return roadPoseActive ? cullBox.inflate(1.05 + Math.abs(roadCarryX) + Math.abs(roadCarryZ)) : cullBox;
 	}
 
 	private void invalidateCullBox() {

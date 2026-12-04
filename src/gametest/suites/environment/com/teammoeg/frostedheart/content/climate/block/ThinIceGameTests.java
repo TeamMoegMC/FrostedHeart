@@ -1,5 +1,6 @@
 package com.teammoeg.frostedheart.content.climate.block;
 
+import static com.teammoeg.frostedheart.content.climate.WorldTemperature.BlockTemperatureUse.PHASE_CHANGE;
 import static com.teammoeg.frostedheart.content.climate.WorldTemperature.BlockTemperatureUse.SURROUNDINGS;
 
 import com.teammoeg.frostedheart.FHMain;
@@ -7,8 +8,12 @@ import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticField;
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalFieldKey;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.DormantChunkThermalState;
+import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MaterialSectionState;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MinecraftThermalChunkAttachment;
+import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftGameplayFields;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalMaterialBehaviorGameTests;
@@ -21,6 +26,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -117,7 +123,7 @@ public class ThinIceGameTests {
         helper.succeed();
     }
     @GameTest(template = "phase0a_empty", batch = "thin_ice_phase", timeoutTicks = 100)
-    public static void savedPhaseBudgetDrivesWarmCapAndWaterAssistedRepair(GameTestHelper helper) {
+    public static void meltEnthalpyDrivesCracksAndSavedRepairStillWorks(GameTestHelper helper) {
         var level = helper.getLevel();
         MinecraftThermalInput.closeActiveLevel(level);
         var pos = helper.absolutePos(new BlockPos(1, 3, 1));
@@ -126,33 +132,47 @@ public class ThinIceGameTests {
         var attachment = (MinecraftThermalChunkAttachment) (Object) chunk;
         var previous = attachment.frostedheart$getDormantThermalState();
         boolean forced = level.setChunkForced(chunk.getPos().x, chunk.getPos().z, true);
-        helper.assertTrue(ThinIcePhaseData.warmLimit(0, 4) == 0
-                && ThinIcePhaseData.warmLimit(2.99, 4) == 1
-                && ThinIcePhaseData.warmLimit(3, 4) == 2
-                && ThinIcePhaseData.warmLimit(6, 4) == 3
-                && ThinIcePhaseData.warmLimit(9, 4) == 0, "thermal bands include the correct boundaries");
-        helper.assertTrue(Math.abs(ThinIcePhaseData.heatingBudgetJ() - 95000) < 0.01, "heat work is a quarter of the compiled melt budget");
+        var law = MinecraftThermalProfiles.materialLaw(ice.defaultBlockState());
+        var sample = new MaterialSample();
+        for (var block : new Block[] {Blocks.ICE, ice, FHBlocks.LAYERED_THIN_ICE.get()}) {
+            helper.assertTrue(MinecraftThermalProfiles.materialLaw(block.defaultBlockState()).heating()
+                    .transitionTemperatureC() == 0, "heating transition of " + block + " starts at 0°C");
+        }
+        helper.assertTrue(MinecraftThermalProfiles.materialLaw(Blocks.WATER.defaultBlockState()).cooling()
+                .transitionTemperatureC() == -5, "water still freezes at -5°C");
+        for (double progress : new double[] {0, .249, .25, .499, .50, .749, .75, .99, 1}) {
+            double enthalpy = meltEnthalpy(law.heating(), progress);
+            sample.set(enthalpy, law, MaterialThermalLaw.HEATING, level.getGameTime());
+            helper.assertTrue(sample.temperatureC() == 0
+                    && ThinIcePhaseData.meltCrackStage(sample, 4) == Math.min(3, (int) (4 * progress)),
+                    "melt plateau and crack boundary at " + progress);
+            helper.assertTrue(ThinIcePhaseData.meltCrackStage(sample, 2) <= 1,
+                    "thermal cracks cannot remove a shallow layer before the phase completes");
+        }
         helper.assertTrue(Math.abs(ThinIcePhaseData.coolingBudgetJ() - 90800) < 0.01, "repair work is a quarter of the compiled freezing budget");
         helper.startSequence().thenWaitUntil(() -> helper.assertTrue(level.isPositionEntityTicking(pos),
                 "the thin ice fixture needs an entity-ticking chunk"))
                 .thenExecute(() -> {
                     level.setBlockAndUpdate(pos, ice.defaultBlockState());
-                    seedBody(helper, pos, attachment, 2);
-                    seedPhase(level, pos, ThinIcePhaseData.heatingBudgetJ() - 1);
+                    seedMelt(helper, pos, attachment, .40);
                     ThinIcePhaseData.observe(level, pos, level.getBlockState(pos));
                 }).thenWaitUntil(() -> helper.assertTrue(level.getBlockState(pos).getValue(ThinIceBlock.CRACK) == 1,
-                        "saved near-complete heat work advances one stage, temperature=" + ThinIcePhaseData.temperature(level, pos)
+                        "40% latent progress advances one stage, temperature=" + WorldTemperature.getTempAtBlock(level, pos, PHASE_CHANGE)
                                 + ", ticking=" + level.isPositionEntityTicking(pos)))
                 .thenExecute(() -> {
+                    helper.assertTrue(MinecraftThermalInput.sampleMaterialTemperature(level, pos, sample)
+                            && sample.branch() == MaterialThermalLaw.HEATING
+                            && sample.law().heating().progress(sample.enthalpyJ()) > .25,
+                            "changing the visual stage preserves the stored melt progress");
                     ice.impact(level, pos, 2);
                     helper.assertTrue(level.getBlockState(pos).getValue(ThinIceBlock.CRACK) == 2,
-                            "mechanical damage can exceed the warm cap");
+                            "mechanical damage can exceed the earned melt stage");
                     level.setBlockAndUpdate(pos.below(), Blocks.WATER.defaultBlockState());
                     seedBody(helper, pos, attachment, -6);
                     seedPhase(level, pos, -ThinIcePhaseData.coolingBudgetJ() + 1);
                     ThinIcePhaseData.observe(level, pos, level.getBlockState(pos));
                 }).thenWaitUntil(() -> helper.assertTrue(level.getBlockState(pos).getValue(ThinIceBlock.CRACK) == 1,
-                        "cold adjacent water repairs one stage, temperature=" + ThinIcePhaseData.temperature(level, pos)
+                        "cold adjacent water repairs one stage, temperature=" + WorldTemperature.getTempAtBlock(level, pos, PHASE_CHANGE)
                                 + ", ticking=" + level.isPositionEntityTicking(pos)))
                 .thenExecute(() -> {
                     attachment.frostedheart$setDormantThermalState(previous);
@@ -219,17 +239,16 @@ public class ThinIceGameTests {
         var staleContainer = new DormantChunkThermalState(chunk.getMinSection(), chunk.getSectionsCount());
         staleContainer.replaceMaterials(pos.getY() >> 4, stale);
         attachment.frostedheart$setDormantThermalState(staleContainer);
-        helper.assertTrue(Double.isNaN(ThinIcePhaseData.temperature(level, pos))
+        helper.assertTrue(Double.isNaN(WorldTemperature.getTempAtBlock(level, pos, PHASE_CHANGE))
                         && MinecraftPhaseController.tryAtRandomTick(level, level.getChunkAt(pos), pos, level.getBlockState(pos))
                         == MinecraftPhaseController.PhaseAttempt.DEFERRED,
                 "both phase paths wait on a mismatched material checkpoint instead of substituting the environment");
         level.setBlockAndUpdate(pos, ice.defaultBlockState());
-        seedBody(helper, pos, attachment, 2 - coldDelta);
-        helper.assertTrue(Math.abs(ThinIcePhaseData.temperature(level, pos) - MinecraftThermalInput.materialTemperature(level, pos)) < .001,
-                "thin ice uses the actual material thermometer");
-        helper.assertTrue(ThinIcePhaseData.temperature(level, pos) > 1 && (float) WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS) < -9,
-                "fixture separates warm material from cold environment");
-        seedPhase(level, pos, ThinIcePhaseData.heatingBudgetJ() - 1);
+        seedMelt(helper, pos, attachment, .40);
+        var sample = new MaterialSample();
+        helper.assertTrue(MinecraftThermalInput.sampleMaterialTemperature(level, pos, sample)
+                && sample.temperatureC() == 0 && WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS) < -9,
+                "fixture separates melting material from cold surroundings");
         ThinIcePhaseData.observe(level, pos, level.getBlockState(pos));
         helper.runAfterDelay(25, () -> {
             helper.assertTrue(level.getBlockState(pos).getValue(ThinIceBlock.CRACK) == 1,
@@ -245,10 +264,10 @@ public class ThinIceGameTests {
             MinecraftGameplayFields.upsertSphere(level, key, Integer.MAX_VALUE, ThermalAnalyticField.CombineMode.ADD_DELTA,
                     pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, 2, warmDelta);
             seedBody(helper, pos, attachment, -10 - warmDelta);
-            helper.assertTrue(ThinIcePhaseData.temperature(level, pos) < -9
+            helper.assertTrue(WorldTemperature.getTempAtBlock(level, pos, PHASE_CHANGE) < -9
                             && WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS) > 1,
                     "fixture separates cold material from warm environment");
-            seedPhase(level, pos, ThinIcePhaseData.heatingBudgetJ() - 1);
+            seedPhase(level, pos, 100_000); // old positive heating work cannot advance cracks in a cold body
             ThinIcePhaseData.observe(level, pos, level.getBlockState(pos));
         });
         helper.runAfterDelay(75, () -> {
@@ -352,6 +371,24 @@ public class ThinIceGameTests {
         var stored = new DormantChunkThermalState(chunk.getMinSection(), chunk.getSectionsCount());
         stored.replaceMaterials(pos.getY() >> 4, state);
         attachment.frostedheart$setDormantThermalState(stored);
+    }
+
+    private static void seedMelt(GameTestHelper helper, BlockPos pos, MinecraftThermalChunkAttachment attachment,
+            double progress) {
+        var level = helper.getLevel();
+        var state = level.getBlockState(pos);
+        var law = MinecraftThermalProfiles.materialLaw(state);
+        int local = (pos.getY() & 15) << 8 | (pos.getZ() & 15) << 4 | (pos.getX() & 15);
+        var materials = MaterialSectionState.startPhase(null, local, Block.getId(state), law,
+                meltEnthalpy(law.heating(), progress), MaterialThermalLaw.HEATING, level.getGameTime());
+        var chunk = level.getChunkAt(pos);
+        var stored = new DormantChunkThermalState(chunk.getMinSection(), chunk.getSectionsCount());
+        stored.replaceMaterials(pos.getY() >> 4, materials);
+        attachment.frostedheart$setDormantThermalState(stored);
+    }
+
+    private static double meltEnthalpy(MaterialThermalLaw.Transition edge, double progress) {
+        return edge.sourceEnthalpyJ() + progress * (edge.targetEnthalpyJ() - edge.sourceEnthalpyJ());
     }
 
     private static void seedPhase(net.minecraft.server.level.ServerLevel level, BlockPos pos, double work) {

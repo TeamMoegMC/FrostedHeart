@@ -12,6 +12,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -231,6 +232,180 @@ public final class CitizenRoadGameTests {
                     "walk through a mid-step replan at the normal speed");
         }
         h.assertTrue(replanned && nav.arrived(sim, i) && sim.py[i] == high.getY() << 10, "the raised foot cell rejoins the road");
+        h.succeed();
+    }
+
+    private record FlatRoute(TownRoadNavigation nav, CitizenContainer container, CitizenSim sim, int index,
+            List<BlockPos> steps, CitizenSimScheduler scheduler) {}
+
+    /** A worker at the first step of a route laid on a stone floor; {@code walls} fills the floor's other cells. */
+    private static FlatRoute flatRoute(GameTestHelper h, List<BlockPos> relativeSteps, boolean walls) {
+        var level = h.getLevel();
+        List<BlockPos> steps = relativeSteps.stream().map(h::absolutePos).toList();
+        Set<BlockPos> onRoute = new HashSet<>(steps);
+        int minX = steps.stream().mapToInt(BlockPos::getX).min().orElseThrow();
+        int maxX = steps.stream().mapToInt(BlockPos::getX).max().orElseThrow();
+        int minZ = steps.stream().mapToInt(BlockPos::getZ).min().orElseThrow();
+        int maxZ = steps.stream().mapToInt(BlockPos::getZ).max().orElseThrow();
+        int y = steps.get(0).getY();
+        for (BlockPos cell : BlockPos.betweenClosed(minX - 2, y, minZ - 2, maxX + 2, y, maxZ + 2)) {
+            level.setBlock(cell.below(), Blocks.STONE.defaultBlockState(), 2);
+            if (walls && !onRoute.contains(cell)) level.setBlock(cell, Blocks.STONE.defaultBlockState(), 2);
+        }
+        BlockPos home = steps.get(0).north(), job = steps.get(steps.size() - 1).south();
+        var nav = new TownRoadNavigation();
+        nav.update(UUID.randomUUID(), new TownConnectivity.Result(Set.of(home, job),
+                List.of(new TownConnectivity.Route(home, job, steps, true))));
+        var scheduler = CitizenSimScheduler.get(level);
+        var sim = new CitizenSim(1);
+        BlockPos start = steps.get(0);
+        int i = sim.add(scheduler.allocId(level), (start.getX() << 10) + 512, start.getY() << 10, (start.getZ() << 10) + 512);
+        sim.homePos[i] = home.asLong();
+        sim.state[i] = CitizenState.WORK;
+        CitizenContainer container = new CitizenContainer() {
+            public CitizenSim sim() { return sim; }
+            public String getCitizenName(int id) { return "Walker"; }
+            public com.teammoeg.frostedheart.content.trade.FHVillagerData getTradeData(int id) { return null; }
+            public BlockPos workBuildingPosition(int index) { return job; }
+            public long homeEntrancePosition(int index) { return start.asLong(); }
+        };
+        return new FlatRoute(nav, container, sim, i, steps, scheduler);
+    }
+
+    /** Ten alternating east/south steps from (2,10,2): a one-block-wide diagonal staircase. */
+    private static List<BlockPos> staircase() {
+        List<BlockPos> steps = new ArrayList<>();
+        BlockPos step = new BlockPos(2, 10, 2);
+        steps.add(step);
+        for (int k = 0; k < 10; k++) steps.add(step = k % 2 == 0 ? step.east() : step.south());
+        return steps;
+    }
+
+    /** Across open ground a staircase route is walked as one straight diagonal at an even speed. */
+    @GameTest(template="phase0a_empty", batch="citizen_road_straight")
+    public static void staircaseRouteWalksStraightOnOpenGround(GameTestHelper h) {
+        var f = flatRoute(h, staircase(), false);
+        BlockPos end = f.steps.get(f.steps.size() - 1);
+        int endX = (end.getX() << 10) + 512, endZ = (end.getZ() << 10) + 512;
+        Set<Integer> headings = new HashSet<>();
+        int ticks = 0, reachedEnd = -1;
+        int speed = CitizenState.SPEED[CitizenState.WORK];
+        while (!f.nav.arrived(f.sim, f.index) && ticks < 120) {
+            int x = f.sim.px[f.index], z = f.sim.pz[f.index];
+            f.nav.tick(f.scheduler, f.container, f.sim, h.getLevel(), f.index, ticks++);
+            if (reachedEnd >= 0) continue; // stepping aside to stand off the road
+            double moved = Math.hypot(f.sim.px[f.index] - x, f.sim.pz[f.index] - z);
+            if (moved > 0) headings.add((int) f.sim.dir[f.index]);
+            if (f.sim.px[f.index] == endX && f.sim.pz[f.index] == endZ) reachedEnd = ticks;
+            else h.assertTrue(Math.abs(moved - speed) <= 2, "every tick before the end covers the full step, got " + moved);
+        }
+        h.assertTrue(reachedEnd >= 0 && f.nav.arrived(f.sim, f.index), "the worker reaches the last route cell, then stands");
+        h.assertTrue(headings.size() == 1, "one straight heading instead of alternating east/south, got " + headings);
+        h.assertTrue(reachedEnd <= 40, "the diagonal is shorter than the ten-block staircase, took " + reachedEnd + " ticks");
+        h.succeed();
+    }
+
+    /** Between walls the same staircase is followed cell by cell and never cuts through a wall. */
+    @GameTest(template="phase0a_empty", batch="citizen_road_walled")
+    public static void walledStaircaseStaysOnRouteCells(GameTestHelper h) {
+        var f = flatRoute(h, staircase(), true);
+        Set<Long> cells = new HashSet<>();
+        for (BlockPos step : f.steps) cells.add(BlockPos.asLong(step.getX(), 0, step.getZ()));
+        int ticks = 0;
+        while (!f.nav.arrived(f.sim, f.index) && ticks < 120) {
+            int x = f.sim.px[f.index], z = f.sim.pz[f.index];
+            f.nav.tick(f.scheduler, f.container, f.sim, h.getLevel(), f.index, ticks++);
+            h.assertTrue(cells.contains(BlockPos.asLong(f.sim.px[f.index] >> 10, 0, f.sim.pz[f.index] >> 10)),
+                    "the resident stays on route cells between walls");
+            h.assertTrue(Math.hypot(f.sim.px[f.index] - x, f.sim.pz[f.index] - z) <= CitizenState.SPEED[CitizenState.WORK] + 1,
+                    "carrying the step around corners never exceeds the walking speed");
+        }
+        h.assertTrue(f.nav.arrived(f.sim, f.index) && ticks <= 60, "the walled staircase is still finished, took " + ticks);
+        h.succeed();
+    }
+
+    /** Starting a trip past the first waypoint's centre continues forward instead of stepping back to it. */
+    @GameTest(template="phase0a_empty", batch="citizen_road_start")
+    public static void tripStartNeverStepsBackToTheCellCentre(GameTestHelper h) {
+        List<BlockPos> line = new ArrayList<>();
+        for (int x = 0; x <= 5; x++) line.add(new BlockPos(2 + x, 10, 2));
+        var f = flatRoute(h, line, false);
+        f.sim.px[f.index] += 400;
+        int x = f.sim.px[f.index];
+        f.nav.tick(f.scheduler, f.container, f.sim, h.getLevel(), f.index, 0);
+        h.assertTrue(f.sim.px[f.index] > x && f.sim.halt[f.index] == 0, "the first step of a new trip goes forward");
+        h.succeed();
+    }
+
+    /** A block placed on a straight segment stops the resident before it; removing it resumes the walk. */
+    @GameTest(template="phase0a_empty", batch="citizen_road_obstacle")
+    public static void obstacleOnStraightSegmentStopsAndResumes(GameTestHelper h) {
+        List<BlockPos> line = new ArrayList<>();
+        for (int x = 0; x <= 6; x++) line.add(new BlockPos(2 + x, 10, 2));
+        var f = flatRoute(h, line, false);
+        BlockPos blocked = f.steps.get(4);
+        int tick = 0;
+        f.nav.tick(f.scheduler, f.container, f.sim, h.getLevel(), f.index, tick++);
+        h.getLevel().setBlock(blocked, Blocks.STONE.defaultBlockState(), 2);
+        for (; tick < 60; tick++) {
+            f.nav.tick(f.scheduler, f.container, f.sim, h.getLevel(), f.index, tick);
+            h.assertTrue((f.sim.px[f.index] >> 10) < blocked.getX(), "the resident never enters the blocked cell");
+        }
+        h.assertTrue(f.sim.halt[f.index] != 0 && !f.nav.arrived(f.sim, f.index), "it waits in front of the obstacle");
+        h.getLevel().setBlock(blocked, Blocks.AIR.defaultBlockState(), 2);
+        for (int end = tick + 60; tick < end && !f.nav.arrived(f.sim, f.index); tick++)
+            f.nav.tick(f.scheduler, f.container, f.sim, h.getLevel(), f.index, tick);
+        h.assertTrue(f.nav.arrived(f.sim, f.index), "the walk resumes once the obstacle is gone");
+        h.succeed();
+    }
+
+    /** Four workers stacked on the first cell of a straight road that ends in a house doorway. */
+    private static FlatRoute crowdRoute(GameTestHelper h, int residents) {
+        List<BlockPos> line = new ArrayList<>();
+        for (int x = 0; x <= 6; x++) line.add(new BlockPos(2 + x, 10, 4));
+        var f = flatRoute(h, line, false);
+        BlockPos door = f.steps.get(f.steps.size() - 1);
+        var doorState = Blocks.OAK_DOOR.defaultBlockState().setValue(DoorBlock.FACING, Direction.WEST);
+        h.getLevel().setBlock(door, doorState.setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER), 2);
+        h.getLevel().setBlock(door.above(), doorState.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), 2);
+        for (int n = 1; n < residents; n++) {
+            int i = f.sim.add(f.scheduler.allocId(h.getLevel()), f.sim.px[f.index], f.sim.py[f.index], f.sim.pz[f.index]);
+            f.sim.homePos[i] = f.sim.homePos[f.index];
+            f.sim.state[i] = CitizenState.WORK;
+        }
+        return f;
+    }
+
+    /** Residents heading to one doorway stop in front of it and stand on separate cells instead of one point. */
+    @GameTest(template="phase0a_empty", batch="citizen_road_crowd")
+    public static void arrivalsSpreadOutInFrontOfTheDoor(GameTestHelper h) {
+        var f = crowdRoute(h, 4);
+        BlockPos door = f.steps.get(f.steps.size() - 1);
+        for (int tick = 0; tick < 200; tick++)
+            for (int i = 0; i < f.sim.size(); i++) f.nav.tick(f.scheduler, f.container, f.sim, h.getLevel(), i, tick);
+        Set<Long> cells = new HashSet<>();
+        for (int i = 0; i < f.sim.size(); i++) {
+            h.assertTrue(f.nav.arrived(f.sim, i), "every resident finished its trip");
+            BlockPos cell = new BlockPos(f.sim.px[i] >> 10, f.sim.py[i] >> 10, f.sim.pz[i] >> 10);
+            h.assertTrue(!cell.equals(door), "nobody stands in the doorway");
+            h.assertTrue(!f.steps.contains(cell), "with room beside the road, nobody waits on it: " + cell);
+            h.assertTrue(cells.add(cell.asLong()), "each resident stands on its own cell, two share " + cell);
+        }
+        h.succeed();
+    }
+
+    /** Housemates placed at the home exit (spawn, waking) take separate free cells around it. */
+    @GameTest(template="phase0a_empty", batch="citizen_road_home_spots")
+    public static void housematesTakeSeparateExitCells(GameTestHelper h) {
+        var f = crowdRoute(h, 4);
+        BlockPos home = BlockPos.of(f.sim.homePos[f.index]);
+        Set<Long> cells = new HashSet<>();
+        for (int i = 0; i < f.sim.size(); i++) {
+            BlockPos spot = f.nav.homeRoadSpot(h.getLevel(), home, f.sim, i);
+            h.assertTrue(spot != null, "the home has a road exit");
+            f.sim.px[i] = (spot.getX() << 10) + 512; f.sim.py[i] = spot.getY() << 10; f.sim.pz[i] = (spot.getZ() << 10) + 512;
+            h.assertTrue(cells.add(spot.asLong()), "each housemate gets its own exit cell, two share " + spot);
+        }
         h.succeed();
     }
 
