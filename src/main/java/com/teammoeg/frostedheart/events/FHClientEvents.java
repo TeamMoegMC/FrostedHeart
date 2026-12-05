@@ -45,6 +45,7 @@ import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherSta
 import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
 import com.teammoeg.frostedheart.content.climate.render.weather.SpatialWeatherRenderer;
 import com.teammoeg.frostedheart.content.climate.render.weather.WeatherSoundLoop;
+import com.teammoeg.frostedheart.content.climate.sound.ClientWeatherSound;
 import com.teammoeg.frostedheart.content.health.network.C2SOpenNutritionScreenMessage;
 import com.teammoeg.frostedheart.content.health.screen.HealthStatScreen;
 import com.teammoeg.frostedheart.content.scenario.client.ClientScene;
@@ -410,7 +411,7 @@ public class FHClientEvents {
 	                ClientWeatherState.INSTANCE.disableSpatialTick();
 	            }
 	            WeatherSoundLoop.INSTANCE.tick(mc, spatialAvailable && !SnowfallRenderer.ownsPrecipitation(mc.level)
-	                    && FHConfig.CLIENT.windSounds.get());
+	                    && FHConfig.CLIENT.windSounds.get() && !ClientWeatherSound.ownsWindSound(mc.level));
                 if (ClientScene.INSTANCE != null)
                     ClientScene.INSTANCE.tick(mc);
 	            PlayerTemperatureData.getCapability(pe).ifPresent(t -> {

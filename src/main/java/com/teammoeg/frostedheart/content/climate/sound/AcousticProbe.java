@@ -62,9 +62,30 @@ public final class AcousticProbe {
     private static final float BAND_LOW_HZ = 150.0F;
     private static final float BAND_MID_HZ = 1000.0F;
     private static final float BAND_HIGH_HZ = 5000.0F;
-    private static final float BFS_APERTURE_GAIN_SCALE = 0.35F;
+    private static final float BFS_APERTURE_GAIN_SCALE = 0.24F;
     private static final float BFS_PORTAL_FADE_START = 0.20F;
     private static final float DIRECT_PORTAL_BLEND_FULL = 0.08F;
+    private static final float STRUCTURAL_BASE_LOW = 0.16F;
+    private static final float STRUCTURAL_BASE_MID = 0.018F;
+    private static final float STRUCTURAL_LOW_FADE_START = 8.0F;
+    private static final float STRUCTURAL_LOW_FADE_END = 45.0F;
+    private static final float STRUCTURAL_MID_FADE_START = 4.0F;
+    private static final float STRUCTURAL_MID_FADE_END = 22.0F;
+    private static final int[] OVERBURDEN_DX = {
+            0, 6, -6, 0, 0,
+            12, -12, 0, 0, 8, -8, 8, -8,
+            20, -20, 0, 0, 14, -14, 14, -14
+    };
+    private static final int[] OVERBURDEN_DZ = {
+            0, 0, 0, 6, -6,
+            0, 0, 12, -12, 8, 8, -8, -8,
+            0, 0, 20, -20, 14, 14, -14, -14
+    };
+    private static final float[] OVERBURDEN_WINDOW = {
+            1.00F, 1.00F, 1.00F, 1.00F, 1.00F,
+            0.78F, 0.78F, 0.78F, 0.78F, 0.78F, 0.78F, 0.78F, 0.78F,
+            0.25F, 0.25F, 0.25F, 0.25F, 0.25F, 0.25F, 0.25F, 0.25F
+    };
     private static final float[] LEE_DISTANCES = {3.0F, 6.0F, 12.0F, 18.0F, 24.0F};
     private static final float[] LEE_LATERAL_OFFSETS = {1.5F, 2.0F, 2.5F, 3.5F, 4.5F};
     private static final float FOLIAGE_NORM = 6.0F;
@@ -101,6 +122,8 @@ public final class AcousticProbe {
     private final float[] bfsOctLow = new float[AcousticFrame.OCT_FACE_COUNT];
     private final float[] bfsOctMid = new float[AcousticFrame.OCT_FACE_COUNT];
     private final float[] bfsOctHigh = new float[AcousticFrame.OCT_FACE_COUNT];
+    private final float[] structOctLow = new float[AcousticFrame.OCT_FACE_COUNT];
+    private final float[] structOctMid = new float[AcousticFrame.OCT_FACE_COUNT];
 
     // Pre-allocated single-ray output scratch
     private final RayResult rayResult = new RayResult();
@@ -147,6 +170,7 @@ public final class AcousticProbe {
     private float lastBfsPathLength;
     private float lastBfsDelta;
     private int lastOpenRayCount;
+    private float lastSkyDepth;
 
     /**
      * Resets cached BFS state (for example on dimension change or world unload).
@@ -165,6 +189,7 @@ public final class AcousticProbe {
         lastBfsPathLength = 0.0F;
         lastBfsDelta = 0.0F;
         lastOpenRayCount = 0;
+        lastSkyDepth = 0.0F;
     }
 
     /**
@@ -383,9 +408,9 @@ public final class AcousticProbe {
             bfsApertureDist = (float) Math.sqrt(toApX * toApX + toApY * toApY + toApZ * toApZ);
 
             bfsCutoffHz = maekawaCutoffHz(bfsDelta);
-            float farFade = 1.0F - smoothstep(18.0F, 28.0F, bfsPathLen);
+            float farFade = 1.0F - smoothstep(14.0F, 26.0F, bfsPathLen);
             bfsBaseGain = clamp(BFS_APERTURE_GAIN_SCALE * cachedMinOpenShare * farFade * shelterPortalFade
-                    / (1.0F + 0.14F * bfsPathLen), 0.0F, 1.0F);
+                    / (1.0F + 0.05F * bfsPathLen), 0.0F, 1.0F);
 
             if (bfsBaseGain > 0.0F) {
                 float diffLow = bfsBaseGain * bandLowPassPower(BAND_LOW_HZ, bfsCutoffHz);
@@ -418,8 +443,13 @@ public final class AcousticProbe {
         float roofLee = eyeUnderRoof ? smoothstep(0.10F, 0.45F, directOpenShare) : 1.0F;
         float leeFactor = clamp(upwindExposure * horizLee * roofLee, 0.0F, 1.0F);
 
-        // 4. Enclosure, room mean free path, and mean surface absorption
+        // 4. Enclosure, room mean free path, mean surface absorption, and continuous structural cave floor
         float enclosure = smoothstep(0.95F, 0.05F, directOpenShare);
+        if (eyeUnderRoof && enclosure > 0.0F) {
+            applyStructuralOverburdenFloor(reader, eyeX, eyeY, eyeZ, eyeBlockX, eyeBlockZ, enclosure);
+        } else {
+            lastSkyDepth = 0.0F;
+        }
         float meanFreePath = clamp(hitDistSum / RAY_COUNT,
                 AcousticFrame.MIN_MEAN_FREE_PATH, AcousticFrame.MAX_MEAN_FREE_PATH);
         float meanAbsorption = absorptionCount > 0
@@ -667,6 +697,108 @@ public final class AcousticProbe {
 
     public int lastOpenRayCount() {
         return lastOpenRayCount;
+    }
+
+    public float lastSkyDepth() {
+        return lastSkyDepth;
+    }
+
+    private void applyStructuralOverburdenFloor(AcousticBlockReader reader, double eyeX, double eyeY, double eyeZ,
+            int eyeBlockX, int eyeBlockZ, float enclosure) {
+        float bestLow = 0.0F;
+        float bestMid = 0.0F;
+        float minSkyDist = Float.MAX_VALUE;
+        float dirX = 0.0F;
+        float dirY = 0.0F;
+        float dirZ = 0.0F;
+        float dirWeightSum = 0.0F;
+
+        for (int i = 0; i < OVERBURDEN_DX.length; i++) {
+            int dx = OVERBURDEN_DX[i];
+            int dz = OVERBURDEN_DZ[i];
+            float window = OVERBURDEN_WINDOW[i];
+            int skyY = reader.noLeavesHeightAt(eyeBlockX + dx, eyeBlockZ + dz);
+            float dy = Math.max(0.0F, (float) (skyY - eyeY));
+            float distSq = (float) (dx * dx + dz * dz) + dy * dy;
+            float skyDist = (float) Math.sqrt(distSq);
+            if (skyDist < minSkyDist) {
+                minSkyDist = skyDist;
+            }
+
+            float lowFade = 1.0F - smoothstep(STRUCTURAL_LOW_FADE_START, STRUCTURAL_LOW_FADE_END, skyDist);
+            float sampleLow = STRUCTURAL_BASE_LOW * lowFade * lowFade * window;
+            if (sampleLow > bestLow) {
+                bestLow = sampleLow;
+            }
+
+            float midFade = 1.0F - smoothstep(STRUCTURAL_MID_FADE_START, STRUCTURAL_MID_FADE_END, skyDist);
+            float sampleMid = STRUCTURAL_BASE_MID * midFade * midFade * window;
+            if (sampleMid > bestMid) {
+                bestMid = sampleMid;
+            }
+
+            if (sampleLow > 1.0E-5F) {
+                float invDist = skyDist > 1.0E-3F ? 1.0F / skyDist : 1.0F;
+                float sy = skyDist > 1.0E-3F ? dy * invDist : 1.0F;
+                dirX += dx * invDist * sampleLow;
+                dirY += sy * sampleLow;
+                dirZ += dz * invDist * sampleLow;
+                dirWeightSum += sampleLow;
+            }
+        }
+
+        lastSkyDepth = minSkyDist < Float.MAX_VALUE ? minSkyDist : 0.0F;
+        bestLow *= enclosure;
+        bestMid *= enclosure;
+        if (bestLow <= 1.0E-6F && bestMid <= 1.0E-6F) {
+            return;
+        }
+
+        float skyDirX = 0.0F;
+        float skyDirY = 1.0F;
+        float skyDirZ = 0.0F;
+        if (dirWeightSum > 1.0E-6F) {
+            float len = (float) Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
+            if (len > 1.0E-6F) {
+                skyDirX = dirX / len;
+                skyDirY = dirY / len;
+                skyDirZ = dirZ / len;
+            }
+        }
+
+        Arrays.fill(structOctLow, 0.0F);
+        Arrays.fill(structOctMid, 0.0F);
+        float diffuseShare = 0.70F;
+        float directionalShare = 1.0F - diffuseShare;
+        float uniformLow = bestLow * diffuseShare / AcousticFrame.OCT_FACE_COUNT;
+        float uniformMid = bestMid * diffuseShare / AcousticFrame.OCT_FACE_COUNT;
+        for (int face = 0; face < AcousticFrame.OCT_FACE_COUNT; face++) {
+            structOctLow[face] = uniformLow;
+            structOctMid[face] = uniformMid;
+        }
+        float wx = skyDirX * skyDirX;
+        float wy = skyDirY * skyDirY;
+        float wz = skyDirZ * skyDirZ;
+        int faceX = skyDirX >= 0.0F ? AcousticFrame.FACE_EAST : AcousticFrame.FACE_WEST;
+        int faceY = skyDirY >= 0.0F ? AcousticFrame.FACE_UP : AcousticFrame.FACE_DOWN;
+        int faceZ = skyDirZ >= 0.0F ? AcousticFrame.FACE_SOUTH : AcousticFrame.FACE_NORTH;
+        structOctLow[faceX] += bestLow * directionalShare * wx;
+        structOctLow[faceY] += bestLow * directionalShare * wy;
+        structOctLow[faceZ] += bestLow * directionalShare * wz;
+        structOctMid[faceX] += bestMid * directionalShare * wx;
+        structOctMid[faceY] += bestMid * directionalShare * wy;
+        structOctMid[faceZ] += bestMid * directionalShare * wz;
+
+        for (int face = 0; face < AcousticFrame.OCT_FACE_COUNT; face++) {
+            if (structOctLow[face] > octLow[face]) {
+                octLow[face] = structOctLow[face];
+            }
+            if (structOctMid[face] > octMid[face]) {
+                octMid[face] = structOctMid[face];
+            }
+        }
+        clampBandSum(octLow);
+        clampBandSum(octMid);
     }
 
     /**

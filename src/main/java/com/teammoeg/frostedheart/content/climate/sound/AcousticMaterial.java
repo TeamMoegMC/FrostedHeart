@@ -37,12 +37,12 @@ import java.util.Arrays;
 public enum AcousticMaterial {
     AIR_POROUS(1.00F, 1.00F, 1.00F, 0.00F, false),
     LEAVES(0.98F, 0.92F, 0.80F, 0.50F, false),
-    GLASS_ICE(0.32F, 0.24F, 0.12F, 0.08F, true),
-    WOOD(0.36F, 0.11F, 0.025F, 0.15F, false),
-    STONE_BRICK(0.14F, 0.025F, 0.005F, 0.06F, false),
-    SNOW_WOOL(0.16F, 0.020F, 0.003F, 0.78F, false),
-    DIRT(0.16F, 0.020F, 0.003F, 0.45F, false),
-    WATER(0.18F, 0.020F, 0.001F, 0.05F, false);
+    GLASS_ICE(0.58F, 0.42F, 0.22F, 0.08F, true),
+    WOOD(0.42F, 0.18F, 0.035F, 0.15F, false),
+    STONE_BRICK(0.24F, 0.060F, 0.008F, 0.06F, false),
+    SNOW_WOOL(0.22F, 0.045F, 0.005F, 0.78F, false),
+    DIRT(0.22F, 0.045F, 0.005F, 0.45F, false),
+    WATER(0.20F, 0.040F, 0.003F, 0.05F, false);
 
     private static final AcousticMaterial[] VALUES = values();
 

@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.content.climate.render.sky;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientLampLight;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientSnowField;
+import com.teammoeg.frostedheart.content.climate.sound.ClientWeatherSound;
 import it.unimi.dsi.fastutil.objects.Reference2IntMap;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -92,6 +93,7 @@ public final class LightPillarWorldChanges {
         followLevel(level);
         DustColumns.onBlockChanged(level, pos, oldState, newState);
         ClientSnowField.onBlockChanged(level, pos, newState);
+        ClientWeatherSound.onBlockChanged(level, pos);
         if (!queue.isTracking()) {
             return;
         }

@@ -212,7 +212,7 @@ public final class WeatherSoundClientCommand {
                 output.queuedMainBuffers(), AudioRingBuffer.TARGET_QUEUED_BUFFERS,
                 output.queuedSpotBuffers(), output.underrunCount(), output.openAlErrorCount()));
 
-        String allocText = LightPillarSources.countsAllocations()
+        String synthAllocText = LightPillarSources.countsAllocations()
                 ? output.lastSecondSynthAllocatedBytes() + " B"
                 : "unsupported";
         send(context, String.format(Locale.ROOT,
@@ -220,7 +220,62 @@ public final class WeatherSoundClientCommand {
                 output.lastSecondSynthBlocks(),
                 output.lastSecondSynthAvgMillis(),
                 output.lastSecondSynthMaxMillis(),
-                allocText));
+                synthAllocText));
+
+        String probeAllocText = LightPillarSources.countsAllocations()
+                ? ClientWeatherSound.lastSecondProbeAllocatedBytes() + " B"
+                : "unsupported";
+        send(context, String.format(Locale.ROOT,
+                "Probe (1s): ticks=%d avg=%.1f us max=%.1f us alloc=%s | streamActive=%s",
+                ClientWeatherSound.lastSecondProbeTicks(),
+                ClientWeatherSound.lastSecondProbeAvgMicros(),
+                ClientWeatherSound.lastSecondProbeMaxMicros(),
+                probeAllocText,
+                ClientWeatherSound.isStreamActive()));
+
+        if (ClientWeatherSound.hasPublishedFrame()) {
+            AcousticFrame frame = ClientWeatherSound.lastFrame();
+            AcousticProbe probe = ClientWeatherSound.probe();
+            float sumLow = 0.0F;
+            float sumMid = 0.0F;
+            float sumHigh = 0.0F;
+            for (int i = 0; i < AcousticFrame.OCT_FACE_COUNT; i++) {
+                sumLow += frame.octLow[i];
+                sumMid += frame.octMid[i];
+                sumHigh += frame.octHigh[i];
+            }
+
+            send(context, String.format(Locale.ROOT,
+                    "Weather: windNorm=%.2f dir=(%.2f,%.2f) snow=%.2f storm=%.2f blow=%.2f cold=%s underwater=%s",
+                    frame.windNorm, frame.windDirX, frame.windDirZ,
+                    frame.snowfallIntensity, frame.stormIntensity, frame.blowingAmount,
+                    frame.coldEnoughToSnow, frame.underwater));
+
+            send(context, String.format(Locale.ROOT,
+                    "Probe: open=%.2f (%d/%d) lee=%.2f edge=%.2f foliage=%.2f skyDepth=%.1f | room L=%.1f enc=%.2f alpha=%.2f",
+                    probe.lastDirectOpenShare(), probe.lastOpenRayCount(), AcousticProbe.RAY_COUNT,
+                    frame.leeFactor, frame.edgeFactor, frame.foliageGain, probe.lastSkyDepth(),
+                    frame.meanFreePath, frame.enclosure, frame.meanAbsorption));
+
+            send(context, String.format(Locale.ROOT,
+                    "Oct sum: L=%.2f M=%.2f H=%.2f | M[E=%.2f W=%.2f U=%.2f D=%.2f S=%.2f N=%.2f]",
+                    sumLow, sumMid, sumHigh,
+                    frame.octMid[AcousticFrame.FACE_EAST], frame.octMid[AcousticFrame.FACE_WEST],
+                    frame.octMid[AcousticFrame.FACE_UP], frame.octMid[AcousticFrame.FACE_DOWN],
+                    frame.octMid[AcousticFrame.FACE_SOUTH], frame.octMid[AcousticFrame.FACE_NORTH]));
+
+            send(context, String.format(Locale.ROOT,
+                    "Portal: dir=(%.2f,%.2f,%.2f) gain=%.2f fc=%.0fHz narrow=%.2f winHiss=%.2f | BFS: ran=%s found=%s vis=%d len=%.1f delta=%.2f",
+                    frame.portalDirX, frame.portalDirY, frame.portalDirZ,
+                    frame.portalGain, frame.portalCutoffHz, frame.apertureNarrowness, frame.windowHissGain,
+                    probe.lastBfsRan(), probe.lastBfsFound(), probe.lastBfsVisitedCount(),
+                    probe.lastBfsPathLength(), probe.lastBfsDelta()));
+
+            send(context, String.format(Locale.ROOT,
+                    "Spot: w=%.2f mid=%.2f high=%.2f hiss=%.2f r=%.2f pos=(%.1f,%.1f,%.1f) active=%s",
+                    frame.spotWeight, frame.spotMid, frame.spotHigh, frame.spotHiss, frame.spotRadius,
+                    frame.spotX, frame.spotY, frame.spotZ, output.isSpotCurrentlyActive()));
+        }
 
         if (output.toneMode() == StormAudioProducer.CalibrationToneMode.SPOT) {
             send(context, String.format(Locale.ROOT,

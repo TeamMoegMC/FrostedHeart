@@ -36,6 +36,7 @@ import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherFra
 import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherState;
 import com.teammoeg.frostedheart.content.climate.render.weather.SpatialWeatherRenderer;
 import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
+import com.teammoeg.frostedheart.content.climate.sound.ClientWeatherSound;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.ParticleStatus;
@@ -307,7 +308,7 @@ public abstract class LevelRendererMixin {
     @Inject(method = "tickRain", at = @At("HEAD"), cancellable = true)
     private void addExtraSnowParticlesAndSounds(Camera camera, CallbackInfo ci) {
         if (SnowfallRenderer.ownsPrecipitation(level)) {
-            if (FHConfig.CLIENT.windSounds.get() && windSoundTime-- < 0) {
+            if (FHConfig.CLIENT.windSounds.get() && !ClientWeatherSound.ownsWindSound(level) && windSoundTime-- < 0) {
                 final BlockPos playerPos = camera.getBlockPosition();
                 final Entity entity = camera.getEntity();
                 int light = entity != null ? entity.level().getBrightness(LightLayer.SKY, playerPos) : 0;
@@ -391,7 +392,7 @@ public abstract class LevelRendererMixin {
             }
 
             // Added
-            if (windSoundTime-- < 0 && FHConfig.CLIENT.windSounds.get()) {
+            if (windSoundTime-- < 0 && FHConfig.CLIENT.windSounds.get() && !ClientWeatherSound.ownsWindSound(level)) {
                 final BlockPos playerPos = camera.getBlockPosition();
                 final Entity entity = camera.getEntity();
                 int light = camera.getEntity().level().getBrightness(LightLayer.SKY, playerPos);

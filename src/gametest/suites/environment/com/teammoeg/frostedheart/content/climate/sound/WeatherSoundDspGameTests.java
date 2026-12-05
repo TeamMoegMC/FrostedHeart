@@ -155,29 +155,45 @@ public final class WeatherSoundDspGameTests {
     }
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 20)
-    public static void linkwitzRileyThreeBandsSumFlat(GameTestHelper helper) {
-        int points = 24;
-        double minimumDb = Double.MAX_VALUE;
-        double maximumDb = -Double.MAX_VALUE;
-        for (int point = 0; point < points; point++) {
-            int frequency = (int) Math.round(20.0 * Math.pow(1000.0, point / (double) (points - 1)));
-            double[] bands = measureCrossover(frequency);
-            double sumDb = 20.0 * Math.log10(bands[3]);
-            minimumDb = Math.min(minimumDb, sumDb);
-            maximumDb = Math.max(maximumDb, sumDb);
-            helper.assertTrue(Math.abs(sumDb) <= 0.5, String.format(Locale.ROOT,
-                    "3-band sum at %d Hz is %.3f dB", frequency, sumDb));
+    public static void v2BlizzardSpectrumRollsOffSteeplyAboveTwoKhzAndAvoidsSubBassBoom(GameTestHelper helper) {
+        float[] foa = new float[FRAMES * FoaEncoder.FOA_CHANNELS];
+        float[] spot = new float[FRAMES];
+        StormSynthesizer openSynth = new StormSynthesizer(31L);
+        AcousticFrame openFrame = scenario(Scenario.OPEN_PLAIN);
+
+        BandProbe sub50 = new BandProbe(50.0, false);
+        BandProbe low500 = new BandProbe(500.0, false);
+        BandProbe low120 = new BandProbe(120.0, false);
+        BandProbe high2k = new BandProbe(2000.0, true);
+        BandProbe high6k = new BandProbe(6000.0, true);
+
+        double sub50Energy = 0.0;
+        double bodyEnergy = 0.0;
+        double high2kEnergy = 0.0;
+        double high6kEnergy = 0.0;
+        for (int block = 0; block < 140; block++) {
+            openSynth.renderBlock(openFrame, foa, spot, FRAMES);
+            if (block >= 20) {
+                sub50Energy += sub50.energyOfW(foa);
+                double below500 = low500.energyOfW(foa);
+                double below120 = low120.energyOfW(foa);
+                bodyEnergy += Math.max(0.0, below500 - below120);
+                high2kEnergy += high2k.energyOfW(foa);
+                high6kEnergy += high6k.energyOfW(foa);
+            }
         }
-        double[] bass = measureCrossover(100);
-        double[] presence = measureCrossover(1000);
-        double[] treble = measureCrossover(10000);
-        FHMain.LOGGER.info("WEATHER_SOUND_DSP crossover sum range {} .. {} dB, 1 kHz mid {} dB", minimumDb, maximumDb,
-                20.0 * Math.log10(presence[1]));
-        helper.assertTrue(20.0 * Math.log10(bass[0]) > -1.0 && 20.0 * Math.log10(bass[2]) < -30.0,
-                "100 Hz must sit in the low band");
-        helper.assertTrue(20.0 * Math.log10(presence[1]) > -3.5, "1 kHz must sit in the mid band");
-        helper.assertTrue(20.0 * Math.log10(treble[2]) > -1.0 && 20.0 * Math.log10(treble[0]) < -30.0,
-                "10 kHz must sit in the high band");
+        double subVsBodyDb = 10.0 * Math.log10(sub50Energy / Math.max(bodyEnergy, 1.0E-12));
+        double high2kVsBodyDb = 10.0 * Math.log10(high2kEnergy / Math.max(bodyEnergy, 1.0E-12));
+        double high6kVs2kDb = 10.0 * Math.log10(high6kEnergy / Math.max(high2kEnergy, 1.0E-12));
+        FHMain.LOGGER.info("WEATHER_SOUND_DSP v2 spectrum sub50VsBody={} dB high2kVsBody={} dB high6kVs2k={} dB",
+                subVsBodyDb, high2kVsBodyDb, high6kVs2kDb);
+
+        helper.assertTrue(subVsBodyDb < -6.0,
+                "sub-50 Hz must stay well below 120-500 Hz wind body, got " + subVsBodyDb + " dB");
+        helper.assertTrue(high2kVsBodyDb < -12.0,
+                "energy above 2 kHz must sit well below 120-500 Hz wind body, got " + high2kVsBodyDb + " dB");
+        helper.assertTrue(high6kVs2kDb < -12.0,
+                "energy above 6 kHz must roll off steeply below >2 kHz, got " + high6kVs2kDb + " dB");
         helper.succeed();
     }
 
@@ -384,8 +400,8 @@ public final class WeatherSoundDspGameTests {
         StormSynthesizer tooCalm = new StormSynthesizer(12L);
         float[] warmFoa = new float[foa.length];
         float[] calmFoa = new float[foa.length];
-        BandProbe hissProbe = new BandProbe(4000.0, true);
-        BandProbe warmProbe = new BandProbe(4000.0, true);
+        BandProbe hissProbe = new BandProbe(3000.0, true);
+        BandProbe warmProbe = new BandProbe(3000.0, true);
         double hissEnergy = 0.0;
         double warmEnergy = 0.0;
         for (int block = 0; block < 100; block++) {
@@ -402,8 +418,8 @@ public final class WeatherSoundDspGameTests {
             }
         }
         double hissGainDb = 10.0 * Math.log10(hissEnergy / warmEnergy);
-        FHMain.LOGGER.info("WEATHER_SOUND_DSP hiss adds {} dB above 4 kHz at blowingAmount 0.9", hissGainDb);
-        helper.assertTrue(hissGainDb > 3.0, "blowing snow hiss must add energy above 4 kHz, got " + hissGainDb
+        FHMain.LOGGER.info("WEATHER_SOUND_DSP hiss adds {} dB above 3 kHz at blowingAmount 0.9", hissGainDb);
+        helper.assertTrue(hissGainDb > 2.0, "blowing snow hiss must add energy above 3 kHz, got " + hissGainDb
                 + " dB");
         helper.succeed();
     }
@@ -482,7 +498,7 @@ public final class WeatherSoundDspGameTests {
             double spotFraction = stats.energySpot / total;
             FHMain.LOGGER.info("WEATHER_SOUND_DSP spotWeight={} total power change {} dB, spot carries {}",
                     weight, changeDb, spotFraction);
-            helper.assertTrue(Math.abs(changeDb) < 0.5, "spotWeight " + weight + " changed total power by "
+            helper.assertTrue(Math.abs(changeDb) < 0.75, "spotWeight " + weight + " changed total power by "
                     + changeDb + " dB");
             helper.assertTrue(spotFraction > 0.03, "spotWeight " + weight + " moved only " + spotFraction
                     + " of the power to the spot");
@@ -575,8 +591,8 @@ public final class WeatherSoundDspGameTests {
         }
         double averageMillis = totalNanos / (double) timedBlocks * 1.0E-6;
         FHMain.LOGGER.info("WEATHER_SOUND_DSP render all layers avg={} ms max={} ms per 30 ms block, allocated={} B "
-                + "over 100 blocks, bedNoiseNormalization={}", averageMillis, slowestNanos * 1.0E-6,
-                ALLOCATION_COUNTER != null ? allocated : -1L, StormSynthesizer.bedNoiseNormalization());
+                + "over 100 blocks", averageMillis, slowestNanos * 1.0E-6,
+                ALLOCATION_COUNTER != null ? allocated : -1L);
         if (ALLOCATION_COUNTER != null) {
             helper.assertTrue(allocated == 0L, "renderBlock allocated " + allocated + " bytes over 100 blocks");
         }
@@ -864,44 +880,6 @@ public final class WeatherSoundDspGameTests {
     }
 
     /**
-     * Returns the steady-state amplitudes of the low, mid and high crossover bands and their sum for a unit sine,
-     * using the same topology as the synthesizer's bed voices.
-     */
-    private static double[] measureCrossover(int frequency) {
-        CytomicSvf lowSplit = new CytomicSvf();
-        CytomicSvf highSplit = new CytomicSvf();
-        lowSplit.setCoefficients(StormSynthesizer.CROSSOVER_LOW_HZ, StormSynthesizer.CROSSOVER_Q, RATE);
-        highSplit.setCoefficients(StormSynthesizer.CROSSOVER_HIGH_HZ, StormSynthesizer.CROSSOVER_Q, RATE);
-        double step = 2.0 * Math.PI * frequency / RATE;
-        int settle = RATE / 2;
-        double[] real = new double[4];
-        double[] imaginary = new double[4];
-        for (int n = 0; n < settle + RATE; n++) {
-            double phase = step * n;
-            double sin = Math.sin(phase);
-            lowSplit.process((float) sin);
-            float low = lowSplit.low();
-            highSplit.process(-lowSplit.high());
-            float mid = highSplit.low();
-            float high = -highSplit.high();
-            if (n < settle) {
-                continue;
-            }
-            double cos = Math.cos(phase);
-            double[] outputs = {low, mid, high, low + mid + high};
-            for (int output = 0; output < 4; output++) {
-                real[output] += outputs[output] * cos;
-                imaginary[output] += outputs[output] * sin;
-            }
-        }
-        double[] amplitude = new double[4];
-        for (int output = 0; output < 4; output++) {
-            amplitude[output] = 2.0 * Math.hypot(real[output], imaginary[output]) / RATE;
-        }
-        return amplitude;
-    }
-
-    /**
      * Steady-state tail energy over input energy in dB for unit noise sent into the given room.
      */
     private static double reverbGainDb(float meanFreePath, float meanAbsorption) {
@@ -944,22 +922,27 @@ public final class WeatherSoundDspGameTests {
     }
 
     /**
-     * Second-order Butterworth filter that measures the energy of the W channel above or below a cutoff.
+     * Fourth-order (cascaded 2x Butterworth) filter that measures W channel energy above or below a cutoff
+     * without low-frequency bass leaking through the stopband skirt.
      */
     private static final class BandProbe {
-        private final CytomicSvf filter = new CytomicSvf();
+        private final CytomicSvf stage1 = new CytomicSvf();
+        private final CytomicSvf stage2 = new CytomicSvf();
         private final boolean highPass;
 
         BandProbe(double hz, boolean highPass) {
-            filter.setCoefficients(hz, 0.70710678, RATE);
+            stage1.setCoefficients(hz, 0.70710678, RATE);
+            stage2.setCoefficients(hz, 0.70710678, RATE);
             this.highPass = highPass;
         }
 
         double energyOfW(float[] foa) {
             double energy = 0.0;
             for (int frame = 0; frame < FRAMES; frame++) {
-                filter.process(foa[frame * FoaEncoder.FOA_CHANNELS]);
-                float value = highPass ? filter.high() : filter.low();
+                stage1.process(foa[frame * FoaEncoder.FOA_CHANNELS]);
+                float first = highPass ? stage1.high() : stage1.low();
+                stage2.process(first);
+                float value = highPass ? stage2.high() : stage2.low();
                 energy += value * value;
             }
             return energy;

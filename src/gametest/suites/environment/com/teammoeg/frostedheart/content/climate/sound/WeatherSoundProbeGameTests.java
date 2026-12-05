@@ -390,17 +390,38 @@ public final class WeatherSoundProbeGameTests {
         helper.assertTrue(bentFrame.meanAbsorption < 0.12F,
                 "stone cave absorption must stay low (~0.06), got " + bentFrame.meanAbsorption);
 
-        // Deep sealed stone cave (no opening anywhere) must drop to exact silence
-        AcousticBlockReader.Grid deepCave = new AcousticBlockReader.Grid(-10, -2, -10, 21, 14, 21,
-                12, AcousticMaterial.STONE_BRICK);
-        deepCave.fillBox(-3, 1, -3, 3, 4, 3, AcousticMaterial.AIR_POROUS);
+        // Medium-depth sealed stone cavern (~20 blocks below surface) keeps palpable muffled volumetric low rumble.
+        AcousticBlockReader.Grid midCave = new AcousticBlockReader.Grid(-26, -2, -26, 53, 28, 53,
+                22, AcousticMaterial.STONE_BRICK);
+        midCave.fillBox(-2, 1, -2, 2, 4, 2, AcousticMaterial.AIR_POROUS);
+        AcousticFrame midFrame = new AcousticFrame();
+        probe.reset();
+        probe.probe(midCave, 0.5, 2.5, 0.5, 1.0F, 0.0F, midFrame);
+        midFrame.sanitize();
+        float midLow = bandSum(midFrame.octLow);
+        float midHigh = bandSum(midFrame.octHigh);
+        FHMain.LOGGER.info("WEATHER_SOUND_PROBE midDeepCave skyDepth={} low={} mid={} high={}",
+                probe.lastSkyDepth(), midLow, bandSum(midFrame.octMid), midHigh);
+        helper.assertTrue(!probe.lastBfsFound(), "sealed mid-depth cave must not find sky via BFS");
+        helper.assertTrue(midLow > 0.03F && midLow < 0.16F,
+                "20-block deep cave must keep muffled low rumble, got " + midLow);
+        helper.assertTrue(midHigh == 0.0F, "20-block deep cave must have zero high energy, got " + midHigh);
+
+        // Very deep sealed stone cavern (~48 blocks below surface) must fade smoothly to exact silence.
+        AcousticBlockReader.Grid deepCave = new AcousticBlockReader.Grid(-26, -2, -26, 53, 56, 53,
+                50, AcousticMaterial.STONE_BRICK);
+        deepCave.fillBox(-2, 1, -2, 2, 4, 2, AcousticMaterial.AIR_POROUS);
         AcousticFrame deepFrame = new AcousticFrame();
+        probe.reset();
         probe.probe(deepCave, 0.5, 2.5, 0.5, 1.0F, 0.0F, deepFrame);
         deepFrame.sanitize();
-        helper.assertTrue(!probe.lastBfsFound(), "sealed deep cave must not find sky");
+        FHMain.LOGGER.info("WEATHER_SOUND_PROBE veryDeepCave skyDepth={} low={} mid={} high={}",
+                probe.lastSkyDepth(), bandSum(deepFrame.octLow), bandSum(deepFrame.octMid),
+                bandSum(deepFrame.octHigh));
+        helper.assertTrue(!probe.lastBfsFound(), "sealed very deep cave must not find sky");
         helper.assertTrue(bandSum(deepFrame.octLow) == 0.0F && bandSum(deepFrame.octMid) == 0.0F
                         && bandSum(deepFrame.octHigh) == 0.0F,
-                "sealed deep cave must be strictly silent");
+                "sealed 48-block deep cave must fade to exact silence");
         helper.succeed();
     }
 
@@ -459,8 +480,14 @@ public final class WeatherSoundProbeGameTests {
                 "glass window must localize windowHiss toward +X, gain=" + glassFrame.windowHissGain
                         + " dirX=" + glassFrame.windowHissDirX);
 
-        helper.assertTrue(bandSum(bunkerFrame.octLow) == 0.0F && bandSum(bunkerFrame.octHigh) == 0.0F,
-                "3-block-thick stone bunker must be completely silent");
+        float woodLow = bandSum(woodFrame.octLow);
+        float bunkerLow = bandSum(bunkerFrame.octLow);
+        float bunkerHigh = bandSum(bunkerFrame.octHigh);
+        helper.assertTrue(bunkerLow > 0.08F && bunkerLow < woodLow,
+                "surface stone bunker must keep muffled volumetric low rumble quieter than wood: bunker="
+                        + bunkerLow + " wood=" + woodLow);
+        helper.assertTrue(bunkerHigh < 0.005F,
+                "3-block-thick stone bunker must block high frequencies, got " + bunkerHigh);
         helper.assertTrue(bunkerFrame.enclosure > 0.99F && bunkerFrame.meanAbsorption < 0.10F,
                 "stone bunker must report full enclosure and low stone absorption");
         helper.succeed();
