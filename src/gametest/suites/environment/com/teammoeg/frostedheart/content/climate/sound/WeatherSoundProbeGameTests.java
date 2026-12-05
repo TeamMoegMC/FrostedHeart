@@ -754,6 +754,80 @@ public final class WeatherSoundProbeGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "phase0a_empty", timeoutTicks = 20)
+    public static void largeExpandingTunnelTransitionsSmoothlyWithoutBfsOrRayCliffs(GameTestHelper helper) {
+        AcousticBlockReader.Grid tunnel = new AcousticBlockReader.Grid(-60, -2, -26, 80, 38, 53,
+                0, AcousticMaterial.SNOW_WOOL);
+        // Stone hillside starting at x = 0 toward -X with a 17-wide x 10-tall bore carved through it.
+        tunnel.fillBox(-60, 1, -26, 0, 30, 26, AcousticMaterial.STONE_BRICK);
+        tunnel.fillBox(-55, 1, -8, 0, 10, 8, AcousticMaterial.AIR_POROUS);
+
+        AcousticProbe probe = new AcousticProbe();
+        AcousticFrame frame = new AcousticFrame();
+        float prevLow = 0.0F;
+        float prevTotalMid = 0.0F;
+        float prevSpotWeight = 0.0F;
+        float maxStepLow = 0.0F;
+        float maxStepTotalMid = 0.0F;
+        float maxDeepStepLow = 0.0F;
+        float maxDeepStepTotalMid = 0.0F;
+        float maxDeepStepSpot = 0.0F;
+        float mouthMid = 0.0F;
+        float deepLow = 0.0F;
+        float deepMid = 0.0F;
+        boolean hasPrev = false;
+
+        for (int x = -4; x >= -32; x--) {
+            probe.probe(tunnel, x + 0.5, 2.62, 0.5, 1.0F, 0.0F, frame);
+            frame.sanitize();
+            float low = bandSum(frame.octLow);
+            float totalMid = bandSum(frame.octMid) + frame.spotMid;
+            if (x == -4) {
+                mouthMid = totalMid;
+            }
+            if (x == -30) {
+                deepLow = low;
+                deepMid = totalMid;
+            }
+            if (hasPrev) {
+                float dLow = Math.abs(low - prevLow);
+                float dMid = Math.abs(totalMid - prevTotalMid);
+                float dSpot = Math.abs(frame.spotWeight - prevSpotWeight);
+                maxStepLow = Math.max(maxStepLow, dLow);
+                maxStepTotalMid = Math.max(maxStepTotalMid, dMid);
+                if (x <= -9) {
+                    maxDeepStepLow = Math.max(maxDeepStepLow, dLow);
+                    maxDeepStepTotalMid = Math.max(maxDeepStepTotalMid, dMid);
+                    maxDeepStepSpot = Math.max(maxDeepStepSpot, dSpot);
+                }
+            }
+            prevLow = low;
+            prevTotalMid = totalMid;
+            prevSpotWeight = frame.spotWeight;
+            hasPrev = true;
+        }
+
+        FHMain.LOGGER.info("WEATHER_SOUND_PROBE largeTunnel mouthMid={} deepLow={} deepMid={} "
+                        + "maxStepLow={} maxStepTotalMid={} deepMaxStepLow={} deepMaxStepMid={} deepMaxStepSpot={}",
+                mouthMid, deepLow, deepMid, maxStepLow, maxStepTotalMid,
+                maxDeepStepLow, maxDeepStepTotalMid, maxDeepStepSpot);
+
+        helper.assertTrue(mouthMid > 0.15F, "near large tunnel mouth must remain windy, got mouthMid=" + mouthMid);
+        helper.assertTrue(deepMid < 0.02F && deepLow > 0.01F,
+                "deep inside large tunnel must transition to muffled low rumble, deepLow=" + deepLow
+                        + " deepMid=" + deepMid);
+        helper.assertTrue(maxStepLow < 0.12F, "large tunnel 1-block octLow step too abrupt: " + maxStepLow);
+        helper.assertTrue(maxStepTotalMid < 0.12F,
+                "large tunnel 1-block totalMid step too abrupt: " + maxStepTotalMid);
+        helper.assertTrue(maxDeepStepLow < 0.10F,
+                "deep large tunnel BFS/ray handoff octLow step too abrupt: " + maxDeepStepLow);
+        helper.assertTrue(maxDeepStepTotalMid < 0.06F,
+                "deep large tunnel BFS/ray handoff totalMid step too abrupt: " + maxDeepStepTotalMid);
+        helper.assertTrue(maxDeepStepSpot < 0.25F,
+                "deep large tunnel BFS/ray handoff spotWeight step too abrupt: " + maxDeepStepSpot);
+        helper.succeed();
+    }
+
     private static void runLiveProbes(ClientAcousticBlockReader reader, SnowFieldReader.ChunkLookup lookup,
             AcousticProbe probe, AcousticFrame frame, int originX, int originY, int originZ, int iterations) {
         double eyeX = originX + 0.5;

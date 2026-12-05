@@ -42,7 +42,7 @@ public final class ClientAcousticBlockReader implements AcousticBlockReader {
     private static final int SECTION_MASK = 15;
     private static final int GRID_RADIUS_CHUNKS = 2;
     private static final int GRID_DIAMETER_CHUNKS = GRID_RADIUS_CHUNKS * 2 + 1;
-    private static final int HEIGHT_CACHE_RADIUS = 25;
+    private static final int HEIGHT_CACHE_RADIUS = 30;
     private static final int HEIGHT_CACHE_DIAMETER = HEIGHT_CACHE_RADIUS * 2 + 1;
     private static final int HEIGHT_CACHE_SIZE = HEIGHT_CACHE_DIAMETER * HEIGHT_CACHE_DIAMETER;
     private static final BlockState AIR_STATE = Blocks.AIR.defaultBlockState();

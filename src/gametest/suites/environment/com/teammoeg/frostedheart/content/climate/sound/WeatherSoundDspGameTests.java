@@ -259,8 +259,10 @@ public final class WeatherSoundDspGameTests {
         double swingDb = 20.0 * Math.log10(p90 / Math.max(p10, 1.0E-9F));
         FHMain.LOGGER.info("WEATHER_SOUND_DSP gust speed {} .. {}, macroStd={} riseRate={} fallRate={} "
                 + "bedGainSwing p10..p90={} dB", minimumSpeed, maximumSpeed, macroStd, riseRate, fallRate, swingDb);
-        helper.assertTrue(minimumSpeed >= 0.0F && maximumSpeed <= GustField.MAX_EFFECTIVE_SPEED,
-                "effective speed left [0, 1.4]: " + minimumSpeed + " .. " + maximumSpeed);
+        helper.assertTrue(minimumSpeed >= GustField.MIN_GUST_FACTOR - 1.0E-4F
+                        && maximumSpeed <= GustField.MAX_EFFECTIVE_SPEED,
+                "effective speed left [" + GustField.MIN_GUST_FACTOR + ", 1.4]: "
+                        + minimumSpeed + " .. " + maximumSpeed);
         helper.assertTrue(macroStd > 0.25 && macroStd < 0.45, "macro gust std " + macroStd);
         helper.assertTrue(riseRate > 2.0 * fallRate, "gusts must rise faster than they fall: rise " + riseRate
                 + " fall " + fallRate);

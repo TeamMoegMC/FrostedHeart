@@ -70,6 +70,8 @@ public final class HadamardFdnReverb {
     private final double[] effectiveDelaySamples = new double[LINE_COUNT];
     private final double[] modPhase = new double[LINE_COUNT];
     private final float[] feedbackGain = new float[LINE_COUNT];
+    private final double[] delayStart = new double[LINE_COUNT];
+    private final double[] delayStep = new double[LINE_COUNT];
 
     private int writeIndex;
     private float dampCoefficient;
@@ -133,6 +135,8 @@ public final class HadamardFdnReverb {
             targetDelaySamples[line] = delaySamples;
             if (idle) {
                 currentDelaySamples[line] = delaySamples;
+                double modSamples = Math.sin(modPhase[line]) * MOD_DEPTH_MILLIS[line] * 0.001 * sampleRate;
+                effectiveDelaySamples[line] = Math.max(16.0, delaySamples + modSamples);
             }
             float gain = (float) Math.pow(10.0, -3.0 * (delayMillis * 0.001) / rt60);
             feedbackGain[line] = Math.min(MAX_FEEDBACK_GAIN, gain);
@@ -165,14 +169,39 @@ public final class HadamardFdnReverb {
         }
         idle = false;
         double blockSeconds = frameCount / (double) sampleRate;
+        double invCount = frameCount > 0 ? 1.0 / frameCount : 0.0;
+        double maxStep = MAX_DELAY_SLEW_PER_SAMPLE * frameCount;
         for (int line = 0; line < LINE_COUNT; line++) {
+            double startDelay = effectiveDelaySamples[line];
+            double current = currentDelaySamples[line];
+            double target = targetDelaySamples[line];
+            if (target > current + maxStep) {
+                current = current + maxStep;
+            } else if (target < current - maxStep) {
+                current = current - maxStep;
+            } else {
+                current = target;
+            }
+            currentDelaySamples[line] = current;
+
             modPhase[line] += 2.0 * Math.PI * MOD_RATE_HZ[line] * blockSeconds;
             if (modPhase[line] > 2.0 * Math.PI) {
                 modPhase[line] -= 2.0 * Math.PI;
             }
             double modSamples = Math.sin(modPhase[line]) * MOD_DEPTH_MILLIS[line] * 0.001 * sampleRate;
-            effectiveDelaySamples[line] = Math.max(16.0, currentDelaySamples[line] + modSamples);
+            double endDelay = Math.max(16.0, current + modSamples);
+            effectiveDelaySamples[line] = endDelay;
+            delayStart[line] = startDelay;
+            delayStep[line] = (endDelay - startDelay) * invCount;
         }
+        double d0 = delayStart[0];
+        double d1 = delayStart[1];
+        double d2 = delayStart[2];
+        double d3 = delayStart[3];
+        double dStep0 = delayStep[0];
+        double dStep1 = delayStep[1];
+        double dStep2 = delayStep[2];
+        double dStep3 = delayStep[3];
         float send = sendStart;
         float sendStep = frameCount > 0 ? (sendEnd - sendStart) / frameCount : 0.0F;
         float gain0 = feedbackGain[0];
@@ -188,13 +217,17 @@ public final class HadamardFdnReverb {
 
         for (int frame = 0; frame < frameCount; frame++) {
             send += sendStep;
+            d0 += dStep0;
+            d1 += dStep1;
+            d2 += dStep2;
+            d3 += dStep3;
             int base = (frameOffset + frame) * FoaEncoder.FOA_CHANNELS;
             float input = (foa[base + FoaEncoder.CHANNEL_W] + mono[frameOffset + frame]) * send * INPUT_GAIN;
 
-            float out0 = readLine(line0, 0);
-            float out1 = readLine(line1, 1);
-            float out2 = readLine(line2, 2);
-            float out3 = readLine(line3, 3);
+            float out0 = readLine(line0, d0);
+            float out1 = readLine(line1, d1);
+            float out2 = readLine(line2, d2);
+            float out3 = readLine(line3, d3);
 
             lowPass0 += (out0 - lowPass0) * damp;
             lowPass1 += (out1 - lowPass1) * damp;
@@ -244,19 +277,6 @@ public final class HadamardFdnReverb {
         damp2 = lowPass2;
         damp3 = lowPass3;
 
-        for (int line = 0; line < LINE_COUNT; line++) {
-            double current = currentDelaySamples[line];
-            double target = targetDelaySamples[line];
-            double maxStep = MAX_DELAY_SLEW_PER_SAMPLE * frameCount;
-            if (target > current + maxStep) {
-                currentDelaySamples[line] = current + maxStep;
-            } else if (target < current - maxStep) {
-                currentDelaySamples[line] = current - maxStep;
-            } else {
-                currentDelaySamples[line] = target;
-            }
-        }
-
         if (sendEnd <= 0.0F && peak < IDLE_THRESHOLD) {
             quietSamples += frameCount;
             if (quietSamples >= BUFFER_SIZE) {
@@ -267,8 +287,8 @@ public final class HadamardFdnReverb {
         }
     }
 
-    private float readLine(float[] line, int lineIndex) {
-        double readPosition = writeIndex + BUFFER_SIZE - effectiveDelaySamples[lineIndex];
+    private float readLine(float[] line, double delaySamples) {
+        double readPosition = writeIndex + BUFFER_SIZE - delaySamples;
         int whole = (int) readPosition;
         float fraction = (float) (readPosition - whole);
         float first = line[whole & BUFFER_MASK];

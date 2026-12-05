@@ -58,12 +58,12 @@ public final class StormSynthesizer implements StormAudioProducer {
 
     public static final float CLOSE_SECONDS = 0.020F;
     public static final float OPEN_SECONDS = 0.045F;
-    public static final float MOVE_SECONDS = 0.080F;
+    public static final float MOVE_SECONDS = 0.280F;
     public static final float SNAP_HOLD_SECONDS = 0.25F;
     public static final float WEATHER_SECONDS = 0.5F;
     public static final float BUFFET_SECONDS = 0.05F;
 
-    public static final float BED_LEVEL = 0.25F;
+    public static final float BED_LEVEL = 0.21F;
     public static final float BED_GAIN_EXPONENT = 1.7F;
     public static final float BODY_SHARE = 0.92F;
     public static final float FORMANT_SHARE = 0.74F;
@@ -141,7 +141,7 @@ public final class StormSynthesizer implements StormAudioProducer {
     private static final int HISS_SPOT = 5;
     private static final int HISS_VOICES = 6;
     private static final float HISS_DOWN_TILT = 0.35F;
-    private static final float GUST_FACTOR_REFERENCE = 0.73F;
+    private static final float GUST_FACTOR_REFERENCE = 0.86F;
     private static final float MAX_HISS_GUST = 3.0F;
     private static final float GRAIN_FLOOR = 0.15F;
     private static final float GRAIN_DEPTH = 0.85F;
@@ -217,6 +217,7 @@ public final class StormSynthesizer implements StormAudioProducer {
     private float lee;
     private float edge;
     private float enclosure;
+    private float meanFreePath;
     private float absorption;
     private float underwaterMix;
     private final float[] portalDir = new float[3];
@@ -239,6 +240,7 @@ public final class StormSynthesizer implements StormAudioProducer {
     private float underwaterRamp;
     private boolean dipActive;
     private boolean underwaterActive;
+    private boolean spotWasActive;
     private int lastSnapGeneration;
     private int snapStepsRemaining;
     private boolean initialized;
@@ -353,6 +355,7 @@ public final class StormSynthesizer implements StormAudioProducer {
         lee = 0.0F;
         edge = 0.0F;
         enclosure = 0.0F;
+        meanFreePath = AcousticFrame.MAX_MEAN_FREE_PATH;
         absorption = AcousticFrame.MAX_MEAN_ABSORPTION;
         underwaterMix = 0.0F;
         setVector(portalDir, 0.0F, 0.0F, -1.0F);
@@ -369,6 +372,7 @@ public final class StormSynthesizer implements StormAudioProducer {
         underwaterRamp = 0.0F;
         dipActive = false;
         underwaterActive = false;
+        spotWasActive = false;
         lastSnapGeneration = 0;
         snapStepsRemaining = 0;
         initialized = false;
@@ -421,8 +425,9 @@ public final class StormSynthesizer implements StormAudioProducer {
         windDirZ = frame.windDirZ;
         storm = frame.stormIntensity;
         logPortalCutoff = (float) Math.log(frame.portalCutoffHz);
+        meanFreePath = frame.meanFreePath;
         absorption = frame.meanAbsorption;
-        reverb.setRoom(frame.meanFreePath, frame.meanAbsorption);
+        reverb.setRoom(meanFreePath, absorption);
     }
 
     private boolean renderSubBlock(AcousticFrame frame, float[] foa, float[] spotOut, int start, int count) {
@@ -473,7 +478,7 @@ public final class StormSynthesizer implements StormAudioProducer {
 
         float previousSend = reverbSend;
         reverbSend = REVERB_SEND_LEVEL * reverbSetting * enclosure * (1.0F - absorption);
-        reverb.setRoom(frame.meanFreePath, absorption);
+        reverb.setRoom(meanFreePath, absorption);
         reverb.processFoa(foa, spotOut, start, count, previousSend, reverbSend);
 
         applyOutputStage(foa, spotOut, start, count, spotActive);
@@ -703,7 +708,13 @@ public final class StormSynthesizer implements StormAudioProducer {
         }
 
         if (!spotActive) {
+            spotWasActive = false;
             return;
+        }
+        if (!spotWasActive) {
+            spotDipFilter.reset();
+            spotUnderwaterFilter.reset();
+            spotWasActive = true;
         }
         if (needDip) {
             System.arraycopy(spotOut, start, scratch, 0, count);
@@ -758,6 +769,7 @@ public final class StormSynthesizer implements StormAudioProducer {
         lee = approach(lee, frame.leeFactor, snapping);
         edge = approach(edge, frame.edgeFactor, snapping);
         enclosure = approach(enclosure, frame.enclosure, snapping);
+        meanFreePath = approach(meanFreePath, frame.meanFreePath, snapping);
         absorption = approach(absorption, frame.meanAbsorption, snapping);
         underwaterMix = approach(underwaterMix, frame.underwater ? 1.0F : 0.0F, snapping);
 

@@ -40,19 +40,23 @@ import java.util.Arrays;
  * </ol>
  */
 public final class AcousticProbe {
-    public static final int RAY_COUNT = 32;
-    public static final int MAX_RAY_DISTANCE = 20;
+    public static final int RAY_COUNT = 64;
+    public static final int MAX_RAY_DISTANCE = 28;
     public static final int MAX_WALL_DEPTH = 4;
     public static final int MAX_LEAF_HITS = 3;
     public static final int EXTERIOR_STEPS_FOR_WALL_CREDIT = 4;
     public static final float MIN_TRANSMISSION_LOW = 0.005F;
 
-    public static final int BFS_RADIUS = 20;
+    public static final int BFS_RADIUS = 24;
     public static final int BFS_DIAMETER = BFS_RADIUS * 2 + 1;
     public static final int BFS_VOLUME = BFS_DIAMETER * BFS_DIAMETER * BFS_DIAMETER;
-    public static final int BFS_MAX_VISITED = 2048;
+    public static final int BFS_MAX_VISITED = 3072;
     public static final float BFS_TRIGGER_OPEN_SHARE = 0.35F;
     public static final int BFS_THROTTLE_TICKS = 4;
+
+    private static final float RAY_OPEN_FADE_START = 10.0F;
+    private static final float ROOF_COVERAGE_RADIUS = 1.5F;
+    private static final float BFS_BUDGET_FADE_START = 0.40F * BFS_MAX_VISITED;
 
     private static final int BFS_MIN_OPEN_BITS = 5; // strictly > 0.25 (4/16)
     private static final int LEAF_BFS_OPEN_BITS = 14;
@@ -167,6 +171,7 @@ public final class AcousticProbe {
     private boolean lastBfsRan;
     private boolean lastBfsFound;
     private int lastBfsVisitedCount;
+    private int lastBfsEnqueuedCount;
     private float lastBfsPathLength;
     private float lastBfsDelta;
     private int lastOpenRayCount;
@@ -186,6 +191,7 @@ public final class AcousticProbe {
         lastBfsRan = false;
         lastBfsFound = false;
         lastBfsVisitedCount = 0;
+        lastBfsEnqueuedCount = 0;
         lastBfsPathLength = 0.0F;
         lastBfsDelta = 0.0F;
         lastOpenRayCount = 0;
@@ -232,7 +238,7 @@ public final class AcousticProbe {
         int eyeBlockX = floorToInt(eyeX);
         int eyeBlockY = floorToInt(eyeY);
         int eyeBlockZ = floorToInt(eyeZ);
-        boolean eyeUnderRoof = eyeBlockY < reader.noLeavesHeightAt(eyeBlockX, eyeBlockZ);
+        float roofCoverage = computeRoofCoverage(reader, eyeX, eyeY, eyeZ);
 
         float directOpenEnergySum = 0.0F;
         int openRayCount = 0;
@@ -342,7 +348,7 @@ public final class AcousticProbe {
         lastOpenRayCount = openRayCount;
 
         // 2. Capped isotropic 3D BFS for sheltered / cave / doorway diffraction
-        boolean shouldHaveBfs = directOpenShare < BFS_TRIGGER_OPEN_SHARE && eyeUnderRoof;
+        boolean shouldHaveBfs = directOpenShare < BFS_TRIGGER_OPEN_SHARE && roofCoverage > 0.0F;
         boolean bfsRanNow = false;
         if (shouldHaveBfs) {
             boolean movedVoxel = eyeBlockX != lastBfsEyeBlockX
@@ -364,6 +370,7 @@ public final class AcousticProbe {
             bfsValid = false;
             bfsFound = false;
             lastBfsVisitedCount = 0;
+            lastBfsEnqueuedCount = 0;
         }
         lastBfsRan = bfsRanNow;
         lastBfsFound = bfsValid && bfsFound;
@@ -409,8 +416,10 @@ public final class AcousticProbe {
 
             bfsCutoffHz = maekawaCutoffHz(bfsDelta);
             float farFade = 1.0F - smoothstep(14.0F, 26.0F, bfsPathLen);
-            bfsBaseGain = clamp(BFS_APERTURE_GAIN_SCALE * cachedMinOpenShare * farFade * shelterPortalFade
-                    / (1.0F + 0.05F * bfsPathLen), 0.0F, 1.0F);
+            float budgetFade = 1.0F - smoothstep(BFS_BUDGET_FADE_START, (float) BFS_MAX_VISITED,
+                    (float) lastBfsEnqueuedCount);
+            bfsBaseGain = clamp(BFS_APERTURE_GAIN_SCALE * cachedMinOpenShare * farFade * budgetFade
+                    * shelterPortalFade * roofCoverage / (1.0F + 0.05F * bfsPathLen), 0.0F, 1.0F);
 
             if (bfsBaseGain > 0.0F) {
                 float diffLow = bfsBaseGain * bandLowPassPower(BAND_LOW_HZ, bfsCutoffHz);
@@ -440,13 +449,13 @@ public final class AcousticProbe {
         // 3. Upwind lee check & ravine contrast
         float upwindExposure = computeUpwindExposure(reader, eyeX, eyeY, eyeZ, upwindX, upwindZ);
         float horizLee = smoothstep(0.05F, 0.50F, horizOpenShare);
-        float roofLee = eyeUnderRoof ? smoothstep(0.10F, 0.45F, directOpenShare) : 1.0F;
+        float roofLee = mix(1.0F, smoothstep(0.10F, 0.45F, directOpenShare), roofCoverage);
         float leeFactor = clamp(upwindExposure * horizLee * roofLee, 0.0F, 1.0F);
 
         // 4. Enclosure, room mean free path, mean surface absorption, and continuous structural cave floor
         float enclosure = smoothstep(0.95F, 0.05F, directOpenShare);
-        if (eyeUnderRoof && enclosure > 0.0F) {
-            applyStructuralOverburdenFloor(reader, eyeX, eyeY, eyeZ, eyeBlockX, eyeBlockZ, enclosure);
+        if (roofCoverage > 0.0F && enclosure > 0.0F) {
+            applyStructuralOverburdenFloor(reader, eyeX, eyeY, eyeZ, eyeBlockX, eyeBlockZ, enclosure * roofCoverage);
         } else {
             lastSkyDepth = 0.0F;
         }
@@ -541,7 +550,7 @@ public final class AcousticProbe {
         double spotZ = eyeZ;
         float spotRadius = 1.0F;
 
-        if (eyeUnderRoof && directOpenShare < 0.30F) {
+        if (roofCoverage > 0.0F && directOpenShare < 0.32F) {
             float clusterDirX = 0.0F;
             float clusterDirY = 0.0F;
             float clusterDirZ = 0.0F;
@@ -572,9 +581,13 @@ public final class AcousticProbe {
 
             if (hasCluster) {
                 spotWeight = smoothstep(0.65F, 0.88F, clusterConcentration)
-                        * smoothstep(0.32F, 0.14F, directOpenShare);
+                        * smoothstep(0.32F, 0.14F, directOpenShare)
+                        * roofCoverage;
                 if (bfsOnlyCluster) {
                     spotWeight *= smoothstep(0.6F, 0.0F, bfsDelta) * smoothstep(14.0F, 4.0F, clusterDist);
+                } else {
+                    spotWeight *= smoothstep(22.0F, 10.0F, clusterDist)
+                            * smoothstep(0.0F, 0.03F, directOpenShare);
                 }
                 spotWeight = clamp(spotWeight, 0.0F, 1.0F);
                 if (spotWeight > 0.0F) {
@@ -701,6 +714,33 @@ public final class AcousticProbe {
 
     public float lastSkyDepth() {
         return lastSkyDepth;
+    }
+
+    private static float computeRoofCoverage(AcousticBlockReader reader, double eyeX, double eyeY, double eyeZ) {
+        int minIx = floorToInt(eyeX - ROOF_COVERAGE_RADIUS);
+        int maxIx = floorToInt(eyeX + ROOF_COVERAGE_RADIUS);
+        int minIz = floorToInt(eyeZ - ROOF_COVERAGE_RADIUS);
+        int maxIz = floorToInt(eyeZ + ROOF_COVERAGE_RADIUS);
+        float totalWeight = 0.0F;
+        float roofWeight = 0.0F;
+        for (int ix = minIx; ix <= maxIx; ix++) {
+            float wx = 1.0F - Math.abs((ix + 0.5F) - (float) eyeX) / ROOF_COVERAGE_RADIUS;
+            if (wx <= 0.0F) {
+                continue;
+            }
+            for (int iz = minIz; iz <= maxIz; iz++) {
+                float wz = 1.0F - Math.abs((iz + 0.5F) - (float) eyeZ) / ROOF_COVERAGE_RADIUS;
+                if (wz <= 0.0F) {
+                    continue;
+                }
+                float weight = wx * wz;
+                totalWeight += weight;
+                if (eyeY < reader.noLeavesHeightAt(ix, iz)) {
+                    roofWeight += weight;
+                }
+            }
+        }
+        return totalWeight > 0.0F ? clamp(roofWeight / totalWeight, 0.0F, 1.0F) : 0.0F;
     }
 
     private void applyStructuralOverburdenFloor(AcousticBlockReader reader, double eyeX, double eyeY, double eyeZ,
@@ -1026,6 +1066,10 @@ public final class AcousticProbe {
                             float wallSlope = wallExcess / (float) t;
                             openCredit *= (1.0F - smoothstep(0.35F, 1.0F, wallSlope));
                         }
+                        if (firstExteriorDist > 0.0F) {
+                            openCredit *= (1.0F - smoothstep(RAY_OPEN_FADE_START, (float) MAX_RAY_DISTANCE,
+                                    firstExteriorDist));
+                        }
                         if (openCredit > 0.0F) {
                             out.eL = openCredit * tL;
                             out.eM = openCredit * tM;
@@ -1074,11 +1118,16 @@ public final class AcousticProbe {
         }
 
         if (!terminated && wallDepth == 0 && exteriorAirSteps > 0) {
-            out.eL = tL;
-            out.eM = tM;
-            out.eH = tH;
-            out.directOpenCredit = tL;
-            out.firstExteriorDist = firstExteriorDist;
+            float rangeFade = firstExteriorDist > 0.0F
+                    ? (1.0F - smoothstep(RAY_OPEN_FADE_START, (float) MAX_RAY_DISTANCE, firstExteriorDist))
+                    : 1.0F;
+            if (rangeFade > 0.0F) {
+                out.eL = tL * rangeFade;
+                out.eM = tM * rangeFade;
+                out.eH = tH * rangeFade;
+                out.directOpenCredit = tL * rangeFade;
+                out.firstExteriorDist = firstExteriorDist;
+            }
         }
     }
 
@@ -1178,6 +1227,7 @@ public final class AcousticProbe {
         }
 
         lastBfsVisitedCount = visited;
+        lastBfsEnqueuedCount = tail;
         if (mouthIdx < 0) {
             bfsFound = false;
             return;

@@ -49,6 +49,8 @@ import org.lwjgl.openal.SOFTBformatEx;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
@@ -73,6 +75,10 @@ public final class StormOpenAlOutput {
     private static final long STATS_WINDOW_NANOS = 1_000_000_000L;
     private static final int MAX_CONSECUTIVE_AL_ERRORS = 3;
     private static final float MAX_SOURCE_GAIN = 2.0F;
+    private static final float SPOT_POSITION_SMOOTH = 0.18F;
+    private static final ByteBuffer SILENT_SPOT_PCM = ByteBuffer
+            .allocateDirect(AudioRingBuffer.BLOCK_FRAMES * FoaEncoder.MONO_BYTES_PER_FRAME)
+            .order(ByteOrder.LITTLE_ENDIAN);
 
     private final AcousticFrame.SnapshotBuffer frameBuffer = new AcousticFrame.SnapshotBuffer();
     private final AudioRingBuffer ringBuffer = new AudioRingBuffer();
@@ -89,6 +95,11 @@ public final class StormOpenAlOutput {
     private float prevStereoRightX;
     private float prevStereoRightY;
     private float prevStereoRightZ;
+    private boolean hasSmoothedSpotPosition;
+    private double smoothedSpotX;
+    private double smoothedSpotY;
+    private double smoothedSpotZ;
+    private float smoothedSpotRadius = 1.0F;
 
     // Pre-allocated executor tasks
     private final Runnable refillRunnable = this::refillOnExecutor;
@@ -141,6 +152,8 @@ public final class StormOpenAlOutput {
     private int freeSpotCount;
     private boolean activeMainSourceIsFoa = true;
     private boolean mainSourceWasPlaying;
+    private boolean spotSourceWasPlaying;
+    private int spotSilentTailBlocks;
     private int consecutiveAlErrors;
 
     // Synth daemon thread & per-second telemetry
@@ -433,7 +446,8 @@ public final class StormOpenAlOutput {
 
             int queued = alQueuedMainBuffers;
             int readable = ringBuffer.readableCount();
-            boolean needBlock = (queued + readable < AudioRingBuffer.TARGET_QUEUED_BUFFERS) && (readable < 1);
+            boolean needBlock = (queued + readable < AudioRingBuffer.TARGET_QUEUED_BUFFERS)
+                    && (readable < AudioRingBuffer.SLOT_COUNT - 1);
 
             if (needBlock) {
                 AudioRingBuffer.Slot slot = ringBuffer.claimWriteSlot();
@@ -456,6 +470,7 @@ public final class StormOpenAlOutput {
         if (producerResetPending) {
             producerResetPending = false;
             hasPrevStereoOrientation = false;
+            hasSmoothedSpotPosition = false;
             toneProducer.reset();
             StormAudioProducer producer = mainProducer;
             if (producer != null) {
@@ -517,19 +532,43 @@ public final class StormOpenAlOutput {
         slot.spotActive = spotActive;
         if (spotActive) {
             slot.spotByteCount = FoaEncoder.writeMonoPcm16(synthSpotBuffer, AudioRingBuffer.BLOCK_FRAMES, slot.spotPcm);
+            double targetX;
+            double targetY;
+            double targetZ;
+            float targetRadius;
+            boolean snapPosition;
             if (activeTone == StormAudioProducer.CalibrationToneMode.SPOT) {
-                slot.spotX = toneSpotX;
-                slot.spotY = toneSpotY;
-                slot.spotZ = toneSpotZ;
-                slot.spotRadius = toneSpotRadius;
+                targetX = toneSpotX;
+                targetY = toneSpotY;
+                targetZ = toneSpotZ;
+                targetRadius = toneSpotRadius;
+                snapPosition = true;
             } else {
-                slot.spotX = frame.spotX;
-                slot.spotY = frame.spotY;
-                slot.spotZ = frame.spotZ;
-                slot.spotRadius = frame.spotRadius;
+                targetX = frame.spotX;
+                targetY = frame.spotY;
+                targetZ = frame.spotZ;
+                targetRadius = frame.spotRadius;
+                snapPosition = !hasSmoothedSpotPosition;
             }
+            if (snapPosition) {
+                smoothedSpotX = targetX;
+                smoothedSpotY = targetY;
+                smoothedSpotZ = targetZ;
+                smoothedSpotRadius = targetRadius;
+                hasSmoothedSpotPosition = true;
+            } else {
+                smoothedSpotX += (targetX - smoothedSpotX) * SPOT_POSITION_SMOOTH;
+                smoothedSpotY += (targetY - smoothedSpotY) * SPOT_POSITION_SMOOTH;
+                smoothedSpotZ += (targetZ - smoothedSpotZ) * SPOT_POSITION_SMOOTH;
+                smoothedSpotRadius += (targetRadius - smoothedSpotRadius) * SPOT_POSITION_SMOOTH;
+            }
+            slot.spotX = smoothedSpotX;
+            slot.spotY = smoothedSpotY;
+            slot.spotZ = smoothedSpotZ;
+            slot.spotRadius = smoothedSpotRadius;
         } else {
             slot.spotByteCount = 0;
+            hasSmoothedSpotPosition = false;
         }
 
         long elapsedNs = System.nanoTime() - startNs;
@@ -621,6 +660,8 @@ public final class StormOpenAlOutput {
 
             openAlInitialized = true;
             mainSourceWasPlaying = false;
+            spotSourceWasPlaying = false;
+            spotSilentTailBlocks = 0;
             spotCurrentlyActive = false;
             alQueuedMainBuffers = 0;
             alQueuedSpotBuffers = 0;
@@ -696,6 +737,8 @@ public final class StormOpenAlOutput {
             freeSpotCount = 0;
             openAlInitialized = false;
             mainSourceWasPlaying = false;
+            spotSourceWasPlaying = false;
+            spotSilentTailBlocks = 0;
             spotCurrentlyActive = false;
             alQueuedMainBuffers = 0;
             alQueuedSpotBuffers = 0;
@@ -715,6 +758,8 @@ public final class StormOpenAlOutput {
         unqueueAllBuffers(spotSourceId, freeSpotBuffers, false);
 
         mainSourceWasPlaying = false;
+        spotSourceWasPlaying = false;
+        spotSilentTailBlocks = 0;
         spotCurrentlyActive = false;
         alQueuedMainBuffers = 0;
         alQueuedSpotBuffers = 0;
@@ -743,6 +788,7 @@ public final class StormOpenAlOutput {
                 AL10.alSourcePause(spotSourceId);
             }
             mainSourceWasPlaying = false;
+            spotSourceWasPlaying = false;
             alQueuedMainBuffers = AL10.alGetSourcei(mainSourceId, AL10.AL_BUFFERS_QUEUED);
             alQueuedSpotBuffers = AL10.alGetSourcei(spotSourceId, AL10.AL_BUFFERS_QUEUED);
             return;
@@ -758,19 +804,24 @@ public final class StormOpenAlOutput {
         float mainGain = clampGain(weatherVolume * WeatherSoundSetting.MASTER_GAIN.cachedFloat());
         float spotGain = clampGain(mainGain * WeatherSoundSetting.SPOT_GAIN.cachedFloat());
 
-        while (freeMainCount > 0) {
+        while (freeMainCount > 0 && freeSpotCount > 0) {
             AudioRingBuffer.Slot slot = ringBuffer.peekReadSlot();
             if (slot == null) {
                 break;
             }
 
             if (slot.foaFormat != activeMainSourceIsFoa) {
-                // OpenAL forbids mixing buffer formats in one source queue; flush cleanly before switching
+                // OpenAL forbids mixing buffer formats in one source queue; flush both sources together for lockstep
                 AL10.alSourceStop(mainSourceId);
                 unqueueAllBuffers(mainSourceId, freeMainBuffers, true);
+                AL10.alSourceStop(spotSourceId);
+                unqueueAllBuffers(spotSourceId, freeSpotBuffers, false);
                 activeMainSourceIsFoa = slot.foaFormat;
                 configureMainSource(activeMainSourceIsFoa);
                 mainSourceWasPlaying = false;
+                spotSourceWasPlaying = false;
+                spotSilentTailBlocks = 0;
+                spotCurrentlyActive = false;
             }
 
             int mainBufferId = freeMainBuffers[--freeMainCount];
@@ -785,24 +836,28 @@ public final class StormOpenAlOutput {
             }
             AL10.alSourceQueueBuffers(mainSourceId, mainBufferId);
 
+            // Queue spot buffers in strict lockstep with main buffers so spot never starves at 1 queued buffer
+            int spotBufferId = freeSpotBuffers[--freeSpotCount];
             if (slot.spotActive) {
-                if (freeSpotCount > 0) {
-                    int spotBufferId = freeSpotBuffers[--freeSpotCount];
-                    AL10.alBufferData(spotBufferId, AL10.AL_FORMAT_MONO16, slot.spotPcm, AudioRingBuffer.SAMPLE_RATE);
-                    AL10.alSourceQueueBuffers(spotSourceId, spotBufferId);
-                }
+                AL10.alBufferData(spotBufferId, AL10.AL_FORMAT_MONO16, slot.spotPcm, AudioRingBuffer.SAMPLE_RATE);
                 AL10.alSource3f(spotSourceId, AL10.AL_POSITION,
                         (float) slot.spotX, (float) slot.spotY, (float) slot.spotZ);
                 if (hasExtSourceRadius) {
                     AL10.alSourcef(spotSourceId, EXTSourceRadius.AL_SOURCE_RADIUS, slot.spotRadius);
                 }
                 spotCurrentlyActive = true;
-            } else if (spotCurrentlyActive) {
-                AL10.alSourceStop(spotSourceId);
-                AL10.alSourcef(spotSourceId, AL10.AL_GAIN, 0.0F);
-                unqueueAllBuffers(spotSourceId, freeSpotBuffers, false);
-                spotCurrentlyActive = false;
+                spotSilentTailBlocks = 0;
+            } else {
+                SILENT_SPOT_PCM.clear();
+                AL10.alBufferData(spotBufferId, AL10.AL_FORMAT_MONO16, SILENT_SPOT_PCM, AudioRingBuffer.SAMPLE_RATE);
+                if (spotCurrentlyActive) {
+                    spotSilentTailBlocks++;
+                    if (spotSilentTailBlocks >= AudioRingBuffer.TARGET_QUEUED_BUFFERS) {
+                        spotCurrentlyActive = false;
+                    }
+                }
             }
+            AL10.alSourceQueueBuffers(spotSourceId, spotBufferId);
 
             ringBuffer.releaseReadSlot();
         }
@@ -828,11 +883,15 @@ public final class StormOpenAlOutput {
             mainSourceWasPlaying = true;
         }
 
-        if (spotCurrentlyActive && spotQueued > 0) {
+        if (spotQueued > 0) {
             int spotState = AL10.alGetSourcei(spotSourceId, AL10.AL_SOURCE_STATE);
             if (spotState != AL10.AL_PLAYING) {
+                if (spotSourceWasPlaying && spotState == AL10.AL_STOPPED) {
+                    underrunCount++;
+                }
                 AL10.alSourcePlay(spotSourceId);
             }
+            spotSourceWasPlaying = true;
         }
 
         int error = AL10.alGetError();

@@ -36,14 +36,15 @@ package com.teammoeg.frostedheart.content.climate.sound;
  * and the foliage layer hear the same gust at staggered times.
  */
 public final class GustField {
-    public static final float MACRO_TAU_SECONDS = 5.0F;
-    public static final float MACRO_SIGMA = 0.35F;
+    public static final float MACRO_TAU_SECONDS = 3.2F;
+    public static final float MACRO_SIGMA = 0.34F;
     public static final float MICRO_TAU_SECONDS = 0.55F;
     public static final float MICRO_SIGMA = 0.22F;
-    public static final float ATTACK_SECONDS = 0.25F;
-    public static final float RELEASE_SECONDS = 1.6F;
-    public static final float GUST_FACTOR_BASE = 0.65F;
-    public static final float GUST_FACTOR_DEPTH = 0.55F;
+    public static final float ATTACK_SECONDS = 0.22F;
+    public static final float RELEASE_SECONDS = 1.25F;
+    public static final float GUST_FACTOR_BASE = 0.80F;
+    public static final float GUST_FACTOR_DEPTH = 0.50F;
+    public static final float MIN_GUST_FACTOR = 0.50F;
     public static final float MAX_EFFECTIVE_SPEED = 1.4F;
     /** Time constant that removes the 20 Hz steps of the published wind level. */
     public static final float WIND_SMOOTHING_SECONDS = 0.5F;
@@ -52,6 +53,7 @@ public final class GustField {
     private static final int HISTORY_SIZE = 1024;
     private static final int HISTORY_MASK = HISTORY_SIZE - 1;
     private static final float SETTLE_EPSILON = 1.0E-5F;
+    private static final float FLOOR_KNEE_WIDTH = 0.07F;
 
     private final FastNoiseRng rng;
     private final long seed;
@@ -133,9 +135,21 @@ public final class GustField {
         float coefficient = excursion > envelope ? attackCoefficient : releaseCoefficient;
         envelope += (excursion - envelope) * coefficient;
 
-        gustFactor = Math.max(0.0F, GUST_FACTOR_BASE + GUST_FACTOR_DEPTH * envelope);
+        float rawFactor = GUST_FACTOR_BASE + GUST_FACTOR_DEPTH * envelope;
+        gustFactor = softFloor(rawFactor, MIN_GUST_FACTOR, FLOOR_KNEE_WIDTH);
         historyHead = (historyHead + 1) & HISTORY_MASK;
         gustFactorHistory[historyHead] = gustFactor;
+    }
+
+    private static float softFloor(float value, float floor, float knee) {
+        float excess = value - floor;
+        if (excess > 4.0F * knee) {
+            return value;
+        }
+        if (excess < -4.0F * knee) {
+            return floor;
+        }
+        return floor + knee * (float) Math.log1p(Math.exp(excess / knee));
     }
 
     /**
