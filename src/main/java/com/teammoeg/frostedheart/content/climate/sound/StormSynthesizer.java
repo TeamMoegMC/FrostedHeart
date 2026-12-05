@@ -474,7 +474,7 @@ public final class StormSynthesizer implements StormAudioProducer {
         renderBuffet(frame, foa, start, count, speed, speedGain);
         spotActive |= renderAeroacoustics(foa, spotOut, start, count, speed, speedGain);
         spotActive |= renderHiss(foa, spotOut, start, count, speed);
-        renderFoliage(foa, start, count);
+        renderFoliage(foa, start, count, muffle);
 
         float previousSend = reverbSend;
         reverbSend = REVERB_SEND_LEVEL * reverbSetting * enclosure * (1.0F - absorption);
@@ -612,17 +612,21 @@ public final class StormSynthesizer implements StormAudioProducer {
         return false;
     }
 
-    private void renderFoliage(float[] foa, int start, int count) {
+    private void renderFoliage(float[] foa, int start, int count, float muffle) {
         float speed = gust.effectiveSpeedDelayed(foliageLagSteps);
         float level = FOLIAGE_LEVEL * foliageSetting * foliageAmp * bedGain(speed);
         float crossX = -windDirZ;
         float crossZ = windDirX;
+        float freqScale = 1.0F - 0.25F * muffle;
+        float highVoiceScale = 1.0F - 0.55F * muffle;
         for (int voice = 0; voice < 2; voice++) {
             float flutter = flutterFilters[voice].processNormalizedBand(controlNoise.nextGaussian())
                     * flutterNormalization;
             float envelope = Math.max(0.0F, 1.0F + 0.45F * flutter);
-            float weight = voice == 0 ? 0.85F : 0.45F * (0.4F + 0.6F * Math.min(speed, 1.0F));
-            if (foliage[voice].renderBand(scratch, count, FOLIAGE_HZ[voice], FOLIAGE_Q[voice],
+            float weight = voice == 0
+                    ? 0.85F
+                    : 0.45F * (0.4F + 0.6F * Math.min(speed, 1.0F)) * highVoiceScale;
+            if (foliage[voice].renderBand(scratch, count, FOLIAGE_HZ[voice] * freqScale, FOLIAGE_Q[voice],
                     FOLIAGE_ROLLOFF_HZ, FOLIAGE_ROLL_COEFF, level * weight * envelope)) {
                 float side = voice == 0 ? FOLIAGE_SPREAD : -FOLIAGE_SPREAD;
                 float dirX = foliageDir[0] + side * crossX;

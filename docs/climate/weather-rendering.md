@@ -200,7 +200,7 @@ T = max(0, (2^(-6.643856 × L/V) - 0.01) / 0.99)
 
 `FogModification.snowColor` 从 `fogColorDay`、`fogColorNight` 和太阳高度得到雪色。在解析消光路径中，局部白幕由 `CurtainExtinction` 单独着色。`CUSTOM` 时只有同时发生的全局天气会收缩原版雾距，幕外 `WALL_ONLY` 继续原版天气雾。纹理墙路径仍按 `cameraSample` 调节雾距，满白化的远端上限为 `16` 格。
 
-`WeatherSoundLoop` 最多持有一个非定位循环 `frostedheart:wind`，每 tick 直接读取已经做过室内暴露衰减的 tick camera sample 并平滑音量/音调。室内 exposure 只衰减效果，不改变 custom ownership，因此不会在屋内重新启用旧 `tickRain` 工作。新 loop 以首个非零目标音量提交，避免声音引擎拒绝零音量实例。禁用空间模式、`windSounds=false`、卸载世界或进入 renderer 隔离状态会停止循环。Compatibility 继续使用 `LevelRendererMixin.tickRain` 的旧雪声/风声逻辑。
+在主世界且 `WeatherSound.enabled=true`（同时 `windSounds=true`）时，程序化空间风暴音频（`ClientWeatherSound`，见 [weather-sound.md](weather-sound.md)）接管风声渲染，并抑制旧的非定位 `WeatherSoundLoop`。当程序化音频被禁用、处于其他维度或进入隔离状态时，回退到 `WeatherSoundLoop`：最多持有一个非定位循环 `frostedheart:wind`，每 tick 直接读取已经做过室内暴露衰减的 tick camera sample 并平滑音量/音调。室内 exposure 只衰减效果，不改变 custom ownership，因此不会在屋内重新启用旧 `tickRain` 工作。新 loop 以首个非零目标音量提交，避免声音引擎拒绝零音量实例。禁用空间模式、`windSounds=false`、卸载世界或进入 renderer 隔离状态会停止循环。Compatibility 继续使用 `LevelRendererMixin.tickRain` 的旧雪声/风声逻辑。
 
 ## 6. 配置
 

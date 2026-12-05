@@ -618,7 +618,10 @@ public final class WeatherSoundProbeGameTests {
         }
 
         // Verify a solid roof with leaves above it reports the roof top (not leaves, and not minBuildHeight).
-        BlockPos roofCenter = origin.offset(6, 0, 0);
+        int roofX = origin.getX() + 6;
+        int roofZ = origin.getZ();
+        int roofSurfaceY = helper.getLevel().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, roofX, roofZ);
+        BlockPos roofCenter = new BlockPos(roofX, Math.max(origin.getY(), roofSurfaceY + 1), roofZ);
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 helper.getLevel().setBlock(roofCenter.offset(dx, 2, dz), Blocks.OAK_PLANKS.defaultBlockState(), 3);
@@ -825,6 +828,109 @@ public final class WeatherSoundProbeGameTests {
                 "deep large tunnel BFS/ray handoff totalMid step too abrupt: " + maxDeepStepTotalMid);
         helper.assertTrue(maxDeepStepSpot < 0.25F,
                 "deep large tunnel BFS/ray handoff spotWeight step too abrupt: " + maxDeepStepSpot);
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 20)
+    public static void cabinHoleGlassAndBunkerFoliageContinuity(GameTestHelper helper) {
+        SnowFaces faces = new SnowFaces(SnowFaces.DEFAULT_LEAF_POROSITY);
+        AcousticMaterial.Cache materials = new AcousticMaterial.Cache();
+        AcousticBlockReader.Grid grid = new AcousticBlockReader.Grid(-16, -2, -16, 33, 18, 33,
+                0, AcousticMaterial.SNOW_WOOL, faces, materials);
+
+        BlockState spruceLeaves = Blocks.SPRUCE_LEAVES.defaultBlockState();
+        for (int x = 6; x <= 10; x++) {
+            for (int z = -2; z <= 2; z++) {
+                for (int y = 2; y <= 7; y++) {
+                    grid.setBlockState(x, y, z, spruceLeaves);
+                }
+            }
+        }
+
+        buildHollowCabin(grid, -3, 0, -4, 3, 4, 4, Blocks.OAK_PLANKS.defaultBlockState());
+        grid.setSolid(3, 1, 0, AcousticMaterial.AIR_POROUS);
+        grid.setSolid(3, 2, 0, AcousticMaterial.AIR_POROUS);
+
+        AcousticProbe probe = new AcousticProbe();
+        AcousticFrame frame = new AcousticFrame();
+
+        probe.probe(grid, 1.5, 1.6, 0.5, 1.0F, 0.0F, frame);
+        frame.sanitize();
+        float woodFront = frame.foliageGain;
+
+        probe.probe(grid, 1.5, 1.6, 1.5, 1.0F, 0.0F, frame);
+        frame.sanitize();
+        float woodSide = frame.foliageGain;
+
+        grid.setBlockState(3, 1, 0, Blocks.GLASS.defaultBlockState());
+        grid.setBlockState(3, 2, 0, Blocks.GLASS.defaultBlockState());
+        probe.reset();
+        probe.probe(grid, 1.5, 1.6, 0.5, 1.0F, 0.0F, frame);
+        frame.sanitize();
+        float glassFront = frame.foliageGain;
+
+        AcousticBlockReader.Grid bunker = new AcousticBlockReader.Grid(-16, -2, -16, 33, 18, 33,
+                0, AcousticMaterial.SNOW_WOOL, faces, materials);
+        for (int x = 6; x <= 10; x++) {
+            for (int z = -2; z <= 2; z++) {
+                for (int y = 2; y <= 7; y++) {
+                    bunker.setBlockState(x, y, z, spruceLeaves);
+                }
+            }
+        }
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        for (int x = -4; x <= 3; x++) {
+            for (int y = 0; y <= 5; y++) {
+                for (int z = -5; z <= 5; z++) {
+                    boolean interior = x >= -2 && x <= 1 && y >= 1 && y <= 3 && z >= -3 && z <= 3;
+                    if (interior) {
+                        bunker.setSolid(x, y, z, AcousticMaterial.AIR_POROUS);
+                    } else {
+                        bunker.setBlockState(x, y, z, stone);
+                    }
+                }
+            }
+        }
+        bunker.setSolid(2, 1, 0, AcousticMaterial.AIR_POROUS);
+        bunker.setSolid(2, 2, 0, AcousticMaterial.AIR_POROUS);
+        bunker.setSolid(3, 1, 0, AcousticMaterial.AIR_POROUS);
+        bunker.setSolid(3, 2, 0, AcousticMaterial.AIR_POROUS);
+
+        probe.reset();
+        probe.probe(bunker, 0.5, 1.6, 1.5, 1.0F, 0.0F, frame);
+        frame.sanitize();
+        float stoneHoleSide = frame.foliageGain;
+
+        probe.probe(bunker, 0.5, 1.6, 2.5, 1.0F, 0.0F, frame);
+        frame.sanitize();
+        float stoneHoleFarSide = frame.foliageGain;
+
+        bunker.setBlockState(2, 1, 0, stone);
+        bunker.setBlockState(2, 2, 0, stone);
+        bunker.setBlockState(3, 1, 0, stone);
+        bunker.setBlockState(3, 2, 0, stone);
+        probe.reset();
+        probe.probe(bunker, 0.5, 1.6, 1.5, 1.0F, 0.0F, frame);
+        frame.sanitize();
+        float stoneSealed = frame.foliageGain;
+
+        FHMain.LOGGER.info("WEATHER_SOUND_PROBE foliageContinuity woodFront={} woodSide={} glassFront={} "
+                        + "stoneHoleSide={} stoneHoleFarSide={} stoneSealed={}",
+                woodFront, woodSide, glassFront, stoneHoleSide, stoneHoleFarSide, stoneSealed);
+
+        helper.assertTrue(woodFront > 0.08F,
+                "facing open cabin hole toward tree must produce foliageGain, got " + woodFront);
+        helper.assertTrue(woodSide > 0.04F && woodSide < woodFront,
+                "stepping 1 block sideways from cabin hole must soften rather than drop foliage to zero: "
+                        + "woodFront=" + woodFront + " woodSide=" + woodSide);
+        helper.assertTrue(glassFront > 0.04F && glassFront < woodFront,
+                "glass window facing tree must transmit softened foliage: glassFront=" + glassFront
+                        + " woodFront=" + woodFront);
+        helper.assertTrue(stoneHoleSide > 0.02F && stoneHoleFarSide < stoneHoleSide,
+                "stepping sideways from open hole in thick stone wall must diffract and fade smoothly: "
+                        + "side=" + stoneHoleSide + " farSide=" + stoneHoleFarSide);
+        helper.assertTrue(stoneSealed == 0.0F,
+                "sealed thick stone bunker must block exterior foliage completely, got " + stoneSealed);
         helper.succeed();
     }
 

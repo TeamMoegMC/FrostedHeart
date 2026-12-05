@@ -92,7 +92,12 @@ public final class AcousticProbe {
     };
     private static final float[] LEE_DISTANCES = {3.0F, 6.0F, 12.0F, 18.0F, 24.0F};
     private static final float[] LEE_LATERAL_OFFSETS = {1.5F, 2.0F, 2.5F, 3.5F, 4.5F};
-    private static final float FOLIAGE_NORM = 6.0F;
+    private static final float FOLIAGE_NORM = 12.0F;
+    private static final float WALL_FOLIAGE_MIN_MID = 0.04F;
+    private static final double WALL_FOLIAGE_MAX_DIST = 14.0;
+    private static final int MOUTH_FOLIAGE_RAY_STRIDE = 2;
+    private static final float MOUTH_FOLIAGE_NORM = FOLIAGE_NORM / (float) MOUTH_FOLIAGE_RAY_STRIDE;
+    private static final float FOLIAGE_DIFFRACT_HZ = 1400.0F;
     private static final float WINDOW_HISS_NORM = 0.36F;
 
     private static final int[] NEIGHBOR_DX = {0, 0, 0, 0, -1, 1};
@@ -165,6 +170,7 @@ public final class AcousticProbe {
     private float cachedTailPathLen; // length from cachedBend to cachedMouth (0 when straight LOS)
     private boolean cachedStraightLos;
     private float cachedMinOpenShare;
+    private float cachedMouthFoliageGain;
 
     // Last-probe diagnostic readouts (zero alloc, used by GameTests and /weatherSound)
     private float lastDirectOpenShare;
@@ -183,6 +189,7 @@ public final class AcousticProbe {
     public void reset() {
         bfsValid = false;
         bfsFound = false;
+        cachedMouthFoliageGain = 0.0F;
         lastBfsTick = Integer.MIN_VALUE;
         lastBfsEyeBlockX = Integer.MIN_VALUE;
         lastBfsEyeBlockY = Integer.MIN_VALUE;
@@ -369,6 +376,7 @@ public final class AcousticProbe {
         } else {
             bfsValid = false;
             bfsFound = false;
+            cachedMouthFoliageGain = 0.0F;
             lastBfsVisitedCount = 0;
             lastBfsEnqueuedCount = 0;
         }
@@ -628,19 +636,36 @@ public final class AcousticProbe {
         outFrame.portalCutoffHz = portalCutoffHz;
         outFrame.apertureNarrowness = apertureNarrowness;
 
-        if (foliageTotal > 1.0E-6F) {
-            float fLen = (float) Math.sqrt(foliageVecX * foliageVecX
-                    + foliageVecY * foliageVecY + foliageVecZ * foliageVecZ);
+        float directFoliageGain = foliageTotal > 1.0E-6F
+                ? clamp(foliageTotal / FOLIAGE_NORM, 0.0F, 1.0F)
+                : 0.0F;
+        float bfsFoliageGain = 0.0F;
+        if (lastBfsFound && bfsBaseGain > 0.0F && cachedMouthFoliageGain > 0.0F) {
+            bfsFoliageGain = clamp(cachedMouthFoliageGain * bfsBaseGain
+                    * bandLowPassPower(FOLIAGE_DIFFRACT_HZ, bfsCutoffHz), 0.0F, 1.0F);
+        }
+        float combinedFoliageGain = Math.max(directFoliageGain, bfsFoliageGain);
+        if (combinedFoliageGain > 1.0E-6F) {
+            float dirX = foliageVecX;
+            float dirY = foliageVecY;
+            float dirZ = foliageVecZ;
+            if (bfsFoliageGain > 1.0E-6F) {
+                float bfsWeight = bfsFoliageGain * FOLIAGE_NORM;
+                dirX += bfsBendDirX * bfsWeight;
+                dirY += bfsBendDirY * bfsWeight;
+                dirZ += bfsBendDirZ * bfsWeight;
+            }
+            float fLen = (float) Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
             if (fLen > 1.0E-6F) {
-                outFrame.foliageDirX = foliageVecX / fLen;
-                outFrame.foliageDirY = foliageVecY / fLen;
-                outFrame.foliageDirZ = foliageVecZ / fLen;
+                outFrame.foliageDirX = dirX / fLen;
+                outFrame.foliageDirY = dirY / fLen;
+                outFrame.foliageDirZ = dirZ / fLen;
             } else {
                 outFrame.foliageDirX = 0.0F;
                 outFrame.foliageDirY = 1.0F;
                 outFrame.foliageDirZ = 0.0F;
             }
-            outFrame.foliageGain = clamp(foliageTotal / FOLIAGE_NORM, 0.0F, 1.0F);
+            outFrame.foliageGain = combinedFoliageGain;
         } else {
             outFrame.foliageDirX = 0.0F;
             outFrame.foliageDirY = 1.0F;
@@ -900,6 +925,7 @@ public final class AcousticProbe {
 
         double t = 0.0;
         boolean terminated = false;
+        boolean wallFoliageScan = false;
 
         while (true) {
             int nx = ax;
@@ -923,7 +949,7 @@ public final class AcousticProbe {
                 exitFace = stepZ > 0 ? AcousticBlockReader.FACE_SOUTH : AcousticBlockReader.FACE_NORTH;
             }
 
-            if (t > MAX_RAY_DISTANCE) {
+            if (t > MAX_RAY_DISTANCE || (wallFoliageScan && t > WALL_FOLIAGE_MAX_DIST)) {
                 break;
             }
 
@@ -932,17 +958,22 @@ public final class AcousticProbe {
             // Mandatory order: check leaves BEFORE face openShare (SnowFaces gives LEAVES_MASK_SET all-zero masks).
             if (reader.isLeaves(maskB)) {
                 inSolidCell = false;
+                boolean isSkyB = ny >= reader.noLeavesHeightAt(nx, nz);
                 if (leafHits < MAX_LEAF_HITS) {
                     leafHits++;
                     tL *= AcousticMaterial.LEAVES.tLow;
                     tM *= AcousticMaterial.LEAVES.tMid;
                     tH *= AcousticMaterial.LEAVES.tHigh;
-                    if (wallDepth == 0) {
-                        out.foliageWeight += 1.0F / (1.0F + 0.15F * (float) t);
+                    if (wallDepth == 0 || wallFoliageScan || isSkyB) {
+                        out.foliageWeight += tM / (1.0F + 0.15F * (float) t);
                     }
                 }
-                boolean isSkyB = ny >= reader.noLeavesHeightAt(nx, nz);
-                if (wallDepth > 0) {
+                if (wallFoliageScan) {
+                    if (leafHits >= MAX_LEAF_HITS) {
+                        terminated = true;
+                        break;
+                    }
+                } else if (wallDepth > 0) {
                     if (isSkyB) {
                         out.eL = tL;
                         out.eM = tM;
@@ -950,8 +981,12 @@ public final class AcousticProbe {
                         if (hitGlass) {
                             out.glassCreditHigh = tH;
                         }
-                        terminated = true;
-                        break;
+                        if (tM >= WALL_FOLIAGE_MIN_MID && t <= WALL_FOLIAGE_MAX_DIST && leafHits < MAX_LEAF_HITS) {
+                            wallFoliageScan = true;
+                        } else {
+                            terminated = true;
+                            break;
+                        }
                     }
                 } else if (isSkyB) {
                     exteriorAirSteps++;
@@ -968,6 +1003,19 @@ public final class AcousticProbe {
 
             int maskExitA = reader.faceMask(maskA, exitFace);
             int maskEnterB = reader.faceMask(maskB, exitFace ^ 1);
+
+            if (wallFoliageScan) {
+                int openBits = 16 - Integer.bitCount(maskExitA | maskEnterB);
+                if (openBits == 0) {
+                    terminated = true;
+                    break;
+                }
+                ax = nx;
+                ay = ny;
+                az = nz;
+                maskA = maskB;
+                continue;
+            }
 
             if (inSolidCell) {
                 if (maskEnterB != SnowFaces.FULL_MASK) {
@@ -996,8 +1044,12 @@ public final class AcousticProbe {
                         if (hitGlass) {
                             out.glassCreditHigh = tH;
                         }
-                        terminated = true;
-                        break;
+                        if (tM >= WALL_FOLIAGE_MIN_MID && t <= WALL_FOLIAGE_MAX_DIST && leafHits < MAX_LEAF_HITS) {
+                            wallFoliageScan = true;
+                        } else {
+                            terminated = true;
+                            break;
+                        }
                     }
                 } else {
                     // Continuing into another solid block inside the barrier.
@@ -1036,8 +1088,12 @@ public final class AcousticProbe {
                             if (hitGlass) {
                                 out.glassCreditHigh = tH;
                             }
-                            terminated = true;
-                            break;
+                            if (tM >= WALL_FOLIAGE_MIN_MID && t <= WALL_FOLIAGE_MAX_DIST && leafHits < MAX_LEAF_HITS) {
+                                wallFoliageScan = true;
+                            } else {
+                                terminated = true;
+                                break;
+                            }
                         }
                     } else if (isSkyB) {
                         exteriorAirSteps++;
@@ -1104,8 +1160,12 @@ public final class AcousticProbe {
                             if (hitGlass) {
                                 out.glassCreditHigh = tH;
                             }
-                            terminated = true;
-                            break;
+                            if (tM >= WALL_FOLIAGE_MIN_MID && t <= WALL_FOLIAGE_MAX_DIST && leafHits < MAX_LEAF_HITS) {
+                                wallFoliageScan = true;
+                            } else {
+                                terminated = true;
+                                break;
+                            }
                         }
                     }
                 }
@@ -1230,6 +1290,7 @@ public final class AcousticProbe {
         lastBfsEnqueuedCount = tail;
         if (mouthIdx < 0) {
             bfsFound = false;
+            cachedMouthFoliageGain = 0.0F;
             return;
         }
 
@@ -1317,7 +1378,102 @@ public final class AcousticProbe {
         }
         cachedTailPathLen = (float) tailLen;
         cachedMinOpenShare = (bfsMinOpenBits[mouthIdx] & 0xFF) / 16.0F;
+        cachedMouthFoliageGain = sampleMouthFoliage(reader, cachedMouthX, cachedMouthY, cachedMouthZ);
         bfsFound = true;
+    }
+
+    private static float sampleMouthFoliage(AcousticBlockReader reader,
+            double originX, double originY, double originZ) {
+        int startX = floorToInt(originX);
+        int startY = floorToInt(originY);
+        int startZ = floorToInt(originZ);
+        int startMask = reader.maskSetAt(startX, startY, startZ);
+        float total = 0.0F;
+
+        for (int ray = 0; ray < RAY_COUNT; ray += MOUTH_FOLIAGE_RAY_STRIDE) {
+            float dirX = RAY_X[ray];
+            float dirY = RAY_Y[ray];
+            float dirZ = RAY_Z[ray];
+
+            int ax = startX;
+            int ay = startY;
+            int az = startZ;
+            int maskA = startMask;
+
+            int stepX = dirX >= 0.0F ? 1 : -1;
+            int stepY = dirY >= 0.0F ? 1 : -1;
+            int stepZ = dirZ >= 0.0F ? 1 : -1;
+
+            double tDeltaX = Math.abs(dirX) > RAY_EPSILON ? Math.abs(1.0 / dirX) : INF_T;
+            double tDeltaY = Math.abs(dirY) > RAY_EPSILON ? Math.abs(1.0 / dirY) : INF_T;
+            double tDeltaZ = Math.abs(dirZ) > RAY_EPSILON ? Math.abs(1.0 / dirZ) : INF_T;
+
+            double tMaxX = Math.abs(dirX) > RAY_EPSILON
+                    ? (stepX > 0 ? (ax + 1.0 - originX) : (originX - ax)) * tDeltaX
+                    : INF_T;
+            double tMaxY = Math.abs(dirY) > RAY_EPSILON
+                    ? (stepY > 0 ? (ay + 1.0 - originY) : (originY - ay)) * tDeltaY
+                    : INF_T;
+            double tMaxZ = Math.abs(dirZ) > RAY_EPSILON
+                    ? (stepZ > 0 ? (az + 1.0 - originZ) : (originZ - az)) * tDeltaZ
+                    : INF_T;
+
+            int leafHits = 0;
+            float leafMid = 1.0F;
+            while (true) {
+                int nx = ax;
+                int ny = ay;
+                int nz = az;
+                double t;
+                int exitFace;
+                if (tMaxX <= tMaxY && tMaxX <= tMaxZ) {
+                    t = tMaxX;
+                    tMaxX += tDeltaX;
+                    nx += stepX;
+                    exitFace = stepX > 0 ? AcousticBlockReader.FACE_EAST : AcousticBlockReader.FACE_WEST;
+                } else if (tMaxY <= tMaxZ) {
+                    t = tMaxY;
+                    tMaxY += tDeltaY;
+                    ny += stepY;
+                    exitFace = stepY > 0 ? AcousticBlockReader.FACE_UP : AcousticBlockReader.FACE_DOWN;
+                } else {
+                    t = tMaxZ;
+                    tMaxZ += tDeltaZ;
+                    nz += stepZ;
+                    exitFace = stepZ > 0 ? AcousticBlockReader.FACE_SOUTH : AcousticBlockReader.FACE_NORTH;
+                }
+
+                if (t > WALL_FOLIAGE_MAX_DIST) {
+                    break;
+                }
+
+                int maskB = reader.maskSetAt(nx, ny, nz);
+                if (reader.isLeaves(maskB)) {
+                    leafHits++;
+                    leafMid *= AcousticMaterial.LEAVES.tMid;
+                    total += leafMid / (1.0F + 0.15F * (float) t);
+                    if (leafHits >= MAX_LEAF_HITS) {
+                        break;
+                    }
+                    ax = nx;
+                    ay = ny;
+                    az = nz;
+                    maskA = maskB;
+                    continue;
+                }
+
+                int openBits = 16 - Integer.bitCount(
+                        reader.faceMask(maskA, exitFace) | reader.faceMask(maskB, exitFace ^ 1));
+                if (openBits == 0) {
+                    break;
+                }
+                ax = nx;
+                ay = ny;
+                az = nz;
+                maskA = maskB;
+            }
+        }
+        return clamp(total / MOUTH_FOLIAGE_NORM, 0.0F, 1.0F);
     }
 
     /**
