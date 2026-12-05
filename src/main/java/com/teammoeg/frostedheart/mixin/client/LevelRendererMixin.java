@@ -21,15 +21,22 @@ package com.teammoeg.frostedheart.mixin.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.bootstrap.reference.FHParticleTypes;
 import com.teammoeg.frostedheart.bootstrap.reference.FHSoundEvents;
 import com.teammoeg.frostedheart.content.climate.render.InfraredViewRenderer;
+import com.teammoeg.frostedheart.content.climate.render.cloud.CloudRenderer;
+import com.teammoeg.frostedheart.content.climate.render.fog.ClimateWeather;
+import com.teammoeg.frostedheart.content.climate.render.fog.SnowfallRenderer;
+import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
+import com.teammoeg.frostedheart.content.climate.render.fog.WeatherLaw;
 import com.teammoeg.frostedheart.content.climate.render.sky.CalculatedSkyRenderer;
 import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherFrame;
 import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherState;
 import com.teammoeg.frostedheart.content.climate.render.weather.SpatialWeatherRenderer;
 import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
+import com.teammoeg.frostedheart.content.climate.sound.ClientWeatherSound;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.ParticleStatus;
@@ -37,6 +44,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleOptions;
@@ -81,6 +89,9 @@ public abstract class LevelRendererMixin {
     @Shadow
     @Final
     private static ResourceLocation SNOW_LOCATION;
+    @Shadow
+    @Final
+    private static ResourceLocation MOON_LOCATION;
 
     @Shadow
     @Final
@@ -97,8 +108,15 @@ public abstract class LevelRendererMixin {
     @Inject(method = "renderSnowAndRain", at = @At("HEAD"), cancellable = true)
     private void frostedheart$selectPrecipitationOwner(LightTexture manager, float partialTicks,
                                                        double x, double y, double z, CallbackInfo ci) {
-        if (ClientWeatherFrame.INSTANCE.ownsPrecipitation()) {
+        if (ClientWeatherFrame.INSTANCE.ownsPrecipitation() || SnowfallRenderer.ownsPrecipitation(level)) {
             ci.cancel();
+            return;
+        }
+        if (level != null && WeatherFogRenderer.isActive(level)) {
+            WeatherLaw law = ClimateWeather.law();
+            if (!law.isColdEnoughToSnow() || !(law.snowfallIntensity() > 0.0)) {
+                ci.cancel();
+            }
         }
     }
 
@@ -110,10 +128,11 @@ public abstract class LevelRendererMixin {
     @Inject(method = "renderLevel", at = @At(value = "HEAD"))
     private void beforeRenderLever(PoseStack pPoseStack, float pPartialTick, long pFinishNanoTime, boolean pRenderBlockOutline, Camera pCamera, GameRenderer pGameRenderer, LightTexture pLightTexture, Matrix4f pProjectionMatrix, CallbackInfo ci) {
         InfraredViewRenderer.setCameraPose(pPoseStack);
+        WeatherFogRenderer.beginFrame(pCamera, pPartialTick);
         WeatherRenderingMode mode = FHConfig.CLIENT.weatherRenderChanges.get()
                 ? FHConfig.CLIENT.weatherRenderingMode.get()
                 : WeatherRenderingMode.COMPATIBILITY;
-        if (SpatialWeatherRenderer.INSTANCE.isQuarantined(level.dimension())) {
+        if (SpatialWeatherRenderer.INSTANCE.isQuarantined(level.dimension()) || WeatherFogRenderer.isActive(level)) {
             mode = WeatherRenderingMode.COMPATIBILITY;
         }
         var cameraPosition = pCamera.getPosition();
@@ -142,6 +161,40 @@ public abstract class LevelRendererMixin {
     @ModifyConstant(method = "renderSky", constant = @Constant(floatValue = 30.0F, ordinal = 0), require = 0)
     private float frostedheart$hideVanillaSun(float sunHalfSize) {
         return CalculatedSkyRenderer.isSunDrawn() ? 0.0F : sunHalfSize;
+    }
+
+    /**
+     * Gives vanilla's moon quad no size when volumetric clouds draw the cloud-occluded moon quad in its place.
+     */
+    @ModifyConstant(method = "renderSky", constant = @Constant(floatValue = 20.0F, ordinal = 0), require = 0)
+    private float frostedheart$hideVanillaMoon(float moonHalfSize) {
+        return CloudRenderer.isDrawnThisFrame() ? 0.0F : moonHalfSize;
+    }
+
+    /**
+     * Draws vanilla's moon texture occluded by the volumetric cloud cubemap when volumetric clouds drew this frame.
+     */
+    @Inject(method = "renderSky", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/BufferUploader;drawWithShader(Lcom/mojang/blaze3d/vertex/BufferBuilder$RenderedBuffer;)V", ordinal = 2, shift = At.Shift.AFTER), require = 0)
+    private void frostedheart$drawCloudOccludedMoon(PoseStack poseStack, Matrix4f projectionMatrix, float partialTick,
+                                                    Camera camera, boolean isFoggy, Runnable skyFogSetup, CallbackInfo ci) {
+        if (CloudRenderer.isDrawnThisFrame()) {
+            CloudRenderer.drawMoon(level, poseStack, projectionMatrix, partialTick, MOON_LOCATION);
+        }
+    }
+
+    /**
+     * Routes vanilla's starBuffer draw through the cloud-occluded star shader when volumetric clouds drew this frame.
+     */
+    @Redirect(method = "renderSky", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/VertexBuffer;drawWithShader(Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lnet/minecraft/client/renderer/ShaderInstance;)V", ordinal = 1), require = 0)
+    private void frostedheart$drawCloudOccludedStars(VertexBuffer starBuffer, Matrix4f modelViewMatrix,
+                                                     Matrix4f projectionMatrix, ShaderInstance shader,
+                                                     PoseStack poseStack, Matrix4f skyProjection, float partialTick,
+                                                     Camera camera, boolean isFoggy, Runnable skyFogSetup) {
+        if (CloudRenderer.isDrawnThisFrame()) {
+            CloudRenderer.drawStars(starBuffer, level, modelViewMatrix, projectionMatrix, partialTick);
+        } else {
+            starBuffer.drawWithShader(modelViewMatrix, projectionMatrix, shader);
+        }
     }
 
     /**
@@ -254,8 +307,40 @@ public abstract class LevelRendererMixin {
      */
     @Inject(method = "tickRain", at = @At("HEAD"), cancellable = true)
     private void addExtraSnowParticlesAndSounds(Camera camera, CallbackInfo ci) {
+        if (SnowfallRenderer.ownsPrecipitation(level)) {
+            if (FHConfig.CLIENT.windSounds.get() && !ClientWeatherSound.ownsWindSound(level) && windSoundTime-- < 0) {
+                final BlockPos playerPos = camera.getBlockPosition();
+                final Entity entity = camera.getEntity();
+                int light = entity != null ? entity.level().getBrightness(LightLayer.SKY, playerPos) : 0;
+                WeatherLaw law = ClimateWeather.law();
+                double snowfall = law.snowfallIntensity();
+                double blowing = law.blowingAmount();
+                double windIntensity = Math.max(snowfall, blowing);
+                if (light > 3 && windIntensity > 0.0 && law.isColdEnoughToSnow()) {
+                    double storm = law.stormIntensity();
+                    float volumeModifier = (float) ((0.2 + (light - 3) * 0.01) * windIntensity * (1.0 + storm));
+                    float pitchModifier = camera.getFluidInCamera() != FogType.NONE ? 0.3f : 0.7f;
+                    windSoundTime = (storm > 0.5 || blowing > 0.7)
+                            ? 20 * 3 + level.random.nextInt(20) : 20 * 6 + level.random.nextInt(30);
+                    level.playLocalSound(playerPos, FHSoundEvents.WIND.get(), SoundSource.WEATHER, volumeModifier, pitchModifier, false);
+                } else {
+                    windSoundTime += 5;
+                }
+            }
+            ci.cancel();
+            return;
+        }
+        if (level != null && WeatherFogRenderer.isActive(level)) {
+            WeatherLaw law = ClimateWeather.law();
+            if (!law.isColdEnoughToSnow() || !(law.snowfallIntensity() > 0.0)) {
+                ci.cancel();
+                return;
+            }
+        }
         if (ClientWeatherState.INSTANCE.tickOwnsPrecipitation()) {
-            SpatialWeatherRenderer.INSTANCE.tickGroundEffects(minecraft, level, camera);
+            if (!SnowfallRenderer.ownsPrecipitation(level)) {
+                SpatialWeatherRenderer.INSTANCE.tickGroundEffects(minecraft, level, camera);
+            }
             ci.cancel();
             return;
         }
@@ -291,7 +376,9 @@ public abstract class LevelRendererMixin {
                     final double fluidY = fluid.getHeight(level, pos);
                     final ParticleOptions particle = !fluid.is(FluidTags.LAVA) && !state.is(Blocks.MAGMA_BLOCK) && !CampfireBlock.isLitCampfire(state) ? FHParticleTypes.SNOW.get() : ParticleTypes.SMOKE;
 
-                    level.addParticle(particle, pos.getX() + dx, pos.getY() + Math.max(blockY, fluidY), pos.getZ() + dz, 0d, 0d, 0d);
+                    if (!SnowfallRenderer.ownsPrecipitation(level)) {
+                        level.addParticle(particle, pos.getX() + dx, pos.getY() + Math.max(blockY, fluidY), pos.getZ() + dz, 0d, 0d, 0d);
+                    }
                 }
             }
 
@@ -305,7 +392,7 @@ public abstract class LevelRendererMixin {
             }
 
             // Added
-            if (windSoundTime-- < 0 && FHConfig.CLIENT.windSounds.get()) {
+            if (windSoundTime-- < 0 && FHConfig.CLIENT.windSounds.get() && !ClientWeatherSound.ownsWindSound(level)) {
                 final BlockPos playerPos = camera.getBlockPosition();
                 final Entity entity = camera.getEntity();
                 int light = camera.getEntity().level().getBrightness(LightLayer.SKY, playerPos);

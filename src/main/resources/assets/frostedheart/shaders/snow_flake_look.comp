@@ -1,0 +1,872 @@
+// FHShaders prepends "#version 430 core", "#define LAMP_LIGHT_FIELD", "#define LAMP_NEAR_CASCADES_ONLY",
+// "#define LAMP_FROXEL_INSCATTER", weather_fog.glsl, weather_fog_excess.glsl, snow_flakes.glsl, snow_lee.glsl and
+// lamp_light.glsl.
+// OpenGL 4.3+ fused look and compaction compute pass for near snowflakes: evaluates flake and splat visibility,
+// shelter, lee, Hi-Z depth occlusion, lamp lighting and froxel fog transmittance from nearStateSoa, then compacts
+// surviving records directly into nearDots, nearShapes, nearSplats, behind-translucent index partitions and
+// DrawArraysIndirectCommands.
+
+const int NEAR_COMPUTE_GROUP_SIZE = 64;
+const int NEAR_STATE_OFFSET = 0;
+const int NEAR_SPLAT_OFFSET = 131072;
+const int NEAR_VELOCITY_OFFSET = 262144;
+const int NEAR_DOT_CAPACITY = 131072;
+const int NEAR_SHAPE_CAPACITY = 131072;
+const int NEAR_SPLAT_CAPACITY = 131072;
+const int NEAR_BEHIND_DOT_OFFSET = 0;
+const int NEAR_BEHIND_SHAPE_OFFSET = 131072;
+const int NEAR_BEHIND_SPLAT_OFFSET = 262144;
+const int NEAR_QUAD_VERTICES = 6;
+const int NEAR_SHAPE_WEIGHT_MAX = 1023;
+const int NEAR_SHAPE_WEIGHT_SHIFT = 16;
+const int NEAR_SHAPE_INDEX_SHIFT = 26;
+const int NEAR_SHAPE_INDEX_MASK = 63;
+const float NEAR_MIN_SHAPE_WEIGHT = 0.00048875855;
+const int NEAR_TURN_STEPS = 65536;
+const int NEAR_TURN_MASK = 65535;
+const int NEAR_TURN_SHIFT = 16;
+
+const float SNOW_NEAREST_W = 0.05;
+const float SNOW_LEAST_RADIUS_PIXELS = 0.75;
+const float SNOW_SPRITE_REACH = 1.5;
+const float SNOW_PROFILE_INNER = 0.5;
+const float SNOW_PI = 3.14159265359;
+const float SNOW_SHAPE_START_PIXELS = 2.0;
+const float SNOW_SHAPE_FULL_PIXELS = 5.0;
+const float SNOW_SHAPE_SIZE = 64.0;
+const float SNOW_SHAPE_REACH = 1.1;
+const float SNOW_FLATTEST = 0.45;
+const float SNOW_LONGEST_SHAPE_STREAK = 1.0;
+const float SNOW_CORNER_DIAGONAL = 1.42;
+const float SNOW_NEAR_FADE_START = 0.2;
+const float SNOW_NEAR_FADE_END = 0.6;
+const float SNOW_COUNT_FADE = 1024.0;
+const float SNOW_LEAST_ALPHA = 0.001953125;
+const float SNOW_SPLAT_SPREAD = 1.3;
+const float SNOW_SPLAT_LIFT = 0.01;
+const float SNOW_SPLAT_SHARE_REACH = 0.5;
+const vec3 SNOW_SPLAT_ALBEDO = vec3(0.977, 0.997, 0.997);
+const float SNOW_LIGHTMAP_LOWEST = 0.03125;
+const float SNOW_LIGHTMAP_HIGHEST = 0.96875;
+const float SNOW_LIGHTMAP_FULL_SKY = 0.9375;
+const int SNOW_DEPTH_TILE_SHIFT = 4;
+const int SNOW_DEPTH_TILE_MAX_COUNT = 8;
+const float SNOW_DEPTH_CULL_MARGIN = 1.0e-5;
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct NearDot {
+    uvec4 word0;
+    uvec4 word1;
+};
+
+struct NearShape {
+    uvec4 word0;
+    uvec4 word1;
+    uvec4 word2;
+};
+
+struct NearSplat {
+    vec4 clipCenter;
+    vec4 clipStepX;
+    vec4 clipStepY;
+    uvec4 meta;
+};
+
+layout(std430, binding = 0) buffer NearControlBuffer {
+    uint dotVertexCount;
+    uint dotInstanceCount;
+    uint dotFirstVertex;
+    uint dotBaseInstance;
+    uint shapeVertexCount;
+    uint shapeInstanceCount;
+    uint shapeFirstVertex;
+    uint shapeBaseInstance;
+    uint splatVertexCount;
+    uint splatInstanceCount;
+    uint splatFirstVertex;
+    uint splatBaseInstance;
+    uint behindDotVertexCount;
+    uint behindDotInstanceCount;
+    uint behindDotFirstVertex;
+    uint behindDotBaseInstance;
+    uint behindShapeVertexCount;
+    uint behindShapeInstanceCount;
+    uint behindShapeFirstVertex;
+    uint behindShapeBaseInstance;
+    uint behindSplatVertexCount;
+    uint behindSplatInstanceCount;
+    uint behindSplatFirstVertex;
+    uint behindSplatBaseInstance;
+    uint dotCount;
+    uint shapeCount;
+    uint splatCount;
+    uint behindDotCount;
+    uint behindShapeCount;
+    uint behindSplatCount;
+    uint controlPad0;
+    uint controlPad1;
+};
+
+layout(std430, binding = 1) readonly buffer NearStateSoaBuffer {
+    vec4 nearStateSoa[];
+};
+
+layout(std430, binding = 2) writeonly buffer NearDotBuffer {
+    NearDot nearDots[];
+};
+
+layout(std430, binding = 3) writeonly buffer NearShapeBuffer {
+    NearShape nearShapes[];
+};
+
+layout(std430, binding = 4) writeonly buffer NearSplatBuffer {
+    NearSplat nearSplats[];
+};
+
+layout(std430, binding = 5) writeonly buffer NearBehindIndexBuffer {
+    uint nearBehindIndices[];
+};
+
+uniform int activeCapacity;
+uniform float boxSide;
+uniform float boxFadeWidth;
+uniform float flutterRadius;
+uniform vec3 cameraInBox;
+uniform ivec3 cameraBlock;
+uniform vec3 cameraFraction;
+uniform vec3 cameraFromSplatOrigin;
+uniform float splatSeconds;
+uniform mat4 viewProjection;
+uniform vec2 screenSize;
+uniform float pixelsPerBlock;
+uniform vec4 frustumPlaneScales;
+uniform float maxShapeReach;
+uniform float shapeTileScales[SNOW_SHAPE_COUNT];
+uniform sampler2D depthTiles;
+uniform ivec2 depthTileSize;
+uniform int hasDepthTiles;
+uniform int hasTranslucentDepth;
+uniform int fallingInstances;
+uniform float drawnCount;
+uniform int blowingGrainStart;
+uniform float blowingDrawnCount;
+uniform float blowingGrainSize;
+uniform float blowingHeightScale;
+uniform int hasNoLeavesHeights;
+uniform float baseFlakeSize;
+uniform float splatFlakeSize;
+uniform float shutterSeconds;
+uniform float flakeBrightness;
+uniform float typeSizeShares[SNOW_CATEGORY_COUNT];
+uniform vec3 snowColor;
+uniform sampler2D lampLightmap;
+uniform float eyeExtinction;
+uniform float heightScale;
+uniform vec3 fogEye;
+uniform vec3 fogEyeFraction;
+uniform sampler2D shareVolume;
+uniform int hasShareVolume;
+uniform ivec3 shareLayout;
+
+shared uint wgDotCount;
+shared uint wgShapeCount;
+shared uint wgSplatCount;
+shared uint wgDotBase;
+shared uint wgShapeBase;
+shared uint wgSplatBase;
+shared uint wgBehindDotCount;
+shared uint wgBehindShapeCount;
+shared uint wgBehindSplatCount;
+shared uint wgBehindDotBase;
+shared uint wgBehindShapeBase;
+shared uint wgBehindSplatBase;
+
+float snowCellShare(ivec3 cell) {
+    if (any(lessThan(cell, ivec3(-shareLayout.y))) || any(greaterThan(cell, ivec3(shareLayout.x - shareLayout.y - 1)))) {
+        return 1.0;
+    }
+    int slice = cell.y + shareLayout.y;
+    int atlasX = cell.x + shareLayout.y + (slice % shareLayout.z) * shareLayout.x;
+    int atlasY = cell.z + shareLayout.y + (slice / shareLayout.z) * shareLayout.x;
+    return texelFetch(shareVolume, ivec2(atlasX, atlasY), 0).r;
+}
+
+float snowShareAt(vec3 point) {
+    vec3 shifted = point - vec3(0.5);
+    vec3 base = floor(shifted);
+    vec3 weight = shifted - base;
+    ivec3 cell = ivec3(base);
+    float low = mix(mix(snowCellShare(cell), snowCellShare(cell + ivec3(1, 0, 0)), weight.x),
+            mix(snowCellShare(cell + ivec3(0, 0, 1)), snowCellShare(cell + ivec3(1, 0, 1)), weight.x), weight.z);
+    float high = mix(mix(snowCellShare(cell + ivec3(0, 1, 0)), snowCellShare(cell + ivec3(1, 1, 0)), weight.x),
+            mix(snowCellShare(cell + ivec3(0, 1, 1)), snowCellShare(cell + ivec3(1, 1, 1)), weight.x), weight.z);
+    return mix(low, high, weight.y);
+}
+
+float snowBoxWeight(vec3 offset) {
+    float boxDistance = max(abs(offset.x), max(abs(offset.y), abs(offset.z)));
+    return 1.0 - smoothstep(0.5 * boxSide - boxFadeWidth, 0.5 * boxSide, boxDistance);
+}
+
+float snowShelterWeight(uint flake, vec3 fromFogEye) {
+    float share = hasShareVolume != 0 ? snowShareAt(fogEyeFraction + fromFogEye) : 1.0;
+    return clamp((share - snowFlakeShelterThreshold(flake)) / SNOW_SHELTER_SOFTNESS, 0.0, 1.0);
+}
+
+vec3 snowLampLitColor(vec3 offset) {
+    float level = lampShownLevelAt(offset);
+    if (!(level > 0.0)) {
+        return snowColor;
+    }
+    vec3 lit = textureLod(lampLightmap, vec2(clamp(15.0 * level / 16.0, SNOW_LIGHTMAP_LOWEST, SNOW_LIGHTMAP_HIGHEST),
+            SNOW_LIGHTMAP_FULL_SKY), 0.0).rgb;
+    vec3 unlit = textureLod(lampLightmap, vec2(SNOW_LIGHTMAP_LOWEST, SNOW_LIGHTMAP_FULL_SKY), 0.0).rgb;
+    return snowColor + max(lit - unlit, vec3(0.0));
+}
+
+vec3 snowLitColor(vec3 litColor, vec3 relativeColor, float distance, float heightFromFogEye, vec2 pixel) {
+    vec2 uv = pixel / (float(divisor) * vec2(columnCount, rowCount));
+    float excess;
+    vec3 lampFog;
+    froxelExcessAndLampAtDistance(distance, uv, excess, lampFog);
+    float tau = clamp(fogOpticalDepth(eyeExtinction, distance, heightFromFogEye, heightScale) + excess, 0.0,
+            FOG_MAXIMUM_OPTICAL_DEPTH);
+    float transmittance = exp(-tau);
+    if (hasLampFroxels != 0) {
+        lampFog = min(lampFog, lampLiftMax * (1.0 - transmittance));
+    }
+    return mix(snowColor, litColor * relativeColor, transmittance) + lampFog;
+}
+
+float snowFaceShade(int face) {
+    if (face == 0) {
+        return 0.5;
+    }
+    if (face == 1) {
+        return 1.0;
+    }
+    return face == 2 || face == 3 ? 0.8 : 0.6;
+}
+
+vec3 snowFaceNormal(int face) {
+    if (face == 0) {
+        return vec3(0.0, -1.0, 0.0);
+    }
+    if (face == 1) {
+        return vec3(0.0, 1.0, 0.0);
+    }
+    if (face == 2) {
+        return vec3(0.0, 0.0, -1.0);
+    }
+    if (face == 3) {
+        return vec3(0.0, 0.0, 1.0);
+    }
+    return face == 4 ? vec3(-1.0, 0.0, 0.0) : vec3(1.0, 0.0, 0.0);
+}
+
+bool isOutsideFrustum(float clipX, float clipY, float clipW, float radiusBlocks, float minimumRadiusPixels) {
+    float positiveW = max(clipW + radiusBlocks, 0.0);
+    float padX = (2.0 * minimumRadiusPixels / max(screenSize.x, 1.0)) * positiveW;
+    float padY = (2.0 * minimumRadiusPixels / max(screenSize.y, 1.0)) * positiveW;
+    return clipX < -(clipW + radiusBlocks * frustumPlaneScales.x + padX)
+            || clipX > clipW + radiusBlocks * frustumPlaneScales.y + padX
+            || clipY < -(clipW + radiusBlocks * frustumPlaneScales.z + padY)
+            || clipY > clipW + radiusBlocks * frustumPlaneScales.w + padY;
+}
+
+uint snowActiveCapacity() {
+    return activeCapacity > 0 ? min(uint(activeCapacity), uint(SNOW_CAPACITY)) : uint(SNOW_CAPACITY);
+}
+
+bool evaluateNearFlake(uint flake, vec4 state, vec4 velCat, out uvec4 outWord0, out uvec4 outWord1,
+        out uvec4 outWord2, out bool outShaped, out bool outBehind) {
+    outWord0 = uvec4(0u);
+    outWord1 = uvec4(0u);
+    outWord2 = uvec4(0u);
+    outShaped = false;
+    outBehind = false;
+
+    uint effectiveCapacity = snowActiveCapacity();
+    bool isBlowingGrain = int(flake) >= blowingGrainStart;
+    float countWeight = isBlowingGrain
+            ? clamp((blowingDrawnCount - float((effectiveCapacity - 1u) - flake)) / SNOW_COUNT_FADE, 0.0, 1.0)
+            : clamp((drawnCount - float(flake)) / SNOW_COUNT_FADE, 0.0, 1.0);
+    vec3 offset = snowNearestOffset(state.xyz - cameraInBox, boxSide);
+    float boxWeight = snowBoxWeight(offset);
+    if (!(countWeight * boxWeight > 0.0) || state.w >= SNOW_STOPPED_PHASE) {
+        return false;
+    }
+    float phase = state.w;
+    float flutterRate = snowFlakeFlutterRate(flake);
+    int category = isBlowingGrain
+            ? SNOW_CATEGORY_FRAGMENT
+            : clamp(int(floor(velCat.w + 0.5)), 0, SNOW_CATEGORY_COUNT - 1);
+    vec3 centerVelocity = velCat.xyz;
+    float widestRadius = (flutterRadius + max(0.0, cavitySwirl)) * SNOW_LARGEST_FLUTTER_RADIUS_SHARE;
+    vec4 clipOffset = viewProjection * vec4(offset, 1.0);
+    if (!(clipOffset.w + widestRadius > SNOW_NEAREST_W)) {
+        return false;
+    }
+    float trueRadiusBlocks = isBlowingGrain
+            ? 0.5 * max(blowingGrainSize * snowFlakeSizeShare(flake), SNOW_BLOWING_GRAIN_MINIMUM_DIAMETER)
+            : 0.5 * baseFlakeSize * typeSizeShares[category] * snowFlakeSizeShare(flake);
+    float maxHalfStreak = 0.5 * max(0.0, shutterSeconds)
+            * (length(centerVelocity) + widestRadius * abs(flutterRate));
+    float maxReachFactor = max(SNOW_SPRITE_REACH, SNOW_SHAPE_REACH * maxShapeReach);
+    float maxQuadReachBlocks = 2.0 * SNOW_CORNER_DIAGONAL * maxReachFactor * trueRadiusBlocks;
+    float minRadiusPixels = SNOW_CORNER_DIAGONAL * SNOW_SPRITE_REACH * SNOW_LEAST_RADIUS_PIXELS;
+    if (isOutsideFrustum(clipOffset.x, clipOffset.y, clipOffset.w,
+            widestRadius + maxHalfStreak + maxQuadReachBlocks, minRadiusPixels)) {
+        return false;
+    }
+    float worldY = float(cameraBlock.y) + cameraFraction.y + offset.y;
+    float columnHeight = (hasLeeMap != 0 || hasCavityMap != 0 || (isBlowingGrain && hasNoLeavesHeights != 0))
+            ? snowLeeColumnHeight(offset, cameraBlock, cameraFraction) : SNOW_LEE_NO_HEIGHT;
+    float cavityOpen = 1.0;
+    if (hasCavityMap != 0) {
+        vec2 cavity = snowCavitySampleAt(offset, cameraBlock, cameraFraction);
+        float brakeHeight = snowCavityBrakeHeight(cavity.x, cavity.y, columnHeight);
+        cavityOpen = snowBrakeOpenFactorAt(worldY, brakeHeight);
+    }
+    float blowingLayerWeight = 1.0;
+    if (isBlowingGrain) {
+        if (!(columnHeight > SNOW_LEE_NO_HEIGHT_THRESHOLD)) {
+            return false;
+        }
+        float heightAboveGround = worldY - columnHeight;
+        float safeScale = max(0.5, blowingHeightScale);
+        float groundFade = smoothstep(0.0, min(SNOW_BLOWING_GROUND_FADE_HEIGHT, 0.25 * safeScale), heightAboveGround);
+        float topFade = 1.0 - smoothstep(2.5 * safeScale, SNOW_BLOWING_LAYER_TOP_MULTIPLES * safeScale,
+                heightAboveGround);
+        float cavityFade = smoothstep(0.15, 0.75, cavityOpen);
+        blowingLayerWeight = groundFade * topFade * cavityFade;
+        if (!(blowingLayerWeight > SNOW_LEAST_ALPHA)) {
+            return false;
+        }
+    }
+    float circleRadius = snowCavityCircleRadius(flutterRadius, cavityOpen, snowFlakeFlutterRadiusShare(flake));
+    vec3 center = offset + snowFlutterOffset(phase, circleRadius);
+    vec4 clipCenter = viewProjection * vec4(center, 1.0);
+    if (!(clipCenter.w > SNOW_NEAREST_W) || abs(clipCenter.z) > clipCenter.w) {
+        return false;
+    }
+    if (isOutsideFrustum(clipCenter.x, clipCenter.y, clipCenter.w,
+            maxHalfStreak + maxQuadReachBlocks, minRadiusPixels)) {
+        return false;
+    }
+    vec3 fromFogEye = center - fogEye;
+    float distance = length(fromFogEye);
+    float nearWeight = smoothstep(SNOW_NEAR_FADE_START, SNOW_NEAR_FADE_END, distance);
+    float baseWeight = countWeight * boxWeight * nearWeight * blowingLayerWeight;
+    if (!(baseWeight > SNOW_LEAST_ALPHA)) {
+        return false;
+    }
+    float shelterWeight = snowShelterWeight(flake, fromFogEye);
+    if (!(baseWeight * shelterWeight > SNOW_LEAST_ALPHA)) {
+        return false;
+    }
+    float leeWeight = 1.0;
+    if (hasLeeMap != 0) {
+        float leeHeight = snowLeeSampleAt(offset).x;
+        float smoothHeight = worldY < columnHeight - SNOW_OVERHANG_MARGIN
+                ? snowSmoothHeightAt(offset) : SNOW_LEE_NO_HEIGHT;
+        leeWeight = snowLeeWeightAt(flake, worldY, leeHeight, columnHeight, smoothHeight, cavityOpen);
+    }
+    float weight = baseWeight * shelterWeight * leeWeight;
+    if (!(weight > SNOW_LEAST_ALPHA)) {
+        return false;
+    }
+    float trueRadiusPixels = trueRadiusBlocks * pixelsPerBlock / clipCenter.w;
+    float drawnRadius = max(trueRadiusPixels, SNOW_LEAST_RADIUS_PIXELS);
+    float energy = (trueRadiusPixels / drawnRadius) * (trueRadiusPixels / drawnRadius);
+    float effectiveWeight = weight * energy;
+    if (!(effectiveWeight > SNOW_LEAST_ALPHA)) {
+        return false;
+    }
+
+    vec3 velocity = centerVelocity + vec3(-sin(phase), 0.0, cos(phase)) * (circleRadius * flutterRate);
+    vec3 halfStreak = 0.5 * shutterSeconds * velocity;
+    vec4 clipHalfStreak = viewProjection * vec4(halfStreak, 0.0);
+    vec4 clipStart = clipCenter - clipHalfStreak;
+    vec4 clipEnd = clipCenter + clipHalfStreak;
+    if (!(clipStart.w > SNOW_NEAREST_W) || !(clipEnd.w > SNOW_NEAREST_W)) {
+        clipStart = clipCenter;
+        clipEnd = clipCenter;
+    }
+    vec2 startPixel = (clipStart.xy / clipStart.w * 0.5 + 0.5) * screenSize;
+    vec2 endPixel = (clipEnd.xy / clipEnd.w * 0.5 + 0.5) * screenSize;
+    vec2 middlePixel = 0.5 * (startPixel + endPixel);
+    vec2 axis = endPixel - startPixel;
+    float streakLength = length(axis);
+    vec2 along = streakLength > 1.0e-4 ? axis / streakLength : vec2(1.0, 0.0);
+    int shapeIndex = snowFlakeShapeForCategory(flake, category);
+    float tileScale = shapeTileScales[shapeIndex];
+    float shapeWeight = (tileScale > 0.0 && trueRadiusPixels > SNOW_SHAPE_START_PIXELS)
+            ? smoothstep(SNOW_SHAPE_START_PIXELS, SNOW_SHAPE_FULL_PIXELS, trueRadiusPixels) : 0.0;
+    streakLength = min(streakLength, mix(streakLength, SNOW_LONGEST_SHAPE_STREAK * trueRadiusPixels, shapeWeight));
+    float streakShare = SNOW_PI * drawnRadius / (2.0 * streakLength + SNOW_PI * drawnRadius);
+    float peakDotAlpha = effectiveWeight * streakShare;
+    bool isShaped = shapeWeight >= NEAR_MIN_SHAPE_WEIGHT;
+    float peakAlpha = isShaped ? effectiveWeight * mix(streakShare, 1.0, shapeWeight) : peakDotAlpha;
+    if (!(peakAlpha > SNOW_LEAST_ALPHA)) {
+        return false;
+    }
+    float dotReach = peakDotAlpha > SNOW_LEAST_ALPHA
+            ? max(SNOW_PROFILE_INNER, SNOW_SPRITE_REACH - 0.98 * sqrt((SNOW_LEAST_ALPHA / peakDotAlpha) / 3.0))
+            : SNOW_PROFILE_INNER;
+    float reach = (isShaped ? max(dotReach, SNOW_SHAPE_REACH * tileScale) : dotReach) * drawnRadius;
+    float halfX = 0.5 * streakLength + reach;
+    float halfY = reach;
+    float halfExtentX = abs(along.x) * halfX + abs(along.y) * halfY + 0.5;
+    float halfExtentY = abs(along.y) * halfX + abs(along.x) * halfY + 0.5;
+    if (middlePixel.x + halfExtentX < 0.0 || middlePixel.x - halfExtentX > screenSize.x
+            || middlePixel.y + halfExtentY < 0.0 || middlePixel.y - halfExtentY > screenSize.y) {
+        return false;
+    }
+    float ndcZ = clipCenter.z / clipCenter.w;
+    float flakeDepth = 0.5 * ndcZ + 0.5;
+    bool behindTranslucent = hasTranslucentDepth != 0;
+    if (hasDepthTiles != 0) {
+        ivec2 maxScreenPixel = max(ivec2(screenSize) - ivec2(1), ivec2(0));
+        ivec2 minPx = clamp(ivec2(floor(middlePixel - vec2(halfExtentX, halfExtentY))), ivec2(0), maxScreenPixel);
+        ivec2 maxPx = clamp(ivec2(floor(middlePixel + vec2(halfExtentX, halfExtentY))), ivec2(0), maxScreenPixel);
+        ivec2 maxTile = max(depthTileSize - ivec2(1), ivec2(0));
+        ivec2 tMin = min(minPx >> SNOW_DEPTH_TILE_SHIFT, maxTile);
+        ivec2 tMax = min(maxPx >> SNOW_DEPTH_TILE_SHIFT, maxTile);
+        int tilesX = tMax.x - tMin.x + 1;
+        int tilesY = tMax.y - tMin.y + 1;
+        if (tilesX * tilesY <= SNOW_DEPTH_TILE_MAX_COUNT) {
+            bool occluded = true;
+            bool anyTranslucent = false;
+            bool needTranslucent = hasTranslucentDepth != 0;
+            for (int ty = tMin.y; ty <= tMax.y; ty++) {
+                for (int tx = tMin.x; tx <= tMax.x; tx++) {
+                    vec2 tile = texelFetch(depthTiles, ivec2(tx, ty), 0).rg;
+                    if (!(flakeDepth > tile.r + SNOW_DEPTH_CULL_MARGIN)) {
+                        occluded = false;
+                    }
+                    if (needTranslucent && tile.g < 1.0 && flakeDepth > tile.g - SNOW_DEPTH_CULL_MARGIN) {
+                        anyTranslucent = true;
+                    }
+                    if (!occluded && (!needTranslucent || anyTranslucent)) {
+                        break;
+                    }
+                }
+                if (!occluded && (!needTranslucent || anyTranslucent)) {
+                    break;
+                }
+            }
+            if (occluded) {
+                return false;
+            }
+            behindTranslucent = anyTranslucent;
+        }
+    }
+    vec3 color = snowLitColor(snowLampLitColor(center), vec3(flakeBrightness * snowFlakeBrightnessShare(flake)),
+            distance, fromFogEye.y, middlePixel);
+
+    outWord0 = uvec4(floatBitsToUint(middlePixel.x), floatBitsToUint(middlePixel.y),
+            floatBitsToUint(ndcZ), packSnorm2x16(along));
+    uint packedSize = packHalf2x16(vec2(0.5 * streakLength, drawnRadius));
+    uint packedColorRG = packHalf2x16(color.rg);
+    if (isShaped) {
+        uint packedColorBWeight = packHalf2x16(vec2(color.b, effectiveWeight));
+        uint halfStreakShare = packHalf2x16(vec2(streakShare, 0.0)) & 0xFFFFu;
+        uint quantizedWeight = uint(clamp(round(shapeWeight * float(NEAR_SHAPE_WEIGHT_MAX)), 1.0,
+                float(NEAR_SHAPE_WEIGHT_MAX)));
+        uint packedMeta = halfStreakShare
+                | (quantizedWeight << uint(NEAR_SHAPE_WEIGHT_SHIFT))
+                | ((uint(shapeIndex) & uint(NEAR_SHAPE_INDEX_MASK)) << uint(NEAR_SHAPE_INDEX_SHIFT));
+        outWord1 = uvec4(packedSize, packedColorRG, packedColorBWeight, packedMeta);
+
+        float turn = phase + SNOW_TWO_PI * snowFlakeUnit(flake, SNOW_SALT_TURN);
+        float tilt = 2.0 * phase + SNOW_TWO_PI * snowFlakeUnit(flake, SNOW_SALT_TILT);
+        float squash = mix(SNOW_FLATTEST, 1.0, 0.5 + 0.5 * cos(tilt));
+        float safeTileScale = max(tileScale, 1.0e-3);
+        float texelsPerPixel = SNOW_SHAPE_SIZE / max(2.0 * safeTileScale * drawnRadius * squash, 1.0e-3);
+        float mipLevel = log2(max(texelsPerPixel, 1.0));
+        outWord2 = uvec4(packSnorm2x16(vec2(cos(turn), sin(turn))),
+                packHalf2x16(vec2(squash, reach)),
+                packHalf2x16(vec2(safeTileScale, mipLevel)),
+                0u);
+    } else {
+        uint packedColorBAlpha = packHalf2x16(vec2(color.b, peakDotAlpha));
+        outWord1 = uvec4(packedSize, packedColorRG, packedColorBAlpha, floatBitsToUint(reach));
+    }
+    outShaped = isShaped;
+    outBehind = behindTranslucent;
+    return true;
+}
+
+bool evaluateNearSplat(uint flake, vec4 splat, out NearSplat outSplat, out bool outBehind) {
+    outSplat.clipCenter = vec4(0.0);
+    outSplat.clipStepX = vec4(0.0);
+    outSplat.clipStepY = vec4(0.0);
+    outSplat.meta = uvec4(0u);
+    outBehind = false;
+
+    uint effectiveCapacity = snowActiveCapacity();
+    bool isBlowingGrain = int(flake) >= blowingGrainStart;
+    float countWeight = isBlowingGrain
+            ? clamp((blowingDrawnCount - float((effectiveCapacity - 1u) - flake)) / SNOW_COUNT_FADE, 0.0, 1.0)
+            : clamp((drawnCount - float(flake)) / SNOW_COUNT_FADE, 0.0, 1.0);
+    if (!(splatSeconds > 0.0) || !(splat.w >= 0.0) || !(countWeight > 0.0)) {
+        return false;
+    }
+    float faceNumber = floor(splat.w / SNOW_SPLAT_FACE_STRIDE);
+    float age = splat.w - faceNumber * SNOW_SPLAT_FACE_STRIDE;
+    int face = int(faceNumber);
+    vec3 normal = snowFaceNormal(face);
+    vec3 offset = splat.xyz - cameraFromSplatOrigin;
+    if (any(greaterThan(abs(offset), vec3(0.5 * boxSide)))) {
+        return false;
+    }
+    vec3 center = offset + normal * SNOW_SPLAT_LIFT;
+    vec4 clipCenter = viewProjection * vec4(center, 1.0);
+    if (!(clipCenter.w > SNOW_NEAREST_W) || dot(normal, center) > 0.0) {
+        return false;
+    }
+    float trueRadius = isBlowingGrain
+            ? 0.5 * max(blowingGrainSize * snowFlakeSizeShare(flake), SNOW_BLOWING_GRAIN_MINIMUM_DIAMETER)
+                    * SNOW_SPLAT_SPREAD
+            : 0.5 * splatFlakeSize * snowFlakeSizeShare(flake) * SNOW_SPLAT_SPREAD;
+    float drawnRadius = max(trueRadius, SNOW_LEAST_RADIUS_PIXELS * clipCenter.w / pixelsPerBlock);
+    float trueRadiusPixels = trueRadius * pixelsPerBlock / clipCenter.w;
+    int shapeIndex = snowSplatShapeIndex(flake);
+    float tileScale = shapeTileScales[shapeIndex];
+    float shapeWeight = (tileScale > 0.0 && trueRadiusPixels > SNOW_SHAPE_START_PIXELS)
+            ? smoothstep(SNOW_SHAPE_START_PIXELS, SNOW_SHAPE_FULL_PIXELS, trueRadiusPixels) : 0.0;
+    float cullReach = shapeWeight > 0.0 ? max(SNOW_SPRITE_REACH, SNOW_SHAPE_REACH * tileScale) : SNOW_SPRITE_REACH;
+    if (isOutsideFrustum(clipCenter.x, clipCenter.y, clipCenter.w,
+            SNOW_CORNER_DIAGONAL * cullReach * drawnRadius, 0.0)) {
+        return false;
+    }
+    vec3 tangent = abs(normal.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    vec3 bitangent = cross(normal, tangent);
+    bool behindTranslucent = hasTranslucentDepth != 0;
+    vec4 cullStepX = vec4(0.0);
+    vec4 cullStepY = vec4(0.0);
+    bool computedSteps = false;
+    if (hasDepthTiles != 0) {
+        float cullWorldExtent = cullReach * drawnRadius;
+        cullStepX = viewProjection * vec4(tangent * cullWorldExtent, 0.0);
+        cullStepY = viewProjection * vec4(bitangent * cullWorldExtent, 0.0);
+        computedSteps = true;
+        vec4 c0 = clipCenter - cullStepX - cullStepY;
+        vec4 c1 = clipCenter + cullStepX - cullStepY;
+        vec4 c2 = clipCenter - cullStepX + cullStepY;
+        vec4 c3 = clipCenter + cullStepX + cullStepY;
+        if (c0.w > SNOW_NEAREST_W && c1.w > SNOW_NEAREST_W && c2.w > SNOW_NEAREST_W && c3.w > SNOW_NEAREST_W) {
+            float d0 = 0.5 * (c0.z / c0.w) + 0.5;
+            float d1 = 0.5 * (c1.z / c1.w) + 0.5;
+            float d2 = 0.5 * (c2.z / c2.w) + 0.5;
+            float d3 = 0.5 * (c3.z / c3.w) + 0.5;
+            float minDepth = min(min(d0, d1), min(d2, d3));
+            float maxDepth = max(max(d0, d1), max(d2, d3));
+            if (maxDepth < 0.0 || minDepth > 1.0) {
+                return false;
+            }
+            vec2 p0 = (c0.xy / c0.w * 0.5 + 0.5) * screenSize;
+            vec2 p1 = (c1.xy / c1.w * 0.5 + 0.5) * screenSize;
+            vec2 p2 = (c2.xy / c2.w * 0.5 + 0.5) * screenSize;
+            vec2 p3 = (c3.xy / c3.w * 0.5 + 0.5) * screenSize;
+            vec2 minPixel = min(min(p0, p1), min(p2, p3)) - vec2(0.5);
+            vec2 maxPixel = max(max(p0, p1), max(p2, p3)) + vec2(0.5);
+            if (maxPixel.x < 0.0 || minPixel.x > screenSize.x
+                    || maxPixel.y < 0.0 || minPixel.y > screenSize.y) {
+                return false;
+            }
+            ivec2 maxScreenPixel = max(ivec2(screenSize) - ivec2(1), ivec2(0));
+            ivec2 minPx = clamp(ivec2(floor(minPixel)), ivec2(0), maxScreenPixel);
+            ivec2 maxPx = clamp(ivec2(floor(maxPixel)), ivec2(0), maxScreenPixel);
+            ivec2 maxTile = max(depthTileSize - ivec2(1), ivec2(0));
+            ivec2 tMin = min(minPx >> SNOW_DEPTH_TILE_SHIFT, maxTile);
+            ivec2 tMax = min(maxPx >> SNOW_DEPTH_TILE_SHIFT, maxTile);
+            int tilesX = tMax.x - tMin.x + 1;
+            int tilesY = tMax.y - tMin.y + 1;
+            if (tilesX * tilesY <= SNOW_DEPTH_TILE_MAX_COUNT) {
+                bool occluded = true;
+                bool anyTranslucent = false;
+                bool needTranslucent = hasTranslucentDepth != 0;
+                for (int ty = tMin.y; ty <= tMax.y; ty++) {
+                    for (int tx = tMin.x; tx <= tMax.x; tx++) {
+                        vec2 tile = texelFetch(depthTiles, ivec2(tx, ty), 0).rg;
+                        if (!(minDepth > tile.r + SNOW_DEPTH_CULL_MARGIN)) {
+                            occluded = false;
+                        }
+                        if (needTranslucent && tile.g < 1.0 && maxDepth > tile.g - SNOW_DEPTH_CULL_MARGIN) {
+                            anyTranslucent = true;
+                        }
+                        if (!occluded && (!needTranslucent || anyTranslucent)) {
+                            break;
+                        }
+                    }
+                    if (!occluded && (!needTranslucent || anyTranslucent)) {
+                        break;
+                    }
+                }
+                if (occluded) {
+                    return false;
+                }
+                behindTranslucent = anyTranslucent;
+            }
+        }
+    }
+    vec3 fromFogEye = center - fogEye;
+    float distance = length(fromFogEye);
+    float lifeWeight = 1.0 - smoothstep(0.5 * splatSeconds, splatSeconds, age);
+    float nearWeight = smoothstep(SNOW_NEAR_FADE_START, SNOW_NEAR_FADE_END, distance);
+    float baseWeight = countWeight * snowBoxWeight(center) * lifeWeight * nearWeight;
+    float energy = (trueRadius / drawnRadius) * (trueRadius / drawnRadius);
+    if (!(baseWeight * energy > SNOW_LEAST_ALPHA)) {
+        return false;
+    }
+    float weight = baseWeight * snowShelterWeight(flake, fromFogEye + normal * SNOW_SPLAT_SHARE_REACH);
+    if (!(weight * energy > SNOW_LEAST_ALPHA)) {
+        return false;
+    }
+    weight *= snowLeeWeight(flake, center, cameraBlock, cameraFraction);
+    float effectiveWeight = weight * energy;
+    if (!(effectiveWeight > SNOW_LEAST_ALPHA)) {
+        return false;
+    }
+    vec2 middlePixel = (clipCenter.xy / clipCenter.w * 0.5 + 0.5) * screenSize;
+    vec3 litColor = snowLampLitColor(offset + normal * SNOW_SPLAT_SHARE_REACH);
+    vec3 color = snowLitColor(litColor, SNOW_SPLAT_ALBEDO * snowFaceShade(face), distance, fromFogEye.y, middlePixel);
+
+    bool splatIsShaped = shapeWeight >= NEAR_MIN_SHAPE_WEIGHT;
+    float dotReach = max(SNOW_PROFILE_INNER,
+            SNOW_SPRITE_REACH - 0.98 * sqrt((SNOW_LEAST_ALPHA / effectiveWeight) / 3.0));
+    float drawReach = splatIsShaped ? max(dotReach, SNOW_SHAPE_REACH * tileScale) : dotReach;
+    vec4 clipStepX;
+    vec4 clipStepY;
+    if (computedSteps) {
+        float reachScale = drawReach / cullReach;
+        clipStepX = cullStepX * reachScale;
+        clipStepY = cullStepY * reachScale;
+    } else {
+        float drawWorldExtent = drawReach * drawnRadius;
+        clipStepX = viewProjection * vec4(tangent * drawWorldExtent, 0.0);
+        clipStepY = viewProjection * vec4(bitangent * drawWorldExtent, 0.0);
+    }
+
+    uint packedColorRG = packHalf2x16(color.rg);
+    uint packedColorBWeight = packHalf2x16(vec2(color.b, effectiveWeight));
+    uint halfReach = packHalf2x16(vec2(drawReach, 0.0)) & 0xFFFFu;
+    uint quantizedWeight = splatIsShaped
+            ? uint(clamp(round(shapeWeight * float(NEAR_SHAPE_WEIGHT_MAX)), 1.0, float(NEAR_SHAPE_WEIGHT_MAX)))
+            : 0u;
+    uint packedReachMeta = halfReach
+            | (quantizedWeight << uint(NEAR_SHAPE_WEIGHT_SHIFT))
+            | ((uint(shapeIndex) & uint(NEAR_SHAPE_INDEX_MASK)) << uint(NEAR_SHAPE_INDEX_SHIFT));
+    uint packedMipTurn = 0u;
+    if (splatIsShaped) {
+        float turnUnit = snowFlakeUnit(flake, SNOW_SALT_TURN);
+        uint quantizedTurn = uint(floor(turnUnit * float(NEAR_TURN_STEPS))) & uint(NEAR_TURN_MASK);
+        float safeTileScale = max(tileScale, 1.0e-3);
+        float texelsPerPixel = SNOW_SHAPE_SIZE
+                / max(2.0 * safeTileScale * max(trueRadiusPixels, SNOW_LEAST_RADIUS_PIXELS), 1.0e-3);
+        float mipLevel = log2(max(texelsPerPixel, 1.0));
+        uint halfMip = packHalf2x16(vec2(mipLevel, 0.0)) & 0xFFFFu;
+        packedMipTurn = halfMip | (quantizedTurn << uint(NEAR_TURN_SHIFT));
+    }
+
+    outSplat.clipCenter = clipCenter;
+    outSplat.clipStepX = clipStepX;
+    outSplat.clipStepY = clipStepY;
+    outSplat.meta = uvec4(packedColorRG, packedColorBWeight, packedReachMeta, packedMipTurn);
+    outBehind = behindTranslucent;
+    return true;
+}
+
+void main() {
+    uint groupFirst = gl_WorkGroupID.x * uint(NEAR_COMPUTE_GROUP_SIZE);
+    uint groupLast = groupFirst + uint(NEAR_COMPUTE_GROUP_SIZE) - 1u;
+    if (int(groupFirst) >= fallingInstances && int(groupLast) < blowingGrainStart) {
+        return;
+    }
+
+    uint lid = gl_LocalInvocationID.x;
+    if (lid == 0u) {
+        wgDotCount = 0u;
+        wgShapeCount = 0u;
+        wgSplatCount = 0u;
+        wgDotBase = 0u;
+        wgShapeBase = 0u;
+        wgSplatBase = 0u;
+        wgBehindDotCount = 0u;
+        wgBehindShapeCount = 0u;
+        wgBehindSplatCount = 0u;
+        wgBehindDotBase = 0u;
+        wgBehindShapeBase = 0u;
+        wgBehindSplatBase = 0u;
+    }
+    memoryBarrierShared();
+    barrier();
+
+    uint flake = gl_GlobalInvocationID.x;
+    bool activeFlake = flake < snowActiveCapacity()
+            && (int(flake) < fallingInstances || int(flake) >= blowingGrainStart);
+
+    uvec4 flakeWord0 = uvec4(0u);
+    uvec4 flakeWord1 = uvec4(0u);
+    uvec4 flakeWord2 = uvec4(0u);
+    bool flakeSurvived = false;
+    bool flakeShaped = false;
+    bool flakeBehind = false;
+    uint localFlakeSlot = 0u;
+
+    NearSplat splatRecord;
+    splatRecord.clipCenter = vec4(0.0);
+    splatRecord.clipStepX = vec4(0.0);
+    splatRecord.clipStepY = vec4(0.0);
+    splatRecord.meta = uvec4(0u);
+    bool splatSurvived = false;
+    bool splatBehind = false;
+    uint localSplatSlot = 0u;
+
+    if (activeFlake) {
+        vec4 state = nearStateSoa[uint(NEAR_STATE_OFFSET) + flake];
+        vec4 velCat = nearStateSoa[uint(NEAR_VELOCITY_OFFSET) + flake];
+        flakeSurvived = evaluateNearFlake(flake, state, velCat, flakeWord0, flakeWord1, flakeWord2, flakeShaped,
+                flakeBehind);
+        if (flakeSurvived) {
+            if (flakeShaped) {
+                localFlakeSlot = atomicAdd(wgShapeCount, 1u);
+            } else {
+                localFlakeSlot = atomicAdd(wgDotCount, 1u);
+            }
+        }
+        if (splatSeconds > 0.0) {
+            vec4 splat = nearStateSoa[uint(NEAR_SPLAT_OFFSET) + flake];
+            if (splat.w >= 0.0) {
+                splatSurvived = evaluateNearSplat(flake, splat, splatRecord, splatBehind);
+                if (splatSurvived) {
+                    localSplatSlot = atomicAdd(wgSplatCount, 1u);
+                }
+            }
+        }
+    }
+    memoryBarrierShared();
+    barrier();
+
+    if (lid == 0u) {
+        if (wgDotCount > 0u) {
+            uint base = atomicAdd(dotCount, wgDotCount);
+            wgDotBase = base;
+            atomicMax(dotVertexCount, uint(NEAR_QUAD_VERTICES) * min(base + wgDotCount, uint(NEAR_DOT_CAPACITY)));
+        }
+        if (wgShapeCount > 0u) {
+            uint base = atomicAdd(shapeCount, wgShapeCount);
+            wgShapeBase = base;
+            atomicMax(shapeVertexCount,
+                    uint(NEAR_QUAD_VERTICES) * min(base + wgShapeCount, uint(NEAR_SHAPE_CAPACITY)));
+        }
+        if (wgSplatCount > 0u) {
+            uint base = atomicAdd(splatCount, wgSplatCount);
+            wgSplatBase = base;
+            atomicMax(splatVertexCount,
+                    uint(NEAR_QUAD_VERTICES) * min(base + wgSplatCount, uint(NEAR_SPLAT_CAPACITY)));
+        }
+    }
+    memoryBarrierShared();
+    barrier();
+
+    uint globalFlakeSlot = 0u;
+    bool wroteFlake = false;
+    if (flakeSurvived) {
+        if (flakeShaped) {
+            globalFlakeSlot = wgShapeBase + localFlakeSlot;
+            if (globalFlakeSlot < uint(NEAR_SHAPE_CAPACITY)) {
+                NearShape shapeRecord;
+                shapeRecord.word0 = flakeWord0;
+                shapeRecord.word1 = flakeWord1;
+                shapeRecord.word2 = flakeWord2;
+                nearShapes[globalFlakeSlot] = shapeRecord;
+                wroteFlake = true;
+            }
+        } else {
+            globalFlakeSlot = wgDotBase + localFlakeSlot;
+            if (globalFlakeSlot < uint(NEAR_DOT_CAPACITY)) {
+                NearDot dotRecord;
+                dotRecord.word0 = flakeWord0;
+                dotRecord.word1 = flakeWord1;
+                nearDots[globalFlakeSlot] = dotRecord;
+                wroteFlake = true;
+            }
+        }
+    }
+
+    uint globalSplatSlot = 0u;
+    bool wroteSplat = false;
+    if (splatSurvived) {
+        globalSplatSlot = wgSplatBase + localSplatSlot;
+        if (globalSplatSlot < uint(NEAR_SPLAT_CAPACITY)) {
+            nearSplats[globalSplatSlot] = splatRecord;
+            wroteSplat = true;
+        }
+    }
+
+    if (hasTranslucentDepth != 0) {
+        bool emitBehindFlake = wroteFlake && flakeBehind;
+        bool emitBehindSplat = wroteSplat && splatBehind;
+        uint localBehindFlakeSlot = 0u;
+        uint localBehindSplatSlot = 0u;
+        if (emitBehindFlake) {
+            if (flakeShaped) {
+                localBehindFlakeSlot = atomicAdd(wgBehindShapeCount, 1u);
+            } else {
+                localBehindFlakeSlot = atomicAdd(wgBehindDotCount, 1u);
+            }
+        }
+        if (emitBehindSplat) {
+            localBehindSplatSlot = atomicAdd(wgBehindSplatCount, 1u);
+        }
+        memoryBarrierShared();
+        barrier();
+
+        if (lid == 0u) {
+            if (wgBehindDotCount > 0u) {
+                uint base = atomicAdd(behindDotCount, wgBehindDotCount);
+                wgBehindDotBase = base;
+                atomicMax(behindDotVertexCount,
+                        uint(NEAR_QUAD_VERTICES) * min(base + wgBehindDotCount, uint(NEAR_DOT_CAPACITY)));
+            }
+            if (wgBehindShapeCount > 0u) {
+                uint base = atomicAdd(behindShapeCount, wgBehindShapeCount);
+                wgBehindShapeBase = base;
+                atomicMax(behindShapeVertexCount,
+                        uint(NEAR_QUAD_VERTICES) * min(base + wgBehindShapeCount, uint(NEAR_SHAPE_CAPACITY)));
+            }
+            if (wgBehindSplatCount > 0u) {
+                uint base = atomicAdd(behindSplatCount, wgBehindSplatCount);
+                wgBehindSplatBase = base;
+                atomicMax(behindSplatVertexCount,
+                        uint(NEAR_QUAD_VERTICES) * min(base + wgBehindSplatCount, uint(NEAR_SPLAT_CAPACITY)));
+            }
+        }
+        memoryBarrierShared();
+        barrier();
+
+        if (emitBehindFlake) {
+            if (flakeShaped) {
+                uint behindSlot = wgBehindShapeBase + localBehindFlakeSlot;
+                if (behindSlot < uint(NEAR_SHAPE_CAPACITY)) {
+                    nearBehindIndices[uint(NEAR_BEHIND_SHAPE_OFFSET) + behindSlot] = globalFlakeSlot;
+                }
+            } else {
+                uint behindSlot = wgBehindDotBase + localBehindFlakeSlot;
+                if (behindSlot < uint(NEAR_DOT_CAPACITY)) {
+                    nearBehindIndices[uint(NEAR_BEHIND_DOT_OFFSET) + behindSlot] = globalFlakeSlot;
+                }
+            }
+        }
+        if (emitBehindSplat) {
+            uint behindSlot = wgBehindSplatBase + localBehindSplatSlot;
+            if (behindSlot < uint(NEAR_SPLAT_CAPACITY)) {
+                nearBehindIndices[uint(NEAR_BEHIND_SPLAT_OFFSET) + behindSlot] = globalSplatSlot;
+            }
+        }
+    }
+}

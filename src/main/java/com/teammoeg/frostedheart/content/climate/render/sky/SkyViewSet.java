@@ -126,16 +126,34 @@ public final class SkyViewSet {
     public void horizonDisplayColor(double sunWeight, double depthWeight, double azimuth, double horizontalFraction,
             double exposure, double[] lightScale, double[] floor, float rainLevel, float thunderLevel,
             float[] result) {
+        horizonDisplayColor(sunWeight, depthWeight, azimuth, horizontalFraction, exposure, lightScale, floor,
+                rainLevel, thunderLevel, 0.0, false, result);
+    }
+
+    /**
+     * Writes the displayed sky color at the horizon into the result. When cloudsActive is true, replaces the discrete
+     * rain and thunder graying with smooth overcast flattening and desaturation driven by horizonOvercast.
+     */
+    public void horizonDisplayColor(double sunWeight, double depthWeight, double azimuth, double horizontalFraction,
+            double exposure, double[] lightScale, double[] floor, float rainLevel, float thunderLevel,
+            double horizonOvercast, boolean cloudsActive, float[] result) {
+        double clampedOvercast = cloudsActive ? Math.max(0.0, Math.min(1.0, horizonOvercast)) : 0.0;
+        double effectiveHorizontalFraction = horizontalFraction * (1.0 - 0.75 * clampedOvercast);
         for (int channel = 0; channel < CHANNELS; channel++) {
-            double radiance = blend(views[slot(0, 0)].horizonRadiance(channel, azimuth, horizontalFraction),
-                    views[slot(0, 1)].horizonRadiance(channel, azimuth, horizontalFraction),
-                    views[slot(1, 0)].horizonRadiance(channel, azimuth, horizontalFraction),
-                    views[slot(1, 1)].horizonRadiance(channel, azimuth, horizontalFraction), sunWeight, depthWeight);
+            double radiance = blend(views[slot(0, 0)].horizonRadiance(channel, azimuth, effectiveHorizontalFraction),
+                    views[slot(0, 1)].horizonRadiance(channel, azimuth, effectiveHorizontalFraction),
+                    views[slot(1, 0)].horizonRadiance(channel, azimuth, effectiveHorizontalFraction),
+                    views[slot(1, 1)].horizonRadiance(channel, azimuth, effectiveHorizontalFraction), sunWeight,
+                    depthWeight);
             double toneMapped = SkyDisplay.toneMap(exposure, radiance * lightScale[channel]);
             result[channel] = (float) SkyDisplay.encodeSrgb(SkyDisplay.withFloor(toneMapped, floor[channel]));
         }
-        greyByWeather(result, 0.6F, rainLevel);
-        greyByWeather(result, 0.2F, thunderLevel);
+        if (cloudsActive) {
+            greyByWeather(result, 0.72F, (float) clampedOvercast);
+        } else {
+            greyByWeather(result, 0.6F, rainLevel);
+            greyByWeather(result, 0.2F, thunderLevel);
+        }
     }
 
     /**
@@ -186,6 +204,16 @@ public final class SkyViewSet {
      */
     public void daylightColor(double sunWeight, double depthWeight, double exposure, double[] lightScale,
             float rainLevel, float skyDarken, float[] result) {
+        daylightColor(sunWeight, depthWeight, exposure, lightScale, rainLevel, skyDarken, 1.0, 0.0, false, result);
+    }
+
+    /**
+     * Writes the sky light on the terrain into the result. When cloudsActive is true, modulates clear-sky daylight
+     * continuously by daylightAttenuation and overcastFactor instead of snapping onto vanillaSkyLight on rain onset.
+     */
+    public void daylightColor(double sunWeight, double depthWeight, double exposure, double[] lightScale,
+            float rainLevel, float skyDarken, double daylightAttenuation, double overcastFactor,
+            boolean cloudsActive, float[] result) {
         double brightest = SkyDisplay.encodeSrgb(1.0 - Math.exp(-exposure * SkyAtmosphere.GROUND_ALBEDO / Math.PI));
         for (int channel = 0; channel < CHANNELS; channel++) {
             double radiance = blend(views[slot(0, 0)].groundRadiance()[channel],
@@ -194,10 +222,24 @@ public final class SkyViewSet {
             result[channel] = (float) SkyDisplay.displayValue(exposure, radiance * lightScale[channel]);
             brightest = Math.max(brightest, result[channel]);
         }
+        if (!cloudsActive) {
+            for (int channel = 0; channel < CHANNELS; channel++) {
+                float clear = Math.max((float) (result[channel] / brightest),
+                        SkyView.vanillaSkyLight(channel, NIGHT_SKY_DARKEN));
+                result[channel] = clear + (SkyView.vanillaSkyLight(channel, skyDarken) - clear) * rainLevel;
+            }
+            return;
+        }
+        float attenuation = (float) Math.max(0.1, Math.min(1.0, daylightAttenuation));
+        float overcast = (float) Math.max(0.0, Math.min(1.0, overcastFactor));
         for (int channel = 0; channel < CHANNELS; channel++) {
-            float clear = Math.max((float) (result[channel] / brightest),
-                    SkyView.vanillaSkyLight(channel, NIGHT_SKY_DARKEN));
-            result[channel] = clear + (SkyView.vanillaSkyLight(channel, skyDarken) - clear) * rainLevel;
+            result[channel] = (float) (result[channel] / brightest) * attenuation;
+        }
+        float neutral = 0.3F * result[0] + 0.59F * result[1] + 0.11F * result[2];
+        float desaturate = 0.35F * overcast;
+        for (int channel = 0; channel < CHANNELS; channel++) {
+            float modulated = result[channel] + (neutral - result[channel]) * desaturate;
+            result[channel] = Math.max(modulated, SkyView.vanillaSkyLight(channel, NIGHT_SKY_DARKEN));
         }
     }
 

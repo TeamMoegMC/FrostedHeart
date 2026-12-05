@@ -34,14 +34,18 @@ import com.teammoeg.frostedheart.FrostedHud;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
 import com.teammoeg.frostedheart.bootstrap.common.FHMobEffects;
 import com.teammoeg.frostedheart.compat.create.GoggleInfoOutlineHandler;
+import com.teammoeg.frostedheart.content.climate.ClientClimateData;
 import com.teammoeg.frostedheart.content.climate.network.C2SOpenClothesScreenMessage;
 import com.teammoeg.frostedheart.content.climate.player.PlayerTemperatureData;
 import com.teammoeg.frostedheart.content.climate.render.InfraredViewRenderer;
+import com.teammoeg.frostedheart.content.climate.render.fog.SnowfallRenderer;
+import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
 import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherFrame;
 import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherState;
 import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
 import com.teammoeg.frostedheart.content.climate.render.weather.SpatialWeatherRenderer;
 import com.teammoeg.frostedheart.content.climate.render.weather.WeatherSoundLoop;
+import com.teammoeg.frostedheart.content.climate.sound.ClientWeatherSound;
 import com.teammoeg.frostedheart.content.health.network.C2SOpenNutritionScreenMessage;
 import com.teammoeg.frostedheart.content.health.screen.HealthStatScreen;
 import com.teammoeg.frostedheart.content.scenario.client.ClientScene;
@@ -219,6 +223,7 @@ public class FHClientEvents {
 
     @SubscribeEvent
     public static void fireLogin(ClientPlayerNetworkEvent.LoggingIn event) {
+        ClientClimateData.clear();
         ClientWeatherState.INSTANCE.reset();
         ClientWeatherFrame.INSTANCE.invalidate();
         SpatialWeatherRenderer.INSTANCE.reset();
@@ -392,7 +397,8 @@ public class FHClientEvents {
 	                    ? FHConfig.CLIENT.weatherRenderingMode.get()
 	                    : WeatherRenderingMode.COMPATIBILITY;
 	            boolean spatialAvailable = weatherMode.isSpatial()
-	                    && !SpatialWeatherRenderer.INSTANCE.isQuarantined(mc.level.dimension());
+	                    && !SpatialWeatherRenderer.INSTANCE.isQuarantined(mc.level.dimension())
+	                    && !WeatherFogRenderer.isActive(mc.level);
 	            if (spatialAvailable && mc.player != null) {
 	                WEATHER_EXPOSURE_POS.set(mc.player.getX(), mc.player.getEyeY(), mc.player.getZ());
 	                ClientWeatherState.INSTANCE.tick(
@@ -404,7 +410,8 @@ public class FHClientEvents {
 	                ClientWeatherState.INSTANCE.tickClock(mc.level.dimension(), mc.level.getDayTime());
 	                ClientWeatherState.INSTANCE.disableSpatialTick();
 	            }
-	            WeatherSoundLoop.INSTANCE.tick(mc, spatialAvailable && FHConfig.CLIENT.windSounds.get());
+	            WeatherSoundLoop.INSTANCE.tick(mc, spatialAvailable && !SnowfallRenderer.ownsPrecipitation(mc.level)
+	                    && FHConfig.CLIENT.windSounds.get() && !ClientWeatherSound.ownsWindSound(mc.level));
                 if (ClientScene.INSTANCE != null)
                     ClientScene.INSTANCE.tick(mc);
 	            PlayerTemperatureData.getCapability(pe).ifPresent(t -> {
@@ -443,6 +450,7 @@ public class FHClientEvents {
         ClientUtils.DoApplyGammaValue = false;
         MouseCaptureUtil.stopMouseCapture();
         if (event.getLevel().isClientSide()) {
+            ClientClimateData.clear();
             InfraredViewRenderer.reset();
             ClientWeatherState.INSTANCE.reset();
             ClientWeatherFrame.INSTANCE.invalidate();

@@ -16,6 +16,7 @@ uniform sampler2D highHaloMap;
 uniform sampler2D haloProfile;
 // Columns hold the sun's radiance at the low and the high depth, then the diffraction weights at the low and the high depth:
 uniform sampler2D rowTables;
+uniform samplerCube cloudCube;
 uniform mat4 inverseViewProjection;
 uniform vec3 sunDirection;
 uniform float sunSide;
@@ -33,6 +34,9 @@ uniform float haloElevationSpan;
 uniform vec3 fogColor;
 uniform float rainLevel;
 uniform float thunderLevel;
+uniform float weatherFogHandlesSky;
+uniform vec4 cloudAerialParams;
+uniform vec4 cloudReprojParams;
 // Linear per channel, as NightSkyDimming.floorColor gives it:
 uniform vec3 nightFloor;
 
@@ -85,6 +89,39 @@ vec3 texelCenter(vec3 direction, out vec2 texelPosition) {
     return normalize(vec3(center, direction.z > 0.0 ? 1.0 : -1.0));
 }
 
+// FTZ-safe transmittance curve for the HDR sun square over the normal FP16 band above the subnormal threshold:
+float sunCloudTransmittance(float cloudTransmittance) {
+    return cloudTransmittance * smoothstep(6.5e-5, 2.5e-4, cloudTransmittance);
+}
+
+// Reprojects the cloud lookup direction between cubemap cycle swaps using horizontal camera and wind drift:
+vec3 reprojectCloudDirection(vec3 dir) {
+    if (cloudReprojParams.w <= 0.0 || (cloudReprojParams.x == 0.0 && cloudReprojParams.y == 0.0)) {
+        return dir;
+    }
+    float approxDist = min(cloudReprojParams.z / max(dir.y, 0.08), cloudReprojParams.w);
+    return normalize(dir * approxDist + vec3(cloudReprojParams.x, 0.0, cloudReprojParams.y));
+}
+
+// Directional aerial perspective transmittance for clouds at the curved shell's midpoint distance:
+float cloudAerialTransmittance(float dirY) {
+    if (cloudAerialParams.w <= 0.0 || dirY <= 0.0) {
+        return 1.0;
+    }
+    float observerRadius = cloudAerialParams.x;
+    float deltaMid = cloudAerialParams.y;
+    float deltaEnter = cloudAerialParams.z;
+    float maxHorizonDistance = cloudAerialParams.w;
+    float projection = observerRadius * dirY;
+    float discriminantMid = deltaMid * (2.0 * observerRadius + deltaMid);
+    float midDistance = discriminantMid / (sqrt(projection * projection + discriminantMid) + projection);
+    float excessDistance = max(0.0, midDistance - deltaEnter);
+    float aerialExtinction = 1.15 / maxHorizonDistance;
+    float exponentialFade = exp(-aerialExtinction * excessDistance);
+    float horizonClamp = 1.0 - smoothstep(maxHorizonDistance * 0.62, maxHorizonDistance * 0.96, midDistance);
+    return exponentialFade * horizonClamp;
+}
+
 // Returns how much of the pixel the sun's square covers, with edges along the sun's path as vanilla draws it:
 float sunCoverage(vec3 direction, float pixelAngle) {
     float forward = dot(direction, sunDirection);
@@ -127,7 +164,7 @@ void main() {
     vec3 highDepthSun = texture(rowTables, vec2(0.375, tableCoordinate.y)).rgb;
     vec3 lowDepthDiffraction = texture(rowTables, vec2(0.625, tableCoordinate.y)).rgb;
     vec3 highDepthDiffraction = texture(rowTables, vec2(0.875, tableCoordinate.y)).rgb;
-    vec3 radiance = mix(lowDepthSky, highDepthSky, depthBlend);
+    vec3 skyRadiance = mix(lowDepthSky, highDepthSky, depthBlend);
     vec3 ice = mix(lowDepthIce, highDepthIce, depthBlend);
     // Each depth's diffraction weight scales its own ice view, so the blend matches the blend of whole radiances:
     vec3 diffractedIce = mix(lowDepthDiffraction * lowDepthIce, highDepthDiffraction * highDepthIce, depthBlend);
@@ -137,32 +174,45 @@ void main() {
     vec3 crystalPhase = texture(haloProfile, vec2(sunAngle / PI, 0.25)).rgb;
     vec2 haloCoordinate = vec2(abs(azimuth) / PI, (elevation - haloLowestElevation) / haloElevationSpan);
     crystalPhase += mix(texture(lowHaloMap, haloCoordinate).rgb, texture(highHaloMap, haloCoordinate).rgb, haloBlend);
-    radiance += crystalPhase * ice + texture(haloProfile, vec2(sunAngle / PI, 0.75)).rgb * diffractedIce;
+    vec3 iceRadiance = crystalPhase * ice + texture(haloProfile, vec2(sunAngle / PI, 0.75)).rgb * diffractedIce;
     // The sun's tables also draw the moon's sky, dimmed and tinted by the light's scale:
-    radiance *= lightScale;
+    skyRadiance *= lightScale;
+    iceRadiance *= lightScale;
     vec3 sunRadiance = sunScale * sunCoverage(pixelDirection, pixelAngle) * mix(lowDepthSun, highDepthSun, depthBlend)
             * lightScale;
 
+    float horizonFade = smoothstep(0.0, HORIZON_FADE, direction.y);
+    vec3 cloudDirection = reprojectCloudDirection(pixelDirection);
+    vec4 cloud = texture(cloudCube, cloudDirection);
+    float cloudTransmittance = clamp(cloud.a, 0.0, 1.0);
+    float aerialWeight = cloudAerialTransmittance(pixelDirection.y) * horizonFade;
+    float skyCloudTransmittance = mix(1.0, cloudTransmittance, aerialWeight);
+    vec3 cloudRadiance = max(cloud.rgb, vec3(0.0)) * lightScale * aerialWeight;
+    // Stratospheric ice halos sit at 11 km behind the cloud deck, so they attenuate by pure cloud transmittance:
+    vec3 radiance = skyRadiance * skyCloudTransmittance + iceRadiance * cloudTransmittance + cloudRadiance;
+    sunRadiance *= sunCloudTransmittance(cloudTransmittance);
+
     vec3 color = encodeSrgb(withFloor(1.0 - exp(-exposure * max(radiance, vec3(0.0)))));
+    float legacyRain = weatherFogHandlesSky > 0.5 ? 0.0 : rainLevel;
+    float legacyThunder = weatherFogHandlesSky > 0.5 ? 0.0 : thunderLevel;
     vec3 sunAdded = vec3(0.0);
     if (any(greaterThan(sunRadiance, vec3(0.0)))) {
         // In clear weather the sun adds what it adds to the sky's radiance, and as the rain level rises its own display, as vanilla adds its sun:
         vec3 litColor = encodeSrgb(withFloor(1.0 - exp(-exposure * max(radiance + sunRadiance, vec3(0.0)))));
         vec3 sunColor = encodeSrgb(1.0 - exp(-exposure * sunRadiance));
-        sunAdded = mix(litColor - color, sunColor, rainLevel);
+        sunAdded = mix(litColor - color, sunColor, legacyRain);
     }
 
     // Same weather graying as ClientLevel.getSkyColor and SkyViewSet.horizonDisplayColor:
     float rainGray = dot(color, vec3(0.3, 0.59, 0.11)) * 0.6;
-    color = mix(vec3(rainGray), color, 1.0 - rainLevel * 0.75);
+    color = mix(vec3(rainGray), color, 1.0 - legacyRain * 0.75);
     float thunderGray = dot(color, vec3(0.3, 0.59, 0.11)) * 0.2;
-    color = mix(vec3(thunderGray), color, 1.0 - thunderLevel * 0.75);
+    color = mix(vec3(thunderGray), color, 1.0 - legacyThunder * 0.75);
 
-    color = mix(color, fogColor, rainLevel);
-    float horizonFade = smoothstep(0.0, HORIZON_FADE, direction.y);
+    color = mix(color, fogColor, legacyRain);
     color = mix(fogColor, color, horizonFade);
     // The sun goes over the weather faded by the rain level, as vanilla's sun does, so it shows through snow:
-    color += sunAdded * ((1.0 - rainLevel) * horizonFade);
+    color += sunAdded * ((1.0 - legacyRain) * horizonFade);
     color += (interleavedGradientNoise(noisePosition) - 0.5) / 255.0;
     fragColor = vec4(color, 1.0);
 }
