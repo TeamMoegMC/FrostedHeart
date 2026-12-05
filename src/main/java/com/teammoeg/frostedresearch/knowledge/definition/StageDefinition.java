@@ -8,7 +8,8 @@ import java.util.*;
 
 /** Ordered stage with variants that can adjust its work, recipe grants, or whether it is visited. */
 public record StageDefinition(String id, String title, String objective, String method, String conclusion,
-        List<Task> tasks, List<Variant> variants, List<ResourceLocation> completionRecipes) {
+        List<Task> tasks, List<Variant> variants, List<ResourceLocation> completionRecipes,
+        Optional<ExperimentReview> experimentReview) {
     public static final Codec<StageDefinition> CODEC = RecordCodecBuilder.create(i -> i.group(
         Codec.STRING.fieldOf("id").forGetter(StageDefinition::id),
         ProjectRequirement.field(Codec.STRING,"title","").forGetter(StageDefinition::title),
@@ -17,9 +18,34 @@ public record StageDefinition(String id, String title, String objective, String 
         ProjectRequirement.field(Codec.STRING,"conclusion","").forGetter(StageDefinition::conclusion),
         ProjectRequirement.field(Task.CODEC.listOf(),"tasks",List.of()).forGetter(StageDefinition::tasks),
         ProjectRequirement.field(Variant.CODEC.listOf(),"variants",List.of()).forGetter(StageDefinition::variants),
-        ProjectRequirement.field(ResourceLocation.CODEC.listOf(),"completion_recipes",List.of()).forGetter(StageDefinition::completionRecipes)
+        ProjectRequirement.field(ResourceLocation.CODEC.listOf(),"completion_recipes",List.of()).forGetter(StageDefinition::completionRecipes),
+        KnowledgeKey.strictOptionalField(ExperimentReview.CODEC,"experiment_review").forGetter(StageDefinition::experimentReview)
     ).apply(i,StageDefinition::new));
     public StageDefinition { tasks=List.copyOf(tasks);variants=List.copyOf(variants);completionRecipes=List.copyOf(completionRecipes); }
+
+    public StageDefinition(String id, String title, String objective, String method, String conclusion,
+            List<Task> tasks, List<Variant> variants, List<ResourceLocation> completionRecipes) {
+        this(id, title, objective, method, conclusion, tasks, variants, completionRecipes, Optional.empty());
+    }
+
+    /**
+     * Review immediately following an experiment. A team with a matching active result goes directly to the success
+     * stage at settlement. Other teams receive the idea and stay here until they can continue with the new result.
+     */
+    public record ExperimentReview(List<ResourceLocation> resultsAny, ResourceLocation failureIdea, String successStage) {
+        public static final Codec<ExperimentReview> CODEC = RecordCodecBuilder.create(i -> i.group(
+            ResourceLocation.CODEC.listOf().fieldOf("results_any").forGetter(ExperimentReview::resultsAny),
+            ResourceLocation.CODEC.fieldOf("failure_idea").forGetter(ExperimentReview::failureIdea),
+            Codec.STRING.fieldOf("success_stage").forGetter(ExperimentReview::successStage)
+        ).apply(i, ExperimentReview::new));
+
+        public ExperimentReview { resultsAny = List.copyOf(resultsAny); }
+
+        /** Uses the same knowledge test when settling the trial and subsequently awaiting its principle. */
+        public boolean satisfiedBy(java.util.function.Predicate<KnowledgeKey> active) {
+            return resultsAny.stream().map(KnowledgeKey::result).anyMatch(active);
+        }
+    }
     public record Task(ProjectRequirement requirement, boolean optional, String method) {
         public static final Codec<Task> CODEC=RecordCodecBuilder.create(i -> i.group(
             ProjectRequirement.CODEC.fieldOf("requirement").forGetter(Task::requirement),

@@ -1,7 +1,7 @@
 # 有序阶段、临时配方与风道试验
 
 - Status: `Current`（粒子调整已通过12项定向GameTest及正式单客户端；阶段/真实风箱既有证据范围见各节）
-- Last verified: `2026-11-17`（减半密度、通风前炉腔无粒子、通关后固定路线、循环/重开/重置及客户端显示）
+- Last verified: `2026-12-05`（实验结算分支；风道核对日期为 2026-11-17）
 - Scope: 有序研究阶段、变体固定、临时配方、绘图台风道、队伍试吹对象关联；正式整合包路线由 iron-bloomery.md 说明。
 - Code anchors: `StageDefinition`、`StageRunState`、`ResearchStages`、`KnowledgeService.advanceStage`、`AirflowGame`、`AirflowParticles`、`AirflowDeskPanel`、`TuyereTrials`、`PendingResearchProofs`。
 
@@ -21,8 +21,12 @@ Task 包装 requirement/optional/method；任务 ID 在项目内唯一，旧 cal
 首阶段和中间阶段可用 `skip_stage: true`。进行中的首阶段也会在队伍学会共享成果后检查跳过条件。推进时按已保存的阶段顺序找下一个匹配阶段，被跳过的阶段不产生访问记录、任务完成记录或临时配方授权。末阶段始终进入。见 [风力利用](wind-utilize.md)。
 
 每次任务提交统一经过当前阶段定位，更新 ready 与首次 completion_recipes，然后同步。
-ready 不自动前进；advanceStage(run,expectedStage) 只从当前就绪阶段前进一次。重复旧包或旧设备回调不能跳阶段。
+普通阶段由 advanceStage(run,expectedStage) 从当前就绪阶段前进一次。重复旧包或旧设备回调不能跳阶段。
 末阶段手动 finishResearch 统一产出成果。缺失已进入的阶段/任务/变体保留存档，恢复定义后继续，不自动跳过。
+
+### 由实验结算选择后续阶段
+
+在实验阶段后安排一个无任务的等待阶段，配置 `experiment_review`。前一阶段的必做实验结算时，`KnowledgeService.settleExperiment` 检查本队档案是否已掌握 `results_any` 中任一成果。已掌握时直接进入后面的 `success_stage`。缺少全部成果时进入等待阶段，授予 `failure_idea` 想法，并用等待阶段的 `objective` 告知玩家问题。随后取得任一相应成果可在绘图台推进到等待阶段的下一步。阶段与试件分别按原研究记录和实验桌规则保存。[机械冷成型实例](mechanical-press.md)
 
 ## 持久化和权限
 

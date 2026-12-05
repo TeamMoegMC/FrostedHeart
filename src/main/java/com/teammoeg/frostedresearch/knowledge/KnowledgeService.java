@@ -29,6 +29,7 @@ import com.teammoeg.frostedresearch.api.TeamResearchService;
 import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
 import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeCondition;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
+import com.teammoeg.frostedresearch.knowledge.definition.StageDefinition;
 import com.teammoeg.frostedresearch.knowledge.event.KnowledgeOperationEvent;
 import com.teammoeg.frostedresearch.knowledge.labor.LaborReport;
 import com.teammoeg.frostedresearch.knowledge.labor.ResearchLaborPool;
@@ -292,7 +293,9 @@ public final class KnowledgeService {
             for (var run : ResearchRuns.sorted(state)) {
                 if (!runActive(run)) continue;
                 var next = ResearchStages.skipKnownOpening(this, run);
-                if (next != run) state.recordResearch(ResearchStages.update(this, next));
+                if (next != run || ResearchStages.current(run).flatMap(StageDefinition::experimentReview)
+                        .filter(review -> review.resultsAny().contains(key.definitionId())).isPresent())
+                    state.recordResearch(ResearchStages.update(this, next));
             }
         }
         committed(operation, entry);
@@ -748,14 +751,28 @@ public final class KnowledgeService {
         return requirement == null || playerRemaining(run, requirement) == 0 ? Optional.empty() : Optional.of(requirement);
     }
 
+    /** A completed table run may report a problem to investigate while still counting as a performed experiment. */
+    public record ExperimentSettlement(OperationResult progress, Optional<String> reviewObjective) {}
+
     public OperationResult recordExperiment(UUID runId, String requirementId) {
+        return settleExperiment(runId, requirementId).progress();
+    }
+
+    /** Settles and branches this team's trial once, returning the review text the table should show. */
+    public ExperimentSettlement settleExperiment(UUID runId, String requirementId) {
         ResearchHistory run = state.research().get(runId);
         ProjectRequirement requirement = openRequirement(run, requirementId, ProjectRequirement.Type.EXPERIMENT);
-        if (requirement == null) return result(Status.NOT_FOUND, null);
-        if (playerRemaining(run, requirement) == 0) return result(Status.ALREADY_OWNED, null);
-        state.recordResearch(ResearchStages.update(this, run.withExperiment(requirement.id())));
+        if (requirement == null) return new ExperimentSettlement(result(Status.NOT_FOUND, null), Optional.empty());
+        if (playerRemaining(run, requirement) == 0) return new ExperimentSettlement(result(Status.ALREADY_OWNED, null), Optional.empty());
+        var completed = ResearchStages.update(this, run.withExperiment(requirement.id()));
+        var reviewed = ResearchStages.reviewExperiment(this, completed);
+        state.recordResearch(reviewed);
+        var reviewStage = ResearchStages.current(reviewed).filter(stage -> stage.experimentReview().isPresent());
+        var review = reviewStage.flatMap(StageDefinition::experimentReview);
+        review.ifPresent(value -> produce(KnowledgeElement.idea(value.failureIdea()),
+                new AcquisitionSource("experiment:" + runId + "/" + requirementId, actor, time)));
         notifyChanged();
-        return result(Status.SUCCESS, null);
+        return new ExperimentSettlement(result(Status.SUCCESS, null), reviewStage.map(StageDefinition::objective));
     }
 
     /**

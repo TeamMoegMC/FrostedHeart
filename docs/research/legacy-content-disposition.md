@@ -1,7 +1,7 @@
 # 旧研究目录与新项目衔接
 
 - Status: `Verified`（目录与现行替换映射）
-- Last verified: `2026-12-02`（简单机械与转子）
+- Last verified: `2026-12-05`（机械冷成型）
 - Scope: TWR 旧研究的当前处置、旧存档承接与验证边界。
 - Code anchors: [LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)、[TeamResearchData](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java)、[KnowledgeService](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
@@ -23,6 +23,7 @@
 | fluid_transport | the_winter_rescue:fluid_transport | bb870b08370d472f→fluid_pipe_design，9bb14fc7e47640d6→mechanical_pump_design，31145c0bc7d4435b→fluid_tank_design。完整研究另授转子设计 |
 | mixer | the_winter_rescue:material_mixing | ffd2c74f98494956→mechanical_mixer_design。工作盆配方公开，原工作盆奖励保留在旧档案 |
 | simple_machines | the_winter_rescue:powered_millstone、the_winter_rescue:encased_fan | dc0086f2b0a04669→动力石磨设计，3d71b57970614d47→鼓风机设计。动力石磨承担旧前置。旧项目完成时同时取得转子设计 |
+| mechanical_press | the_winter_rescue:mechanical_press | 1d1635e0077042fa→辊压机设计。新项目直接要求齿轮设计 |
 | mechanical_saw | the_winter_rescue:mechanical_saw | 68704f366ba4fcd→动力锯设计。工业锯木机读取简单机械与重型工程完成 |
 | coke_oven | the_winter_rescue:coke_oven | 5938110ad0154232→coke_brick_design，6d782276c0774dd4→coke_oven_construction |
 
@@ -84,7 +85,7 @@
 | `mechanical_bellows` | 已迁移 | [机械风箱研究](../knowledge/mechanical-bellows.md) |
 | `mechanical_calculator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_calculator.json) |
 | `mechanical_crafter` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_crafter.json) |
-| `mechanical_press` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_press.json) |
+| `mechanical_press` | 由[机械冷成型](../knowledge/mechanical-press.md)接替 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_press.json) |
 | `mechanical_saw` | 由动力锯装配接替 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_saw.json) |
 | `mechanics_measurement` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanics_measurement.json) |
 | `mechanics_tools` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanics_tools.json) |

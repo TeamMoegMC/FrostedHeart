@@ -26,6 +26,7 @@ import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Line;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Tier;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Tone;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSite;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableBlockEntity;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableBlockEntity.Status;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -264,7 +265,8 @@ public final class ExperimentTableViewPresenter {
             progressText = t("progress.paused", reason(table));
         boolean products = option.setup() != null && !option.setup().results().isEmpty();
         String message = table.message().equals("completed") && products ? "completed.items" : table.message();
-        Component note = bound && !message.isBlank() ? t("message." + message) : Component.empty();
+        Component note = ExperimentTableBlockEntity.reviewMessage(message)
+                .orElseGet(() -> bound && !message.isBlank() ? t("message." + message) : Component.empty());
 
         Action preview = inputs.previewing() ? new Action(t("preview.end"), true, t("preview.end.help"))
                 : new Action(t("preview.start"), hasSite, hasSite ? t("preview.start.help") : t("detail.no_site"));

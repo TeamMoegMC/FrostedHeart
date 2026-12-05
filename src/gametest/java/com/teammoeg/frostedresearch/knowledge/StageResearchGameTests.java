@@ -50,6 +50,7 @@ public final class StageResearchGameTests {
         var snapshot=new KnowledgeDefinitions.Snapshot(0,Map.of(id("idea"),new IdeaDefinition("Idea","",List.of(),List.of(projectId),true),
             id("reference"),new IdeaDefinition("Reference","",List.of(),List.of(),true)),Map.of(
                 id("result"),new ResultDefinition(new ResearchResult.Finding(id("result"),List.of()),"Result","",List.of(),true),
+                id("alternate"),new ResultDefinition(new ResearchResult.Finding(id("alternate"),List.of()),"Alternate","",List.of(),true),
                 id("theory"),new ResultDefinition(new ResearchResult.Finding(id("theory"),List.of()),"Theory","",List.of(),true)),
             Map.of(),Map.of(),Map.of(projectId,project),List.of());
         if(!KnowledgeDefinitions.validate(snapshot).isEmpty()) throw new IllegalStateException(KnowledgeDefinitions.validate(snapshot).toString());
@@ -58,6 +59,81 @@ public final class StageResearchGameTests {
     static KnowledgeService service() {
         var s=new KnowledgeService(UUID.randomUUID(),new KnowledgeState(),1,() -> {});
         s.learn(KnowledgeElement.idea(id("idea")),SOURCE,KnowledgeService.Grant.NORMAL);return s;
+    }
+
+    /** Isolates the experiment settlement and the player's subsequent retry from the normal opening stages. */
+    private static void installExperimentReview() {
+        install(ProjectDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
+            {"results":["stage_test:result"],"stages":[
+              {"id":"layout","tasks":[{"requirement":{"id":"pack","type":"minigame","game":"frostedresearch:nesting_pack"}}]},
+              {"id":"trial","tasks":[{"requirement":{"id":"first","type":"experiment","title":"Trial","duration":200}}]},
+              {"id":"wait","objective":"The slider swings","experiment_review":{
+                "results_any":["stage_test:theory","stage_test:alternate"],"failure_idea":"stage_test:reference","success_stage":"final"}},
+              {"id":"retry_layout","tasks":[{"requirement":{"id":"repack","type":"minigame","game":"frostedresearch:nesting_pack"}}]},
+              {"id":"retry_trial","tasks":[{"requirement":{"id":"retry","type":"experiment","title":"Retry","duration":200}}]},
+              {"id":"final"}]}
+            """)).getOrThrow(false, message -> {}));
+    }
+
+    private static UUID startTrial(KnowledgeService team) {
+        var run = team.startResearch(id("project")).orElseThrow();
+        team.recordMinigameWin(run, "pack", com.teammoeg.frostedresearch.knowledge.game.NestingGame.PACK);
+        team.advanceStage(run, "layout");
+        return run;
+    }
+
+    @GameTest(batch="m4_stages",template="empty",timeoutTicks=60)
+    public static void trialAcceptsEitherResultAtSettlement(GameTestHelper helper) {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            installExperimentReview();
+            for (var known : List.of(List.of("theory"), List.of("alternate"), List.of("theory", "alternate"))) {
+                var team = service();
+                var run = startTrial(team);
+                for (var result : known) team.learn(KnowledgeElement.result(id(result)), SOURCE, KnowledgeService.Grant.NORMAL);
+                var settled = team.settleExperiment(run, "first");
+                helper.assertTrue(settled.progress().succeeded() && settled.reviewObjective().isEmpty()
+                        && team.requirementsMet(run), "any accepted result at settlement goes directly to finalization");
+                helper.assertTrue(!team.isActive(KnowledgeKey.idea(id("reference")))
+                        && !team.isActive(KnowledgeKey.result(id("result"))), "success grants neither the failure idea nor the final design");
+                helper.assertTrue(!team.recordExperiment(run, "first").succeeded()
+                        && !team.state().research().get(run).stageState().visits().containsKey("wait"), "no duplicate settlement or review visit");
+                helper.assertTrue(team.finishResearch(run).get(0).succeeded(), "finalize explicitly at the desk");
+            }
+            helper.succeed();
+        } finally { KnowledgeDefinitions.install(previous); }
+    }
+
+    @GameTest(batch="m4_stages",template="empty",timeoutTicks=60)
+    public static void failedTrialRequiresKnowledgeAndFreshWorkAfterReload(GameTestHelper helper) {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            installExperimentReview();
+            for (String result : List.of("theory", "alternate")) {
+                var team = service();
+                var run = startTrial(team);
+                var failed = team.settleExperiment(run, "first");
+                helper.assertTrue(failed.progress().succeeded() && failed.reviewObjective().orElseThrow().equals("The slider swings")
+                        && team.isActive(KnowledgeKey.idea(id("reference"))), "first trial records the failure and gives the team's idea");
+                var reloaded = new KnowledgeService(team.teamId(), KnowledgeState.read(team.state().write()), 2, () -> {});
+                reloaded.initialize();
+                service().learn(KnowledgeElement.result(id(result)), SOURCE, KnowledgeService.Grant.NORMAL);
+                helper.assertTrue(!reloaded.recordExperiment(run, "first").succeeded()
+                        && !reloaded.advanceStage(run, "wait").succeeded()
+                        && !reloaded.requirementsMet(run), "stale table callback, another team and restart cannot release the trial");
+                reloaded.learn(KnowledgeElement.result(id(result)), SOURCE, KnowledgeService.Grant.NORMAL);
+                helper.assertTrue(reloaded.state().research().get(run).stageState().visits().get("wait").ready()
+                        && reloaded.advanceStage(run, "wait").succeeded(), "learning either result immediately releases the same saved run");
+                helper.assertTrue(!reloaded.advanceStage(run, "retry_layout").succeeded()
+                        && reloaded.experimentRequirement(run, "retry").isEmpty(), "the first layout cannot stand in for a new puzzle");
+                reloaded.recordMinigameWin(run, "repack", com.teammoeg.frostedresearch.knowledge.game.NestingGame.PACK);
+                reloaded.advanceStage(run, "retry_layout");
+                helper.assertTrue(!reloaded.requirementsMet(run) && reloaded.recordExperiment(run, "retry").succeeded()
+                        && reloaded.advanceStage(run, "retry_trial").succeeded() && reloaded.finishResearch(run).get(0).succeeded(),
+                        "fresh puzzle and fresh experiment allow explicit finalization");
+            }
+            helper.succeed();
+        } finally { KnowledgeDefinitions.install(previous); }
     }
 
     @GameTest(batch="m4_stages",template="empty",timeoutTicks=60)

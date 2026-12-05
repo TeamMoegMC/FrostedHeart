@@ -128,6 +128,20 @@ public final class KnowledgeDefinitions {
             for(int stageIndex=0;stageIndex<stages.size();stageIndex++) {
                 var stage=stages.get(stageIndex);
                 if(stage.id().isBlank() || !stageIds.add(stage.id())) errors.add(id+": duplicate/blank stage id "+stage.id());
+                if (stage.experimentReview().isPresent()) {
+                    var review = stage.experimentReview().get();
+                    if (stageIndex == 0 || !endsWithExperiment(stages.get(stageIndex - 1)))
+                        errors.add(id + ": each route into experiment_review must finish at the experiment table");
+                    if (!stage.tasks().isEmpty() || !stage.variants().isEmpty())
+                        errors.add(id + ": experiment_review is a waiting stage without tasks or variants");
+                    if (stage.objective().isBlank()) errors.add(id + ": experiment_review needs an objective explaining the outcome");
+                    if (review.resultsAny().isEmpty()) errors.add(id + ": experiment_review needs at least one result");
+                    for (var result : review.resultsAny())
+                        if (!resultExists(s, result)) errors.add(id + ": experiment_review missing result " + result);
+                    if (!s.ideas.containsKey(review.failureIdea())) errors.add(id + ": experiment_review missing idea " + review.failureIdea());
+                    if (stages.subList(stageIndex + 1, stages.size()).stream().noneMatch(later -> later.id().equals(review.successStage())))
+                        errors.add(id + ": experiment_review success_stage must refer to a later stage");
+                }
                 Set<String> taskIds=new HashSet<>();stage.tasks().forEach(t -> taskIds.add(t.requirement().id()));
                 Set<String> variants=new HashSet<>();
                 for(int n=0;n<stage.variants().size();n++) {
@@ -190,6 +204,15 @@ public final class KnowledgeDefinitions {
             else if (key.kind() == KnowledgeKey.Kind.IDEA ? !s.ideas.containsKey(key.definitionId()) : !resultExists(s, key.definitionId()))
                 errors.add(owner + ": missing knowledge " + key);
         }
+    }
+
+    /** Every entry variant must leave a required table run as the action that settles an experiment review. */
+    private static boolean endsWithExperiment(StageDefinition stage) {
+        var required = stage.tasks().stream().filter(task -> !task.optional()).map(StageDefinition.Task::requirement).toList();
+        if (required.stream().anyMatch(task -> task.type() != ProjectRequirement.Type.EXPERIMENT)) return false;
+        var experiments = required.stream().filter(task -> task.count() > 0).map(ProjectRequirement::id).toList();
+        return !experiments.isEmpty() && stage.variants().stream()
+                .noneMatch(variant -> variant.skipStage() || variant.omitTasks().containsAll(experiments));
     }
 
     private static boolean resultExists(Snapshot s, ResourceLocation id) {

@@ -48,6 +48,24 @@ public final class ResearchStages {
     public static Optional<StageRunState> next(KnowledgeService service,ResearchHistory run) {
         return nextVisit(service, run, run.stageState().order().indexOf(run.stageState().current()) + 1);
     }
+
+    /**
+     * Resolves a trial's review at the moment its last experiment settles. Entering the selected stage immediately
+     * preserves this decision across later discoveries, repeated table callbacks, and saving the world.
+     */
+    public static ResearchHistory reviewExperiment(KnowledgeService service, ResearchHistory run) {
+        var state = run.stageState();
+        int next = state.order().indexOf(state.current()) + 1;
+        if (next >= state.order().size() || !state.visits().get(state.current()).ready()) return run;
+        var project = KnowledgeDefinitions.current().projects().get(run.project());
+        var review = project.stage(state.order().get(next)).flatMap(StageDefinition::experimentReview);
+        if (review.isEmpty()) return run;
+        if (review.get().satisfiedBy(service::isActive)) {
+            int success = state.order().indexOf(review.get().successStage());
+            if (success > next) next = success;
+        }
+        return nextVisit(service, run, next).map(stages -> update(service, run.withStages(stages))).orElse(run);
+    }
     private static Optional<StageRunState> nextVisit(KnowledgeService service, ResearchHistory run, int next) {
         var project=KnowledgeDefinitions.current().projects().get(run.project());
         var state=run.stageState();
@@ -96,7 +114,8 @@ public final class ResearchStages {
         var state=run.stageState();var stage=current(run).orElseThrow();var visit=state.visits().get(state.current());
         for(var task:tasks(run)) if(service.requirementMet(run,task.requirement())) state=state.success(task.requirement().id());
         boolean flat=KnowledgeDefinitions.current().projects().get(run.project()).stages().isEmpty();
-        boolean ready=tasks(run).stream().filter(t -> !t.optional()).allMatch(t -> service.requirementMet(run,t.requirement())) && (!flat || !tasks(run).isEmpty());
+        boolean ready=tasks(run).stream().filter(t -> !t.optional()).allMatch(t -> service.requirementMet(run,t.requirement())) && (!flat || !tasks(run).isEmpty())
+            && stage.experimentReview().map(review -> review.satisfiedBy(service::isActive)).orElse(true);
         if(!visit.ready() && ready) state=state.enter(state.current(),new StageRunState.Visit(visit.variant(),visit.tasks(),true,stage.completionRecipesFor(visit.variant())));
         return run.withStages(state);
     }

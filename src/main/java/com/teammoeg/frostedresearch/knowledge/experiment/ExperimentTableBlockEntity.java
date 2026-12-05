@@ -138,8 +138,15 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     private long syncTime;
     private ExperimentReport report = ExperimentReport.EMPTY;
     private ExperimentReport.Tone tone = ExperimentReport.Tone.GOOD;
-    /** Last notable outcome for the screen, such as a finished run; a suffix of gui.frostedresearch.experiment.message. */
+    /** Last table message. A failed trial carries its review objective's translation key after REVIEW_PREFIX. */
+    private static final String REVIEW_PREFIX = "review:";
     private String message = "";
+
+    /** The last failed trial's explanation, available on reopening the idle table. */
+    public static Optional<Component> reviewMessage(String message) {
+        return message.startsWith(REVIEW_PREFIX)
+                ? Optional.of(Component.translatable(message.substring(REVIEW_PREFIX.length()))) : Optional.empty();
+    }
 
     private ExperimentSite.Scan site = ExperimentSite.Scan.NONE;
     /**
@@ -631,20 +638,30 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     }
 
     private void complete(KnowledgeService service, ProjectRequirement definition) {
-        boolean counted = service.recordExperiment(run, requirement).succeeded();
+        var result = service.settleExperiment(run, requirement);
+        boolean counted = result.progress().succeeded();
+        String outcome = "unavailable";
         if (counted) {
             boolean dropped = settle();
             completed++;
-            sound(FRContents.Sounds.EXPERIMENT_COMPLETE);
-            particles(ParticleTypes.HAPPY_VILLAGER, 12);
-            notifyTeam(Component.translatable("message.frostedresearch.experiment.completed",
-                    Component.translatable(definition.title()), position()), true);
+            if (result.reviewObjective().isPresent()) {
+                var objective = result.reviewObjective().get();
+                outcome = REVIEW_PREFIX + objective;
+                sound(FRContents.Sounds.EXPERIMENT_PAUSE);
+                notifyTeam(Component.translatable(objective), true);
+            } else {
+                outcome = "completed";
+                sound(FRContents.Sounds.EXPERIMENT_COMPLETE);
+                particles(ParticleTypes.HAPPY_VILLAGER, 12);
+                notifyTeam(Component.translatable("message.frostedresearch.experiment.completed",
+                        Component.translatable(definition.title()), position()), true);
+            }
             if (dropped) notifyNearby(Component.translatable("message.frostedresearch.experiment.products_dropped"));
         }
         resetRun();
         status = Status.PREPARING;
         reason = "";
-        message = counted ? "completed" : "unavailable";
+        message = outcome;
         // The next experiment for the same requirement starts from a fresh check; a satisfied one clears the target.
         var next = service.experimentRequirement(run, requirement);
         if (next.isEmpty()) clearTarget(message);

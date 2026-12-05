@@ -1,7 +1,7 @@
 # 实验台、实验桌与实验空间
 
 - Status: `Current`（源码、GameTest 与 AgentBridge 实机核对，范围见本页末尾）
-- Last verified: `2026-12-02`
+- Last verified: `2026-12-05`（辊压机实验结算反馈）
 - Scope: 实验台 `frostedresearch:experiment_table` 的界面、实验桌 `frostedresearch:experiment_bench`
   、实验空间（场地方框）检查、运行与消耗规则、实验空间互斥、构建模式与世界内反馈、研究所的实验操作岗位、旧存档迁移。
 - Code anchors: [
@@ -92,6 +92,8 @@ Minecraft 的默认 UV 取自己那部分像素；台面上的器具用单独的
   ：实验开始时锁定用到的桌子。放材料的桌子取不走，提示「实验进行中，这些材料完成时才会用掉……」；留给产物的空桌放不进东西。锁记着实验台坐标、本次实验的编号和用途；实验台已被拆或换了一次实验时锁自动失效，实验台所在区块没加载时暂时保留。交互时、实验台每次检查时、桌子自己每
   100 tick 都会核对。
 - **音效**：放上、取下、被锁拒绝、产物出现各有音效（`experiment_bench_put/take/locked/product`），带字幕。
+
+实验若约定检查已掌握的原理，结算时按队伍当时的知识分支。首试失利时，实验台显示原因，指定想法进入队伍知识流程，可回绘图台另开研究。`return_on_complete: true` 的试件在两种结局下都留在实验桌上。[机械冷成型](mechanical-press.md)
 
 ### 要摆几张桌子
 

@@ -906,9 +906,10 @@ public final class KnowledgeLayer extends UILayer {
                     paragraphs.addAll(displayed.stage().conclusions());
                     if (run != null && !run.stage().available()) paragraphs.add(t("research.stage_unavailable"));
                 }
-                paragraphs.add(t(project.staged()
-                        ? project.completed() ? "research.state.completed" : run == null ? "research.stage_after_start" : "research.stage_ready"
-                        : "research.no_steps"));
+                if (!project.staged()) paragraphs.add(t("research.no_steps"));
+                else if (project.completed()) paragraphs.add(t("research.state.completed"));
+                else if (run == null) paragraphs.add(t("research.stage_after_start"));
+                else if (run.stage().available() && run.stage().ready()) paragraphs.add(t("research.stage_ready"));
                 reading.text(paragraphs);
                 reading.setPosAndSize(rx, contentY, rw, Math.max(24, rBottom - contentY - (dossierSplit ? 2 : 26)));
             } else {
