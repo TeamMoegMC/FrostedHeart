@@ -1,4 +1,5 @@
 {
+  "gui.frostedresearch.journal.research.state.running": "Stage tasks completed: %1$s/%2$s",
   "gui.frostedresearch.auto.start": "Auto-complete",
   "gui.frostedresearch.auto.cancel": "Cancel %ss",
   "gui.frostedresearch.auto.price": "Energy %s  ·  Cost %s  ·  %ss",

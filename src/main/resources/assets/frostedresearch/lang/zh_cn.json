@@ -1,4 +1,5 @@
 {
+  "gui.frostedresearch.journal.research.state.running": "本阶段已完成 %1$s/%2$s 项",
   "gui.frostedresearch.auto.start": "一键完成",
   "gui.frostedresearch.auto.cancel": "取消 %s秒",
   "gui.frostedresearch.auto.price": "当前精力 %s · 消耗 %s · 用时 %s 秒",
