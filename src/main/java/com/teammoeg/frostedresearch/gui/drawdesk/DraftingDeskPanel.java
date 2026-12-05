@@ -25,7 +25,7 @@ public final class DraftingDeskPanel extends TimedDeskPanel {
     private static final int VALUE_LEFT=LEFT+29, VALUE_RIGHT=LEFT+149;
     private static final int EDIT_TOP=97, REVIEW_TOP=112, NOTE_TOP=132, BACK_TOP=174;
     private static final int TARGET_INK=0xff726555, GUIDE_INK=0x3852647a, PREVIEW_INK=0x5050798b;
-    private static final double POINT_SNAP_PX=3.1, PROJECTION_SNAP_PX=2.17, TARGET_SNAP_PX=1.705;
+    private static final double POINT_SNAP_PX=3.1, PROJECTION_SNAP_PX=2.17, TARGET_SNAP_PX=1;
     private DraftingSheet sheet;
     private List<Curve> ink=List.of(), gaps=List.of(), green=List.of(), auxiliary=List.of();
     private List<P> snapPoints=List.of();

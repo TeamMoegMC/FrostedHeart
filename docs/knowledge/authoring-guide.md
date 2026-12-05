@@ -1,7 +1,7 @@
 # 编写研究内容
 
 - Status: `Verified`：本页核对当前数据格式与服务端实现；各正式项目的客户端及游玩验证范围见其操作文档。
-- Last verified: `2026-11-24`（折线图纸校核；其它流程见各自验证记录）
+- Last verified: `2026-12-05`（尺规绘图吸附半径，其他流程见各自验证记录）
 - Scope: 数据包内容作者的入口与可复制范例，不替代完整字段参考。
 - Code anchors: [ProjectDefinition](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/ProjectDefinition.java)、[StageDefinition](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/StageDefinition.java)、[IdeaAcquisitionService.emit](../../src/main/java/com/teammoeg/frostedresearch/knowledge/IdeaAcquisitionService.java)。
 
@@ -158,6 +158,6 @@ IdeaAcquisitionService.emit(player,
 
 玩家打开空图后，默认用圆规先点圆心，再点圆周，预览随第二点移动。定径圆规用滚轮或按钮调半径，也可以用两点取距设定开度后连续作等半径圆。以量角器点顶点和基线端点生成指定角度的边。直线、射线延伸至纸边。右键取消当前取点。分段橡皮在交点及有效轮廓边界处切开笔迹，整笔橡皮删除选中的笔迹。圆弧可由整圆覆盖，长线和多段线均可覆盖目标直边。多余的辅助线可隐藏。校验后红色显示缺口，通过后目标轮廓显示流动彩色。
 
-`DraftingDeskPanel.locate` 依次尝试基准点与已有笔迹的关键点（3.1 GUI px）、当前提示点（3.1 GUI px）、已有笔迹的投影（2.17 GUI px）、目标端点和目标与轴线交点（1.705 GUI px）。最后依次尝试轴线投影（2.17 GUI px）和目标轮廓最近点（1.705 GUI px）。轴线投影排在弱吸附之后，使目标与轴线交点可被选到。
+`DraftingDeskPanel.locate` 依次尝试基准点与已有笔迹的关键点（3.1 GUI px）、当前提示点（3.1 GUI px）、已有笔迹的投影（2.17 GUI px）、未标为基准点或当前提示点的目标端点和目标与轴线交点（1 GUI px）。最后依次尝试轴线投影（2.17 GUI px）和目标轮廓最近点（1 GUI px）。轴线投影排在目标与轴线交点之后，使交点可被选到。
 
 `DraftingGeometry` 以 0.08 mm 公差比较几何支撑，按覆盖区间的边界分段。[一键完成](../research/player-energy.md)固定等待 30 秒，成功完成图纸消耗个人精力 25,000。取消或离开小游戏会结束等待。绘图台将笔迹和修订号存入 `foldline_drafts` 下的研究运行 UUID / 任务 ID，重开同一台可续画。撤销、重做、提示和当前工具属于本次打开的界面。通过后调用 `KnowledgeService.recordMinigameWin`，回研究页后按原阶段规则推进或结题。
