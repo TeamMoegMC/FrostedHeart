@@ -26,6 +26,7 @@ import com.teammoeg.frostedheart.content.climate.FHTemperatureDifficulty;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.ClimateEventModel;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClockSource;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
+import com.teammoeg.frostedheart.content.climate.sound.WeatherSoundSetting;
 import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
 import com.teammoeg.frostedheart.content.town.model.TownModelParameters;
 import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxConfig;
@@ -206,6 +207,10 @@ public class FHConfig {
 				.comment("Draws the overworld sky from light scattered by air, titanium dioxide nanobots, and ice crystals. Off when a shader pack is active.")
 				.define("enabled", true);
 			SkySetting.define(builder);
+			builder.pop();
+
+			builder.push("WeatherSound");
+			WeatherSoundSetting.define(builder);
 			builder.pop();
 
 

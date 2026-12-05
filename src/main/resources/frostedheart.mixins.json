@@ -143,6 +143,7 @@
     "client.MouseHandlerMixin_MouseCapture",
     "client.PrimaryLevelDataMixin",
     "client.ReceivingLevelScreenMixin",
+    "client.SoundEngineMixin_WeatherSound",
     "client.ToastComponentMixin",
     "client.create.ClientEventsMixin",
     "client.immersiveengineering.SawmillProcessMixin",
