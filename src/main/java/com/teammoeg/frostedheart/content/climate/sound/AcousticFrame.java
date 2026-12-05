@@ -46,6 +46,8 @@ public final class AcousticFrame {
     public static final float MAX_MEAN_ABSORPTION = 0.85F;
     public static final float MIN_SPOT_RADIUS = 0.6F;
     public static final float MAX_SPOT_RADIUS = 2.5F;
+    /** Share of a narrow opening's mid, high and draft energy moved to the spot emitter per unit of spotWeight. */
+    public static final float SPOT_SHARE_PER_WEIGHT = 0.45F;
 
     private static final float MIN_VECTOR_LENGTH_SQ = 1.0E-12F;
 
@@ -114,6 +116,13 @@ public final class AcousticFrame {
 
     public AcousticFrame() {
         reset();
+    }
+
+    /**
+     * Energy share of the narrow opening that plays through the spot emitter, {@code 0.45 * spotWeight}.
+     */
+    public float spotShare() {
+        return SPOT_SHARE_PER_WEIGHT * spotWeight;
     }
 
     /**
