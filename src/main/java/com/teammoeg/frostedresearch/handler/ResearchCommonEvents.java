@@ -30,6 +30,7 @@ import com.teammoeg.frostedresearch.FRMain;
 import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.FRSpecialDataTypes;
 import com.teammoeg.frostedresearch.Lang;
+import com.teammoeg.frostedresearch.knowledge.network.LockedAccessTipPacket;
 import com.teammoeg.frostedresearch.ResearchHooks;
 import com.teammoeg.frostedresearch.ResearchHooks.BlockUnlockList;
 import com.teammoeg.frostedresearch.ResearchHooks.CategoryUnlockList;
@@ -45,6 +46,8 @@ import com.teammoeg.frostedresearch.recipe.InspireRecipe;
 import net.minecraft.ChatFormatting;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -114,18 +117,21 @@ public class ResearchCommonEvents {
         }
         if (!ResearchHooks.canFormMultiblock(event.getEntity(), event.getMultiblock())) {
             event.setCanceled(true);
+            // IE gives no feedback for a cancelled formation, so say what is missing.
+            if (event.getEntity() instanceof ServerPlayer player)
+                LockedAccessTipPacket.buildRefused(player, event.getMultiblock(), event.getClickedBlock());
         }
     }
 
     @SubscribeEvent
     public static void canUseBlock(PlayerInteractEvent.RightClickBlock event) {
-        if (!ResearchHooks.canUseBlock(event.getEntity(), event.getLevel().getBlockState(event.getHitVec().getBlockPos()).getBlock())) {
+        Block block = event.getLevel().getBlockState(event.getHitVec().getBlockPos()).getBlock();
+        if (!ResearchHooks.canUseBlock(event.getEntity(), block)) {
             event.setUseBlock(Event.Result.DENY);
-
-            if (!(event.getEntity() instanceof ServerPlayer serverPlayer) || serverPlayer.connection != null)
-                event.getEntity().displayClientMessage(Lang.translateMessage("research.cannot_use_block"), true);
+            // The event fires for each hand on both sides; the server tells the player once per click.
+            if (event.getEntity() instanceof ServerPlayer player && event.getHand() == InteractionHand.MAIN_HAND)
+                LockedAccessTipPacket.useRefused(player, block);
         }
-
     }
     @SubscribeEvent
     public static void initData(TeamLoadedEvent ev) {

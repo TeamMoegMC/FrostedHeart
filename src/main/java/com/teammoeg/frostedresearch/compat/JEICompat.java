@@ -24,19 +24,16 @@ import com.teammoeg.frostedresearch.api.ClientKnowledgeDataAPI;
 import com.teammoeg.frostedresearch.knowledge.client.LockedRecipeIndex;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
-import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.recipe.IRecipeManager;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
-import mezz.jei.api.recipe.vanilla.IJeiIngredientInfoRecipe;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
+import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
 import mezz.jei.api.registration.IVanillaCategoryExtensionRegistration;
 import mezz.jei.api.runtime.IJeiRuntime;
-import mezz.jei.library.plugins.jei.info.IngredientInfoRecipe;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
@@ -44,7 +41,6 @@ import net.minecraft.world.item.crafting.RecipeManager;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
-import java.util.Map.Entry;
 @JeiPlugin
 public class JEICompat implements IModPlugin {
 
@@ -65,23 +61,22 @@ public class JEICompat implements IModPlugin {
     private static Map<ResourceLocation, Recipe<?>> lastManagedRecipes = new LinkedHashMap<>();
 
     /**
-     * One JEI information page per output that still has locked recipes. JEI cannot remove recipes, so a page whose
-     * text changes is hidden and replaced. Pages belong to the runtime in {@link #infoRuntime}.
+     * One notice in {@link LockedRecipeCategory} per output that has ever had locked recipes in this runtime. JEI cannot
+     * remove recipes, so a notice is hidden when the output has none left and shown again if it gets some back.
      */
-    private static final Map<LockedRecipeIndex.OutputKey, InfoPage> infoPages = new HashMap<>();
+    private static final Map<LockedRecipeIndex.OutputKey, LockedRecipeCategory.Notice> notices = new HashMap<>();
+    private static final Set<LockedRecipeIndex.OutputKey> shownNotices = new HashSet<>();
     @Nullable
-    private static IRecipeManager infoRuntime;
-
-    private record InfoPage(List<Component> lines, List<IJeiIngredientInfoRecipe> recipes) {
-    }
+    private static IRecipeManager noticeRuntime;
 
     public static void resetRuntime() {
         man = null;
         jei = null;
         registeredRecipes.clear();
         lastManagedRecipes.clear();
-        infoPages.clear();
-        infoRuntime = null;
+        notices.clear();
+        shownNotices.clear();
+        noticeRuntime = null;
     }
 
     public static void scheduleSyncJEI() {
@@ -113,37 +108,38 @@ public class JEICompat implements IModPlugin {
         lastManagedRecipes = currentManagedRecipes;
         // The retired legacy tree no longer hides JEI categories (EffectShowCategory); only knowledge results lock
         // recipes, through the projection above.
-        syncInfoPages();
+        syncNotices();
     }
 
     /**
-     * Tells the player which outputs still have recipes they have not learned, and what would unlock them.
+     * Tells the player, on an item's recipe page, that recipes for it exist but are not learned yet.
      */
-    private static void syncInfoPages() {
-        if (infoRuntime != man) {
-            // A new runtime has none of the pages added to the previous one.
-            infoPages.clear();
-            infoRuntime = man;
+    private static void syncNotices() {
+        if (noticeRuntime != man) {
+            // A new runtime has none of the notices added to the previous one.
+            notices.clear();
+            shownNotices.clear();
+            noticeRuntime = man;
         }
         Map<LockedRecipeIndex.OutputKey, LockedRecipeIndex.Entry> wanted = LockedRecipeIndex.entries();
-        for (Iterator<Entry<LockedRecipeIndex.OutputKey, InfoPage>> it = infoPages.entrySet().iterator(); it.hasNext(); ) {
-            Entry<LockedRecipeIndex.OutputKey, InfoPage> page = it.next();
-            LockedRecipeIndex.Entry entry = wanted.get(page.getKey());
-            if (entry == null || !entry.infoLines().equals(page.getValue().lines())) {
-                man.hideRecipes(RecipeTypes.INFORMATION, page.getValue().recipes());
-                it.remove();
+        List<LockedRecipeCategory.Notice> hide = new ArrayList<>(), show = new ArrayList<>(), add = new ArrayList<>();
+        notices.forEach((key, notice) -> {
+            if (wanted.containsKey(key)) {
+                if (shownNotices.add(key)) show.add(notice);
+            } else if (shownNotices.remove(key)) {
+                hide.add(notice);
             }
-        }
-        List<IJeiIngredientInfoRecipe> added = new ArrayList<>();
-        wanted.forEach((key, entry) -> {
-            if (infoPages.containsKey(key)) return;
-            List<Component> lines = entry.infoLines();
-            List<IJeiIngredientInfoRecipe> recipes = List.of(IngredientInfoRecipe.create(jei.getIngredientManager(),
-                    List.of(entry.display()), VanillaTypes.ITEM_STACK, lines.toArray(Component[]::new)));
-            added.addAll(recipes);
-            infoPages.put(key, new InfoPage(lines, recipes));
         });
-        if (!added.isEmpty()) man.addRecipes(RecipeTypes.INFORMATION, added);
+        wanted.forEach((key, entry) -> {
+            if (notices.containsKey(key)) return;
+            var notice = new LockedRecipeCategory.Notice(key, entry.display());
+            notices.put(key, notice);
+            shownNotices.add(key);
+            add.add(notice);
+        });
+        if (!hide.isEmpty()) man.hideRecipes(LockedRecipeCategory.TYPE, hide);
+        if (!show.isEmpty()) man.unhideRecipes(LockedRecipeCategory.TYPE, show);
+        if (!add.isEmpty()) man.addRecipes(LockedRecipeCategory.TYPE, add);
     }
 
     private static Map<ResourceLocation, Recipe<?>> managedRecipesById() {
@@ -206,6 +202,11 @@ public class JEICompat implements IModPlugin {
     }
     @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registry) {
+    }
+
+    @Override
+    public void registerCategories(IRecipeCategoryRegistration registration) {
+        registration.addRecipeCategories(new LockedRecipeCategory(registration.getJeiHelpers().getGuiHelper()));
     }
 
     @Override

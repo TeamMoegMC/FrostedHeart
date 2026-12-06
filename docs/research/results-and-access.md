@@ -110,7 +110,7 @@ A target that only the legacy tree declared is therefore default-open. A target 
 stays locked until the team acquires that result; completing the old research, including
 `/frostedheart research complete all`, no longer opens it. JEI's locked-recipe hiding reads only the projection, and the
 legacy "unlockable by research" tooltips are no longer built; the knowledge-based replacement is described
-in [Locked Recipe Hints](#locked-recipe-hints).
+in [Locked Access Hints](#locked-access-hints).
 
 The legacy definitions, `ResearchHooks` lock lists and per-team unlock lists are still loaded and maintained; nothing
 reads them for access. `AccessSource.LegacySource` remains in the codec but is never produced. `LegacyResearchBridge`
@@ -118,28 +118,58 @@ still imports completed old research into knowledge results (
 see [legacy content disposition](legacy-content-disposition.md)), so a world where old research was completed can still
 mark the replacing projects done.
 
-## Locked Recipe Hints
+## Locked Access Hints
 
-JEI hides a recipe the team cannot use, so the player is told separately that it exists. `LockedRecipeHints.encode` adds
-`locked_recipes` to the team knowledge view sent in each snapshot: one entry per managed recipe whose projection
-decision is not allowed, with its distinct `needs`:
+A research lock always tells the player what it refused and what would open it. `LockedAccessHints` computes the
+requirements for every channel with one rule:
 
 | `kind`    | When                                                                                                                  | `title`                                       |
 |-----------|-----------------------------------------------------------------------------------------------------------------------|-----------------------------------------------|
-| `result`  | an enabled Design result declares the recipe and a project the team knows lists that result                           | the result title                              |
-| `stage`   | a known project's stage, or one of its variants, declares the recipe in `completion_recipes`                          | the project title                             |
+| `result`  | an enabled knowledge result declares the target and a project the team knows lists that result                        | the result title                              |
+| `stage`   | recipes only: a known project's stage, or one of its variants, declares the recipe in `completion_recipes`            | the project title                             |
 | `unknown` | every other source, including a project the team has not discovered, a topic-catalogue result, or no knowledge source | omitted, so the name never reaches the client |
 
 A project is known when it appears in the team's journal list: its access is discovered or the team has a run of it.
 Creative catalogue disclosure does not change the hints. Named needs come first; one `unknown` entry stands for all
-undiscovered sources of a recipe.
+undiscovered sources of a target. Item tooltips and tips word a need the same way through `LockedAccessText`: 「需要知识：%s」,
+「研究「%s」的相应阶段可用」 or 「需要尚未发现的知识」.
+
+### Recipes
+
+JEI hides a recipe the team cannot use, so the player is told separately that it exists. `encodeRecipes` adds
+`locked_recipes` to the team knowledge view sent in each snapshot: one entry per managed recipe whose projection
+decision is not allowed, with its distinct `needs`.
 
 On the client, `LockedRecipeIndex` groups the entries by output item and exact NBT, rebuilt when the snapshot serial or
-the client recipe manager changes. JEI adds one information page per output with the number of locked recipes and each
-need, replacing a page whose text changed (JEI cannot remove recipes, so the old page is hidden). `ResearchClientEvents`
-adds the same count and needs to the item tooltip; a stack with extra NBT falls back to the plain item. Pages are
-rebuilt on every JEI sync, so they follow the latest snapshot rather than the login order of the legacy catalogue and
-the knowledge snapshot.
+the client recipe manager changes. JEI shows them in a category of its own, `LockedRecipeCategory`
+(`frostedresearch:locked_recipes`, 「尚未了解的配方」), rather than JEI's information page, which always draws a scroll
+box. Each notice puts the output in a slot, so it appears on that item's recipe page, and below it one centred sentence:
+「你还有%s个合成此物的配方尚未了解，需要掌握新的知识。」 The page does not name the knowledge or tell discovered projects
+apart; the count is read when drawn. JEI cannot remove recipes, so a notice is hidden when the output has no locked
+recipe
+left and shown again if it gets one back. Notices follow every JEI sync, so they track the latest snapshot rather than
+the
+login order of the legacy catalogue and the knowledge snapshot.
+
+`ResearchClientEvents` adds the count and the needs to the item tooltip; a stack with extra NBT falls back to the plain
+item.
+
+### Multiblocks, blocks and tools
+
+A refused action sends `LockedAccessTipPacket` from the server, and the client shows it with the tip system
+(`LockedAccessTip`): a title line, then one line per need, for 8 seconds.
+
+| Refusal                    | Where                                              | Title                                        | Icon              |
+|----------------------------|----------------------------------------------------|----------------------------------------------|-------------------|
+| Construction: IE formation | `ResearchCommonEvents.onIEMultiBlockForm`          | 「还不会搭建%s」 with the multiblock's display name | the clicked block |
+| Procedure: right-click use | `ResearchCommonEvents.canUseBlock`, main hand only | 「还不会使用%s」 with the block name                | the block         |
+| Procedure: tool action     | `ProspectorPick.doProspect`                        | 「还不会使用%s」 with the tool's item name          | the tool          |
+
+IE gives no feedback of its own for a cancelled formation, and it posts the event before it checks the structure, so
+the tip appears whenever a locked multiblock's trigger block is hit with a hammer. The tip id is
+`/research/locked/<action>/<target>`; the tip system skips a tip whose id is already queued, so repeated attempts do not
+stack. Tips are temporary and respect the client's tip setting. The prospector pick still grants the prospecting idea on
+its first refused use, before the tip names what is missing.
 
 ## Physical Prototype Shell
 

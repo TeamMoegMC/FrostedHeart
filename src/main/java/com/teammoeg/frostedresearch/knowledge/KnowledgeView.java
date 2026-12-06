@@ -168,7 +168,7 @@ public final class KnowledgeView {
         if (creative) view.put("creative_projects", catalogue);
         // Creative disclosure does not reveal names here: hints follow team discovery only.
         service.technology().ifPresent(technology ->
-                view.put(LockedRecipeHints.VIEW_KEY, LockedRecipeHints.encode(technology, knownProjects)));
+                view.put(LockedAccessHints.VIEW_KEY, LockedAccessHints.encodeRecipes(technology, knownProjects)));
         view.put("legacy_replacements", service.legacyProjection());
         service.state().laborReport().ifPresent(report -> view.put("labor_report", laborReport(service, report)));
         view.put("experiment_tables", experimentTables(service));

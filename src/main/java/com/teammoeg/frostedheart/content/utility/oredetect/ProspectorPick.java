@@ -31,6 +31,7 @@ import com.teammoeg.frostedheart.util.Lang;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeAvailability;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.model.KnowledgeElement;
+import com.teammoeg.frostedresearch.knowledge.network.LockedAccessTipPacket;
 import com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -74,7 +75,7 @@ public class ProspectorPick extends FHLeveledTool {
                                 Component.translatable("knowledge.the_winter_rescue.prospecting.idea.title")));
                     }
                 }
-                player.displayClientMessage(Component.translatable("knowledge.frostedresearch.prospector_pick.locked"), true);
+                LockedAccessTipPacket.toolRefused(serverPlayer, is, ToolCompat.proPick.name());
                 return InteractionResult.FAIL;
             }
         }

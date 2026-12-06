@@ -320,7 +320,7 @@ KnowledgeLinkSessions 是每玩家临时联络棋盘，不写存档。关闭绘�
 中的实际启动/完成记录分开。项目完成后的多项成果共用一次最终快照，分别保留其学习事件和结果。
 
 `archive_view` 的 `locked_recipes`
-列出队伍仍不能使用的受管配方及解锁条件；只有队伍已发现对应项目时才带知识名，规则见[锁定配方提示](../research/results-and-access.md#locked-recipe-hints)
+列出队伍仍不能使用的受管配方及解锁条件；只有队伍已发现对应项目时才带知识名，规则见[锁定配方提示](../research/results-and-access.md#locked-access-hints)
 。仅创造模式接收者的 `archive_view` 额外含 `creative_projects`，由 `KnowledgeView.create(service, true)`
 生成：完整项目目录、未裁剪的开始条件、各阶段基础任务与成果。普通 `projects`
 、知识/权限投影仍保持队伍真实状态；该目录不写入存档，也不进入普通札记或脉络。进入总览的新研究页签时 `REFRESH`

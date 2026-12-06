@@ -19,9 +19,9 @@
 
 package com.teammoeg.frostedresearch.knowledge.client;
 
-import com.teammoeg.frostedresearch.knowledge.LockedRecipeHints;
-import com.teammoeg.frostedresearch.knowledge.LockedRecipeHints.Kind;
-import com.teammoeg.frostedresearch.knowledge.LockedRecipeHints.Need;
+import com.teammoeg.frostedresearch.knowledge.LockedAccessHints;
+import com.teammoeg.frostedresearch.knowledge.LockedAccessHints.Kind;
+import com.teammoeg.frostedresearch.knowledge.LockedAccessHints.Need;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.RegistryAccess;
@@ -44,10 +44,10 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * 按产出物品归并队伍尚未掌握的配方，供 JEI 信息页和物品提示使用。数据来自服务端随知识快照发来的
- * {@link LockedRecipeHints#VIEW_KEY}，知识名是否写出已由服务端按队伍的发现情况决定。
+ * 按产出物品归并队伍尚未掌握的配方，供 JEI 的“尚未了解的配方”分类和物品提示使用。数据来自服务端随知识快照发来的
+ * {@link LockedAccessHints#VIEW_KEY}，知识名是否写出已由服务端按队伍的发现情况决定。
  * <p>
- * The team's locked recipes grouped by output item, for JEI information pages and item tooltips. The server sends the
+ * The team's locked recipes grouped by output item, for the JEI locked-recipe category and item tooltips. The server sends the
  * hints with the knowledge snapshot and has already decided which requirements may be named.
  */
 public final class LockedRecipeIndex {
@@ -64,21 +64,11 @@ public final class LockedRecipeIndex {
      * All locked recipes producing one output.
      */
     public record Entry(ItemStack display, int lockedRecipes, List<Need> needs) {
-        /**
-         * Lines for the JEI information page; equal lines mean an unchanged page.
-         */
-        public List<Component> infoLines() {
-            List<Component> lines = new ArrayList<>();
-            lines.add(Component.translatable("gui.frostedresearch.locked_recipes.info", lockedRecipes));
-            for (Need need : needs) lines.add(needLine(need));
-            return lines;
-        }
-
         public void appendTooltip(List<Component> tooltip) {
-            tooltip.add(Component.translatable("gui.frostedresearch.locked_recipes.tooltip", lockedRecipes)
+            tooltip.add(Component.translatable("gui.frostedresearch.locked.recipes.tooltip", lockedRecipes)
                     .withStyle(ChatFormatting.GRAY));
             for (Need need : needs)
-                tooltip.add(Component.literal("  ").append(needLine(need)).withStyle(ChatFormatting.DARK_GRAY));
+                tooltip.add(Component.literal("  ").append(LockedAccessText.need(need)).withStyle(ChatFormatting.DARK_GRAY));
         }
     }
 
@@ -127,7 +117,7 @@ public final class LockedRecipeIndex {
         record Builder(ItemStack display, int[] count, Set<Need> needs) {
         }
         Map<OutputKey, Builder> builders = new LinkedHashMap<>();
-        for (Tag raw : view.getList(LockedRecipeHints.VIEW_KEY, Tag.TAG_COMPOUND)) {
+        for (Tag raw : view.getList(LockedAccessHints.VIEW_KEY, Tag.TAG_COMPOUND)) {
             CompoundTag entry = (CompoundTag) raw;
             ResourceLocation id = ResourceLocation.tryParse(entry.getString("recipe"));
             if (id == null) continue;
@@ -145,7 +135,7 @@ public final class LockedRecipeIndex {
             for (Tag need : needs) {
                 CompoundTag tag = (CompoundTag) need;
                 Kind kind = Kind.byId(tag.getString("kind"));
-                builder.needs().add(new Need(kind, kind == Kind.UNKNOWN ? "" : tag.getString("title")));
+                builder.needs().add(kind == Kind.UNKNOWN ? Need.UNDISCOVERED : new Need(kind, tag.getString("title")));
             }
         }
         Map<OutputKey, Entry> result = new LinkedHashMap<>();
@@ -153,19 +143,9 @@ public final class LockedRecipeIndex {
             List<Need> needs = new ArrayList<>();
             builder.needs().stream().filter(need -> need.kind() != Kind.UNKNOWN).forEach(needs::add);
             if (needs.isEmpty() || builder.needs().stream().anyMatch(need -> need.kind() == Kind.UNKNOWN))
-                needs.add(new Need(Kind.UNKNOWN, ""));
+                needs.add(Need.UNDISCOVERED);
             result.put(key, new Entry(builder.display(), builder.count()[0], List.copyOf(needs)));
         });
         return Map.copyOf(result);
-    }
-
-    private static Component needLine(Need need) {
-        return switch (need.kind()) {
-            case RESULT ->
-                    Component.translatable("gui.frostedresearch.locked_recipes.result", KnowledgePresentation.text(need.title()));
-            case STAGE ->
-                    Component.translatable("gui.frostedresearch.locked_recipes.stage", KnowledgePresentation.text(need.title()));
-            case UNKNOWN -> Component.translatable("gui.frostedresearch.locked_recipes.unknown");
-        };
     }
 }

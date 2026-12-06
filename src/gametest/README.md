@@ -53,11 +53,14 @@ It uses actual server teams, RecipeManager and IE multiblock registration. Codec
 not an independent-process restart claim. Since the legacy locks were retired, it checks that a finished old research
 grants no access.
 
-`LockedRecipeHintGameTests` (`frostedresearch_locked_hints`) checks the `locked_recipes` hints in the knowledge view:
-an undiscovered project's design and stage recipes stay anonymous, discovering the project names the design, and
-acquiring the design removes the hint. Run it with
-`./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_locked_hints`.
-The JEI pages and tooltips built from these hints are client code and need an in-game check.
+`LockedAccessHintGameTests` (`frostedresearch_locked_hints`) checks research-lock hints: the `locked_recipes` entries in
+the knowledge view and the multiblock, block and tool-action needs stay anonymous until the project is discovered, then
+name the result, and an acquired result removes the hint. It also posts a real IE formation event and a right-click
+event
+to check the refusals, and round-trips the tip packet. Run it with
+`./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_locked_hints`. The JEI locked-recipe category,
+tooltips and
+tips are client code and need an in-game check.
 
 `src/gametest/resources/m3b-formal-fixtures/` contains the five earthen-smelter knowledge JSON files copied verbatim
 from the companion pack on 2026-11-12, with link/project fixtures refreshed on 2026-11-14 for codec/reference checks. Their stable recipe ID is asserted; the test does
