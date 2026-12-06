@@ -20,27 +20,15 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedresearch.knowledge;
 
-import blusunrize.immersiveengineering.api.multiblocks.MultiblockHandler.IMultiblock;
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
-import com.teammoeg.frostedresearch.FHResearch;
 import com.teammoeg.frostedresearch.FRSpecialDataTypes;
-import com.teammoeg.frostedresearch.ResearchHooks;
 import com.teammoeg.frostedresearch.api.KnowledgeDataAPI;
 import com.teammoeg.frostedresearch.api.TeamResearchService;
-import com.teammoeg.frostedresearch.data.ResearchData;
 import com.teammoeg.frostedresearch.data.TeamKnowledgeData;
 import com.teammoeg.frostedresearch.data.TeamResearchData;
 import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
-import com.teammoeg.frostedresearch.research.Research;
-import com.teammoeg.frostedresearch.research.effects.Effect;
-import com.teammoeg.frostedresearch.research.effects.EffectBuilding;
-import com.teammoeg.frostedresearch.research.effects.EffectCrafting;
-import com.teammoeg.frostedresearch.research.effects.EffectUse;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.level.block.Block;
-import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -99,19 +87,13 @@ public final class TechnologyAccessResolver {
             else if (result instanceof ResearchResult.Procedure procedure)
                 managedBlocks.addAll(procedure.usableBlocks());
         });
-        ResearchHooks.getLockList(ResearchHooks.RECIPE_UNLOCK_LIST).forEach(recipe -> managedRecipes.add(recipe.getId()));
-        ResearchHooks.getLockList(ResearchHooks.MULTIBLOCK_UNLOCK_LIST).forEach(multiblock ->
-                managedMultiblocks.add(multiblock.getUniqueName()));
-        ResearchHooks.getLockList(ResearchHooks.BLOCK_UNLOCK_LIST).forEach(block -> {
-            ResourceLocation id = ForgeRegistries.BLOCKS.getKey(block);
-            if (id != null) managedBlocks.add(id);
-        });
+        // The legacy research tree is retired: its EffectCrafting/EffectBuilding/EffectUse lock lists neither manage
+        // a target nor grant it. Targets only the legacy tree declared fall back to the default-open rule.
 
         Map<ResourceLocation, List<AccessSource>> recipeSources = new LinkedHashMap<>();
         Map<ResourceLocation, List<AccessSource>> multiblockSources = new LinkedHashMap<>();
         Map<ResourceLocation, List<AccessSource>> blockSources = new LinkedHashMap<>();
         addResultSources(knowledge, catalog, recipeSources, multiblockSources, blockSources);
-        addLegacySources(legacy, recipeSources, multiblockSources, blockSources);
         var server=net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         for(var run:ResearchRuns.sorted(knowledge)) {
             if(!run.open() || ResearchRuns.standby(knowledge,run) || LegacyResearchBridge.completedCredit(legacy,run.project())) continue;
@@ -183,32 +165,6 @@ public final class TechnologyAccessResolver {
                 construction.multiblocks().forEach(target -> add(multiblockSources, target, resultSource(result)));
             else if (result instanceof ResearchResult.Procedure procedure)
                 procedure.usableBlocks().forEach(target -> add(blockSources, target, resultSource(result)));
-        }
-    }
-
-    private static void addLegacySources(TeamResearchData legacy,
-            Map<ResourceLocation, List<AccessSource>> recipeSources,
-            Map<ResourceLocation, List<AccessSource>> multiblockSources,
-            Map<ResourceLocation, List<AccessSource>> blockSources) {
-        for (Research research : FHResearch.getAllResearch()) {
-            ResearchData state = legacy.getExistingData(research).orElse(null);
-            if (state == null) continue;
-            if (!state.isCompleted()) continue;
-            for (Effect effect : research.getEffects()) {
-                if (!state.isEffectGranted(effect)) continue;
-                AccessSource source = new AccessSource.LegacySource(research.getId(), effect.getNonce());
-                if (effect instanceof EffectCrafting crafting) {
-                    for (ResourceLocation rl : crafting.getUnlocks()) add(recipeSources, rl, source);
-                } else if (effect instanceof EffectBuilding building) {
-                    IMultiblock multiblock = building.getMultiblock();
-                    if (multiblock != null) add(multiblockSources, multiblock.getUniqueName(), source);
-                } else if (effect instanceof EffectUse use) {
-                    for (Block block : use.getBlocks()) {
-                        ResourceLocation id = ForgeRegistries.BLOCKS.getKey(block);
-                        if (id != null) add(blockSources, id, source);
-                    }
-                }
-            }
         }
     }
 

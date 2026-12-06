@@ -233,7 +233,6 @@ public class FHResearch {
 
         installCatalog(definitions, registry);
         legacyRegistrySnapshotLoaded = true;
-        DistExecutor.safeRunWhenOn(Dist.CLIENT, () -> ResearchJeiBridge::addInfo);
         DistExecutor.safeRunWhenOn(Dist.CLIENT, () -> ResearchHooks::reloadEditor);
         return true;
     }

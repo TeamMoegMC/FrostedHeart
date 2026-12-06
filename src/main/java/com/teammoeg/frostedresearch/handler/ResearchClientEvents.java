@@ -28,9 +28,11 @@ import com.teammoeg.frostedresearch.gui.ResearchToast;
 import com.teammoeg.frostedresearch.research.effects.Effect;
 import com.teammoeg.frostedresearch.research.effects.EffectCrafting;
 import com.teammoeg.frostedresearch.research.effects.EffectShowCategory;
+import com.teammoeg.frostedresearch.knowledge.client.LockedRecipeIndex;
 import com.teammoeg.frostedresearch.knowledge.client.PrototypeAppearances;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.TickEvent.ClientTickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -68,6 +70,15 @@ public class ResearchClientEvents {
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         PrototypeAppearances.reset();
+        LockedRecipeIndex.reset();
+    }
+
+    /**
+     * Tells the player an item still has recipes they have not learned, as JEI hides those recipes.
+     */
+    @SubscribeEvent
+    public static void onItemTooltip(ItemTooltipEvent event) {
+        LockedRecipeIndex.find(event.getItemStack()).ifPresent(entry -> entry.appendTooltip(event.getToolTip()));
     }
 
     @SubscribeEvent

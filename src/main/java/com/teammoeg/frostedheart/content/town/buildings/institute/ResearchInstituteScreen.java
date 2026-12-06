@@ -245,14 +245,23 @@ public class ResearchInstituteScreen extends NoticeBoardBuildingScreen<ResearchI
             case 2 -> List.of(Action.RETURN, Action.CANCEL);
             default -> List.of(Action.COLLECT);
         };
-        int span = (width - 12) / actions.size();
-        for (int button = 0; button < actions.size(); button++) {
-            var action = actions.get(button);
-            String label = action == Action.REBIND ? "repair" : action.name().toLowerCase(Locale.ROOT);
-            BoardWidgets.woodText(card, Component.translatable("gui.frostedresearch.commission." + label),
-                    6 + button * span, mode == 0 ? 16 : 28, span, List.of(), () -> FHNetwork.INSTANCE.sendToServer(
-                            new ExperimentCommissionPacket(menu.containerId, action, project, target)));
-        }
+        int actionY = mode == 0 ? 17 : 29;
+        // PaperCard rebuilds its children through content() on every refresh; children added directly are cleared.
+        card.content(c -> {
+            int right = width - 8;
+            for (int i = actions.size() - 1; i >= 0; i--) {
+                var action = actions.get(i);
+                String label = action == Action.REBIND ? "repair" : action.name().toLowerCase(Locale.ROOT);
+                Component text = Component.translatable("gui.frostedresearch.commission." + label).withStyle(ChatFormatting.UNDERLINE);
+                int textWidth = BoardDraw.font().width(text) + 4;
+                right -= textWidth;
+                c.add(new HitArea(c, right, actionY, textWidth, 12)
+                        .painter((g, px, py, pw, ph) -> BoardDraw.textRight(g, text, px + pw, py + 2, NoticeBoardTheme.INK))
+                        .onClick(() -> FHNetwork.INSTANCE.sendToServer(
+                                new ExperimentCommissionPacket(menu.containerId, action, project, target))));
+                right -= 10;
+            }
+        });
         return card;
     }
 

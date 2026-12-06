@@ -173,6 +173,13 @@ public final class KnowledgeService {
         return KnowledgeView.create(this);
     }
 
+    /**
+     * The team's compiled technology access; absent for a detached service without team data.
+     */
+    public Optional<TechnologyAccessProjection> technology() {
+        return team == null ? Optional.empty() : Optional.of(TechnologyAccessResolver.project(team));
+    }
+
     public KnowledgeElement describe(KnowledgeKey key) {
         KnowledgeEntry entry = entry(key);
         return KnowledgeAvailability.describe(entry == null ? new KnowledgeElement(key, Optional.empty(), key.id(), "") : entry.element());

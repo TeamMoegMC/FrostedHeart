@@ -165,17 +165,21 @@ The calculator records the placing real player's current team in the existing `I
 
 ## Unified Unlock Model
 
-Legacy definitions still populate global and per-team unlock lists, but execution now consumes `TechnologyAccessProjection`, which combines those lists' authority with V2 results while retaining source identity:
+Execution consumes `TechnologyAccessProjection`, built only from knowledge results. The retired legacy tree's unlock
+lists are still populated but no longer feed it (see [results and access](results-and-access.md#legacy-locks-retired)):
 
-| Channel | Managed by | Valid team sources |
-|---|---|---|
-| recipe | V2 Design targets plus legacy `EffectCrafting` declarations | acquired Design or completed/granted recipe effect |
-| multiblock formation | V2 Construction targets plus legacy `EffectBuilding` declarations | acquired Construction or completed/granted building effect |
-| right-click block use | V2 Procedure targets plus legacy `EffectUse` declarations | acquired Procedure or completed/granted use effect |
+| Channel               | Managed by                                               | Valid team sources                           |
+|-----------------------|----------------------------------------------------------|----------------------------------------------|
+| recipe                | V2 Design targets and knowledge stage completion recipes | acquired Design or an open run's ready stage |
+| multiblock formation  | V2 Construction targets                                  | acquired Construction                        |
+| right-click block use | V2 Procedure targets                                     | acquired Procedure                           |
 
-The access rule remains default-open: a target absent from both the V2 managed universe and the matching legacy lock list is available. A managed target needs at least one source. Category locking remains legacy-only through `CATEGORY_UNLOCK_LIST`.
+The access rule remains default-open: a target outside the knowledge managed universe is available, including every
+target only a legacy effect declared. A managed target needs at least one source. JEI no longer hides legacy
+`CATEGORY_UNLOCK_LIST` categories.
 
-`AccessDecision` preserves all current provenance. V2 sources identify topic, result type, and result ID. Legacy sources identify research ID and effect nonce and are rebuilt from completed plus granted `effectData`, not guessed from source-less unlock sets.
+`AccessDecision` preserves current provenance. Sources identify topic, result type and result ID, or the temporary
+research run and stage.
 
 ### Execution Ownership Contract
 

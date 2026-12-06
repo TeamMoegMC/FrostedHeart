@@ -226,6 +226,9 @@ saved effectData says team received effect
         -> team's matching unlock list contains object
 ```
 
+These indices are still maintained, but since the legacy tree was retired nothing reads them for recipe, multiblock,
+block or JEI category access; see [results and access](results-and-access.md#legacy-locks-retired).
+
 ## Definition Synchronization
 
 Login/reload sends definitions before progress:

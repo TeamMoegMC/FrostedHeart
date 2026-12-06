@@ -376,29 +376,25 @@ public final class ResearchGameTests {
                     .byKey(new ResourceLocation("minecraft", "stick")).orElseThrow();
             IMultiblock legacyMultiblock = MultiblockHandler.getByUniqueName(new ResourceLocation(
                     "immersiveengineering", "multiblocks/blast_furnace"));
+            // The legacy tree is retired: its access effects neither lock nor grant, so completing it changes nothing.
             var legacyProjection = TechnologyAccessResolver.project(ownerData.team());
-            helper.assertTrue(legacyProjection.recipe(legacyRecipe.getId()).allowed()
-                            && legacyProjection.recipe(legacyRecipe.getId()).sources().stream()
-                                    .allMatch(com.teammoeg.frostedresearch.knowledge.AccessSource.LegacySource.class::isInstance),
-                    "EffectCrafting must project only as a legacy recipe entitlement");
-            helper.assertTrue(legacyProjection.multiblock(legacyMultiblock.getUniqueName()).allowed()
-                            && legacyProjection.multiblock(legacyMultiblock.getUniqueName()).sources().stream()
-                                    .allMatch(com.teammoeg.frostedresearch.knowledge.AccessSource.LegacySource.class::isInstance),
-                    "EffectBuilding must project only as a legacy Construction entitlement");
-            helper.assertTrue(legacyProjection.block(FRContents.Blocks.MECHANICAL_CALCULATOR.getId()).allowed()
-                            && legacyProjection.block(FRContents.Blocks.MECHANICAL_CALCULATOR.getId()).sources().stream()
-                                    .allMatch(com.teammoeg.frostedresearch.knowledge.AccessSource.LegacySource.class::isInstance),
-                    "EffectUse must project only as a legacy Procedure entitlement");
+            var recipeAccess = legacyProjection.recipe(legacyRecipe.getId());
+            var multiblockAccess = legacyProjection.multiblock(legacyMultiblock.getUniqueName());
+            var blockAccess = legacyProjection.block(FRContents.Blocks.MECHANICAL_CALCULATOR.getId());
+            helper.assertTrue(List.of(recipeAccess, multiblockAccess, blockAccess).stream().allMatch(access ->
+                            access.sources().stream().noneMatch(com.teammoeg.frostedresearch.knowledge.AccessSource.LegacySource.class::isInstance)
+                                    && (access.managed() || access.allowed())),
+                    "retired EffectCrafting/EffectBuilding/EffectUse must not become access sources or lock their targets");
             helper.assertTrue(ownerData.get().getCurrentResearchValue() == listeners,
                     "completing a non-current research must preserve the current selection");
             ownerData.get().resetData(ownerData.team(), effectReset);
             helper.assertTrue(ownerData.get().getVariants().getDouble("gametest_stat") == 0.0D
                             && !ownerData.get().getData(effectReset).isCompleted(),
                     "research reset must revoke the reversible effect");
-            helper.assertTrue(!ResearchHooks.canUseRecipe(owner, legacyRecipe)
-                            && !ResearchHooks.canFormMultiblock(owner, legacyMultiblock)
-                            && !ResearchHooks.canUseBlock(owner, FRContents.Blocks.MECHANICAL_CALCULATOR.get()),
-                    "legacy reset must remove all three matching entitlement sources");
+            helper.assertTrue(ResearchHooks.canUseRecipe(owner, legacyRecipe) == recipeAccess.allowed()
+                            && ResearchHooks.canFormMultiblock(owner, legacyMultiblock) == multiblockAccess.allowed()
+                            && ResearchHooks.canUseBlock(owner, FRContents.Blocks.MECHANICAL_CALCULATOR.get()) == blockAccess.allowed(),
+                    "resetting a retired legacy research must not change technology access");
 
             helper.assertTrue(FHResearch.reloadCatalog(),
                     "reloading the same listener catalogue must succeed");

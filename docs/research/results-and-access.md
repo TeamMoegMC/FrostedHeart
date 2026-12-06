@@ -1,7 +1,7 @@
 # Research Results And Technology Access
 
 - Status: `Current`
-- Last verified: `2026-09-08` (knowledge integration verified against source)
+- Last verified: `2026-12-06` (legacy research locks retired; access comes only from knowledge results)
 - Scope: Result payloads, compatibility topic catalogue, active knowledge projections, legacy entitlement provenance,
   physical prototype shell, and existing result commands
 - Code anchors: [`ResearchResult`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResult.java), [`ResearchResultCatalogLoader`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResultCatalogLoader.java), [`ResearchResultCatalog`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResultCatalog.java), [`TeamKnowledgeData`](../../src/main/java/com/teammoeg/frostedresearch/data/TeamKnowledgeData.java), [`TechnologyAccessResolver`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/TechnologyAccessResolver.java), [`TeamResearchService`](../../src/main/java/com/teammoeg/frostedresearch/api/TeamResearchService.java), [`UpgradePrototypeItem`](../../src/main/java/com/teammoeg/frostedresearch/item/UpgradePrototypeItem.java)
@@ -87,7 +87,7 @@ Procedure    -> managed/usable block IDs
 For each target:
 
 ```text
-managed = declared by a knowledge result, compatibility topic result, or legacy lock effect
+managed = declared by a knowledge result, compatibility topic result, or a knowledge stage's completion recipes
 allowed = !managed || sources is not empty
 ```
 
@@ -95,19 +95,51 @@ allowed = !managed || sources is not empty
 
 The public Boolean adapters are `TechnologyAccessResolver#hasFinding`, `#isRecipeUnlocked`, `#canFormMultiblock`, and `#canUseBlock`. `ResearchHooks`, vanilla/campfire/Create/IE recipe call sites, IE formation, right-click block enforcement, generator formation checks, and JEI consume this same compiled answer. The server caches one `TechnologyAccessProjection` per team (and one for ownerless fake players and machines) and rebuilds it only after an input changes; the invalidation rules are in 「生命周期、同步与命令」 of the [knowledge state and API](../knowledge/state-and-api.md).
 
-## Legacy Coexistence And Provenance
+## Legacy Locks Retired
 
-Legacy effects remain unchanged and are projected only into their matching channel:
+The legacy research tree is retired on this branch. Its access effects no longer lock or grant anything:
 
-| Legacy authority | Projection channel |
-|---|---|
-| `EffectCrafting` | Design-like recipe entitlement |
-| `EffectBuilding` | Construction-like multiblock entitlement |
-| `EffectUse` | Procedure-like usable-block entitlement |
+| Legacy effect        | Before                                               | Now                                   |
+|----------------------|------------------------------------------------------|---------------------------------------|
+| `EffectCrafting`     | managed the recipe and granted it on completion      | ignored by `TechnologyAccessResolver` |
+| `EffectBuilding`     | managed the multiblock and granted it on completion  | ignored                               |
+| `EffectUse`          | managed right-click use and granted it on completion | ignored                               |
+| `EffectShowCategory` | hid the JEI category until completion                | JEI no longer hides categories        |
 
-Legacy entitlement sources are rebuilt by walking loaded research definitions and requiring both a completed `ResearchData` and the matching granted `effectData` nonce. The resolver does not attempt to recover source identity from `UnlockList`, because those sets intentionally contain no provenance.
+A target that only the legacy tree declared is therefore default-open. A target that a knowledge result also declares
+stays locked until the team acquires that result; completing the old research, including
+`/frostedheart research complete all`, no longer opens it. JEI's locked-recipe hiding reads only the projection, and the
+legacy "unlockable by research" tooltips are no longer built; the knowledge-based replacement is described
+in [Locked Recipe Hints](#locked-recipe-hints).
 
-A V2 result and one or more legacy effects may target the same ID. Every source remains in the decision. Removing/resetting one source leaves access open while another source remains. Grant and reset of legacy access effects mark the team through `TeamResearchService.sync`, which drops its cached server projection and sends one fresh full knowledge snapshot at the end of the server tick, so client gameplay and JEI see the same answer.
+The legacy definitions, `ResearchHooks` lock lists and per-team unlock lists are still loaded and maintained; nothing
+reads them for access. `AccessSource.LegacySource` remains in the codec but is never produced. `LegacyResearchBridge`
+still imports completed old research into knowledge results (
+see [legacy content disposition](legacy-content-disposition.md)), so a world where old research was completed can still
+mark the replacing projects done.
+
+## Locked Recipe Hints
+
+JEI hides a recipe the team cannot use, so the player is told separately that it exists. `LockedRecipeHints.encode` adds
+`locked_recipes` to the team knowledge view sent in each snapshot: one entry per managed recipe whose projection
+decision is not allowed, with its distinct `needs`:
+
+| `kind`    | When                                                                                                                  | `title`                                       |
+|-----------|-----------------------------------------------------------------------------------------------------------------------|-----------------------------------------------|
+| `result`  | an enabled Design result declares the recipe and a project the team knows lists that result                           | the result title                              |
+| `stage`   | a known project's stage, or one of its variants, declares the recipe in `completion_recipes`                          | the project title                             |
+| `unknown` | every other source, including a project the team has not discovered, a topic-catalogue result, or no knowledge source | omitted, so the name never reaches the client |
+
+A project is known when it appears in the team's journal list: its access is discovered or the team has a run of it.
+Creative catalogue disclosure does not change the hints. Named needs come first; one `unknown` entry stands for all
+undiscovered sources of a recipe.
+
+On the client, `LockedRecipeIndex` groups the entries by output item and exact NBT, rebuilt when the snapshot serial or
+the client recipe manager changes. JEI adds one information page per output with the number of locked recipes and each
+need, replacing a page whose text changed (JEI cannot remove recipes, so the old page is hidden). `ResearchClientEvents`
+adds the same count and needs to the item tooltip; a stack with extra NBT falls back to the plain item. Pages are
+rebuilt on every JEI sync, so they follow the latest snapshot rather than the login order of the legacy catalogue and
+the knowledge snapshot.
 
 ## Physical Prototype Shell
 

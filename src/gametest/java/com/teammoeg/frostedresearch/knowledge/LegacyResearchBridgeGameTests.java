@@ -151,10 +151,11 @@ public final class LegacyResearchBridgeGameTests {
             h.assertTrue(!child.isUnlocked(actor.team) && !TechnologyAccessResolver.project(actor.team).recipe(RECIPE).allowed(),"forget removes new prerequisite and new permission source");
             actor.raw().setFinished(true); actor.raw().setEffectGranted(DN,true);
             com.teammoeg.frostedresearch.api.TeamResearchService.sync(actor.team);
-            h.assertTrue(child.isUnlocked(actor.team) && TechnologyAccessResolver.project(actor.team).recipe(RECIPE).allowed(),"real old finished plus claimed effect remains independent source");
+            h.assertTrue(child.isUnlocked(actor.team) && !TechnologyAccessResolver.project(actor.team).recipe(RECIPE).allowed(), "a finished old research still opens its old child but retired legacy effects grant no access");
             actor.service.learn(KnowledgeElement.result(DESIGN),SOURCE,KnowledgeService.Grant.NORMAL);
-            h.assertTrue(TechnologyAccessResolver.project(actor.team).recipe(RECIPE).sources().size()==2,"old and new access sources merge");
-            actor.service.forget(KnowledgeKey.result(DESIGN)); h.assertTrue(TechnologyAccessResolver.project(actor.team).recipe(RECIPE).allowed(),"forget preserves raw legacy source");
+            h.assertTrue(TechnologyAccessResolver.project(actor.team).recipe(RECIPE).sources().size() == 1, "only the knowledge result is an access source");
+            actor.service.forget(KnowledgeKey.result(DESIGN));
+            h.assertTrue(!TechnologyAccessResolver.project(actor.team).recipe(RECIPE).allowed(), "forgetting the knowledge result removes access despite raw legacy completion");
             h.succeed();
         } finally { FHResearch.researches.remove(legacy); if(saved!=null) FHResearch.register(saved); FHResearch.clearCache(); KnowledgeDefinitions.install(previous); LegacyResearchBridge.refreshDefinitions(); }
     }

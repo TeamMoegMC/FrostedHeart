@@ -13,7 +13,9 @@ Create and Immersive Engineering are required by the Frosted Heart product. Miss
 
 V2 Phase 1 is deliberately foundation-only. The five result codecs, minimal result/profile datapack loader, independent acquired-ID authority, unified projections, provenance, full snapshot, administrator result command, and physical Prototype shell are implemented. No formal topics, player workflow, Finding view handler, prototype host/socket/contribution model, or content migration is implemented. The companion pack and all 81 legacy definitions remain unchanged.
 
-Construction and Procedure have distinct contracts: Construction is only a multiblock formation entitlement; Procedure is only a right-click block entitlement. Existing `EffectBuilding` and `EffectUse` project into those respective channels without becoming new result assets.
+Construction and Procedure have distinct contracts: Construction is only a multiblock formation entitlement; Procedure
+is only a right-click block entitlement. Legacy `EffectBuilding` and `EffectUse` no longer project into either channel
+since the legacy locks were retired.
 
 ## Resolved Definition, Identity, And Math Risks
 

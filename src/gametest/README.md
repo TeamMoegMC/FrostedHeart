@@ -50,7 +50,14 @@ and trial_kiln_empty structure. They cover real loaded ticks, three ratios, life
 new-run prerequisite and permission projection, replaced-entry guards/removal recovery, knowledge/receipt merge,
 formal companion JSON codecs/references, and zero-online final recipe reload/start lifecycle.
 It uses actual server teams, RecipeManager and IE multiblock registration. Codec round trips are persistence checks,
-not an independent-process restart claim.
+not an independent-process restart claim. Since the legacy locks were retired, it checks that a finished old research
+grants no access.
+
+`LockedRecipeHintGameTests` (`frostedresearch_locked_hints`) checks the `locked_recipes` hints in the knowledge view:
+an undiscovered project's design and stage recipes stay anonymous, discovering the project names the design, and
+acquiring the design removes the hint. Run it with
+`./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_locked_hints`.
+The JEI pages and tooltips built from these hints are client code and need an in-game check.
 
 `src/gametest/resources/m3b-formal-fixtures/` contains the five earthen-smelter knowledge JSON files copied verbatim
 from the companion pack on 2026-11-12, with link/project fixtures refreshed on 2026-11-14 for codec/reference checks. Their stable recipe ID is asserted; the test does

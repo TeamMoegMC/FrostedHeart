@@ -154,15 +154,21 @@ public final class KnowledgeView {
         var orderedProjects = KnowledgeDefinitions.current().orderedProjects();
         ListTag projects = new ListTag();
         ListTag catalogue = new ListTag();
+        Set<net.minecraft.resources.ResourceLocation> knownProjects = new java.util.HashSet<>();
         for (var id : orderedProjects) {
             var access = evaluation.apply(id);
             UUID openRun = openRuns.get(id);
-            if (access.discovered() || copies.containsKey(id))
+            if (access.discovered() || copies.containsKey(id)) {
+                knownProjects.add(id);
                 projects.add(project(service, id, access.sources(), access, false, openRun));
+            }
             if (creative) catalogue.add(project(service, id, access.sources(), access, true, openRun));
         }
         view.put("projects", projects);
         if (creative) view.put("creative_projects", catalogue);
+        // Creative disclosure does not reveal names here: hints follow team discovery only.
+        service.technology().ifPresent(technology ->
+                view.put(LockedRecipeHints.VIEW_KEY, LockedRecipeHints.encode(technology, knownProjects)));
         view.put("legacy_replacements", service.legacyProjection());
         service.state().laborReport().ifPresent(report -> view.put("labor_report", laborReport(service, report)));
         view.put("experiment_tables", experimentTables(service));
