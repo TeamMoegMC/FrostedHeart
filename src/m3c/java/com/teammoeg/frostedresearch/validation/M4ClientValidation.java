@@ -92,7 +92,11 @@ public final class M4ClientValidation {
     private static KnowledgeService service() { return KnowledgeService.forPlayer(player()); }
     private static boolean allowed(ResourceLocation recipe) { return TechnologyAccessResolver.isRecipeUnlocked(CTeamDataManager.get(player()).getId(), recipe); }
     private static Block block(String name) { return Objects.requireNonNull(ForgeRegistries.BLOCKS.getValue(id(name)), name); }
-    private static Item prototypeItem() { Block prototype = FRContents.Blocks.PROTOTYPE_TUYERE.get(); return prototype.asItem(); }
+
+    private static Item prototypeItem() {
+        Block prototype = FRContents.Blocks.FLUID_PROTOTYPE.get();
+        return prototype.asItem();
+    }
     private static void server(Runnable action) {
         busy = true;
         Minecraft.getInstance().getSingleplayerServer().execute(() -> {
@@ -451,7 +455,12 @@ public final class M4ClientValidation {
                 }
                 case 13 -> { if (ticks < 15) return; require(mc.player.getMainHandItem().is(prototypeItem()), "crafted prototype in hand"); mc.player.closeContainer(); next(); }
                 case 14 -> { if (ticks < 15 || mc.screen != null) return; look(TARGET); use(TARGET.below(), Direction.UP); next(); }
-                case 15 -> { if (ticks < 20) return; require(mc.level.getBlockState(TARGET).is(FRContents.Blocks.PROTOTYPE_TUYERE.get()), "client placed prototype"); server(M4ClientValidation::checkBinding); next(); }
+                case 15 -> {
+                    if (ticks < 20) return;
+                    require(mc.level.getBlockState(TARGET).is(FRContents.Blocks.FLUID_PROTOTYPE.get()), "client placed prototype");
+                    server(M4ClientValidation::checkBinding);
+                    next();
+                }
                 case 16 -> { if (ticks < 10) return; shot("08-bound-prototype-before-use"); bellowsArmed = true; use(BELLOWS, Direction.UP); next(); }
                 case 17 -> {
                     if (!blown || ticks < 15) return; require(mc.level.getBlockState(TARGET).is(block("charcoal_pit:sandy_tuyere")), "client actual normal tuyere");

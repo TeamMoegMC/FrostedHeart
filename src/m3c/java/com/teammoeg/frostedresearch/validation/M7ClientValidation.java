@@ -89,7 +89,11 @@ public final class M7ClientValidation {
     private static ServerPlayer peer() { return server().getPlayerList().getPlayerByName("M7Peer"); }
     private static KnowledgeService service() { return KnowledgeService.forPlayer(host()); }
     private static Block block(String value) { return Objects.requireNonNull(ForgeRegistries.BLOCKS.getValue(id(value))); }
-    private static Item prototypeItem() { Block value = FRContents.Blocks.PROTOTYPE_TUYERE.get(); return value.asItem(); }
+
+    private static Item prototypeItem() {
+        Block value = FRContents.Blocks.FLUID_PROTOTYPE.get();
+        return value.asItem();
+    }
     private static boolean allowed(ResourceLocation value) { return TechnologyAccessResolver.isRecipeUnlocked(service().teamId(),value); }
     private static boolean clientAllowed(ResourceLocation value) { return ClientKnowledgeDataAPI.technologyProjection().recipe(value).allowed(); }
     private static long rewards() { return service().state().acquisitions().stream().filter(e -> e.element().key().equals(KnowledgeKey.result(RESULT))).count(); }
@@ -334,7 +338,12 @@ public final class M7ClientValidation {
             case 8 -> {if(ticks<15||mc().screen!=null)return;require(mc().gameMode.getPlayerMode()==GameType.SURVIVAL,"Peer fixture uses normal inventory UI");mc().setScreen(new InventoryScreen(mc().player));for(int i=0;i<3;i++){slot(9+i);slot(1+i);}next();}
             case 9 -> {if(ticks<20)return;require(mc().player.inventoryMenu.getSlot(0).getItem().is(prototypeItem()),"real peer crafting output");shot("02-peer-real-crafting-grid");slot(0);slot(36);next();}
             case 10 -> {if(ticks<15)return;require(mc().player.getMainHandItem().is(prototypeItem()),"crafted prototype in peer hand");mc().player.closeContainer();look();use(TARGET.below(),Direction.UP);next();}
-            case 11 -> {if(ticks<25||!mc().level.getBlockState(TARGET).is(FRContents.Blocks.PROTOTYPE_TUYERE.get()))return;shot("03-peer-placed-prototype");signal("placed");next();}
+            case 11 -> {
+                if (ticks < 25 || !mc().level.getBlockState(TARGET).is(FRContents.Blocks.FLUID_PROTOTYPE.get())) return;
+                shot("03-peer-placed-prototype");
+                signal("placed");
+                next();
+            }
             case 12 -> {if(!step("host","disconnect"))return;disconnectPeer();next();}
             case 13 -> {if(mc().level!=null||mc().getConnection()!=null)return;signal("offline");next();}
             case 14 -> {if(!step("host","reconnect"))return;connect();next();}
