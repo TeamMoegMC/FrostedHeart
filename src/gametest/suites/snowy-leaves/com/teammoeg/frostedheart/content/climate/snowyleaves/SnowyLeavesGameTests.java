@@ -67,8 +67,8 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 import net.minecraftforge.registries.ForgeRegistries;
 
 /**
- * GameTests for Stage 1 snowy leaves: blockstate injection, waterlogging invariants,
- * canopy propagation rules, thawing, silent updates, worldgen equivalence, and zero allocations.
+ * GameTests for snowy leaves blockstate injection, waterlogging invariants, and canopy snow rules.
+ * Covers thawing, silent updates, worldgen equivalence, and zero-allocation hot paths.
  */
 @GameTestHolder("frostedheart_snowy_leaves")
 @PrefixGameTestTemplate(false)
