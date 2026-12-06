@@ -24,15 +24,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import java.util.Optional;
-import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.kinetics.crank.HandCrankBlock;
-import com.simibubi.create.content.kinetics.crank.HandCrankBlockEntity;
-import com.teammoeg.frostedresearch.knowledge.IdeaAcquisitionService;
-import com.teammoeg.frostedresearch.knowledge.KnowledgeBehaviorBridge;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerPlayer;
-import org.spongepowered.asm.mixin.Unique;
 import com.teammoeg.frostedheart.util.Lang;
 
 import net.minecraft.core.BlockPos;
@@ -46,21 +38,6 @@ import net.minecraftforge.common.util.FakePlayer;
 
 @Mixin(HandCrankBlock.class)
 public class HandCrankBlockMixin {
-    @Unique
-    private static final ResourceLocation frost$crankTurned = new ResourceLocation("frostedresearch", "hand_crank_turned");
-
-    /** The successful block use has already applied the crank's pulse. */
-    @Inject(method = "use", at = @At("RETURN"))
-    private void frost$researchCranking(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand,
-            BlockHitResult hit, CallbackInfoReturnable<InteractionResult> callback) {
-        if (player instanceof ServerPlayer serverPlayer && !(player instanceof FakePlayer)
-                && callback.getReturnValue().consumesAction() && state.is(AllBlocks.HAND_CRANK.get())
-                && level.getBlockEntity(pos) instanceof HandCrankBlockEntity
-                && KnowledgeBehaviorBridge.interested(frost$crankTurned)) {
-            IdeaAcquisitionService.emit(serverPlayer, frost$crankTurned, Optional.empty());
-        }
-    }
-
     /**
      * @author khjxiaogu
      * @reason Disable fake player from making energy

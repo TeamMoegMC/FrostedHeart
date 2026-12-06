@@ -550,6 +550,64 @@ public final class IdeaAcquisitionGameTests {
         } finally { KnowledgeDefinitions.install(previous); }
     }
 
+    @GameTest(template = "empty")
+    public static void blockAndToolAndStoredMaterialMustMatchTogether(GameTestHelper h) {
+        var rule = BlockInteraction.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE,
+            com.google.gson.JsonParser.parseString("""
+                {"block":"minecraft:barrel","held":{"type":"chorda:tool","tool":"axe_dig"},
+                 "contains":{"tag":"minecraft:logs"},"sneaking":true}
+                """)).getOrThrow(false, error -> {});
+        var level = h.getLevel();
+        var player = new ServerPlayer(level.getServer(), level, new GameProfile(UUID.randomUUID(), "interaction"));
+        var local = new BlockPos(1, 1, 1);
+        var pos = h.absolutePos(local);
+        h.setBlock(local, Blocks.BARREL);
+        var barrel = (net.minecraft.world.level.block.entity.BarrelBlockEntity) level.getBlockEntity(pos);
+        var state = barrel.getBlockState();
+        var axe = new ItemStack(Items.IRON_AXE);
+        player.setShiftKeyDown(true);
+        h.assertFalse(rule.matches(player, pos, state, axe), "an empty container does not match a material");
+        barrel.setItem(2, new ItemStack(Items.BIRCH_LOG));
+        h.assertFalse(rule.matches(player, pos, state, new ItemStack(Items.IRON_PICKAXE)), "tool action must also match");
+        h.assertFalse(rule.matches(player, pos, Blocks.CHEST.defaultBlockState(), axe), "another block cannot match");
+        h.assertTrue(rule.matches(player, pos, state, axe), "all conditions match, including a material in a nonzero slot");
+        player.setShiftKeyDown(false);
+        h.assertFalse(rule.matches(player, pos, state, axe), "standing interaction fails the sneak condition");
+        h.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void repeatedStrikesPreserveBatchChanceAndSeparateFellingEntrance(GameTestHelper h) {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            var rule = IdeaAcquisition.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE,
+                com.google.gson.JsonParser.parseString("""
+                    {"chance":0.19,"triggers":[
+                      {"event":"frostedresearch:block_attacked","interaction":{"block":"minecraft:barrel"},"actions_per_batch":2},
+                      {"event":"example:felled"}]}
+                    """)).getOrThrow(false, error -> {});
+            var key = KnowledgeKey.idea(id("target"));
+            install(Map.of(id("target"), definition(rule)), Map.of());
+            var strike = new IdeaAcquisitionService.Signal(IdeaAcquisitionService.BLOCK_ATTACKED, Optional.empty(),
+                Set.of(rule.triggers().get(0).interaction().orElseThrow()));
+            var felled = new IdeaAcquisitionService.Signal(new ResourceLocation("example:felled"), Optional.empty());
+            var team = service();
+            IdeaAcquisitionService.fire(team, List.of(new IdeaAcquisitionService.Signal(strike.event(), Optional.empty())),
+                () -> { throw new AssertionError("A bare signal cannot satisfy the interaction filter"); });
+            IdeaAcquisitionService.fire(team, List.of(strike), () -> 0.101);
+            h.assertFalse(team.isActive(key), "two strikes at 10% must total 19% per batch");
+            IdeaAcquisitionService.fire(team, List.of(strike), () -> 0.099);
+            h.assertTrue(team.isActive(key), "the very first strike can discover the idea");
+            team = service();
+            var rolls = new AtomicInteger();
+            IdeaAcquisitionService.fire(team, List.of(strike, felled), () -> { rolls.incrementAndGet(); return 0.18; });
+            h.assertTrue(team.isActive(key) && rolls.get() == 1, "felling gets the full chance and rolls once");
+            h.succeed();
+        } finally {
+            KnowledgeDefinitions.install(previous);
+        }
+    }
+
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void everyMissingAuxiliaryAddsOneNumberAndAllLevelsAwardOnWin(GameTestHelper h) {
         var previous = KnowledgeDefinitions.current();

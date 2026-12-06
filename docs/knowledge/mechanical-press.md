@@ -1,15 +1,15 @@
 # 机械冷成型与往复运动
 
 - 状态｜已实现
-- 核对日期｜2026-12-05
+- 核对日期｜2026-12-06
 - 范围｜TWR 辊压机的发现、台架实验、往复运动制图、配方与旧档
-- 源码锚点｜`TreeStumpTileEntityMixin`、`StageDefinition.ExperimentReview`、`KnowledgeService.settleExperiment`、`ResearchStages.reviewExperiment`、`DraftingSheet`、`LegacyResearchBridge`
+- 源码锚点｜`KnowledgeBehaviorBridge.attackBlock`、`StageDefinition.ExperimentReview`、`KnowledgeService.settleExperiment`、`ResearchStages.reviewExperiment`、`DraftingSheet`、`LegacyResearchBridge`
 
 ## 取得想法
 
 队伍需要先学会齿轮设计 `the_winter_rescue:bronze_cogwheel_design`。在绘图台联络齿轮设计和树桩观察即可得到机械冷成型想法。观察过金属板能降低联络难度。树桩可用放置的方块或对应物品取得观察。[联络定义](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/mechanical_press.json)
 
-也可以在树桩上用锤把铁锭打成铁板。完成一批配方时，服务端发出一次 `frostedheart:stump_iron_sheet`。基础概率 1%，普通小齿轮与铸铁机壳观察分别加 2 个百分点。在标准精力 25,000 时，对应 1%、3% 或 5%。实际概率按操作者的[当前精力](../research/player-energy.md)修正。[行为定义](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/ideas/mechanical_press.json)
+手持锤（`hammer_dig`），左击装有铁锭的树桩。每锤都可能领悟，整批概率按三锤分摊。标准精力 25,000 时，三锤的基础累计概率为 1%，普通小齿轮、铸铁机壳的观察各加 2 个百分点。没有观察加成时每锤约为 0.334%。实际概率按操作者的[当前精力](../research/player-energy.md)修正。[行为定义](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/ideas/mechanical_press.json)
 
 ## 台架实验
 

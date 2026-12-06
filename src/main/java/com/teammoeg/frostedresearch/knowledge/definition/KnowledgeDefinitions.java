@@ -249,6 +249,7 @@ public final class KnowledgeDefinitions {
         /** Link rules with observation slots and every evidence requirement: the registered observation uses. */
         private final List<SlotPattern> observationPatterns;
         private final Map<ResourceLocation, Map<ResourceLocation, IdeaDefinition>> behaviorIdeas;
+        private final Map<ResourceLocation, Set<Optional<BlockInteraction>>> interactionFilters;
 
         public Snapshot(long revision, Map<ResourceLocation, IdeaDefinition> ideas, Map<ResourceLocation, ResultDefinition> results,
                         Map<ResourceLocation, LinkRule> links, Map<ResourceLocation, ItemRetrievalRule> items,
@@ -285,8 +286,13 @@ public final class KnowledgeDefinitions {
             });
             this.observationPatterns = List.copyOf(patterns);
             Map<ResourceLocation, Map<ResourceLocation, IdeaDefinition>> events = new HashMap<>();
-            ideas.forEach((id, idea) -> { if (idea.enabled()) idea.acquisition().triggers().forEach(trigger ->
-                events.computeIfAbsent(trigger.event(), ignored -> new LinkedHashMap<>()).put(id, idea)); });
+            Map<ResourceLocation, Set<Optional<BlockInteraction>>> filters = new HashMap<>();
+            ideas.forEach((id, idea) -> { if (idea.enabled()) idea.acquisition().triggers().forEach(trigger -> {
+                events.computeIfAbsent(trigger.event(), ignored -> new LinkedHashMap<>()).put(id, idea);
+                filters.computeIfAbsent(trigger.event(), ignored -> new HashSet<>()).add(trigger.interaction());
+            }); });
+            filters.replaceAll((event, rules) -> Set.copyOf(rules));
+            interactionFilters = Map.copyOf(filters);
             Map<ResourceLocation, Map<ResourceLocation, IdeaDefinition>> frozen = new HashMap<>();
             events.forEach((event, definitions) -> frozen.put(event, Map.copyOf(definitions)));
             behaviorIdeas = Map.copyOf(frozen);
@@ -330,6 +336,11 @@ public final class KnowledgeDefinitions {
 
         public Map<ResourceLocation, IdeaDefinition> behaviorIdeas(ResourceLocation event) {
             return behaviorIdeas.getOrDefault(event, Map.of());
+        }
+
+        /** Distinct filters for one action. An absent filter subscribes to every target of that action. */
+        public Set<Optional<BlockInteraction>> interactionFilters(ResourceLocation event) {
+            return interactionFilters.getOrDefault(event, Set.of());
         }
 
         public boolean hasObservationUse(Observation observation) {

@@ -105,8 +105,6 @@
     "minecraft.water.GlassBottleItemMixin_HotSpring",
     "registrate.RegistrateBlockLootTablesMixin_RemoveExisted",
     "stoneage.ExampleModMixin",
-    "stoneage.MillstoneBlockMixin",
-    "stoneage.TreeStumpTileEntityMixin",
     "supplementaries.LiquidBlockInteractionMixin_HotSpring",
     "tetra.MixinToolbeltInventory",
     "tetra.ConfigSchematicMixin_StrataDrill"

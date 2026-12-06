@@ -1,8 +1,12 @@
 package com.teammoeg.frostedresearch.knowledge;
 
 import com.teammoeg.frostedresearch.FRMain;
+import com.teammoeg.frostedresearch.knowledge.definition.BlockInteraction;
+import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
 import com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval;
 import com.teammoeg.frostedresearch.knowledge.model.KnowledgeElement;
+import com.teammoeg.frostedresearch.knowledge.observation.ObservationSampling;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -12,32 +16,68 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.eventbus.api.Event;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import java.util.*;
 
-/** One post-pickup bridge and one menu transaction bridge; no duplicate craft/smelt observers. */
+/** Collects server-side player actions for datapack-defined idea acquisition. */
 @Mod.EventBusSubscriber(modid = FRMain.MODID)
 public final class KnowledgeBehaviorBridge {
     private static final ResourceLocation COLD_AFTER_COPPER = new ResourceLocation("frostedheart", "cold_after_copper");
     private static final ResourceLocation COPPER_ADVANCEMENT = new ResourceLocation("create", "copper");
     private static final ResourceLocation WATER_COLLECTED = new ResourceLocation("frostedresearch", "water_collected");
-    private static final ThreadLocal<List<IdeaAcquisitionService.Signal>> USE = new ThreadLocal<>();
-    public static void beginUse() { USE.set(new ArrayList<>()); }
+    private record Use(Use parent, List<IdeaAcquisitionService.Signal> signals, Optional<Set<BlockInteraction>> filters) {}
+    private static final ThreadLocal<Use> USE = new ThreadLocal<>();
+
+    /** Capture the tool and loaded-material matches before block use, even if that action consumes them. */
+    public static void beginUse(ServerPlayer player, BlockPos pos, ItemStack stack) {
+        USE.set(new Use(USE.get(), new ArrayList<>(), matchInteraction(IdeaAcquisitionService.BLOCK_INTERACTED, player, pos, stack)));
+    }
+
+    private static Optional<Set<BlockInteraction>> matchInteraction(ResourceLocation event, ServerPlayer player, BlockPos pos, ItemStack stack) {
+        var filters = KnowledgeDefinitions.current().interactionFilters(event);
+        if (filters.isEmpty()) return Optional.empty();
+        var state = player.serverLevel().getBlockState(pos);
+        Set<BlockInteraction> matched = new HashSet<>();
+        for (var filter : filters) {
+            if (filter.isPresent() && !(player instanceof FakePlayer) && !player.isSpectator()
+                    && filter.get().matches(player, pos, state, stack)) matched.add(filter.get());
+        }
+        return matched.isEmpty() && !filters.contains(Optional.empty()) ? Optional.empty() : Optional.of(matched);
+    }
+
+    private static IdeaAcquisitionService.Signal blockSignal(ResourceLocation event, ServerPlayer player, BlockPos pos, Set<BlockInteraction> filters) {
+        return new IdeaAcquisitionService.Signal(event, Optional.of(KnowledgeElement.observation(ObservationSampling.block(player, pos))), filters);
+    }
+
+    /** Sample one main-hand strike before the block's attack handler changes its inventory. */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void attackBlock(PlayerInteractEvent.LeftClickBlock event) {
+        if (event.getAction() != PlayerInteractEvent.LeftClickBlock.Action.START || event.getUseBlock() == Event.Result.DENY
+                || !(event.getEntity() instanceof ServerPlayer player) || player instanceof FakePlayer || player.isSpectator()) return;
+        BlockPos pos = event.getPos();
+        matchInteraction(IdeaAcquisitionService.BLOCK_ATTACKED, player, pos, event.getItemStack()).ifPresent(filters ->
+            IdeaAcquisitionService.fire(KnowledgeService.forPlayer(player),
+                List.of(blockSignal(IdeaAcquisitionService.BLOCK_ATTACKED, player, pos, filters)), player.getRandom()::nextDouble));
+    }
+
     public static void itemUsed(ServerPlayer player, ItemStack stack) {
         if (stack.isEmpty() || !interested(IdeaAcquisitionService.ITEM_USED)) return;
         var signal = new IdeaAcquisitionService.Signal(IdeaAcquisitionService.ITEM_USED, ItemRetrieval.behaviorSample(player, stack));
-        if (USE.get() != null) USE.get().add(signal);
+        if (USE.get() != null) USE.get().signals().add(signal);
         else IdeaAcquisitionService.fire(KnowledgeService.forPlayer(player), List.of(signal), player.getRandom()::nextDouble);
     }
-    public static void finishUse(ServerPlayer player, Optional<KnowledgeElement> block) {
-        var signals = USE.get(); USE.remove();
-        if (signals == null) signals = new ArrayList<>();
-        if (interested(IdeaAcquisitionService.BLOCK_INTERACTED) && block.isPresent()) signalsAdd(signals, block.get());
-        if (!signals.isEmpty()) IdeaAcquisitionService.fire(KnowledgeService.forPlayer(player), signals, player.getRandom()::nextDouble);
-    }
-    private static void signalsAdd(List<IdeaAcquisitionService.Signal> signals, KnowledgeElement block) {
-        signals.add(new IdeaAcquisitionService.Signal(IdeaAcquisitionService.BLOCK_INTERACTED, block));
+    /** Dispatch item and accepted block use as one operation, preserving the post-use block observation. */
+    public static void finishUse(ServerPlayer player, BlockPos pos, boolean accepted) {
+        var use = USE.get();
+        if (use == null) return;
+        if (use.parent() == null) USE.remove(); else USE.set(use.parent());
+        if (accepted) use.filters().ifPresent(filters ->
+            use.signals().add(blockSignal(IdeaAcquisitionService.BLOCK_INTERACTED, player, pos, filters)));
+        if (!use.signals().isEmpty()) IdeaAcquisitionService.fire(KnowledgeService.forPlayer(player), use.signals(), player.getRandom()::nextDouble);
     }
     public static boolean interested(net.minecraft.resources.ResourceLocation event) {
         return !com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions.current().behaviorIdeas(event).isEmpty();

@@ -43,11 +43,19 @@ public record IdeaAcquisition(List<Trigger> triggers, List<KnowledgeCondition> r
             PROBABILITY.fieldOf("bonus").forGetter(WeightedBonus::bonus)
         ).apply(i, WeightedBonus::new));
     }
-    public record Trigger(ResourceLocation event, Optional<KnowledgeCondition> subject) {
+    /** A matching entrance gets one roll per action, with its batch probability spread over actionsPerBatch. */
+    public record Trigger(ResourceLocation event, Optional<KnowledgeCondition> subject,
+                          Optional<BlockInteraction> interaction, int actionsPerBatch) {
         public static final Codec<Trigger> CODEC = RecordCodecBuilder.create(i -> i.group(
             ResourceLocation.CODEC.fieldOf("event").forGetter(Trigger::event),
-            KnowledgeKey.strictOptionalField(KnowledgeCondition.CODEC, "subject").forGetter(Trigger::subject)
+            KnowledgeKey.strictOptionalField(KnowledgeCondition.CODEC, "subject").forGetter(Trigger::subject),
+            KnowledgeKey.strictOptionalField(BlockInteraction.CODEC, "interaction").forGetter(Trigger::interaction),
+            ProjectRequirement.field(Codec.intRange(1, Integer.MAX_VALUE), "actions_per_batch", 1).forGetter(Trigger::actionsPerBatch)
         ).apply(i, Trigger::new));
+
+        public Trigger(ResourceLocation event, Optional<KnowledgeCondition> subject) {
+            this(event, subject, Optional.empty(), 1);
+        }
     }
     public IdeaAcquisition {
         triggers = List.copyOf(triggers);

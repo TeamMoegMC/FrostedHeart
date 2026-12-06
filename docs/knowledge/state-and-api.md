@@ -1,7 +1,7 @@
 # 知识状态、API 与生命周期
 
 - Status: `Current`（源码与本轮自动化测试核对；游戏内视觉与多人联机流程尚未人工验收）
-- Last verified: `2026-12-01`（研究所人力只服务演算、实验操作岗位衔接；此前 2026-11-18 核对创造模式独立项目目录；其余验证见各节）
+- Last verified: `2026-12-06`（方块交互触发想法。其他系统的验证范围见对应章节。）
 - Scope: 队伍知识身份、档案、来件、学习与忘记、理解与休眠、联络、历史、联想、队伍迁移、权限桥接及同步
 - Code anchors: [`KnowledgeService`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)、[
   `KnowledgeState`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/state/KnowledgeState.java)、[
@@ -147,6 +147,8 @@ codec 错误而不是异常。`ObservationSampling` 把非有限的坐标与温�
 | knowledgeBehaviorOptionalBonus = 0.1 | 每项已掌握 optional 的加概率，0–1 |
 
 行为基础概率 q = min(1, p0 + n × bonus + Σw)。p0 为想法 chance 或基础配置，n 为有效档案中满足的 optional 项数，Σw 为满足的 `weighted_bonuses` 加成之和。玩家事件使用 p = min(1, q × 个人精力 / 25,000)。显式 `chance: 1` 表示必得。没有玩家来源的团队事件按基础概率结算。见[个人精力](../research/player-energy.md)。
+单入口的每次动作概率为 `1 − (1 − p)^(1/k)`。其中 `k` 是该 trigger 的 `actions_per_batch`（正整数，默认 1），`p` 是上式包含观察加成、精力修正后的概率。条件恒定时，连续 k 次至少成功一次的概率仍为 p。同一操作命中同一想法的多个入口时取最小 k，仅判定一次。
+
 联络辅助来自所选`LinkRule.optional_knowledge`，省略才继承想法`acquisition.optional`；显式空列表代表没有辅助条件。`missingOptional(service, rule)`数有效档案尚未满足的条件，`numbers(service, rule)=min(7, missingOptional)`选择实际顺序数字数。每项条件最多计一次，tag内多个形态不会叠加；来件不算掌握。必要前置规则仍独立，省略才继承行为required。没有联络时长配置或时间公式。
 
 `KnowledgeLinkSessions.start`生成可解的`ResearchGame`，本局数字数固定；`reset`按当前档案重新生成，`play`使用普通配对/结束牌规则，只有获胜时调用`KnowledgeService.link`，不抽概率。`check`只重检有效性，不随时间推进。`Update.payload`包含`link_state`及运行时的`link_missing/link_numbers/link_title/link_game`。
@@ -160,6 +162,7 @@ codec 错误而不是异常。`ObservationSampling` 把非有限的坐标与温�
 
 useItem 仅在服务器接受的成功动作触发（食物在开始使用时，非每个持续 tick）；实际 ItemStack.useOn 的成功物品使用
 与成功 useItemOn 方块交互按同一操作合并再评估，失败/PASS 不触发。空手开关方块只有 block_interacted。
+左击方块使用 Forge `PlayerInteractEvent.LeftClickBlock.Action.START`。只有服务端起手判定一次，松开与持续按住不会重复计数。方块、操作手、潜行和装料按同一次起手匹配。精确加工产物和研究实验仍可使用各自的完成事件。[方块交互条件](definitions.md)
 行为物品载荷取样用 ItemRetrieval.behaviorSample，允许研究笔记物品本身，不解析或学习其内含知识；
 主动检视仍走 observe/canObserve 和既有笔记研读规则。
 

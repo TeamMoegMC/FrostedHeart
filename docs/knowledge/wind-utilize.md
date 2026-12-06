@@ -1,11 +1,11 @@
 # 风力利用
 
 - Status: Current
-- Last verified: 2026-12-01
+- Last verified: 2026-12-06
 - Scope: 《冬季救援》T2 风力利用、机械设计理论、原型机试转及旧档配方承接
 - Code anchors: `the_winter_rescue:wind_utilize`、`the_winter_rescue:mechanical_design_basics`、`the_winter_rescue:research/vawt_prototype_two_direct`、`VawtTrials`、`ResearchStages.next`、`PendingResearchProofs`、`LegacyResearchBridge`
 
-每次成功操作手摇曲柄有 0.02% 概率产生想法。也可以在绘图台联络手摇曲柄和麻布或铁板的观察。队伍学会想法并掌握青铜小齿轮设计后开题。
+右键手摇曲柄 `create:hand_crank` 且操作被接受时，有 0.02% 基础概率产生想法。也可以在绘图台联络手摇曲柄和麻布或铁板的观察。队伍学会想法并掌握青铜小齿轮设计后开题。
 
 1. 完成三叶风轮俯视图。用圆规画半径 12 mm 的轮毂，再画三条从圆周到 R64 的叶片。每两片相隔 120°。图上标出轴心和两片叶尖。
 2. 进入「拼装原型机」时，按队伍档案是否已有「机械设计基础」选定路线。两条路线都做一次「用完零件的拼图」。

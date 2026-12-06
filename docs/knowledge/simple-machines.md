@@ -1,9 +1,9 @@
 # 简单机械的实验室装配
 
 - 状态｜已实装
-- 核对日期｜2026-12-02
+- 核对日期｜2026-12-06
 - 范围｜动力石磨、动力锯、鼓风机的想法、首台设备和旧档接续
-- 源码锚点｜`MillstoneBlockMixin`、`TreeStumpTileEntityMixin`、`ExperimentTableBlockEntity.select`、`KnowledgeService.finishResearch`、`ResearchStages.skipKnownOpening`、`LegacyResearchBridge`
+- 源码锚点｜`KnowledgeBehaviorBridge`、`BlockInteraction`、`ExperimentTableBlockEntity.select`、`KnowledgeService.finishResearch`、`ResearchStages.skipKnownOpening`、`LegacyResearchBridge`
 
 ## 动力石磨与动力锯
 
@@ -11,10 +11,10 @@
 
 | 设备 | 世界中的想法入口 | 绘图台联络 | 装配一台的用料 |
 |---|---|---|---|
-| 动力石磨 `powered_millstone` | 学会齿轮设计后，在手动石磨上启动一批实际扣料的研磨配方。基础概率 1%，小齿轮、铸铁机壳的观察各加 2 个百分点 | 必需手动石磨观察和齿轮设计成果。铸铁机壳观察降低联络难度 | 1 小齿轮、1 铸铁机壳、1 石材（`forge:stone`） |
-| 动力锯 `mechanical_saw` | 学会齿轮设计后，每伐倒一棵树，或在树桩用原木劈出木板，各判定一次。基础概率 1%，铁板、铸铁机壳的观察各加 2 个百分点 | 必需铁板和铸铁机壳的观察。原木和木板的观察分别降低联络难度 | 3 铁板、1 铁锭、1 铸铁机壳 |
+| 动力石磨 `powered_millstone` | 学会齿轮设计后，潜行右键操作手动石磨。空磨也可触发，普通右键打开物品界面。基础概率 1%，小齿轮、铸铁机壳的观察各加 2 个百分点 | 必需手动石磨观察和齿轮设计成果。铸铁机壳观察降低联络难度 | 1 小齿轮、1 铸铁机壳、1 石材（`forge:stone`） |
+| 动力锯 `mechanical_saw` | 学会齿轮设计后，每伐倒一棵树，或持斧左击装有原木的树桩，都有机会领悟。每棵树的基础概率为 1%，树桩将同一概率分摊到两斧。铁板、铸铁机壳的观察各加 2 个百分点 | 必需铁板和铸铁机壳的观察。原木和木板的观察分别降低联络难度 | 3 铁板、1 铁锭、1 铸铁机壳 |
 
-两条行为入口的概率上限都是 5%。机壳是 `create:andesite_casing`。手动石磨是 `stone_age:millstone`，动力石磨成品是 `create:millstone`。伐树使用 TreeChop 的 `FinishChopEvent.getFelled()`。锯片朝上可加工原木，侧放可伐树。用动力锯切割一个铸铁锭可得到 12 根传动轴。
+在标准精力下，加成齐全时，操作手磨一次、伐倒一棵树或在树桩劈两斧的累计概率均为 5%。机壳是 `create:andesite_casing`。手动石磨是 `stone_age:millstone`，动力石磨成品是 `create:millstone`。伐树使用 TreeChop 的 `FinishChopEvent.getFelled()`。锯片朝上可加工原木，侧放可伐树。用动力锯切割一个铸铁锭可得到 12 根传动轴。
 
 ## 鼓风机与转子
 

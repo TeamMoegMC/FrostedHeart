@@ -14,10 +14,18 @@ import java.util.function.DoubleSupplier;
 
 public final class IdeaAcquisitionService {
     public static final ResourceLocation ITEM_OBTAINED = id("item_obtained"), ITEM_USED = id("item_used"),
-        BLOCK_INTERACTED = id("block_interacted"), OBSERVATION_COMPLETED = id("observation_completed"), KNOWLEDGE_LEARNED = id("knowledge_learned");
+        BLOCK_INTERACTED = id("block_interacted"), BLOCK_ATTACKED = id("block_attacked"),
+        OBSERVATION_COMPLETED = id("observation_completed"), KNOWLEDGE_LEARNED = id("knowledge_learned");
     private static ResourceLocation id(String name) { return new ResourceLocation("frostedresearch", name); }
-    public record Signal(ResourceLocation event, Optional<KnowledgeElement> subject) {
+    public record Signal(ResourceLocation event, Optional<KnowledgeElement> subject, Set<BlockInteraction> interactions) {
+        public Signal { interactions = Set.copyOf(interactions); }
+        public Signal(ResourceLocation event, Optional<KnowledgeElement> subject) { this(event, subject, Set.of()); }
         public Signal(ResourceLocation event, KnowledgeElement subject) { this(event, Optional.of(subject)); }
+
+        boolean matches(IdeaAcquisition.Trigger trigger) {
+            return event.equals(trigger.event()) && trigger.interaction().map(interactions::contains).orElse(true)
+                && trigger.subject().map(condition -> subject.filter(condition::matches).isPresent()).orElse(true);
+        }
     }
     private record Work(KnowledgeService service, List<Signal> signals, DoubleSupplier random) {}
     private static final ThreadLocal<ArrayDeque<Work>> QUEUE = new ThreadLocal<>();
@@ -65,10 +73,13 @@ public final class IdeaAcquisitionService {
                 for (var entry : eligible.entrySet()) {
                     ResourceLocation idea = entry.getKey(); KnowledgeKey key = KnowledgeKey.idea(idea);
                     if (work.service.query(key).inArchive() || work.service.query(key).inInbox()) continue;
-                    boolean matches = entry.getValue().acquisition().triggers().stream().anyMatch(trigger -> work.signals.stream().anyMatch(signal ->
-                        trigger.event().equals(signal.event) && trigger.subject().map(c -> signal.subject.filter(c::matches).isPresent()).orElse(true)));
-                    if (!matches || !requiredMet(work.service, idea) || !attempted.add(work.service.teamId() + ":" + idea)) continue;
-                    if (work.random.getAsDouble() < chance(work.service, idea)) {
+                    var actions = entry.getValue().acquisition().triggers().stream()
+                        .filter(trigger -> work.signals.stream().anyMatch(signal -> signal.matches(trigger)))
+                        .mapToInt(IdeaAcquisition.Trigger::actionsPerBatch).min();
+                    if (actions.isEmpty() || !requiredMet(work.service, idea) || !attempted.add(work.service.teamId() + ":" + idea)) continue;
+                    double chance = chance(work.service, idea);
+                    if (actions.getAsInt() > 1) chance = -Math.expm1(Math.log1p(-chance) / actions.getAsInt());
+                    if (work.random.getAsDouble() < chance) {
                         work.service.produce(KnowledgeElement.idea(idea), new AcquisitionSource("behavior", work.service.actor(), work.service.time()));
                         var acquired = work.service.query(key);
                         if (acquired.inArchive() || acquired.inInbox()) work.service.actor().ifPresent(actor -> {

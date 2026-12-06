@@ -1,7 +1,7 @@
 # 知识定义、观察快照与联络规则
 
 - Status: `Current`
-- Last verified: `2026-12-01`（实验空间 v2、实验研究员与取消实验人·天；此前 2026-11-19 核对物品观察环境字段与用途匹配）
+- Last verified: `2026-12-06`（方块交互触发想法。其他系统的验证范围见对应章节。）
 - Scope: 知识身份、不可变观察、独立想法/成果定义、项目关系与研究需求、物品检索规则、服务端联络匹配及观察用途判定。
 - Code anchors: [
   `KnowledgeElement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/model/KnowledgeElement.java)、[
@@ -29,15 +29,29 @@
 }
 ```
 
-`required` 和 `optional` 均复用 KnowledgeCondition，默认空；triggers 默认空。每个 trigger 必填 event，subject 可选，
-缺席表示只匹配事件 ID。有多个入口时 OR；同一次操作命中几个入口也只为该想法抽一次概率。
+`required` 和 `optional` 使用 KnowledgeCondition，默认空。每个 trigger 必填 `event`，可选 `subject` 和 `interaction`。同一个 trigger 的条件须全部满足，多个 trigger 任选其一。同一次操作对一个想法只抽一次。
 acquisition.required 限制行为触发；没有单独配置前置的旧联络规则也继承它。不限制外部 receive / produce / learn，understanding 继续只负责学习。
 subject 描述当次行为载荷，required / optional 查询有效档案；不把两者混成同一种事件判断。
 `chance` 和 `optional_bonus` 均可按想法指定 [0,1]。缺省时分别使用服务器的 `knowledgeBehaviorChance` 和 `knowledgeBehaviorOptionalBonus`。可用 `weighted_bonuses` 为单项行为辅助知识指定额外加成，每项包含 `condition` 和 [0,1] 的 `bonus`。概率与联络难度公式见 [API 文档](state-and-api.md#m2-行为事件与短联络)。
 
-内置事件 ID：`frostedresearch:item_obtained`、`item_used`、`block_interacted`、`observation_completed`、`knowledge_learned`。
-前三者载荷为对应 item/block Observation，观察完成为当次采样，学习为入档的 KnowledgeElement；
+内置事件使用 `frostedresearch` 命名空间。`item_obtained`、`item_used` 携带物品观察。`block_interacted` 在服务端接受右键操作后携带方块观察，`block_attacked` 在服务端收到一次左键起手时携带方块观察。`observation_completed` 携带当次采样，`knowledge_learned` 携带入档的 KnowledgeElement。
 `example:field_work` 这类外部事件可不带载荷，或带同一有类型元素。无联络规则的想法仍可行为获得。
+
+两种方块事件均支持 `interaction`。必填的 `block` 接受方块 ID 或以 `#` 开头的方块标签。可选的 `sneaking` 匹配潜行状态，`held` 匹配操作手里的物品，`contains` 匹配目标方块无方向 `ForgeCapabilities.ITEM_HANDLER` 中任一非空槽。两个物品条件都使用配方 Ingredient 格式。服务端在交互开始时同时检查这些条件，因此最后一次使用消耗的工具或材料也能匹配。
+
+例如，下面的入口在玩家用锤左击装着铁锭的树桩时判定。可选正整数 `actions_per_batch` 默认为 1。填写 3 会把该入口的概率分摊到三次敲击，每击都有机会获得想法。公式见[行为概率](state-and-api.md#m2-行为事件与短联络)。
+
+```json
+{
+  "event": "frostedresearch:block_attacked",
+  "interaction": {
+    "block": "stone_age:tree_stump",
+    "held": {"type": "chorda:tool", "tool": "hammer_dig"},
+    "contains": {"item": "minecraft:iron_ingot"}
+  },
+  "actions_per_batch": 3
+}
+```
 全部 acquisition.required / optional / trigger.subject，以及联络的 required_knowledge / optional_knowledge 观察条件加入单槽用途索引，包括隐藏想法。
 
 LinkRule.inputs 仍必填，作者可显式给 0–5 槽。0 槽表示明确配置的零输入候选，1 槽只需一份札记；

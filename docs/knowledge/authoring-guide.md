@@ -1,7 +1,7 @@
 # 编写研究内容
 
 - Status: `Verified`：本页核对当前数据格式与服务端实现；各正式项目的客户端及游玩验证范围见其操作文档。
-- Last verified: `2026-12-05`（尺规绘图吸附半径，其他流程见各自验证记录）
+- Last verified: `2026-12-06`（方块交互触发想法。其他系统的验证范围见对应章节。）
 - Scope: 数据包内容作者的入口与可复制范例，不替代完整字段参考。
 - Code anchors: [ProjectDefinition](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/ProjectDefinition.java)、[StageDefinition](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/StageDefinition.java)、[IdeaAcquisitionService.emit](../../src/main/java/com/teammoeg/frostedresearch/knowledge/IdeaAcquisitionService.java)。
 
@@ -99,7 +99,7 @@
 | 目标 | 数据可配置 | 需要已有 Java 接点 | 需要新增机制 |
 |---|---|---|---|
 | 发现项目、开始门槛和逐项披露 | `ProjectAccess.discover_any`、`start_all`、`groups`、`conditions`；见 [joint_study](example-datapack/data/example/frostedresearch/knowledge/projects/joint_study.json) | 无 | 新发现界面行为或不同披露规则 |
-| 通过玩家行为获得想法 | `acquisition.required`、`optional`、`triggers`、`chance`；见 [field_idea](example-datapack/data/example/frostedresearch/knowledge/ideas/field_idea.json) | 服务端某处调用 `IdeaAcquisitionService.emit`；仅填写自定义 `event` 不会自动产生事件 | 需要模组当前未提供的行为检测/事件发射 |
+| 通过玩家行为获得想法 | 在 `acquisition.triggers` 配置成功右键 `block_interacted`、左键敲击 `block_attacked` 或其他已有事件。[树桩与工具示例](definitions.md) | 已有操作由服务端统一识别。自定义事件可通过 `IdeaAcquisitionService.emit` 上报 | 需要获得新的实际加工结果或其他尚未上报的行为 |
 | 联络必需知识与辅助知识 | LinkRule `inputs`、`required_knowledge`、`optional_knowledge`；见 [正式联络规则](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/) | 通常不需要额外事件接点 | 新联络交互或新的匹配语义 |
 | 按知识开启研究 | `access.start_all`、`discover_any` 和 `groups`；见 [followup](example-datapack/data/example/frostedresearch/knowledge/projects/followup.json) | 无 | 新的启动流程或非知识条件门槛 |
 | 阶段提示和分支 | `stages`、`variants[].when.knowledge_all`、`tasks_all`、`omit_tasks`、`optional`、`completion_recipes`；见[阶段说明](stages-and-airflow.md)及[耐火砖正式项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/refractory_brick.json) | 任务所依赖的真实世界行为需已有提交接点 | 新阶段选择规则、新任务种类或新任务世界交互 |
