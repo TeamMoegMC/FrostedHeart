@@ -9,6 +9,8 @@ import com.teammoeg.frostedheart.content.climate.block.IcicleBlock;
 import com.teammoeg.frostedheart.content.climate.data.PlantTempData;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClimate;
+import com.teammoeg.frostedheart.content.climate.snowyleaves.SnowyLeafRules;
+import com.teammoeg.frostedheart.content.climate.snowyleaves.SnowyLeaves;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPhaseController;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
@@ -39,7 +41,9 @@ public final class ClimateBlockUpdates {
 
     private static boolean needsClimateRandomTick(BlockState state) {
         var phase = StateTransitionData.getData(state);
-        return phase != null && phase.hasRandomTransitions() || IcicleBlock.canGrowRootFrom(state);
+        return phase != null && phase.hasRandomTransitions()
+                || IcicleBlock.canGrowRootFrom(state)
+                || SnowyLeaves.isSnowableLeaf(state);
     }
 
     public static void tickAfterThunder(ServerLevel level, LevelChunk pChunk, int pRandomTickSpeed)
@@ -56,6 +60,8 @@ public final class ClimateBlockUpdates {
 
         int i = chunkpos.getMinBlockX();
         int j = chunkpos.getMinBlockZ();
+        boolean isSnowing = pRandomTickSpeed > 0
+                && (wc == null ? level.isRaining() : wc.getClimate(chunkpos).isSnowyOrBlizzard());
 
         level.getProfiler().popPush("weather");
         if (pRandomTickSpeed > 0 && updateTempBlock)
@@ -69,15 +75,14 @@ public final class ClimateBlockUpdates {
                     ? blockpos1.below()
                     : blockpos1;
 
-            boolean isRaining = wc == null ? level.isRaining() : wc.getClimate(chunkpos).isSnowyOrBlizzard();
             BlockState surface = pChunk.getBlockState(blockpos2);
             com.teammoeg.frostedheart.content.climate.block.EaveIcicleBlock.randomRoofTick(
-                    level, blockpos2, isRaining, pRandomTickSpeed, tempBlockstateUpdateIntervalTicks, level.random);
+                    level, blockpos2, isSnowing, pRandomTickSpeed, tempBlockstateUpdateIntervalTicks, level.random);
             if (surface.is(Blocks.WATER)) {
                 MinecraftThermalInput.tryMaterialPhaseAtRandomTick(level, pChunk, blockpos2, surface);
             }
 
-            if (isRaining)
+            if (isSnowing)
             {
                 Biome biome = CUtils.fastGetBiome(pChunk, blockpos2).value();
                 int i1 = level.getGameRules().getInt(GameRules.RULE_SNOW_ACCUMULATION_HEIGHT);
@@ -151,6 +156,11 @@ public final class ClimateBlockUpdates {
 
                         // Fast gate custom plant temperature logic:
                         // only enter the method if this block actually has plant temperature data.
+                        if (!handled && SnowyLeaves.isSnowableLeaf(blockstate2))
+                        {
+                            handled = SnowyLeafRules.randomTickLeaf(level, pChunk, blockpos3, blockstate2, isSnowing);
+                        }
+
                         if (!handled)
                         {
                             PlantTempData plantData = PlantTempData.getPlantData(blockstate2.getBlock());
@@ -159,6 +169,11 @@ public final class ClimateBlockUpdates {
                                 handled = updatePlantBasedOnTemperature(
                                         level, blockpos3, plantData);
                             }
+                        }
+
+                        if (!handled && SnowyLeaves.isSnowableLeaf(blockstate2))
+                        {
+                            handled = SnowyLeafRules.randomTickLeaf(level, pChunk, blockpos3, blockstate2, isSnowing);
                         }
 
                         if (!handled)
