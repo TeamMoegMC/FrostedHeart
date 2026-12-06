@@ -45,10 +45,11 @@ import java.util.Locale;
 
 /**
  * Builds and publishes the wind-direction-free flat fog cavity enclosure map (512 by 512 RG32F holding flat enclosure
- * surface h_cav in R and the lower lip of its two walls in G) on the GPU, one pass per frame over 12 passes while the
- * fog walk and snowfall keep reading the published map untouched. Intermediate passes track sloped walls in RGBA32F and
- * their distances in RGBA16F via MRT. Rebuilds only when the FarHeights window moves or its no-leaves heights change,
- * never when the wind turns or changes speed.
+ * surface h_cav in R and the lower lip of its two walls in G) on the GPU, one pass per frame over 14 passes while the
+ * fog walk and snowfall keep reading the published map untouched. Intermediate passes track sloped walls in RGBA32F,
+ * their distances in RGBA16F, and the best multi-scale enclosure lifts in RG32F via MRT, followed by two height-matched
+ * bilateral Gaussian blur passes. Rebuilds only when the FarHeights window moves or its no-leaves heights change, never
+ * when the wind turns or changes speed.
  * Render thread only.
  */
 @OnlyIn(Dist.CLIENT)
@@ -63,18 +64,17 @@ final class FogCavityMap {
      */
     private static final int SOURCE_UNIT = 0;
     private static final int HEIGHTS_UNIT = 1;
-    private static final int CARDINAL_UNIT = 2;
+    private static final int BEST_SOURCE_UNIT = 2;
     private static final int DISTANCE_SOURCE_UNIT = 3;
 
     private static final int[] workTextures = new int[WORK_COUNT];
     private static final int[] workDistanceTextures = new int[WORK_COUNT];
+    private static final int[] workBestTextures = new int[WORK_COUNT];
     private static final int[] workFramebuffers = new int[WORK_COUNT];
     private static final int[] publishedTextures = new int[PUBLISHED_COUNT];
     private static final int[] publishedFramebuffers = new int[PUBLISHED_COUNT];
-    private static final IntBuffer workDrawBuffers = BufferUtils.createIntBuffer(2);
-    private static final IntBuffer singleDrawBuffers = BufferUtils.createIntBuffer(2);
-    private static int cardinalTexture;
-    private static int cardinalFramebuffer;
+    private static final IntBuffer workDrawBuffers = BufferUtils.createIntBuffer(3);
+    private static final IntBuffer singleDrawBuffers = BufferUtils.createIntBuffer(3);
 
     private static final SkyDrawTimer passTimer = new SkyDrawTimer();
     private static final BuildProgram buildProgram = new BuildProgram();
@@ -187,11 +187,10 @@ final class FogCavityMap {
             nextPass = 0;
             completedRebuilds++;
         } else {
-            if (nextPass == 0 || nextPass == FogCavity.DIAGONAL_FIRST_PASS) {
+            if (nextPass == 0) {
                 workSourceSlot = 0;
                 workTargetSlot = 1;
-            } else if (nextPass < FogCavity.DIAGONAL_FIRST_PASS - 1
-                    || nextPass > FogCavity.DIAGONAL_FIRST_PASS) {
+            } else {
                 int written = workTargetSlot;
                 workTargetSlot = workSourceSlot;
                 workSourceSlot = written;
@@ -285,38 +284,33 @@ final class FogCavityMap {
         int targetFramebuffer;
         int sourceTex = 0;
         int sourceDistanceTex = 0;
+        int sourceBestTex = 0;
         int stride = 0;
-        boolean writesWorkPair = false;
-        int cardinalFinalPass = FogCavity.DIAGONAL_FIRST_PASS - 1;
-        int diagonalFinalPass = FogCavity.TOTAL_PASSES - 1;
+        boolean writesWork = true;
         if (nextPass == 0) {
             targetFramebuffer = workFramebuffers[0];
-            writesWorkPair = true;
-        } else if (nextPass < cardinalFinalPass) {
+        } else if (nextPass <= FogCavity.CARDINAL_FINAL_PASS) {
             targetFramebuffer = workFramebuffers[workTargetSlot];
             sourceTex = workTextures[workSourceSlot];
             sourceDistanceTex = workDistanceTextures[workSourceSlot];
-            stride = FogCavity.cardinalStride(nextPass);
-            writesWorkPair = true;
-        } else if (nextPass == cardinalFinalPass) {
-            targetFramebuffer = cardinalFramebuffer;
-            sourceTex = workTextures[workSourceSlot];
-            sourceDistanceTex = workDistanceTextures[workSourceSlot];
+            sourceBestTex = workBestTextures[workSourceSlot];
             stride = FogCavity.cardinalStride(nextPass);
         } else if (nextPass == FogCavity.DIAGONAL_FIRST_PASS) {
-            targetFramebuffer = workFramebuffers[0];
-            writesWorkPair = true;
-        } else if (nextPass < diagonalFinalPass) {
+            targetFramebuffer = workFramebuffers[workTargetSlot];
+            sourceBestTex = workBestTextures[workSourceSlot];
+        } else if (nextPass <= FogCavity.DIAGONAL_FINAL_PASS) {
             targetFramebuffer = workFramebuffers[workTargetSlot];
             sourceTex = workTextures[workSourceSlot];
             sourceDistanceTex = workDistanceTextures[workSourceSlot];
+            sourceBestTex = workBestTextures[workSourceSlot];
             stride = FogCavity.diagonalStride(nextPass - FogCavity.DIAGONAL_FIRST_PASS);
-            writesWorkPair = true;
+        } else if (nextPass == FogCavity.BLUR_X_PASS) {
+            targetFramebuffer = workFramebuffers[workTargetSlot];
+            sourceBestTex = workBestTextures[workSourceSlot];
         } else {
             targetFramebuffer = publishedFramebuffers[backSlot];
-            sourceTex = workTextures[workSourceSlot];
-            sourceDistanceTex = workDistanceTextures[workSourceSlot];
-            stride = FogCavity.diagonalStride(nextPass - FogCavity.DIAGONAL_FIRST_PASS);
+            sourceBestTex = workBestTextures[workSourceSlot];
+            writesWork = false;
         }
 
         GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, targetFramebuffer);
@@ -327,12 +321,12 @@ final class FogCavityMap {
         RenderSystem.bindTexture(sourceTex);
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + HEIGHTS_UNIT);
         RenderSystem.bindTexture(noLeavesHeightTexture);
-        RenderSystem.activeTexture(GL13.GL_TEXTURE0 + CARDINAL_UNIT);
-        RenderSystem.bindTexture(nextPass == diagonalFinalPass ? cardinalTexture : 0);
+        RenderSystem.activeTexture(GL13.GL_TEXTURE0 + BEST_SOURCE_UNIT);
+        RenderSystem.bindTexture(sourceBestTex);
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + DISTANCE_SOURCE_UNIT);
         RenderSystem.bindTexture(sourceDistanceTex);
         buildProgram.use();
-        if (writesWorkPair) {
+        if (writesWork) {
             buildProgram.setWorkDrawBuffers();
         } else {
             buildProgram.setSingleDrawBuffers();
@@ -347,11 +341,10 @@ final class FogCavityMap {
         }
         int[] createdWorkTextures = new int[WORK_COUNT];
         int[] createdWorkDistanceTextures = new int[WORK_COUNT];
+        int[] createdWorkBestTextures = new int[WORK_COUNT];
         int[] createdWorkFramebuffers = new int[WORK_COUNT];
         int[] createdPublishedTextures = new int[PUBLISHED_COUNT];
         int[] createdPublishedFramebuffers = new int[PUBLISHED_COUNT];
-        int createdCardinalTexture = 0;
-        int createdCardinalFramebuffer = 0;
         int previousTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         int previousDrawFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int previousReadFramebuffer = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
@@ -359,26 +352,20 @@ final class FogCavityMap {
             for (int slot = 0; slot < WORK_COUNT; slot++) {
                 createdWorkTextures[slot] = createFloatTexture(GL30.GL_RGBA32F, GL11.GL_RGBA);
                 createdWorkDistanceTextures[slot] = createFloatTexture(GL30.GL_RGBA16F, GL11.GL_RGBA);
-                createdWorkFramebuffers[slot] = createPairFramebuffer(createdWorkTextures[slot],
-                        createdWorkDistanceTextures[slot], "fog cavity work");
+                createdWorkBestTextures[slot] = createFloatTexture(GL30.GL_RG32F, GL30.GL_RG);
+                createdWorkFramebuffers[slot] = createWorkFramebuffer(createdWorkTextures[slot],
+                        createdWorkDistanceTextures[slot], createdWorkBestTextures[slot], "fog cavity work");
             }
             for (int slot = 0; slot < PUBLISHED_COUNT; slot++) {
                 createdPublishedTextures[slot] = createFloatTexture(GL30.GL_RG32F, GL30.GL_RG);
                 createdPublishedFramebuffers[slot] = createTargetFramebuffer(createdPublishedTextures[slot],
                         "fog cavity");
             }
-            createdCardinalTexture = createFloatTexture(GL30.GL_RG32F, GL30.GL_RG);
-            createdCardinalFramebuffer = createTargetFramebuffer(createdCardinalTexture, "fog cavity cardinal");
         } catch (RuntimeException exception) {
             deleteTargets(createdWorkTextures, createdWorkFramebuffers);
             deleteTexturesOnly(createdWorkDistanceTextures);
+            deleteTexturesOnly(createdWorkBestTextures);
             deleteTargets(createdPublishedTextures, createdPublishedFramebuffers);
-            if (createdCardinalTexture != 0) {
-                GL11.glDeleteTextures(createdCardinalTexture);
-            }
-            if (createdCardinalFramebuffer != 0) {
-                GL30.glDeleteFramebuffers(createdCardinalFramebuffer);
-            }
             failed = true;
             LOGGER.error("The fog cavity enclosure map cannot be made, so cavities keep open-air fog density.",
                     exception);
@@ -390,11 +377,10 @@ final class FogCavityMap {
         }
         System.arraycopy(createdWorkTextures, 0, workTextures, 0, WORK_COUNT);
         System.arraycopy(createdWorkDistanceTextures, 0, workDistanceTextures, 0, WORK_COUNT);
+        System.arraycopy(createdWorkBestTextures, 0, workBestTextures, 0, WORK_COUNT);
         System.arraycopy(createdWorkFramebuffers, 0, workFramebuffers, 0, WORK_COUNT);
         System.arraycopy(createdPublishedTextures, 0, publishedTextures, 0, PUBLISHED_COUNT);
         System.arraycopy(createdPublishedFramebuffers, 0, publishedFramebuffers, 0, PUBLISHED_COUNT);
-        cardinalTexture = createdCardinalTexture;
-        cardinalFramebuffer = createdCardinalFramebuffer;
         workSourceSlot = 0;
         workTargetSlot = 1;
         publishedSlot = 0;
@@ -428,13 +414,15 @@ final class FogCavityMap {
         return framebuffer;
     }
 
-    private static int createPairFramebuffer(int slopedTexture, int distanceTexture, String label) {
+    private static int createWorkFramebuffer(int slopedTexture, int distanceTexture, int bestTexture, String label) {
         int framebuffer = GL30.glGenFramebuffers();
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
         GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D,
                 slopedTexture, 0);
         GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT1, GL11.GL_TEXTURE_2D,
                 distanceTexture, 0);
+        GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT2, GL11.GL_TEXTURE_2D,
+                bestTexture, 0);
         int status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
         if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
             GL30.glDeleteFramebuffers(framebuffer);
@@ -473,6 +461,7 @@ final class FogCavityMap {
         private int farHeightsMinUniform;
         private int slopedOutput;
         private int distanceOutput;
+        private int bestOutput;
 
         private void use() {
             Shader newFragment = FHShaders.getFogCavityBuild();
@@ -484,15 +473,22 @@ final class FogCavityMap {
                 ShaderProgram created = new ShaderProgram();
                 int createdSlopedOutput;
                 int createdDistanceOutput;
+                int createdBestOutput;
                 try {
                     created.attach(FHShaders.IMAGE_V).attach(newFragment);
                     created.linkProgram();
                     createdSlopedOutput = GL30.glGetFragDataLocation(created.programId, "outSloped");
                     createdDistanceOutput = GL30.glGetFragDataLocation(created.programId, "outDistance");
-                    if (createdSlopedOutput < 0 || createdSlopedOutput > 1 || createdDistanceOutput < 0
-                            || createdDistanceOutput > 1 || createdSlopedOutput == createdDistanceOutput) {
+                    createdBestOutput = GL30.glGetFragDataLocation(created.programId, "outBest");
+                    if (createdSlopedOutput < 0 || createdSlopedOutput > 2
+                            || createdDistanceOutput < 0 || createdDistanceOutput > 2
+                            || createdBestOutput < 0 || createdBestOutput > 2
+                            || createdSlopedOutput == createdDistanceOutput
+                            || createdSlopedOutput == createdBestOutput
+                            || createdDistanceOutput == createdBestOutput) {
                         throw new IllegalStateException("The fog cavity build writes its outputs to locations "
-                                + createdSlopedOutput + " and " + createdDistanceOutput + " instead of 0 and 1");
+                                + createdSlopedOutput + ", " + createdDistanceOutput + " and " + createdBestOutput
+                                + " instead of 0, 1 and 2");
                     }
                 } catch (RuntimeException exception) {
                     created.delete();
@@ -502,12 +498,13 @@ final class FogCavityMap {
                 fragment = newFragment;
                 slopedOutput = createdSlopedOutput;
                 distanceOutput = createdDistanceOutput;
+                bestOutput = createdBestOutput;
                 program.use();
                 int programId = program.programId;
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "sourceMap"), SOURCE_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "sourceDistanceMap"), DISTANCE_SOURCE_UNIT);
+                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "sourceBestMap"), BEST_SOURCE_UNIT);
                 GL20.glUniform1i(GL20.glGetUniformLocation(programId, "noLeavesHeights"), HEIGHTS_UNIT);
-                GL20.glUniform1i(GL20.glGetUniformLocation(programId, "cardinalMap"), CARDINAL_UNIT);
                 passIndexUniform = GL20.glGetUniformLocation(programId, "passIndex");
                 strideUniform = GL20.glGetUniformLocation(programId, "stride");
                 cavityMinUniform = GL20.glGetUniformLocation(programId, "cavityMin");
@@ -520,6 +517,7 @@ final class FogCavityMap {
             workDrawBuffers.clear();
             workDrawBuffers.put(slopedOutput, GL30.GL_COLOR_ATTACHMENT0);
             workDrawBuffers.put(distanceOutput, GL30.GL_COLOR_ATTACHMENT1);
+            workDrawBuffers.put(bestOutput, GL30.GL_COLOR_ATTACHMENT2);
             GL20.glDrawBuffers(workDrawBuffers);
         }
 
@@ -527,6 +525,7 @@ final class FogCavityMap {
             singleDrawBuffers.clear();
             singleDrawBuffers.put(slopedOutput, GL30.GL_COLOR_ATTACHMENT0);
             singleDrawBuffers.put(distanceOutput, GL11.GL_NONE);
+            singleDrawBuffers.put(bestOutput, GL11.GL_NONE);
             GL20.glDrawBuffers(singleDrawBuffers);
         }
 

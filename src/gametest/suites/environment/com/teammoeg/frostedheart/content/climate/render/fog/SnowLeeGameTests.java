@@ -231,8 +231,87 @@ public final class SnowLeeGameTests {
         runSmoothAndScan(threeWide, TEST_MAP, TEST_STRIDES, 1.0, 0.0, slope, true, smooth, smoothScratchA,
                 smoothScratchB, leeOut, slopeOut, rawA, rawB, relA, relB);
         float threeWideLee = SnowLee.sampleBilinear(leeOut, TEST_MAP, -9.5, 0.5, 1.0, 0.0);
-        helper.assertTrue(threeWideLee > 81.0F, "3-wide wall lee 10 blocks behind was " + threeWideLee
-                + ", expected > 81");
+        helper.assertTrue(threeWideLee > 70.0F, "3-wide wall lee 10 blocks behind was " + threeWideLee
+                + ", expected > 70");
+
+        // 8. 70-block mountain + frozen lake + lakeside shelter: bounded wake reattaches near shoreline:
+        short lakeHeight = 63;
+        short mtnCrest = 133;
+        short shelterHeight = 70;
+        SnowLee.HeightLookup mountainLakeShelter = (x, z) -> {
+            if (x <= -40) {
+                return mtnCrest;
+            }
+            if (x < -5) {
+                return (short) (mtnCrest - 2 * (x + 40));
+            }
+            if (x >= 25 && x <= 32 && z >= -4 && z <= 3) {
+                return shelterHeight;
+            }
+            return lakeHeight;
+        };
+        double[] lakeSlopes = {0.45, 0.25};
+        for (double lakeSlope : lakeSlopes) {
+            runSmoothAndScan(mountainLakeShelter, TEST_MAP, TEST_STRIDES, 1.0, 0.0, lakeSlope, true, smooth,
+                    smoothScratchA, smoothScratchB, leeOut, slopeOut, rawA, rawB, relA, relB);
+            assertScanMatchesBruteForceSampled(helper, "70-block mountain lake (c=" + lakeSlope + ")",
+                    mountainLakeShelter, smooth, 1.0, 0.0, lakeSlope, true, leeOut);
+            float behindCrest = SnowLee.sampleBilinear(leeOut, TEST_MAP, -38.5, 0.5, 1.0, 0.0);
+            helper.assertTrue(behindCrest > 130.0F,
+                    "70-block mountain (c=" + lakeSlope + ") lee 1 block past crest was " + behindCrest
+                            + ", expected > 130");
+            float shorePlus20 = SnowLee.sampleBilinear(leeOut, TEST_MAP, 15.5, 0.5, 1.0, 0.0);
+            helper.assertTrue(shorePlus20 <= lakeHeight,
+                    "70-block mountain (c=" + lakeSlope + ") failed to reattach 20 blocks past shore: got "
+                            + shorePlus20);
+            float atShelterFront = SnowLee.sampleBilinear(leeOut, TEST_MAP, 24.5, 0.5, 1.0, 0.0);
+            double frontShare = SnowLee.leeShare(lakeHeight + 1.0, atShelterFront, lakeHeight, lakeHeight, 3.0);
+            checkNear(helper, "lakeside shelter upwind share (c=" + lakeSlope + ")", frontShare, 1.0);
+            float behindShelter = SnowLee.sampleBilinear(leeOut, TEST_MAP, 34.5, 0.5, 1.0, 0.0);
+            helper.assertTrue(behindShelter > lakeHeight + 4.0F,
+                    "lakeside shelter (c=" + lakeSlope + ") failed to cast its own lee: got " + behindShelter);
+        }
+
+        // 9. Diagonal ridge across-wind smoothness (no voxel sawteeth along oblique cliff contours):
+        SnowLee.HeightLookup diagonalCliff = (x, z) -> (x + z <= 0) ? (short) 84 : GROUND;
+        runSmoothAndScan(diagonalCliff, TEST_MAP, TEST_STRIDES, 1.0, 0.0, slope, true, smooth, smoothScratchA,
+                smoothScratchB, leeOut, slopeOut, rawA, rawB, relA, relB);
+        double diagSum = 0.0;
+        double diagSumSq = 0.0;
+        int diagCount = 0;
+        for (int step = -40; step <= 40; step++) {
+            double zCoord = step * 0.25;
+            double xCoord = 10.5 - zCoord;
+            double val = SnowLee.sampleBilinear(leeOut, TEST_MAP, xCoord, zCoord, 1.0, 0.0);
+            diagSum += val;
+            diagSumSq += val * val;
+            diagCount++;
+        }
+        double diagMean = diagSum / diagCount;
+        double diagVariance = diagSumSq / diagCount - diagMean * diagMean;
+        helper.assertTrue(diagVariance < 0.05,
+                "45-degree cliff contour variance was " + diagVariance + ", expected < 0.05");
+
+        double angle25 = Math.toRadians(25.0);
+        double cos25 = Math.cos(angle25);
+        double sin25 = Math.sin(angle25);
+        SnowLee.HeightLookup axisCliff = (x, z) -> x <= 0 ? (short) 84 : GROUND;
+        runSmoothAndScan(axisCliff, TEST_MAP, TEST_STRIDES, cos25, sin25, slope, true, smooth, smoothScratchA,
+                smoothScratchB, leeOut, slopeOut, rawA, rawB, relA, relB);
+        double obliqueSum = 0.0;
+        double obliqueSumSq = 0.0;
+        int obliqueCount = 0;
+        for (int step = -40; step <= 40; step++) {
+            double zCoord = step * 0.25;
+            double val = SnowLee.sampleBilinear(leeOut, TEST_MAP, 10.5, zCoord, cos25, sin25);
+            obliqueSum += val;
+            obliqueSumSq += val * val;
+            obliqueCount++;
+        }
+        double obliqueMean = obliqueSum / obliqueCount;
+        double obliqueVariance = obliqueSumSq / obliqueCount - obliqueMean * obliqueMean;
+        helper.assertTrue(obliqueVariance < 0.05,
+                "25-degree wind cliff contour variance was " + obliqueVariance + ", expected < 0.05");
 
         helper.succeed();
     }
@@ -258,12 +337,12 @@ public final class SnowLeeGameTests {
         float[] rawB = new float[SnowLee.MAP_SIZE * SnowLee.MAP_SIZE];
         float[] relA = new float[SnowLee.MAP_SIZE * SnowLee.MAP_SIZE];
         float[] relB = new float[SnowLee.MAP_SIZE * SnowLee.MAP_SIZE];
-        double slope = 0.2;
+        double slope = 0.02;
 
-        // Narrow tall wall 200 blocks upwind (within REACH = 256), huge mountain 400 blocks downwind, huge wall outside:
+        // Narrow 10-block wall 200 blocks upwind (within REACH = 256, below RELIEF_CAP_KNEE), huge mountain downwind:
         SnowLee.HeightLookup terrain = (x, z) -> {
             if (x == -200) {
-                return (short) 200;
+                return (short) 74;
             }
             if (x >= 400) {
                 return (short) 300;
@@ -280,9 +359,9 @@ public final class SnowLeeGameTests {
                 true, leeOut, slopeOut, rawA, rawB, relA, relB);
 
         float atAnchor = SnowLee.sampleBilinear(leeOut, SnowLee.MAP_SIZE, 0.5, 0.5, 1.0, 0.0);
-        // Raw gives 200 - 40 = 160; thin 1-block wall raises S(-200) by ~3.4 blocks -> S + e_rel ~ 156.6:
-        helper.assertTrue(atAnchor > 152.0F && atAnchor <= 160.1F,
-                "200-block upwind tall wall at anchor was " + atAnchor + " instead of about 156");
+        // Raw gives 74 - 4 = 70; thin 1-block wall raises S(-200) by ~0.25 blocks -> S + e_rel ~ 69.75 > GROUND (64):
+        helper.assertTrue(atAnchor > 67.0F && atAnchor <= 70.1F,
+                "200-block upwind 10-tall wall at anchor was " + atAnchor + " instead of about 69.75");
 
         // Upwind of the -200 wall (at x = -220), neither the out-of-window wall nor downwind mountain may wrap in:
         float upwindOfWall = SnowLee.sampleBilinear(leeOut, SnowLee.MAP_SIZE, -219.5, 0.5, 1.0, 0.0);
@@ -315,14 +394,41 @@ public final class SnowLeeGameTests {
         checkNear(helper, "snow layer on flat ground", SnowLee.leeShare(63.125, 63.85, 64.0, 64.0, 3.0), 1.0);
         checkNear(helper, "flat ground with band 0", SnowLee.leeShare(64.0, 63.85, 64.0, 64.0, 0.0), 1.0);
 
-        // Deep lee and shallow lee tip above ground:
+        // Deep lee and shallow lee tip above ground with C1 open-sky below-band fade:
         checkNear(helper, "deep lee on floor", SnowLee.leeShare(64.0, 70.0, 64.0, 64.0, 3.0), 0.0);
-        checkNear(helper, "deep lee at surface", SnowLee.leeShare(70.0, 70.0, 64.0, 64.0, 3.0), 0.0);
-        checkNear(helper, "deep lee halfway through band", SnowLee.leeShare(71.5, 70.0, 64.0, 64.0, 3.0), 0.5);
+        double tAtSurface = 1.25 / 4.25;
+        double expectedAtSurface = tAtSurface * tAtSurface * (3.0 - 2.0 * tAtSurface);
+        checkNear(helper, "deep lee at surface", SnowLee.leeShare(70.0, 70.0, 64.0, 64.0, 3.0), expectedAtSurface);
+        double tMidAbove = 2.75 / 4.25;
+        double expectedMidAbove = tMidAbove * tMidAbove * (3.0 - 2.0 * tMidAbove);
+        checkNear(helper, "deep lee halfway above surface", SnowLee.leeShare(71.5, 70.0, 64.0, 64.0, 3.0),
+                expectedMidAbove);
         checkNear(helper, "deep lee above band", SnowLee.leeShare(73.0, 70.0, 64.0, 64.0, 3.0), 1.0);
-        checkNear(helper, "shallow lee halfway through tip band", SnowLee.leeShare(65.5, 65.0, 64.0, 64.0, 3.0), 0.5);
+        double tShallow = (65.5 - 63.75) / 2.25;
+        double expectedShallow = tShallow * tShallow * (3.0 - 2.0 * tShallow);
+        checkNear(helper, "shallow lee halfway through tip band", SnowLee.leeShare(65.5, 65.0, 64.0, 64.0, 3.0),
+                expectedShallow);
         checkNear(helper, "sharp band below surface", SnowLee.leeShare(69.99, 70.0, 64.0, 64.0, 0.0), 0.0);
         checkNear(helper, "sharp band at surface", SnowLee.leeShare(70.0, 70.0, 64.0, 64.0, 0.0), 1.0);
+
+        // Ground-level leeShare continuity across leeDepth == 0 (no discontinuous splat cutoff):
+        double prevGroundShare = 1.0;
+        double maxGroundStep = 0.0;
+        for (int step = 0; step <= 70; step++) {
+            double sweepLee = 62.5 + step * 0.05;
+            double groundShare = SnowLee.leeShare(63.01, sweepLee, 63.0, 63.0, 3.0);
+            helper.assertTrue(groundShare <= prevGroundShare + 1.0e-9,
+                    "ground leeShare increased from " + prevGroundShare + " to " + groundShare + " at lee=" + sweepLee);
+            if (step > 0) {
+                maxGroundStep = Math.max(maxGroundStep, prevGroundShare - groundShare);
+            }
+            prevGroundShare = groundShare;
+        }
+        helper.assertTrue(maxGroundStep < 0.08,
+                "ground leeShare max 0.05-block step was " + maxGroundStep + ", expected < 0.08");
+        double justInsideTip = SnowLee.leeShare(63.01, 63.01, 63.0, 63.0, 3.0);
+        helper.assertTrue(justInsideTip > 0.99,
+                "ground leeShare at leeDepth=0.01 was " + justInsideTip + ", expected > 0.99");
 
         // Overhang cases (worldY < columnHeight - 1.0):
         // Under a 2-block ravine/cliff lip in cross-wind lee (H = 85, h = 82, S = 74, worldY = 70): hidden!
@@ -1178,6 +1284,8 @@ public final class SnowLeeGameTests {
         checkShaderConstant(helper, "snow_lee.glsl", leeGlsl, "SNOW_TERRAIN_FOLLOW_HEIGHT",
                 SnowLee.TERRAIN_FOLLOW_HEIGHT, 0.0);
         checkShaderConstant(helper, "snow_lee.glsl", leeGlsl, "SNOW_OVERHANG_MARGIN", SnowLee.OVERHANG_MARGIN, 0.0);
+        checkShaderConstant(helper, "snow_lee.glsl", leeGlsl, "SNOW_LEE_OPEN_SKY_BELOW_BAND",
+                SnowLee.OPEN_SKY_BELOW_BAND, 1.0e-6);
         checkShaderConstant(helper, "snow_lee.glsl", leeGlsl, "SNOW_LEE_MINIMUM_WIND_SPEED",
                 SnowLee.MINIMUM_WIND_SPEED, 0.0);
         checkShaderConstant(helper, "snow_lee.glsl", leeGlsl, "SNOW_CAVITY_MAP_SIZE", SnowLee.CAVITY_MAP_SIZE, 0.0);
@@ -1187,6 +1295,10 @@ public final class SnowLeeGameTests {
                 SnowLee.CAVITY_SLOPE_DISTANCE, 1.0e-6);
         checkShaderConstant(helper, "snow_lee.glsl", leeGlsl, "SNOW_CAVITY_SLOPE_LIMIT",
                 SnowLee.CAVITY_SLOPE_LIMIT, 1.0e-6);
+        checkShaderConstant(helper, "snow_lee.glsl", leeGlsl, "SNOW_CAVITY_BILINEAR_HEIGHT_TOLERANCE",
+                SnowLee.CAVITY_BILINEAR_HEIGHT_TOLERANCE, 1.0e-6);
+        checkShaderConstant(helper, "snow_lee.glsl", leeGlsl, "SNOW_CAVITY_MINIMUM_LIFT",
+                SnowLee.CAVITY_MINIMUM_LIFT, 1.0e-7);
 
         // snow_lee_build.fsh:
         checkLeeShaderConstants(helper, "snow_lee_build.fsh", leeBuildFsh);
@@ -1198,6 +1310,20 @@ public final class SnowLeeGameTests {
                 SnowLee.SMOOTH_SIZE, 0.0);
         checkShaderConstant(helper, "snow_lee_build.fsh", leeBuildFsh, "SNOW_SMOOTH_GRADIENT_STEP",
                 SnowLee.SMOOTH_GRADIENT_STEP, 0.0);
+        checkShaderConstant(helper, "snow_lee_build.fsh", leeBuildFsh, "SNOW_LEE_RELIEF_CAP_KNEE",
+                SnowLee.RELIEF_CAP_KNEE, 1.0e-6);
+        checkShaderConstant(helper, "snow_lee_build.fsh", leeBuildFsh, "SNOW_LEE_RELIEF_CAP_TAIL",
+                SnowLee.RELIEF_CAP_TAIL, 1.0e-6);
+        checkShaderConstant(helper, "snow_lee_build.fsh", leeBuildFsh, "SNOW_LEE_BLUFF_WAKE_SLOPE",
+                SnowLee.BLUFF_WAKE_SLOPE, 1.0e-6);
+        checkShaderConstant(helper, "snow_lee_build.fsh", leeBuildFsh, "SNOW_LEE_ACROSS_SMOOTH_RADIUS",
+                SnowLee.ACROSS_SMOOTH_RADIUS, 0.0);
+        checkShaderConstant(helper, "snow_lee_build.fsh", leeBuildFsh, "SNOW_LEE_ACROSS_SMOOTH_SIGMA",
+                SnowLee.ACROSS_SMOOTH_SIGMA, 1.0e-6);
+        checkShaderConstant(helper, "snow_lee_build.fsh", leeBuildFsh, "SNOW_LEE_SCAN_PASSES",
+                SnowLee.SCAN_PASSES, 0.0);
+        checkShaderConstant(helper, "snow_lee_build.fsh", leeBuildFsh, "SNOW_LEE_SMOOTH_ACROSS_PASS",
+                SnowLee.SMOOTH_ACROSS_PASS, 0.0);
 
         // snow_smooth_build.fsh:
         checkShaderConstant(helper, "snow_smooth_build.fsh", smoothBuildFsh, "SNOW_SMOOTH_SCALE",
@@ -1235,11 +1361,25 @@ public final class SnowLeeGameTests {
         checkShaderConstant(helper, "fog_cavity_build.fsh", cavityBuildFsh, "FOG_CAVITY_DIAGONAL_STEP",
                 FogCavity.DIAGONAL_STEP, 1.0e-6);
         checkShaderConstant(helper, "fog_cavity_build.fsh", cavityBuildFsh, "FOG_CAVITY_CARDINAL_FINAL_PASS",
-                FogCavity.DIAGONAL_FIRST_PASS - 1, 0.0);
+                FogCavity.CARDINAL_FINAL_PASS, 0.0);
         checkShaderConstant(helper, "fog_cavity_build.fsh", cavityBuildFsh, "FOG_CAVITY_DIAGONAL_FIRST_PASS",
                 FogCavity.DIAGONAL_FIRST_PASS, 0.0);
         checkShaderConstant(helper, "fog_cavity_build.fsh", cavityBuildFsh, "FOG_CAVITY_DIAGONAL_FINAL_PASS",
-                FogCavity.TOTAL_PASSES - 1, 0.0);
+                FogCavity.DIAGONAL_FINAL_PASS, 0.0);
+        checkShaderConstant(helper, "fog_cavity_build.fsh", cavityBuildFsh, "FOG_CAVITY_BLUR_X_PASS",
+                FogCavity.BLUR_X_PASS, 0.0);
+        checkShaderConstant(helper, "fog_cavity_build.fsh", cavityBuildFsh, "FOG_CAVITY_BLUR_Z_PASS",
+                FogCavity.BLUR_Z_PASS, 0.0);
+        checkShaderConstant(helper, "fog_cavity_build.fsh", cavityBuildFsh, "FOG_CAVITY_MUTUAL_RAMP",
+                FogCavity.MUTUAL_RAMP, 1.0e-6);
+        checkShaderConstant(helper, "fog_cavity_build.fsh", cavityBuildFsh, "FOG_CAVITY_BLUR_RADIUS",
+                FogCavity.BLUR_RADIUS, 0.0);
+        checkShaderConstant(helper, "fog_cavity_build.fsh", cavityBuildFsh, "FOG_CAVITY_BLUR_SIGMA",
+                FogCavity.BLUR_SIGMA, 1.0e-6);
+        checkShaderConstant(helper, "fog_cavity_build.fsh", cavityBuildFsh, "FOG_CAVITY_BLUR_HEIGHT_TOLERANCE",
+                FogCavity.BLUR_HEIGHT_TOLERANCE, 1.0e-6);
+        checkShaderConstant(helper, "fog_cavity_build.fsh", cavityBuildFsh, "FOG_CAVITY_MINIMUM_LIFT",
+                FogCavity.MINIMUM_LIFT, 1.0e-7);
 
         // snow_walk.glsl cavity and blowing structure constants:
         checkShaderConstant(helper, "snow_walk.glsl", snowWalkGlsl, "FOG_CAVITY_MAP_SIZE", FogCavity.MAP_SIZE, 0.0);

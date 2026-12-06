@@ -76,13 +76,33 @@ public final class FogCavity {
      */
     public static final int DIAGONAL_SCAN_PASSES = 5;
     /**
-     * Index of the first pass of the diagonal batch (passes 0..5 are cardinal, passes 6..11 are diagonal).
+     * Index of the final pass of the cardinal batch (passes 0..5 are cardinal).
+     */
+    public static final int CARDINAL_FINAL_PASS = CARDINAL_SCAN_PASSES;
+    /**
+     * Index of the first pass of the diagonal batch (passes 6..11 are diagonal).
      */
     public static final int DIAGONAL_FIRST_PASS = CARDINAL_SCAN_PASSES + 1;
     /**
-     * Total GPU passes of one full cavity map rebuild (6 cardinal plus 6 diagonal).
+     * Index of the final pass of the diagonal batch.
      */
-    public static final int TOTAL_PASSES = (CARDINAL_SCAN_PASSES + 1) + (DIAGONAL_SCAN_PASSES + 1);
+    public static final int DIAGONAL_FINAL_PASS = DIAGONAL_FIRST_PASS + DIAGONAL_SCAN_PASSES;
+    /**
+     * Index of the horizontal height-matched bilateral Gaussian feathering pass.
+     */
+    public static final int BLUR_X_PASS = DIAGONAL_FINAL_PASS + 1;
+    /**
+     * Index of the vertical height-matched bilateral Gaussian feathering and publish pass.
+     */
+    public static final int BLUR_Z_PASS = BLUR_X_PASS + 1;
+    /**
+     * Number of separable bilateral Gaussian feathering passes after the four-axis scans.
+     */
+    public static final int BLUR_PASSES = 2;
+    /**
+     * Total GPU passes of one full cavity map rebuild (6 cardinal, 6 diagonal, 2 bilateral blur).
+     */
+    public static final int TOTAL_PASSES = (CARDINAL_SCAN_PASSES + 1) + (DIAGONAL_SCAN_PASSES + 1) + BLUR_PASSES;
     /**
      * Minimum opposing-wall slope (blocks dropped per block distance) required to enclose a cavity. An open canyon
      * requires depth / width > ENCLOSURE_SLOPE / 2 = 0.325 to begin enclosing at its floor, leaving gentle 1:2
@@ -93,6 +113,28 @@ public final class FogCavity {
      * Euclidean step length in blocks of one diagonal grid step (1, 1) or (1, -1).
      */
     public static final double DIAGONAL_STEP = Math.sqrt(2.0);
+    /**
+     * Smoothstep ramp width in blocks over which lip-capped mutual enclosure rises from 0 to full strength once both
+     * opposing walls exceed the local column height.
+     */
+    public static final double MUTUAL_RAMP = 0.75;
+    /**
+     * Half-width in texels of each separable bilateral Gaussian feathering pass.
+     */
+    public static final int BLUR_RADIUS = 5;
+    /**
+     * Standard deviation in texels of each separable bilateral Gaussian feathering pass.
+     */
+    public static final double BLUR_SIGMA = 2.2;
+    /**
+     * Maximum terrain height difference in blocks allowed between neighbors during bilateral cavity feathering and
+     * height-matched 2x2 sampling.
+     */
+    public static final double BLUR_HEIGHT_TOLERANCE = 2.5;
+    /**
+     * Minimum smoothed surface lift in blocks required to publish an enclosing cavity surface instead of NO_HEIGHT.
+     */
+    public static final double MINIMUM_LIFT = 1.0e-4;
     /**
      * Wind speed in blocks per second at or below which cavity thinning is completely off.
      */
@@ -118,6 +160,17 @@ public final class FogCavity {
     private static final int CHUNK_WIDTH = 16;
     private static final int[] CARDINAL_STRIDES = {1, 2, 4, 8, 16};
     private static final int[] DIAGONAL_STRIDES = {1, 2, 4, 8, 7};
+    private static final float[] BLUR_WEIGHTS = buildBlurWeights();
+
+    private static float[] buildBlurWeights() {
+        float[] weights = new float[2 * BLUR_RADIUS + 1];
+        float sigma = (float) BLUR_SIGMA;
+        for (int offset = -BLUR_RADIUS; offset <= BLUR_RADIUS; offset++) {
+            float scaled = offset / sigma;
+            weights[offset + BLUR_RADIUS] = (float) Math.exp(-0.5 * scaled * scaled);
+        }
+        return weights;
+    }
 
     private FogCavity() {
     }
@@ -243,8 +296,9 @@ public final class FogCavity {
     }
 
     /**
-     * Runs the exact 12-pass GPU cavity enclosure scan (6 cardinal plus 6 diagonal) on the CPU in single precision,
-     * writing mapSize by mapSize flat enclosure heights into output (z outer, x inner), matching fog_cavity_build.fsh.
+     * Runs the exact 14-pass GPU cavity enclosure scan (6 cardinal, 6 diagonal, 2 bilateral blur) on the CPU in single
+     * precision, writing mapSize by mapSize flat enclosure heights into output (z outer, x inner), matching
+     * fog_cavity_build.fsh.
      */
     public static void scan(int mapSize, int[] cardinalStrides, int[] diagonalStrides, SnowLee.HeightLookup heights,
             int minX, int minZ, int windowMinX, int windowMinZ, int windowSize, double slope, boolean applyPerpMin,
@@ -254,226 +308,284 @@ public final class FogCavity {
     }
 
     /**
-     * Runs the exact 12-pass GPU cavity enclosure scan (6 cardinal plus 6 diagonal) on the CPU in single precision,
-     * writing mapSize by mapSize flat enclosure heights into output and the lower lip of the winning axis's two walls
-     * into lipOutput (when non-null), matching fog_cavity_build.fsh.
+     * Runs the exact 14-pass GPU cavity enclosure scan (6 cardinal, 6 diagonal, 2 bilateral blur) on the CPU in single
+     * precision, writing mapSize by mapSize flat enclosure heights into output and the lower lip of the winning axis's
+     * two walls into lipOutput (when non-null), matching fog_cavity_build.fsh.
      */
     public static void scan(int mapSize, int[] cardinalStrides, int[] diagonalStrides, SnowLee.HeightLookup heights,
             int minX, int minZ, int windowMinX, int windowMinZ, int windowSize, double slope, boolean applyPerpMin,
             float[] output, float[] lipOutput) {
         int texelCount = mapSize * mapSize;
+        float[] colHeights = new float[texelCount];
         float[] workA = new float[texelCount * 4];
         float[] workB = new float[texelCount * 4];
         float[] distanceWorkA = new float[texelCount * 4];
         float[] distanceWorkB = new float[texelCount * 4];
-        float[] cardinal = new float[texelCount];
-        float[] cardinalLip = new float[texelCount];
+        float[] bestWorkA = new float[texelCount * 2];
+        float[] bestWorkB = new float[texelCount * 2];
         float[] wall = new float[2];
+        float[] axisA = new float[2];
+        float[] axisB = new float[2];
         float floatSlope = (float) slope;
         float diagSlope = (float) (slope * DIAGONAL_STEP);
         float noHeight = (float) NO_HEIGHT;
         float threshold = (float) NO_HEIGHT_THRESHOLD;
+        float heightTolerance = (float) BLUR_HEIGHT_TOLERANCE;
+        float minimumLift = (float) MINIMUM_LIFT;
 
-        // Pass 0: cardinal resample one step along +X (0), -X (1), +Z (2), -Z (3):
+        // Pass 0: cardinal eroded resample one step along +X (0), -X (1), +Z (2), -Z (3) and initial lifts:
         for (int iz = 0; iz < mapSize; iz++) {
             int worldZ = minZ + iz;
             for (int ix = 0; ix < mapSize; ix++) {
                 int worldX = minX + ix;
-                int base = (iz * mapSize + ix) * 4;
-                workA[base] = sampleWithDrop(heights, windowMinX, windowMinZ, windowSize, worldX + 1, worldZ,
-                        floatSlope, noHeight, threshold);
-                workA[base + 1] = sampleWithDrop(heights, windowMinX, windowMinZ, windowSize, worldX - 1, worldZ,
-                        floatSlope, noHeight, threshold);
-                workA[base + 2] = sampleWithDrop(heights, windowMinX, windowMinZ, windowSize, worldX, worldZ + 1,
-                        floatSlope, noHeight, threshold);
-                workA[base + 3] = sampleWithDrop(heights, windowMinX, windowMinZ, windowSize, worldX, worldZ - 1,
-                        floatSlope, noHeight, threshold);
+                int index = iz * mapSize + ix;
+                float colH = rawHeightAt(null, heights, windowMinX, windowMinZ, windowSize, worldX, worldZ, noHeight);
+                colHeights[index] = colH;
+                int base = index * 4;
+                float plusX = sampleErodedWithDrop(null, heights, windowMinX, windowMinZ, windowSize,
+                        worldX + 1, worldZ, 0, 1, floatSlope, applyPerpMin, noHeight, threshold);
+                float minusX = sampleErodedWithDrop(null, heights, windowMinX, windowMinZ, windowSize,
+                        worldX - 1, worldZ, 0, 1, floatSlope, applyPerpMin, noHeight, threshold);
+                float plusZ = sampleErodedWithDrop(null, heights, windowMinX, windowMinZ, windowSize,
+                        worldX, worldZ + 1, 1, 0, floatSlope, applyPerpMin, noHeight, threshold);
+                float minusZ = sampleErodedWithDrop(null, heights, windowMinX, windowMinZ, windowSize,
+                        worldX, worldZ - 1, 1, 0, floatSlope, applyPerpMin, noHeight, threshold);
+                workA[base] = plusX;
+                workA[base + 1] = minusX;
+                workA[base + 2] = plusZ;
+                workA[base + 3] = minusZ;
                 for (int channel = 0; channel < 4; channel++) {
                     distanceWorkA[base + channel] = 1.0F;
                 }
+                combineAxisLifts(plusX, 1.0F, minusX, 1.0F, floatSlope, colH, threshold, axisA);
+                combineAxisLifts(plusZ, 1.0F, minusZ, 1.0F, floatSlope, colH, threshold, axisB);
+                int bestBase = index * 2;
+                bestWorkA[bestBase] = axisA[0];
+                bestWorkA[bestBase + 1] = axisA[1];
+                updateBestLifts(bestWorkA, bestBase, axisB[0], axisB[1]);
             }
         }
 
-        // Passes 1..cardinalStrides.length: cardinal doubling scan; final pass applies 3-texel perp min and combines:
+        // Passes 1..cardinalStrides.length: cardinal doubling scan with multi-scale best lift updates:
         float[] source = workA;
         float[] target = workB;
         float[] distanceSource = distanceWorkA;
         float[] distanceTarget = distanceWorkB;
+        float[] bestSource = bestWorkA;
+        float[] bestTarget = bestWorkB;
         for (int pass = 0; pass < cardinalStrides.length; pass++) {
             int stride = cardinalStrides[pass];
-            boolean finalPass = pass == cardinalStrides.length - 1;
             float drop = floatSlope * stride;
             for (int iz = 0; iz < mapSize; iz++) {
                 for (int ix = 0; ix < mapSize; ix++) {
-                    if (!finalPass) {
-                        int base = (iz * mapSize + ix) * 4;
-                        scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, stride, 0, 0, base,
-                                drop, stride, threshold, wall);
-                        scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, -stride, 0, 1, base,
-                                drop, stride, threshold, wall);
-                        scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, 0, stride, 2, base,
-                                drop, stride, threshold, wall);
-                        scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, 0, -stride, 3, base,
-                                drop, stride, threshold, wall);
-                        continue;
-                    }
-                    finalWall(source, distanceSource, mapSize, ix, iz, stride, 0, 0, drop, stride, applyPerpMin, 0, 1,
-                            threshold, wall);
-                    float plusX = wall[0];
-                    float plusXDistance = wall[1];
-                    finalWall(source, distanceSource, mapSize, ix, iz, -stride, 0, 1, drop, stride, applyPerpMin, 0,
-                            1, threshold, wall);
-                    float minusX = wall[0];
-                    float minusXDistance = wall[1];
-                    finalWall(source, distanceSource, mapSize, ix, iz, 0, stride, 2, drop, stride, applyPerpMin, 1, 0,
-                            threshold, wall);
-                    float plusZ = wall[0];
-                    float plusZDistance = wall[1];
-                    finalWall(source, distanceSource, mapSize, ix, iz, 0, -stride, 3, drop, stride, applyPerpMin, 1,
-                            0, threshold, wall);
-                    float minusZ = wall[0];
-                    float minusZDistance = wall[1];
-                    float surfX = combineAxisSurface(plusX, plusXDistance, minusX, minusXDistance, floatSlope,
-                            noHeight, threshold);
-                    float lipX = combineAxisLip(plusX, plusXDistance, minusX, minusXDistance, floatSlope, noHeight,
-                            threshold);
-                    float surfZ = combineAxisSurface(plusZ, plusZDistance, minusZ, minusZDistance, floatSlope,
-                            noHeight, threshold);
-                    float lipZ = combineAxisLip(plusZ, plusZDistance, minusZ, minusZDistance, floatSlope, noHeight,
-                            threshold);
                     int index = iz * mapSize + ix;
-                    if (surfZ > surfX) {
-                        cardinal[index] = surfZ;
-                        cardinalLip[index] = lipZ;
-                    } else if (surfX > surfZ) {
-                        cardinal[index] = surfX;
-                        cardinalLip[index] = lipX;
-                    } else {
-                        cardinal[index] = surfX;
-                        cardinalLip[index] = Math.max(lipX, lipZ);
-                    }
+                    int base = index * 4;
+                    scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, stride, 0, 0, base,
+                            drop, stride, threshold, wall);
+                    float plusX = wall[0];
+                    float plusXDist = wall[1];
+                    scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, -stride, 0, 1, base,
+                            drop, stride, threshold, wall);
+                    float minusX = wall[0];
+                    float minusXDist = wall[1];
+                    scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, 0, stride, 2, base,
+                            drop, stride, threshold, wall);
+                    float plusZ = wall[0];
+                    float plusZDist = wall[1];
+                    scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, 0, -stride, 3, base,
+                            drop, stride, threshold, wall);
+                    float minusZ = wall[0];
+                    float minusZDist = wall[1];
+                    float colH = colHeights[index];
+                    combineAxisLifts(plusX, plusXDist, minusX, minusXDist, floatSlope, colH, threshold, axisA);
+                    combineAxisLifts(plusZ, plusZDist, minusZ, minusZDist, floatSlope, colH, threshold, axisB);
+                    int bestBase = index * 2;
+                    bestTarget[bestBase] = bestSource[bestBase];
+                    bestTarget[bestBase + 1] = bestSource[bestBase + 1];
+                    updateBestLifts(bestTarget, bestBase, axisA[0], axisA[1]);
+                    updateBestLifts(bestTarget, bestBase, axisB[0], axisB[1]);
                 }
             }
-            if (!finalPass) {
-                float[] swap = source;
-                source = target;
-                target = swap;
-                float[] distanceSwap = distanceSource;
-                distanceSource = distanceTarget;
-                distanceTarget = distanceSwap;
-            }
+            float[] swap = source;
+            source = target;
+            target = swap;
+            float[] distanceSwap = distanceSource;
+            distanceSource = distanceTarget;
+            distanceTarget = distanceSwap;
+            float[] bestSwap = bestSource;
+            bestSource = bestTarget;
+            bestTarget = bestSwap;
         }
 
-        // Diagonal resample one step along (+1,+1), (-1,-1), (+1,-1), (-1,+1):
-        source = workA;
-        target = workB;
-        distanceSource = distanceWorkA;
-        distanceTarget = distanceWorkB;
+        // Pass 6: diagonal eroded resample one step along (+1,+1), (-1,-1), (+1,-1), (-1,+1):
         for (int iz = 0; iz < mapSize; iz++) {
             int worldZ = minZ + iz;
             for (int ix = 0; ix < mapSize; ix++) {
                 int worldX = minX + ix;
-                int base = (iz * mapSize + ix) * 4;
-                source[base] = sampleWithDrop(heights, windowMinX, windowMinZ, windowSize, worldX + 1, worldZ + 1,
-                        diagSlope, noHeight, threshold);
-                source[base + 1] = sampleWithDrop(heights, windowMinX, windowMinZ, windowSize, worldX - 1, worldZ - 1,
-                        diagSlope, noHeight, threshold);
-                source[base + 2] = sampleWithDrop(heights, windowMinX, windowMinZ, windowSize, worldX + 1, worldZ - 1,
-                        diagSlope, noHeight, threshold);
-                source[base + 3] = sampleWithDrop(heights, windowMinX, windowMinZ, windowSize, worldX - 1, worldZ + 1,
-                        diagSlope, noHeight, threshold);
+                int index = iz * mapSize + ix;
+                int base = index * 4;
+                float pp = sampleErodedWithDrop(null, heights, windowMinX, windowMinZ, windowSize,
+                        worldX + 1, worldZ + 1, 1, -1, diagSlope, applyPerpMin, noHeight, threshold);
+                float mm = sampleErodedWithDrop(null, heights, windowMinX, windowMinZ, windowSize,
+                        worldX - 1, worldZ - 1, 1, -1, diagSlope, applyPerpMin, noHeight, threshold);
+                float pm = sampleErodedWithDrop(null, heights, windowMinX, windowMinZ, windowSize,
+                        worldX + 1, worldZ - 1, 1, 1, diagSlope, applyPerpMin, noHeight, threshold);
+                float mp = sampleErodedWithDrop(null, heights, windowMinX, windowMinZ, windowSize,
+                        worldX - 1, worldZ + 1, 1, 1, diagSlope, applyPerpMin, noHeight, threshold);
+                target[base] = pp;
+                target[base + 1] = mm;
+                target[base + 2] = pm;
+                target[base + 3] = mp;
                 for (int channel = 0; channel < 4; channel++) {
-                    distanceSource[base + channel] = 1.0F;
+                    distanceTarget[base + channel] = 1.0F;
+                }
+                float colH = colHeights[index];
+                combineAxisLifts(pp, 1.0F, mm, 1.0F, diagSlope, colH, threshold, axisA);
+                combineAxisLifts(pm, 1.0F, mp, 1.0F, diagSlope, colH, threshold, axisB);
+                int bestBase = index * 2;
+                bestTarget[bestBase] = bestSource[bestBase];
+                bestTarget[bestBase + 1] = bestSource[bestBase + 1];
+                updateBestLifts(bestTarget, bestBase, axisA[0], axisA[1]);
+                updateBestLifts(bestTarget, bestBase, axisB[0], axisB[1]);
+            }
+        }
+        {
+            float[] swap = source;
+            source = target;
+            target = swap;
+            float[] distanceSwap = distanceSource;
+            distanceSource = distanceTarget;
+            distanceTarget = distanceSwap;
+            float[] bestSwap = bestSource;
+            bestSource = bestTarget;
+            bestTarget = bestSwap;
+        }
+
+        // Passes 7..11: diagonal doubling scan with multi-scale best lift updates:
+        for (int pass = 0; pass < diagonalStrides.length; pass++) {
+            int stride = diagonalStrides[pass];
+            float drop = diagSlope * stride;
+            for (int iz = 0; iz < mapSize; iz++) {
+                for (int ix = 0; ix < mapSize; ix++) {
+                    int index = iz * mapSize + ix;
+                    int base = index * 4;
+                    scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, stride, stride, 0,
+                            base, drop, stride, threshold, wall);
+                    float pp = wall[0];
+                    float ppDist = wall[1];
+                    scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, -stride, -stride, 1,
+                            base, drop, stride, threshold, wall);
+                    float mm = wall[0];
+                    float mmDist = wall[1];
+                    scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, stride, -stride, 2,
+                            base, drop, stride, threshold, wall);
+                    float pm = wall[0];
+                    float pmDist = wall[1];
+                    scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, -stride, stride, 3,
+                            base, drop, stride, threshold, wall);
+                    float mp = wall[0];
+                    float mpDist = wall[1];
+                    float colH = colHeights[index];
+                    combineAxisLifts(pp, ppDist, mm, mmDist, diagSlope, colH, threshold, axisA);
+                    combineAxisLifts(pm, pmDist, mp, mpDist, diagSlope, colH, threshold, axisB);
+                    int bestBase = index * 2;
+                    bestTarget[bestBase] = bestSource[bestBase];
+                    bestTarget[bestBase + 1] = bestSource[bestBase + 1];
+                    updateBestLifts(bestTarget, bestBase, axisA[0], axisA[1]);
+                    updateBestLifts(bestTarget, bestBase, axisB[0], axisB[1]);
+                }
+            }
+            float[] swap = source;
+            source = target;
+            target = swap;
+            float[] distanceSwap = distanceSource;
+            distanceSource = distanceTarget;
+            distanceTarget = distanceSwap;
+            float[] bestSwap = bestSource;
+            bestSource = bestTarget;
+            bestTarget = bestSwap;
+        }
+
+        // Pass 12: horizontal height-matched bilateral Gaussian over bestSource -> bestTarget:
+        for (int iz = 0; iz < mapSize; iz++) {
+            int rowStart = iz * mapSize;
+            for (int ix = 0; ix < mapSize; ix++) {
+                int index = rowStart + ix;
+                int bestBase = index * 2;
+                float colH = colHeights[index];
+                if (!(colH > threshold)) {
+                    bestTarget[bestBase] = 0.0F;
+                    bestTarget[bestBase + 1] = 0.0F;
+                    continue;
+                }
+                float accSurf = 0.0F;
+                float accBrake = 0.0F;
+                float weightSum = 0.0F;
+                for (int offset = -BLUR_RADIUS; offset <= BLUR_RADIUS; offset++) {
+                    int sampleX = clampIndex(ix + offset, mapSize);
+                    int sampleIdx = rowStart + sampleX;
+                    float sampleH = colHeights[sampleIdx];
+                    if (sampleH > threshold && Math.abs(sampleH - colH) <= heightTolerance) {
+                        float weight = BLUR_WEIGHTS[offset + BLUR_RADIUS];
+                        int sampleBase = sampleIdx * 2;
+                        accSurf += weight * bestSource[sampleBase];
+                        accBrake += weight * bestSource[sampleBase + 1];
+                        weightSum += weight;
+                    }
+                }
+                if (weightSum > 0.0F) {
+                    bestTarget[bestBase] = accSurf / weightSum;
+                    bestTarget[bestBase + 1] = accBrake / weightSum;
+                } else {
+                    bestTarget[bestBase] = 0.0F;
+                    bestTarget[bestBase + 1] = 0.0F;
                 }
             }
         }
 
-        // Diagonal doubling passes; final pass combines with cardinal into output and optional lipOutput:
-        for (int pass = 0; pass < diagonalStrides.length; pass++) {
-            int stride = diagonalStrides[pass];
-            boolean finalPass = pass == diagonalStrides.length - 1;
-            float drop = diagSlope * stride;
-            for (int iz = 0; iz < mapSize; iz++) {
-                for (int ix = 0; ix < mapSize; ix++) {
-                    if (!finalPass) {
-                        int base = (iz * mapSize + ix) * 4;
-                        scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, stride, stride, 0,
-                                base, drop, stride, threshold, wall);
-                        scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, -stride, -stride, 1,
-                                base, drop, stride, threshold, wall);
-                        scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, stride, -stride, 2,
-                                base, drop, stride, threshold, wall);
-                        scanStep(source, distanceSource, target, distanceTarget, mapSize, ix, iz, -stride, stride, 3,
-                                base, drop, stride, threshold, wall);
-                        continue;
-                    }
-                    finalWall(source, distanceSource, mapSize, ix, iz, stride, stride, 0, drop, stride, applyPerpMin,
-                            1, -1, threshold, wall);
-                    float pp = wall[0];
-                    float ppDistance = wall[1];
-                    finalWall(source, distanceSource, mapSize, ix, iz, -stride, -stride, 1, drop, stride,
-                            applyPerpMin, 1, -1, threshold, wall);
-                    float mm = wall[0];
-                    float mmDistance = wall[1];
-                    finalWall(source, distanceSource, mapSize, ix, iz, stride, -stride, 2, drop, stride, applyPerpMin,
-                            1, 1, threshold, wall);
-                    float pm = wall[0];
-                    float pmDistance = wall[1];
-                    finalWall(source, distanceSource, mapSize, ix, iz, -stride, stride, 3, drop, stride, applyPerpMin,
-                            1, 1, threshold, wall);
-                    float mp = wall[0];
-                    float mpDistance = wall[1];
-                    float surfD1 = combineAxisSurface(pp, ppDistance, mm, mmDistance, diagSlope, noHeight, threshold);
-                    float lipD1 = combineAxisLip(pp, ppDistance, mm, mmDistance, diagSlope, noHeight, threshold);
-                    float surfD2 = combineAxisSurface(pm, pmDistance, mp, mpDistance, diagSlope, noHeight, threshold);
-                    float lipD2 = combineAxisLip(pm, pmDistance, mp, mpDistance, diagSlope, noHeight, threshold);
-                    float diagSurf;
-                    float diagLip;
-                    if (surfD2 > surfD1) {
-                        diagSurf = surfD2;
-                        diagLip = lipD2;
-                    } else if (surfD1 > surfD2) {
-                        diagSurf = surfD1;
-                        diagLip = lipD1;
-                    } else {
-                        diagSurf = surfD1;
-                        diagLip = Math.max(lipD1, lipD2);
-                    }
-                    int index = iz * mapSize + ix;
-                    float cardSurf = cardinal[index];
-                    float cardLip = cardinalLip[index];
-                    if (diagSurf > cardSurf) {
-                        output[index] = diagSurf;
-                        if (lipOutput != null) {
-                            lipOutput[index] = diagLip;
+        // Pass 13: vertical height-matched bilateral Gaussian over bestTarget -> output and optional lipOutput:
+        for (int iz = 0; iz < mapSize; iz++) {
+            for (int ix = 0; ix < mapSize; ix++) {
+                int index = iz * mapSize + ix;
+                float colH = colHeights[index];
+                float pubSurf = noHeight;
+                float pubLip = noHeight;
+                if (colH > threshold) {
+                    float accSurf = 0.0F;
+                    float accBrake = 0.0F;
+                    float weightSum = 0.0F;
+                    for (int offset = -BLUR_RADIUS; offset <= BLUR_RADIUS; offset++) {
+                        int sampleZ = clampIndex(iz + offset, mapSize);
+                        int sampleIdx = sampleZ * mapSize + ix;
+                        float sampleH = colHeights[sampleIdx];
+                        if (sampleH > threshold && Math.abs(sampleH - colH) <= heightTolerance) {
+                            float weight = BLUR_WEIGHTS[offset + BLUR_RADIUS];
+                            int sampleBase = sampleIdx * 2;
+                            accSurf += weight * bestTarget[sampleBase];
+                            accBrake += weight * bestTarget[sampleBase + 1];
+                            weightSum += weight;
                         }
-                    } else if (cardSurf > diagSurf) {
-                        output[index] = cardSurf;
-                        if (lipOutput != null) {
-                            lipOutput[index] = cardLip;
-                        }
-                    } else {
-                        output[index] = cardSurf;
-                        if (lipOutput != null) {
-                            lipOutput[index] = Math.max(cardLip, diagLip);
+                    }
+                    if (weightSum > 0.0F) {
+                        float smoothedSurf = accSurf / weightSum;
+                        float smoothedBrake = accBrake / weightSum;
+                        if (smoothedSurf > minimumLift) {
+                            pubSurf = colH + smoothedSurf;
+                            pubLip = colH + Math.max(smoothedSurf, smoothedBrake);
                         }
                     }
                 }
-            }
-            if (!finalPass) {
-                float[] swap = source;
-                source = target;
-                target = swap;
-                float[] distanceSwap = distanceSource;
-                distanceSource = distanceTarget;
-                distanceTarget = distanceSwap;
+                output[index] = pubSurf;
+                if (lipOutput != null) {
+                    lipOutput[index] = pubLip;
+                }
             }
         }
     }
 
     /**
      * Independent brute-force evaluation of one texel (texelX, texelZ) of the flat cavity enclosure map across all four
-     * opposing-wall axes, for verifying scan in GameTests.
+     * opposing-wall axes and both bilateral feathering passes, for verifying scan in GameTests.
      */
     public static float bruteForceTexel(int mapSize, int cardinalReach, int diagonalReach,
             SnowLee.HeightLookup heights, int minX, int minZ, int windowMinX, int windowMinZ, int windowSize,
@@ -491,95 +603,175 @@ public final class FogCavity {
     public static void bruteForceTexelPair(int mapSize, int cardinalReach, int diagonalReach,
             SnowLee.HeightLookup heights, int minX, int minZ, int windowMinX, int windowMinZ, int windowSize,
             double slope, boolean applyPerpMin, int texelX, int texelZ, float[] out) {
+        float noHeight = (float) NO_HEIGHT;
+        float threshold = (float) NO_HEIGHT_THRESHOLD;
+        float heightTolerance = (float) BLUR_HEIGHT_TOLERANCE;
+        float minimumLift = (float) MINIMUM_LIFT;
         float floatSlope = (float) slope;
         float diagSlope = (float) (slope * DIAGONAL_STEP);
-        float[] axisOut = new float[2];
-        bruteForceAxis(mapSize, cardinalReach, heights, minX, minZ, windowMinX, windowMinZ, windowSize, 1, 0, 0, 1,
-                floatSlope, applyPerpMin, texelX, texelZ, axisOut);
-        float bestSurf = axisOut[0];
-        float bestLip = axisOut[1];
-
-        bruteForceAxis(mapSize, cardinalReach, heights, minX, minZ, windowMinX, windowMinZ, windowSize, 0, 1, 1, 0,
-                floatSlope, applyPerpMin, texelX, texelZ, axisOut);
-        if (axisOut[0] > bestSurf) {
-            bestSurf = axisOut[0];
-            bestLip = axisOut[1];
-        } else if (axisOut[0] == bestSurf) {
-            bestLip = Math.max(bestLip, axisOut[1]);
+        float centerH = rawHeightAt(null, heights, windowMinX, windowMinZ, windowSize, minX + texelX, minZ + texelZ,
+                noHeight);
+        if (!(centerH > threshold)) {
+            out[0] = noHeight;
+            out[1] = noHeight;
+            return;
         }
-
-        bruteForceAxis(mapSize, diagonalReach, heights, minX, minZ, windowMinX, windowMinZ, windowSize, 1, 1, 1, -1,
-                diagSlope, applyPerpMin, texelX, texelZ, axisOut);
-        if (axisOut[0] > bestSurf) {
-            bestSurf = axisOut[0];
-            bestLip = axisOut[1];
-        } else if (axisOut[0] == bestSurf) {
-            bestLip = Math.max(bestLip, axisOut[1]);
+        float[] rawLift = new float[2];
+        float[] axisLift = new float[2];
+        float vAccSurf = 0.0F;
+        float vAccBrake = 0.0F;
+        float vWeightSum = 0.0F;
+        for (int dz = -BLUR_RADIUS; dz <= BLUR_RADIUS; dz++) {
+            int sampleZ = clampIndex(texelZ + dz, mapSize);
+            float rowCenterH = rawHeightAt(null, heights, windowMinX, windowMinZ, windowSize, minX + texelX,
+                    minZ + sampleZ, noHeight);
+            if (!(rowCenterH > threshold) || Math.abs(rowCenterH - centerH) > heightTolerance) {
+                continue;
+            }
+            float hAccSurf = 0.0F;
+            float hAccBrake = 0.0F;
+            float hWeightSum = 0.0F;
+            for (int dx = -BLUR_RADIUS; dx <= BLUR_RADIUS; dx++) {
+                int sampleX = clampIndex(texelX + dx, mapSize);
+                float sampleH = rawHeightAt(null, heights, windowMinX, windowMinZ, windowSize, minX + sampleX,
+                        minZ + sampleZ, noHeight);
+                if (!(sampleH > threshold) || Math.abs(sampleH - rowCenterH) > heightTolerance) {
+                    continue;
+                }
+                bruteForceRawLifts(null, heights, mapSize, cardinalReach, diagonalReach, minX, minZ, windowMinX,
+                        windowMinZ, windowSize, floatSlope, diagSlope, applyPerpMin, sampleX, sampleZ, sampleH,
+                        noHeight, threshold, rawLift, axisLift);
+                float hw = BLUR_WEIGHTS[dx + BLUR_RADIUS];
+                hAccSurf += hw * rawLift[0];
+                hAccBrake += hw * rawLift[1];
+                hWeightSum += hw;
+            }
+            float horizSurf = hWeightSum > 0.0F ? hAccSurf / hWeightSum : 0.0F;
+            float horizBrake = hWeightSum > 0.0F ? hAccBrake / hWeightSum : 0.0F;
+            float vw = BLUR_WEIGHTS[dz + BLUR_RADIUS];
+            vAccSurf += vw * horizSurf;
+            vAccBrake += vw * horizBrake;
+            vWeightSum += vw;
         }
-
-        bruteForceAxis(mapSize, diagonalReach, heights, minX, minZ, windowMinX, windowMinZ, windowSize, 1, -1, 1, 1,
-                diagSlope, applyPerpMin, texelX, texelZ, axisOut);
-        if (axisOut[0] > bestSurf) {
-            bestSurf = axisOut[0];
-            bestLip = axisOut[1];
-        } else if (axisOut[0] == bestSurf) {
-            bestLip = Math.max(bestLip, axisOut[1]);
+        if (vWeightSum > 0.0F) {
+            float smoothedSurf = vAccSurf / vWeightSum;
+            float smoothedBrake = vAccBrake / vWeightSum;
+            if (smoothedSurf > minimumLift) {
+                out[0] = centerH + smoothedSurf;
+                out[1] = centerH + Math.max(smoothedSurf, smoothedBrake);
+                return;
+            }
         }
-        out[0] = bestSurf;
-        out[1] = bestLip;
+        out[0] = noHeight;
+        out[1] = noHeight;
     }
 
-    private static void bruteForceAxis(int mapSize, int reach, SnowLee.HeightLookup heights, int minX, int minZ,
-            int windowMinX, int windowMinZ, int windowSize, int dx, int dz, int perpX, int perpZ, float stepSlope,
-            boolean applyPerpMin, int texelX, int texelZ, float[] out) {
-        float[] wall = new float[2];
-        bruteForceRay(mapSize, reach, heights, minX, minZ, windowMinX, windowMinZ, windowSize, dx, dz, stepSlope,
-                texelX, texelZ, wall);
-        float pos = wall[0];
-        float posDistance = wall[1];
-        bruteForceRay(mapSize, reach, heights, minX, minZ, windowMinX, windowMinZ, windowSize, -dx, -dz, stepSlope,
-                texelX, texelZ, wall);
-        float neg = wall[0];
-        float negDistance = wall[1];
-        if (applyPerpMin) {
-            for (int side = -1; side <= 1; side += 2) {
-                int sideX = clampIndex(texelX + side * perpX, mapSize);
-                int sideZ = clampIndex(texelZ + side * perpZ, mapSize);
-                bruteForceRay(mapSize, reach, heights, minX, minZ, windowMinX, windowMinZ, windowSize, dx, dz,
-                        stepSlope, sideX, sideZ, wall);
-                if (isLowerWall(wall[0], wall[1], pos, posDistance)) {
-                    pos = wall[0];
-                    posDistance = wall[1];
+    private static void bruteForceRawLifts(short[] farNoLeaves, SnowLee.HeightLookup heights, int mapSize,
+            int cardinalReach, int diagonalReach, int minX, int minZ, int windowMinX, int windowMinZ, int windowSize,
+            float floatSlope, float diagSlope, boolean applyPerpMin, int texelX, int texelZ, float columnHeight,
+            float noHeight, float threshold, float[] bestOut, float[] axisScratch) {
+        bestOut[0] = 0.0F;
+        bestOut[1] = 0.0F;
+        bruteForceMultiscaleAxis(farNoLeaves, heights, mapSize, cardinalReach, minX, minZ, windowMinX, windowMinZ,
+                windowSize, 1, 0, 0, 1, floatSlope, applyPerpMin, texelX, texelZ, columnHeight, noHeight, threshold,
+                bestOut, axisScratch);
+        bruteForceMultiscaleAxis(farNoLeaves, heights, mapSize, cardinalReach, minX, minZ, windowMinX, windowMinZ,
+                windowSize, 0, 1, 1, 0, floatSlope, applyPerpMin, texelX, texelZ, columnHeight, noHeight, threshold,
+                bestOut, axisScratch);
+        bruteForceMultiscaleAxis(farNoLeaves, heights, mapSize, diagonalReach, minX, minZ, windowMinX, windowMinZ,
+                windowSize, 1, 1, 1, -1, diagSlope, applyPerpMin, texelX, texelZ, columnHeight, noHeight, threshold,
+                bestOut, axisScratch);
+        bruteForceMultiscaleAxis(farNoLeaves, heights, mapSize, diagonalReach, minX, minZ, windowMinX, windowMinZ,
+                windowSize, 1, -1, 1, 1, diagSlope, applyPerpMin, texelX, texelZ, columnHeight, noHeight, threshold,
+                bestOut, axisScratch);
+    }
+
+    private static void bruteForceMultiscaleAxis(short[] farNoLeaves, SnowLee.HeightLookup heights, int mapSize,
+            int reach, int minX, int minZ, int windowMinX, int windowMinZ, int windowSize, int dx, int dz, int perpX,
+            int perpZ, float stepSlope, boolean applyPerpMin, int texelX, int texelZ, float columnHeight,
+            float noHeight, float threshold, float[] bestOut, float[] axisScratch) {
+        float posBest = noHeight;
+        float posDist = 1.0F;
+        float negBest = noHeight;
+        float negDist = 1.0F;
+        boolean posInBounds = true;
+        boolean negInBounds = true;
+        int nextCheckpoint = 1;
+        for (int step = 1; step <= reach; step++) {
+            if (posInBounds) {
+                int sx = texelX + dx * (step - 1);
+                int sz = texelZ + dz * (step - 1);
+                if (sx < 0 || sx >= mapSize || sz < 0 || sz >= mapSize) {
+                    posInBounds = false;
+                } else {
+                    float value = sampleErodedWithDrop(farNoLeaves, heights, windowMinX, windowMinZ, windowSize,
+                            minX + sx + dx, minZ + sz + dz, perpX, perpZ, stepSlope * step, applyPerpMin, noHeight,
+                            threshold);
+                    if (value > threshold && value > posBest) {
+                        posBest = value;
+                        posDist = step;
+                    }
                 }
-                bruteForceRay(mapSize, reach, heights, minX, minZ, windowMinX, windowMinZ, windowSize, -dx, -dz,
-                        stepSlope, sideX, sideZ, wall);
-                if (isLowerWall(wall[0], wall[1], neg, negDistance)) {
-                    neg = wall[0];
-                    negDistance = wall[1];
+            }
+            if (negInBounds) {
+                int sx = texelX - dx * (step - 1);
+                int sz = texelZ - dz * (step - 1);
+                if (sx < 0 || sx >= mapSize || sz < 0 || sz >= mapSize) {
+                    negInBounds = false;
+                } else {
+                    float value = sampleErodedWithDrop(farNoLeaves, heights, windowMinX, windowMinZ, windowSize,
+                            minX + sx - dx, minZ + sz - dz, perpX, perpZ, stepSlope * step, applyPerpMin, noHeight,
+                            threshold);
+                    if (value > threshold && value > negBest) {
+                        negBest = value;
+                        negDist = step;
+                    }
+                }
+            }
+            if (step == nextCheckpoint || step == reach) {
+                combineAxisLifts(posBest, posDist, negBest, negDist, stepSlope, columnHeight, threshold, axisScratch);
+                updateBestLifts(bestOut, 0, axisScratch[0], axisScratch[1]);
+                if (step == nextCheckpoint) {
+                    nextCheckpoint *= 2;
                 }
             }
         }
-        float noHeight = (float) NO_HEIGHT;
-        float threshold = (float) NO_HEIGHT_THRESHOLD;
-        out[0] = combineAxisSurface(pos, posDistance, neg, negDistance, stepSlope, noHeight, threshold);
-        out[1] = combineAxisLip(pos, posDistance, neg, negDistance, stepSlope, noHeight, threshold);
     }
 
-    private static float combineAxisSurface(float positive, float positiveDistance, float negative,
-            float negativeDistance, float stepSlope, float noHeight, float threshold) {
-        if (!(positive > threshold) || !(negative > threshold)) {
-            return noHeight;
+    private static void combineAxisLifts(float positiveSloped, float positiveDistance, float negativeSloped,
+            float negativeDistance, float stepSlope, float columnHeight, float threshold, float[] liftOut) {
+        if (!(columnHeight > threshold) || !(positiveSloped > threshold) || !(negativeSloped > threshold)) {
+            liftOut[0] = 0.0F;
+            liftOut[1] = 0.0F;
+            return;
         }
-        float lowerLip = Math.min(positive + stepSlope * positiveDistance, negative + stepSlope * negativeDistance);
-        return Math.min(lowerLip, 0.5F * (positive + negative));
+        float posLip = positiveSloped + stepSlope * positiveDistance;
+        float negLip = negativeSloped + stepSlope * negativeDistance;
+        float lowerLip = Math.min(posLip, negLip);
+        float cappedPos = lowerLip - stepSlope * positiveDistance;
+        float cappedNeg = lowerLip - stepSlope * negativeDistance;
+        float mutualMargin = Math.min(cappedPos, cappedNeg) - columnHeight;
+        if (!(mutualMargin > 0.0F)) {
+            liftOut[0] = 0.0F;
+            liftOut[1] = 0.0F;
+            return;
+        }
+        float t = Math.max(0.0F, Math.min(1.0F, mutualMargin / (float) MUTUAL_RAMP));
+        float gate = t * t * (3.0F - 2.0F * t);
+        float rawSurfaceLift = Math.max(0.0F, 0.5F * (cappedPos + cappedNeg) - columnHeight);
+        float rawBrakeLift = Math.max(rawSurfaceLift, lowerLip - columnHeight);
+        liftOut[0] = gate * rawSurfaceLift;
+        liftOut[1] = gate * rawBrakeLift;
     }
 
-    private static float combineAxisLip(float positive, float positiveDistance, float negative,
-            float negativeDistance, float stepSlope, float noHeight, float threshold) {
-        if (!(positive > threshold) || !(negative > threshold)) {
-            return noHeight;
+    private static void updateBestLifts(float[] best, int bestBase, float candidateSurface, float candidateBrake) {
+        float currentSurface = best[bestBase];
+        if (candidateSurface > currentSurface) {
+            best[bestBase] = candidateSurface;
+            best[bestBase + 1] = candidateBrake;
+        } else if (candidateSurface == currentSurface) {
+            best[bestBase + 1] = Math.max(best[bestBase + 1], candidateBrake);
         }
-        return Math.min(positive + stepSlope * positiveDistance, negative + stepSlope * negativeDistance);
     }
 
     /**
@@ -590,12 +782,14 @@ public final class FogCavity {
     public static final class NearCavityQuery {
         private static final int RADIUS = NEAR_CAVITY_RADIUS;
         private static final int RADIUS_SQUARED = RADIUS * RADIUS;
-        private static final int MARGIN = RADIUS + 1;
-        private static final int GRID_SIDE = 2 * MARGIN + 1;
-        private final float[] slopedPos = new float[GRID_SIDE * GRID_SIDE];
-        private final float[] slopedNeg = new float[GRID_SIDE * GRID_SIDE];
-        private final float[] distancePos = new float[GRID_SIDE * GRID_SIDE];
-        private final float[] distanceNeg = new float[GRID_SIDE * GRID_SIDE];
+        private static final int RAW_MARGIN = RADIUS + BLUR_RADIUS;
+        private static final int RAW_SIDE = 2 * RAW_MARGIN + 1;
+        private static final int HORIZ_X_SIDE = 2 * RADIUS + 1;
+        private final float[] rawLiftGrid = new float[RAW_SIDE * RAW_SIDE];
+        private final float[] colHeightGrid = new float[RAW_SIDE * RAW_SIDE];
+        private final float[] horizLiftGrid = new float[RAW_SIDE * HORIZ_X_SIDE];
+        private final float[] bestScratch = new float[2];
+        private final float[] axisScratch = new float[2];
         private FarHeights cachedFarHeights;
         private int cachedCenterX;
         private int cachedCenterZ;
@@ -667,44 +861,65 @@ public final class FogCavity {
                 int minZ, int windowMinX, int windowMinZ, int windowSize, int centerX, int centerZ) {
             float floatSlope = (float) ENCLOSURE_SLOPE;
             float diagSlope = (float) (ENCLOSURE_SLOPE * DIAGONAL_STEP);
-            float best = (float) NO_HEIGHT;
-            best = Math.max(best, axisMaxNear(farNoLeaves, lookup, mapSize, minX, minZ, windowMinX, windowMinZ,
-                    windowSize, centerX, centerZ, CARDINAL_REACH, 1, 0, 0, 1, floatSlope));
-            best = Math.max(best, axisMaxNear(farNoLeaves, lookup, mapSize, minX, minZ, windowMinX, windowMinZ,
-                    windowSize, centerX, centerZ, CARDINAL_REACH, 0, 1, 1, 0, floatSlope));
-            best = Math.max(best, axisMaxNear(farNoLeaves, lookup, mapSize, minX, minZ, windowMinX, windowMinZ,
-                    windowSize, centerX, centerZ, DIAGONAL_REACH, 1, 1, 1, -1, diagSlope));
-            best = Math.max(best, axisMaxNear(farNoLeaves, lookup, mapSize, minX, minZ, windowMinX, windowMinZ,
-                    windowSize, centerX, centerZ, DIAGONAL_REACH, 1, -1, 1, 1, diagSlope));
-            return best;
-        }
-
-        private float axisMaxNear(short[] farNoLeaves, SnowLee.HeightLookup lookup, int mapSize, int minX, int minZ,
-                int windowMinX, int windowMinZ, int windowSize, int centerX, int centerZ, int reach, int dx, int dz,
-                int perpX, int perpZ, float stepSlope) {
             float noHeight = (float) NO_HEIGHT;
             float threshold = (float) NO_HEIGHT_THRESHOLD;
-            for (int gz = 0; gz < GRID_SIDE; gz++) {
-                int worldZ = centerZ + gz - MARGIN;
+            float heightTolerance = (float) BLUR_HEIGHT_TOLERANCE;
+            float minimumLift = (float) MINIMUM_LIFT;
+
+            for (int gz = 0; gz < RAW_SIDE; gz++) {
+                int worldZ = centerZ + gz - RAW_MARGIN;
                 int texelZ = clampIndex(worldZ - minZ, mapSize);
-                int row = gz * GRID_SIDE;
-                for (int gx = 0; gx < GRID_SIDE; gx++) {
-                    int worldX = centerX + gx - MARGIN;
+                int row = gz * RAW_SIDE;
+                for (int gx = 0; gx < RAW_SIDE; gx++) {
+                    int worldX = centerX + gx - RAW_MARGIN;
                     int texelX = clampIndex(worldX - minX, mapSize);
                     int slot = row + gx;
-                    scanRay(farNoLeaves, lookup, mapSize, reach, minX, minZ, windowMinX, windowMinZ, windowSize,
-                            dx, dz, stepSlope, texelX, texelZ, noHeight, threshold, slot, true);
-                    scanRay(farNoLeaves, lookup, mapSize, reach, minX, minZ, windowMinX, windowMinZ, windowSize,
-                            -dx, -dz, stepSlope, texelX, texelZ, noHeight, threshold, slot, false);
+                    float colH = rawHeightAt(farNoLeaves, lookup, windowMinX, windowMinZ, windowSize,
+                            minX + texelX, minZ + texelZ, noHeight);
+                    colHeightGrid[slot] = colH;
+                    if (colH > threshold) {
+                        bruteForceRawLifts(farNoLeaves, lookup, mapSize, CARDINAL_REACH, DIAGONAL_REACH, minX, minZ,
+                                windowMinX, windowMinZ, windowSize, floatSlope, diagSlope, true, texelX, texelZ,
+                                colH, noHeight, threshold, bestScratch, axisScratch);
+                        rawLiftGrid[slot] = bestScratch[0];
+                    } else {
+                        rawLiftGrid[slot] = 0.0F;
+                    }
                 }
             }
+
+            for (int gz = 0; gz < RAW_SIDE; gz++) {
+                int rawRow = gz * RAW_SIDE;
+                int horizRow = gz * HORIZ_X_SIDE;
+                for (int hx = 0; hx < HORIZ_X_SIDE; hx++) {
+                    int gx = hx + BLUR_RADIUS;
+                    float rowColH = colHeightGrid[rawRow + gx];
+                    if (!(rowColH > threshold)) {
+                        horizLiftGrid[horizRow + hx] = 0.0F;
+                        continue;
+                    }
+                    float acc = 0.0F;
+                    float weightSum = 0.0F;
+                    for (int offset = -BLUR_RADIUS; offset <= BLUR_RADIUS; offset++) {
+                        int sampleSlot = rawRow + gx + offset;
+                        float sampleH = colHeightGrid[sampleSlot];
+                        if (sampleH > threshold && Math.abs(sampleH - rowColH) <= heightTolerance) {
+                            float weight = BLUR_WEIGHTS[offset + BLUR_RADIUS];
+                            acc += weight * rawLiftGrid[sampleSlot];
+                            weightSum += weight;
+                        }
+                    }
+                    horizLiftGrid[horizRow + hx] = weightSum > 0.0F ? acc / weightSum : 0.0F;
+                }
+            }
+
             float best = noHeight;
             for (int oz = -RADIUS; oz <= RADIUS; oz++) {
-                int gz = oz + MARGIN;
                 int worldZ = centerZ + oz;
                 if (worldZ < minZ || worldZ >= minZ + mapSize) {
                     continue;
                 }
+                int gz = oz + RAW_MARGIN;
                 for (int ox = -RADIUS; ox <= RADIUS; ox++) {
                     if (ox * ox + oz * oz > RADIUS_SQUARED) {
                         continue;
@@ -713,117 +928,36 @@ public final class FogCavity {
                     if (worldX < minX || worldX >= minX + mapSize) {
                         continue;
                     }
-                    int gx = ox + MARGIN;
-                    int slot0 = gz * GRID_SIDE + gx;
-                    int slot1 = (gz + perpZ) * GRID_SIDE + (gx + perpX);
-                    int slot2 = (gz - perpZ) * GRID_SIDE + (gx - perpX);
-                    float sp = slopedPos[slot0];
-                    float dp = distancePos[slot0];
-                    float sn = slopedNeg[slot0];
-                    float dn = distanceNeg[slot0];
-                    if (isLowerWall(slopedPos[slot1], distancePos[slot1], sp, dp)) {
-                        sp = slopedPos[slot1];
-                        dp = distancePos[slot1];
-                    }
-                    if (isLowerWall(slopedPos[slot2], distancePos[slot2], sp, dp)) {
-                        sp = slopedPos[slot2];
-                        dp = distancePos[slot2];
-                    }
-                    if (isLowerWall(slopedNeg[slot1], distanceNeg[slot1], sn, dn)) {
-                        sn = slopedNeg[slot1];
-                        dn = distanceNeg[slot1];
-                    }
-                    if (isLowerWall(slopedNeg[slot2], distanceNeg[slot2], sn, dn)) {
-                        sn = slopedNeg[slot2];
-                        dn = distanceNeg[slot2];
-                    }
-                    float surface = combineAxisSurface(sp, dp, sn, dn, stepSlope, noHeight, threshold);
-                    if (surface <= best) {
+                    int gx = ox + RAW_MARGIN;
+                    int hx = ox + RADIUS;
+                    float centerH = colHeightGrid[gz * RAW_SIDE + gx];
+                    if (!(centerH > threshold)) {
                         continue;
                     }
-                    // Only open-sky cavity columns (h_cav above the column's own terrain) thin the fog:
-                    if (worldX >= windowMinX && worldX < windowMinX + windowSize && worldZ >= windowMinZ
-                            && worldZ < windowMinZ + windowSize) {
-                        short colHeight = farNoLeaves != null ? farNoLeaves[FarHeights.texelOf(worldX, worldZ)]
-                                : lookup.heightAt(worldX, worldZ);
-                        if (colHeight > FarHeights.UNKNOWN && !(surface > colHeight)) {
-                            continue;
+                    float acc = 0.0F;
+                    float weightSum = 0.0F;
+                    for (int offset = -BLUR_RADIUS; offset <= BLUR_RADIUS; offset++) {
+                        int sampleGz = gz + offset;
+                        float sampleH = colHeightGrid[sampleGz * RAW_SIDE + gx];
+                        if (sampleH > threshold && Math.abs(sampleH - centerH) <= heightTolerance) {
+                            float weight = BLUR_WEIGHTS[offset + BLUR_RADIUS];
+                            acc += weight * horizLiftGrid[sampleGz * HORIZ_X_SIDE + hx];
+                            weightSum += weight;
                         }
                     }
-                    best = surface;
+                    if (weightSum > 0.0F) {
+                        float smoothedSurf = acc / weightSum;
+                        if (smoothedSurf > minimumLift) {
+                            float surface = centerH + smoothedSurf;
+                            if (surface > best) {
+                                best = surface;
+                            }
+                        }
+                    }
                 }
             }
             return best;
         }
-
-        private void scanRay(short[] farNoLeaves, SnowLee.HeightLookup lookup, int mapSize, int reach, int minX,
-                int minZ, int windowMinX, int windowMinZ, int windowSize, int dx, int dz, float stepSlope, int texelX,
-                int texelZ, float noHeight, float threshold, int slot, boolean positive) {
-            float bestSloped = noHeight;
-            float bestDistance = 0.0F;
-            int windowMaxX = windowMinX + windowSize;
-            int windowMaxZ = windowMinZ + windowSize;
-            for (int step = 1; step <= reach; step++) {
-                int sx = texelX + dx * (step - 1);
-                int sz = texelZ + dz * (step - 1);
-                if (sx < 0 || sx >= mapSize || sz < 0 || sz >= mapSize) {
-                    break;
-                }
-                int colX = minX + sx + dx;
-                int colZ = minZ + sz + dz;
-                if (colX < windowMinX || colX >= windowMaxX || colZ < windowMinZ || colZ >= windowMaxZ) {
-                    continue;
-                }
-                short height = farNoLeaves != null ? farNoLeaves[FarHeights.texelOf(colX, colZ)]
-                        : lookup.heightAt(colX, colZ);
-                if (height > FarHeights.UNKNOWN) {
-                    float slopedValue = height - stepSlope * step;
-                    if (slopedValue > threshold && slopedValue > bestSloped) {
-                        bestSloped = slopedValue;
-                        bestDistance = step;
-                    }
-                }
-            }
-            if (positive) {
-                slopedPos[slot] = bestSloped;
-                distancePos[slot] = bestDistance;
-            } else {
-                slopedNeg[slot] = bestSloped;
-                distanceNeg[slot] = bestDistance;
-            }
-        }
-    }
-
-    private static void bruteForceRay(int mapSize, int reach, SnowLee.HeightLookup heights, int minX, int minZ,
-            int windowMinX, int windowMinZ, int windowSize, int dx, int dz, float stepSlope, int texelX, int texelZ,
-            float[] wallOut) {
-        float best = (float) NO_HEIGHT;
-        float bestDistance = 0.0F;
-        float threshold = (float) NO_HEIGHT_THRESHOLD;
-        for (int step = 1; step <= reach; step++) {
-            // Stop once the stepped texel leaves the cavity map, matching the doubling scan bounds:
-            int sx = texelX + dx * (step - 1);
-            int sz = texelZ + dz * (step - 1);
-            if (sx < 0 || sx >= mapSize || sz < 0 || sz >= mapSize) {
-                break;
-            }
-            int colX = minX + sx + dx;
-            int colZ = minZ + sz + dz;
-            if (colX < windowMinX || colX >= windowMinX + windowSize || colZ < windowMinZ
-                    || colZ >= windowMinZ + windowSize) {
-                continue;
-            }
-            short height = heights.heightAt(colX, colZ);
-            if (height > FarHeights.UNKNOWN) {
-                float value = height - stepSlope * step;
-                if (value > threshold && value > best) {
-                    best = value;
-                    bestDistance = step;
-                }
-            }
-        }
-        wallOut[0] = best;
-        wallOut[1] = bestDistance;
     }
 
     private static void scanWall(float[] source, float[] distanceSource, int mapSize, int ix, int iz, int offsetX,
@@ -853,40 +987,39 @@ public final class FogCavity {
         distanceTarget[base + channel] = wall[1];
     }
 
-    private static void finalWall(float[] source, float[] distanceSource, int mapSize, int ix, int iz, int offsetX,
-            int offsetZ, int channel, float drop, int stride, boolean applyPerpMin, int perpX, int perpZ,
-            float threshold, float[] wallOut) {
-        scanWall(source, distanceSource, mapSize, ix, iz, offsetX, offsetZ, channel, drop, stride, threshold, wallOut);
-        if (!applyPerpMin) {
-            return;
-        }
-        float sloped = wallOut[0];
-        float distance = wallOut[1];
-        for (int side = -1; side <= 1; side += 2) {
-            int sideX = clampIndex(ix + side * perpX, mapSize);
-            int sideZ = clampIndex(iz + side * perpZ, mapSize);
-            scanWall(source, distanceSource, mapSize, sideX, sideZ, offsetX, offsetZ, channel, drop, stride, threshold,
-                    wallOut);
-            if (isLowerWall(wallOut[0], wallOut[1], sloped, distance)) {
-                sloped = wallOut[0];
-                distance = wallOut[1];
-            }
-        }
-        wallOut[0] = sloped;
-        wallOut[1] = distance;
-    }
-
-    private static float sampleWithDrop(SnowLee.HeightLookup heights, int windowMinX, int windowMinZ, int windowSize,
-            int colX, int colZ, float drop, float noHeight, float threshold) {
+    private static float rawHeightAt(short[] farNoLeaves, SnowLee.HeightLookup lookup, int windowMinX, int windowMinZ,
+            int windowSize, int colX, int colZ, float noHeight) {
         if (colX < windowMinX || colX >= windowMinX + windowSize || colZ < windowMinZ
                 || colZ >= windowMinZ + windowSize) {
             return noHeight;
         }
-        short height = heights.heightAt(colX, colZ);
+        short height = farNoLeaves != null ? farNoLeaves[FarHeights.texelOf(colX, colZ)]
+                : lookup.heightAt(colX, colZ);
         if (height <= FarHeights.UNKNOWN) {
             return noHeight;
         }
-        float value = height - drop;
+        return height;
+    }
+
+    private static float sampleErodedWithDrop(short[] farNoLeaves, SnowLee.HeightLookup lookup, int windowMinX,
+            int windowMinZ, int windowSize, int colX, int colZ, int perpX, int perpZ, float drop, boolean applyPerpMin,
+            float noHeight, float threshold) {
+        float center = rawHeightAt(farNoLeaves, lookup, windowMinX, windowMinZ, windowSize, colX, colZ, noHeight);
+        if (!(center > threshold)) {
+            return noHeight;
+        }
+        float eroded = center;
+        if (applyPerpMin) {
+            float minusH = rawHeightAt(farNoLeaves, lookup, windowMinX, windowMinZ, windowSize, colX - perpX,
+                    colZ - perpZ, noHeight);
+            float plusH = rawHeightAt(farNoLeaves, lookup, windowMinX, windowMinZ, windowSize, colX + perpX,
+                    colZ + perpZ, noHeight);
+            if (!(minusH > threshold) || !(plusH > threshold)) {
+                return noHeight;
+            }
+            eroded = Math.min(center, Math.min(minusH, plusH));
+        }
+        float value = eroded - drop;
         return value > threshold ? value : noHeight;
     }
 

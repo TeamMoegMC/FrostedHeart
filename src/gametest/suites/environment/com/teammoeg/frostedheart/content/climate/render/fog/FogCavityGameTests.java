@@ -110,15 +110,19 @@ public final class FogCavityGameTests {
             checkFloatNear(helper, "20-block ravine lower rim at x=" + x, rimOutput[idx], RIM, 1.0e-3F);
         }
 
-        // 1c. Lopsided ravine (left rim 80 at x <= -6, right rim 55 at x >= 6, floor 40): clamps to lower rim 55:
+        // 1c. Lopsided ravine (left rim 80 at x <= -6, right rim 55 at x >= 6, floor 40): lip-capped to lower rim 55:
         short highRim = 80;
         short lowRim = 55;
         SnowLee.HeightLookup lopsidedRavine = (x, z) -> x <= -6 ? highRim : (x >= 6 ? lowRim : FLOOR);
         assertCavityMatchesBruteForce(helper, "lopsided ravine", lopsidedRavine, cardinalStrides, diagonalStrides,
                 slope, output, rimOutput);
+        float expectedLopsided = (float) (lowRim - 0.5 * slope * 12.0);
         for (int x = -5; x <= 5; x++) {
             int idx = TEST_HALF * TEST_MAP + (x + TEST_HALF);
-            checkFloatNear(helper, "lopsided ravine clamped to lower rim at x=" + x, output[idx], lowRim, 1.0e-3F);
+            checkFloatNear(helper, "lopsided ravine lip-capped surface at x=" + x, output[idx], expectedLopsided,
+                    0.01F);
+            helper.assertTrue(output[idx] > 50.0F && output[idx] <= lowRim,
+                    "lopsided ravine surface at x=" + x + " was " + output[idx] + ", expected in (50, " + lowRim + "]");
             checkFloatNear(helper, "lopsided ravine lower rim at x=" + x, rimOutput[idx], lowRim, 1.0e-3F);
         }
 
@@ -150,8 +154,11 @@ public final class FogCavityGameTests {
         assertCavityMatchesBruteForce(helper, "ravine 45 deg", ravine45, cardinalStrides, diagonalStrides, slope,
                 output, rimOutput);
         float center45 = output[TEST_HALF * TEST_MAP + TEST_HALF];
+        float adjacent45 = output[TEST_HALF * TEST_MAP + TEST_HALF + 1];
         helper.assertTrue(center45 > 59.5F && center45 < 62.5F,
-                "ravine 45 deg center enclosure was " + center45 + ", expected about 61.3");
+                "ravine 45 deg center enclosure was " + center45 + ", expected about 60.6");
+        helper.assertTrue(Math.abs(center45 - adjacent45) < 0.05F,
+                "ravine 45 deg parity split was " + Math.abs(center45 - adjacent45) + ", expected < 0.05");
 
         // 4. Single cliff foot (wall on -X only, open plain on +X): NO thinning anywhere:
         SnowLee.HeightLookup singleCliff = (x, z) -> x <= -4 ? RIM : FLOOR;
@@ -229,6 +236,119 @@ public final class FogCavityGameTests {
         checkNear(helper, "cavityShare 0.0 blizzard effectiveFloor", FogCavity.effectiveFloor(0.0, 10.0), 0.0);
         double midWind = FogCavity.windFactor(3.25);
         helper.assertTrue(midWind > 0.45 && midWind < 0.55, "mid-wind factor at 3.25 was " + midWind);
+
+        // 9. Lakeside shelter opposite a 70-block mountain (cardinal and diagonal): ZERO cavity on open ice:
+        short iceHeight = 63;
+        short shelterRoof = 70;
+        FogCavity.NearCavityQuery lakesideQuery = new FogCavity.NearCavityQuery();
+        SnowLee.HeightLookup cardinalLakeside = (x, z) -> {
+            if (x <= -11) {
+                return (short) Math.min(133, iceHeight + 2 * (-10 - x));
+            }
+            if (x >= 10 && x <= 17 && z >= -4 && z <= 3) {
+                return shelterRoof;
+            }
+            return iceHeight;
+        };
+        assertCavityMatchesBruteForce(helper, "cardinal lakeside shelter", cardinalLakeside, cardinalStrides,
+                diagonalStrides, slope, output, rimOutput);
+        for (int wz = -48; wz <= 48; wz++) {
+            for (int wx = -48; wx <= 48; wx++) {
+                if (cardinalLakeside.heightAt(wx, wz) == iceHeight) {
+                    float hCav = output[(wz + TEST_HALF) * TEST_MAP + (wx + TEST_HALF)];
+                    if (hCav > FogCavity.NO_HEIGHT_THRESHOLD) {
+                        helper.fail("cardinal lakeside ice column (" + wx + ", " + wz + ") got false cavity " + hCav);
+                        return;
+                    }
+                }
+            }
+        }
+        float cardinalNear = lakesideQuery.maxCavityHeightNear(cardinalLakeside, TEST_MAP, -TEST_HALF, -TEST_HALF,
+                -TEST_HALF, -TEST_HALF, TEST_MAP, 0, 0);
+        helper.assertTrue(cardinalNear <= FogCavity.NO_HEIGHT_THRESHOLD,
+                "cardinal lakeside NearCavityQuery returned " + cardinalNear + ", expected NO_HEIGHT");
+
+        SnowLee.HeightLookup diagonalLakeside = (x, z) -> {
+            if (x + z <= -21) {
+                int rise = (int) Math.round(2.0 * (-20 - (x + z)) * invSqrt2);
+                return (short) Math.min(133, iceHeight + rise);
+            }
+            if (x >= 5 && x <= 12 && z >= 5 && z <= 12) {
+                return shelterRoof;
+            }
+            return iceHeight;
+        };
+        assertCavityMatchesBruteForce(helper, "diagonal lakeside shelter", diagonalLakeside, cardinalStrides,
+                diagonalStrides, slope, output, rimOutput);
+        for (int wz = -48; wz <= 48; wz++) {
+            for (int wx = -48; wx <= 48; wx++) {
+                if (diagonalLakeside.heightAt(wx, wz) == iceHeight) {
+                    float hCav = output[(wz + TEST_HALF) * TEST_MAP + (wx + TEST_HALF)];
+                    if (hCav > FogCavity.NO_HEIGHT_THRESHOLD) {
+                        helper.fail("diagonal lakeside ice column (" + wx + ", " + wz + ") got false cavity " + hCav);
+                        return;
+                    }
+                }
+            }
+        }
+        float diagonalNear = lakesideQuery.maxCavityHeightNear(diagonalLakeside, TEST_MAP, -TEST_HALF, -TEST_HALF,
+                -TEST_HALF, -TEST_HALF, TEST_MAP, 0, 0);
+        helper.assertTrue(diagonalNear <= FogCavity.NO_HEIGHT_THRESHOLD,
+                "diagonal lakeside NearCavityQuery returned " + diagonalNear + ", expected NO_HEIGHT");
+
+        // 10. 8-wide street at the foot of a 70-block stepped mountain: enclosed wall-to-wall with brakeHeight = 70:
+        short streetFloor = 64;
+        short houseRoof = 70;
+        SnowLee.HeightLookup mountainFootStreet = (x, z) -> {
+            if (x <= -5) {
+                return (short) Math.min(130, houseRoof + 2 * (-5 - x));
+            }
+            if (x >= 4 && x <= 11) {
+                return houseRoof;
+            }
+            return streetFloor;
+        };
+        assertCavityMatchesBruteForce(helper, "mountain-foot street", mountainFootStreet, cardinalStrides,
+                diagonalStrides, slope, output, rimOutput);
+        for (int x = -4; x <= 3; x++) {
+            int idx = TEST_HALF * TEST_MAP + (x + TEST_HALF);
+            helper.assertTrue(output[idx] > 65.0F,
+                    "mountain-foot street surface at x=" + x + " was " + output[idx] + ", expected > 65.0");
+            checkFloatNear(helper, "mountain-foot street brake lip at x=" + x, rimOutput[idx], houseRoof, 1.0e-3F);
+        }
+
+        // 11. Open street mouth continuity: monotonic smooth decay across z = -5..+6 with small 1-block steps:
+        SnowLee.HeightLookup openMouthStreet = (x, z) -> {
+            if (z <= 0 && ((x >= -10 && x <= -5) || (x >= 4 && x <= 9))) {
+                return houseRoof;
+            }
+            return streetFloor;
+        };
+        assertCavityMatchesBruteForce(helper, "open-mouth street", openMouthStreet, cardinalStrides, diagonalStrides,
+                slope, output, rimOutput);
+        float prevSurf = Float.POSITIVE_INFINITY;
+        float prevBrake = Float.POSITIVE_INFINITY;
+        float maxSurfStep = 0.0F;
+        float maxBrakeStep = 0.0F;
+        for (int z = -5; z <= 6; z++) {
+            int idx = (z + TEST_HALF) * TEST_MAP + TEST_HALF;
+            float surf = output[idx] > FogCavity.NO_HEIGHT_THRESHOLD ? output[idx] : streetFloor;
+            float brake = rimOutput[idx] > FogCavity.NO_HEIGHT_THRESHOLD ? rimOutput[idx] : streetFloor;
+            if (z > -5) {
+                helper.assertTrue(surf <= prevSurf + 1.0e-4F,
+                        "open-mouth street surface increased from " + prevSurf + " to " + surf + " at z=" + z);
+                helper.assertTrue(brake <= prevBrake + 1.0e-4F,
+                        "open-mouth street brake increased from " + prevBrake + " to " + brake + " at z=" + z);
+                maxSurfStep = Math.max(maxSurfStep, prevSurf - surf);
+                maxBrakeStep = Math.max(maxBrakeStep, prevBrake - brake);
+            }
+            prevSurf = surf;
+            prevBrake = brake;
+        }
+        helper.assertTrue(maxSurfStep < 1.2F,
+                "open-mouth street max 1-block surface step was " + maxSurfStep + ", expected < 1.2");
+        helper.assertTrue(maxBrakeStep < 1.5F,
+                "open-mouth street max 1-block brake step was " + maxBrakeStep + ", expected < 1.5");
 
         helper.succeed();
     }

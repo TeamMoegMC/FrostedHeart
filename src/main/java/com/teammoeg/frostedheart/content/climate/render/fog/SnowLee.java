@@ -85,6 +85,33 @@ public final class SnowLee {
      */
     public static final double OVERHANG_MARGIN = 1.0;
     /**
+     * Maximum distance in blocks below the lee surface over which open-sky snow visibility fades smoothly to 0,
+     * making the ground-level transition C1-continuous across leeDepth == 0.
+     */
+    public static final double OPEN_SKY_BELOW_BAND = 1.25;
+    /**
+     * Positive relief threshold in blocks up to which H - S passes unmodified into the relief wake channel.
+     */
+    public static final double RELIEF_CAP_KNEE = 10.0;
+    /**
+     * Exponential tail width in blocks above RELIEF_CAP_KNEE, giving a soft asymptote of RELIEF_CAP_KNEE +
+     * RELIEF_CAP_TAIL = 14.0 blocks so tall mountains do not cast unbounded wakes across open plains.
+     */
+    public static final double RELIEF_CAP_TAIL = 4.0;
+    /**
+     * Minimum descent slope of the steep bluff wake channel so sheer tall cliffs stay anchored at the rim while
+     * reattaching near the cliff foot.
+     */
+    public static final double BLUFF_WAKE_SLOPE = 1.5;
+    /**
+     * Half-width in texels of the across-wind Gaussian smoothing pass after morphological opening.
+     */
+    public static final int ACROSS_SMOOTH_RADIUS = 4;
+    /**
+     * Standard deviation in texels of the across-wind Gaussian smoothing pass.
+     */
+    public static final double ACROSS_SMOOTH_SIGMA = 1.8;
+    /**
      * Upwind reach in blocks covered by the scan passes (1 + sum of PASS_STRIDES).
      */
     public static final int REACH = 256;
@@ -93,9 +120,13 @@ public final class SnowLee {
      */
     public static final int SCAN_PASSES = 8;
     /**
-     * Total passes of one full lee rebuild: one resample pass plus SCAN_PASSES scan passes.
+     * Pass index of the across-wind morphological dilation and Gaussian smoothing publish pass.
      */
-    public static final int TOTAL_PASSES = SCAN_PASSES + 1;
+    public static final int SMOOTH_ACROSS_PASS = SCAN_PASSES + 1;
+    /**
+     * Total passes of one full lee rebuild: resample, SCAN_PASSES scan passes, and the across-wind smooth pass.
+     */
+    public static final int TOTAL_PASSES = SCAN_PASSES + 2;
     /**
      * Sentinel height for columns outside the window or with no obstacle, matching FarHeights.UNKNOWN.
      */
@@ -133,6 +164,14 @@ public final class SnowLee {
      * Size in texels of the cavity enclosure map read for ravine wind braking, matching FogCavity.MAP_SIZE.
      */
     public static final int CAVITY_MAP_SIZE = FogCavity.MAP_SIZE;
+    /**
+     * Maximum terrain height difference in blocks allowed during height-matched 2x2 cavity sampling.
+     */
+    public static final double CAVITY_BILINEAR_HEIGHT_TOLERANCE = FogCavity.BLUR_HEIGHT_TOLERANCE;
+    /**
+     * Minimum interpolated cavity lift in blocks treated as an active cavity surface, matching FogCavity.MINIMUM_LIFT.
+     */
+    public static final double CAVITY_MINIMUM_LIFT = FogCavity.MINIMUM_LIFT;
     /**
      * Minimum horizontal wind speed multiplier deep inside a narrow ravine so flakes settle nearly straight down.
      */
@@ -462,8 +501,10 @@ public final class SnowLee {
         } else if (!(leeBand > 0.0)) {
             share = y >= leeHeight ? 1.0 : 0.0;
         } else {
-            double effectiveBand = Math.min(leeBand, leeDepth);
-            share = clamp((y - leeHeight) / effectiveBand);
+            double low = leeHeight - Math.min(leeBand, OPEN_SKY_BELOW_BAND);
+            double high = leeHeight + Math.min(leeBand, leeDepth);
+            double t = clamp((y - low) / Math.max(high - low, 1.0e-5));
+            share = t * t * (3.0 - 2.0 * t);
         }
         return share + (1.0 - share) * (1.0 - open);
     }
@@ -1489,10 +1530,35 @@ public final class SnowLee {
         return (float) (sum / weightSum);
     }
 
+    private static final float[] ACROSS_SMOOTH_WEIGHTS = buildAcrossSmoothWeights();
+
+    private static float[] buildAcrossSmoothWeights() {
+        float[] weights = new float[2 * ACROSS_SMOOTH_RADIUS + 1];
+        float sigma = (float) ACROSS_SMOOTH_SIGMA;
+        for (int offset = -ACROSS_SMOOTH_RADIUS; offset <= ACROSS_SMOOTH_RADIUS; offset++) {
+            float scaled = offset / sigma;
+            weights[offset + ACROSS_SMOOTH_RADIUS] = (float) Math.exp(-0.5 * scaled * scaled);
+        }
+        return weights;
+    }
+
     /**
-     * Runs the exact GPU dual-channel resample, doubling scan, across-wind minimum, relief combination
-     * h = min(h_raw, S + e_rel), and terrain-following slope clamp(w . grad S, -1, 1) on the CPU in single precision,
-     * matching snow_lee_build.fsh.
+     * Soft-caps positive macro relief H - S above RELIEF_CAP_KNEE with an exponential tail approaching
+     * RELIEF_CAP_KNEE + RELIEF_CAP_TAIL, matching softCapRelief in snow_lee_build.fsh.
+     */
+    public static float softCapRelief(float relief) {
+        float knee = (float) RELIEF_CAP_KNEE;
+        if (!(relief > knee)) {
+            return relief;
+        }
+        float tail = (float) RELIEF_CAP_TAIL;
+        return knee + tail * (1.0F - (float) Math.exp(-(relief - knee) / tail));
+    }
+
+    /**
+     * Runs the exact GPU 3-channel resample, doubling scan, across-wind minimum, relief/bluff wake combination
+     * h = min(raw, max(S + rel, bluff)), across-wind opening and Gaussian smoothing, and terrain-following slope
+     * clamp(w . grad S, -1, 1) on the CPU in single precision, matching snow_lee_build.fsh.
      */
     public static void scan(int mapSize, int[] strides, HeightLookup heights, float[] smoothMap, int smoothSize,
             int smoothMinX, int smoothMinZ, int anchorX, int anchorZ, int windowMinX, int windowMinZ, int windowSize,
@@ -1502,6 +1568,7 @@ public final class SnowLee {
         float floatDirX = (float) dirX;
         float floatDirZ = (float) dirZ;
         float floatSlope = (float) slope;
+        float bluffSlope = Math.max(floatSlope, (float) BLUFF_WAKE_SLOPE);
         float noHeight = (float) NO_HEIGHT;
         float threshold = (float) NO_HEIGHT_THRESHOLD;
         float sampleOffset = (float) SAMPLE_OFFSET;
@@ -1509,12 +1576,16 @@ public final class SnowLee {
         float anchorFromSmoothX = anchorX - smoothMinX;
         float anchorFromSmoothZ = anchorZ - smoothMinZ;
 
+        int texelCount = mapSize * mapSize;
         float[] rawSource = rawScratchA;
         float[] rawTarget = rawScratchB;
         float[] relSource = relScratchA;
         float[] relTarget = relScratchB;
+        float[] bluffSource = new float[texelCount];
+        float[] bluffTarget = new float[texelCount];
+        float[] pass8Lee = applyAcrossMin ? new float[texelCount] : leeOutput;
 
-        // Pass 0: two-tap along-wind resample at t = 1 for both raw height H and relief H - S:
+        // Pass 0: two-tap along-wind resample at t = 1 for raw height H, soft-capped relief, and steep bluff wake:
         for (int iy = 0; iy < mapSize; iy++) {
             float s = iy - halfSize + 0.5F;
             int row = iy * mapSize;
@@ -1529,19 +1600,23 @@ public final class SnowLee {
                     rawSource[row + ix] = height - floatSlope;
                     float smoothUpwind = sampleSmoothWind(smoothMap, smoothSize, anchorFromSmoothX, anchorFromSmoothZ,
                             upwindU, s, floatDirX, floatDirZ);
-                    relSource[row + ix] = smoothUpwind > threshold ? (height - smoothUpwind) - floatSlope : noHeight;
+                    relSource[row + ix] = smoothUpwind > threshold
+                            ? softCapRelief(height - smoothUpwind) - floatSlope : noHeight;
+                    bluffSource[row + ix] = height - bluffSlope;
                 } else {
                     rawSource[row + ix] = noHeight;
                     relSource[row + ix] = noHeight;
+                    bluffSource[row + ix] = noHeight;
                 }
             }
         }
 
-        // Passes 1 to strides.length: doubling max-plus scan on both channels; final pass combines with S and grad S:
+        // Passes 1 to strides.length: doubling max-plus scan on all three channels; final scan combines with S:
         for (int pass = 0; pass < strides.length; pass++) {
             int stride = strides[pass];
             boolean finalPass = pass == strides.length - 1;
             float stepDrop = floatSlope * stride;
+            float bluffStepDrop = bluffSlope * stride;
             for (int iy = 0; iy < mapSize; iy++) {
                 int row = iy * mapSize;
                 int minusRow = Math.max(iy - 1, 0) * mapSize;
@@ -1551,10 +1626,12 @@ public final class SnowLee {
                     if (!finalPass) {
                         rawTarget[row + ix] = scanTexel(rawSource, row, ix, stride, stepDrop, threshold);
                         relTarget[row + ix] = scanTexel(relSource, row, ix, stride, stepDrop, threshold);
+                        bluffTarget[row + ix] = scanTexel(bluffSource, row, ix, stride, bluffStepDrop, threshold);
                         continue;
                     }
                     float rawValue = scanTexel(rawSource, row, ix, stride, stepDrop, threshold);
                     float relValue = scanTexel(relSource, row, ix, stride, stepDrop, threshold);
+                    float bluffValue = scanTexel(bluffSource, row, ix, stride, bluffStepDrop, threshold);
                     if (applyAcrossMin) {
                         float rawMinus = scanTexel(rawSource, minusRow, ix, stride, stepDrop, threshold);
                         float rawPlus = scanTexel(rawSource, plusRow, ix, stride, stepDrop, threshold);
@@ -1562,6 +1639,9 @@ public final class SnowLee {
                         float relMinus = scanTexel(relSource, minusRow, ix, stride, stepDrop, threshold);
                         float relPlus = scanTexel(relSource, plusRow, ix, stride, stepDrop, threshold);
                         relValue = Math.min(relValue, Math.min(relMinus, relPlus));
+                        float bluffMinus = scanTexel(bluffSource, minusRow, ix, stride, bluffStepDrop, threshold);
+                        float bluffPlus = scanTexel(bluffSource, plusRow, ix, stride, bluffStepDrop, threshold);
+                        bluffValue = Math.min(bluffValue, Math.min(bluffMinus, bluffPlus));
                     }
                     float u = ix - halfSize + 0.5F;
                     float smoothHere = sampleSmoothWind(smoothMap, smoothSize, anchorFromSmoothX, anchorFromSmoothZ,
@@ -1570,11 +1650,15 @@ public final class SnowLee {
                     if (!(rawValue > threshold)) {
                         leeHeight = noHeight;
                     } else if (relValue > threshold && smoothHere > threshold) {
-                        leeHeight = Math.min(rawValue, smoothHere + relValue);
+                        float wake = smoothHere + relValue;
+                        if (bluffValue > threshold) {
+                            wake = Math.max(wake, bluffValue);
+                        }
+                        leeHeight = Math.min(rawValue, wake);
                     } else {
                         leeHeight = rawValue;
                     }
-                    leeOutput[row + ix] = leeHeight;
+                    pass8Lee[row + ix] = leeHeight;
 
                     float smoothForward = sampleSmoothWind(smoothMap, smoothSize, anchorFromSmoothX, anchorFromSmoothZ,
                             u + gradientStep, s, floatDirX, floatDirZ);
@@ -1595,21 +1679,97 @@ public final class SnowLee {
                 float[] swapRel = relSource;
                 relSource = relTarget;
                 relTarget = swapRel;
+                float[] swapBluff = bluffSource;
+                bluffSource = bluffTarget;
+                bluffTarget = swapBluff;
+            }
+        }
+
+        // Pass 9: 3-texel across-wind max dilation (completing morphological opening) + across-wind Gaussian:
+        if (applyAcrossMin) {
+            int centerIdx = ACROSS_SMOOTH_RADIUS + 1;
+            int tapCount = 2 * ACROSS_SMOOTH_RADIUS + 3;
+            float[] window = new float[tapCount];
+            for (int iy = 0; iy < mapSize; iy++) {
+                int row = iy * mapSize;
+                for (int ix = 0; ix < mapSize; ix++) {
+                    for (int k = 0; k < tapCount; k++) {
+                        int sampleY = Math.max(0, Math.min(mapSize - 1, iy + k - centerIdx));
+                        window[k] = pass8Lee[sampleY * mapSize + ix];
+                    }
+                    float centerDilated = Math.max(window[centerIdx - 1],
+                            Math.max(window[centerIdx], window[centerIdx + 1]));
+                    if (!(centerDilated > threshold)) {
+                        leeOutput[row + ix] = noHeight;
+                        continue;
+                    }
+                    float acc = 0.0F;
+                    float weightSum = 0.0F;
+                    for (int offset = -ACROSS_SMOOTH_RADIUS; offset <= ACROSS_SMOOTH_RADIUS; offset++) {
+                        int idx = offset + centerIdx;
+                        float dilated = Math.max(window[idx - 1], Math.max(window[idx], window[idx + 1]));
+                        if (dilated > threshold) {
+                            float weight = ACROSS_SMOOTH_WEIGHTS[offset + ACROSS_SMOOTH_RADIUS];
+                            acc += weight * dilated;
+                            weightSum += weight;
+                        }
+                    }
+                    leeOutput[row + ix] = weightSum > 0.0F ? acc / weightSum : noHeight;
+                }
             }
         }
     }
 
     /**
      * Independent brute-force evaluation of one texel (texelX, texelY) of the combined relief lee map over
-     * 1 <= t <= reach, for verifying scan in GameTests.
+     * 1 <= t <= reach, including Pass 9 across-wind opening and Gaussian smoothing when applyAcrossMin is true,
+     * for verifying scan in GameTests.
      */
     public static float bruteForceLeeTexel(int mapSize, int reach, HeightLookup heights, float[] smoothMap,
             int smoothSize, int smoothMinX, int smoothMinZ, int anchorX, int anchorZ, int windowMinX, int windowMinZ,
             int windowSize, double dirX, double dirZ, double slope, boolean applyAcrossMin, int texelX, int texelY) {
+        if (!applyAcrossMin) {
+            return bruteForcePass8Texel(mapSize, reach, heights, smoothMap, smoothSize, smoothMinX, smoothMinZ,
+                    anchorX, anchorZ, windowMinX, windowMinZ, windowSize, dirX, dirZ, slope, false, texelX, texelY);
+        }
+        float threshold = (float) NO_HEIGHT_THRESHOLD;
+        float noHeight = (float) NO_HEIGHT;
+        int centerIdx = ACROSS_SMOOTH_RADIUS + 1;
+        int tapCount = 2 * ACROSS_SMOOTH_RADIUS + 3;
+        float[] window = new float[tapCount];
+        for (int k = 0; k < tapCount; k++) {
+            int sampleY = Math.max(0, Math.min(mapSize - 1, texelY + k - centerIdx));
+            window[k] = bruteForcePass8Texel(mapSize, reach, heights, smoothMap, smoothSize, smoothMinX, smoothMinZ,
+                    anchorX, anchorZ, windowMinX, windowMinZ, windowSize, dirX, dirZ, slope, true, texelX, sampleY);
+        }
+        float centerDilated = Math.max(window[centerIdx - 1], Math.max(window[centerIdx], window[centerIdx + 1]));
+        if (!(centerDilated > threshold)) {
+            return noHeight;
+        }
+        float acc = 0.0F;
+        float weightSum = 0.0F;
+        for (int offset = -ACROSS_SMOOTH_RADIUS; offset <= ACROSS_SMOOTH_RADIUS; offset++) {
+            int idx = offset + centerIdx;
+            float dilated = Math.max(window[idx - 1], Math.max(window[idx], window[idx + 1]));
+            if (dilated > threshold) {
+                float weight = ACROSS_SMOOTH_WEIGHTS[offset + ACROSS_SMOOTH_RADIUS];
+                acc += weight * dilated;
+                weightSum += weight;
+            }
+        }
+        return weightSum > 0.0F ? acc / weightSum : noHeight;
+    }
+
+    private static float bruteForcePass8Texel(int mapSize, int reach, HeightLookup heights, float[] smoothMap,
+            int smoothSize, int smoothMinX, int smoothMinZ, int anchorX, int anchorZ, int windowMinX, int windowMinZ,
+            int windowSize, double dirX, double dirZ, double slope, boolean applyAcrossMin, int texelX, int texelY) {
+        double bluffSlope = Math.max(slope, BLUFF_WAKE_SLOPE);
         float rawValue = bruteForceRawRay(mapSize, reach, heights, anchorX, anchorZ, windowMinX, windowMinZ,
                 windowSize, dirX, dirZ, slope, texelX, texelY);
         float relValue = bruteForceRelRay(mapSize, reach, heights, smoothMap, smoothSize, smoothMinX, smoothMinZ,
                 anchorX, anchorZ, windowMinX, windowMinZ, windowSize, dirX, dirZ, slope, texelX, texelY);
+        float bluffValue = bruteForceRawRay(mapSize, reach, heights, anchorX, anchorZ, windowMinX, windowMinZ,
+                windowSize, dirX, dirZ, bluffSlope, texelX, texelY);
         if (applyAcrossMin) {
             int minusY = Math.max(texelY - 1, 0);
             int plusY = Math.min(texelY + 1, mapSize - 1);
@@ -1623,6 +1783,11 @@ public final class SnowLee {
             float relPlus = bruteForceRelRay(mapSize, reach, heights, smoothMap, smoothSize, smoothMinX, smoothMinZ,
                     anchorX, anchorZ, windowMinX, windowMinZ, windowSize, dirX, dirZ, slope, texelX, plusY);
             relValue = Math.min(relValue, Math.min(relMinus, relPlus));
+            float bluffMinus = bruteForceRawRay(mapSize, reach, heights, anchorX, anchorZ, windowMinX, windowMinZ,
+                    windowSize, dirX, dirZ, bluffSlope, texelX, minusY);
+            float bluffPlus = bruteForceRawRay(mapSize, reach, heights, anchorX, anchorZ, windowMinX, windowMinZ,
+                    windowSize, dirX, dirZ, bluffSlope, texelX, plusY);
+            bluffValue = Math.min(bluffValue, Math.min(bluffMinus, bluffPlus));
         }
         float threshold = (float) NO_HEIGHT_THRESHOLD;
         if (!(rawValue > threshold)) {
@@ -1634,7 +1799,11 @@ public final class SnowLee {
         float smoothHere = sampleSmoothWind(smoothMap, smoothSize, anchorX - smoothMinX, anchorZ - smoothMinZ,
                 u, s, (float) dirX, (float) dirZ);
         if (relValue > threshold && smoothHere > threshold) {
-            return Math.min(rawValue, smoothHere + relValue);
+            float wake = smoothHere + relValue;
+            if (bluffValue > threshold) {
+                wake = Math.max(wake, bluffValue);
+            }
+            return Math.min(rawValue, wake);
         }
         return rawValue;
     }
@@ -1717,7 +1886,7 @@ public final class SnowLee {
                 float smoothAt = sampleSmoothWind(smoothMap, smoothSize, anchorFromSmoothX, anchorFromSmoothZ,
                         upwindU, s, floatDirX, floatDirZ);
                 if (smoothAt > threshold) {
-                    best = Math.max(best, (height - smoothAt) - floatSlope * step);
+                    best = Math.max(best, softCapRelief(height - smoothAt) - floatSlope * step);
                 }
             }
         }

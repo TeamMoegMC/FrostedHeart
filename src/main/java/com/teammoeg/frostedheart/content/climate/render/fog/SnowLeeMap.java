@@ -47,20 +47,24 @@ import java.util.Locale;
  * most one pass per frame while flakes keep reading the published maps without copy or flicker.
  * <p>
  * S rebuilds in 3 passes only when the FarHeights window moves or its no-leaves heights change, never on wind turns.
- * The lee map rebuilds in 9 passes whenever the wind turns past SnowLee.DIRECTION_REBUILD_RADIANS, the wind speed
- * changes past SnowLee.SPEED_REBUILD_SHARE, the fall speed or lee fill changes, or a new S is published. Calm wind
- * disables both without running passes.
+ * The lee map rebuilds in 10 passes (ping-pong RGBA32F work targets for the 3-channel scan and erosion, then pass 9
+ * across-wind opening and Gaussian smoothing into the double-buffered RG32F published target) whenever the wind turns
+ * past SnowLee.DIRECTION_REBUILD_RADIANS, the wind speed changes past SnowLee.SPEED_REBUILD_SHARE, the fall speed or
+ * lee fill changes, or a new S is published. Calm wind disables both without running passes.
  * Render thread only.
  */
 @OnlyIn(Dist.CLIENT)
 final class SnowLeeMap {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int TARGET_COUNT = 3;
+    private static final int WORK_PAIR_COUNT = 2;
+    private static final int PUBLISHED_PAIR_COUNT = 2;
     private static final int SMOOTH_PAIR_COUNT = 2;
     private static final int CHUNK_WIDTH = 16;
 
-    private static final int[] textures = new int[TARGET_COUNT];
-    private static final int[] framebuffers = new int[TARGET_COUNT];
+    private static final int[] workTextures = new int[WORK_PAIR_COUNT];
+    private static final int[] workFramebuffers = new int[WORK_PAIR_COUNT];
+    private static final int[] publishedTextures = new int[PUBLISHED_PAIR_COUNT];
+    private static final int[] publishedFramebuffers = new int[PUBLISHED_PAIR_COUNT];
     private static final int[] smoothWorkTextures = new int[SMOOTH_PAIR_COUNT];
     private static final int[] smoothWorkFramebuffers = new int[SMOOTH_PAIR_COUNT];
     private static final int[] smoothTextures = new int[SMOOTH_PAIR_COUNT];
@@ -70,9 +74,10 @@ final class SnowLeeMap {
     private static final SmoothBuildProgram smoothBuildProgram = new SmoothBuildProgram();
     private static final BuildProgram buildProgram = new BuildProgram();
 
+    private static int workSourceSlot = 0;
+    private static int workTargetSlot = 1;
     private static int publishedSlot = 0;
-    private static int workSourceSlot = 1;
-    private static int workTargetSlot = 2;
+    private static int publishedBackSlot = 1;
     private static int smoothPublishedSlot = 0;
     private static int smoothBackSlot = 1;
 
@@ -256,6 +261,8 @@ final class SnowLeeMap {
             if (Double.isFinite(slope)) {
                 rebuilding = true;
                 nextPass = 0;
+                workSourceSlot = 0;
+                workTargetSlot = 1;
                 buildAnchorX = anchorX;
                 buildAnchorZ = anchorZ;
                 buildFarHeightsMinX = heights.originChunkX() * CHUNK_WIDTH;
@@ -291,8 +298,8 @@ final class SnowLeeMap {
         passesSinceReport++;
 
         if (nextPass == SnowLee.TOTAL_PASSES - 1) {
-            int finishedSlot = workTargetSlot;
-            workTargetSlot = publishedSlot;
+            int finishedSlot = publishedBackSlot;
+            publishedBackSlot = publishedSlot;
             publishedSlot = finishedSlot;
             publishedAnchorX = buildAnchorX;
             publishedAnchorZ = buildAnchorZ;
@@ -329,11 +336,11 @@ final class SnowLeeMap {
 
     static boolean isActive() {
         return !failed && SkySetting.SNOW_LEE.isOn() && hasPublished && hasPublishedSmooth && !lastCalm
-                && textures[publishedSlot] != 0 && smoothTextures[smoothPublishedSlot] != 0;
+                && publishedTextures[publishedSlot] != 0 && smoothTextures[smoothPublishedSlot] != 0;
     }
 
     static int texture() {
-        return textures[publishedSlot];
+        return publishedTextures[publishedSlot];
     }
 
     static int smoothTexture() {
@@ -436,31 +443,35 @@ final class SnowLeeMap {
     }
 
     private static void runOnePass(int noLeavesHeightTexture) {
-        GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, framebuffers[workTargetSlot]);
+        int targetFramebuffer = nextPass == SnowLee.SMOOTH_ACROSS_PASS
+                ? publishedFramebuffers[publishedBackSlot] : workFramebuffers[workTargetSlot];
+        int sourceTex = nextPass == 0 ? 0 : workTextures[workSourceSlot];
+        GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, targetFramebuffer);
         RenderSystem.viewport(0, 0, SnowLee.MAP_SIZE, SnowLee.MAP_SIZE);
         RenderSystem.disableBlend();
         RenderSystem.disableDepthTest();
         // Bind workSourceSlot (never workTargetSlot) to LEE_MAP_UNIT so there is no FBO feedback loop:
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SnowfallRenderer.LEE_MAP_UNIT);
-        RenderSystem.bindTexture(textures[workSourceSlot]);
+        RenderSystem.bindTexture(sourceTex);
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SnowfallRenderer.NO_LEAVES_HEIGHT_UNIT);
         RenderSystem.bindTexture(noLeavesHeightTexture);
         RenderSystem.activeTexture(GL13.GL_TEXTURE0 + SnowfallRenderer.SMOOTH_HEIGHT_UNIT);
         RenderSystem.bindTexture(smoothTextures[smoothPublishedSlot]);
-        int stride = nextPass == 0 ? 0 : SnowLee.passStride(nextPass);
-        boolean applyAcrossMin = nextPass == SnowLee.TOTAL_PASSES - 1;
+        int stride = (nextPass >= 1 && nextPass <= SnowLee.SCAN_PASSES) ? SnowLee.passStride(nextPass) : 0;
         buildProgram.use();
-        buildProgram.setUniforms(nextPass, stride, applyAcrossMin, buildAnchorX, buildAnchorZ, buildFarHeightsMinX,
+        buildProgram.setUniforms(nextPass, stride, buildAnchorX, buildAnchorZ, buildFarHeightsMinX,
                 buildFarHeightsMinZ, buildSmoothOriginX, buildSmoothOriginZ, buildDirX, buildDirZ, buildSlope);
         SkyGlPass.drawFullScreenQuad();
     }
 
     private static boolean prepareTargets() {
-        if (textures[0] != 0) {
+        if (publishedTextures[0] != 0) {
             return true;
         }
-        int[] createdTextures = new int[TARGET_COUNT];
-        int[] createdFramebuffers = new int[TARGET_COUNT];
+        int[] createdWorkTextures = new int[WORK_PAIR_COUNT];
+        int[] createdWorkFramebuffers = new int[WORK_PAIR_COUNT];
+        int[] createdPublishedTextures = new int[PUBLISHED_PAIR_COUNT];
+        int[] createdPublishedFramebuffers = new int[PUBLISHED_PAIR_COUNT];
         int[] createdSmoothWorkTextures = new int[SMOOTH_PAIR_COUNT];
         int[] createdSmoothWorkFramebuffers = new int[SMOOTH_PAIR_COUNT];
         int[] createdSmoothTextures = new int[SMOOTH_PAIR_COUNT];
@@ -469,9 +480,17 @@ final class SnowLeeMap {
         int previousDrawFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int previousReadFramebuffer = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         try {
-            for (int slot = 0; slot < TARGET_COUNT; slot++) {
-                createdTextures[slot] = createFloatTexture(GL30.GL_RG32F, GL30.GL_RG, SnowLee.MAP_SIZE, GL11.GL_LINEAR);
-                createdFramebuffers[slot] = createTargetFramebuffer(createdTextures[slot], "snowfall lee map");
+            for (int slot = 0; slot < WORK_PAIR_COUNT; slot++) {
+                createdWorkTextures[slot] = createFloatTexture(GL30.GL_RGBA32F, GL11.GL_RGBA, SnowLee.MAP_SIZE,
+                        GL11.GL_NEAREST);
+                createdWorkFramebuffers[slot] = createTargetFramebuffer(createdWorkTextures[slot],
+                        "snowfall lee work");
+            }
+            for (int slot = 0; slot < PUBLISHED_PAIR_COUNT; slot++) {
+                createdPublishedTextures[slot] = createFloatTexture(GL30.GL_RG32F, GL30.GL_RG, SnowLee.MAP_SIZE,
+                        GL11.GL_LINEAR);
+                createdPublishedFramebuffers[slot] = createTargetFramebuffer(createdPublishedTextures[slot],
+                        "snowfall lee map");
             }
             for (int slot = 0; slot < SMOOTH_PAIR_COUNT; slot++) {
                 createdSmoothWorkTextures[slot] = createFloatTexture(GL30.GL_RG32F, GL30.GL_RG, SnowLee.SMOOTH_SIZE,
@@ -484,7 +503,8 @@ final class SnowLeeMap {
                         "snowfall smooth terrain");
             }
         } catch (RuntimeException exception) {
-            deleteTargets(createdTextures, createdFramebuffers);
+            deleteTargets(createdWorkTextures, createdWorkFramebuffers);
+            deleteTargets(createdPublishedTextures, createdPublishedFramebuffers);
             deleteTargets(createdSmoothWorkTextures, createdSmoothWorkFramebuffers);
             deleteTargets(createdSmoothTextures, createdSmoothFramebuffers);
             failed = true;
@@ -495,15 +515,18 @@ final class SnowLeeMap {
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousDrawFramebuffer);
             GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previousReadFramebuffer);
         }
-        System.arraycopy(createdTextures, 0, textures, 0, TARGET_COUNT);
-        System.arraycopy(createdFramebuffers, 0, framebuffers, 0, TARGET_COUNT);
+        System.arraycopy(createdWorkTextures, 0, workTextures, 0, WORK_PAIR_COUNT);
+        System.arraycopy(createdWorkFramebuffers, 0, workFramebuffers, 0, WORK_PAIR_COUNT);
+        System.arraycopy(createdPublishedTextures, 0, publishedTextures, 0, PUBLISHED_PAIR_COUNT);
+        System.arraycopy(createdPublishedFramebuffers, 0, publishedFramebuffers, 0, PUBLISHED_PAIR_COUNT);
         System.arraycopy(createdSmoothWorkTextures, 0, smoothWorkTextures, 0, SMOOTH_PAIR_COUNT);
         System.arraycopy(createdSmoothWorkFramebuffers, 0, smoothWorkFramebuffers, 0, SMOOTH_PAIR_COUNT);
         System.arraycopy(createdSmoothTextures, 0, smoothTextures, 0, SMOOTH_PAIR_COUNT);
         System.arraycopy(createdSmoothFramebuffers, 0, smoothFramebuffers, 0, SMOOTH_PAIR_COUNT);
+        workSourceSlot = 0;
+        workTargetSlot = 1;
         publishedSlot = 0;
-        workSourceSlot = 1;
-        workTargetSlot = 2;
+        publishedBackSlot = 1;
         smoothPublishedSlot = 0;
         smoothBackSlot = 1;
         hasPublished = false;
@@ -596,7 +619,6 @@ final class SnowLeeMap {
         private Shader fragment;
         private int passIndexUniform;
         private int strideUniform;
-        private int applyAcrossMinUniform;
         private int leeAnchorUniform;
         private int farHeightsMinUniform;
         private int smoothMinUniform;
@@ -628,7 +650,6 @@ final class SnowLeeMap {
                         SnowfallRenderer.SMOOTH_HEIGHT_UNIT);
                 passIndexUniform = GL20.glGetUniformLocation(programId, "passIndex");
                 strideUniform = GL20.glGetUniformLocation(programId, "stride");
-                applyAcrossMinUniform = GL20.glGetUniformLocation(programId, "applyAcrossMin");
                 leeAnchorUniform = GL20.glGetUniformLocation(programId, "leeAnchor");
                 farHeightsMinUniform = GL20.glGetUniformLocation(programId, "farHeightsMin");
                 smoothMinUniform = GL20.glGetUniformLocation(programId, "smoothMin");
@@ -638,12 +659,10 @@ final class SnowLeeMap {
             program.use();
         }
 
-        private void setUniforms(int passIndex, int stride, boolean applyAcrossMin, int anchorX, int anchorZ,
-                int farHeightsMinX, int farHeightsMinZ, int smoothMinX, int smoothMinZ, double dirX, double dirZ,
-                double slope) {
+        private void setUniforms(int passIndex, int stride, int anchorX, int anchorZ, int farHeightsMinX,
+                int farHeightsMinZ, int smoothMinX, int smoothMinZ, double dirX, double dirZ, double slope) {
             GL20.glUniform1i(passIndexUniform, passIndex);
             GL20.glUniform1i(strideUniform, stride);
-            GL20.glUniform1i(applyAcrossMinUniform, applyAcrossMin ? 1 : 0);
             GL20.glUniform2i(leeAnchorUniform, anchorX, anchorZ);
             GL20.glUniform2i(farHeightsMinUniform, farHeightsMinX, farHeightsMinZ);
             GL20.glUniform2i(smoothMinUniform, smoothMinX, smoothMinZ);

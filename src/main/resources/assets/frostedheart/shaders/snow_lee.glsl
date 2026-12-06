@@ -35,16 +35,16 @@ const int SNOW_SMOOTH_SCALE = 2;
 const int SNOW_SMOOTH_SIZE = 512;
 const float SNOW_TERRAIN_FOLLOW_HEIGHT = 32.0;
 const float SNOW_OVERHANG_MARGIN = 1.0;
+const float SNOW_LEE_OPEN_SKY_BELOW_BAND = 1.25;
 const float SNOW_LEE_MINIMUM_WIND_SPEED = 0.01;
 const int SNOW_CAVITY_MAP_SIZE = 512;
 const float SNOW_CAVITY_WIND_FLOOR = 0.01;
 const float SNOW_CAVITY_SLOPE_DISTANCE = 2.0;
 const float SNOW_CAVITY_SLOPE_LIMIT = 1.0;
+const float SNOW_CAVITY_BILINEAR_HEIGHT_TOLERANCE = 2.5;
+const float SNOW_CAVITY_MINIMUM_LIFT = 0.0001;
 
-// The no-leaves terrain height of the column containing a point given as an offset from the camera:
-float snowLeeColumnHeight(vec3 fromCamera, ivec3 cameraBlock, vec3 cameraFraction) {
-    vec2 localXZ = cameraFraction.xz + fromCamera.xz;
-    ivec2 column = cameraBlock.xz + ivec2(floor(localXZ));
+float snowLeeColumnHeightAt(ivec2 column) {
     if (any(lessThan(column, farHeightsMin))
             || any(greaterThanEqual(column, farHeightsMin + ivec2(SNOW_LEE_FAR_HEIGHTS_SIZE)))) {
         return SNOW_LEE_NO_HEIGHT;
@@ -56,18 +56,68 @@ float snowLeeColumnHeight(vec3 fromCamera, ivec3 cameraBlock, vec3 cameraFractio
     return float(height);
 }
 
-// The published flat cavity enclosure surface (x) and the lower lip of its walls (y) at a point given from the camera:
+// The no-leaves terrain height of the column containing a point given as an offset from the camera:
+float snowLeeColumnHeight(vec3 fromCamera, ivec3 cameraBlock, vec3 cameraFraction) {
+    vec2 localXZ = cameraFraction.xz + fromCamera.xz;
+    ivec2 column = cameraBlock.xz + ivec2(floor(localXZ));
+    return snowLeeColumnHeightAt(column);
+}
+
+// Height-matched 2x2 bilinear sample of the published flat cavity enclosure surface (x) and lower lip (y) at a point
+// given from the camera:
 vec2 snowCavitySampleAt(vec3 fromCamera, ivec3 cameraBlock, vec3 cameraFraction) {
     if (hasCavityMap == 0) {
         return vec2(SNOW_LEE_NO_HEIGHT);
     }
     vec2 localXZ = cameraFraction.xz + fromCamera.xz;
     ivec2 column = cameraBlock.xz + ivec2(floor(localXZ));
-    ivec2 local = column - cavityMin;
-    if (local.x < 0 || local.x >= SNOW_CAVITY_MAP_SIZE || local.y < 0 || local.y >= SNOW_CAVITY_MAP_SIZE) {
+    ivec2 centerLocal = column - cavityMin;
+    if (centerLocal.x < 0 || centerLocal.x >= SNOW_CAVITY_MAP_SIZE
+            || centerLocal.y < 0 || centerLocal.y >= SNOW_CAVITY_MAP_SIZE) {
         return vec2(SNOW_LEE_NO_HEIGHT);
     }
-    return texelFetch(cavityMap, local, 0).rg;
+    float colH = snowLeeColumnHeightAt(column);
+    if (!(colH > SNOW_LEE_NO_HEIGHT_THRESHOLD)) {
+        return texelFetch(cavityMap, centerLocal, 0).rg;
+    }
+    vec2 relToMin = vec2(cameraBlock.xz - cavityMin) + localXZ - vec2(0.5);
+    ivec2 base = ivec2(floor(relToMin));
+    vec2 frac = clamp(relToMin - vec2(base), 0.0, 1.0);
+    vec2 liftSum = vec2(0.0);
+    float weightSum = 0.0;
+    for (int oz = 0; oz <= 1; oz++) {
+        float wz = oz == 0 ? (1.0 - frac.y) : frac.y;
+        for (int ox = 0; ox <= 1; ox++) {
+            ivec2 sampleLocal = base + ivec2(ox, oz);
+            if (sampleLocal.x < 0 || sampleLocal.x >= SNOW_CAVITY_MAP_SIZE
+                    || sampleLocal.y < 0 || sampleLocal.y >= SNOW_CAVITY_MAP_SIZE) {
+                continue;
+            }
+            float sampleColH = snowLeeColumnHeightAt(cavityMin + sampleLocal);
+            if (!(sampleColH > SNOW_LEE_NO_HEIGHT_THRESHOLD)
+                    || abs(sampleColH - colH) > SNOW_CAVITY_BILINEAR_HEIGHT_TOLERANCE) {
+                continue;
+            }
+            float w = (ox == 0 ? (1.0 - frac.x) : frac.x) * wz;
+            vec2 cav = texelFetch(cavityMap, sampleLocal, 0).rg;
+            vec2 lift = vec2(0.0);
+            if (cav.x > SNOW_LEE_NO_HEIGHT_THRESHOLD && cav.x > sampleColH) {
+                float surfLift = cav.x - sampleColH;
+                float lipLift = cav.y > SNOW_LEE_NO_HEIGHT_THRESHOLD ? max(cav.x, cav.y) - sampleColH : surfLift;
+                lift = vec2(surfLift, lipLift);
+            }
+            liftSum += w * lift;
+            weightSum += w;
+        }
+    }
+    if (!(weightSum > 0.0)) {
+        return texelFetch(cavityMap, centerLocal, 0).rg;
+    }
+    vec2 avgLift = liftSum / weightSum;
+    if (!(avgLift.x > SNOW_CAVITY_MINIMUM_LIFT)) {
+        return vec2(SNOW_LEE_NO_HEIGHT);
+    }
+    return vec2(colH + avgLift.x, colH + max(avgLift.x, avgLift.y));
 }
 
 // The braking ceiling over an open-sky cavity column, as SnowLee.cavityBrakeHeight:
@@ -251,8 +301,10 @@ float snowLeeShare(float worldY, float leeHeight, float columnHeight, float smoo
     } else if (!(leeBand > 0.0)) {
         share = worldY >= leeHeight ? 1.0 : 0.0;
     } else {
-        float effectiveBand = min(leeBand, leeDepth);
-        share = clamp((worldY - leeHeight) / effectiveBand, 0.0, 1.0);
+        float low = leeHeight - min(leeBand, SNOW_LEE_OPEN_SKY_BELOW_BAND);
+        float high = leeHeight + min(leeBand, leeDepth);
+        float t = clamp((worldY - low) / max(high - low, 1.0e-5), 0.0, 1.0);
+        share = t * t * (3.0 - 2.0 * t);
     }
     return share + (1.0 - share) * (1.0 - clamp(cavityOpen, 0.0, 1.0));
 }
