@@ -4,6 +4,7 @@ import com.teammoeg.frostedheart.content.health.energy.PlayerEnergy;
 import com.teammoeg.frostedresearch.FRConfig;
 import com.teammoeg.frostedresearch.knowledge.definition.*;
 import com.teammoeg.frostedresearch.knowledge.event.KnowledgeBehaviorEvent;
+import com.teammoeg.frostedresearch.knowledge.experiment.TuyereTrials;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource;
 import net.minecraft.resources.ResourceLocation;
@@ -67,7 +68,12 @@ public final class IdeaAcquisitionService {
         try {
             while (!queue.isEmpty()) {
                 Work work = queue.remove();
-                work.signals.forEach(signal -> MinecraftForge.EVENT_BUS.post(new KnowledgeBehaviorEvent(work.service.teamId(), work.service.actor(), signal.event, signal.subject)));
+                for (var signal : work.signals) {
+                    MinecraftForge.EVENT_BUS.post(new KnowledgeBehaviorEvent(work.service.teamId(), work.service.actor(), signal.event, signal.subject));
+                    if (TuyereTrials.MANUAL_BLOW.equals(signal.event)) {
+                        TuyereTrials.recordEffectiveAirflow(work.service, signal.event.toString());
+                    }
+                }
                 Map<ResourceLocation, IdeaDefinition> eligible = new TreeMap<>(Comparator.comparing(Object::toString));
                 work.signals.forEach(signal -> eligible.putAll(KnowledgeDefinitions.current().behaviorIdeas(signal.event)));
                 for (var entry : eligible.entrySet()) {

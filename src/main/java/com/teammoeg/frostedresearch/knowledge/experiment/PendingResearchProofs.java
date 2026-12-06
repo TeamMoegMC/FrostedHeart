@@ -24,6 +24,15 @@ public final class PendingResearchProofs extends SavedData {
         return LOADED.computeIfAbsent(level,l -> l.getDataStorage().computeIfAbsent(PendingResearchProofs::load,PendingResearchProofs::new,FILE));
     }
     public Optional<ResearchSampleBinding> at(BlockPos pos) { return Optional.ofNullable(positions.get(pos.asLong())); }
+    /** Checks identity at one position without allocating an optional. */
+    public boolean matches(BlockPos pos, ResearchSampleBinding binding) {
+        return binding.equals(positions.get(pos.asLong()));
+    }
+
+    public void removeAt(BlockPos pos, ResearchSampleBinding binding) {
+        if (matches(pos, binding)) remove(pos.asLong());
+    }
+
     private void add(long pos,ResearchSampleBinding binding) {
         remove(pos);positions.put(pos,binding);bindings.put(binding,pos);runs.computeIfAbsent(binding.run(),k -> new HashSet<>()).add(pos);
     }

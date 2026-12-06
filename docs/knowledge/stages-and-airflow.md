@@ -1,7 +1,7 @@
 # 有序阶段、临时配方与风道试验
 
 - Status: `Current`（粒子调整已通过12项定向GameTest及正式单客户端；阶段/真实风箱既有证据范围见各节）
-- Last verified: `2026-12-05`（实验结算分支；风道核对日期为 2026-11-17）
+- Last verified: `2026-12-06`（绘图验收和共享发现。风道核对日期为 2026-11-17）
 - Scope: 有序研究阶段、变体固定、临时配方、绘图台风道、队伍试吹对象关联；正式整合包路线由 iron-bloomery.md 说明。
 - Code anchors: `StageDefinition`、`StageRunState`、`ResearchStages`、`KnowledgeService.advanceStage`、`AirflowGame`、`AirflowParticles`、`AirflowDeskPanel`、`TuyereTrials`、`PendingResearchProofs`。
 
@@ -10,19 +10,19 @@
 鼓风口原型的模型外轮廓覆盖完整 16×16×16 方块范围，保留中央风孔；注册使用 `noOcclusion()`，避免镂空模型把相邻地面等方块的面错误遮掉。该外观修正不改变试吹、绑定或碰撞逻辑。
 
 `ProjectDefinition.stages` 与非空顶层 requirements 互斥；旧平铺任务适配为 main 单阶段，不增加推进点击。
-阶段包含 id/title/objective/method/conclusion、tasks、variants、completion_recipes。
+阶段包含 id/title/objective/method/conclusion、tasks、variants、completion_recipes 和可选的 `completion_findings`。
 Task 包装 requirement/optional/method；任务 ID 在项目内唯一，旧 calculation/evidence/experiment/sample 进度键不变。
 绘图台 `minigame` 任务由 `game` 选择盘面。`frostedresearch:airflow` 用于风道，`frostedresearch:foldline` 用于[折线图纸校核](authoring-guide.md#折线图纸校核)。`frostedresearch:nesting_pack` 和 `frostedresearch:nesting_fill` 分别用于[布置零件和拼合衬板](authoring-guide.md#方块排样)。每项小游戏通关一次即可完成对应任务。observation 的 observation 包含 condition、可选 experiment、team_current_run。
 专用试验关联不增加知识记录或 M3 样品字段。
 
 变体按顺序选首个满足项。`when.knowledge_all` 查询有效入档知识，`tasks_all` 查询先前阶段可选任务的完成情况，`variants_all` 查询先前阶段保存的变体 ID。
-最后无 `when` 的项是默认路径。`omit_tasks` 可省当前阶段任务，`method` 可替换说明，变体的 `completion_recipes` 可替换就绪时发放的临时配方。成果仍属于整个项目。
-进入时保存 variant 和任务集合，中途补知识不重选；已就绪但尚未推进时仍可做可选任务。
+最后无 `when` 的项是默认路径。`omit_tasks` 可省当前阶段任务，`method` 可替换说明，变体的 `completion_recipes` 可替换就绪时发放的临时配方。阶段发现使用阶段自身的配置。
+进入时保存 variant 和任务集合。已就绪但尚未推进时仍可做可选任务。
 首阶段和中间阶段可用 `skip_stage: true`。进行中的首阶段也会在队伍学会共享成果后检查跳过条件。推进时按已保存的阶段顺序找下一个匹配阶段，被跳过的阶段不产生访问记录、任务完成记录或临时配方授权。末阶段始终进入。见 [风力利用](wind-utilize.md)。
 
-每次任务提交统一经过当前阶段定位，更新 ready 与首次 completion_recipes，然后同步。
+每次任务提交定位到当前阶段，更新就绪和首次临时配方授权。配置 `completion_findings` 的阶段首次通过必做小游戏验收时产出队伍发现。取得的发现可以触发本队各进行中项目的首阶段跳过条件。知识图谱从取得记录读取来源，只把发现连到提交验收的研究记录。参见[鼓风机和四叶转子](simple-machines.md#鼓风机与转子)。
 普通阶段由 advanceStage(run,expectedStage) 从当前就绪阶段前进一次。重复旧包或旧设备回调不能跳阶段。
-末阶段手动 finishResearch 统一产出成果。缺失已进入的阶段/任务/变体保留存档，恢复定义后继续，不自动跳过。
+末阶段手动 `finishResearch` 产出项目顶层成果。缺失已进入的阶段/任务/变体保留存档，恢复定义后继续，不自动跳过。
 
 ### 由实验结算选择后续阶段
 

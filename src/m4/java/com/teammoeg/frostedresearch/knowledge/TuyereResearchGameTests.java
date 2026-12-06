@@ -37,6 +37,7 @@ public final class TuyereResearchGameTests {
     static ResourceLocation id(String path) { return new ResourceLocation("the_winter_rescue",path); }
     static final ResourceLocation PROJECT=id("iron_bloomery"),IDEA=id("iron_smelting"),DESIGN=id("iron_bloomery_design");
     static final ResourceLocation TRANSMISSION = id("transmission_machinery");
+    private static final KnowledgeKey AIRFLOW = KnowledgeKey.result(id("effective_airflow"));
     static final ResourceLocation PROTOTYPE=id("research/prototype_tuyere"),NORMAL=id("research/sandy_tuyere"),BLOOMERY=id("research/main_bloomery");
     static final AcquisitionSource SOURCE=new AcquisitionSource("test_external",Optional.empty(),1);
     static <T> T formal(String path,Codec<T> codec) {
@@ -49,7 +50,9 @@ public final class TuyereResearchGameTests {
         var transmission = new ProjectDefinition("", "", List.of(DESIGN), List.of(), Optional.of(transmissionAccess));
         var transmissionIdea = new IdeaDefinition("", "", List.of(), List.of(), true, IdeaAcquisition.NONE);
         var snapshot=new KnowledgeDefinitions.Snapshot(0,Map.of(IDEA,formal("ideas/iron_smelting",IdeaDefinition.CODEC), TRANSMISSION, transmissionIdea),
-            Map.of(DESIGN,formal("results/iron_bloomery_design",ResultDefinition.CODEC)),Map.of(IDEA,formal("links/iron_smelting",com.teammoeg.frostedresearch.knowledge.link.LinkRule.CODEC)),
+            Map.of(DESIGN,formal("results/iron_bloomery_design",ResultDefinition.CODEC), AIRFLOW.definitionId(),
+                ControlledFiringKnowledgeGameTests.read("effective_airflow", ResultDefinition.CODEC)),
+            Map.of(IDEA,formal("links/iron_smelting",com.teammoeg.frostedresearch.knowledge.link.LinkRule.CODEC)),
             Map.of(),Map.of(PROJECT,formal("projects/iron_bloomery",ProjectDefinition.CODEC), TRANSMISSION, transmission),List.of());
         if(!KnowledgeDefinitions.validate(snapshot).isEmpty()) throw new IllegalStateException(KnowledgeDefinitions.validate(snapshot).toString());
         KnowledgeDefinitions.install(snapshot);LegacyResearchBridge.refreshDefinitions();TemporaryResearchRecipes.refresh();
@@ -96,9 +99,9 @@ public final class TuyereResearchGameTests {
         if(!desk.airflowView().getBoolean("won")) throw new IllegalStateException("Real excavation failed to connect the charcoal bed");
     }
     static void placePrototype(GameTestHelper h,Actor actor,BlockPos local) {
-        h.setBlock(local,FRContents.Blocks.PROTOTYPE_TUYERE.get());
+        h.setBlock(local,FRContents.Blocks.FLUID_PROTOTYPE.get());
         var pos=h.absolutePos(local);var state=h.getLevel().getBlockState(pos);
-        state.getBlock().setPlacedBy(h.getLevel(),pos,state,actor.player,new ItemStack(FRContents.Blocks.PROTOTYPE_TUYERE.get()));
+        state.getBlock().setPlacedBy(h.getLevel(),pos,state,actor.player,new ItemStack(FRContents.Blocks.FLUID_PROTOTYPE.get()));
     }
     static void guard(Scope scope,Runnable work) { try { work.run(); } catch(RuntimeException|Error error) { scope.close();throw error; } }
     @GameTest(batch="m4_formal_airflow",template="trial_kiln_empty",timeoutTicks=80)
@@ -147,15 +150,18 @@ public final class TuyereResearchGameTests {
             var world=h.getLevel();var absolute=h.absolutePos(bellows);var targetPos=h.absolutePos(target);
             h.assertTrue(world.getBlockEntity(targetPos) instanceof PrototypeTuyereBlockEntity,"real prototype exists before blow");
             world.getBlockState(absolute).use(world,placer.player,InteractionHand.MAIN_HAND,new BlockHitResult(Vec3.atCenterOf(absolute),Direction.UP,absolute,false));
-            h.assertTrue(world.getBlockState(targetPos).is(FRContents.Blocks.PROTOTYPE_TUYERE.get()),"use click alone does not count");
+            h.assertTrue(world.getBlockState(targetPos).is(FRContents.Blocks.FLUID_PROTOTYPE.get()) && !service.isActive(AIRFLOW),
+                "use click alone does not count as delivery");
             placer.close(); // No personal owner/online requirement: another current team member can observe.
             observer.player.setNoGravity(true);observer.player.setInvulnerable(true);observer.player.setDeltaMovement(Vec3.ZERO);
             h.onEachTick(() -> { if(!observer.closed) ObservationSessions.tick(new net.minecraftforge.event.TickEvent.PlayerTickEvent(net.minecraftforge.event.TickEvent.Phase.END,observer.player)); });
             var position=targetPos.offset(-1,1,2);observer.player.teleportTo(world,position.getX()+0.5,position.getY(),position.getZ()+0.5,Set.of(),0,0);
-            h.runAfterDelay(8,() -> guard(scope,() -> h.assertTrue(world.getBlockState(targetPos).is(FRContents.Blocks.PROTOTYPE_TUYERE.get()),"no conversion before actual delayed blow")));
+            h.runAfterDelay(8,() -> guard(scope,() -> h.assertTrue(world.getBlockState(targetPos).is(FRContents.Blocks.FLUID_PROTOTYPE.get()),"no conversion before actual delayed blow")));
             h.runAfterDelay(13,() -> guard(scope,() -> {
                 h.assertTrue(world.getBlockState(targetPos).is(charcoalPit.core.ModBlockRegistry.TuyereSandy) && world.getBlockEntity(targetPos)==null,"real blow converts without Bloomery, producing the normal block without a BE");
                 h.assertTrue(PendingResearchProofs.get(world).at(targetPos).isPresent(),"successful conversion writes position proof");
+                h.assertTrue(KnowledgeService.forPlayer(observer.player).isActive(AIRFLOW) && !service.requirementsMet(run),
+                    "delivery teaches the bound team, but the iron study still requires observation");
                 var saved=PendingResearchProofs.get(world).save(new CompoundTag());h.assertTrue(PendingResearchProofs.load(saved).at(targetPos).isPresent(),"pending proof survives SavedData codec round trip");
                 observer.player.setItemInHand(InteractionHand.MAIN_HAND,FRContents.Items.MAGNIFYING_GLASS.get().getDefaultInstance());
                 ObservationSessions.handle(observer.player,new ObservationActionPacket(ObservationActionPacket.Action.BLOCK,targetPos,-1,-1,ObservationActionPacket.Method.MAIN_HAND_GLASS));
@@ -200,8 +206,8 @@ public final class TuyereResearchGameTests {
             placePrototype(h,actor,second);TuyereTrials.tryBlow(world,h.absolutePos(new BlockPos(2,1,5)),world.getBlockState(h.absolutePos(new BlockPos(2,1,5))));
             var nether=world.getServer().getLevel(net.minecraft.world.level.Level.NETHER);var cross=new BlockPos(500,80,500);nether.getChunkAt(cross);
             nether.setBlockAndUpdate(cross.west(),charcoalPit.core.ModBlockRegistry.Bellows.defaultBlockState().setValue(charcoalPit.block.BlockBellows.FACING,Direction.EAST));
-            nether.setBlockAndUpdate(cross,FRContents.Blocks.PROTOTYPE_TUYERE.get().defaultBlockState());
-            nether.getBlockState(cross).getBlock().setPlacedBy(nether,cross,nether.getBlockState(cross),actor.player,new ItemStack(FRContents.Blocks.PROTOTYPE_TUYERE.get()));
+            nether.setBlockAndUpdate(cross,FRContents.Blocks.FLUID_PROTOTYPE.get().defaultBlockState());
+            nether.getBlockState(cross).getBlock().setPlacedBy(nether,cross,nether.getBlockState(cross),actor.player,new ItemStack(FRContents.Blocks.FLUID_PROTOTYPE.get()));
             charcoalPit.core.ModBlockRegistry.Bellows.blow(nether,cross.west(),nether.getBlockState(cross.west()));
             h.assertTrue(PendingResearchProofs.get(world).at(h.absolutePos(second)).isEmpty() && PendingResearchProofs.get(nether).at(cross).isPresent(),"new successful trial in another dimension replaces the previous proof");
             service.abandonResearch(run);h.assertTrue(PendingResearchProofs.get(nether).at(cross).isEmpty(),"abandon clears cross-dimension run proofs");
@@ -260,8 +266,8 @@ public final class TuyereResearchGameTests {
             h.succeed();
         }
     }
-    @GameTest(batch = "m4_manual_bellows_idea", template = "trial_kiln_empty")
-    public static void acceptedUseOfAnUnconnectedBellowsCanGiveIdea(GameTestHelper h) {
+    @GameTest(batch = "m4_configured_bellows_use", template = "trial_kiln_empty")
+    public static void configuredBellowsUseRequiresAnAcceptedInteraction(GameTestHelper h) {
         try (var scope = new Scope()) {
             var idea = id("mechanical_bellows");
             var acquisition = IdeaAcquisition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
@@ -283,6 +289,54 @@ public final class TuyereResearchGameTests {
             h.assertTrue(actor.service().isActive(KnowledgeKey.idea(idea)), "An accepted press counts before air delivery");
             h.succeed();
         }
+    }
+
+    @GameTest(batch = "m4_manual_bellows_idea", template = "trial_kiln_empty", timeoutTicks = 80)
+    public static void manualBellowsIdeaRequiresAirDelivery(GameTestHelper h) {
+        var scope = new Scope();
+        guard(scope, () -> {
+            var idea = id("mechanical_bellows");
+            var definition = ControlledFiringKnowledgeGameTests.read("mechanical_bellows_idea", IdeaDefinition.CODEC);
+            var finding = ControlledFiringKnowledgeGameTests.read("effective_airflow", ResultDefinition.CODEC);
+            KnowledgeDefinitions.install(new KnowledgeDefinitions.Snapshot(0, Map.of(idea, definition),
+                Map.of(AIRFLOW.definitionId(), finding), Map.of(), Map.of(), Map.of(), List.of()));
+            var actor = scope.actor(h);
+            var outsider = scope.actor(h);
+            var bellows = new BlockPos(2, 1, 2);
+            var tuyere = bellows.east();
+            var bloomery = tuyere.east();
+            h.setBlock(bellows, charcoalPit.core.ModBlockRegistry.Bellows.defaultBlockState()
+                .setValue(charcoalPit.block.BlockBellows.FACING, Direction.EAST));
+            h.setBlock(tuyere, charcoalPit.core.ModBlockRegistry.TuyereSandy);
+            var level = h.getLevel();
+            var pos = h.absolutePos(bellows);
+            var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+            actor.player.gameMode.useItemOn(actor.player, level, ItemStack.EMPTY, InteractionHand.MAIN_HAND, hit);
+            h.runAfterDelay(35, () -> guard(scope, () -> {
+                h.assertTrue(!actor.service().isActive(AIRFLOW) && !actor.service().isActive(KnowledgeKey.idea(idea)),
+                    "Bellows movement without air delivery produces neither finding nor idea");
+                h.setBlock(bloomery, charcoalPit.core.ModBlockRegistry.Bloomery.defaultBlockState()
+                    .setValue(charcoalPit.block.BlockBloomery.DUMMY, false));
+                actor.player.gameMode.useItemOn(actor.player, level, ItemStack.EMPTY, InteractionHand.MAIN_HAND, hit);
+                outsider.player.gameMode.useItemOn(outsider.player, level, ItemStack.EMPTY, InteractionHand.MAIN_HAND, hit);
+                h.assertTrue(!actor.service().isActive(AIRFLOW) && !outsider.service().isActive(AIRFLOW),
+                    "Neither click awards knowledge before the scheduled delivery");
+            }));
+            h.runAfterDelay(50, () -> {
+                try {
+                    h.assertTrue(actor.service().isActive(AIRFLOW) && actor.service().isActive(KnowledgeKey.idea(idea)),
+                        "Real air delivery grants the shared finding and triggers the pack's drive idea");
+                    h.assertTrue(!outsider.service().isActive(AIRFLOW), "A second player's click on the pending bellows does not take credit");
+                    var source = actor.service().state().archive().entries().get(AIRFLOW).source();
+                    h.assertTrue(source.actor().filter(actor.player.getUUID()::equals).isPresent()
+                            && source.mechanism().equals(TuyereTrials.MANUAL_BLOW.toString()),
+                        "The shared event records the first player as the source of the finding");
+                    h.succeed();
+                } finally {
+                    scope.close();
+                }
+            });
+        });
     }
 
     @GameTest(batch="m4_mechanical_bellows",template="trial_kiln_empty",timeoutTicks=60)
@@ -334,8 +388,8 @@ public final class TuyereResearchGameTests {
             var world=h.getLevel();var target=new BlockPos(500,80,500);var unblown=target.offset(1,0,1);var bellows=target.west();
             int cx=target.getX()>>4,cz=target.getZ()>>4;world.setChunkForced(cx,cz,true);world.getChunkAt(target);
             for(var pos:List.of(target,unblown)) {
-                world.setBlockAndUpdate(pos,FRContents.Blocks.PROTOTYPE_TUYERE.get().defaultBlockState());
-                world.getBlockState(pos).getBlock().setPlacedBy(world,pos,world.getBlockState(pos),actor.player,new ItemStack(FRContents.Blocks.PROTOTYPE_TUYERE.get()));
+                world.setBlockAndUpdate(pos,FRContents.Blocks.FLUID_PROTOTYPE.get().defaultBlockState());
+                world.getBlockState(pos).getBlock().setPlacedBy(world,pos,world.getBlockState(pos),actor.player,new ItemStack(FRContents.Blocks.FLUID_PROTOTYPE.get()));
             }
             world.setBlockAndUpdate(bellows,charcoalPit.core.ModBlockRegistry.Bellows.defaultBlockState().setValue(charcoalPit.block.BlockBellows.FACING,Direction.EAST));
             charcoalPit.core.ModBlockRegistry.Bellows.blow(world,bellows,world.getBlockState(bellows));

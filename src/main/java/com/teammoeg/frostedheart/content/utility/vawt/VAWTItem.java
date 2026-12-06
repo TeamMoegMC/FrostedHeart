@@ -21,15 +21,46 @@ package com.teammoeg.frostedheart.content.utility.vawt;
 
 import com.teammoeg.frostedheart.content.utility.vawt.VAWTBlock.VAWTType;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Map;
 
 public class VAWTItem extends BlockItem {
+    /** Distinguishes the two research items and the saved variant of their shared block. */
+    public enum Prototype { ONE, TWO }
+
     private final VAWTType type;
+    @Nullable private final Prototype prototype;
 
     public VAWTItem(Block block, Properties props, VAWTType type) {
         super(block, props);
         this.type = type;
+        this.prototype = null;
+    }
+
+    /** Creates a research item for the shared mechanical prototype block. */
+    public VAWTItem(VAWTBlock block, Properties props, Prototype prototype) {
+        super(block, props);
+        this.type = block.type;
+        this.prototype = prototype;
+    }
+
+    @Nullable
+    public Prototype prototype() {
+        return prototype;
+    }
+
+    @Override
+    public String getDescriptionId() {
+        return prototype == null ? super.getDescriptionId() : getOrCreateDescriptionId();
+    }
+
+    @Override
+    public void registerBlocks(Map<Block, Item> blockToItemMap, Item item) {
+        if (prototype != Prototype.TWO) super.registerBlocks(blockToItemMap, item);
     }
 
     public static long getWear(ItemStack stack) {

@@ -129,7 +129,7 @@ public class FHBlockEntityTypes {
             .blockEntity("vawt", VAWTBlockEntity::new)
             .instance(() -> SingleRotatingInstance::new, false)
             .validBlocks(FHBlocks.FABRIC_VAWT, FHBlocks.METAL_VAWT, FHBlocks.ALLOY_VAWT, FHBlocks.DSP_VAWT,
-                    FHBlocks.VAWT_PROTOTYPE_ONE, FHBlocks.VAWT_PROTOTYPE_TWO)
+                    FHBlocks.MECHANICAL_PROTOTYPE)
             .renderer(() -> KineticBlockEntityRenderer::new)
             .register();
 

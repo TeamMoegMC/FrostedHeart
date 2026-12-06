@@ -43,7 +43,11 @@ import com.teammoeg.frostedresearch.item.UpgradePrototypeItem;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableBlock;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableBlockEntity;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableMenu;
+import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock;
+import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlockEntity;
+import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnVariant;
 import com.teammoeg.frostedresearch.knowledge.item.ResearchNoteItem;
+import com.teammoeg.frostedresearch.knowledge.item.TrialKilnItem;
 import com.teammoeg.frostedresearch.knowledge.item.MagnifyingGlassItem;
 import com.teammoeg.frostedresearch.recipe.InspireRecipe;
 import com.teammoeg.frostedresearch.recipe.ResearchPaperRecipe;
@@ -104,16 +108,20 @@ public class FRContents {
                         .ignitedByLava()
                         .noOcclusion()),
                 blk -> new com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlock.BenchItem(blk, new Item.Properties()));
-        public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock> TRIAL_KILN_CLAY_RICH = trialKiln("trial_kiln_clay_rich", false);
-        public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock> TRIAL_KILN_SAND_RICH = trialKiln("trial_kiln_sand_rich", false);
-        public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock> TRIAL_KILN_BALANCED = trialKiln("trial_kiln_balanced", true);
-        public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.PrototypeTuyereBlock> PROTOTYPE_TUYERE = register("prototype_tuyere", () -> new com.teammoeg.frostedresearch.knowledge.experiment.PrototypeTuyereBlock(
-            BlockBehaviour.Properties.of().mapColor(MapColor.TERRACOTTA_ORANGE).sound(SoundType.STONE).strength(1.5f).noOcclusion()));
-        private static RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock> trialKiln(String id, boolean success) {
-            return register(id, () -> new com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock(BlockBehaviour.Properties.of()
+        public static final RegistryObject<TrialKilnBlock> FIRING_PROTOTYPE = REGISTER.register("firing_prototype",
+            () -> new TrialKilnBlock(BlockBehaviour.Properties.of()
                 .mapColor(MapColor.CLAY).sound(SoundType.GRAVEL).strength(0.7f).noOcclusion()
-                .lightLevel(state -> state.getValue(com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock.PHASE) == 1 ? 7 : 0), success));
-        }
+                .lightLevel(state -> state.getValue(TrialKilnBlock.PHASE) == 1 ? 7 : 0)));
+        public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.PrototypeTuyereBlock> FLUID_PROTOTYPE = register("fluid_prototype", () -> new com.teammoeg.frostedresearch.knowledge.experiment.PrototypeTuyereBlock(
+            BlockBehaviour.Properties.of().mapColor(MapColor.TERRACOTTA_ORANGE).sound(SoundType.STONE).strength(1.5f).noOcclusion()),
+            "prototype_tuyere", blk -> new CBlockItem(blk, new Item.Properties(), Tabs.BLOCK_TAB_TYPE) {
+                @Override
+                public String getDescriptionId() { return "block.frostedresearch.prototype_tuyere"; }
+            });
+
+        public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTankBlock> EXPERIMENT_TANK = register("experiment_tank",
+            () -> new com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTankBlock(BlockBehaviour.Properties.of()
+                .mapColor(MapColor.WOOD).sound(SoundType.WOOD).strength(1.5f).noOcclusion()));
 
 		// MECHANICAL_CALCULATOR
 		public static final RegistryObject<MechCalcBlock> MECHANICAL_CALCULATOR = CFunctionUtils.makeIf(CompatModule.isCreateLoaded(), ()->
@@ -143,6 +151,13 @@ public class FRContents {
 
 		public static final DeferredRegister<Item> REGISTER = DeferredRegister.create(
 			ForgeRegistries.ITEMS, FRMain.MODID);
+        public static final RegistryObject<Item> PROTOTYPE_PUMP = REGISTER.register("prototype_pump",
+            () -> new CBlockItem(Blocks.FLUID_PROTOTYPE.get(), new Item.Properties(), Tabs.BLOCK_TAB_TYPE) {
+                @Override public String getDescriptionId() { return "item.frostedresearch.prototype_pump"; }
+                @Override public void registerBlocks(java.util.Map<Block, Item> map, Item item) {
+                    // The tuyere stays the canonical block item for the shared block.
+                }
+            });
 		public static final RegistryObject<Item> CRACKED_REFRACTORY_BRICK = REGISTER.register("cracked_refractory_brick", () -> new Item(new Item.Properties()));
 		public static RegistryObject<RubbingTool> rubbing_tool = REGISTER
 			.register("rubbing_tool", () -> new RubbingTool(new Item.Properties().durability(5).setNoRepair()));
@@ -155,6 +170,14 @@ public class FRContents {
 				"research_note", () -> new ResearchNoteItem(new Item.Properties()));
 		public static final RegistryObject<UpgradePrototypeItem> UPGRADE_PROTOTYPE = REGISTER.register(
 			"upgrade_prototype", () -> new UpgradePrototypeItem(new Item.Properties().stacksTo(1)));
+        public static final RegistryObject<TrialKilnItem> TRIAL_KILN_CLAY_RICH = trialKiln(TrialKilnVariant.CLAY_RICH);
+        public static final RegistryObject<TrialKilnItem> TRIAL_KILN_SAND_RICH = trialKiln(TrialKilnVariant.SAND_RICH);
+        public static final RegistryObject<TrialKilnItem> TRIAL_KILN_BALANCED = trialKiln(TrialKilnVariant.BALANCED);
+
+        private static RegistryObject<TrialKilnItem> trialKiln(TrialKilnVariant variant) {
+            return REGISTER.register(variant.itemPath(), () -> new TrialKilnItem(Blocks.FIRING_PROTOTYPE.get(), variant));
+        }
+
         public static final RegistryObject<Item> FIRED_TRIAL_KILN = REGISTER.register("fired_trial_kiln", () -> new com.teammoeg.frostedresearch.knowledge.item.TrialKilnSampleItem(new Item.Properties().stacksTo(1)));
         public static final RegistryObject<Item> CRACKED_TRIAL_KILN = REGISTER.register("cracked_trial_kiln", () -> new com.teammoeg.frostedresearch.knowledge.item.TrialKilnSampleItem(new Item.Properties().stacksTo(1)));
 
@@ -172,12 +195,15 @@ public class FRContents {
 			"experiment_table", makeType(ExperimentTableBlockEntity::new, Blocks.EXPERIMENT_TABLE::get));
         public static final RegistryObject<BlockEntityType<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlockEntity>> EXPERIMENT_BENCH = REGISTER.register(
                 "experiment_bench", makeType(com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlockEntity::new, Blocks.EXPERIMENT_BENCH::get));
-        public static final RegistryObject<BlockEntityType<com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlockEntity>> TRIAL_KILN = REGISTER.register(
-            "trial_kiln", makeType(com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlockEntity::new,
-                Blocks.TRIAL_KILN_CLAY_RICH::get, Blocks.TRIAL_KILN_SAND_RICH::get, Blocks.TRIAL_KILN_BALANCED::get));
+        public static final RegistryObject<BlockEntityType<TrialKilnBlockEntity>> TRIAL_KILN = REGISTER.register(
+            "trial_kiln", makeType(TrialKilnBlockEntity::new, Blocks.FIRING_PROTOTYPE::get));
 
+        public static final RegistryObject<BlockEntityType<com.teammoeg.frostedresearch.knowledge.experiment.PrototypePumpBlockEntity>> PROTOTYPE_PUMP = REGISTER.register(
+            "prototype_pump", makeType(com.teammoeg.frostedresearch.knowledge.experiment.PrototypePumpBlockEntity::new, Blocks.FLUID_PROTOTYPE::get));
+        public static final RegistryObject<BlockEntityType<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTankBlock.Entity>> EXPERIMENT_TANK = REGISTER.register(
+            "experiment_tank", makeType(com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTankBlock.Entity::new, Blocks.EXPERIMENT_TANK::get));
         public static final RegistryObject<BlockEntityType<com.teammoeg.frostedresearch.knowledge.experiment.PrototypeTuyereBlockEntity>> PROTOTYPE_TUYERE = REGISTER.register(
-            "prototype_tuyere", makeType(com.teammoeg.frostedresearch.knowledge.experiment.PrototypeTuyereBlockEntity::new, Blocks.PROTOTYPE_TUYERE::get));
+            "prototype_tuyere", makeType(com.teammoeg.frostedresearch.knowledge.experiment.PrototypeTuyereBlockEntity::new, Blocks.FLUID_PROTOTYPE::get));
 		public static final RegistryObject<BlockEntityType<MechCalcTileEntity>> MECH_CALC = CFunctionUtils.makeIf(CompatModule.isCreateLoaded(),()->REGISTER.register(
 			"mechanical_calculator", makeType(MechCalcTileEntity::new, ()->Blocks.MECHANICAL_CALCULATOR.get())));
 

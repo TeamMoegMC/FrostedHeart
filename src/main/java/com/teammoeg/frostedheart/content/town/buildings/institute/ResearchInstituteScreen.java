@@ -22,11 +22,16 @@ package com.teammoeg.frostedheart.content.town.buildings.institute;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 import com.teammoeg.chorda.client.cui.base.UILayer;
 import com.teammoeg.chorda.client.icon.CIcons;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
+import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.content.town.TeamTown;
+import com.teammoeg.frostedheart.content.town.network.ExperimentCommissionPacket;
+import com.teammoeg.frostedheart.content.town.network.ExperimentCommissionPacket.Action;
+import net.minecraft.resources.ResourceLocation;
 import com.teammoeg.frostedheart.content.town.TeamTownData;
 import com.teammoeg.frostedheart.content.town.building.TownProductionStopReason;
 import com.teammoeg.frostedheart.content.town.buildings.institute.view.InstituteView;
@@ -91,7 +96,7 @@ public class ResearchInstituteScreen extends NoticeBoardBuildingScreen<ResearchI
 
     @Override
     protected long dataSerial() {
-        return KnowledgeClientState.serial();
+        return 31 * KnowledgeClientState.serial() + menu.commissionStatus().hashCode();
     }
 
     @Override
@@ -186,8 +191,14 @@ public class ResearchInstituteScreen extends NoticeBoardBuildingScreen<ResearchI
         int w = contentWidth(), h = contentHeight();
         int top = 30;
         BoardWidgets.woodText(layer, research.headline(), 2, top, w - 4, research.headlineTooltip(), null);
-        int listTop = top + 14, listH = h - listTop - 14;
-        if (research.orders().isEmpty() && research.posts().isEmpty()) {
+        var commission = menu.commissionStatus();
+        boolean hasBatch = commission.size() == 4;
+        var projects = hasBatch ? List.<KnowledgeJournalData.Project>of() : knowledge().projects.stream()
+                .filter(project -> !project.completed() && (!project.openRun().isEmpty()
+                        || project.startStatus().equals("LEARNABLE"))).toList();
+        if (commission.size() == 1) BoardWidgets.woodText(layer, commission.get(0), 2, top + 12, w - 4, List.of(), null);
+        int listTop = top + (commission.size() == 1 ? 24 : 12), listH = h - listTop - 14;
+        if (!hasBatch && projects.isEmpty() && research.orders().isEmpty() && research.posts().isEmpty()) {
             PaperCard empty = new PaperCard(layer).pin(NoticeBoardIcons.PIN_RED).painter((g, x, y, cw, ch) ->
                     BoardDraw.wrapped(g, research.empty(), x + 10, y + 12, cw - 20, NoticeBoardTheme.INK, 4));
             empty.setPosAndSize(w / 8, listTop + 10, w * 3 / 4, 56);
@@ -195,6 +206,10 @@ public class ResearchInstituteScreen extends NoticeBoardBuildingScreen<ResearchI
         } else {
             ScrollColumn column = new ScrollColumn(layer, 8, scroll, c -> {
                 float tilt = -0.3f;
+                if (hasBatch) c.add(commissionCard(c, commission.get(0), commission.get(1), null,
+                        UUID.fromString(commission.get(2).getString()), Integer.parseInt(commission.get(3).getString()), w - 12));
+                for (var project : projects) c.add(commissionCard(c, project.title(), Component.empty(),
+                        new ResourceLocation(project.id()), project.openRun().isEmpty() ? null : UUID.fromString(project.openRun()), 0, w - 12));
                 // Experiment posts first: they move researchers out of theory work.
                 if (!research.posts().isEmpty())
                     c.add(sectionLabel(c, t("posts.experiment", research.posts().size()), w - 12));
@@ -214,6 +229,31 @@ public class ResearchInstituteScreen extends NoticeBoardBuildingScreen<ResearchI
         if (!research.idle().getString().isEmpty())
             BoardWidgets.woodText(layer, research.idle(), 2, h - 10, w - 4, List.of(),
                     research.idleLinksAssociation() ? () -> openTab(ASSOCIATION) : null);
+    }
+
+    private PaperCard commissionCard(UILayer parent, Component title, Component status, ResourceLocation project,
+                                     UUID target, int mode, int width) {
+        var card = new PaperCard(parent).pin(NoticeBoardIcons.PIN_BLUE).painter((g, x, y, w, h) -> {
+            BoardDraw.text(g, title, x + 8, y + 5, w - 16, NoticeBoardTheme.INK);
+            if (mode != 0) BoardDraw.text(g, status, x + 8, y + 16, w - 16, NoticeBoardTheme.MUTED);
+        });
+        card.setSize(width, mode == 0 ? 31 : 43);
+        card.setX(6);
+        var actions = switch (mode) {
+            case 0 -> List.of(Action.COMMISSION);
+            case 1 -> List.of(Action.REBIND, Action.CANCEL);
+            case 2 -> List.of(Action.RETURN, Action.CANCEL);
+            default -> List.of(Action.COLLECT);
+        };
+        int span = (width - 12) / actions.size();
+        for (int button = 0; button < actions.size(); button++) {
+            var action = actions.get(button);
+            String label = action == Action.REBIND ? "repair" : action.name().toLowerCase(Locale.ROOT);
+            BoardWidgets.woodText(card, Component.translatable("gui.frostedresearch.commission." + label),
+                    6 + button * span, mode == 0 ? 16 : 28, span, List.of(), () -> FHNetwork.INSTANCE.sendToServer(
+                            new ExperimentCommissionPacket(menu.containerId, action, project, target)));
+        }
+        return card;
     }
 
     private com.teammoeg.chorda.client.cui.base.UIElement sectionLabel(UILayer parent, Component text, int w) {

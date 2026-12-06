@@ -47,6 +47,7 @@ import java.util.*;
 public final class M3ClientValidation {
     private static final boolean ENABLED = Boolean.getBoolean("frostedresearch.m3cValidation");
     private static final boolean FORMAL = Boolean.getBoolean("frostedresearch.m3cFormal");
+    private static final boolean MODELS_ONLY = Boolean.getBoolean("frostedresearch.m3cModelsOnly");
     private static final Path ROOT = Path.of(System.getProperty("frostedresearch.m3cRoot", "."));
     private static final Path OUT = ROOT.resolve("build/m3c-" + (FORMAL ? "formal" : "dev"));
     private static final ResourceLocation PROJECT = new ResourceLocation("the_winter_rescue:earthen_smelter");
@@ -55,6 +56,9 @@ public final class M3ClientValidation {
     private static final ResourceLocation MULTIBLOCK = new ResourceLocation("immersiveengineering:multiblocks/alloy_smelter");
     private static final BlockPos DESK = new BlockPos(0, 64, -2);
     private static final List<BlockPos> KILNS = List.of(new BlockPos(-2,64,4),new BlockPos(0,64,4),new BlockPos(2,64,4));
+    private static final ResourceLocation TUYERE = FRMain.rl("prototype_tuyere");
+    private static final ResourceLocation PRIVATE_TEXTURE = FRMain.rl("prototypes/textures/validation");
+    private static final BlockPos DUPLICATE_KILN = new BlockPos(-1, 64, 6);
     private static final long START = System.nanoTime();
     private static final Map<String,Object> checks = new LinkedHashMap<>();
     private static int stage, ticks, originalScale, originalFps;
@@ -96,6 +100,19 @@ public final class M3ClientValidation {
         for(int x=-5;x<=5;x++) for(int z=-4;z<=7;z++) {
             level.setBlockAndUpdate(new BlockPos(x,63,z),Blocks.STONE.defaultBlockState());
             for(int y=64;y<=68;y++) level.setBlockAndUpdate(new BlockPos(x,y,z),Blocks.AIR.defaultBlockState());
+        }
+        var block = FRContents.Blocks.FIRING_PROTOTYPE.get();
+        var variants = TrialKilnVariant.values();
+        for (int i = 0; i < variants.length; i++) {
+            BlockPos pos = KILNS.get(i);
+            level.setBlockAndUpdate(pos, block.defaultBlockState());
+            block.setPlacedBy(level, pos, level.getBlockState(pos), p, variants[i].rawStack());
+        }
+        if (MODELS_ONLY) {
+            level.setBlockAndUpdate(DUPLICATE_KILN, block.defaultBlockState());
+            level.setBlockAndUpdate(new BlockPos(1, 64, 6), FRContents.Blocks.FLUID_PROTOTYPE.get().defaultBlockState());
+            p.teleportTo(.5, 64, .5);
+            return;
         }
         if(!FORMAL) {
             // Dev exercises the exact formal codec contract with a clearly labelled stand-in recipe target.
@@ -145,10 +162,115 @@ public final class M3ClientValidation {
         p.teleportTo(.5,64,.5); p.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(FRContents.Blocks.DRAWING_DESK.get()));
         require(p.getMainHandItem().useOn(new UseOnContext(p,InteractionHand.MAIN_HAND,new BlockHitResult(Vec3.atCenterOf(DESK.below()),Direction.UP,DESK.below(),false))).consumesAction(),"desk placement");
         p.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
-        List<net.minecraft.world.level.block.Block> blocks=List.of(FRContents.Blocks.TRIAL_KILN_CLAY_RICH.get(),FRContents.Blocks.TRIAL_KILN_SAND_RICH.get(),FRContents.Blocks.TRIAL_KILN_BALANCED.get());
-        for(int i=0;i<3;i++) level.setBlockAndUpdate(KILNS.get(i),blocks.get(i).defaultBlockState());
+
         TeamResearchService.send(p,team);
     }
+    private static void installAppearancePack(Minecraft mc) throws Exception {
+        var pack = ROOT.resolve("resourcepacks/prototype-validation");
+        var assets = pack.resolve("assets/frostedresearch");
+        var model = assets.resolve("prototypes/appearance/prototype_tuyere.json");
+        var png = assets.resolve("prototypes/textures/validation.png");
+        Files.createDirectories(model.getParent());
+        Files.createDirectories(png.getParent());
+        Files.writeString(pack.resolve("pack.mcmeta"), "{\"pack\":{\"pack_format\":15,\"description\":\"Prototype validation\"}}");
+        try (var reader = mc.getResourceManager().openAsReader(FRMain.rl("prototypes/appearance/prototype_tuyere.json"))) {
+            var json = JsonParser.parseReader(reader).getAsJsonObject();
+            json.getAsJsonObject("textures").addProperty("all", PRIVATE_TEXTURE.toString());
+            Files.writeString(model, json.toString());
+        }
+        try (var image = new com.mojang.blaze3d.platform.NativeImage(16, 16, false)) {
+            for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+                image.setPixelRGBA(x, y, ((x + y) / 4 % 2 == 0) ? 0xFF33A85A : 0xFF21883F);
+            }
+            image.writeToFile(png);
+        }
+        mc.getResourcePackRepository().reload();
+        require(mc.getResourcePackRepository().addPack("file/prototype-validation"), "select appearance override pack");
+    }
+
+    private static Map<?, ?> appearances() throws Exception {
+        var field = PrototypeAppearances.class.getDeclaredField("CACHE");
+        field.setAccessible(true);
+        return (Map<?, ?>) field.get(null);
+    }
+
+    private static Object mesh(ResourceLocation appearance) throws Exception {
+        var entry = appearances().get(appearance);
+        return entry == null ? null : read(entry, "mesh");
+    }
+
+    private static Map<?, ?> registeredTextures(Minecraft mc) throws Exception {
+        return (Map<?, ?>) read(mc.getTextureManager(), "byPath");
+    }
+
+    private static ResourceLocation verifyTuyere(Minecraft mc) throws Exception {
+        var mesh = mesh(TUYERE);
+        if (mesh == null) return null;
+        var quads = (List<?>) read(mesh, "dedicated");
+        require(quads.size() == 24, "resource pack override baked 24 independent texture quads");
+        var sprite = ((net.minecraft.client.renderer.block.model.BakedQuad) quads.get(0)).getSprite();
+        require(sprite.contents().name().equals(PRIVATE_TEXTURE), "override uses the private texture");
+        var key = (ResourceLocation) read(appearances().get(TUYERE), "atlasId");
+        var texture = (net.minecraft.client.renderer.texture.AbstractTexture) registeredTextures(mc).get(key);
+        require(texture != null && org.lwjgl.opengl.GL11.glIsTexture(texture.getId()), "private texture uploaded to GL");
+        return key;
+    }
+
+    private static void verifyPrivateRelease(Minecraft mc, String check) throws Exception {
+        require(appearances().isEmpty(), "appearance cache cleared: " + check);
+        require(!registeredTextures(mc).containsKey(privateSlot) && !org.lwjgl.opengl.GL11.glIsTexture(privateGlId),
+            "private texture removed and GL handle deleted: " + check);
+        checks.put(check, true);
+    }
+
+    private static void recordPrivateTexture(Minecraft mc, ResourceLocation key) throws Exception {
+        privateSlot = key;
+        privateGlId = ((net.minecraft.client.renderer.texture.AbstractTexture) registeredTextures(mc).get(key)).getId();
+    }
+
+    private static void facePrototypes(Minecraft mc) {
+        mc.player.setYRot(0);
+        mc.player.setXRot(17);
+    }
+
+    private static ResourceLocation privateSlot;
+    private static int privateGlId;
+
+    private static boolean verifyKilnModels(int phase) throws Exception {
+        var mc = Minecraft.getInstance();
+        var sprites = new ArrayList<String>();
+        for (var variant : TrialKilnVariant.values()) {
+            BlockPos pos = KILNS.get(variant.ordinal());
+            var state = mc.level.getBlockState(pos);
+            require(state.is(FRContents.Blocks.FIRING_PROTOTYPE.get())
+                && mc.level.getBlockEntity(pos) instanceof TrialKilnBlockEntity kiln && kiln.variant() == variant,
+                "synced block entity variant for " + variant);
+            int expectedPhase = phase == 2 && variant != TrialKilnVariant.BALANCED ? 3 : phase;
+            require(state.getValue(TrialKilnBlock.PHASE) == expectedPhase, "client phase for " + variant);
+            String expectedWall = switch (expectedPhase) {
+                case 0 -> List.of("clay", "sand", "sandstone").get(variant.ordinal());
+                case 3 -> "cracked_stone_bricks";
+                default -> "terracotta";
+            };
+            var mesh = mesh(FRMain.rl(switch (expectedPhase) {
+                case 0 -> variant.itemPath() + "_raw";
+                case 1 -> "trial_kiln_burning";
+                case 2 -> "trial_kiln_fired";
+                default -> "trial_kiln_cracked";
+            }));
+            if (mesh == null) return false;
+            var quads = (List<?>) read(mesh, "shared");
+            require(quads.size() == 30, "real kiln geometry retained");
+            var textures = quads.stream().map(q -> ((net.minecraft.client.renderer.block.model.BakedQuad) q)
+                .getSprite().contents().name().getPath()).toList();
+            require(textures.contains("block/" + expectedWall), "baked wall texture for " + variant + " at phase " + expectedPhase);
+            if (phase == 1) require(textures.contains("block/furnace_front_on"), "burning front for " + variant);
+            sprites.add(expectedWall);
+        }
+        checks.put("phase_" + phase + "_wall_textures", sprites);
+        return true;
+    }
+
     private static void openDesk() {
         var mc=Minecraft.getInstance();
         if(mc.screen==null && mc.level.getBlockEntity(DESK) instanceof DrawingDeskTileEntity)
@@ -182,15 +304,67 @@ public final class M3ClientValidation {
                     captured=true; originalScale=mc.options.guiScale().get();originalFps=mc.options.framerateLimit().get();originalPause=mc.options.pauseOnLostFocus;originalLanguage=mc.options.languageCode;
                     mc.options.pauseOnLostFocus=false;mc.options.guiScale().set(2);mc.options.framerateLimit().set(60);
                     GLFW.glfwSetWindowSize(mc.getWindow().getWindow(),1280,800);mc.resizeDisplay();
-                    mc.options.languageCode="zh_cn";mc.getLanguageManager().setSelected("zh_cn"); reload=mc.reloadResourcePacks(); next();
+                    mc.options.languageCode="zh_cn";mc.getLanguageManager().setSelected("zh_cn");
+                    if (MODELS_ONLY) installAppearancePack(mc);
+                    reload=mc.reloadResourcePacks(); next();
                 }
                 case 1 -> {
                     if(!reload.isDone())return;
                     mc.createWorldOpenFlows().createFreshLevel("m3c-"+(FORMAL?"formal-":"dev-")+System.currentTimeMillis(),new LevelSettings("M3 isolated validation",GameType.CREATIVE,false,Difficulty.PEACEFUL,true,new GameRules(),WorldDataConfiguration.DEFAULT),
                         new WorldOptions(755111011717574879L,false,false),registries -> registries.registryOrThrow(Registries.WORLD_PRESET).getHolderOrThrow(WorldPresets.FLAT).value().createWorldDimensions());next();
                 }
-                case 2 -> {if(mc.player==null||mc.getSingleplayerServer()==null||mc.screen!=null||ticks<30)return;server(M3ClientValidation::prepare);next();}
-                case 3 -> {openDesk();if(!deskReady())return;desk.showKnowledge();layer=desk.getKnowledgeLayer();openProject(FORMAL?PROJECT.toString():"example:joint_study");next();}
+                case 2 -> {
+                    if(mc.player==null||mc.getSingleplayerServer()==null||mc.screen!=null||ticks<30)return;
+                    if (MODELS_ONLY) {
+                        var icons = List.of(TrialKilnVariant.CLAY_RICH.rawStack(), TrialKilnVariant.SAND_RICH.rawStack(),
+                            TrialKilnVariant.BALANCED.rawStack(), FRContents.Items.FIRED_TRIAL_KILN.get().getDefaultInstance(),
+                            FRContents.Items.CRACKED_TRIAL_KILN.get().getDefaultInstance(),
+                            FRContents.Blocks.FLUID_PROTOTYPE.get().asItem().getDefaultInstance());
+                        var sprites = new ArrayList<String>();
+                        for (var stack : icons) {
+                            var model = mc.getItemRenderer().getModel(stack, mc.level, mc.player, 0);
+                            var icon = model.getQuads(null, null, net.minecraft.util.RandomSource.create(0));
+                            require(!model.isCustomRenderer() && icon.size() == 24, "simplified static item model for " + stack);
+                            sprites.add(icon.get(0).getSprite().contents().name().getPath());
+                        }
+                        require(sprites.equals(List.of("block/clay", "block/sand", "block/sandstone", "block/terracotta",
+                            "block/cracked_stone_bricks", "block/terracotta")), "all six icon materials resolve");
+                        checks.put("static_icons", sprites);
+                        require(appearances().isEmpty(), "empty world and item models request zero detailed appearances");
+                        require(registeredTextures(mc).keySet().stream().noneMatch(k -> k.toString().contains("runtime/prototype_atlas")),
+                            "empty world uploads no private texture");
+                        var blockAtlas = mc.getModelManager().getAtlas(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS);
+                        require(!blockAtlas.getTextureLocations().contains(PRIVATE_TEXTURE), "private PNG excluded from shared atlas");
+                        checks.put("empty_world_detailed_requests", 0);
+                        checks.put("empty_world_private_uploads", 0);
+                    }
+                    server(M3ClientValidation::prepare);next();
+                }
+                case 3 -> {
+                    if (MODELS_ONLY) {
+                        if (ticks < 30) return;
+                        facePrototypes(mc);
+                        if (!verifyKilnModels(0)) return;
+                        var key = verifyTuyere(mc);
+                        if (key == null) return;
+                        recordPrivateTexture(mc, key);
+                        require(mc.level.getBlockEntity(DUPLICATE_KILN) instanceof TrialKilnBlockEntity
+                            && appearances().size() == 4, "five instances share four appearances");
+                        checks.put("five_instances_four_appearances", true);
+                        checks.put("private_pack_override_uploaded", true);
+                        shot("trial-kiln-raw");
+                        server(() -> {
+                            for (BlockPos pos : KILNS) {
+                                var kiln = (TrialKilnBlockEntity) player().level().getBlockEntity(pos);
+                                require(kiln.start(service(), new ItemStack(Items.CHARCOAL)) == TrialKilnBlockEntity.Start.STARTED,
+                                    "start the live firing timer");
+                            }
+                        });
+                        stage = 21;
+                        ticks = 0;
+                        return;
+                    }
+                    openDesk();if(!deskReady())return;desk.showKnowledge();layer=desk.getKnowledgeLayer();openProject(FORMAL?PROJECT.toString():"example:joint_study");next();}
                 case 4 -> {if(ticks<20)return;
                     if(!FORMAL){var p=new KnowledgeJournalData(KnowledgeClientState.snapshot()).projects.stream().filter(x->x.id().equals("example:joint_study")).findFirst().orElseThrow();require(p.accessConditions().size()==5&&p.accessConditions().stream().filter(KnowledgeJournalData.AccessCondition::hidden).count()==2,"J/C individual placeholders");shot("01-m1-two-hidden");}
                     openProject(PROJECT.toString());next();}
@@ -218,7 +392,7 @@ public final class M3ClientValidation {
                     }
                     button("research.start");next();}
                 case 7 -> {if(ticks<20||project().openRun().isBlank())return;run=UUID.fromString(project().openRun());shot("04-started");mc.player.closeContainer();next();}
-                case 8 -> {if(ticks<20||mc.screen!=null)return;mc.player.setYRot(0);mc.player.setXRot(17);shot("05-three-raw-models");server(()->{for(var pos:KILNS){player().setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.STICK,4));var state=player().level().getBlockState(pos);state.use(player().level(),player(),InteractionHand.MAIN_HAND,new BlockHitResult(Vec3.atCenterOf(pos),Direction.UP,pos,false));}});next();}
+                case 8 -> {if(ticks<20||mc.screen!=null)return;mc.player.setYRot(0);mc.player.setXRot(17);shot("05-three-raw-models");server(()->{for(var pos:KILNS){player().setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.CHARCOAL));var state=player().level().getBlockState(pos);state.use(player().level(),player(),InteractionHand.MAIN_HAND,new BlockHitResult(Vec3.atCenterOf(pos),Direction.UP,pos,false));}});next();}
                 case 9 -> {if(ticks<20)return;shot("06-three-burning-models");next();}
                 case 10 -> {if(ticks<410)return;require(mc.level.getBlockState(KILNS.get(2)).getValue(TrialKilnBlock.PHASE)==2,"intact client model state");require(mc.level.getBlockState(KILNS.get(0)).getValue(TrialKilnBlock.PHASE)==3,"broken client model state");shot("07-two-bad-one-good");server(()->{
                     int selected=player().getInventory().selected;
@@ -253,6 +427,55 @@ public final class M3ClientValidation {
                 case 18 -> {if(ticks<25||!project().startStatus().equals("LEGACY_COMPLETED"))return;var retained=new KnowledgeJournalData(KnowledgeClientState.snapshot()).run((String)checks.get("retained_run"));require(retained!=null && retained.status().equals("legacy_superseded"),"retained run projects as superseded");openProject(PROJECT.toString());shot("12-legacy-completed-with-open-run");checks.put("legacy_list_status",invokeStatus());desk.showTechTree();var state=(ResearchWorkspaceState)read(desk,"workspaceState");state.selectResearch("alloy_kiln");state.setProjectWorkspaceOpen(true);desk.refresh();next();}
                 case 19 -> {if(ticks<20)return;shot("13-old-entry-replacement");LegacyResearchClient.open("alloy_kiln");layer=desk.getKnowledgeLayer();require(layer!=null && PROJECT.toString().equals(read(layer,"focusedProject")),"old replacement navigation callback");checks.put("old_navigation_callback",true);next();}
                 case 20 -> {if(ticks<15)return;shot("14-knowledge-navigation");finish(null);}
+                case 21 -> { if (ticks < 20 || !verifyKilnModels(1)) return; shot("trial-kiln-burning"); next(); }
+                case 22 -> {
+                    if (ticks < 405 || !verifyKilnModels(2)) return;
+                    shot("trial-kiln-fired");
+                    server(() -> player().teleportTo(.5, 64, -120.5));
+                    next();
+                }
+                case 23 -> {
+                    if (ticks < 220 || !appearances().isEmpty()) return;
+                    verifyPrivateRelease(mc, "idle_eviction_releases_gl_texture");
+                    server(() -> player().teleportTo(.5, 64, .5));
+                    next();
+                }
+                case 24 -> {
+                    if (ticks < 40) return;
+                    facePrototypes(mc);
+                    var key = verifyTuyere(mc);
+                    if (key == null) return;
+                    recordPrivateTexture(mc, key);
+                    server(() -> player().teleportTo(.5, 64, -120.5));
+                    next();
+                }
+                case 25 -> {
+                    if (ticks < 15) return;
+                    require(registeredTextures(mc).containsKey(privateSlot), "texture still resident before reload");
+                    reload = mc.reloadResourcePacks();
+                    next();
+                }
+                case 26 -> {
+                    if (!reload.isDone()) return;
+                    reload.join();
+                    verifyPrivateRelease(mc, "resource_reload_releases_gl_texture");
+                    server(() -> player().teleportTo(.5, 64, .5));
+                    next();
+                }
+                case 27 -> {
+                    if (ticks < 40) return;
+                    facePrototypes(mc);
+                    var key = verifyTuyere(mc);
+                    if (key == null) return;
+                    recordPrivateTexture(mc, key);
+                    next();
+                    // Match the pause menu: disconnect the integrated server before waiting for it.
+                    mc.level.disconnect();
+                    mc.clearLevel(new net.minecraft.client.gui.screens.GenericDirtMessageScreen(
+                        Component.translatable("menu.savingLevel")));
+                    verifyPrivateRelease(mc, "logout_releases_gl_texture");
+                    finish(null);
+                }
             }
         }catch(Throwable e){finish(e);}
     }
@@ -262,7 +485,7 @@ public final class M3ClientValidation {
     }
     private static void finish(Throwable error) {
         if(finished)return;finished=true;var mc=Minecraft.getInstance();
-        try {Files.createDirectories(OUT);checks.put("status",error==null?"passed":"failed");checks.put("mode",FORMAL?"formal-loaded-pack":"dev-formal-codec-with-stand-in-recipe");checks.put("stage",stage);checks.put("failure",error==null?null:error.toString());checks.put("input","JournalButton callbacks and timed held-item observation C2S; no physical keyboard/mouse");Files.writeString(OUT.resolve("result.json"),new GsonBuilder().setPrettyPrinting().create().toJson(checks));if(error!=null)FRMain.LOGGER.error("M3C_FAILED stage="+stage,error);else FRMain.LOGGER.info("M3C_PASSED {}",OUT);
+        try {Files.createDirectories(OUT);checks.put("status",error==null?"passed":"failed");checks.put("mode",MODELS_ONLY ? "trial-kiln-models" : FORMAL?"formal-loaded-pack":"dev-formal-codec-with-stand-in-recipe");checks.put("stage",stage);checks.put("failure",error==null?null:error.toString());checks.put("input",MODELS_ONLY ? "live client block entity renderer, resource override, and GL texture lifetime" : "JournalButton callbacks and timed held-item observation C2S; no physical keyboard/mouse");Files.writeString(OUT.resolve("result.json"),new GsonBuilder().setPrettyPrinting().create().toJson(checks));if(error!=null)FRMain.LOGGER.error("M3C_FAILED stage="+stage,error);else FRMain.LOGGER.info("M3C_PASSED {}",OUT);
         }catch(Exception e){FRMain.LOGGER.error("M3C result",e);}finally {if(captured){mc.options.guiScale().set(originalScale);mc.options.framerateLimit().set(originalFps);mc.options.pauseOnLostFocus=originalPause;mc.options.languageCode=originalLanguage;mc.getLanguageManager().setSelected(originalLanguage);}mc.stop();}
     }
 }

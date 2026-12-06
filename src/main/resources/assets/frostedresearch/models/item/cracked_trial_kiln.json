@@ -1,3 +1,6 @@
 {
-  "parent": "frostedresearch:block/trial_kiln_balanced_bad"
+  "parent": "frostedresearch:item/trial_kiln_icon",
+  "textures": {
+    "body": "minecraft:block/cracked_stone_bricks"
+  }
 }

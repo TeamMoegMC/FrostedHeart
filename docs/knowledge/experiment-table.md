@@ -1,9 +1,9 @@
 # 实验台、实验桌与实验空间
 
 - Status: `Current`（源码、GameTest 与 AgentBridge 实机核对，范围见本页末尾）
-- Last verified: `2026-12-05`（辊压机实验结算反馈）
+- Last verified: `2026-12-07`（研究员委托施工范围与落点规则）
 - Scope: 实验台 `frostedresearch:experiment_table` 的界面、实验桌 `frostedresearch:experiment_bench`
-  、实验空间（场地方框）检查、运行与消耗规则、实验空间互斥、构建模式与世界内反馈、研究所的实验操作岗位、旧存档迁移。
+  、实验空间（场地方框）检查、运行与消耗规则、实验空间互斥、构建模式与世界内反馈、研究所的实验操作岗位、旧存档迁移及定量实验。
 - Code anchors: [
   `ExperimentTableBlockEntity`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentTableBlockEntity.java)、[
   `ExperimentBenchBlock`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentBenchBlock.java)、[
@@ -23,7 +23,7 @@
   `ResearchPostPlanner`](../../src/main/java/com/teammoeg/frostedheart/content/town/buildings/institute/ResearchPostPlanner.java)
   。数据格式见[研究需求](definitions.md)。
 
-实验完全在世界里进行。实验台列出队伍进行中研究里还需要在实验台完成的实验；写了场地的实验在实验台周围有一个方框（实验空间），玩家按方框准备场地。实验要用的物品和产出的物品都在方框里的实验桌上，实验台本身不放物品。
+普通实验在世界里进行。实验台列出队伍进行中研究里还需要在实验台完成的实验；写了场地的实验在实验台周围有一个方框（实验空间），玩家按方框准备场地。实验要用的物品和产出的物品都在方框里的实验桌上，实验台本身不放物品。
 
 ## 界面
 
@@ -236,6 +236,14 @@ x, y, z 的实验重叠」。按全局实验台索引查找，对方所在区块
 
 研究所界面的「岗位」页列出每个实验操作岗位：实验、项目、实验台坐标、需要的人数与教育等级、在岗名单和状态章（在岗、下班、待开工、人手不足、已暂停），以及暂停/恢复。其下是原来的理论推导订单。研究员都在实验岗位上时，研究所照样算在运转：页首写「今天
 N 个人手做理论推导 · M 人在实验岗位」，总览的研究人手卡片注明「另有 M 人在实验岗位」，「还剩约几个人手闲着」不超过当天的理论推导人力。
+
+## 研究员委托工位
+
+第一次打开已归属队伍的实验台时登记该坐标。发出委托后，`ExperimentWorkshop` 按距离检查同维度已登记的实验台，选用一个可用工位。普通装配沿用已通过场地检查的设施。场地缺地板或封闭外壳时，`ExperimentWorkOrder.room` 按实验尺寸生成布局，用圆石补地板、墙和屋顶，封闭布局在模板门位安装一扇橡木门。已有匹配的结构格会复用。实验桌不足时，按实验所需数量在室内合适的空位放置镇仓的成品实验桌。
+
+`ExperimentWorkshop.canPlace` 要求所有自动施工的目标格均为空气，门的上下半格也各自检查。在提交委托时检查布局，施工扣料和实体落地时再次检查。已有匹配方块可直接复用，目标被其他方块占据时显示工位不可用或施工位置受阻。已记账的施工在现场区块加载后按原布局落地。
+
+试验泵工位从可用朝向选择标准布局，额外布置火把、液箱、曲柄与试验泵。工单保存在 `ExperimentWorkOrder` 中，玩家可接手、交还、取消、重新绑定或在结束后交割。`measurement: {"type": "pump_delivery", "target_mb": 1000}` 由泵送报告满足。玩法和单位见[流体运输](fluid-transport.md)。
 
 ## 札记联动
 

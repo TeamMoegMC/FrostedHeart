@@ -1,26 +1,25 @@
 # 小炉试烧与研究实物提交
 
-- Status: `Current`（源码与 Forge GameTest 验证范围见最新开发记录；客户端画面、生存获取和独立进程重启另验）
-- Last verified: `2026-11-23`（正式整合包的配方开放阶段）
-- Scope: M3-A 三组小炉、固定燃料试烧、收取/拆除/保存、当前 run 样品绑定、三配比观察与绘图台实物提交；正式解锁及旧研究承接由[土制冶炼炉](earthen-smelter.md)说明。
-- Code anchors: [TrialKilnBlock](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/TrialKilnBlock.java)、[TrialKilnBlockEntity](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/TrialKilnBlockEntity.java)、[ResearchSampleBinding](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ResearchSampleBinding.java)、[ProjectRequirement](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/ProjectRequirement.java)、[KnowledgeService.submitSample](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
+- Status: `Current`（源码、Forge GameTest 与独立客户端小炉渲染已验证，生存获取和独立进程重启另验）
+- Last verified: `2026-12-06`（烧制原型和当前三配比研究流程）
+- Scope: 试烧小炉的三种配比、试烧、收取、拆除、保存、研究绑定与实物提交。正式路线见[土制冶炼炉](earthen-smelter.md)。
+- Code anchors: [TrialKilnBlock](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/TrialKilnBlock.java)、[TrialKilnBlockEntity](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/TrialKilnBlockEntity.java)、[PrototypeRenderer](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/PrototypeRenderer.java)、[ResearchSampleBinding](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ResearchSampleBinding.java)、[ProjectRequirement](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/ProjectRequirement.java)、[KnowledgeService.submitSample](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
 ## 制作与试烧
 
 三条 FH 原生 shapeless 配方均适用于随身 2×2 合成格。TWR 队伍在土制冶炼炉研究中定稿炉壁截面图后获得临时制作权限。
 
-| 方块/同名物品 ID（frostedresearch:） | 黏土球:沙 | 固定结果 |
+| 配方与未烧物品 ID（frostedresearch:） | 黏土球:沙 | 固定结果 |
 |---|---|---|
 | trial_kiln_clay_rich | 3:1 | cracked_trial_kiln：炉壁收缩开裂 |
 | trial_kiln_sand_rich | 1:3 | cracked_trial_kiln：炉壁松散崩解 |
 | trial_kiln_balanced | 2:2 | fired_trial_kiln：炉壁保持完好 |
 
 输入使用 minecraft:clay_ball 与 minecraft:sand；每配方输出1座未烧小炉。这里是固定玩法配比，不是材料物理模拟。
-放置后主手持至少4根 minecraft:stick 右键，服务端一次消耗4根并试烧400个加载中的游戏 tick（20TPS时20秒）。
-不足不扣；烧制中右键只报告剩余秒数，不追加燃料。没有离线时间补算，不连接热网、风箱或其他炉体。
+放置后主手持熔炉燃料右键，每次投入一件，可混用燃料。`ForgeHooks.getBurnTime(stack, RecipeType.SMELTING)` 返回燃烧值，单位为游戏刻。累计达到四根木棍的燃烧值即自动点火。门槛按游戏当前的木棍熔炉燃烧值计算，原版默认共 400。若木棍被设为不可燃，门槛采用原版默认值。右键添料会显示累计值和门槛，一件燃料足够时会立即点火。点火消耗整批燃料并固定试烧 400 个加载中的游戏刻（20 TPS 时为 20 秒）。岩浆桶等燃料的剩余容器掉在炉边。
+正在烧制时，右键显示剩余秒数。区块卸载时暂停计时。
 
-世界状态 phase：0未烧、1烧制中、2完好、3损坏。三种块共用一个 BlockEntity 类型；配比由方块 ID 保存，
-remaining 保存剩余 tick。原版贴图组成低矮小炉模型，烧制时发光，完成后显示完好/裂纹；右键显示结果原因。
+三种未烧物品都放置烧制原型方块 `frostedresearch:firing_prototype`。世界方块的 `phase` 为 0 未烧、1 烧制中、2 完好、3 损坏。`TrialKilnBlockEntity` 保存配比字段 `variant`、剩余时间 `remaining`（游戏 tick）和本次研究绑定。客户端通过方块实体更新接收配比。`PrototypeRenderer` 直接读取客户端方块实体中的配比和 `phase`，首次需要时加载对应外观；其他阶段由同一阶段的小炉共享外观。详细资源、占位与物品图标见[试验原型的客户端外观](prototype-appearances.md)。只有 `phase=1` 的小炉登记服务端 ticker。未烧、等待燃料和已出样的小炉不参与设备 tick。烧制时发光，完成时显示完好或裂纹，右键提示结果原因。
 
 ## 关联本次研究
 
@@ -28,7 +27,7 @@ remaining 保存剩余 tick。原版贴图组成低矮小炉模型，烧制时�
 尚未完成且 sample.experiment 匹配的消耗提交任务；同时按本炉配比查找 observation.experiment 匹配的观察任务，不引用任何 the_winter_rescue 项目 ID。
 
 - 只有一个待交目标：投入燃料时自动关联。
-- 多个目标：先空手右键循环选择，提示项目及任务标题，再持木棍起烧；未选择时不扣燃料。
+- 多个目标：先空手右键循环选择，提示项目及任务标题，再持燃料起烧；若即将点火而目标未选，保留已投入的燃料值，手中的最后一件燃料留在原处。
 - 没有目标：仍可试烧，明确提示未关联；这种结果不能用于之后才开始的研究。
 
 未烧小炉可以预先制作；是否能提交取决于本次起烧时的绑定。燃烧期间目标不会换绑；遗忘想法不清空进行中 run，
@@ -39,8 +38,9 @@ remaining 保存剩余 tick。原版贴图组成低矮小炉模型，烧制时�
 完成后空手右键收取一件试样，并移除世界小炉。背包装不下的剩余物品掉落到玩家附近；同一 settle 方法先标记结算，
 之后移除方块不会再掉第二件。烧完直接拆除也只给一件对应结果。结果物品每堆最多1件。
 
-未烧或烧制中拆除只返还同配比的未烧小炉；木棍不退、剩余进度/选择归零，重放需要重新供燃料。
-正常区块卸载/保存保留原方块 ID、phase、remaining 和绑定，恢复后按已加载 tick 继续。没有基于时间戳的追赶。
+未烧或烧制中拆除只返还同配比的未烧小炉；已经投入的燃料已消耗，剩余进度和选择归零。重放后重新供燃料。
+正常区块卸载和保存保留配比、阶段、累计燃料值 `fuel_value`、剩余时间和研究绑定，恢复后按加载中的游戏刻继续。
+背包里的未烧小炉、三条配方和已烧试样沿用原有 ID。旧世界里已放置的三种小炉使用已移除的方块 ID。
 
 ## 实物任务与提交
 
@@ -77,7 +77,7 @@ ResearchHistory.samples 保存任务 ID 到 {experiment,item} 的回执。存储
 实际取得黏土球可按 M2 得到想法，黏土球与沙观察入档后开始，起烧均衡小炉，收取成功样留在背包或放检视物槽提交，再正常完成获得 Finding。
 示例包不自动加载；也可用开发 grant 验证入口，但不把命令授予当作生存获取证明。正式 Design/Construction、IE 配方/成型权限和旧研究桥接留 M3-B。
 
-TrialKilnGameTests 使用独立批次，验证加载中的400tick、三结果、燃料与拆除、BE NBT重建、一次结算、实际槽位消耗与绑定回归；
+TrialKilnGameTests 使用独立批次，验证加载中的 400 游戏刻、三种配比结果、燃料累积与点火门槛、容器返还与拆除、BE NBT重建、一次结算、实际槽位消耗与绑定回归；
 真实客户端视觉/键鼠、跨进程重启、正式 TWR 生存材料路线仍需后续验收。
 
 M4将KnowledgeState版本升至5；本页样品绑定与samples回执契约保持原样，schema4记录继续读取。
@@ -89,8 +89,6 @@ M4将KnowledgeState版本升至5；本页样品绑定与samples回执契约保�
 
 ## 正式土制炉的三配比观察
 
-正式路线见[土制冶炼炉](earthen-smelter.md)。小炉只为自己的配比选择 `frostedresearch:trial_kiln/<variant>` 观察目标：`clay_rich`、`sand_rich` 或 `balanced`；多 run 时仍先空手右键选目标。旧 sample 目标 `frostedresearch:trial_kiln` 保留，独立示例和其它消耗提交项目继续可用。
+正式路线见[土制冶炼炉](earthen-smelter.md)。小炉只为自己的配比选择 `frostedresearch:trial_kiln/<variant>` 观察目标：`clay_rich`、`sand_rich` 或 `balanced`；多 run 时仍先空手右键选目标。独立示例和其它消耗提交项目使用 sample 目标 `frostedresearch:trial_kiln`。
 
 烧后物品的 `TrialKilnVariant` 保存配比，`TrialKilnSampleItem` 显示配比提示。`TrialKilnSamples.registerObservationFields` 将配比映射为受控的 `item.trial_kiln_variant` 观察字段，不复制任意物品 NBT。物品数量保持不变，符合条件的观察直接记录到当前 run 的 completed_tasks，不自动学习为永久档案。坏样必须分别观察，不能重复观察一份坏样凑数。当前观察任务要求收取后的物品，观察世界小炉不代替它。
-
-`TrialKilnSamples.reconcile` 仅承接原 main 阶段单一 submit_intact 任务到新的三配比观察集合，不改变其它项目的阶段变更策略。已提交成功样的信用保留；未完成研究补上两项比较，已完成研究不重置。没有配比的旧样提示重新试烧，不推测失败配比。

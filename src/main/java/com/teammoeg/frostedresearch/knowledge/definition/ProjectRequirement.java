@@ -51,7 +51,7 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
                                  List<LinkRule.Slot> inputs, List<LinkRule.CrossCondition> conditions,
                                  List<Distinct> distinct, int duration, List<Material> materials, Space space,
                                  Optional<Sample> sample, Optional<ResourceLocation> game,
-                                 Optional<ObservationTask> observation, List<Result> results, Optional<Labor> labor) {
+                                 Optional<ObservationTask> observation, List<Result> results, Optional<Labor> labor, Optional<Measurement> measurement) {
     public enum Type {EVIDENCE, CALCULATION, EXPERIMENT, SAMPLE, MINIGAME, OBSERVATION}
 
     public static final int MAX_EVIDENCE_SLOTS = 8;
@@ -96,6 +96,13 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     public static final int MAX_EDUCATION = 5;
     public static final int MAX_LABOR_ITEMS = 4;
 
+    private record Extras(Optional<Labor> labor, Optional<Measurement> measurement) {
+        private static final MapCodec<Extras> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+                KnowledgeKey.strictOptionalField(Labor.CODEC, "labor").forGetter(Extras::labor),
+                KnowledgeKey.strictOptionalField(Measurement.CODEC, "measurement").forGetter(Extras::measurement)
+        ).apply(i, Extras::new));
+    }
+
     public static final Codec<ProjectRequirement> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.STRING.fieldOf("id").forGetter(ProjectRequirement::id),
             KnowledgeKey.enumCodec(Type.class).fieldOf("type").forGetter(ProjectRequirement::type),
@@ -112,8 +119,11 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
             KnowledgeKey.strictOptionalField(ResourceLocation.CODEC,"game").forGetter(ProjectRequirement::game),
             KnowledgeKey.strictOptionalField(ObservationTask.CODEC, "observation").forGetter(ProjectRequirement::observation),
             field(Result.LIST_CODEC, "result", List.of()).forGetter(ProjectRequirement::results),
-            KnowledgeKey.strictOptionalField(Labor.CODEC, "labor").forGetter(ProjectRequirement::labor)
-    ).apply(i, ProjectRequirement::new));
+            Extras.CODEC.forGetter(r -> new Extras(r.labor(), r.measurement()))
+    ).apply(i, (id, type, title, level, count, inputs, conditions, distinct, duration, materials, space,
+                sample, game, observation, results, extras) -> new ProjectRequirement(id, type, title, level, count,
+                inputs, conditions, distinct, duration, materials, space, sample, game, observation, results,
+                extras.labor(), extras.measurement())));
 
     /**
      * 列出的槽位在该字段上两两不同。 / The listed slots differ pairwise in this field.
@@ -450,6 +460,24 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
                 sample, game, observation, results, Optional.empty());
     }
 
+    /** Amount actually delivered to the experiment receiver by a powered pump, in millibuckets. */
+    public record Measurement(Type type, int targetMb) {
+        public enum Type { PUMP_DELIVERY }
+
+        public static final Codec<Measurement> CODEC = RecordCodecBuilder.create(i -> i.group(
+                KnowledgeKey.enumCodec(Type.class).fieldOf("type").forGetter(Measurement::type),
+                Codec.intRange(1, 1_000_000).fieldOf("target_mb").forGetter(Measurement::targetMb)
+        ).apply(i, Measurement::new));
+    }
+
+    public ProjectRequirement(String id, Type type, String title, int level, int count, List<LinkRule.Slot> inputs,
+                              List<LinkRule.CrossCondition> conditions, List<Distinct> distinct, int duration,
+                              List<Material> materials, Space space, Optional<Sample> sample, Optional<ResourceLocation> game,
+                              Optional<ObservationTask> observation, List<Result> results, Optional<Labor> labor) {
+        this(id, type, title, level, count, inputs, conditions, distinct, duration, materials, space,
+                sample, game, observation, results, labor, Optional.empty());
+    }
+
     public record Sample(ResourceLocation experiment, ResourceLocation item) {
         public static final Codec<Sample> CODEC = RecordCodecBuilder.create(i -> i.group(
             ResourceLocation.CODEC.fieldOf("experiment").forGetter(Sample::experiment),
@@ -529,7 +557,7 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     /** The same requirement asking for this labor. */
     public ProjectRequirement withLabor(Labor labor) {
         return new ProjectRequirement(id, type, title, level, count, inputs, conditions, distinct, duration, materials, space,
-                sample, game, observation, results, Optional.of(labor));
+                sample, game, observation, results, Optional.of(labor), measurement);
     }
 
     /**
@@ -537,7 +565,7 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
      */
     public ProjectRequirement withResults(List<Result> results) {
         return new ProjectRequirement(id, type, title, level, count, inputs, conditions, distinct, duration, materials, space,
-                sample, game, observation, results, labor);
+                sample, game, observation, results, labor, measurement);
     }
 
     /** Whether residents must also work on this requirement. */
@@ -571,6 +599,9 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
         if (type != Type.EXPERIMENT && (duration != 0 || !materials.isEmpty() || !space.equals(Space.NONE)))
             errors.add(id + ": only experiments take duration, materials or space");
         if (type != Type.EXPERIMENT && !results.isEmpty()) errors.add(id + ": result only applies to experiments");
+        if (measurement.isPresent() && (type != Type.EXPERIMENT || count != 1 || duration != 0
+                || !materials.isEmpty() || !results.isEmpty()))
+            errors.add(id + ": a measurement needs one experiment run without timer, bench inputs or products");
         if (type != Type.SAMPLE && sample.isPresent()) errors.add(id + ": sample only applies to sample tasks");
         if (type != Type.MINIGAME && game.isPresent()) errors.add(id + ": game only applies to minigame");
         if (type != Type.OBSERVATION && observation.isPresent())
@@ -639,7 +670,7 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
                     // Nothing runs on a table; old labor-only experiments read this way and count as met.
                     if (duration != 0 || !materials.isEmpty() || !space.equals(Space.NONE))
                         errors.add(id + ": an experiment with no runs takes no duration, materials or space");
-                } else if (duration < MIN_DURATION || duration > MAX_DURATION)
+                } else if (measurement.isEmpty() && (duration < MIN_DURATION || duration > MAX_DURATION))
                     errors.add(id + ": experiment duration must be " + MIN_DURATION + " to " + MAX_DURATION + " ticks");
                 if (materials.size() > MAX_MATERIALS) errors.add(id + ": experiments take at most " + MAX_MATERIALS + " materials");
                 if (results.size() > MAX_PRODUCTS) errors.add(id + ": experiments make at most " + MAX_PRODUCTS + " products");

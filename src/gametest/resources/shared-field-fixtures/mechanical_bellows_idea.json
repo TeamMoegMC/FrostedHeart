@@ -1,0 +1,20 @@
+{
+  "title": "knowledge.the_winter_rescue.mechanical_bellows.idea.title",
+  "body": "knowledge.the_winter_rescue.mechanical_bellows.idea.body",
+  "projects": [
+    "the_winter_rescue:mechanical_bellows"
+  ],
+  "acquisition": {
+    "triggers": [
+      {
+        "event": "frostedresearch:knowledge_learned",
+        "subject": {
+          "kind": "result",
+          "definition": "the_winter_rescue:effective_airflow",
+          "title": "knowledge.the_winter_rescue.effective_airflow.title"
+        }
+      }
+    ],
+    "chance": 1
+  }
+}

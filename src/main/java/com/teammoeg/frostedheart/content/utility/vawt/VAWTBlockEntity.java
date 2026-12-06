@@ -44,16 +44,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.common.Tags;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.stream.Collectors;
 
 public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHaveGoggleInformation, IHaveOutlines {
-
-    enum ModifierType {SPEED, DAMAGE}
-    record Modifier(ModifierType modifierType, String reason, float value) {}
-    private final List<Modifier> modifiers = new ArrayList<>();
 
     @Getter
     private boolean generatable = false;
@@ -72,6 +67,19 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
     private long damage = 0; // ms
 
     private ResearchSampleBinding trial;
+    private VAWTItem.Prototype prototype = VAWTItem.Prototype.ONE;
+
+    public VAWTItem.Prototype prototype() {
+        return prototype;
+    }
+
+    /** Placement copies the research item variant before attempting to bind a trial. */
+    void setPrototype(VAWTItem.Prototype prototype) {
+        if (this.prototype == prototype) return;
+        this.prototype = prototype;
+        setChanged();
+        sendData();
+    }
 
     ResearchSampleBinding trial() {
         return trial;
@@ -84,20 +92,7 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
 
     public VAWTBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
-        /*if (state.getBlock() instanceof VAWTBlock vawt) {
-            this.durability = vawt.type.getDurability();
-        }*/
         setLazyTickRate(20);
-    }
-
-    @Override
-    public void tick() {
-        
-        if (!level.isClientSide) {
-            speedEffect = calcEffect(ModifierType.SPEED);
-            damageEffect = calcEffect(ModifierType.DAMAGE);
-        }
-        super.tick();
     }
 
     @Override
@@ -108,9 +103,7 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
         }
 
         damaged = getDurability() <= 0;
-        updateModifier();
-        speedEffect = calcEffect(ModifierType.SPEED);
-        damageEffect = calcEffect(ModifierType.DAMAGE);
+        updateEffects();
         if (!damaged && generatable) {
             damage();
         }
@@ -230,8 +223,8 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
                 .collect(Collectors.toList());
     }
 
-    private void updateModifier() {
-        modifiers.clear();
+    /** Recomputes the applied multipliers once, from the current environment and turbine material. */
+    private void updateEffects() {
         generatable = true;
         reason = "detecting";
         var biome = level.getBiome(getBlockPos());
@@ -258,19 +251,21 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
             generatable = false;
         }
         if (!generatable) {
-            addModifier(ModifierType.SPEED, reason, 0);
-            addModifier(ModifierType.DAMAGE, reason, 0);
+            speedEffect = 0;
+            damageEffect = 0;
             return;
         }
         reason = "";
+        speedEffect = 1;
+        damageEffect = 1;
 
         // Plain  1.25x
         // Ocean  1.35x
         // Other  1x
         if (biome.containsTag(BiomeTags.IS_OCEAN)) {
-            addModifier(ModifierType.SPEED, "ocean", 1.35F);
+            speedEffect = 1.35F;
         } else if (biome.containsTag(Tags.Biomes.IS_PLAINS)) {
-            addModifier(ModifierType.SPEED, "plain", 1.25F);
+            speedEffect = 1.25F;
         }
 
         //        Gen   Dmg
@@ -280,36 +275,22 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
         // Storm  2x    4x
         switch (WorldClimate.getClimate(level, getBlockPos())) {
             case SNOW_BLIZZARD, SNOW -> {
-                addModifier(ModifierType.SPEED, "raining/snowing", 1.5F);
-                addModifier(ModifierType.DAMAGE, "raining/snowing", 2F);
+                speedEffect *= 1.5F;
+                damageEffect = 2F;
             }
             case BLIZZARD -> {
-                addModifier(ModifierType.SPEED, "thundering", 2F);
-                addModifier(ModifierType.DAMAGE, "thundering", 4F);
+                speedEffect *= 2F;
+                damageEffect = 4F;
             }
             case CLOUDY -> {
-                addModifier(ModifierType.SPEED, "cloudy", 1.1F);
+                speedEffect *= 1.1F;
             }
             default -> {}
         }
 
         if (getBlockState().getBlock() instanceof VAWTBlock v) {
-            addModifier(ModifierType.SPEED, "material: " + v.type.name, v.type.weight);
+            speedEffect *= v.type.weight;
         }
-    }
-
-    private void addModifier(ModifierType type, String reason, float value) {
-        modifiers.add(new Modifier(type, reason, value));
-    }
-
-    private float calcEffect(ModifierType type) {
-        float effect = 1;
-        for (Modifier modifier : modifiers) {
-            if (modifier.modifierType == type) {
-                effect *= modifier.value;
-            }
-        }
-        return effect;
     }
 
     @Override
@@ -323,19 +304,12 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
     }
 
     @Override
-    public CompoundTag getUpdateTag() {
-        return super.getUpdateTag();
-    }
-
-    @Override
-    public void handleUpdateTag(CompoundTag tag) {
-        super.handleUpdateTag(tag);
-    }
-
-    @Override
     protected void read(CompoundTag compound, boolean clientPacket) {
         super.read(compound, clientPacket);
         this.damage = Math.max(0L, compound.getLong("damage"));
+        if (VawtTrials.isPrototype(getBlockState())) {
+            prototype = "two".equals(compound.getString("prototype")) ? VAWTItem.Prototype.TWO : VAWTItem.Prototype.ONE;
+        }
         if (!clientPacket) {
             trial = compound.contains(ResearchSampleBinding.TAG)
                     ? ResearchSampleBinding.CODEC.parse(NbtOps.INSTANCE, compound.get(ResearchSampleBinding.TAG)).result().orElse(null)
@@ -352,6 +326,9 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
     protected void write(CompoundTag compound, boolean clientPacket) {
         super.write(compound, clientPacket);
         compound.putLong("damage", damage);
+        if (VawtTrials.isPrototype(getBlockState()) && prototype == VAWTItem.Prototype.TWO) {
+            compound.putString("prototype", "two");
+        }
         if (!clientPacket && trial != null) {
             ResearchSampleBinding.CODEC.encodeStart(NbtOps.INSTANCE, trial).result()
                     .ifPresent(tag -> compound.put(ResearchSampleBinding.TAG, tag));

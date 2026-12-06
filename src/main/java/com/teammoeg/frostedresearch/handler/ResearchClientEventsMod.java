@@ -24,7 +24,10 @@ import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.FRMain;
 import com.teammoeg.frostedresearch.blocks.MechCalcRenderer;
 
+import com.teammoeg.frostedresearch.knowledge.client.PrototypeAppearances;
+import com.teammoeg.frostedresearch.knowledge.client.PrototypeRenderer;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ModelEvent;
 import net.minecraftforge.client.event.EntityRenderersEvent.RegisterRenderers;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -42,5 +45,13 @@ public class ResearchClientEventsMod {
                 com.teammoeg.frostedresearch.knowledge.client.experiment.ExperimentTableRenderer::new);
         event.registerBlockEntityRenderer(FRContents.BlockEntityTypes.EXPERIMENT_BENCH.get(),
                 com.teammoeg.frostedresearch.knowledge.client.experiment.ExperimentBenchRenderer::new);
+        event.registerBlockEntityRenderer(FRContents.BlockEntityTypes.TRIAL_KILN.get(), PrototypeRenderer::new);
+        event.registerBlockEntityRenderer(FRContents.BlockEntityTypes.PROTOTYPE_PUMP.get(), PrototypeRenderer::new);
+        event.registerBlockEntityRenderer(FRContents.BlockEntityTypes.PROTOTYPE_TUYERE.get(), PrototypeRenderer::new);
 	}
+
+    @SubscribeEvent
+    public static void onModelsReloaded(ModelEvent.BakingCompleted event) {
+        PrototypeAppearances.reset();
+    }
 }

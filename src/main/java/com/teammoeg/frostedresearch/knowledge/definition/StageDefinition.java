@@ -9,7 +9,7 @@ import java.util.*;
 /** Ordered stage with variants that can adjust its work, recipe grants, or whether it is visited. */
 public record StageDefinition(String id, String title, String objective, String method, String conclusion,
         List<Task> tasks, List<Variant> variants, List<ResourceLocation> completionRecipes,
-        Optional<ExperimentReview> experimentReview) {
+        Optional<ExperimentReview> experimentReview, List<ResourceLocation> completionFindings) {
     public static final Codec<StageDefinition> CODEC = RecordCodecBuilder.create(i -> i.group(
         Codec.STRING.fieldOf("id").forGetter(StageDefinition::id),
         ProjectRequirement.field(Codec.STRING,"title","").forGetter(StageDefinition::title),
@@ -19,13 +19,19 @@ public record StageDefinition(String id, String title, String objective, String 
         ProjectRequirement.field(Task.CODEC.listOf(),"tasks",List.of()).forGetter(StageDefinition::tasks),
         ProjectRequirement.field(Variant.CODEC.listOf(),"variants",List.of()).forGetter(StageDefinition::variants),
         ProjectRequirement.field(ResourceLocation.CODEC.listOf(),"completion_recipes",List.of()).forGetter(StageDefinition::completionRecipes),
-        KnowledgeKey.strictOptionalField(ExperimentReview.CODEC,"experiment_review").forGetter(StageDefinition::experimentReview)
+        KnowledgeKey.strictOptionalField(ExperimentReview.CODEC,"experiment_review").forGetter(StageDefinition::experimentReview),
+        ProjectRequirement.field(ResourceLocation.CODEC.listOf(), "completion_findings", List.of()).forGetter(StageDefinition::completionFindings)
     ).apply(i,StageDefinition::new));
-    public StageDefinition { tasks=List.copyOf(tasks);variants=List.copyOf(variants);completionRecipes=List.copyOf(completionRecipes); }
+    public StageDefinition {
+        tasks = List.copyOf(tasks);
+        variants = List.copyOf(variants);
+        completionRecipes = List.copyOf(completionRecipes);
+        completionFindings = List.copyOf(completionFindings);
+    }
 
     public StageDefinition(String id, String title, String objective, String method, String conclusion,
             List<Task> tasks, List<Variant> variants, List<ResourceLocation> completionRecipes) {
-        this(id, title, objective, method, conclusion, tasks, variants, completionRecipes, Optional.empty());
+        this(id, title, objective, method, conclusion, tasks, variants, completionRecipes, Optional.empty(), List.of());
     }
 
     /**

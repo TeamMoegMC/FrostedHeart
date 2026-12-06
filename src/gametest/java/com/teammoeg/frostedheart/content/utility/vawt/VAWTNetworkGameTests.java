@@ -21,11 +21,18 @@ import java.util.HashMap;
 import java.util.UUID;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
+import com.teammoeg.frostedheart.bootstrap.common.FHItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -112,9 +119,8 @@ public final class VAWTNetworkGameTests {
                     turbine.offset(range, 0, range).atY(level.getMaxBuildHeight() - 1))) {
                 level.setBlockAndUpdate(clear, Blocks.AIR.defaultBlockState());
             }
-            level.setBlockAndUpdate(turbine, FHBlocks.VAWT_PROTOTYPE_ONE.getDefaultState());
-            var first = (VAWTBlockEntity) level.getBlockEntity(turbine);
-            VawtTrials.placed(first, player, first.getBlockState());
+            level.setBlockAndUpdate(turbine.below(), Blocks.STONE.defaultBlockState());
+            var first = placePrototype(helper, player, turbine, new ItemStack(FHItems.VAWT_PROTOTYPE_ONE.get()), VAWTItem.Prototype.ONE);
             first.lazyTick();
             helper.assertTrue(!first.isDamaged(), "free-spinning turbine must not complete the trial");
 
@@ -123,11 +129,14 @@ public final class VAWTNetworkGameTests {
             shaft.attachKinetics();
             first.lazyTick();
             helper.assertTrue(first.isDamaged() && shaft.getSpeed() == 0, "first trial stops driving the shaft upon damage");
+            var loot = new LootParams.Builder(level).withParameter(LootContextParams.BLOCK_ENTITY, first);
+            var drops = first.getBlockState().getBlock().getDrops(first.getBlockState(), loot);
+            helper.assertTrue(drops.size() == 1 && drops.get(0).is(FHItems.DAMAGED_VAWT_PROTOTYPE.get()),
+                    "the shared block drops the repair ingredient for the damaged first variant");
             helper.assertTrue(service.advanceStage(run, "first").succeeded(), "first trial advances the research");
 
-            level.setBlockAndUpdate(turbine, FHBlocks.VAWT_PROTOTYPE_TWO.getDefaultState());
-            var second = (VAWTBlockEntity) level.getBlockEntity(turbine);
-            VawtTrials.placed(second, player, second.getBlockState());
+            level.removeBlock(turbine, false);
+            var second = placePrototype(helper, player, turbine, new ItemStack(FHItems.VAWT_PROTOTYPE_TWO.get()), VAWTItem.Prototype.TWO);
             second.lazyTick();
             helper.assertTrue(level.getBlockState(turbine).is(FHBlocks.FABRIC_VAWT.get()), "second trial produces a normal fabric turbine");
             var binding = PendingResearchProofs.get(level).at(turbine).orElseThrow(() -> new IllegalStateException("missing trial observation proof"));
@@ -144,5 +153,25 @@ public final class VAWTNetworkGameTests {
             channel.finishAndReleaseAll();
             KnowledgeDefinitions.install(original);
         }
+    }
+    private static VAWTBlockEntity placePrototype(GameTestHelper helper, ServerPlayer player, BlockPos pos,
+                                                  ItemStack item, VAWTItem.Prototype expected) {
+        var level = helper.getLevel();
+        var block = FHBlocks.MECHANICAL_PROTOTYPE.get();
+        var itemType = item.getItem();
+        var support = pos.below();
+        var hit = new BlockHitResult(Vec3.atCenterOf(support), Direction.UP, support, false);
+        player.setItemInHand(InteractionHand.MAIN_HAND, item);
+        helper.assertTrue(item.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction(),
+                "research item is placed through the normal use-on path");
+        var state = level.getBlockState(pos);
+        helper.assertTrue(state.is(block), "both research items place the mechanical prototype block");
+        var entity = (VAWTBlockEntity) level.getBlockEntity(pos);
+        helper.assertTrue(entity.prototype() == expected && block.getCloneItemStack(level, pos, state).is(itemType),
+                "the block entity and pick block preserve the item variant");
+        var replica = new VAWTBlockEntity(entity.getType(), pos, state);
+        replica.load(entity.saveWithoutMetadata());
+        helper.assertTrue(replica.prototype() == expected, "the variant survives an NBT round trip");
+        return entity;
     }
 }

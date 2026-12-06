@@ -23,6 +23,7 @@ package com.teammoeg.frostedresearch.knowledge.definition;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
+import com.teammoeg.frostedresearch.knowledge.ResearchResult;
 import com.teammoeg.frostedresearch.knowledge.ResearchResultCatalog;
 import com.teammoeg.frostedresearch.knowledge.link.*;
 import com.teammoeg.frostedresearch.knowledge.model.*;
@@ -71,8 +72,7 @@ public final class KnowledgeDefinitions {
     }
 
     public static synchronized Snapshot install(Snapshot snapshot) {
-        current = new Snapshot(++revision, snapshot.ideas, snapshot.results, snapshot.links, snapshot.itemRetrievalRules,
-                snapshot.projects, snapshot.initialKnowledge, Map.copyOf(USES));
+        current = new Snapshot(++revision, snapshot, Map.copyOf(USES));
         return current;
     }
 
@@ -128,6 +128,21 @@ public final class KnowledgeDefinitions {
             for(int stageIndex=0;stageIndex<stages.size();stageIndex++) {
                 var stage=stages.get(stageIndex);
                 if(stage.id().isBlank() || !stageIds.add(stage.id())) errors.add(id+": duplicate/blank stage id "+stage.id());
+                if (!stage.completionFindings().isEmpty()) {
+                    var required = stage.tasks().stream().filter(task -> !task.optional()).map(StageDefinition.Task::requirement).toList();
+                    boolean measured = required.size() == 1 && required.get(0).measurement().isPresent();
+                    boolean minigames = !required.isEmpty() && required.stream()
+                            .allMatch(task -> task.type() == ProjectRequirement.Type.MINIGAME);
+                    if ((!measured && !minigames) || stage.variants().stream().anyMatch(variant -> !variant.skipStage()
+                                && required.stream().allMatch(task -> variant.omitTasks().contains(task.id())))) {
+                        errors.add(id + "/" + stage.id() + ": completion_findings requires acceptance on every visited route");
+                    }
+                    for (var finding : stage.completionFindings()) {
+                        var result = s.results.get(finding);
+                        if (result == null || !(result.result() instanceof ResearchResult.Finding))
+                            errors.add(id + "/" + stage.id() + ": completion_findings needs a defined finding: " + finding);
+                    }
+                }
                 if (stage.experimentReview().isPresent()) {
                     var review = stage.experimentReview().get();
                     if (stageIndex == 0 || !endsWithExperiment(stages.get(stageIndex - 1)))
@@ -245,6 +260,7 @@ public final class KnowledgeDefinitions {
         private final Map<ResourceLocation, ItemRetrievalRule> itemRetrievalRules;
         private final Map<ResourceLocation, ProjectDefinition> projects;
         private final List<KnowledgeKey> initialKnowledge;
+        private final List<ResourceLocation> orderedProjects;
         private final Map<ResourceLocation, ObservationUse> observationUses;
         /** Link rules with observation slots and every evidence requirement: the registered observation uses. */
         private final List<SlotPattern> observationPatterns;
@@ -266,6 +282,7 @@ public final class KnowledgeDefinitions {
             this.links = Map.copyOf(links);
             this.itemRetrievalRules = Map.copyOf(items);
             this.projects = Map.copyOf(projects);
+            this.orderedProjects = projects.keySet().stream().sorted(Comparator.comparing(ResourceLocation::toString)).toList();
             this.initialKnowledge = List.copyOf(initial);
             this.observationUses = Map.copyOf(uses);
             List<SlotPattern> patterns = new ArrayList<>();
@@ -296,6 +313,26 @@ public final class KnowledgeDefinitions {
             Map<ResourceLocation, Map<ResourceLocation, IdeaDefinition>> frozen = new HashMap<>();
             events.forEach((event, definitions) -> frozen.put(event, Map.copyOf(definitions)));
             behaviorIdeas = Map.copyOf(frozen);
+        }
+
+        /** Publishes already validated data with the current runtime observation hooks. */
+        private Snapshot(long revision, Snapshot source, Map<ResourceLocation, ObservationUse> uses) {
+            this.revision = revision;
+            ideas = source.ideas;
+            results = source.results;
+            links = source.links;
+            itemRetrievalRules = source.itemRetrievalRules;
+            projects = source.projects;
+            initialKnowledge = source.initialKnowledge;
+            orderedProjects = source.orderedProjects;
+            observationUses = uses;
+            observationPatterns = source.observationPatterns;
+            behaviorIdeas = source.behaviorIdeas;
+            interactionFilters = source.interactionFilters;
+        }
+
+        public List<ResourceLocation> orderedProjects() {
+            return orderedProjects;
         }
 
         public static Snapshot empty() {

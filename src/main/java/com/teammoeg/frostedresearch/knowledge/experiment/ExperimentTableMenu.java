@@ -36,8 +36,34 @@ import net.minecraft.world.item.ItemStack;
  * table its screen is open, for the live checks and for checking the screen's actions.
  */
 public class ExperimentTableMenu extends CBlockEntityMenu<ExperimentTableBlockEntity> {
+    public static final int TAKE_OVER = 101;
+    public static final int RETURN = 102;
+    private final Player viewer;
+    private final net.minecraft.world.inventory.DataSlot commissionMode = net.minecraft.world.inventory.DataSlot.standalone();
+
     public ExperimentTableMenu(int id, Inventory inventory, ExperimentTableBlockEntity table) {
         super(FRContents.MenuTypes.EXPERIMENT_TABLE.get(), table, id, inventory.player, 0);
+        viewer = inventory.player;
+        addDataSlot(commissionMode);
+    }
+
+    public int commissionMode() { return commissionMode.get(); }
+
+    @Override public void broadcastChanges() {
+        if (viewer instanceof ServerPlayer server) {
+            var workshop = com.teammoeg.frostedheart.content.town.ExperimentWorkshop.of(
+                    com.teammoeg.chorda.dataholders.team.CTeamDataManager.get(server));
+            commissionMode.set(workshop == null ? 0 : workshop.modeAt(server.serverLevel(), getBlock().getBlockPos()));
+        }
+        super.broadcastChanges();
+    }
+
+    @Override public boolean clickMenuButton(Player player, int button) {
+        if ((button != TAKE_OVER && button != RETURN) || !(player instanceof ServerPlayer server) || !stillValid(player)) return false;
+        var workshop = com.teammoeg.frostedheart.content.town.ExperimentWorkshop.of(com.teammoeg.chorda.dataholders.team.CTeamDataManager.get(server));
+        if (workshop == null || !workshop.matchesTable(server.serverLevel(), getBlock().getBlockPos())) return false;
+        workshop.action(server, button == TAKE_OVER ? 1 : 2);
+        return true;
     }
 
     @Override

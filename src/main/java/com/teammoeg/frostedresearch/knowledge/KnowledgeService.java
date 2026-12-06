@@ -437,11 +437,8 @@ public final class KnowledgeService {
 
     public void initialize() {
         for (var run : ResearchRuns.sorted(state)) if (runActive(run)) {
-            var definition=KnowledgeDefinitions.current().projects().get(run.project());
-            var saved = definition == null ? run : com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnSamples.adoptDrawingStage(run, definition);
-            var prepared=ResearchStages.prepare(this,saved);
-            if (definition != null) prepared=com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnSamples.reconcile(prepared,definition);
-            prepared=ResearchStages.update(this,prepared);
+            var definition = KnowledgeDefinitions.current().projects().get(run.project());
+            var prepared = ResearchStages.update(this, run);
             if(!prepared.equals(run)) {
                 if(run.stageState().visits().isEmpty() && definition!=null && !definition.stages().isEmpty()
                     && (!run.calculations().isEmpty() || !run.evidence().isEmpty() || !run.experiments().isEmpty() || !run.samples().isEmpty()))
@@ -763,10 +760,32 @@ public final class KnowledgeService {
         ResearchHistory run = state.research().get(runId);
         ProjectRequirement requirement = openRequirement(run, requirementId, ProjectRequirement.Type.EXPERIMENT);
         if (requirement == null) return new ExperimentSettlement(result(Status.NOT_FOUND, null), Optional.empty());
+        if (requirement.measurement().isPresent())
+            return new ExperimentSettlement(result(Status.REQUIREMENTS_UNMET, null), Optional.empty());
+        return settleExperiment(run, requirement, null);
+    }
+
+    /** Accepts the amount delivered by the server-side experiment device. */
+    public OperationResult recordPumpDelivery(UUID runId, String task, ResearchHistory.PumpReport report) {
+        var run = state.research().get(runId);
+        if (run != null && run.pumpReports().containsKey(task)) return result(Status.ALREADY_OWNED, null);
+        var requirement = openRequirement(run, task, ProjectRequirement.Type.EXPERIMENT);
+        if (requirement == null || requirement.measurement().isEmpty()) return result(Status.NOT_FOUND, null);
+        var measurement = requirement.measurement().get();
+        if (measurement.type() != ProjectRequirement.Measurement.Type.PUMP_DELIVERY || report.deliveredMb() < measurement.targetMb())
+            return result(Status.REQUIREMENTS_UNMET, null);
+        return settleExperiment(run, requirement, report).progress();
+    }
+
+    private ExperimentSettlement settleExperiment(ResearchHistory run, ProjectRequirement requirement, ResearchHistory.PumpReport measurement) {
+        var runId = run.id();
+        var requirementId = requirement.id();
         if (playerRemaining(run, requirement) == 0) return new ExperimentSettlement(result(Status.ALREADY_OWNED, null), Optional.empty());
-        var completed = ResearchStages.update(this, run.withExperiment(requirement.id()));
+        var completed = ResearchStages.update(this, run.withExperiment(requirement.id(), measurement));
         var reviewed = ResearchStages.reviewExperiment(this, completed);
         state.recordResearch(reviewed);
+        if (measurement != null)
+            awardStageFindings(run, completed, "research:" + runId + "/" + completed.stageState().current());
         var reviewStage = ResearchStages.current(reviewed).filter(stage -> stage.experimentReview().isPresent());
         var review = reviewStage.flatMap(StageDefinition::experimentReview);
         review.ifPresent(value -> produce(KnowledgeElement.idea(value.failureIdea()),
@@ -911,13 +930,31 @@ public final class KnowledgeService {
     public boolean taskAvailable(UUID runId,String task,ProjectRequirement.Type type) {
         return openRequirement(state.research().get(runId),task,type)!=null;
     }
-    public OperationResult recordMinigameWin(UUID runId,String task,ResourceLocation game) {
-        var run=state.research().get(runId);var requirement=openRequirement(run,task,ProjectRequirement.Type.MINIGAME);
-        if(requirement==null || requirement.game().filter(game::equals).isEmpty()) return result(Status.NOT_FOUND,null);
-        if(requirementMet(run,requirement)) return result(Status.ALREADY_OWNED,null);
-        state.recordResearch(ResearchStages.update(this,run.withStages(ResearchStages.prepare(this,run).stageState().success(task))));
-        notifyChanged();return result(Status.SUCCESS,null);
+    /** Records a validated minigame and publishes findings earned when its stage becomes ready. */
+    public OperationResult recordMinigameWin(UUID runId, String task, ResourceLocation game) {
+        var raw = state.research().get(runId);
+        var requirement = openRequirement(raw, task, ProjectRequirement.Type.MINIGAME);
+        if (requirement == null || requirement.game().filter(game::equals).isEmpty()) return result(Status.NOT_FOUND, null);
+        var run = ResearchStages.prepare(this, raw);
+        if (requirementMet(run, requirement)) return result(Status.ALREADY_OWNED, null);
+
+        var stageId = run.stageState().current();
+        var updated = ResearchStages.update(this, run.withStages(run.stageState().success(task)));
+        state.recordResearch(updated);
+        awardStageFindings(run, updated, "research:" + runId + "/" + stageId);
+        notifyChanged();
+        return result(Status.SUCCESS, null);
     }
+    private void awardStageFindings(ResearchHistory before, ResearchHistory after, String source) {
+        ResearchStages.current(before).ifPresent(stage -> {
+            var prior = before.stageState().visits().get(stage.id());
+            var next = after.stageState().visits().get(stage.id());
+            if (prior != null && next != null && !prior.ready() && next.ready())
+                for (var finding : stage.completionFindings())
+                    produce(KnowledgeElement.result(finding), new AcquisitionSource(source, actor, time));
+        });
+    }
+
     public OperationResult recordObservationTask(UUID runId,String task) {
         var run=state.research().get(runId);var requirement=openRequirement(run,task,ProjectRequirement.Type.OBSERVATION);
         if(requirement==null) return result(Status.NOT_FOUND,null);

@@ -4,15 +4,24 @@ import com.teammoeg.chorda.block.entity.CBlockEntity;
 import com.teammoeg.chorda.block.entity.CTickableBlockEntity;
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.frostedresearch.FRContents;
+import com.teammoeg.frostedresearch.api.KnowledgeDataAPI;
+import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
+import com.teammoeg.frostedresearch.knowledge.ResearchResult;
+import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
+import com.teammoeg.frostedresearch.knowledge.model.KnowledgeElement;
+import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
+import com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Containers;
 import net.minecraft.world.MenuProvider;
@@ -35,6 +44,25 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
     public static final int MAX_TEMPERATURE = 1400;
     public static final int MAX_TIMER_SECONDS = 24 * 60 * 60;
     private static final int TICKS_PER_SECOND = 20;
+    private static final ResourceLocation FIRING_METHOD = new ResourceLocation("the_winter_rescue", "controlled_firing_method");
+
+    /** One eligible sample from the last completed firing batch. Durations are actual fueled game ticks. */
+    private record Trial(ItemStack input, ItemStack output, int temperature, long ticks) {
+        boolean demonstratesDuration(Trial other) {
+            return temperature == other.temperature && ticks != other.ticks
+                    && ItemStack.isSameItemSameTags(input, other.input)
+                    && !ItemStack.isSameItemSameTags(output, other.output);
+        }
+
+        CompoundTag save() {
+            var tag = new CompoundTag();
+            tag.put("input", input.save(new CompoundTag()));
+            tag.put("output", output.save(new CompoundTag()));
+            tag.putInt("temperature", temperature);
+            tag.putLong("ticks", ticks);
+            return tag;
+        }
+    }
 
     private record Firing(int slot, int duration, int durationMax, ItemStack product) {
         boolean matches(long elapsed) {
@@ -54,6 +82,7 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
     };
     private final List<ItemStack> migratedItems = new ArrayList<>();
     private List<Firing> firing = List.of();
+    private List<Trial> previousTrials = List.of();
     private UUID team;
     private boolean running;
     private int temperature = 1000;
@@ -149,17 +178,52 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
 
     private void stop(String status) {
         if (!running) return;
+        var research = firing.isEmpty() || elapsedTicks <= 0 ? null : teamStudyingFiring();
+        ItemStack[] inputs = research == null ? null : new ItemStack[SAMPLE_SLOTS];
         // A specimen is replaced at most once, by the first recipe that matches.
         boolean[] settled = new boolean[SAMPLE_SLOTS];
         for (Firing candidate : firing) {
             int slot = candidate.slot();
+            if (inputs != null && inputs[slot] == null) inputs[slot] = inventory.getStackInSlot(slot);
             if (settled[slot] || !candidate.matches(elapsedTicks)) continue;
             inventory.setStackInSlot(slot, candidate.product());
             settled[slot] = true;
         }
         firing = List.of();
         running = false;
+        if (research != null) recordTrialBatch(research, inputs);
         update(status);
+    }
+
+    private KnowledgeService teamStudyingFiring() {
+        if (team == null) return null;
+        var definition = KnowledgeDefinitions.current().results().get(FIRING_METHOD);
+        if (definition == null || !definition.enabled() || !(definition.result() instanceof ResearchResult.Finding)) return null;
+        var owner = KnowledgeDataAPI.getData(team).orElse(null);
+        if (owner == null) return null;
+        var research = KnowledgeService.forTeam(owner.team(), level.getGameTime());
+        if (!research.isActive(KnowledgeKey.result(FIRING_METHOD))) return research;
+        previousTrials = List.of();
+        return null;
+    }
+
+    /** Compares consecutive eligible batches in this furnace, keeping only the last batch as a baseline. */
+    private void recordTrialBatch(KnowledgeService research, ItemStack[] inputs) {
+        List<Trial> trials = new ArrayList<>();
+        for (int slot = 0; slot < SAMPLE_SLOTS; slot++) {
+            if (inputs[slot] == null || inputs[slot].isEmpty()) continue;
+            var trial = new Trial(inputs[slot], inventory.getStackInSlot(slot), temperature, elapsedTicks);
+            if (previousTrials.stream().anyMatch(trial::demonstratesDuration)) {
+                var result = research.produce(KnowledgeElement.result(FIRING_METHOD),
+                        new AcquisitionSource("controlled_firing_comparison", Optional.empty(), level.getGameTime()));
+                if (result.succeeded() || research.isActive(KnowledgeKey.result(FIRING_METHOD))) {
+                    previousTrials = List.of();
+                    return;
+                }
+            }
+            trials.add(new Trial(trial.input().copy(), trial.output().copy(), trial.temperature(), trial.ticks()));
+        }
+        previousTrials = List.copyOf(trials);
     }
 
     @Override public void tick() {
@@ -236,6 +300,11 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
             samples.add(entry);
         }
         data.put("firing", samples);
+        if (!previousTrials.isEmpty()) {
+            ListTag trials = new ListTag();
+            previousTrials.forEach(trial -> trials.add(trial.save()));
+            data.put("previous_trials", trials);
+        }
         ListTag surplus = new ListTag();
         migratedItems.forEach(stack -> surplus.add(stack.save(new CompoundTag())));
         data.put("migrated_items", surplus);
@@ -258,6 +327,7 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
         message = data.contains("message") ? data.getString("message") : "idle";
         if (description) return;
         firing = new ArrayList<>();
+        previousTrials = List.of();
         migratedItems.clear();
         if (!data.contains("specimen_inventory")) {
             migrate(data);
@@ -274,6 +344,19 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
             if (durationMax > 0 && entry.contains("overfire_result", Tag.TAG_COMPOUND)) {
                 firing.add(new Firing(slot, durationMax, 0, ItemStack.of(entry.getCompound("overfire_result"))));
             }
+        }
+        var trials = data.getList("previous_trials", Tag.TAG_COMPOUND);
+        if (!trials.isEmpty()) {
+            List<Trial> baseline = new ArrayList<>();
+            for (int i = 0; i < Math.min(trials.size(), SAMPLE_SLOTS); i++) {
+                var trial = trials.getCompound(i);
+                var input = ItemStack.of(trial.getCompound("input"));
+                var output = ItemStack.of(trial.getCompound("output"));
+                long ticks = trial.getLong("ticks");
+                if (!input.isEmpty() && !output.isEmpty() && ticks > 0)
+                    baseline.add(new Trial(input, output, trial.getInt("temperature"), ticks));
+            }
+            previousTrials = List.copyOf(baseline);
         }
         for (Tag tag : data.getList("migrated_items", Tag.TAG_COMPOUND)) migratedItems.add(ItemStack.of((CompoundTag) tag));
     }

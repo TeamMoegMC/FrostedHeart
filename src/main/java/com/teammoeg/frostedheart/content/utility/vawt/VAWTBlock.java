@@ -19,7 +19,6 @@
 
 package com.teammoeg.frostedheart.content.utility.vawt;
 
-import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -32,7 +31,6 @@ import com.simibubi.create.foundation.block.IBE;
 import com.teammoeg.chorda.text.CFormatHelper;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
-import lombok.Getter;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -58,9 +56,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 public class VAWTBlock extends KineticBlock implements IBE<VAWTBlockEntity> {
 
@@ -68,23 +64,13 @@ public class VAWTBlock extends KineticBlock implements IBE<VAWTBlockEntity> {
     public final VoxelShape shape;
     public final VAWTType type;
 
-    @Getter
-    public static class VAWTType {
-        static final Map<String, VAWTType> ALL_TYPES = new HashMap<>();
-
-        final String name;
+    public static final class VAWTType {
         final long durability;
         final float weight;
-        final Block block;
-        // TODO
-//        final VoxelShape AlternatorShape;
 
-        private VAWTType(String name, int durability, float weight, Block owner) {
-            this.name = name;
+        private VAWTType(int durability, float weight) {
             this.durability = durability * 60L * 1000L;
             this.weight = weight;
-            this.block = owner;
-            ALL_TYPES.put(name, this);
         }
 
         public long getDurability() {
@@ -92,14 +78,14 @@ public class VAWTBlock extends KineticBlock implements IBE<VAWTBlockEntity> {
         }
     }
 
-    public static VAWTBlock create(Properties properties, String name, int durability, float weight, VoxelShape shape) {
-        return new VAWTBlock(properties, name, durability, weight, shape);
+    public static VAWTBlock create(Properties properties, int durability, float weight, VoxelShape shape) {
+        return new VAWTBlock(properties, durability, weight, shape);
     }
 
-    private VAWTBlock(Properties properties, String name, int durability, float weight, VoxelShape shape) {
+    private VAWTBlock(Properties properties, int durability, float weight, VoxelShape shape) {
         super(properties);
         this.shape = shape;
-        this.type = new VAWTType(name, durability, weight, this);
+        this.type = new VAWTType(durability, weight);
         this.registerDefaultState(defaultBlockState().setValue(DAMAGED, false));
     }
 
@@ -123,25 +109,32 @@ public class VAWTBlock extends KineticBlock implements IBE<VAWTBlockEntity> {
 
     @Override
     public List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
-        if (this == FHBlocks.VAWT_PROTOTYPE_ONE.get() && state.getValue(DAMAGED)) {
-            return List.of(new ItemStack(FHItems.DAMAGED_VAWT_PROTOTYPE.get()));
-        }
         BlockEntity be = params.getOptionalParameter(LootContextParams.BLOCK_ENTITY);
-        if (be instanceof VAWTBlockEntity vbe) {
-            return List.of(setNBTOnStack(new ItemStack(this), vbe, state));
+        if (be instanceof VAWTBlockEntity turbine) {
+            if (VawtTrials.isPrototype(state) && turbine.prototype() == VAWTItem.Prototype.ONE && state.getValue(DAMAGED)) {
+                return List.of(new ItemStack(FHItems.DAMAGED_VAWT_PROTOTYPE.get()));
+            }
+            return List.of(setNBTOnStack(deviceStack(turbine, state), turbine, state));
         }
         return super.getDrops(state, params);
     }
 
     public ItemStack getCloneItemStack(BlockGetter level, BlockPos pos, BlockState state) {
-        return setNBTOnStack(super.getCloneItemStack(level, pos, state), level.getBlockEntity(pos), state);
+        var entity = level.getBlockEntity(pos);
+        return entity instanceof VAWTBlockEntity turbine
+                ? setNBTOnStack(deviceStack(turbine, state), turbine, state)
+                : super.getCloneItemStack(level, pos, state);
     }
 
-    public static ItemStack setNBTOnStack(ItemStack stack, BlockEntity be, BlockState state) {
-        if (be instanceof VAWTBlockEntity v) {
-            // 不使用 saveToItem 的原因是会额外储存机械动力的网络数据
-            VAWTItem.setWear(stack, v.getDamage());
-        }
+    /** Returns the research item matching the placed variant, or the normal turbine item. */
+    private ItemStack deviceStack(VAWTBlockEntity turbine, BlockState state) {
+        if (!VawtTrials.isPrototype(state)) return new ItemStack(this);
+        return new ItemStack(turbine.prototype() == VAWTItem.Prototype.ONE
+                ? FHItems.VAWT_PROTOTYPE_ONE.get() : FHItems.VAWT_PROTOTYPE_TWO.get());
+    }
+
+    private static ItemStack setNBTOnStack(ItemStack stack, VAWTBlockEntity turbine, BlockState state) {
+        VAWTItem.setWear(stack, turbine.getDamage());
         if (state.getValue(DAMAGED)) {
             var stateTag = new CompoundTag();
             stateTag.putBoolean(DAMAGED.getName(), true);
@@ -156,8 +149,9 @@ public class VAWTBlock extends KineticBlock implements IBE<VAWTBlockEntity> {
 		BlockEntity blockEntity = worldIn.getBlockEntity(pos);
         if (blockEntity instanceof VAWTBlockEntity vawt) {
             vawt.setDamage(VAWTItem.getWear(stack));
-            if (placer instanceof ServerPlayer player && VawtTrials.isPrototype(state)) {
-                VawtTrials.placed(vawt, player, state);
+            if (VawtTrials.isPrototype(state) && stack.getItem() instanceof VAWTItem item && item.prototype() != null) {
+                vawt.setPrototype(item.prototype());
+                if (placer instanceof ServerPlayer player) VawtTrials.placed(vawt, player);
             }
         }
 
@@ -170,7 +164,7 @@ public class VAWTBlock extends KineticBlock implements IBE<VAWTBlockEntity> {
             return super.use(state, level, pos, player, hand, hit);
         }
         if (player instanceof ServerPlayer serverPlayer && level.getBlockEntity(pos) instanceof VAWTBlockEntity turbine) {
-            VawtTrials.select(turbine, serverPlayer, state);
+            VawtTrials.select(turbine, serverPlayer);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

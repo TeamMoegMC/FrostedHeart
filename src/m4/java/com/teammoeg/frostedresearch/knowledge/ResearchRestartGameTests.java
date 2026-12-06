@@ -30,8 +30,8 @@ public final class ResearchRestartGameTests {
                     actor.service().advanceStage(run,"airflow");
                     ServerLevel world=server.overworld();BlockPos target=new BlockPos(500,80,500),bellows=target.west();world.getChunkAt(target);
                     world.setBlockAndUpdate(bellows,charcoalPit.core.ModBlockRegistry.Bellows.defaultBlockState().setValue(charcoalPit.block.BlockBellows.FACING,Direction.EAST));
-                    world.setBlockAndUpdate(target,FRContents.Blocks.PROTOTYPE_TUYERE.get().defaultBlockState());
-                    world.getBlockState(target).getBlock().setPlacedBy(world,target,world.getBlockState(target),actor.player,new ItemStack(FRContents.Blocks.PROTOTYPE_TUYERE.get()));
+                    world.setBlockAndUpdate(target,FRContents.Blocks.FLUID_PROTOTYPE.get().defaultBlockState());
+                    world.getBlockState(target).getBlock().setPlacedBy(world,target,world.getBlockState(target),actor.player,new ItemStack(FRContents.Blocks.FLUID_PROTOTYPE.get()));
                     charcoalPit.core.ModBlockRegistry.Bellows.blow(world,bellows,world.getBlockState(bellows));
                     h.assertTrue(PendingResearchProofs.get(world).at(target).isPresent(),"write process creates a real pending trial proof");
                     var tag=new CompoundTag();tag.putUUID("team",actor.team.getId());tag.putUUID("run",run);tag.putLong("position",target.asLong());

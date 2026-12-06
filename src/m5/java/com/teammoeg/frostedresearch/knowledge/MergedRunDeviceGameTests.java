@@ -45,10 +45,10 @@ public final class MergedRunDeviceGameTests {
     public static void existingM3M4CycleUsesSameRecordAndStageLabelsWithoutMovingMergeBindings(GameTestHelper h){
         try(var scope=new ControlledFurnaceGameTests.Scope()){
             install();var a=scope.actor(h);var s=a.service();mergePair(s);
-            h.setBlock(new BlockPos(1,1,1),FRContents.Blocks.TRIAL_KILN_BALANCED.get());var kiln=(TrialKilnBlockEntity)h.getBlockEntity(new BlockPos(1,1,1));
+            h.setBlock(new BlockPos(1,1,1),FRContents.Blocks.FIRING_PROTOTYPE.get());var kiln=(TrialKilnBlockEntity)h.getBlockEntity(new BlockPos(1,1,1));
             var k1=kiln.cycleTarget(s).orElseThrow();var k2=kiln.cycleTarget(s).orElseThrow();
             h.assertTrue(k1.run().equals(EARLY) && k2.run().equals(LATE) && !s.targetLabel(k1).equals(s.targetLabel(k2)),"M3 cycles distinguish record ordinal and stage");
-            h.setBlock(new BlockPos(4,1,1),FRContents.Blocks.PROTOTYPE_TUYERE.get());var prototype=(PrototypeTuyereBlockEntity)h.getBlockEntity(new BlockPos(4,1,1));
+            h.setBlock(new BlockPos(4,1,1),FRContents.Blocks.FLUID_PROTOTYPE.get());var prototype=(PrototypeTuyereBlockEntity)h.getBlockEntity(new BlockPos(4,1,1));
             prototype.placed(s);h.assertTrue(prototype.binding().isEmpty(),"M4 multiple targets still require explicit choice");
             var t1=prototype.cycle(s).orElseThrow();var t2=prototype.cycle(s).orElseThrow();
             h.assertTrue(t1.run().equals(EARLY) && t2.run().equals(LATE) && !s.targetLabel(t1).equals(s.targetLabel(t2)),"M4 follows same ordered records");

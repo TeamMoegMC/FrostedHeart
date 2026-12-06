@@ -342,6 +342,14 @@ public class TeamTownResourceHolder {
                 ));
     }
 
+    /** Visits whole items in the current inventory for a read-only allocation pass. */
+    public void visitItemStock(java.util.function.ObjIntConsumer<ItemStackResourceKey> visitor) {
+        for (var entry : resources.object2DoubleEntrySet()) {
+            int count = (int) entry.getDoubleValue();
+            if (count > 0 && entry.getKey() instanceof ItemStackResourceKey item) visitor.accept(item, count);
+        }
+    }
+
     public Map<ITownResourceKey , Double> getAllResources(){
         return Map.copyOf(resources);
     }

@@ -181,6 +181,14 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         return List.copyOf(legacy);
     }
 
+    private UUID pumpTableId;
+
+    /** Identity survives chunk unload and changes when the table is replaced. */
+    public UUID workshopId() {
+        if (pumpTableId == null) { pumpTableId = UUID.randomUUID(); setChanged(); }
+        return pumpTableId;
+    }
+
     public UUID run() {
         return run;
     }
@@ -318,6 +326,14 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             return false;
         }
         if (status != Status.PREPARING) return false;
+        if (com.teammoeg.frostedheart.content.town.ExperimentWorkshop.ownsRun(service.teamId(), run)) {
+            message = "commission_running";
+            return false;
+        }
+        if (definition.get().measurement().isPresent()) {
+            message = "pump_start_at_device";
+            return false;
+        }
         var plan = refresh(definition.get(), true);
         if (!report.ok() || !plan.ready()) {
             message = "not_ready";
@@ -507,7 +523,11 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         if (running || scanned.box().isEmpty() || level == null)
             return scanned.withOccupied(List.of(), Optional.empty());
         var others = ExperimentTableIndex.occupying(level.dimension(), scanned.box().get(), worldPosition);
-        if (others.isEmpty()) return scanned.withOccupied(List.of(), Optional.empty());
+        if (others.isEmpty()) {
+            if (level instanceof ServerLevel server && com.teammoeg.frostedheart.content.town.ExperimentWorkshop.occupies(server, scanned.box().get()))
+                return scanned.withOccupied(List.of(), Optional.of(new Line("site.occupied", List.of(Arg.text(worldPosition.toShortString())), false, Tier.BASE)));
+            return scanned.withOccupied(List.of(), Optional.empty());
+        }
         BlockPos at = others.get(0).pos();
         return scanned.withOccupied(others.stream().map(entry -> entry.box().orElseThrow()).toList(), Optional.of(new Line("site.occupied",
                 List.of(Arg.text(at.getX() + ", " + at.getY() + ", " + at.getZ())), false, Tier.BASE)));
@@ -807,6 +827,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      * The table is broken: its benches are unlocked with everything still on them, and items from an old save drop.
      */
     public void broken() {
+        if (level instanceof ServerLevel server) com.teammoeg.frostedheart.content.town.ExperimentWorkshop.removed(server, worldPosition, IOwnerTile.getOwner(this));
         if (level == null) return;
         release();
         for (ItemStack stack : legacy)
@@ -855,6 +876,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
 
     @Override
     public void readCustomNBT(CompoundTag nbt, boolean descPacket) {
+        if (!descPacket) pumpTableId = nbt.hasUUID("pump_table_id") ? nbt.getUUID("pump_table_id") : null;
         boolean slotted = false;
         if (!descPacket) {
             session = nbt.hasUUID("session") ? nbt.getUUID("session") : null;
@@ -907,6 +929,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
 
     @Override
     public void writeCustomNBT(CompoundTag nbt, boolean descPacket) {
+        if (!descPacket && pumpTableId != null) nbt.putUUID("pump_table_id", pumpTableId);
         if (!descPacket) {
             if (session != null) nbt.putUUID("session", session);
             if (!holds.isEmpty()) nbt.put("holds", ExperimentBenches.Use.write(holds));

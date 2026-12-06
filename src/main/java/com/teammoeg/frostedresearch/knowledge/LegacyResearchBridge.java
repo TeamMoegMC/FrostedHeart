@@ -52,7 +52,8 @@ public final class LegacyResearchBridge {
         if (m.research().isBlank() || m.effects().keySet().stream().anyMatch(String::isBlank) || m.effects().isEmpty() || !p.results().containsAll(m.effects().values())) return "requires nonempty mapped project results";
         for (var id : m.completionFindings()) {
             var result = KnowledgeDefinitions.current().results().get(id);
-            if (!p.results().contains(id) || result == null || !result.enabled() || !(result.result() instanceof ResearchResult.Finding))
+            if ((!p.results().contains(id) && !p.hasStageFinding(id)) || result == null || !result.enabled()
+                    || !(result.result() instanceof ResearchResult.Finding))
                 return "completion finding unavailable: " + id;
         }
         var idea = KnowledgeDefinitions.current().ideas().get(m.partialIdea());
@@ -160,7 +161,8 @@ public final class LegacyResearchBridge {
                 if (imports.contains(new Import(project, mapping))) {
                     if (definition.legacyReplacements().size() >= 2)
                         mapping.effects().values().stream().map(KnowledgeKey::result).forEach(missing::add);
-                    mapping.completionFindings().stream().map(KnowledgeKey::result).forEach(missing::add);
+                    mapping.completionFindings().stream().filter(definition.results()::contains)
+                            .map(KnowledgeKey::result).forEach(missing::add);
                 }
             }
             runs.forEach(run -> missing.removeAll(run.results()));

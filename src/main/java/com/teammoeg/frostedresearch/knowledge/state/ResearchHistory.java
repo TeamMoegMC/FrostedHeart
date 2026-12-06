@@ -42,7 +42,7 @@ import java.util.stream.Collectors;
 public record ResearchHistory(UUID id, ResourceLocation project, List<KnowledgeKey> origins, long time, boolean completed,
                               List<KnowledgeKey> results, boolean abandoned, Map<String, List<Integer>> calculations,
                               Map<String, Map<String, Observation>> evidence, Map<String, Integer> experiments, Map<String, com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement.Sample> samples, StageRunState stageState,
-                              Map<String, Double> labor) {
+                              Map<String, Double> labor, Map<String, PumpReport> pumpReports) {
     public static final Codec<ResearchHistory> CODEC = RecordCodecBuilder.create(i -> i.group(
             UUIDUtil.CODEC.fieldOf("id").forGetter(ResearchHistory::id),
             ResourceLocation.CODEC.fieldOf("project").forGetter(ResearchHistory::project),
@@ -57,9 +57,20 @@ public record ResearchHistory(UUID id, ResourceLocation project, List<KnowledgeK
             progress(Codec.INT, "experiments").forGetter(ResearchHistory::experiments),
             progress(com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement.Sample.CODEC, "samples").forGetter(ResearchHistory::samples),
             KnowledgeKey.strictOptionalField(StageRunState.CODEC,"stage_state").forGetter(r -> Optional.of(r.stageState())),
-            progress(Codec.DOUBLE, "labor").forGetter(ResearchHistory::labor)
-    ).apply(i, (id, project, origins, idea, time, completed, results, abandoned, calculations, evidence, experiments, samples, stages, labor) ->
-        new ResearchHistory(id, project, origins.orElseGet(() -> legacyOrigins(idea)), time, completed, results, abandoned, calculations, evidence, experiments, samples, stages.orElseGet(StageRunState::legacy), labor)));
+            progress(Codec.DOUBLE, "labor").forGetter(ResearchHistory::labor),
+            progress(PumpReport.CODEC, "pump_reports").forGetter(ResearchHistory::pumpReports)
+    ).apply(i, (id, project, origins, idea, time, completed, results, abandoned, calculations, evidence, experiments, samples, stages, labor, reports) ->
+        new ResearchHistory(id, project, origins.orElseGet(() -> legacyOrigins(idea)), time, completed, results, abandoned,
+                calculations, evidence, experiments, samples, stages.orElseGet(StageRunState::legacy), labor, reports)));
+
+    /** Accepted water delivery for one measured task. */
+    public record PumpReport(UUID batch, int deliveredMb, boolean field) {
+        public static final Codec<PumpReport> CODEC = RecordCodecBuilder.create(i -> i.group(
+                UUIDUtil.CODEC.fieldOf("batch").forGetter(PumpReport::batch),
+                Codec.intRange(1, 1_000_000).fieldOf("delivered_mb").forGetter(PumpReport::deliveredMb),
+                Codec.BOOL.fieldOf("field").forGetter(PumpReport::field)
+        ).apply(i, PumpReport::new));
+    }
 
     private static List<KnowledgeKey> legacyOrigins(Optional<KnowledgeKey> idea) {
         if (idea.isEmpty()) com.teammoeg.frostedresearch.FRMain.LOGGER.warn("Research run has no origins or legacy idea; preserving its progress with empty origins");
@@ -85,6 +96,7 @@ public record ResearchHistory(UUID id, ResourceLocation project, List<KnowledgeK
         experiments = Map.copyOf(experiments);
         samples = Map.copyOf(samples);
         labor = Map.copyOf(labor);
+        pumpReports = Map.copyOf(pumpReports);
     }
 
     public ResearchHistory(UUID id, ResourceLocation project, List<KnowledgeKey> origins, long time, boolean completed,
@@ -102,14 +114,23 @@ public record ResearchHistory(UUID id, ResourceLocation project, List<KnowledgeK
                 samples, stageState, Map.of());
     }
 
+    public ResearchHistory(UUID id, ResourceLocation project, List<KnowledgeKey> origins, long time,
+            boolean completed, List<KnowledgeKey> results, boolean abandoned, Map<String,List<Integer>> calculations,
+            Map<String,Map<String,Observation>> evidence, Map<String,Integer> experiments,
+            Map<String,com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement.Sample> samples,
+            StageRunState stages, Map<String,Double> labor) {
+        this(id, project, origins, time, completed, results, abandoned, calculations, evidence, experiments,
+                samples, stages, labor, Map.of());
+    }
+
     public ResearchHistory retainTasks(Set<String> ids) {
         return new ResearchHistory(id,project,origins,time,completed,results,abandoned,
             LegacyStageProgress.select(calculations,ids,true),LegacyStageProgress.select(evidence,ids,true),
             LegacyStageProgress.select(experiments,ids,true),LegacyStageProgress.select(samples,ids,true),stageState,
-            LegacyStageProgress.select(labor,ids,true));
+            LegacyStageProgress.select(labor,ids,true), LegacyStageProgress.select(pumpReports,ids,true));
     }
     public ResearchHistory withStages(StageRunState stages) {
-        return new ResearchHistory(id,project,origins,time,completed,results,abandoned,calculations,evidence,experiments,samples,stages,labor);
+        return new ResearchHistory(id,project,origins,time,completed,results,abandoned,calculations,evidence,experiments,samples,stages,labor,pumpReports);
     }
 
     public ResearchHistory(UUID id, ResourceLocation project, List<KnowledgeKey> origins, long time, boolean completed,
@@ -130,24 +151,34 @@ public record ResearchHistory(UUID id, ResourceLocation project, List<KnowledgeK
         List<Integer> levels = new ArrayList<>(next.getOrDefault(requirement, List.of()));
         levels.add(level);
         next.put(requirement, levels);
-        return new ResearchHistory(id, project, origins, time, completed, results, abandoned, next, evidence, experiments, samples, stageState, labor);
+        return new ResearchHistory(id, project, origins, time, completed, results, abandoned, next, evidence, experiments, samples, stageState, labor, pumpReports);
     }
 
     public ResearchHistory withEvidence(String requirement, Map<String, Observation> binding) {
         Map<String, Map<String, Observation>> next = new HashMap<>(evidence);
         next.put(requirement, binding);
-        return new ResearchHistory(id, project, origins, time, completed, results, abandoned, calculations, next, experiments, samples, stageState, labor);
+        return new ResearchHistory(id, project, origins, time, completed, results, abandoned, calculations, next, experiments, samples, stageState, labor, pumpReports);
     }
 
     public ResearchHistory withExperiment(String requirement) {
+        return withExperiment(requirement, null);
+    }
+
+    public ResearchHistory withExperiment(String requirement, PumpReport report) {
         Map<String, Integer> next = new HashMap<>(experiments);
         next.merge(requirement, 1, Integer::sum);
-        return new ResearchHistory(id, project, origins, time, completed, results, abandoned, calculations, evidence, next, samples, stageState, labor);
+        Map<String, PumpReport> reports = pumpReports;
+        if (report != null) {
+            reports = new HashMap<>(pumpReports);
+            reports.put(requirement, report);
+        }
+        return new ResearchHistory(id, project, origins, time, completed, results, abandoned, calculations,
+                evidence, next, samples, stageState, labor, reports);
     }
 
     public ResearchHistory withSample(String requirement, com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement.Sample sample) {
         var next = new HashMap<>(samples); next.put(requirement, sample);
-        return new ResearchHistory(id, project, origins, time, completed, results, abandoned, calculations, evidence, experiments, next, stageState, labor);
+        return new ResearchHistory(id, project, origins, time, completed, results, abandoned, calculations, evidence, experiments, next, stageState, labor, pumpReports);
     }
 
 
@@ -156,14 +187,14 @@ public record ResearchHistory(UUID id, ResourceLocation project, List<KnowledgeK
         Map<String, Double> next = new HashMap<>(labor);
         next.merge(requirement, workerDays, Double::sum);
         return new ResearchHistory(id, project, origins, time, completed, results, abandoned,
-                calculations, evidence, experiments, samples, stageState, next);
+                calculations, evidence, experiments, samples, stageState, next, pumpReports);
     }
 
     public ResearchHistory completedWith(List<KnowledgeKey> outputs) {
-        return new ResearchHistory(id, project, origins, time, true, outputs, abandoned, calculations, evidence, experiments, samples, stageState, labor);
+        return new ResearchHistory(id, project, origins, time, true, outputs, abandoned, calculations, evidence, experiments, samples, stageState, labor, pumpReports);
     }
 
     public ResearchHistory abandon() {
-        return new ResearchHistory(id, project, origins, time, completed, results, true, Map.of(), Map.of(), Map.of(), Map.of(), new StageRunState(stageState.order(),stageState.current(),Map.of(),Set.of()), Map.of());
+        return new ResearchHistory(id, project, origins, time, completed, results, true, Map.of(), Map.of(), Map.of(), Map.of(), new StageRunState(stageState.order(),stageState.current(),Map.of(),Set.of()), Map.of(), pumpReports);
     }
 }

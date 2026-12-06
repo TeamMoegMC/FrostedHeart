@@ -1,3 +1,6 @@
 {
-  "parent": "frostedresearch:block/trial_kiln_balanced_raw"
+  "parent": "frostedresearch:item/trial_kiln_icon",
+  "textures": {
+    "body": "minecraft:block/sandstone"
+  }
 }

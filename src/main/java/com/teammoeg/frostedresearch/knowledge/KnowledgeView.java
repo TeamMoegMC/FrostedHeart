@@ -28,6 +28,7 @@ import com.teammoeg.frostedresearch.knowledge.link.TagLookup;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import com.teammoeg.frostedresearch.knowledge.state.*;
 import net.minecraft.nbt.*;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.*;
 
@@ -89,9 +90,36 @@ public final class KnowledgeView {
             }
         });
         view.put("hints", hints);
+        ListTag history = new ListTag();
+        Map<String, Set<KnowledgeKey>> stageResults = new HashMap<>();
+        service.state().acquisitions().forEach(entry -> {
+            var key = entry.element().key();
+            var source = entry.source().mechanism();
+            int stageSeparator = source.indexOf('/');
+            if (key.kind() == KnowledgeKey.Kind.RESULT && source.startsWith("research:") && stageSeparator > "research:".length()) {
+                var runId = source.substring("research:".length(), stageSeparator);
+                stageResults.computeIfAbsent(runId, ignored -> new LinkedHashSet<>()).add(key);
+            }
+            CompoundTag tag = new CompoundTag();
+            tag.put("key", KnowledgeState.encode(KnowledgeKey.CODEC, key));
+            tag.putString("source", source);
+            tag.putLong("time", entry.source().time());
+            long townDay = service.state().lastDay(KnowledgeService.instituteFoundKey(entry.element().key()));
+            if (townDay != Long.MIN_VALUE) tag.putLong("town_day", townDay);
+            history.add(tag);
+        });
+        view.put("acquisitions", history);
         ListTag research = new ListTag();
         List<KnowledgeElement> pool = service.evidencePool();
-        ResearchRuns.sorted(service.state()).forEach(record -> {
+        var orderedRuns = ResearchRuns.sorted(service.state());
+        Map<ResourceLocation, Integer> copies = new HashMap<>();
+        Map<ResourceLocation, Integer> numbers = new HashMap<>();
+        Map<ResourceLocation, UUID> openRuns = new HashMap<>();
+        for (var run : orderedRuns) {
+            copies.merge(run.project(), 1, Integer::sum);
+            if (!openRuns.containsKey(run.project()) && service.runActive(run)) openRuns.put(run.project(), run.id());
+        }
+        orderedRuns.forEach(record -> {
             CompoundTag tag = new CompoundTag();
             tag.putString("id", record.id().toString());
             tag.putString("project", record.project().toString());
@@ -99,11 +127,13 @@ public final class KnowledgeView {
             if (project != null) tag.putString("title", project.title());
             tag.put("origins", KnowledgeState.encode(KnowledgeKey.CODEC.listOf(), visibleOrigins(service, record, evaluation.apply(record.project()))));
             tag.putLong("time", record.time());
-            tag.putInt("run_number",ResearchRuns.number(service.state(),record));
-            tag.putInt("run_copies",ResearchRuns.project(service.state(),record.project()).size());
+            tag.putInt("run_number", numbers.merge(record.project(), 1, Integer::sum));
+            tag.putInt("run_copies", copies.get(record.project()));
             tag.putBoolean("completed", record.completed());
             tag.putBoolean("active", !service.standby(record.id()) && (evaluation.apply(record.project()).discovered() || service.runActive(record)));
-            tag.put("results", KnowledgeState.encode(KnowledgeKey.CODEC.listOf(), record.results()));
+            var results = new LinkedHashSet<>(record.results());
+            results.addAll(stageResults.getOrDefault(record.id().toString(), Set.of()));
+            tag.put("results", KnowledgeState.encode(KnowledgeKey.CODEC.listOf(), List.copyOf(results)));
             tag.putString("status", service.legacyCompleted(record.project()) && record.open() ? "legacy_superseded" : service.standby(record.id()) ? "standby" : record.open() ? "open" : record.completed() ? "completed" : "abandoned");
             if (record.open()) {
                 ListTag requirements = new ListTag();
@@ -111,37 +141,29 @@ public final class KnowledgeView {
                     requirements.add(progress(service, record, requirement, pool));
                 tag.put("requirements", requirements);
             }
+            if (!record.pumpReports().isEmpty()) {
+                CompoundTag reports = new CompoundTag();
+                record.pumpReports().forEach((task, report) ->
+                        reports.put(task, KnowledgeState.encode(ResearchHistory.PumpReport.CODEC, report)));
+                tag.put("pump_reports", reports);
+            }
             tag.put("stage", stage(service,record));
             research.add(tag);
         });
         view.put("research", research);
-        Map<net.minecraft.resources.ResourceLocation, List<KnowledgeKey>> disclosed = new LinkedHashMap<>();
-        KnowledgeDefinitions.current().projects().keySet().stream().sorted(Comparator.comparing(Object::toString)).forEach(id -> {
-            var access = evaluation.apply(id);
-            if (access.discovered() || service.state().research().values().stream().anyMatch(run -> run.project().equals(id)))
-                disclosed.put(id, access.sources());
-        });
+        var orderedProjects = KnowledgeDefinitions.current().orderedProjects();
         ListTag projects = new ListTag();
-        disclosed.forEach((id, origins) -> projects.add(project(service, id, origins, evaluation.apply(id), false)));
-        view.put("projects", projects);
-        if (creative) {
-            ListTag catalogue = new ListTag();
-            KnowledgeDefinitions.current().projects().keySet().stream().sorted(Comparator.comparing(Object::toString))
-                .forEach(id -> catalogue.add(project(service, id, evaluation.apply(id).sources(), evaluation.apply(id), true)));
-            view.put("creative_projects", catalogue);
+        ListTag catalogue = new ListTag();
+        for (var id : orderedProjects) {
+            var access = evaluation.apply(id);
+            UUID openRun = openRuns.get(id);
+            if (access.discovered() || copies.containsKey(id))
+                projects.add(project(service, id, access.sources(), access, false, openRun));
+            if (creative) catalogue.add(project(service, id, access.sources(), access, true, openRun));
         }
+        view.put("projects", projects);
+        if (creative) view.put("creative_projects", catalogue);
         view.put("legacy_replacements", service.legacyProjection());
-        ListTag history = new ListTag();
-        service.state().acquisitions().forEach(entry -> {
-            CompoundTag tag = new CompoundTag();
-            tag.put("key", KnowledgeState.encode(KnowledgeKey.CODEC, entry.element().key()));
-            tag.putString("source", entry.source().mechanism());
-            tag.putLong("time", entry.source().time());
-            long townDay = service.state().lastDay(KnowledgeService.instituteFoundKey(entry.element().key()));
-            if (townDay != Long.MIN_VALUE) tag.putLong("town_day", townDay);
-            history.add(tag);
-        });
-        view.put("acquisitions", history);
         service.state().laborReport().ifPresent(report -> view.put("labor_report", laborReport(service, report)));
         view.put("experiment_tables", experimentTables(service));
         return view;
@@ -170,13 +192,13 @@ public final class KnowledgeView {
     }
 
     private static CompoundTag project(KnowledgeService service, net.minecraft.resources.ResourceLocation id,
-            List<KnowledgeKey> origins, KnowledgeService.ProjectAccessEvaluation evaluation, boolean preview) {
+            List<KnowledgeKey> origins, KnowledgeService.ProjectAccessEvaluation evaluation, boolean preview, UUID openRun) {
         var definition = KnowledgeDefinitions.current().projects().get(id);
         CompoundTag project = new CompoundTag();
         project.putString("id", id.toString());
         project.putString("title", definition.title());
         project.put("sources", KnowledgeState.encode(KnowledgeKey.CODEC.listOf(), origins));
-        project.putBoolean("active", evaluation.discovered() || service.openRun(id).isPresent());
+        project.putBoolean("active", evaluation.discovered() || openRun != null);
         project.putBoolean("completed", ResearchRuns.completed(service.state(), id) || service.legacyCompleted(id));
         if (service.legacyCompleted(id)) project.putString("completion_source", "legacy");
         project.putString("body", definition.body());
@@ -202,9 +224,10 @@ public final class KnowledgeView {
         project.put("requirements", requirements);
         project.putString("start_status", evaluation.startStatus().name());
         accessView(service, id, project, evaluation, preview);
-        service.openRun(id).ifPresent(run -> project.putString("open_run", run.id().toString()));
+        if (openRun != null) project.putString("open_run", openRun.toString());
         ListTag outputs = new ListTag();
-        for (var result : definition.results()) {
+        var stageFindings = definition.stages().stream().flatMap(stage -> stage.completionFindings().stream());
+        for (var result : java.util.stream.Stream.concat(stageFindings, definition.results().stream()).distinct().toList()) {
             KnowledgeElement element = service.describe(KnowledgeKey.result(result));
             CompoundTag output = new CompoundTag();
             output.put("key", KnowledgeState.encode(KnowledgeKey.CODEC, element.key()));

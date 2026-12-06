@@ -41,8 +41,10 @@ entry, legacy projects, observation uses, strict decoding and v2/v3 state round 
 M2 behavior and contact checks use `frostedresearch_m2` (`IdeaAcquisitionGameTests`), including real item pickup,
 crafting/furnace/container extraction, use/interaction bridges and repeated observation sessions; fixtures live under resources/m2-fixtures/.
 
+Shared rotor checks in `frostedresearch_drafting` use the two pack project definitions and a real `DrawingDeskTileEntity` to verify acceptance, team sharing and the following task.
+
 M3-A trial kiln and physical submission checks use `frostedresearch_m3` (`TrialKilnGameTests`), a separate `m3_trial_kiln` batch
-and trial_kiln_empty structure. They cover real loaded ticks, three ratios, lifecycle/settlement, sample binding and schema4 progress. The formal project now compares three fired-item observations: current-run binding, separate cracked-mixture identities, no consumption/archive, progress persistence, and upgrading the former single-sample run are checked alongside the retained sample-submission example.
+and trial_kiln_empty structure. They cover real loaded ticks, three ratios, lifecycle/settlement, sample binding and schema4 progress. The formal project now compares three fired-item observations: current-run binding, separate cracked-mixture identities, no consumption/archive, and progress persistence are checked alongside the sample-submission example.
 
 `LegacyResearchBridgeGameTests` (`frostedresearch_m3b`) uses separate synchronous batches for legacy import/retry,
 new-run prerequisite and permission projection, replaced-entry guards/removal recovery, knowledge/receipt merge,
@@ -55,7 +57,7 @@ from the companion pack on 2026-11-12, with link/project fixtures refreshed on 2
 not claim that a full KubeJS pack runtime registered that recipe. Keep fixtures aligned when the formal contract changes.
 
 M4 stage checks use `frostedresearch_m4`. Real bellows integration additionally requires `-Pm4CharcoalPitTests`
-and namespace `frostedresearch_m4_cp`; its sources and formal fixtures are isolated under `src/m4/`.
+and namespace `frostedresearch_m4_cp`. Its integration sources are under `src/m4/`. Shared finding tests use pack data in `shared-field-fixtures` to verify air delivery, team isolation, timed furnace settlement, reload and the two method variants.
 The two-process `frostedresearch_m4_restart` check uses `-Pm4RestartPhase=write` then `read` with the same
 `-PgameTestDirectory`. Exact commands, verified results and startup-failure pitfalls are recorded in the
 [M4 handoff](../../diary/2026-11-12_17-27-52_research-m4-full-stage-tuyere-handoff.md).
@@ -160,3 +162,12 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 覆盖生长增产记账、成熟后施肥、预览、NBT 恢复、重置清理、多层根部及 Create 公共破坏掉落路径。行为与验证边界见[作物肥料](../../docs/climate/crop-fertilization.md)。
 
 独立栽培橡树原型验证使用 `frostedheart_cultivated_oak` 命名空间；配置、试用方式和验证范围见[栽培橡树](../../docs/climate/cultivated-oak.md)。
+
+## 研究员委托与泵送回归
+
+使用 JDK 17。主流程覆盖设备实际输水、普通装配、受阻保留原方块、接手与交还、卸载区块后完工、取消和复工。第二条命令用同一存档另起进程，核对工单、报告、箱量、设备和施工回执。
+
+```powershell
+.\gradlew.bat --offline runGameTestServer -Pm4CharcoalPitTests -Pm5Tests '-PgameTestNamespaces=frostedresearch_pump,frostedheart_institute,frostedresearch_drafting,frostedresearch_m2,frostedresearch_m4,frostedresearch_m4_cp,frostedresearch_m5,frostedresearch_m6,frostedresearch_m6_devices,frostedresearch_airflow' '-PgameTestDirectory=build/research-precommit'
+.\gradlew.bat --offline runGameTestServer -x cleanResearchGameTestWorld -Pm4CharcoalPitTests -Pm5Tests '-PgameTestNamespaces=frostedresearch_pump_restart' '-PgameTestDirectory=build/research-precommit'
+```

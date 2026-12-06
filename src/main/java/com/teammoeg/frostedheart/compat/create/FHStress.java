@@ -45,8 +45,7 @@ public class FHStress implements IStressValueProvider {
     @Override
     public boolean hasCapacity(Block arg0) {
         return arg0 == FHBlocks.STEAM_CORE.get()
-                || arg0 == FHBlocks.VAWT_PROTOTYPE_ONE.get()
-                || arg0 == FHBlocks.VAWT_PROTOTYPE_TWO.get()
+                || arg0 == FHBlocks.MECHANICAL_PROTOTYPE.get()
                 || arg0 == FHBlocks.FABRIC_VAWT.get()
                 || arg0 == FHBlocks.METAL_VAWT.get()
                 || arg0 == FHBlocks.ALLOY_VAWT.get()

@@ -459,7 +459,7 @@ M3-A：ProjectRequirement.type=sample 使用 sample.experiment 与 sample.item�
 `effects` 的键是旧效果 nonce。effects 必须非空，目标属于本项目 results，支持 Design、Construction 和带工具动作的 Procedure。同一 Design 可承载多条生产配方。
 映射成果必须启用、understanding 为空；Design 的每个 recipe 必须在当前服务器 RecipeManager 中存在，
 Construction 的每个 multiblock 必须能由 IE `MultiblockHandler.getByUniqueName` 解析；partial_idea 也必须存在且启用。
-每个旧 ID 有一个主项目，承担下游前置。其他项目可以通过 `import_only: true` 承接各自的旧配方效果和完成记录。`completion_findings` 指定完整旧研究承接的发现，也补给改版前已经完成该新项目的队伍。重复的主项目映射会停用该替换。缺任一映射定义或目标时记录诊断，保留旧入口；最终 recipes/tags、
+每个旧 ID 有一个主项目，承担下游前置。其他项目可以通过 `import_only: true` 承接各自的旧配方效果和完成记录。`legacy_replacement.completion_findings` 指定完整旧研究承接的发现。它可以引用项目最终成果或阶段成果。对于改版前已经完成新项目的队伍，旧档桥接只补列在顶层 `results` 的发现。重复的主项目映射会停用该替换。缺任一映射定义或目标时记录诊断，保留旧入口；最终 recipes/tags、
 队伍加载与登录重新核对。映射成果/想法引用缺席属于桥接局部不可用，不以保留上一快照的方式留住已失效替换。
 其他项目引用错误仍遵守现有原子重载验证。
 
@@ -470,10 +470,12 @@ Construction 的每个 multiblock 必须能由 IE `MultiblockHandler.getByUnique
 ## 有序阶段（M4）
 
 项目可写 stages，不能同时写非空顶层 requirements。无 stages 的项目继续按 main 单阶段执行。
-每阶段声明 id/title/objective/method/conclusion、tasks、variants、completion_recipes；任务为
+每阶段声明 id/title/objective/method/conclusion、tasks、variants、completion_recipes，可选 `completion_findings`；任务为
 `{requirement: ProjectRequirement, optional: false, method: ""}`。任务ID在整个项目内唯一。
 变体包含 `id`、可选 `when`、`omit_tasks`、可选 `method`、`skip_stage`（默认 `false`）和可选 `completion_recipes`。变体的配方列表替换阶段默认列表，省略字段时沿用默认列表。
 最后无 `when` 的项是默认路径，按作者顺序首命中。条件可用 `knowledge_all`、`tasks_all` 和 `variants_all`。后两者分别引用先前阶段的可选任务和已保存的阶段变体，`variants_all` 写作阶段 ID 到变体 ID 的映射。省略的任务必须属于本阶段。除末阶段外可用 `skip_stage`。首阶段按条件直接跳过，进行中取得相应成果也可跳过首阶段，进入下一项任务。
+`stages[].completion_findings` 列出首次通过该阶段玩法验收时产出的队伍发现 ID。每个进入的变体都必须保留至少一个必做 `minigame`，本阶段的必做任务均须为 `minigame`。引用须指向数据包中的 `finding`。最后一个必做任务成功时，`KnowledgeService.recordMinigameWin` 记录阶段就绪后通过 `produce` 取得这些发现。同队已掌握时沿用档案去重。可跳过阶段继续使用现有 `skip_stage`。项目最终奖励仍由顶层 `results` 定义。
+
 全部阶段的证据、观察谓词及变体参考知识都会登记观察用途，不等进入阶段才允许观察入档。
 
 新增任务：minigame 的 game 固定 frostedresearch:airflow；observation 的 observation 包含 condition、可选experiment、

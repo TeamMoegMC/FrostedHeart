@@ -24,12 +24,12 @@ final class VawtTrials {
     private VawtTrials() {}
 
     static boolean isPrototype(BlockState state) {
-        return state.is(FHBlocks.VAWT_PROTOTYPE_ONE.get()) || state.is(FHBlocks.VAWT_PROTOTYPE_TWO.get());
+        return state.is(FHBlocks.MECHANICAL_PROTOTYPE.get());
     }
 
     /** Show the corresponding once-only tutorial and bind an unambiguous research record. */
-    static void placed(VAWTBlockEntity turbine, ServerPlayer player, BlockState state) {
-        boolean first = state.is(FHBlocks.VAWT_PROTOTYPE_ONE.get());
+    static void placed(VAWTBlockEntity turbine, ServerPlayer player) {
+        boolean first = turbine.prototype() == VAWTItem.Prototype.ONE;
         ServerTipHelper.sendGeneral(first ? "vawt_prototype_one" : "vawt_prototype_two", player);
         var candidates = candidates(KnowledgeService.forPlayer(player), first);
         if (candidates.size() == 1) {
@@ -41,8 +41,8 @@ final class VawtTrials {
     }
 
     /** Lets a player choose between active records after placement. */
-    static void select(VAWTBlockEntity turbine, ServerPlayer player, BlockState state) {
-        var candidates = candidates(KnowledgeService.forPlayer(player), state.is(FHBlocks.VAWT_PROTOTYPE_ONE.get()));
+    static void select(VAWTBlockEntity turbine, ServerPlayer player) {
+        var candidates = candidates(KnowledgeService.forPlayer(player), turbine.prototype() == VAWTItem.Prototype.ONE);
         if (candidates.isEmpty()) {
             player.displayClientMessage(Component.translatable("message.frostedheart.vawt_trial.no_task"), true);
             return;
@@ -77,14 +77,15 @@ final class VawtTrials {
         if (!service.observationTargets(binding.experiment()).contains(binding)) return;
 
         var state = turbine.getBlockState();
-        if (state.is(FHBlocks.VAWT_PROTOTYPE_ONE.get())) {
+        if (!isPrototype(state)) return;
+        if (turbine.prototype() == VAWTItem.Prototype.ONE) {
             if (level.setBlockAndUpdate(pos, state.setValue(VAWTBlock.DAMAGED, true))) {
                 turbine.setDamage(turbine.getDamage() + turbine.getDurability());
                 turbine.setTrial(null);
                 turbine.updateGeneratedRotation();
                 if (binding.experiment().equals(FIRST)) service.recordObservationTask(binding.run(), binding.requirement());
             }
-        } else if (state.is(FHBlocks.VAWT_PROTOTYPE_TWO.get()) && binding.experiment().equals(SECOND)
+        } else if (binding.experiment().equals(SECOND)
                 && !PendingResearchProofs.hasBinding(level, binding)
                 && level.setBlockAndUpdate(pos, FHBlocks.FABRIC_VAWT.getDefaultState())) {
             PendingResearchProofs.put(level, pos, binding);

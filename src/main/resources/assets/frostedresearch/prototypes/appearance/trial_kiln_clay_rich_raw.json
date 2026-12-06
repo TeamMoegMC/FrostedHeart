@@ -1,0 +1,7 @@
+{
+  "parent": "frostedresearch:trial_kiln_base",
+  "textures": {
+    "wall": "minecraft:block/clay",
+    "front": "minecraft:block/clay"
+  }
+}

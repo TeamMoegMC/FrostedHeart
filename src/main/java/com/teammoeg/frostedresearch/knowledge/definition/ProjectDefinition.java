@@ -74,6 +74,11 @@ public record ProjectDefinition(String title, String body, List<ResourceLocation
     public List<ProjectRequirement> allRequirements() { return orderedStages().stream().flatMap(s -> s.tasks().stream()).map(StageDefinition.Task::requirement).toList(); }
     public Optional<StageDefinition> stage(String id) { return orderedStages().stream().filter(s -> s.id().equals(id)).findFirst(); }
 
+    /** Whether an accepted stage can grant this finding before project finalization. */
+    public boolean hasStageFinding(ResourceLocation finding) {
+        return stages.stream().anyMatch(stage -> stage.completionFindings().contains(finding));
+    }
+
     public ProjectDefinition(String title, List<ResourceLocation> results) {
         this(title, "", results, List.of());
     }

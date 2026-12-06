@@ -11,7 +11,8 @@ import com.teammoeg.frostedresearch.knowledge.experiment.*;
 import com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import com.teammoeg.frostedresearch.knowledge.observation.ObservationSampling;
-import com.teammoeg.frostedresearch.knowledge.state.*;
+import com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource;
+import com.teammoeg.frostedresearch.knowledge.state.KnowledgeState;
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
@@ -20,6 +21,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.*;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.*;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.item.crafting.*;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -76,8 +78,12 @@ public final class TrialKilnGameTests {
         for (Item item : List.of(Items.CLAY_BALL, Items.SAND)) service.learn(ItemRetrieval.observe(player, new ItemStack(item)), source, KnowledgeService.Grant.NORMAL);
         return service.startResearch(id("trial_kiln")).orElseThrow();
     }
-    private static TrialKilnBlockEntity kiln(GameTestHelper h, BlockPos local, Block block) {
-        h.setBlock(local, block); return (TrialKilnBlockEntity) h.getBlockEntity(local);
+    private static TrialKilnBlockEntity kiln(GameTestHelper h, BlockPos local, TrialKilnVariant variant) {
+        TrialKilnBlock block = FRContents.Blocks.FIRING_PROTOTYPE.get();
+        h.setBlock(local, block);
+        TrialKilnBlockEntity kiln = (TrialKilnBlockEntity) h.getBlockEntity(local);
+        block.setPlacedBy(h.getLevel(), h.absolutePos(local), kiln.getBlockState(), null, variant.rawStack());
+        return kiln;
     }
     private static void ticks(TrialKilnBlockEntity kiln, int count) {
         for (int i = 0; i < count; i++) TrialKilnBlockEntity.serverTick(kiln.getLevel(), kiln.getBlockPos(), kiln.getBlockState(), kiln);
@@ -99,6 +105,37 @@ public final class TrialKilnGameTests {
         @Override public void close() { player.server.getPlayerList().remove(player); channel.finishAndReleaseAll(); }
     }
 
+    @GameTest(batch = "m3_trial_kiln", template = "trial_kiln_empty", timeoutTicks = 40)
+    public static void placingEachItemSetsSharedBlockAndSyncedModelData(GameTestHelper h) {
+        TrialKilnBlock shared = FRContents.Blocks.FIRING_PROTOTYPE.get();
+        try (var actor = new PlayerFixture(h)) {
+            for (TrialKilnVariant variant : TrialKilnVariant.values()) {
+                BlockPos local = new BlockPos(1 + 2 * variant.ordinal(), 1, 1);
+                ItemStack raw = variant.rawStack();
+                Item rawItem = raw.getItem();
+                BlockPos support = h.absolutePos(local.below());
+                h.setBlock(local.below(), Blocks.STONE);
+                actor.player.setItemInHand(InteractionHand.MAIN_HAND, raw);
+                UseOnContext context = new UseOnContext(actor.player, InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(support), Direction.UP, support, false));
+                h.assertTrue(raw.useOn(context).consumesAction() && h.getBlockState(local).is(shared),
+                    "the normal item use entry point places the shared block");
+                var kiln = (TrialKilnBlockEntity) h.getBlockEntity(local);
+                h.assertTrue(kiln.getBlockState().getTicker(h.getLevel(), kiln.getType()) == null,
+                    "a newly placed kiln does not register a ticker");
+                h.assertTrue(kiln.variant() == variant
+                    && shared.getCloneItemStack(h.getLevel(), kiln.getBlockPos(), kiln.getBlockState()).is(rawItem),
+                    "placement and picking preserve the recipe-specific ratio");
+                var replica = new TrialKilnBlockEntity(kiln.getBlockPos(), kiln.getBlockState());
+                replica.handleUpdateTag(kiln.getUpdateTag());
+                h.assertTrue(replica.variant() == variant,
+                    "the chunk update tag exposes the correct ratio to the renderer");
+            }
+            h.assertTrue(shared.asItem() == FRContents.Items.TRIAL_KILN_BALANCED.get(), "the default block item is balanced");
+            h.succeed();
+        }
+    }
+
     @GameTest(batch = "m3_trial_kiln", template = "trial_kiln_empty", timeoutTicks = 480)
     public static void threeMixturesUseRealTicksAndResumeSavedProgress(GameTestHelper h) {
         var previous = KnowledgeDefinitions.current(); install(); var actor = new PlayerFixture(h);
@@ -106,15 +143,40 @@ public final class TrialKilnGameTests {
             var service = KnowledgeService.forPlayer(actor.player); UUID run = begin(service, actor.player);
             List<BlockPos> positions = List.of(new BlockPos(1, 1, 1), new BlockPos(3, 1, 1), new BlockPos(5, 1, 1));
             List<TrialKilnBlockEntity> kilns = new ArrayList<>();
-            List<Block> blocks = List.of(FRContents.Blocks.TRIAL_KILN_CLAY_RICH.get(), FRContents.Blocks.TRIAL_KILN_SAND_RICH.get(), FRContents.Blocks.TRIAL_KILN_BALANCED.get());
+            List<TrialKilnVariant> variants = List.of(TrialKilnVariant.values());
+            List<List<Item>> fuels = List.of(List.of(Items.STICK, Items.STICK, Items.STICK, Items.STICK),
+                List.of(Items.OAK_PLANKS, Items.STICK), List.of(Items.CHARCOAL));
             for (int i = 0; i < 3; i++) {
-                var kiln = kiln(h, positions.get(i), blocks.get(i)); kilns.add(kiln);
-                actor.player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK, 3));
+                var kiln = kiln(h, positions.get(i), variants.get(i)); kilns.add(kiln);
+                actor.player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.COBBLESTONE, 3));
                 kiln.getBlockState().use(h.getLevel(), actor.player, InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(kiln.getBlockPos()), Direction.UP, kiln.getBlockPos(), false));
-                h.assertTrue(actor.player.getMainHandItem().getCount() == 3 && kiln.remaining() == 0, "insufficient fuel does not consume or start");
-                actor.player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK, 4));
-                kiln.getBlockState().use(h.getLevel(), actor.player, InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(kiln.getBlockPos()), Direction.UP, kiln.getBlockPos(), false));
-                h.assertTrue(actor.player.getMainHandItem().isEmpty() && kiln.remaining() == 400 && kiln.binding().orElseThrow().run().equals(run), "four-stick real interaction binds current run");
+                h.assertTrue(actor.player.getMainHandItem().getCount() == 3 && kiln.remaining() == 0, "a non-fuel item does not consume or start");
+                List<Item> batch = fuels.get(i);
+                for (int j = 0; j < batch.size(); j++) {
+                    actor.player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(batch.get(j), 2));
+                    kiln.getBlockState().use(h.getLevel(), actor.player, InteractionHand.MAIN_HAND,
+                        new BlockHitResult(Vec3.atCenterOf(kiln.getBlockPos()), Direction.UP, kiln.getBlockPos(), false));
+                    boolean reached = j == batch.size() - 1;
+                    h.assertTrue(actor.player.getMainHandItem().getCount() == 1 && kiln.remaining() == (reached ? 400 : 0),
+                        "each click takes one item and the threshold starts a 400-tick trial");
+                    h.assertTrue((kiln.getBlockState().getTicker(h.getLevel(), kiln.getType()) != null) == reached,
+                        "only ignition enables the ticker");
+                    if (!reached) {
+                        h.assertTrue(kiln.binding().isEmpty() && kiln.fuelValue() > 0, "partial fuel waits for ignition");
+                        if (i == 0 && j == 2) {
+                            BlockPos pos = kiln.getBlockPos();
+                            BlockState state = kiln.getBlockState();
+                            CompoundTag saved = kiln.saveWithFullMetadata();
+                            long partialFuel = kiln.fuelValue();
+                            h.getLevel().removeBlockEntity(pos);
+                            kiln = (TrialKilnBlockEntity) BlockEntity.loadStatic(pos, state, saved);
+                            h.getLevel().setBlockEntity(kiln);
+                            h.assertTrue(kiln.fuelValue() == partialFuel, "partial fuel survives reloading the block entity");
+                        }
+                    }
+                }
+                h.assertTrue(kiln.binding().orElseThrow().run().equals(run) && kiln.fuelValue() == 0,
+                    "ignition binds the run and spends the accumulated fuel");
             }
             h.runAfterDelay(180, () -> {
                 try {
@@ -131,6 +193,8 @@ public final class TrialKilnGameTests {
                 try {
                     for (int i = 0; i < 3; i++) h.assertTrue(h.getBlockState(positions.get(i)).getValue(TrialKilnBlock.PHASE) == (i == 2 ? 2 : 3), "two bad mixtures and one intact mixture");
                     var good = (TrialKilnBlockEntity) h.getBlockEntity(positions.get(2));
+                    h.assertTrue(good.getBlockState().getTicker(h.getLevel(), good.getType()) == null,
+                        "the finished kiln no longer registers a ticker");
                     actor.player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
                     good.getBlockState().use(h.getLevel(), actor.player, InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(good.getBlockPos()), Direction.UP, good.getBlockPos(), false));
                     h.assertTrue(h.getBlockState(positions.get(2)).isAir() && good.settle().isEmpty(), "collect removes kiln and cannot settle again");
@@ -155,23 +219,26 @@ public final class TrialKilnGameTests {
                 for (int i = 0; i < 4; i++) grid.setItem(i, new ItemStack(i < clay ? Items.CLAY_BALL : Items.SAND));
                 var recipe = h.getLevel().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, grid, h.getLevel()).orElseThrow();
                 ItemStack output = recipe.assemble(grid, h.getLevel().registryAccess());
-                Item expected = (clay == 3 ? FRContents.Blocks.TRIAL_KILN_CLAY_RICH : clay == 1 ? FRContents.Blocks.TRIAL_KILN_SAND_RICH : FRContents.Blocks.TRIAL_KILN_BALANCED).get().asItem();
+                Item expected = (clay == 3 ? TrialKilnVariant.CLAY_RICH : clay == 1 ? TrialKilnVariant.SAND_RICH : TrialKilnVariant.BALANCED).rawStack().getItem();
                 h.assertTrue(grid.getContainerSize() == 4 && output.is(expected) && output.getCount() == 1, "native shapeless ratio fits personal 2x2 crafting");
             }
-            var pos = new BlockPos(1, 1, 1); var kiln = kiln(h, pos, FRContents.Blocks.TRIAL_KILN_BALANCED.get());
-            ItemStack fuel = new ItemStack(Items.STICK, 4); kiln.start(service, fuel); ticks(kiln, 100);
+            var pos = new BlockPos(1, 1, 1); var kiln = kiln(h, pos, TrialKilnVariant.BALANCED);
+            ItemStack fuel = new ItemStack(Items.LAVA_BUCKET);
+            h.assertTrue(kiln.start(service, fuel) == TrialKilnBlockEntity.Start.STARTED
+                && fuel.isEmpty() && drops(h, pos, Items.BUCKET) == 1, "a lava bucket fuels one trial and returns its empty bucket");
+            ticks(kiln, 100);
             h.getLevel().destroyBlock(h.absolutePos(pos), true, actor.player);
-            h.assertTrue(fuel.isEmpty() && drops(h, pos, FRContents.Blocks.TRIAL_KILN_BALANCED.get().asItem()) == 1 && drops(h, pos, Items.STICK) == 0, "mid-firing destruction returns raw kiln once without fuel");
+            h.assertTrue(fuel.isEmpty() && drops(h, pos, FRContents.Items.TRIAL_KILN_BALANCED.get()) == 1 && drops(h, pos, Items.LAVA_BUCKET) == 0 && drops(h, pos, Items.BUCKET) == 1, "mid-firing destruction returns raw kiln once without fuel");
             h.assertTrue(kiln.settle().isEmpty(), "removal has settled the old device");
-            var fresh = kiln(h, new BlockPos(4, 1, 1), FRContents.Blocks.TRIAL_KILN_BALANCED.get());
+            var fresh = kiln(h, new BlockPos(4, 1, 1), TrialKilnVariant.BALANCED);
             h.assertTrue(fresh.remaining() == 0 && fresh.getBlockState().getValue(TrialKilnBlock.PHASE) == 0, "newly placed raw kiln has no retained progress");
-            fresh.start(service, new ItemStack(Items.STICK, 4)); ticks(fresh, 400);
+            fresh.start(service, new ItemStack(Items.CHARCOAL)); ticks(fresh, 400);
             for (int i = 0; i < actor.player.getInventory().getContainerSize(); i++) actor.player.getInventory().setItem(i, new ItemStack(Items.COBBLESTONE, 64));
             fresh.collect(actor.player);
             h.assertTrue(h.getLevel().getEntitiesOfClass(ItemEntity.class, actor.player.getBoundingBox().inflate(2)).stream().filter(e -> e.getItem().is(FRContents.Items.FIRED_TRIAL_KILN.get())).mapToInt(e -> e.getItem().getCount()).sum() == 1 && fresh.settle().isEmpty(), "shared collection delivery falls back to one drop when inventory is full");
-            var raw = kiln(h, new BlockPos(7, 1, 1), FRContents.Blocks.TRIAL_KILN_CLAY_RICH.get());
+            var raw = kiln(h, new BlockPos(7, 1, 1), TrialKilnVariant.CLAY_RICH);
             h.getLevel().destroyBlock(raw.getBlockPos(), true, actor.player);
-            h.assertTrue(drops(h, new BlockPos(7, 1, 1), FRContents.Blocks.TRIAL_KILN_CLAY_RICH.get().asItem()) == 1, "unfired destruction returns its raw ratio");
+            h.assertTrue(drops(h, new BlockPos(7, 1, 1), FRContents.Items.TRIAL_KILN_CLAY_RICH.get()) == 1, "unfired destruction returns its raw ratio");
             h.succeed();
         } finally { KnowledgeDefinitions.install(previous); }
     }
@@ -242,10 +309,17 @@ public final class TrialKilnGameTests {
             var definitions = KnowledgeDefinitions.current(); var projects = new HashMap<>(definitions.projects()); projects.put(id("second_trial"), projects.get(id("trial_kiln")));
             KnowledgeDefinitions.install(new KnowledgeDefinitions.Snapshot(0, definitions.ideas(), definitions.results(), definitions.links(), definitions.itemRetrievalRules(), projects, List.of()));
             service.startResearch(id("second_trial")).orElseThrow();
-            var device = kiln(h, new BlockPos(4, 1, 1), FRContents.Blocks.TRIAL_KILN_BALANCED.get()); ItemStack fuel = new ItemStack(Items.STICK, 4);
-            h.assertTrue(device.start(service, fuel) == TrialKilnBlockEntity.Start.CHOOSE_TARGET && fuel.getCount() == 4, "ambiguous active targets do not consume fuel or choose silently");
+            var device = kiln(h, new BlockPos(4, 1, 1), TrialKilnVariant.BALANCED);
+            ItemStack partial = new ItemStack(Items.STICK);
+            h.assertTrue(device.start(service, partial) == TrialKilnBlockEntity.Start.FUEL_ADDED && partial.isEmpty(),
+                "a partial charge can be added before choosing a target");
+            long savedFuel = device.fuelValue();
+            ItemStack fuel = new ItemStack(Items.CHARCOAL);
+            h.assertTrue(device.start(service, fuel) == TrialKilnBlockEntity.Start.CHOOSE_TARGET
+                && fuel.getCount() == 1 && device.fuelValue() == savedFuel,
+                "an ambiguous ignition leaves the last fuel item and the partial charge in place");
             var chosen = device.cycleTarget(service).orElseThrow();
-            h.assertTrue(device.start(service, fuel) == TrialKilnBlockEntity.Start.STARTED && device.binding().orElseThrow().equals(chosen), "empty-hand target choice binds the selected run");
+            h.assertTrue(device.start(service, fuel) == TrialKilnBlockEntity.Start.STARTED && fuel.isEmpty() && device.binding().orElseThrow().equals(chosen), "empty-hand target choice binds the selected run");
             h.succeed();
         } finally { KnowledgeDefinitions.install(previous); }
     }
@@ -277,11 +351,11 @@ public final class TrialKilnGameTests {
             h.assertTrue(service.observationTargets(TrialKilnSamples.experiment("balanced")).isEmpty()
                 && service.advanceStage(run, "drawing").succeeded(), "firing tasks open on entering the next stage");
             int archive = service.state().archive().entries().size();
-            var blocks = List.of(FRContents.Blocks.TRIAL_KILN_CLAY_RICH.get(), FRContents.Blocks.TRIAL_KILN_SAND_RICH.get(), FRContents.Blocks.TRIAL_KILN_BALANCED.get());
+            var variants = TrialKilnVariant.values();
             var samples = new ArrayList<ItemStack>();
             for (int i = 0; i < 3; i++) {
-                var device = kiln(h, new BlockPos(1 + i * 2, 1, 1), blocks.get(i));
-                h.assertTrue(device.start(service, new ItemStack(Items.STICK, 4)) == TrialKilnBlockEntity.Start.STARTED,
+                var device = kiln(h, new BlockPos(1 + i * 2, 1, 1), variants[i]);
+                h.assertTrue(device.start(service, new ItemStack(Items.CHARCOAL)) == TrialKilnBlockEntity.Start.STARTED,
                     "each mixture automatically selects only its observation task");
                 ticks(device, 400);
                 // Reconstruct the actual BE before collection, including the selected task and fired state.
@@ -309,38 +383,6 @@ public final class TrialKilnGameTests {
                 && service.state().research().get(run).completed() && samples.stream().allMatch(s -> s.getCount() == 1), "normal finish grants the result without consuming samples");
             service.initialize();
             h.assertTrue(service.state().research().get(run).completed(), "completed project stays completed after initialization");
-            h.succeed();
-        } finally { KnowledgeDefinitions.install(previous); }
-    }
-
-    @GameTest(batch = "m3_trial_kiln", template = "trial_kiln_empty", timeoutTicks = 80)
-    public static void previousSingleSampleRunsUpgradeWithoutLosingSubmittedCredit(GameTestHelper h) {
-        var previous = KnowledgeDefinitions.current(); install();
-        try (var actor = new PlayerFixture(h)) {
-            var service = service(); var oldRun = begin(service, actor.player);
-            var sample = FRContents.Items.FIRED_TRIAL_KILN.get().getDefaultInstance(); service.sampleTargets(TrialKilnBlockEntity.EXPERIMENT).get(0).write(sample);
-            h.assertTrue(service.submitSample(oldRun, "submit_intact", sample).succeeded(), "old run has real successful submission credit");
-            var old = service.state().research().get(oldRun);
-            installFormal();
-            // The same saved route ID now resolves to the new three-observation project.
-            var adopted = new ResearchHistory(old.id(), FORMAL, old.origins(), old.time(), false, old.results(), false,
-                old.calculations(), old.evidence(), old.experiments(), old.samples(), old.stageState());
-            service.state().recordResearch(adopted); service.initialize();
-            var upgraded = service.state().research().get(oldRun);
-            h.assertTrue(upgraded.stageState().visits().get("main").tasks().size() == 3
-                && upgraded.stageState().completedTasks().contains("submit_intact") && !upgraded.stageState().visits().get("main").ready(),
-                "old successful sample remains credited; both comparison tasks are added and readiness is recomputed");
-            h.assertTrue(service.observationTargets(TrialKilnSamples.experiment("clay_rich")).size() == 1
-                && service.observationTargets(TrialKilnSamples.experiment("sand_rich")).size() == 1, "upgraded run accepts both missing mixtures without restarting");
-            service.initialize();
-            h.assertTrue(service.state().research().get(oldRun).equals(upgraded), "upgrade is idempotent");
-            service.state().recordResearch(adopted.withStages(StageRunState.legacy())); service.initialize();
-            h.assertTrue(service.state().research().get(oldRun).stageState().completedTasks().contains("submit_intact")
-                && service.state().research().get(oldRun).stageState().visits().get("main").tasks().size() == 3,
-                "schema4 sample receipt without stage_state also retains its intact credit");
-            var completed = adopted.completedWith(List.of(KnowledgeKey.result(id("trial_kiln_finding"))));
-            service.state().recordResearch(completed); service.initialize();
-            h.assertTrue(service.state().research().get(oldRun).equals(completed), "already completed historical runs are untouched");
             h.succeed();
         } finally { KnowledgeDefinitions.install(previous); }
     }

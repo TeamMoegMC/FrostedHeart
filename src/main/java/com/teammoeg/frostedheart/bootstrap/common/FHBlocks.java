@@ -2434,7 +2434,7 @@ public class FHBlocks {
             .build()
             .register();
     public static final BlockEntry<VAWTBlock> FABRIC_VAWT = REGISTRATE.block("fabric_vawt",
-                    p -> VAWTBlock.create(FHProps.woodenProps, "fabric", 120, 1.25F, Shapes.or(Block.box(0, 9, 0, 16, 32, 16), Block.box(6, 0, 6, 10, 9, 10))))
+                    p -> VAWTBlock.create(FHProps.woodenProps, 120, 1.25F, Shapes.or(Block.box(0, 9, 0, 16, 32, 16), Block.box(6, 0, 6, 10, 9, 10))))
             .blockstate(FHBlockStateGen.existed())
             .tag(FHTags.Blocks.WOODEN_MACHINES.tag)
             .tag(BlockTags.SNOW_LAYER_CANNOT_SURVIVE_ON)
@@ -2442,24 +2442,17 @@ public class FHBlocks {
             .item((b,p)->new VAWTItem(b,p,b.type))
             .model(FHBlockStateGen.existingItemModel()).build()
             .register();
-    public static final BlockEntry<VAWTBlock> VAWT_PROTOTYPE_ONE = vawtPrototype("vawt_prototype_one", "Wind Turbine Prototype I");
-    public static final BlockEntry<VAWTBlock> VAWT_PROTOTYPE_TWO = vawtPrototype("vawt_prototype_two", "Wind Turbine Prototype II");
-
-    private static BlockEntry<VAWTBlock> vawtPrototype(String id, String name) {
-        return REGISTRATE.block(id,
-                        p -> VAWTBlock.create(FHProps.woodenProps, "fabric", 120, 1.25F,
-                                Shapes.or(Block.box(0, 9, 0, 16, 32, 16), Block.box(6, 0, 6, 10, 9, 10))))
-                .blockstate(FHBlockStateGen.existed())
-                .tag(FHTags.Blocks.WOODEN_MACHINES.tag)
-                .tag(BlockTags.SNOW_LAYER_CANNOT_SURVIVE_ON)
-                .lang(name)
-                .item((b, p) -> new VAWTItem(b, p, b.type))
-                .model(FHBlockStateGen.existingItemModel()).build()
-                .register();
-    }
+    public static final BlockEntry<VAWTBlock> MECHANICAL_PROTOTYPE = REGISTRATE.block("mechanical_prototype",
+                    p -> VAWTBlock.create(FHProps.woodenProps, 120, 1.25F,
+                            Shapes.or(Block.box(0, 9, 0, 16, 32, 16), Block.box(6, 0, 6, 10, 9, 10))))
+            .blockstate(FHBlockStateGen.existed())
+            .tag(FHTags.Blocks.WOODEN_MACHINES.tag)
+            .tag(BlockTags.SNOW_LAYER_CANNOT_SURVIVE_ON)
+            .lang("Mechanical Prototype")
+            .register();
 
     public static final BlockEntry<VAWTBlock> METAL_VAWT = REGISTRATE.block("metal_vawt",
-                    p -> VAWTBlock.create(FHProps.metalDecoProps, "metal", 240, 1F,Shapes.or(Block.box(0, 9, 0, 16, 32, 16), Block.box(6, 0, 6, 10, 9, 10))))
+                    p -> VAWTBlock.create(FHProps.metalDecoProps, 240, 1F,Shapes.or(Block.box(0, 9, 0, 16, 32, 16), Block.box(6, 0, 6, 10, 9, 10))))
             .blockstate(FHBlockStateGen.existed())
             .tag(FHTags.Blocks.METAL_MACHINES.tag)
             .tag(BlockTags.SNOW_LAYER_CANNOT_SURVIVE_ON)
@@ -2468,7 +2461,7 @@ public class FHBlocks {
             .model(FHBlockStateGen.existingItemModel()).build()
             .register();
     public static final BlockEntry<VAWTBlock> ALLOY_VAWT = REGISTRATE.block("alloy_vawt",
-                    p -> VAWTBlock.create(FHProps.metalDecoProps, "alloy", 480, 1.125F, Shapes.or(Block.box(0, 9, 0, 16, 32, 16), Block.box(6, 0, 6, 10, 9, 10))))
+                    p -> VAWTBlock.create(FHProps.metalDecoProps, 480, 1.125F, Shapes.or(Block.box(0, 9, 0, 16, 32, 16), Block.box(6, 0, 6, 10, 9, 10))))
             .blockstate(FHBlockStateGen.existed())
             .tag(FHTags.Blocks.METAL_MACHINES.tag)
             .tag(BlockTags.SNOW_LAYER_CANNOT_SURVIVE_ON)
@@ -2477,7 +2470,7 @@ public class FHBlocks {
             .model(FHBlockStateGen.existingItemModel()).build()
             .register();
     public static final BlockEntry<VAWTBlock> DSP_VAWT = REGISTRATE.block("dsp_vawt",
-                    p -> VAWTBlock.create(FHProps.metalDecoProps, "dsp", Integer.MAX_VALUE, 1.0F, Shapes.or(Block.box(0, 9, 0, 16, 32, 16), Block.box(6, 0, 6, 10, 9, 10))))
+                    p -> VAWTBlock.create(FHProps.metalDecoProps, Integer.MAX_VALUE, 1.0F, Shapes.or(Block.box(0, 9, 0, 16, 32, 16), Block.box(6, 0, 6, 10, 9, 10))))
             .blockstate(FHBlockStateGen.existed())
             .tag(FHTags.Blocks.METAL_MACHINES.tag)
             .tag(BlockTags.SNOW_LAYER_CANNOT_SURVIVE_ON)

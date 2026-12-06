@@ -1,6 +1,6 @@
 {
-  "block.frostedheart.vawt_prototype_one": "Wind Turbine Prototype I",
-  "block.frostedheart.vawt_prototype_two": "Wind Turbine Prototype II",
+  "item.frostedheart.vawt_prototype_one": "Wind Turbine Prototype I",
+  "item.frostedheart.vawt_prototype_two": "Wind Turbine Prototype II",
   "item.frostedheart.damaged_vawt_prototype": "Damaged Wind Turbine Prototype",
   "message.frostedheart.vawt_trial.no_task": "There is no active field test at the drafting desk.",
   "message.frostedheart.vawt_trial.select": "More than one field test is available. Use the prototype with an empty hand to select one.",
