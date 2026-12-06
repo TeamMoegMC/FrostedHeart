@@ -375,6 +375,13 @@ public final class SnowfallRenderer {
     private static int lastBlowingInstances;
     private static double lastBlowingAskedCount;
     private static long updatedFrameNumber = -1L;
+    private static double lastDebugWindDirection;
+    private static double lastDebugFlakeWindSpeed;
+    private static double lastDebugBaseFallSpeed;
+    private static int lastDebugNoLeavesTexture;
+    private static boolean lastDebugHasHeights;
+    private static boolean lastDebugLeeActive;
+    private static boolean lastDebugCavityActive;
     private static long frameAllocatedBytes;
     private static long lastFrameAllocatedBytes;
 
@@ -678,6 +685,7 @@ public final class SnowfallRenderer {
             lastFarActiveShells = 0;
             lastFarMaxRange = 0.0;
             SnowLeeMap.onLevelChanged(level);
+            SnowDebugView.reset();
         }
         if (!canDrawThisFrame()) {
             return;
@@ -720,6 +728,7 @@ public final class SnowfallRenderer {
             lastFarActiveShells = 0;
             lastFarMaxRange = 0.0;
             SnowLeeMap.onLevelChanged(level);
+            SnowDebugView.reset();
         }
         if (level != null && ownsPrecipitation(level)) {
             FlakeShapeTexture.prepare();
@@ -892,6 +901,13 @@ public final class SnowfallRenderer {
                 }
                 boolean leeActive = SnowLeeMap.isActive() && hasHeights;
                 boolean cavityActive = FogCavityMap.isActive() && hasHeights;
+                lastDebugWindDirection = windDirection;
+                lastDebugFlakeWindSpeed = flakeWindSpeed;
+                lastDebugBaseFallSpeed = baseFallSpeed;
+                lastDebugNoLeavesTexture = noLeavesTexture;
+                lastDebugHasHeights = hasHeights;
+                lastDebugLeeActive = leeActive;
+                lastDebugCavityActive = cavityActive;
                 LampLightField lampField = WeatherFogRenderer.isSnowColorFromLightmap() ? ClientLampLight.field(level)
                         : null;
                 double splatSeconds = SkySetting.SNOW_SPLAT_SECONDS.get();
@@ -916,18 +932,32 @@ public final class SnowfallRenderer {
                     updateTimer.end();
                 }
             }
-            activeDrawTimer.begin();
-            try {
-                draw(mainTarget, cameraPosition, flakeSize, blowingGrainStart, blowingGrainSize, pixelsPerBlock,
-                        translucentDepthTexture, activeFarDrawTimer);
-                long currentFrame = SkyFrame.frameNumber();
-                if (translucentDepthTexture != 0) {
-                    lastBehindFrame = currentFrame;
-                } else {
-                    lastDrawFrame = currentFrame;
+            if (translucentDepthTexture == 0 && SnowDebugView.isSurfaceMode()) {
+                SnowDebugView.renderSurface(level, mainTarget, viewProjection, cameraPosition,
+                        lastDebugWindDirection, lastDebugFlakeWindSpeed, lastDebugBaseFallSpeed, farHeights,
+                        lastDebugNoLeavesTexture, lastDebugHasHeights, lastDebugLeeActive, lastDebugCavityActive);
+            }
+            if (SnowDebugView.isFlakesMode()) {
+                if (translucentDepthTexture == 0 && stateFilled) {
+                    SnowDebugView.renderFlakes(mainTarget, viewProjection, cameraPosition, pixelsPerBlock, boxSide,
+                            effectiveCapacity, blowingGrainStart, drawnCount, blowingDrawnCount, nearLastUsedCompute,
+                            nearStateSoaBuffer, stateTextures[currentState], farHeights, lastDebugNoLeavesTexture,
+                            lastDebugHasHeights, lastDebugLeeActive, lastDebugCavityActive);
                 }
-            } finally {
-                activeDrawTimer.end();
+            } else {
+                activeDrawTimer.begin();
+                try {
+                    draw(mainTarget, cameraPosition, flakeSize, blowingGrainStart, blowingGrainSize, pixelsPerBlock,
+                            translucentDepthTexture, activeFarDrawTimer);
+                    long currentFrame = SkyFrame.frameNumber();
+                    if (translucentDepthTexture != 0) {
+                        lastBehindFrame = currentFrame;
+                    } else {
+                        lastDrawFrame = currentFrame;
+                    }
+                } finally {
+                    activeDrawTimer.end();
+                }
             }
         } finally {
             GL30.glBindVertexArray(previousVertexArray);

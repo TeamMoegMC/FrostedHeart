@@ -1449,6 +1449,51 @@ public final class SnowFlakesGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "phase0a_empty", timeoutTicks = 20)
+    public static void snowDebugShadersMatchConstantsAndContracts(GameTestHelper helper) {
+        Map<String, Double> surfaceConstants = parseShaderConstants(helper, "snow_debug_surface.fsh");
+        String flakesSource = readShaderSource(helper, "snow_debug_flakes.glsl");
+        String surfaceSource = readShaderSource(helper, "snow_debug_surface.fsh");
+        if (surfaceConstants == null || flakesSource == null || surfaceSource == null) {
+            return;
+        }
+
+        checkShaderConstant(helper, "snow_debug_surface.fsh", surfaceConstants, "SNOW_DEBUG_MODE_LEE", 1.0, 0.0);
+        checkShaderConstant(helper, "snow_debug_surface.fsh", surfaceConstants, "SNOW_DEBUG_MODE_CAVITY", 2.0, 0.0);
+        checkShaderConstant(helper, "snow_debug_surface.fsh", surfaceConstants, "SNOW_DEBUG_MODE_ENTRY", 3.0, 0.0);
+        checkShaderConstant(helper, "snow_debug_surface.fsh", surfaceConstants, "SNOW_DEBUG_MODE_SLOPE", 4.0, 0.0);
+        checkShaderConstant(helper, "snow_debug_surface.fsh", surfaceConstants, "SNOW_VOLUME_SIZE",
+                SnowShapeVolume.SIZE, 0.0);
+        checkShaderConstant(helper, "snow_debug_surface.fsh", surfaceConstants, "SNOW_ENTRY_OCCLUSION_ZONE1_MAX_STEPS",
+                SnowFlakes.ENTRY_OCCLUSION_ZONE1_MAX_STEPS, 0.0);
+        checkShaderConstant(helper, "snow_debug_surface.fsh", surfaceConstants, "SNOW_ENTRY_OCCLUSION_ZONE2_MAX_STEPS",
+                SnowFlakes.ENTRY_OCCLUSION_ZONE2_MAX_STEPS, 0.0);
+        checkShaderConstant(helper, "snow_debug_surface.fsh", surfaceConstants, "SNOW_ENTRY_OCCLUSION_ZONE2_STEP",
+                SnowFlakes.ENTRY_OCCLUSION_ZONE2_STEP, 1.0e-6);
+        checkShaderConstant(helper, "snow_debug_surface.fsh", surfaceConstants,
+                "SNOW_ENTRY_OCCLUSION_VERTICAL_RATIO", SnowFlakes.ENTRY_OCCLUSION_VERTICAL_RATIO, 1.0e-6);
+        checkShaderConstant(helper, "snow_debug_surface.fsh", surfaceConstants, "SNOW_FIELD_SHELTERED",
+                SnowField.SHELTERED, 0.0);
+        checkShaderConstant(helper, "snow_debug_surface.fsh", surfaceConstants, "SNOW_FIELD_UNREAD",
+                SnowField.UNREAD, 0.0);
+
+        helper.assertTrue(flakesSource.contains("SNOW_DEBUG_COMPUTE_STATE")
+                        && flakesSource.contains("NearStateSoaBuffer")
+                        && flakesSource.contains("uniform sampler2D flakeState;"),
+                "snow_debug_flakes.glsl must support both compute SSBO and GL 4.1 texture state");
+        helper.assertTrue(flakesSource.contains("SNOW_STOPPED_PHASE")
+                        && flakesSource.contains("snowLeeWeightAt")
+                        && flakesSource.contains("snowCavityWindScale"),
+                "snow_debug_flakes.glsl must classify stopped, lee-hidden, and cavity-braked flakes");
+        helper.assertTrue(surfaceSource.contains("snowDebugEntryCode")
+                        && surfaceSource.contains("debugLeeColor")
+                        && surfaceSource.contains("debugCavityColor")
+                        && surfaceSource.contains("debugSlopeColor"),
+                "snow_debug_surface.fsh must implement lee, cavity, entry, and slope overlays");
+
+        helper.succeed();
+    }
+
     private static String readShaderSource(GameTestHelper helper, String shaderFile) {
         String resourcePath = "/assets/frostedheart/shaders/" + shaderFile;
         try (InputStream stream = SnowFlakes.class.getResourceAsStream(resourcePath)) {

@@ -37,6 +37,7 @@ import com.teammoeg.frostedheart.content.climate.render.fog.LampFogPass;
 import com.teammoeg.frostedheart.content.climate.render.fog.LampLightDebugView;
 import com.teammoeg.frostedheart.content.climate.render.fog.LampLightField;
 import com.teammoeg.frostedheart.content.climate.render.fog.LampLightTextures;
+import com.teammoeg.frostedheart.content.climate.render.fog.SnowDebugView;
 import com.teammoeg.frostedheart.content.climate.render.fog.SnowFieldTextures;
 import com.teammoeg.frostedheart.content.climate.render.fog.SnowQuality;
 import com.teammoeg.frostedheart.content.climate.render.fog.SnowfallRenderer;
@@ -155,7 +156,14 @@ public final class CalculatedSkyClientCommand {
                                 .then(literal("on").executes(
                                         context -> setSnowCompute(context, SnowfallRenderer.FarComputeMode.ON)))
                                 .then(literal("off").executes(
-                                        context -> setSnowCompute(context, SnowfallRenderer.FarComputeMode.OFF)))))
+                                        context -> setSnowCompute(context, SnowfallRenderer.FarComputeMode.OFF))))
+                        .then(literal("debug")
+                                .then(snowDebugMode(SnowDebugView.Mode.OFF))
+                                .then(snowDebugMode(SnowDebugView.Mode.FLAKES))
+                                .then(snowDebugMode(SnowDebugView.Mode.LEE))
+                                .then(snowDebugMode(SnowDebugView.Mode.CAVITY))
+                                .then(snowDebugMode(SnowDebugView.Mode.ENTRY))
+                                .then(snowDebugMode(SnowDebugView.Mode.SLOPE))))
                 .then(literal("lamps").executes(CalculatedSkyClientCommand::lamps)
                         .then(literal("verify").executes(CalculatedSkyClientCommand::verifyLampTextures))
                         .then(literal("selftest").executes(CalculatedSkyClientCommand::selfTestLampMarch))
@@ -501,6 +509,15 @@ public final class CalculatedSkyClientCommand {
         for (String line : ClientSnowField.verifyTextures()) {
             send(context, line);
         }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> snowDebugMode(SnowDebugView.Mode mode) {
+        return literal(mode.key()).executes(context -> setSnowDebugMode(context, mode));
+    }
+
+    private static int setSnowDebugMode(CommandContext<CommandSourceStack> context, SnowDebugView.Mode mode) {
+        send(context, SnowDebugView.setMode(mode));
         return Command.SINGLE_SUCCESS;
     }
 

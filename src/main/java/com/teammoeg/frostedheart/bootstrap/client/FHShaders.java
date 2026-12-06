@@ -206,6 +206,14 @@ public class FHShaders extends Shaders {
     private static Shader LAMP_LIGHT_DEBUG_VERTEX;
     private static Shader LAMP_LIGHT_DEBUG_FRAGMENT;
     private static boolean lampLightDebugUnloadOnReload;
+    private static Shader SNOW_DEBUG_FLAKES_VERTEX;
+    private static Shader SNOW_DEBUG_FLAKES_FRAGMENT;
+    private static boolean snowDebugFlakesUnloadOnReload;
+    private static Shader SNOW_DEBUG_FLAKES_COMPUTE_VERTEX;
+    private static Shader SNOW_DEBUG_FLAKES_COMPUTE_FRAGMENT;
+    private static boolean snowDebugFlakesComputeUnloadOnReload;
+    private static Shader SNOW_DEBUG_SURFACE;
+    private static boolean snowDebugSurfaceUnloadOnReload;
     public static Shader getCalculatedSky() {
         if (CALCULATED_SKY == null) {
             runAndAddReloadListener(() -> CALCULATED_SKY = load(Shader.ShaderType.FRAGMENT, FHMain.rl("calculated_sky")));
@@ -1793,6 +1801,122 @@ public class FHShaders extends Shaders {
             LAMP_LIGHT_DEBUG_FRAGMENT.deleteShader();
             LAMP_LIGHT_DEBUG_VERTEX = null;
             LAMP_LIGHT_DEBUG_FRAGMENT = null;
+        }
+    }
+
+    /**
+     * The vertex stage of the snowfall flake debug view, reading nearStateSoaBuffer when computeState is true or the
+     * ping-pong state texture otherwise, compiled on first use.
+     */
+    public static Shader getSnowDebugFlakesVertex(boolean computeState) {
+        if (computeState) {
+            loadSnowDebugFlakesCompute();
+            return SNOW_DEBUG_FLAKES_COMPUTE_VERTEX;
+        }
+        loadSnowDebugFlakes();
+        return SNOW_DEBUG_FLAKES_VERTEX;
+    }
+
+    /**
+     * The fragment stage of the snowfall flake debug view, compiled on first use.
+     */
+    public static Shader getSnowDebugFlakesFragment(boolean computeState) {
+        if (computeState) {
+            loadSnowDebugFlakesCompute();
+            return SNOW_DEBUG_FLAKES_COMPUTE_FRAGMENT;
+        }
+        loadSnowDebugFlakes();
+        return SNOW_DEBUG_FLAKES_FRAGMENT;
+    }
+
+    private static void loadSnowDebugFlakes() {
+        if (!snowDebugFlakesUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowDebugFlakes);
+            snowDebugFlakesUnloadOnReload = true;
+        }
+        if (SNOW_DEBUG_FLAKES_VERTEX == null) {
+            String source = readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_lee.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_debug_flakes.glsl"));
+            Shader vertex = Shader.loadShader(Shader.ShaderType.VERTEX, "#version 150\n#define VERTEX_SHADER\n" + source);
+            Shader fragment;
+            try {
+                fragment = Shader.loadShader(Shader.ShaderType.FRAGMENT,
+                        "#version 150\n#define FRAGMENT_SHADER\n" + source);
+            } catch (RuntimeException exception) {
+                vertex.deleteShader();
+                throw exception;
+            }
+            SNOW_DEBUG_FLAKES_VERTEX = vertex;
+            SNOW_DEBUG_FLAKES_FRAGMENT = fragment;
+        }
+    }
+
+    private static void unloadSnowDebugFlakes() {
+        if (SNOW_DEBUG_FLAKES_VERTEX != null) {
+            SNOW_DEBUG_FLAKES_VERTEX.deleteShader();
+            SNOW_DEBUG_FLAKES_FRAGMENT.deleteShader();
+            SNOW_DEBUG_FLAKES_VERTEX = null;
+            SNOW_DEBUG_FLAKES_FRAGMENT = null;
+        }
+    }
+
+    private static void loadSnowDebugFlakesCompute() {
+        if (!snowDebugFlakesComputeUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowDebugFlakesCompute);
+            snowDebugFlakesComputeUnloadOnReload = true;
+        }
+        if (SNOW_DEBUG_FLAKES_COMPUTE_VERTEX == null) {
+            String source = readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_lee.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_debug_flakes.glsl"));
+            Shader vertex = Shader.loadShader(Shader.ShaderType.VERTEX,
+                    "#version 430 core\n#define SNOW_DEBUG_COMPUTE_STATE\n#define VERTEX_SHADER\n" + source);
+            Shader fragment;
+            try {
+                fragment = Shader.loadShader(Shader.ShaderType.FRAGMENT,
+                        "#version 430 core\n#define SNOW_DEBUG_COMPUTE_STATE\n#define FRAGMENT_SHADER\n" + source);
+            } catch (RuntimeException exception) {
+                vertex.deleteShader();
+                throw exception;
+            }
+            SNOW_DEBUG_FLAKES_COMPUTE_VERTEX = vertex;
+            SNOW_DEBUG_FLAKES_COMPUTE_FRAGMENT = fragment;
+        }
+    }
+
+    private static void unloadSnowDebugFlakesCompute() {
+        if (SNOW_DEBUG_FLAKES_COMPUTE_VERTEX != null) {
+            SNOW_DEBUG_FLAKES_COMPUTE_VERTEX.deleteShader();
+            SNOW_DEBUG_FLAKES_COMPUTE_FRAGMENT.deleteShader();
+            SNOW_DEBUG_FLAKES_COMPUTE_VERTEX = null;
+            SNOW_DEBUG_FLAKES_COMPUTE_FRAGMENT = null;
+        }
+    }
+
+    /**
+     * The fragment stage of the surface-projected snowfall debug overlays (lee, cavity, entry, slope), compiled on
+     * first use.
+     */
+    public static Shader getSnowDebugSurface() {
+        if (!snowDebugSurfaceUnloadOnReload) {
+            addReloadListener(FHShaders::unloadSnowDebugSurface);
+            snowDebugSurfaceUnloadOnReload = true;
+        }
+        if (SNOW_DEBUG_SURFACE == null) {
+            String source = "#version 150\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_flakes.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_lee.glsl")) + "\n"
+                    + readShaderSource(FHMain.rl("shaders/snow_debug_surface.fsh"));
+            SNOW_DEBUG_SURFACE = Shader.loadShader(Shader.ShaderType.FRAGMENT, source);
+        }
+        return SNOW_DEBUG_SURFACE;
+    }
+
+    private static void unloadSnowDebugSurface() {
+        if (SNOW_DEBUG_SURFACE != null) {
+            SNOW_DEBUG_SURFACE.deleteShader();
+            SNOW_DEBUG_SURFACE = null;
         }
     }
 
