@@ -1,0 +1,68 @@
+{
+  "title": "staffed_firing",
+  "results": [
+    "frostedresearch_offline:restart_result"
+  ],
+  "stages": [
+    {
+      "id": "trial",
+      "tasks": [
+        {
+          "requirement": {
+            "id": "trial",
+            "type": "observation",
+            "title": "Trial",
+            "observation": {
+              "condition": {
+                "kind": "observation",
+                "observation_type": "item",
+                "title": "Brick",
+                "conditions": [
+                  {
+                    "field": "object",
+                    "operator": "eq",
+                    "value": {
+                      "state": "known",
+                      "type": "string",
+                      "text": "minecraft:brick"
+                    }
+                  }
+                ]
+              }
+            },
+            "apparatus": {
+              "placements": [
+                {
+                  "role": "furnace",
+                  "offset": [
+                    1,
+                    0,
+                    1
+                  ],
+                  "item": "frostedresearch:controlled_furnace",
+                  "state": {
+                    "Name": "frostedresearch:controlled_furnace"
+                  }
+                }
+              ],
+              "firing": {
+                "recipe": "frostedresearch_offline:test_firing",
+                "temperature": 800,
+                "ticks": 41
+              }
+            },
+            "space": {
+              "site": {
+                "size": 5,
+                "height": 5
+              },
+              "researchers": {
+                "count": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

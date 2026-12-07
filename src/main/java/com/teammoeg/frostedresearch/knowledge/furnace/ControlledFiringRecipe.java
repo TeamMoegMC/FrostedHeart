@@ -29,6 +29,11 @@ public record ControlledFiringRecipe(ResourceLocation id, Ingredient input, int 
     }
 
     @Override public ItemStack result() { return result.copy(); }
+    /** A firing qualifies after its lower time bound and through its upper bound. */
+    public static boolean matchesDuration(long ticks, int minimum, int maximum) {
+        return ticks > minimum && (maximum == 0 || ticks <= maximum);
+    }
+
     public boolean matches(ItemStack stack) { return !stack.isEmpty() && input.test(stack); }
     public boolean matches(ItemStack stack, int temperature) {
         return matches(stack) && temperature >= temperatureMin && temperature <= temperatureMax;

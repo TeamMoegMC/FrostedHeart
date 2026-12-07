@@ -397,8 +397,9 @@ public final class KnowledgeView {
         tag.putInt("level", requirement.level());
         requirement.game().ifPresent(id -> tag.putString("game", id.toString()));
         tag.putInt("count", requirement.count());
-        if (requirement.type() == ProjectRequirement.Type.EXPERIMENT) {
-            tag.putInt("duration", requirement.duration());
+        if (requirement.type() == ProjectRequirement.Type.EXPERIMENT || requirement.apparatus().isPresent()) {
+            tag.putInt("duration", requirement.apparatus().map(rig -> rig.firing().map(ProjectRequirement.Firing::ticks)
+                    .orElseGet(() -> requirement.measurement().map(ProjectRequirement.Measurement::researcherTicksPerBucket).orElse(0))).orElse(requirement.duration()));
             // What a table and the journal show before any table has looked at it: materials, outputs and the site's needs.
             ListTag materials = new ListTag();
             for (ProjectRequirement.Material material : requirement.materials()) {

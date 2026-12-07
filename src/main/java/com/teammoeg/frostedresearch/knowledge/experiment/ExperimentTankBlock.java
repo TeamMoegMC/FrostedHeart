@@ -17,6 +17,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.common.util.LazyOptional;
+import java.util.UUID;
+import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidType;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fluids.capability.templates.FluidTank;
@@ -37,7 +39,53 @@ public final class ExperimentTankBlock extends BaseEntityBlock {
     }
 
     public static final class Entity extends BlockEntity {
+        private UUID session, team;
+        private BlockPos table;
+        private boolean applied;
+
+        /** Old capability references use the same check as a newly opened container. No tank tick is needed. */
+        boolean reserved() {
+            if (applied && level instanceof net.minecraft.server.level.ServerLevel && team != null) {
+                var manager = com.teammoeg.chorda.dataholders.team.CTeamDataManager.INSTANCE;
+                var holder = manager == null ? null : manager.get(team);
+                if (holder != null && ExperimentRunClock.find(holder, new ExperimentTableIndex.Key(level.dimension(), table))
+                        .filter(r -> owned(r.session) && r.rig.isPresent() && !r.rig.get().deliveredAll()).isEmpty()) release(session);
+            }
+            return session != null;
+        }
+        boolean owned(UUID batch) { return batch.equals(session); }
+        int amount() { return tank.getFluidAmount(); }
+        /** Moves exactly the water accepted by the other reserved one-bucket tank. */
+        int pumpInto(Entity other, UUID batch, int limit) {
+            if (!owned(batch) || !other.owned(batch) || limit <= 0) return 0;
+            int sent = Math.min(limit, Math.min(amount(), other.tank.getCapacity() - other.amount()));
+            if (sent > 0) {
+                other.apply(batch, other.amount() + sent);
+                apply(batch, amount() - sent);
+            }
+            return sent;
+        }
+        void reserve(UUID owner, BlockPos origin, UUID batch) {
+            team = owner;
+            table = origin;
+            session = batch;
+            applied = false;
+            setChanged();
+        }
+        void land(UUID batch, int amount) {
+            if (!owned(batch) || applied) return;
+            apply(batch, amount);
+            applied = true;
+            setChanged();
+        }
+        void apply(UUID batch, int amount) {
+            if (owned(batch)) tank.setFluid(amount == 0 ? FluidStack.EMPTY : new FluidStack(Fluids.WATER, amount));
+        }
+        void release(UUID batch) { if (owned(batch)) { session = null; team = null; table = null; applied = false; setChanged(); } }
         private final FluidTank tank = new FluidTank(FluidType.BUCKET_VOLUME, water -> water.getFluid() == Fluids.WATER) {
+            @Override public int fill(FluidStack stack, FluidAction action) { return reserved() ? 0 : super.fill(stack, action); }
+            @Override public FluidStack drain(FluidStack stack, FluidAction action) { return reserved() ? FluidStack.EMPTY : super.drain(stack, action); }
+            @Override public FluidStack drain(int amount, FluidAction action) { return reserved() ? FluidStack.EMPTY : super.drain(amount, action); }
             @Override protected void onContentsChanged() { setChanged(); }
         };
         private LazyOptional<FluidTank> fluid = LazyOptional.of(() -> tank);
@@ -61,10 +109,20 @@ public final class ExperimentTankBlock extends BaseEntityBlock {
         @Override protected void saveAdditional(CompoundTag tag) {
             super.saveAdditional(tag);
             tag.put("tank", tank.writeToNBT(new CompoundTag()));
+            if (session != null) {
+                tag.putUUID("research_session", session);
+                tag.putUUID("research_team", team);
+                tag.putLong("research_table", table.asLong());
+                tag.putBoolean("applied", applied);
+            }
         }
 
         @Override public void load(CompoundTag tag) {
             super.load(tag);
+            session = tag.hasUUID("research_session") && tag.hasUUID("research_team") ? tag.getUUID("research_session") : null;
+            team = session == null ? null : tag.getUUID("research_team");
+            table = session == null ? null : BlockPos.of(tag.getLong("research_table"));
+            applied = session != null && tag.getBoolean("applied");
             tank.readFromNBT(tag.getCompound("tank"));
         }
     }

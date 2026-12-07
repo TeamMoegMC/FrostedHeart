@@ -76,6 +76,11 @@ public final class ItemRetrieval {
     }
 
     private static KnowledgeElement sample(ServerPlayer player, ItemStack original, Map<String, ObservationValue> values) {
+        return sample(original, values, new Observation.Source("item_retrieval", Optional.of(player.getUUID()), Optional.empty(), Optional.empty(), Optional.empty()));
+    }
+
+    /** Samples a real specimen with its known context, including work done for a team. */
+    public static KnowledgeElement sample(ItemStack original, Map<String, ObservationValue> values, Observation.Source source) {
         if (original.isEmpty()) throw new IllegalArgumentException("Item action requires a nonempty stack");
         ItemStack sample = original.copyWithCount(1);
         ResourceLocation item = BuiltInRegistries.ITEM.getKey(sample.getItem());
@@ -91,7 +96,6 @@ public final class ItemRetrieval {
             values.put("item.filled_container", ObservationValue.known("true"));
         if (sample.canPerformAction(ToolCompat.proPick))
             values.put("item.prospector_pick", ObservationValue.known("true"));
-        Observation.Source source = new Observation.Source("item_retrieval", Optional.of(player.getUUID()), Optional.empty(), Optional.empty(), Optional.empty());
         return KnowledgeElement.observation(new Observation(UUID.randomUUID(), Observation.Type.ITEM, item, values, source, itemData.isEmpty() ? Optional.empty() : Optional.of(itemData)));
     }
 

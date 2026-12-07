@@ -66,7 +66,7 @@ public final class ExperimentSitePlan {
     private ExperimentSitePlan() {
     }
 
-    public enum Kind {FLOOR, WALL, DOOR, BENCH, BLOCK, ITEM}
+    public enum Kind {FLOOR, WALL, DOOR, BENCH, BLOCK, ITEM, APPARATUS}
 
     /**
      * 一个单元：放一个方块，或往一张实验桌上放一份材料。
@@ -152,6 +152,19 @@ public final class ExperimentSitePlan {
         for (Line line : scan.lines())
             if (!line.ok() && !HANDLED.contains(line.key()) && line.tier() != ExperimentReport.Tier.BENCH) manual.add(line);
 
+        definition.apparatus().ifPresent(rig -> {
+            var rotation = rotation(door);
+            for (int i = 0; i < rig.placements().size(); i++) {
+                var part = rig.placements().get(i);
+                BlockPos at = table.offset(part.offset().rotate(rotation));
+                if (!reserved.add(at) || !box.contains(at)) {
+                    manual.add(new Line("prepare.short.blocked", List.of(ExperimentReport.Arg.text(1)), false, ExperimentReport.Tier.BASE));
+                    continue;
+                }
+                if (!level.getBlockState(at).equals(part.state().rotate(rotation)))
+                    units.add(new Unit(Kind.APPARATUS, at, door, i, 1));
+            }
+        });
         // Free floor cells inside the box: not beside the table, nor in front of the door.
         List<BlockPos> free = freeCells(level, box, units, reserved);
 
@@ -218,6 +231,16 @@ public final class ExperimentSitePlan {
                 if (!wallSatisfied(level, pos) && replaceable(level, pos)) units.add(Unit.block(Kind.WALL, pos));
             }
         if (withDoor) units.add(new Unit(Kind.DOOR, doorway, door, -1, 1));
+    }
+
+    /** Orient a south-door template, including all of its horizontal ports. */
+    static net.minecraft.world.level.block.Rotation rotation(Direction door) {
+        return switch (door) {
+            case WEST -> net.minecraft.world.level.block.Rotation.CLOCKWISE_90;
+            case NORTH -> net.minecraft.world.level.block.Rotation.CLOCKWISE_180;
+            case EAST -> net.minecraft.world.level.block.Rotation.COUNTERCLOCKWISE_90;
+            default -> net.minecraft.world.level.block.Rotation.NONE;
+        };
     }
 
     private static List<BlockPos> freeCells(ServerLevel level, ExperimentSite.Box box, List<Unit> floors, Set<BlockPos> reserved) {

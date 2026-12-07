@@ -40,7 +40,10 @@ import java.util.function.Supplier;
  * Experiment table actions, judged again on the server. Selecting, starting and stopping need the table's screen
  * open; previews run after the screen closes and only need the player near a table of their team.
  */
-public record ExperimentTableActionPacket(BlockPos pos, Action action, String run, String requirement) implements CMessage {
+public record ExperimentTableActionPacket(BlockPos pos, Action action, String run, String requirement, UUID selection) implements CMessage {
+    public ExperimentTableActionPacket(BlockPos pos, Action action, String run, String requirement) {
+        this(pos, action, run, requirement, null);
+    }
     /**
      * Longest requirement id the packets carry, the definition limit.
      */
@@ -58,7 +61,7 @@ public record ExperimentTableActionPacket(BlockPos pos, Action action, String ru
     public enum Action {SELECT, START, STOP, WATCH, UNWATCH, PREVIEW, END_PREVIEW, PREPARE, CANCEL_PREPARE}
 
     public ExperimentTableActionPacket(FriendlyByteBuf buffer) {
-        this(buffer.readBlockPos(), buffer.readEnum(Action.class), buffer.readUtf(64), buffer.readUtf(MAX_ID));
+        this(buffer.readBlockPos(), buffer.readEnum(Action.class), buffer.readUtf(64), buffer.readUtf(MAX_ID), buffer.readNullable(FriendlyByteBuf::readUUID));
     }
 
     @Override
@@ -67,6 +70,7 @@ public record ExperimentTableActionPacket(BlockPos pos, Action action, String ru
         buffer.writeEnum(action);
         buffer.writeUtf(run, 64);
         buffer.writeUtf(requirement, MAX_ID);
+        buffer.writeNullable(selection, FriendlyByteBuf::writeUUID);
     }
 
     @Override
@@ -89,13 +93,17 @@ public record ExperimentTableActionPacket(BlockPos pos, Action action, String ru
             table.syncData();
             return;
         }
+        if ((action == Action.CANCEL_PREPARE || action == Action.STOP) && !Objects.equals(selection, table.selection())) {
+            table.syncData();
+            return;
+        }
         switch (action) {
             case SELECT -> {
                 if (id != null) table.select(player, id, requirement);
             }
             case START -> table.start(player);
             case STOP -> table.stop(player);
-            case PREPARE -> table.prepare(player);
+            case PREPARE -> table.authorize(player, selection);
             case CANCEL_PREPARE -> table.cancelPreparation(player);
             case WATCH -> table.watch(player, id, requirement, false);
             case PREVIEW -> table.watch(player, id, requirement, true);

@@ -60,7 +60,7 @@ import java.util.*;
  * education, then UUID. Paused posts get nobody. Posts are re-staffed on every post change and before each morning
  * settlement.
  */
-public final class ResearchPostPlanner {
+public final class ResearchPostPlanner implements ExperimentStaffing.Provider {
     private static final net.minecraft.resources.ResourceLocation ID = FHMain.rl("research_institute");
     /**
      * Residents each team currently has standing in a site, to take them off when their post ends.
@@ -74,7 +74,7 @@ public final class ResearchPostPlanner {
      * Hooks the planner into the knowledge system's staffing point and the event bus; called once at common setup.
      */
     public static void register() {
-        ExperimentStaffing.register(ID, ResearchPostPlanner::status);
+        ExperimentStaffing.register(ID, new ResearchPostPlanner());
         ExperimentSiteSupply.register(ID, new ExperimentSiteSupplier());
         MinecraftForge.EVENT_BUS.register(ResearchPostPlanner.class);
     }
@@ -205,20 +205,41 @@ public final class ResearchPostPlanner {
      * 实验台读取的岗位状态。没有城镇或研究所时交给默认的「需要研究所」。
      * The post's staffing as a table reads it; without a town or an institute the default asks for one.
      */
-    static Optional<ExperimentStaffing.Status> status(TeamDataHolder team, ServerLevel level, BlockPos table, ProjectRequirement.Researchers need) {
+    @Override
+    public Optional<ExperimentStaffing.Status> status(TeamDataHolder team, ServerLevel level, BlockPos table, ProjectRequirement.Researchers need) {
+        return status(team, level, table, need, true);
+    }
+
+    @Override
+    public Optional<ExperimentStaffing.Status> status(TeamDataHolder team, ServerLevel level, BlockPos table, ProjectRequirement.Researchers need, boolean includeNames) {
         TeamTown town = town(team).orElse(null);
         if (town == null) return Optional.empty();
-        List<ResearchInstituteBuilding> institutes = institutes(town);
-        if (institutes.isEmpty()) return Optional.empty();
         var post = new ResearchInstituteBuilding.PostRef(level.dimension(), table);
-        List<Resident> holders = holders(town, post);
-        List<String> names = holders.stream().map(resident -> resident.getFirstName() + " " + resident.getLastName()).toList();
+        List<Resident> named = includeNames ? new ArrayList<>() : List.of();
+        int assigned = 0;
+        boolean found = false, paused = false;
+        for (var building : town.getTownBuildings().values()) {
+            if (!(building instanceof ResearchInstituteBuilding institute)) continue;
+            found = true;
+            var posts = institute.getPosts();
+            paused |= posts.paused().contains(post);
+            for (var entry : posts.experiment().entrySet()) {
+                if (!post.equals(entry.getValue())) continue;
+                Resident resident = town.getResident(entry.getKey()).orElse(null);
+                if (resident == null) continue;
+                assigned++;
+                if (includeNames) named.add(resident);
+            }
+        }
+        if (!found) return Optional.empty();
+        List<String> names = named.isEmpty() ? List.of() : named.stream().sorted(Comparator.comparing(Resident::getUUID))
+                .map(resident -> resident.getFirstName() + " " + resident.getLastName()).toList();
         ExperimentStaffing.Status.State state;
-        if (paused(institutes).contains(post)) state = ExperimentStaffing.Status.State.PAUSED;
-        else if (holders.size() < need.count()) state = ExperimentStaffing.Status.State.SHORT;
+        if (paused) state = ExperimentStaffing.Status.State.PAUSED;
+        else if (assigned < need.count()) state = ExperimentStaffing.Status.State.SHORT;
         else if (!BehaviorSystem.isWorkTime(level)) state = ExperimentStaffing.Status.State.OFF_SHIFT;
         else state = ExperimentStaffing.Status.State.ON_POST;
-        return Optional.of(new ExperimentStaffing.Status(state, holders.size(), need.count(), need.education(), names, (int) BehaviorSystem.WORK_START));
+        return Optional.of(new ExperimentStaffing.Status(state, assigned, need.count(), need.education(), names, (int) BehaviorSystem.WORK_START));
     }
 
     @SubscribeEvent

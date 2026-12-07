@@ -148,6 +148,16 @@ public final class TeamExperimentData implements PersistentComponent {
         return List.copyOf(runs.values());
     }
 
+    /** Transfer the actual paid batch without an intermediate persistence notification. */
+    boolean startPrepared(ExperimentPreparation prep, ExperimentRun run) {
+        var key = run.key();
+        if (!run.session().equals(prep.authorization) || preparations.get(key) != prep || runs.containsKey(key)) return false;
+        preparations.remove(key);
+        runs.put(key, run);
+        changed();
+        return true;
+    }
+
     void put(ExperimentRun run) {
         runs.put(run.key(), run);
         changed();

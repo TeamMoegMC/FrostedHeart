@@ -3,13 +3,13 @@
 - Time: `2026-12-06 17:14:02 +08:00`
 - Revised: `2026-12-06 21:55:46 +08:00`
 - Authors: 小怪（OpenAI Codex），按既有原型与共享知识方案整理。
-- Status: `in-progress`。试验泵首版已接入，已完成的部分和验证范围见下。
+- Status: `in-progress`。现场试验已接入。旧工单部分作为历史记录，下一版研究员计时泵送见[标准泵送接入离线实验](2026-12-06_17-49-11_experiment-table-offline-runs-and-research-tasks.md#标准泵送接入离线实验的工程约定)。
 - Scope: 新档研究前置、玩家放置实验台、研究员按模板布置、实体实验装置、城镇工位跨区块运行、玩家与研究员交接、异常处理与定稿。
 - Related: [原型架构](2026-12-05_00-35-36_prototype-device-pareto.md#流体原型的接入) · [科技树实施顺序](2026-12-05_23-08-25_prototype-and-core-knowledge-map.md#实施顺序) · [现行流体运输](../docs/knowledge/fluid-transport.md) · [实验台](../docs/knowledge/experiment-table.md)。
 
 本稿保留泵送首版的设备、玩法和验证记录。共用工单与泵专用按钮的退场方案见[统一研究实验委托架构与实施计划](2026-12-06_23-29-00_unified-research-experiment-jobs.md)。
 
-## 实施进展
+## 旧版实施进展（`c424c3444`）
 
 现场试验和标准委托已接入。现场试验复用 Create 动力、Forge 流体能力和按需原型外观。标准委托复用队伍持久化和研究所派岗。工单按固定模板施工，待落地位置由区块回执对账。配套包和开发客户端的数据均已迁入四阶段流程。当前玩法见[流体运输](../docs/knowledge/fluid-transport.md)。
 

@@ -50,6 +50,28 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ExperimentTableIndex {
     private static final Map<UUID, Map<Key, Entry>> TEAMS = new ConcurrentHashMap<>();
 
+    /** Server-thread membership for a clock. A step can remove or add tables while traversing its snapshot. */
+    static final class ActiveTables {
+        private final Map<Key, UUID> owners = new java.util.LinkedHashMap<>();
+        private List<Map.Entry<Key, UUID>> snapshot = List.of();
+
+        void put(Key key, UUID owner) {
+            if (!owner.equals(owners.put(key, owner))) snapshot = null;
+        }
+        void remove(Key key) {
+            if (owners.remove(key) != null) snapshot = null;
+        }
+        void clear() {
+            owners.clear();
+            snapshot = List.of();
+        }
+        boolean isEmpty() { return owners.isEmpty(); }
+        List<Map.Entry<Key, UUID>> entries() {
+            if (snapshot == null) snapshot = owners.entrySet().stream().map(Map.Entry::copyOf).toList();
+            return snapshot;
+        }
+    }
+
     private ExperimentTableIndex() {
     }
 
@@ -91,6 +113,12 @@ public final class ExperimentTableIndex {
          */
         public boolean onSite() {
             return started() || preparing;
+        }
+
+        /** Journal changes which need a snapshot even when progress alone can be extrapolated. */
+        boolean sameJournalState(Entry other) {
+            return other != null && status == other.status && Objects.equals(reason, other.reason)
+                    && Objects.equals(run, other.run) && Objects.equals(requirement, other.requirement);
         }
 
         /**
@@ -211,7 +239,7 @@ public final class ExperimentTableIndex {
         List<Entry> out = new java.util.ArrayList<>();
         for (Map<Key, Entry> tables : TEAMS.values())
             for (Entry entry : tables.values())
-                if (entry.dimension() == dimension && !entry.pos().equals(self) && entry.started() && entry.box().isPresent()
+                if (entry.dimension() == dimension && !entry.pos().equals(self) && entry.onSite() && entry.box().isPresent()
                         && entry.box().get().intersects(box)) out.add(entry);
         out.sort(java.util.Comparator.comparingDouble(entry -> entry.pos().distSqr(box.table())));
         return out;

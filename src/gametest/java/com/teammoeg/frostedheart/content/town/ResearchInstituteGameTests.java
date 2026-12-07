@@ -113,6 +113,28 @@ public final class ResearchInstituteGameTests {
                 FHBlocks.RESEARCH_INSTITUTE.get());
     }
 
+    /** Repeated progress checks share zero capacity queries. All four capacity getters share one. */
+    @GameTest(template = "phase0a_empty", batch = "knowledge_capacity_reads", timeoutTicks = 40)
+    public static void archiveCapacityIsReadOnlyOnDemand(GameTestHelper helper) {
+        var team = TownBuildingGameTests.newTeam(helper, "capacity-reads");
+        var provider = new net.minecraft.resources.ResourceLocation("frostedheart_institute", "capacity_probe");
+        int[] calls = {0};
+        KnowledgeCapacity.register(provider, owner -> {
+            if (owner == team) calls[0]++;
+            return KnowledgeCapacity.Extension.NONE;
+        });
+        try {
+            var service = KnowledgeService.forTeam(team, helper.getLevel().getGameTime());
+            service.experimentRequirement(UUID.randomUUID(), "trial");
+            helper.assertTrue(calls[0] == 0, "querying an experiment has no capacity cost");
+            helper.assertTrue(service.archiveLimit() == service.archiveBase() && service.inboxLimit() == service.inboxBase()
+                    && calls[0] == 1, "all limits share one provider call");
+        } finally {
+            KnowledgeCapacity.unregister(provider);
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 200)
     public static void roomCountsShelvesDesksDecorationAndNeedsLampLight(GameTestHelper helper) {
         TeamDataHolder holder = TownBuildingGameTests.newTeam(helper, "institute-room");

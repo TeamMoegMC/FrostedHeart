@@ -90,7 +90,7 @@ public final class ExperimentTableViewPresenter {
         }
 
         public boolean active() {
-            return total > 0;
+            return total > 0 || !reason.isEmpty();
         }
     }
 
@@ -321,7 +321,7 @@ public final class ExperimentTableViewPresenter {
         } else {
             Optional<Line> missing = table.report().stream().filter(line -> !line.ok()).findFirst();
             primary = new Action(t("start"), missing.isEmpty(), missing.map(line -> t("start.missing", line.component())).orElse(t("start.help")));
-            secondary = Optional.of(prepareAction(inputs, table, hasSite));
+            secondary = Optional.of(prepareAction(inputs, table, option.duration() > 0));
         }
         return new Detail(option.title(), subtitle, stamp, stampTone, header, siteTone, siteState, List.copyOf(groups), note, progress,
                 progressText, paused, preview, primary, secondary);
@@ -333,16 +333,11 @@ public final class ExperimentTableViewPresenter {
      * they are at it. Without a site, without researchers able to come, or with nothing left to do it is disabled and
      * says why.
      */
-    private static Action prepareAction(Inputs inputs, Table table, boolean hasSite) {
+    private static Action prepareAction(Inputs inputs, Table table, boolean timed) {
         Preparation preparation = table.preparation();
         if (preparation.active())
             return new Action(t(inputs.confirm().equals("cancel_prepare") ? "prepare.cancel.confirm" : "prepare.cancel"), true, t("prepare.cancel.help"));
-        boolean siteFails = table.report().stream().anyMatch(line -> !line.ok() && line.tier() != Tier.CREW);
-        if (!hasSite) return new Action(t("prepare"), false, t("prepare.no_site"));
-        if (!preparation.availability().isEmpty())
-            return new Action(t("prepare"), false, Component.translatableWithFallback("gui.frostedresearch.experiment.prepare.unavailable."
-                    + preparation.availability(), t("prepare.unavailable.other").getString()));
-        if (!siteFails) return new Action(t("prepare"), false, t("prepare.not_needed"));
+        if (!timed) return new Action(t("prepare"), false, t("message.pump_start_at_device"));
         return new Action(t("prepare"), true, t("prepare.help"));
     }
 

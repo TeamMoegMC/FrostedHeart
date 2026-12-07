@@ -2,11 +2,11 @@
 
 - Time: `2026-12-06 23:29:00 +08:00`
 - Authors: 小怪（OpenAI Codex）整理架构与重写顺序，玩法约束由项目所有者提出。
-- Status: `in-progress`。普通装配和标准泵送已走共用工单。正式包批量接入、研究员现场操作和性能验收待完成。
+- Status: `superseded`。`552a0d5cc` 移除本稿的独立工单。当前设计由实验台运行记录持有，泵送接续见[标准泵送接入离线实验](2026-12-06_17-49-11_experiment-table-offline-runs-and-research-tasks.md#标准泵送接入离线实验的工程约定)。
 - Scope: Frosted Heart 城镇研究、实验台、试验设备和研究所界面，以及 The Winter Rescue 新版知识项目数据。
 - Related: [实验台现状](../docs/knowledge/experiment-table.md) · [队伍知识状态](../docs/knowledge/state-and-api.md) · [原型方块方案](2026-12-05_00-35-36_prototype-device-pareto.md) · [泵送首版及验证](2026-12-06_17-14-02_fluid-transport-pump-playthrough.md) · [人类设计](../design/knowledge_research.md)
 
-## 当前实施进度
+## 旧工单实施进度（`c424c3444`）
 
 2026-12-07 核对 `ExperimentWorkshop`、`ExperimentWorkOrder` 和 `ExperimentConstructionReceipts`。石磨、搅拌机和标准试验泵已验证共用工单、施工和派班。研究所使用项目卡与批次卡。施工限于布局内的空气格。每队同时一张工单。旧泵专用工单类型与顶部专用操作入口已从生产源码移除。
 

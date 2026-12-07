@@ -45,6 +45,7 @@ import java.util.Optional;
  */
 public final class ExperimentStaffing {
     private static final Map<ResourceLocation, Provider> PROVIDERS = new LinkedHashMap<>();
+    private static volatile List<Provider> orderedProviders = List.of();
 
     private ExperimentStaffing() {
     }
@@ -57,7 +58,14 @@ public final class ExperimentStaffing {
      * @param shiftStart 下次上工的游戏内时刻（0–23999），只在下班时有意义 / day time of the next shift, used off shift
      */
     public record Status(State state, int assigned, int required, int education, List<String> names, int shiftStart) {
-        public enum State {NO_INSTITUTE, PAUSED, SHORT, OFF_SHIFT, ON_POST}
+        public enum State {
+            NO_INSTITUTE, PAUSED, SHORT, OFF_SHIFT, ON_POST;
+
+            final String key = "researchers." + name().toLowerCase(java.util.Locale.ROOT);
+        }
+
+        /** Clock-facing pause reason, also used by the report line. */
+        public String reason() { return working() ? "" : state.key; }
 
         public Status {
             names = List.copyOf(names);
@@ -80,7 +88,7 @@ public final class ExperimentStaffing {
         public Line line() {
             List<Arg> args = new ArrayList<>(List.of(Arg.text(assigned), Arg.text(required), Arg.text(education)));
             if (state == State.OFF_SHIFT) args.add(Arg.text(clock(shiftStart)));
-            return new Line("researchers." + state.name().toLowerCase(java.util.Locale.ROOT), args, working(), Tier.CREW);
+            return new Line(state.key, args, working(), Tier.CREW);
         }
 
         /**
@@ -98,23 +106,31 @@ public final class ExperimentStaffing {
      */
     public interface Provider {
         Optional<Status> status(TeamDataHolder team, ServerLevel level, BlockPos table, ProjectRequirement.Researchers need);
+
+        /** Clock and report callers can omit names. Existing providers still supply their full result. */
+        default Optional<Status> status(TeamDataHolder team, ServerLevel level, BlockPos table, ProjectRequirement.Researchers need, boolean includeNames) {
+            return status(team, level, table, need);
+        }
     }
 
     public static synchronized void register(ResourceLocation id, Provider provider) {
         PROVIDERS.put(id, provider);
+        orderedProviders = List.copyOf(PROVIDERS.values());
     }
 
     public static synchronized void unregister(ResourceLocation id) {
         PROVIDERS.remove(id);
+        orderedProviders = List.copyOf(PROVIDERS.values());
     }
 
     public static Status status(TeamDataHolder team, ServerLevel level, BlockPos table, ProjectRequirement.Researchers need) {
-        List<Provider> providers;
-        synchronized (ExperimentStaffing.class) {
-            providers = List.copyOf(PROVIDERS.values());
-        }
-        for (Provider provider : providers) {
-            Optional<Status> status = provider.status(team, level, table, need);
+        return status(team, level, table, need, true);
+    }
+
+    /** Fetch staffing and optionally the UUID-ordered display names. */
+    static Status status(TeamDataHolder team, ServerLevel level, BlockPos table, ProjectRequirement.Researchers need, boolean includeNames) {
+        for (Provider provider : orderedProviders) {
+            Optional<Status> status = provider.status(team, level, table, need, includeNames);
             if (status.isPresent()) return status.get();
         }
         return Status.noInstitute(need);

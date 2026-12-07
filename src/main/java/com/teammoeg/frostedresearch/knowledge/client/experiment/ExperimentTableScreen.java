@@ -134,7 +134,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         for (var run : data.runs) {
             if (run.open()) {
                 for (var requirement : run.requirements()) {
-                    if (requirement.experiment() && !requirement.satisfied() && requirement.playerRemaining() > 0) {
+                    if ((requirement.experiment() && requirement.playerRemaining() > 0 || requirement.type().equals("observation") && requirement.duration() > 0) && !requirement.satisfied()) {
                         Component project = run.copies() > 1 ? run.title().copy().append(" · ").append(KnowledgeJournalData.runLabel(run)) : run.title();
                         list.add(new Option(run.id(), requirement.id(), requirement.title(), project, requirement.done(), requirement.count(),
                                 requirement.duration(), requirement.setup(), data.tablesFor(run.id(), requirement.id()), requirement.method()));
@@ -186,7 +186,8 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
 
     private void send(Action action, Option option) {
         FRNetwork.INSTANCE.sendToServer(new ExperimentTableActionPacket(table().getBlockPos(), action,
-                option == null ? "" : option.run(), option == null ? "" : option.requirement()));
+                option == null ? "" : option.run(), option == null ? "" : option.requirement(),
+                action == Action.PREPARE || action == Action.CANCEL_PREPARE || action == Action.STOP ? table().selection() : null));
     }
 
     private void confirmThen(String what, Runnable action) {
@@ -716,6 +717,11 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
                 int by = y + h - 8;
                 float share = live(detail);
                 Component text = detail.paused() ? detail.progressText() : liveText(detail, share);
+                if (table().targetMb() > 0 && option() != null && option().is(String.valueOf(table().run()), table().requirement())) {
+                    share = ExperimentTableViewPresenter.share(table().deliveredMb(), table().targetMb());
+                    text = t("progress.water", table().deliveredMb(), table().targetMb());
+                    if (detail.paused()) text = text.copy().append(" · ").append(detail.progressText());
+                }
                 g.drawString(font, clip(text, w), x, by - 11, detail.paused() ? AMBER : KnowledgeUiTheme.MUTED, false);
                 JournalDraw.progressBar(g, x, by, w, 7, share, detail.paused() ? AMBER : GREEN, detail.paused());
             }

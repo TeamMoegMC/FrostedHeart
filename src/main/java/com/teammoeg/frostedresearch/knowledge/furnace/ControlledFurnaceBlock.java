@@ -16,6 +16,10 @@ public final class ControlledFurnaceBlock extends CBlock implements CEntityBlock
     @Override public Supplier<BlockEntityType<ControlledFurnaceBlockEntity>> getBlock(){return FRContents.BlockEntityTypes.CONTROLLED_FURNACE;}
     @Override public InteractionResult use(BlockState s,Level l,BlockPos pos,Player p,InteractionHand hand,BlockHitResult hit){
         if(!l.isClientSide && hand==InteractionHand.MAIN_HAND && l.getBlockEntity(pos) instanceof ControlledFurnaceBlockEntity furnace){
+            if (furnace.workSession() != null && (p.isShiftKeyDown() || !furnace.accessAllowed())) {
+                com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRunClock.handOver((ServerPlayer)p, furnace.workTable(), furnace.workSession(), pos);
+                return InteractionResult.CONSUME;
+            }
             if(furnace.claim((ServerPlayer)p)){furnace.returnMigratedItems((ServerPlayer)p);furnace.syncData();NetworkHooks.openScreen((ServerPlayer)p,furnace,pos);}
             else p.displayClientMessage(net.minecraft.network.chat.Component.translatable("gui.frostedresearch.furnace.not_owned"),true);
         }return InteractionResult.sidedSuccess(l.isClientSide);

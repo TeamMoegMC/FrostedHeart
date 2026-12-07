@@ -114,6 +114,11 @@ public final class ExperimentPreparation {
     final List<ExperimentSitePlan.Unit> units;
     /** The failing conditions researchers cannot meet, as the plan found them. */
     final ExperimentReport manual;
+    /** A player's authorization follows the same batch through construction and operation. */
+    UUID authorization;
+    /** Only a controlled apparatus needs a copy of its materialized site plan at handoff. */
+    boolean surveyed;
+    Direction orientation = Direction.NORTH;
     int cursor, work, done;
     final List<Pending> pending;
     final List<Shortfall> shortfalls;
@@ -128,6 +133,9 @@ public final class ExperimentPreparation {
     ItemStack building = ItemStack.EMPTY;
     /** Ticks in a row a pending unit waited for someone standing in its cell; not saved. */
     transient int stalled;
+    /** Resume the bounded landing pass here. Pending items retain their original order in storage. */
+    transient int landingCursor;
+    transient boolean passWaited;
     /** The chunks the site and its shell lie in, worked out once; not saved. */
     private transient long[] chunks;
 
@@ -292,7 +300,11 @@ public final class ExperimentPreparation {
         for (var shortfall : shortfalls) {
             List<Arg> args = new ArrayList<>();
             String kind = shortfall.kind();
-            if (kind.equals("block") && shortfall.index() >= 0 && shortfall.index() < definition.space().blocks().size())
+            if (kind.equals("apparatus") && definition.apparatus().isPresent() && shortfall.index() >= 0
+                    && shortfall.index() < definition.apparatus().get().placements().size()) {
+                args.add(Arg.item(definition.apparatus().get().placements().get(shortfall.index()).item()));
+                kind = "item";
+            } else if (kind.equals("block") && shortfall.index() >= 0 && shortfall.index() < definition.space().blocks().size())
                 args.add(ExperimentSite.blockName(definition.space().blocks().get(shortfall.index())));
             else if ((kind.equals("item") || kind.equals("no_bench")) && shortfall.index() >= 0
                     && shortfall.index() < definition.materials().size())
@@ -335,6 +347,11 @@ public final class ExperimentPreparation {
         tag.putString("dimension", dimension.location().toString());
         tag.putLong("pos", pos.asLong());
         tag.putUUID("table_id", tableId);
+        if (authorization != null) {
+            tag.putUUID("authorization", authorization);
+            tag.putBoolean("surveyed", surveyed);
+            tag.putInt("orientation", orientation.get3DDataValue());
+        }
         tag.putUUID("run", run);
         tag.putString("requirement", requirement);
         tag.putUUID("requester", requester);
@@ -402,6 +419,11 @@ public final class ExperimentPreparation {
                 tag.hasUUID("requester") ? tag.getUUID("requester") : none, tag.getString("title"), box, crew, units,
                 ExperimentReport.read(tag.getCompound("manual")), Math.min(tag.getInt("cursor"), units.size()), tag.getInt("work"),
                 Math.min(tag.getInt("done"), units.size()), pending, shortfalls, tag.getString("reason"), tag.getBoolean("finished"));
+        if (tag.hasUUID("authorization")) {
+            read.authorization = tag.getUUID("authorization");
+            read.surveyed = tag.getBoolean("surveyed");
+            read.orientation = Direction.from3DDataValue(tag.getInt("orientation"));
+        }
         read.building = ItemStack.of(tag.getCompound("building"));
         return read;
     }

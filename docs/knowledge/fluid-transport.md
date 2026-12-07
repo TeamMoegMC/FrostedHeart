@@ -1,7 +1,7 @@
 # 流体运输
 
 - Status: `Current`（按源码和包数据核对，验证范围见文末）
-- Last verified: 2026-12-07（移除研究员委托）
+- Last verified: 2026-12-07（主台授权与标准双箱台架）
 - Scope: 《冬季救援》T2 流体运输研究、现场泵送与蒸汽动力前置
 - Code anchors: `the_winter_rescue:fluid_transport`、`frostedresearch:water_collected`、`item.filled_container`、`PrototypePumpBlockEntity`、`ExperimentTankBlock`、`ResearchHistory.PumpReport`
 
@@ -11,6 +11,10 @@
 2. 完成 `frostedresearch:nesting_pack`，把全部零件装进槽内。
 3. 在阶段 `pump_assembly` 装配试验泵。现场用实验台和三张实验桌，在 5×5×5 的封闭场地内投入 3 铜板、1 铜锭、1 普通齿轮（青铜、铸铁或钢），累计 **200 有效游戏刻**后生成一台 `frostedresearch:prototype_pump`。验收后队伍同时解锁相同材料的补泵配方 `the_winter_rescue:research/prototype_pump`。
 4. 进入 `pumping`，送达 **1,000 mB** 普通水。获得「泵送给水」`the_winter_rescue:pumped_water_supply` 后在绘图台定稿。正式成果解锁管道、机械泵与流体储罐，满足 `steam_powerd` 的 `fluid_transport` 前置。管道设计覆盖横竖两种工作台配方，旧研究的配方效果按[旧档映射](../research/legacy-content-disposition.md)承接。
+
+## 由研究员完成泵送
+
+在主实验台选「泵送给水」并授权本轮。仓库提供试验泵、侧轴手摇曲柄、两只实验液箱和水桶。研究员按布局装泵，源箱在后、接收箱在前。正式包 `deliver_pumped_water` 目标为 1,000 mB，`researcher_ticks_per_bucket` 为 1,200 有效游戏刻。只放主台的场地可在授权后离开，服务端继续上工计时，回到实验室能从接收箱取水。缺水会等待补货。托管过的标准泵可在现场空手使用以接手或交还，玩家操作仍须靠有效的 Create 传动产生实际输水。
 
 ## 手动现场试验
 
