@@ -264,7 +264,8 @@ public final class ExperimentTableViewPresenter {
         else if (paused)
             progressText = t("progress.paused", reason(table));
         boolean products = option.setup() != null && !option.setup().results().isEmpty();
-        String message = table.message().equals("completed") && products ? "completed.items" : table.message();
+        String message = (table.message().equals("completed") || table.message().equals("completed_away")) && products
+                ? table.message() + ".items" : table.message();
         Component note = ExperimentTableBlockEntity.reviewMessage(message)
                 .orElseGet(() -> bound && !message.isBlank() ? t("message." + message) : Component.empty());
 

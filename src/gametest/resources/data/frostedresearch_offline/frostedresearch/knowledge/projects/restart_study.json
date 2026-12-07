@@ -1,0 +1,54 @@
+{
+  "title": "Offline restart study",
+  "results": [
+    "frostedresearch_offline:restart_result"
+  ],
+  "stages": [
+    {
+      "id": "trial",
+      "tasks": [
+        {
+          "requirement": {
+            "id": "long_run",
+            "type": "experiment",
+            "title": "Long run",
+            "duration": 72000,
+            "materials": [
+              {
+                "item": "minecraft:clay_ball"
+              }
+            ],
+            "space": {
+              "site": {
+                "size": 5,
+                "height": 5
+              }
+            }
+          }
+        },
+        {
+          "requirement": {
+            "id": "short_run",
+            "type": "experiment",
+            "title": "Short run",
+            "duration": 300,
+            "materials": [
+              {
+                "item": "minecraft:clay_ball"
+              }
+            ],
+            "result": {
+              "item": "minecraft:brick"
+            },
+            "space": {
+              "site": {
+                "size": 5,
+                "height": 5
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "title": "离开后计时结论",
+  "body": "完成了「离开后计时」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:offline_result"
+  }
+}

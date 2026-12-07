@@ -495,14 +495,20 @@ public final class ExperimentBenches {
      * <p>
      * While every held bench stands with its material and the product benches stay empty, nothing changes. Otherwise the
      * benches of the box are given out again; if that does not work out either the old holds stay, and the failing lines
-     * pause the run.
+     * pause the run. A held bench in an unloaded chunk counts as it was left: nothing there can change it.
+     *
+     * @param loaded 位置所在区块是否已加载 / whether a position's chunk is loaded
      */
-    public static Held hold(ProjectRequirement definition, List<Use> holds, List<Found> found) {
+    public static Held hold(ProjectRequirement definition, List<Use> holds, List<Found> found, java.util.function.Predicate<BlockPos> loaded) {
         Map<BlockPos, Found> at = new LinkedHashMap<>();
         for (Found bench : found) at.put(bench.pos(), bench);
         Map<BlockPos, Use> taken = new LinkedHashMap<>();
         boolean intact = true;
         for (Use use : holds) {
+            if (!at.containsKey(use.pos()) && !loaded.test(use.pos())) {
+                taken.put(use.pos(), use);
+                continue;
+            }
             Found bench = at.get(use.pos());
             boolean ok = bench != null && bench.problem() == Problem.NONE;
             if (ok && use.role() == Role.MATERIAL) {

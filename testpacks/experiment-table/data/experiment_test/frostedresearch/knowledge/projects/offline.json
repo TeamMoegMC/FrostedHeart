@@ -1,0 +1,52 @@
+{
+  "title": "实验台测试：离开后计时",
+  "body": "一份黏土，5×5 的场地，时长 1 分钟，产出一块红砖。开工后离开到区块卸载，实验照样计时；回来时用掉黏土、放出红砖，台上写明离开期间已完成。",
+  "results": [
+    "experiment_test:offline_result"
+  ],
+  "access": {
+    "conditions": {
+      "idea": {
+        "kind": "idea",
+        "definition": "experiment_test:test_idea"
+      }
+    },
+    "start_all": [
+      "idea"
+    ],
+    "groups": [
+      {
+        "id": "test",
+        "reveal_any": [
+          "idea"
+        ],
+        "conditions": [
+          "idea"
+        ]
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "id": "run",
+      "type": "experiment",
+      "title": "离开计时试验",
+      "duration": 1200,
+      "space": {
+        "site": {
+          "size": 5,
+          "height": 5
+        }
+      },
+      "materials": [
+        {
+          "item": "minecraft:clay_ball",
+          "count": 1
+        }
+      ],
+      "result": {
+        "item": "minecraft:brick"
+      }
+    }
+  ]
+}

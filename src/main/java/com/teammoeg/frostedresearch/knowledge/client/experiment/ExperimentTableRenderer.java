@@ -78,9 +78,9 @@ public final class ExperimentTableRenderer implements BlockEntityRenderer<Experi
                     // The benches: a material missing or no empty bench for a product.
                     text = Component.translatable("gui.frostedresearch.experiment.world.materials", shortReason(reason));
                     color = MUTED;
-                } else if (table.message().equals("completed")) {
-                    // A run just finished and the next one could start right away.
-                    text = Component.translatable("gui.frostedresearch.experiment.world.completed_more");
+                } else if (table.message().equals("completed") || table.message().equals("completed_away")) {
+                    // A run just finished, here or while nobody was around, and the next one could start right away.
+                    text = Component.translatable("gui.frostedresearch.experiment.world." + table.message() + "_more");
                     color = GREEN;
                 } else {
                     text = Component.translatable("gui.frostedresearch.experiment.world.ready");
@@ -88,8 +88,8 @@ public final class ExperimentTableRenderer implements BlockEntityRenderer<Experi
                 }
             }
             default -> {
-                if (!table.message().equals("completed")) return;
-                text = Component.translatable("gui.frostedresearch.experiment.world.completed");
+                if (!table.message().equals("completed") && !table.message().equals("completed_away")) return;
+                text = Component.translatable("gui.frostedresearch.experiment.world." + table.message());
                 color = GREEN;
             }
         }

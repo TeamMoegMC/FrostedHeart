@@ -60,19 +60,23 @@ import java.util.function.Supplier;
 /**
  * 实验台：为队伍某次研究的一项实验需求准备场地并持续运行。材料和产物都在实验空间里的实验桌上，实验台本身不放物品。
  * <ul>
- *   <li>选用后处于准备中；场地、研究员与实验桌全部满足时可以开始。开始时锁定用到的实验桌，物品这时不扣。</li>
- *   <li>运行中任一场地条件或实验桌不满足就暂停，保留进度，恢复后继续；运行不需要玩家在场，只需区块在模拟距离内。</li>
- *   <li>完成时才用掉要消耗的材料，工具留在桌上，产物放到空出的或空着的实验桌上。停止、改选、研究结束、别处先完成或拆掉实验台，
- *   都不消耗任何东西，只是进度清零。</li>
+ *   <li>选用后处于准备中；场地、研究员与实验桌全部满足时可以开始。开始时锁定用到的实验桌，物品这时不扣。开始前区块必须加载。</li>
+ *   <li>开工后写入队伍的运行记录（{@link ExperimentRun}），由 {@link ExperimentRunClock} 按时间推进，区块卸载也照常计时。
+ *   实验台在场时只检查世界有没有被改动（方块、生物、实验桌），改动了就让实验暂停，恢复后继续；光照和温度只在开始时检查。</li>
+ *   <li>完成时才用掉要消耗的材料，工具留在桌上，产物放到空出的或空着的实验桌上；离开期间完成的，等实验台下次加载时补做。
+ *   停止、改选、研究结束、别处先完成或拆掉实验台，都不消耗任何东西，只是进度清零。</li>
  *   <li>一个实验空间里的实验已经开始时，别的实验台不能开始一项空间与它重叠的实验，不分队伍。</li>
  *   <li>打开界面或预览场地的玩家会收到场地的实时检查，用于逐项显示与在世界里画出方框和实验桌。</li>
  * </ul>
  * An experiment table prepares a site and runs one experiment requirement of a team's research. Materials and products
  * stand on experiment benches in the space; the table holds no items. A chosen experiment is prepared; it can start
- * once the site, researchers and benches all hold, which locks the benches it uses without taking anything. While
- * running, a failing site condition or bench pauses it with progress kept. Only completion uses up the materials it
- * consumes; tools stay on their benches and products appear on emptied or empty benches. Stopping, switching, the
- * research ending, another table finishing first or breaking the table use up nothing and only lose the progress.
+ * once the site, researchers and benches all hold, which locks the benches it uses without taking anything, and only
+ * while the chunk is loaded. A started run is kept in the team's records ({@link ExperimentRun}) and advanced with time
+ * by {@link ExperimentRunClock}, loaded or not; the loaded table only checks whether the world was changed, its blocks,
+ * creatures and benches, which pauses the run until it is put right. Light and temperature are judged at the start.
+ * Only completion uses up the materials it consumes; tools stay on their benches and products appear on emptied or
+ * empty benches, once the table loads if it finished unloaded. Stopping, switching, the research ending, another table
+ * finishing first or breaking the table use up nothing and only lose the progress.
  * Once an experiment has started in a space, no other table of any team can start one whose space overlaps it.
  * Players with the screen open or the site previewed receive live checks for the checklist and the box drawn in the
  * world.
@@ -139,7 +143,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     private ExperimentReport report = ExperimentReport.EMPTY;
     private ExperimentReport.Tone tone = ExperimentReport.Tone.GOOD;
     /** Last table message. A failed trial carries its review objective's translation key after REVIEW_PREFIX. */
-    private static final String REVIEW_PREFIX = "review:";
+    static final String REVIEW_PREFIX = "review:";
     private String message = "";
 
     /** The last failed trial's explanation, available on reopening the idle table. */
@@ -155,6 +159,10 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     private final Map<UUID, Watch> screens = new HashMap<>(), previews = new HashMap<>();
     private final Map<UUID, ExperimentSite.Scan> sentScreens = new HashMap<>(), sentPreviews = new HashMap<>();
     private boolean needsPublish = true;
+    /** The first tick after loading takes the run's state from the team's records. */
+    private boolean needsResume = true;
+    /** Mirrors of the run since the last sync to watching clients. */
+    private int mirrored;
     /** A bench in or near the space changed; watchers see it on the next tick instead of the next round. */
     private boolean benchesMoved;
 
@@ -181,12 +189,35 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         return List.copyOf(legacy);
     }
 
-    private UUID pumpTableId;
+    private UUID tableId;
 
-    /** Identity survives chunk unload and changes when the table is replaced. */
-    public UUID workshopId() {
-        if (pumpTableId == null) { pumpTableId = UUID.randomUUID(); setChanged(); }
-        return pumpTableId;
+    /**
+     * 实验台身份：区块卸载后不变，换一张实验台就变。运行记录据此认出它的实验台。
+     * The table's identity: it survives chunk unloads and changes when the table is replaced. A run record knows its
+     * table by it.
+     */
+    public UUID tableId() {
+        if (tableId == null) {
+            tableId = UUID.randomUUID();
+            setChanged();
+        }
+        return tableId;
+    }
+
+    /** This table's place in the index and the team's run records. */
+    private ExperimentTableIndex.Key key() {
+        return new ExperimentTableIndex.Key(level.dimension(), worldPosition);
+    }
+
+    /** Whether the record is of this table's own started run. */
+    boolean owns(ExperimentRun record) {
+        return started() && record.tableId().equals(tableId()) && Objects.equals(record.session(), session);
+    }
+
+    /** Whether every bench the run holds is loaded, so settling can reach them. */
+    boolean benchesLoaded() {
+        for (var use : holds) if (!level.isLoaded(use.pos())) return false;
+        return true;
     }
 
     public UUID run() {
@@ -339,6 +370,8 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             message = "not_ready";
             return false;
         }
+        var team = team().orElse(null);
+        if (team == null) return false;
         session = UUID.randomUUID();
         holds = new ArrayList<>(plan.held());
         lockHolds();
@@ -346,10 +379,14 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         progress = 0;
         checks = 0;
         reason = "";
+        duration = definition.get().duration();
         syncTime = level.getGameTime();
         message = "started";
         refresh(definition.get(), false);
-        publish(definition);
+        // From here on the run keeps time in the team's records, whether or not this chunk stays loaded.
+        ExperimentRunClock.begin(team, new ExperimentRun(level.dimension(), worldPosition, tableId(), run, requirement, session,
+                site.box(), definition.get().space().researchers(), 0, duration, "", Status.RUNNING, "",
+                ExperimentRun.Outcome.NONE, "", syncTime));
         sound(FRContents.Sounds.EXPERIMENT_START);
         particles(ParticleTypes.CLOUD, 6);
         return true;
@@ -419,12 +456,15 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     }
 
     /**
-     * Clears a run's progress and frees its benches with everything still on them.
+     * Clears a run's progress and frees its benches with everything still on them; a started run leaves the team's
+     * records.
      */
     private void resetRun() {
+        boolean held = session != null;
         release();
         progress = 0;
         checks = 0;
+        if (held && level instanceof ServerLevel) team().ifPresent(team -> ExperimentRunClock.end(team, key()));
     }
 
     /**
@@ -503,7 +543,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         List<ExperimentBenches.Found> found = scanned.box().map(box -> ExperimentBenches.find(level, box)).orElse(List.of());
         ExperimentBenches.Plan plan;
         if (started()) {
-            var held = ExperimentBenches.hold(definition, holds, found);
+            var held = ExperimentBenches.hold(definition, holds, found, level::isLoaded);
             if (held.holds() != holds) moveHolds(held.holds());
             else if (held.plan().ready()) relock();
             plan = held.plan();
@@ -569,6 +609,12 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     private void publish(Optional<ProjectRequirement> definition) {
         UUID team = IOwnerTile.getOwner(this);
         if (team == null || level == null || level.isClientSide) return;
+        if (started()) {
+            // A started run is published from its record, which the clock keeps up while the chunk is unloaded too.
+            team().ifPresent(holder -> ExperimentRunClock.find(holder, key()).filter(this::owns)
+                    .ifPresent(record -> ExperimentRunClock.publish(holder, record)));
+            return;
+        }
         var key = new ExperimentTableIndex.Key(level.dimension(), worldPosition);
         var before = ExperimentTableIndex.table(team, key);
         if (run == null || definition.isEmpty()) {
@@ -590,6 +636,10 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     @Override
     public void tick() {
         if (!(level instanceof ServerLevel server)) return;
+        if (needsResume) {
+            needsResume = false;
+            resume();
+        }
         long time = server.getGameTime() + phase();
         if ((time % WATCH_INTERVAL == 0 || benchesMoved) && (!screens.isEmpty() || !previews.isEmpty())) {
             benchesMoved = false;
@@ -601,24 +651,15 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         var service = service().orElse(null);
         // Without the owner team's data there is nothing to judge against; keep the run and look again next check.
         if (service == null) return;
-        if (service.standby(run)) {
-            if (started() && !(status == Status.PAUSED && reason.equals("standby"))) {
-                Status was = status;
-                status = Status.PAUSED;
-                reason = "standby";
-                publish(target(service));
-                announce(was, Component.translatable("gui.frostedresearch.experiment.message.standby"));
-                syncData();
-            }
+        if (started()) {
+            tickStarted(server, service);
             return;
         }
+        if (service.standby(run)) return;
         if (message.equals("standby")) message = "";
         var definition = target(service);
         if (definition.isEmpty()) {
-            boolean wasStarted = started();
             clearTarget("unavailable");
-            if (wasStarted)
-                notifyTeam(Component.translatable("message.frostedresearch.experiment.cancelled", position()), false);
             syncData();
             return;
         }
@@ -626,69 +667,152 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             needsPublish = false;
             publish(definition);
         }
-        if (status == Status.PREPARING) {
-            ExperimentReport before = report;
-            String reasonBefore = reason;
-            refresh(definition.get(), ++checks % SCAN_EVERY == 0);
-            if (!reason.equals(reasonBefore)) publish(definition);
-            if (!report.equals(before)) syncData();
-            return;
-        }
-        Status was = status;
+        ExperimentReport before = report;
         String reasonBefore = reason;
         refresh(definition.get(), ++checks % SCAN_EVERY == 0);
-        // A failing condition or bench only pauses; the progress and the benches stay with the experiment.
-        Optional<Line> holding = report.lines().stream().filter(line -> line.pauses() && !line.ok()).findFirst();
-        status = holding.isEmpty() ? Status.RUNNING : Status.PAUSED;
-        reason = holding.map(Line::key).orElse("");
-        if (status == Status.RUNNING) progress += CHECK_INTERVAL;
-        syncTime = server.getGameTime();
-        if (progress >= duration) {
-            complete(service, definition.get());
+        if (!reason.equals(reasonBefore)) publish(definition);
+        if (!report.equals(before)) syncData();
+    }
+
+    /**
+     * 开工后的在场检查：先落地离开期间的结果；需求失效时取消；否则重查场地和实验桌，只把世界被改动的那一行交给运行记录。
+     * 暂停、恢复与进度由运行计时器决定，再经 {@link #mirror} 回到这里。
+     * <p>
+     * The loaded table's check of a started run. A result left while it was away is carried out first, a requirement
+     * no longer needed cancels the run, and otherwise the site and benches are checked again and only a change to the
+     * world goes to the run's record. The run's clock decides pausing, resuming and progress, which come back through
+     * {@link #mirror}.
+     */
+    private void tickStarted(ServerLevel server, KnowledgeService service) {
+        var team = team().orElse(null);
+        if (team == null) return;
+        var record = ExperimentRunClock.find(team, key()).filter(this::owns).orElse(null);
+        if (record != null && record.outcome() != ExperimentRun.Outcome.NONE) {
+            if (benchesLoaded()) applyOutcome(record);
+            return;
+        }
+        // A standby run keeps its progress and benches; its requirement is not open meanwhile, so nothing is checked.
+        if (service.standby(run)) return;
+        if (message.equals("standby")) message = "";
+        var definition = target(service);
+        if (definition.isEmpty()) {
+            clearTarget("unavailable");
+            notifyTeam(Component.translatable("message.frostedresearch.experiment.cancelled", position()), false);
             syncData();
             return;
         }
-        if (status != was || !reason.equals(reasonBefore)) {
+        if (record == null) record = adopt(team, definition.get());
+        if (needsPublish) {
+            needsPublish = false;
             publish(definition);
-            announce(was, holding.map(Line::component).orElse(Component.empty()));
-            syncData();
-        } else if (checks % SYNC_EVERY == 0) syncData();
-        else setChanged();
+        }
+        refresh(definition.get(), ++checks % SCAN_EVERY == 0);
+        // Only a change to the world holds a started run here; light, temperature and researchers are not the table's.
+        String hold = report.lines().stream().filter(line -> line.pausesStarted() && !line.ok()).findFirst().map(Line::key).orElse("");
+        if (!hold.equals(record.hold)) {
+            record.hold = hold;
+            ExperimentRunClock.changed(team);
+        }
+        setChanged();
         if (status == Status.RUNNING && server.random.nextInt(3) == 0) particles(ParticleTypes.CLOUD, 1);
     }
 
-    private void complete(KnowledgeService service, ProjectRequirement definition) {
-        var result = service.settleExperiment(run, requirement);
-        boolean counted = result.progress().succeeded();
-        String outcome = "unavailable";
-        if (counted) {
-            boolean dropped = settle();
+    /**
+     * 本台自己的运行没有记录（运行记录之前的存档，或记录已被清除）：按本台的字段补建，进度沿用。
+     * Records this table's own run when it has none, as in a save from before run records or after the records were
+     * cleared: the run goes on from the table's own progress.
+     */
+    private ExperimentRun adopt(TeamDataHolder team, ProjectRequirement definition) {
+        var record = new ExperimentRun(level.dimension(), worldPosition, tableId(), run, requirement, session,
+                definition.space().site().map(value -> ExperimentSite.Box.of(worldPosition, value)), definition.space().researchers(),
+                progress, definition.duration(), "", status, reason, ExperimentRun.Outcome.NONE, "", level.getGameTime());
+        ExperimentRunClock.begin(team, record);
+        return record;
+    }
+
+    /**
+     * 加载后的第一刻：从运行记录取回进度和状态，落地离开期间的结果；本台没有在运行时，丢掉这个位置上的旧记录。
+     * The first tick after loading: the run's progress and state come back from its record and a result left while
+     * away is carried out. A table without a started run drops an old record of its place, so nothing is settled twice.
+     */
+    private void resume() {
+        var team = team().orElse(null);
+        if (team == null) return;
+        var record = ExperimentRunClock.find(team, key()).orElse(null);
+        if (record == null) return;
+        if (!started()) {
+            ExperimentRunClock.end(team, key());
+            if (run == null) ExperimentTableIndex.remove(team.getId(), key());
+            return;
+        }
+        // Someone else's record of this place is replaced at the next check, when this table records its own run.
+        if (!owns(record)) return;
+        if (record.outcome() != ExperimentRun.Outcome.NONE) {
+            if (benchesLoaded()) applyOutcome(record);
+            return;
+        }
+        mirror(record, false);
+    }
+
+    /**
+     * 运行记录推进或暂停后同步到本台：界面、方块上方的状态和附近队友的提示都看这里。
+     * Takes a run's progress and state from its record, for the screen, the label above the table and nearby
+     * teammates; a change of state is announced when {@code announce} is set.
+     */
+    void mirror(ExperimentRun record, boolean announce) {
+        Status was = status;
+        String reasonWas = reason;
+        progress = record.progress();
+        duration = record.duration();
+        syncTime = record.syncTime();
+        status = record.status();
+        reason = record.reason();
+        if (status != was || !reason.equals(reasonWas)) {
+            if (announce) announce(was, reasonText());
+            syncData();
+        } else if (++mirrored % SYNC_EVERY == 0) syncData();
+        else setChanged();
+    }
+
+    /** The full line behind the reason a run is paused, for the teammates told about it. */
+    private Component reasonText() {
+        if (reason.equals("standby")) return Component.translatable("gui.frostedresearch.experiment.message.standby");
+        for (Line line : report.lines()) if (line.key().equals(reason)) return line.component();
+        return Component.translatableWithFallback("gui.frostedresearch.experiment.reason." + reason, reason);
+    }
+
+    /**
+     * 落地一次已结算的实验：计入的用掉材料、放出产物，不计入的只解锁。知识已由运行计时器结算并通知了全队。之后同一需求还要做
+     * 就回到准备中，否则清掉选用。
+     * <p>
+     * Carries out a settled run: a counted one uses up its materials and puts out its products, one not counted only
+     * unlocks its benches. The run's clock has already settled the knowledge and told the team. The table then
+     * prepares the same requirement again if it needs more runs, or lets it go.
+     */
+    void applyOutcome(ExperimentRun record) {
+        if (record.outcome() == ExperimentRun.Outcome.SETTLE) {
+            boolean dropped = settle(record.box);
             completed++;
-            if (result.reviewObjective().isPresent()) {
-                var objective = result.reviewObjective().get();
-                outcome = REVIEW_PREFIX + objective;
-                sound(FRContents.Sounds.EXPERIMENT_PAUSE);
-                notifyTeam(Component.translatable(objective), true);
-            } else {
-                outcome = "completed";
+            if (record.message().startsWith(REVIEW_PREFIX)) sound(FRContents.Sounds.EXPERIMENT_PAUSE);
+            else {
                 sound(FRContents.Sounds.EXPERIMENT_COMPLETE);
                 particles(ParticleTypes.HAPPY_VILLAGER, 12);
-                notifyTeam(Component.translatable("message.frostedresearch.experiment.completed",
-                        Component.translatable(definition.title()), position()), true);
             }
             if (dropped) notifyNearby(Component.translatable("message.frostedresearch.experiment.products_dropped"));
         }
+        String outcome = record.message().isEmpty() ? "unavailable" : record.message();
         resetRun();
         status = Status.PREPARING;
         reason = "";
         message = outcome;
         // The next experiment for the same requirement starts from a fresh check; a satisfied one clears the target.
-        var next = service.experimentRequirement(run, requirement);
+        var next = service().flatMap(service -> service.experimentRequirement(run, requirement));
         if (next.isEmpty()) clearTarget(message);
         else {
             refresh(next.get(), true);
             publish(next);
         }
+        syncData();
     }
 
     /**
@@ -698,8 +822,10 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      * Settles a finished run: the used-up materials go, tools stay on their benches as they are, and each product goes
      * onto its bench. A product that cannot go there takes another empty bench of the box, or drops beside the table.
      * Returns whether any product dropped.
+     *
+     * @param box 本台还没检查过场地时（刚加载）用的方框 / the box to use while this table has not checked its site yet
      */
-    private boolean settle() {
+    private boolean settle(Optional<ExperimentSite.Box> box) {
         for (var use : holds)
             if (use.role() == ExperimentBenches.Role.MATERIAL && use.consumes() && level.getBlockEntity(use.pos()) instanceof ExperimentBenchBlockEntity bench) {
                 bench.take(use.supply());
@@ -713,8 +839,9 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             else spill.add(use.output().copy());
         }
         if (spill.isEmpty()) return false;
-        if (site.box().isPresent())
-            for (var bench : ExperimentBenches.find(level, site.box().get())) {
+        var space = site.box().or(() -> box);
+        if (space.isPresent())
+            for (var bench : ExperimentBenches.find(level, space.get())) {
                 if (spill.isEmpty()) break;
                 if (bench.problem() == ExperimentBenches.Problem.NONE && bench.stack().isEmpty()
                         && level.getBlockEntity(bench.pos()) instanceof ExperimentBenchBlockEntity target && target.receive(spill.get(0))) {
@@ -825,11 +952,20 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
 
     /**
      * The table is broken: its benches are unlocked with everything still on them, and items from an old save drop.
+     * A run that already counted, waiting for this table to settle it, uses up its materials and puts out its products
+     * first; any other run is lost with its progress.
      */
     public void broken() {
-        if (level instanceof ServerLevel server) com.teammoeg.frostedheart.content.town.ExperimentWorkshop.removed(server, worldPosition, IOwnerTile.getOwner(this));
+        if (level instanceof ServerLevel server) {
+            com.teammoeg.frostedheart.content.town.ExperimentWorkshop.removed(server, worldPosition, IOwnerTile.getOwner(this));
+            team().flatMap(team -> ExperimentRunClock.find(team, key())).filter(this::owns)
+                    .filter(record -> record.outcome() == ExperimentRun.Outcome.SETTLE).ifPresent(record -> {
+                        settle(record.box);
+                        completed++;
+                    });
+        }
         if (level == null) return;
-        release();
+        resetRun();
         for (ItemStack stack : legacy)
             Containers.dropItemStack(level, worldPosition.getX(), worldPosition.getY(), worldPosition.getZ(), stack);
         legacy = new ArrayList<>();
@@ -852,21 +988,23 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     public void onLoad() {
         super.onLoad();
         needsPublish = true;
+        needsResume = true;
     }
 
     @Override
     public void onRemoved() {
-        forget();
+        forget(false);
     }
 
     @Override
     public void onUnloaded() {
-        forget();
+        forget(true);
     }
 
-    private void forget() {
+    /** Leaves the index, except for a started run going on in an unloading chunk, which its record keeps there. */
+    private void forget(boolean unloading) {
         UUID team = IOwnerTile.getOwner(this);
-        if (team != null && level != null && !level.isClientSide)
+        if (team != null && level != null && !level.isClientSide && !(unloading && started()))
             ExperimentTableIndex.remove(team, new ExperimentTableIndex.Key(level.dimension(), worldPosition));
         screens.clear();
         previews.clear();
@@ -876,7 +1014,9 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
 
     @Override
     public void readCustomNBT(CompoundTag nbt, boolean descPacket) {
-        if (!descPacket) pumpTableId = nbt.hasUUID("pump_table_id") ? nbt.getUUID("pump_table_id") : null;
+        // Tables saved while the identity served the pump workshop kept it under its old key.
+        if (!descPacket) tableId = nbt.hasUUID("table_id") ? nbt.getUUID("table_id")
+                : nbt.hasUUID("pump_table_id") ? nbt.getUUID("pump_table_id") : null;
         boolean slotted = false;
         if (!descPacket) {
             session = nbt.hasUUID("session") ? nbt.getUUID("session") : null;
@@ -929,7 +1069,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
 
     @Override
     public void writeCustomNBT(CompoundTag nbt, boolean descPacket) {
-        if (!descPacket && pumpTableId != null) nbt.putUUID("pump_table_id", pumpTableId);
+        if (!descPacket && tableId != null) nbt.putUUID("table_id", tableId);
         if (!descPacket) {
             if (session != null) nbt.putUUID("session", session);
             if (!holds.isEmpty()) nbt.put("holds", ExperimentBenches.Use.write(holds));

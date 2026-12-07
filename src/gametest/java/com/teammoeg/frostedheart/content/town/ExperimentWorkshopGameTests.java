@@ -423,7 +423,7 @@ public final class ExperimentWorkshopGameTests {
             h.assertTrue(order.issue.equals("table_missing"), "replacing the block alone still requires confirmation");
             workshop.rebind(level.getServer());
             workshop.tick(level);
-            h.assertTrue(order.tableId.equals(replacementTable.workshopId()) && !order.issue.equals("table_missing")
+            h.assertTrue(order.tableId.equals(replacementTable.tableId()) && !order.issue.equals("table_missing")
                             && order.delivered == 420 && order.receiver == 420,
                     "confirming the replacement reopens the same batch without resetting the measured water");
 

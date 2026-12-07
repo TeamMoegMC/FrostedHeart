@@ -123,7 +123,7 @@ public final class ExperimentWorkshop {
         var workshop = of(owner);
         if (workshop == null) return;
         var at = GlobalPos.of(level.dimension(), table.getBlockPos());
-        var entry = new Table(at, table.workshopId());
+        var entry = new Table(at, table.tableId());
         if (!entry.equals(workshop.tables.put(at, entry))) {
             workshop.changed();
             workshop.wake();
@@ -350,7 +350,7 @@ public final class ExperimentWorkshop {
                 .sorted(Comparator.comparingDouble(t -> origin.distanceToSqr(Vec3.atCenterOf(t.pos.pos())))).toList();
         for (Table table : selected) {
             if (!level.hasChunkAt(table.pos.pos()) || !(level.getBlockEntity(table.pos.pos()) instanceof ExperimentTableBlockEntity entity)
-                    || !entity.workshopId().equals(table.id) || !owner.getId().equals(IOwnerTile.getOwner(entity))) continue;
+                    || !entity.tableId().equals(table.id) || !owner.getId().equals(IOwnerTile.getOwner(entity))) continue;
             if (entity.status() == ExperimentTableBlockEntity.Status.RUNNING || entity.status() == ExperimentTableBlockEntity.Status.PAUSED) continue;
             if (pumpTasks == null) {
                 var box = requirement.space().site().map(site -> ExperimentSite.Box.of(table.pos.pos(), site))
@@ -583,7 +583,7 @@ public final class ExperimentWorkshop {
             return false;
         }
         if (level.hasChunkAt(order.table.pos()) && level.getBlockEntity(order.table.pos()) instanceof ExperimentTableBlockEntity entity
-                && !order.tableId.equals(entity.workshopId())) {
+                && !order.tableId.equals(entity.tableId())) {
             waitFor("table_missing", now, 20);
             return false;
         }

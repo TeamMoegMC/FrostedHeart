@@ -566,7 +566,7 @@ def setup_flat(ctx):
           "/weather clear", "/time set 6000", "/clear @s")
     projects = ["no_site", "base_site", "enclosed_room", "open_air", "animals", "returns", "refund", "breakage",
                 "preview",
-                "benches_extra", "benches_split", "benches_tag", "benches_products", "overlap"]
+                "benches_extra", "benches_split", "benches_tag", "benches_products", "overlap", "offline"]
     if ctx.args.twr:
         projects += ["the_winter_rescue:prospecting"] + [f"twr_test:{project}" for project in TWR_LATER_STAGES]
     for project in projects:
@@ -1559,9 +1559,88 @@ def legacy(ctx):
               ctx.table(pos).summary())
 
 
+def offline_record(ctx, pos):
+    """The team's run on the table at pos, from /knowledge experiments list: (progress, duration, outcome, line) or None."""
+    place = f"{pos[0]}, {pos[1]}, {pos[2]}"
+    for reply in ctx.b.cmd("/knowledge experiments list"):
+        if place not in reply:
+            continue
+        found = re.search(r"(\d+)/(\d+)", reply)
+        outcome = next((word for word in ("SETTLE", "RELEASE") if reply.rstrip().endswith(word)), "")
+        return (int(found.group(1)), int(found.group(2)), outcome, reply) if found else None
+    return None
+
+
+def chunk_unloaded(ctx, pos):
+    """Commands only reach loaded chunks: no block data back means the chunk is unloaded."""
+    return not any("{" in reply for reply in ctx.b.cmd(f"/data get block {pos[0]} {pos[1]} {pos[2]}"))
+
+
+def offline(ctx):
+    """A started run keeps time with its chunk unloaded, counts while nobody is there, and settles on the way back."""
+    ctx.begin("offline")
+    b, (x, y, z) = ctx.b, (3000, Y, 0)
+    pos, bench = (x, y, z), (x, y, z + 2)
+    ctx.pad(x, z, 2)
+    b.cmd(f"/setblock {x} {y} {z} frostedresearch:experiment_table")
+    ctx.bench(bench, "minecraft:clay_ball", 1)
+    ctx.open_table(pos, (x + 0.5, y, z - 1.5))
+    ctx.view("离开计时试验")
+    ctx.press("选用这项实验")
+    b.wait(20)
+    ctx.press("开始实验")
+    state = ctx.table(pos)
+    ctx.check("running, the clay locked on its bench", state.status == "RUNNING" and ctx.bench_state(bench).lock == "SUPPLY",
+              (state.summary(), ctx.bench_state(bench)))
+    ctx.close()
+    ctx.lookout(pos, back=4, up=2)
+    b.wait(30)
+    ctx.shot("offline-running-label")
+
+    # 6000 blocks away: the site is far out of view, and the spawn chunks are at the origin.
+    b.cmd(f"/tp @s {-x + 0.5} {Y + 4} 0.5")
+    unloaded = False
+    for _ in range(20):
+        b.wait(20)
+        if chunk_unloaded(ctx, pos):
+            unloaded = True
+            break
+    ctx.check("the site's chunk unloads once the player is away", unloaded, None)
+    first = offline_record(ctx, pos)
+    b.wait(200)
+    second = offline_record(ctx, pos)
+    ctx.check("the run keeps time while its chunk stays unloaded",
+              first and second and second[0] > first[0] and chunk_unloaded(ctx, pos), (first, second))
+    record, waited = second, 0
+    while record and record[2] != "SETTLE" and waited < 1600:
+        b.wait(100)
+        waited += 120
+        record = offline_record(ctx, pos)
+    ctx.check("the run finishes while the player is away", record and record[2] == "SETTLE" and chunk_unloaded(ctx, pos),
+              record)
+    messages = " ".join(b.run("messages").get("messages", [])[-20:])
+    ctx.check("the team hears of the completion and where the table is",
+              "实验完成" in messages and f"{x}, {y}, {z}" in messages, messages[-400:])
+    ctx.shot("offline-completed-away-notice", chat=True)
+
+    # Back at the table: the run settles as its chunk loads.
+    b.cmd(f"/tp @s {x + 0.5} {y + 2} {z - 3.5}")
+    b.wait(60)
+    state = ctx.table(pos)
+    brick = ctx.bench_state(bench)
+    ctx.check("on return the clay is used up and the brick lies on the freed bench",
+              brick.item == "minecraft:brick" and not brick.lock, brick)
+    ctx.check("the table says the run finished while away",
+              state.message == "completed_away" and state.status == "IDLE", state.summary())
+    ctx.check("the run's record is gone once settled", offline_record(ctx, pos) is None, None)
+    ctx.lookout(pos, back=4, up=2)
+    b.wait(20)
+    ctx.shot("offline-completed-away-label")
+
+
 FLAT = [no_site, base_site, enclosed_room, open_air, animals, returns, refund, twr_prospecting, compact, journal,
         benches_preview, benches_split, benches_tag, benches_products, overlap, legacy,
-        preview_end, english, sounds, breakage, twr_later_stages, not_owned]
+        preview_end, english, sounds, breakage, twr_later_stages, not_owned, offline]
 
 
 # ---------------------------------------------------------------------------------------------------------------------

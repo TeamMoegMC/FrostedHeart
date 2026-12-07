@@ -86,7 +86,41 @@ public final class KnowledgeCommands {
                                 .then(Commands.argument("idea", ResourceLocationArgument.id())
                                         .suggests((context, builder) -> SharedSuggestionProvider.suggestResource(KnowledgeDefinitions.current().ideas().keySet(), builder))
                                         .executes(context -> completeProject(context, ResourceLocationArgument.getId(context, "idea")))))));
+        // Started experiment runs keep time in the team's records; these list and forget them, as when a world edit
+        // left a run whose table will never load again.
+        root.then(Commands.literal("experiments").requires(source -> source.hasPermission(2))
+                .then(Commands.literal("list").executes(KnowledgeCommands::listExperiments))
+                .then(Commands.literal("clear")
+                        .executes(context -> clearExperiments(context, Optional.empty()))
+                        .then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
+                                .executes(context -> clearExperiments(context, Optional.of(
+                                        net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(context, "pos")))))));
         return root;
+    }
+
+    /** One line per started run of the player's team: where, which requirement, its state and progress. */
+    private static int listExperiments(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        var team = com.teammoeg.chorda.dataholders.team.CTeamDataManager.get(context.getSource().getPlayerOrException());
+        var runs = com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRunClock.runs(team);
+        if (runs.isEmpty()) return feedback(context, "NONE");
+        for (var run : runs) {
+            String line = run.dimension().location() + " " + run.pos().toShortString() + " " + run.requirement() + " " + run.status()
+                    + (run.reason().isEmpty() ? "" : " (" + run.reason() + ")") + " " + run.progress() + "/" + run.duration()
+                    + (run.outcome() == com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRun.Outcome.NONE ? "" : " " + run.outcome());
+            context.getSource().sendSuccess(() -> Component.literal(line), false);
+        }
+        return runs.size();
+    }
+
+    /** Forgets the player's team's runs, or the one at {@code pos} in the player's dimension. */
+    private static int clearExperiments(CommandContext<CommandSourceStack> context, Optional<net.minecraft.core.BlockPos> pos)
+            throws CommandSyntaxException {
+        var player = context.getSource().getPlayerOrException();
+        int removed = com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRunClock.clear(
+                com.teammoeg.chorda.dataholders.team.CTeamDataManager.get(player),
+                pos.map(at -> new com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableIndex.Key(player.level().dimension(), at)));
+        context.getSource().sendSuccess(() -> Component.literal("CLEARED " + removed), false);
+        return removed;
     }
 
     private interface KeyCommand {

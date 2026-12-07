@@ -181,3 +181,21 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 .\gradlew.bat --offline runGameTestServer -Pm4CharcoalPitTests -Pm5Tests '-PgameTestNamespaces=frostedresearch_pump,frostedheart_institute,frostedresearch_drafting,frostedresearch_m2,frostedresearch_m4,frostedresearch_m4_cp,frostedresearch_m5,frostedresearch_m6,frostedresearch_m6_devices,frostedresearch_airflow' '-PgameTestDirectory=build/research-precommit'
 .\gradlew.bat --offline runGameTestServer -x cleanResearchGameTestWorld -Pm4CharcoalPitTests -Pm5Tests '-PgameTestNamespaces=frostedresearch_pump_restart' '-PgameTestDirectory=build/research-precommit'
 ```
+
+## 实验台离线计时回归
+
+命名空间 `frostedresearch_offline` 覆盖开工后的计时（[实验台](../../docs/knowledge/experiment-table.md#开工后的计时)）：实验台区块真正卸载后到点、结算与回来落地，研究员班次在卸载期间同样生效，在场时只有世界被改动才暂停而光照变化不暂停，两台争最后一次只算一次，离开期间研究在别处完成只解锁，卸载的实验仍占着空间，拆台结束运行，以及没有记录的实验台补建记录。每个用例单独一个批次，因为它们装自己的研究定义，有的还改昼夜。
+
+```bash
+./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_offline -PgameTestDirectory=build/experiment-offline
+```
+
+跨重启用 `frostedresearch_offline_restart`，两条命令共用一个世界。第一条留下一项还在运行、一项离开期间已完成的实验，第二条核对两条运行记录随队伍数据恢复、在实验台加载前就进了索引、运行中的继续计时，以及加载后落地。项目定义放在测试数据包 `data/frostedresearch_offline/frostedresearch/knowledge/`，两个进程启动时都有。
+
+```bash
+./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_offline_restart -PteamTownPersistencePhase=seed -PgameTestDirectory=build/experiment-offline-restart
+```
+
+```bash
+./gradlew runGameTestServer -x cleanResearchGameTestWorld -PgameTestNamespaces=frostedresearch_offline_restart -PgameTestDirectory=build/experiment-offline-restart
+```

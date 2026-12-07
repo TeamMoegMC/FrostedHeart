@@ -36,12 +36,15 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 运行时的队伍实验台索引：每张已加载、选用了实验的实验台一条，不存盘。研究所据此安排实验操作岗位，札记和实验台列表据此显示
- * 「在另一张实验台运行中」。条目在实验台状态变化时更新，岗位相关字段变化时发出 {@link PostChanged}。
+ * 运行时的队伍实验台索引：每张选用了实验的已加载实验台一条，外加所有已开工的实验，后者来自队伍的运行记录
+ * （{@link TeamExperimentData}），区块卸载后照样在。研究所据此安排实验操作岗位，札记和实验台列表据此显示
+ * 「在另一张实验台运行中」，空间互斥据此判断。条目在实验台或运行记录变化时更新，岗位相关字段变化时发出 {@link PostChanged}。
  * <p>
- * The runtime index of a team's experiment tables: one entry per loaded table with a chosen experiment, never saved.
- * The institute staffs experiment posts from it, and the journal and table lists show where each experiment runs.
- * Entries change with the table's state; a change to the post fires {@link PostChanged}.
+ * The runtime index of a team's experiment tables: one entry per loaded table with a chosen experiment, plus every
+ * started run from the team's records ({@link TeamExperimentData}), which stay while their chunks are unloaded. The
+ * institute staffs experiment posts from it, the journal and table lists show where each experiment runs, and the
+ * space check finds started runs here. Entries change with the table or the run; a change to the post fires
+ * {@link PostChanged}.
  */
 @net.minecraftforge.fml.common.Mod.EventBusSubscriber(modid = com.teammoeg.frostedresearch.FRMain.MODID)
 public final class ExperimentTableIndex {
@@ -127,7 +130,16 @@ public final class ExperimentTableIndex {
     }
 
     /**
-     * Forgets a table that lost its experiment, unloaded or was removed.
+     * 服务器启动时放回保存的运行记录，不发岗位事件：研究所的岗位已随建筑数据保存。
+     * Puts back a saved run when the server starts, without a post event: the institute saved its posts itself.
+     */
+    public static void restore(UUID team, Entry entry) {
+        TEAMS.computeIfAbsent(team, id -> new ConcurrentHashMap<>()).put(entry.key(), entry);
+    }
+
+    /**
+     * Forgets a table that lost its experiment or was removed. A table with a started run keeps its entry when its
+     * chunk unloads, since the run goes on.
      */
     public static void remove(UUID team, Key key) {
         Map<Key, Entry> tables = TEAMS.get(team);
@@ -179,7 +191,7 @@ public final class ExperimentTableIndex {
     /**
      * 与给定方框重叠、实验已开始的其他实验台，不分队伍。进行中的实验空间不许重叠。
      * Other tables of any team, in the same dimension, whose started run's box overlaps the given box: a running
-     * experiment's space is its own until the run ends. Tables in unloaded chunks are not known here.
+     * experiment's space is its own until the run ends, its table loaded or not.
      */
     public static List<Entry> occupying(ResourceKey<Level> dimension, ExperimentSite.Box box, BlockPos self) {
         List<Entry> out = new java.util.ArrayList<>();

@@ -270,6 +270,22 @@ public record ExperimentReport(List<Line> lines) {
         }
 
         /**
+         * 开工后这一行不满足是否让实验暂停：只看世界被改动的项（方块、生物、实验桌）。光照和温度只在开工时查；方框没加载的部分
+         * 保持离开时的样子；研究员由运行计时器判断。
+         * <p>
+         * Whether this line, failing, pauses a started run: only what a change to the world fails, its blocks, creatures
+         * and benches. Light and temperature are judged at the start only, an unloaded part of the box stays as it was
+         * left, and researchers are judged by the run's clock.
+         */
+        public boolean pausesStarted() {
+            if (tier == Tier.CREW || !pauses()) return false;
+            return switch (key) {
+                case "site.light", "site.temperature", "site.unloaded", "site.biome", "site.altitude" -> false;
+                default -> true;
+            };
+        }
+
+        /**
          * The line's text, {@code gui.frostedresearch.experiment.<key>} with its arguments.
          */
         public Component component() {

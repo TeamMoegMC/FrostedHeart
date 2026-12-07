@@ -1,0 +1,7 @@
+{
+  "title": "Offline restart result",
+  "result": {
+    "type": "finding",
+    "id": "frostedresearch_offline:restart_result"
+  }
+}
