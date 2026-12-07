@@ -34,18 +34,10 @@ import net.minecraft.world.entity.player.Inventory;
 
 /** Menu bridge for the synchronized client-side research institute snapshot. */
 public class ResearchInstituteMenu extends CBlockEntityMenu<ResearchInstituteBlockEntity> {
-    private final com.teammoeg.chorda.menu.CCustomMenuSlot.CDataSlot<List<net.minecraft.network.chat.Component>> commissionStatus;
-
     public ResearchInstituteMenu(int id, Inventory inventory, ResearchInstituteBlockEntity blockEntity) {
         // An information-only building: the notice-board screen shows no player inventory.
         super(FHMenuTypes.RESEARCH_INSTITUTE.get(), blockEntity, id, inventory.player, 0);
-        var slots = com.teammoeg.chorda.menu.CCustomMenuSlot.SLOT_TEXT;
-        commissionStatus = com.teammoeg.chorda.menu.CCustomMenuSlot.create(this, slots);
-        if (!inventory.player.level().isClientSide) commissionStatus.bind(() -> getTown().flatMap(TeamTown::getTownData)
-                .map(data -> data.experimentWorkshop().display()).orElse(List.of()));
     }
-
-    public List<net.minecraft.network.chat.Component> commissionStatus() { return commissionStatus.getValue(); }
 
     public Optional<ResearchInstituteBuilding> getBuilding() {
         return blockEntity.getBuilding();

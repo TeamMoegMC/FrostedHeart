@@ -56,11 +56,6 @@ public final class PrototypePumpBlockEntity extends KineticBlockEntity {
 
     /** An empty-hand use starts the current measured experiment for this team's pump. */
     void interact(ServerPlayer player) {
-        var workshop = com.teammoeg.frostedheart.content.town.ExperimentWorkshop.of(CTeamDataManager.get(player));
-        if (com.teammoeg.frostedheart.content.town.ExperimentWorkshop.controlled(player.serverLevel(), worldPosition)) {
-            if (workshop != null) workshop.display().forEach(message -> player.displayClientMessage(message, true));
-            return;
-        }
         var service = KnowledgeService.forPlayer(player);
         if (trial != null && (!sameRig(player.serverLevel()) || !refreshTrial(player.serverLevel()))) clearTrial(player.serverLevel());
         if (trial != null && !trial.team().equals(service.teamId())) {
@@ -72,8 +67,7 @@ public final class PrototypePumpBlockEntity extends KineticBlockEntity {
             return;
         }
         for (var run : service.state().research().values()) {
-            if (!run.open() || service.standby(run.id())
-                    || com.teammoeg.frostedheart.content.town.ExperimentWorkshop.ownsRun(service.teamId(), run.id())) continue;
+            if (!run.open() || service.standby(run.id())) continue;
             for (var requirement : service.requirements(run)) {
                 if (requirement.measurement().map(ProjectRequirement.Measurement::type).orElse(null)
                         != ProjectRequirement.Measurement.Type.PUMP_DELIVERY

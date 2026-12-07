@@ -1,28 +1,21 @@
 # 流体运输
 
 - Status: `Current`（按源码和包数据核对，验证范围见文末）
-- Last verified: 2026-12-07（委托施工落点规则）
-- Scope: 《冬季救援》T2 流体运输研究、现场泵送、研究员委托与蒸汽动力前置
-- Code anchors: `the_winter_rescue:fluid_transport`、`frostedresearch:water_collected`、`item.filled_container`、`PrototypePumpBlockEntity`、`ExperimentTankBlock`、`ExperimentWorkshop`、`ExperimentWorkOrder`、`ResearchHistory.PumpReport`
+- Last verified: 2026-12-07（移除研究员委托）
+- Scope: 《冬季救援》T2 流体运输研究、现场泵送与蒸汽动力前置
+- Code anchors: `the_winter_rescue:fluid_transport`、`frostedresearch:water_collected`、`item.filled_container`、`PrototypePumpBlockEntity`、`ExperimentTankBlock`、`ResearchHistory.PumpReport`
 
 在世界中用桶或陶桶成功盛取普通水时，每次有 5% 的基础概率获得想法。队伍掌握齿轮设计时加 20 个百分点，合计 25%。也可以在绘图台联络三份物品观察，分别是有内容的液体容器或桶、小齿轮和铜板。旧容器观察缺少内容记录时可重新检视。队伍学会想法并掌握齿轮设计后开题。
 
 1. 完成 `frostedresearch:drafting/four_blade_pump` 四叶转子绘图，图纸通过校验时队伍即取得「转子设计」发现。队伍已有「转子设计」时直接进入排列泵零件的阶段。图纸标出轴心和右侧桨叶的 R20 圆弧圆心（24, 0）mm。用圆规依次点击圆心和圆周落笔。
 2. 完成 `frostedresearch:nesting_pack`，把全部零件装进槽内。
 3. 在阶段 `pump_assembly` 装配试验泵。现场用实验台和三张实验桌，在 5×5×5 的封闭场地内投入 3 铜板、1 铜锭、1 普通齿轮（青铜、铸铁或钢），累计 **200 有效游戏刻**后生成一台 `frostedresearch:prototype_pump`。验收后队伍同时解锁相同材料的补泵配方 `the_winter_rescue:research/prototype_pump`。
-4. 进入 `pumping`，送达 **1,000 mB** 普通水。获得「泵送给水」`the_winter_rescue:pumped_water_supply` 后定稿。现场路线在绘图台定稿，标准委托会尝试自动定稿。正式成果解锁管道、机械泵与流体储罐，满足 `steam_powerd` 的 `fluid_transport` 前置。管道设计覆盖横竖两种工作台配方，旧研究的配方效果按[旧档映射](../research/legacy-content-disposition.md)承接。
+4. 进入 `pumping`，送达 **1,000 mB** 普通水。获得「泵送给水」`the_winter_rescue:pumped_water_supply` 后在绘图台定稿。正式成果解锁管道、机械泵与流体储罐，满足 `steam_powerd` 的 `fluid_transport` 前置。管道设计覆盖横竖两种工作台配方，旧研究的配方效果按[旧档映射](../research/legacy-content-disposition.md)承接。
 
 ## 手动现场试验
 
 - 放下试验泵，让出口接一个空的 `frostedresearch:experiment_tank` 或能从对应面进水的相邻容器。入口可接相邻液箱或普通源水。把 Create 手摇曲柄接到试验泵的水平轴面，再空手使用试验泵登记当前试验。试验泵从相邻方块取水，普通流动水不会直接作为一桶水收取。
 - 有有效转速时，试验泵每刻最多向接收端送 **10 mB**。`1,000 mB` 需要至少 **100 个有效刻**。以接收端实际接受量为准，停轴、过载、接收端已满、模拟传输和直接灌接收端均不会增加送达。现场报告与本次安装绑定，现场泵或接收端被替换会结束绑定。
 - 实验液箱容量 **1,000 mB**，可用液体容器交互。试验泵、鼓风口和实验液箱的方块与外观安排见[试验原型外观](prototype-appearances.md)。
-
-## 标准委托
-
-1. 玩家先放置并打开实验台完成登记。打开研究所，由队伍在已有流体运输研究的情况下发出「委托」。工单从附近已加载的登记台寻找可用朝向，预留 **7×7** 工位。工位使用仓库里的建材、门、火把、实验桌、两只实验液箱、曲柄和装配材料，已匹配的位置直接沿用。新增方块只放入标准布局的空气格，门的上下格均须为空气。首版每队同时一张工单，每单安排一名符合现行资格的研究员，默认施工每单元需要 **4 有效刻**。
-2. 研究员在班次内累计工作。标准工位的水量和送达量保存在队伍工单中，研究员可使用队伍仓库里装满一桶普通水的容器补给。工单以 **10 mB/有效刻** 从供液箱转入接收箱，满 `1,000 mB` 时为当前批次入档。玩家可以从绑定的接收箱取水，取水只影响剩余箱量。
-3. 玩家可以在工位接手并再次交还。接手后须留在工位附近，泵送靠操作绑定的曲柄。研究员托管时，工单用城镇已有的服务端循环推进。工作地点卸载后，已记账的施工等待区块自然加载再落地。装置落地前检查队伍记录的保存版本。加载中的施工单元遇到阻挡时延后处理，其余已付款单元可继续落地。施工回执与方块同区块保存，已结束的批次在队伍记录已保存且区块再次加载时清理回执。
-4. 拆除主实验台会暂停工单。玩家在原位置放回实验台后选择「重新绑定」。暂停保留当前批次、施工、工时和送达量。取消结束这次批次，同一轮研究已通过的装配仍可沿用，新的未验收泵送从 **0 mB** 重新计量。没有原泵或库存泵时，玩家按已解锁配方补制后入库。取消和完成后的待交割物资在加载现场后处理，首版工单按整个场地结算。
 
 工程验收和已知缺项见[试验泵实施计划](../../plans/2026-12-06_17-14-02_fluid-transport-pump-playthrough.md)。

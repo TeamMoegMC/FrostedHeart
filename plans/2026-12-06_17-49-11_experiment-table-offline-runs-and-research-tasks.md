@@ -2,7 +2,7 @@
 
 - Time: `2026-12-06 17:49:11 -06:00`
 - Authors: `项目所有者（yuesha-yc）：方向与取舍；Claude（Anthropic Opus 5.5）：调查与方案`
-- Status: `in-progress`。决定已由项目所有者确认（2026-12-06）；步骤 1 已实现（见结果），步骤 2 动手前先与 dasb 对齐（见未决问题 1）。
+- Status: `in-progress`。决定已由项目所有者确认（2026-12-06）；步骤 1、2 已实现（见结果），步骤 3 未开始。
 - Scope: `frostedresearch` 实验台、实验桌与实验运行；城镇研究所的实验操作岗位；移除 `ExperimentWorkshop` 研究员委托；研究所与札记的实验任务清单。
 - Related: [实验台现状](../docs/knowledge/experiment-table.md) · [实验台翻新与研究岗位](2026-11-30_23-44-06_experiment-table-renovation-research-posts.md) · [实验桌](2026-12-01_14-39-07_experiment-bench.md) · [统一研究实验委托](2026-12-06_23-29-00_unified-research-experiment-jobs.md)（本计划确认后由它标为 `superseded`） · [流体运输](../docs/knowledge/fluid-transport.md) · [研究所](../docs/town/town-model.md#24-研究所) · 提交 `c424c3444`
 
@@ -284,4 +284,5 @@
   - 重启测试的研究定义放在测试数据包里。
   
   验证见[开发日记](../diary/2026-12-06_18-44-36_experiment-offline-runs.md)。现行行为见[实验台](../docs/knowledge/experiment-table.md#开工后的计时)。
-- 步骤 2、3：未开始。
+- 步骤 2（2026-12-06）：已实现，按设计第 9 节删除并还原。另外删了只有委托用到的 `ExperimentTankBlock.storedWater`、`restoreWater`，并把整合包流体运输说明中的委托一句去掉。验证见[开发日记](../diary/2026-12-06_19-25-15_experiment-commission-removal.md)。dasb 的计划仍待他本人或经他同意后标为 `superseded`。
+- 步骤 3：未开始。

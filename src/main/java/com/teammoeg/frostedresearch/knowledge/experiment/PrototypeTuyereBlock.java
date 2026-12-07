@@ -70,9 +70,7 @@ public final class PrototypeTuyereBlock extends KineticBlock implements EntityBl
     @Override public Direction.Axis getRotationAxis(BlockState state) { return shaft(state).getAxis(); }
 
     @Override public boolean hasShaftTowards(LevelReader level, BlockPos pos, BlockState state, Direction face) {
-        return state.getValue(PUMP) && face == shaft(state)
-                && (!(level instanceof net.minecraft.server.level.ServerLevel server)
-                || !com.teammoeg.frostedheart.content.town.ExperimentWorkshop.controlled(server, pos));
+        return state.getValue(PUMP) && face == shaft(state);
     }
 
     @Override protected boolean areStatesKineticallyEquivalent(BlockState oldState, BlockState newState) {
@@ -120,9 +118,6 @@ public final class PrototypeTuyereBlock extends KineticBlock implements EntityBl
     }
 
     @Override public List<ItemStack> getDrops(BlockState state, LootParams.Builder builder) {
-        if (state.getValue(PUMP) && builder.getOptionalParameter(net.minecraft.world.level.storage.loot.parameters.LootContextParams.BLOCK_ENTITY)
-                instanceof PrototypePumpBlockEntity pump && pump.getLevel() instanceof net.minecraft.server.level.ServerLevel server
-                && com.teammoeg.frostedheart.content.town.ExperimentWorkshop.controlled(server, pump.getBlockPos())) return List.of();
         return List.of(new ItemStack(state.getValue(PUMP) ? FRContents.Items.PROTOTYPE_PUMP.get() : asItem()));
     }
 }

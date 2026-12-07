@@ -227,6 +227,25 @@ public final class ExperimentOfflineRunGameTests {
         return true;
     }
 
+    @GameTest(template = "empty", batch = "offline_old_town_data", timeoutTicks = 20)
+    public static void townDataSavedWithTheRemovedCommissionStillLoads(GameTestHelper h) {
+        var team = TownBuildingGameTests.newTeam(h, "offline-old-town");
+        TeamTownData data = team.getData(FHSpecialDataTypes.TOWN_DATA);
+        var saved = (net.minecraft.nbt.CompoundTag) TeamTownData.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, data)
+                .getOrThrow(false, message -> {
+                    throw new IllegalStateException(message);
+                });
+        // The shape the research commission saved before it was removed.
+        var workshop = new net.minecraft.nbt.CompoundTag();
+        workshop.put("tables", new net.minecraft.nbt.ListTag());
+        workshop.put("refunds", new net.minecraft.nbt.ListTag());
+        saved.put("experimentWorkshop", workshop);
+        var loaded = TeamTownData.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, saved);
+        h.assertTrue(loaded.result().isPresent(), "a town saved with the old commission still loads: " + loaded.error());
+        h.assertTrue(loaded.result().get().name.equals(data.name), "and keeps its own fields: " + loaded.result().get().name);
+        h.succeed();
+    }
+
     @GameTest(template = "empty", batch = "offline_lines", timeoutTicks = 20)
     public static void onlyWhatTheWorldChangesPausesAStartedRun(GameTestHelper h) {
         var base = ExperimentReport.Tier.BASE;

@@ -173,13 +173,12 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 独立栽培橡树原型验证使用 `frostedheart_cultivated_oak` 命名空间；配置、试用方式和验证范围见[栽培橡树](../../docs/climate/cultivated-oak.md)。
 
-## 研究员委托与泵送回归
+## 研究回归
 
-使用 JDK 17。主流程覆盖设备实际输水、普通装配、受阻保留原方块、接手与交还、卸载区块后完工、取消和复工。第二条命令用同一存档另起进程，核对工单、报告、箱量、设备和施工回执。
+使用 JDK 17（macOS、Linux 用 `./gradlew`）。覆盖实验台与实验桌、开工后的计时、研究所岗位、试验泵的手动现场泵送、绘图与 m2–m6 的研究设备：
 
 ```powershell
-.\gradlew.bat --offline runGameTestServer -Pm4CharcoalPitTests -Pm5Tests '-PgameTestNamespaces=frostedresearch_pump,frostedheart_institute,frostedresearch_drafting,frostedresearch_m2,frostedresearch_m4,frostedresearch_m4_cp,frostedresearch_m5,frostedresearch_m6,frostedresearch_m6_devices,frostedresearch_airflow' '-PgameTestDirectory=build/research-precommit'
-.\gradlew.bat --offline runGameTestServer -x cleanResearchGameTestWorld -Pm4CharcoalPitTests -Pm5Tests '-PgameTestNamespaces=frostedresearch_pump_restart' '-PgameTestDirectory=build/research-precommit'
+.\gradlew.bat --offline runGameTestServer -Pm4CharcoalPitTests -Pm5Tests '-PgameTestNamespaces=frostedresearch,frostedresearch_offline,frostedresearch_pump,frostedheart_institute,frostedresearch_drafting,frostedresearch_m2,frostedresearch_m4,frostedresearch_m4_cp,frostedresearch_m5,frostedresearch_m6,frostedresearch_m6_devices,frostedresearch_airflow' '-PgameTestDirectory=build/research-precommit'
 ```
 
 ## 实验台离线计时回归

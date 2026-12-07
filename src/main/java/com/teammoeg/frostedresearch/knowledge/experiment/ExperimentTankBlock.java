@@ -32,10 +32,6 @@ public final class ExperimentTankBlock extends BaseEntityBlock {
                                             InteractionHand hand, BlockHitResult hit) {
         if (!FluidUtil.getFluidHandler(player.getItemInHand(hand)).isPresent()) return InteractionResult.PASS;
         if (level.isClientSide) return InteractionResult.SUCCESS;
-        if (player instanceof net.minecraft.server.level.ServerPlayer server) {
-            var result = com.teammoeg.frostedheart.content.town.ExperimentWorkshop.useTank(server.serverLevel(), pos, server, hand);
-            if (result.isPresent()) return result.get();
-        }
         return FluidUtil.interactWithFluidHandler(player, hand, level, pos, hit.getDirection())
                 ? InteractionResult.CONSUME : InteractionResult.PASS;
     }
@@ -50,17 +46,7 @@ public final class ExperimentTankBlock extends BaseEntityBlock {
             super(FRContents.BlockEntityTypes.EXPERIMENT_TANK.get(), pos, state);
         }
 
-        public int storedWater() { return tank.getFluidAmount(); }
-
-        public void restoreWater(int amount) {
-            tank.setFluid(amount > 0 ? new net.minecraftforge.fluids.FluidStack(Fluids.WATER, amount)
-                    : net.minecraftforge.fluids.FluidStack.EMPTY);
-            setChanged();
-        }
-
         @Override public <T> LazyOptional<T> getCapability(Capability<T> cap, Direction side) {
-            if (cap == ForgeCapabilities.FLUID_HANDLER && level instanceof net.minecraft.server.level.ServerLevel server
-                    && com.teammoeg.frostedheart.content.town.ExperimentWorkshop.controlled(server, worldPosition)) return LazyOptional.empty();
             return cap == ForgeCapabilities.FLUID_HANDLER && !isRemoved() ? fluid.cast() : super.getCapability(cap, side);
         }
 

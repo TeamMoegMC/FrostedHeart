@@ -357,10 +357,6 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             return false;
         }
         if (status != Status.PREPARING) return false;
-        if (com.teammoeg.frostedheart.content.town.ExperimentWorkshop.ownsRun(service.teamId(), run)) {
-            message = "commission_running";
-            return false;
-        }
         if (definition.get().measurement().isPresent()) {
             message = "pump_start_at_device";
             return false;
@@ -563,11 +559,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         if (running || scanned.box().isEmpty() || level == null)
             return scanned.withOccupied(List.of(), Optional.empty());
         var others = ExperimentTableIndex.occupying(level.dimension(), scanned.box().get(), worldPosition);
-        if (others.isEmpty()) {
-            if (level instanceof ServerLevel server && com.teammoeg.frostedheart.content.town.ExperimentWorkshop.occupies(server, scanned.box().get()))
-                return scanned.withOccupied(List.of(), Optional.of(new Line("site.occupied", List.of(Arg.text(worldPosition.toShortString())), false, Tier.BASE)));
-            return scanned.withOccupied(List.of(), Optional.empty());
-        }
+        if (others.isEmpty()) return scanned.withOccupied(List.of(), Optional.empty());
         BlockPos at = others.get(0).pos();
         return scanned.withOccupied(others.stream().map(entry -> entry.box().orElseThrow()).toList(), Optional.of(new Line("site.occupied",
                 List.of(Arg.text(at.getX() + ", " + at.getY() + ", " + at.getZ())), false, Tier.BASE)));
@@ -956,8 +948,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      * first; any other run is lost with its progress.
      */
     public void broken() {
-        if (level instanceof ServerLevel server) {
-            com.teammoeg.frostedheart.content.town.ExperimentWorkshop.removed(server, worldPosition, IOwnerTile.getOwner(this));
+        if (level instanceof ServerLevel) {
             team().flatMap(team -> ExperimentRunClock.find(team, key())).filter(this::owns)
                     .filter(record -> record.outcome() == ExperimentRun.Outcome.SETTLE).ifPresent(record -> {
                         settle(record.box);

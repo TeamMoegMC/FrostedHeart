@@ -119,8 +119,6 @@ public final class ResearchPostPlanner {
                         .thenComparing(ExperimentTableIndex.Entry::pos))
                 .forEach(entry -> wanted.put(ref(entry), entry));
 
-        town.getTownData().flatMap(data -> data.experimentWorkshop().post()).ifPresent(entry -> wanted.put(ref(entry), entry));
-
         record Candidate(Resident resident, ResearchInstituteBuilding institute) {
         }
         Map<UUID, Candidate> candidates = new LinkedHashMap<>();
@@ -235,7 +233,6 @@ public final class ResearchPostPlanner {
         if (server == null || server.getTickCount() % 20 != 7) return;
         Set<UUID> teams = new HashSet<>(ExperimentTableIndex.teams());
         teams.addAll(ON_SITE.keySet());
-        teams.addAll(com.teammoeg.frostedheart.content.town.ExperimentWorkshop.activeTeams());
         for (UUID team : teams) holder(team).flatMap(ResearchPostPlanner::town).ifPresent(town -> place(team, town));
     }
 
@@ -251,9 +248,7 @@ public final class ResearchPostPlanner {
         ServerLevel level = sim == null ? null : sim.activeLevel();
         if (level != null) {
             boolean workTime = BehaviorSystem.isWorkTime(level);
-            var posts = new ArrayList<>(ExperimentTableIndex.posts(team));
-            town.getTownData().flatMap(data -> data.experimentWorkshop().post()).ifPresent(posts::add);
-            for (var entry : posts) {
+            for (var entry : ExperimentTableIndex.posts(team)) {
                 if (!entry.started() || !workTime || entry.box().isEmpty() || !entry.dimension().equals(level.dimension()))
                     continue;
                 var post = ref(entry);

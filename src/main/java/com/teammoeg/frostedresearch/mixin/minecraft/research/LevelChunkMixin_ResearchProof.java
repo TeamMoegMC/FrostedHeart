@@ -14,9 +14,6 @@ public class LevelChunkMixin_ResearchProof {
     @Shadow @Final private Level level;
     @Inject(method="setBlockState",at=@At("RETURN"))
     private void changed(BlockPos pos,BlockState next,boolean moving,CallbackInfoReturnable<BlockState> ci) {
-        if (level instanceof ServerLevel server && ci.getReturnValue() != null && ci.getReturnValue() != next) {
-            PendingResearchProofs.blockChanged(server, pos);
-            com.teammoeg.frostedheart.content.town.ExperimentWorkshop.blockChanged(server, pos);
-        }
+        if(level instanceof ServerLevel server && ci.getReturnValue()!=null && ci.getReturnValue()!=next) PendingResearchProofs.blockChanged(server,pos);
     }
 }

@@ -199,8 +199,6 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
                 ? CodecUtil.defaultSupply(CodecUtil.catchingCodec(TownConnectivity.RESULT_CODEC), () -> TownConnectivity.EMPTY).fieldOf("roads")
                 : MapCodec.unit(TownConnectivity.EMPTY))
             .forGetter(o -> o.connectivity.view())))
-        .add(CodecUtil.wrap((withRoads ? ExperimentWorkshop.CODEC.optionalFieldOf("experimentWorkshop") : MapCodec.<Optional<ExperimentWorkshop>>unit(Optional.empty()))
-            .forGetter(o -> o.experimentWorkshop.saved())))
         .apply(TeamTownData::new));
     }
 
@@ -317,10 +315,6 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
     private boolean listenerInitialized = false;
     private transient Runnable persistenceListener = () -> {};
     private transient boolean serverTracking;
-    private ExperimentWorkshop experimentWorkshop = new ExperimentWorkshop();
-
-    public ExperimentWorkshop experimentWorkshop() { return experimentWorkshop; }
-
     private AutoSettlementState autoSettlement = AutoSettlementState.pendingNew();
 
     @Override
@@ -464,7 +458,7 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
      * @param lastRefugeeSpawnDay 最近一次难民自然刷新所用的稳定世界日
      */
     public TeamTownData(String name, TeamTownResourceHolder resources, Map<BlockPos, ITownBuilding> buildings, Map<UUID, Resident> residents, Map<TerrainResourceType, TerrainResourceData> terrainResource, List<TownHistoryEntry> history, long townDay, TownStaffingPlan staffingPlan, TownHousingPlan housingPlan, TownPolicyState policyState, TownTransportState transportState, P2PBindingState p2pBindingState, P2PFilterSummaryState p2pFilterSummaryState, long lastRefugeeSpawnDay, AutoSettlementState autoSettlement) {
-        this(name, resources, storeOf(buildings), residents, terrainResource, history, townDay, staffingPlan, housingPlan, policyState, transportState, p2pBindingState, p2pFilterSummaryState, lastRefugeeSpawnDay, autoSettlement, TownConnectivity.EMPTY, Optional.empty());
+        this(name, resources, storeOf(buildings), residents, terrainResource, history, townDay, staffingPlan, housingPlan, policyState, transportState, p2pBindingState, p2pFilterSummaryState, lastRefugeeSpawnDay, autoSettlement, TownConnectivity.EMPTY);
     }
     private static TownBuildingStore storeOf(Map<BlockPos, ITownBuilding> input) {
         TownBuildingStore result = new TownBuildingStore();
@@ -472,7 +466,7 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
         return result;
     }
 
-    public TeamTownData(String name, TeamTownResourceHolder resources, TownBuildingStore decodedBuildings, Map<UUID, Resident> residents, Map<TerrainResourceType, TerrainResourceData> terrainResource, List<TownHistoryEntry> history, long townDay, TownStaffingPlan staffingPlan, TownHousingPlan housingPlan, TownPolicyState policyState, TownTransportState transportState, P2PBindingState p2pBindingState, P2PFilterSummaryState p2pFilterSummaryState, long lastRefugeeSpawnDay, AutoSettlementState autoSettlement, TownConnectivity.Result roads, Optional<ExperimentWorkshop> workshop) {
+    public TeamTownData(String name, TeamTownResourceHolder resources, TownBuildingStore decodedBuildings, Map<UUID, Resident> residents, Map<TerrainResourceType, TerrainResourceData> terrainResource, List<TownHistoryEntry> history, long townDay, TownStaffingPlan staffingPlan, TownHousingPlan housingPlan, TownPolicyState policyState, TownTransportState transportState, P2PBindingState p2pBindingState, P2PFilterSummaryState p2pFilterSummaryState, long lastRefugeeSpawnDay, AutoSettlementState autoSettlement, TownConnectivity.Result roads) {
         super();
         this.history = new ArrayList<>(history);
         this.townDay = townDay >= 0L ? townDay : history.size();
@@ -492,7 +486,6 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
                 ? P2PFilterSummaryState.EMPTY : p2pFilterSummaryState;
         this.lastRefugeeSpawnDay = lastRefugeeSpawnDay;
         this.autoSettlement = autoSettlement;
-        workshop.ifPresent(value -> this.experimentWorkshop = value);
         if (!roads.equals(TownConnectivity.EMPTY)) {
             // Links as last saved: where nobody is near, they stand until a scan can see the terrain again.
             connectivity.restore(roads);
@@ -1948,19 +1941,16 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
                 needsRuntimeRepair = true;
             }
             this.addChanged(event.changedBuildingPos);
-            if (event.affectsAvailability()) experimentWorkshop.staffingChanged();
         }
 
         @Override
         public void onResidentChange(TownResidentChangeEvent event) {
             this.addChanged(event.changedResidentID);
-            experimentWorkshop.staffingChanged();
         }
 
         @Override
         public void onResourceChange(TownResourceChangeEvent event) {
             this.addChanged(event.changedResourceKey);
-            experimentWorkshop.stockChanged(event.changedResourceKey);
         }
 
 		@Override

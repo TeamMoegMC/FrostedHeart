@@ -127,7 +127,6 @@ public class ExperimentTableBlock extends CBlock implements CEntityBlock<Experim
                 FRNetwork.INSTANCE.sendPlayer(server, new ExperimentSitePacket(pos, "", "", ExperimentSite.Scan.NONE));
             } else {
                 table.handBack(server);
-                com.teammoeg.frostedheart.content.town.ExperimentWorkshop.register(server.serverLevel(), table, holder);
                 NetworkHooks.openScreen(server, table, pos);
             }
         }

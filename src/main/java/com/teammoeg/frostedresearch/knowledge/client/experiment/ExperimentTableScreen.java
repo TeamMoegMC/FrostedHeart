@@ -246,17 +246,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         }
         var shown = view.detail().orElse(null);
         int footer = bottom - 20;
-        int commissionMode = menu.commissionMode();
-        if (commissionMode != 0) {
-            String label = commissionMode == 1 ? "take_over" : "return";
-            int action = commissionMode == 1 ? ExperimentTableMenu.TAKE_OVER : ExperimentTableMenu.RETURN;
-            button(detailX, footer - 22, detailWidth, 19, Component.translatable("gui.frostedresearch.commission." + label),
-                    true, () -> {
-                        var mode = Minecraft.getInstance().gameMode;
-                        if (mode != null) mode.handleInventoryButtonClick(menu.containerId, action);
-                    });
-        }
-        detail.setPosAndSize(detailX, top, detailWidth, Math.max(40, footer - top - (commissionMode == 0 ? 4 : 26)));
+        detail.setPosAndSize(detailX, top, detailWidth, Math.max(40, footer - top - 4));
         add(detail);
         if (shown == null) return;
         Option option = option();
@@ -303,7 +293,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         var scan = option == null ? Optional.empty() : ExperimentSitePreview.screen(table.getBlockPos(), UUID.fromString(option.run()), option.requirement())
                 .map(ExperimentSitePreview.Watched::received);
         int now = Objects.hash(table.run(), table.requirement(), table.status(), table.reason(), table.message(), table.report(),
-                KnowledgeClientState.serial(), Language.getInstance(), scan, viewed, menu.commissionMode());
+                KnowledgeClientState.serial(), Language.getInstance(), scan, viewed);
         if (now != signature) {
             signature = now;
             if (lastStatus != null && lastStatus != table.status()) {

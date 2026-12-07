@@ -141,9 +141,7 @@ public final class TownRuntimeManager {
         }
         TownAssignments.reconcile(data);
         data.replaceAutoSettlement(data.getAutoSettlement().normalize());
-        if (previous != null) previous.data.experimentWorkshop().detach();
         towns.put(holder.getId(), next);
-        data.experimentWorkshop().attach(data, holder);
         observeInitial(next, logicalTick());
         OptionalLong time = logicalTick();
         if (time.isPresent() && next.observedWindow != null) {
@@ -163,7 +161,6 @@ public final class TownRuntimeManager {
         if (old == null) {
             return;
         }
-        old.data.experimentWorkshop().detach();
         old.data.setResidentListener(null);
         if (old.sim != null) {
             old.sim.detach();
@@ -281,7 +278,6 @@ public final class TownRuntimeManager {
             TownSettlement.advanceOneDay(runtime.data, level, runtime.holder, OptionalLong.of(window));
         }
         finishOperations();
-        ExperimentWorkshop.tickActive(teams.server());
         TownSync.tick(teams.server());
         for (TownRuntime runtime : candidates) {
             if (towns.get(runtime.holder.getId()) != runtime) {
@@ -319,7 +315,6 @@ public final class TownRuntimeManager {
         finishOperations();
     }
     public void close() {
-        towns.values().forEach(runtime -> runtime.data.experimentWorkshop().detach());
         towns.clear();
         lifecycleRequests.clear();
         coreRequests.clear();
