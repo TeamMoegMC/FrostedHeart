@@ -47,10 +47,16 @@ public class FRConfig {
         public final ForgeConfigSpec.IntValue knowledgeInboxObservations;
 
         public final ForgeConfigSpec.DoubleValue knowledgeBehaviorChance, knowledgeBehaviorOptionalBonus;
+        public final ForgeConfigSpec.IntValue knowledgePonderEnergyCost;
+        public final ForgeConfigSpec.BooleanValue knowledgeDreamEpiphanyWhenStuck;
 
         Server(ForgeConfigSpec.Builder builder) {
             knowledgeBehaviorChance = builder.defineInRange("knowledgeBehaviorChance", 0.15, 0, 1);
             knowledgeBehaviorOptionalBonus = builder.defineInRange("knowledgeBehaviorOptionalBonus", 0.1, 0, 1);
+            knowledgePonderEnergyCost = builder.comment("Player energy spent when pondering at the drawing desk while the team already has an open idea; pondering to deepen an active clue with zero open ideas is free.")
+                    .defineInRange("knowledgePonderEnergyCost", 2000, 0, 100000);
+            knowledgeDreamEpiphanyWhenStuck = builder.comment("When a team has no open idea, all hints of a fully linkable frontier rule have been revealed, and a member sleeps, the dream directly produces that idea.")
+                    .define("knowledgeDreamEpiphanyWhenStuck", true);
             knowledgeArchiveObservations = builder.comment("Base archived observation records per team, before capacity granted by other systems such as town research institute bookshelves; existing records are retained when the limit drops.").defineInRange("knowledgeArchiveObservations", 128, 0, Integer.MAX_VALUE);
             knowledgeInboxObservations = builder.comment("Base inbox observation records per team, before capacity granted by other systems such as town research institute bookshelves.").defineInRange("knowledgeInboxObservations", 64, 0, Integer.MAX_VALUE);
             rangeInsight = builder.comment("Range Radius for each insight visitable rings")

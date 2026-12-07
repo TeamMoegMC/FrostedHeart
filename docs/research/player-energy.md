@@ -1,12 +1,12 @@
 # 个人精力与绘图台
 
-状态：已核对源码。核对日期：2026-12-02。范围：服务器端个人精力、事件想法、绘图台一键完成、Tab 健康信息。
+状态：已核对源码与服务端 GameTest。核对日期：2026-12-06。范围：服务器端个人精力、事件想法、绘图台一键完成、绘图台细想深化、Tab 健康信息。
 
-代码入口：[PlayerEnergy](../../src/main/java/com/teammoeg/frostedheart/content/health/energy/PlayerEnergy.java)、[HealthCommonEvents](../../src/main/java/com/teammoeg/frostedheart/content/health/handler/HealthCommonEvents.java)、[IdeaAcquisitionService.chance](../../src/main/java/com/teammoeg/frostedresearch/knowledge/IdeaAcquisitionService.java)、[DeskCompletion](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/DeskCompletion.java)、[DrawDeskContainer.autoComplete](../../src/main/java/com/teammoeg/frostedresearch/gui/drawdesk/DrawDeskContainer.java)。
+代码入口：[PlayerEnergy](../../src/main/java/com/teammoeg/frostedheart/content/health/energy/PlayerEnergy.java)、[HealthCommonEvents](../../src/main/java/com/teammoeg/frostedheart/content/health/handler/HealthCommonEvents.java)、[IdeaAcquisitionService.chance](../../src/main/java/com/teammoeg/frostedresearch/knowledge/IdeaAcquisitionService.java)、[KnowledgeService.ponderDetailed](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)、[JournalEnergyMeter](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/JournalEnergyMeter.java)、[FRConfig](../../src/main/java/com/teammoeg/frostedresearch/FRConfig.java)、[DeskCompletion](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/DeskCompletion.java)、[DrawDeskContainer.autoComplete](../../src/main/java/com/teammoeg/frostedresearch/gui/drawdesk/DrawDeskContainer.java)。
 
 ## 使用精力
 
-按住 Tab 指向「健康信息」可看到当前精力、事件想法概率倍率和基准刻度，打开后也能查看。初始值为 25,000 点。普通事件想法的概率乘以触发者精力 / 25,000，最终最多 100%。精力为 0 时仍可主动联络、手动解题和推进研究。显式必得的行为想法照常发放。检验旧零件得到的团队研究灵感由旧研究系统管理。
+按住 Tab 指向「健康信息」可看到当前精力、事件想法概率倍率和基准刻度，打开后也能查看；知识札记顶栏「抄录台」左侧的精力槽（`JournalEnergyMeter`）同样实时展示当前精力与恢复提示。初始值为 25,000 点。普通事件想法的概率乘以触发者精力 / 25,000，最终最多 100%。精力为 0 时仍可主动联络、手动解题和推进研究。显式必得的行为想法照常发放。检验旧零件得到的团队研究灵感由旧研究系统管理。
 
 所有手动开局、重开、连线及盖章都免精力。绘图台在支持的任务上提供「一键完成」，悬停可见当前精力、费用、耗时和不足数额。
 
@@ -19,6 +19,10 @@
 | 图纸绘制 | 30 秒 | 25,000 |
 
 时间按 20 个服务器游戏刻/秒计算。玩家在同一绘图台菜单内等待，取消、退出或断线可以保留手动进度。服务器到期复核当前研究运行、阶段、任务和余额。只有成功新增这次小游戏胜利才扣费。队友先完成、余额不足或任务变动都不扣费。
+
+绘图台「随想」与「细想一会儿」的**沉思**（`KnowledgeWorkbenchActionPacket.Action.PONDER`）同样接入个人精力：
+- 队伍已有可推进的开放想法/研究时，每人每日可沉思一次，成功揭示或深化提示后扣除 `FRConfig.SERVER.knowledgePonderEnergyCost`（默认 `2,000`，范围 `0..100,000`）；无可用新提示或精力不足时不扣费。
+- 队伍处于无开放想法空窗期（`!hasOpenIdea()`）时，沉思免费（`0` 精力）且允许同一游戏日内连续将活跃线索深化至最高级，确保精力归零时仍不会卡死想法引导。
 
 ## 自然增减
 

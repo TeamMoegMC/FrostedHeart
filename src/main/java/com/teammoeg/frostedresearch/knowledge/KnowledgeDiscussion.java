@@ -42,10 +42,15 @@ public final class KnowledgeDiscussion {
     public static boolean invite(ServerPlayer from, ServerPlayer to, KnowledgeKey topic) {
         var source = KnowledgeService.forPlayer(from);
         var target = KnowledgeService.forPlayer(to);
-        if (from == to || from.level() != to.level() || from.distanceToSqr(to) > 64 || !source.isActive(topic) || !target.isActive(topic))
+        if (from == to || from.level() != to.level() || from.distanceToSqr(to) > 64)
+            return false;
+        if (topic != null && (!source.isActive(topic) || !target.isActive(topic)))
             return false;
         invitations.put(to.getUUID(), new Invitation(from.getUUID(), source.teamId(), target.teamId(), topic, from.serverLevel().getGameTime() + 1200));
-        to.sendSystemMessage(Component.translatable("knowledge.frostedresearch.discussion_invite", from.getDisplayName(), source.describe(topic).title())
+        Component topicLabel = topic == null
+                ? Component.translatable("knowledge.frostedresearch.discussion_general")
+                : Component.translatableWithFallback(source.describe(topic).title(), source.describe(topic).title());
+        to.sendSystemMessage(Component.translatable("knowledge.frostedresearch.discussion_invite", from.getDisplayName(), topicLabel)
                 .withStyle(style -> style.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/knowledge discuss accept"))));
         return true;
     }
@@ -58,14 +63,26 @@ public final class KnowledgeDiscussion {
             return false;
         var a = KnowledgeService.forPlayer(from);
         var b = KnowledgeService.forPlayer(to);
-        if (!a.teamId().equals(invite.fromTeam()) || !b.teamId().equals(invite.toTeam()) || !a.isActive(invite.topic()) || !b.isActive(invite.topic()))
+        if (!a.teamId().equals(invite.fromTeam()) || !b.teamId().equals(invite.toTeam()))
+            return false;
+        if (invite.topic() != null && (!a.isActive(invite.topic()) || !b.isActive(invite.topic())))
             return false;
         long day = KnowledgeRuntime.day(to);
-        var ar = a.discuss(from.getUUID(), to.getUUID(), invite.topic(), day);
-        var br = b.discuss(to.getUUID(), from.getUUID(), invite.topic(), day);
-        from.sendSystemMessage(Component.translatable("knowledge.frostedresearch.discussion_result", Component.translatable("knowledge.frostedresearch.status." + ar.status().name().toLowerCase(java.util.Locale.ROOT))));
-        to.sendSystemMessage(Component.translatable("knowledge.frostedresearch.discussion_result", Component.translatable("knowledge.frostedresearch.status." + br.status().name().toLowerCase(java.util.Locale.ROOT))));
+        var ar = a.discussDetailed(from.getUUID(), to.getUUID(), invite.topic(), day, 2);
+        var br = b.discussDetailed(to.getUUID(), from.getUUID(), invite.topic(), day, 2);
+        sendResult(from, ar);
+        sendResult(to, br);
         return ar.succeeded() || br.succeeded();
+    }
+
+    private static void sendResult(ServerPlayer player, KnowledgeGuidance.GuidanceResult res) {
+        if (res.succeeded() && !res.hintText().isBlank()) {
+            player.sendSystemMessage(Component.translatable("knowledge.frostedresearch.discussion_hint",
+                    Component.translatableWithFallback(res.hintText(), res.hintText())));
+        } else {
+            player.sendSystemMessage(Component.translatable("knowledge.frostedresearch.discussion_result",
+                    Component.translatable("knowledge.frostedresearch.status." + res.status().name().toLowerCase(java.util.Locale.ROOT))));
+        }
     }
 
     public static void clear() {

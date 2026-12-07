@@ -59,8 +59,9 @@ public final class KnowledgeCommands {
         }
         root.then(Commands.literal("discuss")
                 .then(Commands.literal("accept").executes(c -> feedback(c, KnowledgeDiscussion.accept(c.getSource().getPlayerOrException()) ? "SUCCESS" : "NO_DISCUSSION")))
-                .then(Commands.literal("invite").then(keyed(Commands.argument("player", EntityArgument.player()), (c, key) ->
-                        feedback(c, KnowledgeDiscussion.invite(c.getSource().getPlayerOrException(), EntityArgument.getPlayer(c, "player"), key) ? "SUCCESS" : "INVALID_DISCUSSION")))));
+                .then(Commands.literal("invite").then(keyed(Commands.argument("player", EntityArgument.player())
+                        .executes(c -> feedback(c, KnowledgeDiscussion.invite(c.getSource().getPlayerOrException(), EntityArgument.getPlayer(c, "player"), null) ? "SUCCESS" : "INVALID_DISCUSSION")),
+                        (c, key) -> feedback(c, KnowledgeDiscussion.invite(c.getSource().getPlayerOrException(), EntityArgument.getPlayer(c, "player"), key) ? "SUCCESS" : "INVALID_DISCUSSION")))));
         root.then(Commands.literal("merge").requires(s -> s.hasPermission(2)).then(Commands.argument("source_team", UuidArgument.uuid()).executes(c -> {
             var source = com.teammoeg.frostedresearch.api.KnowledgeDataAPI.getData(UuidArgument.getUuid(c, "source_team"));
             if (source.isEmpty()) return feedback(c, "NOT_FOUND");

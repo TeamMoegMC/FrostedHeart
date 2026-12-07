@@ -167,6 +167,7 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("town_policy_state_update", TownPolicyStateUpdatePacket.class);
         registerMessage("wandering_refugee_open_trade_gui", WanderingRefugeeOpenTradeGUIMessage.class);
         registerMessage("wandering_refugee_recruit", WanderingRefugeeRecruitMessage.class);
+        registerMessage("wandering_refugee_discuss", com.teammoeg.frostedheart.content.town.network.WanderingRefugeeDiscussMessage.class);
         registerMessage("warehouse_c2s_interact_packet", WarehouseInteractPacket.class);
         registerMessage("warehouse_update_packet", WarehouseUpdatePacket.class);
 

@@ -199,6 +199,14 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 跨重启用 `frostedresearch_offline_restart`，两条命令共用一个世界。第一条留下一项还在运行、一项离开期间已完成的实验，以及一项研究员布置到一半、场地卸载后已领了物料的布置；第二条核对两条运行记录和布置记录随队伍数据恢复、在实验台加载前就进了索引、运行中的继续计时，以及加载后落地（运行的结果和布置已领的物料）。项目定义放在测试数据包 `data/frostedresearch_offline/frostedresearch/knowledge/`，两个进程启动时都有。
 
+## 想法活性与引导强化回归
+
+命名空间 `frostedresearch_guidance`（`KnowledgeGuidanceGameTests`）覆盖[知识活性与引导](../../docs/knowledge/state-and-api.md#梦境讨论与暗示)：Day 0 空档案自动补发无前置前沿提示与完成研究零空窗过渡、跨前置不可推进想法不误判与 `idea_hint/` 读写往返、梦境修复 `findFirst()` 死循环与空窗满配梦中顿悟、绘图台零精力免费连续深化与常规扣费细想、居民低/高学历讨论上限与空窗期兜底、大档案研究所前沿回退，以及真实 `TWR` 18 项正式数据包的静态活性零警告断言与 Day 0 顺序核对。
+
+```bash
+./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_guidance,frostedresearch_knowledge_login,frostedresearch_energy,frostedresearch_m2,frostedresearch_locked_hints,frostedheart_institute -PgameTestDirectory=build/knowledge-guidance-gametest
+```
+
 ```bash
 ./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_offline_restart -PteamTownPersistencePhase=seed -PgameTestDirectory=build/experiment-offline-restart
 ```

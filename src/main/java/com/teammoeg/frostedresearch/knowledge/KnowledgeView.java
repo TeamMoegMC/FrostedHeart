@@ -80,16 +80,36 @@ public final class KnowledgeView {
         });
         view.put("links", links);
         ListTag hints = new ListTag();
+        Map<ResourceLocation, List<KnowledgeGuidance.HintMeta>> metaBySource = new LinkedHashMap<>();
+        for (var meta : KnowledgeGuidance.hintMetadata(service))
+            metaBySource.computeIfAbsent(meta.source(), ignored -> new ArrayList<>()).add(meta);
         service.state().hints().forEach((rule, texts) -> {
+            List<KnowledgeGuidance.HintMeta> metas = metaBySource.getOrDefault(rule, List.of());
             for (int i = 0; i < texts.size(); i++) {
                 CompoundTag hint = new CompoundTag();
                 hint.putString("rule", rule.toString());
                 hint.putString("text", texts.get(i));
                 hint.putInt("level", i + 1);
+                if (i < metas.size()) {
+                    var meta = metas.get(i);
+                    hint.putBoolean("active", meta.active());
+                    hint.putInt("max_level", meta.maxLevel());
+                    hint.putInt("matched_slots", meta.matchedSlots());
+                    hint.putInt("total_slots", meta.totalSlots());
+                }
                 hints.add(hint);
             }
         });
         view.put("hints", hints);
+        CompoundTag guidance = new CompoundTag();
+        guidance.putBoolean("has_open_idea", service.hasOpenIdea());
+        guidance.putInt("ponder_cost", KnowledgeGuidance.ponderEnergyCost(service));
+        CompoundTag ponderDays = new CompoundTag();
+        service.state().daily().forEach((k, day) -> {
+            if (k.startsWith("ponder:")) ponderDays.putLong(k.substring("ponder:".length()), day);
+        });
+        guidance.put("ponder_days", ponderDays);
+        view.put("guidance", guidance);
         ListTag history = new ListTag();
         Map<String, Set<KnowledgeKey>> stageResults = new HashMap<>();
         service.state().acquisitions().forEach(entry -> {

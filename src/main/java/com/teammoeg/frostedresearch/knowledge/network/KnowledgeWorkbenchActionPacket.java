@@ -54,7 +54,7 @@ import net.minecraftforge.network.NetworkEvent;
  */
 public final class KnowledgeWorkbenchActionPacket implements CMessage {
     public enum Action {
-        REFRESH, LEARN, DELETE, PREVIEW_LINK, LINK, CANCEL_LINK, RETRIEVE, EXPORT, DREAM_TOPIC, DISCUSS,
+        REFRESH, LEARN, DELETE, PREVIEW_LINK, LINK, CANCEL_LINK, RETRIEVE, EXPORT, DREAM_TOPIC, DISCUSS, PONDER,
         START_RESEARCH, SUBMIT_EVIDENCE, CALCULATE, STOP_CALCULATION, COMPLETE_RESEARCH, ABANDON_RESEARCH, SUBMIT_SAMPLE, ADVANCE_STAGE, START_AIRFLOW, ROTATE_AIRFLOW, RESET_AIRFLOW, DIG_AIRFLOW,
         START_FOLDLINE, EDIT_FOLDLINE, STAMP_FOLDLINE, REROLL_FOLDLINE,
         START_NESTING, EDIT_NESTING, STAMP_NESTING, REROLL_NESTING,
@@ -137,6 +137,7 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
             ListTag results = new ListTag();
             switch (action) {
                 case REFRESH -> {
+                    service.ensureGuidance();
                     TeamResearchService.send(player, CTeamDataManager.get(player));
                     com.teammoeg.frostedresearch.knowledge.KnowledgeLinkSessions.send(player,
                         com.teammoeg.frostedresearch.knowledge.KnowledgeLinkSessions.check(player.getUUID(), service));
@@ -182,8 +183,26 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
                 }
                 case DISCUSS -> {
                     ServerPlayer partner = player.getServer().getPlayerList().getPlayerByName(rule);
-                    boolean invited = keys.size() == 1 && partner != null && KnowledgeDiscussion.invite(player, partner, keys.get(0));
+                    KnowledgeKey topic = keys.size() == 1 ? keys.get(0) : null;
+                    boolean invited = partner != null && KnowledgeDiscussion.invite(player, partner, topic);
                     response.putString("message", invited ? "discussion.invited" : "discussion.unavailable");
+                }
+                case PONDER -> {
+                    KnowledgeKey topic = keys.size() == 1 ? keys.get(0) : null;
+                    long day = com.teammoeg.frostedresearch.knowledge.KnowledgeRuntime.day(player);
+                    var res = service.ponderDetailed(player, topic, day);
+                    addResult(results, new OperationResult(res.status(), res.idea()), service);
+                    if (res.succeeded()) {
+                        response.putString("message", res.outcome() == com.teammoeg.frostedresearch.knowledge.KnowledgeGuidance.Outcome.HINT_DEEPENED
+                                ? "ponder.deepened" : "ponder.hint");
+                        if (res.source() != null) response.putString("hint_source", res.source().toString());
+                    } else if (res.status() == KnowledgeService.Status.INSUFFICIENT_ENERGY) {
+                        response.putString("message", "ponder.low_energy");
+                    } else if (res.status() == KnowledgeService.Status.DAILY_LIMIT) {
+                        response.putString("message", "ponder.daily_limit");
+                    } else {
+                        response.putString("message", "ponder.none");
+                    }
                 }
                 case START_AIRFLOW, ROTATE_AIRFLOW, RESET_AIRFLOW, DIG_AIRFLOW -> {
                     boolean accepted;

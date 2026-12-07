@@ -1,14 +1,16 @@
 # 知识状态、API 与生命周期
 
 - Status: `Current`（源码与本轮自动化测试核对；游戏内视觉与多人联机流程尚未人工验收）
-- Last verified: `2026-12-06`（方块交互触发想法。其他系统的验证范围见对应章节。）
-- Scope: 队伍知识身份、档案、来件、学习与忘记、理解与休眠、联络、历史、联想、队伍迁移、权限桥接及同步
+- Last verified: `2026-12-06`（想法活性保障、梦境/细想/居民讨论引导强化与 35 项服务端 GameTest 核对；游戏内视觉与多人联机流程尚未人工验收）
+- Scope: 队伍知识身份、档案、来件、学习与忘记、理解与休眠、联络、历史、联想、想法活性引导、队伍迁移、权限桥接及同步
 - Code anchors: [`KnowledgeService`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)、[
+  `KnowledgeGuidance`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeGuidance.java)、[
   `KnowledgeState`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/state/KnowledgeState.java)、[
   `KnowledgeAvailability`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeAvailability.java)、[
   `KnowledgeView`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeView.java)、[
   `KnowledgeOperationEvent`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/event/KnowledgeOperationEvent.java)、[
-  `KnowledgeRuntime`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeRuntime.java)
+  `KnowledgeRuntime`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeRuntime.java)、[
+  `FRConfig`](../../src/main/java/com/teammoeg/frostedresearch/FRConfig.java)
 
 ## 所有权与存储
 
@@ -250,7 +252,8 @@ KnowledgeLinkSessions 是每玩家临时联络棋盘，不写存档。关闭绘�
 
 `instituteAssociation(random, day)` 只在调用方判定当天联想成功后调用。它先在有效档案中寻找能完整绑定、输出想法既不在档案也不在来件且定义可用的联络规则（每条规则回溯至多
 `CANDIDATE_SEARCH_STEPS = 20000` 步，按规则 ID 顺序至多取 `CANDIDATE_LIMIT = 64` 个候选），随机选一条按正常联络流程记录发现并 `produce` 想法，获得来源为
-`institute:link:<规则>`，札记显示「研究所的同伴想到的」。没有可产出的新想法时，从有效知识中随机取至多 8 个主题，按现有暗示规则以机会键 `institute` 给出一条暗示（每天一次）。
+`institute:link:<规则>`，札记显示「研究所的同伴想到的」。没有可产出的新想法时，不再从档案随机抽样，而是直接调用
+`KnowledgeGuidance.advance(..., "institute")` 沿全队可达前沿给出一条提示（每天一次），并在日报主题中返回与该前沿相关的已知档案知识（不提前剧透未发现想法）。
 仍没有则返回 `NOTHING`。
 
 `recordLaborReport(report)` 保存 [`LaborReport`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/labor/LaborReport.java)：结算日、分配前各级人力、各项需求的投入、剩余人力，以及联想的人力、概率与结果（`NONE` 没有合格空闲人力，`QUIET` 未成功，
@@ -258,19 +261,29 @@ KnowledgeLinkSessions 是每玩家临时联络棋盘，不写存档。关闭绘�
 
 ## 梦境、讨论与暗示
 
-`setDreamTopic(playerUUID, key)` 仅保存有效档案主题。`KnowledgeRuntime` 在 `SleepFinishedTimeEvent` 中，对实际睡眠并已达到
-100 tick 的玩家触发 `dream`。未选择或主题已不可用时，从当前有效档案中选择主题；没有相关提示不强行产生。
+### 想法活性不变量与可达前沿
 
-日期使用主世界 `WorldClimate` 的 `WorldClockSource` 秒数除以 `secondsPerDay=1200` 得到，单位是该统一时钟的游戏日，不直接用玩家所在地的
-`/time` 值。每位玩家每日一次成功梦境联想，每位玩家每日每个讨论对象一次成功讨论联想。`KnowledgeState.addHint`
-全局去重同一提示键/原文；初始化与重载时 `reconcileHints`
-将旧的原文阶段对应到当前规则提示，避免改成翻译键后又保存一份。梦境在相关提示已经掌握时可以回想旧思路，但只更新每日额度，不追加提示副本。客户端还对最终显示文本去重。
+[`KnowledgeGuidance`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeGuidance.java) 为无研究所与有研究所阶段统一维护**想法活性不变量**：只要当前数据包仍存在该队伍尚未完成且非观察前置已就绪的可达前沿（`reachableFrontier` 非空），系统保证任意时刻满足 `hasOpenIdea() || hasActiveHint()`：
 
-`KnowledgeDiscussion.invite` 要求双方在同一维度、相距不超过 8 格且都掌握主题。邀请保存双方队伍与主题，60 秒内由接收者点击
-`/knowledge discuss accept` 确认；完成时重新检查双方状态，各自使用自己的队伍档案联想。邀请不会复制任何知识。居民流程在自身教育与交互判定完成后调用
-`KnowledgeService.discuss(playerUUID, residentUUID, topic, day)`。
+- **`hasOpenIdea()`**：存在至少一条活跃未完成研究（`runActive`），或至少一个未完成、非空、启用的项目当前 `startStatus == LEARNABLE`（或仅缺已位于来件且可立即学习的知识）。若提前取得高阶想法但项目仍缺未解锁的成果前置，不计入可推进的开放想法。
+- **`hasActiveHint()`**：`state.hints` 中存在至少一条已揭示提示，其目标想法尚未入档（也不在可立即学习的来件中）且仍处于可达前沿。
+- **零空窗兜底（`KnowledgeService.ensureGuidance()`）**：不在每刻轮询，仅在 `initialize`、`learn`、`forget`、`deleteInbox`、`merge`、`abandonResearch`、`completeResearch` 以及绘图台 `Action.REFRESH` 等确定状态转移点触发（批量操作通过 `deferGuidance` 合并在末尾执行一次）。当 `hasOpenIdea()` 与 `hasActiveHint()` 同为假时，自动沿最高优先级可达前沿补发第 1 级提示，**不占用**梦境、讨论或细想的每日额度。
+- **前沿筛选与排序**：前沿合并启用的 `LinkRule` 与带行为触发器的 `IdeaDefinition`（后者在 `state.hints` 中使用 `idea_hint/<path>` 前缀键，保持 `SCHEMA_VERSION = 5` 不变），仅纳入非观察前置（规则 `required_knowledge` / 想法 `acquisition.required` / 非观察输入槽 / 关联未完成项目 `start_all` 中的非观察条件）全部已满足的候选，避免跨阶段剧透。候选按「仍有未揭示分级 > 命中传入主题 > 已揭示部分提示的连贯深化 > 已满配可联络 > 已披露项目 > 缺失槽位更少 > 槽位命中率更高 > 非观察前置更少 > 键名字典序」稳定排序。
+- **客户端快照投影**：`KnowledgeView` 为每条提示附带只读派生字段 `active`、`max_level`、`matched_slots`、`total_slots`（不下发未发现规则的槽位条件），并在根部写入 `guidance`（`has_open_idea`、`ponder_cost`、`ponder_days`）。
 
-规则候选优先产生当前未知想法的路径，再考虑已知想法的其他路径；同级使用规则 ID 的稳定顺序。客户端仅看到已揭示文本。
+### 梦境、细想与讨论入口
+
+日期统一使用主世界 `WorldClimate` 的 `WorldClockSource` 秒数除以 `secondsPerDay=1200` 得到，不直接用玩家所在地的 `/time` 值。`KnowledgeState.addHint` 全局去重同一提示键/原文；初始化与重载时 `reconcileHints(rules, ideas)` 同时校对联络规则与 `idea_hint/` 想法提示的翻译键迁移。
+
+- **梦境（`dream` / `dreamDetailed`）**：`setDreamTopic(playerUUID, key)` 仅保存有效档案主题。`KnowledgeRuntime.slept` 在 `SleepFinishedTimeEvent` 中，对实际睡眠且达到 100 tick 的玩家触发 `dreamDetailed`，每人每日一次成功梦境机会（`dream:<player>`）。未设主题、档案为空或所选主题已无新提示时，自动回退至全队最高优先级可达前沿，不再卡死在档案首条旧记录。当队伍无开放想法（`!hasOpenIdea()`）、`FRConfig.SERVER.knowledgeDreamEpiphanyWhenStuck` 为 `true`（默认）且前沿存在已满配可联络规则且其全部提示均已揭示时，梦境直接触发**梦中顿悟**（`Outcome.EPIPHANY`），经 `link()` 产出该想法（来源 `dream:link:<rule>`）。若仅剩已全部掌握的提示，梦境仍可回想旧思路并更新每日额度，不追加副本。
+- **绘图台细想（`ponderDetailed` / `Action.PONDER`）**：供单人、白天或无床场景主动深化线索。
+  - 当 `!hasOpenIdea()` 时，可免费且无每日次数锁定地将已激活的前沿线索连续深化至最高级；若尚无活跃线索则免费立即补发；活跃线索已达最高级时，当天仍可免费另开 1 条前沿线索（记 `ponder:<player>`）。
+  - 当队伍已有开放想法时，每人每日 1 次（`ponder:<player>`），成功推进提示后扣除 `FRConfig.SERVER.knowledgePonderEnergyCost`（默认 `2000`，范围 `0..100000`）个人精力；精力不足返回 `Status.INSUFFICIENT_ENERGY` 且不扣费。
+- **队友与居民/难民讨论（`discuss` / `discussDetailed`）**：每人对每个讨论对象每日 1 次（`discuss:<player>:<partner>`）。
+  - 联机 `KnowledgeDiscussion.invite` 要求双方在同一维度、相距不超过 8 格；主题可省略（`topic == null` 表示泛化探讨下一步方向），指定主题时仍要求双方都掌握。60 秒内由接收者执行 `/knowledge discuss accept` 确认，双方各自沿自己队伍的前沿推进提示，不复制知识。
+  - 城镇模拟居民经 [`C2SCitizenActionPacket`](../../src/main/java/com/teammoeg/frostedheart/content/town/citizen/sync/C2SCitizenActionPacket.java)（`DISCUSS = 3`）、流浪难民经 [`WanderingRefugeeDiscussMessage`](../../src/main/java/com/teammoeg/frostedheart/content/town/network/WanderingRefugeeDiscussMessage.java)（16 格内，寒潮幸存者按学历 2、普通难民按学历 1）接入 `discussDetailed`，幼儿均拒绝讨论。常规状态下学历 0–1 最多推进至 2 级提示、学历 ≥ 2 可推至最高级；队伍无开放想法时放开学历上限，允许任意非幼儿居民/难民兜底推至最高级。
+
+客户端仅看到已揭示文本与只读进度数字，不会下发未发现规则的判定细节。
 
 ## 权限桥接与旧研究
 

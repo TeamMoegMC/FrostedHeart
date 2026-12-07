@@ -67,6 +67,11 @@ public final class KnowledgeDefinitions {
         errors.addAll(validate(candidate));
         errors.sort(String::compareTo);
         if (!errors.isEmpty()) return new ReloadResult(false, errors);
+        List<String> livenessWarnings = KnowledgeLivenessValidator.validate(candidate);
+        if (!livenessWarnings.isEmpty()) {
+            com.teammoeg.frostedresearch.FRMain.LOGGER.warn("Knowledge liveness warnings ({}): {}",
+                    livenessWarnings.size(), String.join("; ", livenessWarnings));
+        }
         install(candidate);
         return new ReloadResult(true, List.of());
     }
@@ -190,6 +195,8 @@ public final class KnowledgeDefinitions {
             }
         });
         s.links.forEach((id, rule) -> {
+            if (id.getPath().startsWith(com.teammoeg.frostedresearch.knowledge.KnowledgeGuidance.IDEA_HINT_PREFIX))
+                errors.add(id + ": link rule path cannot use reserved prefix " + com.teammoeg.frostedresearch.knowledge.KnowledgeGuidance.IDEA_HINT_PREFIX);
             rule.validate().forEach(error -> errors.add(id + ": " + error));
             rule.knowledgeConditions().forEach(c -> c.definition().ifPresent(def -> {
                 if (c.kind() == KnowledgeKey.Kind.IDEA ? !s.ideas.containsKey(def) : !resultExists(s, def))
@@ -266,6 +273,8 @@ public final class KnowledgeDefinitions {
         private final List<SlotPattern> observationPatterns;
         private final Map<ResourceLocation, Map<ResourceLocation, IdeaDefinition>> behaviorIdeas;
         private final Map<ResourceLocation, Set<Optional<BlockInteraction>>> interactionFilters;
+        private final Map<ResourceLocation, List<ResourceLocation>> linksByOutput;
+        private final Map<ResourceLocation, List<ResourceLocation>> projectsByIdea;
 
         public Snapshot(long revision, Map<ResourceLocation, IdeaDefinition> ideas, Map<ResourceLocation, ResultDefinition> results,
                         Map<ResourceLocation, LinkRule> links, Map<ResourceLocation, ItemRetrievalRule> items,
@@ -313,6 +322,20 @@ public final class KnowledgeDefinitions {
             Map<ResourceLocation, Map<ResourceLocation, IdeaDefinition>> frozen = new HashMap<>();
             events.forEach((event, definitions) -> frozen.put(event, Map.copyOf(definitions)));
             behaviorIdeas = Map.copyOf(frozen);
+            Map<ResourceLocation, List<ResourceLocation>> byOutput = new HashMap<>();
+            links.entrySet().stream().sorted(Map.Entry.comparingByKey(Comparator.comparing(ResourceLocation::toString)))
+                    .forEach(entry -> byOutput.computeIfAbsent(entry.getValue().output(), ignored -> new ArrayList<>()).add(entry.getKey()));
+            byOutput.replaceAll((id, list) -> List.copyOf(list));
+            linksByOutput = Map.copyOf(byOutput);
+            Map<ResourceLocation, Set<ResourceLocation>> byIdea = new HashMap<>();
+            ideas.forEach((ideaId, idea) -> idea.projects().forEach(p -> byIdea.computeIfAbsent(ideaId, ignored -> new LinkedHashSet<>()).add(p)));
+            orderedProjects.forEach(projectId -> projects.get(projectId).access().ifPresent(access -> access.conditions().values().forEach(c -> {
+                if (c.kind() == KnowledgeKey.Kind.IDEA)
+                    c.definition().ifPresent(ideaId -> byIdea.computeIfAbsent(ideaId, ignored -> new LinkedHashSet<>()).add(projectId));
+            })));
+            Map<ResourceLocation, List<ResourceLocation>> frozenProjects = new HashMap<>();
+            byIdea.forEach((ideaId, set) -> frozenProjects.put(ideaId, List.copyOf(set)));
+            projectsByIdea = Map.copyOf(frozenProjects);
         }
 
         /** Publishes already validated data with the current runtime observation hooks. */
@@ -329,6 +352,16 @@ public final class KnowledgeDefinitions {
             observationPatterns = source.observationPatterns;
             behaviorIdeas = source.behaviorIdeas;
             interactionFilters = source.interactionFilters;
+            linksByOutput = source.linksByOutput;
+            projectsByIdea = source.projectsByIdea;
+        }
+
+        public List<ResourceLocation> linksByOutput(ResourceLocation idea) {
+            return linksByOutput.getOrDefault(idea, List.of());
+        }
+
+        public List<ResourceLocation> projectsByIdea(ResourceLocation idea) {
+            return projectsByIdea.getOrDefault(idea, List.of());
         }
 
         public List<ResourceLocation> orderedProjects() {

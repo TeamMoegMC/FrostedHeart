@@ -1,12 +1,13 @@
 # 知识定义、观察快照与联络规则
 
 - Status: `Current`
-- Last verified: `2026-12-06`（方块交互触发想法。其他系统的验证范围见对应章节。）
-- Scope: 知识身份、不可变观察、独立想法/成果定义、项目关系与研究需求、物品检索规则、服务端联络匹配及观察用途判定。
+- Last verified: `2026-12-06`（想法分级提示 `IdeaDefinition.hints`、`idea_hint/` 保留前缀与 `KnowledgeLivenessValidator` 静态活性校验。其他系统的验证范围见对应章节。）
+- Scope: 知识身份、不可变观察、独立想法/成果定义、项目关系与研究需求、物品检索规则、服务端联络匹配、观察用途判定及活性静态校验。
 - Code anchors: [
   `KnowledgeElement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/model/KnowledgeElement.java)、[
   `Observation`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/model/Observation.java)、[
   `KnowledgeDefinitions`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/KnowledgeDefinitions.java)、[
+  `KnowledgeLivenessValidator`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/KnowledgeLivenessValidator.java)、[
   `LinkRule`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/link/LinkRule.java)、[
   `LinkMatcher`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/link/LinkMatcher.java)、[
   `ProjectRequirement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/ProjectRequirement.java)。
@@ -131,8 +132,8 @@ LinkRule.inputs 仍必填，作者可显式给 0–5 槽。0 槽表示明确配�
 }
 ```
 
-`title` 必填；`body` 默认为空；`understanding`、`projects` 默认为空；`enabled` 默认为 `true`
-。理解条件是学习时要求有效掌握的知识身份列表，采用全部满足语义。定义不能引用运行中才产生的观察 UUID。
+`title` 必填；`body` 默认为空；`understanding`、`projects`、`hints` 默认为空；`enabled` 默认为 `true`
+。可选的 `hints` 是按递进顺序排列的提示文本或翻译键列表，供纯行为触发想法（无对应 `LinkRule`）或未单独写规则提示的联络路径作为回退提示。写入队伍 `KnowledgeState.hints` 时，想法级提示使用确定性键前缀 `<namespace>:idea_hint/<path>`（`KnowledgeGuidance.IDEA_HINT_PREFIX`），与同名联络规则隔离。理解条件是学习时要求有效掌握的知识身份列表，采用全部满足语义。定义不能引用运行中才产生的观察 UUID。
 
 独立成果示例（文件 `results/bird_map.json`）：
 
@@ -399,7 +400,7 @@ NBT。未列出的数据不会进入这次观察，物品本身不被消耗。
 }
 ```
 
-`inputs` 必须显式声明，可有 0 至 5 个槽位；`name` 在规则内唯一。想法/成果槽位写为
+`inputs` 必须显式声明，可有 0 至 5 个槽位；`name` 在规则内唯一。普通 `LinkRule` 的资源路径不得以 `idea_hint/` 开头（该前缀保留给 `IdeaDefinition.hints`），加载校验会直接拒绝。想法/成果槽位写为
 `{"name":"idea","kind":"idea","definition":"example:seasons"}`，不能读取观察字段。观察槽位可省略 `observation_type`
 ，但匹配对象标签时必须声明对象类型。
 
@@ -427,8 +428,8 @@ NBT。未列出的数据不会进入这次观察，物品本身不被消耗。
 外部系统通过 `KnowledgeDefinitions.registerObservationUse(id, use)` 登记需求。`ObservationUse.matches` 表示可用输入，
 `independentRecords` 默认 1，`equivalent` 默认未知；未知等价性保留记录。只有扩展明确确认记录可互换，才允许它参与观察去重。注销或更新用途递增定义版本，后续状态查询重新判断用途。
 
-重载先解析所有定义并校验数量、名称、字段类型、引用和条件，再整体安装新 `Snapshot`。错误通过 `ReloadResult.diagnostics`
-汇总，原快照继续生效。成功提交递增 `revision`；重载本身不删除任何队伍历史。
+重载先解析所有定义并校验数量、名称、字段类型、引用和条件，再整体安装新 `Snapshot`（同时预构建 `linksByOutput`、`projectsByIdea` 只读索引）。错误通过 `ReloadResult.diagnostics`
+汇总，原快照继续生效。成功提交递增 `revision`；重载本身不删除任何队伍历史。快照安装完成后，[`KnowledgeLivenessValidator.validate`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/KnowledgeLivenessValidator.java) 会以非阻断警告日志检查每个启用且非纯旧档桥接的想法是否具备获取途径与至少一条提示，并从 `initialKnowledge` 做非观察前置可达性不动点模拟以发现断链或循环死锁；正式数据包可通过 GameTest 对该列表做零警告强断言。`KnowledgeState.reconcileHints(rules, ideas)` 会在读档与重载时同步校对联络规则提示与 `idea_hint/` 想法提示的译键迁移。
 
 想法和成果的内容定义独立于产生路径。删除联络路径不会仅因失去生产者而使仍存在的定义失效；加载器允许这样的存量定义。定义缺失/停用与当前观察用途变化的休眠行为，由统一知识服务查询决定。
 

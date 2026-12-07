@@ -55,7 +55,7 @@ public final class KnowledgeService {
     public enum Status {
         SUCCESS, LEARNABLE, ACTIVE, ALREADY_OWNED, ALREADY_RECEIVED, NO_NEW_DIFFERENCE, NO_USE,
         NOT_UNDERSTOOD, DEFINITION_UNAVAILABLE, CAPACITY, CANCELLED, NOT_FOUND, INVALID_INPUT, NO_MATCH, NO_HINT, DAILY_LIMIT,
-        REQUIREMENTS_UNMET, LEGACY_COMPLETED
+        REQUIREMENTS_UNMET, LEGACY_COMPLETED, INSUFFICIENT_ENERGY
     }
 
     /**
@@ -95,6 +95,7 @@ public final class KnowledgeService {
     private final int inboxBase;
     private long observationsRevision = -1;
     private List<Observation> observations = List.of();
+    private boolean deferGuidance;
 
     public KnowledgeService(UUID teamId, KnowledgeState state, long time, Runnable changed) {
         this(teamId, state, time, changed, 4096, 512);
@@ -306,6 +307,7 @@ public final class KnowledgeService {
             }
         }
         committed(operation, entry);
+        if (!deferGuidance && key.kind() != KnowledgeKey.Kind.OBSERVATION) ensureGuidance();
         notifyChanged();
         return result(Status.SUCCESS, key);
     }
@@ -340,6 +342,7 @@ public final class KnowledgeService {
         if (!check("forget", entry.element(), entry.source())) return result(Status.CANCELLED, key);
         if (!state.removeArchive(key)) return result(Status.NOT_FOUND, key);
         committed("forget", entry);
+        if (!deferGuidance) ensureGuidance();
         notifyChanged();
         return result(Status.SUCCESS, key);
     }
@@ -350,6 +353,7 @@ public final class KnowledgeService {
         if (!check("delete_inbox", entry.element(), entry.source())) return result(Status.CANCELLED, key);
         if (!state.removeInbox(key)) return result(Status.NOT_FOUND, key);
         committed("delete_inbox", entry);
+        if (!deferGuidance && key.kind() == KnowledgeKey.Kind.IDEA) ensureGuidance();
         notifyChanged();
         return result(Status.SUCCESS, key);
     }
@@ -455,14 +459,22 @@ public final class KnowledgeService {
         }
         if (team != null) LegacyResearchBridge.reconcile(team, this);
         clearSupersededProofs();
-        boolean reconciled = state.reconcileHints(KnowledgeDefinitions.current().links());
+        boolean reconciled = state.reconcileHints(KnowledgeDefinitions.current().links(), KnowledgeDefinitions.current().ideas());
         if (state.initialized() || KnowledgeDefinitions.current().revision() == 0) {
-            if (reconciled) notifyChanged();
+            boolean guided = ensureGuidance();
+            if (reconciled && !guided) notifyChanged();
             return;
         }
         state.initialize();
-        for (KnowledgeKey key : KnowledgeDefinitions.current().initialKnowledge())
-            learn(describe(key), new AcquisitionSource("initial", Optional.empty(), time), Grant.INITIAL);
+        boolean prevDefer = deferGuidance;
+        deferGuidance = true;
+        try {
+            for (KnowledgeKey key : KnowledgeDefinitions.current().initialKnowledge())
+                learn(describe(key), new AcquisitionSource("initial", Optional.empty(), time), Grant.INITIAL);
+        } finally {
+            deferGuidance = prevDefer;
+        }
+        ensureGuidance();
         notifyChanged();
     }
 
@@ -487,6 +499,7 @@ public final class KnowledgeService {
         state.merge(source);
         refreshRecordedObservations();
         clearSupersededProofs();
+        ensureGuidance();
         notifyChanged();
     }
 
@@ -1004,6 +1017,7 @@ public final class KnowledgeService {
         if (run == null || !run.open()) return result(Status.NOT_FOUND, null);
         state.recordResearch(run.abandon());
         com.teammoeg.frostedresearch.knowledge.experiment.PendingResearchProofs.removeRun(runId);
+        ensureGuidance();
         notifyChanged();
         return result(Status.SUCCESS, null);
     }
@@ -1033,7 +1047,15 @@ public final class KnowledgeService {
         List<KnowledgeKey> keys = results.stream().distinct().map(KnowledgeKey::result).toList();
         state.recordResearch(history.completedWith(keys));
         com.teammoeg.frostedresearch.knowledge.experiment.PendingResearchProofs.removeRun(run);
-        List<OperationResult> outputs = results.stream().distinct().map(id -> produce(KnowledgeElement.result(id), new AcquisitionSource("research:" + run, actor, time), grant)).toList();
+        boolean prevDefer = deferGuidance;
+        deferGuidance = true;
+        List<OperationResult> outputs;
+        try {
+            outputs = results.stream().distinct().map(id -> produce(KnowledgeElement.result(id), new AcquisitionSource("research:" + run, actor, time), grant)).toList();
+        } finally {
+            deferGuidance = prevDefer;
+        }
+        ensureGuidance();
         notifyChanged();
         return outputs;
     }
@@ -1139,14 +1161,27 @@ public final class KnowledgeService {
             state.markDay(instituteFoundKey(found), day);
             return new LaborReport.Association(LaborReport.Outcome.IDEA, 0, 0, Optional.of(found));
         }
-        List<KnowledgeKey> topics = new ArrayList<>(state.archive().entries().keySet().stream().filter(this::isActive)
-                .sorted(Comparator.comparing((KnowledgeKey key) -> key.kind()).thenComparing(KnowledgeKey::id)).toList());
-        for (int i = topics.size() - 1; i > 0; i--) Collections.swap(topics, i, random.nextInt(i + 1));
-        for (KnowledgeKey topic : topics.subList(0, Math.min(ASSOCIATION_TOPIC_TRIES, topics.size()))) {
-            if (associate(topic, day, "institute").succeeded())
-                return new LaborReport.Association(LaborReport.Outcome.HINT, 0, 0, Optional.of(topic));
-        }
+        var hint = KnowledgeGuidance.advance(this, null, day, "institute",
+                new KnowledgeGuidance.Options(false, false, Integer.MAX_VALUE, false, false));
+        if (hint.succeeded())
+            return new LaborReport.Association(LaborReport.Outcome.HINT, 0, 0, hint.subject());
         return new LaborReport.Association(LaborReport.Outcome.NOTHING, 0, 0, Optional.empty());
+    }
+
+    /**
+     * Enforces the team liveness invariant: whenever the team has no actionable open idea/research and no still-active
+     * hint in the journal, immediately reveals level 1 of the highest-priority reachable frontier hint.
+     */
+    public boolean ensureGuidance() {
+        return KnowledgeGuidance.ensureGuidance(this);
+    }
+
+    public boolean hasOpenIdea() {
+        return KnowledgeGuidance.hasOpenIdea(this);
+    }
+
+    public boolean hasActiveHint() {
+        return KnowledgeGuidance.hasActiveHint(this);
     }
 
     /**
@@ -1165,42 +1200,88 @@ public final class KnowledgeService {
     }
 
     /**
-     * One progressive hint; unknown outputs precede alternative paths to known ideas.
+     * One progressive hint along the reachable frontier, preferring candidates related to {@code topic} when given.
      */
     public OperationResult associate(KnowledgeKey topic, long day, String opportunity) {
-        if (topic == null || !query(topic).active()) return result(Status.NOT_FOUND, topic);
-        if (state.lastDay(opportunity) == day) return result(Status.DAILY_LIMIT, topic);
-        KnowledgeElement element = state.archive().entries().get(topic).element();
-        var candidates = KnowledgeDefinitions.current().links().entrySet().stream()
-                .filter(e -> !e.getValue().hints().isEmpty())
-                .filter(e -> e.getValue().inputs().stream().anyMatch(slot -> slot.matches(element, TagLookup.SERVER)))
-                .sorted(Comparator.<Map.Entry<ResourceLocation, com.teammoeg.frostedresearch.knowledge.link.LinkRule>, Boolean>comparing(e -> query(KnowledgeKey.idea(e.getValue().output())).inArchive()).thenComparing(e -> e.getKey().toString())).toList();
-        if (candidates.isEmpty()) return result(Status.NO_HINT, topic);
-        var chosen = candidates.stream().filter(e -> e.getValue().hints().stream().anyMatch(h -> !state.hasHint(h)))
-                .findFirst().orElse(null);
-        if (chosen == null) {
-            if (!opportunity.startsWith("dream:")) return result(Status.NO_HINT, topic);
-            // A dream may revisit a known thought; it does not add another saved copy.
-            state.markDay(opportunity, day);
-            notifyChanged();
-            return result(Status.SUCCESS, topic);
-        }
-        String hint = chosen.getValue().hints().stream().filter(h -> !state.hasHint(h)).findFirst().orElseThrow();
-        state.addHint(chosen.getKey(), hint);
-        state.markDay(opportunity, day);
-        notifyChanged();
-        return result(Status.SUCCESS, topic);
+        if (topic != null && !query(topic).active()) return result(Status.NOT_FOUND, topic);
+        boolean isDream = opportunity != null && opportunity.startsWith("dream:");
+        var res = KnowledgeGuidance.advance(this, topic, day, opportunity,
+                new KnowledgeGuidance.Options(isDream && !hasOpenIdea() && KnowledgeGuidance.dreamEpiphanyEnabled(),
+                        isDream, Integer.MAX_VALUE, false, false));
+        return result(res.status(), res.idea() != null ? res.idea() : topic);
     }
 
     public OperationResult dream(UUID player, long day) {
+        var res = dreamDetailed(player, day);
+        return result(res.status(), res.idea() != null ? res.idea() : state.dreamTopic(player));
+    }
+
+    /**
+     * Sleep association: uses the player's chosen dream topic if still active and fruitful, otherwise seamlessly falls
+     * back to the team's highest-priority reachable frontier (including on an empty archive). When stuck with zero open
+     * ideas and a fully linkable rule whose hints are exhausted, triggers a dream epiphany producing the idea directly.
+     */
+    public KnowledgeGuidance.GuidanceResult dreamDetailed(UUID player, long day) {
         KnowledgeKey topic = state.dreamTopic(player);
-        if (topic == null || !query(topic).active())
-            topic = state.archive().entries().keySet().stream().filter(k -> query(k).active()).findFirst().orElse(null);
-        return associate(topic, day, "dream:" + player);
+        if (topic != null && !query(topic).active()) topic = null;
+        boolean epiphany = !hasOpenIdea() && KnowledgeGuidance.dreamEpiphanyEnabled();
+        return KnowledgeGuidance.advance(this, topic, day, "dream:" + player,
+                new KnowledgeGuidance.Options(epiphany, true, Integer.MAX_VALUE, false, false));
     }
 
     public OperationResult discuss(UUID player, UUID partner, KnowledgeKey topic, long day) {
-        return associate(topic, day, "discuss:" + player + ":" + partner);
+        var res = discussDetailed(player, partner, topic, day, 2);
+        return result(res.status(), res.idea() != null ? res.idea() : topic);
+    }
+
+    /**
+     * Player-to-player or player-to-resident discussion. Ordinary residents (education 0–1) deepen hints up to level 2
+     * during normal play, while educated partners (education ≥ 2) or any partner while the team has zero open ideas
+     * can deepen clues all the way to the highest level.
+     */
+    public KnowledgeGuidance.GuidanceResult discussDetailed(UUID player, UUID partner, KnowledgeKey topic, long day, int educationLevel) {
+        KnowledgeKey activeTopic = topic != null && query(topic).active() ? topic : null;
+        boolean stuck = !hasOpenIdea();
+        int maxLevel = (stuck || educationLevel >= 2) ? Integer.MAX_VALUE : 2;
+        return KnowledgeGuidance.advance(this, activeTopic, day, "discuss:" + player + ":" + partner,
+                new KnowledgeGuidance.Options(false, false, maxLevel, false, false));
+    }
+
+    /**
+     * Drawing-desk pondering ({@code Action.PONDER}). When the team has zero open ideas, continuously deepens an
+     * already-active frontier clue to its clearest level for free without a daily lock; otherwise spends personal
+     * energy once per day to advance a frontier hint.
+     */
+    public KnowledgeGuidance.GuidanceResult ponderDetailed(ServerPlayer player, KnowledgeKey topic, long day) {
+        KnowledgeKey activeTopic = topic != null && query(topic).active() ? topic : null;
+        boolean stuck = !hasOpenIdea();
+        String dailyKey = "ponder:" + player.getUUID();
+        if (stuck) {
+            // 1. Continuous deepening of any already-active frontier clue: free, repeatable until max level.
+            var deepened = KnowledgeGuidance.advance(this, activeTopic, day, null,
+                    new KnowledgeGuidance.Options(false, false, Integer.MAX_VALUE, true, true));
+            if (deepened.succeeded()) return deepened;
+            // 2. If no active hint exists at all, reveal one immediately (free, no daily cap).
+            if (!hasActiveHint()) {
+                return KnowledgeGuidance.advance(this, activeTopic, day, null,
+                        new KnowledgeGuidance.Options(false, false, Integer.MAX_VALUE, true, false));
+            }
+            // 3. Active clue is already at its clearest level: allow opening 1 more frontier clue today for free.
+            return KnowledgeGuidance.advance(this, activeTopic, day, dailyKey,
+                    new KnowledgeGuidance.Options(false, false, Integer.MAX_VALUE, false, false));
+        }
+        if (state.lastDay(dailyKey) == day)
+            return KnowledgeGuidance.GuidanceResult.fail(Status.DAILY_LIMIT);
+        int cost = KnowledgeGuidance.ponderEnergyCost(this);
+        if (cost > 0 && com.teammoeg.frostedheart.content.health.energy.PlayerEnergy.available(player) < cost)
+            return KnowledgeGuidance.GuidanceResult.fail(Status.INSUFFICIENT_ENERGY);
+        var advanced = KnowledgeGuidance.advance(this, activeTopic, day, dailyKey,
+                new KnowledgeGuidance.Options(false, false, Integer.MAX_VALUE, false, false));
+        if (advanced.succeeded() && cost > 0) {
+            com.teammoeg.frostedheart.bootstrap.common.FHCapabilities.PLAYER_ENERGY.getCapability(player)
+                    .ifPresent(energy -> energy.spend(player, cost));
+        }
+        return advanced;
     }
 
     private boolean check(String operation, KnowledgeElement element, AcquisitionSource source) {
@@ -1218,7 +1299,7 @@ public final class KnowledgeService {
     }
 
     /** Team services only mark the team; TeamResearchService coalesces every mark of a tick into one snapshot. */
-    private void notifyChanged() {
+    void notifyChanged() {
         changed.run();
     }
 }

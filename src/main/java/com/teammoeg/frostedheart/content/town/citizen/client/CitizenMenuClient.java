@@ -100,6 +100,16 @@ public final class CitizenMenuClient {
 			}
 		};
 
+		// 探讨思路按钮：触发知识讨论推进前沿提示
+		var discuss = new TextButton(DialogueOverlay.INSTANCE,
+				Component.translatable("gui.frostedheart.citizen.discuss_button"),
+				FlatIcon.INFO.toCIcon()) {
+			@Override
+			public void onClicked(MouseButton button) {
+				FHNetwork.INSTANCE.sendToServer(new C2SCitizenActionPacket(citizenId, C2SCitizenActionPacket.DISCUSS));
+			}
+		};
+
 		// 招募按钮：禁用时显示"无空余房屋"提示（与难民招募同款交互）
 		var recruit = new TextButton(DialogueOverlay.INSTANCE,
 				Component.translatable("gui.frostedheart.citizen.recruit_button"),
@@ -118,6 +128,6 @@ public final class CitizenMenuClient {
 		};
 		recruit.setEnabled(WanderingRefugeeClientHelper.canAddResident());
 
-		DialogueScreen.open(true, nameLabel, trade, chat, recruit);
+		DialogueScreen.open(true, nameLabel, trade, chat, discuss, recruit);
 	}
 }

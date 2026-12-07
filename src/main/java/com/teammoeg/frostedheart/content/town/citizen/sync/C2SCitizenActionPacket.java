@@ -66,6 +66,8 @@ public final class C2SCitizenActionPacket implements CMessage {
 	public static final byte TRADE = 1;
 	/** 招募 / Recruit */
 	public static final byte RECRUIT = 2;
+	/** 探讨思路 / Discuss knowledge */
+	public static final byte DISCUSS = 3;
 
 	/** 最大交互距离（方块） / Max interaction distance in blocks */
 	private static final double MAX_DIST = 8.0;
@@ -121,6 +123,7 @@ public final class C2SCitizenActionPacket implements CMessage {
 			// 交易：FH Trade 系统入口（居民无实体，data 用 null parent 构造；policytype=null → 空政策快照，仅接通接口）
 			case TRADE -> TradeHandler.openTradeScreen(sender, c.getTradeData(citizenId));
 			case RECRUIT -> handleRecruit(sender, level, sched, c, i);
+			case DISCUSS -> handleDiscuss(sender, c, i);
 			default -> {
 			}
 			}
@@ -142,6 +145,54 @@ public final class C2SCitizenActionPacket implements CMessage {
 			name = CitizenNames.fullName(citizenId); // 未托管居民回退 id 派生名 / unmanaged: fall back to the id-derived name
 		sender.displayClientMessage(Component.literal("<" + name + "> ")
 				.append(Component.translatable("message.frostedheart.citizen.chat." + line)), false);
+	}
+
+	/**
+	 * 探讨思路：与城镇居民或未托管居民讨论下一步研究方向。
+	 * 普通居民（学历 0–1）常规推进至 2 级提示，学历 ≥ 2 或队伍处于无开放想法空窗期时可推进至最高级。
+	 */
+	private void handleDiscuss(ServerPlayer sender, CitizenContainer c, int i) {
+		TeamDataHolder holder = CTeamDataManager.get(sender);
+		if (holder == null) {
+			sender.displayClientMessage(Component.translatable("message.frostedheart.citizen.need_team"), false);
+			return;
+		}
+		String name = c.getCitizenName(citizenId);
+		if (name == null) name = CitizenNames.fullName(citizenId);
+		var resident = c.residentAt(i);
+		if (resident.filter(r -> r.getAge() == Resident.AGE_INFANT).isPresent()) {
+			sender.displayClientMessage(Component.literal("<" + name + "> ")
+					.append(Component.translatable("message.frostedheart.citizen.discuss.too_young")), false);
+			return;
+		}
+		java.util.UUID partnerId = resident.map(Resident::getUUID)
+				.orElseGet(() -> new java.util.UUID(0x434954495A454E00L, Integer.toUnsignedLong(citizenId)));
+		int education = resident.map(Resident::getEducationLevel).orElse(1);
+		var service = com.teammoeg.frostedresearch.knowledge.KnowledgeService.forPlayer(sender);
+		long day = com.teammoeg.frostedresearch.knowledge.KnowledgeRuntime.day(sender);
+		var topic = service.state().dreamTopic(sender.getUUID());
+		var res = service.discussDetailed(sender.getUUID(), partnerId, topic, day, education);
+		com.teammoeg.frostedresearch.api.TeamResearchService.flush(holder);
+		Component reply = formatDiscussionReply(name, res, education, service.hasOpenIdea());
+		sender.displayClientMessage(reply, false);
+	}
+
+	/** Formats a consistent chat reply for resident and wandering-refugee discussions. */
+	public static Component formatDiscussionReply(String name,
+			com.teammoeg.frostedresearch.knowledge.KnowledgeGuidance.GuidanceResult res,
+			int education, boolean hasOpenIdea) {
+		Component body;
+		if (res.succeeded() && !res.hintText().isBlank()) {
+			body = Component.translatable("message.frostedheart.citizen.discuss.hint",
+					Component.translatableWithFallback(res.hintText(), res.hintText()));
+		} else if (res.status() == com.teammoeg.frostedresearch.knowledge.KnowledgeService.Status.DAILY_LIMIT) {
+			body = Component.translatable("message.frostedheart.citizen.discuss.daily_limit");
+		} else if (education < 2 && hasOpenIdea) {
+			body = Component.translatable("message.frostedheart.citizen.discuss.beyond_education");
+		} else {
+			body = Component.translatable("message.frostedheart.citizen.discuss.no_hint");
+		}
+		return Component.literal("<" + name + "> ").append(body);
 	}
 
 	/**

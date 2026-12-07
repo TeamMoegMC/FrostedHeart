@@ -51,6 +51,10 @@ public interface CitizenContainer {
     default com.teammoeg.frostedheart.content.town.citizen.nav.TownRoadNavigation roadNavigation() { return null; }
     default BlockPos workBuildingPosition(int index) { return null; }
     default java.util.UUID roadTownId() { return null; }
+    /** 城镇托管居民对应的权威数据；未托管居民返回空。 */
+    default java.util.Optional<com.teammoeg.frostedheart.content.town.resident.Resident> residentAt(int index) {
+        return java.util.Optional.empty();
+    }
 
 	/**
 	 * 返回居民用于返家导航的入口。默认回退到持久化的 X/Z 家锚点；城镇容器

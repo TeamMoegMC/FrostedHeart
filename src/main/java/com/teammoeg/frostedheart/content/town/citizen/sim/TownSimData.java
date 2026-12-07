@@ -123,6 +123,10 @@ public class TownSimData implements CitizenContainer, ITownResidentListener {
     @Override public java.util.UUID roadTownId() {
         return activeTown == null ? null : activeTown.getTownData().map(d -> d.roadOwnerId()).orElse(null);
     }
+    @Override public java.util.Optional<Resident> residentAt(int index) {
+        if (activeTown == null || (sim.uuidHi[index] == 0L && sim.uuidLo[index] == 0L)) return java.util.Optional.empty();
+        return activeTown.getResident(new UUID(sim.uuidHi[index], sim.uuidLo[index]));
+    }
 	/** 全量对账期间延迟床位重排，避免逐居民重复排序。 */
 	private transient boolean reconcilingResidents;
     private transient Map<UUID, Integer> reconcilingIds;

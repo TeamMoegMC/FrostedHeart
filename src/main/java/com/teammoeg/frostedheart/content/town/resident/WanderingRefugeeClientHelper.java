@@ -28,6 +28,7 @@ import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.bootstrap.common.FHSpecialDataTypes;
 import com.teammoeg.frostedheart.content.town.TeamTownData;
 import com.teammoeg.frostedheart.content.town.event.ITownDataUpdateListener;
+import com.teammoeg.frostedheart.content.town.network.WanderingRefugeeDiscussMessage;
 import com.teammoeg.frostedheart.content.town.network.WanderingRefugeeOpenTradeGUIMessage;
 import com.teammoeg.frostedheart.content.town.network.WanderingRefugeeRecruitMessage;
 import com.teammoeg.frostedheart.content.ui.dialogue.DialogueOverlay;
@@ -60,6 +61,23 @@ public class WanderingRefugeeClientHelper {
             }
         };
         trade.setEnabled(entity.getAgeGroup() != Resident.AGE_INFANT);
+        // 探讨思路按钮：幼儿禁用，与交易一致；无需研究所即可探讨下一步研究方向
+        var discuss = new TextButton(DialogueOverlay.INSTANCE,
+                Component.translatable("gui.frostedheart.citizen.discuss_button"),
+                FlatIcon.INFO.toCIcon()) {
+            @Override
+            public void onClicked(MouseButton button) {
+                FHNetwork.INSTANCE.sendToServer(new WanderingRefugeeDiscussMessage(entity.getId()));
+            }
+
+            @Override
+            public void getTooltip(TooltipBuilder list) {
+                if (!isEnabled()) {
+                    list.accept(Component.translatable("gui.frostedheart.wandering_refugee.discuss_disabled_too_young"));
+                }
+            }
+        };
+        discuss.setEnabled(entity.getAgeGroup() != Resident.AGE_INFANT);
         // 招募按钮：标题带年龄组；禁用时显示"无空余房屋"提示，状态翻转时提示自动跟随
         var recruit = new TextButton(DialogueOverlay.INSTANCE,
                 Component.translatable("gui.frostedheart.wandering_refugee.recruit_button")
@@ -128,7 +146,7 @@ public class WanderingRefugeeClientHelper {
             refreshListener = null;
         };
 
-        DialogueScreen.open(true, trade, recruit);
+        DialogueScreen.open(true, trade, discuss, recruit);
 //        Minecraft.getInstance().setScreen(new WanderingRefugeeScreen(entity));
     }
 

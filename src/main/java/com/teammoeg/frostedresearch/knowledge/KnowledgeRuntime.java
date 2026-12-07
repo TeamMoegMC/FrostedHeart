@@ -85,9 +85,20 @@ public final class KnowledgeRuntime {
         if (!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
         for (ServerPlayer player : level.players())
             if (player.isSleeping() && player.getSleepTimer() >= 100) {
-                var result = KnowledgeService.forPlayer(player).dream(player.getUUID(), day(player));
-                if (result.succeeded())
-                    player.sendSystemMessage(Component.translatable("knowledge.frostedresearch.dream_hint"));
+                var service = KnowledgeService.forPlayer(player);
+                var result = service.dreamDetailed(player.getUUID(), day(player));
+                if (result.succeeded()) {
+                    Component msg = switch (result.outcome()) {
+                        case EPIPHANY -> Component.translatable("knowledge.frostedresearch.dream_epiphany",
+                                Component.translatableWithFallback(service.describe(result.idea()).title(), service.describe(result.idea()).title()));
+                        case HINT_DEEPENED -> Component.translatable("knowledge.frostedresearch.dream_hint_deepened",
+                                Component.translatableWithFallback(result.hintText(), result.hintText()));
+                        case HINT_NEW -> Component.translatable("knowledge.frostedresearch.dream_hint_new",
+                                Component.translatableWithFallback(result.hintText(), result.hintText()));
+                        default -> Component.translatable("knowledge.frostedresearch.dream_hint");
+                    };
+                    player.sendSystemMessage(msg);
+                }
             }
     }
 

@@ -164,11 +164,18 @@ public class KnowledgeState implements SpecialData {
      * Keep revealed stages unique when authors replace literal wording with translation keys.
      */
     public boolean reconcileHints(Map<ResourceLocation, com.teammoeg.frostedresearch.knowledge.link.LinkRule> rules) {
+        return reconcileHints(rules, Map.of());
+    }
+
+    /**
+     * Reconciles revealed hints for both link rules and idea-level acquisition hints ({@code idea_hint/...}).
+     */
+    public boolean reconcileHints(Map<ResourceLocation, com.teammoeg.frostedresearch.knowledge.link.LinkRule> rules,
+                                  Map<ResourceLocation, com.teammoeg.frostedresearch.knowledge.definition.IdeaDefinition> ideas) {
         boolean changed = false;
         Set<String> seen = new LinkedHashSet<>();
         for (var entry : hints.entrySet()) {
-            var rule = rules.get(entry.getKey());
-            List<String> current = rule == null ? List.of() : rule.hints();
+            List<String> current = com.teammoeg.frostedresearch.knowledge.KnowledgeGuidance.declaredHints(entry.getKey(), rules, ideas);
             List<String> resolved = new ArrayList<>();
             List<String> previous = entry.getValue();
             for (int i = 0; i < previous.size(); i++) {
@@ -183,6 +190,10 @@ public class KnowledgeState implements SpecialData {
         }
         if (changed) revision++;
         return changed;
+    }
+
+    public Map<String, Long> daily() {
+        return Collections.unmodifiableMap(daily);
     }
 
     public long lastDay(String key) {

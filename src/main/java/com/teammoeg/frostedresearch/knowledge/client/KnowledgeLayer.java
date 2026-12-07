@@ -100,7 +100,7 @@ public final class KnowledgeLayer extends UILayer {
     private KnowledgeLayout layout;
     private Language language;
     private long snapshotSerial = -1;
-    private JournalButton learn, remove, combine, retrieve;
+    private JournalButton learn, remove, combine, retrieve, ponder;
     private final JournalText toolSelection;
     private ItemStack inspectedStack = ItemStack.EMPTY;
     private KnowledgeKey inspectedKey;
@@ -275,7 +275,7 @@ public final class KnowledgeLayer extends UILayer {
 
     @Override
     public void addUIElements() {
-        learn = remove = combine = retrieve = null;
+        learn = remove = combine = retrieve = ponder = null;
         if (mode == Mode.TOOLS) {
             buildTools();
             return;
@@ -381,15 +381,21 @@ public final class KnowledgeLayer extends UILayer {
     private void buildHeader() {
         boolean wide = layout.wide();
         int openRuns = (int) data.runs.stream().filter(KnowledgeJournalData.Run::open).count();
-        int toolW = readOnly() ? 48 : (wide ? 124 : 94);
-        int tabAreaW = Math.max(170, getWidth() - 24 - toolW - 8);
+        int rightEdge = getWidth() - 12;
+        int deskW = wide ? 60 : 45;
+        int toolsW = wide ? 60 : 46;
+        int rightButtonsW = readOnly() ? 48 : (deskW + 4 + toolsW);
+        int toolsX = rightEdge - rightButtonsW;
+        int desiredEnergyW = getWidth() >= 580 ? 112 : getWidth() >= 500 ? 94 : getWidth() >= 420 ? 74 : getWidth() >= 340 ? 54 : 0;
+        int energyReserve = desiredEnergyW > 0 ? desiredEnergyW + 8 : 0;
+        int tabAreaW = Math.max(150, getWidth() - 24 - rightButtonsW - energyReserve - 6);
         int tabGap = 2;
         int tabW = Math.min(wide ? 68 : 46, (tabAreaW - tabGap * 4) / 5);
         int tx = 12;
         for (Page value : Page.values()) {
             String badge = switch (value) {
                 case INBOX -> data.inbox.isEmpty() ? null : String.valueOf(data.inbox.size());
-                case HINTS -> data.hints.isEmpty() ? null : String.valueOf(data.hints.size());
+                case HINTS -> data.activeHintCount > 0 ? String.valueOf(data.activeHintCount) : null;
                 case RESEARCH -> openRuns == 0 ? null : String.valueOf(openRuns);
                 default -> null;
             };
@@ -403,18 +409,23 @@ public final class KnowledgeLayer extends UILayer {
             if (value == Page.INBOX || value == Page.ARCHIVE) tab.tooltip(capacityLine(value));
             tx += tabW + tabGap;
         }
-        int rightEdge = getWidth() - 12;
+        int tabsEnd = tx - tabGap;
+        int maxEnergyW = toolsX - 4 - (tabsEnd + 4);
+        int energyW = Math.min(desiredEnergyW, maxEnergyW);
+        if (energyW >= 36) {
+            JournalEnergyMeter meter = new JournalEnergyMeter(this, readOnly(), () -> data.hasOpenIdea, () -> data.ponderCost);
+            meter.setPosAndSize(toolsX - 4 - energyW, 2, energyW, 17);
+            add(meter);
+        }
         if (!readOnly()) {
-            int deskW = wide ? 60 : 45;
-            int toolsW = wide ? 60 : 46;
             button(rightEdge - deskW, 2, deskW, 17, t("back"), true, back)
                     .style(JournalButton.Style.PAPER)
                     .icon(wide ? JournalIcons.EMBLEM_DESK : null, 10);
-            button(rightEdge - deskW - 4 - toolsW, 2, toolsW, 17, t("tools"), true, this::openTools)
+            button(toolsX, 2, toolsW, 17, t("tools"), true, this::openTools)
                     .style(JournalButton.Style.PAPER)
                     .icon(wide ? JournalIcons.EMBLEM_TOOLS : null, 10);
         } else {
-            button(rightEdge - 48, 2, 48, 17, t("close"), true, back)
+            button(toolsX, 2, 48, 17, t("close"), true, back)
                     .style(JournalButton.Style.PAPER);
         }
     }
@@ -506,15 +517,21 @@ public final class KnowledgeLayer extends UILayer {
         }
 
         if (mode == Mode.THINK && entry != null) {
-            reading.setPosAndSize(x, top + 34, w, Math.max(24, Math.min(54, bottom - top - 110)));
+            reading.setPosAndSize(x, top + 34, w, Math.max(24, Math.min(48, bottom - top - 134)));
             reading.text(List.of(t("think.text")));
             int cardY = reading.getY() + reading.getHeight() + 6;
-            button(x, cardY, w, 20, t("think.sleep"), false, () -> {
+            ponder = button(x, cardY, w, 20, t("ponder"), false, () -> {
+                send(Action.PONDER, List.of(focused), "", "", "");
+                mode = Mode.READ;
+                rebuild();
+            }).icon(JournalIcons.EMBLEM_HINT, 11);
+            updatePonderButton();
+            button(x, cardY + 24, w, 20, t("think.sleep"), true, () -> {
                 send(Action.DREAM_TOPIC, List.of(focused), "", "", "");
                 mode = Mode.READ;
                 rebuild();
             }).icon(JournalIcons.EMBLEM_HINT, 11);
-            button(x, cardY + 25, w, 19, partner.isBlank() ? t("think.partner") : Component.literal(partner), true, this::cyclePartner);
+            button(x, cardY + 48, w, 19, partner.isBlank() ? t("think.partner") : Component.literal(partner), true, this::cyclePartner);
             button(x, bottom - 20, w - 52, 19, t("think.discuss"), false,
                     () -> send(Action.DISCUSS, List.of(focused), partner, "", "")).setEnabled(!partner.isBlank());
             button(x + w - 48, bottom - 20, 48, 19, t("cancel"), true, () -> {
@@ -525,10 +542,28 @@ public final class KnowledgeLayer extends UILayer {
         }
 
         if (page == Page.HINTS) {
-            reading.setPosAndSize(x, top + 36, w, Math.max(28, bottom - top - 40));
-            reading.text(hintIndex >= 0 && hintIndex < data.hints.size()
-                    ? List.of(data.hints.get(hintIndex), t("hint.reflect"))
-                    : List.of(t("empty.hints")));
+            if (hintIndex < 0 && !data.hintGroups.isEmpty()) hintIndex = 0;
+            if (hintIndex >= data.hintGroups.size()) hintIndex = data.hintGroups.isEmpty() ? -1 : 0;
+            var group = (hintIndex >= 0 && hintIndex < data.hintGroups.size()) ? data.hintGroups.get(hintIndex) : null;
+            boolean showPonder = !readOnly() && (group == null || group.active());
+            reading.setPosAndSize(x, top + 36, w, Math.max(28, bottom - top - (showPonder ? 64 : 40)));
+            if (group != null) {
+                List<Component> paras = new ArrayList<>();
+                for (int i = group.levels().size() - 1; i >= 0; i--) {
+                    paras.add(group.levels().get(i));
+                }
+                if (group.active() && group.totalSlots() > 0) {
+                    paras.add(t("hint.slots_progress", group.matchedSlots(), group.totalSlots()));
+                }
+                reading.text(paras);
+            } else {
+                reading.text(List.of(t("empty.hints")));
+            }
+            if (showPonder) {
+                ponder = button(x, bottom - 20, w, 19, t("ponder"), false,
+                        () -> send(Action.PONDER, List.of(), "", "", "")).icon(JournalIcons.EMBLEM_HINT, 11);
+                updatePonderButton();
+            }
             return;
         }
 
@@ -1561,11 +1596,18 @@ public final class KnowledgeLayer extends UILayer {
                         ItemStack.EMPTY, JournalIcons.EMBLEM_RESEARCH, false, 0, researchAccent(project), progress));
             }
         } else {
-            for (int i = 0; i < data.hints.size(); i++) {
-                if (data.hints.get(i).getString().toLowerCase(Locale.ROOT).contains(needle)) {
-                    rows.add(new JournalList.Row(i, data.hints.get(i), t("hint.saved"),
-                            ItemStack.EMPTY, JournalIcons.EMBLEM_HINT, false, 0, AMBER));
-                }
+            for (int i = 0; i < data.hintGroups.size(); i++) {
+                var group = data.hintGroups.get(i);
+                boolean matched = needle.isEmpty() || group.levels().stream()
+                        .anyMatch(c -> c.getString().toLowerCase(Locale.ROOT).contains(needle));
+                if (!matched) continue;
+                Component subtitle = group.active()
+                        ? (group.totalSlots() > 0
+                        ? t("hint.active_slots", group.matchedSlots(), group.totalSlots())
+                        : t("hint.active"))
+                        : t("hint.resolved");
+                rows.add(new JournalList.Row(i, group.latest(), subtitle,
+                        ItemStack.EMPTY, JournalIcons.EMBLEM_HINT, false, 0, group.active() ? AMBER : MUTED));
             }
         }
         list.rows(rows);
@@ -1772,6 +1814,18 @@ public final class KnowledgeLayer extends UILayer {
                 feedback.add(message);
             }
         }
+        if (payload.getString("action").equals("PONDER") && payload.contains("hint_source")) {
+            String source = payload.getString("hint_source");
+            page = Page.HINTS;
+            mode = Mode.READ;
+            rowsDirty = true;
+            for (int i = 0; i < data.hintGroups.size(); i++) {
+                if (data.hintGroups.get(i).source().equals(source)) {
+                    hintIndex = i;
+                    break;
+                }
+            }
+        }
         if (payload.contains("candidates")) {
             candidates.clear();
             for (Tag raw : payload.getList("candidates", Tag.TAG_COMPOUND)) candidates.add((CompoundTag) raw);
@@ -1817,6 +1871,11 @@ public final class KnowledgeLayer extends UILayer {
             case "note.not_exportable" -> "tools.no_item_notes";
             case "discussion.invited" -> "think.invited";
             case "discussion.unavailable" -> "think.unavailable";
+            case "ponder.hint" -> "ponder.msg.hint";
+            case "ponder.deepened" -> "ponder.msg.deepened";
+            case "ponder.low_energy" -> "ponder.msg.low_energy";
+            case "ponder.daily_limit" -> "ponder.msg.daily_limit";
+            case "ponder.none" -> "ponder.msg.none";
             case "desk.unavailable" -> "tools.closed";
             case "research.start.success" -> "research.msg.started";
             case "research.start.active" -> "research.msg.running";
@@ -1853,6 +1912,7 @@ public final class KnowledgeLayer extends UILayer {
         if (noticeTicks > 0 && --noticeTicks == 0) notice = Component.empty();
         if (language != Language.getInstance()) refreshSnapshot();
         if (toolsOpen()) updateRetrieveButton();
+        if (ponder != null) updatePonderButton();
         int count = KnowledgeWorkbenchBatch.running() ? KnowledgeWorkbenchBatch.completed() : -1;
         if (count != lastBatchCount) {
             lastBatchCount = count;
@@ -1863,6 +1923,41 @@ public final class KnowledgeLayer extends UILayer {
             if (remove != null) remove.setEnabled(count < 0 && !selected.isEmpty());
         }
         super.tick();
+    }
+
+    /** Refreshes the ponder button's enabled texture and hover tooltip from live client energy and daily quota. */
+    private void updatePonderButton() {
+        if (ponder == null) return;
+        var player = Minecraft.getInstance().player;
+        int points = player == null
+                ? com.teammoeg.frostedheart.content.health.energy.PlayerEnergy.NEUTRAL
+                : Math.max(0, com.teammoeg.frostedheart.content.health.energy.PlayerEnergy.available(player));
+        boolean usedToday = player != null && data.ponderedToday(player.getUUID());
+        if (!data.hasOpenIdea) {
+            boolean repeatable = data.activeHintCount == 0 || data.hasDeepenableActiveHint();
+            if (!repeatable && usedToday) {
+                ponder.setEnabled(false);
+                ponder.tooltip(t("ponder.tip.daily_limit"));
+            } else {
+                ponder.setEnabled(true);
+                ponder.tooltip(t("ponder.tip.free_stuck"));
+            }
+            return;
+        }
+        if (usedToday) {
+            ponder.setEnabled(false);
+            ponder.tooltip(t("ponder.tip.daily_limit"));
+            return;
+        }
+        if (data.ponderCost > 0 && points < data.ponderCost) {
+            ponder.setEnabled(false);
+            ponder.tooltip(t("ponder.tip.low_energy", data.ponderCost));
+            return;
+        }
+        ponder.setEnabled(true);
+        ponder.tooltip(data.ponderCost > 0
+                ? t("ponder.tip.cost", data.ponderCost)
+                : t("ponder.tip.free"));
     }
 
     @Override
@@ -1927,7 +2022,13 @@ public final class KnowledgeLayer extends UILayer {
         if (page == Page.HINTS) {
             JournalDraw.specimenMount(g, rx, ry + 1, 22, null, JournalIcons.EMBLEM_HINT);
             g.drawString(getFont(), t("page.hints"), rx + 27, ry + 4, INK, false);
-            Component sub = Component.literal(data.hints.isEmpty() ? "" : (hintIndex >= 0 ? (hintIndex + 1) + " / " + data.hints.size() : String.valueOf(data.hints.size())));
+            Component sub;
+            if (hintIndex >= 0 && hintIndex < data.hintGroups.size()) {
+                var group = data.hintGroups.get(hintIndex);
+                sub = group.active() ? t("hint.active") : t("hint.resolved");
+            } else {
+                sub = Component.literal(data.hintGroups.isEmpty() ? "" : String.valueOf(data.hintGroups.size()));
+            }
             if (!sub.getString().isBlank()) g.drawString(getFont(), sub, rx + 27, ry + 15, MUTED, false);
             JournalDraw.brassRule(g, rx, ry + 28, rw);
             return;

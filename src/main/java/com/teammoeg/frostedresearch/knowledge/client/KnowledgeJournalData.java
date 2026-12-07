@@ -199,7 +199,26 @@ public final class KnowledgeJournalData {
     public final List<Relation> relations;
     /** 研究所想到每个想法的城镇日；旧存档里想到的没有记录。 / The town day an institute found each idea on; ideas from older saves have none. */
     public final Map<KnowledgeKey, Long> instituteDays;
+    /**
+     * One hint thread grouped by source (link rule or {@code idea_hint/...}), carrying all revealed levels and
+     * client-safe progress counts.
+     */
+    public record HintGroup(String source, List<Component> levels, boolean active, int maxLevel, int matchedSlots, int totalSlots) {
+        public Component latest() {
+            return levels.isEmpty() ? Component.empty() : levels.get(levels.size() - 1);
+        }
+
+        public int level() {
+            return levels.size();
+        }
+    }
+
     public final List<Component> hints;
+    public final List<HintGroup> hintGroups;
+    public final int activeHintCount;
+    public final boolean hasOpenIdea;
+    public final int ponderCost;
+    public final Map<String, Long> ponderDays;
     public final List<Project> projects;
     public final List<Project> creativeProjects;
     public final List<Run> runs;
@@ -260,16 +279,65 @@ public final class KnowledgeJournalData {
         this.projects = projects(snapshot.getList("projects", Tag.TAG_COMPOUND));
         this.creativeProjects = projects(snapshot.getList("creative_projects", Tag.TAG_COMPOUND));
         Map<String, Component> hints = new LinkedHashMap<>();
+        record RawGroup(List<Component> levels, boolean active, int maxLevel, int matchedSlots, int totalSlots) {}
+        Map<String, RawGroup> grouped = new LinkedHashMap<>();
         for (Tag raw : snapshot.getList("hints", Tag.TAG_COMPOUND)) {
-            Component text = KnowledgePresentation.text(((CompoundTag) raw).getString("text"));
+            CompoundTag h = (CompoundTag) raw;
+            Component text = KnowledgePresentation.text(h.getString("text"));
             hints.putIfAbsent(text.getString().strip(), text);
+            String source = h.getString("rule");
+            boolean active = !h.contains("active") || h.getBoolean("active");
+            int maxLevel = Math.max(h.getInt("level"), h.getInt("max_level"));
+            int matched = h.getInt("matched_slots");
+            int total = h.getInt("total_slots");
+            RawGroup existing = grouped.get(source);
+            if (existing == null) {
+                List<Component> levels = new ArrayList<>();
+                levels.add(text);
+                grouped.put(source, new RawGroup(levels, active, Math.max(1, maxLevel), matched, total));
+            } else {
+                String stripped = text.getString().strip();
+                if (existing.levels.stream().noneMatch(c -> c.getString().strip().equals(stripped)))
+                    existing.levels.add(text);
+                grouped.put(source, new RawGroup(existing.levels, existing.active || active,
+                        Math.max(existing.maxLevel, maxLevel), Math.max(existing.matchedSlots, matched), Math.max(existing.totalSlots, total)));
+            }
         }
         this.hints = List.copyOf(hints.values());
+        List<HintGroup> activeGroups = new ArrayList<>();
+        List<HintGroup> resolvedGroups = new ArrayList<>();
+        grouped.forEach((source, g) -> {
+            HintGroup group = new HintGroup(source, List.copyOf(g.levels), g.active, Math.max(g.levels.size(), g.maxLevel), g.matchedSlots, g.totalSlots);
+            if (g.active) activeGroups.add(group);
+            else resolvedGroups.add(group);
+        });
+        List<HintGroup> orderedGroups = new ArrayList<>(activeGroups.size() + resolvedGroups.size());
+        orderedGroups.addAll(activeGroups);
+        orderedGroups.addAll(resolvedGroups);
+        this.hintGroups = List.copyOf(orderedGroups);
+        this.activeHintCount = activeGroups.size();
+        CompoundTag g = snapshot.getCompound("guidance");
+        this.hasOpenIdea = !g.contains("has_open_idea") || g.getBoolean("has_open_idea");
+        this.ponderCost = g.getInt("ponder_cost");
+        Map<String, Long> ponderDayMap = new LinkedHashMap<>();
+        CompoundTag pd = g.getCompound("ponder_days");
+        for (String playerKey : pd.getAllKeys()) ponderDayMap.put(playerKey, pd.getLong(playerKey));
+        this.ponderDays = Map.copyOf(ponderDayMap);
         CompoundTag c = snapshot.getCompound("capacity");
         capacity = c.isEmpty() ? Capacity.UNKNOWN : new Capacity(c.getInt("archive_used"), c.getInt("archive_limit"), c.getInt("archive_base"),
                 c.getInt("inbox_used"), c.getInt("inbox_limit"), c.getInt("inbox_base"));
         laborDay = snapshot.contains("labor_report", Tag.TAG_COMPOUND) ? laborDay(snapshot.getCompound("labor_report")) : null;
         tables = tables(snapshot.getList("experiment_tables", Tag.TAG_COMPOUND));
+    }
+
+    public boolean ponderedToday(@javax.annotation.Nullable UUID playerId) {
+        if (playerId == null) return false;
+        Long day = ponderDays.get(playerId.toString());
+        return day != null && day == com.teammoeg.frostedheart.content.climate.ClientClimateData.getDate();
+    }
+
+    public boolean hasDeepenableActiveHint() {
+        return hintGroups.stream().anyMatch(g -> g.active() && g.level() < g.maxLevel());
     }
 
     private static List<Project> projects(ListTag tags) {

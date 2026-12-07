@@ -1,13 +1,13 @@
 # 知识札记：界面与交互
 
-- Status: `Current`（源码、编译与 Agent Bridge 实机截图视觉验收；二次细节精修待唤醒显示器后补充复拍）
-- Last verified: `2026-12-02`（完成「寒冬学者精装手账 / 活页工程档案夹」视觉体系重绘与 22
-  张实机截图审查；精修印章、顶栏书签贴合、脉络图首屏缩放及实验台标线后编译通过）
+- Status: `Current`（主视觉由 2026-12-02 Agent Bridge 实机截图验收；2026-12-06「随想」分区、活跃角标与「细想深化」入口已核对源码、编译与服务端快照测试，实机客户端视觉待补充验收）
+- Last verified: `2026-12-06`（补充「随想」活跃/已印证分组、槽位进度与绘图台「细想深化」`Action.PONDER`；基础手账界面于 2026-12-02 实机验收）
 - Scope: 玩家阅读与整理、CUI 绘图台知识页、物品抄录、联络、脉络与观察预览、新版研究档案与实验台
 - Code anchors: [
   `KnowledgeLayer`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/KnowledgeLayer.java)、[
   `KnowledgeLayout`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/KnowledgeLayout.java)、[
   `KnowledgeJournalData`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/KnowledgeJournalData.java)、[
+  `JournalEnergyMeter`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/JournalEnergyMeter.java)、[
   `KnowledgeGraphViewport`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/KnowledgeGraphViewport.java)、[
   `KnowledgeNodeSheet`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/KnowledgeNodeSheet.java)、[
   `KnowledgePresentation`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/KnowledgePresentation.java)、[
@@ -117,7 +117,7 @@
 
 档案与来件页未翻开任何条目时，阅读区在空页说明下显示观察容量「档案中的观察：已用/上限」或「来件中的观察：已用/上限」；上限高于配置基础值时，括号说明其中多少由研究所的书架提供。
 
-「随想」显示已经得到的提示。「细想一会儿」把睡前主题和讨论放入阅读页的次级操作：可以留到睡前思索，或选择身边的同伴发出讨论邀请。双方确认与每日额度仍由服务端处理。
+「随想」按提示源聚合同源多级线索（`KnowledgeJournalData.HintGroup`），分为待印证与已印证两区，书签角标仅统计待印证线索数；界面只展示已揭示文本与联络记录进度（不暴露内部层级数字，也不泄露未发现规则的条件）。选中待印证线索时底部显示「沉思」按钮（`Action.PONDER`，按钮文案不显示消耗数额，悬停 Tooltip 显示精力消耗/免精力/不足或每日上限；今日次数耗尽或精力不足时自动切禁用材质；选中已印证条目时不显示该按钮）。「细想」把睡前主题、即时「沉思」和同行讨论放入阅读页的次级操作：可以留到睡前思索、当场围绕当前条目沉思，或选择身边的同伴发起带主题/不限主题的讨论邀请。双方确认与每日额度均由服务端处理。顶栏「抄录台」左侧（只读浏览模式下在「关闭」左侧）常驻个人精力槽（`JournalEnergyMeter`），以进度条、`25,000` 基准刻度线与实时数值展示当前精力，悬停显示当前精力值与恢复途径。
 
 ## 同一界面内抄录
 
