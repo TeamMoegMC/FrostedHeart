@@ -22,7 +22,7 @@
 
 - 正式定义位于 TWR `kubejs/data/the_winter_rescue/frostedresearch/knowledge/`，随 KubeJS 数据加载；不依赖手动装知识示例包。
 - `the_winter_rescue:research/alloy_kiln_minerals` 标签收录当前合金脚本的四种矿物输入标签：铜/锡 `raw_materials` 和 `crushed_raw_materials`。`kiln_dust` 是配料；石、沙、玻璃原料和黄铜配方中的金属锭不作为本项目矿物获取触发。正式客户端已核对实际 RecipeManager 中唯一的炉砖配方及其材料、产量。
-- 想法 `acquisition.required=[]`，行为获取不强制先有黏土球/沙观察；它们仍是 acquisition.optional，增加行为概率并降低联络连连看难度。主动联络另由 LinkRule.inputs 要求粗铜（minecraft:raw_copper）物品观察，显式 required_knowledge=[]，optional_knowledge 为黏土与沙；不再有本项目的零输入入口。未指定 `chance`，源码默认 `knowledgeBehaviorChance=0.15`，每项已掌握 optional 加 `knowledgeBehaviorOptionalBonus=0.1`，上限 1。联络不计时；缺0/1/2项辅助时，需要完成0/1/2数字的连连看，通关立即结算。
+- 想法 `acquisition.required=[]`，行为获取不强制先有黏土球/沙观察；它们仍是 acquisition.optional，增加行为概率并降低联络连连看难度。主动联络另由 LinkRule.inputs 要求粗铜（minecraft:raw_copper）物品观察，`optional_knowledge` 为黏土与沙。不再有本项目的零输入入口。未指定 `chance`，源码默认 `knowledgeBehaviorChance=0.15`，每项已掌握 optional 加 `knowledgeBehaviorOptionalBonus=0.1`，上限 1。联络不计时；缺0/1/2项辅助时，需要完成0/1/2数字的连连看，通关立即结算。
 - `access.start_all` 只引用 `idea`。联络中的粗铜和黏土球匹配物品观察的 `object`，沙通过 `block_object` 匹配 `minecraft:sand`，用于想法加成和联络减难。
 - `earthen_smelter_design` 为 Design，只解锁稳定 recipe ID；`earthen_smelter_construction` 为 Construction，只解锁 `immersiveengineering:multiblocks/alloy_smelter`。本项目的想法和两成果均为 `understanding=[]`，行为/联络和完成研究通过 `produce` 正常自动学入档；不会要求先使用尚未解锁的设备，也不额外要求手动学习一次成果。
 - 项目声明 `legacy_replacement` 对应旧 `alloy_kiln` 和原两项 effect nonce；旧 JSON 保留。旧完成承接两成果，旧部分投入只授予想法，原投入留存；映射撤除可继续旧路线。详见[状态与 API](state-and-api.md)及[桥接验证记录](../../diary/2026-11-12_15-29-57_research-m3b-legacy-bridge-handoff.md)。

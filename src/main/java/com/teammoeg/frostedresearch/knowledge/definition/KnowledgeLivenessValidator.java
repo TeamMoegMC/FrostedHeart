@@ -120,8 +120,7 @@ public final class KnowledgeLivenessValidator {
                 for (ResourceLocation ruleId : snapshot.linksByOutput(ideaId)) {
                     LinkRule rule = snapshot.links().get(ruleId);
                     if (rule == null) continue;
-                    List<KnowledgeCondition> req = rule.requiredKnowledge().orElse(idea.acquisition().required());
-                    if (nonObsMet(req, known) && nonObsSlotsMet(rule.inputs(), known)) {
+                    if (nonObsSlotsMet(rule.inputs(), known)) {
                         canAcquire = true;
                         break;
                     }
@@ -187,12 +186,7 @@ public final class KnowledgeLivenessValidator {
     }
 
     private static boolean nonObsSlotsMet(List<LinkRule.Slot> slots, Set<KnowledgeKey> known) {
-        for (LinkRule.Slot s : slots) {
-            if (s.kind() == KnowledgeKey.Kind.OBSERVATION) continue;
-            if (s.definition().map(id -> !known.contains(new KnowledgeKey(s.kind(), id.toString()))).orElse(true))
-                return false;
-        }
-        return true;
+        return slots.stream().allMatch(slot -> slot.nonObservationPrerequisitesMet(known));
     }
 
     private static boolean projectReachable(KnowledgeDefinitions.Snapshot snapshot, ResourceLocation projectId,

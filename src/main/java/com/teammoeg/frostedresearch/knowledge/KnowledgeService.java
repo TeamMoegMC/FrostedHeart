@@ -398,8 +398,7 @@ public final class KnowledgeService {
 
     private boolean linkAllowed(LinkMatcher.Match match) {
         var idea = KnowledgeDefinitions.current().ideas().get(match.rule().output());
-        return idea != null && idea.enabled() && match.rule().requiredKnowledge().orElse(idea.acquisition().required())
-            .stream().allMatch(c -> matchKnowledge(c).isPresent());
+        return idea != null && idea.enabled();
     }
 
     public List<KnowledgeCondition> linkOptionalKnowledge(LinkRule rule) {
@@ -416,7 +415,8 @@ public final class KnowledgeService {
     }
 
     private Optional<LinkMatcher.Match> bindLink(ResourceLocation ruleId, LinkRule rule, List<KnowledgeElement> selected) {
-        return LinkMatcher.bindWithOptional(selected, rule.pattern(), linkOptionalKnowledge(rule), TagLookup.SERVER)
+        return LinkMatcher.bindWithOptional(selected, rule.pattern(), linkOptionalKnowledge(rule), TagLookup.SERVER,
+                binding -> rule.countsMatch(binding.values(), TagLookup.SERVER))
             .map(binding -> {
                 Map<String, KnowledgeKey> witnesses = new LinkedHashMap<>();
                 binding.forEach((name, element) -> witnesses.put(name, element.key()));

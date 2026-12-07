@@ -83,7 +83,7 @@ codec 错误而不是异常。`ObservationSampling` 把非有限的坐标与温�
 | `isActive(key)`                                | 当前是否具有有效的档案知识；不使用来件或历史替代                  |
 | `canExport(key)`                               | 检查源条目、可传播性及扩展权限；不消耗笔记                     |
 | `previewLinks(keys)`                           | 返回当前选择完整命中且输出想法不在档案/来件的规则及实际绑定，不修改状态 |
-| `link(ruleId, keys)`                           | 内部完成接口；只匹配指定规则、检查必要前置、记录实际关系并产生想法                      |
+| `link(ruleId, keys)`                           | 内部完成接口；匹配指定规则的桌面输入，记录实际关系并产生想法                      |
 | `candidateLinks(limit)`                        | 面向研究所的候选查询；过滤档案/来件已有的输出想法，只用有效档案输入，每条规则返回首个可行绑定 |
 | `merge(sourceState)`                           | 由队伍系统明确发起的知识合并；加入、退出队伍不调用                 |
 
@@ -151,7 +151,7 @@ codec 错误而不是异常。`ObservationSampling` 把非有限的坐标与温�
 行为基础概率 q = min(1, p0 + n × bonus + Σw)。p0 为想法 chance 或基础配置，n 为有效档案中满足的 optional 项数，Σw 为满足的 `weighted_bonuses` 加成之和。玩家事件使用 p = min(1, q × 个人精力 / 25,000)。显式 `chance: 1` 表示必得。没有玩家来源的团队事件按基础概率结算。见[个人精力](../research/player-energy.md)。
 单入口的每次动作概率为 `1 − (1 − p)^(1/k)`。其中 `k` 是该 trigger 的 `actions_per_batch`（正整数，默认 1），`p` 是上式包含观察加成、精力修正后的概率。条件恒定时，连续 k 次至少成功一次的概率仍为 p。同一操作命中同一想法的多个入口时取最小 k，仅判定一次。
 
-联络辅助来自所选`LinkRule.optional_knowledge`，省略才继承想法`acquisition.optional`；显式空列表代表没有辅助条件。`missingOptional(service, rule)`数有效档案尚未满足的条件，`numbers(service, rule)=min(7, missingOptional)`选择实际顺序数字数。每项条件最多计一次，tag内多个形态不会叠加；来件不算掌握。必要前置规则仍独立，省略才继承行为required。没有联络时长配置或时间公式。
+联络辅助来自所选`LinkRule.optional_knowledge`，省略才继承想法`acquisition.optional`；显式空列表代表没有辅助条件。`missingOptional(service, rule)`数有效档案尚未满足的条件，`numbers(service, rule)=min(7, missingOptional)`选择实际顺序数字数。每项条件最多计一次，tag内多个形态不会叠加；来件不算掌握。联络的必需知识由桌面 `inputs` 声明。
 
 `KnowledgeLinkSessions.start`生成可解的`ResearchGame`，本局数字数固定；`reset`按当前档案重新生成，`play`使用普通配对/结束牌规则，只有获胜时调用`KnowledgeService.link`，不抽概率。`check`只重检有效性，不随时间推进。`Update.payload`包含`link_state`及运行时的`link_missing/link_numbers/link_title/link_game`。
 
@@ -268,7 +268,7 @@ KnowledgeLinkSessions 是每玩家临时联络棋盘，不写存档。关闭绘�
 - **`hasOpenIdea()`**：存在至少一条活跃未完成研究（`runActive`），或至少一个未完成、非空、启用的项目当前 `startStatus == LEARNABLE`（或仅缺已位于来件且可立即学习的知识）。若提前取得高阶想法但项目仍缺未解锁的成果前置，不计入可推进的开放想法。
 - **`hasActiveHint()`**：`state.hints` 中存在至少一条已揭示提示，其目标想法尚未入档（也不在可立即学习的来件中）且仍处于可达前沿。
 - **零空窗兜底（`KnowledgeService.ensureGuidance()`）**：不在每刻轮询，仅在 `initialize`、`learn`、`forget`、`deleteInbox`、`merge`、`abandonResearch`、`completeResearch` 以及绘图台 `Action.REFRESH` 等确定状态转移点触发（批量操作通过 `deferGuidance` 合并在末尾执行一次）。当 `hasOpenIdea()` 与 `hasActiveHint()` 同为假时，自动沿最高优先级可达前沿补发第 1 级提示，**不占用**梦境、讨论或细想的每日额度。
-- **前沿筛选与排序**：前沿合并启用的 `LinkRule` 与带行为触发器的 `IdeaDefinition`（后者在 `state.hints` 中使用 `idea_hint/<path>` 前缀键，保持 `SCHEMA_VERSION = 5` 不变），仅纳入非观察前置（规则 `required_knowledge` / 想法 `acquisition.required` / 非观察输入槽 / 关联未完成项目 `start_all` 中的非观察条件）全部已满足的候选，避免跨阶段剧透。候选按「仍有未揭示分级 > 命中传入主题 > 已揭示部分提示的连贯深化 > 已满配可联络 > 已披露项目 > 缺失槽位更少 > 槽位命中率更高 > 非观察前置更少 > 键名字典序」稳定排序。
+- **前沿筛选与排序**：前沿合并启用的 `LinkRule` 与带行为触发器的 `IdeaDefinition`（后者在 `state.hints` 中使用 `idea_hint/<path>` 前缀键，保持 `SCHEMA_VERSION = 5` 不变），仅纳入非观察前置（联络的非观察输入槽 / 行为触发的 `acquisition.required` / 关联未完成项目 `start_all` 中的非观察条件）全部已满足的候选，避免跨阶段剧透。候选按「仍有未揭示分级 > 命中传入主题 > 已揭示部分提示的连贯深化 > 已满配可联络 > 已披露项目 > 缺失槽位更少 > 槽位命中率更高 > 非观察前置更少 > 键名字典序」稳定排序。
 - **客户端快照投影**：`KnowledgeView` 为每条提示附带只读派生字段 `active`、`max_level`、`matched_slots`、`total_slots`（不下发未发现规则的槽位条件），并在根部写入 `guidance`（`has_open_idea`、`ponder_cost`、`ponder_days`）。
 
 ### 梦境、细想与讨论入口

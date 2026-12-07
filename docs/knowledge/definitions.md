@@ -1,7 +1,7 @@
 # 知识定义、观察快照与联络规则
 
 - Status: `Current`
-- Last verified: `2026-12-06`（想法分级提示 `IdeaDefinition.hints`、`idea_hint/` 保留前缀与 `KnowledgeLivenessValidator` 静态活性校验。其他系统的验证范围见对应章节。）
+- Last verified: `2026-12-07`（联络必需知识与桌面输入。其他系统的验证范围见对应章节。）
 - Scope: 知识身份、不可变观察、独立想法/成果定义、项目关系与研究需求、物品检索规则、服务端联络匹配、观察用途判定及活性静态校验。
 - Code anchors: [
   `KnowledgeElement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/model/KnowledgeElement.java)、[
@@ -12,7 +12,7 @@
   `LinkMatcher`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/link/LinkMatcher.java)、[
   `ProjectRequirement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/ProjectRequirement.java)。
 
-## 行为想法与联络前置（M2）
+## 行为触发想法（M2）
 
 `IdeaDefinition.acquisition` 缺席时保持没有行为入口、没有获取前置。存在时支持：
 
@@ -31,7 +31,7 @@
 ```
 
 `required` 和 `optional` 使用 KnowledgeCondition，默认空。每个 trigger 必填 `event`，可选 `subject` 和 `interaction`。同一个 trigger 的条件须全部满足，多个 trigger 任选其一。同一次操作对一个想法只抽一次。
-acquisition.required 限制行为触发；没有单独配置前置的旧联络规则也继承它。不限制外部 receive / produce / learn，understanding 继续只负责学习。
+`acquisition.required` 用于行为触发判定。联络的必需知识由 `LinkRule.inputs` 定义，`understanding` 用于学习判定。
 subject 描述当次行为载荷，required / optional 查询有效档案；不把两者混成同一种事件判断。
 `chance` 和 `optional_bonus` 均可按想法指定 [0,1]。缺省时分别使用服务器的 `knowledgeBehaviorChance` 和 `knowledgeBehaviorOptionalBonus`。可用 `weighted_bonuses` 为单项行为辅助知识指定额外加成，每项包含 `condition` 和 [0,1] 的 `bonus`。概率与联络难度公式见 [API 文档](state-and-api.md#m2-行为事件与短联络)。
 
@@ -53,12 +53,7 @@ subject 描述当次行为载荷，required / optional 查询有效档案；不�
   "actions_per_batch": 3
 }
 ```
-全部 acquisition.required / optional / trigger.subject，以及联络的 required_knowledge / optional_knowledge 观察条件加入单槽用途索引，包括隐藏想法。
-
-LinkRule.inputs 仍必填，作者可显式给 0–5 槽。0 槽表示明确配置的零输入候选，1 槽只需一份札记；
-旧 2–5 槽仍按互异身份与原跨字段条件完整匹配。不会从全部想法自动生成候选目录。
-示例 [field_idea](example-datapack/data/example/frostedresearch/knowledge/ideas/field_idea.json)
-及 field_zero/field_one/field_legacy 演示三个输入规模。新可选字段严格解码，错误类型不静默变空。
+全部 acquisition.required / optional / trigger.subject，以及联络的 `optional_knowledge` 观察条件加入单槽用途索引，包括隐藏想法。
 
 知识成果 `Procedure.tool_actions` 可声明由成果控制的 Forge 工具动作。动作执行入口在服务端检查队伍有效成果。基础探矿入口使用 `prospector_pick`。带该动作的物品观察写入 `item.prospector_pick` 字符串 `true`。
 
@@ -327,13 +322,13 @@ id 至多 64 字符。
 也可使用 `tag` 指定物品标签；同时指定 `item` 与 `tag` 时两者都需满足。`nbt_keys` 默认为空，按顶层键复制匹配物品的附加
 NBT。未列出的数据不会进入这次观察，物品本身不被消耗。
 
-## 统一联络原料标签
+## KnowledgeElementsTags：统一知识元素标签
 
 - 状态：已实现；2026-12-07 核对源码。验证结果见本轮开发日记。
-- 代码锚点：`LinkMaterialTags`、`LinkRule.Slot`、`KnowledgeDefinitions.reload`。
+- 代码锚点：`KnowledgeElementsTags`、`LinkRule.Slot`、`KnowledgeDefinitions.reload`。
 
 联络输入可以写成 `{"name":"drive","tag":"example:drive"}`，使用统一目录
-`data/<namespace>/tags/frostedresearch/link_materials/<path>.json`，标签 ID 为 `<namespace>:<path>`。
+`data/<namespace>/tags/frostedresearch/knowledge_elements/<path>.json`，标签 ID 为 `<namespace>:<path>`。
 观察、Idea、Result（包括 Finding）不按类型分目录，同一个标签允许混合以下成员：
 
 ```json
@@ -358,7 +353,7 @@ NBT。未列出的数据不会进入这次观察，物品本身不被消耗。
 
 一个原料槽匹配一份被选中的有效档案知识，顺序无关，同一 KnowledgeKey 不能重复填充多个槽位；不同类型即使 ID 相同仍是不同知识。
 标签槽不能同时写 kind、definition、observation_type 或非空 conditions。跨观察条件不接受混合类型标签槽，需用原有明确观察槽。
-旧直接输入格式继续可用。原料都不消耗；本次没有实现 inspiration、数量槽、灵感库存或失败扣除。
+旧直接输入格式继续可用。原料都不消耗；本次没有实现 inspiration、灵感库存或失败扣除。
 
 同路径资源按数据包优先级由低到高追加；`replace: true` 清除之前的成员。支持嵌套标签；空标签合法但不会匹配。
 不存在的标签、循环引用、缺失的 Idea/Result 定义、错误字段类型等会拒绝本次知识定义候选，保留上一份有效快照。
@@ -366,16 +361,52 @@ NBT。未列出的数据不会进入这次观察，物品本身不被消耗。
 
 含观察成员的标签槽参与观察用途与差异判定，只能用于标签配方的记录也可以学习；同样可替代的观察不会仅因对象不同而无限入档。
 手动联络、研究所候选、历史路径有效性以及梦境/讨论提示共用原料匹配，不需要把尚未发现的完整规则发送给客户端。
+想法活性校验和提示前沿按标签替代项判断非观察前置；只要存在可达的替代项即可继续提供引导，真正联络仍须满足原料绑定和数量门槛。
+
+### 标签贡献数量与最低总量
+
+标签成员可写正整数count，默认1，表示一份原料对该标签贡献多少点，不是需要几份物品或消耗多少知识。例如：
+
+```json
+{
+  "values": [
+    {"kind": "idea", "definition": "example:drive_idea", "count": 1},
+    {"kind": "result", "definition": "example:drive_finding", "count": 3}
+  ]
+}
+```
+
+links的tag_requirements直接写“标签ID → 数字阈值”，总量达到或超过数字即满足，不写比较符：
+
+```json
+{
+  "inputs": [{"name": "drive", "tag": "example:drive"}],
+  "tag_requirements": {"example:drive": 3},
+  "output": "example:new_idea"
+}
+```
+
+此例单独放一份贡献3点的Finding即可满足；贡献1点的Idea不满足。声明多个输入槽时，对实际绑定的不同原料贡献求和。
+每槽仍匹配一份不同知识，最多选择5份原料；count不展开成多份身份。额外required_knowledge和未绑定的optional_knowledge不参与总量。
+预览、开始、完成、研究所候选及历史关系有效性都检查同一门槛，回溯匹配会寻找真正足量的原料绑定。
+
+同一原料对同一tag命中多个重叠成员时取最大count，不累加重复描述；不同原料的贡献相加。嵌套引用的count是倍率：
+子标签贡献3点、引用倍率2，最终贡献6点。同一知识身份不能重复计数；观察贡献不同会作为有用差异保留。
+
+count范围为1～2147483647，阈值范围为0～2147483647，必须是数值整数，布尔值、字符串、小数和越界值均拒绝。
+嵌套倍率溢出拒绝本次重载，总量用long求和。未写count与tag_requirements时保持原有行为。count只属于标签成员，不是links输入槽的份数。
+
+目录迁移：原tags/frostedresearch/link_materials改为tags/frostedresearch/knowledge_elements，标签ID及links引用不变，需移动既有文件，旧目录不再加载。
+加载器类名为KnowledgeElementsTags。不接受旧的operator条件对象；观察字段自身原有的operator条件不受此改动影响。
 
 ## 联络规则
 
-每条 LinkRule 可独立配置 `required_knowledge` 和 `optional_knowledge`，两者都是 KnowledgeCondition 数组：
+每条 `LinkRule` 都通过 `inputs` 声明必需知识，可用 `optional_knowledge` 配置辅助知识。
 
-- `inputs`：必须摆到桌面的已学会知识，每槽匹配一份不同记录，并满足跨槽条件；顺序无关，不消耗。
-- `required_knowledge`：额外必须掌握的档案知识，不用放到桌面。
-- `optional_knowledge`：只降低联络连连看难度的档案知识，缺少不阻挡联络，不必放到桌面；放入也不阻碍合成。
+- `inputs` 是必填的槽位数组，支持 0–5 槽。每槽匹配一份已学会并摆上桌的不同札记，槽位须有唯一的 `name`，并满足配置的跨槽条件。摆放顺序任意，联络后札记保留。显式 `[]` 表示零输入联络。
+- `optional_knowledge` 是 `KnowledgeCondition` 数组。已入档的辅助知识降低连连看难度，也可以摆上桌。省略时继承目标想法的 `acquisition.optional`，显式 `[]` 表示该路径无辅助知识。
 
-后两字段分别在省略时继承输出想法的 acquisition.required / optional，兼容旧数据；显式 `[]` 表示本路径没有该类知识。新正式规则显式声明两字段，所以联络门槛与事件门槛可以不同。同一想法的不同联络路径也可有不同辅助知识。项目启动仍由 ProjectAccess.start_all 独立配置，不会自动从配方生成。
+旧数据包若使用了 `required_knowledge`，或曾通过它的省略继承 `acquisition.required`，请给原有的必需知识条件增加唯一的 `name` 后放进 `inputs`。项目启动由 `ProjectAccess.start_all` 定义。
 
 手动联络允许桌面比`inputs`多放札记，但每份未绑定札记必须符合本路径生效的`optional_knowledge`条件（包括标签替代物）。必要槽不能被省略，无关札记仍会使该组合不匹配。候选预览与实际开始共用`LinkMatcher.bindWithOptional`；研究证据等用途的`bindExact`仍严格要求每槽一份。
 

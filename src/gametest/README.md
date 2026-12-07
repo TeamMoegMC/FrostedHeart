@@ -112,7 +112,7 @@ Matching puzzle checks use `frostedresearch_matching` (`MatchingDifficultyGameTe
 `./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_matching`.
 They play 256 seeds for each of the eight difficulties (2048 boards) through ordinary legal moves after NBT restoration, including the final tile; no `forceWin` is used. Separate cases force the bounded fallback, check the full difficulty comparison matrix and legacy tool tiers, load the shipped opt-in debug project to verify discovery, per-task credits and persistence, and exercise actual desk starts, charcoal pencil durability, paper consumption and ordinary win credit. The player route is documented under [debug research](../../docs/research/gameplay-and-integrations.md#debug-research).
 
-Idea-link puzzle checks use the existing `frostedresearch_m2` namespace. They now verify route-specific auxiliary groups, auxiliary tray selections (including inherited/overridden groups, tags and overlapping predicates), mandatory-only session witnesses, 0–7 number boards, ordinary win settlement, fixed difficulty and reset recalculation, no timer payload, cancellation/close/logout, required-knowledge changes and already-received outputs. Old timing claims in historical diaries describe the previous implementation.
+Idea-link puzzle checks use the existing `frostedresearch_m2` namespace. They now verify route-specific auxiliary groups, auxiliary tray selections (including inherited/overridden groups, tags and overlapping predicates), mandatory-only session witnesses, 0–7 number boards, ordinary win settlement, fixed difficulty and reset recalculation, no timer payload, cancellation/close/logout, loss of a selected input and already-received outputs. Old timing claims in historical diaries describe the previous implementation.
 `LinkClientValidation` is opt-in through an instance-local `research-client-link-check.txt` output-root marker and the temporary `m3cValidationJar`. It creates a fresh flat fixture world and uses actual Screen events/C2S for a raw-copper + sand-auxiliary tray candidate, original 387×203 drawing desk and shared MainGamePanel, Esc cancellation, reset after auxiliary knowledge, normal final click, return to the journal and preservation of an already-running legacy board. Production JARs exclude this driver.
 
 The focused generator heating checks use `-PgameTestNamespaces=frostedheart_generator_heat`.
@@ -215,7 +215,12 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 ./gradlew runGameTestServer -x cleanResearchGameTestWorld -PgameTestNamespaces=frostedresearch_offline_restart -PgameTestDirectory=build/experiment-offline-restart
 ```
 
-统一联络原料标签检查使用 `frostedresearch_link_tags`（`LinkMaterialTagGameTests`），覆盖混合观察/Idea/Finding、
+统一联络原料标签检查使用 `frostedresearch_knowledge_element_tags`（`KnowledgeElementsTagsGameTests`），覆盖混合观察/Idea/Finding、
 原生物品标签、观察入档用途/判重、非消耗联络、嵌套标签、多包追加/replace、空标签、无效重载保留快照及旧格式。
-运行：`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_link_tags,frostedresearch_m1 -PgameTestDirectory=build/link-material-tags-gametest`。
+运行：`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_knowledge_element_tags,frostedresearch_m1 -PgameTestDirectory=build/knowledge-elements-tags-gametest`。
 资源栈由测试内存 ResourceManager 提供，实际匹配与队伍知识服务在 Forge GameTest 中执行；不等于完整整合包或客户端目视验收。
+
+KnowledgeElementsTags专项同时覆盖成员count贡献、数字总量阈值、不同输入求和、辅助知识不计入、回溯选择、嵌套倍率、
+重叠成员取最大值、观察贡献差异、严格整数解析和旧目录迁移。不使用gt/gte/operator数量条件格式。
+
+与新知识引导整合后，可将frostedresearch_guidance加入以上命名空间；统一标签专项还验证混合tag在静态活性与运行时引导中可达，且贡献不足时不误报为可直接联络。

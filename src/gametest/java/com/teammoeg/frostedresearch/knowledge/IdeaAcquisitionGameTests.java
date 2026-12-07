@@ -182,9 +182,9 @@ public final class IdeaAcquisitionGameTests {
         try {
             var inherited = new LinkRule(List.of(item("paper").slot()), List.of(), id("target"));
             var explicit = new LinkRule(inherited.inputs(), List.of(), id("target"), List.of(),
-                    Optional.of(List.of()), Optional.of(List.of(item("glass"))));
+                    Optional.of(List.of(item("glass"))));
             var empty = new LinkRule(inherited.inputs(), List.of(), id("target"), List.of(),
-                    Optional.of(List.of()), Optional.of(List.of()));
+                    Optional.of(List.of()));
             install(Map.of(id("target"), definition(acquisition(List.of(), List.of(), List.of(item("sand"))))),
                     Map.of(id("inherited"), inherited, id("explicit"), explicit, id("empty"), empty));
             var s = service(); var notes = new HashMap<String, KnowledgeElement>();
@@ -220,38 +220,42 @@ public final class IdeaAcquisitionGameTests {
         } finally { KnowledgeDefinitions.install(previous); }
     }
     @GameTest(template = "empty", timeoutTicks = 40)
-    public static void linkKnowledgeOverridesBehaviorWithoutChangingLegacyRules(GameTestHelper h) {
+    public static void linkRequiresSelectedInputsIndependentlyOfBehavior(GameTestHelper h) {
         var previous = KnowledgeDefinitions.current();
         try {
             var behavior = acquisition(List.of(trigger(id("signal"), null)), List.of(idea("event_gate")), List.of(idea("event_bonus")));
-            var explicit = new LinkRule(List.of(), List.of(), id("target"), List.of(),
-                Optional.of(List.of(idea("link_gate"))), Optional.of(List.of(idea("link_bonus"), item("glass"))));
-            var noGate = new LinkRule(List.of(), List.of(), id("target"), List.of(), Optional.of(List.of()), Optional.of(List.of()));
-            var legacy = new LinkRule(List.of(), List.of(), id("target"));
+            var explicit = new LinkRule(List.of(idea("link_input").slot()), List.of(), id("target"), List.of(),
+                Optional.of(List.of(idea("link_bonus"), item("glass"))));
+            var empty = new LinkRule(List.of(), List.of(), id("target"), List.of(), Optional.of(List.of()));
+            var inherited = new LinkRule(List.of(), List.of(), id("target"));
             install(Map.of(id("target"), definition(behavior), id("event_gate"), definition(IdeaAcquisition.NONE),
-                id("event_bonus"), definition(IdeaAcquisition.NONE), id("link_gate"), definition(IdeaAcquisition.NONE),
-                id("link_bonus"), definition(IdeaAcquisition.NONE)), Map.of(id("explicit"), explicit, id("none"), noGate, id("legacy"), legacy));
+                id("event_bonus"), definition(IdeaAcquisition.NONE), id("link_input"), definition(IdeaAcquisition.NONE),
+                id("link_bonus"), definition(IdeaAcquisition.NONE)), Map.of(id("explicit"), explicit, id("empty"), empty, id("inherited"), inherited));
             var s = service(); UUID player = UUID.randomUUID();
             IdeaAcquisitionService.fire(s, List.of(new IdeaAcquisitionService.Signal(id("signal"), Optional.empty())), () -> 0);
             h.assertTrue(!s.isActive(KnowledgeKey.idea(id("target"))), "behavior is gated by its own required knowledge");
-            h.assertTrue(s.matchLink(id("none"), List.of()).isPresent() && s.matchLink(id("legacy"), List.of()).isEmpty(), "explicit empty gate overrides while legacy inherits");
-            learn(s, "link_gate"); learn(s, "event_bonus");
-            h.assertTrue(s.matchLink(id("explicit"), List.of()).isPresent(), "link can run without the event prerequisite");
+            h.assertTrue(s.matchLink(id("empty"), List.of()).isPresent() && s.matchLink(id("inherited"), List.of()).isPresent(),
+                    "zero-input links do not inherit behavior prerequisites");
+            learn(s, "link_input"); learn(s, "event_bonus");
+            var selected = List.of(KnowledgeKey.idea(id("link_input")));
+            h.assertTrue(s.matchLink(id("explicit"), List.of()).isEmpty(), "an archived input must still be selected");
+            h.assertTrue(s.previewLinks(selected).stream().anyMatch(match -> match.rule().equals(explicit)),
+                    "selecting the input makes the link available without the event prerequisite");
             h.assertTrue(KnowledgeLinkSessions.numbers(s, explicit) == 2, "event bonus does not reduce explicit link difficulty");
             learn(s, "link_bonus");
-            h.assertTrue(KnowledgeLinkSessions.numbers(s, explicit) == 1 && KnowledgeLinkSessions.numbers(s, noGate) == 0, "route auxiliary and explicit no-auxiliary override are independent");
+            h.assertTrue(KnowledgeLinkSessions.numbers(s, explicit) == 1 && KnowledgeLinkSessions.numbers(s, empty) == 0, "route auxiliary and explicit no-auxiliary override are independent");
             var glass = new Observation(UUID.randomUUID(), Observation.Type.ITEM, new ResourceLocation("minecraft:glass"), Map.of(), Observation.Source.command(), Optional.empty());
             h.assertTrue(KnowledgeDefinitions.current().hasObservationUse(glass), "link-only auxiliary observation is indexed as useful");
-            KnowledgeLinkSessions.start(player, 1, BlockPos.ZERO, s, id("explicit"), List.of());
+            KnowledgeLinkSessions.start(player, 1, BlockPos.ZERO, s, id("explicit"), selected);
             h.assertTrue(KnowledgeLinkSessions.session(player).orElseThrow().numbers() == 1, "actual session uses rule-specific difficulty");
-            s.forget(KnowledgeKey.idea(id("link_gate")));
-            h.assertTrue(KnowledgeLinkSessions.check(player, s).state().equals("cancelled"), "link gate is rechecked during the puzzle");
+            s.forget(selected.get(0));
+            h.assertTrue(KnowledgeLinkSessions.check(player, s).state().equals("cancelled"), "selected input must stay active during the puzzle");
             learn(s, "event_gate");
             IdeaAcquisitionService.fire(s, List.of(new IdeaAcquisitionService.Signal(id("signal"), Optional.empty())), () -> 0);
             h.assertTrue(s.isActive(KnowledgeKey.idea(id("target"))), "event works without link prerequisites");
-            for (String field : List.of("required_knowledge", "optional_knowledge"))
-                h.assertTrue(LinkRule.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("{\"inputs\":[],\"output\":\"m2:target\",\"" + field + "\":true}")).error().isPresent(), "invalid route knowledge is not silently ignored");
-            h.assertTrue(LinkRule.CODEC.parse(JsonOps.INSTANCE, LinkRule.CODEC.encodeStart(JsonOps.INSTANCE, explicit).result().orElseThrow()).result().orElseThrow().equals(explicit), "route prerequisites survive codec round trip");
+            var malformed = JsonParser.parseString("{\"inputs\":[],\"output\":\"m2:target\",\"optional_knowledge\":true}");
+            h.assertTrue(LinkRule.CODEC.parse(JsonOps.INSTANCE, malformed).error().isPresent(), "invalid optional knowledge is not silently ignored");
+            h.assertTrue(LinkRule.CODEC.parse(JsonOps.INSTANCE, LinkRule.CODEC.encodeStart(JsonOps.INSTANCE, explicit).result().orElseThrow()).result().orElseThrow().equals(explicit), "link inputs and auxiliaries survive codec round trip");
             h.succeed();
         } finally { KnowledgeLinkSessions.clear(); KnowledgeDefinitions.install(previous); }
     }
@@ -270,7 +274,7 @@ public final class IdeaAcquisitionGameTests {
         for (String name : List.of("field_zero", "field_one", "field_legacy")) links.put(new ResourceLocation("example", name), fixture("links/" + name, LinkRule.CODEC));
         var snapshot = new KnowledgeDefinitions.Snapshot(0, ideas, results, links, Map.of(),
             Map.of(new ResourceLocation("example:behavior_study"), fixture("projects/behavior_study", ProjectDefinition.CODEC)), List.of());
-        h.assertTrue(KnowledgeDefinitions.validate(snapshot).isEmpty(), "authored M2 fixture resolves all definitions and explicit 0/1/2 rules");
+        h.assertTrue(KnowledgeDefinitions.validate(snapshot).isEmpty(), "authored M2 fixture resolves all definitions and explicit 1/2/3-slot rules");
         for (String field : List.of("required", "optional", "triggers", "chance")) {
             var json = JsonParser.parseString("{\"title\":\"Bad\",\"acquisition\":{\"" + field + "\":true}}");
             h.assertTrue(IdeaDefinition.CODEC.parse(JsonOps.INSTANCE, json).error().isPresent(), "bad acquisition " + field + " must not default");
@@ -657,13 +661,11 @@ public final class IdeaAcquisitionGameTests {
     public static void puzzlesReplaceWaitingAndRecheckKnowledge(GameTestHelper h) {
         var previous = KnowledgeDefinitions.current();
         try {
-            var acquisition = acquisition(List.of(), List.of(idea("required")), List.of(idea("bonus")));
+            var acquisition = acquisition(List.of(), List.of(), List.of(idea("bonus")));
             var single = item("paper").slot(); var second = new LinkRule.Slot("second", single.kind(), single.definition(), single.observationType(), single.conditions());
-            install(Map.of(id("target"), definition(acquisition), id("required"), definition(IdeaAcquisition.NONE), id("bonus"), definition(IdeaAcquisition.NONE)),
+            install(Map.of(id("target"), definition(acquisition), id("bonus"), definition(IdeaAcquisition.NONE)),
                 Map.of(id("zero"), new LinkRule(List.of(), List.of(), id("target")), id("one"), new LinkRule(List.of(single), List.of(), id("target")), id("old"), new LinkRule(List.of(single, second), List.of(), id("target"))));
             var s = service(); UUID player = UUID.randomUUID();
-            h.assertTrue(s.previewLinks(List.of()).isEmpty(), "missing required knowledge blocks the puzzle");
-            learn(s, "required");
             var rule = KnowledgeDefinitions.current().links().get(id("zero"));
             h.assertTrue(s.previewLinks(List.of()).size() == 1 && KnowledgeLinkSessions.numbers(s, rule) == 1, "one absent auxiliary means one number");
             KnowledgeLinkSessions.start(player, 1, BlockPos.ZERO, s, id("zero"), List.of());
@@ -675,14 +677,11 @@ public final class IdeaAcquisitionGameTests {
             h.assertTrue(KnowledgeLinkSessions.reset(player, s).session().numbers() == 0, "reset recalculates difficulty from current learned auxiliaries");
             winLink(player, s, h);
             h.assertTrue(s.isActive(KnowledgeKey.idea(id("target"))) && KnowledgeLinkSessions.check(player, s).state().equals("idle"), "zero-number puzzle grants once, not on start or by timer");
-            var rich = service(); learn(rich, "required"); learn(rich, "bonus");
+            var rich = service(); learn(rich, "bonus");
             KnowledgeLinkSessions.start(player, 1, BlockPos.ZERO, rich, id("zero"), List.of());
             KnowledgeLinkSessions.cancel(player);
             h.assertTrue(KnowledgeLinkSessions.check(player, rich).state().equals("idle") && !rich.isActive(KnowledgeKey.idea(id("target"))), "cancel leaves no output");
-            KnowledgeLinkSessions.start(player, 1, BlockPos.ZERO, rich, id("zero"), List.of());
-            rich.forget(KnowledgeKey.idea(id("required")));
-            h.assertTrue(KnowledgeLinkSessions.check(player, rich).state().equals("cancelled"), "required knowledge loss ends the puzzle");
-            learn(rich, "required"); Observation a = paper(), b = paper();
+            Observation a = paper(), b = paper();
             rich.learn(KnowledgeElement.observation(a), SOURCE, KnowledgeService.Grant.NORMAL);
             rich.learn(KnowledgeElement.observation(b), SOURCE, KnowledgeService.Grant.NORMAL);
             h.assertTrue(rich.previewLinks(List.of(a.key())).size() == 1, "one-input rules remain independent of auxiliaries");

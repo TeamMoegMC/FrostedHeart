@@ -16,7 +16,7 @@
 
 ## 正式数据与权限
 
-知识定义位于 TWR 的 `kubejs/data/the_winter_rescue/frostedresearch/knowledge/`。想法为 `the_winter_rescue:iron_smelting`，项目为 `iron_bloomery`，结果为 `iron_bloomery_design`。项目的 `access.start_all` 与 `from_idea` 检查项均只列 `idea`。联络的 `raw_iron` 匹配物品标签 `the_winter_rescue:research/iron_ore_materials`。联络另需 `carbon_fuel` 输入，`required_knowledge` 为空，`optional_knowledge` 为 `copper_or_bronze`。保留联络槽位名 `raw_iron` 以读取已有存档中的联络记录。获取构想的行为触发沿用 M2 服务器概率，`acquisition.required` 为空，`acquisition.optional` 中的 `iron_copper_or_bronze` 和 `iron_carbon_fuel` 观察可提高触发概率。
+知识定义位于 TWR 的 `kubejs/data/the_winter_rescue/frostedresearch/knowledge/`。想法为 `the_winter_rescue:iron_smelting`，项目为 `iron_bloomery`，结果为 `iron_bloomery_design`。项目的 `access.start_all` 与 `from_idea` 检查项均只列 `idea`。联络的 `raw_iron` 匹配物品标签 `the_winter_rescue:research/iron_ore_materials`。联络另需 `carbon_fuel` 输入，`optional_knowledge` 为 `copper_or_bronze`。保留联络槽位名 `raw_iron` 以读取已有存档中的联络记录。获取构想的行为触发沿用 M2 服务器概率，`acquisition.required` 为空，`acquisition.optional` 中的 `iron_copper_or_bronze` 和 `iron_carbon_fuel` 观察可提高触发概率。
 
 联络所用的 `iron_ore_materials` 标签 汇集铁及黄铁矿的 `forge:ores`、`forge:raw_materials` 和 `forge:crushed_raw_materials` 子标签，以及 `forge:dusts/iron`、粗铁块、凝结铁矿与凝结黄铁矿各形态、铁矿浆和铁矿泥。联络使用档案中的物品观察。
 
