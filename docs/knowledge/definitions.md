@@ -327,6 +327,46 @@ id 至多 64 字符。
 也可使用 `tag` 指定物品标签；同时指定 `item` 与 `tag` 时两者都需满足。`nbt_keys` 默认为空，按顶层键复制匹配物品的附加
 NBT。未列出的数据不会进入这次观察，物品本身不被消耗。
 
+## 统一联络原料标签
+
+- 状态：已实现；2026-12-07 核对源码。验证结果见本轮开发日记。
+- 代码锚点：`LinkMaterialTags`、`LinkRule.Slot`、`KnowledgeDefinitions.reload`。
+
+联络输入可以写成 `{"name":"drive","tag":"example:drive"}`，使用统一目录
+`data/<namespace>/tags/frostedresearch/link_materials/<path>.json`，标签 ID 为 `<namespace>:<path>`。
+观察、Idea、Result（包括 Finding）不按类型分目录，同一个标签允许混合以下成员：
+
+```json
+{
+  "replace": false,
+  "values": [
+    {"kind": "idea", "definition": "example:drive_idea"},
+    {"kind": "result", "definition": "example:drive_finding"},
+    {
+      "kind": "observation",
+      "observation_type": "item",
+      "conditions": [{"field": "object", "operator": "tag", "tag": "minecraft:planks"}]
+    },
+    {"tag": "example:other_drive_materials"}
+  ]
+}
+```
+
+以上 ID 仅为格式示意，定义引用必须存在。`values` 每个成员是替代项（OR）；观察成员内部 conditions 全部满足（AND）。
+顶层成员的 tag 引用同一套联络标签；观察 conditions 里的 tag 仍查询 Minecraft 的物品、方块等原生标签，两者不是同一种查询。
+这些带类型对象由知识系统加载器读取，不是 Vanilla 的注册表 tag 成员格式。
+
+一个原料槽匹配一份被选中的有效档案知识，顺序无关，同一 KnowledgeKey 不能重复填充多个槽位；不同类型即使 ID 相同仍是不同知识。
+标签槽不能同时写 kind、definition、observation_type 或非空 conditions。跨观察条件不接受混合类型标签槽，需用原有明确观察槽。
+旧直接输入格式继续可用。原料都不消耗；本次没有实现 inspiration、数量槽、灵感库存或失败扣除。
+
+同路径资源按数据包优先级由低到高追加；`replace: true` 清除之前的成员。支持嵌套标签；空标签合法但不会匹配。
+不存在的标签、循环引用、缺失的 Idea/Result 定义、错误字段类型等会拒绝本次知识定义候选，保留上一份有效快照。
+标签和联络一并安装，匹配条件绑定到不可变快照，旧快照不会随重载改变。
+
+含观察成员的标签槽参与观察用途与差异判定，只能用于标签配方的记录也可以学习；同样可替代的观察不会仅因对象不同而无限入档。
+手动联络、研究所候选、历史路径有效性以及梦境/讨论提示共用原料匹配，不需要把尚未发现的完整规则发送给客户端。
+
 ## 联络规则
 
 每条 LinkRule 可独立配置 `required_knowledge` 和 `optional_knowledge`，两者都是 KnowledgeCondition 数组：

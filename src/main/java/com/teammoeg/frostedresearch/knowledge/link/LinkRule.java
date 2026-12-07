@@ -21,6 +21,7 @@
 package com.teammoeg.frostedresearch.knowledge.link;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeCondition;
@@ -93,21 +94,52 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
         return names;
     }
 
+    /** A direct knowledge predicate or an OR over a resolved shared material tag. */
     public record Slot(String name, KnowledgeKey.Kind kind, Optional<ResourceLocation> definition,
-                       Optional<Observation.Type> observationType, List<FieldCondition> conditions) {
-        public static final Codec<Slot> CODEC = RecordCodecBuilder.create(i -> i.group(
+                       Optional<Observation.Type> observationType, List<FieldCondition> conditions,
+                       Optional<ResourceLocation> materialTag, List<Slot> alternatives) {
+        private static final Codec<Slot> RAW_CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.STRING.fieldOf("name").forGetter(Slot::name),
-                KnowledgeKey.KIND_CODEC.fieldOf("kind").forGetter(Slot::kind),
-                ResourceLocation.CODEC.optionalFieldOf("definition").forGetter(Slot::definition),
-                KnowledgeKey.enumCodec(Observation.Type.class).optionalFieldOf("observation_type").forGetter(Slot::observationType),
-                FieldCondition.CODEC.listOf().optionalFieldOf("conditions", List.of()).forGetter(Slot::conditions)
-        ).apply(i, Slot::new));
+                KnowledgeKey.strictOptionalField(KnowledgeKey.KIND_CODEC, "kind")
+                        .forGetter(s -> Optional.ofNullable(s.kind())),
+                KnowledgeKey.strictOptionalField(ResourceLocation.CODEC, "definition").forGetter(Slot::definition),
+                KnowledgeKey.strictOptionalField(KnowledgeKey.enumCodec(Observation.Type.class), "observation_type").forGetter(Slot::observationType),
+                KnowledgeKey.strictOptionalField(FieldCondition.CODEC.listOf(), "conditions")
+                        .forGetter(s -> s.conditions().isEmpty() ? Optional.empty() : Optional.of(s.conditions())),
+                KnowledgeKey.strictOptionalField(ResourceLocation.CODEC, "tag").forGetter(Slot::materialTag)
+        ).apply(i, (name, kind, definition, type, conditions, tag) ->
+                new Slot(name, kind.orElse(null), definition, type, conditions.orElse(List.of()), tag, List.of())));
+        public static final Codec<Slot> CODEC = RAW_CODEC.flatXmap(Slot::checked, Slot::checked);
+
+        private static DataResult<Slot> checked(Slot slot) {
+            List<String> errors = new ArrayList<>();
+            slot.validate(errors);
+            return errors.isEmpty() ? DataResult.success(slot) : DataResult.error(() -> String.join("; ", errors));
+        }
+
+        /** Existing direct predicates retain their source and data format. */
+        public Slot(String name, KnowledgeKey.Kind kind, Optional<ResourceLocation> definition,
+                    Optional<Observation.Type> observationType, List<FieldCondition> conditions) {
+            this(name, kind, definition, observationType, conditions, Optional.empty(), List.of());
+        }
 
         public Slot {
             conditions = List.copyOf(conditions);
+            alternatives = List.copyOf(alternatives);
+        }
+
+        /** Resolve against the candidate snapshot, never against mutable global definitions. */
+        public Slot resolve(Map<ResourceLocation, List<Slot>> tags) {
+            return materialTag.isEmpty() ? this : new Slot(name, kind, definition, observationType, conditions,
+                    materialTag, tags.getOrDefault(materialTag.get(), List.of()));
+        }
+
+        public boolean hasObservations() {
+            return kind == KnowledgeKey.Kind.OBSERVATION || alternatives.stream().anyMatch(Slot::hasObservations);
         }
 
         public boolean matches(KnowledgeElement element, TagLookup tags) {
+            if (materialTag.isPresent()) return alternatives.stream().anyMatch(slot -> slot.matches(element, tags));
             if (element.key().kind() != kind) return false;
             if (kind != KnowledgeKey.Kind.OBSERVATION)
                 return definition.map(id -> id.toString().equals(element.key().id())).orElse(false);
@@ -116,7 +148,11 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
         }
 
         public void validate(List<String> errors) {
-            if (kind == KnowledgeKey.Kind.OBSERVATION) {
+            if (materialTag.isPresent()) {
+                if (kind != null || definition.isPresent() || observationType.isPresent() || !conditions.isEmpty())
+                    errors.add("Material tag slots cannot also declare a direct knowledge predicate");
+            } else if (kind == null) errors.add("Slot requires kind or tag");
+            else if (kind == KnowledgeKey.Kind.OBSERVATION) {
                 if (definition.isPresent()) errors.add("Observation slots cannot reference a knowledge definition");
                 for (FieldCondition c : conditions) c.validate(observationType, errors);
             } else if (definition.isEmpty() || observationType.isPresent() || !conditions.isEmpty())
