@@ -1,0 +1,13 @@
+{
+  "inputs": [
+    {
+      "name": "source",
+      "kind": "idea",
+      "definition": "inspiration_example:source"
+    }
+  ],
+  "output": {
+    "kind": "inspiration",
+    "definition": "inspiration_example:drive"
+  }
+}

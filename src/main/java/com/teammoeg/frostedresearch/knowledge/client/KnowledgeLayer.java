@@ -66,7 +66,7 @@ public final class KnowledgeLayer extends UILayer {
 
     private enum Page {INBOX, ARCHIVE, RELATIONS, HINTS, RESEARCH}
 
-    private enum Mode {READ, CANDIDATES, THINK, DELETE, TOOLS, ABANDON}
+    private enum Mode {INSPIRATIONS, READ, CANDIDATES, THINK, DELETE, TOOLS, ABANDON}
 
     private final DrawDeskContainer menu;
     private final Runnable back, surfaceChanged;
@@ -83,6 +83,7 @@ public final class KnowledgeLayer extends UILayer {
     private Mode mode = Mode.READ;
     private KnowledgeKey.Kind kind = KnowledgeKey.Kind.OBSERVATION;
     private KnowledgeKey focused;
+    private String focusedInspiration;
     private String focusedProject;
     private boolean projectDetails, chooseOpeningPage;
     private Runnable creativePreviewBack;
@@ -92,6 +93,8 @@ public final class KnowledgeLayer extends UILayer {
     private boolean organize, details, history, filterOpen;
     private String query = "", statusFilter = "", subtype = "", partner = "", draftTitle = "", draftRemarks = "";
     private final LinkedHashSet<KnowledgeKey> selected = new LinkedHashSet<>();
+    private final LinkedHashSet<String> selectedInspirations = new LinkedHashSet<>();
+    private int inspirationPage;
     private final Set<String> expanded = new HashSet<>();
     private final List<CompoundTag> candidates = new ArrayList<>();
     private List<KnowledgeJournalData.Entry> filtered = List.of();
@@ -260,8 +263,10 @@ public final class KnowledgeLayer extends UILayer {
         refreshInspectedPresence();
         Set<KnowledgeKey> retained = new HashSet<>();
         (page == Page.INBOX ? data.inbox : data.archive).forEach(e -> retained.add(e.key()));
+        selectedInspirations.removeIf(id -> data.inspirations.stream().noneMatch(i -> i.id().equals(id) && i.available()));
         selected.removeIf(key -> !retained.contains(key) || page == Page.ARCHIVE && !data.entry(key).active());
         if (focused != null && data.entry(focused) == null) focused = null;
+        if (focusedInspiration != null && data.inspirations.stream().noneMatch(i -> i.id().equals(focusedInspiration))) focusedInspiration = null;
         if (focusedProject != null && researchProject(focusedProject) == null) focusedProject = null;
         rowsDirty = true;
         rebuild();
@@ -345,7 +350,7 @@ public final class KnowledgeLayer extends UILayer {
     }
 
     private int countKind(KnowledgeKey.Kind k) {
-        int n = 0;
+        int n = page == Page.ARCHIVE && k == KnowledgeKey.Kind.IDEA ? data.inspirations.size() : 0;
         for (var e : source()) if (e.key().kind() == k) n++;
         return n;
     }
@@ -448,6 +453,7 @@ public final class KnowledgeLayer extends UILayer {
                     List<String> types = new ArrayList<>(List.of(""));
                     source().stream().filter(e -> e.key().kind() == kind).map(KnowledgeJournalData.Entry::subtype)
                             .filter(s -> !s.isBlank()).distinct().sorted().forEach(types::add);
+                    if (page == Page.ARCHIVE && kind == KnowledgeKey.Kind.IDEA && !data.inspirations.isEmpty()) types.add("inspiration");
                     rowsDirty = true;
                     subtype = types.get((types.indexOf(subtype) + 1) % types.size());
                     list.top();
@@ -484,6 +490,29 @@ public final class KnowledgeLayer extends UILayer {
                 mode = Mode.READ;
                 rebuild();
             });
+            return;
+        }
+
+        if (mode == Mode.INSPIRATIONS) {
+            reading.setPosAndSize(x, top + 30, w, 28);
+            reading.text(List.of(t("inspiration.explain")));
+            int rows = Math.max(1, (bottom - top - 90) / 24);
+            int pages = Math.max(1, (data.inspirations.size() + rows - 1) / rows);
+            inspirationPage = Math.floorMod(inspirationPage, pages);
+            for (int row = 0; row < rows; row++) {
+                int index = inspirationPage * rows + row;
+                if (index >= data.inspirations.size()) break;
+                var item = data.inspirations.get(index);
+                boolean chosen = selectedInspirations.contains(item.id());
+                button(x, top + 65 + row * 24, w, 20,
+                        Component.literal(chosen ? "✓ " : "").append(item.title()), true, () -> {
+                            if (!selectedInspirations.remove(item.id()) && selected.size() + selectedInspirations.size() < 5) selectedInspirations.add(item.id());
+                            rebuild();
+                        }).tooltip(item.body()).setEnabled(item.available() && (chosen || selected.size() + selectedInspirations.size() < 5));
+            }
+            button(x, bottom - 20, 40, 19, Component.literal("‹"), true, () -> { inspirationPage--; rebuild(); });
+            button(x + 44, bottom - 20, 40, 19, Component.literal("›"), true, () -> { inspirationPage++; rebuild(); });
+            button(x + 88, bottom - 20, w - 88, 19, t("cancel"), true, () -> { mode = Mode.READ; rebuild(); });
             return;
         }
 
@@ -569,6 +598,20 @@ public final class KnowledgeLayer extends UILayer {
 
         if (page == Page.RESEARCH) {
             buildResearchOverview(x, top, w, bottom);
+            return;
+        }
+
+        var material = focusedInspiration();
+        if (material != null) {
+            reading.setPosAndSize(x, top + 36, w, Math.max(28, bottom - top - 66));
+            reading.text(List.of(material.body(), t("inspiration.explain"),
+                    t(material.available() ? "inspiration.list.available" : "inspiration.list.unavailable")));
+            if (!readOnly()) button(x, bottom - 20, w, 19,
+                    t(selectedInspirations.contains(material.id()) ? "tray.remove" : "tray.add"), false, () -> {
+                        if (!selectedInspirations.remove(material.id()) && selected.size() + selectedInspirations.size() < 5) selectedInspirations.add(material.id());
+                        rebuild();
+                    }).icon(JournalIcons.EMBLEM_LINK, 11)
+                    .setEnabled(material.available() && (selectedInspirations.contains(material.id()) || selected.size() + selectedInspirations.size() < 5));
             return;
         }
 
@@ -703,7 +746,7 @@ public final class KnowledgeLayer extends UILayer {
         }
         if (remove != null) remove.setEnabled(!selected.isEmpty() && !KnowledgeWorkbenchBatch.running());
         if (combine != null) {
-            combine.setEnabled(entry.active() && (selected.size() < 5 || selected.contains(focused)));
+            combine.setEnabled(entry.active() && (selected.size() + selectedInspirations.size() < 5 || selected.contains(focused)));
         }
     }
 
@@ -1325,8 +1368,9 @@ public final class KnowledgeLayer extends UILayer {
     }
 
     private void pruneLinkCandidates() {
-        candidates.removeIf(candidate -> candidate.contains("output") && data.entry(
-                new KnowledgeKey(KnowledgeKey.Kind.IDEA, candidate.getString("output"))) != null);
+        candidates.removeIf(candidate -> candidate.getBoolean("inspiration")
+                ? data.inspirations.stream().anyMatch(i -> i.id().equals(candidate.getString("output")))
+                : candidate.contains("output") && data.entry(new KnowledgeKey(KnowledgeKey.Kind.IDEA, candidate.getString("output"))) != null);
         candidateIndex = Math.min(candidateIndex, Math.max(0, candidates.size() - 1));
     }
 
@@ -1391,7 +1435,7 @@ public final class KnowledgeLayer extends UILayer {
     /** Bottom inlaid oak desk strip holding up to 5 selected archival knowledge cards and the Link trigger. */
     private void buildTray() {
         int stripX = 11, stripY = layout.trayTop(), stripW = getWidth() - 22;
-        int actionW = 68;
+        int actionW = 108;
         int slotsW = stripW - actionW - 18;
         int cardW = Math.max(28, (slotsW - 12) / 5);
         int cardY = stripY + 5;
@@ -1407,7 +1451,17 @@ public final class KnowledgeLayer extends UILayer {
                     .tooltip(t("tray.remove_record", data.title(key)));
             index++;
         }
-        button(stripX + stripW - actionW - 6, cardY, actionW, 24, t("link.try"), false,
+        for (String id : selectedInspirations) {
+            var item = data.inspirations.stream().filter(i -> i.id().equals(id)).findFirst().orElse(null);
+            if (item == null) continue;
+            button(stripX + 6 + index * (cardW + 3), cardY, cardW, 24, item.title(), true, () -> {
+                selectedInspirations.remove(id); rebuild();
+            }).style(JournalButton.Style.CARD).icon(JournalIcons.EMBLEM_HINT, 10);
+            index++;
+        }
+        button(stripX + stripW - actionW - 6, cardY, 50, 24, t("inspiration.title"), true,
+                () -> { mode = Mode.INSPIRATIONS; rebuild(); }).icon(JournalIcons.EMBLEM_HINT, 10);
+        button(stripX + stripW - 60, cardY, 54, 24, t("link.try"), false,
                 () -> send(Action.PREVIEW_LINK, List.copyOf(selected), "", "", ""))
                 .icon(JournalIcons.EMBLEM_LINK, 11)
                 .tooltip(t("link.explain"));
@@ -1581,6 +1635,12 @@ public final class KnowledgeLayer extends UILayer {
                     }
                 }
             }
+            if (page == Page.ARCHIVE && kind == KnowledgeKey.Kind.IDEA) {
+                for (var material : data.ideaInspirations(query, statusFilter, subtype))
+                    rows.add(new JournalList.Row(material, material.title(),
+                            t("inspiration.title"),
+                            ItemStack.EMPTY, JournalIcons.EMBLEM_HINT, false, 0, material.available() ? AMBER : MUTED));
+            }
         } else if (page == Page.RESEARCH) {
             for (var project : orderedResearchProjects()) {
                 if (!project.title().getString().toLowerCase(Locale.ROOT).contains(needle)) continue;
@@ -1619,8 +1679,14 @@ public final class KnowledgeLayer extends UILayer {
         updateListFocus();
     }
 
+    private KnowledgeJournalData.Inspiration focusedInspiration() {
+        return page != Page.ARCHIVE || kind != KnowledgeKey.Kind.IDEA || focusedInspiration == null ? null
+                : data.inspirations.stream().filter(i -> i.id().equals(focusedInspiration)).findFirst().orElse(null);
+    }
+
     private void updateListFocus() {
-        list.focus(page == Page.HINTS ? hintIndex : page == Page.RESEARCH ? focusedProject : focused);
+        list.focus(page == Page.HINTS ? hintIndex : page == Page.RESEARCH ? focusedProject
+                : focusedInspiration() != null ? focusedInspiration() : focused);
     }
 
     private void rowClicked(JournalList.Row row, boolean checkbox) {
@@ -1636,9 +1702,12 @@ public final class KnowledgeLayer extends UILayer {
                 if (!selected.add(key)) selected.remove(key);
             } else {
                 focused = key;
+                focusedInspiration = null;
                 details = false;
                 mode = Mode.READ;
             }
+        } else if (row.value() instanceof KnowledgeJournalData.Inspiration material) {
+            focusedInspiration = material.id(); focused = null; details = false; mode = Mode.READ;
         } else if (row.value() instanceof Integer i) {
             hintIndex = i;
         } else if (row.value() instanceof String project && page == Page.RESEARCH) {
@@ -1660,6 +1729,7 @@ public final class KnowledgeLayer extends UILayer {
         organize = false;
         selected.clear();
         focused = null;
+        focusedInspiration = null;
         focusedProject = null;
         requirementIndex = 0;
         hintIndex = -1;
@@ -1672,7 +1742,7 @@ public final class KnowledgeLayer extends UILayer {
 
     private void toggleTray(KnowledgeKey key) {
         if (key == null) return;
-        if (!selected.remove(key) && selected.size() < 5) selected.add(key);
+        if (!selected.remove(key) && selected.size() + selectedInspirations.size() < 5) selected.add(key);
         mode = Mode.READ;
         rebuild();
     }
@@ -1734,7 +1804,8 @@ public final class KnowledgeLayer extends UILayer {
 
     private void send(Action action, List<KnowledgeKey> keys, String rule, String title, String remarks, String requirement) {
         if (readOnly()) return;
-        var packet = new KnowledgeWorkbenchActionPacket(menu.getBlock().getBlockPos(), action, keys, rule, title, remarks, requirement);
+        var packet = new KnowledgeWorkbenchActionPacket(menu.getBlock().getBlockPos(), action, keys, rule, title, remarks, requirement,
+                action == Action.PREVIEW_LINK || action == Action.LINK ? selectedInspirations.stream().map(ResourceLocation::new).toList() : List.of());
         if (action == Action.RETRIEVE) {
             retrievalRequest = packet.requestId();
             retrievePending = true;
@@ -1770,11 +1841,12 @@ public final class KnowledgeLayer extends UILayer {
         if (payload.contains("nesting") || payload.contains("airflow") || payload.getString("action").endsWith("_FOLDLINE")) return;
         if (payload.contains("link_state")) {
             String linkState = payload.getString("link_state");
-            if (linkState.equals("completed") || linkState.equals("cancelled")) {
+            if (linkState.equals("completed") || linkState.equals("cancelled") || linkState.equals("failed")) {
                 mode = Mode.READ;
                 candidates.clear();
                 if (linkState.equals("completed")) selected.clear();
-                notice = t(linkState.equals("completed") ? "link.completed" : "link.cancelled");
+                if (!linkState.equals("cancelled")) selectedInspirations.clear();
+                notice = t(linkState.equals("failed") ? "link.failed" : linkState.equals("completed") ? "link.completed" : "link.cancelled");
                 noticeTicks = 100;
             }
             rebuild();
@@ -1994,7 +2066,7 @@ public final class KnowledgeLayer extends UILayer {
         int slotsW = sw - actionW - 18;
         int cardW = Math.max(28, (slotsW - 12) / 5);
         int cardY = sy + 5;
-        for (int i = selected.size(); i < 5; i++) {
+        for (int i = selected.size() + selectedInspirations.size(); i < 5; i++) {
             int cx = sx + 6 + i * (cardW + 3);
             g.fill(cx, cardY, cx + cardW, cardY + 24, 0x451A1008);
             g.fill(cx, cardY, cx + cardW, cardY + 1, 0x8024160B);
@@ -2008,10 +2080,10 @@ public final class KnowledgeLayer extends UILayer {
     }
 
     private void drawRightPageHeader(GuiGraphics g, int rx, int ry, int rw, int rh) {
-        if (mode == Mode.CANDIDATES || mode == Mode.DELETE || mode == Mode.THINK) {
+        if (mode == Mode.INSPIRATIONS || mode == Mode.CANDIDATES || mode == Mode.DELETE || mode == Mode.THINK) {
             CTextureIcon em = mode == Mode.CANDIDATES ? JournalIcons.EMBLEM_LINK
                     : mode == Mode.THINK ? JournalIcons.EMBLEM_HINT : JournalIcons.EMBLEM_OBSERVATION;
-            Component title = mode == Mode.CANDIDATES ? t("link.possibilities")
+            Component title = mode == Mode.INSPIRATIONS ? t("inspiration.title") : mode == Mode.CANDIDATES ? t("link.possibilities")
                     : mode == Mode.DELETE ? t("delete.title") : t("think");
             JournalDraw.specimenMount(g, rx, ry + 1, 22, null, em);
             g.drawString(getFont(), JournalDraw.clip(getFont(), title, rw - 28), rx + 27, ry + 8,
@@ -2073,6 +2145,17 @@ public final class KnowledgeLayer extends UILayer {
                     if (chipX > rx + rw - 46) break;
                 }
             }
+            return;
+        }
+
+        var material = focusedInspiration();
+        if (material != null) {
+            JournalDraw.specimenMount(g, rx, ry + 1, 24, ItemStack.EMPTY, JournalIcons.EMBLEM_HINT);
+            int stampW = JournalDraw.stamp(g, getFont(), t("inspiration.title"), rx + rw - 2, ry + 4, AMBER, -3.5f);
+            int titleW = Math.max(24, rw - 32 - stampW);
+            g.drawString(getFont(), JournalDraw.clip(getFont(), material.title(), titleW), rx + 29, ry + 3, INK, false);
+            g.drawString(getFont(), JournalDraw.clip(getFont(), t(material.available() ? "inspiration.list.available" : "inspiration.list.unavailable"), titleW), rx + 29, ry + 15, MUTED, false);
+            JournalDraw.brassRule(g, rx, ry + 29, rw);
             return;
         }
 

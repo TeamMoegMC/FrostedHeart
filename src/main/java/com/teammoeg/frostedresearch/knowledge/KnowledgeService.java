@@ -392,6 +392,7 @@ public final class KnowledgeService {
     }
 
     private boolean linkCandidate(LinkMatcher.Match match) {
+        if (match.rule().manualOnly()) return false;
         KnowledgeKey output = KnowledgeKey.idea(match.rule().output());
         return !state.archive().contains(output) && !state.inbox().contains(output) && linkAllowed(match);
     }
@@ -402,14 +403,14 @@ public final class KnowledgeService {
     }
 
     public List<KnowledgeCondition> linkOptionalKnowledge(LinkRule rule) {
-        var idea = KnowledgeDefinitions.current().ideas().get(rule.output());
+        var idea = rule.inspirationOutput() ? null : KnowledgeDefinitions.current().ideas().get(rule.output());
         return rule.optionalKnowledge().orElseGet(() -> idea == null ? List.of() : idea.acquisition().optional());
     }
 
     /** Check one selected rule without enumerating candidates, used by transient link puzzles. */
     public Optional<LinkMatcher.Match> matchLink(ResourceLocation ruleId, List<KnowledgeKey> keys) {
         var rule = KnowledgeDefinitions.current().links().get(ruleId);
-        if (rule == null || keys.size() > 5 || new HashSet<>(keys).size() != keys.size() || keys.stream().anyMatch(k -> !isActive(k))) return Optional.empty();
+        if (rule == null || rule.manualOnly() || keys.size() > 5 || new HashSet<>(keys).size() != keys.size() || keys.stream().anyMatch(k -> !isActive(k))) return Optional.empty();
         return bindLink(ruleId, rule, keys.stream().map(k -> state.archive().entries().get(k).element()).toList())
             .filter(this::linkAllowed);
     }
@@ -494,6 +495,7 @@ public final class KnowledgeService {
     public void merge(TeamDataHolder source) {
         if (team != null) LegacyResearchBridge.mergeReceipts(team.getData(FRSpecialDataTypes.RESEARCH_DATA), source.getData(FRSpecialDataTypes.RESEARCH_DATA));
         merge(source.getData(FRSpecialDataTypes.KNOWLEDGE_DATA));
+        TeamResearchService.sync(source);
     }
     public void merge(KnowledgeState source) {
         state.merge(source);
@@ -1148,7 +1150,7 @@ public final class KnowledgeService {
         KnowledgeDefinitions.current().links().forEach((id, rule) -> {
             KnowledgeKey idea = KnowledgeKey.idea(rule.output());
             // Only ideas the team has not met, and whose definitions are usable now.
-            if (!state.archive().contains(idea) && !state.inbox().contains(idea)
+            if (!rule.manualOnly() && !state.archive().contains(idea) && !state.inbox().contains(idea)
                     && KnowledgeAvailability.available(KnowledgeElement.idea(rule.output()))) fresh.put(id, rule);
         });
         List<LinkMatcher.Match> candidates = fresh.isEmpty() ? List.of() : candidateLinks(fresh, CANDIDATE_LIMIT);

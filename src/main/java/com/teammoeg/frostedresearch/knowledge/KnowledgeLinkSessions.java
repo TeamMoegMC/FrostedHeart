@@ -21,7 +21,7 @@ import java.util.*;
 @Mod.EventBusSubscriber(modid = FRMain.MODID)
 public final class KnowledgeLinkSessions {
     public record Session(UUID team, int menu, BlockPos desk, ResourceLocation rule, List<KnowledgeKey> keys,
-            ResourceLocation output, String title, int missing, int numbers, ResearchGame game) {
+            ResourceLocation output, String title, int missing, int numbers, ResearchGame game, InspirationLinks.Attempt attempt) {
         public Session { keys = List.copyOf(keys); desk = desk.immutable(); }
     }
     public record Update(String state, Session session) {
@@ -48,29 +48,39 @@ public final class KnowledgeLinkSessions {
     }
     public static KnowledgeService.Status start(UUID player, int menu, BlockPos desk, KnowledgeService service,
             ResourceLocation rule, List<KnowledgeKey> keys) {
+        return start(player, menu, desk, service, rule, keys, List.of());
+    }
+    /** Starts one player-owned game, reserving its singleton inputs and output type. */
+    public static KnowledgeService.Status start(UUID player, int menu, BlockPos desk, KnowledgeService service,
+            ResourceLocation rule, List<KnowledgeKey> keys, List<ResourceLocation> inspirations) {
         if (SESSIONS.containsKey(player)) return KnowledgeService.Status.ACTIVE;
-        var match = service.matchLink(rule, keys).orElse(null);
+        var definition = com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions.current().links().get(rule);
+        if (definition != null && !definition.manualOnly() && inspirations.isEmpty() && service.matchLink(rule, keys).isPresent()) {
+            var existing = service.query(KnowledgeKey.idea(definition.output()));
+            if (existing.inArchive()) return KnowledgeService.Status.ALREADY_OWNED;
+            if (existing.inInbox()) return KnowledgeService.Status.ALREADY_RECEIVED;
+        }
+        var match = InspirationLinks.match(service, rule, keys, inspirations, null).orElse(null);
         if (match == null) return KnowledgeService.Status.NO_MATCH;
-        var output = KnowledgeKey.idea(match.rule().output());
-        var query = service.query(output);
-        if (query.inArchive()) return KnowledgeService.Status.ALREADY_OWNED;
-        if (query.inInbox()) return KnowledgeService.Status.ALREADY_RECEIVED;
+        var attempt = InspirationLinks.begin(service, match).orElse(null);
+        if (attempt == null) return KnowledgeService.Status.NO_MATCH;
         int missing = missingOptional(service, match.rule()), numbers = Math.min(7, missing);
         var game = new ResearchGame(); int level = GenerateInfo.levelForNumbers(numbers);
-        game.init(GenerateInfo.all[level], new Random()); game.setLvl(level);
-        var requiredKeys = match.rule().inputs().stream().map(slot -> match.bindings().get(slot.name())).toList();
-        SESSIONS.put(player, new Session(service.teamId(), menu, desk, rule, requiredKeys, match.rule().output(),
-                service.describe(output).title(), missing, numbers, game));
+        try { game.init(GenerateInfo.all[level], new Random()); game.setLvl(level); }
+        catch (RuntimeException invalid) { InspirationLinks.refund(attempt); throw invalid; }
+        SESSIONS.put(player, new Session(service.teamId(), menu, desk, rule, match.knowledge(), match.rule().output(),
+                InspirationLinks.title(match.rule()), missing, numbers, game, attempt));
         return KnowledgeService.Status.SUCCESS;
     }
-    public static boolean cancel(UUID player) { return SESSIONS.remove(player) != null; }
+    public static boolean cancel(UUID player) {
+        var session = SESSIONS.remove(player);
+        if (session != null) InspirationLinks.refund(session.attempt);
+        return session != null;
+    }
     public static Update check(UUID player, KnowledgeService service) {
         Session session = SESSIONS.get(player);
         if (session == null) return new Update("idle", null);
-        var match = service.matchLink(session.rule, session.keys).orElse(null);
-        var output = service.query(KnowledgeKey.idea(session.output));
-        if (!session.team.equals(service.teamId()) || match == null || !match.rule().output().equals(session.output)
-                || output.inArchive() || output.inInbox()) {
+        if (!InspirationLinks.valid(session.attempt, service)) {
             cancel(player); return new Update("cancelled", null);
         }
         return new Update("running", session);
@@ -85,19 +95,32 @@ public final class KnowledgeLinkSessions {
         if (first == null || !first.isWithinBoard() || second != null && !second.isWithinBoard()) return update;
         if (cheat && second == null && ResearchGame.FINAL_CARD.equals(first)) session.game.forceWin();
         else session.game.tryCombine(first, second);
-        if (!session.game.isFinished()) return update;
-        cancel(player); // Remove before producing knowledge or invoking callbacks.
-        service.link(session.rule, session.keys);
-        var output = service.query(KnowledgeKey.idea(session.output));
-        return new Update(output.inArchive() || output.inInbox() ? "completed" : "cancelled", null);
+        if (!session.game.isFinished()) {
+            if (!session.game.hasAvailableMove()) {
+                SESSIONS.remove(player); InspirationLinks.finish(session.attempt, false, false);
+                return new Update("failed", null);
+            }
+            return update;
+        }
+        SESSIONS.remove(player);
+        boolean completed;
+        if (session.attempt.match().rule().manualOnly()) completed = InspirationLinks.finish(session.attempt, true, false);
+        else {
+            InspirationLinks.refund(session.attempt);
+            service.link(session.rule, session.keys);
+            var output = service.query(KnowledgeKey.idea(session.output));
+            completed = output.inArchive() || output.inInbox();
+        }
+        return new Update(completed ? "completed" : "cancelled", null);
     }
     public static Update reset(UUID player, KnowledgeService service) {
         Update update = check(player, service);
         if (update.session == null) return update;
         Session session = update.session;
-        cancel(player);
-        start(player, session.menu, session.desk, service, session.rule, session.keys);
-        return check(player, service);
+        SESSIONS.remove(player);
+        InspirationLinks.finish(session.attempt, false, false);
+        var started = start(player, session.menu, session.desk, service, session.rule, session.keys, session.attempt.match().inspirations());
+        return started == KnowledgeService.Status.SUCCESS ? check(player, service) : new Update("failed", null);
     }
     /** Reuses the existing desk card-operation packet; legacy boards and paper/ink stay independent. */
     public static void handleDeskOperation(ServerPlayer player, BlockPos desk, int operation, CardPos first, CardPos second) {
@@ -131,5 +154,5 @@ public final class KnowledgeLinkSessions {
     }
     @SubscribeEvent
     public static void logout(PlayerEvent.PlayerLoggedOutEvent event) { cancel(event.getEntity().getUUID()); }
-    public static void clear() { SESSIONS.clear(); }
+    public static void clear() { List.copyOf(SESSIONS.keySet()).forEach(KnowledgeLinkSessions::cancel); }
 }

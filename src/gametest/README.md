@@ -224,3 +224,5 @@ KnowledgeElementsTags专项同时覆盖成员count贡献、数字总量阈值、
 重叠成员取最大值、观察贡献差异、严格整数解析和旧目录迁移。不使用gt/gte/operator数量条件格式。
 
 与新知识引导整合后，可将frostedresearch_guidance加入以上命名空间；统一标签专项还验证混合tag在静态活性与运行时引导中可达，且贡献不足时不误报为可直接联络。
+
+灵感检查使用frostedresearch_inspiration（InspirationGameTests），覆盖链式联络、实际小游戏、单份持有/竞争、成功与失败消耗、取消与重载退款、旧存档/NBT恢复/合并、数字门槛可选。可与frostedresearch_knowledge_element_tags、frostedresearch_m1、frostedresearch_guidance、frostedresearch_m2和frostedresearch_matching一起运行。

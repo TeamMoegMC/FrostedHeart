@@ -329,7 +329,7 @@ NBT。未列出的数据不会进入这次观察，物品本身不被消耗。
 
 联络输入可以写成 `{"name":"drive","tag":"example:drive"}`，使用统一目录
 `data/<namespace>/tags/frostedresearch/knowledge_elements/<path>.json`，标签 ID 为 `<namespace>:<path>`。
-观察、Idea、Result（包括 Finding）不按类型分目录，同一个标签允许混合以下成员：
+观察、Idea、Result（包括 Finding）与inspiration不按类型分目录，同一个标签允许混合以下成员：
 
 ```json
 {
@@ -353,7 +353,7 @@ NBT。未列出的数据不会进入这次观察，物品本身不被消耗。
 
 一个原料槽匹配一份被选中的有效档案知识，顺序无关，同一 KnowledgeKey 不能重复填充多个槽位；不同类型即使 ID 相同仍是不同知识。
 标签槽不能同时写 kind、definition、observation_type 或非空 conditions。跨观察条件不接受混合类型标签槽，需用原有明确观察槽。
-旧直接输入格式继续可用。原料都不消耗；本次没有实现 inspiration、灵感库存或失败扣除。
+旧直接输入格式继续可用。观察、Idea和Result不消耗；inspiration使用独立单份持有和失败消耗，详见[inspiration](inspiration.md)。
 
 同路径资源按数据包优先级由低到高追加；`replace: true` 清除之前的成员。支持嵌套标签；空标签合法但不会匹配。
 不存在的标签、循环引用、缺失的 Idea/Result 定义、错误字段类型等会拒绝本次知识定义候选，保留上一份有效快照。
@@ -560,3 +560,8 @@ team_current_run（缺省false）。绑定 experiment 的任务要求 team_curre
 ## M5 自有炉配方与制品用途
 
 `controlled_firing` 小格式及 `RefractoryObservationIndex` 最终 reload 一跳用途见 [控温实验炉](controlled-furnace.md)。只引用 TWR tag 路径，不使某个可选模组成为硬依赖；没有新增知识条件运算符或 KnowledgeState 版本。
+
+## 灵感输入与输出
+
+数据包inspirations目录、kind=inspiration、typed output与主动联络限制见[inspiration](inspiration.md)。
+标签数量门槛tag_requirements保持可选；未写时不做数字判断。每种灵感持有一份，与标签成员的贡献count相互独立。

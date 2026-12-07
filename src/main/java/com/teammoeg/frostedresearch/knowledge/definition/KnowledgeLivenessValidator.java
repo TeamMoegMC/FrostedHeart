@@ -106,10 +106,15 @@ public final class KnowledgeLivenessValidator {
 
         // 2. Fixed-point reachability over non-observation prerequisites starting from initialKnowledge.
         Set<KnowledgeKey> known = new HashSet<>(snapshot.initialKnowledge());
+        Set<ResourceLocation> inspirations = new HashSet<>();
         Set<ResourceLocation> reachableProjects = new HashSet<>();
         boolean progressed = true;
         while (progressed) {
             progressed = false;
+            for (var rule : snapshot.links().values()) if (rule.inspirationOutput()) {
+                var definition = snapshot.inspirations().get(rule.output());
+                if (definition != null && definition.enabled() && nonObsSlotsMet(rule.inputs(), known, inspirations) && inspirations.add(rule.output())) progressed = true;
+            }
             for (var entry : snapshot.ideas().entrySet()) {
                 ResourceLocation ideaId = entry.getKey();
                 IdeaDefinition idea = entry.getValue();
@@ -120,7 +125,7 @@ public final class KnowledgeLivenessValidator {
                 for (ResourceLocation ruleId : snapshot.linksByOutput(ideaId)) {
                     LinkRule rule = snapshot.links().get(ruleId);
                     if (rule == null) continue;
-                    if (nonObsSlotsMet(rule.inputs(), known)) {
+                    if (nonObsSlotsMet(rule.inputs(), known, inspirations)) {
                         canAcquire = true;
                         break;
                     }
@@ -185,8 +190,13 @@ public final class KnowledgeLivenessValidator {
         return true;
     }
 
-    private static boolean nonObsSlotsMet(List<LinkRule.Slot> slots, Set<KnowledgeKey> known) {
-        return slots.stream().allMatch(slot -> slot.nonObservationPrerequisitesMet(known));
+    private static boolean nonObsSlotsMet(List<LinkRule.Slot> slots, Set<KnowledgeKey> known, Set<ResourceLocation> inspirations) {
+        return slots.stream().allMatch(slot -> materialReachable(slot, known, inspirations));
+    }
+    private static boolean materialReachable(LinkRule.Slot slot, Set<KnowledgeKey> known, Set<ResourceLocation> inspirations) {
+        if (slot.materialTag().isPresent()) return slot.alternatives().stream().anyMatch(s -> materialReachable(s, known, inspirations));
+        if (slot.inspiration()) return slot.definition().filter(inspirations::contains).isPresent();
+        return slot.nonObservationPrerequisitesMet(known);
     }
 
     private static boolean projectReachable(KnowledgeDefinitions.Snapshot snapshot, ResourceLocation projectId,

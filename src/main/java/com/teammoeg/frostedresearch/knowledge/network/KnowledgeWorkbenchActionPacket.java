@@ -68,6 +68,7 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
     private final java.util.UUID requestId;
     private final Action action;
     private final List<KnowledgeKey> keys;
+    private final List<ResourceLocation> inspirations;
     /**
      * Rule ID for LINK, partner name for DISCUSS, project ID for START_RESEARCH, run UUID for other research actions.
      */
@@ -83,6 +84,12 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
 
     public KnowledgeWorkbenchActionPacket(BlockPos pos, Action action, List<KnowledgeKey> keys,
                                           String rule, String title, String remarks, String requirement) {
+        this(pos, action, keys, rule, title, remarks, requirement, List.of());
+    }
+
+    public KnowledgeWorkbenchActionPacket(BlockPos pos, Action action, List<KnowledgeKey> keys,
+            String rule, String title, String remarks, String requirement, List<ResourceLocation> inspirations) {
+        this.inspirations = List.copyOf(inspirations);
         this.pos = pos;
         this.requestId = java.util.UUID.randomUUID();
         this.action = action;
@@ -94,6 +101,7 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
     }
 
     public KnowledgeWorkbenchActionPacket(FriendlyByteBuf buffer) {
+        inspirations = buffer.readList(FriendlyByteBuf::readResourceLocation);
         pos = buffer.readBlockPos();
         requestId = buffer.readUUID();
         action = buffer.readEnum(Action.class);
@@ -106,6 +114,7 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
 
     @Override
     public void encode(FriendlyByteBuf buffer) {
+        buffer.writeCollection(inspirations, FriendlyByteBuf::writeResourceLocation);
         buffer.writeBlockPos(pos);
         buffer.writeUUID(requestId);
         buffer.writeEnum(action);
@@ -148,13 +157,13 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
                         service.deleteInbox(keys.stream().distinct().toList()).forEach(result -> addResult(results, result, service));
                 case PREVIEW_LINK -> {
                     ListTag candidates = new ListTag();
-                    for (var match : service.previewLinks(keys)) {
-                        KnowledgeElement output = service.describe(KnowledgeKey.idea(match.rule().output()));
+                    for (var match : com.teammoeg.frostedresearch.knowledge.InspirationLinks.preview(service, keys, inspirations)) {
                         CompoundTag candidate = new CompoundTag();
-                        candidate.putString("rule", match.ruleId().toString());
+                        candidate.putString("rule", match.id().toString());
                         candidate.putString("output", match.rule().output().toString());
-                        candidate.putString("title", output.title());
-                        candidate.putString("body", output.body());
+                        candidate.putBoolean("inspiration", match.rule().inspirationOutput());
+                        candidate.putString("title", com.teammoeg.frostedresearch.knowledge.InspirationLinks.title(match.rule()));
+                        candidate.putString("body", com.teammoeg.frostedresearch.knowledge.InspirationLinks.body(match.rule()));
                         candidate.putInt("missing", com.teammoeg.frostedresearch.knowledge.KnowledgeLinkSessions.missingOptional(service, match.rule()));
                         candidate.putInt("numbers", com.teammoeg.frostedresearch.knowledge.KnowledgeLinkSessions.numbers(service, match.rule()));
                         candidates.add(candidate);
@@ -165,7 +174,7 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
                     ResourceLocation chosen = ResourceLocation.tryParse(rule);
                     if (chosen != null) {
                         var status = com.teammoeg.frostedresearch.knowledge.KnowledgeLinkSessions.start(player.getUUID(), player.containerMenu.containerId,
-                            desk.getBlockPos(), service, chosen, keys);
+                            desk.getBlockPos(), service, chosen, keys, inspirations);
                         addResult(results, new OperationResult(status, null), service);
                         com.teammoeg.frostedresearch.knowledge.KnowledgeLinkSessions.send(player,
                             com.teammoeg.frostedresearch.knowledge.KnowledgeLinkSessions.check(player.getUUID(), service));

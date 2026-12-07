@@ -1,0 +1,12 @@
+{
+  "inputs": [
+    {
+      "name": "part",
+      "tag": "inspiration_example:drive"
+    }
+  ],
+  "output": {
+    "kind": "inspiration",
+    "definition": "inspiration_example:press"
+  }
+}

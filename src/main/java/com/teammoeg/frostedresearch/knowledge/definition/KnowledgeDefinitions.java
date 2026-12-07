@@ -57,6 +57,7 @@ public final class KnowledgeDefinitions {
 
     public static ReloadResult reload(ResourceManager resources) {
         List<String> errors = new ArrayList<>();
+        var inspirations = read(resources, "inspirations", InspirationDefinition.CODEC, errors);
         var ideas = read(resources, "ideas", IdeaDefinition.CODEC, errors);
         var results = read(resources, "results", ResultDefinition.CODEC, errors);
         var links = read(resources, "links", LinkRule.CODEC, errors);
@@ -64,7 +65,7 @@ public final class KnowledgeDefinitions {
         var projects = read(resources, "projects", ProjectDefinition.CODEC, errors);
         var initial = read(resources, "initial", KnowledgeKey.CODEC.listOf(), errors).values().stream().flatMap(List::stream).distinct().toList();
         var knowledgeElementsTags = KnowledgeElementsTags.load(resources, errors);
-        Snapshot candidate = new Snapshot(0, ideas, results, links, items, projects, initial, Map.of(), knowledgeElementsTags);
+        Snapshot candidate = new Snapshot(0, ideas, results, links, items, projects, initial, Map.of(), knowledgeElementsTags, inspirations);
         errors.addAll(validate(candidate));
         errors.sort(String::compareTo);
         if (!errors.isEmpty()) return new ReloadResult(false, errors);
@@ -198,7 +199,7 @@ public final class KnowledgeDefinitions {
         s.knowledgeElementsTags.forEach((id, members) -> members.forEach(slot -> {
             slot.validate(errors);
             slot.definition().ifPresent(def -> {
-                if (slot.kind() == KnowledgeKey.Kind.IDEA && !s.ideas.containsKey(def)
+                if (slot.inspiration() && !s.inspirations.containsKey(def) || slot.kind() == KnowledgeKey.Kind.IDEA && !s.ideas.containsKey(def)
                         || slot.kind() == KnowledgeKey.Kind.RESULT && !resultExists(s, def))
                     errors.add(id + ": material tag missing knowledge " + def);
             });
@@ -213,13 +214,13 @@ public final class KnowledgeDefinitions {
                 if (c.kind() == KnowledgeKey.Kind.IDEA ? !s.ideas.containsKey(def) : !resultExists(s, def))
                     errors.add(id + ": link missing knowledge " + def);
             }));
-            if (!s.ideas.containsKey(rule.output())) errors.add(id + ": missing output idea " + rule.output());
+            if (rule.inspirationOutput() ? !s.inspirations.containsKey(rule.output()) : !s.ideas.containsKey(rule.output())) errors.add(id + ": missing output definition " + rule.output());
             for (var slot : rule.inputs()) {
                 slot.materialTag().ifPresent(tag -> {
                     if (!s.knowledgeElementsTags.containsKey(tag)) errors.add(id + ": missing link material tag " + tag);
                 });
                 slot.definition().ifPresent(def -> {
-                    if (slot.kind() == KnowledgeKey.Kind.IDEA && !s.ideas.containsKey(def)
+                    if (slot.inspiration() && !s.inspirations.containsKey(def) || slot.kind() == KnowledgeKey.Kind.IDEA && !s.ideas.containsKey(def)
                             || slot.kind() == KnowledgeKey.Kind.RESULT && !resultExists(s, def))
                         errors.add(id + ": missing input definition " + def);
                 });
@@ -275,6 +276,8 @@ public final class KnowledgeDefinitions {
     }
 
     public static final class Snapshot {
+        private final Map<ResourceLocation, InspirationDefinition> inspirations;
+        public Map<ResourceLocation, InspirationDefinition> inspirations() { return inspirations; }
         private final long revision;
         private final Map<ResourceLocation, IdeaDefinition> ideas;
         private final Map<ResourceLocation, ResultDefinition> results;
@@ -295,13 +298,14 @@ public final class KnowledgeDefinitions {
         public Snapshot(long revision, Map<ResourceLocation, IdeaDefinition> ideas, Map<ResourceLocation, ResultDefinition> results,
                         Map<ResourceLocation, LinkRule> links, Map<ResourceLocation, ItemRetrievalRule> items,
                         Map<ResourceLocation, ProjectDefinition> projects, List<KnowledgeKey> initial) {
-            this(revision, ideas, results, links, items, projects, initial, Map.of(), Map.of());
+            this(revision, ideas, results, links, items, projects, initial, Map.of(), Map.of(), Map.of());
         }
 
         private Snapshot(long revision, Map<ResourceLocation, IdeaDefinition> ideas, Map<ResourceLocation, ResultDefinition> results,
                          Map<ResourceLocation, LinkRule> links, Map<ResourceLocation, ItemRetrievalRule> items,
                          Map<ResourceLocation, ProjectDefinition> projects, List<KnowledgeKey> initial, Map<ResourceLocation, ObservationUse> uses,
-                         Map<ResourceLocation, List<LinkRule.Slot>> knowledgeElementsTags) {
+                         Map<ResourceLocation, List<LinkRule.Slot>> knowledgeElementsTags, Map<ResourceLocation, InspirationDefinition> inspirations) {
+            this.inspirations = Map.copyOf(inspirations);
             this.revision = revision;
             this.ideas = Map.copyOf(ideas);
             this.results = Map.copyOf(results);
@@ -312,7 +316,7 @@ public final class KnowledgeDefinitions {
             links.forEach((id, rule) -> resolvedLinks.put(id, new LinkRule(
                     rule.inputs().stream().map(slot -> slot.resolve(this.knowledgeElementsTags)).toList(), rule.conditions(),
                     rule.output(), rule.hints(), rule.optionalKnowledge(),
-                    rule.tagRequirements().stream().map(requirement -> requirement.resolve(this.knowledgeElementsTags)).toList())));
+                    rule.tagRequirements().stream().map(requirement -> requirement.resolve(this.knowledgeElementsTags)).toList(), rule.inspirationOutput())));
             this.links = Map.copyOf(resolvedLinks);
             this.itemRetrievalRules = Map.copyOf(items);
             this.projects = Map.copyOf(projects);
@@ -353,7 +357,7 @@ public final class KnowledgeDefinitions {
             events.forEach((event, definitions) -> frozen.put(event, Map.copyOf(definitions)));
             behaviorIdeas = Map.copyOf(frozen);
             Map<ResourceLocation, List<ResourceLocation>> byOutput = new HashMap<>();
-            links.entrySet().stream().sorted(Map.Entry.comparingByKey(Comparator.comparing(ResourceLocation::toString)))
+            links.entrySet().stream().filter(entry -> !entry.getValue().inspirationOutput()).sorted(Map.Entry.comparingByKey(Comparator.comparing(ResourceLocation::toString)))
                     .forEach(entry -> byOutput.computeIfAbsent(entry.getValue().output(), ignored -> new ArrayList<>()).add(entry.getKey()));
             byOutput.replaceAll((id, list) -> List.copyOf(list));
             linksByOutput = Map.copyOf(byOutput);
@@ -371,6 +375,7 @@ public final class KnowledgeDefinitions {
         /** Publishes already validated data with the current runtime observation hooks. */
         private Snapshot(long revision, Snapshot source, Map<ResourceLocation, ObservationUse> uses) {
             this.revision = revision;
+            inspirations = source.inspirations;
             ideas = source.ideas;
             results = source.results;
             links = source.links;

@@ -29,7 +29,7 @@ public final class KnowledgeElementsTagsGameTests {
 
     /** Resource stacks use the same low-to-high order as Minecraft's ResourceManager. */
     @SafeVarargs
-    private static ResourceManager resources(Map<String, String>... packs) {
+    static ResourceManager resources(Map<String, String>... packs) {
         Map<ResourceLocation, List<Resource>> stacks = new LinkedHashMap<>();
         for (int i = 0; i < packs.length; i++) {
             String name = "link-tag-test-" + i;
