@@ -89,6 +89,30 @@ public final class StationLayout {
                 Map.copyOf(slotsByAnchor));
     }
 
+    /** Returns consecutive slots clockwise, wrapping at the ring seam, or an empty list for an invalid footprint. */
+    public List<StationSlot> footprint(StationSlot start, int count) {
+        if (start == null || count < 1 || start.layer() >= layerCount()
+                || !slotAt(start.anchor()).filter(start::equals).isPresent()
+                || count > sectionCount(start.layer())) {
+            return List.of();
+        }
+        List<StationSlot> result = new ArrayList<>(count);
+        for (int offset = 0; offset < count; offset++) {
+            result.add(slot(start.layer(), (start.index() + offset) % start.layerSectionCount()));
+        }
+        return List.copyOf(result);
+    }
+
+    /** Whether two distinct slots share an angular boundary on the same ring. */
+    public boolean adjacent(StationSlot first, StationSlot second) {
+        if (footprint(first, 1).isEmpty() || footprint(second, 1).isEmpty()
+                || first.layer() != second.layer() || first.equals(second)) {
+            return false;
+        }
+        int distance = Math.abs(first.index() - second.index());
+        return distance == 1 || distance == first.layerSectionCount() - 1;
+    }
+
     private static double normalizeAngle(double angle) {
         double normalized = angle % StationShape.TAU;
         return normalized < 0.0D ? normalized + StationShape.TAU : normalized;

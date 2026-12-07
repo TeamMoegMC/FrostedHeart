@@ -1,0 +1,85 @@
+{
+  "levels": [
+    {
+      "role": "power",
+      "tier": 1,
+      "slots": 3,
+      "ring": "any",
+      "days": 3,
+      "workers": 0,
+      "research": 120,
+      "inputs": {
+        "nuclear_cell": 1
+      },
+      "outputs": {
+        "electric": 360
+      },
+      "materials": {
+        "metal": 36,
+        "component": 12
+      },
+      "tags": [
+        "reactor"
+      ],
+      "requires": [],
+      "effects": {
+        "heat": 3,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "power",
+      "tier": 2,
+      "slots": 3,
+      "ring": "any",
+      "days": 4,
+      "workers": 0,
+      "research": 220,
+      "inputs": {
+        "nuclear_cell": 2
+      },
+      "outputs": {
+        "electric": 540
+      },
+      "materials": {
+        "metal": 72,
+        "component": 24
+      },
+      "tags": [
+        "reactor"
+      ],
+      "requires": [],
+      "effects": {
+        "heat": 3,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "power",
+      "tier": 3,
+      "slots": 3,
+      "ring": "any",
+      "days": 5,
+      "workers": 0,
+      "research": 320,
+      "inputs": {
+        "nuclear_cell": 2
+      },
+      "outputs": {
+        "electric": 720
+      },
+      "materials": {
+        "metal": 108,
+        "component": 36
+      },
+      "tags": [
+        "reactor"
+      ],
+      "requires": [],
+      "effects": {
+        "heat": 3,
+        "failure": 0.002
+      }
+    }
+  ]
+}

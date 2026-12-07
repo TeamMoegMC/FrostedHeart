@@ -67,6 +67,11 @@ public record StationShape(int innerRadius, int layerCount, int layerDepth, doub
         return new StationShape(innerRadius, layerCount, layerDepth, sectionArcLength, 0.0D);
     }
 
+    /** Default geometry for newly founded player stations: 16, 23 and 29 slots from inner to outer ring. */
+    public static StationShape playerStation() {
+        return of(64, 3, 24, 24);
+    }
+
     /**
      * Centreline radius of {@code layer}, in blocks.
      */

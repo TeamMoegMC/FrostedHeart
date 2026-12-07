@@ -78,7 +78,7 @@ import com.teammoeg.frostedheart.item.snowsack.network.ToggleDeleteOverflowMessa
 
 public class FHNetwork extends CBaseNetwork {
     @Override
-    protected String protocolVersion(String modVersion) { return modVersion + ":town-view-1:building-data-3:town-ui-3:infrared-stream-1:citizen-road-1:soil-thermometer-4:stratadrill-work-1:stratadrill-materials-1:station-supplies-1:firearms-3" + (GreyboxFeature.CHARGE_PROTOTYPE ? ":charge-prototype-1" : ""); }
+    protected String protocolVersion(String modVersion) { return modVersion + ":town-view-1:building-data-3:town-ui-3:infrared-stream-1:citizen-road-1:soil-thermometer-4:stratadrill-work-1:stratadrill-materials-1:station-supplies-2:station-plan-2:firearms-3" + (GreyboxFeature.CHARGE_PROTOTYPE ? ":charge-prototype-1" : ""); }
 	private FHNetwork() {
 		super(FHMain.MODID);
 	}
@@ -213,6 +213,8 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("toggle_auto_pickup", ToggleAutoPickupMessage.class);
         registerMessage("toggle_delete_overflow", ToggleDeleteOverflowMessage.class);
         registerMessage("open_snow_sack", C2SOpenSnowSackScreenMessage.class);
+        registerMessage("station_plan_request", com.teammoeg.frostedheart.content.space.station.StationPlanRequestPacket.class);
+        registerMessage("station_plan_snapshot", com.teammoeg.frostedheart.content.space.station.StationPlanSnapshotPacket.class);
         registerMessage("station_supply_request", com.teammoeg.frostedheart.content.space.communications.StationSupplyRequestPacket.class);
         registerMessage("station_supply_snapshot", com.teammoeg.frostedheart.content.space.communications.StationSupplySnapshotPacket.class);
         registerMessage("station_credit_request", com.teammoeg.frostedheart.content.space.communications.StationCreditRequestPacket.class);

@@ -1,0 +1,82 @@
+{
+  "levels": [
+    {
+      "role": "agriculture",
+      "tier": 1,
+      "slots": 2,
+      "ring": "any",
+      "days": 2,
+      "workers": 1,
+      "research": 120,
+      "inputs": {
+        "electric": 60,
+        "water": 8,
+        "component": 1
+      },
+      "outputs": {
+        "foods": 30
+      },
+      "materials": {
+        "metal": 24,
+        "component": 8
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "agriculture",
+      "tier": 2,
+      "slots": 2,
+      "ring": "any",
+      "days": 3,
+      "workers": 1,
+      "research": 220,
+      "inputs": {
+        "electric": 90,
+        "water": 12,
+        "component": 2
+      },
+      "outputs": {
+        "foods": 45
+      },
+      "materials": {
+        "metal": 48,
+        "component": 16
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "agriculture",
+      "tier": 3,
+      "slots": 2,
+      "ring": "any",
+      "days": 4,
+      "workers": 1,
+      "research": 320,
+      "inputs": {
+        "electric": 120,
+        "water": 16,
+        "component": 2
+      },
+      "outputs": {
+        "foods": 60
+      },
+      "materials": {
+        "metal": 72,
+        "component": 24
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "failure": 0.002
+      }
+    }
+  ]
+}

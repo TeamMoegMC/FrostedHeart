@@ -1,0 +1,7 @@
+{
+  "type": "frostedheart:station_supply",
+  "station": "columbiat",
+  "price": 500,
+  "stock": 10,
+  "station_frames": 1
+}

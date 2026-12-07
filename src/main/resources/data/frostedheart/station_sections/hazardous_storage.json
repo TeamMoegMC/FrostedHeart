@@ -1,0 +1,91 @@
+{
+  "levels": [
+    {
+      "role": "storage",
+      "tier": 1,
+      "slots": 1,
+      "ring": "any",
+      "days": 1,
+      "workers": 0,
+      "research": 0,
+      "inputs": {
+        "electric": 2
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 12,
+        "component": 4
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "storage": 1000.0,
+        "hazard": 1,
+        "failure": 0.002
+      },
+      "capacity": {
+        "fusion_cell": 200,
+        "nuclear_cell": 200,
+        "fuel_cell": 500
+      }
+    },
+    {
+      "role": "storage",
+      "tier": 2,
+      "slots": 1,
+      "ring": "any",
+      "days": 2,
+      "workers": 0,
+      "research": 100,
+      "inputs": {
+        "electric": 3
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 24,
+        "component": 8
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "storage": 1500.0,
+        "hazard": 1,
+        "failure": 0.002
+      },
+      "capacity": {
+        "fusion_cell": 400,
+        "nuclear_cell": 400,
+        "fuel_cell": 1000
+      }
+    },
+    {
+      "role": "storage",
+      "tier": 3,
+      "slots": 1,
+      "ring": "any",
+      "days": 3,
+      "workers": 0,
+      "research": 200,
+      "inputs": {
+        "electric": 4
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 36,
+        "component": 12
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "storage": 2000.0,
+        "hazard": 1,
+        "failure": 0.002
+      },
+      "capacity": {
+        "fusion_cell": 600,
+        "nuclear_cell": 600,
+        "fuel_cell": 1500
+      }
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "levels": [
+    {
+      "role": "refining",
+      "tier": 1,
+      "slots": 3,
+      "ring": "any",
+      "days": 3,
+      "workers": 1,
+      "research": 80,
+      "inputs": {
+        "electric": 28,
+        "ore": 12
+      },
+      "outputs": {
+        "metal": 12,
+        "carbon_dioxide": 2
+      },
+      "materials": {
+        "metal": 36,
+        "component": 12
+      },
+      "tags": [],
+      "requires": [
+        "cooling"
+      ],
+      "effects": {
+        "heat": 2,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "refining",
+      "tier": 2,
+      "slots": 3,
+      "ring": "any",
+      "days": 4,
+      "workers": 1,
+      "research": 180,
+      "inputs": {
+        "electric": 42,
+        "ore": 18
+      },
+      "outputs": {
+        "metal": 18,
+        "carbon_dioxide": 3
+      },
+      "materials": {
+        "metal": 72,
+        "component": 24
+      },
+      "tags": [],
+      "requires": [
+        "cooling"
+      ],
+      "effects": {
+        "heat": 2,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "refining",
+      "tier": 3,
+      "slots": 3,
+      "ring": "any",
+      "days": 5,
+      "workers": 1,
+      "research": 280,
+      "inputs": {
+        "electric": 56,
+        "ore": 24
+      },
+      "outputs": {
+        "metal": 24,
+        "carbon_dioxide": 4
+      },
+      "materials": {
+        "metal": 108,
+        "component": 36
+      },
+      "tags": [],
+      "requires": [
+        "cooling"
+      ],
+      "effects": {
+        "heat": 2,
+        "failure": 0.002
+      }
+    }
+  ]
+}

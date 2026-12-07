@@ -1,24 +1,18 @@
-/*
- * Copyright (c) 2026 TeamMoeg
- *
- * This file is part of Frosted Heart.
- *
- * Frosted Heart is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, version 3.
- *
- * Frosted Heart is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
- *
- */
-
 package com.teammoeg.frostedheart.content.space.station;
 
-public class ConstructionSite {
+import net.minecraft.nbt.CompoundTag;
+import com.google.gson.JsonParser;
+import net.minecraft.resources.ResourceLocation;
 
+/** Paid, reserved construction or same-footprint upgrade; progress advances once per station day. */
+public final class ConstructionSite {
+    public final SectionDefinition definition;
+    public final StationSlot slot;
+    public final boolean upgrade;
+    private int remaining;
+    public ConstructionSite(SectionDefinition definition,StationSlot slot,boolean upgrade){this.definition=definition;this.slot=slot;this.upgrade=upgrade;remaining=definition.days();}
+    public int remaining(){return remaining;}
+    public boolean advance(){return --remaining<=0;}
+    public CompoundTag save(){CompoundTag n=new CompoundTag();n.putString("id",definition.id().toString());n.putString("definition",definition.json());n.putInt("layer",slot.layer());n.putInt("index",slot.index());n.putInt("remaining",remaining);n.putBoolean("upgrade",upgrade);return n;}
+    public static ConstructionSite load(CompoundTag n,StationLayout layout){ConstructionSite site=new ConstructionSite(SectionDefinition.parse(new ResourceLocation(n.getString("id")),JsonParser.parseString(n.getString("definition")).getAsJsonObject()),layout.slot(n.getInt("layer"),n.getInt("index")),n.getBoolean("upgrade"));site.remaining=n.getInt("remaining");return site;}
 }

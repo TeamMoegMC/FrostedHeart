@@ -1,0 +1,79 @@
+{
+  "levels": [
+    {
+      "role": "research",
+      "tier": 1,
+      "slots": 2,
+      "ring": "any",
+      "days": 2,
+      "workers": 1,
+      "research": 0,
+      "inputs": {
+        "electric": 16,
+        "component": 1
+      },
+      "outputs": {
+        "research": 10
+      },
+      "materials": {
+        "metal": 24,
+        "component": 8
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "research",
+      "tier": 2,
+      "slots": 2,
+      "ring": "any",
+      "days": 3,
+      "workers": 1,
+      "research": 100,
+      "inputs": {
+        "electric": 24,
+        "component": 2
+      },
+      "outputs": {
+        "research": 15
+      },
+      "materials": {
+        "metal": 48,
+        "component": 16
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "research",
+      "tier": 3,
+      "slots": 2,
+      "ring": "any",
+      "days": 4,
+      "workers": 1,
+      "research": 200,
+      "inputs": {
+        "electric": 32,
+        "component": 2
+      },
+      "outputs": {
+        "research": 20
+      },
+      "materials": {
+        "metal": 72,
+        "component": 24
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "failure": 0.002
+      }
+    }
+  ]
+}

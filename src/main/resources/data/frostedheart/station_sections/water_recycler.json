@@ -1,0 +1,82 @@
+{
+  "levels": [
+    {
+      "role": "life_support",
+      "tier": 1,
+      "slots": 2,
+      "ring": "any",
+      "days": 2,
+      "workers": 0,
+      "research": 0,
+      "inputs": {
+        "electric": 4
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 24,
+        "component": 8
+      },
+      "tags": [
+        "water_recycling"
+      ],
+      "requires": [],
+      "effects": {
+        "recycle": 20.0,
+        "recovery": 0.8,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "life_support",
+      "tier": 2,
+      "slots": 2,
+      "ring": "any",
+      "days": 3,
+      "workers": 0,
+      "research": 100,
+      "inputs": {
+        "electric": 6
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 48,
+        "component": 16
+      },
+      "tags": [
+        "water_recycling"
+      ],
+      "requires": [],
+      "effects": {
+        "recycle": 30.0,
+        "recovery": 0.88,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "life_support",
+      "tier": 3,
+      "slots": 2,
+      "ring": "any",
+      "days": 4,
+      "workers": 0,
+      "research": 200,
+      "inputs": {
+        "electric": 8
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 72,
+        "component": 24
+      },
+      "tags": [
+        "water_recycling"
+      ],
+      "requires": [],
+      "effects": {
+        "recycle": 40.0,
+        "recovery": 0.9600000000000001,
+        "failure": 0.002
+      }
+    }
+  ]
+}

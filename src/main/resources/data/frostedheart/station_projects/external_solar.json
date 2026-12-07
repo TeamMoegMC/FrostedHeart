@@ -1,0 +1,40 @@
+{
+  "levels": [
+    {
+      "tier": 1,
+      "days": 2,
+      "research": 0,
+      "materials": {
+        "metal": 40,
+        "component": 15
+      },
+      "effects": {
+        "power": 80
+      }
+    },
+    {
+      "tier": 2,
+      "days": 3,
+      "research": 80,
+      "materials": {
+        "metal": 80,
+        "component": 30
+      },
+      "effects": {
+        "power": 160
+      }
+    },
+    {
+      "tier": 3,
+      "days": 4,
+      "research": 160,
+      "materials": {
+        "metal": 120,
+        "component": 45
+      },
+      "effects": {
+        "power": 240
+      }
+    }
+  ]
+}

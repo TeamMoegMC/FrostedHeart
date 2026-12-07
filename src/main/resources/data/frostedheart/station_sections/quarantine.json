@@ -1,0 +1,82 @@
+{
+  "levels": [
+    {
+      "role": "medical",
+      "tier": 1,
+      "slots": 2,
+      "ring": "any",
+      "days": 2,
+      "workers": 1,
+      "research": 60,
+      "inputs": {
+        "electric": 8,
+        "water": 3,
+        "component": 1
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 24,
+        "component": 8
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "healing": 2.0,
+        "quarantine": 1.0,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "medical",
+      "tier": 2,
+      "slots": 2,
+      "ring": "any",
+      "days": 3,
+      "workers": 1,
+      "research": 160,
+      "inputs": {
+        "electric": 12,
+        "water": 4,
+        "component": 2
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 48,
+        "component": 16
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "healing": 3.0,
+        "quarantine": 1.5,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "medical",
+      "tier": 3,
+      "slots": 2,
+      "ring": "any",
+      "days": 4,
+      "workers": 1,
+      "research": 260,
+      "inputs": {
+        "electric": 16,
+        "water": 6,
+        "component": 2
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 72,
+        "component": 24
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "healing": 4.0,
+        "quarantine": 2.0,
+        "failure": 0.002
+      }
+    }
+  ]
+}
