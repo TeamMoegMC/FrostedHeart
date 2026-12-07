@@ -1,6 +1,10 @@
 package com.teammoeg.frostedresearch.knowledge.link;
 
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -8,10 +12,26 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import java.util.*;
 
 /** Shared observation/idea/result tags. Resource stacks merge low to high before nested tags resolve. */
-public final class LinkMaterialTags {
-    public static final String DIRECTORY = "tags/frostedresearch/link_materials";
+public final class KnowledgeElementsTags {
+    public static final String DIRECTORY = "tags/frostedresearch/knowledge_elements";
 
-    private LinkMaterialTags() {}
+    /** Numeric integers only; JsonOps otherwise also accepts booleans as 0/1. */
+    public static final Codec<Integer> COUNT_CODEC = Codec.PASSTHROUGH.comapFlatMap(
+            KnowledgeElementsTags::parseCount, value -> new Dynamic<>(JsonOps.INSTANCE, new JsonPrimitive(value)));
+
+    private static DataResult<Integer> parseCount(Dynamic<?> value) {
+        var json = value.convert(JsonOps.INSTANCE).getValue();
+        if (!json.isJsonPrimitive() || !json.getAsJsonPrimitive().isNumber())
+            return DataResult.error(() -> "Tag count must be a nonnegative integer number");
+        try {
+            int count = json.getAsBigDecimal().intValueExact();
+            return count >= 0 ? DataResult.success(count) : DataResult.error(() -> "Tag count cannot be negative");
+        } catch (ArithmeticException invalid) {
+            return DataResult.error(() -> "Tag count must fit a nonnegative integer");
+        }
+    }
+
+    private KnowledgeElementsTags() {}
 
     /** Reads a candidate only; callers publish tags and links together after complete validation. */
     public static Map<ResourceLocation, List<LinkRule.Slot>> load(ResourceManager resources, List<String> errors) {
@@ -64,7 +84,12 @@ public final class LinkMaterialTags {
         }
         Set<LinkRule.Slot> members = new LinkedHashSet<>();
         for (var member : raw.get(id)) {
-            if (member.materialTag().isPresent()) members.addAll(resolve(member.materialTag().get(), raw, resolved, visiting, errors));
+            if (member.materialTag().isPresent()) {
+                for (var nested : resolve(member.materialTag().get(), raw, resolved, visiting, errors)) {
+                    try { members.add(nested.withAmount(Math.multiplyExact(member.amount(), nested.amount()))); }
+                    catch (ArithmeticException overflow) { errors.add(id + ": nested tag count exceeds integer range"); }
+                }
+            }
             else members.add(member);
         }
         visiting.remove(id);

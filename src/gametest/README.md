@@ -215,7 +215,12 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 ./gradlew runGameTestServer -x cleanResearchGameTestWorld -PgameTestNamespaces=frostedresearch_offline_restart -PgameTestDirectory=build/experiment-offline-restart
 ```
 
-统一联络原料标签检查使用 `frostedresearch_link_tags`（`LinkMaterialTagGameTests`），覆盖混合观察/Idea/Finding、
+统一联络原料标签检查使用 `frostedresearch_knowledge_element_tags`（`KnowledgeElementsTagsGameTests`），覆盖混合观察/Idea/Finding、
 原生物品标签、观察入档用途/判重、非消耗联络、嵌套标签、多包追加/replace、空标签、无效重载保留快照及旧格式。
-运行：`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_link_tags,frostedresearch_m1 -PgameTestDirectory=build/link-material-tags-gametest`。
+运行：`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_knowledge_element_tags,frostedresearch_m1 -PgameTestDirectory=build/knowledge-elements-tags-gametest`。
 资源栈由测试内存 ResourceManager 提供，实际匹配与队伍知识服务在 Forge GameTest 中执行；不等于完整整合包或客户端目视验收。
+
+KnowledgeElementsTags专项同时覆盖成员count贡献、数字总量阈值、不同输入求和、辅助知识不计入、回溯选择、嵌套倍率、
+重叠成员取最大值、观察贡献差异、严格整数解析和旧目录迁移。不使用gt/gte/operator数量条件格式。
+
+与新知识引导整合后，可将frostedresearch_guidance加入以上命名空间；统一标签专项还验证混合tag在静态活性与运行时引导中可达，且贡献不足时不误报为可直接联络。

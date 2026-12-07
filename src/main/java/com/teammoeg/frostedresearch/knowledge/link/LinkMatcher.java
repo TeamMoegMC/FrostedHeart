@@ -85,16 +85,23 @@ public final class LinkMatcher {
     /** Fill every required slot, allowing only declared optional knowledge among the unused selections. */
     public static Optional<Map<String, KnowledgeElement>> bindWithOptional(List<KnowledgeElement> selected,
             SlotPattern pattern, List<KnowledgeCondition> optional, TagLookup tags) {
+        return bindWithOptional(selected, pattern, optional, tags, binding -> true);
+    }
+
+    /** Rechecks rule-level count thresholds while backtracking, not after choosing one binding. */
+    public static Optional<Map<String, KnowledgeElement>> bindWithOptional(List<KnowledgeElement> selected,
+            SlotPattern pattern, List<KnowledgeCondition> optional, TagLookup tags,
+            Predicate<Map<String, KnowledgeElement>> complete) {
         if (selected.size() < pattern.inputs().size()
                 || selected.stream().map(KnowledgeElement::key).distinct().count() != selected.size()) return Optional.empty();
-        if (selected.size() == pattern.inputs().size()) return bindExact(selected, pattern, tags);
+        if (selected.size() == pattern.inputs().size()) return bind(selected, pattern, tags, Integer.MAX_VALUE, complete);
         var optionalSlots = optional.stream().map(KnowledgeCondition::slot).toList();
         Set<KnowledgeKey> mustBind = new HashSet<>();
         for (var element : selected)
             if (optionalSlots.stream().noneMatch(condition -> condition.matches(element, tags))) mustBind.add(element.key());
         if (mustBind.size() > pattern.inputs().size()) return Optional.empty();
         return bind(selected, pattern, tags, Integer.MAX_VALUE,
-                binding -> binding.values().stream().map(KnowledgeElement::key).toList().containsAll(mustBind));
+                binding -> binding.values().stream().map(KnowledgeElement::key).toList().containsAll(mustBind) && complete.test(binding));
     }
 
     /**
@@ -113,7 +120,7 @@ public final class LinkMatcher {
             if (matches.size() >= limit) break;
             LinkRule rule = e.getValue();
             if (exact && rule.inputs().size() != selected.size() || rule.inputs().size() > selected.size()) continue;
-            bind(selected, rule.pattern(), tags, steps).ifPresent(bindings -> {
+            bind(selected, rule.pattern(), tags, steps, binding -> rule.countsMatch(binding.values(), tags)).ifPresent(bindings -> {
                 Map<String, KnowledgeKey> keys = new LinkedHashMap<>();
                 rule.inputs().forEach(s -> keys.put(s.name(), bindings.get(s.name()).key()));
                 matches.add(new Match(e.getKey(), rule, keys));

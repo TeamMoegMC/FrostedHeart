@@ -416,7 +416,8 @@ public final class KnowledgeService {
     }
 
     private Optional<LinkMatcher.Match> bindLink(ResourceLocation ruleId, LinkRule rule, List<KnowledgeElement> selected) {
-        return LinkMatcher.bindWithOptional(selected, rule.pattern(), linkOptionalKnowledge(rule), TagLookup.SERVER)
+        return LinkMatcher.bindWithOptional(selected, rule.pattern(), linkOptionalKnowledge(rule), TagLookup.SERVER,
+                binding -> rule.countsMatch(binding.values(), TagLookup.SERVER))
             .map(binding -> {
                 Map<String, KnowledgeKey> witnesses = new LinkedHashMap<>();
                 binding.forEach((name, element) -> witnesses.put(name, element.key()));

@@ -287,7 +287,7 @@ public final class KnowledgeGuidance {
                     fullBinding = rule.inputs().stream().map(slot -> chosen.bindings().get(slot.name())).toList();
                 }
             }
-            boolean fullyLinkable = !fullBinding.isEmpty() || (rule.inputs().isEmpty() && obsRequiredMet);
+            boolean fullyLinkable = !fullBinding.isEmpty() || (rule.inputs().isEmpty() && obsRequiredMet && rule.countsMatch(List.of(), TagLookup.SERVER));
             if (hints.isEmpty() && !fullyLinkable) continue;
 
             boolean topicMatch = topicElement != null && matchesTopic(topicElement, rule, idea, snapshot, ideaId);
@@ -579,12 +579,7 @@ public final class KnowledgeGuidance {
     }
 
     private static boolean nonObservationSlotsMet(List<LinkRule.Slot> slots, Set<KnowledgeKey> activeKeys) {
-        for (LinkRule.Slot slot : slots) {
-            if (slot.kind() == KnowledgeKey.Kind.OBSERVATION) continue;
-            boolean ok = slot.definition().map(id -> activeKeys.contains(new KnowledgeKey(slot.kind(), id.toString()))).orElse(false);
-            if (!ok) return false;
-        }
-        return true;
+        return slots.stream().allMatch(slot -> slot.nonObservationPrerequisitesMet(activeKeys));
     }
 
     private static boolean conditionMet(KnowledgeCondition c, List<KnowledgeElement> activeElements, Set<KnowledgeKey> activeKeys) {

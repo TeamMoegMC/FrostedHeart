@@ -187,12 +187,7 @@ public final class KnowledgeLivenessValidator {
     }
 
     private static boolean nonObsSlotsMet(List<LinkRule.Slot> slots, Set<KnowledgeKey> known) {
-        for (LinkRule.Slot s : slots) {
-            if (s.kind() == KnowledgeKey.Kind.OBSERVATION) continue;
-            if (s.definition().map(id -> !known.contains(new KnowledgeKey(s.kind(), id.toString()))).orElse(true))
-                return false;
-        }
-        return true;
+        return slots.stream().allMatch(slot -> slot.nonObservationPrerequisitesMet(known));
     }
 
     private static boolean projectReachable(KnowledgeDefinitions.Snapshot snapshot, ResourceLocation projectId,

@@ -34,22 +34,62 @@ import java.util.*;
  */
 public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, ResourceLocation output,
                        List<String> hints, Optional<List<KnowledgeCondition>> requiredKnowledge,
-                       Optional<List<KnowledgeCondition>> optionalKnowledge) {
+                       Optional<List<KnowledgeCondition>> optionalKnowledge, List<TagRequirement> tagRequirements) {
     public static final Codec<LinkRule> CODEC = RecordCodecBuilder.create(i -> i.group(
             Slot.CODEC.listOf().fieldOf("inputs").forGetter(LinkRule::inputs),
             CrossCondition.CODEC.listOf().optionalFieldOf("conditions", List.of()).forGetter(LinkRule::conditions),
             ResourceLocation.CODEC.fieldOf("output").forGetter(LinkRule::output),
             Codec.STRING.listOf().optionalFieldOf("hints", List.of()).forGetter(LinkRule::hints),
             KnowledgeKey.strictOptionalField(KnowledgeCondition.CODEC.listOf(), "required_knowledge").forGetter(LinkRule::requiredKnowledge),
-            KnowledgeKey.strictOptionalField(KnowledgeCondition.CODEC.listOf(), "optional_knowledge").forGetter(LinkRule::optionalKnowledge)
-    ).apply(i, LinkRule::new));
+            KnowledgeKey.strictOptionalField(KnowledgeCondition.CODEC.listOf(), "optional_knowledge").forGetter(LinkRule::optionalKnowledge),
+            KnowledgeKey.strictOptionalField(Codec.unboundedMap(ResourceLocation.CODEC, KnowledgeElementsTags.COUNT_CODEC), "tag_requirements")
+                    .forGetter(r -> r.tagRequirements().isEmpty() ? Optional.empty() : Optional.of(r.tagThresholds()))
+    ).apply(i, (inputs, conditions, output, hints, required, optional, counts) ->
+            new LinkRule(inputs, conditions, output, hints, required, optional, counts.orElse(Map.of()).entrySet().stream()
+                    .map(e -> new TagRequirement(e.getKey(), e.getValue(), List.of())).toList())));
 
     public LinkRule {
+        tagRequirements = List.copyOf(tagRequirements);
         inputs = List.copyOf(inputs);
         conditions = List.copyOf(conditions);
         hints = List.copyOf(hints);
         requiredKnowledge = requiredKnowledge.map(List::copyOf);
         optionalKnowledge = optionalKnowledge.map(List::copyOf);
+    }
+
+    private Map<ResourceLocation, Integer> tagThresholds() {
+        Map<ResourceLocation, Integer> thresholds = new LinkedHashMap<>();
+        tagRequirements.forEach(requirement -> thresholds.put(requirement.tag(), requirement.value()));
+        return thresholds;
+    }
+
+    /** Existing link definitions have no quantity thresholds. */
+    public LinkRule(List<Slot> inputs, List<CrossCondition> conditions, ResourceLocation output, List<String> hints,
+                    Optional<List<KnowledgeCondition>> required, Optional<List<KnowledgeCondition>> optional) {
+        this(inputs, conditions, output, hints, required, optional, List.of());
+    }
+
+    /** Thresholds count only actual bound recipe inputs, not optional background knowledge. */
+    public boolean countsMatch(Collection<KnowledgeElement> inputs, TagLookup tags) {
+        return tagRequirements.stream().allMatch(requirement -> requirement.matches(inputs, tags));
+    }
+
+    /** A threshold over the sum of one shared tag's contributions from distinct input identities. */
+    public record TagRequirement(ResourceLocation tag, int value, List<Slot> members) {
+        public TagRequirement { members = List.copyOf(members); }
+        public TagRequirement resolve(Map<ResourceLocation, List<Slot>> tags) {
+            return new TagRequirement(tag, value, tags.getOrDefault(tag, List.of()));
+        }
+        public long contribution(KnowledgeElement element, TagLookup tags) {
+            // Overlapping predicates describe alternatives, not multiple copies of the same tag.
+            return members.stream().filter(member -> member.matches(element, tags)).mapToInt(Slot::amount).max().orElse(0);
+        }
+        public boolean matches(Collection<KnowledgeElement> inputs, TagLookup tags) {
+            Map<KnowledgeKey, KnowledgeElement> unique = new HashMap<>();
+            inputs.forEach(element -> unique.putIfAbsent(element.key(), element));
+            long total = unique.values().stream().mapToLong(element -> contribution(element, tags)).sum();
+            return total >= value;
+        }
     }
 
     /** Omitted route prerequisites retain existing datapack behavior. Explicit [] means none. */
@@ -89,6 +129,7 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
             if (slot.name.isBlank() || names.putIfAbsent(slot.name, slot) != null)
                 errors.add("Empty or duplicate slot name: " + slot.name);
             slot.validate(errors);
+            if (slot.amount() != 1) errors.add("count belongs to material tag members, not input slots");
         }
         for (CrossCondition condition : conditions) condition.validate(names, errors);
         return names;
@@ -97,7 +138,7 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
     /** A direct knowledge predicate or an OR over a resolved shared material tag. */
     public record Slot(String name, KnowledgeKey.Kind kind, Optional<ResourceLocation> definition,
                        Optional<Observation.Type> observationType, List<FieldCondition> conditions,
-                       Optional<ResourceLocation> materialTag, List<Slot> alternatives) {
+                       Optional<ResourceLocation> materialTag, List<Slot> alternatives, int amount) {
         private static final Codec<Slot> RAW_CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.STRING.fieldOf("name").forGetter(Slot::name),
                 KnowledgeKey.strictOptionalField(KnowledgeKey.KIND_CODEC, "kind")
@@ -106,9 +147,11 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
                 KnowledgeKey.strictOptionalField(KnowledgeKey.enumCodec(Observation.Type.class), "observation_type").forGetter(Slot::observationType),
                 KnowledgeKey.strictOptionalField(FieldCondition.CODEC.listOf(), "conditions")
                         .forGetter(s -> s.conditions().isEmpty() ? Optional.empty() : Optional.of(s.conditions())),
-                KnowledgeKey.strictOptionalField(ResourceLocation.CODEC, "tag").forGetter(Slot::materialTag)
-        ).apply(i, (name, kind, definition, type, conditions, tag) ->
-                new Slot(name, kind.orElse(null), definition, type, conditions.orElse(List.of()), tag, List.of())));
+                KnowledgeKey.strictOptionalField(ResourceLocation.CODEC, "tag").forGetter(Slot::materialTag),
+                KnowledgeKey.strictOptionalField(KnowledgeElementsTags.COUNT_CODEC, "count")
+                        .forGetter(s -> s.amount() == 1 ? Optional.empty() : Optional.of(s.amount()))
+        ).apply(i, (name, kind, definition, type, conditions, tag, count) ->
+                new Slot(name, kind.orElse(null), definition, type, conditions.orElse(List.of()), tag, List.of(), count.orElse(1))));
         public static final Codec<Slot> CODEC = RAW_CODEC.flatXmap(Slot::checked, Slot::checked);
 
         private static DataResult<Slot> checked(Slot slot) {
@@ -123,6 +166,22 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
             this(name, kind, definition, observationType, conditions, Optional.empty(), List.of());
         }
 
+        /** A resolved tag selector defaults to unit weight outside tag definitions. */
+        public Slot(String name, KnowledgeKey.Kind kind, Optional<ResourceLocation> definition,
+                    Optional<Observation.Type> observationType, List<FieldCondition> conditions,
+                    Optional<ResourceLocation> materialTag, List<Slot> alternatives) {
+            this(name, kind, definition, observationType, conditions, materialTag, alternatives, 1);
+        }
+
+        public Slot withAmount(int amount) {
+            return new Slot(name, kind, definition, observationType, conditions, materialTag, alternatives, amount);
+        }
+
+        public int contribution(KnowledgeElement element, TagLookup tags) {
+            return materialTag.isPresent() ? alternatives.stream().filter(slot -> slot.matches(element, tags))
+                    .mapToInt(Slot::amount).max().orElse(0) : matches(element, tags) ? amount : 0;
+        }
+
         public Slot {
             conditions = List.copyOf(conditions);
             alternatives = List.copyOf(alternatives);
@@ -131,7 +190,14 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
         /** Resolve against the candidate snapshot, never against mutable global definitions. */
         public Slot resolve(Map<ResourceLocation, List<Slot>> tags) {
             return materialTag.isEmpty() ? this : new Slot(name, kind, definition, observationType, conditions,
-                    materialTag, tags.getOrDefault(materialTag.get(), List.of()));
+                    materialTag, tags.getOrDefault(materialTag.get(), List.of()), amount);
+        }
+
+        /** Frontier checks may seek observations, but need one reachable alternative for a shared tag. */
+        public boolean nonObservationPrerequisitesMet(Set<KnowledgeKey> known) {
+            if (materialTag.isPresent()) return alternatives.stream().anyMatch(slot -> slot.nonObservationPrerequisitesMet(known));
+            return kind == KnowledgeKey.Kind.OBSERVATION
+                    || definition.map(id -> known.contains(new KnowledgeKey(kind, id.toString()))).orElse(false);
         }
 
         public boolean hasObservations() {
@@ -148,6 +214,7 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
         }
 
         public void validate(List<String> errors) {
+            if (amount < 1) errors.add("Material tag contribution count must be positive");
             if (materialTag.isPresent()) {
                 if (kind != null || definition.isPresent() || observationType.isPresent() || !conditions.isEmpty())
                     errors.add("Material tag slots cannot also declare a direct knowledge predicate");

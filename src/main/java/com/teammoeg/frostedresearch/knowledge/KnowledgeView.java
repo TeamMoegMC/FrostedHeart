@@ -489,7 +489,8 @@ public final class KnowledgeView {
             if (!slot.matches(element, com.teammoeg.frostedresearch.knowledge.link.TagLookup.SERVER)) return false;
             binding.put(slot.name(), element);
         }
-        return rule.conditions().stream().allMatch(c -> c.matches(binding));
+        return rule.conditions().stream().allMatch(c -> c.matches(binding))
+                && rule.countsMatch(binding.values(), TagLookup.SERVER);
     }
 
     private static ListTag entries(KnowledgeService service, Collection<KnowledgeEntry> entries) {
