@@ -30,22 +30,21 @@ import net.minecraft.resources.ResourceLocation;
 import java.util.*;
 
 /**
- * 数据包联络规则。局域槽位绑定互异知识身份，顺序不参与规则语义。
+ * 数据包联络规则。必需知识通过桌面槽位绑定互异知识身份，顺序不参与规则语义。
+ * 辅助知识从档案判定，省略时继承目标想法的行为辅助条件。
  */
 public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, ResourceLocation output,
-                       List<String> hints, Optional<List<KnowledgeCondition>> requiredKnowledge,
-                       Optional<List<KnowledgeCondition>> optionalKnowledge, List<TagRequirement> tagRequirements) {
+                       List<String> hints, Optional<List<KnowledgeCondition>> optionalKnowledge, List<TagRequirement> tagRequirements) {
     public static final Codec<LinkRule> CODEC = RecordCodecBuilder.create(i -> i.group(
             Slot.CODEC.listOf().fieldOf("inputs").forGetter(LinkRule::inputs),
             CrossCondition.CODEC.listOf().optionalFieldOf("conditions", List.of()).forGetter(LinkRule::conditions),
             ResourceLocation.CODEC.fieldOf("output").forGetter(LinkRule::output),
             Codec.STRING.listOf().optionalFieldOf("hints", List.of()).forGetter(LinkRule::hints),
-            KnowledgeKey.strictOptionalField(KnowledgeCondition.CODEC.listOf(), "required_knowledge").forGetter(LinkRule::requiredKnowledge),
             KnowledgeKey.strictOptionalField(KnowledgeCondition.CODEC.listOf(), "optional_knowledge").forGetter(LinkRule::optionalKnowledge),
             KnowledgeKey.strictOptionalField(Codec.unboundedMap(ResourceLocation.CODEC, KnowledgeElementsTags.COUNT_CODEC), "tag_requirements")
                     .forGetter(r -> r.tagRequirements().isEmpty() ? Optional.empty() : Optional.of(r.tagThresholds()))
-    ).apply(i, (inputs, conditions, output, hints, required, optional, counts) ->
-            new LinkRule(inputs, conditions, output, hints, required, optional, counts.orElse(Map.of()).entrySet().stream()
+    ).apply(i, (inputs, conditions, output, hints, optional, counts) ->
+            new LinkRule(inputs, conditions, output, hints, optional, counts.orElse(Map.of()).entrySet().stream()
                     .map(e -> new TagRequirement(e.getKey(), e.getValue(), List.of())).toList())));
 
     public LinkRule {
@@ -53,7 +52,6 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
         inputs = List.copyOf(inputs);
         conditions = List.copyOf(conditions);
         hints = List.copyOf(hints);
-        requiredKnowledge = requiredKnowledge.map(List::copyOf);
         optionalKnowledge = optionalKnowledge.map(List::copyOf);
     }
 
@@ -65,8 +63,8 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
 
     /** Existing link definitions have no quantity thresholds. */
     public LinkRule(List<Slot> inputs, List<CrossCondition> conditions, ResourceLocation output, List<String> hints,
-                    Optional<List<KnowledgeCondition>> required, Optional<List<KnowledgeCondition>> optional) {
-        this(inputs, conditions, output, hints, required, optional, List.of());
+                    Optional<List<KnowledgeCondition>> optional) {
+        this(inputs, conditions, output, hints, optional, List.of());
     }
 
     /** Thresholds count only actual bound recipe inputs, not optional background knowledge. */
@@ -94,17 +92,11 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
 
     /** Omitted route prerequisites retain existing datapack behavior. Explicit [] means none. */
     public LinkRule(List<Slot> inputs, List<CrossCondition> conditions, ResourceLocation output, List<String> hints) {
-        this(inputs, conditions, output, hints, Optional.empty(), Optional.empty());
+        this(inputs, conditions, output, hints, Optional.empty());
     }
 
     public LinkRule(List<Slot> inputs, List<CrossCondition> conditions, ResourceLocation output) {
         this(inputs, conditions, output, List.of());
-    }
-
-    public List<KnowledgeCondition> knowledgeConditions() {
-        List<KnowledgeCondition> all = new ArrayList<>(requiredKnowledge.orElse(List.of()));
-        all.addAll(optionalKnowledge.orElse(List.of()));
-        return List.copyOf(all);
     }
 
     public SlotPattern pattern() {
@@ -116,7 +108,7 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
         if (inputs.size() > 5) errors.add("Link rules allow 0 to 5 explicitly declared input slots");
         if (conditions.size() > 5) errors.add("Link rules allow at most 5 cross conditions");
         validateBindings(inputs, conditions, errors);
-        knowledgeConditions().forEach(c -> c.validate(errors));
+        optionalKnowledge.ifPresent(conditions -> conditions.forEach(c -> c.validate(errors)));
         return errors;
     }
 

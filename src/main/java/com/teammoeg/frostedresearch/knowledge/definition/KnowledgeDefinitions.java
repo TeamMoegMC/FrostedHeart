@@ -209,7 +209,7 @@ public final class KnowledgeDefinitions {
             rule.validate().forEach(error -> errors.add(id + ": " + error));
             for (var requirement : rule.tagRequirements())
                 if (!s.knowledgeElementsTags.containsKey(requirement.tag())) errors.add(id + ": missing count tag " + requirement.tag());
-            rule.knowledgeConditions().forEach(c -> c.definition().ifPresent(def -> {
+            rule.optionalKnowledge().orElse(List.of()).forEach(c -> c.definition().ifPresent(def -> {
                 if (c.kind() == KnowledgeKey.Kind.IDEA ? !s.ideas.containsKey(def) : !resultExists(s, def))
                     errors.add(id + ": link missing knowledge " + def);
             }));
@@ -311,7 +311,7 @@ public final class KnowledgeDefinitions {
             Map<ResourceLocation, LinkRule> resolvedLinks = new LinkedHashMap<>();
             links.forEach((id, rule) -> resolvedLinks.put(id, new LinkRule(
                     rule.inputs().stream().map(slot -> slot.resolve(this.knowledgeElementsTags)).toList(), rule.conditions(),
-                    rule.output(), rule.hints(), rule.requiredKnowledge(), rule.optionalKnowledge(),
+                    rule.output(), rule.hints(), rule.optionalKnowledge(),
                     rule.tagRequirements().stream().map(requirement -> requirement.resolve(this.knowledgeElementsTags)).toList())));
             this.links = Map.copyOf(resolvedLinks);
             this.itemRetrievalRules = Map.copyOf(items);
@@ -333,7 +333,7 @@ public final class KnowledgeDefinitions {
                 .filter(c -> c.kind() == KnowledgeKey.Kind.OBSERVATION).map(KnowledgeCondition::pattern).forEach(patterns::add)));
             ideas.values().stream().flatMap(idea -> idea.acquisition().allConditions().stream())
                 .filter(c -> c.kind() == KnowledgeKey.Kind.OBSERVATION).map(KnowledgeCondition::pattern).forEach(patterns::add);
-            links.values().stream().flatMap(rule -> rule.knowledgeConditions().stream())
+            links.values().stream().flatMap(rule -> rule.optionalKnowledge().stream().flatMap(List::stream))
                 .filter(c -> c.kind() == KnowledgeKey.Kind.OBSERVATION).map(KnowledgeCondition::pattern).forEach(patterns::add);
             projects.values().forEach(p -> {
                 p.allRequirements().forEach(r -> r.observation().ifPresent(o -> patterns.add(o.condition().pattern())));

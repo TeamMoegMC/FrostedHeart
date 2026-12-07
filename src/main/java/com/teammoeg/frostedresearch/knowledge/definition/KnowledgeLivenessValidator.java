@@ -120,8 +120,7 @@ public final class KnowledgeLivenessValidator {
                 for (ResourceLocation ruleId : snapshot.linksByOutput(ideaId)) {
                     LinkRule rule = snapshot.links().get(ruleId);
                     if (rule == null) continue;
-                    List<KnowledgeCondition> req = rule.requiredKnowledge().orElse(idea.acquisition().required());
-                    if (nonObsMet(req, known) && nonObsSlotsMet(rule.inputs(), known)) {
+                    if (nonObsSlotsMet(rule.inputs(), known)) {
                         canAcquire = true;
                         break;
                     }

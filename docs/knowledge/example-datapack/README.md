@@ -21,8 +21,8 @@ M1 验证：`/knowledge grant idea example:i` 后打开 `example:joint_study`，
 `/knowledge research complete example:followup` 无需指定想法。上述 grant 是开发验证入口，不代表正式生存获取路线。
 
 M2：授予并入档 example:i 后，实际拾取纸、使用苹果、观察纸或调用 example:field_work 可获得 example:field_idea（示例 chance=1）。
-也可在档案零选择匹配 field_zero，选择一份纸匹配 field_one，或用粘土球＋沙匹配 field_legacy，等待完成。
-example:smelting_finding 入档后会触发无联络规则的 learned_hint，并使 field_idea 联络减20tick。
+把 `example:i` 札记摆上桌可匹配 `field_zero`，再搭配纸的札记可匹配 `field_one`，搭配黏土球与沙的札记则匹配 `field_legacy`。
+example:smelting_finding 入档后会触发无联络规则的 learned_hint，并让 field_idea 的联络少一个需要消除的顺序数字。
 behavior_study 承接新想法。示例用于测试世界，开发 grant 不代表正式生存获取路线。
 
 M3-A：example:trial_kiln 想法（黏土球取得触发，chance=1）＋黏土球/沙观察入档后可开始同名项目。

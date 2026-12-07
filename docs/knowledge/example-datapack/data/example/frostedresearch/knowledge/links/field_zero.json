@@ -1,4 +1,10 @@
 {
-  "inputs": [],
+  "inputs": [
+    {
+      "name": "field_notes",
+      "kind": "idea",
+      "definition": "example:i"
+    }
+  ],
   "output": "example:field_idea"
 }

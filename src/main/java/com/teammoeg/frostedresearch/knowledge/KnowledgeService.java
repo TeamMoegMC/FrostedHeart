@@ -398,8 +398,7 @@ public final class KnowledgeService {
 
     private boolean linkAllowed(LinkMatcher.Match match) {
         var idea = KnowledgeDefinitions.current().ideas().get(match.rule().output());
-        return idea != null && idea.enabled() && match.rule().requiredKnowledge().orElse(idea.acquisition().required())
-            .stream().allMatch(c -> matchKnowledge(c).isPresent());
+        return idea != null && idea.enabled();
     }
 
     public List<KnowledgeCondition> linkOptionalKnowledge(LinkRule rule) {

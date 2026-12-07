@@ -268,9 +268,6 @@ public final class KnowledgeGuidance {
                     id -> evaluateProjectReach(snapshot, service, id, activeKeys));
             if (!reach.reachable) continue;
 
-            List<KnowledgeCondition> required = rule.requiredKnowledge().orElse(idea.acquisition().required());
-            if (!nonObservationConditionsMet(required, activeKeys)) continue;
-            if (!nonObservationConditionsMet(idea.acquisition().required(), activeKeys)) continue;
             if (!nonObservationSlotsMet(rule.inputs(), activeKeys)) continue;
 
             List<String> hints = !rule.hints().isEmpty() ? rule.hints() : idea.hints();
@@ -278,23 +275,22 @@ public final class KnowledgeGuidance {
             if (sourceKey.equals(ideaHintKey(ideaId)) && !emittedSources.add(sourceKey)) continue;
 
             SlotMatchSummary slotSummary = evaluateSlots(rule, activeElements);
-            boolean obsRequiredMet = required.stream().allMatch(c -> conditionMet(c, activeElements, activeKeys));
             List<KnowledgeKey> fullBinding = List.of();
-            if (slotSummary.missingSlots == 0 && obsRequiredMet) {
+            if (slotSummary.missingSlots == 0) {
                 var matches = LinkMatcher.candidates(activeElements, Map.of(ruleId, rule), 1, TagLookup.SERVER, LINK_MATCH_BUDGET);
                 if (!matches.isEmpty()) {
                     var chosen = matches.get(0);
                     fullBinding = rule.inputs().stream().map(slot -> chosen.bindings().get(slot.name())).toList();
                 }
             }
-            boolean fullyLinkable = !fullBinding.isEmpty() || (rule.inputs().isEmpty() && obsRequiredMet && rule.countsMatch(List.of(), TagLookup.SERVER));
+            boolean fullyLinkable = !fullBinding.isEmpty() || (rule.inputs().isEmpty() && rule.countsMatch(List.of(), TagLookup.SERVER));
             if (hints.isEmpty() && !fullyLinkable) continue;
 
             boolean topicMatch = topicElement != null && matchesTopic(topicElement, rule, idea, snapshot, ideaId);
             int revealed = countRevealed(hints, state);
-            int prereqCount = countNonObservationPrereqs(rule, idea, snapshot, ideaId);
+            int prereqCount = countNonObservationPrereqs(rule, snapshot, ideaId);
             Optional<KnowledgeKey> knownSubject = resolveKnownSubject(topicElement, topicMatch, slotSummary.firstMatched,
-                    required, snapshot, ideaId, activeKeys);
+                    List.of(), snapshot, ideaId, activeKeys);
             candidates.add(new Candidate(sourceKey, ruleId, ideaId, hints, revealed, topicMatch, fullyLinkable,
                     fullBinding, reach.discovered, slotSummary.matchedSlots, rule.inputs().size(), prereqCount, knownSubject));
         }
@@ -582,13 +578,6 @@ public final class KnowledgeGuidance {
         return slots.stream().allMatch(slot -> slot.nonObservationPrerequisitesMet(activeKeys));
     }
 
-    private static boolean conditionMet(KnowledgeCondition c, List<KnowledgeElement> activeElements, Set<KnowledgeKey> activeKeys) {
-        if (c.kind() != KnowledgeKey.Kind.OBSERVATION) return nonObservationConditionMet(c, activeKeys);
-        for (KnowledgeElement element : activeElements)
-            if (c.matches(element)) return true;
-        return false;
-    }
-
     private static SlotMatchSummary evaluateSlots(LinkRule rule, List<KnowledgeElement> activeElements) {
         int matched = 0;
         Optional<KnowledgeKey> first = Optional.empty();
@@ -612,7 +601,7 @@ public final class KnowledgeGuidance {
                                         KnowledgeDefinitions.Snapshot snapshot, ResourceLocation ideaId) {
         for (LinkRule.Slot slot : rule.inputs())
             if (slot.matches(topic, TagLookup.SERVER)) return true;
-        for (KnowledgeCondition c : rule.knowledgeConditions())
+        for (KnowledgeCondition c : rule.optionalKnowledge().orElse(List.of()))
             if (c.matches(topic)) return true;
         return matchesIdeaTopic(topic, idea, snapshot, ideaId);
     }
@@ -637,15 +626,12 @@ public final class KnowledgeGuidance {
         return count;
     }
 
-    private static int countNonObservationPrereqs(LinkRule rule, IdeaDefinition idea,
+    private static int countNonObservationPrereqs(LinkRule rule,
                                                   KnowledgeDefinitions.Snapshot snapshot, ResourceLocation ideaId) {
         Set<KnowledgeKey> prereqs = new HashSet<>();
         for (LinkRule.Slot slot : rule.inputs())
             if (slot.kind() != KnowledgeKey.Kind.OBSERVATION)
                 slot.definition().ifPresent(id -> prereqs.add(new KnowledgeKey(slot.kind(), id.toString())));
-        for (KnowledgeCondition c : rule.requiredKnowledge().orElse(idea.acquisition().required()))
-            if (c.kind() != KnowledgeKey.Kind.OBSERVATION)
-                c.definition().ifPresent(id -> prereqs.add(new KnowledgeKey(c.kind(), id.toString())));
         collectProjectPrereqs(snapshot, ideaId, prereqs);
         return prereqs.size();
     }

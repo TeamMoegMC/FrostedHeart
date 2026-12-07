@@ -112,9 +112,9 @@ public final class KnowledgeGuidanceGameTests {
 
         Map<ResourceLocation, LinkRule> links = new LinkedHashMap<>();
         links.put(i0, new LinkRule(List.of(itemSlot("copper", "minecraft:raw_copper")), List.of(), i0,
-                List.of("smelt.h1", "smelt.h2", "smelt.h3"), Optional.of(List.of()), Optional.of(List.of())));
+                List.of("smelt.h1", "smelt.h2", "smelt.h3"), Optional.of(List.of())));
         links.put(i1, new LinkRule(List.of(resultSlot("prev", r0), itemSlot("iron", "minecraft:iron_ingot")), List.of(), i1,
-                List.of("gear.h1", "gear.h2", "gear.h3"), Optional.of(List.of()), Optional.of(List.of())));
+                List.of("gear.h1", "gear.h2", "gear.h3"), Optional.of(List.of())));
 
         Map<ResourceLocation, ProjectDefinition> projects = new LinkedHashMap<>();
         projects.put(p0, new ProjectDefinition("Smelt", "", List.of(r0),

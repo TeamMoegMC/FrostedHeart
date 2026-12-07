@@ -68,7 +68,7 @@
 | 两阶段、小游戏与原型 | [冶铁炉](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/iron_bloomery.json) | 阶段任务、临时配方、观察任务和最终 Design |
 | 多个想法共同开启 | [joint_study](example-datapack/data/example/frostedresearch/knowledge/projects/joint_study.json) | 开始条件、逐项披露组、对应想法定义 |
 | 成果承接下一研究 | [followup](example-datapack/data/example/frostedresearch/knowledge/projects/followup.json) | 成果入口及开始条件；不必强加想法 |
-| 联络与事件使用不同前置 | [正式联络规则](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/) | inputs 是必要桌面记录；required_knowledge / optional_knowledge 独立配置，详见[定义参考](definitions.md#联络规则) |
+| 联络与事件使用不同前置 | [正式联络规则](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/) | `inputs` 配置必需的桌面札记，`optional_knowledge` 配置降低难度的辅助知识。 [定义参考](definitions.md#联络规则) |
 | 行为获取想法 | [field_idea](example-datapack/data/example/frostedresearch/knowledge/ideas/field_idea.json) | acquisition.required/optional/triggers；学习条件仍是 understanding |
 | 知识影响下一阶段提示 | [耐火砖](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/refractory_brick.json) | 有序 variants、参考知识与默认路径；进入阶段时固定 |
 | 可选任务减少后续任务 | [阶段格式](stages-and-airflow.md)、[可执行的阶段测试](../../src/gametest/java/com/teammoeg/frostedresearch/knowledge/StageResearchGameTests.java) | when.tasks_all 与 omit_tasks；不改变最终成果 |
@@ -81,7 +81,7 @@
 
 ## 容易混淆的边界
 
-- **五种知识角色分开设计。** 发现入口由 `access.discover_any`（未配置 discover_any 时，默认使用 `start_all` 中的想法条件）决定；行为触发由 `IdeaAcquisition.triggers` 决定；联络使用桌面 `inputs` 和队伍档案中的 `required_knowledge`，`optional_knowledge` 每满足一项少一个需消除的顺序数字，齐全为0数字；开始研究由 `access.start_all` 决定；阶段路径参考放在变体 `when.knowledge_all`。行为触发只有服务端已有发射点才会发生。每个知识条件只在明确配置的环节生效，不会自动扩展到其他环节。字段细节见[定义参考](definitions.md)。
+- **五种知识角色分开设计。** 发现入口由 `access.discover_any`（未配置 discover_any 时，默认使用 `start_all` 中的想法条件）决定；行为触发由 `IdeaAcquisition.triggers` 决定；联络通过 `inputs` 要求对应札记摆上桌，`optional_knowledge` 每满足一项少一个需消除的顺序数字，齐全为 0 个数字；开始研究由 `access.start_all` 决定；阶段路径参考放在变体 `when.knowledge_all`。行为触发只有服务端已有发射点才会发生。每个知识条件只在明确配置的环节生效，不会自动扩展到其他环节。字段细节见[定义参考](definitions.md)。
 - **普通前置需要入档，任务观察可以直接完成。** 作为发现、联络、开始或阶段路径条件的普通知识，必须是队伍有效档案中已掌握的知识；仅有未学习来件不算。研究观察本身也是一种知识，但 `type: "observation"` 任务可由符合条件的新鲜观察直接完成，不要求先手动记入档案；完成任务不会自动把这份观察学入永久档案。`team_current_run` 和 `experiment` 等任务观察限制见[定义参考](definitions.md)与[阶段说明](stages-and-airflow.md)。
 - **只有真实消耗实物时才用 `sample`。** 它会消耗绑定当前队伍、当前 run 与任务的物品。观察烧后物品、查看世界对象或完成现场实验观察都不应仅因对象叫“样品”就建成 `sample`；正式土制炉三种配比结果是物品观察任务。保留[独立示例包中的 trial_kiln sample 项目](example-datapack/data/example/frostedresearch/knowledge/projects/trial_kiln.json)作为消耗提交范例。
 - **阶段推进与变体选择是两个时点。** 阶段任务全部就绪后由玩家手动推进。进入阶段时按当时的有效档案知识选择首个匹配变体，并固定该变体；若知识是在更早阶段补齐，则到未来阶段进入时仍可参与选择。丢失已绑定的世界原型时可以重制原型，不能因此要求重做已成功的小游戏或其他任务。详见[阶段说明](stages-and-airflow.md)。
@@ -100,7 +100,7 @@
 |---|---|---|---|
 | 发现项目、开始门槛和逐项披露 | `ProjectAccess.discover_any`、`start_all`、`groups`、`conditions`；见 [joint_study](example-datapack/data/example/frostedresearch/knowledge/projects/joint_study.json) | 无 | 新发现界面行为或不同披露规则 |
 | 通过玩家行为获得想法 | 在 `acquisition.triggers` 配置成功右键 `block_interacted`、左键敲击 `block_attacked` 或其他已有事件。[树桩与工具示例](definitions.md) | 已有操作由服务端统一识别。自定义事件可通过 `IdeaAcquisitionService.emit` 上报 | 需要获得新的实际加工结果或其他尚未上报的行为 |
-| 联络必需知识与辅助知识 | LinkRule `inputs`、`required_knowledge`、`optional_knowledge`；见 [正式联络规则](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/) | 通常不需要额外事件接点 | 新联络交互或新的匹配语义 |
+| 联络必需知识与辅助知识 | LinkRule `inputs`、`optional_knowledge`；见 [正式联络规则](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/) | 通常不需要额外事件接点 | 新联络交互或新的匹配语义 |
 | 按知识开启研究 | `access.start_all`、`discover_any` 和 `groups`；见 [followup](example-datapack/data/example/frostedresearch/knowledge/projects/followup.json) | 无 | 新的启动流程或非知识条件门槛 |
 | 阶段提示和分支 | `stages`、`variants[].when.knowledge_all`、`tasks_all`、`omit_tasks`、`optional`、`completion_recipes`；见[阶段说明](stages-and-airflow.md)及[耐火砖正式项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/refractory_brick.json) | 任务所依赖的真实世界行为需已有提交接点 | 新阶段选择规则、新任务种类或新任务世界交互 |
 | 观察物品、方块或实体 | `item_retrieval`、`observation.condition`、`experiment`、`team_current_run`；观察字段条件写在[身份与观察快照](definitions.md#身份与观察快照) | 实验或对象的特殊快照值需要已有观察/任务接点写入；土制炉通过 `item.trial_kiln_variant` 识别烧后配比 | 新观察字段的采集器、特殊检视方式或新任务证明机制 |

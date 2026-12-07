@@ -1,7 +1,7 @@
 # 知识定义、观察快照与联络规则
 
 - Status: `Current`
-- Last verified: `2026-12-06`（想法分级提示 `IdeaDefinition.hints`、`idea_hint/` 保留前缀与 `KnowledgeLivenessValidator` 静态活性校验。其他系统的验证范围见对应章节。）
+- Last verified: `2026-12-07`（联络必需知识与桌面输入。其他系统的验证范围见对应章节。）
 - Scope: 知识身份、不可变观察、独立想法/成果定义、项目关系与研究需求、物品检索规则、服务端联络匹配、观察用途判定及活性静态校验。
 - Code anchors: [
   `KnowledgeElement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/model/KnowledgeElement.java)、[
@@ -12,7 +12,7 @@
   `LinkMatcher`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/link/LinkMatcher.java)、[
   `ProjectRequirement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/ProjectRequirement.java)。
 
-## 行为想法与联络前置（M2）
+## 行为触发想法（M2）
 
 `IdeaDefinition.acquisition` 缺席时保持没有行为入口、没有获取前置。存在时支持：
 
@@ -31,7 +31,7 @@
 ```
 
 `required` 和 `optional` 使用 KnowledgeCondition，默认空。每个 trigger 必填 `event`，可选 `subject` 和 `interaction`。同一个 trigger 的条件须全部满足，多个 trigger 任选其一。同一次操作对一个想法只抽一次。
-acquisition.required 限制行为触发；没有单独配置前置的旧联络规则也继承它。不限制外部 receive / produce / learn，understanding 继续只负责学习。
+`acquisition.required` 用于行为触发判定。联络的必需知识由 `LinkRule.inputs` 定义，`understanding` 用于学习判定。
 subject 描述当次行为载荷，required / optional 查询有效档案；不把两者混成同一种事件判断。
 `chance` 和 `optional_bonus` 均可按想法指定 [0,1]。缺省时分别使用服务器的 `knowledgeBehaviorChance` 和 `knowledgeBehaviorOptionalBonus`。可用 `weighted_bonuses` 为单项行为辅助知识指定额外加成，每项包含 `condition` 和 [0,1] 的 `bonus`。概率与联络难度公式见 [API 文档](state-and-api.md#m2-行为事件与短联络)。
 
@@ -53,12 +53,7 @@ subject 描述当次行为载荷，required / optional 查询有效档案；不�
   "actions_per_batch": 3
 }
 ```
-全部 acquisition.required / optional / trigger.subject，以及联络的 required_knowledge / optional_knowledge 观察条件加入单槽用途索引，包括隐藏想法。
-
-LinkRule.inputs 仍必填，作者可显式给 0–5 槽。0 槽表示明确配置的零输入候选，1 槽只需一份札记；
-旧 2–5 槽仍按互异身份与原跨字段条件完整匹配。不会从全部想法自动生成候选目录。
-示例 [field_idea](example-datapack/data/example/frostedresearch/knowledge/ideas/field_idea.json)
-及 field_zero/field_one/field_legacy 演示三个输入规模。新可选字段严格解码，错误类型不静默变空。
+全部 acquisition.required / optional / trigger.subject，以及联络的 `optional_knowledge` 观察条件加入单槽用途索引，包括隐藏想法。
 
 知识成果 `Procedure.tool_actions` 可声明由成果控制的 Forge 工具动作。动作执行入口在服务端检查队伍有效成果。基础探矿入口使用 `prospector_pick`。带该动作的物品观察写入 `item.prospector_pick` 字符串 `true`。
 
@@ -406,13 +401,12 @@ count范围为1～2147483647，阈值范围为0～2147483647，必须是数值�
 
 ## 联络规则
 
-每条 LinkRule 可独立配置 `required_knowledge` 和 `optional_knowledge`，两者都是 KnowledgeCondition 数组：
+每条 `LinkRule` 都通过 `inputs` 声明必需知识，可用 `optional_knowledge` 配置辅助知识。
 
-- `inputs`：必须摆到桌面的已学会知识，每槽匹配一份不同记录，并满足跨槽条件；顺序无关，不消耗。
-- `required_knowledge`：额外必须掌握的档案知识，不用放到桌面。
-- `optional_knowledge`：只降低联络连连看难度的档案知识，缺少不阻挡联络，不必放到桌面；放入也不阻碍合成。
+- `inputs` 是必填的槽位数组，支持 0–5 槽。每槽匹配一份已学会并摆上桌的不同札记，槽位须有唯一的 `name`，并满足配置的跨槽条件。摆放顺序任意，联络后札记保留。显式 `[]` 表示零输入联络。
+- `optional_knowledge` 是 `KnowledgeCondition` 数组。已入档的辅助知识降低连连看难度，也可以摆上桌。省略时继承目标想法的 `acquisition.optional`，显式 `[]` 表示该路径无辅助知识。
 
-后两字段分别在省略时继承输出想法的 acquisition.required / optional，兼容旧数据；显式 `[]` 表示本路径没有该类知识。新正式规则显式声明两字段，所以联络门槛与事件门槛可以不同。同一想法的不同联络路径也可有不同辅助知识。项目启动仍由 ProjectAccess.start_all 独立配置，不会自动从配方生成。
+旧数据包若使用了 `required_knowledge`，或曾通过它的省略继承 `acquisition.required`，请给原有的必需知识条件增加唯一的 `name` 后放进 `inputs`。项目启动由 `ProjectAccess.start_all` 定义。
 
 手动联络允许桌面比`inputs`多放札记，但每份未绑定札记必须符合本路径生效的`optional_knowledge`条件（包括标签替代物）。必要槽不能被省略，无关札记仍会使该组合不匹配。候选预览与实际开始共用`LinkMatcher.bindWithOptional`；研究证据等用途的`bindExact`仍严格要求每槽一份。
 
