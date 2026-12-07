@@ -63,20 +63,34 @@ public final class ExperimentTableIndex {
      * @param researchers 岗位需求，不需要研究员为空 / the post's need, if the experiment asks for researchers
      * @param reason      暂停或未就绪的原因行键，没有为空 / the key of the line holding it back, or empty
      * @param syncTime    记录进度时的游戏刻，供客户端推算 / game time the progress was taken at, for client estimates
+     * @param preparing   研究员正在布置这张实验台的实验空间 / researchers are preparing this table's site
      */
     public record Entry(ResourceKey<Level> dimension, BlockPos pos, UUID run, String requirement,
                         ExperimentTableBlockEntity.Status status, int progress, int duration, String reason,
                         Optional<ExperimentSite.Box> box, Optional<ProjectRequirement.Researchers> researchers,
-                        long syncTime) {
+                        long syncTime, boolean preparing) {
+        public Entry(ResourceKey<Level> dimension, BlockPos pos, UUID run, String requirement,
+                     ExperimentTableBlockEntity.Status status, int progress, int duration, String reason,
+                     Optional<ExperimentSite.Box> box, Optional<ProjectRequirement.Researchers> researchers, long syncTime) {
+            this(dimension, pos, run, requirement, status, progress, duration, reason, box, researchers, syncTime, false);
+        }
+
         public Key key() {
             return new Key(dimension, pos);
         }
 
         /**
-         * Whether the experiment has started, so its researchers stand in the site during their shift.
+         * Whether the experiment has started.
          */
         public boolean started() {
             return status == ExperimentTableBlockEntity.Status.RUNNING || status == ExperimentTableBlockEntity.Status.PAUSED;
+        }
+
+        /**
+         * Whether the post's researchers stand in the site during their shift: the experiment runs, or they prepare it.
+         */
+        public boolean onSite() {
+            return started() || preparing;
         }
 
         /**
@@ -84,7 +98,7 @@ public final class ExperimentTableIndex {
          */
         boolean samePost(Entry other) {
             return other != null && Objects.equals(run, other.run) && requirement.equals(other.requirement)
-                    && researchers.equals(other.researchers) && box.equals(other.box) && started() == other.started();
+                    && researchers.equals(other.researchers) && box.equals(other.box) && onSite() == other.onSite();
         }
     }
 

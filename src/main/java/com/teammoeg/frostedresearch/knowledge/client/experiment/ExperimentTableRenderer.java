@@ -65,6 +65,16 @@ public final class ExperimentTableRenderer implements BlockEntityRenderer<Experi
             }
             case PREPARING -> {
                 var tone = table.tone();
+                if (table.preparing()) {
+                    // The institute's researchers at work on the site, or held up.
+                    String held = table.preparationReason();
+                    text = held.isEmpty() ? Component.translatable("gui.frostedresearch.experiment.world.preparing",
+                            table.preparationDone(), table.preparationTotal())
+                            : Component.translatable("gui.frostedresearch.experiment.world.preparing_paused", shortReason(held));
+                    color = held.isEmpty() ? MUTED : AMBER;
+                    WorldLabels.draw(pose, buffers, text, color, light, 1.8, center);
+                    return;
+                }
                 // The first unmet condition, in the order base, special, researchers, benches.
                 String reason = table.reason();
                 if (tone == ExperimentReport.Tone.BAD) {

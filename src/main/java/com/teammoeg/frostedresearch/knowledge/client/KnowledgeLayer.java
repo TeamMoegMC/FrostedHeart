@@ -1167,7 +1167,12 @@ public final class KnowledgeLayer extends UILayer {
                 case "PAUSED" -> t("research.experiment.table.paused", at, Component.translatableWithFallback(
                         "gui.frostedresearch.experiment.reason." + (table.reason().isEmpty() ? "other" : table.reason()),
                         Component.translatable("gui.frostedresearch.experiment.reason.other").getString()));
-                default -> t("research.experiment.table.preparing", at);
+                default -> !table.preparing() ? t("research.experiment.table.preparing", at)
+                        : table.reason().isEmpty() || table.reason().equals("preparing")
+                        ? t("research.experiment.table.site_preparing", at, table.progress(), table.duration())
+                        : t("research.experiment.table.site_paused", at, Component.translatableWithFallback(
+                        "gui.frostedresearch.experiment.reason." + table.reason(),
+                        Component.translatable("gui.frostedresearch.experiment.reason.other").getString()));
             });
         }
         for (var need : r.setup().needs()) {

@@ -68,9 +68,29 @@ public final class ExperimentTableViewPresenter {
      */
     public record Table(BlockPos pos, String run, String requirement, Status status, String reason, int progress,
                         int duration,
-                        List<Line> report, String message) {
+                        List<Line> report, String message, Preparation preparation) {
         public boolean bound(Option option) {
             return option != null && option.is(run, requirement);
+        }
+    }
+
+    /**
+     * 研究所研究员布置这张实验台的实验空间的现状。 / The institute's preparation of the table's site.
+     *
+     * @param total        单元总数，没有布置时为 0 / units in all, 0 when there is none
+     * @param reason       暂停的原因，进行中为空 / why it is held up, empty while it goes on
+     * @param shortfalls   到目前为止领不到或放不下的 / what could not be had or put down so far
+     * @param availability 现在能否请研究员来：空表示可以，否则是原因 / whether researchers could come now: empty, or why not
+     */
+    public record Preparation(int done, int total, String reason, List<Line> shortfalls, String availability) {
+        public static final Preparation NONE = new Preparation(0, 0, "", List.of(), "no_institute");
+
+        public Preparation {
+            shortfalls = List.copyOf(shortfalls);
+        }
+
+        public boolean active() {
+            return total > 0;
         }
     }
 
@@ -181,6 +201,7 @@ public final class ExperimentTableViewPresenter {
             };
             if (table.status() == Status.RUNNING || table.status() == Status.PAUSED)
                 progress = share(table.progress(), table.duration());
+            else if (table.preparation().active()) progress = share(table.preparation().done(), table.preparation().total());
         } else {
             var elsewhere = option.tables().stream().filter(other -> !other.pos().equals(table.pos()) && other.started()).findFirst();
             state = elsewhere.isPresent() ? RowState.RUNNING_ELSEWHERE : RowState.OPEN;
@@ -233,6 +254,12 @@ public final class ExperimentTableViewPresenter {
                 checks.add(check(line, measured, step));
             groups.add(new Group(headed ? t("group.benches", head.component()) : t("group.benches.plain"), List.copyOf(checks), t("group.benches.help")));
         }
+        Preparation preparation = bound && !started ? table.preparation() : Preparation.NONE;
+        if (preparation.active() && !preparation.shortfalls().isEmpty()) {
+            List<Check> checks = new ArrayList<>();
+            for (Line line : preparation.shortfalls()) checks.add(check(line, true, step));
+            groups.add(new Group(t("group.prepare"), List.copyOf(checks), t("group.prepare.help")));
+        }
 
         Component stamp;
         Optional<Tone> stampTone;
@@ -251,8 +278,13 @@ public final class ExperimentTableViewPresenter {
             }
             default -> {
                 boolean ready = table.report().stream().allMatch(Line::ok);
-                stamp = t(ready ? "stamp.ready" : "stamp.preparing");
-                stampTone = Optional.of(ready ? Tone.GOOD : ExperimentReport.tone(table.report()) == Tone.BAD ? Tone.BAD : Tone.WARN);
+                if (preparation.active()) {
+                    stamp = t("stamp.site_preparing");
+                    stampTone = Optional.of(Tone.WARN);
+                } else {
+                    stamp = t(ready ? "stamp.ready" : "stamp.preparing");
+                    stampTone = Optional.of(ready ? Tone.GOOD : ExperimentReport.tone(table.report()) == Tone.BAD ? Tone.BAD : Tone.WARN);
+                }
             }
         }
 
@@ -263,6 +295,12 @@ public final class ExperimentTableViewPresenter {
             progressText = t("progress.running", Math.round(progress * 100), clock(table.duration() - table.progress()));
         else if (paused)
             progressText = t("progress.paused", reason(table));
+        else if (preparation.active()) {
+            progress = share(preparation.done(), preparation.total());
+            paused = !preparation.reason().isEmpty();
+            progressText = paused ? t("prepare.paused", reasonText(preparation.reason()))
+                    : t("prepare.progress", preparation.done(), preparation.total());
+        }
         boolean products = option.setup() != null && !option.setup().results().isEmpty();
         String message = (table.message().equals("completed") || table.message().equals("completed_away")) && products
                 ? table.message() + ".items" : table.message();
@@ -283,9 +321,35 @@ public final class ExperimentTableViewPresenter {
         } else {
             Optional<Line> missing = table.report().stream().filter(line -> !line.ok()).findFirst();
             primary = new Action(t("start"), missing.isEmpty(), missing.map(line -> t("start.missing", line.component())).orElse(t("start.help")));
+            secondary = Optional.of(prepareAction(inputs, table, hasSite));
         }
         return new Detail(option.title(), subtitle, stamp, stampTone, header, siteTone, siteState, List.copyOf(groups), note, progress,
                 progressText, paused, preview, primary, secondary);
+    }
+
+    /**
+     * 第三个按钮：没开工时请研究所布置，布置中时取消。不需要场地、研究员来不了或场地已经齐了时不可用，并写明原因。
+     * The third button before a run starts: ask the institute to prepare the site, or call the researchers off while
+     * they are at it. Without a site, without researchers able to come, or with nothing left to do it is disabled and
+     * says why.
+     */
+    private static Action prepareAction(Inputs inputs, Table table, boolean hasSite) {
+        Preparation preparation = table.preparation();
+        if (preparation.active())
+            return new Action(t(inputs.confirm().equals("cancel_prepare") ? "prepare.cancel.confirm" : "prepare.cancel"), true, t("prepare.cancel.help"));
+        boolean siteFails = table.report().stream().anyMatch(line -> !line.ok() && line.tier() != Tier.CREW);
+        if (!hasSite) return new Action(t("prepare"), false, t("prepare.no_site"));
+        if (!preparation.availability().isEmpty())
+            return new Action(t("prepare"), false, Component.translatableWithFallback("gui.frostedresearch.experiment.prepare.unavailable."
+                    + preparation.availability(), t("prepare.unavailable.other").getString()));
+        if (!siteFails) return new Action(t("prepare"), false, t("prepare.not_needed"));
+        return new Action(t("prepare"), true, t("prepare.help"));
+    }
+
+    /** A preparation's hold-up in a word or two. */
+    static Component reasonText(String reason) {
+        return Component.translatableWithFallback("gui.frostedresearch.experiment.reason." + reason,
+                Component.translatable("gui.frostedresearch.experiment.reason.other").getString());
     }
 
     private static Component siteHeader(Option option, Optional<ExperimentSite.Scan> scan) {

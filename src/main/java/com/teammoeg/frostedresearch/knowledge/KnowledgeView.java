@@ -192,6 +192,7 @@ public final class KnowledgeView {
             tag.putInt("duration", entry.duration());
             tag.putString("reason", entry.reason());
             tag.putLong("sync_time", entry.syncTime());
+            if (entry.preparing()) tag.putBoolean("preparing", true);
             tables.add(tag);
         }
         return tables;

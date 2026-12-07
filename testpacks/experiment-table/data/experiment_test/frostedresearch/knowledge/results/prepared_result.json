@@ -1,0 +1,8 @@
+{
+  "title": "研究员布置结论",
+  "body": "完成了「研究员布置」测试。",
+  "result": {
+    "type": "finding",
+    "id": "experiment_test:prepared_result"
+  }
+}

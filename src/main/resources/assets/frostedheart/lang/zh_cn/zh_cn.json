@@ -2676,6 +2676,7 @@
   "gui.frostedheart.institute.posts.experiment.one": "实验操作 · %s 个岗位",
   "gui.frostedheart.institute.posts.theory": "理论推导",
   "gui.frostedheart.institute.post.where": "实验台 %s, %s, %s",
+  "gui.frostedheart.institute.post.where.preparing": "实验台 %s, %s, %s · 布置实验空间 %s/%s",
   "gui.frostedheart.institute.post.need": "%s 人 · 教育≥%s",
   "gui.frostedheart.institute.post.nobody": "还没有人",
   "gui.frostedheart.institute.post.holders": "在岗 %s/%s：%s",

@@ -1,0 +1,7 @@
+{
+  "title": "Preparation restart result",
+  "result": {
+    "type": "finding",
+    "id": "frostedresearch_offline:restart_prepare_result"
+  }
+}

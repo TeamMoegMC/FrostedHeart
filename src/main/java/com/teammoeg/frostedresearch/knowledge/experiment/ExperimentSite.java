@@ -595,7 +595,7 @@ public final class ExperimentSite {
     /**
      * The block by its id, so screens can show its icon, or its tag.
      */
-    private static Arg blockName(ProjectRequirement.BlockCount block) {
+    static Arg blockName(ProjectRequirement.BlockCount block) {
         return block.block().map(Arg::block).orElseGet(() -> Arg.tag("block", block.tag().map(Object::toString).orElse("?")));
     }
 

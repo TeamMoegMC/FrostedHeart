@@ -23,6 +23,9 @@ package com.teammoeg.frostedresearch.knowledge.experiment;
 import com.mojang.serialization.Codec;
 import com.teammoeg.chorda.dataholders.PersistentComponent;
 
+import net.minecraft.world.item.ItemStack;
+
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,18 +41,92 @@ import java.util.Optional;
  * revision is compared by several caches and should not change every second with a run's progress.
  */
 public final class TeamExperimentData implements PersistentComponent {
-    public static final Codec<TeamExperimentData> CODEC = ExperimentRun.CODEC.listOf().optionalFieldOf("runs", List.of()).codec()
-            .xmap(TeamExperimentData::new, data -> List.copyOf(data.runs.values()));
+    public static final Codec<TeamExperimentData> CODEC = com.mojang.serialization.codecs.RecordCodecBuilder.create(i -> i.group(
+            ExperimentRun.CODEC.listOf().optionalFieldOf("runs", List.of()).forGetter(data -> List.copyOf(data.runs.values())),
+            ExperimentPreparation.CODEC.listOf().optionalFieldOf("preparations", List.of())
+                    .forGetter(data -> List.copyOf(data.preparations.values())),
+            ItemStack.CODEC.listOf().optionalFieldOf("returns", List.of()).forGetter(data -> List.copyOf(data.returns)),
+            ExperimentPreparation.NOTICE_CODEC.listOf().optionalFieldOf("notices", List.of()).forGetter(data -> List.copyOf(data.notices))
+    ).apply(i, TeamExperimentData::new));
 
     private final Map<ExperimentTableIndex.Key, ExperimentRun> runs = new LinkedHashMap<>();
+    /** Site preparations researchers are working on, one per table. */
+    private final Map<ExperimentTableIndex.Key, ExperimentPreparation> preparations = new LinkedHashMap<>();
+    /** Stock a preparation gave back that the warehouse had no room for, for the next teammate at a table. */
+    private final List<ItemStack> returns = new ArrayList<>();
+    /** Word of finished preparations for players who were offline. */
+    private final List<ExperimentPreparation.Notice> notices = new ArrayList<>();
     private transient Runnable listener = () -> {
     };
 
     public TeamExperimentData() {
     }
 
-    private TeamExperimentData(List<ExperimentRun> saved) {
+    private TeamExperimentData(List<ExperimentRun> saved, List<ExperimentPreparation> prepared, List<ItemStack> returned,
+                               List<ExperimentPreparation.Notice> noticed) {
         for (ExperimentRun run : saved) runs.put(run.key(), run);
+        for (ExperimentPreparation preparation : prepared) preparations.put(preparation.key(), preparation);
+        for (ItemStack stack : returned) if (!stack.isEmpty()) returns.add(stack.copy());
+        notices.addAll(noticed);
+    }
+
+    List<ItemStack> returns() {
+        return List.copyOf(returns);
+    }
+
+    void addReturn(ItemStack stack) {
+        if (stack.isEmpty()) return;
+        returns.add(stack.copy());
+        changed();
+    }
+
+    /** Hands over everything waiting to be returned. */
+    List<ItemStack> takeReturns() {
+        if (returns.isEmpty()) return List.of();
+        List<ItemStack> taken = List.copyOf(returns);
+        returns.clear();
+        changed();
+        return taken;
+    }
+
+    public List<ExperimentPreparation.Notice> notices() {
+        return List.copyOf(notices);
+    }
+
+    void addNotice(ExperimentPreparation.Notice notice) {
+        notices.add(notice);
+        changed();
+    }
+
+    /** Removes and returns the notices for one player. */
+    List<ExperimentPreparation.Notice> takeNotices(java.util.UUID player) {
+        List<ExperimentPreparation.Notice> taken = new ArrayList<>();
+        notices.removeIf(notice -> {
+            if (!notice.player().equals(player)) return false;
+            taken.add(notice);
+            return true;
+        });
+        if (!taken.isEmpty()) changed();
+        return taken;
+    }
+
+    public Optional<ExperimentPreparation> preparation(ExperimentTableIndex.Key table) {
+        return Optional.ofNullable(preparations.get(table));
+    }
+
+    public Collection<ExperimentPreparation> preparations() {
+        return List.copyOf(preparations.values());
+    }
+
+    void putPreparation(ExperimentPreparation preparation) {
+        preparations.put(preparation.key(), preparation);
+        changed();
+    }
+
+    Optional<ExperimentPreparation> removePreparation(ExperimentTableIndex.Key table) {
+        ExperimentPreparation removed = preparations.remove(table);
+        if (removed != null) changed();
+        return Optional.ofNullable(removed);
     }
 
     @Override

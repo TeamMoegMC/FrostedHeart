@@ -165,6 +165,18 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     private int mirrored;
     /** A bench in or near the space changed; watchers see it on the next tick instead of the next round. */
     private boolean benchesMoved;
+    /**
+     * 研究员布置实验空间的进度，从队伍的布置记录同步来，供界面和方块上方的状态用；没有布置时总数为 0。
+     * The institute's preparation of the site, mirrored from the team's record for the screen and the label; a total of
+     * 0 means none.
+     */
+    private int prepDone, prepTotal;
+    /** Why the preparation is held up, a researcher state, {@code standby} or {@code landing}; empty while it goes on. */
+    private String prepReason = "";
+    /** What the researchers could not get or put down so far. */
+    private List<Line> prepShort = List.of();
+    /** Whether researchers could come now, for the screen: empty when they can, otherwise why not. */
+    private String prepAvailability = ExperimentSiteSupply.NO_INSTITUTE;
 
     public ExperimentTableBlockEntity(BlockPos pos, BlockState state) {
         super(FRContents.BlockEntityTypes.EXPERIMENT_TABLE.get(), pos, state);
@@ -263,6 +275,38 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         return completed;
     }
 
+    /** Whether the institute's researchers are preparing this table's site. */
+    public boolean preparing() {
+        return prepTotal > 0;
+    }
+
+    public int preparationDone() {
+        return prepDone;
+    }
+
+    public int preparationTotal() {
+        return prepTotal;
+    }
+
+    public String preparationReason() {
+        return prepReason;
+    }
+
+    public List<Line> preparationShort() {
+        return prepShort;
+    }
+
+    /** An empty string when researchers could come to prepare the site now, otherwise why not. */
+    public String preparationAvailability() {
+        return prepAvailability;
+    }
+
+    /** Whether the record is a preparation of this table and of the experiment it has chosen. */
+    boolean preparing(ExperimentPreparation record) {
+        return !started() && run != null && record.tableId().equals(tableId()) && run.equals(record.run())
+                && requirement.equals(record.requirement());
+    }
+
     /**
      * 本台这次实验是否仍持有这张实验桌；桌子据此判断锁是否有效。
      * Whether this table's started run, under {@code session}, still holds the bench; a bench drops a lock this denies.
@@ -325,6 +369,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             return false;
         }
         if (Objects.equals(this.run, run) && this.requirement.equals(requirement)) return true;
+        stopPreparation("switched");
         resetRun();
         this.run = run;
         this.requirement = requirement;
@@ -368,6 +413,8 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         }
         var team = team().orElse(null);
         if (team == null) return false;
+        // Researchers still preparing leave the site to the run; what they put down stays.
+        stopPreparation("started");
         session = UUID.randomUUID();
         holds = new ArrayList<>(plan.held());
         lockHolds();
@@ -416,6 +463,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         (preview ? previews : screens).put(player.getUUID(), watch);
         (preview ? sentPreviews : sentScreens).remove(player.getUUID());
         refreshWatched();
+        if (!preview) updateAvailability();
         serve(server, Map.of(player.getUUID(), watch), preview);
     }
 
@@ -510,6 +558,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
 
     /** The table loses its experiment; a started run frees its benches with everything still on them. */
     private void clearTarget(String reason) {
+        stopPreparation("unavailable");
         resetRun();
         run = null;
         requirement = "";
@@ -607,6 +656,13 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
                     .ifPresent(record -> ExperimentRunClock.publish(holder, record)));
             return;
         }
+        // So is a preparation: its researchers' post stands while the chunk is unloaded.
+        var holder = team().orElse(null);
+        var preparation = holder == null ? null : ExperimentPreparations.find(holder, key()).filter(this::preparing).orElse(null);
+        if (preparation != null) {
+            ExperimentPreparations.publish(holder, preparation);
+            return;
+        }
         var key = new ExperimentTableIndex.Key(level.dimension(), worldPosition);
         var before = ExperimentTableIndex.table(team, key);
         if (run == null || definition.isEmpty()) {
@@ -636,6 +692,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         if ((time % WATCH_INTERVAL == 0 || benchesMoved) && (!screens.isEmpty() || !previews.isEmpty())) {
             benchesMoved = false;
             refreshWatched();
+            if (!screens.isEmpty()) updateAvailability();
             if (!screens.isEmpty()) serve(server, Map.copyOf(screens), false);
             if (!previews.isEmpty()) serve(server, Map.copyOf(previews), true);
         }
@@ -647,6 +704,10 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             tickStarted(server, service);
             return;
         }
+        // A preparation that ended while the chunk was going away: a chunk wanted again before it finished unloading
+        // keeps its block entities without loading them again, so this table never heard.
+        if (preparing() && team().flatMap(holder -> ExperimentPreparations.find(holder, key())).filter(this::preparing).isEmpty())
+            preparationEnded();
         if (service.standby(run)) return;
         if (message.equals("standby")) message = "";
         var definition = target(service);
@@ -730,6 +791,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     private void resume() {
         var team = team().orElse(null);
         if (team == null) return;
+        resumePreparation(team);
         var record = ExperimentRunClock.find(team, key()).orElse(null);
         if (record == null) return;
         if (!started()) {
@@ -948,6 +1010,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      * first; any other run is lost with its progress.
      */
     public void broken() {
+        stopPreparation("broken");
         if (level instanceof ServerLevel) {
             team().flatMap(team -> ExperimentRunClock.find(team, key())).filter(this::owns)
                     .filter(record -> record.outcome() == ExperimentRun.Outcome.SETTLE).ifPresent(record -> {
@@ -968,11 +1031,128 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      * their feet.
      */
     public void handBack(ServerPlayer player) {
+        team().ifPresent(team -> ExperimentPreparations.handReturns(team, player));
         if (legacy.isEmpty()) return;
         for (ItemStack stack : legacy) player.getInventory().placeItemBackInInventory(stack.copy());
         legacy = new ArrayList<>();
         setChanged();
         player.displayClientMessage(Component.translatable("message.frostedresearch.experiment.legacy_returned"), false);
+    }
+
+    // ---- Site preparation by the institute -------------------------------------------------------------------------
+
+    /**
+     * 请研究所派研究员布置本台选用的实验：研究员能来时开始，否则在界面上写明原因。开工后、正在布置时不受理。
+     * Asks the institute to prepare the site of the chosen experiment: researchers start when they can come, otherwise
+     * the screen says why not. Not while a run has started or a preparation is under way.
+     */
+    public void prepare(ServerPlayer player) {
+        if (!(level instanceof ServerLevel server) || run == null || status != Status.PREPARING || preparing()) return;
+        var team = team().orElse(null);
+        var service = service().orElse(null);
+        if (team == null || service == null) return;
+        if (service.standby(run)) {
+            message = "standby";
+            return;
+        }
+        var definition = target(service).orElse(null);
+        if (definition == null) {
+            clearTarget("unavailable");
+            return;
+        }
+        var request = ExperimentPreparations.request(team, server, this, definition, player);
+        if (!request.message().isEmpty()) message = request.message();
+        if (request.started()) {
+            ExperimentPreparations.find(team, key()).ifPresent(preparation -> mirrorPreparation(preparation, List.of()));
+            sound(FRContents.Sounds.EXPERIMENT_START);
+            particles(ParticleTypes.CLOUD, 4);
+        } else updateAvailability();
+    }
+
+    /**
+     * 玩家取消布置：已领未放的退回镇仓，已放下的留着。 / The player cancels the preparation: stock taken and not put down goes
+     * back, what was put down stays.
+     */
+    public void cancelPreparation(ServerPlayer player) {
+        if (!preparing()) return;
+        stopPreparation("cancelled");
+        message = "prepare.cancelled";
+    }
+
+    /** Ends this table's preparation, if any, and takes back the table's own state. */
+    private void stopPreparation(String why) {
+        if (!(level instanceof ServerLevel server)) return;
+        var team = team().orElse(null);
+        if (team == null || ExperimentPreparations.find(team, key()).isEmpty()) {
+            if (preparing()) clearPreparation();
+            return;
+        }
+        ExperimentPreparations.stop(team, server, key(), why, true);
+        clearPreparation();
+        // A cancelled table keeps its experiment and is the institute's post again as itself; switching, starting,
+        // losing the experiment and breaking the table publish their own state right after.
+        if (why.equals("cancelled")) publish(service().flatMap(this::target));
+    }
+
+    private void clearPreparation() {
+        prepDone = 0;
+        prepTotal = 0;
+        prepReason = "";
+        prepShort = List.of();
+        syncData();
+    }
+
+    /**
+     * 布置记录推进后同步到本台：进度、暂停原因和缺口，界面和方块上方的状态都看这里。
+     * Takes a preparation's progress, reason and shortfalls from its record, for the screen and the label.
+     */
+    void mirrorPreparation(ExperimentPreparation record, List<Line> shortfalls) {
+        boolean changed = prepDone != record.done() || prepTotal != record.total() || !prepReason.equals(record.reason())
+                || !prepShort.equals(shortfalls);
+        prepDone = record.done();
+        prepTotal = record.total();
+        prepReason = record.reason();
+        prepShort = List.copyOf(shortfalls);
+        if (changed) syncData();
+    }
+
+    /**
+     * 布置结束（做完或被停止）后本台回到自己的状态：重查场地，按自己的需求登记岗位。
+     * The preparation is over, finished or stopped: the table checks its site again and posts its own need.
+     */
+    void preparationEnded() {
+        prepDone = 0;
+        prepTotal = 0;
+        prepReason = "";
+        prepShort = List.of();
+        var definition = service().flatMap(this::target);
+        if (status == Status.PREPARING && definition.isPresent()) refresh(definition.get(), true);
+        publish(definition);
+        syncData();
+    }
+
+    /** The first tick after loading: the preparation's progress comes back, or a record no longer this table's ends. */
+    private void resumePreparation(TeamDataHolder team) {
+        var record = ExperimentPreparations.find(team, key()).orElse(null);
+        if (record == null) {
+            if (preparing()) clearPreparation();
+            return;
+        }
+        if (!preparing(record)) {
+            ExperimentPreparations.stop(team, (ServerLevel) level, key(), "table_gone", true);
+            if (preparing()) clearPreparation();
+            return;
+        }
+        mirrorPreparation(record, service().flatMap(this::target).map(record::shortfallLines).orElse(List.of()));
+    }
+
+    /** Whether researchers could come now, for the screen; asked only while someone has it open. */
+    private void updateAvailability() {
+        if (!(level instanceof ServerLevel server) || run == null || started() || preparing()) return;
+        String now = team().map(team -> ExperimentSiteSupply.availability(team, server, worldPosition)).orElse(ExperimentSiteSupply.NO_INSTITUTE);
+        if (now.equals(prepAvailability)) return;
+        prepAvailability = now;
+        syncData();
     }
 
     @Override
@@ -995,7 +1175,10 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     /** Leaves the index, except for a started run going on in an unloading chunk, which its record keeps there. */
     private void forget(boolean unloading) {
         UUID team = IOwnerTile.getOwner(this);
-        if (team != null && level != null && !level.isClientSide && !(unloading && started()))
+        // A started run or a preparation goes on while the chunk is unloaded, so its record keeps the entry.
+        boolean goesOn = unloading && (started() || level != null && !level.isClientSide
+                && team().flatMap(holder -> ExperimentPreparations.find(holder, key())).isPresent());
+        if (team != null && level != null && !level.isClientSide && !goesOn)
             ExperimentTableIndex.remove(team, new ExperimentTableIndex.Key(level.dimension(), worldPosition));
         screens.clear();
         previews.clear();
@@ -1055,6 +1238,11 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         } catch (IllegalArgumentException unknown) {
             tone = report.tone();
         }
+        prepDone = nbt.getInt("prep_done");
+        prepTotal = nbt.getInt("prep_total");
+        prepReason = nbt.getString("prep_reason");
+        prepShort = ExperimentReport.read(nbt.getCompound("prep_short")).lines();
+        prepAvailability = nbt.contains("prep_availability") ? nbt.getString("prep_availability") : ExperimentSiteSupply.NO_INSTITUTE;
         if (!descPacket) site = ExperimentSite.Scan.NONE;
     }
 
@@ -1077,6 +1265,13 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         nbt.putString("message", message);
         nbt.put("report", report.write());
         nbt.putString("tone", tone.name());
+        if (prepTotal > 0) {
+            nbt.putInt("prep_done", prepDone);
+            nbt.putInt("prep_total", prepTotal);
+            nbt.putString("prep_reason", prepReason);
+            if (!prepShort.isEmpty()) nbt.put("prep_short", new ExperimentReport(prepShort).write());
+        }
+        nbt.putString("prep_availability", prepAvailability);
     }
 
     private static ListTag items(List<ItemStack> stacks) {

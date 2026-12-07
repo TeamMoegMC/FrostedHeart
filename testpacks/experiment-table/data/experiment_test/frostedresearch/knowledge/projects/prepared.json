@@ -1,0 +1,59 @@
+{
+  "title": "实验台测试：研究员布置",
+  "body": "封闭的 5×5×5 房间，要一张工作台和一份黏土，时长 30 秒，产出一块红砖。请研究所派研究员补齐地板、南墙、门、实验桌、工作台和黏土；布置期间离开到区块卸载，回来时研究员已领的物料放下，并收到「实验空间准备就绪」。",
+  "results": [
+    "experiment_test:prepared_result"
+  ],
+  "access": {
+    "conditions": {
+      "idea": {
+        "kind": "idea",
+        "definition": "experiment_test:test_idea"
+      }
+    },
+    "start_all": [
+      "idea"
+    ],
+    "groups": [
+      {
+        "id": "test",
+        "reveal_any": [
+          "idea"
+        ],
+        "conditions": [
+          "idea"
+        ]
+      }
+    ]
+  },
+  "requirements": [
+    {
+      "id": "run",
+      "type": "experiment",
+      "title": "研究员布置试验",
+      "duration": 600,
+      "space": {
+        "site": {
+          "size": 5,
+          "height": 5
+        },
+        "exposure": "enclosed",
+        "blocks": [
+          {
+            "block": "minecraft:crafting_table",
+            "count": 1
+          }
+        ]
+      },
+      "materials": [
+        {
+          "item": "minecraft:clay_ball",
+          "count": 1
+        }
+      ],
+      "result": {
+        "item": "minecraft:brick"
+      }
+    }
+  ]
+}

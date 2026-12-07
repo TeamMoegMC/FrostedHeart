@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""实验台实机测试：通过 AgentBridge 开发客户端逐项检查实验台、构建模式、方块上方显示与研究所岗位。
+"""实验台实机测试：通过 AgentBridge 开发客户端逐项检查实验台、构建模式、方块上方显示、研究所岗位与研究员布置。
 
 Live validation of the experiment table through the AgentBridge dev client.
 
@@ -14,7 +14,8 @@ Then run every scenario, or a few of them:
 Rules the script keeps (see the repository's agent notes):
 
 - Every test world is a new save under run/saves. The flat scenarios create one with 'newworld'; the institute
-  scenario copies its source save (default institute-fresh) to a new name first. Existing saves are never changed.
+  scenarios (crewed, prepared) each copy their source save (default institute-fresh) to a new name first. Existing
+  saves are never changed.
 - The test datapack testpacks/experiment-table is copied into the test world. With --twr, the knowledge data and tags
   of The Winter Rescue's kubejs/data/the_winter_rescue are assembled into a second datapack, twr-research.
 - The GUI scale is switched with the bridge's 'guiscale' command for the wide and compact layouts and set back to
@@ -1682,15 +1683,15 @@ def open_institute(ctx, pos, tab=None):
         ctx.b.wait(20)
 
 
-def crewed(ctx):
-    """The experiment post: staffed at once, researchers on site by day, paused from the institute and at night."""
-    ctx.begin("crewed")
+def institute_world(ctx, world, flag):
+    """Opens a new copy of the town save with the research institute warmed and staffed; returns where the institute
+    is, or None. `flag` names the option that picks the copy's name, for the message when it exists."""
     b = ctx.b
-    source, world = ctx.args.institute, ctx.args.institute_world
+    source = ctx.args.institute
     if not (SAVES / source).exists():
         raise Failed(f"run/saves/{source} is missing")
     if (SAVES / world).exists() and not ctx.args.reuse:
-        raise Failed(f"run/saves/{world} exists; pass --institute-world with a new name")
+        raise Failed(f"run/saves/{world} exists; pass {flag} with a new name")
     if b.run("state")["state"].get("inWorld"):
         ctx.close()
         b.run("disconnect", timeout=180)
@@ -1705,14 +1706,25 @@ def crewed(ctx):
     institutes, replies = town_positions(ctx)
     ctx.check("the town has a research institute", institutes, replies)
     if not institutes:
-        return
-    ix, iy, iz = institute = institutes[0]
+        return None
+    ix, iy, iz = institutes[0]
     # Test world only: the copied save's institute is too cold to work, so a debug heat field warms it and one town
     # morning re-checks it and staffs it.
     b.cmd(f"/heat_adjust set {ix} {iy} {iz} 6 25")
     b.wait(100)
     b.cmd("/town tick")
     b.wait(40)
+    return institutes[0]
+
+
+def crewed(ctx):
+    """The experiment post: staffed at once, researchers on site by day, paused from the institute and at night."""
+    ctx.begin("crewed")
+    b = ctx.b
+    institute = institute_world(ctx, ctx.args.institute_world, "--institute-world")
+    if institute is None:
+        return
+    ix, iy, iz = institute
     ok, replies = ctx.start_research(f"{NS}:crewed")
     ctx.check("research crewed started", ok, replies)
     sx, sz = ctx.args.site_offset
@@ -1803,6 +1815,150 @@ def crewed(ctx):
     open_institute(ctx, institute, POSTS_TAB)
     ctx.shot("institute-posts-after-completion")
     ctx.close()
+
+
+def preparation_record(ctx, pos):
+    """The team's preparation of the table at pos, from /knowledge experiments list: (done, total, pending, line) or None."""
+    place = f"{pos[0]}, {pos[1]}, {pos[2]}"
+    for reply in ctx.b.cmd("/knowledge experiments list"):
+        if place not in reply or "PREPARING_SITE" not in reply:
+            continue
+        found, pending = re.search(r"(\d+)/(\d+)", reply), re.search(r"pending=(\d+)", reply)
+        return (int(found.group(1)), int(found.group(2)), int(pending.group(1)) if pending else 0, reply) if found else None
+    return None
+
+
+def world_spawn(world):
+    """The world spawn written in a save's level.dat: (x, y, z). /setworldspawn has no query form in 1.20.1."""
+    import gzip
+    import struct
+    data = gzip.open(SAVES / world / "level.dat").read()
+    found = []
+    for key in (b"SpawnX", b"SpawnY", b"SpawnZ"):
+        at = data.find(key)
+        found.append(struct.unpack(">i", data[at + len(key):at + len(key) + 4])[0] if at >= 0 else 0)
+    return tuple(found)
+
+
+def block_is(ctx, pos, block):
+    """Whether the block at pos is `block`, asked on the server."""
+    replies = ctx.b.cmd(f"/execute if block {pos[0]} {pos[1]} {pos[2]} {block}")
+    return any("passed" in reply.lower() or "通过" in reply for reply in replies)
+
+
+def prepared(ctx):
+    """Researchers prepare a room: the ask button, progress on the label and the screen, the work going on while the
+    player is far away and the chunk unloaded, the stock put down on return, the tip, and the run starting there."""
+    ctx.begin("prepared")
+    b = ctx.b
+    institute = institute_world(ctx, ctx.args.prepared_world, "--prepared-world")
+    if institute is None:
+        return
+    ix, iy, iz = institute
+    # Test world only: creative, so the 6000-block trip below cannot end in a fall or in water.
+    b.cmd("/gamemode creative")
+    ok, replies = ctx.start_research(f"{NS}:prepared")
+    ctx.check("research prepared started", ok, replies)
+    sx, sz = ctx.args.prepared_offset
+    x, y, z = ix + sx, iy + ctx.args.site_dy, iz + sz
+    pos = (x, y, z)
+    # A room around the 5x5x5 box with its roof and three walls standing; the south wall is missing, and so are two
+    # floor cells. Researchers fill the floor, build the south wall with a door, and bring a bench, the crafting table
+    # and the clay.
+    b.cmd(f"/tp @s {x + 0.5} {y + 8} {z + 0.5}")
+    b.wait(30)
+    b.cmd(f"/fill {x - 5} {y - 1} {z - 5} {x + 5} {y - 1} {z + 5} minecraft:stone",
+          f"/fill {x - 5} {y} {z - 5} {x + 5} {y + 6} {z + 5} minecraft:air",
+          f"/fill {x - 3} {y + 5} {z - 3} {x + 3} {y + 5} {z + 3} minecraft:stone",
+          f"/fill {x - 3} {y} {z - 3} {x + 3} {y + 4} {z - 3} minecraft:stone",
+          f"/fill {x - 3} {y} {z - 3} {x - 3} {y + 4} {z + 3} minecraft:stone",
+          f"/fill {x + 3} {y} {z - 3} {x + 3} {y + 4} {z + 3} minecraft:stone",
+          f"/setblock {x + 1} {y - 1} {z + 1} minecraft:air",
+          f"/setblock {x - 2} {y - 1} {z} minecraft:air",
+          f"/setblock {x} {y} {z} frostedresearch:experiment_table")
+    # The town warehouse gets the stock: plenty of cobblestone, a wooden door (and an iron one it must not use), a
+    # bench, the crafting table and the clay.
+    for item, count in (("minecraft:cobblestone", 64), ("minecraft:oak_door", 1), ("minecraft:iron_door", 2),
+                        ("frostedresearch:experiment_bench", 1), ("minecraft:crafting_table", 1), ("minecraft:clay_ball", 2)):
+        b.cmd(f"/item replace entity @s weapon.mainhand with {item} 1")
+        said = " ".join(b.cmd(f"/town resources addItemOnHand {count}"))
+        ctx.check(f"the warehouse takes {count} {item}", "Resource added" in said and "failed" not in said, said[-160:])
+    b.cmd("/item replace entity @s weapon.mainhand with minecraft:air")
+    # Morning: the whole preparation fits in the shift.
+    time_to(ctx, 2500)
+    # Standing south of the table puts the door in the south wall.
+    ctx.open_table(pos, (x + 0.5, y, z + 1.5))
+    ctx.view("研究员布置试验")
+    ctx.press("选用这项实验")
+    b.wait(30)
+    ask = ctx.button("请研究所布置")
+    ctx.check("the ask button is there and enabled with a researcher free on shift", ask is not None and ask.get("enabled", True), ask)
+    ctx.shot("prepared-ask")
+    ctx.press("请研究所布置")
+    b.wait(30)
+    state = ctx.table(pos)
+    total = state.number("prep_total")
+    ctx.check("researchers set out with the whole list", total >= 25 and state.message == "prepare.started",
+              {"prep_total": total, "message": state.message})
+    ctx.check("the third button now calls them off", ctx.button("取消布置") is not None, [e.get("title") for e in ctx.buttons()])
+    ctx.shot("prepared-screen-preparing")
+    ctx.close()
+    # Watch from the south, outside the open wall.
+    b.cmd(f"/setblock {x} {y + 3} {z + 9} minecraft:glass", f"/tp @s {x + 0.5} {y + 4} {z + 9.5}")
+    b.run(f"lookat {x} {y + 1} {z}")
+    b.wait(200)
+    ctx.shot("prepared-building-label")
+    record = preparation_record(ctx, pos)
+    ctx.check("units are done one after another", record and record[0] >= 3, record)
+    ctx.check("the first holes are filled", block_is(ctx, (x + 1, y - 1, z + 1), "minecraft:cobblestone")
+              and block_is(ctx, (x - 2, y - 1, z), "minecraft:cobblestone"), None)
+    # The institute's posts page names the table's preparation.
+    open_institute(ctx, institute, POSTS_TAB)
+    ctx.shot("prepared-institute-posts")
+    ctx.close()
+
+    # 6000 blocks away: the site's chunk unloads and the researchers go on taking stock. The town stands in the spawn
+    # chunks, which stay loaded, so in this test copy the world spawn goes along for the trip and comes back after.
+    spawn = world_spawn(ctx.args.prepared_world)
+    b.cmd(f"/setworldspawn {x + 6000} {y + 30} {z}", f"/tp @s {x + 6000.5} {y + 30} {z + 0.5}")
+    unloaded = False
+    for _ in range(20):
+        b.wait(20)
+        if chunk_unloaded(ctx, pos):
+            unloaded = True
+            break
+    ctx.check("the site's chunk unloads once the player is away", unloaded, None)
+    record, waited = preparation_record(ctx, pos), 0
+    while record and record[0] < record[1] and waited < 2400:
+        b.wait(100)
+        waited += 120
+        record = preparation_record(ctx, pos)
+    ctx.check("every unit is worked through while the chunk stays unloaded, the stock kept for later",
+              record and record[0] == record[1] and record[2] > 0 and chunk_unloaded(ctx, pos), record)
+
+    # Back: what was taken goes down, the tip arrives, and the room is ready.
+    b.cmd(f"/setworldspawn {spawn[0]} {spawn[1]} {spawn[2]}", f"/tp @s {x + 0.5} {y + 4} {z + 9.5}")
+    b.run(f"lookat {x} {y + 1} {z}")
+    b.wait(60)
+    ctx.shot("prepared-back-tip")
+    ctx.check("on return the preparation is over", preparation_record(ctx, pos) is None, preparation_record(ctx, pos))
+    ctx.check("the south wall stands and the door is hung", block_is(ctx, (x - 2, y + 2, z + 3), "minecraft:cobblestone")
+              and block_is(ctx, (x, y, z + 3), "minecraft:oak_door") and block_is(ctx, (x, y + 1, z + 3), "minecraft:oak_door"), None)
+    state = ctx.table(pos)
+    failing = [line for line in state.lines() if not line[1]]
+    ctx.check("the table finds the room ready", not failing and state.number("prep_total") == 0, state.summary())
+    ctx.open_table(pos, (x + 0.5, y, z + 1.5))
+    ctx.shot("prepared-ready-screen")
+    ctx.press("开始实验")
+    state = ctx.table(pos)
+    ctx.check("the experiment starts in the prepared room", state.status == "RUNNING", state.summary())
+    ctx.close()
+    b.cmd(f"/tp @s {x + 0.5} {y + 4} {z + 9.5}")
+    b.run(f"lookat {x} {y + 1} {z}")
+    b.wait(20)
+    ctx.shot("prepared-running")
+    said = " ".join(b.cmd("/town resources list_items"))
+    ctx.note("warehouse after: " + said[-400:])
 
 
 SERVER_DIR = RUN / "server-test"
@@ -1986,7 +2142,7 @@ def dedicated(ctx):
     mate.shot("completion-far-away", chat=True)
 
 
-INSTITUTE = [crewed, dedicated]
+INSTITUTE = [crewed, prepared, dedicated]
 
 
 def main():
@@ -1998,6 +2154,10 @@ def main():
     parser.add_argument("--site-offset", type=lambda s: tuple(int(v) for v in s.split(",")), default=(-13, 3),
                         help="crewed site relative to the institute, x,z")
     parser.add_argument("--site-dy", type=int, default=0, help="crewed table height relative to the institute block")
+    parser.add_argument("--prepared-world", default=f"exp-table-prepared-{stamp}",
+                        help="name of the institute save copy for the prepared scenario")
+    parser.add_argument("--prepared-offset", type=lambda s: tuple(int(v) for v in s.split(",")), default=(-13, 3),
+                        help="prepared table position relative to the institute block, as x,z")
     parser.add_argument("--twr", help="The Winter Rescue pack folder (.minecraft) for the migrated projects")
     parser.add_argument("--only", help="comma-separated scenario names")
     parser.add_argument("--reuse", action="store_true", help="open the named worlds if this script made them earlier")

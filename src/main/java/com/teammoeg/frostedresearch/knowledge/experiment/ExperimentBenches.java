@@ -138,7 +138,7 @@ public final class ExperimentBenches {
     /**
      * The smallest and largest stack size among the items a material accepts; 64 for a tag with no members yet.
      */
-    private static int[] stackSizes(ProjectRequirement.Material material) {
+    static int[] stackSizes(ProjectRequirement.Material material) {
         if (material.item().isPresent()) {
             Item item = ForgeRegistries.ITEMS.getValue(material.item().get());
             int size = item == null || item == Items.AIR ? 64 : new ItemStack(item).getMaxStackSize();

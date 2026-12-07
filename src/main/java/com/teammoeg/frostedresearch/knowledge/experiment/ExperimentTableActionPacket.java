@@ -34,7 +34,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * 实验台的操作；服务端按当前队伍状态重新判断。界面中的选用、开始和停止要求打开着这张实验台；
+ * 实验台的操作；服务端按当前队伍状态重新判断。界面中的选用、开始、停止和请研究所布置要求打开着这张实验台；
  * 预览（{@link Action#PREVIEW}、{@link Action#END_PREVIEW}）在界面关闭后进行，只要求在实验台附近且属于本队。
  * <p>
  * Experiment table actions, judged again on the server. Selecting, starting and stopping need the table's screen
@@ -52,9 +52,10 @@ public record ExperimentTableActionPacket(BlockPos pos, Action action, String ru
 
     /**
      * {@code WATCH}/{@code UNWATCH} subscribe the open screen to live checks of the viewed experiment;
-     * {@code PREVIEW}/{@code END_PREVIEW} do the same for a site preview in the world.
+     * {@code PREVIEW}/{@code END_PREVIEW} do the same for a site preview in the world. {@code PREPARE} asks the
+     * institute's researchers to prepare the chosen experiment's site and {@code CANCEL_PREPARE} calls them off.
      */
-    public enum Action {SELECT, START, STOP, WATCH, UNWATCH, PREVIEW, END_PREVIEW}
+    public enum Action {SELECT, START, STOP, WATCH, UNWATCH, PREVIEW, END_PREVIEW, PREPARE, CANCEL_PREPARE}
 
     public ExperimentTableActionPacket(FriendlyByteBuf buffer) {
         this(buffer.readBlockPos(), buffer.readEnum(Action.class), buffer.readUtf(64), buffer.readUtf(MAX_ID));
@@ -83,8 +84,8 @@ public record ExperimentTableActionPacket(BlockPos pos, Action action, String ru
         var table = table(player, screen);
         if (table == null) return;
         UUID id = uuid(run);
-        if ((action == Action.START || action == Action.STOP)
-                && (!Objects.equals(table.run(), id) || !table.requirement().equals(requirement))) {
+        boolean bound = action == Action.START || action == Action.STOP || action == Action.PREPARE || action == Action.CANCEL_PREPARE;
+        if (bound && (!Objects.equals(table.run(), id) || !table.requirement().equals(requirement))) {
             table.syncData();
             return;
         }
@@ -94,6 +95,8 @@ public record ExperimentTableActionPacket(BlockPos pos, Action action, String ru
             }
             case START -> table.start(player);
             case STOP -> table.stop(player);
+            case PREPARE -> table.prepare(player);
+            case CANCEL_PREPARE -> table.cancelPreparation(player);
             case WATCH -> table.watch(player, id, requirement, false);
             case PREVIEW -> table.watch(player, id, requirement, true);
             case UNWATCH, END_PREVIEW -> table.unwatch(player, action == Action.END_PREVIEW);

@@ -178,7 +178,15 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 使用 JDK 17（macOS、Linux 用 `./gradlew`）。覆盖实验台与实验桌、开工后的计时、研究所岗位、试验泵的手动现场泵送、绘图与 m2–m6 的研究设备：
 
 ```powershell
-.\gradlew.bat --offline runGameTestServer -Pm4CharcoalPitTests -Pm5Tests '-PgameTestNamespaces=frostedresearch,frostedresearch_offline,frostedresearch_pump,frostedheart_institute,frostedresearch_drafting,frostedresearch_m2,frostedresearch_m4,frostedresearch_m4_cp,frostedresearch_m5,frostedresearch_m6,frostedresearch_m6_devices,frostedresearch_airflow' '-PgameTestDirectory=build/research-precommit'
+.\gradlew.bat --offline runGameTestServer -Pm4CharcoalPitTests -Pm5Tests '-PgameTestNamespaces=frostedresearch,frostedresearch_offline,frostedresearch_prepare,frostedresearch_pump,frostedheart_institute,frostedresearch_drafting,frostedresearch_m2,frostedresearch_m4,frostedresearch_m4_cp,frostedresearch_m5,frostedresearch_m6,frostedresearch_m6_devices,frostedresearch_airflow' '-PgameTestDirectory=build/research-precommit'
+```
+
+## 研究员布置实验空间回归
+
+命名空间 `frostedresearch_prepare` 覆盖研究员布置实验空间（[实验台](../../docs/knowledge/experiment-table.md#研究员布置实验空间)）：施工单的单元、顺序和留给玩家的条件，哪些库存能当建材、门和实验桌，布置记录与留言的存档格式；研究所能否派人（没有研究所、没有空闲研究员、下班、岗位暂停）与领料；场地加载时布置完成、只用合适的库存、留言「准备就绪」后能开工；场地真正卸载期间照样领料、加载后放下；缺料跳过并列进留言；取消后不再施工、已放下的留着；卸载时停止把已领的退回仓库。发起的是不在线的假玩家，留言存进队伍数据，测试据此核对 Tip 的内容。每个用例单独一个批次，因为它们装自己的研究定义并改昼夜。
+
+```bash
+./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_prepare -PgameTestDirectory=build/experiment-prepare
 ```
 
 ## 实验台离线计时回归
@@ -189,7 +197,7 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 ./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_offline -PgameTestDirectory=build/experiment-offline
 ```
 
-跨重启用 `frostedresearch_offline_restart`，两条命令共用一个世界。第一条留下一项还在运行、一项离开期间已完成的实验，第二条核对两条运行记录随队伍数据恢复、在实验台加载前就进了索引、运行中的继续计时，以及加载后落地。项目定义放在测试数据包 `data/frostedresearch_offline/frostedresearch/knowledge/`，两个进程启动时都有。
+跨重启用 `frostedresearch_offline_restart`，两条命令共用一个世界。第一条留下一项还在运行、一项离开期间已完成的实验，以及一项研究员布置到一半、场地卸载后已领了物料的布置；第二条核对两条运行记录和布置记录随队伍数据恢复、在实验台加载前就进了索引、运行中的继续计时，以及加载后落地（运行的结果和布置已领的物料）。项目定义放在测试数据包 `data/frostedresearch_offline/frostedresearch/knowledge/`，两个进程启动时都有。
 
 ```bash
 ./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_offline_restart -PteamTownPersistencePhase=seed -PgameTestDirectory=build/experiment-offline-restart

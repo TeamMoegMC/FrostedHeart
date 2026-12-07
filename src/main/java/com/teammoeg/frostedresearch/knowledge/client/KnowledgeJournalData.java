@@ -115,9 +115,13 @@ public final class KnowledgeJournalData {
      *
      * @param syncTime 记录进度时的游戏刻 / game time the progress was taken at
      */
+    /**
+     * @param preparing 研究员正在布置实验空间，进度与总数按单元计 / researchers are preparing the site; progress and duration
+     *                  count units
+     */
     public record Table(String dimension, net.minecraft.core.BlockPos pos, String run, String requirement,
                         String status,
-                        int progress, int duration, String reason, long syncTime) {
+                        int progress, int duration, String reason, long syncTime, boolean preparing) {
         public boolean started() {
             return status.equals("RUNNING") || status.equals("PAUSED");
         }
@@ -409,7 +413,7 @@ public final class KnowledgeJournalData {
             CompoundTag tag = (CompoundTag) raw;
             tables.add(new Table(tag.getString("dimension"), net.minecraft.core.BlockPos.of(tag.getLong("pos")), tag.getString("run"),
                     tag.getString("requirement"), tag.getString("status"), tag.getInt("progress"), tag.getInt("duration"),
-                    tag.getString("reason"), tag.getLong("sync_time")));
+                    tag.getString("reason"), tag.getLong("sync_time"), tag.getBoolean("preparing")));
         }
         return List.copyOf(tables);
     }

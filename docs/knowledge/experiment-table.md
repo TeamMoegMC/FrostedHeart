@@ -1,9 +1,9 @@
 # 实验台、实验桌与实验空间
 
 - Status: `Current`（源码、GameTest 与 AgentBridge 实机核对，范围见本页末尾）
-- Last verified: `2026-12-07`（开工后按时间推进与运行记录；移除研究员委托）
+- Last verified: `2026-12-06`（开工后按时间推进与运行记录；移除研究员委托；研究员布置实验空间）
 - Scope: 实验台 `frostedresearch:experiment_table` 的界面、实验桌 `frostedresearch:experiment_bench`
-  、实验空间（场地方框）检查、运行与消耗规则、开工后的计时与运行记录、实验空间互斥、构建模式与世界内反馈、研究所的实验操作岗位、旧存档迁移及定量实验。
+  、实验空间（场地方框）检查、运行与消耗规则、开工后的计时与运行记录、实验空间互斥、构建模式与世界内反馈、研究所的实验操作岗位、研究员布置实验空间、旧存档迁移及定量实验。
 - Code anchors: [
   `ExperimentTableBlockEntity`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentTableBlockEntity.java)、[
   `ExperimentBenchBlock`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentBenchBlock.java)、[
@@ -16,6 +16,10 @@
   `ExperimentTableIndex`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentTableIndex.java)、[
   `ExperimentRun`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentRun.java)、[
   `ExperimentRunClock`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentRunClock.java)、[
+  `ExperimentSitePlan`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentSitePlan.java)、[
+  `ExperimentPreparation`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentPreparation.java)、[
+  `ExperimentPreparations`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentPreparations.java)、[
+  `ExperimentSiteSupply`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentSiteSupply.java)、[
   `TeamExperimentData`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/TeamExperimentData.java)、[
   `ExperimentTableScreen`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/experiment/ExperimentTableScreen.java)、[
   `ExperimentTableViewPresenter`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/experiment/ExperimentTableViewPresenter.java)、[
@@ -23,7 +27,8 @@
   `ExperimentSiteHud`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/experiment/ExperimentSiteHud.java)、[
   `ExperimentTableRenderer`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/experiment/ExperimentTableRenderer.java)、[
   `ExperimentBenchRenderer`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/experiment/ExperimentBenchRenderer.java)、[
-  `ResearchPostPlanner`](../../src/main/java/com/teammoeg/frostedheart/content/town/buildings/institute/ResearchPostPlanner.java)
+  `ResearchPostPlanner`](../../src/main/java/com/teammoeg/frostedheart/content/town/buildings/institute/ResearchPostPlanner.java)、[
+  `ExperimentSiteSupplier`](../../src/main/java/com/teammoeg/frostedheart/content/town/buildings/institute/ExperimentSiteSupplier.java)
   。数据格式见[研究需求](definitions.md)。
 
 普通实验在世界里进行。实验台列出队伍进行中研究里还需要在实验台完成的实验；写了场地的实验在实验台周围有一个方框（实验空间），玩家按方框准备场地。实验要用的物品和产出的物品都在方框里的实验桌上，实验台本身不放物品。
@@ -251,6 +256,7 @@ x, y, z 的实验重叠」。按全局实验台索引查找；已开始的实验
 - **重排时机**：收到岗位事件时立即重排；每天清晨结算前，在人员分配之后、建筑工作之前再重排一次。
 - **人力**：处在实验操作岗位的研究员当天不产出理论推导人力，研究所日报按岗位分列人数（`experimentWorkers`）。
 - **卸载后**：已开工的实验在实验台区块卸载后照样挂着岗位，因为岗位需求来自运行记录；研究员仍算在岗、按班次计时，只是不在场地里走动。
+- **布置实验空间**：研究员布置期间，实验台挂出布置的岗位并标为研究员在场，规则见[研究员布置实验空间](#研究员布置实验空间)。
 - **存档**：岗位存在各研究所的建筑数据（`posts`），建筑数据协议升为 `building-data-4`。
 
 研究员一项按岗位和服务端时间判定：研究所人手不足、研究所暂停了岗位、没有研究所时不满足；岗位补齐但在上工时间（8:00–18:30，游戏刻
@@ -259,6 +265,67 @@ x, y, z 的实验重叠」。按全局实验台索引查找；已开始的实验
 
 研究所界面的「岗位」页列出每个实验操作岗位：实验、项目、实验台坐标、需要的人数与教育等级、在岗名单和状态章（在岗、下班、待开工、人手不足、已暂停），以及暂停/恢复。其下是原来的理论推导订单。研究员都在实验岗位上时，研究所照样算在运转：页首写「今天
 N 个人手做理论推导 · M 人在实验岗位」，总览的研究人手卡片注明「另有 M 人在实验岗位」，「还剩约几个人手闲着」不超过当天的理论推导人力。
+
+## 研究员布置实验空间
+
+选好实验后，可以请研究所派研究员来搭实验空间，省得自己动手。实验台界面底部第三个按钮在没开工时是「请研究所布置」，布置中变成「取消布置」。开工仍由玩家在实验台上按。
+
+**能不能请**：研究模块只定义扩展点 [`ExperimentSiteSupply`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentSiteSupply.java)，城镇研究所注册 [`ExperimentSiteSupplier`](../../src/main/java/com/teammoeg/frostedheart/content/town/buildings/institute/ExperimentSiteSupplier.java)。能派人要同时满足：
+
+- 本队有研究所；
+- 有一名可工作研究所的合格研究员空着，或者已经在这张实验台的岗位上；
+- 这张实验台的岗位没有在研究所暂停；
+- 正在上工时间（游戏刻 2000–12500）。
+
+不满足时按钮不可用，悬停写明原因（需要研究所、没有空闲的研究员、已下班、岗位暂停）。没有城镇时研究模块照常运行，按钮写「需要研究所」。实验不需要场地，或场地除研究员一项外都已满足时，按钮也不可用。
+
+**施工单**（[`ExperimentSitePlan`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentSitePlan.java)）按发起时的场地算出，只读世界。依次是：
+
+1. 地板上的洞；
+2. 实验要封闭房间、场地却漏风或不封闭时，方框外一圈墙（高度同方框）、上面一层屋顶，以及朝发起玩家那一侧墙正中的一扇门，门前一格留空；
+3. 还缺的实验桌，放在离实验台近的空地上，避开实验台四邻和门前；
+4. 方框要求的方块，放在离实验台远的角落；
+5. 实验物品，每组放上一张空实验桌。
+
+只往空气或会被顶替的格子（草、雪层）里放，不拆玩家的方块；已经符合的格子不放。研究员做不到的条件记为「需要玩家处理」：光照、温度、群系、海拔、要求的生物、露天被遮挡、场地太挤、空间被别的实验占用，以及地板格里放着别的东西。
+
+**物料**都从镇仓领：
+
+- 建材：完整碰撞箱、没有方块实体、不会掉落，也不会自己消失（树叶、冰、雪块），不是 TNT、实验桌或实验台，也不是这项实验要求放进方框的方块。先挑库存最多的一种，之后一直用它，用完了再挑下一种，所以一面墙是同一种方块；不另外排除贵重方块。
+- 门：只用能用手打开的，铁门这类不用。仓库里没有时门口空着，写进 Tip。
+- 实验桌、方框要求的方块和实验物品：按材料规则挑，与玩家自己摆时相同。
+
+**计时**（[`ExperimentPreparations`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentPreparations.java)）：
+
+- 布置记录 [`ExperimentPreparation`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentPreparation.java) 存在队伍组件 `frostedresearch:experiments` 的 `preparations` 里，每张实验台最多一条。每 20 tick 处理一次，与实验台同一个错开刻，区块加载与否都一样。
+- 只在岗位上有研究员在岗时计时：上工时间、有人、没有暂停。每个单元干 40 tick，不按人数加速。
+- 布置期间实验台挂出的岗位：实验本身要研究员时沿用它的岗位，人员不必换；不要研究员时挂 1 人的岗位。无论岗位上有几人，只有 1 人进场，站位避开还要放方块的格子。
+- 研究待机时暂停，原因 `standby`。需求失效时停止。
+
+**放下**：
+
+- 场地连同外壳所在的区块都加载时，单元当场放下，伴有放置音效和粒子。放之前先看格子：已经符合（比如玩家自己放好了）就不扣料，被别的方块占着就跳过并记下。
+- 场地没加载、有人站在格子里，或者物品要放的实验桌还没放好时，先从仓库领料，记为「已领未放」。场地加载后每 tick 最多放 8 个，放之前同样先看格子，用不上的退回仓库。
+- 仓库里没有的记为缺口，后面的单元照常做，不等补货。
+
+**结束**：
+
+- 单元都做完、已领的都放下后结束。场地加载时重查一遍（不含研究员一项）：
+  - 全部满足：给发起的玩家发 Tip「实验空间准备就绪」，写明实验与实验台坐标。仓库缺过什么都不再提。
+  - 否则发「布置完成，还需要你处理」，列出仓库缺的东西和场地还不满足的条件。
+- 玩家不在线时 Tip 存进队伍数据（`notices`），下次登录约 3 秒后发出。
+- 取消（点两次）、改选实验、开工、拆台或需求失效时提前结束：已领未放的退回仓库；仓库放不下时掉在实验台边，实验台没加载时留给下一个使用实验台的本队玩家（`returns`）。已放下的都留在世界里。需求失效或实验台不在了时，发起的玩家也收到一条 Tip。
+
+**反馈**：
+
+- 实验台上方：「○ 研究员布置中 · 12/40」，暂停时「Ⅱ 布置暂停 · 下班」，已领的等区块加载时「等区块加载后放下」。
+- 实验台界面：进度条和进度，或者暂停原因；「研究员没能完成的」一组列出到目前为止的缺口；状态章写「布置中」。
+- 发起时，发起的玩家在动作栏看到要布置几处、约需多少上工时间。
+- 札记的实验需求详情写「实验台 x, y, z · 研究员布置中 12/40」或暂停原因；研究所的「岗位」页列出布置岗位，坐标后注明「布置实验空间 12/40」。
+- 索引条目带 `preparing`，`Entry.onSite()` 为真，研究所据此让研究员进场；实验台区块卸载后条目照样留着。
+- `/knowledge experiments list` 也列出布置记录：`PREPARING_SITE`、进度、已领未放的件数与缺口。`/knowledge experiments clear [<pos>]` 同样停止布置并退料。
+
+服务器崩溃时最坏丢一件已领的物料，发生在队伍数据已保存、方块还没保存时。结束时的重查会发现那一格还缺，写进 Tip。网络协议加 `experiment-site-tip-1`。
 
 ## 札记联动
 
@@ -273,13 +340,14 @@ N 个人手做理论推导 · M 人在实验岗位」，总览的研究人手卡
     - `frostedresearch` 的 `ExperimentBenchGameTests`
       （标签成员的两种写法；放取、补满、潜行放一个、拒绝换物、锁在实验台区块未加载时保留、实验台不在时失效、拆桌掉落；只看定义的桌数与范围；分配偏好；哪些桌子算数；产物写成一组、默认场地和各条校验）。
     - `frostedheart_institute` 的 `ResearchPostGameTests`（补人顺序、人手不足、暂停、理论推导人力、作息）。
-    - `frostedresearch_offline` 的 `ExperimentOfflineRunGameTests`（区块真正卸载后到点、结算与回来落地；卸载期间研究员班次照样生效；在场时只有世界被改动才暂停，光照变化不暂停；两台争最后一次只算一次；离开期间研究在别处完成只解锁；卸载的实验仍占着空间；拆台；没有记录的实验台补建记录；带已移除委托字段 `experimentWorkshop` 的城镇存档仍能读取），以及两个进程的 `frostedresearch_offline_restart`（运行记录跨重启恢复、加载前就进索引、继续计时、加载后落地）。命令见 [GameTest 说明](../../src/gametest/README.md#实验台离线计时回归)。
+    - `frostedresearch_prepare` 的 `ExperimentSitePlanGameTests`（施工单的单元与顺序、留给玩家的条件、物料规则、布置记录与留言的存档格式）和 `ExperimentSitePreparationGameTests`（研究所能否派人与领料；场地加载时布置完成、只用合适的库存、留言「准备就绪」后能开工；场地卸载期间领料、加载后放下；缺料跳过并列进留言；取消与卸载时停止的退料）。命令见 [GameTest 说明](../../src/gametest/README.md#研究员布置实验空间回归)。
+    - `frostedresearch_offline` 的 `ExperimentOfflineRunGameTests`（区块真正卸载后到点、结算与回来落地；卸载期间研究员班次照样生效；在场时只有世界被改动才暂停，光照变化不暂停；两台争最后一次只算一次；离开期间研究在别处完成只解锁；卸载的实验仍占着空间；拆台；没有记录的实验台补建记录；带已移除委托字段 `experimentWorkshop` 的城镇存档仍能读取），以及两个进程的 `frostedresearch_offline_restart`（运行记录和布置记录跨重启恢复、加载前就进索引、继续计时、加载后落地运行结果和布置已领的物料）。命令见 [GameTest 说明](../../src/gametest/README.md#实验台离线计时回归)。
     - `-Pm5Tests` 的 `MergedRunDeviceGameTests`（待机保留持有的桌子与进度、存档读档后持有关系仍在且两台竞争只有算数的一台用掉材料、停止与阶段推进什么也不用掉、两人的旧点击不打乱对方的运行）和
       `ExperimentBenchRunGameTests`（多种产物按顺序落到空出的和空着的桌上、拆掉留给产物的桌子暂停而补一张后接着运行、拆台解锁、旧存档物品只交还一次、同队和两队的实验空间互斥）。
 - GameTest 世界的测试区在地下，开天的露天和漏风判定在 AgentBridge 实机中核对。
 - 实机：[`Scripts/experiment_table_validation.py`](../../Scripts/experiment_table_validation.py) 配合测试数据包 [
   `testpacks/experiment-table/`](../../testpacks/experiment-table/README.md)，在 `run/saves`
-  新建平坦世界跑各类场地、实验桌、构建模式、方块上方显示、宽窄两种布局和札记（`offline` 场景开工后离开 6000 格，核对区块卸载期间计时、完成通知和回来后的落地与「✓ 离开期间已完成」），再复制带研究所的城镇存档跑实验操作岗位。截图与
+  新建平坦世界跑各类场地、实验桌、构建模式、方块上方显示、宽窄两种布局和札记（`offline` 场景开工后离开 6000 格，核对区块卸载期间计时、完成通知和回来后的落地与「✓ 离开期间已完成」），再复制带研究所的城镇存档跑实验操作岗位（`crewed`）和研究员布置（`prepared`：补齐缺南墙的房间、布置期间离开到区块卸载、回来后放下已领的物料、收到 Tip 后开工）。截图与
   `result.json` 写到 `build/experiment-table-validation/`。复制的研究所存档太冷，脚本用调试热源 `/heat_adjust` 暖房，只用于测试世界。
 - Frosted Heart 的寒冷会冻死露天的动物，测试用的鸡设为无敌；正式玩法里要求生物的实验需要给动物保暖。
 - 实机记录见当轮 diary。

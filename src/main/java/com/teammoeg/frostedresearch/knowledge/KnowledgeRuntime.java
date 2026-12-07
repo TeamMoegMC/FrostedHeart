@@ -70,9 +70,13 @@ public final class KnowledgeRuntime {
     @SubscribeEvent
     public static void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
-        // Started experiments keep time first, so a state they change goes out with this tick's snapshots.
+        // Started experiments and site preparations keep time first, so a state they change goes out with this tick's
+        // snapshots.
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
-        if (server != null) com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRunClock.tick(server);
+        if (server != null) {
+            com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRunClock.tick(server);
+            com.teammoeg.frostedresearch.knowledge.experiment.ExperimentPreparations.tick(server);
+        }
         TeamResearchService.flush();
     }
 

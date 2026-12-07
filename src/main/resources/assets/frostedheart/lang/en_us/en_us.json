@@ -2053,6 +2053,7 @@
   "gui.frostedheart.institute.posts.experiment.one": "Experiment work · %s post",
   "gui.frostedheart.institute.posts.theory": "Theory work",
   "gui.frostedheart.institute.post.where": "Table at %s, %s, %s",
+  "gui.frostedheart.institute.post.where.preparing": "Table at %s, %s, %s · preparing the site %s/%s",
   "gui.frostedheart.institute.post.need": "%s people · education ≥%s",
   "gui.frostedheart.institute.post.nobody": "nobody yet",
   "gui.frostedheart.institute.post.holders": "On post %s/%s: %s",

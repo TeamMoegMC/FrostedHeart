@@ -1992,6 +1992,9 @@ Stage 3/4 长期模拟从食物 recipe 读取四通道原始值，经共享 `/40
 `citizen-road-2`
 ）。实验是否推进只看岗位与时间，与模拟位置无关。已开工的实验在实验台区块卸载后仍挂着岗位：索引从队伍的运行记录取得这些岗位需求，研究员照常算在岗，只是场地未加载时不进 `SITE`。玩家规则与实验台界面见[实验台与实验空间](../knowledge/experiment-table.md#研究所的实验操作岗位)。
 
+研究员布置实验空间时，实验台挂出布置的岗位：实验本身要研究员时沿用它的岗位，否则 1 人、不限教育等级；索引条目带 `preparing`，`Entry.onSite()` 为真。`place` 在上工时间只让一名岗位上的研究员进 `SITE`，站位避开还要放方块的格子（`ExperimentPreparations.ahead`），布置在区块卸载后照样挂着岗位。研究所为布置出人出料的是 [
+`ExperimentSiteSupplier`](../../src/main/java/com/teammoeg/frostedheart/content/town/buildings/institute/ExperimentSiteSupplier.java)，注册在研究模块的 `ExperimentSiteSupply` 扩展点：本队有研究所、可工作研究所里有一名合格研究员空着或已在这张实验台的岗位上、岗位未暂停、在上工时间时才能派人；领料从镇仓挑接受的物品里库存最多的一种（同样多时按物品 id；地板和墙由研究模块先指定上一块用的建材，用完才另挑），退料放回镇仓，放不下的交回研究模块处理。玩家规则见[研究员布置实验空间](../knowledge/experiment-table.md#研究员布置实验空间)。
+
 研究所界面的「岗位」页（原「协作研究」）先列实验操作岗位：实验、项目、实验台坐标、需要的人数与教育等级、在岗名单、状态章（在岗、下班、待开工、人手不足、已暂停），以及经
 `InstitutePostPauseRequestPacket` 暂停或恢复（协议 `town-ui-4`）；其下是理论推导订单。研究员都在实验岗位上、理论推导人力为 0
 时，研究所不显示停工：页首写明两种岗位各几人，总览的研究人手卡片注明在实验岗位的人数，闲置人力的提示不超过当天的理论推导人力。

@@ -29,7 +29,9 @@ import com.teammoeg.frostedheart.content.town.citizen.sim.BehaviorSystem;
 import com.teammoeg.frostedheart.content.town.citizen.sim.TownSimData;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentPreparations;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSite;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSiteSupply;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentStaffing;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableIndex;
 import net.minecraft.core.BlockPos;
@@ -73,10 +75,11 @@ public final class ResearchPostPlanner {
      */
     public static void register() {
         ExperimentStaffing.register(ID, ResearchPostPlanner::status);
+        ExperimentSiteSupply.register(ID, new ExperimentSiteSupplier());
         MinecraftForge.EVENT_BUS.register(ResearchPostPlanner.class);
     }
 
-    private static Optional<TeamTown> town(TeamDataHolder team) {
+    static Optional<TeamTown> town(TeamDataHolder team) {
         return team == null ? Optional.empty() : team.getOptional(FHSpecialDataTypes.TOWN_DATA).map(TeamTown::create);
     }
 
@@ -237,9 +240,11 @@ public final class ResearchPostPlanner {
     }
 
     /**
-     * 让岗位上的研究员在实验运行且上工时站进场地，其余时间离开。研究员是否在场只影响画面，不影响实验判定。
-     * Puts post holders into the site while the experiment runs in work hours and takes them off otherwise. Being on
-     * site is only shown; the experiment judges the post itself.
+     * 让岗位上的研究员在实验运行且上工时站进场地，其余时间离开；研究员布置场地期间只派一人进场，避开还要放方块的格子。
+     * 研究员是否在场只影响画面，不影响实验判定。
+     * Puts post holders into the site while the experiment runs in work hours and takes them off otherwise; while the
+     * site is prepared, one of them goes in and keeps out of the cells blocks are still to go into. Being on site is
+     * only shown; the experiment judges the post itself.
      */
     static void place(UUID team, TeamTown town) {
         TownSimData sim = AITownManager.peekPlayerSim(team);
@@ -249,12 +254,19 @@ public final class ResearchPostPlanner {
         if (level != null) {
             boolean workTime = BehaviorSystem.isWorkTime(level);
             for (var entry : ExperimentTableIndex.posts(team)) {
-                if (!entry.started() || !workTime || entry.box().isEmpty() || !entry.dimension().equals(level.dimension()))
+                if (!entry.onSite() || !workTime || entry.box().isEmpty() || !entry.dimension().equals(level.dimension()))
                     continue;
                 var post = ref(entry);
                 List<Resident> holders = holders(town, post);
                 if (holders.isEmpty() || !level.isLoaded(entry.pos())) continue;
                 List<BlockPos> cells = ExperimentSite.standingCells(level, entry.box().get());
+                if (!entry.started()) {
+                    // A site being prepared: one researcher works it, out of the cells blocks are still to go into.
+                    holders = holders.subList(0, 1);
+                    var ahead = ExperimentPreparations.ahead(team, entry.key());
+                    List<BlockPos> clear = cells.stream().filter(cell -> !ahead.contains(cell)).toList();
+                    if (!clear.isEmpty()) cells = clear;
+                }
                 if (cells.isEmpty()) continue;
                 for (Resident resident : holders)
                     if (sim.assignSite(resident.getUUID(), cells)) now.add(resident.getUUID());

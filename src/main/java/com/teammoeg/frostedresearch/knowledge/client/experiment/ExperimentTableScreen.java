@@ -205,7 +205,9 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         long time = Minecraft.getInstance().level == null ? 0 : Minecraft.getInstance().level.getGameTime();
         Option option = option();
         var tableView = new Table(table.getBlockPos(), table.run() == null ? "" : table.run().toString(), table.requirement(), table.status(),
-                table.reason(), table.progressAt(time), table.duration(), table.report().lines(), table.message());
+                table.reason(), table.progressAt(time), table.duration(), table.report().lines(), table.message(),
+                new ExperimentTableViewPresenter.Preparation(table.preparationDone(), table.preparationTotal(), table.preparationReason(),
+                        table.preparationShort(), table.preparationAvailability()));
         var scan = option == null ? Optional.<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSite.Scan>empty()
                 : ExperimentSitePreview.screen(table.getBlockPos(), UUID.fromString(option.run()), option.requirement()).map(ExperimentSitePreview.Watched::scan);
         boolean previewing = option != null && ExperimentSitePreview.previewing(table.getBlockPos(), UUID.fromString(option.run()), option.requirement());
@@ -267,10 +269,18 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             apply(button(detailX + third + 4, footer, third, 19, shown.primary().label(), false, () -> send(Action.START, option)), shown.primary());
             int stopX = detailX + 2 * third + 8, stopWidth = detailWidth - 2 * third - 8;
             var stop = shown.secondary().orElse(null);
-            if (stop != null) {
+            boolean started = table.status() == ExperimentTableBlockEntity.Status.RUNNING || table.status() == ExperimentTableBlockEntity.Status.PAUSED;
+            if (stop != null && started) {
                 JournalButton stopBtn = apply(button(stopX, footer, stopWidth, 19, stop.label(), true,
                         () -> confirmThen("stop", () -> send(Action.STOP, option))), stop);
                 if ("stop".equals(confirm) && confirmTicks > 0) stopBtn.danger();
+            } else if (stop != null && table.preparing()) {
+                // Calling the researchers off asks twice, like stopping a run.
+                JournalButton cancelBtn = apply(button(stopX, footer, stopWidth, 19, stop.label(), true,
+                        () -> confirmThen("cancel_prepare", () -> send(Action.CANCEL_PREPARE, option))), stop);
+                if ("cancel_prepare".equals(confirm) && confirmTicks > 0) cancelBtn.danger();
+            } else if (stop != null) {
+                apply(button(stopX, footer, stopWidth, 19, stop.label(), true, () -> send(Action.PREPARE, option)), stop);
             } else {
                 button(stopX, footer, stopWidth, 19, t("stop"), true, () -> {
                 }).setEnabled(false);
@@ -293,7 +303,8 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         var scan = option == null ? Optional.empty() : ExperimentSitePreview.screen(table.getBlockPos(), UUID.fromString(option.run()), option.requirement())
                 .map(ExperimentSitePreview.Watched::received);
         int now = Objects.hash(table.run(), table.requirement(), table.status(), table.reason(), table.message(), table.report(),
-                KnowledgeClientState.serial(), Language.getInstance(), scan, viewed);
+                KnowledgeClientState.serial(), Language.getInstance(), scan, viewed, table.preparationDone(), table.preparationTotal(),
+                table.preparationReason(), table.preparationShort(), table.preparationAvailability());
         if (now != signature) {
             signature = now;
             if (lastStatus != null && lastStatus != table.status()) {

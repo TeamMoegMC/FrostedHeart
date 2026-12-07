@@ -277,8 +277,10 @@ public final class InstituteViewPresenter {
             var requirement = run.requirements().stream().filter(candidate -> candidate.id().equals(table.requirement())).findFirst().orElse(null);
             if (requirement == null || requirement.setup() == null) continue;
             var need = requirement.setup().needs().stream().filter(line -> line.key().equals("need.researchers")).findFirst().orElse(null);
-            if (need == null) continue;
-            int required = Integer.parseInt(need.args().get(0).value()), education = Integer.parseInt(need.args().get(1).value());
+            // A table being prepared has a post even when its experiment needs no researchers: one person, any education.
+            if (need == null && !table.preparing()) continue;
+            int required = need == null ? 1 : Integer.parseInt(need.args().get(0).value());
+            int education = need == null ? 0 : Integer.parseInt(need.args().get(1).value());
             var dimension = net.minecraft.resources.ResourceLocation.tryParse(table.dimension());
             var ref = new ResearchInstituteBuilding.PostRef(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, dimension), table.pos());
             List<Component> names = new ArrayList<>();
@@ -289,9 +291,14 @@ public final class InstituteViewPresenter {
                     if (entry.getValue().equals(ref))
                         in.town().getResident(entry.getKey()).ifPresent(resident -> names.add(Component.literal(resident.getFirstName() + " " + resident.getLastName())));
             }
-            InstituteView.PostState state = paused ? InstituteView.PostState.PAUSED : names.size() < required ? InstituteView.PostState.SHORT
-                    : !table.started() ? InstituteView.PostState.WAITING : workTime ? InstituteView.PostState.ON_POST : InstituteView.PostState.OFF_SHIFT;
-            Component where = t("post.where", table.pos().getX(), table.pos().getY(), table.pos().getZ());
+            // Preparing the site takes one researcher; the experiment itself waits for its full post until it starts.
+            InstituteView.PostState state = paused ? InstituteView.PostState.PAUSED
+                    : names.size() < (table.preparing() ? 1 : required) ? InstituteView.PostState.SHORT
+                    : !table.started() && !table.preparing() ? InstituteView.PostState.WAITING
+                    : workTime ? InstituteView.PostState.ON_POST : InstituteView.PostState.OFF_SHIFT;
+            Component where = table.preparing()
+                    ? t("post.where.preparing", table.pos().getX(), table.pos().getY(), table.pos().getZ(), table.progress(), table.duration())
+                    : t("post.where", table.pos().getX(), table.pos().getY(), table.pos().getZ());
             posts.add(new InstituteView.Post(requirement.title(), run.title(), where, names.size(), required, education, List.copyOf(names), state, paused,
                     dimension, table.pos()));
         }

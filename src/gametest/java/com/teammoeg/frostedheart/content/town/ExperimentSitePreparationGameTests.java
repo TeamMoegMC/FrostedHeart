@@ -1,0 +1,450 @@
+package com.teammoeg.frostedheart.content.town;
+
+import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
+import com.teammoeg.frostedheart.bootstrap.common.FHSpecialDataTypes;
+import com.teammoeg.frostedheart.content.town.ExperimentOfflineRunGameTests.Fixture;
+import com.teammoeg.frostedheart.content.town.buildings.institute.ResearchInstituteBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.institute.ResearchInstituteBuilding;
+import com.teammoeg.frostedheart.content.town.buildings.institute.ResearchPostPlanner;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseBuilding;
+import com.teammoeg.frostedheart.content.town.resident.Resident;
+import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
+import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
+import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
+import com.teammoeg.frostedresearch.FRContents;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlockEntity;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentPreparation;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentPreparations;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSiteSupply;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableBlockEntity;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableIndex;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static com.teammoeg.frostedheart.content.town.ExperimentOfflineRunGameTests.await;
+import static com.teammoeg.frostedheart.content.town.ExperimentOfflineRunGameTests.guard;
+
+/**
+ * 研究员布置实验空间：研究所能否派人；场地加载时逐个放下、只用合适的库存、做完留言「准备就绪」后能开工；场地卸载期间照样领料、
+ * 回来后放下；缺料的跳过并写进留言；取消与停止时退料、已放下的留着。发起的是假玩家，不在线，所以留言存进队伍数据，
+ * 测试据此核对 Tip 的内容。每个用例单独一个批次，因为它们装自己的研究定义并改昼夜。
+ * <p>
+ * Researchers preparing experiment sites: whether the institute can send anyone; a loaded site getting its units one by
+ * one from fitting stock only, ending in a "ready" notice after which the run starts; an unloaded site having its stock
+ * taken all the same and put down once it loads; missing stock skipped and listed; cancelling and stopping giving the
+ * stock back and leaving what was put down. The player who asks is a fake player, never online, so the tip is kept in
+ * the team's data, where the tests read it. Each test has a batch of its own: they install their own definitions and set
+ * the time of day.
+ */
+@net.minecraftforge.gametest.GameTestHolder("frostedresearch_prepare")
+@net.minecraftforge.gametest.PrefixGameTestTemplate(false)
+public final class ExperimentSitePreparationGameTests {
+    /** An enclosed 5x5x5 room that also wants a gold block; the study puts one clay ball on a bench. */
+    static final String ROOM = "{\"site\":{\"size\":5,\"height\":5},\"exposure\":\"enclosed\",\"blocks\":[{\"block\":\"minecraft:gold_block\"}]}";
+
+    private ExperimentSitePreparationGameTests() {
+    }
+
+    /**
+     * 高悬在空中的场地：门洞和墙洞外面总是开放的天空，房间确实漏风，不受测试世界地形影响（地面以下时周围的岩石会把洞堵上）。
+     * A site high in the air, so the doorway and the holes always open onto the sky and the room really leaks, whatever
+     * the test world's terrain; underground, the rock around the site would close them.
+     */
+    static BlockPos high(int index) {
+        return ExperimentOfflineRunGameTests.remote(index).atY(200);
+    }
+
+    /** The team's town for the test: a working institute, a researcher on its staff and a warehouse with room. */
+    static final class Town {
+        final GameTestHelper h;
+        final TeamDataHolder team;
+        final TeamTownData data;
+        final ResearchInstituteBuilding institute;
+        final Resident researcher;
+
+        Town(GameTestHelper h, TeamDataHolder team, boolean withResearcher) {
+            this.h = h;
+            this.team = team;
+            data = team.getData(FHSpecialDataTypes.TOWN_DATA);
+            ResearchInstituteBlockEntity core = ResearchInstituteGameTests.furnishedInstitute(h, team, h.absolutePos(new BlockPos(2, 2, 2)));
+            institute = core.getBuilding().orElseThrow();
+            core.refresh_safe(institute);
+            Runnable workable = () -> {
+                institute.setAverageLight(15);
+                institute.setTemperature(40);
+                institute.setConnectivityWorkable(true);
+            };
+            workable.run();
+            // Rescans replace the fixture's light and temperature during the test.
+            h.onEachTick(workable);
+            researcher = ResearchInstituteGameTests.researcher("Preparer", 50, 0);
+            if (withResearcher) {
+                data.residents.put(researcher.getUUID(), researcher);
+                institute.addResident(researcher);
+            }
+            BlockPos origin = h.absolutePos(new BlockPos(11, 2, 2));
+            TownBuildingGameTests.buildEnclosedRoom(h, origin);
+            var warehouseCore = (WarehouseBlockEntity) TownBuildingGameTests.placeCore(h, team, origin.offset(3, 0, 3), FHBlocks.WAREHOUSE.get());
+            WarehouseBuilding warehouse = warehouseCore.getBuilding().orElseThrow();
+            warehouseCore.refresh_safe(warehouse);
+            Runnable room = () -> {
+                warehouse.setIsStructureValid(true);
+                warehouse.setConnectivityWorkable(true);
+                warehouse.setCapacity(1000);
+                data.reloadMaxCapacity();
+            };
+            room.run();
+            h.onEachTick(room);
+        }
+
+        TeamTown town() {
+            return data.createTeamTown();
+        }
+
+        void stock(Item item, int count) {
+            var result = town().getActionExecutorHandler().execute(new TownResourceActions.ItemStackAction(new ItemStack(item, count),
+                    ResourceActionType.ADD, ResourceActionMode.ATTEMPT));
+            if (!result.allModified()) throw new IllegalStateException("the fixture warehouse rejected " + count + " " + item);
+        }
+
+        int held(Item item) {
+            return (int) Math.round(town().getResourceHolder().get(new ItemStack(item)));
+        }
+    }
+
+    /** Builds the test's town, cleaning up the fixture when that fails. */
+    static Town town(Fixture f, boolean withResearcher) {
+        try {
+            return new Town(f.h, f.team, withResearcher);
+        } catch (RuntimeException | Error e) {
+            f.close();
+            throw e;
+        }
+    }
+
+    /** The cleared site with stone walls and a roof around the box, as the offline tests build it. */
+    static void room(Fixture f, BlockPos at) {
+        for (int x = -3; x <= 3; x++)
+            for (int z = -3; z <= 3; z++) {
+                f.level.setBlockAndUpdate(at.offset(x, 5, z), Blocks.STONE.defaultBlockState());
+                if (Math.abs(x) == 3 || Math.abs(z) == 3)
+                    for (int y = 0; y < 5; y++) f.level.setBlockAndUpdate(at.offset(x, y, z), Blocks.STONE.defaultBlockState());
+            }
+    }
+
+    /**
+     * 一间缺东西的房间：南面墙上开一个门洞，东墙上 {@code holes} 个洞，地板上一个洞。玩家站在南边。
+     * A room with things missing: a doorway in the south wall, {@code holes} holes in the east wall and one in the
+     * floor. The player stands to the south.
+     */
+    static ExperimentTableBlockEntity brokenRoom(Fixture f, BlockPos at, int holes) {
+        f.force(at, true);
+        var table = f.table(at);
+        room(f, at);
+        f.level.setBlockAndUpdate(at.offset(0, 0, 3), Blocks.AIR.defaultBlockState());
+        f.level.setBlockAndUpdate(at.offset(0, 1, 3), Blocks.AIR.defaultBlockState());
+        for (int i = 0; i < holes; i++) f.level.setBlockAndUpdate(at.offset(3, i % 5, i / 5 - 1), Blocks.AIR.defaultBlockState());
+        f.level.setBlockAndUpdate(at.offset(-1, -1, 1), Blocks.AIR.defaultBlockState());
+        f.player.moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 6.5);
+        return table;
+    }
+
+    /**
+     * 补房间的库存：圆石和石头一样多，金块、门、实验桌和黏土，以及不该用的东西。两种建材一样多时，逐块挑最多的会在它们之间
+     * 来回换；研究员应当一直用先挑中的圆石（同样多时按物品 id）。
+     * Stock for a broken room: as much cobblestone as stone, the space's gold, a door, a bench and clay, and stock that must
+     * stay. With two equal piles, picking the larger one block by block would switch between them; researchers keep to
+     * the cobblestone they picked first (by item id among equals).
+     */
+    static void stockRoom(Town town) {
+        town.stock(Items.COBBLESTONE, 30);
+        town.stock(Items.STONE, 30);
+        // More gold than stone, but the space wants gold, so it never serves as a building block.
+        town.stock(Items.GOLD_BLOCK, 40);
+        town.stock(Items.SAND, 60);
+        town.stock(Items.OAK_LEAVES, 60);
+        town.stock(Items.IRON_DOOR, 2);
+        town.stock(Items.OAK_DOOR, 1);
+        town.stock(FRContents.Blocks.EXPERIMENT_BENCH.get().asItem(), 1);
+        town.stock(Items.CLAY_BALL, 4);
+    }
+
+    static Optional<ExperimentPreparation> preparation(Fixture f, BlockPos at) {
+        return ExperimentPreparations.find(f.team, new ExperimentTableIndex.Key(f.level.dimension(), at));
+    }
+
+    static Optional<ExperimentPreparation.Notice> notice(Fixture f) {
+        return ExperimentPreparations.notices(f.team).stream().filter(notice -> notice.player().equals(f.player.getUUID())).findFirst();
+    }
+
+    static void close(Fixture f) {
+        ExperimentPreparations.clear(f.level.getServer(), f.team, Optional.empty());
+        f.close();
+    }
+
+    static void finish(Fixture f) {
+        close(f);
+        f.h.succeed();
+    }
+
+    /**
+     * Whether the broken room is whole again: the holes filled, all of one building block, the door hung, a bench with the
+     * clay and the gold block.
+     */
+    static String missing(Fixture f, BlockPos at, int holes) {
+        var level = f.level;
+        if (!level.getBlockState(at.offset(-1, -1, 1)).is(Blocks.COBBLESTONE)) return "the floor hole: " + level.getBlockState(at.offset(-1, -1, 1));
+        for (int i = 0; i < holes; i++)
+            if (!level.getBlockState(at.offset(3, i % 5, i / 5 - 1)).is(Blocks.COBBLESTONE))
+                return "wall hole " + i + ": " + level.getBlockState(at.offset(3, i % 5, i / 5 - 1));
+        var lower = level.getBlockState(at.offset(0, 0, 3));
+        var upper = level.getBlockState(at.offset(0, 1, 3));
+        if (!lower.is(Blocks.OAK_DOOR) || lower.getValue(DoorBlock.HALF) != DoubleBlockHalf.LOWER || !upper.is(Blocks.OAK_DOOR)
+                || upper.getValue(DoorBlock.HALF) != DoubleBlockHalf.UPPER) return "the door: " + lower + " " + upper;
+        boolean clay = false, gold = false;
+        for (BlockPos pos : BlockPos.betweenClosed(at.offset(-2, 0, -2), at.offset(2, 0, 2))) {
+            if (level.getBlockEntity(pos) instanceof ExperimentBenchBlockEntity bench && bench.stack().is(Items.CLAY_BALL)) clay = true;
+            if (level.getBlockState(pos).is(Blocks.GOLD_BLOCK)) gold = true;
+        }
+        if (!clay) return "a bench with clay";
+        if (!gold) return "the gold block";
+        return "";
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "prepare_available", timeoutTicks = 100)
+    public static void researchersComeFromAnInstituteWithSomeoneFreeOnShift(GameTestHelper h) {
+        var f = new Fixture(h, "prepare-available", 2000, 1, ROOM);
+        BlockPos at = high(41);
+        guard(f, () -> {
+            f.force(at, true);
+            f.table(at);
+            f.level.setDayTime(6000);
+            h.assertTrue(ExperimentSiteSupply.availability(f.team, f.level, at).equals(ExperimentSiteSupply.NO_INSTITUTE),
+                    "without an institute nobody comes");
+            var town = town(f, false);
+            h.assertTrue(ExperimentSiteSupply.availability(f.team, f.level, at).equals("no_researcher"), "an institute without researchers sends nobody");
+            town.data.residents.put(town.researcher.getUUID(), town.researcher);
+            town.institute.addResident(town.researcher);
+            h.assertTrue(ExperimentSiteSupply.availability(f.team, f.level, at).isEmpty(), "a free researcher on shift can come");
+            f.level.setDayTime(13000);
+            h.assertTrue(ExperimentSiteSupply.availability(f.team, f.level, at).equals("off_shift"), "not off shift");
+            f.level.setDayTime(6000);
+            // A researcher holding another table's post is not free; one holding this table's post is.
+            var elsewhere = new ResearchInstituteBuilding.PostRef(f.level.dimension(), at.offset(100, 0, 0));
+            var here = new ResearchInstituteBuilding.PostRef(f.level.dimension(), at);
+            town.institute.setPosts(new ResearchInstituteBuilding.Posts(Map.of(town.researcher.getUUID(), elsewhere), List.of()));
+            h.assertTrue(ExperimentSiteSupply.availability(f.team, f.level, at).equals("no_researcher"), "the only researcher is busy elsewhere");
+            town.institute.setPosts(new ResearchInstituteBuilding.Posts(Map.of(town.researcher.getUUID(), here), List.of()));
+            h.assertTrue(ExperimentSiteSupply.availability(f.team, f.level, at).isEmpty(), "the researcher already on this table's post can come");
+            town.institute.setPosts(new ResearchInstituteBuilding.Posts(Map.of(), List.of(here)));
+            h.assertTrue(ExperimentSiteSupply.availability(f.team, f.level, at).equals("post_paused"), "a paused post sends nobody");
+            town.institute.setPosts(ResearchInstituteBuilding.Posts.EMPTY);
+            // Taking picks the accepted stock the warehouse holds most of, and only that.
+            town.stock(Items.COBBLESTONE, 5);
+            town.stock(Items.STONE, 9);
+            town.stock(Items.SAND, 50);
+            var taken = ExperimentSiteSupply.take(f.team, stack -> stack.is(Items.COBBLESTONE) || stack.is(Items.STONE), 4);
+            h.assertTrue(taken.is(Items.STONE) && taken.getCount() == 4 && town.held(Items.STONE) == 5 && town.held(Items.SAND) == 50,
+                    "four stone come from the larger pile: " + taken);
+            h.assertTrue(ExperimentSiteSupply.take(f.team, stack -> stack.is(Items.DIAMOND_BLOCK), 1).isEmpty(), "nothing comes of nothing");
+            h.assertTrue(ExperimentSiteSupply.give(f.team, taken).isEmpty() && town.held(Items.STONE) == 9, "and it goes back");
+        });
+        ExperimentOfflineRunGameTests.finish(f);
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "prepare_loaded", timeoutTicks = 1200)
+    public static void researchersPrepareALoadedRoomAndTheTipSaysReady(GameTestHelper h) {
+        var f = new Fixture(h, "prepare-loaded", 100, 1, ROOM);
+        BlockPos at = high(42);
+        int holes = 2;
+        var town = town(f, true);
+        guard(f, () -> {
+            f.level.setDayTime(6000);
+            stockRoom(town);
+            var table = brokenRoom(f, at, holes);
+            h.assertTrue(table.select(f.player, f.run, "timed"), "the room's experiment is chosen");
+            table.prepare(f.player);
+            h.assertTrue(table.message().equals("prepare.started") && table.preparing(), "researchers set out: " + table.message());
+            var preparation = preparation(f, at).orElseThrow();
+            // Floor, two wall holes, the door, a bench, the gold block and the clay.
+            h.assertTrue(preparation.total() == 7, "seven things to do: " + preparation.units());
+            var entry = ExperimentTableIndex.table(f.team.getId(), new ExperimentTableIndex.Key(f.level.dimension(), at)).orElseThrow();
+            h.assertTrue(entry.preparing() && entry.onSite() && entry.researchers().isPresent(), "the table posts its researchers on site: " + entry);
+            h.assertTrue(!ResearchPostPlanner.holders(town.town(), new ResearchInstituteBuilding.PostRef(f.level.dimension(), at)).isEmpty(),
+                    "the institute fills the post at once");
+        });
+        await(f, 1000, () -> preparation(f, at).isEmpty(), () -> "the researchers finish: " + preparation(f, at).map(value ->
+                value.done() + "/" + value.total() + " " + value.reason() + " " + value.shortfalls()), () -> {
+            h.assertTrue(missing(f, at, holes).isEmpty(), "the room is whole: missing " + missing(f, at, holes));
+            h.assertTrue(town.held(Items.COBBLESTONE) == 27 && town.held(Items.STONE) == 30 && town.held(Items.GOLD_BLOCK) == 39
+                            && town.held(Items.SAND) == 60
+                            && town.held(Items.OAK_LEAVES) == 60 && town.held(Items.IRON_DOOR) == 2 && town.held(Items.OAK_DOOR) == 0
+                            && town.held(FRContents.Blocks.EXPERIMENT_BENCH.get().asItem()) == 0 && town.held(Items.CLAY_BALL) == 3,
+                    "only cobblestone built, one wooden door, one bench and one clay ball were used: cobblestone "
+                            + town.held(Items.COBBLESTONE) + " stone " + town.held(Items.STONE) + " gold " + town.held(Items.GOLD_BLOCK)
+                            + " clay " + town.held(Items.CLAY_BALL));
+            var notice = notice(f).orElseThrow(() -> new IllegalStateException("the tip waits for the player who asked"));
+            h.assertTrue(notice.kind().equals("ready") && notice.lines().isEmpty() && notice.pos().equals(at),
+                    "the tip says the space is ready: " + notice);
+            var table = f.tableAt(at);
+            h.assertTrue(!table.preparing() && table.status() == ExperimentTableBlockEntity.Status.PREPARING, "the table is its own again");
+            h.assertTrue(!ExperimentTableIndex.table(f.team.getId(), new ExperimentTableIndex.Key(f.level.dimension(), at)).orElseThrow().preparing(),
+                    "and so is its index entry");
+            // The site checks again at the table's pace before it may start.
+            h.runAfterDelay(25, () -> guard(f, () -> {
+                var ready = f.tableAt(at);
+                h.assertTrue(ready.start(f.player), "the experiment starts in the prepared room: " + ready.message() + " " + ready.report().lines());
+                ready.stop(f.player);
+                finish(f);
+            }));
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "prepare_unloaded", timeoutTicks = 2400)
+    public static void anUnloadedSiteGetsItsStockTakenAndPutDownOnLoad(GameTestHelper h) {
+        var f = new Fixture(h, "prepare-unloaded", 100, 1, ROOM);
+        BlockPos at = high(43);
+        int holes = 12;
+        var town = town(f, true);
+        guard(f, () -> {
+            f.level.setDayTime(6000);
+            stockRoom(town);
+            var table = brokenRoom(f, at, holes);
+            h.assertTrue(table.select(f.player, f.run, "timed"), "the room's experiment is chosen");
+            table.prepare(f.player);
+            h.assertTrue(table.preparing(), "researchers set out: " + table.message());
+            f.force(at, false);
+        });
+        await(f, 400, () -> f.unloaded(at), () -> "the site unloads", () ->
+                await(f, 1200, () -> preparation(f, at).map(ExperimentPreparation::finished).orElse(false),
+                        () -> "every unit is worked through while away: " + preparation(f, at).map(value -> value.done() + "/" + value.total()),
+                        () -> {
+                            var away = preparation(f, at).orElseThrow();
+                            h.assertTrue(f.unloaded(at) && !away.pending().isEmpty(), "the stock waits for the site: " + away.pending().size());
+                            h.assertTrue(town.held(Items.OAK_DOOR) == 0 && town.held(Items.CLAY_BALL) == 3
+                                    && town.held(FRContents.Blocks.EXPERIMENT_BENCH.get().asItem()) == 0, "the door, the bench and the clay were taken while away");
+                            h.assertTrue(away.reason().equals("landing"), "the table says it waits to put things down: " + away.reason());
+                            f.force(at, true);
+                            await(f, 200, () -> preparation(f, at).isEmpty(), () -> "the loaded site gets the rest", () -> {
+                                h.assertTrue(missing(f, at, holes).isEmpty(), "the room is whole after loading: missing " + missing(f, at, holes));
+                                h.assertTrue(town.held(Items.COBBLESTONE) == 30 - holes - 1 && town.held(Items.STONE) == 30,
+                                        "one cobblestone per hole, the stone untouched: " + town.held(Items.COBBLESTONE) + " " + town.held(Items.STONE));
+                                h.assertTrue(notice(f).map(notice -> notice.kind().equals("ready")).orElse(false), "the tip says ready: " + notice(f));
+                                finish(f);
+                            });
+                        }));
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "prepare_short", timeoutTicks = 800)
+    public static void missingStockIsSkippedAndTheTipListsIt(GameTestHelper h) {
+        var f = new Fixture(h, "prepare-short", 100, 1, ROOM);
+        BlockPos at = high(44);
+        var town = town(f, true);
+        guard(f, () -> {
+            f.level.setDayTime(6000);
+            // Stone for the floor hole only; no door, no bench, no gold.
+            town.stock(Items.STONE, 1);
+            town.stock(Items.CLAY_BALL, 4);
+            var table = brokenRoom(f, at, 2);
+            h.assertTrue(table.select(f.player, f.run, "timed"), "the room's experiment is chosen");
+            table.prepare(f.player);
+            h.assertTrue(table.preparing(), "researchers set out even with little stock: " + table.message());
+        });
+        await(f, 600, () -> preparation(f, at).isEmpty(), () -> "the researchers do what they can", () -> {
+            h.assertTrue(f.level.getBlockState(at.offset(-1, -1, 1)).is(Blocks.STONE) && f.level.getBlockState(at.offset(3, 0, -1)).isAir(),
+                    "the floor got the only stone and the wall stayed open");
+            h.assertTrue(town.held(Items.CLAY_BALL) == 4, "with no bench for it the clay stays in the warehouse");
+            var notice = notice(f).orElseThrow(() -> new IllegalStateException("the tip waits for the player who asked"));
+            List<String> keys = notice.lines().stream().map(line -> line.key()).toList();
+            h.assertTrue(notice.kind().equals("partial"), "the tip says things are left: " + notice.kind());
+            for (String key : List.of("prepare.short.building_block", "prepare.short.door", "prepare.short.bench", "prepare.short.block",
+                    "prepare.short.no_bench"))
+                h.assertTrue(keys.contains(key), "the tip lists " + key + ": " + keys);
+            h.assertTrue(notice.lines().stream().anyMatch(line -> line.key().equals("prepare.short.building_block")
+                    && line.args().get(line.args().size() - 1).value().equals("2")), "two building blocks were short: " + notice.lines());
+            h.assertTrue(keys.contains("site.leaky"), "and what the room still fails: " + keys);
+            finish(f);
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "prepare_cancel", timeoutTicks = 800)
+    public static void cancellingKeepsWhatWasPutDown(GameTestHelper h) {
+        var f = new Fixture(h, "prepare-cancel", 100, 1, ROOM);
+        BlockPos at = high(45);
+        var town = town(f, true);
+        guard(f, () -> {
+            f.level.setDayTime(6000);
+            stockRoom(town);
+            var table = brokenRoom(f, at, 2);
+            h.assertTrue(table.select(f.player, f.run, "timed"), "the room's experiment is chosen");
+            table.prepare(f.player);
+        });
+        await(f, 400, () -> preparation(f, at).map(value -> value.done() >= 2).orElse(false), () -> "two units are done", () -> {
+            var table = f.tableAt(at);
+            table.cancelPreparation(f.player);
+            h.assertTrue(preparation(f, at).isEmpty() && !table.preparing() && table.message().equals("prepare.cancelled"),
+                    "the preparation ends: " + table.message());
+            h.assertTrue(f.level.getBlockState(at.offset(-1, -1, 1)).is(Blocks.COBBLESTONE), "the floor hole stays filled");
+            h.assertTrue(!ExperimentTableIndex.table(f.team.getId(), new ExperimentTableIndex.Key(f.level.dimension(), at)).orElseThrow().preparing(),
+                    "the table is the institute's post as itself again");
+            h.assertTrue(notice(f).isEmpty(), "a player who called it off gets no tip");
+            int stone = town.held(Items.COBBLESTONE);
+            h.runAfterDelay(100, () -> guard(f, () -> {
+                h.assertTrue(town.held(Items.COBBLESTONE) == stone && f.level.getBlockState(at.offset(0, 0, 3)).isAir(),
+                        "nothing more is taken or built");
+                finish(f);
+            }));
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "prepare_refund", timeoutTicks = 1600)
+    public static void stoppingAnUnloadedPreparationGivesItsStockBack(GameTestHelper h) {
+        var f = new Fixture(h, "prepare-refund", 100, 1, ROOM);
+        BlockPos at = high(46);
+        int holes = 12;
+        var town = town(f, true);
+        guard(f, () -> {
+            f.level.setDayTime(6000);
+            stockRoom(town);
+            var table = brokenRoom(f, at, holes);
+            h.assertTrue(table.select(f.player, f.run, "timed"), "the room's experiment is chosen");
+            table.prepare(f.player);
+            f.force(at, false);
+        });
+        await(f, 400, () -> f.unloaded(at), () -> "the site unloads", () ->
+                await(f, 800, () -> preparation(f, at).map(value -> value.pending().size() >= 3).orElse(false),
+                        () -> "stock is taken while away", () -> {
+                            var key = new ExperimentTableIndex.Key(f.level.dimension(), at);
+                            h.assertTrue(ExperimentPreparations.clear(f.level.getServer(), f.team, Optional.of(key)) == 1, "the command stops it");
+                            h.assertTrue(preparation(f, at).isEmpty() && ExperimentTableIndex.table(f.team.getId(), key).isEmpty(),
+                                    "the unloaded table leaves the index");
+                            f.force(at, true);
+                            await(f, 100, () -> f.tableAt(at) != null, () -> "the site loads", () -> {
+                                int placed = 0;
+                                if (f.level.getBlockState(at.offset(-1, -1, 1)).is(Blocks.COBBLESTONE)) placed++;
+                                for (int i = 0; i < holes; i++)
+                                    if (f.level.getBlockState(at.offset(3, i % 5, i / 5 - 1)).is(Blocks.COBBLESTONE)) placed++;
+                                h.assertTrue(town.held(Items.COBBLESTONE) + placed == 30 && town.held(Items.STONE) == 30,
+                                        "every cobblestone is in the world or back in the warehouse: " + town.held(Items.COBBLESTONE) + " + " + placed);
+                                h.assertTrue(town.held(Items.CLAY_BALL) == 4 && town.held(Items.OAK_DOOR) == 1, "the clay and the door went back");
+                                h.runAfterDelay(30, () -> guard(f, () -> {
+                                    h.assertTrue(!f.tableAt(at).preparing(), "the loaded table knows the preparation is over");
+                                    finish(f);
+                                }));
+                            });
+                        }));
+    }
+}

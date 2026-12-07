@@ -98,27 +98,45 @@ public final class KnowledgeCommands {
         return root;
     }
 
-    /** One line per started run of the player's team: where, which requirement, its state and progress. */
+    /**
+     * 本队每条已开工的实验一行：位置、需求、状态与进度；研究员正在布置的实验台也各一行，带领不到的缺口和已领未放的件数。
+     * One line per started run of the player's team: where, which requirement, its state and progress; and one per
+     * table researchers are preparing, with its shortfalls and how much waits to be put down.
+     */
     private static int listExperiments(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         var team = com.teammoeg.chorda.dataholders.team.CTeamDataManager.get(context.getSource().getPlayerOrException());
         var runs = com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRunClock.runs(team);
-        if (runs.isEmpty()) return feedback(context, "NONE");
+        var preparations = com.teammoeg.frostedresearch.knowledge.experiment.ExperimentPreparations.all(team);
+        if (runs.isEmpty() && preparations.isEmpty()) return feedback(context, "NONE");
         for (var run : runs) {
             String line = run.dimension().location() + " " + run.pos().toShortString() + " " + run.requirement() + " " + run.status()
                     + (run.reason().isEmpty() ? "" : " (" + run.reason() + ")") + " " + run.progress() + "/" + run.duration()
                     + (run.outcome() == com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRun.Outcome.NONE ? "" : " " + run.outcome());
             context.getSource().sendSuccess(() -> Component.literal(line), false);
         }
-        return runs.size();
+        for (var preparation : preparations) {
+            StringBuilder shortfalls = new StringBuilder();
+            for (var shortfall : preparation.shortfalls())
+                shortfalls.append(' ').append(shortfall.kind()).append(shortfall.index() >= 0 ? "#" + shortfall.index() : "").append('x').append(shortfall.count());
+            String line = preparation.key().dimension().location() + " " + preparation.pos().toShortString() + " " + preparation.requirement()
+                    + " PREPARING_SITE" + (preparation.reason().isEmpty() ? "" : " (" + preparation.reason() + ")") + " " + preparation.done()
+                    + "/" + preparation.total() + " pending=" + preparation.pending().size() + (shortfalls.isEmpty() ? "" : " short:" + shortfalls);
+            context.getSource().sendSuccess(() -> Component.literal(line), false);
+        }
+        return runs.size() + preparations.size();
     }
 
-    /** Forgets the player's team's runs, or the one at {@code pos} in the player's dimension. */
+    /**
+     * Forgets the player's team's runs, or the one at {@code pos} in the player's dimension, and stops the preparations
+     * there the same way, giving back their stock.
+     */
     private static int clearExperiments(CommandContext<CommandSourceStack> context, Optional<net.minecraft.core.BlockPos> pos)
             throws CommandSyntaxException {
         var player = context.getSource().getPlayerOrException();
-        int removed = com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRunClock.clear(
-                com.teammoeg.chorda.dataholders.team.CTeamDataManager.get(player),
-                pos.map(at -> new com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableIndex.Key(player.level().dimension(), at)));
+        var team = com.teammoeg.chorda.dataholders.team.CTeamDataManager.get(player);
+        var only = pos.map(at -> new com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableIndex.Key(player.level().dimension(), at));
+        int removed = com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRunClock.clear(team, only)
+                + com.teammoeg.frostedresearch.knowledge.experiment.ExperimentPreparations.clear(player.server, team, only);
         context.getSource().sendSuccess(() -> Component.literal("CLEARED " + removed), false);
         return removed;
     }
