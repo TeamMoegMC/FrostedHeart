@@ -206,3 +206,8 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 ```bash
 ./gradlew runGameTestServer -x cleanResearchGameTestWorld -PgameTestNamespaces=frostedresearch_offline_restart -PgameTestDirectory=build/experiment-offline-restart
 ```
+
+统一联络原料标签检查使用 `frostedresearch_link_tags`（`LinkMaterialTagGameTests`），覆盖混合观察/Idea/Finding、
+原生物品标签、观察入档用途/判重、非消耗联络、嵌套标签、多包追加/replace、空标签、无效重载保留快照及旧格式。
+运行：`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_link_tags,frostedresearch_m1 -PgameTestDirectory=build/link-material-tags-gametest`。
+资源栈由测试内存 ResourceManager 提供，实际匹配与队伍知识服务在 Forge GameTest 中执行；不等于完整整合包或客户端目视验收。

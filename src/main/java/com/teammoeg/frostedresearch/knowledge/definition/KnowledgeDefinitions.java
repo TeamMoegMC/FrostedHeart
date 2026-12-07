@@ -63,7 +63,8 @@ public final class KnowledgeDefinitions {
         var items = read(resources, "item_retrieval", ItemRetrievalRule.CODEC, errors);
         var projects = read(resources, "projects", ProjectDefinition.CODEC, errors);
         var initial = read(resources, "initial", KnowledgeKey.CODEC.listOf(), errors).values().stream().flatMap(List::stream).distinct().toList();
-        Snapshot candidate = new Snapshot(0, ideas, results, links, items, projects, initial);
+        var materialTags = LinkMaterialTags.load(resources, errors);
+        Snapshot candidate = new Snapshot(0, ideas, results, links, items, projects, initial, Map.of(), materialTags);
         errors.addAll(validate(candidate));
         errors.sort(String::compareTo);
         if (!errors.isEmpty()) return new ReloadResult(false, errors);
@@ -189,6 +190,14 @@ public final class KnowledgeDefinitions {
                 local.forEach(error -> errors.add(id + ": " + error));
             }
         });
+        s.materialTags.forEach((id, members) -> members.forEach(slot -> {
+            slot.validate(errors);
+            slot.definition().ifPresent(def -> {
+                if (slot.kind() == KnowledgeKey.Kind.IDEA && !s.ideas.containsKey(def)
+                        || slot.kind() == KnowledgeKey.Kind.RESULT && !resultExists(s, def))
+                    errors.add(id + ": material tag missing knowledge " + def);
+            });
+        }));
         s.links.forEach((id, rule) -> {
             rule.validate().forEach(error -> errors.add(id + ": " + error));
             rule.knowledgeConditions().forEach(c -> c.definition().ifPresent(def -> {
@@ -196,12 +205,16 @@ public final class KnowledgeDefinitions {
                     errors.add(id + ": link missing knowledge " + def);
             }));
             if (!s.ideas.containsKey(rule.output())) errors.add(id + ": missing output idea " + rule.output());
-            for (var slot : rule.inputs())
+            for (var slot : rule.inputs()) {
+                slot.materialTag().ifPresent(tag -> {
+                    if (!s.materialTags.containsKey(tag)) errors.add(id + ": missing link material tag " + tag);
+                });
                 slot.definition().ifPresent(def -> {
                     if (slot.kind() == KnowledgeKey.Kind.IDEA && !s.ideas.containsKey(def)
                             || slot.kind() == KnowledgeKey.Kind.RESULT && !resultExists(s, def))
                         errors.add(id + ": missing input definition " + def);
                 });
+            }
         });
         s.itemRetrievalRules.forEach((id, item) -> {
             if (item.item().isEmpty() && item.tag().isEmpty()) errors.add(id + ": item retrieval requires item or tag");
@@ -257,6 +270,7 @@ public final class KnowledgeDefinitions {
         private final Map<ResourceLocation, IdeaDefinition> ideas;
         private final Map<ResourceLocation, ResultDefinition> results;
         private final Map<ResourceLocation, LinkRule> links;
+        private final Map<ResourceLocation, List<LinkRule.Slot>> materialTags;
         private final Map<ResourceLocation, ItemRetrievalRule> itemRetrievalRules;
         private final Map<ResourceLocation, ProjectDefinition> projects;
         private final List<KnowledgeKey> initialKnowledge;
@@ -270,23 +284,31 @@ public final class KnowledgeDefinitions {
         public Snapshot(long revision, Map<ResourceLocation, IdeaDefinition> ideas, Map<ResourceLocation, ResultDefinition> results,
                         Map<ResourceLocation, LinkRule> links, Map<ResourceLocation, ItemRetrievalRule> items,
                         Map<ResourceLocation, ProjectDefinition> projects, List<KnowledgeKey> initial) {
-            this(revision, ideas, results, links, items, projects, initial, Map.of());
+            this(revision, ideas, results, links, items, projects, initial, Map.of(), Map.of());
         }
 
         private Snapshot(long revision, Map<ResourceLocation, IdeaDefinition> ideas, Map<ResourceLocation, ResultDefinition> results,
                          Map<ResourceLocation, LinkRule> links, Map<ResourceLocation, ItemRetrievalRule> items,
-                         Map<ResourceLocation, ProjectDefinition> projects, List<KnowledgeKey> initial, Map<ResourceLocation, ObservationUse> uses) {
+                         Map<ResourceLocation, ProjectDefinition> projects, List<KnowledgeKey> initial, Map<ResourceLocation, ObservationUse> uses,
+                         Map<ResourceLocation, List<LinkRule.Slot>> materialTags) {
             this.revision = revision;
             this.ideas = Map.copyOf(ideas);
             this.results = Map.copyOf(results);
-            this.links = Map.copyOf(links);
+            Map<ResourceLocation, List<LinkRule.Slot>> frozenTags = new LinkedHashMap<>();
+            materialTags.forEach((id, members) -> frozenTags.put(id, List.copyOf(members)));
+            this.materialTags = Map.copyOf(frozenTags);
+            Map<ResourceLocation, LinkRule> resolvedLinks = new LinkedHashMap<>();
+            links.forEach((id, rule) -> resolvedLinks.put(id, new LinkRule(
+                    rule.inputs().stream().map(slot -> slot.resolve(this.materialTags)).toList(), rule.conditions(),
+                    rule.output(), rule.hints(), rule.requiredKnowledge(), rule.optionalKnowledge())));
+            this.links = Map.copyOf(resolvedLinks);
             this.itemRetrievalRules = Map.copyOf(items);
             this.projects = Map.copyOf(projects);
             this.orderedProjects = projects.keySet().stream().sorted(Comparator.comparing(ResourceLocation::toString)).toList();
             this.initialKnowledge = List.copyOf(initial);
             this.observationUses = Map.copyOf(uses);
             List<SlotPattern> patterns = new ArrayList<>();
-            links.values().stream().filter(r -> r.inputs().stream().anyMatch(s -> s.kind() == KnowledgeKey.Kind.OBSERVATION))
+            this.links.values().stream().filter(r -> r.inputs().stream().anyMatch(LinkRule.Slot::hasObservations))
                     .map(LinkRule::pattern).forEach(patterns::add);
             projects.values().forEach(project -> project.allRequirements().stream()
                     .filter(r -> r.type() == ProjectRequirement.Type.EVIDENCE).map(ProjectRequirement::pattern).forEach(patterns::add));
@@ -321,6 +343,7 @@ public final class KnowledgeDefinitions {
             ideas = source.ideas;
             results = source.results;
             links = source.links;
+            materialTags = source.materialTags;
             itemRetrievalRules = source.itemRetrievalRules;
             projects = source.projects;
             initialKnowledge = source.initialKnowledge;
@@ -330,6 +353,9 @@ public final class KnowledgeDefinitions {
             behaviorIdeas = source.behaviorIdeas;
             interactionFilters = source.interactionFilters;
         }
+
+        /** Resolved shared tags; members remain typed predicates, not copied runtime observations. */
+        public Map<ResourceLocation, List<LinkRule.Slot>> materialTags() { return materialTags; }
 
         public List<ResourceLocation> orderedProjects() {
             return orderedProjects;
