@@ -134,8 +134,10 @@ public class VirtualItemGridElement extends UIElement{
         // Draw all stock counts above the finished item models with one buffer submission.
         for (int slot = 0; slot < visibleCount; slot++) {
             var label = itemList.get(startIndex + slot).getAmountLabel().getVisualOrderText();
-            int right = x + slot % cols * slotSize + 17;
-            int bottom = y + slot / cols * slotSize + 9 + mc.font.lineHeight;
+            int sx = x + slot % cols * slotSize + 1;
+            int sy = y + slot / cols * slotSize + 1;
+            int right = sx + 17;
+            int bottom = sy + 9 + mc.font.lineHeight;
             VirtualItemRenderer.drawCount(guiGraphics, mc.font, label, right, bottom, 200);
         }
         guiGraphics.flush();
