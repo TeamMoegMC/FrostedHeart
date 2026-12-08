@@ -51,9 +51,10 @@ public final class SnowyLeafTextureGameTests {
 
     @GameTest(template = "phase0a_empty", batch = "snowy_leaves_texture_coverage", timeoutTicks = 20)
     public static void holesCoverageMonotonicSubsetAndPalette(GameTestHelper helper) {
-        verifyMaskInvariants(helper, 16, 16, buildSymmetricLeafMask(16, 16), SPRUCE_LEAVES_ID);
-        verifyMaskInvariants(helper, 32, 32, buildSymmetricLeafMask(32, 32), JACK_PINE_LEAVES_ID);
-        verifyMaskInvariants(helper, 16, 16, buildFoliageClusterMask(16, 16), OAK_LEAVES_ID);
+        verifyMaskInvariants(helper, 16, 16, buildSymmetricLeafMask(16, 16), SPRUCE_LEAVES_ID, false);
+        verifyMaskInvariants(helper, 32, 32, buildSymmetricLeafMask(32, 32), JACK_PINE_LEAVES_ID, false);
+        verifyMaskInvariants(helper, 16, 16, buildFoliageClusterMask(16, 16), OAK_LEAVES_ID, false);
+        verifyMaskInvariants(helper, 16, 16, buildFullyOpaqueLeafMask(16, 16), CAUPONA_WALNUT_ID, true);
 
         // Fully transparent source must yield zero snow pixels with mid-snow RGB.
         int[] transparentSource = new int[16 * 16];
@@ -77,28 +78,181 @@ public final class SnowyLeafTextureGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "phase0a_empty", batch = "snowy_leaves_texture_gradient", timeoutTicks = 20)
-    public static void sideOrientationHasSmoothGradientAndBlendedSeams(GameTestHelper helper) {
-        ResourceLocation[] spriteIds = new ResourceLocation[] {
-                SPRUCE_LEAVES_ID,
-                OAK_LEAVES_ID,
-                JACK_PINE_LEAVES_ID,
-                CAUPONA_WALNUT_ID
-        };
-
-        int[] symmetric16 = buildSymmetricLeafMask(16, 16);
-        int[] symmetric32 = buildSymmetricLeafMask(32, 32);
+    @GameTest(template = "phase0a_empty", batch = "snowy_leaves_texture_caps_drape_frost", timeoutTicks = 20)
+    public static void capsDrapeAndMildFrostBehaveAsSpecified(GameTestHelper helper) {
         int[] foliage16 = buildFoliageClusterMask(16, 16);
-
-        for (ResourceLocation spriteId : spriteIds) {
-            for (int tier = 1; tier <= SnowyLeaves.MAX_TIER; tier++) {
-                assertTopHeavierThanBottom(helper, symmetric16, 16, 16, spriteId, tier);
-                assertTopHeavierThanBottom(helper, symmetric32, 32, 32, spriteId, tier);
+        int[] sideTier1 = SnowyLeafTextureGenerator.generateSnowOverlay(
+                foliage16,
+                16,
+                16,
+                OAK_LEAVES_ID,
+                SnowyLeafOrientation.SIDE,
+                1
+        );
+        int edgeOpaque = 0;
+        int edgeSnow = 0;
+        int deepOpaque = 0;
+        int deepSnow = 0;
+        for (int y = 0; y < 16; y++) {
+            int aboveRow = Math.floorMod(y - 1, 16) * 16;
+            int aboveTwoRow = Math.floorMod(y - 2, 16) * 16;
+            int rowOffset = y * 16;
+            for (int x = 0; x < 16; x++) {
+                int index = rowOffset + x;
+                if (FastColor.ABGR32.alpha(foliage16[index]) < SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD) {
+                    continue;
+                }
+                boolean aboveOpaque = FastColor.ABGR32.alpha(foliage16[aboveRow + x])
+                        >= SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD;
+                boolean aboveTwoOpaque = FastColor.ABGR32.alpha(foliage16[aboveTwoRow + x])
+                        >= SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD;
+                boolean snowy = FastColor.ABGR32.alpha(sideTier1[index])
+                        >= SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD;
+                if (!aboveOpaque) {
+                    edgeOpaque++;
+                    if (snowy) {
+                        edgeSnow++;
+                    }
+                } else if (aboveTwoOpaque) {
+                    deepOpaque++;
+                    if (snowy) {
+                        deepSnow++;
+                    }
+                }
             }
-            assertStackedSideSeamsBlend(helper, symmetric16, 16, 16, spriteId);
-            assertStackedSideSeamsBlend(helper, foliage16, 16, 16, spriteId);
-            assertStackedSideSeamsBlend(helper, symmetric32, 32, 32, spriteId);
         }
+        helper.assertTrue(edgeOpaque > 0 && deepOpaque > 0, "cluster test mask must have both edges and deep foliage");
+        double edgeFraction = edgeSnow / (double) edgeOpaque;
+        double deepFraction = deepSnow / (double) deepOpaque;
+        helper.assertTrue(edgeFraction > deepFraction,
+                "SIDE cluster caps must favor upper cluster edges (" + edgeFraction + ") over deep foliage ("
+                        + deepFraction + ")");
+
+        int[][] sideTiers16 = SnowyLeafTextureGenerator.generateSnowOverlays(
+                foliage16,
+                16,
+                16,
+                SPRUCE_LEAVES_ID,
+                SnowyLeafOrientation.SIDE
+        );
+        int[] drapeTopBandCounts = new int[SnowyLeaves.MAX_TIER];
+        for (int tier = 1; tier <= SnowyLeaves.MAX_TIER; tier++) {
+            int[] draped = SnowyLeafTextureGenerator.generateDrapedSideOverlay(
+                    sideTiers16[tier - 1],
+                    foliage16,
+                    16,
+                    16,
+                    SPRUCE_LEAVES_ID,
+                    tier
+            );
+            for (int x = 0; x < 16; x++) {
+                helper.assertTrue(
+                        FastColor.ABGR32.alpha(draped[x]) == 255,
+                        "draped SIDE top row must be fully snow-covered at x=" + x + " tier=" + tier
+                );
+            }
+            int topHalfSnow = 0;
+            int minRed = 255;
+            int maxRed = 0;
+            for (int y = 0; y < 16; y++) {
+                int rowOffset = y * 16;
+                for (int x = 0; x < 16; x++) {
+                    int index = rowOffset + x;
+                    int pixel = draped[index];
+                    int alpha = FastColor.ABGR32.alpha(pixel);
+                    if (alpha >= SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD) {
+                        assertSnowPalettePixel(helper, pixel);
+                        int red = FastColor.ABGR32.red(pixel);
+                        if (red < minRed) {
+                            minRed = red;
+                        }
+                        if (red > maxRed) {
+                            maxRed = red;
+                        }
+                        if (y < 7) {
+                            topHalfSnow++;
+                        }
+                    } else {
+                        helper.assertTrue(pixel == SnowyLeafTextureGenerator.TRANSPARENT_SNOW_PIXEL,
+                                "transparent draped pixel must carry mid-snow RGB");
+                    }
+                    if (y >= 9) {
+                        helper.assertTrue(pixel == sideTiers16[tier - 1][index],
+                                "drape must leave SIDE overlay untouched below the drape band at ("
+                                        + x + "," + y + ") tier=" + tier);
+                    }
+                }
+            }
+            if (tier == SnowyLeaves.MAX_TIER) {
+                helper.assertTrue(maxRed - minRed >= 45,
+                        "tier 3 draped snow must vary visibly across crests and shadows, got red span "
+                                + minRed + ".." + maxRed);
+            }
+            drapeTopBandCounts[tier - 1] = topHalfSnow;
+        }
+        helper.assertTrue(drapeTopBandCounts[2] >= drapeTopBandCounts[0],
+                "tier 3 drape must cover at least as much top band as tier 1");
+
+        // Large snow blotches on tier 3 TOP and SIDE must retain visible rounded-branch shading variation.
+        int[] topTier3 = SnowyLeafTextureGenerator.generateSnowOverlay(
+                foliage16,
+                16,
+                16,
+                SPRUCE_LEAVES_ID,
+                SnowyLeafOrientation.TOP,
+                SnowyLeaves.MAX_TIER
+        );
+        assertSnowBlotchHasShadingVariation(helper, sideTiers16[2], "SIDE tier 3");
+        assertSnowBlotchHasShadingVariation(helper, topTier3, "TOP tier 3");
+
+        // Verify mild cool frost tint math preserves untinted sentinel -1 and keeps evergreen contrast.
+        for (int tier = 0; tier <= SnowyLeaves.MAX_TIER; tier++) {
+            helper.assertTrue(SnowyLeafTextureGenerator.frostTintRgb(-1, tier) == -1,
+                    "untinted sentinel -1 must stay -1 at tier " + tier);
+        }
+        int spruceTint = 0x619961;
+        helper.assertTrue(SnowyLeafTextureGenerator.frostTintRgb(spruceTint, 0) == spruceTint,
+                "tier 0 frost must leave biome tint untouched");
+        int previousSpread = rgbSpread(spruceTint);
+        for (int tier = 1; tier <= SnowyLeaves.MAX_TIER; tier++) {
+            int frosted = SnowyLeafTextureGenerator.frostTintRgb(spruceTint, tier);
+            int spread = rgbSpread(frosted);
+            helper.assertTrue(spread < previousSpread,
+                    "frost tint spread must decrease monotonically at tier " + tier);
+            int red = (frosted >> 16) & 255;
+            int green = (frosted >> 8) & 255;
+            int blue = frosted & 255;
+            helper.assertTrue(green > red,
+                    "mild cool frost must retain green foliage contrast at tier " + tier + ": got ("
+                            + red + "," + green + "," + blue + ")");
+            helper.assertTrue(blue >= red,
+                    "mild cool frost must shift slightly cool (blue >= red) at tier " + tier);
+            previousSpread = spread;
+        }
+
+        // Verify pre-colored frosted base preserves cutout alpha and progressively cools opaque foliage.
+        int[] preColored = buildSymmetricLeafMask(16, 16);
+        int[] frostedFancy = SnowyLeafTextureGenerator.generateFrostedBase(preColored, 16, 16, 3, false);
+        int[] frostedFast = SnowyLeafTextureGenerator.generateFrostedBase(preColored, 16, 16, 3, true);
+        int changedOpaque = 0;
+        for (int index = 0; index < preColored.length; index++) {
+            int sourceAlpha = FastColor.ABGR32.alpha(preColored[index]);
+            helper.assertTrue(FastColor.ABGR32.alpha(frostedFast[index]) == 255,
+                    "frosted opaque base must force alpha 255");
+            if (sourceAlpha < SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD) {
+                helper.assertTrue(frostedFancy[index] == preColored[index],
+                        "fancy frosted base must leave transparent holes unchanged");
+                helper.assertTrue((frostedFast[index] & 0x00FFFFFF) == (preColored[index] & 0x00FFFFFF),
+                        "fast frosted base must preserve transparent hole RGB verbatim");
+            } else {
+                helper.assertTrue(FastColor.ABGR32.alpha(frostedFancy[index]) == sourceAlpha,
+                        "fancy frosted base must preserve opaque alpha");
+                if (frostedFancy[index] != preColored[index]) {
+                    changedOpaque++;
+                }
+            }
+        }
+        helper.assertTrue(changedOpaque > 0, "tier 3 pre-colored frosted base must frost opaque foliage pixels");
 
         helper.succeed();
     }
@@ -172,8 +326,11 @@ public final class SnowyLeafTextureGameTests {
                             int red = FastColor.ABGR32.red(pixel);
                             int green = FastColor.ABGR32.green(pixel);
                             int blue = FastColor.ABGR32.blue(pixel);
-                            helper.assertTrue(red >= 200 && green >= 200 && blue >= 200,
-                                    "mip " + mipLevel + " pixel must stay bright cool-white (RGB >= 200), got ("
+                            helper.assertTrue(
+                                    red >= SnowyLeafTextureGenerator.SHADED_RED - 2
+                                            && green >= SnowyLeafTextureGenerator.SHADED_GREEN - 2
+                                            && blue >= SnowyLeafTextureGenerator.SHADED_BLUE - 2,
+                                    "mip " + mipLevel + " pixel must stay bright vanilla snow-white, got ("
                                             + red + "," + green + "," + blue + ") for mask=" + maskIndex
                                             + " orient=" + orientation + " tier=" + tier);
                         }
@@ -239,11 +396,33 @@ public final class SnowyLeafTextureGameTests {
             for (int pixel : emptyChain[mipLevel]) {
                 helper.assertTrue(FastColor.ABGR32.alpha(pixel) == 0,
                         "empty mip level " + mipLevel + " must remain transparent");
-                helper.assertTrue(FastColor.ABGR32.red(pixel) >= 200
-                                && FastColor.ABGR32.green(pixel) >= 200
-                                && FastColor.ABGR32.blue(pixel) >= 200,
+                helper.assertTrue(FastColor.ABGR32.red(pixel) >= SnowyLeafTextureGenerator.SHADED_RED
+                                && FastColor.ABGR32.green(pixel) >= SnowyLeafTextureGenerator.SHADED_GREEN
+                                && FastColor.ABGR32.blue(pixel) >= SnowyLeafTextureGenerator.SHADED_BLUE,
                         "empty mip level " + mipLevel + " must carry mid-snow RGB");
             }
+        }
+
+        int[] sideOverlay = SnowyLeafTextureGenerator.generateSnowOverlay(
+                masks[0],
+                16,
+                16,
+                SPRUCE_LEAVES_ID,
+                SnowyLeafOrientation.SIDE,
+                3
+        );
+        int[] drapedOverlay = SnowyLeafTextureGenerator.generateDrapedSideOverlay(
+                sideOverlay,
+                masks[0],
+                16,
+                16,
+                SPRUCE_LEAVES_ID,
+                3
+        );
+        int[][] drapedChain = SnowyLeafMipmapGenerator.generateMipChain(drapedOverlay, 16, 16, 4);
+        for (int mipLevel = 1; mipLevel <= 3; mipLevel++) {
+            helper.assertTrue(opaqueCoverage(drapedChain[mipLevel]) > 0.0F,
+                    "draped SIDE mip " + mipLevel + " must preserve snow coverage");
         }
 
         helper.succeed();
@@ -251,13 +430,37 @@ public final class SnowyLeafTextureGameTests {
 
     @GameTest(template = "phase0a_empty", batch = "snowy_leaves_texture_ids_and_uv", timeoutTicks = 20)
     public static void spriteIdsOrientationAndQuadUvMathAreAccurate(GameTestHelper helper) {
-        helper.assertTrue(SnowyLeafSpriteIds.GENERATED_SPRITES_PER_TEXTURE == 10,
-                "expected 10 generated sprites per leaf texture");
+        helper.assertTrue(SnowyLeafSpriteIds.GENERATED_SPRITES_PER_TEXTURE == 19,
+                "expected 19 generated sprites per leaf texture");
 
         helper.assertTrue(
                 SnowyLeafSpriteIds.opaqueBase(SPRUCE_LEAVES_ID)
                         .equals(new ResourceLocation("frostedheart", "snowy_leaves/minecraft/block/spruce_leaves/opaque")),
                 "unexpected spruce opaque base sprite ID"
+        );
+        helper.assertTrue(
+                SnowyLeafSpriteIds.frostedBase(JACK_PINE_LEAVES_ID, 2)
+                        .equals(new ResourceLocation(
+                                "frostedheart",
+                                "snowy_leaves/frostedheart/block/tree/jack_pine_leaves/t2_frosted"
+                        )),
+                "unexpected jack pine tier-2 frosted base sprite ID"
+        );
+        helper.assertTrue(
+                SnowyLeafSpriteIds.frostedOpaqueBase(JACK_PINE_LEAVES_ID, 3)
+                        .equals(new ResourceLocation(
+                                "frostedheart",
+                                "snowy_leaves/frostedheart/block/tree/jack_pine_leaves/t3_frosted_opaque"
+                        )),
+                "unexpected jack pine tier-3 frosted opaque base sprite ID"
+        );
+        helper.assertTrue(
+                SnowyLeafSpriteIds.drapedSideOverlay(SPRUCE_LEAVES_ID, 3)
+                        .equals(new ResourceLocation(
+                                "frostedheart",
+                                "snowy_leaves/minecraft/block/spruce_leaves/t3_side_draped"
+                        )),
+                "unexpected spruce tier-3 draped side sprite ID"
         );
         helper.assertTrue(
                 SnowyLeafSpriteIds.snowOverlay(JACK_PINE_LEAVES_ID, 2, SnowyLeafOrientation.SIDE)
@@ -404,6 +607,30 @@ public final class SnowyLeafTextureGameTests {
         helper.assertTrue(Arrays.equals(firstOpaque, secondOpaque),
                 "opaque base generation must be bit-for-bit deterministic");
 
+        int[] firstDraped = SnowyLeafTextureGenerator.generateDrapedSideOverlay(
+                firstOverlay,
+                source,
+                16,
+                16,
+                SPRUCE_LEAVES_ID,
+                2
+        );
+        int[] secondDraped = SnowyLeafTextureGenerator.generateDrapedSideOverlay(
+                secondOverlay,
+                source,
+                16,
+                16,
+                SPRUCE_LEAVES_ID,
+                2
+        );
+        helper.assertTrue(Arrays.equals(firstDraped, secondDraped),
+                "draped SIDE overlay generation must be bit-for-bit deterministic");
+
+        int[] firstFrosted = SnowyLeafTextureGenerator.generateFrostedBase(source, 16, 16, 2, false);
+        int[] secondFrosted = SnowyLeafTextureGenerator.generateFrostedBase(source, 16, 16, 2, false);
+        helper.assertTrue(Arrays.equals(firstFrosted, secondFrosted),
+                "frosted base generation must be bit-for-bit deterministic");
+
         helper.succeed();
     }
 
@@ -412,11 +639,20 @@ public final class SnowyLeafTextureGameTests {
             int width,
             int height,
             int[] source,
-            ResourceLocation spriteId
+            ResourceLocation spriteId,
+            boolean allowFullyOpaque
     ) {
         int opaqueSourceCount = countOpaquePixels(source);
-        helper.assertTrue(opaqueSourceCount > 0 && opaqueSourceCount < source.length,
-                "synthetic test mask must contain both opaque leaves and transparent holes");
+        if (allowFullyOpaque) {
+            helper.assertTrue(opaqueSourceCount == source.length,
+                    "fully opaque test mask must have zero transparent holes");
+        } else {
+            helper.assertTrue(opaqueSourceCount > 0 && opaqueSourceCount < source.length,
+                    "synthetic test mask must contain both opaque leaves and transparent holes");
+        }
+
+        int scaleX = Math.max(1, width / 16);
+        int scaleY = Math.max(1, height / 16);
 
         for (SnowyLeafOrientation orientation : SnowyLeafOrientation.values()) {
             int[][] tiers = SnowyLeafTextureGenerator.generateSnowOverlays(source, width, height, spriteId, orientation);
@@ -424,7 +660,8 @@ public final class SnowyLeafTextureGameTests {
             for (int tierIndex = 0; tierIndex < tiers.length; tierIndex++) {
                 int tier = tierIndex + 1;
                 int[] overlay = tiers[tierIndex];
-                int snowyCount = 0;
+                int opaqueSnowyCount = 0;
+                boolean bridgingAllowed = tier >= 2 && orientation != SnowyLeafOrientation.BOTTOM;
 
                 for (int index = 0; index < overlay.length; index++) {
                     int sourceAlpha = FastColor.ABGR32.alpha(source[index]);
@@ -432,27 +669,34 @@ public final class SnowyLeafTextureGameTests {
                     int snowAlpha = FastColor.ABGR32.alpha(snowPixel);
 
                     if (sourceAlpha < SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD) {
-                        helper.assertTrue(snowAlpha == 0,
-                                "transparent leaf hole at " + index + " must never receive snow (orient="
-                                        + orientation + " tier=" + tier + ")");
+                        if (!bridgingAllowed) {
+                            helper.assertTrue(snowAlpha == 0,
+                                    "transparent leaf hole at " + index + " must never receive snow (orient="
+                                            + orientation + " tier=" + tier + ")");
+                        } else if (snowAlpha >= SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD) {
+                            int x = index % width;
+                            int y = index / width;
+                            int opaqueSnowNeighbors = countOpaqueSnowNeighbors(
+                                    source,
+                                    overlay,
+                                    width,
+                                    height,
+                                    x,
+                                    y,
+                                    scaleX,
+                                    scaleY
+                            );
+                            helper.assertTrue(opaqueSnowNeighbors >= 3,
+                                    "bridged transparent hole at (" + x + "," + y + ") must be enclosed by >= 3"
+                                            + " opaque snowy neighbors, found " + opaqueSnowNeighbors);
+                        }
                     }
 
                     if (snowAlpha >= SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD) {
-                        helper.assertTrue(snowAlpha == 255, "snowy pixel must have alpha 255");
-                        int red = FastColor.ABGR32.red(snowPixel);
-                        int green = FastColor.ABGR32.green(snowPixel);
-                        int blue = FastColor.ABGR32.blue(snowPixel);
-                        helper.assertTrue(
-                                red >= SnowyLeafTextureGenerator.SHADED_RED
-                                        && red <= SnowyLeafTextureGenerator.CREST_RED
-                                        && green >= SnowyLeafTextureGenerator.SHADED_GREEN
-                                        && green <= SnowyLeafTextureGenerator.CREST_GREEN
-                                        && blue >= SnowyLeafTextureGenerator.SHADED_BLUE
-                                        && blue <= SnowyLeafTextureGenerator.CREST_BLUE,
-                                "snowy pixel RGB out of cool-white palette bounds: ("
-                                        + red + "," + green + "," + blue + ")"
-                        );
-                        snowyCount++;
+                        assertSnowPalettePixel(helper, snowPixel);
+                        if (sourceAlpha >= SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD) {
+                            opaqueSnowyCount++;
+                        }
                     } else {
                         helper.assertTrue(snowPixel == SnowyLeafTextureGenerator.TRANSPARENT_SNOW_PIXEL,
                                 "non-snowy pixel must carry alpha 0 and mid-snow RGB");
@@ -460,9 +704,9 @@ public final class SnowyLeafTextureGameTests {
                 }
 
                 int expectedCount = (int) Math.round(opaqueSourceCount * (double) orientation.targetCoverage(tier));
-                helper.assertTrue(Math.abs(snowyCount - expectedCount) <= 1,
+                helper.assertTrue(Math.abs(opaqueSnowyCount - expectedCount) <= 1,
                         "coverage mismatch for " + width + "x" + height + " " + orientation + " tier " + tier
-                                + ": expected " + expectedCount + ", got " + snowyCount);
+                                + ": expected " + expectedCount + ", got " + opaqueSnowyCount);
             }
 
             // Strict monotonic subset: tier 1 subset tier 2 subset tier 3.
@@ -483,77 +727,92 @@ public final class SnowyLeafTextureGameTests {
         }
     }
 
-    private static void assertTopHeavierThanBottom(
-            GameTestHelper helper,
-            int[] source,
-            int width,
-            int height,
-            ResourceLocation spriteId,
-            int tier
-    ) {
-        int[] overlay = SnowyLeafTextureGenerator.generateSnowOverlay(
-                source,
-                width,
-                height,
-                spriteId,
-                SnowyLeafOrientation.SIDE,
-                tier
+    private static void assertSnowPalettePixel(GameTestHelper helper, int snowPixel) {
+        int snowAlpha = FastColor.ABGR32.alpha(snowPixel);
+        helper.assertTrue(snowAlpha == 255, "snowy pixel must have alpha 255");
+        int red = FastColor.ABGR32.red(snowPixel);
+        int green = FastColor.ABGR32.green(snowPixel);
+        int blue = FastColor.ABGR32.blue(snowPixel);
+        helper.assertTrue(
+                red >= SnowyLeafTextureGenerator.SHADED_RED
+                        && red <= SnowyLeafTextureGenerator.CREST_RED
+                        && green >= SnowyLeafTextureGenerator.SHADED_GREEN
+                        && green <= SnowyLeafTextureGenerator.CREST_GREEN
+                        && blue >= SnowyLeafTextureGenerator.SHADED_BLUE
+                        && blue <= SnowyLeafTextureGenerator.CREST_BLUE,
+                "snowy pixel RGB out of vanilla snow palette bounds: ("
+                        + red + "," + green + "," + blue + ")"
         );
-        int halfHeight = height / 2;
-        double topDensity = rowBandDensity(source, overlay, width, 0, halfHeight - 1);
-        double bottomDensity = rowBandDensity(source, overlay, width, halfHeight, height - 1);
-        helper.assertTrue(topDensity > bottomDensity,
-                "SIDE top-half snow density (" + topDensity + ") must strictly exceed bottom-half density ("
-                        + bottomDensity + ") for " + spriteId + " " + width + "x" + height + " tier " + tier);
     }
 
-    private static void assertStackedSideSeamsBlend(
-            GameTestHelper helper,
-            int[] source,
-            int width,
-            int height,
-            ResourceLocation spriteId
-    ) {
-        int[][] tiers = SnowyLeafTextureGenerator.generateSnowOverlays(
-                source,
-                width,
-                height,
-                spriteId,
-                SnowyLeafOrientation.SIDE
-        );
-        int quarterHeight = height / 4;
-        double tier3Bottom = rowBandDensity(source, tiers[2], width, height - quarterHeight, height - 1);
-        double tier2Top = rowBandDensity(source, tiers[1], width, 0, quarterHeight - 1);
-        double tier2Bottom = rowBandDensity(source, tiers[1], width, height - quarterHeight, height - 1);
-        double tier1Top = rowBandDensity(source, tiers[0], width, 0, quarterHeight - 1);
-
-        helper.assertTrue(Math.abs(tier3Bottom - tier2Top) <= 0.22,
-                "SIDE seam 3->2 jump too large for " + spriteId + " " + width + "x" + height
-                        + ": t3Bottom=" + tier3Bottom + ", t2Top=" + tier2Top);
-        helper.assertTrue(Math.abs(tier2Bottom - tier1Top) <= 0.22,
-                "SIDE seam 2->1 jump too large for " + spriteId + " " + width + "x" + height
-                        + ": t2Bottom=" + tier2Bottom + ", t1Top=" + tier1Top);
-        helper.assertTrue(tier2Bottom >= 0.20,
-                "SIDE tier 2 bottom quarter must retain snow instead of forming a hard stripe for "
-                        + spriteId + ": t2Bottom=" + tier2Bottom);
-    }
-
-    private static double rowBandDensity(int[] source, int[] overlay, int width, int firstRow, int lastRow) {
-        int opaqueCount = 0;
+    private static void assertSnowBlotchHasShadingVariation(GameTestHelper helper, int[] overlay, String label) {
+        int minRed = 255;
+        int maxRed = 0;
         int snowyCount = 0;
-        for (int y = firstRow; y <= lastRow; y++) {
-            int rowOffset = y * width;
-            for (int x = 0; x < width; x++) {
-                int index = rowOffset + x;
-                if (FastColor.ABGR32.alpha(source[index]) >= SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD) {
-                    opaqueCount++;
+        for (int pixel : overlay) {
+            if (FastColor.ABGR32.alpha(pixel) >= SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD) {
+                int red = FastColor.ABGR32.red(pixel);
+                if (red < minRed) {
+                    minRed = red;
                 }
-                if (FastColor.ABGR32.alpha(overlay[index]) >= SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD) {
-                    snowyCount++;
+                if (red > maxRed) {
+                    maxRed = red;
                 }
+                snowyCount++;
             }
         }
-        return opaqueCount == 0 ? 0.0 : snowyCount / (double) opaqueCount;
+        helper.assertTrue(snowyCount > 0, label + " must contain snowy pixels");
+        helper.assertTrue(maxRed - minRed >= 45,
+                label + " snow blotches must show rounded shading variation, got red span "
+                        + minRed + ".." + maxRed);
+    }
+
+    private static int countOpaqueSnowNeighbors(
+            int[] source,
+            int[] overlay,
+            int width,
+            int height,
+            int x,
+            int y,
+            int scaleX,
+            int scaleY
+    ) {
+        int count = 0;
+        int[] neighborIndices = new int[] {
+                (Math.floorMod(y - scaleY, height) * width) + x,
+                (Math.floorMod(y + scaleY, height) * width) + x,
+                (y * width) + Math.floorMod(x - scaleX, width),
+                (y * width) + Math.floorMod(x + scaleX, width)
+        };
+        for (int neighbor : neighborIndices) {
+            if (FastColor.ABGR32.alpha(source[neighbor]) >= SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD
+                    && FastColor.ABGR32.alpha(overlay[neighbor]) >= SnowyLeafTextureGenerator.OPAQUE_ALPHA_THRESHOLD) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static int rgbSpread(int rgb) {
+        int red = (rgb >> 16) & 255;
+        int green = (rgb >> 8) & 255;
+        int blue = rgb & 255;
+        int maximum = Math.max(red, Math.max(green, blue));
+        int minimum = Math.min(red, Math.min(green, blue));
+        return maximum - minimum;
+    }
+
+    private static int[] buildFullyOpaqueLeafMask(int width, int height) {
+        int[] pixels = new int[width * height];
+        for (int y = 0; y < height; y++) {
+            int rowOffset = y * width;
+            for (int x = 0; x < width; x++) {
+                int shade = 70 + (((x * 23) + (y * 31)) % 110);
+                int green = Math.min(255, shade + 35);
+                pixels[rowOffset + x] = SnowyLeafTextureGenerator.packAbgr(255, shade, green, shade - 8);
+            }
+        }
+        return pixels;
     }
 
     private static int[] buildSymmetricLeafMask(int width, int height) {

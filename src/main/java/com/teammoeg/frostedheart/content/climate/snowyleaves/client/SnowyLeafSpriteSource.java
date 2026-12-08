@@ -79,11 +79,24 @@ public final class SnowyLeafSpriteSource implements SpriteSource {
             ResourceLocation opaqueId = SnowyLeafSpriteIds.opaqueBase(sourceTextureId);
             output.add(opaqueId, new OpaqueBaseSpriteSupplier(sharedTexture, opaqueId));
 
+            for (int tier = 1; tier <= SnowyLeaves.MAX_TIER; tier++) {
+                ResourceLocation frostedId = SnowyLeafSpriteIds.frostedBase(sourceTextureId, tier);
+                output.add(frostedId, new FrostedBaseSpriteSupplier(sharedTexture, frostedId, tier, false));
+
+                ResourceLocation frostedOpaqueId = SnowyLeafSpriteIds.frostedOpaqueBase(sourceTextureId, tier);
+                output.add(frostedOpaqueId, new FrostedBaseSpriteSupplier(sharedTexture, frostedOpaqueId, tier, true));
+            }
+
             for (SnowyLeafOrientation orientation : SnowyLeafOrientation.values()) {
                 for (int tier = 1; tier <= SnowyLeaves.MAX_TIER; tier++) {
                     ResourceLocation overlayId = SnowyLeafSpriteIds.snowOverlay(sourceTextureId, tier, orientation);
                     output.add(overlayId, new SnowOverlaySpriteSupplier(sharedTexture, overlayId, orientation, tier));
                 }
+            }
+
+            for (int tier = 1; tier <= SnowyLeaves.MAX_TIER; tier++) {
+                ResourceLocation drapedId = SnowyLeafSpriteIds.drapedSideOverlay(sourceTextureId, tier);
+                output.add(drapedId, new DrapedSideOverlaySpriteSupplier(sharedTexture, drapedId, tier));
             }
             registeredTextures++;
         }
@@ -182,6 +195,26 @@ public final class SnowyLeafSpriteSource implements SpriteSource {
                 return null;
             }
             return cachedTiers[tierIndex];
+        }
+
+        @Nullable
+        private synchronized int[] getDrapedSideOverlayPixels(int tier) {
+            DecodedFrame frame = getDecodedFrame();
+            if (frame == null) {
+                return null;
+            }
+            int[] sideOverlay = getOverlayPixels(SnowyLeafOrientation.SIDE, tier);
+            if (sideOverlay == null) {
+                return null;
+            }
+            return SnowyLeafTextureGenerator.generateDrapedSideOverlay(
+                    sideOverlay,
+                    frame.pixels(),
+                    frame.width(),
+                    frame.height(),
+                    this.sourceTextureId,
+                    tier
+            );
         }
 
         private void release() {
@@ -288,6 +321,124 @@ public final class SnowyLeafSpriteSource implements SpriteSource {
                 }
                 NativeImage image = SnowSpriteContents.createImageFromPixels(
                         overlayPixels,
+                        frame.width(),
+                        frame.height()
+                );
+                return new SnowSpriteContents(
+                        this.spriteId,
+                        new FrameSize(frame.width(), frame.height()),
+                        image
+                );
+            } finally {
+                releaseOnce();
+            }
+        }
+
+        @Override
+        public void discard() {
+            releaseOnce();
+        }
+
+        private void releaseOnce() {
+            if (this.released.compareAndSet(false, true)) {
+                this.sharedTexture.release();
+            }
+        }
+    }
+
+    private static final class FrostedBaseSpriteSupplier implements SpriteSupplier {
+        private final SharedLeafTexture sharedTexture;
+        private final ResourceLocation spriteId;
+        private final int tier;
+        private final boolean forceOpaque;
+        private final AtomicBoolean released = new AtomicBoolean(false);
+
+        private FrostedBaseSpriteSupplier(
+                SharedLeafTexture sharedTexture,
+                ResourceLocation spriteId,
+                int tier,
+                boolean forceOpaque
+        ) {
+            this.sharedTexture = sharedTexture;
+            this.spriteId = spriteId;
+            this.tier = tier;
+            this.forceOpaque = forceOpaque;
+        }
+
+        @Override
+        @Nullable
+        public SpriteContents get() {
+            try {
+                DecodedFrame frame = this.sharedTexture.getDecodedFrame();
+                if (frame == null) {
+                    return null;
+                }
+                int[] frostedPixels = SnowyLeafTextureGenerator.generateFrostedBase(
+                        frame.pixels(),
+                        frame.width(),
+                        frame.height(),
+                        this.tier,
+                        this.forceOpaque
+                );
+                NativeImage image = SnowSpriteContents.createImageFromPixels(
+                        frostedPixels,
+                        frame.width(),
+                        frame.height()
+                );
+                return new SpriteContents(
+                        this.spriteId,
+                        new FrameSize(frame.width(), frame.height()),
+                        image,
+                        AnimationMetadataSection.EMPTY,
+                        null
+                );
+            } finally {
+                releaseOnce();
+            }
+        }
+
+        @Override
+        public void discard() {
+            releaseOnce();
+        }
+
+        private void releaseOnce() {
+            if (this.released.compareAndSet(false, true)) {
+                this.sharedTexture.release();
+            }
+        }
+    }
+
+    private static final class DrapedSideOverlaySpriteSupplier implements SpriteSupplier {
+        private final SharedLeafTexture sharedTexture;
+        private final ResourceLocation spriteId;
+        private final int tier;
+        private final AtomicBoolean released = new AtomicBoolean(false);
+
+        private DrapedSideOverlaySpriteSupplier(
+                SharedLeafTexture sharedTexture,
+                ResourceLocation spriteId,
+                int tier
+        ) {
+            this.sharedTexture = sharedTexture;
+            this.spriteId = spriteId;
+            this.tier = tier;
+        }
+
+        @Override
+        @Nullable
+        public SpriteContents get() {
+            try {
+                DecodedFrame frame = this.sharedTexture.getDecodedFrame();
+                if (frame == null) {
+                    return null;
+                }
+                int[] drapedPixels = this.sharedTexture.getDrapedSideOverlayPixels(this.tier);
+                if (drapedPixels == null) {
+                    return null;
+                }
+                NativeImage image = SnowSpriteContents.createImageFromPixels(
+                        drapedPixels,
                         frame.width(),
                         frame.height()
                 );

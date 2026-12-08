@@ -21,38 +21,77 @@ package com.teammoeg.frostedheart.content.climate.snowyleaves.client;
 
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.snowyleaves.SnowyLeaves;
+import com.teammoeg.frostedheart.content.climate.snowyleaves.texture.SnowyLeafTextureGenerator;
+import com.teammoeg.frostedheart.mixin.client.BlockColorsAccessor_SnowyLeaves;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.color.block.BlockColor;
 import net.minecraft.client.renderer.block.BlockModelShaper;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.client.resources.model.MultiPartBakedModel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.client.event.ModelEvent;
+import net.minecraftforge.client.event.RegisterColorHandlersEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.ForgeRegistries;
+import org.jetbrains.annotations.Nullable;
 
 /**
- * Mod-bus client lifecycle hooks that wrap snowy {@link LeavesBlock} state models and pre-bake their
- * overlay quads once the blocks texture atlas has been uploaded.
+ * Mod-bus client lifecycle hooks that wrap snowy {@link LeavesBlock} state models, pre-bake their
+ * overlay quads once the blocks texture atlas has been uploaded, and wrap leaf biome tints with mild frost.
  */
 @OnlyIn(Dist.CLIENT)
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class SnowyLeavesClientEvents {
     private SnowyLeavesClientEvents() {
+    }
+
+    /**
+     * Wraps existing {@link BlockColor} handlers on snowable leaves to apply progressive mild cool frost.
+     */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onRegisterBlockColors(RegisterColorHandlersEvent.Block event) {
+        Map<Holder.Reference<Block>, BlockColor> registeredColors =
+                ((BlockColorsAccessor_SnowyLeaves) event.getBlockColors()).frostedheart$getBlockColors();
+        int wrappedBlocks = 0;
+
+        for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : ForgeRegistries.BLOCKS.getEntries()) {
+            Block block = entry.getValue();
+            if (!(block instanceof LeavesBlock)) {
+                continue;
+            }
+            if (!SnowyLeaves.isSnowableLeaf(block.defaultBlockState())) {
+                continue;
+            }
+
+            Holder.Reference<Block> delegateHolder = ForgeRegistries.BLOCKS.getDelegateOrThrow(block);
+            BlockColor existingColor = registeredColors.get(delegateHolder);
+            if (existingColor == null || existingColor instanceof FrostedLeafBlockColor) {
+                continue;
+            }
+
+            event.register(new FrostedLeafBlockColor(existingColor), block);
+            wrappedBlocks++;
+        }
+
+        FHMain.LOGGER.debug("Wrapped {} tinted snowy leaf block color handlers", wrappedBlocks);
     }
 
     /**
@@ -190,6 +229,32 @@ public final class SnowyLeavesClientEvents {
             result = (31 * result) + this.selectors.hashCode();
             result = (31 * result) + this.tier;
             return result;
+        }
+    }
+
+    private static final class FrostedLeafBlockColor implements BlockColor {
+        private final BlockColor delegate;
+
+        private FrostedLeafBlockColor(BlockColor delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public int getColor(
+                BlockState state,
+                @Nullable BlockAndTintGetter level,
+                @Nullable BlockPos pos,
+                int tintIndex
+        ) {
+            int baseColor = this.delegate.getColor(state, level, pos, tintIndex);
+            if (baseColor == -1 || !SnowyLeaves.isSnowableLeaf(state)) {
+                return baseColor;
+            }
+            int tier = state.getValue(SnowyLeaves.SNOW);
+            if (tier <= SnowyLeaves.MIN_TIER) {
+                return baseColor;
+            }
+            return SnowyLeafTextureGenerator.frostTintRgb(baseColor, tier);
         }
     }
 }

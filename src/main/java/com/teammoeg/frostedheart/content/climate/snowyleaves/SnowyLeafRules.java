@@ -26,6 +26,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -43,6 +44,13 @@ public final class SnowyLeafRules {
      */
     public static boolean isCanopyGapPassThrough(BlockState state) {
         return state.isAir() || state.is(Blocks.SNOW) || state.is(Blocks.SNOW_BLOCK);
+    }
+
+    /**
+     * Checks whether the block above a leaf carries snow cover that triggers the hanging side drape.
+     */
+    public static boolean isSnowCoverForDrape(BlockState state) {
+        return state.getBlock() instanceof SnowLayerBlock || state.is(Blocks.SNOW_BLOCK);
     }
 
     /**

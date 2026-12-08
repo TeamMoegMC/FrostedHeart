@@ -25,9 +25,9 @@ import net.minecraft.core.Direction;
  * Face orientation classes for procedural snowy leaf overlay sprites.
  */
 public enum SnowyLeafOrientation {
-    TOP("top", 0.30F, 0.62F, 0.90F),
-    SIDE("side", 0.25F, 0.55F, 0.85F),
-    BOTTOM("bottom", 0.15F, 0.38F, 0.68F);
+    TOP("top", 0.26F, 0.54F, 0.80F),
+    SIDE("side", 0.26F, 0.54F, 0.80F),
+    BOTTOM("bottom", 0.06F, 0.16F, 0.30F);
 
     private final String serializedName;
     private final float tier1Coverage;

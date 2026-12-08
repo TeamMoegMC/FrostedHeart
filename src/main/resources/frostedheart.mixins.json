@@ -122,6 +122,7 @@
     "client.embeddium.SodiumWorldRendererAccessor",
     "client.embeddium.ChunkRenderListAccessor",
     "client.embeddium.SortedRenderListsAccessor",
+    "client.BlockColorsAccessor_SnowyLeaves",
     "client.BossHealthOverlayAccess",
     "client.ChatScreenMixin",
     "client.ClientChunkCacheMixin_LightPillars",

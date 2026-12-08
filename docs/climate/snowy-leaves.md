@@ -1,13 +1,13 @@
 # Snowy Leaves
 
-- Status: `current` (source, GameTests, and Overworld `runClient` visuals verified; Embeddium Fast Leaves Quality, *Fabulous!*, and Oculus shaderpack toggles not separately recorded)
-- Last verified: `2026-12-06`
-- Scope: Purely visual, climate-reactive 4-tier snow accumulation across vanilla, FrostedHeart, and modded `LeavesBlock`s, including chunk-promotion worldgen, runtime snowfall and thawing, procedural texture and coverage-preserving mipmap synthesis, and zero-bias client model rendering.
+- Status: `current` (source, GameTests, and Overworld `runClient` visuals verified; Embeddium Fast Leaves Quality, *Fabulous!*, Embeddium off, Oculus shaderpack toggles, and `F3+T` reload not separately recorded)
+- Last verified: `2026-12-08`
+- Scope: Purely visual, climate-reactive 4-tier snow accumulation across vanilla, FrostedHeart, and modded `LeavesBlock`s, including chunk-promotion worldgen, runtime snowfall and thawing, procedural cushioned/draped snow texture and coverage-preserving mipmap synthesis, cold foliage frosting, and zero-bias client model rendering.
 - Code anchors:
   - Blockstate and mechanics (`com.teammoeg.frostedheart.content.climate.snowyleaves`): `SnowyLeaves`, `SnowyLeafRules`, `SnowyLeafWorldgen`, `LeavesBlockMixin_Snowy`, `ClimateBlockUpdates`
   - Pure-Java texture and UV math (`com.teammoeg.frostedheart.content.climate.snowyleaves.texture`): `SnowyLeafOrientation`, `SnowyLeafSpriteIds`, `SnowyLeafTextureGenerator`, `SnowyLeafMipmapGenerator`, `SnowyLeafQuadMath`
-  - Client atlas and model pipeline (`com.teammoeg.frostedheart.content.climate.snowyleaves.client`): `SpriteResourceLoaderMixin_SnowyLeaves`, `SnowyLeafTextureDiscovery`, `SnowyLeafSpriteSource`, `SnowSpriteContents`, `SnowyLeavesBakedModel`, `SnowyLeavesClientEvents`
-  - Mixin config: `src/main/resources/frostedheart.mixins.json` (`minecraft.climate.LeavesBlockMixin_Snowy`, `client.SpriteResourceLoaderMixin_SnowyLeaves`)
+  - Client atlas and model pipeline (`com.teammoeg.frostedheart.content.climate.snowyleaves.client`): `SpriteResourceLoaderMixin_SnowyLeaves`, `BlockColorsAccessor_SnowyLeaves`, `SnowyLeafTextureDiscovery`, `SnowyLeafSpriteSource`, `SnowSpriteContents`, `SnowyLeavesBakedModel`, `SnowyLeavesClientEvents`
+  - Mixin config: `src/main/resources/frostedheart.mixins.json` (`minecraft.climate.LeavesBlockMixin_Snowy`, `client.SpriteResourceLoaderMixin_SnowyLeaves`, `client.BlockColorsAccessor_SnowyLeaves`)
   - Tests (`frostedheart_snowy_leaves`): `SnowyLeavesGameTests`, `SnowyLeafTextureGameTests`
 
 ## 1. Blockstate Contract And Constants
@@ -56,20 +56,25 @@ Worldgen and runtime snowfall share the same pass-through predicate (`SnowyLeafR
 
 All pixel-buffer, sprite-ID, and UV-remapping classes live in `...snowyleaves.texture` with no client-only imports so they run on dedicated servers.
 
-- **Sprite IDs (`SnowyLeafSpriteIds`):** For each discovered leaf texture `<ns>:<path>` on `TextureAtlas.LOCATION_BLOCKS`, `10` sprites are generated:
+- **Sprite IDs (`SnowyLeafSpriteIds`):** For each discovered leaf texture `<ns>:<path>` on `TextureAtlas.LOCATION_BLOCKS`, `19` sprites are generated:
   - Fast-mode opaque base: `frostedheart:snowy_leaves/<ns>/<path>/opaque`
+  - Frosted bases for untinted pre-colored leaves (`tier` in `1..3`): `frostedheart:snowy_leaves/<ns>/<path>/t<tier>_frosted` (Fancy) and `.../t<tier>_frosted_opaque` (Fast)
   - Snow overlays (`tier` in `1..3`, `orientation` in `{top, side, bottom}`): `frostedheart:snowy_leaves/<ns>/<path>/t<tier>_<orientation>`
-- **Overlay synthesis (`SnowyLeafTextureGenerator`):**
-  - Operates on row-major ABGR32 arrays; places snow strictly on opaque leaf pixels (`alpha >= 128`) so Fancy cutout holes stay transparent.
-  - Ranks opaque pixels once per `(sourceSpriteId, orientation)` by `0.50 * noise + 0.25 * density3x3 + 0.15 * luminance` using deterministic FNV-1a seeded 2-octave wrapped value noise (`0.65`) plus per-texel hash (`0.35`). On `SIDE`, rank-normalizes the 2D score onto `[0, 1]` and adds `0.30 * (0.5 - v)` so vertical seams across stacked `3 -> 2 -> 1 -> 0` canopies blend smoothly.
+  - Draped `SIDE` overlays under snow cover (`tier` in `1..3`): `frostedheart:snowy_leaves/<ns>/<path>/t<tier>_side_draped`
+- **Overlay, drape, and frost synthesis (`SnowyLeafTextureGenerator`):**
+  - Operates on row-major ABGR32 arrays with texture-resolution scaling (`scaleX = max(1, width / 16)`, `scaleY = max(1, height / 16)`).
+  - Grows monotonic snow masks (`tier 1 subset tier 2 subset tier 3`) across opaque leaf pixels (`alpha >= 128`) using a deterministic FNV-1a seeded greedy cluster-cap pass accelerated with a lazy max-heap and union-find clump tracking. `SIDE` favors exposed upper edges of foliage clusters with vertical stacking (`MAX_RUN = 5`, `STACK_BONUS = 0.22`), `TOP` grows organic cushions (`MAX_CLUMP = 6`), and `BOTTOM` applies a light clinging dusting.
   - Target snow fractions of opaque leaf pixels (`SnowyLeafOrientation`):
-    - `TOP`: `0.30`, `0.62`, `0.90`
-    - `SIDE`: `0.25`, `0.55`, `0.85`
-    - `BOTTOM`: `0.15`, `0.38`, `0.68`
-  - Rank thresholding guarantees `tier 1 subset tier 2 subset tier 3`. Snowy pixels are shaded in cool-white (`RGB(212, 225, 238)` to `RGB(246, 250, 255)`) with `alpha = 255`; transparent pixels keep `alpha = 0` with mid snow RGB `(232, 240, 248)` to prevent dark filtering fringes.
+    - `TOP`: `0.26`, `0.54`, `0.80`
+    - `SIDE`: `0.26`, `0.54`, `0.80`
+    - `BOTTOM`: `0.06`, `0.16`, `0.30`
+  - On `TOP` and `SIDE` tiers `2..3`, a single non-cascading pass bridges transparent 1-texel pinholes surrounded on at least `3` orthogonal sides by opaque snowy foliage, turning dense pads into solid snow cushions while preserving open cutout silhouettes and strict tier subset monotonicity.
+  - Shades snow across a vanilla cyan-white ramp (`SHADED RGB(170, 205, 214)` -> `MID RGB(218, 239, 242)` -> `CREST RGB(255, 255, 255)`) using a periodic 2-octave branch-mound heightfield combined with smoothed leaf relief (`computeBranchMoundField`), directional bump slopes, vertical pad curvature (`distAbove` / `distBelow`), concave pinhole shading, and crystalline crest sparkles. Transparent pixels keep `alpha = 0` with mid snow RGB `(218, 239, 242)` to prevent dark filtering fringes.
+  - `generateDrapedSideOverlay` adds a contoured scalloped hanging snow band (`1..2 / 2..4 / 3..6` px across tiers `1..3`, bridging holes inside the top band with a `1`-row clear separation below the shaded lip) matching vanilla `grass_block_snow`.
+  - Cold dark-evergreen foliage frost (`desaturate 0.25 / 0.48 / 0.65`, `whiten 0.03 / 0.07 / 0.12` toward `RGB(175, 200, 218)`) is computed via `frostTintRgb` (preserving `-1`) for biome-tinted leaves and `generateFrostedBase` for untinted pre-colored leaves.
   - Fast-mode opaque base copies source RGB verbatim and forces `alpha = 255`.
 - **Coverage-preserving mipmaps (`SnowyLeafMipmapGenerator`):**
-  - Averages snowy texels in linear RGB (`gamma = 2.2`) so distant snow stays bright white instead of darkening into gray.
+  - Averages snowy texels in linear RGB (`gamma = 2.2`) so distant snow stays bright cyan-white instead of darkening into gray.
   - Ranks mip texels with non-zero snow coverage (deterministic spatial hash tie-breaking) and activates the top `round(targetCoverage * mipTexelCount)` texels (`alpha = 255`), preserving distant Tier 1-3 visibility and monotonic density across mip levels (`1x1` threshold `0.35`).
 
 ## 4. Client Atlas Injection And Zero-Bias Model Pipeline
@@ -77,9 +82,11 @@ All pixel-buffer, sprite-ID, and UV-remapping classes live in `...snowyleaves.te
 - **Atlas injection (`SpriteResourceLoaderMixin_SnowyLeaves`, `SnowyLeafTextureDiscovery`, `SnowyLeafSpriteSource`, `SnowSpriteContents`):**
   - Appends `SnowyLeafSpriteSource.INSTANCE` when `SpriteResourceLoader.load` loads `minecraft:blocks`.
   - `SnowyLeafTextureDiscovery` scans registered snowable `LeavesBlock`s and walks blockstate `variants`/`multipart`, model `parent` chains, and Forge `children` sub-models to collect concrete leaf texture IDs.
-  - `SnowyLeafSpriteSource` decodes each source texture once via a refcounted `LazyLoadedImage` (`10` references, guarded release on `get()` and `discard()`, frame-0 sizing via `AnimationMetadataSection.calculateFrameSize`), registering `1` plain `SpriteContents` (opaque base) and `9` `SnowSpriteContents` (overriding `increaseMipLevel` with `SnowyLeafMipmapGenerator`).
-- **Model wrapping and rendering (`SnowyLeavesBakedModel`, `SnowyLeavesClientEvents`):**
+  - `SnowyLeafSpriteSource` decodes each source texture once via a refcounted `LazyLoadedImage` (`19` references, guarded release on `get()` and `discard()`, frame-0 sizing via `AnimationMetadataSection.calculateFrameSize`), registering `7` plain `SpriteContents` (`opaque` + `6` frosted bases with standard leaf mipmaps) and `12` `SnowSpriteContents` (`9` base overlays + `3` draped side overlays overriding `increaseMipLevel` with `SnowyLeafMipmapGenerator`).
+- **Model wrapping, `ModelData` drape, and foliage frost (`SnowyLeavesBakedModel`, `SnowyLeavesClientEvents`, `BlockColorsAccessor_SnowyLeaves`):**
+  - On `RegisterColorHandlersEvent.Block` (`EventPriority.LOWEST`), `SnowyLeavesClientEvents.onRegisterBlockColors` inspects existing providers through `BlockColorsAccessor_SnowyLeaves` and re-registers wrapped `FrostedLeafBlockColor` instances for tinted snowable leaves via `event.register(...)`, so both vanilla rendering and Embeddium's `BlockColorsMixin` apply `SnowyLeafTextureGenerator.frostTintRgb`.
   - On `ModelEvent.ModifyBakingResult` (`EventPriority.LOWEST`), wraps every snowable `LeavesBlock` state with `snow > 0` in a deduplicated `SnowyLeavesBakedModel` (per `(baseModel, tier)` for static models, per `(multiPartModel, selectors, tier)` for `MultiPartBakedModel`). States with `snow == 0` keep their original `BakedModel`.
-  - On `ModelEvent.BakingCompleted` (main thread, after `AtlasSet.StitchResult::upload`), calls `bakeQuads(blockAtlas)` on every unique wrapper, remapping UVs via `SnowyLeafQuadMath.remapQuadVerticesUv` with zero vertex bias and `tintIndex = -1` on snow overlays.
-  - Always returns `ChunkRenderTypeSet.of(RenderType.cutoutMipped())` (matching vanilla `minecraft:grass_block`). In `getQuads`, checks `ItemBlockRenderTypes.getRenderLayers(state).contains(RenderType.cutoutMipped())` to select pre-baked immutable `fancyQuads[7]` or `fastQuads[7]` with `0 B` heap allocation (falling back to dynamic augmentation for `WeightedBakedModel`/custom `IDynamicBakedModel`, keeping secondary face decals cutout in Fast mode, and falling back to base quads whenever a generated sprite is absent).
-  - Server block updates trigger client section remeshing via standard `ClientLevel.sendBlockUpdated` -> `LevelRenderer.blockChanged` without requiring a `ModelManager` mixin.
+  - On `ModelEvent.BakingCompleted` (main thread, after `AtlasSet.StitchResult::upload`), calls `bakeQuads(blockAtlas)` on every unique wrapper, pre-baking Fancy/Fast undraped and draped quad tables via `SnowyLeafQuadMath.remapQuadVerticesUv` with zero vertex bias and `tintIndex = -1` on snow overlays. Base quads with `tintIndex < 0` (untinted pre-colored leaves such as `frostedheart:jack_pine_leaves` and `minecraft:azalea_leaves`) are remapped to the frosted base sprites.
+  - `SnowyLeavesBakedModel.getModelData` checks `pos.above()` against `SnowyLeafRules.isSnowCoverForDrape` (`SnowLayerBlock` or `Blocks.SNOW_BLOCK`) using a `ThreadLocal<BlockPos.MutableBlockPos>` and static `DRAPED_MODEL_DATA` singleton (`0 B` allocation, no extra blockstate property).
+  - Always returns `ChunkRenderTypeSet.of(RenderType.cutoutMipped())` (matching vanilla `minecraft:grass_block`). In `getQuads`, checks `ItemBlockRenderTypes.getRenderLayers(state).contains(RenderType.cutoutMipped())` and `DRAPED_PROPERTY` to select pre-baked immutable quad tables with `0 B` heap allocation (falling back to dynamic augmentation for `WeightedBakedModel`/custom `IDynamicBakedModel`, keeping secondary face decals cutout in Fast mode, and falling back to base quads whenever a generated sprite is absent).
+  - Server block updates and snow-layer changes trigger client section remeshing via standard `ClientLevel.sendBlockUpdated` -> `LevelRenderer.blockChanged` (including across 16-block section boundaries for `pos.above()`) without requiring a `ModelManager` mixin.

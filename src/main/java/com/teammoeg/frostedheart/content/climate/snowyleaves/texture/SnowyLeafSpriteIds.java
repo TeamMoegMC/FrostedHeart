@@ -29,7 +29,10 @@ public final class SnowyLeafSpriteIds {
     public static final String NAMESPACE = "frostedheart";
     public static final String PATH_PREFIX = "snowy_leaves";
     public static final int GENERATED_SPRITES_PER_TEXTURE =
-            1 + (SnowyLeaves.MAX_TIER * SnowyLeafOrientation.values().length);
+            1
+                    + (SnowyLeaves.MAX_TIER * SnowyLeafOrientation.values().length)
+                    + SnowyLeaves.MAX_TIER
+                    + (SnowyLeaves.MAX_TIER * 2);
 
     private SnowyLeafSpriteIds() {
     }
@@ -41,6 +44,42 @@ public final class SnowyLeafSpriteIds {
         return new ResourceLocation(
                 NAMESPACE,
                 PATH_PREFIX + "/" + sourceSprite.getNamespace() + "/" + sourceSprite.getPath() + "/opaque"
+        );
+    }
+
+    /**
+     * Builds the atlas sprite ID for a Fancy-mode frosted base sprite used by untinted pre-colored leaves.
+     */
+    public static ResourceLocation frostedBase(ResourceLocation sourceSprite, int tier) {
+        int clampedTier = Math.max(1, Math.min(SnowyLeaves.MAX_TIER, tier));
+        return new ResourceLocation(
+                NAMESPACE,
+                PATH_PREFIX
+                        + "/"
+                        + sourceSprite.getNamespace()
+                        + "/"
+                        + sourceSprite.getPath()
+                        + "/t"
+                        + clampedTier
+                        + "_frosted"
+        );
+    }
+
+    /**
+     * Builds the atlas sprite ID for a Fast-mode opaque frosted base sprite used by untinted pre-colored leaves.
+     */
+    public static ResourceLocation frostedOpaqueBase(ResourceLocation sourceSprite, int tier) {
+        int clampedTier = Math.max(1, Math.min(SnowyLeaves.MAX_TIER, tier));
+        return new ResourceLocation(
+                NAMESPACE,
+                PATH_PREFIX
+                        + "/"
+                        + sourceSprite.getNamespace()
+                        + "/"
+                        + sourceSprite.getPath()
+                        + "/t"
+                        + clampedTier
+                        + "_frosted_opaque"
         );
     }
 
@@ -64,6 +103,24 @@ public final class SnowyLeafSpriteIds {
                         + clampedTier
                         + "_"
                         + orientation.serializedName()
+        );
+    }
+
+    /**
+     * Builds the atlas sprite ID for a SIDE snow overlay with the hanging snow drape under a snow layer.
+     */
+    public static ResourceLocation drapedSideOverlay(ResourceLocation sourceSprite, int tier) {
+        int clampedTier = Math.max(1, Math.min(SnowyLeaves.MAX_TIER, tier));
+        return new ResourceLocation(
+                NAMESPACE,
+                PATH_PREFIX
+                        + "/"
+                        + sourceSprite.getNamespace()
+                        + "/"
+                        + sourceSprite.getPath()
+                        + "/t"
+                        + clampedTier
+                        + "_side_draped"
         );
     }
 
