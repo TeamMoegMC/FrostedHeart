@@ -2058,7 +2058,7 @@ Stage 3/4 长期模拟从食物 recipe 读取四通道原始值，经共享 `/40
 - 直接写在木板上的说明文字都贴一条纸签、用深色字（`BoardDraw.textOnWood`），只有空岗位的虚线框保持浅色。
 - 布告板或镇长印章开着时，提示弹窗和右上角的原版弹窗（研究完成、进度）都先不画，关上后接着出
   （`TipOverlay`、`ToastComponentMixin`，按 `HidesSidebarButtons.isOpen()` 判断）。
-- 仓库库存页的 `VirtualItemGridElement` 只画可见物品，按格绘制图标和耐久等装饰，再统一绘制白字深色描边的数量。`WarehouseViewPresenter` 在打开概览页时才计算库存前十名。
+- 仓库库存页的 `VirtualItemGridElement` 通过公共 `VirtualItemRenderer` 只画可见物品，按格绘制图标和耐久等装饰，再统一绘制白字、普通阴影的数量（不使用整圈描边）。数量标签宽度超过 16 像素时缩至 80%，更长标签进一步缩小至 16 像素宽；保持右下对齐并在 Z+200 层绘制。`WarehouseViewPresenter` 在打开概览页时才计算库存前十名。
 
 #### 一致的说法
 

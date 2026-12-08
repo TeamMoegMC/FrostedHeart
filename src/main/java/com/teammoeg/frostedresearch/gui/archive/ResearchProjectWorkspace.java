@@ -39,6 +39,7 @@ import com.teammoeg.frostedresearch.research.clues.Clue;
 import com.teammoeg.frostedresearch.research.clues.MinigameClue;
 import com.teammoeg.frostedresearch.research.effects.Effect;
 import net.minecraft.client.gui.GuiGraphics;
+import com.teammoeg.chorda.client.ui.VirtualItemRenderer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
@@ -297,10 +298,14 @@ final class ResearchProjectWorkspace extends UIElement {
         for (MaterialRenderData material : detail.materials) {
             int itemX = x + material.xOffset;
             int itemY = y + material.yOffset;
-            graphics.renderItem(material.stack, itemX, itemY);
-            graphics.drawString(getFont(), material.count, x + material.countXOffset, itemY + 10,
-                    0xFFFFFFFF, true);
+            VirtualItemRenderer.drawItem(graphics, getFont(), material.stack, itemX, itemY);
         }
+        for (MaterialRenderData material : detail.materials) {
+            VirtualItemRenderer.drawCount(graphics, getFont(), material.count,
+                    x + material.xOffset + 17,
+                    y + material.yOffset + 9 + getFont().lineHeight, 200);
+        }
+        graphics.flush();
         return y + detail.materialsHeight;
     }
 
@@ -749,9 +754,9 @@ final class ResearchProjectWorkspace extends UIElement {
             }
             int xOffset = index % columns * 21;
             int yOffset = 14 + index / columns * 20;
-            String count = String.valueOf(required.getSecond());
+            FormattedCharSequence count = Component.literal(String.valueOf(required.getSecond())).getVisualOrderText();
             materials.add(new MaterialRenderData(
-                    items[0], count, xOffset, yOffset, xOffset + 13 - getFont().width(count)));
+                    items[0], count, xOffset, yOffset));
         }
         return List.copyOf(materials);
     }
@@ -855,10 +860,9 @@ final class ResearchProjectWorkspace extends UIElement {
 
     private record MaterialRenderData(
             ItemStack stack,
-            String count,
+            FormattedCharSequence count,
             int xOffset,
-            int yOffset,
-            int countXOffset) {
+            int yOffset) {
     }
 
     private record ClueRowRenderData(

@@ -24,6 +24,7 @@ import java.util.function.Supplier;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.teammoeg.chorda.client.ClientUtils;
+import com.teammoeg.chorda.client.ui.VirtualItemRenderer;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.MouseButton;
 import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
@@ -127,30 +128,17 @@ public class VirtualItemGridElement extends UIElement{
             ItemStack display = itemList.get(startIndex + slot).getDisplayStack();
             int sx = x + slot % cols * slotSize + 1;
             int sy = y + slot / cols * slotSize + 1;
-            guiGraphics.renderItem(display, sx, sy);
-            guiGraphics.renderItemDecorations(mc.font, display, sx, sy);
+            VirtualItemRenderer.drawItem(guiGraphics, mc.font, display, sx, sy);
         }
 
         // Draw all stock counts above the finished item models with one buffer submission.
-        guiGraphics.pose().pushPose();
-        guiGraphics.pose().translate(0, 0, 200);
         for (int slot = 0; slot < visibleCount; slot++) {
             var label = itemList.get(startIndex + slot).getAmountLabel().getVisualOrderText();
-            int labelWidth = mc.font.width(label);
-            // Match request-chest counts, fitting unusually long labels inside the slot.
-            float countScale = labelWidth > 16 ? Math.min(0.8F, 16F / labelWidth) : 1F;
-            float sx = x + slot % cols * slotSize + 17 - labelWidth * countScale;
-            float sy = y + slot / cols * slotSize + 9 + mc.font.lineHeight * (1F - countScale);
-            guiGraphics.pose().pushPose();
-            guiGraphics.pose().translate(sx, sy, 0);
-            guiGraphics.pose().scale(countScale, countScale, 1F);
-            mc.font.drawInBatch8xOutline(label, 0, 0, 0xFFFFFFFF, 0xFF2C2C2A,
-                    guiGraphics.pose().last().pose(),
-                    guiGraphics.bufferSource(), net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
-            guiGraphics.pose().popPose();
+            int right = x + slot % cols * slotSize + 17;
+            int bottom = y + slot / cols * slotSize + 9 + mc.font.lineHeight;
+            VirtualItemRenderer.drawCount(guiGraphics, mc.font, label, right, bottom, 200);
         }
         guiGraphics.flush();
-        guiGraphics.pose().popPose();
 
         if (isMouseOver() && getMouseX() >= 0 && getMouseY() >= 0) {
             int col = (int) getMouseX() / slotSize;

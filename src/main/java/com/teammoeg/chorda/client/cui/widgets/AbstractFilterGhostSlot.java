@@ -26,11 +26,10 @@ import com.teammoeg.chorda.client.cui.base.MouseButton;
 import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
 import com.teammoeg.chorda.client.cui.base.UIElement;
 import com.teammoeg.chorda.client.icon.FlatIcon;
-import com.teammoeg.chorda.client.ui.CGuiHelper;
+import com.teammoeg.chorda.client.ui.VirtualItemRenderer;
 import com.teammoeg.chorda.math.Colors;
 
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -103,13 +102,11 @@ public abstract class AbstractFilterGhostSlot extends UIElement {
 
         ItemStack stack = getDisplayStack();
         if (!stack.isEmpty()) {
-            CGuiHelper.drawItem(graphics, stack, x, y, 0, true, null);
+            VirtualItemRenderer.drawItem(graphics, getFont(), stack, x, y);
             if (shouldDrawCount()) {
                 int count = getCurrentValue();
                 if (count != 1) {
-                    {
-                        drawCount(graphics, x, y, getCurrentValue());
-                    }
+                    drawCount(graphics, x, y, count);
                 }
             }
         }
@@ -123,20 +120,10 @@ public abstract class AbstractFilterGhostSlot extends UIElement {
 
     /** 绘制数量文本（右下角），可根据需要重写 */
     protected void drawCount(GuiGraphics graphics, int x, int y, int value) {
-        String s = Integer.toString(value);
-        Font font = getFont();
-        int width = font.width(s);
-        graphics.pose().pushPose();
-        if (width > 16) {
-            width = (int) (width * 0.8);
-            graphics.pose().translate(x + 18 - width, y + 11, 350.0F);
-            graphics.pose().scale(0.8f, 0.8f, 1f);
-            graphics.drawString(font, s, 0, 0, 16777215, true);
-        } else {
-            graphics.pose().translate(0, 0, 350.0F);
-            graphics.drawString(font, s, x + 18 - width, y + 9, 16777215, true);
-        }
-        graphics.pose().popPose();
+        VirtualItemRenderer.drawCount(graphics, getFont(),
+                Component.literal(Integer.toString(value)).getVisualOrderText(),
+                x + 18, y + 9 + getFont().lineHeight, 350);
+        graphics.flush();
     }
 
     // ---------- 交互逻辑 ----------
