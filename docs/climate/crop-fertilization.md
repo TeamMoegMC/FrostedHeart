@@ -49,3 +49,7 @@
 日志：`build/fertilizer-validation-expanded-20261130/logs/latest.log`。
 这些结算用例直接推进年龄并调用结算事件，没有提高随机刻速率，
 不构成自然随机生长耗时、增速倍率或扣费概率分布的统计验证。
+
+## 棉花
+
+`frostedheart:cotton` 为八阶段耕地作物，以 `frostedheart:cotton_seeds` 种植，支持骨粉和现有作物肥料。未成熟破坏掉落一粒种子；成熟掉落两粒种子及 1～3 个 `frostedheart:cotton_fiber`（`forge:fibers`）。温度配方 `plant_temperature/cotton.json` 暂沿用小麦的温度范围和七天生长周期。种子暂通过创造模式获取，未增加自然生成或配方。

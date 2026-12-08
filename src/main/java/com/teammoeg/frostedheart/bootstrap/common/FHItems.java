@@ -1201,6 +1201,12 @@ thinner.png
             .model(FHBlockStateGen.existingItemModel())
             .properties(p -> p.food(FHFoodProperties.DRIED_WOLFBERRIES))
             .register();
+    public static final ItemEntry<Item> COTTON_FIBER = REGISTRATE.item("cotton_fiber", Item::new)
+            .model(FHBlockStateGen.existingItemModel()).lang("Cotton Fiber").register();
+    public static final ItemEntry<net.minecraft.world.item.ItemNameBlockItem> COTTON_SEEDS = REGISTRATE
+            .item("cotton_seeds", p -> new net.minecraft.world.item.ItemNameBlockItem(FHBlocks.COTTON.get(), p))
+            .model(FHBlockStateGen.existingItemModel()).lang("Cotton Seeds").register();
+
     public static final ItemEntry<Item> rye = REGISTRATE
             .item("rye", Item::new)
             .model(FHBlockStateGen.existingItemModel())

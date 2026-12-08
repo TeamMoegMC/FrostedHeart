@@ -1260,6 +1260,14 @@ public class FHBlocks {
             .loot((lt, b) -> lt.add(b,
                     lt.createSingleItemTableWithSilkTouch(b, Items.RAW_COPPER, ConstantValue.exactly(1))))
             .register();
+    public static final BlockEntry<com.teammoeg.frostedheart.content.agriculture.CottonBlock> COTTON = REGISTRATE
+            .block("cotton", p -> new com.teammoeg.frostedheart.content.agriculture.CottonBlock(FHProps.cropProps))
+            .blockstate(FHBlockStateGen.existed())
+            .loot(FHLootGen.existed())
+            .tag(BlockTags.CROPS)
+            .lang("Cotton")
+            .register();
+
     public static final BlockEntry<RyeBlock> RYE_BLOCK = REGISTRATE.block("rye_block", p -> new RyeBlock(FHProps.cropProps))
             .blockstate(FHBlockStateGen.existed())
             .loot(FHLootGen.existed())
