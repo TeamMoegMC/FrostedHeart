@@ -53,3 +53,7 @@
 ## 棉花
 
 `frostedheart:cotton` 为八阶段耕地作物，以 `frostedheart:cotton_seeds` 种植，支持骨粉和现有作物肥料。未成熟破坏掉落一粒种子；成熟掉落两粒种子及 1～3 个 `frostedheart:cotton_fiber`（`forge:fibers`）。温度配方 `plant_temperature/cotton.json` 暂沿用小麦的温度范围和七天生长周期。种子暂通过创造模式获取，未增加自然生成或配方。
+
+## 施肥耕地的湿润肥沃度
+
+`FertilizedFarmlandBlock.isFertile` 与原版湿润耕地一致：`MOISTURE > 0` 时提供原版肥沃生长加成，干燥时不提供。该判定与肥料类型、等级独立，避免施肥替换耕地方块后丢失湿润加成。

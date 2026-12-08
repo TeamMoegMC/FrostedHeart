@@ -137,7 +137,7 @@ public class CropFertilizationGameTests {
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void gradeAndPartialGrowthCalculation(GameTestHelper helper) {
         var level = helper.getLevel();
-        BlockPos pos = helper.absolutePos(new BlockPos(2, 3, 2));
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 3, 2)).atY(200);
         level.setBlock(pos.east(), Blocks.GLOWSTONE.defaultBlockState(), 18);
         helper.runAfterDelay(10, () -> {
             CropBlock wheat = (CropBlock) Blocks.WHEAT;
@@ -149,7 +149,9 @@ public class CropFertilizationGameTests {
                 level.setBlock(pos.below(), soil, 18);
                 level.setBlock(pos, wheat.getStateForAge(0), 18);
                 growToMaturity(level, pos);
-                helper.assertTrue(harvestCount(level, pos) == 7 * (int) grade.productivity,
+                int actual=harvestCount(level,pos);
+                System.out.println("FERTILIZER_YIELD "+grade+" full="+actual+" soil="+level.getBlockState(pos.below())+" crop="+level.getBlockState(pos));
+                helper.assertTrue(actual == 7 * (int) grade.productivity,
                     grade + " full-cycle yield");
                 level.setBlock(pos, wheat.getStateForAge(0), 18);
                 level.setBlock(pos, wheat.getStateForAge(4), 18);
@@ -159,6 +161,48 @@ public class CropFertilizationGameTests {
             }
             helper.succeed();
         });
+    }
+
+    /** Checks charging probability separately from random growth and depletion cleanup. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 200)
+    public static void consumptionAcrossTypesAndGrades(GameTestHelper helper) {
+        var level=helper.getLevel();
+        var pos=helper.absolutePos(new BlockPos(2,3,2)).atY(200);
+        CropBlock wheat=(CropBlock)Blocks.WHEAT;
+        for(var type:Fertilizer.FertilizerType.values()) for(var grade:Fertilizer.FertilizerGrade.values()) {
+            var soil=FHBlocks.FERTILIZED_FARMLAND.getDefaultState().setValue(FertilizedDirt.FERTILIZER,type)
+                .setValue(FertilizedDirt.GRADE,grade).setValue(FertilizedDirt.STORAGE,8)
+                .setValue(net.minecraft.world.level.block.FarmBlock.MOISTURE,7);
+            helper.assertTrue(soil.isFertile(level,pos.below()),"moist fertilized soil is fertile");
+            helper.assertTrue(!soil.setValue(net.minecraft.world.level.block.FarmBlock.MOISTURE,0).isFertile(level,pos.below()),"dry fertilized soil is not fertile");
+            int charged=0;
+            for(int trial=0;trial<1600;trial++) {
+                level.setBlock(pos.below(),soil,18);
+                level.setBlock(pos,wheat.getStateForAge(0),18);
+                CropFertilization.before(level,pos);
+                CropFertilization.after(new BlockEvent.CropGrowEvent.Post(level,pos,level.getBlockState(pos),level.getBlockState(pos)));
+                helper.assertTrue(level.getBlockState(pos.below()).equals(soil),"unchanged crop is free");
+                CropFertilization.before(level,pos);
+                level.setBlock(pos,wheat.getStateForAge(1),18);
+                CropFertilization.after(new BlockEvent.CropGrowEvent.Post(level,pos,wheat.getStateForAge(0),level.getBlockState(pos)));
+                int remaining=level.getBlockState(pos.below()).getValue(FertilizedDirt.STORAGE);
+                helper.assertTrue(remaining==7||remaining==8,"one growth spends at most one unit");
+                charged+=8-remaining;
+            }
+            helper.assertTrue(charged>=140&&charged<=260,"1/8 consumption: "+type+"/"+grade+" charged="+charged);
+            boolean depleted=false;
+            for(int trial=0;trial<200&&!depleted;trial++) {
+                level.setBlock(pos.below(),soil.setValue(FertilizedDirt.STORAGE,1),18);
+                level.setBlock(pos,wheat.getStateForAge(0),18);
+                CropFertilization.before(level,pos);
+                level.setBlock(pos,wheat.getStateForAge(1),18);
+                CropFertilization.after(new BlockEvent.CropGrowEvent.Post(level,pos,wheat.getStateForAge(0),level.getBlockState(pos)));
+                depleted=level.getBlockState(pos.below()).is(Blocks.FARMLAND);
+            }
+            helper.assertTrue(depleted&&level.getBlockState(pos.below()).getValue(net.minecraft.world.level.block.FarmBlock.MOISTURE)==7,"depletion restores moist farmland");
+            System.out.println("FERTILIZER_CONSUMPTION "+type+"/"+grade+" charged="+charged+"/1600");
+        }
+        helper.succeed();
     }
 
     private static void growToMaturity(net.minecraft.server.level.ServerLevel level, BlockPos pos) {
