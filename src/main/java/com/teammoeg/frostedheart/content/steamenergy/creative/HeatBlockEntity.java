@@ -23,13 +23,12 @@ import com.simibubi.create.content.equipment.goggles.IHaveGoggleInformation;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
-import com.teammoeg.frostedheart.content.climate.render.TemperatureGoogleRenderer;
+import com.teammoeg.frostedheart.content.climate.render.goggle.TemperatureGoggleRenderer;
 import com.teammoeg.frostedheart.content.steamenergy.ClientHeatNetworkData;
 import com.teammoeg.frostedheart.content.steamenergy.HeatEndpoint;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetwork;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetworkProvider;
 import com.teammoeg.frostedheart.util.Lang;
-
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -63,8 +62,8 @@ public class HeatBlockEntity extends SmartBlockEntity implements HeatNetworkProv
 
         Lang.tooltip("heat_stats").forGoggles(tooltip);
 
-        if (TemperatureGoogleRenderer.hasHeatNetworkData()) {
-            ClientHeatNetworkData data = TemperatureGoogleRenderer.getHeatNetworkData();
+        if (TemperatureGoggleRenderer.hasHeatNetworkData()) {
+            ClientHeatNetworkData data = TemperatureGoggleRenderer.getHeatNetworkData();
 
             Lang.translate("tooltip", "pressure.network")
                     .style(GRAY)

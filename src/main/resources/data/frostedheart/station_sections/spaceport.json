@@ -1,0 +1,79 @@
+{
+  "levels": [
+    {
+      "role": "port",
+      "tier": 1,
+      "slots": 4,
+      "ring": "outer",
+      "days": 4,
+      "workers": 0,
+      "research": 160,
+      "inputs": {
+        "electric": 24
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 48,
+        "component": 16,
+        "equipment": 8
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "cargo": 500.0,
+        "passengers": 4.0,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "port",
+      "tier": 2,
+      "slots": 4,
+      "ring": "outer",
+      "days": 5,
+      "workers": 0,
+      "research": 260,
+      "inputs": {
+        "electric": 36
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 96,
+        "component": 32,
+        "equipment": 16
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "cargo": 750.0,
+        "passengers": 6.0,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "port",
+      "tier": 3,
+      "slots": 4,
+      "ring": "outer",
+      "days": 6,
+      "workers": 0,
+      "research": 360,
+      "inputs": {
+        "electric": 48
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 144,
+        "component": 48,
+        "equipment": 24
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "cargo": 1000.0,
+        "passengers": 8.0,
+        "failure": 0.002
+      }
+    }
+  ]
+}

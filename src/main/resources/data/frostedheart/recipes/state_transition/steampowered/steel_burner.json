@@ -1,0 +1,8 @@
+{
+  "type": "frostedheart:state_transition",
+  "conditions": [{"type": "forge:mod_loaded", "modid": "steampowered"}],
+  "block": {"Name": "steampowered:steel_burner"},
+  "all_states": true,
+  "face_conductance_w_per_k": {"up": 5.6},
+  "solid_contact_boost": {"up": 4.178571428571429}
+}

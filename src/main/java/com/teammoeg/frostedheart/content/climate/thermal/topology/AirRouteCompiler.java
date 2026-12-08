@@ -390,6 +390,12 @@ final class AirRouteCompiler {
                 && component.missingBricks.isEmpty();
     }
 
+    /** First material-side face along the selected path to air, including indirect paths. */
+    int firstFace(long position) {
+        Component component = at(position);
+        return component.outletSteps[component.indexes.get(position)] & 7;
+    }
+
     double normalizedResistance(long position) {
         Component component = at(position);
         return component.pathResistance[component.indexes.get(position)];
@@ -397,6 +403,7 @@ final class AirRouteCompiler {
 
     BlockBrickLayout publishRoutes(long origin, BlockBrickLayout layout) {
         if (layout == null) return null;
+        if (capturedPositionCount() == 0) return layout.withAirRoutes(0, null, null);
         long mask = 0;
         long[] targets = null;
         AirRouteValidity[] validity = null;
@@ -459,6 +466,8 @@ final class AirRouteCompiler {
             }
             if (!interested) continue;
             for (long brick : component.memberBricks) requireBrick(desired, brick);
+            if (component.surfaceBricks != null && component.ready && !component.portRegions.isEmpty())
+                for (long brick : component.surfaceBricks) requireBrick(desired, brick);
             if (component.ready && component.portRegions.isEmpty()) {
                 for (long brick : component.missingBricks) requireBrick(desired, brick);
             }
@@ -482,6 +491,8 @@ final class AirRouteCompiler {
         final LongOpenHashSet memberBricks = new LongOpenHashSet(4),
                 missingBricks = new LongOpenHashSet(2),
                 edgeOwners = new LongOpenHashSet(2);
+        // Cross-Brick surface targets follow an already interested passage.
+        LongOpenHashSet surfaceBricks;
         final IntArrayList portNodes = new IntArrayList();
         final LongArrayList portRegions = new LongArrayList();
         final LongArrayList portAirBlocks = new LongArrayList();
@@ -497,7 +508,8 @@ final class AirRouteCompiler {
         long[] airRegionIds, edgeFirst, edgeSecond;
         double[] edgeResistance;
         int[] heap, heapPositions;
-        int[] outletPortIndices;
+        // Upper bits select the outlet; low three bits select the first material-side face on that route.
+        int[] outletSteps;
         ThermalFragment.AirFaceTrace[] portTraces;
         int heapSize;
         int candidateCount;
@@ -514,13 +526,14 @@ final class AirRouteCompiler {
             meter.array(positions.elements()); meter.array(ventilation.elements());
             meter.container(indexes, positions.size(), 12); meter.container(dependencies, dependencies.size(), 16);
             meter.container(memberBricks, memberBricks.size(), 8); meter.container(missingBricks, missingBricks.size(), 8);
+            if (surfaceBricks != null) meter.container(surfaceBricks, surfaceBricks.size(), 8);
             meter.container(edgeOwners, edgeOwners.size(), 8); meter.array(portNodes.elements());
             meter.array(portRegions.elements()); meter.array(portAirBlocks.elements()); meter.array(portAirFaces.elements());
             meter.array(portResistance.elements()); meter.container(outletTraces, outletTraces.size(), 16);
             meter.container(candidates, candidates.size(), 16);
             for (var candidate : candidates.values()) meter.container(candidate, candidate.size(), 16);
             meter.array(pathResistance); meter.array(airRegionIds); meter.array(edgeFirst); meter.array(edgeSecond);
-            meter.array(edgeResistance); meter.array(heap); meter.array(heapPositions); meter.array(outletPortIndices);
+            meter.array(edgeResistance); meter.array(heap); meter.array(heapPositions); meter.array(outletSteps);
             meter.array(portTraces);
             if (portTraces != null) for (var trace : portTraces) if (trace != null) {
                 meter.objectOnce(trace, 40); meter.array(trace.blocks()); meter.array(trace.faces());
@@ -548,8 +561,9 @@ final class AirRouteCompiler {
                     + AirBackingMeter.shallowArrayBytes(pathResistance) + AirBackingMeter.shallowArrayBytes(airRegionIds)
                     + AirBackingMeter.shallowArrayBytes(edgeFirst) + AirBackingMeter.shallowArrayBytes(edgeSecond)
                     + AirBackingMeter.shallowArrayBytes(edgeResistance) + AirBackingMeter.shallowArrayBytes(heap)
-                    + AirBackingMeter.shallowArrayBytes(heapPositions) + AirBackingMeter.shallowArrayBytes(outletPortIndices)
+                    + AirBackingMeter.shallowArrayBytes(heapPositions) + AirBackingMeter.shallowArrayBytes(outletSteps)
                     + AirBackingMeter.shallowArrayBytes(portTraces);
+            if (surfaceBricks != null) bytes += AirBackingMeter.containerBackingBytes(surfaceBricks, surfaceBricks.size(), 8);
             for (var targets : candidates.values()) bytes += AirBackingMeter.containerBackingBytes(targets, targets.size(), 16);
             if (portTraces != null) {
                 bytes += 40L * (portTraces.length + outletTraces.size());
@@ -596,8 +610,8 @@ final class AirRouteCompiler {
                         pathResistance = new double[positions.size()];
                         Arrays.fill(pathResistance, Double.POSITIVE_INFINITY);
                         airRegionIds = new long[positions.size()];
-                        outletPortIndices = new int[positions.size()];
-                        Arrays.fill(outletPortIndices, -1);
+                        outletSteps = new int[positions.size()];
+                        Arrays.fill(outletSteps, -1);
                         heap = new int[positions.size()];
                         heapPositions = new int[positions.size()];
                         Arrays.fill(heapPositions, -1);
@@ -609,6 +623,8 @@ final class AirRouteCompiler {
                     int x = BlockPos.getX(position),
                             y = BlockPos.getY(position),
                             z = BlockPos.getZ(position);
+                    int passage = view.signatureAtWorld(x, y, z);
+                    long passageBrick = brick(position);
                     for (int face = 0; face < 6; face++) {
                         long neighbor =
                                 BlockPos.asLong(
@@ -655,6 +671,10 @@ final class AirRouteCompiler {
                                 continue;
                             }
                             add(neighbor, signature, view, owner);
+                        } else if (brick(neighbor) != passageBrick
+                                && signatures.passageSurfaceFraction(passage, signature, face) > 0) {
+                            if (surfaceBricks == null) surfaceBricks = new LongOpenHashSet(2);
+                            surfaceBricks.add(brick(neighbor));
                         }
                     }
                     used += 6;
@@ -667,7 +687,7 @@ final class AirRouteCompiler {
                     improve(
                             portNodes.getInt(port),
                             portResistance.getDouble(port),
-                            portRegions.getLong(port), port);
+                            portRegions.getLong(port), port << 3 | (portAirFaces.getByte(port) ^ 1));
                     used++;
                 } else if (stage == PROPAGATE_RESISTANCE) {
                     if (heapSize == 0) {
@@ -687,7 +707,7 @@ final class AirRouteCompiler {
                                     pathResistance[node]
                                             + 50.0 / ventilation.getInt(node)
                                             + 50.0 / ventilation.getInt(next),
-                                    airRegionIds[node], outletPortIndices[node]);
+                                    airRegionIds[node], (outletSteps[node] & ~7) | (face ^ 1));
                     }
                     used += 6;
                 } else {
@@ -830,13 +850,13 @@ final class AirRouteCompiler {
             candidateCount = 0;
         }
 
-        void improve(int node, double candidateResistance, long airRegionId, int outletPort) {
+        void improve(int node, double candidateResistance, long airRegionId, int outletStep) {
             if (candidateResistance > pathResistance[node]
                     || candidateResistance == pathResistance[node]
                             && airRegionId >= airRegionIds[node]) return;
             pathResistance[node] = candidateResistance;
             airRegionIds[node] = airRegionId;
-            outletPortIndices[node] = outletPort;
+            outletSteps[node] = outletStep;
             int index = heapPositions[node];
             if (index < 0) {
                 index = heapSize++;
@@ -890,8 +910,8 @@ final class AirRouteCompiler {
         Component component = at(position);
         if (component == null || !component.ready) return null;
         int index = component.indexes.get(position);
-        if (index < 0 || component.outletPortIndices[index] < 0) return null;
-        return component.portTraces[component.outletPortIndices[index]];
+        if (index < 0 || component.outletSteps[index] < 0) return null;
+        return component.portTraces[component.outletSteps[index] >>> 3];
     }
 
     static long brickPosition(WorkerPageStore.PageState page, int brick) {

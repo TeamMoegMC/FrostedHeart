@@ -1,0 +1,76 @@
+{
+  "levels": [
+    {
+      "role": "residential",
+      "tier": 1,
+      "slots": 1,
+      "ring": "any",
+      "days": 1,
+      "workers": 0,
+      "research": 0,
+      "inputs": {
+        "electric": 4,
+        "oxygen": 2
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 12,
+        "component": 4
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "beds": 8.0,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "residential",
+      "tier": 2,
+      "slots": 1,
+      "ring": "any",
+      "days": 2,
+      "workers": 0,
+      "research": 100,
+      "inputs": {
+        "electric": 6,
+        "oxygen": 3
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 24,
+        "component": 8
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "beds": 12.0,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "residential",
+      "tier": 3,
+      "slots": 1,
+      "ring": "any",
+      "days": 3,
+      "workers": 0,
+      "research": 200,
+      "inputs": {
+        "electric": 8,
+        "oxygen": 4
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 36,
+        "component": 12
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "beds": 16.0,
+        "failure": 0.002
+      }
+    }
+  ]
+}

@@ -47,6 +47,8 @@ import com.teammoeg.frostedheart.content.climate.block.ThinIceBlock;
 import com.teammoeg.frostedheart.content.climate.block.IcicleBlock;
 import com.teammoeg.frostedheart.content.climate.block.EaveIcicleBlock;
 import com.teammoeg.frostedheart.content.climate.block.wardrobe.WardrobeBlock;
+import com.teammoeg.frostedheart.content.climate.block.stove.CassetteStoveBlock;
+import com.teammoeg.frostedheart.content.climate.block.stove.IronRoomStoveBlock;
 import com.teammoeg.frostedheart.content.climate.player.thermalitem.ThermalReservoirBlock;
 import com.teammoeg.frostedheart.content.climate.player.thermalitem.WarmStoneItem;
 import com.teammoeg.frostedheart.content.climate.player.thermalitem.WearableThermalProfile;
@@ -165,6 +167,7 @@ public class FHBlocks {
             .register();
 
     public static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, FHMain.MODID);
+    public static final RegistryObject<com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchBlock> PATTERN_WORKBENCH = register("pattern_workbench", com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchBlock::new, block -> new net.minecraft.world.item.BlockItem(block, new net.minecraft.world.item.Item.Properties()));
 
     @Deprecated
     protected static <T extends Block> RegistryObject<T> register(String name, Supplier<T> block, String itemName, Function<T, Item> item) {
@@ -1257,6 +1260,14 @@ public class FHBlocks {
             .loot((lt, b) -> lt.add(b,
                     lt.createSingleItemTableWithSilkTouch(b, Items.RAW_COPPER, ConstantValue.exactly(1))))
             .register();
+    public static final BlockEntry<com.teammoeg.frostedheart.content.agriculture.CottonBlock> COTTON = REGISTRATE
+            .block("cotton", p -> new com.teammoeg.frostedheart.content.agriculture.CottonBlock(FHProps.cropProps))
+            .blockstate(FHBlockStateGen.existed())
+            .loot(FHLootGen.existed())
+            .tag(BlockTags.CROPS)
+            .lang("Cotton")
+            .register();
+
     public static final BlockEntry<RyeBlock> RYE_BLOCK = REGISTRATE.block("rye_block", p -> new RyeBlock(FHProps.cropProps))
             .blockstate(FHBlockStateGen.existed())
             .loot(FHLootGen.existed())
@@ -2327,6 +2338,26 @@ public class FHBlocks {
             .build()
             .register();
 
+    public static final BlockEntry<CassetteStoveBlock> CASSETTE_STOVE = REGISTRATE
+            .block("cassette_stove", CassetteStoveBlock::new)
+            .properties(p -> p.mapColor(MapColor.METAL).sound(SoundType.METAL)
+                    .strength(2.0F, 6.0F).requiresCorrectToolForDrops().noOcclusion())
+            .blockstate(FHBlockStateGen.existed())
+            .tag(BlockTags.MINEABLE_WITH_PICKAXE, FHTags.Blocks.METAL_MACHINES.tag)
+            .item().model(FHBlockStateGen.existingItemModel()).build()
+            .lang("Cassette Stove")
+            .register();
+
+    public static final BlockEntry<IronRoomStoveBlock> IRON_ROOM_STOVE = REGISTRATE
+            .block("iron_room_stove", IronRoomStoveBlock::new)
+            .properties(p -> p.mapColor(MapColor.METAL).sound(SoundType.METAL)
+                    .strength(3.0F, 10.0F).requiresCorrectToolForDrops().noOcclusion())
+            .blockstate(FHBlockStateGen.existed())
+            .tag(BlockTags.MINEABLE_WITH_PICKAXE, FHTags.Blocks.METAL_MACHINES.tag)
+            .item().model(FHBlockStateGen.existingItemModel()).build()
+            .lang("Cast-Iron Room Stove")
+            .register();
+
     // CHARGER
     public static final BlockEntry<ChargerBlock> CHARGER = REGISTRATE.block("charger", ChargerBlock::new)
             .properties(t -> t.mapColor(MapColor.STONE)
@@ -2614,6 +2645,30 @@ public class FHBlocks {
             .simpleItem()
             .lang("Transport Station")
             .register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.town.buildings.workshop.CraftingWorkshopBlock> CRAFTING_WORKSHOP = REGISTRATE
+        .block("crafting_workshop", com.teammoeg.frostedheart.content.town.buildings.workshop.CraftingWorkshopBlock::new)
+        .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
+        .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
+        .transform(axeOnly())
+        .blockstate((ctx, provider) -> {
+            var side = provider.modLoc("block/transport_station");
+            provider.simpleBlock(ctx.get(), provider.models().cube(ctx.getName(), provider.mcLoc("block/spruce_planks"),
+                provider.mcLoc("block/crafting_table_top"), side, side, side, side).texture("particle", side));
+        })
+        .simpleItem().lang("Crafting Workshop").register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.town.buildings.workshop.BlacksmithBlock> BLACKSMITH = REGISTRATE
+        .block("blacksmith", com.teammoeg.frostedheart.content.town.buildings.workshop.BlacksmithBlock::new)
+        .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
+        .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
+        .transform(axeOnly())
+        .blockstate((ctx, provider) -> {
+            var side = provider.modLoc("block/transport_station");
+            provider.simpleBlock(ctx.get(), provider.models().cube(ctx.getName(), provider.mcLoc("block/spruce_planks"),
+                provider.mcLoc("block/smithing_table_top"), side, side, side, side).texture("particle", side));
+        })
+        .simpleItem().lang("Blacksmith").register();
 
     public static final BlockEntry<ResearchInstituteBlock> RESEARCH_INSTITUTE = REGISTRATE
             .block("research_institute", ResearchInstituteBlock::new)

@@ -1,0 +1,91 @@
+{
+  "levels": [
+    {
+      "role": "manufacturing",
+      "tier": 1,
+      "slots": 3,
+      "ring": "any",
+      "days": 3,
+      "workers": 1,
+      "research": 100,
+      "inputs": {
+        "electric": 24,
+        "metal_parts": 8,
+        "metal": 4
+      },
+      "outputs": {
+        "component": 12,
+        "equipment": 2
+      },
+      "materials": {
+        "metal": 36,
+        "component": 12
+      },
+      "tags": [],
+      "requires": [
+        "role:storage"
+      ],
+      "effects": {
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "manufacturing",
+      "tier": 2,
+      "slots": 3,
+      "ring": "any",
+      "days": 4,
+      "workers": 1,
+      "research": 200,
+      "inputs": {
+        "electric": 36,
+        "metal_parts": 12,
+        "metal": 6
+      },
+      "outputs": {
+        "component": 18,
+        "equipment": 3
+      },
+      "materials": {
+        "metal": 72,
+        "component": 24
+      },
+      "tags": [],
+      "requires": [
+        "role:storage"
+      ],
+      "effects": {
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "manufacturing",
+      "tier": 3,
+      "slots": 3,
+      "ring": "any",
+      "days": 5,
+      "workers": 1,
+      "research": 300,
+      "inputs": {
+        "electric": 48,
+        "metal_parts": 16,
+        "metal": 8
+      },
+      "outputs": {
+        "component": 24,
+        "equipment": 4
+      },
+      "materials": {
+        "metal": 108,
+        "component": 36
+      },
+      "tags": [],
+      "requires": [
+        "role:storage"
+      ],
+      "effects": {
+        "failure": 0.002
+      }
+    }
+  ]
+}

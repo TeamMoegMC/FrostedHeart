@@ -23,12 +23,12 @@ import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import com.teammoeg.chorda.client.cui.screenadapter.OverlayPositioner;
 import com.teammoeg.chorda.math.Colors;
 import com.teammoeg.frostedheart.content.climate.FHTemperatureDifficulty;
-import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.ClimateEventModel;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClockSource;
+import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
+import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
 import com.teammoeg.frostedheart.content.town.model.TownModelParameters;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.biome.Biomes;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxConfig;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.config.ModConfig;
@@ -37,7 +37,6 @@ import net.minecraftforge.fml.event.config.ModConfigEvent;
 import java.time.MonthDay;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Stream;
 
 public class FHConfig {
 	/**
@@ -45,6 +44,7 @@ public class FHConfig {
 	 * 
 	 */
 	public static class Client {
+		public final GreyboxConfig.View BOLT_ACTION_RIFLE;
 		public final ForgeConfigSpec.BooleanValue enablesTemperatureOrb;
 		public final ForgeConfigSpec.BooleanValue enableUI;
 		public final ForgeConfigSpec.IntValue tempOrbOffsetX;
@@ -74,6 +74,7 @@ public class FHConfig {
 		public final ForgeConfigSpec.BooleanValue snowSounds;
 		public final ForgeConfigSpec.BooleanValue windSounds;
 		public final ForgeConfigSpec.BooleanValue skyRenderChanges;
+		public final ForgeConfigSpec.BooleanValue calculatedSky;
 		public final ForgeConfigSpec.IntValue scenarioRenderQuality;
 		public final ForgeConfigSpec.IntValue scenarioRenderThread;
 		public final ForgeConfigSpec.BooleanValue scenarioAntiAliasing;
@@ -87,6 +88,7 @@ public class FHConfig {
 		public final ForgeConfigSpec.IntValue maxDetailedCitizenEntities;
 
 		Client(ForgeConfigSpec.Builder builder) {
+			BOLT_ACTION_RIFLE = new GreyboxConfig.View(builder);
 			builder.push("Frosted HUD");
 			enableUI = builder
 				.comment("Enables The Winter Rescue HUD. THIS IS MODPACK CORE FEATURE, DISABLING IS NOT RECOMMENDED. ")
@@ -199,6 +201,13 @@ public class FHConfig {
 				.define("skyRenderChanges", true);
 			builder.pop();
 
+			builder.push("CalculatedSky");
+			calculatedSky = builder
+				.comment("Draws the overworld sky from light scattered by air, titanium dioxide nanobots, and ice crystals. Off when a shader pack is active.")
+				.define("enabled", true);
+			SkySetting.define(builder);
+			builder.pop();
+
 
 
 			builder.push("Scenario");
@@ -236,7 +245,6 @@ public class FHConfig {
 	 * 
 	 */
 	public static class Common {
-		public final ForgeConfigSpec.IntValue sledGroundTransitionTicks;
 		public static class ThermalRuntime {
 			public final ForgeConfigSpec.DoubleValue airHeatCapacityJPerBlockK;
 			public final ForgeConfigSpec.BooleanValue continuousAirNativeCheckpoint;
@@ -245,6 +253,7 @@ public class FHConfig {
 			public final ForgeConfigSpec.IntValue thermalMemoryTargetMiB;
 
 			public final ForgeConfigSpec.DoubleValue airMixingWPerBlockK;
+			public final ForgeConfigSpec.BooleanValue enableHeatSourceAirMixing;
 			public final ForgeConfigSpec.DoubleValue farFieldConductanceWPerK;
 			public final ForgeConfigSpec.DoubleValue campfirePowerW;
 			public final ForgeConfigSpec.DoubleValue campfireRadiationShare;
@@ -278,6 +287,9 @@ public class FHConfig {
 				airMixingWPerBlockK = builder
 					.comment("Effective Air mixing conductance in W/(block*K).")
 					.defineInRange("airMixingWPerBlockK", 96.0D, 0.001D, 1_000_000.0D);
+				enableHeatSourceAirMixing = builder
+					.comment("Enable the local 4x air mixing boost around eligible heat source outlets.")
+					.define("enableHeatSourceAirMixing", true);
 				farFieldConductanceWPerK = builder
 					.comment("Base conductance from exposed Air boundaries to natural temperature in W/K.")
 					.defineInRange("farFieldConductanceWPerK", 7_747.2298793470545D, 0.001D, 1.0e9D);
@@ -316,11 +328,6 @@ public class FHConfig {
 		public final ForgeConfigSpec.ConfigValue<Boolean> enableUpdateReminder;
 
 		Common(ForgeConfigSpec.Builder builder) {
-			builder.push("Sled");
-			sledGroundTransitionTicks = builder
-				.comment("Ticks to smoothly transition sled ground friction and forward acceleration. 20 ticks = 1 second; 0 switches immediately.")
-				.defineInRange("sledGroundTransitionTicks", 10, 0, Integer.MAX_VALUE);
-			builder.pop();
 			THERMAL_RUNTIME = new ThermalRuntime(builder);
 
 			builder.push("Miscellaneous");
@@ -345,6 +352,7 @@ public class FHConfig {
 	 * 
 	 */
 	public static class Server {
+		public final GreyboxConfig.Rifle BOLT_ACTION_RIFLE;
 		public static class WeatherForecast {
 			public final ForgeConfigSpec.BooleanValue enablesTemperatureForecast;
 			public final ForgeConfigSpec.BooleanValue forceEnableTemperatureForecast;
@@ -2179,6 +2187,7 @@ public class FHConfig {
 			public final ForgeConfigSpec.BooleanValue keepEquipments;
 			public final ForgeConfigSpec.BooleanValue fixEssJeiIssue;
 			public final ForgeConfigSpec.ConfigValue<List<? extends String>> developers;
+			public final ForgeConfigSpec.IntValue sledGroundTransitionTicks;
 			public final ForgeConfigSpec.ConfigValue<Boolean> enablePlayerPooping;
 			public final ForgeConfigSpec.BooleanValue enableDailyKitchen;
 			public final ForgeConfigSpec.ConfigValue<Boolean> enableScenario;
@@ -2197,6 +2206,11 @@ public class FHConfig {
 				developers = builder
 					.comment("Special array of players")
 					.defineList("Player Whitelist", DEFAULT_WHITELIST, s -> true);
+				builder.push("Sled");
+				sledGroundTransitionTicks = builder
+						.comment("Ticks to smoothly transition sled ground friction and forward acceleration. 20 ticks = 1 second; 0 switches immediately.")
+						.defineInRange("sledGroundTransitionTicks", 20, 0, Integer.MAX_VALUE);
+				builder.pop();
 				enablePlayerPooping = builder
 					.comment("Enables the pooping mechanic through shifting.")
 					.define("enablePlayerPooping", true);
@@ -2347,6 +2361,7 @@ public class FHConfig {
 		public final Curiosity CURIOSITY;
 
 		Server(ForgeConfigSpec.Builder builder) {
+			BOLT_ACTION_RIFLE = new GreyboxConfig.Rifle(builder);
 			WEATHER_FORECAST = new WeatherForecast(builder);
 			CLIMATE = new Climate(builder);
 			STEAM_CORE = new SteamCore(builder);

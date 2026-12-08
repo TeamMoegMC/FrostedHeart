@@ -19,10 +19,10 @@
 
 package com.teammoeg.frostedheart.item;
 
+import com.teammoeg.chorda.creativeTab.CreativeTabItemHelper;
 import com.teammoeg.chorda.creativeTab.TabType;
 import com.teammoeg.chorda.item.CBlockItem;
 import com.teammoeg.frostedheart.bootstrap.client.FHTabs;
-
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 
@@ -39,4 +39,8 @@ public class FHBlockItem extends CBlockItem {
     	this(block, props, FHTabs.itemGroup);
     }
 
+    @Override
+    public void fillItemCategory(CreativeTabItemHelper helper) {
+
+    }
 }

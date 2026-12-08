@@ -1,7 +1,7 @@
 # 热模拟运行时：固定温场、输入与保存
 
 - Status: `Current for the production fixed-field implementation; retirement validated by full 156/157 plus corrected source-focused 8/8, 157 distinct functional checks; hundred-player performance qualification incomplete`
-- Last verified: `2026-11-20`（材料不限层传热与通用边界扩张、待处理几何范围、跨区出口与温区成员）。其余最近核验于 `2026-11-19`（热混合覆盖、驻留通知、几何切点顺序与百人实测）。热源输入截止与存盘判定核验于 `2026-11-18`。自然背景与扩容压力核验于 `2026-11-15`，固定温场主体核验于 `2026-11-14`。
+- Last verified: `2026-12-04`（竖直空气面三档换热）；`2026-12-03`（材料换热系数复用、按 Brick 扫描相邻面）；`2026-12-02`（通风材料与相邻受热表面）；`2026-11-20`（材料不限层传热与通用边界扩张、待处理几何范围、跨区出口与温区成员）。其余最近核验于 `2026-11-19`（热混合覆盖、驻留通知、几何切点顺序与百人实测）。热源输入截止与存盘判定核验于 `2026-11-18`。自然背景与扩容压力核验于 `2026-11-15`，固定温场主体核验于 `2026-11-14`。
 - Scope: 正式生产运行链路、输入所有权、物理时间、逐格自然背景、查询、热数据v7与关闭恢复。
 - Code anchors: `MinecraftThermalInput.createWorker`、`ThermalDimensionEngine`、`TiledThermalField`、`NaturalProfile`、`NaturalProfiles`、`SpatialSourceIngress`、`SpatialHeatStore`、`SpatialHeatBuffer`、`QueryPublication`、`RegionalCheckpoint`、`AirFieldCheckpoint`、`DormantChunkThermalState`。
 
@@ -15,7 +15,7 @@
 
 ### Page、Brick 与 Tile
 
-一个 `Page` 对应一个 16×16×16 的 Minecraft Section。`ThermalPageHandle` 记录该处的生命周期、当前几何版本和已发布的方块布局。一个 Page 含 64 个 4×4×4 的 `Brick`。材料签名和通风布局按 Brick 更新，出热口的混合覆盖精确到其中的每一格。`TiledThermalField.Tile` 在同一 Section 内保存热量与采样时刻，两帧数值数组各为每个已分配 Brick 容纳 64 格。单个 Brick 中各格独立保存焓。
+一个 `Page` 对应一个 16×16×16 的 Minecraft Section。`ThermalPageHandle` 记录该处的生命周期、当前几何版本和已发布的方块布局。一个 Page 含 64 个 4×4×4 的 `Brick`。材料签名和通风布局按 Brick 更新，出热口的混合覆盖精确到其中的每一格。`TiledThermalField.Tile` 在同一 Section 内保存热量与采样时刻，两帧数值数组各为每个已分配 Brick 容纳 64 格。单个 Brick 中各格独立保存焓。 布局改动先写入工作帧。`Tile.publishWorkingFrame` 在提交改动时将新的方块签名与材料代数同步到备用帧。两帧随后共用相同的布局值，稳定温场步只准备数值状态。冻结状态下的方块编辑即时同步被修改的一格。
 
 `FixedGeometry.prepareField` 将新增捕获的 Brick 和本次变更且仍被捕获的 Brick 交给 `PageSignatures.copyBricksTo`，填入可复用的 Section 缓冲。新建 Tile 时填入所有已捕获的 Brick。旧覆盖中撤出的格子由 `changeCell` 写为 `UNRESOLVED`。用于等待相关区域到达同一物理时刻的邻区边界，由 `TopologyUpdatePlanner.continuationBoundary` 单独计算。
 
@@ -47,11 +47,11 @@
 
 ### 邻格供热与驻留判定
 
-`AirMixingRegion.cellMask` 用一个 64 位整数表示 4×4×4 个格子的混合覆盖范围。每个格子的中心在距任一出热口中心不超过 4 格时进入覆盖，同格的多个出口取并集。`TiledThermalField.replaceMixing` 每个常驻 Brick 存一个 `long`，换热时直接读取该格对应的位。已有 Brick 在扩缩容时复制掩码。几何安装用 `FixedGeometry.restoringBricks` 初始化新捕获的 Brick，已有 Brick 按源启停批次的 `mixing` 范围更新。12×12×12 种可能的出口偏移共享一张只读表，数组数据占 13,824 字节，由所有维度共用。
+`AirMixingRegion.cellMask` 用一个 64 位整数表示 4×4×4 个格子的混合覆盖范围。总开关 `enableHeatSourceAirMixing` 打开时，距正在供热、参与混合的出热口中心不超过 4 格的格子进入覆盖，同格的多个出口取并集。开关关闭时，工作线程跳过覆盖源收集和启停失效标记。待更新 Brick 及其版本由实时源绑定持有，生产温场按时间切点读取。`TiledThermalField.replaceMixing` 每个常驻 Brick 存一个 `long`，换热时直接读取该格对应的位。已有 Brick 在扩缩容时复制掩码。几何安装用 `FixedGeometry.restoringBricks` 初始化新捕获的 Brick，已有 Brick 按源启停批次的 `mixing` 范围更新。12×12×12 种可能的出口偏移共享一张只读表，数组数据占 13,824 字节，由所有维度共用。
 
 常驻维护过程中，`WorkerPageStore.requestFace` 仅对仍需决定的相邻 Brick 检查边界。`TiledThermalField.airFaceAtThreshold` 在当前已提交的温场中比较空气温度与本格自然背景的绝对差，命中首个合格面格就结束。新增驻留采用 `ThermalRetentionPolicy.ENTER_C`（1°C），已请求的驻留采用 `EXIT_C`（0.5°C）。朝上的面沿用各列的直通天空判定，材料边界请求由 `collectMaterialFrontier` 处理。
 
-材料不再有两层深度限制或唯一表层归属。`TiledThermalField.conductance` 与参考编译器 `BrickTopologyCompiler.connectFace` 按 `ThermalSignatureTable.contactFraction` 和两侧材料导热率交换；第三层及更深材料可以继续传热。正常换热不保存或查询层数许可，也不再为它重建接触掩码或扩大角点/风道材料依赖。真实几何和路由仍沿原相邻面与风道依赖更新。
+材料不再有两层深度限制或唯一表层归属。固定温场与参考编译器 `BrickTopologyCompiler.connectFace` 共用 `MaterialBoundaryRegistry.fullFaceConductance`，直接以两侧材料编号计算整面换热；第三层及更深材料可以继续传热。正常换热不保存或查询层数许可，也不再为它重建接触掩码或扩大角点/风道材料依赖。真实几何和路由仍沿原相邻面与风道依赖更新。
 
 `WorkerPageStore.collectMaterialFrontier` 遍历 `BlockBrickLayout.materialNodeMask`，只取每个 Brick 六个边界面上的材料；中央八格不会发起跨 Brick 请求。通过 `MATERIAL_FRONTIER_BLOCKS` 过滤后，每个候选仅检查朝外方向，直接读取最终 Accepted 温度。只要相对本格材料自然初始化背景达到既有 1°C/0.5°C 门槛，完全埋藏的材料也能请求接触的下一 Brick；不要求接触空气或是篝火。邻格必须有已捕获的几何且允许实际接触，新捕获但尚未升温的 Brick 不会因此自动请求下一圈。没有新增温度摘要或候选缓存。
 
@@ -59,7 +59,13 @@
 
 驻留维护沿用 `WorkerPageStore` 的 Section 队列。`TiledThermalField.commit` 只在已准备的 Tile 成为已提交值时通知该 Section，首次发布同样入队。一个基地单独推进时，其他基地保有自己的采样时钟。自然背景实际变化、已提交材料控制、恢复和激活分别通知对应的 Section。几何提交和相邻驻留需求变化仍由 `WorkerPageStore.markGeometryMaintenance` 和 `advanceMaintenance` 更新邻居。
 
-`TiledThermalField.sweepNextCells` 在每个物理步中按正序和逆序各处理一次相邻面。空气对共用格热容 `C`（J/K）。设该面的导热率为 `G`（W/K），半步时长为 `dt = (toTick − fromTick) / 40` 秒。`ThermalExchangeKernel.equalCapacityPairWeight` 求出 `w = (C/2) × [−expm1(−G × (1/C + 1/C) × dt)]`（J/K）。每次实际换热仍用两格此刻相对各自自然背景的温差乘 `w`，按原顺序从一格转入另一格。对两侧混合倍率之和为 2、5、8 的三种常见情况，每个温场复用该时长的权重。浮力产生其他倍率时按该面的实值计算。正式入口 `MinecraftThermalInput.createWorker` 的隐式环境导热率为 0，因此负方向的隐式边界可直接结束。非零隐式环境导热率的温场仍检查实际邻格，已安装的通风与环境通路继续由 `advanceTransport` 独立处理。[固定输入与百人服换热实测](validation/thermal-validation-data-2026-11-19-to-20.json#/records/thermal-face-sweep-2026-11-19)。
+`TiledThermalField.sweepBrick` 在进入每个 4×4×4 Brick 时定位 X、Y、Z 三个正方向的相邻 Brick。`sweepBrickFace` 对 Brick 内部邻格使用固定数组步长，对跨 Brick 的邻格复用已解析的起始下标。缺少相邻 Brick 时按该温场的隐式环境导热率处理。正扫按格序和 X、Y、Z 面序执行，反扫将两者同时倒序，每个面读取当时的焓。`ThermalSignatureTable.contactClass` 以材料档案和六面接触形状标识换热性质相同的状态。显热缓存按两侧有序接触类别匹配。未命中时 `refillSensibleFace` 才计算三个轴的整面换热权重，物理步长变化时旧权重失效。[材料接触六组对照](../../diary/2026-12-04_03-25-00_thermal-development-and-validation.md#材料六面热导)。
+
+常规材料面和风道材料端点调用 `ThermalExchangeKernel.exchangeMaterialsInto` 时，和显热面缓存的 `refillSensibleFace` 共用 `MutableMaterialPairResult.relaxation`。它复用 `−expm1(−x)`，其中 `x = G × s × dt` 为无量纲指数，`G` 是该次接触的导热率（W/K），`s` 是两侧当前分段温度对焓的斜率之和（K/J），`dt` 是本段参与交换的时间（秒）。按 `x` 的完整双精度位匹配，命中才复用，槽冲突时用原公式重算。两侧均在潜热平台时 `s = 0`，沿用线性交换公式。每个固定温场的工作区持有 16 个槽，`DIRECTORY_BASE_BYTES` 增加 304 B。各格仍各自保存焓，存档格式不变。
+
+`TiledThermalField.exchangeFace` 在每次竖直空气面交换时读取下格和上格的当前温度。下格热至少 1°C 时该面热导乘 2，上格热至少 1°C 时乘 0.5，温差绝对值小于 1°C 时乘 1。水平方向取 1。两侧空气热容相同，代码直接用焓差与 `C × BUOYANCY_THRESHOLD_K` 比较。倍率按实际温度选档，交换的焦耳数仍依据相对各自自然温度的偏差计算。正扫与逆扫都以下方格作为第一个端点。
+
+`TiledThermalField.sweepNextCells` 在每个物理步中按正序和逆序各处理一次相邻面。空气对共用格热容 `C`（J/K）。设该面的导热率为 `G`（W/K），半步时长为 `dt = (toTick − fromTick) / 40` 秒。`ThermalExchangeKernel.equalCapacityPairWeight` 求出 `w = (C/2) × [−expm1(−G × (1/C + 1/C) × dt)]`（J/K）。每次实际换热仍用两格此刻相对各自自然背景的温差乘 `w`，按原顺序从一格转入另一格。半步时长改变时，温场生成 9 个换热权重，对应三个浮力档位和 0、1、2 个位于热源混合区的端点。相邻面查表使用对应的权重。正式入口 `MinecraftThermalInput.createWorker` 的隐式环境导热率为 0，因此负方向的隐式边界可直接结束。非零隐式环境导热率的温场仍检查实际邻格，已安装的通风与环境通路继续由 `advanceTransport` 独立处理。[固定输入与百人服换热实测](validation/thermal-validation-data-2026-11-19-to-20.json#/records/thermal-face-sweep-2026-11-19)。
 
 `WorkerPageStore.advanceMaintenance` 先按 `residentBrickMask` 检查常驻 Brick 的温差与材料相变，再按热源和温差形成的活动掩码检查边界。两步均从最低置位起顺序遍历，单个面完成后可以按原时间预算让出工作线程。当摄氏温差跨过 1°C 或 0.5°C 阈值，既有的驻留请求继续生效。
 
@@ -84,6 +90,14 @@
 在这之前，邻接准入被当作物理事件：它在 `targetTick` 切住整个边界，内存满时连同同批的墙体修改一起等待。100人负载（`2026-11-15` r4/r6）中，一个覆盖748个Section的批次一直等内存，这些基地的温度停在同一tick直到测试结束。GameTest `ThermalResidencyTimeGameTests.anUnpaidNeighbourAdmissionLeavesTheAdjacentBaseOnItsClock` 和 `anEditInsideAWaitingAdmissionIsKeptBehindIt` 覆盖这一情形；旧实现在两者上都停在tick 40。`TiledThermalSaturationGameTests` 覆盖等待中Section里的源（其J留在生产者里、恢复后恰好一次）和两个Section的整批等待。六次100人运行（r4–r9，含master对照）的结果、保存世界里各基地停住的tick和r6的一条停顿转储见 [validation/thermal-load-100p-2026-11-15.json](validation/thermal-load-100p-2026-11-15.json)。
 
 仍在等待内存的物理输入（例如带新Brick的同坐标生命周期替换）保持原来的切点和等待方式；它们需要的是物理事件的存储，不是可选扩容。
+
+### 通风材料尽头的受热表面
+
+`AirRouteCompiler` 从有出口的风道识别相邻的零通风材料。`BrickTopologyCompiler.addRoutedSurface` 将入口空气与受热面连接，火把和漏斗本体各自按材料焓推进。连接由风道格持有，随原风道几何一起失效。相邻材料同时有其他面直接接触空气时，两条路径分别作用于各自的面。
+
+`ThermalSignatureTable.passageSurfaceFraction` 按通风侧该面的空闲象限给出比例 `a`。完整接触面取 0，半开面取 0.5，全开面取 1。终端表面导热率 `Gs`（W/K）使用该材料朝向风道的一面。`Gs > 0` 时连接导热率为 `a / (R + 50 / (V × K) + 1 / Gs)`（W/K），其中 `R` 为入口到风道格心的热阻（K/W），`V` 为该格 0～100 的通风值，`K` 是有效空气混合导热系数。`Gs=0` 表示该面绝热。跨 Brick 的终端随有热活动的风道申请驻留，反向受热时材料边界检查也识别这个开口。
+
+通风值为 100 且没有材料档案的方块状态按空气采样和交换热量。透气并带材料档案的格子沿用无储热空隙近似，因此短时间的冰面得热可高于同体积纯空气通道。场景数值以及建图、推进成本见[本次验证记录](../../diary/2026-12-04_03-25-00_thermal-development-and-validation.md#风道末端换热)。
 
 ## 自然背景
 

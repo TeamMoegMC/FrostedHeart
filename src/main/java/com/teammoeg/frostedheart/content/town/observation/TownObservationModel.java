@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.content.town.observation;
 
+import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resident.ResidentDailyModel;
 
 import java.util.ArrayList;
@@ -36,6 +37,7 @@ public final class TownObservationModel {
     /**
      * Observes the low tail that can be hidden by the population mean.
      * P10 is the linearly interpolated tenth percentile of current residents.
+     * The inability-to-work count excludes infants.
      * Exit risk means the resident would cross a removal threshold at the next
      * morning settlement, including the configured homeless-health penalty.
      */
@@ -59,7 +61,7 @@ public final class TownObservationModel {
             healthSum += residentHealth;
             mentalSum += residentMental;
             index++;
-            if (!ResidentDailyModel.canWork(
+            if (resident.age() != Resident.AGE_INFANT && !ResidentDailyModel.canWork(
                     resident.age(), residentHealth, residentMental, resident.hasHousing(),
                     rules.minimumWorkingAge(), rules.minimumWorkingHealthExclusive(),
                     rules.minimumWorkingMentalExclusive(), rules.workRequiresHousing())) {

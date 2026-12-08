@@ -31,6 +31,8 @@ public class FHSoundEvents {
     }
     public static final DeferredRegister<SoundEvent> SOUNDS = DeferredRegister.create(ForgeRegistries.SOUND_EVENTS, FHMain.MODID);
     public static final RegistryObject<SoundEvent> ICE_CRACKING = makeReference("ice_cracking");
+    public static final RegistryObject<SoundEvent> RIFLE_SHOT = makeReference("rifle_shot");
+    public static final RegistryObject<SoundEvent> RIFLE_CYCLE = makeReference("rifle_cycle");
     public static final RegistryObject<SoundEvent> WIND = makeReference("wind");
     public static final RegistryObject<SoundEvent> TFOA = makeReference("the_fall_of_arcana");
     public static RegistryObject<SoundEvent> makeReference(String name){

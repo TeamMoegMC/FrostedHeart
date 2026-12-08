@@ -22,15 +22,21 @@ package com.teammoeg.frostedheart.bootstrap.common;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyItem;
 import com.simibubi.create.foundation.item.ItemDescription;
 import com.teammoeg.caupona.CPTags;
+import com.teammoeg.chorda.CompatModule;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.client.FHTabs;
 import com.teammoeg.frostedheart.bootstrap.reference.FHArmorMaterial;
 import com.teammoeg.frostedheart.bootstrap.reference.FHFoodProperties;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.agriculture.Fertilizer;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxFeature;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxItem;
+import com.teammoeg.frostedheart.content.climate.block.stove.CassetteStoveBlockEntity;
 import com.teammoeg.frostedheart.content.health.food.CannedFoodItem;
 import com.teammoeg.frostedheart.content.health.food.FHSoupItem;
 import com.teammoeg.frostedheart.content.steamenergy.debug.HeatDebugItem;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillItem;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.TetraStrataDrillItem;
 import com.teammoeg.frostedheart.content.town.transport.device.FreightRouteCardItem;
 import com.teammoeg.frostedheart.content.utility.*;
 import com.teammoeg.frostedheart.content.utility.handstoves.CoalHandStove;
@@ -81,6 +87,14 @@ import static com.teammoeg.frostedheart.bootstrap.reference.FHTags.forgeItemTag;
 public class FHItems {
 
     public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, FHMain.MODID);
+    public static final RegistryObject<Item> TOWN_PATTERN = ITEMS.register("town_pattern", com.teammoeg.frostedheart.content.town.pattern.PatternItem::new);
+    public static final RegistryObject<Item> ALKANE_CANISTER = ITEMS.register("alkane_canister",
+            () -> new Item(new Item.Properties().durability(CassetteStoveBlockEntity.FULL_CANISTER_TICKS)
+                    .setNoRepair()) {
+                // Reuse the stack's stored amount and bar, not tool repair or XP mending.
+                @Override public boolean isDamageable(ItemStack stack) { return false; }
+                @Override public boolean isBarVisible(ItemStack stack) { return stack.getDamageValue() > 0; }
+            });
 
     @Deprecated
     protected static RegistryObject<Item> register(String name) {
@@ -97,7 +111,18 @@ public class FHItems {
     }
 
     public static void init() {
+        if (GreyboxFeature.CHARGE_PROTOTYPE) {
+            ITEMS.register("firearm_greybox_charge", () -> new GreyboxItem(createProps(), GreyboxItem.Profile.CHARGE));
+        }
+        ITEMS.register(StrataDrillItem.ID, () -> CompatModule.isTetraLoaded()
+                ? TetraDrillFactory.create() : new StrataDrillItem());
+    }
 
+    /** Keep the Tetra subtype out of verifier/linker paths on the ordinary item. */
+    private static final class TetraDrillFactory {
+        private static StrataDrillItem create() {
+            return new TetraStrataDrillItem();
+        }
     }
 
     private static ItemEntry<Item> ingredient(String name) {
@@ -1176,6 +1201,12 @@ thinner.png
             .model(FHBlockStateGen.existingItemModel())
             .properties(p -> p.food(FHFoodProperties.DRIED_WOLFBERRIES))
             .register();
+    public static final ItemEntry<Item> COTTON_FIBER = REGISTRATE.item("cotton_fiber", Item::new)
+            .model(FHBlockStateGen.existingItemModel()).lang("Cotton Fiber").register();
+    public static final ItemEntry<net.minecraft.world.item.ItemNameBlockItem> COTTON_SEEDS = REGISTRATE
+            .item("cotton_seeds", p -> new net.minecraft.world.item.ItemNameBlockItem(FHBlocks.COTTON.get(), p))
+            .model(FHBlockStateGen.existingItemModel()).lang("Cotton Seeds").register();
+
     public static final ItemEntry<Item> rye = REGISTRATE
             .item("rye", Item::new)
             .model(FHBlockStateGen.existingItemModel())
@@ -1334,6 +1365,12 @@ thinner.png
         REGISTRATE.setCreativeTab(FHTabs.TOOLS);
     }
 
+    public static final ItemEntry<GreyboxItem> BOLT_ACTION_RIFLE = REGISTRATE
+            .item("bolt_action_rifle", properties -> new GreyboxItem(properties, GreyboxItem.Profile.MANUAL))
+            .lang("Bolt-Action Rifle")
+            .model(FHBlockStateGen.existingItemModel())
+            .register();
+
     // Equipment and tools
     public static final ItemEntry<OxygenCandleItem> oxygen_candle = REGISTRATE.item("oxygen_candle", OxygenCandleItem::new)
             .tag(FHTags.Items.CURIOS_BACK.tag)
@@ -1406,6 +1443,12 @@ thinner.png
             .properties(p -> p.stacksTo(1))
             .model(FHBlockStateGen.existingItemModel())
             .lang("Huge Snow Sack")
+            .register();
+    public static final ItemEntry<com.teammoeg.frostedheart.content.space.communications.RadioTelegraphItem> RADIO_TELEGRAPH = REGISTRATE
+            .item("radio_telegraph", com.teammoeg.frostedheart.content.space.communications.RadioTelegraphItem::new)
+            .properties(p -> p.stacksTo(1))
+            .model(FHBlockStateGen.existingItemModel())
+            .lang("Radio Telegraph")
             .register();
     public static final ItemEntry<TownManagerItem> town_manager = REGISTRATE
             .item("mayors_seal", TownManagerItem::new)

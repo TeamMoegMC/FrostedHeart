@@ -74,6 +74,7 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
     private int statusTicks;
     private boolean opened;
     private VirtualItemGridElement grid;
+    private double ledgerScrollItemOffset;
     /** The search box survives rebuilds: a new one takes over the focus of the old. */
     private TextBox searchBox;
     private boolean refocusSearch;
@@ -123,6 +124,10 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
 
     @Override
     protected void beforeRebuild() {
+        if (grid != null) {
+            ledgerScrollItemOffset = grid.getScrollItemOffset();
+            grid = null;
+        }
         refocusSearch = searchBox != null && searchBox.isFocused();
         TeamTown town = menu.getTown().orElse(null);
         long day = TownClientUpdates.currentTown().map(TeamTownData::getTownDay).orElse(0L);
@@ -130,7 +135,8 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
         Double foodDays = status != null && status.foodReserveDays().available() ? status.foodReserveDays().value() : null;
         int population = status != null ? status.population() : town == null ? 0 : town.getAllResidents().size();
         view = WarehouseViewPresenter.present(new WarehouseViewPresenter.Inputs(menu.getBuilding().orElse(null), pos(), town,
-                town == null ? "" : town.getName(), day, menu.getAllResources(), foodDays, population));
+                town == null ? "" : town.getName(), day, menu.getAllResources(), foodDays, population),
+                activeTab == WarehouseViewPresenter.TAB_OVERVIEW);
         composeNotes(view.notes(), view.talk());
         trackStatus(view.header().status());
         trackFrost(view.header().frost());
@@ -230,6 +236,7 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
                     if (!menu.getResources().isEmpty()) super.render(graphics, x, y, gw, gh, hint);
                 }
             }.compactRows();
+            grid.restoreScrollItemOffset(ledgerScrollItemOffset);
             c.add(grid);
             TextButton sort = new TextButton(c, menu.getSortMode().label(), CIcons.nop()) {
                 @Override
@@ -249,8 +256,11 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
             TextBox search = new TextBox(c) {
                 @Override
                 public void onTextChanged() {
-                    menu.setSearchText(getText());
-                    grid.resetScroll();
+                    String query = getText();
+                    if (!query.equals(menu.getSearchText())) {
+                        menu.setSearchText(query);
+                        grid.resetScroll();
+                    }
                 }
             };
             search.ghostText = Component.translatable("gui.frostedheart.warehouse.search_hint").getString();

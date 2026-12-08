@@ -135,6 +135,8 @@
     "#frostedheart:permafrost",
     "frostedheart:generator_t1",
     "frostedheart:generator_t2",
-    "frostedheart:radiator"
+    "frostedheart:radiator",
+    "frostedheart:cassette_stove",
+    "frostedheart:iron_room_stove"
   ]
 }

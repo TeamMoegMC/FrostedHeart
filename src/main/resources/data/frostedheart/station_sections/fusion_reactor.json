@@ -1,0 +1,97 @@
+{
+  "levels": [
+    {
+      "role": "power",
+      "tier": 1,
+      "slots": 4,
+      "ring": "any",
+      "days": 4,
+      "workers": 0,
+      "research": 600,
+      "inputs": {
+        "fusion_cell": 1,
+        "water": 12
+      },
+      "outputs": {
+        "electric": 1200
+      },
+      "materials": {
+        "metal": 48,
+        "component": 16,
+        "equipment": 8
+      },
+      "tags": [
+        "reactor"
+      ],
+      "requires": [
+        "cooling"
+      ],
+      "effects": {
+        "heat": 5,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "power",
+      "tier": 2,
+      "slots": 4,
+      "ring": "any",
+      "days": 5,
+      "workers": 0,
+      "research": 700,
+      "inputs": {
+        "fusion_cell": 2,
+        "water": 18
+      },
+      "outputs": {
+        "electric": 1800
+      },
+      "materials": {
+        "metal": 96,
+        "component": 32,
+        "equipment": 16
+      },
+      "tags": [
+        "reactor"
+      ],
+      "requires": [
+        "cooling"
+      ],
+      "effects": {
+        "heat": 5,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "power",
+      "tier": 3,
+      "slots": 4,
+      "ring": "any",
+      "days": 6,
+      "workers": 0,
+      "research": 800,
+      "inputs": {
+        "fusion_cell": 2,
+        "water": 24
+      },
+      "outputs": {
+        "electric": 2400
+      },
+      "materials": {
+        "metal": 144,
+        "component": 48,
+        "equipment": 24
+      },
+      "tags": [
+        "reactor"
+      ],
+      "requires": [
+        "cooling"
+      ],
+      "effects": {
+        "heat": 5,
+        "failure": 0.002
+      }
+    }
+  ]
+}

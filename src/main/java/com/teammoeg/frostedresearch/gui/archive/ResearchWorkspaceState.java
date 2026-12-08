@@ -22,6 +22,12 @@ package com.teammoeg.frostedresearch.gui.archive;
 import com.teammoeg.chorda.client.cui.base.PanZoomViewport.Camera;
 import com.teammoeg.frostedresearch.gui.archive.graph.ResearchTypeIdNormalizer;
 
+import com.teammoeg.chorda.dataholders.client.CClientDataStorage;
+import com.teammoeg.frostedheart.bootstrap.common.FHSpecialDataTypes;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+
 import javax.annotation.Nullable;
 import java.util.Collection;
 import java.util.Collections;
@@ -37,6 +43,8 @@ import java.util.Set;
  * It deliberately contains no research progress and is never serialized into team data.
  */
 public final class ResearchWorkspaceState {
+    private static final String BOOKMARK_COOKIE = "frostedresearch:research_bookmarks";
+
     public static final double MIN_ZOOM = 0.15D;
     public static final double MAX_ZOOM = 1.75D;
 
@@ -63,6 +71,11 @@ public final class ResearchWorkspaceState {
         this.selectedClueNonce = context.initialClueNonce();
         this.projectWorkspaceOpen = context.initialResearchId() != null;
         this.projectTab = context.initialProjectTab();
+        ListTag bookmarks = CClientDataStorage.getData().getData(FHSpecialDataTypes.SCENARIO_COOKIES)
+                .getData().getList(BOOKMARK_COOKIE, Tag.TAG_STRING);
+        for (int i = 0; i < bookmarks.size(); i++) {
+            bookmarkedResearchIds.add(bookmarks.getString(i));
+        }
     }
 
     public Surface surface() {
@@ -137,11 +150,19 @@ public final class ResearchWorkspaceState {
     }
 
     public void setBookmarked(String researchId, boolean bookmarked) {
-        if (bookmarked) {
-            bookmarkedResearchIds.add(researchId);
-        } else {
-            bookmarkedResearchIds.remove(researchId);
+        boolean changed = bookmarked ? bookmarkedResearchIds.add(researchId) : bookmarkedResearchIds.remove(researchId);
+        if (changed) {
+            saveBookmarks();
         }
+    }
+
+    /** Stores bookmarks through the existing client scenario-cookie persistence lifecycle. */
+    private void saveBookmarks() {
+        ListTag bookmarks = new ListTag();
+        bookmarkedResearchIds.forEach(id -> bookmarks.add(StringTag.valueOf(id)));
+        CClientDataStorage.getData().getData(FHSpecialDataTypes.SCENARIO_COOKIES)
+                .getData().put(BOOKMARK_COOKIE, bookmarks);
+        CClientDataStorage.getData().markDirty();
     }
 
     public boolean typeListExpanded() {

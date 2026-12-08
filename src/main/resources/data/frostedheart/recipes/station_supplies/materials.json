@@ -1,0 +1,20 @@
+{
+  "type": "frostedheart:station_supply",
+  "station": "columbiat",
+  "price": 45,
+  "stock": 5,
+  "contents": [
+    {
+      "id": "minecraft:iron_ingot",
+      "Count": 12
+    },
+    {
+      "id": "minecraft:copper_ingot",
+      "Count": 16
+    },
+    {
+      "id": "minecraft:redstone",
+      "Count": 8
+    }
+  ]
+}

@@ -42,7 +42,7 @@ import net.minecraft.world.item.ItemStack;
 
 public class VirtualItemGridElement extends UIElement{
     private final Supplier<List<VirtualItemStack>> itemSource; // 数据源
-    private float scrollOffset = 0.0f;
+    private double scrollRow;
     private boolean isScrolling = false;
 
     private final int cols;
@@ -81,9 +81,20 @@ public class VirtualItemGridElement extends UIElement{
 
     /** Scrolls back to the top, e.g. when the search changes. */
     public void resetScroll() {
-        scrollOffset = 0;
+        scrollRow = 0;
     }
 
+    /** Captures the scroll position in item slots so it can survive a change of column count. */
+    double getScrollItemOffset() {
+        int overflowRows = Math.max(0, totalRows(itemSource.get()) - rows);
+        return Math.min(scrollRow, overflowRows) * cols;
+    }
+
+    /** Restores a saved item-slot position and bounds it to the current viewport. */
+    void restoreScrollItemOffset(double itemOffset) {
+        int overflowRows = Math.max(0, totalRows(itemSource.get()) - rows);
+        scrollRow = Mth.clamp(itemOffset / cols, 0, overflowRows);
+    }
 
     @Override
     public void render(GuiGraphics guiGraphics, int x, int y, int w, int h, RenderingHint hint) {
@@ -91,88 +102,73 @@ public class VirtualItemGridElement extends UIElement{
         //槽位背景绘制
         List<VirtualItemStack> itemList = itemSource.get();
         // Rule only the rows in use and one spare, like entries in a ledger; the rest of the page stays blank.
-        int usedRows = itemList == null ? 0 : (int) Math.ceil((double) itemList.size() / cols);
+        int usedRows = totalRows(itemList);
         int ruled = compactRows ? Math.min(rows, Math.max(MIN_RULED_ROWS, usedRows + 1)) : rows;
-        for (int r = 0; r < ruled; r++) {
-            for (int c = 0; c < cols; c++) {
-                hint.theme(this).drawSlot(guiGraphics, x + c * slotSize + 1, y + r * slotSize + 1, 16, 16);
+        var theme = hint.theme(this);
+        guiGraphics.drawManaged(() -> {
+            for (int row = 0; row < ruled; row++) {
+                for (int col = 0; col < cols; col++) {
+                    theme.drawSlot(guiGraphics, x + col * slotSize + 1, y + row * slotSize + 1, 16, 16);
+                }
             }
-        }
+        });
 
         if (itemList == null) return;
 
         //计算滚动索引（列表缩短时钳制，避免保留的滚动位置越界导致空白网格）
-        int totalRows = (int) Math.ceil((double) itemList.size() / cols);
-        int invisibleRows = Math.max(0, totalRows - rows);
-        int startRow = Math.min((int) (scrollOffset * invisibleRows), invisibleRows);
-        int startIndex = startRow * cols;
+        int overflowRows = Math.max(0, usedRows - rows);
+        scrollRow = Math.min(scrollRow, overflowRows);
+        int startIndex = (int) scrollRow * cols;
 
 
-        guiGraphics.pose().pushPose();
-//        guiGraphics.pose().translate(0, 0, 100);
+        int visibleCount = Math.min(rows * cols, itemList.size() - startIndex);
         Minecraft mc = ClientUtils.getMc();
-        // 获取鼠标相对坐标用于高亮判断
-        double relMouseX = getMouseX();
-        double relMouseY = getMouseY();
+        for (int slot = 0; slot < visibleCount; slot++) {
+            ItemStack display = itemList.get(startIndex + slot).getDisplayStack();
+            int sx = x + slot % cols * slotSize + 1;
+            int sy = y + slot / cols * slotSize + 1;
+            guiGraphics.renderItem(display, sx, sy);
+            guiGraphics.renderItemDecorations(mc.font, display, sx, sy);
+        }
 
-        for (int i = 0; i < rows * cols; i++) {
-            int index = startIndex + i;
-            if (index >= itemList.size()) break;
+        // Draw all stock counts above the finished item models with one buffer submission.
+        guiGraphics.pose().pushPose();
+        guiGraphics.pose().translate(0, 0, 200);
+        var matrix = guiGraphics.pose().last().pose();
+        for (int slot = 0; slot < visibleCount; slot++) {
+            var label = itemList.get(startIndex + slot).getAmountLabel().getVisualOrderText();
+            int sx = x + slot % cols * slotSize + 17 - mc.font.width(label);
+            int sy = y + slot / cols * slotSize + 9;
+            mc.font.drawInBatch8xOutline(label, sx, sy, 0xFFFFFFFF, 0xFF2C2C2A, matrix,
+                    guiGraphics.bufferSource(), net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
+        }
+        guiGraphics.flush();
+        guiGraphics.pose().popPose();
 
-            VirtualItemStack vStack = itemList.get(index);
-            // 计算当前槽位在屏幕上的绝对位置
-            int col = i % cols;
-            int row = i / cols;
-            int sx = x + col * slotSize;
-            int sy = y + row * slotSize;
-
-            // 绘制物品
-            guiGraphics.renderItem(vStack.getDisplayStack(), sx + 1, sy + 1);
-            //绘制耐久条
-            guiGraphics.renderItemDecorations(mc.font, vStack.getDisplayStack(), sx + 1, sy + 1, null);
-
-            // 绘制数量
-            guiGraphics.pose().pushPose();
-            guiGraphics.pose().translate(0, 0, 200);
-            String amountStr = formatAmount(vStack.getAmount());
-            int strWidth = mc.font.width(amountStr);
-            // 右下角对齐；白字描一圈深色边，压在浅色物品图标和纸色底上也看得清。
-            // Bottom-right, white with a dark outline all round, so it reads over pale icons on the paper as well.
-            mc.font.drawInBatch8xOutline(Component.literal(amountStr).getVisualOrderText(), sx + 17 - strWidth, sy + 9,
-                    0xFFFFFFFF, 0xFF2C2C2A, guiGraphics.pose().last().pose(), guiGraphics.bufferSource(),
-                    net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
-            guiGraphics.flush();
-            guiGraphics.pose().popPose();
-
-            // 悬停高亮 (判断相对坐标)
-            int relSx = col * slotSize;
-            int relSy = row * slotSize;
-            if (isMouseOver() && relMouseX >= relSx && relMouseX < relSx + slotSize && relMouseY >= relSy && relMouseY < relSy + slotSize) {
+        if (isMouseOver() && getMouseX() >= 0 && getMouseY() >= 0) {
+            int col = (int) getMouseX() / slotSize;
+            int row = (int) getMouseY() / slotSize;
+            if (col < cols && row * cols + col < visibleCount) {
+                int sx = x + col * slotSize + 1;
+                int sy = y + row * slotSize + 1;
                 RenderSystem.disableDepthTest();
-                guiGraphics.fill(sx + 1, sy + 1, sx + 17, sy + 17, 0x80FFFFFF);
+                guiGraphics.fill(sx, sy, sx + 16, sy + 16, 0x80FFFFFF);
                 RenderSystem.enableDepthTest();
             }
         }
 
-        guiGraphics.pose().popPose();
-
         //渲染滑块
-        renderScrollBar(guiGraphics, x, y, h, hint);
+        renderScrollBar(guiGraphics, x, y, h, hint, usedRows);
     }
 
-    private void renderScrollBar(GuiGraphics guiGraphics, int x, int y, int h, RenderingHint hint) {
+    private void renderScrollBar(GuiGraphics guiGraphics, int x, int y, int h, RenderingHint hint, int totalRows) {
         int barX = x + getScrollBarXRelative(); // 屏幕绝对X
-        int trackH = h;
-        int thumbHeight = getThumbHeight();
+        hint.theme(this).drawSliderBackground(guiGraphics, barX, y, scrollBarWidth, h, false);
+        int overflowRows = totalRows - rows;
+        if (overflowRows <= 0) return;
 
-        hint.theme(this).drawSliderBackground(guiGraphics, barX, y, scrollBarWidth, trackH, false);
-        List<VirtualItemStack> list = itemSource.get();
-        int totalItems = list != null ? list.size() : 0;
-        int totalRows = (int) Math.ceil((double) totalItems / cols);
-
-        if (totalRows <= rows) return;
-
-        int thumbY = y + (int) (scrollOffset * (trackH - thumbHeight));
+        int thumbHeight = thumbHeight(totalRows, h);
+        int thumbY = y + (int) (scrollRow / overflowRows * (h - thumbHeight));
         hint.theme(this).drawSliderBar(guiGraphics, barX + 1, thumbY, scrollBarWidth - 2, thumbHeight, isScrolling);
     }
 
@@ -260,20 +256,16 @@ public class VirtualItemGridElement extends UIElement{
         if (this.isScrolling) {
             double my = getMouseY();
 
-            List<VirtualItemStack> list = itemSource.get();
-            int totalItems = list != null ? list.size() : 0;
-            int totalRows = (int) Math.ceil((double) totalItems / cols);
-
-            if (totalRows <= rows) return false;
+            int totalRows = totalRows(itemSource.get());
+            int overflowRows = totalRows - rows;
+            if (overflowRows <= 0) return false;
 
             int trackHeight = getHeight();
-            int thumbHeight = getThumbHeight();
-            float range = trackHeight - thumbHeight;
-
+            int thumbHeight = thumbHeight(totalRows, trackHeight);
+            int range = trackHeight - thumbHeight;
             if (range > 0) {
                 double relativeY = my - (thumbHeight / 2.0);
-                float newOffset = (float) (relativeY / range);
-                this.scrollOffset = Mth.clamp(newOffset, 0.0f, 1.0f);
+                scrollRow = Mth.clamp(relativeY / range, 0, 1) * overflowRows;
             }
             return true;
         }
@@ -283,12 +275,10 @@ public class VirtualItemGridElement extends UIElement{
     @Override
     public boolean onMouseScrolled(double scroll) {
         if (isMouseOver()) {
-            List<VirtualItemStack> list = itemSource.get();
-            int totalRows = (int) Math.ceil((double) (list != null ? list.size() : 0) / cols);
-            if (totalRows <= rows) return false;
+            int overflowRows = totalRows(itemSource.get()) - rows;
+            if (overflowRows <= 0) return false;
 
-            float step = 1.0f / (totalRows - rows);
-            this.scrollOffset = Mth.clamp(this.scrollOffset - (float) scroll * step, 0.0f, 1.0f);
+            scrollRow = Mth.clamp(Math.min(scrollRow, overflowRows) - scroll, 0, overflowRows);
             return true;
         }
         return false;
@@ -297,9 +287,8 @@ public class VirtualItemGridElement extends UIElement{
     private int getIndexAt(int row, int col) {
         List<VirtualItemStack> list = itemSource.get();
         if (list == null) return -1;
-        int totalRows = (int) Math.ceil((double) list.size() / cols);
-        int invisibleRows = Math.max(0, totalRows - rows);
-        int startRow = Math.min((int) (scrollOffset * invisibleRows), invisibleRows);
+        int overflowRows = Math.max(0, totalRows(list) - rows);
+        int startRow = (int) Math.min(scrollRow, overflowRows);
         return (startRow + row) * cols + col;
     }
 
@@ -307,22 +296,12 @@ public class VirtualItemGridElement extends UIElement{
         return (cols * slotSize) + 2;
     }
 
-    private int getThumbHeight() {
-        List<VirtualItemStack> list = itemSource.get();
-        int totalItems = list != null ? list.size() : 0;
-        if (totalItems == 0) return getHeight();
-
-        int totalRows = (int) Math.ceil((double) totalItems / cols);
-        if (totalRows <= rows) return getHeight();
-
-        int trackH = getHeight();
-        int thumbHeight = (int) ((float) rows / totalRows * trackH);
-        return Math.max(thumbHeight, 10);
+    private int totalRows(List<VirtualItemStack> items) {
+        return items == null ? 0 : (int) Math.ceil((double) items.size() / cols);
     }
 
-    //数量字符(k,M)，不出现小数；准确数量在悬停提示里
-    private String formatAmount(long amount) {
-        return com.teammoeg.frostedheart.content.town.ui.TownFormat.compact(amount);
+    private int thumbHeight(int totalRows, int trackHeight) {
+        return Math.max((int) ((float) rows / totalRows * trackHeight), 10);
     }
 
     private void playClickSound() {

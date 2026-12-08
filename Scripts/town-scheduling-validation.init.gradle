@@ -26,6 +26,11 @@ gradle.beforeProject { project ->
         project.sourceSets.gameTest.java.setIncludes([
                 'com/teammoeg/frostedheart/content/town/**',
                 'com/teammoeg/frostedheart/item/townmanager/**'])
+        if ((project.findProperty('gameTestNamespaces') ?: '').split(',').contains('frostedheart_town_gameplay_baseline')) {
+            // The same town fixture also samples active heat. Settle each submitted cut before the next tick.
+            project.sourceSets.gameTest.java.include('**/ContinuousAirGameTestPacing.java', '**/GameTestNativeClockAccess.java')
+            project.minecraft.runs.gameTestServer.environment('FH_CONTINUOUS_AIR_TEST_CLOCK', 'lockstep')
+        }
         project.sourceSets.gameTest.java.destinationDirectory.set(project.layout.buildDirectory.dir('town-scheduling-test-classes'))
         project.tasks.named('compileGameTestJava').configure {
             destinationDirectory.set(project.layout.buildDirectory.dir('town-scheduling-test-classes'))

@@ -20,6 +20,7 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.topology;
 
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.AirRouteValidity;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockBrickLayout;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialBoundaryRegistry;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.PageSignatures;
@@ -399,31 +400,39 @@ public final class BrickTopologyCompiler {
         view.airRoutes()
                 .appendEdges(origin, view, parameters.effectiveMixingWPerBlockK(), routedContacts);
         BlockBrickLayout routedLayout = view.airRoutes().publishRoutes(origin, owner.blockLayout);
-        if (routedLayout != null)
-            for (int block = 0; block < 64; block++) {
-                int slot = owner.slotAt(block);
-                long position = AirRouteCompiler.blockPosition(origin, block);
-                int bx = net.minecraft.core.BlockPos.getX(position),
-                        by = net.minecraft.core.BlockPos.getY(position),
-                        bz = net.minecraft.core.BlockPos.getZ(position);
-                if (slot < 0 || arena.materialLaw(slot) == null) continue;
-                boolean directAir = view.hasDirectAir(bx, by, bz, signatures);
-                boolean routedAir = (routedLayout.routedAirMask() & (1L << block)) != 0;
-                if (!routedAir || directAir) continue;
-                int air = view.airSlotAt(routedLayout.routedAirBlock(block));
-                if (air < 0) continue;
-                double surfaceG =
-                        materials
-                                .profileOrNull(arena.materialProfileId(slot))
-                                .faceConductanceWPerK();
-                double conductance =
-                        1
-                                / (view.airRoutes().normalizedResistance(position)
-                                                / parameters.effectiveMixingWPerBlockK()
-                                        + 1 / surfaceG);
-                routedContacts.add(slot, air, conductance, view.airRoutes().validity(position),
-                        null, view.airRoutes().outletTrace(position));
+        long passages = routedLayout == null ? 0 : routedLayout.routedAirMask();
+        while (passages != 0) {
+            int block = Long.numberOfTrailingZeros(passages);
+            passages &= passages - 1;
+            int passage = cut.get(BlockBrickLayout.pageBlock(brick, block));
+            long position = AirRouteCompiler.blockPosition(origin, block);
+            int air = view.airSlotAt(routedLayout.routedAirBlock(block));
+            if (air < 0) continue;
+            var routes = view.airRoutes();
+            var trace = routes.outletTrace(position);
+            var validity = routes.validity(position);
+            double resistance = routes.normalizedResistance(position) / parameters.effectiveMixingWPerBlockK();
+            int bx = x + (block & 3), by = y + (block >>> 4), bz = z + (block >>> 2 & 3);
+            int body = signatures.materialProfileId(passage);
+            if (body != 0 && !view.hasDirectAir(bx, by, bz, signatures)) {
+                int face = materials.hasDirectionalFaces(body) ? routes.firstFace(position) : 0;
+                addRoutedSurface(owner.slotAt(block), body, face, 1,
+                        air, resistance, validity, trace);
             }
+            // Each wall face has exactly one passage-side owner. Include the final half block to its surface.
+            double surfaceResistance = resistance + 50.0 / (signatures.ventilation(passage) * parameters.effectiveMixingWPerBlockK());
+            for (int face = 0; face < 6; face++) {
+                int nx = bx + TopologyView.DX[face], ny = by + TopologyView.DY[face], nz = bz + TopologyView.DZ[face];
+                int terminal = view.signatureAtWorld(nx, ny, nz);
+                double area = signatures.passageSurfaceFraction(passage, terminal, face);
+                if (area == 0) continue;
+                var neighbor = view.brickAtWorld(nx, ny, nz);
+                if (neighbor == null || !neighbor.cellsResolved) continue;
+                int slot = neighbor.slotAt((nx & 3) | (nz & 3) << 2 | (ny & 3) << 4);
+                if (slot >= 0) addRoutedSurface(slot, signatures.materialProfileId(terminal), face ^ 1, area,
+                        air, surfaceResistance, validity, trace);
+            }
+        }
         return new CompiledFragment(
                 new ThermalFragment(
                         localFaces ? freezeAirPairs() : ThermalFragment.AirPairs.EMPTY,
@@ -432,6 +441,13 @@ public final class BrickTopologyCompiler {
                         freezeFarBoundaries(page.pageSlot)),
                 fragmentResolved,
                 routedLayout);
+    }
+
+    /** Compiles one air-to-body contact with the surface and air resistances in series. */
+    private void addRoutedSurface(int slot, int body, int face, double area, int air, double airResistance,
+            AirRouteValidity validity, ThermalFragment.AirFaceTrace trace) {
+        double surfaceG = materials.faceConductance(body, face);
+        if (surfaceG > 0) routedContacts.add(slot, air, area / (airResistance + 1 / surfaceG), validity, null, trace);
     }
 
     private void connectFace(
@@ -451,32 +467,17 @@ public final class BrickTopologyCompiler {
         boolean firstBody = arena.materialLaw(firstSlot) != null;
         boolean secondBody = arena.materialLaw(secondSlot) != null;
         if (firstBody && secondBody) {
-            double area = signatures.contactFraction(firstSignature, secondSignature, axis * 2 + 1);
-            if (area == 0) return;
-            double firstG =
-                    materials
-                            .profileOrNull(arena.materialProfileId(firstSlot))
-                            .faceConductanceWPerK();
-            double secondG =
-                    materials
-                            .profileOrNull(arena.materialProfileId(secondSlot))
-                            .faceConductanceWPerK();
-            materialPairs.add(
-                    Math.min(firstSlot, secondSlot),
-                    Math.max(firstSlot, secondSlot),
-                    area * 2 * firstG * secondG / (firstG + secondG));
+            int first = arena.materialProfileId(firstSlot), second = arena.materialProfileId(secondSlot);
+            double g = materials.fullFaceConductance(first, second, axis);
+            if (g > 0) materialPairs.add(Math.min(firstSlot, secondSlot), Math.max(firstSlot, secondSlot), g);
             return;
         }
         if (firstBody || secondBody) {
             int materialSlot = firstBody ? firstSlot : secondSlot;
             int airSlot = firstBody ? secondSlot : firstSlot;
             if (!arena.isAirCell(airSlot)) return;
-            materialPairs.add(
-                    Math.min(airSlot, materialSlot),
-                    Math.max(airSlot, materialSlot),
-                    materials
-                            .profileOrNull(arena.materialProfileId(materialSlot))
-                            .faceConductanceWPerK());
+            double g = materials.faceConductance(arena.materialProfileId(materialSlot), axis * 2 + (firstBody ? 1 : 0));
+            if (g > 0) materialPairs.add(Math.min(airSlot, materialSlot), Math.max(airSlot, materialSlot), g);
             return;
         }
         int firstVentilation = signatures.ventilation(firstSignature),

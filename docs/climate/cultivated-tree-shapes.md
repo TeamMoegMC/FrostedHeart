@@ -5,6 +5,10 @@
 - 范围：八种主世界栽培树苗的单棵及原版2×2变体。
 - 代码锚点：`CultivatedOakProfile.Profile.atHeight`、`CultivatedNativeTrunkPlacer`、`CultivatedTreeYield`、`CultivatedNativeShapeGameTests`。
 
+## 最终高度随机浮动（2026-12-05）
+
+`Profile.atHeight` 在原有尺寸换算后，对单棵及2×2树统一乘以均匀随机系数 `[0.8, 1.1)`，使用 `CMath.randomValue(random, value)` 概率取整，最低为1格。整数取整可能使比例边界额外偏移不足1格。系数均值为0.95，因此实产木头的均值也会改变，以下历史产量校准结果仅针对加入浮动前的模型，不代表当前整树产量保证。
+
 ## 产量预算不是树干高度
 
 用户已确认完整保留原版树形，允许每棵木头数围绕期望波动。`earnedHeight` 沿用旧方法名和产量参照字段，但返回值 B 表示单株总木头目标期望（主干＋枝杈），不再直接作为几何高度。单棵目标 B，2×2目标4B+8，其中B由四株已累积信用的平均值换算。原来的每株多2块改为期望优势，不保证每棵精确多8块。

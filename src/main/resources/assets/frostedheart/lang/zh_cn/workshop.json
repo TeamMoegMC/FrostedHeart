@@ -1,0 +1,10 @@
+{
+  "workshop.frostedheart.title": "通用工坊",
+  "workshop.frostedheart.apply": "应用",
+  "workshop.frostedheart.invalid_limit": "请输入非负整数，或 -1 / ∞ 表示无限",
+  "workshop.frostedheart.status": "样板 %s · 线程 %s · 工作量 %s",
+  "workshop.frostedheart.minimum": "原料 %s · %s×%s 下限",
+  "workshop.frostedheart.maximum": "产物 %s · %s×%s 上限",
+  "workshop.frostedheart.inventory": "物品栏",
+  "workshop.frostedheart.page": "%s / %s"
+}

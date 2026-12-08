@@ -27,8 +27,8 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.teammoeg.chorda.client.ClickActions;
 import com.teammoeg.chorda.math.Colors;
 import com.teammoeg.frostedheart.FHMain;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import org.slf4j.Logger;
 
@@ -43,8 +43,8 @@ import java.util.Optional;
 // 1. 在下面加
 // 2. 在 Tip 构造函数中添加
 // 3. 在 Tip.Builder 中添加，添加对应方法
-// 2. 在 CODEC 中添加
-// 4. 在 TipHelper EDITOR 中添加
+// 4. 在 CODEC 中添加
+// 5. 在 TipHelper EDITOR 中添加
 // 6. 注意顺序，以及 CODEC 最大只支持 16 个参数
 
 public record Tip(

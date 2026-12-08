@@ -58,6 +58,7 @@ import java.util.Arrays;
  */
 public final class TopologyUpdatePlanner {
     private static final int BRICKS_PER_PAGE = 64;
+    private static final long MINIMUM_PREPARATION_GROWTH_BYTES = 1L << 20;
 
     private final WorkerPageStore pages;
     private final ThermalCellArena arena;
@@ -278,16 +279,21 @@ public final class TopologyUpdatePlanner {
         view.recordBacking(meter); airRoutes.recordBacking(meter);
     }
 
+    /** Growth prepaid before a new private planner starts staging its input. */
+    public static long initialPreparationGrowthBytes(ThermalInputBatch input) {
+        return Math.max(MINIMUM_PREPARATION_GROWTH_BYTES, 2 * input.queuedPayloadBytes());
+    }
+
     /** Local owners report capacities; no yielded batch rescans a growing candidate object graph. */
     public long preparationScratchBytes(ThermalInputBatch input) {
-        long growth = 1024L * 1024L;
-        if (preparingBatch == null || preparePhase == 0)
-            growth = Math.max(growth, 2 * input.queuedPayloadBytes());
+        long growth = preparingBatch == null || preparePhase == 0
+                ? initialPreparationGrowthBytes(input) : MINIMUM_PREPARATION_GROWTH_BYTES;
         if (preparePhase == 3) growth = Math.max(growth, airRoutes.preparationGrowthBytes());
         return Math.addExact(preparationRetainedBytes(), growth);
     }
 
-    private long preparationRetainedBytes() {
+    /** Local retained storage. A newly constructed master and a new private planner have identical empty directories. */
+    public long preparationRetainedBytes() {
         long bytes = AirBackingMeter.containerBackingBytes(draftPool, draftPool.size(), 8)
                 + AirBackingMeter.containerBackingBytes(draftsBySection, draftsBySection.size(), 16)
                 + AirBackingMeter.containerBackingBytes(draftsBySlot, draftsBySlot.size(), 12)

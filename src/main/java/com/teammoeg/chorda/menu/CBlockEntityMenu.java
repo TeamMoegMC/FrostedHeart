@@ -41,6 +41,17 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 public abstract class CBlockEntityMenu<T extends BlockEntity> extends CBaseMenu {
 	protected T blockEntity;
 	public Container inv;
+    private boolean openedByMayorsSeal;
+
+    /** Marks this menu instance as opened through the Mayor's Seal. */
+    public void setOpenedByMayorsSeal() {
+        openedByMayorsSeal = true;
+    }
+
+    /** Returns whether this menu instance bypasses the normal interaction distance. */
+    public boolean isOpenedByMayorsSeal() {
+        return openedByMayorsSeal;
+    }
 
 
 	/**
@@ -66,7 +77,11 @@ public abstract class CBlockEntityMenu<T extends BlockEntity> extends CBaseMenu 
 
 	@Override
 	protected Validator buildValidator(Validator builder) {
-		return super.buildValidator(builder).blockEntity(blockEntity);
+		Validator validator = super.buildValidator(builder);
+        if (openedByMayorsSeal) {
+            return validator.blockEntityWithoutRange(blockEntity).level(blockEntity::getLevel);
+        }
+        return validator.blockEntity(blockEntity);
 	}
 
 	@Override

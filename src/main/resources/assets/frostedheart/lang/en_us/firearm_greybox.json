@@ -1,0 +1,8 @@
+{
+  "item.frostedheart.bolt_action_rifle": "Bolt-Action Rifle",
+  "item.frostedheart.firearm_greybox_charge": "[Greybox] Energy / Charge",
+  "key.frostedheart.rifle_low_ready": "Toggle Rifle Low Ready",
+  "key.frostedheart.firearm_greybox_replenish": "Reload / Check Rifle Ammunition",
+  "subtitle.frostedheart.rifle_shot": "Bolt-action rifle fires",
+  "subtitle.frostedheart.rifle_cycle": "Rifle bolt cycles"
+}

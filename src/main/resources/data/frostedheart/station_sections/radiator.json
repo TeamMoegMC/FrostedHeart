@@ -1,0 +1,79 @@
+{
+  "levels": [
+    {
+      "role": "life_support",
+      "tier": 1,
+      "slots": 1,
+      "ring": "any",
+      "days": 1,
+      "workers": 0,
+      "research": 0,
+      "inputs": {
+        "electric": 2
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 12,
+        "component": 4
+      },
+      "tags": [
+        "cooling"
+      ],
+      "requires": [],
+      "effects": {
+        "cooling": 1.0,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "life_support",
+      "tier": 2,
+      "slots": 1,
+      "ring": "any",
+      "days": 2,
+      "workers": 0,
+      "research": 100,
+      "inputs": {
+        "electric": 3
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 24,
+        "component": 8
+      },
+      "tags": [
+        "cooling"
+      ],
+      "requires": [],
+      "effects": {
+        "cooling": 1.5,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "life_support",
+      "tier": 3,
+      "slots": 1,
+      "ring": "any",
+      "days": 3,
+      "workers": 0,
+      "research": 200,
+      "inputs": {
+        "electric": 4
+      },
+      "outputs": {},
+      "materials": {
+        "metal": 36,
+        "component": 12
+      },
+      "tags": [
+        "cooling"
+      ],
+      "requires": [],
+      "effects": {
+        "cooling": 2.0,
+        "failure": 0.002
+      }
+    }
+  ]
+}

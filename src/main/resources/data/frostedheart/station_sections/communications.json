@@ -1,0 +1,82 @@
+{
+  "levels": [
+    {
+      "role": "port",
+      "tier": 1,
+      "slots": 1,
+      "ring": "any",
+      "days": 1,
+      "workers": 0,
+      "research": 0,
+      "inputs": {
+        "electric": 5
+      },
+      "outputs": {
+        "intelligence": 1
+      },
+      "materials": {
+        "metal": 12,
+        "component": 4
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "discount": 0.05,
+        "intel_range": 2.0,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "port",
+      "tier": 2,
+      "slots": 1,
+      "ring": "any",
+      "days": 2,
+      "workers": 0,
+      "research": 100,
+      "inputs": {
+        "electric": 8
+      },
+      "outputs": {
+        "intelligence": 2
+      },
+      "materials": {
+        "metal": 24,
+        "component": 8
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "discount": 0.075,
+        "intel_range": 3.0,
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "port",
+      "tier": 3,
+      "slots": 1,
+      "ring": "any",
+      "days": 3,
+      "workers": 0,
+      "research": 200,
+      "inputs": {
+        "electric": 10
+      },
+      "outputs": {
+        "intelligence": 2
+      },
+      "materials": {
+        "metal": 36,
+        "component": 12
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "discount": 0.1,
+        "intel_range": 4.0,
+        "failure": 0.002
+      }
+    }
+  ]
+}

@@ -21,11 +21,11 @@ package com.teammoeg.frostedheart.content.town.citizen.sim;
 
 /**
  * 居民行为状态常量与共享查表数据。
- * 所有状态以 byte 存储，客户端与服务端共用同一份方向/速度表，保证双方外推结果一致。
+ * 所有状态以 byte 存储。服务端按状态表积分，客户端用同行为的额定速度限制外推。
  * <p>
  * Citizen behavior state constants and shared lookup tables.
- * States are stored as bytes; both sides share identical direction/speed tables
- * so client-side extrapolation matches the server exactly.
+ * Both sides use the same direction and rated speed tables. The client uses the rated speed
+ * as an upper bound for extrapolating observed motion.
  */
 public final class CitizenState {
 

@@ -8,6 +8,14 @@
       "frostedheart:ice_cracking"
     ]
   },
+  "rifle_shot": {
+    "subtitle": "subtitle.frostedheart.rifle_shot",
+    "sounds": ["frostedheart:rifle_shot"]
+  },
+  "rifle_cycle": {
+    "subtitle": "subtitle.frostedheart.rifle_cycle",
+    "sounds": ["frostedheart:rifle_cycle"]
+  },
   "wind": {
     "category": "weather",
     "subtitle": "subtitle.frostedheart.wind",

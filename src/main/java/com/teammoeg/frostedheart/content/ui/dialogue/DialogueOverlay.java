@@ -225,11 +225,14 @@ public class DialogueOverlay extends PrimaryLayer {
                     .fillRect(graphics.pose().last().pose(), x, y+1, x+100, y+h-1, color)
                     .fillGradient(graphics.pose().last().pose(), x+100, y+1, x+150, y+h-1, color, Colors.setAlpha(color, 0))
                     .close();
-            if (hasIcon() && animation.progress > 0.5F)
+            int xOffset = 6;
+            if (hasIcon() && animation.progress > 0.5F) {
                 icon.draw(graphics, x + 4, y + 3, 10, 10);
+                xOffset += 12;
+            }
             if (!isEnabled())
                 graphics.setColor(1, 1, 1, 0.35F);
-            graphics.drawString(getFont(), getTitle(), x+18, y+4, Colors.setAlpha(Colors.themeColor(), Math.max(animation.progress, 0.05F)));
+            graphics.drawString(getFont(), getTitle(), x+xOffset, y+4, Colors.setAlpha(Colors.themeColor(), Math.max(animation.progress, 0.05F)));
 
             graphics.setColor(1, 1, 1, 1);
             graphics.pose().popPose();

@@ -156,7 +156,7 @@ naturalAir（无随机扰动）/live/dormant → 解析场
 
 当前篝火在默认 `8,000 W` 中分配 `4,800 W` 给上方空气、`1,600 W` 给篝火本体、`1,600 W` 给直接辐射。[篝火供热](heat-production-and-network.md#campfire-body-and-six-face-exchange)
 
-能量塔、喷泉和散热器的功率见[物理热源](heat-production-and-network.md#physical-sources)。静态辐射只处理岩浆及 `frostedheart:thermal/static_fire_radiators`，默认标签列普通火和灵魂火。因此燃烧熔炉、火把、灯、第三方 `block_temp` 配方等没有凭保留配方自动接入同等供热。伴生包仍提供 `charcoal_pit:log_pile` 的 `temperature=300` 配方，也没有由该配方注册当前热源的路径。
+能量塔、喷泉和散热器的功率见[物理热源](heat-production-and-network.md#physical-sources)。静态辐射只处理岩浆及 `frostedheart:thermal/static_fire_radiators`，默认标签列普通火和灵魂火。保留的 `block_temp` 配方不注册热源。当前原版熔炉另有按 `LIT` 登记的自身热源，见[熔炉与蒸汽动力燃烧室](heat-production-and-network.md#furnace-and-steam-powered-burner-self-heating)。伴生包仍提供 `charcoal_pit:log_pile` 的 `temperature=300` 配方，也没有由该配方注册当前热源的路径。
 
 旧喷泉向指定柱形范围写 `(int) lastTemp * 15` 的常值热区；当前改为 `2000 W * level` 的点位物理源。喷泉原有 `lastTemp * 25` 玩家属性加值仍在；保留该加值不能还原已经替换的柱形热区及身体算法。
 

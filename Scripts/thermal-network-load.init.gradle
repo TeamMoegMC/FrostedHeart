@@ -3,7 +3,7 @@ gradle.beforeProject { project ->
     project.afterEvaluate {
         def root = project.file(project.providers.gradleProperty('thermalLoadRoot').getOrElse('build/thermal-network-load'))
         def fixture = project.sourceSets.create('thermalLoad')
-        fixture.java.setSrcDirs([project.file('src/gametest/java')])
+        fixture.java.setSrcDirs([project.file('src/gametest/suites/thermal-load')])
         fixture.java.include('**/ThermalNetworkLoadServer.java',
                 '**/ThermalNetworkWorkerTiming.java', '**/ThermalNetworkWorkerTimingMixin.java', '**/ThermalNetworkMailboxTimingMixin.java')
         fixture.resources.setSrcDirs([project.file('src/gametest/resources')])

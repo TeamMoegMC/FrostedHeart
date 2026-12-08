@@ -14,7 +14,7 @@
     "target": {
       "Name": "minecraft:air"
     },
-    "temperature_c": 9.0,
+    "temperature_c": 0.0,
     "world_conditions": {
       "excluded_biome_tag": "frostedheart:ice_do_not_smelt"
     }

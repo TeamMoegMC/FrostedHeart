@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.content.town.citizen.client;
 import com.teammoeg.chorda.client.cui.base.MouseButton;
 import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
 import com.teammoeg.chorda.client.cui.widgets.TextButton;
+import com.teammoeg.chorda.client.icon.CIcons;
 import com.teammoeg.chorda.client.icon.FlatIcon;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.content.town.citizen.CitizenNames;
@@ -29,7 +30,6 @@ import com.teammoeg.frostedheart.content.town.citizen.sync.C2SCitizenActionPacke
 import com.teammoeg.frostedheart.content.town.resident.WanderingRefugeeClientHelper;
 import com.teammoeg.frostedheart.content.ui.dialogue.DialogueOverlay;
 import com.teammoeg.frostedheart.content.ui.dialogue.DialogueScreen;
-
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -72,7 +72,7 @@ public final class CitizenMenuClient {
 		// 禁用按钮当静态文本用——点击无动作、不发包（onClicked 空实现满足抽象方法）。
 		var nameLabel = new TextButton(DialogueOverlay.INSTANCE,
 				Component.literal(c.name.isEmpty() ? CitizenNames.fullName(citizenId) : c.name),
-				FlatIcon.INFO.toCIcon()) {
+				CIcons.nop()) {
 			@Override
 			public void onClicked(MouseButton button) {
 				// 姓名标签：无动作

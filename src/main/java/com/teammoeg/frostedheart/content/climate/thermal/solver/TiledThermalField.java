@@ -34,15 +34,26 @@ import net.minecraft.core.SectionPos;
  */
 public final class TiledThermalField implements AutoCloseable {
     private static final int CELLS = 4096;
+    // Shared by all faces of a field. A small table covers repeated building materials.
+    private static final int SENSIBLE_FACE_SLOTS = 8;
     private static final int QUERY_CACHE_CELLS = 128;
     private static final int QUERY_CACHE_TABLE = it.unimi.dsi.fastutil.HashCommon.arraySize(QUERY_CACHE_CELLS, .75f) + 1;
-    private static final long DIRECTORY_BASE_BYTES = 2176 + AirBackingMeter.arrayPayloadBytes(81, 8)
+    // Each row covers zero, one or two endpoints inside a source's air-mixing region.
+    private static final int MIX_CASES = 3;
+    private static final int RISING_AIR = MIX_CASES, STABLE_AIR = 2 * MIX_CASES;
+    private static final int AIR_WEIGHT_COUNT = 3 * MIX_CASES;
+    private static final double BUOYANCY_THRESHOLD_K = 1.0;
+    private static final long DIRECTORY_BASE_BYTES = 2176 + Long.BYTES + AirBackingMeter.arrayPayloadBytes(AIR_WEIGHT_COUNT, Double.BYTES)
+            + 2 * (Long.BYTES + AirBackingMeter.arrayPayloadBytes(ThermalExchangeKernel.MutableMaterialPairResult.RELAXATION_SLOTS, Double.BYTES))
+            + Long.BYTES + 2 * (Long.BYTES + AirBackingMeter.arrayPayloadBytes(SENSIBLE_FACE_SLOTS, Long.BYTES))
+            + Long.BYTES + AirBackingMeter.arrayPayloadBytes(3 * SENSIBLE_FACE_SLOTS, Double.BYTES)
+            + AirBackingMeter.arrayPayloadBytes(81, 8)
             + AirBackingMeter.arrayPayloadBytes(QUERY_CACHE_CELLS, 8)
             + AirBackingMeter.arrayPayloadBytes(8 * QUERY_CACHE_CELLS, 8)
             + AirBackingMeter.arrayPayloadBytes(QUERY_CACHE_TABLE, 8)
             + AirBackingMeter.arrayPayloadBytes(QUERY_CACHE_TABLE, 4);
     private static final int IDLE = 0, PREPARE = 1, FIRST_INPUT = 2, FORWARD = 3,
-            REVERSE = 4, SECOND_INPUT = 5, READY = 6, FORWARD_TRANSPORT = 7, REVERSE_TRANSPORT = 8, BUOYANCY = 9;
+            REVERSE = 4, SECOND_INPUT = 5, READY = 6, FORWARD_TRANSPORT = 7, REVERSE_TRANSPORT = 8;
     private static final int[] CELL_STEPS = {1, 256, 16};
     private static final int[] CELL_SHIFTS = {0, 8, 4};
 
@@ -106,9 +117,12 @@ public final class TiledThermalField implements AutoCloseable {
         boolean air() { return effectiveAirLaw != null; }
     }
 
+    private static final double[] UNIT_TRACE_WEIGHT = {1};
+
     private RouteSide captureRouteSide(ThermalFragment.AirFaceTrace trace, int slot, ThermalCellArena arena) {
         if (trace == null) return new RouteSide(new long[] {BlockPos.asLong(arena.minimum(slot, 0), arena.minimum(slot, 1), arena.minimum(slot, 2))},
-                new double[] {1}, null);
+                UNIT_TRACE_WEIGHT, null);
+        if (trace.size() == 1) return new RouteSide(new long[] {trace.block(0)}, UNIT_TRACE_WEIGHT, airLaw);
         long[] positions = new long[trace.size()];
         double[] weights = new double[trace.size()]; int size = 0;
         for (int entry = 0; entry < trace.size(); entry++) {
@@ -143,7 +157,6 @@ public final class TiledThermalField implements AutoCloseable {
         final byte[] changes, brickSlots = new byte[64], brickIds;
         final long activeBricks;
         final long[] mixingMasks;
-        final double[] buoyancyFactors;
         /** Natural temperature of each cell: the background every exchange and threshold is measured against. */
         final float[] natural;
         NaturalProfile profile;
@@ -162,6 +175,18 @@ public final class TiledThermalField implements AutoCloseable {
         void acceptGeometryRevision() {
             if (pendingGeometryRevision >= 0) { geometryRevision = pendingGeometryRevision; pendingGeometryRevision = -1; }
         }
+        /** Publish the trial values and bring the spare frame's layout up to date after geometry edits. */
+        void publishWorkingFrame() {
+            current ^= 1;
+            if (geometryChanged) {
+                Frame accepted = current(), spare = working();
+                System.arraycopy(accepted.signatures, 0, spare.signatures, 0, changes.length);
+                System.arraycopy(accepted.materialGenerations, 0, spare.materialGenerations, 0, changes.length);
+                Arrays.fill(changes, (byte) 0);
+                geometryChanged = false;
+            }
+            acceptGeometryRevision();
+        }
         Tile(long section, long activeBricks, double ambientC, ThermalMemoryBudget.Reservation storage) {
             this.section = section; this.ambientC = ambientC; this.storage = storage;
             this.activeBricks = activeBricks;
@@ -169,7 +194,6 @@ public final class TiledThermalField implements AutoCloseable {
             frames = new Frame[] {new Frame(count * 64), new Frame(count * 64)};
             changes = new byte[count * 64]; brickIds = new byte[count]; Arrays.fill(brickSlots, (byte) -1);
             mixingMasks = new long[count];
-            buoyancyFactors = new double[count * 64];
             natural = new float[count * 64];
             Arrays.fill(natural, (float) ambientC);
             long remaining = activeBricks; int ordinal = 0;
@@ -185,8 +209,8 @@ public final class TiledThermalField implements AutoCloseable {
             return ordinal < 0 ? -1 : ordinal * 64 + (pageCell & 3) + ((pageCell >>> 4 & 3) << 2) + ((pageCell >>> 8 & 3) << 4);
         }
         int pageCell(int index) { return BlockBrickLayout.pageBlock(Byte.toUnsignedInt(brickIds[index >>> 6]), index & 63); }
-        double mixingScale(int cell) {
-            return (mixingMasks[cell >>> 6] & (1L << (cell & 63))) == 0 ? 1 : AirMixingRegion.MULTIPLIER;
+        int airMixingBit(int cell) {
+            return (int) (mixingMasks[cell >>> 6] >>> (cell & 63)) & 1;
         }
         boolean paused() { return frozen; }
     }
@@ -196,7 +220,6 @@ public final class TiledThermalField implements AutoCloseable {
     private final MaterialBoundaryRegistry materials;
     private final MaterialThermalLaw airLaw;
     private final double airConductance, ambientConductance, inverseAirCapacity;
-    private final BuoyancyConductance.Parameters buoyancy = new BuoyancyConductance.Parameters(.25, 4, 10);
     private double windScale = 1;
     private final int maximumTiles;
     private ThermalMemoryBudget.Reservation directory;
@@ -255,9 +278,14 @@ public final class TiledThermalField implements AutoCloseable {
     private boolean routeWaiting;
     private int nextMaterialGeneration, directoryCapacity;
     private final long initialTick;
+    /** Upper bound on activeSince across all lifetimes admitted or activated by this field. */
+    private long latestLifetimeStart = Long.MIN_VALUE;
     private long targetTick;
     private double halfSeconds, acceptedExternalJ, trialExternalJ;
-    private double airWeightSeconds = Double.NaN, plainAirWeight, edgeAirWeight, mixedAirWeight;
+    private final long[] sensibleFaceKeys;
+    private final double[] sensibleFaceSlopes, sensibleFaceRelaxation;
+    private double airWeightSeconds = Double.NaN;
+    private final double[] airFaceWeights;
     private double acceptedRejectedInputJ, trialRejectedInputJ;
     private int minimumSectionY = Integer.MAX_VALUE, maximumSectionY = Integer.MIN_VALUE;
     private long pairUpdates, geometryCells, activeNanos;
@@ -285,6 +313,10 @@ public final class TiledThermalField implements AutoCloseable {
         this.maximumTiles = maximumTiles; this.initialTick = initialTick;
         directory = budget.tryReserve(DIRECTORY_BASE_BYTES);
         if (directory == null) throw new ThermalMemoryBudget.AllocationRefused(DIRECTORY_BASE_BYTES);
+        airFaceWeights = new double[AIR_WEIGHT_COUNT];
+        sensibleFaceKeys = new long[SENSIBLE_FACE_SLOTS];
+        sensibleFaceSlopes = new double[SENSIBLE_FACE_SLOTS];
+        sensibleFaceRelaxation = new double[3 * SENSIBLE_FACE_SLOTS];
         queryCells = new Long2IntOpenHashMap(QUERY_CACHE_CELLS, .75f); queryCells.defaultReturnValue(-1);
         queryKeys = new long[QUERY_CACHE_CELLS]; queryValues = new double[8 * QUERY_CACHE_CELLS];
     }
@@ -295,12 +327,12 @@ public final class TiledThermalField implements AutoCloseable {
 
     public static long tileBytes(long activeBricks) {
         int count = Long.bitCount(activeBricks) * 64;
-        return 2064 + 2 * (2 * AirBackingMeter.arrayPayloadBytes(count, 4)
+        return 2056 + 2 * (2 * AirBackingMeter.arrayPayloadBytes(count, 4)
                 + AirBackingMeter.arrayPayloadBytes(count, 8) + AirBackingMeter.arrayPayloadBytes(count, 1)
                 + AirBackingMeter.arrayPayloadBytes((count + 63) / 64, 8)
                 + AirBackingMeter.arrayPayloadBytes(count, 8)) + AirBackingMeter.arrayPayloadBytes(count, 1)
                 + AirBackingMeter.arrayPayloadBytes(64, 1) + AirBackingMeter.arrayPayloadBytes(count / 64, 1)
-                + AirBackingMeter.arrayPayloadBytes(count / 64, 8) + AirBackingMeter.arrayPayloadBytes(count, 8)
+                + AirBackingMeter.arrayPayloadBytes(count / 64, 8)
                 + AirBackingMeter.arrayPayloadBytes(count, 4);
     }
 
@@ -430,6 +462,7 @@ public final class TiledThermalField implements AutoCloseable {
             }
             System.arraycopy(tile.frames[0].materialGenerations, 0, tile.frames[1].materialGenerations, 0, tile.frames[0].h.length);
             bySection.put(section, tile); ordered.add(-Collections.binarySearch(ordered, tile) - 1, tile); domainsDirty = true;
+            latestLifetimeStart = Math.max(latestLifetimeStart, sampleTick);
             invalidateQueries();
             minimumSectionY = Math.min(minimumSectionY, SectionPos.y(section));
             maximumSectionY = Math.max(maximumSectionY, SectionPos.y(section));
@@ -451,13 +484,8 @@ public final class TiledThermalField implements AutoCloseable {
         if (change == Change.PHYSICAL && (tile.geometryChanged ? tile.working() : tile.current()).signatures[capturedCell] == signature) return true;
         if (tile.frozen) return changeFrozenCell(tile, capturedCell, signature, change);
         tile.geometryPrepared = false;
-        if (!tile.geometryChanged) {
-            System.arraycopy(tile.current().signatures, 0, tile.working().signatures, 0, tile.current().h.length);
-            System.arraycopy(tile.current().materialGenerations, 0, tile.working().materialGenerations, 0, tile.current().h.length);
-            tile.geometryChanged = true;
-        }
-        int cell = tile.index(local(position));
-        if (cell < 0) return false;
+        tile.geometryChanged = true;
+        int cell = capturedCell;
         int previousSignature = tile.working().signatures[cell];
         int previousGeneration = tile.working().materialGenerations[cell];
         tile.working().signatures[cell] = signature;
@@ -679,9 +707,13 @@ public final class TiledThermalField implements AutoCloseable {
         input = batch; targetTick = batch.toTick(); halfSeconds = (targetTick - batch.fromTick()) / 40.0;
         if (halfSeconds != 0 && halfSeconds != airWeightSeconds) {
             airWeightSeconds = halfSeconds;
-            plainAirWeight = airWeight(2);
-            edgeAirWeight = airWeight(1 + AirMixingRegion.MULTIPLIER);
-            mixedAirWeight = airWeight(2 * AirMixingRegion.MULTIPLIER);
+            Arrays.fill(sensibleFaceKeys, 0L);
+            for (int mixedEnds = 0; mixedEnds < MIX_CASES; mixedEnds++) {
+                double scaleSum = 2 + mixedEnds * (AirMixingRegion.MULTIPLIER - 1);
+                airFaceWeights[mixedEnds] = airWeight(scaleSum);
+                airFaceWeights[RISING_AIR + mixedEnds] = airWeight(2.0 * scaleSum);
+                airFaceWeights[STABLE_AIR + mixedEnds] = airWeight(0.5 * scaleSum);
+            }
         }
         trialExternalJ = acceptedExternalJ;
         trialRejectedInputJ = acceptedRejectedInputJ;
@@ -764,6 +796,8 @@ public final class TiledThermalField implements AutoCloseable {
 
     /** A physical event begins at its requested tick or the latest lifetime start in its scope, including frozen Tiles. */
     public synchronized long applicationTick(it.unimi.dsi.fastutil.longs.LongSet sections, long requestedTick) {
+        // Retiring the latest Tile may leave the bound high. Earlier events still scan their own scope.
+        if (requestedTick >= latestLifetimeStart) return requestedTick;
         long tick = requestedTick;
         for (var iterator = sections.iterator(); iterator.hasNext();) {
             var tile = bySection.get(iterator.nextLong());
@@ -789,7 +823,6 @@ public final class TiledThermalField implements AutoCloseable {
                 if (stage == IDLE || closed) return false;
                 if (stage == PREPARE) prepareNextTile();
                 else if (stage == FIRST_INPUT || stage == SECOND_INPUT) injectNextBatch();
-                else if (stage == BUOYANCY) prepareBuoyancy();
                 else if (stage == FORWARD_TRANSPORT || stage == REVERSE_TRANSPORT) advanceTransport(stage == REVERSE_TRANSPORT);
                 else sweepNextCells(stage == REVERSE);
             } while (System.nanoTime() < deadline);
@@ -819,11 +852,7 @@ public final class TiledThermalField implements AutoCloseable {
             if (trial.requests == null) trial.requests = new long[count];
             System.arraycopy(before.requests, 0, trial.requests, 0, count);
         } else if (trial.requests != null) Arrays.fill(trial.requests, 0);
-        if (!tile.geometryChanged) {
-            System.arraycopy(before.signatures, 0, trial.signatures, 0, count);
-            System.arraycopy(before.materialGenerations, 0, trial.materialGenerations, 0, count);
-            return;
-        }
+        if (!tile.geometryChanged) return;
         for (int cell = 0; cell < count; cell++) {
             int old = before.signatures[cell], next = trial.signatures[cell];
             if (old == next && tile.changes[cell] == 0) continue;
@@ -1016,6 +1045,9 @@ public final class TiledThermalField implements AutoCloseable {
         setWaiting(frame, cell, edge != null && edge.complete(next));
         if (!material(signature)) frame.materialGenerations[cell] = 0;
         else if (!converted && !same) frame.materialGenerations[cell] = nextMaterialGeneration = Math.incrementExact(nextMaterialGeneration);
+        // A frozen edit is accepted immediately. Mirror just its layout into the spare frame.
+        tile.working().signatures[cell] = signature;
+        tile.working().materialGenerations[cell] = frame.materialGenerations[cell];
         geometryCells++;
         invalidateQueries();
         return true;
@@ -1058,7 +1090,7 @@ public final class TiledThermalField implements AutoCloseable {
         if (inputCursor == input.size()) {
             if (stage == SECOND_INPUT) stage = READY;
             else if (halfSeconds == 0) { stage = SECOND_INPUT; inputCursor = 0; }
-            else { stage = BUOYANCY; tileCursor = cellCursor = 0; }
+            else { stage = FORWARD; resetSweep(false); }
         }
     }
 
@@ -1076,46 +1108,6 @@ public final class TiledThermalField implements AutoCloseable {
             if (amount == 0) break;
         }
         return remaining;
-    }
-
-    /** The original volume probe: one factor per connected Air branch in a 4-cube, after half the source input. */
-    private void prepareBuoyancy() {
-        if (tileCursor == stepTiles.size()) { stage = FORWARD; resetSweep(false); return; }
-        var tile = stepTiles.get(tileCursor);
-        var frame = tile.working();
-        if (!selected(tile) || cellCursor == frame.h.length) { tileCursor++; cellCursor = 0; return; }
-        int base = cellCursor; cellCursor += 64;
-        long remaining = 0;
-        for (int cell = 0; cell < 64; cell++) if (law(frame.signatures[base + cell]) == airLaw) remaining |= 1L << cell;
-        while (remaining != 0) {
-            long group = Long.lowestOneBit(remaining), expanded;
-            do {
-                expanded = group;
-                group |= (group & ~0x8888888888888888L) << 1 | (group & ~0x1111111111111111L) >>> 1
-                        | (group & ~0xf000f000f000f000L) << 4 | (group & ~0x000f000f000f000fL) >>> 4
-                        | group << 16 | group >>> 16;
-                group &= remaining;
-            } while (group != expanded);
-            remaining &= ~group;
-            double lower = 0, upper = 0, lowerHeight = 0, upperHeight = 0;
-            int lowerCount = 0, upperCount = 0;
-            long cells = group;
-            while (cells != 0) {
-                int cell = Long.numberOfTrailingZeros(cells); cells &= cells - 1;
-                double temperature = frame.h[base + cell] / airLaw.capacityJPerK();
-                if (cell < 32) { lower += temperature; lowerHeight += (cell >>> 4) + .5; lowerCount++; }
-                else { upper += temperature; upperHeight += (cell >>> 4) + .5; upperCount++; }
-            }
-            double factor = 1;
-            if (lowerCount != 0 && upperCount != 0) {
-                double gradient = (lower / lowerCount - upper / upperCount) / (upperHeight / upperCount - lowerHeight / lowerCount);
-                factor = Math.max(buoyancy.minimumFactor(), Math.min(buoyancy.maximumFactor(), 1 + gradient * 4 / buoyancy.temperatureScaleK()));
-            }
-            while (group != 0) {
-                int cell = Long.numberOfTrailingZeros(group); group &= group - 1;
-                tile.buoyancyFactors[base + cell] = factor;
-            }
-        }
     }
 
     /**
@@ -1160,18 +1152,57 @@ public final class TiledThermalField implements AutoCloseable {
             if (!selected(tile)) { tileCursor += reverse ? -1 : 1; cellCursor = 0; continue; }
             var frame = tile.working();
             if (cellCursor == frame.h.length) { tileCursor += reverse ? -1 : 1; cellCursor = 0; continue; }
-            int cell = reverse ? frame.h.length - 1 - cellCursor : cellCursor;
-            int pageCell = tile.pageCell(cell);
-            var firstLaw = law(frame.signatures[cell]);
-            if (firstLaw != null) for (int ordinal = 0; ordinal < 3; ordinal++) {
-                int axis = reverse ? 2 - ordinal : ordinal;
-                if (reverse) negativeBoundary(tile, frame, cell, pageCell, axis);
-                positiveFace(tile, frame, cell, pageCell, axis, firstLaw);
-                if (!reverse) negativeBoundary(tile, frame, cell, pageCell, axis);
-            }
-            processed++;
-            cellCursor++;
+            int base = reverse ? frame.h.length - cellCursor - 64 : cellCursor;
+            sweepBrick(tile, frame, base, reverse);
+            processed += 64;
+            cellCursor += 64;
         }
+    }
+
+    /** Resolve each adjacent brick once per half sweep while retaining the X/Y/Z face order. */
+    private void sweepBrick(Tile tile, Frame frame, int base, boolean reverse) {
+        int brick = tile.brickIds[base >>> 6];
+        Tile x = (brick & 3) == 3 ? tile.neighbours[1] : tile;
+        Tile y = (brick & 48) == 48 ? tile.neighbours[3] : tile;
+        Tile z = (brick & 12) == 12 ? tile.neighbours[5] : tile;
+        int bx = positiveBrickBase(x, brick, 1), by = positiveBrickBase(y, brick, 16), bz = positiveBrickBase(z, brick, 4);
+        for (int i = 0; i < 64; i++) {
+            int local = reverse ? 63 - i : i;
+            int cell = base + local;
+            var firstLaw = law(frame.signatures[cell]);
+            if (firstLaw == null) continue;
+            if (reverse) {
+                sweepBrickFace(tile, frame, cell, local, firstLaw, 2, 4, z, bz, true);
+                sweepBrickFace(tile, frame, cell, local, firstLaw, 1, 16, y, by, true);
+                sweepBrickFace(tile, frame, cell, local, firstLaw, 0, 1, x, bx, true);
+            } else {
+                sweepBrickFace(tile, frame, cell, local, firstLaw, 0, 1, x, bx, false);
+                sweepBrickFace(tile, frame, cell, local, firstLaw, 1, 16, y, by, false);
+                sweepBrickFace(tile, frame, cell, local, firstLaw, 2, 4, z, bz, false);
+            }
+        }
+    }
+
+    /** Return the adjacent frame offset, wrapping only the selected two-bit brick coordinate. */
+    private int positiveBrickBase(Tile neighbour, int brick, int stride) {
+        if (!selected(neighbour)) return -1;
+        int mask = 3 * stride;
+        return neighbour.brickSlots[(brick & ~mask) | ((brick + stride) & mask)] * 64;
+    }
+
+    /** The outside layer uses the resolved brick offset. Interior cells have a fixed stride. */
+    private void sweepBrickFace(Tile tile, Frame frame, int cell, int local, MaterialThermalLaw firstLaw,
+            int axis, int stride, Tile adjacent, int adjacentBase, boolean reverse) {
+        if (ambientConductance != 0 && reverse) negativeBoundary(tile, frame, cell, tile.pageCell(cell), axis);
+        int edge = 3 * stride;
+        if ((local & edge) != edge) {
+            exchangeFace(tile, frame, cell, firstLaw, tile, frame, cell + stride, axis);
+        } else if (adjacentBase >= 0) {
+            exchangeFace(tile, frame, cell, firstLaw, adjacent, adjacent.working(), adjacentBase + local - edge, axis);
+        } else if (ambientConductance != 0) {
+            exchangeEnvironment(tile, frame, cell, ambientConductance);
+        }
+        if (ambientConductance != 0 && !reverse) negativeBoundary(tile, frame, cell, tile.pageCell(cell), axis);
     }
 
     private void advanceTransport(boolean reverse) {
@@ -1292,29 +1323,26 @@ public final class TiledThermalField implements AutoCloseable {
                 airConductance * scaleSum / 2, halfSeconds);
     }
 
-    private void positiveFace(Tile tile, Frame frame, int cell, int pageCell, int axis, MaterialThermalLaw firstLaw) {
-        int coordinate = pageCell >>> CELL_SHIFTS[axis] & 15;
-        var other = coordinate == 15 ? tile.neighbours[axis * 2 + 1] : tile;
-        if (!selected(other)) other = null;
-        int nextPageCell = pageCell + (coordinate == 15 ? -15 : 1) * CELL_STEPS[axis];
-        int next = other == null ? -1 : other.index(nextPageCell);
-        var target = other == null ? null : other.working();
-        if (target == null || next < 0 || !signatures.valid(target.signatures[next])) {
-            exchangeEnvironment(tile, frame, cell, ambientConductance); return;
+    private void exchangeFace(Tile tile, Frame frame, int cell, MaterialThermalLaw firstLaw,
+            Tile other, Frame target, int next, int axis) {
+        int nextSignature = target.signatures[next];
+        if (!signatures.valid(nextSignature)) {
+            exchangeEnvironment(tile, frame, cell, ambientConductance);
+            return;
         }
-        var secondLaw = law(target.signatures[next]);
+        var secondLaw = nextSignature == frame.signatures[cell] ? firstLaw : law(nextSignature);
         if (secondLaw == null || waiting(frame, cell) || waiting(target, next)) return;
         if (firstLaw == airLaw && secondLaw == airLaw) {
-            double firstScale = tile.mixingScale(cell);
-            double secondScale = other.mixingScale(next);
-            if (axis == 1) { firstScale *= tile.buoyancyFactors[cell]; secondScale *= other.buoyancyFactors[next]; }
-            double scaleSum = firstScale + secondScale;
-            if (airConductance * scaleSum / 2 == 0) return;
-            double weight;
-            if (scaleSum == 2) weight = plainAirWeight;
-            else if (scaleSum == 1 + AirMixingRegion.MULTIPLIER) weight = edgeAirWeight;
-            else if (scaleSum == 2 * AirMixingRegion.MULTIPLIER) weight = mixedAirWeight;
-            else weight = airWeight(scaleSum);
+            int weightIndex = tile.airMixingBit(cell) + other.airMixingBit(next);
+            if (axis == 1) {
+                // First is always the lower cell, including during the reverse sweep. Air cells have equal C.
+                double lowerMinusUpperJ = frame.h[cell] - target.h[next];
+                double thresholdJ = airLaw.capacityJPerK() * BUOYANCY_THRESHOLD_K;
+                if (lowerMinusUpperJ >= thresholdJ) weightIndex += RISING_AIR;
+                else if (lowerMinusUpperJ <= -thresholdJ) weightIndex += STABLE_AIR;
+            }
+            double weight = airFaceWeights[weightIndex];
+            if (weight == 0) return;
             // Exchange departures from each cell's own natural, so two cells at natural exchange nothing.
             double firstBackground = airLaw.capacityJPerK() * tile.natural[cell];
             double secondBackground = airLaw.capacityJPerK() * other.natural[next];
@@ -1325,7 +1353,12 @@ public final class TiledThermalField implements AutoCloseable {
             pairUpdates++;
             return;
         }
-        double g = conductance(tile, cell, other, next, axis * 2 + 1);
+        int firstSignature = frame.signatures[cell];
+        if (exchangeSensibleFace(tile, frame, cell, firstLaw, firstSignature,
+                other, target, next, secondLaw, nextSignature, axis)) return;
+        int firstProfile = firstLaw == airLaw ? 0 : signatures.materialProfileId(firstSignature);
+        int secondProfile = secondLaw == airLaw ? 0 : signatures.materialProfileId(nextSignature);
+        double g = materials.fullFaceConductance(firstProfile, secondProfile, axis);
         if (g == 0) return;
         ThermalExchangeKernel.exchangeMaterialsInto(firstLaw, frame.h[cell], frame.branches[cell], false,
                 secondLaw, target.h[next], target.branches[next], false, g, halfSeconds,
@@ -1337,7 +1370,7 @@ public final class TiledThermalField implements AutoCloseable {
     }
 
     private void negativeBoundary(Tile tile, Frame frame, int cell, int pageCell, int axis) {
-        // Interior transfers already belong to positiveFace. This lookup serves only the implicit environment.
+        // Interior transfers already belong to the positive face sweep. This lookup serves only the implicit environment.
         if (ambientConductance == 0) return;
         int coordinate = pageCell >>> CELL_SHIFTS[axis] & 15;
         var other = coordinate == 0 ? tile.neighbours[axis * 2] : tile;
@@ -1349,17 +1382,51 @@ public final class TiledThermalField implements AutoCloseable {
             exchangeEnvironment(tile, frame, cell, ambientConductance);
     }
 
-    private double conductance(Tile tileA, int cellA, Tile tileB, int cellB, int face) {
-        int a = tileA.working().signatures[cellA], b = tileB.working().signatures[cellB];
-        boolean airA = signatures.isAir(a), airB = signatures.isAir(b);
-        var first = materials.profileOrNull(signatures.materialProfileId(a));
-        var second = materials.profileOrNull(signatures.materialProfileId(b));
-        if (airA) return second == null ? 0 : second.faceConductanceWPerK();
-        if (airB) return first == null ? 0 : first.faceConductanceWPerK();
-        double area = signatures.contactFraction(a, b, face);
-        if (area == 0) return 0;
-        double ga = first.faceConductanceWPerK(), gb = second.faceConductanceWPerK();
-        return area * 2 * ga * gb / (ga + gb);
+    /** Apply the linear segment with the same arithmetic order as the phase-aware exchange kernel. */
+    private boolean exchangeSensibleFace(Tile tile, Frame frame, int cell, MaterialThermalLaw firstLaw, int firstSignature,
+            Tile other, Frame target, int next, MaterialThermalLaw secondLaw, int secondSignature, int axis) {
+        if (firstLaw.heating() != null || firstLaw.cooling() != null
+                || secondLaw.heating() != null || secondLaw.cooling() != null
+                || frame.branches[cell] != MaterialThermalLaw.SENSIBLE
+                || target.branches[next] != MaterialThermalLaw.SENSIBLE) return false;
+        double firstJ = frame.h[cell], secondJ = target.h[next];
+        double delta = (firstJ - firstLaw.offsetJ()) / firstLaw.capacityJPerK()
+                - (secondJ - secondLaw.offsetJ()) / secondLaw.capacityJPerK() - ((double) tile.natural[cell] - other.natural[next]);
+        if (delta == 0 || halfSeconds == 0) return true;
+        long key = (long) signatures.contactClass(firstSignature) << 32 | signatures.contactClass(secondSignature);
+        int slot = (int) it.unimi.dsi.fastutil.HashCommon.mix(key) & (SENSIBLE_FACE_SLOTS - 1);
+        if (sensibleFaceKeys[slot] != key) {
+            refillSensibleFace(slot, key, firstSignature, secondSignature, firstLaw, secondLaw);
+        }
+        double amount = Math.abs(delta) / sensibleFaceSlopes[slot] * sensibleFaceRelaxation[slot * 3 + axis];
+        if (amount > 0) {
+            double transfer = Math.copySign(amount, delta);
+            frame.h[cell] = firstJ - transfer;
+            target.h[next] = secondJ + transfer;
+            pairUpdates++;
+        } else if (Double.isNaN(amount)) {
+            // Preserve the generic kernel's handling of indeterminate temperatures or coefficients.
+            return false;
+        }
+        return true;
+    }
+
+    /** A cache miss resolves all axes of a pair of block states for the current half step. */
+    private void refillSensibleFace(int slot, long key, int firstSignature, int secondSignature,
+            MaterialThermalLaw firstLaw, MaterialThermalLaw secondLaw) {
+        double slope = 1 / firstLaw.capacityJPerK() + 1 / secondLaw.capacityJPerK();
+        int first = firstLaw == airLaw ? 0 : signatures.materialProfileId(firstSignature);
+        int second = secondLaw == airLaw ? 0 : signatures.materialProfileId(secondSignature);
+        int start = slot * 3;
+        double previousG = -1, weight = 0;
+        for (int axis = 0; axis < 3; axis++) {
+            double g = materials.fullFaceConductance(first, second, axis);
+            if (g != previousG) weight = materialPair.relaxation(g * slope * halfSeconds);
+            sensibleFaceRelaxation[start + axis] = weight;
+            previousG = g;
+        }
+        sensibleFaceSlopes[slot] = slope;
+        sensibleFaceKeys[slot] = key;
     }
 
     private void exchangeEnvironment(Tile tile, Frame frame, int cell, double boundaryConductance) {
@@ -1407,10 +1474,8 @@ public final class TiledThermalField implements AutoCloseable {
             if (tile.preparedSequence != input.sequence()) continue;
             if (!tile.published) visibilityRevision++;
             tile.published = true;
-            tile.acceptGeometryRevision();
-            tile.current ^= 1;
+            tile.publishWorkingFrame();
             if (halfSeconds != 0) tile.sampleTick = targetTick;
-            tile.geometryChanged = false; Arrays.fill(tile.changes, (byte) 0);
             notifyResidency(tile);
             published++;
         }
@@ -1717,7 +1782,7 @@ public final class TiledThermalField implements AutoCloseable {
         }
         return false;
     }
-    /** Tests eligible patches of an Accepted Brick face against the local air retention threshold in °C. */
+    /** Tests eligible patches of an Accepted Brick face against the local air retention threshold in 掳C. */
     public synchronized boolean airFaceAtThreshold(long section, int brick, BlockFace face, int eligible, double thresholdC) {
         var tile = bySection.get(section);
         int ordinal = tile == null ? -1 : tile.brickSlots[brick];
@@ -1778,9 +1843,9 @@ public final class TiledThermalField implements AutoCloseable {
         if (tile.geometryChanged) {
             double before = ownedEnthalpyJ(tile.current()); trialExternalJ = acceptedExternalJ;
             if (!tile.geometryPrepared) prepareTile(tile);
-            tile.current ^= 1; acceptedExternalJ += before - ownedEnthalpyJ(tile.current());
-            tile.acceptGeometryRevision(); tile.geometryChanged = tile.geometryPrepared = false;
-            Arrays.fill(tile.changes, (byte) 0);
+            tile.publishWorkingFrame();
+            acceptedExternalJ += before - ownedEnthalpyJ(tile.current());
+            tile.geometryPrepared = false;
         }
         tile.frozen = true; tile.activateAt = Long.MIN_VALUE; domainsDirty = true;
         invalidateQueries(); return true;
@@ -1845,6 +1910,7 @@ public final class TiledThermalField implements AutoCloseable {
             acceptedExternalJ += old - frame.h[cell];
         }
         tile.sampleTick = tile.activeSince = tile.activateAt; tile.frozen = false;
+        latestLifetimeStart = Math.max(latestLifetimeStart, tile.activeSince);
         tile.activateAt = Long.MIN_VALUE; activationRevision++; domainsDirty = true; invalidateQueries();
         notifyResidency(tile);
         return true;

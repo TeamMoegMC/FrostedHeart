@@ -42,6 +42,8 @@ public final class ClientWeatherFrame {
     private long frameSerial;
     private boolean valid;
     private boolean depthExtinction;
+    private boolean packExtinction;
+    private boolean worldDraw;
 
     private ClientWeatherFrame() {
     }
@@ -50,6 +52,7 @@ public final class ClientWeatherFrame {
     public void begin(ClientWeatherState state, WeatherRenderingMode mode,
                       double cameraX, double cameraY, double cameraZ, float partialTick) {
         frameSerial++;
+        worldDraw = true;
         if (state == null || mode == null || !mode.isSpatial() || !state.hasGrid()) {
             invalidate();
             return;
@@ -66,6 +69,7 @@ public final class ClientWeatherFrame {
                 ? Ownership.CUSTOM
                 : state.wallCandidateCount() > 0 ? Ownership.WALL_ONLY : Ownership.FALLBACK;
         depthExtinction = state.wallCandidateCount() > 0 && CurtainExtinction.available();
+        packExtinction = depthExtinction && CurtainExtinction.packActive();
         valid = true;
     }
 
@@ -73,8 +77,21 @@ public final class ClientWeatherFrame {
         state = null;
         ownership = Ownership.FALLBACK;
         cameraSample.clear();
-        depthExtinction = false;
+        depthExtinction = packExtinction = false;
         valid = false;
+    }
+
+    /** Called after the level pass so other client queries keep observing the weather compatibility state. */
+    public void finishWorldDraw() {
+        worldDraw = false;
+    }
+
+    public boolean drawsSpatialSky() {
+        return worldDraw && depthExtinction;
+    }
+
+    public boolean packExtinction() {
+        return packExtinction;
     }
 
     /** True when the spatial snow band owns optical extinction for this world frame. */
@@ -83,8 +100,8 @@ public final class ClientWeatherFrame {
     }
 
     /** The stage switched to a different world target after frame setup. Keep the geometry fallback for this frame. */
-    void useGeometryExtinction() {
-        depthExtinction = false;
+    public void useGeometryExtinction() {
+        depthExtinction = packExtinction = false;
     }
 
     public boolean valid() {

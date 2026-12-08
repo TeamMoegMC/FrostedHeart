@@ -20,8 +20,14 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.mesh;
 /** Stable axis-paired order for source ports and sparse Page faces. */
-public enum BlockFace {
-    NEGATIVE_X, POSITIVE_X, NEGATIVE_Y, POSITIVE_Y, NEGATIVE_Z, POSITIVE_Z;
+import net.minecraft.util.StringRepresentable;
+
+/** Thermal face order; serialized names are absolute world directions. */
+public enum BlockFace implements StringRepresentable {
+    NEGATIVE_X("west"), POSITIVE_X("east"), NEGATIVE_Y("down"), POSITIVE_Y("up"), NEGATIVE_Z("north"), POSITIVE_Z("south");
+    private final String name;
+    BlockFace(String name) { this.name = name; }
+    @Override public String getSerializedName() { return name; }
     public static final int COUNT=6;
     private static final BlockFace[] VALUES=values();
     public static BlockFace fromOrdinal(int ordinal) { return VALUES[ordinal]; }

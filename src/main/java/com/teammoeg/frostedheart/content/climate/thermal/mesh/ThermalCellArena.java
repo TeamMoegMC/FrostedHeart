@@ -139,18 +139,29 @@ public final class ThermalCellArena implements MaterialStateAccess {
     /** Uses allocated capacity, including recycled addresses and pinned geometry. */
     public void recordBacking(AirBackingMeter meter) {
         recordStorageBacking(meter);
+        recordGeometryBacking(meter);
+    }
+
+    /** Installed mixed Brick geometry can also be reached through the published Page. */
+    public void recordGeometryBacking(AirBackingMeter meter) {
         for (var geometry : mixedBrickGeometries) if (geometry != null) geometry.recordBacking(meter);
     }
 
     /** Mutable arena capacity; immutable Brick geometry has its own installed owner. */
     public void recordStorageBacking(AirBackingMeter meter) {
-        meter.array(enthalpyJ); meter.array(capacityJPerK); meter.array(inverseCapacityKPerJ);
-        meter.array(materialLaws); meter.array(materialProfileIds); meter.array(materialIncarnations); meter.array(materialBranches);
-        meter.array(pendingMaterialLayouts); meter.array(pageSlots); meter.array(lifecycleGenerations);
-        meter.array(supportRefs); meter.array(minimumX); meter.array(minimumY); meter.array(minimumZ);
-        meter.array(cellKinds); meter.array(mixedBrickGeometries); meter.array(allocationState);
-        meter.array(activations); meter.array(retirements);
-        meter.array(liveSlots); meter.array(liveWordSummary); phases.recordBacking(meter); freeSpans.recordBacking(meter);
+        if (meter.summaries()) {
+            // A new enthalpy array identifies each generation of the private columns that grow together.
+            if (meter.visit(enthalpyJ)) meter.bytes(columnBytes(enthalpyJ.length));
+        } else {
+            meter.array(enthalpyJ); meter.array(capacityJPerK); meter.array(inverseCapacityKPerJ);
+            meter.array(materialLaws); meter.array(materialProfileIds); meter.array(materialIncarnations); meter.array(materialBranches);
+            meter.array(pendingMaterialLayouts); meter.array(pageSlots); meter.array(lifecycleGenerations);
+            meter.array(supportRefs); meter.array(minimumX); meter.array(minimumY); meter.array(minimumZ);
+            meter.array(cellKinds); meter.array(mixedBrickGeometries); meter.array(allocationState);
+            meter.array(activations); meter.array(retirements);
+            meter.array(liveSlots); meter.array(liveWordSummary); phases.recordBacking(meter);
+        }
+        freeSpans.recordBacking(meter);
         if (geometryPins != null) {
             meter.container(geometryPins, geometryPins.size(), 16);
             for (var pin : geometryPins.values()) {

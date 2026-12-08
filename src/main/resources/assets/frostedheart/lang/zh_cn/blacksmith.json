@@ -1,0 +1,6 @@
+{
+  "block.frostedheart.blacksmith": "铁匠铺",
+  "gui.frostedheart.town_manager.building.BlacksmithBuilding": "铁匠铺",
+  "gui.frostedheart.board.doc_mark.BlacksmithBuilding": "冶",
+  "gui.frostedheart.blacksmith.staffing": "在岗 %s / 岗位 %s"
+}

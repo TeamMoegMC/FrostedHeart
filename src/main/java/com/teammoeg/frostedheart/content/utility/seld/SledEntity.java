@@ -25,6 +25,7 @@ import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.bootstrap.common.FHEntityTypes;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
+import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import groovyjarjarantlr4.v4.runtime.misc.NotNull;
 import groovyjarjarantlr4.v4.runtime.misc.Nullable;
 import net.minecraft.BlockUtil;
@@ -496,7 +497,7 @@ public class SledEntity extends Entity {
         this.groundStatus = newStatus.getFirst();
         float acceleration = this.groundStatus.onSnow() ? (this.hasPuller() ? 0.017f : 0.015f) : 0.037f;
         this.groundTransition.update(this.groundStatus.touchingGround(), newStatus.getSecond(), acceleration,
-                com.teammoeg.frostedheart.infrastructure.config.FHConfig.COMMON.sledGroundTransitionTicks.get());
+                FHConfig.SERVER.MISC.sledGroundTransitionTicks.get());
         this.landFriction = this.groundTransition.friction();
 
         //movement stuff start

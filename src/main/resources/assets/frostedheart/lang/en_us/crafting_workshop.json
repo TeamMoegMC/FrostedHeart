@@ -1,0 +1,6 @@
+{
+  "block.frostedheart.crafting_workshop": "Crafting Workshop",
+  "gui.frostedheart.town_manager.building.CraftingWorkshopBuilding": "Crafting Workshop",
+  "gui.frostedheart.board.doc_mark.CraftingWorkshopBuilding": "C",
+  "gui.frostedheart.crafting_workshop.staffing": "Workers %s / seats %s"
+}

@@ -32,12 +32,11 @@ import com.teammoeg.frostedheart.content.climate.thermal.source.SpatialSourceTim
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.server.level.ServerLevel;
@@ -79,12 +78,17 @@ public final class PhysicalSourceSpatialIndex
     private final MinecraftPageManager pages;
     private final MinecraftPhysicalSourceProfile campfireProfile;
     private final Long2IntOpenHashMap slotsById = new Long2IntOpenHashMap();
-    private final Long2ObjectOpenHashMap<IntOpenHashSet> sourcesByOriginSection =
+    // Partition the origin index so player queries never scan non-radiating machines.
+    private final Long2ObjectOpenHashMap<IntOpenHashSet> radiatingByOriginSection =
+            new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectOpenHashMap<IntOpenHashSet> nonRadiatingByOriginSection =
             new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<IntOpenHashSet> sourcesByOriginChunk =
             new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<IntOpenHashSet> sourcesByTargetSection =
             new Long2ObjectOpenHashMap<>();
+    // Only paid burners live here, oldest payment first; a paused but still loaded chunk cannot emit forever.
+    private final Long2LongLinkedOpenHashMap paidStoves = new Long2LongLinkedOpenHashMap();
     private final IntArrayList dirtyOrder = new IntArrayList();
     private final int maximumSources;
 
@@ -152,23 +156,59 @@ public final class PhysicalSourceSpatialIndex
                 active);
     }
 
+    /** Registers one already paid stove tick, or cuts a stopped burner at the end of its last payment. */
+    public void observeStoveOutput(
+            BlockPos source, MinecraftPhysicalSourceProfile profile, double outputW, long tick
+    ) {
+        long id = source.asLong();
+        if (!(outputW > 0.0D)) {
+            // An interaction can follow this tick's debit. The complete paid [tick,tick+1) still
+            // belongs to the original emitter; a cold stove need not tick once more to deliver it.
+            long lastPaid = paidStoves.getOrDefault(id, Long.MIN_VALUE);
+            if (lastPaid != Long.MIN_VALUE && lastPaid < tick) remove(source.getX(), source.getY(), source.getZ());
+            return;
+        }
+        int x = source.getX(), y = source.getY(), z = source.getZ();
+        if (!observe(x, y, z, x, y, z, profile, outputW, true)) return;
+        paidStoves.putAndMoveToLast(id, tick);
+        int slot = slotsById.get(id);
+        // Do not sample a one-tick burn at the next 20-tick cut. Its actual start or power change
+        // belongs to the existing timeline now. Identical renewals send no control or worker message.
+        if (!flag(slot, REGISTERED) || flag(slot, REGISTRATION_STALE) || offeredPowerW[slot] != outputW)
+            offerPresent(slot, tick);
+    }
+
+    /** After block-entity ticking, expire only the unpaid prefix; never scan blocks, chunks or idle stoves. */
+    public void expireUnpaidStoves(long tick) {
+        while (!paidStoves.isEmpty()) {
+            long id = paidStoves.firstLongKey();
+            if (paidStoves.get(id) >= tick) break;
+            paidStoves.removeFirstLong();
+            int slot = slotsById.get(id);
+            if (slot != NO_SLOT && MinecraftPhysicalSourceProfile.isPaidStoveProfile(profileIds[slot]))
+                remove(BlockPos.getX(id), BlockPos.getY(id), BlockPos.getZ(id));
+        }
+    }
+
     public boolean resyncBlock(int x, int y, int z, BlockState state) {
-        if (isCampfire(state)) {
-            return observeCampfire(x, y, z, state);
-        } else {
-            int slot = slotsById.get(BlockPos.asLong(x, y, z));
-            if (slot != NO_SLOT && isLive(slot)
-                    && profileIds[slot] == CAMPFIRE_PROFILE_ID) {
-                remove(x, y, z);
+        BlockStatePhysicalSource source = BlockStatePhysicalSource.forState(state);
+        if (source != null && BlockStatePhysicalSource.isLit(state)) {
+            MinecraftPhysicalSourceProfile profile = source.profile(campfireProfile);
+            if (profile.ratedPowerW() > 0.0D) {
+                return observe(x, y, z, x, y, z, profile, profile.ratedPowerW(), true);
             }
+        }
+        int slot = slotsById.get(BlockPos.asLong(x, y, z));
+        if (slot != NO_SLOT && isLive(slot) && BlockStatePhysicalSource.managesProfile(profileIds[slot])) {
+            remove(x, y, z);
         }
         return true;
     }
 
     /** A tentative lifecycle change only dirties an already owned source. */
-    public void deferCampfireState(int x, int y, int z) {
+    public void deferBlockSourceState(int x, int y, int z) {
         int slot = slotsById.get(BlockPos.asLong(x, y, z));
-        if (slot != NO_SLOT && flag(slot, PRESENT) && profileIds[slot] == CAMPFIRE_PROFILE_ID) {
+        if (slot != NO_SLOT && flag(slot, PRESENT) && BlockStatePhysicalSource.managesProfile(profileIds[slot])) {
             setFlag(slot, STATE_RECHECK, true);
             markDirty(slot);
         }
@@ -176,12 +216,16 @@ public final class PhysicalSourceSpatialIndex
 
     /** Structural dependency invalidation visits registered sources, never Section contents. */
     public void invalidateSection(long sectionKey) {
-        IntOpenHashSet indexed = sourcesByOriginSection.get(sectionKey);
+        invalidateOrigins(radiatingByOriginSection.get(sectionKey));
+        invalidateOrigins(nonRadiatingByOriginSection.get(sectionKey));
+    }
+
+    private void invalidateOrigins(IntOpenHashSet indexed) {
         if (indexed != null) {
             for (int slot : indexed) {
                 if (isLive(slot) && flag(slot, PRESENT)) {
                     setFlag(slot, TARGETS_CHANGED, true);
-                    if (profileIds[slot] == CAMPFIRE_PROFILE_ID) setFlag(slot, STATE_RECHECK, true);
+                    if (BlockStatePhysicalSource.managesProfile(profileIds[slot])) setFlag(slot, STATE_RECHECK, true);
                     markDirty(slot);
                 }
             }
@@ -189,7 +233,7 @@ public final class PhysicalSourceSpatialIndex
     }
 
     /** Resolve captured changes after confirmation/rollback, before reads or source transport. */
-    public void reconcileCampfireChanges() {
+    public void reconcileBlockSourceChanges() {
         if (level.captureBlockSnapshots) return;
         for (int index = 0; index < dirtyOrder.size(); index++) {
             int slot = dirtyOrder.getInt(index);
@@ -282,7 +326,7 @@ public final class PhysicalSourceSpatialIndex
     }
 
     public void flush(long eventTick) {
-        reconcileCampfireChanges();
+        reconcileBlockSourceChanges();
         int dirtyCount = dirtyOrder.size();
         int deferred = 0;
         Arrays.sort(dirtyOrder.elements(), 0, dirtyCount);
@@ -311,77 +355,76 @@ public final class PhysicalSourceSpatialIndex
                 recycle(slot);
                 continue;
             }
-            if (flag(slot, REGISTRATION_STALE)
-                    && flag(slot, REGISTERED)) {
-                accumulator.unloadSource(
-                        sourceIds[slot],
-                        lifecycleGenerations[slot],
-                        eventTick);
-                setFlag(slot, REGISTERED, false);
-                setFlag(slot, REGISTRATION_STALE, false);
-                lifecycleGenerations[slot] = nextGeneration();
-            }
-            if (!flag(slot, REGISTERED) && !prepareRegistration(slot)) {
+            if (!offerPresent(slot, eventTick) && !flag(slot, DIRTY_QUEUED)) {
                 setFlag(slot, DIRTY_QUEUED, true);
                 dirtyOrder.set(deferred++, slot);
-                continue;
-            }
-            if (flag(slot, TARGETS_CHANGED)) {
-                refreshTargets(slot);
-                sourceFlags[slot] &= ~TARGETS_CHANGED;
-            }
-            if (!flag(slot, REGISTERED)) {
-                MinecraftPhysicalSourceProfile profile = profile(slot);
-                EmissionPort[] ports =
-                        WorkerPhysicalSourceBindings.initialPorts(
-                                sourceIds[slot], profile);
-                boolean admitted = accumulator.registerSource(
-                        sourceIds[slot],
-                        lifecycleGenerations[slot],
-                        ThermalSourceMode.POWER_SOURCE,
-                        desiredPowerW[slot],
-                        flag(slot, DESIRED_ENABLED),
-                        eventTick,
-                        anchorX[slot],
-                        anchorY[slot],
-                        anchorZ[slot],
-                        profile.profileId(),
-                        ports, registrations[slot]);
-                registrations[slot] = null;
-                if (!admitted) {
-                    if (!flag(slot, DIRTY_QUEUED)) {
-                        setFlag(slot, DIRTY_QUEUED, true);
-                        dirtyOrder.set(deferred++, slot);
-                    }
-                    continue;
-                }
-                setFlag(slot, REGISTERED, true);
-                offeredPowerW[slot] = desiredPowerW[slot];
-                setFlag(
-                        slot, OFFERED_ENABLED,
-                        flag(slot, DESIRED_ENABLED));
-                continue;
-            }
-            if (Double.compare(
-                    offeredPowerW[slot], desiredPowerW[slot]) != 0) {
-                accumulator.changeSourcePower(
-                        sourceIds[slot], desiredPowerW[slot], eventTick);
-                offeredPowerW[slot] = desiredPowerW[slot];
-            }
-            if (flag(slot, OFFERED_ENABLED)
-                    != flag(slot, DESIRED_ENABLED)) {
-                accumulator.changeSourceEnabled(
-                        sourceIds[slot],
-                        flag(slot, DESIRED_ENABLED),
-                        eventTick);
-                setFlag(
-                        slot, OFFERED_ENABLED,
-                        flag(slot, DESIRED_ENABLED));
             }
         }
         int added = dirtyOrder.size() - dirtyCount;
         System.arraycopy(dirtyOrder.elements(), dirtyCount, dirtyOrder.elements(), deferred, added);
         dirtyOrder.size(deferred + added);
+    }
+
+    /** Offers a single present source to the canonical producer; false leaves admission pending. */
+    private boolean offerPresent(int slot, long eventTick) {
+        if (flag(slot, REGISTRATION_STALE)
+                && flag(slot, REGISTERED)) {
+            accumulator.unloadSource(
+                    sourceIds[slot],
+                    lifecycleGenerations[slot],
+                    eventTick);
+            setFlag(slot, REGISTERED, false);
+            setFlag(slot, REGISTRATION_STALE, false);
+            lifecycleGenerations[slot] = nextGeneration();
+        }
+        if (!flag(slot, REGISTERED) && !prepareRegistration(slot)) return false;
+        if (flag(slot, TARGETS_CHANGED)) {
+            refreshTargets(slot);
+            sourceFlags[slot] &= ~TARGETS_CHANGED;
+        }
+        if (!flag(slot, REGISTERED)) {
+            MinecraftPhysicalSourceProfile profile = profile(slot);
+            EmissionPort[] ports =
+                    WorkerPhysicalSourceBindings.initialPorts(
+                            sourceIds[slot], profile);
+            boolean admitted = accumulator.registerSource(
+                    sourceIds[slot],
+                    lifecycleGenerations[slot],
+                    ThermalSourceMode.POWER_SOURCE,
+                    desiredPowerW[slot],
+                    flag(slot, DESIRED_ENABLED),
+                    eventTick,
+                    anchorX[slot],
+                    anchorY[slot],
+                    anchorZ[slot],
+                    profile.profileId(),
+                    ports, registrations[slot]);
+            registrations[slot] = null;
+            if (!admitted) return false;
+            setFlag(slot, REGISTERED, true);
+            offeredPowerW[slot] = desiredPowerW[slot];
+            setFlag(
+                    slot, OFFERED_ENABLED,
+                    flag(slot, DESIRED_ENABLED));
+            return true;
+        }
+        if (Double.compare(
+                offeredPowerW[slot], desiredPowerW[slot]) != 0) {
+            accumulator.changeSourcePower(
+                    sourceIds[slot], desiredPowerW[slot], eventTick);
+            offeredPowerW[slot] = desiredPowerW[slot];
+        }
+        if (flag(slot, OFFERED_ENABLED)
+                != flag(slot, DESIRED_ENABLED)) {
+            accumulator.changeSourceEnabled(
+                    sourceIds[slot],
+                    flag(slot, DESIRED_ENABLED),
+                    eventTick);
+            setFlag(
+                    slot, OFFERED_ENABLED,
+                    flag(slot, DESIRED_ENABLED));
+        }
+        return true;
     }
 
     public boolean hasAvailableCapacity() {
@@ -410,7 +453,7 @@ public final class PhysicalSourceSpatialIndex
         for (int y = centerY - radius; y <= centerY + radius; y++) {
             for (int z = centerZ - radius; z <= centerZ + radius; z++) {
                 for (int x = centerX - radius; x <= centerX + radius; x++) {
-                    IntOpenHashSet indexed = sourcesByOriginSection.get(
+                    IntOpenHashSet indexed = radiatingByOriginSection.get(
                             SectionPos.asLong(x, y, z));
                     if (indexed == null) {
                         continue;
@@ -445,7 +488,7 @@ public final class PhysicalSourceSpatialIndex
             int sectionZ,
             RadiationService.SourceVisitor visitor
     ) {
-        IntOpenHashSet indexed = sourcesByOriginSection.get(
+        IntOpenHashSet indexed = radiatingByOriginSection.get(
                 SectionPos.asLong(sectionX, sectionY, sectionZ));
         if (indexed == null) {
             return;
@@ -519,8 +562,17 @@ public final class PhysicalSourceSpatialIndex
                 || anchorX[slot] != targetX
                 || anchorY[slot] != targetY
                 || anchorZ[slot] != targetZ) {
+            if (MinecraftPhysicalSourceProfile.isPaidStoveProfile(profileIds[slot]))
+                paidStoves.remove(sourceIds[slot]);
             releaseRegistration(slot);
             releaseTargets(slot);
+            var previousOrigins = originSectionIndex(profile(slot));
+            var nextOrigins = originSectionIndex(profile);
+            if (previousOrigins != nextOrigins) {
+                long section = originSection(slot);
+                removeIndex(previousOrigins, section, slot);
+                nextOrigins.computeIfAbsent(section, ignored -> new IntOpenHashSet()).add(slot);
+            }
             profileIds[slot] = (byte) profile.profileId();
             anchorX[slot] = targetX;
             anchorY[slot] = targetY;
@@ -549,23 +601,21 @@ public final class PhysicalSourceSpatialIndex
         return true;
     }
 
-    private boolean observeCampfire(
-            int x,
-            int y,
-            int z,
-            BlockState state
-    ) {
-        return observe(
-                x, y, z, x, y, z,
-                campfireProfile,
-                campfireProfile.ratedPowerW(),
-                state.getValue(CampfireBlock.LIT));
-    }
-
     public void remove(int x, int y, int z) {
         requireOpen();
         int slot = slotsById.get(BlockPos.asLong(x, y, z));
         if (slot != NO_SLOT && flag(slot, PRESENT)) {
+            if (MinecraftPhysicalSourceProfile.isPaidStoveProfile(profileIds[slot])) {
+                paidStoves.remove(sourceIds[slot]);
+                if (flag(slot, REGISTERED)) {
+                    // Close the last paid interval now. Its J remain owned by the ordinary pending-heat
+                    // ledger/checkpoint; the generic flush later recycles the index slot, not the J.
+                    accumulator.unloadSource(sourceIds[slot], lifecycleGenerations[slot], level.getGameTime());
+                    setFlag(slot, REGISTERED, false);
+                    setFlag(slot, REGISTRATION_STALE, false);
+                    lifecycleGenerations[slot] = nextGeneration();
+                }
+            }
             setFlag(slot, PRESENT, false);
             setFlag(slot, STATE_RECHECK, false);
             markDirty(slot);
@@ -647,7 +697,7 @@ public final class PhysicalSourceSpatialIndex
 
     private void indexOrigin(int slot) {
         long section = originSection(slot);
-        sourcesByOriginSection.computeIfAbsent(
+        originSectionIndex(profile(slot)).computeIfAbsent(
                 section,
                 ignored -> new IntOpenHashSet()).add(slot);
         sourcesByOriginChunk.computeIfAbsent(
@@ -658,8 +708,12 @@ public final class PhysicalSourceSpatialIndex
         pages.loadedSectionOrAttach(section);
     }
 
+    private Long2ObjectOpenHashMap<IntOpenHashSet> originSectionIndex(MinecraftPhysicalSourceProfile profile) {
+        return profile.radiativePowerW(1.0D) > 0.0D ? radiatingByOriginSection : nonRadiatingByOriginSection;
+    }
+
     private void unlinkOrigin(int slot) {
-        removeIndex(sourcesByOriginSection, originSection(slot), slot);
+        removeIndex(originSectionIndex(profile(slot)), originSection(slot), slot);
         removeIndex(sourcesByOriginChunk, originChunk(slot), slot);
     }
 
@@ -711,6 +765,8 @@ public final class PhysicalSourceSpatialIndex
     }
 
     private void recycle(int slot) {
+        if (MinecraftPhysicalSourceProfile.isPaidStoveProfile(profileIds[slot]))
+            paidStoves.remove(sourceIds[slot]);
         releaseRegistration(slot);
         sourceFlags[slot] = 0;
         sourceIds[slot] = 0L;
@@ -792,10 +848,6 @@ public final class PhysicalSourceSpatialIndex
         registrations = Arrays.copyOf(registrations, capacity);
     }
 
-    private static boolean isCampfire(BlockState state) {
-        return state.is(Blocks.CAMPFIRE) || state.is(Blocks.SOUL_CAMPFIRE);
-    }
-
     private void requireOpen() {
         if (closed) throw new IllegalStateException(
                 "physical source index is closed");
@@ -812,7 +864,9 @@ public final class PhysicalSourceSpatialIndex
             }
         }
         slotsById.clear();
-        sourcesByOriginSection.clear();
+        paidStoves.clear();
+        radiatingByOriginSection.clear();
+        nonRadiatingByOriginSection.clear();
         sourcesByOriginChunk.clear();
         sourcesByTargetSection.clear();
         dirtyOrder.clear();
