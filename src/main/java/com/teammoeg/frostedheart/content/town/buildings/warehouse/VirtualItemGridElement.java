@@ -134,13 +134,20 @@ public class VirtualItemGridElement extends UIElement{
         // Draw all stock counts above the finished item models with one buffer submission.
         guiGraphics.pose().pushPose();
         guiGraphics.pose().translate(0, 0, 200);
-        var matrix = guiGraphics.pose().last().pose();
         for (int slot = 0; slot < visibleCount; slot++) {
             var label = itemList.get(startIndex + slot).getAmountLabel().getVisualOrderText();
-            int sx = x + slot % cols * slotSize + 17 - mc.font.width(label);
-            int sy = y + slot / cols * slotSize + 9;
-            mc.font.drawInBatch8xOutline(label, sx, sy, 0xFFFFFFFF, 0xFF2C2C2A, matrix,
+            int labelWidth = mc.font.width(label);
+            // Match request-chest counts, fitting unusually long labels inside the slot.
+            float countScale = labelWidth > 16 ? Math.min(0.8F, 16F / labelWidth) : 1F;
+            float sx = x + slot % cols * slotSize + 17 - labelWidth * countScale;
+            float sy = y + slot / cols * slotSize + 9 + mc.font.lineHeight * (1F - countScale);
+            guiGraphics.pose().pushPose();
+            guiGraphics.pose().translate(sx, sy, 0);
+            guiGraphics.pose().scale(countScale, countScale, 1F);
+            mc.font.drawInBatch8xOutline(label, 0, 0, 0xFFFFFFFF, 0xFF2C2C2A,
+                    guiGraphics.pose().last().pose(),
                     guiGraphics.bufferSource(), net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
+            guiGraphics.pose().popPose();
         }
         guiGraphics.flush();
         guiGraphics.pose().popPose();
