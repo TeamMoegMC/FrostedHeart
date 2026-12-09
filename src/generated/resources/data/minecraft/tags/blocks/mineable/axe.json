@@ -10,10 +10,17 @@
     "frostedheart:pebble_block",
     "frostedheart:odd_mark",
     "frostedheart:wooden_box",
+    "frostedheart:wooden_scaffolding_stairs",
+    "frostedheart:wooden_scaffolding",
+    "frostedheart:timber_metal_scaffolding_stairs",
+    "frostedheart:timber_metal_scaffolding",
     "frostedheart:warehouse",
     "frostedheart:mine",
     "frostedheart:mine_base",
     "frostedheart:hunting_base",
+    "frostedheart:labor_dispatch",
+    "frostedheart:transport_station",
+    "frostedheart:research_institute",
     "#frostedheart:town/blocks",
     "#frostedheart:machines/wooden"
   ]

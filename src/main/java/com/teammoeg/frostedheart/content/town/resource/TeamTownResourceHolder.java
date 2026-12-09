@@ -24,7 +24,15 @@ import java.util.stream.Collectors;
 
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.town.buildings.warehouse.SimpleItemKey;
+import com.teammoeg.frostedheart.content.town.event.ITownResourceChangeEventListener;
+import com.teammoeg.frostedheart.content.town.event.TownResourceChangeEvent;
+import com.teammoeg.frostedheart.content.town.resource.watcher.IWarehouseStockWatcher;
+import com.teammoeg.frostedheart.content.town.resource.watcher.IWarehouseStockWatcherNode;
+import com.teammoeg.frostedheart.content.town.resource.watcher.WarehouseStockWatcher;
 import it.unimi.dsi.fastutil.objects.Object2DoubleOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
+import lombok.AccessLevel;
+import lombok.Setter;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import org.apache.commons.lang3.mutable.MutableBoolean;
@@ -46,6 +54,10 @@ import net.minecraft.world.item.ItemStack;
  * 此类中提供的方法都有可能产生不应出现的数据(如负数的资源或超过上限的资源)，请使用TownResourceManager来修改资源数量。
  */
 public class TeamTownResourceHolder {
+    private transient java.util.function.Consumer<Runnable> notificationDispatcher = Runnable::run;
+    public void setNotificationDispatcher(java.util.function.Consumer<Runnable> dispatcher) {
+        notificationDispatcher = dispatcher == null ? Runnable::run : dispatcher;
+    }
     /**
      * The collection that saves all the resources of town.
      */
@@ -64,6 +76,20 @@ public class TeamTownResourceHolder {
      */
     @Getter
     private double occupiedCapacity = 0.0;
+
+    /**
+     * 变化监听。由 TeamTownData 提供；
+     * 各字段 setter 通过该监听 fire 事件，从而进入增量同步的脏标记。
+     * 解码阶段此值为 null，因此 setter 不会误触发脏标记。
+     */
+    @Getter(AccessLevel.NONE)
+    @Setter
+    private transient ITownResourceChangeEventListener changeListener;
+
+    //物品索引Watcher
+    public final Map<SimpleItemKey, Set<WarehouseStockWatcher>> exactIndex = new Object2ObjectOpenHashMap<>();
+//    // 全监听 Watcher 集合
+//    public final Set<WarehouseStockWatcher> watchAllWatchers = new ObjectOpenHashSet<>();
 
     /**
      * 缓存ItemResourceAttribute对应的物品。
@@ -143,8 +169,7 @@ public class TeamTownResourceHolder {
         if(itemsOfAttribute == null || itemsOfAttribute.isEmpty()) return 0.0;
         if(itemsOfAttribute.contains(itemStackResourceKey)){
             Map<ItemResourceAttribute, Double> itemAmounts = ITEM_RESOURCE_AMOUNTS.get(itemStackResourceKey);
-            if(itemAmounts == null) return 1.0;
-            amount.setValue(itemAmounts.getOrDefault(attribute, 1.0));
+            amount.setValue(getConfiguredOrDefaultResourceAmount(itemStackResourceKey, attribute, itemAmounts));
         } else{
             itemStackResourceKey.getItem().builtInRegistryHolder().tags()
                     .map(FHTags.Items.MAP_TAG_TO_TOWN_RESOURCE_ATTRIBUTE::get)
@@ -152,14 +177,29 @@ public class TeamTownResourceHolder {
                     .findFirst()
                     .ifPresent(attribute1 -> {
                         Map<ItemResourceAttribute, Double> itemAmounts = ITEM_RESOURCE_AMOUNTS.get(itemStackResourceKey);
-                        if(itemAmounts == null || itemAmounts.isEmpty()) {
-                            amount.setValue(1.0);
-                            return;
-                        }
-                        amount.setValue(itemAmounts.getOrDefault(attribute1, 1.0));
+                        amount.setValue(getConfiguredOrDefaultResourceAmount(itemStackResourceKey, attribute1, itemAmounts));
                     });
         }
         return amount.getValue();
+    }
+
+    /**
+     * Explicit item-resource recipes remain authoritative. Resident food that
+     * has no explicit override is valued from vanilla hunger plus nominal
+     * saturation; every other resource keeps the historical default of 1.
+     */
+    private static double getConfiguredOrDefaultResourceAmount(
+            ItemStackResourceKey itemStackResourceKey,
+            ItemResourceAttribute attribute,
+            Map<ItemResourceAttribute, Double> configuredAmounts
+    ) {
+        if (configuredAmounts != null && configuredAmounts.containsKey(attribute)) {
+            return configuredAmounts.get(attribute);
+        }
+        if (attribute.getType() == ItemResourceType.RESIDENT_FOOD_LEVEL) {
+            return TownFoodResourceAmount.fromItemStack(itemStackResourceKey.toItemStack(), 1.0);
+        }
+        return 1.0;
     }
 
     /**
@@ -217,8 +257,12 @@ public class TeamTownResourceHolder {
             //VirtualResourceAttribute由于同时属于ITownResourceKey，在前面处理掉了
             if(thing instanceof ItemResourceAttribute itemResourceAttribute){
                 MutableDouble adder = new MutableDouble();
-                for(ItemStackResourceKey itemStackResourceKey : ITEM_RESOURCE_ATTRIBUTE_CACHE.getOrDefault(itemResourceAttribute, new HashSet<>())){
-                    adder.add(get(itemStackResourceKey) * getResourceAmount(itemStackResourceKey, itemResourceAttribute));
+                // 缺键视为空集（迭代零次），避免每调用分配空 HashSet
+                HashSet<ItemStackResourceKey> attrItems = ITEM_RESOURCE_ATTRIBUTE_CACHE.get(itemResourceAttribute);
+                if (attrItems != null) {
+                    for(ItemStackResourceKey itemStackResourceKey : attrItems){
+                        adder.add(get(itemStackResourceKey) * getResourceAmount(itemStackResourceKey, itemResourceAttribute));
+                    }
                 }
                 return adder.doubleValue();
             }
@@ -248,8 +292,9 @@ public class TeamTownResourceHolder {
         Map<ItemStackResourceKey, Double> items = new HashMap<>();
         for(ITownResourceKey townResourceKey : resources.keySet()){
             if(townResourceKey instanceof ItemStackResourceKey itemStackResourceKey) {
-                if (get(itemStackResourceKey) > DELTA) {
-                    items.put(itemStackResourceKey, get(itemStackResourceKey));
+                double amount = get(itemStackResourceKey);
+                if (amount > DELTA) {
+                    items.put(itemStackResourceKey, amount);
                 }
             }
         }
@@ -258,15 +303,14 @@ public class TeamTownResourceHolder {
 
     public Map<ItemStackResourceKey, Double> getAllItemsByResourceAttribute(ItemResourceAttribute itemResourceAttribute){
         Map<ItemStackResourceKey, Double> items = new HashMap<>();
+        // 缺键视为空集（contains 恒 false），避免每调用分配空 HashSet
+        HashSet<ItemStackResourceKey> attrItems = ITEM_RESOURCE_ATTRIBUTE_CACHE.get(itemResourceAttribute);
         for(ITownResourceKey townResourceKey : resources.keySet()){
-            if(townResourceKey instanceof ItemStackResourceKey itemStackResourceKey) {
-                for(ItemStackResourceKey itemKeyOfAttribute : ITEM_RESOURCE_ATTRIBUTE_CACHE.getOrDefault(itemResourceAttribute, new HashSet<>())){
-                    if(itemStackResourceKey.equals(itemKeyOfAttribute)){
-                        if (get(itemStackResourceKey) > DELTA) {
-                            items.put(itemStackResourceKey, get(itemStackResourceKey));
-                        }
-                        break;
-                    }
+            if(townResourceKey instanceof ItemStackResourceKey itemStackResourceKey
+                    && attrItems != null && attrItems.contains(itemStackResourceKey)) {
+                double amount = get(itemStackResourceKey);
+                if (amount > DELTA) {
+                    items.put(itemStackResourceKey, amount);
                 }
             }
         }
@@ -281,8 +325,9 @@ public class TeamTownResourceHolder {
     public Map<ItemStackResourceKey, Double> getAllItems(ItemResourceAttribute attribute){
         Map<ItemStackResourceKey, Double> items = new HashMap<>();
         for(ItemStackResourceKey itemStackResourceKey : ITEM_RESOURCE_ATTRIBUTE_CACHE.get(attribute)){
-            if(get(itemStackResourceKey) > DELTA){
-                items.put(itemStackResourceKey, get(itemStackResourceKey) * getResourceAmount(itemStackResourceKey, attribute));
+            double amount = get(itemStackResourceKey);
+            if(amount > DELTA){
+                items.put(itemStackResourceKey, amount * getResourceAmount(itemStackResourceKey, attribute));
             }
         }
         return items;
@@ -338,28 +383,32 @@ public class TeamTownResourceHolder {
      * Use addUnsafe and costUnsafe in this package.
      * Use methods in TownResourceManager in other classes.
      */
-private void addSigned(ITownResourceKey townResourceKey, double amount){
-    //System.out.println("resourcesBefore: " + resources);
-    if(townResourceKey instanceof ItemStackResourceKey itemStackResourceKey){
-        if(itemStackResourceKey.isEmpty()) return;
-        double amountExist = get(itemStackResourceKey);
-        if(amountExist <= DELTA){
-            addItemToCache(itemStackResourceKey);
-        }
-        if(Math.abs(resources.merge(itemStackResourceKey, amount, Double::sum)) <= DELTA){
-            resources.removeDouble(itemStackResourceKey);
-        }
-        this.occupiedCapacity += amount;
-        markVirtualItemsDirty();
-    }
-    if(townResourceKey instanceof VirtualResourceAttribute virtualResourceKey){
-        resources.merge(virtualResourceKey, amount, Double::sum);
-        if(virtualResourceKey.type.needCapacity){
+    private void addSigned(ITownResourceKey townResourceKey, double amount){
+        //System.out.println("resourcesBefore: " + resources);
+        if(townResourceKey instanceof ItemStackResourceKey itemStackResourceKey){
+            if(itemStackResourceKey.isEmpty()) return;
+            double amountExist = get(itemStackResourceKey);
+            if(amountExist <= DELTA){
+                addItemToCache(itemStackResourceKey);
+            }
+            if(Math.abs(resources.merge(itemStackResourceKey, amount, Double::sum)) <= DELTA){
+                resources.removeDouble(itemStackResourceKey);
+            }
             this.occupiedCapacity += amount;
+            markVirtualItemsDirty();
         }
-    }
-    //System.out.println("addSigned: " + townResourceKey + " " + amount);
-    //System.out.println("resources: " + resources);
+        if(townResourceKey instanceof VirtualResourceAttribute virtualResourceKey){
+            resources.merge(virtualResourceKey, amount, Double::sum);
+            if(virtualResourceKey.type.needCapacity){
+                this.occupiedCapacity += amount;
+            }
+        }
+        if(amount != 0 && this.changeListener != null){
+            this.changeListener.onResourceChange(new TownResourceChangeEvent(this, townResourceKey));
+        }
+        notificationDispatcher.accept(() -> notifyStockWatchers(townResourceKey));
+        //System.out.println("addSigned: " + townResourceKey + " " + amount);
+        //System.out.println("resources: " + resources);
     }
     private void addSigned(ItemStack pItemStack, double amount){
         addSigned(new ItemStackResourceKey(pItemStack), amount);
@@ -481,16 +530,48 @@ private void addSigned(ITownResourceKey townResourceKey, double amount){
      * Remove all items and virtual resources with zero amount from map.
      */
     public void removeZeros(){
-        resources.object2DoubleEntrySet().removeIf((entry) -> entry.getDoubleValue() < DELTA);
+        var removed = new java.util.ArrayList<ITownResourceKey>();
+        resources.object2DoubleEntrySet().removeIf(entry -> {
+            if (entry.getDoubleValue() >= DELTA) return false;
+            removed.add(entry.getKey());
+            return true;
+        });
+        if (changeListener != null) removed.forEach(key -> changeListener.onResourceChange(new TownResourceChangeEvent(this, key)));
+    }
+
+    /**
+     * 客户端增量同步用：将一个资源直接设为指定数量（不经过容量校验）。
+     * 数量近似为 0 时移除该键，与服务端 {@link #removeZeros()} 行为对齐。
+     * 占用容量由单独的 {@link #setOccupiedCapacity(double)} 同步。
+     */
+    public void applySyncEntry(ITownResourceKey key, double amount) {
+        if (amount <= DELTA) {
+            resources.removeDouble(key);
+        } else {
+            resources.put(key, amount);
+        }
+    }
+
+    /**
+     * 客户端增量同步用：直接覆盖已占用容量。
+     * 权威值由服务端在资源增量包中一并下发，客户端无需自行重算。
+     */
+    public void setOccupiedCapacity(double occupiedCapacity) {
+        this.occupiedCapacity = occupiedCapacity;
     }
 
     /**
      * 将所有服务资源设置为0
      */
     public void resetAllServices(){
+        // Leveled services, such as research labor by education level, are cleared at every level.
         Arrays.stream(VirtualResourceType.values())
                 .filter(type -> type.isService)
-                .forEach(type -> set(type.generateAttribute(0),0));
+                .forEach(type -> {
+                    for (int level = 0; level <= type.getMaxLevel(); level++) {
+                        set(type.generateAttribute(level), 0);
+                    }
+                });
     }
 
     public void resetMaxCapacity(){
@@ -527,6 +608,35 @@ private void addSigned(ITownResourceKey townResourceKey, double amount){
         this.isVirtualItemsDirty = false;
 
         return this.cachedVirtualItems;
+    }
+
+    /**
+     * 为指定 Node 创建一个新的 Watcher，并立即通过 updateWatcher 交还给 Node。
+     * Node 应保存返回的引用，用于后续配置。
+     */
+    public IWarehouseStockWatcher createWatcher(IWarehouseStockWatcherNode node) {
+        WarehouseStockWatcher watcher = new WarehouseStockWatcher(node, this);
+        node.updateWatcher(watcher);
+        return watcher;
+    }
+
+    // 资源变化时通知
+    private void notifyStockWatchers(ITownResourceKey townResourceKey) {
+        if (!(townResourceKey instanceof ItemStackResourceKey itemKey)) return;
+        SimpleItemKey simpleKey = SimpleItemKey.from(itemKey);
+        long newAmount = (long) get(itemKey);
+
+        // 精确匹配
+        Set<WarehouseStockWatcher> exact = exactIndex.get(simpleKey);
+        if (exact != null) {
+            for (WarehouseStockWatcher w : java.util.List.copyOf(exact)) {
+                w.getNode().onStockChange(simpleKey, newAmount);
+            }
+        }
+        // 全监听
+//        for (WarehouseStockWatcher w : watchAllWatchers) {
+//            w.getNode().onStockChange(simpleKey, newAmount);
+//        }
     }
 
 }

@@ -1,22 +1,19 @@
 {
   "type": "frostedheart:state_transition",
+  "all_states": true,
   "block": {
     "Name": "minecraft:coarse_dirt"
   },
-  "condense_temp": 90.0,
-  "evaporate_temp": 100.0,
-  "freeze_temp": -10.0,
-  "heat_capacity": 5,
-  "liquid": {
-    "Name": "minecraft:coarse_dirt"
+  "capacity_j_per_k": 6600.0,
+  "cooling": {
+    "effect": "freezing",
+    "target": {
+      "Name": "frostedheart:coarse_dirt_permafrost",
+      "Properties": {
+        "snowy": "false"
+      }
+    },
+    "temperature_c": -10.0
   },
-  "melt_temp": 9.0,
-  "solid": {
-    "Name": "frostedheart:coarse_dirt_permafrost",
-    "Properties": {
-      "snowy": "false"
-    }
-  },
-  "state": "liquid",
-  "will_transit": true
+  "enthalpy_offset_j": 760000.0
 }

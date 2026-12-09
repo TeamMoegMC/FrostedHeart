@@ -1,0 +1,25 @@
+{
+  "type": "frostedheart:state_transition",
+  "block": {
+    "Name": "minecraft:water",
+    "Properties": {
+      "level": "2"
+    }
+  },
+  "capacity_j_per_k": 4950.0,
+  "cooling": {
+    "target": {
+      "Name": "frostedheart:layered_thin_ice",
+      "Properties": {
+        "crack": "0",
+        "layers": "6"
+      }
+    },
+    "temperature_c": -5.0,
+    "world_conditions": {
+      "excluded_biome_tag": "frostedheart:water_do_not_freeze",
+      "fluid_boundary_tag": "minecraft:water"
+    }
+  },
+  "enthalpy_offset_j": 1416900.0
+}

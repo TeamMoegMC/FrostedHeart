@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.bootstrap.common;
 import com.simibubi.create.content.processing.sequenced.SequencedAssemblyItem;
 import com.simibubi.create.foundation.item.ItemDescription;
 import com.teammoeg.caupona.CPTags;
+import com.teammoeg.chorda.CompatModule;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.client.FHTabs;
 import com.teammoeg.frostedheart.bootstrap.reference.FHArmorMaterial;
@@ -31,6 +32,9 @@ import com.teammoeg.frostedheart.content.agriculture.Fertilizer;
 import com.teammoeg.frostedheart.content.health.food.CannedFoodItem;
 import com.teammoeg.frostedheart.content.health.food.FHSoupItem;
 import com.teammoeg.frostedheart.content.steamenergy.debug.HeatDebugItem;
+import com.teammoeg.frostedheart.content.stratadrill.StrataDrillItem;
+import com.teammoeg.frostedheart.content.stratadrill.TetraStrataDrillItem;
+import com.teammoeg.frostedheart.content.town.transport.device.FreightRouteCardItem;
 import com.teammoeg.frostedheart.content.utility.*;
 import com.teammoeg.frostedheart.content.utility.handstoves.CoalHandStove;
 import com.teammoeg.frostedheart.content.utility.heatervest.HeaterVestItem;
@@ -96,7 +100,15 @@ public class FHItems {
     }
 
     public static void init() {
+        ITEMS.register(StrataDrillItem.ID, () -> CompatModule.isTetraLoaded()
+                ? TetraDrillFactory.create() : new StrataDrillItem());
+    }
 
+    /** Keep the Tetra subtype out of verifier/linker paths on the ordinary item. */
+    private static final class TetraDrillFactory {
+        private static StrataDrillItem create() {
+            return new TetraStrataDrillItem();
+        }
     }
 
     private static ItemEntry<Item> ingredient(String name) {
@@ -414,6 +426,16 @@ thinner.png
                     forgeItemTag("raw_materials/magnesite"),
                     forgeItemTag("raw_materials/magnesium"),
                     forgeItemTag("raw_materials"));
+    public static final ItemEntry<Item> RAW_PYROLUSITE = REGISTRATE.item("raw_pyrolusite", Item::new)
+            .tag(forgeItemTag("raw_materials/pyrolusite"), forgeItemTag("raw_materials"))
+            .model(FHBlockStateGen.existingItemModel())
+            .lang("Raw Pyrolusite")
+            .register();
+
+    public static final ItemEntry<Item> GLOWSTONE_SHARD = REGISTRATE.item("glowstone_shard", Item::new)
+            .model(FHBlockStateGen.existingItemModel())
+            .lang("Glowstone Crystal Shard")
+            .register();
 
     // MATERIALS
 
@@ -1344,6 +1366,10 @@ thinner.png
             .item("mercury_body_thermometer", ThermometerItem::new)
             .model(FHBlockStateGen.existingItemModel())
             .register();
+    public static final ItemEntry<CreativeThermometerItem> creative_thermometer = REGISTRATE
+            .item("creative_thermometer", CreativeThermometerItem::new)
+            .model(FHBlockStateGen.existingItemModel())
+            .register();
     public static final ItemEntry<SteamBottleItem> steam_bottle = REGISTRATE
             .item("steam_bottle", SteamBottleItem::new)
             .tag(FHTags.Items.CURIOS_CHARM.tag)
@@ -1398,6 +1424,12 @@ thinner.png
             .properties(p -> p.stacksTo(1))
             .model(FHBlockStateGen.existingItemModel())
             .lang("Mayor's Seal")
+            .register();
+    public static final ItemEntry<FreightRouteCardItem> FREIGHT_ROUTE_CARD = REGISTRATE
+            .item("freight_route_card", FreightRouteCardItem::new)
+            .properties(properties -> properties.stacksTo(1))
+            .model(FHBlockStateGen.existingItemModel())
+            .lang("Freight Route Card")
             .register();
 
 
@@ -1569,15 +1601,19 @@ thinner.png
     // Polar Bear
     public static final ItemEntry<FHBaseArmorItem> polar_bear_boots = REGISTRATE
             .item("polar_bear_fur_socks", p -> new FHBaseArmorItem(FHArmorMaterial.POLAR_BEAR, Type.BOOTS, createProps()))
+            .tag(FHTags.Items.INNER_LINNING.tag)
             .register();
     public static final ItemEntry<FHBaseArmorItem> polar_bear_hat = REGISTRATE
             .item("polar_bear_fur_hat", p -> new FHBaseArmorItem(FHArmorMaterial.POLAR_BEAR, Type.HELMET, createProps()))
+            .tag(FHTags.Items.INNER_LINNING.tag)
             .register();
     public static final ItemEntry<FHBaseArmorItem> polar_bear_jacket = REGISTRATE
             .item("polar_bear_fur_jacket", p -> new FHBaseArmorItem(FHArmorMaterial.POLAR_BEAR, Type.CHESTPLATE, createProps()))
+            .tag(FHTags.Items.INNER_LINNING.tag)
             .register();
     public static final ItemEntry<FHBaseArmorItem> polar_bear_pants = REGISTRATE
             .item("polar_bear_fur_pants", p -> new FHBaseArmorItem(FHArmorMaterial.POLAR_BEAR, Type.LEGGINGS, createProps()))
+            .tag(FHTags.Items.INNER_LINNING.tag)
             .register();
     public static final ItemEntry<LiningItem> polar_bear_gloves = REGISTRATE
             .item("polar_bear_fur_gloves", LiningItem::new)
@@ -1870,13 +1906,13 @@ thinner.png
             
             .register();
     public static final ItemEntry<LeatherWaterBagItem> LEATHER_WATER_BAG = REGISTRATE
-            .item("leather_water_bag", p -> new LeatherWaterBagItem(new Item.Properties().stacksTo(1).setNoRepair(), 1000))
+            .item("leather_water_bag", p -> new LeatherWaterBagItem(new Item.Properties(), 1000))
             .tag(CPTags.Items.CONTAINER)
             .model(FHBlockStateGen.existingItemModel())
             .lang("Leather Water Bag")
             .register();
     public static final ItemEntry<IronBottleItem> IRON_BOTTLE = REGISTRATE
-            .item("iron_bottle", p -> new IronBottleItem(new Item.Properties().stacksTo(1).setNoRepair(), 1000))
+            .item("iron_bottle", p -> new IronBottleItem(new Item.Properties(), 1000))
             .tag(CPTags.Items.CONTAINER)
             .model(FHBlockStateGen.existingItemModel())
             .lang("Iron Bottle")

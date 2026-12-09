@@ -1,0 +1,44 @@
+/*
+ * Copyright (c) 2026 TeamMoeg
+ *
+ * This file is part of Frosted Heart.
+ *
+ * Frosted Heart is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * Frosted Heart is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+
+package com.teammoeg.frostedheart.content.town.buildings.mine;
+
+import java.util.Optional;
+
+import com.teammoeg.chorda.menu.CBlockEntityMenu;
+import com.teammoeg.frostedheart.bootstrap.common.FHMenuTypes;
+import com.teammoeg.frostedheart.content.town.ITownWithBuildings;
+import com.teammoeg.frostedheart.content.town.TeamTown;
+
+import net.minecraft.world.entity.player.Inventory;
+
+public class MineMenu extends CBlockEntityMenu<MineBlockEntity> {
+    public MineMenu(int id, Inventory inventory, MineBlockEntity blockEntity) {
+        super(FHMenuTypes.MINE.get(), blockEntity, id, inventory.player, 0);
+    }
+
+    public Optional<MineBuilding> getBuilding() {
+        return blockEntity.getBuilding();
+    }
+
+    public Optional<TeamTown> getTown() {
+        ITownWithBuildings town = blockEntity.getTown();
+        return town instanceof TeamTown teamTown ? Optional.of(teamTown) : Optional.empty();
+    }
+}

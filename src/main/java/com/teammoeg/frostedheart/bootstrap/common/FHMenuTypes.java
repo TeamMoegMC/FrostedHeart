@@ -19,9 +19,30 @@
 
 package com.teammoeg.frostedheart.bootstrap.common;
 
+import com.teammoeg.frostedheart.content.climate.block.sensor.*;
+
+import com.teammoeg.frostedheart.content.town.buildings.dispatch.*;
 import blusunrize.immersiveengineering.api.multiblocks.blocks.logic.IMultiblockState;
+import com.teammoeg.frostedheart.content.town.buildings.house.HouseBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.house.HouseMenu;
+import com.teammoeg.frostedheart.content.town.buildings.hunting.HuntingBaseBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.hunting.HuntingBaseMenu;
+import com.teammoeg.frostedheart.content.town.buildings.logistics.TransportStationBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.logistics.TransportStationMenu;
+import com.teammoeg.frostedheart.content.town.buildings.institute.ResearchInstituteBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.institute.ResearchInstituteMenu;
+import com.teammoeg.frostedheart.content.town.buildings.mine.MineBaseBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.mine.MineBaseMenu;
+import com.teammoeg.frostedheart.content.town.buildings.mine.MineBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.mine.MineMenu;
 import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseMenu;
 import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseInterfaceBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseInterfaceMenu;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseLevelEmitterBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseLevelEmitterMenu;
+import com.teammoeg.frostedheart.content.town.transport.device.P2PTerminalBlockEntity;
+import com.teammoeg.frostedheart.content.town.transport.device.P2PTerminalMenu;
 import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.commons.lang3.mutable.MutableObject;
 
@@ -43,6 +64,8 @@ import com.teammoeg.frostedheart.content.incubator.HeatIncubatorTileEntity;
 import com.teammoeg.frostedheart.content.incubator.IncubatorT1Container;
 import com.teammoeg.frostedheart.content.incubator.IncubatorT2Container;
 import com.teammoeg.frostedheart.content.incubator.IncubatorTileEntity;
+import com.teammoeg.frostedheart.content.robotics.logistics.core.LogisticCoreMenu;
+import com.teammoeg.frostedheart.content.robotics.logistics.core.LogisticState;
 import com.teammoeg.frostedheart.content.robotics.logistics.gui.RequesterChestMenu;
 import com.teammoeg.frostedheart.content.robotics.logistics.gui.StorageChestMenu;
 import com.teammoeg.frostedheart.content.robotics.logistics.gui.SupplierChestMenu;
@@ -64,8 +87,6 @@ import net.minecraftforge.network.IContainerFactory;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
-import org.apache.commons.lang3.mutable.Mutable;
-import org.apache.commons.lang3.mutable.MutableObject;
 
 public class FHMenuTypes {
 	@FunctionalInterface
@@ -88,6 +109,7 @@ public class FHMenuTypes {
 	public static final RegistryObject<MenuType<RequesterChestMenu>> REQUEST_CHEST = register(RequesterTileEntity.class, ("reqeust_chest"), RequesterChestMenu::new);
 	public static final RegistryObject<MenuType<StorageChestMenu>> STORAGE_CHEST = register(StorageTileEntity.class,("storage_chest"), StorageChestMenu::new);
 	public static final RegistryObject<MenuType<SupplierChestMenu>> SUPPLY_CHEST = register(SupplierTileEntity.class,("supply_chest"), SupplierChestMenu::new);
+	public static final MultiblockMenuType<LogisticState,LogisticCoreMenu> LOGISTIC_CORE = registerMultiblock("logistic_core", LogisticCoreMenu::new, LogisticCoreMenu::new);
 
 	public static final RegistryObject<MenuType<SnowSackMenu>> SNOW_SACK = register("snow_sack", SnowSackMenu::new);
 
@@ -98,7 +120,31 @@ public class FHMenuTypes {
 	public static final RegistryObject<MenuType<WardrobeMenu>> WARDROBE = register(WardrobeBlockEntity.class, ("wardrobe"), WardrobeMenu::new);
 
 	public static final RegistryObject<MenuType<WarehouseMenu>> WAREHOUSE = register(WarehouseBlockEntity.class, ("warehouse"), WarehouseMenu::new);
-	
+	public static final RegistryObject<MenuType<HouseMenu>> HOUSE =
+			register(HouseBlockEntity.class, "house", HouseMenu::new);
+	public static final RegistryObject<MenuType<MineBaseMenu>> MINE_BASE =
+			register(MineBaseBlockEntity.class, "mine_base", MineBaseMenu::new);
+	public static final RegistryObject<MenuType<HuntingBaseMenu>> HUNTING_BASE =
+			register(HuntingBaseBlockEntity.class, "hunting_base", HuntingBaseMenu::new);
+	public static final RegistryObject<MenuType<LaborDispatchMenu>> LABOR_DISPATCH =
+			register(LaborDispatchBlockEntity.class, "labor_dispatch", LaborDispatchMenu::new);
+
+	public static final RegistryObject<MenuType<TransportStationMenu>> TRANSPORT_STATION =
+			register(TransportStationBlockEntity.class, "transport_station", TransportStationMenu::new);
+	public static final RegistryObject<MenuType<ResearchInstituteMenu>> RESEARCH_INSTITUTE =
+			register(ResearchInstituteBlockEntity.class, "research_institute", ResearchInstituteMenu::new);
+	public static final RegistryObject<MenuType<MineMenu>> MINE =
+			register(MineBlockEntity.class, "mine", MineMenu::new);
+	public static final RegistryObject<MenuType<WarehouseInterfaceMenu>> WAREHOUSE_INTERFACE =
+			register(WarehouseInterfaceBlockEntity.class, "warehouse_interface", WarehouseInterfaceMenu::new);
+	public static final RegistryObject<MenuType<WarehouseLevelEmitterMenu>> WAREHOUSE_LEVEL_EMITTER =
+			register(WarehouseLevelEmitterBlockEntity.class, "warehouse_level_emitter", WarehouseLevelEmitterMenu::new);
+	public static final RegistryObject<MenuType<P2PTerminalMenu>> P2P_TERMINAL =
+			register(P2PTerminalBlockEntity.class, "p2p_terminal", P2PTerminalMenu::new);
+
+    public static final RegistryObject<MenuType<TemperatureSensorMenu>> TEMPERATURE_SENSOR =
+            register(TemperatureSensorBlockEntity.class, "temperature_sensor", TemperatureSensorMenu::new);
+
 	@SuppressWarnings("unchecked")
 	public static <T extends AbstractContainerMenu, BE extends BlockEntity> RegistryObject<MenuType<T>> register(Class<BE> BEClass, String name, BEMenuFactory<T, BE> factory) {
 		return CONTAINERS.register(name, () -> IForgeMenuType.create((id, inv, pb) -> {

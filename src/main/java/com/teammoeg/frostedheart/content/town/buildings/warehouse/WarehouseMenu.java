@@ -19,33 +19,52 @@
 
 package com.teammoeg.frostedheart.content.town.buildings.warehouse;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
+
 import com.teammoeg.chorda.menu.CBlockEntityMenu;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.bootstrap.common.FHMenuTypes;
+import com.teammoeg.frostedheart.content.town.ITownWithBuildings;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.network.WarehouseUpdatePacket;
-import com.teammoeg.frostedheart.content.town.resource.action.*;
-import net.minecraft.network.FriendlyByteBuf;
+import com.teammoeg.frostedheart.content.town.resource.action.IActionExecutorHandler;
+import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
+import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
+import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
+
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.inventory.ContainerData;
-import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
-import java.util.*;
-import java.util.function.Supplier;
-
 public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
+	/**
+	 * Where the player's pack sits in the screen layer. The notice board draws its pack card around these cells:
+	 * the content layer starts at (39, 9), the pack card at content (0, 28) with its first cell at (8, 20).
+	 */
+	public static final int PACK_X = 39 + 8, PACK_Y = 9 + 28 + 20, HOTBAR_Y = PACK_Y + 3 * 18 + 4;
 	private final Supplier<Map<SimpleItemKey, Long>> serverSource;
 	private Map<SimpleItemKey, Long> previousAvailableStacks = Collections.emptyMap();
 	public final List<VirtualItemStack> clientItemList = new ArrayList<>();
 	private final Map<SimpleItemKey, VirtualItemStack> clientItemMap = new HashMap<>();
 	private boolean isFirstSync = true;
 	private final Player player;
-	private final ContainerData buildingData;
+
+	// ---- 客户端视图状态（搜索过滤 + 排序），仅客户端 GUI 使用 ----
+	// 过滤排序后的视图缓存，getResources() 惰性重建，避免每帧重复排序
+	private final List<VirtualItemStack> clientViewList = new ArrayList<>();
+	private WarehouseSortMode sortMode = WarehouseSortMode.AMOUNT_DESC;
+	private String searchText = "";
+	private boolean viewDirty = true;
 
 	public WarehouseMenu(int id, Inventory inventoryPlayer, WarehouseBlockEntity tile) {
 		super(FHMenuTypes.WAREHOUSE.get(), tile, id, inventoryPlayer.player, 32);
@@ -53,7 +72,8 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 		//获得城镇资源信息
 		if (this.player instanceof ServerPlayer serverPlayer) {
 			this.serverSource = () -> {
-				TeamTown town = TeamTown.from(serverPlayer);
+				if (!canAccessWarehouse()) return Collections.emptyMap();
+				TeamTown town = TeamTown.find(serverPlayer).orElse(null);
 				if (town == null) return Collections.emptyMap();
 				return town.getResourceHolder().getVirtualItemMap();
 			};
@@ -61,35 +81,7 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 		} else {
 			this.serverSource = Collections::emptyMap;
 		}
-		//获得建筑信息
-		if (!player.level().isClientSide) {
-			this.buildingData = new ContainerData() {
-				public int get(int index) {
-					return blockEntity.getBuilding().map(building -> switch (index) {
-                        case 0 -> building.isBuildingWorkable() ? 1 : 0;
-                        case 1 -> building.initialized ? 1 : 0;
-                        case 2 -> building.isStructureValid ? 1 : 0;
-                        case 3 -> building.occupiedAreaOverlapped ? 1 : 0;
-                        case 4 -> building.getVolume();
-                        case 5 -> building.getArea();
-                        case 6 -> (int) (building.getCapacity() * 100);
-                        case 7 -> 1;
-                        default -> 0;
-                    }).orElse(0);
-				}
-
-				@Override
-				public void set(int index, int value) {}
-
-				@Override
-				public int getCount() { return 8; }
-			};
-		} else {
-			this.buildingData = new SimpleContainerData(8);
-		}
-		this.addDataSlots(buildingData);
-
-		super.addPlayerInventory(inventoryPlayer, 8, 140, 197);
+		super.addPlayerInventory(inventoryPlayer, PACK_X, PACK_Y, HOTBAR_Y);
 	}
 	@Override
 	public void broadcastChanges() {
@@ -182,17 +174,66 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 			}
 		}
 
-		//排序
-		this.clientItemList.sort(Comparator.comparingLong(VirtualItemStack::getAmount).reversed());
+		//主数据已变化，标记视图需要重建（过滤+排序在 getResources() 中惰性执行）
+		this.viewDirty = true;
 	}
 
+	/**
+	 * 获取过滤并排序后的客户端物品视图。
+	 * 仅当主数据、搜索词或排序模式变化时才重建，渲染帧内多次调用零开销。
+	 */
 	public List<VirtualItemStack> getResources() {
-		return this.clientItemList;
+		if (viewDirty) {
+			rebuildViewList();
+			viewDirty = false;
+		}
+		return clientViewList;
+	}
+
+	private void rebuildViewList() {
+		clientViewList.clear();
+		String query = searchText.trim().toLowerCase(Locale.ROOT);
+		if (query.isEmpty()) {
+			clientViewList.addAll(clientItemList);
+		} else {
+			for (VirtualItemStack vStack : clientItemList) {
+				if (vStack.getLowercaseName().contains(query)) {
+					clientViewList.add(vStack);
+				}
+			}
+		}
+		clientViewList.sort(sortMode.comparator());
+	}
+
+	public WarehouseSortMode getSortMode() {
+		return sortMode;
+	}
+
+	public void setSortMode(WarehouseSortMode sortMode) {
+		if (sortMode != null && sortMode != this.sortMode) {
+			this.sortMode = sortMode;
+			this.viewDirty = true;
+		}
+	}
+
+	public String getSearchText() {
+		return searchText;
+	}
+
+	public void setSearchText(String searchText) {
+		String newText = searchText == null ? "" : searchText;
+		if (!newText.equals(this.searchText)) {
+			this.searchText = newText;
+			this.viewDirty = true;
+		}
 	}
 
 
 	@Override
 	public ItemStack quickMoveStack(Player player, int index) {
+		if (!canUseStock()) {
+			return ItemStack.EMPTY;
+		}
 		ItemStack originalStack = ItemStack.EMPTY;
 		Slot slot = this.slots.get(index);
 
@@ -201,9 +242,9 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 			originalStack = slotStack.copy();
 
 			if (!player.level().isClientSide) {
-				TeamTown town = TeamTown.from(player);
-				IActionExecutorHandler executor = town.getActionExecutorHandler();
+				TeamTown town = TeamTown.find(player).orElse(null);
 				if (town == null) return ItemStack.EMPTY;
+				IActionExecutorHandler executor = town.getActionExecutorHandler();
 				//构建存入 Action
 				TownResourceActions.ItemStackAction action = new TownResourceActions.ItemStackAction(
 						slotStack,
@@ -228,34 +269,67 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 	}
 
 	public boolean hasBuilding() {
-		return buildingData.get(7) == 1;
+		return blockEntity.getBuilding().isPresent();
+	}
+
+	public Optional<WarehouseBuilding> getBuilding() {
+		return blockEntity.getBuilding();
+	}
+
+	public Optional<TeamTown> getTown() {
+		ITownWithBuildings town = blockEntity.getTown();
+		return town instanceof TeamTown teamTown ? Optional.of(teamTown) : Optional.empty();
+	}
+
+	/** Every stored item on the client, unfiltered. */
+	public List<VirtualItemStack> getAllResources() {
+		return Collections.unmodifiableList(clientItemList);
+	}
+
+	/**
+	 * Server-authoritative access guard for every warehouse inventory path.
+	 * A stale menu may outlive its removed block entity for part of a tick, but
+	 * it must not expose the shared town resource pool during that window.
+	 */
+	public boolean canAccessWarehouse() {
+		return !blockEntity.isRemoved() && hasBuilding();
+	}
+
+	/**
+	 * 存取要求房间合格：房间不合格的仓库能打开看，但不能存也不能取，和以前打不开时一样。
+	 * <p>
+	 * Storing and taking need a sound room: a warehouse whose room fails can be opened and read, but nothing goes in or
+	 * out, just as when it could not be opened at all.
+	 */
+	public boolean canUseStock() {
+		return canAccessWarehouse() && isStructureValid();
 	}
 
 	public boolean isWorkable() {
-		return buildingData.get(0) == 1;
+		return blockEntity.getBuilding().map(WarehouseBuilding::isBuildingWorkable).orElse(false);
 	}
 
 	public boolean isInitialized() {
-		return buildingData.get(1) == 1;
+		return blockEntity.getBuilding().map(WarehouseBuilding::isInitialized).orElse(false);
 	}
 
 	public boolean isStructureValid() {
-		return buildingData.get(2) == 1;
+		return blockEntity.getBuilding().map(WarehouseBuilding::isStructureValid).orElse(false);
 	}
 
 	public boolean isAreaOverlapped() {
-		return buildingData.get(3) == 1;
+		return blockEntity.getBuilding().map(WarehouseBuilding::isOccupiedAreaOverlapped).orElse(false);
 	}
 
 	public int getVolume() {
-		return buildingData.get(4);
+		return blockEntity.getBuilding().map(WarehouseBuilding::getVolume).orElse(0);
 	}
 
 	public int getArea() {
-		return buildingData.get(5);
+		return blockEntity.getBuilding().map(WarehouseBuilding::getArea).orElse(0);
 	}
 
 	public double getCapacity() {
-		return buildingData.get(6) / 100.0;
+		return blockEntity.getBuilding().map(WarehouseBuilding::getCapacity).orElse(0.0);
 	}
 }

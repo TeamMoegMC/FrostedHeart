@@ -1,24 +1,22 @@
 {
   "type": "frostedheart:state_transition",
+  "all_states": true,
   "block": {
     "Name": "frostedheart:layered_thin_ice",
     "Properties": {
+      "crack": "0",
       "layers": "1"
     }
   },
-  "condense_temp": -5.0,
-  "evaporate_temp": 9.0,
-  "freeze_temp": -100.0,
-  "gas": {
-    "Name": "minecraft:air"
-  },
-  "liquid": {
-    "Name": "frostedheart:layered_thin_ice",
-    "Properties": {
-      "layers": "1"
+  "capacity_j_per_k": 6600.0,
+  "heating": {
+    "effect": "evaporation",
+    "target": {
+      "Name": "minecraft:air"
+    },
+    "temperature_c": 9.0,
+    "world_conditions": {
+      "excluded_biome_tag": "frostedheart:ice_do_not_smelt"
     }
-  },
-  "melt_temp": 9.0,
-  "state": "liquid",
-  "will_transit": true
+  }
 }

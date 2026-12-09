@@ -1,25 +1,26 @@
 {
   "type": "frostedheart:state_transition",
+  "all_states": true,
   "block": {
     "Name": "minecraft:clay"
   },
-  "condense_temp": 90.0,
-  "evaporate_temp": 100.0,
-  "freeze_temp": -10.0,
-  "gas": {
-    "Name": "minecraft:dirt"
+  "capacity_j_per_k": 6600.0,
+  "cooling": {
+    "effect": "freezing",
+    "target": {
+      "Name": "frostedheart:clay_permafrost",
+      "Properties": {
+        "snowy": "false"
+      }
+    },
+    "temperature_c": -10.0
   },
-  "heat_capacity": 5,
-  "liquid": {
-    "Name": "minecraft:clay"
-  },
-  "melt_temp": 9.0,
-  "solid": {
-    "Name": "frostedheart:clay_permafrost",
-    "Properties": {
-      "snowy": "false"
-    }
-  },
-  "state": "liquid",
-  "will_transit": true
+  "enthalpy_offset_j": 38000.0,
+  "heating": {
+    "effect": "evaporation",
+    "target": {
+      "Name": "minecraft:dirt"
+    },
+    "temperature_c": 100.0
+  }
 }

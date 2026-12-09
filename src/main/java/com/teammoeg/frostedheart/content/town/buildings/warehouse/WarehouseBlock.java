@@ -19,25 +19,24 @@
 
 package com.teammoeg.frostedheart.content.town.buildings.warehouse;
 
+import java.util.function.Supplier;
+
 import com.teammoeg.chorda.block.CEntityBlock;
 import com.teammoeg.chorda.text.Components;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.content.town.block.AbstractTownBuildingBlock;
+import com.teammoeg.frostedheart.util.CConstants;
 
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.block.entity.BlockEntityType;
-import net.minecraft.world.InteractionResult;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.network.NetworkHooks;
-
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.util.function.Supplier;
 
 public class WarehouseBlock extends AbstractTownBuildingBlock implements CEntityBlock<WarehouseBlockEntity> {
     public WarehouseBlock(Properties blockProps) {
@@ -54,18 +53,14 @@ public class WarehouseBlock extends AbstractTownBuildingBlock implements CEntity
             }
             te.getBuilding().ifPresentOrElse(building -> {
                 te.refresh_safe(building);
-                if (building.isStructureValid){
-                    NetworkHooks.openScreen((ServerPlayer) player, te, pos);
-                }else {
-                    AbstractTownBuildingBlock.displayBasicInfo(player, building);
-                    player.displayClientMessage(Components.str("Volume: " + (building.volume)), false);
-                    player.displayClientMessage(Components.str("Area: " + (building.area)), false);
-                    player.displayClientMessage(Components.str("Capacity: " + BigDecimal.valueOf(building.capacity)
-                            .setScale(2, RoundingMode.HALF_UP).doubleValue()), false);
-                }}, () -> player.displayClientMessage(Components.str("No corresponding town building instance found."), false));
+                // The board opens whatever the room's state and says what is wrong; a broken room keeps its stock
+                // closed, which WarehouseMenu.canUseStock enforces on the server.
+                NetworkHooks.openScreen((ServerPlayer) player, te, pos);
+            }, () -> player.displayClientMessage(Components.str(CConstants.NO_CORRESPONDING_TOWN_BUILDING_INSTANCE_FOUND), false));
             return InteractionResult.SUCCESS;
         }
-        return InteractionResult.PASS;
+        // Claim the click on the client too, so a held item (the Mayor's Seal, say) is not used as well.
+        return worldIn.isClientSide && handIn == InteractionHand.MAIN_HAND ? InteractionResult.SUCCESS : InteractionResult.PASS;
     }
 
 	@Override

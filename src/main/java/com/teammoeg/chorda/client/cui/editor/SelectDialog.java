@@ -19,6 +19,11 @@
 
 package com.teammoeg.chorda.client.cui.editor;
 
+import java.util.Collection;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.MouseButton;
 import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
@@ -37,11 +42,6 @@ import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
-
-import java.util.Collection;
-import java.util.function.Consumer;
-import java.util.function.Function;
-import java.util.function.Supplier;
 
 /**
  * 可搜索的选择对话框，从提供的选项集合中选择一个元素。
@@ -167,17 +167,6 @@ public class SelectDialog<T> extends EditDialog {
 			this.drawIcon(matrixStack, x + 1, y + 1, 16, 16);
 			matrixStack.drawString(getFont(), t, x + 20, y + 6, textColor.getColorARGB(this, x, y, hint), hint.theme(this).isButtonTextShadow());
 
-		}
-
-		private int getTextureY() {
-			int i = 1;
-			if (val == this.obj) {
-				i = 0;
-			} else if (this.isMouseOver()) {
-				i = 2;
-			}
-
-			return 46 + i * 20;
 		}
 
 		@Override

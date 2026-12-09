@@ -19,20 +19,28 @@
 
 package com.teammoeg.frostedheart.content.robotics.logistics.workers;
 
-import java.util.Optional;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import com.teammoeg.chorda.block.entity.CBlockEntity;
 import com.teammoeg.chorda.block.entity.CTickableBlockEntity;
-import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.chorda.util.struct.LazyTickWorker;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
 import com.teammoeg.frostedheart.content.robotics.logistics.LogisticNetwork;
 import com.teammoeg.frostedheart.content.robotics.logistics.grid.LogisticChest;
 import com.teammoeg.frostedheart.content.robotics.logistics.grid.RequestLogisticChest;
 import com.teammoeg.frostedheart.content.robotics.logistics.gui.SupplierChestMenu;
+import com.teammoeg.frostedheart.content.robotics.logistics.tasks.LogisticPushTask;
+import com.teammoeg.frostedheart.content.robotics.logistics.tasks.LogisticTaskKey;
 
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
@@ -49,61 +57,61 @@ import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.common.util.LazyOptional;
 
 @SuppressWarnings("unused")
-public class SupplierTileEntity extends CBlockEntity implements CTickableBlockEntity,MenuProvider,ILogisticProvider,LogisticStatusBlockEntity {
-	@Getter
-	RequestLogisticChest container;
-	public LazyOptional<LogisticChest> grid=LazyOptional.of(()->container);
-	public LazyOptional<LogisticNetwork> network;
-	@Getter
-	protected int networkStatus=0;
-	@Getter
-	protected int uplinkStatus=0;
-	public SupplierTileEntity(BlockPos pos,BlockState bs) {
-		super(FHBlockEntityTypes.SUPPLIER_CHEST.get(),pos,bs);
-		container=new RequestLogisticChest(null,pos);
-	}
+public class SupplierTileEntity extends LogisticProviderBlockEntity implements MenuProvider,ILogisticProvider {
 
+	
+
+	
+	public SupplierTileEntity(BlockPos pos,BlockState bs) {
+		super(FHBlockEntityTypes.SUPPLIER_CHEST.get(),pos,bs,27,new RequestLogisticChest(null,pos));
+	}
 
 
 	@Override
 	public void readCustomNBT(CompoundTag nbt, boolean descPacket) {
-		container.deserialize(nbt.getCompound("chest"));
+		((RequestLogisticChest)container).deserialize(nbt.getCompound("chest"));
 	}
 	@Override
 	public void writeCustomNBT(CompoundTag nbt, boolean descPacket) {
-		nbt.put("chest",container.serialize());
+		nbt.put("chest",((RequestLogisticChest)container).serialize());
 	}
+	LazyTickWorker pushWorker=new LazyTickWorker(10,()->{
+		if(networks.isEmpty())
+			return;
+		RequestLogisticChest chest=(RequestLogisticChest) getContainer();
+		for(int slot=0;slot<chest.getSlots();slot++) {
+			if(chest.getStackInSlot(slot).isEmpty())
+				continue;
+			LogisticTaskKey key=getKeys().get(slot).get();
+			for(LazyOptional<LogisticNetwork> lln:networks) {
+				LogisticNetwork logisticNetwork=lln.orElse(null);
+				if(logisticNetwork!=null) {
+					if(logisticNetwork.canAddTask(key))
+						logisticNetwork.addTask(key,new LogisticPushTask(worldPosition,grid.cast(),slot));
+				}
+			}
+		}
+	});
 
 	@Override
 	public void tick() {
+		super.tick();
 		if(!this.level.isClientSide) {
-			container.tick();
-			
-			if(network==null||!network.isPresent()) {
-				Optional<LazyOptional<LogisticNetwork>> chunkData=FHCapabilities.ROBOTIC_LOGISTIC_CHUNK.
-				getCapability(this.level.getChunk(this.worldPosition)).map(t->t.getNetworkFor(level, worldPosition));
-				if(chunkData.isPresent()) {
-					LazyOptional<LogisticNetwork> ln=chunkData.get();
-					if(ln.isPresent()) {
-						network=ln;
-						FHMain.LOGGER.info("register self against network sup "+ln);
-						ln.resolve().get().getHub().addElement(grid.cast());
+			if(!networks.isEmpty()) {
+				RequestLogisticChest chest=(RequestLogisticChest) getContainer();
+				for(int i=0;i<chest.getSlots();i++){
+					if(!chest.getStackInSlot(i).isEmpty()) {
+						uplinkStatus=2;
+						break;
 					}
 				}
-				networkStatus=0;
-				uplinkStatus=0;
-			}else {
-				networkStatus=2;
-				if(container.getEmptySlotCount()>=27) {
-					uplinkStatus=1;
-				}else 
-					uplinkStatus=2;
 			}
+			pushWorker.tick();
 		}
 	}
 	@Override
 	public AbstractContainerMenu createMenu(int pContainerId, Inventory pPlayerInventory, Player pPlayer) {
-		return new SupplierChestMenu(pContainerId,this,pPlayerInventory,container);
+		return new SupplierChestMenu(pContainerId,this,pPlayerInventory,(RequestLogisticChest)getContainer());
 	}
 	@Override
 	public <T> @NotNull LazyOptional<T> getCapability(@NotNull Capability<T> cap, @Nullable Direction side) {
@@ -116,15 +124,5 @@ public class SupplierTileEntity extends CBlockEntity implements CTickableBlockEn
 	public Component getDisplayName() {
 		return Component.translatable(this.getBlockState().getBlock().getDescriptionId());
 	}
-
-
-
-	@Override
-	public void onRemoved() {
-		super.onRemoved();
-		grid.invalidate();
-	}
-
-
 
 }

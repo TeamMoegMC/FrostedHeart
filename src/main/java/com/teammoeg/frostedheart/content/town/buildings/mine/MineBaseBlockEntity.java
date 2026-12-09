@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 TeamMoeg
+ * Copyright (c) 2026 TeamMoeg
  *
  * This file is part of Frosted Heart.
  *
@@ -19,53 +19,56 @@
 
 package com.teammoeg.frostedheart.content.town.buildings.mine;
 
-import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
-import com.teammoeg.frostedheart.content.town.TownMathFunctions;
-import com.teammoeg.frostedheart.content.town.block.AbstractTownBuildingBlockEntity;
-import com.teammoeg.frostedheart.content.town.block.blockscanner.AbstractBlockScanner;
-import com.teammoeg.frostedheart.content.town.block.blockscanner.FloorBlockScanner;
-import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
-import net.minecraft.tags.BlockTags;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.core.Direction;
-import net.minecraft.core.BlockPos;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Objects;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
+import com.teammoeg.frostedheart.content.town.TownMathFunctions;
+import com.teammoeg.frostedheart.content.town.block.AbstractTownBuildingBlockEntity;
+import com.teammoeg.frostedheart.content.town.block.blockscanner.BlockScanner;
+import com.teammoeg.frostedheart.content.town.block.blockscanner.BlockScanner.RoomData;
+import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
+import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
-public class MineBaseBlockEntity extends AbstractTownBuildingBlockEntity<MineBaseBuilding> {
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.level.block.state.BlockState;
+
+public class MineBaseBlockEntity extends AbstractTownBuildingBlockEntity<MineBaseBuilding> implements MenuProvider {
 
     public MineBaseBlockEntity(BlockPos pos, BlockState state){
         super(FHBlockEntityTypes.MINE_BASE.get(),pos,state);
     }
 
-    public boolean scanStructure(MineBaseBuilding building){
-        BlockPos mineBasePos = this.getBlockPos();
-        BlockPos doorPos = AbstractBlockScanner.getDoorAdjacent(level, mineBasePos);
-        if (doorPos == null) return false;
-        BlockPos floorBelowDoor = AbstractBlockScanner.getBlockBelow((pos)->!(Objects.requireNonNull(level).getBlockState(pos).is(BlockTags.DOORS)), doorPos);//找到门下面垫的的那个方块
-        for (Direction direction : AbstractBlockScanner.PLANE_DIRECTIONS) {
-            assert floorBelowDoor != null;
-            BlockPos startPos = floorBelowDoor.relative(direction);//找到门下方块旁边的方块
-            if (!FloorBlockScanner.isValidFloorOrLadder(Objects.requireNonNull(level), startPos)) {//如果门下方块旁边的方块不是合法的地板，找一下它下面的方块
-                if (!FloorBlockScanner.isValidFloorOrLadder(Objects.requireNonNull(level), startPos.below()) || FloorBlockScanner.isBuildingBlock(level, startPos.above(2))) {//如果它下面的方块也不是合法地板（或者梯子），或者门的上半部分堵了方块，就不找了。我们默认村民不能从两格以上的高度跳下来，也不能从一格高的空间爬过去
-                    continue;
-                }
-                startPos = startPos.below();
-            }
-            MineBaseBlockScanner scanner = new MineBaseBlockScanner(level, startPos);
-            if(scanner.scan()){
-                building.area = scanner.getArea();
-                building.volume = scanner.getVolume();
-                //this.rack = scanner.getRack();
-                //this.chest = scanner.getChest();
-                building.setOccupiedVolume(scanner.getOccupiedVolume());
-                building.maxResidents = (int) (TownMathFunctions.calculateSpaceRating(scanner.getVolume(), scanner.getArea()) / 4 * scanner.getArea());
-                return true;
-            }
+    public StructureScanResult scanStructure(MineBaseBuilding building) {
+        RoomData room = BlockScanner.scanRoomDataFromBlock(level, worldPosition);
+        if (room == null) {
+            return StructureScanResult.DATA_UNAVAILABLE;
         }
-        return false;
+        building.setRoadEntrances(room.doors);
+        if (room.doors.isEmpty()) {
+            room = room.withValidity(false);
+        }
+        if (!room.isValid()) {
+            building.setOccupiedVolume(room.occupiedCells);
+            return StructureScanResult.INVALID;
+        }
+        FHConfig.Server.Town.BuildingScoring scoring = FHConfig.SERVER.TOWN.BUILDING_SCORING;
+        double effectiveFloorBlocks = TownMathFunctions.calculateSpaceRating(
+                room.volume, room.area, scoring.spaceAreaCoefficient.get(),
+                scoring.spaceHeightLogCoefficient.get(), scoring.spaceHeightLogOffset.get(),
+                scoring.spaceResponseScale.get(), scoring.spaceResponseExponent.get()) * room.area;
+        int capacity = Math.max(FHConfig.SERVER.TOWN.MINING.minimumWorkerSlots.get(),
+                (int) (effectiveFloorBlocks / FHConfig.SERVER.TOWN.MINING.floorBlocksPerWorkerSlot.get()));
+        building.setOccupiedVolume(room.occupiedCells);
+        building.setArea(room.area);
+        building.setVolume(room.volume);
+        building.setMaxResidents(capacity);
+        return StructureScanResult.VALID;
     }
 
 /*
@@ -100,5 +103,16 @@ public class MineBaseBlockEntity extends AbstractTownBuildingBlockEntity<MineBas
     @Override
     public @NotNull MineBaseBuilding createBuilding() {
         return new MineBaseBuilding(this.getBlockPos());
+    }
+
+    @Override
+    public @Nullable AbstractContainerMenu createMenu(
+            int id, @NotNull Inventory inventory, @NotNull Player player) {
+        return new MineBaseMenu(id, inventory, this);
+    }
+
+    @Override
+    public Component getDisplayName() {
+        return Component.translatable("container.frostedheart.mine_base");
     }
 }

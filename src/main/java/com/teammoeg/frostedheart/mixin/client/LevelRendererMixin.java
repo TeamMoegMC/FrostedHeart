@@ -25,6 +25,11 @@ import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.bootstrap.reference.FHParticleTypes;
 import com.teammoeg.frostedheart.bootstrap.reference.FHSoundEvents;
 import com.teammoeg.frostedheart.content.climate.render.InfraredViewRenderer;
+import com.teammoeg.frostedheart.content.climate.render.sky.CalculatedSkyRenderer;
+import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherFrame;
+import com.teammoeg.frostedheart.content.climate.render.weather.ClientWeatherState;
+import com.teammoeg.frostedheart.content.climate.render.weather.SpatialWeatherRenderer;
+import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.ParticleStatus;
@@ -88,21 +93,14 @@ public abstract class LevelRendererMixin {
     private int rainSoundTime;
     private int windSoundTime;
 
-    /**
-     * Render blizzard. TODO: Implement directly using primal winter code
-     */
-//    @Inject(method = "renderSnowAndRain", at = @At("HEAD"), cancellable = true)
-//    public void inject$renderWeather(LightTexture manager, float partialTicks, double x, double y, double z, CallbackInfo ci) {
-//        if (this.minecraft != null && this.minecraft.gameRenderer != null) {
-//            // ClimateData data = ClimateData.get(world);
-//            // blizzard when vanilla 'thundering' is true, to save us from doing sync
-//            if (level.isThundering()) {
-//                BlizzardRenderer.renderBlizzard(minecraft, this.level, manager, ticks, partialTicks, x, y, z);
-//                // Road-block injection to remove any Vanilla / Primal Winter weather rendering code
-//                ci.cancel();
-//            }
-//        }
-//    }
+    /** Custom and Vanilla precipitation have exactly one owner for the frame. */
+    @Inject(method = "renderSnowAndRain", at = @At("HEAD"), cancellable = true)
+    private void frostedheart$selectPrecipitationOwner(LightTexture manager, float partialTicks,
+                                                       double x, double y, double z, CallbackInfo ci) {
+        if (ClientWeatherFrame.INSTANCE.ownsPrecipitation()) {
+            ci.cancel();
+        }
+    }
 
     /**
      * Capture camera pose for infrared view rendering.
@@ -112,6 +110,75 @@ public abstract class LevelRendererMixin {
     @Inject(method = "renderLevel", at = @At(value = "HEAD"))
     private void beforeRenderLever(PoseStack pPoseStack, float pPartialTick, long pFinishNanoTime, boolean pRenderBlockOutline, Camera pCamera, GameRenderer pGameRenderer, LightTexture pLightTexture, Matrix4f pProjectionMatrix, CallbackInfo ci) {
         InfraredViewRenderer.setCameraPose(pPoseStack);
+        WeatherRenderingMode mode = FHConfig.CLIENT.weatherRenderChanges.get()
+                ? FHConfig.CLIENT.weatherRenderingMode.get()
+                : WeatherRenderingMode.COMPATIBILITY;
+        if (SpatialWeatherRenderer.INSTANCE.isQuarantined(level.dimension())) {
+            mode = WeatherRenderingMode.COMPATIBILITY;
+        }
+        var cameraPosition = pCamera.getPosition();
+        ClientWeatherFrame.INSTANCE.begin(ClientWeatherState.INSTANCE, mode,
+                cameraPosition.x, cameraPosition.y, cameraPosition.z, pPartialTick);
+    }
+
+    /**
+     * Draws the calculated sky and its sun over the vanilla sky dome, so vanilla still draws the moon and stars on top.
+     */
+    @Inject(method = "renderSky", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/VertexBuffer;unbind()V", ordinal = 0, shift = At.Shift.AFTER), require = 0)
+    private void frostedheart$drawCalculatedSky(PoseStack poseStack, Matrix4f projectionMatrix, float partialTick,
+                                                Camera camera, boolean isFoggy, Runnable skyFogSetup, CallbackInfo ci) {
+        CalculatedSkyRenderer.render(level, poseStack, projectionMatrix, partialTick, camera);
+    }
+
+    /**
+     * Gives the vanilla sun quad no size when the calculated sky drew its own sun.
+     */
+    @ModifyConstant(method = "renderSky", constant = @Constant(floatValue = 30.0F, ordinal = 0), require = 0)
+    private float frostedheart$hideVanillaSun(float sunHalfSize) {
+        return CalculatedSkyRenderer.isSunDrawn() ? 0.0F : sunHalfSize;
+    }
+
+    /**
+     * Tints vanilla's moon by the calculated sky's moon color. The call sets the color of the sun and the moon, and
+     * vanilla's sun has no size while the calculated sky is drawn.
+     */
+    @ModifyArg(method = "renderSky", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;setShaderColor(FFFF)V", ordinal = 2), index = 0, require = 0)
+    private float frostedheart$tintMoonRed(float red) {
+        return CalculatedSkyRenderer.isDrawnThisFrame() ? red * CalculatedSkyRenderer.moonColor(0) : red;
+    }
+
+    @ModifyArg(method = "renderSky", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;setShaderColor(FFFF)V", ordinal = 2), index = 1, require = 0)
+    private float frostedheart$tintMoonGreen(float green) {
+        return CalculatedSkyRenderer.isDrawnThisFrame() ? green * CalculatedSkyRenderer.moonColor(1) : green;
+    }
+
+    @ModifyArg(method = "renderSky", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;setShaderColor(FFFF)V", ordinal = 2), index = 2, require = 0)
+    private float frostedheart$tintMoonBlue(float blue) {
+        return CalculatedSkyRenderer.isDrawnThisFrame() ? blue * CalculatedSkyRenderer.moonColor(2) : blue;
+    }
+
+    /**
+     * Dims vanilla's stars by the calculated sky's star scale. Vanilla uses the star brightness as the color and the
+     * alpha of the stars, so each is scaled.
+     */
+    @ModifyArg(method = "renderSky", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;setShaderColor(FFFF)V", ordinal = 3), index = 0, require = 0)
+    private float frostedheart$dimStarsRed(float red) {
+        return CalculatedSkyRenderer.isDrawnThisFrame() ? red * CalculatedSkyRenderer.starScale() : red;
+    }
+
+    @ModifyArg(method = "renderSky", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;setShaderColor(FFFF)V", ordinal = 3), index = 1, require = 0)
+    private float frostedheart$dimStarsGreen(float green) {
+        return CalculatedSkyRenderer.isDrawnThisFrame() ? green * CalculatedSkyRenderer.starScale() : green;
+    }
+
+    @ModifyArg(method = "renderSky", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;setShaderColor(FFFF)V", ordinal = 3), index = 2, require = 0)
+    private float frostedheart$dimStarsBlue(float blue) {
+        return CalculatedSkyRenderer.isDrawnThisFrame() ? blue * CalculatedSkyRenderer.starScale() : blue;
+    }
+
+    @ModifyArg(method = "renderSky", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;setShaderColor(FFFF)V", ordinal = 3), index = 3, require = 0)
+    private float frostedheart$dimStarsAlpha(float alpha) {
+        return CalculatedSkyRenderer.isDrawnThisFrame() ? alpha * CalculatedSkyRenderer.starScale() : alpha;
     }
 
     /**
@@ -179,8 +246,13 @@ public abstract class LevelRendererMixin {
      *
      * @author alcatrazEscapee
      */
-    @Inject(method = "tickRain", at = @At("HEAD"))
+    @Inject(method = "tickRain", at = @At("HEAD"), cancellable = true)
     private void addExtraSnowParticlesAndSounds(Camera camera, CallbackInfo ci) {
+        if (ClientWeatherState.INSTANCE.tickOwnsPrecipitation()) {
+            SpatialWeatherRenderer.INSTANCE.tickGroundEffects(minecraft, level, camera);
+            ci.cancel();
+            return;
+        }
         if (!FHConfig.CLIENT.snowSounds.get()) {
             // Prevent default rain/snow sounds by setting rainSoundTime to -1, which means the if() checking it will never pass
             rainSoundTime = -1;

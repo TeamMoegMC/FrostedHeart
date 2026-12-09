@@ -19,7 +19,11 @@
 
 package com.teammoeg.frostedheart.bootstrap.common;
 
+import com.teammoeg.frostedheart.content.climate.block.sensor.*;
+
+import com.teammoeg.frostedheart.content.town.buildings.dispatch.*;
 import com.google.common.collect.ImmutableMap;
+import com.simibubi.create.AllTags;
 import com.teammoeg.caupona.CPTags;
 import com.teammoeg.caupona.worldgen.DefaultTreeGrower;
 import com.teammoeg.chorda.block.CDirectionalFacingBlock;
@@ -40,7 +44,12 @@ import com.teammoeg.frostedheart.content.agriculture.WildRubberDandelionBlock;
 import com.teammoeg.frostedheart.content.climate.block.CooledMagmaBlock;
 import com.teammoeg.frostedheart.content.climate.block.LayeredThinIceBlock;
 import com.teammoeg.frostedheart.content.climate.block.ThinIceBlock;
+import com.teammoeg.frostedheart.content.climate.block.IcicleBlock;
+import com.teammoeg.frostedheart.content.climate.block.EaveIcicleBlock;
 import com.teammoeg.frostedheart.content.climate.block.wardrobe.WardrobeBlock;
+import com.teammoeg.frostedheart.content.climate.player.thermalitem.ThermalReservoirBlock;
+import com.teammoeg.frostedheart.content.climate.player.thermalitem.WarmStoneItem;
+import com.teammoeg.frostedheart.content.climate.player.thermalitem.WearableThermalProfile;
 import com.teammoeg.frostedheart.content.decoration.*;
 import com.teammoeg.frostedheart.content.incubator.HeatIncubatorBlock;
 import com.teammoeg.frostedheart.content.incubator.IncubatorBlock;
@@ -60,9 +69,15 @@ import com.teammoeg.frostedheart.content.steamenergy.steamcore.SteamCoreBlock;
 import com.teammoeg.frostedheart.content.town.block.AbstractTownBuildingBlock;
 import com.teammoeg.frostedheart.content.town.buildings.house.HouseBlock;
 import com.teammoeg.frostedheart.content.town.buildings.hunting.HuntingBaseBlock;
+import com.teammoeg.frostedheart.content.town.buildings.logistics.TransportStationBlock;
+import com.teammoeg.frostedheart.content.town.buildings.institute.ResearchInstituteBlock;
 import com.teammoeg.frostedheart.content.town.buildings.mine.MineBaseBlock;
 import com.teammoeg.frostedheart.content.town.buildings.mine.MineBlock;
 import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseBlock;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseInterfaceBlock;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseLevelEmitterBlock;
+import com.teammoeg.frostedheart.content.town.transport.P2PTerminalRole;
+import com.teammoeg.frostedheart.content.town.transport.device.P2PTerminalBlock;
 import com.teammoeg.frostedheart.content.utility.gunpowderbarrel.GunpowderBarrelBlock;
 import com.teammoeg.frostedheart.content.utility.gunpowderbarrel.GunpowderBarrelItem;
 import com.teammoeg.frostedheart.content.utility.incinerator.GasVentBlock;
@@ -113,13 +128,41 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static com.teammoeg.frostedheart.FHMain.REGISTRATE;
-import static com.teammoeg.frostedheart.infrastructure.gen.FHBlockStateGen.existingItemModel;
-import static com.teammoeg.frostedheart.infrastructure.gen.FHBlockStateGen.ruinedMachines;
+import static com.teammoeg.frostedheart.infrastructure.gen.FHBlockStateGen.*;
 import static com.teammoeg.frostedheart.infrastructure.gen.FHTagGen.*;
 import static net.minecraft.world.level.block.Blocks.*;
 
 @SuppressWarnings("unused")
 public class FHBlocks {
+
+    public static final BlockEntry<ThermalReservoirBlock> WARM_STONE = REGISTRATE
+            .block("warm_stone", ThermalReservoirBlock::new)
+            .properties(p -> p.strength(0.3F).sound(SoundType.STONE).noOcclusion()
+                    .pushReaction(PushReaction.DESTROY))
+            .blockstate(FHBlockStateGen.existed())
+            .lang("Warm Stone")
+            .loot(RegistrateBlockLootTables::dropSelf)
+            .item((block, properties) -> new WarmStoneItem(
+                    block, properties, WearableThermalProfile.WARM_STONE_DEFAULT))
+            .tag(FHTags.Items.CURIOS_WARM_STONE.tag)
+            .model(FHBlockStateGen.existingItemModel())
+            .lang("Warm Stone")
+            .build()
+            .register();
+    public static final BlockEntry<ThermalReservoirBlock> HOT_WATER_BAG = REGISTRATE
+            .block("hot_water_bag", ThermalReservoirBlock::new)
+            .properties(p -> p.strength(0.2F).sound(SoundType.WOOL).noOcclusion()
+                    .pushReaction(PushReaction.DESTROY))
+            .blockstate(FHBlockStateGen.existed())
+            .lang("Hot Water Bag")
+            .loot(RegistrateBlockLootTables::dropSelf)
+            .item((block, properties) -> new WarmStoneItem(
+                    block, properties, WearableThermalProfile.HOT_WATER_BAG_DEFAULT))
+            .tag(FHTags.Items.CURIOS_WARM_STONE.tag)
+            .model(FHBlockStateGen.existingItemModel())
+            .lang("Hot Water Bag")
+            .build()
+            .register();
 
     public static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, FHMain.MODID);
 
@@ -148,6 +191,67 @@ public class FHBlocks {
         REGISTRATE.setCreativeTab(FHTabs.NATURAL_BLOCKS);
     }
 
+    public static final BlockEntry<IcicleBlock> ICICLE = REGISTRATE.block("icicle", IcicleBlock::new)
+            .properties(p -> p.mapColor(MapColor.ICE).randomTicks().strength(.25F).sound(SoundType.GLASS)
+                    .noOcclusion().pushReaction(PushReaction.DESTROY)
+                    .isRedstoneConductor(FHBlocks::never).isValidSpawn((state, level, pos, type) -> false))
+            .blockstate(FHBlockStateGen.icicle())
+            .lang("Icicle")
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchOnlyTable(block)))
+            .item().model((c, p) -> p.withExistingParent(c.getName(), p.modLoc("block/icicle_tip")))
+            .build().register();
+
+    public static final BlockEntry<EaveIcicleBlock> EAVE_ICICLES = REGISTRATE.block("eave_icicles", EaveIcicleBlock::new)
+            .initialProperties(ICICLE::get)
+            .properties(p -> p.randomTicks())
+            .blockstate(FHBlockStateGen.eaveIcicles())
+            .lang("Eave Icicles")
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchOnlyTable(block)))
+            .item().model((c, p) -> p.withExistingParent(c.getName(), p.modLoc("block/eave_icicles")))
+            .build().register();
+
+    public static final BlockEntry<AmethystClusterBlock> ICE_CRYSTAL = REGISTRATE.block("ice_crystal", p -> new AmethystClusterBlock(7, 3, p))
+            .properties(p -> p.mapColor(MapColor.ICE).strength(0.5F).sound(SoundType.GLASS)
+                    .noOcclusion().lightLevel(state -> 1))
+            .tag(BlockTags.MINEABLE_WITH_PICKAXE)
+            .blockstate(FHBlockStateGen.existed())
+            .lang("Ice Crystal")
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchOnlyTable(block)))
+            .item().model(FHBlockStateGen.existingItemModel())
+            .build().register();
+
+    public static final BlockEntry<AmethystClusterBlock> LARGE_ICE_CRYSTAL = REGISTRATE.block("large_ice_crystal", p -> new AmethystClusterBlock(14, 1, p))
+            .properties(p -> p.mapColor(MapColor.ICE).strength(0.5F).sound(SoundType.GLASS)
+                    .noOcclusion().lightLevel(state -> 3))
+            .tag(BlockTags.MINEABLE_WITH_PICKAXE)
+            .blockstate(FHBlockStateGen.existed())
+            .lang("Large Ice Crystal")
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchOnlyTable(block)))
+            .item().model(FHBlockStateGen.existingItemModel())
+            .build().register();
+
+    public static final BlockEntry<Block> GLOWSTONE_CRYSTAL = REGISTRATE.block("glowstone_crystal", Block::new)
+            .properties(p -> p.mapColor(MapColor.COLOR_YELLOW).strength(0.5F).sound(SoundType.GLASS)
+                    .noOcclusion().lightLevel(state -> 12))
+            .color(() -> () -> (state, level, pos, tintIndex) -> 0xE9D78A)
+            .blockstate(FHBlockStateGen.existed())
+            .lang("Glowstone Crystal")
+            .loot((lt, block) -> lt.add(block, LootTable.lootTable().withPool(
+                    LootPool.lootPool().setRolls(ConstantValue.exactly(1)).add(
+                            LootItem.lootTableItem(FHItems.GLOWSTONE_SHARD.get())
+                                    .apply(SetItemCountFunction.setCount(ConstantValue.exactly(2)))))))
+            .item().model(FHBlockStateGen.existingItemModel())
+            .color(() -> () -> (stack, tintIndex) -> 0xE9D78A)
+            .build().register();
+
+    public static final BlockEntry<Block> HYDROTHERMAL_ROCK = REGISTRATE.block("hydrothermal_rock", Block::new)
+            .properties(p -> p.mapColor(MapColor.COLOR_GRAY).strength(1.5F).sound(SoundType.STONE))
+            .blockstate(FHBlockStateGen.existed())
+            .lang("Hydrothermal Rock")
+            .loot(RegistrateBlockLootTables::dropSelf)
+            .item().model(FHBlockStateGen.existingItemModel())
+            .build().register();
+
     // thin_ice
     public static final BlockEntry<ThinIceBlock> THIN_ICE_BLOCK = REGISTRATE.block("thin_ice", ThinIceBlock::new)
             .properties(p -> p.mapColor(MapColor.ICE).friction(0.98F).randomTicks()
@@ -156,7 +260,7 @@ public class FHBlocks {
                     .isRedstoneConductor(FHBlocks::never))
             .tag(BlockTags.ICE, BlockTags.SNOW_LAYER_CANNOT_SURVIVE_ON)
             .tag(BlockTags.MINEABLE_WITH_PICKAXE)
-            .blockstate(FHBlockStateGen.simpleCubeAllRandom("thin_ice", 5, true))
+            .blockstate(FHBlockStateGen.thinIce(false))
             .lang("Thin Ice Block")
             .loot((lt, block) -> lt.add(block, lt.createSingleItemTableWithSilkTouch(block, FHItems.ICE_CHIP.get(), ConstantValue.exactly(4))))
             .item()
@@ -348,8 +452,7 @@ public class FHBlocks {
             .tag(BlockTags.ICE)
             .tag(BlockTags.OVERWORLD_CARVER_REPLACEABLES)
             .loot((lt, block) -> lt.add(block, FHLootGen.buildSnowLootTable(block, THIN_ICE_BLOCK.get(), FHItems.ICE_CHIP.get())))
-            .blockstate(FHBlockStateGen.layeredRandom("layered_thin_ice", "thin_ice",
-                    "thin_ice", 5, 8, true))
+            .blockstate(FHBlockStateGen.thinIce(true))
             .item()
             .model(FHBlockStateGen.itemModelLayeredTranslucent("layered_thin_ice", "thin_ice_1"))
             .build()
@@ -663,6 +766,23 @@ public class FHBlocks {
             .build()
             .register();
 
+    public static final BlockEntry<DropExperienceBlock> PYROLUSITE_ORE = REGISTRATE.block("pyrolusite_ore", DropExperienceBlock::new)
+            .initialProperties(() -> Blocks.IRON_ORE)
+            .lang("Pyrolusite Ore")
+            .properties(p -> p.mapColor(MapColor.COLOR_GRAY).requiresCorrectToolForDrops().sound(SoundType.STONE))
+            .transform(pickaxeOnly())
+            .blockstate(FHBlockStateGen.existed())
+            .loot((lt, b) -> lt.add(b,
+                    RegistrateBlockLootTables.createSilkTouchDispatchTable(b,
+                            lt.applyExplosionDecay(b, LootItem.lootTableItem(FHItems.RAW_PYROLUSITE.get())
+                                    .apply(ApplyBonusCount.addOreBonusCount(Enchantments.BLOCK_FORTUNE))))))
+            .tag(BlockTags.NEEDS_STONE_TOOL)
+            .tag(Tags.Blocks.ORES)
+            .transform(tagBlockAndItem("ores/pyrolusite", "ores_in_ground/stone"))
+            .tag(Tags.Items.ORES)
+            .model(FHBlockStateGen.existingItemModel())
+            .build().register();
+
     // Deepslate ores
 
     public static final BlockEntry<DropExperienceBlock> DEEPSLATE_TIN_ORE = REGISTRATE.block("deepslate_tin_ore", DropExperienceBlock::new)
@@ -754,6 +874,23 @@ public class FHBlocks {
             .tag(Tags.Items.ORES)
             .build()
             .register();
+
+    public static final BlockEntry<DropExperienceBlock> DEEPSLATE_PYROLUSITE_ORE = REGISTRATE.block("deepslate_pyrolusite_ore", DropExperienceBlock::new)
+            .initialProperties(() -> Blocks.DEEPSLATE_IRON_ORE)
+            .lang("Deepslate Pyrolusite Ore")
+            .properties(p -> p.mapColor(MapColor.COLOR_GRAY).requiresCorrectToolForDrops().sound(SoundType.DEEPSLATE))
+            .transform(pickaxeOnly())
+            .blockstate(FHBlockStateGen.existed())
+            .loot((lt, b) -> lt.add(b,
+                    RegistrateBlockLootTables.createSilkTouchDispatchTable(b,
+                            lt.applyExplosionDecay(b, LootItem.lootTableItem(FHItems.RAW_PYROLUSITE.get())
+                                    .apply(ApplyBonusCount.addOreBonusCount(Enchantments.BLOCK_FORTUNE))))))
+            .tag(BlockTags.NEEDS_STONE_TOOL)
+            .tag(Tags.Blocks.ORES)
+            .transform(tagBlockAndItem("ores/pyrolusite", "ores_in_ground/deepslate"))
+            .tag(Tags.Items.ORES)
+            .model(FHBlockStateGen.existingItemModel())
+            .build().register();
 
     // Additional soil, registrate
     public static final BlockEntry<Block> PEAT = REGISTRATE.block("peat_block", Block::new)
@@ -1228,6 +1365,118 @@ public class FHBlocks {
             .loot((p,b)->{
                 p.dropOther(b, DIRT);
             })
+            .register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock> CULTIVATED_OAK = REGISTRATE
+            .block("cultivated_oak_sapling", com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock::new)
+            .initialProperties(() -> OAK_SAPLING)
+            .properties(p -> p.randomTicks().noOcclusion())
+            .addLayer(() -> net.minecraft.client.renderer.RenderType::cutout)
+            .blockstate((c, p) -> p.getVariantBuilder(c.get()).forAllStates(state ->
+                    net.minecraftforge.client.model.generators.ConfiguredModel.builder()
+                            .modelFile(p.models().getExistingFile(p.modLoc("block/cultivated_oak_sapling_"
+                                    + state.getValue(com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock.AGE))))
+                            .build()))
+            .lang("Cultivated Oak Sapling")
+            .loot((p, b) -> p.dropOther(b, OAK_SAPLING))
+            .register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock> CULTIVATED_SPRUCE = REGISTRATE
+            .block("cultivated_spruce_sapling", p -> new com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock(p, "spruce"))
+            .initialProperties(() -> SPRUCE_SAPLING)
+            .properties(p -> p.randomTicks().noOcclusion())
+            .addLayer(() -> net.minecraft.client.renderer.RenderType::cutout)
+            .blockstate((c, p) -> p.getVariantBuilder(c.get()).forAllStates(state ->
+                    net.minecraftforge.client.model.generators.ConfiguredModel.builder()
+                            .modelFile(p.models().getExistingFile(p.modLoc("block/cultivated_spruce_sapling_"
+                                    + state.getValue(com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock.AGE))))
+                            .build()))
+            .lang("Cultivated Spruce Sapling")
+            .loot((p, b) -> p.dropOther(b, SPRUCE_SAPLING))
+            .register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock> CULTIVATED_BIRCH = REGISTRATE
+            .block("cultivated_birch_sapling", p -> new com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock(p, "birch"))
+            .initialProperties(() -> BIRCH_SAPLING)
+            .properties(p -> p.randomTicks().noOcclusion())
+            .addLayer(() -> net.minecraft.client.renderer.RenderType::cutout)
+            .blockstate((c, p) -> p.getVariantBuilder(c.get()).forAllStates(state ->
+                    net.minecraftforge.client.model.generators.ConfiguredModel.builder()
+                            .modelFile(p.models().getExistingFile(p.modLoc("block/cultivated_birch_sapling_"
+                                    + state.getValue(com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock.AGE))))
+                            .build()))
+            .lang("Cultivated Birch Sapling")
+            .loot((p, b) -> p.dropOther(b, BIRCH_SAPLING))
+            .register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock> CULTIVATED_JUNGLE = REGISTRATE
+            .block("cultivated_jungle_sapling", p -> new com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock(p, "jungle"))
+            .initialProperties(() -> JUNGLE_SAPLING)
+            .properties(p -> p.randomTicks().noOcclusion())
+            .addLayer(() -> net.minecraft.client.renderer.RenderType::cutout)
+            .blockstate((c, p) -> p.getVariantBuilder(c.get()).forAllStates(state ->
+                    net.minecraftforge.client.model.generators.ConfiguredModel.builder()
+                            .modelFile(p.models().getExistingFile(p.modLoc("block/cultivated_jungle_sapling_"
+                                    + state.getValue(com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock.AGE))))
+                            .build()))
+            .lang("Cultivated Jungle Sapling")
+            .loot((p, b) -> p.dropOther(b, JUNGLE_SAPLING))
+            .register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock> CULTIVATED_ACACIA = REGISTRATE
+            .block("cultivated_acacia_sapling", p -> new com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock(p, "acacia"))
+            .initialProperties(() -> ACACIA_SAPLING)
+            .properties(p -> p.randomTicks().noOcclusion())
+            .addLayer(() -> net.minecraft.client.renderer.RenderType::cutout)
+            .blockstate((c, p) -> p.getVariantBuilder(c.get()).forAllStates(state ->
+                    net.minecraftforge.client.model.generators.ConfiguredModel.builder()
+                            .modelFile(p.models().getExistingFile(p.modLoc("block/cultivated_acacia_sapling_"
+                                    + state.getValue(com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock.AGE))))
+                            .build()))
+            .lang("Cultivated Acacia Sapling")
+            .loot((p, b) -> p.dropOther(b, ACACIA_SAPLING))
+            .register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock> CULTIVATED_DARK_OAK = REGISTRATE
+            .block("cultivated_dark_oak_sapling", p -> new com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock(p, "dark_oak"))
+            .initialProperties(() -> DARK_OAK_SAPLING)
+            .properties(p -> p.randomTicks().noOcclusion())
+            .addLayer(() -> net.minecraft.client.renderer.RenderType::cutout)
+            .blockstate((c, p) -> p.getVariantBuilder(c.get()).forAllStates(state ->
+                    net.minecraftforge.client.model.generators.ConfiguredModel.builder()
+                            .modelFile(p.models().getExistingFile(p.modLoc("block/cultivated_dark_oak_sapling_"
+                                    + state.getValue(com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock.AGE))))
+                            .build()))
+            .lang("Cultivated Dark Oak Sapling")
+            .loot((p, b) -> p.dropOther(b, DARK_OAK_SAPLING))
+            .register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock> CULTIVATED_MANGROVE = REGISTRATE
+            .block("cultivated_mangrove_sapling", p -> new com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock(p, "mangrove"))
+            .initialProperties(() -> MANGROVE_PROPAGULE)
+            .properties(p -> p.randomTicks().noOcclusion())
+            .addLayer(() -> net.minecraft.client.renderer.RenderType::cutout)
+            .blockstate((c, p) -> p.getVariantBuilder(c.get()).forAllStates(state ->
+                    net.minecraftforge.client.model.generators.ConfiguredModel.builder()
+                            .modelFile(p.models().getExistingFile(p.modLoc("block/cultivated_mangrove_sapling_"
+                                    + state.getValue(com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock.AGE))))
+                            .build()))
+            .lang("Cultivated Mangrove Sapling")
+            .loot((p, b) -> p.dropOther(b, MANGROVE_PROPAGULE))
+            .register();
+
+    public static final BlockEntry<com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock> CULTIVATED_CHERRY = REGISTRATE
+            .block("cultivated_cherry_sapling", p -> new com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock(p, "cherry"))
+            .initialProperties(() -> CHERRY_SAPLING)
+            .properties(p -> p.randomTicks().noOcclusion())
+            .addLayer(() -> net.minecraft.client.renderer.RenderType::cutout)
+            .blockstate((c, p) -> p.getVariantBuilder(c.get()).forAllStates(state ->
+                    net.minecraftforge.client.model.generators.ConfiguredModel.builder()
+                            .modelFile(p.models().getExistingFile(p.modLoc("block/cultivated_cherry_sapling_"
+                                    + state.getValue(com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlock.AGE))))
+                            .build()))
+            .lang("Cultivated Cherry Sapling")
+            .loot((p, b) -> p.dropOther(b, CHERRY_SAPLING))
             .register();
 
     public static final FUtils.BushWoodSet JACK_PINE = FUtils.registerBushSet(
@@ -1940,6 +2189,72 @@ public class FHBlocks {
             .blockstate(FHBlockStateGen.simpleCubeAll("concrete/concrete_cracked_"+i))
             .simpleItem()
             .register());
+
+    public static final BlockEntry<FHScaffoldingStairsBlock> METAL_SCAFFOLDING_STAIRS = REGISTRATE.block("metal_scaffolding_stairs", FHScaffoldingStairsBlock::new)
+            .properties(p -> p.mapColor(MapColor.COLOR_LIGHT_GRAY)
+                    .requiresCorrectToolForDrops()
+                    .noOcclusion()
+                    .sound(SoundType.COPPER)
+                    .strength(1.5F, 16))
+            .tag(FHTags.Blocks.SCAFFOLDING.tag, BlockTags.MINEABLE_WITH_PICKAXE, BlockTags.NEEDS_STONE_TOOL, AllTags.AllBlockTags.WRENCH_PICKUP.tag)
+            .blockstate(existed())
+            .item(FHScaffoldingStairBlockItem::new)
+            .build()
+            .register();
+    public static final BlockEntry<FHScaffoldingBlock> METAL_SCAFFOLDING = REGISTRATE.block("metal_scaffolding", FHScaffoldingBlock::new)
+            .initialProperties(METAL_SCAFFOLDING_STAIRS)
+            .properties(BlockBehaviour.Properties::dynamicShape)
+            .tag(FHTags.Blocks.SCAFFOLDING.tag, BlockTags.MINEABLE_WITH_PICKAXE, BlockTags.NEEDS_STONE_TOOL, BlockTags.CLIMBABLE, AllTags.AllBlockTags.WRENCH_PICKUP.tag)
+            .blockstate(existed())
+            .item(FHScaffoldingBlockItem::new)
+            .build()
+            .register();
+
+    public static final BlockEntry<FHScaffoldingStairsBlock> WOODEN_SCAFFOLDING_STAIRS = REGISTRATE.block("wooden_scaffolding_stairs", FHScaffoldingStairsBlock::new)
+            .properties(p -> p.mapColor(MapColor.PODZOL)
+                    .sound(SoundType.WOOD)
+                    .noOcclusion()
+                    .ignitedByLava()
+                    .strength(1, 6))
+            .tag(FHTags.Blocks.SCAFFOLDING.tag, BlockTags.MINEABLE_WITH_AXE, AllTags.AllBlockTags.WRENCH_PICKUP.tag)
+            .blockstate(existed())
+            .item(FHScaffoldingStairBlockItem::new)
+            .build()
+            .register();
+    public static final BlockEntry<FHScaffoldingBlock> WOODEN_SCAFFOLDING = REGISTRATE.block("wooden_scaffolding", FHScaffoldingBlock::new)
+            .initialProperties(WOODEN_SCAFFOLDING_STAIRS)
+            .properties(BlockBehaviour.Properties::dynamicShape)
+            .tag(FHTags.Blocks.SCAFFOLDING.tag, BlockTags.MINEABLE_WITH_AXE, BlockTags.CLIMBABLE, AllTags.AllBlockTags.WRENCH_PICKUP.tag)
+            .blockstate(existed())
+            .item(FHScaffoldingBlockItem::new)
+            .build()
+            .register();
+
+    public static final BlockEntry<FHScaffoldingStairsBlock> TIMBER_METAL_SCAFFOLDING_STAIRS = REGISTRATE.block("timber_metal_scaffolding_stairs", FHScaffoldingStairsBlock::new)
+            .properties(p -> p.mapColor(MapColor.PODZOL)
+                    .noOcclusion()
+                    .sound(SoundType.WOOD)
+                    .strength(1, 12))
+            .tag(FHTags.Blocks.SCAFFOLDING.tag, BlockTags.MINEABLE_WITH_PICKAXE, BlockTags.MINEABLE_WITH_AXE, AllTags.AllBlockTags.WRENCH_PICKUP.tag)
+            .blockstate(existed())
+            .item(FHScaffoldingStairBlockItem::new)
+            .build()
+            .register();
+    public static final BlockEntry<FHScaffoldingBlock> TIMBER_METAL_SCAFFOLDING = REGISTRATE.block("timber_metal_scaffolding", FHScaffoldingBlock::new)
+            .initialProperties(TIMBER_METAL_SCAFFOLDING_STAIRS)
+            .properties(BlockBehaviour.Properties::dynamicShape)
+            .tag(FHTags.Blocks.SCAFFOLDING.tag, BlockTags.MINEABLE_WITH_PICKAXE, BlockTags.MINEABLE_WITH_AXE, BlockTags.CLIMBABLE, AllTags.AllBlockTags.WRENCH_PICKUP.tag)
+            .blockstate(existed())
+            .item(FHScaffoldingBlockItem::new)
+            .build()
+            .register();
+
+    public static final BlockEntry<WarehouseStorageRackBlock> WAREHOUSE_STORAGE_RACK = REGISTRATE.block("warehouse_storage_rack", WarehouseStorageRackBlock::new)
+            .initialProperties(() -> Blocks.CHEST)
+            .properties(BlockBehaviour.Properties::noOcclusion)
+            .blockstate(FHBlockStateGen.existed())
+            .simpleItem()
+            .register();
     static {
         REGISTRATE.setCreativeTab(FHTabs.FUNCTIONAL_BLOCKS);
     }
@@ -2189,6 +2504,74 @@ public class FHBlocks {
             .lang("Warehouse")
             .register();
 
+    public static final BlockEntry<WarehouseInterfaceBlock> WAREHOUSE_INTERFACE =
+            REGISTRATE.block("warehouse_interface", WarehouseInterfaceBlock::new)
+                    .initialProperties(() -> Blocks.IRON_BLOCK)
+                    .tag(FHTags.Blocks.TOWN_WALLS.tag)
+                    .tag(FHTags.Blocks.METAL_MACHINES.tag)
+                    .blockstate(FHBlockStateGen.existed())
+                    .item()
+                    .model(existingItemModel())
+                    .build()
+                    .lang("Warehouse Interface")
+                    .register();
+
+    public static final BlockEntry<TemperatureSensorBlock> TEMPERATURE_SENSOR =
+            REGISTRATE.block("temperature_sensor", TemperatureSensorBlock::new)
+                    .initialProperties(() -> Blocks.IRON_BLOCK)
+                    .tag(FHTags.Blocks.METAL_MACHINES.tag)
+                    .blockstate(FHBlockStateGen.existed())
+                    .item().model(existingItemModel()).build()
+                    .lang("Temperature Sensor").register();
+
+    public static final BlockEntry<WarehouseLevelEmitterBlock> WAREHOUSE_LEVEL_EMITTER =
+            REGISTRATE.block("warehouse_level_emitter", WarehouseLevelEmitterBlock::new)
+                    .initialProperties(() -> Blocks.IRON_BLOCK)
+                    .tag(FHTags.Blocks.TOWN_WALLS.tag)
+                    .tag(FHTags.Blocks.METAL_MACHINES.tag)
+                    .blockstate(FHBlockStateGen.existed())
+                    .item()
+                    .model(existingItemModel())
+                    .build()
+                    .lang("Warehouse Level Emitter")
+                    .register();
+
+    public static final BlockEntry<P2PTerminalBlock> SHIPPING_TERMINAL =
+            REGISTRATE.block("shipping_terminal",
+                            properties -> new P2PTerminalBlock(properties,
+                                    P2PTerminalRole.SHIPPING))
+                    .initialProperties(() -> Blocks.IRON_BLOCK)
+                    .tag(FHTags.Blocks.TOWN_WALLS.tag)
+                    .tag(FHTags.Blocks.METAL_MACHINES.tag)
+                    .blockstate(FHBlockStateGen.existed())
+                    .item().model(existingItemModel()).build()
+                    .lang("Shipping Terminal")
+                    .register();
+
+    public static final BlockEntry<P2PTerminalBlock> RECEIVING_TERMINAL =
+            REGISTRATE.block("receiving_terminal",
+                            properties -> new P2PTerminalBlock(properties,
+                                    P2PTerminalRole.RECEIVING))
+                    .initialProperties(() -> Blocks.IRON_BLOCK)
+                    .tag(FHTags.Blocks.TOWN_WALLS.tag)
+                    .tag(FHTags.Blocks.METAL_MACHINES.tag)
+                    .blockstate(FHBlockStateGen.existed())
+                    .item().model(existingItemModel()).build()
+                    .lang("Receiving Terminal")
+                    .register();
+
+    public static final BlockEntry<P2PTerminalBlock> BIDIRECTIONAL_LOGISTICS_TERMINAL =
+            REGISTRATE.block("bidirectional_logistics_terminal",
+                            properties -> new P2PTerminalBlock(properties,
+                                    P2PTerminalRole.BIDIRECTIONAL))
+                    .initialProperties(() -> Blocks.IRON_BLOCK)
+                    .tag(FHTags.Blocks.TOWN_WALLS.tag)
+                    .tag(FHTags.Blocks.METAL_MACHINES.tag)
+                    .blockstate(FHBlockStateGen.existed())
+                    .item().model(existingItemModel()).build()
+                    .lang("Bidirectional Logistics Terminal")
+                    .register();
+
     public static final BlockEntry<MineBlock> MINE = REGISTRATE.block("mine", MineBlock::new)
             .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
             .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
@@ -2211,6 +2594,34 @@ public class FHBlocks {
             .transform(axeOnly())
             .simpleItem()
             .lang("Hunting Base")
+            .register();
+
+    public static final BlockEntry<LaborDispatchBlock> LABOR_DISPATCH = REGISTRATE
+            .block("labor_dispatch", LaborDispatchBlock::new)
+            .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
+            .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
+            .transform(axeOnly())
+            .blockstate(FHBlockStateGen.simpleCubeAll("transport_station"))
+            .simpleItem()
+            .lang("Labor Dispatch Agency")
+            .register();
+
+    public static final BlockEntry<TransportStationBlock> TRANSPORT_STATION = REGISTRATE
+            .block("transport_station", TransportStationBlock::new)
+            .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
+            .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
+            .transform(axeOnly())
+            .simpleItem()
+            .lang("Transport Station")
+            .register();
+
+    public static final BlockEntry<ResearchInstituteBlock> RESEARCH_INSTITUTE = REGISTRATE
+            .block("research_institute", ResearchInstituteBlock::new)
+            .properties(t -> AbstractTownBuildingBlock.TOWN_BUILDING_CORE_BLOCK_BASE_PROPERTY)
+            .tag(FHTags.Blocks.TOWN_BLOCKS.tag)
+            .transform(axeOnly())
+            .simpleItem()
+            .lang("Research Institute")
             .register();
     // Logistic blocks
     public static final BlockEntry<LogisticChestBlock<RequesterTileEntity>> REQUESTER_CHEST = REGISTRATE.block("requester_chest", o->new LogisticChestBlock<>(o,FHBlockEntityTypes.REQUESTER_CHEST))

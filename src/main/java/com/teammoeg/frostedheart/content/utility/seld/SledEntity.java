@@ -108,6 +108,7 @@ public class SledEntity extends Entity {
     //friction
     private float landFriction;
     private GroundStatus groundStatus;
+    private final SledGroundTransition groundTransition = new SledGroundTransition();
 
     //cached references. both updated every tick
     @Nullable
@@ -493,7 +494,10 @@ public class SledEntity extends Entity {
 
         var newStatus = GroundStatus.computeFriction(this);
         this.groundStatus = newStatus.getFirst();
-        this.landFriction = newStatus.getSecond();
+        float acceleration = this.groundStatus.onSnow() ? (this.hasPuller() ? 0.017f : 0.015f) : 0.037f;
+        this.groundTransition.update(this.groundStatus.touchingGround(), newStatus.getSecond(), acceleration,
+                com.teammoeg.frostedheart.infrastructure.config.FHConfig.COMMON.sledGroundTransitionTicks.get());
+        this.landFriction = this.groundTransition.friction();
 
         //movement stuff start
 
@@ -512,15 +516,15 @@ public class SledEntity extends Entity {
         //check if on next pos is down or up and if has block relatively near below (ie on ground but with more leeway)
         if (this.projectedPos.y != 0 && this.onGround()) {
             double k = Mth.clamp(this.projectedPos.y, -1, 1);
-            if (k > 0) {
+            if (k > 0.6) {
                 //decelerate uphill if doesnt have wolf
                 if (!this.hasPuller())
                     this.setDeltaMovement(movement.scale(1 + -0.06 * k));
-            } else {
+            } else if (k < 0){
                 //boost downhill
                 this.boost = true;
                 //gives downward velocity to keep on the slope
-                this.setDeltaMovement(movement.add(movement.normalize().scale(k * -0.01f)).add(0, -0.2, 0));
+                this.setDeltaMovement(movement.add(movement.normalize().scale(k * -0.01f)));
             }
         }
 
@@ -635,7 +639,7 @@ public class SledEntity extends Entity {
 
 
     private void spawnTrailParticles(Vec3 movement, double horizontalSpeed) {
-        if (this.groundStatus.onSnow() && this.onGround()) {
+        if (this.isOnSnow() && this.onGround()) {
             float xRot = this.getXRot();
             float yRot = this.getYRot();
             Vec3 left = null;
@@ -707,7 +711,7 @@ public class SledEntity extends Entity {
 
     @Override
     public boolean canSpawnSprintParticle() {
-        return !this.groundStatus.onSnow() && super.canSpawnSprintParticle();
+        return !this.isOnSnow() && super.canSpawnSprintParticle();
     }
 
     @Override
@@ -809,6 +813,10 @@ public class SledEntity extends Entity {
         }
     }
 
+    public boolean isOnSnow() {
+        return this.groundStatus != null && this.groundStatus.onSnow();
+    }
+
     public GroundStatus getCurrentStatus() {
         return this.groundStatus;
     }
@@ -899,12 +907,7 @@ public class SledEntity extends Entity {
 
             this.setYRot(this.getYRot() + this.deltaRotation);
             if (this.inputUp) {
-                if (this.groundStatus.onSnow()) {
-                    //forward_acceleration_with_wolf  ,  forward_acceleration
-                    double acceleration = hasWolf ? 0.017 : 0.015;
-                    powah += acceleration;//0.04F;
-                } else //forward_acceleration_when_not_on_snow
-                    powah += 0.03700000047683716;
+                powah += this.groundTransition.acceleration();
             }
 
             //brake straight when pressing down
@@ -936,7 +939,7 @@ public class SledEntity extends Entity {
 
         Level level = this.level();
         if (level.isClientSide && this.fallDistance > 0.5 && this.onGround()) {
-            if (this.groundStatus.onSnow()) {
+            if (this.isOnSnow()) {
                 float p = Mth.clamp(this.fallDistance * 4f, 5, 20);
                 Vec3 front = this.position().add(this.getLookAngle().scale(0.8f));
                 Vec3 mov = this.getDeltaMovement().scale(1.1);

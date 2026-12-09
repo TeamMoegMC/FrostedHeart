@@ -19,7 +19,6 @@
 
 package com.teammoeg.frostedscenario.runner;
 
-import java.util.Collection;
 import java.util.LinkedList;
 import java.util.Map;
 

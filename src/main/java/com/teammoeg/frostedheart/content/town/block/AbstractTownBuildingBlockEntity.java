@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 TeamMoeg
+ * Copyright (c) 2026 TeamMoeg
  *
  * This file is part of Frosted Heart.
  *
@@ -21,6 +21,9 @@ package com.teammoeg.frostedheart.content.town.block;
 
 import java.util.Optional;
 
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
 import com.teammoeg.chorda.block.CBlockInterfaces;
 import com.teammoeg.chorda.block.entity.CBlockEntity;
 import com.teammoeg.chorda.block.entity.CTickableBlockEntity;
@@ -29,21 +32,45 @@ import com.teammoeg.chorda.scheduler.SchedulerQueue;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.town.ITown;
 import com.teammoeg.frostedheart.content.town.ITownWithBuildings;
+import com.teammoeg.frostedheart.content.town.TeamTownData;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 import com.teammoeg.frostedheart.content.town.provider.ITownProviderSerializable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
-import org.jetbrains.annotations.NotNull;
+import com.teammoeg.frostedheart.content.town.TeamTown;
+import com.teammoeg.frostedheart.content.town.building.TownBuildingTypes;
 
 public abstract class AbstractTownBuildingBlockEntity<T extends AbstractTownBuilding> extends CBlockEntity implements
         TownBlockEntity<T>, ScheduledTaskTileEntity, CBlockInterfaces.IActiveState, CTickableBlockEntity {
     
-    protected boolean addedToSchedulerQueue = false;
+    public enum StructureScanResult {
+        VALID,
+        INVALID,
+        DATA_UNAVAILABLE
+    }
+
+    private static final int ENVIRONMENT_REFRESH_TICKS = 20;
+    private static final int STRUCTURE_REFRESH_TICKS = 200;
+    private SchedulerQueue.Registration scanRegistration;
+    private long nextStructureRefresh;
+    private long nextEnvironmentRefresh;
+    private long observedResourceGeneration = -1;
+    private boolean lastScanCompleted;
+    private AbstractTownBuilding placedBuilding;
     public ITownProviderSerializable<? extends ITownWithBuildings> townProvider;
+
+    public boolean hasRegisteredPlacement(AbstractTownBuilding building) {
+        return building != null && placedBuilding == building;
+    }
+
+    public void rememberPlacement(AbstractTownBuilding building) {
+        placedBuilding = building;
+    }
 
     public AbstractTownBuildingBlockEntity(BlockEntityType<? extends BlockEntity> type, BlockPos pos, BlockState state)  {
         super(type,pos,state);
@@ -52,80 +79,153 @@ public abstract class AbstractTownBuildingBlockEntity<T extends AbstractTownBuil
 	/**
      * 重新进行结构的扫描、温度的检测等工作，并刷新城镇中的建筑状态
      */
-    public void refresh(@NotNull T building){
-        building.initialized = true;
-        building.isStructureValid = scanStructure(building);
+    public void refresh(@NotNull T building) {
+        lastScanCompleted = false;
+        building.updateBatch(() -> {
+            StructureScanResult result = scanStructure(building);
+            if (result == StructureScanResult.DATA_UNAVAILABLE) {
+                return;
+            }
+            lastScanCompleted = true;
+            building.setInitialized(true);
+            building.setIsStructureValid(result == StructureScanResult.VALID);
+            refreshEnvironment(building);
+        });
     }
 
-    /**
-     * 和refresh差不多，但是进行了一些检查
-     */
-    public void refresh_safe(T building){
-        if(level != null && level.isLoaded(worldPosition) && building != null){
-            this.refresh(building);
+    protected void refreshEnvironment(T building) {
+    }
+
+    public void refresh_safe(T building) {
+        if (!(level instanceof ServerLevel) || !isStillValid() || building == null) {
+            return;
         }
+        try {
+            refresh(building);
+        } catch (RuntimeException failure) {
+            lastScanCompleted = false;
+            FHMain.LOGGER.error("Town building refresh failed at {}", worldPosition, failure);
+        }
+        long now = level.getGameTime();
+        nextStructureRefresh = now + (lastScanCompleted ? STRUCTURE_REFRESH_TICKS : ENVIRONMENT_REFRESH_TICKS);
+        nextEnvironmentRefresh = now + ENVIRONMENT_REFRESH_TICKS;
     }
 
-    public void executeTask(){
-        this.getBuilding().ifPresent(this::refresh_safe);
+    @Override
+    public void executeTask() {
+        if (!(level instanceof ServerLevel serverLevel) || !isStillValid()) {
+            return;
+        }
+        ITownWithBuildings town = getTown();
+        if (town instanceof TeamTown playerTown) {
+            playerTown.ensureCoreBound(serverLevel, worldPosition, this);
+        }
+        long resourceGeneration = TownBuildingTypes.resourceGeneration();
+        if (resourceGeneration != observedResourceGeneration) {
+            observedResourceGeneration = resourceGeneration;
+            nextStructureRefresh = 0;
+        }
+        getBuilding().ifPresent(building -> {
+            long now = level.getGameTime();
+            if (now >= nextStructureRefresh) {
+                refresh_safe(building);
+            } else if (now >= nextEnvironmentRefresh) {
+                building.updateBatch(() -> refreshEnvironment(building));
+                nextEnvironmentRefresh = now + ENVIRONMENT_REFRESH_TICKS;
+            }
+        });
     }
 
     public boolean isStillValid(){
-        return true;
+        return level != null
+                && !isRemoved()
+                && level.isLoaded(worldPosition)
+                && level.getBlockEntity(worldPosition) == this;
     }
 
-    public Optional<T> getBuilding(){
-        if(this.townProvider == null){
-            FHMain.LOGGER.warn("AbstractTownBuildingBlockEntity: ITown provider is null");
+    /** Lookup is pure. Registration belongs to onLoad and explicit lifecycle work. */
+    public Optional<T> getBuilding() {
+        if (!isStillValid()) {
             return Optional.empty();
         }
-        ITownWithBuildings town = townProvider.getTown();
-        if(town == null){
-            FHMain.LOGGER.warn("AbstractTownBuildingBlockEntity: TownProvider didn't get town");
+        ITownWithBuildings town = getTown();
+        if (town == null) {
             return Optional.empty();
         }
-        Optional<AbstractTownBuilding> buildingOptional = town.getTownBuilding(this.worldPosition);
-        if(buildingOptional.isPresent()){
-            AbstractTownBuilding building = buildingOptional.get();
-            if(building instanceof AbstractTownBuilding){
-                return Optional.ofNullable(getBuilding(building));
+        if (town instanceof TeamTown playerTown && level instanceof ServerLevel serverLevel
+                && !playerTown.isBuildingDimension(serverLevel)) {
+            return Optional.empty();
+        }
+        return town.getTownBuilding(worldPosition).map(this::getBuilding);
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        nextStructureRefresh = 0;
+        nextEnvironmentRefresh = 0;
+        addToSchedulerQueue();
+    }
+
+    @Override
+    public void onUnloaded() {
+        cancelScheduledScan();
+        super.onUnloaded();
+    }
+
+    @Override
+    public void onRemoved() {
+        cancelScheduledScan();
+        if (level instanceof ServerLevel serverLevel && townProvider != null) {
+            ITownWithBuildings town = townProvider.getTown();
+            if (town instanceof TeamTown playerTown) {
+                playerTown.onCoreRemoved(serverLevel, worldPosition, this);
             }
-        } else{
-            FHMain.LOGGER.warn("AbstractTownBuildingBlockEntity: Building doesn't exist in town");
         }
-        return Optional.empty();
+        super.onRemoved();
     }
 
+    private void cancelScheduledScan() {
+        if (scanRegistration != null) {
+            scanRegistration.close();
+            scanRegistration = null;
+        }
+    }
+
+    @Nullable
     public ITownWithBuildings getTown(){
+        if (townProvider == null) {
+            return null;
+        }
+        if (level != null && level.isClientSide) {
+            return TeamTownData.getClientTown().orElse(null);
+        }
         return townProvider.getTown();
     }
 
 
-    public abstract boolean scanStructure(T building);
+    public abstract StructureScanResult scanStructure(T building);
 
 
-	public void addToSchedulerQueue(){
-        if(!this.addedToSchedulerQueue){
-            this.addedToSchedulerQueue = true;
-            SchedulerQueue.add(this);
+    public void addToSchedulerQueue() {
+        if (level instanceof ServerLevel && scanRegistration == null) {
+            scanRegistration = SchedulerQueue.register(this);
         }
     }
 
-    public void tick(){
-        this.addToSchedulerQueue();
+    public void tick() {
+        // World registration is performed by onLoad, never by the client tick.
     }
 
     @Override
-    public void readCustomNBT(CompoundTag compoundNBT, boolean b) {
-    	if(compoundNBT.contains("townProvider")){
-            ITownProviderSerializable<? extends ITown> providerRaw = ITownProviderSerializable.fromNBT(compoundNBT.getCompound("townProvider"));
-            if(providerRaw != null){
-                if(ITownWithBuildings.class.isAssignableFrom(providerRaw.getTownType())){
-                    //这里经过getTownType判断类型之后，townProvider的类型一定为ITownWithBuildings，所以应该不会有问题了
-                    townProvider = (ITownProviderSerializable<? extends ITownWithBuildings>) providerRaw;
-                } else{
-                }
-            }
+    public void readCustomNBT(CompoundTag compoundNBT, boolean isPacket) {
+        if (!compoundNBT.contains("townProvider")) {
+            return;
+        }
+        ITownProviderSerializable<? extends ITown> provider =
+                ITownProviderSerializable.fromNBT(compoundNBT.getCompound("townProvider"));
+        if (provider != null && ITownWithBuildings.class.isAssignableFrom(provider.getTownType())) {
+            townProvider = (ITownProviderSerializable<? extends ITownWithBuildings>) provider;
         }
     }
 

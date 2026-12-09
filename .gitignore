@@ -2,10 +2,12 @@
 .idea/
 /.project
 /.classpath
+/.factorypath
 .settings/
 *.iml
 *.ipr
 *.iws
+/.reasonix
 
 # IntelliJ
 out/
@@ -18,8 +20,18 @@ atlassian-ide-plugin.xml
 # Compiled class file
 *.class
 
+# Python analysis tools
+__pycache__/
+*.py[cod]
+
 # Log file
 *.log
+*.jfr
+*.hprof
+*.tmp
+*.bak
+*.orig
+*.rej
 
 # BlueJ files
 *.ctxt
@@ -117,8 +129,18 @@ gradle-app.setting
 
 **/build/
 
-# Common working directory
-run/
+# Common working directory; keep pack-owned KubeJS sources versioned.
+run/*
+!run/kubejs/
+!run/kubejs/**
+!run/config/
+run/config/*
+!run/config/fhresearches/
+!run/config/fhresearches/**
+run-gametest/
+run-gametest-deposits/
+run-infrared-validation/
+run-online-latency/
 
 # Avoid ignoring Gradle wrapper jar file (.jar files are usually ignored)
 !gradle-wrapper.jar
@@ -135,3 +157,14 @@ run/
 /src/datagen/resources/data/frostedheart/data/~$nutrition.xlsx
 /usercache.json
 /usernamecache.json
+
+.claude/
+/run/kubejs/config/
+/run/kubejs/client_scripts/
+/run/kubejs/README.txt
+/server-logs/
+
+# Local one-off diagnostics and verification screenshots.
+/Scripts/diagnostics/ThermalCallbackRetentionProof.java
+/docs/climate/validation/infrared-natural-cooling-2026-11-08.png
+/docs/climate/validation/infrared-streaming-e2e-2026-11-08.png

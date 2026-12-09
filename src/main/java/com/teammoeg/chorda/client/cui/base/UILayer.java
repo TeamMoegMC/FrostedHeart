@@ -19,6 +19,15 @@
 
 package com.teammoeg.chorda.client.cui.base;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.annotation.Nullable;
+
+import org.joml.Matrix4f;
+import org.joml.Vector2f;
+import org.joml.Vector3d;
+
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.teammoeg.chorda.Chorda;
@@ -29,18 +38,12 @@ import com.teammoeg.chorda.client.StencilHelper;
 import com.teammoeg.chorda.client.StencilHelper.StencilStackElement;
 import com.teammoeg.chorda.client.cui.CUIDebugHelper;
 import com.teammoeg.chorda.client.cui.theme.Theme;
+
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.util.Mth;
-import org.joml.Matrix4f;
-import org.joml.Vector2f;
-import org.joml.Vector3d;
-
-import javax.annotation.Nullable;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * UI层，包含并管理一组子UI元素。
@@ -53,6 +56,12 @@ import java.util.List;
  * Serves as the foundation for panels and containers in the CUI framework.
  */
 public abstract class UILayer extends UIElement {
+    /** Exposes this layer's ordered children for selector delegation. */
+    @Override
+    protected List<UIElement> getSelectorChildren() {
+        return elements;
+    }
+
 	
 	@Getter
 	protected final List<UIElement> elements;
@@ -143,6 +152,15 @@ public abstract class UILayer extends UIElement {
 		return true;
 	}
 
+
+    /** Removes a direct child, closes it and invalidates cached content bounds. */
+    public boolean remove(UIElement element) {
+        if (element == null || element.getParent() != this || !elements.remove(element)) return false;
+        if (attachedScrollbar == element) attachedScrollbar = null;
+        recalcContentSize();
+        element.onClosed();
+        return true;
+    }
 
 	public final int align(boolean isHorizontal) {
 		contentWidth = contentHeight = 0;
@@ -380,9 +398,14 @@ public abstract class UILayer extends UIElement {
 	}
 	@Override
 	public void updateRenderInfo(int x,int y,double mx, double my, float pt) {
-    	if(transform!=null) {
-    		float dx=x+width*transformOrigin.x;
-    		float dy=y+height*transformOrigin.y;
+		if (!isVisible()) {
+			isMouseOver = false;
+			return;
+		}
+		if(transform!=null) {
+			// x/y here are the parent's content origin; render() pivots on this layer's own screen position.
+    		float dx=x+getX()+width*transformOrigin.x;
+    		float dy=y+getY()+height*transformOrigin.y;
     		Matrix4f m4f=new Matrix4f();
     		m4f.translate(dx, dy, 0);
     		m4f.mul(transform);
@@ -396,7 +419,9 @@ public abstract class UILayer extends UIElement {
     	}
 		super.updateRenderInfo(x,y,mx, my, pt);
 		for(UIElement elm:elements) {
-			elm.updateRenderInfo(x+offsetX+this.getX(),y+offsetY+this.getY(),mx,my, pt);
+			if (elm.isVisible()) {
+				elm.updateRenderInfo(x+offsetX+this.getX(),y+offsetY+this.getY(),mx,my, pt);
+			}
 		}
 	}
 	private static Vector3d unprojectScreenToPlane(double screenX, double screenY,int z,Matrix4f mvp) {
@@ -448,9 +473,15 @@ public abstract class UILayer extends UIElement {
 
 	@Override
 	public void updateMouseOver() {
+		if (!isVisible()) {
+			isMouseOver = false;
+			return;
+		}
 		super.updateMouseOver();
 		for (UIElement element : elements) {
-			element.updateMouseOver();
+			if (element.isVisible()) {
+				element.updateMouseOver();
+			}
 		}
 	}
 
@@ -656,7 +687,7 @@ public abstract class UILayer extends UIElement {
 
 	public boolean isMouseOverAnyWidget() {
 		for (UIElement element : elements) {
-			if (element.isMouseOver()) {
+			if (element.isVisible() && element.isMouseOver()) {
 				return true;
 			}
 		}

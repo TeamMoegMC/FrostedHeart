@@ -1,3 +1,22 @@
+/*
+ * Copyright (c) 2026 TeamMoeg
+ *
+ * This file is part of Frosted Heart.
+ *
+ * Frosted Heart is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * Frosted Heart is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+
 package com.teammoeg.frostedheart.infrastructure.command;
 
 import com.mojang.brigadier.CommandDispatcher;
@@ -33,6 +52,9 @@ public class CommandHelper {
     public static RequiredArgumentBuilder<CommandSourceStack, ?> string(String name) {
         return Commands.argument(name, StringArgumentType.string());
     }
+    public static RequiredArgumentBuilder<CommandSourceStack, ?> player(String name) {
+        return Commands.argument(name, EntityArgument.player());
+    }
     public static RequiredArgumentBuilder<CommandSourceStack, ?> players(String name) {
         return Commands.argument(name, EntityArgument.players());
     }
@@ -50,6 +72,9 @@ public class CommandHelper {
         this.ctx = ctx;
     }
 
+    public ServerPlayer getPlayer(String name) throws CommandSyntaxException {
+        return EntityArgument.getPlayer(ctx, name);
+    }
     public @NotNull Collection<ServerPlayer> getPlayers(String name) throws CommandSyntaxException {
         return EntityArgument.getPlayers(ctx, name);
     }

@@ -19,20 +19,18 @@
 
 package com.teammoeg.frostedheart.infrastructure.gen;
 
-import static com.teammoeg.frostedheart.bootstrap.reference.FHTags.*;
-
 import blusunrize.immersiveengineering.common.blocks.multiblocks.IEMultiblocks;
 import blusunrize.immersiveengineering.common.register.IEBlocks;
+import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllItems;
 import com.simibubi.create.AllTags;
-import com.teammoeg.chorda.util.CRegistryHelper;
-import com.teammoeg.frostedheart.*;
-import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
+import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.common.FHEntityTypes;
 import com.teammoeg.frostedheart.bootstrap.common.FHFluids;
 import com.teammoeg.frostedheart.bootstrap.common.FHMultiblocks;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.town.resource.ItemResourceType;
+import com.teammoeg.frostedheart.content.water.item.DrinkContainerItem;
 import com.teammoeg.frostedresearch.FRContents;
 import com.tterrag.registrate.providers.ProviderType;
 import com.tterrag.registrate.providers.RegistrateTagsProvider;
@@ -51,6 +49,8 @@ import net.minecraft.world.level.material.Fluid;
 import net.minecraftforge.common.Tags;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
+
+import static com.teammoeg.frostedheart.bootstrap.reference.FHTags.forgeItemTag;
 
 /**
  * See CreateRegistrateTags for reference.
@@ -74,7 +74,16 @@ public class FHRegistrateTags {
         prov.tag(FHTags.Blocks.TOWN_DECORATIONS.tag).add(Blocks.FLOWER_POT, Blocks.LANTERN, Blocks.SOUL_LANTERN,
                 Blocks.CAMPFIRE, Blocks.SOUL_CAMPFIRE, Blocks.ENCHANTING_TABLE, Blocks.ANVIL, Blocks.CHIPPED_ANVIL,
                 Blocks.DAMAGED_ANVIL, Blocks.STONECUTTER, Blocks.GRINDSTONE, Blocks.BELL, Blocks.LOOM, Blocks.SMITHING_TABLE);
-
+        prov.tag(FHTags.Blocks.INSTITUTE_BOOKSHELVES.tag).addTag(Tags.Blocks.BOOKSHELVES);
+        prov.tag(FHTags.Blocks.RESEARCH_DESKS.tag).add(FRContents.Blocks.DRAWING_DESK.get());
+        prov.tag(FHTags.Blocks.INSTITUTE_DECORATIONS.tag).add(Blocks.LECTERN, Blocks.CARTOGRAPHY_TABLE, Blocks.BREWING_STAND,
+                Blocks.ENCHANTING_TABLE, Blocks.LANTERN, Blocks.SOUL_LANTERN, Blocks.DECORATED_POT, Blocks.CHISELED_BOOKSHELF,
+                Blocks.JUKEBOX, FRContents.Blocks.EXPERIMENT_TABLE.get())
+                .addTag(BlockTags.FLOWER_POTS).addTag(BlockTags.CANDLES).addTag(BlockTags.BANNERS);
+        prov.tag(FHTags.Blocks.TOWN_FURNITURE.tag)
+        .addTag(FHTags.Blocks.TOWN_DECORATIONS.tag)
+        .addTag(BlockTags.BEDS);
+        
         prov.tag(FHTags.Blocks.TOWN_WALLS.tag)
                 .add(Blocks.IRON_BARS)
                 .addTag(BlockTags.DOORS)
@@ -206,6 +215,15 @@ public class FHRegistrateTags {
                 // town stuff
                 .addTag(FHTags.Blocks.TOWN_BLOCKS.tag);
 
+        var scaffolding = prov.tag(FHTags.Blocks.SCAFFOLDING.tag)
+                .add(Blocks.SCAFFOLDING)
+                .add(AllBlocks.ANDESITE_SCAFFOLD.get())
+                .add(AllBlocks.BRASS_SCAFFOLD.get())
+                .add(AllBlocks.COPPER_SCAFFOLD.get())
+                .add(IEBlocks.WoodenDecoration.TREATED_SCAFFOLDING.get());
+        IEBlocks.MetalDecoration.ALU_SCAFFOLDING.values().forEach(s -> scaffolding.add(s.get()));
+        IEBlocks.MetalDecoration.STEEL_SCAFFOLDING.values().forEach(s -> scaffolding.add(s.get()));
+
 
 
         for (FHTags.Blocks tag : FHTags.Blocks.values()) {
@@ -288,8 +306,14 @@ public class FHRegistrateTags {
                 .add(Items.APPLE)
                 .add(Items.CARROT)
                 .add(Items.SWEET_BERRIES);*/
-        prov.tag(FHTags.Items.MAP_TOWN_RESOURCE_ATTRIBUTE_TO_TAG.get(ItemResourceType.RESIDENT_FOOD_LEVEL.generateAttribute(0)))
-                .add(Items.BREAD);
+        var incubatorBlacklist = prov.tag(FHTags.Items.INCUBATOR_BLACKLIST.tag);
+        incubatorBlacklist
+                .add(Items.POTION, Items.LINGERING_POTION, Items.SPLASH_POTION);
+
+        for (Item item : ForgeRegistries.ITEMS) {
+            if (item instanceof DrinkContainerItem)
+                incubatorBlacklist.add(item);
+        }
 
         for (FHTags.Items tag : FHTags.Items.values()) {
             if (tag.alwaysDatagen) {

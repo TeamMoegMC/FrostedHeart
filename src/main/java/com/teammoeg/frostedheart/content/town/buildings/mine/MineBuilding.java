@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 TeamMoeg
+ * Copyright (c) 2026 TeamMoeg
  *
  * This file is part of Frosted Heart.
  *
@@ -19,40 +19,72 @@
 
 package com.teammoeg.frostedheart.content.town.buildings.mine;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.MapCodec;
+import static com.teammoeg.frostedheart.content.town.building.BuildingRecordsCodec.strict;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.teammoeg.chorda.util.CDistHelper;
 import com.teammoeg.chorda.util.CUtils;
-import com.teammoeg.frostedheart.content.town.ITown;
 import com.teammoeg.frostedheart.content.town.ITownWithBuildings;
-import com.teammoeg.frostedheart.content.town.block.OccupiedVolume;
+import com.teammoeg.frostedheart.content.town.block.OccupiedZoneInfo;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 
+import lombok.Getter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
-import java.util.HashMap;
-import java.util.Map;
-
 public class MineBuilding extends AbstractTownBuilding {
 
-	public static final Codec<MineBuilding> CODEC = RecordCodecBuilder.create(t -> t.group(
-					BlockPos.CODEC.fieldOf("pos").forGetter(o -> o.pos),
-					Codec.BOOL.fieldOf("isStructureValid").forGetter(o -> o.isStructureValid),
-					OccupiedVolume.CODEC.fieldOf("occupiedVolume").forGetter(o -> o.occupiedVolume),
-					Codec.DOUBLE.fieldOf("rating").forGetter(o -> o.rating),
-					Codec.STRING.fieldOf("biomePath").forGetter(o -> o.biomePath.toString())
+	public static final MapCodec<MineBuilding> MAP_CODEC = AbstractTownBuilding.named(RecordCodecBuilder.mapCodec(t -> t.group(
+                    strict(BlockPos.CODEC).optionalFieldOf("pos",BlockPos.ZERO).forGetter(o -> o.pos),
+                    strict(Codec.BOOL).optionalFieldOf("initialized", false).forGetter(o -> o.isInitialized()),
+                    strict(Codec.BOOL).optionalFieldOf("isStructureValid",false).forGetter(o -> o.isStructureValid()),
+                    strict(OccupiedZoneInfo.CODEC).optionalFieldOf("occupiedVolume",OccupiedZoneInfo.EMPTY).forGetter(o -> o.getOccupiedVolume()),
+					strict(Codec.DOUBLE).optionalFieldOf("rating",0D).forGetter(o -> o.getRating()),
+					strict(Codec.STRING).optionalFieldOf("biomePath","minecraft:plains")
+                            .forGetter(o -> o.getBiomePath().toString())
 					)
-			.apply(t, MineBuilding::new));
+			.apply(t, MineBuilding::new)));
+        public static final Codec<MineBuilding> CODEC = MAP_CODEC.codec();
 
-	public static final Map<ResourceLocation, Map<Item,  Integer>> BIOME_RESOURCES = new HashMap<>();
-	public static final Map<Item, Integer> DEFAULT_RESOURCES = Map.of(Items.COBBLESTONE, 1);
 
-	public ResourceLocation biomePath;
+	private static final Map<ResourceLocation, Map<Item,  Integer>> BIOME_RESOURCES = new HashMap<>();
+    private static Object loadedRecipeManager;
+    public static final Map<Item, Integer> DEFAULT_RESOURCES = Map.of(
+            Items.COBBLESTONE, 1,
+            Items.COAL, 1
+    );
 
-	public double rating;//might be removed
+	private ResourceLocation biomePath = new ResourceLocation("minecraft", "plains");
+
+	@Getter
+	private double rating;//might be removed
+
+	public void setBiomePath(ResourceLocation biomePath) {
+	    if (java.util.Objects.equals(this.biomePath, biomePath)) {
+	        return;
+	    }
+	    this.biomePath = biomePath;
+	    fireChange();
+	}
+	public void setRating(double rating) {
+	    if (Double.compare(this.rating, rating) == 0) {
+	        return;
+	    }
+	    this.rating = rating;
+	    fireChange();
+	}
+
+	/** A mine is a remote dig site taken over by a mine base within reach, so it needs no road of its own. */
+	@Override
+	public boolean requiresRoad() {
+		return false;
+	}
 
 	public MineBuilding(BlockPos pos) {
         super(pos);
@@ -67,24 +99,37 @@ public class MineBuilding extends AbstractTownBuilding {
      * @param rating the building rating
      * @param biomePathString the biome path as string
      */
-    public MineBuilding(BlockPos pos, boolean isStructureValid, OccupiedVolume occupiedVolume, double rating, String biomePathString) {
+    public MineBuilding(BlockPos pos, boolean initialized, 
+                        boolean isStructureValid, OccupiedZoneInfo occupiedVolume,
+                        double rating, String biomePathString) {
         super(pos);
-        this.isStructureValid = isStructureValid;
-        this.occupiedVolume = occupiedVolume;
-        this.rating = rating;
-        this.biomePath = new ResourceLocation(biomePathString);
+        this.setInitialized(initialized);
+        this.setIsStructureValid(isStructureValid);
+        this.internalSetOccupiedVolume(occupiedVolume);
+        this.setRating(rating);
+        ResourceLocation decodedBiome = ResourceLocation.tryParse(biomePathString);
+        this.setBiomePath(decodedBiome == null
+                ? new ResourceLocation("minecraft", "plains")
+                : decodedBiome);
     }
 
 	private static void loadBiomeResources() {
-		for(BiomeMineResourceRecipe recipe : CUtils.filterRecipes(CDistHelper.getRecipeManager(), BiomeMineResourceRecipe.TYPE)){
+        var currentManager = CDistHelper.getRecipeManager();
+        if (currentManager == loadedRecipeManager) {
+            return;
+        }
+        BIOME_RESOURCES.clear();
+		for(BiomeMineResourceRecipe recipe : CUtils.filterRecipes(currentManager, BiomeMineResourceRecipe.TYPE)){
 			ResourceLocation biomeID = recipe.biomeID;
 			Map<Item, Integer> weights = recipe.weights;
-			BIOME_RESOURCES.put(biomeID, weights);
+			BIOME_RESOURCES.put(biomeID, Map.copyOf(weights));
 		}
+        loadedRecipeManager = currentManager;
 	}
 
-	public static Map<Item, Integer> getWeights(ResourceLocation biomeID){
-		if(BIOME_RESOURCES.isEmpty()){
+    // The integrated server and its client share this cache, including reload invalidation.
+	public static synchronized Map<Item, Integer> getWeights(ResourceLocation biomeID){
+		if(loadedRecipeManager != CDistHelper.getRecipeManager()){
 			loadBiomeResources();
 		}
 		if(BIOME_RESOURCES.containsKey(biomeID)){
@@ -93,9 +138,25 @@ public class MineBuilding extends AbstractTownBuilding {
 		return DEFAULT_RESOURCES;
 	}
 
+    public static synchronized void invalidateRecipeCache() {
+        loadedRecipeManager = null;
+        BIOME_RESOURCES.clear();
+    }
+
+    public static synchronized boolean hasBiomeRecipe(ResourceLocation biomeID) {
+        if (loadedRecipeManager != CDistHelper.getRecipeManager()) {
+            loadBiomeResources();
+        }
+        return BIOME_RESOURCES.containsKey(biomeID);
+    }
+
 	@Override
 	public boolean work(ITownWithBuildings town) {
 		return super.work(town);
 	}
+
+    public ResourceLocation getBiomePath() {
+        return biomePath;
+    }
 
 }

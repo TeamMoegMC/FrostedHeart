@@ -26,7 +26,6 @@ import com.teammoeg.frostedscenario.client.ClientScene;
 import com.teammoeg.frostedscenario.client.gui.layered.LayerManager;
 import com.teammoeg.frostedscenario.client.gui.layered.RenderParams;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 
 public class HUDDialog implements IScenarioDialog{

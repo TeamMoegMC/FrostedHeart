@@ -19,7 +19,9 @@
 
 package com.teammoeg.frostedresearch.blocks;
 
+import java.util.UUID;
+
 public interface ComputeMachine {
-	public int fetchPoint(int max);
-	public int getFetchablePoints();
+	int fetchPoint(UUID teamId, int max);
+	int getFetchablePoints(UUID teamId);
 }

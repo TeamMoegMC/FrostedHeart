@@ -19,92 +19,314 @@
 
 package com.teammoeg.frostedheart.content.town.buildings.house;
 
-import java.util.*;
+import static com.teammoeg.frostedheart.content.town.ITown.*;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.MapCodec;
+import static com.teammoeg.frostedheart.content.town.building.BuildingRecordsCodec.strict;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import com.teammoeg.chorda.util.CDistHelper;
-import com.teammoeg.chorda.util.CUtils;
-import com.teammoeg.frostedheart.FHMain;
-import com.teammoeg.frostedheart.content.health.recipe.NutritionRecipe;
-import com.teammoeg.frostedheart.content.town.*;
-import com.teammoeg.frostedheart.content.town.block.OccupiedVolume;
+import com.teammoeg.chorda.util.CRegistryHelper;
+import com.teammoeg.frostedheart.content.town.ITownWithBuildings;
+import com.teammoeg.frostedheart.content.town.ITownWithResidents;
+import com.teammoeg.frostedheart.content.town.TownMathFunctions;
+import com.teammoeg.frostedheart.content.town.block.OccupiedZoneInfo;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 import com.teammoeg.frostedheart.content.town.building.ITownResidentBuilding;
+import com.teammoeg.frostedheart.content.town.building.ITownTemperatureBuilding;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
-import com.teammoeg.frostedheart.content.town.resource.ItemResourceType;
+import com.teammoeg.frostedheart.content.town.resident.ResidentNutrition;
+import com.teammoeg.frostedheart.content.town.resident.ResidentNutritionSupportModel;
 import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
-import com.teammoeg.frostedheart.content.town.resource.action.*;
-import net.minecraft.core.BlockPos;
+import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
-import static com.teammoeg.frostedheart.content.town.ITown.DEBUG_MODE;
-import static com.teammoeg.frostedheart.content.town.resource.ItemResourceType.RESIDENT_FOOD_LEVEL;
+import lombok.Getter;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.UUIDUtil;
+import java.util.Collections;
 
 /**
  * 城镇住宅。
  * 它不继承AbstractTownResidentWorkBuilding，因为那个类用于需要居民参与工作的城镇建筑，但居民在房屋中并非工作。
  */
-public class HouseBuilding extends AbstractTownBuilding implements ITownResidentBuilding {
+public class HouseBuilding extends AbstractTownBuilding implements ITownResidentBuilding, ITownTemperatureBuilding {
 
-    public static final Codec<HouseBuilding> CODEC = RecordCodecBuilder.create(t -> t.group(
-            BlockPos.CODEC.fieldOf("pos").forGetter(o -> o.pos),
-            Codec.BOOL.fieldOf("isStructureValid").forGetter(o -> o.isStructureValid),
-            OccupiedVolume.CODEC.fieldOf("occupiedVolume").forGetter(o -> o.occupiedVolume),
-            Codec.INT.fieldOf("area").forGetter(o -> o.area),
-            Codec.INT.fieldOf("volume").forGetter(o -> o.volume),
-            Codec.DOUBLE.fieldOf("temperature").forGetter(o -> o.temperature),
-            Codec.DOUBLE.fieldOf("decorationRating").forGetter(o -> o.decorationRating),
-            Codec.INT.fieldOf("maxResident").forGetter(o -> o.maxResidents),
-            Codec.DOUBLE.fieldOf("temperatureModifier").forGetter(o -> o.temperatureModifier))
-            .apply(t, HouseBuilding::new));
+    private static final long[] NO_BED_POSITIONS = new long[0];
+    private static final Codec<long[]> BED_POSITIONS_CODEC = Codec.LONG_STREAM.xmap(
+            positions -> canonicalizeBedPositions(positions.toArray()),
+            positions -> Arrays.stream(positions));
+
+    /** One actual item consumed by this house in the latest settlement. */
+    public record MealEntry(ItemStackResourceKey item, double amount) {
+        public static final Codec<MealEntry> CODEC = RecordCodecBuilder.create(t -> t.group(
+                ItemStackResourceKey.CODEC.fieldOf("item").forGetter(MealEntry::item),
+                Codec.DOUBLE.fieldOf("amount").forGetter(MealEntry::amount)
+        ).apply(t, MealEntry::new));
+
+        public MealEntry {
+            item = item == null ? new ItemStackResourceKey(net.minecraft.world.item.Items.AIR) : item;
+            amount = Double.isFinite(amount) ? Math.max(0.0, amount) : 0.0;
+        }
+    }
+
+    /** Latest authoritative house-menu result, including an explicitly empty served day. */
+    public record DailyMeal(boolean hasData, long settlementDay, List<MealEntry> entries) {
+        public static final DailyMeal EMPTY = new DailyMeal(false, -1L, List.of());
+        public static final Codec<DailyMeal> CODEC = RecordCodecBuilder.create(t -> t.group(
+                strict(Codec.BOOL).optionalFieldOf("hasData", false).forGetter(DailyMeal::hasData),
+                strict(Codec.LONG).optionalFieldOf("settlementDay", -1L).forGetter(DailyMeal::settlementDay),
+                strict(MealEntry.CODEC.listOf()).optionalFieldOf("entries", List.of())
+                        .forGetter(DailyMeal::entries)
+        ).apply(t, DailyMeal::new));
+
+        public DailyMeal {
+            settlementDay = Math.max(-1L, settlementDay);
+            Map<ItemStackResourceKey, Double> merged = new HashMap<>();
+            if (entries != null) {
+                for (MealEntry entry : entries) {
+                    if (entry == null || entry.item().isEmpty() || entry.amount() <= 1.0e-9) continue;
+                    merged.merge(entry.item(), entry.amount(), Double::sum);
+                }
+            }
+            entries = merged.entrySet().stream()
+                    .map(entry -> new MealEntry(entry.getKey(), entry.getValue()))
+                    .sorted(Comparator.comparing(entry -> stableMealItemKey(entry.item())))
+                    .toList();
+        }
+
+        /** Creates a served-day snapshot from actual resource-executor results. */
+        public static DailyMeal settled(long settlementDay, Map<ItemStackResourceKey, Double> items) {
+            List<MealEntry> entries = items == null ? List.of() : items.entrySet().stream()
+                    .map(entry -> new MealEntry(entry.getKey(), entry.getValue()))
+                    .toList();
+            return new DailyMeal(true, settlementDay, entries);
+        }
+    }
+
+    public record DailyReport(
+            boolean hasData,
+            int residentCount,
+            double foodRequired,
+            double foodConsumed,
+            double foodSatisfaction,
+            DailyMeal meal,
+            double effectiveTemperature,
+            double temperatureRating,
+            double spaceRating,
+            double decorationRating,
+            double comfortRating
+    ) {
+        public static final DailyReport EMPTY = new DailyReport(
+                false, 0, 0.0, 0.0, 1.0,
+                DailyMeal.EMPTY,
+                0.0, 0.0, 0.0, 0.0, 0.0);
+
+        public static final Codec<DailyReport> CODEC = RecordCodecBuilder.create(t -> t.group(
+                strict(Codec.BOOL).optionalFieldOf("hasData", false).forGetter(DailyReport::hasData),
+                strict(Codec.INT).optionalFieldOf("residentCount", 0).forGetter(DailyReport::residentCount),
+                strict(Codec.DOUBLE).optionalFieldOf("foodRequired", 0.0).forGetter(DailyReport::foodRequired),
+                strict(Codec.DOUBLE).optionalFieldOf("foodConsumed", 0.0).forGetter(DailyReport::foodConsumed),
+                strict(Codec.DOUBLE).optionalFieldOf("foodSatisfaction", 1.0).forGetter(DailyReport::foodSatisfaction),
+                strict(DailyMeal.CODEC).optionalFieldOf("meal", DailyMeal.EMPTY).forGetter(DailyReport::meal),
+                strict(Codec.DOUBLE).optionalFieldOf("nutritionQuality", 0.0).forGetter(report -> 0.0),
+                strict(Codec.DOUBLE).optionalFieldOf("nutritionRecoveryMultiplier", 1.0).forGetter(report -> 1.0),
+                strict(Codec.DOUBLE).optionalFieldOf("effectiveTemperature", 0.0).forGetter(DailyReport::effectiveTemperature),
+                strict(Codec.DOUBLE).optionalFieldOf("temperatureRating", 0.0).forGetter(DailyReport::temperatureRating),
+                strict(Codec.DOUBLE).optionalFieldOf("spaceRating", 0.0).forGetter(DailyReport::spaceRating),
+                strict(Codec.DOUBLE).optionalFieldOf("decorationRating", 0.0).forGetter(DailyReport::decorationRating),
+                strict(Codec.DOUBLE).optionalFieldOf("comfortRating", 0.0).forGetter(DailyReport::comfortRating)
+        ).apply(t, (hasData, residentCount, foodRequired, foodConsumed, foodSatisfaction, meal,
+                    ignoredNutritionQuality, ignoredNutritionMultiplier, effectiveTemperature,
+                    temperatureRating, spaceRating, decorationRating, comfortRating) ->
+                new DailyReport(hasData, residentCount, foodRequired, foodConsumed,
+                        foodSatisfaction, meal, effectiveTemperature, temperatureRating,
+                        spaceRating, decorationRating, comfortRating)));
+
+        public DailyReport {
+            meal = meal == null ? DailyMeal.EMPTY : meal;
+        }
+    }
+
+    public static final MapCodec<HouseBuilding> MAP_CODEC = AbstractTownBuilding.named(RecordCodecBuilder.mapCodec(t -> t.group(
+            strict(BlockPos.CODEC).optionalFieldOf("pos",BlockPos.ZERO).forGetter(o -> o.pos),
+            strict(Codec.BOOL).optionalFieldOf("isStructureValid",false).forGetter(o -> o.isStructureValid()),
+            strict(OccupiedZoneInfo.CODEC).optionalFieldOf("occupiedVolume",OccupiedZoneInfo.EMPTY).forGetter(o -> o.getOccupiedVolume()),
+            strict(Codec.BOOL).optionalFieldOf("initialized", false).forGetter(o -> o.isInitialized()),
+            strict(Codec.INT).optionalFieldOf("area",0).forGetter(o -> o.getArea()),
+            strict(Codec.INT).optionalFieldOf("volume",0).forGetter(o -> o.getVolume()),
+            strict(Codec.DOUBLE).optionalFieldOf("temperature",0D).forGetter(o -> o.getTemperature()),
+            strict(Codec.DOUBLE).optionalFieldOf("decorationRating",0D).forGetter(o -> o.getDecorationRating()),
+            strict(Codec.INT).optionalFieldOf("maxResident",0).forGetter(o -> o.getMaxResidents()),
+            strict(Codec.list(UUIDUtil.CODEC)).optionalFieldOf("residentsUUID",List.of()).forGetter(o -> new ArrayList<>(o.residentsUUID)),
+            strict(Codec.DOUBLE).optionalFieldOf("temperatureModifier",0D).forGetter(o -> o.getTemperatureModifier()),
+            strict(DailyReport.CODEC).optionalFieldOf("dailyReport", DailyReport.EMPTY).forGetter(o -> o.getDailyReport()),
+            strict(BED_POSITIONS_CODEC).optionalFieldOf("bedPositions", NO_BED_POSITIONS).forGetter(o -> o.bedPositions),
+            strict(Codec.LONG).optionalFieldOf("entrancePosition").forGetter(o ->
+                    o.hasEntrance ? Optional.of(o.entrancePosition) : Optional.empty()))
+            .apply(t, HouseBuilding::new)));
+        public static final Codec<HouseBuilding> CODEC = MAP_CODEC.codec();
+
 
     private final Set<UUID> residentsUUID = new HashSet<>();
 
     /**
-     * 住宅结构是否有效
-     */
-    boolean isStructureValid;
-    /**
      * 住宅的有效面积
      */
-    public int area;
+    @Getter
+    private int area;
     /**
      * 住宅的体积
      */
-    public int volume;
+    @Getter
+    private int volume;
     /**
      * 住宅内部平均温度
      */
-    public double temperature;
+    @Getter
+    private double temperature;
     /**
      * 住宅内部装饰物的综合评分，取值范围为0-1
      */
-    public double decorationRating;
+    @Getter
+    private double decorationRating;
     /**
      * 最大可居住居民数
      */
-    public int maxResidents;
+    private int maxResidents;
     /**
      * 温度修正系数，用于调节房屋内温度效果
      */
-    public double temperatureModifier;
+    @Getter
+    private double temperatureModifier;
+    @Getter
+    private DailyReport dailyReport = DailyReport.EMPTY;
+    private long[] bedPositions = NO_BED_POSITIONS;
+    private long entrancePosition;
+    private boolean hasEntrance;
+
+    public void setArea(int area) {
+
+        if (this.area == area) {
+
+            return;
+
+        }
+
+        this.area = area;
+
+        fireChange();
+
+    }
+    public void setVolume(int volume) {
+        if (this.volume == volume) {
+            return;
+        }
+        this.volume = volume;
+        fireChange();
+    }
+    public void setTemperature(double temperature) {
+        if (Double.compare(this.temperature, temperature) == 0) {
+            return;
+        }
+        this.temperature = temperature;
+        fireChange();
+    }
+    public void setDecorationRating(double decorationRating) {
+        if (Double.compare(this.decorationRating, decorationRating) == 0) {
+            return;
+        }
+        this.decorationRating = decorationRating;
+        fireChange();
+    }
+    public void setMaxResidents(int maxResidents) {
+        if (this.maxResidents == maxResidents) {
+            return;
+        }
+        this.maxResidents = maxResidents;
+        fireChange();
+    }
+    public void setTemperatureModifier(double temperatureModifier) {
+        if (Double.compare(this.temperatureModifier, temperatureModifier) == 0) {
+            return;
+        }
+        this.temperatureModifier = temperatureModifier;
+        fireChange();
+    }
 
 
     public HouseBuilding(BlockPos pos) {
         super(pos);
     }
 
-    public HouseBuilding(BlockPos pos, boolean isStructureValid, OccupiedVolume occupiedVolume, int area, int volume, double temperature, double decorationRating, int maxResidents, double temperatureModifier) {
+    public HouseBuilding(BlockPos pos, boolean isStructureValid, OccupiedZoneInfo occupiedVolume, int area, int volume, double temperature, double decorationRating, int maxResidents, double temperatureModifier) {
+        this(pos, isStructureValid, occupiedVolume, false, area, volume, temperature,
+                decorationRating, maxResidents, List.of(), temperatureModifier, DailyReport.EMPTY);
+    }
+
+    public HouseBuilding(
+            BlockPos pos,
+            boolean isStructureValid,
+            OccupiedZoneInfo occupiedVolume,
+            boolean initialized,
+            int area,
+            int volume,
+            double temperature,
+            double decorationRating,
+            int maxResidents,
+            List<UUID> residentsUUID,
+            double temperatureModifier,
+            DailyReport dailyReport
+    ) {
+        this(pos, isStructureValid, occupiedVolume, initialized, area, volume,
+                temperature, decorationRating, maxResidents, residentsUUID, temperatureModifier,
+                dailyReport, NO_BED_POSITIONS, Optional.empty());
+    }
+
+    private HouseBuilding(
+            BlockPos pos,
+            boolean isStructureValid,
+            OccupiedZoneInfo occupiedVolume,
+            boolean initialized,
+            int area,
+            int volume,
+            double temperature,
+            double decorationRating,
+            int maxResidents,
+            List<UUID> residentsUUID,
+            double temperatureModifier,
+            DailyReport dailyReport,
+            long[] bedPositions,
+            Optional<Long> entrancePosition
+    ) {
         super(pos);
-        this.isStructureValid = isStructureValid;
-        this.occupiedVolume = occupiedVolume;
-        this.area = area;
-        this.volume = volume;
-        this.temperature = temperature;
-        this.decorationRating = decorationRating;
-        this.maxResidents = maxResidents;
-        this.temperatureModifier = temperatureModifier;
+        this.setIsStructureValid(isStructureValid);
+        this.internalSetOccupiedVolume(occupiedVolume);
+        this.setInitialized(initialized);
+        this.setArea(area);
+        this.setVolume(volume);
+        this.setTemperature(temperature);
+        this.setDecorationRating(decorationRating);
+        this.setMaxResidents(maxResidents);
+        this.residentsUUID.addAll(residentsUUID);
+        this.setTemperatureModifier(temperatureModifier);
+        this.dailyReport = dailyReport == null ? DailyReport.EMPTY : dailyReport;
+        this.bedPositions = canonicalizeBedPositions(bedPositions);
+        this.hasEntrance = entrancePosition.isPresent();
+        this.entrancePosition = entrancePosition.orElse(0L);
     }
 
     /**
@@ -112,23 +334,34 @@ public class HouseBuilding extends AbstractTownBuilding implements ITownResident
      */
     public HouseBuilding(BlockPos pos, boolean isStructureValid, int area, int volume, double temperature, double decorationRating, int maxResidents, double temperatureModifier) {
         super(pos);
-        this.isStructureValid = isStructureValid;
-        this.area = area;
-        this.volume = volume;
-        this.temperature = temperature;
-        this.decorationRating = decorationRating;
-        this.maxResidents = maxResidents;
-        this.temperatureModifier = temperatureModifier;
+        this.setIsStructureValid(isStructureValid);
+        this.setArea(area);
+        this.setVolume(volume);
+        this.setTemperature(temperature);
+        this.setDecorationRating(decorationRating);
+        this.setMaxResidents(maxResidents);
+        this.setTemperatureModifier(temperatureModifier);
     }
 
 
     public boolean addResident(Resident resident) {
         resident.setHousePos(this.getPos());
-        return residentsUUID.add(resident.getUUID());
+        boolean added = residentsUUID.add(resident.getUUID());
+        if (added) fireChange();
+        return added;
     }
 
     public boolean removeResident(Resident resident){
-        return residentsUUID.remove(resident.getUUID());
+        boolean removed = residentsUUID.remove(resident.getUUID());
+        if (removed) fireChange();
+        return removed;
+    }
+
+    /** Clears the roster for one atomic town-wide residential reassignment. */
+    public void clearResidents() {
+        if (residentsUUID.isEmpty()) return;
+        residentsUUID.clear();
+        fireChange();
     }
 
     @Override
@@ -136,9 +369,85 @@ public class HouseBuilding extends AbstractTownBuilding implements ITownResident
         return maxResidents;
     }
 
+    public int getBedCount() {
+        return bedPositions.length;
+    }
+
+    public long getBedPositionLong(int index) {
+        return bedPositions[index];
+    }
+
+    public boolean hasEntrance() {
+        return hasEntrance;
+    }
+
+    public long getEntrancePositionLong() {
+        if (!hasEntrance) {
+            throw new IllegalStateException("House does not have a scanned entrance");
+        }
+        return entrancePosition;
+    }
+
+    void setLayout(Stream<BlockPos> beds, BlockPos entrance) {
+        Objects.requireNonNull(beds, "beds");
+        Objects.requireNonNull(entrance, "entrance");
+        long[] positions = beds.mapToLong(BlockPos::asLong)
+                .toArray();
+        setLayout(positions, true, entrance.asLong());
+    }
+    void setLayout(Collection<BlockPos> beds, BlockPos entrance) {
+        Objects.requireNonNull(beds, "beds");
+        Objects.requireNonNull(entrance, "entrance");
+        long[] positions = beds.stream()
+                .mapToLong(BlockPos::asLong)
+                .toArray();
+        setLayout(positions, true, entrance.asLong());
+    }
+
+    void clearLayout() {
+        setLayout(NO_BED_POSITIONS, false, 0L);
+    }
+
+    private void setLayout(long[] beds, boolean hasEntrance, long entrance) {
+        long[] canonicalBeds = canonicalizeBedPositions(beds);
+        if (Arrays.equals(this.bedPositions, canonicalBeds)
+                && this.hasEntrance == hasEntrance
+                && (!hasEntrance || this.entrancePosition == entrance)) {
+            return;
+        }
+        this.bedPositions = canonicalBeds;
+        this.hasEntrance = hasEntrance;
+        this.entrancePosition = hasEntrance ? entrance : 0L;
+        fireChange();
+    }
+
+    private static long[] canonicalizeBedPositions(long[] positions) {
+        if (positions == null || positions.length == 0) {
+            return NO_BED_POSITIONS;
+        }
+        long[] sorted = positions.clone();
+        Arrays.sort(sorted);
+        int uniqueCount = 1;
+        for (int readIndex = 1; readIndex < sorted.length; readIndex++) {
+            if (sorted[readIndex] != sorted[uniqueCount - 1]) {
+                sorted[uniqueCount++] = sorted[readIndex];
+            }
+        }
+        return uniqueCount == sorted.length ? sorted : Arrays.copyOf(sorted, uniqueCount);
+    }
+
+    @Override
+    public void replaceResidents(Collection<UUID> residents) {
+        Set<UUID> next = new HashSet<>(residents);
+        if (residentsUUID.equals(next)) return;
+        residentsUUID.clear();
+        residentsUUID.addAll(next);
+        fireChange();
+    }
+
     @Override
     public Collection<UUID> getResidentsID() {
-        return residentsUUID;
+        return Collections.unmodifiableSet(residentsUUID);
     }
 
     @Override
@@ -152,7 +461,9 @@ public class HouseBuilding extends AbstractTownBuilding implements ITownResident
 
     public static boolean isTemperatureValid(double effectiveTemperature){
         if (DEBUG_MODE) return true;
-        return effectiveTemperature >= TownMathFunctions.MIN_TEMP_HOUSE && effectiveTemperature <= TownMathFunctions.MAX_TEMP_HOUSE;
+        FHConfig.Server.Town.Housing config = FHConfig.SERVER.TOWN.HOUSING;
+        return effectiveTemperature >= config.minimumTemperatureCelsius.get()
+                && effectiveTemperature <= config.maximumTemperatureCelsius.get();
     }
 
     public boolean isTemperatureValid(){
@@ -160,136 +471,254 @@ public class HouseBuilding extends AbstractTownBuilding implements ITownResident
     }
 
     public double getRating(){
-        return decorationRating * 0.3 + TownMathFunctions.calculateTemperatureRating(temperature) * 0.4 + TownMathFunctions.calculateSpaceRating(volume, area) * 0.3;
+        return getComfortRating();
     }
 
     @Override
     public boolean isBuildingWorkable() {
-        return super.isBuildingWorkable()
-                && isTemperatureValid()
-                && area >= 4
-                && volume >= 8;
+        FHConfig.Server.Town.Housing config = FHConfig.SERVER.TOWN.HOUSING;
+        return HouseDailyModel.isBuildingWorkable(
+                super.isBuildingWorkable(), area, volume, isTemperatureValid(),
+                config.minimumFloorAreaBlocks.get(),
+                config.minimumInteriorVolumeBlocks.get());
+    }
+
+    /**
+     * A valid house remains responsible for its existing residents even when
+     * its temperature is outside the habitable range. Temperature still makes
+     * the house unworkable for allocation/UI purposes, but must not suspend
+     * food consumption and resident health/mental settlement for free.
+     */
+    @Override
+    public boolean shouldRunDailySettlement() {
+        FHConfig.Server.Town.Housing config = FHConfig.SERVER.TOWN.HOUSING;
+        return HouseDailyModel.shouldRunDailySettlement(
+                super.isBuildingWorkable(), area, volume,
+                config.minimumFloorAreaBlocks.get(),
+                config.minimumInteriorVolumeBlocks.get());
     }
 
 
     @Override
     public boolean work(ITownWithBuildings buildingTown) {
-        if(!(buildingTown instanceof ITown town)){
-            FHMain.LOGGER.error("HouseBuilding: town is not a complete town!");
-            return false;
-        }
-        //获取所有居民
-        Set<UUID> residentsUUID = this.residentsUUID;
-        double residentNum = residentsUUID.size();
-/*        ItemResourceType[] foodTypes = new ItemResourceType[]{
-                ItemResourceType.FOOD_GRAINS,
-                ItemResourceType.FOOD_FRUIT_AND_VEGETABLES,
-                ItemResourceType.FOOD_PROTEIN,
-                ItemResourceType.FOOD_EDIBLE_OIL
-        };*/
-
-        Map<ItemResourceType, Double> foodAmounts = new HashMap<>();
-        double totalFoods = 0;
-        IActionExecutorHandler executorHandler = town.getActionExecutorHandler();
-        //获取所有食物总量，食物总量不足的话不供应食物
-//        for (ItemResourceType foodType : foodTypes) {
-            foodAmounts.put(RESIDENT_FOOD_LEVEL, TownResourceActions.get(executorHandler, RESIDENT_FOOD_LEVEL));
-            totalFoods += foodAmounts.get(RESIDENT_FOOD_LEVEL);
-//        }
-        //不供应食物会导致居民属性降低
-        if (residentNum * 20 > totalFoods) {
-            for (UUID uuid : residentsUUID) {
-                Optional<Resident> resident = town.getResident(uuid);
-                if (resident.isPresent()) {
-                    Resident r = resident.get();
-                    r.costHealth(10);
-                    r.costMental(10);
-                    r.costStrength(5);
-                } else {
-                    throw new IllegalArgumentException("HouseBuilding ERROR: Can't find resident in town :" + town + " \nResident uuid:" + uuid);
-                }
-            }
-            return false;
-        }
-
-        double toCost = residentNum * 20;//1单位食物=半格鸡腿，这里假设一天吃一整条饥饿条，20单位食物
-        /*foodAmounts.clear(); // 清空这个Map的内容，之后当做costedFoods来使用*/
-        List<ItemResourceType> availableFoodTypes = new ArrayList<>(List.of(RESIDENT_FOOD_LEVEL));
-//        double avgLevel = 0;
-        double nutrition_Average = 0;
-        while(toCost > 0.001){
-            ItemResourceType toRemove = null;
-            for (ItemResourceType foodType : availableFoodTypes) {
-                TownResourceActions.TownResourceTypeCostAction costTypeAction = new TownResourceActions.TownResourceTypeCostAction
-                        (foodType, toCost / residentNum, 0, 4, ResourceActionMode.MAXIMIZE, ResourceActionOrder.DESCENDING);//优先消耗高质量食物
-                TownResourceActionResults.TownResourceTypeCostActionResult result = executorHandler.execute(costTypeAction);
-                toCost -= result.totalModifiedAmount();
-
-                for (ITownResourceAttributeActionResult<?> detail : result.details()) {
-
-                    if (detail instanceof TownResourceActionResults.ItemResourceAttributeCostActionResult itemResult) {
-                        Map<ItemStackResourceKey, Double> itemDetails = itemResult.details();
-                        //遍历具体的物品营养
-                        for (Map.Entry<ItemStackResourceKey, Double> entry : itemDetails.entrySet()) {
-                            ItemStackResourceKey key = entry.getKey();
-                            Double amount = entry.getValue(); // 获取消耗数量
-
-                            for(NutritionRecipe recipe : CUtils.filterRecipes(CDistHelper.getRecipeManager(), NutritionRecipe.TYPE)){
-                                if (recipe.conform(key.getItem())) {
-                                    nutrition_Average += (recipe.getNutrition().getNutritionValue() / 4.0) * amount;
-                                }
-                            }
-                        }
-                    } else {
-                        // 如果不是，可能是其他的资源类型结果
-                    }
-                }
-
-
-                /*foodAmounts.merge(foodType, result.totalModifiedAmount(), Double::sum);*/
-//                avgLevel += result.getAverageLevel() * result.totalModifiedAmount();//先加等级乘数量，后面再除以数量
-                if(!result.allCosted()){
-                    toRemove = foodType;
-                }
-            }
-            availableFoodTypes.remove(toRemove);
-        }
-
-        double temperatureRating = TownMathFunctions.calculateTemperatureRating(this.temperature);
-        //double decorationRating = this.decorationRating;
-        double spaceRating = TownMathFunctions.calculateSpaceRating(volume, area);
-        double houseComprehensiveRating = (spaceRating * (1 + decorationRating)
-                + temperatureRating) / 3;
-//            avgLevel /= residentNum * 20;//计算平均食物等级
-        nutrition_Average /= residentNum * 20; //计算平均营养价值
-
-        double deviation = (nutrition_Average - 10000) / 10000; // 相对偏差（-1到+1）
-        double balanceScore = Math.exp(-3.0 * deviation * deviation); // 10用来控制曲线宽度
-        double levelScore = 1; //目前不采用食物等级，只是用来控制消耗食物优先级
-
-
-        for(UUID uuid : residentsUUID){
-            if(town.getResident(uuid).isPresent()){
-                Resident r = town.getResident(uuid).get();
-
-//                    foodAmounts.replaceAll((type, amount) -> amount / residentNum);//避免居民数量影响方差计算结果
-//                    double levelScore = 1 + Math.log(1 + avgLevel);/*即使食物等级为0，也加属性*/
-/*                    double balanceScore = foodAmounts.values().stream()
-                        .mapToDouble(amount ->
-                                Math.pow(amount - residentNum * foodTypes.length,显然residentNum * foodTypes.length等于平均值 2))
-                        .average()
-                        .orElse(0);
-                balanceScore = Math.exp( - 0.2 * balanceScore);*/    //已改为营养值控制
-
-                r.addHealth( 2.5 * temperatureRating * levelScore * balanceScore * (100 - r.getHealth())/ 100);
-                r.addMental( houseComprehensiveRating * Math.pow(levelScore, 2.0) * balanceScore * (100 - r.getMental())/ 100);
-                r.addStrength( 0.2 * balanceScore * Math.exp( - 0.1 * r.getStrength()));
-            }else {
-                throw new IllegalArgumentException("HouseBuilding ERROR: Can't find resident in town :" + town + " \nResident uuid:" + uuid);
-            }
-        }
-
+        // TownHousingMealService owns centralized rationing and ordered house menus.
         return true;
+    }
+
+    private DailyReport createDailyReport(
+            int residentCount,
+            FoodConsumption consumption,
+            DailyMeal meal
+    ) {
+        FHConfig.Server.Town.Housing config = FHConfig.SERVER.TOWN.HOUSING;
+        FHConfig.Server.Town.BuildingScoring scoring = FHConfig.SERVER.TOWN.BUILDING_SCORING;
+        HouseDailyModel.SettlementReport modelReport = HouseDailyModel.evaluateSettlement(
+                new HouseDailyModel.SettlementInput(
+                        residentCount,
+                        consumption.foodConsumed(),
+                        getEffectiveTemperature(),
+                        area,
+                        volume,
+                        decorationRating),
+                new HouseDailyModel.SettlementParameters(
+                        config.foodConsumptionPerResidentDay.get(),
+                        scoring.comfortableTemperatureCelsius.get(),
+                        scoring.minimumTemperatureRating.get(),
+                        scoring.temperatureRatingSlope.get(),
+                        scoring.temperatureRatingHalfPointDifferenceCelsius.get(),
+                        scoring.spaceAreaCoefficient.get(),
+                        scoring.spaceHeightLogCoefficient.get(),
+                        scoring.spaceHeightLogOffset.get(),
+                        scoring.spaceResponseScale.get(),
+                        scoring.spaceResponseExponent.get(),
+                        config.temperatureComfortWeight.get(),
+                        config.spaceComfortWeight.get(),
+                        config.decorationComfortWeight.get()));
+        return new DailyReport(
+                true,
+                modelReport.residentCount(),
+                modelReport.foodRequired(),
+                modelReport.foodConsumed(),
+                modelReport.foodSatisfaction(),
+                meal,
+                modelReport.effectiveTemperature(),
+                modelReport.temperatureRating(),
+                modelReport.spaceRating(),
+                modelReport.decorationRating(),
+                modelReport.comfortRating()
+        );
+    }
+
+    public HouseDailyModel.ResidentEffects calculateResidentEffects(Resident resident) {
+        return calculateResidentEffects(resident, dailyReport);
+    }
+
+    /** Applies one resident-specific meal and nutrition state under this house's conditions. */
+    public HouseDailyModel.ResidentEffects settleResident(
+            Resident resident,
+            double foodSatisfaction,
+            ResidentNutrition nutrition
+    ) {
+        FHConfig.Server.Town.Housing config = FHConfig.SERVER.TOWN.HOUSING;
+        ResidentNutrition safeNutrition = nutrition == null
+                ? ResidentNutrition.DEFAULT_VALUE : nutrition;
+        ResidentNutritionSupportModel.Supports support =
+                ResidentNutritionSupportModel.supports(
+                        ResidentNutritionSupportModel.satisfaction(
+                                safeNutrition, config.residentNutritionHealthyReserve.get()),
+                        Resident.nutritionSupportWeights());
+        HouseDailyModel.ResidentEffects effects = HouseDailyModel.calculateResidentEffects(
+                resident.getHealth(),
+                resident.getMental(),
+                foodSatisfaction,
+                ResidentNutritionSupportModel.healthRecoveryMultiplier(support.health()),
+                ResidentNutritionSupportModel.mentalRecoveryMultiplier(support.mental()),
+                getEffectiveTemperature(),
+                getTemperatureRating(),
+                getComfortRating(),
+                new HouseDailyModel.ResidentEffectParameters(
+                        config.foodDeficitPenaltyExponent.get(),
+                        config.healthLossAtZeroFoodPerResidentDay.get(),
+                        config.mentalLossAtZeroFoodPerResidentDay.get(),
+                        config.minimumTemperatureCelsius.get(),
+                        config.maximumTemperatureCelsius.get(),
+                        config.temperatureFullStressDistanceCelsius.get(),
+                        config.temperatureStressPenaltyExponent.get(),
+                        config.healthLossAtFullTemperatureStressPerResidentDay.get(),
+                        config.mentalLossAtFullTemperatureStressPerResidentDay.get(),
+                        config.maximumHealthRecoveryPerResidentDay.get(),
+                        config.maximumMentalRecoveryPerResidentDay.get()));
+        applyResidentEffects(resident, effects);
+        resident.recordNutritionRecovery(
+                effects.healthRecovery(), effects.healthDelta(),
+                effects.mentalRecovery(), effects.mentalDelta());
+        return effects;
+    }
+
+    /** Updates the legacy aggregate report from resident-specific central settlement totals. */
+    public void updateCentralDailyReport(
+            int residentCount,
+            double foodConsumed,
+            DailyMeal meal
+    ) {
+        setDailyReport(createDailyReport(
+                Math.max(0, residentCount),
+                new FoodConsumption(Math.max(0.0, foodConsumed)),
+                meal == null ? DailyMeal.EMPTY : meal));
+    }
+
+    private HouseDailyModel.ResidentEffects calculateResidentEffects(Resident resident, DailyReport report) {
+        FHConfig.Server.Town.Housing config = FHConfig.SERVER.TOWN.HOUSING;
+        ResidentNutritionSupportModel.Supports support =
+                ResidentNutritionSupportModel.supports(
+                        ResidentNutritionSupportModel.satisfaction(
+                                resident.getNutrition(), config.residentNutritionHealthyReserve.get()),
+                        Resident.nutritionSupportWeights());
+        return HouseDailyModel.calculateResidentEffects(
+                resident.getHealth(),
+                resident.getMental(),
+                report.foodSatisfaction(),
+                ResidentNutritionSupportModel.healthRecoveryMultiplier(support.health()),
+                ResidentNutritionSupportModel.mentalRecoveryMultiplier(support.mental()),
+                report.effectiveTemperature(),
+                report.temperatureRating(),
+                report.comfortRating(),
+                new HouseDailyModel.ResidentEffectParameters(
+                        config.foodDeficitPenaltyExponent.get(),
+                        config.healthLossAtZeroFoodPerResidentDay.get(),
+                        config.mentalLossAtZeroFoodPerResidentDay.get(),
+                        config.minimumTemperatureCelsius.get(),
+                        config.maximumTemperatureCelsius.get(),
+                        config.temperatureFullStressDistanceCelsius.get(),
+                        config.temperatureStressPenaltyExponent.get(),
+                        config.healthLossAtFullTemperatureStressPerResidentDay.get(),
+                        config.mentalLossAtFullTemperatureStressPerResidentDay.get(),
+                        config.maximumHealthRecoveryPerResidentDay.get(),
+                        config.maximumMentalRecoveryPerResidentDay.get())
+        );
+    }
+
+    public double getTemperatureRating() {
+        return calculateTemperatureRating(getEffectiveTemperature());
+    }
+
+    public double getSpaceRating() {
+        return calculateSpaceRating(volume, area);
+    }
+
+    public double getComfortRating() {
+        return calculateComfortRating(getTemperatureRating(), getSpaceRating(), decorationRating);
+    }
+
+    private static double calculateComfortRating(
+            double temperatureRating,
+            double spaceRating,
+            double decorationRating
+    ) {
+        FHConfig.Server.Town.Housing config = FHConfig.SERVER.TOWN.HOUSING;
+        return HouseDailyModel.calculateComfortRating(
+                temperatureRating,
+                spaceRating,
+                decorationRating,
+                config.temperatureComfortWeight.get(),
+                config.spaceComfortWeight.get(),
+                config.decorationComfortWeight.get()
+        );
+    }
+
+    private static double calculateTemperatureRating(double temperature) {
+        FHConfig.Server.Town.BuildingScoring config = FHConfig.SERVER.TOWN.BUILDING_SCORING;
+        return TownMathFunctions.calculateTemperatureRating(
+                temperature,
+                config.comfortableTemperatureCelsius.get(),
+                config.minimumTemperatureRating.get(),
+                config.temperatureRatingSlope.get(),
+                config.temperatureRatingHalfPointDifferenceCelsius.get());
+    }
+
+    private static double calculateSpaceRating(int volume, int area) {
+        FHConfig.Server.Town.BuildingScoring config = FHConfig.SERVER.TOWN.BUILDING_SCORING;
+        return TownMathFunctions.calculateSpaceRating(
+                volume,
+                area,
+                config.spaceAreaCoefficient.get(),
+                config.spaceHeightLogCoefficient.get(),
+                config.spaceHeightLogOffset.get(),
+                config.spaceResponseScale.get(),
+                config.spaceResponseExponent.get());
+    }
+
+    private void setDailyReport(DailyReport dailyReport) {
+        DailyReport report = dailyReport == null ? DailyReport.EMPTY : dailyReport;
+        // 值级守卫：DailyReport 为 record（逐字段比较，无随机/时钟字段），空房等未变化
+        // 场景连续两天报告相等——不再 fireChange，避免每日建筑包重发全部房屋条目
+        if (Objects.equals(this.dailyReport, report)) return;
+        this.dailyReport = report;
+        fireChange();
+    }
+
+    private static void applyResidentEffects(
+            Resident resident,
+            HouseDailyModel.ResidentEffects effects
+    ) {
+        resident.setHealth(clampResidentAttribute(resident.getHealth() + effects.healthDelta()));
+        resident.setMental(clampResidentAttribute(resident.getMental() + effects.mentalDelta()));
+    }
+
+    private static double clampResidentAttribute(double value) {
+        if (!Double.isFinite(value)) {
+            return 0.0;
+        }
+        return Math.max(0.0, Math.min(100.0, value));
+    }
+
+    private static String stableMealItemKey(ItemStackResourceKey item) {
+        String tag = item.getCompoundTag() == null ? "" : item.getCompoundTag().toString();
+
+        return CRegistryHelper.getRegistryName(item.getItem()) + "|" + tag;
+    }
+
+    private record FoodConsumption(double foodConsumed) {
     }
 
     @Override

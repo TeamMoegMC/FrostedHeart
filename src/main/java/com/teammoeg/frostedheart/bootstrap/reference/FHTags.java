@@ -24,7 +24,6 @@ import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.town.resource.ItemResourceAttribute;
 import com.teammoeg.frostedheart.content.town.resource.ItemResourceType;
 import com.teammoeg.frostedheart.util.Lang;
-
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet.Named;
 import net.minecraft.core.RegistryAccess;
@@ -49,7 +48,9 @@ import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.IForgeRegistry;
 import net.minecraftforge.registries.tags.ITag;
 
-import java.util.*;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 
 public class FHTags {
 	public static final TagKey<ConfiguredFeature<?,?>> BIG_TREE=TagKey.create(Registries.CONFIGURED_FEATURE, FHMain.rl("big_tree"));
@@ -110,6 +111,13 @@ public class FHTags {
 	public enum Blocks {
 		TOWN_DECORATIONS("town/decorations"),
 		TOWN_WALLS("town/walls"),
+		TOWN_FURNITURE("town/furniture"),
+		/** Bookshelves that give a research institute's team knowledge capacity. */
+		INSTITUTE_BOOKSHELVES("town/institute_bookshelves"),
+		/** Desks that each seat one institute researcher; two-block drawing desks count once. */
+		RESEARCH_DESKS("town/research_desks"),
+		/** Blocks that raise a research institute's decoration rating. */
+		INSTITUTE_DECORATIONS("town/institute_decorations"),
 		CONDENSED_ORES,
 		SLUDGE,
 		PERMAFROST,
@@ -124,8 +132,10 @@ public class FHTags {
 		NON_MOVABLE(NameSpace.CREATE),
 		SAFE_NBT(NameSpace.CREATE),
 		SLED_SNOW(),
-		CROP()
-
+		CROP(),
+		STATIC_FIRE_RADIATORS("thermal/static_fire_radiators"),
+		SCAFFOLDING,
+		TANNING_RACK
 		;
 
 		public final TagKey<Block> tag;
@@ -211,6 +221,7 @@ public class FHTags {
 		POTASSIUM_RICH,
 		NITROGEN_RICH,
 		PHOSPHOROUS_RICH,
+		INCUBATOR_BLACKLIST,
 
 		// caupona
 		WOLFBERRIES(NameSpace.CP),
@@ -219,6 +230,7 @@ public class FHTags {
 		CURIOS_BACK(NameSpace.CURIOS, "back"),
 		CURIOS_CHARM(NameSpace.CURIOS, "charm"),
 		CURIOS_HANDS(NameSpace.CURIOS, "hands"),
+		CURIOS_WARM_STONE(NameSpace.CURIOS, "warm_stone"),
 		SLED_CONTAINER(false),
 		CRUSHED_RAW_MATERIALS(NameSpace.CREATE)
 
@@ -427,7 +439,7 @@ public class FHTags {
 	public enum Biomes {
 		IS_ORE_VEIN(false),
 		IS_CAVE(false),
-		NOT_WINTER(false),
+		NOT_IMPROVED_WINTER(false),
 		ICE_DO_NOT_SMELT,
 		WATER_DO_NOT_FREEZE
 		;

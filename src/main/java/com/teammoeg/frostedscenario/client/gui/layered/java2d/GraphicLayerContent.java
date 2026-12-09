@@ -25,8 +25,6 @@ import java.util.concurrent.ExecutorService;
 import com.teammoeg.frostedscenario.client.gui.layered.OrderedRenderableContent;
 import com.teammoeg.frostedscenario.client.gui.layered.RenderParams;
 
-import net.minecraft.util.Unit;
-
 public abstract class GraphicLayerContent extends OrderedRenderableContent {
 
 

@@ -25,7 +25,6 @@ import com.teammoeg.frostedheart.clusterserver.network.S2CTokenPacket;
 import com.teammoeg.frostedheart.content.climate.network.C2SOpenClothesScreenMessage;
 import com.teammoeg.frostedheart.content.climate.network.FHBodyDataSyncPacket;
 import com.teammoeg.frostedheart.content.climate.network.FHClimatePacket;
-import com.teammoeg.frostedheart.content.climate.network.FHNotifyChunkHeatUpdatePacket;
 import com.teammoeg.frostedheart.content.climate.network.FHRequestInfraredViewDataSyncPacket;
 import com.teammoeg.frostedheart.content.climate.network.FHResponseInfraredViewDataSyncPacket;
 import com.teammoeg.frostedheart.content.climate.network.FHTemperatureDisplayPacket;
@@ -35,7 +34,30 @@ import com.teammoeg.frostedheart.content.health.network.C2SOpenNutritionScreenMe
 import com.teammoeg.frostedheart.content.steamenergy.EndPointDataPacket;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetworkRequestC2SPacket;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetworkResponseS2CPacket;
+import com.teammoeg.frostedheart.content.stratadrill.StrataDrillMaterials;
+import com.teammoeg.frostedheart.content.stratadrill.StrataDrillWorkPacket;
+import com.teammoeg.frostedheart.content.town.citizen.sync.C2SCitizenActionPacket;
+import com.teammoeg.frostedheart.content.town.citizen.sync.S2CCitizenBatchPacket;
+import com.teammoeg.frostedheart.content.town.citizen.sync.S2CCitizenDespawnPacket;
+import com.teammoeg.frostedheart.content.town.citizen.sync.S2CCitizenSpawnPacket;
 import com.teammoeg.frostedheart.content.town.network.TeamTownDataS2CPacket;
+import com.teammoeg.frostedheart.content.town.network.TownBuildingUpdatePacket;
+import com.teammoeg.frostedheart.content.town.network.TownResidentUpdatePacket;
+import com.teammoeg.frostedheart.content.town.network.TownResourceUpdatePacket;
+import com.teammoeg.frostedheart.content.town.network.TownOperationalStatusRequestPacket;
+import com.teammoeg.frostedheart.content.town.network.TownOperationalStatusResponsePacket;
+import com.teammoeg.frostedheart.content.town.network.TownHistoryUpdatePacket;
+import com.teammoeg.frostedheart.content.town.network.TownNameEditRequestPacket;
+import com.teammoeg.frostedheart.content.town.network.TownNameUpdatePacket;
+import com.teammoeg.frostedheart.content.town.network.TownResidentNameEditRequestPacket;
+import com.teammoeg.frostedheart.content.town.network.TownSignalNotificationPacket;
+import com.teammoeg.frostedheart.content.town.network.TownTransportShortageNotificationPacket;
+import com.teammoeg.frostedheart.content.town.network.TownStaffingEditRequestPacket;
+import com.teammoeg.frostedheart.content.town.network.TownStaffingPlanUpdatePacket;
+import com.teammoeg.frostedheart.content.town.network.TownHousingEditRequestPacket;
+import com.teammoeg.frostedheart.content.town.network.TownHousingPlanUpdatePacket;
+import com.teammoeg.frostedheart.content.town.network.TownPolicyEditRequestPacket;
+import com.teammoeg.frostedheart.content.town.network.TownPolicyStateUpdatePacket;
 import com.teammoeg.frostedheart.content.town.network.WanderingRefugeeOpenTradeGUIMessage;
 import com.teammoeg.frostedheart.content.town.network.WanderingRefugeeRecruitMessage;
 import com.teammoeg.frostedheart.content.town.network.WarehouseInteractPacket;
@@ -58,10 +80,23 @@ import com.teammoeg.frostedheart.item.snowsack.network.ToggleAutoPickupMessage;
 import com.teammoeg.frostedheart.item.snowsack.network.ToggleDeleteOverflowMessage;
 
 public class FHNetwork extends CBaseNetwork {
+    @Override
+    protected String protocolVersion(String modVersion) { return modVersion + ":town-view-1:building-data-3:town-ui-3:infrared-stream-1:citizen-road-1:soil-thermometer-4:stratadrill-work-1:stratadrill-materials-1"; }
 	private FHNetwork() {
 		super(FHMain.MODID);
 	}
 	public static final FHNetwork INSTANCE=new FHNetwork();
+    @Override
+    public void sendPlayer(net.minecraft.server.level.ServerPlayer player, com.teammoeg.chorda.network.CMessage message) {
+        if (message instanceof com.teammoeg.frostedheart.content.town.network.TownViewPacket) {
+            if (!com.teammoeg.frostedheart.content.town.TownSync.allowDelta(player)) return;
+            try { super.sendPlayer(player, message); }
+            catch (RuntimeException failure) {
+                com.teammoeg.frostedheart.content.town.TownSync.sendFailed(player, failure);
+            }
+        } else super.sendPlayer(player, message);
+    }
+
     @Override
 	public void registerMessages() {
         // CHANNEL.registerMessage(id++, ChunkWatchPacket.class,
@@ -78,6 +113,7 @@ public class FHNetwork extends CBaseNetwork {
         //registerMessage("temperature_data", FHDatapackSyncPacket.class);
 
         registerMessage("climate_data", FHClimatePacket.class);
+        registerMessage("white_curtain_snapshot", FHWhiteCurtainSnapshotPacket.class);
         registerMessage("temperature_display", FHTemperatureDisplayPacket.class);
         registerMessage("open_clothes", C2SOpenClothesScreenMessage.class);
 
@@ -97,10 +133,38 @@ public class FHNetwork extends CBaseNetwork {
 
         // ITown Messages
         registerMessage("team_town_data_s2c", TeamTownDataS2CPacket.class);
+        registerMessage("town_building_update", TownBuildingUpdatePacket.class);
+        registerMessage("town_road_view_request", com.teammoeg.frostedheart.content.town.network.TownRoadViewRequestPacket.class);
+        registerMessage("town_road_view", com.teammoeg.frostedheart.content.town.network.TownRoadViewPacket.class);
+        registerMessage("town_resident_update", TownResidentUpdatePacket.class);
+        registerMessage("town_resource_update", TownResourceUpdatePacket.class);
+        registerMessage("town_operational_status_request", TownOperationalStatusRequestPacket.class);
+        registerMessage("town_operational_status_response", TownOperationalStatusResponsePacket.class);
+        registerMessage("town_history_update", TownHistoryUpdatePacket.class);
+        registerMessage("town_name_edit_request", TownNameEditRequestPacket.class);
+        registerMessage("town_name_update", TownNameUpdatePacket.class);
+        registerMessage("town_tower_update", com.teammoeg.frostedheart.content.town.network.TownTowerUpdatePacket.class);
+        registerMessage("town_ui_mode", com.teammoeg.frostedheart.content.town.ui.TownUiModeS2CPacket.class);
+        registerMessage("town_building_rename", com.teammoeg.frostedheart.content.town.network.TownBuildingRenameRequestPacket.class);
+        registerMessage("town_resident_name_edit_request", TownResidentNameEditRequestPacket.class);
+        registerMessage("town_signal_notification", TownSignalNotificationPacket.class);
+        registerMessage("town_transport_shortage_notification", TownTransportShortageNotificationPacket.class);
+        registerMessage("town_staffing_edit_request", TownStaffingEditRequestPacket.class);
+        registerMessage("town_staffing_plan_update", TownStaffingPlanUpdatePacket.class);
+        registerMessage("town_housing_edit_request", TownHousingEditRequestPacket.class);
+        registerMessage("town_housing_plan_update", TownHousingPlanUpdatePacket.class);
+        registerMessage("town_policy_edit_request", TownPolicyEditRequestPacket.class);
+        registerMessage("town_policy_state_update", TownPolicyStateUpdatePacket.class);
         registerMessage("wandering_refugee_open_trade_gui", WanderingRefugeeOpenTradeGUIMessage.class);
         registerMessage("wandering_refugee_recruit", WanderingRefugeeRecruitMessage.class);
         registerMessage("warehouse_c2s_interact_packet", WarehouseInteractPacket.class);
         registerMessage("warehouse_update_packet", WarehouseUpdatePacket.class);
+
+        // Citizen hybrid simulation messages
+        registerMessage("citizen_spawn", S2CCitizenSpawnPacket.class);
+        registerMessage("citizen_batch", S2CCitizenBatchPacket.class);
+        registerMessage("citizen_despawn", S2CCitizenDespawnPacket.class);
+        registerMessage("citizen_action", C2SCitizenActionPacket.class);
 
         // Generator Messages
         //registerMessage("generator_upgrade", GeneratorModifyPacket.class);
@@ -119,14 +183,11 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("water_level", PlayerWaterLevelSyncPacket.class);
         registerMessage("player_drink_water", PlayerDrinkWaterMessage.class);
 
-        // Nutrition
-        //registerMessage("nutrition", PlayerNutritionSyncPacket.class);
         registerMessage("open_nutrition", C2SOpenNutritionScreenMessage.class);
 
         // Infrared View
         registerMessage("infrared_view_c2s", FHRequestInfraredViewDataSyncPacket.class);
         registerMessage("infrared_view_s2c", FHResponseInfraredViewDataSyncPacket.class);
-        registerMessage("notify_chunk_heat_update", FHNotifyChunkHeatUpdatePacket.class);
         //Sled
         registerMessage("sled", FHServerBoundUpdateSledState.class);
         
@@ -142,5 +203,9 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("toggle_auto_pickup", ToggleAutoPickupMessage.class);
         registerMessage("toggle_delete_overflow", ToggleDeleteOverflowMessage.class);
         registerMessage("open_snow_sack", C2SOpenSnowSackScreenMessage.class);
+        registerMessage("town_snapshot_request", com.teammoeg.frostedheart.content.town.network.TownSnapshotRequestPacket.class);
+        registerMessage("infrared_continue_c2s", FHContinueInfraredViewPacket.class);
+        registerMessage("stratadrill_work", StrataDrillWorkPacket.class);
+        registerMessage("stratadrill_cutters", StrataDrillMaterials.Sync.class);
     }
 }

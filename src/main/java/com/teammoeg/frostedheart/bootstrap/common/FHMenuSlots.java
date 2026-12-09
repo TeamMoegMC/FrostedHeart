@@ -28,6 +28,10 @@ import com.teammoeg.chorda.menu.CCustomMenuSlot.NetworkEncoder;
 import com.teammoeg.chorda.menu.CCustomMenuSlot.OtherDataSlotEncoder;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.robotics.logistics.Filter;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.SimpleItemKey;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseInterfaceTarget;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseInterfaceTransportView;
+import com.teammoeg.frostedheart.content.town.transport.device.P2PTerminalMenuView;
 
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -35,6 +39,14 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.MOD)
 public class FHMenuSlots {
 	public static final NetworkEncoder<Filter> FILTER_ENCODER=CCustomMenuSlot.Encoders.codec(Filter.CODEC);
+	public static final NetworkEncoder<WarehouseInterfaceTarget> WAREHOUSE_INTERFACE_TARGET_ENCODER =
+			CCustomMenuSlot.Encoders.codec(WarehouseInterfaceTarget.CODEC);
+	public static final NetworkEncoder<SimpleItemKey> SIMPLE_ITEM_KEY_ENCODER =
+			CCustomMenuSlot.Encoders.codec(SimpleItemKey.CODEC);
+	public static final NetworkEncoder<WarehouseInterfaceTransportView> WAREHOUSE_INTERFACE_TRANSPORT_VIEW_ENCODER =
+			CCustomMenuSlot.Encoders.codec(WarehouseInterfaceTransportView.CODEC);
+	public static final NetworkEncoder<P2PTerminalMenuView> P2P_TERMINAL_MENU_VIEW_ENCODER =
+			CCustomMenuSlot.Encoders.codec(P2PTerminalMenuView.CODEC);
 	public static final OtherDataSlotEncoder<Filter> FILTER_ENCODER_SLOT=new OtherDataSlotEncoder<>(){
 
 		@Override
@@ -55,11 +67,83 @@ public class FHMenuSlots {
 		}
 
 	};
+	public static final OtherDataSlotEncoder<WarehouseInterfaceTarget> WAREHOUSE_INTERFACE_TARGET_ENCODER_SLOT =
+			new OtherDataSlotEncoder<>() {
+				@Override
+				public WarehouseInterfaceTarget copy(WarehouseInterfaceTarget data) {
+					return data;
+				}
+
+				@Override
+				public WarehouseInterfaceTarget getDefault() {
+					return null;
+				}
+
+				@Override
+				public NetworkEncoder<WarehouseInterfaceTarget> getEncoder() {
+					return WAREHOUSE_INTERFACE_TARGET_ENCODER;
+				}
+			};
+	public static final OtherDataSlotEncoder<SimpleItemKey> SIMPLE_ITEM_KEY_ENCODER_SLOT =
+			new OtherDataSlotEncoder<>() {
+				@Override
+				public SimpleItemKey copy(SimpleItemKey data) {
+					return data;
+				}
+
+				@Override
+				public SimpleItemKey getDefault() {
+					return null;
+				}
+
+				@Override
+				public NetworkEncoder<SimpleItemKey> getEncoder() {
+					return SIMPLE_ITEM_KEY_ENCODER;
+				}
+			};
+	public static final OtherDataSlotEncoder<WarehouseInterfaceTransportView>
+			WAREHOUSE_INTERFACE_TRANSPORT_VIEW_ENCODER_SLOT = new OtherDataSlotEncoder<>() {
+				@Override
+				public WarehouseInterfaceTransportView copy(WarehouseInterfaceTransportView data) {
+					return data;
+				}
+
+				@Override
+				public WarehouseInterfaceTransportView getDefault() {
+					return WarehouseInterfaceTransportView.EMPTY;
+				}
+
+				@Override
+				public NetworkEncoder<WarehouseInterfaceTransportView> getEncoder() {
+					return WAREHOUSE_INTERFACE_TRANSPORT_VIEW_ENCODER;
+				}
+			};
+	public static final OtherDataSlotEncoder<P2PTerminalMenuView>
+			P2P_TERMINAL_MENU_VIEW_ENCODER_SLOT = new OtherDataSlotEncoder<>() {
+				@Override
+				public P2PTerminalMenuView copy(P2PTerminalMenuView data) {
+					return data;
+				}
+
+				@Override
+				public P2PTerminalMenuView getDefault() {
+					return null;
+				}
+
+				@Override
+				public NetworkEncoder<P2PTerminalMenuView> getEncoder() {
+					return P2P_TERMINAL_MENU_VIEW_ENCODER;
+				}
+			};
 	public FHMenuSlots() {
 	}
-	
+
 	@SubscribeEvent
 	public static void registerMenuSlot(MenuSlotEncoderRegisterEvent event) {
 		event.getRegistry().register(FILTER_ENCODER);
+		event.getRegistry().register(WAREHOUSE_INTERFACE_TARGET_ENCODER);
+		event.getRegistry().register(SIMPLE_ITEM_KEY_ENCODER);
+		event.getRegistry().register(WAREHOUSE_INTERFACE_TRANSPORT_VIEW_ENCODER);
+		event.getRegistry().register(P2P_TERMINAL_MENU_VIEW_ENCODER);
 	}
 }

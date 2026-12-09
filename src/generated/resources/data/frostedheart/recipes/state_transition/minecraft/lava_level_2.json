@@ -1,0 +1,11 @@
+{
+  "type": "frostedheart:state_transition",
+  "block": {
+    "Name": "minecraft:lava",
+    "Properties": {
+      "level": "2"
+    }
+  },
+  "capacity_j_per_k": 4950.0,
+  "enthalpy_offset_j": -435000.0
+}

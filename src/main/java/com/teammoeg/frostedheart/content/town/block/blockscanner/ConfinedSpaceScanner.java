@@ -25,9 +25,8 @@ import java.util.HashSet;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
-
-import net.minecraft.core.Direction;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 
 /**
@@ -95,6 +94,7 @@ public class ConfinedSpaceScanner extends AbstractBlockScanner {
             if (!isValidAir(pos1)) {
                 // 非空气方块：添加到scannedBlocks，但不添加到nextScanningBlocks
                 // 会通过processBlock被处理
+                processBlock(pos1);
                 scannedBlocks.add(key1);
                 continue;
             }
@@ -138,7 +138,7 @@ public class ConfinedSpaceScanner extends AbstractBlockScanner {
         BlockPos scanningBlock;
         scanningBlock = startPos.above();
         LongSet blocks = new LongOpenHashSet();
-        while(scanningBlock.getY() <= MAX_HEIGHT){
+        while(scanningBlock.getY() < world.getMaxBuildHeight()){
             long key = scanningBlock.asLong();
             if( scannedBlocks.contains(key) || !isValidAir(scanningBlock) ){
                 return new AbstractMap.SimpleEntry<>(blocks, true);

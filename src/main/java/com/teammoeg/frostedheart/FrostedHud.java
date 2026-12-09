@@ -567,7 +567,7 @@ public class FrostedHud {
 	        }
 	        boolean f = FHConfig.CLIENT.useFahrenheit.get();
 	        
-	        float tlvl = PlayerTemperatureData.getCapability(player).map(PlayerTemperatureData::getEnvTemp).orElse(0F);
+	        float tlvl = ClientClimateData.climateTemperatureC;
 	        tlvl = Math.max(-273, tlvl);
 	        TexturedUV unit;
 	        if (f) {
@@ -881,28 +881,29 @@ public class FrostedHud {
         && ((BossHealthOverlayAccess) ClientUtils.getGui().getBossOverlay()).getEvents().isEmpty(); // check if not boss fight
     }
 
-    private static void renderTemp(GuiGraphics stack, Minecraft mc, float temp, int tlevel, int offsetX, int offsetY,
+    private static void renderTemp(GuiGraphics stack, Minecraft mc, float temp, int orbLevel, int offsetX, int offsetY,
                                    boolean celsius) {
     	TexturedUV unitUV = celsius ? HUDElements.hud_celsius : HUDElements.hud_farenhit;
     	TexturedUV signUV = temp >= 0 ? HUDElements.hud_positive : HUDElements.hud_negative;
-        double abs = Math.abs(temp);
+        // The orb has three integer digits. Round once before splitting integer/decimal digits.
+        double abs = Math.min(999.0D, Math.round(Math.abs(temp) * 10.0D) / 10.0D);
         ResourceLocation orb;
         // draw orb
-        if (tlevel > 80) {
+        if (orbLevel > 80) {
             orb=(ardent);
-        } else if (tlevel > 60) {
+        } else if (orbLevel > 60) {
             orb=(fervid);
-        } else if (tlevel > 40) {
+        } else if (orbLevel > 40) {
             orb=(hot);
-        } else if (tlevel > 20) {
+        } else if (orbLevel > 20) {
             orb=(warm);
-        } else if (tlevel > 0) {
+        } else if (orbLevel > 0) {
             orb=(moderate);
-        } else if (tlevel > -20) {
+        } else if (orbLevel > -20) {
             orb=(chilly);
-        } else if (tlevel > -40) {
+        } else if (orbLevel > -40) {
             orb=(cold);
-        } else if (tlevel > -80) {
+        } else if (orbLevel > -80) {
             orb=(frigid);
         } else {
             orb=(hadean);
@@ -918,7 +919,7 @@ public class FrostedHud {
 	        //unitUV.blit(stack, offsetX, offsetY, BasePos.unit);
 	
 	        // digits
-	        ArrayList<TexturedUV> uv4is = getIntegerDigitUVs((int) Math.round(abs));
+	        ArrayList<TexturedUV> uv4is = getIntegerDigitUVs((int) abs);
 	        int size=uv4is.size();
 	        if(size < 3)
 	        	uv4is.add(HUDElements.hud_decimal_digits[(int) (Math.round(abs*10)%10)]);
@@ -935,15 +936,17 @@ public class FrostedHud {
 
         HUDElements.temperature_orb_frame.blitAt(stack, x, y + 3, BasePos.temperature_orb_frame);
         boolean f = FHConfig.CLIENT.useFahrenheit.get();
-        float temperature = 0;
-        float tlvl = PlayerTemperatureData.getCapability(player).map(PlayerTemperatureData::getTotalFeelTemp).orElse(0F);
-        tlvl = Math.max(-273, tlvl);
-        if (f)
-            temperature = (tlvl * 9 / 5 + 32);
-        else
-            temperature = tlvl;
-
-        renderTemp(stack, mc, temperature, (int) tlvl, x + BarPos.temp_orb.getX(), y + BarPos.temp_orb.getY() + 3, !f);
+        PlayerTemperatureData temperatureData = PlayerTemperatureData
+                .getCapability(player).orElse(null);
+        float displayC = temperatureData == null
+                ? -20.0F : temperatureData.getDisplayTemperatureC();
+        displayC = Math.max(-273.0F, displayC);
+        float temperature = f
+                ? displayC * 9.0F / 5.0F + 32.0F
+                : displayC;
+        renderTemp(stack, mc, temperature, (int) displayC,
+                x + BarPos.temp_orb.getX(), y + BarPos.temp_orb.getY() + 3,
+                !f);
 
         RenderSystem.disableBlend();
         mc.getProfiler().pop();

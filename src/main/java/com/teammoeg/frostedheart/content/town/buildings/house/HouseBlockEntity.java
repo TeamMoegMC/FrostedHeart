@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 TeamMoeg
+ * Copyright (c) 2026 TeamMoeg
  *
  * This file is part of Frosted Heart.
  *
@@ -19,33 +19,39 @@
 
 package com.teammoeg.frostedheart.content.town.buildings.house;
 
-import java.util.List;
-import java.util.Objects;
-
 import javax.annotation.Nonnull;
+
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
+import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.steamenergy.HeatEndpoint;
 import com.teammoeg.frostedheart.content.town.TownMathFunctions;
 import com.teammoeg.frostedheart.content.town.block.AbstractTownBuildingBlockEntity;
-import com.teammoeg.frostedheart.content.town.block.blockscanner.AbstractBlockScanner;
-import com.teammoeg.frostedheart.content.town.block.blockscanner.FloorBlockScanner;
+import com.teammoeg.frostedheart.content.town.block.blockscanner.BlockScanner;
+import com.teammoeg.frostedheart.content.town.block.blockscanner.BlockScanner.RoomData;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
+import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.util.client.FHClientUtils;
 
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.util.LazyOptional;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
-import static com.teammoeg.frostedheart.content.town.TownMathFunctions.calculateDecorationRating;
 
 /**
  * A house in the town.
@@ -55,8 +61,7 @@ import static com.teammoeg.frostedheart.content.town.TownMathFunctions.calculate
  * maintain the house - Check if the house structure is valid - Compute comfort
  * rating based on the house structure
  */
-public class HouseBlockEntity extends AbstractTownBuildingBlockEntity<HouseBuilding> {
-
+public class HouseBlockEntity extends AbstractTownBuildingBlockEntity<HouseBuilding> implements MenuProvider {
 	@Getter
     private double temperatureModifier = 0;
 
@@ -76,10 +81,13 @@ public class HouseBlockEntity extends AbstractTownBuildingBlockEntity<HouseBuild
 	 * Room structure should be valid. Temperature should be within a reasonable
 	 * range.
 	 */
-	public void refresh(@NotNull HouseBuilding building) {
-		super.refresh(building);
-		building.temperatureModifier = temperatureModifier;
-	}
+	protected void refreshEnvironment(HouseBuilding building) {
+        double temperature = BlockScanner.sampleTemperature(level, building.getOccupiedVolume());
+        if (Double.isFinite(temperature)) {
+            building.setTemperature(temperature);
+        }
+        building.setTemperatureModifier(temperatureModifier);
+    }
 
 	@Override
 	public @Nullable HouseBuilding getBuilding(AbstractTownBuilding abstractTownBuilding) {
@@ -98,53 +106,65 @@ public class HouseBlockEntity extends AbstractTownBuildingBlockEntity<HouseBuild
 	 *
 	 * @return whether the house structure is valid
 	 */
-	public boolean scanStructure(HouseBuilding building) {
-		BlockPos housePos = this.getBlockPos();
-		List<BlockPos> doorPosSet = AbstractBlockScanner.getBlocksAdjacent(housePos, (pos) -> Objects.requireNonNull(level).getBlockState(pos).is(BlockTags.DOORS));
-		if (!doorPosSet.isEmpty()) {
-			for (BlockPos doorPos : doorPosSet) {
-				BlockPos floorBelowDoor = AbstractBlockScanner.getBlockBelow((pos) -> !(Objects.requireNonNull(level).getBlockState(pos).is(BlockTags.DOORS)), doorPos);// 找到门下面垫的的那个方块
-				for (Direction direction : AbstractBlockScanner.PLANE_DIRECTIONS) {
-					//FHMain.LOGGER.debug("HouseScanner: creating new HouseBlockScanner");
-					assert floorBelowDoor != null;
-					BlockPos startPos = floorBelowDoor.relative(direction);// 找到门下方块旁边的方块
-					//FHMain.LOGGER.debug("HouseScanner: start pos 1" + startPos);
-					if (!FloorBlockScanner.isValidFloorOrLadder(Objects.requireNonNull(level), startPos)) {// 如果门下方块旁边的方块不是合法的地板，找一下它下面的方块
-						if (!FloorBlockScanner.isValidFloorOrLadder(Objects.requireNonNull(level), startPos.below()) || FloorBlockScanner.isBuildingBlock(level, startPos.above(2))) {// 如果它下面的方块也不是合法地板（或者梯子），或者门的上半部分堵了方块，就不找了。我们默认村民不能从两格以上的高度跳下来，也不能从一格高的空间爬过去
-							continue;
-						}
-						startPos = startPos.below();
-						//FHMain.LOGGER.debug("HouseScanner: start pos 2" + startPos);
-					}
-					HouseBlockScanner scanner = new HouseBlockScanner(this.level, startPos);
-					if (scanner.scan()) {
-						//FHMain.LOGGER.debug("HouseScanner: scan successful");
-						building.volume = scanner.getVolume();
-						building.area = scanner.getArea();
-						building.decorationRating = calculateDecorationRating(scanner.decorations, scanner.getArea());
-						building.temperature = scanner.getTemperature();
-						building.setOccupiedVolume(scanner.getOccupiedVolume());
-						building.maxResidents = calculateMaxResidents(building.area, building.volume, scanner.getBeds().size());
-						return true;
-					}
-				}
-			}
-		}
-		return false;
-	}
+    public StructureScanResult scanStructure(HouseBuilding building) {
+        RoomData room = BlockScanner.scanRoomDataFromBlock(level, worldPosition);
+        if (room == null) {
+            return StructureScanResult.DATA_UNAVAILABLE;
+        }
+        building.setRoadEntrances(room.doors);
+        if (room.doors.isEmpty()) {
+            room = room.withValidity(false);
+        }
+        if (!room.isValid()) {
+            building.setOccupiedVolume(room.occupiedCells);
+            building.clearLayout();
+            return StructureScanResult.INVALID;
+        }
+        FHConfig.Server.Town.Housing housing = FHConfig.SERVER.TOWN.HOUSING;
+        double decorationRating = TownMathFunctions.calculateDecorationRating(
+                room.findAllBlock(state -> state.is(FHTags.Blocks.TOWN_DECORATIONS.get())),
+                room.area, housing.decorationCountLogOffset.get(), housing.decorationCountLogMultiplier.get(),
+                housing.decorationTypeBaseScore.get(), housing.decorationBaseDemand.get(),
+                housing.decorationFloorBlocksPerDemand.get());
+        int capacity = calculateMaxResidents(room.area, room.volume,
+                room.countInsideBlock(state -> state.is(BlockTags.BEDS)));
+        var beds = room.findBlockPosition(state -> state.is(BlockTags.BEDS)
+                && (!state.hasProperty(BedBlock.PART) || state.getValue(BedBlock.PART) == BedPart.HEAD))
+                .sorted().toList();
+        building.setOccupiedVolume(room.occupiedCells);
+        building.setVolume(room.volume);
+        building.setArea(room.area);
+        building.setDecorationRating(decorationRating);
+        building.setMaxResidents(capacity);
+        building.setLayout(beds, room.doors.get(0));
+        return StructureScanResult.VALID;
+    }
 
 
 	public static int calculateMaxResidents(int area, int volume, int bedNum) {
-		int maxResidentOfSpace = (int) (TownMathFunctions.calculateSpaceRating(volume, area) / 4 * area);
-        return Math.min(maxResidentOfSpace, bedNum);
+		FHConfig.Server.Town.BuildingScoring scoring = FHConfig.SERVER.TOWN.BUILDING_SCORING;
+		FHConfig.Server.Town.Housing housing = FHConfig.SERVER.TOWN.HOUSING;
+		double spaceRating = TownMathFunctions.calculateSpaceRating(
+				volume,
+				area,
+				scoring.spaceAreaCoefficient.get(),
+				scoring.spaceHeightLogCoefficient.get(),
+				scoring.spaceHeightLogOffset.get(),
+				scoring.spaceResponseScale.get(),
+				scoring.spaceResponseExponent.get());
+        return HouseDailyModel.calculateCapacity(
+                spaceRating, area, housing.floorBlocksPerResident.get(), bedNum);
 	}
 
 	@Override
 	public void tick() {
+        double previousModifier = temperatureModifier;
 		assert level != null;
 		if (!level.isClientSide) {
 			if (endpoint.tryDrainHeat(1)) {
-				temperatureModifier = Math.max(endpoint.getTempLevel() * 10, TownMathFunctions.COMFORTABLE_TEMP_HOUSE);
+				temperatureModifier = Math.max(
+						endpoint.getTempLevel() * 10,
+						FHConfig.SERVER.TOWN.BUILDING_SCORING.comfortableTemperatureCelsius.get());
 				if (setActive(true)) {
 					setChanged();
 				}
@@ -157,7 +177,11 @@ public class HouseBlockEntity extends AbstractTownBuildingBlockEntity<HouseBuild
 		} else if (getIsActive()) {
 			FHClientUtils.spawnSteamParticles(level, worldPosition);
 		}
-		this.addToSchedulerQueue();
+		if (!level.isClientSide && Double.compare(previousModifier, temperatureModifier) != 0) {
+            getBuilding().ifPresent(building -> building.updateBatch(() -> {
+                building.setTemperatureModifier(temperatureModifier);
+            }));
+        }
 	}
 
 	@Override
@@ -190,6 +214,22 @@ public class HouseBlockEntity extends AbstractTownBuildingBlockEntity<HouseBuild
 
 	@Override
 	public @NotNull HouseBuilding createBuilding() {
-		return new HouseBuilding(this.getBlockPos());
+		return new  HouseBuilding(this.getBlockPos());
 	}
+
+	@Nullable
+	@Override
+	public AbstractContainerMenu createMenu(
+			int id,
+			@NotNull Inventory playerInventory,
+			@NotNull Player player
+	) {
+		return new HouseMenu(id, playerInventory, this);
+	}
+
+	@Override
+	public Component getDisplayName() {
+		return Component.translatable("container.frostedheart.house");
+	}
+
 }

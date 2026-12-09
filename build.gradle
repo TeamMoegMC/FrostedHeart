@@ -22,7 +22,6 @@ group = 'com.teammoeg'
 version = "${minecraft_version}-${mod_version}"
 archivesBaseName = 'frostedheart'
 compileJava.options.encoding = "UTF-8"
-compileTestJava.options.encoding = "UTF-8"
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 sourceSets {
@@ -36,6 +35,12 @@ sourceSets {
             exclude 'assets/frostedheart/lang/**/'
             exclude 'assets/frostedheart/font/unifont/*'
         }
+    }
+    gameTest {
+        java.srcDirs = ["$rootDir/src/gametest/java"]
+        resources.srcDirs = ["$rootDir/src/gametest/resources"]
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += output + main.runtimeClasspath
     }
     noDatagen{java{srcDirs=[]} resources{srcDirs=[]}}
 	datagen {
@@ -52,6 +57,12 @@ sourceSets {
     }
 }
 
+def gameTestRunDirectory = file(providers.gradleProperty('gameTestDirectory').getOrElse('run-gametest'))
+
+tasks.named('compileGameTestJava') {
+    options.encoding = 'UTF-8'
+}
+
 minecraft {
     mappings channel: 'parchment', version: "${parchment_version}-${minecraft_version}"
     accessTransformer = file('src/main/resources/META-INF/accesstransformer.cfg')
@@ -61,8 +72,14 @@ minecraft {
             workingDirectory project.file('run')
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${buildDir}/createSrgToMcp/output.srg"
-            property 'forge.logging.markers', 'REGISTRIES'
-            property 'forge.logging.console.level', 'debug'
+
+            // debug level logging
+            // property 'forge.logging.markers', 'REGISTRIES'
+             property 'forge.logging.console.level', 'debug'
+
+            // for normal run just log at info level
+//            property 'forge.logging.console.level', 'info'
+
             //jvmArgs '-Xdebug','-Xrunjdwp:transport=dt_socket,server=y,suspend=y,address=9009'
 
             // For Mac OS X users with an Apple Silicon chip,
@@ -97,6 +114,22 @@ minecraft {
             }
         }
 
+        researchUiClient {
+            parent minecraft.runs.client
+            client true
+            property 'forge.logging.console.level', 'info'
+            property 'frostedresearch.uiValidation', 'true'
+            property 'frostedresearch.uiValidationRoot', rootDir.absolutePath
+            mods {
+                frostedheart {
+                    source sourceSets.noDatagen
+                    source sourceSets.main
+                    source sourceSets.client
+                    source sourceSets.gameTest
+                }
+            }
+        }
+
         server {
             workingDirectory project.file('run')
             property 'mixin.env.remapRefMap', 'true'
@@ -112,6 +145,40 @@ minecraft {
                 	source sourceSets.noDatagen
                     source sourceSets.main
                     source sourceSets.server
+                }
+            }
+        }
+
+        gameTestServer {
+            workingDirectory gameTestRunDirectory
+            if (providers.gradleProperty('thermalTestHeap').isPresent()) {
+                jvmArg "-Xmx${providers.gradleProperty('thermalTestHeap').get()}"
+            }
+            if (providers.gradleProperty('thermalTestProcessors').isPresent()) {
+                jvmArg "-XX:ActiveProcessorCount=${providers.gradleProperty('thermalTestProcessors').get()}"
+            }
+            property 'frostedheart.persistenceTestPhase', providers.gradleProperty('teamTownPersistencePhase').getOrElse('read')
+            arg '-mixin.config=frostedheart.native-ticket-return.mixins.json'
+            if (providers.gradleProperty('geometryInputObservation').isPresent()) {
+                arg '-mixin.config=frostedheart.geometry-input-observation.mixins.json'
+            }
+            if (providers.gradleProperty('thermalJfrFile').isPresent()) {
+                jvmArg "-XX:StartFlightRecording=settings=profile,dumponexit=true,maxsize=${providers.gradleProperty('thermalJfrMaxSize').getOrElse('128m')},filename=${file(providers.gradleProperty('thermalJfrFile').get()).absolutePath}"
+            }
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${buildDir}/createSrgToMcp/output.srg"
+            property 'forge.enabledGameTestNamespaces',
+                    providers.gradleProperty('gameTestNamespaces').getOrElse('frostedresearch,frostedheart,frostedresearch_knowledge_login,frostedheart_thin_ice,frostedheart_icicle')
+            property 'forge.logging.console.level', 'info'
+            arg "-mixin.config=frostedheart.mixins.json"
+            arg "-mixin.config=frostedresearch.mixins.json"
+            arg "-mixin.config=chorda.mixins.json"
+            mods {
+                frostedheart {
+                    // sourceSets.server is omitted on purpose: it carries the dedicated server's companion mods.
+                    source sourceSets.noDatagen
+                    source sourceSets.main
+                    source sourceSets.gameTest
                 }
             }
         }
@@ -140,11 +207,60 @@ sourceSets.main.resources {
     srcDir 'src/generated/resources'
 }
 
+tasks.register('validateResearchCatalog', JavaExec) {
+    group = 'verification'
+    description = 'Runs registry-independent production-invariant preflight for an external fhresearches catalogue.'
+    dependsOn classes
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.teammoeg.frostedresearch.ResearchCatalogPreflight'
+    args((findProperty('researchCatalogDir') ?: file('run/config/fhresearches').absolutePath).toString())
+}
+
+tasks.matching { it.name == 'runResearchUiClient' }.configureEach {
+    def resultFile = file('build/research-ui-validation/result.json')
+    doFirst {
+        delete resultFile
+    }
+    doLast {
+        if (!resultFile.isFile()
+                || new groovy.json.JsonSlurper().parse(resultFile).status != 'passed') {
+            throw new GradleException('Research UI client validation did not pass; see build/research-ui-validation.')
+        }
+    }
+}
+
+tasks.register('prepareResearchGameTestStructures', Copy) {
+    from file('src/gametest/resources')
+    into new File(gameTestRunDirectory, 'gameteststructures')
+}
+
+tasks.register('prepareResearchGameTestCatalog', Sync) {
+    from file('src/gametest/catalog')
+    into new File(gameTestRunDirectory, 'config/fhresearches')
+}
+
+tasks.register('cleanResearchGameTestWorld', Delete) {
+    delete new File(gameTestRunDirectory, 'world')
+}
+
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn tasks.named('cleanResearchGameTestWorld')
+    dependsOn tasks.named('prepareResearchGameTestStructures')
+    dependsOn tasks.named('prepareResearchGameTestCatalog')
+}
+
 mixin {
     add sourceSets.main, "chorda.refmap.json"
 }
 
 repositories {
+	maven {
+		name = "MinecraftForge"
+		url = "https://maven.minecraftforge.net"
+		content {
+			includeGroup "net.minecraftforge"
+		}
+	}
 	maven { url 'https://maven.aliyun.com/repository/public/' }
     mavenCentral()
     mavenLocal()
@@ -159,18 +275,14 @@ repositories {
         }
     }
     maven {
-        // location of a maven mirror for JEI files, as a fallback
+        // ModMaven still hosts these historical Create development artifacts and sources.
+        // Keep it scoped because missing unrelated artifacts may be returned as HTML with HTTP 200.
         name = "ModMaven"
         url = "https://modmaven.dev"
-    }
-    maven {
-        //location of the maven for mixed mappings, create, registrate, and flywheel
-        name = "tterrag maven"
-        url = "https://maven.tterrag.com/"
         content {
+            includeGroup "com.simibubi.create"
             includeGroup "com.jozufozu.flywheel"
             includeGroup "com.tterrag.registrate"
-            includeGroup "com.simibubi.create"
         }
     }
     // Needed for Curios API
@@ -186,6 +298,13 @@ repositories {
         url = "https://maven.architectury.dev/"
         content {
             includeGroup "dev.architectury"
+        }
+    }
+    maven {
+        name = "Latvian Mods Maven"
+        url = "https://maven.latvian.dev/releases"
+        content {
+            includeGroup "dev.latvian.mods"
         }
     }
     maven {
@@ -233,16 +352,42 @@ repositories {
             includeGroup "curse.maven"
         }
     }
+    flatDir {
+        name = "Local Dev Mods"
+        dirs "dev-mods"
+        content {
+            includeGroup "local.devmods"
+        }
+    }
 }
+
+def includeJeiRuntime = !project.hasProperty('withoutJei')
+def includeFtbRuntime = !project.hasProperty('withoutFtb')
+
 dependencies {
     compileOnly 'org.projectlombok:lombok:1.18.36'
     annotationProcessor 'org.projectlombok:lombok:1.18.36'
 
     testCompileOnly 'org.projectlombok:lombok:1.18.36'
-    testAnnotationProcessor 'org.projectlombok:lombok:1.18.36'
 
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
 //    implementation fileTree(include: ['*.jar'], dir: 'libs')
+
+    // Companion catalogue registry providers needed by the local client and dedicated-server runs:
+    // run/config/fhresearches references their items, and the research catalogue rejects unknown items.
+    // gameTestServer does not include sourceSets.server, so GameTests stay independent of these mods.
+    [
+            "curse.maven:immersive-industry-542053:7530803",
+            "local.devmods:stone-age-1.20.1:1.6.8",
+            "curse.maven:charcoal-pit-reloaded-534602:7748097",
+            "curse.maven:kubejs-238086:5853326",
+            // KubeJS hard dependency; a library, not a KubeJS addon.
+            "dev.latvian.mods:rhino-forge:2001.2.3-build.6",
+    ].each { companion ->
+        clientRuntimeOnly fg.deobf(companion)
+        serverRuntimeOnly fg.deobf(companion)
+    }
+    runtimeOnly fg.deobf("dev.architectury:architectury-forge:${architectury_version}")
 
     // IE
     implementation fg.deobf("blusunrize.immersiveengineering:ImmersiveEngineering:${ie_version}")
@@ -256,29 +401,42 @@ dependencies {
     implementation fg.deobf("curse.maven:steam-powered-create-534610:5778650")
     // II
 
-    // create maven is no up to date
-//    implementation fg.deobf("curse.maven:create-328085:5838779")
 	// Storage Drawer
 	compileOnly fg.deobf("curse.maven:storage-drawers-223852:5981672")
 	
     // JEI
     compileOnly(fg.deobf("mezz.jei:jei-${minecraft_version}-common-api:${jei_version}"))
     compileOnly(fg.deobf("mezz.jei:jei-${minecraft_version}-forge-api:${jei_version}"))
-    implementation(fg.deobf("mezz.jei:jei-${minecraft_version}-forge:${jei_version}"))
+    compileOnly(fg.deobf("mezz.jei:jei-${minecraft_version}-forge:${jei_version}"))
+    if (includeJeiRuntime) {
+        implementation(fg.deobf("mezz.jei:jei-${minecraft_version}-forge:${jei_version}"))
+    }
 
     // Curios
     compileOnly fg.deobf("top.theillusivec4.curios:curios-forge:${curios_version}:api")
+    testCompileOnly fg.deobf("top.theillusivec4.curios:curios-forge:${curios_version}:api")
     runtimeOnly fg.deobf("top.theillusivec4.curios:curios-forge:${curios_version}")
 
     // FTB mods
-    implementation fg.deobf("dev.architectury:architectury-forge:${architectury_version}")
-    implementation fg.deobf("dev.ftb.mods:ftb-library-forge:${ftb_library_version}")
-    implementation fg.deobf("dev.ftb.mods:ftb-teams-forge:${ftb_teams_version}")
-    implementation fg.deobf("dev.ftb.mods:ftb-chunks-forge:${ftb_chunks_version}")
+    compileOnly fg.deobf("dev.architectury:architectury-forge:${architectury_version}")
+    compileOnly fg.deobf("dev.ftb.mods:ftb-library-forge:${ftb_library_version}")
+    compileOnly fg.deobf("dev.ftb.mods:ftb-teams-forge:${ftb_teams_version}")
+    compileOnly fg.deobf("dev.ftb.mods:ftb-chunks-forge:${ftb_chunks_version}")
+    if (includeFtbRuntime) {
+        implementation fg.deobf("dev.architectury:architectury-forge:${architectury_version}")
+        implementation fg.deobf("dev.ftb.mods:ftb-library-forge:${ftb_library_version}")
+        implementation fg.deobf("dev.ftb.mods:ftb-teams-forge:${ftb_teams_version}")
+        implementation fg.deobf("dev.ftb.mods:ftb-chunks-forge:${ftb_chunks_version}")
+    }
     compileOnly fg.deobf("dev.ftb.mods:ftb-quests-forge:${ftb_quests_version}")
-    noDatagenRuntimeOnly fg.deobf("dev.ftb.mods:ftb-quests-forge:${ftb_quests_version}")
+    if (includeFtbRuntime) {
+        noDatagenRuntimeOnly fg.deobf("dev.ftb.mods:ftb-quests-forge:${ftb_quests_version}")
+    }
     //ItemFilters
-    implementation fg.deobf("curse.maven:item-filters-309674:4838266")
+    compileOnly fg.deobf("curse.maven:item-filters-309674:4838266")
+    if (includeFtbRuntime) {
+        implementation fg.deobf("curse.maven:item-filters-309674:4838266")
+    }
 
     // Tetra
     compileOnly fg.deobf("curse.maven:tetra-289712:5957838")
@@ -327,10 +485,20 @@ dependencies {
 	
     // FG5 requires 0.8.3
     annotationProcessor "org.spongepowered:mixin:${mixin_version}:processor"
-    testAnnotationProcessor "org.spongepowered:mixin:${mixin_version}:processor"
 	//gradle data processing
 	implementation 'org.codehaus.groovy:groovy-json:3.0.9'
 
+}
+
+tasks.register('runTownSimulation', JavaExec) {
+    group = 'frostedheart'
+    description = 'Runs the incremental Java town numerical model command-line tool.'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.teammoeg.frostedheart.content.town.model.TownSimulationMain'
+    if (project.hasProperty('townArgs')) {
+        args org.apache.tools.ant.types.Commandline.translateCommandline(
+                project.property('townArgs').toString())
+    }
 }
 
 import groovy.json.JsonOutput

@@ -19,13 +19,40 @@
 
 package com.teammoeg.frostedheart.content.world;
 
+import java.util.List;
+import java.util.function.Function;
+
 import com.mojang.serialization.Codec;
 import com.teammoeg.caupona.blocks.plants.BushLogBlock;
 import com.teammoeg.caupona.worldgen.LeavingLogReplacer;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.agriculture.WildRubberDandelionBlock;
-import com.teammoeg.frostedheart.content.world.features.*;
+import com.teammoeg.frostedheart.content.world.features.FHFossilFeature;
+import com.teammoeg.frostedheart.content.world.features.CavePyrolusiteFeature;
+import com.teammoeg.frostedheart.content.world.features.IceCaveSpringFeature;
+import com.teammoeg.frostedheart.content.world.features.IceCaveSurfaceFeature;
+import com.teammoeg.frostedheart.content.world.features.IceCaveLargeIceFeature;
+import com.teammoeg.frostedheart.content.world.features.IceCaveSpikeFeature;
+import com.teammoeg.frostedheart.content.world.features.IceCaveIceBlobFeature;
+import com.teammoeg.frostedheart.content.world.features.IceCaveTrapFeature;
+import com.teammoeg.frostedheart.content.world.features.IceCaveDecorationFeature;
+import com.teammoeg.frostedheart.content.world.features.IceCaveSmallCrystalFeature;
+import com.teammoeg.frostedheart.content.world.features.FallenLogConfig;
+import com.teammoeg.frostedheart.content.world.features.FallenLogFeature;
+import com.teammoeg.frostedheart.content.world.features.HotdogFoliagePlacer;
+import com.teammoeg.frostedheart.content.world.features.ImprovedFreezeTopLayerFeature;
+import com.teammoeg.frostedheart.content.world.features.ImprovedIceSpikeFeature;
+import com.teammoeg.frostedheart.content.world.features.LayeredDiskConfiguration;
+import com.teammoeg.frostedheart.content.world.features.LayeredDiskFeature;
+import com.teammoeg.frostedheart.content.world.features.ShrubTreeConfig;
+import com.teammoeg.frostedheart.content.world.features.ShrubTreeFeature;
+import com.teammoeg.frostedheart.content.world.features.SpacecraftFeature;
+import com.teammoeg.frostedheart.content.world.features.deposit.DepositFeature;
+import com.teammoeg.frostedheart.content.world.features.deposit.DepositRegions;
+import com.teammoeg.frostedheart.content.world.features.deposit.DepositDensity;
+import com.teammoeg.frostedheart.content.world.features.deposit.DepositBiomeSource;
+
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.registries.Registries;
@@ -38,8 +65,18 @@ import net.minecraft.util.valueproviders.ConstantInt;
 import net.minecraft.util.valueproviders.UniformInt;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.feature.*;
-import net.minecraft.world.level.levelgen.feature.configurations.*;
+import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
+import net.minecraft.world.level.levelgen.feature.DiskFeature;
+import net.minecraft.world.level.levelgen.feature.Feature;
+import net.minecraft.world.level.levelgen.feature.FossilFeatureConfiguration;
+import net.minecraft.world.level.levelgen.feature.configurations.DiskConfiguration;
+import net.minecraft.world.level.levelgen.feature.configurations.FeatureConfiguration;
+import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
+import net.minecraft.world.level.levelgen.feature.configurations.LargeDripstoneConfiguration;
+import net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration;
+import net.minecraft.world.level.levelgen.feature.configurations.RandomPatchConfiguration;
+import net.minecraft.world.level.levelgen.feature.configurations.SimpleBlockConfiguration;
+import net.minecraft.world.level.levelgen.feature.configurations.TreeConfiguration;
 import net.minecraft.world.level.levelgen.feature.featuresize.TwoLayersFeatureSize;
 import net.minecraft.world.level.levelgen.feature.foliageplacers.FoliagePlacerType;
 import net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider;
@@ -54,15 +91,36 @@ import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
 
-import java.util.List;
-import java.util.function.Function;
-
+@net.minecraftforge.fml.common.Mod.EventBusSubscriber(modid = FHMain.MODID, bus = net.minecraftforge.fml.common.Mod.EventBusSubscriber.Bus.MOD)
 @SuppressWarnings("unused")
 public class FHFeatures {
     public static final DeferredRegister<Feature<?>> FEATURES = DeferredRegister.create(ForgeRegistries.FEATURES, FHMain.MODID);
 
+    public static final RegistryObject<DepositFeature> DEPOSIT = register("deposit", DepositFeature::new, DepositFeature.Config.CODEC);
+
+    @net.minecraftforge.eventbus.api.SubscribeEvent
+    public static void registerDepositCodecs(net.minecraftforge.registries.RegisterEvent event) {
+        event.register(Registries.DENSITY_FUNCTION_TYPE, helper -> {
+            helper.register(new net.minecraft.resources.ResourceLocation(FHMain.MODID, "deposit_regions"), DepositRegions.CODEC.codec());
+            helper.register(new net.minecraft.resources.ResourceLocation(FHMain.MODID, "deposit_terrain"), DepositDensity.CODEC.codec());
+        });
+        event.register(Registries.BIOME_SOURCE, helper -> helper.register(
+                new net.minecraft.resources.ResourceLocation(FHMain.MODID, "deposit_biomes"), DepositBiomeSource.CODEC));
+    }
+
     public static final RegistryObject<ImprovedFreezeTopLayerFeature> FREEZE_TOP_LAYER = register("freeze_top_layer", ImprovedFreezeTopLayerFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<ImprovedIceSpikeFeature> ICE_SPIKES = register("ice_spikes", ImprovedIceSpikeFeature::new, NoneFeatureConfiguration.CODEC);
+    public static final RegistryObject<IceCaveSurfaceFeature> ICE_CAVE_SURFACE = register("ice_cave_surface", IceCaveSurfaceFeature::new, NoneFeatureConfiguration.CODEC);
+    public static final RegistryObject<IceCaveLargeIceFeature> ICE_CAVE_LARGE_ICE = register("ice_cave_large_ice", IceCaveLargeIceFeature::new, LargeDripstoneConfiguration.CODEC);
+    public static final RegistryObject<IceCaveSpikeFeature> ICE_CAVE_SPIKE = register("ice_cave_spike", IceCaveSpikeFeature::new, NoneFeatureConfiguration.CODEC);
+    public static final RegistryObject<IceCaveIceBlobFeature> ICE_CAVE_ICE_BLOB = register("ice_cave_ice_blob", IceCaveIceBlobFeature::new, NoneFeatureConfiguration.CODEC);
+    public static final RegistryObject<IceCaveTrapFeature> ICE_CAVE_TRAP = register("ice_cave_trap", IceCaveTrapFeature::new, NoneFeatureConfiguration.CODEC);
+    public static final RegistryObject<IceCaveDecorationFeature> ICE_CAVE_DECORATION = register("ice_cave_decoration", IceCaveDecorationFeature::new, NoneFeatureConfiguration.CODEC);
+    public static final RegistryObject<IceCaveSmallCrystalFeature> ICE_CAVE_SMALL_CRYSTAL = register("ice_cave_small_crystal", IceCaveSmallCrystalFeature::new, NoneFeatureConfiguration.CODEC);
+    public static final RegistryObject<IceCaveSpringFeature> ICE_CAVE_SPRING = register("ice_cave_spring", IceCaveSpringFeature::new, NoneFeatureConfiguration.CODEC);
+    public static final RegistryObject<CavePyrolusiteFeature> CAVE_PYROLUSITE = register("cave_pyrolusite", CavePyrolusiteFeature::new, OreConfiguration.CODEC);
+    public static final RegistryObject<com.teammoeg.frostedheart.content.world.features.IcicleFeature> ICICLE =
+            register("icicle", com.teammoeg.frostedheart.content.world.features.IcicleFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<DiskFeature> DISK = register("disk", DiskFeature::new, DiskConfiguration.CODEC);
     public static final RegistryObject<LayeredDiskFeature> LAYERED_DISK = register("layered_disk", LayeredDiskFeature::new, LayeredDiskConfiguration.CODEC);
     public static final RegistryObject<SpacecraftFeature> SPACECRAFT = register("spacecraft", SpacecraftFeature::new, NoneFeatureConfiguration.CODEC);

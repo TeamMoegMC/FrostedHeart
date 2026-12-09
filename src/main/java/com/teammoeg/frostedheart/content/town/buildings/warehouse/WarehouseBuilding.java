@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 TeamMoeg
+ * Copyright (c) 2026 TeamMoeg
  *
  * This file is part of Frosted Heart.
  *
@@ -20,31 +20,75 @@
 package com.teammoeg.frostedheart.content.town.buildings.warehouse;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.MapCodec;
+import static com.teammoeg.frostedheart.content.town.building.BuildingRecordsCodec.strict;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.teammoeg.frostedheart.content.town.ITown;
-import com.teammoeg.frostedheart.content.town.block.OccupiedVolume;
+import com.teammoeg.frostedheart.content.town.block.OccupiedZoneInfo;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceType;
 import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
 import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
 import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 
+import lombok.Getter;
 import net.minecraft.core.BlockPos;
 
 public class WarehouseBuilding extends AbstractTownBuilding {
-	public static final Codec<WarehouseBuilding> CODEC = RecordCodecBuilder.create(t -> t.group(
-					BlockPos.CODEC.fieldOf("pos").forGetter(o -> o.pos),
-					Codec.BOOL.fieldOf("isStructureValid").forGetter(o -> o.isStructureValid),
-					OccupiedVolume.CODEC.fieldOf("occupiedVolume").forGetter(o -> o.occupiedVolume),
-					Codec.DOUBLE.fieldOf("capacity").forGetter(o -> o.capacity),
-					Codec.INT.fieldOf("area").forGetter(o -> o.area),
-					Codec.INT.fieldOf("volume").forGetter(o -> o.volume)
+	public static final MapCodec<WarehouseBuilding> MAP_CODEC = AbstractTownBuilding.named(RecordCodecBuilder.mapCodec(t -> t.group(
+                    strict(BlockPos.CODEC).optionalFieldOf("pos",BlockPos.ZERO).forGetter(o -> o.pos),
+                    strict(Codec.BOOL).optionalFieldOf("isStructureValid",false).forGetter(o -> o.isStructureValid()),
+                    strict(OccupiedZoneInfo.CODEC).optionalFieldOf("occupiedVolume",OccupiedZoneInfo.EMPTY).forGetter(o -> o.getOccupiedVolume()),
+                    strict(Codec.BOOL).optionalFieldOf("initialized", false).forGetter(o -> o.isInitialized()),
+                    strict(Codec.DOUBLE).optionalFieldOf("capacity",0D).forGetter(o -> o.getCapacity()),
+					strict(Codec.INT).optionalFieldOf("area",0).forGetter(o -> o.getArea()),
+					strict(Codec.INT).optionalFieldOf("volume",0).forGetter(o -> o.getVolume()),
+                    strict(Codec.INT).optionalFieldOf("decorationAmount",0).forGetter(o -> o.getDecorationAmount())
 			)
-			.apply(t, WarehouseBuilding::new));
+			.apply(t, WarehouseBuilding::new)));
+        public static final Codec<WarehouseBuilding> CODEC = MAP_CODEC.codec();
 
-    int volume;//有效体积
-    int area;//占地面积
-    double capacity;//该仓库的最大容量
+
+    private int volume;//有效体积
+    private int area;//占地面积
+    private double capacity;//该仓库的最大容量
+    @Getter
+    private int decorationAmount;
+
+    public void setVolume(int volume) {
+
+        if (this.volume == volume) {
+
+            return;
+
+        }
+
+        this.volume = volume;
+
+        fireChange();
+
+    }
+    public void setArea(int area) {
+        if (this.area == area) {
+            return;
+        }
+        this.area = area;
+        fireChange();
+    }
+    public void setCapacity(double capacity) {
+        if (Double.compare(this.capacity, capacity) == 0) {
+            return;
+        }
+        this.capacity = capacity;
+        fireAvailabilityChange();
+    }
+    public void setDecorationAmount(int decorationAmount) {
+        if (this.decorationAmount == decorationAmount) {
+            return;
+        }
+        this.decorationAmount = decorationAmount;
+        fireChange();
+    }
 	public WarehouseBuilding(BlockPos pos) {
         super(pos);
     }
@@ -59,13 +103,16 @@ public class WarehouseBuilding extends AbstractTownBuilding {
      * @param area the area
      * @param volume the volume
      */
-    public WarehouseBuilding(BlockPos pos, boolean isStructureValid, OccupiedVolume occupiedVolume, double capacity, int area, int volume) {
+    public WarehouseBuilding(BlockPos pos, boolean isStructureValid, OccupiedZoneInfo occupiedVolume, boolean initialized,
+                              double capacity, int area, int volume, int decorationAmount) {
         super(pos);
-        this.isStructureValid = isStructureValid;
-        this.occupiedVolume = occupiedVolume;
-        this.capacity = capacity;
-        this.area = area;
-        this.volume = volume;
+        this.setIsStructureValid(isStructureValid);
+        this.internalSetOccupiedVolume(occupiedVolume);
+        this.setInitialized(initialized);
+        this.setCapacity(capacity);
+        this.setArea(area);
+        this.setVolume(volume);
+        this.setDecorationAmount(decorationAmount);
     }
 
 	/**

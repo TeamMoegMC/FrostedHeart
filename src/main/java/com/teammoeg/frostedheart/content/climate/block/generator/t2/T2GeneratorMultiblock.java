@@ -19,6 +19,8 @@
 
 package com.teammoeg.frostedheart.content.climate.block.generator.t2;
 
+import com.teammoeg.frostedheart.content.climate.block.generator.GeneratorData;
+
 import com.teammoeg.chorda.multiblock.CMultiblockHelper;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.common.FHMultiblocks.Registration;
@@ -45,13 +47,17 @@ public class T2GeneratorMultiblock extends HeatingMultiblock {
 
     @Override
     public void disassemble(Level world, BlockPos origin, boolean mirrored, Direction clickDirectionAtCreation) {
+        GeneratorData.unregister(world, getMasterPos(origin, mirrored, clickDirectionAtCreation));
         //FHMain.LOGGER.info("Running");
+
         CMultiblockHelper.getBEHelperOptional(world, origin).ifPresent(te -> {
             T2GeneratorState state = (T2GeneratorState) te.getState();
             if (state != null) {
+
             	if(state.manager!=null) {
             		//FHMain.LOGGER.info("invalidated network T2GeneratorMultiblock.");
             		state.manager.invalidate(world);
+
             	}//else FHMain.LOGGER.error("manager is null when disassembling T2GeneratorMultiblock.");
             }else FHMain.LOGGER.error("T2GeneratorState is null when disassembling T2GeneratorMultiblock.");
         });

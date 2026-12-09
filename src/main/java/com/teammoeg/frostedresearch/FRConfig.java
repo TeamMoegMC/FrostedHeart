@@ -43,8 +43,12 @@ public class FRConfig {
 
     public static class Server {
         public final ForgeConfigSpec.ConfigValue<Integer> rangeInsight;
+        public final ForgeConfigSpec.IntValue knowledgeArchiveObservations;
+        public final ForgeConfigSpec.IntValue knowledgeInboxObservations;
 
         Server(ForgeConfigSpec.Builder builder) {
+            knowledgeArchiveObservations = builder.comment("Base archived observation records per team, before capacity granted by other systems such as town research institute bookshelves; existing records are retained when the limit drops.").defineInRange("knowledgeArchiveObservations", 128, 0, Integer.MAX_VALUE);
+            knowledgeInboxObservations = builder.comment("Base inbox observation records per team, before capacity granted by other systems such as town research institute bookshelves.").defineInRange("knowledgeInboxObservations", 64, 0, Integer.MAX_VALUE);
             rangeInsight = builder.comment("Range Radius for each insight visitable rings")
                     .defineInRange("insightAreaRange", 128, 1, Integer.MAX_VALUE);
         }

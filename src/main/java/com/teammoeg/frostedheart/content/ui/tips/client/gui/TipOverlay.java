@@ -1,3 +1,22 @@
+/*
+ * Copyright (c) 2026 TeamMoeg
+ *
+ * This file is part of Frosted Heart.
+ *
+ * Frosted Heart is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * Frosted Heart is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+
 package com.teammoeg.frostedheart.content.ui.tips.client.gui;
 
 import com.teammoeg.chorda.client.ClientUtils;
@@ -8,6 +27,8 @@ import com.teammoeg.chorda.client.cui.editor.EditorFieldsDialog;
 import com.teammoeg.chorda.client.cui.screenadapter.CUIScreenWrapper;
 import com.teammoeg.chorda.math.Rect;
 import com.teammoeg.frostedheart.content.ui.tips.Tip;
+import com.teammoeg.frostedheart.content.ui.tips.TipQueueModel;
+import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import lombok.Getter;
 
 import java.util.ArrayList;
@@ -21,9 +42,12 @@ public class TipOverlay extends PrimaryLayer {
     final TipLayer tipLayer;
 
     public static void add(Tip tip) {
-        if (!QUEUE.contains(tip)) {
-            QUEUE.add(tip);
-        }
+        replaceQueue(TipQueueModel.enqueue(QUEUE, tip, Tip::id));
+    }
+
+    public static void replaceQueue(List<Tip> tips) {
+        QUEUE.clear();
+        QUEUE.addAll(tips);
     }
 
     public static Tip getCurrent() {
@@ -43,6 +67,10 @@ public class TipOverlay extends PrimaryLayer {
 
     public static void removeCurrent() {
         INSTANCE.tipLayer.state = TipLayer.State.FADING_OUT;
+    }
+
+    private static boolean isTownEventTip(Tip tip) {
+        return tip != null && tip.id().startsWith("/town/events/");
     }
 
     @Override
@@ -67,6 +95,18 @@ public class TipOverlay extends PrimaryLayer {
 
     @Override
     public void tick() {
+        if (!FHConfig.CLIENT.enableTip.get()) {
+            QUEUE.clear();
+            tipLayer.clearImmediately();
+            return;
+        }
+        if (!FHConfig.CLIENT.enableTownEventTips.get()) {
+            boolean currentIsTownEvent = isTownEventTip(tipLayer.getTip());
+            QUEUE.removeIf(TipOverlay::isTownEventTip);
+            if (currentIsTownEvent) tipLayer.clearImmediately();
+        }
+        // Tips wait, unseen and paused, while a full-window board is open, and resume when it closes.
+        if (coveredByBoard()) return;
         super.tick();
         if (ClientUtils.getMc().screen instanceof CUIScreenWrapper cui) {
             if (cui.getPrimaryLayer().getDialog() instanceof EditorFieldsDialog<?> efd) {
@@ -108,7 +148,12 @@ public class TipOverlay extends PrimaryLayer {
 
     @Override
     public boolean isEnabled() {
-        return tipLayer.isEnabled();
+        return tipLayer.isEnabled() && !coveredByBoard();
+    }
+
+    /** A board that fills the window is open, such as a town building's board or the Mayor's Seal. */
+    private static boolean coveredByBoard() {
+        return com.teammoeg.chorda.client.cui.base.HidesSidebarButtons.isOpen();
     }
 
     @Override

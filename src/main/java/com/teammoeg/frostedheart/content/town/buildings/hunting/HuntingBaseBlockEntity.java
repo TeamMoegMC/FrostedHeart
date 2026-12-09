@@ -19,68 +19,77 @@
 
 package com.teammoeg.frostedheart.content.town.buildings.hunting;
 
-import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
-import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
-import com.teammoeg.frostedheart.content.steamenergy.HeatEndpoint;
-import com.teammoeg.frostedheart.content.town.*;
-import com.teammoeg.frostedheart.content.town.block.AbstractTownBuildingBlockEntity;
-import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
-import com.teammoeg.frostedheart.util.client.FHClientUtils;
-import com.teammoeg.frostedheart.content.town.block.blockscanner.AbstractBlockScanner;
-import com.teammoeg.frostedheart.content.town.block.blockscanner.FloorBlockScanner;
-import lombok.Getter;
-import net.minecraft.tags.BlockTags;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.core.Direction;
-import net.minecraft.core.BlockPos;
-import net.minecraftforge.common.capabilities.Capability;
-import net.minecraftforge.common.util.LazyOptional;
+import javax.annotation.Nonnull;
+
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import javax.annotation.Nonnull;
-import java.util.*;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
+import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
+import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
+import com.teammoeg.frostedheart.content.steamenergy.HeatEndpoint;
+import com.teammoeg.frostedheart.content.town.TownMathFunctions;
+import com.teammoeg.frostedheart.content.town.block.AbstractTownBuildingBlockEntity;
+import com.teammoeg.frostedheart.content.town.block.blockscanner.BlockScanner;
+import com.teammoeg.frostedheart.content.town.block.blockscanner.BlockScanner.RoomData;
+import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
+import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
+import com.teammoeg.frostedheart.util.client.FHClientUtils;
 
-public class HuntingBaseBlockEntity extends AbstractTownBuildingBlockEntity<HuntingBaseBuilding> {
-	HeatEndpoint endpoint = HeatEndpoint.consumer(99, 1);
-	LazyOptional<HeatEndpoint> endpointCap = LazyOptional.of(() -> endpoint);
+import lombok.Getter;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.common.util.LazyOptional;
+
+public class HuntingBaseBlockEntity extends AbstractTownBuildingBlockEntity<HuntingBaseBuilding> implements MenuProvider {
+	final HeatEndpoint endpoint;
+	final LazyOptional<HeatEndpoint> endpointCap;
 	@Getter
     private double temperatureModifier = 0;
 
 
 	public HuntingBaseBlockEntity(BlockPos pos, BlockState state) {
 		super(FHBlockEntityTypes.HUNTING_BASE.get(), pos, state);
+		FHConfig.Server.Town.Hunting config = FHConfig.SERVER.TOWN.HUNTING;
+		endpoint = HeatEndpoint.consumer(
+				config.heatEndpointPriority.get(),
+				config.heatConsumptionPerTick.get().floatValue()
+		);
+		endpointCap = LazyOptional.of(() -> endpoint);
 	}
 
-	public boolean scanStructure(HuntingBaseBuilding building) {
-		BlockPos housePos = this.getBlockPos();
-		List<BlockPos> doorPosSet = AbstractBlockScanner.getBlocksAdjacent(housePos, (pos) -> Objects.requireNonNull(level).getBlockState(pos).is(BlockTags.DOORS));
-		if (doorPosSet.isEmpty()) return false;
-		for (BlockPos doorPos : doorPosSet) {
-			BlockPos floorBelowDoor = AbstractBlockScanner.getBlockBelow((pos) -> !(Objects.requireNonNull(level).getBlockState(pos).is(BlockTags.DOORS)), doorPos);// 找到门下面垫的的那个方块
-			for (Direction direction : AbstractBlockScanner.PLANE_DIRECTIONS) {
-				assert floorBelowDoor != null;
-				BlockPos startPos = floorBelowDoor.relative(direction);// 找到门下方块旁边的方块
-				if (!FloorBlockScanner.isValidFloorOrLadder(Objects.requireNonNull(level), startPos)) {// 如果门下方块旁边的方块不是合法的地板，找一下它下面的方块
-					if (!FloorBlockScanner.isValidFloorOrLadder(Objects.requireNonNull(level), startPos.below()) || FloorBlockScanner.isBuildingBlock(level, startPos.above(2))) {// 如果它下面的方块也不是合法地板（或者梯子），或者门的上半部分堵了方块，就不找了。我们默认村民不能从两格以上的高度跳下来，也不能从一格高的空间爬过去
-						continue;
-					}
-					startPos = startPos.below();
-				}
-				HuntingBaseBlockScanner scanner = new HuntingBaseBlockScanner(this.level, startPos);
-				if (scanner.scan()) {
-					building.volume = scanner.getVolume();
-					building.area = scanner.getArea();
-					building.temperature = scanner.getTemperature();
-					building.setOccupiedVolume(scanner.getOccupiedVolume());
-					building.tanningRackNum = scanner.getTanningRackNum();
-					building.rating = computeRating(building.volume, building.area, building.temperature, this.getTemperatureModifier());
-					return true;
-				}
-			}
-		}
-		return false;
-	}
+    public StructureScanResult scanStructure(HuntingBaseBuilding building) {
+        RoomData room = BlockScanner.scanRoomDataFromBlock(level, worldPosition);
+        if (room == null) {
+            return StructureScanResult.DATA_UNAVAILABLE;
+        }
+        building.setRoadEntrances(room.doors);
+        if (room.doors.isEmpty()) {
+            room = room.withValidity(false);
+        }
+        if (!room.isValid()) {
+            building.setOccupiedVolume(room.occupiedCells);
+            return StructureScanResult.INVALID;
+        }
+        int tanningRacks = room.countInsideBlock(state -> state.is(FHTags.Blocks.TANNING_RACK.get()));
+        FHConfig.Server.Town.BuildingScoring scoring = FHConfig.SERVER.TOWN.BUILDING_SCORING;
+        FHConfig.Server.Town.Hunting config = FHConfig.SERVER.TOWN.HUNTING;
+        int capacity = HuntingDailyModel.calculateCapacity(calculateSpaceRating(room.volume, room.area, scoring),
+                room.area, config.floorBlocksPerWorkerSlot.get(), config.minimumWorkerSlots.get());
+        building.setOccupiedVolume(room.occupiedCells);
+        building.setVolume(room.volume);
+        building.setArea(room.area);
+        building.setTanningRackNum(tanningRacks);
+        building.setMaxResidents(capacity);
+        return StructureScanResult.VALID;
+    }
 
 	/**
 	 * Static method to compute hunting base rating based on provided parameters.
@@ -92,21 +101,62 @@ public class HuntingBaseBlockEntity extends AbstractTownBuildingBlockEntity<Hunt
 	 * @return computed rating value
 	 */
 	public static double computeRating(int volume, int area,  double temperature, double temperatureModifier) {
-		return (3 * TownMathFunctions.calculateSpaceRating(volume, area)
-				+ 2 * TownMathFunctions.calculateTemperatureRating(temperature + temperatureModifier))
-				/ 5;
+		// A new or invalid core may not have a usable geometry snapshot yet.
+		if (volume <= 0 || area <= 0) return 0.0;
+		FHConfig.Server.Town.Hunting config = FHConfig.SERVER.TOWN.HUNTING;
+		FHConfig.Server.Town.BuildingScoring scoring = FHConfig.SERVER.TOWN.BUILDING_SCORING;
+		double spaceWeight = config.spaceRatingWeight.get();
+		double temperatureWeight = config.temperatureRatingWeight.get();
+		double totalWeight = spaceWeight + temperatureWeight;
+		if (totalWeight <= 0.0) return 0.0;
+		double rating = (spaceWeight * calculateSpaceRating(volume, area, scoring)
+				+ temperatureWeight * calculateTemperatureRating(
+						temperature + temperatureModifier, scoring))
+				/ totalWeight;
+		return Double.isFinite(rating) ? rating : 0.0;
 	}
 
-	private static int calculateMaxResidents(int volume, int area, int bedNum) {
-			return Math.min((int) (TownMathFunctions.calculateSpaceRating(volume, area) / 4 * area), bedNum);
+	private static double calculateSpaceRating(
+			int volume,
+			int area,
+			FHConfig.Server.Town.BuildingScoring scoring
+	) {
+		if (volume <= 0 || area <= 0) return 0.0;
+		double rating = TownMathFunctions.calculateSpaceRating(
+				volume,
+				area,
+				scoring.spaceAreaCoefficient.get(),
+				scoring.spaceHeightLogCoefficient.get(),
+				scoring.spaceHeightLogOffset.get(),
+				scoring.spaceResponseScale.get(),
+				scoring.spaceResponseExponent.get());
+		return Double.isFinite(rating) ? rating : 0.0;
+	}
+
+	private static double calculateTemperatureRating(
+			double temperature,
+			FHConfig.Server.Town.BuildingScoring scoring
+	) {
+		return TownMathFunctions.calculateTemperatureRating(
+				temperature,
+				scoring.comfortableTemperatureCelsius.get(),
+				scoring.minimumTemperatureRating.get(),
+				scoring.temperatureRatingSlope.get(),
+				scoring.temperatureRatingHalfPointDifferenceCelsius.get());
 	}
 
 	@Override
 	public void tick() {
+        double previousModifier = temperatureModifier;
 		assert level != null;
 		if (!level.isClientSide) {
-			if (endpoint.tryDrainHeat(1)) {
-				temperatureModifier = Math.max(endpoint.getTempLevel() * 10, TownMathFunctions.COMFORTABLE_TEMP_HOUSE);
+			FHConfig.Server.Town.Hunting config = FHConfig.SERVER.TOWN.HUNTING;
+			double heatConsumptionPerTick = config.heatConsumptionPerTick.get();
+			if (heatConsumptionPerTick > 0.0 && endpoint.tryDrainHeat((float) heatConsumptionPerTick)) {
+				temperatureModifier = Math.max(
+						endpoint.getTempLevel() * config.heatTemperatureLevelScaleCelsius.get(),
+						config.minimumHeatingModifierCelsius.get()
+				);
 				if (setActive(true)) {
 					setChanged();
 				}
@@ -119,7 +169,13 @@ public class HuntingBaseBlockEntity extends AbstractTownBuildingBlockEntity<Hunt
 		} else if (getIsActive()) {
 			FHClientUtils.spawnSteamParticles(level, worldPosition);
 		}
-		this.addToSchedulerQueue();
+		if (!level.isClientSide && Double.compare(previousModifier, temperatureModifier) != 0) {
+            getBuilding().ifPresent(building -> building.updateBatch(() -> {
+                building.setTemperatureModifier(temperatureModifier);
+                building.setRating(computeRating(building.getVolume(), building.getArea(),
+                        building.getTemperature(), temperatureModifier));
+            }));
+        }
 	}
 
 	@Nonnull
@@ -131,10 +187,15 @@ public class HuntingBaseBlockEntity extends AbstractTownBuildingBlockEntity<Hunt
 	}
 
 	@Override
-	public void refresh(@NotNull HuntingBaseBuilding building) {
-		super.refresh(building);
-		building.temperatureModifier = this.getTemperatureModifier();
-	}
+	protected void refreshEnvironment(HuntingBaseBuilding building) {
+        double temperature = BlockScanner.sampleTemperature(level, building.getOccupiedVolume());
+        if (Double.isFinite(temperature)) {
+            building.setTemperature(temperature);
+        }
+        building.setTemperatureModifier(temperatureModifier);
+        building.setRating(computeRating(building.getVolume(), building.getArea(),
+                building.getTemperature(), building.getTemperatureModifier()));
+    }
 
 	@Override
 	public @Nullable HuntingBaseBuilding getBuilding(AbstractTownBuilding abstractTownBuilding) {
@@ -154,4 +215,15 @@ public class HuntingBaseBlockEntity extends AbstractTownBuildingBlockEntity<Hunt
 	public @NotNull HuntingBaseBuilding createBuilding() {
 		return new HuntingBaseBuilding(this.getBlockPos());
 	}
+
+    @Override
+    public @Nullable AbstractContainerMenu createMenu(
+            int id, @NotNull Inventory inventory, @NotNull Player player) {
+        return new HuntingBaseMenu(id, inventory, this);
+    }
+
+    @Override
+    public Component getDisplayName() {
+        return Component.translatable("container.frostedheart.hunting_base");
+    }
 }

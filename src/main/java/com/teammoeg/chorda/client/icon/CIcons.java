@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.google.gson.JsonElement;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -320,6 +321,12 @@ public class CIcons {
 			}
 		}
 		@Override
+		void drawBatched(CIconBatch batch, GuiGraphics graphics, int x, int y, int w, int h) {
+			if (!icons.isEmpty()) {
+				batch.draw(CMath.selectElementByTime(icons), x, y, w, h);
+			}
+		}
+		@Override
 		public boolean isEmpty() {
 			return icons.isEmpty()&&icons.stream().allMatch(CIcon::isEmpty);
 		}
@@ -351,6 +358,16 @@ public class CIcons {
 			if (small != null)
 				small.draw(ms, x + w / 2, y + h / 2, w / 2, h / 2);
 			ms.pose().popPose();
+		}
+		@Override
+		void drawBatched(CIconBatch batch, GuiGraphics graphics, int x, int y, int w, int h) {
+			batch.draw(large, x, y, w, h);
+			batch.pushZ(300);
+			try {
+				batch.draw(small, x + w / 2, y + h / 2, w / 2, h / 2);
+			} finally {
+				batch.popZ(300);
+			}
 		}
 		@Override
 		public boolean isEmpty() {
@@ -386,6 +403,16 @@ public class CIcons {
 		}
 
 		@Override
+		void drawBatched(CIconBatch batch, GuiGraphics graphics, int x, int y, int w, int h) {
+			CIcon icon = internals.get(name);
+			if (icon != null) {
+				batch.draw(icon, x, y, w, h);
+			} else {
+				super.drawBatched(batch, graphics, x, y, w, h);
+			}
+		}
+
+		@Override
 		public boolean isEmpty() {
 			return internals.get(name)==null;
 		}
@@ -413,6 +440,11 @@ public class CIcons {
 		}
 
 		public abstract void draw(GuiGraphics ms, int x, int y, int w, int h);
+
+		void drawBatched(CIconBatch batch, GuiGraphics graphics, int x, int y, int w, int h) {
+			batch.drawImmediately(this, graphics, x, y, w, h);
+		}
+
 		public abstract boolean isEmpty();
 	}
 
@@ -430,6 +462,27 @@ public class CIcons {
 		
 		public abstract void tesselate(TextureTesselator tex, GuiGraphics ms, int x,int y,int w,int h);
 		public abstract ResourceLocation getTexture();
+
+		/**
+		 * 乘上 ARGB 颜色后绘制，白色贴图可以染成任意颜色（印戳、进度条填充等）。九宫格同样适用。
+		 * <p>
+		 * Draws the texture multiplied by an ARGB color, so a white texture can take any color, for example ink stamps
+		 * or progress fills. Works for nine-slice icons as well.
+		 */
+		public void drawTinted(GuiGraphics ms, int x, int y, int w, int h, int argb) {
+			CGuiHelper.resetGuiDrawing();
+			RenderSystem.setShaderColor(((argb >> 16) & 0xFF) / 255f, ((argb >> 8) & 0xFF) / 255f, (argb & 0xFF) / 255f,
+				((argb >>> 24) & 0xFF) / 255f);
+			try (TextureTesselator tex = TesselateHelper.getTextureTesselator(getTexture())) {
+				tesselate(tex, ms, x, y, w, h);
+			} finally {
+				RenderSystem.setShaderColor(1F, 1F, 1F, 1F);
+			}
+		}
+		@Override
+		void drawBatched(CIconBatch batch, GuiGraphics graphics, int x, int y, int w, int h) {
+			batch.submitTexture(this, x, y, w, h);
+		}
 		@Override
 		public boolean isEmpty() {
 			return false;
@@ -516,6 +569,10 @@ public class CIcons {
 			 */
 		}
 		@Override
+		void drawBatched(CIconBatch batch, GuiGraphics graphics, int x, int y, int w, int h) {
+			batch.submitItem(stack, x, y, w, h, 50);
+		}
+		@Override
 		public boolean isEmpty() {
 			return stack.isEmpty();
 		}
@@ -536,6 +593,9 @@ public class CIcons {
 
 		@Override
 		public void draw(GuiGraphics ms, int x, int y, int w, int h) {
+		}
+		@Override
+		void drawBatched(CIconBatch batch, GuiGraphics graphics, int x, int y, int w, int h) {
 		}
 		@Override
 		public boolean isEmpty() {

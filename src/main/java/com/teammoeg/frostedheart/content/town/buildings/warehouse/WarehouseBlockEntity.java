@@ -19,25 +19,26 @@
 
 package com.teammoeg.frostedheart.content.town.buildings.warehouse;
 
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
 import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
-import com.teammoeg.frostedheart.content.town.*;
+import com.teammoeg.frostedheart.content.decoration.WarehouseStorageRackBlock;
+import com.teammoeg.frostedheart.content.town.ITownWithBuildings;
+import com.teammoeg.frostedheart.content.town.TeamTown;
+import com.teammoeg.frostedheart.content.town.TeamTownData;
 import com.teammoeg.frostedheart.content.town.block.AbstractTownBuildingBlockEntity;
-import com.teammoeg.frostedheart.content.town.block.blockscanner.AbstractBlockScanner;
-import com.teammoeg.frostedheart.content.town.block.blockscanner.FloorBlockScanner;
+import com.teammoeg.frostedheart.content.town.block.blockscanner.BlockScanner;
+import com.teammoeg.frostedheart.content.town.block.blockscanner.BlockScanner.RoomData;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
+
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.core.Direction;
-import net.minecraft.core.BlockPos;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
-
-import java.util.Objects;
 
 public class WarehouseBlockEntity extends AbstractTownBuildingBlockEntity<WarehouseBuilding> implements MenuProvider {
 
@@ -45,40 +46,32 @@ public class WarehouseBlockEntity extends AbstractTownBuildingBlockEntity<Wareho
         super(FHBlockEntityTypes.WAREHOUSE.get(),pos,state);
     }
 
-    @Override
-    public void refresh(@NotNull WarehouseBuilding building) {
-        super.refresh(building);
-        ITownWithBuildings buildingTown = this.getTown();
-        if(buildingTown instanceof TeamTown teamTown){
-            teamTown.getTownData().ifPresent(TeamTownData::reloadMaxCapacity);
-        }
-    }
 
-    public boolean scanStructure(WarehouseBuilding building){
-        BlockPos warehousePos = this.getBlockPos();
-        BlockPos doorPos = AbstractBlockScanner.getDoorAdjacent(level, warehousePos);
-        if (doorPos == null) return false;
-        BlockPos floorBelowDoor = AbstractBlockScanner.getBlockBelow((pos)->!(Objects.requireNonNull(level).getBlockState(pos).is(BlockTags.DOORS)), doorPos);//找到门下面垫的的那个方块
-        for (Direction direction : AbstractBlockScanner.PLANE_DIRECTIONS) {
-            assert floorBelowDoor != null;
-            BlockPos startPos = floorBelowDoor.relative(direction);//找到门下方块旁边的方块
-            if (!FloorBlockScanner.isValidFloorOrLadder(Objects.requireNonNull(level), startPos)) {//如果门下方块旁边的方块不是合法的地板，找一下它下面的方块
-                if (!FloorBlockScanner.isValidFloorOrLadder(Objects.requireNonNull(level), startPos.below()) || FloorBlockScanner.isBuildingBlock(level, startPos.above(2))) {//如果它下面的方块也不是合法地板（或者梯子），或者门的上半部分堵了方块，就不找了。我们默认村民不能从两格以上的高度跳下来，也不能从一格高的空间爬过去
-                    continue;
-                }
-                startPos = startPos.below();
-            }
-            WarehouseBlockScanner scanner = new WarehouseBlockScanner(level, startPos);
-            if(scanner.scan()){
-            	building.area = scanner.getArea();
-            	building.volume = scanner.getVolume();
-                //容量与体积相似，但是在随着房间高度增高略有衰减
-            	building.capacity = building.area*Math.pow((building.volume*0.02/building.area), 0.9)*37;
-            	building.setOccupiedVolume(scanner.getOccupiedVolume());
-                return true;
-            }
+
+    public StructureScanResult scanStructure(WarehouseBuilding building) {
+        RoomData room = BlockScanner.scanRoomDataFromBlock(level, worldPosition);
+        if (room == null) {
+            return StructureScanResult.DATA_UNAVAILABLE;
         }
-        return false;
+        building.setRoadEntrances(room.doors);
+        if (room.doors.isEmpty()) {
+            room = room.withValidity(false);
+        }
+        if (!room.isValid()) {
+            building.setOccupiedVolume(room.occupiedCells);
+            return StructureScanResult.INVALID;
+        }
+        // Racks have full collision, so the scanner treats them as walls and they never enter the
+        // occupied cells; count those inside or bordering the room instead.
+        int storageRacks = room.countAllBlock(state -> state.getBlock() instanceof WarehouseStorageRackBlock);
+        double capacity = room.area <= 0 ? 0.0
+                : room.area * Math.pow(room.volume * 0.02 / room.area, 0.9) * 1980 + storageRacks * 512;
+        building.setOccupiedVolume(room.occupiedCells);
+        building.setArea(room.area);
+        building.setVolume(room.volume);
+        building.setDecorationAmount(storageRacks);
+        building.setCapacity(capacity);
+        return StructureScanResult.VALID;
     }
 
 
@@ -98,7 +91,7 @@ public class WarehouseBlockEntity extends AbstractTownBuildingBlockEntity<Wareho
 
     @Override
     public Component getDisplayName() {
-        return Component.translatable("container.warehouse");
+        return Component.translatable("container.frostedheart.warehouse");
     }
 
     @Override

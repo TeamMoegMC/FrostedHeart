@@ -19,26 +19,26 @@
 
 package com.teammoeg.frostedheart.content.town.buildings.hunting;
 
+import java.util.function.Supplier;
+
 import com.teammoeg.chorda.block.CEntityBlock;
-import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
-import com.teammoeg.chorda.math.CMath;
 import com.teammoeg.chorda.text.Components;
-import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.content.town.block.AbstractTownBuildingBlock;
+import com.teammoeg.frostedheart.util.CConstants;
 import com.teammoeg.frostedheart.util.client.FHClientUtils;
 
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.block.entity.BlockEntityType;
-import net.minecraft.world.InteractionResult;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
-
-import java.util.function.Supplier;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraftforge.network.NetworkHooks;
 
 public class HuntingBaseBlock extends AbstractTownBuildingBlock implements CEntityBlock<HuntingBaseBlockEntity> {
     public HuntingBaseBlock(Properties blockProps) {
@@ -63,23 +63,12 @@ public class HuntingBaseBlock extends AbstractTownBuildingBlock implements CEnti
             }
             te.getBuilding().ifPresentOrElse(building -> {
                 te.refresh_safe(building);
-                AbstractTownBuildingBlock.displayBasicInfo(player, building);
-                player.displayClientMessage(Components.str("Raw temperature: " +
-                        CMath.round(building.temperature, 2)), false);
-                player.displayClientMessage(Components.str("Temperature modifier: " +
-                        CMath.round(te.getTemperatureModifier(), 2)), false);
-                player.displayClientMessage(Components.str("Effective temperature: " + String.format("%.2f", building.getEffectiveTemperature()) + "(Temperature " + (building.isTemperatureValid() ? "Valid" : "Invalid") + ")"), false);
-                if(building.isBuildingWorkable())
-                    player.displayClientMessage(Components.str("MaxResident: " + building.maxResidents) , false);
-                player.displayClientMessage(Components.str("TanningRackNum: " + building.tanningRackNum), false);
-                player.displayClientMessage(Components.str("Volume: " + building.volume), false);
-                player.displayClientMessage(Components.str("Area: " + building.area), false);
-                player.displayClientMessage(Components.str("Rating: " +
-                        CMath.round(building.rating, 2)), false);
-            }, () -> player.displayClientMessage(Components.str("No corresponding town building instance found."), false));
+                NetworkHooks.openScreen((ServerPlayer) player, te, pos);
+            }, () -> player.displayClientMessage(Components.str(CConstants.NO_CORRESPONDING_TOWN_BUILDING_INSTANCE_FOUND), false));
             return InteractionResult.SUCCESS;
         }
-        return InteractionResult.PASS;
+        // Claim the click on the client too, so a held item (the Mayor's Seal, say) is not used as well.
+        return worldIn.isClientSide && handIn == InteractionHand.MAIN_HAND ? InteractionResult.SUCCESS : InteractionResult.PASS;
     }
 
 

@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.content.climate.block.generator;
 
 import java.util.Optional;
+import java.util.UUID;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -29,20 +30,25 @@ import com.teammoeg.chorda.capability.capabilities.ItemHandlerWrapper;
 import com.teammoeg.chorda.dataholders.SpecialData;
 import com.teammoeg.chorda.dataholders.SpecialDataHolder;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
+import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.chorda.io.CodecUtil;
 import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedheart.bootstrap.common.FHSpecialDataTypes;
-import com.teammoeg.frostedheart.util.Lang;
+import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticField;
+import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalFieldKey;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftGameplayFields;
+import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
+import com.teammoeg.frostedheart.content.town.observation.TownSignalEvent;
 import com.teammoeg.frostedresearch.FRSpecialDataTypes;
 import com.teammoeg.frostedresearch.data.ResearchVariant;
 
-import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -58,6 +64,8 @@ import net.minecraftforge.items.ItemStackHandler;
  * See {@link FHSpecialDataTypes}
  */
 public class GeneratorData implements SpecialData {
+    public static final ResourceLocation HEAT_FIELD_PROVIDER = new ResourceLocation("frostedheart", "generator");
+    private transient ThermalFieldKey gameplayFieldKey;
     public static final int INPUT_SLOT = 0;
     public static final int OUTPUT_SLOT = 1;
     public static final Codec<GeneratorData> CODEC = RecordCodecBuilder.create(t -> t.group(
@@ -71,8 +79,8 @@ public class GeneratorData implements SpecialData {
                     .flag("isActive", o -> o.isActive)
                     .flag("isBroken", o -> o.isBroken).build(),
             Codec.FLOAT.fieldOf("steamLevel").forGetter(o -> o.steamLevel),
-            Codec.FLOAT.fieldOf("powerLevel").forGetter(o -> o.power),
-            Codec.FLOAT.optionalFieldOf("lastPowerLevel",0f).forGetter(o -> o.power),
+            Codec.FLOAT.optionalFieldOf("powerLevel", 0f).forGetter(o -> o.legacyOutletHeat),
+            Codec.LONG.optionalFieldOf("baseAccountedThrough", -1L).forGetter(o -> o.baseAccountedThrough),
             Codec.INT.optionalFieldOf("heated",0).forGetter(o -> o.heated),
             Codec.INT.optionalFieldOf("ranged",0).forGetter(o -> o.ranged),
             Codec.FLOAT.fieldOf("tempLevel").forGetter(o -> o.TLevel),
@@ -80,6 +88,7 @@ public class GeneratorData implements SpecialData {
             CompoundTag.CODEC.fieldOf("items").forGetter(o -> o.inventory.serializeNBT()),
             ItemStack.CODEC.optionalFieldOf("res",ItemStack.EMPTY).forGetter(o -> o.currentItem),
             BlockPos.CODEC.optionalFieldOf("actualPos").forGetter(o -> Optional.ofNullable(o.actualPos)),
+            Codec.SHORT.optionalFieldOf("masterYPosInMB", (short) 0).forGetter(o -> o.masterYPosInMB),
             ResourceLocation.CODEC.optionalFieldOf("dim").forGetter(o -> o.dimension == null ? Optional.empty() : Optional.of(o.dimension.location()))
     ).apply(t, GeneratorData::new));
     public final ItemStackHandler inventory = new ItemStackHandler(2) {
@@ -113,20 +122,63 @@ public class GeneratorData implements SpecialData {
     public int overdriveLevel = 0;
     public int heated, ranged;
     public float steamLevel;
-    public float lastPower;
-    public float power;
+    // Old saves stored the same offer twice. Only one copy can seed a legacy outlet.
+    private float legacyOutletHeat;
+    /** Last game tick covered by a town batch, including a failed batch. Kept across a reload. */
+    public long baseAccountedThrough = -1;
+    /** A live step only needs in-memory deduplication; idle ticks must not alter the team save. */
+    private transient long lastLiveBaseTick = -1;
     public boolean isWorking, isOverdrive, isActive, isBroken;
     public float TLevel, RLevel;
     public ItemStack currentItem = ItemStack.EMPTY;
     public BlockPos actualPos = null;
-    
+    public short masterYPosInMB;
+
     public ResourceKey<Level> dimension;
 
     public GeneratorData(SpecialDataHolder teamData) {
     }
 
+    /** Reports the existing team state without advancing fuel or loading the tower chunk. */
+    public void publishGameplayHeat(ServerLevel level, UUID owner) {
+        if (!level.dimension().equals(dimension)) return;
+        int radius = getRadius();
+        int delta = getTempMod();
+        if (actualPos == null || radius <= 0 || delta <= 0) {
+            removeGameplayHeat(level.getServer());
+            return;
+        }
+        if (gameplayFieldKey == null || gameplayFieldKey.ownerHigh() != owner.getMostSignificantBits()
+                || gameplayFieldKey.ownerLow() != owner.getLeastSignificantBits()) {
+            removeGameplayHeat(level.getServer());
+            gameplayFieldKey = ThermalFieldKey.of(HEAT_FIELD_PROVIDER, owner, 0);
+        }
+        MinecraftGameplayFields.upsertSphere(level, gameplayFieldKey, 0,
+                ThermalAnalyticField.CombineMode.FLOOR_FROM_NATURAL,
+                actualPos.getX() + 0.5D, actualPos.getY() - masterYPosInMB + 0.5D,
+                actualPos.getZ() + 0.5D, radius, delta, GeneratorHeatFieldModel.CENTER_BOOST_CELSIUS);
+    }
 
-    public GeneratorData(int process, int processMax, int overdriveLevel, boolean[] flags, float steamLevel, float power,float lastPower, int heated, int ranged, float tLevel, float rLevel, CompoundTag inventory, ItemStack currentItem, Optional<BlockPos> actualPos, Optional<ResourceLocation> dimension) {
+    public void removeGameplayHeat(MinecraftServer server) {
+        if (gameplayFieldKey == null || dimension == null || server == null) return;
+        ServerLevel previous = server.getLevel(dimension);
+        if (previous != null) MinecraftGameplayFields.remove(previous, gameplayFieldKey);
+    }
+
+    /** Disassembly can run after the master's block entity has already lost its state. */
+    public static void unregister(Level world, BlockPos master) {
+        if (!(world instanceof ServerLevel level) || CTeamDataManager.INSTANCE == null) return;
+        for (TeamDataHolder team : CTeamDataManager.INSTANCE.getAllData()) {
+            GeneratorData data = team.getOptional(FHSpecialDataTypes.GENERATOR_DATA).orElse(null);
+            if (data != null && master.equals(data.actualPos) && level.dimension().equals(data.dimension)) {
+                data.removeGameplayHeat(level.getServer());
+                data.actualPos = null;
+            }
+        }
+    }
+
+
+    public GeneratorData(int process, int processMax, int overdriveLevel, boolean[] flags, float steamLevel, float legacyOutletHeat, long baseAccountedThrough, int heated, int ranged, float tLevel, float rLevel, CompoundTag inventory, ItemStack currentItem, Optional<BlockPos> actualPos,short masterYPosInMB, Optional<ResourceLocation> dimension) {
         super();
         this.process = process;
         this.processMax = processMax;
@@ -134,8 +186,8 @@ public class GeneratorData implements SpecialData {
         this.steamLevel = steamLevel;
         this.heated = heated;
         this.ranged = ranged;
-        this.power = power;
-        this.lastPower=lastPower;
+        this.legacyOutletHeat = legacyOutletHeat;
+        this.baseAccountedThrough = baseAccountedThrough;
         this.isWorking = flags[0];
         this.isOverdrive = flags[1];
         this.isActive = flags[2];
@@ -145,6 +197,7 @@ public class GeneratorData implements SpecialData {
         this.inventory.deserializeNBT(inventory);
         this.currentItem = currentItem;
         this.actualPos = actualPos.orElse(null);
+        this.masterYPosInMB = masterYPosInMB;
         this.dimension = dimension.map(t -> ResourceKey.create(Registries.DIMENSION, t)).orElse(null);
     }
 
@@ -174,20 +227,29 @@ public class GeneratorData implements SpecialData {
             inventory.extractItem(INPUT_SLOT, count, false);
             currentItem = recipe.output.copy();
             currentItem.setCount(currentItem.getCount());
-            double effi = getEfficiency(teamData);
-            this.process = (int) (recipe.time * effi);
-            this.processMax = process;
+            FHConfig.Server.Town.GeneratorT1 config = FHConfig.SERVER.TOWN.GENERATOR_T1;
+            int loadedProcessTicks = GeneratorFuelModel.effectiveFuelProcessTicks(
+                    recipe.time,
+                    config.baseFuelDurationMultiplier.get(),
+                    getEfficiencyResearchBonus(teamData));
+            this.process = GeneratorFuelModel.addFuelProcessTicks(process, loadedProcessTicks);
+            this.processMax = loadedProcessTicks;
             return true;
         }
-        if (this.processMax != 0) {
-            this.process = 0;
+        if (this.process <= 0) {
             processMax = 0;
         }
         return false;
     }
 
     protected double getEfficiency(SpecialDataHolder<?> teamData) {
-        return teamData.getData(FRSpecialDataTypes.RESEARCH_DATA).getVariantDouble(ResearchVariant.GENERATOR_EFFICIENCY) + 0.7;
+        return getEfficiencyResearchBonus(teamData)
+                + FHConfig.SERVER.TOWN.GENERATOR_T1.baseFuelDurationMultiplier.get();
+    }
+
+    protected double getEfficiencyResearchBonus(SpecialDataHolder<?> teamData) {
+        return teamData.getData(FRSpecialDataTypes.RESEARCH_DATA)
+                .getVariantDouble(ResearchVariant.GENERATOR_EFFICIENCY);
     }
 
 	public GeneratorRecipe getRecipe(Level w,ItemStack stack) {
@@ -215,115 +277,134 @@ public class GeneratorData implements SpecialData {
         return 64;
     }
     
-    /**
-     * Core tick function for generator called in HeatingLogic#tickFuel
-     * It does the internal logic for fuel and heating.
-     * But does not update the heat adjust. That is done in HeatingLogic#serverTick
-     * @param w
-     */
-    public void tick(Level w,SpecialDataHolder<?> teamData) {
-        isActive = tickFuelProcess(w,teamData);
-        tickHeatedProcess(w);
-
+    /** Advances the base tower simulation only for a tick that was not already processed by the town. */
+    public void tickBlock(Level world, SpecialDataHolder<?> team) {
+        long tick = world.getGameTime();
+        if (tick <= baseAccountedThrough || tick <= lastLiveBaseTick) return;
+        settleBase(world, team, 1);
+        lastLiveBaseTick = tick;
     }
 
-    public void tickHeatedProcess(Level world) {
+    /** At level START the overworld has yet to advance gameTime; derived levels already share the advanced clock. */
+    public void townTick(Level world, SpecialDataHolder<?> team) {
+        if (actualPos == null) return;
+        int interval = FHConfig.SERVER.TOWN.townUpdateIntervalGameTicks.get();
+        long first = world.getGameTime() + (world.dimension().equals(Level.OVERWORLD) ? 1L : 0L);
+        long end = first + interval - 1L;
+        long covered = Math.max(baseAccountedThrough, lastLiveBaseTick);
+        if (end <= covered) return;
+        int unsettled = (int) (end - Math.max(first - 1L, covered));
+        settleBase(world, team, unsettled);
+        baseAccountedThrough = end;
+    }
+
+    private void settleBase(Level world, SpecialDataHolder<?> team, int ticks) {
+        isActive = tickFuelProcess(world, team, ticks);
+        tickHeatedProcess(world, ticks);
+    }
+
+    public void tickHeatedProcess(Level world, int ticks) {
         int heatedMax = getMaxHeated();
         int rangedMax = getMaxRanged();
-        
-        if (isActive) {
-            if (heated != heatedMax) {
-                if (world.random.nextFloat() < heatChance * (isOverdrive ? 2 : 1)) {
-                    if (heated < heatedMax) {
-                        heated++;
-                    } else {
-                        heated--;
+
+        for (int i = 0; i < ticks; i++) {
+            if (isActive) {
+                if (heated != heatedMax) {
+                    if (world.random.nextFloat() < heatChance * (isOverdrive ? 2 : 1)) {
+                        if (heated < heatedMax) heated++;
+                        else heated--;
                     }
                 }
-            }
-            if (ranged != rangedMax) {
-                if (world.random.nextFloat() < heatChance * (isOverdrive ? 2 : 1)) {
-                    if (ranged < rangedMax) {
-                        ranged++;
-                    } else {
-                        ranged--;
+                if (ranged != rangedMax) {
+                    if (world.random.nextFloat() < heatChance * (isOverdrive ? 2 : 1)) {
+                        if (ranged < rangedMax) ranged++;
+                        else ranged--;
                     }
                 }
-            }
-        } else {
-            if (heated > 0) {
-                if (world.random.nextFloat() < heatChance * 2) {
+            } else {
+                if (heated > 0 && world.random.nextFloat() < heatChance * 2) {
                     heated--;
                 }
-            }
-            if (ranged >0) {
-            	if (world.random.nextFloat() < heatChance * 2) {
-            		ranged --;
+                if (ranged > 0 && world.random.nextFloat() < heatChance * 2) {
+                    ranged--;
                 }
             }
         }
         TLevel = heated / 100F;
         RLevel = ranged / 100F;
-
     }
+
     public boolean hasFuel() {
     	return process>0||!inventory.getStackInSlot(INPUT_SLOT).isEmpty();
     }
-    private static final Style WARN_STYLE=Style.EMPTY.withColor(ChatFormatting.RED).withBold(true);
-    public boolean tickFuelProcess(Level w,SpecialDataHolder<?> teamData) {
+    public boolean tickFuelProcess(Level w,SpecialDataHolder<?> teamData,int ticks) {
 
-        boolean hasFuel = true;
         int lastOverdrive=overdriveLevel;
         if (isBroken)
             return false;
-        overdriveLevel -= 5 * (teamData.getData(FRSpecialDataTypes.RESEARCH_DATA).getVariantDouble(ResearchVariant.OVERDRIVE_RECOVER) + 1);
-        boolean isWorking=false;
+        overdriveLevel -= 5 * ticks * (teamData.getData(FRSpecialDataTypes.RESEARCH_DATA).getVariantDouble(ResearchVariant.OVERDRIVE_RECOVER) + 1);
+
+        boolean paidBase = false;
         
         if(this.isWorking) {
-        	int baseFuelCost=1;
-        	float maxPower=steamLevel*25;//calculate max steam heat
-        	float powerRemain=Math.max(0, maxPower-lastPower);//then calculate heat required to generate 
-        	double efficiency=getHeatEfficiency(teamData);//get team heat efficiency
-        	
-            float actualPowerCost=(float) (powerRemain/efficiency/25f*8f);//25 heat per 8 fuel tick
-            int extraCost=Mth.floor(actualPowerCost);
-           
-	        if (isOverdrive) {
-	        	baseFuelCost+=1;
-	        }
-	        //System.out.println(baseFuelCost+","+extraCost);
-            while (process <= baseFuelCost+extraCost && hasFuel) {
-                hasFuel = consumesFuel(w,teamData);
+            FHConfig.Server.Town.GeneratorT1 config = FHConfig.SERVER.TOWN.GENERATOR_T1;
+            int baseFuelCost = Math.multiplyExact(
+                    ticks, config.baseProcessTicksPerGameTick.get());
+
+            if (isOverdrive) {
+                baseFuelCost = Math.addExact(baseFuelCost, Math.multiplyExact(
+                        ticks, config.overdriveExtraProcessTicksPerGameTick.get()));
             }
-           
+
+            loadFuelFor(w, teamData, baseFuelCost);
             if (process >= baseFuelCost) {
                 process -= baseFuelCost;
-                isWorking=true;
+                paidBase = true;
                 if(isOverdrive) {
-	                overdriveLevel += 20;
+                    overdriveLevel += 20 * ticks;
 	                if (overdriveLevel >= this.getMaxOverdrive()) {
 	                    isBroken = true;
 	                }
                 }
             }
-            if(isWorking) {
-            	int actualCost=Math.min(extraCost, process);
-            	process-=actualCost;
-            	power=lastPower+(float)(efficiency*actualCost/8f*25);//refills power
-            	
-            }
-	        if(teamData instanceof TeamDataHolder team) {
+            if(teamData instanceof TeamDataHolder team) {
 	        	if(lastOverdrive<=getCriticalOverdriveValue()&&overdriveLevel>getCriticalOverdriveValue()) {
-		        	team.forEachOnline(t->t.sendSystemMessage(Lang.translateTooltip("generator.critical").withStyle(WARN_STYLE)));
+                    team.getData(FHSpecialDataTypes.TOWN_DATA).queueTowerOverdriveWarning(TownSignalEvent.Type.TOWER_OVERDRIVE_CRITICAL);
 		        }else
 		        if(lastOverdrive<=getWarningOverdriveValue()&&overdriveLevel>getWarningOverdriveValue()) {
-		        	team.forEachOnline(t->t.sendSystemMessage(Lang.translateTooltip("generator.warning").withStyle(WARN_STYLE)));
+                    team.getData(FHSpecialDataTypes.TOWN_DATA).queueTowerOverdriveWarning(TownSignalEvent.Type.TOWER_OVERDRIVE_WARNING);
 		        }
 	        }
         }
-        lastPower=0;
         overdriveLevel=Math.max(0, overdriveLevel);
-        return isWorking;
+        return paidBase;
+    }
+
+    private void loadFuelFor(Level world, SpecialDataHolder<?> team, int cost) {
+        while (GeneratorFuelModel.shouldLoadNextFuel(process, cost) && consumesFuel(world, team)) {
+            // Carry the previous item's unused process ticks across the refill.
+        }
+    }
+
+    /** Buys only missing pressure in a live T2 outlet, separately from its already settled base burn. */
+    public float buyOutletHeat(Level world, SpecialDataHolder<?> team, float remainingHeat) {
+        if (!isActive || !isWorking || isBroken) return 0;
+        float deficit = steamLevel * 25F - remainingHeat;
+        if (deficit <= 0) return 0;
+        double heatPerProcess = getHeatEfficiency(team) * 25D / 8D;
+        int requested = Mth.floor(deficit / heatPerProcess);
+        if (requested <= 0) return 0;
+        loadFuelFor(world, team, requested);
+        int paid = Math.min(process, requested);
+        process -= paid;
+        return (float) (paid * heatPerProcess);
+    }
+
+    /** Takes the old pending offer once; its duplicate legacy lastPowerLevel is deliberately ignored. */
+    public float takeLegacyOutletHeat() {
+        float saved = legacyOutletHeat;
+        legacyOutletHeat = 0;
+        return saved;
     }
 
     public void onPosChange() {
@@ -333,9 +414,9 @@ public class GeneratorData implements SpecialData {
         RLevel = 0;
         process = 0;
         processMax = 0;
-        power = 0;
-        lastPower=0;
-        
+        legacyOutletHeat = 0;
+        baseAccountedThrough = -1;
+        lastLiveBaseTick = -1;
     }
 
     protected double getHeatEfficiency(SpecialDataHolder<?> teamData) {
@@ -372,32 +453,27 @@ public class GeneratorData implements SpecialData {
     }
     /**
      * Get the actual range of the heating device.
-     * The range is calculated by the formula:
-     * 12 + 4 * (rangeLevel - 1) if rangeLevel>1
-     * <p>
-     * The Base range at level 1 is 12 blocks.
-     * For each additional level, the range increases by 4 blocks.
+     * The base radius and additional radius per level come from FHConfig;
+     * their source defaults live in TownModelParameters.Defaults.
      *
      * @return in blocks
      */
     public int getRadius() {
-        float rlevel = RLevel;
-        if (rlevel <= 1)
-            return (int) (16 * rlevel);
-        return (int) (16 + (rlevel - 1) * 8);
+        return GeneratorHeatFieldModel.radiusBlocks(
+                RLevel,
+                FHConfig.SERVER.TOWN.GENERATOR_T1.baseRadiusBlocks.get(),
+                FHConfig.SERVER.TOWN.GENERATOR_T1.additionalRadiusPerLevelBlocks.get());
     }
 
     /**
      * Get the actual temperature modification of the heating device.
-     * The temperature modification is calculated by the formula:
-     * 10 * temperatureLevel
-     * <p>
-     * The Base temperature modification at level 1 is 10.
-     * For each additional level, the temperature modification increases by 10.
+     * The temperature increase per level comes from FHConfig; its source
+     * default lives in TownModelParameters.Defaults.
      *
      * @return in degrees
      */
     public int getTempMod() {
-        return (int) (TLevel * 10);
+        return GeneratorHeatFieldModel.temperatureCelsius(
+                TLevel, FHConfig.SERVER.TOWN.GENERATOR_T1.temperaturePerLevelCelsius.get());
     }
 }

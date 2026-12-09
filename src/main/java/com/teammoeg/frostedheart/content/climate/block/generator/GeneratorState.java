@@ -90,10 +90,9 @@ public class GeneratorState extends HeatingState {
         	TeamDataHolder teamData=data.get();
         	GeneratorData dat=teamData.getData(FHSpecialDataTypes.GENERATOR_DATA);
         	
-        	if(origin.equals(dat.actualPos)) {
-        		dat.tick(level, teamData);
-        		dat.lastPower=endpoint.getHeat();
-        		endpoint.setHeat(dat.power);
+            if(origin.equals(dat.actualPos) && level.dimension().equals(dat.dimension)) {
+                dat.tickBlock(level, teamData);
+                updateOutlet(level, teamData, dat);
                 endpoint.setTempLevel(dat.TLevel);
                 this.setRangeLevel(dat.RLevel);
         		this.setTempLevel(dat.TLevel);
@@ -104,6 +103,10 @@ public class GeneratorState extends HeatingState {
         this.setRangeLevel(0);
     	this.setTempLevel(0);
     }
+    /** T1 has no steam outlet; T2 settles its real provider after network extraction. */
+    protected void updateOutlet(Level level, TeamDataHolder team, GeneratorData data) {
+    }
+
     /**
      * @param origin the origin to check
      * @return if the GeneratorData from the owned team with the given origin is present.
@@ -118,13 +121,16 @@ public class GeneratorState extends HeatingState {
      * @param level  the level to check
      * @param origin the origin to check
      */
-    public void regist(Level level, BlockPos origin) {
+    public void regist(Level level, BlockPos origin,short masterYPosInMB) {
         getDataNoCheck().ifPresent(t -> {
-            if (!origin.equals(t.actualPos)) {
+            if (!origin.equals(t.actualPos) || !level.dimension().equals(t.dimension)
+                    || t.masterYPosInMB != masterYPosInMB) {
+                t.removeGameplayHeat(level.getServer());
                 t.onPosChange();
                 onDataChange();
             }
             t.actualPos = origin;
+            t.masterYPosInMB = masterYPosInMB;
             t.dimension = level.dimension();
         });
     }
@@ -136,7 +142,7 @@ public class GeneratorState extends HeatingState {
      * @param level  the level to check
      * @param origin the origin to check
      */
-    public void tryRegist(Level level, BlockPos origin) {
+    public void tryRegist(Level level, BlockPos origin, short masterYPosInMB) {
         getDataNoCheck().ifPresent(t -> {
             if (t.actualPos==null) {
                 if (!origin.equals(t.actualPos)) {
@@ -144,6 +150,7 @@ public class GeneratorState extends HeatingState {
                     onDataChange();
                 }
                 t.actualPos = origin;
+                t.masterYPosInMB = masterYPosInMB;
                 t.dimension = level.dimension();
             }
         });

@@ -31,7 +31,6 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import org.apache.logging.log4j.Marker;
 import org.apache.logging.log4j.MarkerManager;
-import org.objectweb.asm.Type;
 
 import com.teammoeg.frostedscenario.ScenarioExecutor.ScenarioMethod;
 import com.teammoeg.frostedscenario.client.IClientScene;
@@ -44,8 +43,8 @@ import com.teammoeg.frostedscenario.runner.ScenarioConductor;
 import com.teammoeg.frostedscenario.runner.ScenarioContext;
 import com.teammoeg.frostedscenario.runner.trigger.IVarTrigger;
 
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.loading.FMLPaths;

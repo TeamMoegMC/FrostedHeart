@@ -30,7 +30,6 @@ public class RequestLogisticChest extends LogisticChest {
 
 	@Override
 	public boolean fillable() {
-		// TODO Auto-generated method stub
 		return false;
 	}
 

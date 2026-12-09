@@ -19,12 +19,16 @@
 
 package com.teammoeg.frostedheart.bootstrap.common;
 
+import com.teammoeg.frostedheart.content.climate.block.sensor.*;
+
+import com.teammoeg.frostedheart.content.town.buildings.dispatch.*;
 import com.google.common.collect.ImmutableSet;
 import com.simibubi.create.content.kinetics.base.HalfShaftInstance;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntityRenderer;
 import com.simibubi.create.content.kinetics.base.SingleRotatingInstance;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.block.wardrobe.WardrobeBlockEntity;
+import com.teammoeg.frostedheart.content.climate.player.thermalitem.ThermalReservoirBlockEntity;
 import com.teammoeg.frostedheart.content.decoration.RelicChestTileEntity;
 import com.teammoeg.frostedheart.content.incubator.HeatIncubatorTileEntity;
 import com.teammoeg.frostedheart.content.incubator.IncubatorTileEntity;
@@ -42,9 +46,14 @@ import com.teammoeg.frostedheart.content.steamenergy.steamcore.HalfShaftRenderer
 import com.teammoeg.frostedheart.content.steamenergy.steamcore.SteamCoreTileEntity;
 import com.teammoeg.frostedheart.content.town.buildings.house.HouseBlockEntity;
 import com.teammoeg.frostedheart.content.town.buildings.hunting.HuntingBaseBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.logistics.TransportStationBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.institute.ResearchInstituteBlockEntity;
 import com.teammoeg.frostedheart.content.town.buildings.mine.MineBaseBlockEntity;
 import com.teammoeg.frostedheart.content.town.buildings.mine.MineBlockEntity;
 import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseInterfaceBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseLevelEmitterBlockEntity;
+import com.teammoeg.frostedheart.content.town.transport.device.P2PTerminalBlockEntity;
 import com.teammoeg.frostedheart.content.utility.gunpowderbarrel.GunpowderBarrelBlockEntity;
 import com.teammoeg.frostedheart.content.utility.incinerator.GasVentTileEntity;
 import com.teammoeg.frostedheart.content.utility.incinerator.OilBurnerTileEntity;
@@ -73,6 +82,15 @@ public class FHBlockEntityTypes {
 
     public static final DeferredRegister<BlockEntityType<?>> REGISTER = DeferredRegister.create(
             ForgeRegistries.BLOCK_ENTITY_TYPES, FHMain.MODID);
+    public static final RegistryObject<BlockEntityType<com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlockEntity>> CULTIVATED_OAK = REGISTER.register(
+            "cultivated_oak_sapling", makeType(com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlockEntity::new,
+                    FHBlocks.CULTIVATED_OAK::get, FHBlocks.CULTIVATED_SPRUCE::get, FHBlocks.CULTIVATED_BIRCH::get,
+                    FHBlocks.CULTIVATED_JUNGLE::get, FHBlocks.CULTIVATED_ACACIA::get, FHBlocks.CULTIVATED_DARK_OAK::get,
+                    FHBlocks.CULTIVATED_MANGROVE::get, FHBlocks.CULTIVATED_CHERRY::get));
+    public static final RegistryObject<BlockEntityType<ThermalReservoirBlockEntity>> THERMAL_RESERVOIR = REGISTER.register(
+            "thermal_reservoir", makeType(ThermalReservoirBlockEntity::new,
+                    FHBlocks.WARM_STONE::get, FHBlocks.HOT_WATER_BAG::get)
+    );
     public static final RegistryObject<BlockEntityType<HeatPipeTileEntity>> HEATPIPE = REGISTER.register(
             "heat_pipe", makeType(HeatPipeTileEntity::new, FHBlocks.HEAT_PIPE::get)
     );
@@ -137,6 +155,20 @@ public class FHBlockEntityTypes {
     public static final RegistryObject<BlockEntityType<WarehouseBlockEntity>> WAREHOUSE = REGISTER.register(
             "warehouse", makeType(WarehouseBlockEntity::new, FHBlocks.WAREHOUSE::get)
     );
+    public static final RegistryObject<BlockEntityType<WarehouseInterfaceBlockEntity>> WAREHOUSE_INTERFACE = REGISTER.register(
+            "warehouse_interface", makeType(WarehouseInterfaceBlockEntity::new, FHBlocks.WAREHOUSE_INTERFACE::get)
+    );
+    public static final RegistryObject<BlockEntityType<TemperatureSensorBlockEntity>> TEMPERATURE_SENSOR = REGISTER.register(
+            "temperature_sensor", makeType(TemperatureSensorBlockEntity::new, FHBlocks.TEMPERATURE_SENSOR::get));
+    public static final RegistryObject<BlockEntityType<WarehouseLevelEmitterBlockEntity>> WAREHOUSE_LEVEL_EMITTER = REGISTER.register(
+            "warehouse_level_emitter", makeType(WarehouseLevelEmitterBlockEntity::new, FHBlocks.WAREHOUSE_LEVEL_EMITTER::get)
+    );
+    public static final RegistryObject<BlockEntityType<P2PTerminalBlockEntity>> P2P_TERMINAL = REGISTER.register(
+            "p2p_terminal", makeType(P2PTerminalBlockEntity::new,
+                    FHBlocks.SHIPPING_TERMINAL::get,
+                    FHBlocks.RECEIVING_TERMINAL::get,
+                    FHBlocks.BIDIRECTIONAL_LOGISTICS_TERMINAL::get)
+    );
     public static final RegistryObject<BlockEntityType<MineBlockEntity>> MINE = REGISTER.register(
             "mine", makeType(MineBlockEntity::new, FHBlocks.MINE::get)
     );
@@ -145,6 +177,16 @@ public class FHBlockEntityTypes {
     );
     public static final RegistryObject<BlockEntityType<HuntingBaseBlockEntity>> HUNTING_BASE = REGISTER.register(
             "hunting_base", makeType(HuntingBaseBlockEntity::new, FHBlocks.HUNTING_BASE::get)
+    );
+    public static final RegistryObject<BlockEntityType<LaborDispatchBlockEntity>> LABOR_DISPATCH = REGISTER.register(
+            "labor_dispatch", makeType(LaborDispatchBlockEntity::new, FHBlocks.LABOR_DISPATCH::get)
+    );
+
+    public static final RegistryObject<BlockEntityType<TransportStationBlockEntity>> TRANSPORT_STATION = REGISTER.register(
+            "transport_station", makeType(TransportStationBlockEntity::new, FHBlocks.TRANSPORT_STATION::get)
+    );
+    public static final RegistryObject<BlockEntityType<ResearchInstituteBlockEntity>> RESEARCH_INSTITUTE = REGISTER.register(
+            "research_institute", makeType(ResearchInstituteBlockEntity::new, FHBlocks.RESEARCH_INSTITUTE::get)
     );
 
     public static final RegistryObject<BlockEntityType<WardrobeBlockEntity>> WARDROBE = REGISTER.register(

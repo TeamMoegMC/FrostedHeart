@@ -19,7 +19,6 @@
 
 package com.teammoeg.chorda.io;
 
-import blusunrize.immersiveengineering.api.crafting.IngredientWithSize;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.mojang.datafixers.util.Either;
@@ -29,18 +28,18 @@ import com.mojang.serialization.DataResult.PartialResult;
 import com.mojang.serialization.codecs.EitherMapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.teammoeg.chorda.Chorda;
+import com.teammoeg.chorda.asm.AccessorFactory;
 import com.teammoeg.chorda.io.codec.*;
 import com.teammoeg.chorda.io.codec.BooleansCodec.BooleanCodecBuilder;
 import com.teammoeg.chorda.io.nbtbuilder.ArrayNBTBuilder;
 import com.teammoeg.chorda.util.CRegistryHelper;
+import com.teammoeg.chorda.util.struct.CurryApplicativeTemplate;
+import com.teammoeg.chorda.util.struct.CurryApplicativeTemplate.*;
 
 import io.netty.handler.codec.DecoderException;
 import io.netty.handler.codec.EncoderException;
 import net.minecraft.ResourceLocationException;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.MappedRegistry;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
@@ -61,7 +60,6 @@ import java.util.Map.Entry;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
-import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -82,8 +80,14 @@ public class CodecUtil {
 	 */
 	public static class DispatchNameCodecBuilder<A>{
 		Map<Class<? extends A>,String> classes=new LinkedHashMap<>();
-		Map<String,Codec<? extends A>> codecs=new LinkedHashMap<>();
+		Map<String,Supplier<? extends Codec<? extends A>>> codecs=new LinkedHashMap<>();
 		public <T extends A> DispatchNameCodecBuilder<A> type(String type,Class<T> clazz,Codec<T> codec){
+			classes.put(clazz, type);
+			codecs.put(type, () -> codec);
+			return this;
+		}
+		public <T extends A> DispatchNameCodecBuilder<A> typeLazy(String type, Class<T> clazz,
+				Supplier<? extends Codec<T>> codec) {
 			classes.put(clazz, type);
 			codecs.put(type, codec);
 			return this;
@@ -91,20 +95,35 @@ public class CodecUtil {
 		public <T extends A> DispatchNameCodecBuilder<A> type(Class<T> clazz,Codec<T> codec){
 			String type="n"+classes.size();
 			classes.put(clazz, type);
-			codecs.put(type, codec);
+			codecs.put(type, () -> codec);
 			return this;
 		}
 		public Codec<A> buildByName(){
-			return Codec.STRING.dispatch(o->ImmutableMap.copyOf(classes).get(o.getClass()), ImmutableMap.copyOf(codecs)::get);
+			Map<String, Supplier<? extends Codec<? extends A>>> codecs = ImmutableMap.copyOf(this.codecs);
+			return Codec.STRING.dispatch(o->ImmutableMap.copyOf(classes).get(o.getClass()), key -> codecs.get(key).get());
 		}
 		public Codec<A> buildByInt(){
 			List<Class<? extends A>> classes=new ArrayList<>();
-			List<Codec<? extends A>> codecs=new ArrayList<>();
+			List<Supplier<? extends Codec<? extends A>>> codecs=new ArrayList<>();
 			for(Entry<Class<? extends A>, String> name:this.classes.entrySet()) {
 				classes.add(name.getKey());
 				codecs.add(this.codecs.get(name.getValue()));
 			}
-			return Codec.INT.dispatch(o->ImmutableList.copyOf(classes).indexOf(o.getClass()), ImmutableList.copyOf(codecs)::get);
+			List<Supplier<? extends Codec<? extends A>>> immutableCodecs = ImmutableList.copyOf(codecs);
+			return Codec.INT.dispatch(o->ImmutableList.copyOf(classes).indexOf(o.getClass()), index -> immutableCodecs.get(index).get());
+		}
+		/**
+		 * 编码时始终按类型名称（字符串key）分发，解码时优先按名称解析，失败则回退到旧版整数索引。
+		 * 用于从 {@link #buildByInt()} 迁移到字符串分发时保持旧存档兼容：
+		 * 旧数据（int索引）仍可读取，重新保存后自动升级为字符串key，且新增类型不再受注册顺序约束。
+		 * <p>
+		 * Encodes always by type name (string key); decodes by name first, falling back to the
+		 * legacy integer index. Use this to migrate from {@link #buildByInt()} while keeping old
+		 * saves readable — legacy int data still loads and is upgraded to string keys on next save.
+		 */
+		public Codec<A> buildByNameWithLegacyInt(){
+			return Codec.either(buildByName(), buildByInt())
+					.xmap(e->e.map(Function.identity(), Function.identity()), Either::left);
 		}
 		public Codec<A> build(){
 			return new CompressDifferCodec<>(buildByName(),buildByInt());
@@ -528,6 +547,11 @@ public class CodecUtil {
 	public static <A> DispatchNameCodecBuilder<A> dispatch(Class<A> clazz){
 		return new DispatchNameCodecBuilder<A>();
 	}
+	public static <A> DataResult<A> nonNull(A data,Supplier<String> message){
+		if(data!=null)
+			return DataResult.success(data);
+		return DataResult.error(message);
+	}
 	public static class Test{
 		public int test;
 
@@ -545,6 +569,77 @@ public class CodecUtil {
 			return "Test [test=" + test + "]";
 		}
 		
+	}
+	@SuppressWarnings("rawtypes")
+	private static Function<RecordCodecBuilder,Function> getRecGetter=AccessorFactory.accessor(RecordCodecBuilder.class, "getter", Function.class);
+	@SuppressWarnings("rawtypes")
+	private static Function<RecordCodecBuilder,Function> getEncGetter=AccessorFactory.accessor(RecordCodecBuilder.class, "encoder", Function.class);
+	@SuppressWarnings("rawtypes")
+	private static Function<RecordCodecBuilder,MapDecoder> getCodecGetter=AccessorFactory.accessor(RecordCodecBuilder.class, "decoder", MapDecoder.class);
+	private static record RecordTarget<O>(Function<O,Object> getter,Function<O,MapEncoder<Object>> encoder,MapDecoder<Object> decoder){
+		
+	}
+	public static <O,A> Applicatable<RecordCodecBuilder<O,?>,A> wrap(RecordCodecBuilder<O, A> rec){
+		return new Applicatable<>() {
+
+			@Override
+			public RecordCodecBuilder<O, A> getItem() {
+				return rec;
+			}
+			
+		};
+	}
+	public static <O> MapCodec<O> mapCodec(Function<Applicative0<RecordCodecBuilder<O,?>>, BuildResult<RecordCodecBuilder<O,?>, O>> builder){
+		return codecFromCurry(CurryApplicativeTemplate.build(builder));
+	}
+	@SuppressWarnings("unchecked")
+	public static <O> MapCodec<O> codecFromCurry(BuildResult<RecordCodecBuilder<O,?>,O> br) {
+		List<RecordTarget<O>> list=Arrays.asList(new RecordTarget[br.parcount()]);
+		for(CurryApplicativeTemplate.Item<RecordCodecBuilder<O, ?>> i:br.obj()) {
+			if(i.index()>=0)
+				list.set(i.index(), new RecordTarget<>(getRecGetter.apply(i.obj()),getEncGetter.apply(i.obj()),getCodecGetter.apply(i.obj())));
+		}
+		return new MapCodec<O>(){
+
+			@Override
+			public <T> DataResult<O> decode(DynamicOps<T> arg0, MapLike<T> arg1) {
+				O data;
+				Object[] param=new Object[list.size()];
+				try {
+					for(int i=0;i<list.size();i++) {
+						DataResult<Object> dr=list.get(i).decoder.decode(arg0, arg1);
+						Optional<Object> suc=dr.result();
+						final int fi=i;
+						if(suc.isPresent())
+							param[i]=suc.get();
+						else
+							return DataResult.error(()->dr.error().map(t->t.message()).orElse("error decoding param "+fi));
+					}
+					data=br.consumer().apply(new BuiltParams() {
+						@Override
+						public Object getRaw(int params) {
+							return param[params];
+						}
+					});
+				}catch(Exception ex) {
+					return DataResult.error(()->ex.getMessage());
+				}
+				return DataResult.success(data);
+			}
+
+			@Override
+			public <T> RecordBuilder<T> encode(O arg0, DynamicOps<T> arg1, RecordBuilder<T> arg2) {
+				for(RecordTarget<O> rt:list) {
+					Object member=rt.getter.apply(arg0);
+					rt.encoder.apply(arg0).encode(member, arg1, arg2);
+				}
+				return arg2;
+			}
+
+			@Override
+			public <T> Stream<T> keys(DynamicOps<T> arg0) {
+				return list.stream().flatMap(t->t.decoder.keys(arg0));
+			}};
 	}
 	public static void main(String[] args) throws Exception {
 //		System.out.println(GeneratorData.CODEC.encodeStart(NbtOps.INSTANCE, new GeneratorData((SpecialDataHolder)null)));

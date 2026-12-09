@@ -21,34 +21,34 @@ package com.teammoeg.frostedheart.content.town.block;
 
 import javax.annotation.Nullable;
 
+import org.jetbrains.annotations.NotNull;
+
 import com.teammoeg.chorda.block.CBlock;
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.chorda.text.Components;
-import com.teammoeg.frostedheart.content.climate.gamedata.chunkheat.ChunkHeatData;
-import com.teammoeg.frostedheart.content.town.ITown;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 import com.teammoeg.frostedheart.content.town.provider.TeamTownProvider;
 import com.teammoeg.frostedresearch.mixinutil.IOwnerTile;
 
 import blusunrize.immersiveengineering.common.util.Utils;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.context.BlockPlaceContext;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.core.Direction;
-import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.Level;
-import org.jetbrains.annotations.NotNull;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.server.level.ServerLevel;
 
 public abstract class AbstractTownBuildingBlock extends CBlock {
     public static final BooleanProperty LIT = BlockStateProperties.LIT;
@@ -77,14 +77,17 @@ public abstract class AbstractTownBuildingBlock extends CBlock {
             // register the house to the town
             if (entity instanceof ServerPlayer placer) {
                 TeamDataHolder teamDataHolder = CTeamDataManager.get(placer);
-                if (ITown.DEBUG_MODE ||ChunkHeatData.hasActiveAdjust(world, pos)) {
-                    TeamTown.from(placer).addTownBlock(pos, townBlockEntity);
+                //if (ITown.DEBUG_MODE) {
                     if(townBlockEntity instanceof AbstractTownBuildingBlockEntity<?> abstractTownBuildingBlockEntity){
 
                         if(teamDataHolder != null){
                             abstractTownBuildingBlockEntity.townProvider = new TeamTownProvider(teamDataHolder.getId());
+                            abstractTownBuildingBlockEntity.setChanged();
                         }
                     }
+                //}
+                if (world instanceof ServerLevel serverLevel) {
+                    TeamTown.from(placer).onCorePlaced(serverLevel, pos, townBlockEntity);
                 }
                 if(teamDataHolder != null){
                     IOwnerTile.trySetOwner((BlockEntity) townBlockEntity, teamDataHolder.getId());
@@ -102,9 +105,9 @@ public abstract class AbstractTownBuildingBlock extends CBlock {
     public static void displayBasicInfo(Player player, AbstractTownBuilding building) {
         if(building != null){
             player.displayClientMessage(Components.str(building.isBuildingWorkable() ? "Workable" : "Unworkable"), false);
-            player.displayClientMessage(Components.str(building.initialized ? "Initialized" : "Not Initialized"), false);
-            player.displayClientMessage(Components.str(building.isStructureValid ? "Structure Valid" : "Structure Invalid"), false);
-            player.displayClientMessage(Components.str(building.occupiedAreaOverlapped ? "Occupied Area Overlapped" : "Occupied Area didn't Overlap"), false);
+            player.displayClientMessage(Components.str(building.isInitialized() ? "Initialized" : "Not Initialized"), false);
+            player.displayClientMessage(Components.str(building.isStructureValid() ? "Structure Valid" : "Structure Invalid"), false);
+            player.displayClientMessage(Components.str(building.isOccupiedAreaOverlapped() ? "Occupied Area Overlapped" : "Occupied Area didn't Overlap"), false);
         }
     }
 }

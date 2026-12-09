@@ -27,20 +27,34 @@ import com.teammoeg.frostedheart.content.climate.gamedata.climate.ForecastFrame;
 public class ClientClimateData {
     public static final ForecastFrame[] forecastData = new ForecastFrame[40];
     public static ClimateType climate;
+    public static ClimateType globalClimate;
     public static ClimateType lastClimate;//store last climate for transition
     public static long climateChange;//store climate change time for transition
     public static long secs = 0;
     public static int wind = 0;
     public static float humidity = 0;
+    public static float climateTemperatureC = 0;
+    /**
+     * The climate hour at which the last snow or storm at the player ended, from WorldClimate.getLastSnowEndHour, or -1.
+     */
+    public static long lastSnowEndHour = -1;
+    /**
+     * The climate hour at which the next snow or storm at the player starts, from WorldClimate.getNextSnowStartHour, or -1.
+     */
+    public static long nextSnowStartHour = -1;
 
     public static void clear() {
         secs = 0;
         Arrays.fill(forecastData, null);
         climate = ClimateType.NONE;
+        globalClimate = ClimateType.NONE;
         lastClimate = ClimateType.NONE;
         climateChange = -1;
         wind = 0;
         humidity = 0;
+        climateTemperatureC = 0;
+        lastSnowEndHour = -1;
+        nextSnowStartHour = -1;
     }
 
     public static long getDate() {

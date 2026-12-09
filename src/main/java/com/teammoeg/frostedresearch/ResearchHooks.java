@@ -37,12 +37,16 @@ import com.teammoeg.chorda.util.CDistHelper;
 import com.teammoeg.chorda.util.CRegistryHelper;
 import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedresearch.api.ClientResearchDataAPI;
+import com.teammoeg.frostedresearch.api.ClientKnowledgeDataAPI;
 import com.teammoeg.frostedresearch.api.ResearchDataAPI;
 import com.teammoeg.frostedresearch.blocks.RubbingTool;
 import com.teammoeg.frostedresearch.data.TeamResearchData;
 import com.teammoeg.frostedresearch.data.UnlockListType;
 import com.teammoeg.frostedresearch.events.PopulateUnlockListEvent;
 import com.teammoeg.frostedresearch.recipe.InspireRecipe;
+import com.teammoeg.frostedresearch.knowledge.ResearchResultCatalog;
+import com.teammoeg.frostedresearch.knowledge.ResearchResultCatalogLoader;
+import com.teammoeg.frostedresearch.knowledge.TechnologyAccessResolver;
 import com.teammoeg.frostedresearch.research.Research;
 import com.teammoeg.frostedresearch.research.clues.Clue;
 import com.teammoeg.frostedresearch.research.clues.ClueClosure;
@@ -58,21 +62,24 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.block.Block;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.network.PacketDistributor;
+import net.minecraftforge.registries.ForgeRegistries;
 
 public class ResearchHooks {
 	public final static Map<UnlockListType<?>,UnlockList<?>> locklists=new IdentityHashMap<>(10);
 
-	public static UUID te;
+	private static final ThreadLocal<RecipeOwnerContext> RECIPE_OWNER = new ThreadLocal<>();
 	private static ListenerList<TickListenerClue> tickClues = new ListenerList<>();
 	private static ListenerList<KillClue> killClues = new ListenerList<>();
 
@@ -91,49 +98,79 @@ public class ResearchHooks {
 	@OnlyIn(Dist.CLIENT)
 	public static boolean canExamine(ItemStack i) {
 		if (i.isEmpty()) return false;
+		TeamResearchData data = ClientResearchDataAPI.getData().get();
+		Research current = data.getCurrentResearchValue();
+		if (current != null) {
+			for (Clue clue : current.getClues()) {
+				if (clue instanceof ItemClue itemClue
+						&& !data.isClueCompleted(current, clue) && itemClue.matches(i)) {
+					return true;
+				}
+			}
+		}
+		if (i.getItem() instanceof RubbingTool) {
+			if (RubbingTool.getTeam(i) == null) {
+				return current != null && RubbingTool.getPoint(i) <= 0;
+			}
+			Research bound = FHResearch.getResearch(RubbingTool.getResearch(i));
+			return ClientResearchDataAPI.getData().team().getId().equals(RubbingTool.getTeam(i))
+					&& bound != null && RubbingTool.getPoint(i) > 0
+					&& data.getData(bound).canResearch() && !data.getData(bound).isCompleted();
+		}
 		for (InspireRecipe ir : CUtils.filterRecipes(null, InspireRecipe.TYPE)) {
 			if (ir.item.test(i)) {
 				return true;
 			}
 		}
-		return true;
+		return false;
 	}
 
 	public static boolean canUseBlock(Player player, Block b) {
-		if (getLockList(BLOCK_UNLOCK_LIST).has(b)) {
-			if (player instanceof FakePlayer) return false;
-			if (player.getCommandSenderWorld().isClientSide)
-				return ClientResearchDataAPI.getData().get().getUnlockList(ResearchHooks.BLOCK_UNLOCK_LIST).has(b);
-			return ResearchDataAPI.getData(player).get().getUnlockList(ResearchHooks.BLOCK_UNLOCK_LIST).has(b);
+		ResourceLocation id = ForgeRegistries.BLOCKS.getKey(b);
+		if (id == null) return true;
+		if (player.getCommandSenderWorld().isClientSide) {
+			return ClientKnowledgeDataAPI.technologyProjection().block(id).allowed();
 		}
-		return true;
-
+		if (player instanceof FakePlayer) {
+			return TechnologyAccessResolver.projection(null).block(id).allowed();
+		}
+		return TechnologyAccessResolver.project(ResearchDataAPI.getData(player).team()).block(id).allowed();
 	}
 
 	public static boolean canUseRecipe(Recipe<?> r) {
-		if (getLockList(RECIPE_UNLOCK_LIST).has(r)) {
-			return ClientResearchDataAPI.getData().get().getUnlockList(ResearchHooks.RECIPE_UNLOCK_LIST).has(r);
-		}
-		return true;
+		return r == null || ClientKnowledgeDataAPI.technologyProjection().recipe(r.getId()).allowed();
 	}
 
 	public static boolean canUseRecipe(Player s, Recipe<?> r) {
-		if (s == null)
-			return canUseRecipe(r);
-		if (getLockList(RECIPE_UNLOCK_LIST).has(r)) {
-			if (s.getCommandSenderWorld().isClientSide)
-				return ClientResearchDataAPI.getData().get().getUnlockList(ResearchHooks.RECIPE_UNLOCK_LIST).has(r);
-			return ResearchDataAPI.getData(s).get().getUnlockList(ResearchHooks.RECIPE_UNLOCK_LIST).has(r);
+		if (r == null) return true;
+		if (s != null && s.getCommandSenderWorld().isClientSide) {
+			return ClientKnowledgeDataAPI.technologyProjection().recipe(r.getId()).allowed();
 		}
-		return true;
+		if (s == null || s instanceof FakePlayer) {
+			return TechnologyAccessResolver.projection(null).recipe(r.getId()).allowed();
+		}
+		return TechnologyAccessResolver.project(ResearchDataAPI.getData(s).team()).recipe(r.getId()).allowed();
 	}
 
 	public static boolean canUseRecipe(UUID team, Recipe<?> r) {
-		if (getLockList(RECIPE_UNLOCK_LIST).has(r)) {
-			if (team == null) return false;
-			return ResearchDataAPI.getData(team).map(t -> t.get().getUnlockList(ResearchHooks.RECIPE_UNLOCK_LIST).has(r)).orElse(false);
+		return r == null || TechnologyAccessResolver.projection(team).recipe(r.getId()).allowed();
+	}
+
+	/** Runs one machine recipe lookup with a nested, exception-safe owner context. */
+	public static <T> T withRecipeOwner(UUID owner, Supplier<T> action) {
+		RecipeOwnerContext previous = RECIPE_OWNER.get();
+		RECIPE_OWNER.set(new RecipeOwnerContext(owner));
+		try {
+			return action.get();
+		} finally {
+			if (previous == null) RECIPE_OWNER.remove();
+			else RECIPE_OWNER.set(previous);
 		}
-		return true;
+	}
+
+	public static UUID currentRecipeOwner() {
+		RecipeOwnerContext context = RECIPE_OWNER.get();
+		return context == null ? null : context.owner();
 	}
 
 	public static boolean commitGameLevel(ServerPlayer s, int lvl) {
@@ -200,36 +237,51 @@ public class ResearchHooks {
 	public static void kill(ServerPlayer s, LivingEntity e) {
 		TeamDataClosure<TeamResearchData> data = ResearchDataAPI.getData(s);
 		killClues.call(data.getId(), c -> {
-
-			if (data.get().isClueCompleted(c.research(), c.clue())) {
+			boolean alreadyCompleted = data.get().isClueCompleted(c.research(), c.clue());
+			boolean matchesKilledEntity = !alreadyCompleted && c.clue().isCompleted(data.get(), e);
+			if (shouldCompleteKillClue(alreadyCompleted, matchesKilledEntity)) {
 				data.get().setClueCompleted(data.team(), c.research(), c.clue(), true);
 				return true;
 			}
-			return false;
+			return alreadyCompleted;
 		});
+	}
+
+	static boolean shouldCompleteKillClue(boolean alreadyCompleted, boolean matchesKilledEntity) {
+		return !alreadyCompleted && matchesKilledEntity;
 	}
 
 	public static void reload() {
 		locklists.clear();
 		MinecraftForge.EVENT_BUS.post(new PopulateUnlockListEvent(locklists));
+		TechnologyAccessResolver.invalidateAll();
 		tickClues.clear();
 		killClues.clear();
-		te = null;
+		RECIPE_OWNER.remove();
 	}
 
-	public static boolean hasMultiblock(UUID rid, IETemplateMultiblock mb) {
-		if (getLockList(MULTIBLOCK_UNLOCK_LIST).has(mb))
-			if (rid == null) {
-				if (!ClientResearchDataAPI.getData().get().getUnlockList(ResearchHooks.MULTIBLOCK_UNLOCK_LIST).has(mb)) {
-					return false;
-				}
-			} else {
-				if (!ResearchDataAPI.getData(rid).map(t -> t.get().getUnlockList(ResearchHooks.MULTIBLOCK_UNLOCK_LIST).has(mb)).orElse(false)) {
-					return false;
-				}
+	private record RecipeOwnerContext(UUID owner) {
+	}
 
-			}
-		return true;
+	/** Server-side machine authorization. Ownerless machines fail closed for locked multiblocks. */
+	public static boolean hasMultiblock(UUID owner, IETemplateMultiblock mb) {
+		return mb == null || TechnologyAccessResolver.projection(owner).multiblock(mb.getUniqueName()).allowed();
+	}
+
+	/** Client-only preview authorization for player-facing screens. */
+	@OnlyIn(Dist.CLIENT)
+	public static boolean hasMultiblock(IETemplateMultiblock mb) {
+		return mb == null || ClientKnowledgeDataAPI.technologyProjection().multiblock(mb.getUniqueName()).allowed();
+	}
+
+	public static boolean canFormMultiblock(Player player, IMultiblock multiblock) {
+		if (multiblock == null) return true;
+		if (player.getCommandSenderWorld().isClientSide) {
+			return ClientKnowledgeDataAPI.technologyProjection()
+					.multiblock(multiblock.getUniqueName()).allowed();
+		}
+		return TechnologyAccessResolver.project(ResearchDataAPI.getData(player).team())
+				.multiblock(multiblock.getUniqueName()).allowed();
 	}
 
 	@OnlyIn(Dist.CLIENT)
@@ -238,13 +290,36 @@ public class ResearchHooks {
 			FHResearch.editor = false;
 	}
 
-	public static void ServerReload() {
+	public static void ServerReload(ResourceManager resources, RecipeManager recipes) {
+
+		try {
+			ResearchResultCatalog.Snapshot installed = ResearchResultCatalog.install(
+					ResearchResultCatalogLoader.load(resources, recipes));
+			FRMain.LOGGER.info("Installed research result catalogue revision {} ({} topics, {} results, {} prototype profiles)",
+					installed.revision(), installed.topics().size(), installed.results().size(), installed.profiles().size());
+		} catch (ResearchResultCatalog.ValidationException invalid) {
+			FRMain.LOGGER.error("Research result reload rejected; keeping catalogue revision {}",
+					ResearchResultCatalog.current().revision());
+			invalid.diagnostics().forEach(diagnostic -> FRMain.LOGGER.error(" - {}", diagnostic));
+		} catch (RuntimeException invalid) {
+			FRMain.LOGGER.error("Research result reload rejected; keeping catalogue revision {}",
+					ResearchResultCatalog.current().revision(), invalid);
+		}
+        var knowledgeReload = com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions.reload(resources);
+        if (!knowledgeReload.applied())
+            knowledgeReload.diagnostics().forEach(message -> FRMain.LOGGER.error("Knowledge definitions: {}", message));
 		if (CTeamDataManager.INSTANCE == null) return;
 		FRMain.LOGGER.info("reloading research system");
-		CTeamDataManager.INSTANCE.save();
-		CTeamDataManager.INSTANCE.load();
+		// Knowledge snapshots wait for KnowledgeRuntime.datapackSync: tags are not final yet, and offline teams need none.
+		if (!FHResearch.reloadCatalog()) {
+			FRMain.LOGGER.error("Research reload rejected; the previous catalogue remains active");
+			TechnologyAccessResolver.invalidateAll();
+			return;
+		}
+		CTeamDataManager.INSTANCE.forAllData(FRSpecialDataTypes.RESEARCH_DATA, TeamResearchData::initResearch);
 		FHResearch.sendSyncPacket(PacketDistributor.ALL.noArg());
 		CTeamDataManager.INSTANCE.forAllData(FRSpecialDataTypes.RESEARCH_DATA, TeamResearchData::sendUpdate);
+		TechnologyAccessResolver.invalidateAll();
 	}
 	public static void onAreaVisited(ServerPlayer s,int index) {
 		TeamDataClosure<TeamResearchData> trd = ResearchDataAPI.getData(s);
@@ -253,6 +328,17 @@ public class ResearchHooks {
 
 	public static ItemStack submitItem(ServerPlayer s, ItemStack i) {
 		TeamDataClosure<TeamResearchData> trd = ResearchDataAPI.getData(s);
+        if (i.getItem() instanceof RubbingTool) {
+            var boundTeam = RubbingTool.getTeam(i);
+            if (boundTeam == null) {
+                Research current = trd.get().getCurrentResearchValue();
+                if (RubbingTool.getPoint(i) <= 0 && current != null
+                        && trd.get().getData(current).canResearch() && !trd.get().getData(current).isCompleted())
+                    RubbingTool.bind(i, current.getId(), trd.team().getId());
+                return i;
+            }
+            if (!trd.team().getId().equals(boundTeam)) return i;
+        }
 		Supplier<Research> curr = trd.get().getCurrentResearch();
 		Research rs=curr.get();
 		if (rs!=null)
@@ -263,16 +349,19 @@ public class ResearchHooks {
 			if (i.getItem() instanceof RubbingTool) {
 				if (RubbingTool.hasResearch(i)) {
 					int pts = RubbingTool.getPoint(i);
-					if (pts > 0) {
-						Research rssubmit = FHResearch.getResearch(RubbingTool.getResearch(i));
-						if (rssubmit != null && pts > 0) {
-							trd.get().doResearch(trd.team(),rssubmit, pts);
-						}
+					Research rssubmit = FHResearch.getResearch(RubbingTool.getResearch(i));
+					if (rssubmit != null && pts > 0
+							&& trd.get().getData(rssubmit).canResearch()
+							&& !trd.get().getData(rssubmit).isCompleted()) {
+						trd.get().doResearch(trd.team(),rssubmit, pts);
+						return new ItemStack(FRContents.Items.rubbing_pad.get());
 					}
-					return new ItemStack(FRContents.Items.rubbing_pad.get());
+					return i;
 				}
-				if(rs!=null)
-					RubbingTool.setResearch(i, rs.getId());
+				if(rs!=null) {
+					RubbingTool.bind(i, rs.getId(), trd.team().getId());
+					return i;
+				}
 			}
 			for (InspireRecipe ir : CUtils.filterRecipes(s.level().getRecipeManager(), InspireRecipe.TYPE)) {
 				if (ir.item.test(i)) {
@@ -288,8 +377,11 @@ public class ResearchHooks {
 	}
 
 	public static void tick(ServerPlayer s) {
+		if (tickClues.isEmpty()) return;
 		TeamDataClosure<TeamResearchData> data = ResearchDataAPI.getData(s);
 		tickClues.call(data.team().getId(), e -> {
+			if (data.get().isClueCompleted(e.research(), e.clue()))
+				return true;
 			if (e.clue().isCompleted(data.get(), s)) {
 				data.get().setClueCompleted(data.team(), e.research(), e.clue(), true);
 				return true;
@@ -408,7 +500,7 @@ public class ResearchHooks {
 						return cl.add(t);
 				}
 			} else
-				this.removeIf(cl -> cl.getListener() == c);
+				this.removeIf(cl -> cl.getListener().equals(c));
 			return super.add(new ListenerInfo<>(c, t));
 		}
 

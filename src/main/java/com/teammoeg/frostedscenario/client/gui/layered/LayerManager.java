@@ -147,7 +147,7 @@ public class LayerManager extends GLLayerContent {
 		ClientScene.INSTANCE.onRenderComplete.resetFinished();
 		ClientScene.INSTANCE.onTransitionComplete.resetFinished();
 		LayerContext inext=this.createContext();
-		List<CompletableFuture> futures=new LinkedList<>();
+		List<CompletableFuture<Void>> futures=new LinkedList<>();
 		if (!names.isEmpty()) {
 			int i = 0;
 			

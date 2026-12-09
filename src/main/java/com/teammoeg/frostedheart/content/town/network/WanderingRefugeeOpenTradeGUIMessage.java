@@ -19,14 +19,15 @@
 
 package com.teammoeg.frostedheart.content.town.network;
 
+import java.util.function.Supplier;
+
 import com.teammoeg.chorda.network.CMessage;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.town.resident.WanderingRefugee;
+
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
-
-import java.util.function.Supplier;
 
 /**
  *  wanderer open trade gui message.<br>
@@ -59,9 +60,12 @@ public class WanderingRefugeeOpenTradeGUIMessage implements CMessage {
                 FHMain.LOGGER.error("Network error: player in WanderingRefugeeOpenTradeGUIMessage is null!");
                 return;
             }
-            WanderingRefugee refugee = (WanderingRefugee) player.level().getEntity(refugeeID);
-            if(refugee==null) {
+            if (!(player.level().getEntity(refugeeID) instanceof WanderingRefugee refugee)) {
                 FHMain.LOGGER.error("Network error: refugee in WanderingRefugeeOpenTradeGUIMessage is null!");
+                return;
+            }
+            // 距离校验，防止越权打开远处/他人世界的交易界面
+            if (!refugee.isAlive() || player.distanceTo(refugee) > 16.0D) {
                 return;
             }
             refugee.openTradingScreen(player);

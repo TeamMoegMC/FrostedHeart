@@ -1,25 +1,32 @@
 {
   "type": "frostedheart:state_transition",
+  "all_states": true,
   "block": {
-    "Name": "frostedheart:thin_ice"
-  },
-  "condense_temp": -5.0,
-  "evaporate_temp": 9.0,
-  "freeze_temp": -20.0,
-  "gas": {
-    "Name": "minecraft:water",
+    "Name": "frostedheart:thin_ice",
     "Properties": {
-      "level": "0"
+      "crack": "0"
     }
   },
-  "heat_capacity": 10,
-  "liquid": {
-    "Name": "frostedheart:thin_ice"
+  "capacity_j_per_k": 5400.0,
+  "cooling": {
+    "effect": "freezing",
+    "target": {
+      "Name": "minecraft:ice"
+    },
+    "temperature_c": -20.0
   },
-  "melt_temp": 9.0,
-  "solid": {
-    "Name": "minecraft:ice"
-  },
-  "state": "liquid",
-  "will_transit": true
+  "enthalpy_offset_j": 1520000.0,
+  "heating": {
+    "effect": "evaporation",
+    "target": {
+      "Name": "minecraft:water",
+      "Properties": {
+        "level": "0"
+      }
+    },
+    "temperature_c": 9.0,
+    "world_conditions": {
+      "excluded_biome_tag": "frostedheart:ice_do_not_smelt"
+    }
+  }
 }

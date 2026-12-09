@@ -27,8 +27,8 @@ import com.teammoeg.frostedscenario.client.gui.layered.RenderParams;
 import com.teammoeg.frostedscenario.client.gui.layered.RenderableContent;
 
 import net.minecraft.client.gui.components.ComponentRenderUtils;
-import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 
 public class GLTextContent extends GLLayerContent{
 	

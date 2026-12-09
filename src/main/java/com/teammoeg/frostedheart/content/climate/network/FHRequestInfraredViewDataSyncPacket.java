@@ -17,74 +17,130 @@
  *
  */
 
+/* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.network;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
-import java.util.HashMap;
+import com.teammoeg.chorda.network.CMessage;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraftforge.network.NetworkEvent;
 import java.util.function.Supplier;
 
-import com.teammoeg.chorda.network.CMessage;
-import com.teammoeg.frostedheart.FHNetwork;
-import com.teammoeg.frostedheart.content.climate.gamedata.chunkheat.ChunkHeatData;
-import com.teammoeg.frostedheart.content.climate.gamedata.chunkheat.IHeatArea;
+/**
+ * Client-carried display baseline and previous analytic-field footprint. {@code knownNaturalRevision} is the
+ * {@link InfraredNaturalClimate#revision()} the client holds, 0 for none, or {@link InfraredNaturalClimate#UNTRACKED}.
+ */
+public record FHRequestInfraredViewDataSyncPacket(
+        int requestId, boolean forceFull, long knownGeneration, long knownCenter, int lastEpoch,
+        long[] knownPresence, boolean knownReadable, long[] knownFieldPages, long knownStoredEpoch,
+        long knownStoredSampleTick, int knownDisplayRequestId, long knownNaturalRevision) implements CMessage {
+    public static final int PRESENCE_WORDS = 12;
 
-import net.minecraft.core.BlockPos;
-import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.LevelReader;
-import net.minecraftforge.network.NetworkEvent;
-
-
-public class FHRequestInfraredViewDataSyncPacket implements CMessage {
-    private final ChunkPos chunkPos;
-    private final int chunkRadius;
-
-    public FHRequestInfraredViewDataSyncPacket(ChunkPos chunkPos, int chunkRadius) {
-        this.chunkPos = chunkPos;
-        this.chunkRadius = chunkRadius;
+    public FHRequestInfraredViewDataSyncPacket {
+        if (knownPresence.length != PRESENCE_WORDS) throw new IllegalArgumentException("infrared presence length");
     }
 
-    public FHRequestInfraredViewDataSyncPacket(FriendlyByteBuf buffer) {
-        this.chunkPos = new ChunkPos(buffer.readVarLong());
-        this.chunkRadius = buffer.readVarInt();
+    public FHRequestInfraredViewDataSyncPacket(int requestId, boolean forceFull, long knownGeneration, long knownCenter,
+            int lastEpoch, long[] knownPresence, boolean knownReadable, long[] knownFieldPages, long knownStoredEpoch,
+            long knownStoredSampleTick) {
+        this(requestId, forceFull, knownGeneration, knownCenter, lastEpoch, knownPresence, knownReadable,
+                knownFieldPages, knownStoredEpoch, knownStoredSampleTick, -1, InfraredNaturalClimate.UNTRACKED);
     }
 
-    @Override
-    public void encode(FriendlyByteBuf buffer) {
-        buffer.writeVarLong(chunkPos.toLong());
-        buffer.writeVarInt(chunkRadius);
+    public FHRequestInfraredViewDataSyncPacket(int requestId, boolean forceFull, long knownGeneration, long knownCenter,
+            int lastEpoch, long[] knownPresence, boolean knownReadable, long[] knownFieldPages, long knownStoredEpoch,
+            long knownStoredSampleTick, int knownDisplayRequestId) {
+        this(requestId, forceFull, knownGeneration, knownCenter, lastEpoch, knownPresence, knownReadable,
+                knownFieldPages, knownStoredEpoch, knownStoredSampleTick, knownDisplayRequestId,
+                InfraredNaturalClimate.UNTRACKED);
     }
 
-    @Override
-    public void handle(Supplier<NetworkEvent.Context> context) {
+    public FHRequestInfraredViewDataSyncPacket(FriendlyByteBuf b) {
+        this(b.readVarInt(), b.readBoolean(), b.readVarLong(), b.readLong(), b.readVarInt(),
+                readPresence(b), b.readBoolean(), readFieldPages(b), b.readVarLong(), b.readLong(), b.readVarInt(),
+                b.readLong());
+    }
+
+    static long[] readPresence(FriendlyByteBuf b) {
+        return readPresence(b, false);
+    }
+
+    private static long[] readPresence(FriendlyByteBuf b, boolean emptyArray) {
+        int mode = b.readUnsignedByte();
+        if (mode == 0) return new long[emptyArray ? 0 : PRESENCE_WORDS];
+        long[] result = new long[PRESENCE_WORDS];
+        if (mode == 1) {
+            for (int i = 0; i < result.length; i++) result[i] = b.readLong();
+        } else if (mode == 2) {
+            int count = b.readVarInt(), page = -1;
+            if (count < 0 || count > PRESENCE_WORDS * 64) throw new IllegalArgumentException("infrared mask count");
+            for (int i = 0; i < count; i++) {
+                page += b.readVarInt();
+                if (page < 0 || page >= PRESENCE_WORDS * 64) throw new IllegalArgumentException("infrared mask index");
+                result[page >>> 6] |= 1L << (page & 63);
+            }
+        } else throw new IllegalArgumentException("infrared mask mode");
+        return result;
+    }
+
+    static long[] readFieldPages(FriendlyByteBuf b) {
+        return readPresence(b, true);
+    }
+
+    static void writeFieldPages(FriendlyByteBuf b, long[] pages) {
+        int count = 0;
+        for (long word : pages) count += Long.bitCount(word);
+        if (count == 0) { b.writeByte(0); return; }
+        int sparseBytes = 2, previous = -1;
+        if (count <= 95) for (int word = 0; word < pages.length; word++) {
+            long remaining = pages[word];
+            while (remaining != 0) {
+                int page = word * 64 + Long.numberOfTrailingZeros(remaining);
+                sparseBytes += page - previous < 128 ? 1 : 2;
+                previous = page;
+                remaining &= remaining - 1;
+            }
+        } else sparseBytes = Integer.MAX_VALUE;
+        if (sparseBytes < 1 + PRESENCE_WORDS * 8) {
+            b.writeByte(2); b.writeVarInt(count); previous = -1;
+            for (int word = 0; word < pages.length; word++) {
+                long remaining = pages[word];
+                while (remaining != 0) {
+                    int page = word * 64 + Long.numberOfTrailingZeros(remaining);
+                    b.writeVarInt(page - previous); previous = page;
+                    remaining &= remaining - 1;
+                }
+            }
+        } else {
+            b.writeByte(1);
+            for (long word : pages) b.writeLong(word);
+        }
+    }
+
+    @Override public void encode(FriendlyByteBuf b) {
+        b.writeVarInt(requestId);
+        b.writeBoolean(forceFull);
+        b.writeVarLong(knownGeneration);
+        b.writeLong(knownCenter);
+        b.writeVarInt(lastEpoch);
+        writeFieldPages(b, knownPresence);
+        b.writeBoolean(knownReadable);
+        writeFieldPages(b, forceFull ? new long[0] : knownFieldPages);
+        b.writeVarLong(knownStoredEpoch);
+        b.writeLong(knownStoredSampleTick);
+        b.writeVarInt(knownDisplayRequestId);
+        b.writeLong(knownNaturalRevision);
+    }
+
+    @Override public void handle(Supplier<NetworkEvent.Context> context) {
         context.get().enqueueWork(() -> {
             var player = context.get().getSender();
-            if (player != null) {
-                if (!player.level().getChunkSource().hasChunk(chunkPos.x, chunkPos.z) || chunkRadius > 10) {
-                    // to avoid potential abuse / attacking from client
-                    // make sure the chunk is loaded and the radius is not too large
-                    return;
-                }
-                var heatAreas = new HashMap<BlockPos, IHeatArea>();
-                for (int chunkOffsetX = -chunkRadius; chunkOffsetX <= chunkRadius; chunkOffsetX++) {
-                    for (int chunkOffsetZ = -chunkRadius; chunkOffsetZ <= chunkRadius; chunkOffsetZ++) {
-                        for (var heatArea : getChunkAdjust(player.level(),
-                                new ChunkPos(chunkPos.x + chunkOffsetX, chunkPos.z + chunkOffsetZ))) {
-                            heatAreas.put(heatArea.getCenter(), heatArea);
-                        }
-                    }
-                }
-                var heatAreaList = new ArrayList<>(heatAreas.values());
-
-                FHNetwork.INSTANCE.sendPlayer(player, new FHResponseInfraredViewDataSyncPacket(chunkPos, heatAreaList));
-            }
+            if (player == null) return;
+            InfraredDiagnostics.request(player,this);
+            var snapshot = MinecraftThermalInput.captureInfraredSnapshot(player, this);
+            InfraredDiagnostics.response(player,requestId,snapshot);
+            InfraredTransfers.start(player,requestId,snapshot);
         });
         context.get().setPacketHandled(true);
-    }
-
-    public static Collection<IHeatArea> getChunkAdjust(LevelReader world, ChunkPos chunkPos) {
-        return new ArrayList<>(ChunkHeatData.get(world, chunkPos).map(ChunkHeatData::getAdjusters).orElseGet(Arrays::asList));
     }
 }

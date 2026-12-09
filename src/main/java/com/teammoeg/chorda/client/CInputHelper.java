@@ -32,6 +32,9 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraftforge.client.settings.IKeyConflictContext;
 import net.minecraftforge.common.util.Lazy;
 
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_0;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_KP_0;
+
 /**
  * 客户端输入辅助工具类，提供键盘和鼠标输入状态检测、剪贴板操作和光标管理功能。
  * 封装了GLFW底层输入API，提供更方便的修饰键检测（Shift/Ctrl/Alt）、
@@ -115,6 +118,14 @@ public class CInputHelper {
 	public static void playClickSound() {
 		ClientUtils.getMc().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1));
 	}
+
+	/**
+	 * 播放界面音效（不受位置影响），例如翻纸、盖章。
+	 * Plays an interface sound that does not depend on the player's position, such as a page turn or a stamp.
+	 */
+	public static void playUISound(net.minecraft.sounds.SoundEvent sound, float pitch) {
+		ClientUtils.getMc().getSoundManager().play(SimpleSoundInstance.forUI(sound, pitch));
+	}
 	public static boolean isMouseLeftDown() {
 		return GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().getWindow(), GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
 	}
@@ -128,6 +139,15 @@ public class CInputHelper {
 
 	public static boolean isPrevKey(int keyCode, int scanCode, int modifier) {
 		return (keyCode == GLFW.GLFW_KEY_TAB && modifier == GLFW.GLFW_MOD_SHIFT) || keyCode == GLFW.GLFW_KEY_W || keyCode == GLFW.GLFW_KEY_UP || keyCode == GLFW.GLFW_KEY_PAGE_UP;
+	}
+
+	public static int mapNumber(int keyCode, int offset) {
+		if (keyCode >= GLFW_KEY_KP_0) {
+			return keyCode - GLFW_KEY_KP_0 + offset;
+		} else if (keyCode >= GLFW_KEY_0) {
+			return keyCode - GLFW_KEY_0 + offset;
+		}
+		return 0;
 	}
 
 	/**

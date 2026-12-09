@@ -19,6 +19,9 @@
 
 package com.teammoeg.frostedheart.content.climate.event;
 
+import com.teammoeg.frostedheart.content.climate.block.generator.GeneratorData;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftGameplayFields;
+
 import com.simibubi.create.foundation.utility.worldWrappers.WrappedServerWorld;
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
@@ -31,6 +34,7 @@ import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
 import com.teammoeg.frostedheart.bootstrap.common.FHSpecialDataTypes;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.agriculture.FertilizedDirt;
+import com.teammoeg.frostedheart.content.agriculture.CropFertilization;
 import com.teammoeg.frostedheart.content.agriculture.Fertilizer;
 import com.teammoeg.frostedheart.content.climate.ForecastHandler;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
@@ -38,20 +42,20 @@ import com.teammoeg.frostedheart.content.climate.data.ArmorTempData;
 import com.teammoeg.frostedheart.content.climate.data.PlantTempData;
 import com.teammoeg.frostedheart.content.climate.data.PlantTemperature;
 import com.teammoeg.frostedheart.content.climate.food.FoodTemperatureHandler;
-import com.teammoeg.frostedheart.content.climate.gamedata.chunkheat.ChunkHeatData;
+import com.teammoeg.frostedheart.content.climate.gamedata.climate.ClimateType;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClimate;
 import com.teammoeg.frostedheart.content.climate.network.FHClimatePacket;
+import com.teammoeg.frostedheart.content.climate.network.FHBodyDataSyncPacket;
+import com.teammoeg.frostedheart.content.climate.network.FHWhiteCurtainSnapshotPacket;
 import com.teammoeg.frostedheart.content.climate.player.ClothData;
 import com.teammoeg.frostedheart.content.climate.player.EquipmentSlotType;
 import com.teammoeg.frostedheart.content.climate.player.EquipmentSlotType.SlotKey;
 import com.teammoeg.frostedheart.content.climate.player.PlayerTemperatureData;
 import com.teammoeg.frostedheart.content.climate.player.PlayerTemperatureData.BodyPart;
-import com.teammoeg.frostedheart.content.climate.player.TemperatureUpdate;
+import com.teammoeg.frostedheart.content.climate.player.PlayerTemperatureUpdate;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
-import com.teammoeg.frostedheart.mixin.minecraft.temperature.ServerLevelMixin_PlaceExtraSnow;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
@@ -65,21 +69,14 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
-import net.minecraft.world.level.LightLayer;
-import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FarmBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.chunk.ChunkAccess;
-import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.event.AttachCapabilitiesEvent;
@@ -100,10 +97,7 @@ import net.minecraftforge.items.ItemStackHandler;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
-import java.util.function.Supplier;
 
-import static com.teammoeg.frostedheart.content.climate.WorldTemperature.SNOW_REACHES_GROUND;
 import static com.teammoeg.frostedheart.content.town.ITown.DEBUG_MODE;
 
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
@@ -142,17 +136,6 @@ public class ClimateCommonEvents {
     }
 
     @SubscribeEvent
-    public static void attachToChunk(AttachCapabilitiesEvent<LevelChunk> event) {
-        if (!event.getObject().isEmpty()) {
-            Level world = event.getObject().getLevel();
-            if (!world.isClientSide) {
-                event.addCapability(new ResourceLocation(FHMain.MODID, "chunk_data"),
-                        FHCapabilities.CHUNK_HEAT.provider());
-            }
-        }
-    }
-
-    @SubscribeEvent
     public static void insulationDataAttr(ItemAttributeModifierEvent event) {
         if (!event.getSlotType().isArmor()/* ||!Mob.getEquipmentSlotForItem(event.getItemStack()).isArmor() */) {
             return;
@@ -161,6 +144,9 @@ public class ClimateCommonEvents {
 
         if (data != null) {
             SlotKey ecs = EquipmentSlotType.fromVanilla(event.getSlotType());
+            if (data.weight() != 0)
+                event.addModifier(FHAttributes.EQUIPMENT_WEIGHT.get(),
+                        ecs.createAttribute(data.weight(), Operation.ADDITION));
             if (data.getInsulation() != 0)
                 event.addModifier(FHAttributes.INSULATION.get(),
                         ecs.createAttribute(data.getInsulation(), Operation.ADDITION));
@@ -174,12 +160,18 @@ public class ClimateCommonEvents {
             Collection<AttributeModifier> attr = event.getItemStack().getItem().getAttributeModifiers(event.getSlotType(), event.getItemStack()).get(Attributes.ARMOR);
             if (!attr.isEmpty()) {
                 SlotKey ecs = EquipmentSlotType.fromVanilla(event.getSlotType());
+                
                 event.addModifier(FHAttributes.INSULATION.get(),
                         ecs.createAttribute(100f, Operation.ADDITION));
                 event.addModifier(FHAttributes.WIND_PROOF.get(),
                         ecs.createAttribute(1f, Operation.MULTIPLY_TOTAL));
                 event.addModifier(FHAttributes.HEAT_PROOF.get(),
                         ecs.createAttribute(.7f, Operation.MULTIPLY_TOTAL));
+                       
+                BodyPart part=BodyPart.fromVanilla(event.getSlotType());
+                if(part!=null)
+                event.addModifier(FHAttributes.EQUIPMENT_WEIGHT.get(),
+                    ecs.createAttribute(6*part.area, Operation.ADDITION));
             }
         }
 
@@ -201,6 +193,8 @@ public class ClimateCommonEvents {
      */
     @SubscribeEvent
     public static void beforeCropGrow(BlockEvent.CropGrowEvent.Pre event) {
+        if (event.getLevel() instanceof ServerLevel server)
+            CropFertilization.before(server, event.getPos());
         BlockState state = event.getState();
         Block crop = state.getBlock();
         BlockPos pos = event.getPos();
@@ -213,27 +207,14 @@ public class ClimateCommonEvents {
                 event.setResult(Event.Result.DENY);
                 return;
             }
-            BlockState farmlandBlockState = level.getBlockState(pos.below());
-            WorldTemperature.PlantStatus status;
-            if (farmlandBlockState.is(FHBlocks.FERTILIZED_FARMLAND.get())) {
-                if (farmlandBlockState.getValue(FertilizedDirt.FERTILIZER) == Fertilizer.FertilizerType.PRESERVED) {
-                    int p = 1;
-                    if (farmlandBlockState.hasProperty(FertilizedDirt.GRADE)) {
-                        p = farmlandBlockState.getValue(FertilizedDirt.GRADE).preserve;
-                    }
-                    data = new PlantTempData(crop, data.growTimeDays(), data.minFertilize() - 5 * p, data.minGrow() - 5 * p, data.minSurvive() - 5 * p, data.maxFertilize(), data.maxGrow(), data.maxSurvive(), data.snowVulnerable(), data.blizzardVulnerable(), data.dead(), data.willDie(), data.heatCapacity(), data.minSkylight(), data.maxSkylight());
-                    status = WorldTemperature.checkPlantStatus(level, pos, data, true);
-                } else {
-                    status = WorldTemperature.checkPlantStatus(level, pos, data);
-                }
-            } else {
-                status = WorldTemperature.checkPlantStatus(level, pos, data);
-            }
+            BlockPos fertilizerPos = CropFertilization.soil(level, pos);
+            BlockState farmlandBlockState = level.getBlockState(fertilizerPos);
+            var status = WorldTemperature.checkPlantStatus(level, pos, data, farmlandBlockState);
 
             float growTimeGameDays = PlantTemperature.DEFAULT_GROW_TIME_GAME_DAYS;
 
             growTimeGameDays = data.growTimeDays();
-            if (farmlandBlockState.is(FHBlocks.FERTILIZED_FARMLAND.get())) {
+            if (CropFertilization.fertilized(farmlandBlockState)) {
                 if (farmlandBlockState.hasProperty(FertilizedDirt.FERTILIZER) && farmlandBlockState.getValue(FertilizedDirt.FERTILIZER) == Fertilizer.FertilizerType.ACCELERATED) {
                     float p2 = 1;
                     if (farmlandBlockState.hasProperty(FertilizedDirt.GRADE)) {
@@ -267,22 +248,11 @@ public class ClimateCommonEvents {
                         event.getLevel().setBlock(event.getPos(), crop.defaultBlockState(), 2);
                 }
             } else if (status.willDie()) {
-                if (level.getBlockState(pos.below()).is(Blocks.FARMLAND)) {
-                    level.setBlock(pos.below(), Blocks.DIRT.defaultBlockState(), 2);
-                }
-                level.setBlock(pos, Blocks.DEAD_BUSH.defaultBlockState(), 2);
+                event.setResult(Event.Result.DENY);
+                return;
             }
 
             if (allow) {
-                if (farmlandBlockState.is(FHBlocks.FERTILIZED_FARMLAND.get())) {
-                    int currentStorage = farmlandBlockState.getValue(FertilizedDirt.STORAGE);
-                    int newStorage = currentStorage - CMath.randomValue(level.getRandom(), 0.125);
-                    if (newStorage <= 0) {
-                        level.setBlock(pos.below(), Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, farmlandBlockState.getValue(FarmBlock.MOISTURE)), 2);
-                    } else if(newStorage!=currentStorage){
-                        level.setBlock(pos.below(), farmlandBlockState.setValue(FertilizedDirt.STORAGE, newStorage), 2);
-                    }
-                }
                 event.setResult(Event.Result.DEFAULT);
             } else {
                 event.setResult(Event.Result.DENY);
@@ -348,51 +318,44 @@ public class ClimateCommonEvents {
         if (event.side == LogicalSide.SERVER && event.phase == Phase.START && CTeamDataManager.INSTANCE != null) {
             Level world = event.level;
             if (!world.isClientSide && world instanceof ServerLevel serverWorld) {
-
-                // ITown logic tick
-                int i = 0;
-                for (TeamDataHolder trd : CTeamDataManager.INSTANCE.getAllData()) {
-                    if (DEBUG_MODE || serverWorld.dimension().equals(trd.getData(FHSpecialDataTypes.GENERATOR_DATA).dimension)) {
-                        if (serverWorld.getGameTime() % 20 == i % 20) {// Split town calculations to multiple seconds
-                            if (!trd.getTeam().getOnlineMembers().isEmpty()) {
-                                trd.getData(FHSpecialDataTypes.TOWN_DATA).tick(serverWorld);
-                            }
-                        }
-                        if (serverWorld.getDayTime() % 24000 == i % 20 + 1000) {
-                            if (!trd.getTeam().getOnlineMembers().isEmpty()) {
-                                trd.getData(FHSpecialDataTypes.TOWN_DATA).tickMorning(serverWorld);// execute only once a day
-                            }
-                        }
-                    }
-                    i++;
+                // 先让逻辑气候时钟吸收本 tick 的 dayTime 变化，再执行依赖“世界日”的城镇逻辑。
+                // 每 tick 更新可在 /time set 后于早晨结算前完成回退归一化；WorldClockSource
+                // 内部按 20 tick 折算秒数，正常流速下仍只会每 20 tick 累加一秒。
+                WorldClimate climateData = WorldClimate.get(serverWorld);
+                if (climateData != null) {
+                    climateData.updateClock(serverWorld);
                 }
 
-                // Update clock source every second, and check hour data if it needs an update
+                var townRuntime = com.teammoeg.frostedheart.content.town.TownRuntimeManager.current();
+                if (townRuntime != null) townRuntime.tickLevel(serverWorld);
+                MinecraftGameplayFields.beginProviderRefresh(serverWorld, GeneratorData.HEAT_FIELD_PROVIDER);
+                for (TeamDataHolder holder : CTeamDataManager.INSTANCE.getAllData()) {
+                    GeneratorData generator = holder.getOptional(FHSpecialDataTypes.GENERATOR_DATA).orElse(null);
+                    if (generator != null && serverWorld.dimension().equals(generator.dimension)) {
+                        generator.publishGameplayHeat(serverWorld, holder.getId());
+                    }
+                }
+                MinecraftGameplayFields.endProviderRefresh(serverWorld, GeneratorData.HEAT_FIELD_PROVIDER);
+                // Refresh climate caches and check hour data once per second.
                 if (serverWorld.getGameTime() % 20 == 0) {
-                    WorldClimate data = WorldClimate.get(serverWorld);
-
-                    if (data != null) {
+                    if (climateData != null) {
                         if (FHConfig.SERVER.CLIMATE.addInitClimate.get())
-                            if (!data.isInitialEventAdded()) {
-                                data.setInitialEventAdded(true);
+                            if (!climateData.isInitialEventAdded()) {
+                                climateData.setInitialEventAdded(true);
                                 if (serverWorld.dimensionTypeRegistration().is(BuiltinDimensionTypes.OVERWORLD)) {
-                                    data.addInitTempEvent(serverWorld);
+                                    climateData.addInitTempEvent(serverWorld);
                                 }
                             }
-                        data.updateClock(serverWorld);
-                        data.updateCache(serverWorld);
-                        data.trimTempEventStream();
+                        climateData.updateCache(serverWorld);
+                        climateData.trimTempEventStream();
                     }
-
-                }
-                for (ChunkHolder lc : serverWorld.getChunkSource().chunkMap.getChunks()) {
-                    ChunkPos cp = lc.getPos();
-                    //Distribute heat validate ticks
-                    if ((serverWorld.getGameTime() + (cp.x % 100 + cp.z % 100)) % 200 == 0) {
-                        Optional<ChunkHeatData> chd = ChunkHeatData.get(world, cp);
-                        if (chd.isPresent()) {
-                            chd.get().revalidateHeatSources(world, cp);
-                        }
+                    for (ServerPlayer player : serverWorld.players()) {
+                        ClimateType climate = climateData == null
+                                ? (serverWorld.isThundering() ? ClimateType.BLIZZARD
+                                : serverWorld.isRaining() ? ClimateType.SNOW : ClimateType.NONE)
+                                : climateData.getClimate(player.chunkPosition());
+                        PlayerTemperatureData.getCapability(player).ifPresent(
+                                data -> data.advanceWeatherCycle(player, climate));
                     }
 
                 }
@@ -408,11 +371,6 @@ public class ClimateCommonEvents {
     @SubscribeEvent
     public static void onPerformBonemeal(PerformBonemealEvent event) {
         if (event.getLevel() instanceof ServerLevel level && (!(event.getLevel() instanceof WrappedServerWorld))) {//We don't do checks in create virtual world
-//            WorldTemperature.PlantStatus status = WorldTemperature.checkPlantStatus(level, event.getPos(),
-//                    event.getState().getBlock());
-//            if (!status.canFertilize()) {
-//                event.setCanceled(true);
-//            }
             // In fact we just disable any kind of Vanilla bone mealing. We have our own system.
             event.setCanceled(true);
         }
@@ -423,7 +381,11 @@ public class ClimateCommonEvents {
         if (event.getEntity() instanceof ServerPlayer currentPlayer) {
             ServerLevel serverWorld = ((ServerPlayer) event.getEntity()).serverLevel();
             FHCapabilities.CLIMATE_DATA.getCapability(serverWorld)
-                    .ifPresent((cap) -> FHNetwork.INSTANCE.sendPlayer(currentPlayer, new FHClimatePacket(cap,currentPlayer)));
+                    .ifPresent((cap) -> {
+                        FHNetwork.INSTANCE.sendPlayer(currentPlayer, new FHClimatePacket(cap,currentPlayer));
+                        FHNetwork.INSTANCE.sendPlayer(currentPlayer, new FHWhiteCurtainSnapshotPacket(cap, serverWorld));
+                    });
+            syncPlayerTemperature(currentPlayer);
 
             // System.out.println("=x-x=");
             // System.out.println(ForgeRegistries.LOOT_MODIFIER_SERIALIZERS.getValue(new
@@ -438,59 +400,18 @@ public class ClimateCommonEvents {
 
             FHNetwork.INSTANCE.sendPlayer(player,
                     new FHClimatePacket(WorldClimate.get(serverWorld),player));
+            FHNetwork.INSTANCE.sendPlayer(player,
+                    new FHWhiteCurtainSnapshotPacket(WorldClimate.get(serverWorld), serverWorld));
+            syncPlayerTemperature(player);
         }
-    }
-
-    /**
-     * Places extra snow layer on top of existing snow blocks during snowfall.
-     * <p>
-     * Entry point is {@link ServerLevelMixin_PlaceExtraSnow#placeExtraSnow}
-     *
-     * @author AlcatrazEscapee
-     */
-    public static void placeExtraSnow(ServerLevel level, ChunkAccess chunk) {
-        if (FHConfig.SERVER.WORLDGEN.enableSnowAccumulationDuringWeather.get()
-                && level.random.nextInt(FHConfig.SERVER.WORLDGEN.snowAccumulationDifficulty.get()) == 0) {
-            int blockX = chunk.getPos().getMinBlockX();
-            int blockZ = chunk.getPos().getMinBlockZ();
-            BlockPos pos = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING,
-                    level.getBlockRandomPos(blockX, 0, blockZ, 15));
-            BlockState state = level.getBlockState(pos);
-            Biome biome = level.getBiome(pos).value();
-            if (level.isRaining() && biome.coldEnoughToSnow(pos)
-                    && WorldTemperature.block(level, pos) <= SNOW_REACHES_GROUND
-                    && level.getBrightness(LightLayer.BLOCK, pos) < 10 && state.getBlock() == Blocks.SNOW) {
-                int layers = state.getValue(BlockStateProperties.LAYERS);
-                if (layers < 5) {
-                    level.setBlockAndUpdate(pos, state.setValue(BlockStateProperties.LAYERS, 1 + layers));
-                }
-
-                // Replacing terrain.
-                BlockPos belowPos = pos.below();
-                BlockState belowState = level.getBlockState(belowPos);
-                Supplier<? extends Block> replacement = FHBlocks.SNOWY_TERRAIN_BLOCKS.get(belowState.getBlock());
-                if (replacement != null) {
-                    BlockState state1 = replacement.get().defaultBlockState();
-                    if (state1.hasProperty(BlockStateProperties.SNOWY)) {
-                        state1.setValue(BlockStateProperties.SNOWY, true);
-                    }
-                    level.setBlockAndUpdate(belowPos, state1);
-                } else {
-                    if (belowState.hasProperty(BlockStateProperties.SNOWY)) {
-                        belowState.setValue(BlockStateProperties.SNOWY, true);
-                    }
-                }
-            }
-        }
-
     }
 
     @SubscribeEvent
     public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
         FoodTemperatureHandler.onPlayerTick(event);
         ForecastHandler.sendForecastMessages(event);
-        TemperatureUpdate.updateTemperature(event);
-        TemperatureUpdate.regulateTemperature(event);
+        PlayerTemperatureUpdate.updateTemperature(event);
+        PlayerTemperatureUpdate.regulateTemperature(event);
     }
 
     @SubscribeEvent
@@ -542,21 +463,8 @@ public class ClimateCommonEvents {
             }
 
             BlockState farmlandBlockState = level.getBlockState(pos.below());
-            WorldTemperature.PlantStatus status;
-            if (farmlandBlockState.is(FHBlocks.FERTILIZED_DIRT.get())) {
-                if (farmlandBlockState.getValue(FertilizedDirt.FERTILIZER) == Fertilizer.FertilizerType.PRESERVED) {
-                    int p = 1;
-                    if (farmlandBlockState.hasProperty(FertilizedDirt.GRADE)) {
-                        p = farmlandBlockState.getValue(FertilizedDirt.GRADE).preserve;
-                    }
-                    data = new PlantTempData(crop, data.growTimeDays(), data.minFertilize() - 5 * p, data.minGrow() - 5 * p, data.minSurvive() - 5 * p, data.maxFertilize(), data.maxGrow(), data.maxSurvive(), data.snowVulnerable(), data.blizzardVulnerable(), data.dead(), data.willDie(), data.heatCapacity(), data.minSkylight(), data.maxSkylight());
-                    status = WorldTemperature.checkPlantStatus(level, pos, data, true);
-                } else {
-                    status = WorldTemperature.checkPlantStatus(level, pos, data);
-                }
-            } else {
-                status = WorldTemperature.checkPlantStatus(level, pos, data);
-            }
+            var status = WorldTemperature.checkPlantStatus(level, pos, data, farmlandBlockState);
+
             float growTimeGameDays = PlantTemperature.DEFAULT_GROW_TIME_GAME_DAYS;
 
             growTimeGameDays = data.growTimeDays();
@@ -607,15 +515,18 @@ public class ClimateCommonEvents {
             }
 
             if (allow) {
-                if (farmlandBlockState.is(FHBlocks.FERTILIZED_DIRT.get())) {
-                    int currentStorage = farmlandBlockState.getValue(FertilizedDirt.STORAGE);
-                    int newStorage = currentStorage - 4;
-                    if (newStorage <= 0) {
-                        level.setBlock(pos.below(), Blocks.DIRT.defaultBlockState(), 2);
-                    } else {
-                        level.setBlock(pos.below(), farmlandBlockState.setValue(FertilizedDirt.STORAGE, newStorage), 2);
-                    }
-                }
+                // Legacy sapling fertilizer charging is disabled: this used to consume four units
+                // as soon as growth was allowed, before actual feature placement succeeded.
+                // Cultivated saplings account for their own earned growth in their block entity.
+                // if (farmlandBlockState.is(FHBlocks.FERTILIZED_DIRT.get())) {
+                //     int currentStorage = farmlandBlockState.getValue(FertilizedDirt.STORAGE);
+                //     int newStorage = currentStorage - 4;
+                //     if (newStorage <= 0) {
+                //         level.setBlock(pos.below(), Blocks.DIRT.defaultBlockState(), 2);
+                //     } else {
+                //         level.setBlock(pos.below(), farmlandBlockState.setValue(FertilizedDirt.STORAGE, newStorage), 2);
+                //     }
+                // }
                 event.setResult(Event.Result.DEFAULT);
             } else {
                 event.setResult(Event.Result.DENY);
@@ -628,41 +539,23 @@ public class ClimateCommonEvents {
 
     @SubscribeEvent
     public static void respawn(PlayerEvent.PlayerRespawnEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player&& !(event.getEntity() instanceof FakePlayer) && !event.isEndConquered()) {
+        if (event.getEntity() instanceof ServerPlayer player && !(event.getEntity() instanceof FakePlayer)) {
             ServerLevel serverWorld = ((ServerPlayer) event.getEntity()).serverLevel();
             FHNetwork.INSTANCE.sendPlayer(player, new FHClimatePacket(WorldClimate.get(serverWorld),player));
-            //PlayerTemperatureData.getCapability(event.getEntity()).ifPresent(PlayerTemperatureData::deathResetTemperature);
+            FHNetwork.INSTANCE.sendPlayer(player,
+                    new FHWhiteCurtainSnapshotPacket(WorldClimate.get(serverWorld), serverWorld));
+            syncPlayerTemperature(player);
         }
     }
 
-    @SubscribeEvent
-    public static void cropHarvest(BlockEvent.BreakEvent event) {
-        BlockState state = event.getState();
-        BlockPos pos = event.getPos();
-        LevelAccessor level = event.getLevel();
-        BlockState farmlandBlockState = level.getBlockState(pos.below());
-        if (farmlandBlockState.is(FHBlocks.FERTILIZED_FARMLAND.get())) {
-            if (state.getTags().anyMatch(t -> t == BlockTags.CROPS)) {
-                CropBlock crop = (CropBlock) state.getBlock();
-                if (crop.getAge(state) == crop.getMaxAge()) {
-                    if (farmlandBlockState.getValue(FertilizedDirt.FERTILIZER) == Fertilizer.FertilizerType.INCREASING) {
-                        event.setCanceled(true);
-                        level.removeBlock(pos, false);
-
-                        List<ItemStack> drops = Block.getDrops(state, (ServerLevel) level, pos, null, event.getPlayer(), event.getPlayer().getMainHandItem());
-                        float p = 2;
-                        if (farmlandBlockState.hasProperty(FertilizedDirt.GRADE)) {
-                            p = farmlandBlockState.getValue(FertilizedDirt.GRADE).productivity;
-                        }
-                        for (ItemStack drop : drops) {
-                            ItemStack doubleDrop = drop.copy();
-                            doubleDrop.setCount(doubleDrop.getCount() * CMath.randomValue(level.getRandom(), p));
-                            Block.popResource((Level) level, pos, doubleDrop);
-                        }
-                    }
-                    // level.setBlock(pos.below(), Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, farmlandBlockState.getValue(FarmBlock.MOISTURE)), 2);
-                }
+    private static void syncPlayerTemperature(ServerPlayer player) {
+        PlayerTemperatureData.getCapability(player).ifPresent(data -> {
+            data.forceThermalSync();
+            if (data.shouldSyncThermalState()) {
+                FHNetwork.INSTANCE.sendPlayer(
+                        player, new FHBodyDataSyncPacket(player));
             }
-        }
+        });
     }
+
 }

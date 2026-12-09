@@ -32,7 +32,6 @@ import net.minecraft.data.recipes.FinishedRecipe;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
@@ -46,7 +45,7 @@ public record BlockTempData(Block block,float temperature, boolean level, boolea
 		Codec.BOOL.optionalFieldOf("level_divide",false).forGetter(o->o.level),
 		Codec.BOOL.optionalFieldOf("must_lit",false).forGetter(o->o.lit)).apply(t, BlockTempData::new));
 	public static RegistryObject<CodecRecipeSerializer<BlockTempData>> TYPE;
-	private static Map<Block,BlockTempData> CACHE =ImmutableMap.of();
+	private static volatile Map<Block,BlockTempData> CACHE =ImmutableMap.of();
 
     @Nullable
     public static BlockTempData getData(Block block) {

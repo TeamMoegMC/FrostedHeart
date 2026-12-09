@@ -1,25 +1,26 @@
 {
   "type": "frostedheart:state_transition",
+  "all_states": true,
   "block": {
     "Name": "minecraft:magma_block"
   },
-  "condense_temp": 700.0,
-  "evaporate_temp": 800.0,
-  "freeze_temp": 300.0,
-  "gas": {
-    "Name": "minecraft:lava",
-    "Properties": {
-      "level": "0"
-    }
+  "capacity_j_per_k": 5400.0,
+  "cooling": {
+    "effect": "freezing",
+    "target": {
+      "Name": "frostedheart:cooled_magma_block"
+    },
+    "temperature_c": 300.0
   },
-  "heat_capacity": 5,
-  "liquid": {
-    "Name": "minecraft:magma_block"
-  },
-  "melt_temp": 400.0,
-  "solid": {
-    "Name": "frostedheart:cooled_magma_block"
-  },
-  "state": "liquid",
-  "will_transit": true
+  "enthalpy_offset_j": 190000.0,
+  "heating": {
+    "effect": "evaporation",
+    "target": {
+      "Name": "minecraft:lava",
+      "Properties": {
+        "level": "0"
+      }
+    },
+    "temperature_c": 800.0
+  }
 }

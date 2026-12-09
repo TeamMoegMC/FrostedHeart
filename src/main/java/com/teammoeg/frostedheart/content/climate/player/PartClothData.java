@@ -20,14 +20,28 @@
 package com.teammoeg.frostedheart.content.climate.player;
 
 public class PartClothData {
-	float heatConductivity;
-	float windResist;
-	public PartClothData(float heatConductivity, float windResist) {
-		super();
-		this.heatConductivity = heatConductivity;
-		this.windResist = windResist;
+	double environmentExchangeFactor = 1.0D;
+	double radiantHeatProof;
+	double windProof;
+	double waterResistance;
+	double weight;
+	public void set(
+			double weightedInsulation,
+			double radiantHeatProof,
+			double windProof,
+			double waterResistance,
+			double weight
+	) {
+		this.environmentExchangeFactor = 100.0D
+				/ (100.0D + Math.max(0.0D, weightedInsulation));
+		this.radiantHeatProof = clamp01(radiantHeatProof);
+		this.windProof = clamp01(windProof);
+		this.waterResistance = clamp01(waterResistance);
+		this.weight=weight;
 	}
-	public PartClothData() {
+
+	private static double clamp01(double value) {
+		return Math.max(0.0D, Math.min(1.0D, value));
 	}
 
 }

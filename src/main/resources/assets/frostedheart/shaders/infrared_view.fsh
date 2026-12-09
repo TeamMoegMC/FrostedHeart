@@ -1,126 +1,73 @@
 /*
- * Copyright (c) 2021-2024 KilaBash (https://github.com/Yefancy) Licensed to TeamMoeg
- * License Creative Commons Attribution-NonCommercial-ShareAlike 3.0 Unported License.
+ * Copyright (c) 2021-2024 KilaBash (https://github.com/Yefancy)
+ * Licensed to TeamMoeg under CC BY-NC-SA 3.0.
  */
-
 #version 150
 
-struct HeatArea {
-    vec4 position; // [3 float for position, 1 float for mode]
-    vec4 data; // [1 float for value, 1 float for radius, 2 float for pillar (upper, lower)]
-};
-
-layout (std140) uniform Adjusts {
-    HeatArea adjusts[512];     //  16  8 * 512
-};
-
-uniform vec2 iResolution;
-
-uniform float radius; // scanning radius
-uniform int adjust_num; // number of adjucts
-
-uniform sampler2D mainTexture; // main target texture
-uniform sampler2D depthTexture; // depth texture
-uniform sampler2D noHandDepthTexture; // no hand depth texture - used for iris
-uniform sampler2D noTranslucentDepthTexture; // no translucent depth texture - used for iris
-
-uniform mat4 u_InverseProjectionMatrix;
-uniform mat4 u_InverseViewMatrix;
-uniform vec3 u_CameraPosition;
-
-in vec2 texCoord;
+uniform float radius;
+uniform sampler2D depthTexture;
+uniform isampler2D surfaceTemperature;
+uniform sampler2D terrainDepthTexture;
+uniform bool hasTerrainDepth;
+uniform isampler3D environmentTemperature;
+uniform bool hasEnvironmentTemperature;
+uniform vec3 cameraToTemperatureOrigin;
+uniform mat4 u_InverseViewProjectionMatrix;
 out vec4 FragColor;
-
 const float SCANNING_WIDTH = 3.0;
-const float MIN_TEMP = -20;
-const float MAX_TEMP = 20;
+// How far behind a non-terrain surface its temperature is read, in blocks.
+const float SURFACE_DEPTH = 0.05;
+const float MIN_TEMP = -50.0;
+const float MAX_TEMP = 50.0;
+const int INVALID_TEMPERATURE = -32768;
+const vec3 VIOLET = vec3(0.5, 0.0, 1.0);
+const vec3 BLUE = vec3(0.0, 0.0, 1.0);
+const vec3 CYAN = vec3(0.0, 1.0, 1.0);
+const vec3 GREEN = vec3(0.0, 1.0, 0.0);
+const vec3 YELLOW = vec3(1.0, 1.0, 0.0);
+const vec3 RED = vec3(1.0, 0.0, 0.0);
 
+// Violet at -50 C through blue (-30), cyan (0), green (25, comfortable), yellow (37.5) to red at 50 C. Neighbouring
+// stops are one hue sector apart, so each linear mix is a hue sweep and the hue never turns back.
 vec3 temperatureToColor(float temp) {
-    float normalizedTemp = (temp - MIN_TEMP) / (MAX_TEMP - MIN_TEMP);
-    normalizedTemp = clamp(normalizedTemp, 0.0, 1.0);
-
-    vec3 color;
-    if (normalizedTemp < 0.33) {
-        float t = normalizedTemp / 0.33;
-        color = mix(vec3(0.0, 0.0, 1.0), vec3(1.0, 0.5, 0.0), t);
-    } else if (normalizedTemp < 0.66) {
-        float t = (normalizedTemp - 0.33) / 0.33;
-        color = mix(vec3(1.0, 0.5, 0.0), vec3(1.0, 1.0, 0.0), t);
-    } else {
-        float t = (normalizedTemp - 0.66) / 0.34;
-        color = mix(vec3(1.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), t);
-    }
-
-    return color;
-}
-
-vec3 rgbaToGrayscale(vec3 color) {
-    // Luminance weighting factors
-    float luminance = 0.299 * color.r + 0.587 * color.g + 0.114 * color.b;
-    return vec3(luminance);
+    float t = clamp(temp, MIN_TEMP, MAX_TEMP);
+    if (t < -30.0) return mix(VIOLET, BLUE, (t + 50.0) / 20.0);
+    if (t < 0.0) return mix(BLUE, CYAN, (t + 30.0) / 30.0);
+    if (t < 25.0) return mix(CYAN, GREEN, t / 25.0);
+    if (t < 37.5) return mix(GREEN, YELLOW, (t - 25.0) / 12.5);
+    return mix(YELLOW, RED, (t - 37.5) / 12.5);
 }
 
 void main() {
-    vec4 color = texture(mainTexture, texCoord);
-    float depth = texture(depthTexture, texCoord).r;
-    float noHandDepth = texture(noHandDepthTexture, texCoord).r;
-    float noTranslucentDepthTexture = texture(noTranslucentDepthTexture, texCoord).r;
-
-    if (depth == 1.0 || noHandDepth != noTranslucentDepthTexture) {
-        FragColor = color;
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    float depth = texelFetch(depthTexture, pixel, 0).r;
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(textureSize(depthTexture, 0));
+    vec4 position = u_InverseViewProjectionMatrix * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    vec3 world = position.xyz / position.w;
+    // Taken before any discard, where derivatives are defined: the surface normal of this pixel quad.
+    vec3 normal = cross(dFdx(world), dFdy(world));
+    if (depth == 1.0) discard;
+    float distance = length(world);
+    if (!(distance < radius)) discard;
+    if (distance > radius - SCANNING_WIDTH) {
+        float edge = smoothstep(radius - SCANNING_WIDTH, radius, distance);
+        FragColor = vec4(vec3(edge), 0.0);
         return;
     }
-//    color.xyz = rgbaToGrayscale(color.xyz);
-
-    vec3 ndc;
-    ndc.xy = texCoord.xy * 2.0 - 1.0;
-    ndc.z = depth * 2.0 - 1.0;
-    vec4 clipSpacePos = vec4(ndc, 1.0);
-    vec4 viewSpacePos = u_InverseProjectionMatrix * clipSpacePos;
-    viewSpacePos /= viewSpacePos.w;
-    vec4 worldSpacePos = u_InverseViewMatrix * viewSpacePos;
-    worldSpacePos /= worldSpacePos.w;
-    float distToCamera = length(worldSpacePos.xyz);
-    worldSpacePos.xyz += u_CameraPosition;
-
-    vec3 heatColor = vec3(0.0);
-    float heat = MIN_TEMP;
-    for (int i = 0; i < adjust_num; i++) {
-        HeatArea adjust = adjusts[i];
-        float mode = adjust.position.w;
-        float radius = adjust.data.y;
-        float heatValue = adjust.data.x;
-        if (mode < 0.5) {
-            // cubric
-            float dist = max(max(abs(worldSpacePos.x - adjust.position.x), abs(worldSpacePos.y - adjust.position.y)), abs(worldSpacePos.z - adjust.position.z));
-            heatValue = mix(MIN_TEMP, heatValue, step(dist, radius));
-        } else if (mode < 1.5) {
-            // pillar
-            float upper = adjust.data.z;
-            float lower = adjust.data.w;
-            if (upper < worldSpacePos.y || lower > worldSpacePos.y) {
-                continue;
-            }
-            float dist = length(worldSpacePos.xz - adjust.position.xz);
-            heatValue = mix(MIN_TEMP, heatValue, step(dist, radius));
-        } else if (mode < 2.5){
-            // sphere
-            float dist = length(worldSpacePos.xyz - adjust.position.xyz);
-            heatValue = mix(MIN_TEMP, heatValue, step(dist, radius));
-        }
-        heat = max(heatValue, heat);
+    // A later depth writer occludes the captured terrain. Its body must not inherit that terrain's heat pattern.
+    bool terrainVisible = hasTerrainDepth && depth == texelFetch(terrainDepthTexture, pixel, 0).r;
+    int value = terrainVisible ? texelFetch(surfaceTemperature, pixel, 0).r : INVALID_TEMPERATURE;
+    if (!terrainVisible && hasEnvironmentTemperature) {
+        // Translucent surfaces such as ice, water and glass lie on a block boundary, where the reconstructed position
+        // flickers between their block and the air in front. Read just behind the surface instead.
+        float facing = dot(normal, world);
+        vec3 inward = dot(normal, normal) > 0.0 && facing != 0.0 ? normalize(normal) * sign(facing) : normalize(world);
+        ivec3 cell = ivec3(floor(world + inward * SURFACE_DEPTH + cameraToTemperatureOrigin));
+        if (all(greaterThanEqual(cell, ivec3(0))) && all(lessThan(cell, textureSize(environmentTemperature, 0))))
+            value = texelFetch(environmentTemperature, cell, 0).r;
     }
-
-    heatColor = temperatureToColor(heat);
-
-    if (distToCamera < radius) {
-        if (distToCamera > radius - SCANNING_WIDTH) {
-            float step = smoothstep(radius - SCANNING_WIDTH, radius, distToCamera);
-            FragColor = color + vec4(step, step, step, 0.);
-        } else{
-            FragColor = vec4(mix(color.xyz, heatColor, 0.43), color.a);
-        }
-    } else {
-        FragColor = color;
-    }
+    // A missing value leaves the scene untinted, distinct from a real -50 C.
+    if (value == INVALID_TEMPERATURE) discard;
+    // Premultiplied blending preserves the original mix and destination alpha.
+    FragColor = vec4(temperatureToColor(float(value) * 0.25) * 0.43, 0.43);
 }

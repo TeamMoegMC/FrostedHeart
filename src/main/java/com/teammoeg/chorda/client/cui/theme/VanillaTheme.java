@@ -20,6 +20,7 @@
 package com.teammoeg.chorda.client.cui.theme;
 
 import com.teammoeg.chorda.math.Colors;
+
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.resources.ResourceLocation;
@@ -130,7 +131,7 @@ public class VanillaTheme implements Theme {
 	}
 	@Override
 	public int UIAltTextColor() {
-		return 0xff000000;
+		return 0xcc000000;
 	}
 
 	@Override

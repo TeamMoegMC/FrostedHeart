@@ -1,30 +1,21 @@
 {
   "type": "frostedheart:state_transition",
+  "all_states": true,
   "block": {
     "Name": "frostedheart:podzol_permafrost",
     "Properties": {
       "snowy": "false"
     }
   },
-  "condense_temp": 90.0,
-  "evaporate_temp": 100.0,
-  "freeze_temp": -10.0,
-  "gas": {
-    "Name": "minecraft:coarse_dirt"
-  },
-  "liquid": {
-    "Name": "minecraft:podzol",
-    "Properties": {
-      "snowy": "false"
-    }
-  },
-  "melt_temp": 9.0,
-  "solid": {
-    "Name": "frostedheart:podzol_permafrost",
-    "Properties": {
-      "snowy": "false"
-    }
-  },
-  "state": "solid",
-  "will_transit": true
+  "capacity_j_per_k": 6600.0,
+  "heating": {
+    "effect": "melting",
+    "target": {
+      "Name": "minecraft:podzol",
+      "Properties": {
+        "snowy": "false"
+      }
+    },
+    "temperature_c": 9.0
+  }
 }

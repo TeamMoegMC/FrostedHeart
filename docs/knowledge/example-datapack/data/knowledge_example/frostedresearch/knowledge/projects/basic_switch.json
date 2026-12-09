@@ -1,0 +1,26 @@
+{
+  "title": "knowledge.knowledge_example.projects.basic_switch.title",
+  "results": [
+    "knowledge_example:lever_design",
+    "knowledge_example:lever_procedure"
+  ],
+  "requirements": [
+    {
+      "id": "linkage",
+      "type": "calculation",
+      "level": 1,
+      "count": 2,
+      "labor": {
+        "workers": 1,
+        "days": 1,
+        "education": 1,
+        "items": [
+          {
+            "item": "minecraft:paper",
+            "count": 2
+          }
+        ]
+      }
+    }
+  ]
+}

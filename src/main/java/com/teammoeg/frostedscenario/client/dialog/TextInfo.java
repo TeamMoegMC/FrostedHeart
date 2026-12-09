@@ -28,6 +28,8 @@ import com.teammoeg.frostedscenario.client.ClientScene;
 import net.minecraft.util.FormattedCharSink;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.FormattedCharSink;
 
 public class TextInfo {
 	public static class SizedReorderingProcessor implements FormattedCharSequence {

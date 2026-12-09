@@ -111,7 +111,7 @@ public class OverlayItemSlot extends ItemSlot {
 
         if (overlay != null) {
         	graphics.pose().pushPose();
-        	graphics.pose().translate(0, 0, 200);
+        	graphics.pose().translate(0, 0, 300);
             overlay.draw(graphics, x, y, overlayWidth, overlayHeight);
             graphics.pose().popPose();
         }

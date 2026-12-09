@@ -1,3 +1,22 @@
+/*
+ * Copyright (c) 2026 TeamMoeg
+ *
+ * This file is part of Frosted Heart.
+ *
+ * Frosted Heart is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * Frosted Heart is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+
 package com.teammoeg.frostedheart.content.ui.keyhint;
 
 import com.teammoeg.chorda.client.ClientUtils;
@@ -29,6 +48,11 @@ public class KeyHintRegistrate {
             }
             return List.of(keyMappingHint(FHKeyMappings.key_drink.get()));
         });
+        // The building area and road view explains why a town building works; point it out where players look.
+        registerTrigger(FHMain.rl("town_building_view"), TriggerType.LOOKING_AT_BLOCK, r ->
+                ClientUtils.getWorld().getBlockEntity(r.getBlockPos())
+                        instanceof com.teammoeg.frostedheart.content.town.block.AbstractTownBuildingBlockEntity<?>
+                        ? List.of(keyMappingHint(FHKeyMappings.key_zoneView.get())) : List.of());
         registerTrigger(FHMain.rl("sled_interact"), TriggerType.LOOKING_AT_ENTITY, e -> {
             if (e.getEntity() instanceof SledEntity sled) {
                 var player = ClientUtils.getLocalPlayer();
@@ -41,8 +65,12 @@ public class KeyHintRegistrate {
                 }
                 if (!sled.hasPuller()) {
                     for (Mob mob : ClientUtils.getWorld().getEntitiesOfClass(Mob.class, new AABB(player.blockPosition()).inflate(5))) {
-                        if (mob instanceof Wolf wolf && wolf.isOwnedBy(player) && wolf.getLeashHolder() == player) {
-                            return List.of(customHint(Component.translatable("key.mouse.right"), Component.translatable("hint.frostedheart.sled.leash")));
+                        if (mob instanceof Wolf wolf && wolf.isOwnedBy(player)) {
+                            if (wolf.getLeashHolder() == player) {
+                                return List.of(customHint(Component.translatable("key.mouse.right"), Component.translatable("hint.frostedheart.sled.leash")));
+                            } else {
+                                return List.of(customHint(Component.empty(), Component.translatable("hint.frostedheart.sled.wolf")));
+                            }
                         }
                     }
                 }

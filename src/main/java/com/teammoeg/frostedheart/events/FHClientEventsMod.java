@@ -33,6 +33,7 @@ import com.teammoeg.chorda.util.ShaderCompatHelper;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.client.FHKeyMappings;
 import com.teammoeg.frostedheart.bootstrap.client.FHScreens;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.bootstrap.common.FHEntityTypes;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
@@ -47,13 +48,18 @@ import com.teammoeg.frostedheart.content.climate.particle.BreathParticle;
 import com.teammoeg.frostedheart.content.climate.particle.SnowParticle;
 import com.teammoeg.frostedheart.content.climate.particle.SteamParticle;
 import com.teammoeg.frostedheart.content.climate.particle.WetSteamParticle;
-import com.teammoeg.frostedheart.content.climate.tooltips.BlockTempStats;
+import com.teammoeg.frostedheart.content.climate.render.sky.CalculatedSkyEffects;
+import com.teammoeg.frostedheart.content.climate.render.sky.LightPillarSources;
 import com.teammoeg.frostedheart.content.climate.tooltips.EquipmentTempStats;
 import com.teammoeg.frostedheart.content.climate.tooltips.FoodTempStats;
 import com.teammoeg.frostedheart.content.climate.tooltips.PlantTempStats;
 import com.teammoeg.frostedheart.content.health.tooltip.FoodNutritionStats;
+import com.teammoeg.frostedheart.content.steamenergy.charger.client.ChargerDockRenderer;
+import com.teammoeg.frostedheart.content.town.citizen.client.FakeCitizenRenderer;
+import com.teammoeg.frostedheart.content.town.render.SpaceOutlineRenderer;
 import com.teammoeg.frostedheart.content.town.resident.WanderingRefugeeRenderer;
 import com.teammoeg.frostedheart.content.ui.FHClickActions;
+import com.teammoeg.frostedheart.content.ui.dialogue.DialogueOverlay;
 import com.teammoeg.frostedheart.content.ui.keyhint.KeyHintOverlay;
 import com.teammoeg.frostedheart.content.ui.keyhint.KeyHintRegistrate;
 import com.teammoeg.frostedheart.content.ui.tips.client.gui.TipOverlay;
@@ -67,11 +73,14 @@ import com.teammoeg.frostedheart.content.utility.seld.SledEntityRenderer;
 import com.teammoeg.frostedheart.content.utility.seld.SledModel;
 import com.teammoeg.frostedheart.content.world.entities.CuriosityEntityModel;
 import com.teammoeg.frostedheart.content.world.entities.CuriosityEntityRenderer;
+import com.teammoeg.frostedheart.content.world.entities.CuriosityMoundRenderer;
 import com.teammoeg.frostedresearch.gui.InsightOverlay;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.*;
 import net.minecraftforge.client.event.EntityRenderersEvent.AddLayers;
@@ -127,7 +136,6 @@ public class FHClientEventsMod {
                     .andThen(new FoodTempStats(item))
 				.andThen(TooltipModifier.mapNull(FoodNutritionStats.create(item)))
 				.andThen(TooltipModifier.mapNull(PlantTempStats.create(item)))
-				.andThen(TooltipModifier.mapNull(BlockTempStats.create(item)))
 				.andThen(TooltipModifier.mapNull(EquipmentTempStats.create(item)))
 				.andThen(TooltipModifier.mapNull(KineticStats.create(item)));
 		});
@@ -262,7 +270,12 @@ public class FHClientEventsMod {
         .add(FHBlocks.TITANIUM_BLOCK)
         .add(FHBlocks.INVAR_BLOCK)
         .add(FHBlocks.TIN_BLOCK)
-        .add(FHBlocks.MAGNESIUM_BLOCK);
+        .add(FHBlocks.MAGNESIUM_BLOCK)
+        .add(FHBlocks.METAL_VAWT)
+        .add(FHBlocks.ALLOY_VAWT)
+        .add(FHBlocks.METAL_SCAFFOLDING)
+        .add(FHBlocks.METAL_SCAFFOLDING_STAIRS);
+
         ShaderCompatHelper.use(Blocks.GOLD_BLOCK)
         .add(FHBlocks.ELECTRUM_BLOCK);
         ShaderCompatHelper.use(Blocks.COPPER_BLOCK)
@@ -315,7 +328,12 @@ public class FHClientEventsMod {
         event.registerAboveAll("key_hint", new CUIOverlay(KeyHintOverlay.INSTANCE));
     	event.registerAboveAll("insight", new InsightOverlay());
         event.registerAboveAll("wheel_menu", WheelMenuRenderer.OVERLAY);
+        event.registerAboveAll("dialogue", new CUIOverlay(DialogueOverlay.INSTANCE, true, CUIOverlay.whenScreenOpened));
         event.registerAboveAll("twr_tip", new CUIOverlay(TipOverlay.INSTANCE, true, CUIOverlay.whenScreenOpened));
+    }
+    @SubscribeEvent
+    public static void registerReloadListeners(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> LightPillarSources.clearColors());
     }
     
 
@@ -327,6 +345,7 @@ public class FHClientEventsMod {
         ev.register(FHKeyMappings.key_health.get());
         ev.register(FHKeyMappings.key_clothes.get());
         ev.register(FHKeyMappings.key_openWheelMenu.get());
+        ev.register(FHKeyMappings.key_zoneView.get());
 	}
 
 	@SubscribeEvent
@@ -345,6 +364,15 @@ public class FHClientEventsMod {
 		FHMain.LOGGER.info("===========Dynamic Block Renderers========");
         event.registerBlockEntityRenderer(FHMultiblocks.Registration.GENERATOR_T1.masterBE().get(), T1GeneratorRenderer::new);
         event.registerBlockEntityRenderer(FHMultiblocks.Registration.GENERATOR_T2.masterBE().get(), T2GeneratorRenderer::new);
+        event.registerBlockEntityRenderer(FHBlockEntityTypes.CHARGER.get(), ChargerDockRenderer::new);
+        
+        
+        /*event.registerBlockEntityRenderer(FHBlockEntityTypes.HOUSE.get(), SpaceOutlineRenderer::new);
+        event.registerBlockEntityRenderer(FHBlockEntityTypes.HUNTING_BASE.get(), SpaceOutlineRenderer::new);
+        event.registerBlockEntityRenderer(FHBlockEntityTypes.TRANSPORT_STATION.get(), SpaceOutlineRenderer::new);
+        event.registerBlockEntityRenderer(FHBlockEntityTypes.MINE_BASE.get(), SpaceOutlineRenderer::new);
+        event.registerBlockEntityRenderer(FHBlockEntityTypes.MINE.get(), SpaceOutlineRenderer::new);
+        event.registerBlockEntityRenderer(FHBlockEntityTypes.WAREHOUSE.get(), SpaceOutlineRenderer::new);*/
 	}
 
     @SubscribeEvent
@@ -424,9 +452,16 @@ public class FHClientEventsMod {
     }
 
     @SubscribeEvent
+    public static void registerDimensionEffects(RegisterDimensionSpecialEffectsEvent event) {
+        event.register(BuiltinDimensionTypes.OVERWORLD_EFFECTS, new CalculatedSkyEffects());
+    }
+
+    @SubscribeEvent
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(FHEntityTypes.CURIOSITY.get(), CuriosityEntityRenderer::new);
+        event.registerEntityRenderer(FHEntityTypes.CURIOSITY_MOUND.get(), CuriosityMoundRenderer::new);
         event.registerEntityRenderer(FHEntityTypes.WANDERING_REFUGEE.get(), WanderingRefugeeRenderer::new);
+        event.registerEntityRenderer(FHEntityTypes.FAKE_CITIZEN.get(), FakeCitizenRenderer::new);
         event.registerEntityRenderer(FHEntityTypes.SLED.get(), SledEntityRenderer::new);
         event.registerEntityRenderer(FHEntityTypes.CONTAINER_ENTITY.get(), ContainerHolderEntityRenderer::new);
         event.registerEntityRenderer(FHEntityTypes.GUNPOWDER_BARREL_ENTITY.get(), ThrownBlockRenderer::new);
