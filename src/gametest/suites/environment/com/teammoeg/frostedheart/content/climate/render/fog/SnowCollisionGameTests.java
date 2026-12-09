@@ -294,6 +294,63 @@ public final class SnowCollisionGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "phase0a_empty", timeoutTicks = 20)
+    public static void splatsKeepTheirFaceVisibilityAndAge(GameTestHelper helper) {
+        double maxSplatSeconds = SkySetting.SNOW_SPLAT_SECONDS.maximum();
+        int maxCode = SnowFlakes.SPLAT_VISIBILITY_STEPS * SnowFlakes.SPLAT_FACE_COUNT
+                + SnowFlakes.SPLAT_FACE_COUNT - 1;
+        double maxW = maxCode * SnowFlakes.SPLAT_FACE_STRIDE + maxSplatSeconds;
+        helper.assertTrue(maxW < 4096.0, "maximum splat w " + maxW + " must stay below 4096");
+
+        double[] ages = {0.0, 0.75, 1.49, 9.99};
+        for (int face = 0; face < SnowFlakes.SPLAT_FACE_COUNT; face++) {
+            for (int level = 0; level <= SnowFlakes.SPLAT_VISIBILITY_STEPS; level++) {
+                double visibility = level / (double) SnowFlakes.SPLAT_VISIBILITY_STEPS;
+                double baseW = SnowFlakes.newSplatW(face, visibility);
+                for (double age : ages) {
+                    float stored = (float) (baseW + age);
+                    int code = SnowFlakes.splatCode(stored);
+                    int decodedFace = SnowFlakes.splatFace(code);
+                    double decodedVisibility = SnowFlakes.splatVisibility(code);
+                    double decodedAge = SnowFlakes.splatAge(stored);
+                    helper.assertTrue(decodedFace == face,
+                            "face round-trip failed for face=" + face + " level=" + level + " age=" + age + ": got "
+                                    + decodedFace);
+                    helper.assertTrue(Math.abs(decodedVisibility - visibility) <= 1.0e-9,
+                            "visibility round-trip failed for face=" + face + " level=" + level + " age=" + age
+                                    + ": got " + decodedVisibility);
+                    helper.assertTrue(Math.abs(decodedAge - age) <= 1.0e-3,
+                            "age round-trip failed for face=" + face + " level=" + level + " age=" + age + ": got "
+                                    + decodedAge);
+                }
+            }
+        }
+
+        float stride = (float) SnowFlakes.SPLAT_FACE_STRIDE;
+        int[] rates = {240, 30};
+        for (int rate : rates) {
+            float step = 1.0F / rate;
+            float w = maxCode * stride;
+            double exactAge = 0.0;
+            int steps = (int) Math.floor(maxSplatSeconds * rate) - 1;
+            for (int index = 1; index <= steps; index++) {
+                float code = (float) Math.floor(w / stride);
+                float age = w - code * stride + step;
+                w = code * stride + age;
+                exactAge += step;
+                int decodedCode = SnowFlakes.splatCode(w);
+                helper.assertTrue(decodedCode == maxCode,
+                        "float32 aging at " + rate + " Hz corrupted code at step " + index + ": got " + decodedCode);
+                double decodedAge = SnowFlakes.splatAge(w);
+                double relativeError = Math.abs(decodedAge - exactAge) / exactAge;
+                helper.assertTrue(relativeError < 0.04,
+                        "float32 aging at " + rate + " Hz exceeded 4% error at step " + index + ": " + relativeError);
+            }
+        }
+
+        helper.succeed();
+    }
+
     private static void checkHit(GameTestHelper helper, String what, SnowShapeVolume volume, int flake,
             double leafPorosity, double[] start, double[] end, int expectedFace, double[] expectedPoint) {
         double[] hit = new double[3];

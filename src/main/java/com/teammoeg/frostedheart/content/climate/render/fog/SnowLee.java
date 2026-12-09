@@ -510,6 +510,26 @@ public final class SnowLee {
     }
 
     /**
+     * Whether near-box collision decides what snow reaches height y under an overhang so the lee map leaves it alone,
+     * matching snowCollisionOwnsOverhang in snow_lee.glsl.
+     */
+    public static boolean collisionOwnsOverhang(double y, double columnHeight, boolean flakesCollide) {
+        return flakesCollide && columnHeight > NO_HEIGHT_THRESHOLD && y < columnHeight - OVERHANG_MARGIN;
+    }
+
+    /**
+     * The near-field lee visibility share from 0 to 1 at height y. When flakes collide, overhangs are left to collision
+     * and return 1; otherwise this matches leeShare.
+     */
+    public static double nearLeeShare(double y, double leeHeight, double columnHeight, double smoothHeight,
+            double cavityOpenFactor, double leeBand, boolean flakesCollide) {
+        if (collisionOwnsOverhang(y, columnHeight, flakesCollide)) {
+            return 1.0;
+        }
+        return leeShare(y, leeHeight, columnHeight, smoothHeight, cavityOpenFactor, leeBand);
+    }
+
+    /**
      * The per-flake opacity weight for a lee share, using SALT_LEE independently of the shelter salt, with the same
      * softness band as SnowFlakes.shelterWeight.
      */
@@ -561,6 +581,17 @@ public final class SnowLee {
         double above = clamp((y - leeHeight) / leeDepth);
         double weight = 1.0 - above * above * (3.0 - 2.0 * above);
         return velocityY + (leeTargetVelocityY - velocityY) * weight;
+    }
+
+    /**
+     * The near-field vertical velocity in blocks per second (positive upward) at height y. When flakes collide under an
+     * overhang, the lee sink is omitted while terrain-following remains active.
+     */
+    public static double nearVerticalVelocity(double y, double leeHeight, double columnHeight, double smoothHeight,
+            double terrainSlope, double ownFallSpeed, double windSpeed, double leeFallSpeed, boolean flakesCollide) {
+        double effectiveLeeHeight = collisionOwnsOverhang(y, columnHeight, flakesCollide) ? NO_HEIGHT : leeHeight;
+        return verticalVelocity(y, effectiveLeeHeight, columnHeight, smoothHeight, terrainSlope, ownFallSpeed,
+                windSpeed, leeFallSpeed);
     }
 
     /**

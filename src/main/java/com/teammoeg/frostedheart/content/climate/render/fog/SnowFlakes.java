@@ -109,10 +109,12 @@ public final class SnowFlakes {
      */
     public static final double STOPPED_PHASE = 8.0;
     /**
-     * The step between faces in the w of a splat, which holds the seconds since the hit below it, so it must exceed the
-     * longest snowSplatSeconds.
+     * The step between packed (visibility, face) codes in the w of a splat, which holds the seconds since the hit below
+     * it, so it must exceed the longest snowSplatSeconds.
      */
     public static final double SPLAT_FACE_STRIDE = 16.0;
+    public static final int SPLAT_FACE_COUNT = 6;
+    public static final int SPLAT_VISIBILITY_STEPS = 31;
     /**
      * The longest move between two collision tests, in blocks.
      */
@@ -1451,6 +1453,44 @@ public final class SnowFlakes {
         }
         double fade = clamp((age - 0.5 * splatSeconds) / (0.5 * splatSeconds));
         return 1.0 - fade * fade * (3.0 - 2.0 * fade);
+    }
+
+    /**
+     * Encodes a new splat's face (0..5) and visibility in [0, 1] at age 0 into splat.w, matching snowNewSplatW in
+     * snow_flakes.glsl.
+     */
+    public static double newSplatW(int face, double visibility) {
+        int level = (int) Math.floor(clamp(visibility) * SPLAT_VISIBILITY_STEPS + 0.5);
+        return (level * SPLAT_FACE_COUNT + face) * SPLAT_FACE_STRIDE;
+    }
+
+    /**
+     * Decodes the packed (visibility, face) code stored above age in splat.w, matching snowSplatCode in
+     * snow_flakes.glsl.
+     */
+    public static int splatCode(double w) {
+        return (int) Math.floor(w / SPLAT_FACE_STRIDE);
+    }
+
+    /**
+     * Decodes the block face (0..5) from a splat code, matching snowSplatFace in snow_flakes.glsl.
+     */
+    public static int splatFace(int code) {
+        return code % SPLAT_FACE_COUNT;
+    }
+
+    /**
+     * Decodes the quantized visibility in [0, 1] from a splat code, matching snowSplatVisibility in snow_flakes.glsl.
+     */
+    public static double splatVisibility(int code) {
+        return (code / SPLAT_FACE_COUNT) / (double) SPLAT_VISIBILITY_STEPS;
+    }
+
+    /**
+     * Decodes the age in seconds since the hit from splat.w.
+     */
+    public static double splatAge(double w) {
+        return w - splatCode(w) * SPLAT_FACE_STRIDE;
     }
 
     /**

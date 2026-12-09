@@ -1139,6 +1139,10 @@ public final class SnowLeeGameTests {
                 SnowFlakes.STOPPED_PHASE, 0.0);
         checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_SPLAT_FACE_STRIDE",
                 SnowFlakes.SPLAT_FACE_STRIDE, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_SPLAT_FACE_COUNT",
+                SnowFlakes.SPLAT_FACE_COUNT, 0.0);
+        checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_SPLAT_VISIBILITY_STEPS",
+                SnowFlakes.SPLAT_VISIBILITY_STEPS, 0.0);
         checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_SLOWEST_FALL_SHARE",
                 SnowFlakes.SLOWEST_FALL_SHARE, 1.0e-6);
         checkShaderConstant(helper, "snow_flakes.glsl", flakesGlsl, "SNOW_FASTEST_FALL_SHARE",
@@ -1423,16 +1427,16 @@ public final class SnowLeeGameTests {
                 double smoothHeight = SnowLee.sampleSmoothBilinear(smooth, TEST_SMOOTH, worldX + TEST_HALF,
                         worldZ + TEST_HALF);
                 double columnHeight = heights.heightAt((int) Math.floor(worldX), (int) Math.floor(worldZ));
-                double vy = SnowLee.verticalVelocity(worldY, leeHeight, columnHeight, smoothHeight, terrainSlope,
-                        ownFall[flake], windSpeed, leeFall);
+                double vy = SnowLee.nearVerticalVelocity(worldY, leeHeight, columnHeight, smoothHeight, terrainSlope,
+                        ownFall[flake], windSpeed, leeFall, false);
                 double nextX = posX[flake] + windSpeed * dt;
                 double nextY = posY[flake] + vy * dt;
                 double nextZ = posZ[flake];
                 if (Math.abs(nextX) >= halfSide || Math.abs(nextY) >= halfSide || Math.abs(nextZ) >= halfSide) {
-                    double topVy = SnowLee.verticalVelocity(cameraY + halfSide, centerLee, centerColumn, centerSmooth,
-                            centerSlope, ownFall[flake], windSpeed, leeFall);
-                    double bottomVy = SnowLee.verticalVelocity(cameraY - halfSide, centerLee, centerColumn,
-                            centerSmooth, centerSlope, ownFall[flake], windSpeed, leeFall);
+                    double topVy = SnowLee.nearVerticalVelocity(cameraY + halfSide, centerLee, centerColumn,
+                            centerSmooth, centerSlope, ownFall[flake], windSpeed, leeFall, false);
+                    double bottomVy = SnowLee.nearVerticalVelocity(cameraY - halfSide, centerLee, centerColumn,
+                            centerSmooth, centerSlope, ownFall[flake], windSpeed, leeFall, false);
                     SnowLee.reenterBoxOffset(flake, frame, windSpeed * dt, topVy * dt, bottomVy * dt, 0.0, boxSide,
                             reentry);
                     posX[flake] = reentry[0];
@@ -1513,17 +1517,17 @@ public final class SnowLeeGameTests {
                     double smoothHeight = SnowLee.sampleSmoothBilinear(smooth, TEST_SMOOTH, wx + TEST_HALF,
                             wz + TEST_HALF);
                     double columnHeight = heights.heightAt((int) Math.floor(wx), (int) Math.floor(wz));
-                    vy = SnowLee.verticalVelocity(wy, leeHeight, columnHeight, smoothHeight, terrainSlope,
-                            ownFall[flake], windSpeed, leeFall);
+                    vy = SnowLee.nearVerticalVelocity(wy, leeHeight, columnHeight, smoothHeight, terrainSlope,
+                            ownFall[flake], windSpeed, leeFall, true);
                 }
                 double nextX = posX[flake] + windSpeed * dt;
                 double nextY = posY[flake] + vy * dt;
                 double nextZ = posZ[flake];
                 if (Math.abs(nextX) >= halfSide || Math.abs(nextY) >= halfSide || Math.abs(nextZ) >= halfSide) {
-                    double topVy = SnowLee.verticalVelocity(cameraY + halfSide, centerLee, centerColumn, centerSmooth,
-                            centerSlope, ownFall[flake], windSpeed, leeFall);
-                    double bottomVy = SnowLee.verticalVelocity(cameraY - halfSide, centerLee, centerColumn,
-                            centerSmooth, centerSlope, ownFall[flake], windSpeed, leeFall);
+                    double topVy = SnowLee.nearVerticalVelocity(cameraY + halfSide, centerLee, centerColumn,
+                            centerSmooth, centerSlope, ownFall[flake], windSpeed, leeFall, true);
+                    double bottomVy = SnowLee.nearVerticalVelocity(cameraY - halfSide, centerLee, centerColumn,
+                            centerSmooth, centerSlope, ownFall[flake], windSpeed, leeFall, true);
                     SnowLee.reenterBoxOffset(flake, frame, windSpeed * dt, topVy * dt, bottomVy * dt, 0.0, boxSide,
                             reentry);
                     posX[flake] = reentry[0];
@@ -1570,7 +1574,7 @@ public final class SnowLeeGameTests {
             double leeHeight = SnowLee.sampleBilinear(leeMap, TEST_MAP, wx, wz, 1.0, 0.0);
             double smoothHeight = SnowLee.sampleSmoothBilinear(smooth, TEST_SMOOTH, wx + TEST_HALF, wz + TEST_HALF);
             double columnHeight = heights.heightAt((int) Math.floor(wx), (int) Math.floor(wz));
-            double share = SnowLee.leeShare(wy, leeHeight, columnHeight, smoothHeight, leeBand);
+            double share = SnowLee.nearLeeShare(wy, leeHeight, columnHeight, smoothHeight, 1.0, leeBand, true);
             visibleSum += SnowLee.leeWeight(flake, share);
         }
         return visibleSum;
@@ -1705,8 +1709,8 @@ public final class SnowLeeGameTests {
                     double terrainSlope = SnowLee.sampleBilinear(slopeMap, TEST_MAP, wx, wz, 1.0, 0.0);
                     double smoothHeight = SnowLee.sampleSmoothBilinear(smooth, TEST_SMOOTH, wx + TEST_HALF,
                             wz + TEST_HALF);
-                    vy = SnowLee.verticalVelocity(wy, leeHeight, columnHeight, smoothHeight, terrainSlope,
-                            ownFall[flake], windSpeed * windScale, leeFall * windScale)
+                    vy = SnowLee.nearVerticalVelocity(wy, leeHeight, columnHeight, smoothHeight, terrainSlope,
+                            ownFall[flake], windSpeed * windScale, leeFall * windScale, true)
                             + SnowLee.cavityDowndraftVelocity(windSpeed, windScale, downdraft);
                     if (sinks) {
                         vy += SnowLee.cavitySinkVelocity(brakeHeight, flowCeilingAt(heights, cavSurf, cavRim,
@@ -1717,12 +1721,13 @@ public final class SnowLeeGameTests {
                 double nextY = posY[flake] + vy * dt;
                 double nextZ = posZ[flake];
                 if (Math.abs(nextX) >= halfSide || Math.abs(nextY) >= halfSide || Math.abs(nextZ) >= halfSide) {
-                    double topVy = SnowLee.verticalVelocity(cameraY + halfSide, centerLee, centerColumn, centerSmooth,
-                            centerSlope, ownFall[flake], windSpeed * topWindScale, leeFall * topWindScale)
+                    double topVy = SnowLee.nearVerticalVelocity(cameraY + halfSide, centerLee, centerColumn,
+                            centerSmooth, centerSlope, ownFall[flake], windSpeed * topWindScale,
+                            leeFall * topWindScale, true)
                             + SnowLee.cavityDowndraftVelocity(windSpeed, topWindScale, downdraft);
-                    double bottomVy = SnowLee.verticalVelocity(cameraY - halfSide, centerLee, centerColumn,
+                    double bottomVy = SnowLee.nearVerticalVelocity(cameraY - halfSide, centerLee, centerColumn,
                             centerSmooth, centerSlope, ownFall[flake], windSpeed * bottomWindScale,
-                            leeFall * bottomWindScale)
+                            leeFall * bottomWindScale, true)
                             + SnowLee.cavityDowndraftVelocity(windSpeed, bottomWindScale, downdraft);
                     SnowLee.reenterBoxOffset(flake, frame, windSpeed * dt, 0.0, topVy * dt, bottomVy * dt, 0.0, 0.0,
                             cameraY, centerBrakeHeight, brakeLength, boxSide, reentry);
@@ -1758,8 +1763,8 @@ public final class SnowLeeGameTests {
                                     double leeHeight = SnowLee.sampleBilinear(leeMap, TEST_MAP, wx, wz, 1.0, 0.0);
                                     double smoothHeight = SnowLee.sampleSmoothBilinear(smooth, TEST_SMOOTH,
                                             wx + TEST_HALF, wz + TEST_HALF);
-                                    double leeShare = SnowLee.leeShare(floorHeight, leeHeight, floorHeight,
-                                            smoothHeight, cavOpen, leeBand);
+                                    double leeShare = SnowLee.nearLeeShare(floorHeight, leeHeight, floorHeight,
+                                            smoothHeight, cavOpen, leeBand, true);
                                     double weight = SnowLee.leeWeight(flake, leeShare);
                                     visibleFloorHits += weight;
                                     rawFloorHits += 1.0;
@@ -1781,8 +1786,8 @@ public final class SnowLeeGameTests {
                                 double leeHeight = SnowLee.sampleBilinear(leeMap, TEST_MAP, wx, wz, 1.0, 0.0);
                                 double smoothHeight = SnowLee.sampleSmoothBilinear(smooth, TEST_SMOOTH,
                                         wx + TEST_HALF, wz + TEST_HALF);
-                                double leeShare = SnowLee.leeShare(measureY, leeHeight, floorHeight,
-                                        smoothHeight, cavOpen, leeBand);
+                                double leeShare = SnowLee.nearLeeShare(measureY, leeHeight, floorHeight,
+                                        smoothHeight, cavOpen, leeBand, true);
                                 double weight = SnowLee.leeWeight(flake, leeShare);
                                 visibleFloorHits += weight;
                                 rawFloorHits += 1.0;
@@ -2453,6 +2458,239 @@ public final class SnowLeeGameTests {
                             + "): minRatio=" + minRatio + ", maxRatio=" + maxRatio);
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 120)
+    public static void nearLeeLeavesCollidingOverhangsAlone(GameTestHelper helper) {
+        helper.assertFalse(SnowLee.collisionOwnsOverhang(-40000.0, SnowLee.NO_HEIGHT, true),
+                "collisionOwnsOverhang must return false for NO_HEIGHT even at very negative y");
+        helper.assertFalse(SnowLee.collisionOwnsOverhang(-40000.0, SnowLee.NO_HEIGHT, false),
+                "collisionOwnsOverhang must return false for NO_HEIGHT when collision is off");
+        helper.assertTrue(SnowLee.collisionOwnsOverhang(62.5, 64.0, true),
+                "collisionOwnsOverhang should return true under an overhang when colliding");
+        helper.assertFalse(SnowLee.collisionOwnsOverhang(62.5, 64.0, false),
+                "collisionOwnsOverhang should return false when collision is off");
+        helper.assertFalse(SnowLee.collisionOwnsOverhang(63.0, 64.0, true),
+                "collisionOwnsOverhang should return false at columnHeight - OVERHANG_MARGIN");
+
+        double[][] overhangCases = {
+                {70.0, 82.0, 85.0, 74.0, 0.0},
+                {70.0, 78.0, 85.0, 80.0, 0.0},
+                {68.0, 63.8, 75.0, 64.0, 1.0},
+                {72.5, 71.0, 80.0, 64.0, 0.5}
+        };
+        for (int index = 0; index < overhangCases.length; index++) {
+            double y = overhangCases[index][0];
+            double leeHeight = overhangCases[index][1];
+            double columnHeight = overhangCases[index][2];
+            double smoothHeight = overhangCases[index][3];
+            double expectedNoCollision = overhangCases[index][4];
+            checkNear(helper, "overhang case " + index + " colliding",
+                    SnowLee.nearLeeShare(y, leeHeight, columnHeight, smoothHeight, 1.0, 3.0, true), 1.0);
+            double nonColliding = SnowLee.nearLeeShare(y, leeHeight, columnHeight, smoothHeight, 1.0, 3.0, false);
+            double farShare = SnowLee.leeShare(y, leeHeight, columnHeight, smoothHeight, 1.0, 3.0);
+            checkNear(helper, "overhang case " + index + " non-colliding vs expected", nonColliding,
+                    expectedNoCollision);
+            checkNear(helper, "overhang case " + index + " non-colliding vs leeShare", nonColliding, farShare);
+        }
+
+        double column = 64.0;
+        double smooth = 63.0;
+        double[] cavityValues = {0.3, 1.0};
+        double[] bandValues = {0.0, 3.0};
+        for (int yStep = 0; yStep <= 44; yStep++) {
+            double y = (column - 1.0) + yStep * 0.25;
+            for (int leeStep = 0; leeStep <= 18; leeStep++) {
+                double leeHeight = (column - 1.0) + leeStep * 0.5;
+                for (double cavityOpen : cavityValues) {
+                    for (double band : bandValues) {
+                        double expected = SnowLee.leeShare(y, leeHeight, column, smooth, cavityOpen, band);
+                        checkNear(helper, "open-sky colliding at y=" + y + " lee=" + leeHeight,
+                                SnowLee.nearLeeShare(y, leeHeight, column, smooth, cavityOpen, band, true), expected);
+                        checkNear(helper, "open-sky non-colliding at y=" + y + " lee=" + leeHeight,
+                                SnowLee.nearLeeShare(y, leeHeight, column, smooth, cavityOpen, band, false), expected);
+                    }
+                }
+            }
+        }
+
+        double ownFall = 0.6;
+        double windSpeed = 10.0;
+        double leeFall = 2.1;
+        double overhangColumn = 80.0;
+        double noLeeVy = SnowLee.verticalVelocity(70.0, SnowLee.NO_HEIGHT, overhangColumn, 68.0, -0.4, ownFall,
+                windSpeed, leeFall);
+        double withLeeVy = SnowLee.verticalVelocity(70.0, 75.0, overhangColumn, 68.0, -0.4, ownFall,
+                windSpeed, leeFall);
+        checkNear(helper, "overhang colliding velocity drops lee sink",
+                SnowLee.nearVerticalVelocity(70.0, 75.0, overhangColumn, 68.0, -0.4, ownFall, windSpeed, leeFall, true),
+                noLeeVy);
+        checkNear(helper, "overhang non-colliding velocity keeps lee sink",
+                SnowLee.nearVerticalVelocity(70.0, 75.0, overhangColumn, 68.0, -0.4, ownFall, windSpeed, leeFall, false),
+                withLeeVy);
+        double openSkyVy = SnowLee.verticalVelocity(70.0, 75.0, 64.0, 68.0, -0.4, ownFall, windSpeed, leeFall);
+        checkNear(helper, "open-sky colliding velocity matches verticalVelocity",
+                SnowLee.nearVerticalVelocity(70.0, 75.0, 64.0, 68.0, -0.4, ownFall, windSpeed, leeFall, true),
+                openSkyVy);
+        checkNear(helper, "open-sky non-colliding velocity matches verticalVelocity",
+                SnowLee.nearVerticalVelocity(70.0, 75.0, 64.0, 68.0, -0.4, ownFall, windSpeed, leeFall, false),
+                openSkyVy);
+
+        String leeSource = readShaderSource(helper, "snow_lee.glsl");
+        String lookComp = readShaderSource(helper, "snow_flake_look.comp");
+        String lookFsh = readShaderSource(helper, "snow_flake_look.fsh");
+        String debugFlakes = readShaderSource(helper, "snow_debug_flakes.glsl");
+        String debugSurface = readShaderSource(helper, "snow_debug_surface.fsh");
+        String updateComp = readShaderSource(helper, "snow_flake_update.comp");
+        String updateFsh = readShaderSource(helper, "snow_flake_update.fsh");
+        String farComp = readShaderSource(helper, "snow_far_generate.comp");
+        String farGlsl = readShaderSource(helper, "snow_far_generate.glsl");
+        if (leeSource == null || lookComp == null || lookFsh == null || debugFlakes == null || debugSurface == null
+                || updateComp == null || updateFsh == null || farComp == null || farGlsl == null) {
+            return;
+        }
+        helper.assertTrue(countOccurrences(lookComp, "snowCollisionOwnsOverhang(") >= 1,
+                "snow_flake_look.comp must call snowCollisionOwnsOverhang(");
+        helper.assertTrue(countOccurrences(lookFsh, "snowCollisionOwnsOverhang(") >= 1,
+                "snow_flake_look.fsh must call snowCollisionOwnsOverhang(");
+        helper.assertTrue(countOccurrences(debugFlakes, "snowCollisionOwnsOverhang(") >= 1,
+                "snow_debug_flakes.glsl must call snowCollisionOwnsOverhang(");
+        helper.assertTrue(countOccurrences(updateComp, "snowCollisionOwnsOverhang(") == 2,
+                "snow_flake_update.comp must call snowCollisionOwnsOverhang( twice");
+        helper.assertTrue(countOccurrences(updateFsh, "snowCollisionOwnsOverhang(") == 2,
+                "snow_flake_update.fsh must call snowCollisionOwnsOverhang( twice");
+        helper.assertTrue(countOccurrences(farComp, "snowCollisionOwnsOverhang(") == 0,
+                "snow_far_generate.comp must not call snowCollisionOwnsOverhang(");
+        helper.assertTrue(countOccurrences(farGlsl, "snowCollisionOwnsOverhang(") == 0,
+                "snow_far_generate.glsl must not call snowCollisionOwnsOverhang(");
+
+        String[] allLeeConsumers = {leeSource, lookComp, lookFsh, debugFlakes, debugSurface, updateComp, updateFsh,
+                farComp, farGlsl};
+        String[] allLeeConsumerNames = {"snow_lee.glsl", "snow_flake_look.comp", "snow_flake_look.fsh",
+                "snow_debug_flakes.glsl", "snow_debug_surface.fsh", "snow_flake_update.comp",
+                "snow_flake_update.fsh", "snow_far_generate.comp", "snow_far_generate.glsl"};
+        for (int index = 0; index < allLeeConsumers.length; index++) {
+            helper.assertTrue(countOccurrences(allLeeConsumers[index], "snowLeeWeight(") == 0,
+                    allLeeConsumerNames[index] + " must not reference renamed snowLeeWeight(");
+        }
+
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 120)
+    public static void splatVisibilityFrozenAtHitInShaders(GameTestHelper helper) {
+        Map<String, Double> lookFshConstants = parseShaderConstants(helper, "snow_flake_look.fsh");
+        Map<String, Double> lookCompConstants = parseShaderConstants(helper, "snow_flake_look.comp");
+        Map<String, Double> updateFshConstants = parseShaderConstants(helper, "snow_flake_update.fsh");
+        Map<String, Double> updateCompConstants = parseShaderConstants(helper, "snow_flake_update.comp");
+        if (lookFshConstants == null || lookCompConstants == null || updateFshConstants == null
+                || updateCompConstants == null) {
+            return;
+        }
+        String[] sharedSplatConstants = {"SNOW_SPLAT_LIFT", "SNOW_SPLAT_SHARE_REACH"};
+        for (String name : sharedSplatConstants) {
+            Double expected = lookFshConstants.get(name);
+            helper.assertTrue(expected != null, "snow_flake_look.fsh is missing const " + name);
+            checkShaderConstant(helper, "snow_flake_look.comp", lookCompConstants, name, expected, 1.0e-6);
+            checkShaderConstant(helper, "snow_flake_update.fsh", updateFshConstants, name, expected, 1.0e-6);
+            checkShaderConstant(helper, "snow_flake_update.comp", updateCompConstants, name, expected, 1.0e-6);
+        }
+
+        String lookComp = readShaderSource(helper, "snow_flake_look.comp");
+        String lookFsh = readShaderSource(helper, "snow_flake_look.fsh");
+        String updateComp = readShaderSource(helper, "snow_flake_update.comp");
+        String updateFsh = readShaderSource(helper, "snow_flake_update.fsh");
+        String drawGlsl = readShaderSource(helper, "snow_flakes_draw.glsl");
+        String flakesGlsl = readShaderSource(helper, "snow_flakes.glsl");
+        if (lookComp == null || lookFsh == null || updateComp == null || updateFsh == null || drawGlsl == null
+                || flakesGlsl == null) {
+            return;
+        }
+
+        String evaluateNearSplatBody = extractFunctionBody(helper, "snow_flake_look.comp", lookComp,
+                "bool evaluateNearSplat(");
+        String prepareSplatDrawBody = extractFunctionBody(helper, "snow_flake_look.fsh", lookFsh,
+                "void prepareSplatDraw(");
+        if (evaluateNearSplatBody == null || prepareSplatDrawBody == null) {
+            return;
+        }
+        helper.assertTrue(!evaluateNearSplatBody.contains("snowShelterWeight"),
+                "evaluateNearSplat must not re-evaluate snowShelterWeight");
+        helper.assertTrue(!evaluateNearSplatBody.contains("LeeWeight"),
+                "evaluateNearSplat must not re-evaluate lee weight");
+        helper.assertTrue(!prepareSplatDrawBody.contains("snowShelterWeight"),
+                "prepareSplatDraw must not re-evaluate snowShelterWeight");
+        helper.assertTrue(!prepareSplatDrawBody.contains("LeeWeight"),
+                "prepareSplatDraw must not re-evaluate lee weight");
+
+        int updateCompCalls = countOccurrences(updateComp, "snowSplatVisibilityAtHit(")
+                - countOccurrences(updateComp, "float snowSplatVisibilityAtHit(");
+        int updateFshCalls = countOccurrences(updateFsh, "snowSplatVisibilityAtHit(")
+                - countOccurrences(updateFsh, "float snowSplatVisibilityAtHit(");
+        helper.assertTrue(updateCompCalls == 2,
+                "snow_flake_update.comp must call snowSplatVisibilityAtHit( twice, found " + updateCompCalls);
+        helper.assertTrue(updateFshCalls == 2,
+                "snow_flake_update.fsh must call snowSplatVisibilityAtHit( twice, found " + updateFshCalls);
+        helper.assertTrue(drawGlsl.contains("snowSplatFace("),
+                "snow_flakes_draw.glsl must decode splat face with snowSplatFace(");
+
+        helper.assertTrue(countOccurrences(flakesGlsl, "vec3 snowFaceNormal(") == 1,
+                "snow_flakes.glsl must define snowFaceNormal once");
+        String[] otherShaders = {"snow_flake_update.comp", "snow_flake_update.fsh", "snow_flake_look.comp",
+                "snow_flake_look.fsh", "snow_flakes_draw.glsl", "snow_flakes_draw_indirect.glsl",
+                "snow_flakes_compact.glsl", "snow_far_generate.comp", "snow_far_generate.glsl",
+                "snow_debug_flakes.glsl", "snow_debug_surface.fsh", "snow_lee.glsl"};
+        for (String shaderName : otherShaders) {
+            String source = readShaderSource(helper, shaderName);
+            if (source == null) {
+                return;
+            }
+            helper.assertTrue(countOccurrences(source, "vec3 snowFaceNormal(") == 0,
+                    shaderName + " must not define its own snowFaceNormal");
+        }
+
+        helper.succeed();
+    }
+
+    private static String extractFunctionBody(GameTestHelper helper, String fileName, String source,
+            String signature) {
+        int start = source.indexOf(signature);
+        if (start < 0) {
+            helper.fail(fileName + " is missing function " + signature);
+            return null;
+        }
+        int braceStart = source.indexOf('{', start);
+        if (braceStart < 0) {
+            helper.fail(fileName + " function " + signature + " has no opening brace");
+            return null;
+        }
+        int depth = 0;
+        for (int index = braceStart; index < source.length(); index++) {
+            char character = source.charAt(index);
+            if (character == '{') {
+                depth++;
+            } else if (character == '}') {
+                depth--;
+                if (depth == 0) {
+                    return source.substring(braceStart, index + 1);
+                }
+            }
+        }
+        helper.fail(fileName + " function " + signature + " has unbalanced braces");
+        return null;
+    }
+
+    private static int countOccurrences(String text, String needle) {
+        int count = 0;
+        int from = 0;
+        while (true) {
+            int found = text.indexOf(needle, from);
+            if (found < 0) {
+                return count;
+            }
+            count++;
+            from = found + needle.length();
+        }
     }
 
     private static String readShaderSource(GameTestHelper helper, String shaderFile) {

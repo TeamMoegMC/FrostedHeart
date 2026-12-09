@@ -3,8 +3,8 @@
 // splat into the ping-pong state, splat and velocity targets.
 // A flake's state holds its position in the periodic box in xyz and the angle of its flutter circle in w, raised by
 // SNOW_STOPPED_PHASE while stopped. Its splat holds the last hit point relative to the fixed splat origin block and in
-// w its face times SNOW_SPLAT_FACE_STRIDE plus age in seconds, or -1 when absent. Its velocity target holds its center
-// velocity in blocks per second in xyz and its crystal category ordinal in w.
+// w its packed (visibility, face) code times SNOW_SPLAT_FACE_STRIDE plus age in seconds, or -1 when absent. Its
+// velocity target holds its center velocity in blocks per second in xyz and its crystal category ordinal in w.
 uniform sampler2D previousState;
 uniform sampler2D previousVelocity;
 uniform sampler3D turbulenceField;
@@ -61,6 +61,12 @@ uniform int fieldMask;
 uniform ivec3 shownMin;
 uniform ivec3 shownMax;
 uniform float highestSurface;
+// The fog's eye and share volume for freezing a splat's shelter visibility at the hit:
+uniform vec3 fogEye;
+uniform vec3 fogEyeFraction;
+uniform sampler2D shareVolume;
+uniform int hasShareVolume;
+uniform ivec3 shareLayout;
 
 out vec4 nextState;
 out vec4 nextSplat;
@@ -83,6 +89,47 @@ const int SNOW_HIT_REFINEMENTS = 4;
 const int SNOW_REENTRY_RIS_CANDIDATES = 8;
 const int SNOW_REENTRY_INFLOW_FACE_SAMPLES = 4;
 const int SNOW_REENTRY_TURB_FACE_SAMPLES = 2;
+const float SNOW_SPLAT_LIFT = 0.01;
+const float SNOW_SPLAT_SHARE_REACH = 0.5;
+
+// The share of a cell given as an offset from the fog's eye block, as snowWalkCellShare reads the share volume. A cell
+// outside the volume counts as open:
+float snowCellShare(ivec3 cell) {
+    if (any(lessThan(cell, ivec3(-shareLayout.y))) || any(greaterThan(cell, ivec3(shareLayout.x - shareLayout.y - 1)))) {
+        return 1.0;
+    }
+    int slice = cell.y + shareLayout.y;
+    int atlasX = cell.x + shareLayout.y + (slice % shareLayout.z) * shareLayout.x;
+    int atlasY = cell.z + shareLayout.y + (slice / shareLayout.z) * shareLayout.x;
+    return texelFetch(shareVolume, ivec2(atlasX, atlasY), 0).r;
+}
+
+// The share at a point given in blocks from the fog's eye block, blended between the eight surrounding cells:
+float snowShareAt(vec3 point) {
+    vec3 shifted = point - vec3(0.5);
+    vec3 base = floor(shifted);
+    vec3 weight = shifted - base;
+    ivec3 cell = ivec3(base);
+    float low = mix(mix(snowCellShare(cell), snowCellShare(cell + ivec3(1, 0, 0)), weight.x),
+            mix(snowCellShare(cell + ivec3(0, 0, 1)), snowCellShare(cell + ivec3(1, 0, 1)), weight.x), weight.z);
+    float high = mix(mix(snowCellShare(cell + ivec3(0, 1, 0)), snowCellShare(cell + ivec3(1, 1, 0)), weight.x),
+            mix(snowCellShare(cell + ivec3(0, 1, 1)), snowCellShare(cell + ivec3(1, 1, 1)), weight.x), weight.z);
+    return mix(low, high, weight.y);
+}
+
+// How much of a flake shows under the cover at a point given from the fog's eye:
+float snowShelterWeight(uint flake, vec3 fromFogEye) {
+    float share = hasShareVolume != 0 ? snowShareAt(fogEyeFraction + fromFogEye) : 1.0;
+    return clamp((share - snowFlakeShelterThreshold(flake)) / SNOW_SHELTER_SOFTNESS, 0.0, 1.0);
+}
+
+// Combined shelter and lee visibility of a splat at the moment it hits a block face:
+float snowSplatVisibilityAtHit(uint flake, vec3 hitPoint, int face) {
+    vec3 normal = snowFaceNormal(face);
+    vec3 center = hitPoint + normal * SNOW_SPLAT_LIFT;
+    float shelter = snowShelterWeight(flake, center - fogEye + normal * SNOW_SPLAT_SHARE_REACH);
+    return shelter * snowSplatLeeWeight(flake, center, cameraBlock, cameraFraction);
+}
 const float SNOW_REENTRY_FACE_INSET = 1.0e-3;
 const int SNOW_ENTRY_OCCLUSION_ZONE1_MAX_STEPS = 96;
 const int SNOW_ENTRY_OCCLUSION_ZONE2_MAX_STEPS = 80;
@@ -429,10 +476,12 @@ vec3 snowTargetVelocity(vec3 offsetFromCamera, float ownFall, float cameraWorldY
     if (hasLeeMap != 0) {
         vec2 leeSample = snowLeeSampleAt(offsetFromCamera);
         float localWindSpeed = windSpeed * windScale;
-        bool needSmooth = flakeWorldY < flakeColumn - SNOW_OVERHANG_MARGIN
+        bool collisionOverhang = snowCollisionOwnsOverhang(flakeWorldY, flakeColumn, collides != 0);
+        bool needSmooth = (collides == 0 && flakeWorldY < flakeColumn - SNOW_OVERHANG_MARGIN)
                 || (abs(leeSample.y) > 1.0e-6 && localWindSpeed > SNOW_LEE_MINIMUM_WIND_SPEED);
         float flakeSmooth = needSmooth ? snowSmoothHeightAt(offsetFromCamera) : SNOW_LEE_NO_HEIGHT;
-        verticalVelocity = snowLeeVerticalVelocityAt(flakeWorldY, leeSample.x, flakeColumn, flakeSmooth,
+        float effectiveLeeHeight = collisionOverhang ? SNOW_LEE_NO_HEIGHT : leeSample.x;
+        verticalVelocity = snowLeeVerticalVelocityAt(flakeWorldY, effectiveLeeHeight, flakeColumn, flakeSmooth,
                 leeSample.y, ownFall, localWindSpeed, leeFallSpeed * windScale);
     }
     verticalVelocity += sinkVelocity;
@@ -551,10 +600,12 @@ float snowFaceLocalInward(vec3 facePoint, int axis, float inwardSign, float ownF
     if (hasLeeMap != 0) {
         vec2 leeSample = snowLeeSampleAt(facePoint);
         float localWindSpeed = windSpeed * windScale;
-        bool needSmooth = faceWorldY < flakeColumn - SNOW_OVERHANG_MARGIN
+        bool collisionOverhang = snowCollisionOwnsOverhang(faceWorldY, flakeColumn, collides != 0);
+        bool needSmooth = (collides == 0 && faceWorldY < flakeColumn - SNOW_OVERHANG_MARGIN)
                 || (abs(leeSample.y) > 1.0e-6 && localWindSpeed > SNOW_LEE_MINIMUM_WIND_SPEED);
         float flakeSmooth = needSmooth ? snowSmoothHeightAt(facePoint) : SNOW_LEE_NO_HEIGHT;
-        verticalVelocity = snowLeeVerticalVelocityAt(faceWorldY, leeSample.x, flakeColumn, flakeSmooth, leeSample.y,
+        float effectiveLeeHeight = collisionOverhang ? SNOW_LEE_NO_HEIGHT : leeSample.x;
+        verticalVelocity = snowLeeVerticalVelocityAt(faceWorldY, effectiveLeeHeight, flakeColumn, flakeSmooth, leeSample.y,
                 ownFall, localWindSpeed, leeFallSpeed * windScale);
     }
     verticalVelocity += sinkVelocity;
@@ -1010,9 +1061,9 @@ void main() {
         bool stopped = state.w >= SNOW_STOPPED_PHASE;
         float phase = stopped ? state.w - SNOW_STOPPED_PHASE : state.w;
         if (splat.w >= 0.0) {
-            float face = floor(splat.w / SNOW_SPLAT_FACE_STRIDE);
-            float age = splat.w - face * SNOW_SPLAT_FACE_STRIDE + stepSeconds;
-            splat.w = age < splatSeconds ? face * SNOW_SPLAT_FACE_STRIDE + age : -1.0;
+            float code = floor(splat.w / SNOW_SPLAT_FACE_STRIDE);
+            float age = splat.w - code * SNOW_SPLAT_FACE_STRIDE + stepSeconds;
+            splat.w = age < splatSeconds ? code * SNOW_SPLAT_FACE_STRIDE + age : -1.0;
         }
         vec3 pathStart = snowNearestOffset(state.xyz - previousCameraInBox, boxSide) - cameraStep;
         float circleRadius = flutterRadius * radiusShare;
@@ -1072,7 +1123,10 @@ void main() {
                         }
                         stopped = true;
                         if (splatSeconds > 0.0) {
-                            splat = vec4(cameraFromSplatOrigin + hitPoint, float(face) * SNOW_SPLAT_FACE_STRIDE);
+                            float visibility = snowSplatVisibilityAtHit(flake, hitPoint, face);
+                            if (visibility * float(SNOW_SPLAT_VISIBILITY_STEPS) >= 0.5) {
+                                splat = vec4(cameraFromSplatOrigin + hitPoint, snowNewSplatW(face, visibility));
+                            }
                         }
                     } else {
                         stopped = true;
@@ -1139,9 +1193,9 @@ void main() {
     float phase = state.w >= SNOW_STOPPED_PHASE ? state.w - SNOW_STOPPED_PHASE : state.w;
     int category = clamp(int(floor(velCat.w + 0.5)), 0, SNOW_CATEGORY_COUNT - 1);
     if (splat.w >= 0.0) {
-        float face = floor(splat.w / SNOW_SPLAT_FACE_STRIDE);
-        float age = splat.w - face * SNOW_SPLAT_FACE_STRIDE + stepSeconds;
-        splat.w = age < splatSeconds ? face * SNOW_SPLAT_FACE_STRIDE + age : -1.0;
+        float code = floor(splat.w / SNOW_SPLAT_FACE_STRIDE);
+        float age = splat.w - code * SNOW_SPLAT_FACE_STRIDE + stepSeconds;
+        splat.w = age < splatSeconds ? code * SNOW_SPLAT_FACE_STRIDE + age : -1.0;
     }
     vec3 pathStart = snowNearestOffset(state.xyz - previousCameraInBox, boxSide) - cameraStep;
     float ownFall = baseFallSpeed * typeFallShares[category] * snowFlakeFallShare(flake);
@@ -1220,7 +1274,10 @@ void main() {
                 if (!startedInside && splatSeconds > 0.0 && (id & SNOW_FLUID_FLAG) == 0u) {
                     vec3 hitPoint;
                     int face = snowHitFace(previous, point, flake, hitPoint);
-                    splat = vec4(cameraFromSplatOrigin + hitPoint, float(face) * SNOW_SPLAT_FACE_STRIDE);
+                    float visibility = snowSplatVisibilityAtHit(flake, hitPoint, face);
+                    if (visibility * float(SNOW_SPLAT_VISIBILITY_STEPS) >= 0.5) {
+                        splat = vec4(cameraFromSplatOrigin + hitPoint, snowNewSplatW(face, visibility));
+                    }
                 }
                 nextVel = snowStoppedVelocity(pathEnd, ownFall, cameraWorldY, windSpeed);
                 break;

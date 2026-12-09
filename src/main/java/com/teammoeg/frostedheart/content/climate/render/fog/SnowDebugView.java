@@ -272,6 +272,10 @@ public final class SnowDebugView {
             RenderSystem.depthMask(false);
             GL11.glEnable(GL32.GL_PROGRAM_POINT_SIZE);
 
+            SnowShapeVolume volume = SkySetting.SNOW_COLLISION.isOn() ? ClientSnowField.shapeVolume() : null;
+            if (volume != null && !volume.hasPosition()) {
+                volume = null;
+            }
             int shareVolume = WeatherFogRenderer.shareVolumeTexture();
             if (useComputeState) {
                 GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 1, nearStateSoaBuffer);
@@ -287,8 +291,8 @@ public final class SnowDebugView {
             FlakesProgram program = useComputeState ? flakesComputeProgram : flakesFallbackProgram;
             program.use();
             program.setUniforms(viewProjection, camera, pixelsPerBlock, boxSide, activeCapacity, blowingGrainStart,
-                    drawnCount, blowingDrawnCount, shareVolume != 0, farHeights, hasNoLeavesHeights, leeActive,
-                    cavityActive);
+                    drawnCount, blowingDrawnCount, shareVolume != 0, farHeights, hasNoLeavesHeights, volume != null,
+                    leeActive, cavityActive);
 
             if (vertexArray == 0) {
                 vertexArray = GL30.glGenVertexArrays();
@@ -495,6 +499,7 @@ public final class SnowDebugView {
         private int drawnCountUniform;
         private int blowingDrawnCountUniform;
         private int hasNoLeavesHeightsUniform;
+        private int collidesUniform;
         private int hasShareVolumeUniform;
         private int fogEyeUniform;
         private int fogEyeFractionUniform;
@@ -555,6 +560,7 @@ public final class SnowDebugView {
                 drawnCountUniform = GL20.glGetUniformLocation(programId, "drawnCount");
                 blowingDrawnCountUniform = GL20.glGetUniformLocation(programId, "blowingDrawnCount");
                 hasNoLeavesHeightsUniform = GL20.glGetUniformLocation(programId, "hasNoLeavesHeights");
+                collidesUniform = GL20.glGetUniformLocation(programId, "collides");
                 hasShareVolumeUniform = GL20.glGetUniformLocation(programId, "hasShareVolume");
                 fogEyeUniform = GL20.glGetUniformLocation(programId, "fogEye");
                 fogEyeFractionUniform = GL20.glGetUniformLocation(programId, "fogEyeFraction");
@@ -574,7 +580,7 @@ public final class SnowDebugView {
 
         private void setUniforms(Matrix4f viewProjection, Vec3 camera, float pixelsPerBlock, double boxSide,
                 int activeCapacity, int blowingGrainStart, double drawnCount, double blowingDrawnCount,
-                boolean hasShareVolume, @Nullable FarHeights farHeights, boolean hasNoLeavesHeights,
+                boolean hasShareVolume, @Nullable FarHeights farHeights, boolean hasNoLeavesHeights, boolean collides,
                 boolean leeActive, boolean cavityActive) {
             int blockX = Mth.floor(camera.x);
             int blockY = Mth.floor(camera.y);
@@ -594,6 +600,7 @@ public final class SnowDebugView {
             GL20.glUniform1f(drawnCountUniform, (float) drawnCount);
             GL20.glUniform1f(blowingDrawnCountUniform, (float) blowingDrawnCount);
             GL20.glUniform1i(hasNoLeavesHeightsUniform, hasNoLeavesHeights ? 1 : 0);
+            GL20.glUniform1i(collidesUniform, collides ? 1 : 0);
             GL20.glUniform1i(hasShareVolumeUniform, hasShareVolume ? 1 : 0);
             GL20.glUniform3f(fogEyeUniform, WeatherFogRenderer.eyeOffset(0), WeatherFogRenderer.eyeOffset(1),
                     WeatherFogRenderer.eyeOffset(2));

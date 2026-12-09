@@ -309,6 +309,12 @@ float snowLeeShare(float worldY, float leeHeight, float columnHeight, float smoo
     return share + (1.0 - share) * (1.0 - clamp(cavityOpen, 0.0, 1.0));
 }
 
+// Whether collision decides what reaches this height under an overhang, so the lee leaves it alone:
+bool snowCollisionOwnsOverhang(float worldY, float columnHeight, bool flakesCollide) {
+    return flakesCollide && columnHeight > SNOW_LEE_NO_HEIGHT_THRESHOLD
+            && worldY < columnHeight - SNOW_OVERHANG_MARGIN;
+}
+
 // The per-flake opacity weight for pre-fetched heights and cavity openness, as SnowLee.leeWeight:
 float snowLeeWeightAt(uint flake, float worldY, float leeHeight, float columnHeight, float smoothHeight,
         float cavityOpen) {
@@ -316,18 +322,20 @@ float snowLeeWeightAt(uint flake, float worldY, float leeHeight, float columnHei
     return clamp((share - snowFlakeLeeThreshold(flake)) / SNOW_SHELTER_SOFTNESS, 0.0, 1.0);
 }
 
-// The per-flake opacity weight at a point given as an offset from the camera:
-float snowLeeWeight(uint flake, vec3 fromCamera, ivec3 cameraBlock, vec3 cameraFraction) {
+// The per-flake opacity weight for a splat at a point given as an offset from the camera:
+float snowSplatLeeWeight(uint flake, vec3 fromCamera, ivec3 cameraBlock, vec3 cameraFraction) {
     if (hasLeeMap == 0) {
         return 1.0;
     }
-    float leeHeight = snowLeeSampleAt(fromCamera).x;
     float columnHeight = snowLeeColumnHeight(fromCamera, cameraBlock, cameraFraction);
-    float smoothHeight = snowSmoothHeightAt(fromCamera);
     float worldY = float(cameraBlock.y) + cameraFraction.y + fromCamera.y;
+    if (snowCollisionOwnsOverhang(worldY, columnHeight, true)) {
+        return 1.0;
+    }
+    float leeHeight = snowLeeSampleAt(fromCamera).x;
     vec2 cavity = snowCavitySampleAt(fromCamera, cameraBlock, cameraFraction);
     float cavityOpen = snowCavityOpenFactor(worldY, cavity.x, cavity.y, columnHeight);
-    return snowLeeWeightAt(flake, worldY, leeHeight, columnHeight, smoothHeight, cavityOpen);
+    return snowLeeWeightAt(flake, worldY, leeHeight, columnHeight, SNOW_LEE_NO_HEIGHT, cavityOpen);
 }
 
 // The vertical velocity in blocks per second (positive upward) for pre-fetched heights, terrain slope and braked wind

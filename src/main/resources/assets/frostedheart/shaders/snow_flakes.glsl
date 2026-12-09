@@ -25,9 +25,11 @@ const uint SNOW_SALT_LEAVES = 15u;
 // What the angle of a flake's flutter circle in its state is raised by while the flake is stopped, more than a full
 // circle, as SnowFlakes.STOPPED_PHASE:
 const float SNOW_STOPPED_PHASE = 8.0;
-// The step between faces in the w of a splat, which holds the seconds since the hit below it, as
-// SnowFlakes.SPLAT_FACE_STRIDE:
+// The step between packed (visibility, face) codes in the w of a splat, which holds the seconds since the hit below
+// it, as SnowFlakes.SPLAT_FACE_STRIDE, SPLAT_FACE_COUNT and SPLAT_VISIBILITY_STEPS:
 const float SNOW_SPLAT_FACE_STRIDE = 16.0;
+const int SNOW_SPLAT_FACE_COUNT = 6;
+const int SNOW_SPLAT_VISIBILITY_STEPS = 31;
 // The spreads of a flake's own values around the settings, as SnowFlakes:
 const float SNOW_SLOWEST_FALL_SHARE = 0.6666667;
 const float SNOW_FASTEST_FALL_SHARE = 1.3333333;
@@ -204,4 +206,42 @@ float snowBlowingGrainEntryHeight(float unit, float blowingHeightScale) {
     float factor = 1.0 - exp(-SNOW_BLOWING_ENTRY_HEIGHT_MULTIPLES);
     float inside = max(1.0e-7, 1.0 - clamp(unit, 0.0, 1.0) * factor);
     return -blowingHeightScale * log(inside);
+}
+
+// Encodes a new splat's face (0..5) and visibility in [0, 1] at age 0 into splat.w, as SnowFlakes.newSplatW:
+float snowNewSplatW(int face, float visibility) {
+    int level = int(floor(clamp(visibility, 0.0, 1.0) * float(SNOW_SPLAT_VISIBILITY_STEPS) + 0.5));
+    return float(level * SNOW_SPLAT_FACE_COUNT + face) * SNOW_SPLAT_FACE_STRIDE;
+}
+
+// The packed (visibility, face) code stored above age in splat.w, as SnowFlakes.splatCode:
+int snowSplatCode(float w) {
+    return int(floor(w / SNOW_SPLAT_FACE_STRIDE));
+}
+
+// The block face (0..5) decoded from a splat code, as SnowFlakes.splatFace:
+int snowSplatFace(int code) {
+    return code % SNOW_SPLAT_FACE_COUNT;
+}
+
+// The quantized visibility in [0, 1] decoded from a splat code, as SnowFlakes.splatVisibility:
+float snowSplatVisibility(int code) {
+    return float(code / SNOW_SPLAT_FACE_COUNT) / float(SNOW_SPLAT_VISIBILITY_STEPS);
+}
+
+// The outward normal of a block face numbered as Direction.get3DDataValue:
+vec3 snowFaceNormal(int face) {
+    if (face == 0) {
+        return vec3(0.0, -1.0, 0.0);
+    }
+    if (face == 1) {
+        return vec3(0.0, 1.0, 0.0);
+    }
+    if (face == 2) {
+        return vec3(0.0, 0.0, -1.0);
+    }
+    if (face == 3) {
+        return vec3(0.0, 0.0, 1.0);
+    }
+    return face == 4 ? vec3(-1.0, 0.0, 0.0) : vec3(1.0, 0.0, 0.0);
 }

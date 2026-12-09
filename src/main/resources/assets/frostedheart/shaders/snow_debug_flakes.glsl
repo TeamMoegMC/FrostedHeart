@@ -31,6 +31,7 @@ uniform int blowingGrainStart;
 uniform float drawnCount;
 uniform float blowingDrawnCount;
 uniform int hasNoLeavesHeights;
+uniform int collides;
 uniform int hasShareVolume;
 uniform sampler2D shareVolume;
 uniform ivec3 shareLayout;
@@ -133,9 +134,9 @@ void main() {
             shelterWeight = clamp((share - snowFlakeShelterThreshold(flake)) / SNOW_SHELTER_SOFTNESS, 0.0, 1.0);
         }
         float leeWeight = 1.0;
-        if (hasLeeMap != 0) {
+        if (hasLeeMap != 0 && !snowCollisionOwnsOverhang(worldY, columnHeight, collides != 0)) {
             float leeHeight = snowLeeSampleAt(offset).x;
-            float smoothHeight = worldY < columnHeight - SNOW_OVERHANG_MARGIN
+            float smoothHeight = collides == 0 && worldY < columnHeight - SNOW_OVERHANG_MARGIN
                     ? snowSmoothHeightAt(offset) : SNOW_LEE_NO_HEIGHT;
             leeWeight = snowLeeWeightAt(flake, worldY, leeHeight, columnHeight, smoothHeight, cavityOpen);
         }

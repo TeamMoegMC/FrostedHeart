@@ -97,23 +97,6 @@ vec3 snowSpriteTile(int shapeIndex, float tileScale, float drawnRadiusPixels, fl
     return vec3(float(shapeIndex), max(tileScale, 1.0e-3), log2(max(texelsPerPixel, 1.0)));
 }
 
-// The outward normal of a block face numbered as Direction.get3DDataValue:
-vec3 snowFaceNormal(int face) {
-    if (face == 0) {
-        return vec3(0.0, -1.0, 0.0);
-    }
-    if (face == 1) {
-        return vec3(0.0, 1.0, 0.0);
-    }
-    if (face == 2) {
-        return vec3(0.0, 0.0, -1.0);
-    }
-    if (face == 3) {
-        return vec3(0.0, 0.0, 1.0);
-    }
-    return face == 4 ? vec3(-1.0, 0.0, 0.0) : vec3(1.0, 0.0, 0.0);
-}
-
 // Projects the precomputed splat of the flake with the given index onto the face it hit:
 void projectSplat(int index) {
     ivec2 texel = ivec2(index % SNOW_STATE_WIDTH, index / SNOW_STATE_WIDTH);
@@ -129,7 +112,7 @@ void projectSplat(int index) {
     }
     uint flake = uint(index);
     vec4 splat = texelFetch(splatState, texel, 0);
-    int face = int(floor(splat.w / SNOW_SPLAT_FACE_STRIDE));
+    int face = snowSplatFace(snowSplatCode(splat.w));
     vec3 normal = snowFaceNormal(face);
     vec3 offset = splat.xyz - cameraFromSplatOrigin;
     vec3 center = offset + normal * SNOW_SPLAT_LIFT;

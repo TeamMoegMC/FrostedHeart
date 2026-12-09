@@ -36,6 +36,7 @@ uniform float blowingDrawnCount;
 uniform float blowingGrainSize;
 uniform float blowingHeightScale;
 uniform int hasNoLeavesHeights;
+uniform int collides;
 uniform float baseFlakeSize;
 uniform float splatFlakeSize;
 uniform float shutterSeconds;
@@ -167,23 +168,6 @@ float snowFaceShade(int face) {
     return face == 2 || face == 3 ? 0.8 : 0.6;
 }
 
-// The outward normal of a block face numbered as Direction.get3DDataValue:
-vec3 snowFaceNormal(int face) {
-    if (face == 0) {
-        return vec3(0.0, -1.0, 0.0);
-    }
-    if (face == 1) {
-        return vec3(0.0, 1.0, 0.0);
-    }
-    if (face == 2) {
-        return vec3(0.0, 0.0, -1.0);
-    }
-    if (face == 3) {
-        return vec3(0.0, 0.0, 1.0);
-    }
-    return face == 4 ? vec3(-1.0, 0.0, 0.0) : vec3(1.0, 0.0, 0.0);
-}
-
 // Conservative clip-space sphere test matching SnowFlakes.isOutsideFrustum:
 bool isOutsideFrustum(float clipX, float clipY, float clipW, float radiusBlocks, float minimumRadiusPixels) {
     float positiveW = max(clipW + radiusBlocks, 0.0);
@@ -285,9 +269,9 @@ void prepareFlakeDraw(uint flake, vec4 state, vec4 velCat) {
         return;
     }
     float leeWeight = 1.0;
-    if (hasLeeMap != 0) {
+    if (hasLeeMap != 0 && !snowCollisionOwnsOverhang(worldY, columnHeight, collides != 0)) {
         float leeHeight = snowLeeSampleAt(offset).x;
-        float smoothHeight = worldY < columnHeight - SNOW_OVERHANG_MARGIN
+        float smoothHeight = collides == 0 && worldY < columnHeight - SNOW_OVERHANG_MARGIN
                 ? snowSmoothHeightAt(offset) : SNOW_LEE_NO_HEIGHT;
         leeWeight = snowLeeWeightAt(flake, worldY, leeHeight, columnHeight, smoothHeight, cavityOpen);
     }
@@ -397,9 +381,9 @@ void prepareSplatDraw(uint flake, vec4 splat) {
     if (!(splatSeconds > 0.0) || !(splat.w >= 0.0) || !(countWeight > 0.0)) {
         return;
     }
-    float faceNumber = floor(splat.w / SNOW_SPLAT_FACE_STRIDE);
-    float age = splat.w - faceNumber * SNOW_SPLAT_FACE_STRIDE;
-    int face = int(faceNumber);
+    int code = snowSplatCode(splat.w);
+    float age = splat.w - float(code) * SNOW_SPLAT_FACE_STRIDE;
+    int face = snowSplatFace(code);
     vec3 normal = snowFaceNormal(face);
     vec3 offset = splat.xyz - cameraFromSplatOrigin;
     if (any(greaterThan(abs(offset), vec3(0.5 * boxSide)))) {
@@ -499,15 +483,7 @@ void prepareSplatDraw(uint flake, vec4 splat) {
     float nearWeight = smoothstep(SNOW_NEAR_FADE_START, SNOW_NEAR_FADE_END, distance);
     float baseWeight = countWeight * snowBoxWeight(center) * lifeWeight * nearWeight;
     float energy = (trueRadius / drawnRadius) * (trueRadius / drawnRadius);
-    if (!(baseWeight * energy > SNOW_LEAST_ALPHA)) {
-        return;
-    }
-    // The shelter of the air in front of the face, where the flake was before it hit, and the lee weight at the hit:
-    float weight = baseWeight * snowShelterWeight(flake, fromFogEye + normal * SNOW_SPLAT_SHARE_REACH);
-    if (!(weight * energy > SNOW_LEAST_ALPHA)) {
-        return;
-    }
-    weight *= snowLeeWeight(flake, center, cameraBlock, cameraFraction);
+    float weight = baseWeight * snowSplatVisibility(code);
     if (!(weight * energy > SNOW_LEAST_ALPHA)) {
         return;
     }
