@@ -1,10 +1,7 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate;
 
-import static com.teammoeg.frostedheart.content.climate.WorldTemperature.BlockTemperatureUse.SURROUNDINGS;
-
 import com.teammoeg.chorda.util.CUtils;
-import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.block.IcicleBlock;
 import com.teammoeg.frostedheart.content.climate.data.PlantTempData;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
@@ -20,14 +17,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameRules;
-import net.minecraft.world.level.LevelReader;
-import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -86,23 +78,9 @@ public final class ClimateBlockUpdates {
             {
                 Biome biome = CUtils.fastGetBiome(pChunk, blockpos2).value();
                 int i1 = level.getGameRules().getInt(GameRules.RULE_SNOW_ACCUMULATION_HEIGHT);
-                if (i1 > 0 && shouldSnow(level, blockpos1))
+                if (i1 > 0)
                 {
-                    BlockState blockstate = level.getBlockState(blockpos1);
-                    if (blockstate.is(Blocks.SNOW))
-                    {
-                        int k = blockstate.getValue(SnowLayerBlock.LAYERS);
-                        if (k < Math.min(i1, 8))
-                        {
-                            BlockState blockstate1 = blockstate.setValue(SnowLayerBlock.LAYERS, k + 1);
-                            Block.pushEntitiesUp(blockstate, blockstate1, level, blockpos1);
-                            level.setBlockAndUpdate(blockpos1, blockstate1);
-                        }
-                    }
-                    else
-                    {
-                        level.setBlockAndUpdate(blockpos1, Blocks.SNOW.defaultBlockState());
-                    }
+                    SnowAccumulationRules.tryAccumulateBaseSnow(level, pChunk, blockpos1.getX(), blockpos1.getZ(), i1);
                 }
 
                 Biome.Precipitation biome$precipitation = biome.getPrecipitationAt(blockpos2);
@@ -150,8 +128,17 @@ public final class ClimateBlockUpdates {
                         StateTransitionData std = StateTransitionData.getData(blockstate2);
                         if (std != null && std.hasRandomTransitions())
                         {
-                            handled = MinecraftThermalInput.tryMaterialPhaseAtRandomTick(level, pChunk, blockpos3, blockstate2)
-                                    == MinecraftPhaseController.PhaseAttempt.CHANGED;
+                            if (SnowAccumulationRules.isOpenSkySurfaceSnow(pChunk, blockpos3, blockstate2)
+                                    && !MinecraftThermalInput.isThermallyManagedSnow(level, pChunk, blockpos3))
+                            {
+                                SnowAccumulationRules.tryBlockLightThaw(level, pChunk, blockpos3, blockstate2);
+                                handled = true;
+                            }
+                            else
+                            {
+                                handled = MinecraftThermalInput.tryMaterialPhaseAtRandomTick(level, pChunk, blockpos3, blockstate2)
+                                        == MinecraftPhaseController.PhaseAttempt.CHANGED;
+                            }
                         }
 
                         // Fast gate custom plant temperature logic:
@@ -203,53 +190,26 @@ public final class ClimateBlockUpdates {
 
         // Pop the final profiler section
         level.getProfiler().pop();
-        placeExtraSnow(level, pChunk);
+        updateWeatherSnow(level, pChunk, pRandomTickSpeed);
     }
 
-    /** Additional weather snow runs here, after the same chunk's climate/random pass. */
-    private static void placeExtraSnow(ServerLevel level, LevelChunk chunk) {
-        if (!FHConfig.SERVER.WORLDGEN.enableSnowAccumulationDuringWeather.get()
-                || level.random.nextInt(FHConfig.SERVER.WORLDGEN.snowAccumulationDifficulty.get()) != 0) return;
-        BlockPos position = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING,
-                level.getBlockRandomPos(chunk.getPos().getMinBlockX(), 0, chunk.getPos().getMinBlockZ(), 15));
-        BlockState state = level.getBlockState(position);
-        if (!level.isRaining() || !level.getBiome(position).value().coldEnoughToSnow(position)
-                || !((float) WorldTemperature.getTempAtBlock(level, position, SURROUNDINGS) <= WorldTemperature.SNOW_REACHES_GROUND)
-                || level.getBrightness(LightLayer.BLOCK, position) >= 10 || !state.is(Blocks.SNOW)) return;
-        int layers = state.getValue(SnowLayerBlock.LAYERS);
-        if (layers < 5)
-            level.setBlockAndUpdate(position, state.setValue(SnowLayerBlock.LAYERS, layers + 1));
-        BlockPos below = position.below();
-        BlockState ground = level.getBlockState(below);
-        var replacement = FHBlocks.SNOWY_TERRAIN_BLOCKS.get(ground.getBlock());
-        if (replacement != null) {
-            BlockState snowy = replacement.get().defaultBlockState();
-            if (snowy.hasProperty(BlockStateProperties.SNOWY))
-                snowy = snowy.setValue(BlockStateProperties.SNOWY, true);
-            level.setBlockAndUpdate(below, snowy);
-        } else if (ground.hasProperty(BlockStateProperties.SNOWY) && !ground.getValue(BlockStateProperties.SNOWY)) {
-            level.setBlockAndUpdate(below, ground.setValue(BlockStateProperties.SNOWY, true));
-        }
-    }
-
-    /**
-     * Custom version of shouldSnow that keeps all checks except the light level check
-     */
-    private static boolean shouldSnow(LevelReader pLevel, BlockPos pPos)
-    {
-        if (pPos.getY() >= pLevel.getMinBuildHeight()
-                && pPos.getY() < pLevel.getMaxBuildHeight()
-                && (float) WorldTemperature.getTempAtBlock(pLevel, pPos, SURROUNDINGS) < WorldTemperature.SNOW_REACHES_GROUND)
-        {
-            BlockState blockstate = pLevel.getBlockState(pPos);
-            if ((blockstate.isAir() || blockstate.is(Blocks.SNOW))
-                    && Blocks.SNOW.defaultBlockState().canSurvive(pLevel, pPos))
-            {
-                return true;
+    /** Additional weather snow accumulation and ambient warm thaw run here, after the chunk's random pass. */
+    private static void updateWeatherSnow(ServerLevel level, LevelChunk chunk, int randomTickSpeed) {
+        int minX = chunk.getPos().getMinBlockX();
+        int minZ = chunk.getPos().getMinBlockZ();
+        if (FHConfig.SERVER.WORLDGEN.enableSnowAccumulationDuringWeather.get() && level.isRaining()) {
+            int difficulty = FHConfig.SERVER.WORLDGEN.snowAccumulationDifficulty.get();
+            if (level.random.nextInt(difficulty) == 0) {
+                BlockPos column = level.getBlockRandomPos(minX, 0, minZ, 15);
+                SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, column.getX(), column.getZ());
             }
         }
-
-        return false;
+        if (randomTickSpeed > 0
+                && level.random.nextInt(SnowAccumulationRules.AMBIENT_THAW_CHECK_INTERVAL) == 0) {
+            int thawX = minX + level.random.nextInt(16);
+            int thawZ = minZ + level.random.nextInt(16);
+            SnowAccumulationRules.tryScheduledAmbientThaw(level, chunk, thawX, thawZ);
+        }
     }
 
     // Plants should go separately
@@ -279,17 +239,11 @@ public final class ClimateBlockUpdates {
 
     /** Direct snow ticks keep the same material ownership guard as chunk samples. */
     public static void tickSnowLayer(BlockState state, ServerLevel level, BlockPos position) {
-        var phase = MinecraftThermalInput.tryMaterialPhaseAtRandomTick(level,
-                level.getChunkSource().getChunkNow(position.getX() >> 4, position.getZ() >> 4), position, state);
-        if (phase != MinecraftPhaseController.PhaseAttempt.GAMEPLAY) return;
-        if (level.getBrightness(LightLayer.BLOCK, position) > 11) {
-            int layers = state.getValue(SnowLayerBlock.LAYERS);
-            if (layers > 1) {
-                level.setBlock(position, state.setValue(SnowLayerBlock.LAYERS, layers - 1), 2);
-            } else {
-                Block.dropResources(state, level, position);
-                level.removeBlock(position, false);
-            }
+        LevelChunk chunk = level.getChunkSource().getChunkNow(position.getX() >> 4, position.getZ() >> 4);
+        var phase = MinecraftThermalInput.tryMaterialPhaseAtRandomTick(level, chunk, position, state);
+        if (phase != MinecraftPhaseController.PhaseAttempt.GAMEPLAY) {
+            return;
         }
+        SnowAccumulationRules.tryBlockLightThaw(level, chunk, position, state);
     }
 }

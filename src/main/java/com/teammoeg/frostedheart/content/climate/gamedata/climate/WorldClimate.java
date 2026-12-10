@@ -374,7 +374,11 @@ public class WorldClimate implements NBTSerializable {
      * @return temperature at current hour
      */
     public static float getTemp(LevelAccessor world,BlockPos pos) {
-        return getCapability(world).map(t->t.getTemp(pos)).orElse(0f);
+        WorldClimate data = getCapability(world).orElse(null);
+        if (data == null) {
+            return 0f;
+        }
+        return data.getTemp(pos);
     }
 
     /**
@@ -384,7 +388,11 @@ public class WorldClimate implements NBTSerializable {
      * {@link #getTemp(LevelAccessor, BlockPos)}.
      */
     public static float getCoveredTemp(LevelAccessor world, BlockPos pos, int cover) {
-        return getCapability(world).map(t -> t.getCoveredTemp(pos, cover)).orElse(0f);
+        WorldClimate data = getCapability(world).orElse(null);
+        if (data == null) {
+            return 0f;
+        }
+        return data.getCoveredTemp(pos, cover);
     }
 
     /**

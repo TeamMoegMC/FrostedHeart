@@ -1380,6 +1380,28 @@ public final class MinecraftThermalInput implements AutoCloseable {
     }
 
     /**
+     * Returns true when a snow position is actively owned by a thermal worker, already has dormant
+     * thermal phase state, or sits inside a gameplay heat floor at or above the snow melting point.
+     */
+    public static boolean isThermallyManagedSnow(ServerLevel level, LevelChunk chunk, BlockPos position) {
+        if (chunk == null || level.isOutsideBuildHeight(position)) {
+            return false;
+        }
+        int block = (position.getX() & 15) | ((position.getZ() & 15) << 4) | ((position.getY() & 15) << 8);
+        LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(position.getY()));
+        var owner = ((MinecraftThermalSectionAttachment) (Object) section).frostedheart$getThermalInputOwner();
+        if (owner != null && owner.ownsMaterialPosition(block)) {
+            return true;
+        }
+        DormantChunkThermalState stored = ((MinecraftThermalChunkAttachment) (Object) chunk)
+                .frostedheart$getDormantThermalState();
+        if (stored != null && stored.hasMaterial(position.getY() >> 4, block)) {
+            return true;
+        }
+        return MinecraftGameplayFields.guaranteedFloor(level, position) >= WorldTemperature.WATER_ICE_MELTS;
+    }
+
+    /**
      * Final display transaction; readable describes the live worker baseline, independent of stored bodies and fields.
      * {@code natural} lets the client fill blocks without a value with their natural temperature; it travels in the
      * first part only and is null in the others.

@@ -31,6 +31,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.storage.ServerLevelData;
@@ -172,14 +173,26 @@ public final class ThermalIntegrationGameTests {
         thunderLevelField.setAccessible(true);
         float thunderLevel = thunderLevelField.getFloat(level);
         BlockPos position = null;
+        BlockState[] savedColumn = null;
         try {
             var snowyBiome = level.registryAccess().registryOrThrow(Registries.BIOME).getHolderOrThrow(Biomes.SNOWY_PLAINS);
             chunk.fillBiomesFromNoise((x, y, z, sampler) -> snowyBiome, level.getChunkSource().randomState().sampler());
             randomPosition.setInt(level, -1024);
             var column = level.getBlockRandomPos(chunk.getPos().getMinBlockX(), 0, chunk.getPos().getMinBlockZ(), 15);
-            position = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, column);
-            if (position.getY() <= level.getMinBuildHeight())
-                position = position.atY(level.getMinBuildHeight() + 1);
+            BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, column);
+            if (surface.getY() <= level.getMinBuildHeight())
+                surface = surface.atY(level.getMinBuildHeight() + 1);
+            // Isolate the sampled column vertically (> 2 blocks above surrounding terrain) so cohesive settling
+            // evaluates this column directly when testing the enabled/rain/temperature/layer/ground gates.
+            position = surface.above(4);
+            savedColumn = new BlockState[5];
+            for (int dy = 0; dy < savedColumn.length; dy++) {
+                BlockPos pedestal = surface.above(dy);
+                savedColumn[dy] = level.getBlockState(pedestal);
+                if (dy < 4) {
+                    level.setBlockAndUpdate(pedestal, Blocks.STONE.defaultBlockState());
+                }
+            }
             helper.assertTrue(level.getBiome(position).value().coldEnoughToSnow(position), "fixture must have a real snowy biome");
             for (int branch = 0; branch < 6; branch++) {
                 int layers = branch >= 4 ? 5 : 3;
@@ -230,7 +243,13 @@ public final class ThermalIntegrationGameTests {
             for (int i = 0; i < chunk.getSections().length; i++)
                 ThermalLoadedWorldGameTests.write(chunk.getSections()[i], "biomes", oldBiomes.get(i));
             MinecraftGameplayFields.remove(level, FIELD);
-            if (position != null) level.setBlockAndUpdate(position, Blocks.AIR.defaultBlockState());
+            if (position != null && savedColumn != null) {
+                for (int dy = savedColumn.length - 1; dy >= 0; dy--) {
+                    level.setBlockAndUpdate(position.below(4 - dy), savedColumn[dy]);
+                }
+            } else if (position != null) {
+                level.setBlockAndUpdate(position, Blocks.AIR.defaultBlockState());
+            }
         }
         helper.succeed();
     }
