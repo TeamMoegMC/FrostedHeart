@@ -40,7 +40,10 @@ import java.util.function.Supplier;
  * Experiment table actions, judged again on the server. Selecting, starting and stopping need the table's screen
  * open; previews run after the screen closes and only need the player near a table of their team.
  */
-public record ExperimentTableActionPacket(BlockPos pos, Action action, String run, String requirement) implements CMessage {
+public record ExperimentTableActionPacket(BlockPos pos, Action action, String run, String requirement, UUID selection) implements CMessage {
+    public ExperimentTableActionPacket(BlockPos pos, Action action, String run, String requirement) {
+        this(pos, action, run, requirement, null);
+    }
     /**
      * Longest requirement id the packets carry, the definition limit.
      */
@@ -55,10 +58,10 @@ public record ExperimentTableActionPacket(BlockPos pos, Action action, String ru
      * {@code PREVIEW}/{@code END_PREVIEW} do the same for a site preview in the world. {@code PREPARE} asks the
      * institute's researchers to prepare the chosen experiment's site and {@code CANCEL_PREPARE} calls them off.
      */
-    public enum Action {SELECT, START, STOP, WATCH, UNWATCH, PREVIEW, END_PREVIEW, PREPARE, CANCEL_PREPARE}
+    public enum Action {SELECT, START, STOP, WATCH, UNWATCH, PREVIEW, END_PREVIEW, PREPARE, CANCEL_PREPARE, TAKE_OVER, RETURN_TO_STAFF}
 
     public ExperimentTableActionPacket(FriendlyByteBuf buffer) {
-        this(buffer.readBlockPos(), buffer.readEnum(Action.class), buffer.readUtf(64), buffer.readUtf(MAX_ID));
+        this(buffer.readBlockPos(), buffer.readEnum(Action.class), buffer.readUtf(64), buffer.readUtf(MAX_ID), buffer.readNullable(FriendlyByteBuf::readUUID));
     }
 
     @Override
@@ -67,6 +70,7 @@ public record ExperimentTableActionPacket(BlockPos pos, Action action, String ru
         buffer.writeEnum(action);
         buffer.writeUtf(run, 64);
         buffer.writeUtf(requirement, MAX_ID);
+        buffer.writeNullable(selection, FriendlyByteBuf::writeUUID);
     }
 
     @Override
@@ -84,8 +88,13 @@ public record ExperimentTableActionPacket(BlockPos pos, Action action, String ru
         var table = table(player, screen);
         if (table == null) return;
         UUID id = uuid(run);
-        boolean bound = action == Action.START || action == Action.STOP || action == Action.PREPARE || action == Action.CANCEL_PREPARE;
+        boolean handoff = action == Action.TAKE_OVER || action == Action.RETURN_TO_STAFF;
+        boolean bound = handoff || action == Action.START || action == Action.STOP || action == Action.PREPARE || action == Action.CANCEL_PREPARE;
         if (bound && (!Objects.equals(table.run(), id) || !table.requirement().equals(requirement))) {
+            table.syncData();
+            return;
+        }
+        if ((handoff || action == Action.CANCEL_PREPARE || action == Action.STOP) && !Objects.equals(selection, table.selection())) {
             table.syncData();
             return;
         }
@@ -95,8 +104,9 @@ public record ExperimentTableActionPacket(BlockPos pos, Action action, String ru
             }
             case START -> table.start(player);
             case STOP -> table.stop(player);
-            case PREPARE -> table.prepare(player);
+            case PREPARE -> table.authorize(player, selection);
             case CANCEL_PREPARE -> table.cancelPreparation(player);
+            case TAKE_OVER, RETURN_TO_STAFF -> ExperimentRunClock.setManual(player,pos,selection,action == Action.TAKE_OVER);
             case WATCH -> table.watch(player, id, requirement, false);
             case PREVIEW -> table.watch(player, id, requirement, true);
             case UNWATCH, END_PREVIEW -> table.unwatch(player, action == Action.END_PREVIEW);

@@ -1,0 +1,13 @@
+{
+  "inputs": [
+    {
+      "name": "part",
+      "kind": "inspiration",
+      "definition": "inspiration_example:press"
+    }
+  ],
+  "output": "inspiration_example:final",
+  "hints": [
+    "Try joining the two ideas."
+  ]
+}

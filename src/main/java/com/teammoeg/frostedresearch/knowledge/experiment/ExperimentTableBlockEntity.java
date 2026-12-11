@@ -125,6 +125,10 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      * This run's id, new at each start; the benches it locks carry it, so a later run cannot inherit them.
      */
     private UUID session;
+    private UUID selection;
+
+    /** Identifies the current selection for a single authorized batch, including repeated requirements. */
+    public UUID selection() { return started() ? session : selection; }
     /**
      * The benches the started run holds: what each supplies, and which product it takes when the run finishes.
      */
@@ -138,6 +142,15 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     /** Key of the line holding a run back or keeping it from starting, or {@code standby}; empty when none. */
     private String reason = "";
     private int progress, duration, checks, completed;
+    private int deliveredMb, targetMb;
+    private String rigStep = "", rigFault = "";
+    private boolean playerOperating, deviceSelected;
+    public boolean deviceSelected() { return deviceSelected; }
+    public String rigStep() { return rigStep; }
+    public String rigFault() { return rigFault; }
+    public boolean playerOperating() { return playerOperating; }
+    public int deliveredMb() { return deliveredMb; }
+    public int targetMb() { return targetMb; }
     /** Game time {@link #progress} was taken at, so clients can advance it between syncs. */
     private long syncTime;
     private ExperimentReport report = ExperimentReport.EMPTY;
@@ -277,7 +290,10 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
 
     /** Whether the institute's researchers are preparing this table's site. */
     public boolean preparing() {
-        return prepTotal > 0;
+        // A chunk can be accessible before its first block-entity tick. The team already knows about cancellations.
+        if (level instanceof ServerLevel && run != null)
+            return team().flatMap(holder -> ExperimentPreparations.find(holder, key())).filter(this::preparing).isPresent();
+        return prepTotal > 0 || !prepReason.isEmpty();
     }
 
     public int preparationDone() {
@@ -312,7 +328,11 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      * Whether this table's started run, under {@code session}, still holds the bench; a bench drops a lock this denies.
      */
     public boolean holds(BlockPos bench, UUID session) {
-        if (!started() || this.session == null || !this.session.equals(session)) return false;
+        if (!started() && level instanceof ServerLevel && session.equals(selection)) {
+            return team().flatMap(team -> ExperimentRunClock.find(team, key())).filter(record -> record.staffed && record.tableId.equals(tableId())
+                    && session.equals(record.session)).stream().flatMap(record -> record.authorizedBenches.stream()).anyMatch(use -> use.pos().equals(bench));
+        }
+        if (!started() || !session.equals(this.session)) return false;
         for (var use : holds) if (use.pos().equals(bench)) return true;
         return false;
     }
@@ -368,12 +388,20 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             message = "unavailable";
             return false;
         }
+        if (level instanceof ServerLevel && team().flatMap(t -> ExperimentRunClock.find(t,key()))
+                .filter(r -> r.outcome != ExperimentRun.Outcome.NONE && r.rig.isPresent() && !r.rig.get().deliveredAll()).isPresent()) {
+            message = "settling";
+            return false;
+        }
         if (Objects.equals(this.run, run) && this.requirement.equals(requirement)) return true;
         stopPreparation("switched");
         resetRun();
+        if (team().flatMap(t -> ExperimentRunClock.find(t,key())).isPresent()) { message = "settling"; return false; }
         this.run = run;
         this.requirement = requirement;
+        selection = UUID.randomUUID();
         status = Status.PREPARING;
+        deviceSelected = definition.get().apparatus().isPresent();
         reason = "";
         duration = definition.get().duration();
         message = "";
@@ -390,6 +418,43 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      * Starts when everything holds, locking the benches the run uses; nothing is used up before it finishes.
      */
     public boolean start(ServerPlayer player) {
+        var definition = service().flatMap(this::target);
+        if (definition.isPresent() && definition.get().apparatus().isPresent() && level instanceof ServerLevel server)
+            return startDevice(player, server, definition.get());
+        return startBatch(null);
+    }
+
+    /** Claim a complete physical layout for hand operation, with its actual water and the player's specimen. */
+    private boolean startDevice(ServerPlayer player, ServerLevel server, ProjectRequirement definition) {
+        var holder = team().orElse(null);
+        if (holder == null || status != Status.PREPARING || preparing() || service().orElseThrow().standby(run)
+                || ExperimentRunClock.find(holder, key()).isPresent()) return false;
+        var facing = ExperimentPreparation.facing(worldPosition, player.position());
+        var plan = ExperimentSitePlan.plan(server, worldPosition, definition, facing);
+        var box = ExperimentSite.Box.of(worldPosition, definition.space().site().orElseThrow());
+        if (!plan.units().isEmpty() || !plan.manual().isEmpty() || !ExperimentTableIndex.occupying(server.dimension(),box,worldPosition).isEmpty()) {
+            message = "not_ready";
+            return false;
+        }
+        var prep = ExperimentPreparation.start(server.dimension(),worldPosition,tableId(),run,requirement,player.getUUID(),definition,plan);
+        prep.orientation = facing;
+        prep.authorization = UUID.randomUUID();
+        var rig = ResearchRig.prepare(server,holder,prep,definition);
+        if (rig == null) { message = "not_ready"; return false; }
+        session = prep.authorization;
+        selection = null;
+        var record = new ExperimentRun(server.dimension(),worldPosition,tableId(),run,requirement,session,Optional.of(box),Optional.empty(),
+                0,rig.duration(),"",Status.PAUSED,"rig_wait_player",ExperimentRun.Outcome.NONE,"",server.getGameTime());
+        record.rig = Optional.of(rig);
+        ExperimentRunClock.begin(holder,record);
+        mirror(record,false);
+        ExperimentRunClock.setManual(player,worldPosition,session,true);
+        return true;
+    }
+
+    /** Starts the selected run from a checked site, retaining its authorization and staffed post. */
+    boolean startBatch(@javax.annotation.Nullable UUID authorizedSession) {
+        boolean staffed = authorizedSession != null;
         var service = service().orElse(null);
         if (service == null) return false;
         if (service.standby(run)) {
@@ -402,8 +467,9 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             return false;
         }
         if (status != Status.PREPARING) return false;
-        if (definition.get().measurement().isPresent()) {
-            message = "pump_start_at_device";
+        if (staffed && !java.util.Objects.equals(selection, authorizedSession)) return false;
+        if (definition.get().measurement().isPresent() || definition.get().apparatus().isPresent()) {
+            message = definition.get().measurement().isPresent() ? "pump_start_at_device" : "furnace_start_at_device";
             return false;
         }
         var plan = refresh(definition.get(), true);
@@ -415,10 +481,11 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         if (team == null) return false;
         // Researchers still preparing leave the site to the run; what they put down stays.
         stopPreparation("started");
-        session = UUID.randomUUID();
+        session = staffed ? authorizedSession : UUID.randomUUID();
         holds = new ArrayList<>(plan.held());
         lockHolds();
         status = Status.RUNNING;
+        selection = null;
         progress = 0;
         checks = 0;
         reason = "";
@@ -427,9 +494,12 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         message = "started";
         refresh(definition.get(), false);
         // From here on the run keeps time in the team's records, whether or not this chunk stays loaded.
-        ExperimentRunClock.begin(team, new ExperimentRun(level.dimension(), worldPosition, tableId(), run, requirement, session,
-                site.box(), definition.get().space().researchers(), 0, duration, "", Status.RUNNING, "",
-                ExperimentRun.Outcome.NONE, "", syncTime));
+        var record = new ExperimentRun(level.dimension(), worldPosition, tableId(), run, requirement, session,
+                site.box(), staffed ? Optional.of(ExperimentPreparation.crew(definition.get())) : definition.get().space().researchers(),
+                0, duration, "", Status.RUNNING, "", ExperimentRun.Outcome.NONE, "", syncTime);
+        record.staffed = staffed;
+        if (staffed) record.authorizedBenches = List.copyOf(holds);
+        ExperimentRunClock.begin(team, record);
         sound(FRContents.Sounds.EXPERIMENT_START);
         particles(ParticleTypes.CLOUD, 6);
         return true;
@@ -505,10 +575,27 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      */
     private void resetRun() {
         boolean held = session != null;
+        deliveredMb = targetMb = 0;
+        rigStep = rigFault = "";
+        playerOperating = false;
+        if (held) selection = UUID.randomUUID();
         release();
         progress = 0;
         checks = 0;
-        if (held && level instanceof ServerLevel) team().ifPresent(team -> ExperimentRunClock.end(team, key()));
+        if (held && level instanceof ServerLevel server) team().ifPresent(team -> {
+            var record = ExperimentRunClock.find(team, key()).orElse(null);
+            if (record != null && record.rig.isPresent()) {
+                var rig = record.rig.get();
+                if (record.outcome == ExperimentRun.Outcome.NONE) {
+                    rig.cancel(server, team, record);
+                    record.outcome = ExperimentRun.Outcome.RELEASE;
+                    record.reason = "settling";
+                    ExperimentRunClock.changed(team);
+                }
+                if (!rig.land(server, team, record)) return;
+            }
+            ExperimentRunClock.end(team, key());
+        });
     }
 
     /**
@@ -589,7 +676,11 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         ExperimentBenches.Plan plan;
         if (started()) {
             var held = ExperimentBenches.hold(definition, holds, found, level::isLoaded);
-            if (held.holds() != holds) moveHolds(held.holds());
+            if (held.holds() != holds) {
+                moveHolds(held.holds());
+                team().flatMap(team -> ExperimentRunClock.find(team, key())).filter(record -> record.staffed && owns(record))
+                        .ifPresent(record -> record.authorizedBenches = List.copyOf(holds));
+            }
             else if (held.plan().ready()) relock();
             plan = held.plan();
         } else plan = ExperimentBenches.plan(definition, found);
@@ -633,7 +724,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
                 return new Line("researchers.pending", List.of(Arg.text(need.count()), Arg.text(need.education())), true, Tier.CREW);
             var team = team().orElse(null);
             return (team == null || !(level instanceof ServerLevel server) ? ExperimentStaffing.Status.noInstitute(need)
-                    : ExperimentStaffing.status(team, server, worldPosition, need)).line();
+                    : ExperimentStaffing.status(team, server, worldPosition, need, false)).line();
         });
     }
 
@@ -664,20 +755,18 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             return;
         }
         var key = new ExperimentTableIndex.Key(level.dimension(), worldPosition);
-        var before = ExperimentTableIndex.table(team, key);
+        var before = ExperimentTableIndex.table(team, key).orElse(null);
         if (run == null || definition.isEmpty()) {
             ExperimentTableIndex.remove(team, key);
+            if (before == null) return;
         } else {
             var space = definition.get().space();
-            ExperimentTableIndex.update(team, new ExperimentTableIndex.Entry(level.dimension(), worldPosition, run, requirement, status,
+            var entry = new ExperimentTableIndex.Entry(level.dimension(), worldPosition, run, requirement, status,
                     progress, duration, reason, space.site().map(value -> ExperimentSite.Box.of(worldPosition, value)), space.researchers(),
-                    level.getGameTime()));
+                    level.getGameTime());
+            ExperimentTableIndex.update(team, entry);
+            if (entry.sameJournalState(before)) return;
         }
-        // The journal and other tables' screens show where each experiment runs; tell the team when that changed.
-        var after = ExperimentTableIndex.table(team, key);
-        if (before.map(entry -> entry.status() + entry.reason() + entry.run() + entry.requirement()).orElse("")
-                .equals(after.map(entry -> entry.status() + entry.reason() + entry.run() + entry.requirement()).orElse("")))
-            return;
         team().ifPresent(com.teammoeg.frostedresearch.api.TeamResearchService::sync);
     }
 
@@ -687,6 +776,10 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         if (needsResume) {
             needsResume = false;
             resume();
+            if (run != null && !started() && selection == null) {
+                selection = UUID.randomUUID();
+                syncData();
+            }
         }
         long time = server.getGameTime() + phase();
         if ((time % WATCH_INTERVAL == 0 || benchesMoved) && (!screens.isEmpty() || !previews.isEmpty())) {
@@ -706,7 +799,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         }
         // A preparation that ended while the chunk was going away: a chunk wanted again before it finished unloading
         // keeps its block entities without loading them again, so this table never heard.
-        if (preparing() && team().flatMap(holder -> ExperimentPreparations.find(holder, key())).filter(this::preparing).isEmpty())
+        if ((prepTotal > 0 || !prepReason.isEmpty()) && !preparing())
             preparationEnded();
         if (service.standby(run)) return;
         if (message.equals("standby")) message = "";
@@ -754,7 +847,13 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             syncData();
             return;
         }
+        if (record == null && definition.get().apparatus().isPresent()) {
+            clearTarget("unavailable");
+            return;
+        }
         if (record == null) record = adopt(team, definition.get());
+        // On adoption a paid off-site bench may still be appearing. The run owns that installation.
+        if (record.rig.isPresent() && !record.rig.get().readyToCheck()) return;
         if (needsPublish) {
             needsPublish = false;
             publish(definition);
@@ -788,13 +887,31 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      * The first tick after loading: the run's progress and state come back from its record and a result left while
      * away is carried out. A table without a started run drops an old record of its place, so nothing is settled twice.
      */
-    private void resume() {
+    void resume() {
         var team = team().orElse(null);
         if (team == null) return;
         resumePreparation(team);
         var record = ExperimentRunClock.find(team, key()).orElse(null);
         if (record == null) return;
+        if (!started() && record.staffed && record.tableId.equals(tableId()) && (run == null || record.run.equals(run) && record.requirement.equals(requirement))
+                && (selection == null || record.session.equals(selection))) {
+            run = record.run;
+            requirement = record.requirement;
+            session = record.session;
+            selection = null;
+            holds = new ArrayList<>(record.authorizedBenches);
+            clearPreparation();
+            mirror(record, false);
+        }
         if (!started()) {
+            if (record.rig.isPresent()) {
+                if (record.outcome == ExperimentRun.Outcome.NONE) {
+                    record.rig.get().cancel((ServerLevel) level, team, record);
+                    record.outcome = ExperimentRun.Outcome.RELEASE;
+                    ExperimentRunClock.changed(team);
+                }
+                if (!record.rig.get().land((ServerLevel)level, team, record)) return;
+            }
             ExperimentRunClock.end(team, key());
             if (run == null) ExperimentTableIndex.remove(team.getId(), key());
             return;
@@ -818,13 +935,24 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         String reasonWas = reason;
         progress = record.progress();
         duration = record.duration();
+        int measured = record.rig.map(ResearchRig::deliveredMb).orElse(0);
+        var rig = record.rig.orElse(null);
+        String step = rig == null || record.outcome != ExperimentRun.Outcome.NONE ? "" : rig.stepLabel();
+        String fault = rig == null ? "" : rig.fault();
+        boolean operating = rig != null && rig.manual();
+        boolean waterChanged = measured != deliveredMb || !step.equals(rigStep) || !fault.equals(rigFault) || operating != playerOperating;
+        rigStep = step;
+        rigFault = fault;
+        playerOperating = operating;
+        deliveredMb = measured;
+        targetMb = record.rig.map(ResearchRig::targetMb).orElse(0);
         syncTime = record.syncTime();
         status = record.status();
         reason = record.reason();
         if (status != was || !reason.equals(reasonWas)) {
             if (announce) announce(was, reasonText());
             syncData();
-        } else if (++mirrored % SYNC_EVERY == 0) syncData();
+        } else if (waterChanged || ++mirrored % SYNC_EVERY == 0) syncData();
         else setChanged();
     }
 
@@ -844,6 +972,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      * prepares the same requirement again if it needs more runs, or lets it go.
      */
     void applyOutcome(ExperimentRun record) {
+        if (record.rig.isPresent() && !record.rig.get().land((ServerLevel) level, team().orElseThrow(), record)) return;
         if (record.outcome() == ExperimentRun.Outcome.SETTLE) {
             boolean dropped = settle(record.box);
             completed++;
@@ -858,6 +987,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         resetRun();
         status = Status.PREPARING;
         reason = "";
+        selection = UUID.randomUUID();
         message = outcome;
         // The next experiment for the same requirement starts from a fresh check; a satisfied one clears the target.
         var next = service().flatMap(service -> service.experimentRequirement(run, requirement));
@@ -1047,6 +1177,15 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      * the screen says why not. Not while a run has started or a preparation is under way.
      */
     public void prepare(ServerPlayer player) {
+        prepare(player, null);
+    }
+
+    /** A matching selection authorizes one staffed run after the site is ready. */
+    public void authorize(ServerPlayer player, UUID expected) {
+        if (expected != null && expected.equals(selection)) prepare(player, expected);
+    }
+
+    private void prepare(ServerPlayer player, UUID authorization) {
         if (!(level instanceof ServerLevel server) || run == null || status != Status.PREPARING || preparing()) return;
         var team = team().orElse(null);
         var service = service().orElse(null);
@@ -1060,7 +1199,11 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             clearTarget("unavailable");
             return;
         }
-        var request = ExperimentPreparations.request(team, server, this, definition, player);
+        if (authorization != null && definition.measurement().isPresent() && definition.apparatus().isEmpty()) {
+            message = "pump_start_at_device";
+            return;
+        }
+        var request = ExperimentPreparations.request(team, server, this, definition, player, authorization);
         if (!request.message().isEmpty()) message = request.message();
         if (request.started()) {
             ExperimentPreparations.find(team, key()).ifPresent(preparation -> mirrorPreparation(preparation, List.of()));
@@ -1091,7 +1234,10 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         clearPreparation();
         // A cancelled table keeps its experiment and is the institute's post again as itself; switching, starting,
         // losing the experiment and breaking the table publish their own state right after.
-        if (why.equals("cancelled")) publish(service().flatMap(this::target));
+        if (why.equals("cancelled")) {
+            selection = UUID.randomUUID();
+            publish(service().flatMap(this::target));
+        }
     }
 
     private void clearPreparation() {
@@ -1135,7 +1281,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     private void resumePreparation(TeamDataHolder team) {
         var record = ExperimentPreparations.find(team, key()).orElse(null);
         if (record == null) {
-            if (preparing()) clearPreparation();
+            if (prepTotal > 0 || !prepReason.isEmpty()) clearPreparation();
             return;
         }
         if (!preparing(record)) {
@@ -1191,9 +1337,10 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         // Tables saved while the identity served the pump workshop kept it under its old key.
         if (!descPacket) tableId = nbt.hasUUID("table_id") ? nbt.getUUID("table_id")
                 : nbt.hasUUID("pump_table_id") ? nbt.getUUID("pump_table_id") : null;
+        session = nbt.hasUUID("session") ? nbt.getUUID("session") : null;
         boolean slotted = false;
         if (!descPacket) {
-            session = nbt.hasUUID("session") ? nbt.getUUID("session") : null;
+
             holds = new ArrayList<>(ExperimentBenches.Use.read(nbt.getList("holds", Tag.TAG_COMPOUND)));
             legacy = new ArrayList<>(items(nbt.getList("legacy_items", Tag.TAG_COMPOUND)));
             // Tables saved before the benches kept materials and products in slots; those items wait to be handed back.
@@ -1204,6 +1351,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             }
         }
         run = nbt.hasUUID("run") ? nbt.getUUID("run") : null;
+        selection = nbt.hasUUID("selection") ? nbt.getUUID("selection") : null;
         requirement = nbt.getString("requirement");
         try {
             status = Status.valueOf(nbt.getString("status"));
@@ -1215,6 +1363,12 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         if (status != Status.IDLE && run == null) status = Status.IDLE;
         reason = nbt.getString("reason");
         progress = nbt.getInt("progress");
+        deviceSelected = nbt.getBoolean("device_selected");
+        rigStep = nbt.getString("rig_step");
+        rigFault = nbt.getString("rig_fault");
+        playerOperating = nbt.getBoolean("player_operating");
+        deliveredMb = nbt.getInt("delivered_mb");
+        targetMb = nbt.getInt("target_mb");
         // An old run had taken its materials at the start; it starts over from the benches, and they come back.
         if (!descPacket && (status == Status.RUNNING || status == Status.PAUSED) && (slotted || session == null)) {
             if (slotted) {
@@ -1249,23 +1403,34 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     @Override
     public void writeCustomNBT(CompoundTag nbt, boolean descPacket) {
         if (!descPacket && tableId != null) nbt.putUUID("table_id", tableId);
+        if (session != null) nbt.putUUID("session", session);
         if (!descPacket) {
-            if (session != null) nbt.putUUID("session", session);
             if (!holds.isEmpty()) nbt.put("holds", ExperimentBenches.Use.write(holds));
             if (!legacy.isEmpty()) nbt.put("legacy_items", items(legacy));
         }
         if (run != null) nbt.putUUID("run", run);
+        if (selection != null) nbt.putUUID("selection", selection);
         nbt.putString("requirement", requirement);
         nbt.putString("status", status.name());
+        nbt.putBoolean("device_selected", deviceSelected);
         nbt.putString("reason", reason);
         nbt.putInt("progress", progress);
+        if (descPacket) {
+            nbt.putString("rig_step", rigStep);
+            nbt.putString("rig_fault", rigFault);
+            nbt.putBoolean("player_operating", playerOperating);
+        }
+        if (descPacket && targetMb > 0) {
+            nbt.putInt("delivered_mb", deliveredMb);
+            nbt.putInt("target_mb", targetMb);
+        }
         nbt.putInt("duration", duration);
         nbt.putInt("completed", completed);
         nbt.putLong("sync_time", syncTime);
         nbt.putString("message", message);
         nbt.put("report", report.write());
         nbt.putString("tone", tone.name());
-        if (prepTotal > 0) {
+        if (descPacket && (prepTotal > 0 || !prepReason.isEmpty())) {
             nbt.putInt("prep_done", prepDone);
             nbt.putInt("prep_total", prepTotal);
             nbt.putString("prep_reason", prepReason);

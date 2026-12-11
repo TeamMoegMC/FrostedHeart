@@ -257,6 +257,7 @@ public final class KnowledgeGuidance {
         for (var entry : snapshot.links().entrySet()) {
             ResourceLocation ruleId = entry.getKey();
             LinkRule rule = entry.getValue();
+            if (rule.inspirationOutput()) continue;
             ResourceLocation ideaId = rule.output();
             IdeaDefinition idea = snapshot.ideas().get(ideaId);
             if (idea == null || !idea.enabled()) continue;

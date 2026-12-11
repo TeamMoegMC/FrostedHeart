@@ -62,7 +62,6 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -77,7 +76,7 @@ import java.util.function.Predicate;
  *   <li>每条布置记录每 {@link ExperimentTableBlockEntity#CHECK_INTERVAL} 刻推进一次，与实验台区块是否加载无关。研究员在岗
  *   （上工时间、岗位上有人、岗位没有暂停）时才计时，每 {@link ExperimentSitePlan#UNIT_TICKS} 刻做完一个单元。</li>
  *   <li>场地加载时当场放下；格子已经符合就不扣料，被别的方块占着就跳过。场地没加载时先从镇仓领料，记为已领未放，
- *   场地加载后每刻最多放 {@link #LAND_PER_TICK} 个，放之前同样先看格子。领不到的记为缺口。</li>
+ *   场地加载后每台每刻最多尝试 {@link #LAND_PER_TICK} 个待放单元。领不到的记为缺口。</li>
  *   <li>单元都做完、已领的都放下后结束：重查场地，给发起的玩家发 Tip，玩家不在线就等他登录。</li>
  *   <li>需求失效或实验台不在了时停止并退料；玩家取消、改选、开工或拆台时由实验台停止，同样退料。已放下的都留着。</li>
  * </ul>
@@ -105,7 +104,7 @@ public final class ExperimentPreparations {
     private static final int LOGIN_DELAY = 60;
 
     /** Tables being prepared, across teams, and the team holder each belongs to. */
-    private static final Map<ExperimentTableIndex.Key, UUID> ACTIVE = new LinkedHashMap<>();
+    private static final ExperimentTableIndex.ActiveTables ACTIVE = new ExperimentTableIndex.ActiveTables();
     /** Players who logged in, and the server tick their waiting tips go out. */
     private static final Map<UUID, Integer> LOGINS = new HashMap<>();
 
@@ -156,19 +155,30 @@ public final class ExperimentPreparations {
      * up and the preparation starts, and the player who asked hears how much there is and about how long it takes.
      */
     static Request request(TeamDataHolder team, ServerLevel level, ExperimentTableBlockEntity table, ProjectRequirement definition,
-                           ServerPlayer player) {
+                           ServerPlayer player, @Nullable UUID authorization) {
         BlockPos pos = table.getBlockPos();
         var key = new ExperimentTableIndex.Key(level.dimension(), pos);
-        if (find(team, key).isPresent()) return new Request(false, "");
+        if (find(team, key).isPresent() || ExperimentRunClock.find(team, key).isPresent()) return new Request(false, "");
         String available = ExperimentSiteSupply.availability(team, level, pos);
-        if (!available.isEmpty()) return new Request(false, "prepare.unavailable." + available);
+        if (authorization == null && !available.isEmpty()) return new Request(false, "prepare.unavailable." + available);
         var plan = ExperimentSitePlan.plan(level, pos, definition, ExperimentPreparation.facing(pos, player.position()));
-        if (plan.units().isEmpty()) return new Request(false, "prepare.nothing");
+        if (authorization == null && plan.units().isEmpty()) return new Request(false, "prepare.nothing");
+        if (authorization != null && definition.space().site().isPresent() && !ExperimentTableIndex.occupying(level.dimension(),
+                ExperimentSite.Box.of(pos, definition.space().site().get()), pos).isEmpty()) return new Request(false, "site.occupied");
         var preparation = ExperimentPreparation.start(level.dimension(), pos, table.tableId(), table.run(), table.requirement(),
                 player.getUUID(), definition, plan);
+        preparation.authorization = authorization;
+        preparation.surveyed = plan.manual().isEmpty();
+        preparation.orientation = ExperimentPreparation.facing(pos, player.position());
+        if (authorization != null && plan.units().isEmpty()) preparation.reason = "preparing";
         data(team).putPreparation(preparation);
         ACTIVE.put(key, team.getId());
         publish(team, preparation);
+        if (authorization != null && plan.units().isEmpty() && plan.manual().isEmpty() && preparation.siteLoaded(level)) {
+            if (definition.apparatus().isPresent() ? beginRig(level, team, preparation, definition)
+                    : ExperimentStaffing.status(team, level, pos, preparation.crew, false).working() && table.startBatch(authorization))
+                return new Request(true, "started");
+        }
         player.displayClientMessage(Component.translatable("message.frostedresearch.experiment.prepare.started",
                 plan.units().size(), duration(plan.units().size() * ExperimentSitePlan.UNIT_TICKS)), true);
         return new Request(true, "prepare.started");
@@ -235,7 +245,7 @@ public final class ExperimentPreparations {
         player.displayClientMessage(Component.translatable("message.frostedresearch.experiment.prepare.returned"), false);
     }
 
-    private static void giveBack(TeamDataHolder team, ServerLevel level, BlockPos table, ItemStack stack) {
+    static void giveBack(TeamDataHolder team, ServerLevel level, BlockPos table, ItemStack stack) {
         if (stack.isEmpty()) return;
         ItemStack left = ExperimentSiteSupply.give(team, stack.copy());
         if (left.isEmpty()) return;
@@ -250,7 +260,7 @@ public final class ExperimentPreparations {
     public static void tick(MinecraftServer server) {
         if (!LOGINS.isEmpty()) greet(server);
         if (ACTIVE.isEmpty() || CTeamDataManager.INSTANCE == null) return;
-        for (var entry : List.copyOf(ACTIVE.entrySet())) {
+        for (var entry : ACTIVE.entries()) {
             var key = entry.getKey();
             TeamDataHolder team = CTeamDataManager.INSTANCE.get(entry.getValue());
             ExperimentPreparation preparation = team == null ? null : data(team).preparation(key).orElse(null);
@@ -285,16 +295,19 @@ public final class ExperimentPreparations {
                 stop(team, level, preparation.key(), "table_gone", false);
                 return;
             }
+            if (preparation.finished && !preparation.pending.isEmpty() && preparation.authorization != null
+                    && beginRig(level, team, preparation, definition)) return;
             if (preparation.finished) reason = preparation.pending.isEmpty() ? "" : "landing";
             else {
-                var staffing = ExperimentStaffing.status(team, level, preparation.pos, HANDS);
-                reason = staffing.working() ? "" : staffing.line().key();
+                var staffing = ExperimentStaffing.status(team, level, preparation.pos, preparation.authorization == null ? HANDS : preparation.crew, false);
+                reason = staffing.reason();
             }
         }
         if (definition != null && preparation.finished && preparation.pending.isEmpty()) {
             conclude(level, team, preparation, definition);
             return;
         }
+        if (!reason.isEmpty() && reason.equals(preparation.reason)) return;
         preparation.reason = reason;
         if (reason.isEmpty() && !preparation.finished) {
             preparation.work = Math.min(ExperimentSitePlan.UNIT_TICKS, preparation.work + ExperimentTableBlockEntity.CHECK_INTERVAL);
@@ -325,16 +338,51 @@ public final class ExperimentPreparations {
     private static void work(ServerLevel level, TeamDataHolder team, ExperimentPreparation preparation, ProjectRequirement definition) {
         int index = preparation.cursor;
         Unit unit = preparation.units.get(index);
-        Put put = preparation.siteLoaded(level) ? put(level, team, preparation, unit, definition, ItemStack.EMPTY) : Put.LATER;
+        boolean staffed = preparation.authorization != null;
+        if (staffed) preparation.shortfalls.clear();
+        boolean loaded = preparation.siteLoaded(level);
+        if (staffed && !loaded && unit.kind() == Kind.ITEM) {
+            var last = preparation.pending.isEmpty() ? null : preparation.pending.get(preparation.pending.size() - 1);
+            ItemStack held = last != null && last.unit() == index ? last.stack() : ItemStack.EMPTY;
+            int missing = unit.count() - held.getCount();
+            var more = ExperimentSiteSupply.take(team, held.isEmpty() ? accepts(unit, definition) : s -> ItemStack.isSameItemSameTags(s, held), missing);
+            if (!more.isEmpty()) {
+                if (held.isEmpty()) preparation.pending.add(new Pending(index, more));
+                else held.grow(more.getCount());
+            }
+            missing -= more.getCount();
+            if (missing > 0) {
+                shortfall(preparation, unit, definition, missing);
+                preparation.reason = "rig_stock";
+                return;
+            }
+            preparation.cursor++;
+            preparation.done++;
+            return;
+        }
+        Put put = loaded ? put(level, team, preparation, unit, definition, ItemStack.EMPTY) : Put.LATER;
         if (put.result() == Result.WAIT || put.result() == Result.LATER) {
             ItemStack stock = take(team, preparation, unit, definition);
-            if (stock.isEmpty()) shortfall(preparation, unit, definition, unit.count());
+            if (stock.isEmpty()) {
+                shortfall(preparation, unit, definition, unit.count());
+                if (staffed) { preparation.reason = "rig_stock"; return; }
+            }
             else {
                 preparation.pending.add(new Pending(index, stock));
                 if (unit.kind() == Kind.ITEM && stock.getCount() < unit.count())
                     shortfall(preparation, unit, definition, unit.count() - stock.getCount());
             }
-        } else record(preparation, unit, definition, put);
+        } else {
+            record(preparation, unit, definition, put);
+            if (staffed && put.result() == Result.PLACED && put.missing() > 0) {
+                preparation.reason = "rig_stock";
+                return;
+            }
+            if (staffed && put.result() != Result.PLACED && put.result() != Result.ALREADY) {
+                preparation.reason = put.result() == Result.SHORT ? "rig_stock" : "rig_obstructed";
+                return;
+            }
+        }
         preparation.cursor++;
         preparation.done++;
     }
@@ -349,29 +397,38 @@ public final class ExperimentPreparations {
         // Without the requirement the next check stops the preparation and gives the stock back.
         ProjectRequirement definition = service.experimentRequirement(preparation.run, preparation.requirement).orElse(null);
         if (definition == null || level.isLoaded(preparation.pos) && table(level, preparation).isEmpty()) return;
-        int handled = 0;
-        boolean waited = false;
-        for (int i = 0; i < preparation.pending.size() && handled < LAND_PER_TICK; ) {
-            Pending item = preparation.pending.get(i);
-            Unit unit = preparation.units.get(item.unit());
-            Put put = put(level, team, preparation, unit, definition, item.stack());
-            if (put.result() == Result.WAIT || put.result() == Result.LATER) {
-                waited |= put.result() == Result.WAIT;
-                i++;
-                continue;
-            }
-            preparation.pending.remove(i);
-            record(preparation, unit, definition, put);
-            handled++;
-        }
-        preparation.stalled = waited && handled == 0 ? preparation.stalled + 1 : 0;
-        if (handled == 0) return;
+        if (landPending(level, team, preparation, definition) == 0) return;
         if (preparation.finished && preparation.pending.isEmpty()) {
             conclude(level, team, preparation, definition);
             return;
         }
         data(team).changed();
         mirror(level, preparation, definition);
+    }
+
+    /** Try one bounded pass over paid deliveries, returning how many units left the queue. */
+    static int landPending(ServerLevel level, TeamDataHolder team, ExperimentPreparation preparation, ProjectRequirement definition) {
+        int handled = 0;
+        int i = preparation.landingCursor;
+        for (int attempts = 0; attempts < LAND_PER_TICK && i < preparation.pending.size(); attempts++) {
+            Pending item = preparation.pending.get(i);
+            Unit unit = preparation.units.get(item.unit());
+            Put put = put(level, team, preparation, unit, definition, item.stack());
+            if (put.result() == Result.WAIT || put.result() == Result.LATER) {
+                preparation.passWaited |= put.result() == Result.WAIT;
+                i++;
+            } else {
+                preparation.pending.remove(i);
+                record(preparation, unit, definition, put);
+                handled++;
+            }
+        }
+        boolean endOfPass = i >= preparation.pending.size();
+        preparation.landingCursor = endOfPass ? 0 : i;
+        if (handled > 0 || (endOfPass && !preparation.passWaited)) preparation.stalled = 0;
+        else if (preparation.passWaited || preparation.stalled > 0) preparation.stalled++;
+        if (endOfPass) preparation.passWaited = false;
+        return handled;
     }
 
     // ---- Putting things down ------------------------------------------------------------------------------------------
@@ -418,6 +475,7 @@ public final class ExperimentPreparations {
             case FLOOR, WALL -> preparation.shortOf("building_block", -1, count);
             case DOOR -> preparation.shortOf("door", -1, count);
             case BENCH -> preparation.shortOf("bench", -1, count);
+            case APPARATUS -> preparation.shortOf("apparatus", unit.index(), count);
             case BLOCK -> preparation.shortOf("block", unit.index(), count);
             case ITEM -> preparation.shortOf("item", unit.index(), count);
         }
@@ -429,6 +487,8 @@ public final class ExperimentPreparations {
             case FLOOR, WALL -> stack -> ExperimentSitePlan.buildingBlock(stack, definition);
             case DOOR -> ExperimentSitePlan::handDoor;
             case BENCH -> ExperimentSitePlan::bench;
+            case APPARATUS -> stack -> definition.apparatus().filter(rig -> unit.index() >= 0 && unit.index() < rig.placements().size())
+                    .map(rig -> net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(stack.getItem()).equals(rig.placements().get(unit.index()).item())).orElse(false);
             case BLOCK -> {
                 var wanted = unit.index() >= 0 && unit.index() < definition.space().blocks().size()
                         ? definition.space().blocks().get(unit.index()) : null;
@@ -475,6 +535,19 @@ public final class ExperimentPreparations {
             case FLOOR -> block(level, team, preparation, unit, definition, taken, ExperimentSitePlan.floorSatisfied(level, pos));
             case WALL -> block(level, team, preparation, unit, definition, taken, ExperimentSitePlan.wallSatisfied(level, pos));
             case DOOR -> door(level, team, preparation, unit, taken);
+            case APPARATUS -> {
+                var rig = definition.apparatus().orElse(null);
+                if (rig == null || unit.index() < 0 || unit.index() >= rig.placements().size()) yield unused(level, team, preparation, taken, Put.BLOCKED);
+                var state = rig.placements().get(unit.index()).state().rotate(ExperimentSitePlan.rotation(unit.facing()));
+                if (level.getBlockState(pos).equals(state)) yield unused(level, team, preparation, taken, Put.ALREADY);
+                if (!level.isEmptyBlock(pos) || !state.canSurvive(level, pos)) yield unused(level, team, preparation, taken, Put.BLOCKED);
+                if (occupied(level, pos)) yield Put.WAIT;
+                var stock = taken.isEmpty() ? take(team, preparation, unit, definition) : taken;
+                if (stock.isEmpty()) yield Put.SHORT;
+                if (!accepts(unit, definition).test(stock) || !level.setBlock(pos, state, Block.UPDATE_ALL)) yield unused(level, team, preparation, stock, Put.BLOCKED);
+                placed(level, pos, state);
+                yield Put.PLACED;
+            }
             case BENCH -> {
                 var box = preparation.box.orElse(null);
                 if (box == null || ExperimentSitePlan.benchesShort(level, box, definition) <= 0)
@@ -565,16 +638,31 @@ public final class ExperimentPreparations {
                 bench = entity;
                 break;
             }
+        if (bench == null && preparation.authorization != null) {
+            for (var candidate : found) {
+                var existing = candidate.stack();
+                if (candidate.problem() == ExperimentBenches.Problem.NONE && material.matches(existing) && existing.getCount() < existing.getMaxStackSize()
+                        && (taken.isEmpty() || ItemStack.isSameItemSameTags(existing, taken))
+                        && level.getBlockEntity(candidate.pos()) instanceof ExperimentBenchBlockEntity entity) {
+                    bench = entity;
+                    wanted = Math.min(wanted, existing.getMaxStackSize() - existing.getCount());
+                    break;
+                }
+            }
+        }
         if (bench == null)
             return preparation.benchAhead() ? Put.LATER : unused(level, team, preparation, taken, new Put(Result.NO_BENCH, wanted));
         ItemStack stock;
-        if (taken.isEmpty()) stock = ExperimentSiteSupply.take(team, accepts(unit, definition), wanted);
+        if (taken.isEmpty()) {
+            var existing = bench.stack();
+            stock = ExperimentSiteSupply.take(team, existing.isEmpty() ? accepts(unit, definition) : s -> ItemStack.isSameItemSameTags(s, existing), wanted);
+        }
         else {
             stock = taken.copy();
             if (stock.getCount() > wanted) giveBack(team, level, preparation.pos, stock.split(stock.getCount() - wanted));
         }
         if (stock.isEmpty()) return new Put(Result.SHORT, wanted);
-        if (!material.matches(stock) || !bench.receive(stock)) return unused(level, team, preparation, stock, new Put(Result.NO_BENCH, wanted));
+        if (!material.matches(stock) || !bench.supply(stock)) return unused(level, team, preparation, stock, new Put(Result.NO_BENCH, wanted));
         BlockPos at = bench.getBlockPos();
         level.playSound(null, at, FRContents.Sounds.EXPERIMENT_BENCH_PUT.get(), SoundSource.BLOCKS, 0.8F, 1.0F);
         level.sendParticles(ParticleTypes.CLOUD, at.getX() + 0.5, at.getY() + 1.15, at.getZ() + 0.5, 3, 0.2, 0.05, 0.2, 0.01);
@@ -593,13 +681,51 @@ public final class ExperimentPreparations {
 
     // ---- The end ------------------------------------------------------------------------------------------------------
 
-    /**
-     * 布置结束：重查场地，写出还需要玩家处理的事，发 Tip 给发起的玩家，实验台回到自己的状态。场地已经满足时，仓库缺过什么都不提。
-     * The preparation is over: the site is checked again, what is left for the player is written down and sent as a tip
-     * to the player who asked, and the table takes back its own state. A site that holds needs no word on what the
-     * warehouse lacked.
-     */
+    /** Transfer one surveyed, paid site to its existing staffed clock on the server thread. */
+    private static boolean beginRig(ServerLevel level, TeamDataHolder team, ExperimentPreparation prep, ProjectRequirement definition) {
+        if (!prep.surveyed || !prep.shortfalls.isEmpty() || !ExperimentStaffing.status(team, level, prep.pos, prep.crew, false).working()) return false;
+        boolean loaded = prep.siteLoaded(level);
+        if (loaded && (definition.apparatus().isEmpty() || !check(level, prep.pos, definition).isEmpty())) return false;
+        var rig = ResearchRig.prepare(level, team, prep, definition);
+        if (rig == null) return false;
+        var run = new ExperimentRun(prep.dimension, prep.pos, prep.tableId, prep.run, prep.requirement, prep.authorization,
+                prep.box, Optional.of(prep.crew), 0, rig.duration(), "", ExperimentTableBlockEntity.Status.RUNNING, "",
+                ExperimentRun.Outcome.NONE, "", level.getGameTime());
+        run.staffed = true;
+        run.rig = Optional.of(rig);
+        run.authorizedBenches = rig.benchHolds;
+        if (!data(team).startPrepared(prep, run)) return false;
+        ACTIVE.remove(prep.key());
+        ExperimentRunClock.activate(team, run);
+        tableAt(level, prep.pos).filter(table -> table.tableId().equals(prep.tableId)).ifPresent(table -> table.resume());
+        return true;
+    }
+
     private static void conclude(ServerLevel level, TeamDataHolder team, ExperimentPreparation preparation, ProjectRequirement definition) {
+        if (preparation.authorization != null) {
+            if ((definition.apparatus().isPresent() || !preparation.siteLoaded(level)) && beginRig(level, team, preparation, definition)) return;
+            // The table locks the checked benches before the run clock takes ownership of this batch.
+            if (preparation.siteLoaded(level)) {
+                var table = table(level, preparation).orElse(null);
+                if (table != null && definition.apparatus().isEmpty() && ExperimentStaffing.status(team, level, preparation.pos, preparation.crew, false).working()
+                        && table.startBatch(preparation.authorization)) return;
+                if (table != null) {
+                    var plan = ExperimentSitePlan.plan(level, preparation.pos, definition, preparation.orientation);
+                    if (!plan.units().isEmpty() || !preparation.surveyed && plan.manual().isEmpty()) {
+                        var next = ExperimentPreparation.start(preparation.dimension, preparation.pos, preparation.tableId,
+                                preparation.run, preparation.requirement, preparation.requester, definition, plan);
+                        next.authorization = preparation.authorization;
+                        next.surveyed = plan.manual().isEmpty();
+                        next.orientation = preparation.orientation;
+                        next.departedDevices.putAll(preparation.departedDevices);
+                        data(team).putPreparation(next);
+                        publish(team, next);
+                        return;
+                    }
+                }
+            }
+            return;
+        }
         data(team).removePreparation(preparation.key());
         ACTIVE.remove(preparation.key());
         List<Line> left = new ArrayList<>(preparation.shortfallLines(definition));
@@ -700,6 +826,27 @@ public final class ExperimentPreparations {
     static String duration(int ticks) {
         int seconds = (Math.max(0, ticks) + 19) / 20;
         return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
+    }
+
+    /** Snapshot only already installed devices, using the departing chunk before its block entities are saved. */
+    @SubscribeEvent
+    public static void chunkLeaving(net.minecraftforge.event.level.ChunkEvent.Unload event) {
+        if (ACTIVE.isEmpty() || CTeamDataManager.INSTANCE == null || !(event.getLevel() instanceof ServerLevel level)
+                || !(event.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk)) return;
+        var at = chunk.getPos();
+        for (var entry : ACTIVE.entries()) {
+            var key = entry.getKey();
+            if (key.dimension() != level.dimension()) continue;
+            var team = CTeamDataManager.INSTANCE.get(entry.getValue());
+            var prep = team == null ? null : data(team).preparation(key).orElse(null);
+            if (prep == null || prep.authorization == null || prep.box.isEmpty()) continue;
+            var box = prep.box.get();
+            if (at.x < box.minX() >> 4 || at.x > box.maxX() >> 4 || at.z < box.minZ() >> 4 || at.z > box.maxZ() >> 4) continue;
+            var requirement = KnowledgeService.forTeam(team, level.getGameTime()).experimentRequirement(prep.run,prep.requirement);
+            requirement.flatMap(ProjectRequirement::apparatus).ifPresent(layout -> {
+                if (ResearchRig.survey(chunk, team, prep, layout)) data(team).changed();
+            });
+        }
     }
 
     /** Every team's preparations come back with the saved team data, before any table ticks. */

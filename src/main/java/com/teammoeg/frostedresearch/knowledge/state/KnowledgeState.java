@@ -39,9 +39,13 @@ public class KnowledgeState implements SpecialData {
     /**
      * Layout written by {@link #write()}; bump it together with a step in {@link #upgrade}.
      */
-    public static final int SCHEMA_VERSION = 5;
+    public static final int SCHEMA_VERSION = 6;
     public static final Codec<KnowledgeState> CODEC = CompoundTag.CODEC.xmap(KnowledgeState::read, KnowledgeState::write);
     private static final String LABOR_REPORT = "labor_report";
+    private final InspirationState inspirations = new InspirationState();
+    public InspirationState inspirations() { return inspirations; }
+    public void inspirationChanged() { revision++; }
+
     private final KnowledgeArchive archive = new KnowledgeArchive();
     private final KnowledgeInbox inbox = new KnowledgeInbox();
     private final Map<ResourceLocation, LinkDiscovery> links = new LinkedHashMap<>();
@@ -215,6 +219,7 @@ public class KnowledgeState implements SpecialData {
     }
 
     public void replaceState(KnowledgeState replacement) {
+        inspirations.replace(replacement.inspirations);
         archive.entries.clear();
         archive.entries.putAll(replacement.archive.entries);
         inbox.entries.clear();
@@ -241,6 +246,8 @@ public class KnowledgeState implements SpecialData {
      * Explicit team merge preserves all distinct records, even above configured capacity.
      */
     public void merge(KnowledgeState source) {
+        inspirations.mergeFrom(source.inspirations);
+        if (source != this) source.revision++;
         source.archive.entries.forEach(archive.entries::putIfAbsent);
         source.inbox.entries.forEach((key, entry) -> {
             if (!archive.contains(key)) inbox.entries.putIfAbsent(key, entry);
@@ -281,6 +288,7 @@ public class KnowledgeState implements SpecialData {
     public CompoundTag write() {
         CompoundTag tag = new CompoundTag();
         tag.putInt("schema_version", SCHEMA_VERSION);
+        tag.put("inspirations", inspirations.write());
         tag.putBoolean("initialized", initialized);
         tag.putLong("revision", revision);
         tag.put("archive", encode(KnowledgeEntry.CODEC.listOf(), List.copyOf(archive.entries.values())));
@@ -319,6 +327,7 @@ public class KnowledgeState implements SpecialData {
     public static KnowledgeState read(CompoundTag tag) {
         KnowledgeState state = new KnowledgeState();
         CompoundTag data = upgrade(tag, tag.getInt("schema_version"));
+        state.inspirations.replace(InspirationState.read(data.getCompound("inspirations")));
         Reader reader = new Reader(data, state.unreadable);
         reader.list("archive", KnowledgeEntry.CODEC, e -> state.archive.entries.put(e.element().key(), e));
         reader.list("inbox", KnowledgeEntry.CODEC, e -> state.inbox.entries.put(e.element().key(), e));

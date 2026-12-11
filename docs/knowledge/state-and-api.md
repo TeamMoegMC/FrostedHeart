@@ -18,7 +18,7 @@
 `chorda_data/<内部队伍 UUID>.nbt`。`data/TeamKnowledgeData` 是已有调用位置的薄封装，其实际状态由
 `knowledge/state/KnowledgeState` 保存。`TeamResearchData` 继续独立保存旧研究进度。
 
-存储格式为 `schema_version: 5`（`KnowledgeState.SCHEMA_VERSION`；`TeamKnowledgeData.CURRENT_SCHEMA_VERSION` 引用同一常量），重新定义了原有
+存储格式为 `schema_version: 6`（`KnowledgeState.SCHEMA_VERSION`；`TeamKnowledgeData.CURRENT_SCHEMA_VERSION` 引用同一常量），重新定义了原有
 knowledge 结构，没有从旧版四个 acquired-ID 集合迁移的逻辑。新源码中的 `findingIds()` 等旧式访问器从档案派生，不再形成另一份成果权威。
 `KnowledgeState.read` 先读取 `schema_version` 并交给 `KnowledgeState.upgrade`，这是存储格式迁移的唯一入口；版本 2 是知识系统的第一版布局；版本 3 把研究记录的单个 `idea` 迁移为去重排序的 `origins` 列表，保留 UUID、时间、结果与全部进度。迁移在副本上执行，已有 origins 优先；缺版本也兼容旧 idea。缺少来源而其他字段可读时保留进度与空来源。版本号高于当前值时按现有格式解码，`write()` 始终写入当前版本。
 
@@ -187,7 +187,7 @@ KnowledgeLinkSessions 是每玩家临时联络棋盘，不写存档。关闭绘�
 
 ## 实际联络与研究历史
 
-联络使用作者显式配置的 0–5 个不同身份、当前有效的档案元素。输入顺序无关，不消费输入，也不忽略额外输入。匹配规则与槽位条件见 [定义文档](definitions.md)
+联络使用作者显式配置的 0–5 个不同身份、当前有效的档案元素。输入顺序无关，永久知识不消费，也不忽略额外输入；主动灵感联络的消耗见[inspiration](inspiration.md)。匹配规则与槽位条件见 [定义文档](definitions.md)
 。玩家预览可得到多个输出，确认一条后服务端重新匹配并开始短计时，完成时再次校验；不是立即发放。
 
 每队每条规则默认只保存首次成功绑定。既有不同规则的替代路径历史保留；手动联络仍允许输出已在档案或来件的规则形成新路径，同一规则反复请求保留首次绑定，不追加历史或再次产出。外部学习不创建本队未执行的联络。
@@ -424,7 +424,7 @@ ObservationSessions完成真实采样后，在preview/receive之前调用observe
 
 旧平铺run改成多阶段时，仅首阶段同ID任务进入活动进度。其余旧计算/证据/实验/样品原值存于可选
 stage_state.legacy_progress（LegacyStageProgress），不改写原任务ID，不把它们算成未来阶段的新工作；codec往返保留。
-这是schema5内部的迁移档案字段，不新增TWR定义字段。legacy_superseded既有run及合并承接回执都会清本run的pending proof。
+这是schema5引入、schema6沿用的迁移档案字段，不新增TWR定义字段。legacy_superseded既有run及合并承接回执都会清本run的pending proof。
 
 ## M6 合并记录排序与备用进度
 
@@ -435,3 +435,7 @@ stage_state.legacy_progress（LegacyStageProgress），不改写原任务ID，�
 研究页只在多份可推进记录时提供本地选择。序号从全部同项目记录的同一排序派生，无 UUID 文案；选择 ID 仅存在客户端，操作仍携带已有 run UUID。缺失/放弃的选择稳定回退到首份，暂时没有可推进记录时保留本地选择以便恢复。放弃只作用于明确选中的 run，不批量清除其它记录。旧 legacy_completed/legacy_superseded 回执仍优先，故意遗忘旧承接成果不重导入。
 
 知识 merge 不搬迁世界设备，不重写未提交样品的 team/run/task/experiment。旧队伍绑定不能当作新队伍实物使用，须重新绑定或制作；已提交到研究历史的进度随 UUID 保留。设备的具体选择和已投料批次见 [控温炉](controlled-furnace.md) 与 [小炉样品](trial-kilns-and-samples.md)。
+
+## 灵感独立状态（schema 6）
+
+KnowledgeState.inspirations()保存独立InspirationState；不添加KnowledgeKey类型。预留/成功/失败/退款与队伍同步、schema和重启恢复契约见[inspiration](inspiration.md)。旧schema缺字段初始化为空，原知识与研究历史保持原义。

@@ -42,7 +42,7 @@ public class FRNetwork extends CBaseNetwork {
 
     @Override
     protected String protocolVersion(String modVersion) {
-        return modVersion + ":experiment-bench-1:locked-access-tip-1:experiment-site-tip-1";
+        return modVersion + ":experiment-bench-1:locked-access-tip-1:experiment-site-tip-1:inspiration-links-1:staffed-run-2";
     }
 
 	@Override

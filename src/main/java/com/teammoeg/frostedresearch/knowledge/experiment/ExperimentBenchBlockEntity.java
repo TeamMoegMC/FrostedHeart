@@ -172,6 +172,15 @@ public class ExperimentBenchBlockEntity extends CBlockEntity implements CTickabl
         return true;
     }
 
+    /** Place the actual supplied remainder on this bench if its existing stack can accept the whole lot. */
+    boolean supply(ItemStack supplied) {
+        if (stack.isEmpty()) return receive(supplied);
+        if (!ItemStack.isSameItemSameTags(stack, supplied) || stack.getMaxStackSize() - stack.getCount() < supplied.getCount()) return false;
+        stack.grow(supplied.getCount());
+        changed();
+        return true;
+    }
+
     /**
      * Replaces the stack outright; for tests and commands.
      */

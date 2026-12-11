@@ -42,6 +42,7 @@ import java.util.function.Predicate;
  */
 public final class ExperimentSiteSupply {
     private static final Map<ResourceLocation, Provider> PROVIDERS = new LinkedHashMap<>();
+    private static volatile List<Provider> orderedProviders = List.of();
     /** Reason given when no provider takes the team: research runs without a town. */
     public static final String NO_INSTITUTE = "no_institute";
 
@@ -72,15 +73,12 @@ public final class ExperimentSiteSupply {
 
     public static synchronized void register(ResourceLocation id, Provider provider) {
         PROVIDERS.put(id, provider);
-    }
-
-    private static synchronized List<Provider> providers() {
-        return List.copyOf(PROVIDERS.values());
+        orderedProviders = List.copyOf(PROVIDERS.values());
     }
 
     /** An empty string when researchers can come now, otherwise why not. */
     public static String availability(TeamDataHolder team, ServerLevel level, BlockPos table) {
-        for (Provider provider : providers()) {
+        for (Provider provider : orderedProviders) {
             var answer = provider.availability(team, level, table);
             if (answer.isPresent()) return answer.get();
         }
@@ -90,7 +88,7 @@ public final class ExperimentSiteSupply {
     /** Up to {@code count} accepted items from the team's stock; empty when there are none. */
     public static ItemStack take(TeamDataHolder team, Predicate<ItemStack> accepts, int count) {
         if (count <= 0) return ItemStack.EMPTY;
-        for (Provider provider : providers()) {
+        for (Provider provider : orderedProviders) {
             var taken = provider.take(team, accepts, count);
             if (taken.isPresent()) return taken.get();
         }
@@ -100,7 +98,7 @@ public final class ExperimentSiteSupply {
     /** Gives the items back; returns what did not fit, all of it when no provider takes the team. */
     public static ItemStack give(TeamDataHolder team, ItemStack stack) {
         if (stack.isEmpty()) return ItemStack.EMPTY;
-        for (Provider provider : providers()) {
+        for (Provider provider : orderedProviders) {
             var left = provider.give(team, stack);
             if (left.isPresent()) return left.get();
         }

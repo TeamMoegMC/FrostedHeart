@@ -1,0 +1,13 @@
+{
+  "type": "frostedresearch:controlled_firing",
+  "input": {
+    "item": "minecraft:clay_ball"
+  },
+  "temperature_min": 800,
+  "temperature_max": 800,
+  "duration": 40,
+  "duration_max": 50,
+  "result": {
+    "item": "minecraft:brick"
+  }
+}

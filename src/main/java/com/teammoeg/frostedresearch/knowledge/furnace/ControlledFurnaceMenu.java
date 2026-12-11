@@ -28,7 +28,7 @@ public final class ControlledFurnaceMenu extends CBlockEntityMenu<ControlledFurn
                 @Override public int getMaxStackSize(ItemStack stack) {
                     return Math.min(getMaxStackSize(), stack.getMaxStackSize());
                 }
-                @Override public boolean mayPickup(Player player) { return fuel || !furnace.running(); }
+                @Override public boolean mayPickup(Player player) { return furnace.accessAllowed() && (fuel || furnace.workSession() == null && !furnace.running()); }
             });
         }
         for (int i = 0; i < 36; i++)
@@ -36,7 +36,7 @@ public final class ControlledFurnaceMenu extends CBlockEntityMenu<ControlledFurn
     }
 
     @Override public boolean stillValid(Player player) {
-        return super.stillValid(player) && player.level() == getBlock().getLevel()
+        return getBlock().accessAllowed() && super.stillValid(player) && player.level() == getBlock().getLevel()
                 && (player.level().isClientSide || CTeamDataManager.get(player).getId().equals(getBlock().team()))
                 && player.distanceToSqr(Vec3.atCenterOf(getBlock().getBlockPos())) <= 64;
     }

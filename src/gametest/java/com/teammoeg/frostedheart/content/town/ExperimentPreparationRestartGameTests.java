@@ -11,6 +11,8 @@ import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlockEnt
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentPreparation;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentPreparations;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSitePlan;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRun;
+import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRunClock;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableBlockEntity;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableIndex;
 import net.minecraft.core.BlockPos;
@@ -69,6 +71,57 @@ public final class ExperimentPreparationRestartGameTests {
         else read(h);
     }
 
+    /** The team archives before shutdown. Only the second process materializes the devices and the measured water. */
+    @GameTest(template = "phase0a_empty", batch = "staffed_restart", timeoutTicks = 1600)
+    public static void archivedPumpLandsOnceAfterRestart(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = ExperimentSitePreparationGameTests.high(60);
+        var key = new ExperimentTableIndex.Key(level.dimension(), pos);
+        String name = "pump-restart";
+        if (System.getProperty("frostedheart.persistenceTestPhase", "read").equals("seed")) {
+            var team = TownBuildingGameTests.newTeam(h, name);
+            var town = new ExperimentSitePreparationGameTests.Town(h, team, true);
+            var run = KnowledgeService.forTeam(team, level.getGameTime()).creativeResearchRun(new ResourceLocation("frostedresearch_offline", "staffed_pump")).orElseThrow();
+            var player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), name));
+            player.setPos(pos.getX()+0.5, pos.getY(), pos.getZ()+2.5);
+            level.setDayTime(6000);
+            force(level, pos, true);
+            var table = ExperimentOfflineRunGameTests.site(level, team, pos);
+            town.stock(FRContents.Items.PROTOTYPE_PUMP.get(), 1);
+            town.stock(com.simibubi.create.AllBlocks.HAND_CRANK.asItem(), 1);
+            town.stock(FRContents.Blocks.EXPERIMENT_TANK.get().asItem(), 2);
+            h.assertTrue(table.select(player, run, "trial"), "the pump task is open");
+            table.authorize(player, table.selection());
+            force(level, pos, false);
+            h.startSequence().thenWaitUntil(() -> h.assertTrue(unloaded(level,pos) && ExperimentRunClock.find(team,key)
+                            .map(r -> r.reason().equals("rig_water")).orElse(false), "same batch waits for a water bucket while unloaded"))
+                    .thenExecute(() -> town.stock(Items.WATER_BUCKET,1))
+                    .thenWaitUntil(() -> h.assertTrue(ExperimentRunClock.find(team,key).map(r -> r.outcome() == ExperimentRun.Outcome.SETTLE).orElse(false), "archive before restart"))
+                    .thenSucceed();
+        } else {
+            var team = CTeamDataManager.INSTANCE.getAllData().stream().filter(t -> t.getOptional(FHSpecialDataTypes.TOWN_DATA)
+                    .map(data -> data.createTeamTown().getName().equals(name)).orElse(false)).findFirst().orElseThrow();
+            var record = ExperimentRunClock.find(team,key).orElseThrow();
+            h.assertTrue(unloaded(level,pos) && record.outcome() == ExperimentRun.Outcome.SETTLE, "saved batch awaiting installation");
+            var report = KnowledgeService.forTeam(team, level.getGameTime()).state().research().get(record.run()).pumpReports().get("trial");
+            h.assertTrue(report.batch().equals(record.session()) && report.deliveredMb()==1000, "one persisted bucket report");
+            force(level,pos,true);
+            h.startSequence().thenWaitUntil(() -> h.assertTrue(ExperimentRunClock.find(team,key).isEmpty(), "original table accepts the saved session"))
+                    .thenExecute(() -> {
+                        var receiver = level.getBlockEntity(pos.offset(1,0,-1));
+                        var handler = receiver.getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER).orElseThrow(IllegalStateException::new);
+                        h.assertTrue(handler.drain(1000, net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE).getAmount()==1000, "one recovered bucket");
+                        force(level,pos,false);
+                    }).thenWaitUntil(() -> h.assertTrue(unloaded(level,pos), "chunk unloaded again"))
+                    .thenExecute(() -> force(level,pos,true))
+                    .thenExecuteAfter(20, () -> {
+                        var handler = level.getBlockEntity(pos.offset(1,0,-1)).getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER).orElseThrow(IllegalStateException::new);
+                        h.assertTrue(handler.getFluidInTank(0).isEmpty(), "collected water is not replayed");
+                        force(level,pos,false);
+                    }).thenSucceed();
+        }
+    }
+
     private static void seed(GameTestHelper h) {
         ServerLevel level = h.getLevel();
         h.assertTrue(KnowledgeDefinitions.current().projects().containsKey(PROJECT), "the preparation study comes with the test data pack");
@@ -123,6 +176,7 @@ public final class ExperimentPreparationRestartGameTests {
                         var state = level.getBlockState(unit.pos());
                         boolean down = switch (unit.kind()) {
                             case FLOOR, WALL -> state.is(Blocks.COBBLESTONE);
+                            case APPARATUS -> false;
                             case DOOR -> state.is(Blocks.OAK_DOOR);
                             case BENCH -> state.is(FRContents.Blocks.EXPERIMENT_BENCH.get());
                             case BLOCK -> state.is(Blocks.GOLD_BLOCK);

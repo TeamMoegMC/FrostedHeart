@@ -67,6 +67,34 @@ public final class ExperimentSitePlanGameTests {
         return plan.units().stream().filter(unit -> unit.kind() == kind).toList();
     }
 
+    /** The first eight paid deliveries depend on the bench behind them. Only the next tick may install it. */
+    @GameTest(template = "empty", batch = "landing_attempt_budget", timeoutTicks = 40)
+    public static void deferredItemsLeaveTheNextLandingTurnToTheirBench(GameTestHelper h) {
+        var level = h.getLevel();
+        var at = h.absolutePos(new BlockPos(2, 16, 2));
+        var bench = at.east();
+        var definition = requirement("{\"site\":{\"size\":5,\"height\":5}}");
+        var units = new ArrayList<Unit>();
+        var paid = new ArrayList<Pending>();
+        for (int i = 0; i < ExperimentPreparations.LAND_PER_TICK; i++) {
+            units.add(new Unit(Kind.ITEM, at, Direction.NORTH, 0, 1));
+            paid.add(new Pending(i, new ItemStack(Items.CLAY_BALL)));
+        }
+        paid.add(new Pending(units.size(), new ItemStack(FRContents.Blocks.EXPERIMENT_BENCH.get())));
+        units.add(Unit.block(Kind.BENCH, bench));
+        var team = new com.teammoeg.chorda.dataholders.team.TeamDataHolder(UUID.randomUUID(), null);
+        var prep = new ExperimentPreparation(level.dimension(), at, UUID.randomUUID(), UUID.randomUUID(), "timed", UUID.randomUUID(),
+                "Timed", Optional.of(new ExperimentSite.Box(at, 2, 5)), new ProjectRequirement.Researchers(1, 0),
+                units, new ExperimentReport(List.of()), units.size(), 0, units.size(), paid, List.of(), "landing", true);
+        h.assertTrue(ExperimentPreparations.landPending(level, team, prep, definition) == 0 && prep.pending().equals(paid),
+                "eight deferred attempts exhaust one tick, retaining the actual items");
+        h.assertTrue(ExperimentPreparations.landPending(level, team, prep, definition) == 1
+                && level.getBlockState(bench).is(FRContents.Blocks.EXPERIMENT_BENCH.get())
+                && prep.pending().equals(paid.subList(0, paid.size() - 1)), "the bench lands on the next turn");
+        level.removeBlock(bench, false);
+        h.succeed();
+    }
+
     @GameTest(template = "empty", batch = "prepare_plan", timeoutTicks = 100)
     public static void thePlanCoversWhatResearchersCanDoAndLeavesTheRest(GameTestHelper h) {
         ServerLevel level = h.getLevel();

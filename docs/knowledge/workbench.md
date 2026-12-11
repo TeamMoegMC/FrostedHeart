@@ -221,3 +221,7 @@ M3-A实物任务：成功样可直接留在背包/快捷栏，在研究详情选
 实验台 `ExperimentTableActionPacket` 的 START/STOP 核对点击时的 run/requirement与当前台面绑定；队友已切换目标时仅同步，不停止/启动另一份记录。备用目标已从候选列表暂停时，停止按钮仍发送台面实际绑定。控温实验炉的开始包携带本次输入的温度和时间。
 
 联络棋盘由`DrawDeskScreen.receiveLinkReply`交给原`MainGamePanel`，`ClientResearchGame.bind`切换显示/操作上下文，复用同一套`CardButton`、`CardStatPanel`、`OrderWidget`和`HelpPanel`；不再有独立的札记棋盘组件。通过 `FHDrawingDeskOperationPacket` 的4/5/6操作发送重排、单格、配对；操作0–3仍服务旧桌面功能。服务端仅在当前会话的真实棋盘完成后调用`KnowledgeService.link`，不会把联络胜局写入研究演算。取消后的迟到联络操作不会作用于旧棋盘。
+
+## 灵感原料
+
+档案的“想法”分类同时展示永久Idea与灵感，用类型副标题区分；灵感支持搜索、筛选、详情和放到桌面，不支持抄成知识笔记。底部“灵感”保留为本队材料列表快捷入口，与知识一起选择后联络。每种最多一份，投入后成功或失败都会消耗，未出结果取消归还。数字门槛未配置时不判断，详情见[inspiration](inspiration.md)。

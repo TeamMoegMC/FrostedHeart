@@ -66,17 +66,17 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
 
     private record Firing(int slot, int duration, int durationMax, ItemStack product) {
         boolean matches(long elapsed) {
-            return elapsed > duration && (durationMax == 0 || elapsed <= durationMax);
+            return ControlledFiringRecipe.matchesDuration(elapsed, duration, durationMax);
         }
     }
 
     private final ItemStackHandler inventory = new ItemStackHandler(SLOT_COUNT) {
         @Override public int getSlotLimit(int slot) { return slot == FUEL_SLOT ? 64 : 1; }
         @Override public boolean isItemValid(int slot, ItemStack stack) {
-            return slot == FUEL_SLOT ? isFuel(stack) : !running;
+            return slot == FUEL_SLOT ? accessAllowed() && isFuel(stack) : workSession == null && !running;
         }
         @Override public ItemStack extractItem(int slot, int amount, boolean simulate) {
-            return running && slot < SAMPLE_SLOTS ? ItemStack.EMPTY : super.extractItem(slot, amount, simulate);
+            return !accessAllowed() || slot < SAMPLE_SLOTS && (running || operated) ? ItemStack.EMPTY : super.extractItem(slot, amount, simulate);
         }
         @Override protected void onContentsChanged(int slot) { setChanged(); }
     };
@@ -85,6 +85,58 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
     private List<Trial> previousTrials = List.of();
     private UUID team;
     private boolean running;
+    private UUID workSession;
+    private BlockPos workTable;
+    private boolean operated;
+
+    private long loadedAt;
+
+    @Override public void onLoad() {
+        super.onLoad();
+        loadedAt = level.getGameTime();
+    }
+
+    /** First game tick this furnace was present for the current visit. */
+    public long loadedAt() { return loadedAt; }
+
+    public boolean accessAllowed() { return workSession == null || operated; }
+    public UUID workSession() { return workSession; }
+    public BlockPos workTable() { return workTable; }
+
+    /** One physical specimen and its fueled time, transferred when the player hands back this firing. */
+    public record Work(ItemStack sample, int heated, int fuel, boolean stopped) { }
+
+    public void operate(UUID session, ItemStack sample, int setpoint, int ticks, int heated, int remainingFuel) {
+        if (!reservedBy(session) || operated || sample.isEmpty()) return;
+        inventory.setStackInSlot(0, sample);
+        temperature = setpoint;
+        elapsedTicks = heated;
+        limitTicks = ticks;
+        fuelTicks = fuelDuration = remainingFuel;
+        firing = candidates();
+        operated = true;
+        running = true;
+        update("running");
+    }
+
+    public Work handBack(UUID session) {
+        if (!reservedBy(session) || !operated) throw new IllegalStateException("This furnace is not operated by that batch");
+        var result = new Work(inventory.getStackInSlot(0).copy(), (int)elapsedTicks, fuelTicks, !running);
+        inventory.setStackInSlot(0, ItemStack.EMPTY);
+        firing = List.of();
+        running = operated = false;
+        fuelTicks = fuelDuration = 0;
+        update("stopped");
+        return result;
+    }
+    public boolean availableForWork(UUID owner) {
+        if (workSession != null || running || fuelTicks > 0 || team != null && !team.equals(owner)) return false;
+        for (int i = 0; i < SLOT_COUNT; i++) if (!inventory.getStackInSlot(i).isEmpty()) return false;
+        return true;
+    }
+    public boolean reservedBy(UUID session) { return session.equals(workSession); }
+    public void reserve(UUID owner, BlockPos table, UUID session) { team = owner; workTable = table; workSession = session; setChanged(); }
+    public void release(UUID session) { if (reservedBy(session)) { workSession = null; workTable = null; operated = false; setChanged(); } }
     private int temperature = 1000;
     private long elapsedTicks;
     private int limitTicks;
@@ -111,7 +163,7 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
         return burnTime(stack) > 0;
     }
 
-    private static int burnTime(ItemStack stack) {
+    public static int burnTime(ItemStack stack) {
         return stack.isEmpty() ? 0 : ForgeHooks.getBurnTime(stack, RecipeType.SMELTING);
     }
 
@@ -131,6 +183,7 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
     }
 
     public boolean claim(ServerPlayer player) {
+        if (!accessAllowed()) return false;
         UUID current = CTeamDataManager.get(player).getId();
         if (team == null) {
             team = current;
@@ -140,23 +193,12 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
     }
 
     public void start(int setTemperature, int seconds) {
-        if (running || setTemperature < MIN_TEMPERATURE || setTemperature > MAX_TEMPERATURE
+        if (workSession != null || running || setTemperature < MIN_TEMPERATURE || setTemperature > MAX_TEMPERATURE
                 || seconds < 0 || seconds > MAX_TIMER_SECONDS || level == null || level.isClientSide) return;
         temperature = setTemperature;
-        var recipes = level.getRecipeManager().getAllRecipesFor(FRContents.Recipes.CONTROLLED_FIRING.get()).stream()
-                .sorted(Comparator.comparing(recipe -> recipe.id().toString())).toList();
-        List<Firing> results = new ArrayList<>();
+        List<Firing> results = candidates();
         boolean loaded = false;
-        for (int slot = 0; slot < SAMPLE_SLOTS; slot++) {
-            ItemStack sample = inventory.getStackInSlot(slot);
-            if (sample.isEmpty()) continue;
-            loaded = true;
-            for (var recipe : recipes) {
-                if (recipe.matches(sample, temperature)) {
-                    results.add(new Firing(slot, recipe.duration(), recipe.durationMax(), recipe.result()));
-                }
-            }
-        }
+        for (int slot = 0; slot < SAMPLE_SLOTS; slot++) loaded |= !inventory.getStackInSlot(slot).isEmpty();
         if (!loaded) {
             update("need_samples");
             return;
@@ -172,13 +214,29 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
         update("running");
     }
 
+    private List<Firing> candidates() {
+        var recipes = level.getRecipeManager().getAllRecipesFor(FRContents.Recipes.CONTROLLED_FIRING.get()).stream()
+                .sorted(Comparator.comparing(recipe -> recipe.id().toString())).toList();
+        List<Firing> results = new ArrayList<>();
+        for (int slot = 0; slot < SAMPLE_SLOTS; slot++) {
+            ItemStack sample = inventory.getStackInSlot(slot);
+            if (sample.isEmpty()) continue;
+            for (var recipe : recipes) {
+                if (recipe.matches(sample, temperature)) {
+                    results.add(new Firing(slot, recipe.duration(), recipe.durationMax(), recipe.result()));
+                }
+            }
+        }
+        return results;
+    }
+
     public void stop() {
         stop("stopped");
     }
 
     private void stop(String status) {
         if (!running) return;
-        var research = firing.isEmpty() || elapsedTicks <= 0 ? null : teamStudyingFiring();
+        var research = operated || firing.isEmpty() || elapsedTicks <= 0 ? null : teamStudyingFiring();
         ItemStack[] inputs = research == null ? null : new ItemStack[SAMPLE_SLOTS];
         // A specimen is replaced at most once, by the first recipe that matches.
         boolean[] settled = new boolean[SAMPLE_SLOTS];
@@ -193,6 +251,22 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
         running = false;
         if (research != null) recordTrialBatch(research, inputs);
         update(status);
+    }
+
+    /** Restore one paid bench trial and feed its real specimen pair into the usual comparison. */
+    public void landTrial(UUID owner, ItemStack output, ItemStack input, int setpoint, long ticks, int residualFuel) {
+        team = owner;
+        inventory.setStackInSlot(0, output);
+        temperature = setpoint;
+        elapsedTicks = ticks;
+        fuelDuration = fuelTicks = residualFuel;
+        var research = input.isEmpty() ? null : teamStudyingFiring();
+        if (research != null) {
+            var inputs = new ItemStack[SAMPLE_SLOTS];
+            inputs[0] = input;
+            recordTrialBatch(research, inputs);
+        }
+        update("stopped");
     }
 
     private KnowledgeService teamStudyingFiring() {
@@ -280,6 +354,11 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
     }
 
     @Override public void writeCustomNBT(CompoundTag data, boolean description) {
+        if (workSession != null) {
+            data.putUUID("work_session", workSession);
+            data.putLong("work_table", workTable.asLong());
+            data.putBoolean("operated", operated);
+        }
         if (team != null) data.putUUID("team", team);
         data.putInt("temperature", temperature);
         data.putBoolean("running", running);
@@ -311,6 +390,9 @@ public final class ControlledFurnaceBlockEntity extends CBlockEntity implements 
     }
 
     @Override public void readCustomNBT(CompoundTag data, boolean description) {
+        workSession = data.hasUUID("work_session") ? data.getUUID("work_session") : null;
+        workTable = workSession == null ? null : BlockPos.of(data.getLong("work_table"));
+        operated = workSession != null && data.getBoolean("operated");
         team = data.hasUUID("team") ? data.getUUID("team") : null;
         int savedTemperature = data.contains("temperature") ? data.getInt("temperature") : 1000;
         temperature = Math.max(MIN_TEMPERATURE, Math.min(MAX_TEMPERATURE, savedTemperature));

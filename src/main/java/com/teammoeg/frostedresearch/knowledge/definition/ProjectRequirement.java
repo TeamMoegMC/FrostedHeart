@@ -51,7 +51,16 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
                                  List<LinkRule.Slot> inputs, List<LinkRule.CrossCondition> conditions,
                                  List<Distinct> distinct, int duration, List<Material> materials, Space space,
                                  Optional<Sample> sample, Optional<ResourceLocation> game,
+                                 Optional<ObservationTask> observation, List<Result> results, Optional<Labor> labor, Optional<Measurement> measurement, Optional<Apparatus> apparatus) {
+    public ProjectRequirement(String id, Type type, String title, int level, int count,
+                                 List<LinkRule.Slot> inputs, List<LinkRule.CrossCondition> conditions,
+                                 List<Distinct> distinct, int duration, List<Material> materials, Space space,
+                                 Optional<Sample> sample, Optional<ResourceLocation> game,
                                  Optional<ObservationTask> observation, List<Result> results, Optional<Labor> labor, Optional<Measurement> measurement) {
+        this(id, type, title, level, count, inputs, conditions, distinct, duration, materials, space, sample, game,
+                observation, results, labor, measurement, Optional.empty());
+    }
+
     public enum Type {EVIDENCE, CALCULATION, EXPERIMENT, SAMPLE, MINIGAME, OBSERVATION}
 
     public static final int MAX_EVIDENCE_SLOTS = 8;
@@ -96,10 +105,58 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     public static final int MAX_EDUCATION = 5;
     public static final int MAX_LABOR_ITEMS = 4;
 
-    private record Extras(Optional<Labor> labor, Optional<Measurement> measurement) {
+    /** The fixed cells of a research rig, rotated as a unit around the experiment table. */
+    public record Placement(String role, net.minecraft.core.BlockPos offset, ResourceLocation item, BlockState state) {
+        public static final Codec<Placement> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("role").forGetter(Placement::role),
+                net.minecraft.core.BlockPos.CODEC.fieldOf("offset").forGetter(Placement::offset),
+                ResourceLocation.CODEC.fieldOf("item").forGetter(Placement::item),
+                BlockState.CODEC.fieldOf("state").forGetter(Placement::state)).apply(i, Placement::new));
+    }
+
+    /** A controlled firing uses the same recipe, temperature and fueled ticks as the physical furnace. */
+    public record Firing(ResourceLocation recipe, int temperature, int ticks) {
+        static final Codec<Firing> CODEC = RecordCodecBuilder.create(i -> i.group(
+                ResourceLocation.CODEC.fieldOf("recipe").forGetter(Firing::recipe),
+                Codec.intRange(400, 1400).fieldOf("temperature").forGetter(Firing::temperature),
+                Codec.intRange(1, 1728000).fieldOf("ticks").forGetter(Firing::ticks)).apply(i, Firing::new));
+    }
+
+    /** Optional warehouse input. Count is the maximum number of full buckets to charge to this run. */
+    public record Supply(String waterBucketTo, int count) {
+        static final Codec<Supply> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("water_bucket_to").forGetter(Supply::waterBucketTo),
+                Codec.intRange(1, 1_000_000).fieldOf("count").forGetter(Supply::count)).apply(i, Supply::new));
+    }
+
+    public record Apparatus(List<Placement> placements, Optional<Firing> firing, List<RigStep> steps, Optional<Supply> supply) {
+        public Apparatus { placements = List.copyOf(placements); steps = List.copyOf(steps); }
+        public static final Codec<Apparatus> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Placement.CODEC.listOf().fieldOf("placements").forGetter(Apparatus::placements),
+                KnowledgeKey.strictOptionalField(Firing.CODEC, "firing").forGetter(Apparatus::firing),
+                KnowledgeKey.strictOptionalField(RigStep.CODEC.listOf(), "steps").xmap(s -> s.orElse(List.of()),
+                        (List<RigStep> s) -> s.isEmpty() ? Optional.empty() : Optional.of(s)).forGetter(Apparatus::steps),
+                KnowledgeKey.strictOptionalField(Supply.CODEC, "supply").forGetter(Apparatus::supply)).apply(i, Apparatus::new));
+
+        /** Translate existing formal definitions once at rig creation. */
+        public List<RigStep> operations(Optional<Measurement> measurement) {
+            if (!steps.isEmpty()) return steps;
+            if (firing.isPresent()) return List.of(new RigStep.Fire("firing", "furnace", firing.get()));
+            Measurement water = measurement.orElseThrow();
+            return List.of(new RigStep.Pump("pumping", "pump", "crank", "source", "receiver", water.targetMb, water.researcherTicksPerBucket));
+        }
+    }
+
+
+
+    /** Named workflows obtain their evidence through the batch that owns the devices. */
+    public boolean requiresRigEvidence() { return apparatus.isPresent() && !apparatus.get().steps.isEmpty(); }
+
+    private record Extras(Optional<Labor> labor, Optional<Measurement> measurement, Optional<Apparatus> apparatus) {
         private static final MapCodec<Extras> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
                 KnowledgeKey.strictOptionalField(Labor.CODEC, "labor").forGetter(Extras::labor),
-                KnowledgeKey.strictOptionalField(Measurement.CODEC, "measurement").forGetter(Extras::measurement)
+                KnowledgeKey.strictOptionalField(Measurement.CODEC, "measurement").forGetter(Extras::measurement),
+                KnowledgeKey.strictOptionalField(Apparatus.CODEC, "apparatus").forGetter(Extras::apparatus)
         ).apply(i, Extras::new));
     }
 
@@ -119,11 +176,11 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
             KnowledgeKey.strictOptionalField(ResourceLocation.CODEC,"game").forGetter(ProjectRequirement::game),
             KnowledgeKey.strictOptionalField(ObservationTask.CODEC, "observation").forGetter(ProjectRequirement::observation),
             field(Result.LIST_CODEC, "result", List.of()).forGetter(ProjectRequirement::results),
-            Extras.CODEC.forGetter(r -> new Extras(r.labor(), r.measurement()))
+            Extras.CODEC.forGetter(r -> new Extras(r.labor(), r.measurement(), r.apparatus()))
     ).apply(i, (id, type, title, level, count, inputs, conditions, distinct, duration, materials, space,
                 sample, game, observation, results, extras) -> new ProjectRequirement(id, type, title, level, count,
                 inputs, conditions, distinct, duration, materials, space, sample, game, observation, results,
-                extras.labor(), extras.measurement())));
+                extras.labor(), extras.measurement(), extras.apparatus())));
 
     /**
      * 列出的槽位在该字段上两两不同。 / The listed slots differ pairwise in this field.
@@ -461,12 +518,14 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     }
 
     /** Amount actually delivered to the experiment receiver by a powered pump, in millibuckets. */
-    public record Measurement(Type type, int targetMb) {
+    public record Measurement(Type type, int targetMb, int researcherTicksPerBucket) {
+        public Measurement(Type type, int targetMb) { this(type, targetMb, 0); }
         public enum Type { PUMP_DELIVERY }
 
         public static final Codec<Measurement> CODEC = RecordCodecBuilder.create(i -> i.group(
                 KnowledgeKey.enumCodec(Type.class).fieldOf("type").forGetter(Measurement::type),
-                Codec.intRange(1, 1_000_000).fieldOf("target_mb").forGetter(Measurement::targetMb)
+                Codec.intRange(1, 1_000_000).fieldOf("target_mb").forGetter(Measurement::targetMb),
+                Codec.intRange(1, 1_000_000).optionalFieldOf("researcher_ticks_per_bucket", 0).forGetter(Measurement::researcherTicksPerBucket)
         ).apply(i, Measurement::new));
     }
 
@@ -521,6 +580,11 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     }
 
     public ProjectRequirement {
+        if (measurement.isEmpty() && apparatus.isPresent() && !apparatus.get().steps.isEmpty()) {
+            var steps = apparatus.get().steps;
+            if (steps.get(steps.size() - 1) instanceof RigStep.Pump end)
+                measurement = Optional.of(new Measurement(Measurement.Type.PUMP_DELIVERY, end.target(), end.rate()));
+        }
         inputs = List.copyOf(inputs);
         conditions = List.copyOf(conditions);
         distinct = List.copyOf(distinct);
@@ -557,7 +621,7 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     /** The same requirement asking for this labor. */
     public ProjectRequirement withLabor(Labor labor) {
         return new ProjectRequirement(id, type, title, level, count, inputs, conditions, distinct, duration, materials, space,
-                sample, game, observation, results, Optional.of(labor), measurement);
+                sample, game, observation, results, Optional.of(labor), measurement, apparatus);
     }
 
     /**
@@ -565,7 +629,7 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
      */
     public ProjectRequirement withResults(List<Result> results) {
         return new ProjectRequirement(id, type, title, level, count, inputs, conditions, distinct, duration, materials, space,
-                sample, game, observation, results, labor, measurement);
+                sample, game, observation, results, labor, measurement, apparatus);
     }
 
     /** Whether residents must also work on this requirement. */
@@ -596,8 +660,42 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     public void validate(List<String> errors) {
         if (id.isBlank()) errors.add("Requirement id must not be blank");
         if (id.length() > MAX_ID_LENGTH) errors.add(id + ": requirement ids are at most " + MAX_ID_LENGTH + " characters");
-        if (type != Type.EXPERIMENT && (duration != 0 || !materials.isEmpty() || !space.equals(Space.NONE)))
+        if (type != Type.EXPERIMENT && (duration != 0 || !materials.isEmpty() || (apparatus.isEmpty() && !space.equals(Space.NONE))))
             errors.add(id + ": only experiments take duration, materials or space");
+        apparatus.ifPresent(rig -> {
+            boolean pump = type == Type.EXPERIMENT && measurement.isPresent() && rig.firing.isEmpty();
+            boolean kiln = type == Type.OBSERVATION && (rig.firing.isPresent() || (!rig.steps.isEmpty() && rig.steps.get(rig.steps.size()-1) instanceof RigStep.Fire)) && observation.filter(o -> !o.teamCurrentRun() && !o.acceptRecorded()).isPresent();
+            if ((!pump && !kiln) || space.site.isEmpty()) errors.add(id + ": a rig requires a site and a pump measurement or fresh firing observation");
+            if (kiln) validate(space, errors);
+            if (pump && measurement.filter(m -> m.researcherTicksPerBucket > 0 && (long)m.targetMb * m.researcherTicksPerBucket <= (long)Integer.MAX_VALUE * 1000).isEmpty())
+                errors.add(id + ": a staffed pump needs positive researcher_ticks_per_bucket and a representable duration");
+            Set<String> roles = new HashSet<>();
+            Set<net.minecraft.core.BlockPos> cells = new HashSet<>();
+            for (var part : rig.placements) {
+                var pos = part.offset;
+                if (part.role.isBlank() || Set.of("upper", "construction", "bench").contains(part.role) || !roles.add(part.role) || !cells.add(pos) || pos.equals(net.minecraft.core.BlockPos.ZERO) || !ForgeRegistries.ITEMS.containsKey(part.item)
+                        || space.site.filter(site -> pos.getX() >= -site.size / 2 && pos.getX() <= site.size / 2 && pos.getZ() >= -site.size / 2
+                        && pos.getZ() <= site.size / 2 && pos.getY() >= 0 && pos.getY() < site.height).isEmpty()) errors.add(id + ": invalid rig cell " + part.role);
+            }
+            if (!rig.steps.isEmpty()) {
+                if (rig.firing.isPresent()) errors.add(id + ": put firing parameters in the named step");
+                var names = new HashSet<String>();
+                var used = new HashSet<String>();
+                for (var step : rig.steps) {
+                    if (step instanceof RigStep.Pump p && ((long)p.target()*p.rate()+999)/1000 > Integer.MAX_VALUE)
+                        errors.add(id + ": pumping duration exceeds the run clock");
+                    if (step.id().isBlank() || !names.add(step.id()) || !roles.containsAll(step.positions())
+                            || new HashSet<>(step.positions()).size() != step.positions().size()) errors.add(id + ": invalid rig step " + step.id());
+                    used.addAll(step.positions());
+                }
+                if (!used.equals(roles)) errors.add(id + ": unreferenced rig position");
+                if (rig.supply.isPresent() && rig.steps.stream().noneMatch(step -> step instanceof RigStep.Pump p && p.from().equals(rig.supply.get().waterBucketTo())))
+                    errors.add(id + ": supply needs a source tank");
+                var end = rig.steps.get(rig.steps.size()-1);
+                if (end instanceof RigStep.Pump p && (!pump || measurement.get().targetMb != p.target() || measurement.get().researcherTicksPerBucket != p.rate())
+                        || end instanceof RigStep.Fire && !kiln) errors.add(id + ": terminal step must match task evidence");
+            } else if (pump && !roles.equals(Set.of("pump", "source", "receiver", "crank")) || kiln && !roles.equals(Set.of("furnace"))) errors.add(id + ": missing or unexpected rig roles");
+        });
         if (type != Type.EXPERIMENT && !results.isEmpty()) errors.add(id + ": result only applies to experiments");
         if (measurement.isPresent() && (type != Type.EXPERIMENT || count != 1 || duration != 0
                 || !materials.isEmpty() || !results.isEmpty()))

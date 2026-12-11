@@ -231,7 +231,26 @@ public final class KnowledgeJournalData {
     public final List<Table> tables;
     private final Map<KnowledgeKey, Entry> entries;
 
+    public record Inspiration(String id, Component title, Component body, boolean available) {}
+    public final List<Inspiration> inspirations;
+
+    /** Materials shown alongside permanent ideas; no synthetic KnowledgeKey or archive entry is created. */
+    public List<Inspiration> ideaInspirations(String query, String status, String subtype) {
+        if (!subtype.isEmpty() && !subtype.equals("inspiration")) return List.of();
+        String needle = query.toLowerCase(Locale.ROOT);
+        return inspirations.stream().filter(i -> status.isEmpty() || status.equals(i.available() ? "ACTIVE" : "DORMANT"))
+                .filter(i -> (i.title().getString() + " " + i.body().getString()).toLowerCase(Locale.ROOT).contains(needle))
+                .sorted(Comparator.comparing(i -> i.title().getString())).toList();
+    }
+
     public KnowledgeJournalData(CompoundTag snapshot) {
+        List<Inspiration> materials = new ArrayList<>();
+        for (Tag raw : snapshot.getList("inspirations", Tag.TAG_COMPOUND)) {
+            var item = (CompoundTag) raw;
+            materials.add(new Inspiration(item.getString("id"), KnowledgePresentation.text(item.getString("title")),
+                    KnowledgePresentation.text(item.getString("body")), item.getBoolean("available")));
+        }
+        inspirations = List.copyOf(materials);
         inbox = read(snapshot.getList("inbox", Tag.TAG_COMPOUND));
         archive = read(snapshot.getList("archive", Tag.TAG_COMPOUND));
         Map<KnowledgeKey, Entry> index = new LinkedHashMap<>();

@@ -50,6 +50,16 @@ public final class KnowledgeView {
             id -> evaluations.computeIfAbsent(id, service::projectAccess);
         CompoundTag view = new CompoundTag();
         view.putLong("revision", service.state().mutationRevision());
+        ListTag inspirations = new ListTag();
+        service.state().inspirations().ids().stream().sorted(Comparator.comparing(ResourceLocation::toString)).forEach(id -> {
+            var definition = KnowledgeDefinitions.current().inspirations().get(id);
+            var item = new CompoundTag(); item.putString("id", id.toString());
+            item.putString("title", definition == null ? "knowledge.frostedresearch.inspiration.unavailable" : definition.title());
+            item.putString("body", definition == null ? "" : definition.body());
+            item.putBoolean("available", com.teammoeg.frostedresearch.knowledge.InspirationLinks.enabled(id) && service.state().inspirations().available(id, null));
+            inspirations.add(item);
+        });
+        view.put("inspirations", inspirations);
         view.putLong("definitions_revision", KnowledgeDefinitions.current().revision());
         view.put("archive", entries(service, service.state().archive().entries().values()));
         view.put("inbox", entries(service, service.state().inbox().entries().values()));
@@ -387,8 +397,10 @@ public final class KnowledgeView {
         tag.putInt("level", requirement.level());
         requirement.game().ifPresent(id -> tag.putString("game", id.toString()));
         tag.putInt("count", requirement.count());
-        if (requirement.type() == ProjectRequirement.Type.EXPERIMENT) {
-            tag.putInt("duration", requirement.duration());
+        if (requirement.type() == ProjectRequirement.Type.EXPERIMENT || requirement.apparatus().isPresent()) {
+            tag.putInt("duration", requirement.apparatus().map(rig -> (int)Math.min(Integer.MAX_VALUE,
+                    rig.operations(requirement.measurement()).stream().mapToLong(com.teammoeg.frostedresearch.knowledge.definition.RigStep::staffedTicks).sum()))
+                    .orElse(requirement.duration()));
             // What a table and the journal show before any table has looked at it: materials, outputs and the site's needs.
             ListTag materials = new ListTag();
             for (ProjectRequirement.Material material : requirement.materials()) {

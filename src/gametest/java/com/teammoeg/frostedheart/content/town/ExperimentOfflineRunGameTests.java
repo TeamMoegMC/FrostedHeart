@@ -108,6 +108,8 @@ public final class ExperimentOfflineRunGameTests {
             player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), name));
         }
 
+        KnowledgeDefinitions.Snapshot savedDefinitions() { return previous; }
+
         void force(BlockPos pos, boolean on) {
             level.setChunkForced(pos.getX() >> 4, pos.getZ() >> 4, on);
             if (on) {

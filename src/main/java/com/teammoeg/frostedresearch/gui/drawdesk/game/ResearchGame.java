@@ -214,6 +214,16 @@ public class ResearchGame {
 		return cards[x][y].isEmpty();
 	}
 
+    /** Whether an unfinished board still has a legal pair or its final-card action. */
+    public boolean hasAvailableMove() {
+        if (finished) return true;
+        if (addcur == addmax && isTouchable(FINAL_CARD) && get(FINAL_CARD).ct == CardType.ADDING && get(FINAL_CARD).card == 8) return true;
+        for (int x = 0; x < 9; x++) for (int y = 0; y < 9; y++)
+            for (int a = x; a < 9; a++) for (int b = 0; b < 9; b++)
+                if (canCombine(x, y, a, b)) return true;
+        return false;
+    }
+
 	public boolean isFinished() {
 		return finished;
 	}

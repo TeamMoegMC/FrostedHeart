@@ -37,6 +37,23 @@ public final class PrototypePumpBlockEntity extends KineticBlockEntity {
     private UUID batch;
     private Direction trialFacing;
     private int bufferMb;
+    private UUID staffedSession, staffedTeam;
+    private BlockPos staffedTable;
+    boolean availableForWork(UUID team, UUID run, String requirement) {
+        return staffedSession == null && bufferMb == 0 && (trial == null || trial.team().equals(team) && trial.run().equals(run)
+                && trial.requirement().equals(requirement) && level instanceof ServerLevel server && sameRig(server));
+    }
+    UUID fieldBatch() { return trial == null ? null : batch; }
+    int fieldDelivery() { return trial == null ? 0 : deliveredMb; }
+    boolean owned(UUID session) { return session.equals(staffedSession); }
+    void reserve(UUID team, BlockPos table, UUID session) {
+        if (trial != null && level instanceof ServerLevel server) clearTrial(server);
+        staffedTeam = team;
+        staffedTable = table;
+        staffedSession = session;
+        setChanged();
+    }
+    void release(UUID session) { if (owned(session)) { staffedSession = null; setChanged(); } }
     private int deliveredMb;
     private int targetMb;
     private KnowledgeState cachedKnowledge;
@@ -56,6 +73,10 @@ public final class PrototypePumpBlockEntity extends KineticBlockEntity {
 
     /** An empty-hand use starts the current measured experiment for this team's pump. */
     void interact(ServerPlayer player) {
+        if (staffedSession != null) {
+            player.displayClientMessage(Component.translatable("message.frostedresearch.experiment.use_table"), true);
+            return;
+        }
         var service = KnowledgeService.forPlayer(player);
         if (trial != null && (!sameRig(player.serverLevel()) || !refreshTrial(player.serverLevel()))) clearTrial(player.serverLevel());
         if (trial != null && !trial.team().equals(service.teamId())) {
@@ -69,7 +90,7 @@ public final class PrototypePumpBlockEntity extends KineticBlockEntity {
         for (var run : service.state().research().values()) {
             if (!run.open() || service.standby(run.id())) continue;
             for (var requirement : service.requirements(run)) {
-                if (requirement.measurement().map(ProjectRequirement.Measurement::type).orElse(null)
+                if (requirement.requiresRigEvidence() || requirement.measurement().map(ProjectRequirement.Measurement::type).orElse(null)
                         != ProjectRequirement.Measurement.Type.PUMP_DELIVERY
                         || service.experimentRequirement(run.id(), requirement.id()).isEmpty()) continue;
                 if (handler(player.serverLevel(), worldPosition.relative(facing()), facing().getOpposite()) == null) {
@@ -109,7 +130,15 @@ public final class PrototypePumpBlockEntity extends KineticBlockEntity {
 
     @Override public void tick() {
         super.tick();
-        if (!(level instanceof ServerLevel server) || trial == null) return;
+        if (!(level instanceof ServerLevel server)) return;
+        if (staffedSession != null && getSpeed() != 0 && !isOverStressed()) {
+            var manager = CTeamDataManager.INSTANCE;
+            var team = manager == null ? null : manager.get(staffedTeam);
+            if (team != null) ExperimentRunClock.find(team, new ExperimentTableIndex.Key(level.dimension(), staffedTable))
+                    .filter(run -> owned(run.session)).ifPresent(run -> run.rig.ifPresent(rig -> rig.pump(server, team, run, worldPosition, RATE_MB)));
+            return;
+        }
+        if (trial == null) return;
         if (!sameRig(server)) {
             clearTrial(server);
             return;
@@ -134,7 +163,7 @@ public final class PrototypePumpBlockEntity extends KineticBlockEntity {
         var service = service(server);
         if (service == null) return false;
         var requirement = service.experimentRequirement(trial.run(), trial.requirement()).orElse(null);
-        if (requirement == null || requirement.measurement().isEmpty()) {
+        if (requirement == null || requirement.requiresRigEvidence() || requirement.measurement().isEmpty()) {
             clearTrial(server);
             return false;
         }
@@ -219,6 +248,11 @@ public final class PrototypePumpBlockEntity extends KineticBlockEntity {
 
     @Override protected void write(CompoundTag tag, boolean clientPacket) {
         super.write(tag, clientPacket);
+        if (staffedSession != null) {
+            tag.putUUID("staffed_session", staffedSession);
+            tag.putUUID("staffed_team", staffedTeam);
+            tag.putLong("staffed_table", staffedTable.asLong());
+        }
         if (clientPacket) return;
         tag.putInt("water", bufferMb);
         if (trial != null) {
@@ -232,6 +266,11 @@ public final class PrototypePumpBlockEntity extends KineticBlockEntity {
 
     @Override protected void read(CompoundTag tag, boolean clientPacket) {
         super.read(tag, clientPacket);
+        staffedSession = tag.hasUUID("staffed_session") && tag.hasUUID("staffed_team") ? tag.getUUID("staffed_session") : null;
+        if (staffedSession != null) {
+            staffedTeam = tag.getUUID("staffed_team");
+            staffedTable = BlockPos.of(tag.getLong("staffed_table"));
+        }
         if (clientPacket) return;
         bufferMb = Math.max(0, Math.min(FluidType.BUCKET_VOLUME, tag.getInt("water")));
         trial = tag.contains("trial") && tag.hasUUID("batch")

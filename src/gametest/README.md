@@ -183,21 +183,38 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 ## 研究员布置实验空间回归
 
-命名空间 `frostedresearch_prepare` 覆盖研究员布置实验空间（[实验台](../../docs/knowledge/experiment-table.md#研究员布置实验空间)）：施工单的单元、顺序和留给玩家的条件，哪些库存能当建材、门和实验桌，布置记录与留言的存档格式；研究所能否派人（没有研究所、没有空闲研究员、下班、岗位暂停）与领料；场地加载时布置完成、只用合适的库存、留言「准备就绪」后能开工；场地真正卸载期间照样领料、加载后放下；缺料跳过并列进留言；取消后不再施工、已放下的留着；卸载时停止把已领的退回仓库。发起的是不在线的假玩家，留言存进队伍数据，测试据此核对 Tip 的内容。每个用例单独一个批次，因为它们装自己的研究定义并改昼夜。
+`frostedresearch_prepare` 覆盖派岗、领料、缺料与取消退还。`one_click_*` 验证从主台授权到装配或设备入档。`pump_split_chunks` 验证双箱分开落地，`pump_manual_handoff` 验证玩家泵送 400 mB 后研究员补足 600 mB。`furnace_handoff` 验证试样和燃料交接，`loaded_furnace_after_shift` 验证夜间回场续烧。`landing_attempt_budget` 检查受阻单元计入每刻 8 次尝试的预算。
 
 ```bash
-./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_prepare -PgameTestDirectory=build/experiment-prepare
+./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_prepare -PgameTestDirectory=build/experiment-prepare
 ```
+
+`partially_built_rig` 检查现场预放满水箱、离场后补齐镇仓器材，同一批消耗原水并在新接收端交付。`double_pump_workflow` 核对两台泵共用一个缓冲箱、检查未来工序器材以及原位补货。`pump_then_fire` 核对一次授权后在区块外完成泵送与试烧、回场交付水和原试样的产物。`pump_split_chunks` 同时检查交付前拆掉接收箱、补箱后只交付一次。`pump_manual_handoff` 通过 `ExperimentTableActionPacket` 发送重复的接手和交还请求。
+
+`frostedresearch_rig_load` 是可选的已加载台架测试。它保留世界中的设备，将等待输入的活跃批次从 64 调到 16、1、0，每组输出三次 `LAB_RIG_LOAD`。每次预热 100 刻，采样 200 刻，日志给出整服 P50/P95 和服务端主线程分配量。
 
 ## 实验台离线计时回归
 
-命名空间 `frostedresearch_offline` 覆盖开工后的计时（[实验台](../../docs/knowledge/experiment-table.md#开工后的计时)）：实验台区块真正卸载后到点、结算与回来落地，研究员班次在卸载期间同样生效，在场时只有世界被改动才暂停而光照变化不暂停，两台争最后一次只算一次，离开期间研究在别处完成只解锁，卸载的实验仍占着空间，拆台结束运行，以及没有记录的实验台补建记录。每个用例单独一个批次，因为它们装自己的研究定义，有的还改昼夜。
+`frostedresearch_offline` 覆盖区块卸载期间的班次、计时、入档、回场交付，以及场地被改动、末次实验竞争、拆除和恢复。规则见[实验台](../../docs/knowledge/experiment-table.md#开工后的计时)。
 
 ```bash
-./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_offline -PgameTestDirectory=build/experiment-offline
+./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_offline -PgameTestDirectory=build/experiment-offline
 ```
 
-跨重启用 `frostedresearch_offline_restart`，两条命令共用一个世界。第一条留下一项还在运行、一项离开期间已完成的实验，以及一项研究员布置到一半、场地卸载后已领了物料的布置；第二条核对两条运行记录和布置记录随队伍数据恢复、在实验台加载前就进了索引、运行中的继续计时，以及加载后落地（运行的结果和布置已领的物料）。项目定义放在测试数据包 `data/frostedresearch_offline/frostedresearch/knowledge/`，两个进程启动时都有。
+`frostedresearch_offline_restart` 用两个独立进程验证施工、运行和交付恢复。`staffed_restart` 检查托管泵已入档时，液箱重载和取水都只交付一次。第二条命令沿用第一条的世界。
+
+```bash
+./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_offline_restart -PteamTownPersistencePhase=seed -PgameTestDirectory=build/experiment-offline-restart
+./gradlew --offline runGameTestServer -x cleanResearchGameTestWorld -PgameTestNamespaces=frostedresearch_offline_restart -PteamTownPersistencePhase=read -PgameTestDirectory=build/experiment-offline-restart
+```
+
+## 卸载实验室的服务端负载对照
+
+`frostedresearch_run_load` 对比卸载区块中的 0、1、64 个计时批次，另测等岗及额外 256 个闲置项目。每组重复三次。默认预热 100 刻、采样 200 刻。设置环境变量 `FH_LAB_BENCH_FULL=1` 可改为预热 1,200 刻、采样 6,000 刻。`LAB_LOAD` 记录整服 P50/P95、主线程每刻分配字节及实际推进工时。
+
+```powershell
+.\gradlew.bat --offline runGameTestServer '-PgameTestNamespaces=frostedresearch_run_load' '-PgameTestDirectory=build/lab-run-load'
+```
 
 ## 想法活性与引导强化回归
 
@@ -205,14 +222,6 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 ```bash
 ./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_guidance,frostedresearch_knowledge_login,frostedresearch_energy,frostedresearch_m2,frostedresearch_locked_hints,frostedheart_institute -PgameTestDirectory=build/knowledge-guidance-gametest
-```
-
-```bash
-./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_offline_restart -PteamTownPersistencePhase=seed -PgameTestDirectory=build/experiment-offline-restart
-```
-
-```bash
-./gradlew runGameTestServer -x cleanResearchGameTestWorld -PgameTestNamespaces=frostedresearch_offline_restart -PgameTestDirectory=build/experiment-offline-restart
 ```
 
 统一联络原料标签检查使用 `frostedresearch_knowledge_element_tags`（`KnowledgeElementsTagsGameTests`），覆盖混合观察/Idea/Finding、
@@ -224,3 +233,5 @@ KnowledgeElementsTags专项同时覆盖成员count贡献、数字总量阈值、
 重叠成员取最大值、观察贡献差异、严格整数解析和旧目录迁移。不使用gt/gte/operator数量条件格式。
 
 与新知识引导整合后，可将frostedresearch_guidance加入以上命名空间；统一标签专项还验证混合tag在静态活性与运行时引导中可达，且贡献不足时不误报为可直接联络。
+
+灵感检查使用frostedresearch_inspiration（InspirationGameTests），覆盖链式联络、实际小游戏、单份持有/竞争、成功与失败消耗、取消与重载退款、旧存档/NBT恢复/合并、数字门槛可选。可与frostedresearch_knowledge_element_tags、frostedresearch_m1、frostedresearch_guidance、frostedresearch_m2和frostedresearch_matching一起运行。

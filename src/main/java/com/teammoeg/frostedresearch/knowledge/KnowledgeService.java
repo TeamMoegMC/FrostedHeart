@@ -90,10 +90,8 @@ public final class KnowledgeService {
     private final Optional<UUID> actor;
     private final long time;
     private final Runnable changed;
-    private final int archiveLimit;
-    private final int inboxLimit;
-    private final int archiveBase;
-    private final int inboxBase;
+    /** Capacity is needed only for observation storage and views, once per service instance. */
+    private KnowledgeCapacity.Limits limits;
     private long observationsRevision = -1;
     private List<Observation> observations = List.of();
     private boolean deferGuidance;
@@ -109,10 +107,7 @@ public final class KnowledgeService {
         this.actor = Optional.empty();
         this.time = time;
         this.changed = changed;
-        this.archiveLimit = archiveLimit;
-        this.inboxLimit = inboxLimit;
-        this.archiveBase = archiveLimit;
-        this.inboxBase = inboxLimit;
+        this.limits = new KnowledgeCapacity.Limits(archiveLimit, inboxLimit, archiveLimit, inboxLimit);
     }
 
     private UUID testTeamId;
@@ -123,12 +118,6 @@ public final class KnowledgeService {
         this.actor = actor;
         this.time = time;
         this.changed = () -> TeamResearchService.sync(team);
-        // Other systems, such as town research institutes, may grant capacity beyond the configured base.
-        KnowledgeCapacity.Limits limits = KnowledgeCapacity.limits(team);
-        this.archiveLimit = limits.archive();
-        this.inboxLimit = limits.inbox();
-        this.archiveBase = limits.archiveBase();
-        this.inboxBase = limits.inboxBase();
     }
 
     public static KnowledgeService forPlayer(ServerPlayer player) {
@@ -147,24 +136,29 @@ public final class KnowledgeService {
 
     public long time() { return time; }
 
+    private KnowledgeCapacity.Limits limits() {
+        if (limits == null) limits = KnowledgeCapacity.limits(team);
+        return limits;
+    }
+
     /** Archived observation records the team may hold, including granted capacity. */
     public int archiveLimit() {
-        return archiveLimit;
+        return limits().archive();
     }
 
     /** Inbox observation records the team may hold, including granted capacity. */
     public int inboxLimit() {
-        return inboxLimit;
+        return limits().inbox();
     }
 
     /** Configured archive capacity before any granted capacity. */
     public int archiveBase() {
-        return archiveBase;
+        return limits().archiveBase();
     }
 
     /** Configured inbox capacity before any granted capacity. */
     public int inboxBase() {
-        return inboxBase;
+        return limits().inboxBase();
     }
 
     public UUID teamId() {
@@ -229,7 +223,7 @@ public final class KnowledgeService {
         if (grant == Grant.NORMAL && KnowledgeAvailability.understanding(key).stream().anyMatch(k -> !isActive(k)))
             return Status.NOT_UNDERSTOOD;
         if (key.kind() == KnowledgeKey.Kind.OBSERVATION) {
-            if (state.archive().observationCount() >= archiveLimit) return Status.CAPACITY;
+            if (state.archive().observationCount() >= archiveLimit()) return Status.CAPACITY;
             if (observationsRevision != state.mutationRevision()) {
                 observations = state.archive().entries().values().stream().flatMap(e -> e.element().observation().stream()).toList();
                 observationsRevision = state.mutationRevision();
@@ -259,7 +253,7 @@ public final class KnowledgeService {
                     return result(Status.ALREADY_RECEIVED, existing.element().key());
             }
         }
-        if (key.kind() == KnowledgeKey.Kind.OBSERVATION && state.inbox().observationCount() >= inboxLimit)
+        if (key.kind() == KnowledgeKey.Kind.OBSERVATION && state.inbox().observationCount() >= inboxLimit())
             return result(Status.CAPACITY, key);
         if (!check("receive", element, source)) return result(Status.CANCELLED, key);
         KnowledgeEntry entry = new KnowledgeEntry(KnowledgeAvailability.describe(element), source, -1, KnowledgeAvailability.resultType(key), originalSource);
@@ -393,6 +387,7 @@ public final class KnowledgeService {
     }
 
     private boolean linkCandidate(LinkMatcher.Match match) {
+        if (match.rule().manualOnly()) return false;
         KnowledgeKey output = KnowledgeKey.idea(match.rule().output());
         return !state.archive().contains(output) && !state.inbox().contains(output) && linkAllowed(match);
     }
@@ -403,14 +398,14 @@ public final class KnowledgeService {
     }
 
     public List<KnowledgeCondition> linkOptionalKnowledge(LinkRule rule) {
-        var idea = KnowledgeDefinitions.current().ideas().get(rule.output());
+        var idea = rule.inspirationOutput() ? null : KnowledgeDefinitions.current().ideas().get(rule.output());
         return rule.optionalKnowledge().orElseGet(() -> idea == null ? List.of() : idea.acquisition().optional());
     }
 
     /** Check one selected rule without enumerating candidates, used by transient link puzzles. */
     public Optional<LinkMatcher.Match> matchLink(ResourceLocation ruleId, List<KnowledgeKey> keys) {
         var rule = KnowledgeDefinitions.current().links().get(ruleId);
-        if (rule == null || keys.size() > 5 || new HashSet<>(keys).size() != keys.size() || keys.stream().anyMatch(k -> !isActive(k))) return Optional.empty();
+        if (rule == null || rule.manualOnly() || keys.size() > 5 || new HashSet<>(keys).size() != keys.size() || keys.stream().anyMatch(k -> !isActive(k))) return Optional.empty();
         return bindLink(ruleId, rule, keys.stream().map(k -> state.archive().entries().get(k).element()).toList())
             .filter(this::linkAllowed);
     }
@@ -495,6 +490,7 @@ public final class KnowledgeService {
     public void merge(TeamDataHolder source) {
         if (team != null) LegacyResearchBridge.mergeReceipts(team.getData(FRSpecialDataTypes.RESEARCH_DATA), source.getData(FRSpecialDataTypes.RESEARCH_DATA));
         merge(source.getData(FRSpecialDataTypes.KNOWLEDGE_DATA));
+        TeamResearchService.sync(source);
     }
     public void merge(KnowledgeState source) {
         state.merge(source);
@@ -766,7 +762,9 @@ public final class KnowledgeService {
     public Optional<ProjectRequirement> experimentRequirement(UUID runId, String requirementId) {
         ResearchHistory run = state.research().get(runId);
         ProjectRequirement requirement = openRequirement(run, requirementId, ProjectRequirement.Type.EXPERIMENT);
-        return requirement == null || playerRemaining(run, requirement) == 0 ? Optional.empty() : Optional.of(requirement);
+        if (requirement != null) return playerRemaining(run, requirement) == 0 ? Optional.empty() : Optional.of(requirement);
+        var observation = openRequirement(run, requirementId, ProjectRequirement.Type.OBSERVATION);
+        return observation != null && observation.apparatus().isPresent() && !requirementMet(run, observation) ? Optional.of(observation) : Optional.empty();
     }
 
     /** A completed table run may report a problem to investigate while still counting as a performed experiment. */
@@ -919,7 +917,7 @@ public final class KnowledgeService {
         for(var run:ResearchRuns.sorted(state)) {
             if(!runActive(run)) continue;
             for(var requirement:requirements(run)) {
-                if(requirement.type()!=ProjectRequirement.Type.OBSERVATION || requirementMet(run,requirement)) continue;
+                if(requirement.type()!=ProjectRequirement.Type.OBSERVATION || requirement.requiresRigEvidence() || requirementMet(run,requirement)) continue;
                 var task=requirement.observation().orElseThrow();
                 if(task.acceptRecorded() || !task.condition().matches(KnowledgeElement.observation(observation))) continue;
                 com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding binding=null;
@@ -1151,7 +1149,7 @@ public final class KnowledgeService {
         KnowledgeDefinitions.current().links().forEach((id, rule) -> {
             KnowledgeKey idea = KnowledgeKey.idea(rule.output());
             // Only ideas the team has not met, and whose definitions are usable now.
-            if (!state.archive().contains(idea) && !state.inbox().contains(idea)
+            if (!rule.manualOnly() && !state.archive().contains(idea) && !state.inbox().contains(idea)
                     && KnowledgeAvailability.available(KnowledgeElement.idea(rule.output()))) fresh.put(id, rule);
         });
         List<LinkMatcher.Match> candidates = fresh.isEmpty() ? List.of() : candidateLinks(fresh, CANDIDATE_LIMIT);

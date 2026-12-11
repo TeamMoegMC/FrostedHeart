@@ -40,9 +40,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 import java.util.Collection;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -66,7 +64,7 @@ import java.util.UUID;
 @Mod.EventBusSubscriber(modid = FRMain.MODID)
 public final class ExperimentRunClock {
     /** Tables with a run, across teams, and the team holder each belongs to. */
-    private static final Map<ExperimentTableIndex.Key, UUID> ACTIVE = new LinkedHashMap<>();
+    private static final ExperimentTableIndex.ActiveTables ACTIVE = new ExperimentTableIndex.ActiveTables();
 
     private ExperimentRunClock() {
     }
@@ -85,9 +83,38 @@ public final class ExperimentRunClock {
         return data(team).runs();
     }
 
+    /** Set the requested operator for this batch. Repeated clicks keep the same operator. */
+    public static void setManual(ServerPlayer player, BlockPos table, UUID session, boolean manual) {
+        var team = CTeamDataManager.get(player);
+        var level = player.serverLevel();
+        if (team == null) return;
+        var run = find(team, new ExperimentTableIndex.Key(level.dimension(), table)).orElse(null);
+        if (run == null || !run.session.equals(session) || run.outcome != ExperimentRun.Outcome.NONE || run.rig.isEmpty()) return;
+        var rig = run.rig.get();
+        if (rig.assembly() || rig.manual() == manual || rig.operator != null && !rig.operator.equals(player.getUUID())) return;
+        if (manual) {
+            step(level, team, run);
+            if (run.outcome != ExperimentRun.Outcome.NONE || run.reason.equals("standby") || !run.hold.isEmpty()) return;
+        }
+        if (manual) rig.operator = player.getUUID();
+        if (!rig.handOver(level, team, run, rig.device(), player)) { if (manual) rig.operator = null; return; }
+        rig.operator = manual ? player.getUUID() : null;
+        run.reason = manual ? "rig_manual" : "";
+        run.status = manual ? ExperimentTableBlockEntity.Status.PAUSED : ExperimentTableBlockEntity.Status.RUNNING;
+        run.syncTime = level.getGameTime();
+        changed(team);
+        publish(team, run);
+        table(level, run).ifPresent(t -> t.mirror(run, false));
+        player.displayClientMessage(Component.translatable("message.frostedresearch.experiment." + (manual ? "manual" : "staffed")), true);
+    }
+
     /** Records a run that has just started, or a table's own run that had no record. */
     static void begin(TeamDataHolder team, ExperimentRun run) {
         data(team).put(run);
+        activate(team, run);
+    }
+
+    static void activate(TeamDataHolder team, ExperimentRun run) {
         ACTIVE.put(run.key(), team.getId());
         publish(team, run);
     }
@@ -112,6 +139,17 @@ public final class ExperimentRunClock {
         int removed = 0;
         for (ExperimentRun run : data(team).runs()) {
             if (only.isPresent() && !only.get().equals(run.key())) continue;
+            if (run.rig.isPresent()) {
+                var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+                var level = server == null ? null : server.getLevel(run.dimension);
+                if (level == null) continue;
+                if (run.outcome == ExperimentRun.Outcome.NONE) {
+                    run.rig.get().cancel(level, team, run);
+                    conclude(level, team, run, ExperimentRun.Outcome.RELEASE, "unavailable");
+                }
+                removed++;
+                continue;
+            }
             end(team, run.key());
             ExperimentTableIndex.remove(team.getId(), run.key());
             removed++;
@@ -123,7 +161,7 @@ public final class ExperimentRunClock {
     /** Called once per server tick, before the knowledge snapshots go out. */
     public static void tick(MinecraftServer server) {
         if (ACTIVE.isEmpty() || CTeamDataManager.INSTANCE == null) return;
-        for (var entry : List.copyOf(ACTIVE.entrySet())) {
+        for (var entry : ACTIVE.entries()) {
             var table = entry.getKey();
             ServerLevel level = server.getLevel(table.dimension());
             if (level == null || (level.getGameTime() + phase(table.pos())) % ExperimentTableBlockEntity.CHECK_INTERVAL != 0) continue;
@@ -140,9 +178,32 @@ public final class ExperimentRunClock {
     private static void step(ServerLevel level, TeamDataHolder team, ExperimentRun run) {
         if (run.outcome != ExperimentRun.Outcome.NONE) {
             // A loaded table whose benches were still loading settles as soon as they are there.
-            table(level, run).filter(ExperimentTableBlockEntity::benchesLoaded).ifPresent(table -> table.applyOutcome(run));
+            if (run.rig.isPresent() && !run.rig.get().land(level, team, run)) {
+                if (run.reason.equals("rig_delivery")) table(level,run).ifPresent(t -> t.mirror(run,false));
+                return;
+            }
+            var loaded = table(level, run);
+            if (loaded.isPresent() && loaded.get().benchesLoaded()) loaded.get().applyOutcome(run);
+            else if (run.rig.isPresent() && loaded.isEmpty() && level.hasChunkAt(run.pos)
+                    && (!(level.getBlockEntity(run.pos) instanceof ExperimentTableBlockEntity t) || !t.tableId().equals(run.tableId)
+                        || !run.session.equals(t.selection()))) {
+                end(team, run.key());
+                ExperimentTableIndex.remove(team.getId(), run.key());
+            }
             return;
         }
+        var rig = run.rig.orElse(null);
+        boolean intact = rig == null || rig.inspect(level, team, run);
+        if (rig != null && rig.manual() && rig.operator != null) {
+            var player = level.getPlayerByUUID(rig.operator);
+            if (player == null) player = level.getServer().getPlayerList().getPlayer(rig.operator);
+            if (player != null && (player.level() != level || run.box.isPresent() && !run.box.get().near(player.blockPosition(), 1))) {
+                if (rig.handOver(level, team, run, rig.device(), null)) {
+                    rig.operator = null; run.syncTime = level.getGameTime(); changed(team);
+                }
+            }
+        }
+        if (rig != null && intact) rig.observeManualFurnace(level, run);
         long now = level.getGameTime();
         KnowledgeService service = KnowledgeService.forTeam(team, now);
         ProjectRequirement definition = null;
@@ -152,23 +213,57 @@ public final class ExperimentRunClock {
         if (service.standby(run.run)) reason = "standby";
         else {
             definition = service.experimentRequirement(run.run, run.requirement).orElse(null);
-            if (definition == null) {
+            if (definition == null || rig != null && !rig.stillMatches(definition)) {
+                if (rig != null) rig.cancel(level, team, run);
                 notifyTeam(team, Component.translatable("message.frostedresearch.experiment.cancelled", position(run.pos)), false);
                 conclude(level, team, run, ExperimentRun.Outcome.RELEASE, "unavailable");
                 return;
             }
-            run.duration = definition.duration();
-            run.researchers = definition.space().researchers();
-            if (!run.hold.isEmpty()) reason = run.hold;
-            else reason = run.researchers.map(need -> ExperimentStaffing.status(team, level, run.pos, need))
-                    .filter(staffing -> !staffing.working()).map(staffing -> staffing.line().key()).orElse("");
+            run.duration = run.rig.map(ResearchRig::duration).orElseGet(definition::duration);
+            run.researchers = run.staffed ? Optional.of(ExperimentPreparation.crew(definition)) : definition.space().researchers();
+            if (!intact && run.staffed && !rig.manual()
+                    && run.researchers.map(need -> ExperimentStaffing.status(team,level,run.pos,need,false).working()).orElse(false)) {
+                rig.repair(level,team,run,definition);
+            }
+            if (!intact) reason = "rig_obstructed";
+            else if (rig != null && rig.manual()) reason = "rig_manual";
+            else if (rig != null && !run.staffed && !rig.assembly()) reason = "rig_wait_player";
+            else if (!run.hold.isEmpty()) reason = run.hold;
+            else reason = run.researchers.map(need -> ExperimentStaffing.status(team, level, run.pos, need, false))
+                    .map(ExperimentStaffing.Status::reason).orElse("");
+        }
+        int previousProgress = run.progress;
+        if (reason.isEmpty() && run.rig.isPresent()) {
+            int ticks = run.status == ExperimentTableBlockEntity.Status.RUNNING
+                    ? (int)Math.min(ExperimentTableBlockEntity.CHECK_INTERVAL, Math.max(0, now - run.syncTime)) : 0;
+            reason = rig.advance(level, team, run, definition, ticks);
+            if (reason.equals("unavailable")) {
+                rig.cancel(level, team, run);
+                conclude(level, team, run, ExperimentRun.Outcome.RELEASE, reason);
+                return;
+            }
+        }
+        boolean withoutCrew = rig != null && reason.startsWith("researchers.");
+        boolean burned = withoutCrew && rig.burnLoaded(level, team, run);
+        boolean waitForCrew = withoutCrew && rig.awaitingInspection(run);
+        if (!burned && run.progress == previousProgress && !reason.isEmpty() && (run.progress < run.duration || waitForCrew)
+                && run.status == ExperimentTableBlockEntity.Status.PAUSED && reason.equals(run.reason)) {
+            if (rig != null) table(level, run).filter(t -> t.deliveredMb() != rig.deliveredMb() || !t.rigFault().equals(rig.fault()))
+                    .ifPresent(t -> t.mirror(run, false));
+            return;
         }
         run.status = reason.isEmpty() ? ExperimentTableBlockEntity.Status.RUNNING : ExperimentTableBlockEntity.Status.PAUSED;
         run.reason = reason;
-        if (reason.isEmpty()) run.progress = Math.min(run.duration, run.progress + ExperimentTableBlockEntity.CHECK_INTERVAL);
+        if (reason.isEmpty() && run.rig.isEmpty()) run.progress = Math.min(run.duration, run.progress + ExperimentTableBlockEntity.CHECK_INTERVAL);
         run.syncTime = now;
         data(team).changed();
-        if (definition != null && run.progress >= run.duration) {
+        if (definition != null && intact && run.progress >= run.duration && !waitForCrew
+                && (reason.isEmpty() || reason.equals("rig_manual") || reason.equals("rig_wait_player"))) {
+            if (rig != null && !rig.assembly() && rig.nextStep(level, team, run)) {
+                run.syncTime = now;
+                if (rig.manual() && !rig.activateManualStep(level, team, run)) { rig.operator = null; }
+                publish(team,run); table(level,run).ifPresent(t -> t.mirror(run,true)); return;
+            }
             settle(level, team, service, run, definition);
             return;
         }
@@ -177,6 +272,13 @@ public final class ExperimentRunClock {
     }
 
     private static void settle(ServerLevel level, TeamDataHolder team, KnowledgeService service, ExperimentRun run, ProjectRequirement definition) {
+        if (run.rig.isPresent() && !run.rig.get().assembly()) {
+            var rig = run.rig.get();
+            boolean counted = rig.submit(level, service, run, definition);
+            if (counted) notifyTeam(team, Component.translatable("message.frostedresearch.experiment.completed", Component.translatable(definition.title()), position(run.pos)), true);
+            conclude(level, team, run, counted ? ExperimentRun.Outcome.SETTLE : ExperimentRun.Outcome.RELEASE, counted ? "completed" : "unavailable");
+            return;
+        }
         var result = service.settleExperiment(run.run, run.requirement);
         if (!result.progress().succeeded()) {
             // Another table finished the last run first, or the research moved on: nothing is used up.
@@ -202,16 +304,16 @@ public final class ExperimentRunClock {
         run.status = ExperimentTableBlockEntity.Status.PAUSED;
         run.reason = "settling";
         data(team).changed();
-        if (table.isPresent() && table.get().benchesLoaded()) table.get().applyOutcome(run);
+        if (table.isPresent() && table.get().benchesLoaded() && run.rig.map(rig -> rig.land(level, team, run)).orElse(true)) table.get().applyOutcome(run);
         else publish(team, run);
     }
 
     /** Puts the run in the index, and tells the team's journal when its state, not just its progress, changed. */
     static void publish(TeamDataHolder team, ExperimentRun run) {
-        var before = ExperimentTableIndex.table(team.getId(), run.key());
-        ExperimentTableIndex.update(team.getId(), run.entry());
-        if (before.map(entry -> entry.status() + entry.reason() + entry.run() + entry.requirement()).orElse("")
-                .equals(run.status + run.reason + run.run + run.requirement)) return;
+        var entry = run.entry();
+        var before = ExperimentTableIndex.table(team.getId(), run.key()).orElse(null);
+        ExperimentTableIndex.update(team.getId(), entry);
+        if (entry.sameJournalState(before)) return;
         TeamResearchService.sync(team);
     }
 
@@ -238,7 +340,50 @@ public final class ExperimentRunClock {
         return Component.literal(pos.getX() + ", " + pos.getY() + ", " + pos.getZ());
     }
 
-    /** Every team's runs come back with the saved team data, before any table ticks. */
+    /** Retain the team claim when an authorized operator moves to another dimension. */
+    @SubscribeEvent
+    public static void playerChangedDimension(net.minecraftforge.event.entity.player.PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        var team = CTeamDataManager.get(player);
+        var from = player.server.getLevel(event.getFrom());
+        if (team == null || from == null) return;
+        for (var run : data(team).runs()) {
+            var rig = run.rig.orElse(null);
+            if (run.dimension == from.dimension() && rig != null && rig.manual() && player.getUUID().equals(rig.operator)
+                    && rig.handOver(from,team,run,rig.device(),null)) {
+                rig.operator = null;
+                run.syncTime = from.getGameTime();
+                changed(team);
+            }
+        }
+    }
+
+    /** Return the player's live batch while its equipment is still available. */
+    @SubscribeEvent
+    public static void playerLeaving(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        var team = CTeamDataManager.get(player);
+        if (team == null) return;
+        for (var run : data(team).runs()) {
+            if (run.rig.isPresent() && player.getUUID().equals(run.rig.get().operator)) setManual(player,run.pos,run.session,false);
+        }
+    }
+
+    /** Capture the departing chunk itself before it is saved, including changes since the last 20-tick check. */
+    @SubscribeEvent
+    public static void chunkLeaving(net.minecraftforge.event.level.ChunkEvent.Unload event) {
+        if (ACTIVE.isEmpty() || CTeamDataManager.INSTANCE == null || !(event.getLevel() instanceof ServerLevel level)
+                || !(event.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk)) return;
+        for (var entry : ACTIVE.entries()) {
+            var key = entry.getKey();
+            if (key.dimension() != level.dimension()) continue;
+            var team = CTeamDataManager.INSTANCE.get(entry.getValue());
+            var run = team == null ? null : data(team).get(key).orElse(null);
+            if (run != null && run.rig.isPresent()) run.rig.get().leaving(chunk,team,run);
+        }
+    }
+
+    /** Restore saved team batches before the loaded tables resume. */
     @SubscribeEvent
     public static void started(ServerStartedEvent event) {
         ACTIVE.clear();

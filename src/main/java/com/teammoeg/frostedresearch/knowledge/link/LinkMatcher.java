@@ -119,6 +119,7 @@ public final class LinkMatcher {
         for (var e : rules.entrySet().stream().sorted(Map.Entry.comparingByKey(Comparator.comparing(ResourceLocation::toString))).toList()) {
             if (matches.size() >= limit) break;
             LinkRule rule = e.getValue();
+            if (rule.manualOnly()) continue;
             if (exact && rule.inputs().size() != selected.size() || rule.inputs().size() > selected.size()) continue;
             bind(selected, rule.pattern(), tags, steps, binding -> rule.countsMatch(binding.values(), tags)).ifPresent(bindings -> {
                 Map<String, KnowledgeKey> keys = new LinkedHashMap<>();

@@ -21,6 +21,7 @@
 package com.teammoeg.frostedresearch.knowledge.experiment;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
 import net.minecraft.core.BlockPos;
@@ -28,6 +29,8 @@ import net.minecraft.core.UUIDUtil;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 
+import java.util.List;
+import net.minecraft.nbt.CompoundTag;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -78,6 +81,21 @@ public final class ExperimentRun {
         return Outcome.NONE;
     }, Outcome::name);
 
+    /** Groups existing flat clock fields so old saves decode with their original names. */
+    private record Timing(long syncTime, boolean staffed, List<ExperimentBenches.Use> benches, Optional<ResearchRig> rig) {
+        static final MapCodec<Timing> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+                Codec.LONG.optionalFieldOf("sync_time", 0L).forGetter(Timing::syncTime),
+                Codec.BOOL.optionalFieldOf("staffed", false).forGetter(Timing::staffed),
+                CompoundTag.CODEC.listOf().xmap(tags -> tags.stream().map(ExperimentBenches.Use::read).flatMap(Optional::stream).toList(),
+                        (List<ExperimentBenches.Use> uses) -> uses.stream().map(ExperimentBenches.Use::write).toList())
+                        .optionalFieldOf("authorized_benches", List.of()).forGetter(Timing::benches),
+                ResearchRig.CODEC.optionalFieldOf("rig").forGetter(Timing::rig)
+        ).apply(i, Timing::new));
+    }
+
+    Optional<ResearchRig> rig = Optional.empty();
+    boolean staffed;
+    List<ExperimentBenches.Use> authorizedBenches = List.of();
     public static final Codec<ExperimentRun> CODEC = RecordCodecBuilder.create(i -> i.group(
             Level.RESOURCE_KEY_CODEC.fieldOf("dimension").forGetter(run -> run.dimension),
             BlockPos.CODEC.fieldOf("pos").forGetter(run -> run.pos),
@@ -94,8 +112,14 @@ public final class ExperimentRun {
             Codec.STRING.optionalFieldOf("reason", "").forGetter(run -> run.reason),
             OUTCOME_CODEC.optionalFieldOf("outcome", Outcome.NONE).forGetter(run -> run.outcome),
             Codec.STRING.optionalFieldOf("message", "").forGetter(run -> run.message),
-            Codec.LONG.optionalFieldOf("sync_time", 0L).forGetter(run -> run.syncTime)
-    ).apply(i, ExperimentRun::new));
+            Timing.CODEC.forGetter(run -> new Timing(run.syncTime, run.staffed, run.authorizedBenches, run.rig))
+    ).apply(i, (dimension, pos, table, project, requirement, session, box, crew, progress, duration, hold, status, reason, outcome, message, timing) -> {
+        var run = new ExperimentRun(dimension, pos, table, project, requirement, session, box, crew, progress, duration, hold, status, reason, outcome, message, timing.syncTime());
+        run.staffed = timing.staffed();
+        run.authorizedBenches = timing.benches();
+        run.rig = timing.rig();
+        return run;
+    }));
 
     final ResourceKey<Level> dimension;
     final BlockPos pos;
