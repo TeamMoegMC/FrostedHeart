@@ -26,6 +26,7 @@ import java.util.Map;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPhaseController;
@@ -216,7 +217,16 @@ public final class ThermalTransitionDataGameTests {
                 BlockPos pos = new BlockPos(anchor.getX(), y, anchor.getZ());
                 BlockState original = level.getBlockState(pos);
                 try {
+                    level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
                     level.setBlock(pos, lava, 2);
+                    var sample = new MaterialSample();
+                    helper.assertTrue(MinecraftThermalInput.sampleMaterialTemperature(level, pos, sample),
+                            "Placed dormant lava has a dated material record");
+                    near(helper, 1000, sample.temperatureC(), "Fresh lava starts hot");
+                    MinecraftThermalInput.tryMaterialPhaseAtRandomTick(level, level.getChunkAt(pos), pos, lava);
+                    helper.assertTrue(level.getBlockState(pos) == lava, "First random tick preserves hot lava");
+                    var owner = ThermalLoadedWorldGameTests.owner(level, pos);
+                    helper.assertTrue(owner == null || owner.page() == null, "Dormant lava needs no numerical Page");
                     boolean applied = MinecraftPhaseController.applyDormantTransition(level, pos, lava, edge,
                             edge.targetEnthalpyJ(), level.getGameTime());
                     helper.assertTrue(applied == (y > -55), "lava height condition at Y=" + y);

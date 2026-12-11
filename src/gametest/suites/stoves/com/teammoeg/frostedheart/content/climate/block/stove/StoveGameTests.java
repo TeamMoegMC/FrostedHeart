@@ -178,12 +178,13 @@ public final class StoveGameTests {
     }
 
     @GameTest(template = TEMPLATE)
-    public static void ironStoveUsesCampfireExchangeOnAllFaces(GameTestHelper h) {
+    public static void ironStoveUsesMetalSolidAndCampfireAirExchangeOnAllFaces(GameTestHelper h) {
         var profiles = MinecraftThermalProfiles.prepare();
         var signatures = profiles.signatures();
         int stone = profiles.states().signatureId(Blocks.STONE.defaultBlockState());
         int campfire = profiles.states().signatureId(Blocks.CAMPFIRE.defaultBlockState());
         int campfireBody = signatures.materialProfileId(campfire);
+        int stoneBody = signatures.materialProfileId(stone);
         for (Direction front : Direction.Plane.HORIZONTAL) {
             var stove = FHBlocks.IRON_ROOM_STOVE.get().defaultBlockState().setValue(IronRoomStoveBlock.FACING, front);
             int cold = profiles.states().signatureId(stove);
@@ -197,9 +198,11 @@ public final class StoveGameTests {
                 int side = face.ordinal();
                 h.assertTrue(profiles.materials().faceConductance(body, side) == profiles.materials().faceConductance(campfireBody, side),
                         "same air-side conductance as the campfire: " + face);
-                h.assertTrue(signatures.contactFraction(cold, stone, side) == 1
-                                && signatures.contactFraction(cold, stone, side) == signatures.contactFraction(campfire, stone, side),
-                        "same full-face solid contact as the campfire: " + face);
+                double contact = (side & 1) == 0
+                        ? profiles.materials().fullFaceConductance(stoneBody, body, side / 2)
+                        : profiles.materials().fullFaceConductance(body, stoneBody, side / 2);
+                h.assertTrue(Math.abs(contact - 600.0 / 37) < 1e-9, "metal stove face against stone: " + face);
+                h.assertTrue(signatures.contactFraction(cold, stone, side) == 1, "full solid contact: " + face);
             }
         }
         h.succeed();

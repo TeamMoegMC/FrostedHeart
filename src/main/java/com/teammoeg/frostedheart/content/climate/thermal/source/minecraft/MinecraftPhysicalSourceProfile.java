@@ -117,7 +117,7 @@ public final class MinecraftPhysicalSourceProfile {
     public static final MinecraftPhysicalSourceProfile RADIATOR =
             new MinecraftPhysicalSourceProfile(
                     4,
-                    4_000.0D,
+                    16_000.0D,
                     new Port[]{
                             Port.airFace(
                                     0, 0.9D,

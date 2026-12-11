@@ -14,13 +14,14 @@
 材料接触扩张由 `WorkerPageStore.collectMaterialFrontier` 逐个检查已有 Brick 边界上材料的已提交温度，包括完全埋藏的内部材料；整个 Brick 的活跃标记不会无条件请求邻接材料。它通过 `TiledThermalField.read` 使用：
 
 ```text
-H0 = law.enthalpyAtTemperature(N)
-b0 = law.initialBranch(N)
+Tinit = law.initialTemperatureC(N)
+H0 = law.enthalpyAtTemperature(Tinit)
+b0 = law.initialBranch(Tinit)
 T0 = law.temperatureC(H0, b0)
 material expansion residual = abs(Tmaterial - T0)
 ```
 
-`N` 是当前格的自然背景温度，`T0` 是同种材料按该自然值首次初始化后实际求解得到的温度，`Tmaterial` 来自 Accepted；温度单位 °C、差值单位 K，`H0` 单位 J，`b0` 为显热/升温/降温分支。材料接触也使用进入 1K、保持 0.5K 的既有滞回，针对目标 Brick 的请求状态选择门槛。没有额外材料温度副本或全维度扫描。
+`N` 是当前格的自然背景温度，`Tinit` 对岩浆源取 1000°C，对其他材料取 `N`。`T0` 是该初温对应的相态温度，`Tmaterial` 来自 Accepted；温度单位 °C、差值单位 K，`H0` 单位 J，`b0` 为显热/升温/降温分支。材料接触也使用进入 1K、保持 0.5K 的既有滞回，针对目标 Brick 的请求状态选择门槛。没有额外材料温度副本或全维度扫描。
 
 材料没有固定传播层数或唯一表层归属。`BlockBrickLayout.materialNodeMask` 和 `WorkerPageStore.MATERIAL_FRONTIER_BLOCKS` 选出 Brick 六个面上的材料，按实际接触与上述温差请求直接邻格。第三层及更深材料升温后也可以接力；新区域仅被纳入、尚未产生足够扰动时不会继续扩张。未知邻格等待几何捕获，不会由 worker 强制加载世界区块。篝火只强制保留正功率端口的目标 Brick，去重后最多两个；其余六面邻格通过通用边界条件进入温场。
 

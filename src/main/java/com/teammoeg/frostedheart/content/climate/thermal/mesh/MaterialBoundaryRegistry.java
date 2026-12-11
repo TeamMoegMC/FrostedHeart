@@ -32,7 +32,12 @@ import java.util.Objects;
  */
 public final class MaterialBoundaryRegistry {
     /** Full-face defaults for air and solid neighbours, in W/K, and the material energy law. */
-    public record Profile(int id, double faceConductanceWPerK, double solidFaceConductanceWPerK, MaterialThermalLaw thermalLaw) {
+    public record Profile(int id, double faceConductanceWPerK, double solidFaceConductanceWPerK, MaterialThermalLaw thermalLaw,
+            boolean inheritsAirOnPlacement) {
+        public Profile(int id, double faceConductanceWPerK, double solidFaceConductanceWPerK, MaterialThermalLaw thermalLaw) {
+            this(id, faceConductanceWPerK, solidFaceConductanceWPerK, thermalLaw, false);
+        }
+
         public Profile(int id, double faceConductanceWPerK, MaterialThermalLaw thermalLaw) {
             this(id, faceConductanceWPerK, faceConductanceWPerK, thermalLaw);
         }

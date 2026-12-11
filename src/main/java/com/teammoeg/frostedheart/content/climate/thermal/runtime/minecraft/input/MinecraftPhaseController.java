@@ -134,6 +134,15 @@ public final class MinecraftPhaseController {
                         : stored.readMaterial(
                                 sectionY, block, Block.BLOCK_STATE_REGISTRY.getId(state), sample);
         if (read == DormantChunkThermalState.MaterialRead.MISSING) {
+            if (Double.isFinite(law.freshTemperatureC()) && law.cooling() != null) {
+                // World-generated sources have no placement timestamp. Start their dormant clock on first eligible tick.
+                if (canTransition(level, position, state, law.cooling(), profiles.transitionData(profileId, false), true)) {
+                    double initialC = law.freshTemperatureC();
+                    MinecraftThermalInput.startDormantPhase(chunk, position, state, law,
+                            law.enthalpyAtTemperature(initialC), law.initialBranch(initialC), level.getGameTime());
+                }
+                return PhaseAttempt.GAMEPLAY;
+            }
             double temperature = (float) WorldTemperature.getTempAtBlock(level, position, SURROUNDINGS);
             var edge =
                     law.heating() != null && temperature >= law.heating().transitionTemperatureC()
@@ -155,15 +164,18 @@ public final class MinecraftPhaseController {
                     MinecraftThermalInput.startDormantPhase(chunk, position, state, law, energy, branch, level.getGameTime());
                 return PhaseAttempt.DEFERRED;
             }
-            boolean changed =
-                    IcicleBlock.isIcicle(state) && edge.heating()
-                            ? meltIcicle(level, position)
-                            : setMaterialBlock(
-                                    level,
-                                    position,
-                                    state,
-                                    definition.target(),
-                                    MaterialChanges.GAMEPLAY_TRANSITION);
+            boolean changed;
+            if (IcicleBlock.isIcicle(state) && edge.heating()) changed = meltIcicle(level, position);
+            else {
+                var target = definition.target();
+                double targetEnergy = Double.NaN;
+                if (Double.isFinite(MinecraftThermalProfiles.freshTemperatureC(target))) {
+                    var targetLaw = MinecraftThermalProfiles.materialLaw(target);
+                    if (targetLaw != null) targetEnergy = targetLaw.enthalpyAtTemperature(temperature);
+                }
+                changed = setMaterialBlock(level, position, target, new Mutation(position.asLong(),
+                        MaterialChanges.GAMEPLAY_TRANSITION, state, target, targetEnergy, level.getGameTime()));
+            }
             if (changed) playEffect(level, position, definition.effect());
             return changed ? PhaseAttempt.CHANGED : PhaseAttempt.GAMEPLAY;
         }

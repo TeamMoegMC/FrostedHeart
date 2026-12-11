@@ -1151,7 +1151,7 @@ public final class ThermalDimensionEngine implements AutoCloseable, MaterialStat
                     if (air.targetTick() >= 0 && tick > air.targetTick()) air = new ThermalInputBatch.DormantAirCut(air.entry(),
                             air.naturalTemperatureC(), com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling.factor(
                                     air.entry().savedGameTick(), tick, air.coolingRate()), tick, air.coolingRate());
-                    fixedField.restorePreparedAir(section, bricks, air::cellTemperatureC);
+                    fixedField.restorePreparedAir(section, bricks, air::cellTemperatureC, air.entry().spatialAir() != null);
                 }
                 if (material != null && material.state() != null) {
                     var state = material.state(); var table = fixedField.signatureTable();

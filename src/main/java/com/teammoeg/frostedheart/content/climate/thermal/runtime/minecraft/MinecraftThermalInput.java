@@ -1319,7 +1319,8 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 return true;
             }
             if (estimate && read == DormantChunkThermalState.MaterialRead.MISSING) {
-                out.estimate((float) WorldTemperature.getTempAtBlock(level, position, SURROUNDINGS));
+                out.estimate(Double.isFinite(law.freshTemperatureC()) ? law.freshTemperatureC()
+                        : (float) WorldTemperature.getTempAtBlock(level, position, SURROUNDINGS));
             }
             return false;
         } finally { if (stageObserver != null) stageObserver.stage("thermal_material_query", false); }
@@ -1356,7 +1357,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 && handle.lastPublication() == publication;
     }
 
-    /** Keep partially funded natural phase changes in the same chunk checkpoint as other sleeping materials. */
+    /** Checkpoint material energy and its timestamp without requesting solver residency. */
     public static void startDormantPhase(LevelChunk chunk, BlockPos position, BlockState blockState,
             MaterialThermalLaw law, double energyJ, byte branch, long tick) {
         int section = position.getY() >> 4;
@@ -1973,12 +1974,24 @@ public final class MinecraftThermalInput implements AutoCloseable {
         int block =
                 (position.getX() & 15) | (position.getZ() & 15) << 4 | (position.getY() & 15) << 8;
         boolean saved = stored != null && stored.hasMaterial(sectionY, block);
-        if (!saved && (owner == null || owner.page() == null)) return;
-        byte cause =
-                MinecraftPhaseController.materialChangeCause(
-                        previous, next, position.getX(), position.getY(), position.getZ());
+        boolean freshBody = !saved && Double.isFinite(MinecraftThermalProfiles.freshTemperatureC(next))
+                && (owner == null || !owner.ownsMaterialPosition(block));
+        if (!saved && !freshBody && (owner == null || owner.page() == null)) return;
+        byte cause = MinecraftPhaseController.materialChangeCause(previous, next, position.getX(), position.getY(), position.getZ());
         int nextId = Block.BLOCK_STATE_REGISTRY.getId(next);
-        if (owner != null) owner.recordMaterialCheckpointChange(block, nextId, cause);
+        if (owner != null && owner.page() != null) owner.recordMaterialCheckpointChange(block, nextId, cause);
+        if (freshBody) {
+            var law = MinecraftThermalProfiles.materialLaw(next);
+            if (law == null) return;
+            var transition = MinecraftPhaseController.dormantTransition(position, previous, next);
+            double energy;
+            if (transition != null) energy = transition.energyJ();
+            else if (cause == ResolvedGeometryBatch.MaterialChanges.REPLACE) energy = law.enthalpyAtTemperature(law.freshTemperatureC());
+            else energy = law.enthalpyAtTemperature(WorldTemperature.naturalAir(level, position));
+            byte branch = law.initialBranch(law.temperatureC(energy, MaterialThermalLaw.SENSIBLE));
+            startDormantPhase(chunk, position, next, law, energy, branch, level.getGameTime());
+            return;
+        }
         if (saved) {
             var nextLaw = MinecraftThermalProfiles.materialLaw(next);
             var transition = MinecraftPhaseController.dormantTransition(position, previous, next);

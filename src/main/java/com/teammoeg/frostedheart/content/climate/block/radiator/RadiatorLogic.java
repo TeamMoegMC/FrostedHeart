@@ -64,6 +64,7 @@ public class RadiatorLogic extends HeatingLogic<RadiatorLogic, RadiatorState> {
         if (level instanceof ServerLevel serverLevel) {
             int masterY = CMultiblockHelper.getMultiblock(ctx).masterPosInMB().getY();
             BlockPos sourcePosition = CMultiblockHelper.getAbsoluteMaster(ctx).below(masterY);
+            state.updateGameplayField(ctx, serverLevel, sourcePosition);
             MinecraftThermalInput.onRadiatorTick(
                     serverLevel,
                     sourcePosition,

@@ -19,18 +19,25 @@
 
 package com.teammoeg.frostedheart.content.climate.block.radiator;
 
+import blusunrize.immersiveengineering.api.multiblocks.blocks.env.IMultiblockContext;
 import blusunrize.immersiveengineering.api.multiblocks.blocks.util.StoredCapability;
 import com.simibubi.create.content.equipment.goggles.IHaveGoggleInformation;
 import com.teammoeg.frostedheart.content.climate.block.generator.HeatingState;
 import com.teammoeg.frostedheart.content.climate.render.goggle.TemperatureGoggleRenderer;
+import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticField.CombineMode;
+import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalFieldKey;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftGameplayFields;
 import com.teammoeg.frostedheart.content.steamenergy.ClientHeatNetworkData;
 import com.teammoeg.frostedheart.content.steamenergy.HeatEndpoint;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetwork;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetworkProvider;
 import com.teammoeg.frostedheart.util.Lang;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -39,8 +46,41 @@ import static net.minecraft.ChatFormatting.GRAY;
 
 public class RadiatorState extends HeatingState implements HeatNetworkProvider, IHaveGoggleInformation {
 
+    private static final ResourceLocation FIELD_PROVIDER = new ResourceLocation("frostedheart", "radiator");
+    private static final int FIELD_TEMPERATURE_RISE_C = 15;
+    private ThermalFieldKey fieldKey;
+    private int publishedRadius;
+
     HeatEndpoint network = HeatEndpoint.consumer(100, 4);
     StoredCapability<HeatEndpoint> heatCap=new StoredCapability<>(network);
+
+    /** Publishes the uniform temperature floor when the powered radius changes. */
+    void updateGameplayField(IMultiblockContext<RadiatorState> ctx, ServerLevel level, BlockPos base) {
+        int radius = getRadius();
+        if (radius == publishedRadius) return;
+        if (radius <= 0) {
+            clearGameplayField(level);
+            return;
+        }
+        if (fieldKey == null) {
+            fieldKey = new ThermalFieldKey(FIELD_PROVIDER, 0, base.asLong(), 0);
+            // The master invalidates its endpoint on disassembly and chunk unload.
+            heatCap.get(ctx).addListener(ignored -> {
+                clearGameplayField(level);
+                fieldKey = null;
+            });
+        }
+        MinecraftGameplayFields.upsertSphere(level, fieldKey, 0, CombineMode.FLOOR_FROM_NATURAL,
+                base.getX() + 0.5D, base.getY() + 0.5D, base.getZ() + 0.5D, radius, FIELD_TEMPERATURE_RISE_C);
+        publishedRadius = radius;
+    }
+
+    private void clearGameplayField(ServerLevel level) {
+        if (publishedRadius == 0) return;
+        MinecraftGameplayFields.remove(level, fieldKey);
+        publishedRadius = 0;
+    }
+
     @Override
     public void readSaveNBT(CompoundTag nbt) {
         super.readSaveNBT(nbt);

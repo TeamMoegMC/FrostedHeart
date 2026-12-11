@@ -37,10 +37,16 @@ players and other queries do not hold Pages open.
 | T1 generator | `26,000 W` while emitting | Four horizontal exhaust targets, `6,000 W` each (`24,000 W` combined) | `2,000 W` radiation |
 | T2 generator | `34,000 W` while emitting | Four horizontal exhaust targets, `8,000 W` each (`32,000 W` combined) | `2,000 W` radiation |
 | Fountain | `2,000 W * level` | `90%` convection | `10%` radiation loss |
-| Radiator | `4,000 W * level` | `90%` convection | `10%` radiation loss |
+| Radiator | `16,000 W * level` | `90%` convection | `10%` radiation loss |
 | [Cassette stove](stoves.md) | `2,000 W` while paying for a burn tick | `100%` to Air above | No direct radiation |
 | [Cast-iron room stove](stoves.md) | `10,000 W` while paying for a burn tick | `90%` to Air above; `10%` to the stove's own material | No direct radiation |
 
+
+### Steam Radiator
+
+A powered `frostedheart:radiator` consumes 4 steam-network heat units per tick. At network temperature level 1 it supplies 16,000 W, of which 14,400 W goes to the air outlet. Physical power scales with the network temperature level.
+
+`RadiatorState.updateGameplayField` also sets a uniform temperature floor of **local natural temperature + 15°C** throughout a sphere centered on the bottom block. Its radius is `floor(8 × level)` blocks, including the boundary. At level 1, a natural temperature of −10°C gives a floor of +5°C through a radius of 8 blocks. Higher levels extend the radius with the same 15°C increase. Overlapping floors use the highest value. The floor is withdrawn when the steam buffer runs out, the master unloads or the structure is dismantled.
 
 ### Furnace And Steam Powered Burner Self-Heating
 
@@ -277,7 +283,8 @@ Each material has a base full-face conductance in W/K. The air-facing side uses 
 | Glass | 0.7 | 5.00 |
 | Earth and generic solid | 1.0 | 7.14 |
 | Stone, ores and masonry | 1.4 | 10.00 |
-| Campfire, cast-iron room stove, farmland | 1.5 | 10.71 |
+| Campfire, farmland | 1.5 | 10.71 |
+| Cast-iron room stove | 1.5 | 42.86 |
 | Crops | 2.5 | 17.86 |
 | Metal | 6.0 | 42.86 |
 
@@ -312,7 +319,7 @@ three-axis weights in its eight-entry cache for sensible heat exchange.
 Latent energy comes from the source/target C/O references described below.
 The old `phaseBaseEnergyJPerHeatCapacity` probability-derived configuration is removed.
 
-Blocks in `#minecraft:crops` use `GameplayMaterial.CROP` with a source-default
+Sugar cane and blocks in `#minecraft:crops` use `GameplayMaterial.CROP` with a source-default
 heat capacity of `720 J/K` and per-face conductance of `2.5 W/K` to air or about `17.86 W/K` to solids. See
 [crop temperature](crop-fertilization.md#生长温度) for the gameplay reader.
 
@@ -321,10 +328,10 @@ all moisture states. The source recipe sets `capacity_j_per_k` to `6,600`
 and the freezing transition to `frostedheart:dirt_permafrost` at `−10°C`.
 Its solid-contact face value is about `10.71 W/K`. Glass
 shelter ventilation and the amount of heat supplied govern the long-term soil
-temperature. Crop status reads the surroundings at the crop position as
+temperature. Crop status reads the crop position with material-first temperature sampling as
 described in [Crop Temperature and Fertilizer](crop-fertilization.md).
 
-New material bodies initialize from the Page's captured natural temperature.
+New material bodies normally initialize from the Page's captured natural temperature. A crop replacing an air cell inherits that cell's physical temperature before its first material publication.
 `MaterialThermalLaw.initialBranch` selects the same initial phase branch for arena
 initialization and material-frontier background calculation. A cold natural water
 or soil body can therefore start on its freezing plateau. Its latent responsibility
@@ -475,7 +482,7 @@ and never loads a missing chunk. Water's cooling edge retains `minecraft:water`
 boundary and `frostedheart:water_do_not_freeze` exclusion; ice heating retains
 `frostedheart:ice_do_not_smelt`; source lava cooling requires Y>−55.
 
-An eligible natural random update initializes an unrecorded body with the local environmental estimate. An incomplete latent interval becomes a dated chunk material record. A completed interval or an explicit heating floor can commit the declared transition. At the exact threshold zero progress needs no checkpoint. Snow's temperature conversion uses its whole-body
+An eligible natural random update normally initializes an unrecorded body with the local environmental estimate. Source lava uses its fresh material temperature. An incomplete latent interval becomes a dated chunk material record. A completed interval or an explicit heating floor can commit the declared transition. At the exact threshold zero progress needs no checkpoint. Snow's temperature conversion uses its whole-body
 Air target; `SnowLayerBlockMixin_Melt` separately retains light>11 layer loss only when
 the phase controller yields to untracked gameplay. Lava's native ignition remains;
 its separate 1/1000 cooling path is removed. Water uses the original chunk surface
@@ -499,10 +506,13 @@ source lava O=−580,000 (C=6,600 J/K). This supplies a consistent target refere
 previously unmodeled edges, including magma→lava. Earlier valid gaps are retained where
 compatible; remaining gaps use the old content's nominal latent scale during migration.
 These values are gameplay tuning, not measured thermodynamic constants. The runtime does
-not infer or recompute offsets from a recipe graph. Natural lava's initial temperature
-remains deferred; radiation temperature is not used as its material initial state.
-Static radiation is an intentional gameplay balance setting, independent of material
-temperature; their separation is not a defect or a planned coupling change.
+not infer or recompute offsets from a recipe graph. `MinecraftThermalProfiles.freshTemperatureC` initializes a new `minecraft:lava[level=0]`
+source at 1000°C. Placement in a dormant Brick writes a dated single-block material record.
+A world-generated source first receives its initial energy on field admission or its first eligible
+cooling random tick. Saved energy takes precedence on reload. Fluid level changes use the existing
+mass-change rule. The cooling edge is 700°C above Y = −55. Static radiation uses its own configuration.
+Dormant material records alone do not request Brick residency. In an active field the material frontier
+compares actual temperature with the initialized background. Fresh lava at 1000°C has zero initial difference.
 
 This contract covers declared material transitions. Cauldron drip collection and
 player ice-breaking are separate interactions and retain their existing rules.

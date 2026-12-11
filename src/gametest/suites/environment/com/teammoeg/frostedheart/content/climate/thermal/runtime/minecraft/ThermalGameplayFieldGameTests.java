@@ -237,7 +237,7 @@ public final class ThermalGameplayFieldGameTests {
             helper.assertTrue(level.getChunkSource().getChunkNow(chunkX, chunkZ) == null, "tower chunk must actually unload");
         }).thenExecute(() -> {
             try {
-                near(helper, -5, MinecraftThermalInput.sampleAirTemperature(level, master.below(), -40),
+                near(helper, 0, MinecraftThermalInput.sampleAirTemperature(level, master.below(), -40),
                         "unloaded authoritative team floor");
                 helper.assertTrue(level.getChunkSource().getChunkNow(chunkX, chunkZ) == null,
                         "field query must not reload its source chunk");
