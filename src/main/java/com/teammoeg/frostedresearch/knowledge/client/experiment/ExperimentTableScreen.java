@@ -187,7 +187,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
     private void send(Action action, Option option) {
         FRNetwork.INSTANCE.sendToServer(new ExperimentTableActionPacket(table().getBlockPos(), action,
                 option == null ? "" : option.run(), option == null ? "" : option.requirement(),
-                action == Action.PREPARE || action == Action.CANCEL_PREPARE || action == Action.STOP ? table().selection() : null));
+                action == Action.PREPARE || action == Action.CANCEL_PREPARE || action == Action.STOP || action == Action.TAKE_OVER || action == Action.RETURN_TO_STAFF ? table().selection() : null));
     }
 
     private void confirmThen(String what, Runnable action) {
@@ -267,7 +267,15 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
                     }), shown.primary());
             if ("select".equals(confirm) && confirmTicks > 0) selectBtn.danger();
         } else {
-            apply(button(detailX + third + 4, footer, third, 19, shown.primary().label(), false, () -> send(Action.START, option)), shown.primary());
+            if (table.started() && !table.rigStep().isEmpty()) {
+                boolean manual = table.playerOperating();
+                var handoff = button(detailX + third + 4, footer, third, 19, t(manual ? "return_staff" : "take_over"), false,
+                        () -> send(manual ? Action.RETURN_TO_STAFF : Action.TAKE_OVER, option));
+                handoff.tooltip(t("current_step", table.rigStep(), table.rigFault()));
+            } else if (table.deviceSelected() && !table.preparing() && !table.started()) {
+                boolean ready = table.report().lines().stream().noneMatch(line -> !line.ok() && line.tier() != com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Tier.CREW);
+                button(detailX + third + 4, footer, third, 19, t("start"), false, () -> send(Action.START, option)).setEnabled(ready);
+            } else apply(button(detailX + third + 4, footer, third, 19, shown.primary().label(), false, () -> send(Action.START, option)), shown.primary());
             int stopX = detailX + 2 * third + 8, stopWidth = detailWidth - 2 * third - 8;
             var stop = shown.secondary().orElse(null);
             boolean started = table.status() == ExperimentTableBlockEntity.Status.RUNNING || table.status() == ExperimentTableBlockEntity.Status.PAUSED;
@@ -303,7 +311,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         Option option = option();
         var scan = option == null ? Optional.empty() : ExperimentSitePreview.screen(table.getBlockPos(), UUID.fromString(option.run()), option.requirement())
                 .map(ExperimentSitePreview.Watched::received);
-        int now = Objects.hash(table.run(), table.requirement(), table.status(), table.reason(), table.message(), table.report(),
+        int now = Objects.hash(table.rigStep(), table.rigFault(), table.playerOperating(), table.run(), table.requirement(), table.status(), table.reason(), table.message(), table.report(),
                 KnowledgeClientState.serial(), Language.getInstance(), scan, viewed, table.preparationDone(), table.preparationTotal(),
                 table.preparationReason(), table.preparationShort(), table.preparationAvailability());
         if (now != signature) {
@@ -721,6 +729,10 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
                     share = ExperimentTableViewPresenter.share(table().deliveredMb(), table().targetMb());
                     text = t("progress.water", table().deliveredMb(), table().targetMb());
                     if (detail.paused()) text = text.copy().append(" · ").append(detail.progressText());
+                }
+                if (option() != null && option().is(String.valueOf(table().run()), table().requirement())) {
+                    if (!table().rigFault().isEmpty()) text = Component.literal(table().rigFault()).append(" · ").append(text);
+                    else if (!table().rigStep().isEmpty()) text = Component.literal(table().rigStep()).append(" · ").append(text);
                 }
                 g.drawString(font, clip(text, w), x, by - 11, detail.paused() ? AMBER : KnowledgeUiTheme.MUTED, false);
                 JournalDraw.progressBar(g, x, by, w, 7, share, detail.paused() ? AMBER : GREEN, detail.paused());

@@ -914,7 +914,7 @@ public final class KnowledgeService {
         for(var run:ResearchRuns.sorted(state)) {
             if(!runActive(run)) continue;
             for(var requirement:requirements(run)) {
-                if(requirement.type()!=ProjectRequirement.Type.OBSERVATION || requirementMet(run,requirement)) continue;
+                if(requirement.type()!=ProjectRequirement.Type.OBSERVATION || requirement.requiresRigEvidence() || requirementMet(run,requirement)) continue;
                 var task=requirement.observation().orElseThrow();
                 if(task.acceptRecorded() || !task.condition().matches(KnowledgeElement.observation(observation))) continue;
                 com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding binding=null;

@@ -189,6 +189,10 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 ./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_prepare -PgameTestDirectory=build/experiment-prepare
 ```
 
+`partially_built_rig` 检查现场预放满水箱、离场后补齐镇仓器材，同一批消耗原水并在新接收端交付。`double_pump_workflow` 核对两台泵共用一个缓冲箱、检查未来工序器材以及原位补货。`pump_then_fire` 核对一次授权后在区块外完成泵送与试烧、回场交付水和原试样的产物。`pump_split_chunks` 同时检查交付前拆掉接收箱、补箱后只交付一次。`pump_manual_handoff` 通过 `ExperimentTableActionPacket` 发送重复的接手和交还请求。
+
+`frostedresearch_rig_load` 是可选的已加载台架测试。它保留世界中的设备，将等待输入的活跃批次从 64 调到 16、1、0，每组输出三次 `LAB_RIG_LOAD`。每次预热 100 刻，采样 200 刻，日志给出整服 P50/P95 和服务端主线程分配量。
+
 ## 实验台离线计时回归
 
 `frostedresearch_offline` 覆盖区块卸载期间的班次、计时、入档、回场交付，以及场地被改动、末次实验竞争、拆除和恢复。规则见[实验台](../../docs/knowledge/experiment-table.md#开工后的计时)。

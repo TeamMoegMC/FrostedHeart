@@ -717,6 +717,7 @@ public final class ExperimentPreparations {
                         next.authorization = preparation.authorization;
                         next.surveyed = plan.manual().isEmpty();
                         next.orientation = preparation.orientation;
+                        next.departedDevices.putAll(preparation.departedDevices);
                         data(team).putPreparation(next);
                         publish(team, next);
                         return;
@@ -825,6 +826,27 @@ public final class ExperimentPreparations {
     static String duration(int ticks) {
         int seconds = (Math.max(0, ticks) + 19) / 20;
         return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
+    }
+
+    /** Snapshot only already installed devices, using the departing chunk before its block entities are saved. */
+    @SubscribeEvent
+    public static void chunkLeaving(net.minecraftforge.event.level.ChunkEvent.Unload event) {
+        if (ACTIVE.isEmpty() || CTeamDataManager.INSTANCE == null || !(event.getLevel() instanceof ServerLevel level)
+                || !(event.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk)) return;
+        var at = chunk.getPos();
+        for (var entry : ACTIVE.entries()) {
+            var key = entry.getKey();
+            if (key.dimension() != level.dimension()) continue;
+            var team = CTeamDataManager.INSTANCE.get(entry.getValue());
+            var prep = team == null ? null : data(team).preparation(key).orElse(null);
+            if (prep == null || prep.authorization == null || prep.box.isEmpty()) continue;
+            var box = prep.box.get();
+            if (at.x < box.minX() >> 4 || at.x > box.maxX() >> 4 || at.z < box.minZ() >> 4 || at.z > box.maxZ() >> 4) continue;
+            var requirement = KnowledgeService.forTeam(team, level.getGameTime()).experimentRequirement(prep.run,prep.requirement);
+            requirement.flatMap(ProjectRequirement::apparatus).ifPresent(layout -> {
+                if (ResearchRig.survey(chunk, team, prep, layout)) data(team).changed();
+            });
+        }
     }
 
     /** Every team's preparations come back with the saved team data, before any table ticks. */
