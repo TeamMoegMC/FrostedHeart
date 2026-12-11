@@ -19,6 +19,7 @@ import com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -59,9 +60,11 @@ public final class BlastTrialTableGameTests {
             var idea = new ResourceLocation("the_winter_rescue:refractory_firing");
             var brick = new ResourceLocation("the_winter_rescue:controlled_refractory_production");
             var project = new ResourceLocation("frostedresearch_offline:blast_trial_test");
+            var blastDesign = new ResourceLocation("frostedresearch_offline:blast_design");
             var result = new ResultDefinition(new ResearchResult.Finding(brick, List.of()), "Brick", "", List.of(), true);
+            var design = new ResultDefinition(new ResearchResult.Finding(blastDesign, List.of()), "Blast design", "", List.of(), true);
             var definition = ProjectDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
-                {"title":"Blast trial","results":["the_winter_rescue:controlled_refractory_production"],"stages":[{"id":"trial","tasks":[{"requirement":{
+                {"title":"Blast trial","results":["frostedresearch_offline:blast_design"],"stages":[{"id":"trial","tasks":[{"requirement":{
                   "id":"fire","type":"observation","title":"Firing",
                   "observation":{"team_current_run":true,"experiment":"frostedresearch:blast_trial","condition":{"kind":"observation","observation_type":"block",
                     "conditions":[{"field":"object","operator":"eq","value":{"state":"known","type":"string","text":"frostedresearch:spent_blast_trial"}}]}},
@@ -72,11 +75,16 @@ public final class BlastTrialTableGameTests {
                 """)).getOrThrow(false, message -> { throw new AssertionError(message); });
             var snapshot = new KnowledgeDefinitions.Snapshot(0,
                     Map.of(idea, new IdeaDefinition("Refractory firing", "", List.of(), List.of(), true)),
-                    Map.of(brick, result), Map.of(), Map.of(), Map.of(project, definition), List.of());
+                    Map.of(brick, result, blastDesign, design), Map.of(), Map.of(), Map.of(project, definition,
+                        new ResourceLocation("the_winter_rescue:refractory_brick"),
+                        new ProjectDefinition("Ordinary Refractory Bricks", List.of(brick))), List.of());
             h.assertTrue(KnowledgeDefinitions.validate(snapshot).isEmpty(), "blast task definition validates");
             KnowledgeDefinitions.install(snapshot);
             var service = KnowledgeService.forTeam(fixture.team, level.getGameTime());
             var study = service.creativeResearchRun(project).orElseThrow();
+            h.assertTrue(service.snapshot().getList("research", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("stage").getList("waiting_for", Tag.TAG_COMPOUND).isEmpty(),
+                "the journal allows the first firing before discovering refractory materials");
             var sandy = FRContents.Blocks.SANDY_BLAST_TRIAL.get();
             var refractory = FRContents.Blocks.REFRACTORY_BLAST_TRIAL.get();
             var coke = ForgeRegistries.ITEMS.getValue(new ResourceLocation("immersiveengineering:coal_coke"));
@@ -96,7 +104,16 @@ public final class BlastTrialTableGameTests {
                             .anyMatch(entity -> entity.getItem().is(Items.IRON_INGOT)), "cracking returns the real iron");
                     asTeamMember(fixture, () -> h.assertTrue(BlastTrialBlock.discoverBrick(fixture.player), "inspecting the shell reveals refractory firing"));
                     h.assertTrue(service.experimentRequirement(study, "fire").isEmpty(), "waits for refractory research");
+                    var waiting = service.snapshot().getList("research", Tag.TAG_COMPOUND).getCompound(0)
+                        .getCompound("stage").getList("waiting_for", Tag.TAG_COMPOUND);
+                    h.assertTrue(waiting.size() == 1 && waiting.getCompound(0).getBoolean("project")
+                        && waiting.getCompound(0).getString("title").equals("Ordinary Refractory Bricks"),
+                        "the journal names the project to finish after inspecting the cracked furnace");
                     service.produce(KnowledgeElement.result(brick), new AcquisitionSource("test", Optional.empty(), level.getGameTime()));
+                    var resumed = service.snapshot().getList("research", Tag.TAG_COMPOUND).getCompound(0);
+                    h.assertTrue(resumed.getString("id").equals(study.toString())
+                        && resumed.getCompound("stage").getList("waiting_for", Tag.TAG_COMPOUND).isEmpty(),
+                        "learning the result immediately restores the same run's trial page");
                     level.removeBlock(shell, false);
                     town.stock(refractory.asItem(), 1);
                     // The town simulation may clear the fixture resident's dummy house between authorizations.

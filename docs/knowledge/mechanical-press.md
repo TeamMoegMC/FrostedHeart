@@ -1,7 +1,7 @@
 # 机械冷成型与往复运动
 
 - 状态｜已实现
-- 核对日期｜2026-12-06
+- 核对日期｜2026-12-12
 - 范围｜TWR 辊压机的发现、台架实验、往复运动制图、配方与旧档
 - 源码锚点｜`KnowledgeBehaviorBridge.attackBlock`、`StageDefinition.ExperimentReview`、`KnowledgeService.settleExperiment`、`ResearchStages.reviewExperiment`、`DraftingSheet`、`LegacyResearchBridge`
 
@@ -15,7 +15,7 @@
 
 1. 在绘图台用辊压机想法和齿轮设计开题。做一次「用完零件的拼图」，确认后推进到首试。
 2. 在封闭实验室的实验台周围留出 5×5、高 5 格的场地。在场地里的两张实验桌上分别摆一根传动轴和一个普通齿轮，在实验台启动试验。计时 200 游戏刻，按 20 TPS 为 10 秒。两件试件在结算后留在原桌上。
-3. 首试结算时检查本队有效成果。有「曲柄滑块的往复运动」或「机械设计基础」即可直接回绘图台定稿。若都没有，压头会随轴摆动，实验台显示原因，本队得到往复运动想法，原项目等待原理研究。此时可在同一绘图台另开项目。
+3. 首试结算时检查本队有效成果。有「曲柄滑块的往复运动」或「机械设计基础」即可直接回绘图台定稿。若都没有，压头会随轴摆动，实验台显示原因，本队得到往复运动想法。原研究显示「等待研究成果」，提示完成「旋转与直线往复运动」研究或取得「机械设计基础」。此时可在同一绘图台另开项目。
 4. 取得任一认可的 Finding 后，回辊压机项目推进，重新完成一次独立出题的「用完零件的拼图」，再带同样的两件试件完成复试。最后在绘图台定稿，解锁工作台合成辊压机的配方 `the_winter_rescue:research/mechanical_press`。[项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/mechanical_press.json) · [设计成果](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/results/mechanical_press_design.json)
 
 ## 曲柄滑块行程图

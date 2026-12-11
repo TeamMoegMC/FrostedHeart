@@ -25,6 +25,7 @@ import com.teammoeg.frostedresearch.knowledge.model.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
@@ -177,12 +178,27 @@ public final class KnowledgeJournalData {
     /**
      * A research run: {@code status} is open, completed or abandoned; open runs carry their requirement progress.
      */
-    public record Stage(String id,Component title,Component objective,Component method,boolean ready,boolean last,boolean available,List<Component> conclusions,List<String> recipes) {
+    public record Stage(String id, Component title, Component objective, Component method, boolean ready,
+                        boolean last, boolean available, List<Component> conclusions, List<String> recipes,
+                        List<Component> waitingFor) {
         static Stage read(CompoundTag tag) {
             return new Stage(tag.getString("id"),KnowledgePresentation.text(tag.getString("title")),KnowledgePresentation.text(tag.getString("objective")),
                 KnowledgePresentation.text(tag.getString("method")),tag.getBoolean("ready"),tag.getBoolean("last"),tag.getBoolean("available"),
                 tag.getList("conclusions",Tag.TAG_STRING).stream().map(t -> KnowledgePresentation.text(t.getAsString())).toList(),
-                tag.getList("temporary_recipes",Tag.TAG_STRING).stream().map(Tag::getAsString).toList());
+                tag.getList("temporary_recipes",Tag.TAG_STRING).stream().map(Tag::getAsString).toList(),
+                tag.getList("waiting_for", Tag.TAG_COMPOUND).stream().map(CompoundTag.class::cast)
+                    .map(option -> KnowledgePresentation.t(option.getBoolean("project")
+                        ? "research.wait.complete_project" : "research.wait.obtain_result",
+                        KnowledgePresentation.text(option.getString("title")))).toList());
+        }
+
+        public boolean waitingForResearch() {
+            return !waitingFor.isEmpty();
+        }
+
+        public Component waitInstruction() {
+            var options = ComponentUtils.formatList(waitingFor, KnowledgePresentation.t("research.wait.or"));
+            return KnowledgePresentation.t("research.wait.then_continue", options);
         }
     }
     public record Run(String id, String project, Component title, String status, List<KnowledgeKey> origins, List<Requirement> requirements, Stage stage, long time, int number, int copies) {
@@ -191,6 +207,11 @@ public final class KnowledgeJournalData {
         }
         public boolean open() {
             return status.equals("open");
+        }
+
+        /** Tasks shown on the research page while the stage is actionable. */
+        public List<Requirement> journalRequirements() {
+            return stage.waitingForResearch() ? List.of() : requirements;
         }
     }
 
@@ -535,6 +556,7 @@ public final class KnowledgeJournalData {
         return options.stream().filter(r -> r.id().equals(selected)).findFirst().orElse(options.isEmpty()?null:options.get(0));
     }
     public static Component runLabel(Run run) {
+        if (run.stage().waitingForResearch()) return KnowledgePresentation.t("research.run_waiting", run.number());
         long done=run.requirements().stream().filter(Requirement::satisfied).count();
         return run.stage().title().getString().isBlank()
             ? KnowledgePresentation.t("research.run_tasks",run.number(),done,run.requirements().size())

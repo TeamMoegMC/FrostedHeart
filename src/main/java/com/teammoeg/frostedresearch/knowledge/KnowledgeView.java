@@ -22,6 +22,7 @@ package com.teammoeg.frostedresearch.knowledge;
 
 import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
+import com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock;
 import com.teammoeg.frostedresearch.knowledge.labor.LaborReport;
 import com.teammoeg.frostedresearch.knowledge.link.LinkMatcher;
 import com.teammoeg.frostedresearch.knowledge.link.TagLookup;
@@ -165,8 +166,8 @@ public final class KnowledgeView {
             results.addAll(stageResults.getOrDefault(record.id().toString(), Set.of()));
             tag.put("results", KnowledgeState.encode(KnowledgeKey.CODEC.listOf(), List.copyOf(results)));
             tag.putString("status", service.legacyCompleted(record.project()) && record.open() ? "legacy_superseded" : service.standby(record.id()) ? "standby" : record.open() ? "open" : record.completed() ? "completed" : "abandoned");
+            ListTag requirements = new ListTag();
             if (record.open()) {
-                ListTag requirements = new ListTag();
                 for (ProjectRequirement requirement : service.requirements(record))
                     requirements.add(progress(service, record, requirement, pool));
                 tag.put("requirements", requirements);
@@ -177,7 +178,7 @@ public final class KnowledgeView {
                         reports.put(task, KnowledgeState.encode(ResearchHistory.PumpReport.CODEC, report)));
                 tag.put("pump_reports", reports);
             }
-            tag.put("stage", stage(service,record));
+            tag.put("stage", stage(service, record, tag.getString("status").equals("open"), requirements));
             research.add(tag);
         });
         view.put("research", research);
@@ -319,7 +320,7 @@ public final class KnowledgeView {
         project.put("groups", groups);
     }
 
-    private static CompoundTag stage(KnowledgeService service,ResearchHistory raw) {
+    private static CompoundTag stage(KnowledgeService service, ResearchHistory raw, boolean open, ListTag requirements) {
         var run=ResearchStages.prepare(service,raw);var tag=new CompoundTag();
         var project=KnowledgeDefinitions.current().projects().get(run.project());
         if(project==null || project.stages().isEmpty()) return tag;
@@ -331,6 +332,11 @@ public final class KnowledgeView {
             if(visit!=null) {
                 tag.putBoolean("ready",visit.ready());
                 tag.putString("method",stage.variants().stream().filter(v -> v.id().equals(visit.variant())).findFirst().flatMap(v -> v.method()).orElse(stage.method()));
+                if (open && !visit.ready() && ResearchStages.available(run)) {
+                    var results = stage.experimentReview().filter(review -> !review.satisfiedBy(service::isActive))
+                        .map(review -> review.resultsAny()).orElseGet(() -> experimentResearchNeeded(requirements));
+                    if (!results.isEmpty()) tag.put("waiting_for", researchOptions(service, results));
+                }
             }
         });
         var conclusions=new ListTag();var recipes=new ListTag();
@@ -340,6 +346,30 @@ public final class KnowledgeView {
             visit.temporaryRecipes().forEach(recipe -> recipes.add(StringTag.valueOf(recipe.toString())));
         }
         tag.put("conclusions",conclusions);tag.put("temporary_recipes",recipes);return tag;
+    }
+
+    /** A stage waits when all its remaining required tasks are blocked on research. */
+    private static List<ResourceLocation> experimentResearchNeeded(ListTag requirements) {
+        var pending = requirements.stream().map(CompoundTag.class::cast)
+            .filter(req -> !req.getBoolean("optional") && !req.getBoolean("satisfied")).toList();
+        if (pending.stream().anyMatch(req -> !req.contains("waiting_for_result"))) return List.of();
+        return pending.stream().map(req -> new ResourceLocation(req.getString("waiting_for_result"))).distinct().toList();
+    }
+
+    /** Names the project that grants each alternative or the result itself when it comes from elsewhere. */
+    private static ListTag researchOptions(KnowledgeService service, List<ResourceLocation> results) {
+        var snapshot = KnowledgeDefinitions.current();
+        var options = new ListTag();
+        for (var result : results) {
+            var project = snapshot.orderedProjects().stream().map(snapshot.projects()::get)
+                .filter(definition -> !definition.title().isBlank() && definition.results().contains(result)).findFirst();
+            var option = new CompoundTag();
+            option.putBoolean("project", project.isPresent());
+            option.putString("title", project.map(definition -> definition.title())
+                .orElseGet(() -> service.describe(KnowledgeKey.result(result)).title()));
+            if (!options.contains(option)) options.add(option);
+        }
+        return options;
     }
 
     /**
@@ -454,7 +484,10 @@ public final class KnowledgeView {
                                         List<KnowledgeElement> pool) {
         var planned = requirement.forExperimentPlanning(service::isActive);
         CompoundTag tag = requirement(planned.orElse(requirement));
-        if (planned.isEmpty()) tag.putInt("duration", 0);
+        if (planned.isEmpty()) {
+            tag.putInt("duration", 0);
+            tag.putString("waiting_for_result", BlastTrialBlock.waitingForResearch().toString());
+        }
         var stageRun=ResearchStages.prepare(service,run);
         ResearchStages.tasks(stageRun).stream().filter(t -> t.requirement().id().equals(requirement.id())).findFirst().ifPresent(task -> {
             tag.putBoolean("optional",task.optional());tag.putString("method",task.method());

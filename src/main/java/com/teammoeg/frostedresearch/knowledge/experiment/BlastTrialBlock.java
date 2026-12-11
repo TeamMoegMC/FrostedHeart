@@ -84,6 +84,11 @@ public final class BlastTrialBlock extends Block implements EntityBlock {
         return FRContents.Blocks.SANDY_BLAST_TRIAL.get();
     }
 
+    /** Returns the research result to display when the team is between prototype materials. */
+    public static ResourceLocation waitingForResearch() {
+        return new ResourceLocation(BRICK.id());
+    }
+
     boolean refractory() { return refractory; }
 
     /** Game ticks to burn through a single charge. */

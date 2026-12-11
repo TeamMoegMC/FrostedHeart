@@ -121,7 +121,15 @@ public final class StageResearchGameTests {
                 helper.assertTrue(!reloaded.recordExperiment(run, "first").succeeded()
                         && !reloaded.advanceStage(run, "wait").succeeded()
                         && !reloaded.requirementsMet(run), "stale table callback, another team and restart cannot release the trial");
+                var waiting = reloaded.snapshot().getList("research", Tag.TAG_COMPOUND).getCompound(0)
+                    .getCompound("stage").getList("waiting_for", Tag.TAG_COMPOUND);
+                helper.assertTrue(waiting.size() == 2 && waiting.getCompound(0).getString("title").equals("Theory")
+                    && waiting.getCompound(1).getString("title").equals("Alternate"),
+                    "the journal names either result that lets this study continue after reloading");
                 reloaded.learn(KnowledgeElement.result(id(result)), SOURCE, KnowledgeService.Grant.NORMAL);
+                helper.assertTrue(reloaded.snapshot().getList("research", Tag.TAG_COMPOUND).getCompound(0)
+                    .getCompound("stage").getList("waiting_for", Tag.TAG_COMPOUND).isEmpty(),
+                    "the journal releases the waiting status after either result comes in");
                 helper.assertTrue(reloaded.state().research().get(run).stageState().visits().get("wait").ready()
                         && reloaded.advanceStage(run, "wait").succeeded(), "learning either result immediately releases the same saved run");
                 helper.assertTrue(!reloaded.advanceStage(run, "retry_layout").succeeded()

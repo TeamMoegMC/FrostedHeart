@@ -1,7 +1,7 @@
 # 简易高炉与正式高炉接续
 
 - Status: Current
-- Last verified: `2026-12-11`
+- Last verified: `2026-12-12`
 - Scope: 《冬季救援》的简易高炉想法、方块设计、单方块试烧、正式高炉砖和高炉成形权限。
 - Anchors: [正式项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/blast_furnace.json)、[试烧方块](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/BlastTrialBlock.java)、[正式高炉砖配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes/shaped/change.js)、[T2 任务书](../../../TheWinterRescue/config/ftbquests/quests/chapters/t2.snbt)。
 
@@ -23,7 +23,7 @@
 
 **每台样机试烧一炉。** 玩家先手持一枚铁锭右键装料，再手持足量的同种高炉燃料右键点火。两种样机都需要合计至少 1,200 游戏刻的燃料，份数按 IE 的高炉燃料燃烧时长换算。砂质样机烧 300 游戏刻后碎裂，返还铁锭并留下碎炉。耐火样机烧 900 游戏刻后完成一炉，产出一锭铸铁和一份矿渣，并记入本队本轮的试烧任务。时间和产物固定在 `BlastTrialBlock`。
 
-观察、检视或用手持碎炉右键绘图台都会取得 `the_winter_rescue:refractory_firing` 想法。耐火样机完成后，玩家回绘图台定稿，同时取得：
+观察炉体、检视碎炉物品或手持碎炉右键绘图台，都可取得 `the_winter_rescue:refractory_firing` 想法。队伍有想法但还未掌握烧制成果时，研究页显示「等待研究成果」，提示去完成「普通耐火砖」。成果入档后，原来的高炉研究恢复显示耐火样机试烧任务。耐火样机完成后，玩家回绘图台定稿，同时取得：
 
 - `the_winter_rescue:blast_brick_design`：正式高炉砖配方和碎样机回收配方。
 - `the_winter_rescue:blast_furnace_construction`：`immersiveengineering:multiblocks/blast_furnace` 成形权限。

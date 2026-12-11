@@ -773,8 +773,10 @@ public final class KnowledgeLayer extends UILayer {
         if (current != null && !current.stage().id().isBlank() && !current.stage().objective().getString().isBlank()) {
             summary.add(current.stage().objective());
         }
-        if (current != null && !current.requirements().isEmpty()) {
-            for (var req : current.requirements()) {
+        if (current != null && current.stage().waitingForResearch()) {
+            summary.add(current.stage().waitInstruction());
+        } else if (current != null) {
+            for (var req : current.journalRequirements()) {
                 Component line = Component.literal((req.satisfied() ? "● " : "○ ")).append(req.title());
                 summary.add(line);
             }
@@ -909,7 +911,7 @@ public final class KnowledgeLayer extends UILayer {
         int rx = dossierRightX, rw = dossierRightW;
         int rTop = pageTop + (dossierSplit ? 22 : (run != null && choices.size() > 1 ? 22 : 4));
         int rBottom = dossierBottom;
-        var requirements = run != null ? run.requirements() : project.requirements();
+        var requirements = run != null ? run.journalRequirements() : project.requirements();
         boolean actionable = requirements.stream().anyMatch(r -> !r.type().equals("observation"));
 
         List<Component> paragraphs = new ArrayList<>();
@@ -979,9 +981,11 @@ public final class KnowledgeLayer extends UILayer {
             int contentY = rTop;
             if (requirements.isEmpty()) {
                 if (displayed != null && !displayed.stage().id().isBlank()) {
-                    List.of(displayed.stage().title(), displayed.stage().objective(), displayed.stage().method()).stream()
+                    var stage = displayed.stage();
+                    var instruction = stage.waitingForResearch() ? stage.waitInstruction() : stage.method();
+                    List.of(stage.title(), stage.objective(), instruction).stream()
                             .filter(text -> !text.getString().isBlank()).forEach(paragraphs::add);
-                    paragraphs.addAll(displayed.stage().conclusions());
+                    if (!stage.waitingForResearch()) paragraphs.addAll(stage.conclusions());
                     if (run != null && !run.stage().available()) paragraphs.add(t("research.stage_unavailable"));
                 }
                 if (!project.staged()) paragraphs.add(t("research.no_steps"));
@@ -1387,6 +1391,7 @@ public final class KnowledgeLayer extends UILayer {
         var run = selectedRun(project.id());
         if (project.startStatus().equals("ALREADY_OWNED")) return t("research.state.completed");
         if (project.startStatus().equals("LEGACY_COMPLETED")) return Component.translatable("knowledge.frostedresearch.research.legacy_completed");
+        if (run != null && run.stage().waitingForResearch()) return t("research.state.waiting_for_research");
         if (run != null)
             return !run.requirements().isEmpty() && run.requirements().stream().allMatch(KnowledgeJournalData.Requirement::satisfied)
                     ? t("research.state.completable")
@@ -1406,6 +1411,7 @@ public final class KnowledgeLayer extends UILayer {
         if (project.startStatus().equals("ALREADY_OWNED") || project.startStatus().equals("LEGACY_COMPLETED")
                 || (project.completed() && !project.startStatus().equals("LEARNABLE"))) return GOLD;
         if (run != null) {
+            if (run.stage().waitingForResearch()) return GOLD;
             boolean done = !run.requirements().isEmpty() && run.requirements().stream().allMatch(KnowledgeJournalData.Requirement::satisfied);
             return done ? PINE : ACCENT;
         }
@@ -1646,7 +1652,7 @@ public final class KnowledgeLayer extends UILayer {
                 if (!project.title().getString().toLowerCase(Locale.ROOT).contains(needle)) continue;
                 var run = selectedRun(project.id());
                 float progress = -1f;
-                if (run != null && !run.requirements().isEmpty()) {
+                if (run != null && !run.journalRequirements().isEmpty()) {
                     long done = run.requirements().stream().filter(KnowledgeJournalData.Requirement::satisfied).count();
                     progress = done / (float) run.requirements().size();
                 } else if (project.completed() || project.startStatus().equals("ALREADY_OWNED") || project.startStatus().equals("LEGACY_COMPLETED")) {
@@ -2126,7 +2132,7 @@ public final class KnowledgeLayer extends UILayer {
             JournalDraw.brassRule(g, rx, ry + 29, rw);
 
             int cy = ry + 36;
-            if (run != null) {
+            if (run != null && !run.stage().waitingForResearch()) {
                 long done = run.requirements().stream().filter(KnowledgeJournalData.Requirement::satisfied).count();
                 int total = run.requirements().size();
                 float share = total > 0 ? done / (float) total : 0f;
@@ -2239,7 +2245,7 @@ public final class KnowledgeLayer extends UILayer {
             }
 
             // Progress bar for active runs
-            if (run != null && !run.requirements().isEmpty() && cy + 16 < bottomGuard) {
+            if (run != null && !run.journalRequirements().isEmpty() && cy + 16 < bottomGuard) {
                 long done = run.requirements().stream().filter(KnowledgeJournalData.Requirement::satisfied).count();
                 int total = run.requirements().size();
                 JournalDraw.progressBar(g, lx, cy, lw, 8, done / (float) total, accent, false);
@@ -2248,11 +2254,13 @@ public final class KnowledgeLayer extends UILayer {
 
             // Current stage pinned card (content-fitted height when staged and active)
             if (run != null && !run.stage().id().isBlank() && cy + 28 < bottomGuard) {
-                var objLines = run.stage().objective().getString().isBlank()
+                boolean waiting = run.stage().waitingForResearch();
+                var objective = waiting ? run.stage().waitInstruction() : run.stage().objective();
+                var objLines = objective.getString().isBlank()
                         ? List.<net.minecraft.util.FormattedCharSequence>of()
-                        : getFont().split(run.stage().objective(), Math.max(20, lw - 14));
+                        : getFont().split(objective, Math.max(20, lw - 14));
                 int objRows = Math.min(2, objLines.size());
-                boolean hasRecipes = !run.stage().recipes().isEmpty() && Minecraft.getInstance().level != null;
+                boolean hasRecipes = !waiting && !run.stage().recipes().isEmpty() && Minecraft.getInstance().level != null;
                 long stageDone = run.requirements().stream().filter(KnowledgeJournalData.Requirement::satisfied).count();
                 int stageTotal = run.requirements().size();
                 int neededH = 18 + (objRows > 0 ? objRows * 10 + 3 : (stageTotal > 0 ? 11 : 2)) + (hasRecipes ? 19 : 0);
