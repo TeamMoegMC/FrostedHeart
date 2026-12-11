@@ -235,6 +235,17 @@ public final class SkyTables {
         return settings.nanobotOpticalDepth() * atmosphere.nanobotBands.megatonsForUnitOpticalDepth();
     }
 
+    /**
+     * Writes the atmospheric transmittance from the given altitude above ground along a ray with vertical sine sunSine
+     * to the top of the atmosphere into result, without allocating. Returns zero when the ray hits the planet.
+     */
+    public void sampleTransmittance(double altitudeKm, double sunSine, double[] result) {
+        double clampedAltitudeMeters = Math.max(0.0,
+                Math.min(SkyAtmosphere.ATMOSPHERE_HEIGHT, altitudeKm * 1000.0));
+        double clampedSunSine = Math.max(-1.0, Math.min(1.0, sunSine));
+        transmittance.sample(SkyAtmosphere.GROUND_RADIUS + clampedAltitudeMeters, clampedSunSine, result);
+    }
+
     private void buildMultipleScattering() {
         double[] secondOrder = new double[CHANNELS];
         double[] transfer = new double[CHANNELS];

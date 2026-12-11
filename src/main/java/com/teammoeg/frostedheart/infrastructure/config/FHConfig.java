@@ -26,6 +26,7 @@ import com.teammoeg.frostedheart.content.climate.FHTemperatureDifficulty;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.ClimateEventModel;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClockSource;
 import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
+import com.teammoeg.frostedheart.content.climate.sound.WeatherSoundSetting;
 import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
 import com.teammoeg.frostedheart.content.town.model.TownModelParameters;
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -209,6 +210,10 @@ public class FHConfig {
 				.comment("Draws the overworld sky from light scattered by air, titanium dioxide nanobots, and ice crystals. Off when a shader pack is active.")
 				.define("enabled", true);
 			SkySetting.define(builder);
+			builder.pop();
+
+			builder.push("WeatherSound");
+			WeatherSoundSetting.define(builder);
 			builder.pop();
 
 
@@ -643,6 +648,7 @@ public class FHConfig {
 			public final ForgeConfigSpec.BooleanValue enableSnowAccumulationDuringWeather;
 			public final ForgeConfigSpec.IntValue snowAccumulationDifficulty;
 			public final ForgeConfigSpec.BooleanValue enableSnowAccumulationDuringWorldgen;
+			public final ForgeConfigSpec.BooleanValue enableSnowStructureDrifts;
 
 			WorldGen(ForgeConfigSpec.Builder builder) {
 				builder.push("Worldgen");
@@ -652,6 +658,8 @@ public class FHConfig {
 					.defineInRange("snowAccumulationDifficulty", 16, 1, Integer.MAX_VALUE);
 				enableSnowAccumulationDuringWorldgen = builder.comment("Enables snow accumulation during world generation.")
 					.define("enableSnowAccumulationDuringWorldgen", false);
+				enableSnowStructureDrifts = builder.comment("Enables directional snowdrifts that bank up against tall structure walls and cliffs.")
+					.define("enableSnowStructureDrifts", true);
 				builder.pop();
 
 			}
