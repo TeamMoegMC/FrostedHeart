@@ -547,6 +547,23 @@ public final class WeatherFogRenderer {
         return Math.min(HeightFog.MAXIMUM_OPTICAL_DEPTH, opticalDepth);
     }
 
+    public static void onLevelUnload() {
+        keptFrameLevel = null;
+        fluidCheckFrame = -1L;
+        fluidCheckLevel = null;
+        fluidCheckCamera = null;
+        fluidCheckX = Double.NaN;
+        fluidCheckY = Double.NaN;
+        fluidCheckZ = Double.NaN;
+        cachedFluidInCamera = FogType.NONE;
+        frameCamera = null;
+        capturedMainTarget = null;
+        translucentCaptured = false;
+        translucentFogActive = false;
+        nearCavityQuery.clear();
+        FogCavityMap.onLevelChanged(null);
+    }
+
     /**
      * Records the frame's camera and partial tick at the start of LevelRenderer.renderLevel so the translucent terrain
      * hooks have the same inputs as RenderLevelStageEvent. Allocates nothing.

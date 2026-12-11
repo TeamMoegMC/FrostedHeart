@@ -667,6 +667,27 @@ public final class SnowfallRenderer {
         depthTilesProgram.use();
     }
 
+    public static void onLevelUnload() {
+        resetForLevel(null);
+    }
+
+    private static void resetForLevel(@Nullable ClientLevel level) {
+        filledLevel = null;
+        stateFilled = false;
+        filledCapacity = 0;
+        activeBoxTier = 0;
+        turbulenceDrift.reset();
+        farDrift.reset();
+        farVerticalDrift.reset();
+        farHasVisible = false;
+        depthTilesReady = false;
+        opaqueDepthTilesFrameNumber = -1L;
+        lastFarActiveShells = 0;
+        lastFarMaxRange = 0.0;
+        SnowLeeMap.onLevelChanged(level);
+        SnowDebugView.reset();
+    }
+
     /**
      * Draws flakes and splats that sit behind visible translucent terrain (and in front of opaque terrain) onto
      * mainTarget before translucent terrain is composited over it. Updates the flake simulation once for this frame so
@@ -678,20 +699,7 @@ public final class SnowfallRenderer {
             return;
         }
         if (level != filledLevel) {
-            filledLevel = null;
-            stateFilled = false;
-            filledCapacity = 0;
-            activeBoxTier = 0;
-            turbulenceDrift.reset();
-            farDrift.reset();
-            farVerticalDrift.reset();
-            farHasVisible = false;
-            depthTilesReady = false;
-            opaqueDepthTilesFrameNumber = -1L;
-            lastFarActiveShells = 0;
-            lastFarMaxRange = 0.0;
-            SnowLeeMap.onLevelChanged(level);
-            SnowDebugView.reset();
+            resetForLevel(level);
         }
         if (!canDrawThisFrame()) {
             return;
@@ -721,20 +729,7 @@ public final class SnowfallRenderer {
         lastBlowingAskedCount = 0.0;
         ClientLevel level = Minecraft.getInstance().level;
         if (level != filledLevel) {
-            filledLevel = null;
-            stateFilled = false;
-            filledCapacity = 0;
-            activeBoxTier = 0;
-            turbulenceDrift.reset();
-            farDrift.reset();
-            farVerticalDrift.reset();
-            farHasVisible = false;
-            depthTilesReady = false;
-            opaqueDepthTilesFrameNumber = -1L;
-            lastFarActiveShells = 0;
-            lastFarMaxRange = 0.0;
-            SnowLeeMap.onLevelChanged(level);
-            SnowDebugView.reset();
+            resetForLevel(level);
         }
         if (level != null && ownsPrecipitation(level)) {
             FlakeShapeTexture.prepare();

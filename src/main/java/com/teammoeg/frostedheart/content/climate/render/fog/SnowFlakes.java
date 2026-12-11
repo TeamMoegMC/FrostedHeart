@@ -345,7 +345,7 @@ public final class SnowFlakes {
      */
     public static double maxDrift(double snowMaxDrift, double blizzardMaxDrift, double stormIntensity) {
         double snow = Double.isFinite(snowMaxDrift) && snowMaxDrift > 0.0 ? snowMaxDrift : 0.0;
-        double blizzard = Double.isFinite(blizzardMaxDrift) && blizzardMaxDrift > 0.0 ? blizzardMaxDrift : snow;
+        double blizzard = Double.isFinite(blizzardMaxDrift) && blizzardMaxDrift >= 0.0 ? blizzardMaxDrift : snow;
         double storm = Double.isFinite(stormIntensity) ? clamp(stormIntensity) : 0.0;
         return snow + (blizzard - snow) * storm;
     }

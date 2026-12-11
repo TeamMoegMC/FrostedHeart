@@ -201,6 +201,9 @@ public final class SnowFlakesGameTests {
         checkNear(helper, "maxDrift halfway", SnowFlakes.maxDrift(snowMaxDrift, blizzardMaxDrift, 0.5), 7.0);
         checkNear(helper, "maxDrift in a blizzard", SnowFlakes.maxDrift(snowMaxDrift, blizzardMaxDrift, 1.0),
                 blizzardMaxDrift);
+        checkNear(helper, "maxDrift in a blizzard with a cap of 0", SnowFlakes.maxDrift(snowMaxDrift, 0.0, 1.0), 0.0);
+        checkNear(helper, "maxDrift halfway with a cap of 0", SnowFlakes.maxDrift(snowMaxDrift, 0.0, 0.5),
+                0.5 * snowMaxDrift);
         double[] fallSpeeds = {0.6, 1.2, 1.8};
         for (double fallSpeed : fallSpeeds) {
             double limit = snowMaxDrift * fallSpeed;

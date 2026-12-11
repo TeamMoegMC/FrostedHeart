@@ -141,13 +141,13 @@ public final class ClimateBlockUpdates {
                             }
                         }
 
-                        // Fast gate custom plant temperature logic:
-                        // only enter the method if this block actually has plant temperature data.
                         if (!handled && SnowyLeaves.isSnowableLeaf(blockstate2))
                         {
                             handled = SnowyLeafRules.randomTickLeaf(level, pChunk, blockpos3, blockstate2, isSnowing);
                         }
 
+                        // Fast gate custom plant temperature logic:
+                        // only enter the method if this block actually has plant temperature data.
                         if (!handled)
                         {
                             PlantTempData plantData = PlantTempData.getPlantData(blockstate2.getBlock());
@@ -156,11 +156,6 @@ public final class ClimateBlockUpdates {
                                 handled = updatePlantBasedOnTemperature(
                                         level, blockpos3, plantData);
                             }
-                        }
-
-                        if (!handled && SnowyLeaves.isSnowableLeaf(blockstate2))
-                        {
-                            handled = SnowyLeafRules.randomTickLeaf(level, pChunk, blockpos3, blockstate2, isSnowing);
                         }
 
                         if (!handled)

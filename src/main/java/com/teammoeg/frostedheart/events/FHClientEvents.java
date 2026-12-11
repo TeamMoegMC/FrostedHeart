@@ -456,6 +456,8 @@ public class FHClientEvents {
             ClientWeatherFrame.INSTANCE.invalidate();
             SpatialWeatherRenderer.INSTANCE.reset();
             WeatherSoundLoop.INSTANCE.stop(Minecraft.getInstance());
+            WeatherFogRenderer.onLevelUnload();
+            SnowfallRenderer.onLevelUnload();
         }
     }
 
