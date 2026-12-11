@@ -168,3 +168,6 @@ run-online-latency/
 /Scripts/diagnostics/ThermalCallbackRetentionProof.java
 /docs/climate/validation/infrared-natural-cooling-2026-11-08.png
 /docs/climate/validation/infrared-streaming-e2e-2026-11-08.png
+
+# Editable weapon projects stay local. Commit generated resources.
+/art/weapons/*/*.bbmodel

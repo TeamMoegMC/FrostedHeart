@@ -96,7 +96,8 @@ public final class GreyboxClient {
     private static boolean chargingKeySent, auxiliaryKeySent, releaseInput;
     private static long returnSession;
     private static int returnStart;
-    private static final Playback OWN = new Playback();
+    private static final TrackedWeapons.View OWN_VIEW = new TrackedWeapons.View();
+    private static final Playback OWN = OWN_VIEW.motion;
     private static final InspectionGesture INSPECTION = new InspectionGesture();
     private static final TrackedWeapons REMOTE = new TrackedWeapons();
     private static boolean aimHeld;
@@ -360,6 +361,7 @@ public final class GreyboxClient {
         session = 0;
         sequence = 0;
         boundStack = null;
+        OWN_VIEW.releaseFrame();
         seenStack = null;
         lastLocalStack = null;
         OWN.update(0, Phase.UNBOUND, 0, 0, clientTick);
@@ -380,6 +382,7 @@ public final class GreyboxClient {
                         || mc.player.getInventory().selected != slot || message.stackId() == null) return;
                 if (!OWN.acceptRevision(message.session(), message.revision())) return;
                 if (session != message.session()) {
+                    OWN_VIEW.releaseFrame();
                     sequence = 0;
                     clearInspection();
                 }
@@ -455,12 +458,11 @@ public final class GreyboxClient {
     }
 
     /** Read the existing equipment snapshot for a held view, without attaching state to GUI stacks. */
-    static Playback heldPlayback(ItemStack stack) {
+    static TrackedWeapons.View heldView(ItemStack stack) {
         UUID identity = GreyboxItem.identity(stack);
         if (identity == null) return null;
-        if (identity.equals(boundStack)) return OWN.isBound() ? OWN : null;
-        Playback remote = REMOTE.get(identity);
-        return remote != null && remote.isBound() ? remote : null;
+        var view = identity.equals(boundStack) ? OWN_VIEW : REMOTE.view(identity);
+        return view != null && view.motion.isBound() ? view : null;
     }
 
     @Nullable

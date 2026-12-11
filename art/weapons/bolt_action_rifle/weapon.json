@@ -16,7 +16,7 @@
     "refillSound": "minecraft:item.crossbow.loading_end"
   },
   "presentation": {
-    "model": "frostedheart:item/woodtrim/parts",
+    "model": "frostedheart:item/bolt_action_rifle/bolt_action_rifle",
     "rig": "frostedheart:animations/handheld/woodtrim.json",
     "firstPerson": {
       "pivot": [0.5, 0.483, 0.835],
@@ -45,7 +45,7 @@
     "itemModel": {
       "parent": "builtin/entity",
       "gui_light": "side",
-      "textures": {"particle": "frostedheart:item/woodtrim/atlas"},
+      "textures": {"particle": "frostedheart:item/bolt_action_rifle/atlas"},
       "display": {
         "gui": {"rotation": [40, -64, 0], "scale": [0.94, 0.94, 0.94]},
         "ground": {"rotation": [10, -25, -7], "translation": [0, 2, 0], "scale": [0.48, 0.48, 0.48]},

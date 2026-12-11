@@ -1,5 +1,5 @@
 {
-  "model": "frostedheart:item/woodtrim/parts",
+  "model": "frostedheart:item/bolt_action_rifle/bolt_action_rifle",
   "rig": "frostedheart:animations/handheld/woodtrim.json",
   "firstPerson": {
     "pivot": [
@@ -154,13 +154,13 @@
   "view": "frostedheart:animations/handheld/woodtrim_view.json",
   "props": {
     "fx_shell": {
-      "model": "frostedheart:item/woodtrim/fx_shell"
+      "model": "frostedheart:item/bolt_action_rifle/fx_shell"
     },
     "refill_cartridge": {
-      "model": "frostedheart:item/woodtrim/refill_cartridge"
+      "model": "frostedheart:item/bolt_action_rifle/refill_cartridge"
     },
     "refill_supply_round": {
-      "model": "frostedheart:item/woodtrim/refill_cartridge"
+      "model": "frostedheart:item/bolt_action_rifle/refill_cartridge"
     }
   }
 }

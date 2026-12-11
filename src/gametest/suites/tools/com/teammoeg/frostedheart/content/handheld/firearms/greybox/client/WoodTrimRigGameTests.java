@@ -471,28 +471,46 @@ public final class WoodTrimRigGameTests {
         helper.succeed();
     }
 
-    /** The previous holder may leave tracking after a new holder has already acquired the same stack. */
+    /** Observer frames follow the equipment lease, including transfers with delayed packets. */
     @GameTest(template = "phase0a_empty")
     public static void transferredStackRetainsNewHolder(GameTestHelper helper) {
         var tracked = new TrackedWeapons();
         var stack = java.util.UUID.randomUUID();
         var ready = com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxActions.Phase.READY;
         var unbound = com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxActions.Phase.UNBOUND;
-        var first = tracked.accept(1, stack, 10, 1, ready, 1);
-        first.update(10, ready, 0, 0, 1);
-        tracked.accept(1, stack, 10, 2, unbound, 2);
-        var next = tracked.accept(2, stack, 11, 1, ready, 3);
-        next.update(11, ready, 0, 0, 3);
-        tracked.leave(1, 4);
-        helper.assertTrue(tracked.get(stack) == next && next.isBound(), "Previous holder erased new holder's playback");
-        // New holder can arrive before the old UNBOUND. A later update from the old lease cannot reclaim the item.
-        var newer = tracked.accept(3, stack, 12, 1, ready, 5);
-        newer.update(12, ready, 0, 0, 5);
-        helper.assertTrue(!next.isBound() && tracked.accept(2, stack, 11, 2, ready, 6) == null,
-                "Displaced lease reclaimed the item");
-        tracked.accept(2, stack, 11, 3, unbound, 7);
-        tracked.leave(2, 8);
-        helper.assertTrue(tracked.get(stack) == newer, "Delayed UNBOUND removed the new holder");
+        tracked.accept(1, stack, 10, 1, ready, 1).update(10, ready, 0, 0, 1);
+        var first = tracked.view(stack);
+        var firstFrame = first.frame();
+        tracked.accept(1, stack, 10, 2, ready, 2);
+        helper.assertTrue(first.frame() == firstFrame, "Same session replaced its observer frame");
+        tracked.accept(1, stack, 10, 3, unbound, 3);
+        helper.assertTrue(tracked.view(stack) == null && first.frame() != firstFrame, "Unbind retained the old frame");
+
+        var next = tracked.accept(2, stack, 11, 1, ready, 4);
+        next.update(11, ready, 0, 0, 4);
+        var second = tracked.view(stack);
+        var secondFrame = second.frame();
+        tracked.leave(1, 5);
+        helper.assertTrue(tracked.view(stack) == second && next.isBound() && second.frame() == secondFrame,
+                "Previous holder erased the new holder's playback or pose");
+
+        // A new holder can also arrive before the old UNBOUND packet.
+        var newer = tracked.accept(3, stack, 12, 1, ready, 6);
+        newer.update(12, ready, 0, 0, 6);
+        var third = tracked.view(stack);
+        var thirdFrame = third.frame();
+        helper.assertTrue(!next.isBound() && second.frame() != secondFrame && thirdFrame != secondFrame
+                        && tracked.accept(2, stack, 11, 2, ready, 7) == null,
+                "Displaced lease retained its frame or reclaimed the item");
+        tracked.accept(2, stack, 11, 3, unbound, 8);
+        tracked.leave(2, 9);
+        helper.assertTrue(tracked.view(stack) == third && third.frame() == thirdFrame, "Late cleanup erased the new pose");
+
+        tracked.accept(3, stack, 13, 1, ready, 10).update(13, ready, 0, 0, 10);
+        var rebound = tracked.view(stack).frame();
+        helper.assertTrue(rebound != thirdFrame, "A new session inherited the old pose");
+        tracked.clear();
+        helper.assertTrue(tracked.view(stack) == null && third.frame() != rebound, "World exit retained an observer frame");
         helper.succeed();
     }
 
@@ -521,7 +539,7 @@ public final class WoodTrimRigGameTests {
         next.update(11, phase, 12, 12, 1);
         tracked.leave(previous, 2);
         helper.assertTrue(tracked.getHeld(previous, original) == null && tracked.getHeld(current, original) == next
-                && tracked.get(id) == next, "The pose and item paths must both follow the new holder");
+                && tracked.view(id).motion == next, "The pose and item paths must both follow the new holder");
         helper.succeed();
     }
 

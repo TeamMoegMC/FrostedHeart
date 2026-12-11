@@ -81,7 +81,6 @@ public final class GreyboxVisuals extends BlockEntityWithoutLevelRenderer {
     };
     private static GreyboxVisuals renderer;
     private final Minecraft client;
-    private final java.util.WeakHashMap<com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxMotion.Playback, FrostspineModels.Frame> views = new java.util.WeakHashMap<>();
     private final FrostspineModels.Frame unheld = new FrostspineModels.Frame();
 
     private GreyboxVisuals(Minecraft client) {
@@ -102,10 +101,11 @@ public final class GreyboxVisuals extends BlockEntityWithoutLevelRenderer {
         if (models != null) {
             boolean held = display.firstPerson() || display == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
                     || display == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
-            var playback = held ? GreyboxClient.heldPlayback(stack) : null;
+            var view = held ? GreyboxClient.heldView(stack) : null;
+            var playback = view == null ? null : view.motion;
             double now = GreyboxClient.frostspineClock(partialTick);
             int tick = (int) Math.floor(now);
-            var frame = playback == null ? unheld : views.computeIfAbsent(playback, ignored -> new FrostspineModels.Frame());
+            var frame = view == null ? unheld : view.frame();
             frame.prepare(models, item, playback);
             Cue cue = playback == null ? Cue.REST : GreyboxClient.phaseCue(playback.phase());
             float progress = playback == null ? 0 : playback.progress(tick, partialTick);
@@ -130,7 +130,8 @@ public final class GreyboxVisuals extends BlockEntityWithoutLevelRenderer {
     }
 
     static void chargeIndicator(ItemStack stack, PoseStack poses, MultiBufferSource buffers, int light, int overlay, float partial) {
-        indicator(stack, GreyboxClient.heldPlayback(stack), poses, buffers, light, overlay,
+        var view = GreyboxClient.heldView(stack);
+        indicator(stack, view == null ? null : view.motion, poses, buffers, light, overlay,
                 (int) GreyboxClient.frostspineClock(0), partial);
     }
 

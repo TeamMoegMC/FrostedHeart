@@ -219,6 +219,12 @@ def sampled_track(samples, frame, edges):
     return result
 
 
+def obj_coordinates(tables):
+    """Emit each distinct OBJ position, normal and UV in index order."""
+    return [prefix + ' ' + ' '.join(f'{x:.7f}' for x in value)
+            for prefix, values in tables.items() for value in values]
+
+
 def write_meshes(scene, root, nodes, rest, out):
     """Bake each mesh once in the same coordinate frame used by its animation bind pose."""
     profile = scene.profile
@@ -240,19 +246,18 @@ def write_meshes(scene, root, nodes, rest, out):
             parent = scene.parents[parent]
         if parent in by_index:
             meshes[by_index[parent]].append((index, element['mesh']))
-    children, props, prop_models = {}, {}, {}
+    obj_path = profile.model_file.with_suffix('.obj')
+    mtl_path = obj_path.with_suffix('.mtl')
+    coordinates = {'v': {}, 'vn': {}, 'vt': {}}
+    groups, prop_meshes, props = {}, {}, {}
     material_images = {}
     for name, entries in meshes.items():
         target = prop_textures.get(name, body_texture)
-        texture = profile.location(profile.texture_dir.relative_to('textures') / target)
-        model = {'loader': 'forge:obj', 'model': profile.location(profile.model_file.parent / f'{name}.obj'),
-                 'mtl_override': f'{target}.mtl', 'automatic_culling': False, 'flip_v': True,
-                 'textures': {'particle': texture}}
-        coordinates = {'v': {}, 'vn': {}, 'vt': {}}
+        is_prop = name in prop_textures
         faces = []
         textures = set()
         for index, mesh in entries:
-            bake = scene.basis @ scene.world(index, {} if name in prop_textures else rest, 0, root)
+            bake = scene.basis @ scene.world(index, {} if is_prop else rest, 0, root)
             for primitive in scene.doc['meshes'][mesh]['primitives']:
                 material = scene.doc['materials'][primitive['material']]
                 texture_idx = material['pbrMetallicRoughness']['baseColorTexture']['index']
@@ -271,11 +276,8 @@ def write_meshes(scene, root, nodes, rest, out):
                 uvs = index_values('vt', uv)
                 for tri in scene.array(primitive['indices']).reshape(-1, 3):
                     faces.append('f ' + ' '.join(f'{vertices[i]}/{uvs[i]}/{normals[i]}' for i in tri))
-        object_name = profile.rig_file.stem
-        output = [f'mtllib {target}.mtl', f'o {object_name}', f'usemtl {object_name}']
-        for prefix, values in coordinates.items():
-            output.extend(prefix + ' ' + ' '.join(f'{x:.7f}' for x in value) for value in values)
-        output.extend(faces)
+        if not faces:
+            raise ValueError(f'{profile.model_file}: {name} ({scene.bindings["parts"][name]}) has no mesh faces')
         if len(textures) != 1:
             raise ValueError(f'{name}: expected one texture for its OBJ material')
         image_index = textures.pop()
@@ -285,19 +287,35 @@ def write_meshes(scene, root, nodes, rest, out):
             material_images[target] = image_index
             image = scene.doc['images'][image_index]['uri']
             (texture_dir / f'{target}.png').write_bytes(base64.b64decode(image.split(',', 1)[1]))
-            (model_dir / f'{target}.mtl').write_text(
-                f'newmtl {object_name}\nKd 1 1 1\nmap_Kd {texture}\n', encoding='utf8', newline='\n')
-        text = '\n'.join(output) + '\n'
-        if name in prop_textures:
-            earlier = prop_models.get(text)
-            props[name] = {'model': profile.location(profile.model_file.parent.relative_to('models') / (earlier or name))}
-            if earlier is not None:
+        if is_prop:
+            if name == profile.model_file.stem:
+                raise ValueError(f'{name}: prop and assembly resolve to the same model path {profile.model_file}')
+            # Mesh indices are global. Matching material and face tuples identify a reusable prop.
+            group = prop_meshes.setdefault((target, tuple(faces)), name)
+            props[name] = {'model': profile.location(profile.model_file.parent.relative_to('models') / group)}
+            if group != name:
                 continue
-            prop_models[text] = name
+        groups[name] = (target, faces)
+
+    materials = []
+    for target in material_images:
+        texture = profile.location(profile.texture_dir.relative_to('textures') / target)
+        materials.extend((f'newmtl {target}', 'Kd 1 1 1', f'map_Kd {texture}'))
+    (out / mtl_path).write_text('\n'.join(materials) + '\n', encoding='utf8', newline='\n')
+    lines = [f'mtllib {mtl_path.name}', *obj_coordinates(coordinates)]
+    children = {}
+    for name, (target, faces) in groups.items():
+        lines.extend((f'g {name}', f'usemtl {target}'))
+        lines.extend(faces)
+        texture = profile.location(profile.texture_dir.relative_to('textures') / target)
+        model = {'loader': 'forge:obj', 'model': profile.location(obj_path),
+                 'automatic_culling': False, 'flip_v': True, 'textures': {'particle': texture},
+                 'visibility': {group: group == name for group in groups}}
+        if name in prop_textures:
             write_json(model_dir / f'{name}.json', model)
         else:
             children[name] = model
-        (model_dir / f'{name}.obj').write_text(text, encoding='utf8', newline='\n')
+    (out / obj_path).write_text('\n'.join(lines) + '\n', encoding='utf8', newline='\n')
     particle = profile.location(profile.texture_dir.relative_to('textures') / body_texture)
     write_json(out / profile.model_file, {'loader': 'forge:composite',
                'textures': {'particle': particle}, 'children': children})

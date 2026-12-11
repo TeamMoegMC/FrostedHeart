@@ -2,7 +2,7 @@
   "parent": "builtin/entity",
   "gui_light": "side",
   "textures": {
-    "particle": "frostedheart:item/woodtrim/atlas"
+    "particle": "frostedheart:item/bolt_action_rifle/atlas"
   },
   "display": {
     "gui": {

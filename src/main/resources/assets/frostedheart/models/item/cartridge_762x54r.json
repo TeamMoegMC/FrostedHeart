@@ -1,5 +1,5 @@
 {
-  "parent": "frostedheart:item/woodtrim/refill_cartridge",
+  "parent": "frostedheart:item/bolt_action_rifle/refill_cartridge",
   "gui_light": "side",
   "transform": {
     "origin": "corner",

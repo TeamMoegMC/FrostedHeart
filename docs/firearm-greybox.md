@@ -1,7 +1,7 @@
 # 栓动步枪
 
-- 状态：Partial。Forge 枪械专项 69 项通过。Minecraft 客户端已复核举枪、循环、空膛连续装填的 GIF，以及平举开火、机瞄开火与空击的无损 WebP。完全举枪时已对照编辑器和宽、细两种原版皮肤的掌缘投影。其他动作的逐帧像素对照及帧时间基准待验证。
-- 最后核对：2026-12-11（UTC+08:00），Minecraft 1.20.1 / Forge 47.3.0。
+- 状态：Partial。Forge 枪械专项 69 项通过。Minecraft 客户端已复核举枪、循环、空膛连续装填的 GIF，以及平举开火、机瞄开火与空击的无损 WebP。完全举枪时已对照编辑器和宽、细两种原版皮肤的掌缘投影。其余动作的编辑器像素对照及多人动画负载仍待验证。
+- 最后核对：2026-12-12（UTC+08:00），Minecraft 1.20.1 / Forge 47.3.0。
 - 范围：常规物品栓动步枪、型号定义、可拆弹匣、双槽蓄能和显示资源。
 - 代码入口：`WeaponDefinitions`、`MagazineItem`、`MagazineExchange`、`GreyboxItem`、`GreyboxActions`、`LooseRoundReload`、`WeaponClipBindings`、`GreyboxHit`、`GreyboxMotion.wallLowering`、`GreyboxClient.accept`、`FrostspineHeldRenderer.firstPerson`、`FrostspineModels.draw`、`FirstPersonDisplay`、`WoodTrimRig`。
 
@@ -46,7 +46,7 @@
 
 ## WoodTrim 模型与动作
 
-枪械型号通过 `builtin/entity` 进入共用绘制流程。`FrostspineModels` 在模型重载时读取 `assets/frostedheart/models/item/woodtrim/parts.json` 和 `assets/frostedheart/animations/handheld/woodtrim.json`。静态网格与动作切片共用一张 256 × 256 图集。`FrostspineModels.evaluate` 向每个视图的 `Frame` 写入姿态，`draw` 提交已计算的切片或静态合并网格。`GreyboxVisuals` 负责物品栏、掉落、展示框和第三人称，`FrostspineHeldRenderer` 负责第一人称主手和原版皮肤手臂。电能版在外观上另绘一盏小灯。模型缺失时显示 Minecraft 的缺失模型。单个动作文件、轨道、槽位或效果出错时，只对相应引用使用默认结果。
+枪械型号通过 `builtin/entity` 进入共用绘制流程。`FrostspineModels` 在模型重载时读取 `assets/frostedheart/models/item/bolt_action_rifle/bolt_action_rifle.json` 和 `assets/frostedheart/animations/handheld/woodtrim.json`。静态网格与动作切片共用一张 256 × 256 图集。`FrostspineModels.evaluate` 向每个视图的 `Frame` 写入姿态，`draw` 提交已计算的切片或静态合并网格。`GreyboxVisuals` 负责物品栏、掉落、展示框和第三人称，`FrostspineHeldRenderer` 负责第一人称主手和原版皮肤手臂。电能版在外观上另绘一盏小灯。模型缺失时显示 Minecraft 的缺失模型。单个动作文件、轨道、槽位或效果出错时，只对相应引用使用默认结果。
 
 第一人称的 WoodTrim 枪身单位为 `firstPerson.scale / 32` 格。随包值为 `2.8 / 32`，即每个编辑器单位相当于 1.4 个皮肤像素。调整尺寸时，`FrostspineHeldRenderer` 同比例移动手部接触点，保留皮肤手臂的绘制尺寸。第一人称原版皮肤手臂从同一时间线取得独立的掌心位置、腕部旋转和缩放。`fh_grip_main` 与 `fh_grip_support` 供右主手使用，`fh_grip_left_main` 与 `fh_grip_left_support` 供左主手使用。随包手臂局部 Y 比例为 1.35，另外两轴为 1。平举时掌部浅嵌在枪托握位和护木下缘。循环时右手掌缘包入柄头，左臂保持原握点。`WoodTrimRigGameTests.editorPalmsTravelWithMesh` 检查两种主手设置下的柄头在掌缘内的深度。`WoodTrimRig.Mixer.hand` 把手部样本与绑定姿态组合，游戏动作中途切换时与枪身共享混合进度。
 
@@ -64,11 +64,11 @@
 
 两种 WoodTrim 拉栓片段都由 `first_person_root` 提供枪身与双手的整体运动。动作轨先驱动手部，整组构图稍后跟进。固定 `first_person_eye` 时，枪口在约 0.425 源秒降到最低点，约 0.500 源秒偏到画面最左，约 0.655 源秒抬到最高，之后缓回平举。随包有余弹变体共享同一条 `view` 构图曲线。
 
-按住瞄准拉栓时，`animation.cycle_aim_clearance` 在 `first_person_scene` 上移动整组枪和手。`aimOverlayClips` 为两种循环引用这条 Blockbench 轨道。导入器在同一源时刻合成父节点位移和原片段的根运动，将合成构图存入 `woodtrim_view.json`。循环的 `viewAimedVariant` 引用该构图。客户端按当前瞄准权重在平举和瞄准构图间混合。动作首尾接回原来的机瞄位置。
+按住瞄准拉栓时，`animation.cycle_aim_clearance` 在 `first_person_scene` 上移动整组枪和手，为后移的枪机留出第一人称画面空间。`aimOverlayClips` 为两种循环引用这条 Blockbench 轨道。导入器在同一源时刻合成父节点位移和原片段的根运动，将合成构图存入 `woodtrim_view.json`。循环的 `viewAimedVariant` 引用该构图。客户端按当前瞄准权重在平举和瞄准构图间混合。动作首尾接回原来的机瞄位置。
 
 ### 制作入口与生成目录
 
-制作 WoodTrim 时编辑型号配置和仓库内的 Blockbench 源工程。[weapon.json](../art/weapons/bolt_action_rifle/weapon.json) · [WoodTrim.bbmodel](../art/weapons/bolt_action_rifle/WoodTrim.bbmodel)
+制作 WoodTrim 时编辑型号配置和本地 `.bbmodel` 源工程。源工程可放在 `art/weapons/bolt_action_rifle/`，Git 会忽略该位置的 `.bbmodel` 文件。仓库提交可重新打包的 `generated/` 资源。[型号配置](../art/weapons/bolt_action_rifle/weapon.json)
 
 | 字段组 | 作者维护的内容 |
 | --- | --- |
@@ -76,9 +76,13 @@
 | `presentation` | 动作槽到片段的绑定、第一人称显示参数、效果设置、资源 ID 与 `itemModel` 的物品展示设置。 |
 | `bindings` | `parts`、`hands`、`eye`、`sights`、`muzzleAnchor` 对应工程中的节点。`clips`、`viewTracks`、`readyClip`、`reload` 和 `reloadMarkers` 对应动画与事件。`aimOverlayClips` 将瞄准位移层绑定到普通动作。`coordinates` 定义右手正交坐标轴、每格工程单位数和物品坐标原点。 |
 
-保存 `WoodTrim.bbmodel` 后，从同一工程状态导出原生 glTF，选择 ASCII、比例 1、嵌入贴图与动画。仓库根目录运行 `python -B Scripts/import-woodtrim-first-person.py <glTF> --marked-project art/weapons/bolt_action_rifle/WoodTrim.bbmodel --publish`，需要 Python、NumPy 和 SciPy。`--publish` 更新该型号目录下的 `generated/assets/` 与 `generated/data/`。`--check` 重新生成并只比较结果，差异返回退出码 1。`--output <临时目录>` 可单独输出候选。Gradle 从 `art/weapons/*/weapon.json` 的同级 `generated/` 收集打包资源。`Scripts/export-woodtrim.js` 的 `exportWoodTrimExperiments` 从同一配置的 `bindings.studies` 读取开发样枪使用的片段及窗口。`middle_turn` 和 `exterior_study` 的采样对照放在 GameTest 资源目录。
+保存本地 `.bbmodel` 后，从同一工程状态导出原生 glTF，选择 ASCII、比例 1、嵌入贴图与动画。仓库根目录运行 `python -B Scripts/import-woodtrim-first-person.py <glTF> --marked-project <本地源工程.bbmodel> --publish`，需要 Python、NumPy 和 SciPy。`--publish` 更新该型号目录下的 `generated/assets/` 与 `generated/data/`。`--check` 重新生成并只比较结果，差异返回退出码 1。`--output <临时目录>` 可单独输出候选。Gradle 从 `art/weapons/*/weapon.json` 的同级 `generated/` 收集打包资源。`Scripts/export-woodtrim.js` 的 `exportWoodTrimExperiments` 从同一配置的 `bindings.studies` 读取开发样枪使用的片段及窗口。`middle_turn` 和 `exterior_study` 的采样对照放在 GameTest 资源目录。
+
+`write_meshes` 将整个型号写入一份 `models/item/bolt_action_rifle/bolt_action_rifle.obj`。每个顶层 `g` 对应一个独立网格，`bolt_action_rifle.mtl` 把枪身和弹药映射到各自的贴图。WoodTrim 有六个枪身组、一个 `fx_shell` 弹壳组和一个 `refill_cartridge` 整弹组。`bolt_action_rifle.json` 模型描述只组装六个枪身组。道具的 JSON 各选一组，库存中的 `cartridge_762x54r` 继承整弹模型。`refill_cartridge` 和 `refill_supply_round` 共用整弹几何，各自采样动画与显隐。作者新增独立活动件时，在工程里制作并在 `bindings.parts` 登记，导出器生成组和引用。
 
 完整克隆型号时分配新的 `weapon` ID 和物品注册，给独立输出的 `presentation.model`、`rig`、`view` 设置独立资源 ID，并更新 `itemModel` 中对应的纹理引用。单纯更换参数时可沿用现有客户端 `parent` 继承入口，共享原型号的模型和动画。当前制作工具仍按完整模型编译；共享外观的现成例子见 `firearms/displays/firearm_greybox_field_rifle.json`。运行时加载阶段解析资源引用，播放阶段按动作取样。
+
+WoodTrim 的双手以编辑模式的腕部变换为默认握姿。`cycle_magazine_empty` 第 0 帧、空膛待机和有弹待机都沿用这组位置、旋转和单位缩放。右手主手与左手主手各用自己的两条腕轨。制作时可切换 Edit 和 `animation.chamber_pose_loaded` 第 0 帧核对掌缘及手臂末端。右手为主手时，`fh_grip_support` 围绕护木上的掌缘放置左臂。用 `first_person_eye` 检查平举和动作中靠肩一端四个角及袖层是否落在画面底边以外。
 
 `woodtrim.json` 的 `handBind` 保存腕部绑定，`skinMount` 保存手腕到掌缘的变换。导入器从 `preview_main_skin` 和 `preview_support_skin` 读取方臂几何，计算实际宽度、朝向和掌缘位置。另一主手使用镜像的掌缘并保留其独立腕部轨。`FrostspineHeldRenderer` 从原版玩家模型取宽臂或细臂，把同侧掌缘贴在该位置。皮肤、袖层开关和臂宽由玩家决定。缓存的方臂在资源重载时更新。
 
@@ -86,7 +90,7 @@
 
 导入器从同一次 glTF 导出生成网格、贴图、四个腕部挂点、各动作的刚体与根轨以及道具显隐。`first_person_root` 的运动独立保存，整组绘制时应用一次。连续曲线以源关键帧和 60 Hz 的网格采样。刚体矩阵键可以额外保存阶跃边界的左极限，视图键用 `before` 表达同一规则，显隐使用源秒数和布尔值。运行时沿用现有播放和过渡对象。
 
-WoodTrim 尾盖的 `02  Flat tail cap face` 是可整块选择的平面网格。16 边轮廓内使用 7 个共面四边形，glTF 将它们导出为 14 个同法线三角形。`02  Smooth tail cap rim` 使用平滑法线，端面与外圈之间保留硬边。两者与颈部共用 `尾段显示对齐` 的刚体变换。整枪按连续曲面和结构棱线设置平滑边界。同一网格内需要保留的硬边使用位置重合、法线独立的顶点。`Scripts/import-woodtrim-first-person.py` 将 glTF 的 `NORMAL` 转换后写入 `models/item/woodtrim/*.obj`。
+WoodTrim 尾盖的 `02  Flat tail cap face` 是可整块选择的平面网格。16 边轮廓内使用 7 个共面四边形，glTF 将它们导出为 14 个同法线三角形。`02  Smooth tail cap rim` 使用平滑法线，端面与外圈之间保留硬边。两者与颈部共用 `尾段显示对齐` 的刚体变换。整枪按连续曲面和结构棱线设置平滑边界。同一网格内需要保留的硬边使用位置重合、法线独立的顶点。`Scripts/import-woodtrim-first-person.py` 将 glTF 的 `NORMAL` 转换后写入 `models/item/bolt_action_rifle/bolt_action_rifle.obj`。
 
 `WoodTrimRig.Mixer` 保存最近绘制的姿态。动作在回位途中被打断时，下个动作从当前可见姿态混合。同一次装填里切到下一段时，腕部与整枪根姿态都以切段前最后显示的一帧为起点，再跟上新段的进度。装填内嵌构图与刚体使用同一个 `firstPerson.blendTicks` 和线性权重。随包值为 2 个客户端刻。独立视图轨仍使用各自的 `blendTicks`。回位完成时一次性恢复各部件的单位矩阵，后续静止帧直接绘制合并网格。
 
@@ -204,8 +208,8 @@ WoodTrim 尾盖的 `02  Flat tail cap face` 是可整块选择的平面网格。
 
 可拆匣规则 `MagazineExchange` 在有空槽时分开提交旧匣和新匣。背包已满时与新匣的槽位配对交换。按住潜行装填会选择显式丢弃路径。库存、枪内和地面在各自节点接管整件弹匣和其中的 NBT。膛位单独保存。`ChargeChannels` 的余额保存在物品内，两个按住计时器只属于当前装备会话。开发型号用主输入与副通道键（默认 G）分别蓄能，反斜杠切换两路的分配并取消已有手势。
 
-观察者首次追踪时收到当前阶段，包括待机。`TrackedWeapons` 按持有者保存播放和修订号，并把物品 UUID 指向当前持有者。旧持有者离开或发来迟到状态时，新持有者沿用自己的播放进度。后续更新按装备会话和修订号排序。`GreyboxVisuals.poseArms` 按实体 ID 读取会话，并直接比较主手物品的 UUID 数据，处理装备和动作快照到达顺序不同的情况。只有物品上下文的模型渲染继续使用物品索引。新观察者按当前标记恢复持续表现，已经过去的一次性标记从下一次新提交继续。开发桥的 `inspection` 命令可读取当前输入条件、绑定、HUD 时钟、片段槽位和提交游标。
+观察者首次追踪时收到当前阶段，包括待机。`TrackedWeapons` 按持有者保存播放和修订号，并把物品 UUID 指向当前持有者。旧持有者离开或发来迟到状态时，新持有者沿用自己的播放进度。后续更新按装备会话和修订号排序。`GreyboxVisuals.poseArms` 按实体 ID 读取会话，并直接比较主手物品的 UUID 数据，处理装备和动作快照到达顺序不同的情况。只有物品上下文的模型渲染继续使用物品索引。`TrackedWeapons.View` 随装备会话持有观察者的播放对象，并在第一次绘制时创建 `FrostspineModels.Frame`。同一会话沿用该帧的过渡历史，解绑、换持有者、离场和切换世界时释放。新观察者按当前标记恢复持续表现，已经过去的一次性标记从下一次新提交继续。开发桥的 `inspection` 命令可读取当前输入条件、绑定、HUD 时钟、片段槽位和提交游标。
 
 ## 验证
 
-Forge GameTest 命名空间 `frostedheart_firearm_greybox`。默认启动覆盖步枪注册、创造栏、装填和使用。带开发属性运行时另外覆盖电能原型的动作。测试使用本地游戏世界、真实方块和 Forge 事件，不等同于真实客户端输入、延迟、全模组包或百人压测。逐帧对照使用相同画幅、手持投影、主手、源片段和源秒数。录制完整动作，检查道具显隐、手部接触是否连续，并核对输入打断后的恢复。导出回归用 `python -B Scripts/tests/verify_weapon_export.py <glTF> art/weapons/bolt_action_rifle/WoodTrim.bbmodel`。
+Forge GameTest 命名空间 `frostedheart_firearm_greybox`。默认启动覆盖步枪注册、创造栏、装填和使用。带开发属性运行时另外覆盖电能原型的动作。测试使用本地游戏世界、真实方块和 Forge 事件，不等同于真实客户端输入、延迟、全模组包或百人压测。逐帧对照使用相同画幅、手持投影、主手、源片段和源秒数。录制完整动作，检查道具显隐、手部接触是否连续，并核对输入打断后的恢复。导出回归用 `python -B Scripts/tests/verify_weapon_export.py <glTF> <本地源工程.bbmodel>`。
