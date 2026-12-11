@@ -2,6 +2,8 @@
   "block.frostedresearch.sandy_blast_trial": "砂质砖高炉样机",
   "block.frostedresearch.refractory_blast_trial": "耐火砖高炉样机",
   "block.frostedresearch.cracked_blast_trial": "碎裂的砂质砖高炉样机",
+  "knowledge.frostedresearch.blast_trial.sandy.title": "试烧砂质砖高炉样机",
+  "knowledge.frostedresearch.blast_trial.sandy.method": "制作砂质砖样机。烧完后，用观察键查看炉体。",
   "block.frostedresearch.spent_blast_trial": "试烧完成的高炉样机",
   "message.frostedresearch.blast_trial.project": "在简易高炉研究的试烧阶段使用。",
   "message.frostedresearch.blast_trial.material": "完成普通耐火砖研究，改用耐火砖样机。",

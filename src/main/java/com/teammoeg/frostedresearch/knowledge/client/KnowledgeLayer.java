@@ -1006,7 +1006,7 @@ public final class KnowledgeLayer extends UILayer {
                             run != null && actionable, ratio));
                 }
                 int maxCardRows = Math.max(2, Math.min(4, (rBottom - contentY - 76) / 22));
-                int listH = taskList.preferredHeight(maxCardRows);
+                int listH = ResearchTaskList.preferredHeight(cards.size(), maxCardRows);
                 taskList.setPosAndSize(rx, contentY, rw, listH);
                 taskList.items(cards, requirementIndex);
                 add(taskList);
@@ -2255,7 +2255,7 @@ public final class KnowledgeLayer extends UILayer {
             // Current stage pinned card (content-fitted height when staged and active)
             if (run != null && !run.stage().id().isBlank() && cy + 28 < bottomGuard) {
                 boolean waiting = run.stage().waitingForResearch();
-                var objective = waiting ? run.stage().waitInstruction() : run.stage().objective();
+                var objective = waiting ? run.stage().waitOptions() : run.stage().objective();
                 var objLines = objective.getString().isBlank()
                         ? List.<net.minecraft.util.FormattedCharSequence>of()
                         : getFont().split(objective, Math.max(20, lw - 14));

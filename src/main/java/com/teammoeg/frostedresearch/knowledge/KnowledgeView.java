@@ -20,6 +20,7 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedresearch.knowledge;
 
+import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
 import com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock;
@@ -492,6 +493,11 @@ public final class KnowledgeView {
         ResearchStages.tasks(stageRun).stream().filter(t -> t.requirement().id().equals(requirement.id())).findFirst().ifPresent(task -> {
             tag.putBoolean("optional",task.optional());tag.putString("method",task.method());
         });
+        if (planned.flatMap(ProjectRequirement::apparatus).flatMap(ProjectRequirement.Apparatus::blastPrototypeItem)
+                .filter(FRContents.Blocks.SANDY_BLAST_TRIAL.getId()::equals).isPresent()) {
+            tag.putString("title", "knowledge.frostedresearch.blast_trial.sandy.title");
+            tag.putString("method", "knowledge.frostedresearch.blast_trial.sandy.method");
+        }
         boolean met = service.requirementMet(run, requirement);
         tag.putBoolean("satisfied", met);
         if (requirement.type() == ProjectRequirement.Type.MINIGAME || requirement.type() == ProjectRequirement.Type.OBSERVATION) {

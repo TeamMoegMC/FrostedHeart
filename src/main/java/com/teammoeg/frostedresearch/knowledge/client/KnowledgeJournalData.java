@@ -196,9 +196,12 @@ public final class KnowledgeJournalData {
             return !waitingFor.isEmpty();
         }
 
+        public Component waitOptions() {
+            return ComponentUtils.formatList(waitingFor, KnowledgePresentation.t("research.wait.or"));
+        }
+
         public Component waitInstruction() {
-            var options = ComponentUtils.formatList(waitingFor, KnowledgePresentation.t("research.wait.or"));
-            return KnowledgePresentation.t("research.wait.then_continue", options);
+            return KnowledgePresentation.t("research.wait.then_continue", waitOptions());
         }
     }
     public record Run(String id, String project, Component title, String status, List<KnowledgeKey> origins, List<Requirement> requirements, Stage stage, long time, int number, int copies) {

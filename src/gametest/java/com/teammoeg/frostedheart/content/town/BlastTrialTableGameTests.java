@@ -19,6 +19,7 @@ import com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -34,6 +35,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import static com.teammoeg.frostedheart.content.town.ExperimentOfflineRunGameTests.await;
 import static com.teammoeg.frostedheart.content.town.ExperimentOfflineRunGameTests.guard;
@@ -82,9 +84,13 @@ public final class BlastTrialTableGameTests {
             KnowledgeDefinitions.install(snapshot);
             var service = KnowledgeService.forTeam(fixture.team, level.getGameTime());
             var study = service.creativeResearchRun(project).orElseThrow();
-            h.assertTrue(service.snapshot().getList("research", Tag.TAG_COMPOUND).getCompound(0)
-                .getCompound("stage").getList("waiting_for", Tag.TAG_COMPOUND).isEmpty(),
+            var first = journalRun(service, study);
+            h.assertTrue(first.getCompound("stage").getList("waiting_for", Tag.TAG_COMPOUND).isEmpty(),
                 "the journal allows the first firing before discovering refractory materials");
+            var sandyTask = first.getList("requirements", Tag.TAG_COMPOUND).getCompound(0);
+            h.assertTrue(sandyTask.getString("title").equals("knowledge.frostedresearch.blast_trial.sandy.title")
+                && sandyTask.getString("method").equals("knowledge.frostedresearch.blast_trial.sandy.method"),
+                "the first task describes firing and inspecting the sandy prototype");
             var sandy = FRContents.Blocks.SANDY_BLAST_TRIAL.get();
             var refractory = FRContents.Blocks.REFRACTORY_BLAST_TRIAL.get();
             var coke = ForgeRegistries.ITEMS.getValue(new ResourceLocation("immersiveengineering:coal_coke"));
@@ -104,15 +110,14 @@ public final class BlastTrialTableGameTests {
                             .anyMatch(entity -> entity.getItem().is(Items.IRON_INGOT)), "cracking returns the real iron");
                     asTeamMember(fixture, () -> h.assertTrue(BlastTrialBlock.discoverBrick(fixture.player), "inspecting the shell reveals refractory firing"));
                     h.assertTrue(service.experimentRequirement(study, "fire").isEmpty(), "waits for refractory research");
-                    var waiting = service.snapshot().getList("research", Tag.TAG_COMPOUND).getCompound(0)
-                        .getCompound("stage").getList("waiting_for", Tag.TAG_COMPOUND);
+                    var waiting = journalRun(service, study).getCompound("stage").getList("waiting_for", Tag.TAG_COMPOUND);
                     h.assertTrue(waiting.size() == 1 && waiting.getCompound(0).getBoolean("project")
                         && waiting.getCompound(0).getString("title").equals("Ordinary Refractory Bricks"),
                         "the journal names the project to finish after inspecting the cracked furnace");
                     service.produce(KnowledgeElement.result(brick), new AcquisitionSource("test", Optional.empty(), level.getGameTime()));
-                    var resumed = service.snapshot().getList("research", Tag.TAG_COMPOUND).getCompound(0);
-                    h.assertTrue(resumed.getString("id").equals(study.toString())
-                        && resumed.getCompound("stage").getList("waiting_for", Tag.TAG_COMPOUND).isEmpty(),
+                    var resumed = journalRun(service, study);
+                    h.assertTrue(resumed.getCompound("stage").getList("waiting_for", Tag.TAG_COMPOUND).isEmpty()
+                        && resumed.getList("requirements", Tag.TAG_COMPOUND).getCompound(0).getString("title").equals("Firing"),
                         "learning the result immediately restores the same run's trial page");
                     level.removeBlock(shell, false);
                     town.stock(refractory.asItem(), 1);
@@ -161,5 +166,11 @@ public final class BlastTrialTableGameTests {
                         });
                 });
         });
+    }
+
+    private static CompoundTag journalRun(KnowledgeService service, UUID run) {
+        return service.snapshot().getList("research", Tag.TAG_COMPOUND).stream()
+            .map(CompoundTag.class::cast).filter(record -> record.getString("id").equals(run.toString()))
+            .findFirst().orElseThrow();
     }
 }

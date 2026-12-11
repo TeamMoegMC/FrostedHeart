@@ -74,10 +74,10 @@ public final class ResearchTaskList extends UIElement {
     }
 
     /**
-     * Preferred compact height fitting up to {@code maxRows} cards cleanly.
+     * Preferred compact height for the incoming cards, up to {@code maxRows}.
      */
-    public int preferredHeight(int maxRows) {
-        return Math.min(items.size(), Math.max(1, maxRows)) * ROW_H + 2;
+    public static int preferredHeight(int itemCount, int maxRows) {
+        return Math.min(itemCount, Math.max(1, maxRows)) * ROW_H + 2;
     }
 
     private int hovered() {
