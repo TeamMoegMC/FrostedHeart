@@ -37,10 +37,17 @@ public record IdeaAcquisition(List<Trigger> triggers, List<KnowledgeCondition> r
         KnowledgeKey.strictOptionalField(PROBABILITY, "optional_bonus").forGetter(IdeaAcquisition::optionalBonus),
         ProjectRequirement.field(WeightedBonus.CODEC.listOf(), "weighted_bonuses", List.of()).forGetter(IdeaAcquisition::weightedBonuses)
     ).apply(i, IdeaAcquisition::new));
-    public record WeightedBonus(KnowledgeCondition condition, double bonus) {
+    /**
+     * One probability bonus shared by any matching condition in the group.
+     *
+     * <p>{@code condition} is the primary predicate. {@code alternatives} are OR predicates; matching any number
+     * of them still adds {@code bonus} once.</p>
+     */
+    public record WeightedBonus(KnowledgeCondition condition, double bonus, List<KnowledgeCondition> alternatives) {
         public static final Codec<WeightedBonus> CODEC = RecordCodecBuilder.create(i -> i.group(
             KnowledgeCondition.CODEC.fieldOf("condition").forGetter(WeightedBonus::condition),
-            PROBABILITY.fieldOf("bonus").forGetter(WeightedBonus::bonus)
+            PROBABILITY.fieldOf("bonus").forGetter(WeightedBonus::bonus),
+            ProjectRequirement.field(KnowledgeCondition.CODEC.listOf(), "alternatives", List.of()).forGetter(WeightedBonus::alternatives)
         ).apply(i, WeightedBonus::new));
     }
     /** A matching entrance gets one roll per action, with its batch probability spread over actionsPerBatch. */
@@ -65,7 +72,7 @@ public record IdeaAcquisition(List<Trigger> triggers, List<KnowledgeCondition> r
     }
     public List<KnowledgeCondition> allConditions() {
         List<KnowledgeCondition> all = new ArrayList<>(required); all.addAll(optional);
-        weightedBonuses.forEach(bonus -> all.add(bonus.condition()));
+        weightedBonuses.forEach(bonus -> { all.add(bonus.condition()); all.addAll(bonus.alternatives()); });
         triggers.forEach(t -> t.subject().ifPresent(all::add)); return List.copyOf(all);
     }
 }

@@ -42,7 +42,8 @@ public final class IdeaAcquisitionService {
         var definition = KnowledgeDefinitions.current().ideas().get(idea);
         var acquisition = definition.acquisition();
         double weighted = acquisition.weightedBonuses().stream()
-            .filter(bonus -> service.matchKnowledge(bonus.condition()).isPresent())
+            .filter(bonus -> service.matchKnowledge(bonus.condition()).isPresent()
+                || bonus.alternatives().stream().anyMatch(c -> service.matchKnowledge(c).isPresent()))
             .mapToDouble(IdeaAcquisition.WeightedBonus::bonus)
             .sum();
         // Explicitly guaranteed acquisitions include one-shot research entrances.

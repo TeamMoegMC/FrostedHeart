@@ -25,6 +25,7 @@ import java.util.function.Supplier;
 
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.chorda.network.CMessage;
+import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.api.TeamResearchService;
 import com.teammoeg.frostedresearch.blocks.DrawingDeskTileEntity;
@@ -32,6 +33,7 @@ import com.teammoeg.frostedresearch.gui.drawdesk.DrawDeskContainer;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeDiscussion;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService.OperationResult;
+import com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock;
 import com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval;
 import com.teammoeg.frostedresearch.knowledge.item.ResearchNotes;
 import com.teammoeg.frostedresearch.knowledge.model.KnowledgeElement;
@@ -360,6 +362,8 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
             result = service.receive(content.get().element(), receipt,
                     content.get().originalSource().orElseGet(() -> new AcquisitionSource("unknown", java.util.Optional.empty(), -1)));
         } else {
+            if (input.is(FRContents.Blocks.CRACKED_BLAST_TRIAL.get().asItem()))
+                BlastTrialBlock.discoverBrick(player);
             result = service.receive(ItemRetrieval.observe(player, input, Vec3.atLowerCornerOf(desk.getBlockPos())),
                     AcquisitionSource.of("item_retrieval", player));
         }

@@ -28,6 +28,7 @@ import com.teammoeg.frostedresearch.api.TeamResearchService;
 import com.teammoeg.frostedresearch.data.TeamKnowledgeData;
 import com.teammoeg.frostedresearch.data.TeamResearchData;
 import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
+import com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
@@ -102,7 +103,7 @@ public final class TechnologyAccessResolver {
             run.stageState().visits().forEach((stageId,visit) -> project.stage(stageId).ifPresent(stage -> {
                 if(!visit.ready() || !ResearchStages.availableVisit(run,stageId)) return;
                 var declaredRecipes=stage.completionRecipesFor(visit.variant());
-                for(var recipe:visit.temporaryRecipes()) if(declaredRecipes.contains(recipe) && server!=null && server.getRecipeManager().byKey(recipe).isPresent())
+                for(var recipe:visit.temporaryRecipes()) if(declaredRecipes.contains(recipe) && BlastTrialBlock.recipeAvailable(recipe, knowledge) && server!=null && server.getRecipeManager().byKey(recipe).isPresent())
                     add(recipeSources,recipe,new AccessSource.TemporaryResearchSource(run.project(),run.id(),stageId));
             }));
         }
