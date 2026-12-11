@@ -19,83 +19,104 @@
 
 package com.teammoeg.frostedheart.content.handheld.firearms.greybox.client;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
-import com.teammoeg.frostedheart.FHMain;
-import com.teammoeg.frostedheart.content.handheld.firearms.greybox.FrostspinePose.ClipSet;
-import com.teammoeg.frostedheart.content.handheld.firearms.greybox.FrostspinePose.Cue;
-import com.teammoeg.frostedheart.content.handheld.firearms.greybox.FrostspinePose.Key;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.FrostspinePose.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.GsonHelper;
-import net.minecraft.util.profiling.ProfilerFiller;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
-import org.slf4j.Logger;
 
 import java.io.IOException;
+import java.io.Reader;
 import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.List;
+import java.util.HashMap;
 import java.util.Locale;
 
-/** Reloads the first-person grip pose snapshot, never reading assets while drawing a frame. */
-@Mod.EventBusSubscriber(modid = FHMain.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
-public final class FrostspineClips extends SimplePreparableReloadListener<ClipSet> {
-    private static final ResourceLocation RESOURCE = new ResourceLocation(FHMain.MODID,
-            "animations/handheld/woodtrim_view.json");
-    private static final Logger LOGGER = LogUtils.getLogger();
-    private static volatile ClipSet current = ClipSet.IDENTITY;
-
+/** Compiles independent view resources during model baking. Each track owns its diagnostics. */
+final class FrostspineClips {
     private FrostspineClips() {}
 
-    /** The validated snapshot or a deterministic all-neutral fallback. */
-    public static ClipSet current() {
-        return current;
-    }
+    @FunctionalInterface
+    interface Source { Reader open(ResourceLocation id) throws IOException; }
 
-    @SubscribeEvent
-    public static void register(RegisterClientReloadListenersEvent event) {
-        event.registerReloadListener(new FrostspineClips());
-    }
-
-    @Override
-    protected ClipSet prepare(ResourceManager resourceManager, ProfilerFiller profiler) {
-        try {
-            var resource = resourceManager.getResource(RESOURCE);
-            if (resource.isEmpty()) return ClipSet.IDENTITY;
-            try (var reader = resource.get().openAsReader()) {
-                JsonObject document = JsonParser.parseReader(reader).getAsJsonObject();
-                var tracks = new EnumMap<Cue, List<Key>>(Cue.class);
-                for (Cue cue : Cue.values()) {
-                    String name = cue.name().toLowerCase(Locale.ROOT);
-                    if (cue == Cue.CYCLE_AIM && !document.has(name)) continue;
-                    var track = GsonHelper.getAsJsonArray(document, name);
-                    var keys = new ArrayList<Key>(track.size());
-                    for (var entry : track) {
-                        JsonObject k = entry.getAsJsonObject();
-                        keys.add(new Key(GsonHelper.getAsFloat(k, "t"),
-                                GsonHelper.getAsFloat(k, "x", 0), GsonHelper.getAsFloat(k, "y", 0),
-                                GsonHelper.getAsFloat(k, "z", 0), GsonHelper.getAsFloat(k, "pitch", 0),
-                                GsonHelper.getAsFloat(k, "yaw", 0), GsonHelper.getAsFloat(k, "roll", 0),
-                                GsonHelper.getAsFloat(k, "support", 0), GsonHelper.getAsFloat(k, "accent", 0)));
-                    }
-                    tracks.put(cue, keys);
-                }
-                return new ClipSet(tracks);
-            }
+    static ClipSet read(ResourceManager resources, ResourceLocation manifest) {
+        try (var reader = resources.openAsReader(manifest)) {
+            return parse(reader, manifest, resources::openAsReader);
         } catch (IOException | RuntimeException invalid) {
-            LOGGER.warn("Could not load view pose clips {}; using neutral poses", RESOURCE, invalid);
+            LogUtils.getLogger().warn("Unable to load view manifest {}", manifest, invalid);
             return ClipSet.IDENTITY;
         }
     }
 
-    @Override
-    protected void apply(ClipSet clips, ResourceManager resourceManager, ProfilerFiller profiler) {
-        current = clips;
+    static ClipSet parse(Reader reader, ResourceLocation manifest, Source source) {
+        JsonObject document = JsonParser.parseReader(reader).getAsJsonObject();
+        var tracks = new HashMap<String, Track>();
+        for (var entry : document.entrySet()) {
+            String name = entry.getKey();
+            try {
+                tracks.put(name, compile(entry.getValue(), source));
+            } catch (IOException | RuntimeException invalid) {
+                LogUtils.getLogger().warn("View {} track {}: {}", manifest, name, invalid.toString());
+            }
+        }
+        return tracks.isEmpty() ? ClipSet.IDENTITY : new ClipSet(tracks);
+    }
+
+    private static Track compile(JsonElement entry, Source source) throws IOException {
+        if (entry.isJsonArray()) return linear(entry.getAsJsonArray());
+        var binding = entry.getAsJsonObject();
+        var curve = Curve.valueOf(GsonHelper.getAsString(binding, "curve", "linear").toUpperCase(Locale.ROOT));
+        if (binding.has("keys")) return boundTrack(binding.getAsJsonArray("keys"), binding, curve);
+        var file = new ResourceLocation(GsonHelper.getAsString(binding, "file"));
+        try (var reader = source.open(file)) {
+            return boundTrack(JsonParser.parseReader(reader).getAsJsonArray(), binding, curve);
+        } catch (RuntimeException invalid) {
+            throw new IllegalArgumentException(file + ": " + invalid.getMessage(), invalid);
+        }
+    }
+
+    private static Track boundTrack(JsonArray array, JsonObject binding, Curve curve) {
+        return new Track(keys(array), curve, GsonHelper.getAsFloat(binding, "blendTicks", 2),
+                GsonHelper.getAsBoolean(binding, "overlayAim", false), GsonHelper.getAsString(binding, "aimedVariant", ""), beforeKeys(array));
+    }
+
+    /** Compiles a view co-authored with a rigid clip. */
+    static Track linear(JsonArray array) {
+        return linear(array, false, "");
+    }
+
+    /** Compiles a held root, retaining whether this action may layer aim. */
+    static Track linear(JsonArray array, boolean overlayAim, String aimedVariant) {
+        return new Track(keys(array), Curve.LINEAR, 2, overlayAim, aimedVariant, beforeKeys(array));
+    }
+
+    private static Key[] beforeKeys(JsonArray array) {
+        Key[] before = null;
+        for (int i = 0; i < array.size(); i++) {
+            var row = array.get(i).getAsJsonObject();
+            if (!row.has("before")) continue;
+            if (before == null) before = new Key[array.size()];
+            before[i] = key(row.getAsJsonObject("before"), GsonHelper.getAsFloat(row, "t"));
+        }
+        return before;
+    }
+
+    private static ArrayList<Key> keys(JsonArray array) {
+        var keys = new ArrayList<Key>(array.size());
+        for (var entry : array) {
+            var row = entry.getAsJsonObject();
+            keys.add(key(row, GsonHelper.getAsFloat(row, "t")));
+        }
+        return keys;
+    }
+
+    private static Key key(JsonObject row, float time) {
+        return new Key(time, GsonHelper.getAsFloat(row, "x", 0), GsonHelper.getAsFloat(row, "y", 0),
+                GsonHelper.getAsFloat(row, "z", 0), GsonHelper.getAsFloat(row, "pitch", 0),
+                GsonHelper.getAsFloat(row, "yaw", 0), GsonHelper.getAsFloat(row, "roll", 0),
+                GsonHelper.getAsFloat(row, "support", 0));
     }
 }

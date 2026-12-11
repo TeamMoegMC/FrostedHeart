@@ -1,0 +1,10 @@
+{
+  "trigger": "frostedheart:semi",
+  "reload": "frostedheart:loose",
+  "capacity": 4,
+  "reloadTicks": 30,
+  "feedTicks": 20,
+  "roundsPerStep": 1,
+  "interruption": "after_step",
+  "supplyItem": "minecraft:iron_nugget"
+}

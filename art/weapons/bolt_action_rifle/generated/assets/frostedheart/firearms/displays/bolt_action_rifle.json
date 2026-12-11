@@ -1,0 +1,166 @@
+{
+  "model": "frostedheart:item/woodtrim/parts",
+  "rig": "frostedheart:animations/handheld/woodtrim.json",
+  "firstPerson": {
+    "pivot": [
+      0.5,
+      0.483,
+      0.835
+    ],
+    "scale": 2.8,
+    "handReferenceScale": 2.8,
+    "supportOffset": [
+      0,
+      -0.00238,
+      0.028
+    ],
+    "blendTicks": 2
+  },
+  "muzzle": {
+    "size": 0.135,
+    "ticks": 1.6,
+    "surfaceLight": 12,
+    "texture": "frostedheart:textures/particle/woodtrim_flash.png",
+    "position": [
+      0.5,
+      0.5550862,
+      -0.1158175
+    ]
+  },
+  "clips": {
+    "cycle": "cycle_magazine_empty",
+    "cycle.feed": {
+      "clip": "cycle_magazine_loaded",
+      "requires": [
+        "refill_cartridge"
+      ]
+    },
+    "inspect": "inspect_chamber_empty",
+    "idle.loaded": {
+      "clip": "chamber_pose_loaded",
+      "window": [
+        0,
+        0
+      ],
+      "requires": [
+        "refill_cartridge"
+      ]
+    },
+    "inspect.loaded": "inspect_chamber_loaded",
+    "inspect.empty": "inspect_chamber_empty",
+    "inspect.no_magazine.loaded": "inspect_chamber_loaded",
+    "inspect.no_magazine.empty": "inspect_chamber_empty",
+    "reload.empty.start": {
+      "clip": "reload_chamber_empty",
+      "window": [
+        0,
+        0.9
+      ],
+      "requires": [
+        "refill_cartridge"
+      ]
+    },
+    "reload.empty.insert": {
+      "clip": "reload_chamber_empty",
+      "window": [
+        0.9,
+        1.55
+      ],
+      "requires": [
+        "refill_cartridge"
+      ],
+      "markers": [
+        {
+          "event": "roundAccepted",
+          "seconds": 1.55
+        }
+      ]
+    },
+    "reload.empty.finish": {
+      "clip": "reload_chamber_empty",
+      "window": [
+        1.55,
+        2.35
+      ],
+      "requires": [
+        "refill_cartridge"
+      ]
+    },
+    "reload.empty.abort.loaded": {
+      "clip": "reload_chamber_empty",
+      "window": [
+        1.55,
+        2.35
+      ],
+      "requires": [
+        "refill_cartridge"
+      ]
+    },
+    "reload.loaded.start": {
+      "clip": "reload_chamber_loaded",
+      "window": [
+        0,
+        1.831
+      ],
+      "requires": [
+        "fh_grip_main",
+        "refill_cartridge",
+        "refill_supply_round"
+      ]
+    },
+    "reload.loaded.insert": {
+      "clip": "reload_chamber_loaded",
+      "window": [
+        1.831,
+        2.49
+      ],
+      "requires": [
+        "fh_grip_main",
+        "refill_cartridge",
+        "refill_supply_round"
+      ],
+      "markers": [
+        {
+          "event": "roundAccepted",
+          "seconds": 2.49
+        }
+      ]
+    },
+    "reload.loaded.finish": {
+      "clip": "reload_chamber_loaded",
+      "window": [
+        2.49,
+        3.24
+      ],
+      "requires": [
+        "fh_grip_main",
+        "refill_cartridge",
+        "refill_supply_round"
+      ]
+    },
+    "reload.loaded.abort.loaded": {
+      "clip": "reload_chamber_loaded",
+      "window": [
+        2.49,
+        3.24
+      ],
+      "requires": [
+        "fh_grip_main",
+        "refill_cartridge",
+        "refill_supply_round"
+      ]
+    }
+  },
+  "view": "frostedheart:animations/handheld/woodtrim_view.json",
+  "props": {
+    "fx_shell": {
+      "model": "frostedheart:item/woodtrim/fx_shell"
+    },
+    "refill_cartridge": {
+      "model": "frostedheart:item/woodtrim/refill_cartridge"
+    },
+    "refill_supply_round": {
+      "model": "frostedheart:item/woodtrim/refill_cartridge"
+    }
+  }
+}

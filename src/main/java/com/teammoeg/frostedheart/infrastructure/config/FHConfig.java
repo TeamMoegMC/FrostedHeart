@@ -28,7 +28,6 @@ import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClockSour
 import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
 import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
 import com.teammoeg.frostedheart.content.town.model.TownModelParameters;
-import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxConfig;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.config.ModConfig;
@@ -44,7 +43,8 @@ public class FHConfig {
 	 * 
 	 */
 	public static class Client {
-		public final GreyboxConfig.View BOLT_ACTION_RIFLE;
+		public static final double DEFAULT_CROSSHAIR_THRESHOLD = 0.08;
+		public final ForgeConfigSpec.DoubleValue firearmCrosshairThreshold;
 		public final ForgeConfigSpec.BooleanValue enablesTemperatureOrb;
 		public final ForgeConfigSpec.BooleanValue enableUI;
 		public final ForgeConfigSpec.IntValue tempOrbOffsetX;
@@ -88,7 +88,10 @@ public class FHConfig {
 		public final ForgeConfigSpec.IntValue maxDetailedCitizenEntities;
 
 		Client(ForgeConfigSpec.Builder builder) {
-			BOLT_ACTION_RIFLE = new GreyboxConfig.View(builder);
+			builder.push("firearms").push("frostedheart:bolt_action_rifle");
+			firearmCrosshairThreshold = builder.comment("Hide the crosshair above this ADS weight. Set 1 to always show it.")
+					.defineInRange("hideCrosshairAbove", DEFAULT_CROSSHAIR_THRESHOLD, 0, 1);
+			builder.pop(2);
 			builder.push("Frosted HUD");
 			enableUI = builder
 				.comment("Enables The Winter Rescue HUD. THIS IS MODPACK CORE FEATURE, DISABLING IS NOT RECOMMENDED. ")
@@ -352,7 +355,6 @@ public class FHConfig {
 	 * 
 	 */
 	public static class Server {
-		public final GreyboxConfig.Rifle BOLT_ACTION_RIFLE;
 		public static class WeatherForecast {
 			public final ForgeConfigSpec.BooleanValue enablesTemperatureForecast;
 			public final ForgeConfigSpec.BooleanValue forceEnableTemperatureForecast;
@@ -2361,7 +2363,6 @@ public class FHConfig {
 		public final Curiosity CURIOSITY;
 
 		Server(ForgeConfigSpec.Builder builder) {
-			BOLT_ACTION_RIFLE = new GreyboxConfig.Rifle(builder);
 			WEATHER_FORECAST = new WeatherForecast(builder);
 			CLIMATE = new Climate(builder);
 			STEAM_CORE = new SteamCore(builder);

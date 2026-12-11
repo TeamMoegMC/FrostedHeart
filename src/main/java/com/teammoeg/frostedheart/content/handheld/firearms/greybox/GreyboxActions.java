@@ -3,16 +3,16 @@ package com.teammoeg.frostedheart.content.handheld.firearms.greybox;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.bootstrap.reference.FHSoundEvents;
-import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import java.util.UUID;
+import java.util.ArrayDeque;
+import java.util.HashMap;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Item;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.player.PlayerContainerEvent;
@@ -24,9 +24,8 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.IdentityHashMap;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 
@@ -53,7 +52,7 @@ public final class GreyboxActions {
 
     private static final Map<MinecraftServer, GreyboxActions> SERVERS = new IdentityHashMap<>();
 
-    private static final class Session {
+    private final class Session implements WeaponTrigger.Context {
         final ServerPlayer player;
         final ServerLevel level;
         final int slot;
@@ -61,12 +60,22 @@ public final class GreyboxActions {
         final GreyboxItem item;
         final long id;
         final UUID stackId;
-        int sequence;
+        final @Nullable HeldMechanism controls;
+        int sequence, revision;
         Phase phase = Phase.READY;
+        long inputTick;
         long deadline;
         int duration;
-        long feedAt;
-        @Nullable GreyboxConfig.Reload pendingReload;
+        int capacityAtStart;
+        WeaponDefinitions.Model model;
+        @Nullable WeaponTrigger heldTrigger;
+        long triggerWake = -1;
+        boolean queuedPrimary;
+        boolean committing;
+        @Nullable ArrayDeque<GreyboxInput> deferredInputs;
+        long stepStart;
+        int reloadId, stepIndex, committedMarkers;
+        @Nullable ReloadMechanism.Action pendingReload;
         long lastRefusal = Long.MIN_VALUE;
 
         Session(ServerPlayer player, ItemStack stack, GreyboxItem item, long id) {
@@ -76,8 +85,51 @@ public final class GreyboxActions {
             this.stack = stack;
             this.item = item;
             this.id = id;
-            this.stackId = item.bindIdentity(stack);
+            this.model = WeaponDefinitions.forItem(item);
+            UUID candidate = item.bindIdentity(stack, model);
+            this.stackId = owners.containsKey(candidate) ? item.renewIdentity(stack) : candidate;
+            owners.put(stackId, this);
+            this.controls = item.createHeldMechanism();
         }
+
+        @Override public ServerPlayer player() { return player; }
+        @Override public ItemStack stack() { return stack; }
+        @Override public GreyboxItem item() { return item; }
+        @Override public int available(ItemSelection type, int limit) { return availableSupply(player.getInventory(), type, limit); }
+        @Override public int feed(ItemSelection type, int limit) { return replenish(this, type, limit); }
+
+        @Override public WeaponDefinitions.Model model() { return model; }
+        @Override public int capacity() { return pendingReload == null ? WeaponTrigger.Context.super.capacity() : capacityAtStart; }
+        @Override public long tick() { return inputTick; }
+        @Override public boolean ready() { return phase == Phase.READY; }
+        @Override public boolean charging() { return phase == Phase.CHARGING; }
+        @Override public boolean chargeComplete() { return charging() && inputTick >= deadline; }
+        @Override public void wakeAfter(int ticks) {
+            if (heldTrigger != null && sessions.get(player) == this) {
+                triggerWake = inputTick + Math.max(1, ticks);
+                timers.add(this);
+            }
+        }
+        @Override public void beginCharge(int ticks) {
+            if (!ready()) return;
+            if (ticks > 0 && item.units(stack) >= item.profile.cost && GreyboxHit.canFire(player)) {
+                begin(this, Phase.CHARGING, inputTick, ticks);
+            } else refused(this, inputTick);
+        }
+        @Override public void endCharge() {
+            if (charging()) {
+                phase = Phase.READY;
+                state(this, inputTick);
+            }
+        }
+        @Override public boolean use() {
+            if (!ready()) return false;
+            if (shoot(this, inputTick)) return true;
+            refused(this, inputTick);
+            return false;
+        }
+
+        WeaponTrigger trigger() { return model.trigger() == null ? item.trigger : model.trigger(); }
 
         boolean stillHeld() {
             return eligible(player) && player.serverLevel() == level && player.getInventory().selected == slot
@@ -87,6 +139,12 @@ public final class GreyboxActions {
         Phase displayPhase() {
             if (phase == Phase.READY && item.needsCycle(stack)) return Phase.NEEDS_CYCLE;
             return phase;
+        }
+
+        GreyboxDisplay.ReloadView reloadView() {
+            return pendingReload == null ? GreyboxDisplay.ReloadView.IDLE
+                    : new GreyboxDisplay.ReloadView(reloadId, stepIndex, committedMarkers, pendingReload.step().slot(),
+                            pendingReload.step().markerTicks(), pendingReload.step().markerNames(), pendingReload.transferred());
         }
 
         int actionDuration() {
@@ -102,7 +160,10 @@ public final class GreyboxActions {
     }
 
     private final Map<ServerPlayer, Session> sessions = new IdentityHashMap<>();
-    private final Set<Session> timers = new HashSet<>();
+    private final Map<UUID, Session> owners = new HashMap<>();
+    private final Set<Session> timers = new LinkedHashSet<>();
+    // Callbacks may invalidate this or another session. Reuse a stable pass buffer on active ticks.
+    private Session[] scheduled = new Session[4];
     private final Sink sink;
     private long nextSession;
     private long shots;
@@ -149,21 +210,55 @@ public final class GreyboxActions {
             invalidate(player);
             return;
         }
+        if (s.committing) {
+            if (s.deferredInputs == null) s.deferredInputs = new ArrayDeque<>();
+            s.deferredInputs.addLast(input);
+            return;
+        }
         if (input.number() <= s.sequence) return;
         s.sequence = input.number();
+        s.inputTick = now;
+        if (s.controls != null) {
+            HeldMechanism.Result result = s.controls.input(s, input.op());
+            if (result != HeldMechanism.Result.PASS) {
+                if (result == HeldMechanism.Result.CHANGED && s.stillHeld() && sessions.get(player) == s) state(s, now);
+                return;
+            }
+        }
         switch (input.op()) {
-            case GreyboxInput.PRIMARY_DOWN -> primaryDown(s, now);
-            case GreyboxInput.PRIMARY_UP -> primaryUp(s, now);
-            case GreyboxInput.REPLENISH -> {
-                if (s.phase == Phase.READY && s.item.profile == GreyboxItem.Profile.MANUAL
-                        && s.item.units(s.stack) < s.item.capacity()) {
-                    var reload = FHConfig.SERVER.BOLT_ACTION_RIFLE.reload();
-                    if (hasReplenishStock(s.player.getInventory(), reload.supplyItem())) {
-                        s.pendingReload = reload;
-                        s.feedAt = now + reload.feedTicks();
-                        begin(s, Phase.REPLENISHING, now, reload.totalTicks());
-                    } else refused(s, now);
+            case GreyboxInput.PRIMARY_DOWN -> {
+                if (s.phase == Phase.REPLENISHING && s.pendingReload != null) {
+                    s.queuedPrimary = s.model.interruption() != ReloadMechanism.Interruption.REJECT;
+                } else press(s);
+            }
+            case GreyboxInput.PRIMARY_UP -> {
+                if (s.pendingReload != null && s.trigger().usesRelease()) s.queuedPrimary = false;
+                if (s.heldTrigger != null) {
+                    var trigger = s.heldTrigger;
+                    if (trigger.finishAfterRelease()) { trigger.release(s); return; }
+                    s.heldTrigger = null;
+                    s.triggerWake = -1;
+                    if (s.pendingReload == null && s.phase != Phase.CYCLING) timers.remove(s);
+                    trigger.release(s);
                 }
+            }
+            case GreyboxInput.REPLENISH -> {
+                if (s.phase != Phase.READY || s.heldTrigger != null || (s.controls != null && s.controls.active())) return;
+                s.model = WeaponDefinitions.forItem(s.item);
+                if (!s.item.applyDefinition(s.stack, s.model)) {
+                    refused(s, now);
+                    return;
+                }
+                s.capacityAtStart = s.capacity();
+                var rule = s.model.reload() == null ? s.item.reloadMechanism : s.model.reload();
+                s.pendingReload = rule.start(s);
+                if (s.pendingReload != null) {
+                    s.reloadId = input.number();
+                    s.stepIndex = 0;
+                    s.phase = Phase.REPLENISHING;
+                    startReloadStep(s, now, now);
+                    if (s.pendingReload != null && s.pendingReload.step().duration() == 0) tickReload(s, now);
+                } else refused(s, now);
             }
             case GreyboxInput.TOGGLE_LOW_READY -> {
                 if (s.item.profile == GreyboxItem.Profile.MANUAL && (s.phase == Phase.READY || s.phase == Phase.LOW_READY)) {
@@ -173,6 +268,48 @@ public final class GreyboxActions {
             }
             case GreyboxInput.CANCEL -> invalidate(player);
             default -> { }
+        }
+    }
+
+    private void press(Session s) {
+        if (!s.ready() || s.heldTrigger != null) return;
+        s.model = WeaponDefinitions.forItem(s.item);
+        s.item.applyDefinition(s.stack, s.model);
+        if (s.item.needsCycle(s.stack)) {
+            beginManualCycle(s);
+            return;
+        }
+        var trigger = s.trigger().activate(s);
+        if (trigger.usesRelease()) s.heldTrigger = trigger;
+        trigger.press(s);
+        if (trigger.finished()) s.heldTrigger = null;
+    }
+
+    private void beginManualCycle(Session s) {
+        var timing = s.model.cycleTiming();
+        var step = s.item.units(s.stack) > 0 ? timing.feed() : timing.empty();
+        if (step == null) {
+            int duration = s.model.cycleTicks();
+            begin(s, Phase.CYCLING, s.inputTick, duration > 0 ? duration : CYCLE_TICKS);
+            return;
+        }
+        s.pendingReload = new ManualCycle(step);
+        s.reloadId = s.sequence;
+        s.stepIndex = 0;
+        s.phase = Phase.CYCLING;
+        startReloadStep(s, s.inputTick, s.inputTick);
+    }
+
+    /** Use the existing action clock and commit cursor for authored manual chambering. */
+    private record ManualCycle(ReloadMechanism.Step step) implements ReloadMechanism.Action {
+        @Override public boolean commit(ReloadMechanism.Context context, int marker) {
+            context.item().closeAction(context.stack());
+            return true;
+        }
+
+        @Override public boolean advance(ReloadMechanism.Context context) {
+            if (step.markerCount() == 0) context.item().closeAction(context.stack());
+            return false;
         }
     }
 
@@ -188,28 +325,21 @@ public final class GreyboxActions {
             s = new Session(player, stack, item, ++nextSession);
             sessions.put(player, s);
         }
-        emit(s, player, GreyboxDisplay.bound(player.getId(), s.id, input.token(), s.stackId,
-                s.displayPhase(), s.remaining(now), s.actionDuration()));
+        var bound = GreyboxDisplay.bound(player.getId(), s.id, input.token(), s.stackId,
+                s.displayPhase(), s.remaining(now), s.actionDuration(), s.reloadView());
+        emit(s, player, bound, now);
     }
 
-    private void primaryDown(Session s, long now) {
-        if (s.phase != Phase.READY) return;
-        if (s.item.profile == GreyboxItem.Profile.CHARGE) {
-            if (s.item.units(s.stack) >= s.item.profile.cost && GreyboxHit.canFire(s.player)) begin(s, Phase.CHARGING, now, CHARGE_TICKS);
-            else refused(s, now);
-        } else if (s.item.needsCycle(s.stack)) {
-            var config = FHConfig.SERVER.BOLT_ACTION_RIFLE;
-            begin(s, Phase.CYCLING, now, config.cycleTicks.get());
-        } else if (!shoot(s, now)) {
-            refused(s, now);
-        }
-    }
-
-    private void primaryUp(Session s, long now) {
-        if (s.phase != Phase.CHARGING) return;
-        s.phase = Phase.READY;
-        if (now < s.deadline) state(s, now);
-        else if (!shoot(s, now)) refused(s, now);
+    /** Starts a new occurrence on the scheduled boundary and sends its remaining time. */
+    private void startReloadStep(Session s, long start, long now) {
+        int duration = s.pendingReload.step().duration();
+        s.stepIndex++;
+        s.committedMarkers = 0;
+        s.stepStart = start;
+        s.duration = duration;
+        s.deadline = start + duration;
+        timers.add(s);
+        if (duration > 0 || s.pendingReload.step().markerCount() > 0) state(s, now);
     }
 
     private void begin(Session s, Phase phase, long now, int ticks) {
@@ -223,58 +353,157 @@ public final class GreyboxActions {
     private boolean shoot(Session s, long now) {
         // Persist the commit before invoking the Minecraft damage callbacks. A miss, an occluded
         // result or a Forge-triggered refusal does not refund a valid attempt.
-        int units = s.item.units(s.stack);
-        if (units < s.item.profile.cost || !GreyboxHit.canFire(s.player)) return false;
-        s.item.writeUnits(s.stack, units - s.item.profile.cost);
-        if (s.item.profile == GreyboxItem.Profile.MANUAL) s.item.writeCycle(s.stack, true);
+        if (s.item.units(s.stack) < s.item.profile.cost || !GreyboxHit.canFire(s.player) || !s.item.spend(s.stack)) return false;
+        if (s.model.cycleFor(s.item) == WeaponDefinitions.Cycle.AUTOMATIC) s.item.closeAction(s.stack);
         ++shots;
-        var config = FHConfig.SERVER.BOLT_ACTION_RIFLE;
-        boolean rifle = s.item.isBoltAction();
-        play(s, rifle ? config.shotSound() : FHSoundEvents.RIFLE_SHOT.get(), .95F);
-        int range = rifle ? config.range.get() : GreyboxHit.MAX_BLOCKS;
-        float damage = rifle ? config.damage.get().floatValue() : (float) GreyboxHit.DAMAGE;
-        GreyboxHit.Result hit = GreyboxHit.resolve(s.player, range, damage);
+        SoundEvent shotSound = s.model.useSound();
+        if (shotSound == null) shotSound = FHSoundEvents.RIFLE_SHOT.get();
+        play(s, shotSound, .95F);
+        GreyboxHit.Result hit = GreyboxHit.resolve(s.player, s.model.range(), s.model.damage());
         visitedBlocks += hit.blocksVisited();
         entityCandidates += hit.entityCandidates();
         // A mod damage event may move, replace or drop the item synchronously.
         if (!s.stillHeld()) observeHand(s.player);
         if (s.player.isRemoved() || s.player.serverLevel() != s.level) return true;
         Phase next = sessions.get(s.player) == s ? s.displayPhase() : Phase.UNBOUND;
-        emit(s, null, GreyboxDisplay.shot(s.player.getId(), s.id, s.stackId, next, hit.outcome(), hit.end()));
+        emit(s, null, GreyboxDisplay.shot(s.player.getId(), s.id, s.stackId, next, hit.outcome(), hit.end()), now);
         return true;
     }
 
     void tick(long now) {
         if (timers.isEmpty()) return;
-        Iterator<Session> i = timers.iterator();
-        while (i.hasNext()) {
-            Session s = i.next();
+        int count = timers.size();
+        scheduled = timers.toArray(scheduled);
+        for (int index = 0; index < count; ++index) {
+            Session s = scheduled[index];
+            scheduled[index] = null;
+            if (!timers.contains(s) || s.committing) continue;
             ++timerVisits;
             if (!s.stillHeld()) {
-                i.remove();
                 invalidate(s.player);
                 continue;
             }
-            var reload = s.pendingReload;
-            if (reload != null && now >= s.feedAt) {
-                s.pendingReload = null;
-                if (!replenish(s, reload.supplyItem())) {
-                    i.remove();
-                    s.phase = Phase.READY;
-                    refused(s, now);
+            if (s.pendingReload != null) {
+                tickReload(s, now);
+            } else if (s.phase == Phase.CYCLING && now >= s.deadline) {
+                timers.remove(s);
+                s.item.closeAction(s.stack);
+                playCycleSound(s);
+                s.phase = Phase.READY;
+                state(s, now);
+            }
+            if (s.triggerWake >= 0 && now >= s.triggerWake && sessions.get(s.player) == s) {
+                s.triggerWake = -1;
+                s.inputTick = now;
+                var trigger = s.heldTrigger;
+                if (trigger != null) {
+                    trigger.advance(s);
+                    if (trigger.finished()) s.heldTrigger = null;
+                }
+                if (s.triggerWake < 0 && s.pendingReload == null && s.phase != Phase.CYCLING) timers.remove(s);
+            }
+        }
+    }
+
+    /** Crossed markers commit in order. Bound immediate transitions while catching up across step deadlines. */
+    private void tickReload(Session s, long now) {
+        var reload = s.pendingReload;
+        int immediateSteps = 0;
+        steps: while (reload != null) {
+            var step = reload.step();
+            if (step.duration() == 0 && ++immediateSteps > 128) {
+                FHMain.LOGGER.warn("Instant reload cycle on {} in slot {}", s.item, step.slot());
+                finishReload(s, now, true);
+                return;
+            }
+            if (step.duration() > 0) immediateSteps = 0;
+            int publishedMarkers = s.committedMarkers;
+            while (s.committedMarkers < step.markerCount()
+                    && now - s.stepStart >= step.markerTick(s.committedMarkers)) {
+                int marker = s.committedMarkers;
+                int markerTick = step.markerTick(marker);
+                boolean accepted;
+                s.committing = true;
+                try { accepted = reload.commit(s, marker); }
+                finally { s.committing = false; }
+                if (accepted) ++s.committedMarkers;
+                while (s.deferredInputs != null && !s.deferredInputs.isEmpty()) accept(s.player, s.deferredInputs.removeFirst(), now);
+                if (!stillCurrent(s, reload)) return;
+                boolean interrupt = s.queuedPrimary && s.model.interruption() == ReloadMechanism.Interruption.AT_MARKER;
+                if (!accepted || interrupt) {
+                    if (s.committedMarkers > publishedMarkers) state(s, now);
+                    publishedMarkers = s.committedMarkers;
+                    var reason = accepted ? ReloadMechanism.ExitReason.PRIMARY : ReloadMechanism.ExitReason.COMMIT_FAILED;
+                    var exit = reload.exit(reason, s.committedMarkers, markerTick == step.duration());
+                    if (exit == ReloadMechanism.Exit.RECOVER) {
+                        startReloadStep(s, s.stepStart + markerTick, now);
+                        continue steps;
+                    }
+                    if (!accepted) { finishReload(s, now, true); return; }
+                    if (exit == ReloadMechanism.Exit.IMMEDIATE) { resumePrimary(s, now); return; }
+                }
+            }
+            if (s.committedMarkers > publishedMarkers) state(s, now);
+            if (now < s.deadline) return;
+            if (s.queuedPrimary) {
+                var exit = reload.exit(ReloadMechanism.ExitReason.PRIMARY, s.committedMarkers, true);
+                if (exit == ReloadMechanism.Exit.RECOVER) {
+                    startReloadStep(s, s.deadline, now);
                     continue;
                 }
-                play(s, reload.sound(), .42F);
+                if (exit == ReloadMechanism.Exit.IMMEDIATE) { resumePrimary(s, now); return; }
             }
-            if (now < s.deadline) continue;
-            i.remove();
-            if (s.phase == Phase.CYCLING) {
-                s.item.writeCycle(s.stack, false);
-                play(s, FHConfig.SERVER.BOLT_ACTION_RIFLE.cycleSound(), .42F);
+            boolean next = reload.advance(s);
+            if (!stillCurrent(s, reload)) return;
+            if (!next) {
+                boolean primary = s.queuedPrimary;
+                finishReload(s, now, false);
+                if (primary) pressAfterReload(s, now);
+                return;
             }
-            s.phase = Phase.READY;
-            state(s, now);
+            startReloadStep(s, s.deadline, now);
         }
+    }
+
+    private void resumePrimary(Session s, long now) {
+        s.queuedPrimary = false;
+        var reload = s.pendingReload;
+        reload.cancel(s);
+        if (!stillCurrent(s, reload)) return;
+        finishReload(s, now, false);
+        pressAfterReload(s, now);
+    }
+
+    private void pressAfterReload(Session s, long now) {
+        if (sessions.get(s.player) != s || !s.stillHeld()) return;
+        s.inputTick = now;
+        press(s);
+    }
+
+    private void finishReload(Session s, long now, boolean failed) {
+        var reload = s.pendingReload;
+        timers.remove(s);
+        boolean cycled = s.phase == Phase.CYCLING;
+        s.pendingReload = null;
+        s.queuedPrimary = false;
+        s.phase = Phase.READY;
+        if (cycled && !failed) playCycleSound(s);
+        if (failed) reload.cancel(s);
+        if (sessions.get(s.player) != s) return;
+        state(s, now);
+        if (failed) refused(s, now);
+    }
+
+    private boolean stillCurrent(Session session, ReloadMechanism.Action action) {
+        if (sessions.get(session.player) != session || session.pendingReload != action) return false;
+        if (session.stillHeld()) return true;
+        invalidate(session.player);
+        return false;
+    }
+
+    private static void playCycleSound(Session s) {
+        var sound = s.model.cycleSound();
+        play(s, sound == null ? FHSoundEvents.RIFLE_CYCLE.get() : sound, .42F);
     }
 
     private static void play(Session session, SoundEvent sound, float volume) {
@@ -282,49 +511,57 @@ public final class GreyboxActions {
                 sound, SoundSource.PLAYERS, volume, 1);
     }
 
-    /** The first matching stack is enough to start the gesture. Stock is checked again at the feed tick. */
-    private boolean hasReplenishStock(Inventory inventory, Item supplyItem) {
-        for (ItemStack stack : inventory.items) {
+    /** Stops as soon as this request's budget is covered. Called only on a reload input. */
+    private int availableSupply(Inventory inventory, ItemSelection supplyItem, int room) {
+        int count = 0;
+        for (int slot = 0; slot < inventory.items.size() && count < room; ++slot) {
             ++reloadSlots;
-            if (stack.is(supplyItem)) return true;
+            ItemStack stack = inventory.items.get(slot);
+            if (supplyItem.accepts(stack.getItem())) count += Math.min(room - count, stack.getCount());
         }
-        return false;
+        return count;
     }
 
-    private boolean replenish(Session s, Item supplyItem) {
-        // Only on the commit, only the main inventory, and only up to the small item's room.
+    private int replenish(Session s, ItemSelection supplyItem, int room) {
         Inventory inventory = s.player.getInventory();
-        int old = s.item.units(s.stack);
-        int room = s.item.capacity() - old;
+        if (s.model.storeFor(s.item) != WeaponDefinitions.Store.FIXED) return 0;
         int moved = 0;
+        room = Math.min(room, s.capacityAtStart - s.item.units(s.stack));
         for (int slot = 0; moved < room && slot < inventory.items.size(); ++slot) {
             ++reloadSlots;
             ItemStack stack = inventory.items.get(slot);
-            if (!stack.is(supplyItem)) continue;
+            if (!supplyItem.accepts(stack.getItem())) continue;
             int amount = Math.min(room - moved, stack.getCount());
+            s.item.addToStore(s.stack, stack.getItem(), amount);
             stack.shrink(amount);
             moved += amount;
         }
         if (moved > 0) {
             inventory.setChanged();
-            s.item.writeUnits(s.stack, old + moved);
         }
-        return moved > 0;
+        return moved;
     }
 
     private void refused(Session s, long now) {
         if (s.lastRefusal == now) return;
         s.lastRefusal = now;
-        emit(s, s.player, GreyboxDisplay.refused(s.player.getId(), s.id, s.displayPhase(), s.remaining(now), s.actionDuration()));
+        emit(s, s.player, GreyboxDisplay.refused(s.player.getId(), s.id, s.sequence, s.displayPhase(), s.remaining(now), s.actionDuration(), s.reloadView()), now);
     }
 
     private void state(Session s, long now) {
-        emit(s, null, GreyboxDisplay.state(s.player.getId(), s.id, s.stackId, s.displayPhase(), s.remaining(now), s.actionDuration()));
+        emit(s, null, snapshot(s, now), now);
     }
 
-    private void emit(Session s, @Nullable ServerPlayer viewer, GreyboxDisplay message) {
+    private GreyboxDisplay snapshot(Session s, long now) {
+        return GreyboxDisplay.state(s.player.getId(), s.id, s.stackId, s.displayPhase(), s.remaining(now), s.actionDuration(), s.reloadView());
+    }
+
+    private void emit(Session s, @Nullable ServerPlayer viewer, GreyboxDisplay message, long now) {
         ++messages;
-        sink.emit(s.player, viewer, message);
+        var trigger = s.trigger();
+        boolean active = message.phase() != Phase.UNBOUND.ordinal() && s.controls != null;
+        sink.emit(s.player, viewer, message.envelope(++s.revision, s.controls != null || trigger.usesRelease(),
+                active ? s.controls.snapshot(now) : null));
     }
 
     void observeHand(ServerPlayer player) {
@@ -335,16 +572,28 @@ public final class GreyboxActions {
     private void invalidate(ServerPlayer player) {
         Session s = sessions.remove(player);
         if (s != null) {
+            owners.remove(s.stackId, s);
+            if (s.controls != null) s.controls.cancel(s);
             timers.remove(s);
-            emit(s, null, GreyboxDisplay.state(player.getId(), s.id, s.stackId, Phase.UNBOUND, 0, 0));
+            if (s.heldTrigger != null) {
+                var trigger = s.heldTrigger;
+                s.heldTrigger = null;
+                trigger.cancel(s);
+            }
+            if (s.pendingReload != null) {
+                var reload = s.pendingReload;
+                s.pendingReload = null;
+                reload.cancel(s);
+            }
+            emit(s, null, GreyboxDisplay.state(player.getId(), s.id, s.stackId, Phase.UNBOUND, 0, 0, GreyboxDisplay.ReloadView.IDLE), s.inputTick);
         }
     }
 
     void track(ServerPlayer actor, ServerPlayer viewer, long now) {
         Session s = sessions.get(actor);
-        if (s != null && s.stillHeld() && s.phase != Phase.READY) {
+        if (s != null && s.stillHeld()) {
             ++snapshots;
-            emit(s, viewer, GreyboxDisplay.state(actor.getId(), s.id, s.stackId, s.displayPhase(), s.remaining(now), s.actionDuration()));
+            emit(s, viewer, snapshot(s, now).tracking(), now);
         }
     }
 

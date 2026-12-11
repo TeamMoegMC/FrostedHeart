@@ -51,7 +51,7 @@ public final class GreyboxVisuals extends BlockEntityWithoutLevelRenderer {
         AnimationUtils.animateCrossbowHold(model.rightArm, model.leftArm, model.head, right);
         var primary = right ? model.rightArm : model.leftArm;
         var support = right ? model.leftArm : model.rightArm;
-        var playback = GreyboxClient.heldPlayback(holder.getMainHandItem());
+        var playback = GreyboxClient.heldPlayback(holder);
         float lowered = holder.isSprinting() || (playback != null && playback.phase() == Phase.LOW_READY) ? .65F : 0;
         if (playback != null && (playback.phase() == Phase.CYCLING || playback.phase() == Phase.REPLENISHING)) {
             float partial = Minecraft.getInstance().getFrameTime();
@@ -68,7 +68,7 @@ public final class GreyboxVisuals extends BlockEntityWithoutLevelRenderer {
     private static final IClientItemExtensions EXTENSION = new IClientItemExtensions() {
         @Override
         public HumanoidModel.ArmPose getArmPose(LivingEntity holder, InteractionHand hand, ItemStack stack) {
-            if (FrostspineHeldRenderer.drawingFirstPersonSkin || holder.isSwimming() || holder.isFallFlying()
+            if (holder.isSwimming() || holder.isFallFlying()
                     || holder.isUsingItem() || hand != InteractionHand.MAIN_HAND) return null;
             return holder.getOffhandItem().isEmpty() ? RIFLE_HOLD : null;
         }
@@ -81,6 +81,8 @@ public final class GreyboxVisuals extends BlockEntityWithoutLevelRenderer {
     };
     private static GreyboxVisuals renderer;
     private final Minecraft client;
+    private final java.util.WeakHashMap<com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxMotion.Playback, FrostspineModels.Frame> views = new java.util.WeakHashMap<>();
+    private final FrostspineModels.Frame unheld = new FrostspineModels.Frame();
 
     private GreyboxVisuals(Minecraft client) {
         super(client.getBlockEntityRenderDispatcher(), client.getEntityModels());
@@ -96,62 +98,37 @@ public final class GreyboxVisuals extends BlockEntityWithoutLevelRenderer {
                              MultiBufferSource buffers, int light, int overlay) {
         if (!(stack.getItem() instanceof GreyboxItem item)) return;
         float partialTick = client.getFrameTime();
-        if (FrostspineModels.available()) {
+        var models = display.firstPerson() ? FrostspineModels.get(item) : FrostspineModels.observer(item);
+        if (models != null) {
             boolean held = display.firstPerson() || display == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
                     || display == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
             var playback = held ? GreyboxClient.heldPlayback(stack) : null;
             double now = GreyboxClient.frostspineClock(partialTick);
             int tick = (int) Math.floor(now);
+            var frame = playback == null ? unheld : views.computeIfAbsent(playback, ignored -> new FrostspineModels.Frame());
+            frame.prepare(models, item, playback);
             Cue cue = playback == null ? Cue.REST : GreyboxClient.phaseCue(playback.phase());
             float progress = playback == null ? 0 : playback.progress(tick, partialTick);
             if (cue == Cue.REST && playback != null && playback.flashWeight(tick, partialTick) > 0) {
                 cue = playback.didRefuse() ? Cue.REFUSED : Cue.ACCEPTED;
                 progress = 1 - playback.flashWeight(tick, partialTick);
             }
-            FrostspineModels.draw(cue, progress, null, now, stack, poses, buffers, light, overlay);
+            if (playback == null) frame.mixer.reset();
+            frame.select(cue, stack, tick, partialTick, progress);
+            models.evaluate(0, frame, now, stack);
+            float flash = models.muzzle == null || playback == null ? 0 : models.muzzle.intensity(playback.shotAge(tick, partialTick));
+            models.draw(frame, stack, poses, buffers, flash > 0 ? models.muzzle.litSurface(light, flash) : light, overlay);
+            if (flash > 0) {
+                models.muzzle.draw(flash, poses, buffers);
+            }
             if (item.profileCode() == GreyboxItem.Profile.CHARGE.ordinal()) {
                 indicator(stack, playback, poses, buffers, light, overlay, tick, partialTick);
             }
             return;
         }
-        boolean hasSupply = item.units(stack) > 0;
-        var motion = GreyboxClient.heldPose(stack, display, partialTick, hasSupply);
-        if (motion == null) {
-            Phase phase = item.needsCycle(stack) ? Phase.NEEDS_CYCLE : Phase.READY;
-            motion = GreyboxMotion.pose(phase, 0, hasSupply, 0, false);
-        }
-        Block signal = signal(motion.light());
-        poses.pushPose();
-        poses.translate(.5, .5, .5);
-        if (display.firstPerson()) {
-            int side = display == ItemDisplayContext.FIRST_PERSON_LEFT_HAND ? -1 : 1;
-            float inspect = GreyboxClient.inspectionWeight(stack);
-            if (inspect > 0) {
-                // Turn the whole prop toward the viewer; inspection does not move or recolor its marker.
-                poses.translate(-side * .24F * inspect, .10F * inspect, .045F * inspect);
-                poses.mulPose(Axis.YP.rotationDegrees(side * 36 * inspect));
-                poses.mulPose(Axis.ZP.rotationDegrees(side * 18 * inspect));
-            } else {
-                float aim = GreyboxClient.aimWeight(partialTick);
-                poses.translate(-side * .13 * aim, .045 * aim, -.1 * aim);
-            }
-        }
-        poses.mulPose(Axis.XP.rotationDegrees(motion.lean()));
-        if (motion.roll() != 0) poses.mulPose(Axis.ZP.rotationDegrees(motion.roll()));
-        poses.translate(-.5, -.5, -.5);
-        boolean energy = item.profileCode() == GreyboxItem.Profile.CHARGE.ordinal();
-        part(energy ? Blocks.POLISHED_DEEPSLATE : Blocks.SMOOTH_QUARTZ, poses, buffers, light, overlay,
-                .29F, .22F, .10F, .42F, .31F, .74F);
-        part(Blocks.SMOOTH_STONE, poses, buffers, light, overlay, .33F, .53F, .13F, .34F, .10F, .68F);
-        part(energy ? Blocks.BLUE_TERRACOTTA : Blocks.LIGHT_GRAY_CONCRETE, poses, buffers, light, overlay,
-                .32F, .13F, .41F, .36F, .14F, .38F);
-        part(signal, poses, buffers, signal == Blocks.SEA_LANTERN ? LightTexture.FULL_BRIGHT : light, overlay,
-                GreyboxMotion.MARKER_X + motion.markerSide(), motion.markerHeight(), motion.markerTravel(),
-                .28F, GreyboxMotion.MARKER_HEIGHT, .18F);
-        poses.popPose();
+        FrostspineHeldRenderer.drawModel(client.getModelManager().getMissingModel(), stack, poses, buffers, light, overlay);
     }
 
-    /** A small status lamp keeps the two variants distinguishable in the inventory and in hand. */
     static void chargeIndicator(ItemStack stack, PoseStack poses, MultiBufferSource buffers, int light, int overlay, float partial) {
         indicator(stack, GreyboxClient.heldPlayback(stack), poses, buffers, light, overlay,
                 (int) GreyboxClient.frostspineClock(0), partial);
@@ -159,11 +136,29 @@ public final class GreyboxVisuals extends BlockEntityWithoutLevelRenderer {
 
     private static void indicator(ItemStack stack, GreyboxMotion.Playback playback, PoseStack poses, MultiBufferSource buffers,
                                   int light, int overlay, int tick, float partial) {
-        boolean supplied = ((GreyboxItem) stack.getItem()).units(stack) > 0;
+        GreyboxItem item = (GreyboxItem) stack.getItem();
+        var channels = item.chargeChannels();
+        if (channels != null) {
+            drawCell(stack, channels.primary(), false, playback, poses, buffers, light, overlay, tick, partial);
+            drawCell(stack, channels.auxiliary(), true, playback, poses, buffers, light, overlay, tick, partial);
+            return;
+        }
+        boolean supplied = item.units(stack) > 0;
         var color = playback == null ? (supplied ? GreyboxMotion.Light.READY : GreyboxMotion.Light.EMPTY)
-                : playback.sample(tick, partial, supplied).light();
+                : playback.indicatorLight(tick, partial, supplied);
         part(signal(color), poses, buffers, color == GreyboxMotion.Light.LIT ? LightTexture.FULL_BRIGHT : light, overlay,
                 .476F, .571F, .714F, .048F, .022F, .055F);
+    }
+
+    private static void drawCell(ItemStack stack, com.teammoeg.frostedheart.content.handheld.firearms.greybox.ChargeChannels.Cell cell,
+                                 boolean secondary, GreyboxMotion.Playback playback, PoseStack poses,
+                                 MultiBufferSource buffers, int light, int overlay, int tick, float partial) {
+        float weight = playback == null ? -1 : playback.channelProgress(secondary, cell.holdTicks(), tick, partial);
+        boolean lit = weight >= 0;
+        Block block = lit ? (weight == 1 ? Blocks.SEA_LANTERN : Blocks.CYAN_CONCRETE)
+                : cell.units(stack) >= cell.cost() ? Blocks.GREEN_TERRACOTTA : Blocks.GRAY_TERRACOTTA;
+        part(block, poses, buffers, lit ? LightTexture.FULL_BRIGHT : light, overlay,
+                secondary ? .51F : .44F, .571F, .714F, .048F, .022F + .025F * Math.max(0, weight), .055F);
     }
 
     private static Block signal(GreyboxMotion.Light light) {

@@ -1,0 +1,29 @@
+{
+  "store": "detachable",
+  "cycle": "automatic",
+  "reload": "frostedheart:magazine_exchange",
+  "trigger": "frostedheart:burst",
+  "burstCount": 3,
+  "repeatTicks": 2,
+  "finishBurst": true,
+  "magazines": "#frostedheart:greybox_carbine_magazines",
+  "magazineTiming": {
+    "stow": {
+      "ticks": 10,
+      "magazineRemoved": 8
+    },
+    "insert": {
+      "ticks": 12,
+      "magazineInserted": 8
+    },
+    "swap": {
+      "ticks": 16,
+      "magazineExchanged": 12
+    },
+    "drop": {
+      "ticks": 18,
+      "magazineRemoved": 4,
+      "magazineInserted": 14
+    }
+  }
+}

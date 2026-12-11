@@ -1,8 +1,19 @@
 {
+  "item.frostedheart.firearm_greybox_field_rifle": "[开发] 分段装填样枪",
+  "item.frostedheart.firearm_greybox_dual_cell": "[开发] 双槽蓄能器",
+  "key.frostedheart.firearm_auxiliary": "副通道蓄能",
+  "item.frostedheart.firearm_greybox_carbine": "[开发] 可换匣步枪",
+  "item.frostedheart.firearm_greybox_short_magazine": "[开发] 短弹匣",
+  "item.frostedheart.firearm_greybox_magazine": "[开发] 弹匣",
   "item.frostedheart.bolt_action_rifle": "栓动步枪",
+  "item.frostedheart.cartridge_762x54r": "7.62×54R 子弹",
   "item.frostedheart.firearm_greybox_charge": "【灰盒】电能 · 蓄力",
   "key.frostedheart.rifle_low_ready": "步枪低姿持握 / 抬起",
   "key.frostedheart.firearm_greybox_replenish": "步枪装填 / 检查余量",
   "subtitle.frostedheart.rifle_shot": "栓动步枪射击",
-  "subtitle.frostedheart.rifle_cycle": "栓动步枪拉栓"
+  "subtitle.frostedheart.rifle_cycle": "栓动步枪拉栓",
+  "hud.frostedheart.firearm.chamber_loaded": "膛内 1  ·  仓内 %s",
+  "hud.frostedheart.firearm.chamber_empty": "膛内 0  ·  仓内 %s",
+  "hud.frostedheart.firearm.no_magazine_loaded": "膛内 1  ·  无弹匣",
+  "hud.frostedheart.firearm.no_magazine_empty": "膛内 0  ·  无弹匣"
 }

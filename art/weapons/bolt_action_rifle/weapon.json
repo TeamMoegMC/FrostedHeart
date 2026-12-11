@@ -1,0 +1,141 @@
+{
+  "weapon": "frostedheart:bolt_action_rifle",
+  "gameplay": {
+    "trigger": "frostedheart:semi",
+    "store": "fixed",
+    "cycle": "manual",
+    "reload": "frostedheart:loose",
+    "supplyItem": "frostedheart:cartridge_762x54r",
+    "capacity": 3,
+    "cycleTicks": 32,
+    "range": 24,
+    "damage": 2.0,
+    "roundsPerStep": 1,
+    "shotSound": "frostedheart:rifle_shot",
+    "cycleSound": "frostedheart:rifle_cycle",
+    "refillSound": "minecraft:item.crossbow.loading_end"
+  },
+  "presentation": {
+    "model": "frostedheart:item/woodtrim/parts",
+    "rig": "frostedheart:animations/handheld/woodtrim.json",
+    "firstPerson": {
+      "pivot": [0.5, 0.483, 0.835],
+      "scale": 2.8,
+      "handReferenceScale": 2.8,
+      "supportOffset": [0, -0.00238, 0.028],
+      "blendTicks": 2
+    },
+    "muzzle": {
+      "size": 0.135,
+      "ticks": 1.6,
+      "surfaceLight": 12,
+      "texture": "frostedheart:textures/particle/woodtrim_flash.png"
+    },
+    "clips": {
+      "cycle": "cycle_magazine_empty",
+      "cycle.feed": {"clip": "cycle_magazine_loaded", "requires": ["refill_cartridge"]},
+      "inspect": "inspect_chamber_empty",
+      "idle.loaded": {"clip": "chamber_pose_loaded", "window": [0, 0], "requires": ["refill_cartridge"]},
+      "inspect.loaded": "inspect_chamber_loaded",
+      "inspect.empty": "inspect_chamber_empty",
+      "inspect.no_magazine.loaded": "inspect_chamber_loaded",
+      "inspect.no_magazine.empty": "inspect_chamber_empty"
+    },
+    "view": "frostedheart:animations/handheld/woodtrim_view.json",
+    "itemModel": {
+      "parent": "builtin/entity",
+      "gui_light": "side",
+      "textures": {"particle": "frostedheart:item/woodtrim/atlas"},
+      "display": {
+        "gui": {"rotation": [40, -64, 0], "scale": [0.94, 0.94, 0.94]},
+        "ground": {"rotation": [10, -25, -7], "translation": [0, 2, 0], "scale": [0.48, 0.48, 0.48]},
+        "fixed": {"rotation": [18, -76, 0], "scale": [0.88, 0.88, 0.88]},
+        "firstperson_righthand": {"rotation": [0, 20, 0], "translation": [1.0, 1.8, 0], "scale": [0.93, 0.93, 0.93]},
+        "firstperson_lefthand": {"rotation": [0, 20, 0], "translation": [1.0, 1.8, 0], "scale": [0.93, 0.93, 0.93]},
+        "thirdperson_righthand": {"rotation": [7, 15, 0], "translation": [0, 0.75, -1.75], "scale": [1.05, 1.05, 1.05]},
+        "thirdperson_lefthand": {"rotation": [7, 15, 0], "translation": [0, 0.75, -1.75], "scale": [1.05, 1.05, 1.05]}
+      }
+    }
+  },
+  "bindings": {
+    "coordinates": {
+      "axes": [[0, 0, 1], [0, 1, 0], [-1, 0, 0]],
+      "unitsPerBlock": 32,
+      "origin": [0.5, 0.4875, 0.646875]
+    },
+    "eye": "first_person_eye",
+    "rootPart": "body",
+    "readyClip": "cycle_magazine_empty",
+    "parts": {
+      "body": "first_person_root",
+      "middle": "middle",
+      "head_shell": "head_shell",
+      "ring_align": "圆环显示对齐",
+      "tail_align": "尾段显示对齐",
+      "tail_flex": "tail_flex",
+      "fx_shell": "fx_shell",
+      "refill_cartridge": "refill_cartridge",
+      "refill_supply_round": "refill_supply_round"
+    },
+    "bodyTexture": "atlas",
+    "props": {
+      "fx_shell": "refill_cartridge",
+      "refill_cartridge": "refill_cartridge",
+      "refill_supply_round": "refill_cartridge"
+    },
+    "hands": {
+      "fh_grip_main": {"node": "fh_grip_main", "skin": "preview_main_skin", "cornerX": "min", "mirror": "fh_grip_left_main"},
+      "fh_grip_support": {"node": "fh_grip_support", "skin": "preview_support_skin", "cornerX": "max", "mirror": "fh_grip_left_support"},
+      "fh_grip_left_main": {"node": "fh_grip_left_main"},
+      "fh_grip_left_support": {"node": "fh_grip_left_support"}
+    },
+    "sights": {
+      "iron": {"node": "iron_anchor", "part": "body"}
+    },
+    "muzzleAnchor": "muzzle_flash_anchor",
+    "clips": {
+      "cycle_magazine_empty": "cycle_magazine_empty",
+      "cycle_magazine_loaded": "cycle_magazine_loaded",
+      "chamber_pose_empty": "chamber_pose_empty",
+      "chamber_pose_loaded": "chamber_pose_loaded",
+      "inspect_chamber_loaded": "inspect_chamber_loaded",
+      "reload_chamber_empty": "reload_chamber_empty",
+      "reload_chamber_loaded": "reload_chamber_loaded"
+    },
+    "variants": {
+      "inspect_chamber_empty": {
+        "base": "inspect_chamber_loaded",
+        "tracks": {"refill_cartridge": null},
+        "visibility": {"refill_cartridge": [[0, false]]}
+      }
+    },
+    "shareClips": {"cycle_magazine_loaded": "cycle_magazine_empty"},
+    "viewTracks": {
+      "aim": {"source": "aim"},
+      "accepted": {"source": "accepted", "overlayAim": true, "blendTicks": 0},
+      "equip": {"source": "equip"},
+      "lowered": {"source": "lowered"}
+    },
+    "externalViews": {
+      "charge": {"file": "frostedheart:animations/handheld/woodtrim_view/charge.json", "curve": "smooth"},
+      "recover": {"file": "frostedheart:animations/handheld/woodtrim_view/recover.json", "overlayAim": true}
+    },
+    "reloadMarkers": {"start": "feedStart", "contact": "roundAccepted", "end": "insertEnd"},
+    "reload": {
+      "empty": {"clip": "reload_chamber_empty", "requires": ["refill_cartridge"]},
+      "loaded": {"clip": "reload_chamber_loaded", "requires": ["fh_grip_main", "refill_cartridge", "refill_supply_round"]}
+    },
+    "studies": {
+      "reference": "exterior_study",
+      "clips": {
+        "return_to_idle": {"file": "frostedheart:animations/handheld/woodtrim/return_to_idle.json"},
+        "tail_flex": {"file": "frostedheart:animations/handheld/woodtrim/tail_flex.json"},
+        "pose_compare": {"file": "frostedheart:animations/handheld/woodtrim/pose_compare.json"}
+      }
+    },
+    "aimOverlayClips": {
+      "cycle_magazine_empty": "cycle_aim_clearance",
+      "cycle_magazine_loaded": "cycle_aim_clearance"
+    }
+  }
+}

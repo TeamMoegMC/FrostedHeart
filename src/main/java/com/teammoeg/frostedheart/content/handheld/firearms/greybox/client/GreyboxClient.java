@@ -24,7 +24,7 @@ import com.teammoeg.chorda.client.MouseCaptureUtil;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.bootstrap.client.FHKeyMappings;
-import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxConfig;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.ChargeChannels;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.content.handheld.firearms.greybox.FrostspinePose;
 import com.teammoeg.frostedheart.content.handheld.firearms.greybox.FrostspinePose.Cue;
@@ -41,11 +41,10 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
-import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -65,7 +64,6 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayDeque;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -76,8 +74,9 @@ public final class GreyboxClient {
             GLFW.GLFW_KEY_V, KeyConflictContext.IN_GAME).get();
     private static final KeyMapping LOW_READY = FHKeyMappings.createKey("rifle_low_ready",
             GLFW.GLFW_KEY_BACKSLASH, KeyConflictContext.IN_GAME).get();
+    private static final KeyMapping AUXILIARY = FHKeyMappings.createKey("firearm_auxiliary",
+            GLFW.GLFW_KEY_G, KeyConflictContext.IN_GAME).get();
     private static final int MAX_EDGES = 8;
-    private static final int PREVIEW_GRACE_MILLIS = 180;
     private static final int RETURN_TICKS = 7;
     private static final Phase[] PHASES = Phase.values();
     private static final ArrayDeque<Integer> EDGES = new ArrayDeque<>(MAX_EDGES);
@@ -94,14 +93,12 @@ public final class GreyboxClient {
     private static long request;
     private static long session;
     private static int sequence;
-    private static boolean chargingKeySent;
-    private static long previewUntil;
+    private static boolean chargingKeySent, auxiliaryKeySent, releaseInput;
     private static long returnSession;
     private static int returnStart;
     private static final Playback OWN = new Playback();
     private static final InspectionGesture INSPECTION = new InspectionGesture();
-    private static final Map<UUID, Playback> REMOTE = new HashMap<>();
-    private static final Map<Integer, UUID> TRACKED_ITEM = new HashMap<>();
+    private static final TrackedWeapons REMOTE = new TrackedWeapons();
     private static boolean aimHeld;
     private static float aim, previousAim;
     private static float lowering, previousLowering;
@@ -116,17 +113,69 @@ public final class GreyboxClient {
         public static void registerKeys(RegisterKeyMappingsEvent event) {
             event.register(REPLENISH);
             event.register(LOW_READY);
+            event.register(AUXILIARY);
         }
     }
 
     @Nullable
     private static GreyboxItem controlledItem(Minecraft mc) {
+        return controlBlocker(mc) == null ? (GreyboxItem) mc.player.getMainHandItem().getItem() : null;
+    }
+
+    /** The first condition that prevents gameplay input, shared with the development bridge. */
+    @Nullable private static String controlBlocker(Minecraft mc) {
         LocalPlayer player = mc.player;
-        if (player == null || !(player.getMainHandItem().getItem() instanceof GreyboxItem item) || mc.level == null || mc.gameMode == null || mc.screen != null || mc.getOverlay() != null
-                || !mc.isWindowActive() || !mc.mouseHandler.isMouseGrabbed() || WheelMenuRenderer.isOpened()
-                || MouseCaptureUtil.isMouseCaptured() || !player.isAlive() || player.isSpectator()
-                || player.isUsingItem() || player.isHandsBusy()) return null;
-        return item;
+        if (player == null || mc.level == null || mc.gameMode == null) return "outside_world";
+        if (!(player.getMainHandItem().getItem() instanceof GreyboxItem)) return "other_item";
+        if (mc.screen != null || mc.getOverlay() != null) return "screen";
+        if (!mc.isWindowActive()) return "window_inactive";
+        if (!mc.mouseHandler.isMouseGrabbed()) return "mouse_released";
+        if (WheelMenuRenderer.isOpened() || MouseCaptureUtil.isMouseCaptured()) return "mouse_captured_by_ui";
+        if (!player.isAlive() || player.isSpectator()) return "player_inactive";
+        if (player.isUsingItem() || player.isHandsBusy()) return "hands_busy";
+        return null;
+    }
+
+    /** Captures the actual input gate and HUD clock on demand on the client thread. */
+    public static Map<String, Object> inspectionDiagnostics() {
+        Minecraft mc = Minecraft.getInstance();
+        String blocked = controlBlocker(mc);
+        ItemStack held = mc.player == null ? ItemStack.EMPTY : mc.player.getMainHandItem();
+        var result = new java.util.LinkedHashMap<String, Object>();
+        result.put("input", blocked == null ? "available" : blocked);
+        result.put("boundToHand", held.getItem() instanceof GreyboxItem item && boundToHeld(mc, item));
+        result.put("stackId", GreyboxItem.identity(held));
+        result.put("boundId", boundStack);
+        result.put("session", session);
+        result.put("phase", OWN.phase().name());
+        result.put("binding", REPLENISH.getKey().getName());
+        result.put("bindingActive", replenishBindingActive());
+        result.put("attackDown", mc.options.keyAttack.isDown());
+        result.put("useDown", mc.options.keyUse.isDown());
+        result.put("aimHeld", aimHeld);
+        result.put("aimWeight", aimWeight(1));
+        result.put("loweringWeight", loweringWeight(1));
+        var display = FrostspineModels.get(held.getItem());
+        result.put("authoredView", display != null && display.view().has("aim"));
+        result.put("tracking", INSPECTION.isTracking());
+        result.put("readable", INSPECTION.canRead(Util.getMillis()));
+        result.put("action", OWN.reload().action());
+        result.put("slot", OWN.reload().slot());
+        result.put("step", OWN.reload().step());
+        result.put("markers", OWN.reload().markers());
+        result.put("transferred", OWN.reload().transferred());
+        if (OWN.reload().markers() < OWN.reload().markerNames().size()) {
+            result.put("nextMarker", OWN.reload().markerNames().get(OWN.reload().markers()));
+        }
+        FrostspineHeldRenderer.describeFrame(held, result);
+        if (held.getItem() instanceof GreyboxItem item) {
+            result.put("idleSlot", item.idleSlot(held));
+            result.put("inspectionSlot", item.inspection(held).slot);
+            result.put("chargeActive", OWN.hasActiveChannel());
+        }
+        result.put("firstPerson", mc.options.getCameraType().isFirstPerson());
+        result.put("hideGui", mc.options.hideGui);
+        return result;
     }
 
     /** Latch only a use gesture which reached the held item's vanilla fallback. */
@@ -178,7 +227,6 @@ public final class GreyboxClient {
 
     private static void clearInspection() {
         INSPECTION.clear();
-        previewUntil = 0;
     }
 
     private static void edge(InputConstants.Key key, int action) {
@@ -194,7 +242,11 @@ public final class GreyboxClient {
         if (mc.options.keyAttack.isActiveAndMatches(key)) {
             clearInspection();
             if (press) enqueue(GreyboxInput.PRIMARY_DOWN);
-            else if (item.profileCode() == GreyboxItem.Profile.CHARGE.ordinal()) enqueue(GreyboxInput.PRIMARY_UP);
+            else if (releaseInput) enqueue(GreyboxInput.PRIMARY_UP);
+        } else if (item.auxiliaryInputs() && AUXILIARY.isActiveAndMatches(key)) {
+            enqueue(press ? GreyboxInput.AUXILIARY_DOWN : GreyboxInput.AUXILIARY_UP);
+        } else if (LOW_READY.isActiveAndMatches(key) && item.auxiliaryInputs()) {
+            if (press) enqueue(GreyboxInput.SWITCH_MODE);
         } else if (LOW_READY.isActiveAndMatches(key) && item.profileCode() == GreyboxItem.Profile.MANUAL.ordinal()) {
             clearInspection();
             if (press) enqueue(GreyboxInput.TOGGLE_LOW_READY);
@@ -203,13 +255,8 @@ public final class GreyboxClient {
             clearInspection();
         } else if (REPLENISH.isActiveAndMatches(key)) {
             long now = Util.getMillis();
-            if (press) {
-                previewUntil = 0;
-                INSPECTION.press(now);
-            } else if (INSPECTION.release(now) && enqueue(GreyboxInput.REPLENISH)) {
-                // Small, reversible preparation only. A rejected/late request never plays success.
-                previewUntil = now + PREVIEW_GRACE_MILLIS;
-            }
+            if (press) INSPECTION.press(now);
+            else if (INSPECTION.release(now)) enqueue(GreyboxInput.REPLENISH);
         }
     }
 
@@ -230,10 +277,10 @@ public final class GreyboxClient {
         ++clientTick;
         Minecraft mc = Minecraft.getInstance();
         if (level != mc.level) {
+            OWN.clearRevision();
             reset(false);
             FrostspineHeldRenderer.clear();
             REMOTE.clear();
-            TRACKED_ITEM.clear();
             level = mc.level;
             selection = null;
         }
@@ -273,7 +320,7 @@ public final class GreyboxClient {
         lowering = GreyboxMotion.approachLowering(lowering, target);
         if (session == 0 && clientTick >= retryAt && clientTick >= stableFrom) {
             retryAt = clientTick + 10;
-            FHNetwork.INSTANCE.sendToServer(GreyboxInput.bind(++request, slot, item.profileCode()));
+            FHNetwork.INSTANCE.sendToServer(GreyboxInput.bind(request, slot, item.profileCode()));
         }
         if (session == 0 || boundStack == null || !boundStack.equals(currentId)) {
             clearInspection();
@@ -282,17 +329,20 @@ public final class GreyboxClient {
         }
         // The raw press/release edges own this gesture, not KeyMapping's independently
         // updated logical down flag. Clear only on an actual invalidation of this gesture.
-        if (INSPECTION.isTracking() && (!idleManual(mc, item) || !replenishBindingActive())) {
+        if ((INSPECTION.isTracking() || INSPECTION.isPresenting(Util.getMillis()))
+                && (!idleManual(mc, item) || !replenishBindingActive())) {
             clearInspection();
         }
-        boolean charge = item.profileCode() == GreyboxItem.Profile.CHARGE.ordinal();
+        boolean charge = releaseInput;
         while (!EDGES.isEmpty()) {
             int op = EDGES.removeFirst();
             FHNetwork.INSTANCE.sendToServer(GreyboxInput.action(op, session, ++sequence));
             if (charge && op == GreyboxInput.PRIMARY_DOWN) chargingKeySent = true;
             if (op == GreyboxInput.PRIMARY_UP) chargingKeySent = false;
+            if (op == GreyboxInput.AUXILIARY_DOWN) auxiliaryKeySent = true;
+            if (op == GreyboxInput.AUXILIARY_UP) auxiliaryKeySent = false;
         }
-        if (chargingKeySent && !mc.options.keyAttack.isDown()) {
+        if ((chargingKeySent && !mc.options.keyAttack.isDown()) || (auxiliaryKeySent && !AUXILIARY.isDown())) {
             // Focus/modifier loss without a real key-release is an abort, never a release-to-fire.
             reset(true);
             retryAt = clientTick + 1;
@@ -304,6 +354,7 @@ public final class GreyboxClient {
             FHNetwork.INSTANCE.sendToServer(GreyboxInput.action(GreyboxInput.CANCEL, session, ++sequence));
         }
         aimHeld = false;
+        cameraMixer.reset();
         aim = previousAim = lowering = previousLowering = 0;
         ++request;
         session = 0;
@@ -311,10 +362,10 @@ public final class GreyboxClient {
         boundStack = null;
         seenStack = null;
         lastLocalStack = null;
-        OWN.update(0, Phase.UNBOUND, 0, 0, clientTick, false);
+        OWN.update(0, Phase.UNBOUND, 0, 0, clientTick);
         returnSession = 0;
         clearInspection();
-        chargingKeySent = false;
+        chargingKeySent = auxiliaryKeySent = false;
         EDGES.clear();
     }
 
@@ -323,32 +374,29 @@ public final class GreyboxClient {
         if (mc.level == null || mc.player == null || message.phase() < 0 || message.phase() >= PHASES.length) return;
         boolean own = mc.player.getId() == message.actorId();
         Phase next = PHASES[message.phase()];
-        if (message.kind() == GreyboxDisplay.SHOT && message.end() != null
-                && mc.level.getEntity(message.actorId()) != null && message.result() != 2
-                && mc.level.hasChunkAt(net.minecraft.core.BlockPos.containing(message.end()))) {
-            // A stationary event cue only, never a traveling or gameplay entity.
-            mc.level.addParticle(ParticleTypes.END_ROD, message.end().x, message.end().y, message.end().z, 0, .02, 0);
-        }
         if (own) {
             if (message.kind() == GreyboxDisplay.BOUND) {
                 if (message.request() != request || controlledItem(mc) != selection || selection == null
                         || mc.player.getInventory().selected != slot || message.stackId() == null) return;
+                if (!OWN.acceptRevision(message.session(), message.revision())) return;
                 if (session != message.session()) {
                     sequence = 0;
                     clearInspection();
                 }
                 session = message.session();
                 boundStack = message.stackId();
-            } else if (message.session() != session || session == 0) {
+            } else if (message.session() != session || session == 0 || !OWN.acceptRevision(message.session(), message.revision())) {
                 return;
             }
+            releaseInput = message.releaseInput();
+            WeaponCueEffects.impact(mc.level, mc.player, message);
             if (next == Phase.UNBOUND) {
                 reset(false);
                 retryAt = clientTick + 1;
                 return;
             }
             boolean cycleComplete = GreyboxMotion.completedCycle(OWN.phase(), next, message.kind());
-            applyCue(OWN, message, next);
+            updatePlayback(OWN, message, next, mc.player);
             if (!OWN.isIdle()) clearInspection();
             if (cycleComplete) {
                 returnSession = session;
@@ -361,39 +409,49 @@ public final class GreyboxClient {
         } else if (message.kind() != GreyboxDisplay.BOUND && message.stackId() != null) {
             // State can arrive before the tracked equipment. Playback starts on the packet clock;
             // the renderer finds it by stack UUID as soon as the equipment update lands.
-            UUID prior = TRACKED_ITEM.get(message.actorId());
-            Playback priorMotion = prior == null ? null : REMOTE.get(prior);
-            if (priorMotion != null && priorMotion.session() > message.session()) return;
-            if (next == Phase.UNBOUND) {
-                REMOTE.remove(prior);
-                TRACKED_ITEM.remove(message.actorId());
-                return;
-            }
-            UUID id = message.stackId();
-            if (prior != null && !prior.equals(id)) REMOTE.remove(prior);
-            TRACKED_ITEM.put(message.actorId(), id);
-            Playback remote = REMOTE.get(id);
-            if (remote == null) {
-                remote = new Playback();
-                REMOTE.put(id, remote);
-            }
-            applyCue(remote, message, next);
+            var remote = REMOTE.accept(message.actorId(), message.stackId(), message.session(), message.revision(), next, clientTick);
+            if (remote == null) return;
+            var actor = mc.level.getEntity(message.actorId());
+            WeaponCueEffects.impact(mc.level, actor, message);
+            updatePlayback(remote, message, next, actor);
         }
     }
 
-    private static void applyCue(Playback motion, GreyboxDisplay message, Phase phase) {
-        motion.update(message.session(), phase, message.ticks(), message.duration(), clientTick, message.kind() == GreyboxDisplay.STATE);
+    static Playback ownPlayback(UUID id) { return id != null && id.equals(boundStack) ? OWN : null; }
+
+    private static void updatePlayback(Playback motion, GreyboxDisplay message, Phase phase, @Nullable net.minecraft.world.entity.Entity actor) {
+        int soundGeneration = motion.channelGeneration();
+        var previous = motion.reload();
+        var next = message.reload();
+        if (message.kind() == GreyboxDisplay.STATE && next.action() != 0 && next.action() == previous.action()
+                && next.step() == previous.step() && next.markers() > previous.markers()
+                && actor instanceof net.minecraft.world.entity.LivingEntity holder
+                && holder.getMainHandItem().getItem() instanceof GreyboxItem item
+                && message.stackId().equals(GreyboxItem.identity(holder.getMainHandItem()))) {
+            var models = FrostspineModels.get(item);
+            if (models != null) models.effects.crossed(holder, next, previous.markers());
+        }
+        motion.setReload(next);
+        motion.update(message.session(), phase, message.ticks(), message.duration(), clientTick);
+        if (message.kind() == GreyboxDisplay.STATE || message.kind() == GreyboxDisplay.BOUND || message.kind() == GreyboxDisplay.TRACKING) {
+            motion.setFields(message.fields(), clientTick);
+            if (motion.channelGeneration() != soundGeneration && motion.hasActiveChannel() && actor != null) {
+                Minecraft.getInstance().getSoundManager().play(new ChargeLoopSound(actor, motion));
+            }
+        }
         if (message.kind() == GreyboxDisplay.SHOT || message.kind() == GreyboxDisplay.REFUSED) {
-            motion.flash(clientTick, message.kind() == GreyboxDisplay.REFUSED);
+            motion.flash(frostspineClock(Minecraft.getInstance().getFrameTime()), message.kind() == GreyboxDisplay.REFUSED);
         }
     }
 
+    /** Body poses already know the holder and can validate the equipped stack against that session. */
     @Nullable
-    static GreyboxMotion.Pose heldPose(ItemStack stack, ItemDisplayContext display, float partialTick, boolean hasSupply) {
-        if (!display.firstPerson() && display != ItemDisplayContext.THIRD_PERSON_LEFT_HAND
-                && display != ItemDisplayContext.THIRD_PERSON_RIGHT_HAND) return null;
-        Playback playback = heldPlayback(stack);
-        return playback == null ? null : playback.sample(clientTick, partialTick, hasSupply);
+    static Playback heldPlayback(LivingEntity holder) {
+        ItemStack stack = holder.getMainHandItem();
+        if (holder == Minecraft.getInstance().player) {
+            return OWN.isBound() && boundStack != null && GreyboxItem.hasIdentity(stack, boundStack) ? OWN : null;
+        }
+        return REMOTE.getHeld(holder.getId(), stack);
     }
 
     /** Read the existing equipment snapshot for a held view, without attaching state to GUI stacks. */
@@ -401,7 +459,8 @@ public final class GreyboxClient {
         UUID identity = GreyboxItem.identity(stack);
         if (identity == null) return null;
         if (identity.equals(boundStack)) return OWN.isBound() ? OWN : null;
-        return REMOTE.get(identity);
+        Playback remote = REMOTE.get(identity);
+        return remote != null && remote.isBound() ? remote : null;
     }
 
     @Nullable
@@ -416,16 +475,56 @@ public final class GreyboxClient {
         return INSPECTION.isInspecting(now) ? mc.player.getMainHandItem() : null;
     }
 
+    private static final FrostspineModels.Frame cinematicFrame = new FrostspineModels.Frame();
+    private static final FrostspinePose.Mixer cameraMixer = new FrostspinePose.Mixer();
+
+    private static FrostspineModels.Frame lensView(Minecraft mc) {
+        if (mc.player == null || !mc.options.getCameraType().isFirstPerson() || mc.getCameraEntity() != mc.player) return null;
+        var item = controlledItem(mc);
+        if (item == null || !boundToHeld(mc, item)) return null;
+        // Inspection brings the viewmodel to the player. Keep the world projection under player control.
+        if (INSPECTION.isPresenting(Util.getMillis())) {
+            cameraMixer.reset();
+            return null;
+        }
+        var model = FrostspineModels.get(item);
+        if (model == null) return null;
+        cinematicFrame.prepare(model, item, ownPlayback(boundStack));
+        return cinematicFrame;
+    }
+
+    /** Apply an optional authored rotation track to the owner's display camera only. */
+    @SubscribeEvent public static void onCamera(net.minecraftforge.client.event.ViewportEvent.ComputeCameraAngles event) {
+        var mc = Minecraft.getInstance();
+        var frame = lensView(mc);
+        if (frame == null || frame.camera() == FrostspinePose.ClipSet.IDENTITY) return;
+        var camera = frostspinePose(mc.player.getMainHandItem(), boundStack, (float) event.getPartialTick(), cameraMixer, frame, frame.camera());
+        event.setPitch(event.getPitch() + camera.pitch());
+        event.setYaw(event.getYaw() + camera.yaw());
+        event.setRoll(event.getRoll() + camera.roll());
+    }
+
+    /** Apply configured sight zoom to the world pass. */
+    @SubscribeEvent public static void onSightFov(net.minecraftforge.client.event.ViewportEvent.ComputeFov event) {
+        if (!event.usedConfiguredFov()) return;
+        var frame = lensView(Minecraft.getInstance());
+        if (frame == null) return;
+        var sight = frame.sight(ownPlayback(boundStack));
+        if (sight == null || sight.fovScale == 1) return;
+        event.setFOV(event.getFOV() * Mth.lerp(aimWeight((float) event.getPartialTick()), 1F, sight.fovScale));
+    }
+
     /** Give the mesh its own sight picture only while a visible first-person rifle is aiming. */
     @SubscribeEvent
     public static void onCrosshair(RenderGuiOverlayEvent.Pre event) {
         if (!event.getOverlay().id().equals(VanillaGuiOverlay.CROSSHAIR.id())) return;
-        Minecraft mc = Minecraft.getInstance();
-        GreyboxItem item = controlledItem(mc);
-        if (!mc.options.getCameraType().isFirstPerson() || item == null || !FrostspineModels.available()) return;
-        double threshold = item.isBoltAction() ? FHConfig.CLIENT.BOLT_ACTION_RIFLE.crosshairThreshold.get()
-                : GreyboxConfig.DEFAULT_CROSSHAIR_THRESHOLD;
-        if (aimWeight(event.getPartialTick()) > threshold) event.setCanceled(true);
+        float weight = aimWeight(event.getPartialTick());
+        if (weight <= 0) return;
+        var frame = lensView(Minecraft.getInstance());
+        if (frame == null || frame.sight(ownPlayback(boundStack)) == null) return;
+        double threshold = selection.isBoltAction() ? FHConfig.CLIENT.firearmCrosshairThreshold.get()
+                : FHConfig.Client.DEFAULT_CROSSHAIR_THRESHOLD;
+        if (weight > threshold) event.setCanceled(true);
     }
 
     @SubscribeEvent
@@ -434,10 +533,12 @@ public final class GreyboxClient {
         Minecraft mc = Minecraft.getInstance();
         long now = Util.getMillis();
         ItemStack stack = inspectionStack(mc, now);
-        if (stack == null || !INSPECTION.canRead(now) || mc.options.hideGui || !(stack.getItem() instanceof GreyboxItem item)) return;
+        if (stack == null || !INSPECTION.canRead(now) || mc.options.hideGui || !mc.options.getCameraType().isFirstPerson() || !(stack.getItem() instanceof GreyboxItem item)) return;
         var graphics = event.getGuiGraphics();
-        graphics.drawCenteredString(mc.font, Integer.toString(item.units(stack)),
-                graphics.guiWidth() / 2, graphics.guiHeight() / 2 + 18, 0xFFFFFFFF);
+        var chamber = item.inspection(stack);
+        var readout = net.minecraft.network.chat.Component.translatable(chamber.translationKey, chamber.stored(item.units(stack)));
+        graphics.drawCenteredString(mc.font, readout,
+                graphics.guiWidth() / 2, graphics.guiHeight() / 4, 0xFFFFFFFF);
     }
 
     static float inspectionWeight(ItemStack stack) {
@@ -464,10 +565,11 @@ public final class GreyboxClient {
     }
 
     /** Chooses a visual-only time source. No render frame can start or resolve a gameplay action. */
-    static FrostspinePose.Pose frostspinePose(ItemStack stack, float partialTick, FrostspinePose.Mixer mixer) {
+    static FrostspinePose.Pose frostspinePose(ItemStack stack, UUID displayedId, float partialTick, FrostspinePose.Mixer mixer, FrostspineModels.Frame models, FrostspinePose.ClipSet view) {
         Minecraft mc = Minecraft.getInstance();
         GreyboxItem item = controlledItem(mc);
-        boolean current = item != null && stack == mc.player.getMainHandItem();
+        boolean current = item != null && stack.is(item) && (stack == mc.player.getMainHandItem()
+                || (displayedId != null && displayedId.equals(boundStack) && boundStack.equals(seenStack)));
         Cue cue = Cue.REST;
         float progress = 0;
         if (current) {
@@ -480,20 +582,15 @@ public final class GreyboxClient {
                 if (phase == Phase.REPLENISHING || phase == Phase.CYCLING || phase == Phase.CHARGING) {
                     cue = phaseCue(phase);
                     progress = OWN.progress(clientTick, partialTick);
-                } else if (flash > 0) {
+                } else if (flash > 0 && (!OWN.didRefuse() || view.has("refused"))) {
                     cue = OWN.didRefuse() ? Cue.REFUSED : Cue.ACCEPTED;
                     progress = 1 - flash;
-                } else if ((INSPECTION.isTracking() || previewUntil != 0) && idleManual(mc, item)) {
+                } else {
                     long now = Util.getMillis();
-                    boolean tracking = INSPECTION.isTracking() && replenishBindingActive();
-                    if (tracking && INSPECTION.isInspecting(now)) {
+                    if (INSPECTION.isPresenting(now) && idleManual(mc, item) && replenishBindingActive()) {
                         cue = Cue.INSPECT;
                         progress = INSPECTION.poseWeight(now);
-                    } else if (tracking || now < previewUntil) {
-                        cue = Cue.PREPARE;
-                        progress = tracking ? INSPECTION.prepareProgress(now) : .55F;
                     }
-                    if (previewUntil != 0 && now >= previewUntil) previewUntil = 0;
                 }
                 if (cue == Cue.REST && returnSession != 0) {
                     float recovery = returnProgress(stack, partialTick);
@@ -507,7 +604,13 @@ public final class GreyboxClient {
                 progress = aimProgress;
             }
         }
-        return mixer.sample(FrostspineClips.current(), cue, progress, frostspineClock(partialTick), current ? aimWeight(partialTick) : 0);
+        double now = frostspineClock(partialTick);
+        models.select(cue, stack, clientTick, partialTick, progress);
+        var selected = models.sample;
+        var track = view == models.view() ? selected.view() : null;
+        float viewProgress = track == null ? selected.cueProgress() : selected.viewProgress();
+        return mixer.sample(view, selected.restingView() ? Cue.REST : cue, selected.slot(), selected.cueProgress(), viewProgress, now,
+                current ? aimWeight(partialTick) : 0, models.segment(), track, models.firstPerson().blendTicks());
     }
 
     static Cue phaseCue(Phase phase) {
@@ -531,16 +634,16 @@ public final class GreyboxClient {
     public static void onEntityLeave(EntityLeaveLevelEvent event) {
         if (event.getLevel() == level
                 && event.getEntity() instanceof net.minecraft.world.entity.LivingEntity actor) {
-            REMOTE.remove(TRACKED_ITEM.remove(actor.getId()));
+            REMOTE.leave(actor.getId(), clientTick);
         }
     }
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        OWN.clearRevision();
         reset(false);
         FrostspineHeldRenderer.clear();
         REMOTE.clear();
-        TRACKED_ITEM.clear();
         level = null;
         selection = null;
         slot = -1;

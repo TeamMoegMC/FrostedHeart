@@ -31,6 +31,7 @@ import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.agriculture.Fertilizer;
 import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxFeature;
 import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxItem;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.MagazineItem;
 import com.teammoeg.frostedheart.content.climate.block.stove.CassetteStoveBlockEntity;
 import com.teammoeg.frostedheart.content.health.food.CannedFoodItem;
 import com.teammoeg.frostedheart.content.health.food.FHSoupItem;
@@ -113,6 +114,11 @@ public class FHItems {
     public static void init() {
         if (GreyboxFeature.CHARGE_PROTOTYPE) {
             ITEMS.register("firearm_greybox_charge", () -> new GreyboxItem(createProps(), GreyboxItem.Profile.CHARGE));
+            ITEMS.register("firearm_greybox_dual_cell", () -> new com.teammoeg.frostedheart.content.handheld.firearms.greybox.DualCellItem(createProps()));
+            ITEMS.register("firearm_greybox_field_rifle", () -> new GreyboxItem(createProps(), GreyboxItem.Profile.MANUAL));
+            ITEMS.register("firearm_greybox_magazine", () -> new MagazineItem(createProps()));
+            ITEMS.register("firearm_greybox_short_magazine", () -> new MagazineItem(createProps()));
+            ITEMS.register("firearm_greybox_carbine", () -> new GreyboxItem(createProps()));
         }
         ITEMS.register(StrataDrillItem.ID, () -> CompatModule.isTetraLoaded()
                 ? TetraDrillFactory.create() : new StrataDrillItem());
@@ -1366,8 +1372,15 @@ thinner.png
     }
 
     public static final ItemEntry<GreyboxItem> BOLT_ACTION_RIFLE = REGISTRATE
-            .item("bolt_action_rifle", properties -> new GreyboxItem(properties, GreyboxItem.Profile.MANUAL))
+            .item("bolt_action_rifle", GreyboxItem::new)
             .lang("Bolt-Action Rifle")
+            .model(FHBlockStateGen.existingItemModel())
+            .register();
+
+    /** A full 7.62×54R cartridge available from the FH Tools creative tab. */
+    public static final ItemEntry<Item> CARTRIDGE_762X54R = REGISTRATE
+            .item("cartridge_762x54r", Item::new)
+            .lang("7.62×54R Cartridge")
             .model(FHBlockStateGen.existingItemModel())
             .register();
 

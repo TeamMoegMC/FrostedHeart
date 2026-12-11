@@ -217,6 +217,9 @@ minecraft {
 
 sourceSets.main.resources {
     srcDir 'src/generated/resources'
+    fileTree('art/weapons').matching { include '*/weapon.json' }.each { definition ->
+        srcDir new File(definition.parentFile, 'generated')
+    }
 }
 
 tasks.register('validateResearchCatalog', JavaExec) {

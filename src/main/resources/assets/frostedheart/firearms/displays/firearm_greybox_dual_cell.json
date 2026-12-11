@@ -1,0 +1,27 @@
+{
+  "parent": "frostedheart:firearm_greybox_charge",
+  "layers": [
+    {
+      "clip": "pose_compare",
+      "bones": [
+        "middle",
+        "head_shell"
+      ],
+      "time": {
+        "clock": "primary_charge",
+        "ticks": 8
+      }
+    },
+    {
+      "clip": "tail_flex",
+      "bones": [
+        "tail_flex"
+      ],
+      "additive": true,
+      "time": {
+        "clock": "auxiliary_charge",
+        "ticks": 16
+      }
+    }
+  ]
+}
