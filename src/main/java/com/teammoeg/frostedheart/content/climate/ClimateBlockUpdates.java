@@ -128,7 +128,7 @@ public final class ClimateBlockUpdates {
                         StateTransitionData std = StateTransitionData.getData(blockstate2);
                         if (std != null && std.hasRandomTransitions())
                         {
-                            if (SnowAccumulationRules.isOpenSkySurfaceSnow(pChunk, blockpos3, blockstate2)
+                            if (SnowAccumulationRules.isManagedSurfaceSnow(level, pChunk, blockpos3, blockstate2)
                                     && !MinecraftThermalInput.isThermallyManagedSnow(level, pChunk, blockpos3))
                             {
                                 SnowAccumulationRules.tryBlockLightThaw(level, pChunk, blockpos3, blockstate2);

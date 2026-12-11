@@ -229,7 +229,13 @@ public class WorldTemperature {
      */
     public static float dimension(LevelReader w) {
         if (w instanceof Level level) {
-            return worldCache.computeIfAbsent(level, WorldTempData::getWorldTemp);
+            Float cached = worldCache.get(level);
+            if (cached != null) {
+                return cached;
+            }
+            float temp = WorldTempData.getWorldTemp(level);
+            worldCache.put(level, temp);
+            return temp;
         }
         return FHConfig.SERVER.CLIMATE.overworldBaselineCelsius.get().floatValue();
     }

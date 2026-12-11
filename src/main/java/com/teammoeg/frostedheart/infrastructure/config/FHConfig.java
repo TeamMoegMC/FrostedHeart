@@ -646,6 +646,7 @@ public class FHConfig {
 			public final ForgeConfigSpec.BooleanValue enableSnowAccumulationDuringWeather;
 			public final ForgeConfigSpec.IntValue snowAccumulationDifficulty;
 			public final ForgeConfigSpec.BooleanValue enableSnowAccumulationDuringWorldgen;
+			public final ForgeConfigSpec.BooleanValue enableSnowStructureDrifts;
 
 			WorldGen(ForgeConfigSpec.Builder builder) {
 				builder.push("Worldgen");
@@ -655,6 +656,8 @@ public class FHConfig {
 					.defineInRange("snowAccumulationDifficulty", 16, 1, Integer.MAX_VALUE);
 				enableSnowAccumulationDuringWorldgen = builder.comment("Enables snow accumulation during world generation.")
 					.define("enableSnowAccumulationDuringWorldgen", false);
+				enableSnowStructureDrifts = builder.comment("Enables directional snowdrifts that bank up against tall structure walls and cliffs.")
+					.define("enableSnowStructureDrifts", true);
 				builder.pop();
 
 			}

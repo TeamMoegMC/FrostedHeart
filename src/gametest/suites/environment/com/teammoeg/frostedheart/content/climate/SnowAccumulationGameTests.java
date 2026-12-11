@@ -813,10 +813,10 @@ public final class SnowAccumulationGameTests {
         MinecraftThermalInput.closeActiveLevel(level);
         int size = 12;
         int center = size / 2;
-        BlockPos origin = findOpenSkyOrigin(helper, 64, 80, size, size);
+        BlockPos origin = findOpenSkyOrigin(helper, 64, 80, 20, 14);
 
         try (BlockCleanup cleanup = new BlockCleanup(level);
-             BiomeScope ignoredBiome = BiomeScope.snowyPlains(level, origin, size + 2, size + 2);
+             BiomeScope ignoredBiome = BiomeScope.snowyPlains(level, origin, 22, 16);
              WeatherScope ignoredWeather = WeatherScope.storm(level)) {
             for (int dx = 0; dx < size; dx++) {
                 for (int dz = 0; dz < size; dz++) {
@@ -824,27 +824,43 @@ public final class SnowAccumulationGameTests {
                     cleanup.place(origin.offset(dx, 1, dz), snowLayers(SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS));
                 }
             }
-            // Add a 3-block solid wall so active-pick profiling exercises obstacle lee and windward banking.
+            // Add a 3-block solid wall inside the chunk for active-pick and near-wall saturated profiling.
             for (int along = -1; along <= 1; along++) {
                 for (int dy = 1; dy <= 3; dy++) {
-                    cleanup.place(origin.offset(center, dy, center + along), Blocks.STONE.defaultBlockState());
+                    cleanup.place(origin.offset(center + along, dy, center), Blocks.STONE.defaultBlockState());
                 }
             }
 
             LevelChunk chunk = level.getChunkAt(origin);
-            int sampleX = origin.getX() + 2;
-            int sampleZ = origin.getZ() + 2;
+            int openSampleX = origin.getX() + 2;
+            int openSampleZ = origin.getZ() + 2;
+            int nearWallX = origin.getX() + center;
+            int nearWallZ = origin.getZ() + center + 1;
             int loadedBefore = level.getChunkSource().getLoadedChunksCount();
 
             try (TemperatureField ignoredCold = TemperatureField.at(level, "alloc_cold",
-                    origin.offset(center, 1, center), 20.0, -25.0)) {
-                BlockPos.MutableBlockPos reusablePos = new BlockPos.MutableBlockPos(sampleX, origin.getY() + 1, sampleZ);
+                    origin.offset(center + 4, 1, center), 26.0, -25.0)) {
+                // Saturate all columns on the 12x12 platform to their structure drift caps for zero-alloc near-wall checks.
+                for (int dx = 0; dx < size; dx++) {
+                    for (int dz = 0; dz < size; dz++) {
+                        BlockPos groundSnow = origin.offset(dx, 1, dz);
+                        if (!level.getBlockState(groundSnow).is(Blocks.SNOW)) {
+                            continue;
+                        }
+                        int cap = SnowAccumulationRules.sampleStructureDriftCap(level, chunk,
+                                groundSnow.getX(), groundSnow.getZ());
+                        placeStackedSnow(cleanup, groundSnow, cap);
+                    }
+                }
+                BlockPos.MutableBlockPos reusablePos = new BlockPos.MutableBlockPos(
+                        openSampleX, origin.getY() + 1, openSampleZ);
                 // Warm up caches and C2 JIT across all fast paths before measuring allocations and timing.
                 for (int i = 0; i < 4000; i++) {
-                    SnowAccumulationRules.samplePhaseWind(level, chunk, sampleX, sampleZ);
+                    SnowAccumulationRules.samplePhaseWind(level, chunk, openSampleX, openSampleZ);
                     WorldTemperature.getTempAtBlock(level, reusablePos, SURROUNDINGS);
-                    SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, sampleX, sampleZ);
-                    SnowAccumulationRules.tryScheduledAmbientThaw(level, chunk, sampleX, sampleZ);
+                    SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, openSampleX, openSampleZ);
+                    SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, nearWallX, nearWallZ);
+                    SnowAccumulationRules.tryScheduledAmbientThaw(level, chunk, openSampleX, openSampleZ);
                 }
                 if (ALLOCATION_COUNTER != null) {
                     for (int i = 0; i < 32; i++) {
@@ -860,20 +876,25 @@ public final class SnowAccumulationGameTests {
 
                 long phaseBytes = 0L;
                 long tempBytes = 0L;
-                long saturatedExtraBytes = 0L;
+                long saturatedOpenBytes = 0L;
+                long saturatedNearWallBytes = 0L;
                 long coldThawBytes = 0L;
 
+                // Prime ServerChunkCache's 4-slot chunk cache before each timed block so cross-block chunk evictions
+                // do not attribute vanilla Either.left() Optional allocations to the next benchmark.
+                SnowAccumulationRules.samplePhaseWind(level, chunk, openSampleX, openSampleZ);
                 long phaseStartNs = System.nanoTime();
                 long beforePhase = ALLOCATION_COUNTER != null ? ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() : 0L;
                 double phaseSum = 0.0;
                 for (int i = 0; i < iterations; i++) {
-                    phaseSum += SnowAccumulationRules.samplePhaseWind(level, chunk, sampleX, sampleZ);
+                    phaseSum += SnowAccumulationRules.samplePhaseWind(level, chunk, openSampleX, openSampleZ);
                 }
                 if (ALLOCATION_COUNTER != null) {
                     phaseBytes = ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() - beforePhase;
                 }
                 long phaseNs = System.nanoTime() - phaseStartNs;
 
+                WorldTemperature.getTempAtBlock(level, reusablePos, SURROUNDINGS);
                 long tempStartNs = System.nanoTime();
                 long beforeTemp = ALLOCATION_COUNTER != null ? ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() : 0L;
                 double tempSum = 0.0;
@@ -885,21 +906,38 @@ public final class SnowAccumulationGameTests {
                 }
                 long tempNs = System.nanoTime() - tempStartNs;
 
-                long satStartNs = System.nanoTime();
-                long beforeSat = ALLOCATION_COUNTER != null ? ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() : 0L;
+                SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, openSampleX, openSampleZ);
+                long satOpenStartNs = System.nanoTime();
+                long beforeSatOpen = ALLOCATION_COUNTER != null
+                        ? ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() : 0L;
                 for (int i = 0; i < iterations; i++) {
-                    SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, sampleX, sampleZ);
+                    SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, openSampleX, openSampleZ);
                 }
                 if (ALLOCATION_COUNTER != null) {
-                    saturatedExtraBytes = ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() - beforeSat;
+                    saturatedOpenBytes = ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() - beforeSatOpen;
                 }
-                long satNs = System.nanoTime() - satStartNs;
+                long satOpenNs = System.nanoTime() - satOpenStartNs;
 
+                for (int i = 0; i < 32; i++) {
+                    SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, nearWallX, nearWallZ);
+                }
+                long satWallStartNs = System.nanoTime();
+                long beforeSatWall = ALLOCATION_COUNTER != null
+                        ? ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() : 0L;
+                for (int i = 0; i < iterations; i++) {
+                    SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, nearWallX, nearWallZ);
+                }
+                if (ALLOCATION_COUNTER != null) {
+                    saturatedNearWallBytes = ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() - beforeSatWall;
+                }
+                long satWallNs = System.nanoTime() - satWallStartNs;
+
+                SnowAccumulationRules.tryScheduledAmbientThaw(level, chunk, openSampleX, openSampleZ);
                 long coldThawStartNs = System.nanoTime();
                 long beforeColdThaw = ALLOCATION_COUNTER != null
                         ? ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() : 0L;
                 for (int i = 0; i < iterations; i++) {
-                    SnowAccumulationRules.tryScheduledAmbientThaw(level, chunk, sampleX, sampleZ);
+                    SnowAccumulationRules.tryScheduledAmbientThaw(level, chunk, openSampleX, openSampleZ);
                 }
                 if (ALLOCATION_COUNTER != null) {
                     coldThawBytes = ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() - beforeColdThaw;
@@ -913,6 +951,7 @@ public final class SnowAccumulationGameTests {
                         for (int dz = 0; dz < size; dz++) {
                             BlockPos pos = origin.offset(dx, 1, dz);
                             if (level.getBlockState(pos).is(Blocks.SNOW)) {
+                                level.setBlockAndUpdate(pos.above(), Blocks.AIR.defaultBlockState());
                                 level.setBlockAndUpdate(pos, snowLayers(2));
                             }
                         }
@@ -927,6 +966,7 @@ public final class SnowAccumulationGameTests {
                     for (int dz = 0; dz < size; dz++) {
                         BlockPos pos = origin.offset(dx, 1, dz);
                         if (level.getBlockState(pos).is(Blocks.SNOW)) {
+                            level.setBlockAndUpdate(pos.above(), Blocks.AIR.defaultBlockState());
                             level.setBlockAndUpdate(pos, snowLayers(2));
                         }
                     }
@@ -938,8 +978,8 @@ public final class SnowAccumulationGameTests {
                 for (int i = 0; i < activePicks; i++) {
                     int dx = pickRandom.nextInt(size);
                     int dz = pickRandom.nextInt(size);
-                    if (dx == center && Math.abs(dz - center) <= 1) {
-                        dx = 2;
+                    if (dz == center && Math.abs(dx - center) <= 1) {
+                        dz = 2;
                     }
                     pickX[i] = origin.getX() + dx;
                     pickZ[i] = origin.getZ() + dz;
@@ -979,13 +1019,15 @@ public final class SnowAccumulationGameTests {
                 FHMain.LOGGER.info(
                         "SnowAccumulation profile (cold): phaseWind={} us/call ({} B total), "
                                 + "getTempAtBlock={} us/call ({} B total), "
-                                + "saturatedExtraSnow={} us/pick ({} B total), "
+                                + "saturatedOpenExtraSnow={} us/pick ({} B total), "
+                                + "saturatedNearWallExtraSnow={} us/pick ({} B total), "
                                 + "coldNoOpThaw={} us/pick ({} B total), "
                                 + "activeExtraSnow={} us/pick ({} B/pick), "
                                 + "baselineSetBlock={} us/call ({} B/call)",
                         String.format("%.2f", phaseNs / (iterations * 1000.0)), phaseBytes,
                         String.format("%.2f", tempNs / (iterations * 1000.0)), tempBytes,
-                        String.format("%.2f", satNs / (iterations * 1000.0)), saturatedExtraBytes,
+                        String.format("%.2f", satOpenNs / (iterations * 1000.0)), saturatedOpenBytes,
+                        String.format("%.2f", satWallNs / (iterations * 1000.0)), saturatedNearWallBytes,
                         String.format("%.2f", coldThawNs / (iterations * 1000.0)), coldThawBytes,
                         String.format("%.2f", activeAccumNs / (activePicks * 1000.0)), activeAccumBytes / activePicks,
                         String.format("%.2f", baselineNs / (activePicks * 1000.0)), baselineSetBytes / activePicks);
@@ -999,12 +1041,39 @@ public final class SnowAccumulationGameTests {
                             "warm samplePhaseWind must allocate 0 B, got " + phaseBytes + " B");
                     helper.assertTrue(tempBytes == 0L,
                             "warm WorldTemperature.getTempAtBlock must allocate 0 B, got " + tempBytes + " B");
-                    helper.assertTrue(saturatedExtraBytes == 0L,
-                            "saturated 5-layer tryAccumulateExtraSnow must allocate 0 B, got "
-                                    + saturatedExtraBytes + " B");
+                    helper.assertTrue(saturatedOpenBytes == 0L,
+                            "saturated open-field tryAccumulateExtraSnow must allocate 0 B, got "
+                                    + saturatedOpenBytes + " B");
+                    helper.assertTrue(saturatedNearWallBytes == 0L,
+                            "saturated near-wall tryAccumulateExtraSnow must allocate 0 B, got "
+                                    + saturatedNearWallBytes + " B");
                     helper.assertTrue(coldThawBytes == 0L,
                             "warm cold tryScheduledAmbientThaw must allocate 0 B, got " + coldThawBytes + " B");
                 }
+
+                // Exercise a chunk-straddling wall + 1-block leeward eave (dx=14..17) and verify 0 forced chunk loads.
+                for (int dx = 13; dx <= 19; dx++) {
+                    for (int dz = 2; dz <= 8; dz++) {
+                        cleanup.place(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState());
+                        cleanup.place(origin.offset(dx, 1, dz), snowLayers(SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS));
+                    }
+                }
+                for (int dx = 14; dx <= 17; dx++) {
+                    for (int dy = 1; dy <= 4; dy++) {
+                        cleanup.place(origin.offset(dx, dy, 4), Blocks.STONE.defaultBlockState());
+                    }
+                    cleanup.place(origin.offset(dx, 4, 5), Blocks.OAK_PLANKS.defaultBlockState());
+                    cleanup.place(origin.offset(dx, 1, 5), Blocks.AIR.defaultBlockState());
+                }
+                int loadedBeforeBoundary = level.getChunkSource().getLoadedChunksCount();
+                for (int i = 0; i < 120; i++) {
+                    SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk,
+                            origin.getX() + 15, origin.getZ() + 6);
+                }
+                int loadedAfterBoundary = level.getChunkSource().getLoadedChunksCount();
+                helper.assertTrue(loadedAfterBoundary == loadedBeforeBoundary,
+                        "chunk-straddling structure wall/eave must never force-load chunks: before="
+                                + loadedBeforeBoundary + ", after=" + loadedAfterBoundary);
             }
 
             // Measure active warm 3-layer ambient thaw picks with no cold TemperatureField active.
@@ -1017,8 +1086,8 @@ public final class SnowAccumulationGameTests {
                 for (int i = 0; i < activePicks; i++) {
                     int dx = pickRandom.nextInt(size);
                     int dz = pickRandom.nextInt(size);
-                    if (dx == center && Math.abs(dz - center) <= 1) {
-                        dx = 2;
+                    if (dz == center && Math.abs(dx - center) <= 1) {
+                        dz = 2;
                     }
                     pickX[i] = origin.getX() + dx;
                     pickZ[i] = origin.getZ() + dz;
@@ -1028,6 +1097,7 @@ public final class SnowAccumulationGameTests {
                         for (int dz = 0; dz < size; dz++) {
                             BlockPos pos = origin.offset(dx, 1, dz);
                             if (level.getBlockState(pos).is(Blocks.SNOW)) {
+                                level.setBlockAndUpdate(pos.above(), Blocks.AIR.defaultBlockState());
                                 level.setBlockAndUpdate(pos, snowLayers(3));
                             }
                         }
@@ -1040,6 +1110,7 @@ public final class SnowAccumulationGameTests {
                     for (int dz = 0; dz < size; dz++) {
                         BlockPos pos = origin.offset(dx, 1, dz);
                         if (level.getBlockState(pos).is(Blocks.SNOW)) {
+                            level.setBlockAndUpdate(pos.above(), Blocks.AIR.defaultBlockState());
                             level.setBlockAndUpdate(pos, snowLayers(3));
                         }
                     }
@@ -1063,6 +1134,541 @@ public final class SnowAccumulationGameTests {
                 FHMain.LOGGER.info(
                         "SnowAccumulation profile (warm): activeAmbientThaw={} us/pick ({} B/pick, incl setBlockAndUpdate)",
                         String.format("%.2f", activeThawNs / (activePicks * 1000.0)), activeThawBytes / activePicks);
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "snow_drift_stacked_lee", timeoutTicks = 160)
+    public static void structureDriftStackedLeeAndCleanCrossWind(GameTestHelper helper) throws Exception {
+        ServerLevel level = helper.getLevel();
+        MinecraftThermalInput.closeActiveLevel(level);
+        int width = 22;
+        int depth = 22;
+        BlockPos origin = findOpenSkyOrigin(helper, 96, 112, width, depth);
+
+        try (BlockCleanup cleanup = new BlockCleanup(level);
+             BiomeScope ignoredBiome = BiomeScope.snowyPlains(level, origin, width + 2, depth + 2);
+             WeatherScope ignoredWeather = WeatherScope.storm(level);
+             TemperatureField ignoredTemp = TemperatureField.at(level, "drift_lee",
+                     origin.offset(width / 2, 2, depth / 2), 28.0, -25.0)) {
+            for (int dx = 0; dx < width; dx++) {
+                for (int dz = 0; dz < depth; dz++) {
+                    cleanup.place(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState());
+                    cleanup.place(origin.offset(dx, 1, dz), snowLayers(SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS));
+                }
+            }
+            // Flush L-house walls: place E-W leeward wall first to measure straight-wall cap before adding N-S wing.
+            for (int dx = 2; dx <= 12; dx++) {
+                for (int dy = 1; dy <= 4; dy++) {
+                    cleanup.place(origin.offset(dx, dy, 4), Blocks.STONE_BRICKS.defaultBlockState());
+                }
+            }
+            BlockPos cornerPos = origin.offset(3, 1, 5);
+            int straightCornerCap = SnowAccumulationRules.sampleStructureDriftCap(level, level.getChunkAt(cornerPos),
+                    cornerPos.getX(), cornerPos.getZ());
+            for (int dz = 4; dz <= 10; dz++) {
+                for (int dy = 1; dy <= 4; dy++) {
+                    cleanup.place(origin.offset(2, dy, dz), Blocks.STONE_BRICKS.defaultBlockState());
+                }
+            }
+            int concaveCornerCap = SnowAccumulationRules.sampleStructureDriftCap(level, level.getChunkAt(cornerPos),
+                    cornerPos.getX(), cornerPos.getZ());
+            helper.assertTrue(concaveCornerCap > straightCornerCap && concaveCornerCap >= 10,
+                    "concave inside L-corner must boost cap above straight wall: straight="
+                            + straightCornerCap + ", concave=" + concaveCornerCap);
+            // Separate N-S cross-wind wall at dx=16 (dz=4..10).
+            for (int dz = 4; dz <= 10; dz++) {
+                for (int dy = 1; dy <= 4; dy++) {
+                    cleanup.place(origin.offset(16, dy, dz), Blocks.STONE_BRICKS.defaultBlockState());
+                }
+            }
+            // 1-block terrain step at dx=3..7, dz=14..16.
+            for (int dx = 3; dx <= 7; dx++) {
+                for (int dz = 14; dz <= 16; dz++) {
+                    cleanup.place(origin.offset(dx, 1, dz), Blocks.STONE.defaultBlockState());
+                    cleanup.place(origin.offset(dx, 2, dz), snowLayers(SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS));
+                }
+            }
+            // Lone 1x1 oak log trunk at (11, 14).
+            for (int dy = 1; dy <= 4; dy++) {
+                cleanup.place(origin.offset(11, dy, 14), Blocks.OAK_LOG.defaultBlockState());
+            }
+            // 3-block-tall SNOW_BLOCK wall at dx=15..19, dz=14 (must never act as structure wall).
+            for (int dx = 15; dx <= 19; dx++) {
+                for (int dy = 1; dy <= 3; dy++) {
+                    cleanup.place(origin.offset(dx, dy, 14), Blocks.SNOW_BLOCK.defaultBlockState());
+                }
+            }
+
+            Random random = new Random(20261211L);
+            for (int step = 0; step < 3600; step++) {
+                int x = origin.getX() + 1 + random.nextInt(width - 2);
+                int z = origin.getZ() + 1 + random.nextInt(depth - 2);
+                LevelChunk chunk = level.getChunkAt(new BlockPos(x, origin.getY() + 1, z));
+                SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, x, z);
+            }
+
+            int maxLeeLayers = 0;
+            for (int dx = 4; dx <= 11; dx++) {
+                int layers = totalSnowLayersAt(level, origin.offset(dx, 1, 5));
+                if (layers > maxLeeLayers) {
+                    maxLeeLayers = layers;
+                }
+            }
+            int cornerLayers = totalSnowLayersAt(level, cornerPos);
+            helper.assertTrue(maxLeeLayers > 8,
+                    "leeward flush wall must accumulate stacked snow (> 8 layers), got maxLeeLayers=" + maxLeeLayers);
+            helper.assertTrue(cornerLayers > 8 && cornerLayers >= concaveCornerCap - 1,
+                    "concave inside L-corner must build deep stacked drift near cap: layers="
+                            + cornerLayers + ", cap=" + concaveCornerCap);
+            helper.assertTrue(level.getBlockState(origin.offset(3, 3, 5)).isAir(),
+                    "stacked snow must never exceed 2 blocks (no runaway self-stacking)");
+
+            for (int dz = 6; dz <= 8; dz++) {
+                int eastCrossLayers = totalSnowLayersAt(level, origin.offset(17, 1, dz));
+                int westCrossLayers = totalSnowLayersAt(level, origin.offset(15, 1, dz));
+                helper.assertTrue(eastCrossLayers <= SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS,
+                        "east cross-wind face must stay <= 5 layers, got " + eastCrossLayers);
+                helper.assertTrue(westCrossLayers <= SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS,
+                        "west cross-wind face must stay <= 5 layers, got " + westCrossLayers);
+            }
+            for (int dx = 4; dx <= 6; dx++) {
+                int stepLee = totalSnowLayersAt(level, origin.offset(dx, 1, 17));
+                helper.assertTrue(stepLee <= SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS,
+                        "1-block terrain step must stay <= 5 layers, got " + stepLee);
+            }
+            for (int dx = 10; dx <= 12; dx++) {
+                for (int dz = 13; dz <= 15; dz++) {
+                    if (dx == 11 && dz == 14) {
+                        continue;
+                    }
+                    int trunkNeighbor = totalSnowLayersAt(level, origin.offset(dx, 1, dz));
+                    helper.assertTrue(trunkNeighbor <= SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS,
+                            "lone 1x1 trunk must stay <= 5 layers, got " + trunkNeighbor);
+                }
+            }
+            for (int dx = 16; dx <= 18; dx++) {
+                int snowWallLee = totalSnowLayersAt(level, origin.offset(dx, 1, 15));
+                helper.assertTrue(snowWallLee <= SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS,
+                        "SNOW_BLOCK ramp/wall must not emit structure drift, got " + snowWallLee);
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "snow_drift_window_door", timeoutTicks = 160)
+    public static void structureDriftWindowDipAndDoorwayClearance(GameTestHelper helper) throws Exception {
+        ServerLevel level = helper.getLevel();
+        MinecraftThermalInput.closeActiveLevel(level);
+        int width = 22;
+        int depth = 14;
+        BlockPos origin = findOpenSkyOrigin(helper, 128, 112, width, depth);
+
+        try (BlockCleanup cleanup = new BlockCleanup(level);
+             BiomeScope ignoredBiome = BiomeScope.snowyPlains(level, origin, width + 2, depth + 2);
+             WeatherScope ignoredWeather = WeatherScope.storm(level);
+             TemperatureField ignoredTemp = TemperatureField.at(level, "drift_window_door",
+                     origin.offset(width / 2, 2, depth / 2), 24.0, -25.0)) {
+            for (int dx = 0; dx < width; dx++) {
+                for (int dz = 0; dz < depth; dz++) {
+                    cleanup.place(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState());
+                    cleanup.place(origin.offset(dx, 1, dz), snowLayers(SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS));
+                }
+            }
+            // Start with a solid 4-block-tall E-W wall to locate strong-wave positions independent of world seed.
+            for (int dx = 1; dx <= 20; dx++) {
+                for (int dy = 1; dy <= 4; dy++) {
+                    cleanup.place(origin.offset(dx, dy, 4), Blocks.STONE_BRICKS.defaultBlockState());
+                }
+            }
+            int windowDx = 5;
+            int bestWindowSolidCap = 0;
+            for (int dx = 4; dx <= 8; dx++) {
+                BlockPos leePos = origin.offset(dx, 1, 5);
+                int cap = SnowAccumulationRules.sampleStructureDriftCap(level, level.getChunkAt(leePos),
+                        leePos.getX(), leePos.getZ());
+                if (cap > bestWindowSolidCap) {
+                    bestWindowSolidCap = cap;
+                    windowDx = dx;
+                }
+            }
+            int doorDx = 14;
+            int bestDoorSolidCap = 0;
+            for (int dx = 12; dx <= 17; dx++) {
+                BlockPos leePos = origin.offset(dx, 1, 5);
+                int cap = SnowAccumulationRules.sampleStructureDriftCap(level, level.getChunkAt(leePos),
+                        leePos.getX(), leePos.getZ());
+                if (cap > bestDoorSolidCap) {
+                    bestDoorSolidCap = cap;
+                    doorDx = dx;
+                }
+            }
+            helper.assertTrue(bestWindowSolidCap >= 8 && bestDoorSolidCap >= 8,
+                    "solid leeward wall must emit deep caps before openings: window="
+                            + bestWindowSolidCap + ", door=" + bestDoorSolidCap);
+
+            // Punch a 3-block glass window (y+2..y+3 above 1-block foundation at y+1) centered at windowDx.
+            for (int dx = windowDx - 1; dx <= windowDx + 1; dx++) {
+                cleanup.place(origin.offset(dx, 2, 4), Blocks.GLASS.defaultBlockState());
+                cleanup.place(origin.offset(dx, 3, 4), Blocks.GLASS.defaultBlockState());
+            }
+            // Punch a 1-block doorway (air at y+1..y+2, solid lintel at y+3..y+4) at doorDx.
+            cleanup.place(origin.offset(doorDx, 1, 4), Blocks.AIR.defaultBlockState());
+            cleanup.place(origin.offset(doorDx, 2, 4), Blocks.AIR.defaultBlockState());
+
+            BlockPos windowLeePos = origin.offset(windowDx, 1, 5);
+            BlockPos doorLeePos = origin.offset(doorDx, 1, 5);
+            int windowCap = SnowAccumulationRules.sampleStructureDriftCap(level, level.getChunkAt(windowLeePos),
+                    windowLeePos.getX(), windowLeePos.getZ());
+            int doorCap = SnowAccumulationRules.sampleStructureDriftCap(level, level.getChunkAt(doorLeePos),
+                    doorLeePos.getX(), doorLeePos.getZ());
+            helper.assertTrue(windowCap < bestWindowSolidCap,
+                    "glass window must lower drift cap below solid wall: windowCap="
+                            + windowCap + ", solidCap=" + bestWindowSolidCap);
+            helper.assertTrue(doorCap < bestDoorSolidCap && doorCap <= 6,
+                    "doorway clearance must keep approach cap <= 6 and below solid wall: doorCap="
+                            + doorCap + ", solidCap=" + bestDoorSolidCap);
+
+            Random random = new Random(20261212L);
+            for (int step = 0; step < 3200; step++) {
+                int x = origin.getX() + 1 + random.nextInt(width - 2);
+                int z = origin.getZ() + 5 + random.nextInt(depth - 6);
+                LevelChunk chunk = level.getChunkAt(new BlockPos(x, origin.getY() + 1, z));
+                SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, x, z);
+            }
+
+            int windowLayers = totalSnowLayersAt(level, windowLeePos);
+            int windowFlankMax = Math.max(
+                    totalSnowLayersAt(level, origin.offset(windowDx - 2, 1, 5)),
+                    totalSnowLayersAt(level, origin.offset(windowDx + 2, 1, 5)));
+            int doorLayers = totalSnowLayersAt(level, doorLeePos);
+            int doorFlankMax = Math.max(
+                    totalSnowLayersAt(level, origin.offset(doorDx - 1, 1, 5)),
+                    totalSnowLayersAt(level, origin.offset(doorDx + 1, 1, 5)));
+            helper.assertTrue(windowLayers < windowFlankMax,
+                    "snow below glass window must dip below flanking solid wall: window="
+                            + windowLayers + ", flankMax=" + windowFlankMax);
+            helper.assertTrue(doorLayers <= 6 && doorLayers < doorFlankMax,
+                    "snow in front of doorway must stay clearer than flanking walls: door="
+                            + doorLayers + ", flankMax=" + doorFlankMax);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "snow_drift_eave_spill", timeoutTicks = 160)
+    public static void structureDriftEaveSpillAndOverhangIsolation(GameTestHelper helper) throws Exception {
+        ServerLevel level = helper.getLevel();
+        MinecraftThermalInput.closeActiveLevel(level);
+        int width = 18;
+        int depth = 18;
+        BlockPos origin = findOpenSkyOrigin(helper, 32, 144, width, depth);
+
+        try (BlockCleanup cleanup = new BlockCleanup(level);
+             BiomeScope ignoredBiome = BiomeScope.snowyPlains(level, origin, width + 2, depth + 2);
+             WeatherScope ignoredWeather = WeatherScope.storm(level);
+             TemperatureField ignoredTemp = TemperatureField.at(level, "drift_eave",
+                     origin.offset(width / 2, 2, depth / 2), 24.0, -25.0)) {
+            for (int dx = 0; dx < width; dx++) {
+                for (int dz = 0; dz < depth; dz++) {
+                    cleanup.place(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState());
+                }
+            }
+            // Rectangular cabin walls: dx=3..12, dz=4..9, height dy=1..4 (interior dx=4..11, dz=5..8).
+            for (int dx = 3; dx <= 12; dx++) {
+                for (int dy = 1; dy <= 4; dy++) {
+                    cleanup.place(origin.offset(dx, dy, 4), Blocks.OAK_LOG.defaultBlockState());
+                    cleanup.place(origin.offset(dx, dy, 9), Blocks.OAK_LOG.defaultBlockState());
+                }
+            }
+            for (int dz = 4; dz <= 9; dz++) {
+                for (int dy = 1; dy <= 4; dy++) {
+                    cleanup.place(origin.offset(3, dy, dz), Blocks.OAK_LOG.defaultBlockState());
+                    cleanup.place(origin.offset(12, dy, dz), Blocks.OAK_LOG.defaultBlockState());
+                }
+            }
+            // Overhanging roof at dy=4: 1-block overhang on N/W/E and South left (dx=3..9, dz=10),
+            // plus a 2-block-deep covered porch on South right (dx=10..12, dz=10..11).
+            for (int dx = 2; dx <= 13; dx++) {
+                for (int dz = 3; dz <= 10; dz++) {
+                    cleanup.place(origin.offset(dx, 4, dz), Blocks.OAK_PLANKS.defaultBlockState());
+                }
+            }
+            for (int dx = 10; dx <= 13; dx++) {
+                cleanup.place(origin.offset(dx, 4, 11), Blocks.OAK_PLANKS.defaultBlockState());
+            }
+            // Seed open-sky ground snow (5 layers) and roof snow (5 layers); leave eaves, porch, and interior bare.
+            for (int dx = 0; dx < width; dx++) {
+                for (int dz = 0; dz < depth; dz++) {
+                    boolean underMainRoof = dx >= 2 && dx <= 13 && dz >= 3 && dz <= 10;
+                    boolean underPorch = dx >= 10 && dx <= 13 && dz == 11;
+                    if (underMainRoof || underPorch) {
+                        cleanup.place(origin.offset(dx, 5, dz), snowLayers(SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS));
+                    } else {
+                        cleanup.place(origin.offset(dx, 1, dz), snowLayers(SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS));
+                    }
+                }
+            }
+
+            Random random = new Random(20261213L);
+            for (int step = 0; step < 3400; step++) {
+                int x = origin.getX() + 1 + random.nextInt(width - 2);
+                int z = origin.getZ() + 1 + random.nextInt(depth - 2);
+                LevelChunk chunk = level.getChunkAt(new BlockPos(x, origin.getY() + 1, z));
+                SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, x, z);
+            }
+
+            int leeEaveMax = 0;
+            int leeEaveSnowed = 0;
+            for (int dx = 3; dx <= 9; dx++) {
+                int layers = totalSnowLayersAt(level, origin.offset(dx, 1, 10));
+                if (layers > 0) {
+                    leeEaveSnowed++;
+                }
+                if (layers > leeEaveMax) {
+                    leeEaveMax = layers;
+                }
+            }
+            helper.assertTrue(leeEaveSnowed >= 3 && leeEaveMax > SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS,
+                    "leeward 1-block eave must spill snow flush against wall: snowed="
+                            + leeEaveSnowed + ", maxLayers=" + leeEaveMax);
+
+            // 2-block-deep porch (dz=10..11, dx=11..12) and cabin interior must stay completely snow-free.
+            for (int dx = 11; dx <= 12; dx++) {
+                for (int dz = 10; dz <= 11; dz++) {
+                    helper.assertTrue(totalSnowLayersAt(level, origin.offset(dx, 1, dz)) == 0,
+                            "2-block-deep covered porch must remain snow-free at dx=" + dx + ", dz=" + dz);
+                }
+            }
+            for (int dx = 4; dx <= 11; dx++) {
+                for (int dz = 5; dz <= 8; dz++) {
+                    helper.assertTrue(totalSnowLayersAt(level, origin.offset(dx, 1, dz)) == 0,
+                            "cabin interior must remain snow-free at dx=" + dx + ", dz=" + dz);
+                }
+            }
+            // Cross-wind East eave (dx=13, dz=5..8) must remain dry.
+            for (int dz = 5; dz <= 8; dz++) {
+                helper.assertTrue(totalSnowLayersAt(level, origin.offset(13, 1, dz)) == 0,
+                        "cross-wind East eave must stay dry at dz=" + dz);
+            }
+            // Roof snow must remain independent and capped at 5 layers.
+            for (int dx = 2; dx <= 13; dx++) {
+                for (int dz = 3; dz <= 10; dz++) {
+                    int roofLayers = totalSnowLayersAt(level, origin.offset(dx, 5, dz));
+                    helper.assertTrue(roofLayers <= SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS,
+                            "roof snow must stay capped at 5 layers at dx=" + dx + ", dz=" + dz
+                                    + ", got " + roofLayers);
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "snow_drift_thaw_and_thermal", timeoutTicks = 180)
+    public static void structureDriftThawAndThermalBoundary(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftThermalInput.closeActiveLevel(level);
+        int width = 16;
+        int depth = 16;
+        BlockPos origin = findOpenSkyOrigin(helper, 64, 144, width, depth);
+
+        BlockCleanup cleanup = new BlockCleanup(level);
+        WeatherScope weatherScope = WeatherScope.clear(level);
+        ClimateHourScope warmClimate = ClimateHourScope.warm(level, 0.0F);
+        WorldTempScope warmWorld = WorldTempScope.set(level, 25.0F);
+        BlockPos heatedPos = origin.offset(13, 1, 11);
+        TemperatureField heater = TemperatureField.at(level, "drift_heater", heatedPos, 2.2, 42.0);
+
+        for (int dx = 0; dx < width; dx++) {
+            for (int dz = 0; dz < depth; dz++) {
+                cleanup.place(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState());
+            }
+        }
+        // Build a 4-block-tall E-W stone wall at dx=2..12, dz=4 with a 1-block South eave at dz=5, dy=4
+        // and a deep roofed room behind it at dz=1..3, dy=4.
+        for (int dx = 2; dx <= 12; dx++) {
+            for (int dy = 1; dy <= 4; dy++) {
+                cleanup.place(origin.offset(dx, dy, 4), Blocks.STONE_BRICKS.defaultBlockState());
+            }
+            for (int dz = 1; dz <= 5; dz++) {
+                cleanup.place(origin.offset(dx, 4, dz), Blocks.OAK_PLANKS.defaultBlockState());
+            }
+        }
+        // Find a strong-wave leeward column under the eave so driftExtra >= 0.75 regardless of world seed.
+        int bestDx = 6;
+        int bestCap = 0;
+        for (int dx = 3; dx <= 11; dx++) {
+            BlockPos openLee = origin.offset(dx, 1, 6);
+            int cap = SnowAccumulationRules.sampleStructureDriftCap(level, level.getChunkAt(openLee),
+                    openLee.getX(), openLee.getZ());
+            if (cap > bestCap) {
+                bestCap = cap;
+                bestDx = dx;
+            }
+        }
+        BlockPos openStackBase = origin.offset(bestDx, 1, 6);
+        BlockPos eaveStackBase = origin.offset(bestDx, 1, 5);
+        BlockPos eaveRoofPos = origin.offset(bestDx, 5, 5);
+        BlockPos indoorSnowPos = origin.offset(bestDx, 1, 2);
+
+        placeStackedSnow(cleanup, openStackBase, 12);
+        placeStackedSnow(cleanup, eaveStackBase, 11);
+        cleanup.place(indoorSnowPos, snowLayers(3));
+        cleanup.place(heatedPos, snowLayers(3));
+
+        // Also seed a glowstone-lit stacked column far enough away to leave openStackBase unlit.
+        int lightDx = bestDx <= 7 ? (bestDx + 3) : (bestDx - 3);
+        BlockPos lightOpenBase = origin.offset(lightDx, 1, 6);
+        BlockPos lightEaveBase = origin.offset(lightDx, 1, 5);
+        placeStackedSnow(cleanup, lightOpenBase, 10);
+        placeStackedSnow(cleanup, lightEaveBase, 10);
+        BlockPos glowstonePos = origin.offset(lightDx + (lightDx >= bestDx ? 1 : -1), 2, 6);
+        cleanup.place(glowstonePos, Blocks.GLOWSTONE.defaultBlockState());
+
+        helper.runAfterDelay(10, () -> {
+            try {
+                LevelChunk chunk = level.getChunkAt(openStackBase);
+                // Part A: isManagedSurfaceSnow and random-tick boundary.
+                helper.assertTrue(SnowAccumulationRules.isManagedSurfaceSnow(level, chunk,
+                        openStackBase, level.getBlockState(openStackBase)),
+                        "open-sky stack base must be managed surface snow");
+                helper.assertTrue(SnowAccumulationRules.isManagedSurfaceSnow(level, chunk,
+                        openStackBase.above(), level.getBlockState(openStackBase.above())),
+                        "open-sky stack upper block must be managed surface snow");
+                helper.assertTrue(SnowAccumulationRules.isManagedSurfaceSnow(level, chunk,
+                        eaveStackBase, level.getBlockState(eaveStackBase)),
+                        "1-block leeward eave base must be managed surface snow");
+                helper.assertTrue(SnowAccumulationRules.isManagedSurfaceSnow(level, chunk,
+                        eaveStackBase.above(), level.getBlockState(eaveStackBase.above())),
+                        "1-block leeward eave upper block must be managed surface snow");
+                helper.assertTrue(!SnowAccumulationRules.isManagedSurfaceSnow(level, chunk,
+                        indoorSnowPos, level.getBlockState(indoorSnowPos)),
+                        "deep indoor snow must not count as managed surface snow");
+
+                // Random ticks must never delete the bottom layers=8 block under y+1 snow.
+                for (int tick = 0; tick < 30; tick++) {
+                    ClimateBlockUpdates.tickAfterThunder(level, chunk, 48);
+                    assertNoFloatingSnow(helper, level, openStackBase);
+                    assertNoFloatingSnow(helper, level, eaveStackBase);
+                }
+                // Active heat source still melts thermally owned snow via randomTick.
+                helper.assertTrue(MinecraftThermalInput.isThermallyManagedSnow(level,
+                        level.getChunkAt(heatedPos), heatedPos),
+                        "heated snow must remain thermally managed");
+                level.getBlockState(heatedPos).randomTick(level, heatedPos, level.random);
+                helper.assertTrue(level.getBlockState(heatedPos).isAir(),
+                        "active heat source must still melt thermally owned snow");
+
+                // Part B: Block-light thaw peels stacked open-sky and eave snow top-down through 8 -> 7 without stalling.
+                helper.assertTrue(level.getBrightness(LightLayer.BLOCK, lightOpenBase.above()) > 11,
+                        "glowstone fixture must light upper stacked block > 11");
+                int beforeLightOpen = totalSnowLayersAt(level, lightOpenBase);
+                int beforeLightEave = totalSnowLayersAt(level, lightEaveBase);
+                for (int step = 0; step < 12; step++) {
+                    BlockState lowerOpen = level.getBlockState(lightOpenBase);
+                    if (lowerOpen.is(Blocks.SNOW)) {
+                        SnowAccumulationRules.tryBlockLightThaw(level, level.getChunkAt(lightOpenBase),
+                                lightOpenBase, lowerOpen);
+                    }
+                    assertNoFloatingSnow(helper, level, lightOpenBase);
+                    BlockState lowerEave = level.getBlockState(lightEaveBase);
+                    if (lowerEave.is(Blocks.SNOW)) {
+                        SnowAccumulationRules.tryBlockLightThaw(level, level.getChunkAt(lightEaveBase),
+                                lightEaveBase, lowerEave);
+                    }
+                    assertNoFloatingSnow(helper, level, lightEaveBase);
+                }
+                int afterLightOpen = totalSnowLayersAt(level, lightOpenBase);
+                int afterLightEave = totalSnowLayersAt(level, lightEaveBase);
+                helper.assertTrue(afterLightOpen < Math.min(8, beforeLightOpen),
+                        "block-light thaw must peel stacked open snow past 8 layers: before="
+                                + beforeLightOpen + ", after=" + afterLightOpen);
+                helper.assertTrue(afterLightEave < beforeLightEave,
+                        "block-light thaw must peel stacked eave snow: before="
+                                + beforeLightEave + ", after=" + afterLightEave);
+
+                // Part C: Complete ambient warm thaw melts both stacked open-sky and bare-roof eave snow down to 0.
+                placeStackedSnow(cleanup, lightOpenBase, 0);
+                placeStackedSnow(cleanup, lightEaveBase, 0);
+                placeStackedSnow(cleanup, openStackBase, 11);
+                placeStackedSnow(cleanup, eaveStackBase, 10);
+                // Ensure roof above eaveStackBase is bare to exercise tryScheduledAmbientThaw's direct eave fallback.
+                cleanup.place(eaveRoofPos, Blocks.AIR.defaultBlockState());
+                for (int step = 0; step < 120; step++) {
+                    SnowAccumulationRules.tryScheduledAmbientThaw(level, chunk,
+                            eaveStackBase.getX(), eaveStackBase.getZ());
+                    SnowAccumulationRules.tryAmbientThaw(level, chunk,
+                            openStackBase.getX(), openStackBase.getZ());
+                    assertNoFloatingSnow(helper, level, openStackBase);
+                    assertNoFloatingSnow(helper, level, eaveStackBase);
+                }
+                helper.assertTrue(totalSnowLayersAt(level, openStackBase) == 0,
+                        "ambient thaw must melt stacked open-sky drift cleanly to 0, got "
+                                + totalSnowLayersAt(level, openStackBase));
+                helper.assertTrue(totalSnowLayersAt(level, eaveStackBase) == 0,
+                        "ambient thaw must melt under-eave drift cleanly to 0 without orphans, got "
+                                + totalSnowLayersAt(level, eaveStackBase));
+                helper.succeed();
+            } finally {
+                heater.close();
+                warmWorld.close();
+                warmClimate.close();
+                weatherScope.close();
+                cleanup.close();
+            }
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "snow_drift_config_disabled", timeoutTicks = 120)
+    public static void structureDriftConfigDisabledMatchesBaseline(GameTestHelper helper) throws Exception {
+        ServerLevel level = helper.getLevel();
+        MinecraftThermalInput.closeActiveLevel(level);
+        int width = 14;
+        int depth = 14;
+        BlockPos origin = findOpenSkyOrigin(helper, 96, 144, width, depth);
+
+        try (BlockCleanup cleanup = new BlockCleanup(level);
+             BiomeScope ignoredBiome = BiomeScope.snowyPlains(level, origin, width + 2, depth + 2);
+             WeatherScope ignoredWeather = WeatherScope.storm(level);
+             TemperatureField ignoredTemp = TemperatureField.at(level, "drift_disabled",
+                     origin.offset(width / 2, 2, depth / 2), 20.0, -25.0)) {
+            FHConfig.SERVER.WORLDGEN.enableSnowStructureDrifts.set(false);
+            for (int dx = 0; dx < width; dx++) {
+                for (int dz = 0; dz < depth; dz++) {
+                    cleanup.place(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState());
+                }
+            }
+            for (int dx = 2; dx <= 11; dx++) {
+                for (int dy = 1; dy <= 4; dy++) {
+                    cleanup.place(origin.offset(dx, dy, 4), Blocks.STONE_BRICKS.defaultBlockState());
+                }
+                cleanup.place(origin.offset(dx, 4, 5), Blocks.OAK_PLANKS.defaultBlockState());
+            }
+            for (int dx = 0; dx < width; dx++) {
+                for (int dz = 6; dz < depth; dz++) {
+                    cleanup.place(origin.offset(dx, 1, dz), snowLayers(SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS));
+                }
+            }
+            for (int dx = 3; dx <= 10; dx++) {
+                BlockPos leePos = origin.offset(dx, 1, 6);
+                int cap = SnowAccumulationRules.sampleStructureDriftCap(level, level.getChunkAt(leePos),
+                        leePos.getX(), leePos.getZ());
+                helper.assertTrue(cap == SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS,
+                        "disabled config must keep cap at 5, got " + cap);
+            }
+            Random random = new Random(20261214L);
+            for (int step = 0; step < 1200; step++) {
+                int x = origin.getX() + 1 + random.nextInt(width - 2);
+                int z = origin.getZ() + 6 + random.nextInt(depth - 7);
+                LevelChunk chunk = level.getChunkAt(new BlockPos(x, origin.getY() + 1, z));
+                SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, x, z);
+            }
+            for (int dx = 2; dx <= 11; dx++) {
+                helper.assertTrue(totalSnowLayersAt(level, origin.offset(dx, 1, 5)) == 0,
+                        "disabled config must not spill snow under eave at dx=" + dx);
+                helper.assertTrue(totalSnowLayersAt(level, origin.offset(dx, 1, 6))
+                                <= SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS,
+                        "disabled config must cap leeward wall snow at 5 layers at dx=" + dx);
             }
         }
         helper.succeed();
@@ -1115,6 +1721,43 @@ public final class SnowAccumulationGameTests {
 
     private static BlockState snowLayers(int layers) {
         return Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, layers);
+    }
+
+    private static int totalSnowLayersAt(ServerLevel level, BlockPos basePos) {
+        BlockState base = level.getBlockState(basePos);
+        if (!base.is(Blocks.SNOW)) {
+            return 0;
+        }
+        int total = base.getValue(SnowLayerBlock.LAYERS);
+        if (total == 8) {
+            BlockState above = level.getBlockState(basePos.above());
+            if (above.is(Blocks.SNOW)) {
+                total += above.getValue(SnowLayerBlock.LAYERS);
+            }
+        }
+        return total;
+    }
+
+    private static void placeStackedSnow(BlockCleanup cleanup, BlockPos basePos, int totalLayers) {
+        if (totalLayers <= 0) {
+            cleanup.place(basePos.above(), Blocks.AIR.defaultBlockState());
+            cleanup.place(basePos, Blocks.AIR.defaultBlockState());
+        } else if (totalLayers <= 8) {
+            cleanup.place(basePos.above(), Blocks.AIR.defaultBlockState());
+            cleanup.place(basePos, snowLayers(totalLayers));
+        } else {
+            cleanup.place(basePos, snowLayers(8));
+            cleanup.place(basePos.above(), snowLayers(Math.min(8, totalLayers - 8)));
+        }
+    }
+
+    private static void assertNoFloatingSnow(GameTestHelper helper, ServerLevel level, BlockPos basePos) {
+        BlockState above = level.getBlockState(basePos.above());
+        if (above.is(Blocks.SNOW)) {
+            BlockState base = level.getBlockState(basePos);
+            helper.assertTrue(base.is(Blocks.SNOW) && base.getValue(SnowLayerBlock.LAYERS) == 8,
+                    "upper stacked snow must never float above non-full base at " + basePos + ": base=" + base);
+        }
     }
 
     private static BlockPos findOpenSkyOrigin(GameTestHelper helper, int offsetX, int offsetZ, int width, int depth) {
@@ -1215,6 +1858,7 @@ public final class SnowAccumulationGameTests {
         private final int thunderTime;
         private final float rainLevel;
         private final boolean snowEnabled;
+        private final boolean structureDriftsEnabled;
         private final int snowDifficulty;
         private final int randomTickSpeed;
 
@@ -1228,9 +1872,11 @@ public final class SnowAccumulationGameTests {
             this.thunderTime = this.data.getThunderTime();
             this.rainLevel = level.getRainLevel(1.0F);
             this.snowEnabled = FHConfig.SERVER.WORLDGEN.enableSnowAccumulationDuringWeather.get();
+            this.structureDriftsEnabled = FHConfig.SERVER.WORLDGEN.enableSnowStructureDrifts.get();
             this.snowDifficulty = FHConfig.SERVER.WORLDGEN.snowAccumulationDifficulty.get();
             this.randomTickSpeed = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
             FHConfig.SERVER.WORLDGEN.enableSnowAccumulationDuringWeather.set(true);
+            FHConfig.SERVER.WORLDGEN.enableSnowStructureDrifts.set(true);
             FHConfig.SERVER.WORLDGEN.snowAccumulationDifficulty.set(16);
             if (storm) {
                 level.setWeatherParameters(0, 1200, true, false);
@@ -1252,6 +1898,7 @@ public final class SnowAccumulationGameTests {
         @Override
         public void close() {
             FHConfig.SERVER.WORLDGEN.enableSnowAccumulationDuringWeather.set(this.snowEnabled);
+            FHConfig.SERVER.WORLDGEN.enableSnowStructureDrifts.set(this.structureDriftsEnabled);
             FHConfig.SERVER.WORLDGEN.snowAccumulationDifficulty.set(this.snowDifficulty);
             this.data.setRaining(this.raining);
             this.data.setThundering(this.thundering);
