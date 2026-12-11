@@ -760,6 +760,11 @@ public final class KnowledgeService {
      * The experiment requirement while it still needs runs, for an experiment table to work toward.
      */
     public Optional<ProjectRequirement> experimentRequirement(UUID runId, String requirementId) {
+        return experimentBatchRequirement(runId, requirementId).flatMap(task -> task.forExperimentPlanning(this::isActive));
+    }
+
+    /** Looks up a running batch without changing the device selected during preparation. */
+    public Optional<ProjectRequirement> experimentBatchRequirement(UUID runId, String requirementId) {
         ResearchHistory run = state.research().get(runId);
         ProjectRequirement requirement = openRequirement(run, requirementId, ProjectRequirement.Type.EXPERIMENT);
         if (requirement != null) return playerRemaining(run, requirement) == 0 ? Optional.empty() : Optional.of(requirement);

@@ -108,6 +108,23 @@ public final class ExperimentRunClock {
         player.displayClientMessage(Component.translatable("message.frostedresearch.experiment." + (manual ? "manual" : "staffed")), true);
     }
 
+    /** Routes right-clicks on a reserved shell to the player operating that batch. */
+    static net.minecraft.world.InteractionResult useBlastTrial(ServerPlayer player, BlockPos shell, BlastTrialBlock.Charge charge) {
+        var owner = CTeamDataManager.INSTANCE.get(charge.owner());
+        var level = player.serverLevel();
+        var key = new ExperimentTableIndex.Key(level.dimension(), charge.table);
+        var run = owner == null ? null : find(owner, key).orElse(null);
+        if (run == null || !run.session.equals(charge.session)) {
+            charge.release(charge.session);
+            return BlastTrialBlock.message(player, "project");
+        }
+        var team = CTeamDataManager.get(player);
+        if (team != owner || run.outcome != ExperimentRun.Outcome.NONE || run.rig.isEmpty()
+                || KnowledgeService.forTeam(team, level.getGameTime()).standby(run.run))
+            return BlastTrialBlock.message(player, "take_over");
+        return run.rig.get().useBlastTrial(player, team, run, shell);
+    }
+
     /** Records a run that has just started, or a table's own run that had no record. */
     static void begin(TeamDataHolder team, ExperimentRun run) {
         data(team).put(run);
@@ -212,11 +229,16 @@ public final class ExperimentRunClock {
         // open meanwhile, so it must not read as no longer needed.
         if (service.standby(run.run)) reason = "standby";
         else {
-            definition = service.experimentRequirement(run.run, run.requirement).orElse(null);
+            definition = service.experimentBatchRequirement(run.run, run.requirement).orElse(null);
             if (definition == null || rig != null && !rig.stillMatches(definition)) {
                 if (rig != null) rig.cancel(level, team, run);
                 notifyTeam(team, Component.translatable("message.frostedresearch.experiment.cancelled", position(run.pos)), false);
                 conclude(level, team, run, ExperimentRun.Outcome.RELEASE, "unavailable");
+                return;
+            }
+            if (rig != null && rig.blastTrialNeedsNewShell(service)) {
+                rig.cancel(level, team, run);
+                conclude(level, team, run, ExperimentRun.Outcome.RELEASE, "blast_material");
                 return;
             }
             run.duration = run.rig.map(ResearchRig::duration).orElseGet(definition::duration);
@@ -233,6 +255,7 @@ public final class ExperimentRunClock {
                     .map(ExperimentStaffing.Status::reason).orElse("");
         }
         int previousProgress = run.progress;
+        if (rig != null && intact && reason.equals("rig_manual")) rig.advanceManualBlast(level, run);
         if (reason.isEmpty() && run.rig.isPresent()) {
             int ticks = run.status == ExperimentTableBlockEntity.Status.RUNNING
                     ? (int)Math.min(ExperimentTableBlockEntity.CHECK_INTERVAL, Math.max(0, now - run.syncTime)) : 0;
@@ -274,6 +297,11 @@ public final class ExperimentRunClock {
     private static void settle(ServerLevel level, TeamDataHolder team, KnowledgeService service, ExperimentRun run, ProjectRequirement definition) {
         if (run.rig.isPresent() && !run.rig.get().assembly()) {
             var rig = run.rig.get();
+            if (rig.crackedBlastTrial(run)) {
+                notifyTeam(team, Component.translatable("gui.frostedresearch.experiment.message.blast_cracked"), false);
+                conclude(level, team, run, ExperimentRun.Outcome.RELEASE, "blast_cracked");
+                return;
+            }
             boolean counted = rig.submit(level, service, run, definition);
             if (counted) notifyTeam(team, Component.translatable("message.frostedresearch.experiment.completed", Component.translatable(definition.title()), position(run.pos)), true);
             conclude(level, team, run, counted ? ExperimentRun.Outcome.SETTLE : ExperimentRun.Outcome.RELEASE, counted ? "completed" : "unavailable");

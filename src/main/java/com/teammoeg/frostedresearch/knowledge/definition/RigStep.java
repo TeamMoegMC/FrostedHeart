@@ -16,9 +16,10 @@ public sealed interface RigStep {
     /** Expected staff time with all supplies available; physical operators use actual output. */
     default long staffedTicks() {
         if (this instanceof Pump p) return ((long)p.target * p.rate + 999) / 1000;
-        return ((Fire)this).firing.ticks();
+        if (this instanceof Fire fire) return fire.firing.ticks();
+        throw new IllegalStateException("Blast trial duration depends on the selected shell");
     }
-    enum Kind { PUMP, FIRE }
+    enum Kind { PUMP, FIRE, BLAST_TRIAL }
 
     /** Volumes use millibuckets and rates use effective staffed ticks per bucket. */
     record Pump(String id, String device, String crank, String from, String to, int target, int rate) implements RigStep {
@@ -40,6 +41,19 @@ public sealed interface RigStep {
         public Kind kind() { return Kind.FIRE; }
     }
 
+    /** One charge in the current team's eligible blast-furnace prototype. */
+    record BlastTrial(String id, String device) implements RigStep {
+        static final Codec<BlastTrial> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("id").forGetter(BlastTrial::id),
+                Codec.STRING.fieldOf("furnace").forGetter(BlastTrial::device)).apply(i, BlastTrial::new));
+        public List<String> positions() { return List.of(device); }
+        public Kind kind() { return Kind.BLAST_TRIAL; }
+    }
+
     Codec<RigStep> CODEC = KnowledgeKey.enumCodec(Kind.class).dispatch("type", RigStep::kind,
-            kind -> switch (kind) { case PUMP -> Pump.CODEC; case FIRE -> Fire.CODEC; });
+            kind -> switch (kind) {
+                case PUMP -> Pump.CODEC;
+                case FIRE -> Fire.CODEC;
+                case BLAST_TRIAL -> BlastTrial.CODEC;
+            });
 }

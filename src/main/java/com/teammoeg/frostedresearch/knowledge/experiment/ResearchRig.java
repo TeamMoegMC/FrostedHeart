@@ -75,6 +75,7 @@ final class ResearchRig {
     private long waterWork; // Numerator in mB * ticks-per-bucket. One staffed tick contributes 1,000.
     private boolean cancelled, physicalResult;
     private int actualHeat;
+    private boolean blastLit;
     private transient long[] chunks;
 
     private boolean anyChunkPresent(ServerLevel level) {
@@ -88,7 +89,11 @@ final class ResearchRig {
     boolean manual() { return manual; }
     boolean readyToCheck() { return toPlace.isEmpty(); }
     private boolean pumping() { return target > 0; }
-    boolean assembly() { return target == 0 && recipe == null; }
+    boolean assembly() { return steps.isEmpty() && target == 0 && recipe == null; }
+
+    private boolean blastTrial() { return !steps.isEmpty() && current() instanceof RigStep.BlastTrial; }
+
+    private BlastTrialBlock blastShell() { return (BlastTrialBlock)cell(current().device()).state.getBlock(); }
 
     /** Capture the state and contents of installed equipment without loading another chunk. */
     static boolean survey(LevelChunk chunk, TeamDataHolder team, ExperimentPreparation prep, ProjectRequirement.Apparatus layout) {
@@ -243,6 +248,8 @@ final class ResearchRig {
             duration = Math.toIntExact(p.staffedTicks());
         } else if (current() instanceof RigStep.Fire f) {
             recipe = f.firing().recipe(); temperature = f.firing().temperature(); duration = f.firing().ticks();
+        } else if (blastTrial()) {
+            duration = blastShell().duration();
         }
     }
 
@@ -263,6 +270,7 @@ final class ResearchRig {
         if (entity instanceof ExperimentTankBlock.Entity tank) tank.reserve(team, table, session);
         if (entity instanceof PrototypePumpBlockEntity pump) pump.reserve(team, table, session);
         if (entity instanceof ControlledFurnaceBlockEntity furnace) furnace.reserve(team, table, session);
+        if (entity instanceof BlastTrialBlock.Charge charge) charge.reserve(team, table, session);
     }
 
     private Map<Long, List<Cell>> layout() {
@@ -282,9 +290,10 @@ final class ResearchRig {
             if (cell == null || !faults.contains(cell.pos) || toPlace.containsKey(cell.pos)) continue;
             var chunk = level.getChunkSource().getChunkNow(cell.pos.getX() >> 4, cell.pos.getZ() >> 4);
             if (chunk == null || !chunk.getBlockState(cell.pos).isAir()) continue;
-            String shortage = part.item().toString();
+            var item = blastTrial() ? BuiltInRegistries.ITEM.getKey(cell.state.getBlock().asItem()) : part.item();
+            String shortage = item.toString();
             if (!repairTarget.equals(shortage)) { repairTarget = shortage; faultLabel = null; }
-            var paid = ExperimentSiteSupply.take(team, stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(part.item()), 1);
+            var paid = ExperimentSiteSupply.take(team, stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(item), 1);
             if (!paid.isEmpty()) {
                 toPlace.put(cell.pos, paid);
                 install(level, team, run, cell);
@@ -319,6 +328,7 @@ final class ResearchRig {
         if (group == null || run.outcome != ExperimentRun.Outcome.NONE) return;
         for (Cell cell : group) checkCell(chunk, team, run, cell);
         if (manual && !assembly() && current().positions().stream().map(this::cell).anyMatch(c -> chunk.getPos().equals(new net.minecraft.world.level.ChunkPos(c.pos)))) {
+            if (blastTrial() && faults.isEmpty()) advanceManualBlast((ServerLevel)chunk.getLevel(), run);
             if (!pumping() && chunk.getBlockEntity(device()) instanceof ControlledFurnaceBlockEntity oven && oven.reservedBy(run.session) && oven.accessAllowed()) collectFurnace(oven, run);
             manual = false;
             operator = null;
@@ -346,6 +356,8 @@ final class ResearchRig {
             } else if (entity instanceof ControlledFurnaceBlockEntity oven) {
                 if (!oven.reservedBy(run.session) && oven.availableForWork(team.getId())) oven.reserve(team.getId(), run.pos, run.session);
                 ok = oven.reservedBy(run.session);
+            } else if (entity instanceof BlastTrialBlock.Charge charge) {
+                ok = charge.reserve(team.getId(), run.pos, run.session);
             } else if (entity == null) ok = false;
         }
         boolean changed = ok ? faults.remove(cell.pos) : faults.add(cell.pos);
@@ -394,6 +406,7 @@ final class ResearchRig {
     /** Spend the effective ticks once, carrying only unused whole ticks across step boundaries. */
     String advance(ServerLevel level, TeamDataHolder team, ExperimentRun run, ProjectRequirement definition, int dt) {
         if (manual) return "rig_manual";
+        if (blastTrial()) return advanceBlast(level, team, run, dt);
         if (assembly()) {
             if (definition.type() != ProjectRequirement.Type.EXPERIMENT || definition.measurement().isPresent()) return "unavailable";
             run.progress = Math.min(duration, run.progress + dt);
@@ -434,6 +447,92 @@ final class ResearchRig {
             }
             if (run.progress < duration || !nextStep(level, team, run) || dt == 0) return "";
         }
+    }
+
+    /** Draws just one furnace charge from stock. An incomplete fuel stack stays in town. */
+    private String advanceBlast(ServerLevel level, TeamDataHolder team, ExperimentRun run, int ticks) {
+        if (!blastLit) {
+            if (!blastMaterialAvailable(KnowledgeService.forTeam(team, level.getGameTime()))) return "blast_material";
+            if (sample.isEmpty()) sample = ExperimentSiteSupply.take(team, stack -> stack.is(Items.IRON_INGOT), 1);
+            if (sample.isEmpty()) return "blast_iron";
+            var tried = new HashSet<net.minecraft.world.item.Item>();
+            while (true) {
+                var fuel = ExperimentSiteSupply.take(team, stack -> !tried.contains(stack.getItem())
+                        && BlastTrialBlock.fuelCount(level, stack) > 0, 64);
+                if (fuel.isEmpty()) return "blast_fuel";
+                int needed = BlastTrialBlock.fuelCount(level, fuel);
+                if (fuel.getCount() >= needed) {
+                    fuel.shrink(needed);
+                    ExperimentPreparations.giveBack(team, level, run.pos, fuel);
+                    lightBlast(level, run);
+                    return "";
+                }
+                tried.add(fuel.getItem());
+                ExperimentPreparations.giveBack(team, level, run.pos, fuel);
+            }
+        }
+        updateBlastLight(level, true);
+        run.progress = Math.min(duration, run.progress + ticks);
+        return "";
+    }
+
+    private boolean blastMaterialAvailable(KnowledgeService service) {
+        return BlastTrialBlock.prototype(service::isActive) == blastShell();
+    }
+
+    /** A material discovery changes the next charge. A lit charge finishes in its original shell. */
+    boolean blastTrialNeedsNewShell(KnowledgeService service) {
+        return blastTrial() && !blastLit && !blastMaterialAvailable(service);
+    }
+
+    private void lightBlast(ServerLevel level, ExperimentRun run) {
+        blastLit = true;
+        run.syncTime = level.getGameTime();
+        updateBlastLight(level, true);
+    }
+
+    private void updateBlastLight(ServerLevel level, boolean lit) {
+        BlockPos pos = device();
+        if (!level.hasChunkAt(pos)) return;
+        var state = level.getBlockState(pos);
+        if (state.is(blastShell()) && state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT) != lit)
+            level.setBlockAndUpdate(pos, state.setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT, lit));
+    }
+
+    net.minecraft.world.InteractionResult useBlastTrial(net.minecraft.server.level.ServerPlayer player, TeamDataHolder team,
+                                                        ExperimentRun run, BlockPos pos) {
+        if (!blastTrial() || !device().equals(pos) || !manual || !player.getUUID().equals(operator))
+            return BlastTrialBlock.message(player, "take_over");
+        if (blastLit) return BlastTrialBlock.message(player, "burning");
+        var level = player.serverLevel();
+        if (!blastMaterialAvailable(KnowledgeService.forTeam(team, level.getGameTime())))
+            return BlastTrialBlock.message(player, "material");
+        var held = player.getMainHandItem();
+        if (sample.isEmpty()) {
+            if (!held.is(Items.IRON_INGOT)) return BlastTrialBlock.message(player, "iron");
+            sample = held.split(1);
+            ExperimentRunClock.changed(team);
+            return BlastTrialBlock.message(player, "fuel");
+        }
+        int needed = BlastTrialBlock.fuelCount(level, held);
+        if (needed == 0) return BlastTrialBlock.message(player, "fuel");
+        if (held.getCount() < needed) return BlastTrialBlock.message(player, "fuel_short", needed);
+        held.shrink(needed);
+        lightBlast(level, run);
+        ExperimentRunClock.changed(team);
+        return BlastTrialBlock.message(player, "burning");
+    }
+
+    /** The table owns the same charge while the player operates the installed furnace. */
+    void advanceManualBlast(ServerLevel level, ExperimentRun run) {
+        if (!blastTrial() || !manual || !blastLit) return;
+        int ticks = (int)Math.min(ExperimentTableBlockEntity.CHECK_INTERVAL, Math.max(0, level.getGameTime() - run.syncTime));
+        run.progress = Math.min(duration, run.progress + ticks);
+        run.syncTime = level.getGameTime();
+    }
+
+    boolean crackedBlastTrial(ExperimentRun run) {
+        return blastTrial() && blastLit && !blastShell().refractory() && run.progress >= duration;
     }
 
     /** Use the lit charge, stopping the timer at its setpoint even if the fuel burns longer. */
@@ -540,6 +639,8 @@ final class ResearchRig {
     }
 
     boolean submit(ServerLevel level, KnowledgeService service, ExperimentRun run, ProjectRequirement definition) {
+        if (blastTrial()) return blastLit && blastShell().refractory() && run.progress >= duration
+                && service.recordObservationTask(run.run, run.requirement).succeeded();
         if (pumping()) {
             var history = service.state().research().get(run.run);
             var previous = history == null ? null : history.pumpReports().get(run.requirement);
@@ -617,6 +718,23 @@ final class ResearchRig {
                     }
                     furnace.release(run.session);
                 }
+            } else if (cell.state.getBlock() instanceof BlastTrialBlock shell) {
+                var pos = cell.pos;
+                if (!cancelled && blastLit && run.progress >= duration) {
+                    // Item outputs need the destination chunk's entities as well as its blocks.
+                    if (!level.isPositionEntityTicking(pos)) { landingCursor++; continue; }
+                    var products = shell.products(sample);
+                    if (entity instanceof BlastTrialBlock.Charge charge && charge.reserve(team.getId(), run.pos, run.session)) {
+                        if (!shell.deliver(level, pos, products)) { landingCursor++; continue; }
+                    } else {
+                        ExperimentPreparations.giveBack(team, level, run.pos, new ItemStack(shell.resultBlock()));
+                        products.forEach(product -> ExperimentPreparations.giveBack(team, level, run.pos, product));
+                    }
+                    sample = ItemStack.EMPTY;
+                } else if (entity instanceof BlastTrialBlock.Charge charge && run.session.equals(charge.session)) {
+                    updateBlastLight(level, false);
+                    charge.release(run.session);
+                }
             } else if (entity instanceof PrototypePumpBlockEntity pump) pump.release(run.session);
             if (faults.remove(cell.pos)) faultLabel = null;
             cells.remove(landingCursor);
@@ -649,13 +767,17 @@ final class ResearchRig {
     boolean handOver(ServerLevel level, TeamDataHolder team, ExperimentRun run, BlockPos device, net.minecraft.server.level.ServerPlayer actor) {
         if (assembly() || !device().equals(device)) return false;
         if (manual) {
+            if (blastTrial() && faults.isEmpty() && level.hasChunkAt(device)) advanceManualBlast(level, run);
             if (recipe != null && canReturnFurnace(level, run)) collectFurnace((ControlledFurnaceBlockEntity)level.getBlockEntity(device), run);
             manual = false;
             return true;
         }
         if (!inspect(level, team, run)) return false;
         for (var name : current().positions()) if (!level.hasChunkAt(cell(name).pos)) return false;
-        if (pumping()) {
+        if (blastTrial()) {
+            if (!(level.getBlockEntity(device) instanceof BlastTrialBlock.Charge charge) || !run.session.equals(charge.session))
+                return false;
+        } else if (pumping()) {
             if (!(level.getBlockEntity(cell(waterStep().from()).pos) instanceof ExperimentTankBlock.Entity src)
                     || !(level.getBlockEntity(cell(waterStep().to()).pos) instanceof ExperimentTankBlock.Entity dst)
                     || !src.owned(run.session) || !dst.owned(run.session)) return false;
@@ -738,7 +860,9 @@ final class ResearchRig {
                 || supplyLimit != layout.supply().map(ProjectRequirement.Supply::count).orElse(workflow ? 0 : Integer.MAX_VALUE)) return false;
         for (var part : layout.placements()) {
             var bound = named.get(part.role());
-            if (bound == null || bound.state != part.state().rotate(orientation) || !bound.pos.equals(origin.offset(part.offset().rotate(orientation)))) return false;
+            if (bound == null || !bound.pos.equals(origin.offset(part.offset().rotate(orientation)))) return false;
+            if (blastTrial() ? !(part.state().getBlock() instanceof BlastTrialBlock)
+                    : bound.state != part.state().rotate(orientation)) return false;
         }
         checkedRevision = revision;
         return true;
@@ -790,6 +914,9 @@ final class ResearchRig {
             out.putInt("rate", rate);
             out.putLong("water_work", waterWork);
             out.putBoolean("field_only", fieldOnly);
+        } else if (blastTrial()) {
+            out.putBoolean("blast_lit", blastLit);
+            if (!sample.isEmpty()) out.put("sample", sample.save(new CompoundTag()));
         } else if (recipe != null) {
             out.putString("recipe", recipe.toString());
             out.putInt("temperature", temperature);
@@ -835,6 +962,10 @@ final class ResearchRig {
         var tanks = tag.getCompound("water");
         for (String key : tanks.getAllKeys()) rig.water.put(key, tanks.getInt(key));
         if (tag.contains("steps")) rig.steps = RigStep.CODEC.listOf().parse(NbtOps.INSTANCE, tag.get("steps")).getOrThrow(false, ignored -> {});
+        if (rig.blastTrial()) {
+            rig.blastLit = tag.getBoolean("blast_lit");
+            rig.sample = ItemStack.of(tag.getCompound("sample"));
+        }
         if (tag.contains("recipe")) {
             rig.recipe = new ResourceLocation(tag.getString("recipe"));
             rig.temperature = tag.getInt("temperature");

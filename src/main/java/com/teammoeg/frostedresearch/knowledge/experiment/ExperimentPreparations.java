@@ -291,6 +291,10 @@ public final class ExperimentPreparations {
                 stop(team, level, preparation.key(), "unavailable", false);
                 return;
             }
+            if (!preparation.matchesPrototype(definition)) {
+                stop(team, level, preparation.key(), "blast_material", false);
+                return;
+            }
             if (level.isLoaded(preparation.pos) && table(level, preparation).isEmpty()) {
                 stop(team, level, preparation.key(), "table_gone", false);
                 return;
@@ -396,7 +400,8 @@ public final class ExperimentPreparations {
         KnowledgeService service = KnowledgeService.forTeam(team, level.getGameTime());
         // Without the requirement the next check stops the preparation and gives the stock back.
         ProjectRequirement definition = service.experimentRequirement(preparation.run, preparation.requirement).orElse(null);
-        if (definition == null || level.isLoaded(preparation.pos) && table(level, preparation).isEmpty()) return;
+        if (definition == null || !preparation.matchesPrototype(definition)
+                || level.isLoaded(preparation.pos) && table(level, preparation).isEmpty()) return;
         if (landPending(level, team, preparation, definition) == 0) return;
         if (preparation.finished && preparation.pending.isEmpty()) {
             conclude(level, team, preparation, definition);

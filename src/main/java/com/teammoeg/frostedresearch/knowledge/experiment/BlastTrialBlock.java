@@ -1,8 +1,8 @@
 package com.teammoeg.frostedresearch.knowledge.experiment;
 
 import blusunrize.immersiveengineering.api.crafting.BlastFurnaceFuel;
-import blusunrize.immersiveengineering.api.crafting.BlastFurnaceRecipe;
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
+import com.teammoeg.frostedheart.bootstrap.common.FHItems;
 import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.data.TeamKnowledgeData;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeAvailability;
@@ -52,7 +52,10 @@ public final class BlastTrialBlock extends Block implements EntityBlock {
         "the_winter_rescue:research/sandy_blast_trial");
     private static final ResourceLocation BRICK_RECIPE = new ResourceLocation(
         "the_winter_rescue:research/refractory_blast_trial");
-    private static final int FUEL_MULTIPLIER = 2;
+    private static final int FUEL_TICKS = 1200;
+    private static final int SANDY_TICKS = 300;
+    private static final int REFRACTORY_TICKS = 900;
+    private static final ResourceLocation SLAG = new ResourceLocation("immersiveengineering", "slag");
 
     private final boolean refractory;
 
@@ -71,6 +74,40 @@ public final class BlastTrialBlock extends Block implements EntityBlock {
     public static boolean recipeAvailable(ResourceLocation recipe, TeamKnowledgeData knowledge) {
         if (BRICK_RECIPE.equals(recipe)) return active(knowledge, BRICK);
         if (SAND_RECIPE.equals(recipe)) return !active(knowledge, IDEA) && !active(knowledge, BRICK);
+        return true;
+    }
+
+    /** The same material gate applies to crafting and to planning a table experiment. */
+    public static Block prototype(java.util.function.Predicate<KnowledgeKey> active) {
+        if (active.test(BRICK)) return FRContents.Blocks.REFRACTORY_BLAST_TRIAL.get();
+        if (active.test(IDEA)) return null;
+        return FRContents.Blocks.SANDY_BLAST_TRIAL.get();
+    }
+
+    boolean refractory() { return refractory; }
+
+    /** Game ticks to burn through a single charge. */
+    public int duration() { return refractory ? REFRACTORY_TICKS : SANDY_TICKS; }
+
+    static int fuelCount(Level level, ItemStack fuel) {
+        int burn = BlastFurnaceFuel.getBlastFuelTime(level, fuel);
+        return burn <= 0 ? 0 : 1 + (FUEL_TICKS - 1) / burn;
+    }
+
+    Block resultBlock() {
+        return (refractory ? FRContents.Blocks.SPENT_BLAST_TRIAL : FRContents.Blocks.CRACKED_BLAST_TRIAL).get();
+    }
+
+    List<ItemStack> products(ItemStack input) {
+        if (!refractory) return List.of(input);
+        return List.of(new ItemStack(FHItems.CAST_IRON_INGOT.get()),
+            new ItemStack(net.minecraftforge.registries.ForgeRegistries.ITEMS.getValue(SLAG)));
+    }
+
+    /** Replaces the shell once and leaves the actual products at the experiment site. */
+    boolean deliver(ServerLevel level, BlockPos pos, List<ItemStack> products) {
+        if (!level.setBlockAndUpdate(pos, resultBlock().defaultBlockState())) return false;
+        for (var product : products) popResource(level, pos.above(), product);
         return true;
     }
 
@@ -104,27 +141,21 @@ public final class BlastTrialBlock extends Block implements EntityBlock {
         if (!(level.getBlockEntity(pos) instanceof Charge charge)) return InteractionResult.PASS;
         if (!(player instanceof ServerPlayer server)) return InteractionResult.SUCCESS;
 
+        if (charge.session != null) return ExperimentRunClock.useBlastTrial(server, pos, charge);
         var service = KnowledgeService.forPlayer(server);
         var targets = service.observationTargets(TRIAL);
         if (targets.isEmpty()) return message(server, "project");
         if (charge.running) return message(server, "burning");
 
-        boolean materialUsable = refractory
-            ? service.isActive(BRICK)
-            : !service.isActive(IDEA) && !service.isActive(BRICK);
-        if (!materialUsable) return message(server, "material");
+        if (prototype(service::isActive) != this) return message(server, "material");
 
         var stack = player.getItemInHand(hand);
         if (charge.run == null) {
             if (!stack.is(Items.IRON_INGOT)) return message(server, "iron");
-            var recipe = BlastFurnaceRecipe.findRecipe(level, stack, null);
-            if (recipe == null) return message(server, "recipe");
             charge.run = targets.get(0).run();
             charge.team = service.teamId();
             charge.task = targets.get(0).requirement();
-            charge.time = recipe.time;
-            charge.product = recipe.output.get().copy();
-            charge.slag = recipe.slag.get().copy();
+            charge.input = stack.copyWithCount(1);
             stack.shrink(1);
             charge.setChanged();
             return message(server, "fuel");
@@ -132,20 +163,19 @@ public final class BlastTrialBlock extends Block implements EntityBlock {
 
         if (!service.teamId().equals(charge.team) || targets.stream().noneMatch(t -> t.run().equals(charge.run)))
             return message(server, "project");
-        int burn = BlastFurnaceFuel.getBlastFuelTime(level, stack);
-        if (burn <= 0) return message(server, "fuel");
-        int needed = (charge.time * FUEL_MULTIPLIER + burn - 1) / burn;
+        int needed = fuelCount(level, stack);
+        if (needed == 0) return message(server, "fuel");
         if (stack.getCount() < needed) return message(server, "fuel_short", needed);
 
         charge.running = true;
         stack.shrink(needed);
         level.setBlockAndUpdate(pos, state.setValue(BlockStateProperties.LIT, true));
-        level.scheduleTick(pos, this, refractory ? charge.time * 3 / 2 : charge.time / 2);
+        level.scheduleTick(pos, this, duration());
         charge.setChanged();
         return message(server, "burning");
     }
 
-    private static InteractionResult message(ServerPlayer player, String key, Object... arguments) {
+    static InteractionResult message(ServerPlayer player, String key, Object... arguments) {
         player.displayClientMessage(
             Component.translatable("message.frostedresearch.blast_trial." + key, arguments), true);
         return InteractionResult.CONSUME;
@@ -153,27 +183,23 @@ public final class BlastTrialBlock extends Block implements EntityBlock {
 
     @Override
     public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-        if (!(level.getBlockEntity(pos) instanceof Charge charge) || !charge.running) return;
+        if (!(level.getBlockEntity(pos) instanceof Charge charge) || !charge.running || charge.session != null) return;
+        UUID run = charge.run;
+        charge.run = null;
+        charge.running = false;
+        if (!deliver(level, pos, products(charge.input))) return;
         if (refractory) {
             var team = CTeamDataManager.INSTANCE.get(charge.team);
             if (team != null)
                 KnowledgeService.forTeam(team, level.getGameTime())
-                    .recordObservationTask(charge.run, charge.task);
-            popResource(level, pos.above(), charge.product);
-            popResource(level, pos.above(), charge.slag);
-        } else {
-            popResource(level, pos.above(), new ItemStack(Items.IRON_INGOT));
+                    .recordObservationTask(run, charge.task);
         }
-        charge.run = null;
-        charge.running = false;
-        level.setBlockAndUpdate(pos, (refractory ? FRContents.Blocks.SPENT_BLAST_TRIAL
-            : FRContents.Blocks.CRACKED_BLAST_TRIAL).get().defaultBlockState());
     }
 
     @Override
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState replacement, boolean moving) {
         if (!replacement.is(this) && level.getBlockEntity(pos) instanceof Charge charge && charge.run != null)
-            popResource(level, pos, new ItemStack(Items.IRON_INGOT));
+            popResource(level, pos, charge.input);
         super.onRemove(state, level, pos, replacement, moving);
     }
 
@@ -182,15 +208,35 @@ public final class BlastTrialBlock extends Block implements EntityBlock {
         return List.of(new ItemStack(this));
     }
 
-    /** Persists the charge and recipe snapshot while its scheduled firing is pending. */
+    /** Saves a standalone charge or the table batch that currently owns this shell. */
     public static final class Charge extends BlockEntity {
         private UUID run;
         private UUID team;
         private String task;
-        private int time;
         private boolean running;
-        private ItemStack product = ItemStack.EMPTY;
-        private ItemStack slag = ItemStack.EMPTY;
+        private ItemStack input = ItemStack.EMPTY;
+        UUID session;
+        BlockPos table;
+
+        boolean reserve(UUID owner, BlockPos table, UUID session) {
+            if (this.session != null) return this.session.equals(session);
+            if (run != null) return false;
+            this.team = owner;
+            this.table = table;
+            this.session = session;
+            setChanged();
+            return true;
+        }
+
+        UUID owner() { return team; }
+
+        void release(UUID session) {
+            if (!session.equals(this.session)) return;
+            this.session = null;
+            table = null;
+            team = null;
+            setChanged();
+        }
 
         public Charge(BlockPos pos, BlockState state) {
             super(FRContents.BlockEntityTypes.BLAST_TRIAL.get(), pos, state);
@@ -199,27 +245,35 @@ public final class BlastTrialBlock extends Block implements EntityBlock {
         @Override
         protected void saveAdditional(CompoundTag tag) {
             super.saveAdditional(tag);
+            if (session != null) {
+                tag.putUUID("session", session);
+                tag.putLong("table", table.asLong());
+                tag.putUUID("team", team);
+                return;
+            }
             if (run == null) return;
             tag.putUUID("run", run);
             tag.putUUID("team", team);
             tag.putString("task", task);
-            tag.putInt("time", time);
             tag.putBoolean("running", running);
-            tag.put("product", product.save(new CompoundTag()));
-            tag.put("slag", slag.save(new CompoundTag()));
+            tag.put("input", input.save(new CompoundTag()));
         }
 
         @Override
         public void load(CompoundTag tag) {
             super.load(tag);
+            if (tag.hasUUID("session")) {
+                session = tag.getUUID("session");
+                table = BlockPos.of(tag.getLong("table"));
+                team = tag.getUUID("team");
+                return;
+            }
             if (!tag.hasUUID("run")) return;
             run = tag.getUUID("run");
             team = tag.getUUID("team");
             task = tag.getString("task");
-            time = tag.getInt("time");
             running = tag.getBoolean("running");
-            product = ItemStack.of(tag.getCompound("product"));
-            slag = ItemStack.of(tag.getCompound("slag"));
+            input = tag.contains("input") ? ItemStack.of(tag.getCompound("input")) : new ItemStack(Items.IRON_INGOT);
         }
     }
 }

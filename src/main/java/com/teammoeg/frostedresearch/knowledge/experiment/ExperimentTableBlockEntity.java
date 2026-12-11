@@ -840,7 +840,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         // A standby run keeps its progress and benches; its requirement is not open meanwhile, so nothing is checked.
         if (service.standby(run)) return;
         if (message.equals("standby")) message = "";
-        var definition = target(service);
+        var definition = record == null ? target(service) : service.experimentBatchRequirement(run, requirement);
         if (definition.isEmpty()) {
             clearTarget("unavailable");
             notifyTeam(Component.translatable("message.frostedresearch.experiment.cancelled", position()), false);

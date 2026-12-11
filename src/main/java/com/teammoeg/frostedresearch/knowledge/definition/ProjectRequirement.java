@@ -145,12 +145,45 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
             Measurement water = measurement.orElseThrow();
             return List.of(new RigStep.Pump("pumping", "pump", "crank", "source", "receiver", water.targetMb, water.researcherTicksPerBucket));
         }
+
+        /** Expected duration of this configured layout, using the chosen shell for a blast trial. */
+        public long staffedTicks(Optional<Measurement> measurement) {
+            if (steps.size() == 1 && steps.get(0) instanceof RigStep.BlastTrial blast)
+                return placements.stream().filter(part -> part.role().equals(blast.device()))
+                        .map(Placement::state).map(BlockState::getBlock)
+                        .filter(com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock.class::isInstance)
+                        .map(com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock.class::cast)
+                        .mapToLong(com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock::duration).findFirst().orElse(0);
+            return operations(measurement).stream().mapToLong(RigStep::staffedTicks).sum();
+        }
+
+        /** Warehouse item chosen before preparation starts. */
+        public Optional<ResourceLocation> blastPrototypeItem() {
+            if (steps.size() != 1 || !(steps.get(0) instanceof RigStep.BlastTrial blast)) return Optional.empty();
+            return placements.stream().filter(part -> part.role().equals(blast.device())).map(Placement::item).findFirst();
+        }
     }
 
 
 
     /** Named workflows obtain their evidence through the batch that owns the devices. */
     public boolean requiresRigEvidence() { return apparatus.isPresent() && !apparatus.get().steps.isEmpty(); }
+
+    /** Resolves the shell for a new blast trial. A started batch keeps its selected shell. */
+    public Optional<ProjectRequirement> forExperimentPlanning(java.util.function.Predicate<KnowledgeKey> active) {
+        var layout = apparatus.orElse(null);
+        if (layout == null || layout.steps().size() != 1 || !(layout.steps().get(0) instanceof RigStep.BlastTrial blast))
+            return Optional.of(this);
+        var prototype = com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock.prototype(active);
+        if (prototype == null) return Optional.empty();
+        var placements = layout.placements().stream().map(part -> part.role().equals(blast.device())
+                ? new Placement(part.role(), part.offset(), net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(prototype.asItem()),
+                        prototype.defaultBlockState())
+                : part).toList();
+        var selected = new Apparatus(placements, layout.firing(), layout.steps(), layout.supply());
+        return Optional.of(new ProjectRequirement(id, type, title, level, count, inputs, conditions, distinct, duration,
+                materials, space, sample, game, observation, results, labor, measurement, Optional.of(selected)));
+    }
 
     private record Extras(Optional<Labor> labor, Optional<Measurement> measurement, Optional<Apparatus> apparatus) {
         private static final MapCodec<Extras> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
@@ -665,8 +698,12 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
         apparatus.ifPresent(rig -> {
             boolean pump = type == Type.EXPERIMENT && measurement.isPresent() && rig.firing.isEmpty();
             boolean kiln = type == Type.OBSERVATION && (rig.firing.isPresent() || (!rig.steps.isEmpty() && rig.steps.get(rig.steps.size()-1) instanceof RigStep.Fire)) && observation.filter(o -> !o.teamCurrentRun() && !o.acceptRecorded()).isPresent();
-            if ((!pump && !kiln) || space.site.isEmpty()) errors.add(id + ": a rig requires a site and a pump measurement or fresh firing observation");
-            if (kiln) validate(space, errors);
+            boolean blast = type == Type.OBSERVATION && rig.steps.size() == 1 && rig.steps.get(0) instanceof RigStep.BlastTrial
+                    && rig.placements.size() == 1 && rig.placements.get(0).state().getBlock() instanceof com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock
+                    && observation.filter(o -> o.teamCurrentRun() && o.experiment().filter(
+                        com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock.TRIAL::equals).isPresent()).isPresent();
+            if ((!pump && !kiln && !blast) || space.site.isEmpty()) errors.add(id + ": a rig requires a site and a supported device task");
+            if (kiln || blast) validate(space, errors);
             if (pump && measurement.filter(m -> m.researcherTicksPerBucket > 0 && (long)m.targetMb * m.researcherTicksPerBucket <= (long)Integer.MAX_VALUE * 1000).isEmpty())
                 errors.add(id + ": a staffed pump needs positive researcher_ticks_per_bucket and a representable duration");
             Set<String> roles = new HashSet<>();
@@ -693,7 +730,9 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
                     errors.add(id + ": supply needs a source tank");
                 var end = rig.steps.get(rig.steps.size()-1);
                 if (end instanceof RigStep.Pump p && (!pump || measurement.get().targetMb != p.target() || measurement.get().researcherTicksPerBucket != p.rate())
-                        || end instanceof RigStep.Fire && !kiln) errors.add(id + ": terminal step must match task evidence");
+                        || end instanceof RigStep.Fire && !kiln || end instanceof RigStep.BlastTrial && !blast
+                        || rig.steps.stream().anyMatch(RigStep.BlastTrial.class::isInstance) && !blast)
+                    errors.add(id + ": terminal step must match task evidence");
             } else if (pump && !roles.equals(Set.of("pump", "source", "receiver", "crank")) || kiln && !roles.equals(Set.of("furnace"))) errors.add(id + ": missing or unexpected rig roles");
         });
         if (type != Type.EXPERIMENT && !results.isEmpty()) errors.add(id + ": result only applies to experiments");

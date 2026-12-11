@@ -478,7 +478,7 @@ public final class ExperimentSitePreparationGameTests {
         packet.apply(f.player);
     }
 
-    private static void asTeamMember(Fixture f, Runnable operation) {
+    static void asTeamMember(Fixture f, Runnable operation) {
         var old = TeamsAPI.getAPI();
         TeamsAPI.register(new TeamsAPIProvider() {
             public AbstractTeam getTeamByPlayer(ServerPlayer player) { return player == f.player ? f.team.getTeam() : old.getTeamByPlayer(player); }

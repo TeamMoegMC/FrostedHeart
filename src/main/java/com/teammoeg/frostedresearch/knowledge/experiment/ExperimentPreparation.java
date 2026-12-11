@@ -138,6 +138,7 @@ public final class ExperimentPreparation {
     /** Resume the bounded landing pass here. Pending items retain their original order in storage. */
     transient int landingCursor;
     transient boolean passWaited;
+    private Optional<net.minecraft.resources.ResourceLocation> blastPrototype = Optional.empty();
     /** The chunks the site and its shell lie in, worked out once; not saved. */
     private transient long[] chunks;
 
@@ -167,9 +168,15 @@ public final class ExperimentPreparation {
 
     static ExperimentPreparation start(ResourceKey<Level> dimension, BlockPos pos, UUID tableId, UUID run, String requirement,
                                        UUID requester, ProjectRequirement definition, ExperimentSitePlan.Plan plan) {
-        return new ExperimentPreparation(dimension, pos, tableId, run, requirement, requester, definition.title(),
+        var preparation = new ExperimentPreparation(dimension, pos, tableId, run, requirement, requester, definition.title(),
                 definition.space().site().map(site -> ExperimentSite.Box.of(pos, site)), crew(definition), plan.units(),
                 new ExperimentReport(plan.manual()), 0, 0, 0, List.of(), List.of(), "", false);
+        preparation.blastPrototype = definition.apparatus().flatMap(ProjectRequirement.Apparatus::blastPrototypeItem);
+        return preparation;
+    }
+
+    boolean matchesPrototype(ProjectRequirement definition) {
+        return blastPrototype.equals(definition.apparatus().flatMap(ProjectRequirement.Apparatus::blastPrototypeItem));
     }
 
     public ExperimentTableIndex.Key key() {
@@ -367,6 +374,7 @@ public final class ExperimentPreparation {
         tag.putString("requirement", requirement);
         tag.putUUID("requester", requester);
         tag.putString("title", title);
+        blastPrototype.ifPresent(item -> tag.putString("blast_prototype", item.toString()));
         box.ifPresent(value -> {
             tag.putInt("box_radius", value.radius());
             tag.putInt("box_height", value.height());
@@ -440,6 +448,8 @@ public final class ExperimentPreparation {
             }
         }
         read.building = ItemStack.of(tag.getCompound("building"));
+        read.blastPrototype = Optional.ofNullable(net.minecraft.resources.ResourceLocation.tryParse(tag.getString("blast_prototype")))
+                .filter(item -> tag.contains("blast_prototype"));
         return read;
     }
 

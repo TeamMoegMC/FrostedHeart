@@ -399,7 +399,7 @@ public final class KnowledgeView {
         tag.putInt("count", requirement.count());
         if (requirement.type() == ProjectRequirement.Type.EXPERIMENT || requirement.apparatus().isPresent()) {
             tag.putInt("duration", requirement.apparatus().map(rig -> (int)Math.min(Integer.MAX_VALUE,
-                    rig.operations(requirement.measurement()).stream().mapToLong(com.teammoeg.frostedresearch.knowledge.definition.RigStep::staffedTicks).sum()))
+                    rig.staffedTicks(requirement.measurement())))
                     .orElse(requirement.duration()));
             // What a table and the journal show before any table has looked at it: materials, outputs and the site's needs.
             ListTag materials = new ListTag();
@@ -452,7 +452,9 @@ public final class KnowledgeView {
      */
     private static CompoundTag progress(KnowledgeService service, ResearchHistory run, ProjectRequirement requirement,
                                         List<KnowledgeElement> pool) {
-        CompoundTag tag = requirement(requirement);
+        var planned = requirement.forExperimentPlanning(service::isActive);
+        CompoundTag tag = requirement(planned.orElse(requirement));
+        if (planned.isEmpty()) tag.putInt("duration", 0);
         var stageRun=ResearchStages.prepare(service,run);
         ResearchStages.tasks(stageRun).stream().filter(t -> t.requirement().id().equals(requirement.id())).findFirst().ifPresent(task -> {
             tag.putBoolean("optional",task.optional());tag.putString("method",task.method());
