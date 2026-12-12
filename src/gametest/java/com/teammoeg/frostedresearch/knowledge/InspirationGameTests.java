@@ -99,7 +99,7 @@ public final class InspirationGameTests {
             load(h); var s = service(); UUID player = UUID.randomUUID();
             h.assertTrue(KnowledgeLinkSessions.start(player, 1, BlockPos.ZERO, s, id("make_alpha"), List.of(KnowledgeKey.idea(id("source")))) == KnowledgeService.Status.SUCCESS, "actual game starts");
             var session = KnowledgeLinkSessions.session(player).orElseThrow();
-            var solution = session.game().initWithSolution(GenerateInfo.all[0], new Random(42)); session.game().setLvl(0);
+            var solution = session.game().initWithSolution(GenerateInfo.all[session.numbers()], new Random(42)); session.game().setLvl(session.numbers());
             for (var pair : solution) KnowledgeLinkSessions.play(player, s, pair.getFirst(), pair.getSecond());
             var result = KnowledgeLinkSessions.play(player, s, ResearchGame.FINAL_CARD, null);
             h.assertTrue(result.state().equals("completed") && s.state().inspirations().held().contains(id("alpha")), "real solved game produces alpha");

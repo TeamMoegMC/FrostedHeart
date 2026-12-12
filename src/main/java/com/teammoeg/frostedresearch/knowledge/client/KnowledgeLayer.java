@@ -29,7 +29,6 @@ import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.blocks.DrawingDeskTileEntity;
 import com.teammoeg.frostedresearch.gui.TechIcons;
 import com.teammoeg.frostedresearch.gui.drawdesk.*;
-import com.teammoeg.frostedresearch.gui.drawdesk.game.GenerateInfo;
 import com.teammoeg.frostedresearch.knowledge.client.ui.*;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import com.teammoeg.frostedresearch.knowledge.network.KnowledgeWorkbenchActionPacket;
@@ -1162,7 +1161,7 @@ public final class KnowledgeLayer extends UILayer {
             button(x, y, w, 19, t("research.calculation.start"), false,
                     () -> send(Action.CALCULATE, List.of(), run.id(), "", "", requirement.id()))
                     .icon(JournalIcons.EMBLEM_DESK, 11)
-                    .tooltip(t("research.calculation.explain", GenerateInfo.numberCount(requirement.level())));
+                    .tooltip(t("research.calculation.explain", requirement.level()));
         }
     }
 
@@ -1281,7 +1280,7 @@ public final class KnowledgeLayer extends UILayer {
             return lines;
         }
         if (!r.evidence()) {
-            if (r.count() > 0) lines.add(t("research.calculation.explain", GenerateInfo.numberCount(r.level())));
+            if (r.count() > 0) lines.add(t("research.calculation.explain", r.level()));
             if (r.labor() != null) lines.addAll(laborDetails(r, run));
             return lines;
         }

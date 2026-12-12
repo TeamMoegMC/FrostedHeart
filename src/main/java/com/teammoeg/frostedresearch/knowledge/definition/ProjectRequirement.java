@@ -185,6 +185,11 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
                 materials, space, sample, game, observation, results, labor, measurement, Optional.of(selected)));
     }
 
+    /** An unspecified calculation historically generated a four-number board. */
+    private static int defaultLevel(Type type) {
+        return type == Type.CALCULATION ? 4 : 0;
+    }
+
     private record Extras(Optional<Labor> labor, Optional<Measurement> measurement, Optional<Apparatus> apparatus) {
         private static final MapCodec<Extras> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
                 KnowledgeKey.strictOptionalField(Labor.CODEC, "labor").forGetter(Extras::labor),
@@ -197,7 +202,8 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
             Codec.STRING.fieldOf("id").forGetter(ProjectRequirement::id),
             KnowledgeKey.enumCodec(Type.class).fieldOf("type").forGetter(ProjectRequirement::type),
             field(Codec.STRING, "title", "").forGetter(ProjectRequirement::title),
-            field(Codec.INT, "level", 0).forGetter(ProjectRequirement::level),
+            KnowledgeKey.strictOptionalField(Codec.INT, "level").forGetter(r ->
+                    r.level == defaultLevel(r.type) ? Optional.empty() : Optional.of(r.level)),
             field(Codec.INT, "count", 1).forGetter(ProjectRequirement::count),
             field(LinkRule.Slot.CODEC.listOf(), "inputs", List.of()).forGetter(ProjectRequirement::inputs),
             field(LinkRule.CrossCondition.CODEC.listOf(), "conditions", List.of()).forGetter(ProjectRequirement::conditions),
@@ -211,7 +217,7 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
             field(Result.LIST_CODEC, "result", List.of()).forGetter(ProjectRequirement::results),
             Extras.CODEC.forGetter(r -> new Extras(r.labor(), r.measurement(), r.apparatus()))
     ).apply(i, (id, type, title, level, count, inputs, conditions, distinct, duration, materials, space,
-                sample, game, observation, results, extras) -> new ProjectRequirement(id, type, title, level, count,
+                sample, game, observation, results, extras) -> new ProjectRequirement(id, type, title, level.orElseGet(() -> defaultLevel(type)), count,
                 inputs, conditions, distinct, duration, materials, space, sample, game, observation, results,
                 extras.labor(), extras.measurement(), extras.apparatus())));
 

@@ -35,7 +35,7 @@ public class MinigameClue extends CustomClue {
             Clue.BASE_CODEC.forGetter(o -> o.getData()),
             Codec.intRange(0, GenerateInfo.MAX_LEVEL).fieldOf("level").forGetter(o -> o.level)
     ).apply(t, MinigameClue::new));
-    int level = 0;
+    int level = 4;
 
     MinigameClue() {
         super();
@@ -55,7 +55,7 @@ public class MinigameClue extends CustomClue {
 
 	@Override
     public String getBrief() {
-        return "Complete matching puzzle with " + GenerateInfo.numberCount(level) + " ordered numbers";
+        return "Complete matching puzzle with " + level + " ordered numbers";
     }
 
 
@@ -71,7 +71,7 @@ public class MinigameClue extends CustomClue {
     public Component getName(Research parent) {
         if (name != null && !name.isEmpty())
             return super.getName(parent);
-        return Lang.translateKey("clue." + FRMain.MODID + ".minigame.t" + level);
+        return Lang.translateKey("clue." + FRMain.MODID + ".minigame.numbers", level);
     }
 
 }

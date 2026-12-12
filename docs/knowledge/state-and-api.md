@@ -195,7 +195,7 @@ KnowledgeLinkSessions 是每玩家临时联络棋盘，不写存档。关闭绘�
 ### 研究启动记录
 
 `ResearchHistory` 是一次启动：实际来源知识列表 `origins`、启动时间、`completed` / `abandoned` 状态、完成时的成果，以及按需求 `id` 保存的进度——
-`calculations` 记录每局获胜的难度，`evidence` 记录每个槽位提交的观察副本，`experiments` 记录每项实验完成的次数，`labor` 记录研究所投入的人·天（小数）。空进度不写入存档；进度存在但无法解码时整条启动记录按
+`calculation_numbers` 记录每局获胜时的罗马数字牌数。加载旧 `calculations` 胜局列表时，按旧编号换算每局的牌数，`evidence` 记录每个槽位提交的观察副本，`experiments` 记录每项实验完成的次数，`labor` 记录研究所投入的人·天（小数）。空进度不写入存档；进度存在但无法解码时整条启动记录按
 [无法解码的条目](#无法解码的条目) 隔离，不会以丢失证据的样子加载。
 
 | 方法                                                     | 行为                                                                                                        |

@@ -259,7 +259,7 @@ public class ResearchGame {
 		addcur = data.getInt("cur");
 		addmax = data.getInt("max");
 
-		lvl = data.getInt("lvl");
+		lvl = data.contains("number_count") ? data.getInt("number_count") : GenerateInfo.fromLegacyLevel(data.getInt("lvl"));
 		int[] arr = data.getIntArray("cards");
 		for (int i = 0; i < 9; i++)
 			for (int j = 0; j < 9; j++) {
@@ -392,7 +392,7 @@ public class ResearchGame {
 		CompoundTag cnbt = new CompoundTag();
 		cnbt.putInt("cur", addcur);
 		cnbt.putInt("max", addmax);
-		cnbt.putInt("lvl", lvl);
+		cnbt.putInt("number_count", lvl);
 		int[] arr = new int[81];
 		for (int i = 0; i < 9; i++)
 			for (int j = 0; j < 9; j++) {

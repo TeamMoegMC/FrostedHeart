@@ -65,8 +65,8 @@ public final class KnowledgeLinkSessions {
         var attempt = InspirationLinks.begin(service, match).orElse(null);
         if (attempt == null) return KnowledgeService.Status.NO_MATCH;
         int missing = missingOptional(service, match.rule()), numbers = Math.min(7, missing);
-        var game = new ResearchGame(); int level = GenerateInfo.levelForNumbers(numbers);
-        try { game.init(GenerateInfo.all[level], new Random()); game.setLvl(level); }
+        var game = new ResearchGame();
+        try { game.init(GenerateInfo.all[numbers], new Random()); game.setLvl(numbers); }
         catch (RuntimeException invalid) { InspirationLinks.refund(attempt); throw invalid; }
         SESSIONS.put(player, new Session(service.teamId(), menu, desk, rule, match.knowledge(), match.rule().output(),
                 InspirationLinks.title(match.rule()), missing, numbers, game, attempt));

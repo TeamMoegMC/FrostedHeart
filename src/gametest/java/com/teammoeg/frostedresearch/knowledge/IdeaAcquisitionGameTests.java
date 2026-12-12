@@ -662,7 +662,7 @@ public final class IdeaAcquisitionGameTests {
                         "one missing auxiliary maps to one ordered number");
                 var payload = KnowledgeLinkSessions.check(player, service).payload();
                 h.assertTrue(!payload.contains("link_duration") && !payload.contains("link_elapsed")
-                        && payload.getCompound("link_game").getInt("lvl") == session.game().getLvl(),
+                        && payload.getCompound("link_game").getInt("number_count") == session.game().getLvl(),
                         "UI receives a real board and difficulty, with no timer");
                 winLink(player, service, h);
                 h.assertTrue(service.isActive(KnowledgeKey.idea(id("target"))), "all eight difficulties produce the idea on an ordinary win");
@@ -673,7 +673,7 @@ public final class IdeaAcquisitionGameTests {
 
     private static void winLink(UUID player, KnowledgeService service, GameTestHelper h) {
         var session = KnowledgeLinkSessions.session(player).orElseThrow();
-        int level = com.teammoeg.frostedresearch.gui.drawdesk.game.GenerateInfo.levelForNumbers(session.numbers());
+        int level = session.numbers();
         var moves = session.game().initWithSolution(com.teammoeg.frostedresearch.gui.drawdesk.game.GenerateInfo.all[level], new Random(17));
         session.game().setLvl(level);
         var before = session.game().serialize();

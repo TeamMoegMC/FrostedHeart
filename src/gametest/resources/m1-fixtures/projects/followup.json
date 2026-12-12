@@ -34,7 +34,7 @@
       "id": "summarize",
       "type": "calculation",
       "title": "整理成果",
-      "level": 0,
+      "level": 4,
       "count": 1
     }
   ]

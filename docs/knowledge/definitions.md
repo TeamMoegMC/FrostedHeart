@@ -1,7 +1,7 @@
 # 知识定义、观察快照与联络规则
 
 - Status: `Current`
-- Last verified: `2026-12-07`（联络必需知识与桌面输入。其他系统的验证范围见对应章节。）
+- Last verified: `2026-12-12`（演算需求等级。其他系统的验证范围见对应章节。）
 - Scope: 知识身份、不可变观察、独立想法/成果定义、项目关系与研究需求、物品检索规则、服务端联络匹配、观察用途判定及活性静态校验。
 - Code anchors: [
   `KnowledgeElement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/model/KnowledgeElement.java)、[
@@ -177,7 +177,7 @@ research topic 内。类型效果结构见 [成果与权限](../research/results
       "conditions": [{"kind": "distance", "left": "a", "right": "b", "operator": "gte", "value": 1000}],
       "distinct": [{"field": "biome", "slots": ["a", "b"]}]
     },
-    {"id": "tabulate", "type": "calculation", "level": 1, "count": 2},
+    {"id": "tabulate", "type": "calculation", "level": 5, "count": 2},
     {
       "id": "cold_trial",
       "type": "experiment",
@@ -223,10 +223,10 @@ research topic 内。类型效果结构见 [成果与权限](../research/results
 | 类型            | 字段                                                                     | 含义与校验                                                                                                       |
 |---------------|------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------|
 | `evidence`    | `title`（必填）、`inputs`、`conditions`、`distinct`                           | 提交一组观察，一份记录占一个槽位。`inputs` 为 1–8 个观察槽位，写法同联络规则；`conditions` 最多 10 条跨条件；不使用 `level`/`count`                   |
-| `calculation` | `title`（可选）、`level`（0–7，默认 0）、`count`（1–16，默认 1）、`labor`               | 在绘图台赢下 `count` 局难度不低于 `level` 的连连看；不读取观察                                                                    |
+| `calculation` | `title`（可选）、`level`（0–7，默认 4）、`count`（1–16，默认 1）、`labor`               | 在绘图台赢下 `count` 局难度不低于 `level` 的连连看；不读取观察                                                                    |
 | `experiment`  | `title`（必填）、`count`（1–16，默认 1）、`duration`、`materials`、`result`、`space` | 在实验台完成 `count` 次实验，每次连续运行 `duration` tick（20–72000）；不读取观察，不使用 `level`。不接受 `labor`，研究员写在 `space.researchers` |
 
-连连看 `level` 是兼容编号：0/1/2/3 对应4/5/6/7个顺序数字，新增4/5/6/7对应0/1/2/3个数字。是否足够难按实际数字数判断，不直接比较编号；纸笔等级与[完整难度表、调试研究](../research/gameplay-and-integrations.md#theory-card-game)一致。默认 level 0 仍是旧初级，避免改变既有项目和胜局。
+演算的 `level` 等于需要依次与放大镜配对的罗马数字牌数。省略时使用 4 张。显式填 0 时仍要配完图案并点中央论文。纸笔门槛见[完整难度表与调试研究](../research/gameplay-and-integrations.md#theory-card-game)。
 
 `distinct` 中每组的 `field` 必须是已知观察字段，`slots` 至少列出两个不同的已有槽位，表示这些槽位在该字段上两两不同；校验时展开为两两
 `ne` 比较，因此未知或不适用的值同样不满足。证据需求的条件不进入客户端快照，玩家看到的是作者撰写的 `title`，所以证据需求必须提供它。

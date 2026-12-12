@@ -11,7 +11,7 @@ import java.util.stream.Collectors;
 public record LegacyStageProgress(Map<String,List<Integer>> calculations,Map<String,Map<String,Observation>> evidence,
         Map<String,Integer> experiments,Map<String,ProjectRequirement.Sample> samples) {
     public static final Codec<LegacyStageProgress> CODEC=RecordCodecBuilder.create(i -> i.group(
-        field(Codec.INT.listOf(),"calculations").forGetter(LegacyStageProgress::calculations),
+        ResearchHistory.calculationProgress().forGetter(LegacyStageProgress::calculations),
         field(Codec.unboundedMap(Codec.STRING,Observation.CODEC),"evidence").forGetter(LegacyStageProgress::evidence),
         field(Codec.INT,"experiments").forGetter(LegacyStageProgress::experiments),
         field(ProjectRequirement.Sample.CODEC,"samples").forGetter(LegacyStageProgress::samples)

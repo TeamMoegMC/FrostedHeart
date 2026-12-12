@@ -19,7 +19,6 @@
 
 package com.teammoeg.frostedresearch.gui.drawdesk;
 
-import com.teammoeg.frostedresearch.gui.drawdesk.game.GenerateInfo;
 
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
@@ -133,7 +132,7 @@ public class DeskProgressPanel extends UILayer {
             g.drawString(getFont(), Lang.translateGui("draw_desk.idea_difficulty", dd.linkNumbers()), x + 40, y + 40, ink, false);
         } else {
             DrawDeskTheme.INSTANCE.drawProgressBar(g, x + 40, y + 32, 70, 8, target.done() / (float) target.count());
-            g.drawString(getFont(), Lang.translateGui("draw_desk.calculation_progress", target.done(), target.count(), GenerateInfo.numberCount(target.level())),
+            g.drawString(getFont(), Lang.translateGui("draw_desk.calculation_progress", target.done(), target.count(), target.level()),
                     x + 40, y + 40, ink, false);
         }
         TechIcons.HLINE_LR.draw(g, x + 1, y + BODY, w - 1, 3);
@@ -153,7 +152,7 @@ public class DeskProgressPanel extends UILayer {
         }
         list.accept(target.project());
         list.accept(target.requirement());
-        list.accept(Component.translatable("gui.frostedresearch.journal.research.calculation.explain", GenerateInfo.numberCount(target.level())));
+        list.accept(Component.translatable("gui.frostedresearch.journal.research.calculation.explain", target.level()));
     }
 
     @Override

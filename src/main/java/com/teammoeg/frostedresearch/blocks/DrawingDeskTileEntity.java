@@ -358,7 +358,8 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         if (nbt.hasUUID("calculation_run")) {
             calculationRun = nbt.getUUID("calculation_run");
             calculationRequirement = nbt.getString("calculation_requirement");
-            calculationLevel = nbt.getInt("calculation_level");
+            calculationLevel = nbt.contains("calculation_numbers") ? nbt.getInt("calculation_numbers")
+                    : GenerateInfo.fromLegacyLevel(nbt.getInt("calculation_level"));
         } else clearCalculation();
         
         if (!descPacket) {
@@ -419,7 +420,7 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         if (calculationRun != null) {
             nbt.putUUID("calculation_run", calculationRun);
             nbt.putString("calculation_requirement", calculationRequirement);
-            nbt.putInt("calculation_level", calculationLevel);
+            nbt.putInt("calculation_numbers", calculationLevel);
         }
         if (!descPacket) {
 

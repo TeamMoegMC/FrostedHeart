@@ -138,12 +138,12 @@ public class GenerateInfo {
 		}
 	});// 65 +16E
 	public static final GenerateInfo T4 = new GenerateInfo(6, 5, 4, 7);// 81 +0E
-	// Keep the four legacy IDs stable in definitions, saved boards and calculation wins.
-	public static final GenerateInfo[] all = { T1, T2, T3, T4,
+	/** Indexed by the number of ordered Roman numeral cards on the board. */
+	public static final GenerateInfo[] all = {
 		beginner(1, 0, 0, 0, 1, 1),
 		beginner(1, 1, 0, 1, 2, 1),
 		beginner(2, 1, 0, 2, 2, 2),
-		beginner(2, 2, 1, 3, 3, 2) };
+		beginner(2, 2, 1, 3, 3, 2), T1, T2, T3, T4 };
 	public static final int MAX_LEVEL = all.length - 1;
 
 	private static GenerateInfo beginner(int elements, int pairs, int wild, int numbers, int rx, int ry) {
@@ -156,25 +156,22 @@ public class GenerateInfo {
 		});
 	}
 
-	public static int numberCount(int level) {
-		return validLevel(level) ? all[level].numAdd : -1;
-	}
-
-	public static int levelForNumbers(int numbers) {
-		return numbers < 4 ? numbers + 4 : numbers - 4;
+	/** Converts the template index used in older saves to its ordered card count. */
+	public static int fromLegacyLevel(int level) {
+		return validLevel(level) ? (level + 4) % 8 : level;
 	}
 
 	public static boolean validLevel(int level) {
 		return level >= 0 && level < all.length;
 	}
 
-	/** IDs are historical identifiers; compare actual puzzle difficulty instead. */
+	/** A won board counts toward requirements up to its own card count. */
 	public static boolean atLeast(int played, int required) {
-		return validLevel(played) && validLevel(required) && numberCount(played) >= numberCount(required);
+		return validLevel(played) && validLevel(required) && played >= required;
 	}
 
 	public static int toolLevel(int level) {
-		return Math.max(0, numberCount(level) - 4);
+		return Math.max(0, level - 4);
 	}
 	int numElms;
 	int numPairs;

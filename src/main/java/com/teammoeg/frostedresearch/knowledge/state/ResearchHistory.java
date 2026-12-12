@@ -25,6 +25,7 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
 import com.teammoeg.frostedresearch.knowledge.model.Observation;
+import com.teammoeg.frostedresearch.gui.drawdesk.game.GenerateInfo;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.resources.ResourceLocation;
 
@@ -52,7 +53,7 @@ public record ResearchHistory(UUID id, ResourceLocation project, List<KnowledgeK
             Codec.BOOL.fieldOf("completed").forGetter(ResearchHistory::completed),
             KnowledgeKey.CODEC.listOf().fieldOf("results").forGetter(ResearchHistory::results),
             Codec.BOOL.optionalFieldOf("abandoned", false).forGetter(ResearchHistory::abandoned),
-            progress(Codec.INT.listOf(), "calculations").forGetter(ResearchHistory::calculations),
+            calculationProgress().forGetter(ResearchHistory::calculations),
             progress(Codec.unboundedMap(Codec.STRING, Observation.CODEC), "evidence").forGetter(ResearchHistory::evidence),
             progress(Codec.INT, "experiments").forGetter(ResearchHistory::experiments),
             progress(com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement.Sample.CODEC, "samples").forGetter(ResearchHistory::samples),
@@ -70,6 +71,17 @@ public record ResearchHistory(UUID id, ResourceLocation project, List<KnowledgeK
                 Codec.intRange(1, 1_000_000).fieldOf("delivered_mb").forGetter(PumpReport::deliveredMb),
                 Codec.BOOL.fieldOf("field").forGetter(PumpReport::field)
         ).apply(i, PumpReport::new));
+    }
+
+    /** Reads historical template IDs and writes wins as ordered Roman numeral counts. */
+    static MapCodec<Map<String, List<Integer>>> calculationProgress() {
+        var counts = Codec.unboundedMap(Codec.STRING, Codec.INT.listOf());
+        var legacyLevel = Codec.INT.xmap(GenerateInfo::fromLegacyLevel, GenerateInfo::fromLegacyLevel);
+        return RecordCodecBuilder.mapCodec(i -> i.group(
+                KnowledgeKey.strictOptionalField(counts, "calculation_numbers").forGetter(
+                        wins -> wins.isEmpty() ? Optional.empty() : Optional.of(wins)),
+                progress(legacyLevel.listOf(), "calculations").forGetter(wins -> Map.of())
+        ).apply(i, (numbers, legacy) -> numbers.orElse(legacy)));
     }
 
     private static List<KnowledgeKey> legacyOrigins(Optional<KnowledgeKey> idea) {

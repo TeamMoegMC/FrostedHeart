@@ -38,12 +38,11 @@ public final class MatchingDifficultyGameTests {
     public static void everyDifficultyHasOrderedNumbersAndPlayableSolutions(GameTestHelper h) {
         long start = System.nanoTime();
         for (int numbers = 0; numbers < 8; numbers++) {
-            int level = GenerateInfo.levelForNumbers(numbers);
             for (int seed = 0; seed < 256; seed++) {
                 var game = new ResearchGame();
-                var solution = game.initWithSolution(GenerateInfo.all[level], new Random(seed));
-                game.setLvl(level);
-                Set<Integer> actual = new TreeSet<>();
+                var solution = game.initWithSolution(GenerateInfo.all[numbers], new Random(seed));
+                game.setLvl(numbers);
+                List<Integer> actual = new ArrayList<>();
                 int cards = 0;
                 for (int x = 0; x < 9; x++) for (int y = 0; y < 9; y++) {
                     var card = game.get(x, y);
@@ -52,12 +51,20 @@ public final class MatchingDifficultyGameTests {
                     if (card.getCt() == CardType.ADDING && card.getCard() != 0 && card.getCard() != 8)
                         actual.add(card.getCard());
                 }
-                Set<Integer> expected = new TreeSet<>();
+                Collections.sort(actual);
+                List<Integer> expected = new ArrayList<>();
                 for (int number = 1; number <= numbers; number++) expected.add(number);
                 h.assertTrue(actual.equals(expected) && cards == CARD_COUNTS[numbers],
                         "exact numbers and strictly increasing card counts: numbers=" + numbers + ", seed=" + seed);
                 // Play a separately restored board through ordinary moves, including the final tile.
                 var restored = new ResearchGame(game);
+                if (seed == 0) {
+                    var oldBoard = game.serialize();
+                    oldBoard.remove("number_count");
+                    oldBoard.putInt("lvl", (numbers + 4) % 8);
+                    restored.load(oldBoard);
+                }
+                h.assertTrue(restored.getLvl() == numbers, "restoring either board format preserves its numeral count");
                 for (var pair : solution) {
                     h.assertTrue(!pair.getFirst().equals(pair.getSecond())
                             && restored.isTouchable(pair.getFirst()) && restored.isTouchable(pair.getSecond())
@@ -83,7 +90,7 @@ public final class MatchingDifficultyGameTests {
                     });
             var game = new ResearchGame();
             var solution = game.initWithSolution(impossible, new Random(17));
-            game.setLvl(GenerateInfo.levelForNumbers(original.numAdd));
+            game.setLvl(original.numAdd);
             h.assertTrue(solution.size() * 2 + 1 == CARD_COUNTS[original.numAdd], "fallback keeps the requested workload");
             for (var pair : solution)
                 h.assertTrue(game.tryCombine(pair.getFirst(), pair.getSecond()), "fallback ordinary moves are legal");
@@ -95,19 +102,45 @@ public final class MatchingDifficultyGameTests {
     @GameTest(batch="matching_generation", template="empty", timeoutTicks=40)
     public static void difficultyComparisonsUseNumbersAndKeepLegacyToolTiers(GameTestHelper h) {
         for (int played = 0; played < 8; played++) for (int required = 0; required < 8; required++)
-            h.assertTrue(GenerateInfo.atLeast(GenerateInfo.levelForNumbers(played), GenerateInfo.levelForNumbers(required))
+            h.assertTrue(GenerateInfo.atLeast(played, required)
                     == (played >= required), "difficulty follows numbers, never historical ID order");
-        for (int level = 0; level < 4; level++)
-            h.assertTrue(GenerateInfo.numberCount(level) == level + 4 && GenerateInfo.toolLevel(level) == level,
-                    "legacy definitions, wins, paper and pens keep their meanings");
-        for (int level = 4; level < 8; level++)
-            h.assertTrue(GenerateInfo.toolLevel(level) == 0, "starter puzzles use basic paper and charcoal pencil");
+        for (int level = 0; level < 8; level++)
+            h.assertTrue(GenerateInfo.toolLevel(level) == Math.max(0, level - 4),
+                    "levels 0-4 use basic tools, levels 5-7 need tiers 1-3");
         h.assertTrue(!GenerateInfo.atLeast(-1, 4) && !GenerateInfo.atLeast(8, 4), "unknown IDs give no credit");
         var game = new ResearchGame();
-        var solution = game.initWithSolution(GenerateInfo.all[4], new Random(1));
-        game.setLvl(4);
+        var solution = game.initWithSolution(GenerateInfo.all[0], new Random(1));
+        game.setLvl(0);
         var card = solution.get(0).getFirst();
         h.assertTrue(!game.canCombine(card, card) && !game.tryCombine(card, card), "one tile cannot match itself");
+        h.succeed();
+    }
+
+    @GameTest(batch="matching_generation", template="empty", timeoutTicks=40)
+    public static void oldWinsAndCompletedRunsRetainTheirNumeralCounts(GameTestHelper h) {
+        var history = new ResearchHistory(UUID.randomUUID(), DEBUG, List.of(), 1L, true, List.of());
+        var old = ResearchHistory.CODEC.encodeStart(JsonOps.INSTANCE, history).result().orElseThrow().getAsJsonObject();
+        var legacyWins = JsonParser.parseString("{\"task\":[0,1,2,3,4,5,6,7]}");
+        old.add("calculations", legacyWins);
+        var progress = new com.google.gson.JsonObject();
+        progress.add("calculations", legacyWins);
+        old.getAsJsonObject("stage_state").add("legacy_progress", progress);
+        var restored = ResearchHistory.CODEC.parse(JsonOps.INSTANCE, old).result().orElseThrow();
+        var expected = List.of(4, 5, 6, 7, 0, 1, 2, 3);
+        h.assertTrue(restored.completed() && restored.calculations().get("task").equals(expected)
+                && restored.stageState().legacyProgress().calculations().get("task").equals(expected),
+                "both forms of old calculation history retain their counts and completion");
+        var saved = ResearchHistory.CODEC.encodeStart(NbtOps.INSTANCE, restored).result().orElseThrow();
+        h.assertTrue(ResearchHistory.CODEC.parse(NbtOps.INSTANCE, saved).result().orElseThrow().equals(restored),
+                "saving and reloading does not convert the numbers a second time");
+        var definition = JsonParser.parseString("{\"id\":\"task\",\"type\":\"calculation\"}").getAsJsonObject();
+        h.assertTrue(ProjectRequirement.CODEC.parse(JsonOps.INSTANCE, definition).result().orElseThrow().level() == 4,
+                "omitted calculation difficulty keeps the original four numerals");
+        definition.addProperty("level", 0);
+        var zero = ProjectRequirement.CODEC.parse(JsonOps.INSTANCE, definition).result().orElseThrow();
+        h.assertTrue(zero.level() == 0 && ProjectRequirement.CODEC.encodeStart(JsonOps.INSTANCE, zero)
+                .result().orElseThrow().getAsJsonObject().get("level").getAsInt() == 0,
+                "an explicit zero remains a zero-numeral puzzle after encoding");
         h.succeed();
     }
 
@@ -137,19 +170,18 @@ public final class MatchingDifficultyGameTests {
             var desk = new DrawingDeskTileEntity(BlockPos.ZERO, FRContents.Blocks.DRAWING_DESK.get().defaultBlockState());
             desk.setLevel(h.getLevel());
             for (int numbers = 0; numbers < 8; numbers++) {
-                int level = GenerateInfo.levelForNumbers(numbers);
-                String json = "{\"id\":\"test\",\"value\":1,\"level\":" + level + "}";
+                String json = "{\"id\":\"test\",\"value\":1,\"level\":" + numbers + "}";
                 var clue = MinigameClue.CODEC.codec().parse(JsonOps.INSTANCE, JsonParser.parseString(json)).result().orElseThrow();
-                h.assertTrue(clue.getLevel() == level, "legacy clue codec accepts each stable ID");
-                desk.setCalculation(run, "numbers_" + numbers, level);
+                h.assertTrue(clue.getLevel() == numbers, "legacy clue codec accepts each numeral count");
+                desk.setCalculation(run, "numbers_" + numbers, numbers);
                 desk.getInventory().setStackInSlot(DrawingDeskTileEntity.PAPER_SLOT, new ItemStack(Items.STONE_PRESSURE_PLATE, 2));
                 desk.getInventory().setStackInSlot(DrawingDeskTileEntity.INK_SLOT, new ItemStack(FRContents.Items.charcoal.get()));
                 h.assertTrue(desk.initGame(player) == (numbers <= 4), "actual desk enforces the expected basic tool tier");
                 h.assertTrue(desk.getInventory().getStackInSlot(DrawingDeskTileEntity.PAPER_SLOT).getCount() == (numbers <= 4 ? 1 : 2),
                         "paper is consumed only on a successful start");
                 if (numbers <= 4) {
-                    var moves = desk.getGame().initWithSolution(GenerateInfo.all[level], new Random(numbers));
-                    desk.getGame().setLvl(level);
+                    var moves = desk.getGame().initWithSolution(GenerateInfo.all[numbers], new Random(numbers));
+                    desk.getGame().setLvl(numbers);
                     for (var pair : moves)
                         h.assertTrue(desk.tryCombine(player, pair.getFirst(), pair.getSecond()), "basic pencil pays for ordinary matching moves");
                     h.assertTrue(desk.tryCombine(player, ResearchGame.FINAL_CARD, null), "final centre click works normally");
@@ -184,9 +216,9 @@ public final class MatchingDifficultyGameTests {
             for (int numbers = 0; numbers < 8; numbers++) {
                 var task = project.requirement("numbers_" + numbers).orElseThrow();
                 var errors = new ArrayList<String>(); task.validate(errors);
-                h.assertTrue(errors.isEmpty(), "every task accepts its new or legacy level");
+                h.assertTrue(errors.isEmpty() && task.level() == numbers, "each debug level equals its number of Roman numerals");
                 if (numbers > 0)
-                    h.assertTrue(service.recordCalculation(run, task.id(), GenerateInfo.levelForNumbers(numbers - 1)).status()
+                    h.assertTrue(service.recordCalculation(run, task.id(), numbers - 1).status()
                             == KnowledgeService.Status.INVALID_INPUT, "easier wins cannot satisfy harder tasks");
                 for (int count = 0; count < 16; count++)
                     h.assertTrue(service.recordCalculation(run, task.id(), task.level()).succeeded(), "16 real per-task credits");

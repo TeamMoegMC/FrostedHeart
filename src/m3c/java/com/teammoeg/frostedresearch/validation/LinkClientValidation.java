@@ -135,7 +135,7 @@ public final class LinkClientValidation {
         require(p.getMainHandItem().useOn(new UseOnContext(p,InteractionHand.MAIN_HAND,new BlockHitResult(Vec3.atCenterOf(DESK.below()),Direction.UP,DESK.below(),false))).consumesAction(),"fixture desk placed");
         p.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
         var tile=(DrawingDeskTileEntity)level.getBlockEntity(DESK);
-        tile.getGame().init(GenerateInfo.T1,new Random(7));tile.getGame().setLvl(0);
+        tile.getGame().init(GenerateInfo.all[4],new Random(7));tile.getGame().setLvl(4);
         originalLegacy=tile.getGame().serialize();((net.minecraft.world.level.block.entity.BlockEntity)tile).setChanged();tile.syncData();
         TeamResearchService.send(p,CTeamDataManager.get(p));
     }
