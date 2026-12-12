@@ -38,6 +38,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.ConnectionProtocol;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -134,6 +135,110 @@ public final class KnowledgeGuidanceGameTests {
         List<String> errs = KnowledgeDefinitions.validate(snap);
         if (!errs.isEmpty()) throw new IllegalStateException("Invalid test snapshot: " + errs);
         return snap;
+    }
+
+    /** Exercise the actual journal serialization, dream replies, save/load and changing archive. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void automaticHintsTrackLiveRecordsAndRespectAuthoredOverrides(GameTestHelper h) {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            var gear = id("gear");
+            var idea = id("press");
+            var route = id("hammer");
+            var block = new LinkRule.Slot("stump", KnowledgeKey.Kind.OBSERVATION, Optional.empty(), Optional.empty(),
+                    List.of(new FieldCondition("block_object", FieldCondition.Operator.EQ,
+                            Optional.of(ObservationValue.known("minecraft:oak_log")), Optional.empty())));
+            var rule = new LinkRule(List.of(resultSlot("gear", gear), block), List.of(), idea);
+            var ideas = Map.of(idea, new IdeaDefinition("Secret output", "", List.of(), List.of(), true));
+            var snap = new KnowledgeDefinitions.Snapshot(0, ideas, Map.of(gear, finding(gear)),
+                    Map.of(route, rule), Map.of(), Map.of(), List.of(KnowledgeKey.result(gear)));
+            KnowledgeDefinitions.install(snap);
+            h.assertTrue(KnowledgeLivenessValidator.validate(snap).isEmpty(), "generated tiers count as coverage");
+            var state = new KnowledgeState();
+            var service = new KnowledgeService(UUID.randomUUID(), state, 1, () -> {});
+            service.initialize();
+            var first = new KnowledgeJournalData(KnowledgeView.create(service)).hintGroups.get(0);
+            h.assertTrue(first.maxLevel() == 3 && first.level() == 1 && first.matchedSlots() == 1
+                    && first.latest().getString().contains("gear"), "level 1 names known input: " + first);
+            UUID player = UUID.randomUUID();
+            service.setDreamTopic(player, KnowledgeKey.result(gear));
+            var second = service.dreamDetailed(player, 1);
+            String category = Component.Serializer.toJson(second.hintMessage());
+            h.assertTrue(category.contains("block_or_item") && !category.contains("oak_log")
+                    && !category.contains("@auto_link") && !category.contains("Secret output"), "category only: " + category);
+            var third = service.discussDetailed(player, UUID.randomUUID(), KnowledgeKey.result(gear), 2, 2);
+            String message = Component.Serializer.toJson(third.hintMessage());
+            h.assertTrue(message.contains("block.minecraft.oak_log") && message.contains("gear"), "specific reply: " + message);
+            var restored = KnowledgeState.read(state.write());
+            var resumed = new KnowledgeService(UUID.randomUUID(), restored, 2, () -> {});
+            resumed.initialize();
+            var journal = new KnowledgeJournalData(KnowledgeView.create(resumed)).hintGroups.get(0);
+            h.assertTrue(journal.level() == 3 && message.equals(Component.Serializer.toJson(journal.latest())),
+                    "chat and restored journal agree");
+            var log = KnowledgeElement.observation(new Observation(UUID.randomUUID(), Observation.Type.ITEM,
+                    new ResourceLocation("minecraft:oak_log"), Map.of("item_block", ObservationValue.known("minecraft:oak_log")),
+                    Observation.Source.command(), Optional.empty()));
+            h.assertTrue(resumed.learn(log, EXT, KnowledgeService.Grant.NORMAL).succeeded(), "block item observation learned");
+            // Reading observation details in the journal needs a real Minecraft client.
+            var ready = KnowledgeView.create(resumed).getList("hints", net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(2);
+            h.assertTrue(ready.getInt("matched_slots") == 2 && ready.getString("component").contains("auto_hint.ready"),
+                    "record added without spending a new hint: " + ready);
+            resumed.forget(log.key());
+            h.assertTrue(KnowledgeGuidance.hintMetadata(resumed).get(2).matchedSlots() == 1,
+                    "forgetting reopens the missing slot");
+            var authored = new LinkRule(rule.inputs(), List.of(), idea, List.of("writer.hint"));
+            restored.reconcileHints(Map.of(route, authored), ideas);
+            h.assertTrue(restored.hints().get(route).equals(List.of("writer.hint")), "shorter hand-written override wins");
+            h.succeed();
+        } finally {
+            KnowledgeDefinitions.install(previous);
+        }
+    }
+
+    /** Independent routes keep separate progress. An idea with a missing result stays hidden. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void automaticHintsConnectReachableIdeasAndRequireDistinctRecords(GameTestHelper h) {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            var base = id("base");
+            var part = id("part");
+            var output = id("combined");
+            var one = new LinkRule.Slot("one", KnowledgeKey.Kind.IDEA, Optional.of(base), Optional.empty(), List.of());
+            var two = new LinkRule.Slot("two", KnowledgeKey.Kind.IDEA, Optional.of(part), Optional.empty(), List.of());
+            var ideas = Map.of(base, new IdeaDefinition("First idea", "", List.of(), List.of(), true),
+                    part, new IdeaDefinition("Second idea", "", List.of(), List.of(), true),
+                    output, new IdeaDefinition("Hidden idea", "", List.of(), List.of(), true));
+            var combine = new LinkRule(List.of(one, two), List.of(), output);
+            var any = new LinkRule.Slot("any", KnowledgeKey.Kind.OBSERVATION, Optional.empty(),
+                    Optional.of(Observation.Type.ITEM), List.of());
+            var find = new LinkRule(List.of(any, itemSlot("iron", "minecraft:iron_ingot")), List.of(), part);
+            var gated = new LinkRule(List.of(one, resultSlot("late", id("later"))), List.of(), output);
+            KnowledgeDefinitions.install(new KnowledgeDefinitions.Snapshot(0, ideas, Map.of(id("later"), finding(id("later"))),
+                    Map.of(output, combine, part, find, id("late"), gated), Map.of(), Map.of(), List.of(KnowledgeKey.idea(base))));
+            var state = new KnowledgeState();
+            var service = new KnowledgeService(UUID.randomUUID(), state, 1, () -> {});
+            service.initialize();
+            var topic = KnowledgeKey.idea(base);
+            var frontier = KnowledgeGuidance.reachableFrontier(service, topic);
+            h.assertTrue(frontier.size() == 2 && frontier.get(0).sourceKey().equals(output), "topic and result gate: " + frontier);
+            var opts = new KnowledgeGuidance.Options(false, false, 3, true, false);
+            KnowledgeGuidance.advance(service, topic, 1, null, opts);
+            var hint = KnowledgeGuidance.advance(service, topic, 1, null, opts);
+            h.assertTrue(hint.hintMessage().getString().contains("Second idea"), "name the other reachable idea");
+            KnowledgeGuidance.advance(service, null, 1, null, opts);
+            h.assertTrue(state.hints().size() == 2, "two rules have independent generated levels");
+            service.learn(KnowledgeElement.observation(itemObs("minecraft:iron_ingot")), EXT, KnowledgeService.Grant.NORMAL);
+            var partial = KnowledgeGuidance.reachableFrontier(service, null).stream()
+                    .filter(c -> part.equals(c.ruleId())).findFirst().orElseThrow();
+            h.assertTrue(partial.matchedSlots() == 1 && !partial.fullyLinkable(), "one observation cannot fill both slots");
+            service.learn(KnowledgeElement.observation(itemObs("minecraft:stick")), EXT, KnowledgeService.Grant.NORMAL);
+            h.assertTrue(KnowledgeGuidance.reachableFrontier(service, null).stream().anyMatch(c ->
+                    part.equals(c.ruleId()) && c.fullyLinkable() && c.fullBinding().stream().distinct().count() == 2),
+                    "move the first record to the more specific slot");
+            h.succeed();
+        } finally {
+            KnowledgeDefinitions.install(previous);
+        }
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)

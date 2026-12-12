@@ -93,7 +93,7 @@ public final class KnowledgeLivenessValidator {
                     boolean hasLinkHint = rules.stream()
                             .map(snapshot.links()::get)
                             .filter(Objects::nonNull)
-                            .anyMatch(r -> !r.hints().isEmpty());
+                            .anyMatch(r -> !r.hints().isEmpty() || r.supportsAutomaticHints());
                     boolean hasIdeaHint = !idea.hints().isEmpty();
                     boolean hasReview = failureIdeaSourceProjects.containsKey(ideaId);
                     if (rules.isEmpty() && idea.acquisition().triggers().isEmpty() && !hasReview) {

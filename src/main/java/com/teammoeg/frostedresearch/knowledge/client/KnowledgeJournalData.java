@@ -326,7 +326,8 @@ public final class KnowledgeJournalData {
         Map<String, RawGroup> grouped = new LinkedHashMap<>();
         for (Tag raw : snapshot.getList("hints", Tag.TAG_COMPOUND)) {
             CompoundTag h = (CompoundTag) raw;
-            Component text = KnowledgePresentation.text(h.getString("text"));
+            Component text = h.contains("component") ? Component.Serializer.fromJson(h.getString("component"))
+                    : KnowledgePresentation.text(h.getString("text"));
             hints.putIfAbsent(text.getString().strip(), text);
             String source = h.getString("rule");
             boolean active = !h.contains("active") || h.getBoolean("active");

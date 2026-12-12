@@ -92,9 +92,9 @@ public final class KnowledgeRuntime {
                         case EPIPHANY -> Component.translatable("knowledge.frostedresearch.dream_epiphany",
                                 Component.translatableWithFallback(service.describe(result.idea()).title(), service.describe(result.idea()).title()));
                         case HINT_DEEPENED -> Component.translatable("knowledge.frostedresearch.dream_hint_deepened",
-                                Component.translatableWithFallback(result.hintText(), result.hintText()));
+                                result.hintMessage());
                         case HINT_NEW -> Component.translatable("knowledge.frostedresearch.dream_hint_new",
-                                Component.translatableWithFallback(result.hintText(), result.hintText()));
+                                result.hintMessage());
                         default -> Component.translatable("knowledge.frostedresearch.dream_hint");
                     };
                     player.sendSystemMessage(msg);

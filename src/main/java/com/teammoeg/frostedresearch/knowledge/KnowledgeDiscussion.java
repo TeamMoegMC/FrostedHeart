@@ -78,7 +78,7 @@ public final class KnowledgeDiscussion {
     private static void sendResult(ServerPlayer player, KnowledgeGuidance.GuidanceResult res) {
         if (res.succeeded() && !res.hintText().isBlank()) {
             player.sendSystemMessage(Component.translatable("knowledge.frostedresearch.discussion_hint",
-                    Component.translatableWithFallback(res.hintText(), res.hintText())));
+                    res.hintMessage()));
         } else {
             player.sendSystemMessage(Component.translatable("knowledge.frostedresearch.discussion_result",
                     Component.translatable("knowledge.frostedresearch.status." + res.status().name().toLowerCase(java.util.Locale.ROOT))));

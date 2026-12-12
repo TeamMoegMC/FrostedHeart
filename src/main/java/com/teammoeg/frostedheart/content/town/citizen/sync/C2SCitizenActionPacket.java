@@ -184,7 +184,7 @@ public final class C2SCitizenActionPacket implements CMessage {
 		Component body;
 		if (res.succeeded() && !res.hintText().isBlank()) {
 			body = Component.translatable("message.frostedheart.citizen.discuss.hint",
-					Component.translatableWithFallback(res.hintText(), res.hintText()));
+					res.hintMessage());
 		} else if (res.status() == com.teammoeg.frostedresearch.knowledge.KnowledgeService.Status.DAILY_LIMIT) {
 			body = Component.translatable("message.frostedheart.citizen.discuss.daily_limit");
 		} else if (education < 2 && hasOpenIdea) {

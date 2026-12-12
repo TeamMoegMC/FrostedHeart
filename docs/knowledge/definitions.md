@@ -1,7 +1,7 @@
 # 知识定义、观察快照与联络规则
 
 - Status: `Current`
-- Last verified: `2026-12-12`（演算需求等级。其他系统的验证范围见对应章节。）
+- Last verified: `2026-12-12`（演算需求等级与联络规则自动随想。其他系统的验证范围见对应章节。）
 - Scope: 知识身份、不可变观察、独立想法/成果定义、项目关系与研究需求、物品检索规则、服务端联络匹配、观察用途判定及活性静态校验。
 - Code anchors: [
   `KnowledgeElement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/model/KnowledgeElement.java)、[
@@ -474,6 +474,14 @@ count范围为1～2147483647，阈值范围为0～2147483647，必须是数值�
 `inputs` 必须显式声明，可有 0 至 5 个槽位；`name` 在规则内唯一。普通 `LinkRule` 的资源路径不得以 `idea_hint/` 开头（该前缀保留给 `IdeaDefinition.hints`），加载校验会直接拒绝。想法/成果槽位写为
 `{"name":"idea","kind":"idea","definition":"example:seasons"}`，不能读取观察字段。观察槽位可省略 `observation_type`
 ，但匹配对象标签时必须声明对象类型。
+
+### 自动随想
+
+普通想法的联络规则只需写好 `inputs` 与 `output`，就能获得三级随想。服务端优先使用规则的非空 `hints`，其次使用目标想法的非空 `hints`。两处都省略或为空数组时，[AutomaticLinkHints](../../src/main/java/com/teammoeg/frostedresearch/knowledge/AutomaticLinkHints.java) 根据必需输入生成提示。手写一条就只显示这一条。纯行为入口、零输入规则、涉及消耗型灵感的规则仍需自行提供文案。
+
+第一级从已有记录引出思路，没有匹配项时建议观察。第二级指出还缺哪类记录。第三级列出已有和缺少的知识，条件满足时改为建议联络。物品、方块、生物的 `object` 等值条件与 `block_object` 可显示对象名称，标签可举出一个例子。温度比较、装有液体的容器和探矿镐有专用表述。自定义字段及复杂条件可能只显示记录类别，需要解释特定原理或操作顺序时可写 `hints`。`optional_knowledge` 不计入缺口。提示在档案更新后重新生成，推进次数与手写提示共用[随想规则](state-and-api.md#梦境讨论与暗示)。
+
+### 输入条件
 
 槽位 `conditions` 与规则级 `conditions` 默认为空，各自采用全部满足语义。单字段操作符包括 `eq`、`ne`、`lt`、`lte`、`gt`、`gte`、
 `exists`、`unknown`、`not_applicable`、`tag`。普通比较使用与字段同型、状态为 `known` 的 `value`；区间写为上下界两个条件。有序比较只适用于数值。

@@ -23,6 +23,7 @@ package com.teammoeg.frostedresearch.knowledge.state;
 import com.mojang.serialization.Codec;
 import com.teammoeg.chorda.dataholders.SpecialData;
 import com.teammoeg.frostedresearch.FRMain;
+import com.teammoeg.frostedresearch.knowledge.AutomaticLinkHints;
 import com.teammoeg.frostedresearch.knowledge.labor.LaborReport;
 import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
 import net.minecraft.nbt.*;
@@ -185,6 +186,7 @@ public class KnowledgeState implements SpecialData {
             for (int i = 0; i < previous.size(); i++) {
                 String text = previous.get(i);
                 if (!current.contains(text) && i < current.size()) text = current.get(i);
+                if (AutomaticLinkHints.isGenerated(text) && !current.contains(text)) continue;
                 if (seen.add(text)) resolved.add(text);
             }
             if (!resolved.equals(previous)) {

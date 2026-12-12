@@ -220,6 +220,8 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 命名空间 `frostedresearch_guidance`（`KnowledgeGuidanceGameTests`）覆盖[知识活性与引导](../../docs/knowledge/state-and-api.md#梦境讨论与暗示)：Day 0 空档案自动补发无前置前沿提示与完成研究零空窗过渡、跨前置不可推进想法不误判与 `idea_hint/` 读写往返、梦境修复 `findFirst()` 死循环与空窗满配梦中顿悟、绘图台零精力免费连续深化与常规扣费细想、居民低/高学历讨论上限与空窗期兜底、大档案研究所前沿回退，以及真实 `TWR` 18 项正式数据包的静态活性零警告断言与 Day 0 顺序核对。
 
+自动随想用例还覆盖无手写文案时的三级提示、档案变化与读档、手写覆盖、另一个可获得的想法、并行规则及同一份记录不能重复计数。
+
 ```bash
 ./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_guidance,frostedresearch_knowledge_login,frostedresearch_energy,frostedresearch_m2,frostedresearch_locked_hints,frostedheart_institute -PgameTestDirectory=build/knowledge-guidance-gametest
 ```

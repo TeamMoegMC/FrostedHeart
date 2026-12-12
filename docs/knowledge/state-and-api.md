@@ -1,7 +1,7 @@
 # 知识状态、API 与生命周期
 
 - Status: `Current`（源码与本轮自动化测试核对；游戏内视觉与多人联机流程尚未人工验收）
-- Last verified: `2026-12-06`（想法活性保障、梦境/细想/居民讨论引导强化与 35 项服务端 GameTest 核对；游戏内视觉与多人联机流程尚未人工验收）
+- Last verified: `2026-12-12`（联络输入与自动随想，验证范围见开发日记）
 - Scope: 队伍知识身份、档案、来件、学习与忘记、理解与休眠、联络、历史、联想、想法活性引导、队伍迁移、权限桥接及同步
 - Code anchors: [`KnowledgeService`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)、[
   `KnowledgeGuidance`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeGuidance.java)、[
@@ -268,7 +268,8 @@ KnowledgeLinkSessions 是每玩家临时联络棋盘，不写存档。关闭绘�
 - **`hasOpenIdea()`**：存在至少一条活跃未完成研究（`runActive`），或至少一个未完成、非空、启用的项目当前 `startStatus == LEARNABLE`（或仅缺已位于来件且可立即学习的知识）。若提前取得高阶想法但项目仍缺未解锁的成果前置，不计入可推进的开放想法。
 - **`hasActiveHint()`**：`state.hints` 中存在至少一条已揭示提示，其目标想法尚未入档（也不在可立即学习的来件中）且仍处于可达前沿。
 - **零空窗兜底（`KnowledgeService.ensureGuidance()`）**：不在每刻轮询，仅在 `initialize`、`learn`、`forget`、`deleteInbox`、`merge`、`abandonResearch`、`completeResearch` 以及绘图台 `Action.REFRESH` 等确定状态转移点触发（批量操作通过 `deferGuidance` 合并在末尾执行一次）。当 `hasOpenIdea()` 与 `hasActiveHint()` 同为假时，自动沿最高优先级可达前沿补发第 1 级提示，**不占用**梦境、讨论或细想的每日额度。
-- **前沿筛选与排序**：前沿合并启用的 `LinkRule` 与带行为触发器的 `IdeaDefinition`（后者在 `state.hints` 中使用 `idea_hint/<path>` 前缀键，保持 `SCHEMA_VERSION = 5` 不变），仅纳入非观察前置（联络的非观察输入槽 / 行为触发的 `acquisition.required` / 关联未完成项目 `start_all` 中的非观察条件）全部已满足的候选，避免跨阶段剧透。候选按「仍有未揭示分级 > 命中传入主题 > 已揭示部分提示的连贯深化 > 已满配可联络 > 已披露项目 > 缺失槽位更少 > 槽位命中率更高 > 非观察前置更少 > 键名字典序」稳定排序。
+- **前沿筛选与排序**。前沿合并启用的 `LinkRule` 与带行为触发器的 `IdeaDefinition`。项目 `start_all`、理解条件和行为 `acquisition.required` 仍检查非观察前置。普通规则要求非观察输入已掌握。[自动随想](definitions.md#自动随想)允许提示尚缺的直接想法输入，前提是已有至少一项匹配，且每个缺少的想法都能独立进入当前前沿或已在可学习的来件中。这些补充候选不能递归解锁后续提示。成果前置仍须满足。排序依次优先考虑未揭示的分级、主题匹配、已有提示、可联络、已披露项目、缺少记录较少、命中率较高、前置较少和键名。
+- **记录与存档**。`LinkMatcher.partial` 给每个输入分配互不重复的有效档案记录。跨记录条件、标签总量仍由完整匹配确认。自动随想在 `state.hints` 的规则 ID 下保存 `@auto_link/<规则 ID>/<层级>`，想法级手写提示沿用 `idea_hint/<path>`。存档版本不变。生成的文字只出现在 `GuidanceResult.hintMessage()` 和快照的 `component` 字段中。手写提示快照沿用 `text`。重载后同一规则改写为手写提示时，按已揭示层级替换，超出文案条数的自动标记清除。
 - **客户端快照投影**：`KnowledgeView` 为每条提示附带只读派生字段 `active`、`max_level`、`matched_slots`、`total_slots`（不下发未发现规则的槽位条件），并在根部写入 `guidance`（`has_open_idea`、`ponder_cost`、`ponder_days`）。
 
 ### 梦境、细想与讨论入口

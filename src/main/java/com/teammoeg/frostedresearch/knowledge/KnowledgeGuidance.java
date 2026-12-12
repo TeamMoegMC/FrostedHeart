@@ -32,6 +32,7 @@ import com.teammoeg.frostedresearch.knowledge.model.KnowledgeElement;
 import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
 import com.teammoeg.frostedresearch.knowledge.state.KnowledgeEntry;
 import com.teammoeg.frostedresearch.knowledge.state.KnowledgeState;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.*;
@@ -62,12 +63,18 @@ public final class KnowledgeGuidance {
      * @param status     service operation status
      * @param outcome    semantic outcome for caller messaging and reporting
      * @param source     hint source key in {@link KnowledgeState#hints()} (link rule ID or {@code idea_hint/...})
-     * @param hintText   newly revealed hint translation key/text, or empty on epiphany/revisit/failure
-     * @param idea       produced idea key on {@link Outcome#EPIPHANY}, otherwise null
+     * @param hintText   saved hint identity (authored text/key or automatic level marker)
+     * @param hintMessage localized hint for chat, never the internal level marker
+     * @param idea       target idea on hint or epiphany, otherwise null
      * @param subject    non-spoilery known archive key related to this hint (for institute reports), may be empty
      */
     public record GuidanceResult(KnowledgeService.Status status, Outcome outcome, ResourceLocation source,
-                                 String hintText, KnowledgeKey idea, Optional<KnowledgeKey> subject) {
+                                 String hintText, KnowledgeKey idea, Optional<KnowledgeKey> subject, Component hintMessage) {
+        public GuidanceResult(KnowledgeService.Status status, Outcome outcome, ResourceLocation source,
+                              String hintText, KnowledgeKey idea, Optional<KnowledgeKey> subject) {
+            this(status, outcome, source, hintText, idea, subject, Component.empty());
+        }
+
         public boolean succeeded() {
             return status == KnowledgeService.Status.SUCCESS;
         }
@@ -81,7 +88,7 @@ public final class KnowledgeGuidance {
      * Read-only metadata attached to each revealed hint entry in client snapshots.
      */
     public record HintMeta(ResourceLocation source, ResourceLocation targetIdea, boolean active,
-                           int level, int maxLevel, int matchedSlots, int totalSlots) {
+                           int level, int maxLevel, int matchedSlots, int totalSlots, Optional<Component> generated) {
     }
 
     /**
@@ -89,15 +96,17 @@ public final class KnowledgeGuidance {
      */
     public record Candidate(ResourceLocation sourceKey, ResourceLocation ruleId, ResourceLocation targetIdea,
                             List<String> hints, int revealedCount, boolean topicMatch, boolean fullyLinkable,
-                            List<KnowledgeKey> fullBinding, boolean discoveredProject, int matchedSlots,
+                            List<KnowledgeKey> fullBinding, boolean discoveredProject, Map<String, KnowledgeKey> matches,
                             int totalSlots, int prerequisiteCount, Optional<KnowledgeKey> knownSubject) {
+        public int matchedSlots() { return matches.size(); }
+
         public int missingSlots() {
             if (totalSlots <= 0) return fullyLinkable ? 0 : 1;
-            return Math.max(0, totalSlots - matchedSlots);
+            return Math.max(0, totalSlots - matchedSlots());
         }
 
         public double matchRatio() {
-            return totalSlots <= 0 ? 0.0 : (double) matchedSlots / totalSlots;
+            return totalSlots <= 0 ? 0.0 : (double) matchedSlots() / totalSlots;
         }
 
         public boolean hasUnrevealed(int maxLevel) {
@@ -141,7 +150,10 @@ public final class KnowledgeGuidance {
             return idea == null ? List.of() : idea.hints();
         }
         var rule = rules.get(sourceKey);
-        return rule == null ? List.of() : rule.hints();
+        if (rule == null) return List.of();
+        if (!rule.hints().isEmpty() || !rule.supportsAutomaticHints()) return rule.hints();
+        var idea = ideas.get(rule.output());
+        return idea != null && !idea.hints().isEmpty() ? List.of() : AutomaticLinkHints.levels(sourceKey);
     }
 
     /** Resolves the target idea ID of any hint source key, if its definition still exists. */
@@ -231,7 +243,8 @@ public final class KnowledgeGuidance {
     }
 
     /**
-     * Computes the ordered reachable frontier of unknown ideas whose non-observation prerequisites are satisfied.
+     * Computes the ordered frontier. Generated hints may also connect a known record to an
+     * independently reachable idea, but never use another such suggestion to unlock a chain.
      */
     public static List<Candidate> reachableFrontier(KnowledgeService service, KnowledgeKey topic) {
         var snapshot = KnowledgeDefinitions.current();
@@ -253,6 +266,7 @@ public final class KnowledgeGuidance {
         Map<ResourceLocation, ProjectReach> projectReachCache = new HashMap<>();
         List<Candidate> candidates = new ArrayList<>();
         Set<ResourceLocation> emittedSources = new HashSet<>();
+        Map<ResourceLocation, List<ResourceLocation>> pendingIdeas = new HashMap<>();
 
         for (var entry : snapshot.links().entrySet()) {
             ResourceLocation ruleId = entry.getKey();
@@ -269,31 +283,31 @@ public final class KnowledgeGuidance {
                     id -> evaluateProjectReach(snapshot, service, id, activeKeys));
             if (!reach.reachable) continue;
 
-            if (!nonObservationSlotsMet(rule.inputs(), activeKeys)) continue;
-
-            List<String> hints = !rule.hints().isEmpty() ? rule.hints() : idea.hints();
-            ResourceLocation sourceKey = !rule.hints().isEmpty() ? ruleId : ideaHintKey(ideaId);
-            if (sourceKey.equals(ideaHintKey(ideaId)) && !emittedSources.add(sourceKey)) continue;
-
-            SlotMatchSummary slotSummary = evaluateSlots(rule, activeElements);
-            List<KnowledgeKey> fullBinding = List.of();
-            if (slotSummary.missingSlots == 0) {
-                var matches = LinkMatcher.candidates(activeElements, Map.of(ruleId, rule), 1, TagLookup.SERVER, LINK_MATCH_BUDGET);
-                if (!matches.isEmpty()) {
-                    var chosen = matches.get(0);
-                    fullBinding = rule.inputs().stream().map(slot -> chosen.bindings().get(slot.name())).toList();
-                }
+            boolean useIdeaHints = rule.hints().isEmpty() && !idea.hints().isEmpty();
+            if (!nonObservationSlotsMet(rule.inputs(), activeKeys)) {
+                if (!rule.hints().isEmpty() || useIdeaHints || !rule.supportsAutomaticHints()) continue;
+                var missing = rule.inputs().stream().filter(slot -> !slot.nonObservationPrerequisitesMet(activeKeys)).toList();
+                if (missing.stream().anyMatch(slot -> slot.kind() != KnowledgeKey.Kind.IDEA)) continue;
+                pendingIdeas.put(ruleId, missing.stream().map(slot -> slot.definition().orElseThrow()).toList());
             }
-            boolean fullyLinkable = !fullBinding.isEmpty() || (rule.inputs().isEmpty() && rule.countsMatch(List.of(), TagLookup.SERVER));
+            ResourceLocation sourceKey = useIdeaHints ? ideaHintKey(ideaId) : ruleId;
+            if (useIdeaHints && !emittedSources.add(sourceKey)) continue;
+            List<String> hints = declaredHints(sourceKey, snapshot.links(), snapshot.ideas());
+            var slots = evaluateSlots(ruleId, rule, activeElements);
+            if (slots.matches().isEmpty() && pendingIdeas.containsKey(ruleId)) continue;
+            boolean fullyLinkable = slots.ready();
+            List<KnowledgeKey> fullBinding = fullyLinkable
+                    ? rule.inputs().stream().map(slot -> slots.matches().get(slot.name())).toList() : List.of();
             if (hints.isEmpty() && !fullyLinkable) continue;
 
             boolean topicMatch = topicElement != null && matchesTopic(topicElement, rule, idea, snapshot, ideaId);
             int revealed = countRevealed(hints, state);
             int prereqCount = countNonObservationPrereqs(rule, snapshot, ideaId);
-            Optional<KnowledgeKey> knownSubject = resolveKnownSubject(topicElement, topicMatch, slotSummary.firstMatched,
+            var first = rule.inputs().stream().map(slot -> slots.matches().get(slot.name())).filter(Objects::nonNull).findFirst();
+            Optional<KnowledgeKey> knownSubject = resolveKnownSubject(topicElement, topicMatch, first,
                     List.of(), snapshot, ideaId, activeKeys);
             candidates.add(new Candidate(sourceKey, ruleId, ideaId, hints, revealed, topicMatch, fullyLinkable,
-                    fullBinding, reach.discovered, slotSummary.matchedSlots, rule.inputs().size(), prereqCount, knownSubject));
+                    fullBinding, reach.discovered, slots.matches(), rule.inputs().size(), prereqCount, knownSubject));
         }
 
         for (var entry : snapshot.ideas().entrySet()) {
@@ -319,9 +333,17 @@ public final class KnowledgeGuidance {
             Optional<KnowledgeKey> knownSubject = resolveKnownSubject(topicElement, topicMatch, Optional.empty(),
                     idea.acquisition().required(), snapshot, ideaId, activeKeys);
             candidates.add(new Candidate(sourceKey, null, ideaId, idea.hints(), revealed, topicMatch, false,
-                    List.of(), reach.discovered, 0, 0, prereqCount, knownSubject));
+                    List.of(), reach.discovered, Map.of(), 0, prereqCount, knownSubject));
         }
 
+        if (!pendingIdeas.isEmpty()) {
+            Set<ResourceLocation> reachable = new HashSet<>();
+            for (var candidate : candidates)
+                if (!pendingIdeas.containsKey(candidate.ruleId())) reachable.add(candidate.targetIdea());
+            for (var element : learnableInboxElements(service))
+                if (element.key().kind() == KnowledgeKey.Kind.IDEA) reachable.add(element.key().definitionId());
+            candidates.removeIf(candidate -> !reachable.containsAll(pendingIdeas.getOrDefault(candidate.ruleId(), List.of())));
+        }
         candidates.sort(candidateComparator(topic != null));
         return List.copyOf(candidates);
     }
@@ -367,9 +389,13 @@ public final class KnowledgeGuidance {
                 state.addHint(chosen.sourceKey(), next);
                 if (opportunity != null) state.markDay(opportunity, day);
                 service.notifyChanged();
+                Component message = AutomaticLinkHints.isGenerated(next)
+                        ? AutomaticLinkHints.render(service, KnowledgeDefinitions.current().links().get(chosen.ruleId()),
+                            chosen.matches(), chosen.fullyLinkable(), chosen.hints().indexOf(next) + 1)
+                        : Component.translatableWithFallback(next, next);
                 return new GuidanceResult(KnowledgeService.Status.SUCCESS,
                         wasNew ? Outcome.HINT_NEW : Outcome.HINT_DEEPENED,
-                        chosen.sourceKey(), next, KnowledgeKey.idea(chosen.targetIdea()), chosen.knownSubject());
+                        chosen.sourceKey(), next, KnowledgeKey.idea(chosen.targetIdea()), chosen.knownSubject(), message);
             }
         }
 
@@ -446,7 +472,9 @@ public final class KnowledgeGuidance {
             List<String> declared = declaredHints(sourceKey, snapshot.links(), snapshot.ideas());
             int maxLevel = Math.max(texts.size(), declared.size());
             boolean active = false;
-            int matched = 0, total = 0;
+            LinkRule rule = snapshot.links().get(sourceKey);
+            var slots = rule == null ? new SlotMatchSummary(Map.of(), false) : evaluateSlots(sourceKey, rule, activeElements);
+            int total = rule == null ? 0 : rule.inputs().size();
             if (target.isPresent()) {
                 ResourceLocation ideaId = target.get();
                 IdeaDefinition idea = snapshot.ideas().get(ideaId);
@@ -455,14 +483,12 @@ public final class KnowledgeGuidance {
                 boolean reachableIncomplete = idea != null && idea.enabled()
                         && evaluateProjectReach(snapshot, service, ideaId, activeKeys).reachable;
                 active = !owned && reachableIncomplete;
-                LinkRule rule = ideaFromHintKey(sourceKey).isEmpty() ? snapshot.links().get(sourceKey) : null;
-                if (rule != null) {
-                    total = rule.inputs().size();
-                    matched = evaluateSlots(rule, activeElements).matchedSlots;
-                }
             }
             for (int i = 0; i < texts.size(); i++) {
-                result.add(new HintMeta(sourceKey, target.orElse(null), active, i + 1, maxLevel, matched, total));
+                Optional<Component> generated = AutomaticLinkHints.isGenerated(texts.get(i))
+                        ? Optional.of(AutomaticLinkHints.render(service, rule, slots.matches(), slots.ready(), i + 1))
+                        : Optional.empty();
+                result.add(new HintMeta(sourceKey, target.orElse(null), active, i + 1, maxLevel, slots.matches().size(), total, generated));
             }
         });
         return List.copyOf(result);
@@ -473,7 +499,7 @@ public final class KnowledgeGuidance {
     private record ProjectReach(boolean reachable, boolean discovered) {
     }
 
-    private record SlotMatchSummary(int matchedSlots, int missingSlots, Optional<KnowledgeKey> firstMatched) {
+    private record SlotMatchSummary(Map<String, KnowledgeKey> matches, boolean ready) {
     }
 
     private static Comparator<Candidate> candidateComparator(boolean hasTopic) {
@@ -579,23 +605,12 @@ public final class KnowledgeGuidance {
         return slots.stream().allMatch(slot -> slot.nonObservationPrerequisitesMet(activeKeys));
     }
 
-    private static SlotMatchSummary evaluateSlots(LinkRule rule, List<KnowledgeElement> activeElements) {
-        int matched = 0;
-        Optional<KnowledgeKey> first = Optional.empty();
-        for (LinkRule.Slot slot : rule.inputs()) {
-            KnowledgeElement hit = null;
-            for (KnowledgeElement el : activeElements) {
-                if (slot.matches(el, TagLookup.SERVER)) {
-                    hit = el;
-                    break;
-                }
-            }
-            if (hit != null) {
-                matched++;
-                if (first.isEmpty()) first = Optional.of(hit.key());
-            }
-        }
-        return new SlotMatchSummary(matched, Math.max(0, rule.inputs().size() - matched), first);
+    private static SlotMatchSummary evaluateSlots(ResourceLocation id, LinkRule rule, List<KnowledgeElement> activeElements) {
+        var matches = LinkMatcher.partial(activeElements, rule.inputs(), TagLookup.SERVER);
+        if (matches.size() < rule.inputs().size() || rule.manualOnly()) return new SlotMatchSummary(matches, false);
+        if (rule.conditions().isEmpty() && rule.tagRequirements().isEmpty()) return new SlotMatchSummary(matches, true);
+        var complete = LinkMatcher.candidates(activeElements, Map.of(id, rule), 1, TagLookup.SERVER, LINK_MATCH_BUDGET);
+        return complete.isEmpty() ? new SlotMatchSummary(matches, false) : new SlotMatchSummary(complete.get(0).bindings(), true);
     }
 
     private static boolean matchesTopic(KnowledgeElement topic, LinkRule rule, IdeaDefinition idea,

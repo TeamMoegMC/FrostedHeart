@@ -34,6 +34,35 @@ public final class LinkMatcher {
     private LinkMatcher() {
     }
 
+    /**
+     * Match as many slots as possible to distinct archive entries for progressive hints.
+     * Reassign an earlier, broader match when a later slot needs that particular entry.
+     * Cross conditions and tag totals still require the complete matcher.
+     */
+    public static Map<String, KnowledgeKey> partial(List<KnowledgeElement> pool, List<LinkRule.Slot> slots, TagLookup tags) {
+        Map<KnowledgeKey, LinkRule.Slot> used = new LinkedHashMap<>();
+        for (var slot : slots) assign(slot, pool, tags, used, new HashSet<>());
+        Map<String, KnowledgeKey> matches = new LinkedHashMap<>();
+        used.forEach((key, slot) -> matches.put(slot.name(), key));
+        return Map.copyOf(matches);
+    }
+
+    private static boolean assign(LinkRule.Slot slot, List<KnowledgeElement> pool, TagLookup tags,
+                                  Map<KnowledgeKey, LinkRule.Slot> used, Set<KnowledgeKey> visited) {
+        for (var element : pool) {
+            var key = element.key();
+            if (visited.contains(key) || !slot.matches(element, tags)) continue;
+            var previous = used.get(key);
+            if (previous != null) {
+                visited.add(key);
+                if (!assign(previous, pool, tags, used, visited)) continue;
+            }
+            used.put(key, slot);
+            return true;
+        }
+        return false;
+    }
+
     public record Match(ResourceLocation ruleId, LinkRule rule, Map<String, KnowledgeKey> bindings) {
         public Match {
             bindings = Map.copyOf(bindings);

@@ -71,6 +71,9 @@ public record LinkRule(List<Slot> inputs, List<CrossCondition> conditions, Resou
     /** A tag's inspiration alternatives make the whole recipe manual-only. */
     public boolean manualOnly() { return inspirationOutput || inputs.stream().anyMatch(Slot::hasInspirations); }
 
+    /** Only ordinary idea links with actual archive inputs can explain a missing record. */
+    public boolean supportsAutomaticHints() { return !inputs.isEmpty() && !manualOnly(); }
+
     private Map<ResourceLocation, Integer> tagThresholds() {
         Map<ResourceLocation, Integer> thresholds = new LinkedHashMap<>();
         tagRequirements.forEach(requirement -> thresholds.put(requirement.tag(), requirement.value()));

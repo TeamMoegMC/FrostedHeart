@@ -30,6 +30,7 @@ import com.teammoeg.frostedresearch.knowledge.link.TagLookup;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import com.teammoeg.frostedresearch.knowledge.state.*;
 import net.minecraft.nbt.*;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.*;
@@ -100,7 +101,11 @@ public final class KnowledgeView {
             for (int i = 0; i < texts.size(); i++) {
                 CompoundTag hint = new CompoundTag();
                 hint.putString("rule", rule.toString());
-                hint.putString("text", texts.get(i));
+                if (i < metas.size() && metas.get(i).generated().isPresent()) {
+                    hint.putString("component", Component.Serializer.toJson(metas.get(i).generated().get()));
+                } else {
+                    hint.putString("text", texts.get(i));
+                }
                 hint.putInt("level", i + 1);
                 if (i < metas.size()) {
                     var meta = metas.get(i);
