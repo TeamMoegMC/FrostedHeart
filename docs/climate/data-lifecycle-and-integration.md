@@ -405,9 +405,7 @@ invalid baseline uses full. Moving still performs a full local texture upload;
 this change saves network data, not that upload.
 Local geometry mutation keeps unchanged bodies readable from the last Page publication;
 the existing material journal excludes replacements and sends affected Brick deltas.
-`QueryPublication.installRegions` invalidates the removed regions' old Page/Brick footprint
-as well as the added footprint. A shrinking or retired region therefore sends explicit
-INVALID records for missing materials even when another region keeps Page presence true.
+`QueryPublication.publishFixed` 在固定温场提交后移除已不在温场中的 Section 发布记录，清除对应红外 freshness，并为待发送变更登记整页 Brick 掩码。旧区域入口 `installRegions` 已移除；当前发布与保存合同见[运行时控制](thermal-runtime-control.md)。
 Concurrent publication/slot mismatches retry the entire snapshot twice, then
 return null for a compact ACK rather than a false removal; the client retains its
 display and requests again on its normal schedule. A stably invalid or over-age physical input

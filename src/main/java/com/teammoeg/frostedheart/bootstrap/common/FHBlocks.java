@@ -200,7 +200,7 @@ public class FHBlocks {
                     .isRedstoneConductor(FHBlocks::never).isValidSpawn((state, level, pos, type) -> false))
             .blockstate(FHBlockStateGen.icicle())
             .lang("Icicle")
-            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchOnlyTable(block)))
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchDispatchTable(block, LootItem.lootTableItem(FHItems.ICE_CHIP.get()))))
             .item().model((c, p) -> p.withExistingParent(c.getName(), p.modLoc("block/icicle_tip")))
             .build().register();
 
@@ -209,7 +209,7 @@ public class FHBlocks {
             .properties(p -> p.randomTicks())
             .blockstate(FHBlockStateGen.eaveIcicles())
             .lang("Eave Icicles")
-            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchOnlyTable(block)))
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchDispatchTable(block, LootItem.lootTableItem(FHItems.ICE_CHIP.get()))))
             .item().model((c, p) -> p.withExistingParent(c.getName(), p.modLoc("block/eave_icicles")))
             .build().register();
 

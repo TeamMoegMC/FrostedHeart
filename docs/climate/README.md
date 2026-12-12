@@ -43,6 +43,8 @@
 | [stoves.md](stoves.md) | 无界面卡式炉、篝火兼容四食位与固体燃料暖炉 | 实现及对应验证范围见文档 |
 | [data-lifecycle-and-integration.md](data-lifecycle-and-integration.md) | 配方、能力、持久化、服务端生命周期、网络与消费者 | Transitional |
 
+2026-12-02 静态复核与配置默认值说明见[运行时复核](thermal-runtime-control.md#2026-12-02-源码与配置复核)；本次不更新历史测试成绩或性能资格。
+
 理解当前热系统先读[运行时控制说明](thermal-runtime-control.md)，公式与单位读[世界气候与温度](world-climate-and-temperature.md)。玩家体温、机器/热网和持久化分别从表中对应文档进入；城镇温度消费者见[城镇模型](../town/town-model.md)。按日期保留的试验只证明其对应版本，不能作为当前资格。
 
 修改前核对对应源码、配置和当前文档；行为或合同变化时同步维护拥有该规则的文档，并按[仓库约定](../../AGENTS.md)新增开发日记。具体实现步骤放在[plans](../../plans/README.md)，本README只提供入口。
