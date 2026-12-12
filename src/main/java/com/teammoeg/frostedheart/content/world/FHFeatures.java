@@ -96,6 +96,7 @@ import net.minecraftforge.registries.RegistryObject;
 public class FHFeatures {
     public static final DeferredRegister<Feature<?>> FEATURES = DeferredRegister.create(ForgeRegistries.FEATURES, FHMain.MODID);
 
+    public static final RegistryObject<com.teammoeg.frostedheart.content.world.features.SaltpeterCrystalFeature> SALTPETER_CRYSTAL = register("saltpeter_crystal", com.teammoeg.frostedheart.content.world.features.SaltpeterCrystalFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<DepositFeature> DEPOSIT = register("deposit", DepositFeature::new, DepositFeature.Config.CODEC);
 
     @net.minecraftforge.eventbus.api.SubscribeEvent

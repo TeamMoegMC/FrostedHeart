@@ -213,6 +213,25 @@ public class FHBlocks {
             .item().model((c, p) -> p.withExistingParent(c.getName(), p.modLoc("block/eave_icicles")))
             .build().register();
 
+    public static final BlockEntry<AmethystClusterBlock> SALTPETER_CRYSTAL = REGISTRATE.block("saltpeter_crystal", p -> new AmethystClusterBlock(5, 3, p))
+            .properties(p -> p.strength(0.5F).sound(SoundType.CALCITE).noOcclusion())
+            .tag(BlockTags.MINEABLE_WITH_PICKAXE)
+            .blockstate(FHBlockStateGen.existed())
+            .loot((lt, b) -> lt.dropOther(b, FHItems.SMALL_SALTPETER_DUST.get()))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
+
+    public static final BlockEntry<Block> SALTPETER_ROCK = REGISTRATE.block("saltpeter_rock", Block::new)
+            .initialProperties(() -> Blocks.STONE).transform(pickaxeOnly())
+            .blockstate(FHBlockStateGen.existed())
+            .loot((lt, b) -> lt.dropOther(b, FHItems.SALTPETER_DUST.get()))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
+
+    public static final BlockEntry<Block> SALTPETER_ORE = REGISTRATE.block("saltpeter_ore", Block::new)
+            .initialProperties(() -> Blocks.SANDSTONE).transform(pickaxeOnly())
+            .blockstate(FHBlockStateGen.existed())
+            .loot((lt, b) -> lt.dropOther(b, FHItems.SALTPETER_DUST.get()))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
+
     public static final BlockEntry<AmethystClusterBlock> ICE_CRYSTAL = REGISTRATE.block("ice_crystal", p -> new AmethystClusterBlock(7, 3, p))
             .properties(p -> p.mapColor(MapColor.ICE).strength(0.5F).sound(SoundType.GLASS)
                     .noOcclusion().lightLevel(state -> 1))

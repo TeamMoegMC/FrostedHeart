@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    {
+      "item": "frostedheart:small_saltpeter_dust"
+    },
+    {
+      "item": "frostedheart:small_saltpeter_dust"
+    },
+    {
+      "item": "frostedheart:small_saltpeter_dust"
+    },
+    {
+      "item": "frostedheart:small_saltpeter_dust"
+    }
+  ],
+  "result": {
+    "item": "frostedheart:saltpeter_dust",
+    "count": 1
+  }
+}
