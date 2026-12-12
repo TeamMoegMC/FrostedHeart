@@ -9,6 +9,8 @@
     "minecraft.research.LevelChunkMixin_ResearchProof",
     "create.MixinMechanicalCraftingRecipe",
     "create.MechanicalCrafterBlockEntityMixin",
+    "create.SteamEngineTrialMixin",
+    "minecraft.research.TrialDropsMixin",
     "create.RecipeGridHandlerMixin",
     "immersiveengineering.AssemblerLogicMixin",
     "immersiveengineering.CrafterPatternInventoryMixin",

@@ -33,7 +33,7 @@ final class ResearchRig {
     static final Codec<ResearchRig> CODEC = CompoundTag.CODEC.xmap(ResearchRig::read, ResearchRig::write);
     private record Cell(BlockPos pos, BlockState state, String role) {
         boolean matches(BlockState actual) {
-            if (actual == state) return true;
+            if (SteamTrial.matches(state, actual)) return true;
             // A hand crank changes its animation through its entity. A controlled oven can light up independently.
             if (!actual.is(state.getBlock())) return false;
             if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT))
@@ -91,6 +91,8 @@ final class ResearchRig {
     private boolean pumping() { return target > 0; }
     boolean assembly() { return steps.isEmpty() && target == 0 && recipe == null; }
 
+    boolean steamTrial() { return !steps.isEmpty() && current() instanceof RigStep.Steam; }
+
     private boolean blastTrial() { return !steps.isEmpty() && current() instanceof RigStep.BlastTrial; }
 
     private BlastTrialBlock blastShell() { return (BlastTrialBlock)cell(current().device()).state.getBlock(); }
@@ -105,7 +107,7 @@ final class ResearchRig {
             var previous = prep.departedDevices.remove(pos);
             changed |= previous != null;
             var state = part.state().rotate(rotation);
-            if (!state.equals(chunk.getBlockState(pos))) continue;
+            if (!SteamTrial.matches(state, chunk.getBlockState(pos))) continue;
             var entity = chunk.getBlockEntity(pos);
             CompoundTag data = new CompoundTag();
             if (entity instanceof ExperimentTankBlock.Entity tank) {
@@ -250,6 +252,8 @@ final class ResearchRig {
             recipe = f.firing().recipe(); temperature = f.firing().temperature(); duration = f.firing().ticks();
         } else if (blastTrial()) {
             duration = blastShell().duration();
+        } else if (steamTrial()) {
+            duration = 1;
         }
     }
 
@@ -293,7 +297,8 @@ final class ResearchRig {
             var item = blastTrial() ? BuiltInRegistries.ITEM.getKey(cell.state.getBlock().asItem()) : part.item();
             String shortage = item.toString();
             if (!repairTarget.equals(shortage)) { repairTarget = shortage; faultLabel = null; }
-            var paid = ExperimentSiteSupply.take(team, stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(item), 1);
+            var paid = ExperimentSiteSupply.take(team, stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(item)
+                    && (!steamTrial() || SteamTrial.usable(stack, team.getId(), run.run)), 1);
             if (!paid.isEmpty()) {
                 toPlace.put(cell.pos, paid);
                 install(level, team, run, cell);
@@ -358,6 +363,8 @@ final class ResearchRig {
                 ok = oven.reservedBy(run.session);
             } else if (entity instanceof BlastTrialBlock.Charge charge) {
                 ok = charge.reserve(team.getId(), run.pos, run.session);
+            } else if (steamTrial() && (cell.role.equals("engine") || cell.role.equals("wheel"))) {
+                ok = run.progress >= duration || SteamTrial.installed(entity, team.getId(), run.run);
             } else if (entity == null) ok = false;
         }
         boolean changed = ok ? faults.remove(cell.pos) : faults.add(cell.pos);
@@ -391,7 +398,8 @@ final class ResearchRig {
         if (!level.getEntitiesOfClass(LivingEntity.class, new AABB(cell.pos).expandTowards(0, door ? 1 : 0, 0), LivingEntity::isAlive).isEmpty()) return false;
         if (!level.setBlock(cell.pos, cell.state, door ? Block.UPDATE_CLIENTS : Block.UPDATE_ALL)) return false;
         if (door) level.setBlock(cell.pos.above(), cell.state.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), Block.UPDATE_ALL);
-        toPlace.remove(cell.pos);
+        var placed = toPlace.remove(cell.pos);
+        if (steamTrial()) SteamTrial.install(level.getBlockEntity(cell.pos), placed);
         bind(level, cell, team.getId(), run.pos, run.session);
         if (cell.role.equals("bench") && level.getBlockEntity(cell.pos) instanceof ExperimentBenchBlockEntity bench) {
             var supplied = toSupply.remove(cell.pos);
@@ -406,6 +414,12 @@ final class ResearchRig {
     /** Spend the effective ticks once, carrying only unused whole ticks across step boundaries. */
     String advance(ServerLevel level, TeamDataHolder team, ExperimentRun run, ProjectRequirement definition, int dt) {
         if (manual) return "rig_manual";
+        if (steamTrial()) {
+            if (run.progress >= duration) return "";
+            for (var role : current().positions())
+                if (!level.isPositionEntityTicking(cell(role).pos)) return "rig_delivery";
+            return SteamTrial.supply(level, team, run, cell("boiler").pos, cell("burner").pos);
+        }
         if (blastTrial()) return advanceBlast(level, team, run, dt);
         if (assembly()) {
             if (definition.type() != ProjectRequirement.Type.EXPERIMENT || definition.measurement().isPresent()) return "unavailable";
@@ -639,6 +653,7 @@ final class ResearchRig {
     }
 
     boolean submit(ServerLevel level, KnowledgeService service, ExperimentRun run, ProjectRequirement definition) {
+        if (steamTrial()) return run.progress >= duration && service.recordObservationTask(run.run, run.requirement).succeeded();
         if (blastTrial()) return blastLit && blastShell().refractory() && run.progress >= duration
                 && service.recordObservationTask(run.run, run.requirement).succeeded();
         if (pumping()) {
@@ -794,7 +809,7 @@ final class ResearchRig {
             if (!run.staffed && sourceAmount() <= 0) return false;
             src.apply(run.session, sourceAmount());
             dst.apply(run.session, receiverAmount());
-        } else {
+        } else if (!steamTrial()) {
             if (!(level.getBlockEntity(device) instanceof ControlledFurnaceBlockEntity furnace) || !furnace.reservedBy(run.session)) return false;
             if (sample.isEmpty() && operator != null && !run.staffed) {
                 if (actor == null) actor = (net.minecraft.server.level.ServerPlayer)level.getPlayerByUUID(operator);

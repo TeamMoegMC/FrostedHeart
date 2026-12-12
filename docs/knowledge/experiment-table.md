@@ -272,6 +272,8 @@ N 个人手做理论推导 · M 人在实验岗位」，总览的研究人手卡
 
 `ProjectRequirement.Apparatus` 中 `placements[].role` 是本实验内的位置名。`steps` 依次引用这些位置。`pump` 指定 `pump/crank/from/to/target_mb/researcher_ticks_per_bucket`，`fire` 指定 `furnace` 和 `firing` 配方、温度、有效刻。泵送的镇仓补水位置、最大桶数由 `supply.water_bucket_to` 和 `supply.count` 指定。相邻工序可以复用同一只缓冲箱。每次只计算本步实际转移量，最后一步的交付量或实际试样决定入档。正式包单泵和控温炉数据由同一运行路径读取。
 
+`steam` 在 `burner`、`boiler`、`engine` 和 `wheel` 四个位置运行[青铜蒸汽机](steam-power.md)。水和燃料由实际设备消耗，飞轮获得动力后记录完成。玩家接手时暂停从镇仓添料。
+
 `blast_trial` 是单炉工序，只引用一个 `furnace` 位置。实验台按队伍知识选择砂质或耐火样机，沿用领料、交接和区块卸载后的结算。炉体结算成碎炉或试烧完成样机，只有耐火样机的成功试烧计入研究任务。 [高炉试烧](blast-furnace.md#在实验台托管试烧) · [工序定义](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/RigStep.java) · [双泵布局示例](../../plans/2026-12-09_01-05-35_research-multidevice-experiment-architecture.md#双泵用例)
 
 `ExperimentRunClock` 使用原有的 20 刻错峰时钟。`ResearchRig.inspect` 按区块分组核验本批设备。已加载的格子以实际状态及占用关系为准，未加载的格子沿用批次里的余额和故障记录。未来工序的设备损坏也会暂停当批，主台显示位置与名称。空位修复每次取一件声明的成品并尝试放回原朝向。区块离开时通过 `ChunkEvent.Unload` 核实最后状态。布置过程中自然卸载时也记录已装设备的朝向和液箱实量。已预放的满水箱可以接续离线施工，剩余设备从镇仓领用。补上的空液箱通过同一批交付余额，玩家领走后再次加载仍沿用领取后的水量。验收和待交付的记录分别由 `ResearchRig.submit` 和 `land` 处理。

@@ -41,7 +41,9 @@ public abstract class MechanicalCrafterBlockEntityMixin {
             remap = false)
     private ItemStack fh$withResearchOwner(Level level, GroupedItems items) {
         MechanicalCrafterBlockEntity self = (MechanicalCrafterBlockEntity) (Object) this;
-        return ResearchHooks.withRecipeOwner(
-                IOwnerTile.getOwner(self), () -> RecipeGridHandler.tryToApplyRecipe(level, items));
+        var owner = IOwnerTile.getOwner(self);
+        var output = ResearchHooks.withRecipeOwner(owner, () -> RecipeGridHandler.tryToApplyRecipe(level, items));
+        return level instanceof net.minecraft.server.level.ServerLevel server && output != null
+                ? com.teammoeg.frostedresearch.knowledge.experiment.SteamTrial.crafted(server, owner, output) : output;
     }
 }

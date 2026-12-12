@@ -152,8 +152,8 @@ public final class KnowledgeDefinitions {
                 }
                 if (stage.experimentReview().isPresent()) {
                     var review = stage.experimentReview().get();
-                    if (stageIndex == 0 || !endsWithExperiment(stages.get(stageIndex - 1)))
-                        errors.add(id + ": each route into experiment_review must finish at the experiment table");
+                    if (stageIndex == 0 || !endsWithReviewedTask(stages.get(stageIndex - 1)))
+                        errors.add(id + ": each route into experiment_review must finish an experiment or minigame");
                     if (!stage.tasks().isEmpty() || !stage.variants().isEmpty())
                         errors.add(id + ": experiment_review is a waiting stage without tasks or variants");
                     if (stage.objective().isBlank()) errors.add(id + ": experiment_review needs an objective explaining the outcome");
@@ -244,13 +244,14 @@ public final class KnowledgeDefinitions {
         }
     }
 
-    /** Every entry variant must leave a required table run as the action that settles an experiment review. */
-    private static boolean endsWithExperiment(StageDefinition stage) {
+    /** Every route must retain a required task capable of triggering the next review. */
+    private static boolean endsWithReviewedTask(StageDefinition stage) {
         var required = stage.tasks().stream().filter(task -> !task.optional()).map(StageDefinition.Task::requirement).toList();
-        if (required.stream().anyMatch(task -> task.type() != ProjectRequirement.Type.EXPERIMENT)) return false;
-        var experiments = required.stream().filter(task -> task.count() > 0).map(ProjectRequirement::id).toList();
-        return !experiments.isEmpty() && stage.variants().stream()
-                .noneMatch(variant -> variant.skipStage() || variant.omitTasks().containsAll(experiments));
+        if (required.stream().anyMatch(task -> task.type() != ProjectRequirement.Type.EXPERIMENT
+                && task.type() != ProjectRequirement.Type.MINIGAME)) return false;
+        var triggers = required.stream().filter(task -> task.count() > 0).map(ProjectRequirement::id).toList();
+        return !triggers.isEmpty() && stage.variants().stream()
+                .noneMatch(variant -> variant.skipStage() || variant.omitTasks().containsAll(triggers));
     }
 
     private static boolean resultExists(Snapshot s, ResourceLocation id) {

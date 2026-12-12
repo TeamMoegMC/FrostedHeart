@@ -29,12 +29,26 @@ public final class KnowledgeBehaviorBridge {
     private static final ResourceLocation COLD_AFTER_COPPER = new ResourceLocation("frostedheart", "cold_after_copper");
     private static final ResourceLocation COPPER_ADVANCEMENT = new ResourceLocation("create", "copper");
     private static final ResourceLocation WATER_COLLECTED = new ResourceLocation("frostedresearch", "water_collected");
-    private record Use(Use parent, List<IdeaAcquisitionService.Signal> signals, Optional<Set<BlockInteraction>> filters) {}
+    private static final ResourceLocation BOILER_FILLED = new ResourceLocation("frostedresearch", "boiler_filled");
+    private record Use(Use parent, List<IdeaAcquisitionService.Signal> signals, Optional<Set<BlockInteraction>> filters,
+                       int boilerWater) {}
     private static final ThreadLocal<Use> USE = new ThreadLocal<>();
 
     /** Capture the tool and loaded-material matches before block use, even if that action consumes them. */
     public static void beginUse(ServerPlayer player, BlockPos pos, ItemStack stack) {
-        USE.set(new Use(USE.get(), new ArrayList<>(), matchInteraction(IdeaAcquisitionService.BLOCK_INTERACTED, player, pos, stack)));
+        int before = interested(BOILER_FILLED) && !(player instanceof FakePlayer) && !player.isSpectator()
+                ? boilerWater(player, pos) : -1;
+        USE.set(new Use(USE.get(), new ArrayList<>(), matchInteraction(IdeaAcquisitionService.BLOCK_INTERACTED, player, pos, stack), before));
+    }
+
+    private static int boilerWater(ServerPlayer player, BlockPos pos) {
+        var level = player.serverLevel();
+        var id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock());
+        if (!id.getNamespace().equals("steampowered") || !id.getPath().endsWith("_boiler")) return -1;
+        var entity = level.getBlockEntity(pos);
+        if (entity == null) return -1;
+        return entity.getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER)
+                .map(handler -> handler.getFluidInTank(0).getAmount()).orElse(-1);
     }
 
     private static Optional<Set<BlockInteraction>> matchInteraction(ResourceLocation event, ServerPlayer player, BlockPos pos, ItemStack stack) {
@@ -75,6 +89,8 @@ public final class KnowledgeBehaviorBridge {
         var use = USE.get();
         if (use == null) return;
         if (use.parent() == null) USE.remove(); else USE.set(use.parent());
+        if (accepted && use.boilerWater() >= 0 && boilerWater(player, pos) > use.boilerWater())
+            use.signals().add(new IdeaAcquisitionService.Signal(BOILER_FILLED, Optional.empty()));
         if (accepted) use.filters().ifPresent(filters ->
             use.signals().add(blockSignal(IdeaAcquisitionService.BLOCK_INTERACTED, player, pos, filters)));
         if (!use.signals().isEmpty()) IdeaAcquisitionService.fire(KnowledgeService.forPlayer(player), use.signals(), player.getRandom()::nextDouble);

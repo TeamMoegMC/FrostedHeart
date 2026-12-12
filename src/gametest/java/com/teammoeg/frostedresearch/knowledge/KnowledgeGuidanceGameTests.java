@@ -470,7 +470,7 @@ public final class KnowledgeGuidanceGameTests {
         }
     }
 
-    private static Path findCompanionKnowledge() {
+    static Path findCompanionKnowledge() {
         Path current = Paths.get("").toAbsolutePath().normalize();
         for (Path cursor = current; cursor != null; cursor = cursor.getParent()) {
             Path sibling = cursor.resolveSibling("TheWinterRescue");
@@ -484,7 +484,7 @@ public final class KnowledgeGuidanceGameTests {
         return current.resolve("missing-companion");
     }
 
-    private static <T> Map<ResourceLocation, T> readDir(Path dir, Codec<T> codec) throws IOException {
+    static <T> Map<ResourceLocation, T> readDir(Path dir, Codec<T> codec) throws IOException {
         Map<ResourceLocation, T> out = new LinkedHashMap<>();
         if (!Files.isDirectory(dir)) return out;
         try (var stream = Files.walk(dir)) {

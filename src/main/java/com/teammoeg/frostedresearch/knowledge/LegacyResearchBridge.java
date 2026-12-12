@@ -208,7 +208,8 @@ public final class LegacyResearchBridge {
         if (research == null) return List.of();
         var existing = team.getData(FRSpecialDataTypes.RESEARCH_DATA).getExistingData(old);
         if (existing.filter(raw -> raw.isCompleted()).isEmpty()
-                && !ResearchRuns.completed(team.getData(FRSpecialDataTypes.KNOWLEDGE_DATA), project)) return List.of();
+                && (mapping(definition, old).legacyRewardsOnly()
+                || !ResearchRuns.completed(team.getData(FRSpecialDataTypes.KNOWLEDGE_DATA), project))) return List.of();
         return research.getEffects().stream().filter(EffectItemReward.class::isInstance)
                 .map(EffectItemReward.class::cast)
                 .filter(reward -> existing.filter(raw -> raw.isEffectGranted(reward)).isEmpty())

@@ -1123,6 +1123,7 @@ public final class KnowledgeLayer extends UILayer {
                     if (isNesting(requirement)) desk.openNesting(run.id(), requirement.id(), title, requirement.game().endsWith("_fill"));
                     else if (isDraft(requirement)) desk.openDraft(run.id(), requirement.id(), title);
                     else if (foldline) desk.openFoldline(run.id(), requirement.id(), title);
+                    else if (isCylinder(requirement)) desk.openCylinder(run.id(), requirement.id(), title);
                     else desk.openAirflow(run.id(), requirement.id(), title);
                 }
             }).icon(JournalIcons.EMBLEM_DESK, 11);
@@ -1182,7 +1183,12 @@ public final class KnowledgeLayer extends UILayer {
         return com.teammoeg.frostedresearch.knowledge.game.DraftingSheet.matches(ResourceLocation.tryParse(r.game()));
     }
 
+    private static boolean isCylinder(KnowledgeJournalData.Requirement r) {
+        return com.teammoeg.frostedresearch.knowledge.game.CylinderGame.ID.toString().equals(r.game());
+    }
+
     private static String minigameKey(KnowledgeJournalData.Requirement r) {
+        if (isCylinder(r)) return "research.cylinder";
         if (isDraft(r)) return "research.drafting";
         if (isNesting(r)) return r.game().endsWith("_fill") ? "research.nesting_fill" : "research.nesting_pack";
         return isFoldline(r) ? "research.foldline" : "research.airflow";
@@ -1843,7 +1849,7 @@ public final class KnowledgeLayer extends UILayer {
 
     public void receiveReply(CompoundTag payload) {
         if (projectDetails && payload.getString("message").equals("research.start.success")) projectTab = 2;
-        if (payload.contains("nesting") || payload.contains("airflow") || payload.getString("action").endsWith("_FOLDLINE")) return;
+        if (payload.contains("cylinder") || payload.contains("nesting") || payload.contains("airflow") || payload.getString("action").endsWith("_FOLDLINE")) return;
         if (payload.contains("link_state")) {
             String linkState = payload.getString("link_state");
             if (linkState.equals("completed") || linkState.equals("cancelled") || linkState.equals("failed")) {

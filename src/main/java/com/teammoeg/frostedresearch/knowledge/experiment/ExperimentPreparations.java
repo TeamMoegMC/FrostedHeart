@@ -524,7 +524,10 @@ public final class ExperimentPreparations {
             if (!taken.isEmpty()) preparation.building = taken.copyWithCount(1);
             return taken;
         }
-        return ExperimentSiteSupply.take(team, accepts(unit, definition), unit.kind() == Kind.ITEM ? unit.count() : 1);
+        var filter = accepts(unit, definition);
+        if (unit.kind() == Kind.APPARATUS)
+            filter = filter.and(stack -> SteamTrial.usable(stack, team.getId(), preparation.run));
+        return ExperimentSiteSupply.take(team, filter, unit.kind() == Kind.ITEM ? unit.count() : 1);
     }
 
     /**
@@ -544,12 +547,13 @@ public final class ExperimentPreparations {
                 var rig = definition.apparatus().orElse(null);
                 if (rig == null || unit.index() < 0 || unit.index() >= rig.placements().size()) yield unused(level, team, preparation, taken, Put.BLOCKED);
                 var state = rig.placements().get(unit.index()).state().rotate(ExperimentSitePlan.rotation(unit.facing()));
-                if (level.getBlockState(pos).equals(state)) yield unused(level, team, preparation, taken, Put.ALREADY);
+                if (SteamTrial.matches(state, level.getBlockState(pos))) yield unused(level, team, preparation, taken, Put.ALREADY);
                 if (!level.isEmptyBlock(pos) || !state.canSurvive(level, pos)) yield unused(level, team, preparation, taken, Put.BLOCKED);
                 if (occupied(level, pos)) yield Put.WAIT;
                 var stock = taken.isEmpty() ? take(team, preparation, unit, definition) : taken;
                 if (stock.isEmpty()) yield Put.SHORT;
                 if (!accepts(unit, definition).test(stock) || !level.setBlock(pos, state, Block.UPDATE_ALL)) yield unused(level, team, preparation, stock, Put.BLOCKED);
+                SteamTrial.install(level.getBlockEntity(pos), stock);
                 placed(level, pos, state);
                 yield Put.PLACED;
             }

@@ -2,7 +2,13 @@
 package com.teammoeg.frostedresearch.knowledge;
 
 import com.mojang.authlib.GameProfile;
+import com.teammoeg.caupona.blocks.pot.StewPotBlockEntity;
 import com.teammoeg.frostedresearch.FRContents;
+import com.teammoeg.frostedresearch.knowledge.item.ResearchNotes;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.registries.ForgeRegistries;
 import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeCondition;
 import com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval;
 import com.teammoeg.frostedresearch.knowledge.link.LinkRule;
@@ -45,6 +51,58 @@ import java.util.UUID;
 @GameTestHolder("frostedresearch_observation")
 @PrefixGameTestTemplate(false)
 public final class ObservationGameTests {
+    /** Exercise real pot snapshots and the same serialized note and slot used by the desk. */
+    @GameTest(template = "empty")
+    public static void boilingWaterRequiresActiveWaterBoiling(GameTestHelper helper) {
+        var observer = new Observer(helper);
+        try {
+            var local = new BlockPos(1, 1, 1);
+            helper.setBlock(local, ForgeRegistries.BLOCKS.getValue(new ResourceLocation("caupona", "stew_pot")));
+            var pot = (StewPotBlockEntity) helper.getBlockEntity(local);
+            var predicate = com.google.gson.JsonParser.parseString("""
+                {"kind":"observation","name":"pot","observation_type":"block","conditions":[
+                  {"field":"context.stew_pot","operator":"eq","value":{"state":"known","type":"string","text":"boiling_water"}}
+                ]}
+                """);
+            var slot = LinkRule.Slot.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, predicate)
+                .getOrThrow(false, helper::fail);
+            var condition = KnowledgeCondition.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, predicate)
+                .getOrThrow(false, helper::fail);
+            var errors = new ArrayList<String>();
+            slot.validate(errors);
+            condition.validate(errors);
+            helper.assertTrue(errors.isEmpty(), errors.toString());
+            java.util.function.Supplier<KnowledgeElement> sample = () -> KnowledgeElement.observation(
+                ObservationSampling.block(observer.player, helper.absolutePos(local)));
+            List<KnowledgeElement> negatives = new ArrayList<>();
+            negatives.add(sample.get());
+            pot.getTank().setFluid(new FluidStack(Fluids.WATER, 1000));
+            pot.proctype = StewPotBlockEntity.BOILING;
+            pot.working = true;
+            var boiling = sample.get();
+            pot.working = false;
+            negatives.add(sample.get());
+            pot.working = true;
+            pot.proctype = StewPotBlockEntity.COOKING;
+            negatives.add(sample.get());
+            pot.proctype = StewPotBlockEntity.BOILING;
+            pot.getTank().setFluid(new FluidStack(net.minecraftforge.common.ForgeMod.MILK.get(), 1000));
+            negatives.add(sample.get());
+            pot.getTank().setFluid(FluidStack.EMPTY);
+            negatives.add(sample.get());
+            for (var other : negatives)
+                helper.assertTrue(!slot.matches(other, TagLookup.SERVER) && !condition.matches(other),
+                    "Only active water boiling should match");
+            var note = ResearchNotes.create(boiling, "", "");
+            var restored = ResearchNotes.read(ItemStack.of(note.serializeNBT())).orElseThrow().element();
+            helper.assertTrue(restored.equals(boiling) && slot.matches(restored, TagLookup.SERVER)
+                && condition.matches(restored), "The saved observation must still match after the pot changes");
+            helper.succeed();
+        } finally {
+            observer.discard();
+        }
+    }
+
     @GameTest(template = "empty")
     public static void blockIdentityMatchesPlacedBlocksAndBlockItems(GameTestHelper helper) {
         var observer = new Observer(helper);

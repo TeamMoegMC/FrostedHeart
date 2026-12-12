@@ -161,7 +161,7 @@ public final class ExperimentSitePlan {
                     manual.add(new Line("prepare.short.blocked", List.of(ExperimentReport.Arg.text(1)), false, ExperimentReport.Tier.BASE));
                     continue;
                 }
-                if (!level.getBlockState(at).equals(part.state().rotate(rotation)))
+                if (!SteamTrial.matches(part.state().rotate(rotation), level.getBlockState(at)))
                     units.add(new Unit(Kind.APPARATUS, at, door, i, 1));
             }
         });

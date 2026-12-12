@@ -966,8 +966,11 @@ public final class KnowledgeService {
 
         var stageId = run.stageState().current();
         var updated = ResearchStages.update(this, run.withStages(run.stageState().success(task)));
-        state.recordResearch(updated);
+        var reviewed = ResearchStages.reviewExperiment(this, updated);
+        state.recordResearch(reviewed);
         awardStageFindings(run, updated, "research:" + runId + "/" + stageId);
+        ResearchStages.current(reviewed).flatMap(StageDefinition::experimentReview).ifPresent(review ->
+                produce(KnowledgeElement.idea(review.failureIdea()), new AcquisitionSource("research:" + runId + "/" + task, actor, time)));
         notifyChanged();
         return result(Status.SUCCESS, null);
     }

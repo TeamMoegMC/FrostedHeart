@@ -60,6 +60,7 @@ public final class ObservationPresentation {
         String lit = string(o, "block_state.lit"), open = string(o, "block_state.open");
         if (!lit.isEmpty()) lines.add(t(lit.equals("true") ? "observation.lit" : "observation.unlit"));
         if (open.equals("true")) lines.add(t("observation.open"));
+        if ("boiling_water".equals(string(o, "context.stew_pot"))) lines.add(t("observation.boiling_water"));
         return List.copyOf(lines);
     }
 

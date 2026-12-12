@@ -1,7 +1,7 @@
 # 观察、实物检索与研究笔记
 
 - Status: `Current`
-- Last verified: `2026-11-19`（物品现场采样与研究条件判重）
+- Last verified: `2026-12-12`（汤锅观察与笔记联络）
 - Scope: 世界、手持与容器观察、放大镜、间接记录预览、研究笔记身份和物品检索；不包含后续研究项目的证据提交规则。
 - Code anchors: [
   `ObservationSampling`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/observation/ObservationSampling.java)、[
@@ -75,6 +75,35 @@ ID。
 
 `Observation.Source` 分开保存来源机制 `kind`、实际观察者 `originalObserver`、组织 `organization` 和记录生成位置。主动观察机制为
 `player_observation`；物品检索为 `item_retrieval`。队伍本次接收方式保存在 `AcquisitionSource`，不覆盖原始来源。
+
+### 汤锅里的水正在沸腾
+
+玩家照常烧水，瞄准放好的汤锅按住观察键。普通观察与放大镜共用完成时的服务端采样。
+`ObservationSampling.sampleBlockEntity` 只在方块有方块实体时调用。Caupona 1.20.1-0.4.14 的
+`StewPotBlockEntity` 必须同时满足 `working`、`proctype == StewPotBlockEntity.BOILING` 和
+`getTank().getFluid().getFluid() == Fluids.WATER`。判定取决于工序，不推算水温。
+
+满足时只增加字符串 `context.stew_pot = boiling_water`，`ObservationPresentation.summary` 在观察记录和绘图台笔记中显示“锅里的水正在沸腾。”
+停火、煮牛奶、做汤、观察锅的物品以及缺少该字段的旧记录均不匹配。已记录的现象随笔记保留，联络时无需锅仍在工作。
+
+下例可作为联络规则 `inputs` 中的一个槽位。项目的 `KnowledgeCondition` 可复用同一对象并省略 `name`。
+
+```json
+{
+  "kind": "observation",
+  "name": "pot",
+  "observation_type": "block",
+  "conditions": [
+    {
+      "field": "context.stew_pot",
+      "operator": "eq",
+      "value": {"state": "known", "type": "string", "text": "boiling_water"}
+    }
+  ]
+}
+```
+
+新增特殊观察时，在同一方法按方块实体类型选取需要的 `context.<id>` 字符串或 `field.<id>` 数值，补充玩家可读的翻译和正反用例。无需保存方块实体 NBT 或增加每刻监听。
 
 ## 间接观察接口
 

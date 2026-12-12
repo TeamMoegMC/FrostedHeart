@@ -1,7 +1,7 @@
 # 旧研究目录与新项目衔接
 
 - Status: `Verified`（目录与现行替换映射）
-- Last verified: `2026-12-10`（简易高炉）
+- Last verified: `2026-12-13`（蒸汽动力）
 - Scope: TWR 旧研究的当前处置、旧存档承接与验证边界。
 - Code anchors: [LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)、[TeamResearchData](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java)、[KnowledgeService](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
@@ -20,7 +20,8 @@
 | thermos_T1 | the_winter_rescue:thermos | 915e5759ba344d58→thermos_design。旧档案仍可领取完成后未领的实物奖励 |
 | generator_T1 | the_winter_rescue:generator_t1 | 158adfb5d2a649d0→generator_t1_design，91c6a3ae87914f7a→generator_t1_construction。实物奖励沿用原领取状态 |
 | transmission_machinery | the_winter_rescue:transmission_machinery | 6aa606dd64b94197→shaft_design，7866174699b54cd8→hand_crank_design，afbec057af9c49af→bronze_cogwheel_design，a6ea06ff08b4a27→bronze_cogwheel_design |
-| fluid_transport | the_winter_rescue:fluid_transport | bb870b08370d472f→fluid_pipe_design，9bb14fc7e47640d6→mechanical_pump_design，31145c0bc7d4435b→fluid_tank_design。完整研究另授转子设计 |
+| fluid_transport | the_winter_rescue:fluid_transport | 管道已直接开放。9bb14fc7e47640d6→mechanical_pump_design，31145c0bc7d4435b→fluid_tank_design。完整研究另授转子设计 |
+| steam_powerd | the_winter_rescue:steam_powerd | 青铜、铸铁和钢的引擎与飞轮六项逐项映射。旧完成档补领缺少的实物，见[蒸汽动力](../knowledge/steam-power.md) |
 | mixer | the_winter_rescue:material_mixing | ffd2c74f98494956→mechanical_mixer_design。工作盆配方公开，原工作盆奖励保留在旧档案 |
 | simple_machines | the_winter_rescue:powered_millstone、the_winter_rescue:encased_fan | dc0086f2b0a04669→动力石磨设计，3d71b57970614d47→鼓风机设计。动力石磨承担旧前置。旧项目完成时同时取得转子设计 |
 | mechanical_press | the_winter_rescue:mechanical_press | 1d1635e0077042fa→辊压机设计。新项目直接要求齿轮设计 |
@@ -107,7 +108,7 @@
 | `soil_thermometer` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/soil_thermometer.json) |
 | `squeezer` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/squeezer.json) |
 | `steam_heater` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/steam_heater.json) |
-| `steam_powerd` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/steam_powerd.json) |
+| `steam_powerd` | [蒸汽动力](../knowledge/steam-power.md) | [新项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/steam_powerd.json) |
 | `steam_turbine` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/steam_turbine.json) |
 | `stering_generator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/stering_generator.json) |
 | `storage_bucket` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/storage_bucket.json) |

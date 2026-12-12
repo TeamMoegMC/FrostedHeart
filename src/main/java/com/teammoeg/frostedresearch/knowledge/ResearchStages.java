@@ -50,7 +50,7 @@ public final class ResearchStages {
     }
 
     /**
-     * Resolves a trial's review at the moment its last experiment settles. Entering the selected stage immediately
+     * Resolves a review as the preceding experiment or minigame finishes. Entering the selected stage immediately
      * preserves this decision across later discoveries, repeated table callbacks, and saving the world.
      */
     public static ResearchHistory reviewExperiment(KnowledgeService service, ResearchHistory run) {

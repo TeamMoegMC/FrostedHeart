@@ -24,6 +24,7 @@ import com.teammoeg.frostedresearch.knowledge.game.FoldlineGame;
 import com.teammoeg.frostedresearch.knowledge.game.DraftingSheet;
 import com.teammoeg.frostedresearch.knowledge.game.DeskDrawing;
 import com.teammoeg.frostedresearch.knowledge.game.NestingGame;
+import com.teammoeg.frostedresearch.knowledge.game.CylinderGame;
 import net.minecraft.resources.ResourceLocation;
 import java.util.function.LongFunction;
 import com.teammoeg.frostedresearch.knowledge.network.KnowledgeWorkbenchActionPacket.Action;
@@ -178,6 +179,31 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         if (level.isEmpty()) return new CompoundTag();
         return drawingAction(service, player, run, task, action, expected, layout, FoldlineGame.ID,
                 level.getAsInt(), "mirrors", seed -> new FoldlineGame(level.getAsInt(), seed));
+    }
+
+    /** Store the cylinder with the other drawings, keyed by research run and task. */
+    public CompoundTag cylinderAction(ServerPlayer player, UUID run, String task, String gesture, String coordinates) {
+        var service = KnowledgeService.forPlayer(player);
+        if (service.minigameLevel(run, task, CylinderGame.ID).isEmpty()) return new CompoundTag();
+        var tasks = foldlineDrafts.getCompound(run.toString());
+        var board = CylinderGame.load(tasks.getCompound(task).getCompound("cylinder"));
+        if (!gesture.isEmpty()) {
+            String[] parts = coordinates.split(",", 2);
+            if (parts.length != 2) return board.save();
+            try {
+                board.apply(gesture, Integer.parseInt(parts[0]), Integer.parseInt(parts[1]));
+            } catch (NumberFormatException ignored) {
+                return board.save();
+            }
+            if (board.phase() == CylinderGame.Phase.DONE)
+                service.recordMinigameWin(run, task, CylinderGame.ID);
+            var paper = new CompoundTag();
+            paper.put("cylinder", board.save());
+            tasks.put(task, paper);
+            foldlineDrafts.put(run.toString(), tasks);
+            setChanged();
+        }
+        return board.save();
     }
 
     public CompoundTag nestingAction(ServerPlayer player, UUID run, String task, Action action, String expected, String layout) {

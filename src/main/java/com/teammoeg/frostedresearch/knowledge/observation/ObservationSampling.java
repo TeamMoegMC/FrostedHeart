@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.teammoeg.caupona.blocks.pot.StewPotBlockEntity;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClimate;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClockSource;
@@ -39,6 +40,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -53,8 +56,17 @@ public final class ObservationSampling {
         Map<String, ObservationValue> values = environment(player, Vec3.atLowerCornerOf(position));
         for (Property<?> property : state.getProperties())
             values.put("block_state." + property.getName(), ObservationValue.known(propertyName(state, property)));
+        if (state.hasBlockEntity())
+            sampleBlockEntity(player.level().getBlockEntity(position), values);
         return new Observation(UUID.randomUUID(), Observation.Type.BLOCK,
                 BuiltInRegistries.BLOCK.getKey(state.getBlock()), values, source(player), Optional.empty());
+    }
+
+    /** Capture only selected phenomena at completion. Missing or unrelated entities add no fields. */
+    private static void sampleBlockEntity(BlockEntity entity, Map<String, ObservationValue> values) {
+        if (entity instanceof StewPotBlockEntity pot && pot.working && pot.proctype == StewPotBlockEntity.BOILING
+                && pot.getTank().getFluid().getFluid() == Fluids.WATER)
+            values.put("context.stew_pot", ObservationValue.known("boiling_water"));
     }
 
     public static Observation entity(ServerPlayer player, Entity target) {

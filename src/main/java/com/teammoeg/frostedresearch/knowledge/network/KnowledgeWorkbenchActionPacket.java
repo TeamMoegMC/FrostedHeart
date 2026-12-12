@@ -61,7 +61,7 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
         START_FOLDLINE, EDIT_FOLDLINE, STAMP_FOLDLINE, REROLL_FOLDLINE,
         START_NESTING, EDIT_NESTING, STAMP_NESTING, REROLL_NESTING,
         OPEN_DRAFT, EDIT_DRAFT, CHECK_DRAFT, TIMER_DRAFT,
-        CREATIVE_START_RESEARCH, CREATIVE_COMPLETE_RESEARCH, AUTO_START, AUTO_CANCEL, AUTO_FINISH
+        CREATIVE_START_RESEARCH, CREATIVE_COMPLETE_RESEARCH, AUTO_START, AUTO_CANCEL, AUTO_FINISH, CYLINDER
     }
 
     public static final int REQUIREMENT_LIMIT = 64;
@@ -235,6 +235,7 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
                     var view = desk.foldlineAction(player, run(), requirement, action, title, remarks);
                     response.put("foldline", view);
                 }
+                case CYLINDER -> response.put("cylinder", desk.cylinderAction(player, run(), requirement, title, remarks));
                 case START_NESTING, EDIT_NESTING, STAMP_NESTING, REROLL_NESTING ->
                         response.put("nesting", desk.nestingAction(player, run(), requirement, action, title, remarks));
                 case AUTO_START, AUTO_CANCEL, AUTO_FINISH ->
