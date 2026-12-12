@@ -1,0 +1,4 @@
+{"parent":"minecraft:block/block","textures":{"particle": "#steel", "steel": "frostedheart:block/steel_block"},
+ "elements":[
+  {"from":[12.15,4,5.25],"to":[13.35,5.2,10.75],"faces":{"up":{"texture":"#steel"},"down":{"texture":"#steel"},"north":{"texture":"#steel"},"south":{"texture":"#steel"},"west":{"texture":"#steel"},"east":{"texture":"#steel"}}}
+ ]}

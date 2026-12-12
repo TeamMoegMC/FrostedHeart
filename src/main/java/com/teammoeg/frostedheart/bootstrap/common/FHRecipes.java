@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.bootstrap.common;
 
+import com.teammoeg.frostedheart.content.assembly.AssemblyPlan;
 import com.mojang.serialization.Codec;
 import com.teammoeg.chorda.Chorda;
 import com.teammoeg.chorda.recipe.CodecRecipeSerializer;
@@ -95,6 +96,7 @@ public class FHRecipes {
 		NutritionRecipe.TYPE = createRecipeType("diet_override");
 		ItemResourceAmountRecipe.TYPE = createRecipeType("item_resource_amount");
 		BiomeMineResourceRecipe.TYPE = createRecipeType("biome_mine_resource");
+		AssemblyPlan.TYPE = createCodecRecipeType("hand_assembly", AssemblyPlan.CODEC);
 		ArmorTempData.TYPE = createCodecRecipeType("armor_temp", ArmorTempData.CODEC);
 		BiomeTempData.TYPE = createCodecRecipeType("biome_temp", BiomeTempData.CODEC);
 		BlockTempData.TYPE = createCodecRecipeType("block_temp", BlockTempData.CODEC);

@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.bootstrap.common;
 
+import com.teammoeg.frostedheart.content.assembly.AssemblyTableEntity;
 import com.teammoeg.frostedheart.content.climate.block.sensor.*;
 
 import com.teammoeg.frostedheart.content.town.buildings.dispatch.*;
@@ -97,6 +98,9 @@ public class FHBlockEntityTypes {
     public static final RegistryObject<BlockEntityType<DebugHeaterTileEntity>> DEBUGHEATER = REGISTER.register(
             "debug_heater", makeType(DebugHeaterTileEntity::new,  FHBlocks.DEBUG_HEATER::get)
     );
+    public static final RegistryObject<BlockEntityType<AssemblyTableEntity>> ASSEMBLY_TABLE = REGISTER.register(
+            "cast_iron_assembly_table", makeType(AssemblyTableEntity::new, FHBlocks.ASSEMBLY_TABLE::get));
+
     public static final RegistryObject<BlockEntityType<ChargerTileEntity>> CHARGER = REGISTER.register(
             "charger", makeType(ChargerTileEntity::new, FHBlocks.CHARGER::get)
     );

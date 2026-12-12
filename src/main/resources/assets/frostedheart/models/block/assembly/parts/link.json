@@ -1,0 +1,5 @@
+{"parent":"minecraft:block/block","textures":{"particle": "#iron", "iron": "frostedheart:block/cast_iron_block", "light": "frostedheart:block/stainless_steel_block"},
+ "elements":[
+  {"from":[8.9,4.05,7.3],"to":[13,5.15,8.7],"faces":{"up":{"texture":"#iron"},"down":{"texture":"#iron"},"north":{"texture":"#iron"},"south":{"texture":"#iron"},"west":{"texture":"#iron"},"east":{"texture":"#iron"}}},
+  {"from":[11.8,3.8,7],"to":[13.5,5.4,9],"faces":{"up":{"texture":"#light"},"down":{"texture":"#light"},"north":{"texture":"#light"},"south":{"texture":"#light"},"west":{"texture":"#light"},"east":{"texture":"#light"}}}
+ ]}

@@ -1,0 +1,6 @@
+{"parent":"minecraft:block/block","textures":{"particle": "#bronze", "bronze": "frostedheart:block/bronze_block", "steel": "frostedheart:block/steel_block", "dark": "minecraft:block/polished_blackstone"},
+ "elements":[
+  {"from":[5.6,0.3,5.6],"to":[10.4,3.6,10.4],"faces":{"up":{"texture":"#bronze"},"down":{"texture":"#bronze"},"north":{"texture":"#bronze"},"south":{"texture":"#bronze"},"west":{"texture":"#bronze"},"east":{"texture":"#bronze"}}},
+  {"from":[6.4,3.6,6.4],"to":[9.6,4,9.6],"faces":{"up":{"texture":"#steel"},"down":{"texture":"#steel"},"north":{"texture":"#steel"},"south":{"texture":"#steel"},"west":{"texture":"#steel"},"east":{"texture":"#steel"}}},
+  {"from":[7.1,4,7.1],"to":[8.9,4.1,8.9],"faces":{"up":{"texture":"#dark"},"down":{"texture":"#dark"},"north":{"texture":"#dark"},"south":{"texture":"#dark"},"west":{"texture":"#dark"},"east":{"texture":"#dark"}}}
+ ]}

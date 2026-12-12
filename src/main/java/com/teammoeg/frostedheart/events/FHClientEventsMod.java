@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.events;
 
+import com.teammoeg.frostedheart.content.assembly.AssemblyTableRenderer;
 import blusunrize.immersiveengineering.api.EnumMetals;
 import blusunrize.immersiveengineering.common.register.IEBlocks;
 import com.simibubi.create.AllBlocks;
@@ -366,6 +367,7 @@ public class FHClientEventsMod {
 		FHMain.LOGGER.info("===========Dynamic Block Renderers========");
         event.registerBlockEntityRenderer(FHMultiblocks.Registration.GENERATOR_T1.masterBE().get(), T1GeneratorRenderer::new);
         event.registerBlockEntityRenderer(FHMultiblocks.Registration.GENERATOR_T2.masterBE().get(), T2GeneratorRenderer::new);
+        event.registerBlockEntityRenderer(FHBlockEntityTypes.ASSEMBLY_TABLE.get(), AssemblyTableRenderer::new);
         event.registerBlockEntityRenderer(FHBlockEntityTypes.CHARGER.get(), ChargerDockRenderer::new);
         
         

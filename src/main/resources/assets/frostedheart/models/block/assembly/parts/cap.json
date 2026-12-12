@@ -1,0 +1,5 @@
+{"parent":"minecraft:block/block","textures":{"particle": "#bronze", "iron": "frostedheart:block/cast_iron_block", "bronze": "frostedheart:block/bronze_block"},
+ "elements":[
+  {"from":[0.8,1.6,4.6],"to":[1.5,7.6,11.4],"faces":{"up":{"texture":"#iron"},"down":{"texture":"#iron"},"north":{"texture":"#iron"},"south":{"texture":"#iron"},"west":{"texture":"#iron"},"east":{"texture":"#iron"}}},
+  {"from":[0.35,2.35,5.35],"to":[0.8,6.85,10.65],"faces":{"up":{"texture":"#bronze"},"down":{"texture":"#bronze"},"north":{"texture":"#bronze"},"south":{"texture":"#bronze"},"west":{"texture":"#bronze"},"east":{"texture":"#bronze"}}}
+ ]}

@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.bootstrap.common;
 
+import com.teammoeg.frostedheart.content.assembly.AssemblyTableBlock;
 import com.teammoeg.frostedheart.content.climate.block.sensor.*;
 
 import com.teammoeg.frostedheart.content.town.buildings.dispatch.*;
@@ -2328,6 +2329,13 @@ public class FHBlocks {
             .register();
 
     // CHARGER
+    public static final BlockEntry<AssemblyTableBlock> ASSEMBLY_TABLE = REGISTRATE.block("cast_iron_assembly_table", AssemblyTableBlock::new)
+            .properties(p -> p.mapColor(MapColor.METAL).sound(SoundType.METAL).strength(3, 8).noOcclusion())
+            .blockstate(FHBlockStateGen.existed())
+            .tag(FHTags.Blocks.METAL_MACHINES.tag)
+            .item().model(FHBlockStateGen.existingItemModel()).build()
+            .lang("Cast Iron Assembly Table").register();
+
     public static final BlockEntry<ChargerBlock> CHARGER = REGISTRATE.block("charger", ChargerBlock::new)
             .properties(t -> t.mapColor(MapColor.STONE)
                     .sound(SoundType.METAL)

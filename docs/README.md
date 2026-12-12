@@ -7,6 +7,7 @@ This directory explains implemented, player-facing game systems. Source, configu
 | Town management               | [town/README.md](town/README.md)                         | Transitional |
 | Curiosity encounter           | [boss/README.md](boss/README.md)                         | Transitional |
 | Nutrition                     | [nutrition/README.md](nutrition/README.md)               | Current      |
+| 铸铁装配台                     | [hand-assembly.md](hand-assembly.md)                   | Current      |
 | Frosted Research              | [research/README.md](research/README.md)                 | Current      |
 | Knowledge and staged research | [knowledge/README.md](knowledge/README.md)               | Current      |
 | Climate and temperature       | [climate/README.md](climate/README.md)                   | Transitional      |

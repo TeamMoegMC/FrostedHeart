@@ -42,7 +42,7 @@ public final class SteamTrial {
         return ENGINE.equals(item) || WHEEL.equals(item);
     }
 
-    /** Called once when the mechanical crafter actually produces its output. */
+    /** Called once when a mechanical crafter or hand assembly table finishes its output. */
     public static ItemStack crafted(ServerLevel level, UUID owner, ItemStack output) {
         if (owner == null || output.isEmpty() || !component(BuiltInRegistries.ITEM.getKey(output.getItem()))) return output;
         var team = CTeamDataManager.INSTANCE.get(owner);

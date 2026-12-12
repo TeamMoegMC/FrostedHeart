@@ -1,0 +1,5 @@
+{"parent":"minecraft:block/block","textures":{"particle": "#bronze", "bronze": "frostedheart:block/bronze_block", "cu": "minecraft:block/cut_copper"},
+ "elements":[
+  {"from":[11.7,3.4,5.5],"to":[15.8,5.8,6.9],"faces":{"up":{"texture":"#bronze"},"down":{"texture":"#bronze"},"north":{"texture":"#bronze"},"south":{"texture":"#bronze"},"west":{"texture":"#bronze"},"east":{"texture":"#bronze"}}},
+  {"from":[14,3,5.4],"to":[16,6.2,7.0],"faces":{"up":{"texture":"#cu"},"down":{"texture":"#cu"},"north":{"texture":"#cu"},"south":{"texture":"#cu"},"west":{"texture":"#cu"},"east":{"texture":"#cu"}}}
+ ]}

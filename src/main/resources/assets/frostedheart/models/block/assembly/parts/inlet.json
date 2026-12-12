@@ -1,0 +1,6 @@
+{"parent":"minecraft:block/block","textures":{"particle": "#cu", "steel": "frostedheart:block/steel_block", "dark": "minecraft:block/polished_blackstone", "cu": "minecraft:block/cut_copper"},
+ "elements":[
+  {"from":[-1,3.6,7],"to":[0.35,5.6,9],"faces":{"up":{"texture":"#cu"},"down":{"texture":"#cu"},"north":{"texture":"#cu"},"south":{"texture":"#cu"},"west":{"texture":"#cu"},"east":{"texture":"#cu"}}},
+  {"from":[-1.5,3,6.4],"to":[-1,6.2,9.6],"faces":{"up":{"texture":"#steel"},"down":{"texture":"#steel"},"north":{"texture":"#steel"},"south":{"texture":"#steel"},"west":{"texture":"#steel"},"east":{"texture":"#steel"}}},
+  {"from":[-1.6,3.7,7.1],"to":[-1.5,5.5,8.9],"faces":{"up":{"texture":"#dark"},"down":{"texture":"#dark"},"north":{"texture":"#dark"},"south":{"texture":"#dark"},"west":{"texture":"#dark"},"east":{"texture":"#dark"}}}
+ ]}
