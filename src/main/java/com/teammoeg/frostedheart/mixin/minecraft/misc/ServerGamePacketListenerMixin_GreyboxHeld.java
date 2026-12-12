@@ -1,6 +1,6 @@
 package com.teammoeg.frostedheart.mixin.minecraft.misc;
 
-import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxActions;
+import com.teammoeg.frostedheart.content.handheld.firearms.WeaponServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.spongepowered.asm.mixin.Mixin;
@@ -17,6 +17,6 @@ public abstract class ServerGamePacketListenerMixin_GreyboxHeld {
     @Inject(method = {"handleSetCarriedItem", "handlePlayerAction", "handleContainerClick",
             "handlePickItem", "handleSetCreativeModeSlot"}, at = @At("RETURN"))
     private void fh$observeGreyboxHeldMutation(CallbackInfo callback) {
-        GreyboxActions.onHeldMutation(player);
+        WeaponServer.onHeldMutation(player);
     }
 }

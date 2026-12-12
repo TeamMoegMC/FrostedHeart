@@ -620,6 +620,27 @@ def release(stage, generated, check):
     return bool(changed)
 
 
+def sound_tracks(animations, clips, sounds):
+    """Export the editor's sound keys by clip. Preview file paths stay on the author's machine."""
+    tracks = {}
+    for clip, source in clips.items():
+        animation = animations['animation.' + source]
+        effects = animation['animators'].get('effects', {})
+        cues = []
+        for key in effects.get('keyframes', []):
+            if key.get('channel') != 'sound':
+                continue
+            for point in key.get('data_points', []):
+                event = point.get('effect', '').strip()
+                if event not in sounds:
+                    print(f'Ignoring unbound sound {event!r} in {clip}')
+                    continue
+                cues.append({'seconds': round(key['time'], 6), 'sound': event})
+        if cues:
+            tracks[clip] = sorted(cues, key=lambda cue: cue['seconds'])
+    return tracks
+
+
 def generate(gltf, marked_project, output, profile):
     project = json.loads(marked_project.read_bytes())
     scene = Scene(gltf, profile)
@@ -639,6 +660,9 @@ def generate(gltf, marked_project, output, profile):
     reload_slots, cadence = compile_reload(settings, native, rig)
     action_slots, magazine_timing, cycle_timing = compile_actions(settings, native, rig)
     display['clips'] = {**display.get('clips', {}), **reload_slots, **action_slots}
+    audio = sound_tracks(native, settings['clips'], display.get('sounds', {}))
+    if audio:
+        display['soundTracks'] = audio
     server = dict(profile.gameplay)
     if magazine_timing:
         server['magazineTiming'] = {**server.get('magazineTiming', {}), **magazine_timing}
@@ -655,7 +679,6 @@ def generate(gltf, marked_project, output, profile):
         path = profile.clip_file(name)
         write_json(assets / path, clip)
         rig['clips'][name] = profile.location(path)
-    rig['clips'].update({name: spec['file'] for name, spec in settings.get('studies', {}).get('clips', {}).items()})
     write_json(assets / profile.rig_file, rig, 2)
     views = export_view_tracks(scene, native, eye, root, np.asarray(rig['hipView']))
     views.update({name: {'keys': keys} for name, keys in aimed_views.items()})

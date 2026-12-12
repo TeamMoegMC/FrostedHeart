@@ -405,7 +405,6 @@ public final class ThermalCellArena implements MaterialStateAccess {
         materialProfileIds[slot] = profileId;
         materialIncarnations[slot] = Math.incrementExact(nextMaterialIncarnation);
         nextMaterialIncarnation = materialIncarnations[slot];
-        initialTemperatureC = law.initialTemperatureC(initialTemperatureC);
         materialBranches[slot] = law.initialBranch(initialTemperatureC);
         capacityJPerK[slot] = law.capacityJPerK();
         inverseCapacityKPerJ[slot] = 1 / law.capacityJPerK();

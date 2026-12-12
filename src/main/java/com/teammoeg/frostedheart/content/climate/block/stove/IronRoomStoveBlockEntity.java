@@ -125,10 +125,10 @@ public class IronRoomStoveBlockEntity extends BlockEntity {
     public static void serverTick(Level level, BlockPos pos, BlockState state, IronRoomStoveBlockEntity stove) {
         if (!(level instanceof ServerLevel server) || !state.getValue(IronRoomStoveBlock.LIT)) return;
         if (stove.fuelTicks > 0) {
+            if (!MinecraftThermalInput.onStoveOutput(server, pos, HEAT_PROFILE, OUTPUT_W)) return;
             stove.fuelTicks--;
             // This block has no comparator output. Preserve exact save dirtiness without updating neighbors every tick.
             level.blockEntityChanged(pos);
-            MinecraftThermalInput.onStoveOutput(server, pos, HEAT_PROFILE, OUTPUT_W);
         }
         if (stove.fuelTicks == 0)
             level.setBlock(pos, state.setValue(IronRoomStoveBlock.LIT, false), Block.UPDATE_ALL);

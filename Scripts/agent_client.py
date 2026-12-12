@@ -39,6 +39,7 @@ Apart from the bridge class, the client has the same mods and data as a plain ./
     cui-add <JSON>                 construct/add child: selector, class, args, optional parameterTypes
     cui-get <JSON>                 read property/field: selector, field, optional direct
     cui-set <JSON>                 set property/field: selector, field, value, optional direct
+    heldframes <1..240>            capture once per rendered client tick with matching held-view diagnostics
     screenshot [name]              save a PNG of the next frame and return its path
     wait <ticks>                   wait for game ticks
     roads setup|populate|status    disposable town-road fixture / real residents / rendering observations

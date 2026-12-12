@@ -131,6 +131,7 @@ public final class StoveThermalGameTests {
             FHMain.LOGGER.info("STOVE_NATIVE_ROOM,sealedAirC={},openAirC={},sealedAboveNaturalC={},openAboveNaturalC={},priorGapC={},ticksSinceOpen={},cassetteAirJ=200,cassetteRadiationJ=0",
                     a.airTemperatureC(), b.airTemperatureC(), da, db, baselineGap[0], a.airSampleTick() - opened[0]);
         }).thenExecute(() -> {
+            user.setShiftKeyDown(true);
             use(level, user, sealed, Direction.SOUTH, .5, .45, .94); // pause
             level.destroyBlock(vented, false); // break while emitting
         }).thenIdle(24).thenExecute(() -> {
@@ -175,6 +176,10 @@ public final class StoveThermalGameTests {
             burning[0] = rise;
         }).thenExecute(() -> {
             user.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            use(level, user, pos, Direction.SOUTH, .5, .45, .94);
+            h.assertTrue(level.getBlockState(pos).getValue(IronRoomStoveBlock.LIT), "inspection does not extinguish");
+            assertIronSource(h, level, index(level, pos), pos);
+            user.setShiftKeyDown(true);
             use(level, user, pos, Direction.SOUTH, .5, .45, .94);
             paused[0] = level.getGameTime();
             h.assertTrue(!level.getBlockState(pos).getValue(IronRoomStoveBlock.LIT), "the same stove is now paused");

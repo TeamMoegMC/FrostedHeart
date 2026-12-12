@@ -16,10 +16,7 @@
     "chamber_pose_loaded": "frostedheart:animations/handheld/woodtrim/chamber_pose_loaded.json",
     "inspect_chamber_loaded": "frostedheart:animations/handheld/woodtrim/inspect_chamber_loaded.json",
     "reload_chamber_empty": "frostedheart:animations/handheld/woodtrim/reload_chamber_empty.json",
-    "reload_chamber_loaded": "frostedheart:animations/handheld/woodtrim/reload_chamber_loaded.json",
-    "return_to_idle": "frostedheart:animations/handheld/woodtrim/return_to_idle.json",
-    "tail_flex": "frostedheart:animations/handheld/woodtrim/tail_flex.json",
-    "pose_compare": "frostedheart:animations/handheld/woodtrim/pose_compare.json"
+    "reload_chamber_loaded": "frostedheart:animations/handheld/woodtrim/reload_chamber_loaded.json"
   },
   "skinMount": {
     "fh_grip_main": [
@@ -53,9 +50,9 @@
     "fh_grip_support": [
       0.9950032,
       -0.0998334,
-      -0.0,
-      0.0998334,
-      0.9950032,
+      0.0,
+      0.1198,
+      1.1940034,
       -0.0,
       0.0,
       0.0,
@@ -67,9 +64,9 @@
     "fh_grip_left_support": [
       0.9950032,
       0.0998334,
-      0.0,
-      -0.0998334,
-      0.9950032,
+      -0.0,
+      -0.1198,
+      1.1940034,
       -0.0,
       0.0,
       0.0,
@@ -120,18 +117,18 @@
     ],
     "fh_grip_support": [
       0.0,
-      -0.5142937,
-      -0.5527636,
-      -0.6557091,
-      0.4782642,
-      0.4497884,
-      -0.7542902,
-      0.7118745,
-      -0.7015289,
+      -0.5058684,
+      -0.5448295,
+      -0.6687735,
+      0.4871671,
+      0.459367,
+      -0.7427316,
+      0.7118746,
+      -0.7015288,
       0.0330437,
-      -0.0275562,
-      -0.1117703,
-      -0.98688
+      0.0074436,
+      -0.0592707,
+      -0.9956302
     ],
     "fh_grip_left_main": [
       0.0,

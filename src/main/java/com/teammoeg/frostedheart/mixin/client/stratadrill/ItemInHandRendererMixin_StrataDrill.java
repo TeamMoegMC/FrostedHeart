@@ -20,7 +20,7 @@
 package com.teammoeg.frostedheart.mixin.client.stratadrill;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.teammoeg.frostedheart.content.handheld.firearms.greybox.client.FrostspineHeldRenderer;
+import com.teammoeg.frostedheart.content.handheld.firearms.client.FirstPersonRenderer;
 import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillAssembly;
 import com.teammoeg.frostedheart.content.handheld.stratadrill.client.StrataDrillHands;
 import com.teammoeg.frostedheart.content.handheld.stratadrill.client.StrataDrillHeldRenderer;
@@ -63,7 +63,7 @@ public class ItemInHandRendererMixin_StrataDrill {
                                     MultiBufferSource buffers, int light, CallbackInfo callback) {
         if (StrataDrillHands.firstPerson(player, hand, stack, this.offHandItem, partialTick, equip,
                 poses, buffers, light)
-                || FrostspineHeldRenderer.firstPerson(player, hand, stack, this.offHandItem,
+                || FirstPersonRenderer.firstPerson(player, hand, stack, this.offHandItem,
                         partialTick, equip, poses, buffers, light)) {
             callback.cancel();
         }

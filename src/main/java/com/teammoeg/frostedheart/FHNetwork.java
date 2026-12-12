@@ -28,9 +28,9 @@ import com.teammoeg.frostedheart.content.scenario.network.*;
 import com.teammoeg.frostedheart.content.steamenergy.EndPointDataPacket;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetworkRequestC2SPacket;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetworkResponseS2CPacket;
-import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxDisplay;
-import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxFeature;
-import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxInput;
+import com.teammoeg.frostedheart.content.handheld.firearms.WeaponSnapshot;
+import com.teammoeg.frostedheart.content.handheld.firearms.WeaponPrototypes;
+import com.teammoeg.frostedheart.content.handheld.firearms.WeaponInput;
 import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillMaterials;
 import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillWorkPacket;
 import com.teammoeg.frostedheart.content.town.citizen.sync.C2SCitizenActionPacket;
@@ -78,7 +78,7 @@ import com.teammoeg.frostedheart.item.snowsack.network.ToggleDeleteOverflowMessa
 
 public class FHNetwork extends CBaseNetwork {
     @Override
-    protected String protocolVersion(String modVersion) { return modVersion + ":town-view-1:building-data-3:town-ui-3:infrared-stream-1:citizen-road-1:soil-thermometer-4:stratadrill-work-1:stratadrill-materials-1:station-supplies-2:station-plan-2:firearms-8" + (GreyboxFeature.CHARGE_PROTOTYPE ? ":charge-prototype-1" : ""); }
+    protected String protocolVersion(String modVersion) { return modVersion + ":town-view-1:building-data-3:town-ui-3:infrared-stream-1:citizen-road-1:soil-thermometer-4:stratadrill-work-1:stratadrill-materials-1:station-supplies-2:station-plan-2:firearms-9" + (WeaponPrototypes.CHARGE_PROTOTYPE ? ":charge-prototype-1" : ""); }
 	private FHNetwork() {
 		super(FHMain.MODID);
 	}
@@ -223,7 +223,7 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("infrared_continue_c2s", FHContinueInfraredViewPacket.class);
         registerMessage("stratadrill_work", StrataDrillWorkPacket.class);
         registerMessage("stratadrill_cutters", StrataDrillMaterials.Sync.class);
-        registerMessage("firearm_greybox_input", GreyboxInput.class);
-        registerMessage("firearm_greybox_display", GreyboxDisplay.class);
+        registerMessage("firearm_greybox_input", WeaponInput.class);
+        registerMessage("firearm_greybox_display", WeaponSnapshot.class);
     }
 }

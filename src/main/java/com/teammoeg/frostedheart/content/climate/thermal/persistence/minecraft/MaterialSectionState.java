@@ -30,7 +30,6 @@ import com.teammoeg.frostedheart.content.climate.thermal.mesh.PagePublication;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.ThermalRetentionPolicy;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ThermalSignatureTable;
-import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.query.QueryPublication;
 
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
@@ -42,6 +41,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -336,7 +336,7 @@ public final class MaterialSectionState {
                 energy = changeSample.enthalpyJ();
                 branch = changeSample.branch();
             }
-            if (cause == REPLACE) energy = nextLaw.enthalpyAtTemperature(nextLaw.initialTemperatureC(naturalC));
+            if (cause == REPLACE) energy = nextLaw.enthalpyAtTemperature(naturalC);
             else if (cause == MASS_CHANGE)
                 energy = state.law(index).afterMassChange(energy, nextLaw, naturalC);
             else if (cause == GAMEPLAY_TRANSITION)
@@ -853,7 +853,10 @@ public final class MaterialSectionState {
         MaterialThermalLaw[] laws = new MaterialThermalLaw[palette.size()];
         for (int index = 0; index < palette.size(); index++) {
             CompoundTag entry = palette.getCompound(index);
-            stateIds[index] = readState(entry.getCompound("state"));
+            var state = NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), entry.getCompound("state"));
+            // Older saves tracked lava. Leave its law absent so only those rows are skipped below.
+            if (state.is(Blocks.LAVA)) continue;
+            stateIds[index] = Block.getId(state);
             double capacity = entry.getDouble("capacity"), offset = entry.getDouble("offset");
             if (!Double.isFinite(capacity) || capacity <= 0 || !Double.isFinite(offset)) continue;
             laws[index] =
@@ -861,8 +864,7 @@ public final class MaterialSectionState {
                             capacity,
                             offset,
                             readEdge(entry, "heating"),
-                            readEdge(entry, "cooling"),
-                            MinecraftThermalProfiles.freshTemperatureC(Block.BLOCK_STATE_REGISTRY.byId(stateIds[index])));
+                            readEdge(entry, "cooling"));
         }
         short[] positions = new short[energies.length];
         double[] enthalpies = new double[energies.length];
