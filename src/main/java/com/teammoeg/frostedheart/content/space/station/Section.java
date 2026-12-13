@@ -20,7 +20,7 @@
 package com.teammoeg.frostedheart.content.space.station;
 
 /**
- * A built section occupying one {@link StationSlot} of a station ring.
+ * A built section anchored at one {@link StationSlot} of a station ring.
  * <p>
  * Implementations provide the type-specific work. The station only owns placement and iteration; it never invents a
  * section's behaviour.
@@ -43,4 +43,9 @@ public interface Section {
      * @param time    station tick or settlement time, defined by the caller
      */
     void work(SpaceStation station, int time);
+
+    /** Number of consecutive slots occupied clockwise, including the anchor. */
+    default int getSlotCount() {
+        return 1;
+    }
 }

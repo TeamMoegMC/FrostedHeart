@@ -453,8 +453,8 @@ public final class TiledThermalField implements AutoCloseable {
                     frame.signatures[cell] = captured[tile.pageCell(cell)];
                     var law = law(frame.signatures[cell]);
                     if (law != null) {
-                        double natural = tile.natural[cell];
-                        frame.h[cell] = law.enthalpyAtTemperature(natural); frame.branches[cell] = law.initialBranch(natural);
+                        double initialC = law.initialTemperatureC(tile.natural[cell]);
+                        frame.h[cell] = law.enthalpyAtTemperature(initialC); frame.branches[cell] = law.initialBranch(initialC);
                         if (law != airLaw && frame == tile.frames[0])
                             frame.materialGenerations[cell] = nextMaterialGeneration = Math.incrementExact(nextMaterialGeneration);
                     }
@@ -572,8 +572,11 @@ public final class TiledThermalField implements AutoCloseable {
                     next.current().signatures[cell] = ThermalSignatureTable.UNRESOLVED;
                     var frame = next.working();
                     frame.signatures[cell] = signature; frame.materialGenerations[cell] = generation;
-                    double natural = next.natural[cell];
-                    if (law != null) { frame.h[cell] = law.enthalpyAtTemperature(natural); frame.branches[cell] = law.initialBranch(natural); }
+                    if (law != null) {
+                        double initialC = law.initialTemperatureC(next.natural[cell]);
+                        frame.h[cell] = law.enthalpyAtTemperature(initialC);
+                        frame.branches[cell] = law.initialBranch(initialC);
+                    }
                     next.changes[cell] = (byte) (1 << Change.PHYSICAL.ordinal()); next.geometryChanged = true;
                 }
             }
@@ -1007,14 +1010,28 @@ public final class TiledThermalField implements AutoCloseable {
     private double projectedEnthalpy(Tile tile, Frame before, Frame trial, int cell) {
         var nextLaw = law(trial.signatures[cell]);
         if (nextLaw == null) return 0;
-        if (law(before.signatures[cell]) == airLaw && nextLaw == airLaw) return before.h[cell];
+        var oldLaw = law(before.signatures[cell]);
+        if (oldLaw == airLaw && nextLaw == airLaw) return before.h[cell];
         if (conversionKeepsMatter(tile, before, trial, cell))
-            return convertedEnthalpy(law(before.signatures[cell]), nextLaw, before.h[cell], before.branches[cell],
+            return convertedEnthalpy(oldLaw, nextLaw, before.h[cell], before.branches[cell],
                     (tile.changes[cell] & 1 << Change.GAMEPLAY.ordinal()) != 0);
         double natural = tile.natural[cell];
         return sameMatter(tile, before, trial, cell)
-                ? law(before.signatures[cell]).afterMassChange(before.h[cell], nextLaw, natural)
-                : nextLaw.enthalpyAtTemperature(natural);
+                ? oldLaw.afterMassChange(before.h[cell], nextLaw, natural)
+                : replacementEnthalpy(oldLaw, before.h[cell], trial.signatures[cell], nextLaw, natural);
+    }
+
+    /** A plant replacing air starts at that cell's physical temperature. Gameplay fields compose on read. */
+    private double replacementEnthalpy(MaterialThermalLaw previousLaw, double previousJ, int nextSignature,
+            MaterialThermalLaw nextLaw, double naturalC) {
+        double initialC = previousLaw == airLaw && inheritsAirOnPlacement(nextSignature)
+                ? previousJ * inverseAirCapacity : nextLaw.initialTemperatureC(naturalC);
+        return nextLaw.enthalpyAtTemperature(initialC);
+    }
+
+    private boolean inheritsAirOnPlacement(int signature) {
+        var profile = materials.profileOrNull(signatures.materialProfileId(signature));
+        return profile != null && profile.inheritsAirOnPlacement();
     }
 
     private static double convertedEnthalpy(MaterialThermalLaw before, MaterialThermalLaw after,
@@ -1033,7 +1050,7 @@ public final class TiledThermalField implements AutoCloseable {
         if (nextLaw != null) {
             if (converted) next = convertedEnthalpy(oldLaw, nextLaw, frame.h[cell], frame.branches[cell], change == Change.GAMEPLAY);
             else if (same) next = oldLaw.afterMassChange(frame.h[cell], nextLaw, tile.natural[cell]);
-            else next = nextLaw.enthalpyAtTemperature(tile.natural[cell]);
+            else next = replacementEnthalpy(oldLaw, frame.h[cell], signature, nextLaw, tile.natural[cell]);
         }
         acceptedExternalJ += frame.h[cell] - next;
         frame.h[cell] = next; frame.signatures[cell] = signature;
@@ -1491,17 +1508,24 @@ public final class TiledThermalField implements AutoCloseable {
         double temperatureC(int brick, int cell, double naturalC);
     }
 
-    /** Import the saved canonical cell temperatures; the sampler is not retained. */
-    public synchronized void restorePreparedAir(long section, long bricks, RestoredAirCells temperatures) {
+    /** Restore saved air. A cell-resolved checkpoint can also seed a plant now occupying a former air cell. */
+    public synchronized void restorePreparedAir(long section, long bricks, RestoredAirCells temperatures, boolean hasCellSamples) {
         if (stage != READY) throw new IllegalStateException("Restore values belong to the prepared geometry publication");
         var tile = bySection.get(section); var frame = tile.working();
         for (int cell = 0; cell < frame.h.length; cell++) {
             int brick = Byte.toUnsignedInt(tile.brickIds[cell >>> 6]);
-            if ((bricks & 1L << brick) == 0 || law(frame.signatures[cell]) != airLaw) continue;
+            if ((bricks & 1L << brick) == 0) continue;
+            int signature = frame.signatures[cell];
+            var cellLaw = law(signature);
+            if (cellLaw != airLaw && !(hasCellSamples && inheritsAirOnPlacement(signature))) continue;
             double value = temperatures.temperatureC(brick, cell & 63, tile.natural[cell]);
             if (!Double.isFinite(value)) continue;
-            double delta = (value - tile.natural[cell]) * airLaw.capacityJPerK();
-            frame.h[cell] += delta; trialExternalJ -= delta;
+            if (cellLaw == airLaw) {
+                double delta = (value - tile.natural[cell]) * airLaw.capacityJPerK();
+                frame.h[cell] += delta; trialExternalJ -= delta;
+            } else {
+                writePreparedMaterial(tile, cell, cellLaw.enthalpyAtTemperature(value), cellLaw.initialBranch(value));
+            }
         }
     }
 
@@ -1688,7 +1712,7 @@ public final class TiledThermalField implements AutoCloseable {
         if (after != null) {
             if (converted) nextJ = convertedEnthalpy(before, after, out.enthalpyJ[pageCell], out.branches[pageCell], change == Change.GAMEPLAY);
             else if (same) nextJ = before.afterMassChange(out.enthalpyJ[pageCell], after, natural);
-            else nextJ = after.enthalpyAtTemperature(natural);
+            else nextJ = replacementEnthalpy(before, out.enthalpyJ[pageCell], next, after, natural);
         }
         out.enthalpyJ[pageCell] = nextJ; out.signatures[pageCell] = next;
         if (!same && !converted) out.materialGenerations[pageCell] = 0;

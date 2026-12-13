@@ -13,7 +13,8 @@ import net.minecraft.world.item.ItemStack;
 public final class StationSupplyPage implements TabletPage {
     private final StationContact station;
     private final TabletPage previous;
-    private int page;
+    private int page,category;
+    private List<StationSupplyOffer> offers(){return StationSupplyClient.offers(station.id()).stream().filter(o->category==0?!o.contents().isEmpty():category==1?!o.prefabs().isEmpty():o.stationFrames()>0 || o.population()>0).toList();}
     private int untilRequest;
     private long displayedRevision=StationSupplyClient.revision();
     private Long displayedBalance;
@@ -32,7 +33,7 @@ public final class StationSupplyPage implements TabletPage {
             Long balance=StationCreditClient.balance(station.id());
             if(displayedRevision!=StationSupplyClient.revision() || !Objects.equals(displayedBalance,balance)) {
                 displayedRevision=StationSupplyClient.revision();displayedBalance=balance;
-                page=Math.min(page,Math.max(0,(StationSupplyClient.offers(station.id()).size()-1)/6));
+                page=Math.min(page,Math.max(0,(offers().size()-1)/6));
                 getLayerHolder().refreshElements();
             }
         }
@@ -41,10 +42,11 @@ public final class StationSupplyPage implements TabletPage {
         }
         @Override public void addUIElements() {
             button(0,0,42,Component.literal("<"),()->shell.showPage(previous));
-            List<StationSupplyOffer> offers=StationSupplyClient.offers(station.id());
+            List<StationSupplyOffer> offers=offers();
+            for(int i=0;i<3;i++){final int tab=i;button(i*188,26,176,Component.translatable("space_station.ui.shop_tab_"+i),()->{category=tab;page=0;getLayerHolder().refreshElements();});}
             for(int i=page*6;i<Math.min(offers.size(),page*6+6);i++) {
                 Card card=new Card(this,offers.get(i));int local=i%6;
-                card.setPosAndSize((local%3)*188,34+(local/3)*98,176,88);add(card);
+                card.setPosAndSize((local%3)*188,52+(local/3)*88,176,82);add(card);
             }
             if(offers.size()>6) {
                 button(214,228,36,Component.literal("<"),()->turn(-1));
@@ -52,7 +54,7 @@ public final class StationSupplyPage implements TabletPage {
             }
         }
         private void turn(int delta) {
-            int count=(StationSupplyClient.offers(station.id()).size()+5)/6;
+            int count=(offers().size()+5)/6;
             page=Math.floorMod(page+delta,count);getLayerHolder().refreshElements();
         }
         @Override public void drawBackground(GuiGraphics g,int x,int y,int w,int h,RenderingHint hint) {
@@ -61,7 +63,7 @@ public final class StationSupplyPage implements TabletPage {
             Long balance=StationCreditClient.balance(station.id());
             Component credits=Component.translatable("gui.frostedheart.radio.credit_amount",balance==null?"—":balance.toString());
             g.drawString(getFont(),credits,x+558-getFont().width(credits),y+7,0xffd6e5b0,false);
-            int size=StationSupplyClient.offers(station.id()).size();
+            int size=offers().size();
             if(size>6)g.drawString(getFont(),(page+1)+" / "+((size+5)/6),x+264,y+235,0xff8bb0bd,false);
         }
     }
@@ -83,10 +85,20 @@ public final class StationSupplyPage implements TabletPage {
         @Override public void drawBackground(GuiGraphics g,int x,int y,int w,int h,RenderingHint hint) {
             g.fill(x,y,x+w,y+h,isMouseOver()?0xff102432:0xff0c1c28);
             g.fill(x,y,x+w,y+1,0xff294554);g.fill(x,y+h-1,x+w,y+h,0xff1c3543);
+            if(offer.contents().isEmpty()){
+                Component title=offer.stationFrames()>0?Component.translatable("space_station.ui.station_frame"):offer.population()>0?Component.translatable("space_station.ui.people_count",offer.population()):Component.empty();
+                if(!offer.prefabs().isEmpty()){var entry=offer.prefabs().entrySet().iterator().next();title=prefabName(entry.getKey()).append(" ×"+entry.getValue());}
+                g.drawString(getFont(),getFont().plainSubstrByWidth(title.getString(),154),x+12,y+13,0xffbddbd4,false);
+                g.drawString(getFont(),Component.translatable("space_station.ui.to_shared_warehouse"),x+12,y+27,0xff7e9fac,false);
+            }
             g.drawString(getFont(),Component.translatable("gui.frostedheart.radio.price",offer.price()),x+12,y+42,0xffd6e5b0,false);
             g.drawString(getFont(),Component.translatable("gui.frostedheart.radio.stock",offer.remaining()),x+12,y+62,0xff8bb0bd,false);
         }
+        private net.minecraft.network.chat.MutableComponent prefabName(String key){try{String[] parts=key.split("@",2);var id=new net.minecraft.resources.ResourceLocation(parts[0]);return Component.translatable("space_station.room."+id.getPath()).append(parts.length>1?" T"+parts[1]:"");}catch(RuntimeException ex){return Component.literal(key);}}
         @Override public void getTooltip(TooltipBuilder tooltip) {
+            offer.prefabs().forEach((key,count)->tooltip.accept(prefabName(key).append(" ×"+count)));
+            if(offer.stationFrames()>0)tooltip.accept(Component.translatable("space_station.ui.frame_count",offer.stationFrames()));
+            if(offer.population()>0)tooltip.accept(Component.translatable("space_station.ui.people_count",offer.population()));
             for(ItemStack item:offer.contents())tooltip.accept(item.getHoverName().copy().append(" × "+item.getCount()));
         }
     }

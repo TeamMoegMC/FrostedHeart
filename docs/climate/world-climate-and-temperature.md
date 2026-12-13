@@ -176,7 +176,7 @@ float位），不进入网络包；`addInitTempEvent` 清空历史。没有历�
 
 | 入口 | 用途与结果 |
 |---|---|
-| `getTempAtBlock(level, pos, SURROUNDINGS)` | 降雪和冰体热裂按当地空气判断。红石温度传感器用它控制环境气温，背包蓄热物品用它与空气换热。`SURROUNDINGS` 来自 `WorldTemperature.BlockTemperatureUse`。 |
+| `getTempAtBlock(level, pos, SURROUNDINGS)` | 降雪和冰体热裂按当地空气判断。背包蓄热物品用它与空气换热。`SURROUNDINGS` 来自 `WorldTemperature.BlockTemperatureUse`。 |
 | `getTempAtBlock(level, pos, PHASE_CHANGE)` | 冰体相变、生长和滴水读取材料温度。确实没有记录的已加载材料采用位置环境估算，归属待发布或存档不匹配时返回 `NaN` 并等待下次采样。 |
 | `getTempAtBlock(level, pos, materialSample)` | 与两参数入口取同一个温度。土壤温度计用 `MaterialSample.Source` 标明读数来自材料记录（`LIVE` 或 `STORED`）还是当地环境气温（`UNAVAILABLE` 表示没有可读材料记录）。 |
 | `getTempAtBlock(serverLevel, pos, biomeView)` | 城镇按室内坐标取环境温度，通过 `LoadedTownWorld` 查询群系，服务端世界提供覆盖、海拔、维度与热场。 |
@@ -261,7 +261,7 @@ FLOOR_FROM_NATURAL -> OVERRIDE -> MAX_HEAT -> MIN_COOL -> ADD_DELTA
 
 Generator 的半径/温差来自 `GeneratorData.getRadius/getTempMod` 和 `GeneratorHeatFieldModel`：
 默认半径为 `floor(16 * Lr)`（`0 < Lr <= 1`）或 `floor(16 + 8 * (Lr - 1))`（`Lr > 1`）个方块，
-默认基础温差为 `floor(10 * Lt)`。配置属于 `FHConfig.SERVER.TOWN.GENERATOR_T1` 的
+按默认配置，令 `q = floor(10 * Lt)`。`q ≥ 1` 时边界温升为 `q + 5°C`，`q = 0` 时为零。这个固定的 5°C 增温覆盖整个球体，普通与超频模式共用。配置属于 `FHConfig.SERVER.TOWN.GENERATOR_T1` 的
 `baseRadiusBlocks`、`additionalRadiusPerLevelBlocks`、`temperaturePerLevelCelsius`。
 令 `R` 为该塔半径、`d` 为查询点到球心的三维欧氏距离，单位均为方块，`D0 = getTempMod()` 为基础温差，
 范围内的有效温差为 `D(d) = D0 + B * (1 - d²/R²)²`（`0 <= d <= R`）。
@@ -271,7 +271,7 @@ T1、T2 共用 `GeneratorData.publishGameplayHeat`，均使用这一规则。
 中心额外5°C，半径一半处额外2.8125°C，边缘额外0°C；增益在中心和边缘的斜率均为零。
 `ThermalAnalyticField.temperatureCAt` 合并范围判断与增温取值，复用一次距离平方计算；半径平方的倒数
 在定义创建时预计算，查询无需除法或开平方，未变化的塔报告继续复用原定义。
-原半径和边缘基础温差保留，范围外不应用保底。多个塔按各自在查询点的 `D(d)` 取最大值，不相加。
+温度保底只在球体范围内生效。多个塔按各自在查询点的 `D(d)` 取最大值，不相加。
 例如 N=-40、D0=30 时，中心保底是-5°C，半径一半处为-7.1875°C，边缘仍为-10°C；
 室内物理温度超过当地保底后可继续提高合成温度。
 城镇阶段四推演对建筑各格取相同的球内升温，再计算建筑均值。
@@ -457,11 +457,11 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 ## 温度传感器（2026-11-16）
 
 - Status: `Current`（实现已核对，验证结果见开发日记）
-- Last verified: `2026-11-20`（取温接口），`2026-11-16`（客户端界面与操作）
+- Last verified: `2026-12-12`（上方取样按源码核对，实机验证待办），`2026-11-16`（客户端界面与操作）
 - Scope: `frostedheart:temperature_sensor` 方块、菜单、保存、红石与配方。
 - Code anchors: `TemperatureSensorBlock`, `TemperatureSensorBlockEntity`, `TemperatureSensorMenu`, `TemperatureSensorScreen`, `WorldTemperature.getTempAtBlock`。
 
-传感器通过 `WorldTemperature.getTempAtBlock(level, worldPosition, SURROUNDINGS)` 在自身坐标读取环境气温，包含可用的空气数据、自然背景回退和局部解析热场。空气与外壳因热容或接触导热产生温差时，界面和红石输出以气温为准。摄氏目标温度默认为 `0`，支持负值和小数。主手右键（不潜行）打开 GUI，输入目标值后点击“应用”；模式按钮切换正常/反转。界面显示当前温度与输出强度。
+传感器通过 `WorldTemperature.getTempAtBlock(level, worldPosition.above())` 读取正上方一格。优先读取该格实时或存档的材料温度，其次取当地空气温度，最后回退到该格自然环境温度。通用接口会合成局部解析热场。界面与红石输出共用这个读数。摄氏目标温度默认为 `0`，支持负值和小数。主手右键（不潜行）打开 GUI，输入目标值后点击“应用”；模式按钮切换正常/反转。界面显示当前温度与输出强度。
 
 服务端首次 tick 和随后每 20 tick 采样一次，修改配置立即采样。正常模式 `T >= target` 输出 15，反转模式 `T < target` 输出 15，其余输出 0。六面均提供强、弱红石信号。输出变化和拆除会通知邻居。区块卸载期间不采样，重新加载后首次 tick 重算。此比较不设置回差。
 

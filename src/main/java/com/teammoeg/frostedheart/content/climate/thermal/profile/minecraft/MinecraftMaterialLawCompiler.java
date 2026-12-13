@@ -51,7 +51,7 @@ final class MinecraftMaterialLawCompiler {
                         capacity = data.capacityJPerK() * quantity;
                     offset = data.offsetJ() * quantity;
                 }
-                laws.put(state, new MaterialThermalLaw(capacity, offset, null, null));
+                laws.put(state, new MaterialThermalLaw(capacity, offset, null, null, MinecraftThermalProfiles.freshTemperatureC(state)));
             }
         for (var entry : laws.entrySet()) {
             var data = StateTransitionData.getData(entry.getKey());
@@ -62,7 +62,7 @@ final class MinecraftMaterialLawCompiler {
                             base.capacityJPerK(),
                             base.offsetJ(),
                             compileEdge(base, data.heating(), true),
-                            compileEdge(base, data.cooling(), false)));
+                            compileEdge(base, data.cooling(), false), base.freshTemperatureC()));
         }
     }
 

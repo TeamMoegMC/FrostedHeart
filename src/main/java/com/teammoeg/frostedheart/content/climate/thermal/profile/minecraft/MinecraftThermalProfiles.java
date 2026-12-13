@@ -112,25 +112,28 @@ public final class MinecraftThermalProfiles {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 int stateId = Block.BLOCK_STATE_REGISTRY.getId(state);
                 boolean campfire = isCampfire(state);
-                boolean campfireExchange = campfire || block instanceof IronRoomStoveBlock;
+                boolean ironStove = block instanceof IronRoomStoveBlock;
+                boolean fullContactStoveOrCampfire = campfire || ironStove;
                 int ventilation = StateStaticThermalResolver.ventilation(state);
                 int profileId = 0;
                 MaterialThermalLaw law = lawCompiler.law(state);
                 if (law != null) {
                     boolean phase = law.heating() != null || law.cooling() != null;
                     GameplayMaterial material = defaults.material(state, stateId);
-                    GameplayMaterial exchange = campfireExchange ? GameplayMaterial.CAMPFIRE : material;
-                    double conductance = exchange.conductance;
+                    double conductance = fullContactStoveOrCampfire ? GameplayMaterial.CAMPFIRE.conductance : material.conductance;
+                    double solidBase = ironStove ? GameplayMaterial.METAL.conductance : conductance;
                     var data = StateTransitionData.getData(state);
                     if (data != null && Double.isFinite(data.conductanceWPerK())) {
                         conductance = data.conductanceWPerK();
+                        solidBase = conductance;
                     }
-                    double solidConductance = conductance * SOLID_CONTACT_SCALE;
+                    double solidConductance = solidBase * SOLID_CONTACT_SCALE;
                     var heating = data == null ? null : data.heating();
                     var cooling = data == null ? null : data.cooling();
                     Map<BlockFace, Double> faces = data == null ? Map.of() : data.faceConductanceWPerK();
                     Map<BlockFace, Double> boost = data == null ? Map.of() : data.solidContactBoost();
-                    BodyKey key = new BodyKey(conductance, solidConductance, law, heating, cooling, faces, boost);
+                    boolean inheritsAir = material == GameplayMaterial.CROP;
+                    BodyKey key = new BodyKey(conductance, solidConductance, law, heating, cooling, faces, boost, inheritsAir);
                     Integer existing = bodyIds.get(key);
                     if (existing == null) {
                         existing = profiles.size() + 1;
@@ -138,7 +141,7 @@ public final class MinecraftThermalProfiles {
                         if (!faces.isEmpty()) directional.put(existing, faces);
                         if (!boost.isEmpty()) solidBoosts.put(existing, boost);
                         profiles.add(
-                                new MaterialBoundaryRegistry.Profile(existing, conductance, solidConductance, law));
+                                new MaterialBoundaryRegistry.Profile(existing, conductance, solidConductance, law, inheritsAir));
                         heatingData.add(heating);
                         coolingData.add(cooling);
                     }
@@ -147,7 +150,7 @@ public final class MinecraftThermalProfiles {
                     else staticStates++;
                 }
                 // Campfires and room stoves use the same six full faces for direct exchange.
-                int faces = profileId == 0 ? 0 : campfireExchange ? 0x3f : defaults.shapes.contactFaces(state, ventilation);
+                int faces = profileId == 0 ? 0 : fullContactStoveOrCampfire ? 0x3f : defaults.shapes.contactFaces(state, ventilation);
                 int octants = defaults.octants(state, stateId);
                 int patches = octants < 0 ? ResolvedThermalSignature.patchesForFullFaces(faces)
                         : ResolvedThermalSignature.patchesForOctants(octants);
@@ -237,7 +240,7 @@ public final class MinecraftThermalProfiles {
                 || state.getBlock() instanceof net.minecraft.world.level.block.StructureVoidBlock
                 || state.getBlock() instanceof net.minecraft.world.level.block.LightBlock)
             return null;
-        if (state.is(BlockTags.CROPS)) return GameplayMaterial.CROP;
+        if (state.is(BlockTags.CROPS) || state.is(Blocks.SUGAR_CANE)) return GameplayMaterial.CROP;
         if (state.getBlock() instanceof LeavesBlock
                 || state.is(BlockTags.LEAVES)
                 || state.is(BlockTags.SAPLINGS)
@@ -257,6 +260,11 @@ public final class MinecraftThermalProfiles {
         if (isEarth(state)) return GameplayMaterial.EARTH;
         if (isRock(state) || isMasonry(state)) return GameplayMaterial.MASONRY;
         return GameplayMaterial.GENERIC_SOLID;
+    }
+
+    /** Fresh material temperature in Celsius, or NaN for ambient initialization. */
+    public static double freshTemperatureC(BlockState state) {
+        return state == Blocks.LAVA.defaultBlockState() ? 1000.0D : Double.NaN;
     }
 
     public static MaterialThermalLaw materialLaw(BlockState state) {
@@ -378,7 +386,8 @@ public final class MinecraftThermalProfiles {
             double conductance, double solidConductance,
             MaterialThermalLaw law,
             StateTransitionData.Edge heating,
-            StateTransitionData.Edge cooling, Map<BlockFace, Double> faces, Map<BlockFace, Double> solidBoosts) {}
+            StateTransitionData.Edge cooling, Map<BlockFace, Double> faces, Map<BlockFace, Double> solidBoosts,
+            boolean inheritsAirOnPlacement) {}
 
     private enum GameplayMaterial {
         INSULATING_FABRIC(0.12D, 120.0D),

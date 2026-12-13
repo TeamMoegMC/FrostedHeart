@@ -177,7 +177,7 @@ public final class TiledThermalFieldGameTests {
     public static void allMaterialFamiliesUseTheStoneContactScale(GameTestHelper helper) {
         var profiles = MinecraftThermalProfiles.prepare();
         Map<Block, Double> baseValues = Map.ofEntries(
-                Map.entry(Blocks.WHITE_WOOL, 0.12), Map.entry(Blocks.WHEAT, 2.5), Map.entry(Blocks.OAK_PLANKS, 0.45),
+                Map.entry(Blocks.WHITE_WOOL, 0.12), Map.entry(Blocks.WHEAT, 2.5), Map.entry(Blocks.SUGAR_CANE, 2.5), Map.entry(Blocks.OAK_PLANKS, 0.45),
                 Map.entry(Blocks.CAMPFIRE, 1.5), Map.entry(Blocks.DIRT, 1.0), Map.entry(Blocks.STONE, 1.4),
                 Map.entry(Blocks.STONE_BRICKS, 1.4), Map.entry(Blocks.GLASS, 0.7), Map.entry(Blocks.IRON_BLOCK, 6.0),
                 Map.entry(Blocks.CACTUS, 1.0), Map.entry(Blocks.FARMLAND, 1.5));
@@ -392,7 +392,7 @@ public final class TiledThermalFieldGameTests {
         var budget = new ThermalMemoryBudget(2L << 20);
         try (var banks = new SpatialEnergyBanks(budget, 4, 4, 0); var field = field(budget, profiles, 1)) {
             advanceSeededSection(helper, field, banks, geometry, initial);
-            double stoveFace = 1.5 * 50 / 7;
+            double stoveFace = 6.0 * 50 / 7;
             double g = 2 * stoveFace * 10 / (stoveFace + 10);
             double slope = 1 / stoveLaw.capacityJPerK() + 1 / stoneLaw.capacityJPerK();
             double expected = 100 * -Math.expm1(-g * slope) / slope;
@@ -685,6 +685,35 @@ public final class TiledThermalFieldGameTests {
                 }
             }
             helper.assertTrue(calmBudget.usedBytes() == 0 && windyBudget.usedBytes() == 0, "Wind checks release numerical storage");
+        }
+        helper.succeed();
+    }
+
+    /** Air-to-crop placement preserves local temperature through projection and publication at the same tick. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void plantedCaneStartsAtRoomAirTemperature(GameTestHelper helper) {
+        var profiles = MinecraftThermalProfiles.prepare();
+        var cane = Blocks.SUGAR_CANE.defaultBlockState();
+        var caneLaw = MinecraftThermalProfiles.materialLaw(cane);
+        near(helper, 720, caneLaw.capacityJPerK(), "cane uses the crop capacity");
+        int[] cells = new int[4096];
+        Arrays.fill(cells, ThermalSignatureTable.UNRESOLVED);
+        cells[0] = profiles.states().signatureId(Blocks.AIR.defaultBlockState());
+        var budget = new ThermalMemoryBudget(1 << 20);
+        try (var banks = new SpatialEnergyBanks(budget, 4, 4, 0); var field = field(budget, profiles, 1)) {
+            helper.assertTrue(field.admit(0, cells, 1, -12), "admit cold section");
+            step(field, banks, 0);
+            double[] heat = new double[4096];
+            heat[0] = profiles.tuning().airHeatCapacityJPerBlockK() * 25;
+            helper.assertTrue(field.restoreValues(0, heat, new byte[4096]), "seed 25°C room air");
+            helper.assertTrue(field.changeCell(0, profiles.states().signatureId(cane), TiledThermalField.Change.REPLACEMENT), "plant cane");
+            var saved = new TiledThermalField.SectionSnapshot();
+            helper.assertTrue(field.snapshot(0, saved), "pending placement is checkpoint-readable");
+            near(helper, caneLaw.enthalpyAtTemperature(25), saved.enthalpyJ[0], "checkpointed crop heat");
+            step(field, banks, 0);
+            var sample = new TiledThermalField.Sample();
+            helper.assertTrue(field.read(0, true, sample), "first published plant reading");
+            near(helper, 25, sample.temperatureC(), "first temperature after planting");
         }
         helper.succeed();
     }

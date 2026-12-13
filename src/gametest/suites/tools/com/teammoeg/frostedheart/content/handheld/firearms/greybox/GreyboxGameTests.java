@@ -21,7 +21,9 @@ package com.teammoeg.frostedheart.content.handheld.firearms.greybox;
 
 import com.mojang.authlib.GameProfile;
 import com.teammoeg.frostedheart.FHMain;
-import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
 import com.teammoeg.frostedheart.bootstrap.client.FHTabs;
 import net.minecraft.resources.ResourceLocation;
@@ -83,6 +85,44 @@ public final class GreyboxGameTests {
             GreyboxDisplay edge = null;
             for (GreyboxDisplay e : events) if (e.kind() == GreyboxDisplay.SHOT) edge = e;
             h.assertTrue(edge != null && edge.result() == outcome.ordinal(), "Expected " + outcome + ", got " + edge);
+            h.assertTrue(edge.hitBlock() == (outcome == GreyboxHit.Outcome.BLOCKED)
+                            && edge.hitEntity() == (outcome == GreyboxHit.Outcome.ENTITY),
+                    "Contact effects must respect the authoritative shot result");
+        }
+    }
+
+    /** Exercises the same data reload path as a pack override and restores the active resource set. */
+    private static final class ModelOverride implements AutoCloseable {
+        private final net.minecraft.server.packs.resources.ResourceManager resources;
+        private final java.util.Map<ResourceLocation, JsonElement> original = new java.util.HashMap<>();
+        private final java.util.Map<ResourceLocation, JsonElement> working;
+        final JsonObject rifle;
+
+        ModelOverride(GameTestHelper h) {
+            resources = h.getLevel().getServer().getResourceManager();
+            var paths = net.minecraft.resources.FileToIdConverter.json("firearms/models");
+            paths.listMatchingResources(resources).forEach((path, resource) -> {
+                try (var reader = resource.openAsReader()) {
+                    original.put(paths.fileToId(path), JsonParser.parseReader(reader));
+                } catch (java.io.IOException error) { throw new java.io.UncheckedIOException(error); }
+            });
+            working = new java.util.HashMap<>(original);
+            var id = new ResourceLocation(FHMain.MODID, "bolt_action_rifle");
+            rifle = original.get(id).getAsJsonObject().deepCopy();
+            working.put(id, rifle);
+        }
+
+        JsonObject edit(String name) {
+            var id = new ResourceLocation(FHMain.MODID, name);
+            var model = working.get(id).getAsJsonObject().deepCopy();
+            working.put(id, model);
+            return model;
+        }
+
+        void apply() { reload(working); }
+        @Override public void close() { reload(original); }
+        private void reload(java.util.Map<ResourceLocation, JsonElement> data) {
+            new WeaponDefinitions().apply(data, resources, net.minecraft.util.profiling.InactiveProfiler.INSTANCE);
         }
     }
 
@@ -97,10 +137,651 @@ public final class GreyboxGameTests {
                 : (GreyboxItem) ForgeRegistries.ITEMS.getValue(new ResourceLocation(FHMain.MODID, "firearm_greybox_charge"));
         ItemStack stack = new ItemStack(item);
         item.bindIdentity(stack);
-        item.writeUnits(stack, units);
+        item.addToStore(stack, units - item.units(stack));
+        item.closeAction(stack);
         player.setItemInHand(InteractionHand.MAIN_HAND, stack);
         List<GreyboxDisplay> events = new ArrayList<>();
         return new Fixture(player, item, stack, new GreyboxActions((actor, viewer, event) -> events.add(event)), events, eye);
+    }
+
+    /** Explicit chamber and surplus persist across item serialization. */
+    @GameTest(template = "phase0a_empty")
+    public static void persistedChamberAndSurplus(GameTestHelper h) {
+        GreyboxItem rifle = FHItems.BOLT_ACTION_RIFLE.get();
+        for (boolean pending : new boolean[]{false, true}) {
+            ItemStack gun = new ItemStack(rifle);
+            var tag = gun.getOrCreateTagElement(GreyboxItem.STATE);
+            tag.putInt("units", 7);
+            tag.putBoolean("needs_cycle", pending);
+            tag.putBoolean(GreyboxItem.CHAMBERED, !pending);
+            UUID id = rifle.bindIdentity(gun);
+            ItemStack saved = ItemStack.of(gun.save(new net.minecraft.nbt.CompoundTag()));
+            h.assertTrue(id.equals(rifle.bindIdentity(saved)) && rifle.units(saved) == 7
+                    && rifle.chambered(saved) == !pending && rifle.needsCycle(saved) == pending, "Serialization changed a held item");
+            rifle.closeAction(saved);
+            h.assertTrue(rifle.units(saved) == 7 && rifle.spend(saved) && rifle.units(saved) == 6
+                    && rifle.needsCycle(saved) && !rifle.chambered(saved), "Chambering or spending lost the surplus");
+        }
+        h.succeed();
+    }
+
+    /** A step captures its source count, advances once per marker, and keeps committed supply after cancellation. */
+    @GameTest(template = "phase0a_empty")
+    public static void individualRefillMarkers(GameTestHelper h) {
+        Fixture f = setup(h, GreyboxItem.Profile.MANUAL, 1);
+        long id = f.bind(10);
+        ItemStack stock = new ItemStack(FHItems.CARTRIDGE_762X54R.get(), 2);
+        f.player.getInventory().setItem(4, stock);
+        f.act(GreyboxInput.REPLENISH, id, 1, 11);
+        h.assertTrue(f.lastEvent().reload().slot().equals("reload.loaded.start"), "Incorrect opening branch");
+        int duration = f.lastEvent().duration();
+        f.actions.tick(11 + duration);
+        duration += f.lastEvent().duration();
+        f.actions.tick(11 + duration);
+        h.assertTrue(f.lastEvent().reload().slot().equals("reload.loaded.insert") && f.item.units(f.stack) == 2
+                && f.item.chambered(f.stack) && stock.getCount() == 1, "First marker lost the original round");
+        f.actions.tick(11 + duration);
+        f.act(GreyboxInput.CANCEL, id, 2, 12 + duration);
+        f.actions.tick(12 + 2L * duration);
+        h.assertTrue(stock.getCount() == 1 && f.item.units(f.stack) == 2 && !f.item.needsCycle(f.stack), "Cancel replayed a marker");
+        var idle = f.actions.counts();
+        for (int i = 0; i < 100; i++) f.actions.tick(200 + i);
+        h.assertTrue(f.actions.counts().equals(idle), "Canceled sequence left active work");
+        h.succeed();
+    }
+
+    /** Continuous reloads advance on the transfer tick and reserve the tail for the closing step. */
+    @GameTest(template = "phase0a_empty")
+    public static void continuousRifleReloadHasNoHoldBetweenRounds(GameTestHelper h) {
+        try (var tuning = new ModelOverride(h)) {
+            tuning.rifle.addProperty("capacity", 3);
+            tuning.rifle.addProperty("roundsPerStep", 1);
+            tuning.rifle.addProperty("reloadTicks", 36);
+            for (int initial = 0; initial <= 2; initial++) {
+                tuning.rifle.addProperty("feedTicks", initial == 2 ? 19 : 0);
+                tuning.apply();
+                Fixture f = setup(h, GreyboxItem.Profile.MANUAL, initial);
+                int count = 3 - initial;
+                ItemStack stock = new ItemStack(FHItems.CARTRIDGE_762X54R.get(), count);
+                f.player.getInventory().setItem(4, stock);
+                long session = f.bind(100);
+                f.act(GreyboxInput.REPLENISH, session, 1, 100);
+                String opening = initial == 0 ? "reload.empty." : "reload.loaded.";
+                int prepare = initial == 0 ? 18 : 37;
+                int insert = initial == 2 ? 19 : 13;
+                int finish = initial == 0 ? 16 : 15;
+                expectReloadStep(h, f, opening + "start", prepare, List.of());
+                int start = 100 + prepare;
+                f.actions.tick(start);
+                for (int i = 0; i < count; i++) {
+                    expectReloadStep(h, f, opening + "insert", insert, List.of(insert));
+                    int step = f.lastEvent().reload().step();
+                    f.actions.tick(start + insert - 1);
+                    h.assertTrue(stock.getCount() == count - i, "A transfer must not happen early");
+                    int before = f.events.size();
+                    start += insert;
+                    f.actions.tick(start);
+                    h.assertTrue(stock.getCount() == count - i - 1 && f.item.units(f.stack) == initial + i + 1,
+                            "One transfer must commit for each step");
+                    h.assertTrue(f.events.get(before).reload().markers() == 1 && f.events.get(before).reload().step() == step,
+                            "Publish the transfer before the next segment");
+                    h.assertTrue(f.lastEvent().reload().step() == step + 1 && f.lastEvent().ticks() == f.lastEvent().duration(),
+                            "The next segment must begin on the commit tick");
+                }
+                expectReloadStep(h, f, opening + "finish", finish, List.of());
+                f.actions.tick(start + finish - 1);
+                h.assertTrue(f.lastEvent().reload().slot().equals(opening + "finish"), "The closing tail must play to the end");
+                f.actions.tick(start + finish);
+                h.assertTrue(f.lastEvent().phase() == GreyboxActions.Phase.READY.ordinal() && f.item.chambered(f.stack),
+                        "The closing step must finish the reload");
+            }
+        }
+        h.succeed();
+    }
+
+    private static void expectReloadStep(GameTestHelper h, Fixture f, String slot, int duration, List<Integer> markers) {
+        var step = f.lastEvent();
+        h.assertTrue(step.reload().slot().equals(slot) && step.duration() == duration
+                && step.reload().markerTicks().equals(markers), "Expected " + slot + ", got " + step);
+    }
+
+    /** Inventory may disappear on either side of the decision to start another insert. */
+    @GameTest(template = "phase0a_empty")
+    public static void depletedStockUsesTheCorrectClosingStep(GameTestHelper h) {
+        for (int removeAt : new int[]{17, 30, 32}) {
+            var f = setup(h, GreyboxItem.Profile.MANUAL, 0);
+            var stock = new ItemStack(FHItems.CARTRIDGE_762X54R.get(), 3);
+            f.player.getInventory().setItem(4, stock);
+            long session = f.bind(0);
+            f.act(GreyboxInput.REPLENISH, session, 1, 0);
+            int recoveryStart = switch (removeAt) { case 17 -> 18; case 30 -> 31; default -> 44; };
+            for (int t = 1; t <= recoveryStart; t++) {
+                if (t == removeAt) stock.setCount(t == 30 ? 1 : 0);
+                f.actions.tick(t);
+            }
+            String slot = switch (removeAt) {
+                case 17 -> "reload.empty.abort";
+                case 30 -> "reload.empty.finish";
+                default -> "reload.empty.abort.loaded";
+            };
+            expectReloadStep(h, f, slot, 16, List.of());
+            int count = removeAt == 17 ? 0 : 1;
+            h.assertTrue(f.item.units(f.stack) == count && !f.item.chambered(f.stack) && stock.isEmpty(),
+                    "An abort must not move another unit or chamber before recovery completes");
+            f.actions.tick(recoveryStart + 16);
+            h.assertTrue(f.lastEvent().reload().action() == 0 && f.item.units(f.stack) == count && f.item.chambered(f.stack) == (count > 0),
+                    "Recovery must preserve committed supply and finish according to its outcome");
+        }
+        h.succeed();
+    }
+
+    /** Equal totals can select different next supplies after serialization and installation. */
+    @GameTest(template = "phase0a_empty")
+    public static void orderedMagazineRetainsNextType(GameTestHelper h) {
+        if (!GreyboxFeature.CHARGE_PROTOTYPE) { h.succeed(); return; }
+        var gun = (GreyboxItem) ForgeRegistries.ITEMS.getValue(new ResourceLocation(FHMain.MODID, "firearm_greybox_carbine"));
+        var mag = (MagazineItem) ForgeRegistries.ITEMS.getValue(new ResourceLocation(FHMain.MODID, "firearm_greybox_magazine"));
+        for (boolean reversed : List.of(false, true)) {
+            ItemStack contents = new ItemStack(mag);
+            var first = reversed ? net.minecraft.world.item.Items.GOLD_NUGGET : net.minecraft.world.item.Items.IRON_NUGGET;
+            var second = reversed ? net.minecraft.world.item.Items.IRON_NUGGET : net.minecraft.world.item.Items.GOLD_NUGGET;
+            h.assertTrue(mag.add(contents.getOrCreateTag(), first, 1) == 1 && mag.add(contents.getTag(), second, 1) == 1, "Mixed transfer failed");
+            ItemStack stack = new ItemStack(gun);
+            MagazineStore.install(stack, contents);
+            stack = ItemStack.of(stack.save(new net.minecraft.nbt.CompoundTag()));
+            gun.closeAction(stack);
+            h.assertTrue(gun.units(stack) == 2 && ForgeRegistries.ITEMS.getKey(second).toString().equals(gun.chamberSupply(stack)), "Selected wrong next slot");
+            h.assertTrue(gun.spend(stack), "Could not consume the first round");
+            gun.closeAction(stack);
+            h.assertTrue(gun.units(stack) == 1 && ForgeRegistries.ITEMS.getKey(first).toString().equals(gun.chamberSupply(stack)), "Lost remaining slot type");
+        }
+        h.succeed();
+    }
+
+    /** Both clocks can advance without visiting a server timer. A late viewer receives only current state. */
+    @GameTest(template = "phase0a_empty")
+    public static void dualCellSession(GameTestHelper h) {
+        if (!GreyboxFeature.CHARGE_PROTOTYPE) { h.succeed(); return; }
+        var seed = setup(h, GreyboxItem.Profile.MANUAL, 0);
+        var item = (DualCellItem) ForgeRegistries.ITEMS.getValue(new ResourceLocation(FHMain.MODID, "firearm_greybox_dual_cell"));
+        var stack = new ItemStack(item);
+        seed.player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        var f = new Fixture(seed.player, item, stack, seed.actions, seed.events, seed.eye);
+        long lease = f.bind(10);
+        f.act(GreyboxInput.PRIMARY_DOWN, lease, 1, 11);
+        f.act(GreyboxInput.AUXILIARY_DOWN, lease, 2, 13);
+        f.actions.tick(22);
+        f.actions.track(f.player, f.player, 22);
+        var edge = f.lastEvent();
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            edge.encode(buffer);
+            h.assertTrue(new GreyboxDisplay(buffer).equals(edge) && !buffer.isReadable(), "Both clocks must round-trip");
+        } finally { buffer.release(); }
+        h.assertTrue(edge.fields().getInt(ChargeChannels.PRIMARY_CLOCK) == 8 && edge.fields().getInt(ChargeChannels.AUXILIARY_CLOCK) == 9 && f.actions.counts().timerVisits() == 0,
+                "Independent, saturated clocks advance from edges");
+        f.act(GreyboxInput.AUXILIARY_UP, lease, 3, 30);
+        var cells = item.chargeChannels();
+        h.assertTrue(cells.primary().units(stack) == 3 && cells.auxiliary().units(stack) == 4
+                && f.lastEvent().fields().getInt(ChargeChannels.PRIMARY_CLOCK) == 8 && !f.lastEvent().fields().contains(ChargeChannels.AUXILIARY_CLOCK), "Release charged the wrong cell");
+        f.player.getInventory().selected = 1;
+        f.actions.observeHand(f.player);
+        f.act(GreyboxInput.PRIMARY_UP, lease, 4, 40);
+        ItemStack restored = ItemStack.of(stack.save(new CompoundTag()));
+        h.assertTrue(cells.primary().units(restored) == 3 && cells.auxiliary().units(restored) == 4
+                && f.lastEvent().fields() == null, "Late release after slot change must leave stored balances intact");
+        h.succeed();
+    }
+
+    /** Outcome is independent of which eligible release wins the last point of a shared cell. */
+    @GameTest(template = "phase0a_empty")
+    public static void contendedChargeRelease(GameTestHelper h) {
+        var cell = new ChargeChannels.Cell("shared", 1, 1, 4);
+        var channels = new ChargeChannels(cell, cell);
+        for (boolean first : new boolean[]{false, true}) {
+            var stack = new ItemStack(Items.STICK);
+            var held = channels.new Held();
+            h.assertTrue(held.press(stack, first, 0) && held.press(stack, !first, 0), "Both inputs can start");
+            int[] commits = {0};
+            Runnable effect = () -> commits[0]++;
+            held.release(stack, first, 4, effect);
+            held.release(stack, !first, 4, effect);
+            held.release(stack, first, 5, effect);
+            h.assertTrue(commits[0] == 1 && cell.units(stack) == 0 && !held.active(), "A single point paid twice");
+        }
+        h.succeed();
+    }
+
+    /** Even with sufficient source stock, a strict two-unit transfer requires two destination slots at commit. */
+    @GameTest(template = "phase0a_empty")
+    public static void strictGroupRechecksDestination(GameTestHelper h) {
+        var f = setup(h, GreyboxItem.Profile.MANUAL, 0);
+        var stock = new ItemStack(Items.IRON_NUGGET, 2);
+        var rules = new WeaponDefinitions.Model(null, null, 3, -1, 20, 10, 2, ReloadMechanism.Interruption.REJECT,
+                ItemSelection.read(new com.google.gson.JsonPrimitive("minecraft:iron_nugget")), null, null, null, false, false, null, null, 6, 3, true,
+                ItemSelection.NONE, 24, 2, MagazineExchange.Timing.read(null), null, null, WeaponDefinitions.CycleTiming.NONE);
+        ReloadMechanism.Context ctx = new ReloadMechanism.Context() {
+            public net.minecraft.server.level.ServerPlayer player() { return f.player; }
+            public GreyboxItem item() { return f.item; }
+            public ItemStack stack() { return f.stack; }
+            public WeaponDefinitions.Model model() { return rules; }
+            public int available(ItemSelection type, int limit) { return Math.min(stock.getCount(), limit); }
+            public int feed(ItemSelection type, int limit) {
+                int count = Math.min(available(type, limit), capacity() - item().units(stack()));
+                stock.shrink(count);
+                item().addToStore(stack(), count);
+                return count;
+            }
+        };
+        var action = java.util.Objects.requireNonNull(LooseRoundReload.start(ctx));
+        h.assertTrue(action.advance(ctx) && action.step().slot().endsWith(".insert"), "Zero preparation must reach insert");
+        f.item.addToStore(f.stack, 2);
+        boolean committed = action.commit(ctx, 0);
+        h.assertTrue(!committed && stock.getCount() == 2 && f.item.units(f.stack) == 2,
+                "Strict batch committed partially when the destination shrank");
+        h.succeed();
+    }
+
+    /** A tag admits both magazine sizes. Capacity and next supply follow the installed item after a save. */
+    @GameTest(template = "phase0a_empty")
+    public static void differentMagazinesShareOneWell(GameTestHelper h) {
+        if (!GreyboxFeature.CHARGE_PROTOTYPE) { h.succeed(); return; }
+        var f = magazineFixture(h);
+        var gun = f.item;
+        var shortType = (MagazineItem) ForgeRegistries.ITEMS.getValue(new ResourceLocation(FHMain.MODID, "firearm_greybox_short_magazine"));
+        var shortMag = new ItemStack(shortType);
+        var data = shortMag.getOrCreateTag();
+        var ammo = FHItems.CARTRIDGE_762X54R.get();
+        var model = WeaponDefinitions.forItem(gun);
+        h.assertTrue(shortType.add(data, Items.IRON_NUGGET, 1) == 0 && shortType.add(data, ammo, 9) == 5,
+                "Short magazine must use its configured items and capacity");
+        h.assertTrue(gun.capacity(f.stack, model) == 13, "Installed standard magazine capacity");
+        f.player.getInventory().setItem(4, shortMag);
+        long session = f.bind(0);
+        f.act(GreyboxInput.REPLENISH, session, 1, 1);
+        f.actions.tick(9);
+        h.assertTrue(!MagazineStore.hasMagazine(f.stack) && gun.capacity(f.stack, model) == 1, "Removed magazine still supplies capacity");
+        f.actions.tick(11);
+        f.actions.tick(19);
+        f.actions.tick(23);
+        var saved = ItemStack.of(f.stack.save(new CompoundTag()));
+        h.assertTrue(gun.capacity(saved, model) == 6 && gun.units(saved) == 6 && gun.spend(saved), "Short magazine state after serialization");
+        gun.closeAction(saved);
+        h.assertTrue(gun.chamberSupply(saved).equals("frostedheart:cartridge_762x54r") && gun.units(saved) == 5,
+                "Inserted short magazine lost its capacity or type during exchange and save");
+        h.succeed();
+    }
+
+    /** An exact magazine ID excludes a fuller incompatible item. Author timing controls both ownership boundaries. */
+    @GameTest(template = "phase0a_empty")
+    public static void magazineFilteringAndAuthoredTicks(GameTestHelper h) {
+        if (!GreyboxFeature.CHARGE_PROTOTYPE) { h.succeed(); return; }
+        try (var tuning = new ModelOverride(h)) {
+            var model = tuning.edit("firearm_greybox_carbine");
+            model.addProperty("magazines", "frostedheart:firearm_greybox_short_magazine");
+            model.getAsJsonObject("magazineTiming").getAsJsonObject("drop").addProperty("magazineInserted", 17);
+            tuning.apply();
+            var f = magazineFixture(h);
+            var shortType = (MagazineItem) ForgeRegistries.ITEMS.getValue(new ResourceLocation(FHMain.MODID, "firearm_greybox_short_magazine"));
+            var shortMag = new ItemStack(shortType);
+            shortType.add(shortMag.getOrCreateTag(), FHItems.CARTRIDGE_762X54R.get(), 2);
+            f.player.getInventory().setItem(5, shortMag);
+            long id = f.bind(0);
+            f.player.setShiftKeyDown(true);
+            f.act(GreyboxInput.REPLENISH, id, 1, 1);
+            expectReloadStep(h, f, "reload.magazine.drop", 18, List.of(4, 17));
+            f.actions.tick(5);
+            f.actions.tick(17);
+            h.assertTrue(!MagazineStore.hasMagazine(f.stack) && !shortMag.isEmpty(), "Installed before the authored tick");
+            f.actions.tick(18);
+            h.assertTrue(MagazineStore.magazineCopy(f.stack).is(shortType) && f.player.getInventory().getItem(5).isEmpty()
+                            && MagazineItem.rounds(f.player.getInventory().getItem(4).getTag()) == 12,
+                    "Wrong magazine or ownership at the authored insert tick");
+        }
+        h.succeed();
+    }
+
+    /** Authored IDs select inventory; a definition reload cannot reinterpret rounds already in a store. */
+    @GameTest(template = "phase0a_empty")
+    public static void looseSupplySurvivesDefinitionChange(GameTestHelper h) {
+        var f = setup(h, GreyboxItem.Profile.MANUAL, 0);
+        var iron = new ItemStack(Items.IRON_NUGGET, 2);
+        f.player.getInventory().setItem(3, iron);
+        long id = f.bind(0);
+        f.act(GreyboxInput.REPLENISH, id, 1, 1);
+        h.assertTrue(f.lastEvent().kind() == GreyboxDisplay.REFUSED && iron.getCount() == 2, "Default rifle accepted an iron nugget");
+        var cartridge = new ItemStack(FHItems.CARTRIDGE_762X54R.get());
+        f.player.getInventory().setItem(4, cartridge);
+        f.act(GreyboxInput.REPLENISH, id, 2, 2);
+        f.actions.tick(20);
+        f.actions.tick(33);
+        try (var tuning = new ModelOverride(h)) {
+            tuning.rifle.addProperty("supplyItem", "minecraft:iron_nugget");
+            tuning.apply();
+            f.actions.tick(49);
+            h.assertTrue(f.item.chambered(f.stack) && f.stack.getTagElement(GreyboxItem.STATE).getString("chamber_supply").equals("frostedheart:cartridge_762x54r")
+                            && cartridge.isEmpty() && iron.getCount() == 2, "A data reload changed the identity of a committed round");
+        }
+        h.succeed();
+    }
+
+    private static ItemStack magazine(int count, String name) {
+        var item = ForgeRegistries.ITEMS.getValue(new ResourceLocation(FHMain.MODID, "firearm_greybox_magazine"));
+        ItemStack mag = new ItemStack(item);
+        mag.setHoverName(net.minecraft.network.chat.Component.literal(name));
+        ((MagazineItem) item).add(mag.getOrCreateTag(), Items.IRON_NUGGET, count);
+        return mag;
+    }
+
+    private static Fixture magazineFixture(GameTestHelper h) {
+        var seed = setup(h, GreyboxItem.Profile.MANUAL, 0);
+        var gun = (GreyboxItem) ForgeRegistries.ITEMS.getValue(new ResourceLocation(FHMain.MODID, "firearm_greybox_carbine"));
+        ItemStack stack = new ItemStack(gun);
+        gun.bindIdentity(stack);
+        MagazineStore.install(stack, magazine(5, "A"));
+        gun.closeAction(stack);
+        seed.player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        seed.player.getInventory().setItem(4, magazine(12, "B"));
+        return new Fixture(seed.player, gun, stack, seed.actions, seed.events, seed.eye);
+    }
+
+    /** A released burst may finish; an invalidated equipment lease cannot perform a scheduled use. */
+    @GameTest(template = "phase0a_empty")
+    public static void burstOwnershipAndAudioIsolation(GameTestHelper h) {
+        if (!GreyboxFeature.CHARGE_PROTOTYPE) { h.succeed(); return; }
+        var f = magazineFixture(h);
+        try (var tuning = new ModelOverride(h)) {
+            tuning.edit("firearm_greybox_carbine").addProperty("shotSound", "frostedheart:missing_sound_fixture");
+            tuning.apply();
+            var model = WeaponDefinitions.forItem(f.item);
+            h.assertTrue(model.trigger() == WeaponTrigger.BURST && model.useSound() == null && f.item.capacity(f.stack, model) == 13,
+                    "A bad sound rejected independent gameplay settings");
+        }
+        long lease = f.bind(0);
+        f.act(GreyboxInput.PRIMARY_DOWN, lease, 1, 1);
+        f.act(GreyboxInput.PRIMARY_UP, lease, 2, 3);
+        f.actions.tick(3);
+        f.actions.tick(5);
+        f.actions.tick(5);
+        h.assertTrue(f.actions.counts().shots() == 3 && f.item.units(f.stack) == 2, "Released batch did not settle exactly three uses");
+        f.act(GreyboxInput.PRIMARY_DOWN, lease, 3, 8);
+        f.act(GreyboxInput.CANCEL, lease, 4, 10);
+        f.actions.tick(10);
+        h.assertTrue(f.actions.counts().shots() == 4 && f.item.units(f.stack) == 1, "Expired lease consumed another unit");
+        h.succeed();
+    }
+
+    /** One press fires once. The automatic cycle selects the next stored item without another input. */
+    @GameTest(template = "phase0a_empty")
+    public static void semiAutomaticCanUseEitherStore(GameTestHelper h) {
+        try (var tuning = new ModelOverride(h)) {
+            tuning.rifle.addProperty("trigger", "frostedheart:semi");
+            tuning.rifle.addProperty("cycle", "automatic");
+            if (GreyboxFeature.CHARGE_PROTOTYPE) tuning.edit("firearm_greybox_carbine").addProperty("trigger", "frostedheart:semi");
+            tuning.apply();
+            checkSemiAutomatic(h, setup(h, GreyboxItem.Profile.MANUAL, 2));
+            if (GreyboxFeature.CHARGE_PROTOTYPE) checkSemiAutomatic(h, magazineFixture(h));
+        }
+        h.succeed();
+    }
+
+    private static void checkSemiAutomatic(GameTestHelper h, Fixture f) {
+        int start = f.item.units(f.stack);
+        long lease = f.bind(0);
+        f.act(GreyboxInput.PRIMARY_DOWN, lease, 1, 1);
+        h.assertTrue(f.item.chambered(f.stack) && !f.item.needsCycle(f.stack) && f.item.units(f.stack) == start - 1,
+                "One press should leave the next unit chambered");
+        f.actions.tick(100);
+        h.assertTrue(f.actions.counts().shots() == 1 && f.actions.counts().timerVisits() == 0,
+                "Semi-auto must not schedule a repeat or a manual cycle");
+        f.act(GreyboxInput.PRIMARY_UP, lease, 2, 101);
+        f.act(GreyboxInput.PRIMARY_DOWN, lease, 3, 102);
+        h.assertTrue(f.actions.counts().shots() == 2 && f.item.units(f.stack) == start - 2, "Second press must fire immediately");
+    }
+
+    /** Switching only the cycle rule changes the behavior of the same registered magazine item. */
+    @GameTest(template = "phase0a_empty")
+    public static void detachableManualCycleUsesAuthoredContact(GameTestHelper h) {
+        if (!GreyboxFeature.CHARGE_PROTOTYPE) { h.succeed(); return; }
+        try (var tuning = new ModelOverride(h)) {
+            var model = tuning.edit("firearm_greybox_carbine");
+            model.addProperty("trigger", "frostedheart:semi");
+            model.addProperty("cycle", "manual");
+            model.add("cycleTiming", JsonParser.parseString("""
+                    {"feed":{"ticks":12,"chambered":7},"empty":{"ticks":5}}"""));
+            tuning.apply();
+            var f = magazineFixture(h);
+            long lease = f.bind(0);
+            f.act(GreyboxInput.PRIMARY_DOWN, lease, 1, 1);
+            h.assertTrue(!f.item.chambered(f.stack) && f.item.needsCycle(f.stack) && f.item.units(f.stack) == 4,
+                    "Manual cycle must leave the feed source untouched after a shot");
+            f.act(GreyboxInput.PRIMARY_DOWN, lease, 2, 2);
+            expectReloadStep(h, f, "cycle.feed", 12, List.of(7));
+            f.actions.tick(8);
+            h.assertTrue(!f.item.chambered(f.stack), "Chambering occurred before the marker");
+            f.actions.tick(9);
+            h.assertTrue(f.item.chambered(f.stack) && f.item.units(f.stack) == 4 && f.lastEvent().reload().markers() == 1,
+                    "The authored marker must chamber exactly one round without changing total supply");
+            f.act(GreyboxInput.PRIMARY_DOWN, lease, 3, 10);
+            h.assertTrue(f.actions.counts().shots() == 1, "Cycle tail still owns the hands");
+            f.actions.tick(14);
+            f.act(GreyboxInput.PRIMARY_DOWN, lease, 4, 15);
+            h.assertTrue(f.actions.counts().shots() == 2 && !f.item.chambered(f.stack), "Second shot must require another cycle");
+        }
+        h.succeed();
+    }
+
+    /** A destination occupied mid-gesture selects a new action before changing the installed magazine. */
+    @GameTest(template = "phase0a_empty")
+    public static void stowFailureStartsSwapAtItsOwnMarker(GameTestHelper h) {
+        if (!GreyboxFeature.CHARGE_PROTOTYPE) { h.succeed(); return; }
+        var f = magazineFixture(h);
+        long lease = f.bind(0);
+        f.act(GreyboxInput.REPLENISH, lease, 1, 1);
+        expectReloadStep(h, f, "reload.magazine.stow", 10, List.of(8));
+        var inventory = f.player.getInventory();
+        for (int i = 0; i < inventory.items.size(); ++i) {
+            if (inventory.items.get(i).isEmpty()) inventory.setItem(i, new ItemStack(Items.STONE));
+        }
+        f.actions.tick(9);
+        expectReloadStep(h, f, "reload.magazine.swap", 16, List.of(12));
+        h.assertTrue(MagazineStore.magazineCopy(f.stack).getHoverName().getString().equals("A"), "Stow mislabeled a paired swap");
+        f.actions.tick(20);
+        h.assertTrue(inventory.items.get(4).getHoverName().getString().equals("B"), "Swap committed early");
+        f.actions.tick(21);
+        h.assertTrue(MagazineStore.magazineCopy(f.stack).getHoverName().getString().equals("B")
+                && inventory.items.get(4).getHoverName().getString().equals("A"), "Paired ownership was not preserved");
+        h.succeed();
+    }
+
+    /** Whole-clip tactical and empty variants keep each transfer independently observable. */
+    @GameTest(template = "phase0a_empty")
+    public static void magazineVariantsKeepChamberAndOwnershipIndependent(GameTestHelper h) {
+        if (!GreyboxFeature.CHARGE_PROTOTYPE) { h.succeed(); return; }
+        try (var tuning = new ModelOverride(h)) {
+            var model = tuning.edit("firearm_greybox_carbine");
+            model.addProperty("trigger", "frostedheart:semi");
+            model.addProperty("cycle", "manual");
+            model.add("magazineTiming", JsonParser.parseString("""
+                    {"retain.loaded":{"ticks":12,"magazineRemoved":3,"magazineInserted":8},
+                     "retain.empty":{"ticks":16,"magazineRemoved":4,"magazineInserted":9,"chambered":12},
+                     "insert.loaded":{"ticks":9,"magazineInserted":5}}"""));
+            tuning.apply();
+            var f = magazineFixture(h);
+            long lease = f.bind(0);
+            f.act(GreyboxInput.REPLENISH, lease, 1, 1);
+            expectReloadStep(h, f, "reload.magazine.retain.loaded", 12, List.of(3, 8));
+            f.actions.tick(4);
+            f.act(GreyboxInput.CANCEL, lease, 2, 5);
+            h.assertTrue(f.item.chambered(f.stack) && !MagazineStore.hasMagazine(f.stack), "Cancel lost the independent chamber");
+            lease = f.bind(6);
+            f.act(GreyboxInput.REPLENISH, lease, 1, 7);
+            expectReloadStep(h, f, "reload.magazine.insert.loaded", 9, List.of(5));
+            f.actions.tick(16);
+            f.act(GreyboxInput.PRIMARY_DOWN, lease, 2, 17);
+            f.player.getInventory().setItem(4, magazine(6, "C"));
+            f.act(GreyboxInput.REPLENISH, lease, 3, 18);
+            expectReloadStep(h, f, "reload.magazine.retain.empty", 16, List.of(4, 9, 12));
+            f.actions.tick(27);
+            h.assertTrue(MagazineStore.hasMagazine(f.stack) && !f.item.chambered(f.stack), "Insertion also chambered a round");
+            f.actions.tick(30);
+            h.assertTrue(f.item.chambered(f.stack) && f.item.units(f.stack) == 6, "Chamber marker failed after insertion");
+        }
+        h.succeed();
+    }
+
+    /** A rejected world entity must leave its source magazine attached with its original contents. */
+    @GameTest(template = "phase0a_empty")
+    public static void rejectedWorldTransferKeepsSource(GameTestHelper h) {
+        if (!GreyboxFeature.CHARGE_PROTOTYPE) { h.succeed(); return; }
+        var f = magazineFixture(h);
+        var listener = new Object() {
+            @SubscribeEvent public void cancel(net.minecraftforge.event.entity.EntityJoinLevelEvent event) {
+                if (event.getEntity() instanceof net.minecraft.world.entity.item.ItemEntity entity
+                        && entity.position().distanceToSqr(f.player.position()) < .01
+                        && entity.getItem().getHoverName().getString().equals("A")) event.setCanceled(true);
+            }
+        };
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(listener);
+        try {
+            long lease = f.bind(0);
+            f.player.setShiftKeyDown(true);
+            f.act(GreyboxInput.REPLENISH, lease, 1, 10);
+            f.actions.tick(14);
+            h.assertTrue(MagazineStore.hasMagazine(f.stack) && f.item.units(f.stack) == 5
+                    && f.lastEvent().kind() == GreyboxDisplay.REFUSED, "Rejected world transfer changed ownership");
+        } finally { net.minecraftforge.common.MinecraftForge.EVENT_BUS.unregister(listener); }
+        h.succeed();
+    }
+
+    /** Named partial magazines retain their identity and contents across stow, cancellation and paired swaps. */
+    @GameTest(template = "phase0a_empty")
+    public static void magazineOwnershipAndFullInventory(GameTestHelper h) {
+        if (!GreyboxFeature.CHARGE_PROTOTYPE) { h.succeed(); return; }
+        var f = magazineFixture(h);
+        long id = f.bind(0);
+        f.act(GreyboxInput.REPLENISH, id, 1, 1);
+        h.assertTrue(f.lastEvent().reload().slot().equals("reload.magazine.stow"), "Expected separate stow");
+        f.actions.tick(9);
+        f.act(GreyboxInput.CANCEL, id, 2, 10);
+        h.assertTrue(!MagazineStore.hasMagazine(f.stack) && f.item.chambered(f.stack) && f.item.units(f.stack) == 1,
+                "Cancel after stow lost chamber or reinserted old magazine");
+        var old = f.player.getInventory().items.stream().filter(x -> x.hasCustomHoverName() && x.getHoverName().getString().equals("A")).findFirst().orElseThrow();
+        h.assertTrue(MagazineItem.rounds(old.getTag()) == 4 && f.player.getInventory().getItem(4).getHoverName().getString().equals("B"), "Stow duplicated or discarded a magazine");
+        f = magazineFixture(h);
+        for (int i = 0; i < f.player.getInventory().items.size(); i++) {
+            if (f.player.getInventory().getItem(i).isEmpty()) f.player.getInventory().setItem(i, new ItemStack(Items.STONE, 64));
+        }
+        id = f.bind(0);
+        f.act(GreyboxInput.REPLENISH, id, 1, 10);
+        h.assertTrue(f.lastEvent().reload().slot().equals("reload.magazine.swap"), "Full inventory chose a split exchange");
+        f.actions.tick(21);
+        h.assertTrue(f.item.units(f.stack) == 5, "Early transfer");
+        f.actions.tick(22);
+        f.act(GreyboxInput.CANCEL, id, 2, 23);
+        ItemStack restored = ItemStack.of(f.stack.save(new net.minecraft.nbt.CompoundTag()));
+        h.assertTrue(f.item.units(restored) == 13 && MagazineStore.magazineCopy(restored).getHoverName().getString().equals("B")
+                && MagazineItem.rounds(f.player.getInventory().getItem(4).getTag()) == 4, "Paired exchange changed contents or the chamber");
+        h.succeed();
+    }
+
+    /** An external inventory move before commit must retain the old magazine. */
+    @GameTest(template = "phase0a_empty")
+    public static void magazineSourceMoved(GameTestHelper h) {
+        if (!GreyboxFeature.CHARGE_PROTOTYPE) { h.succeed(); return; }
+        var f = magazineFixture(h);
+        long id = f.bind(0);
+        f.act(GreyboxInput.REPLENISH, id, 1, 0);
+        var source = f.player.getInventory().removeItemNoUpdate(4);
+        f.player.getInventory().setItem(5, source);
+        f.actions.tick(8);
+        h.assertTrue(f.lastEvent().kind() == GreyboxDisplay.REFUSED && f.item.units(f.stack) == 5
+                && f.player.getInventory().getItem(5) == source, "Source move caused a partial transfer");
+        h.succeed();
+    }
+
+    /** Both markers share one clip. A late observer sees the authoritative cursor rather than replaying the drop. */
+    @GameTest(template = "phase0a_empty")
+    public static void droppedMagazineAndLateObserver(GameTestHelper h) {
+        if (!GreyboxFeature.CHARGE_PROTOTYPE) { h.succeed(); return; }
+        var f = magazineFixture(h);
+        long session = f.bind(0);
+        f.player.setShiftKeyDown(true);
+        f.act(GreyboxInput.REPLENISH, session, 1, 10);
+        h.assertTrue(f.lastEvent().reload().slot().equals("reload.magazine.drop"), "Wrong disposition");
+        f.actions.tick(14);
+        f.actions.tick(14);
+        f.actions.track(f.player, f.player, 15);
+        var snapshot = f.lastEvent();
+        h.assertTrue(snapshot.reload().markers() == 1 && snapshot.reload().step() == 1 && snapshot.reload().action() == 1
+                && f.item.units(f.stack) == 1 && !MagazineStore.hasMagazine(f.stack), "First marker lost its ownership or cursor");
+        var dropped = h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                f.player.getBoundingBox().inflate(2), e -> e.getItem().hasCustomHoverName() && e.getItem().getHoverName().getString().equals("A"));
+        h.assertTrue(dropped.size() == 1 && MagazineItem.rounds(dropped.get(0).getItem().getTag()) == 4, "World magazine count differs");
+        dropped.get(0).discard();
+        f.actions.tick(24);
+        h.assertTrue(f.item.units(f.stack) == 13 && f.player.getInventory().getItem(4).isEmpty()
+                && f.lastEvent().reload().markers() == 2, "Second marker did not install the selected magazine");
+        f.actions.tick(28);
+        h.assertTrue(f.lastEvent().reload().action() == 0, "Completed action still owns a slot");
+        h.succeed();
+    }
+
+    /** New inventory cannot enlarge an accepted request; an interrupted empty opening requires an internal cycle. */
+    @GameTest(template = "phase0a_empty")
+    public static void feedBudgetAndEmptyInterruption(GameTestHelper h) {
+        try (var tuning = new ModelOverride(h)) {
+            tuning.rifle.addProperty("roundsPerStep", 1);
+            tuning.rifle.addProperty("feedTicks", 4);
+            tuning.apply();
+            var f = setup(h, GreyboxItem.Profile.MANUAL, 0);
+            var stock = new ItemStack(FHItems.CARTRIDGE_762X54R.get(), 1);
+            f.player.getInventory().setItem(4, stock);
+            long session = f.bind(0);
+            f.act(GreyboxInput.REPLENISH, session, 1, 0);
+            stock.grow(2);
+            int prepare = f.lastEvent().duration();
+            f.actions.tick(prepare);
+            int feed = prepare + f.lastEvent().reload().markerTicks().get(0);
+            f.actions.tick(feed);
+            f.act(GreyboxInput.CANCEL, session, 2, feed + 1);
+            h.assertTrue(stock.getCount() == 2 && f.item.units(f.stack) == 1 && !f.item.chambered(f.stack)
+                    && f.item.needsCycle(f.stack), "Interruption failed to preserve separate store and chamber");
+            session = f.bind(feed + 2);
+            int cycleStart = feed + 3;
+            f.act(GreyboxInput.PRIMARY_DOWN, session, 1, cycleStart);
+            f.actions.tick(cycleStart + 32);
+            h.assertTrue(f.item.chambered(f.stack) && f.actions.counts().shots() == 0, "First press failed to recover the chamber");
+            int begin = cycleStart + 3 + 32;
+            stock.setCount(1);
+            f.act(GreyboxInput.REPLENISH, session, 2, begin);
+            stock.grow(1);
+            f.actions.tick(begin + 36 * 3L);
+            h.assertTrue(f.item.units(f.stack) == 2 && stock.getCount() == 1, "A new round enlarged an in-flight budget");
+        }
+        h.succeed();
+    }
+
+    /** A saved round can live in either position. Inspecting both cases reads only existing item state. */
+    @GameTest(template = "phase0a_empty")
+    public static void inspectionDistinguishesEqualTotals(GameTestHelper h) {
+        var f = setup(h, GreyboxItem.Profile.MANUAL, 1);
+        var ready = f.item.inspection(f.stack);
+        var state = f.stack.getTag().copy();
+        h.assertTrue(ready.slot.equals("inspect.loaded") && ready.stored(f.item.units(f.stack)) == 0 && state.equals(f.stack.getTag()), "Loaded reading changed ownership");
+        state.getCompound(GreyboxItem.STATE).putBoolean(GreyboxItem.CHAMBERED, false);
+        var other = f.stack.copy();
+        other.setTag(state.copy());
+        var empty = f.item.inspection(other);
+        h.assertTrue(empty.slot.equals("inspect.empty") && empty.stored(f.item.units(other)) == 1 && state.equals(other.getTag()), "Stored round counted in the chamber");
+        if (GreyboxFeature.CHARGE_PROTOTYPE) {
+            var carbine = magazineFixture(h);
+            MagazineStore.install(carbine.stack, ItemStack.EMPTY);
+            var noMag = carbine.item.inspection(carbine.stack);
+            h.assertTrue(noMag == GreyboxItem.Inspection.NO_MAG_LOADED && noMag.stored(carbine.item.units(carbine.stack)) == 0,
+                    "A removed magazine took the chambered round");
+        }
+        h.succeed();
     }
 
     private static LivingEntity target(GameTestHelper h, int x) {
@@ -121,6 +802,11 @@ public final class GreyboxGameTests {
                 h.getLevel().registryAccess()));
         h.assertTrue(tools.getDisplayItems().stream().anyMatch(stack -> stack.is(rifle)), "Missing rifle in FH Tools");
         h.assertTrue(rifle.units(new ItemStack(rifle)) == 0, "New rifle starts empty");
+        var cartridge = FHItems.CARTRIDGE_762X54R.get();
+        var cartridgeId = new ResourceLocation(FHMain.MODID, "cartridge_762x54r");
+        h.assertTrue(ForgeRegistries.ITEMS.getValue(cartridgeId) == cartridge, "Public cartridge registry ID");
+        h.assertTrue(tools.getDisplayItems().stream().anyMatch(stack -> stack.is(cartridge)), "Missing cartridge in FH Tools");
+        h.assertTrue(new ItemStack(cartridge).getMaxStackSize() == 64, "Cartridges stack to 64");
         h.succeed();
     }
 
@@ -269,79 +955,73 @@ public final class GreyboxGameTests {
 
     @GameTest(template = "phase0a_empty")
     public static void configuredRefillCommitsOnceBeforeRecovery(GameTestHelper h) {
-        var config = FHConfig.SERVER.BOLT_ACTION_RIFLE;
-        int originalTotal = config.reloadTicks.get();
-        int originalFeed = config.feedTicks.get();
-        int originalCapacity = config.capacity.get();
-        String originalSupply = config.supplyItem.get();
-        try {
-            config.reloadTicks.set(44);
-            config.feedTicks.set(12);
-            config.capacity.set(5);
-            config.supplyItem.set("minecraft:gold_nugget");
+        try (var tuning = new ModelOverride(h)) {
+            tuning.rifle.addProperty("roundsPerStep", 0);
+            tuning.rifle.addProperty("reloadTicks", 44);
+            tuning.rifle.addProperty("feedTicks", 12);
+            tuning.rifle.addProperty("capacity", 5);
+            tuning.rifle.addProperty("supplyItem", "frostedheart:cartridge_762x54r");
+            tuning.apply();
             Fixture f = setup(h, GreyboxItem.Profile.MANUAL, 0);
-            ItemStack gold = new ItemStack(Items.GOLD_NUGGET, 7);
+            ItemStack cartridges = new ItemStack(FHItems.CARTRIDGE_762X54R.get(), 7);
             ItemStack iron = new ItemStack(Items.IRON_NUGGET, 3);
-            f.player.getInventory().setItem(4, gold);
+            f.player.getInventory().setItem(4, cartridges);
             f.player.getInventory().setItem(5, iron);
             long token = f.bind(100);
             f.act(GreyboxInput.REPLENISH, token, 1, 100);
-            GreyboxDisplay start = f.lastEvent();
-            h.assertTrue(start.duration() == 44 && start.ticks() == 44, "Reload edge uses the configured duration");
+            expectReloadStep(h, f, "reload.empty.start", 18, List.of());
 
-            config.reloadTicks.set(30);
-            config.feedTicks.set(30);
-            config.supplyItem.set("minecraft:iron_nugget");
-            f.actions.tick(111);
-            h.assertTrue(f.item.units(f.stack) == 0 && gold.getCount() == 7, "Stock is untouched before the captured feed tick");
-            f.actions.tick(112);
-            h.assertTrue(f.item.units(f.stack) == 5 && gold.getCount() == 2 && iron.getCount() == 3,
+            tuning.rifle.addProperty("reloadTicks", 30);
+            tuning.rifle.addProperty("feedTicks", 30);
+            tuning.rifle.addProperty("supplyItem", "minecraft:iron_nugget");
+            tuning.apply();
+            f.actions.tick(129);
+            expectReloadStep(h, f, "reload.empty.insert", 12, List.of(12));
+            h.assertTrue(f.lastEvent().ticks() == 1, "A late tick broadcasts elapsed insert time");
+            h.assertTrue(f.item.units(f.stack) == 0 && cartridges.getCount() == 7, "Stock is untouched before the captured feed tick");
+            f.actions.tick(130);
+            h.assertTrue(f.item.units(f.stack) == 5 && cartridges.getCount() == 2 && iron.getCount() == 3,
                     "Feed applies the chosen item and respects the configured capacity");
             var afterFeed = f.actions.counts();
-            f.actions.tick(113);
-            f.act(GreyboxInput.PRIMARY_DOWN, token, 2, 113);
+            f.actions.tick(131);
+            f.act(GreyboxInput.PRIMARY_DOWN, token, 2, 131);
             h.assertTrue(f.actions.counts().shots() == 0 && f.actions.counts().reloadSlots() == afterFeed.reloadSlots(),
                     "Recovery stays locked and does not scan inventory again");
-            f.actions.track(f.player, f.player, 122);
+            f.actions.track(f.player, f.player, 133);
             GreyboxDisplay snapshot = f.lastEvent();
             var playback = new GreyboxMotion.Playback();
-            playback.update(snapshot.session(), GreyboxActions.Phase.REPLENISHING, snapshot.ticks(), snapshot.duration(), 50, true);
-            h.assertTrue(snapshot.duration() == 44 && snapshot.ticks() == 22 && playback.progress(50, 0) == .5F,
-                    "A late viewer starts halfway through the original duration");
-            f.actions.tick(143);
+            playback.update(snapshot.session(), GreyboxActions.Phase.REPLENISHING, snapshot.ticks(), snapshot.duration(), 50);
+            h.assertTrue(snapshot.duration() == 16 && snapshot.ticks() == 13 && playback.elapsedTicks(50, 0) == 3,
+                    "A late viewer sees the captured clock");
+            f.actions.tick(145);
             h.assertTrue(f.lastEvent() == snapshot, "Total time retains the original deadline after a tuning change");
-            f.actions.tick(144);
+            f.actions.tick(146);
             h.assertTrue(f.lastEvent().phase() == GreyboxActions.Phase.READY.ordinal() && f.lastEvent().duration() == 0
                     && f.item.units(f.stack) == 5, "Finishing recovery releases the tool without a second transfer");
 
-            f.item.writeUnits(f.stack, 0);
-            config.reloadTicks.set(9);
-            config.feedTicks.set(900);
+            f.stack.getOrCreateTagElement("frostedheart:firearm_greybox").putInt("units", 0);
+            cartridges.setCount(0);
+            tuning.rifle.addProperty("reloadTicks", 9);
+            tuning.rifle.addProperty("feedTicks", 0);
+            tuning.apply();
             f.act(GreyboxInput.REPLENISH, token, 3, 150);
-            f.actions.tick(158);
-            h.assertTrue(iron.getCount() == 3 && f.item.units(f.stack) == 0, "Feed above total waits until the total tick");
-            f.actions.tick(159);
+            f.actions.tick(180);
+            h.assertTrue(iron.getCount() == 3 && f.item.units(f.stack) == 0, "The default insert has not committed early");
+            f.actions.tick(181);
+            f.actions.tick(197);
             h.assertTrue(iron.isEmpty() && f.item.units(f.stack) == 3 && f.lastEvent().duration() == 0,
-                    "Feed is capped at the total duration and the next action uses the new settings");
-        } finally {
-            config.reloadTicks.set(originalTotal);
-            config.feedTicks.set(originalFeed);
-            config.capacity.set(originalCapacity);
-            config.supplyItem.set(originalSupply);
+                    "The new action uses the authored default cadence");
         }
         h.succeed();
     }
 
     @GameTest(template = "phase0a_empty")
     public static void configuredRangeDamageAndCycle(GameTestHelper h) {
-        var config = FHConfig.SERVER.BOLT_ACTION_RIFLE;
-        int originalRange = config.range.get();
-        double originalDamage = config.damage.get();
-        int originalCycle = config.cycleTicks.get();
-        try {
-            config.range.set(2);
-            config.damage.set(4.0);
-            config.cycleTicks.set(7);
+        try (var tuning = new ModelOverride(h)) {
+            tuning.rifle.addProperty("range", 2);
+            tuning.rifle.addProperty("damage", 4.0);
+            tuning.rifle.addProperty("cycleTicks", 7);
+            tuning.apply();
             Fixture f = setup(h, GreyboxItem.Profile.MANUAL, 2);
             LivingEntity target = target(h, 6);
             float health = target.getHealth();
@@ -354,14 +1034,11 @@ public final class GreyboxGameTests {
             f.actions.tick(107);
             h.assertTrue(f.item.needsCycle(f.stack), "Cycle remains pending before tick seven");
             f.actions.tick(108);
-            config.range.set(9);
+            tuning.rifle.addProperty("range", 9);
+            tuning.apply();
             f.act(GreyboxInput.PRIMARY_DOWN, token, 3, 109);
             f.expect(h, GreyboxHit.Outcome.ENTITY);
             h.assertTrue(target.getHealth() == health - 4, "A reachable target receives the configured damage");
-        } finally {
-            config.range.set(originalRange);
-            config.damage.set(originalDamage);
-            config.cycleTicks.set(originalCycle);
         }
         h.succeed();
     }
@@ -369,7 +1046,7 @@ public final class GreyboxGameTests {
     @GameTest(template = "phase0a_empty")
     public static void observedSwitchConservationAndStaleSession(GameTestHelper h) {
         Fixture f = setup(h, GreyboxItem.Profile.MANUAL, 0);
-        ItemStack stock = new ItemStack(Items.IRON_NUGGET, 2);
+        ItemStack stock = new ItemStack(FHItems.CARTRIDGE_762X54R.get(), 2);
         f.player.getInventory().setItem(4, stock);
         long a = f.bind(10);
         f.act(GreyboxInput.REPLENISH, a, 1, 10);
@@ -387,7 +1064,7 @@ public final class GreyboxGameTests {
         h.assertTrue(f.actions.counts().reloadSlots() == beforeLateIntent.reloadSlots(), "Late intent scans no inventory");
         f.act(GreyboxInput.REPLENISH, b, 1, 32);
         f.act(GreyboxInput.REPLENISH, b, 1, 32);
-        f.actions.tick(32 + GreyboxActions.REPLENISH_TICKS);
+        f.actions.tick(32 + 2 * GreyboxActions.REPLENISH_TICKS);
         f.player.getInventory().selected = 1;
         f.actions.observeHand(f.player);
         ItemStack restored = ItemStack.of(f.stack.save(new CompoundTag()));
@@ -469,9 +1146,11 @@ public final class GreyboxGameTests {
         long a = f.bind(0);
         var empty = f.actions.counts();
         for (int t = 1; t <= 100; t++) f.actions.tick(t);
-        f.actions.track(f.player, viewer, 100);
         h.assertTrue(f.actions.counts().equals(empty), "100 idle action ticks: no queries, inventory walks, timers or events");
-        f.player.getInventory().setItem(4, new ItemStack(Items.IRON_NUGGET));
+        f.player.getInventory().setItem(4, new ItemStack(FHItems.CARTRIDGE_762X54R.get()));
+        f.actions.track(f.player, viewer, 100);
+        h.assertTrue(f.actions.counts().snapshots() == 1 && f.lastEvent().phase() == GreyboxActions.Phase.READY.ordinal(),
+                "A new observer gets one idle baseline");
         f.act(GreyboxInput.REPLENISH, a, 1, 100);
         f.actions.track(f.player, viewer, 101);
         GreyboxDisplay snapshot = f.lastEvent();
@@ -479,8 +1158,8 @@ public final class GreyboxGameTests {
         try {
             snapshot.encode(buf);
             int bytes = buf.readableBytes();
-            h.assertTrue(snapshot.equals(new GreyboxDisplay(buf)) && bytes <= 40 && GreyboxItem.identity(f.stack).equals(snapshot.stackId()) && !buf.isReadable()
-                    && snapshot.ticks() == GreyboxActions.REPLENISH_TICKS - 1 && f.actions.counts().snapshots() == 1,
+            h.assertTrue(snapshot.equals(new GreyboxDisplay(buf)) && bytes <= 64 && snapshot.reload().slot().equals("reload.empty.start") && GreyboxItem.identity(f.stack).equals(snapshot.stackId()) && !buf.isReadable()
+                    && snapshot.ticks() == 17 && f.actions.counts().snapshots() == 2,
                     "One bounded phase snapshot with the authored action time remaining");
             buf.clear();
             GreyboxInput intent = GreyboxInput.action(GreyboxInput.PRIMARY_DOWN, a, 2);
@@ -495,7 +1174,7 @@ public final class GreyboxGameTests {
     @GameTest(template = "phase0a_empty")
     public static void nativeSelectHandlerAbortsWithinOneTick(GameTestHelper h) {
         Fixture f = setup(h, GreyboxItem.Profile.MANUAL, 0);
-        f.player.getInventory().setItem(4, new ItemStack(Items.IRON_NUGGET, 2));
+        f.player.getInventory().setItem(4, new ItemStack(FHItems.CARTRIDGE_762X54R.get(), 2));
         ServerGamePacketListenerImpl fakeSender = f.player.connection;
         ServerGamePacketListenerImpl vanilla = new ServerGamePacketListenerImpl(h.getLevel().getServer(),
                 new Connection(PacketFlow.SERVERBOUND), f.player);
@@ -519,25 +1198,17 @@ public final class GreyboxGameTests {
 
     @GameTest(template = "phase0a_empty")
     public static void visibleCueRecipeSeparatesStatesAndAfterCancel(GameTestHelper h) {
-        var ready = GreyboxMotion.pose(GreyboxActions.Phase.READY, 0, true, 0, false);
-        var cycle = GreyboxMotion.pose(GreyboxActions.Phase.CYCLING, .5F, true, 0, false);
-        var charging = GreyboxMotion.pose(GreyboxActions.Phase.CHARGING, .5F, true, 0, false);
-        var charged = GreyboxMotion.pose(GreyboxActions.Phase.CHARGING, 1, true, 0, false);
-        var refill = GreyboxMotion.pose(GreyboxActions.Phase.REPLENISHING, .5F, true, 0, false);
-        var dry = GreyboxMotion.pose(GreyboxActions.Phase.READY, 0, false, 1, true);
-        var aborted = GreyboxMotion.pose(GreyboxActions.Phase.UNBOUND, 0, true, 0, false);
-        h.assertTrue(cycle.light() == GreyboxMotion.Light.AMBER && cycle.markerHeight() > ready.markerHeight()
-                        && cycle.markerSide() == 0 && charging.light() == GreyboxMotion.Light.TEAL
-                        && charged.light() == GreyboxMotion.Light.LIT && charged.markerTravel() > charging.markerTravel()
-                        && charged.markerSide() == 0 && refill.light() == GreyboxMotion.Light.VIOLET
-                        && refill.markerSide() > .25F && refill.roll() < 0
-                        && refill.markerHeight() < ready.markerHeight() && dry.light() == GreyboxMotion.Light.RED
-                        && aborted.equals(ready), "Cycles lift, replenishes move sideways, charges extend; all cancel to rest");
-        for (int i = 0; i <= 16; ++i) {
-            var moment = GreyboxMotion.pose(GreyboxActions.Phase.REPLENISHING, i / 16F, true, 0, false);
-            h.assertTrue(moment.markerHeight() + GreyboxMotion.MARKER_HEIGHT > GreyboxMotion.SPINE_TOP + .05F,
-                    "The replenishing marker never drops fully behind the spine");
-        }
+        var playback = new GreyboxMotion.Playback();
+        playback.update(1, GreyboxActions.Phase.READY, 0, 0, 0);
+        h.assertTrue(playback.indicatorLight(0, 0, true) == GreyboxMotion.Light.READY
+                && playback.indicatorLight(0, 0, false) == GreyboxMotion.Light.EMPTY, "Indicator follows supply");
+        playback.update(1, GreyboxActions.Phase.CYCLING, 8, 8, 0);
+        h.assertTrue(playback.indicatorLight(4, 0, true) == GreyboxMotion.Light.AMBER, "Cycle indicator");
+        playback.update(1, GreyboxActions.Phase.CHARGING, 8, 8, 0);
+        h.assertTrue(playback.indicatorLight(4, 0, true) == GreyboxMotion.Light.TEAL
+                && playback.indicatorLight(8, 0, true) == GreyboxMotion.Light.LIT, "Charge indicator at both ends");
+        playback.update(1, GreyboxActions.Phase.REPLENISHING, 8, 8, 0);
+        h.assertTrue(playback.indicatorLight(4, 0, true) == GreyboxMotion.Light.VIOLET, "Reload indicator");
         h.succeed();
     }
 
@@ -578,6 +1249,17 @@ public final class GreyboxGameTests {
                         && gesture.poseWeight(20 + threshold + GreyboxMotion.InspectionGesture.TURN_MILLIS) == 1
                         && !gesture.release(20 + threshold) && !gesture.isTracking() && !gesture.canRead(1000),
                 "Repeat cannot extend the threshold; holding opens the view and release never refills");
+        long opened = 3020 + threshold + GreyboxMotion.InspectionGesture.TURN_MILLIS;
+        gesture.press(3020);
+        h.assertTrue(!gesture.release(opened) && !gesture.canRead(opened) && gesture.poseWeight(opened) == 1,
+                "Releasing a completed inspection keeps the visible pose and hides the readout");
+        long returning = opened + GreyboxMotion.InspectionGesture.RETURN_MILLIS / 2;
+        h.assertTrue(gesture.isPresenting(returning) && gesture.poseWeight(returning) > 0
+                        && gesture.poseWeight(returning) < 1 && !gesture.release(returning),
+                "Inspect must close smoothly without interpreting a duplicate release as a reload");
+        h.assertTrue(!gesture.isPresenting(opened + GreyboxMotion.InspectionGesture.RETURN_MILLIS),
+                "Inspect return did not finish");
+        gesture.clear();
         gesture.press(40);
         h.assertTrue(!gesture.release(40 + threshold), "A long release cannot become a tap without a rendered frame");
         gesture.press(50);
@@ -592,11 +1274,11 @@ public final class GreyboxGameTests {
 
         var playback = new GreyboxMotion.Playback();
         h.assertTrue(!playback.isIdle(), "An unbound item cannot be inspected");
-        playback.update(1, GreyboxActions.Phase.NEEDS_CYCLE, 0, 0, 70, false);
+        playback.update(1, GreyboxActions.Phase.NEEDS_CYCLE, 0, 0, 70);
         h.assertTrue(playback.isIdle(), "Waiting for a cycle is distinct from actively cycling");
-        playback.update(1, GreyboxActions.Phase.CYCLING, GreyboxActions.CYCLE_TICKS, GreyboxActions.CYCLE_TICKS, 71, true);
+        playback.update(1, GreyboxActions.Phase.CYCLING, GreyboxActions.CYCLE_TICKS, GreyboxActions.CYCLE_TICKS, 71);
         h.assertTrue(!playback.isIdle(), "A timed cycle blocks inspection");
-        playback.update(1, GreyboxActions.Phase.REPLENISHING, GreyboxActions.REPLENISH_TICKS, GreyboxActions.REPLENISH_TICKS, 80, true);
+        playback.update(1, GreyboxActions.Phase.REPLENISHING, GreyboxActions.REPLENISH_TICKS, GreyboxActions.REPLENISH_TICKS, 80);
         h.assertTrue(!playback.isIdle(), "A timed refill blocks inspection");
         h.succeed();
     }
@@ -607,12 +1289,16 @@ public final class GreyboxGameTests {
         for (var cue : FrostspinePose.Cue.values()) {
             if (cue == FrostspinePose.Cue.CYCLE_AIM) continue; // This fixture uses legacy view tracks.
             float x = cue == FrostspinePose.Cue.AIM ? .125F : cue == FrostspinePose.Cue.REFILL ? -.25F : 0;
-            float accent = cue == FrostspinePose.Cue.CYCLE ? 1 : 0;
-            tracks.put(cue, List.of(new FrostspinePose.Key(0, 0, 0, 0, 0, 0, 0, 0, 0),
-                    new FrostspinePose.Key(.5F, x, 0, 0, 0, 0, 0, -2 * x, accent),
-                    new FrostspinePose.Key(1, x, 0, 0, 0, 0, 0, -2 * x, 0)));
+            float cycleLift = cue == FrostspinePose.Cue.CYCLE ? 1 : 0;
+            tracks.put(cue, List.of(new FrostspinePose.Key(0, 0, 0, 0, 0, 0, 0, 0),
+                    new FrostspinePose.Key(.5F, x, cycleLift, 0, 0, 0, 0, -2 * x),
+                    new FrostspinePose.Key(1, x, 0, 0, 0, 0, 0, -2 * x)));
         }
-        var clips = new FrostspinePose.ClipSet(tracks);
+        var authored = new java.util.HashMap<String, FrostspinePose.Track>();
+        tracks.forEach((cue, keys) -> authored.put(cue.name().toLowerCase(java.util.Locale.ROOT),
+                new FrostspinePose.Track(keys, FrostspinePose.Curve.SMOOTH, 2,
+                        cue == FrostspinePose.Cue.ACCEPTED || cue == FrostspinePose.Cue.REFUSED, "")));
+        var clips = new FrostspinePose.ClipSet(authored);
         for (var feedback : List.of(FrostspinePose.Cue.ACCEPTED, FrostspinePose.Cue.REFUSED)) {
             var aimed = new FrostspinePose.Mixer();
             aimed.sample(clips, FrostspinePose.Cue.AIM, 1, 0);
@@ -646,59 +1332,62 @@ public final class GreyboxGameTests {
 
         var cycle = FrostspinePose.Cue.CYCLE;
         mixer.reset();
-        h.assertTrue(mixer.sample(clips, cycle, -1, 110).accent() == 0
-                        && mixer.sample(clips, cycle, .25F, 112).accent() == .5F
-                        && mixer.sample(clips, cycle, .5F, 112.5).accent() == 1
-                        && mixer.sample(clips, cycle, .75F, 113).accent() == .5F
-                        && mixer.sample(clips, cycle, 2, 114).accent() == 0,
-                "The decorative cycle accent rises and returns within its normalized bounds");
-        float lifted = mixer.sample(clips, cycle, .5F, 114.5).accent();
-        h.assertTrue(lifted == 1 && mixer.sample(clips, aim, 1, 114.5).accent() == lifted
-                        && mixer.sample(clips, aim, 1, 115.5).accent() == .5F
-                        && mixer.sample(clips, aim, 1, 116.5).accent() == 0,
-                "An interruption recovers from the last rendered accent to the neutral cue");
+        h.assertTrue(mixer.sample(clips, cycle, -1, 110).y() == 0
+                        && mixer.sample(clips, cycle, .25F, 112).y() == .5F
+                        && mixer.sample(clips, cycle, .5F, 112.5).y() == 1
+                        && mixer.sample(clips, cycle, .75F, 113).y() == .5F
+                        && mixer.sample(clips, cycle, 2, 114).y() == 0,
+                "The authored cycle offset rises and returns to its starting height");
+        float lifted = mixer.sample(clips, cycle, .5F, 114.5).y();
+        h.assertTrue(lifted == 1 && mixer.sample(clips, aim, 1, 114.5).y() == lifted
+                        && mixer.sample(clips, aim, 1, 115.5).y() == .5F
+                        && mixer.sample(clips, aim, 1, 116.5).y() == 0,
+                "An interruption recovers from the last rendered height to the neutral height");
 
-        for (float invalid : new float[] { -.125F, 1.125F, Float.NaN }) {
+        for (float invalid : new float[] { -1.125F, 1.125F, Float.NaN }) {
             boolean rejected = false;
             try {
-                new FrostspinePose.Key(.5F, 0, 0, 0, 0, 0, 0, 0, invalid);
+                new FrostspinePose.Key(.5F, 0, 0, 0, 0, 0, 0, invalid);
             } catch (IllegalArgumentException expected) {
                 rejected = true;
             }
-            h.assertTrue(rejected, "Out-of-range accent keys cannot reach the sampler");
+            h.assertTrue(rejected, "Out-of-range support keys cannot reach the sampler");
         }
-        tracks.put(aim, tracks.get(cycle));
-        boolean wrongCueRejected = false;
-        try {
-            new FrostspinePose.ClipSet(tracks);
-        } catch (IllegalArgumentException expected) {
-            wrongCueRejected = true;
-        }
-        h.assertTrue(wrongCueRejected, "Only the cycle cue may author a non-neutral accent");
+        new FrostspinePose.Track(tracks.get(cycle), FrostspinePose.Curve.LINEAR, 0, false, "");
         h.succeed();
     }
 
     @GameTest(template = "phase0a_empty")
     public static void playbackRecoversFromEarlyReleaseAndClearsOnInvalidation(GameTestHelper h) {
         GreyboxMotion.Playback playback = new GreyboxMotion.Playback();
-        playback.update(7, GreyboxActions.Phase.CHARGING, GreyboxActions.CHARGE_TICKS, GreyboxActions.CHARGE_TICKS, 100, true);
-        var before = playback.sample(104, 0, true);
-        playback.update(7, GreyboxActions.Phase.READY, 0, 0, 104, true);
-        var first = playback.sample(104, 0, true);
-        var halfway = playback.sample(106, 0, true);
-        var neutral = GreyboxMotion.pose(GreyboxActions.Phase.READY, 0, true, 0, false);
-        h.assertTrue(before.markerTravel() == first.markerTravel() && first.light() == neutral.light()
-                        && halfway.markerTravel() < first.markerTravel() && halfway.markerTravel() > neutral.markerTravel()
-                        && playback.sample(108, 0, true).equals(neutral),
-                "Early release uses the new stable light immediately and eases the marker back in four ticks");
+        playback.update(7, GreyboxActions.Phase.CHARGING, GreyboxActions.CHARGE_TICKS, GreyboxActions.CHARGE_TICKS, 100);
+        h.assertTrue(playback.indicatorLight(104, 0, true) == GreyboxMotion.Light.TEAL, "Charging feedback");
+        playback.update(7, GreyboxActions.Phase.READY, 0, 0, 104);
+        h.assertTrue(playback.indicatorLight(104, 0, true) == GreyboxMotion.Light.READY, "Release restores the stable colour");
         playback.flash(108, true);
-        h.assertTrue(playback.sample(108, 0, true).light() == GreyboxMotion.Light.RED, "Dry feedback is visible");
-        playback.update(7, GreyboxActions.Phase.CHARGING, GreyboxActions.CHARGE_TICKS, GreyboxActions.CHARGE_TICKS, 109, true);
-        h.assertTrue(playback.sample(109, 0, true).light() == GreyboxMotion.Light.TEAL, "New action clears the old flash");
-        playback.update(0, GreyboxActions.Phase.UNBOUND, 0, 0, 110, false);
-        playback.update(8, GreyboxActions.Phase.READY, 0, 0, 110, false);
-        h.assertTrue(playback.sample(110, 0, true).equals(neutral),
+        h.assertTrue(playback.indicatorLight(108, 0, true) == GreyboxMotion.Light.RED, "Dry feedback is visible");
+        playback.update(7, GreyboxActions.Phase.CHARGING, GreyboxActions.CHARGE_TICKS, GreyboxActions.CHARGE_TICKS, 109);
+        h.assertTrue(playback.indicatorLight(109, 0, true) == GreyboxMotion.Light.TEAL, "New action clears the old flash");
+        playback.update(0, GreyboxActions.Phase.UNBOUND, 0, 0, 110);
+        playback.update(8, GreyboxActions.Phase.READY, 0, 0, 110);
+        h.assertTrue(playback.indicatorLight(110, 0, true) == GreyboxMotion.Light.READY,
                 "A switched-away session cannot resume its old cue after rebinding");
+        playback.flash(111.75, false);
+        h.assertTrue(playback.shotAge(111, .75F) == 0 && playback.shotAge(112, 0) == .25F
+                        && playback.flashWeight(111, .75F) == 1,
+                "Light and recoil must start at receipt, including fractional ticks");
+        float inRecoil = playback.flashWeight(112, 0);
+        playback.flash(112, true);
+        h.assertTrue(!playback.didRefuse() && playback.flashWeight(112, 0) == inRecoil,
+                "A refusal cannot replace or restart the accepted shot's recoil");
+        h.assertTrue(playback.shotAge(112, .5F) == .75F,
+                "The muzzle clock belongs to the last accepted shot");
+        playback.flash(116, true);
+        h.assertTrue(playback.shotAge(116, 0) == 4.25F,
+                "A refusal after the recoil window cannot start a muzzle flash");
+        playback.update(9, GreyboxActions.Phase.READY, 0, 0, 116);
+        h.assertTrue(playback.shotAge(116, 0) == Float.POSITIVE_INFINITY,
+                "A new equipment session cannot show a previous muzzle flash");
         h.succeed();
     }
 }

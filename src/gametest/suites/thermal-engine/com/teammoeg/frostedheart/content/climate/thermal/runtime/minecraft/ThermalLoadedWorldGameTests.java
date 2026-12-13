@@ -69,6 +69,7 @@ import com.teammoeg.frostedheart.util.mixin.ICampfireExtra;
 import blusunrize.immersiveengineering.api.multiblocks.TemplateMultiblock;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -767,6 +768,62 @@ public final class ThermalLoadedWorldGameTests {
                             + ", expected=" + expectedOutletPowerW);
         }
         helper.assertTrue(airPorts == 4, "the generator must retain four physical Air outlets");
+    }
+
+    /** The radius follows the steam level while every covered block receives the same 15°C floor increase. */
+    @GameTest(template = TEMPLATE, batch = "thermal_radiator_gameplay_field", timeoutTicks = 160)
+    public static void poweredRadiatorPublishesUniformSphere(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos base = form(helper, FHMultiblocks.RADIATOR, helper.absolutePos(new BlockPos(5, 2, 5)));
+        var state = (RadiatorState) CMultiblockHelper.getBEHelper(level, base).getState();
+        HeatEndpoint endpoint = read(state, "network");
+        endpoint.setTempLevel(1);
+        endpoint.setHeat(1_000);
+        helper.startSequence().thenIdle(5).thenExecute(() -> {
+            assertRadiatorField(helper, level, base, 8, 16_000);
+            endpoint.setTempLevel(1.25F);
+        }).thenIdle(5).thenExecute(() -> {
+            assertRadiatorField(helper, level, base, 10, 20_000);
+            endpoint.setHeat(0);
+        }).thenIdle(5).thenExecute(() -> {
+            helper.assertTrue(!MinecraftThermalInput.hasAnalyticFieldAt(level, base), "drained radiator withdraws its floor");
+            endpoint.setTempLevel(1);
+            endpoint.setHeat(1_000);
+        }).thenIdle(5).thenExecute(() -> {
+            assertRadiatorField(helper, level, base, 8, 16_000);
+            var master = level.getBlockEntity(base);
+            master.onChunkUnloaded();
+            helper.assertTrue(!MinecraftThermalInput.hasAnalyticFieldAt(level, base), "master unload withdraws its sphere");
+            master.reviveCaps();
+        }).thenIdle(5).thenExecute(() -> {
+            assertRadiatorField(helper, level, base, 8, 16_000);
+            level.destroyBlock(base.above(), false);
+            helper.assertTrue(!MinecraftThermalInput.hasAnalyticFieldAt(level, base), "dismantling a powered part clears its sphere");
+        }).thenSucceed();
+    }
+
+    private static void assertRadiatorField(GameTestHelper helper, ServerLevel level, BlockPos base,
+            int radius, double powerW) {
+        var fields = MinecraftThermalInput.analyticFieldsAt(level, base);
+        helper.assertTrue(fields.size() == 1, "one radiator field at the base");
+        var field = fields.get(0);
+        helper.assertTrue(field.radius() == radius && field.combineMode() == ThermalAnalyticField.CombineMode.FLOOR_FROM_NATURAL,
+                "radius and floor mode follow the heat network level");
+        for (var point : List.of(base, base.east(radius), base.below(radius), base.above(radius))) {
+            helper.assertTrue(field.temperatureCAt(point.getX() + .5, point.getY() + .5, point.getZ() + .5) == 15,
+                    "uniform temperature increase through the spherical boundary at " + point);
+        }
+        helper.assertTrue(!MinecraftThermalInput.hasAnalyticFieldAt(level, base.east(radius).north())
+                        && !MinecraftThermalInput.hasAnalyticFieldAt(level, base.above(radius + 1)),
+                "points outside the sphere receive no floor");
+        var indexAtLevel = MinecraftGameplayFields.existing(level);
+        helper.assertTrue(indexAtLevel.compose(base.getX() + .5, base.getY() + .5, base.getZ() + .5, -10, -10) == 5,
+                "natural minus ten gives plus five at the base");
+        PhysicalSourceSpatialIndex index = read(owner(level, base).input(), "physicalSources");
+        Long2IntOpenHashMap slots = read(index, "slotsById");
+        int slot = slots.get(base.asLong());
+        double[] desired = read(index, "desiredPowerW");
+        helper.assertTrue(slot >= 0 && desired[slot] == powerW, "radiator registered rated physical power " + powerW);
     }
 
     @GameTest(template = TEMPLATE, batch = "thermal_machine_radiator", timeoutTicks = 200)

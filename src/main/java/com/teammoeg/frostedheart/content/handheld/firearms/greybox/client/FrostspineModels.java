@@ -1,6 +1,11 @@
 package com.teammoeg.frostedheart.content.handheld.firearms.greybox.client;
 
 import com.google.gson.JsonParser;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonArray;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.FrostspinePose.ClipSet;
+import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxMotion.Playback;
+import net.minecraft.server.packs.resources.ResourceManager;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.logging.LogUtils;
 import com.teammoeg.frostedheart.FHMain;
@@ -28,84 +33,296 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import net.minecraft.world.item.Item;
+import net.minecraftforge.registries.ForgeRegistries;
 
-/** Publishes WoodTrim geometry and transforms together when Forge applies a new atlas. */
+/** Publishes held-item geometry and transforms together when Forge applies a new atlas. */
 @Mod.EventBusSubscriber(modid = FHMain.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 public final class FrostspineModels {
-    private static final ResourceLocation ASSEMBLY = new ResourceLocation(FHMain.MODID, "item/woodtrim/parts");
-    private static final ResourceLocation CARTRIDGE = new ResourceLocation(FHMain.MODID, "item/woodtrim/refill_cartridge");
-    private static final ResourceLocation MOTION = new ResourceLocation(FHMain.MODID, "animations/handheld/woodtrim.json");
-    private static final Matrix4f OBSERVER = new Matrix4f();
     private static final Matrix3f NORMAL = new Matrix3f();
-    private static BakedModel complete;
-    private static WoodTrimRig rig;
-    private static BakedModel[] parts;
+    private record Prop(ResourceLocation model) {}
 
-    private FrostspineModels() {}
+    private record Definition(ResourceLocation assembly, ResourceLocation motion, Map<String, Prop> props, ResourceLocation view, ResourceLocation camera, JsonObject slots, JsonArray layers, JsonObject markerEffects, MuzzleFlash muzzle, FirstPersonDisplay firstPerson) {
+        static Definition read(JsonObject json) {
+            var props = new HashMap<String, Prop>();
+            section(json, "props").entrySet().forEach(entry -> {
+                if (entry.getValue().isJsonObject()) props.put(entry.getKey(), new Prop(path(entry.getValue().getAsJsonObject(), "model", null)));
+            });
+            return new Definition(path(json, "model", null), path(json, "rig", null), Map.copyOf(props),
+                    path(json, "view", null), path(json, "camera", null), section(json, "clips"),
+                    json.has("layers") && json.get("layers").isJsonArray() ? json.getAsJsonArray("layers") : null, section(json, "effects"),
+                    MuzzleFlash.read(json.get("muzzle")), FirstPersonDisplay.read(section(json, "firstPerson")));
+        }
+        private static JsonObject section(JsonObject json, String key) {
+            if (!json.has(key)) return new JsonObject();
+            if (json.get(key).isJsonObject()) return json.getAsJsonObject(key);
+            LogUtils.getLogger().warn("Ignoring invalid display section {}", key);
+            return new JsonObject();
+        }
+
+        private static ResourceLocation path(JsonObject json, String key, ResourceLocation fallback) {
+            if (!json.has(key)) return fallback;
+            if (json.get(key).isJsonPrimitive()) {
+                ResourceLocation id = ResourceLocation.tryParse(json.get(key).getAsString());
+                if (id != null) return id;
+            }
+            LogUtils.getLogger().warn("Ignoring invalid display reference {}", key);
+            return fallback;
+        }
+    }
+
+    private static JsonObject displayFile(ResourceManager resources, ResourceLocation item, java.util.Set<ResourceLocation> chain) throws IOException {
+        if (!chain.add(item)) throw new IOException("Cycle in display parents: " + chain);
+        var file = new ResourceLocation(item.getNamespace(), "firearms/displays/" + item.getPath() + ".json");
+        var resource = resources.getResource(file);
+        if (resource.isEmpty()) {
+            if (chain.size() == 1) return new JsonObject();
+            throw new IOException("Missing parent " + file);
+        }
+        try (var reader = resource.get().openAsReader()) {
+            var child = JsonParser.parseReader(reader).getAsJsonObject();
+            if (!child.has("parent")) return child;
+            var result = displayFile(resources, new ResourceLocation(child.get("parent").getAsString()), chain);
+            for (var entry : child.entrySet()) {
+                String key = entry.getKey();
+                if ((key.equals("clips") || key.equals("firstPerson")) && result.has(key)
+                        && result.get(key).isJsonObject() && entry.getValue().isJsonObject()) {
+                    var section = result.getAsJsonObject(key);
+                    entry.getValue().getAsJsonObject().entrySet().forEach(e -> section.add(e.getKey(), e.getValue()));
+                } else result.add(key, entry.getValue());
+            }
+            return result;
+        }
+    }
+
+    private static final Map<Item, Definition> definitions = new HashMap<>();
+    private static Map<Item, FrostspineModels> loaded = Map.of();
+    private static final Map<Item, Definition> observerDefinitions = new HashMap<>();
+    private static Map<Item, FrostspineModels> observers = Map.of();
+    private final BakedModel complete;
+    private final WoodTrimRig rig;
+    private final BakedModel[] parts;
+    private final boolean[] transientParts;
+    private final WeaponClipBindings bindings;
+    private final WeaponLayers layers;
+    final WeaponCueEffects effects;
+    final MuzzleFlash muzzle;
+    private final ClipSet view, camera;
+    private final FirstPersonDisplay firstPerson;
+
+    private FrostspineModels(BakedModel complete, WoodTrimRig rig, BakedModel[] parts, WeaponClipBindings bindings, Definition definition, ClipSet view, ClipSet camera) {
+        this.complete = complete;
+        this.rig = rig;
+        this.parts = parts;
+        this.transientParts = new boolean[parts == null ? 0 : parts.length];
+        for (int i = 0; i < transientParts.length; i++) transientParts[i] = definition.props().containsKey(rig.parts[i]);
+        this.bindings = bindings;
+        this.effects = new WeaponCueEffects(definition.markerEffects());
+        this.muzzle = definition.muzzle();
+        this.firstPerson = definition.firstPerson();
+        layers = rig == null || definition.layers() == null ? null : new WeaponLayers(rig, definition.layers());
+        this.view = view;
+        this.camera = camera;
+    }
 
     @SubscribeEvent
     public static void register(ModelEvent.RegisterAdditional event) {
-        event.register(ASSEMBLY);
-        event.register(CARTRIDGE);
+        definitions.clear();
+        observerDefinitions.clear();
+        var resources = Minecraft.getInstance().getResourceManager();
+        for (var entry : ForgeRegistries.ITEMS.getEntries()) {
+            if (!(entry.getValue() instanceof GreyboxItem item)) continue;
+            var id = entry.getKey().location();
+            Definition definition;
+            try {
+                var json = displayFile(resources, id, new java.util.LinkedHashSet<>());
+                definition = Definition.read(json);
+                if (json.has("observer") && json.get("observer").isJsonObject()) {
+                    var other = json.deepCopy();
+                    json.getAsJsonObject("observer").entrySet().forEach(e -> other.add(e.getKey(), e.getValue()));
+                    var observer = Definition.read(other);
+                    if (observer.assembly() != null) {
+                        observerDefinitions.put(item, observer);
+                        event.register(observer.assembly());
+                        registerProps(event, observer);
+                    }
+                }
+            } catch (RuntimeException | IOException ex) {
+                LogUtils.getLogger().warn("Could not load weapon display {}", id, ex);
+                continue;
+            }
+            if (definition.assembly() == null) continue;
+            definitions.put(item, definition);
+            event.register(definition.assembly());
+            registerProps(event, definition);
+        }
+    }
+
+    private static void registerProps(ModelEvent.RegisterAdditional event, Definition definition) {
+        for (var prop : definition.props().values()) {
+            if (prop.model() != null) event.register(prop.model());
+        }
     }
 
     @SubscribeEvent
     public static void baked(ModelEvent.BakingCompleted event) {
-        complete = null;
-        rig = null;
-        if (!(event.getModels().get(ASSEMBLY) instanceof CompositeModel.Baked assembly)) return;
+        FrostspineHeldRenderer.invalidateSkinModels();
+        Map<Item, FrostspineModels> generation = new HashMap<>();
+        Map<ResourceLocation, WoodTrimRig> rigs = new HashMap<>();
+        Map<ResourceLocation, ClipSet> views = new HashMap<>();
+        definitions.forEach((item, definition) -> {
+            var model = bake(event, definition, rigs, views);
+            if (model != null) generation.put(item, model);
+        });
+        Map<Item, FrostspineModels> world = new HashMap<>();
+        observerDefinitions.forEach((item, definition) -> {
+            var model = bake(event, definition, rigs, views);
+            if (model != null) world.put(item, model);
+        });
+        loaded = Map.copyOf(generation);
+        observers = Map.copyOf(world);
+    }
+
+    private static FrostspineModels bake(ModelEvent.BakingCompleted event, Definition definition, Map<ResourceLocation, WoodTrimRig> rigs, Map<ResourceLocation, ClipSet> views) {
+        if (!(event.getModels().get(definition.assembly()) instanceof CompositeModel.Baked assembly)) return null;
         var builder = new SimpleBakedModel.Builder(true, true, true, ItemTransforms.NO_TRANSFORMS, ItemOverrides.EMPTY)
                 .particle(assembly.getParticleIcon(ModelData.EMPTY));
         var quads = assembly.getQuads(null, null, RandomSource.create(42), ModelData.EMPTY, null);
-        if (quads.isEmpty()) return;
+        if (quads.isEmpty()) return null;
         quads.forEach(builder::addUnculledFace);
-        complete = builder.build(new RenderTypeGroup(RenderType.solid(), ForgeRenderTypes.ITEM_LAYERED_SOLID.get()));
-        try (var reader = Minecraft.getInstance().getResourceManager().openAsReader(MOTION)) {
-            var next = new WoodTrimRig(JsonParser.parseReader(reader).getAsJsonObject());
-            var slices = new BakedModel[next.parts.length];
-            for (int i = 0; i < slices.length; i++) {
-                slices[i] = i == next.cartridgePart ? event.getModels().get(CARTRIDGE) : assembly.getPart(next.parts[i]);
-                if (slices[i] == null && i != next.cartridgePart) throw new IOException("Unknown WoodTrim part " + next.parts[i]);
+        var complete = builder.build(new RenderTypeGroup(RenderType.solid(), ForgeRenderTypes.ITEM_LAYERED_SOLID.get()));
+        var view = definition.view() == null ? ClipSet.IDENTITY : views.computeIfAbsent(definition.view(), id -> FrostspineClips.read(Minecraft.getInstance().getResourceManager(), id));
+        var camera = definition.camera() == null ? ClipSet.IDENTITY : views.computeIfAbsent(definition.camera(),
+                id -> FrostspineClips.read(Minecraft.getInstance().getResourceManager(), id));
+        if (definition.motion() == null) return new FrostspineModels(complete, null, null, null, definition, view, camera);
+        try {
+            var rig = rigs.get(definition.motion());
+            if (rig == null) {
+                try (var reader = Minecraft.getInstance().getResourceManager().openAsReader(definition.motion())) {
+                    rig = new WoodTrimRig(JsonParser.parseReader(reader).getAsJsonObject(), Minecraft.getInstance().getResourceManager()::openAsReader);
+                }
+                rigs.put(definition.motion(), rig);
             }
-            parts = slices;
-            rig = next;
-        } catch (RuntimeException | IOException e) {
-            LogUtils.getLogger().warn("Using static WoodTrim mesh after animation reload", e);
+            var slices = new BakedModel[rig.parts.length];
+            for (int i = 0; i < slices.length; i++) {
+                var prop = definition.props().get(rig.parts[i]);
+                slices[i] = prop != null && prop.model() != null ? event.getModels().get(prop.model()) : assembly.getPart(rig.parts[i]);
+                if (slices[i] == null && prop == null) throw new IOException("Unknown model part " + rig.parts[i]);
+            }
+            return new FrostspineModels(complete, rig, slices, new WeaponClipBindings(rig, definition.slots()), definition, view, camera);
+        } catch (RuntimeException | IOException ex) {
+            LogUtils.getLogger().warn("Using static model for {}", definition.motion(), ex);
+            return new FrostspineModels(complete, null, null, null, definition, view, camera);
         }
     }
 
-    static WoodTrimRig.HipView hipView() { return rig == null ? WoodTrimRig.LEGACY_VIEW : rig.hip; }
+    ClipSet view() {
+        return view;
+    }
 
-    static boolean hasRig() { return rig != null; }
+    static FrostspineModels get(Item item) { return loaded.get(item); }
+    static FrostspineModels observer(Item item) { return observers.getOrDefault(item, loaded.get(item)); }
+    /** Per-view pose and drawing buffers. Mesh data remains shared across owners. */
+    static final class Frame {
+        final WoodTrimRig.Mixer mixer = new WoodTrimRig.Mixer();
+        final WeaponClipBindings.Sample sample = new WeaponClipBindings.Sample();
+        private Matrix4f[] transforms = new Matrix4f[0];
+        private Matrix4f[] storage = new Matrix4f[0];
+        boolean staticMesh;
 
-    static boolean available() { return complete != null; }
+        private WoodTrimRig rig;
+        private ClipSet view, camera;
+        private FirstPersonDisplay firstPerson;
+        private WeaponClipBindings bindings;
+        private WeaponLayers layers;
+        private Playback owner;
+        private long segment;
+        private Item item;
 
-    /** Samples a normalized action fraction. Inspection holds one authored pose until release. */
-    static void draw(Cue cue, float progress, WoodTrimRig.Mixer mixer, double now, ItemStack stack,
-                     PoseStack poses, MultiBufferSource buffers, int light, int overlay) {
-        boolean charged = stack.getItem() instanceof GreyboxItem item && item.profileCode() == GreyboxItem.Profile.CHARGE.ordinal();
-        String name = WoodTrimRig.clipName(cue, charged);
-        WoodTrimRig.Clip clip = rig == null ? null : rig.clips.get(name);
-        if (clip == null && rig != null && cue == Cue.REFILL) clip = rig.clips.get("parts_view");
-        // Full charge holds the midpoint of its comparison animation.
-        if (cue == Cue.CHARGE) progress *= .5F;
-        float seconds = clip == null ? 0 : clip.timeAt(progress);
-        Matrix4f[] mixed = rig == null || mixer == null ? null : mixer.sample(rig, clip, seconds, now);
-        if (mixed == null && clip == null) {
+        /** Publish mesh, bindings, and tracks from the same asset generation. */
+        void prepare(FrostspineModels model, Item item, Playback playback) {
+            long next = playback == null ? 0 : ((long) playback.reload().action() << 32) | (playback.reload().step() & 0xffffffffL);
+            if (this.item != item || owner != playback) mixer.reset();
+            this.item = item;
+            owner = playback;
+            segment = next;
+            rig = model.rig;
+            bindings = model.bindings;
+            layers = model.layers;
+            firstPerson = model.firstPerson;
+            view = model.view;
+            camera = model.camera;
+        }
+
+        FirstPersonDisplay firstPerson() { return firstPerson; }
+        ClipSet view() { return view; }
+        ClipSet camera() { return camera; }
+
+        /** The same reload segment identifies the root and rigid-body pose transition. */
+        long segment() { return segment; }
+        WoodTrimRig.HipView hipView() { return rig == null ? WoodTrimRig.HipView.IDENTITY : rig.hip; }
+        SightAnchor sight(Playback playback) {
+            if (rig == null) return null;
+            var iron = rig.sights.get("iron");
+            return playback == null ? iron : rig.sights.getOrDefault(playback.sight(), iron);
+        }
+
+
+        /** Captures the clip and clock before the view and mesh consume the frame. */
+        void select(Cue cue, ItemStack stack, int tick, float partialTick, float progress) {
+            if (bindings == null) sample.clear(owner == null ? "" : owner.actionSlot(), progress);
+            else bindings.sample(cue, stack, owner, tick, partialTick, progress, sample);
+        }
+
+        private void size(int count) {
+            if (storage.length == count) return;
+            transforms = new Matrix4f[count];
+            storage = new Matrix4f[count];
+            java.util.Arrays.setAll(storage, i -> new Matrix4f());
+        }
+
+        Matrix4f transform(int part) { return staticMesh || part < 0 ? null : transforms[part]; }
+    }
+
+    /** Evaluates one frame before drawing; no Minecraft rendering calls or effects occur here. */
+    void evaluate(float aim, Frame output, double now, ItemStack stack) {
+        WoodTrimRig rig = output.rig;
+        if (rig == null) { output.staticMesh = true; return; }
+        WoodTrimRig.Clip clip = output.sample.clip();
+        float seconds = output.sample.seconds();
+        WeaponLayers layers = output.layers;
+        var mixer = output.mixer;
+        var layerFrame = mixer.layerFrame;
+        boolean layered = layers != null && layerFrame.update(layers, (GreyboxItem) stack.getItem(), stack, output.owner, now, aim);
+        Matrix4f[] mixed = mixer.sample(rig, clip, seconds, now, layerFrame, layered, output.segment, output.firstPerson.blendTicks());
+        output.staticMesh = mixed == null && clip == null && !layered;
+        if (output.staticMesh) return;
+        output.size(parts.length);
+        for (int i = 0; i < parts.length; i++) {
+            if (parts[i] == null || (clip != null && !clip.visible(i, seconds))) {
+                output.transforms[i] = null;
+            } else if (!transientParts[i]) {
+                output.transforms[i] = mixed[i];
+            } else if (clip != null && clip.animates(i)) {
+                WoodTrimRig.samplePart(clip, i, seconds, output.storage[i]);
+                output.transforms[i] = output.storage[i];
+            } else {
+                output.transforms[i] = null;
+            }
+        }
+    }
+
+    /** Submits the prepared mesh pose without selecting actions or changing their clocks. */
+    void draw(Frame frame, ItemStack stack, PoseStack poses, MultiBufferSource buffers, int light, int overlay) {
+        if (frame.staticMesh) {
             FrostspineHeldRenderer.drawModel(complete, stack, poses, buffers, light, overlay);
             return;
         }
         for (int i = 0; i < parts.length; i++) {
-            Matrix4f transform;
-            if (i == rig.shellPart || i == rig.cartridgePart) {
-                // Sample the transient prop on the action clock so cancellation cannot pull it back into view.
-                if (parts[i] == null || clip == null || !clip.animates(i)) continue;
-                WoodTrimRig.samplePart(clip, i, seconds, OBSERVER);
-                transform = OBSERVER;
-            } else if (mixed == null) {
-                WoodTrimRig.samplePart(clip, i, seconds, OBSERVER);
-                transform = OBSERVER;
-            } else transform = mixed[i];
+            Matrix4f transform = frame.transforms[i];
+            if (transform == null) continue;
             // Some source effects collapse to a point while hidden. Singular normals have no visible surface.
             float determinant = transform.determinant3x3();
             if (Math.abs(determinant) < 1e-12F) continue;

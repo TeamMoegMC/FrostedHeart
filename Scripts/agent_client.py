@@ -10,6 +10,7 @@ coordinates reported by 'screen' (multiply by guiScale for screenshot pixels).
 Apart from the bridge class, the client has the same mods and data as a plain ./gradlew runClient
 (no GameTest resources), so a plain client can open the worlds it creates or opens.
 
+    inspection                     read current input, held session and inspection HUD conditions
     state                          player, screen, position, looked-at block
     connect <host[:port]>          join a server from the title screen
     world <save folder>            open an existing singleplayer save
@@ -21,6 +22,9 @@ Apart from the bridge class, the client has the same mods and data as a plain ./
     look <yaw> <pitch>             set the view direction
     lookat <x> <y> <z>             look at the centre of a block
     key <name>                     press a key: e, escape, key.mouse.right (use the looked-at block), ...
+    keyedge <key> <press|release>   deliver a single keyboard edge to test a held gesture
+    windowfocus <gain|lose>           deliver the Minecraft window focus callback in a test fixture
+    mousebutton <button> <press|release>  deliver the normal Minecraft gameplay mouse callback
     mouseedge <button> <press|release|tap>  post an in-world Forge mouse edge without moving the cursor
     type <text>                    type text into the open screen
     click <x> <y> [left|right|middle]       click inside the open screen

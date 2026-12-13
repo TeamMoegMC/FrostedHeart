@@ -55,6 +55,7 @@ public final class StationCommunicationsPage implements TabletPage {
                 final int index=i;
                 button(0,30+(i-start)*25,104,Component.literal(contacts.get(i).name()),i==selected,()->select(index));
             }
+            button(0,226,104,Component.translatable("space_station.ui.my_stations"),false,()->((RadioTabletScreen)getLayerHolder()).showPage(new StationOwnedPage(StationCommunicationsPage.this)));
             if(!contacts.isEmpty()) {
                 button(120,226,38,Component.literal("<"),false,()->select(selected-1));
                 button(392,226,38,Component.literal(">"),false,()->select(selected+1));
@@ -62,6 +63,7 @@ public final class StationCommunicationsPage implements TabletPage {
                 java.util.ArrayList<StationAction> menu=new java.util.ArrayList<>();
                 menu.add(new StationAction(Component.translatable("gui.frostedheart.radio.buy_supplies"),StationContact::reachable,
                     current->((RadioTabletScreen)getLayerHolder()).showPage(new StationSupplyPage(current,StationCommunicationsPage.this))));
+                menu.add(new StationAction(Component.translatable("space_station.ui.npc_plan_denied"),current->false,current->{}));
                 menu.addAll(actions);
                 for (int i=actionPage*2; i<Math.min(menu.size(), actionPage*2+2); i++) {
                     StationAction entry = menu.get(i);
@@ -78,7 +80,7 @@ public final class StationCommunicationsPage implements TabletPage {
             }
         }
         private void turnActions(int delta) {
-            actionPage = Math.floorMod(actionPage+delta, (actions.size()+2)/2);
+            actionPage = Math.floorMod(actionPage+delta, (actions.size()+3)/2);
             getLayerHolder().refreshElements();
         }
         @Override public void drawBackground(GuiGraphics g,int x,int y,int w,int h,RenderingHint hint) {

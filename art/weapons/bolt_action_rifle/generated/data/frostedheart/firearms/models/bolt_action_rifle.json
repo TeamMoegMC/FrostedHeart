@@ -1,0 +1,27 @@
+{
+  "trigger": "frostedheart:semi",
+  "store": "fixed",
+  "cycle": "manual",
+  "reload": "frostedheart:loose",
+  "supplyItem": "frostedheart:cartridge_762x54r",
+  "capacity": 3,
+  "cycleTicks": 32,
+  "range": 24,
+  "damage": 2.0,
+  "roundsPerStep": 1,
+  "shotSound": "frostedheart:rifle_shot",
+  "cycleSound": "frostedheart:rifle_cycle",
+  "refillSound": "minecraft:item.crossbow.loading_end",
+  "reloadCadence": {
+    "empty": {
+      "prepareTicks": 18,
+      "insertTicks": 13,
+      "finishTicks": 16
+    },
+    "loaded": {
+      "prepareTicks": 37,
+      "insertTicks": 13,
+      "finishTicks": 15
+    }
+  }
+}

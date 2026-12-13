@@ -1,8 +1,19 @@
 {
+  "item.frostedheart.firearm_greybox_field_rifle": "[Dev] Field Rifle",
+  "item.frostedheart.firearm_greybox_dual_cell": "[Dev] Dual Cell",
+  "key.frostedheart.firearm_auxiliary": "Auxiliary Charge",
+  "item.frostedheart.firearm_greybox_carbine": "[Greybox] Magazine Carbine",
+  "item.frostedheart.firearm_greybox_short_magazine": "[Greybox] Short Magazine",
+  "item.frostedheart.firearm_greybox_magazine": "[Greybox] Field Magazine",
   "item.frostedheart.bolt_action_rifle": "Bolt-Action Rifle",
+  "item.frostedheart.cartridge_762x54r": "7.62×54R Cartridge",
   "item.frostedheart.firearm_greybox_charge": "[Greybox] Energy / Charge",
   "key.frostedheart.rifle_low_ready": "Toggle Rifle Low Ready",
   "key.frostedheart.firearm_greybox_replenish": "Reload / Check Rifle Ammunition",
   "subtitle.frostedheart.rifle_shot": "Bolt-action rifle fires",
-  "subtitle.frostedheart.rifle_cycle": "Rifle bolt cycles"
+  "subtitle.frostedheart.rifle_cycle": "Rifle bolt cycles",
+  "hud.frostedheart.firearm.chamber_loaded": "Chamber: 1   Store: %s",
+  "hud.frostedheart.firearm.chamber_empty": "Chamber: 0   Store: %s",
+  "hud.frostedheart.firearm.no_magazine_loaded": "Chamber: 1   No magazine",
+  "hud.frostedheart.firearm.no_magazine_empty": "Chamber: 0   No magazine"
 }

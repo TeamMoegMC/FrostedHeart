@@ -1,10 +1,11 @@
 package com.teammoeg.frostedheart.content.space.communications;
 
-import java.util.List;
+import java.util.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
-/** A frozen shop row with server-owned price and remaining stock. */
-public record StationSupplyOffer(ResourceLocation id,long price,int remaining,List<ItemStack> contents) {
-    public StationSupplyOffer { contents=contents.stream().map(ItemStack::copy).toList(); }
+/** Server-owned purchase preview including non-item warehouse cargo. */
+public record StationSupplyOffer(ResourceLocation id,long price,int remaining,List<ItemStack> contents,Map<String,Integer> prefabs,int population,int stationFrames) {
+    public StationSupplyOffer(ResourceLocation id,long price,int remaining,List<ItemStack> contents){this(id,price,remaining,contents,Map.of(),0,0);}
+    public StationSupplyOffer {contents=contents.stream().map(ItemStack::copy).toList();prefabs=Map.copyOf(prefabs);}
 }

@@ -1,0 +1,79 @@
+{
+  "levels": [
+    {
+      "role": "life_support",
+      "tier": 1,
+      "slots": 1,
+      "ring": "any",
+      "days": 1,
+      "workers": 0,
+      "research": 0,
+      "inputs": {
+        "electric": 4,
+        "carbon_dioxide": 8
+      },
+      "outputs": {
+        "oxygen": 8
+      },
+      "materials": {
+        "metal": 12,
+        "component": 4
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "life_support",
+      "tier": 2,
+      "slots": 1,
+      "ring": "any",
+      "days": 2,
+      "workers": 0,
+      "research": 100,
+      "inputs": {
+        "electric": 6,
+        "carbon_dioxide": 12
+      },
+      "outputs": {
+        "oxygen": 12
+      },
+      "materials": {
+        "metal": 24,
+        "component": 8
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "failure": 0.002
+      }
+    },
+    {
+      "role": "life_support",
+      "tier": 3,
+      "slots": 1,
+      "ring": "any",
+      "days": 3,
+      "workers": 0,
+      "research": 200,
+      "inputs": {
+        "electric": 8,
+        "carbon_dioxide": 16
+      },
+      "outputs": {
+        "oxygen": 16
+      },
+      "materials": {
+        "metal": 36,
+        "component": 12
+      },
+      "tags": [],
+      "requires": [],
+      "effects": {
+        "failure": 0.002
+      }
+    }
+  ]
+}

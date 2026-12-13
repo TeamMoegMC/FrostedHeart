@@ -265,7 +265,7 @@ final class BrickMigrationKernel {
             double previousEnergy = changedMaterialEnergy[block];
             if (changes.cause(event) == MaterialChanges.REPLACE || before == null) {
                 changedMaterialEnergy[block] =
-                        after == null ? 0 : after.enthalpyAtTemperature(naturalTemperatureC);
+                        after == null ? 0 : after.enthalpyAtTemperature(after.initialTemperatureC(naturalTemperatureC));
                 changedMaterialBranch[block] = MaterialThermalLaw.SENSIBLE;
             } else if (after == null) {
                 changedMaterialEnergy[block] = 0;

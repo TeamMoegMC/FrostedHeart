@@ -1,0 +1,4 @@
+{
+  "parent": "frostedheart:bolt_action_rifle",
+  "clips": {"recover": "return_to_idle"}
+}

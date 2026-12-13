@@ -1,0 +1,9 @@
+{
+  "type": "frostedheart:station_supply",
+  "station": "columbiat",
+  "price": 280,
+  "stock": 10,
+  "prefabs": {
+    "frostedheart:protein_synthesizer@1": 1
+  }
+}

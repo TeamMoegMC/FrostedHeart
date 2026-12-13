@@ -103,6 +103,8 @@ The factory also adds `$experiment_points`, a read-only system row backed by `ge
 
 A destination never submits an item, starts or settles the theory game, grants points, completes a clue, or sends a research action packet.
 
+`ResearchProjectWorkspace.drawMaterials` uses the shared `VirtualItemRenderer`: item icons are drawn first, then full required-count labels with normal shadows, bottom-right alignment and width fitting. Counts render at relative Z+200 so item models cannot cover them; the count pass flushes once. Material render data caches formatted labels and no longer stores a separate count X offset.
+
 ## Archive State And Navigation
 
 `ResearchWorkspaceState` is client-only and is not serialized into team data. It retains surface, normalized research type, search text, selected research/clue, project tab, bookmarks, list expansion/scroll, per-type camera/zoom, and a one-shot drawing-desk focus target. Zoom is clamped to `0.15-1.75`.
@@ -209,3 +211,7 @@ Runtime FPS, allocation, and draw-call performance claims still require in-game 
 Static observation windows restart if the render key or projection inputs actually change during observation (for example, an asynchronous definition sync or resize). With unchanged inputs the driver still requires zero geometry/title rebuilds. The final 2026-11-05 run needed no restarts.
 
 The client route also moves the camera four rank columns away, requires previously offscreen projects to enter view, and checks that returning restores the same project IDs without redoing their title layouts. A normal `Minecraft#reloadResourcePacks` call with the selected language unchanged must publish a new `Language` instance, advance `ResearchArchiveViewCache#presentationRevision`, refresh visible title layouts and preserve the camera. `farPanNewNodes`, `farPanReturnTitleRebuilds`, `sameLanguageReloadPassed` and `resourceReloadTitleRebuilds` record those observations.
+
+## Bookmark persistence (verified 2026-12-05)
+
+`ResearchWorkspaceState` loads bookmarks from `FHSpecialDataTypes.SCENARIO_COOKIES` using the namespaced key `frostedresearch:research_bookmarks` (NBT string list). `setBookmarked` writes additions and removals immediately to the client holder and calls `markDirty`; the existing `CClientDataStorage` lifecycle persists them to disk. Closing and reopening either research surface restores bookmarks without storing team progress or adding packets. Definition reconciliation filters the current view without overwriting the cookie, so temporary visibility changes do not erase stored favorites.

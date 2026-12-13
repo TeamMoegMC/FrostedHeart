@@ -1,0 +1,13 @@
+{
+  "parent": "frostedheart:bolt_action_rifle",
+  "clips": {
+    "charge": {
+      "clip": "pose_compare",
+      "window": [
+        0,
+        1
+      ]
+    },
+    "accepted": "tail_flex"
+  }
+}

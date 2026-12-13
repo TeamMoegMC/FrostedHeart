@@ -27,15 +27,11 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
-import org.jetbrains.annotations.Nullable;
 
-/** Model-only pose of the existing graybox marker and body. Never changes a gameplay deadline. */
+/** Client clocks, inspection gestures and held-view feedback. */
 public final class GreyboxMotion {
-    public static final float MARKER_X = .36F, SPINE_TOP = .63F, MARKER_HEIGHT = .105F;
     private static final int TRANSIENT_TICKS = 4;
     public enum Light { READY, EMPTY, AMBER, TEAL, LIT, VIOLET, RED }
-
-    public record Pose(float markerSide, float markerTravel, float markerHeight, float lean, float roll, Light light) {}
 
     /** First-person pose weight in [0, 1]. Measured along the view ray in Minecraft blocks. */
     public static float wallLowering(Player player) {
@@ -67,9 +63,11 @@ public final class GreyboxMotion {
     /** Monotonic client input time for one real key press. A cleared gesture cannot be completed by its late release. */
     public static final class InspectionGesture {
         public static final int HOLD_MILLIS = 300;
-        public static final int TURN_MILLIS = 250;
+        public static final int TURN_MILLIS = 780;
+        public static final int RETURN_MILLIS = 420;
         private boolean tracking;
-        private long pressedAt;
+        private long pressedAt, releasedAt;
+        private float releaseWeight;
 
         public boolean isTracking() {
             return tracking;
@@ -83,8 +81,11 @@ public final class GreyboxMotion {
 
         /** Releases the gesture and returns true only for a tap, even if no frame sampled the hold. */
         public boolean release(long now) {
-            boolean tap = tracking && !isInspecting(now);
-            clear();
+            if (!tracking) return false;
+            boolean tap = !isInspecting(now);
+            releaseWeight = poseWeight(now);
+            releasedAt = now;
+            tracking = false;
             return tap;
         }
 
@@ -97,28 +98,85 @@ public final class GreyboxMotion {
             return tracking && now - pressedAt >= HOLD_MILLIS + TURN_MILLIS;
         }
 
-        public float prepareProgress(long now) {
-            return tracking ? Mth.clamp((float) (now - pressedAt) / HOLD_MILLIS, 0, 1) : 0;
+        /** Scrubs back from the visible pose on normal release. Conflicting actions clear it outright. */
+        public float poseWeight(long now) {
+            if (tracking) return ease(Mth.clamp((now - pressedAt - HOLD_MILLIS) / (float) TURN_MILLIS, 0, 1));
+            if (releaseWeight <= 0) return 0;
+            float elapsed = (now - releasedAt) / (RETURN_MILLIS * releaseWeight);
+            return releaseWeight * (1 - ease(Mth.clamp(elapsed, 0, 1)));
         }
 
-        public float poseWeight(long now) {
-            if (!isInspecting(now)) return 0;
-            return ease(Mth.clamp((now - pressedAt - HOLD_MILLIS) / (float) TURN_MILLIS, 0, 1));
+        public boolean isPresenting(long now) {
+            return isInspecting(now) || (!tracking && poseWeight(now) > 0);
         }
 
         public void clear() {
             tracking = false;
+            releaseWeight = 0;
         }
     }
 
     /** Client samples a clock anchored by a server edge; no packet or item write is performed here. */
     public static final class Playback {
         private Phase phase = Phase.UNBOUND;
+        private GreyboxDisplay.ReloadView reload = GreyboxDisplay.ReloadView.IDLE;
+
+        /** Model-local gesture selected from the original authoritative request. */
+        public GreyboxDisplay.ReloadView reload() { return reload; }
+
+        public void setReload(GreyboxDisplay.ReloadView next) { reload = next; }
+        private net.minecraft.nbt.CompoundTag fields;
+        private int channelsAt, channelGeneration;
+
+        /** Apply a sparse authoritative snapshot. Held effects use this clock between input edges. */
+        public void setFields(net.minecraft.nbt.CompoundTag next, int tick) {
+            boolean sounded = hasActiveChannel();
+            fields = next;
+            if (sounded != hasActiveChannel()) ++channelGeneration;
+            channelsAt = tick;
+        }
+        public int channelGeneration() { return channelGeneration; }
+        public boolean hasActiveChannel() {
+            return fields != null && (fields.contains(ChargeChannels.PRIMARY_CLOCK) || fields.contains(ChargeChannels.AUXILIARY_CLOCK));
+        }
+        /** Named presentation supplied by the active equipped mechanism. Empty uses the ordinary slot. */
+        public String sight() { return fields == null || !fields.contains("sight") ? "iron" : fields.getString("sight"); }
+        public String actionSlot() { return fields == null ? "" : fields.getString("action"); }
+        public float actionProgress(double now) {
+            if (fields == null) return 0;
+            int duration = fields.getInt("actionDuration");
+            return duration > 0 ? Math.max(0, clockProgress("actionElapsed", duration, now)) : field("actionProgress", 0);
+        }
+        /** Returns a model-published numeric field or its configured default. */
+        public float field(String key, float fallback) {
+            return fields != null && fields.contains(key, net.minecraft.nbt.Tag.TAG_ANY_NUMERIC) ? fields.getFloat(key) : fallback;
+        }
+        public float channelProgress(boolean secondary, int holdTicks, int tick, float partial) {
+            return clockProgress(secondary ? ChargeChannels.AUXILIARY_CLOCK : ChargeChannels.PRIMARY_CLOCK, holdTicks, tick + (double) partial);
+        }
+        /** Sample a named elapsed-tick field against its last authoritative update. */
+        public float clockProgress(String key, int duration, double now) {
+            float elapsed = field(key, -1);
+            return elapsed < 0 ? -1 : Mth.clamp((float) ((elapsed + now - channelsAt) / duration), 0, 1);
+        }
+        private long lastSession;
+        private int lastRevision;
+
+        /** Full snapshots can skip revisions. Duplicate and older edges, including effects, are ignored. */
+        public void clearRevision() { lastSession = 0; lastRevision = 0; }
+
+        public boolean acceptRevision(long lease, int revision) {
+            if (lease < lastSession || (lease == lastSession && revision <= lastRevision)) return false;
+            lastSession = lease;
+            lastRevision = revision;
+            return true;
+        }
+
         private long session;
         private int start, duration;
-        private int flashStart, recoveryStart;
+        private double flashStart;
+        private double shotTick = Double.NEGATIVE_INFINITY;
         private boolean flashing, dry;
-        @Nullable private Pose recoveryOrigin;
 
         public long session() {
             return session;
@@ -134,15 +192,17 @@ public final class GreyboxMotion {
         }
 
         /** Anchors playback to the server's action duration and the remaining ticks at this edge. */
-        public void update(long nextSession, Phase next, int remaining, int nextDuration, int tick, boolean stateEdge) {
+        public void update(long nextSession, Phase next, int remaining, int nextDuration, int tick) {
             if (nextSession != session || next != phase) {
-                recoveryOrigin = stateEdge && nextSession == session && duration > 0 && nextDuration == 0
-                        && next != Phase.UNBOUND ? pose(phase, progress(tick, 0), true, 0, false) : null;
-                recoveryStart = tick;
                 if (nextSession != session || nextDuration > 0 || next == Phase.UNBOUND) flashing = false;
+            }
+            if (next == Phase.UNBOUND || session != nextSession) {
+                shotTick = Double.NEGATIVE_INFINITY;
+                setFields(null, tick);
             }
             session = nextSession;
             phase = next;
+            if (next != Phase.REPLENISHING && next != Phase.CYCLING) reload = GreyboxDisplay.ReloadView.IDLE;
             duration = nextDuration;
             start = tick - Math.max(0, duration - remaining);
         }
@@ -156,29 +216,43 @@ public final class GreyboxMotion {
         }
 
         public float flashWeight(int tick, float partialTick) {
-            return flashing ? 1 - Mth.clamp((tick - flashStart + partialTick) / TRANSIENT_TICKS, 0, 1) : 0;
+            return flashing ? 1 - Mth.clamp((float) ((tick + (double) partialTick - flashStart) / TRANSIENT_TICKS), 0, 1) : 0;
+        }
+
+        /** Time since the most recent accepted shot, in render ticks for this equipment session. */
+        public float shotAge(int tick, float partialTick) {
+            return (float) Math.max(0, tick + (double) partialTick - shotTick);
+        }
+
+        public int duration() { return duration; }
+
+        /** Elapsed time in ticks without a normalized-time round trip at server markers. */
+        public float elapsedTicks(int tick, float partialTick) {
+            return Mth.clamp(tick - start + partialTick, 0, duration);
         }
 
         public float progress(int tick, float partialTick) {
-            return duration == 0 ? 0 : Mth.clamp((tick - start + partialTick) / duration, 0, 1);
+            return duration == 0 ? 0 : elapsedTicks(tick, partialTick) / duration;
         }
 
-        public void flash(int tick, boolean refused) {
-            flashStart = tick;
+        /** A refusal can light the indicator without cutting off a shot or its return to rest. */
+        public void flash(double now, boolean refused) {
+            if (refused && flashing && !dry && now - flashStart < TRANSIENT_TICKS) return;
+            flashStart = now;
             flashing = true;
             dry = refused;
-            recoveryOrigin = null;
+            if (!refused) shotTick = now;
         }
 
-        public Pose sample(int tick, float partialTick, boolean hasSupply) {
-            float flash = flashWeight(tick, partialTick);
-            if (flash == 0) flashing = false;
-            Pose current = pose(phase, progress(tick, partialTick), hasSupply, flash, dry);
-            if (recoveryOrigin == null) return current;
-            float elapsed = (tick - recoveryStart + partialTick) / TRANSIENT_TICKS;
-            if (elapsed < 1) return settle(recoveryOrigin, current, elapsed);
-            recoveryOrigin = null;
-            return current;
+        /** Indicator colour for the current phase and any active feedback flash. */
+        public Light indicatorLight(int tick, float partialTick, boolean hasSupply) {
+            if (flashWeight(tick, partialTick) > 0) return dry ? Light.RED : Light.LIT;
+            return switch (phase) {
+                case NEEDS_CYCLE, CYCLING -> Light.AMBER;
+                case CHARGING -> progress(tick, partialTick) < 1 ? Light.TEAL : Light.LIT;
+                case REPLENISHING -> Light.VIOLET;
+                default -> hasSupply ? Light.READY : Light.EMPTY;
+            };
         }
     }
 
@@ -188,60 +262,6 @@ public final class GreyboxMotion {
     }
 
     private GreyboxMotion() {}
-
-    public static Pose pose(Phase phase, float progress, boolean hasSupply, float feedback, boolean refused) {
-        float p = Mth.clamp(progress, 0, 1);
-        float eased = ease(p);
-        float arch = 4 * p * (1 - p);
-        float side = 0, travel = .18F, height = SPINE_TOP, lean = 0, roll = 0;
-        Light light = hasSupply ? Light.READY : Light.EMPTY;
-        switch (phase) {
-            case NEEDS_CYCLE -> {
-                light = Light.AMBER;
-                travel += .18F;
-            }
-            case CYCLING -> {
-                light = Light.AMBER;
-                travel += .18F * (1 - eased);
-                height += .19F * arch;
-                lean = -11 * arch;
-            }
-            case CHARGING -> {
-                light = p < 1 ? Light.TEAL : Light.LIT;
-                travel += .38F * eased;
-                height += .072F * eased;
-                lean = -5 * eased;
-            }
-            case REPLENISHING -> {
-                // The old vertical dip put the entire marker behind the spine. Move it across
-                // the side instead and leave its top above the spine at every point.
-                light = Light.VIOLET;
-                side = .29F * arch;
-                height -= .047F * arch;
-                lean = 14 * arch;
-                roll = -10 * arch;
-            }
-            default -> { }
-        }
-        if (feedback > 0) {
-            float power = Mth.clamp(feedback, 0, 1);
-            light = refused ? Light.RED : Light.LIT;
-            lean -= power * (refused ? 3 : 7);
-            if (refused) roll += 5 * power;
-            else height += .09F * power;
-        }
-        return new Pose(side, travel, height, lean, roll, light);
-    }
-
-    /** Keep the last visible position momentarily, but use the new stable colour immediately. */
-    public static Pose settle(Pose origin, Pose stable, float progress) {
-        if (progress >= 1) return stable;
-        float p = ease(Mth.clamp(progress, 0, 1));
-        return new Pose(Mth.lerp(p, origin.markerSide, stable.markerSide),
-                Mth.lerp(p, origin.markerTravel, stable.markerTravel),
-                Mth.lerp(p, origin.markerHeight, stable.markerHeight),
-                Mth.lerp(p, origin.lean, stable.lean), Mth.lerp(p, origin.roll, stable.roll), stable.light);
-    }
 
     private static float ease(float p) {
         return p * p * (3 - 2 * p);

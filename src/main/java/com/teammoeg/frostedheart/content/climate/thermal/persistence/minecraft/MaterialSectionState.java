@@ -30,9 +30,11 @@ import com.teammoeg.frostedheart.content.climate.thermal.mesh.PagePublication;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.ThermalRetentionPolicy;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ThermalSignatureTable;
+import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.query.QueryPublication;
 
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import org.apache.commons.lang3.ArrayUtils;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -334,7 +336,7 @@ public final class MaterialSectionState {
                 energy = changeSample.enthalpyJ();
                 branch = changeSample.branch();
             }
-            if (cause == REPLACE) energy = nextLaw.enthalpyAtTemperature(naturalC);
+            if (cause == REPLACE) energy = nextLaw.enthalpyAtTemperature(nextLaw.initialTemperatureC(naturalC));
             else if (cause == MASS_CHANGE)
                 energy = state.law(index).afterMassChange(energy, nextLaw, naturalC);
             else if (cause == GAMEPLAY_TRANSITION)
@@ -448,12 +450,34 @@ public final class MaterialSectionState {
         return used;
     }
 
-    /** Add the first latent state for one previously untracked block, preserving every neighbour and timestamp. */
+    /** Insert one untracked body in position order, reusing the snapshot's material palette when possible. */
     public static MaterialSectionState startPhase(MaterialSectionState previous, int position, int stateId,
             MaterialThermalLaw law, double energyJ, byte branch, long tick) {
-        var initial = new MaterialSectionState(new short[]{(short) position}, new double[]{energyJ},
-                new byte[]{branch}, new int[]{0}, new int[]{stateId}, new MaterialThermalLaw[]{law}, tick, null);
-        return merge(previous, initial, 0L);
+        if (previous == null) {
+            return new MaterialSectionState(new short[]{(short) position}, new double[]{energyJ},
+                    new byte[]{branch}, new int[]{0}, new int[]{stateId}, new MaterialThermalLaw[]{law}, tick, null);
+        }
+        int found = previous.find(position);
+        if (found >= 0) return previous;
+        int insert = ~found;
+        int[] states = previous.stateIds;
+        MaterialThermalLaw[] laws = previous.laws;
+        int palette = 0;
+        while (palette < states.length && (states[palette] != stateId || !law.equals(laws[palette]))) palette++;
+        if (palette == states.length) {
+            states = ArrayUtils.add(states, stateId);
+            laws = ArrayUtils.add(laws, law);
+        }
+        long[] ticks = previous.savedTicks;
+        if (ticks != null) ticks = ArrayUtils.insert(insert, ticks, tick);
+        else if (tick != previous.savedTick) {
+            ticks = new long[previous.size() + 1];
+            Arrays.fill(ticks, previous.savedTick);
+            ticks[insert] = tick;
+        }
+        return new MaterialSectionState(ArrayUtils.insert(insert, previous.positions, (short) position),
+                ArrayUtils.insert(insert, previous.enthalpiesJ, energyJ), ArrayUtils.insert(insert, previous.branches, branch),
+                ArrayUtils.insert(insert, previous.paletteIndexes, palette), states, laws, previous.savedTick, ticks);
     }
 
     /** Replace only sampled Bricks; untouched dormant material remains owned by the chunk. */
@@ -837,7 +861,8 @@ public final class MaterialSectionState {
                             capacity,
                             offset,
                             readEdge(entry, "heating"),
-                            readEdge(entry, "cooling"));
+                            readEdge(entry, "cooling"),
+                            MinecraftThermalProfiles.freshTemperatureC(Block.BLOCK_STATE_REGISTRY.byId(stateIds[index])));
         }
         short[] positions = new short[energies.length];
         double[] enthalpies = new double[energies.length];

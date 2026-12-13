@@ -15,6 +15,8 @@ public final class ThermalRetentionPolicy {
     }
 
     public static boolean retains(MaterialThermalLaw law, double energyJ, byte branch, double naturalC) {
+        // Forgetting a cooled lava source would give it fresh heat on the next admission.
+        if (Double.isFinite(law.freshTemperatureC())) return true;
         var transition = law.transition(branch);
         return transition != null && transition.progress(energyJ) > 0
                 || retains(law.temperatureC(energyJ, branch) - naturalC);

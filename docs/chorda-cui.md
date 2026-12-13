@@ -197,6 +197,7 @@ card.mulTransform(CSSStylingUtil.skewX(-2f));         // 叠加
 | `OverlayItemSlot` | 物品槽 + 角标图标 + 自定义提示，常用于“配方结果/条件” |
 | `VanillaItemSlot` | 原版外观的槽位背景 |
 | `AbstractFilterGhostSlot` | 过滤用幽灵槽基类（带滚轮步进） |
+| `VirtualItemRenderer` | 公共虚拟物品绘制器（`client.ui`）：`drawItem` 绘制 16×16 图标及非数量装饰；`drawCount` 绘制独立数量，普通阴影、右下对齐、按 16 像素宽缩放；调用方指定相对 Z 层级并负责最后 `flush` |
 | `Panel` | 带标题面板，子元素自动内缩 |
 | `SimpleLayer` | 空白层，纯手工布局；`setBackgroundColor(int)` 设置 ARGB 背景，默认 `0x00000000` 透明，`getBackgroundColor()` 读取 |
 | `ToolTipElement` | 不可见元素，只为悬停提示 |
@@ -392,3 +393,9 @@ get 默认优先公开的 isX/getX，set 默认优先公开的 setX；没有对�
 支持非 public 构造器。仅在构造成功后调用容器 add；父元素不支持添加或拒绝 add 时返回错误。
 不会自动 refresh 或重新布局，以免重建界面并覆盖动态修改；新元素使用构造后的实际尺寸与位置。
 增删后索引和类名唯一性可能变化，继续操作前应重新取得 selector。
+
+### 虚拟物品数量绘制
+
+`VirtualItemRenderer` 是无状态绘制组件，不创建槽位元素，不接管数据或交互。`drawCount(graphics, font, label, right, bottom, z)` 接收格式化标签，`right` 是正文右边界，`bottom` 是字体行框底边；超过 16 像素宽时最多使用 80% 字号，必要时继续缩小。图标与数量可分批绘制，数量提交后由调用方统一 `flush()`，无需每格单独提交。数量不写入 `ItemStack.count`，图标只绘制非数量装饰，避免双重数量。
+
+整数单位缩写用 `CFormatHelper.toCompactItemCount(long)`：负值显示 0，1000 以下保留完整数字，千位用 k、百万及以上用 M，向下取整。原有一位小数缩写 `toReadableItemStackUnit` 保留原语义。仓库经 `TownFormat.compact` 使用整数缩写；研究材料和 `AbstractFilterGhostSlot` 使用完整数字。筛选槽仍隐藏数量 1，保留滚轮与点击行为；`ItemSlot` 不接入本次组件。

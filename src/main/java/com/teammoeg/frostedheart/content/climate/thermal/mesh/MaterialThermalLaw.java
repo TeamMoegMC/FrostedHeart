@@ -26,7 +26,16 @@ package com.teammoeg.frostedheart.content.climate.thermal.mesh;
  * A node owns only its enthalpy and, during a transition, the selected branch.
  */
 public record MaterialThermalLaw(
-        double capacityJPerK, double offsetJ, Transition heating, Transition cooling) {
+        double capacityJPerK, double offsetJ, Transition heating, Transition cooling, double freshTemperatureC) {
+    public MaterialThermalLaw(double capacityJPerK, double offsetJ, Transition heating, Transition cooling) {
+        this(capacityJPerK, offsetJ, heating, cooling, Double.NaN);
+    }
+
+    /** Temperature of newly introduced matter before stored energy or a conversion is applied. */
+    public double initialTemperatureC(double fallbackC) {
+        return Double.isNaN(freshTemperatureC) ? fallbackC : freshTemperatureC;
+    }
+
     public static final byte SENSIBLE = 0;
     public static final byte HEATING = 1;
     public static final byte COOLING = -1;

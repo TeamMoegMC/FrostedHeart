@@ -674,8 +674,8 @@ public final class WorkerPageStore implements AutoCloseable, AirGeometryView {
                 long position = AirRouteCompiler.blockPosition(origin, block);
                 if (!fixedField.read(position, true, fixedSample)) continue;
                 var law = fixedSample.law();
-                double naturalC = fixedSample.naturalC();
-                double backgroundC = law.temperatureC(law.enthalpyAtTemperature(naturalC), law.initialBranch(naturalC));
+                double initialC = law.initialTemperatureC(fixedSample.naturalC());
+                double backgroundC = law.temperatureC(law.enthalpyAtTemperature(initialC), law.initialBranch(initialC));
                 double perturbationC = Math.abs(fixedSample.temperatureC() - backgroundC);
                 if (perturbationC < ThermalRetentionPolicy.EXIT_C) continue;
                 int x = BlockPos.getX(position), y = BlockPos.getY(position), z = BlockPos.getZ(position);

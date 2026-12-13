@@ -19,7 +19,7 @@
 
 package com.teammoeg.frostedheart.content.handheld.firearms.greybox;
 
-import java.util.Arrays;
+import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 
@@ -31,9 +31,10 @@ public final class FrostspinePose {
 
     /** Right-hand authored offsets in view units, rotations in degrees and support travel in [-1, 1]. */
     public static final class Pose {
-        private float x, y, z, pitch, yaw, roll, support, accent;
+        private float x, y, z, pitch, yaw, roll, support;
 
-        private Pose() {}
+        /** Reusable destination for render-thread sampling. */
+        public Pose() {}
 
         public float x() { return x; }
         public float y() { return y; }
@@ -43,10 +44,7 @@ public final class FrostspinePose {
         public float roll() { return roll; }
         public float support() { return support; }
 
-        /** The sampled decorative cycle accent in [0, 1], including neutral recovery. */
-        public float accent() { return accent; }
-
-        private void set(float x, float y, float z, float pitch, float yaw, float roll, float support, float accent) {
+        private void set(float x, float y, float z, float pitch, float yaw, float roll, float support) {
             this.x = x;
             this.y = y;
             this.z = z;
@@ -54,15 +52,14 @@ public final class FrostspinePose {
             this.yaw = yaw;
             this.roll = roll;
             this.support = support;
-            this.accent = accent;
         }
 
         private void set(Key key) {
-            set(key.x, key.y, key.z, key.pitch, key.yaw, key.roll, key.support, key.accent);
+            set(key.x, key.y, key.z, key.pitch, key.yaw, key.roll, key.support);
         }
 
         private void set(Pose pose) {
-            set(pose.x, pose.y, pose.z, pose.pitch, pose.yaw, pose.roll, pose.support, pose.accent);
+            set(pose.x, pose.y, pose.z, pose.pitch, pose.yaw, pose.roll, pose.support);
         }
 
         private void blend(Pose from, Pose to, float t) {
@@ -70,93 +67,129 @@ public final class FrostspinePose {
             else if (t == 1) set(to);
             else set(lerp(from.x, to.x, t), lerp(from.y, to.y, t), lerp(from.z, to.z, t),
                     lerp(from.pitch, to.pitch, t), lerp(from.yaw, to.yaw, t), lerp(from.roll, to.roll, t),
-                    lerp(from.support, to.support, t), unit(lerp(from.accent, to.accent, t)));
+                    lerp(from.support, to.support, t));
         }
     }
 
     /** A single immutable key, with t normalized against a duration supplied by the caller. */
     public record Key(float t, float x, float y, float z, float pitch, float yaw, float roll,
-                      float support, float accent) {
+                      float support) {
         public Key {
-            if (!(t >= 0 && t <= 1 && support >= -1 && support <= 1 && accent >= 0 && accent <= 1)
+            if (!(t >= 0 && t <= 1 && support >= -1 && support <= 1)
                     || !Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)
                     || !Float.isFinite(pitch) || !Float.isFinite(yaw) || !Float.isFinite(roll)) {
-                throw new IllegalArgumentException("Nonfinite A1 key or out-of-range t/support/accent");
+                throw new IllegalArgumentException("Nonfinite view key or out-of-range t/support");
             }
         }
     }
 
-    private static final Key NEUTRAL = new Key(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    private static final Key NEUTRAL = new Key(0, 0, 0, 0, 0, 0, 0, 0);
 
-    /** Validated snapshot. Built at reload time; render sampling needs no lookup or allocation. */
-    public static final class ClipSet {
-        public static final ClipSet IDENTITY = new ClipSet();
-        private final Key[][] tracks = new Key[Cue.values().length][];
+    /** Interpolation is authored independently of the name of the action. */
+    public enum Curve { LINEAR, SMOOTH, SMOOTH_PROGRESS, STEP }
 
-        private ClipSet() {
-            Arrays.fill(tracks, new Key[] { NEUTRAL });
+    /** Immutable normalized view track. Samples outside its keys hold the nearest endpoint. */
+    public static final class Track {
+        private final Key[] keys;
+        private final Key[] beforeJumps;
+        private final Curve curve;
+        private final float blendTicks;
+        private final boolean overlayAim;
+        private final String aimedVariant;
+
+        public Track(List<Key> keys, Curve curve, float blendTicks, boolean overlayAim, String aimedVariant) {
+            this(keys, curve, blendTicks, overlayAim, aimedVariant, null);
         }
 
-        public ClipSet(Map<Cue, List<Key>> source) {
-            for (Cue cue : Cue.values()) {
-                List<Key> keys = source.get(cue);
-                if (cue == Cue.CYCLE_AIM && keys == null) continue;
-                if (keys == null || keys.size() < 3 || keys.size() > 5) {
-                    throw new IllegalArgumentException("Expected 3–5 A1 keys for " + cue);
-                }
-                Key[] track = keys.toArray(Key[]::new);
-                if (track[0].t != 0 || track[track.length - 1].t != 1) {
-                    throw new IllegalArgumentException("A1 clip must start at 0 and end at 1: " + cue);
-                }
-                if (track[0].accent != 0 || track[track.length - 1].accent != 0) {
-                    throw new IllegalArgumentException("A1 accent must start and end at rest: " + cue);
-                }
-                for (int i = 1; i < track.length; ++i) {
-                    if (track[i].t <= track[i - 1].t) {
-                        throw new IllegalArgumentException("A1 clip keys must strictly increase: " + cue);
-                    }
-                    if (cue != Cue.CYCLE && track[i].accent != 0) {
-                        throw new IllegalArgumentException("A1 accent is authored only in CYCLE: " + cue);
-                    }
-                }
-                tracks[cue.ordinal()] = track;
+        /** Optional left limits are indexed by key and apply only to the incoming segment. */
+        public Track(List<Key> keys, Curve curve, float blendTicks, boolean overlayAim, String aimedVariant, Key[] beforeJumps) {
+            if (beforeJumps != null && (keys.isEmpty() || beforeJumps.length != keys.size() || beforeJumps[0] != null)) {
+                throw new IllegalArgumentException("Invalid view jump keys");
             }
+            this.beforeJumps = beforeJumps == null ? null : beforeJumps.clone();
+            if (keys.isEmpty() || !Float.isFinite(blendTicks) || blendTicks < 0) {
+                throw new IllegalArgumentException("Expected view keys and a finite nonnegative blend time");
+            }
+            this.keys = keys.toArray(Key[]::new);
+            for (int i = 1; i < this.keys.length; i++) {
+                if (this.keys[i].t <= this.keys[i - 1].t) throw new IllegalArgumentException("View keys out of order at " + i);
+            }
+            this.curve = curve;
+            this.blendTicks = blendTicks;
+            this.overlayAim = overlayAim;
+            this.aimedVariant = aimedVariant;
         }
 
-        private void sample(Cue cue, float progress, Pose out) {
-            Key[] track = tracks[cue.ordinal()];
-            // Aim is one continuous gesture even when the resource contains a middle key.
-            float p = cue == Cue.AIM ? ease(progress) : unit(progress);
-            if (track.length == 1 || p == 0) {
-                out.set(track[0]);
-                return;
+        private void sample(float progress, Pose out) {
+            float p = curve == Curve.SMOOTH_PROGRESS ? ease(progress) : unit(progress);
+            int last = keys.length - 1;
+            if (last == 0 || p <= keys[0].t) { out.set(keys[0]); return; }
+            if (p >= keys[last].t) { out.set(keys[last]); return; }
+            int lo = 0, hi = last;
+            while (hi - lo > 1) {
+                int mid = (lo + hi) >>> 1;
+                if (keys[mid].t <= p) lo = mid; else hi = mid;
             }
-            int i = 1;
-            while (i < track.length - 1 && p > track[i].t) ++i;
-            Key a = track[i - 1], b = track[i];
-            if (p == b.t) {
-                out.set(b);
-                return;
-            }
+            Key a = keys[lo], b = keys[hi];
+            if (curve == Curve.STEP || p == a.t) { out.set(a); return; }
             float t = (p - a.t) / (b.t - a.t);
-            if (cue != Cue.AIM) t = ease(t);
+            if (beforeJumps != null && beforeJumps[hi] != null) b = beforeJumps[hi];
+            if (curve == Curve.SMOOTH) t = ease(t);
             out.set(lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.z, b.z, t),
                     lerp(a.pitch, b.pitch, t), lerp(a.yaw, b.yaw, t), lerp(a.roll, b.roll, t),
-                    lerp(a.support, b.support, t), unit(lerp(a.accent, b.accent, t)));
+                    lerp(a.support, b.support, t));
         }
+    }
+
+    /** Named tracks are resolved at reload. Built-in input roles have constant-time array bindings. */
+    public static final class ClipSet {
+        private static final Track REST_POSE = new Track(List.of(NEUTRAL), Curve.LINEAR, 2, false, "");
+        public static final ClipSet IDENTITY = new ClipSet(Map.of());
+        private final Map<String, Track> named;
+        private final Track[] roles = new Track[Cue.values().length];
+        private final Track[] aimed = new Track[roles.length];
+
+        public ClipSet(Map<String, Track> named) {
+            this.named = Map.copyOf(named);
+            for (Cue role : Cue.values()) {
+                Track track = this.named.getOrDefault(role.name().toLowerCase(Locale.ROOT), REST_POSE);
+                roles[role.ordinal()] = track;
+                aimed[role.ordinal()] = this.named.get(track.aimedVariant);
+            }
+        }
+
+        /** Whether an authored track is available for a named action or sight role. */
+        public boolean has(String name) { return named.containsKey(name); }
+
+        /** Samples an independent overlay into caller-owned storage. */
+        public void sampleOverlay(String name, float weight, Pose output) {
+            if (weight <= 0) output.set(NEUTRAL);
+            else named.getOrDefault(name, REST_POSE).sample(weight, output);
+        }
+
+        /** Authored terminal offset used as the reference when solving a model eye anchor. */
+        public Key aimEndpoint() {
+            Track aim = roles[Cue.AIM.ordinal()];
+            return aim.keys[aim.keys.length - 1];
+        }
+    }
+
+    /** Normalized blend progress shared by the rigid pose and the view authored on its clock. */
+    public static float transitionWeight(double elapsedTicks, float duration) {
+        return duration == 0 ? 1 : unit((float) elapsedTicks / duration);
     }
 
     /** One render-thread mixer per held view. The returned pose is overwritten on the next sample. */
     public static final class Mixer {
-        private static final double BLEND_TICKS = 2;
         private final Pose origin = new Pose(), target = new Pose(), applied = new Pose(), aimOffset = new Pose();
         private Cue activeCue;
-        private float progress;
 
-        /** Current action and unblended service-clock fraction for the part animation. */
+        /** Current action cue, used by the sight-alignment layer. */
         public Cue cue() { return activeCue; }
-        public float progress() { return progress; }
+        public boolean aimOverlay() { return activeTrack != null && activeTrack.overlayAim; }
         private ClipSet activeClips;
+        private Track activeTrack;
+        private long activeSegment;
         private double switchedAt;
         private float blend;
 
@@ -166,6 +199,7 @@ public final class FrostspinePose {
         public void reset() {
             activeCue = null;
             activeClips = null;
+            activeTrack = null;
             applied.set(NEUTRAL);
         }
 
@@ -176,28 +210,60 @@ public final class FrostspinePose {
 
         /** Layers owner feedback and the manual cycle over the live sight picture. */
         public Pose sample(ClipSet clips, Cue cue, float normalizedProgress, double clientTickWithPartial, float aim) {
-            if (cue != activeCue || clips != activeClips) {
+            return sample(clips, cue, "", normalizedProgress, clientTickWithPartial, aim);
+        }
+
+        /** An equipped mechanism can bind a named view, sharing the same sampler and transition rules. */
+        public Pose sample(ClipSet clips, Cue cue, String slot, float normalizedProgress, double clientTickWithPartial, float aim) {
+            return sample(clips, cue, slot, normalizedProgress, clientTickWithPartial, aim, 0);
+        }
+
+        /** A new segment starts a transition even when it reuses the same view track. */
+        public Pose sample(ClipSet clips, Cue cue, String slot, float normalizedProgress, double clientTickWithPartial,
+                           float aim, long segment) {
+            return sample(clips, cue, slot, normalizedProgress, normalizedProgress, clientTickWithPartial, aim, segment);
+        }
+
+        /** Samples an authored view window without changing the rigid clip's action progress. */
+        public Pose sample(ClipSet clips, Cue cue, String slot, float normalizedProgress, float viewProgress,
+                           double clientTickWithPartial, float aim, long segment) {
+            return sample(clips, cue, slot, normalizedProgress, viewProgress, clientTickWithPartial, aim, segment, null);
+        }
+
+        /** A co-authored view track overrides the independent cue view on the same source clock. */
+        public Pose sample(ClipSet clips, Cue cue, String slot, float normalizedProgress, float viewProgress,
+                           double clientTickWithPartial, float aim, long segment, Track authored) {
+            return sample(clips, cue, slot, normalizedProgress, viewProgress, clientTickWithPartial, aim, segment,
+                    authored, authored == null ? 0 : authored.blendTicks);
+        }
+
+        /** Co-authored view channels use the presentation's rigid transition duration. */
+        public Pose sample(ClipSet clips, Cue cue, String slot, float normalizedProgress, float viewProgress,
+                           double clientTickWithPartial, float aim, long segment, Track authored, float authoredBlendTicks) {
+            Track track = authored != null ? authored : slot.isEmpty() ? clips.roles[cue.ordinal()] : clips.named.getOrDefault(slot, clips.roles[cue.ordinal()]);
+            if (cue != activeCue || clips != activeClips || track != activeTrack || segment != activeSegment) {
                 origin.set(applied);
                 activeCue = cue;
+                activeTrack = track;
                 activeClips = clips;
+                activeSegment = segment;
                 switchedAt = clientTickWithPartial;
                 blend = 0;
             }
-            blend = Math.max(blend, ease((float) ((clientTickWithPartial - switchedAt) / (cue == Cue.ACCEPTED ? .5 : BLEND_TICKS))));
-            progress = unit(normalizedProgress);
-            clips.sample(cue, progress, target);
-            // Blend the two authored views using the live aim weight, including mid-cycle releases.
-            if (aim > 0 && (cue == Cue.ACCEPTED || cue == Cue.REFUSED || cue == Cue.CYCLE || cue == Cue.RECOVER)) {
-                float sightWeight = aim;
-                if (cue == Cue.CYCLE && clips.tracks[Cue.CYCLE_AIM.ordinal()] != null) {
-                    float contact = target.accent;
-                    clips.sample(Cue.CYCLE_AIM, progress, aimOffset);
+            if (blend < 1) {
+                float duration = authored == null ? track.blendTicks : authoredBlendTicks;
+                float weight = transitionWeight(clientTickWithPartial - switchedAt, duration);
+                blend = Math.max(blend, authored == null ? ease(weight) : weight);
+            }
+            track.sample(viewProgress, target);
+            if (aim > 0 && track.overlayAim) {
+                Track aimedVariant = authored == null && slot.isEmpty()
+                        ? clips.aimed[cue.ordinal()] : clips.named.get(track.aimedVariant);
+                if (aimedVariant != null) {
+                    aimedVariant.sample(viewProgress, aimOffset);
                     target.blend(target, aimOffset, ease(aim));
-                    target.accent = contact;
-                } else if (cue == Cue.CYCLE) {
-                    sightWeight *= 1 - .78F * target.accent; // Older packs define only the hip cycle.
                 }
-                clips.sample(Cue.AIM, sightWeight, aimOffset);
+                clips.roles[Cue.AIM.ordinal()].sample(aim, aimOffset);
                 target.x += aimOffset.x;
                 target.y += aimOffset.y;
                 target.z += aimOffset.z;

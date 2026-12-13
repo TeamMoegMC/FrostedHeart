@@ -175,7 +175,9 @@ public final class CultivatedOakProfile extends SimpleJsonResourceReloadListener
             }
             if (source == null) return null;
             double expectedLogs = (giant ? 4.0 : 1.0) * budget;
-            int height = CultivatedTreeYield.height(shape, expectedLogs, random);
+            // Vary the final native size, then probabilistically round fractional blocks.
+            int height = Math.max(1, com.teammoeg.chorda.math.CMath.randomValue(random,
+                    CultivatedTreeYield.height(shape, expectedLogs, random) * (0.8 + random.nextDouble() * 0.3)));
             var trunk = source.trunkPlacer;
             var builder = new TreeConfiguration.TreeConfigurationBuilder(source.trunkProvider,
                     new CultivatedNativeTrunkPlacer(trunk, height, giant), source.foliageProvider,
