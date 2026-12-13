@@ -1,6 +1,8 @@
 {
   "block.frostedheart.cast_iron_assembly_table": "Cast Iron Assembly Table",
-  "assembly.frostedheart.start": "Center · Bronze ingot for wheel / Cast iron rod for engine",
+  "assembly.frostedheart.start": "Center · Metal ingot for wheel / Cast iron or steel rod for engine",
+  "assembly.frostedheart.choose_plate": "Choose the engine metal with the first plate",
+  "assembly.frostedheart.either": "Place %s or %s",
   "assembly.frostedheart.take": "Right-click the center with an empty hand to collect",
   "assembly.frostedheart.locked": "Design or trial access required for %s",
   "assembly.frostedheart.team": "Another team is assembling this part",

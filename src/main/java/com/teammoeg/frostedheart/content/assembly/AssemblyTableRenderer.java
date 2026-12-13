@@ -3,6 +3,7 @@ package com.teammoeg.frostedheart.content.assembly;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.teammoeg.frostedheart.content.assembly.AssemblyPlan.Part;
+import com.teammoeg.frostedresearch.ResearchHooks;
 import com.teammoeg.frostedresearch.knowledge.client.experiment.WorldLabels;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -18,12 +19,15 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ModelEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+
+import java.util.List;
 
 /** Renders the nine plates in a single local frame, irrespective of the player's approach. */
 @Mod.EventBusSubscriber(modid = "frostedheart", bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
@@ -47,28 +51,30 @@ public final class AssemblyTableRenderer implements BlockEntityRenderer<Assembly
         var level = table.getLevel();
         if (level == null || mc.player == null) return;
         light = net.minecraft.client.renderer.LevelRenderer.getLightColor(level, table.getBlockPos().above());
-        var front = table.getBlockState().getValue(AssemblyTableBlock.FRONT);
         int target = -1;
         if (!mc.options.hideGui && mc.hitResult instanceof BlockHitResult hit && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
             BlockPos delta = hit.getBlockPos().subtract(table.getBlockPos());
-            for (int i = 0; i < 9; i++) if (AssemblyTableBlock.offset(front, i).equals(delta)) target = i;
+            for (int i = 0; i < 9; i++) if (AssemblyTableBlock.offset(i).equals(delta)) target = i;
         }
         var plan = table.plan();
         pose.pushPose();
         pose.translate(.5, 1, .5);
-        pose.mulPose(Axis.YP.rotationDegrees(-front.toYRot()));
         if (!table.output().isEmpty()) {
             pose.translate(0, .36, 0);
             item(table.output(), pose, buffers, light, .48f);
         } else if (plan != null) {
-            var recipe = level.getRecipeManager().byKey(plan.mechanical()).orElse(null);
+            var matches = table.matching(plan);
+            var choices = matches.size() > 1 ? matches.stream()
+                    .filter(r -> ResearchHooks.canUseRecipe(mc.player, r)).toList() : matches;
             int index = table.stageIndex(plan);
-            if (recipe != null && index < plan.stages().size()) {
+            if (!choices.isEmpty() && index < plan.stages().size()) {
                 var stage = plan.stages().get(index);
+                var recipe = preview(table, stage, choices);
+                String material = plan.variants().get(recipe.getId());
                 for (int i = 0; i <= index; i++) {
                     for (Part part : plan.stages().get(i).parts()) {
                         if (table.installed(part)) {
-                            installed(part, table.animation(part, partial), pose, buffers, light);
+                            installed(part, material, table.animation(part, partial), pose, buffers, light);
                         } else if (part.cell() < recipe.getIngredients().size()) {
                             var ingredient = recipe.getIngredients().get(part.cell());
                             boolean hint = target >= 0 && (mc.player.isShiftKeyDown() || target == part.slot()
@@ -84,12 +90,20 @@ public final class AssemblyTableRenderer implements BlockEntityRenderer<Assembly
                     if (part == null || table.installed(part)) {
                         int count = 0;
                         for (Part p : stage.parts()) if (table.installed(p)) count++;
-                        text = tr("progress", recipe.getResultItem(level.registryAccess()).getHoverName(),
+                        var product = choices.size() > 1 ? tr("choose_plate")
+                                : recipe.getResultItem(level.registryAccess()).getHoverName();
+                        text = tr("progress", product,
                                 index + 1, plan.stages().size(), tr(stage.name()), count, stage.parts().size());
                     } else if (table.input(part).isEmpty()) {
                         var inputs = recipe.getIngredients();
                         if (part.cell() >= inputs.size() || inputs.get(part.cell()).getItems().length == 0) return;
                         text = tr("need", inputs.get(part.cell()).getItems()[0].getHoverName());
+                        if (choices.size() > 1) {
+                            var other = choices.get(0) == recipe ? choices.get(1) : choices.get(0);
+                            var alternative = other.getIngredients().get(part.cell()).getItems();
+                            if (alternative.length > 0 && !inputs.get(part.cell()).test(alternative[0]))
+                                text = tr("either", inputs.get(part.cell()).getItems()[0].getHoverName(), alternative[0].getHoverName());
+                        }
                     } else if (table.prerequisite(stage, part) != null) {
                         text = tr("first", tr("part." + table.prerequisite(stage, part).model()));
                     } else {
@@ -111,7 +125,7 @@ public final class AssemblyTableRenderer implements BlockEntityRenderer<Assembly
     }
 
     private void label(AssemblyTableEntity table, int slot, Component text, PoseStack pose, MultiBufferSource buffers, int light) {
-        var offset = AssemblyTableBlock.offset(table.getBlockState().getValue(AssemblyTableBlock.FRONT), slot);
+        var offset = AssemblyTableBlock.offset(slot);
         pose.pushPose();
         pose.translate(.25 + offset.getX(), slot == 4 ? 1.85 : 1.55, .25 + offset.getZ());
         pose.scale(.5f, .5f, .5f);
@@ -120,7 +134,7 @@ public final class AssemblyTableRenderer implements BlockEntityRenderer<Assembly
     }
 
     private void tools(AssemblyTableEntity table, Part part, PoseStack pose, MultiBufferSource buffers, int light) {
-        var offset = AssemblyTableBlock.offset(table.getBlockState().getValue(AssemblyTableBlock.FRONT), part.slot());
+        var offset = AssemblyTableBlock.offset(part.slot());
         pose.pushPose();
         pose.translate(.5 + offset.getX(), part.slot() == 4 ? 1.63 : 1.33, .5 + offset.getZ());
         pose.mulPose(mc.getEntityRenderDispatcher().cameraOrientation());
@@ -144,14 +158,30 @@ public final class AssemblyTableRenderer implements BlockEntityRenderer<Assembly
         pose.popPose();
     }
 
-    private void installed(Part part, float t, PoseStack pose, MultiBufferSource buffers, int light) {
+    /** An iron rod can accept either plate. Preview the one the player is holding. */
+    private Recipe<?> preview(AssemblyTableEntity table, AssemblyPlan.Stage stage, List<Recipe<?>> choices) {
+        if (choices.size() > 1) {
+            for (var part : stage.parts()) {
+                if (!table.input(part).isEmpty()) continue;
+                for (var recipe : choices)
+                    if (recipe.getIngredients().get(part.cell()).test(mc.player.getMainHandItem())) return recipe;
+            }
+        }
+        return choices.get(0);
+    }
+
+    private void installed(Part part, String material, float t, PoseStack pose, MultiBufferSource buffers, int light) {
         pose.pushPose();
         float remaining = (1 - t) * (1 - t);
         pose.translate((part.slot() % 3 - 1) * remaining * .68, .08 + .16 * Math.sin(t * Math.PI),
                 (part.slot() / 3 - 1) * remaining * .68);
         pose.mulPose(Axis.YP.rotationDegrees(part.yaw()));
         pose.translate(-.5, 0, -.5);
-        var model = mc.getModelManager().getModel(new ResourceLocation("frostedheart", PREFIX + part.model()));
+        var manager = mc.getModelManager();
+        var model = material == null ? manager.getMissingModel()
+                : manager.getModel(new ResourceLocation("frostedheart", PREFIX + material + "/" + part.model()));
+        if (model == manager.getMissingModel())
+            model = manager.getModel(new ResourceLocation("frostedheart", PREFIX + part.model()));
         mc.getBlockRenderer().getModelRenderer().renderModel(pose.last(), buffers.getBuffer(
                 RenderType.entitySolid(TextureAtlas.LOCATION_BLOCKS)), null, model, 1, 1, 1, light, OverlayTexture.NO_OVERLAY);
         pose.popPose();

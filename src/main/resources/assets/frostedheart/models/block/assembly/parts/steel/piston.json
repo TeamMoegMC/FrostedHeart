@@ -1,0 +1,6 @@
+{
+  "parent": "frostedheart:block/assembly/parts/piston",
+  "textures": {
+    "bronze": "frostedheart:block/steel_block"
+  }
+}

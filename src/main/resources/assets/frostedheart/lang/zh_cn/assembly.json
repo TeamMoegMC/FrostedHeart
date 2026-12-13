@@ -1,6 +1,8 @@
 {
   "block.frostedheart.cast_iron_assembly_table": "铸铁装配台",
-  "assembly.frostedheart.start": "中央放青铜锭做飞轮，放铸铁杆做引擎",
+  "assembly.frostedheart.start": "中央放金属锭做飞轮，放铸铁杆或钢杆做引擎",
+  "assembly.frostedheart.choose_plate": "用第一块板选择引擎材质",
+  "assembly.frostedheart.either": "放置 %s 或 %s",
   "assembly.frostedheart.take": "空手右键中央取走成品",
   "assembly.frostedheart.locked": "尚未掌握 %s 的制造方法",
   "assembly.frostedheart.team": "这件工件由其他队伍装配",

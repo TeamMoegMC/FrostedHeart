@@ -1,0 +1,7 @@
+{
+  "parent": "frostedheart:block/assembly/parts/base_right",
+  "textures": {
+    "bronze": "frostedheart:block/steel_block",
+    "iron": "frostedheart:block/steel_block"
+  }
+}

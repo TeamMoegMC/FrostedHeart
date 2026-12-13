@@ -1,0 +1,6 @@
+{
+  "parent": "frostedheart:block/assembly/parts/link",
+  "textures": {
+    "iron": "frostedheart:block/steel_block"
+  }
+}

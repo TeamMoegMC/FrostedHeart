@@ -53,68 +53,41 @@ public final class HandAssemblyGameTests {
                 recipes.add(route);
                 var plan = route.getData();
                 routes.add(plan);
-                boolean wheel = id.equals("flywheel");
-                var cells = NonNullList.<Ingredient>create();
-                for (char cell : (wheel ? " PPP PRRRPPRHRPPRRRP PPP " : "PPFPPFRRRSPPPPP").toCharArray()) {
-                    cells.add(cell == ' ' ? Ingredient.EMPTY : Ingredient.of(BuiltInRegistries.ITEM.get(new ResourceLocation(switch (cell) {
-                        case 'P' -> "frostedheart:bronze_sheet";
-                        case 'H' -> "frostedheart:bronze_ingot";
-                        case 'R' -> "frostedheart:cast_iron_rod";
-                        case 'F' -> "create:fluid_pipe";
-                        default -> "create:shaft";
-                    }))));
+                for (String metal : List.of("bronze", "cast_iron", "steel")) {
+                    var grid = grid(metal, id);
+                    h.assertTrue(plan.recipes().anyMatch(grid.getId()::equals) && plan.covers(grid),
+                            "every ingredient once " + grid.getId());
+                    recipes.add(grid);
                 }
-                var grid = new MechanicalCraftingRecipe(plan.mechanical(), "", 5, wheel ? 5 : 3, cells,
-                        new ItemStack(BuiltInRegistries.ITEM.get(wheel ? SteamTrial.WHEEL : SteamTrial.ENGINE)), false);
-                h.assertTrue(plan.covers(grid), "every ingredient once " + id);
-                recipes.add(grid);
             }
             manager.replaceRecipes(recipes);
             LegacyResearchBridge.refreshDefinitions();
             ServerPlayer player = actor.player;
-            var state = FHBlocks.ASSEMBLY_TABLE.get().defaultBlockState().setValue(AssemblyTableBlock.FRONT, Direction.WEST);
-            level.setBlockAndUpdate(center, state);
-            state.getBlock().setPlacedBy(level, center, state, player, ItemStack.EMPTY);
+            for (int i = 0; i < 9; i++) placeTable(player, center.offset(AssemblyTableBlock.offset(i)));
             var entity = level.getBlockEntity(center);
             click(player, center, 4, item("frostedheart:bronze_ingot"));
             h.assertTrue(!entity.saveWithoutMetadata().contains("Route"), "requires design");
-            var run = SteamPowerGameTests.theory(h, KnowledgeService.forPlayer(player), true);
+            var service = KnowledgeService.forPlayer(player);
+            var run = SteamPowerGameTests.theory(h, service, true);
+            for (String locked : List.of("cast_iron_ingot", "steel_ingot", "steel_rod")) {
+                click(player, center, 4, item("frostedheart:" + locked));
+                h.assertTrue(!entity.saveWithoutMetadata().contains("Route") && !player.getMainHandItem().isEmpty(),
+                        "trial must not consume " + locked);
+            }
             for (var plan : routes) {
-                var grid = manager.byKey(plan.mechanical()).orElseThrow();
-                int clicks = 0;
-                for (var stage : plan.stages()) {
-                    for (var part : stage.parts()) {
-                        click(player, center, part.slot(), grid.getIngredients().get(part.cell()).getItems()[0].copy());
-                        h.assertTrue(player.getMainHandItem().isEmpty(), "consumed " + part.model());
-                        clicks++;
-                    }
-                    if (stage.name().equals("piston")) {
-                        var before = entity.saveWithoutMetadata();
-                        click(player, center, 3, item("frostedheart:bronze_hammer"));
-                        h.assertTrue(before.equals(entity.saveWithoutMetadata()), "rod before head");
-                    }
-                    for (var part : stage.parts()) {
-                        for (var tool : part.tools()) {
-                            click(player, center, part.slot(), new ItemStack(BuiltInRegistries.ITEM.get(tool)));
-                            clicks++;
-                            if (clicks == 2) {
-                                var before = entity.saveWithoutMetadata();
-                                entity.load(before.copy());
-                                click(player, center, part.slot(), item("frostedheart:bronze_hammer"));
-                                h.assertTrue(before.equals(entity.saveWithoutMetadata()), "wrong tool after load");
-                            }
-                        }
-                    }
-                }
-                h.assertTrue(clicks == (plan.mechanical().getPath().endsWith("flywheel") ? 55 : 48), "click budget");
-                var saved = entity.saveWithoutMetadata();
-                var stack = ItemStack.of(saved.getCompound("Output"));
-                h.assertTrue(stack.is(grid.getResultItem(level.registryAccess()).getItem()), "output " + plan.mechanical() + saved);
+                var stack = assemble(h, player, center, plan, manager.byKey(plan.mechanical()).orElseThrow(), true);
                 var tag = stack.getTagElement("BlockEntityTag").getCompound("ForgeData").get(SteamTrial.KEY);
                 var proof = ResearchSampleBinding.CODEC.parse(NbtOps.INSTANCE, tag).getOrThrow(false, h::fail);
                 h.assertTrue(proof.run().equals(run) && proof.requirement().equals("turn_flywheel"), "trial");
-                click(player, center, 4, ItemStack.EMPTY);
-                h.assertTrue(player.getInventory().countItem(stack.getItem()) == 1 && !entity.saveWithoutMetadata().contains("Output"), "collected");
+            }
+            h.assertTrue(!service.requirementsMet(run), "assembling both parts cannot stand in for rotation");
+            h.assertTrue(service.recordObservationTask(run, "turn_flywheel").succeeded(), "simulate verified rotation");
+            service.finishResearch(run);
+            for (var plan : routes) {
+                for (var id : plan.recipes().toList()) {
+                    var stack = assemble(h, player, center, plan, manager.byKey(id).orElseThrow(), false);
+                    h.assertTrue(stack.getTagElement("BlockEntityTag") == null, "production after finalization " + id);
+                }
             }
             click(player, center, 4, item("frostedheart:bronze_ingot"));
             click(player, center, 4, item("frostedheart:bronze_hammer"));
@@ -124,14 +97,129 @@ public final class HandAssemblyGameTests {
             click(player, center, 4, ItemStack.EMPTY);
             h.assertTrue(player.getInventory().countItem(item("frostedheart:bronze_ingot").getItem()) == 1, "refund");
             level.removeBlock(center.north(), false);
-            for (int i = 0; i < 9; i++) h.assertTrue(level.isEmptyBlock(center.offset(AssemblyTableBlock.offset(Direction.WEST, i))), "removed " + i);
+            h.assertTrue(level.getBlockEntity(center) == null, "no workpiece after separation");
+            for (int i = 0; i < 9; i++) {
+                var pos = center.offset(AssemblyTableBlock.offset(i));
+                if (i != 1) h.assertTrue(level.getBlockState(pos) == FHBlocks.ASSEMBLY_TABLE.get().defaultBlockState(), "survivor " + i);
+            }
             h.succeed();
         } finally {
-            level.removeBlock(center, false);
+            for (int i = 0; i < 9; i++) level.removeBlock(center.offset(AssemblyTableBlock.offset(i)), false);
             manager.replaceRecipes(original);
             KnowledgeDefinitions.install(previous);
             LegacyResearchBridge.refreshDefinitions();
         }
+    }
+
+    private static MechanicalCraftingRecipe grid(String metal, String part) {
+        var cells = NonNullList.<Ingredient>create();
+        boolean wheel = part.equals("flywheel");
+        String pattern = wheel ? " PPP PRRRPPRHRPPRRRP PPP " : "PPFPPFRRRSPPPPP";
+        for (char cell : pattern.toCharArray()) {
+            cells.add(switch (cell) {
+                case ' ' -> Ingredient.EMPTY;
+                case 'P' -> Ingredient.of(item("frostedheart:" + metal + "_sheet"));
+                case 'H' -> Ingredient.of(item("frostedheart:" + metal + "_ingot"));
+                case 'R' -> Ingredient.of(item(metal.equals("steel") ? "frostedheart:steel_rod" : "frostedheart:cast_iron_rod"));
+                case 'F' -> Ingredient.of(item("create:fluid_pipe"));
+                case 'S' -> Ingredient.of(item("create:shaft"));
+                default -> throw new IllegalArgumentException(pattern);
+            });
+        }
+        String output = metal + "_" + part;
+        return new MechanicalCraftingRecipe(new ResourceLocation("the_winter_rescue:mechanical_crafting/" + output),
+                "", 5, wheel ? 5 : 3, cells, item("steampowered:" + output), false);
+    }
+
+    private static ItemStack assemble(GameTestHelper h, ServerPlayer player, BlockPos center, AssemblyPlan plan,
+                                      Recipe<?> grid, boolean trial) {
+        var entity = player.serverLevel().getBlockEntity(center);
+        int clicks = 0;
+        for (var stage : plan.stages()) {
+            for (var part : stage.parts()) {
+                if (trial && part.model().equals("piston")) {
+                    var before = entity.saveWithoutMetadata();
+                    click(player, center, part.slot(), item("frostedheart:cast_iron_sheet"));
+                    h.assertTrue(before.equals(entity.saveWithoutMetadata()) && !player.getMainHandItem().isEmpty(),
+                            "locked cast iron plate cannot switch the bronze trial");
+                }
+                if (stage.name().equals("cylinder")) {
+                    var before = entity.saveWithoutMetadata();
+                    String wrong = grid.getId().getPath().contains("bronze") ? "cast_iron" : "bronze";
+                    click(player, center, part.slot(), item("frostedheart:" + wrong + "_sheet"));
+                    h.assertTrue(before.equals(entity.saveWithoutMetadata()), "cannot mix plates after fitting piston");
+                }
+                click(player, center, part.slot(), grid.getIngredients().get(part.cell()).getItems()[0].copy());
+                h.assertTrue(player.getMainHandItem().isEmpty(), "consumed " + part.model() + " for " + grid.getId());
+                clicks++;
+            }
+            if (stage.name().equals("piston")) {
+                var before = entity.saveWithoutMetadata();
+                click(player, center, 3, item("frostedheart:bronze_hammer"));
+                h.assertTrue(before.equals(entity.saveWithoutMetadata()), "rod before head");
+            }
+            for (var part : stage.parts()) {
+                for (var tool : part.tools()) {
+                    click(player, center, part.slot(), new ItemStack(BuiltInRegistries.ITEM.get(tool)));
+                    clicks++;
+                    if (clicks == 2) {
+                        var before = entity.saveWithoutMetadata();
+                        entity.load(before.copy());
+                        click(player, center, part.slot(), item("frostedheart:bronze_hammer"));
+                        h.assertTrue(before.equals(entity.saveWithoutMetadata()), "wrong tool after load");
+                    }
+                }
+            }
+        }
+        h.assertTrue(clicks == (grid.getId().getPath().endsWith("flywheel") ? 55 : 48), "click budget");
+        var saved = entity.saveWithoutMetadata();
+        var stack = ItemStack.of(saved.getCompound("Output"));
+        h.assertTrue(stack.is(grid.getResultItem(player.serverLevel().registryAccess()).getItem()), "output " + grid.getId() + saved);
+        int before = player.getInventory().countItem(stack.getItem());
+        click(player, center, 4, ItemStack.EMPTY);
+        h.assertTrue(player.getInventory().countItem(stack.getItem()) == before + 1
+                && !entity.saveWithoutMetadata().contains("Output"), "collected");
+        return stack;
+    }
+
+    /** Every last slot can complete a table, even when another square touches its edge. */
+    @GameTest(template = "trial_kiln_empty", batch = "assembly_layout")
+    public static void adjacentSquares(GameTestHelper h) {
+        var level = h.getLevel();
+        var center = h.absolutePos(new BlockPos(2, 2, 2));
+        var neighbor = center.east(3);
+        try (var actor = new TrialKilnGameTests.PlayerFixture(h)) {
+            var loose = FHBlocks.ASSEMBLY_TABLE.get().defaultBlockState();
+            for (int i = 0; i < 9; i++) placeTable(actor.player, neighbor.offset(AssemblyTableBlock.offset(i)));
+            var other = level.getBlockEntity(neighbor);
+            h.assertTrue(other != null, "first square");
+            for (int i = 8; i > 0; i--) {
+                var pos = center.offset(AssemblyTableBlock.offset(i));
+                placeTable(actor.player, pos);
+                h.assertTrue(level.getBlockState(pos) == loose, "incomplete " + i);
+            }
+            for (int i = 0; i < 9; i++) {
+                actor.player.setYRot(90 * i);
+                placeTable(actor.player, center.offset(AssemblyTableBlock.offset(i)));
+                h.assertTrue(level.getBlockEntity(center) != null, "joined " + i);
+                for (int k = 0; k < 9; k++)
+                    h.assertTrue(level.getBlockState(center.offset(AssemblyTableBlock.offset(k))) == loose.setValue(AssemblyTableBlock.SLOT, k), "slot " + k);
+                level.removeBlock(center.offset(AssemblyTableBlock.offset((i + 1) % 9)), false);
+                h.assertTrue(level.getBlockEntity(center) == null && level.getBlockEntity(neighbor) == other, "independent " + i);
+            }
+            h.succeed();
+        } finally {
+            for (int i = 0; i < 9; i++) {
+                level.removeBlock(center.offset(AssemblyTableBlock.offset(i)), false);
+                level.removeBlock(neighbor.offset(AssemblyTableBlock.offset(i)), false);
+            }
+        }
+    }
+
+    private static void placeTable(ServerPlayer player, BlockPos pos) {
+        var state = FHBlocks.ASSEMBLY_TABLE.get().defaultBlockState();
+        player.serverLevel().setBlockAndUpdate(pos, state);
+        state.getBlock().setPlacedBy(player.serverLevel(), pos, state, player, ItemStack.EMPTY);
     }
 
     private static ItemStack item(String id) {
@@ -139,7 +227,7 @@ public final class HandAssemblyGameTests {
     }
 
     private static void click(ServerPlayer player, BlockPos center, int slot, ItemStack stack) {
-        var pos = center.offset(AssemblyTableBlock.offset(Direction.WEST, slot));
+        var pos = center.offset(AssemblyTableBlock.offset(slot));
         var level = player.serverLevel();
         player.setItemInHand(InteractionHand.MAIN_HAND, stack);
         level.getBlockState(pos).use(level, player, InteractionHand.MAIN_HAND,

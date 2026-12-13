@@ -1,0 +1,7 @@
+{
+  "parent": "frostedheart:block/assembly/parts/cap",
+  "textures": {
+    "bronze": "frostedheart:block/steel_block",
+    "iron": "frostedheart:block/steel_block"
+  }
+}

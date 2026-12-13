@@ -1,0 +1,7 @@
+{
+  "parent": "frostedheart:block/assembly/parts/arm_back",
+  "textures": {
+    "bronze": "frostedheart:block/cast_iron_block",
+    "cu": "frostedheart:block/steel_block"
+  }
+}

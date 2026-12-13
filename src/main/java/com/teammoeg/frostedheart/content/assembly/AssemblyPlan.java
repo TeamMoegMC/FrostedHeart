@@ -11,15 +11,27 @@ import net.minecraftforge.registries.RegistryObject;
 
 import java.util.BitSet;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 
 /** A hand route addresses the original shaped recipe's cells, including its empty corners.
  * A nonempty cell is paid for exactly once, with the original tag alternatives and output. */
-public record AssemblyPlan(ResourceLocation mechanical, List<Stage> stages) {
+public record AssemblyPlan(ResourceLocation mechanical, List<Stage> stages, Map<ResourceLocation, String> variants) {
     public static RegistryObject<CodecRecipeSerializer<AssemblyPlan>> TYPE;
     public static final Codec<AssemblyPlan> CODEC = RecordCodecBuilder.create(i -> i.group(
             ResourceLocation.CODEC.fieldOf("mechanical").forGetter(AssemblyPlan::mechanical),
-            Stage.CODEC.listOf().fieldOf("stages").forGetter(AssemblyPlan::stages)
+            Stage.CODEC.listOf().fieldOf("stages").forGetter(AssemblyPlan::stages),
+            Codec.unboundedMap(ResourceLocation.CODEC, Codec.STRING).optionalFieldOf("variants", Map.of()).forGetter(AssemblyPlan::variants)
     ).apply(i, AssemblyPlan::new));
+
+    public AssemblyPlan(ResourceLocation mechanical, List<Stage> stages) {
+        this(mechanical, stages, Map.of());
+    }
+
+    /** Resolve each material against its own mechanical recipe and research permission. */
+    public Stream<ResourceLocation> recipes() {
+        return Stream.concat(Stream.of(mechanical), variants.keySet().stream());
+    }
 
     /** Slots run from top left to bottom right when standing at the front. */
     public record Stage(String name, List<Part> parts) {
