@@ -59,7 +59,7 @@ sourceSets {
 }
 
 def gameTestRunDirectory = file(providers.gradleProperty('gameTestDirectory').getOrElse('run-gametest'))
-def defaultGameTestNamespaces = 'frostedresearch,frostedheart,frostedresearch_knowledge_login,frostedheart_thin_ice,frostedheart_icicle'
+def defaultGameTestNamespaces = 'frostedresearch,frostedheart,frostedresearch_knowledge_login,frostedheart_thin_ice,frostedheart_icicle,frostedheart_thermal_behavior'
 def consolidatedGameTestNamespaces = [
         'frostedheart_cultivated_oak',
         'frostedheart_geometry_preparation',
@@ -173,9 +173,6 @@ minecraft {
             }
             property 'frostedheart.persistenceTestPhase', providers.gradleProperty('teamTownPersistencePhase').getOrElse('read')
             arg '-mixin.config=frostedheart.native-ticket-return.mixins.json'
-            if (providers.gradleProperty('geometryInputObservation').isPresent()) {
-                arg '-mixin.config=frostedheart.geometry-input-observation.mixins.json'
-            }
             if (providers.gradleProperty('thermalJfrFile').isPresent()) {
                 jvmArg "-XX:StartFlightRecording=settings=profile,dumponexit=true,maxsize=${providers.gradleProperty('thermalJfrMaxSize').getOrElse('128m')},filename=${file(providers.gradleProperty('thermalJfrFile').get()).absolutePath}"
             }
@@ -229,6 +226,15 @@ tasks.register('validateResearchCatalog', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.teammoeg.frostedresearch.ResearchCatalogPreflight'
     args((findProperty('researchCatalogDir') ?: file('run/config/fhresearches').absolutePath).toString())
+}
+
+tasks.register('validateThermalInvariants', JavaExec) {
+    group = 'verification'
+    description = 'Runs headless pure-Java thermal conservation, stability, and concurrency invariant checks.'
+    dependsOn tasks.named('compileGameTestJava')
+    classpath = sourceSets.gameTest.runtimeClasspath
+    jvmArgs '-ea'
+    mainClass = 'com.teammoeg.frostedheart.gametest.thermal.ThermalHeadlessValidationMain'
 }
 
 tasks.matching { it.name == 'runResearchUiClient' }.configureEach {

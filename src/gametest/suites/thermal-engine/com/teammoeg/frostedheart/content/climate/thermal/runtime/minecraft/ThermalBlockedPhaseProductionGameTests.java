@@ -72,7 +72,7 @@ public final class ThermalBlockedPhaseProductionGameTests {
         level.setBlockAndUpdate(bankWater, Blocks.WATER.defaultBlockState());
         int section = position.getY() >> 4;
         int local = local(position);
-        var initial = ThermalMaterialBehaviorGameTests.storedBrick(helper, position, 0);
+        var initial = ThermalStoredFixtureSupport.storedBrick(helper, position, 0);
         int index = initial.find(local);
         helper.assertTrue(index >= 0, "The real water body is present in the solver checkpoint");
         var law = initial.law(index);

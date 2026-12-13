@@ -60,12 +60,6 @@ public final class BrickTopologyCompiler {
     private final it.unimi.dsi.fastutil.longs.LongArrayList farPatchBlocks = new it.unimi.dsi.fastutil.longs.LongArrayList();
     private final it.unimi.dsi.fastutil.doubles.DoubleArrayList farPatchConductances = new it.unimi.dsi.fastutil.doubles.DoubleArrayList();
 
-    /** A yielded topology job must see its sealed emitter set, not later intake. */
-    BrickTopologyCompiler forInput(Consumer<AirMixingRegion> capturedSources) {
-        var next = new BrickTopologyCompiler(arena, signatures, materials, parameters, farField,
-                maximumArenaSlots, capturedSources);
-        return next;
-    }
     private static final long[] NEIGHBORS = new long[64];
 
     static {

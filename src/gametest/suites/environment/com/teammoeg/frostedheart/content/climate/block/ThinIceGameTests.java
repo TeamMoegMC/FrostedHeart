@@ -16,7 +16,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.M
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftGameplayFields;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
-import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalMaterialBehaviorGameTests;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalStoredFixtureSupport;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPhaseController;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -233,7 +233,7 @@ public class ThinIceGameTests {
         double coldDelta = -10 - WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS);
         MinecraftGameplayFields.upsertSphere(level, key, Integer.MAX_VALUE, ThermalAnalyticField.CombineMode.ADD_DELTA,
                 pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, 2, coldDelta);
-        var stale = ThermalMaterialBehaviorGameTests.storedBrick(helper, pos, 2);
+        var stale = ThermalStoredFixtureSupport.storedBrick(helper, pos, 2);
         level.setBlockAndUpdate(pos, ice.defaultBlockState().setValue(ThinIceBlock.CRACK, 1));
         var chunk = level.getChunkAt(pos);
         var staleContainer = new DormantChunkThermalState(chunk.getMinSection(), chunk.getSectionsCount());
@@ -366,7 +366,7 @@ public class ThinIceGameTests {
     }
 
     private static void seedBody(GameTestHelper helper, BlockPos pos, MinecraftThermalChunkAttachment attachment, double temperature) {
-        var state = ThermalMaterialBehaviorGameTests.storedBrick(helper, pos, temperature);
+        var state = ThermalStoredFixtureSupport.storedBrick(helper, pos, temperature);
         var chunk = helper.getLevel().getChunkAt(pos);
         var stored = new DormantChunkThermalState(chunk.getMinSection(), chunk.getSectionsCount());
         stored.replaceMaterials(pos.getY() >> 4, state);

@@ -12,7 +12,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.M
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MinecraftThermalChunkAttachment;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
-import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalMaterialBehaviorGameTests;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalStoredFixtureSupport;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPhaseController;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -437,7 +437,7 @@ public final class IcicleGameTests {
         var state = level.getBlockState(pos);
         var law = MinecraftThermalProfiles.materialLaw(state);
         if (!stored.updateMaterial(pos.getY() >> 4, index(pos), Block.BLOCK_STATE_REGISTRY.getId(state), law, energy, branch, level.getGameTime())) {
-            var captured = ThermalMaterialBehaviorGameTests.storedBrick(helper, pos, 0);
+            var captured = ThermalStoredFixtureSupport.storedBrick(helper, pos, 0);
             var editor = new MaterialSectionState.Editor(captured);
             helper.assertTrue(editor.update(index(pos), Block.BLOCK_STATE_REGISTRY.getId(state), law, energy, branch, level.getGameTime()),
                     "fixture updates a body captured through the ordinary material pipeline");

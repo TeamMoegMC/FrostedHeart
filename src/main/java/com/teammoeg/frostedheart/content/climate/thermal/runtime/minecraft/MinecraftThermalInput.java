@@ -106,6 +106,9 @@ import java.util.function.Consumer;
  * transport, and gameplay queries.</p>
  */
 public final class MinecraftThermalInput implements AutoCloseable {
+    static {
+        MinecraftThermalLoadTelemetryBridge.register();
+    }
     static final int MAX_PUBLICATION_AGE_TICKS = 40;
     private static final int MAXIMUM_PHYSICAL_SOURCES = 65_536;
     private static final int SOURCE_DISCOVERY_CHUNKS_PER_TICK = 8;

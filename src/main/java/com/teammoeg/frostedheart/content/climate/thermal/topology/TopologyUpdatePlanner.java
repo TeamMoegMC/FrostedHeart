@@ -125,29 +125,12 @@ public final class TopologyUpdatePlanner {
         pages.signatures(signatures);
     }
 
-    /** Geometry scratch belongs to a structural job; emitter membership is sealed with its input. */
-    public TopologyUpdatePlanner forInput(
-            com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.WorkerPhysicalSourceBindings.FrozenSources sourceInput,
-            LongSet sections) {
-        var planner = new TopologyUpdatePlanner(pages, arena, materialStates, solver, phases, signatures, materials,
-                compiler.forInput(sourceInput::collectMixingSources), parameters, limits, airRoutes);
-        planner.view.captureSections(sections);
-        return planner;
-    }
-
     /** The fixed numerical field obtains source mixing at publication, not during transport compilation. */
     public TopologyUpdatePlanner forFixedInput(LongSet sections) {
         var planner = new TopologyUpdatePlanner(pages, arena, materialStates, solver, phases, signatures, materials,
                 compiler, parameters, limits, airRoutes);
         planner.view.captureSections(sections);
         return planner;
-    }
-
-    /** Separately admitted immutable inputs; callers transfer ownership to the numerical candidate. */
-    public FrozenAirGeometry freezeAirGeometry(
-            com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.WorkerPhysicalSourceBindings.FrozenSources sources,
-            com.teammoeg.frostedheart.content.climate.thermal.runtime.ThermalMemoryBudget.Reservation scratch) {
-        return FrozenAirGeometry.capture(view, arena, sources, signatures, scratch);
     }
 
     public void beginCut() {
