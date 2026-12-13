@@ -100,7 +100,13 @@ public final class MinecraftThermalEvents {
             } else {
                 state.encode(event.getData());
             }
-        } finally { if (observeStage) stageObserver.stage("thermal_data_save", false); }
+        } catch (Exception error) {
+            FHMain.LOGGER.error("Failed to save thermal data for chunk {}", event.getChunk().getPos(), error);
+        } finally {
+            if (observeStage) {
+                stageObserver.stage("thermal_data_save", false);
+            }
+        }
 
     }
 

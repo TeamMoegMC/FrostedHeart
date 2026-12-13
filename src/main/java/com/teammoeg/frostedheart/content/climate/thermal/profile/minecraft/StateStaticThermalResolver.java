@@ -26,6 +26,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -96,8 +97,9 @@ public final class StateStaticThermalResolver {
     public static int ventilation(BlockState state) {
         if (!state.getFluidState().isEmpty()) return 0;
         Block block = state.getBlock();
-        if (block instanceof DoorBlock || block instanceof TrapDoorBlock)
+        if (block instanceof DoorBlock || block instanceof TrapDoorBlock || block instanceof FenceGateBlock) {
             return state.getValue(BlockStateProperties.OPEN) ? 100 : 0;
+        }
         // Registered generator multiblocks use a full collision cube even though
         // their renderer/model is dynamic.
         if (state.is(com.teammoeg.frostedheart.bootstrap.common.FHMultiblocks.Registration.GENERATOR_T1.block().get())

@@ -369,7 +369,8 @@ public final class ThermalIntegrationGameTests {
                         position.getX() + .5, position.getY() + .5, position.getZ() + .5, 4, 42);
                 level.setBlockAndUpdate(position, snow);
                 snow.randomTick(level, position, level.random);
-                helper.assertTrue(level.getBlockState(position).isAir(), "direct warm snow ticks must still apply material phase rules");
+                helper.assertTrue(level.getBlockState(position).getValue(SnowLayerBlock.LAYERS) == 2,
+                        "direct warm snow ticks must apply layer-by-layer material phase rules");
                 helper.assertTrue(!level.getBiome(position).value().shouldFreeze(level, position, false),
                         "vanilla freezing must remain globally disabled");
             } finally {

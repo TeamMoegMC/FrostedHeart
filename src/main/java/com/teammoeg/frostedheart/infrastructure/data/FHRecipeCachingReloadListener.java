@@ -123,8 +123,13 @@ public class FHRecipeCachingReloadListener implements ResourceManagerReloadListe
     public void onResourceManagerReload(@Nonnull ResourceManager resourceManager) {
         buildRecipeLists(dataPackRegistries.getRecipeManager());
         MinecraftThermalInput.invalidateGameplayProfilesForRecipeReload();
-        
-        if(FMLEnvironment.dist==Dist.CLIENT)
-        	WheelMenuRenderer.load();
+        var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+        if (server != null) {
+            server.execute(() -> MinecraftThermalInput.bootstrapLoadedSources(server));
+        }
+
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            WheelMenuRenderer.load();
+        }
     }
 }

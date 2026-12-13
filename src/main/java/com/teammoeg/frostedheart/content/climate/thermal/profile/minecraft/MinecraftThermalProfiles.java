@@ -39,6 +39,7 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.common.Tags;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -183,7 +184,7 @@ public final class MinecraftThermalProfiles {
                         state,
                         signatureId,
                         radiationProfileId,
-                        MinecraftRadiationOcclusion.blocksRadiation(state));
+                        MinecraftRadiationOcclusion.occlusionMode(state));
             }
         }
         snapshot =
@@ -238,28 +239,62 @@ public final class MinecraftThermalProfiles {
                 || state.getBlock() instanceof net.minecraft.world.level.block.EndPortalBlock
                 || state.getBlock() instanceof net.minecraft.world.level.block.EndGatewayBlock
                 || state.getBlock() instanceof net.minecraft.world.level.block.StructureVoidBlock
-                || state.getBlock() instanceof net.minecraft.world.level.block.LightBlock)
+                || state.getBlock() instanceof net.minecraft.world.level.block.LightBlock) {
             return null;
-        if (state.is(BlockTags.CROPS) || state.is(Blocks.SUGAR_CANE)) return GameplayMaterial.CROP;
-        if (state.getBlock() instanceof LeavesBlock
-                || state.is(BlockTags.LEAVES)
-                || state.is(BlockTags.SAPLINGS)
-                || state.is(BlockTags.FLOWERS)
-                || state.is(BlockTags.REPLACEABLE)) {
-            return GameplayMaterial.INSULATING_FABRIC;
+        }
+        if (state.getBlock() instanceof LiquidBlock) {
+            return GameplayMaterial.GENERIC_SOLID;
+        }
+        if (state.is(BlockTags.SNOW) || state.is(BlockTags.ICE)) {
+            return GameplayMaterial.EARTH;
+        }
+        if (state.is(BlockTags.CROPS) || state.is(Blocks.SUGAR_CANE)) {
+            return GameplayMaterial.CROP;
         }
         if (state.is(BlockTags.WOOL) || state.is(BlockTags.WOOL_CARPETS)) {
             return GameplayMaterial.INSULATING_FABRIC;
         }
+        if (state.getBlock() instanceof LeavesBlock || state.is(BlockTags.LEAVES)) {
+            return GameplayMaterial.INSULATING_FABRIC;
+        }
+        if (isAirLikeFoliage(state)) {
+            return null;
+        }
         if (state.is(Tags.Blocks.GLASS) || state.is(Tags.Blocks.GLASS_PANES)) {
             return GameplayMaterial.GLASS;
         }
-        if (isCampfire(state)) return GameplayMaterial.CAMPFIRE;
-        if (isMetal(state)) return GameplayMaterial.METAL;
-        if (isWood(state)) return GameplayMaterial.WOOD;
-        if (isEarth(state)) return GameplayMaterial.EARTH;
-        if (isRock(state) || isMasonry(state)) return GameplayMaterial.MASONRY;
+        if (isCampfire(state)) {
+            return GameplayMaterial.CAMPFIRE;
+        }
+        if (isMetal(state)) {
+            return GameplayMaterial.METAL;
+        }
+        if (isWood(state)) {
+            return GameplayMaterial.WOOD;
+        }
+        if (isEarth(state)) {
+            return GameplayMaterial.EARTH;
+        }
+        if (isRock(state) || isMasonry(state)) {
+            return GameplayMaterial.MASONRY;
+        }
         return GameplayMaterial.GENERIC_SOLID;
+    }
+
+    private static boolean isAirLikeFoliage(BlockState state) {
+        return state.is(BlockTags.FLOWERS)
+                || state.is(BlockTags.SAPLINGS)
+                || state.is(BlockTags.REPLACEABLE)
+                || state.is(Blocks.GRASS)
+                || state.is(Blocks.TALL_GRASS)
+                || state.is(Blocks.FERN)
+                || state.is(Blocks.LARGE_FERN)
+                || state.is(Blocks.DEAD_BUSH)
+                || state.is(Blocks.VINE)
+                || state.is(Blocks.GLOW_LICHEN)
+                || state.is(Blocks.HANGING_ROOTS)
+                || state.is(Blocks.SWEET_BERRY_BUSH)
+                || state.is(Blocks.COBWEB);
     }
 
     /** Fresh material temperature in Celsius, or NaN for ambient initialization. */

@@ -213,6 +213,23 @@ public final class DormantChunkThermalState {
     public SectionEntry air(int sectionY) { return entries[index(sectionY)]; }
     public boolean hasPendingHeat() { return !pending.empty() || !coldPending.empty(); }
 
+    public boolean hasStoredState() {
+        if (hasPendingHeat()) {
+            return true;
+        }
+        for (SectionEntry entry : entries) {
+            if (entry != null) {
+                return true;
+            }
+        }
+        for (MaterialSectionState.Editor editor : materialEntries) {
+            if (editor != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Both values come from the same main-thread maintenance cut. Older readers keep their arrays. */
     public boolean commitRetirement(int sectionY, SectionEntry expectedAir, MaterialSectionState expectedMaterial,
             SectionEntry nextAir, MaterialSectionState nextMaterial) {

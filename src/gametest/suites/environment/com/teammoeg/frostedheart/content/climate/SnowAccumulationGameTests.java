@@ -568,10 +568,11 @@ public final class SnowAccumulationGameTests {
             helper.assertTrue(level.getBlockState(heatedPos).getValue(SnowLayerBlock.LAYERS) == 3,
                     "ambient thaw skip must leave thermally managed snow intact for the thermal engine");
 
-            // Direct random tick on heated snow must still apply thermal phase -> air.
+            // Direct random tick on heated snow must still apply layer-by-layer thermal phase rules.
             level.getBlockState(heatedPos).randomTick(level, heatedPos, level.random);
-            helper.assertTrue(level.getBlockState(heatedPos).isAir(),
-                    "thermally managed snow must keep full thermal phase transition");
+            helper.assertTrue(level.getBlockState(heatedPos).is(Blocks.SNOW)
+                            && level.getBlockState(heatedPos).getValue(SnowLayerBlock.LAYERS) == 2,
+                    "thermally managed snow must keep layer-by-layer thermal phase transition");
         }
         helper.succeed();
     }
@@ -1556,8 +1557,9 @@ public final class SnowAccumulationGameTests {
                         level.getChunkAt(heatedPos), heatedPos),
                         "heated snow must remain thermally managed");
                 level.getBlockState(heatedPos).randomTick(level, heatedPos, level.random);
-                helper.assertTrue(level.getBlockState(heatedPos).isAir(),
-                        "active heat source must still melt thermally owned snow");
+                helper.assertTrue(level.getBlockState(heatedPos).is(Blocks.SNOW)
+                                && level.getBlockState(heatedPos).getValue(SnowLayerBlock.LAYERS) == 2,
+                        "active heat source must still melt thermally owned snow layer by layer");
 
                 // Part B: Block-light thaw peels stacked open-sky and eave snow top-down through 8 -> 7 without stalling.
                 helper.assertTrue(level.getBrightness(LightLayer.BLOCK, lightOpenBase.above()) > 11,

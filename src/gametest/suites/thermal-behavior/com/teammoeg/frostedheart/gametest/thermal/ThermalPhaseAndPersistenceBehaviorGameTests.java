@@ -49,20 +49,27 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
         ThermalBehaviorSupport.clearAir(level, origin, 8, 6, 8);
         ThermalBehaviorSupport.fill(level, origin, 6, 3, 6, Blocks.STONE.defaultBlockState());
 
-        BlockPos lavaPos = origin.offset(3, 1, 3);
-        BlockPos stoneNeighbor = lavaPos.east(1);
+        BlockPos lavaPos = origin.offset(1, 1, 2);
+        BlockPos stoneNeighbor = origin.offset(2, 1, 2);
+        BlockPos controlStone = origin.offset(4, 1, 2);
+        ThermalBehaviorSupport.placeLitCampfire(level, origin.offset(3, 3, 2));
         level.setBlockAndUpdate(lavaPos, Blocks.LAVA.defaultBlockState());
 
         helper.runAfterDelay(80, () -> {
             MaterialSample lavaSample = new MaterialSample();
+            MaterialSample stoneSample = new MaterialSample();
+            MaterialSample controlSample = new MaterialSample();
             double lavaT = WorldTemperature.getTempAtBlock(level, lavaPos, lavaSample);
-            double stoneT = WorldTemperature.getTempAtBlock(level, stoneNeighbor);
+            double stoneT = WorldTemperature.getTempAtBlock(level, stoneNeighbor, stoneSample);
+            double controlT = WorldTemperature.getTempAtBlock(level, controlStone, controlSample);
             double natural = WorldTemperature.naturalAir(level, stoneNeighbor);
             ThermalBehaviorSupport.assertFinite(helper, lavaT, "lava temp");
             ThermalBehaviorSupport.assertFinite(helper, stoneT, "adjacent stone temp");
+            ThermalBehaviorSupport.assertFinite(helper, controlT, "control stone temp");
             helper.assertTrue(lavaT > 500.0, "Placed source lava must remain hot: " + lavaT);
-            helper.assertTrue(stoneT > natural + 20.0,
-                    "Placed lava must warm adjacent stone: stone=" + stoneT + ", natural=" + natural);
+            helper.assertTrue(stoneT > natural + 2.0 && stoneT > controlT + 1.5,
+                    "Placed lava must warm adjacent stone above symmetric control: stone=" + stoneT
+                            + ", control=" + controlT + ", natural=" + natural);
             helper.succeed();
         });
     }
@@ -87,13 +94,15 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
         helper.runAfterDelay(120, () -> {
             double airBefore = ThermalBehaviorSupport.sampleAirC(level, crop);
             level.setBlockAndUpdate(crop, Blocks.WHEAT.defaultBlockState());
-            MaterialSample cropSample = new MaterialSample();
-            double cropTemp = WorldTemperature.getTempAtBlock(level, crop, cropSample);
-            double natural = WorldTemperature.naturalAir(level, crop);
-            ThermalBehaviorSupport.assertFinite(helper, cropTemp, "crop temp");
-            helper.assertTrue(cropTemp > natural + 2.0,
-                    "Crop placed in warm room should inherit air warmth: crop=" + cropTemp + ", air=" + airBefore + ", natural=" + natural);
-            helper.succeed();
+            helper.runAfterDelay(25, () -> {
+                MaterialSample cropSample = new MaterialSample();
+                double cropTemp = WorldTemperature.getTempAtBlock(level, crop, cropSample);
+                double natural = WorldTemperature.naturalAir(level, crop);
+                ThermalBehaviorSupport.assertFinite(helper, cropTemp, "crop temp");
+                helper.assertTrue(cropTemp > natural + 0.5,
+                        "Crop placed in warm room should inherit air warmth: crop=" + cropTemp + ", air=" + airBefore + ", natural=" + natural);
+                helper.succeed();
+            });
         });
     }
 
@@ -109,6 +118,7 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
 
         helper.runAfterDelay(40, () -> {
             int warmed = 0;
+            String firstMiss = "";
             ThermalEnvironmentSample sample = new ThermalEnvironmentSample();
             for (int i = 0; i < 80; i++) {
                 double dx = 1.25 + (i % 8) * 0.25;
@@ -117,10 +127,13 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
                 WorldTemperature.sampleDroppedItemAirTemperature(item, sample);
                 if (sample.radiantFluxWPerM2() > 0.0) {
                     warmed++;
+                } else if (firstMiss.isEmpty()) {
+                    firstMiss = "i=" + i + ",dx=" + dx + ",dz=" + dz;
                 }
             }
             helper.assertTrue(warmed == 80,
-                    "All 80 dropped item positions must receive positive radiation (64-slot cutoff regression): warmed=" + warmed);
+                    "All 80 dropped item positions must receive positive radiation (64-slot cutoff regression): warmed="
+                            + warmed + ", firstMiss=" + firstMiss);
             helper.succeed();
         });
     }

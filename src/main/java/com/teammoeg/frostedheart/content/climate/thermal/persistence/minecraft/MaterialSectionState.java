@@ -336,14 +336,18 @@ public final class MaterialSectionState {
                 energy = changeSample.enthalpyJ();
                 branch = changeSample.branch();
             }
-            if (cause == REPLACE) energy = nextLaw.enthalpyAtTemperature(nextLaw.initialTemperatureC(naturalC));
-            else if (cause == MASS_CHANGE)
+            boolean lawChanged = !state.law(index).equals(nextLaw);
+            if (cause == REPLACE) {
+                energy = nextLaw.enthalpyAtTemperature(nextLaw.initialTemperatureC(naturalC));
+            } else if (cause == MASS_CHANGE || (cause == 0 && lawChanged)) {
                 energy = state.law(index).afterMassChange(energy, nextLaw, naturalC);
-            else if (cause == GAMEPLAY_TRANSITION)
+            } else if (cause == GAMEPLAY_TRANSITION) {
                 energy =
                         nextLaw.enthalpyAtTemperature(
                                 state.law(index).temperatureC(energy, branch));
-            return updateAt(index, stateId, nextLaw, energy, cause == 0 ? branch : 0, tick);
+            }
+            byte nextBranch = (cause == 0 && !lawChanged) ? branch : 0;
+            return updateAt(index, stateId, nextLaw, energy, nextBranch, tick);
         }
 
         public boolean update(

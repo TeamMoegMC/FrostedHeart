@@ -87,8 +87,11 @@ import net.minecraft.world.level.chunk.ImposterProtoChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -224,6 +227,10 @@ public final class MinecraftThermalInput implements AutoCloseable {
     private final MinecraftEnvironmentCapture environment;
     private final MinecraftPageManager pages;
     private final PhysicalSourceSpatialIndex physicalSources;
+    private static final double PHASE_REPAIR_HALF_LIFE_SECONDS = 30.0D;
+    private static final long WORKER_FAILURE_CLOSE_TIMEOUT_MS = 500L;
+    private final Set<MinecraftPageManager.SectionOwner> offThreadResyncOwners =
+            ConcurrentHashMap.newKeySet();
     private final Long2ObjectLinkedOpenHashMap<LevelChunk> pendingSourceChunks =
             new Long2ObjectLinkedOpenHashMap<>();
     private final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<PhysicalSourceSpatialIndex.DiscoveryCursor> sourceDiscoveryCursors =
@@ -382,7 +389,10 @@ public final class MinecraftThermalInput implements AutoCloseable {
 
     private void tickOpen() {
         var diagnostics = com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalDiagnostics.observer;
-        if (diagnostics != null) diagnostics.mainTick(level);
+        if (diagnostics != null) {
+            diagnostics.mainTick(level);
+        }
+        drainOffThreadResyncOwners();
         drainCompletion();
         physicalSources.reconcileBlockSourceChanges();
         long gameTick = level.getGameTime();
@@ -578,8 +588,19 @@ public final class MinecraftThermalInput implements AutoCloseable {
             try {
                 pages.checkpointAll(true);
                 mailbox.acknowledgeCompletion(completion.effectSequence());
-                mailbox.awaitClosed();
-                restartWorker(level.getGameTime());
+                if (!mailbox.awaitClosed(WORKER_FAILURE_CLOSE_TIMEOUT_MS)) {
+                    FHMain.LOGGER.warn("Timed out waiting for failed thermal worker to close for {}",
+                            level.dimension().location());
+                }
+                try {
+                    restartWorker(level.getGameTime());
+                } catch (RuntimeException restartError) {
+                    FHMain.LOGGER.error("Failed to restart thermal worker for {}, closing runtime until retry",
+                            level.dimension().location(), restartError);
+                    startupRetries.put(level, new StartupRetry(
+                            level.getSharedSpawnPos().asLong(), MEMORY.capacityRevision()));
+                    close();
+                }
             } finally { recoveringWorker = false; }
             return;
         }
@@ -1032,7 +1053,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
                     }
                 } else {
                     input.sampleAir(x, y, z, tick, MAX_PUBLICATION_AGE_TICKS, out);
-                    if (input.itemEnvironmentCache.canAdmit() && input.radiation != null) {
+                    if (input.radiation != null) {
                         input.radiation.sampleItem(
                                 receiverIdentity, receiverGeneration, x, y, z, input.radiationSample);
                         out.setRadiation(input.radiationSample.radiantFluxWPerM2());
@@ -1279,11 +1300,52 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 position.getZ() + .5D, WorldTemperature.naturalAir(level, position), base);
     }
 
+    public static double materialMeltProgress(ServerLevel level, BlockPos position) {
+        MaterialSample sample = MATERIAL_SAMPLE.get();
+        readMaterial(level, position, sample, true);
+        if (sample.branch() != MaterialThermalLaw.HEATING) {
+            return -1.0D;
+        }
+        MaterialThermalLaw law = sample.law();
+        if (law == null || law.heating() == null) {
+            return -1.0D;
+        }
+        return law.heating().progress(sample.enthalpyJ());
+    }
+
+    public static double materialTemperatureEstimate(ServerLevel level, BlockPos position) {
+        return sampleMaterialTemperatureWithEstimate(level, position, MATERIAL_SAMPLE.get());
+    }
+
+    public static double coolingTransitionEnergyJ(BlockState state) {
+        MaterialThermalLaw law = MinecraftThermalProfiles.materialLaw(state);
+        if (law == null || law.cooling() == null) {
+            return Double.NaN;
+        }
+        return law.cooling().sourceEnthalpyJ() - law.cooling().targetEnthalpyJ();
+    }
+
+    public static double materialPhaseRepairConductanceWPerK(BlockState state) {
+        MaterialThermalLaw law = MinecraftThermalProfiles.materialLaw(state);
+        if (law == null) {
+            return 0.0D;
+        }
+        return DormantThermalCooling.rate(PHASE_REPAIR_HALF_LIFE_SECONDS) * law.capacityJPerK();
+    }
+
     private static boolean readMaterial(ServerLevel level, BlockPos position, MaterialSample out, boolean estimate) {
         var stageObserver = com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalDiagnostics.observer;
-        if (stageObserver != null) stageObserver.stage("thermal_material_query", true);
+        if (stageObserver != null) {
+            stageObserver.stage("thermal_material_query", true);
+        }
         try {
             out.clear();
+            if (level.getServer() != null && !level.getServer().isSameThread()) {
+                if (estimate) {
+                    out.estimate((float) WorldTemperature.naturalAir(level, position));
+                }
+                return false;
+            }
             MinecraftThermalInput input = active(level);
             int x = position.getX(), y = position.getY(), z = position.getZ();
             long section =
@@ -1474,6 +1536,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
     }
 
     public static void invalidateGameplayProfilesForRecipeReload() {
+        checkpointAllForStop();
         closeAll();
         MinecraftThermalProfiles.invalidate();
     }
@@ -1501,8 +1564,9 @@ public final class MinecraftThermalInput implements AutoCloseable {
     private static MinecraftThermalInput startFromChunkSources(ServerLevel level, LevelChunk chunk) {
         if (!level.getServer().isSameThread()) return null;
         var cold = dormantState(chunk);
-        if (cold != null && !cold.coldPending().empty())
+        if (cold != null && cold.hasStoredState()) {
             return start(level, chunk.getPos().getMiddleBlockPosition(level.getMinBuildHeight()));
+        }
         for (BlockPos pos : chunk.getBlockEntitiesPos()) {
             if (isEmittingBlockSource(chunk.getBlockState(pos))) return start(level, pos);
         }
@@ -1519,9 +1583,17 @@ public final class MinecraftThermalInput implements AutoCloseable {
         var stageObserver = com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalDiagnostics.observer;
         if (stageObserver != null) stageObserver.stage("thermal_world_mutation", true);
         try {
-            if (oldState == newState || owner == null || !owner.isValid()) return;
+            if (oldState == newState || owner == null || !owner.isValid()) {
+                return;
+            }
             MinecraftThermalInput input = owner.input();
-            if (input == null || input.closed) return;
+            if (input == null || input.closed) {
+                return;
+            }
+            if (Thread.currentThread() != input.mainThread) {
+                input.offThreadResyncOwners.add(owner);
+                return;
+            }
             var states = input.profiles.states();
             int oldCode = states.code(oldState), newCode = states.code(newState);
             int flags = states.mutationFlagsFromCodes(oldCode, newCode);
@@ -1594,18 +1666,26 @@ public final class MinecraftThermalInput implements AutoCloseable {
     public static void onChunkUnload(ServerLevel level, LevelChunk chunk) {
         MinecraftThermalInput input = active(level);
         if (input != null) {
+            long chunkKey = chunk.getPos().toLong();
             LevelChunk current =
                     level.getChunkSource().getChunkNow(chunk.getPos().x, chunk.getPos().z);
-            if (current != null && current != chunk) return;
+            if (current != null && current != chunk) {
+                if (input.preparedNativeUnload == chunk) {
+                    input.preparedNativeUnload = null;
+                }
+                input.clearChunkTrackingForInstance(chunkKey, chunk);
+                DormantThermalMaintenance.unload(chunk);
+                return;
+            }
             boolean checkpointCaptured = input.preparedNativeUnload == chunk;
             if (input.needsChunkCheckpoint(chunk)) {
-                if (!checkpointCaptured) checkpointCaptured = input.captureRegionalCheckpoint(chunk, true);
+                if (!checkpointCaptured) {
+                    checkpointCaptured = input.captureRegionalCheckpoint(chunk, true);
+                }
+            } else {
+                input.unrelatedUnloadSkips++;
             }
-            else input.unrelatedUnloadSkips++;
-            input.coldRestores.remove(chunk.getPos().toLong());
-            input.pendingSourceChunks.remove(chunk.getPos().toLong(), chunk);
-            var discovery = input.sourceDiscoveryCursors.get(chunk.getPos().toLong());
-            if (discovery != null && discovery.chunk == chunk) input.sourceDiscoveryCursors.remove(chunk.getPos().toLong());
+            input.clearChunkTrackingForInstance(chunkKey, chunk);
             if (input.blockRadiation != null) {
                 input.blockRadiation.onChunkUnload(chunk);
             }
@@ -1614,6 +1694,33 @@ public final class MinecraftThermalInput implements AutoCloseable {
             input.radiationOcclusion.onChunkUnload(chunk);
         }
         DormantThermalMaintenance.unload(chunk);
+    }
+
+    private void clearChunkTrackingForInstance(long chunkKey, LevelChunk chunk) {
+        ColdRestore restore = coldRestores.get(chunkKey);
+        if (restore != null && restore.chunk == chunk) {
+            coldRestores.remove(chunkKey);
+        }
+        pendingSourceChunks.remove(chunkKey, chunk);
+        var discovery = sourceDiscoveryCursors.get(chunkKey);
+        if (discovery != null && discovery.chunk == chunk) {
+            sourceDiscoveryCursors.remove(chunkKey);
+        }
+    }
+
+    private void drainOffThreadResyncOwners() {
+        if (offThreadResyncOwners.isEmpty()) {
+            return;
+        }
+        Iterator<MinecraftPageManager.SectionOwner> iterator = offThreadResyncOwners.iterator();
+        while (iterator.hasNext()) {
+            MinecraftPageManager.SectionOwner owner = iterator.next();
+            iterator.remove();
+            if (!closed && owner.isValid()) {
+                owner.recordFullResync(ThermalPageHandle.GeometryResyncReason.SECTION_REPLACED);
+                invalidateSectionDependents(owner.sectionKey());
+            }
+        }
     }
 
     public static void tickLevel(ServerLevel level) {

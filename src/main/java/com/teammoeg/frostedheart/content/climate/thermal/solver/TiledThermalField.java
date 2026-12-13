@@ -1464,16 +1464,19 @@ public final class TiledThermalField implements AutoCloseable {
                 double direction = Math.signum(delta);
                 byte branch = frame.branches[cell] = law.selectBranch(frame.h[cell], frame.branches[cell], direction);
                 double limit = law.energyLimitJ(frame.h[cell], branch, direction), slope = law.slopeKPerJ(frame.h[cell], branch);
-                double requested = slope == 0 ? Math.abs(delta) * conductance * remaining
-                        : Math.abs(delta) / slope * -Math.expm1(-conductance * slope * remaining);
+                double absDelta = Math.abs(delta);
+                double requested = ThermalExchangeKernel.relaxSegmentRequestedJ(absDelta, slope, conductance, remaining);
                 double amount = Math.min(requested, limit);
-                if (amount == 0) break;
+                if (amount == 0) {
+                    break;
+                }
                 frame.h[cell] += direction * amount;
                 var transition = law.transition(branch);
                 setWaiting(frame, cell, transition != null && transition.complete(frame.h[cell]));
-                if (amount == requested || waiting(frame, cell)) break;
-                double elapsed = slope == 0 ? amount / (conductance * Math.abs(delta))
-                        : -Math.log1p(-amount * slope / Math.abs(delta)) / (conductance * slope);
+                if (amount == requested || waiting(frame, cell)) {
+                    break;
+                }
+                double elapsed = ThermalExchangeKernel.relaxSegmentElapsedSeconds(absDelta, slope, conductance, amount);
                 remaining = Math.max(0, remaining - elapsed);
             }
         }

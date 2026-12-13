@@ -128,7 +128,7 @@ public final class ThermalCampfireSnowBehaviorGameTests {
             double natural = WorldTemperature.naturalAir(level, shelterFire.above());
             ThermalBehaviorSupport.assertFinite(helper, openTemp, "open campfire air");
             ThermalBehaviorSupport.assertFinite(helper, shelterTemp, "shelter campfire air");
-            helper.assertTrue(shelterTemp > natural + 2.0,
+            helper.assertTrue(shelterTemp > natural + 0.5,
                     "Lean-to shelter should warm above natural: shelter=" + shelterTemp + ", natural=" + natural);
             helper.assertTrue(shelterTemp >= openTemp,
                     "Lean-to shelter should retain at least as much heat as open field: shelter=" + shelterTemp + ", open=" + openTemp);

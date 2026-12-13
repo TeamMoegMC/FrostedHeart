@@ -114,6 +114,31 @@ public final class ThermalDimensionMailbox implements AutoCloseable, ThermalWork
         if (interrupted) Thread.currentThread().interrupt();
     }
 
+    public synchronized boolean awaitClosed(long timeoutMillis) {
+        if (timeoutMillis <= 0L) {
+            return state == State.CLOSED;
+        }
+        long deadlineNanos = System.nanoTime() + timeoutMillis * 1_000_000L;
+        boolean interrupted = false;
+        while (state != State.CLOSED) {
+            long remainingNanos = deadlineNanos - System.nanoTime();
+            if (remainingNanos <= 0L) {
+                break;
+            }
+            long waitMillis = remainingNanos / 1_000_000L;
+            int waitNanos = (int) (remainingNanos % 1_000_000L);
+            try {
+                wait(waitMillis, waitNanos);
+            } catch (InterruptedException exception) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        return state == State.CLOSED;
+    }
+
     private void schedule() {
         workers.executeContinuation(new ThermalWorkerPool.RegionalTask() {
             @Override public void run() { execute(); }
