@@ -27,7 +27,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Original stacks stay in escrow until the last operation. No ticking inventory or automation capability. */
@@ -41,6 +43,16 @@ public final class AssemblyTableEntity extends BlockEntity {
     private long confirmUntil;
     private int lastCell = -1;
     private long lastAction;
+    private AssemblyPlan cachedPlan;
+    private List<Recipe<?>> candidates;
+
+    /** LevelChunk retains client block entities on a same-block transition. A separated plate has no workpiece. */
+    @Override
+    public void setBlockState(BlockState state) {
+        super.setBlockState(state);
+        if (level != null && level.isClientSide && state.getValue(AssemblyTableBlock.SLOT) != 4)
+            level.removeBlockEntity(worldPosition);
+    }
 
     public AssemblyTableEntity(BlockPos pos, BlockState state) {
         super(FHBlockEntityTypes.ASSEMBLY_TABLE.get(), pos, state);
@@ -48,6 +60,42 @@ public final class AssemblyTableEntity extends BlockEntity {
 
     AssemblyPlan plan() {
         return route == null ? null : AssemblyPlan.find(level.getRecipeManager(), route);
+    }
+
+    /**
+     * The plate beside a shared piston rod selects the metal. Recompute from the actual inputs after
+     * a withdrawal, a save reload or a recipe reload, so a partially built engine never needs a second id.
+     */
+    List<Recipe<?>> matching(AssemblyPlan plan) {
+        if (plan != cachedPlan) {
+            candidates = plan.recipes().map(level.getRecipeManager()::byKey).<Recipe<?>>flatMap(Optional::stream)
+                    .filter(plan::covers)
+                    .filter(recipe -> !recipe.getResultItem(level.registryAccess()).isEmpty())
+                    .filter(this::matchesInputs).toList();
+            cachedPlan = plan;
+        }
+        return candidates;
+    }
+
+    private boolean matchesInputs(Recipe<?> recipe) {
+        var ingredients = recipe.getIngredients();
+        for (var entry : work.entrySet()) {
+            int cell = entry.getKey();
+            if (cell < 0 || cell >= ingredients.size() || !ingredients.get(cell).test(entry.getValue().stack)) return false;
+        }
+        return true;
+    }
+
+    /** Prefer a permitted recipe when only the shared core has been placed. */
+    private Recipe<?> select(Player player, List<Recipe<?>> recipes, Part input) {
+        Recipe<?> locked = null;
+        for (var recipe : recipes) {
+            if (input != null && !recipe.getIngredients().get(input.cell()).test(player.getMainHandItem())) continue;
+            if (ResearchHooks.canUseRecipe(player, recipe)) return recipe;
+            locked = recipe;
+        }
+        if (locked != null) message(player, "locked", locked.getResultItem(level.registryAccess()).getHoverName());
+        return null;
     }
 
     ItemStack output() { return output; }
@@ -103,14 +151,11 @@ public final class AssemblyTableEntity extends BlockEntity {
             if (slot == 4 && !held.isEmpty()) {
                 for (var entry : level.getRecipeManager().getAllRecipesFor(AssemblyPlan.TYPE.get().type())) {
                     AssemblyPlan plan = entry.getData();
-                    Recipe<?> recipe = level.getRecipeManager().byKey(plan.mechanical()).orElse(null);
-                    if (recipe == null || !plan.covers(recipe) || recipe.getResultItem(level.registryAccess()).isEmpty()) continue;
+                    var recipes = matching(plan);
+                    if (recipes.isEmpty()) continue;
                     Part core = plan.stages().get(0).at(4);
-                    if (!recipe.getIngredients().get(core.cell()).test(held)) continue;
-                    if (!ResearchHooks.canUseRecipe(player, recipe)) {
-                        message(player, "locked", recipe.getResultItem(level.registryAccess()).getHoverName());
-                        return;
-                    }
+                    if (recipes.stream().noneMatch(r -> r.getIngredients().get(core.cell()).test(held))) continue;
+                    if (select(player, recipes, core) == null) return;
                     route = entry.getId();
                     team = ResearchDataAPI.getData(player).team().getId();
                     place(player, core);
@@ -139,11 +184,7 @@ public final class AssemblyTableEntity extends BlockEntity {
         }
 
         AssemblyPlan plan = plan();
-        Recipe<?> recipe = plan == null ? null : level.getRecipeManager().byKey(plan.mechanical()).orElse(null);
-        if (recipe == null || !plan.covers(recipe) || recipe.getResultItem(level.registryAccess()).isEmpty()
-                || stageIndex(plan) == plan.stages().size()
-                || work.entrySet().stream().anyMatch(e -> e.getKey() >= recipe.getIngredients().size()
-                || !recipe.getIngredients().get(e.getKey()).test(e.getValue().stack))) {
+        if (plan == null || matching(plan).isEmpty() || stageIndex(plan) == plan.stages().size()) {
             message(player, "reset");
             return;
         }
@@ -163,16 +204,19 @@ public final class AssemblyTableEntity extends BlockEntity {
             sync();
             return;
         }
-        if (!ResearchHooks.canUseRecipe(player, recipe)) {
-            message(player, "locked", recipe.getResultItem(level.registryAccess()).getHoverName());
-            return;
-        }
+        var recipes = matching(plan);
         if (input(part).isEmpty()) {
-            var ingredient = recipe.getIngredients().get(part.cell());
-            if (ingredient.test(held)) place(player, part);
-            else if (ingredient.getItems().length > 0) message(player, "need", ingredient.getItems()[0].getHoverName());
+            if (recipes.stream().noneMatch(r -> r.getIngredients().get(part.cell()).test(held))) {
+                var recipe = select(player, recipes, null);
+                if (recipe != null) {
+                    var choices = recipe.getIngredients().get(part.cell()).getItems();
+                    if (choices.length > 0) message(player, "need", choices[0].getHoverName());
+                }
+            } else if (select(player, recipes, part) != null) place(player, part);
             return;
         }
+        var recipe = select(player, recipes, null);
+        if (recipe == null) return;
         if (prerequisite(stage, part) != null) {
             message(player, "first", Component.translatable("assembly.frostedheart.part." + prerequisite(stage, part).model()));
             return;
@@ -210,7 +254,7 @@ public final class AssemblyTableEntity extends BlockEntity {
     }
 
     private BlockPos position(Part part) {
-        return worldPosition.offset(AssemblyTableBlock.offset(getBlockState().getValue(AssemblyTableBlock.FRONT), part.slot()));
+        return worldPosition.offset(AssemblyTableBlock.offset(part.slot()));
     }
 
     private void place(Player player, Part part) {
@@ -226,12 +270,14 @@ public final class AssemblyTableEntity extends BlockEntity {
     }
 
     private void sync() {
+        cachedPlan = null;
         confirming = null;
         setChanged();
         level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
     }
 
     private void clear() {
+        cachedPlan = null;
         route = null;
         team = null;
         work.clear();

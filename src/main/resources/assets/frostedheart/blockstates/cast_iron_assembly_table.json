@@ -1,148 +1,40 @@
 {
   "variants": {
-    "facing=south,slot=0": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 0
+    "slot=0": {
+      "model": "frostedheart:block/assembly/corner"
     },
-    "facing=south,slot=1": {
-      "model": "frostedheart:block/assembly/edge",
-      "y": 0
+    "slot=1": {
+      "model": "frostedheart:block/assembly/edge"
     },
-    "facing=south,slot=2": {
+    "slot=2": {
       "model": "frostedheart:block/assembly/corner",
       "y": 90
     },
-    "facing=south,slot=3": {
+    "slot=3": {
       "model": "frostedheart:block/assembly/edge",
       "y": 270
     },
-    "facing=south,slot=4": {
-      "model": "frostedheart:block/assembly/clamp",
-      "y": 0
+    "slot=4": {
+      "model": "frostedheart:block/assembly/clamp"
     },
-    "facing=south,slot=5": {
+    "slot=5": {
       "model": "frostedheart:block/assembly/edge",
       "y": 90
     },
-    "facing=south,slot=6": {
+    "slot=6": {
       "model": "frostedheart:block/assembly/corner",
       "y": 270
     },
-    "facing=south,slot=7": {
-      "model": "frostedheart:block/assembly/front",
-      "y": 180
-    },
-    "facing=south,slot=8": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 180
-    },
-    "facing=west,slot=0": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 90
-    },
-    "facing=west,slot=1": {
-      "model": "frostedheart:block/assembly/edge",
-      "y": 90
-    },
-    "facing=west,slot=2": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 180
-    },
-    "facing=west,slot=3": {
-      "model": "frostedheart:block/assembly/edge",
-      "y": 0
-    },
-    "facing=west,slot=4": {
-      "model": "frostedheart:block/assembly/clamp",
-      "y": 90
-    },
-    "facing=west,slot=5": {
+    "slot=7": {
       "model": "frostedheart:block/assembly/edge",
       "y": 180
     },
-    "facing=west,slot=6": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 0
-    },
-    "facing=west,slot=7": {
-      "model": "frostedheart:block/assembly/front",
-      "y": 270
-    },
-    "facing=west,slot=8": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 270
-    },
-    "facing=north,slot=0": {
+    "slot=8": {
       "model": "frostedheart:block/assembly/corner",
       "y": 180
     },
-    "facing=north,slot=1": {
-      "model": "frostedheart:block/assembly/edge",
-      "y": 180
-    },
-    "facing=north,slot=2": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 270
-    },
-    "facing=north,slot=3": {
-      "model": "frostedheart:block/assembly/edge",
-      "y": 90
-    },
-    "facing=north,slot=4": {
-      "model": "frostedheart:block/assembly/clamp",
-      "y": 180
-    },
-    "facing=north,slot=5": {
-      "model": "frostedheart:block/assembly/edge",
-      "y": 270
-    },
-    "facing=north,slot=6": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 90
-    },
-    "facing=north,slot=7": {
-      "model": "frostedheart:block/assembly/front",
-      "y": 0
-    },
-    "facing=north,slot=8": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 0
-    },
-    "facing=east,slot=0": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 270
-    },
-    "facing=east,slot=1": {
-      "model": "frostedheart:block/assembly/edge",
-      "y": 270
-    },
-    "facing=east,slot=2": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 0
-    },
-    "facing=east,slot=3": {
-      "model": "frostedheart:block/assembly/edge",
-      "y": 180
-    },
-    "facing=east,slot=4": {
-      "model": "frostedheart:block/assembly/clamp",
-      "y": 270
-    },
-    "facing=east,slot=5": {
-      "model": "frostedheart:block/assembly/edge",
-      "y": 0
-    },
-    "facing=east,slot=6": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 180
-    },
-    "facing=east,slot=7": {
-      "model": "frostedheart:block/assembly/front",
-      "y": 90
-    },
-    "facing=east,slot=8": {
-      "model": "frostedheart:block/assembly/corner",
-      "y": 90
+    "slot=9": {
+      "model": "frostedheart:block/assembly/item"
     }
   }
 }
