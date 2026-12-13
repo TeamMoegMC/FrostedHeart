@@ -1,0 +1,6 @@
+{
+  "values": [
+    "#forge:hammers",
+    { "id": "#immersiveengineering:tools/hammers", "required": false }
+  ]
+}

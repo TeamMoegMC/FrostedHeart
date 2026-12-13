@@ -1,7 +1,7 @@
 # 蒸汽动力
 
 - Status: Current
-- Last verified: 2026-12-13
+- Last verified: 2026-12-14
 - Scope: 《冬季救援》蒸汽动力的想法、绘图台任务、青铜样机和旧研究接续
 - Code anchors: [项目 steam_powerd](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/steam_powerd.json)、[CylinderGame](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/CylinderGame.java)、[SteamTrial](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/SteamTrial.java)、[LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)
 
@@ -18,6 +18,8 @@
 3. 在进排汽演算完成一局 `level: 4` 的连连看。此时该队可临时使用[两条青铜动力合成配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes_types/create/mechanical_crafting.js)。用量和定稿后相同。
 
 ## 让蒸汽机带动飞轮
+
+研究任务只要求制作本次青铜机组，观察飞轮运转。装配顺序见 JEI 的铸铁装配台分类，也可观看装配台「思索」。玩家首次放置 [任一蒸汽引擎或飞轮](../../../TheWinterRescue/kubejs/data/frostedheart/tags/blocks/steam_drive.json) 时收到一次摆放教学，参见 [steam_drive](../../../TheWinterRescue/config/fhtips/tips/steam_drive.json)。
 
 本队通过[铸铁装配台](../hand-assembly.md)或动力合成器产出青铜引擎和飞轮时，`SteamTrial.crafted` 为成品记录队伍、研究轮次和任务。引擎背靠锅炉，锅炉下面放燃烧器。沿引擎正面空出一格再放飞轮，轮轴与引擎朝向垂直。给锅炉加水、燃烧器加燃料。锅炉添水沿用[流体运输](fluid-transport.md)的概率。
 

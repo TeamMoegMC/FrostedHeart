@@ -8,7 +8,6 @@ import com.teammoeg.frostedresearch.api.ResearchDataAPI;
 import com.teammoeg.frostedresearch.knowledge.experiment.SteamTrial;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -77,6 +76,26 @@ public final class AssemblyTableEntity extends BlockEntity {
         return candidates;
     }
 
+    /** Only materials on the table disambiguate a layout. Holding a plate or unlocking a design does not. */
+    public Recipe<?> uniqueRecipe() {
+        var plan = plan();
+        if (plan == null) return null;
+        var recipes = matching(plan);
+        return recipes.size() == 1 ? recipes.get(0) : null;
+    }
+
+    /** An empty slot or a part that must wait for another group has no tool prompt. */
+    public AssemblyPlan.Tool nextTool(int slot) {
+        var plan = plan();
+        if (plan == null) return null;
+        int index = stageIndex(plan);
+        if (index >= plan.stages().size()) return null;
+        var stage = plan.stages().get(index);
+        var part = stage.at(slot);
+        if (part == null || input(part).isEmpty() || installed(part) || prerequisite(stage, part) != null) return null;
+        return part.tools().get(steps(part));
+    }
+
     private boolean matchesInputs(Recipe<?> recipe) {
         var ingredients = recipe.getIngredients();
         for (var entry : work.entrySet()) {
@@ -126,8 +145,8 @@ public final class AssemblyTableEntity extends BlockEntity {
         return null;
     }
 
-    float animation(Part part, float partialTick) {
-        return lastCell == part.cell() ? Math.min(1, (level.getGameTime() - lastAction + partialTick) / 5f) : 1;
+    float animation(Part part, long tick, float partialTick) {
+        return lastCell == part.cell() ? net.minecraft.util.Mth.clamp((tick - lastAction + partialTick) / 5f, 0, 1) : 1;
     }
 
     private void message(Player player, String key, Object... args) {
@@ -162,7 +181,7 @@ public final class AssemblyTableEntity extends BlockEntity {
                     return;
                 }
             }
-            message(player, "start");
+            if (!held.isEmpty()) message(player, "start");
             return;
         }
 
@@ -207,11 +226,7 @@ public final class AssemblyTableEntity extends BlockEntity {
         var recipes = matching(plan);
         if (input(part).isEmpty()) {
             if (recipes.stream().noneMatch(r -> r.getIngredients().get(part.cell()).test(held))) {
-                var recipe = select(player, recipes, null);
-                if (recipe != null) {
-                    var choices = recipe.getIngredients().get(part.cell()).getItems();
-                    if (choices.length > 0) message(player, "need", choices[0].getHoverName());
-                }
+                message(player, "stage", Component.translatable("assembly.frostedheart." + stage.name()));
             } else if (select(player, recipes, part) != null) place(player, part);
             return;
         }
@@ -222,11 +237,11 @@ public final class AssemblyTableEntity extends BlockEntity {
             return;
         }
         var tool = part.tools().get(steps(part));
-        if (!tool.equals(BuiltInRegistries.ITEM.getKey(held.getItem()))) {
-            message(player, "tool", BuiltInRegistries.ITEM.get(tool).getDescription());
+        if (!tool.accepts(held)) {
+            message(player, "tool", tool.name());
             return;
         }
-        boolean hammer = tool.getPath().endsWith("hammer");
+        boolean hammer = tool.hammer();
         held.hurtAndBreak(1, player, p -> p.broadcastBreakEvent(net.minecraft.world.InteractionHand.MAIN_HAND));
         work.put(part.cell(), new Work(input(part), steps(part) + 1));
         BlockPos at = position(part);

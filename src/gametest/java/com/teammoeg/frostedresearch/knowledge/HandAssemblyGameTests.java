@@ -6,6 +6,7 @@ import com.simibubi.create.content.kinetics.crafter.MechanicalCraftingRecipe;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.assembly.AssemblyPlan;
 import com.teammoeg.frostedheart.content.assembly.AssemblyTableBlock;
+import com.teammoeg.frostedheart.content.assembly.AssemblyTableEntity;
 import com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding;
 import com.teammoeg.frostedresearch.knowledge.experiment.SteamTrial;
 import net.minecraft.core.BlockPos;
@@ -137,6 +138,15 @@ public final class HandAssemblyGameTests {
         int clicks = 0;
         for (var stage : plan.stages()) {
             for (var part : stage.parts()) {
+                var table = (AssemblyTableEntity) entity;
+                if (part.model().equals("piston") && !grid.getId().getPath().contains("steel")) {
+                    player.setItemInHand(InteractionHand.MAIN_HAND, item("frostedheart:bronze_sheet"));
+                    h.assertTrue(table.uniqueRecipe() == null, "a held plate does not select a ghost layout");
+                    click(player, center, part.slot(), item("frostedheart:bronze_sheet"));
+                    h.assertTrue(table.uniqueRecipe() != null && table.nextTool(part.slot()) == null, "rod must go first");
+                    click(player, center, part.slot(), ItemStack.EMPTY);
+                    h.assertTrue(table.uniqueRecipe() == null, "withdrawing the plate hides the layout");
+                }
                 if (trial && part.model().equals("piston")) {
                     var before = entity.saveWithoutMetadata();
                     click(player, center, part.slot(), item("frostedheart:cast_iron_sheet"));
@@ -153,6 +163,7 @@ public final class HandAssemblyGameTests {
                 h.assertTrue(player.getMainHandItem().isEmpty(), "consumed " + part.model() + " for " + grid.getId());
                 clicks++;
             }
+            h.assertTrue(((AssemblyTableEntity) entity).uniqueRecipe() == grid, "all materials identify this grid");
             if (stage.name().equals("piston")) {
                 var before = entity.saveWithoutMetadata();
                 click(player, center, 3, item("frostedheart:bronze_hammer"));
@@ -160,7 +171,17 @@ public final class HandAssemblyGameTests {
             }
             for (var part : stage.parts()) {
                 for (var tool : part.tools()) {
-                    click(player, center, part.slot(), new ItemStack(BuiltInRegistries.ITEM.get(tool)));
+                    var table = (AssemblyTableEntity) entity;
+                    h.assertTrue(tool.equals(table.nextTool(part.slot())), "only prompt the current tool");
+                    if (tool.hammer()) {
+                        for (String id : List.of("frostedheart:stone_hammer", "frostedheart:bronze_hammer", "immersiveengineering:hammer"))
+                            h.assertTrue(tool.accepts(item(id)), "accept " + id);
+                        h.assertTrue(!tool.accepts(item("minecraft:iron_pickaxe")) && !tool.accepts(item("create:wrench")),
+                                "no hammer action on pickaxe or wrench");
+                    }
+                    ItemStack used = tool.hammer() && trial ? item("frostedheart:stone_hammer") : tool.icon().copy();
+                    click(player, center, part.slot(), used);
+                    if (used.isDamageableItem()) h.assertTrue(used.getDamageValue() == 1, "one point of tool wear");
                     clicks++;
                     if (clicks == 2) {
                         var before = entity.saveWithoutMetadata();

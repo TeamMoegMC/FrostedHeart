@@ -76,6 +76,7 @@ import java.util.stream.Collectors;
 
 @JeiPlugin
 public class JEICompat implements IModPlugin {
+    private HandAssemblyCategory assembly;
     public static IRecipeManager man;
 
     public static IJeiRuntime jei;
@@ -129,6 +130,10 @@ public class JEICompat implements IModPlugin {
     @Override
     public void registerCategories(IRecipeCategoryRegistration registration) {
         IGuiHelper guiHelper = registration.getJeiHelpers().getGuiHelper();
+        if (CompatModule.isCreateLoaded()) {
+            assembly = new HandAssemblyCategory(guiHelper);
+            registration.addRecipeCategories(assembly);
+        }
         registration.addRecipeCategories(new GeneratorFuelCategory(guiHelper), //new GeneratorSteamCategory(guiHelper),
                 new ChargerCategory(guiHelper), new ChargerCookingCategory(guiHelper), new CuttingCategory(guiHelper),
                 new CampfireDefrostCategory(guiHelper), new SmokingDefrostCategory(guiHelper),
@@ -167,6 +172,7 @@ public class JEICompat implements IModPlugin {
 
     @Override
     public void registerRecipeCatalysts(IRecipeCatalystRegistration registration) {
+        if (assembly != null) registration.addRecipeCatalyst(FHBlocks.ASSEMBLY_TABLE.asStack(), HandAssemblyCategory.TYPE);
         registration.addRecipeCatalyst(new ItemStack(FHMultiblocks.Registration.GENERATOR_T1.blockItem().get()), GeneratorFuelCategory.UID);
         //registration.addRecipeCatalyst(new ItemStack(FHMultiblocks.Registration.GENERATOR_T2.blockItem().get()), GeneratorFuelCategory.UID,GeneratorSteamCategory.UID);
         registration.addRecipeCatalyst(new ItemStack(FHBlocks.CHARGER.get()), ChargerCategory.UID, ChargerCookingCategory.UID,
@@ -185,6 +191,7 @@ public class JEICompat implements IModPlugin {
         checkNotNull(world, "minecraft world");
         RecipeManager recipeManager = world.getRecipeManager();
 
+        if (assembly != null) assembly.register(registration, recipeManager);
         CuttingCategory.matching = FHTags.Items.KNIFE.getTagCollection();
 
         registration.addRecipes(GeneratorFuelCategory.UID, CUtils.filterRecipes(recipeManager,GeneratorRecipe.TYPE));

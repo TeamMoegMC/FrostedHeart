@@ -4,7 +4,15 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.teammoeg.chorda.recipe.CodecRecipeSerializer;
 import com.teammoeg.chorda.recipe.DataContainerRecipe;
+import com.teammoeg.frostedheart.bootstrap.common.ToolCompat;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraftforge.registries.RegistryObject;
@@ -46,13 +54,56 @@ public record AssemblyPlan(ResourceLocation mechanical, List<Stage> stages, Map<
         }
     }
 
+    /**
+     * A tool step accepts an item id or an item tag. Modular hammer heads supply their action
+     * on the actual stack, so an unmodified modular handle must never count as a hammer.
+     */
+    public record Tool(ResourceLocation id, boolean tag) {
+        private static final ResourceLocation HAMMERS = new ResourceLocation("frostedheart:assembly_hammers");
+        private static final TagKey<Item> MODULAR_HAMMERS = TagKey.create(Registries.ITEM, new ResourceLocation("forge:hammers"));
+        private static final ResourceLocation ICON = new ResourceLocation("immersiveengineering:hammer");
+        static final Codec<Tool> CODEC = Codec.either(TagKey.hashedCodec(Registries.ITEM), ResourceLocation.CODEC)
+                .xmap(value -> value.map(key -> new Tool(key.location(), true), item -> new Tool(item, false)),
+                        tool -> tool.tag ? com.mojang.datafixers.util.Either.left(tool.key())
+                                : com.mojang.datafixers.util.Either.right(tool.id));
+
+        private TagKey<Item> key() { return TagKey.create(Registries.ITEM, id); }
+
+        public boolean hammer() { return tag && HAMMERS.equals(id); }
+
+        public boolean accepts(ItemStack stack) {
+            return tag ? stack.is(key()) || hammer() && (stack.is(MODULAR_HAMMERS)
+                    || stack.canPerformAction(ToolCompat.hammer))
+                    : stack.is(BuiltInRegistries.ITEM.get(id));
+        }
+
+        public Ingredient ingredient() {
+            return tag ? Ingredient.of(key()) : Ingredient.of(BuiltInRegistries.ITEM.get(id));
+        }
+
+        /** The engineer's hammer represents the action, even when another hammer is equipped. */
+        public ItemStack icon() {
+            if (!tag) return new ItemStack(BuiltInRegistries.ITEM.get(id));
+            if (hammer() && BuiltInRegistries.ITEM.containsKey(ICON)) {
+                ItemStack example = new ItemStack(BuiltInRegistries.ITEM.get(ICON));
+                if (accepts(example)) return example;
+            }
+            var options = ingredient().getItems();
+            return options.length == 0 ? ItemStack.EMPTY : options[0];
+        }
+
+        public Component name() {
+            return hammer() ? Component.translatable("assembly.frostedheart.hammer") : icon().getHoverName();
+        }
+    }
+
     /** Equal order permits interleaving. Each tool advances only the targeted cell. */
-    public record Part(int slot, int cell, String model, List<ResourceLocation> tools, int order, int yaw) {
+    public record Part(int slot, int cell, String model, List<Tool> tools, int order, int yaw) {
         static final Codec<Part> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.intRange(0, 8).fieldOf("slot").forGetter(Part::slot),
                 Codec.intRange(0, 255).fieldOf("cell").forGetter(Part::cell),
                 Codec.STRING.fieldOf("model").forGetter(Part::model),
-                ResourceLocation.CODEC.listOf().fieldOf("tools").forGetter(Part::tools),
+                Tool.CODEC.listOf().fieldOf("tools").forGetter(Part::tools),
                 Codec.INT.optionalFieldOf("order", 0).forGetter(Part::order),
                 Codec.INT.optionalFieldOf("yaw", 0).forGetter(Part::yaw)
         ).apply(i, Part::new));

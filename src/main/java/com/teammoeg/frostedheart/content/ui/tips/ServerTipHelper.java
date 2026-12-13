@@ -24,8 +24,27 @@ import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.content.ui.tips.network.DisplayCustomTipPacket;
 import com.teammoeg.frostedheart.content.ui.tips.network.DisplayTipPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.common.util.FakePlayer;
 
+@Mod.EventBusSubscriber(modid = "frostedheart")
 public class ServerTipHelper {
+    private static final TagKey<Block> STEAM_DRIVE = BlockTags.create(new ResourceLocation("frostedheart:steam_drive"));
+
+    /** Share one placement lesson between engines and wheels, regardless of tier or placement order. */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onPlaced(BlockEvent.EntityPlaceEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && !(player instanceof FakePlayer)
+                && event.getPlacedBlock().is(STEAM_DRIVE)) sendGeneral("steam_drive", player);
+    }
+
 
     /**
      * 使客户端显示对应 id 的 tip
