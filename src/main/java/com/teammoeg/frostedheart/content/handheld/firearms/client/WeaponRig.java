@@ -254,6 +254,8 @@ final class WeaponRig {
         final WeaponLayers.Frame layerFrame = new WeaponLayers.Frame();
         private final PoseBlend transition = new PoseBlend();
         private Matrix4f[] applied, blendFrom;
+        private boolean[] propBlend;
+        private float lastTime;
         private WeaponRig activeRig;
         private Clip targetClip;
         private long segment;
@@ -282,14 +284,15 @@ final class WeaponRig {
 
         /** Returns null once the static mesh represents every part's applied pose. */
         Matrix4f[] sample(WeaponRig rig, Clip clip, float time, double now) {
-            return sample(rig, clip, time, now, layerFrame, false, 0, FirstPersonDisplay.DEFAULT_BLEND_TICKS);
+            return sample(rig, clip, time, now, null, false, 0, FirstPersonDisplay.DEFAULT_BLEND_TICKS);
         }
 
-        Matrix4f[] sample(WeaponRig rig, Clip clip, float time, double now, WeaponLayers.Frame layers, boolean hasLayers, long nextSegment, float blendTicks) {
+        Matrix4f[] sample(WeaponRig rig, Clip clip, float time, double now, boolean[] props, boolean hasLayers, long nextSegment, float blendTicks) {
             if (activeRig != rig) {
                 activeRig = rig;
                 applied = matrices(rig.channels.length);
                 blendFrom = matrices(rig.channels.length);
+                propBlend = new boolean[rig.parts.length];
                 targetClip = null;
                 layered = false;
                 resting = true;
@@ -297,13 +300,22 @@ final class WeaponRig {
             if (resting && clip == null && !hasLayers) return null;
 
             if (clip != targetClip || segment != nextSegment || layered != hasLayers) {
+                for (int i = 0; i < applied.length; i++) {
+                    blendFrom[i].set(applied[i]);
+                    // A new segment can reuse the same channel for a different object.
+                    if (props != null && i < props.length && props[i]) {
+                        propBlend[i] = segment == nextSegment && targetClip != null
+                                && targetClip.animates(i) && targetClip.visible(i, lastTime)
+                                && applied[i].determinant3x3() > 1e-10f;
+                    }
+                }
                 segment = nextSegment;
                 layered = hasLayers;
-                for (int i = 0; i < applied.length; i++) blendFrom[i].set(applied[i]);
                 targetClip = clip;
                 changedAt = now;
                 resting = false;
             }
+            lastTime = time;
             float blend = ViewmodelPose.transitionWeight(now - changedAt, blendTicks);
             if (clip == null && !hasLayers && blend == 1) {
                 for (var transform : applied) transform.identity();
@@ -312,7 +324,15 @@ final class WeaponRig {
             }
             for (int i = 0; i < applied.length; i++) {
                 samplePart(clip, i, time, applied[i]);
-                if (hasLayers) layers.apply(i, applied[i]);
+                if (props != null && i < props.length && props[i]) {
+                    // Hidden or newly appearing props have no pose to interpolate from.
+                    if (blend >= 1 || !propBlend[i]) continue;
+                    if (clip == null || !clip.animates(i) || !clip.visible(i, time)
+                            || applied[i].determinant3x3() <= 1e-10f) {
+                        propBlend[i] = false;
+                        continue;
+                    }
+                } else if (hasLayers) layerFrame.apply(i, applied[i]);
                 if (blend < 1) transition.apply(blendFrom[i], applied[i], blend, applied[i]);
             }
             return applied;

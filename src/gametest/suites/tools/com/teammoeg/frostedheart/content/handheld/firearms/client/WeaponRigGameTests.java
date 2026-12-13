@@ -115,7 +115,7 @@ public final class WeaponRigGameTests {
         float seconds = .8F;
         WeaponRig.samplePart(clip, channel, seconds, hand);
         var rigid = new WeaponRig.Mixer();
-        helper.assertTrue(rigid.sample(rig, clip, seconds, 5, rigid.layerFrame, false, 1, display.blendTicks())[channel]
+        helper.assertTrue(rigid.sample(rig, clip, seconds, 5, null, false, 1, display.blendTicks())[channel]
                 .equals(hand, .00001F), "A zero-duration transition must sample the destination immediately");
         var composed = new com.teammoeg.frostedheart.content.handheld.firearms.ViewmodelPose.Mixer();
         var views = com.teammoeg.frostedheart.content.handheld.firearms.ViewmodelPose.ClipSet.IDENTITY;
@@ -369,14 +369,14 @@ public final class WeaponRigGameTests {
                 var next = bindings.resolve(Cue.REFILL, slots[i]);
                 double edge = i * 24;
                 root.sample(clips, Cue.REFILL, "", 0, previous.timeAt(0) / previous.sourceSeconds(), edge - 24, 0, i, previous.view());
-                rigPose.sample(rig, previous, previous.timeAt(0), edge - 24, rigPose.layerFrame, false, i, FirstPersonDisplay.DEFAULT_BLEND_TICKS);
+                rigPose.sample(rig, previous, previous.timeAt(0), edge - 24, null, false, i, FirstPersonDisplay.DEFAULT_BLEND_TICKS);
                 var oldView = root.sample(clips, Cue.REFILL, "", .84F, previous.timeAt(.84F) / previous.sourceSeconds(), edge - .3, 0, i, previous.view());
                 float oldX = oldView.x(), oldPitch = oldView.pitch();
-                rigPose.sample(rig, previous, previous.timeAt(.84F), edge - .3, rigPose.layerFrame, false, i, FirstPersonDisplay.DEFAULT_BLEND_TICKS);
+                rigPose.sample(rig, previous, previous.timeAt(.84F), edge - .3, null, false, i, FirstPersonDisplay.DEFAULT_BLEND_TICKS);
                 helper.assertTrue(rigPose.hand(false, false, before), "Missing right wrist");
 
                 var first = root.sample(clips, Cue.REFILL, "", .015F, next.timeAt(.015F) / next.sourceSeconds(), edge, 0, i + 1, next.view());
-                rigPose.sample(rig, next, next.timeAt(.015F), edge, rigPose.layerFrame, false, i + 1, FirstPersonDisplay.DEFAULT_BLEND_TICKS);
+                rigPose.sample(rig, next, next.timeAt(.015F), edge, null, false, i + 1, FirstPersonDisplay.DEFAULT_BLEND_TICKS);
                 helper.assertTrue(first.x() == oldX && first.pitch() == oldPitch
                                 && rigPose.hand(false, false, after) && before.equals(after, .00001F),
                         "The gun root and wrist must both preserve the last visible frame: " + slots[i]);
@@ -807,6 +807,49 @@ public final class WeaponRigGameTests {
             var clips = parseView(reader);
             helper.assertTrue(!clips.has("refused") && clips.has("accepted") && clips.has("aim"),
                     "A refusal must leave WoodTrim steady while valid shots and aiming retain their tracks");
+        }
+        helper.succeed();
+    }
+
+    /** Check the actual shipped clip pair across a right-click interruption and a second interruption. */
+    @GameTest(template = "phase0a_empty")
+    public static void inspectionReturnKeepsVisibleProp(GameTestHelper helper) throws IOException {
+        var rig = new WeaponRig(shippedDocument(), id -> resource(id.getPath()));
+        var display = resource("firearms/displays/bolt_action_rifle.json");
+        try (display) {
+            var json = JsonParser.parseReader(display).getAsJsonObject();
+            var bindings = new WeaponClipBindings(rig, json.getAsJsonObject("clips"));
+            var inspect = bindings.resolve(Cue.INSPECT, "inspect.loaded");
+            var empty = bindings.resolve(Cue.INSPECT, "inspect.empty");
+            var rest = bindings.resolve(Cue.REST, "idle.loaded");
+            int prop = rig.channelIndex("refill_cartridge");
+            int reference = rig.channelIndex("head_shell");
+            boolean[] props = new boolean[rig.parts.length];
+            props[prop] = true;
+            var home = new Matrix4f();
+            WeaponRig.samplePart(rest, prop, 0, home);
+            for (float progress : new float[]{.5F, .75F, 1F}) {
+                var mixer = new WeaponRig.Mixer();
+                float at = inspect.timeAt(progress);
+                var start = new Matrix4f(mixer.sample(rig, inspect, at, 0, props, false, 0, 2)[prop]);
+                mixer.sample(rig, inspect, at, 3, props, false, 0, 2);
+                for (int i = 0; i <= 8; i++) {
+                    var pose = mixer.sample(rig, rest, 0, 4 + i * .25, props, false, 0, 2);
+                    float offset = pose[prop].m32() - home.m32();
+                    helper.assertTrue(Math.abs(offset - pose[reference].m32()) < .000002F, "Prop desynchronized at " + i);
+                    if (i == 0) helper.assertTrue(pose[prop].equals(start, .000002F), "Jump on aim");
+                    if (i == 8) helper.assertTrue(pose[prop].equals(home, .000002F), "Idle drift");
+                }
+                mixer.sample(rig, inspect, at, 7, props, false, 0, 2);
+                var halfway = new Matrix4f(mixer.sample(rig, inspect, at, 8, props, false, 0, 2)[prop]);
+                helper.assertTrue(mixer.sample(rig, rest, 0, 8, props, false, 0, 2)[prop].equals(halfway, .000002F),
+                        "Interrupted transition lost the previous rendered pose");
+                mixer.sample(rig, empty, at, 9, props, false, 0, 2);
+                helper.assertTrue(mixer.sample(rig, inspect, at, 10, props, false, 0, 2)[prop].equals(start, .000002F),
+                        "Newly visible prop interpolated from empty space");
+                helper.assertTrue(mixer.sample(rig, rest, 0, 11, props, false, 1, 2)[prop].equals(home, .000002F),
+                        "Reused prop inherited a previous segment");
+            }
         }
         helper.succeed();
     }

@@ -110,7 +110,7 @@ public final class WeaponModels {
     private final BakedModel complete;
     private final WeaponRig rig;
     private final BakedModel[] parts;
-    private final boolean[] transientParts;
+    private final boolean[] propParts;
     final WeaponClipBindings bindings;
     final WeaponSounds sounds;
     private final WeaponLayers layers;
@@ -124,8 +124,8 @@ public final class WeaponModels {
         this.complete = complete;
         this.rig = rig;
         this.parts = parts;
-        this.transientParts = new boolean[parts == null ? 0 : parts.length];
-        for (int i = 0; i < transientParts.length; i++) transientParts[i] = definition.props().containsKey(rig.parts[i]);
+        this.propParts = new boolean[parts == null ? 0 : parts.length];
+        for (int i = 0; i < propParts.length; i++) propParts[i] = definition.props().containsKey(rig.parts[i]);
         this.bindings = bindings;
         this.effects = new WeaponCueEffects(definition.markerEffects());
         this.sounds = new WeaponSounds(definition.audio());
@@ -248,7 +248,6 @@ public final class WeaponModels {
         final WeaponRig.Mixer mixer = new WeaponRig.Mixer();
         final WeaponClipBindings.Sample sample = new WeaponClipBindings.Sample();
         private Matrix4f[] transforms = new Matrix4f[0];
-        private Matrix4f[] storage = new Matrix4f[0];
         boolean staticMesh;
 
         private WeaponRig rig;
@@ -296,10 +295,7 @@ public final class WeaponModels {
         }
 
         private void size(int count) {
-            if (storage.length == count) return;
-            transforms = new Matrix4f[count];
-            storage = new Matrix4f[count];
-            java.util.Arrays.setAll(storage, i -> new Matrix4f());
+            if (transforms.length != count) transforms = new Matrix4f[count];
         }
 
         Matrix4f transform(int part) { return staticMesh || part < 0 ? null : transforms[part]; }
@@ -315,21 +311,14 @@ public final class WeaponModels {
         var mixer = output.mixer;
         var layerFrame = mixer.layerFrame;
         boolean layered = layers != null && layerFrame.update(layers, (WeaponItem) stack.getItem(), stack, output.owner, now, aim);
-        Matrix4f[] mixed = mixer.sample(rig, clip, seconds, now, layerFrame, layered, output.segment, output.firstPerson.blendTicks());
+        Matrix4f[] mixed = mixer.sample(rig, clip, seconds, now, propParts, layered, output.segment, output.firstPerson.blendTicks());
         output.staticMesh = mixed == null && clip == null && !layered;
         if (output.staticMesh) return;
         output.size(parts.length);
         for (int i = 0; i < parts.length; i++) {
-            if (parts[i] == null || (clip != null && !clip.visible(i, seconds))) {
-                output.transforms[i] = null;
-            } else if (!transientParts[i]) {
-                output.transforms[i] = mixed[i];
-            } else if (clip != null && clip.animates(i)) {
-                WeaponRig.samplePart(clip, i, seconds, output.storage[i]);
-                output.transforms[i] = output.storage[i];
-            } else {
-                output.transforms[i] = null;
-            }
+            boolean visible = parts[i] != null && (clip == null || clip.visible(i, seconds));
+            if (propParts[i] && (clip == null || !clip.animates(i))) visible = false;
+            output.transforms[i] = visible ? mixed[i] : null;
         }
     }
 

@@ -1,6 +1,6 @@
 # 栓动步枪
 
-- 状态：Partial。Forge 枪械专项 76 项通过。已验证可配置视角过渡和 16 个观察者的独立采样。此前 Minecraft 客户端已复核举枪、循环、空膛连续装填的 GIF，以及平举开火、机瞄开火与空击的无损 WebP。完全举枪时已对照编辑器和宽、细两种原版皮肤的掌缘投影。其余动作的编辑器像素对照及多人动画负载仍待验证。
+- 状态：Partial。Forge 枪械专项 79 项通过。已验证可配置视角过渡和 16 个观察者的独立采样。此前 Minecraft 客户端已复核举枪、循环、空膛连续装填的 GIF，以及平举开火、机瞄开火与空击的无损 WebP。完全举枪时已对照编辑器和宽、细两种原版皮肤的掌缘投影。其余动作的编辑器像素对照及多人动画负载仍待验证。
 - 最后核对：2026-12-13（UTC+08:00），Minecraft 1.20.1 / Forge 47.3.0。
 - 范围：常规物品栓动步枪、型号定义、可拆弹匣、双槽蓄能和显示资源。
 - 代码入口：`WeaponDefinitions`、`MagazineItem`、`MagazineExchange`、`WeaponItem`、`WeaponServer`、`WeaponActions`、`ViewmodelMotion`、`LooseRoundReload`、`WeaponClipBindings`、`WeaponHit`、`WeaponMotion.WallProbe.weight`、`WeaponClient.accept`、`FirstPersonRenderer.firstPerson`、`WeaponModels.draw`、`FirstPersonDisplay`、`WeaponRig`。
@@ -93,6 +93,8 @@ WoodTrim 的双手以编辑模式的腕部变换为默认握姿。`cycle_magazin
 WoodTrim 尾盖的 `02  Flat tail cap face` 是可整块选择的平面网格。16 边轮廓内使用 7 个共面四边形，glTF 将它们导出为 14 个同法线三角形。`02  Smooth tail cap rim` 使用平滑法线，端面与外圈之间保留硬边。两者与颈部共用 `尾段显示对齐` 的刚体变换。整枪按连续曲面和结构棱线设置平滑边界。同一网格内需要保留的硬边使用位置重合、法线独立的顶点。`Scripts/import-woodtrim-first-person.py` 将 glTF 的 `NORMAL` 转换后写入 `models/item/bolt_action_rifle/bolt_action_rifle.obj`。
 
 `WeaponRig.Mixer` 保存最近绘制的姿态。动作在回位途中被打断时，下个动作从当前可见姿态混合。同一次装填里切到下一段时，腕部与整枪根姿态都以切段前最后显示的一帧为起点，再跟上新段的进度。装填内嵌构图与刚体使用同一个 `firstPerson.blendTicks` 和线性权重。随包值为 2 个客户端刻。独立视图轨仍使用各自的 `blendTicks`。回位完成时一次性恢复各部件的单位矩阵，后续静止帧直接绘制合并网格。
+
+`WeaponRig.Mixer` 将同一动作段内持续可见、带有效变换的同一道具通道视作同一对象。检视中按右键时，整弹和其他部件使用相同的过渡权重。道具轨缺失、隐藏、缩放到零或切换装填段时，中断旧姿态的混合。重新出现时直接使用当前片段的姿态。`WeaponModels.evaluate` 直接使用混合结果，显隐仍由当前片段决定。
 
 `WeaponModels.Frame` 通过 `WeaponClipBindings.sample` 每帧选段一次。活动装填根据快照的槽位和入账刻选定一个源时间。刚体、腕部、显隐和内嵌构图共同使用该时间。`FirstPersonRenderer` 对装备和低姿按当前权重采样 `equip`、`lowered`，并把结果作用在整组枪和手臂上。方形手臂使用玩家的 Minecraft 皮肤。Blockbench 中的 `iron_anchor` 和 `muzzle_flash_anchor` 分别导出为 `sights.iron` 和 `muzzle.position`。枪口特效大小和持续刻数仍是显示参数。
 
