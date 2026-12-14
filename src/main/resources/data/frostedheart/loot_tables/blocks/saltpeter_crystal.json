@@ -6,7 +6,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "frostedheart:small_saltpeter_dust"
+          "name": "frostedheart:saltpeter_soil"
         }
       ],
       "conditions": [

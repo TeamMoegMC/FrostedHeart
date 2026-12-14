@@ -1,7 +1,7 @@
 {
   "parent": "minecraft:block/amethyst_cluster",
   "textures": {
-    "cross": "frostedheart:block/small_ice_crystal"
+    "cross": "frostedheart:block/saltpeter_crystal"
   },
   "render_type": "minecraft:cutout"
 }

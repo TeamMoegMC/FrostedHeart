@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "frostedheart:item/small_saltpeter_dust"
+    "layer0": "frostedheart:item/saltpeter_soil"
   }
 }

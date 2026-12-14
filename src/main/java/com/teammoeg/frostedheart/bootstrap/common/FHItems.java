@@ -395,7 +395,7 @@ thinner.png
             taggedIngredient("lead_slurry", FHTags.Items.SLURRY.tag);
 
     public static final ItemEntry<Item> SALTPETER_DUST = taggedIngredient("saltpeter_dust", forgeItemTag("dusts/saltpeter"), forgeItemTag("dusts"));
-    public static final ItemEntry<Item> SMALL_SALTPETER_DUST = taggedIngredient("small_saltpeter_dust", forgeItemTag("small_dusts/saltpeter"));
+    public static final ItemEntry<Item> SALTPETER_SOIL = taggedIngredient("saltpeter_soil");
 
     // Crushed ores
     public static final ItemEntry<Item> CRUSHED_RAW_TIN =
