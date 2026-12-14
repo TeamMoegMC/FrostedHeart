@@ -200,7 +200,7 @@ CPU重建余量改善已经有两次长测证据，内存余量没有解决：�
 
 本轮仅为显式进程试验，普通启动仍为`ThermalPrecisionTrial.BASELINE`。选择入口、公式和对应已完成cut的统计由[运行合同](continuous-air-runtime.md)拥有；未改空间函数、double数组、源W/J/事件、材料H/branch/phase规则、20tick cut、40tick期限、128MiB根预算或源码`continuousAir=false`。改变停止条件会改变数值近似，不能承诺逐bit一致或整个温场严格误差。
 
-`ContinuousAirPrecisionProductionGameTests`搭建真实17×17×9石房，插入4煤，以打火石在401tick点燃、铁锹在1201tick熄灭，观察至2600tick。精度探针通过真实玩家环境入口读取篝火中心上方1.5格与向东4格的眼点；地板读取正常材料入口。冻结正常日夜规则使气候秒固定300，但种子不能固定风：`WorldClimate.getWind`内部另建未固定种子的`Random`。第一档绝对1e-3风0、基线风3；后续从基线世界实际保存的`data/capabilities.dat`恢复`frostedheart:climate_data`，风3/气候秒300保持一致。没有注入热状态或构造独立矩阵。
+`ContinuousAirPrecisionProductionGameTests`搭建真实17×17×9石房，插入4煤，以打火石在401tick点燃、铁锹在1201tick熄灭，观察至2600tick。精度探针通过真实玩家环境入口读取篝火中心上方1.5格与向东4格的眼点；地板读取正常材料入口。冻结正常日夜规则使气候秒固定300，但种子不能固定风：`WorldClimate.getWind`内部另建未固定种子的`Random`。(Since 2026-11-28 the wind noise is seeded from the climate clock, see [world-climate-and-temperature.md](world-climate-and-temperature.md) section 3.)第一档绝对1e-3风0、基线风3；后续从基线世界实际保存的`data/capabilities.dat`恢复`frostedheart:climate_data`，风3/气候秒300保持一致。没有注入热状态或构造独立矩阵。
 
 | room停止策略 | 有源/无源总迭代 | 两处空气样本的最大观察差°C | 66次熄火后下降观察 | 本轮结论 |
 |---|---|---:|---|---|

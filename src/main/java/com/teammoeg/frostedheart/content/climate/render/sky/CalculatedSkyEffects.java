@@ -19,6 +19,8 @@
 
 package com.teammoeg.frostedheart.content.climate.render.sky;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.teammoeg.frostedheart.content.climate.render.cloud.CloudRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.DimensionSpecialEffects;
@@ -26,6 +28,7 @@ import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.world.level.material.FogType;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import javax.annotation.Nullable;
@@ -55,6 +58,15 @@ public final class CalculatedSkyEffects extends DimensionSpecialEffects.Overworl
             return null;
         }
         return super.getSunriseColor(timeOfDay, partialTick);
+    }
+
+    /**
+     * Suppresses vanilla and Embeddium clouds while volumetric clouds are active for the level.
+     */
+    @Override
+    public boolean renderClouds(ClientLevel level, int ticks, float partialTick, PoseStack poseStack, double camX,
+            double camY, double camZ, Matrix4f projectionMatrix) {
+        return CloudRenderer.isActive(level);
     }
 
     /**
