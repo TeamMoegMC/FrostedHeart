@@ -45,6 +45,7 @@ import com.teammoeg.frostedheart.content.climate.gamedata.climate.ForecastFrame;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.ForecastFrame.FrameType;
 import com.teammoeg.frostedheart.content.climate.player.PlayerTemperatureData;
 import com.teammoeg.frostedheart.content.climate.player.PlayerTemperatureUpdate;
+import com.teammoeg.frostedheart.content.research.ClientKnowledgeViews;
 import com.teammoeg.frostedheart.content.scenario.client.ClientScene;
 import com.teammoeg.frostedheart.content.ui.archive.ArchiveCategory;
 import com.teammoeg.frostedheart.content.ui.tips.Tip;
@@ -538,12 +539,20 @@ public class FrostedHud {
         // forecast arrows
         // find the first hour lower than cold period bottom
         ForecastFrame[] toRender = ClientClimateData.forecastData;
+        int visibleDays = Math.max(1, ClientKnowledgeViews.forecastDays(player));
+        int visibleFrames = Math.min(toRender.length, visibleDays * 8);
+        int maxTimelineRight = windowX + 257;
+        int visibleRightX = visibleFrames >= toRender.length
+                ? maxTimelineRight
+                : Math.min(maxTimelineRight, windowX + visibleFrames * segmentLength / 2);
         int lastStart = 0;
         int lastLevel = 0;
         int i = -1;
+        boolean hasLockedForecast = visibleFrames < toRender.length && visibleRightX < maxTimelineRight;
         try(ShapeTesslator shape=TesselateHelper.getShapeTesslator()){
-	        for (ForecastFrame fr : toRender) {
-	            i++;
+	        for (int idx = 0; idx < visibleFrames; idx++) {
+	            ForecastFrame fr = toRender[idx];
+	            i = idx;
 	            if (fr != null) {
 	                if (lastLevel != fr.toState) {
 	                    if (lastStart != i) {
@@ -570,10 +579,27 @@ public class FrostedHud {
 	                }
 	            }
 	        }
-        
-	        if (lastLevel != 0 && lastStart * segmentLength / 2 < 253) {
-	        	shape.fillRect(stack.pose().last().pose(),windowX + lastStart * segmentLength / 2 + 4, 1, windowX + 257, 15,
-	                    clrs.get(lastLevel));
+
+	        if (lastLevel != 0) {
+	            int tailStart = windowX + lastStart * segmentLength / 2 + (lastStart == 0 ? 1 : 4);
+	            if (tailStart < visibleRightX) {
+	                shape.fillRect(stack.pose().last().pose(), tailStart, 1, visibleRightX, 15, clrs.get(lastLevel));
+	            }
+	        }
+
+	        if (hasLockedForecast) {
+	            // Align a light frosted-mist band with the left temperature/day pills (y=3..11)
+	            // so unforecasted days gently fade into the sky instead of forming a heavy dark block.
+	            int mistStart = visibleRightX + 2;
+	            if (mistStart < maxTimelineRight) {
+	                int mistMid = Math.min(maxTimelineRight, mistStart + 40);
+	                shape.fillGradient(stack.pose().last().pose(), mistStart, 3, mistMid, 12, 0x36E6EEF8, 0x1EE6EEF8);
+	                if (mistMid < maxTimelineRight) {
+	                    shape.fillGradient(stack.pose().last().pose(), mistMid, 3, maxTimelineRight, 12, 0x1EE6EEF8, 0x06E6EEF8);
+	                }
+	                shape.fillGradient(stack.pose().last().pose(), mistStart, 3, maxTimelineRight, 4, 0x32FFFFFF, 0x06FFFFFF);
+	                shape.fillGradient(stack.pose().last().pose(), mistStart, 11, maxTimelineRight, 12, 0x1EFFFFFF, 0x04FFFFFF);
+	            }
 	        }
         }
         
@@ -581,18 +607,19 @@ public class FrostedHud {
         // window
         try(TextureTesselator tex=TesselateHelper.getTextureTesselator(FrostedHud.FORECAST_ELEMENTS)){
 	        HUDElements.forecast_window.tesselateAt(tex, stack, x, 0, BasePos.forecast_window);
-	        // markers (moving across window by hour)
-	        tex.blit(stack.pose().last().pose(),windowX + 2, 0, firstDayU, markerV, firstDayW, markerH, 512, 256);
-	
-	        HUDElements.forecast_marker.tesselate(tex, stack, x - markerMovingOffset + markerLength, 0, BasePos.forecast_frame);
-	        HUDElements.forecast_marker.tesselate(tex, stack, x - markerMovingOffset + markerLength * 2, 0, BasePos.forecast_frame);
-	        HUDElements.forecast_marker.tesselate(tex, stack, x - markerMovingOffset + markerLength * 3, 0, BasePos.forecast_frame);
-	        HUDElements.forecast_marker.tesselate(tex, stack, x - markerMovingOffset + markerLength * 4, 0, BasePos.forecast_frame);
-	        HUDElements.forecast_marker.tesselate(tex, stack, x - markerMovingOffset + markerLength * 5, 0, BasePos.forecast_frame, 257 - markerLength * 5 + markerMovingOffset + 2);
+	        // markers (moving across window by hour); dim markers past the unlocked forecast horizon
+	        int markerBaseX = x + BasePos.forecast_frame.getX() - markerMovingOffset;
+	        int markerU = HUDElements.forecast_marker.getX();
+	        tesselateForecastMarker(tex, stack, windowX + 2, firstDayU, markerV, firstDayW, markerH, visibleRightX, maxTimelineRight, hasLockedForecast);
+	        tesselateForecastMarker(tex, stack, markerBaseX + markerLength, markerU, markerV, markerLength, markerH, visibleRightX, maxTimelineRight, hasLockedForecast);
+	        tesselateForecastMarker(tex, stack, markerBaseX + markerLength * 2, markerU, markerV, markerLength, markerH, visibleRightX, maxTimelineRight, hasLockedForecast);
+	        tesselateForecastMarker(tex, stack, markerBaseX + markerLength * 3, markerU, markerV, markerLength, markerH, visibleRightX, maxTimelineRight, hasLockedForecast);
+	        tesselateForecastMarker(tex, stack, markerBaseX + markerLength * 4, markerU, markerV, markerLength, markerH, visibleRightX, maxTimelineRight, hasLockedForecast);
+	        tesselateForecastMarker(tex, stack, markerBaseX + markerLength * 5, markerU, markerV, 257 - markerLength * 5 + markerMovingOffset + 2, markerH, visibleRightX, maxTimelineRight, hasLockedForecast);
 	
 	
 	        FrameType last = FrameType.NOP;
-	        for (i = 0; i < toRender.length; i++) {
+	        for (i = 0; i < visibleFrames; i++) {
 	            ForecastFrame fr = toRender[i];
 	            if (fr == null) {
 	                last = FrameType.NOP;
@@ -609,12 +636,22 @@ public class FrostedHud {
 	                uv = HUDElements.forecast_blizzard;
 	            if (fr.type == FrameType.RETREATING)
 	                uv = HUDElements.forecast_sun;
-	            if ((last.isWeatherEvent() && !fr.type.isWeatherEvent()) || (toRender.length > i + 1 && toRender[i + 1] != null && toRender[i + 1].type.isWeatherEvent())) {
+	            if ((last.isWeatherEvent() && !fr.type.isWeatherEvent()) || (visibleFrames > i + 1 && toRender[i + 1] != null && toRender[i + 1].type.isWeatherEvent())) {
 	                uv = null;
 	            }
 	            last = fr.type;
-	            if (uv != null)
-	                uv.tesselate(tex, stack, windowX + i * segmentLength / 2 - (i == 0 ? 0 : 1), 3);
+	            if (uv != null) {
+	                int iconX = windowX + i * segmentLength / 2 - (i == 0 ? 0 : 1);
+	                if (hasLockedForecast) {
+	                    iconX = Math.min(iconX, visibleRightX - 1 - uv.getW());
+	                }
+	                uv.tesselate(tex, stack, iconX, 3);
+	            }
+	        }
+	        if (hasLockedForecast) {
+	            // Reuse the native 3x16 vertical separator bar from forecast_elements.png (u=97..99)
+	            // to symmetrically cap the active forecast horizon.
+	            tex.tesselate(stack.pose().last().pose(), visibleRightX - 1, 0, 3, 16, 97, 0, 3, 16, 512, 256, 0.95f);
 	        }
 	        boolean f = FHConfig.CLIENT.useFahrenheit.get();
 	        
@@ -641,6 +678,33 @@ public class FrostedHud {
         RenderSystem.disableBlend();
         mc.getProfiler().pop();
     }
+
+    private static void tesselateForecastMarker(TextureTesselator tex, GuiGraphics stack,
+                                                int drawX, int u, int v, int width, int height,
+                                                int visibleRightX, int maxTimelineRight, boolean hasLockedForecast) {
+        if (width <= 0) {
+            return;
+        }
+        if (!hasLockedForecast || drawX + width <= visibleRightX) {
+            tex.blit(stack.pose().last().pose(), drawX, 0, u, v, width, height, 512, 256);
+            return;
+        }
+        if (drawX < visibleRightX) {
+            int activeWidth = visibleRightX - drawX;
+            tex.blit(stack.pose().last().pose(), drawX, 0, u, v, activeWidth, height, 512, 256);
+            u += activeWidth;
+            drawX = visibleRightX;
+            width -= activeWidth;
+        }
+        if (width <= 0) {
+            return;
+        }
+        float span = Math.max(1.0f, maxTimelineRight - visibleRightX);
+        float progress = Mth.clamp(((drawX + width * 0.5f) - visibleRightX) / span, 0.0f, 1.0f);
+        float opacity = Mth.lerp(progress, 0.34f, 0.14f);
+        tex.tesselate(stack.pose().last().pose(), drawX, 0, width, height, u, v, width, height, 512, 256, opacity);
+    }
+
     public static void renderFrozenOverlay(GuiGraphics pGuiGraphics, int x, int y, Minecraft mc, Player player) {
         mc.getProfiler().push("frostedheart_frozen");
         // render frozen overlay with alpha based on linear interpolation
@@ -924,12 +988,9 @@ public class FrostedHud {
         // Waypoint
         renderWaypoint = FHConfig.CLIENT.enableWaypoint.get();
 
-        // Forecast
-        boolean configAllows = FHConfig.SERVER.WEATHER_FORECAST.enablesTemperatureForecast.get();
-        boolean forceEnables = FHConfig.SERVER.WEATHER_FORECAST.forceEnableTemperatureForecast.get();
-        renderForecast = (forceEnables
-                || (configAllows && ClientResearchDataAPI.getData().get().getVariantDouble(ResearchVariant.HAS_FORECAST)>0))
-        && ((BossHealthOverlayAccess) ClientUtils.getGui().getBossOverlay()).getEvents().isEmpty(); // check if not boss fight
+        // Forecast: Finding-tiered days plus the server switches; 0 days (base Finding not yet known) hides it.
+        renderForecast = ClientKnowledgeViews.forecastDays(player) > 0
+                && ((BossHealthOverlayAccess) ClientUtils.getGui().getBossOverlay()).getEvents().isEmpty(); // check if not boss fight
     }
 
     private static void renderTemp(GuiGraphics stack, Minecraft mc, float temp, int orbLevel, int offsetX, int offsetY,

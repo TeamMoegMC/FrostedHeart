@@ -26,6 +26,7 @@ import com.teammoeg.chorda.client.cui.base.UILayer;
 import com.teammoeg.chorda.client.icon.CIcons;
 import com.teammoeg.chorda.client.icon.CIcons.CTextureIcon;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
+import com.teammoeg.frostedheart.content.research.ClientKnowledgeViews;
 import com.teammoeg.frostedheart.content.town.tabs.TownInfoPanel;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.TeamTownData;
@@ -36,6 +37,7 @@ import com.teammoeg.frostedheart.content.town.buildings.house.view.HouseViewPres
 import com.teammoeg.frostedheart.content.town.client.TownClientUpdates;
 import com.teammoeg.frostedheart.content.town.client.board.BoardDraw;
 import com.teammoeg.frostedheart.content.town.client.board.BoardWidgets;
+import com.teammoeg.frostedheart.content.town.client.board.HitArea;
 import com.teammoeg.frostedheart.content.town.client.board.NoticeBoardBuildingScreen;
 import com.teammoeg.frostedheart.content.town.client.board.NoticeBoardIcons;
 import com.teammoeg.frostedheart.content.town.client.board.NoticeBoardTheme;
@@ -45,10 +47,12 @@ import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resident.ResidentNutrition;
 import com.teammoeg.frostedheart.content.town.ui.TownFormat;
 import com.teammoeg.frostedheart.content.town.ui.view.BoardView.Bar;
+import com.teammoeg.frostedheart.content.town.ui.view.BoardView.ItemLine;
 import com.teammoeg.frostedheart.content.town.ui.view.BoardView.Person;
 import com.teammoeg.frostedheart.content.town.ui.view.BoardView.Stat;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Items;
 
@@ -92,8 +96,9 @@ public class HouseScreen extends NoticeBoardBuildingScreen<HouseMenu> {
     protected void beforeRebuild() {
         TeamTown town = menu.getTown().orElse(null);
         long day = TownClientUpdates.currentTown().map(TeamTownData::getTownDay).orElse(0L);
+        Minecraft mc = Minecraft.getInstance();
         view = HouseViewPresenter.present(new HouseViewPresenter.Inputs(menu.getHouse().orElse(null), pos(), menu.getResidents(), town,
-                town == null ? "" : town.getName(), day));
+                town == null ? "" : town.getName(), day, mc.level, ClientKnowledgeViews.isFoodNutritionUnlocked(mc.player)));
         composeNotes(view.notes(), view.talk());
         trackStatus(view.header().status());
         trackFrost(view.header().frost());
@@ -178,7 +183,10 @@ public class HouseScreen extends NoticeBoardBuildingScreen<HouseMenu> {
         int w = contentWidth(), h = contentHeight();
         int top = 34, frost = sheetFrost();
         int leftW = (int) (w * 0.56);
-        BoardWidgets.items(layer, meal.title(), meal.items(), meal.empty(), 2, top, leftW - 8, h - top - 4, NoticeBoardIcons.PIN_BLUE, -0.4f,
+        int reservesH = meal.nutritionUnlocked() ? (7 + 12 + 4 * 11 + 4 + 12) : 46;
+        boolean showLeftCard = !meal.nutritionUnlocked() || !meal.nutrition().isEmpty();
+        int menuMaxH = showLeftCard ? Math.max(45, h - top - 4 - reservesH - 10) : h - top - 4;
+        int menuH = BoardWidgets.items(layer, meal.title(), meal.items(), meal.empty(), 2, top, leftW - 8, menuMaxH, NoticeBoardIcons.PIN_BLUE, -0.4f,
                 frost, PaperCard.Kind.GRID);
 
         int rightX = leftW + 6, rightW = w - rightX - 4;
@@ -193,13 +201,16 @@ public class HouseScreen extends NoticeBoardBuildingScreen<HouseMenu> {
             fed.setPosAndSize(rightX, top, rightW, fedH);
             layer.add(fed);
         }
-        int tipsTop = top + (fedH > 0 ? fedH + 10 : 0);
-        BoardWidgets.tips(layer, t("meal.tips"), meal.tips(), rightX + 2, tipsTop, rightW - 4, h - tipsTop - 2);
+        int nextRightY = top + (fedH > 0 ? fedH + 8 : 0);
+        if (meal.nutritionUnlocked() && !meal.recommendationNote().getString().isEmpty()) {
+            int recH = addRecommendationCard(layer, meal, rightX, nextRightY, rightW, h - nextRightY - 4, frost);
+            if (recH > 0) nextRightY += recH + 8;
+        }
+        BoardWidgets.tips(layer, t("meal.tips"), meal.tips(), rightX + 2, nextRightY, rightW - 4, h - nextRightY - 2);
 
-        // Under the menu: what the meals add up to, the residents' average reserves.
-        int menuH = Math.min(h - top - 4, 7 + 12 + Math.max(1, meal.items().size()) * 18 + 4);
-        int reservesTop = top + menuH + 10, reservesH = 7 + 12 + 4 * 11 + 4 + 12;
-        if (!meal.nutrition().isEmpty() && h - reservesTop >= reservesH) {
+        // Under the menu: residents' average nutrition reserves (or locked hint when food_nutrition Finding is missing).
+        int reservesTop = top + menuH + 10;
+        if (meal.nutritionUnlocked() && !meal.nutrition().isEmpty() && h - reservesTop >= reservesH) {
             PaperCard reserves = new PaperCard(layer).pin(NoticeBoardIcons.PIN_BRASS).tilt(0.3f).frost(() -> frost).painter((g, x, y, cw, ch) -> {
                 BoardDraw.text(g, t("meal.nutrition").copy().withStyle(ChatFormatting.BOLD), x + 8, y + 7, cw - 16, NoticeBoardTheme.INK);
                 int py = y + 20, labelW = BoardWidgets.labelColumn(meal.nutrition(), cw - 16), valueW = 18;
@@ -214,7 +225,62 @@ public class HouseScreen extends NoticeBoardBuildingScreen<HouseMenu> {
             }).tooltip(() -> List.of(t("meal.nutrition.tooltip")));
             reserves.setPosAndSize(4, reservesTop, leftW - 14, reservesH);
             layer.add(reserves);
+        } else if (!meal.nutritionUnlocked() && h - reservesTop >= 36) {
+            int lockedH = Math.min(reservesH, h - reservesTop - 2);
+            PaperCard locked = new PaperCard(layer).pin(NoticeBoardIcons.PIN_BRASS).tilt(0.3f).frost(() -> frost).painter((g, x, y, cw, ch) -> {
+                BoardDraw.text(g, t("meal.nutrition").copy().withStyle(ChatFormatting.BOLD), x + 8, y + 7, cw - 16, NoticeBoardTheme.INK);
+                BoardDraw.wrapped(g, meal.nutritionLine(), x + 8, y + 20, cw - 16, NoticeBoardTheme.MUTED, 2);
+            });
+            locked.setPosAndSize(4, reservesTop, leftW - 14, lockedH);
+            layer.add(locked);
         }
+    }
+
+    private int addRecommendationCard(UILayer layer, Meal meal, int x, int y, int w, int maxH, int frost) {
+        List<ItemLine> items = meal.recommendations();
+        if (items.isEmpty()) {
+            int noteH = BoardDraw.wrappedHeight(meal.recommendationNote(), w - 16, 3);
+            int cardH = 7 + 12 + noteH + 8;
+            if (cardH > maxH) return 0;
+            PaperCard card = new PaperCard(layer).pin(NoticeBoardIcons.PIN_GREEN).tilt(-0.3f).frost(() -> frost).painter((g, cx, cy, cw, ch) -> {
+                BoardDraw.text(g, t("meal.recommend").copy().withStyle(ChatFormatting.BOLD), cx + 8, cy + 7, cw - 16, NoticeBoardTheme.INK);
+                BoardDraw.wrapped(g, meal.recommendationNote(), cx + 8, cy + 20, cw - 16, NoticeBoardTheme.MUTED, 3);
+            }).tooltip(() -> List.of(t("meal.recommend.tooltip")));
+            card.setPosAndSize(x, y, w, cardH);
+            layer.add(card);
+            return cardH;
+        }
+        int rowH = 17;
+        int headerH = 7 + 12 + 11;
+        int maxRows = Math.min(items.size(), Math.max(0, (maxH - headerH - 6) / rowH));
+        if (maxRows <= 0) return 0;
+        int cardH = headerH + maxRows * rowH + 6;
+        PaperCard card = new PaperCard(layer).pin(NoticeBoardIcons.PIN_GREEN).tilt(-0.3f).frost(() -> frost).painter((g, cx, cy, cw, ch) -> {
+            int px = cx + 8, py = cy + 7;
+            BoardDraw.text(g, t("meal.recommend").copy().withStyle(ChatFormatting.BOLD), px, py, cw - 16, NoticeBoardTheme.INK);
+            py += 12;
+            BoardDraw.text(g, meal.recommendationNote(), px, py, cw - 16, NoticeBoardTheme.MUTED);
+            py += 11;
+            for (int i = 0; i < maxRows; i++) {
+                ItemLine line = items.get(i);
+                g.renderItem(line.icon(), px, py);
+                int badgeW = BoardDraw.font().width(line.amount());
+                BoardDraw.text(g, line.label(), px + 19, py + 4, cw - 36 - badgeW, NoticeBoardTheme.INK);
+                BoardDraw.textRight(g, line.amount(), cx + cw - 8, py + 4, BoardDraw.toneColor(line.tone()));
+                py += rowH;
+            }
+        }).content(c -> {
+            int py = headerH;
+            for (int i = 0; i < maxRows; i++) {
+                ItemLine line = items.get(i);
+                List<Component> tooltip = line.tooltip().isEmpty() ? List.of(line.label()) : line.tooltip();
+                c.add(new HitArea(c, 8, py, w - 16, 16).tooltip(tooltip));
+                py += rowH;
+            }
+        }).tooltip(() -> List.of(t("meal.recommend.tooltip")));
+        card.setPosAndSize(x, y, w, cardH);
+        layer.add(card);
+        return cardH;
     }
 
     // ------------------------------------------------------------------ debug

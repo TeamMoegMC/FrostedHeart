@@ -1,6 +1,7 @@
 {
   "title": "knowledge.knowledge_example.results.signal_finding.title",
   "body": "knowledge.knowledge_example.results.signal_finding.body",
+  "icon": "minecraft:redstone",
   "result": {
     "type": "finding",
     "id": "knowledge_example:signal_finding"

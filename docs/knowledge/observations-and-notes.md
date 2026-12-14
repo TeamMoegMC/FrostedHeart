@@ -28,7 +28,7 @@
 
 掉落物使用额外射线选取，因为原版 `ItemEntity` 不参与普通准星实体选取；只在最近世界命中之前寻找掉落物。观察锁定该掉落物 UUID，最终生成 `Observation.Type.ITEM`，采用与手持、容器、绘图台相同的 `ItemRetrieval.observe` 采样。观察研究笔记载体仍被排除，应读取其内容。
 
-容器观察保持原菜单打开，以覆盖层显示进度与记录。鼠标移开原槽、槽内物品的类型/数量/NBT 改变、移走光标放大镜或关闭菜单都会取消；取消的放大镜右键不会向槽位放置工具。创造模式只映射玩家已有的实际物品槽，创造目录与 JEI 虚拟条目不作为实物；创造光标由客户端维护，服务端依据创造模式和实际目标槽处理该入口。
+容器观察保持原菜单打开，以覆盖层显示进度与记录。鼠标移开原槽、槽内物品的类型/数量/NBT 改变、移走光标放大镜或关闭菜单都会取消；取消的放大镜右键不会向槽位放置工具。记录卡片上点「留下记录」或「舍弃」时，卡片在按下鼠标时关闭，随后的松开也由覆盖层吃掉，不会落到容器界面上。否则生存模式下光标上的放大镜会被当成丢出。创造模式只映射玩家已有的实际物品槽，创造目录与 JEI 虚拟条目不作为实物；创造光标由客户端维护，服务端依据创造模式和实际目标槽处理该入口。
 
 服务端锁定世界方块位置与类型，或实体 UUID。开始时沿用玩家的实际触及范围并留 1
 格移动余量，不再向方块中心重新发射射线；因此准星框中的目标不会因为中心射线撞到邻块而被拒绝。持续期间距离为
@@ -58,6 +58,7 @@ ID。
 | `biome`                        | 目标采样方块坐标的生物群系注册 ID                                                                              |
 | `climate`                      | `WorldClimate.getClimate(new ChunkPos(target))`，包含目标附近白幕影响；明确无事件为 `none`                        |
 | `temperature`                  | `WorldTemperature.getTempAtBlock(world, targetBlockPos)`，有效读数为有限的摄氏度数值                                    |
+| `climate_event`, `climate_level`, `climate_event_start` | 读目标所在区块预报栏当前格的色带（`WorldClimate#forecastBandNow`），冷色段为寒潮 `cold_wave`，暖色段为暖流 `warm_current`，其余为 `normal`。事件开始时间取 `WorldClimate.eventSourcesAt`，平常天气不适用。记录窗口在寒潮或暖流期间多显示一行 |
 | `temperature_type`             | 与数值温度同一次采样；分类阈值见下文                                                                              |
 | `time_period`                  | 同一 `WorldClockSource` 小时的时段分类                                                                   |
 | `block_state.<property>`       | 仅方块观察，完成时实际 `BlockState` 每个属性的名称和值                                                              |
@@ -75,6 +76,34 @@ ID。
 
 `Observation.Source` 分开保存来源机制 `kind`、实际观察者 `originalObserver`、组织 `organization` 和记录生成位置。主动观察机制为
 `player_observation`；物品检索为 `item_retrieval`。队伍本次接收方式保存在 `AcquisitionSource`，不覆盖原始来源。
+
+## 观察字段贡献者
+
+方块和实体观察在采样末尾依次调用已注册的贡献者，由它们补充 `context.<id>`（字符串）和 `field.<id>`（数值）字段。
+
+- **注册。** 用 `ObservationContributors.registerBlock(id, contributor)` 或 `registerEntity(id, contributor)` 注册，`unregister(id)` 注销；同一 id 再次注册会替换旧的贡献者。
+- **写入。** 方块贡献者拿到观察者、位置、方块状态和该处已有的方块实体，实体贡献者拿到观察者和目标实体。两者都通过 `FieldSink.text(id, v)` 和 `number(id, v)` 写字段，前缀自动补上，所以写不出非法字段名。空文本和非有限数值记为未知。
+- **失败隔离。** 每个贡献者先写进自己的缓冲区，成功后才合并进记录。中途抛异常的贡献者一个字段也不留，异常每个 id 只记一次日志，不影响其他贡献者和观察本身。
+- **开销。** 方块点击和攻击触发的观察也走这里，所以贡献者只应做方块实体类型判断之类的轻量查询。
+- **显示。** 记录窗口只列出有语言键 `knowledge.frostedresearch.field.<字段>` 的扩展字段。字符串值若有 `<字段键>.<值>` 的语言键，就显示为翻译后的文字。整数显示不带小数。
+
+Frosted Heart 注册了两个贡献者（`FHMain.setup`）：
+
+| 字段 | 来源与含义 |
+|---|---|
+| `context.multiblock` | 任意已成形 IE 多方块的部件：多方块唯一名，如一级能量塔为 `frostedheart:multiblocks/generator`；按 `IETemplateMultiblock#getBlock()` 从成形方块反查，焦炉、合金炉等也适用。成形后的塔每个位置都是方块 `frostedheart:generator_t1`，瞄准任何部位都能读到。不显示 |
+| `context.multiblock_owner` | 有归属的多方块：`own`（观察者所在队伍）、`other` 或 `none`（无人成形，如假玩家） |
+| `context.generator` | 能量塔：`burning`、`idle`、`broken`（损坏）或 `overdrive`（过载） |
+| `field.generator_temperature_level`、`field.generator_range_level`、`field.generator_radius` | 能量塔的温度等级、范围等级和当前供暖半径（格） |
+| `context.town_building` | 城镇建筑核心方块：建筑类型 ID，如 `house`、`warehouse`、`mine`、`huntingBase` |
+| `context.town_owner` | 城镇建筑核心：`own`、`other` 或 `none` |
+| `context.town_workable` | 建筑当前能否工作：`true` 或 `false` |
+| `field.town_temperature` | 有室温的建筑：有效室温（摄氏度） |
+| `field.town_residents`、`field.town_capacity` | 住宅和工作建筑：现有住户或工人数、容量 |
+| `field.town_malnourished` | 仅住宅：有营养通道低于严重储备（`residentNutritionSevereReserve`）的住户数。不显示 |
+| `field.town_lowest_nutrition` | 仅住宅：住户四项营养里的最低值，无住户时未知。不显示 |
+
+标「不显示」的字段只供研究条件判断：多方块唯一名是内部 ID；两项营养字段不显示，是为了保留营养视野的锁定。观察城镇建筑核心时，记录窗口把 `block_state.lit` 写成「当时有蒸汽供暖。」或「当时没有蒸汽供暖。」，不写成生火。城镇字段只在观察核心方块时出现，观察房间里的其他方块读不到所属建筑。居民目前不能被观察。
 
 ## 间接观察接口
 

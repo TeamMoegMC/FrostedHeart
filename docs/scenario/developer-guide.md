@@ -39,7 +39,7 @@ ScenarioExecutor 注册命令时转小写；参数键不统一转小写。缺失
 - ControlCommands：jump、queue、return、macro/endmacro，清屏与运行等待状态。
 - TextualCommands：文本换行、link/endlink/nolink、delay、nowait/endnowait。
 - ActCommand：章节／幕控制；VariableCommand、CookieCommand：变量与客户端标记相关行为。
-- MCCommands：游戏行为；FTBQCommands：任务联动，受可选模组条件影响。
+- MCCommands：游戏行为；FTBQCommands：任务联动，受可选模组条件影响。剧情解锁研究成果用 `[completeResearchResult id=<成果ID>]`（知识定义与兼容课题目录中的成果均可，跳过理解前提；已掌握时无操作，未知 ID 只记日志）。`setResearchAttribute` 只写旧研究属性，天气预报等信息视野已不再读取它。
 - TipCommand 与 ClientControl：提示、文字、图层和声音。
 
 扩展前直接阅读所属类的参数注解和调用方。新增“等待”必须说明由哪个包或事件恢复，验证断线、关闭屏幕和重进世界的实际结果。

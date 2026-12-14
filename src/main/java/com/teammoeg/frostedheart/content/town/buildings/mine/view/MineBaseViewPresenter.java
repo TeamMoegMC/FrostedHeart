@@ -67,7 +67,12 @@ public final class MineBaseViewPresenter {
     private static final int MAX_IMPROVEMENTS = 3, MAX_NOTES = 6;
 
     public record Inputs(@Nullable MineBaseBuilding building, BlockPos pos, List<Resident> residents, @Nullable TeamTown town,
-                         String townName, long townDay) {
+                         String townName, long townDay, boolean nutritionUnlocked) {
+        /** Inputs for callers that do not depend on the viewer's food nutrition knowledge. */
+        public Inputs(@Nullable MineBaseBuilding building, BlockPos pos, List<Resident> residents, @Nullable TeamTown town,
+                      String townName, long townDay) {
+            this(building, pos, residents, town, townName, townDay, true);
+        }
     }
 
     private MineBaseViewPresenter() {
@@ -187,7 +192,7 @@ public final class MineBaseViewPresenter {
                     : BoardPresenters.improve("mines_unusable", t("note.mines_unusable"), t("note.mines_unusable.action"), signer));
         if (reason == TownProductionStopReason.TERRAIN_DEPLETED)
             notes.add(BoardPresenters.improve("depleted", t("note.depleted"), t("note.depleted.action", radius), signer));
-        WorkPresenters.crewNotes(notes, in.residents(), people, buildings, t("noun"), signer);
+        WorkPresenters.crewNotes(notes, in.residents(), people, buildings, t("noun"), signer, in.nutritionUnlocked());
         Note lostNote = WorkPresenters.lostNote(lost, signer);
         if (lostNote != null) notes.add(lostNote);
         notes = BoardPresenters.firstNotes(notes, MAX_IMPROVEMENTS);

@@ -159,6 +159,10 @@ public class TemperatureDisplayHelper {
             return str + " °C";
     }
 
+    private static boolean useFahrenheit() {
+        return FHConfig.CLIENT_CONFIG.isLoaded() && FHConfig.CLIENT.useFahrenheit.get();
+    }
+
     /**
      * For client to convert delta Celsius into temperature delta string, rounded to integer 
      * like 1 °C
@@ -167,7 +171,7 @@ public class TemperatureDisplayHelper {
      */
     public static String toTemperatureDeltaIntString(float celsus) {
         //celsus=Math.max(-273.15f, celsus);
-        if (FHConfig.CLIENT.useFahrenheit.get())
+        if (useFahrenheit())
             return Math.round( (celsus * 9 / 5)) + " °F";
         return Math.round( celsus) + " °C";
     }
@@ -180,7 +184,7 @@ public class TemperatureDisplayHelper {
      */
     public static String toTemperatureDeltaIntStringNoSpace(float celsus) {
         //celsus=Math.max(-273.15f, celsus);
-        if (FHConfig.CLIENT.useFahrenheit.get())
+        if (useFahrenheit())
             return ((int) (celsus * 9 / 5)) + "F";
         return ((int) celsus) + "C";
     }
@@ -192,7 +196,7 @@ public class TemperatureDisplayHelper {
      */
     public static int toTemperatureDeltaInt(float celsus) {
         //celsus=Math.max(-273.15f, celsus);
-        if (FHConfig.CLIENT.useFahrenheit.get())
+        if (useFahrenheit())
             return ((int) (celsus * 9 / 5)) ;
         return ((int) celsus) ;
     }
@@ -205,7 +209,7 @@ public class TemperatureDisplayHelper {
      */
     public static String toTemperatureFloatString(float celsus) {
         celsus = Math.max(-273.15f, celsus);
-        if (FHConfig.CLIENT.useFahrenheit.get())
+        if (useFahrenheit())
             return ((int) ((celsus * 9 / 5 + 32) * 10)) / 10f + " °F";
         return ((int) (celsus * 10)) / 10f + " °C";
     }
@@ -218,7 +222,7 @@ public class TemperatureDisplayHelper {
      */
     public static String toTemperatureIntString(float celsus) {
         celsus = Math.max(-273.15f, celsus);
-        if (FHConfig.CLIENT.useFahrenheit.get())
+        if (useFahrenheit())
             return Math.round((celsus * 9 / 5 + 32)) + " °F";
         return Math.round(celsus) + " °C";
     }

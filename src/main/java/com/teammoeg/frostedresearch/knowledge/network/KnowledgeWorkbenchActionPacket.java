@@ -59,7 +59,7 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
         START_FOLDLINE, EDIT_FOLDLINE, STAMP_FOLDLINE, REROLL_FOLDLINE,
         START_NESTING, EDIT_NESTING, STAMP_NESTING, REROLL_NESTING,
         OPEN_DRAFT, EDIT_DRAFT, CHECK_DRAFT, TIMER_DRAFT,
-        CREATIVE_START_RESEARCH, CREATIVE_COMPLETE_RESEARCH, AUTO_START, AUTO_CANCEL, AUTO_FINISH
+        CREATIVE_START_RESEARCH, CREATIVE_COMPLETE_RESEARCH, AUTO_START, AUTO_CANCEL, AUTO_FINISH, SKIP_EXPERIMENT
     }
 
     public static final int REQUIREMENT_LIMIT = 64;
@@ -251,6 +251,12 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
                     }
                 }
                 case START_RESEARCH -> startResearch(service, results, response);
+                // Cheat mode only: the timed experiments of this task finish at once.
+                case SKIP_EXPERIMENT -> {
+                    int skipped = player.hasPermissions(2) ? com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRunClock.skip(
+                            player.server, CTeamDataManager.get(player), run(), requirement) : 0;
+                    response.putString("message", skipped > 0 ? "research.experiment.skipped" : "research.unchanged");
+                }
                 case SUBMIT_SAMPLE -> {
                     var result = service.submitSample(run(), requirement, desk.getInventory().getStackInSlot(DrawingDeskTileEntity.EXAMINE_SLOT), player.getInventory().items);
                     if (result.succeeded()) {

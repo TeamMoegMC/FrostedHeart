@@ -1,5 +1,6 @@
 {
   "title": "knowledge.frostedresearch.nesting_debug.idea",
+  "icon": "minecraft:chest",
   "projects": [
     "frostedresearch:nesting_debug"
   ]

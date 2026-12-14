@@ -64,7 +64,16 @@ public final class InstituteViewPresenter {
      */
     public record Inputs(@Nullable ResearchInstituteBuilding building, BlockPos pos, List<Resident> researchers,
                          @Nullable TeamTown town, @Nullable KnowledgeJournalData knowledge, String townName,
-                         long townDay, long dayTime) {
+                         long townDay, long dayTime, boolean nutritionUnlocked) {
+        /**
+         * Inputs for callers that do not depend on the viewer's food nutrition knowledge.
+         */
+        public Inputs(@Nullable ResearchInstituteBuilding building, BlockPos pos, List<Resident> researchers,
+                      @Nullable TeamTown town, @Nullable KnowledgeJournalData knowledge, String townName,
+                      long townDay, long dayTime) {
+            this(building, pos, researchers, town, knowledge, townName, townDay, dayTime, true);
+        }
+
         /**
          * Inputs at noon, for callers that do not show experiment post shifts.
          */
@@ -515,7 +524,7 @@ public final class InstituteViewPresenter {
         if (road != null) notes.add(road);
         for (int i = 0; i < people.size() && i < in.researchers().size(); i++) {
             if (people.get(i).duty() == Duty.ON_DUTY || BoardPresenters.fitToWork(in.researchers().get(i))) continue;
-            notes.add(BoardPresenters.unfitNote(in.researchers().get(i), people.get(i), people, buildings));
+            notes.add(BoardPresenters.unfitNote(in.researchers().get(i), people.get(i), people, buildings, in.nutritionUnlocked()));
             break;
         }
         if (knowledge != null) {

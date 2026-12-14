@@ -1,5 +1,6 @@
 {
   "title": "knowledge.knowledge_example.projects.fire_control.title",
+  "icon": "minecraft:campfire",
   "results": [
     "knowledge_example:campfire_design",
     "knowledge_example:heat_finding"

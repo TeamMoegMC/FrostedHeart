@@ -145,9 +145,13 @@ public final class KnowledgeView {
         Map<ResourceLocation, Integer> copies = new HashMap<>();
         Map<ResourceLocation, Integer> numbers = new HashMap<>();
         Map<ResourceLocation, UUID> openRuns = new HashMap<>();
+        // Done stages carry their full tasks for the runs the research page shows: open ones and each project's latest
+        // completed one.
+        Map<ResourceLocation, ResearchHistory> latestCompleted = new HashMap<>();
         for (var run : orderedRuns) {
             copies.merge(run.project(), 1, Integer::sum);
             if (!openRuns.containsKey(run.project()) && service.runActive(run)) openRuns.put(run.project(), run.id());
+            if (run.completed()) latestCompleted.merge(run.project(), run, (a, b) -> b.time() >= a.time() ? b : a);
         }
         orderedRuns.forEach(record -> {
             CompoundTag tag = new CompoundTag();
@@ -177,7 +181,8 @@ public final class KnowledgeView {
                         reports.put(task, KnowledgeState.encode(ResearchHistory.PumpReport.CODEC, report)));
                 tag.put("pump_reports", reports);
             }
-            tag.put("stage", stage(service,record));
+            boolean detailed = record.open() || latestCompleted.get(record.project()) == record;
+            tag.put("stage", stage(service, record, detailed ? pool : null));
             research.add(tag);
         });
         view.put("research", research);
@@ -239,6 +244,7 @@ public final class KnowledgeView {
         project.putBoolean("completed", ResearchRuns.completed(service.state(), id) || service.legacyCompleted(id));
         if (service.legacyCompleted(id)) project.putString("completion_source", "legacy");
         project.putString("body", definition.body());
+        project.put("icon", KnowledgeIconView.project(id));
         ListTag requirements = new ListTag();
         if (preview) {
             for (var stage : definition.orderedStages()) {
@@ -269,9 +275,23 @@ public final class KnowledgeView {
             CompoundTag output = new CompoundTag();
             output.put("key", KnowledgeState.encode(KnowledgeKey.CODEC, element.key()));
             output.putString("title", element.title());
+            output.putString("body", element.body());
+            output.putString("type", ResultIcons.type(result));
+            var icon = ResultIcons.icon(result);
+            if (!icon.isEmpty()) output.put("icon", icon.save(new CompoundTag()));
+            output.putBoolean("known", service.isActive(KnowledgeKey.result(result)));
             outputs.add(output);
         }
         project.put("outputs", outputs);
+        ListTag plan = new ListTag();
+        for (var stage : definition.stages()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putString("id", stage.id());
+            entry.putString("title", stage.title());
+            entry.putString("status", "upcoming");
+            plan.add(entry);
+        }
+        project.put("stage_plan", plan);
         return project;
     }
 
@@ -303,6 +323,8 @@ public final class KnowledgeView {
                 if (title.isBlank() && c.definition().isPresent()) title = service.describe(new KnowledgeKey(c.kind(), c.definition().get().toString())).title();
                 row.putString("title", title); row.putString("hint", c.hint()); row.putBoolean("met", key != null);
                 if (key != null) row.put("key", KnowledgeState.encode(KnowledgeKey.CODEC, key));
+                var icon = KnowledgeIconView.condition(c, key == null ? null : service.describe(key));
+                if (icon != null) row.put("icon", icon);
                 row.put("inbox_keys", KnowledgeState.encode(KnowledgeKey.CODEC.listOf(), service.state().inbox().entries().values().stream()
                     .filter(e -> c.matches(e.element())).map(e -> e.element().key()).sorted(Comparator.comparing(Object::toString)).limit(8).toList()));
             }
@@ -319,7 +341,8 @@ public final class KnowledgeView {
         project.put("groups", groups);
     }
 
-    private static CompoundTag stage(KnowledgeService service,ResearchHistory raw) {
+    /** @param pool the evidence pool when done stages should carry their tasks, else null */
+    private static CompoundTag stage(KnowledgeService service, ResearchHistory raw, @javax.annotation.Nullable List<KnowledgeElement> pool) {
         var run=ResearchStages.prepare(service,raw);var tag=new CompoundTag();
         var project=KnowledgeDefinitions.current().projects().get(run.project());
         if(project==null || project.stages().isEmpty()) return tag;
@@ -339,7 +362,8 @@ public final class KnowledgeView {
             project.stage(id).ifPresent(stage -> { if(!stage.conclusion().isBlank()) conclusions.add(StringTag.valueOf(stage.conclusion())); });
             visit.temporaryRecipes().forEach(recipe -> recipes.add(StringTag.valueOf(recipe.toString())));
         }
-        tag.put("conclusions",conclusions);tag.put("temporary_recipes",recipes);return tag;
+        tag.put("conclusions",conclusions);tag.put("temporary_recipes",recipes);
+        tag.put("stages", stages(service, run, project, pool));return tag;
     }
 
     /**
@@ -476,16 +500,122 @@ public final class KnowledgeView {
                 labor.putInt("shares", shares);
             }
         } else if (met) {
+            var bound = run.evidence().get(requirement.id());
             tag.put("bound", KnowledgeState.encode(KnowledgeKey.CODEC.listOf(),
-                    run.evidence().get(requirement.id()).values().stream().map(Observation::key).sorted(Comparator.comparing(KnowledgeKey::id)).toList()));
+                    bound.values().stream().map(Observation::key).sorted(Comparator.comparing(KnowledgeKey::id)).toList()));
+            // The records the task used, slot by slot, as the research page shows them.
+            ListTag used = new ListTag();
+            for (var slot : requirement.inputs()) {
+                var observation = bound.get(slot.name());
+                if (observation == null) continue;
+                CompoundTag entry = new CompoundTag();
+                entry.putString("reason", "filled");
+                entry.put("record", recordView(observation));
+                entry.putInt("other", -1);
+                used.add(entry);
+            }
+            tag.put("slot_preview", used);
         } else {
             ListTag slots = new ListTag();
             for (var slot : requirement.inputs())
                 slots.add(IntTag.valueOf((int) Math.min(99, pool.stream().filter(element -> slot.matches(element, TagLookup.SERVER)).count())));
             tag.put("slots", slots);
-            tag.putBoolean("ready", LinkMatcher.find(pool, requirement.pattern(), TagLookup.SERVER, KnowledgeService.EVIDENCE_SEARCH_STEPS).isPresent());
+            var preview = com.teammoeg.frostedresearch.knowledge.link.SlotPreview.preview(pool, requirement.pattern(), TagLookup.SERVER,
+                    KnowledgeService.EVIDENCE_SEARCH_STEPS);
+            tag.put("slot_preview", slotPreview(preview));
+            tag.putBoolean("ready", preview.stream().allMatch(slot -> slot.reason() == com.teammoeg.frostedresearch.knowledge.link.SlotPreview.Reason.FILLED));
         }
         return tag;
+    }
+
+    /**
+     * 每个证据记录位会用上的记录或空着的原因，供研究页显示图标与提示。
+     * <p>
+     * The record each evidence slot would use, or why it is empty, for the research page's icons and hints.
+     */
+    private static ListTag slotPreview(List<com.teammoeg.frostedresearch.knowledge.link.SlotPreview.Slot> preview) {
+        ListTag list = new ListTag();
+        for (var slot : preview) {
+            CompoundTag entry = new CompoundTag();
+            entry.putString("reason", slot.reason().name().toLowerCase(Locale.ROOT));
+            if (slot.record() != null) slot.record().observation().ifPresent(o -> entry.put("record", recordView(o)));
+            if (slot.candidate() != null) slot.candidate().observation().ifPresent(o -> entry.put("candidate", recordView(o)));
+            entry.putInt("candidates", Math.min(99, slot.candidates()));
+            if (slot.kind() != null) entry.putString("kind", slot.kind().name().toLowerCase(Locale.ROOT));
+            if (!slot.field().isBlank()) entry.putString("field", slot.field());
+            if (slot.operator() != null) entry.putString("operator", slot.operator().name().toLowerCase(Locale.ROOT));
+            entry.putInt("other", slot.other());
+            list.add(entry);
+        }
+        return list;
+    }
+
+    /**
+     * 研究页显示一条记录所需的几项：记的是什么、在哪个群系。已交出的证据只存副本，原记录可能已丢弃，所以不靠客户端查找。
+     * <p>
+     * What the research page shows of one record: what it is and the biome it was made in. Submitted evidence keeps only
+     * copies and the originals may be gone, so the page does not look records up by key.
+     */
+    private static CompoundTag recordView(Observation observation) {
+        CompoundTag tag = new CompoundTag();
+        tag.put("key", KnowledgeState.encode(KnowledgeKey.CODEC, observation.key()));
+        tag.putString("type", observation.type().name().toLowerCase(Locale.ROOT));
+        tag.putString("object", observation.object().toString());
+        var biome = observation.value("biome");
+        if (biome.known()) biome.text().ifPresent(value -> tag.putString("biome", value));
+        return tag;
+    }
+
+    /**
+     * 一次研究的全部阶段：已完成、当前、待做，以及跳过的阶段。已完成的阶段附上结论和当时用上的证据记录。
+     * <p>
+     * Every stage of a run in its saved order: done, current, upcoming or skipped. Done stages carry their conclusion
+     * and the evidence records they used.
+     */
+    private static ListTag stages(KnowledgeService service, ResearchHistory run, com.teammoeg.frostedresearch.knowledge.definition.ProjectDefinition project,
+                                  @javax.annotation.Nullable List<KnowledgeElement> pool) {
+        ListTag list = new ListTag();
+        var state = run.stageState();
+        int current = state.order().indexOf(state.current());
+        for (int i = 0; i < state.order().size(); i++) {
+            String id = state.order().get(i);
+            var stage = project.stage(id).orElse(null);
+            if (stage == null) continue;
+            var visit = state.visits().get(id);
+            String status = run.completed() || i < current ? (visit == null ? "skipped" : "done")
+                    : i == current ? "current" : "upcoming";
+            CompoundTag entry = new CompoundTag();
+            entry.putString("id", id);
+            entry.putString("title", stage.title());
+            entry.putString("status", status);
+            if (status.equals("done")) {
+                entry.putString("conclusion", stage.conclusion());
+                entry.putString("objective", stage.objective());
+                entry.putString("method", visit == null ? stage.method() : stage.variants().stream().filter(v -> v.id().equals(visit.variant()))
+                        .findFirst().flatMap(v -> v.method()).orElse(stage.method()));
+                if (pool != null) {
+                    // The stage as it was worked: each task with the progress and records it ended with.
+                    ListTag requirements = new ListTag();
+                    for (var task : stage.tasks()) {
+                        if (visit != null && !visit.tasks().contains(task.requirement().id())) continue;
+                        CompoundTag requirement = progress(service, run, task.requirement(), pool);
+                        requirement.putBoolean("optional", task.optional());
+                        requirement.putString("method", task.method());
+                        requirements.add(requirement);
+                    }
+                    entry.put("requirements", requirements);
+                }
+                ListTag records = new ListTag();
+                for (var task : stage.tasks()) {
+                    var bound = run.evidence().get(task.requirement().id());
+                    if (bound != null) bound.values().stream().sorted(Comparator.comparing(o -> o.key().id()))
+                            .forEach(o -> records.add(recordView(o)));
+                }
+                entry.put("records", records);
+            }
+            list.add(entry);
+        }
+        return list;
     }
 
     private static boolean activeLink(KnowledgeService service, LinkDiscovery link) {
@@ -525,6 +655,11 @@ public final class KnowledgeView {
             tag.putLong("learned_at", entry.learnedAt());
             String group = element.observation().map(o -> o.type() + ":" + o.object() + ":" + o.value("biome")).orElse(key.id());
             tag.putString("group", group);
+            // Observations draw what they record on the client; ideas and results carry their definitions' icons.
+            if (key.kind() != KnowledgeKey.Kind.OBSERVATION) {
+                var icon = KnowledgeIconView.of(element);
+                if (icon != null) tag.put("icon", icon);
+            }
             list.add(tag);
         }
         return list;

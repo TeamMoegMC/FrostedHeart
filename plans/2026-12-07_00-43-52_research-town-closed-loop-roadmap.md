@@ -2,7 +2,7 @@
 
 - Time: `2026-12-07 00:43:52 -06:00`
 - Authors: 项目所有者提出研究—城镇闭环目标与方向；Antigravity（Gemini 4 Neon）核对双仓源码、数据与既有文档并整理路线图。
-- Status: `draft`（待确认第 6 节五项架构取舍后，拆分为各阶段可执行实施计划）
+- Status: `draft`（2026-12-07 项目所有者已确认 4 项核心取舍，正细化 [M0 引擎计划](2026-12-07_14-36-30_m0-knowledge-effects-and-education-promotion.md) 细节）
 - Scope: `FrostedHeart` 知识研究系统（`com.teammoeg.frostedresearch.knowledge`）、城镇/营养/热力/探索联动（
   `com.teammoeg.frostedheart`），以及配套整合包 `The Winter Rescue` 知识数据包、配方、任务与战利品表。
 -
@@ -25,7 +25,7 @@ Related: [知识系统设计](../design/knowledge_research.md) · [世界设计]
 |------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|
 | **实验所有权**  | 已移除研究员全自动代打委托（[移除研究员委托](../diary/2026-12-06_19-25-15_experiment-commission-removal.md)）；已落地**实验台开工后离线计时**（[实验台离线计时](../diary/2026-12-06_18-44-36_experiment-offline-runs.md)）与**研究员布置实验空间**（[研究员布置实验空间](../diary/2026-12-06_21-40-00_experiment-site-preparation.md)） | **2026-12-07 确认的目标**：玩家放主实验台，在台上选定本轮实验并点击一次授权，研究员从库存领料、搭设、自动开工、操作取样并入档。玩家可离开或中途接手、交还。本轮授权随批次结束。既有 `space.researchers` 和 `labor` 继续承担岗位和理论推导。[工程方案](2026-12-06_17-49-11_experiment-table-offline-runs-and-research-tasks.md) |
 | **引导与防卡死** | 已落地 `KnowledgeGuidance`、梦境顿悟、绘图台细想、**城镇居民与流浪难民「探讨思路」**（学历 0–1 推至 2 级，学历 ≥ 2 推至满级）（[想法活性与引导强化](../diary/2026-12-06_22-16-00_knowledge-idea-liveness-and-guidance.md)）                                                                                                  | 所有新项目均须配套 3 级递进提示，并通过 `KnowledgeLivenessValidator` 零警告校验                                     |
-| **联络扩展性**  | 已新增统一联络原料标签 `data/<namespace>/tags/frostedresearch/link_materials/`（[统一联络原料标签](../diary/2026-12-07_05-51-09_shared-link-material-tags.md)）                                                                                                                            | 优先使用统一原料标签归并同类观察、想法与共享 `Finding`，避免联络组合空间爆炸                                                  |
+| **联络扩展性**  | 已新增统一知识元素标签 `data/<namespace>/tags/frostedresearch/knowledge_elements/`（带可选贡献值 `count` 与 `tag_requirements`）以及 7 种内置学科灵感（[灵感说明](../docs/knowledge/inspiration.md) · [学科划分](../docs/knowledge/research-disciplines.md)）                                                                                                                            | 优先使用统一标签归并同类观察、想法与共享 `Finding`；主动学科灵感作为玩家纯手动小游戏快进/支线通道，与城镇研究所的宏观闭环两条腿并行不冲突                                                  |
 | **模块边界**   | `frostedresearch` 对 `com.teammoeg.frostedheart.content.town` 的直接引用为 **0**，通过 `ExperimentStaffing`、`ExperimentSiteSupply`、`KnowledgeCapacity`、`ResearchLaborPool`、`ResearchSupplies` 扩展点解耦                                                                             | 新增联动继续走薄扩展点或查询 `TechnologyAccessResolver`，不引入双向硬依赖                                           |
 | **内容覆盖缺口** | 新版已实现 **18 项**（T0–早期 T2）；旧目录现存 79 份 JSON 的访问锁已退役（[技术权限与成果](../docs/research/results-and-access.md)），除已接替的 15 份和退役/隐藏的 3 份外，余下 **61 份**及全部**城镇建筑**当前默认开放；现有 18 项中 `space.researchers` 配置为 **0**；`Finding.views` 与 `Prototype` 尚未接入实际游戏消费端                              | 按“先闭环 MVP、再扩全树”逐步接管锁定，并激活 `Finding` / `Procedure` / `Prototype` 三类成果，使知识不止是“解锁合成表”           |
 
@@ -238,27 +238,19 @@ flowchart LR
 
 ---
 
-## 6. Open Questions（待拍板的 5 项架构取舍）
+## 6. Decisions & Open Questions
 
-进入子计划拆解与实施前，需由项目所有者确认以下 5 项取舍：
+2026-12-07 项目所有者已确认以下 4 项核心架构取舍：
 
-1. **城镇建筑的解锁粒度**：
-    - *A（建议）*：基础营地/研究所纳入极简 T1 知识解锁；货运站、仓库接口、P2P 终端与劳动力派遣所分别挂入 T2/T3 知识节点。
-    - *B*：基础城镇建筑保持全开放，仅锁中后期自动化城镇设备（仓库接口、P2P 终端、派遣所）。
-2. **`labor` 与 `space.researchers` 的刚性程度**：
-    - *A（建议）*：T0–T1 维持纯单人可通；从 T2 核心项目（`steam_power`、`generator_t2_network`）起将研究所人力与站岗设为**刚性前置
-      **。
-    - *B*：全程保留单人高精力/多轮小游戏硬肝通道，研究所仅作提速。
-3. **居民学历（0–5）的培养落点**：
-    - *A（建议，最小复杂度）*：复用现有**研究所**的日结算，结合智力阈值、在岗研学、书架与队伍 `Finding`/导师带教实现学历晋升。
-    - *B*：新增独立城镇建筑「学校 / 学院（`school`）」承担教育职责。
-4. **`Prototype` 升级成果的表现形式**：
-    - *A（建议，先快后深）*：M0 先以**队级有效知识投影**直接生效（学了即生效、忘记即撤回，最快替代旧 `ResearchVariant`
-      ），后续再按需扩展物理插槽安装。
-    - *B*：直接实现物理原型物品与建筑/能量塔插槽安装机制。
-5. **实施切入顺序**：
-    - 先落 **M0 引擎钩子**（`Finding` 消费端、`Prototype` 增益、学历晋升、`TownObservation`），还是先用现有引擎在整合包内做出
-      **M1 前 3–4 个项目**（如 `steam_power`、`generator_t2_network`、`cold_climate_agronomy`）跑通首轮实机检验？
+1. **实施切入顺序（已确认）**：先落 **M0 引擎闭环三件套**（`Finding` 视图信息消费端、`Prototype` 队级数值增益、研究所居民学历 0–5 晋升），细则讨论见 [M0 计划草案](2026-12-07_14-36-30_m0-knowledge-effects-and-education-promotion.md)。
+2. **`labor` 与 `space.researchers` 的刚性程度（已确认）**：采用 **刚性门槛**——T0–T1 维持纯单人可通，从 T2 核心项目（`steam_power`、`generator_t2_network` 等）起必须依靠城镇研究所的 `labor` 与站岗研究员。
+3. **居民学历（0–5）的培养落点（已确认）**：直接**复用现有研究所**的日结算（高智力 + 研学天数 + 书架 + 队伍 `Finding` / 导师加速 → 晋升学历），不新增独立学校建筑。
+4. **`Prototype` 升级成果的表现形式（已确认）**：M0 先以**队级有效知识投影**直接生效（学了即生效、忘记即撤回，最快替代旧 `ResearchVariant`），后续按需扩展物理插槽。
+
+待后续阶段确认的剩余项：
+- **M0 细则待拍板**：`Finding` 具体涵盖哪些视野/能力与“未掌握时的呈现方式”、`Prototype` 需覆盖哪些修饰键、学历晋升的具体门槛曲线（见 [M0 计划草案](2026-12-07_14-36-30_m0-knowledge-effects-and-education-promotion.md)）。
+- **城镇建筑解锁粒度（M1 前）**：基础营地/研究所是否纳入极简 T1 知识解锁，或仅锁中后期自动化城镇方块（货运站、仓库接口、P2P 终端、派遣所）。
+- **7 学科灵感动态碰撞接入（M1 前）**：是否为 7 个学科标签配置通用碰撞规则，作为玩家主动小游戏快进/开支线的补充路径。
 
 ---
 

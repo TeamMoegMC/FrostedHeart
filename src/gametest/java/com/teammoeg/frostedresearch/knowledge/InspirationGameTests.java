@@ -18,8 +18,8 @@ public final class InspirationGameTests {
     private static Map<String, String> pack() {
         String root = "frostedresearch/knowledge/";
         var pack = new LinkedHashMap<String, String>();
-        pack.put(root + "ideas/source.json", "{\"title\":\"Source\"}");
-        pack.put(root + "ideas/final.json", "{\"title\":\"Final\"}");
+        pack.put(root + "ideas/source.json", "{\"title\":\"Source\",\"icon\":\"minecraft:paper\"}");
+        pack.put(root + "ideas/final.json", "{\"title\":\"Final\",\"icon\":\"minecraft:paper\"}");
         for (String name : List.of("alpha", "beta")) pack.put(root + "inspirations/" + name + ".json", "{\"title\":\"" + name + "\"}");
         pack.put(root + "links/make_alpha.json", "{\"inputs\":[{\"name\":\"source\",\"kind\":\"idea\",\"definition\":\"tag_test:source\"}],\"output\":{\"kind\":\"inspiration\",\"definition\":\"tag_test:alpha\"}}");
         pack.put("tags/frostedresearch/knowledge_elements/parts.json", "{\"values\":[{\"kind\":\"inspiration\",\"definition\":\"tag_test:alpha\",\"count\":3}]}");

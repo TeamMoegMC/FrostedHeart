@@ -72,7 +72,7 @@ public final class KnowledgeLayer extends UILayer {
     private final Runnable back, surfaceChanged;
     private final JournalList list;
     private final JournalText reading;
-    private final ResearchTaskList taskList;
+    private final ResearchDossierPage dossierPage;
     private final KnowledgeGraphViewport overview;
     private final KnowledgeNodeSheet nodeSheet;
     private KnowledgeGraphModel graphModel;
@@ -85,11 +85,10 @@ public final class KnowledgeLayer extends UILayer {
     private KnowledgeKey focused;
     private String focusedInspiration;
     private String focusedProject;
-    private boolean projectDetails, chooseOpeningPage;
+    private boolean chooseOpeningPage;
     private Runnable creativePreviewBack;
-    private int projectTab;
     private final Map<String, String> selectedRuns = new HashMap<>();
-    private int hintIndex = -1, candidateIndex, requirementIndex;
+    private int hintIndex = -1, candidateIndex;
     private boolean organize, details, history, filterOpen;
     private String query = "", statusFilter = "", subtype = "", partner = "", draftTitle = "", draftRemarks = "";
     private final LinkedHashSet<KnowledgeKey> selected = new LinkedHashSet<>();
@@ -118,11 +117,6 @@ public final class KnowledgeLayer extends UILayer {
      * The entry the list should scroll to once its rows are built.
      */
     private KnowledgeKey reveal;
-    /**
-     * Cached dossier split coordinates for project details rendering.
-     */
-    private int dossierLeftX, dossierLeftW, dossierSpineX, dossierRightX, dossierRightW, dossierBottom;
-    private boolean dossierSplit;
 
     public KnowledgeLayer(UIElement parent, DrawDeskContainer menu, Runnable back, Runnable surfaceChanged) {
         super(parent);
@@ -131,20 +125,9 @@ public final class KnowledgeLayer extends UILayer {
         this.surfaceChanged = surfaceChanged;
         setTheme(INSTANCE);
         setScissorEnabled(false);
-        list = new JournalList(this, this::rowClicked).onDoubleClick(row -> {
-            if (page == Page.RESEARCH && row.value() instanceof String proj) {
-                chooseOpeningPage = false;
-                focusedProject = proj;
-                projectDetails = true;
-                projectTab = 0;
-                rebuild();
-            }
-        });
+        list = new JournalList(this, this::rowClicked);
         reading = new JournalText(this);
-        taskList = new ResearchTaskList(this, idx -> {
-            requirementIndex = idx;
-            rebuild();
-        });
+        dossierPage = new ResearchDossierPage(this);
         toolSelection = new JournalText(this);
         toolSelection.ruled(false);
         overview = new KnowledgeGraphViewport(this, this::openGraphNode);
@@ -230,7 +213,6 @@ public final class KnowledgeLayer extends UILayer {
         creativePreviewBack = null;
         refreshSnapshot();
         mode = Mode.READ;
-        projectDetails = false;
         chooseOpeningPage = true;
         chooseOpeningResearch();
         rebuild();
@@ -283,10 +265,6 @@ public final class KnowledgeLayer extends UILayer {
         learn = remove = combine = retrieve = ponder = null;
         if (mode == Mode.TOOLS) {
             buildTools();
-            return;
-        }
-        if (page == Page.RESEARCH && projectDetails) {
-            buildProjectDossier();
             return;
         }
         buildHeader();
@@ -357,9 +335,9 @@ public final class KnowledgeLayer extends UILayer {
 
     private static int kindAccent(KnowledgeKey.Kind k) {
         return switch (k) {
-            case OBSERVATION -> BRASS;
-            case IDEA -> ACCENT;
-            case RESULT -> GOLD;
+            case OBSERVATION -> KIND_OBSERVATION;
+            case IDEA -> KIND_IDEA;
+            case RESULT -> KIND_RESULT;
         };
     }
 
@@ -369,7 +347,7 @@ public final class KnowledgeLayer extends UILayer {
             case ARCHIVE -> ACCENT;
             case RELATIONS -> SLATE;
             case HINTS -> AMBER;
-            case RESEARCH -> GOLD;
+            case RESEARCH -> KIND_PROJECT;
         };
     }
 
@@ -597,7 +575,7 @@ public final class KnowledgeLayer extends UILayer {
         }
 
         if (page == Page.RESEARCH) {
-            buildResearchOverview(x, top, w, bottom);
+            buildResearchPage(x, top, w, bottom);
             return;
         }
 
@@ -751,341 +729,394 @@ public final class KnowledgeLayer extends UILayer {
     }
 
     /**
-     * Right-hand preview page on the Research index spread.
+     * 研究列表右边的研究页：可能的成果、概述、前置与各个步骤排成一页，可以滚动，下面是开始、推进、完成与放弃按钮。
+     * The research page beside the research list: possible results, overview, prerequisites and steps on one scrolling
+     * page, with the start, advance, complete and abandon buttons below it.
      */
-    private void buildResearchOverview(int x, int top, int w, int bottom) {
+    private void buildResearchPage(int x, int top, int w, int bottom) {
         var project = researchProject(focusedProject);
         if (project == null) {
             reading.setPosAndSize(x, top + 36, w, Math.max(28, bottom - top - 40));
             reading.text(List.of(t(researchProjects().isEmpty() ? "research.empty" : "research.choose")));
             return;
         }
-        var current = selectedRun(project.id());
-        // Space reserved for header (32), optional progress bar (16), and expected result chips (30 when present)
-        int textTop = top + 38;
-        if (current != null) textTop += 16;
-        if (!project.outputTitles().isEmpty()) textTop += 34;
-
-        List<Component> summary = new ArrayList<>();
-        if (!project.body().getString().isBlank()) {
-            summary.add(project.body());
-        }
-        if (current != null && !current.stage().id().isBlank() && !current.stage().objective().getString().isBlank()) {
-            summary.add(current.stage().objective());
-        }
-        if (current != null && !current.requirements().isEmpty()) {
-            for (var req : current.requirements()) {
-                Component line = Component.literal((req.satisfied() ? "● " : "○ ")).append(req.title());
-                summary.add(line);
-            }
-        }
-        if (summary.isEmpty()) {
-            summary.add(researchState(project));
-        }
-        reading.text(summary);
-        int btnW = Math.min(168, w);
-        int btnX = x + w - btnW;
-        button(btnX, bottom - 20, btnW, 19, t("research.details"), false, () -> {
-            chooseOpeningPage = false;
-            projectDetails = true;
-            projectTab = current != null ? 2 : 0;
-            rebuild();
-        }).icon(JournalIcons.EMBLEM_RESEARCH, 11);
-        reading.setPosAndSize(x, textTop, w, Math.max(22, bottom - 26 - textTop));
-    }
-
-    /**
-     * Full double-page open Research Dossier:
-     * Left page holds the project crest, status stamp, stage banner, expected outcomes, and Start/Complete/Abandon
-     * actions; Right page holds the 3 ledger tabs (Description / Prerequisites / Stage Tasks) and task actions.
-     */
-    private void buildProjectDossier() {
-        var project = researchProject(focusedProject);
-        int w = getWidth(), h = getHeight();
-        int coverTop = KnowledgeLayout.TAB_BAND;
-        int pageTop = coverTop + 11;
-        dossierBottom = h - 15;
-        dossierSplit = w >= 380;
-
-        if (dossierSplit) {
-            dossierLeftX = 15;
-            dossierLeftW = Math.min(204, Math.max(146, w * 38 / 100));
-            dossierSpineX = dossierLeftX + dossierLeftW + 11;
-            dossierRightX = dossierSpineX + 13;
-            dossierRightW = Math.max(120, w - dossierRightX - 15);
-        } else {
-            dossierLeftX = 15;
-            dossierLeftW = w - 30;
-            dossierSpineX = -1;
-            dossierRightX = 15;
-            dossierRightW = w - 30;
-        }
-
-        // Top protruding tab strip: Return on left, 3 Dossier Tabs over the right page
-        int backW = Math.min(82, Math.max(54, w / 5));
-        button(12, 2, backW, 17, Component.literal("‹ ").append(t("return")), true, this::closeProjectDetails)
-                .style(JournalButton.Style.PAPER);
-
-        List<Component> tabNames = List.of(
-                t("research.tab.description"),
-                t("research.tab.knowledge"),
-                t("research.tab.tasks"));
-        int[] tabColors = {BRASS, SLATE, ACCENT};
-        int tabStart = dossierSplit ? dossierRightX - 4 : backW + 20;
-        int tabTotalW = Math.max(130, w - 12 - tabStart);
-        int tabGap = 2;
-        int tabW = (tabTotalW - tabGap * 2) / 3;
-        for (int i = 0; i < 3; i++) {
-            final int idx = i;
-            int tx = tabStart + i * (tabW + tabGap);
-            int tw = i == 2 ? tabTotalW - i * (tabW + tabGap) : tabW;
-            button(tx, 1, tw, KnowledgeLayout.TAB_BAND, tabNames.get(i), true, () -> {
-                projectTab = idx;
-                mode = Mode.READ;
-                rebuild();
-            }).style(JournalButton.Style.LEDGER_TAB).ribbon(tabColors[i]).selected(projectTab == i);
-        }
-
-        reading.color(INK);
-        reading.ruled(true);
-        reading.setVisible(true);
-        add(reading);
-
-        if (project == null) {
-            reading.setPosAndSize(dossierRightX, pageTop + 8, dossierRightW, Math.max(24, dossierBottom - pageTop - 16));
-            reading.text(List.of(t("research.choose")));
-            return;
-        }
-
+        int pageTop = top + 34;
         if (creativePreviewBack == null && project.startStatus().equals("LEGACY_COMPLETED")) {
-            reading.setPosAndSize(dossierRightX, pageTop + 26, dossierRightW, Math.max(24, dossierBottom - pageTop - 54));
+            reading.setPosAndSize(x, pageTop, w, Math.max(24, bottom - pageTop - 26));
             reading.text(List.of(
                     Component.translatable("knowledge.frostedresearch.research.legacy_completed"),
                     Component.translatable("knowledge.frostedresearch.research.legacy_completed_explain")));
-            addResearchRewardButton(project.id(), dossierSplit ? dossierLeftX : dossierRightX,
-                    dossierSplit ? dossierLeftW : dossierRightW, dossierBottom);
+            addResearchRewardButton(project.id(), x, w, bottom);
             return;
         }
-
         var run = selectedRun(project.id());
         if (mode == Mode.ABANDON && run != null) {
-            reading.setPosAndSize(dossierRightX, pageTop + 26, dossierRightW, Math.max(24, dossierBottom - pageTop - 56));
+            reading.setPosAndSize(x, pageTop, w, Math.max(24, bottom - pageTop - 26));
             reading.text(List.of(t("research.abandon.question"), t("research.abandon.explain")));
-            int half = (dossierRightW - 6) / 2;
-            button(dossierRightX, dossierBottom - 20, half, 19, t("research.abandon.confirm"), false, () -> {
+            int half = (w - 6) / 2;
+            button(x, bottom - 20, half, 19, t("research.abandon.confirm"), false, () -> {
                 send(Action.ABANDON_RESEARCH, List.of(), run.id(), "", "");
                 mode = Mode.READ;
                 rebuild();
             }).danger();
-            button(dossierRightX + half + 6, dossierBottom - 20, dossierRightW - half - 6, 19, t("cancel"), true, () -> {
+            button(x + half + 6, bottom - 20, w - half - 6, 19, t("cancel"), true, () -> {
                 mode = Mode.READ;
                 rebuild();
             });
             return;
         }
-
-        // Multi-run switcher on the left page (or top of single page)
+        reading.setVisible(false);
+        // Several open runs of one project switch above the page.
         var choices = data.openRuns(project.id());
-        int switchX = dossierSplit ? dossierLeftX : dossierRightX;
-        int switchW = dossierSplit ? dossierLeftW : dossierRightW;
-        int switchY = dossierSplit ? pageTop + 44 : pageTop + 2;
         if (run != null && choices.size() > 1) {
             int index = choices.indexOf(run);
-            button(switchX, switchY, 18, 16, Component.literal("‹"), true, () -> {
+            button(x, pageTop, 18, 16, Component.literal("‹"), true, () -> {
                 selectedRuns.put(project.id(), choices.get(Math.floorMod(index - 1, choices.size())).id());
-                requirementIndex = 0;
                 rebuild();
             });
-            button(switchX + 20, switchY, Math.max(20, switchW - 40), 16, KnowledgeJournalData.runLabel(run), true, () -> {
+            button(x + 20, pageTop, Math.max(20, w - 40), 16, KnowledgeJournalData.runLabel(run), true, () -> {
             }).setEnabled(false);
-            button(switchX + switchW - 18, switchY, 18, 16, Component.literal("›"), true, () -> {
+            button(x + w - 18, pageTop, 18, 16, Component.literal("›"), true, () -> {
                 selectedRuns.put(project.id(), choices.get((index + 1) % choices.size()).id());
-                requirementIndex = 0;
                 rebuild();
             });
+            pageTop += 20;
         }
+        var displayed = creativePreviewBack != null ? null
+                : run != null ? run
+                : data.runs.stream().filter(r -> r.project().equals(project.id()) && r.status().equals("completed"))
+                .reduce((a, b) -> b).orElse(null);
+        fillResearchPage(project, run, displayed);
+        dossierPage.setPosAndSize(x, pageTop, w, Math.max(24, bottom - pageTop - 24));
+        add(dossierPage);
+        lifecycleButtons(project, run, x, w, bottom);
+    }
 
-        // Build Right-Page content for active tab
-        int rx = dossierRightX, rw = dossierRightW;
-        int rTop = pageTop + (dossierSplit ? 22 : (run != null && choices.size() > 1 ? 22 : 4));
-        int rBottom = dossierBottom;
-        var requirements = run != null ? run.requirements() : project.requirements();
-        boolean actionable = requirements.stream().anyMatch(r -> !r.type().equals("observation"));
-
-        List<Component> paragraphs = new ArrayList<>();
-        long standby = data.runs.stream().filter(r -> r.project().equals(project.id()) && r.status().equals("standby")).count();
-        if (standby > 0) paragraphs.add(t("research.standby", standby));
-
-        if (projectTab == 0) {
-            paragraphs.add(project.body().getString().isBlank() ? researchState(project) : project.body());
-            if (!dossierSplit && !project.outputTitles().isEmpty()) {
-                paragraphs.add(t("graph.expected_results"));
-                paragraphs.addAll(project.outputTitles());
-            }
-            reading.text(paragraphs);
-            int rightActionH = 0;
-            if (run != null) {
-                int jumpW = Math.min(130, rw);
-                button(rx + rw - jumpW, rBottom - 20, jumpW, 19, t("research.tab.tasks"), true, () -> {
-                    projectTab = 2;
-                    rebuild();
-                }).icon(JournalIcons.EMBLEM_RESEARCH, 10);
-                rightActionH = 24;
-            }
-            reading.setPosAndSize(rx, rTop, rw, Math.max(24, rBottom - rTop - rightActionH - (dossierSplit ? 2 : 26)));
-        } else if (projectTab == 1) {
-            if (project.accessConditions().isEmpty()) {
-                paragraphs.add(t("research.access_none"));
-            } else {
-                paragraphs.add(t("research.access"));
-                Map<String, Integer> rowNumbers = new LinkedHashMap<>();
-                project.accessConditions().forEach(row -> rowNumbers.put(row.id(), rowNumbers.size() + 1));
-                for (var row : project.accessConditions()) {
-                    Component label = row.hidden() ? t("research.unknown_knowledge") : row.title();
-                    paragraphs.add(Component.literal(rowNumbers.get(row.id()) + ". " + (row.hidden() ? "? " : row.met() ? "✓ " : "○ "))
-                            .append(label)
-                            .append(row.required() ? Component.empty() : t("research.reference")));
-                    if (!row.hidden() && !row.hint().getString().isBlank()) paragraphs.add(row.hint());
-                    if (!row.met() && !row.inboxKeys().isEmpty()) paragraphs.add(t("research.inbox_available"));
-                }
-                for (var group : project.groups()) {
-                    paragraphs.add(t("research.access_group", group.conditions().stream()
-                            .map(rowNumbers::get).filter(Objects::nonNull).map(Object::toString)
-                            .collect(java.util.stream.Collectors.joining(", "))));
-                    if (group.hidden() && !group.hint().getString().isBlank()) paragraphs.add(group.hint());
-                }
-            }
-            reading.text(paragraphs);
-            var inboxKey = project.accessConditions().stream().filter(row -> !row.met())
-                    .flatMap(row -> row.inboxKeys().stream()).findFirst();
-            int rightActionH = 0;
-            if (inboxKey.isPresent() && !readOnly() && creativePreviewBack == null) {
-                int bw = Math.min(156, rw);
-                button(rx + rw - bw, rBottom - 20, bw, 19, t("research.inbox_available"), true, () -> {
-                    switchPage(Page.INBOX);
-                    focused = inboxKey.get();
-                    rebuild();
-                });
-                rightActionH = 24;
-            }
-            reading.setPosAndSize(rx, rTop, rw, Math.max(24, rBottom - rTop - rightActionH - (dossierSplit ? 2 : 26)));
-        } else {
-            // Stage Tasks tab (projectTab == 2): Interactive clickable task cards + selected task details + action button
-            var displayed = creativePreviewBack != null ? null
-                    : run != null ? run
-                    : data.runs.stream().filter(r -> r.project().equals(project.id()) && r.status().equals("completed"))
-                    .reduce((a, b) -> b).orElse(null);
-
-            int contentY = rTop;
-            if (requirements.isEmpty()) {
-                if (displayed != null && !displayed.stage().id().isBlank()) {
-                    List.of(displayed.stage().title(), displayed.stage().objective(), displayed.stage().method()).stream()
-                            .filter(text -> !text.getString().isBlank()).forEach(paragraphs::add);
-                    paragraphs.addAll(displayed.stage().conclusions());
-                    if (run != null && !run.stage().available()) paragraphs.add(t("research.stage_unavailable"));
-                }
-                if (!project.staged()) paragraphs.add(t("research.no_steps"));
-                else if (project.completed()) paragraphs.add(t("research.state.completed"));
-                else if (run == null) paragraphs.add(t("research.stage_after_start"));
-                else if (run.stage().available() && run.stage().ready()) paragraphs.add(t("research.stage_ready"));
-                reading.text(paragraphs);
-                reading.setPosAndSize(rx, contentY, rw, Math.max(24, rBottom - contentY - (dossierSplit ? 2 : 26)));
-            } else {
-                requirementIndex = Math.floorMod(requirementIndex, requirements.size());
-                List<ResearchTaskList.Item> cards = new ArrayList<>();
-                for (var req : requirements) {
-                    Component title = requirementTitle(req);
-                    Component progress = run != null ? requirementProgress(req) : Component.empty();
-                    float ratio = requirementRatio(req);
-                    cards.add(new ResearchTaskList.Item(
-                            title, progress, requirementEmblem(req), req.satisfied(), req.optional(),
-                            run != null && actionable, ratio));
-                }
-                int maxCardRows = Math.max(2, Math.min(4, (rBottom - contentY - 76) / 22));
-                int listH = taskList.preferredHeight(maxCardRows);
-                taskList.setPosAndSize(rx, contentY, rw, listH);
-                taskList.items(cards, requirementIndex);
-                add(taskList);
-                contentY += listH + 6;
-
-                var activeReq = requirements.get(requirementIndex);
-                if (!activeReq.method().getString().isBlank()) paragraphs.add(activeReq.method());
-                if (displayed != null && !displayed.stage().id().isBlank()) {
-                    if (!displayed.stage().method().getString().isBlank()) paragraphs.add(displayed.stage().method());
-                    paragraphs.addAll(displayed.stage().conclusions());
-                    if (run != null && !run.stage().available()) paragraphs.add(t("research.stage_unavailable"));
-                }
-                if (run != null) {
-                    paragraphs.addAll(requirementDetails(activeReq, run));
-                } else {
-                    requirements.stream().filter(r -> r.labor() != null).findFirst()
-                            .ifPresent(r -> paragraphs.add(t("research.labor.has_collaboration")));
-                }
-                reading.text(paragraphs);
-
-                int taskActionReserve = 0;
-                if (run != null && actionable && !readOnly() && creativePreviewBack == null) {
-                    int actY = dossierSplit ? rBottom - 20 : rBottom - 43;
-                    int ax = rx, aw = rw;
-                    if (requirements.size() > 1) {
-                        button(rx, actY, 18, 19, Component.literal("‹"), true, () -> {
-                            requirementIndex--;
-                            rebuild();
-                        });
-                        button(rx + rw - 18, actY, 18, 19, Component.literal("›"), true, () -> {
-                            requirementIndex++;
-                            rebuild();
-                        });
-                        ax = rx + 22;
-                        aw = rw - 44;
-                    }
-                    requirementAction(activeReq, run, ax, actY, aw);
-                    taskActionReserve = dossierSplit ? 25 : 48;
-                } else if (!dossierSplit) {
-                    taskActionReserve = 25;
-                }
-                reading.setPosAndSize(rx, contentY, rw, Math.max(20, rBottom - contentY - taskActionReserve));
-            }
+    /** Start, or advance / complete and abandon; in a creative preview the way back to the catalogue. */
+    private void lifecycleButtons(KnowledgeJournalData.Project project, @Nullable KnowledgeJournalData.Run run, int x, int w, int bottom) {
+        if (creativePreviewBack != null) {
+            button(x, bottom - 20, w, 19, Component.literal("‹ ").append(t("research.catalogue")), true, this::closeCreativePreview);
+            return;
         }
-
-        // Lifecycle actions (Start / Advance / Complete / Abandon) anchored at bottom of Left Page (or single page bottom)
-        if (creativePreviewBack != null || readOnly()) return;
-        int lx = dossierSplit ? dossierLeftX : dossierRightX;
-        int lw = dossierSplit ? dossierLeftW : dossierRightW;
+        if (readOnly()) return;
         if (run == null) {
-            if (addResearchRewardButton(project.id(), lx, lw, dossierBottom)) return;
-            boolean startable = project.startStatus().equals("LEARNABLE") && (project.staged() || !requirements.isEmpty());
-            button(lx, dossierBottom - 20, lw, 19, t("research.start"), false,
+            if (addResearchRewardButton(project.id(), x, w, bottom)) return;
+            boolean startable = project.startStatus().equals("LEARNABLE") && (project.staged() || !project.requirements().isEmpty());
+            if (!startable && (project.completed() || project.startStatus().equals("ALREADY_OWNED"))) return;
+            button(x, bottom - 20, w, 19, t("research.start"), false,
                     () -> send(Action.START_RESEARCH, List.of(), project.id(), "", ""))
                     .tooltip(startable ? t("research.start") : researchState(project)).setEnabled(startable);
-            var inboxKey = project.accessConditions().stream().filter(row -> !row.met())
-                    .flatMap(row -> row.inboxKeys().stream()).findFirst();
-            if (inboxKey.isPresent() && projectTab != 1) {
-                button(lx, dossierBottom - 42, lw, 18, t("research.inbox_available"), true, () -> {
-                    switchPage(Page.INBOX);
-                    focused = inboxKey.get();
-                    rebuild();
-                });
-            }
             return;
         }
         boolean staged = !run.stage().id().isBlank();
         boolean canFinish = staged
                 ? run.stage().available() && run.stage().ready()
-                : !requirements.isEmpty() && requirements.stream().allMatch(KnowledgeJournalData.Requirement::satisfied);
-        int abandonW = Math.min(54, lw / 3);
-        int completeW = lw - abandonW - 4;
-        button(lx, dossierBottom - 20, completeW, 19,
+                : !run.requirements().isEmpty() && run.requirements().stream().allMatch(KnowledgeJournalData.Requirement::satisfied);
+        int abandonW = Math.min(54, w / 3);
+        int completeW = w - abandonW - 4;
+        button(x, bottom - 20, completeW, 19,
                 t(staged && !run.stage().last() ? "research.advance_stage" : "research.complete"), false,
                 () -> {
                     if (staged && !run.stage().last())
                         send(Action.ADVANCE_STAGE, List.of(), run.id(), "", "", run.stage().id());
                     else send(Action.COMPLETE_RESEARCH, List.of(), run.id(), "", "");
                 }).setEnabled(canFinish);
-        button(lx + completeW + 4, dossierBottom - 20, abandonW, 19, t("research.abandon"), true, () -> {
+        button(x + completeW + 4, bottom - 20, abandonW, 19, t("research.abandon"), true, () -> {
             mode = Mode.ABANDON;
             rebuild();
         });
+    }
+
+    /** Possible results, the overview, prerequisites, then every step. */
+    private void fillResearchPage(KnowledgeJournalData.Project project, @Nullable KnowledgeJournalData.Run run,
+                                  @Nullable KnowledgeJournalData.Run displayed) {
+        var page = dossierPage;
+        page.begin(project.id() + "/" + (run != null ? run.id() : displayed != null ? displayed.id() : ""));
+        long standby = data.runs.stream().filter(r -> r.project().equals(project.id()) && r.status().equals("standby")).count();
+        if (standby > 0) page.paragraph(t("research.standby", standby), MUTED);
+        if (!project.outcomes().isEmpty()) {
+            page.heading(t("research.outcomes"), JournalIcons.EMBLEM_RESULT);
+            page.outcomes(project.outcomes());
+        }
+        page.paragraph(project.body().getString().isBlank() ? researchState(project) : project.body(), INK);
+        prerequisiteBlocks(page, project, run);
+        stepBlocks(page, project, run, displayed);
+    }
+
+    /** Every prerequisite as an icon, met or not; hovering one names it. */
+    private void prerequisiteBlocks(ResearchDossierPage page, KnowledgeJournalData.Project project, @Nullable KnowledgeJournalData.Run run) {
+        page.gap(3);
+        page.heading(t("research.prerequisites"), JournalIcons.EMBLEM_LOCKED);
+        var rows = project.accessConditions();
+        if (rows.isEmpty()) {
+            page.line(t("research.access_none"), null, MUTED);
+            return;
+        }
+        List<ResearchDossierPage.Prereq> cells = new ArrayList<>();
+        for (var row : rows) {
+            List<Component> tooltip = new ArrayList<>();
+            tooltip.add(row.hidden() ? t("research.unknown_knowledge") : row.required() ? row.title() : row.title().copy().append(t("research.reference")));
+            tooltip.add(t(row.met() ? "research.prerequisite.met" : "research.prerequisite.unmet").copy().withStyle(style -> style.withColor(0xA89A80)));
+            if (!row.hidden()) tooltip.addAll(KnowledgeIcons.wrap(getFont(), row.hint(), 200));
+            if (!row.met() && !row.inboxKeys().isEmpty()) tooltip.add(t("research.inbox_available"));
+            cells.add(new ResearchDossierPage.Prereq(row.glyph(), row.met(), row.hidden(), !row.required(), tooltip));
+        }
+        page.prereqs(cells);
+        for (var group : project.groups())
+            if (group.hidden() && !group.hint().getString().isBlank()) page.paragraph(group.hint(), MUTED);
+        var inboxKey = rows.stream().filter(row -> !row.met()).flatMap(row -> row.inboxKeys().stream()).findFirst();
+        if (inboxKey.isPresent() && run == null && !readOnly() && creativePreviewBack == null)
+            page.buttons(List.of(new ResearchDossierPage.Button(t("research.inbox_available"), JournalIcons.EMBLEM_OBSERVATION, false, true,
+                    List.of(), () -> {
+                switchPage(Page.INBOX);
+                focused = inboxKey.get();
+                rebuild();
+            })));
+    }
+
+    /**
+     * Each step in order. A done step keeps what it held; the step being worked on lists its tasks with progress and
+     * buttons; the steps after it show only their number, as a notebook has no entry for work not yet begun.
+     */
+    private void stepBlocks(ResearchDossierPage page, KnowledgeJournalData.Project project, @Nullable KnowledgeJournalData.Run run,
+                            @Nullable KnowledgeJournalData.Run displayed) {
+        var stages = displayed != null && !displayed.stage().stages().isEmpty() ? displayed.stage().stages() : project.stagePlan();
+        page.gap(3);
+        page.heading(t("research.stages"), JournalIcons.EMBLEM_RESEARCH);
+        if (stages.isEmpty()) {
+            var requirements = run != null ? run.requirements() : project.requirements();
+            String status = run != null ? "current" : project.completed() ? "done" : "upcoming";
+            page.step(1, t("research.tasks"), status, run != null ? done(requirements) : Component.empty());
+            if (requirements.isEmpty()) page.paragraph(t(project.completed() ? "research.state.completed" : "research.no_steps"), MUTED, 14);
+            else taskBlocks(page, run, requirements, run != null);
+            return;
+        }
+        boolean hidden = false;
+        boolean current = false;
+        for (int i = 0; i < stages.size(); i++) {
+            var stage = stages.get(i);
+            if (hidden) {
+                page.step(i + 1, Component.empty(), "hidden", Component.empty());
+                continue;
+            }
+            if (stage.done()) {
+                page.step(i + 1, stage.title(), "done", Component.empty());
+                page.paragraph(stage.objective(), INK, 14);
+                page.paragraph(stage.method(), MUTED, 14);
+                if (!stage.requirements().isEmpty()) taskBlocks(page, null, stage.requirements(), false);
+                else if (!stage.records().isEmpty())
+                    page.items(t("research.step.records"), stage.records().stream().map(KnowledgeJournalData.RecordView::icon).toList(), 14);
+                if (!stage.conclusion().getString().isBlank()) page.paragraph(stage.conclusion(), PINE, 14);
+                page.gap(3);
+            } else if (stage.status().equals("skipped")) {
+                page.step(i + 1, stage.title(), "skipped", t("research.step.skipped"));
+            } else if (run != null && stage.current()) {
+                current = true;
+                currentStep(page, run, i + 1);
+                hidden = true;
+            } else {
+                page.step(i + 1, stage.title(), "upcoming", Component.empty());
+                if (run == null && displayed == null) {
+                    var preview = project.requirements();
+                    if (preview.isEmpty()) page.paragraph(t("research.stage_after_start"), MUTED, 14);
+                    else taskBlocks(page, null, preview, false);
+                }
+                hidden = true;
+            }
+        }
+        // Without a matching stage entry (its definition is gone) the run's tasks still show.
+        if (run != null && !current) currentStep(page, run, stages.size() + 1);
+    }
+
+    private void currentStep(ResearchDossierPage page, KnowledgeJournalData.Run run, int number) {
+        page.step(number, run.stage().title().getString().isBlank() ? t("research.tasks") : run.stage().title(), "current", done(run.requirements()));
+        page.paragraph(run.stage().objective(), INK, 14);
+        page.paragraph(run.stage().method(), MUTED, 14);
+        if (!run.stage().available()) page.paragraph(t("research.stage_unavailable"), CRIMSON, 14);
+        var level = Minecraft.getInstance().level;
+        if (level != null && !run.stage().recipes().isEmpty()) {
+            List<ItemStack> outputs = new ArrayList<>();
+            for (String recipe : run.stage().recipes()) {
+                var id = ResourceLocation.tryParse(recipe);
+                if (id != null) level.getRecipeManager().byKey(id).map(r -> r.getResultItem(level.registryAccess()))
+                        .filter(stack -> !stack.isEmpty()).ifPresent(outputs::add);
+            }
+            page.items(t("research.stage.recipes"), outputs, 14);
+        }
+        taskBlocks(page, run, run.requirements(), true);
+        if (run.requirements().isEmpty() && run.stage().available() && run.stage().ready()) page.paragraph(t("research.stage_ready"), PINE, 14);
+        page.gap(3);
+    }
+
+    /** How many of these tasks are done, such as 「1/3」. */
+    private static Component done(List<KnowledgeJournalData.Requirement> requirements) {
+        if (requirements.isEmpty()) return Component.empty();
+        long done = requirements.stream().filter(KnowledgeJournalData.Requirement::satisfied).count();
+        return Component.literal(done + "/" + requirements.size());
+    }
+
+    /**
+     * Each task as a checklist line with its method and details; on the step being worked on, its progress and buttons.
+     */
+    private void taskBlocks(ResearchDossierPage page, @Nullable KnowledgeJournalData.Run run, List<KnowledgeJournalData.Requirement> requirements,
+                            boolean active) {
+        for (var requirement : requirements) {
+            boolean shownProgress = run != null || requirement.satisfied();
+            page.task(new ResearchDossierPage.Task(requirementTitle(requirement), shownProgress ? requirementProgress(requirement) : Component.empty(),
+                    requirementEmblem(requirement), requirement.satisfied()));
+            page.paragraph(requirement.method(), MUTED, 17);
+            if (requirement.evidence()) evidenceBlocks(page, requirement);
+            if (active && run != null) {
+                taskDetails(page, requirement, run);
+                if (!requirement.satisfied() && !readOnly() && creativePreviewBack == null) page.buttons(requirementButtons(requirement, run));
+            } else if (run == null && !requirement.satisfied() && requirement.labor() != null) {
+                page.paragraph(t("research.labor.has_collaboration"), MUTED, 17);
+            }
+            page.gap(2);
+        }
+    }
+
+    /** The progress of a task being worked on: bars for games, experiments and the institute's work. */
+    private void taskDetails(ResearchDossierPage page, KnowledgeJournalData.Requirement r, KnowledgeJournalData.Run run) {
+        if (r.type().equals("minigame")) {
+            if (!r.satisfied()) page.paragraph(t(minigameKey(r) + "_explain"), MUTED, 17);
+            return;
+        }
+        if (r.sample()) {
+            if (!r.satisfied()) page.paragraph(t("research.sample.explain"), MUTED, 17);
+            return;
+        }
+        if (r.evidence() || r.type().equals("observation")) return;
+        if (r.experiment() && r.count() > 0) {
+            long time = Minecraft.getInstance().level == null ? 0 : Minecraft.getInstance().level.getGameTime();
+            var tables = data.tablesFor(run.id(), r.id());
+            float running = tables.stream().filter(table -> table.status().equals("RUNNING") || table.status().equals("PAUSED"))
+                    .map(table -> table.progressAt(time) / (float) Math.max(1, table.duration())).max(Float::compare).orElse(0f);
+            page.progress(r.count(), Math.min(1f, (r.done() + (r.satisfied() ? 0 : running)) / (float) r.count()),
+                    t("research.experiment.progress", r.done(), r.count()), ACCENT);
+            if (!r.satisfied()) page.paragraph(experimentState(r, tables, time), MUTED, 17);
+        } else if (r.count() > 0) {
+            page.progress(r.count(), Math.min(1f, r.done() / (float) r.count()), t("research.calculation.progress", r.done(), r.count()), ACCENT);
+            if (r.playerRemaining() > 0) page.paragraph(t("research.calculation.explain", GenerateInfo.numberCount(r.level())), MUTED, 17);
+        }
+        if (r.labor() != null) laborNote(page, r, run);
+    }
+
+    /** One line on where the experiment stands: the first table working on it, or that none has chosen it. */
+    private Component experimentState(KnowledgeJournalData.Requirement r, List<KnowledgeJournalData.Table> tables, long time) {
+        if (tables.isEmpty()) return r.playerRemaining() > 0 ? t("research.experiment.no_table") : Component.empty();
+        var table = tables.get(0);
+        Component at = Component.literal(table.pos().getX() + ", " + table.pos().getY() + ", " + table.pos().getZ());
+        return switch (table.status()) {
+            case "RUNNING" -> t("research.experiment.table.running", at, Math.round(100F * table.progressAt(time) / Math.max(1, table.duration())));
+            case "PAUSED" -> t("research.experiment.table.paused", at, Component.translatableWithFallback(
+                    "gui.frostedresearch.experiment.reason." + (table.reason().isEmpty() ? "other" : table.reason()),
+                    Component.translatable("gui.frostedresearch.experiment.reason.other").getString()));
+            default -> !table.preparing() ? t("research.experiment.table.preparing", at)
+                    : table.reason().isEmpty() || table.reason().equals("preparing")
+                    ? t("research.experiment.table.site_preparing", at, table.progress(), table.duration())
+                    : t("research.experiment.table.site_paused", at, Component.translatableWithFallback(
+                    "gui.frostedresearch.experiment.reason." + table.reason(),
+                    Component.translatable("gui.frostedresearch.experiment.reason.other").getString()));
+        };
+    }
+
+    /**
+     * The institute's part as a note on the page: a bar of its days, who works each day, the items it takes from storage
+     * every day, and how the last day went.
+     */
+    private void laborNote(ResearchDossierPage page, KnowledgeJournalData.Requirement r, KnowledgeJournalData.Run run) {
+        var labor = r.labor();
+        double share = labor.share();
+        double done = labor.required() ? Math.min(labor.done(), share)
+                : labor.remaining() <= 1e-6 ? share : Math.max(0, labor.done() - labor.shares() * share);
+        int days = Math.max(1, labor.days());
+        float fraction = share > 1e-6 ? (float) (done / share) : 0f;
+        int whole = Math.min(days, (int) Math.floor(done / Math.max(1, labor.workers()) + 1e-6));
+        page.beginNote();
+        page.line(t(labor.required() ? "research.labor.title" : "research.labor.title_optional"), JournalIcons.EMBLEM_INSTITUTE, INK);
+        page.progress(days, fraction, fraction >= 0.999f ? t("research.labor.complete") : t("research.labor.day_progress", whole, days), PINE);
+        page.line(labor.education() > 0 ? t("research.labor.daily_educated", labor.workers(), education(labor.education()))
+                : t("research.labor.daily", labor.workers()), null, MUTED);
+        page.items(t("research.labor.daily_items"), labor.stacks(), 0);
+        if (!labor.required() && labor.shares() > 0) page.line(t("research.labor.shares", labor.shares()), null, MUTED);
+        if (fraction < 0.999f) page.line(lastLaborDay(run, r), null, MUTED);
+        page.endNote();
+    }
+
+    /** How the institute's last day went for this task. */
+    private Component lastLaborDay(KnowledgeJournalData.Run run, KnowledgeJournalData.Requirement r) {
+        var day = data.laborDay;
+        var allocation = day == null ? null : day.allocation(run.id(), r.id());
+        if (allocation == null) return t(day != null && day.total() <= 1e-6 ? "research.labor.day.idle" : "research.labor.day.none");
+        if (allocation.given() <= 1e-6) return t(allocation.itemsShort() ? "research.labor.day.no_items" : "research.labor.day.no_workers");
+        return t(allocation.itemsShort() ? "research.labor.day.short" : "research.labor.day.worked", workerDays(allocation.given()));
+    }
+
+    /** Worker-days as a whole number when whole, else to one decimal. */
+    private static String workerDays(double value) {
+        double safe = Double.isFinite(value) && value > 0 ? value : 0;
+        return Math.abs(safe - Math.rint(safe)) < 0.05 ? Long.toString(Math.round(safe)) : String.format(Locale.ROOT, "%.1f", safe);
+    }
+
+    /** One row per evidence slot: the record that would fill it, or why it is still empty. */
+    private void evidenceBlocks(ResearchDossierPage page, KnowledgeJournalData.Requirement requirement) {
+        if (requirement.slotViews().isEmpty()) {
+            if (!requirement.satisfied()) return;
+            page.paragraph(t("research.evidence.used"), MUTED, 17);
+            requirement.bound().forEach(key -> page.paragraph(data.title(key), MUTED, 24));
+            return;
+        }
+        for (int i = 0; i < requirement.slotViews().size(); i++) {
+            var view = requirement.slotViews().get(i);
+            if (view.filled()) {
+                page.slot(i, view, Component.empty(), INK, recordTooltip(view.record()));
+                continue;
+            }
+            Component reason = slotReason(view);
+            List<Component> tooltip = new ArrayList<>(KnowledgeIcons.wrap(getFont(), reason, 200));
+            if (view.candidate() != null) {
+                tooltip.add(Component.empty());
+                tooltip.addAll(recordTooltip(view.candidate()));
+            }
+            page.slot(i, view, reason, view.reason().equals("none") ? MUTED : AMBER, tooltip);
+        }
+    }
+
+    /** A record's name and what it noted, from the archive when the record is still there. */
+    private List<Component> recordTooltip(KnowledgeJournalData.RecordView record) {
+        List<Component> lines = new ArrayList<>();
+        lines.add(record.title());
+        var entry = data.entry(record.key());
+        if (entry != null) lines.addAll(entry.summary());
+        else if (!record.place().getString().isBlank()) lines.add(record.place());
+        return lines;
+    }
+
+    /** Why a slot is empty, naming the record that could not be used and the slot it clashes with. */
+    private static Component slotReason(KnowledgeJournalData.SlotView view) {
+        var candidate = view.candidate();
+        Component name = candidate == null ? t("history.record") : candidate.title();
+        if (view.reason().equals("shared")) return t("research.evidence.slot.shared", name);
+        if (!view.reason().equals("conflict")) return t("research.evidence.slot.none");
+        if (view.other() < 0) return t("research.evidence.slot.mismatch_any", name);
+        int other = view.other() + 1;
+        String operator = view.operator();
+        if (view.kind().equals("distance")) {
+            if (operator.equals("lt") || operator.equals("lte")) return t("research.evidence.slot.too_far", name, other);
+            if (operator.equals("gt") || operator.equals("gte")) return t("research.evidence.slot.too_close", name, other);
+            return t("research.evidence.slot.mismatch", name, other);
+        }
+        boolean object = view.field().equals("object") || view.field().equals("block_object") || view.field().equals("item_block");
+        if (view.field().equals("biome")) {
+            if (operator.equals("ne") && candidate != null && !candidate.place().getString().isBlank())
+                return t("research.evidence.slot.same_biome", name, candidate.place());
+            if (operator.equals("eq")) return t("research.evidence.slot.other_biome", name, other);
+        } else if (object) {
+            if (operator.equals("ne")) return t("research.evidence.slot.same_object", name);
+            if (operator.equals("eq")) return t("research.evidence.slot.other_object", name, other);
+        }
+        return t("research.evidence.slot.mismatch", name, other);
     }
 
     private KnowledgeJournalData.Run selectedRun(String project) {
@@ -1103,17 +1134,13 @@ public final class KnowledgeLayer extends UILayer {
         return true;
     }
 
-    private void requirementAction(KnowledgeJournalData.Requirement requirement, KnowledgeJournalData.Run run, int x, int y, int w) {
-        if (requirement.type().equals("observation")) return;
-        if (requirement.satisfied()) {
-            button(x, y, w, 19, t("research.requirement_done"), true, () -> {
-            }).icon(JournalIcons.MINI_CHECK_ON, 10).setEnabled(false);
-            return;
-        }
+    /** The buttons a task offers on the step being worked on. */
+    private List<ResearchDossierPage.Button> requirementButtons(KnowledgeJournalData.Requirement requirement, KnowledgeJournalData.Run run) {
+        if (requirement.type().equals("observation")) return List.of();
         if (requirement.type().equals("minigame")) {
             boolean foldline = isFoldline(requirement);
             var label = t(minigameKey(requirement) + "_start");
-            button(x, y, w, 19, label, false, () -> {
+            return List.of(new ResearchDossierPage.Button(label, JournalIcons.EMBLEM_DESK, true, true, List.of(), () -> {
                 if (getParent() instanceof DrawDeskScreen desk) {
                     var project = researchProject(run.project());
                     var title = project == null ? label : project.title();
@@ -1122,44 +1149,34 @@ public final class KnowledgeLayer extends UILayer {
                     else if (foldline) desk.openFoldline(run.id(), requirement.id(), title);
                     else desk.openAirflow(run.id(), requirement.id(), title);
                 }
-            }).icon(JournalIcons.EMBLEM_DESK, 11);
-            return;
+            }));
         }
-        if (requirement.sample()) {
-            button(x, y, w, 19, t("research.sample.submit"), false,
-                    () -> send(Action.SUBMIT_SAMPLE, List.of(), run.id(), "", "", requirement.id()))
-                    .tooltip(t("research.sample.explain"));
-            return;
-        }
-        if (requirement.labor() != null && requirement.playerRemaining() == 0) {
-            button(x, y, w, 19, t("research.labor.waiting"), true, () -> {
-            }).icon(JournalIcons.EMBLEM_INSTITUTE, 11).tooltip(t("research.labor.waiting.explain")).setEnabled(false);
-            return;
-        }
+        if (requirement.sample())
+            return List.of(new ResearchDossierPage.Button(t("research.sample.submit"), null, true, true, List.of(t("research.sample.explain")),
+                    () -> send(Action.SUBMIT_SAMPLE, List.of(), run.id(), "", "", requirement.id())));
+        // The institute's note and the experiment table show the rest; nothing to press here.
+        if (requirement.labor() != null && requirement.playerRemaining() == 0) return List.of();
         if (requirement.experiment()) {
-            button(x, y, w, 19, t("research.experiment.at_table"), true, () -> {
-            }).icon(JournalIcons.EMBLEM_EXPERIMENT, 11).tooltip(t("research.experiment.explain", requirement.duration() / 20)).setEnabled(false);
-            return;
+            // Cheat mode only: a started run of this experiment can skip its wait.
+            var player = Minecraft.getInstance().player;
+            boolean started = data.tablesFor(run.id(), requirement.id()).stream()
+                    .anyMatch(table -> table.status().equals("RUNNING") || table.status().equals("PAUSED"));
+            if (player == null || !player.hasPermissions(2) || !started) return List.of();
+            return List.of(new ResearchDossierPage.Button(t("research.experiment.skip"), JournalIcons.EMBLEM_EXPERIMENT, false, true,
+                    List.of(t("research.experiment.skip.explain")),
+                    () -> send(Action.SKIP_EXPERIMENT, List.of(), run.id(), "", "", requirement.id())));
         }
-        if (requirement.evidence()) {
-            button(x, y, w, 19, t("research.evidence.submit"), false,
-                    () -> send(Action.SUBMIT_EVIDENCE, List.of(), run.id(), "", "", requirement.id()))
-                    .icon(JournalIcons.EMBLEM_OBSERVATION, 11)
-                    .tooltip(t(requirement.ready() ? "research.evidence.ready" : "research.evidence.not_ready"))
-                    .setEnabled(requirement.ready());
-            return;
-        }
-        if (calculating(run, requirement)) {
-            int half = (w - 4) / 2;
-            button(x, y, half, 19, t("research.calculation.continue"), false, back);
-            button(x + half + 4, y, w - half - 4, 19, t("research.calculation.stop"), true,
-                    () -> send(Action.STOP_CALCULATION, List.of(), run.id(), "", "", requirement.id()));
-        } else {
-            button(x, y, w, 19, t("research.calculation.start"), false,
-                    () -> send(Action.CALCULATE, List.of(), run.id(), "", "", requirement.id()))
-                    .icon(JournalIcons.EMBLEM_DESK, 11)
-                    .tooltip(t("research.calculation.explain", GenerateInfo.numberCount(requirement.level())));
-        }
+        if (requirement.evidence())
+            return List.of(new ResearchDossierPage.Button(t("research.evidence.submit"), JournalIcons.EMBLEM_OBSERVATION, true, requirement.ready(),
+                    List.of(t(requirement.ready() ? "research.evidence.ready" : "research.evidence.not_ready")),
+                    () -> send(Action.SUBMIT_EVIDENCE, List.of(), run.id(), "", "", requirement.id())));
+        if (calculating(run, requirement))
+            return List.of(new ResearchDossierPage.Button(t("research.calculation.continue"), null, true, true, List.of(), back),
+                    new ResearchDossierPage.Button(t("research.calculation.stop"), null, false, true, List.of(),
+                            () -> send(Action.STOP_CALCULATION, List.of(), run.id(), "", "", requirement.id())));
+        return List.of(new ResearchDossierPage.Button(t("research.calculation.start"), JournalIcons.EMBLEM_DESK, true, true,
+                List.of(t("research.calculation.explain", GenerateInfo.numberCount(requirement.level()))),
+                () -> send(Action.CALCULATE, List.of(), run.id(), "", "", requirement.id())));
     }
 
     private boolean calculating(KnowledgeJournalData.Run run, KnowledgeJournalData.Requirement requirement) {
@@ -1228,108 +1245,16 @@ public final class KnowledgeLayer extends UILayer {
         Component own = r.experiment() ? t("research.experiment.progress", r.done(), r.count()) : t("research.calculation.progress", r.done(), r.count());
         var labor = r.labor();
         if (labor == null || !labor.required()) return own;
-        Component institute = t("research.labor.days", days(labor.done() / labor.workers()), labor.days());
+        // Whole days only: the bar on the page shows how far into the next day the institute is.
+        int whole = (int) Math.floor(Math.min(labor.done(), labor.share()) / Math.max(1, labor.workers()) + 1e-6);
+        Component institute = t("research.labor.days", Math.min(whole, labor.days()), labor.days());
         return r.count() == 0 ? institute : t("research.labor.with", own, institute);
-    }
-
-    private List<Component> experimentDetails(KnowledgeJournalData.Requirement r, KnowledgeJournalData.Run run) {
-        List<Component> lines = new ArrayList<>();
-        long time = Minecraft.getInstance().level == null ? 0 : Minecraft.getInstance().level.getGameTime();
-        var tables = data.tablesFor(run.id(), r.id());
-        if (tables.isEmpty() && !r.satisfied() && r.playerRemaining() > 0) lines.add(t("research.experiment.no_table"));
-        for (var table : tables) {
-            Component at = Component.literal(table.pos().getX() + ", " + table.pos().getY() + ", " + table.pos().getZ());
-            lines.add(switch (table.status()) {
-                case "RUNNING" -> t("research.experiment.table.running", at,
-                        Math.round(100F * table.progressAt(time) / Math.max(1, table.duration())));
-                case "PAUSED" -> t("research.experiment.table.paused", at, Component.translatableWithFallback(
-                        "gui.frostedresearch.experiment.reason." + (table.reason().isEmpty() ? "other" : table.reason()),
-                        Component.translatable("gui.frostedresearch.experiment.reason.other").getString()));
-                default -> !table.preparing() ? t("research.experiment.table.preparing", at)
-                        : table.reason().isEmpty() || table.reason().equals("preparing")
-                        ? t("research.experiment.table.site_preparing", at, table.progress(), table.duration())
-                        : t("research.experiment.table.site_paused", at, Component.translatableWithFallback(
-                        "gui.frostedresearch.experiment.reason." + table.reason(),
-                        Component.translatable("gui.frostedresearch.experiment.reason.other").getString()));
-            });
-        }
-        for (var need : r.setup().needs()) {
-            lines.add(need.key().equals("need.bench") || need.key().equals("need.bench.extra")
-                    ? t("research.experiment.benches", need.component()) : t("research.experiment.need", need.component()));
-        }
-        return lines;
-    }
-
-    private List<Component> requirementDetails(KnowledgeJournalData.Requirement r, KnowledgeJournalData.Run run) {
-        List<Component> lines = new ArrayList<>();
-        if (r.type().equals("observation")) return lines;
-        if (r.type().equals("minigame")) {
-            lines.add(t(minigameKey(r) + "_explain"));
-            return lines;
-        }
-        if (r.sample()) {
-            lines.add(t("research.sample.explain"));
-            return lines;
-        }
-        if (r.experiment()) {
-            if (r.count() > 0) lines.add(t("research.experiment.explain", r.duration() / 20));
-            if (r.setup() != null) lines.addAll(experimentDetails(r, run));
-            return lines;
-        }
-        if (!r.evidence()) {
-            if (r.count() > 0) lines.add(t("research.calculation.explain", GenerateInfo.numberCount(r.level())));
-            if (r.labor() != null) lines.addAll(laborDetails(r, run));
-            return lines;
-        }
-        if (r.satisfied()) {
-            lines.add(t("research.evidence.used"));
-            r.bound().forEach(key -> lines.add(data.title(key)));
-            return lines;
-        }
-        for (int i = 0; i < r.slots().size(); i++) {
-            lines.add(r.slots().get(i) == 0 ? t("research.evidence.slot_none", i + 1) : t("research.evidence.slot", i + 1, r.slots().get(i)));
-        }
-        return lines;
-    }
-
-    private List<Component> laborDetails(KnowledgeJournalData.Requirement r, KnowledgeJournalData.Run run) {
-        var labor = r.labor();
-        List<Component> lines = new ArrayList<>();
-        Component who = labor.education() > 0
-                ? t("research.labor.workers_educated", labor.workers(), education(labor.education()))
-                : t("research.labor.workers", labor.workers());
-        lines.add(t(labor.required() ? "research.labor.required" : "research.labor.optional", who, labor.days()));
-        if (!labor.items().isEmpty()) {
-            MutableComponent items = Component.empty();
-            for (int i = 0; i < labor.items().size(); i++) {
-                if (i > 0) items.append(t("research.labor.item_separator"));
-                items.append(labor.items().get(i));
-            }
-            lines.add(t("research.labor.items", items));
-        }
-        if (labor.required()) lines.add(t("research.labor.progress", days(Math.min(labor.done(), labor.share())), days(labor.share())));
-        else {
-            double current = labor.remaining() <= 1e-6 ? labor.share() : labor.done() - labor.shares() * labor.share();
-            lines.add(t("research.labor.progress", days(Math.max(0, current)), days(labor.share())));
-            if (labor.shares() > 0) lines.add(t("research.labor.shares", labor.shares()));
-        }
-        var day = data.laborDay;
-        var allocation = day == null ? null : day.allocation(run.id(), r.id());
-        if (allocation == null) lines.add(t(day != null && day.total() <= 1e-6 ? "research.labor.last_idle" : "research.labor.none_yet"));
-        else if (allocation.given() <= 1e-6)
-            lines.add(t(allocation.itemsShort() ? "research.labor.last_no_items" : "research.labor.last_no_workers"));
-        else lines.add(t(allocation.itemsShort() ? "research.labor.last_short" : "research.labor.last", days(allocation.given())));
-        return lines;
     }
 
     private static Component education(int level) {
         return Component.translatable("gui.frostedheart.town_manager.education_level." + level);
     }
 
-    private static String days(double value) {
-        double safe = Double.isFinite(value) && value > 0 ? value : 0;
-        return String.format(Locale.ROOT, "%.2f", Math.floor(safe * 100 + 1e-6) / 100);
-    }
 
     private Component capacityLine(Page shown) {
         var capacity = data.capacity;
@@ -1414,17 +1339,15 @@ public final class KnowledgeLayer extends UILayer {
         return CRIMSON;
     }
 
-    /** Opens the research page directly onto a project's full double-page dossier. */
+    /** Opens the research page with a project chosen. */
     void openResearch(String project) {
         switchPage(Page.RESEARCH);
         focusedProject = project;
-        projectDetails = true;
-        projectTab = 0;
         rowsDirty = true;
         rebuild();
     }
 
-    /** Opens an inspection-only project dossier without changing discoveries, runs or recipe access. */
+    /** Opens an inspection-only project page without changing discoveries, runs or recipe access. */
     public void openCreativeProject(String project, Runnable returnToArchive) {
         chooseOpeningPage = false;
         refreshSnapshot();
@@ -1631,7 +1554,7 @@ public final class KnowledgeLayer extends UILayer {
                                 ? KnowledgePresentation.status(entry.status())
                                 : entry.summary().isEmpty() ? KnowledgePresentation.subtype(entry.subtype()) : entry.summary().get(0);
                         rows.add(new JournalList.Row(entry.key(), entry.title(), sub, entry.icon(), emblem,
-                                false, values.size() > 1 ? 1 : 0, accent));
+                                false, values.size() > 1 ? 1 : 0, accent, -1f, entry.glyph()));
                     }
                 }
             }
@@ -1653,7 +1576,7 @@ public final class KnowledgeLayer extends UILayer {
                     progress = 1f;
                 }
                 rows.add(new JournalList.Row(project.id(), project.title(), researchState(project),
-                        ItemStack.EMPTY, JournalIcons.EMBLEM_RESEARCH, false, 0, researchAccent(project), progress));
+                        ItemStack.EMPTY, JournalIcons.EMBLEM_RESEARCH, false, 0, researchAccent(project), progress, project.glyph()));
             }
         } else {
             for (int i = 0; i < data.hintGroups.size(); i++) {
@@ -1711,7 +1634,6 @@ public final class KnowledgeLayer extends UILayer {
         } else if (row.value() instanceof Integer i) {
             hintIndex = i;
         } else if (row.value() instanceof String project && page == Page.RESEARCH) {
-            if (!project.equals(focusedProject)) requirementIndex = 0;
             focusedProject = project;
             mode = Mode.READ;
         }
@@ -1720,7 +1642,6 @@ public final class KnowledgeLayer extends UILayer {
 
     private void switchPage(Page next) {
         chooseOpeningPage = false;
-        projectDetails = false;
         closeGraphSheet();
         notice = Component.empty();
         rowsDirty = true;
@@ -1731,7 +1652,6 @@ public final class KnowledgeLayer extends UILayer {
         focused = null;
         focusedInspiration = null;
         focusedProject = null;
-        requirementIndex = 0;
         hintIndex = -1;
         statusFilter = "";
         subtype = "";
@@ -1754,17 +1674,13 @@ public final class KnowledgeLayer extends UILayer {
         rebuild();
     }
 
-    private void closeProjectDetails() {
-        if (creativePreviewBack != null) {
-            var returnToArchive = creativePreviewBack;
-            creativePreviewBack = null;
-            projectDetails = false;
-            returnToArchive.run();
-            return;
-        }
-        projectDetails = false;
-        mode = Mode.READ;
-        rebuild();
+    /** Leaves a creative preview for the catalogue it was opened from. */
+    private void closeCreativePreview() {
+        if (creativePreviewBack == null) return;
+        var returnToArchive = creativePreviewBack;
+        creativePreviewBack = null;
+        focusedProject = null;
+        returnToArchive.run();
     }
 
     public boolean goBack() {
@@ -1786,8 +1702,8 @@ public final class KnowledgeLayer extends UILayer {
             rebuild();
             return true;
         }
-        if (projectDetails) {
-            closeProjectDetails();
+        if (creativePreviewBack != null) {
+            closeCreativePreview();
             return true;
         }
         return false;
@@ -1837,7 +1753,6 @@ public final class KnowledgeLayer extends UILayer {
     }
 
     public void receiveReply(CompoundTag payload) {
-        if (projectDetails && payload.getString("message").equals("research.start.success")) projectTab = 2;
         if (payload.contains("nesting") || payload.contains("airflow") || payload.getString("action").endsWith("_FOLDLINE")) return;
         if (payload.contains("link_state")) {
             String linkState = payload.getString("link_state");
@@ -1967,6 +1882,7 @@ public final class KnowledgeLayer extends UILayer {
             case "research.completed" -> "research.msg.completed";
             case "research.unmet" -> "research.msg.unmet";
             case "research.abandoned" -> "research.msg.abandoned";
+            case "research.experiment.skipped" -> "research.experiment.skipped";
             default -> "status.unchanged";
         });
     }
@@ -1978,7 +1894,7 @@ public final class KnowledgeLayer extends UILayer {
     @Override
     public void tick() {
         if (creativePreviewBack != null && (Minecraft.getInstance().player == null || !Minecraft.getInstance().player.isCreative())) {
-            closeProjectDetails();
+            closeCreativePreview();
             return;
         }
         if (noticeTicks > 0 && --noticeTicks == 0) notice = Component.empty();
@@ -2036,10 +1952,6 @@ public final class KnowledgeLayer extends UILayer {
     public void drawBackground(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
         if (mode == Mode.TOOLS) {
             drawToolsBackground(g, x, y, w, h);
-            return;
-        }
-        if (page == Page.RESEARCH && projectDetails) {
-            drawProjectDossierBackground(g, x, y, w, h);
             return;
         }
         if (page == Page.RELATIONS) {
@@ -2113,9 +2025,10 @@ public final class KnowledgeLayer extends UILayer {
                 JournalDraw.brassRule(g, rx, ry + 28, rw);
                 return;
             }
-            JournalDraw.specimenMount(g, rx, ry + 1, 24, null, JournalIcons.EMBLEM_RESEARCH);
-            Component state = researchState(project);
-            int accent = researchAccent(project);
+            KnowledgeIcons.mounted(g, rx, ry + 1, 24, project.glyph(), false);
+            Component state = creativePreviewBack != null
+                    ? Component.translatable("gui.frostedresearch.archive.new_projects.preview") : researchState(project);
+            int accent = creativePreviewBack != null ? GOLD : researchAccent(project);
             int stampW = JournalDraw.stamp(g, getFont(), state, rx + rw - 2, ry + 4, accent, -3.5f);
             g.drawString(getFont(), JournalDraw.clip(getFont(), project.title(), Math.max(24, rw - 32 - stampW)),
                     rx + 29, ry + 3, INK, false);
@@ -2124,27 +2037,6 @@ public final class KnowledgeLayer extends UILayer {
             g.drawString(getFont(), JournalDraw.clip(getFont(), sub, Math.max(24, rw - 32 - stampW)),
                     rx + 29, ry + 15, MUTED, false);
             JournalDraw.brassRule(g, rx, ry + 29, rw);
-
-            int cy = ry + 36;
-            if (run != null) {
-                long done = run.requirements().stream().filter(KnowledgeJournalData.Requirement::satisfied).count();
-                int total = run.requirements().size();
-                float share = total > 0 ? done / (float) total : 0f;
-                JournalDraw.progressBar(g, rx, cy, rw, 8, share, accent, false);
-                cy += 14;
-            }
-            if (!project.outputTitles().isEmpty()) {
-                g.drawString(getFont(), t("graph.expected_results"), rx, cy, MUTED, false);
-                cy += 11;
-                int chipX = rx;
-                for (var out : project.outputTitles()) {
-                    int maxChipW = Math.max(48, (rw - 4) / 2);
-                    int cw = JournalDraw.emblemChip(g, getFont(), JournalIcons.EMBLEM_RESULT, out, chipX, cy,
-                            Math.min(maxChipW, rx + rw - chipX), GOLD);
-                    chipX += cw + 4;
-                    if (chipX > rx + rw - 46) break;
-                }
-            }
             return;
         }
 
@@ -2179,9 +2071,7 @@ public final class KnowledgeLayer extends UILayer {
             return;
         }
 
-        CTextureIcon emblem = entry.key().kind() == KnowledgeKey.Kind.OBSERVATION
-                ? null : JournalIcons.emblemFor(entry.key().kind(), entry.subtype());
-        JournalDraw.specimenMount(g, rx, ry + 1, 24, entry.icon(), emblem);
+        KnowledgeIcons.mounted(g, rx, ry + 1, 24, entry.glyph(), false);
         Component stampText = page == Page.INBOX
                 ? KnowledgePresentation.status(entry.status())
                 : entry.active() ? KnowledgePresentation.status("ACTIVE") : t("filter.dormant");
@@ -2199,121 +2089,6 @@ public final class KnowledgeLayer extends UILayer {
         JournalDraw.brassRule(g, rx, ry + 29, rw);
     }
 
-    private void drawProjectDossierBackground(GuiGraphics g, int x, int y, int w, int h) {
-        int coverTop = KnowledgeLayout.TAB_BAND;
-        int pageTop = coverTop + 11;
-        drawLedgerSpread(g, x, y, w, h, coverTop, dossierSpineX, COVER_INSET);
-
-        var project = researchProject(focusedProject);
-        if (project == null) return;
-        var run = selectedRun(project.id());
-
-        // Left Page: Dossier Cover, Status Stamp, Progress, Current Stage Card, Expected Results
-        if (dossierSplit) {
-            int lx = x + dossierLeftX, ly = y + pageTop, lw = dossierLeftW;
-            JournalDraw.specimenMount(g, lx, ly + 1, 24, null, JournalIcons.EMBLEM_RESEARCH);
-            int titleW = lw - 29;
-            var titleLines = getFont().split(project.title(), Math.max(20, titleW));
-            for (int i = 0; i < Math.min(2, titleLines.size()); i++) {
-                g.drawString(getFont(), titleLines.get(i), lx + 29, ly + 2 + i * 10, INK, false);
-            }
-            int cy = ly + 28;
-            Component state = creativePreviewBack != null
-                    ? Component.translatable("gui.frostedresearch.archive.new_projects.preview")
-                    : researchState(project);
-            int accent = creativePreviewBack != null ? GOLD : researchAccent(project);
-            JournalDraw.stamp(g, getFont(), state, lx + lw - 2, cy - 1, accent, -2.5f);
-            cy += 17;
-
-            // Leave space if multi-run switcher buttons occupy this band
-            if (run != null && data.openRuns(project.id()).size() > 1) {
-                cy += 20;
-            }
-
-            JournalDraw.brassRule(g, lx, cy, lw);
-            cy += 7;
-
-            int bottomGuard = y + dossierBottom - 26;
-            if (run == null && project.accessConditions().stream().anyMatch(c -> !c.met() && !c.inboxKeys().isEmpty()) && projectTab != 1) {
-                bottomGuard -= 22;
-            }
-
-            // Progress bar for active runs
-            if (run != null && !run.requirements().isEmpty() && cy + 16 < bottomGuard) {
-                long done = run.requirements().stream().filter(KnowledgeJournalData.Requirement::satisfied).count();
-                int total = run.requirements().size();
-                JournalDraw.progressBar(g, lx, cy, lw, 8, done / (float) total, accent, false);
-                cy += 12;
-            }
-
-            // Current stage pinned card (content-fitted height when staged and active)
-            if (run != null && !run.stage().id().isBlank() && cy + 28 < bottomGuard) {
-                var objLines = run.stage().objective().getString().isBlank()
-                        ? List.<net.minecraft.util.FormattedCharSequence>of()
-                        : getFont().split(run.stage().objective(), Math.max(20, lw - 14));
-                int objRows = Math.min(2, objLines.size());
-                boolean hasRecipes = !run.stage().recipes().isEmpty() && Minecraft.getInstance().level != null;
-                long stageDone = run.requirements().stream().filter(KnowledgeJournalData.Requirement::satisfied).count();
-                int stageTotal = run.requirements().size();
-                int neededH = 18 + (objRows > 0 ? objRows * 10 + 3 : (stageTotal > 0 ? 11 : 2)) + (hasRecipes ? 19 : 0);
-                int cardH = Math.max(26, Math.min(bottomGuard - cy - 4, neededH));
-                JournalDraw.pinnedCard(g, lx, cy, lw, cardH, JournalIcons.PIN_TEAL);
-                g.drawString(getFont(), JournalDraw.clip(getFont(), run.stage().title(), lw - 14), lx + 7, cy + 6, ACCENT, false);
-                int sy = cy + 17;
-                if (objRows > 0) {
-                    for (int i = 0; i < objRows && sy + 9 < cy + cardH - 3; i++, sy += 10) {
-                        g.drawString(getFont(), objLines.get(i), lx + 7, sy, INK, false);
-                    }
-                } else if (stageTotal > 0 && sy + 9 <= cy + cardH - 3) {
-                    g.drawString(getFont(), t("research.state.running", stageDone, stageTotal), lx + 7, sy, MUTED, false);
-                    sy += 11;
-                }
-                // Miniature temporary recipe icons along bottom of stage card when room allows
-                if (hasRecipes && sy + 16 <= cy + cardH - 2) {
-                    var level = Minecraft.getInstance().level;
-                    int ix = lx + 7;
-                    for (String recipe : run.stage().recipes()) {
-                        if (ix + 16 > lx + lw - 6) break;
-                        var opt = level.getRecipeManager().byKey(new ResourceLocation(recipe));
-                        if (opt.isPresent()) {
-                            ItemStack out = opt.get().getResultItem(level.registryAccess());
-                            if (!out.isEmpty()) {
-                                g.renderFakeItem(out, ix, sy);
-                                ix += 18;
-                            }
-                        }
-                    }
-                }
-                cy += cardH + 6;
-            }
-
-            // Expected results section
-            if (!project.outputTitles().isEmpty() && cy + 26 < bottomGuard) {
-                g.drawString(getFont(), t("graph.expected_results"), lx, cy, MUTED, false);
-                cy += 11;
-                for (var out : project.outputTitles()) {
-                    if (cy + 16 > bottomGuard) break;
-                    JournalDraw.emblemChip(g, getFont(), JournalIcons.EMBLEM_RESULT, out, lx, cy, lw, GOLD);
-                    cy += 17;
-                }
-            }
-        }
-
-        // Right Page section heading above content
-        int rx = x + dossierRightX, ry = y + pageTop, rw = dossierRightW;
-        if (dossierSplit) {
-            Component heading = mode == Mode.ABANDON ? t("research.abandon.title")
-                    : projectTab == 0 ? t("research.tab.description")
-                    : projectTab == 1 ? t("research.tab.knowledge")
-                    : t("research.tab.tasks");
-            CTextureIcon em = projectTab == 0 ? JournalIcons.EMBLEM_RESEARCH
-                    : projectTab == 1 ? JournalIcons.EMBLEM_LOCKED : JournalIcons.EMBLEM_EXPERIMENT;
-            em.draw(g, rx, ry + 1, 14, 14);
-            g.drawString(getFont(), heading, rx + 18, ry + 4, mode == Mode.ABANDON ? CRIMSON : INK, false);
-            JournalDraw.brassRule(g, rx, ry + 17, rw);
-        }
-    }
-
     private void drawToolsBackground(GuiGraphics g, int x, int y, int w, int h) {
         // Outer leather-and-brass cover framing both the left wooden inventory and right parchment work sheet
         JournalIcons.COVER.draw(g, x, y, w, h);
@@ -2324,9 +2099,7 @@ public final class KnowledgeLayer extends UILayer {
         g.drawString(getFont(), t("tools.current_note"), x + 21, y + 20, MUTED, false);
         var opened = data.entry(focused);
         if (opened != null) {
-            CTextureIcon em = opened.key().kind() == KnowledgeKey.Kind.OBSERVATION
-                    ? null : JournalIcons.emblemFor(opened.key().kind(), opened.subtype());
-            JournalDraw.specimenMount(g, x + 22, y + 36, 20, opened.icon(), em);
+            KnowledgeIcons.mounted(g, x + 22, y + 36, 20, opened.glyph(), false);
         } else {
             JournalIcons.SLOT.draw(g, x + 22, y + 36, 20, 20);
             TechIcons.Question.draw(g, x + 24, y + 38, 16, 16);

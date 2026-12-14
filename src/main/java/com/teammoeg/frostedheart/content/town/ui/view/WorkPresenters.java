@@ -120,6 +120,12 @@ public final class WorkPresenters {
      */
     public static void crewNotes(List<Note> notes, List<Resident> residents, List<Person> people, Map<BlockPos, AbstractTownBuilding> buildings,
                                  Component noun, Component signer) {
+        crewNotes(notes, residents, people, buildings, noun, signer, true);
+    }
+
+    /** {@link #crewNotes} whose unfit-worker note names a missing nutrient only with food nutrition knowledge. */
+    public static void crewNotes(List<Note> notes, List<Resident> residents, List<Person> people, Map<BlockPos, AbstractTownBuilding> buildings,
+                                 Component noun, Component signer, boolean nutritionUnlocked) {
         if (residents.isEmpty()) {
             notes.add(BoardPresenters.improve("no_workers", b("work.note.no_workers", noun), b("work.note.no_workers.action"), signer));
             return;
@@ -127,7 +133,7 @@ public final class WorkPresenters {
         for (int i = 0; i < people.size(); i++) {
             // Someone fit is off only because the building stopped, and the building's own note already says why.
             if (people.get(i).duty() == Duty.ON_DUTY || BoardPresenters.fitToWork(residents.get(i))) continue;
-            notes.add(BoardPresenters.unfitNote(residents.get(i), people.get(i), people, buildings));
+            notes.add(BoardPresenters.unfitNote(residents.get(i), people.get(i), people, buildings, nutritionUnlocked));
             return;
         }
     }

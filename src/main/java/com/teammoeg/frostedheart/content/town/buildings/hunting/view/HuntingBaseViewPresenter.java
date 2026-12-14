@@ -54,7 +54,12 @@ public final class HuntingBaseViewPresenter {
     private static final int MAX_IMPROVEMENTS = 3, MAX_NOTES = 6;
 
     public record Inputs(@Nullable HuntingBaseBuilding building, BlockPos pos, List<Resident> residents, @Nullable TeamTown town,
-                         String townName, long townDay) {
+                         String townName, long townDay, boolean nutritionUnlocked) {
+        /** Inputs for callers that do not depend on the viewer's food nutrition knowledge. */
+        public Inputs(@Nullable HuntingBaseBuilding building, BlockPos pos, List<Resident> residents, @Nullable TeamTown town,
+                      String townName, long townDay) {
+            this(building, pos, residents, town, townName, townDay, true);
+        }
     }
 
     private HuntingBaseViewPresenter() {
@@ -151,7 +156,7 @@ public final class HuntingBaseViewPresenter {
         if (road != null) notes.add(road);
         Note cold = BoardPresenters.coldNote(temperature, minimum, signer);
         if (cold != null) notes.add(cold);
-        WorkPresenters.crewNotes(notes, in.residents(), people, buildings, t("noun"), signer);
+        WorkPresenters.crewNotes(notes, in.residents(), people, buildings, t("noun"), signer, in.nutritionUnlocked());
         if (reason == TownProductionStopReason.ACCUMULATING)
             notes.add(BoardPresenters.improve("accumulating", t("note.accumulating"), t("note.accumulating.action"), signer));
         if (reason == TownProductionStopReason.TERRAIN_DEPLETED)

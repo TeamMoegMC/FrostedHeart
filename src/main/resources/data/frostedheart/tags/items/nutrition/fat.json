@@ -1,0 +1,38 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "caupona:plump_snail",
+      "required": false
+    },
+    {
+      "id": "caupona:walnut",
+      "required": false
+    },
+    {
+      "id": "create:bar_of_chocolate",
+      "required": false
+    },
+    {
+      "id": "create:chocolate_glazed_berries",
+      "required": false
+    },
+    "frostedheart:cooked_polar_bear_meat",
+    "frostedheart:cooked_whale_meat",
+    "frostedheart:packed_nuts",
+    "frostedheart:polar_bear_meat",
+    "frostedheart:raw_whale_meat",
+    "minecraft:bone",
+    "minecraft:cooked_porkchop",
+    "minecraft:cookie",
+    "minecraft:porkchop",
+    {
+      "id": "stone_age:cooked_fat",
+      "required": false
+    },
+    {
+      "id": "stone_age:fat",
+      "required": false
+    }
+  ]
+}

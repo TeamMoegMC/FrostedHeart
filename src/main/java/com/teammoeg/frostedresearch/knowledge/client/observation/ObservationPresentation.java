@@ -56,9 +56,14 @@ public final class ObservationPresentation {
         } else if (o.type() != Observation.Type.ITEM || !dimension.isEmpty()) lines.add(t("observation.date_unknown"));
         String climate = string(o, "climate"), temperature = string(o, "temperature_type");
         if (!climate.isEmpty() && !climate.equals("none")) lines.add(named("climate", climate));
+        String climateEvent = string(o, "climate_event");
+        if (climateEvent.equals("cold_wave") || climateEvent.equals("warm_current")) lines.add(named("climate_event", climateEvent));
         if (!temperature.isEmpty()) lines.add(named("temperature", temperature));
         String lit = string(o, "block_state.lit"), open = string(o, "block_state.open");
-        if (!lit.isEmpty()) lines.add(t(lit.equals("true") ? "observation.lit" : "observation.unlit"));
+        // A town building core is lit while steam heats it, not while a fire burns in it.
+        boolean steamHeated = !string(o, "context.town_building").isEmpty();
+        if (!lit.isEmpty()) lines.add(t(lit.equals("true") ? steamHeated ? "observation.heated" : "observation.lit"
+                : steamHeated ? "observation.unheated" : "observation.unlit"));
         if (open.equals("true")) lines.add(t("observation.open"));
         return List.copyOf(lines);
     }
@@ -75,10 +80,23 @@ public final class ObservationPresentation {
             if (!(entry.getKey().startsWith("context.") || entry.getKey().startsWith("field.") || entry.getKey().startsWith("item.")) || !Language.getInstance().has(key) || !entry.getValue().known())
                 continue;
             ObservationValue value = entry.getValue();
-            Component shown = value.number().isPresent() ? Component.literal(String.format(Locale.ROOT, "%.1f", value.number().get())) : KnowledgePresentation.text(value.text().orElse(""));
+            Component shown = value.number().isPresent() ? Component.literal(number(value.number().get()))
+                    : valueText(key, value.text().orElse(""));
             lines.add(t("observation.detail", Component.translatable(key), shown));
         }
         return List.copyOf(lines);
+    }
+
+    /** A text value under its own label when one exists ({@code <field key>.<value>}), else the value itself. */
+    private static Component valueText(String fieldKey, String text) {
+        String key = fieldKey + "." + text;
+        return Language.getInstance().has(key) ? Component.translatable(key) : KnowledgePresentation.text(text);
+    }
+
+    /** Whole numbers without a decimal; other readings to one decimal. */
+    private static String number(double value) {
+        return value == Math.rint(value) && Math.abs(value) < 1e15 ? Long.toString((long) value)
+                : String.format(Locale.ROOT, "%.1f", value);
     }
 
     public static List<Component> describe(Observation o) {

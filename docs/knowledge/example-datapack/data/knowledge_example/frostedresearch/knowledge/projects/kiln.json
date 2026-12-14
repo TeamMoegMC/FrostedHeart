@@ -1,5 +1,6 @@
 {
   "title": "knowledge.knowledge_example.projects.kiln.title",
+  "icon": "minecraft:bricks",
   "results": [
     "knowledge_example:charcoal_design",
     "knowledge_example:metallurgy_finding"

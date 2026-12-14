@@ -264,6 +264,31 @@ public final class ExperimentOfflineRunGameTests {
         h.succeed();
     }
 
+    /**
+     * 作弊跳过等待：很长的实验立即走完，照常消耗黏土、计入研究；别的研究的实验不受影响。
+     * The cheat-mode skip: a long run finishes at once, uses up its clay and counts toward the research, while another
+     * research's runs are left alone.
+     */
+    @GameTest(template = "empty", batch = "offline_skip", timeoutTicks = 300)
+    public static void cheatSkipFinishesARunAtOnce(GameTestHelper h) {
+        var f = new Fixture(h, "offline-skip", 1_000_000, 1, SITE);
+        BlockPos at = remote(30), clay = at.offset(0, 0, 2), spare = at.offset(1, 0, 2);
+        var server = h.getLevel().getServer();
+        guard(f, () -> {
+            f.force(at, true);
+            var table = f.table(at);
+            f.bench(clay, new ItemStack(Items.CLAY_BALL));
+            f.bench(spare, ItemStack.EMPTY);
+            h.assertTrue(table.select(f.player, f.run, "timed") && table.start(f.player), "the table starts: " + table.message() + " " + table.reason());
+            h.assertTrue(ExperimentRunClock.skip(server, f.team, UUID.randomUUID(), "timed") == 0, "another research's runs are left alone");
+            h.assertTrue(ExperimentRunClock.skip(server, f.team, f.run, "other") == 0, "another task's runs are left alone");
+            h.assertTrue(ExperimentRunClock.skip(server, f.team, f.run, "timed") == 1, "the run of this task is skipped");
+            h.assertTrue(f.done(), "the team's knowledge counts the run at once");
+        });
+        await(f, 200, () -> settled(f, clay, spare), () -> "the clay is used up into a brick: " + f.benchAt(clay).stack() + " " + f.benchAt(spare).stack(),
+                () -> finish(f));
+    }
+
     @GameTest(template = "empty", batch = "offline_unloaded", timeoutTicks = 1400)
     public static void aRunFinishesWhileItsChunkIsUnloaded(GameTestHelper h) {
         var f = new Fixture(h, "offline-unloaded", 200, 1, SITE);

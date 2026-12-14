@@ -1,6 +1,7 @@
 {
   "title": "材料研究",
   "body": "汇集不同思路，再整理实验记录。",
+  "icon": "minecraft:clay_ball",
   "results": [
     "example:joint_finding"
   ],

@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.content.town.buildings.hunting;
 
+import com.teammoeg.frostedheart.content.research.ClientKnowledgeViews;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -44,6 +45,7 @@ import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.ui.view.WorkView;
 import com.teammoeg.frostedheart.content.town.buildings.hunting.view.HuntingBaseViewPresenter;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Items;
 
@@ -63,7 +65,7 @@ public class HuntingBaseScreen extends WorkBoardScreen<HuntingBaseMenu> {
         TeamTown town = menu.getTown().orElse(null);
         long day = TownClientUpdates.currentTown().map(TeamTownData::getTownDay).orElse(0L);
         return HuntingBaseViewPresenter.present(new HuntingBaseViewPresenter.Inputs(menu.getBuilding().orElse(null), pos(), menu.getResidents(),
-                town, town == null ? "" : town.getName(), day));
+                town, town == null ? "" : town.getName(), day, ClientKnowledgeViews.isFoodNutritionUnlocked(Minecraft.getInstance().player)));
     }
 
     @Override

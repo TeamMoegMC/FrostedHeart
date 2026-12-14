@@ -221,7 +221,7 @@ The enum `ResearchVariant` documents common tokens but does not constrain `Effec
 | `generator_effi` | generator fuel/efficiency calculations |
 | `generator_heat` | generator heat calculations |
 | `overdrive_recover` | generator overdrive recovery / town operational status |
-| `has_forecast` | forecast availability and related HUD |
+| `has_forecast` | no current consumer; forecast availability now comes from the `frostedheart:weather_forecast/days_1` Finding view |
 | `vlg_relationship` | villager relationship behavior |
 | `vlg_forgive` | villager forgiveness behavior |
 | `max_energy` | enum token present; no current repository consumer found |

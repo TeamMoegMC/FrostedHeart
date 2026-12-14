@@ -46,6 +46,7 @@ import java.util.function.Predicate;
  * Virtualized archival card list. Widget count and render work stay O(visible rows) regardless of archive size.
  */
 public final class JournalList extends UIElement {
+    /** @param glyph when set, the knowledge icon drawn in place of {@code icon} and {@code emblem} */
     public record Row(
             Object value,
             Component title,
@@ -55,7 +56,13 @@ public final class JournalList extends UIElement {
             boolean group,
             int depth,
             int accent,
-            float progress) {
+            float progress,
+            @Nullable com.teammoeg.frostedresearch.knowledge.client.KnowledgeIcon glyph) {
+        public Row(Object value, Component title, Component subtitle, ItemStack icon, @Nullable CTextureIcon emblem,
+                   boolean group, int depth, int accent, float progress) {
+            this(value, title, subtitle, icon, emblem, group, depth, accent, progress, null);
+        }
+
         public Row(Object value, Component title, Component subtitle, ItemStack icon, boolean group) {
             this(value, title, subtitle, icon, null, group, 0, KnowledgeUiTheme.ACCENT, -1f);
         }
@@ -236,6 +243,8 @@ public final class JournalList extends UIElement {
                 }
                 // Mini stack badge in bottom-right of slot
                 JournalIcons.MINI_STACK.draw(g, contentX + 11, slotY + 10, 10, 10);
+            } else if (row.glyph() != null) {
+                KnowledgeIcons.mounted(g, contentX, slotY, 20, row.glyph(), false);
             } else {
                 JournalDraw.specimenMount(g, contentX, slotY, 20, row.icon(), row.emblem());
             }

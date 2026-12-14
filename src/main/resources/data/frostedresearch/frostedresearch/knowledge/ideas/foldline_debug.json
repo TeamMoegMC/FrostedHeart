@@ -1,5 +1,6 @@
 {
   "title": "knowledge.frostedresearch.foldline_debug.idea",
+  "icon": ["minecraft:map", "minecraft:compass"],
   "projects": [
     "frostedresearch:foldline_debug"
   ]

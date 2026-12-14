@@ -28,6 +28,16 @@ public final class InventoryObservationOverlay {
     private static ObservationRecordScreen record;
     private static int elapsed, duration;
     private static AbstractContainerScreen<?> rightCaptureHost;
+    /**
+     * 记录卡片吃掉的那次按下所在的界面与按键。按「留下记录」或「舍弃」时卡片在按下时就关闭，随后的松开仍要吃掉：
+     * 生存模式下光标拿着放大镜，松开落到容器界面外会被原版当成丢出光标物品。
+     * <p>
+     * The screen and button of a press the record card consumed. The card closes on the press of keep or discard, and the
+     * release must still be swallowed: in survival the magnifying glass is on the cursor, and a release outside the
+     * container would make vanilla throw it.
+     */
+    private static AbstractContainerScreen<?> swallowedScreen;
+    private static int swallowedButton = -1;
 
     private InventoryObservationOverlay() {
     }
@@ -69,6 +79,10 @@ public final class InventoryObservationOverlay {
     static void tick() {
         Minecraft mc = Minecraft.getInstance();
         if (!mc.isWindowActive() || mc.screen != rightCaptureHost) rightCaptureHost = null;
+        if (mc.screen != swallowedScreen) {
+            swallowedScreen = null;
+            swallowedButton = -1;
+        }
         if (host == null) return;
         if (mc.screen != host) {
             if (record != null) {
@@ -115,6 +129,8 @@ public final class InventoryObservationOverlay {
     @SubscribeEvent
     public static void mousePressed(ScreenEvent.MouseButtonPressed.Pre event) {
         if (event.getScreen() == host && record != null) {
+            swallowedScreen = host;
+            swallowedButton = event.getButton();
             record.mouseClicked(event.getMouseX(), event.getMouseY(), event.getButton());
             event.setCanceled(true);
         } else if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_RIGHT
@@ -130,8 +146,16 @@ public final class InventoryObservationOverlay {
 
     @SubscribeEvent
     public static void mouseReleased(ScreenEvent.MouseButtonReleased.Pre event) {
+        boolean swallowed = event.getScreen() == swallowedScreen && event.getButton() == swallowedButton;
+        if (swallowed) {
+            swallowedScreen = null;
+            swallowedButton = -1;
+        }
         if (event.getScreen() == host && record != null) {
             record.mouseReleased(event.getMouseX(), event.getMouseY(), event.getButton());
+            event.setCanceled(true);
+        } else if (swallowed) {
+            // The record closed on this press: the release must not reach the container and throw the cursor item.
             event.setCanceled(true);
         }
         if (event.getButton() == GLFW.GLFW_MOUSE_BUTTON_RIGHT && event.getScreen() == rightCaptureHost) {

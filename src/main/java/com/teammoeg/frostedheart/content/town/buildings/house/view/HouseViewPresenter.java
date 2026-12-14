@@ -20,20 +20,31 @@
 package com.teammoeg.frostedheart.content.town.buildings.house.view;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import com.teammoeg.chorda.util.CRegistryHelper;
+import com.teammoeg.frostedheart.content.health.nutrition.FoodNutritionProfile;
+import com.teammoeg.frostedheart.content.health.nutrition.FoodNutritionResolver;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 import com.teammoeg.frostedheart.content.town.buildings.house.HouseBuilding;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
+import com.teammoeg.frostedheart.content.town.resident.ResidentNutrition;
 import com.teammoeg.frostedheart.content.town.resident.ResidentNutritionExplanation;
 import com.teammoeg.frostedheart.content.town.resident.ResidentNutritionSnapshot;
 import com.teammoeg.frostedheart.content.town.resident.ResidentNutritionSupportModel.Nutrient;
+import com.teammoeg.frostedheart.content.town.resident.ResidentPublicMenuModel;
+import com.teammoeg.frostedheart.content.town.resource.ItemResourceAttribute;
+import com.teammoeg.frostedheart.content.town.resource.ItemResourceType;
+import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
+import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
 import com.teammoeg.frostedheart.content.town.ui.TownBuildingLabels;
 import com.teammoeg.frostedheart.content.town.ui.TownFormat;
 import com.teammoeg.frostedheart.content.town.ui.view.BoardPresenters;
@@ -42,7 +53,10 @@ import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 
 /**
  * 住宅的玩家视图：住了几个人、吃饱没有、舒不舒服、暖不暖和；每位居民的身体与营养；上一顿饭。纯函数，只出整数与等级词。
@@ -55,7 +69,10 @@ public final class HouseViewPresenter {
     /** The house's status stamp reads 宜居 / 凑合 / 不宜居 instead of 运转 / 受限 / 停工. */
     public static final String STATUS_KEY = KEY + "status.";
     public static final int TAB_RESIDENTS = 1, TAB_MEAL = 2;
-    private static final int MAX_IMPROVEMENTS = 3, MAX_NOTES = 6;
+    private static final int MAX_IMPROVEMENTS = 3, MAX_NOTES = 6, MAX_RECOMMENDATIONS = 3;
+    private static final Nutrient[] TRACKED_NUTRIENTS = {
+            Nutrient.CARBOHYDRATE, Nutrient.PROTEIN, Nutrient.VEGETABLE, Nutrient.FAT
+    };
     /** Comfort below this many stars is worth a note. */
     private static final int BARE_STARS = 3;
 
@@ -66,7 +83,12 @@ public final class HouseViewPresenter {
      * @param satisfaction 吃饱的百分比；没开过饭时为 -1 / percent fed, -1 before the first meal
      */
     public record Meal(Component title, int satisfaction, Tone tone, Component summary, List<ItemLine> items, Component empty,
-                       List<Component> tips, List<Bar> nutrition, Component nutritionLine) {
+                       List<Component> tips, List<Bar> nutrition, Component nutritionLine,
+                       boolean nutritionUnlocked, List<ItemLine> recommendations, Component recommendationNote) {
+        public Meal(Component title, int satisfaction, Tone tone, Component summary, List<ItemLine> items, Component empty,
+                    List<Component> tips, List<Bar> nutrition, Component nutritionLine) {
+            this(title, satisfaction, tone, summary, items, empty, tips, nutrition, nutritionLine, true, List.of(), Component.empty());
+        }
     }
 
     public record HouseView(Header header, List<Stat> stats, List<Chip> conditions, List<Note> notes, List<Note> talk,
@@ -74,7 +96,11 @@ public final class HouseViewPresenter {
     }
 
     public record Inputs(@Nullable HouseBuilding house, BlockPos pos, List<Resident> residents, @Nullable TeamTown town,
-                         String townName, long townDay) {
+                         String townName, long townDay, @Nullable Level level, boolean nutritionUnlocked) {
+        public Inputs(@Nullable HouseBuilding house, BlockPos pos, List<Resident> residents, @Nullable TeamTown town,
+                      String townName, long townDay) {
+            this(house, pos, residents, town, townName, townDay, null, true);
+        }
     }
 
     /** Which part of comfort holds a house back the most; warmth misses either way from the comfortable temperature. */
@@ -100,12 +126,13 @@ public final class HouseViewPresenter {
         double minimum = config.minimumTemperatureCelsius.get(), maximum = config.maximumTemperatureCelsius.get();
         int frost = house == null ? 0 : TownFormat.frost(house.getEffectiveTemperature(), minimum);
         List<Person> people = new ArrayList<>();
-        for (Resident resident : in.residents()) people.add(resident(resident, buildings, frost));
+        for (Resident resident : in.residents()) people.add(resident(resident, buildings, frost, in.nutritionUnlocked()));
         if (house == null) {
             Header header = new Header(Component.translatable("gui.frostedheart.town_manager.building.HouseBuilding"), Component.empty(),
                     Status.STOPPED, List.of(b("reason.missing")), 0);
             return new HouseView(header, List.of(), List.of(), List.of(), List.of(),
-                    new Residents(Component.empty(), people, Component.empty(), 0, b("reason.missing")), meal(null, in.residents()));
+                    new Residents(Component.empty(), people, Component.empty(), 0, b("reason.missing")),
+                    meal(null, in.residents(), in.town(), in.level(), in.nutritionUnlocked()));
         }
         double temperature = house.getEffectiveTemperature();
         int area = house.getArea(), volume = house.getVolume();
@@ -185,7 +212,7 @@ public final class HouseViewPresenter {
             notes.add(BoardPresenters.improve("cool", t("note.cool", (int) Math.max(1, Math.floor(temperature - minimum))),
                     b("note.cold.action", (int) Math.ceil(minimum)), signer));
         if (hungry) notes.add(BoardPresenters.improve("hungry", t("note.hungry"), t("note.hungry.action"), signer));
-        Nutrient shortest = commonShortage(in.residents());
+        Nutrient shortest = in.nutritionUnlocked() ? commonShortage(in.residents()) : null;
         if (shortest != null) {
             Component nutrient = BoardPresenters.nutrient(shortest);
             // A lone resident writes the note about themselves.
@@ -197,7 +224,7 @@ public final class HouseViewPresenter {
             if (person.duty() != Duty.RESTING && person.duty() != Duty.OFF) continue;
             // Fit and off means their workplace stopped; that is the workplace's note, not the home's.
             if (BoardPresenters.fitToWork(in.residents().get(i))) continue;
-            Note unfit = BoardPresenters.unfitNote(in.residents().get(i), person, people, buildings);
+            Note unfit = BoardPresenters.unfitNote(in.residents().get(i), person, people, buildings, in.nutritionUnlocked());
             // The cold and nutrition notes already name these causes; the next unfit resident may have another.
             if (unfit.problem().equals("sick_cold") && temperature < minimum + BoardPresenters.COOL_MARGIN) continue;
             if (unfit.problem().equals("sick_food") && shortest != null) continue;
@@ -226,7 +253,8 @@ public final class HouseViewPresenter {
                 : t("residents.full");
         Residents residents = new Residents(t("residents.headline", people.size(), capacity), people, slots,
                 stopped.isEmpty() ? Math.max(0, capacity - people.size()) : 0, t(stopped.isEmpty() ? "residents.none" : "residents.none.unfit"));
-        return new HouseView(header, List.of(living, fed, cosy, warmth), chips, notes, talk, residents, meal(report, in.residents()));
+        return new HouseView(header, List.of(living, fed, cosy, warmth), chips, notes, talk, residents,
+                meal(report, in.residents(), in.town(), in.level(), in.nutritionUnlocked()));
     }
 
     // ------------------------------------------------------------------ residents
@@ -236,7 +264,8 @@ public final class HouseViewPresenter {
         return BoardPresenters.homeDuty(resident, buildings);
     }
 
-    private static Person resident(Resident resident, Map<BlockPos, AbstractTownBuilding> buildings, int frost) {
+    private static Person resident(Resident resident, Map<BlockPos, AbstractTownBuilding> buildings, int frost,
+                                   boolean nutritionUnlocked) {
         Duty duty = duty(resident, buildings);
         List<Component> lines = new ArrayList<>();
         BlockPos work = resident.getWorkPos();
@@ -246,15 +275,21 @@ public final class HouseViewPresenter {
         else lines.add(t("person.no_job"));
         ResidentNutritionSnapshot snapshot = resident.getNutritionSnapshot();
         if (snapshot.hasData()) {
-            List<Nutrient> limits = ResidentNutritionExplanation.limitingNutrients(resident, 1);
-            lines.add(limits.isEmpty() ? t("person.nutrition.ok") : t("person.nutrition.short", BoardPresenters.nutrient(limits.get(0))));
+            if (nutritionUnlocked) {
+                List<Nutrient> limits = ResidentNutritionExplanation.limitingNutrients(resident, 1);
+                lines.add(limits.isEmpty() ? t("person.nutrition.ok") : t("person.nutrition.short", BoardPresenters.nutrient(limits.get(0))));
+            } else {
+                lines.add(t("person.nutrition.locked"));
+            }
             String health = direction(snapshot.recovery().healthNet()), mental = direction(snapshot.recovery().mentalNet());
             lines.add(health.equals(mental) && !health.equals("flat") ? t("person.trend.both." + health)
                     : t("person.trend", t("person.trend.health." + health), t("person.trend.mental." + mental)));
         }
         Person base = BoardPresenters.person(resident, duty, -1, null, null, null, 0, 0, lines, buildings, false);
         List<Bar> bars = new ArrayList<>(base.bars().subList(0, 2));
-        bars.addAll(BoardPresenters.nutritionBars(resident));
+        if (nutritionUnlocked) {
+            bars.addAll(BoardPresenters.nutritionBars(resident));
+        }
         Component badge = Component.translatable(Resident.ageLangKey(resident.getAge())).copy().append(b("separator"))
                 .append(BoardPresenters.education(resident.getEducationLevel()));
         return new Person(base.id(), base.name(), base.initials(), base.color(), badge, -1, duty, base.reason(), bars, base.lines(), frost, base.age());
@@ -313,24 +348,44 @@ public final class HouseViewPresenter {
     // ------------------------------------------------------------------ meal
 
     static Meal meal(@Nullable HouseBuilding.DailyReport report, List<Resident> residents) {
+        return meal(report, residents, null, null, true);
+    }
+
+    static Meal meal(@Nullable HouseBuilding.DailyReport report, List<Resident> residents,
+                     @Nullable TeamTown town, @Nullable Level level, boolean nutritionUnlocked) {
         List<Component> tips = List.of(t("meal.tip.balance"), t("meal.tip.hunger"), t("meal.tip.warehouse"));
-        List<Bar> nutrition = averageNutrition(residents);
-        // The line under the reserve bars names the lowest of those bars, when it is below a healthy reserve, so the
-        // words and the bars above them always agree.
-        Nutrient lowest = null;
-        double lowestReserve = FHConfig.SERVER.TOWN.HOUSING.residentNutritionHealthyReserve.get();
-        if (!residents.isEmpty())
-            for (Nutrient nutrient : new Nutrient[]{Nutrient.CARBOHYDRATE, Nutrient.PROTEIN, Nutrient.VEGETABLE, Nutrient.FAT}) {
-                double reserve = averageReserve(residents, nutrient);
-                if (reserve < lowestReserve) {
-                    lowest = nutrient;
-                    lowestReserve = reserve;
+        List<Bar> nutrition;
+        Component nutritionLine;
+        List<ItemLine> recommendations;
+        Component recommendationNote;
+        if (nutritionUnlocked) {
+            nutrition = averageNutrition(residents);
+            // The line under the reserve bars names the lowest of those bars, when it is below a healthy reserve, so the
+            // words and the bars above them always agree.
+            Nutrient lowest = null;
+            double lowestReserve = FHConfig.SERVER.TOWN.HOUSING.residentNutritionHealthyReserve.get();
+            if (!residents.isEmpty())
+                for (Nutrient nutrient : TRACKED_NUTRIENTS) {
+                    double reserve = averageReserve(residents, nutrient);
+                    if (reserve < lowestReserve) {
+                        lowest = nutrient;
+                        lowestReserve = reserve;
+                    }
                 }
-            }
-        Component nutritionLine = residents.isEmpty() ? t("meal.nutrition.nobody")
-                : lowest != null ? t("meal.nutrition.short", BoardPresenters.nutrient(lowest)) : t("meal.nutrition.ok");
+            nutritionLine = residents.isEmpty() ? t("meal.nutrition.nobody")
+                    : lowest != null ? t("meal.nutrition.short", BoardPresenters.nutrient(lowest)) : t("meal.nutrition.ok");
+            MenuAdvice advice = recommendMenu(residents, town, level);
+            recommendations = advice.items();
+            recommendationNote = advice.note();
+        } else {
+            nutrition = List.of();
+            nutritionLine = t("meal.nutrition.locked");
+            recommendations = List.of();
+            recommendationNote = t("meal.recommend.locked");
+        }
         if (report == null || !report.hasData() || !report.meal().hasData())
-            return new Meal(t("meal.title.none"), -1, Tone.MUTED, Component.empty(), List.of(), t("meal.none"), tips, nutrition, nutritionLine);
+            return new Meal(t("meal.title.none"), -1, Tone.MUTED, Component.empty(), List.of(), t("meal.none"), tips,
+                    nutrition, nutritionLine, nutritionUnlocked, recommendations, recommendationNote);
         List<ItemLine> items = new ArrayList<>();
         for (HouseBuilding.MealEntry entry : report.meal().entries()) {
             ItemStack stack = entry.item().toItemStack();
@@ -346,8 +401,131 @@ public final class HouseViewPresenter {
         Component summary = t("meal.summary", report.residentCount());
         // An empty plate means nobody lived here that day, not an empty warehouse, unless someone did and went hungry.
         Component empty = report.residentCount() <= 0 ? t("meal.empty.nobody") : t("meal.empty");
-        return new Meal(t("meal.title", report.meal().settlementDay()), percent, tone, summary, items, empty, tips, nutrition,
-                nutritionLine);
+        return new Meal(t("meal.title", report.meal().settlementDay()), percent, tone, summary, items, empty, tips,
+                nutrition, nutritionLine, nutritionUnlocked, recommendations, recommendationNote);
+    }
+
+    private record MenuAdvice(List<ItemLine> items, Component note) {
+    }
+
+    private record RecommendedCandidate(ItemStack stack, double stock, double score, Nutrient primary,
+                                        List<Nutrient> covered, String stableKey) {
+    }
+
+    /**
+     * Scores legal resident foods currently in the town warehouse against this house's four-channel nutrient deficits
+     * (below healthy reserve) and recommends the top deficit-closing items, or names which nutrient categories to stock.
+     */
+    static MenuAdvice recommendMenu(List<Resident> residents, @Nullable TeamTown town, @Nullable Level level) {
+        if (residents.isEmpty()) return new MenuAdvice(List.of(), t("meal.recommend.nobody"));
+        double healthy = FHConfig.SERVER.TOWN.HOUSING.residentNutritionHealthyReserve.get();
+        double severe = FHConfig.SERVER.TOWN.HOUSING.residentNutritionSevereReserve.get();
+        Map<Nutrient, Double> weights = new EnumMap<>(Nutrient.class);
+        Map<Nutrient, Double> averages = new EnumMap<>(Nutrient.class);
+        List<Nutrient> deficient = new ArrayList<>();
+        for (Nutrient nutrient : TRACKED_NUTRIENTS) {
+            double avg = averageReserve(residents, nutrient);
+            averages.put(nutrient, avg);
+            double deficit = Math.max(0.0, healthy - avg);
+            double weight = deficit > 0.0 ? deficit * (avg < severe ? 1.5 : 1.0) : 0.0;
+            weights.put(nutrient, weight);
+            if (deficit > 0.0) deficient.add(nutrient);
+        }
+        if (deficient.isEmpty()) {
+            return new MenuAdvice(List.of(), t("meal.recommend.balanced"));
+        }
+        deficient.sort(Comparator.<Nutrient>comparingDouble(n -> weights.getOrDefault(n, 0.0)).reversed()
+                .thenComparingDouble(n -> averages.getOrDefault(n, 100.0)));
+
+        List<ItemLine> recommended = new ArrayList<>();
+        if (town != null && level != null) {
+            TeamTownResourceHolder holder = town.getResourceHolder();
+            Map<ItemStackResourceKey, RecommendedCandidate> candidates = new LinkedHashMap<>();
+            for (int tier = ItemResourceType.RESIDENT_FOOD_LEVEL.getMaxLevel(); tier >= 0; tier--) {
+                ItemResourceAttribute attribute = ItemResourceType.RESIDENT_FOOD_LEVEL.generateAttribute(tier);
+                for (Map.Entry<ItemStackResourceKey, Double> entry : holder.getAllItemsByResourceAttribute(attribute).entrySet()) {
+                    if (entry.getValue() <= TeamTownResourceHolder.DELTA || candidates.containsKey(entry.getKey())) continue;
+                    ItemStack stack = entry.getKey().toItemStack();
+                    if (stack.isEmpty()) continue;
+                    FoodNutritionProfile profile = FoodNutritionResolver.resolve(level, stack);
+                    if (profile.isZero()) continue;
+                    FoodProperties food = stack.getFoodProperties(null);
+                    int hunger = food == null ? 1 : Math.max(1, food.getNutrition());
+                    double foodUnits = Math.max(1.0, TeamTownResourceHolder.getResourceAmount(entry.getKey(), attribute));
+                    ResidentNutrition.NutritionIntake intake = ResidentPublicMenuModel.nutritionPoints(profile, hunger);
+                    double score = 0.0;
+                    Nutrient best = null;
+                    double bestContribution = 0.0;
+                    List<Nutrient> covered = new ArrayList<>();
+                    for (Nutrient nutrient : deficient) {
+                        double perUnit = intakeOf(intake, nutrient) / foodUnits;
+                        if (perUnit <= 1.0e-6) continue;
+                        double contribution = perUnit * weights.getOrDefault(nutrient, 0.0);
+                        score += contribution;
+                        covered.add(nutrient);
+                        if (contribution > bestContribution) {
+                            bestContribution = contribution;
+                            best = nutrient;
+                        }
+                    }
+                    if (score <= 1.0e-6 || best == null) continue;
+                    String tag = entry.getKey().getCompoundTag() == null ? "" : entry.getKey().getCompoundTag().toString();
+                    String stableKey = CRegistryHelper.getRegistryName(entry.getKey().getItem()) + "|" + tag;
+                    candidates.put(entry.getKey(), new RecommendedCandidate(
+                            stack, entry.getValue(), score, best, List.copyOf(covered), stableKey));
+                }
+            }
+            List<RecommendedCandidate> ranked = new ArrayList<>(candidates.values());
+            ranked.sort(Comparator.comparingDouble(RecommendedCandidate::score).reversed()
+                    .thenComparing(Comparator.comparingDouble(RecommendedCandidate::stock).reversed())
+                    .thenComparing(RecommendedCandidate::stableKey));
+            int limit = Math.min(MAX_RECOMMENDATIONS, ranked.size());
+            for (int i = 0; i < limit; i++) {
+                RecommendedCandidate candidate = ranked.get(i);
+                long stockCount = Math.max(1L, Math.round(candidate.stock()));
+                List<Component> tooltip = List.of(
+                        candidate.stack().getHoverName(),
+                        t("meal.recommend.stock", stockCount),
+                        t("meal.recommend.helps", joinNutrients(candidate.covered())));
+                recommended.add(new ItemLine(
+                        candidate.stack(),
+                        candidate.stack().getHoverName(),
+                        t("meal.recommend.tag", BoardPresenters.nutrient(candidate.primary())),
+                        Tone.GOOD,
+                        tooltip));
+            }
+        }
+
+        Component note;
+        if (recommended.isEmpty()) {
+            note = deficient.size() == 1
+                    ? t("meal.recommend.need_one", BoardPresenters.nutrient(deficient.get(0)))
+                    : t("meal.recommend.need_two", BoardPresenters.nutrient(deficient.get(0)), BoardPresenters.nutrient(deficient.get(1)));
+        } else {
+            note = deficient.size() == 1
+                    ? t("meal.recommend.focus_one", BoardPresenters.nutrient(deficient.get(0)))
+                    : t("meal.recommend.focus_two", BoardPresenters.nutrient(deficient.get(0)), BoardPresenters.nutrient(deficient.get(1)));
+        }
+        return new MenuAdvice(List.copyOf(recommended), note);
+    }
+
+    private static double intakeOf(ResidentNutrition.NutritionIntake intake, Nutrient nutrient) {
+        return switch (nutrient) {
+            case CARBOHYDRATE -> intake.carbohydrate();
+            case PROTEIN -> intake.protein();
+            case VEGETABLE -> intake.vegetable();
+            case FAT -> intake.fat();
+            default -> 0.0;
+        };
+    }
+
+    private static Component joinNutrients(List<Nutrient> nutrients) {
+        MutableComponent out = Component.empty();
+        for (int i = 0; i < nutrients.size(); i++) {
+            if (i > 0) out.append(b("separator"));
+            out.append(BoardPresenters.nutrient(nutrients.get(i)));
+        }
+        return out;
     }
 
     /** The residents' average reserve of each nutrient, toned like a resident's own bars; empty without residents. */

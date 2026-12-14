@@ -1,5 +1,6 @@
 {
   "title": "knowledge.frostedresearch.matching_debug.idea.title",
+  "icon": ["minecraft:paper", "minecraft:feather"],
   "projects": [
     "frostedresearch:matching_debug"
   ]

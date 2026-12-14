@@ -23,7 +23,6 @@ package com.teammoeg.frostedresearch.knowledge;
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.frostedresearch.FRSpecialDataTypes;
-import com.teammoeg.frostedresearch.api.KnowledgeDataAPI;
 import com.teammoeg.frostedresearch.api.TeamResearchService;
 import com.teammoeg.frostedresearch.data.TeamKnowledgeData;
 import com.teammoeg.frostedresearch.data.TeamResearchData;
@@ -51,21 +50,50 @@ public final class TechnologyAccessResolver {
     private TechnologyAccessResolver() {
     }
 
+    public static KnowledgeProjection projectKnowledge(TeamDataHolder team) {
+        return cachedEntry(team.getId(), team.getData(FRSpecialDataTypes.KNOWLEDGE_DATA),
+                team.getData(FRSpecialDataTypes.RESEARCH_DATA)).knowledgeProjection();
+    }
+
+    public static KnowledgeProjection projectKnowledge(UUID teamId) {
+        TeamDataHolder holder = teamId == null ? null : CTeamDataManager.INSTANCE.get(teamId);
+        return holder == null ? cachedEntry(OWNERLESS, null, null).knowledgeProjection() : projectKnowledge(holder);
+    }
+
     public static KnowledgeProjection projectKnowledge(TeamKnowledgeData data) {
+        Set<ResourceLocation> managedViews = collectManagedViews();
         List<KnowledgeProjection.FindingEntry> findings = new ArrayList<>();
-        ResearchResultCatalog.Snapshot catalog = ResearchResultCatalog.current();
-        for (var acquired : data.archive().entries().keySet()) {
-            if (acquired.kind() != com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey.Kind.RESULT) continue;
-            ResourceLocation resultId = new ResourceLocation(acquired.id());
-            if (KnowledgeAvailability.result(resultId) instanceof ResearchResult.Finding finding)
-                findings.add(new KnowledgeProjection.FindingEntry(finding.id(), finding.views(), resultSource(finding)));
+        if (data != null) {
+            for (var acquired : data.archive().entries().keySet()) {
+                if (acquired.kind() != com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey.Kind.RESULT) continue;
+                ResourceLocation resultId = new ResourceLocation(acquired.id());
+                if (KnowledgeAvailability.result(resultId) instanceof ResearchResult.Finding finding)
+                    findings.add(new KnowledgeProjection.FindingEntry(finding.id(), finding.views(), resultSource(finding)));
+            }
         }
-        return new KnowledgeProjection(findings);
+        return new KnowledgeProjection(findings, managedViews);
+    }
+
+    private static Set<ResourceLocation> collectManagedViews() {
+        Set<ResourceLocation> managedViews = new LinkedHashSet<>();
+        var definitions = KnowledgeDefinitions.current().results();
+        for (var entry : ResearchResultCatalog.current().results().entrySet()) {
+            // A KnowledgeDefinitions result with the same ID takes precedence over the legacy catalog entry
+            // (including when that definition sets enabled=false).
+            if (definitions.containsKey(entry.getKey())) continue;
+            if (entry.getValue().result() instanceof ResearchResult.Finding finding)
+                managedViews.addAll(finding.views());
+        }
+        for (var definition : definitions.values()) {
+            if (definition.enabled() && definition.result() instanceof ResearchResult.Finding finding)
+                managedViews.addAll(finding.views());
+        }
+        return managedViews;
     }
 
     public static TechnologyAccessProjection project(TeamDataHolder team) {
-        return cached(team.getId(), team.getData(FRSpecialDataTypes.KNOWLEDGE_DATA),
-                team.getData(FRSpecialDataTypes.RESEARCH_DATA));
+        return cachedEntry(team.getId(), team.getData(FRSpecialDataTypes.KNOWLEDGE_DATA),
+                team.getData(FRSpecialDataTypes.RESEARCH_DATA)).projection();
     }
 
     public static TechnologyAccessProjection project(TeamKnowledgeData knowledge, TeamResearchData legacy) {
@@ -111,8 +139,15 @@ public final class TechnologyAccessResolver {
     }
 
     public static boolean hasFinding(UUID teamId, ResourceLocation findingId) {
-        return KnowledgeDataAPI.getData(teamId)
-                .map(data -> projectKnowledge(data.get()).hasFinding(findingId)).orElse(false);
+        return projectKnowledge(teamId).hasFinding(findingId);
+    }
+
+    public static boolean hasView(UUID teamId, ResourceLocation viewId) {
+        return projectKnowledge(teamId).hasView(viewId);
+    }
+
+    public static boolean isViewAllowed(UUID teamId, ResourceLocation viewId) {
+        return projectKnowledge(teamId).isViewAllowed(viewId);
     }
 
     public static boolean isRecipeUnlocked(UUID teamId, ResourceLocation recipeId) {
@@ -129,7 +164,7 @@ public final class TechnologyAccessResolver {
 
     public static TechnologyAccessProjection projection(UUID teamId) {
         TeamDataHolder holder = teamId == null ? null : CTeamDataManager.INSTANCE.get(teamId);
-        return holder == null ? cached(OWNERLESS, null, null) : project(holder);
+        return holder == null ? cachedEntry(OWNERLESS, null, null).projection() : project(holder);
     }
 
     /** Called with every {@link TeamResearchService#sync} mark, which also covers legacy grants and resets. */
@@ -142,14 +177,14 @@ public final class TechnologyAccessResolver {
         CACHE.clear();
     }
 
-    private static TechnologyAccessProjection cached(UUID key, TeamKnowledgeData knowledge, TeamResearchData legacy) {
+    private static Cached cachedEntry(UUID key, TeamKnowledgeData knowledge, TeamResearchData legacy) {
         Cached cached = CACHE.get(key);
-        if (cached != null && cached.current(knowledge, legacy)) return cached.projection();
+        if (cached != null && cached.current(knowledge, legacy)) return cached;
         cached = Cached.build(knowledge, legacy);
         // A marked team can be part-way through an operation (a repeatable research resets right after its grant),
         // so its reads stay exact until the end-of-tick flush settles the change.
         if (!TeamResearchService.pending(key)) CACHE.put(key, cached);
-        return cached.projection();
+        return cached;
     }
 
     private static void addResultSources(TeamKnowledgeData knowledge, ResearchResultCatalog.Snapshot catalog,
@@ -186,7 +221,8 @@ public final class TechnologyAccessResolver {
      * A projection with the inputs it was built from. Catalogue and definition installs replace their snapshots and
      * every knowledge mutation bumps the state revision, so those changes need no explicit invalidation.
      */
-    private record Cached(TechnologyAccessProjection projection, TeamKnowledgeData knowledge, long revision,
+    private record Cached(TechnologyAccessProjection projection, KnowledgeProjection knowledgeProjection,
+                          TeamKnowledgeData knowledge, long revision,
                           TeamResearchData legacy, ResearchResultCatalog.Snapshot catalog,
                           KnowledgeDefinitions.Snapshot definitions) {
         static Cached build(TeamKnowledgeData knowledge, TeamResearchData legacy) {
@@ -196,7 +232,8 @@ public final class TechnologyAccessResolver {
             long revision = knowledge == null ? 0 : knowledge.mutationRevision();
             TechnologyAccessProjection projection = knowledge == null
                     ? project(new TeamKnowledgeData(), new TeamResearchData()) : project(knowledge, legacy);
-            return new Cached(projection, knowledge, revision, legacy, catalog, definitions);
+            KnowledgeProjection knowledgeProjection = projectKnowledge(knowledge);
+            return new Cached(projection, knowledgeProjection, knowledge, revision, legacy, catalog, definitions);
         }
 
         boolean current(TeamKnowledgeData knowledge, TeamResearchData legacy) {

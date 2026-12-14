@@ -50,6 +50,7 @@ import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseBuild
 import com.teammoeg.frostedheart.content.town.buildings.warehouse.view.WarehouseViewPresenter;
 import com.teammoeg.frostedheart.content.town.observation.TownOperationalStatus;
 import com.teammoeg.frostedheart.content.town.observation.TownSignalEvent;
+import com.teammoeg.frostedheart.content.town.observation.TownSignalTipPresentationModel;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resident.ResidentNutritionSupportModel.Nutrient;
 import com.teammoeg.frostedheart.content.town.ui.TownBuildingLabels;
@@ -92,7 +93,17 @@ public final class TownHallPresenter {
                                List<Chip> tower, List<Person> people, List<BuildingCard> buildings, List<EventLine> events, Laws laws) {
     }
 
-    public record Inputs(@Nullable TeamTown town, @Nullable TeamTownData data, @Nullable TownOperationalStatus status, long day) {
+    /**
+     * @param nutritionUnlocked 看板读者的队伍是否掌握膳食营养知识；未掌握时不显示四项营养条，也不点名缺哪种营养
+     *                          / whether the viewer's team knows food nutrition; without it the board shows no nutrient
+     *                          bars and names no specific nutrient
+     */
+    public record Inputs(@Nullable TeamTown town, @Nullable TeamTownData data, @Nullable TownOperationalStatus status, long day,
+                         boolean nutritionUnlocked) {
+        /** Inputs for callers that do not depend on the viewer's food nutrition knowledge. */
+        public Inputs(@Nullable TeamTown town, @Nullable TeamTownData data, @Nullable TownOperationalStatus status, long day) {
+            this(town, data, status, day, true);
+        }
     }
 
     private TownHallPresenter() {
@@ -125,7 +136,7 @@ public final class TownHallPresenter {
         List<TownOperationalStatus.ActiveAlert> alerts = status == null ? List.of() : status.activeAlerts();
         TownSignalEvent.Severity worst = alerts.stream().map(TownOperationalStatus.ActiveAlert::severity).max(Comparator.naturalOrder()).orElse(null);
         List<Component> reasons = new ArrayList<>();
-        for (TownOperationalStatus.ActiveAlert alert : alerts) reasons.add(alertLine(alert));
+        for (TownOperationalStatus.ActiveAlert alert : alerts) reasons.add(alertLine(alert, in.nutritionUnlocked()));
         Status stamp = worst == null || worst == TownSignalEvent.Severity.INFORMATION ? Status.RUNNING
                 : worst == TownSignalEvent.Severity.WARNING ? Status.LIMITED : Status.STOPPED;
         int population = status != null ? status.population() : residents.size();
@@ -193,7 +204,7 @@ public final class TownHallPresenter {
             notes.add(BoardPresenters.improve("empty", t("note.empty"), emptyAction, signer));
         }
         alerts.stream().sorted(Comparator.comparing(TownOperationalStatus.ActiveAlert::severity).reversed())
-                .forEach(alert -> notes.add(alertNote(alert, status, signer)));
+                .forEach(alert -> notes.add(alertNote(alert, status, signer, in.nutritionUnlocked())));
         List<Note> improvements = BoardPresenters.firstNotes(notes, MAX_IMPROVEMENTS);
         List<Note> talk = new ArrayList<>();
         if (!empty) {
@@ -206,9 +217,9 @@ public final class TownHallPresenter {
         // ---- tower, people, buildings, events, laws
         List<Chip> tower = tower(status);
         List<Person> people = new ArrayList<>();
-        for (Resident resident : residents) people.add(resident(resident, buildings));
+        for (Resident resident : residents) people.add(resident(resident, buildings, in.nutritionUnlocked()));
         List<BuildingCard> cards = buildings(town, in, buildings, residents, status);
-        List<EventLine> events = events(history, in.day());
+        List<EventLine> events = events(history, in.day(), in.nutritionUnlocked());
         Laws laws = laws(town, in.day());
         return new TownHallView(header, List.of(populationStat, food, fuel, wellbeing), chips, improvements, talk, tower, people, cards, events, laws);
     }
@@ -231,19 +242,26 @@ public final class TownHallPresenter {
 
     // ------------------------------------------------------------------ alerts
 
-    private static Component alertLine(TownOperationalStatus.ActiveAlert alert) {
+    /** An alert as one line; without food nutrition knowledge nutrition alerts do not name the nutrient. */
+    private static Component alertLine(TownOperationalStatus.ActiveAlert alert, boolean nutritionUnlocked) {
         Nutrient nutrient = nutrientOf(alert.type());
-        if (nutrient != null) return t("alert.nutrition", alert.affectedCount(), BoardPresenters.nutrient(nutrient));
+        if (nutrient != null) return nutritionUnlocked
+                ? t("alert.nutrition", alert.affectedCount(), BoardPresenters.nutrient(nutrient))
+                : t("alert.nutrition.locked", alert.affectedCount());
+        if (!nutritionUnlocked && TownSignalTipPresentationModel.isNutritionRecovered(alert.type()))
+            return t("alert.nutrition_recovered.locked");
         return t("alert." + alert.type().name().toLowerCase(Locale.ROOT), alert.affectedCount());
     }
 
-    private static Note alertNote(TownOperationalStatus.ActiveAlert alert, TownOperationalStatus status, Component signer) {
+    private static Note alertNote(TownOperationalStatus.ActiveAlert alert, TownOperationalStatus status, Component signer,
+                                  boolean nutritionUnlocked) {
         Nutrient nutrient = nutrientOf(alert.type());
         String id = alert.type().name().toLowerCase(Locale.ROOT);
-        Component action = nutrient != null ? t("alert.nutrition.action", BoardPresenters.nutrient(nutrient))
+        Component action = nutrient != null ? nutritionUnlocked ? t("alert.nutrition.action", BoardPresenters.nutrient(nutrient))
+                : t("alert.nutrition.locked.action")
                 : alert.type() == TownSignalEvent.Type.TOWER_SERVICE_LOST ? towerAction(status)
                 : t("alert." + id + ".action");
-        return BoardPresenters.improve(id, alertLine(alert), action, signer);
+        return BoardPresenters.improve(id, alertLine(alert, nutritionUnlocked), action, signer);
     }
 
     /** What to do about a cold tower, by what is wrong with it; only a vague check when nothing on record explains it. */
@@ -290,7 +308,7 @@ public final class TownHallPresenter {
 
     // ------------------------------------------------------------------ residents
 
-    private static Person resident(Resident resident, Map<BlockPos, AbstractTownBuilding> buildings) {
+    private static Person resident(Resident resident, Map<BlockPos, AbstractTownBuilding> buildings, boolean nutritionUnlocked) {
         Duty duty = BoardPresenters.homeDuty(resident, buildings);
         List<Component> lines = new ArrayList<>();
         BlockPos work = resident.getWorkPos();
@@ -300,7 +318,7 @@ public final class TownHallPresenter {
         else lines.add(t("person.no_job"));
         Person base = BoardPresenters.person(resident, duty, -1, null, null, null, 0, 0, lines, buildings, true);
         List<Bar> bars = new ArrayList<>(base.bars());
-        bars.addAll(BoardPresenters.nutritionBars(resident));
+        if (nutritionUnlocked) bars.addAll(BoardPresenters.nutritionBars(resident));
         Component badge = Component.translatable(Resident.ageLangKey(resident.getAge())).copy().append(b("separator"))
                 .append(BoardPresenters.education(resident.getEducationLevel()));
         return new Person(base.id(), base.name(), base.initials(), base.color(), badge, -1, duty, base.reason(), bars, base.lines(), base.frost(), base.age());
@@ -385,7 +403,7 @@ public final class TownHallPresenter {
         return days;
     }
 
-    private static List<EventLine> events(List<TownHistoryEntry> history, long townDay) {
+    private static List<EventLine> events(List<TownHistoryEntry> history, long townDay, boolean nutritionUnlocked) {
         record Dated(TownSignalEvent event, long day) {
         }
         long[] days = townDays(history, townDay);
@@ -407,7 +425,8 @@ public final class TownHallPresenter {
             };
             // Settlement events happen at the start of a day, so their hour says nothing.
             Component when = event.hour() == 0 ? t("events.when.day", dated.day()) : t("events.when", dated.day(), event.hour());
-            lines.add(new EventLine(when, alertLine(new TownOperationalStatus.ActiveAlert(event.type(), event.severity(), event.affectedCount())), tone));
+            lines.add(new EventLine(when, alertLine(new TownOperationalStatus.ActiveAlert(event.type(), event.severity(), event.affectedCount()),
+                    nutritionUnlocked), tone));
         }
         return lines;
     }

@@ -370,6 +370,30 @@ public class FHConfig {
 			}
 		}
 
+		public static class InfraredView {
+			public final ForgeConfigSpec.IntValue tier0RadiusBlocks;
+			public final ForgeConfigSpec.IntValue tier1RadiusBlocks;
+			public final ForgeConfigSpec.IntValue tier2RadiusBlocks;
+			public final ForgeConfigSpec.IntValue tier3RadiusBlocks;
+
+			InfraredView(ForgeConfigSpec.Builder builder) {
+				builder.push("Infrared View");
+				tier0RadiusBlocks = builder
+					.comment("Default infrared scan radius in blocks before unlocking any infrared_view Finding.")
+					.defineInRange("tier0RadiusBlocks", 8, 1, 64);
+				tier1RadiusBlocks = builder
+					.comment("Infrared scan radius in blocks after unlocking frostedheart:infrared_view/tier_1.")
+					.defineInRange("tier1RadiusBlocks", 16, 1, 64);
+				tier2RadiusBlocks = builder
+					.comment("Infrared scan radius in blocks after unlocking frostedheart:infrared_view/tier_2.")
+					.defineInRange("tier2RadiusBlocks", 32, 1, 64);
+				tier3RadiusBlocks = builder
+					.comment("Infrared scan radius in blocks after unlocking frostedheart:infrared_view/tier_3.")
+					.defineInRange("tier3RadiusBlocks", 64, 1, 64);
+				builder.pop();
+			}
+		}
+
 		public static class Climate {
 
 			public final ForgeConfigSpec.EnumValue<FHTemperatureDifficulty> tdiffculty;
@@ -2344,6 +2368,7 @@ public class FHConfig {
 		}
 
 		public final WeatherForecast WEATHER_FORECAST;
+		public final InfraredView INFRARED_VIEW;
 		public final Climate CLIMATE;
 		public final SteamCore STEAM_CORE;
 		public final VAWT VAWT;
@@ -2357,6 +2382,7 @@ public class FHConfig {
 
 		Server(ForgeConfigSpec.Builder builder) {
 			WEATHER_FORECAST = new WeatherForecast(builder);
+			INFRARED_VIEW = new InfraredView(builder);
 			CLIMATE = new Climate(builder);
 			STEAM_CORE = new SteamCore(builder);
 			VAWT = new VAWT(builder);

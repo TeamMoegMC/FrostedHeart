@@ -29,6 +29,7 @@ import com.teammoeg.chorda.network.CMessage;
 import com.teammoeg.frostedresearch.FRMain;
 import com.teammoeg.frostedresearch.api.ClientKnowledgeDataAPI;
 import com.teammoeg.frostedresearch.compat.ResearchJeiBridge;
+import com.teammoeg.frostedresearch.knowledge.KnowledgeInfoLocks;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeSyncSnapshot;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeClientState;
 
@@ -56,12 +57,17 @@ public final class KnowledgeSnapshotPacket implements CMessage {
     }
 
     public static List<KnowledgeSnapshotPacket> create(TeamDataHolder team) {
-        return create(team, false);
+        return create(team, false, KnowledgeInfoLocks.Mode.AUTO);
     }
 
     public static List<KnowledgeSnapshotPacket> create(TeamDataHolder team, boolean creative) {
+        return create(team, creative, KnowledgeInfoLocks.Mode.AUTO);
+    }
+
+    public static List<KnowledgeSnapshotPacket> create(TeamDataHolder team, boolean creative,
+                                                       KnowledgeInfoLocks.Mode infoLockMode) {
         CompoundTag tag = (CompoundTag) KnowledgeSyncSnapshot.CODEC.encodeStart(NbtOps.INSTANCE,
-                KnowledgeSyncSnapshot.create(team, creative)).getOrThrow(false, message -> FRMain.LOGGER.error("Knowledge snapshot: {}", message));
+                KnowledgeSyncSnapshot.create(team, creative, infoLockMode)).getOrThrow(false, message -> FRMain.LOGGER.error("Knowledge snapshot: {}", message));
         try {
             return KnowledgeSnapshotTransfer.split(tag).stream().map(KnowledgeSnapshotPacket::new).toList();
         } catch (IOException exception) {
@@ -96,7 +102,8 @@ public final class KnowledgeSnapshotPacket implements CMessage {
 
     private static void install(KnowledgeSyncSnapshot snapshot) {
         try {
-            ClientKnowledgeDataAPI.install(snapshot.catalogRevision(), snapshot.knowledge(), snapshot.technology());
+            ClientKnowledgeDataAPI.install(snapshot.catalogRevision(), snapshot.knowledge(), snapshot.technology(),
+                    snapshot.infoLockMode(), snapshot.infoLocksEnabled());
             KnowledgeClientState.setSnapshot(snapshot.archiveView());
             ResearchJeiBridge.sync();
         } catch (RuntimeException exception) {

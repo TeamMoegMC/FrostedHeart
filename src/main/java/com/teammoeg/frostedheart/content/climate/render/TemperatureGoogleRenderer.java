@@ -266,8 +266,10 @@ public class TemperatureGoogleRenderer {
         if (cropTarget != null) {
             List<Component> stats = List.of();
             if (cultivatedSapling && cachedPlantInfo != null) {
+                boolean unlocked = com.teammoeg.frostedheart.content.research.ClientKnowledgeViews.isCropTemperatureUnlocked(block, mc.player);
                 stats = com.teammoeg.frostedheart.content.climate.tooltips.CultivatedTreeTempStats.getStats(
-                        cachedTreeInfo, cachedPlantInfo, world.getBlockState(pos.below()), cachedTemperature);
+                        cachedTreeInfo, cachedPlantInfo, world.getBlockState(pos.below()), cachedTemperature,
+                        unlocked, com.teammoeg.chorda.client.CInputHelper.isShiftKeyDown());
             } else if (!cultivatedSapling && cachedPlantInfo == null && Float.isFinite(cachedTemperature)) {
                 stats = PlantTempStats.getStats(block, mc.player, pos, cachedTemperature, cropExposedToBadWeather);
             }

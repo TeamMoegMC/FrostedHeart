@@ -1,7 +1,7 @@
 # 知识状态、API 与生命周期
 
 - Status: `Current`（源码与本轮自动化测试核对；游戏内视觉与多人联机流程尚未人工验收）
-- Last verified: `2026-12-06`（想法活性保障、梦境/细想/居民讨论引导强化与 35 项服务端 GameTest 核对；游戏内视觉与多人联机流程尚未人工验收）
+- Last verified: `2026-12-07`（新增 Finding 受管视野投影缓存、`/knowledge info_locks` 开发者绕过模式与 `enableKnowledgeInfoLocks` 服务器配置）
 - Scope: 队伍知识身份、档案、来件、学习与忘记、理解与休眠、联络、历史、联想、想法活性引导、队伍迁移、权限桥接及同步
 - Code anchors: [`KnowledgeService`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)、[
   `KnowledgeGuidance`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeGuidance.java)、[
@@ -332,6 +332,15 @@ KnowledgeLinkSessions 是每玩家临时联络棋盘，不写存档。关闭绘�
 可见快照还包含 `projects`：列出当前 access 发现的项目，以及已有历史的项目；active 只表示当前发现或存在 open run，纯历史项目在普通视图隐藏。包含经过组披露裁剪的 sources、access_conditions、groups 与成果说明，供未启动项目展示。它与 `research`
 中的实际启动/完成记录分开。项目完成后的多项成果共用一次最终快照，分别保留其学习事件和结果。
 
+研究页、档案和脉络另用下面这些字段，见[研究页](workbench.md#研究页)：
+
+- 图标：想法与成果条目带 `icon`，项目带 `icon`，项目的每个开始条件带 `icon`（它点名的知识、满足它的记录，或观察条件要求的对象）。格式为 `kind`（observation/idea/result/project）、`items`（一到两个物品）与成果的 `badge`（成果类型），由 [`KnowledgeIconView`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeIconView.java) 生成。观察条目不带，客户端按所记的东西画。
+- 项目的每项 `outputs` 带 `body`、`type`（finding/design/construction/procedure/prototype）、`icon`（物品）与 `known`（队伍已掌握）。`stage_plan` 列出定义里的全部阶段，状态都是 upcoming。
+- 每份研究的 `stage.stages` 按顺序列出全部阶段与状态（done/current/upcoming/skipped），已完成的阶段带 `conclusion`、`objective`、`method` 和交上的证据记录 `records`。进行中的研究和每个项目最近一次完成的研究，已完成的阶段还带 `requirements`：各任务结束时的进度，格式同当前阶段的需求。其余历史研究不带，免得快照过大。
+- 证据需求带 `slot_preview`，按记录位给出 `reason`（filled/none/shared/conflict）、会用上的记录 `record`、不能用的记录 `candidate`，冲突时还有 `kind`、`field`、`operator` 和冲突的位 `other`。`ready` 表示全部记录位都能填上。已完成的证据需求按位给出用上的记录。
+
+这些字段里的记录都是精简视图：键、类型（block/item/entity）、对象 ID 和群系。已交的证据只保存副本，原记录可能已被丢弃，所以记录内容随快照下发，客户端不靠键查档。
+
 `archive_view` 的 `locked_recipes`
 列出队伍仍不能使用的受管配方及解锁条件；只有队伍已发现对应项目时才带知识名，规则见[锁定配方提示](../research/results-and-access.md#locked-access-hints)
 。仅创造模式接收者的 `archive_view` 额外含 `creative_projects`，由 `KnowledgeView.create(service, true)`
@@ -339,8 +348,8 @@ KnowledgeLinkSessions 是每玩家临时联络棋盘，不写存档。关闭绘�
 、知识/权限投影仍保持队伍真实状态；该目录不写入存档，也不进入普通札记或脉络。进入总览的新研究页签时 `REFRESH`
 重新按服务端当前游戏模式生成视图；同队生存玩家收到的快照不含此目录。退出创造模式时客户端移除入口并关闭预览。
 
-`KnowledgeSnapshotPacket` 将 `KnowledgeSyncSnapshot`（`catalog_revision`、发现投影 `knowledge`、权限投影 `technology` 与可见视图
-`archive_view`）的 NBT 压缩后按 128 KiB 分片。持久化的队伍状态不进入快照，客户端也不保存它的镜像。客户端收齐一轮后一次替换两份投影和可见视图；传输期间继续显示上一份完整状态。这样容量配置允许的观察档案不会被普通单包
+`KnowledgeSnapshotPacket` 将 `KnowledgeSyncSnapshot`（`catalog_revision`、含受管视野的发现投影 `knowledge`、权限投影 `technology`、可见视图
+`archive_view` 以及每玩家 `info_lock_mode` / 服务器总开关 `info_locks_enabled`；网络协议版本追加 `:knowledge-views-1`）的 NBT 压缩后按 128 KiB 分片。持久化的队伍状态不进入快照，客户端也不保存它的镜像。客户端收齐一轮后一次替换两份投影、信息锁状态和可见视图；传输期间继续显示上一份完整状态。这样容量配置允许的观察档案不会被普通单包
 NBT 大小限制截断。绘图台回复只携带本次操作结果与联络候选，不再次复制整个档案。
 
 行政操作：
@@ -351,9 +360,10 @@ NBT 大小限制截断。绘图台回复只携带本次操作结果与联络候�
 /knowledge status observation|idea|result <记录UUID或定义ID>
 /knowledge merge <来源队伍UUID>
 /knowledge research complete <项目ID> [起源想法ID]
+/knowledge info_locks [auto|bypass|enforce] [目标玩家]
 ```
 
-授予、忘记、合并需要权限等级 2。普通成员可用 `/knowledge dream <类型> <身份>` 设置主题，用
+授予、忘记、合并与 `info_locks` 均需要权限等级 2。`info_locks` 持久化于玩家 `PERSISTED_NBT_TAG`（键 `frostedresearch:info_locks_mode`），失去 2 级权限登录时自动回落 `auto`；服务端总开关为 `FRConfig.SERVER.enableKnowledgeInfoLocks`（默认 `true`）。普通成员可用 `/knowledge dream <类型> <身份>` 设置主题，用
 `/knowledge discuss invite <玩家> <类型> <身份>` 邀请并通过 `/knowledge discuss accept` 确认。想法与成果按定义 ID
 读取，即资源位置，不需要引号，并补全已加载的定义；观察按记录 UUID 读取。项目不是知识身份，不能授予或忘记；要重新开始已完成的项目，
 忘记它的一项成果即可。指令生成历史观察由 `Observation` API 明确提供内容和 `command_generated`

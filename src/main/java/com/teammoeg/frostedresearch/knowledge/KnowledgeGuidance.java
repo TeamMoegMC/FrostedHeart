@@ -177,7 +177,8 @@ public final class KnowledgeGuidance {
         for (ResourceLocation projectId : snapshot.orderedProjects()) {
             ProjectDefinition project = snapshot.projects().get(projectId);
             if (!startableDefinition(project)) continue;
-            if (ResearchRuns.completed(state, projectId) || service.legacyCompleted(projectId)) continue;
+            if (ResearchRuns.completed(state, projectId) || service.legacyCompleted(projectId)
+                    || ResearchRuns.resultsKnown(state, projectId)) continue;
             var access = service.projectAccess(projectId);
             if (access.startStatus() == KnowledgeService.Status.LEARNABLE) return true;
             if (state.inbox().entries().isEmpty()) continue;
@@ -534,7 +535,8 @@ public final class KnowledgeGuidance {
         for (ResourceLocation projectId : projects) {
             ProjectDefinition project = snapshot.projects().get(projectId);
             if (!startableDefinition(project)) continue;
-            if (ResearchRuns.completed(service.state(), projectId) || service.legacyCompleted(projectId)) continue;
+            if (ResearchRuns.completed(service.state(), projectId) || service.legacyCompleted(projectId)
+                    || ResearchRuns.resultsKnown(service.state(), projectId)) continue;
             if (project.access().isEmpty()) {
                 anyReachable = true;
             } else {

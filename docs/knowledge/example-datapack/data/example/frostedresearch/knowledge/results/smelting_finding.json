@@ -1,5 +1,6 @@
 {
   "title": "smelting_finding",
+  "icon": "minecraft:iron_ingot",
   "result": {
     "type": "finding",
     "id": "example:smelting_finding"

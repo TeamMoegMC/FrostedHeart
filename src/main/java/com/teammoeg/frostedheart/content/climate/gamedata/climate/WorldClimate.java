@@ -658,6 +658,40 @@ public class WorldClimate implements NBTSerializable {
     public long getSec() {
         return clockSource.getTimeSecs();
     }
+
+    /**
+     * 某时刻寒潮与暖流各自来自哪场气候事件：气温取各轨道「最高正贡献 + 最低负贡献」，因此贡献最低（为负）的轨道事件
+     * 是寒潮来源、贡献最高（为正）的是暖流来源；值为事件开始的气候秒，没有对应贡献时为 {@code -1}。用作观察中的事件身份，
+     * 同一场事件的多次观察得到相同值。
+     * <p>
+     * Which climate events the cold and the warm part of the temperature come from at {@code secs}. Temperature is the
+     * highest positive plus the lowest negative track contribution, so the track event contributing the lowest
+     * (negative) value is the cold-wave source and the highest (positive) one the warm-current source. Values are the
+     * events' start times in climate seconds, or {@code -1} without such a contribution. Observations use them as event
+     * identities: every observation of one event reads the same value.
+     */
+    public EventSources eventSourcesAt(long secs) {
+        long coldStart = -1, warmStart = -1;
+        float lowest = 0, highest = 0;
+        for (ClimateEventTrack track : tracks) {
+            ClimateEvent event = track.eventAt(secs).orElse(null);
+            if (event == null) continue;
+            float temperature = event.getHourTemp(secs);
+            if (temperature < lowest) {
+                lowest = temperature;
+                coldStart = event.getStartTime();
+            }
+            if (temperature > highest) {
+                highest = temperature;
+                warmStart = event.getStartTime();
+            }
+        }
+        return new EventSources(coldStart, warmStart);
+    }
+
+    /** Start times (climate seconds) of the cold-wave and warm-current source events, {@code -1} when absent. */
+    public record EventSources(long coldStart, long warmStart) {
+    }
     public long getClockDayTime() {
         return clockSource.getSourceDayTime();
     }
@@ -1072,6 +1106,21 @@ public class WorldClimate implements NBTSerializable {
 			}
 		}
 		return forecast.getFrames();
+	}
+
+	/**
+	 * 这个区块的预报栏在当前三小时格显示的冷暖等级，与玩家看到的色带一致：负数是寒潮色段，正数是暖期色段，0 是常温。
+	 * 预报栏带滞后，一段寒潮或暖期会延续到气温回到常温附近，不等于当下气温的瞬时等级。
+	 * <p>
+	 * The band this chunk's forecast bar shows for the current three-hour cell, as the player sees it: negative is a
+	 * cold band, positive a warm one, 0 normal. The bar has hysteresis, so a band lasts until the temperature is back
+	 * near normal; it is not the instant level of the current temperature.
+	 */
+	public int forecastBandNow(ChunkPos pos) {
+		short[] frames = getForecastFrames(pos);
+		if (frames == null || frames.length == 0) return 0;
+		ForecastFrame frame = ForecastFrame.unpack(frames[0]);
+		return frame == null ? 0 : frame.toState;
 	}
 	public boolean addWhiteCurtain(RandomSource rs,BlockPos center) {
 		WhiteCurtainInfo wci=WhiteCurtainInfo.generateWhiteCurtain(rs, clockSource.getTimeSecs(), center);

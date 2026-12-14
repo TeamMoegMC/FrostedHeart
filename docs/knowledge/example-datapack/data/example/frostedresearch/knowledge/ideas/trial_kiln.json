@@ -1,6 +1,7 @@
 {
   "title": "小炉配比试验",
   "body": "尝试黏土与沙的不同比例。",
+  "icon": ["minecraft:clay_ball", "minecraft:furnace"],
   "acquisition": {
     "chance": 1,
     "triggers": [

@@ -71,6 +71,7 @@ public final class ResearchResultCatalog {
         private final Set<ResourceLocation> managedRecipes;
         private final Set<ResourceLocation> managedMultiblocks;
         private final Set<ResourceLocation> managedBlocks;
+        private final Set<ResourceLocation> managedViews;
 
         private Snapshot(long revision,
                 Map<ResourceLocation, ResearchTopicDefinition> topics,
@@ -78,7 +79,8 @@ public final class ResearchResultCatalog {
                 Map<ResourceLocation, ResultEntry> results,
                 Set<ResourceLocation> managedRecipes,
                 Set<ResourceLocation> managedMultiblocks,
-                Set<ResourceLocation> managedBlocks) {
+                Set<ResourceLocation> managedBlocks,
+                Set<ResourceLocation> managedViews) {
             this.revision = revision;
             this.topics = topics;
             this.profiles = profiles;
@@ -86,10 +88,11 @@ public final class ResearchResultCatalog {
             this.managedRecipes = managedRecipes;
             this.managedMultiblocks = managedMultiblocks;
             this.managedBlocks = managedBlocks;
+            this.managedViews = managedViews;
         }
 
         private static Snapshot empty() {
-            return new Snapshot(0, Map.of(), Map.of(), Map.of(), Set.of(), Set.of(), Set.of());
+            return new Snapshot(0, Map.of(), Map.of(), Map.of(), Set.of(), Set.of(), Set.of(), Set.of());
         }
 
         private static Snapshot create(long revision,
@@ -99,14 +102,17 @@ public final class ResearchResultCatalog {
             Set<ResourceLocation> recipes = new LinkedHashSet<>();
             Set<ResourceLocation> multiblocks = new LinkedHashSet<>();
             Set<ResourceLocation> blocks = new LinkedHashSet<>();
+            Set<ResourceLocation> views = new LinkedHashSet<>();
             topics.forEach((topicId, topic) -> topic.results().forEach(result -> {
                 results.put(result.id(), new ResultEntry(topicId, result));
+                if (result instanceof ResearchResult.Finding finding) views.addAll(finding.views());
                 if (result instanceof ResearchResult.Design design) recipes.addAll(design.recipes());
                 if (result instanceof ResearchResult.Construction construction) multiblocks.addAll(construction.multiblocks());
                 if (result instanceof ResearchResult.Procedure procedure) blocks.addAll(procedure.usableBlocks());
             }));
             return new Snapshot(revision, immutableMap(topics), immutableMap(profiles),
-                    immutableMap(results), immutableSet(recipes), immutableSet(multiblocks), immutableSet(blocks));
+                    immutableMap(results), immutableSet(recipes), immutableSet(multiblocks), immutableSet(blocks),
+                    immutableSet(views));
         }
 
         public long revision() {
@@ -143,6 +149,10 @@ public final class ResearchResultCatalog {
 
         public Set<ResourceLocation> managedBlocks() {
             return managedBlocks;
+        }
+
+        public Set<ResourceLocation> managedViews() {
+            return managedViews;
         }
     }
 

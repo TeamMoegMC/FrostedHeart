@@ -87,17 +87,22 @@ subject 描述当次行为载荷，required / optional 查询有效档案；不�
 | `year`、`month`、`day`、`hour`                                         | 数值     | 采集时 WorldClockSource 的日期展示快照           |
 | `biome`、`climate`、`temperature_type`、`time_period`                  | 字符串    | 观察现场的离散环境上下文                          |
 | `temperature`                                                       | 数值     | 观察现场的 `WorldTemperature.block` 温度，摄氏度 |
+| `climate_event`                                                     | 字符串    | 现场是否处在寒潮或暖流：`cold_wave`、`warm_current`、`normal`，按预报栏当前格的色带判定，见[天气预报研究](weather-forecast.md#寒潮与暖流的判定) |
+| `climate_level`                                                     | 数值     | 现场所在区块预报栏当前格的色带等级，负数为寒潮色段，正数为暖期色段 |
+| `climate_event_start`                                               | 数值     | 当前寒潮或暖流所属气候事件的开始时间（气候秒），同一场事件相同；平常天气不适用 |
 | `block_state.<property>`                                            | 字符串    | 仅方块观察，目标方块状态属性                         |
 | `entity_instance`                                                   | 字符串    | 仅实体观察，具体实体 UUID                        |
 | `item_block`                                                        | 字符串    | 仅物品观察，方块物品对应的方块标识                      |
 | `item.<key>`                                                        | 字符串    | 仅物品观察，被检索规则允许的顶层 NBT 值的文本快照            |
-| `context.<id>`、`field.<id>`                                         | 字符串、数值 | 扩展上下文和数值场；采集方负责定义单位与含义            |
+| `context.<id>`、`field.<id>`                                         | 字符串、数值 | 扩展上下文和数值场；由观察字段贡献者写入，采集方负责定义单位与含义，现有字段见[观察字段贡献者](observations-and-notes.md#观察字段贡献者) |
 | `source_kind`、`original_observer`、`organization`、`source_dimension` | 字符串    | 从原始来源派生；没有实际观察者时仍是未知                   |
 | `source_position.x`、`source_position.y`、`source_position.z`         | 数值     | 从原始来源位置派生，单位格                          |
 
 仅关注方块身份的条件可以省略 `observation_type`，使用 `block_object` 配合 `eq` 或 `tag`。该字段从方块观察读取对象 ID，从方块物品观察读取 `item_block`，并在比较标签时查询方块标签。
 
 研究可以用 `observation_type: "item"` 的物品观察配合 `temperature_type eq extreme_cold`（低于 −20°C）或数值温度条件。环境描述检视现场。方块物品只记录 `item_block`，物品观察仍不能录出为研究笔记。`item_data` 不保存物品数量。
+
+方块和实体观察的 `context.*`、`field.*` 由 `ObservationContributors` 注册的贡献者填写。条件对 `context.*` 用 `eq`、`ne`，对 `field.*` 还可以用 `gte` 等大小比较，例如 `context.multiblock eq frostedheart:multiblocks/generator`、`field.town_malnourished gte 1`。`tag` 只适用于 `object`、`block_object` 和 `biome`，不能用于 `context.*`。
 
 烧后小炉物品通过 `TrialKilnSamples.registerObservationFields` 暴露 `item.trial_kiln_variant`，值为 `clay_rich`、`sand_rich`、`balanced`；旧样没有配比则为 `unknown`。试样绑定仍由实际物品检查，不从观察字段或旧档案推断本次研究归属。
 
@@ -114,6 +119,7 @@ subject 描述当次行为载荷，required / optional 查询有效档案；不�
 {
   "title": "knowledge.example.migratory_birds.title",
   "body": "knowledge.example.migratory_birds.body",
+  "icon": ["minecraft:feather", "minecraft:compass"],
   "understanding": [
     {
       "kind": "idea",
@@ -127,7 +133,7 @@ subject 描述当次行为载荷，required / optional 查询有效档案；不�
 }
 ```
 
-`title` 必填；`body` 默认为空；`understanding`、`projects`、`hints` 默认为空；`enabled` 默认为 `true`
+`title` 与 `icon` 必填；`body` 默认为空；`understanding`、`projects`、`hints` 默认为空；`enabled` 默认为 `true`
 。可选的 `hints` 是按递进顺序排列的提示文本或翻译键列表，供纯行为触发想法（无对应 `LinkRule`）或未单独写规则提示的联络路径作为回退提示。写入队伍 `KnowledgeState.hints` 时，想法级提示使用确定性键前缀 `<namespace>:idea_hint/<path>`（`KnowledgeGuidance.IDEA_HINT_PREFIX`），与同名联络规则隔离。理解条件是学习时要求有效掌握的知识身份列表，采用全部满足语义。定义不能引用运行中才产生的观察 UUID。
 
 独立成果示例（文件 `results/bird_map.json`）：
@@ -136,6 +142,7 @@ subject 描述当次行为载荷，required / optional 查询有效档案；不�
 {
   "title": "knowledge.example.bird_map.title",
   "body": "knowledge.example.bird_map.body",
+  "icon": "minecraft:map",
   "understanding": [],
   "enabled": true,
   "result": {
@@ -152,16 +159,25 @@ subject 描述当次行为载荷，required / optional 查询有效档案；不�
 `finding`、`design`、`construction`、`procedure`、`prototype` 五类结构，嵌入的 `id` 必须等于资源路径标识。它不需要嵌在旧
 research topic 内。类型效果结构见 [成果与权限](../research/results-and-access.md)。
 
+**图标必填。** 数据包里的想法、成果与研究项目都要写 `icon`，加载数据包时缺了就报错，本次知识定义整个不生效，保留上一份（见 [`KnowledgeDefinitions#iconErrors`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/KnowledgeDefinitions.java)）。物品 ID 不存在只记警告，界面画占位图标。代码里构造的定义不受此限，没写图标的成果按效果推断（设计取第一张配方的产物，建造取多方块触发位置的方块，工法取第一个可用方块，没有方块时取能做该动作的工具，原型取原型物品，见 [`ResultIcons`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResultIcons.java)）。
+
+- 想法：一个或两个物品，写成字符串或列表，最多两个。第一个画在左上，第二个叠在右下，表示想法是联络出来的。只写一个时右下画想法徽记。两个物品不必和具体的联络有关。
+- 成果：一个物品，画在成果卡片上，右下角加类型角标（发现是眼睛，设计是工作台，建造是锤子，工法是手，原型是实验台上的烧瓶）。
+- 研究项目：一个物品，画在研究列表和研究页的标题旁。
+
+档案、研究页、脉络和联络卡片都用这些图标，观察记录仍画所记的东西。
+
 理论性知识使用**发现**，例如 `{"type":"finding","id":"example:heat_transfer"}`。产出它的项目在
 `results` 列出该 ID。其他项目用 `{"kind":"result","definition":"example:heat_transfer"}`
 引用它，可作为开题条件或阶段变体条件。队伍学会该成果后即满足这项知识条件。
 
-项目定义声明成果关系和研究需求：
+项目定义声明成果关系和研究需求。`body` 是研究页上的概述，写研究要解决的问题和动机，以「我们」为主语，像论文的引言，不写操作步骤（步骤写在各阶段的方法里）：
 
 ```json
 {
   "title": "knowledge.example.tracking",
   "body": "knowledge.example.tracking.body",
+  "icon": "minecraft:spyglass",
   "results": ["example:bird_map"],
   "requirements": [
     {
@@ -209,6 +225,7 @@ research topic 内。类型效果结构见 [成果与权限](../research/results
 - `groups`：`id`、`reveal_any`、`conditions`、可选 `unknown_hint`；组的任一揭示条件掌握后公开组引用的关联。组不添加开始要求。
 
 缺席 access 的旧项目保持任一有效 IdeaDefinition.projects 来源可发现并启动；显式 access 不使用旧 projects 补门槛。
+项目的全部 `results` 都已有效入档（经剧情、指令或其他项目获得）且没有进行中的研究时，开始状态为 `ALREADY_OWNED`：研究页显示已完成，不计入未完成的想法，提示也不再指向它。这不算完成了研究，`ResearchRuns.completed` 仍要求实际完成的研究记录；进行中的研究照常为 `ACTIVE`。
 显式空 access 无发现入口，不因 start_all 空而公开。字段存在但类型错误会报告加载错误，保留上一份定义快照。
 必要条件未被组覆盖时补一个发现集合揭示的组，生成 ID 避开已有 default 名。
 

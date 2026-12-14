@@ -1,5 +1,6 @@
 {
   "title": "staffed_firing",
+  "icon": "minecraft:furnace",
   "results": [
     "frostedresearch_offline:restart_result"
   ],

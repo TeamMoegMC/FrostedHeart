@@ -52,6 +52,19 @@ public class ClimateEventTrack {
     public void clear() {
     	tempEventStream.clear();
     }
+
+    /**
+     * 已生成、时段（开始到平静期结束）覆盖 {@code time} 的事件；不生成新事件。
+     * <p>
+     * The already generated event whose span (start to calm end) covers {@code time}; never generates new events.
+     *
+     * @param time given in absolute seconds relative to clock source.
+     */
+    public Optional<ClimateEvent> eventAt(long time) {
+        for (ClimateEvent event : tempEventStream)
+            if (time >= event.getStartTime() && time <= event.getCalmEndTime()) return Optional.of(event);
+        return Optional.empty();
+    }
     /**
      * Grows tempEventStream to contain temp events that cover the given point of time.
      *

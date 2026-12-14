@@ -1,6 +1,7 @@
 {
   "title": "knowledge.knowledge_example.ideas.shelter.title",
   "body": "knowledge.knowledge_example.ideas.shelter.body",
+  "icon": ["minecraft:oak_planks", "minecraft:campfire"],
   "projects": [
     "knowledge_example:lattice"
   ]

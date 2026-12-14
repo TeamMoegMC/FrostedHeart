@@ -20,12 +20,17 @@ public final class CultivatedTreeTempStats {
 
     public static List<Component> getStats(@Nullable TreeInfo tree, @Nullable Component fallback,
             BlockState soil, float temperature) {
+        return getStats(tree, fallback, soil, temperature, true, CInputHelper.isShiftKeyDown());
+    }
+
+    public static List<Component> getStats(@Nullable TreeInfo tree, @Nullable Component fallback,
+            BlockState soil, float temperature, boolean unlocked, boolean shiftDown) {
         List<Component> rows = new ArrayList<>();
         if (tree == null) {
             if (fallback != null) rows.add(Component.translatable("message.frostedheart.cultivated_oak.profile").withStyle(ChatFormatting.YELLOW));
             return rows;
         }
-        boolean expanded = CInputHelper.isShiftKeyDown();
+        boolean expanded = unlocked && shiftDown;
         boolean growing = tree.waiting().equals("growing");
         ChatFormatting statusColor = growing ? ChatFormatting.GREEN
                 : tree.waiting().equals("profile") ? ChatFormatting.RED : ChatFormatting.YELLOW;
@@ -52,7 +57,7 @@ public final class CultivatedTreeTempStats {
             rows.add(Component.translatable("message.frostedheart.cultivated_oak.ideal_temperature").withStyle(ChatFormatting.GRAY));
             PlantTempStats.getTempProgressBar(tree.idealMin(), tree.idealMax(), false).addTo(rows);
         }
-        if (expanded || tree.waiting().equals("light")) {
+        if (expanded || (unlocked && tree.waiting().equals("light"))) {
             Lang.translate("tooltip", "temp.plant.light").style(ChatFormatting.GRAY).addTo(rows);
             PlantTempStats.getLightProgressBar(tree.minLight(), 15, false).addTo(rows);
         }
@@ -61,7 +66,10 @@ public final class CultivatedTreeTempStats {
             if (expanded) Lang.translate("tooltip", "temp.plant.fertilizer").style(ChatFormatting.GRAY).addTo(rows);
             PlantTempStats.getFertilizerStorageBar(soil, false).addTo(rows);
         }
-        if (!expanded) {
+        if (!unlocked) {
+            rows.add(Component.empty());
+            Lang.translate("tooltip", "temp.plant.locked").style(ChatFormatting.GRAY).addTo(rows);
+        } else if (!expanded) {
             rows.add(Component.empty());
             Lang.translate("tooltip", "temp.plant.shift").style(ChatFormatting.GRAY).addTo(rows);
         }

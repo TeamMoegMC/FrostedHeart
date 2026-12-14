@@ -75,8 +75,11 @@ public final class KnowledgePresentation {
         });
     }
     public static Component object(Observation observation) {
-        ResourceLocation id=observation.object();
-        return switch(observation.type()) {
+        return object(observation.type(),observation.object());
+    }
+    /** The name of what a record is about, from its type and registry id. */
+    public static Component object(Observation.Type type,ResourceLocation id) {
+        return switch(type) {
             case BLOCK -> BuiltInRegistries.BLOCK.getOptional(id).map(b->(Component)b.getName()).orElse(t("unknown.object"));
             case ITEM -> BuiltInRegistries.ITEM.getOptional(id).map(i->i.getDescription()).orElse(t("unknown.object"));
             case ENTITY -> BuiltInRegistries.ENTITY_TYPE.getOptional(id).map(e->e.getDescription()).orElse(t("unknown.creature"));
@@ -85,10 +88,14 @@ public final class KnowledgePresentation {
     public static ItemStack icon(KnowledgeElement element) {
         if(element.observation().isEmpty()) return new ItemStack(element.key().kind()==KnowledgeKey.Kind.IDEA ? Items.FEATHER : Items.PAPER);
         Observation o=element.observation().get();
-        Item item=switch(o.type()) {
-            case BLOCK -> BuiltInRegistries.BLOCK.getOptional(o.object()).map(b->b.asItem()).orElse(Items.AIR);
-            case ITEM -> BuiltInRegistries.ITEM.getOptional(o.object()).orElse(Items.AIR);
-            case ENTITY -> BuiltInRegistries.ENTITY_TYPE.getOptional(o.object()).map(SpawnEggItem::byId).orElse(null);
+        return icon(o.type(),o.object());
+    }
+    /** What a record shows as its icon: the block's or item's own item, a creature's spawn egg, else a spyglass. */
+    public static ItemStack icon(Observation.Type type,ResourceLocation id) {
+        Item item=switch(type) {
+            case BLOCK -> BuiltInRegistries.BLOCK.getOptional(id).map(b->b.asItem()).orElse(Items.AIR);
+            case ITEM -> BuiltInRegistries.ITEM.getOptional(id).orElse(Items.AIR);
+            case ENTITY -> BuiltInRegistries.ENTITY_TYPE.getOptional(id).map(SpawnEggItem::byId).orElse(null);
         };
         return new ItemStack(item==null || item==Items.AIR ? Items.SPYGLASS : item);
     }

@@ -1,10 +1,10 @@
 # Research Results And Technology Access
 
 - Status: `Current`
-- Last verified: `2026-12-06` (legacy research locks retired; access comes only from knowledge results)
-- Scope: Result payloads, compatibility topic catalogue, active knowledge projections, legacy entitlement provenance,
+- Last verified: `2026-12-08` (base forecast view `days_1`, scenario `completeResearchResult`, forecast broadcast horizon, and food-nutrition lock on Town Hall/work boards/tips added on top of the 2026-12-07 Finding views and `/knowledge info_locks`)
+- Scope: Result payloads, compatibility topic catalogue, active knowledge projections, Finding informational views & info-lock bypass, legacy entitlement provenance,
   physical prototype shell, and existing result commands
-- Code anchors: [`ResearchResult`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResult.java), [`ResearchResultCatalogLoader`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResultCatalogLoader.java), [`ResearchResultCatalog`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResultCatalog.java), [`TeamKnowledgeData`](../../src/main/java/com/teammoeg/frostedresearch/data/TeamKnowledgeData.java), [`TechnologyAccessResolver`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/TechnologyAccessResolver.java), [`TeamResearchService`](../../src/main/java/com/teammoeg/frostedresearch/api/TeamResearchService.java), [`UpgradePrototypeItem`](../../src/main/java/com/teammoeg/frostedresearch/item/UpgradePrototypeItem.java)
+- Code anchors: [`ResearchResult`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResult.java), [`ResearchResultCatalogLoader`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResultCatalogLoader.java), [`ResearchResultCatalog`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResultCatalog.java), [`TeamKnowledgeData`](../../src/main/java/com/teammoeg/frostedresearch/data/TeamKnowledgeData.java), [`KnowledgeProjection`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeProjection.java), [`KnowledgeInfoLocks`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeInfoLocks.java), [`TechnologyAccessResolver`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/TechnologyAccessResolver.java), [`TeamResearchService`](../../src/main/java/com/teammoeg/frostedresearch/api/TeamResearchService.java), [`UpgradePrototypeItem`](../../src/main/java/com/teammoeg/frostedresearch/item/UpgradePrototypeItem.java), [`KnowledgeViews`](../../src/main/java/com/teammoeg/frostedheart/content/research/KnowledgeViews.java)
 
 ## Implemented Boundary
 
@@ -19,7 +19,7 @@ Five result definitions exist:
 
 | Type           | Stable payload                 |         Team acquisition | Direct consumer                                                                                                         |
 |----------------|--------------------------------|-------------------------:|-------------------------------------------------------------------------------------------------------------------------|
-| `finding`      | `id`, optional `views`         |                      yes | `KnowledgeProjection` only                                                                                              |
+| `finding`      | `id`, optional `views`         |                      yes | `KnowledgeProjection` (`managedViews` / `acquiredViews`) and `KnowledgeViews` informational consumers                   |
 | `design`       | `id`, nonempty `recipes`       |                      yes | recipe access                                                                                                           |
 | `construction` | `id`, nonempty `multiblocks`   |                      yes | multiblock formation access                                                                                             |
 | `procedure`    | `id`, nonempty `usable_blocks` |                      yes | right-click block access                                                                                                |
@@ -74,7 +74,29 @@ See [knowledge state and API](../knowledge/state-and-api.md).
 
 ## Projection And Default-Open Rule
 
-`KnowledgeProjection` contains only acquired, currently resolvable Finding IDs, their views, and result provenance. A Finding never changes a technology target.
+`KnowledgeProjection` contains acquired, currently resolvable Finding IDs, their views, result provenance, and `managedViews` (the union of all view IDs declared by currently enabled `Finding` definitions across `KnowledgeDefinitions` and `ResearchResultCatalog`, with `KnowledgeDefinitions` overriding same-ID catalog entries including `enabled: false`). A Finding never changes a technology target.
+
+Finding views use the same default-open contract (`isViewAllowed(viewId) = !isViewManaged(viewId) || hasView(viewId)`): when no enabled Finding declares a view family (or no declared view matches a specific crop block), consumers keep their existing unrestricted behavior.
+
+`FrostedHeart` resolves four informational view families in [`KnowledgeViews`](../../src/main/java/com/teammoeg/frostedheart/content/research/KnowledgeViews.java) (client facade [`ClientKnowledgeViews`](../../src/main/java/com/teammoeg/frostedheart/content/research/ClientKnowledgeViews.java)):
+
+| Family | View IDs / Prefixes | Managed Default | Unlocked Behavior | Consumers |
+|---|---|---|---|---|
+| Weather forecast | `frostedheart:weather_forecast/days_1` (base forecast), `frostedheart:weather_forecast/days_3`, `frostedheart:weather_forecast/days_5` (also parses `days_<N>`) | No forecast at all when an enabled Finding declares `days_1` (the replacement for legacy `has_forecast`); otherwise 1 day (`8` frames). The right-side unforecasted area is covered by a frosted mask | Largest acquired tier: 1 day (`8` frames) → 3 days (`24` frames) → 5 days (`40` frames). Legacy `ResearchVariant.HAS_FORECAST` gate is removed. Server switches apply on top (`KnowledgeViews#applyForecastConfig`): `forceEnableTemperatureForecast` keeps at least 1 day regardless of story progress, `enablesTemperatureForecast=false` shows nothing. Chat broadcasts stay within `days × 24` hours: none before the base tier, morning/evening reports read at most 24 hours ahead, and the evening "tomorrow" outlook scans up to 29 hours when the tier allows | `FrostedHud`, `ForecastHandler` |
+| Crop cold tolerance | `frostedheart:crop_temperature` (wildcard), `frostedheart:crop_temperature/tag/<ns>/<path>`, `frostedheart:crop_temperature/block/<ns>/<path>` | Inventory `S` shows locked hint; Soil Thermometer still measures temperature and shows qualitative status, hiding exact °C bands & `Shift` details | Full exact °C survival/grow/fertilize/light ranges & `Shift` details for matching crops/trees | `PlantTempStats`, `CultivatedTreeTempStats`, `TemperatureGoogleRenderer` |
+| Food nutrition & House menu advice | `frostedheart:food_nutrition` | Food `N` tooltip shows qualitative grades (`trace` / `moderate` / `rich` / `abundant`) without exact `%`; House UI hides four-channel deficit bars, specific nutrient notes, and menu recommendations; the mayor's seal (Town Hall) resident cards drop the four nutrient bars; unfit-worker notes on house, mine, hunting, transport and institute boards, Town Hall nutrition alerts/event log and town event tips say "malnourished" without naming the nutrient | Food `N` shows exact `%` & ratio bar; House Meal tab shows four-channel reserves, deficit diagnosis, and warehouse-based **Recommended Menu** (or nutrient stocking advice); every board names the short nutrient | `FoodNutritionStats`, `HouseViewPresenter`, `HouseScreen`, `TownHallPresenter`, `BoardPresenters#unfitNote`, `WorkPresenters#crewNotes`, `InstituteViewPresenter`, `TownSignalTipPresentation` |
+| Infrared scan radius | `frostedheart:infrared_view/tier_1`, `tier_2`, `tier_3` | Always toggleable via `I`; radius starts at `8` blocks (`FHConfig.SERVER.INFRARED_VIEW`) | `8 → 16 → 32 → 64` blocks with smooth tick-interpolated shader radius transition | `InfraredViewRenderer`, `FHConfig.Server.InfraredView` |
+
+### Info-Lock Bypass (`KnowledgeInfoLocks`)
+
+[`KnowledgeInfoLocks`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeInfoLocks.java) provides a unified developer/admin bypass so builders and testers are not impeded by info locks and can still verify locked survival UI:
+
+- Per-player persisted `Mode` in `Player.PERSISTED_NBT_TAG` (`frostedresearch:info_locks_mode`):
+  - `auto` (default): Creative and Spectator bypass all info locks; Survival and Adventure enforce team knowledge.
+  - `bypass`: bypasses all info locks even in Survival/Adventure.
+  - `enforce`: enforces team knowledge even in Creative/Spectator.
+- Permission-level-2 command `/knowledge info_locks [auto|bypass|enforce] [targets]` updates and immediately resyncs the player's snapshot; losing permission level 2 resets the override to `auto` on login.
+- Server switch `FRConfig.SERVER.enableKnowledgeInfoLocks` (default `true`) disables all info locks globally when set to `false`.
 
 `TechnologyAccessProjection` contains three independent managed sets and three target-to-source maps:
 
@@ -93,7 +115,7 @@ allowed = !managed || sources is not empty
 
 `AccessDecision` returns all three values: `managed`, `allowed`, and `sources`. An ordinary target absent from both systems therefore retains the historical default-open behavior.
 
-The public Boolean adapters are `TechnologyAccessResolver#hasFinding`, `#isRecipeUnlocked`, `#canFormMultiblock`, and `#canUseBlock`. `ResearchHooks`, vanilla/campfire/Create/IE recipe call sites, IE formation, right-click block enforcement, generator formation checks, and JEI consume this same compiled answer. The server caches one `TechnologyAccessProjection` per team (and one for ownerless fake players and machines) and rebuilds it only after an input changes; the invalidation rules are in 「生命周期、同步与命令」 of the [knowledge state and API](../knowledge/state-and-api.md).
+The public Boolean adapters are `TechnologyAccessResolver#hasFinding`, `#hasView`, `#isViewAllowed`, `#isRecipeUnlocked`, `#canFormMultiblock`, and `#canUseBlock`. `ResearchHooks`, vanilla/campfire/Create/IE recipe call sites, IE formation, right-click block enforcement, generator formation checks, JEI, and `KnowledgeViews` consume these compiled answers. The server caches both `TechnologyAccessProjection` and `KnowledgeProjection` together per team (and one entry for ownerless fake players and machines) and rebuilds them only after an input changes; the invalidation rules are in 「生命周期、同步与命令」 of the [knowledge state and API](../knowledge/state-and-api.md).
 
 ## Legacy Locks Retired
 
@@ -215,13 +237,34 @@ it does not fabricate physical prototypes. `/knowledge forget result <id>` remov
 shared event flow. Use the [knowledge API and command reference](../knowledge/state-and-api.md) for ordinary acquisition
 and learning.
 
-`knowledge_snapshot` transports one logical full S2C replacement containing:
+Scenario scripts unlock a result with `[completeResearchResult id=<result-id>]` (`MCCommands`), which calls
+`TeamResearchService#completeResult` with acquisition mechanism `scenario`. Unlike `/research result grant`, it accepts
+results from `knowledge/results` as well as the compatibility catalogue, skips understanding requirements, never
+fabricates a prototype shell, and only logs unknown or rejected IDs so the story keeps running. TWR's prelogue uses it for
+`the_winter_rescue:radar_forecast` (views `frostedheart:weather_forecast/days_1`), replacing the old
+`[setResearchAttribute k=has_forecast v=1]`. The same pack also lets every team research that Finding from an initial idea
+(one calculation round), and produces `the_winter_rescue:three_day_forecast` (`days_3`) and
+`the_winter_rescue:five_day_forecast` (`days_5`) from cold-wave/warm-current observation projects; see
+[weather forecast research](../knowledge/weather-forecast.md).
+
+TWR declares the other three families as well, so a new team starts with them locked:
+
+- Crop ranges: `the_winter_rescue:field_crop_tolerance` views `frostedheart:crop_temperature/tag/minecraft/crops` (field
+  crops only) and `the_winter_rescue:plant_hardiness` views the wildcard `frostedheart:crop_temperature`; see
+  [crop temperature research](../knowledge/crop-temperature-research.md).
+- Exact nutrition: `the_winter_rescue:winter_nutrition` views `frostedheart:food_nutrition`; see
+  [nutrition research](../knowledge/nutrition-research.md).
+- Infrared radius: `the_winter_rescue:heat_mapping`, `heat_field_survey` and `thermal_diagnostics` view
+  `frostedheart:infrared_view/tier_1`, `tier_2` and `tier_3`; see [infrared research](../knowledge/infrared-research.md).
+
+`knowledge_snapshot` (protocol suffix `:knowledge-views-1`) transports one logical full S2C replacement containing:
 
 - `catalogRevision`;
-- compiled `KnowledgeProjection`;
+- compiled `KnowledgeProjection` (object format `{findings, managed_views}` with legacy list decode fallback);
 - compiled `TechnologyAccessProjection`, including provenance;
 - `archive_view`, the current team-visible entries, actual discovered relations, acquisition history, and revealed
-  hints.
+  hints;
+- `info_lock_mode` (`auto` / `bypass` / `enforce`) and `info_locks_enabled` (server config state).
 
 The persisted `TeamKnowledgeData` stays on the server. Knowledge mutations, relevant legacy effect grant/reset, team
 change, and the datapack sync after a reload mark the team; each marked team with an online member gets one snapshot at
@@ -235,9 +278,8 @@ sent.
 
 ## Current Limits
 
-- Finding view IDs are structural references only until view handlers are implemented.
 - Topic presentation currently compiles only its icon; workflow fields are ignored.
-- Prototype profiles are identity/revision declarations only.
+- Prototype profiles are identity/revision declarations only (numeric modifier consumption is deferred to M0.2).
 - Ordinary knowledge gameplay can import result notes and learn them after satisfying independent understanding
   requirements. Full new research execution remains a separate integration; the knowledge API records starts/completions
   and preserves produced results.

@@ -1,6 +1,7 @@
 {
   "title": "冶炼记录整理",
   "body": "根据已有成果继续整理记录。",
+  "icon": "minecraft:iron_ingot",
   "results": [
     "example:followup_finding"
   ],

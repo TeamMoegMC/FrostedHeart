@@ -55,7 +55,12 @@ public final class TransportStationViewPresenter {
     private static final int MAX_IMPROVEMENTS = 3, MAX_NOTES = 6;
 
     public record Inputs(@Nullable TransportStationBuilding building, BlockPos pos, List<Resident> residents, @Nullable TeamTown town,
-                         String townName, long townDay) {
+                         String townName, long townDay, boolean nutritionUnlocked) {
+        /** Inputs for callers that do not depend on the viewer's food nutrition knowledge. */
+        public Inputs(@Nullable TransportStationBuilding building, BlockPos pos, List<Resident> residents, @Nullable TeamTown town,
+                      String townName, long townDay) {
+            this(building, pos, residents, town, townName, townDay, true);
+        }
     }
 
     private TransportStationViewPresenter() {
@@ -133,7 +138,7 @@ public final class TransportStationViewPresenter {
             notes.add(BoardPresenters.improve("structure", room.get(0), BoardPresenters.roomAction(building, building.getArea(), minArea, minVolume), signer));
         Note road = BoardPresenters.roadNote(building, in.town(), signer);
         if (road != null) notes.add(road);
-        WorkPresenters.crewNotes(notes, in.residents(), people, buildings, t("noun"), signer);
+        WorkPresenters.crewNotes(notes, in.residents(), people, buildings, t("noun"), signer, in.nutritionUnlocked());
         if (townReport.hasData() && townTotal > 0 && usedPercent >= 90)
             notes.add(BoardPresenters.improve("town_full", t("note.town_full"), t("note.town_full.action"), signer));
         if (reason == TownProductionStopReason.OUTPUT_DISABLED)

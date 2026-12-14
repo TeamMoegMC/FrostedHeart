@@ -71,6 +71,36 @@ public final class TownSignalTipPresentationModel {
         return "tips.frostedheart.town.event." + type.name().toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * 提示文本键；未掌握膳食营养知识时，营养事件改用不点名营养种类的通用文本。
+     * <p>
+     * The tip text key; without food nutrition knowledge, nutrition events use a generic text that names no nutrient.
+     */
+    public static String eventKey(TownSignalEvent.Type type, boolean nutritionUnlocked) {
+        if (!nutritionUnlocked) {
+            if (isNutritionSevere(type)) return "tips.frostedheart.town.event.nutrition_severe";
+            if (isNutritionRecovered(type)) return "tips.frostedheart.town.event.nutrition_recovered";
+        }
+        return eventKey(type);
+    }
+
+    /** One nutrient has fallen to a severe reserve for some residents. */
+    public static boolean isNutritionSevere(TownSignalEvent.Type type) {
+        return switch (type) {
+            case NUTRITION_FAT_SEVERE, NUTRITION_CARBOHYDRATE_SEVERE, NUTRITION_PROTEIN_SEVERE, NUTRITION_VEGETABLE_SEVERE -> true;
+            default -> false;
+        };
+    }
+
+    /** One nutrient has recovered from a severe reserve. */
+    public static boolean isNutritionRecovered(TownSignalEvent.Type type) {
+        return switch (type) {
+            case NUTRITION_FAT_RECOVERED, NUTRITION_CARBOHYDRATE_RECOVERED, NUTRITION_PROTEIN_RECOVERED,
+                    NUTRITION_VEGETABLE_RECOVERED -> true;
+            default -> false;
+        };
+    }
+
     private static String titleKey(TownSignalEvent.Severity severity) {
         return switch (severity) {
             case INFORMATION -> "tips.frostedheart.town.title.information";

@@ -76,6 +76,8 @@ public class TownOverviewTab extends TownManagerTab {
 
     List<TownInfoPanel.Row> collectRows() {
         List<TownInfoPanel.Row> rows = new ArrayList<>();
+        boolean nutritionUnlocked = com.teammoeg.frostedheart.content.research.ClientKnowledgeViews.isFoodNutritionUnlocked(
+                net.minecraft.client.Minecraft.getInstance().player);
         TeamTown town = screen.getTown();
         TeamTownData data = screen.getTownData();
         if (town == null || data == null) {
@@ -101,7 +103,7 @@ public class TownOverviewTab extends TownManagerTab {
                     "gui.frostedheart.town_manager.status_normal"), 0xFF55FF55));
         } else {
             status.activeAlerts().forEach(alert -> rows.add(TownInfoPanel.Row.colored(
-                    Component.literal("• ").append(TownSignalText.describe(alert.type(), alert.affectedCount())),
+                    Component.literal("• ").append(TownSignalText.describe(alert.type(), alert.affectedCount(), nutritionUnlocked)),
                     TownSignalText.color(alert.severity()))));
         }
         rows.add(TownInfoPanel.Row.text(separator()));
