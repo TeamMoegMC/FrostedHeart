@@ -9,12 +9,15 @@ import com.teammoeg.frostedresearch.knowledge.observation.ObservationSampling;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.common.util.FakePlayer;
-import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.eventbus.api.Event;
@@ -29,26 +32,67 @@ public final class KnowledgeBehaviorBridge {
     private static final ResourceLocation COLD_AFTER_COPPER = new ResourceLocation("frostedheart", "cold_after_copper");
     private static final ResourceLocation COPPER_ADVANCEMENT = new ResourceLocation("create", "copper");
     private static final ResourceLocation WATER_COLLECTED = new ResourceLocation("frostedresearch", "water_collected");
-    private static final ResourceLocation BOILER_FILLED = new ResourceLocation("frostedresearch", "boiler_filled");
+    private static final ResourceLocation WATER_POURED = new ResourceLocation("frostedresearch", "water_poured");
     private record Use(Use parent, List<IdeaAcquisitionService.Signal> signals, Optional<Set<BlockInteraction>> filters,
-                       int boilerWater) {}
+                       int heldWater, int targetWater) {}
     private static final ThreadLocal<Use> USE = new ThreadLocal<>();
 
     /** Capture the tool and loaded-material matches before block use, even if that action consumes them. */
     public static void beginUse(ServerPlayer player, BlockPos pos, ItemStack stack) {
-        int before = interested(BOILER_FILLED) && !(player instanceof FakePlayer) && !player.isSpectator()
-                ? boilerWater(player, pos) : -1;
-        USE.set(new Use(USE.get(), new ArrayList<>(), matchInteraction(IdeaAcquisitionService.BLOCK_INTERACTED, player, pos, stack), before));
+        int water = tracksWater(player) ? waterAmount(stack) : 0;
+        int target = water > 0 && player.isCreative() ? storedWater(player, pos) : 0;
+        USE.set(new Use(USE.get(), new ArrayList<>(), matchInteraction(IdeaAcquisitionService.BLOCK_INTERACTED, player, pos, stack), water, target));
     }
 
-    private static int boilerWater(ServerPlayer player, BlockPos pos) {
+    private static boolean tracksWater(ServerPlayer player) {
+        return !(player instanceof FakePlayer) && !player.isSpectator() && interested(WATER_POURED);
+    }
+
+    private static int waterAmount(ItemStack stack) {
+        if (stack.isEmpty()) return 0;
+        if (stack.is(Items.WATER_BUCKET)) return 1000;
+        return stack.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM)
+                .map(KnowledgeBehaviorBridge::waterAmount).orElse(0);
+    }
+
+    private static int waterAmount(IFluidHandler handler) {
+        int amount = 0;
+        for (int i = 0; i < handler.getTanks(); i++) {
+            var fluid = handler.getFluidInTank(i);
+            if (fluid.getFluid() == Fluids.WATER) amount += fluid.getAmount();
+        }
+        return amount;
+    }
+
+    /** Creative players keep their bucket, so check the receiving tank or cauldron instead. */
+    private static int storedWater(ServerPlayer player, BlockPos pos) {
         var level = player.serverLevel();
-        var id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock());
-        if (!id.getNamespace().equals("steampowered") || !id.getPath().endsWith("_boiler")) return -1;
+        var state = level.getBlockState(pos);
+        if (state.is(Blocks.WATER_CAULDRON)) return state.getValue(net.minecraft.world.level.block.LayeredCauldronBlock.LEVEL);
         var entity = level.getBlockEntity(pos);
-        if (entity == null) return -1;
-        return entity.getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER)
-                .map(handler -> handler.getFluidInTank(0).getAmount()).orElse(-1);
+        return entity == null ? 0 : entity.getCapability(ForgeCapabilities.FLUID_HANDLER)
+                .map(KnowledgeBehaviorBridge::waterAmount).orElse(0);
+    }
+
+    /** An entire bucket moved into an inventory is still full. Require the container back in hand. */
+    private static boolean drained(int before, ItemStack after) {
+        return before > 0 && (after.is(Items.BUCKET) || after.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).isPresent())
+                && waterAmount(after) < before;
+    }
+
+    /** Free pouring uses Item.use, while filling a machine or cauldron goes through useItemOn. */
+    public static void successfulUse(ServerPlayer player, InteractionHand hand, ItemStack before) {
+        if (before.isEmpty()) return;
+        boolean used = interested(IdeaAcquisitionService.ITEM_USED);
+        boolean poured = tracksWater(player) && (player.isCreative()
+                ? (before.is(Items.WATER_BUCKET) || before.getItem() instanceof com.teammoeg.frostedheart.content.utility.CeramicBucket)
+                    && waterAmount(before) > 0
+                : drained(waterAmount(before), player.getItemInHand(hand)));
+        if (!used && !poured) return;
+        var signals = new ArrayList<IdeaAcquisitionService.Signal>(2);
+        if (used) signals.add(new IdeaAcquisitionService.Signal(IdeaAcquisitionService.ITEM_USED, ItemRetrieval.behaviorSample(player, before)));
+        if (poured) signals.add(new IdeaAcquisitionService.Signal(WATER_POURED, Optional.empty()));
+        IdeaAcquisitionService.fire(KnowledgeService.forPlayer(player), signals, player.getRandom()::nextDouble);
     }
 
     private static Optional<Set<BlockInteraction>> matchInteraction(ResourceLocation event, ServerPlayer player, BlockPos pos, ItemStack stack) {
@@ -85,12 +129,13 @@ public final class KnowledgeBehaviorBridge {
         else IdeaAcquisitionService.fire(KnowledgeService.forPlayer(player), List.of(signal), player.getRandom()::nextDouble);
     }
     /** Dispatch item and accepted block use as one operation, preserving the post-use block observation. */
-    public static void finishUse(ServerPlayer player, BlockPos pos, boolean accepted) {
+    public static void finishUse(ServerPlayer player, BlockPos pos, InteractionHand hand, boolean accepted) {
         var use = USE.get();
         if (use == null) return;
         if (use.parent() == null) USE.remove(); else USE.set(use.parent());
-        if (accepted && use.boilerWater() >= 0 && boilerWater(player, pos) > use.boilerWater())
-            use.signals().add(new IdeaAcquisitionService.Signal(BOILER_FILLED, Optional.empty()));
+        if (accepted && use.heldWater() > 0 && (player.isCreative()
+                ? storedWater(player, pos) > use.targetWater() : drained(use.heldWater(), player.getItemInHand(hand))))
+            use.signals().add(new IdeaAcquisitionService.Signal(WATER_POURED, Optional.empty()));
         if (accepted) use.filters().ifPresent(filters ->
             use.signals().add(blockSignal(IdeaAcquisitionService.BLOCK_INTERACTED, player, pos, filters)));
         if (!use.signals().isEmpty()) IdeaAcquisitionService.fire(KnowledgeService.forPlayer(player), use.signals(), player.getRandom()::nextDouble);
@@ -100,8 +145,7 @@ public final class KnowledgeBehaviorBridge {
     }
     public static void bucketFilled(ServerPlayer player, ItemStack filled) {
         if (player instanceof FakePlayer || !interested(WATER_COLLECTED)) return;
-        if (filled.is(Items.WATER_BUCKET) || FluidUtil.getFluidContained(filled)
-                .filter(fluid -> fluid.getFluid() == Fluids.WATER).isPresent()) {
+        if (waterAmount(filled) > 0) {
             IdeaAcquisitionService.emit(player, WATER_COLLECTED, Optional.empty());
         }
     }

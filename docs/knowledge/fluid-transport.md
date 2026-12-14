@@ -1,16 +1,18 @@
 # 流体运输
 
 - Status: `Current`（按源码和包数据核对，验证范围见文末）
-- Last verified: 2026-12-13（锅炉添水与管道配方）
-- Scope: 《冬季救援》T2 流体运输研究、现场泵送与锅炉添水
-- Code anchors: `the_winter_rescue:fluid_transport`、`frostedresearch:water_collected`、`item.filled_container`、`PrototypePumpBlockEntity`、`ExperimentTankBlock`、`ResearchHistory.PumpReport`
+- Last verified: 2026-12-14（取水与倒水）
+- Scope: 《冬季救援》T2 流体运输研究、现场泵送与倒水
+- Code anchors: `the_winter_rescue:fluid_transport`、`KnowledgeBehaviorBridge`、`frostedresearch:water_collected`、`frostedresearch:water_poured`、`item.filled_container`、`PrototypePumpBlockEntity`、`ExperimentTankBlock`、`ResearchHistory.PumpReport`
 
-在世界中用桶或陶桶成功盛取普通水，或手动向 Steam Powered 锅炉成功添水时，每次有 5% 的基础概率获得想法。队伍掌握齿轮设计时加 20 个百分点，合计 25%。也可以在绘图台联络三份物品观察，分别是有内容的液体容器或桶、小齿轮和铜板。旧容器观察缺少内容记录时可重新检视。队伍学会想法并掌握齿轮设计后开题。
+玩家用桶或陶桶取水、往地面倒水或手动给容器和设备加水时，每次成功操作都有 5% 的基础概率获得想法。队伍掌握齿轮设计时加 20 个百分点，合计 25%。也可以在绘图台联络三份物品观察，分别是有内容的液体容器或桶、小齿轮和铜板。旧容器观察缺少内容记录时可重新检视。队伍学会想法并掌握齿轮设计后开题。
+
+`KnowledgeBehaviorBridge` 在服务端分别处理物品使用和方块交互。生存模式下检查手中容器的普通水是否减少。创造模式下，向世界倒水检查水桶或陶桶的成功使用，给设备加水则检查目标储罐或炼药锅。自动泵送不触发倒水想法。
 
 1. 完成 `frostedresearch:drafting/four_blade_pump` 四叶转子绘图，图纸通过校验时队伍即取得「转子设计」发现。队伍已有「转子设计」时直接进入排列泵零件的阶段。图纸标出轴心和右侧桨叶的 R20 圆弧圆心（24, 0）mm。用圆规依次点击圆心和圆周落笔。
 2. 完成 `frostedresearch:nesting_pack`，把全部零件装进槽内。
 3. 在阶段 `pump_assembly` 装配试验泵。现场用实验台和三张实验桌，在 5×5×5 的封闭场地内投入 3 铜板、1 铜锭、1 普通齿轮（青铜、铸铁或钢），累计 **200 有效游戏刻**后生成一台 `frostedresearch:prototype_pump`。验收后队伍同时解锁相同材料的补泵配方 `the_winter_rescue:research/prototype_pump`。
-4. 进入 `pumping`，送达 **1,000 mB** 普通水。获得「泵送给水」`the_winter_rescue:pumped_water_supply` 后在绘图台定稿。正式成果解锁机械泵与流体储罐。流体管道的横竖两种工作台配方直接开放。玩家可以先研究[蒸汽动力](steam-power.md)，手动向锅炉添水触发 `frostedresearch:boiler_filled`。旧效果见[旧档映射](../research/legacy-content-disposition.md)。
+4. 进入 `pumping`，送达 **1,000 mB** 普通水。获得「泵送给水」`the_winter_rescue:pumped_water_supply` 后在绘图台定稿。正式成果解锁机械泵与流体储罐。流体管道的横竖两种工作台配方直接开放。玩家可以先研究[蒸汽动力](steam-power.md)，给锅炉添水和向其他设备倒水一样触发 `frostedresearch:water_poured`。旧效果见[旧档映射](../research/legacy-content-disposition.md)。
 
 ## 由研究员完成泵送
 

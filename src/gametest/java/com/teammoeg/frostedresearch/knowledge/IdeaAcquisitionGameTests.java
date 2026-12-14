@@ -389,13 +389,17 @@ public final class IdeaAcquisitionGameTests {
         var channel = new io.netty.channel.embedded.EmbeddedChannel(connection);
         connection.setProtocol(net.minecraft.network.ConnectionProtocol.PLAY);
         ResourceLocation eventId = new ResourceLocation("frostedresearch", "water_collected");
+        ResourceLocation pourId = new ResourceLocation("frostedresearch", "water_poured");
+        AtomicInteger poured = new AtomicInteger();
         AtomicInteger collected = new AtomicInteger();
         java.util.function.Consumer<com.teammoeg.frostedresearch.knowledge.event.KnowledgeBehaviorEvent> listener = event -> {
-            if (event.id().equals(eventId) && event.actor().filter(player.getUUID()::equals).isPresent())
-                collected.incrementAndGet();
+            if (event.actor().filter(player.getUUID()::equals).isEmpty()) return;
+            if (event.id().equals(eventId)) collected.incrementAndGet();
+            if (event.id().equals(pourId)) poured.incrementAndGet();
         };
         try {
-            install(Map.of(id("water"), definition(acquisition(List.of(trigger(eventId, null)), List.of(), List.of()))), Map.of());
+            install(Map.of(id("water"), definition(acquisition(List.of(trigger(eventId, null)), List.of(), List.of())),
+                    id("pour"), definition(acquisition(List.of(trigger(pourId, null)), List.of(), List.of()))), Map.of());
             MinecraftForge.EVENT_BUS.addListener(listener);
             server.getPlayerList().placeNewPlayer(connection, player);
             player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
@@ -415,15 +419,42 @@ public final class IdeaAcquisitionGameTests {
                 h.setBlock(source, Blocks.WATER);
                 player.gameMode.useItem(player, h.getLevel(), player.getItemInHand(hand), hand);
                 h.assertTrue(collected.get() == count + 1, "successful collection emits exactly once for " + empty);
+                h.assertTrue(poured.get() == count, "dry use and collection never count as pouring");
                 var wet = com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval.behaviorSample(player, player.getItemInHand(hand));
                 h.assertTrue(wet.observation().orElseThrow().value("item.filled_container").equals(ObservationValue.known("true")),
                         "filled bucket supplies the link observation for " + empty);
                 player.gameMode.useItem(player, h.getLevel(), player.getItemInHand(hand), hand);
                 h.assertTrue(collected.get() == count + 1, "pouring does not count as collection");
+                h.assertTrue(poured.get() == count + 1 && h.getBlockState(source).is(Blocks.WATER),
+                        "one world pour per bucket, including ceramic " + empty);
                 h.setBlock(source, Blocks.AIR);
             }
             h.assertTrue(KnowledgeService.forPlayer(player).isActive(KnowledgeKey.idea(id("water"))),
                     "collection produces the idea");
+            h.assertTrue(KnowledgeService.forPlayer(player).isActive(KnowledgeKey.idea(id("pour"))), "pouring produces its own idea");
+            var at = h.absolutePos(source);
+            var hit = new BlockHitResult(Vec3.atCenterOf(at), net.minecraft.core.Direction.UP, at, false);
+            player.setItemInHand(hand, new ItemStack(Items.WATER_BUCKET));
+            h.setBlock(source, Blocks.CRAFTING_TABLE);
+            player.gameMode.useItemOn(player, h.getLevel(), player.getItemInHand(hand), hand, hit);
+            player.closeContainer();
+            h.assertTrue(poured.get() == 2, "using a workbench with water in hand is not pouring");
+            h.setBlock(source, Blocks.AIR);
+            player.setItemInHand(hand, new ItemStack(Items.LAVA_BUCKET));
+            player.gameMode.useItem(player, h.getLevel(), player.getItemInHand(hand), hand);
+            h.assertTrue(poured.get() == 2, "lava does not count");
+            for (var mode : List.of(net.minecraft.world.level.GameType.SURVIVAL, net.minecraft.world.level.GameType.CREATIVE)) {
+                player.setGameMode(mode);
+                for (var block : List.of(Blocks.CAULDRON, net.minecraftforge.registries.ForgeRegistries.BLOCKS
+                        .getValue(new ResourceLocation("steampowered:bronze_boiler")))) {
+                    h.setBlock(source, block);
+                    int before = poured.get();
+                    player.setItemInHand(hand, new ItemStack(Items.WATER_BUCKET));
+                    player.gameMode.useItemOn(player, h.getLevel(), player.getItemInHand(hand), hand, hit);
+                    h.assertTrue(poured.get() == before + 1, "one pour into " + block + " in " + mode);
+                    h.setBlock(source, Blocks.AIR);
+                }
+            }
             h.succeed();
         } finally {
             MinecraftForge.EVENT_BUS.unregister(listener);

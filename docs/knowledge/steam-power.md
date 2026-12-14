@@ -21,7 +21,7 @@
 
 研究任务只要求制作本次青铜机组，观察飞轮运转。装配顺序见 JEI 的铸铁装配台分类，也可观看装配台「思索」。玩家首次放置 [任一蒸汽引擎或飞轮](../../../TheWinterRescue/kubejs/data/frostedheart/tags/blocks/steam_drive.json) 时收到一次摆放教学，参见 [steam_drive](../../../TheWinterRescue/config/fhtips/tips/steam_drive.json)。
 
-本队通过[铸铁装配台](../hand-assembly.md)或动力合成器产出青铜引擎和飞轮时，`SteamTrial.crafted` 为成品记录队伍、研究轮次和任务。引擎背靠锅炉，锅炉下面放燃烧器。沿引擎正面空出一格再放飞轮，轮轴与引擎朝向垂直。给锅炉加水、燃烧器加燃料。锅炉添水沿用[流体运输](fluid-transport.md)的概率。
+本队通过[铸铁装配台](../hand-assembly.md)或动力合成器产出青铜引擎和飞轮时，`SteamTrial.crafted` 为成品记录队伍、研究轮次和任务。引擎背靠锅炉，锅炉下面放燃烧器。沿引擎正面空出一格再放飞轮，轮轴与引擎朝向垂直。给锅炉加水、燃烧器加燃料。玩家给锅炉添水也算一次倒水，有机会获得[流体运输](fluid-transport.md)想法。
 
 也可以在主实验台授权研究员。依照 `RigStep.Steam` 的四个位置摆放设备，或备在镇仓，由研究员领用。研究员给实际锅炉加水并退回空桶，给燃烧器放燃料。交接时水、热量和燃料留在设备中。设备所在区块恢复活动后继续运转。
 

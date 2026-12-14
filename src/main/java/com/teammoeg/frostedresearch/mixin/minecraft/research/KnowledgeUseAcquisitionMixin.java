@@ -2,7 +2,6 @@ package com.teammoeg.frostedresearch.mixin.minecraft.research;
 
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedresearch.knowledge.*;
-import com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -55,8 +54,8 @@ public abstract class KnowledgeUseAcquisitionMixin {
     }
     @Inject(method = "useItem", at = @At("RETURN"))
     private void frostedresearch$item(ServerPlayer player, Level level, ItemStack stack, InteractionHand hand, CallbackInfoReturnable<InteractionResult> cir) {
-        if (cir.getReturnValue().consumesAction() && !frostedresearch$used.isEmpty() && KnowledgeBehaviorBridge.interested(IdeaAcquisitionService.ITEM_USED))
-            IdeaAcquisitionService.emit(player, IdeaAcquisitionService.ITEM_USED, Optional.of(ItemRetrieval.behaviorSample(player, frostedresearch$used)));
+        if (cir.getReturnValue().consumesAction())
+            KnowledgeBehaviorBridge.successfulUse(player, hand, frostedresearch$used);
     }
     @Inject(method = "useItemOn", at = @At("HEAD"))
     private void frostedresearch$beginBlock(ServerPlayer player, Level level, ItemStack stack, InteractionHand hand, BlockHitResult hit, CallbackInfoReturnable<InteractionResult> cir) {
@@ -64,6 +63,6 @@ public abstract class KnowledgeUseAcquisitionMixin {
     }
     @Inject(method = "useItemOn", at = @At("RETURN"))
     private void frostedresearch$block(ServerPlayer player, Level level, ItemStack stack, InteractionHand hand, BlockHitResult hit, CallbackInfoReturnable<InteractionResult> cir) {
-        KnowledgeBehaviorBridge.finishUse(player, hit.getBlockPos(), cir.getReturnValue().consumesAction());
+        KnowledgeBehaviorBridge.finishUse(player, hit.getBlockPos(), hand, cir.getReturnValue().consumesAction());
     }
 }
