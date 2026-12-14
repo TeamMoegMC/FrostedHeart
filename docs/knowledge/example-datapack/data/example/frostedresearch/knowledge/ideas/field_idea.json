@@ -1,6 +1,7 @@
 {
   "title": "实地材料思路",
   "body": "可从实际操作或联络已有记录获得。",
+  "icon": ["minecraft:clay_ball", "minecraft:sand"],
   "acquisition": {
     "required": [
       {

@@ -41,6 +41,7 @@ import com.teammoeg.chorda.util.TextProgressBarHelper;
 import com.teammoeg.frostedheart.content.climate.TemperatureDisplayHelper;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
 import com.teammoeg.frostedheart.content.climate.data.PlantTempData;
+import com.teammoeg.frostedheart.content.research.KnowledgeViews;
 import com.teammoeg.frostedheart.util.Lang;
 import com.teammoeg.frostedheart.util.client.FHTextIcon;
 import com.teammoeg.frostedheart.util.client.KeyControlledDesc;
@@ -74,7 +75,7 @@ public class PlantTempStats implements TooltipModifier {
 
     @Override
     public void modify(ItemTooltipEvent context) {
-        List<Component> stats = getStats(block, null, null, 0, false);
+        List<Component> stats = getStats(block, context.getEntity(), null, 0, false);
         
         if (!stats.isEmpty()) {
         	KeyControlledDesc desc = new KeyControlledDesc(()->stats, 
@@ -201,13 +202,27 @@ public class PlantTempStats implements TooltipModifier {
     /** Uses the server's crop reading and shows the recipe bands for the current fertilizer. */
     public static List<Component> getStats(Block block, @Nullable Player player, @Nullable BlockPos cropPos,
                                            float growthTemperature, boolean exposedToBadWeather) {
+        boolean unlocked = KnowledgeViews.isCropTemperatureUnlocked(block, player);
+        boolean inWorld = player != null && cropPos != null;
+        boolean shiftDown = inWorld && unlocked && CInputHelper.isShiftKeyDown();
+        return getStats(block, player, cropPos, growthTemperature, exposedToBadWeather, unlocked, shiftDown);
+    }
+
+    /** Pure/testable overload with explicit crop-knowledge lock state and Shift expansion flag. */
+    public static List<Component> getStats(Block block, @Nullable Player player, @Nullable BlockPos cropPos,
+                                           float growthTemperature, boolean exposedToBadWeather,
+                                           boolean unlocked, boolean shiftDown) {
         List<Component> list = new ArrayList<>();
         PlantTempData data = PlantTempData.getPlantData(block);
         BlockState farmland = null;
         boolean inWorld = player != null && cropPos != null;
-        boolean expanded = inWorld && CInputHelper.isShiftKeyDown();
+        boolean expanded = inWorld && unlocked && shiftDown;
 
         if (data != null) {
+            if (!inWorld && !unlocked) {
+                Lang.translate("tooltip", "temp.plant.locked").style(ChatFormatting.GRAY).addTo(list);
+                return list;
+            }
             boolean tempCanSurvive = true;
             boolean lightCanSurvive = true;
             boolean canGrowth = true;
@@ -233,7 +248,7 @@ public class PlantTempStats implements TooltipModifier {
                     Lang.tooltip("temp.plant.weather_exposure").withStyle(ChatFormatting.RED).addTo(list);
                 }
 
-                if (!CInputHelper.isShiftKeyDown()) {
+                if (!expanded) {
                     if (!tempCanSurvive || !canGrowth) {
                         boolean tooLow = growthTemperature < data.minGrow() || growthTemperature < data.minSurvive();
                         Lang.builder()
@@ -254,7 +269,10 @@ public class PlantTempStats implements TooltipModifier {
                         list.add(Component.empty());
                         getFertilizerStorageBar(farmland).addTo(list);
                     }
-                    if (!tempCanSurvive || !lightCanSurvive || !fertilize) {
+                    if (!unlocked) {
+                        list.add(Component.empty());
+                        Lang.translate("tooltip", "temp.plant.locked").style(ChatFormatting.GRAY).addTo(list);
+                    } else if (!tempCanSurvive || !lightCanSurvive || !fertilize) {
                         list.add(Component.empty());
                         Lang.translate("tooltip", "temp.plant.shift").style(ChatFormatting.GRAY).addTo(list);
                     }

@@ -1,0 +1,47 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "caupona:walnut",
+      "required": false
+    },
+    {
+      "id": "create:bar_of_chocolate",
+      "required": false
+    },
+    {
+      "id": "create:honeyed_apple",
+      "required": false
+    },
+    {
+      "id": "create:sweet_roll",
+      "required": false
+    },
+    "frostedheart:black_bread",
+    "frostedheart:compressed_biscuits",
+    "frostedheart:compressed_biscuits_pack",
+    "frostedheart:military_rations",
+    "frostedheart:packed_nuts",
+    "frostedheart:raw_rye_bread",
+    "frostedheart:rye_bread",
+    "frostedheart:rye_porridge",
+    "frostedheart:rye_sawdust_porridge",
+    "minecraft:baked_potato",
+    "minecraft:bread",
+    "minecraft:cake",
+    "minecraft:cookie",
+    "minecraft:honey_bottle",
+    "minecraft:honeycomb",
+    "minecraft:pumpkin_pie",
+    "minecraft:wheat",
+    "minecraft:wheat_seeds",
+    {
+      "id": "supplementaries:candy",
+      "required": false
+    },
+    {
+      "id": "supplementaries:pancake",
+      "required": false
+    }
+  ]
+}

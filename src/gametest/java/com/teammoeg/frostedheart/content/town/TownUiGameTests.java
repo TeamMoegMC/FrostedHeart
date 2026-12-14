@@ -121,7 +121,9 @@ public class TownUiGameTests {
         // On the road group allowed to work, so the board judges the room, warmth and staff alone.
         institute.setConnectivityWorkable(true);
         institute.setAverageLight(15);
-        institute.setTemperature(12.37);
+        // Relative to the configured minimum (source default -10 °C), so the board's judgement does not depend on the config.
+        double minimum = FHConfig.SERVER.TOWN.RESEARCH_INSTITUTE.minimumWorkingTemperatureCelsius.get();
+        institute.setTemperature(minimum + 2.37);
         TeamTownData data = holder.getData(FHSpecialDataTypes.TOWN_DATA);
         Resident healthy = ResearchInstituteGameTests.researcher("Gabriel", 63.4, 1);
         Resident sick = ResearchInstituteGameTests.researcher("William", 47.8, 0);
@@ -135,7 +137,7 @@ public class TownUiGameTests {
                 List.of(healthy, sick), town, null, "雪松镇", 12));
         helper.assertTrue(cool.header().status() == BoardView.Status.LIMITED, "a cool institute with a sick researcher is limited, got "
                 + cool.header().status());
-        helper.assertTrue(cool.header().frost() == 1, "12 °C against 10 °C frosts the corners");
+        helper.assertTrue(cool.header().frost() == 1, "2 °C above the working minimum frosts the corners");
         helper.assertTrue(!cool.notes().isEmpty() && cool.notes().get(0).problem().equals("cool"),
                 "the most important note is the cold room, got " + problems(cool));
         helper.assertTrue(cool.notes().stream().anyMatch(note -> note.problem().startsWith("sick")),
@@ -146,7 +148,7 @@ public class TownUiGameTests {
         for (String text : texts(cool))
             helper.assertTrue(!DECIMAL.matcher(text).find(), "the player view shows no decimals: " + text);
 
-        institute.setTemperature(8.6);
+        institute.setTemperature(minimum - 1.4);
         InstituteView cold = InstituteViewPresenter.present(new InstituteViewPresenter.Inputs(institute, core.getBlockPos(),
                 List.of(healthy, sick), town, null, "雪松镇", 12));
         helper.assertTrue(cold.header().status() == BoardView.Status.STOPPED && cold.header().frost() == 2,

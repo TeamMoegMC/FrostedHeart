@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.content.town.buildings.mine;
 
+import com.teammoeg.frostedheart.content.research.ClientKnowledgeViews;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -46,6 +47,7 @@ import com.teammoeg.frostedheart.content.town.ui.view.WorkView;
 import com.teammoeg.frostedheart.content.town.buildings.mine.view.MineBaseViewPresenter;
 
 import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Items;
@@ -66,7 +68,7 @@ public class MineBaseScreen extends WorkBoardScreen<MineBaseMenu> {
         TeamTown town = menu.getTown().orElse(null);
         long day = TownClientUpdates.currentTown().map(TeamTownData::getTownDay).orElse(0L);
         return MineBaseViewPresenter.present(new MineBaseViewPresenter.Inputs(menu.getBuilding().orElse(null), pos(), menu.getResidents(),
-                town, town == null ? "" : town.getName(), day));
+                town, town == null ? "" : town.getName(), day, ClientKnowledgeViews.isFoodNutritionUnlocked(Minecraft.getInstance().player)));
     }
 
     @Override

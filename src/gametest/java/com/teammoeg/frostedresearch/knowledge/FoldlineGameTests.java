@@ -30,7 +30,8 @@ public final class FoldlineGameTests {
 
     private static String version(CompoundTag paper) { return paper.getLong("seed")+"/"+paper.getString("mirrors"); }
 
-    @GameTest(template="trial_kiln_empty")
+    // The live debug definition must not be replaced by another test's temporary catalogue.
+    @GameTest(template="trial_kiln_empty", batch="foldline_research")
     public static void stampAndResumeActualResearch(GameTestHelper h) {
         var id=new ResourceLocation("frostedresearch:foldline_debug");
         try(var actor=new TrialKilnGameTests.PlayerFixture(h)) {

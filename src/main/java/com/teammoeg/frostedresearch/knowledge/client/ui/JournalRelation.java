@@ -156,9 +156,9 @@ public final class JournalRelation extends UIElement {
         for (Node node : nodes) {
             int nx = x + node.x, ny = baseY + node.y;
             int accent = switch (node.key.kind()) {
-                case OBSERVATION -> KnowledgeUiTheme.BRASS;
-                case IDEA -> KnowledgeUiTheme.ACCENT;
-                case RESULT -> KnowledgeUiTheme.GOLD;
+                case OBSERVATION -> KnowledgeUiTheme.KIND_OBSERVATION;
+                case IDEA -> KnowledgeUiTheme.KIND_IDEA;
+                case RESULT -> KnowledgeUiTheme.KIND_RESULT;
             };
             JournalIcons.PAGE_CARD.draw(g, nx, ny, node.w, node.h);
             g.fill(nx + 1, ny + 2, nx + 4, ny + node.h - 3, accent);
@@ -166,16 +166,14 @@ public final class JournalRelation extends UIElement {
                 g.fill(nx + 4, ny + 1, nx + node.w - 2, ny + node.h - 2, KnowledgeUiTheme.HOVER_WASH);
             }
             var entry = data.entry(node.key);
-            CTextureIcon emblem = entry == null || node.key.kind() != KnowledgeKey.Kind.OBSERVATION
-                    ? JournalIcons.emblemFor(node.key.kind(), entry == null ? "" : entry.subtype())
-                    : null;
-            if (emblem != null) emblem.draw(g, nx + 7, ny + (node.h - 12) / 2, 12, 12);
-            else if (entry != null && !entry.icon().isEmpty()) {
+            if (entry != null) {
                 g.pose().pushPose();
                 g.pose().translate(nx + 6, ny + (node.h - 12) / 2f, 0);
                 g.pose().scale(0.75f, 0.75f, 1f);
-                g.renderFakeItem(entry.icon(), 0, 0);
+                KnowledgeIcons.draw(g, 0, 0, entry.glyph());
                 g.pose().popPose();
+            } else {
+                JournalIcons.emblemFor(node.key.kind(), "").draw(g, nx + 7, ny + (node.h - 12) / 2, 12, 12);
             }
             g.drawString(getFont(), node.text, nx + 21, ny + (node.h - 9) / 2, KnowledgeUiTheme.INK, false);
         }

@@ -1,6 +1,7 @@
 {
   "title": "knowledge.knowledge_example.results.metallurgy_finding.title",
   "body": "knowledge.knowledge_example.results.metallurgy_finding.body",
+  "icon": "minecraft:iron_ingot",
   "result": {
     "type": "finding",
     "id": "knowledge_example:metallurgy_finding"

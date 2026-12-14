@@ -544,6 +544,8 @@ public final class KnowledgeService {
         }
         Status status = definition == null ? Status.DEFINITION_UNAVAILABLE : legacyCompleted(project) ? Status.LEGACY_COMPLETED : ResearchRuns.completed(state,project) ? Status.ALREADY_OWNED
             : openRun(project).isPresent() ? Status.ACTIVE
+            // Every result already known by another route (a story grant, another project): nothing left to research.
+            : ResearchRuns.resultsKnown(state,project) ? Status.ALREADY_OWNED
             : !discovered ? Status.NOT_FOUND : !met ? Status.NOT_UNDERSTOOD : Status.LEARNABLE;
         return new ProjectAccessEvaluation(discovered || legacyCompleted(project), Map.copyOf(witnesses), Set.copyOf(groups), Set.copyOf(revealed),
             sources.stream().distinct().toList(), origins.stream().distinct().sorted(Comparator.comparing(KnowledgeKey::toString)).toList(), status);

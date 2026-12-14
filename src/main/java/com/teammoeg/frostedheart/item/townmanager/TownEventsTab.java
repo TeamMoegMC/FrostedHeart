@@ -57,6 +57,8 @@ public class TownEventsTab extends TownManagerTab {
 
     List<TownInfoPanel.Row> rows() {
         List<TownInfoPanel.Row> rows = new ArrayList<>();
+        boolean nutritionUnlocked = com.teammoeg.frostedheart.content.research.ClientKnowledgeViews.isFoodNutritionUnlocked(
+                net.minecraft.client.Minecraft.getInstance().player);
         rows.add(TownInfoPanel.Row.colored(Component.translatable(
                 "gui.frostedheart.town_manager.active_warnings").withStyle(ChatFormatting.BOLD),
                 0xFFFFAA00));
@@ -71,7 +73,7 @@ public class TownEventsTab extends TownManagerTab {
             for (TownOperationalStatus.ActiveAlert alert : status.activeAlerts()) {
                 rows.add(TownInfoPanel.Row.colored(
                         Component.literal("• ").append(TownSignalText.describe(
-                                alert.type(), alert.affectedCount())),
+                                alert.type(), alert.affectedCount(), nutritionUnlocked)),
                         TownSignalText.color(alert.severity())));
             }
         }
@@ -94,7 +96,7 @@ public class TownEventsTab extends TownManagerTab {
                 Component time = Component.translatable("gui.frostedheart.town_manager.event_time",
                         event.day(), event.hour()).withStyle(ChatFormatting.DARK_GRAY);
                 rows.add(TownInfoPanel.Row.colored(Component.empty().append(time).append(" ")
-                                .append(TownSignalText.describe(event.type(), event.affectedCount())),
+                                .append(TownSignalText.describe(event.type(), event.affectedCount(), nutritionUnlocked)),
                         TownSignalText.color(event.severity())));
             }
         }

@@ -1,6 +1,7 @@
 {
   "title": "knowledge.knowledge_example.results.campfire_design.title",
   "body": "knowledge.knowledge_example.results.campfire_design.body",
+  "icon": "minecraft:campfire",
   "result": {
     "type": "design",
     "id": "knowledge_example:campfire_design",

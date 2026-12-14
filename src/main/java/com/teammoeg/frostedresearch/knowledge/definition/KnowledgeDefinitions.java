@@ -67,6 +67,7 @@ public final class KnowledgeDefinitions {
         var knowledgeElementsTags = KnowledgeElementsTags.load(resources, errors);
         Snapshot candidate = new Snapshot(0, ideas, results, links, items, projects, initial, Map.of(), knowledgeElementsTags, inspirations);
         errors.addAll(validate(candidate));
+        errors.addAll(iconErrors(candidate));
         errors.sort(String::compareTo);
         if (!errors.isEmpty()) return new ReloadResult(false, errors);
         List<String> livenessWarnings = KnowledgeLivenessValidator.validate(candidate);
@@ -76,6 +77,39 @@ public final class KnowledgeDefinitions {
         }
         install(candidate);
         return new ReloadResult(true, List.of());
+    }
+
+    /**
+     * 数据包里的想法、成果与研究项目都要写图标：想法一到两个物品，成果与项目各一个。只在加载数据包时检查，代码里构造的定义可以不写。
+     * 物品不存在只记警告，界面画一个占位图标。
+     * <p>
+     * Every datapack idea, result and project names its icon: an idea one or two items, a result and a project one.
+     * Checked when datapacks load only; definitions built in code may leave icons out. An item that does not exist is
+     * only a warning, and the screen draws a placeholder.
+     */
+    public static List<String> iconErrors(Snapshot s) {
+        List<String> errors = new ArrayList<>();
+        List<String> unknown = new ArrayList<>();
+        s.ideas.forEach((id, idea) -> {
+            if (idea.icons().isEmpty()) errors.add(id + ": idea needs an icon (one or two items)");
+            else if (idea.icons().size() > 2) errors.add(id + ": idea takes at most two icons");
+            idea.icons().forEach(icon -> { if (!itemExists(icon)) unknown.add(id + " -> " + icon); });
+        });
+        s.results.forEach((id, result) -> {
+            if (result.icon().isEmpty()) errors.add(id + ": result needs an icon");
+            result.icon().filter(icon -> !itemExists(icon)).ifPresent(icon -> unknown.add(id + " -> " + icon));
+        });
+        s.projects.forEach((id, project) -> {
+            if (project.icon().isEmpty()) errors.add(id + ": project needs an icon");
+            project.icon().filter(icon -> !itemExists(icon)).ifPresent(icon -> unknown.add(id + " -> " + icon));
+        });
+        if (!unknown.isEmpty())
+            com.teammoeg.frostedresearch.FRMain.LOGGER.warn("Knowledge icons name items that do not exist: {}", String.join("; ", unknown));
+        return errors;
+    }
+
+    private static boolean itemExists(ResourceLocation id) {
+        return net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(id);
     }
 
     public static synchronized Snapshot install(Snapshot snapshot) {

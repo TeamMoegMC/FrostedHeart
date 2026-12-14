@@ -455,6 +455,17 @@ public final class BoardPresenters {
 
     /** Why a resident cannot work and what would help, from their home's warmth and their nutrition. */
     public static Note unfitNote(Resident resident, Person person, List<Person> people, Map<BlockPos, AbstractTownBuilding> buildings) {
+        return unfitNote(resident, person, people, buildings, true);
+    }
+
+    /**
+     * 居民为何不能干活、怎样帮他；未掌握膳食营养知识时只说吃得不均衡，不点名缺哪种营养。
+     * <p>
+     * Why a resident cannot work and what would help. Without food nutrition knowledge a diet problem is reported
+     * without naming the missing nutrient.
+     */
+    public static Note unfitNote(Resident resident, Person person, List<Person> people, Map<BlockPos, AbstractTownBuilding> buildings,
+                                 boolean nutritionUnlocked) {
         Component signer = signer(people, person);
         Home home = home(resident, buildings);
         if (home == null) return improve("homeless", b("note.homeless", person.name()), b("note.homeless.action"), signer);
@@ -462,6 +473,8 @@ public final class BoardPresenters {
             return improve("sick_cold", b("note.sick.cold", person.name(), home.name()), b("note.sick.cold.action", home.name()), signer);
         List<ResidentNutritionSupportModel.Nutrient> limits = ResidentNutritionExplanation.limitingNutrients(resident, 1);
         if (!limits.isEmpty()) {
+            if (!nutritionUnlocked)
+                return improve("sick_food", b("note.sick.food.locked", person.name()), b("note.sick.food.locked.action"), signer);
             Component nutrient = nutrient(limits.get(0));
             return improve("sick_food", b("note.sick.food", person.name(), nutrient), b("note.sick.food.action", nutrient), signer);
         }

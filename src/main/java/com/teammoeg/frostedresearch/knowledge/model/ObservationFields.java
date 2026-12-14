@@ -29,8 +29,11 @@ import static com.teammoeg.frostedresearch.knowledge.model.ObservationValue.Valu
  * 字段类型及适用性。context.* 是离散字符串，field.* 是带自定义标识的数值快照。
  */
 public final class ObservationFields {
-    private static final Set<String> NUMBERS = Set.of("x", "y", "z", "time", "year", "month", "day", "hour", "temperature", "source_position.x", "source_position.y", "source_position.z");
-    private static final Set<String> STRINGS = Set.of("object", "block_object", "type", "record_id", "dimension", "biome", "climate", "temperature_type", "time_period", "entity_instance", "item_block", "source_kind", "original_observer", "organization", "source_dimension");
+    private static final Set<String> NUMBERS = Set.of("x", "y", "z", "time", "year", "month", "day", "hour", "temperature",
+            "climate_level", "climate_event_start", "source_position.x", "source_position.y", "source_position.z");
+    private static final Set<String> STRINGS = Set.of("object", "block_object", "type", "record_id", "dimension", "biome", "climate",
+            "climate_event", "temperature_type", "time_period", "entity_instance", "item_block", "source_kind", "original_observer",
+            "organization", "source_dimension");
     private static final Set<String> UNIVERSAL = Set.of("object", "type", "record_id", "source_kind", "original_observer", "organization", "source_dimension");
 
     private ObservationFields() {

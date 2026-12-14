@@ -1,6 +1,7 @@
 {
   "title": "knowledge.frostedresearch.matching_debug.project.title",
   "body": "knowledge.frostedresearch.matching_debug.project.body",
+  "icon": "minecraft:paper",
   "results": [
     "frostedresearch:matching_debug"
   ],

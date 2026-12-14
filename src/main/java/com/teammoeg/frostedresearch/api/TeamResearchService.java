@@ -28,6 +28,7 @@ import com.teammoeg.frostedresearch.FRMain;
 import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.data.TeamKnowledgeData;
 import com.teammoeg.frostedresearch.item.UpgradePrototypeItem;
+import com.teammoeg.frostedresearch.knowledge.KnowledgeInfoLocks;
 import com.teammoeg.frostedresearch.knowledge.PrototypeProfileDefinition;
 import com.teammoeg.frostedresearch.knowledge.ResearchResult;
 import com.teammoeg.frostedresearch.knowledge.ResearchResultCatalog;
@@ -72,6 +73,30 @@ public final class TeamResearchService {
         return new GrantResult(learned.succeeded() ? Status.ACQUIRED
                 : learned.status() == com.teammoeg.frostedresearch.knowledge.KnowledgeService.Status.ALREADY_OWNED
                 ? Status.ALREADY_ACQUIRED : Status.REJECTED, resultId, null);
+    }
+
+    /**
+     * 以剧情、任务等非指令来源为玩家队伍学会一项研究成果；知识定义（{@code knowledge/results}）与兼容课题目录中的成果均可，
+     * 跳过理解前提，不制作原型实物。
+     * <p>
+     * Teaches the player's team a research result from a non-command source such as a scenario script. Works for
+     * knowledge definitions ({@code knowledge/results}) and compatibility topic results alike, skips understanding
+     * requirements, and never fabricates a prototype shell.
+     *
+     * @param mechanism 记录在获得来源中的机制名，如 {@code scenario} / acquisition mechanism recorded with the entry
+     */
+    public static GrantResult completeResult(ServerPlayer player, ResourceLocation resultId, String mechanism) {
+        var learned = com.teammoeg.frostedresearch.knowledge.KnowledgeService.forPlayer(player).learn(
+                com.teammoeg.frostedresearch.knowledge.model.KnowledgeElement.result(resultId),
+                com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource.of(mechanism, player),
+                com.teammoeg.frostedresearch.knowledge.KnowledgeService.Grant.COMMAND);
+        Status status = switch (learned.status()) {
+            case SUCCESS -> Status.ACQUIRED;
+            case ALREADY_OWNED -> Status.ALREADY_ACQUIRED;
+            case DEFINITION_UNAVAILABLE -> Status.UNKNOWN_RESULT;
+            default -> Status.REJECTED;
+        };
+        return new GrantResult(status, resultId, null);
     }
 
     /**
@@ -178,11 +203,16 @@ public final class TeamResearchService {
         // has been attached. The login event sends the snapshot once that listener exists.
         recipients.removeIf(player -> player.connection == null);
         if (recipients.isEmpty()) return;
-        var snapshots = new java.util.HashMap<Boolean, java.util.List<KnowledgeSnapshotPacket>>();
+        var snapshots = new java.util.HashMap<SnapshotKey, java.util.List<KnowledgeSnapshotPacket>>();
         for (ServerPlayer player : recipients) {
-            var fragments = snapshots.computeIfAbsent(player.isCreative(), creative -> KnowledgeSnapshotPacket.create(team, creative));
+            SnapshotKey key = new SnapshotKey(player.isCreative(), KnowledgeInfoLocks.mode(player));
+            var fragments = snapshots.computeIfAbsent(key,
+                    k -> KnowledgeSnapshotPacket.create(team, k.creative(), k.infoLockMode()));
             for (var fragment : fragments) FRNetwork.INSTANCE.sendPlayer(player, fragment);
         }
+    }
+
+    private record SnapshotKey(boolean creative, KnowledgeInfoLocks.Mode infoLockMode) {
     }
 
     public enum Status {

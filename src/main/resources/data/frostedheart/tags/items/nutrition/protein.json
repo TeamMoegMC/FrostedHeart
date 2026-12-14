@@ -1,0 +1,122 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "caupona:plump_snail",
+      "required": false
+    },
+    {
+      "id": "caupona:snail",
+      "required": false
+    },
+    {
+      "id": "caupona:snail_block",
+      "required": false
+    },
+    {
+      "id": "charcoal_pit:cheese",
+      "required": false
+    },
+    {
+      "id": "create:sweet_roll",
+      "required": false
+    },
+    "frostedheart:chocolate",
+    "frostedheart:cooked_fox_meat",
+    "frostedheart:cooked_polar_bear_meat",
+    "frostedheart:cooked_squid_tentacles",
+    "frostedheart:cooked_whale_meat",
+    "frostedheart:cooked_wolf_meat",
+    "frostedheart:fox_meat",
+    "frostedheart:military_rations",
+    "frostedheart:polar_bear_meat",
+    "frostedheart:raw_whale_meat",
+    "frostedheart:squid_tentacles",
+    "frostedheart:wolf_meat",
+    "minecraft:beef",
+    "minecraft:cake",
+    "minecraft:chicken",
+    "minecraft:cod",
+    "minecraft:cooked_beef",
+    "minecraft:cooked_chicken",
+    "minecraft:cooked_cod",
+    "minecraft:cooked_mutton",
+    "minecraft:cooked_porkchop",
+    "minecraft:cooked_rabbit",
+    "minecraft:cooked_salmon",
+    "minecraft:egg",
+    "minecraft:mutton",
+    "minecraft:porkchop",
+    "minecraft:pufferfish",
+    "minecraft:rabbit",
+    "minecraft:rabbit_stew",
+    "minecraft:rotten_flesh",
+    "minecraft:salmon",
+    "minecraft:spider_eye",
+    "minecraft:tropical_fish",
+    {
+      "id": "stone_age:auroch_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:boar_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:cooked_auroch_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:cooked_boar_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:cooked_fowl_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:cooked_mammoth_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:cooked_mouflon_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:cooked_rhino_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:cooked_tiger_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:cooked_venison",
+      "required": false
+    },
+    {
+      "id": "stone_age:fowl_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:mammoth_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:mouflon_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:rhino_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:tiger_meat",
+      "required": false
+    },
+    {
+      "id": "stone_age:venison",
+      "required": false
+    }
+  ]
+}

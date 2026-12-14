@@ -37,6 +37,18 @@ public final class KnowledgeGraphModel {
                        KnowledgeJournalData.Entry entry, KnowledgeJournalData.Project project,
                        KnowledgeJournalData.Relation link, boolean active, boolean completed,
                        int x, int y, int width, int height) {
+        /** The node's icon: its entry's or project's, else an empty icon of its kind that draws the kind's emblem. */
+        public KnowledgeIcon glyph() {
+            if (entry != null) return entry.glyph();
+            if (project != null) return project.glyph();
+            return switch (kind) {
+                case PROJECT -> KnowledgeIcon.project(ItemStack.EMPTY);
+                case IDEA -> new KnowledgeIcon("idea", List.of(), "");
+                case RESULT -> new KnowledgeIcon("result", List.of(), "");
+                default -> KnowledgeIcon.observation(ItemStack.EMPTY);
+            };
+        }
+
         public int centerX() {
             return x + width / 2;
         }

@@ -107,9 +107,11 @@ public class ResearchInstituteScreen extends NoticeBoardBuildingScreen<ResearchI
     protected void beforeRebuild() {
         TeamTown town = menu.getTown().orElse(null);
         long day = TownClientUpdates.currentTown().map(TeamTownData::getTownDay).orElse(0L);
-        long dayTime = net.minecraft.client.Minecraft.getInstance().level == null ? 6000 : net.minecraft.client.Minecraft.getInstance().level.getDayTime();
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        long dayTime = mc.level == null ? 6000 : mc.level.getDayTime();
         view = InstituteViewPresenter.present(new InstituteViewPresenter.Inputs(menu.getBuilding().orElse(null), pos(),
-                menu.getResidents(), town, knowledge(), town == null ? "" : town.getName(), day, dayTime));
+                menu.getResidents(), town, knowledge(), town == null ? "" : town.getName(), day, dayTime,
+                com.teammoeg.frostedheart.content.research.ClientKnowledgeViews.isFoodNutritionUnlocked(mc.player)));
         composeNotes(view.notes(), view.talk());
         trackStatus(view.header().status());
         trackFrost(view.header().frost());

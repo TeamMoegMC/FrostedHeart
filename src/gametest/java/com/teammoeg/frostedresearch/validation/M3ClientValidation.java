@@ -388,7 +388,7 @@ public final class M3ClientValidation {
                         if(ticks>=30 && ticks<=70 && ticks%5==0) shot("03-ready-scroll-"+((ticks-25)/5));
                         if(ticks>=25 && ticks<=65 && ticks%5==0) mc.screen.mouseScrolled(450,175,-1);
                         if(ticks<71)return;
-                        checks.put("reading_scroll_lines",read(read(layer,"reading"),"scroll"));
+                        checks.put("dossier_scroll_pixels",read(read(layer,"dossierPage"),"scroll"));
                     }
                     button("research.start");next();}
                 case 7 -> {if(ticks<20||project().openRun().isBlank())return;run=UUID.fromString(project().openRun());shot("04-started");mc.player.closeContainer();next();}
@@ -415,7 +415,7 @@ public final class M3ClientValidation {
                 case 13 -> {if(ticks<90)return;shot("08-observed-"+TrialKilnSamples.VARIANTS.get(observationIndex));
                     FRNetwork.INSTANCE.sendToServer(new ObservationActionPacket(ObservationActionPacket.Action.DISCARD));
                     observationIndex++;if(observationIndex<3){stage=11;ticks=0;}else next();}
-                case 14 -> {if(ticks<20)return;openDesk();if(!deskReady())return;desk.showKnowledge();layer=desk.getKnowledgeLayer();openProject(PROJECT.toString());button("research.tab.tasks");next();}
+                case 14 -> {if(ticks<20)return;openDesk();if(!deskReady())return;desk.showKnowledge();layer=desk.getKnowledgeLayer();openProject(PROJECT.toString());next();}
                 case 15 -> {if(ticks<20)return;require(project().requirements().size()==3,"three observation requirements visible");
                     server(() -> {require(service().requirementsMet(run),"actual timed C2S observations completed all tasks");
                         long samples=player().getInventory().items.stream().filter(s -> s.is(FRContents.Items.FIRED_TRIAL_KILN.get())||s.is(FRContents.Items.CRACKED_TRIAL_KILN.get())).mapToInt(ItemStack::getCount).sum();

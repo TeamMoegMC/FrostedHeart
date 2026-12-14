@@ -1,5 +1,6 @@
 {
   "title": "knowledge.frostedresearch.foldline_debug.result",
+  "icon": "minecraft:map",
   "result": {
     "type": "finding",
     "id": "frostedresearch:foldline_debug"

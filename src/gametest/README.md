@@ -195,7 +195,7 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 ## 实验台离线计时回归
 
-`frostedresearch_offline` 覆盖区块卸载期间的班次、计时、入档、回场交付，以及场地被改动、末次实验竞争、拆除和恢复。规则见[实验台](../../docs/knowledge/experiment-table.md#开工后的计时)。
+`frostedresearch_offline` 覆盖区块卸载期间的班次、计时、入档、回场交付，以及场地被改动、末次实验竞争、拆除和恢复，还有作弊模式跳过等待（`cheatSkipFinishesARunAtOnce`）。规则见[实验台](../../docs/knowledge/experiment-table.md#开工后的计时)。
 
 ```bash
 ./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_offline -PgameTestDirectory=build/experiment-offline
@@ -218,7 +218,9 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 ## 想法活性与引导强化回归
 
-命名空间 `frostedresearch_guidance`（`KnowledgeGuidanceGameTests`）覆盖[知识活性与引导](../../docs/knowledge/state-and-api.md#梦境讨论与暗示)：Day 0 空档案自动补发无前置前沿提示与完成研究零空窗过渡、跨前置不可推进想法不误判与 `idea_hint/` 读写往返、梦境修复 `findFirst()` 死循环与空窗满配梦中顿悟、绘图台零精力免费连续深化与常规扣费细想、居民低/高学历讨论上限与空窗期兜底、大档案研究所前沿回退，以及真实 `TWR` 18 项正式数据包的静态活性零警告断言与 Day 0 顺序核对。
+命名空间 `frostedresearch_guidance`（`KnowledgeGuidanceGameTests`）覆盖[知识活性与引导](../../docs/knowledge/state-and-api.md#梦境讨论与暗示)：Day 0 空档案自动补发无前置前沿提示与完成研究零空窗过渡、跨前置不可推进想法不误判与 `idea_hint/` 读写往返、梦境修复 `findFirst()` 死循环与空窗满配梦中顿悟、绘图台零精力免费连续深化与常规扣费细想、居民低/高学历讨论上限与空窗期兜底、大档案研究所前沿回退，以及正式 TWR 数据包的图标、静态可达性、初始预报想法、序章雷达和后续随想。
+
+蒸汽动力用例（`frostedresearch_steam`）核对真实项目的六项设计图标、汽缸拼装、等待往复运动成果时的步骤记录、四张罗马数字牌与两条临时配方。手工装配另见 `frostedheart_assembly`。
 
 自动随想用例还覆盖无手写文案时的三级提示、档案变化与读档、手写覆盖、另一个可获得的想法、并行规则及同一份记录不能重复计数。
 
@@ -226,7 +228,7 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 ./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_guidance,frostedresearch_knowledge_login,frostedresearch_energy,frostedresearch_m2,frostedresearch_locked_hints,frostedheart_institute -PgameTestDirectory=build/knowledge-guidance-gametest
 ```
 
-统一联络原料标签检查使用 `frostedresearch_knowledge_element_tags`（`KnowledgeElementsTagsGameTests`），覆盖混合观察/Idea/Finding、
+统一联络原料标签检查使用 `frostedresearch_knowledge_element_tags`（`KnowledgeElementsTagsGameTests`；其中 `datapackDefinitionsNeedIcons` 检查数据包里的想法、成果和项目缺图标时整个被拒），覆盖混合观察/Idea/Finding、
 原生物品标签、观察入档用途/判重、非消耗联络、嵌套标签、多包追加/replace、空标签、无效重载保留快照及旧格式。
 运行：`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_knowledge_element_tags,frostedresearch_m1 -PgameTestDirectory=build/knowledge-elements-tags-gametest`。
 资源栈由测试内存 ResourceManager 提供，实际匹配与队伍知识服务在 Forge GameTest 中执行；不等于完整整合包或客户端目视验收。
@@ -237,3 +239,24 @@ KnowledgeElementsTags专项同时覆盖成员count贡献、数字总量阈值、
 与新知识引导整合后，可将frostedresearch_guidance加入以上命名空间；统一标签专项还验证混合tag在静态活性与运行时引导中可达，且贡献不足时不误报为可直接联络。
 
 灵感检查使用frostedresearch_inspiration（InspirationGameTests），覆盖链式联络、实际小游戏、单份持有/竞争、成功与失败消耗、取消与重载退款、旧存档/NBT恢复/合并、数字门槛可选。可与frostedresearch_knowledge_element_tags、frostedresearch_m1、frostedresearch_guidance、frostedresearch_m2和frostedresearch_matching一起运行。
+
+## M0.1 Finding 信息视野与信息锁回归
+
+命名空间 `frostedheart_knowledge_views`（`KnowledgeViewsGameTests`）覆盖未声明默认开放、天气预报 1/3/5 天分级与撤回、作物耐寒系列（通配/方块标签/单方块）及田间定性保底与 Shift 抑制、食物营养定性提示与住宅缺口诊断/仓库推荐菜单、红外 8/16/32/64 四档半径、`KnowledgeInfoLocks` 三态绕过与权限/NBT 持久化、无队伍 `FakePlayer` 回退，以及 `KnowledgeProjection`（含旧列表兼容）与 `KnowledgeSyncSnapshot` Codec 往返。
+
+```bash
+./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_knowledge_views,frostedresearch,frostedresearch_knowledge_login,frostedresearch_locked_hints -PgameTestDirectory=build/m0-1-views-gametest
+```
+
+同一命名空间还检查 TWR 的研究内容。`TwrKnowledgeFixtures` 从 `src/gametest/resources/twr-*-fixtures/` 读 TWR 定义的逐字副本，测试校验加载、活性零告警和从开题到解锁的整条链。修改 TWR 数据时要同步更新这些副本。
+
+| 测试类 | 内容 |
+|---|---|
+| `WeatherForecastResearchGameTests` | 天气预报 |
+| `CropTemperatureResearchGameTests` | 作物温度，含土壤温度计的旧研究承接 |
+| `NutritionResearchGameTests` | 食物营养，含居民试吃协作 |
+| `InfraredViewResearchGameTests` | 红外半径 |
+| `ObservationFieldGameTests` | 用真实成形的一级能量塔和带住户的住宅核心，检查多方块和城镇建筑的观察字段 |
+| `ResearchPageViewGameTests` | 研究详情页的快照：证据记录位会用上的记录与空位原因、阶段状态与用过的记录、成果卡片的类型与图标（含五类成果的图标推断） |
+
+研究标签的副本在 `src/gametest/resources/data/the_winter_rescue/tags/`。通用的观察字段贡献者接口由 `frostedresearch_observation` 的 `ObservationContributorGameTests` 检查。

@@ -443,7 +443,11 @@ public final class KnowledgeGuidanceGameTests {
             var results = readDir(twrKnowledge.resolve("results"), ResultDefinition.CODEC);
             var links = readDir(twrKnowledge.resolve("links"), LinkRule.CODEC);
             var projects = readDir(twrKnowledge.resolve("projects"), ProjectDefinition.CODEC);
-            var snap = new KnowledgeDefinitions.Snapshot(0, ideas, results, links, Map.of(), projects, List.of());
+            var initial = readDir(twrKnowledge.resolve("initial"), KnowledgeKey.CODEC.listOf()).values().stream()
+                    .flatMap(List::stream).distinct().toList();
+            var snap = new KnowledgeDefinitions.Snapshot(0, ideas, results, links, Map.of(), projects, initial);
+            var iconErrors = KnowledgeDefinitions.iconErrors(snap);
+            h.assertTrue(iconErrors.isEmpty(), "TWR knowledge icons: " + iconErrors);
             boolean hasCharcoalPit = ModList.get().isLoaded("charcoal_pit");
             List<String> structural = KnowledgeDefinitions.validate(snap).stream()
                     .filter(err -> hasCharcoalPit || !err.contains("unknown space block charcoal_pit:"))
@@ -456,9 +460,19 @@ public final class KnowledgeGuidanceGameTests {
             KnowledgeState state = new KnowledgeState();
             KnowledgeService s = new KnowledgeService(UUID.randomUUID(), state, 1, () -> {});
             s.initialize();
-            h.assertTrue(s.hasActiveHint(), "real TWR Day 0 team immediately has an active hint");
+            var forecast = new ResourceLocation("the_winter_rescue:weather_forecasting");
+            h.assertTrue(s.hasOpenIdea() && s.researchStartStatus(forecast) == KnowledgeService.Status.LEARNABLE,
+                    "a new team can study the one-day forecast even before recovering the radar");
+            s.produce(KnowledgeElement.result(new ResourceLocation("the_winter_rescue:radar_forecast")), EXT);
+            h.assertTrue(s.researchStartStatus(forecast) == KnowledgeService.Status.ALREADY_OWNED,
+                    "recovering the radar supersedes the one-day study");
+            h.assertTrue(s.hasOpenIdea() || s.hasActiveHint(), "guidance survives the prologue");
+            // Radar recovery can immediately open both longer forecasts. Finish them before checking the fallback.
+            for (String result : List.of("three_day_forecast", "five_day_forecast"))
+                s.produce(KnowledgeElement.result(new ResourceLocation("the_winter_rescue", result)), EXT);
+            h.assertTrue(!s.hasOpenIdea() && s.hasActiveHint(), "fallback hint after the last forecast: " + state.hints());
             h.assertTrue(state.hasHint("knowledge.the_winter_rescue.earthen_smelter.link.hint1"),
-                    "real TWR Day 0 starts with earthen_smelter tier 1 clue: " + state.hints());
+                    "the first hint after the prologue targets earthen_smelter: " + state.hints());
             h.assertTrue(!state.hasHint("knowledge.the_winter_rescue.fluid_transport.link.hint1")
                             && !state.hasHint("knowledge.the_winter_rescue.mechanical_saw.link.hint1"),
                     "real TWR Day 0 hint must not spoil T2 cogwheel-gated projects: " + state.hints());

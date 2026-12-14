@@ -13,8 +13,10 @@
 
 ## 绘图台
 
+想法图标是汤锅和手摇曲柄。研究列表以青铜蒸汽引擎标识本项目，右页列出三种材质的引擎和飞轮设计。每项设计用对应的成品做图标。
+
 1. 在 14×7 格上布置至多 20 格缸壁、沿行程长 2 格且高 3 格的活塞和一只排气阀。点击汽源，活塞前进 5 格后停汽。点击闪烁的阀门，按住活塞向左拖回原位。只有汽口到盘边的连通路径才会显示漏汽。回程逐格检查排气路径。
-2. `DrawingDeskTileEntity.cylinderAction` 按本轮研究及任务保存装配和行程。服务端重放零件放置和操作。成功后进入 `experiment_review`。有 `the_winter_rescue:slider_crank` 就继续，否则先给「旋转与直线往复运动」想法，取得成果后在原研究推进。
+2. `DrawingDeskTileEntity.cylinderAction` 按本轮研究及任务保存装配和行程。服务端重放零件放置和操作。成功后进入 `experiment_review`。有 `the_winter_rescue:slider_crank` 就继续，否则先给「旋转与直线往复运动」想法。研究页保留已完成的汽缸步骤，提示先完成这项研究。取得成果后在原研究推进。
 3. 在进排汽演算完成一局 `level: 4` 的连连看。此时该队可临时使用[两条青铜动力合成配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes_types/create/mechanical_crafting.js)。用量和定稿后相同。
 
 ## 让蒸汽机带动飞轮

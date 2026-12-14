@@ -2,6 +2,7 @@ package com.teammoeg.frostedresearch.knowledge;
 
 import com.teammoeg.frostedresearch.FHResearch;
 import com.teammoeg.frostedresearch.research.Research;
+import com.teammoeg.frostedresearch.knowledge.client.KnowledgeJournalData;
 import com.teammoeg.frostedresearch.knowledge.definition.*;
 import com.teammoeg.frostedresearch.knowledge.experiment.SteamTrial;
 import com.teammoeg.frostedresearch.knowledge.game.CylinderGame;
@@ -88,6 +89,46 @@ public final class SteamPowerGameTests {
         h.assertTrue(service.advanceStage(id,"valves").succeeded(), "enter trial");
         h.assertTrue(service.observationTargets(SteamTrial.ID).size() == 1, "one engine task");
         return id;
+    }
+
+    /** The journal must expose both the completed cylinder and the outstanding slider-crank study. */
+    @GameTest(template = "empty", batch = "steam_journal")
+    public static void steamJournalKeepsHistoryAndCurrentInstructions(GameTestHelper h) throws IOException {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            install();
+            var service = new KnowledgeService(UUID.randomUUID(), new KnowledgeState(), 1, () -> {});
+            service.produce(KnowledgeElement.idea(PROJECT), SOURCE_TEST);
+            service.produce(KnowledgeElement.result(new ResourceLocation("the_winter_rescue:hand_crank_design")), SOURCE_TEST);
+            var id = service.startResearch(PROJECT).orElseThrow();
+            var journal = new KnowledgeJournalData(service.snapshot());
+            var project = journal.projects.stream().filter(p -> p.id().equals(PROJECT.toString())).findFirst().orElseThrow();
+            h.assertTrue(!project.icon().isEmpty() && project.outcomes().size() == 6
+                    && project.outcomes().stream().allMatch(out -> !out.icon().isEmpty()), "project and all six machine icons");
+            var first = journal.run(id.toString()).journalRequirements();
+            h.assertTrue(first.size() == 1 && first.get(0).game().equals(CylinderGame.ID.toString()), "open the cylinder board");
+            h.assertTrue(service.recordMinigameWin(id, "assemble", CylinderGame.ID).succeeded(), "assemble");
+            var waiting = new KnowledgeJournalData(service.snapshot()).run(id.toString());
+            var steps = waiting.stage().stages();
+            h.assertTrue(waiting.stage().waitingForResearch() && waiting.journalRequirements().isEmpty()
+                    && steps.size() == 4 && steps.get(0).done() && steps.get(0).requirements().get(0).satisfied()
+                    && steps.get(1).current(), "preserve completed work while waiting for slider-crank");
+            service.produce(KnowledgeElement.result(SLIDER), SOURCE_TEST);
+            var reviewed = new KnowledgeJournalData(service.snapshot()).run(id.toString());
+            h.assertTrue(reviewed.readyToProceed() && reviewed.requirements().isEmpty(), "ready to advance without a task counter");
+            h.assertTrue(service.advanceStage(id, "motion").succeeded(), "resume the original study");
+            var valves = new KnowledgeJournalData(service.snapshot()).run(id.toString());
+            h.assertTrue(!valves.stage().waitingForResearch() && valves.journalRequirements().get(0).level() == 4,
+                    "the next step asks for four Roman numeral cards");
+            h.assertTrue(service.recordCalculation(id, "time_valves", 4).succeeded()
+                    && service.advanceStage(id, "valves").succeeded(), "advance to the physical trial");
+            var trial = new KnowledgeJournalData(service.snapshot()).run(id.toString());
+            h.assertTrue(trial.stage().recipes().size() == 2 && trial.journalRequirements().get(0).id().equals("turn_flywheel"),
+                    "show two temporary recipes and the running flywheel task");
+            h.succeed();
+        } finally {
+            KnowledgeDefinitions.install(previous);
+        }
     }
 
     @GameTest(template = "empty", batch = "steam_progress")

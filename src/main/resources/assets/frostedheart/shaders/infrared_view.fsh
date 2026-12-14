@@ -5,6 +5,7 @@
 #version 150
 
 uniform float radius;
+uniform float scanPulse;
 uniform sampler2D depthTexture;
 uniform isampler2D surfaceTemperature;
 uniform sampler2D terrainDepthTexture;
@@ -49,11 +50,8 @@ void main() {
     if (depth == 1.0) discard;
     float distance = length(world);
     if (!(distance < radius)) discard;
-    if (distance > radius - SCANNING_WIDTH) {
-        float edge = smoothstep(radius - SCANNING_WIDTH, radius, distance);
-        FragColor = vec4(vec3(edge), 0.0);
-        return;
-    }
+    float edgeWidth = min(SCANNING_WIDTH, max(0.75, radius * 0.18));
+    float edgeT = distance > radius - edgeWidth ? smoothstep(radius - edgeWidth, radius, distance) : 0.0;
     // A later depth writer occludes the captured terrain. Its body must not inherit that terrain's heat pattern.
     bool terrainVisible = hasTerrainDepth && depth == texelFetch(terrainDepthTexture, pixel, 0).r;
     int value = terrainVisible ? texelFetch(surfaceTemperature, pixel, 0).r : INVALID_TEMPERATURE;
@@ -66,8 +64,16 @@ void main() {
         if (all(greaterThanEqual(cell, ivec3(0))) && all(lessThan(cell, textureSize(environmentTemperature, 0))))
             value = texelFetch(environmentTemperature, cell, 0).r;
     }
+    float pulse = edgeT * (1.0 - edgeT) * 2.2 * clamp(scanPulse, 0.0, 1.0);
     // A missing value leaves the scene untinted, distinct from a real -50 C.
-    if (value == INVALID_TEMPERATURE) discard;
-    // Premultiplied blending preserves the original mix and destination alpha.
-    FragColor = vec4(temperatureToColor(float(value) * 0.25) * 0.43, 0.43);
+    if (value == INVALID_TEMPERATURE) {
+        if (pulse > 0.002) {
+            FragColor = vec4(vec3(pulse), 0.0);
+            return;
+        }
+        discard;
+    }
+    // Premultiplied blending preserves the original mix and destination alpha; feather cleanly at effective radius.
+    float alpha = 0.43 * (1.0 - edgeT);
+    FragColor = vec4(temperatureToColor(float(value) * 0.25) * alpha + vec3(pulse), alpha);
 }

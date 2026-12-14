@@ -51,6 +51,8 @@ public final class KnowledgeUiTheme extends DrawDeskTheme {
     public static final int AMBER = 0xFFAB6818;
     public static final int CRIMSON = 0xFF9C362C;
     public static final int SLATE = 0xFF2D5972;
+    /** The colour of each kind across the journal: observations green, ideas yellow, results red, research blue. */
+    public static final int KIND_OBSERVATION = 0xFF4F8A3C, KIND_IDEA = 0xFFD39B2A, KIND_RESULT = 0xFFB8443A, KIND_PROJECT = 0xFF3B72A0;
     public static final int ON_DARK = 0xFFFBF5E6;
     public static final int DISABLED = 0xFF9B8E76;
     public static final int RULE = 0xFFC5B494;

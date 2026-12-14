@@ -23,7 +23,6 @@ package com.teammoeg.frostedresearch.knowledge;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
-import com.teammoeg.frostedresearch.FRSpecialDataTypes;
 import net.minecraft.nbt.CompoundTag;
 
 /**
@@ -31,21 +30,38 @@ import net.minecraft.nbt.CompoundTag;
  * the server; {@code archive_view} carries everything the client displays.
  */
 public record KnowledgeSyncSnapshot(long catalogRevision, KnowledgeProjection knowledge,
-                                    TechnologyAccessProjection technology, CompoundTag archiveView) {
+                                    TechnologyAccessProjection technology, CompoundTag archiveView,
+                                    KnowledgeInfoLocks.Mode infoLockMode, boolean infoLocksEnabled) {
     public static final Codec<KnowledgeSyncSnapshot> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.LONG.fieldOf("catalog_revision").forGetter(KnowledgeSyncSnapshot::catalogRevision),
             KnowledgeProjection.CODEC.fieldOf("knowledge").forGetter(KnowledgeSyncSnapshot::knowledge),
             TechnologyAccessProjection.CODEC.fieldOf("technology").forGetter(KnowledgeSyncSnapshot::technology),
-            CompoundTag.CODEC.fieldOf("archive_view").forGetter(KnowledgeSyncSnapshot::archiveView)
+            CompoundTag.CODEC.fieldOf("archive_view").forGetter(KnowledgeSyncSnapshot::archiveView),
+            KnowledgeInfoLocks.Mode.CODEC.optionalFieldOf("info_lock_mode", KnowledgeInfoLocks.Mode.AUTO)
+                    .forGetter(KnowledgeSyncSnapshot::infoLockMode),
+            Codec.BOOL.optionalFieldOf("info_locks_enabled", true)
+                    .forGetter(KnowledgeSyncSnapshot::infoLocksEnabled)
     ).apply(instance, KnowledgeSyncSnapshot::new));
 
+    public KnowledgeSyncSnapshot(long catalogRevision, KnowledgeProjection knowledge,
+                                 TechnologyAccessProjection technology, CompoundTag archiveView) {
+        this(catalogRevision, knowledge, technology, archiveView, KnowledgeInfoLocks.Mode.AUTO, true);
+    }
+
     public static KnowledgeSyncSnapshot create(TeamDataHolder team) {
-        return create(team, false);
+        return create(team, false, KnowledgeInfoLocks.Mode.AUTO);
     }
 
     public static KnowledgeSyncSnapshot create(TeamDataHolder team, boolean creative) {
+        return create(team, creative, KnowledgeInfoLocks.Mode.AUTO);
+    }
+
+    public static KnowledgeSyncSnapshot create(TeamDataHolder team, boolean creative,
+                                               KnowledgeInfoLocks.Mode infoLockMode) {
         return new KnowledgeSyncSnapshot(ResearchResultCatalog.current().revision(),
-                TechnologyAccessResolver.projectKnowledge(team.getData(FRSpecialDataTypes.KNOWLEDGE_DATA)),
-                TechnologyAccessResolver.project(team), KnowledgeView.create(KnowledgeService.forTeam(team, 0), creative));
+                TechnologyAccessResolver.projectKnowledge(team),
+                TechnologyAccessResolver.project(team), KnowledgeView.create(KnowledgeService.forTeam(team, 0), creative),
+                infoLockMode == null ? KnowledgeInfoLocks.Mode.AUTO : infoLockMode,
+                KnowledgeInfoLocks.enabledInConfig());
     }
 }

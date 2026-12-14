@@ -1,5 +1,6 @@
 {
   "title": "knowledge.knowledge_example.projects.signal_paths.title",
+  "icon": "minecraft:redstone",
   "results": [
     "knowledge_example:repeater_design",
     "knowledge_example:signal_finding"

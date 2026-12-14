@@ -34,8 +34,10 @@
 
 按住 Shift 展开时始终显示存活、生长、最快生长温度范围、光照范围与冰雪抗性；条件已满足也不隐藏，未满足的条件仍以红色标题提示，顶部保留当前状态。
 
+当数据包在启用的知识 `Finding.views` 中声明了 `frostedheart:crop_temperature`（通配）、`frostedheart:crop_temperature/tag/<ns>/<path>`（方块标签系列）或 `frostedheart:crop_temperature/block/<ns>/<path>`（单方块）时，未掌握对应 `Finding` 的生存玩家仍可用土壤温度计测量生长温度并查看田间定性状态（适宜/可生长/无法生长/即将死亡、偏冷/偏热、暴露风雪与肥料储量），但物品栏按 `S` 与田间按 `Shift` 展开的精确 °C/光照区间将被隐藏并提示所需植物耐寒知识；未声明匹配视图的作物保持原有完全开放行为（详见[技术权限与成果](../research/results-and-access.md#projection-and-default-open-rule)）。
+
 ## 温度验证
 
-`ThermalCropGameTests` 使用真实耕地和小麦，覆盖无热源、只点篝火、只有能量塔解析场和同时供热。另用带热场的冷材料记录核对作物面板与服务端生长判定的一致性。保温肥料用例在同一读数下验证生长和死亡判断。运行 `./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_crop_temperature`。面板随服务端取温回包刷新，`FHNetwork.protocolVersion` 的 `soil-thermometer-4` 对应含位置、生长温度、天气暴露标志和可选树苗状态的读数包。
+`ThermalCropGameTests` 使用真实耕地和小麦，覆盖无热源、只点篝火、只有能量塔解析场和同时供热。用 `MinecraftThermalInput.sampleMaterialTemperature` 检查原始材料读数。在能量塔范围内，`materialTemperature` 返回叠加供暖下限后的温度，作物面板与服务端生长判定使用同一读数。移除热源后再检查冷材料记录。保温肥料用例在同一读数下验证生长和死亡判断。运行 `./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_crop_temperature`。面板随服务端取温回包刷新，`FHNetwork.protocolVersion` 的 `soil-thermometer-4` 对应含位置、生长温度、天气暴露标志和可选树苗状态的读数包。
 
 栽培树木成功扣4格另由完整树木专项30/30验证（三类三档、实际生成、失败免费、余量耗尽及2×2单次扣费），日志 `build/cultivated-fertilizer-open-sky-validation.log`；本轮未重跑普通作物独立专项。

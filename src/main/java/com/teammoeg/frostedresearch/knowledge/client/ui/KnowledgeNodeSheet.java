@@ -156,7 +156,8 @@ public final class KnowledgeNodeSheet extends UILayer {
             case PROJECT -> JournalIcons.EMBLEM_RESEARCH;
             case LINK -> JournalIcons.EMBLEM_LINK;
         };
-        JournalDraw.specimenMount(g, x + 18, y + 18, 24, node.icon(), emblem);
+        if (node.kind() == KnowledgeGraphModel.Kind.LINK) JournalDraw.specimenMount(g, x + 18, y + 18, 24, node.icon(), emblem);
+        else KnowledgeIcons.mounted(g, x + 18, y + 18, 24, node.glyph(), false);
         Component kind = node.kind() == KnowledgeGraphModel.Kind.PROJECT ? t("graph.project")
                 : node.kind() == KnowledgeGraphModel.Kind.LINK ? t("graph.connection")
                 : KnowledgePresentation.kind(node.kind().name());

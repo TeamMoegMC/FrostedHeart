@@ -1,5 +1,6 @@
 {
   "title": "joint_finding",
+  "icon": "minecraft:clay_ball",
   "result": {
     "type": "finding",
     "id": "example:joint_finding"

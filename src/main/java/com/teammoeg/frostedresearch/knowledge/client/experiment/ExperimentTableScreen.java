@@ -249,8 +249,17 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         }
         var shown = view.detail().orElse(null);
         int footer = bottom - 20;
-        detail.setPosAndSize(detailX, top, detailWidth, Math.max(40, footer - top - 4));
+        // Cheat mode only: a started run on this table can skip its wait, from a row above the footer.
+        var player = Minecraft.getInstance().player;
+        Option viewedOption = option();
+        var current = table();
+        boolean cheat = shown != null && player != null && player.hasPermissions(2) && viewedOption != null && current.run() != null
+                && viewedOption.is(current.run().toString(), current.requirement())
+                && (current.status() == ExperimentTableBlockEntity.Status.RUNNING || current.status() == ExperimentTableBlockEntity.Status.PAUSED);
+        detail.setPosAndSize(detailX, top, detailWidth, Math.max(40, footer - top - 4 - (cheat ? 22 : 0)));
         add(detail);
+        if (cheat) button(detailX, footer - 22, detailWidth, 19, t("skip_wait"), true, () -> send(Action.SKIP, viewedOption))
+                .tooltip(t("skip_wait.explain"));
         if (shown == null) return;
         Option option = option();
         int third = (detailWidth - 8) / 3;

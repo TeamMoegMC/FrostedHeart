@@ -96,6 +96,7 @@ public final class KnowledgeCommands {
                         .then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
                                 .executes(context -> clearExperiments(context, Optional.of(
                                         net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(context, "pos")))))));
+        root.then(KnowledgeInfoLocks.command());
         return root;
     }
 

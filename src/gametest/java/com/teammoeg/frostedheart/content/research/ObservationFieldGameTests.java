@@ -1,0 +1,143 @@
+/*
+ * Copyright (c) 2026 TeamMoeg
+ *
+ * This file is part of Frosted Heart.
+ *
+ * Frosted Heart is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * Frosted Heart is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+
+package com.teammoeg.frostedheart.content.research;
+
+import blusunrize.immersiveengineering.api.multiblocks.TemplateMultiblock;
+import com.teammoeg.frostedheart.bootstrap.common.FHMultiblocks;
+import com.teammoeg.frostedheart.content.research.observation.MultiblockObservationFields;
+import com.teammoeg.frostedheart.content.town.TeamTown;
+import com.teammoeg.frostedheart.content.town.TownViewSyncGameTests;
+import com.teammoeg.frostedheart.content.town.buildings.house.HouseBlockEntity;
+import com.teammoeg.frostedheart.content.town.buildings.house.HouseBuilding;
+import com.teammoeg.frostedheart.content.town.resident.Resident;
+import com.teammoeg.frostedheart.content.town.resident.ResidentNutrition;
+import com.teammoeg.frostedresearch.data.TeamKnowledgeData;
+import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
+import com.teammoeg.frostedresearch.knowledge.model.KnowledgeElement;
+import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
+import com.teammoeg.frostedresearch.knowledge.model.Observation;
+import com.teammoeg.frostedresearch.knowledge.model.ObservationValue;
+import com.teammoeg.frostedresearch.knowledge.observation.ObservationSampling;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * 成形多方块与城镇建筑核心的观察字段：真实成形的一级能量塔任何部位都记下多方块名、运行状态与半径，
+ * 住宅核心记下建筑类型、归属、容量与住户营养；采样到的字段能直接满足 TWR 营养研究的开题条件。
+ * <p>
+ * Observation fields of formed multiblocks and town building cores, sampled from real blocks.
+ */
+@GameTestHolder("frostedheart_knowledge_views")
+@PrefixGameTestTemplate(false)
+public final class ObservationFieldGameTests {
+    private ObservationFieldGameTests() {
+    }
+
+    private static String text(Map<String, ObservationValue> values, String key) {
+        ObservationValue value = values.get(key);
+        return value == null ? null : value.text().orElse(null);
+    }
+
+    private static double number(Map<String, ObservationValue> values, String key) {
+        ObservationValue value = values.get(key);
+        return value == null ? Double.NaN : value.number().orElse(Double.NaN);
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "kv_observation_tower", timeoutTicks = 40)
+    public static void formedTowerObservationNamesTheMultiblock(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        for (int x = 0; x < 20; x++) for (int z = 0; z < 20; z++)
+            level.setBlockAndUpdate(helper.absolutePos(new BlockPos(x, 0, z)), Blocks.STONE.defaultBlockState());
+        TemplateMultiblock structure = FHMultiblocks.GENERATOR_T1;
+        BlockPos origin = helper.absolutePos(new BlockPos(8, 1, 8));
+        for (var block : structure.getStructure(level)) level.setBlockAndUpdate(origin.offset(block.pos()), block.state());
+        ServerPlayer observer = FakePlayerFactory.getMinecraft(level);
+        helper.assertTrue(!ObservationSampling.block(observer, origin).values().containsKey("context.multiblock"),
+                "an unformed tower part is only a block");
+        helper.assertTrue(structure.createStructure(level, origin.offset(structure.getTriggerOffset()), Direction.SOUTH, observer),
+                "the tower must form");
+        BlockPos master = origin.offset(structure.getMasterFromOriginOffset());
+
+        for (BlockPos part : new BlockPos[]{master, origin}) {
+            Map<String, ObservationValue> values = ObservationSampling.block(observer, part).values();
+            helper.assertTrue("frostedheart:multiblocks/generator".equals(text(values, "context.multiblock")),
+                    "every formed part names the tower: " + values);
+            helper.assertTrue("idle".equals(text(values, "context.generator")), "an unlit tower is idle: " + values);
+            helper.assertTrue("none".equals(text(values, "context.multiblock_owner")), "a tower nobody formed has no owner: " + values);
+            helper.assertTrue(number(values, "field.generator_radius") >= 0 && number(values, "field.generator_temperature_level") >= 0
+                            && number(values, "field.generator_range_level") >= 0,
+                    "the tower's levels and radius are recorded: " + values);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "kv_observation_house", timeoutTicks = 60)
+    public static void houseCoreObservationReadsTheTown(GameTestHelper helper) {
+        TownViewSyncGameTests.Session session = new TownViewSyncGameTests.Session(helper.getLevel(), helper.absolutePos(new BlockPos(2, 2, 2)), null);
+        try {
+            HouseBuilding house = ((HouseBlockEntity) session.level.getBlockEntity(session.housePos)).getBuilding().orElseThrow();
+            TeamTown town = session.data.createTeamTown();
+            Map<String, ObservationValue> empty = ObservationSampling.block(session.first, session.housePos).values();
+            helper.assertTrue("house".equals(text(empty, "context.town_building")) && "own".equals(text(empty, "context.town_owner")),
+                    "your house core is recorded as your house: " + empty);
+            helper.assertTrue(number(empty, "field.town_residents") == 0 && number(empty, "field.town_capacity") >= 1
+                            && number(empty, "field.town_malnourished") == 0 && Double.isFinite(number(empty, "field.town_temperature")),
+                    "an empty house records its capacity and temperature: " + empty);
+            helper.assertTrue(!empty.get("field.town_lowest_nutrition").known(), "an empty house has no lowest nutrition");
+
+            Resident resident = new Resident("Mina", "Frost");
+            helper.assertTrue(town.addResident(resident) && house.getResidentsID().contains(resident.getUUID()),
+                    "a new resident moves into the only house");
+            resident.setNutrition(new ResidentNutrition(90.0, 90.0, 5.0, 90.0));
+            Observation sampled = ObservationSampling.block(session.first, session.housePos);
+            Map<String, ObservationValue> values = sampled.values();
+            helper.assertTrue(number(values, "field.town_residents") == 1 && number(values, "field.town_malnourished") == 1
+                            && number(values, "field.town_lowest_nutrition") == 5.0,
+                    "a resident short of protein makes the house malnourished: " + values);
+
+            helper.assertTrue("other".equals(MultiblockObservationFields.relation(session.first, UUID.randomUUID()))
+                            && "none".equals(MultiblockObservationFields.relation(session.first, null)),
+                    "another team's or an unowned structure is not yours");
+
+            // The sampled field names and values meet the TWR nutrition idea as written.
+            TwrKnowledgeFixtures.withInstalled(NutritionResearchGameTests.definitions(), () -> {
+                KnowledgeService service = TwrKnowledgeFixtures.service(new TeamKnowledgeData());
+                service.initialize();
+                TwrKnowledgeFixtures.observed(service, KnowledgeElement.observation(ObservationSampling.block(session.first, session.housePos)));
+                helper.assertTrue(TwrKnowledgeFixtures.has(service, KnowledgeKey.idea(TwrKnowledgeFixtures.id("winter_nutrition"))),
+                        "observing your own malnourished house gives the nutrition idea");
+            });
+        } finally {
+            session.close();
+        }
+        helper.succeed();
+    }
+}

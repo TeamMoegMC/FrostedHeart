@@ -1,0 +1,134 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "caupona:fig_fruits",
+      "required": false
+    },
+    {
+      "id": "caupona:fig_leaves",
+      "required": false
+    },
+    {
+      "id": "caupona:fig_sapling",
+      "required": false
+    },
+    {
+      "id": "caupona:silphium_block",
+      "required": false
+    },
+    {
+      "id": "caupona:walnut_fruits",
+      "required": false
+    },
+    {
+      "id": "caupona:walnut_leaves",
+      "required": false
+    },
+    {
+      "id": "caupona:walnut_sapling",
+      "required": false
+    },
+    {
+      "id": "caupona:wolfberry_fruits",
+      "required": false
+    },
+    {
+      "id": "caupona:wolfberry_leaves",
+      "required": false
+    },
+    {
+      "id": "caupona:wolfberry_sapling",
+      "required": false
+    },
+    "frostedheart:rubber_dandelion",
+    "frostedheart:rye_block",
+    "frostedheart:white_turnip_block",
+    "frostedheart:wild_rubber_dandelion",
+    {
+      "id": "immersiveengineering:hemp",
+      "required": false
+    },
+    "minecraft:acacia_sapling",
+    "minecraft:allium",
+    "minecraft:azalea",
+    "minecraft:azure_bluet",
+    "minecraft:bamboo",
+    "minecraft:beetroots",
+    "minecraft:big_dripleaf",
+    "minecraft:birch_sapling",
+    "minecraft:blue_orchid",
+    "minecraft:brown_mushroom",
+    "minecraft:cactus",
+    "minecraft:carrots",
+    "minecraft:cave_vines",
+    "minecraft:cave_vines_plant",
+    "minecraft:cherry_sapling",
+    "minecraft:cocoa",
+    "minecraft:cornflower",
+    "minecraft:crimson_fungus",
+    "minecraft:crimson_roots",
+    "minecraft:dandelion",
+    "minecraft:dark_oak_sapling",
+    "minecraft:fern",
+    "minecraft:flowering_azalea",
+    "minecraft:glow_lichen",
+    "minecraft:grass",
+    "minecraft:jungle_sapling",
+    "minecraft:kelp",
+    "minecraft:kelp_plant",
+    "minecraft:large_fern",
+    "minecraft:lilac",
+    "minecraft:lily_of_the_valley",
+    "minecraft:lily_pad",
+    "minecraft:mangrove_leaves",
+    "minecraft:mangrove_propagule",
+    "minecraft:melon",
+    "minecraft:melon_stem",
+    "minecraft:moss_block",
+    "minecraft:nether_sprouts",
+    "minecraft:nether_wart",
+    "minecraft:oak_sapling",
+    "minecraft:orange_tulip",
+    "minecraft:oxeye_daisy",
+    "minecraft:peony",
+    "minecraft:pink_petals",
+    "minecraft:pink_tulip",
+    "minecraft:pitcher_crop",
+    "minecraft:pitcher_plant",
+    "minecraft:poppy",
+    "minecraft:potatoes",
+    "minecraft:pumpkin",
+    "minecraft:pumpkin_stem",
+    "minecraft:red_mushroom",
+    "minecraft:red_tulip",
+    "minecraft:rose_bush",
+    "minecraft:sea_pickle",
+    "minecraft:seagrass",
+    "minecraft:small_dripleaf",
+    "minecraft:spruce_sapling",
+    "minecraft:sugar_cane",
+    "minecraft:sunflower",
+    "minecraft:sweet_berry_bush",
+    "minecraft:tall_grass",
+    "minecraft:tall_seagrass",
+    "minecraft:torchflower",
+    "minecraft:torchflower_crop",
+    "minecraft:twisting_vines",
+    "minecraft:vine",
+    "minecraft:warped_fungus",
+    "minecraft:warped_roots",
+    "minecraft:weeping_vines",
+    "minecraft:wheat",
+    "minecraft:white_tulip",
+    "minecraft:wither_rose",
+    {
+      "id": "supplementaries:flax",
+      "required": false
+    },
+    {
+      "id": "supplementaries:wild_flax",
+      "required": false
+    }
+  ]
+}

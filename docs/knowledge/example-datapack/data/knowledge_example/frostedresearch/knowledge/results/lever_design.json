@@ -1,6 +1,7 @@
 {
   "title": "knowledge.knowledge_example.results.lever_design.title",
   "body": "knowledge.knowledge_example.results.lever_design.body",
+  "icon": "minecraft:lever",
   "result": {
     "type": "design",
     "id": "knowledge_example:lever_design",

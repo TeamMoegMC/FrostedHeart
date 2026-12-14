@@ -92,10 +92,15 @@ after biome/altitude additions. The weather packet adds one `0.1 C` short,
 using the existing login/respawn/dimension-change and climate-hour/clock-jump
 sync. One climate hour is 1000 game ticks (50 seconds at 20 TPS); no new polling
 loop is added. The displayed number is the last such climate sample.
-The existing forecast visibility rule remains in `FrostedHud.renderSetup`:
-`enablesTemperatureForecast=true` plus `ResearchVariant.HAS_FORECAST > 0`, or
-`forceEnableTemperatureForecast=true`; an active boss bar hides the forecast.
-The source default for `forceEnableTemperatureForecast` is `false`.
+Forecast visibility is decided in `FrostedHud.renderSetup` from
+`ClientKnowledgeViews.forecastDays`: the team's Finding tiers
+(`frostedheart:weather_forecast/days_1|3|5`, see
+[research results and access](../research/results-and-access.md#projection-and-default-open-rule))
+combined with the server switches. `enablesTemperatureForecast=false` hides it,
+`forceEnableTemperatureForecast=true` shows at least one day regardless of story
+progress, and 0 days (the base `days_1` Finding is declared but not yet known)
+hides it; an active boss bar also hides the forecast. `ResearchVariant.HAS_FORECAST`
+is no longer read. The source default for `forceEnableTemperatureForecast` is `false`.
 
 The additional local Air short in the body packet remains at the user's
 explicit preference to preserve cold-breath and food/drink tooltip behavior.

@@ -26,7 +26,10 @@ import com.teammoeg.caupona.CPMain;
 import com.teammoeg.chorda.util.CRegistryHelper;
 import com.teammoeg.frostedheart.bootstrap.common.FHSpecialDataTypes;
 import com.teammoeg.chorda.ChordaMetaEvents;
+import com.teammoeg.caupona.blocks.pot.StewPotBlockEntity;
 import com.teammoeg.chorda.CompatModule;
+import com.teammoeg.frostedresearch.knowledge.observation.ObservationContributors;
+import net.minecraft.world.level.material.Fluids;
 import com.teammoeg.frostedheart.bootstrap.client.FHTabs;
 import com.teammoeg.frostedheart.bootstrap.common.FHAttributes;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
@@ -251,6 +254,17 @@ public class FHMain {
 		// Research institutes grant their teams knowledge capacity.
 		com.teammoeg.frostedheart.content.town.buildings.institute.InstituteKnowledgeCapacity.register();
         com.teammoeg.frostedheart.content.town.buildings.institute.ResearchPostPlanner.register();
+		// Only the boiling-water observation is shared with research, never the full contents of the pot.
+		if (CompatModule.isCauponaLoaded()) {
+			ObservationContributors.registerBlock(rl("stew_pot"), (observer, pos, state, entity, fields) -> {
+				if (entity instanceof StewPotBlockEntity pot && pot.working && pot.proctype == StewPotBlockEntity.BOILING
+						&& pot.getTank().getFluid().getFluid() == Fluids.WATER)
+					fields.text("stew_pot", "boiling_water");
+			});
+		}
+		// Observations of formed multiblocks and town building cores carry their state.
+		com.teammoeg.frostedheart.content.research.observation.MultiblockObservationFields.register();
+		com.teammoeg.frostedheart.content.research.observation.TownBuildingObservationFields.register();
 
 		// stupid vanilla
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHBlocks.RYE_BLOCK.asItem(), 0.3f);

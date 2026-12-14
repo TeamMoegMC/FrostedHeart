@@ -40,6 +40,7 @@ import com.teammoeg.frostedheart.content.climate.network.InfraredBrickCodec;
 import com.teammoeg.frostedheart.content.climate.network.InfraredRequestState;
 import com.teammoeg.frostedheart.content.climate.network.InfraredWindow;
 import com.teammoeg.frostedheart.content.climate.render.infrared.InfraredSurfaceTarget;
+import com.teammoeg.frostedheart.content.research.ClientKnowledgeViews;
 
 
 import io.netty.buffer.Unpooled;
@@ -82,8 +83,6 @@ public final class InfraredViewRenderer {
     private static final int REFRESH_TICKS = 40;
     private static final int FULL_RETRY_MIN_TICKS = 41;
     private static final int FULL_RETRY_SPREAD_TICKS = 19;
-    private static final float RADIUS_DUR =
-            (float) SCAN_RADIUS_BLOCKS / EXPANDING_TICKS;
 
     @Nullable
     private static ShortBuffer temperatureMirror;
@@ -127,7 +126,10 @@ public final class InfraredViewRenderer {
     private static int textureCenterChunkZ;
     private static int textureCenterSectionY;
     private static int temperatureTexture;
+    private static float prevRadius;
     private static float radius;
+    private static float prevScanPulse;
+    private static float scanPulse;
     private static boolean diagnosticTrace, lastRenderHadTerrainDepth;
     private static long sentRequests, receivedParts, receivedAcks, committedReplies, ignoredReplies, renderedFrames;
     private static long lastSentNanos;
@@ -149,7 +151,7 @@ public final class InfraredViewRenderer {
     }
 
     public static void setCameraPose(@Nullable PoseStack pose) {
-        if (radius > 0 && GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
+        if ((radius > 0 || prevRadius > 0) && GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
                 != Minecraft.getInstance().getMainRenderTarget().frameBufferId) return;
         cameraPose = pose;
         surfacePrepared = terrainVisited = false;
@@ -159,7 +161,7 @@ public final class InfraredViewRenderer {
 
     /** Called by our terrain renderer after the original pass has selected its target. */
     public static boolean visitTerrainPass() {
-        if (radius <= 0 || cameraPose == null || GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
+        if ((radius <= 0 && prevRadius <= 0) || cameraPose == null || GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
                 != Minecraft.getInstance().getMainRenderTarget().frameBufferId) return false;
         terrainVisited = true;
         return true;
@@ -215,15 +217,26 @@ public final class InfraredViewRenderer {
     }
 
     public static void clientTick() {
-        if (open && radius < SCAN_RADIUS_BLOCKS) {
-            radius = Mth.clamp(
-                    radius + RADIUS_DUR, 0.0F, SCAN_RADIUS_BLOCKS);
-        } else if (!open && radius > 0.0F) {
-            radius = Mth.clamp(
-                    radius - RADIUS_DUR, 0.0F, SCAN_RADIUS_BLOCKS);
+        prevRadius = radius;
+        prevScanPulse = scanPulse;
+        Minecraft minecraft = Minecraft.getInstance();
+        float maxRadius = Mth.clamp(ClientKnowledgeViews.infraredScanRadius(minecraft.player), 1, SCAN_RADIUS_BLOCKS);
+        float goal = open ? maxRadius : 0.0F;
+        float expandStep = Math.max(maxRadius, 8.0F) / EXPANDING_TICKS;
+        boolean moving = Math.abs(radius - goal) > 0.05F;
+        if (radius < goal) {
+            radius = Math.min(goal, radius + expandStep);
+        } else if (radius > goal) {
+            float shrinkStep = Math.max(expandStep, (radius - goal) / (EXPANDING_TICKS * 0.5F));
+            radius = Math.max(goal, radius - shrinkStep);
+        }
+        // Keep the bright scanning wavefront active only while radius transitions; fade cleanly once settled.
+        if (moving) {
+            scanPulse = Math.min(1.0F, scanPulse + 0.25F);
+        } else {
+            scanPulse = Math.max(0.0F, scanPulse - 0.15F);
         }
 
-        Minecraft minecraft = Minecraft.getInstance();
         if (open && minecraft.level != null && natural.advance(minecraft.level)) uploadNaturalPages();
         if (!open || minecraft.player == null || minecraft.level == null || requests.isPending()) {
             return;
@@ -610,7 +623,7 @@ public final class InfraredViewRenderer {
     public static void renderInfraredView() {
         Minecraft minecraft = Minecraft.getInstance();
         if (cameraPose == null) return;
-        if (radius <= 0) {
+        if (radius <= 0 && prevRadius <= 0) {
             if (surfaceTarget != null) { surfaceTarget.close(); surfaceTarget = null; }
             cameraPose = null;
             return;
@@ -671,7 +684,10 @@ public final class InfraredViewRenderer {
                     var camera = minecraft.gameRenderer.getMainCamera().getPosition();
                     uniforms.glUniform3F("cameraToTemperatureOrigin", (float)(camera.x - frameOriginX),
                             (float)(camera.y - frameOriginY), (float)(camera.z - frameOriginZ));
-                    uniforms.glUniform1F("radius", Mth.clamp(radius + minecraft.getFrameTime() * RADIUS_DUR * (open ? 1 : -1), 0, SCAN_RADIUS_BLOCKS));
+                    float renderedRadius = Mth.clamp(Mth.lerp(minecraft.getFrameTime(), prevRadius, radius), 0.0F, SCAN_RADIUS_BLOCKS);
+                    float renderedPulse = Mth.clamp(Mth.lerp(minecraft.getFrameTime(), prevScanPulse, scanPulse), 0.0F, 1.0F);
+                    uniforms.glUniform1F("radius", renderedRadius);
+                    uniforms.glUniform1F("scanPulse", renderedPulse);
                     uniforms.glUniformMatrix4F("u_InverseViewProjectionMatrix", inverseViewProjection);
                 });
                 BufferBuilder buffer = Tesselator.getInstance().getBuilder();
@@ -721,7 +737,10 @@ public final class InfraredViewRenderer {
     public static void reset() {
         invalidateRequests();
         open = false;
+        prevRadius = 0.0F;
         radius = 0.0F;
+        prevScanPulse = 0.0F;
+        scanPulse = 0.0F;
         knownDisplayRequestId = -1;
         diagnosticTrace=false;lastRenderHadTerrainDepth=false;
         sentRequests=receivedParts=receivedAcks=committedReplies=ignoredReplies=renderedFrames=0;

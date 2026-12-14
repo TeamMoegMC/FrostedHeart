@@ -1,5 +1,6 @@
 {
   "title": "Offline restart result",
+  "icon": "minecraft:clock",
   "result": {
     "type": "finding",
     "id": "frostedresearch_offline:restart_result"

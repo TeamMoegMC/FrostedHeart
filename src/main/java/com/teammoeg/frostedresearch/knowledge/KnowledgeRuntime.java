@@ -62,6 +62,7 @@ public final class KnowledgeRuntime {
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
         // Architectury/FTB Teams establishes a new player's team earlier in this event.
         if (event.getEntity() instanceof ServerPlayer player) {
+            KnowledgeInfoLocks.clearIfUnauthorized(player);
             KnowledgeService.forPlayer(player).initialize();
             TeamResearchService.send(player, com.teammoeg.frostedresearch.api.KnowledgeDataAPI.getData(player).team());
         }

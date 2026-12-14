@@ -39,10 +39,10 @@ import java.util.function.Consumer;
  * real icons/emblems at every zoom level (never collapsing into blank rectangles) and highlights incident lineage on hover.
  */
 public final class KnowledgeGraphViewport extends PanZoomViewport {
-    private static final int COL_OBS = 0xFFC49234;
-    private static final int COL_IDEA = 0xFF3E9484;
-    private static final int COL_PROJ = 0xFFB85B48;
-    private static final int COL_RESULT = 0xFFE0B14A;
+    private static final int COL_OBS = KnowledgeUiTheme.KIND_OBSERVATION;
+    private static final int COL_IDEA = KnowledgeUiTheme.KIND_IDEA;
+    private static final int COL_PROJ = KnowledgeUiTheme.KIND_PROJECT;
+    private static final int COL_RESULT = KnowledgeUiTheme.KIND_RESULT;
     private static final int EDGE_ACTUAL = 0xFFCFA95E;
     private static final int EDGE_PLANNED = 0xFF6B9EB0;
     private static final int EDGE_BACK = 0xFFC9805C;
@@ -404,9 +404,9 @@ public final class KnowledgeGraphViewport extends PanZoomViewport {
 
         // Miniature pin at top center
         CTextureIcon pin = switch (node.kind()) {
-            case OBSERVATION -> JournalIcons.PIN_BRASS;
-            case IDEA -> JournalIcons.PIN_TEAL;
-            case PROJECT -> JournalIcons.PIN_CRIMSON;
+            case OBSERVATION -> JournalIcons.PIN_TEAL;
+            case IDEA -> JournalIcons.PIN_BRASS;
+            case RESULT -> JournalIcons.PIN_CRIMSON;
             default -> JournalIcons.PIN_SLATE;
         };
         pin.draw(g, x + w / 2 - 4, y - 3, 8, 8);
@@ -415,8 +415,7 @@ public final class KnowledgeGraphViewport extends PanZoomViewport {
         int slotSize = h >= 38 ? 20 : 18;
         int sx = x + 7;
         int sy = y + (h - slotSize) / 2;
-        CTextureIcon emblem = nodeEmblem(node);
-        JournalDraw.specimenMount(g, sx, sy, slotSize, node.icon(), emblem);
+        KnowledgeIcons.mounted(g, sx, sy, slotSize, node.glyph(), false);
 
         // Crisp screen-space title + kind/status subtitle vertically balanced inside the card
         int tx = sx + slotSize + 4;
@@ -460,8 +459,13 @@ public final class KnowledgeGraphViewport extends PanZoomViewport {
         g.fill(x + w - 1, y, x + w, y + h, border);
 
         CTextureIcon emblem = nodeEmblem(node);
+        var first = node.glyph().first();
         int tx = x + 5;
-        if (emblem != null && h >= 12 && w >= 16) {
+        if (!first.isEmpty() && h >= 12 && w >= 16) {
+            int es = h >= 14 ? 10 : 8;
+            KnowledgeIcons.item(g, first, x + 4, y + (h - es) / 2f, es, 0);
+            tx = x + 4 + es + 2;
+        } else if (emblem != null && h >= 12 && w >= 16) {
             int es = h >= 14 ? 10 : 8;
             emblem.draw(g, x + 4, y + (h - es) / 2, es, es);
             tx = x + 4 + es + 2;

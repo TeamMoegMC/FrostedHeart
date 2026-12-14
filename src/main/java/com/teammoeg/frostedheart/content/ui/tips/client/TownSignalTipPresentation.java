@@ -21,11 +21,13 @@ package com.teammoeg.frostedheart.content.ui.tips.client;
 
 import com.teammoeg.chorda.math.Colors;
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.research.ClientKnowledgeViews;
 import com.teammoeg.frostedheart.content.town.observation.TownSignalNotice;
 import com.teammoeg.frostedheart.content.town.observation.TownSignalTipPresentationModel;
 import com.teammoeg.frostedheart.content.ui.tips.Tip;
 import com.teammoeg.frostedheart.content.ui.tips.TipManager;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -48,11 +50,12 @@ public final class TownSignalTipPresentation {
                 TownSignalTipPresentationModel.create(notices);
         List<Component> contents = new ArrayList<>();
         contents.add(Component.translatable(presentation.titleKey()));
+        boolean nutritionUnlocked = ClientKnowledgeViews.isFoodNutritionUnlocked(Minecraft.getInstance().player);
         for (TownSignalNotice notice : presentation.visibleEvents()) {
+            String key = TownSignalTipPresentationModel.eventKey(notice.type(), nutritionUnlocked);
             Component description = TownSignalTipPresentationModel.usesAffectedCount(notice.type())
-                    ? com.teammoeg.frostedheart.content.town.ui.TownFormat.counted(TownSignalTipPresentationModel.eventKey(notice.type()),
-                            notice.affectedCount())
-                    : Component.translatable(TownSignalTipPresentationModel.eventKey(notice.type()));
+                    ? com.teammoeg.frostedheart.content.town.ui.TownFormat.counted(key, notice.affectedCount())
+                    : Component.translatable(key);
             contents.add(Component.literal("• ").append(description));
         }
         if (presentation.overflowCount() > 0) {

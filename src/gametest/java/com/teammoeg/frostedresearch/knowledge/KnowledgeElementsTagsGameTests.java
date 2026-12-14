@@ -56,9 +56,9 @@ public final class KnowledgeElementsTagsGameTests {
 
     private static Map<String, String> base() {
         Map<String, String> pack = new LinkedHashMap<>();
-        pack.put(ROOT + "ideas/source.json", "{\"title\":\"Source\"}");
-        pack.put(ROOT + "ideas/output.json", "{\"title\":\"Output\"}");
-        pack.put(ROOT + "results/source.json", "{\"title\":\"Finding\",\"result\":{\"type\":\"finding\",\"id\":\"tag_test:source\"}}");
+        pack.put(ROOT + "ideas/source.json", "{\"title\":\"Source\",\"icon\":\"minecraft:paper\"}");
+        pack.put(ROOT + "ideas/output.json", "{\"title\":\"Output\",\"icon\":[\"minecraft:paper\",\"minecraft:feather\"]}");
+        pack.put(ROOT + "results/source.json", "{\"title\":\"Finding\",\"icon\":\"minecraft:map\",\"result\":{\"type\":\"finding\",\"id\":\"tag_test:source\"}}");
         pack.put(ROOT + "links/shared.json", "{\"inputs\":[{\"name\":\"material\",\"tag\":\"tag_test:shared\"}],\"output\":\"tag_test:output\"}");
         pack.put(TAG, "{\"values\":[{\"kind\":\"observation\",\"observation_type\":\"item\",\"conditions\":[{\"field\":\"object\",\"operator\":\"tag\",\"tag\":\"minecraft:planks\"}]},{\"kind\":\"idea\",\"definition\":\"tag_test:source\"},{\"kind\":\"result\",\"definition\":\"tag_test:source\"}]}");
         return pack;
@@ -122,6 +122,36 @@ public final class KnowledgeElementsTagsGameTests {
             h.assertTrue(LinkMatcher.match(List.of(KnowledgeElement.idea(id("source"))), old.links()).size() == 1, "old immutable snapshot keeps old tag resolution");
             h.assertTrue(KnowledgeDefinitions.reload(resources(pack, Map.of(TAG, "{\"replace\":true,\"values\":[]}"))).applied(), "empty tag is valid");
             h.assertTrue(LinkMatcher.match(List.of(KnowledgeElement.result(id("source"))), KnowledgeDefinitions.current().links()).isEmpty(), "empty never matches");
+            h.succeed();
+        } finally { KnowledgeDefinitions.install(previous); }
+    }
+
+    /** A datapack idea, result or project without an icon is rejected, and the definitions in place stay. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void datapackDefinitionsNeedIcons(GameTestHelper h) {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            reload(h, base());
+            var loaded = KnowledgeDefinitions.current();
+            h.assertTrue(loaded.ideas().get(id("output")).icons().size() == 2 && loaded.results().get(id("source")).icon().isPresent(),
+                    "an idea takes two icons and a result one");
+            for (var missing : List.of(
+                    Map.of(ROOT + "ideas/source.json", "{\"title\":\"Source\"}"),
+                    Map.of(ROOT + "results/source.json", "{\"title\":\"Finding\",\"result\":{\"type\":\"finding\",\"id\":\"tag_test:source\"}}"),
+                    Map.of(ROOT + "projects/study.json", "{\"title\":\"Study\",\"results\":[\"tag_test:source\"]}"),
+                    Map.of(ROOT + "ideas/source.json", "{\"title\":\"Source\",\"icon\":[\"minecraft:paper\",\"minecraft:map\",\"minecraft:book\"]}"))) {
+                var pack = base();
+                pack.putAll(missing);
+                var result = KnowledgeDefinitions.reload(resources(pack));
+                h.assertTrue(!result.applied() && result.diagnostics().stream().anyMatch(d -> d.contains("icon")),
+                        "a definition without an icon, or an idea with three, is rejected: " + result.diagnostics());
+                h.assertTrue(KnowledgeDefinitions.current() == loaded, "the definitions in place stay");
+            }
+            var withIcon = base();
+            withIcon.put(ROOT + "projects/study.json", "{\"title\":\"Study\",\"icon\":\"minecraft:book\",\"results\":[\"tag_test:source\"]}");
+            reload(h, withIcon);
+            h.assertTrue(KnowledgeDefinitions.current().projects().get(id("study")).icon().map(Object::toString).orElse("").equals("minecraft:book"),
+                    "a project with its icon loads");
             h.succeed();
         } finally { KnowledgeDefinitions.install(previous); }
     }

@@ -37,6 +37,7 @@ import com.teammoeg.chorda.client.icon.CIcons;
 import com.teammoeg.chorda.client.icon.CIcons.CTextureIcon;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
+import com.teammoeg.frostedheart.content.research.ClientKnowledgeViews;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.tabs.TownInfoPanel;
 import com.teammoeg.frostedheart.content.town.network.TownBuildingRenameRequestPacket;
@@ -255,7 +256,8 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
         addTabs(TownUiModeClient.detailed());
         if (activeTab >= tabs.size()) activeTab = 0;
         TeamTownData data = getTownData();
-        view = TownHallPresenter.present(new TownHallPresenter.Inputs(getTown(), data, getOperationalStatus(), data == null ? 0 : data.getTownDay()));
+        view = TownHallPresenter.present(new TownHallPresenter.Inputs(getTown(), data, getOperationalStatus(), data == null ? 0 : data.getTownDay(),
+                ClientKnowledgeViews.isFoodNutritionUnlocked(Minecraft.getInstance().player)));
         frostFade.track(view.header().frost());
         composeNotes();
         content.setPosAndSize(PLAQUE_COLUMN + PAD, PAD, contentWidth(), contentHeight());

@@ -1,0 +1,56 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "caupona:fig",
+      "required": false
+    },
+    {
+      "id": "caupona:fresh_wolfberry_leaves",
+      "required": false
+    },
+    {
+      "id": "caupona:wolfberries",
+      "required": false
+    },
+    {
+      "id": "create:chocolate_glazed_berries",
+      "required": false
+    },
+    {
+      "id": "create:honeyed_apple",
+      "required": false
+    },
+    "frostedheart:dried_vegetables",
+    "frostedheart:dried_wolfberries",
+    "frostedheart:military_rations",
+    "frostedheart:vegetable_sawdust_soup",
+    "frostedheart:vegetable_soup",
+    "frostedheart:white_turnip_block",
+    "minecraft:allium",
+    "minecraft:apple",
+    "minecraft:baked_potato",
+    "minecraft:beetroot",
+    "minecraft:beetroot_soup",
+    "minecraft:brown_mushroom",
+    "minecraft:carrot",
+    "minecraft:carved_pumpkin",
+    "minecraft:dried_kelp",
+    "minecraft:enchanted_golden_apple",
+    "minecraft:fern",
+    "minecraft:glow_berries",
+    "minecraft:golden_apple",
+    "minecraft:golden_carrot",
+    "minecraft:kelp",
+    "minecraft:large_fern",
+    "minecraft:melon_slice",
+    "minecraft:mushroom_stew",
+    "minecraft:poisonous_potato",
+    "minecraft:potato",
+    "minecraft:pumpkin",
+    "minecraft:pumpkin_pie",
+    "minecraft:red_mushroom",
+    "minecraft:suspicious_stew",
+    "minecraft:sweet_berries"
+  ]
+}

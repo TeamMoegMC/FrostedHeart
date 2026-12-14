@@ -83,6 +83,31 @@ public final class ExperimentRunClock {
         return data(team).runs();
     }
 
+    /**
+     * 作弊模式下跳过等待：这项研究任务所有计时中的实验立即走完时间，照常结算材料、产物与研究进度。泵、试烧小炉等装置实验按自己的
+     * 测量推进，不跳过。返回跳过的实验数。调用方负责检查权限。
+     * <p>
+     * Cheat-mode skip: every timed run of this research task finishes its time at once and settles as usual, using up
+     * materials and counting toward the research. Rig experiments (pumps, trial kilns) follow their own measurements and
+     * are not skipped. Returns how many runs were finished; callers check permissions.
+     */
+    public static int skip(MinecraftServer server, TeamDataHolder team, UUID researchRun, String requirement) {
+        if (team == null || researchRun == null) return 0;
+        int skipped = 0;
+        for (var run : List.copyOf(data(team).runs())) {
+            if (!run.run.equals(researchRun) || !run.requirement.equals(requirement) || run.outcome != ExperimentRun.Outcome.NONE
+                    || run.rig.isPresent()) continue;
+            ServerLevel level = server.getLevel(run.dimension());
+            if (level == null) continue;
+            run.progress = run.duration;
+            run.syncTime = level.getGameTime();
+            data(team).changed();
+            step(level, team, run);
+            skipped++;
+        }
+        return skipped;
+    }
+
     /** Set the requested operator for this batch. Repeated clicks keep the same operator. */
     public static void setManual(ServerPlayer player, BlockPos table, UUID session, boolean manual) {
         var team = CTeamDataManager.get(player);

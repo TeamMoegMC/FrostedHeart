@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.item.townmanager;
 
 import com.teammoeg.frostedheart.content.town.observation.TownSignalEvent;
+import com.teammoeg.frostedheart.content.town.observation.TownSignalTipPresentationModel;
 import net.minecraft.network.chat.Component;
 
 import java.util.Locale;
@@ -29,8 +30,15 @@ final class TownSignalText {
     }
 
     static Component describe(TownSignalEvent.Type type, int affectedCount) {
-        return Component.translatable("gui.frostedheart.town_manager.event."
-                + type.name().toLowerCase(Locale.ROOT), affectedCount);
+        return describe(type, affectedCount, true);
+    }
+
+    /** An event line; without food nutrition knowledge nutrition events say "malnourished" without naming the nutrient. */
+    static Component describe(TownSignalEvent.Type type, int affectedCount, boolean nutritionUnlocked) {
+        String name = type.name().toLowerCase(Locale.ROOT);
+        if (!nutritionUnlocked && TownSignalTipPresentationModel.isNutritionSevere(type)) name = "nutrition_severe";
+        else if (!nutritionUnlocked && TownSignalTipPresentationModel.isNutritionRecovered(type)) name = "nutrition_recovered";
+        return Component.translatable("gui.frostedheart.town_manager.event." + name, affectedCount);
     }
 
     static int color(TownSignalEvent.Severity severity) {

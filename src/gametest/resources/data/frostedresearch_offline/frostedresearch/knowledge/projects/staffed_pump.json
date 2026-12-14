@@ -1,5 +1,6 @@
 {
   "title": "staffed_pump",
+  "icon": "minecraft:water_bucket",
   "results": [
     "frostedresearch_offline:restart_result"
   ],

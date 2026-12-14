@@ -1,6 +1,7 @@
 {
   "title": "knowledge.frostedresearch.nesting_debug.project",
   "body": "knowledge.frostedresearch.nesting_debug.body",
+  "icon": "minecraft:chest",
   "results": [
     "frostedresearch:nesting_debug"
   ],

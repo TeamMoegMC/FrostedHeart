@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.content.town.buildings.logistics;
 
+import com.teammoeg.frostedheart.content.research.ClientKnowledgeViews;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -43,6 +44,7 @@ import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.ui.view.WorkView;
 import com.teammoeg.frostedheart.content.town.buildings.logistics.view.TransportStationViewPresenter;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Items;
 
@@ -65,7 +67,8 @@ public class TransportStationScreen extends WorkBoardScreen<TransportStationMenu
         TeamTown town = menu.getTown().orElse(null);
         long day = TownClientUpdates.currentTown().map(TeamTownData::getTownDay).orElse(0L);
         return TransportStationViewPresenter.present(new TransportStationViewPresenter.Inputs(menu.getBuilding().orElse(null), pos(),
-                menu.getResidents(), town, town == null ? "" : town.getName(), day));
+                menu.getResidents(), town, town == null ? "" : town.getName(), day,
+                ClientKnowledgeViews.isFoodNutritionUnlocked(Minecraft.getInstance().player)));
     }
 
     @Override

@@ -10,6 +10,7 @@ import com.teammoeg.frostedheart.content.agriculture.FertilizedDirt;
 import com.teammoeg.frostedheart.content.agriculture.Fertilizer.FertilizerGrade;
 import com.teammoeg.frostedheart.content.agriculture.Fertilizer.FertilizerType;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.block.generator.GeneratorData;
 import com.teammoeg.frostedheart.content.climate.data.PlantTempData;
 import com.teammoeg.frostedheart.content.climate.network.SoilThermometerUpdatePacket;
@@ -87,15 +88,25 @@ public final class ThermalCropGameTests {
             generator.publishGameplayHeat(level, owner);
             double floor = towerFloor(level, crop, natural);
             near(helper, floor, SoilThermometerUpdatePacket.sample(level, crop).temperature(), "wheat with only the tower");
-            near(helper, storedSoil, MinecraftThermalInput.materialTemperature(level, soil), "tower leaves stored soil temperature alone");
+            var sample = new MaterialSample();
+            helper.assertTrue(MinecraftThermalInput.sampleMaterialTemperature(level, soil, sample), "the soil has a material record");
+            near(helper, storedSoil, sample.temperatureC(), "tower leaves the raw soil record alone");
+            near(helper, Math.max(storedSoil, towerFloor(level, soil, WorldTemperature.naturalAir(level, soil))),
+                    MinecraftThermalInput.materialTemperature(level, soil), "the gameplay reading includes the tower floor");
             helper.assertTrue(WorldTemperature.checkPlantStatus(level, crop, data).canGrow(),
                     "wheat without a material read uses the ambient temperature at the crop");
 
             checkpoint.replaceMaterials(crop.getY() >> 4, ThermalMaterialBehaviorGameTests.storedBrick(helper, crop, -12));
-            near(helper, -12, SoilThermometerUpdatePacket.sample(level, crop).temperature(),
-                    "the crop panel prefers the crop material record over the warm field");
-            helper.assertTrue(WorldTemperature.checkPlantStatus(level, crop, data).willDie(),
-                    "the server growth check uses the same cold material reading");
+            helper.assertTrue(MinecraftThermalInput.sampleMaterialTemperature(level, crop, sample), "the crop has a material record");
+            double withHeat = Math.max(sample.temperatureC(), floor);
+            near(helper, withHeat, SoilThermometerUpdatePacket.sample(level, crop).temperature(),
+                    "the crop panel applies tower heat to the material reading");
+            helper.assertTrue(WorldTemperature.checkPlantStatus(level, crop, data)
+                            == WorldTemperature.plantTemperatureStatus(data, (float) withHeat),
+                    "the server classifies the same heated crop reading");
+            generator.removeGameplayHeat(level.getServer());
+            near(helper, sample.temperatureC(), SoilThermometerUpdatePacket.sample(level, crop).temperature(),
+                    "removing the tower restores the cold material reading");
         } finally {
             generator.removeGameplayHeat(level.getServer());
             MinecraftThermalInput.setDormantState(chunk, previous);
@@ -126,7 +137,7 @@ public final class ThermalCropGameTests {
                 generator.publishGameplayHeat(level, owner);
                 double floor = towerFloor(level, crop, WorldTemperature.naturalAir(level, crop));
                 float combined = SoilThermometerUpdatePacket.sample(level, crop).temperature();
-                near(helper, Double.isFinite(material) ? material : Math.max(raw, floor), combined,
+                near(helper, Math.max(Double.isFinite(material) ? material : raw, floor), combined,
                         "campfire and tower on together");
                 FHMain.LOGGER.info("Planted wheat temperature: natural={}, campfire={}, tower floor={}, combined={}",
                         natural, growth, floor, combined);

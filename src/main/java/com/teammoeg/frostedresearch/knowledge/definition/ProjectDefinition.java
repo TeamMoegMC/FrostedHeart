@@ -29,11 +29,13 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * 知识图谱使用的项目、成果关联与研究需求；执行进度由启动记录保存。
- * A project with its results and research requirements; progress lives in each research run.
+ * 知识图谱使用的项目、成果关联与研究需求；执行进度由启动记录保存。{@code icon} 是研究列表与研究页上的物品，数据包里的项目必须写。
+ * A project with its results and research requirements; progress lives in each research run. {@code icon} is the item
+ * shown in the research list and page; datapack projects must give one.
  */
 public record ProjectDefinition(String title, String body, List<ResourceLocation> results,
-                                List<ProjectRequirement> requirements, Optional<ProjectAccess> access, List<LegacyReplacement> legacyReplacements, List<StageDefinition> stages) {
+                                List<ProjectRequirement> requirements, Optional<ProjectAccess> access, List<LegacyReplacement> legacyReplacements, List<StageDefinition> stages,
+                                Optional<ResourceLocation> icon) {
     private static final Codec<List<LegacyReplacement>> LEGACY_REPLACEMENTS =
             Codec.either(LegacyReplacement.CODEC, LegacyReplacement.CODEC.listOf()).xmap(
                     value -> value.map(List::of, entries -> entries),
@@ -45,7 +47,8 @@ public record ProjectDefinition(String title, String body, List<ResourceLocation
             ProjectRequirement.field(ProjectRequirement.CODEC.listOf(), "requirements", List.of()).forGetter(ProjectDefinition::requirements),
             com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey.strictOptionalField(ProjectAccess.CODEC, "access").forGetter(ProjectDefinition::access),
             ProjectRequirement.field(LEGACY_REPLACEMENTS, "legacy_replacement", List.of()).forGetter(ProjectDefinition::legacyReplacements),
-            ProjectRequirement.field(StageDefinition.CODEC.listOf(), "stages", List.of()).forGetter(ProjectDefinition::stages)
+            ProjectRequirement.field(StageDefinition.CODEC.listOf(), "stages", List.of()).forGetter(ProjectDefinition::stages),
+            ResourceLocation.CODEC.optionalFieldOf("icon").forGetter(ProjectDefinition::icon)
     ).apply(i, ProjectDefinition::new));
 
     public ProjectDefinition {
@@ -53,6 +56,11 @@ public record ProjectDefinition(String title, String body, List<ResourceLocation
         results = List.copyOf(results);
         requirements = List.copyOf(requirements);
         legacyReplacements = List.copyOf(legacyReplacements);
+    }
+
+    public ProjectDefinition(String title, String body, List<ResourceLocation> results, List<ProjectRequirement> requirements,
+                             Optional<ProjectAccess> access, List<LegacyReplacement> legacyReplacements, List<StageDefinition> stages) {
+        this(title, body, results, requirements, access, legacyReplacements, stages, Optional.empty());
     }
 
     public ProjectDefinition(String title, String body, List<ResourceLocation> results, List<ProjectRequirement> requirements) {
