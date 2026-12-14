@@ -143,6 +143,12 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     private String reason = "";
     private int progress, duration, checks, completed;
     private int deliveredMb, targetMb;
+    private String rigStep = "", rigFault = "";
+    private boolean playerOperating, deviceSelected;
+    public boolean deviceSelected() { return deviceSelected; }
+    public String rigStep() { return rigStep; }
+    public String rigFault() { return rigFault; }
+    public boolean playerOperating() { return playerOperating; }
     public int deliveredMb() { return deliveredMb; }
     public int targetMb() { return targetMb; }
     /** Game time {@link #progress} was taken at, so clients can advance it between syncs. */
@@ -382,13 +388,20 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
             message = "unavailable";
             return false;
         }
+        if (level instanceof ServerLevel && team().flatMap(t -> ExperimentRunClock.find(t,key()))
+                .filter(r -> r.outcome != ExperimentRun.Outcome.NONE && r.rig.isPresent() && !r.rig.get().deliveredAll()).isPresent()) {
+            message = "settling";
+            return false;
+        }
         if (Objects.equals(this.run, run) && this.requirement.equals(requirement)) return true;
         stopPreparation("switched");
         resetRun();
+        if (team().flatMap(t -> ExperimentRunClock.find(t,key())).isPresent()) { message = "settling"; return false; }
         this.run = run;
         this.requirement = requirement;
         selection = UUID.randomUUID();
         status = Status.PREPARING;
+        deviceSelected = definition.get().apparatus().isPresent();
         reason = "";
         duration = definition.get().duration();
         message = "";
@@ -405,7 +418,38 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      * Starts when everything holds, locking the benches the run uses; nothing is used up before it finishes.
      */
     public boolean start(ServerPlayer player) {
+        var definition = service().flatMap(this::target);
+        if (definition.isPresent() && definition.get().apparatus().isPresent() && level instanceof ServerLevel server)
+            return startDevice(player, server, definition.get());
         return startBatch(null);
+    }
+
+    /** Claim a complete physical layout for hand operation, with its actual water and the player's specimen. */
+    private boolean startDevice(ServerPlayer player, ServerLevel server, ProjectRequirement definition) {
+        var holder = team().orElse(null);
+        if (holder == null || status != Status.PREPARING || preparing() || service().orElseThrow().standby(run)
+                || ExperimentRunClock.find(holder, key()).isPresent()) return false;
+        var facing = ExperimentPreparation.facing(worldPosition, player.position());
+        var plan = ExperimentSitePlan.plan(server, worldPosition, definition, facing);
+        var box = ExperimentSite.Box.of(worldPosition, definition.space().site().orElseThrow());
+        if (!plan.units().isEmpty() || !plan.manual().isEmpty() || !ExperimentTableIndex.occupying(server.dimension(),box,worldPosition).isEmpty()) {
+            message = "not_ready";
+            return false;
+        }
+        var prep = ExperimentPreparation.start(server.dimension(),worldPosition,tableId(),run,requirement,player.getUUID(),definition,plan);
+        prep.orientation = facing;
+        prep.authorization = UUID.randomUUID();
+        var rig = ResearchRig.prepare(server,holder,prep,definition);
+        if (rig == null) { message = "not_ready"; return false; }
+        session = prep.authorization;
+        selection = null;
+        var record = new ExperimentRun(server.dimension(),worldPosition,tableId(),run,requirement,session,Optional.of(box),Optional.empty(),
+                0,rig.duration(),"",Status.PAUSED,"rig_wait_player",ExperimentRun.Outcome.NONE,"",server.getGameTime());
+        record.rig = Optional.of(rig);
+        ExperimentRunClock.begin(holder,record);
+        mirror(record,false);
+        ExperimentRunClock.setManual(player,worldPosition,session,true);
+        return true;
     }
 
     /** Starts the selected run from a checked site, retaining its authorization and staffed post. */
@@ -532,6 +576,8 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
     private void resetRun() {
         boolean held = session != null;
         deliveredMb = targetMb = 0;
+        rigStep = rigFault = "";
+        playerOperating = false;
         if (held) selection = UUID.randomUUID();
         release();
         progress = 0;
@@ -890,7 +936,14 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         progress = record.progress();
         duration = record.duration();
         int measured = record.rig.map(ResearchRig::deliveredMb).orElse(0);
-        boolean waterChanged = measured != deliveredMb;
+        var rig = record.rig.orElse(null);
+        String step = rig == null || record.outcome != ExperimentRun.Outcome.NONE ? "" : rig.stepLabel();
+        String fault = rig == null ? "" : rig.fault();
+        boolean operating = rig != null && rig.manual();
+        boolean waterChanged = measured != deliveredMb || !step.equals(rigStep) || !fault.equals(rigFault) || operating != playerOperating;
+        rigStep = step;
+        rigFault = fault;
+        playerOperating = operating;
         deliveredMb = measured;
         targetMb = record.rig.map(ResearchRig::targetMb).orElse(0);
         syncTime = record.syncTime();
@@ -1310,6 +1363,10 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         if (status != Status.IDLE && run == null) status = Status.IDLE;
         reason = nbt.getString("reason");
         progress = nbt.getInt("progress");
+        deviceSelected = nbt.getBoolean("device_selected");
+        rigStep = nbt.getString("rig_step");
+        rigFault = nbt.getString("rig_fault");
+        playerOperating = nbt.getBoolean("player_operating");
         deliveredMb = nbt.getInt("delivered_mb");
         targetMb = nbt.getInt("target_mb");
         // An old run had taken its materials at the start; it starts over from the benches, and they come back.
@@ -1355,8 +1412,14 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
         if (selection != null) nbt.putUUID("selection", selection);
         nbt.putString("requirement", requirement);
         nbt.putString("status", status.name());
+        nbt.putBoolean("device_selected", deviceSelected);
         nbt.putString("reason", reason);
         nbt.putInt("progress", progress);
+        if (descPacket) {
+            nbt.putString("rig_step", rigStep);
+            nbt.putString("rig_fault", rigFault);
+            nbt.putBoolean("player_operating", playerOperating);
+        }
         if (descPacket && targetMb > 0) {
             nbt.putInt("delivered_mb", deliveredMb);
             nbt.putInt("target_mb", targetMb);

@@ -74,7 +74,7 @@ public final class PrototypePumpBlockEntity extends KineticBlockEntity {
     /** An empty-hand use starts the current measured experiment for this team's pump. */
     void interact(ServerPlayer player) {
         if (staffedSession != null) {
-            ExperimentRunClock.handOver(player, staffedTable, staffedSession, worldPosition);
+            player.displayClientMessage(Component.translatable("message.frostedresearch.experiment.use_table"), true);
             return;
         }
         var service = KnowledgeService.forPlayer(player);
@@ -90,7 +90,7 @@ public final class PrototypePumpBlockEntity extends KineticBlockEntity {
         for (var run : service.state().research().values()) {
             if (!run.open() || service.standby(run.id())) continue;
             for (var requirement : service.requirements(run)) {
-                if (requirement.measurement().map(ProjectRequirement.Measurement::type).orElse(null)
+                if (requirement.requiresRigEvidence() || requirement.measurement().map(ProjectRequirement.Measurement::type).orElse(null)
                         != ProjectRequirement.Measurement.Type.PUMP_DELIVERY
                         || service.experimentRequirement(run.id(), requirement.id()).isEmpty()) continue;
                 if (handler(player.serverLevel(), worldPosition.relative(facing()), facing().getOpposite()) == null) {
@@ -135,7 +135,7 @@ public final class PrototypePumpBlockEntity extends KineticBlockEntity {
             var manager = CTeamDataManager.INSTANCE;
             var team = manager == null ? null : manager.get(staffedTeam);
             if (team != null) ExperimentRunClock.find(team, new ExperimentTableIndex.Key(level.dimension(), staffedTable))
-                    .filter(run -> owned(run.session)).ifPresent(run -> run.rig.ifPresent(rig -> rig.pump(server, team, run, RATE_MB)));
+                    .filter(run -> owned(run.session)).ifPresent(run -> run.rig.ifPresent(rig -> rig.pump(server, team, run, worldPosition, RATE_MB)));
             return;
         }
         if (trial == null) return;
@@ -163,7 +163,7 @@ public final class PrototypePumpBlockEntity extends KineticBlockEntity {
         var service = service(server);
         if (service == null) return false;
         var requirement = service.experimentRequirement(trial.run(), trial.requirement()).orElse(null);
-        if (requirement == null || requirement.measurement().isEmpty()) {
+        if (requirement == null || requirement.requiresRigEvidence() || requirement.measurement().isEmpty()) {
             clearTrial(server);
             return false;
         }

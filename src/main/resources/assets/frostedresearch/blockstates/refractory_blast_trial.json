@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=false": {
+      "model": "frostedresearch:block/refractory_blast_trial"
+    },
+    "lit=true": {
+      "model": "frostedresearch:block/refractory_blast_trial_lit"
+    }
+  }
+}

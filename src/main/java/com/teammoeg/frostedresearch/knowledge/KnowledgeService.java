@@ -31,6 +31,7 @@ import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeCondition;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
 import com.teammoeg.frostedresearch.knowledge.definition.StageDefinition;
 import com.teammoeg.frostedresearch.knowledge.event.KnowledgeOperationEvent;
+import com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock;
 import com.teammoeg.frostedresearch.knowledge.labor.LaborReport;
 import com.teammoeg.frostedresearch.knowledge.labor.ResearchLaborPool;
 import com.teammoeg.frostedresearch.knowledge.labor.ResearchSupplies;
@@ -913,10 +914,12 @@ public final class KnowledgeService {
     /** Fresh sampling only. Received notes/archive entries never call this world-action endpoint. */
     public void observeResearchTarget(ServerPlayer player,Observation observation,net.minecraft.core.BlockPos liveBlock,net.minecraft.world.item.ItemStack liveStack) {
         if(!KnowledgeDataAPI.getData(player).team().getId().equals(teamId())) return;
+        if (observation.object().equals(new ResourceLocation("frostedresearch:cracked_blast_trial")))
+            BlastTrialBlock.discoverBrick(player);
         for(var run:ResearchRuns.sorted(state)) {
             if(!runActive(run)) continue;
             for(var requirement:requirements(run)) {
-                if(requirement.type()!=ProjectRequirement.Type.OBSERVATION || requirementMet(run,requirement)) continue;
+                if(requirement.type()!=ProjectRequirement.Type.OBSERVATION || requirement.requiresRigEvidence() || requirementMet(run,requirement)) continue;
                 var task=requirement.observation().orElseThrow();
                 if(task.acceptRecorded() || !task.condition().matches(KnowledgeElement.observation(observation))) continue;
                 com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding binding=null;

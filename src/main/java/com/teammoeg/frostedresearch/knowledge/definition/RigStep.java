@@ -1,0 +1,45 @@
+package com.teammoeg.frostedresearch.knowledge.definition;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
+import java.util.List;
+
+/** An operation on named positions in the layout. IDs identify work within one batch. */
+public sealed interface RigStep {
+    String id();
+    String device();
+    List<String> positions();
+    Kind kind();
+
+
+    /** Expected staff time with all supplies available; physical operators use actual output. */
+    default long staffedTicks() {
+        if (this instanceof Pump p) return ((long)p.target * p.rate + 999) / 1000;
+        return ((Fire)this).firing.ticks();
+    }
+    enum Kind { PUMP, FIRE }
+
+    /** Volumes use millibuckets and rates use effective staffed ticks per bucket. */
+    record Pump(String id, String device, String crank, String from, String to, int target, int rate) implements RigStep {
+        static final Codec<Pump> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("id").forGetter(Pump::id), Codec.STRING.fieldOf("pump").forGetter(Pump::device),
+                Codec.STRING.fieldOf("crank").forGetter(Pump::crank), Codec.STRING.fieldOf("from").forGetter(Pump::from),
+                Codec.STRING.fieldOf("to").forGetter(Pump::to), Codec.intRange(1, 1_000_000).fieldOf("target_mb").forGetter(Pump::target),
+                Codec.intRange(1, 1_000_000).fieldOf("researcher_ticks_per_bucket").forGetter(Pump::rate)).apply(i, Pump::new));
+        public List<String> positions() { return List.of(device, crank, from, to); }
+        public Kind kind() { return Kind.PUMP; }
+    }
+
+    /** Controlled firing reuses the physical oven recipe, temperature and fueled duration. */
+    record Fire(String id, String device, ProjectRequirement.Firing firing) implements RigStep {
+        static final Codec<Fire> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("id").forGetter(Fire::id), Codec.STRING.fieldOf("furnace").forGetter(Fire::device),
+                ProjectRequirement.Firing.CODEC.fieldOf("firing").forGetter(Fire::firing)).apply(i, Fire::new));
+        public List<String> positions() { return List.of(device); }
+        public Kind kind() { return Kind.FIRE; }
+    }
+
+    Codec<RigStep> CODEC = KnowledgeKey.enumCodec(Kind.class).dispatch("type", RigStep::kind,
+            kind -> switch (kind) { case PUMP -> Pump.CODEC; case FIRE -> Fire.CODEC; });
+}

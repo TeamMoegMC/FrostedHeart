@@ -33,7 +33,7 @@
 `required` 和 `optional` 使用 KnowledgeCondition，默认空。每个 trigger 必填 `event`，可选 `subject` 和 `interaction`。同一个 trigger 的条件须全部满足，多个 trigger 任选其一。同一次操作对一个想法只抽一次。
 `acquisition.required` 用于行为触发判定。联络的必需知识由 `LinkRule.inputs` 定义，`understanding` 用于学习判定。
 subject 描述当次行为载荷，required / optional 查询有效档案；不把两者混成同一种事件判断。
-`chance` 和 `optional_bonus` 均可按想法指定 [0,1]。缺省时分别使用服务器的 `knowledgeBehaviorChance` 和 `knowledgeBehaviorOptionalBonus`。可用 `weighted_bonuses` 为单项行为辅助知识指定额外加成，每项包含 `condition` 和 [0,1] 的 `bonus`。概率与联络难度公式见 [API 文档](state-and-api.md#m2-行为事件与短联络)。
+`chance` 和 `optional_bonus` 均可按想法指定 [0,1]。缺省时分别使用服务器的 `knowledgeBehaviorChance` 和 `knowledgeBehaviorOptionalBonus`。可用 `weighted_bonuses` 为单项行为辅助知识指定额外加成，每项包含 `condition`、[0,1] 的 `bonus`，以及可选的 `alternatives`。`alternatives` 中的条件与 `condition` 是同一加成组的 OR 关系；满足任意一个或多个仍只加一次 `bonus`。概率与联络难度公式见 [API 文档](state-and-api.md#m2-行为事件与短联络)。
 
 内置事件使用 `frostedresearch` 命名空间。`item_obtained`、`item_used` 携带物品观察。`block_interacted` 在服务端接受右键操作后携带方块观察，`block_attacked` 在服务端收到一次左键起手时携带方块观察。`observation_completed` 携带当次采样，`knowledge_learned` 携带入档的 KnowledgeElement。
 `example:field_work` 这类外部事件可不带载荷，或带同一有类型元素。无联络规则的想法仍可行为获得。

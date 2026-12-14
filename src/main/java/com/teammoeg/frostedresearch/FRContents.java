@@ -43,6 +43,7 @@ import com.teammoeg.frostedresearch.item.UpgradePrototypeItem;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableBlock;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableBlockEntity;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableMenu;
+import com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock;
 import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock;
 import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlockEntity;
 import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnVariant;
@@ -108,6 +109,25 @@ public class FRContents {
                         .ignitedByLava()
                         .noOcclusion()),
                 blk -> new com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlock.BenchItem(blk, new Item.Properties()));
+        public static final RegistryObject<BlastTrialBlock> SANDY_BLAST_TRIAL = register("sandy_blast_trial",
+            () -> new BlastTrialBlock(BlockBehaviour.Properties.copy(net.minecraft.world.level.block.Blocks.FURNACE), false));
+        public static final RegistryObject<BlastTrialBlock> REFRACTORY_BLAST_TRIAL = register("refractory_blast_trial",
+            () -> new BlastTrialBlock(BlockBehaviour.Properties.copy(net.minecraft.world.level.block.Blocks.FURNACE), true));
+        public static final RegistryObject<Block> CRACKED_BLAST_TRIAL = register("cracked_blast_trial",
+            () -> new Block(BlockBehaviour.Properties.copy(net.minecraft.world.level.block.Blocks.BRICKS)),
+            block -> new CBlockItem(block, new Item.Properties(), Tabs.BLOCK_TAB_TYPE) {
+                @Override public net.minecraft.world.InteractionResult onItemUseFirst(net.minecraft.world.item.ItemStack stack,
+                        net.minecraft.world.item.context.UseOnContext context) {
+                    if (!(context.getLevel().getBlockState(context.getClickedPos()).getBlock() instanceof DrawingDeskBlock))
+                        return net.minecraft.world.InteractionResult.PASS;
+                    if (!context.getLevel().isClientSide
+                            && context.getPlayer() instanceof net.minecraft.server.level.ServerPlayer player
+                            && BlastTrialBlock.discoverBrick(player)) stack.shrink(1);
+                    return net.minecraft.world.InteractionResult.sidedSuccess(context.getLevel().isClientSide);
+                }
+            });
+        public static final RegistryObject<Block> SPENT_BLAST_TRIAL = register("spent_blast_trial",
+            () -> new Block(BlockBehaviour.Properties.copy(net.minecraft.world.level.block.Blocks.BRICKS)));
         public static final RegistryObject<TrialKilnBlock> FIRING_PROTOTYPE = REGISTER.register("firing_prototype",
             () -> new TrialKilnBlock(BlockBehaviour.Properties.of()
                 .mapColor(MapColor.CLAY).sound(SoundType.GRAVEL).strength(0.7f).noOcclusion()
@@ -195,6 +215,8 @@ public class FRContents {
 			"experiment_table", makeType(ExperimentTableBlockEntity::new, Blocks.EXPERIMENT_TABLE::get));
         public static final RegistryObject<BlockEntityType<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlockEntity>> EXPERIMENT_BENCH = REGISTER.register(
                 "experiment_bench", makeType(com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenchBlockEntity::new, Blocks.EXPERIMENT_BENCH::get));
+        public static final RegistryObject<BlockEntityType<BlastTrialBlock.Charge>> BLAST_TRIAL = REGISTER.register("blast_trial",
+            makeType(BlastTrialBlock.Charge::new, Blocks.SANDY_BLAST_TRIAL::get, Blocks.REFRACTORY_BLAST_TRIAL::get));
         public static final RegistryObject<BlockEntityType<TrialKilnBlockEntity>> TRIAL_KILN = REGISTER.register(
             "trial_kiln", makeType(TrialKilnBlockEntity::new, Blocks.FIRING_PROTOTYPE::get));
 

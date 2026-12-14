@@ -1,6 +1,8 @@
 package com.teammoeg.frostedresearch.knowledge.experiment;
 
 import com.mojang.serialization.Codec;
+import com.teammoeg.frostedresearch.knowledge.definition.RigStep;
+import net.minecraft.world.level.chunk.LevelChunk;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
@@ -29,19 +31,46 @@ import java.util.*;
 /** Inventory and physical evidence owned by one staffed run, until the natural chunks receive them. */
 final class ResearchRig {
     static final Codec<ResearchRig> CODEC = CompoundTag.CODEC.xmap(ResearchRig::read, ResearchRig::write);
-    private record Cell(BlockPos pos, BlockState state, String role) { }
+    private record Cell(BlockPos pos, BlockState state, String role) {
+        boolean matches(BlockState actual) {
+            if (actual == state) return true;
+            // A hand crank changes its animation through its entity. A controlled oven can light up independently.
+            if (!actual.is(state.getBlock())) return false;
+            if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT))
+                return actual.setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT,
+                        state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT)) == state;
+            return false;
+        }
+    }
     private final List<Cell> cells = new ArrayList<>();
     private final Map<BlockPos, ItemStack> toPlace = new LinkedHashMap<>();
     private final Map<BlockPos, ItemStack> toSupply = new LinkedHashMap<>();
     List<ExperimentBenches.Use> benchHolds = List.of();
-    private int duration, target, initialWater, received, heatLeft;
+    private int duration, target, heatLeft;
+    private List<RigStep> steps = List.of();
+    private int cursor;
+    private final Map<String, Cell> named = new HashMap<>();
+    private final it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap<String> water = new it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap<>();
+    private record Specimen(ItemStack product, ItemStack input, int temperature, int heated, int fuel) { }
+    private final Map<String, Specimen> products = new HashMap<>();
+    private final Set<BlockPos> faults = new LinkedHashSet<>();
+    private String inlet = "";
+    private int supplyLimit;
+    private boolean workflow;
+    UUID operator;
+    private long checkedRevision = -1;
+    private transient Map<Long,List<Cell>> layoutByChunk;
+    private int landingCursor;
+    private String repairTarget = "";
+    private net.minecraft.world.level.block.Rotation orientation = net.minecraft.world.level.block.Rotation.NONE;
+    private BlockPos origin = BlockPos.ZERO;
     private int rate;
     private UUID reportBatch;
     private int fieldStart;
     private ResourceLocation recipe;
     private int temperature;
     private ItemStack sample = ItemStack.EMPTY, firedInput = ItemStack.EMPTY;
-    private int bucketsIn, bucketsOut;
+    private int bucketsIn;
     private boolean finished, manual, fieldOnly = true;
     private long waterWork; // Numerator in mB * ticks-per-bucket. One staffed tick contributes 1,000.
     private boolean cancelled, physicalResult;
@@ -61,10 +90,45 @@ final class ResearchRig {
     private boolean pumping() { return target > 0; }
     boolean assembly() { return target == 0 && recipe == null; }
 
+    /** Capture the state and contents of installed equipment without loading another chunk. */
+    static boolean survey(LevelChunk chunk, TeamDataHolder team, ExperimentPreparation prep, ProjectRequirement.Apparatus layout) {
+        var rotation = ExperimentSitePlan.rotation(prep.orientation);
+        boolean changed = false;
+        for (var part : layout.placements()) {
+            BlockPos pos = prep.pos.offset(part.offset().rotate(rotation));
+            if (pos.getX() >> 4 != chunk.getPos().x || pos.getZ() >> 4 != chunk.getPos().z) continue;
+            var previous = prep.departedDevices.remove(pos);
+            changed |= previous != null;
+            var state = part.state().rotate(rotation);
+            if (!state.equals(chunk.getBlockState(pos))) continue;
+            var entity = chunk.getBlockEntity(pos);
+            CompoundTag data = new CompoundTag();
+            if (entity instanceof ExperimentTankBlock.Entity tank) {
+                if (!tank.owned(prep.authorization) && tank.reserved()) continue;
+                tank.reserve(team.getId(),prep.pos,prep.authorization);
+                data.putInt("water", tank.amount());
+            } else if (entity instanceof PrototypePumpBlockEntity pump) {
+                if (!pump.availableForWork(team.getId(),prep.run,prep.requirement)) continue;
+                if (pump.fieldBatch() != null) {
+                    if (!layout.steps().isEmpty()) continue;
+                    data.putUUID("field_batch",pump.fieldBatch());
+                    data.putInt("field_mb",pump.fieldDelivery());
+                }
+            } else if (entity instanceof ControlledFurnaceBlockEntity oven && !oven.availableForWork(team.getId())) continue;
+            if (state.hasBlockEntity() && entity == null) continue;
+            data.put("state", NbtUtils.writeBlockState(state));
+            prep.departedDevices.put(pos,data);
+            changed = true;
+        }
+        return changed;
+    }
+
     /** Capture only layout items actually taken, or devices verified and reserved in loaded chunks. */
     static ResearchRig prepare(ServerLevel level, TeamDataHolder team, ExperimentPreparation prep, ProjectRequirement definition) {
         var rig = new ResearchRig();
         var rotation = ExperimentSitePlan.rotation(prep.orientation);
+        rig.origin = prep.pos;
+        rig.orientation = rotation;
         var benchInputs = new ArrayList<ItemStack>();
         for (var pending : prep.pending) {
             var unit = prep.units.get(pending.unit());
@@ -108,36 +172,44 @@ final class ResearchRig {
         var specification = definition.apparatus().get();
         for (var part : specification.placements())
             rig.cells.add(new Cell(prep.pos.offset(part.offset().rotate(rotation)), part.state().rotate(rotation), part.role()));
-        if (specification.firing().isPresent()) {
-            var firing = specification.firing().get();
-            rig.recipe = firing.recipe();
-            rig.temperature = firing.temperature();
-            rig.duration = firing.ticks();
-        } else {
-            var measure = definition.measurement().orElseThrow();
-            rig.target = measure.targetMb();
-            rig.rate = measure.researcherTicksPerBucket();
-            if (rig.rate <= 0 || (long)rig.rate * rig.target > (long)Integer.MAX_VALUE * 1000) return null;
-            rig.duration = (int)(((long) rig.target * rig.rate + 999) / 1000);
+        rig.steps = specification.operations(definition.measurement());
+        rig.workflow = !specification.steps().isEmpty();
+        rig.inlet = specification.supply().map(ProjectRequirement.Supply::waterBucketTo).orElse(rig.workflow ? "" : "source");
+        rig.supplyLimit = specification.supply().map(ProjectRequirement.Supply::count).orElse(rig.workflow ? 0 : Integer.MAX_VALUE);
+        rig.indexNames();
+        for (var step : rig.steps) {
+            if (step instanceof RigStep.Pump pump && !rig.connectedPump(pump)) return null;
+            if (step instanceof RigStep.Fire fire && (!rig.cell(fire.device()).state.is(FRContents.Blocks.CONTROLLED_FURNACE.get())
+                    || level.getRecipeManager().byKey(fire.firing().recipe()).filter(ControlledFiringRecipe.class::isInstance).isEmpty())) return null;
         }
+        rig.enterStep();
         for (var cell : rig.cells) {
             if (rig.toPlace.containsKey(cell.pos) || cell.role.equals("upper")) continue;
-            if (!level.hasChunkAt(cell.pos) || level.getBlockState(cell.pos) != cell.state) return null;
+            if (!level.hasChunkAt(cell.pos)) {
+                var observed = prep.departedDevices.get(cell.pos);
+                if (observed == null || !cell.matches(NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), observed.getCompound("state")))) return null;
+                if (observed.contains("water")) rig.water.put(cell.role,observed.getInt("water"));
+                if (observed.hasUUID("field_batch")) {
+                    rig.reportBatch = observed.getUUID("field_batch");
+                    rig.fieldStart = observed.getInt("field_mb");
+                    rig.waterWork = (long)rig.fieldStart * rig.rate;
+                }
+                continue;
+            }
+            if (!cell.matches(level.getBlockState(cell.pos))) return null;
             if (level.getBlockEntity(cell.pos) instanceof ExperimentTankBlock.Entity tank) {
-                if (tank.reserved()) return null;
-                if (cell.role.equals("source")) rig.initialWater = tank.amount();
-                if (cell.role.equals("receiver")) rig.received = tank.amount();
+                if (!tank.owned(prep.authorization) && tank.reserved()) return null;
+                rig.water.put(cell.role, tank.amount());
             }
             if (level.getBlockEntity(cell.pos) instanceof PrototypePumpBlockEntity pump) {
                 if (!pump.availableForWork(team.getId(), prep.run, prep.requirement)) return null;
+                if (rig.workflow && pump.fieldBatch() != null) return null;
                 rig.reportBatch = pump.fieldBatch();
                 rig.fieldStart = pump.fieldDelivery();
                 rig.waterWork = (long)rig.fieldStart * rig.rate;
             }
             if (level.getBlockEntity(cell.pos) instanceof ControlledFurnaceBlockEntity furnace && !furnace.availableForWork(team.getId())) return null;
         }
-        if (rig.pumping() && !rig.connectedPump()) return null;
-        if (!rig.pumping() && (!rig.cell("furnace").state.is(FRContents.Blocks.CONTROLLED_FURNACE.get()) || rig.firing(level).isEmpty())) return null;
         for (var cell : rig.cells) if (!rig.toPlace.containsKey(cell.pos) && level.hasChunkAt(cell.pos))
             rig.bind(level, cell, team.getId(), prep.pos, prep.authorization);
         return rig;
@@ -147,16 +219,41 @@ final class ResearchRig {
         return level.getRecipeManager().byKey(recipe).filter(ControlledFiringRecipe.class::isInstance).map(ControlledFiringRecipe.class::cast);
     }
 
-    private Cell cell(String role) { return cells.stream().filter(c -> c.role.equals(role)).findFirst().orElseThrow(); }
+    private void indexNames() { for (Cell cell : cells) named.put(cell.role, cell); }
+    private Cell cell(String name) { return named.get(name); }
+    private RigStep current() { return steps.get(cursor); }
+    private String stepLabel;
+    String stepLabel() {
+        if (steps.isEmpty()) return "";
+        if (stepLabel == null) stepLabel = (cursor + 1) + "/" + steps.size() + " · " + current().id() + " · " + current().device();
+        return stepLabel;
+    }
+    BlockPos device() { return cell(current().device()).pos; }
+    private RigStep.Pump waterStep() { return (RigStep.Pump) current(); }
 
-    private boolean connectedPump() {
-        var pump = cell("pump");
+    /** Initialize just the operation cursor. Device balances live until final delivery. */
+    private void enterStep() {
+        stepLabel = null;
+        target = rate = actualHeat = heatLeft = 0;
+        waterWork = 0;
+        recipe = null;
+        physicalResult = false;
+        if (current() instanceof RigStep.Pump p) {
+            target = p.target(); rate = p.rate();
+            duration = Math.toIntExact(p.staffedTicks());
+        } else if (current() instanceof RigStep.Fire f) {
+            recipe = f.firing().recipe(); temperature = f.firing().temperature(); duration = f.firing().ticks();
+        }
+    }
+
+    private boolean connectedPump(RigStep.Pump step) {
+        var pump = cell(step.device());
         if (!pump.state.is(FRContents.Blocks.FLUID_PROTOTYPE.get()) || !pump.state.getValue(PrototypeTuyereBlock.PUMP)) return false;
         var face = pump.state.getValue(PrototypeTuyereBlock.FACING);
         var shaft = PrototypeTuyereBlock.shaft(pump.state);
-        var crank = cell("crank");
-        return cell("source").pos.equals(pump.pos.relative(face.getOpposite())) && cell("receiver").pos.equals(pump.pos.relative(face))
-                && cell("source").state.is(FRContents.Blocks.EXPERIMENT_TANK.get()) && cell("receiver").state.is(FRContents.Blocks.EXPERIMENT_TANK.get())
+        var crank = cell(step.crank());
+        return cell(step.from()).pos.equals(pump.pos.relative(face.getOpposite())) && cell(step.to()).pos.equals(pump.pos.relative(face))
+                && cell(step.from()).state.is(FRContents.Blocks.EXPERIMENT_TANK.get()) && cell(step.to()).state.is(FRContents.Blocks.EXPERIMENT_TANK.get())
                 && crank.pos.equals(pump.pos.relative(shaft)) && crank.state.is(com.simibubi.create.AllBlocks.HAND_CRANK.get())
                 && crank.state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING) == shaft;
     }
@@ -168,35 +265,111 @@ final class ResearchRig {
         if (entity instanceof ControlledFurnaceBlockEntity furnace) furnace.reserve(team, table, session);
     }
 
-    private static boolean ownsDevice(ServerLevel level, Cell cell, UUID session) {
-        return switch (cell.role) {
-            case "pump" -> level.getBlockEntity(cell.pos) instanceof PrototypePumpBlockEntity pump && pump.owned(session);
-            case "source", "receiver" -> level.getBlockEntity(cell.pos) instanceof ExperimentTankBlock.Entity tank && tank.owned(session);
-            case "furnace" -> level.getBlockEntity(cell.pos) instanceof ControlledFurnaceBlockEntity furnace && furnace.reservedBy(session);
-            default -> true;
-        };
-    }
-
-    /** Materialize paid work as chunks return. Never load a chunk or replace another build. */
-    private boolean materialize(ServerLevel level, TeamDataHolder team, ExperimentRun run) {
-        if (!anyChunkPresent(level)) return true;
-        int budget = ExperimentPreparations.LAND_PER_TICK;
-        for (var cell : cells) {
-            if (!level.hasChunkAt(cell.pos)) continue;
-            var stock = toPlace.get(cell.pos);
-            if (stock == null) {
-                if (cell.role.equals("upper")) continue;
-                if (level.getBlockState(cell.pos) != cell.state) return false;
-                if (!cell.role.equals("construction") && !ownsDevice(level, cell, run.session)) return false;
-                continue;
-            }
-            if (budget-- <= 0) return false;
-            if (!install(level, team, run, cell)) return false;
+    private Map<Long, List<Cell>> layout() {
+        if (layoutByChunk == null) {
+            layoutByChunk = new LinkedHashMap<>();
+            for (Cell cell : cells) layoutByChunk.computeIfAbsent(net.minecraft.world.level.ChunkPos.asLong(cell.pos), k -> new ArrayList<>()).add(cell);
         }
-        return true;
+        return layoutByChunk;
     }
 
-    /** Called only for a loaded cell whose block item this run actually holds. */
+    /** Replace one lost device using its declared warehouse item and the existing paid-placement path. */
+    void repair(ServerLevel level, TeamDataHolder team, ExperimentRun run, ProjectRequirement definition) {
+        var apparatus = definition.apparatus().orElse(null);
+        if (apparatus == null || !run.staffed || manual || faults.isEmpty()) return;
+        for (var part : apparatus.placements()) {
+            var cell = named.get(part.role());
+            if (cell == null || !faults.contains(cell.pos) || toPlace.containsKey(cell.pos)) continue;
+            var chunk = level.getChunkSource().getChunkNow(cell.pos.getX() >> 4, cell.pos.getZ() >> 4);
+            if (chunk == null || !chunk.getBlockState(cell.pos).isAir()) continue;
+            String shortage = part.item().toString();
+            if (!repairTarget.equals(shortage)) { repairTarget = shortage; faultLabel = null; }
+            var paid = ExperimentSiteSupply.take(team, stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(part.item()), 1);
+            if (!paid.isEmpty()) {
+                toPlace.put(cell.pos, paid);
+                install(level, team, run, cell);
+                checkCell(chunk, team, run, cell);
+                repairTarget = "";
+                ExperimentRunClock.changed(team);
+            }
+            return;
+        }
+    }
+
+    /** Check each named cell in loaded chunks and retain previous faults in absent chunks. */
+    boolean inspect(ServerLevel level, TeamDataHolder team, ExperimentRun run) {
+        int budget = ExperimentPreparations.LAND_PER_TICK;
+        for (var group : layout().entrySet()) {
+            long key = group.getKey();
+            var chunk = level.getChunkSource().getChunkNow(net.minecraft.world.level.ChunkPos.getX(key), net.minecraft.world.level.ChunkPos.getZ(key));
+            if (chunk == null) continue;
+            for (Cell cell : group.getValue()) {
+                if (toPlace.containsKey(cell.pos) && budget > 0) {
+                    budget--;
+                    install(level, team, run, cell);
+                }
+                checkCell(chunk, team, run, cell);
+            }
+        }
+        return faults.isEmpty();
+    }
+
+    void leaving(LevelChunk chunk, TeamDataHolder team, ExperimentRun run) {
+        var group = layout().get(chunk.getPos().toLong());
+        if (group == null || run.outcome != ExperimentRun.Outcome.NONE) return;
+        for (Cell cell : group) checkCell(chunk, team, run, cell);
+        if (manual && !assembly() && current().positions().stream().map(this::cell).anyMatch(c -> chunk.getPos().equals(new net.minecraft.world.level.ChunkPos(c.pos)))) {
+            if (!pumping() && chunk.getBlockEntity(device()) instanceof ControlledFurnaceBlockEntity oven && oven.reservedBy(run.session) && oven.accessAllowed()) collectFurnace(oven, run);
+            manual = false;
+            operator = null;
+            run.syncTime = chunk.getLevel().getGameTime();
+            ExperimentRunClock.changed(team);
+        }
+    }
+
+    private void checkCell(LevelChunk chunk, TeamDataHolder team, ExperimentRun run, Cell cell) {
+        if (toPlace.containsKey(cell.pos) && cell.matches(chunk.getBlockState(cell.pos)) && !cell.role.equals("bench")) {
+            ItemStack paid = toPlace.remove(cell.pos);
+            ExperimentPreparations.giveBack(team,(ServerLevel)chunk.getLevel(),run.pos,paid);
+            ExperimentRunClock.changed(team);
+        }
+        boolean ok = !toPlace.containsKey(cell.pos) && (cell.role.equals("upper") || cell.matches(chunk.getBlockState(cell.pos)));
+        if (ok && cell.state.hasBlockEntity() && !cell.role.equals("construction")) {
+            var entity = chunk.getBlockEntity(cell.pos);
+            if (cell.state.is(FRContents.Blocks.EXPERIMENT_TANK.get())) {
+                ok = entity instanceof ExperimentTankBlock.Entity tank && tank.bindIfEmpty(team.getId(), run.pos, run.session);
+            } else if (entity instanceof PrototypePumpBlockEntity pump) {
+                if (!pump.owned(run.session) && pump.availableForWork(team.getId(), run.run, run.requirement)
+                        && (pump.fieldBatch() == null || pump.fieldBatch().equals(reportBatch)))
+                    pump.reserve(team.getId(), run.pos, run.session);
+                ok = pump.owned(run.session);
+            } else if (entity instanceof ControlledFurnaceBlockEntity oven) {
+                if (!oven.reservedBy(run.session) && oven.availableForWork(team.getId())) oven.reserve(team.getId(), run.pos, run.session);
+                ok = oven.reservedBy(run.session);
+            } else if (entity == null) ok = false;
+        }
+        boolean changed = ok ? faults.remove(cell.pos) : faults.add(cell.pos);
+        if (changed) {
+            faultLabel = null;
+            repairTarget = "";
+            ExperimentRunClock.changed(team);
+        }
+    }
+
+    private String faultLabel;
+
+    String fault() {
+        if (faults.isEmpty()) return "";
+        if (faultLabel != null) return faultLabel;
+        BlockPos pos = faults.iterator().next();
+        for (Cell cell : cells) if (cell.pos.equals(pos)) {
+            faultLabel = cell.role + " (" + pos.toShortString() + ")";
+            if (!repairTarget.isEmpty()) faultLabel += " · " + repairTarget;
+            return faultLabel;
+        }
+        return "";
+    }
+
     private boolean install(ServerLevel level, TeamDataHolder team, ExperimentRun run, Cell cell) {
         boolean door = cell.state.getBlock() instanceof DoorBlock;
         // Physical placement can notify all neighbors. Wait for the adjacent columns before invoking the block API.
@@ -218,43 +391,49 @@ final class ResearchRig {
         return true;
     }
 
+    /** Spend the effective ticks once, carrying only unused whole ticks across step boundaries. */
     String advance(ServerLevel level, TeamDataHolder team, ExperimentRun run, ProjectRequirement definition, int dt) {
-        if (!materialize(level, team, run)) return "rig_obstructed";
         if (manual) return "rig_manual";
         if (assembly()) {
             if (definition.type() != ProjectRequirement.Type.EXPERIMENT || definition.measurement().isPresent()) return "unavailable";
             run.progress = Math.min(duration, run.progress + dt);
-        } else if (pumping()) {
-            if (definition.apparatus().isEmpty() || definition.measurement().map(ProjectRequirement.Measurement::targetMb).orElse(-1) != target) return "unavailable";
-            int current = deliveredMb();
-            String supply = supplyWater(level, team, run);
-            if (!supply.isEmpty()) return supply;
-            int available = Math.min(target, current + Math.min(sourceAmount(run), 1000 - receiverAmount(run)));
-            waterWork = Math.min((long) available * rate, waterWork + (long) dt * 1000);
-            showWater(run);
-            if (deliveredMb() > current) fieldOnly = false;
-        } else {
-            if (physicalResult || run.progress >= duration) return "";
-            actualHeat = 0;
-            if (definition.apparatus().flatMap(ProjectRequirement.Apparatus::firing).filter(f -> f.recipe().equals(recipe)).isEmpty()) return "unavailable";
-            if (sample.isEmpty()) {
-                var firing = firing(level).orElse(null);
-                if (firing == null) return "unavailable";
-                sample = ExperimentSiteSupply.take(team, stack -> firing.matches(stack, temperature), 1);
-            }
-            if (sample.isEmpty()) return "rig_sample";
-            while (run.progress < duration) {
-                if (heatLeft == 0) {
-                    var fuel = ExperimentSiteSupply.take(team, ControlledFurnaceBlockEntity::isFuel, 1);
-                    if (fuel.isEmpty()) return "rig_fuel";
-                    heatLeft = ControlledFurnaceBlockEntity.burnTime(fuel);
-                    ExperimentPreparations.giveBack(team, level, run.pos, fuel.getCraftingRemainingItem());
-                }
-                if (dt == 0) break;
-                dt -= burn(run, dt);
-            }
+            return "";
         }
-        return "";
+        while (true) {
+            if (pumping()) {
+                String supply = supplyWater(level, team, run);
+                if (!supply.isEmpty()) return supply;
+                int previous = deliveredMb();
+                int capacity = Math.min(sourceAmount(), 1000 - receiverAmount());
+                long limit = (long)Math.min(target, previous + capacity) * rate;
+                long remaining = Math.max(0, limit - waterWork);
+                int used = (int)Math.min(dt, (remaining + 999) / 1000);
+                waterWork += Math.min((long)used * 1000, remaining);
+                moveWater(deliveredMb() - previous);
+                if (used > 0) fieldOnly = false;
+                showWater(run);
+                dt -= used;
+            } else if (!physicalResult && run.progress < duration) {
+                actualHeat = 0;
+                if (sample.isEmpty()) {
+                    var firing = firing(level).orElse(null);
+                    if (firing == null) return "unavailable";
+                    sample = ExperimentSiteSupply.take(team, stack -> firing.matches(stack, temperature), 1);
+                }
+                if (sample.isEmpty()) return "rig_sample";
+                while (run.progress < duration) {
+                    if (heatLeft == 0) {
+                        var fuel = ExperimentSiteSupply.take(team, ControlledFurnaceBlockEntity::isFuel, 1);
+                        if (fuel.isEmpty()) return "rig_fuel";
+                        heatLeft = ControlledFurnaceBlockEntity.burnTime(fuel);
+                        ExperimentPreparations.giveBack(team, level, run.pos, fuel.getCraftingRemainingItem());
+                    }
+                    if (dt == 0) break;
+                    dt -= burn(run, Math.min(dt, duration - run.progress));
+                }
+            }
+            if (run.progress < duration || !nextStep(level, team, run) || dt == 0) return "";
+        }
     }
 
     /** Use the lit charge, stopping the timer at its setpoint even if the fuel burns longer. */
@@ -268,7 +447,7 @@ final class ResearchRig {
     /** Between shifts only a real, loaded furnace can burn the charge it already holds. */
     boolean burnLoaded(ServerLevel level, TeamDataHolder team, ExperimentRun run) {
         if (recipe == null || manual || physicalResult || heatLeft == 0) return false;
-        var oven = cell("furnace");
+        var oven = cell(current().device());
         var pos = oven.pos;
         var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
         if (chunk == null) return false;
@@ -291,23 +470,47 @@ final class ResearchRig {
 
     boolean awaitingInspection(ExperimentRun run) { return run.progress == duration && actualHeat > 0 && !physicalResult; }
 
-    private int sourceAmount(ExperimentRun run) { return initialWater + 1000 * bucketsIn - (deliveredMb() - fieldStart); }
-    private int receiverAmount(ExperimentRun run) { return received + (deliveredMb() - fieldStart) - 1000 * bucketsOut; }
+    private int amount(String name) { return water.getInt(name); }
+    private int sourceAmount() { return amount(waterStep().from()); }
+    private int receiverAmount() { return amount(waterStep().to()); }
+    private void moveWater(int moved) {
+        if (moved == 0) return;
+        water.put(waterStep().from(), sourceAmount() - moved);
+        water.put(waterStep().to(), receiverAmount() + moved);
+    }
 
-    /** Exchange a real warehouse container only at an empty source or full receiver. */
     private String supplyWater(ServerLevel level, TeamDataHolder team, ExperimentRun run) {
         if (deliveredMb() >= target) return "";
-        if (receiverAmount(run) == 1000) {
-            if (ExperimentSiteSupply.take(team, stack -> stack.is(Items.BUCKET), 1).isEmpty()) return "rig_empty_bucket";
-            bucketsOut++;
+        if (receiverAmount() == 1000) {
+            if (workflow || ExperimentSiteSupply.take(team, stack -> stack.is(Items.BUCKET), 1).isEmpty()) return "rig_empty_bucket";
+            water.put(waterStep().to(), 0);
             ExperimentPreparations.giveBack(team, level, run.pos, new ItemStack(Items.WATER_BUCKET));
         }
-        if (sourceAmount(run) == 0) {
-            if (ExperimentSiteSupply.take(team, stack -> stack.is(Items.WATER_BUCKET), 1).isEmpty()) return "rig_water";
+        if (sourceAmount() == 0) {
+            if (!inlet.equals(waterStep().from()) || bucketsIn >= supplyLimit
+                    || ExperimentSiteSupply.take(team, stack -> stack.is(Items.WATER_BUCKET), 1).isEmpty()) return "rig_water";
+            water.put(inlet, 1000);
             bucketsIn++;
             ExperimentPreparations.giveBack(team, level, run.pos, new ItemStack(Items.BUCKET));
         }
         return "";
+    }
+
+    /** Finish exactly one step and keep the shared physical balances for the next one. */
+    boolean nextStep(ServerLevel level, TeamDataHolder team, ExperimentRun run) {
+        if (cursor + 1 >= steps.size() || run.progress < duration) return false;
+        if (recipe != null) {
+            finishSpecimen(level, run);
+            if (sample.isEmpty()) return false;
+            var previous = products.put(current().device(), new Specimen(sample, firedInput, temperature, actualHeat, heatLeft));
+            if (previous != null) ExperimentPreparations.giveBack(team,level,run.pos,previous.product);
+            sample = firedInput = ItemStack.EMPTY;
+        }
+        cursor++;
+        enterStep();
+        run.duration = duration;
+        run.progress = 0;
+        return true;
     }
 
     int deliveredMb() { return pumping() ? (int)(waterWork / rate) : 0; }
@@ -318,15 +521,18 @@ final class ResearchRig {
     }
 
     /** Called by the real Create pump while its side shaft is turning. */
-    void pump(ServerLevel level, TeamDataHolder team, ExperimentRun run, int allowance) {
-        if (!manual || run.outcome != ExperimentRun.Outcome.NONE || !run.reason.equals("rig_manual")) return;
-        var source = cell("source").pos;
-        var receiver = cell("receiver").pos;
+    void pump(ServerLevel level, TeamDataHolder team, ExperimentRun run, BlockPos origin, int allowance) {
+        if (!pumping() || !device().equals(origin) || !faults.isEmpty() || !manual || run.outcome != ExperimentRun.Outcome.NONE || !run.reason.equals("rig_manual")) return;
+        var source = cell(waterStep().from()).pos;
+        var receiver = cell(waterStep().to()).pos;
         if (!level.hasChunkAt(source) || !level.hasChunkAt(receiver)
                 || !(level.getBlockEntity(source) instanceof ExperimentTankBlock.Entity from)
                 || !(level.getBlockEntity(receiver) instanceof ExperimentTankBlock.Entity to)) return;
+        if (from.amount() != sourceAmount()) from.apply(run.session, sourceAmount());
+        if (to.amount() != receiverAmount()) to.apply(run.session, receiverAmount());
         int sent = from.pumpInto(to, run.session, Math.min(allowance, target - deliveredMb()));
         if (sent > 0) {
+            moveWater(sent);
             waterWork = Math.min((long)target * rate, waterWork + (long)sent * rate);
             showWater(run);
             ExperimentRunClock.changed(team);
@@ -342,6 +548,16 @@ final class ResearchRig {
                     new ResearchHistory.PumpReport(reportId, deliveredMb(), fieldOnly)).succeeded();
         }
         // Match the physical furnace's deterministic first eligible recipe at the actual stopping time.
+        finishSpecimen(level, run);
+        if (sample.isEmpty()) return false;
+        var evidence = ItemRetrieval.sample(sample, new LinkedHashMap<>(), new Observation.Source("staffed_firing", Optional.empty(),
+                Optional.of(service.teamId()), Optional.of(level.dimension().location()), Optional.of(device())));
+        return definition.observation().filter(task -> !task.teamCurrentRun() && !task.acceptRecorded() && task.condition().matches(evidence)).isPresent()
+                && service.recordObservationTask(run.run, run.requirement).succeeded();
+    }
+
+    /** Use the real recipe result even when a staffed firing completed away from its chunks. */
+    private void finishSpecimen(ServerLevel level, ExperimentRun run) {
         if (!physicalResult) {
             if (actualHeat == 0) actualHeat = run.progress;
             var product = level.getRecipeManager().getAllRecipesFor(FRContents.Recipes.CONTROLLED_FIRING.get()).stream()
@@ -350,11 +566,6 @@ final class ResearchRig {
             firedInput = sample.copy();
             sample = product.map(ControlledFiringRecipe::result).orElse(sample);
         }
-        if (sample.isEmpty()) return false;
-        var evidence = ItemRetrieval.sample(sample, new LinkedHashMap<>(), new Observation.Source("staffed_firing", Optional.empty(),
-                Optional.of(service.teamId()), Optional.of(level.dimension().location()), Optional.of(cell("furnace").pos)));
-        return definition.observation().filter(task -> !task.teamCurrentRun() && !task.acceptRecorded() && task.condition().matches(evidence)).isPresent()
-                && service.recordObservationTask(run.run, run.requirement).succeeded();
     }
 
     /** Retire each original endpoint once when its own chunk arrives. Applied tanks stay locked until both have landed. */
@@ -363,27 +574,56 @@ final class ResearchRig {
         if (!anyChunkPresent(level)) return false;
         boolean changed = false;
         int budget = ExperimentPreparations.LAND_PER_TICK;
-        for (var it = cells.iterator(); it.hasNext() && budget > 0;) {
-            var cell = it.next();
+        int remaining = cells.size();
+        while (remaining-- > 0 && budget > 0 && !cells.isEmpty()) {
+            if (landingCursor >= cells.size()) landingCursor = 0;
+            var cell = cells.get(landingCursor);
             var chunk = level.getChunkSource().getChunkNow(cell.pos.getX() >> 4, cell.pos.getZ() >> 4);
-            if (chunk == null) continue;
-            if (!cancelled && toPlace.containsKey(cell.pos) && !install(level, team, run, cell)) continue;
-            var entity = chunk.getBlockEntity(cell.pos);
-            if (entity instanceof ExperimentTankBlock.Entity tank && tank.owned(run.session)) {
-                tank.land(run.session, cell.role.equals("source") ? sourceAmount(run) : receiverAmount(run));
-            } else if (entity instanceof ControlledFurnaceBlockEntity furnace && furnace.reservedBy(run.session)) {
-                if (manual) { collectFurnace(furnace, run); manual = false; }
-                if (!sample.isEmpty()) {
-                    furnace.landTrial(team.getId(), sample, firedInput, temperature, actualHeat, heatLeft);
-                    sample = ItemStack.EMPTY;
-                }
-                furnace.release(run.session);
-            } else if (entity instanceof PrototypePumpBlockEntity pump) pump.release(run.session);
-            it.remove();
+            if (chunk == null) { landingCursor++; continue; }
             budget--;
+            if (!cancelled && toPlace.containsKey(cell.pos)) {
+                if (cell.matches(chunk.getBlockState(cell.pos)) && !cell.role.equals("bench")) {
+                    ExperimentPreparations.giveBack(team, level, run.pos, toPlace.remove(cell.pos));
+                    ExperimentRunClock.changed(team);
+                } else if (!install(level, team, run, cell)) { landingCursor++; continue; }
+            }
+            var entity = chunk.getBlockEntity(cell.pos);
+            if (cell.state.is(FRContents.Blocks.EXPERIMENT_TANK.get())) {
+                if (entity instanceof ExperimentTankBlock.Entity tank && tank.bindIfEmpty(team.getId(), run.pos, run.session)) tank.land(run.session, amount(cell.role));
+                else if (amount(cell.role) > 0) {
+                    run.reason = "rig_delivery";
+                    if (faults.add(cell.pos)) { faultLabel = null; ExperimentRunClock.changed(team); }
+                    landingCursor++; continue;
+                }
+            } else if (cell.state.is(FRContents.Blocks.CONTROLLED_FURNACE.get())) {
+                if (!(entity instanceof ControlledFurnaceBlockEntity furnace) || !furnace.reservedBy(run.session) && !furnace.availableForWork(team.getId())) {
+                    if (products.containsKey(cell.role) || recipe != null && current().device().equals(cell.role) && !sample.isEmpty()) {
+                        if (faults.add(cell.pos)) { faultLabel = null; ExperimentRunClock.changed(team); }
+                        run.reason = "rig_delivery";
+                        landingCursor++; continue;
+                    }
+                } else {
+                    if (!furnace.reservedBy(run.session)) furnace.reserve(team.getId(), run.pos, run.session);
+                    var output = products.remove(cell.role);
+                    if (output != null) {
+                        if (recipe != null && current().device().equals(cell.role) && !sample.isEmpty())
+                            ExperimentPreparations.giveBack(team,level,run.pos,output.product);
+                        else furnace.landTrial(team.getId(), output.product, output.input, output.temperature, output.heated, output.fuel);
+                    }
+                    if (manual && recipe != null && current().device().equals(cell.role) && furnace.accessAllowed()) { collectFurnace(furnace, run); manual = false; }
+                    if (recipe != null && current().device().equals(cell.role) && !sample.isEmpty()) {
+                        furnace.landTrial(team.getId(), sample, firedInput, temperature, actualHeat, heatLeft);
+                        sample = ItemStack.EMPTY;
+                    }
+                    furnace.release(run.session);
+                }
+            } else if (entity instanceof PrototypePumpBlockEntity pump) pump.release(run.session);
+            if (faults.remove(cell.pos)) faultLabel = null;
+            cells.remove(landingCursor);
             changed = true;
         }
         if (changed) {
+            layoutByChunk = null;
             chunks = null;
             ExperimentRunClock.changed(team);
         }
@@ -405,31 +645,60 @@ final class ResearchRig {
         toPlace.clear();
     }
 
-    /** Transfer the live containers or the real heated specimen before switching the only progress writer. */
-    boolean handOver(ServerLevel level, TeamDataHolder team, ExperimentRun run, BlockPos device) {
-        if (assembly() || !cell(pumping() ? "pump" : "furnace").pos.equals(device) || !materialize(level, team, run)) return false;
-        for (var cell : cells) if (!level.hasChunkAt(cell.pos)) return false;
+    /** Transfer the live containers or specimen before switching the progress writer. */
+    boolean handOver(ServerLevel level, TeamDataHolder team, ExperimentRun run, BlockPos device, net.minecraft.server.level.ServerPlayer actor) {
+        if (assembly() || !device().equals(device)) return false;
+        if (manual) {
+            if (recipe != null && canReturnFurnace(level, run)) collectFurnace((ControlledFurnaceBlockEntity)level.getBlockEntity(device), run);
+            manual = false;
+            return true;
+        }
+        if (!inspect(level, team, run)) return false;
+        for (var name : current().positions()) if (!level.hasChunkAt(cell(name).pos)) return false;
         if (pumping()) {
-            if (!(level.getBlockEntity(cell("source").pos) instanceof ExperimentTankBlock.Entity src)
-                    || !(level.getBlockEntity(cell("receiver").pos) instanceof ExperimentTankBlock.Entity dst)
+            if (!(level.getBlockEntity(cell(waterStep().from()).pos) instanceof ExperimentTankBlock.Entity src)
+                    || !(level.getBlockEntity(cell(waterStep().to()).pos) instanceof ExperimentTankBlock.Entity dst)
                     || !src.owned(run.session) || !dst.owned(run.session)) return false;
-            if (!manual && !supplyWater(level, team, run).isEmpty()) return false;
-            src.apply(run.session, sourceAmount(run));
-            dst.apply(run.session, receiverAmount(run));
+            if (run.staffed && !supplyWater(level, team, run).isEmpty()) return false;
+            if (!run.staffed && sourceAmount() == 0 && inlet.equals(waterStep().from()) && bucketsIn < supplyLimit && actor != null) {
+                var inv = actor.getInventory();
+                for (int slot = 0; slot < inv.getContainerSize(); slot++) if (inv.getItem(slot).is(Items.WATER_BUCKET)) {
+                    inv.removeItem(slot, 1);
+                    inv.placeItemBackInInventory(new ItemStack(Items.BUCKET));
+                    water.put(inlet, 1000); bucketsIn++;
+                    break;
+                }
+            }
+            if (!run.staffed && sourceAmount() <= 0) return false;
+            src.apply(run.session, sourceAmount());
+            dst.apply(run.session, receiverAmount());
         } else {
             if (!(level.getBlockEntity(device) instanceof ControlledFurnaceBlockEntity furnace) || !furnace.reservedBy(run.session)) return false;
-            if (manual) collectFurnace(furnace, run);
-            else {
-                if (sample.isEmpty() || physicalResult) return false;
-                firedInput = sample.copy();
-                furnace.operate(run.session, sample, temperature, duration, awaitingInspection(run) ? actualHeat : run.progress, heatLeft);
-                if (awaitingInspection(run)) furnace.stop();
-                sample = ItemStack.EMPTY;
-                heatLeft = 0;
+            if (sample.isEmpty() && operator != null && !run.staffed) {
+                if (actor == null) actor = (net.minecraft.server.level.ServerPlayer)level.getPlayerByUUID(operator);
+                var firing = firing(level);
+                if (actor != null && firing.isPresent()) {
+                    var inv = actor.getInventory();
+                    for (int i = 0; i < inv.getContainerSize(); i++) {
+                        if (firing.get().matches(inv.getItem(i), temperature)) { sample = inv.removeItem(i,1); break; }
+                    }
+                }
             }
+            if (sample.isEmpty() || physicalResult) return false;
+            firedInput = sample.copy();
+            furnace.operate(run.session, sample, temperature, duration, awaitingInspection(run) ? actualHeat : run.progress, heatLeft);
+            if (awaitingInspection(run)) furnace.stop();
+            sample = ItemStack.EMPTY;
+            heatLeft = 0;
         }
-        manual = !manual;
+        manual = true;
         return true;
+    }
+
+    /** Rebind manual operation to the newly entered step, preserving shared tank contents. */
+    boolean activateManualStep(ServerLevel level, TeamDataHolder team, ExperimentRun run) {
+        manual = false;
+        return handOver(level,team,run,device(),null);
     }
 
     private void collectFurnace(ControlledFurnaceBlockEntity furnace, ExperimentRun run) {
@@ -443,13 +712,36 @@ final class ResearchRig {
 
     /** A stopped physical furnace supplies its actual product to the same observation check. */
     void observeManualFurnace(ServerLevel level, ExperimentRun run) {
-        if (!manual || pumping()) return;
-        var pos = cell("furnace").pos;
+        if (!manual || !canReturnFurnace(level, run)) return;
+        var pos = cell(current().device()).pos;
         if (level.hasChunkAt(pos) && level.getBlockEntity(pos) instanceof ControlledFurnaceBlockEntity furnace
                 && furnace.reservedBy(run.session) && !furnace.running()) {
             collectFurnace(furnace, run);
             manual = false;
+            operator = null;
         }
+    }
+
+    private boolean canReturnFurnace(ServerLevel level, ExperimentRun run) {
+        return recipe != null && level.hasChunkAt(device()) && level.getBlockEntity(device()) instanceof ControlledFurnaceBlockEntity oven
+                && oven.reservedBy(run.session) && oven.accessAllowed();
+    }
+
+    boolean stillMatches(ProjectRequirement definition) {
+        if (assembly()) return definition.apparatus().isEmpty();
+        long revision = com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions.current().revision();
+        if (checkedRevision == revision) return true;
+        var layout = definition.apparatus().orElse(null);
+        if (layout == null || !steps.equals(layout.operations(definition.measurement()))) return false;
+        if (workflow != !layout.steps().isEmpty()) return false;
+        if (!inlet.equals(layout.supply().map(ProjectRequirement.Supply::waterBucketTo).orElse(workflow ? "" : "source"))
+                || supplyLimit != layout.supply().map(ProjectRequirement.Supply::count).orElse(workflow ? 0 : Integer.MAX_VALUE)) return false;
+        for (var part : layout.placements()) {
+            var bound = named.get(part.role());
+            if (bound == null || bound.state != part.state().rotate(orientation) || !bound.pos.equals(origin.offset(part.offset().rotate(orientation)))) return false;
+        }
+        checkedRevision = revision;
+        return true;
     }
 
     private CompoundTag write() {
@@ -471,15 +763,31 @@ final class ResearchRig {
         out.putBoolean("finished", finished);
         out.putBoolean("cancelled", cancelled);
         out.putBoolean("manual", manual);
+        out.putLong("origin", origin.asLong());
+        out.putString("orientation", orientation.name());
+        out.putInt("step", cursor);
+        out.put("steps", RigStep.CODEC.listOf().encodeStart(NbtOps.INSTANCE, steps).getOrThrow(false, ignored -> {}));
+        out.putString("inlet", inlet);
+        out.putInt("supply_limit", supplyLimit);
+        out.putBoolean("workflow", workflow);
+        out.putInt("buckets_in", bucketsIn);
+        if (operator != null) out.putUUID("operator", operator);
+        CompoundTag tanks = new CompoundTag(); water.forEach(tanks::putInt); out.put("water", tanks);
+        CompoundTag outputs = new CompoundTag();
+        products.forEach((name, specimen) -> {
+            CompoundTag tag = new CompoundTag();
+            tag.put("product", specimen.product.save(new CompoundTag()));
+            tag.put("input", specimen.input.save(new CompoundTag()));
+            tag.putInt("temp", specimen.temperature); tag.putInt("heat", specimen.heated); tag.putInt("fuel", specimen.fuel);
+            outputs.put(name, tag);
+        });
+        out.put("products", outputs);
+        out.putLongArray("faults", faults.stream().mapToLong(BlockPos::asLong).toArray());
         if (pumping()) {
             if (reportBatch != null) out.putUUID("report_batch", reportBatch);
             out.putInt("field_start", fieldStart);
             out.putInt("target", target);
             out.putInt("rate", rate);
-            out.putInt("initial_water", initialWater);
-            out.putInt("received", received);
-            out.putInt("buckets_in", bucketsIn);
-            out.putInt("buckets_out", bucketsOut);
             out.putLong("water_work", waterWork);
             out.putBoolean("field_only", fieldOnly);
         } else if (recipe != null) {
@@ -508,6 +816,25 @@ final class ResearchRig {
         rig.finished = tag.getBoolean("finished");
         rig.cancelled = tag.getBoolean("cancelled");
         rig.manual = tag.getBoolean("manual");
+        rig.indexNames();
+        rig.origin = BlockPos.of(tag.getLong("origin"));
+        if (tag.contains("orientation")) rig.orientation = net.minecraft.world.level.block.Rotation.valueOf(tag.getString("orientation"));
+        rig.cursor = tag.getInt("step");
+        rig.workflow = tag.getBoolean("workflow");
+        rig.inlet = tag.contains("inlet") ? tag.getString("inlet") : "source";
+        rig.supplyLimit = tag.contains("supply_limit") ? tag.getInt("supply_limit") : Integer.MAX_VALUE;
+        rig.bucketsIn = tag.getInt("buckets_in");
+        rig.operator = tag.hasUUID("operator") ? tag.getUUID("operator") : null;
+        for (long pos : tag.getLongArray("faults")) rig.faults.add(BlockPos.of(pos));
+        var outputs = tag.getCompound("products");
+        for (String name : outputs.getAllKeys()) {
+            var specimen = outputs.getCompound(name);
+            rig.products.put(name, new Specimen(ItemStack.of(specimen.getCompound("product")), ItemStack.of(specimen.getCompound("input")),
+                    specimen.getInt("temp"), specimen.getInt("heat"), specimen.getInt("fuel")));
+        }
+        var tanks = tag.getCompound("water");
+        for (String key : tanks.getAllKeys()) rig.water.put(key, tanks.getInt(key));
+        if (tag.contains("steps")) rig.steps = RigStep.CODEC.listOf().parse(NbtOps.INSTANCE, tag.get("steps")).getOrThrow(false, ignored -> {});
         if (tag.contains("recipe")) {
             rig.recipe = new ResourceLocation(tag.getString("recipe"));
             rig.temperature = tag.getInt("temperature");
@@ -521,12 +848,16 @@ final class ResearchRig {
             rig.fieldStart = tag.getInt("field_start");
             rig.target = tag.getInt("target");
             rig.rate = tag.getInt("rate");
-            rig.initialWater = tag.getInt("initial_water");
-            rig.received = tag.getInt("received");
-            rig.bucketsIn = tag.getInt("buckets_in");
-            rig.bucketsOut = tag.getInt("buckets_out");
             rig.waterWork = tag.getLong("water_work");
             rig.fieldOnly = tag.getBoolean("field_only");
+        }
+        if (!tag.contains("steps") && !rig.assembly()) {
+            if (rig.pumping()) {
+                rig.steps = List.of(new RigStep.Pump("pumping", "pump", "crank", "source", "receiver", rig.target, rig.rate));
+                int moved = rig.deliveredMb() - rig.fieldStart;
+                rig.water.put("source", tag.getInt("initial_water") + rig.bucketsIn * 1000 - moved);
+                rig.water.put("receiver", tag.getInt("received") + moved - tag.getInt("buckets_out") * 1000);
+            } else rig.steps = List.of(new RigStep.Fire("firing", "furnace", new ProjectRequirement.Firing(rig.recipe, rig.temperature, rig.duration)));
         }
         return rig;
     }

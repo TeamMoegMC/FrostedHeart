@@ -45,15 +45,21 @@ public final class ExperimentTankBlock extends BaseEntityBlock {
 
         /** Old capability references use the same check as a newly opened container. No tank tick is needed. */
         boolean reserved() {
-            if (applied && level instanceof net.minecraft.server.level.ServerLevel && team != null) {
+            if (session == null) return false;
+            if (level instanceof net.minecraft.server.level.ServerLevel && team != null) {
                 var manager = com.teammoeg.chorda.dataholders.team.CTeamDataManager.INSTANCE;
                 var holder = manager == null ? null : manager.get(team);
-                if (holder != null && ExperimentRunClock.find(holder, new ExperimentTableIndex.Key(level.dimension(), table))
-                        .filter(r -> owned(r.session) && r.rig.isPresent() && !r.rig.get().deliveredAll()).isEmpty()) release(session);
+                if (holder != null) {
+                    var key = new ExperimentTableIndex.Key(level.dimension(), table);
+                    var run = ExperimentRunClock.find(holder,key).orElse(null);
+                    if (run != null && owned(run.session) && run.rig.isPresent() && !run.rig.get().deliveredAll()) return true;
+                    if (ExperimentPreparations.find(holder,key).filter(p -> owned(p.authorization)).isPresent()) return true;
+                    release(session);
+                }
             }
             return session != null;
         }
-        boolean owned(UUID batch) { return batch.equals(session); }
+        boolean owned(UUID batch) { return batch != null && batch.equals(session); }
         int amount() { return tank.getFluidAmount(); }
         /** Moves exactly the water accepted by the other reserved one-bucket tank. */
         int pumpInto(Entity other, UUID batch, int limit) {
@@ -64,6 +70,13 @@ public final class ExperimentTankBlock extends BaseEntityBlock {
                 apply(batch, amount() - sent);
             }
             return sent;
+        }
+        /** A replacement may receive a pending balance only when it is empty and unclaimed. */
+        boolean bindIfEmpty(UUID owner, BlockPos origin, UUID batch) {
+            if (owned(batch)) return true;
+            if (reserved() || amount() != 0) return false;
+            reserve(owner, origin, batch);
+            return true;
         }
         void reserve(UUID owner, BlockPos origin, UUID batch) {
             team = owner;

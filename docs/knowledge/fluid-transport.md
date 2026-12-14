@@ -1,7 +1,7 @@
 # 流体运输
 
 - Status: `Current`（按源码和包数据核对，验证范围见文末）
-- Last verified: 2026-12-07（主台授权与标准双箱台架）
+- Last verified: 2026-12-09（主台交接、具名工序与跨区液箱）
 - Scope: 《冬季救援》T2 流体运输研究、现场泵送与蒸汽动力前置
 - Code anchors: `the_winter_rescue:fluid_transport`、`frostedresearch:water_collected`、`item.filled_container`、`PrototypePumpBlockEntity`、`ExperimentTankBlock`、`ResearchHistory.PumpReport`
 
@@ -14,7 +14,7 @@
 
 ## 由研究员完成泵送
 
-在主实验台选「泵送给水」并授权本轮。仓库提供试验泵、侧轴手摇曲柄、两只实验液箱和水桶。研究员按布局装泵，源箱在后、接收箱在前。正式包 `deliver_pumped_water` 目标为 1,000 mB，`researcher_ticks_per_bucket` 为 1,200 有效游戏刻。只放主台的场地可在授权后离开，服务端继续上工计时，回到实验室能从接收箱取水。缺水会等待补货。托管过的标准泵可在现场空手使用以接手或交还，玩家操作仍须靠有效的 Create 传动产生实际输水。
+在主实验台选「泵送给水」并授权本轮。仓库提供试验泵、侧轴手摇曲柄、两只实验液箱和水桶。研究员按布局装泵，源箱在后、接收箱在前。正式包 `deliver_pumped_water` 目标为 1,000 mB，`researcher_ticks_per_bucket` 为 1,200 有效游戏刻。只放主台的场地可在授权后离开，服务端继续上工计时，回到实验室能从接收箱取水。缺水会等待补货。在主实验台点击「接手本轮」，再转动曲柄产生实际输水。回主实验台点击「交还研究员」，研究员从本批已送达的水量继续。
 
 ## 手动现场试验
 

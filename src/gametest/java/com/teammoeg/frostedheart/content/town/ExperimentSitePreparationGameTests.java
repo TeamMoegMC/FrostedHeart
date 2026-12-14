@@ -470,6 +470,14 @@ public final class ExperimentSitePreparationGameTests {
     @GameTest(template = "phase0a_empty", batch = "one_click_firing", timeoutTicks = 1800)
     public static void oneClickFurnaceObservesItsRealFiredSpecimen(GameTestHelper h) { deviceTrial(h, false); }
 
+    private static void handoff(Fixture f, BlockPos at, java.util.UUID study, java.util.UUID batch, boolean manual) {
+        f.player.containerMenu = new ExperimentTableMenu(1,f.player.getInventory(),f.tableAt(at));
+        var action = manual ? ExperimentTableActionPacket.Action.TAKE_OVER : ExperimentTableActionPacket.Action.RETURN_TO_STAFF;
+        var packet = new ExperimentTableActionPacket(at,action,study.toString(),"trial",batch);
+        packet.apply(f.player);
+        packet.apply(f.player);
+    }
+
     private static void asTeamMember(Fixture f, Runnable operation) {
         var old = TeamsAPI.getAPI();
         TeamsAPI.register(new TeamsAPIProvider() {
@@ -590,6 +598,10 @@ public final class ExperimentSitePreparationGameTests {
         await(f, 1000, () -> f.unloaded(source) && f.unloaded(receiver) && service.experimentRequirement(run,"trial").isEmpty(),
                 () -> "archived with both endpoints unloaded", () -> {
             f.force(eastTicket, true);
+            f.level.getChunkAt(receiver);
+            f.level.removeBlock(receiver,false);
+            await(f,120,()->f.record(at).map(r -> r.reason().equals("rig_delivery")).orElse(false),()->"missing receiver retains the archived bucket",()->{
+                f.level.setBlockAndUpdate(receiver, FRContents.Blocks.EXPERIMENT_TANK.get().defaultBlockState());
             await(f, 250, () -> !f.unloaded(receiver) && f.unloaded(source) && f.level.getChunkSource().getChunkNow(receiver.getX() >> 4, receiver.getZ() >> 4).getBlockEntity(receiver) instanceof com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTankBlock.Entity be
                             && be.getCapability(fluid).map(t -> t.getFluidInTank(0).getAmount() == 1000).orElse(false),
                     () -> "receiver applied while source remains unloaded, source unloaded=" + f.unloaded(source) + ", record=" + f.record(at).map(r -> r.outcome()+"/"+r.progress())
@@ -614,6 +626,7 @@ public final class ExperimentSitePreparationGameTests {
                     });
                 });
             });
+            });
         });
     }
 
@@ -622,6 +635,191 @@ public final class ExperimentSitePreparationGameTests {
         town.stock(FRContents.Blocks.EXPERIMENT_TANK.get().asItem(), 2);
         town.stock(com.simibubi.create.AllBlocks.HAND_CRANK.asItem(), 1);
         town.stock(Items.WATER_BUCKET, 1);
+    }
+
+    /** Build a two-stage fixture from the existing single-pump project and its registered devices. */
+    static net.minecraft.resources.ResourceLocation installTwoPumps(Fixture f, int firstRate, int secondRate) {
+        var project = new net.minecraft.resources.ResourceLocation("frostedresearch_offline", "two_pumps");
+        var saved = f.savedDefinitions();
+        var base = saved.projects().get(new net.minecraft.resources.ResourceLocation("frostedresearch_offline", "staffed_pump"));
+        var codec = com.teammoeg.frostedresearch.knowledge.definition.ProjectDefinition.CODEC;
+        var ops = com.mojang.serialization.JsonOps.INSTANCE;
+        var json = codec.encodeStart(ops,base).result().orElseThrow().getAsJsonObject();
+        var req = json.getAsJsonArray("stages").get(0).getAsJsonObject().getAsJsonArray("tasks").get(0).getAsJsonObject().getAsJsonObject("requirement");
+        req.remove("measurement");
+        var layout = req.getAsJsonObject("apparatus");
+        var cells = layout.getAsJsonArray("placements");
+        var original = cells.deepCopy();
+        for (var entry : original) {
+            var cell = entry.getAsJsonObject();
+            String role = cell.get("role").getAsString();
+            if (role.equals("source")) continue;
+            cell.addProperty("role", role + "_b");
+            var offset = cell.getAsJsonArray("offset");
+            offset.set(0,new com.google.gson.JsonPrimitive(offset.get(0).getAsInt()+2));
+            cells.add(cell);
+        }
+        // Center both pumps inside the original 5x5 site.
+        for (var entry : cells) {
+            var offset = entry.getAsJsonObject().getAsJsonArray("offset");
+            offset.set(0,new com.google.gson.JsonPrimitive(offset.get(0).getAsInt()-1));
+        }
+        layout.add("supply",com.google.gson.JsonParser.parseString("""
+                {"water_bucket_to":"source","count":1}
+                """));
+        layout.add("steps",com.google.gson.JsonParser.parseString("""
+                [{"id":"fill","type":"pump","pump":"pump","crank":"crank","from":"source","to":"receiver","target_mb":1000,"researcher_ticks_per_bucket":%d},
+                 {"id":"deliver","type":"pump","pump":"pump_b","crank":"crank_b","from":"receiver","to":"receiver_b","target_mb":1000,"researcher_ticks_per_bucket":%d}]
+                """.formatted(firstRate,secondRate)));
+        var workflow = codec.parse(ops,json).result().orElseThrow();
+        var projects = new java.util.HashMap<>(saved.projects()); projects.put(project,workflow);
+        com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions.install(new com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions.Snapshot(
+                0,saved.ideas(),saved.results(),saved.links(),saved.itemRetrievalRules(),projects,saved.initialKnowledge()));
+        return project;
+    }
+
+    /** A named pump-then-fire task can only be completed by the specimen produced by its terminal oven. */
+    @GameTest(template = "phase0a_empty", batch = "pump_then_fire", timeoutTicks = 2200)
+    public static void pumpThenFireFromAnEmptyLabWhileAway(GameTestHelper h) {
+        var f = new Fixture(h, "pump-then-fire", 80, 1, ROOM);
+        var town = town(f, true);
+        var saved = f.savedDefinitions();
+        var codec = com.teammoeg.frostedresearch.knowledge.definition.ProjectDefinition.CODEC;
+        var ops = com.mojang.serialization.JsonOps.INSTANCE;
+        var id = new net.minecraft.resources.ResourceLocation("frostedresearch_offline", "pump_then_fire");
+        var ovenJson = codec.encodeStart(ops, saved.projects().get(new net.minecraft.resources.ResourceLocation("frostedresearch_offline", "staffed_firing"))).result().orElseThrow().getAsJsonObject();
+        var pumpJson = codec.encodeStart(ops, saved.projects().get(new net.minecraft.resources.ResourceLocation("frostedresearch_offline", "staffed_pump"))).result().orElseThrow().getAsJsonObject();
+        var layout = fixtureLayout(ovenJson);
+        var placements = layout.getAsJsonArray("placements");
+        fixtureLayout(pumpJson).getAsJsonArray("placements").forEach(placements::add);
+        var steps = com.google.gson.JsonParser.parseString("""
+                [{"id":"charge","type":"pump","pump":"pump","crank":"crank","from":"source","to":"receiver","target_mb":1000,"researcher_ticks_per_bucket":120},
+                 {"id":"sample","type":"fire","furnace":"furnace"}]
+                """).getAsJsonArray();
+        steps.get(1).getAsJsonObject().add("firing", layout.remove("firing"));
+        layout.add("steps", steps);
+        layout.add("supply", com.google.gson.JsonParser.parseString("{\"water_bucket_to\":\"source\",\"count\":1}"));
+        var projects = new java.util.HashMap<>(saved.projects());
+        projects.put(id, codec.parse(ops, ovenJson).result().orElseThrow());
+        com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions.install(new com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions.Snapshot(
+                0, saved.ideas(), saved.results(), saved.links(), saved.itemRetrievalRules(), projects, saved.initialKnowledge()));
+        var service = com.teammoeg.frostedresearch.knowledge.KnowledgeService.forTeam(f.team, f.level.getGameTime());
+        var study = service.creativeResearchRun(id).orElseThrow();
+        var at = high(69);
+        guard(f, () -> {
+            f.force(at, true);
+            f.level.setDayTime(6000);
+            var table = f.table(at);
+            f.player.setPos(at.getX()+0.5,at.getY(),at.getZ()+2.5);
+            stockPump(town);
+            town.stock(FRContents.Blocks.CONTROLLED_FURNACE.get().asItem(),1);
+            town.stock(Items.CLAY_BALL,1);
+            town.stock(Items.COAL,1);
+            var brick = new ItemStack(Items.BRICK);
+            asTeamMember(f, () -> service.observeResearchTarget(f.player,
+                    com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval.observe(f.player,brick).observation().orElseThrow(),null,brick));
+            h.assertTrue(service.experimentRequirement(study,"trial").isPresent(),"a matching brick in the inventory cannot finish the batch");
+            h.assertTrue(table.select(f.player,study,"trial"),"select the mixed layout");
+            table.authorize(f.player,table.selection());
+            f.force(at,false);
+        });
+        await(f,1200,()->f.unloaded(at) && service.experimentRequirement(study,"trial").isEmpty(),()->"both steps finish away from the lab",()->{
+            f.force(at,true);
+            await(f,240,()->f.record(at).isEmpty(),()->"batch delivered",()->{
+                var oven = (com.teammoeg.frostedresearch.knowledge.furnace.ControlledFurnaceBlockEntity) f.level.getBlockEntity(at.offset(1,0,1));
+                var receiver = f.level.getBlockEntity(at.offset(1,0,-1)).getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER).orElseThrow(IllegalStateException::new);
+                h.assertTrue(oven.inventory().getStackInSlot(0).is(Items.BRICK) && receiver.getFluidInTank(0).getAmount()==1000,"brick and water delivered together");
+                h.assertTrue(town.held(Items.BUCKET)==1 && town.held(Items.CLAY_BALL)==0,"one input and one returned container");
+                finish(f);
+            });
+        });
+    }
+
+    private static com.google.gson.JsonObject fixtureLayout(com.google.gson.JsonObject project) {
+        return project.getAsJsonArray("stages").get(0).getAsJsonObject().getAsJsonArray("tasks").get(0).getAsJsonObject()
+                .getAsJsonObject("requirement").getAsJsonObject("apparatus");
+    }
+
+    /** A prefilled tank is reserved at unload while the other devices are still waiting for warehouse stock. */
+    @GameTest(template = "phase0a_empty", batch = "partially_built_rig", timeoutTicks = 1800)
+    public static void existingTankJoinsPaidConstructionAway(GameTestHelper h) {
+        var f = new Fixture(h,"partial-rig",80,1,ROOM);
+        var town = town(f,true);
+        var at = high(75);
+        var project = installTwoPumps(f,120,120);
+        var service = com.teammoeg.frostedresearch.knowledge.KnowledgeService.forTeam(f.team,f.level.getGameTime());
+        var run = service.creativeResearchRun(project).orElseThrow();
+        var fluid = net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER;
+        guard(f,()->{
+            f.force(at,true);
+            f.level.setDayTime(6000);
+            var table = f.table(at);
+            f.player.setPos(at.getX()+0.5,at.getY(),at.getZ()+2.5);
+            var source = at.offset(-2,0,-1);
+            f.level.setBlockAndUpdate(source,FRContents.Blocks.EXPERIMENT_TANK.get().defaultBlockState());
+            var tank = f.level.getBlockEntity(source).getCapability(fluid).orElseThrow(IllegalStateException::new);
+            tank.fill(new net.minecraftforge.fluids.FluidStack(net.minecraft.world.level.material.Fluids.WATER,1000),net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+            h.assertTrue(table.select(f.player,run,"trial"),"select partial rig");
+            table.authorize(f.player,table.selection());
+            f.force(at,false);
+        });
+        await(f,700,()->f.unloaded(at),()->"source departed while still preparing",()->{
+            town.stock(FRContents.Items.PROTOTYPE_PUMP.get(),2);
+            town.stock(com.simibubi.create.AllBlocks.HAND_CRANK.asItem(),2);
+            town.stock(FRContents.Blocks.EXPERIMENT_TANK.get().asItem(),2);
+            await(f,900,()->service.experimentRequirement(run,"trial").isEmpty(),()->"finish from surveyed water and paid devices: "+ f.record(at).map(r->r.reason()),()->{
+                h.assertTrue(f.unloaded(at),"did not load the prefilled source");
+                f.force(at,true);
+                await(f,180,()->f.record(at).isEmpty(),()->"settled",()->{
+                    var src = f.level.getBlockEntity(at.offset(-2,0,-1)).getCapability(fluid).orElseThrow(IllegalStateException::new);
+                    var dst = f.level.getBlockEntity(at.offset(2,0,-1)).getCapability(fluid).orElseThrow(IllegalStateException::new);
+                    h.assertTrue(src.getFluidInTank(0).isEmpty() && dst.getFluidInTank(0).getAmount()==1000 && town.held(Items.BUCKET)==0,"used only the original water");
+                    finish(f);
+                });
+            });
+        });
+    }
+
+    /** Two pumps use one buffer and one session. Blocked future equipment pauses the first operation. */
+    @GameTest(template = "phase0a_empty", batch = "double_pump_workflow", timeoutTicks = 1500)
+    public static void twoPumpsShareOneBucketAndOneBatch(GameTestHelper h) {
+        var f = new Fixture(h, "two-pumps", 80, 1, ROOM);
+        var town = town(f,true);
+        var at = high(64).offset(0,0,8);
+        var project = installTwoPumps(f,160,180);
+        var service = com.teammoeg.frostedresearch.knowledge.KnowledgeService.forTeam(f.team,f.level.getGameTime());
+        var study = service.creativeResearchRun(project).orElseThrow();
+        var definition = service.experimentRequirement(study,"trial").orElseThrow();
+        var errors = new java.util.ArrayList<String>(); definition.validate(errors); h.assertTrue(errors.isEmpty(),errors.toString());
+        var parts = definition.apparatus().orElseThrow().placements();
+        var trigger = parts.stream().filter(part -> part.role().equals("crank_b")).findFirst().orElseThrow();
+        var end = parts.stream().filter(part -> part.role().equals("receiver_b")).findFirst().orElseThrow();
+        guard(f,()->{
+            f.force(at,true); f.level.setDayTime(6000);
+            var table = f.table(at); f.player.setPos(at.getX()+0.5,at.getY(),at.getZ()+2.5);
+            for (var part : parts) f.level.setBlockAndUpdate(at.offset(part.offset()), part.state());
+            town.stock(Items.WATER_BUCKET,1);
+            h.assertTrue(table.select(f.player,study,"trial"),"select workflow");
+            table.authorize(f.player,table.selection());
+        });
+        await(f,160,()->f.record(at).map(r -> r.progress()>0).orElse(false),()->"first pump has started",()->{
+            var batch = f.record(at).orElseThrow().session();
+            f.level.removeBlock(at.offset(trigger.offset()),false);
+            await(f,50,()->f.record(at).map(r -> r.reason().equals("rig_obstructed")).orElse(false),()->"missing future crank blocks first pump",()->{
+                int paused = f.record(at).orElseThrow().progress();
+                h.runAfterDelay(25,()->guard(f,()->{
+                    h.assertTrue(f.record(at).orElseThrow().progress()==paused,"no work while blocked");
+                    town.stock(com.simibubi.create.AllBlocks.HAND_CRANK.asItem(),1);
+                    await(f,550,()->f.record(at).isEmpty(),()->"single batch completes both pumps",()->{
+                        var receiver = f.level.getBlockEntity(at.offset(end.offset())).getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER).orElseThrow(IllegalStateException::new);
+                        var report = service.state().research().get(study).pumpReports().get("trial");
+                        h.assertTrue(f.level.getBlockState(at.offset(trigger.offset())) == trigger.state() && town.held(com.simibubi.create.AllBlocks.HAND_CRANK.asItem()) == 0,"repair charged one crank at the original position");
+                        h.assertTrue(receiver.getFluidInTank(0).getAmount()==1000 && town.held(Items.BUCKET)==1 && report.batch().equals(batch) && report.deliveredMb()==1000,"one bucket, one report");
+                        finish(f);
+                    });
+                }));
+            });
+        });
     }
 
     /** An off-shift crew cannot advance; the player may still turn the actual Create shaft. */
@@ -651,7 +849,7 @@ public final class ExperimentSitePreparationGameTests {
         await(f,150,()->f.record(at).map(r -> r.reason().equals("researchers.off_shift")).orElse(false),()->"workers went off shift",()->{
             var active = f.record(at).orElseThrow();
             h.assertTrue(active.progress() == 0, "off shift did not pump");
-            asTeamMember(f,()->ExperimentRunClock.handOver(f.player,at,active.session(),device));
+            asTeamMember(f,()->handoff(f,at,run,active.session(),true));
             var crank = (com.simibubi.create.content.kinetics.crank.HandCrankBlockEntity)f.level.getBlockEntity(device.north());
             var receiver = f.level.getBlockEntity(device.east()).getCapability(fluid).orElseThrow(IllegalStateException::new);
             var source = f.level.getBlockEntity(device.west()).getCapability(fluid).orElseThrow(IllegalStateException::new);
@@ -662,7 +860,7 @@ public final class ExperimentSitePreparationGameTests {
             }, () -> "hand crank actually transfers water", () -> {
                 int amount = receiver.getFluidInTank(0).getAmount();
                 h.assertTrue(amount == 400 && source.getFluidInTank(0).getAmount() == 600, "400 mB came from the original supply");
-                asTeamMember(f,()->ExperimentRunClock.handOver(f.player,at,active.session(),device));
+                asTeamMember(f,()->handoff(f,at,run,active.session(),false));
                 f.level.setDayTime(6000);
                 await(f,240,()->f.record(at).isEmpty(),()->"staffed remaining 600 mB",()->{
                     var report = service.state().research().get(run).pumpReports().get("trial");
@@ -697,11 +895,11 @@ public final class ExperimentSitePreparationGameTests {
         });
         await(f,500,()->f.record(at).map(r->r.progress()>0).orElse(false),()->"firing acquired the specimen",()->{
             var record=f.record(at).orElseThrow();
-            asTeamMember(f,()->ExperimentRunClock.handOver(f.player,at,record.session(),oven));
+            asTeamMember(f,()->ExperimentRunClock.setManual(f.player,at,record.session(),true));
             var furnace=(com.teammoeg.frostedresearch.knowledge.furnace.ControlledFurnaceBlockEntity)f.level.getBlockEntity(oven);
             h.assertTrue(furnace.running() && furnace.inventory().getStackInSlot(0).is(Items.CLAY_BALL),"physical furnace has the original specimen");
             h.runAfterDelay(3,()->guard(f,()->{
-                asTeamMember(f,()->ExperimentRunClock.handOver(f.player,at,record.session(),oven));
+                asTeamMember(f,()->ExperimentRunClock.setManual(f.player,at,record.session(),false));
                 h.assertTrue(furnace.inventory().getStackInSlot(0).isEmpty(),"one writer owns the transferred specimen");
                 await(f,160,()->f.record(at).isEmpty(),()->"staffed firing completes the same run",()->{
                     h.assertTrue(service.experimentRequirement(run,"trial").isEmpty() && furnace.inventory().getStackInSlot(0).is(Items.BRICK),"qualified brick and one observation");

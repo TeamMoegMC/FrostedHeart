@@ -554,6 +554,33 @@ public final class IdeaAcquisitionGameTests {
         } finally { KnowledgeDefinitions.install(previous); }
     }
 
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void weightedBonusAlternativesAddOnlyOnce(GameTestHelper h) {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            var bonus = new IdeaAcquisition.WeightedBonus(item("glass"), 0.25,
+                List.of(idea("alternative_a"), idea("alternative_b")));
+            var acquisition = new IdeaAcquisition(List.of(trigger(id("custom"), null)), List.of(), List.of(),
+                Optional.of(0.1), Optional.empty(), List.of(bonus));
+            install(Map.of(
+                id("target"), definition(acquisition),
+                id("alternative_a"), definition(IdeaAcquisition.NONE),
+                id("alternative_b"), definition(IdeaAcquisition.NONE)
+            ), Map.of());
+            var service = service();
+            double base = IdeaAcquisitionService.chance(service, id("target"));
+            learn(service, "alternative_a");
+            double one = IdeaAcquisitionService.chance(service, id("target"));
+            learn(service, "alternative_b");
+            double both = IdeaAcquisitionService.chance(service, id("target"));
+            h.assertTrue(Math.abs(one - base - 0.25) < 1.0e-9,
+                "one matching alternative adds the configured bonus");
+            h.assertTrue(Math.abs(both - one) < 1.0e-9,
+                "matching multiple alternatives in one group still adds the bonus once");
+            h.succeed();
+        } finally { KnowledgeDefinitions.install(previous); }
+    }
+
     @GameTest(template = "empty")
     public static void blockAndToolAndStoredMaterialMustMatchTogether(GameTestHelper h) {
         var rule = BlockInteraction.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE,

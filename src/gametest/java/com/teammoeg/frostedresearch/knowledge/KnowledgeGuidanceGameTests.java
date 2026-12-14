@@ -323,12 +323,15 @@ public final class KnowledgeGuidanceGameTests {
 
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void realTwrDatapackPassesLivenessAndDayZeroInvariant(GameTestHelper h) {
-        Path twrKnowledge = Paths.get(System.getProperty("twrKnowledgeDir",
-                "/Users/wyc/Library/Application Support/PrismLauncher/instances/TWR-1.20-Dev/.minecraft/kubejs/data/the_winter_rescue/frostedresearch/knowledge"));
+        String configured = System.getProperty("twrKnowledgeDir");
+        Path twrKnowledge = configured == null || configured.isBlank()
+            ? findCompanionKnowledge()
+            : Paths.get(configured);
         if (!Files.isDirectory(twrKnowledge)) {
             h.succeed();
             return;
         }
+        System.out.println("TWR knowledge validation path: " + twrKnowledge);
         var previous = KnowledgeDefinitions.current();
         try {
             var ideas = readDir(twrKnowledge.resolve("ideas"), IdeaDefinition.CODEC);
@@ -360,6 +363,20 @@ public final class KnowledgeGuidanceGameTests {
         } finally {
             KnowledgeDefinitions.install(previous);
         }
+    }
+
+    private static Path findCompanionKnowledge() {
+        Path current = Paths.get("").toAbsolutePath().normalize();
+        for (Path cursor = current; cursor != null; cursor = cursor.getParent()) {
+            Path sibling = cursor.resolveSibling("TheWinterRescue");
+            Path child = cursor.resolve("TheWinterRescue");
+            for (Path candidate : List.of(sibling, child)) {
+                Path knowledge = candidate.resolve("kubejs").resolve("data")
+                    .resolve("the_winter_rescue").resolve("frostedresearch").resolve("knowledge");
+                if (Files.isDirectory(knowledge)) return knowledge;
+            }
+        }
+        return current.resolve("missing-companion");
     }
 
     private static <T> Map<ResourceLocation, T> readDir(Path dir, Codec<T> codec) throws IOException {

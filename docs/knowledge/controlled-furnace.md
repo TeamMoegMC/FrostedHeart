@@ -1,7 +1,7 @@
 # 控温实验炉
 
 - Status: Current
-- Last verified: 2026-12-07
+- Last verified: 2026-12-09
 - Scope: 独立控温烧制、样品格、停炉结算及耐火制品观察索引。
 - Code anchors: ControlledFurnaceBlockEntity、ControlledFurnaceMenu、ControlledFurnaceScreen、ControlledFiringRecipe、RefractoryObservationIndex。
 
@@ -19,7 +19,7 @@
 
 ## 实验台授权的试烧
 
-正式包的 `observe_fired_brick`、`observe_fired_charcoal` 和 `observe_fired_coke` 通过 `apparatus.firing` 指定配方、温度和停炉刻。仓库提供炉、试样和燃料。结果依实际有效热时选配方，再用该批产物匹配观察条件。回场后产物在炉的第一个样品格。运行中的托管炉可在现场接手，打开炉子查看实物与剩余燃料，潜行使用炉子将这一炉交还研究员。交接时实际试样、已耗燃料和累计受热刻沿用同一批次。
+正式包的 `observe_fired_brick`、`observe_fired_charcoal` 和 `observe_fired_coke` 通过 `apparatus.firing` 指定配方、温度和停炉刻。仓库提供炉、试样和燃料。结果依实际有效热时选配方，再用该批产物匹配观察条件。回场后产物在炉的第一个样品格。运行中在主实验台点「接手本轮」，再打开炉子查看实物与剩余燃料。回主实验台点「交还研究员」继续同一炉。交接时实际试样、已耗燃料和累计受热刻沿用同一批次。
 
 研究员下班后，已点燃的托管炉在炉子所在区块加载时继续消耗这份燃料。玩家走回实验室即可续烧。到设定时长或余火耗尽时试样停止受热，研究员上班后按实际受热时间验收。炉子所在区块卸载时保留剩余燃料与进度。研究员在岗时仍可在区块卸载期间完成试烧。
 

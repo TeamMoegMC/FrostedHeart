@@ -118,6 +118,8 @@ public final class ExperimentPreparation {
     UUID authorization;
     /** Only a controlled apparatus needs a copy of its materialized site plan at handoff. */
     boolean surveyed;
+    /** Only cells confirmed on an actual chunk departure can be adopted while construction is still in progress. */
+    final java.util.Map<BlockPos, CompoundTag> departedDevices = new java.util.HashMap<>();
     Direction orientation = Direction.NORTH;
     int cursor, work, done;
     final List<Pending> pending;
@@ -351,6 +353,15 @@ public final class ExperimentPreparation {
             tag.putUUID("authorization", authorization);
             tag.putBoolean("surveyed", surveyed);
             tag.putInt("orientation", orientation.get3DDataValue());
+            if (!departedDevices.isEmpty()) {
+                ListTag devices = new ListTag();
+                departedDevices.forEach((pos, observation) -> {
+                    CompoundTag entry = observation.copy();
+                    entry.putLong("pos", pos.asLong());
+                    devices.add(entry);
+                });
+                tag.put("surveyed_devices", devices);
+            }
         }
         tag.putUUID("run", run);
         tag.putString("requirement", requirement);
@@ -423,6 +434,10 @@ public final class ExperimentPreparation {
             read.authorization = tag.getUUID("authorization");
             read.surveyed = tag.getBoolean("surveyed");
             read.orientation = Direction.from3DDataValue(tag.getInt("orientation"));
+            for (var entry : tag.getList("surveyed_devices", Tag.TAG_COMPOUND)) {
+                var device = (CompoundTag) entry;
+                read.departedDevices.put(BlockPos.of(device.getLong("pos")), device);
+            }
         }
         read.building = ItemStack.of(tag.getCompound("building"));
         return read;
