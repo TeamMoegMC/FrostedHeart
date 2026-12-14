@@ -107,7 +107,7 @@ def collect(normal_preset=False, client=False, keep_stone_age_spawns=False, runt
         preset_data = json.loads(preset_contents.decode("utf-8-sig"))
         active_biomes.update(entry["biome"] for entry in preset_data["dimensions"]["minecraft:overworld"]
                              ["generator"]["biome_source"]["biomes"])
-        files[OUTPUT / "data/minecraft/worldgen/world_preset/normal.json"] = preset_contents
+        add(preset)
     for biome in active_biomes:
         path = resource_path(biome, "worldgen/biome")
         if path.exists():

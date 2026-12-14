@@ -27,20 +27,10 @@ public final class IceCaveIceBlobFeature extends Feature<NoneFeatureConfiguratio
         if (!IceCaveIceBody.canRead(level, origin) || !level.getBlockState(origin).isAir()) return false;
         RandomSource random = context.random();
         Direction direction = Direction.Plane.HORIZONTAL.getRandomDirection(random);
-        BlockPos wall = null;
-        for (int side = 0; side < 4 && wall == null; side++, direction = direction.getClockWise()) {
-            for (int distance = 1; distance <= 6; distance++) {
-                BlockPos candidate = origin.relative(direction, distance);
-                if (!IceCaveIceBody.canRead(level, candidate)) break;
-                BlockState state = level.getBlockState(candidate);
-                if (!state.isAir()) {
-                    if (IceCaveIceBody.isBase(state) || state.is(Tags.Blocks.ORES)) wall = candidate;
-                    break;
-                }
-            }
-            if (wall != null) break;
-        }
+        BlockPos wall = IceCaveIceBody.findWall(level, origin, direction);
         if (wall == null) return false;
+        direction = Direction.fromDelta(Integer.signum(wall.getX() - origin.getX()), 0,
+                Integer.signum(wall.getZ() - origin.getZ()));
 
         int diameter = 5 + random.nextInt(6);
         double radius = diameter / 2.0;

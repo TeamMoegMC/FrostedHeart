@@ -25,6 +25,7 @@ public final class IceCaveSurfaceFeature extends Feature<NoneFeatureConfiguratio
 
     @Override public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> context) {
         WorldGenLevel level = context.level();
+        long seed = level.getSeed();
         int minX = context.origin().getX() & ~15;
         int minZ = context.origin().getZ() & ~15;
         SimplexNoise cover = new SimplexNoise(RandomSource.create(level.getSeed() ^ 0x1ceca7eL));
@@ -47,7 +48,7 @@ public final class IceCaveSurfaceFeature extends Feature<NoneFeatureConfiguratio
                     double n = lake.getValue(x * .16, z * .16);
                     changes.put(pos.asLong(), n > .45
                             ? (n > .62 ? Blocks.PACKED_ICE : Blocks.ICE).defaultBlockState()
-                            : FHBlocks.THIN_ICE_BLOCK.get().defaultBlockState());
+                            : IceCaveThinIce.surface(seed, x, z));
                     continue;
                 }
                 double n = cover.getValue(x * .075, y * .075, z * .075);
@@ -86,13 +87,13 @@ public final class IceCaveSurfaceFeature extends Feature<NoneFeatureConfiguratio
                 }
             }
         }
-        applyBands(material, surfaces, changes);
+        applyBands(material, seed, surfaces, changes);
         // Read the original surface before writing, so the scan cannot grow its own next layer recursively.
         changes.long2ObjectEntrySet().forEach(entry -> level.setBlock(BlockPos.of(entry.getLongKey()), entry.getValue(), 2));
         return !changes.isEmpty();
     }
 
-    static void applyBands(SimplexNoise noise, LongOpenHashSet surfaces,
+    static void applyBands(SimplexNoise noise, long seed, LongOpenHashSet surfaces,
             Long2ObjectOpenHashMap<BlockState> changes) {
         Long2ObjectOpenHashMap<BlockState> candidates = new Long2ObjectOpenHashMap<>();
         BlockState[] columns = new BlockState[16 * 16];
@@ -102,6 +103,9 @@ public final class IceCaveSurfaceFeature extends Feature<NoneFeatureConfiguratio
             BlockState material = columns[column];
             if (material == null) {
                 material = bandMaterial(noise, pos.getX(), pos.getZ());
+                if (material.is(FHBlocks.THIN_ICE_BLOCK.get())) {
+                    material = IceCaveThinIce.surface(seed, pos.getX(), pos.getZ());
+                }
                 columns[column] = material;
             }
             if (!material.is(Blocks.ICE)) candidates.put(packed, material);

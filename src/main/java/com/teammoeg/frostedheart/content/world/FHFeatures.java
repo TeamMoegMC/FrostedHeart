@@ -36,6 +36,7 @@ import com.teammoeg.frostedheart.content.world.features.IceCaveLargeIceFeature;
 import com.teammoeg.frostedheart.content.world.features.IceCaveSpikeFeature;
 import com.teammoeg.frostedheart.content.world.features.IceCaveIceBlobFeature;
 import com.teammoeg.frostedheart.content.world.features.IceCaveTrapFeature;
+import com.teammoeg.frostedheart.content.world.features.IceCaveThinIceColumnFeature;
 import com.teammoeg.frostedheart.content.world.features.IceCaveDecorationFeature;
 import com.teammoeg.frostedheart.content.world.features.IceCaveSmallCrystalFeature;
 import com.teammoeg.frostedheart.content.world.features.FallenLogConfig;
@@ -112,6 +113,7 @@ public class FHFeatures {
     public static final RegistryObject<ImprovedFreezeTopLayerFeature> FREEZE_TOP_LAYER = register("freeze_top_layer", ImprovedFreezeTopLayerFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<ImprovedIceSpikeFeature> ICE_SPIKES = register("ice_spikes", ImprovedIceSpikeFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<IceCaveSurfaceFeature> ICE_CAVE_SURFACE = register("ice_cave_surface", IceCaveSurfaceFeature::new, NoneFeatureConfiguration.CODEC);
+    public static final RegistryObject<IceCaveThinIceColumnFeature> ICE_CAVE_THIN_ICE_COLUMN = register("ice_cave_thin_ice_column", IceCaveThinIceColumnFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<IceCaveLargeIceFeature> ICE_CAVE_LARGE_ICE = register("ice_cave_large_ice", IceCaveLargeIceFeature::new, LargeDripstoneConfiguration.CODEC);
     public static final RegistryObject<IceCaveSpikeFeature> ICE_CAVE_SPIKE = register("ice_cave_spike", IceCaveSpikeFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<IceCaveIceBlobFeature> ICE_CAVE_ICE_BLOB = register("ice_cave_ice_blob", IceCaveIceBlobFeature::new, NoneFeatureConfiguration.CODEC);

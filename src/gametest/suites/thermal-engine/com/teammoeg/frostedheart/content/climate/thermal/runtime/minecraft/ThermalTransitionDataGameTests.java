@@ -39,12 +39,42 @@ import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 @GameTestHolder(FHMain.MODID)
 @PrefixGameTestTemplate(false)
 public final class ThermalTransitionDataGameTests {
+    /** Block categories must survive overlapping tags, while state geometry still changes capacity. */
+    @GameTest(template = "phase0a_empty", batch = "thermal_transition_data", timeoutTicks = 100)
+    public static void blockDefaultsAndStateOverrides(GameTestHelper helper) {
+        var profiles = MinecraftThermalProfiles.prepare();
+        var signatures = profiles.signatures();
+        var states = profiles.states();
+        int metal = signatures.materialProfileId(states.signatureId(Blocks.IRON_BLOCK.defaultBlockState()));
+        near(helper, 6, profiles.materials().profileOrNull(metal).faceConductanceWPerK(),
+                "metal takes priority over pickaxe mining");
+        for (var cane : Blocks.SUGAR_CANE.getStateDefinition().getPossibleStates()) {
+            int id = signatures.materialProfileId(states.signatureId(cane));
+            var crop = profiles.materials().profileOrNull(id);
+            helper.assertTrue(crop.inheritsAirOnPlacement(), "all cane ages use crop placement");
+            near(helper, 720, crop.thermalLaw().capacityJPerK(), "crop capacity");
+        }
+        var slab = Blocks.OAK_SLAB.defaultBlockState();
+        var wet = slab.setValue(BlockStateProperties.WATERLOGGED, true);
+        var full = slab.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE);
+        near(helper, 1350, MinecraftThermalProfiles.materialLaw(slab).capacityJPerK(), "half wood volume");
+        near(helper, 3000, MinecraftThermalProfiles.materialLaw(wet).capacityJPerK(), "waterlogged wood");
+        near(helper, 2700, MinecraftThermalProfiles.materialLaw(full).capacityJPerK(), "whole wood volume");
+        var door = Blocks.OAK_DOOR.defaultBlockState();
+        helper.assertTrue(signatures.ventilation(states.signatureId(door)) == 0
+                && signatures.ventilation(states.signatureId(door.setValue(BlockStateProperties.OPEN, true))) == 100,
+                "block-level material keeps state-specific ventilation");
+        helper.succeed();
+    }
+
     @GameTest(template = "phase0a_empty", batch = "thermal_transition_data", timeoutTicks = 100)
     public static void allShippedEdgesShareTargetEnergyReferences(GameTestHelper helper) {
         int checked = 0;
@@ -59,6 +89,10 @@ public final class ThermalTransitionDataGameTests {
             var data = StateTransitionData.getData(state);
             if (data == null) continue;
             var law = MinecraftThermalProfiles.materialLaw(state);
+            if (state.is(Blocks.LAVA)) {
+                helper.assertTrue(law == null, "lava is only an energy reference for incoming transitions");
+                continue;
+            }
             helper.assertTrue(law != null, "declared material must have a body: " + state);
             int id = profiles.signatures().materialProfileId(profiles.states().signatureId(state));
             for (boolean hot : new boolean[]{true, false}) {
@@ -73,6 +107,10 @@ public final class ThermalTransitionDataGameTests {
                 double expected = target == null ? law.enthalpyAtTemperature(definition.temperatureC())
                         + (hot ? definition.latentHeatJ() : -definition.latentHeatJ())
                         : target.enthalpyAtTemperature(definition.temperatureC());
+                if (definition.target().is(Blocks.LAVA)) {
+                    var reference = StateTransitionData.getData(definition.target());
+                    expected = reference.offsetJ() + reference.capacityJPerK() * definition.temperatureC();
+                }
                 near(helper, expected, edge.targetEnthalpyJ(), "target reference: " + state);
                 if (target != null) near(helper, edge.transitionTemperatureC(), target.temperatureC(edge.targetEnthalpyJ(), (byte) 0),
                         "successful conversion has no temperature jump: " + state);
@@ -202,40 +240,36 @@ public final class ThermalTransitionDataGameTests {
     }
 
     @GameTest(template = "phase0a_empty", batch = "thermal_transition_lava_height", timeoutTicks = 100)
-    public static void lavaHeightRemainsADataSubmissionCondition(GameTestHelper helper) {
+    public static void lavaPlacementAndAmbientCooling(GameTestHelper helper) {
         var level = helper.getLevel();
         MinecraftThermalInput.closeActiveLevel(level);
         var lava = Blocks.LAVA.defaultBlockState();
-        helper.assertTrue(StateTransitionData.getData(lava).cooling().worldConditions().minYExclusive() == -55,
-                "source lava retains the declared -55 boundary");
-        BlockPos anchor = helper.absolutePos(new BlockPos(2, 2, 2));
-        var edge = MinecraftThermalProfiles.materialLaw(lava).cooling();
-        int speed = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
+        var cooling = StateTransitionData.getData(lava).cooling();
+        helper.assertTrue(cooling.worldConditions().minYExclusive() == -55 && cooling.target().is(Blocks.BASALT),
+                "source lava retains the declared height and basalt target");
+        double[] expected = {0, .02, .05, .10, .20, .30, .30};
+        for (int i = 0; i < expected.length; i++)
+            near(helper, expected[i], MinecraftPhaseController.lavaCoolingChance(-20 * i), "ambient band " + i);
+        near(helper, .01, MinecraftPhaseController.lavaCoolingChance(-10), "intermediate temperatures interpolate");
+        near(helper, 0, MinecraftPhaseController.lavaCoolingChance(15), "warm surroundings prevent cooling");
+
+        var anchor = helper.absolutePos(new BlockPos(2, 2, 2));
+        var pos = new BlockPos(anchor.getX(), -55, anchor.getZ());
+        var original = level.getBlockState(pos);
+        var sample = new MaterialSample();
         try {
-            level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(3, level.getServer());
-            for (int y : new int[]{-55, -54}) {
-                BlockPos pos = new BlockPos(anchor.getX(), y, anchor.getZ());
-                BlockState original = level.getBlockState(pos);
-                try {
-                    level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
-                    level.setBlock(pos, lava, 2);
-                    var sample = new MaterialSample();
-                    helper.assertTrue(MinecraftThermalInput.sampleMaterialTemperature(level, pos, sample),
-                            "Placed dormant lava has a dated material record");
-                    near(helper, 1000, sample.temperatureC(), "Fresh lava starts hot");
-                    MinecraftThermalInput.tryMaterialPhaseAtRandomTick(level, level.getChunkAt(pos), pos, lava);
-                    helper.assertTrue(level.getBlockState(pos) == lava, "First random tick preserves hot lava");
-                    var owner = ThermalLoadedWorldGameTests.owner(level, pos);
-                    helper.assertTrue(owner == null || owner.page() == null, "Dormant lava needs no numerical Page");
-                    boolean applied = MinecraftPhaseController.applyDormantTransition(level, pos, lava, edge,
-                            edge.targetEnthalpyJ(), level.getGameTime());
-                    helper.assertTrue(applied == (y > -55), "lava height condition at Y=" + y);
-                } finally {
-                    level.setBlock(pos, original, 2);
-                }
+            for (int i = 0; i < 3; i++) {
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+                level.setBlock(pos, lava, 2);
+                MinecraftThermalInput.tryMaterialPhaseAtRandomTick(level, level.getChunkAt(pos), pos, lava);
+                helper.assertTrue(level.getBlockState(pos) == lava, "Y=-55 protects source lava");
+                helper.assertTrue(!MinecraftThermalInput.sampleMaterialTemperature(level, pos, sample),
+                        "repeated placements create no material energy");
             }
+            var owner = ThermalLoadedWorldGameTests.owner(level, pos);
+            helper.assertTrue(owner == null || owner.page() == null, "lava alone needs no numerical Page");
         } finally {
-            level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(speed, level.getServer());
+            level.setBlock(pos, original, 2);
         }
         helper.succeed();
     }

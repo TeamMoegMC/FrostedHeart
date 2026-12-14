@@ -10,10 +10,7 @@
     "cycleTicks": 32,
     "range": 24,
     "damage": 2.0,
-    "roundsPerStep": 1,
-    "shotSound": "frostedheart:rifle_shot",
-    "cycleSound": "frostedheart:rifle_cycle",
-    "refillSound": "minecraft:item.crossbow.loading_end"
+    "roundsPerStep": 1
   },
   "presentation": {
     "model": "frostedheart:item/bolt_action_rifle/bolt_action_rifle",
@@ -22,8 +19,37 @@
       "pivot": [0.5, 0.483, 0.835],
       "scale": 2.8,
       "handReferenceScale": 2.8,
-      "supportOffset": [0, -0.00238, 0.028],
       "blendTicks": 2
+    },
+    "sounds": {
+      "shot": {
+        "local": "frostedheart:bolt_action_rifle/shot_local.ogg",
+        "world": "frostedheart:bolt_action_rifle/shot_world.ogg",
+        "volume": 0.95,
+        "subtitle": "subtitle.frostedheart.rifle_shot"
+      },
+      "cycle_1": {
+        "local": "frostedheart:bolt_action_rifle/cycle_1_local.ogg",
+        "world": "frostedheart:bolt_action_rifle/cycle_1_world.ogg",
+        "volume": 0.278,
+        "subtitle": "subtitle.frostedheart.rifle_cycle"
+      },
+      "cycle_2": {
+        "local": "frostedheart:bolt_action_rifle/cycle_2_local.ogg",
+        "world": "frostedheart:bolt_action_rifle/cycle_2_world.ogg",
+        "volume": 0.278
+      },
+      "cycle_3": {
+        "local": "frostedheart:bolt_action_rifle/cycle_3_local.ogg",
+        "world": "frostedheart:bolt_action_rifle/cycle_3_world.ogg",
+        "volume": 0.278
+      },
+      "cycle_4": {
+        "local": "frostedheart:bolt_action_rifle/cycle_4_local.ogg",
+        "world": "frostedheart:bolt_action_rifle/cycle_4_world.ogg",
+        "volume": 0.278
+      },
+      "roundAccepted": {"world": "minecraft:item.crossbow.loading_end", "volume": 0.42}
     },
     "muzzle": {
       "size": 0.135,
@@ -124,14 +150,6 @@
     "reload": {
       "empty": {"clip": "reload_chamber_empty", "requires": ["refill_cartridge"]},
       "loaded": {"clip": "reload_chamber_loaded", "requires": ["fh_grip_main", "refill_cartridge", "refill_supply_round"]}
-    },
-    "studies": {
-      "reference": "exterior_study",
-      "clips": {
-        "return_to_idle": {"file": "frostedheart:animations/handheld/woodtrim/return_to_idle.json"},
-        "tail_flex": {"file": "frostedheart:animations/handheld/woodtrim/tail_flex.json"},
-        "pose_compare": {"file": "frostedheart:animations/handheld/woodtrim/pose_compare.json"}
-      }
     },
     "aimOverlayClips": {
       "cycle_magazine_empty": "cycle_aim_clearance",

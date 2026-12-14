@@ -253,8 +253,9 @@ needed for a physical heating endpoint. Existing dry/wet effective-capacity chan
 `MaterialThermalLaw.afterMassChange` rule; snow-layer and slab-volume subdivision
 are not implemented.
 Removal uses `Hnext=offsetNext+(H-offsetOld)*Cnext/Cold`, keeping the target energy
-reference explicit, including after parameter changes (H/offset in J, C in J/K). Lava amount variants share
-the source lava's specific offset; only source lava has the native basalt edge.
+reference explicit, including after parameter changes (H/offset in J, C in J/K). All vanilla lava levels are excluded
+from physical storage and exchange. `MaterialSectionState.decode` drops their old rows
+while retaining other materials. Source lava uses the [ambient cooling rule](heat-production-and-network.md#lava-and-ambient-cooling).
 
 `SECTION_REPLACED` also resets material identity when the final thermal signatures
 are unchanged. The reset revision prevents old phase requests and checkpoint
@@ -306,7 +307,7 @@ BlockState，坠落使用 vanilla falling-block NBT。规则与验证入口见 [
 选一列，以MOTION_BLOCKING高度图定位，只让命中的表面水调用同一入口；冻结不要求降水。
 `StateTransitionData.hasRandomTransitions`使水不增加方块随机资格，也不在其他方块
 开启的Section中进入通用相变抽样；重载资格变化比较使用同一判断。独立水温/目标算法没有恢复。
-地表积雪/降水与岩浆原生点火继续执行。无记录相变按当地环境初始化焓，把未完成的潜热进度存回已有区块附件。
+地表积雪/降水与岩浆原生点火继续执行。岩浆源按环境温度随机凝固。其他无记录材料相变按当地环境初始化焓，把未完成的潜热进度存回已有区块附件。
 无H记录的自然冻结继续检查 `world_conditions.fluid_boundary_tag`；在线/休眠的完成相变
 按已完成H兑现，不再因这项启动几何约束等待岸边。休眠入口检查完成度，世界转换沿原
 `THERMAL_TRANSITION` 交接原H；其他明确世界限制保留，见[相变提交](thermal-residual-lifecycle.md#自然冻结启动与已完成相变提交)。

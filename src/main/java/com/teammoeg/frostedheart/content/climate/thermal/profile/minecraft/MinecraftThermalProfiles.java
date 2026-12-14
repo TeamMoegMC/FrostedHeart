@@ -22,25 +22,22 @@ package com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft;
 
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
-import com.teammoeg.frostedheart.content.climate.block.stove.IronRoomStoveBlock;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialBoundaryRegistry;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ResolvedThermalSignature;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ThermalSignatureTable;
+import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.GameplayMaterial.Trait;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft.MinecraftRadiationOcclusion;
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.BlockStatePhysicalSource;
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.MinecraftPhysicalSourceProfile;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
-import net.minecraft.tags.BlockTags;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.common.Tags;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
@@ -92,8 +89,9 @@ public final class MinecraftThermalProfiles {
                 coolingData = new ArrayList<>();
         heatingData.add(null);
         coolingData.add(null);
+        var materials = GameplayMaterial.register(blocks);
         var defaults = new StateDefaults();
-        MinecraftMaterialLawCompiler lawCompiler = new MinecraftMaterialLawCompiler(blocks, defaults::capacity);
+        var lawCompiler = new MinecraftMaterialLawCompiler(blocks, materials, defaults::capacity);
         ThermalSignatureTable.Builder signatures = ThermalSignatureTable.builder();
         MinecraftStateThermalTable.Builder states =
                 MinecraftStateThermalTable.builder(
@@ -109,20 +107,24 @@ public final class MinecraftThermalProfiles {
         int transitionStates = 0;
 
         for (Block block : blocks) {
+            var material = materials.getOrDefault(block, GameplayMaterial.GENERIC_SOLID);
+            boolean fullContact = material.has(Trait.FULL_CONTACT);
+            boolean inheritsAir = material.has(Trait.INHERIT_AIR);
+            boolean staticRadiation = staticRadiationEnabled && !material.has(Trait.NO_STATIC_FIRE);
+            boolean fireRadiator = staticRadiation && FHTags.Blocks.STATIC_FIRE_RADIATORS.matches(block);
+            boolean physical = material.capacityJPerK > 0 && !material.has(Trait.REFERENCE_ONLY);
+            int blockId = BuiltInRegistries.BLOCK.getId(block);
+            int ventilationOverride = StateStaticThermalResolver.ventilationOverride(block, material.ventilationOverride);
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 int stateId = Block.BLOCK_STATE_REGISTRY.getId(state);
-                boolean campfire = isCampfire(state);
-                boolean ironStove = block instanceof IronRoomStoveBlock;
-                boolean fullContactStoveOrCampfire = campfire || ironStove;
-                int ventilation = StateStaticThermalResolver.ventilation(state);
+                int ventilation = StateStaticThermalResolver.ventilation(state, ventilationOverride);
                 int profileId = 0;
-                MaterialThermalLaw law = lawCompiler.law(state);
+                var data = physical ? StateTransitionData.getData(state) : null;
+                MaterialThermalLaw law = physical ? lawCompiler.compile(state, data) : null;
                 if (law != null) {
                     boolean phase = law.heating() != null || law.cooling() != null;
-                    GameplayMaterial material = defaults.material(state, stateId);
-                    double conductance = fullContactStoveOrCampfire ? GameplayMaterial.CAMPFIRE.conductance : material.conductance;
-                    double solidBase = ironStove ? GameplayMaterial.METAL.conductance : conductance;
-                    var data = StateTransitionData.getData(state);
+                    double conductance = material.airBase;
+                    double solidBase = material.solidBase;
                     if (data != null && Double.isFinite(data.conductanceWPerK())) {
                         conductance = data.conductanceWPerK();
                         solidBase = conductance;
@@ -132,7 +134,6 @@ public final class MinecraftThermalProfiles {
                     var cooling = data == null ? null : data.cooling();
                     Map<BlockFace, Double> faces = data == null ? Map.of() : data.faceConductanceWPerK();
                     Map<BlockFace, Double> boost = data == null ? Map.of() : data.solidContactBoost();
-                    boolean inheritsAir = material == GameplayMaterial.CROP;
                     BodyKey key = new BodyKey(conductance, solidConductance, law, heating, cooling, faces, boost, inheritsAir);
                     Integer existing = bodyIds.get(key);
                     if (existing == null) {
@@ -149,8 +150,7 @@ public final class MinecraftThermalProfiles {
                     if (phase) transitionStates++;
                     else staticStates++;
                 }
-                // Campfires and room stoves use the same six full faces for direct exchange.
-                int faces = profileId == 0 ? 0 : fullContactStoveOrCampfire ? 0x3f : defaults.shapes.contactFaces(state, ventilation);
+                int faces = profileId == 0 ? 0 : fullContact ? 0x3f : defaults.shapes.contactFaces(state, ventilation);
                 int octants = defaults.octants(state, stateId);
                 int patches = octants < 0 ? ResolvedThermalSignature.patchesForFullFaces(faces)
                         : ResolvedThermalSignature.patchesForOctants(octants);
@@ -159,22 +159,16 @@ public final class MinecraftThermalProfiles {
                                 new ResolvedThermalSignature(
                                         ventilation,
                                         profileId,
-                                        profileId == 0
-                                                ? -1
-                                                : Block.BLOCK_STATE_REGISTRY.getId(state),
+                                        profileId == 0 ? -1 : stateId,
                                         faces,
                                         // Unobstructed space without a material body exchanges heat as air (e.g. fire).
                                         state.isAir() || profileId == 0 && ventilation == 100,
-                                        profileId == 0
-                                                ? -1
-                                                : net.minecraft.core.registries.BuiltInRegistries
-                                                        .BLOCK
-                                                        .getId(block), patches));
+                                        profileId == 0 ? -1 : blockId, patches));
                 int radiationProfileId = 0;
-                if (staticRadiationEnabled && !campfire) {
+                if (staticRadiation) {
                     if (state.getFluidState().is(FluidTags.LAVA)) {
                         radiationProfileId = lavaRadiationProfile;
-                    } else if (FHTags.Blocks.STATIC_FIRE_RADIATORS.matches(state)
+                    } else if (fireRadiator
                             && BlockStatePhysicalSource.forMachineState(state) == null) {
                         radiationProfileId = fireRadiationProfile;
                     }
@@ -216,10 +210,6 @@ public final class MinecraftThermalProfiles {
         return profileEpoch;
     }
 
-    private static boolean isCampfire(BlockState state) {
-        return state.is(Blocks.CAMPFIRE) || state.is(Blocks.SOUL_CAMPFIRE);
-    }
-
     private static double lavaSurfacePowerWPerM2(FHConfig.Common.ThermalRuntime config) {
         double lavaK = config.lavaRadiationTemperatureC.get() + 273.15D;
         double referenceK = config.radiationReferenceTemperatureC.get() + 273.15D;
@@ -228,43 +218,6 @@ public final class MinecraftThermalProfiles {
                 config.effectiveLavaEmissivity.get()
                         * STEFAN_BOLTZMANN_W_PER_M2_K4
                         * (Math.pow(lavaK, 4.0D) - Math.pow(referenceK, 4.0D)));
-    }
-
-    /** Selects the block material defaults before state transition data can override them. */
-    private static GameplayMaterial classify(BlockState state) {
-        if (state.isAir()
-                || state.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock
-                || state.getBlock() instanceof net.minecraft.world.level.block.NetherPortalBlock
-                || state.getBlock() instanceof net.minecraft.world.level.block.EndPortalBlock
-                || state.getBlock() instanceof net.minecraft.world.level.block.EndGatewayBlock
-                || state.getBlock() instanceof net.minecraft.world.level.block.StructureVoidBlock
-                || state.getBlock() instanceof net.minecraft.world.level.block.LightBlock)
-            return null;
-        if (state.is(BlockTags.CROPS) || state.is(Blocks.SUGAR_CANE)) return GameplayMaterial.CROP;
-        if (state.getBlock() instanceof LeavesBlock
-                || state.is(BlockTags.LEAVES)
-                || state.is(BlockTags.SAPLINGS)
-                || state.is(BlockTags.FLOWERS)
-                || state.is(BlockTags.REPLACEABLE)) {
-            return GameplayMaterial.INSULATING_FABRIC;
-        }
-        if (state.is(BlockTags.WOOL) || state.is(BlockTags.WOOL_CARPETS)) {
-            return GameplayMaterial.INSULATING_FABRIC;
-        }
-        if (state.is(Tags.Blocks.GLASS) || state.is(Tags.Blocks.GLASS_PANES)) {
-            return GameplayMaterial.GLASS;
-        }
-        if (isCampfire(state)) return GameplayMaterial.CAMPFIRE;
-        if (isMetal(state)) return GameplayMaterial.METAL;
-        if (isWood(state)) return GameplayMaterial.WOOD;
-        if (isEarth(state)) return GameplayMaterial.EARTH;
-        if (isRock(state) || isMasonry(state)) return GameplayMaterial.MASONRY;
-        return GameplayMaterial.GENERIC_SOLID;
-    }
-
-    /** Fresh material temperature in Celsius, or NaN for ambient initialization. */
-    public static double freshTemperatureC(BlockState state) {
-        return state == Blocks.LAVA.defaultBlockState() ? 1000.0D : Double.NaN;
     }
 
     public static MaterialThermalLaw materialLaw(BlockState state) {
@@ -276,90 +229,28 @@ public final class MinecraftThermalProfiles {
         return profile == null ? null : profile.thermalLaw();
     }
 
-    /** Build-local material defaults shared by the energy-law and contact-geometry passes. */
+    /** Share shape samples between energy references and contact compilation during this build. */
     private static final class StateDefaults {
-        private final GameplayMaterial[] materials = new GameplayMaterial[Block.BLOCK_STATE_REGISTRY.size()];
-        private final short[] occupiedOctants = new short[materials.length];
+        private final short[] occupiedOctants = new short[Block.BLOCK_STATE_REGISTRY.size()];
         private final StateStaticThermalResolver shapes = new StateStaticThermalResolver();
 
-        StateDefaults() {
-            for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
-                int id = Block.BLOCK_STATE_REGISTRY.getId(state);
-                if (id >= 0 && id < materials.length) {
-                    materials[id] = classify(state);
-                    occupiedOctants[id] = (short) shapes.occupiedOctants(state);
-                }
-            }
-        }
-
-        GameplayMaterial material(BlockState state, int id) {
-            return id >= 0 && id < materials.length ? materials[id] : classify(state);
-        }
-
+        // The resolver returns -1 or a nonempty mask. Zero marks an unsampled state.
         int octants(BlockState state, int id) {
-            return id >= 0 && id < materials.length ? occupiedOctants[id] : shapes.occupiedOctants(state);
+            if (id < 0 || id >= occupiedOctants.length) return shapes.occupiedOctants(state);
+            if (occupiedOctants[id] == 0) occupiedOctants[id] = (short) shapes.occupiedOctants(state);
+            return occupiedOctants[id];
         }
 
-        double capacity(BlockState state) {
-            int id = Block.BLOCK_STATE_REGISTRY.getId(state);
-            GameplayMaterial material = material(state, id);
-            if (material == null) return 0;
+        double capacity(BlockState state, GameplayMaterial material) {
+            if (state.isAir() || material.capacityJPerK == 0) return 0;
             if (state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) {
                 return WATER_CAPACITY_J_PER_K * state.getFluidState().getAmount() / 8.0;
             }
-            int octants = octants(state, id);
+            int octants = octants(state, Block.BLOCK_STATE_REGISTRY.getId(state));
             double volume = octants < 0 ? 1 : Integer.bitCount(octants) / 8.0;
-            return 6 * material.capacity * volume
+            return material.capacityJPerK * volume
                     + (state.getFluidState().is(FluidTags.WATER) ? WATERLOGGED_CAPACITY_J_PER_K : 0);
         }
-    }
-
-    private static boolean isMetal(BlockState state) {
-        return FHTags.Blocks.METAL_MACHINES.matches(state)
-                || state.is(BlockTags.ANVIL)
-                || state.is(Tags.Blocks.STORAGE_BLOCKS_IRON)
-                || state.is(Tags.Blocks.STORAGE_BLOCKS_GOLD)
-                || state.is(Tags.Blocks.STORAGE_BLOCKS_COPPER)
-                || state.is(Tags.Blocks.STORAGE_BLOCKS_NETHERITE)
-                || state.is(Tags.Blocks.STORAGE_BLOCKS_RAW_IRON)
-                || state.is(Tags.Blocks.STORAGE_BLOCKS_RAW_GOLD)
-                || state.is(Tags.Blocks.STORAGE_BLOCKS_RAW_COPPER);
-    }
-
-    private static boolean isWood(BlockState state) {
-        return FHTags.Blocks.WOODEN_MACHINES.matches(state)
-                || state.is(BlockTags.LOGS)
-                || state.is(BlockTags.PLANKS)
-                || state.is(BlockTags.WOODEN_DOORS)
-                || state.is(BlockTags.WOODEN_STAIRS)
-                || state.is(BlockTags.WOODEN_SLABS)
-                || state.is(BlockTags.WOODEN_FENCES)
-                || state.is(BlockTags.WOODEN_TRAPDOORS)
-                || state.is(BlockTags.MINEABLE_WITH_AXE);
-    }
-
-    private static boolean isEarth(BlockState state) {
-        return FHTags.Blocks.SOIL.matches(state)
-                || state.is(BlockTags.DIRT)
-                || state.is(BlockTags.SAND)
-                || state.is(Tags.Blocks.GRAVEL)
-                || state.is(BlockTags.MINEABLE_WITH_SHOVEL);
-    }
-
-    private static boolean isRock(BlockState state) {
-        return state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.BASE_STONE_NETHER)
-                || state.is(Tags.Blocks.STONE) || state.is(Tags.Blocks.COBBLESTONE)
-                || state.is(Tags.Blocks.ORES);
-    }
-
-    private static boolean isMasonry(BlockState state) {
-        return state.is(BlockTags.STONE_BRICKS)
-                || state.is(BlockTags.TERRACOTTA)
-                || state.is(Tags.Blocks.END_STONES)
-                || state.is(Tags.Blocks.NETHERRACK)
-                || state.is(Tags.Blocks.OBSIDIAN)
-                || state.is(Tags.Blocks.SANDSTONE)
-                || state.is(BlockTags.MINEABLE_WITH_PICKAXE);
     }
 
     public record Snapshot(
@@ -388,25 +279,4 @@ public final class MinecraftThermalProfiles {
             StateTransitionData.Edge heating,
             StateTransitionData.Edge cooling, Map<BlockFace, Double> faces, Map<BlockFace, Double> solidBoosts,
             boolean inheritsAirOnPlacement) {}
-
-    private enum GameplayMaterial {
-        INSULATING_FABRIC(0.12D, 120.0D),
-        CROP(2.5D, 120.0D),
-        WOOD(0.45D, 450.0D),
-        // Effective mean body temperature: StateDefaults.capacity multiplies this reference amount by six (390 J/K).
-        CAMPFIRE(1.5D, 65.0D),
-        EARTH(1.0D, 1_100.0D),
-        MASONRY(1.4D, 900.0D),
-        GLASS(0.7D, 250.0D),
-        METAL(6.0D, 700.0D),
-        GENERIC_SOLID(1.0D, 650.0D);
-
-        private final double conductance;
-        private final double capacity;
-
-        GameplayMaterial(double conductance, double capacity) {
-            this.conductance = conductance;
-            this.capacity = capacity;
-        }
-    }
 }
