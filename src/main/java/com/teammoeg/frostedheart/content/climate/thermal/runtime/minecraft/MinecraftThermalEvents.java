@@ -17,17 +17,19 @@
  *
  */
 
-/* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft;
 
-import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.DormantChunkThermalState;
-import com.teammoeg.frostedheart.content.climate.thermal.runtime.async.ThermalWorkerPool;
 import com.teammoeg.frostedheart.FHMain;
-
+import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.DormantChunkThermalState;
+import com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalDiagnostics;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.chunk.ImposterProtoChunk;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraftforge.event.TagsUpdatedEvent;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.level.ChunkDataEvent;
 import net.minecraftforge.event.level.ChunkEvent;
@@ -35,12 +37,10 @@ import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.event.server.ServerStartingEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.TagsUpdatedEvent;
-import net.minecraftforge.server.ServerLifecycleHooks;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.LogicalSide;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.server.ServerLifecycleHooks;
 
 /** Forge lifecycle entry points used by the production thermal runtime. */
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
@@ -51,21 +51,27 @@ public final class MinecraftThermalEvents {
     @SubscribeEvent
     public static void onServerStarting(ServerStartingEvent event) {
         DormantThermalMaintenance.clear();
-        ThermalWorkerPool.startShared();
     }
 
     @SubscribeEvent
     public static void onTagsUpdated(TagsUpdatedEvent event) {
-        if (event.getUpdateCause() != TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) return;
+        if (event.getUpdateCause() != TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) {
+            return;
+        }
+        MinecraftThermalInput.invalidateGameplayProfilesForRecipeReload();
         var server = ServerLifecycleHooks.getCurrentServer();
-        if (server != null) MinecraftThermalInput.bootstrapLoadedSources(server);
+        if (server != null) {
+            MinecraftThermalInput.bootstrapLoadedSources(server);
+        }
     }
 
     @SubscribeEvent
     public static void onChunkDataLoad(ChunkDataEvent.Load event) {
-        var stageObserver = com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalDiagnostics.observer;
+        ThermalDiagnostics.Observer stageObserver = ThermalDiagnostics.observer;
         boolean observeStage = stageObserver != null;
-        if (observeStage) stageObserver.stage("thermal_data_load", true);
+        if (observeStage) {
+            stageObserver.stage("thermal_data_load", true);
+        }
         try {
             if (event.getStatus() != ChunkStatus.ChunkType.LEVELCHUNK
                     || !(event.getChunk() instanceof LevelChunk chunk)) {
@@ -77,15 +83,20 @@ public final class MinecraftThermalEvents {
                             event.getData(),
                             chunk.getSectionYFromSectionIndex(0),
                             chunk.getSections().length));
-        } finally { if (observeStage) stageObserver.stage("thermal_data_load", false); }
-
+        } finally {
+            if (observeStage) {
+                stageObserver.stage("thermal_data_load", false);
+            }
+        }
     }
 
     @SubscribeEvent
     public static void onChunkDataSave(ChunkDataEvent.Save event) {
-        var stageObserver = com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalDiagnostics.observer;
+        ThermalDiagnostics.Observer stageObserver = ThermalDiagnostics.observer;
         boolean observeStage = stageObserver != null;
-        if (observeStage) stageObserver.stage("thermal_data_save", true);
+        if (observeStage) {
+            stageObserver.stage("thermal_data_save", true);
+        }
         try {
             LevelChunk chunk = fullChunk(event.getChunk());
             if (chunk == null) {
@@ -107,35 +118,44 @@ public final class MinecraftThermalEvents {
                 stageObserver.stage("thermal_data_save", false);
             }
         }
-
     }
 
     @SubscribeEvent
     public static void onChunkLoad(ChunkEvent.Load event) {
-        var stageObserver = com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalDiagnostics.observer;
+        ThermalDiagnostics.Observer stageObserver = ThermalDiagnostics.observer;
         boolean observeStage = stageObserver != null;
-        if (observeStage) stageObserver.stage("thermal_chunk_load", true);
+        if (observeStage) {
+            stageObserver.stage("thermal_chunk_load", true);
+        }
         try {
             if (event.getLevel() instanceof ServerLevel level
                     && event.getChunk() instanceof LevelChunk chunk) {
                 MinecraftThermalInput.onChunkLoad(level, chunk);
             }
-        } finally { if (observeStage) stageObserver.stage("thermal_chunk_load", false); }
-
+        } finally {
+            if (observeStage) {
+                stageObserver.stage("thermal_chunk_load", false);
+            }
+        }
     }
 
     @SubscribeEvent
     public static void onChunkUnload(ChunkEvent.Unload event) {
-        var stageObserver = com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalDiagnostics.observer;
+        ThermalDiagnostics.Observer stageObserver = ThermalDiagnostics.observer;
         boolean observeStage = stageObserver != null;
-        if (observeStage) stageObserver.stage("thermal_chunk_unload", true);
+        if (observeStage) {
+            stageObserver.stage("thermal_chunk_unload", true);
+        }
         try {
             if (event.getLevel() instanceof ServerLevel level
                     && event.getChunk() instanceof LevelChunk chunk) {
                 MinecraftThermalInput.onChunkUnload(level, chunk);
             }
-        } finally { if (observeStage) stageObserver.stage("thermal_chunk_unload", false); }
-
+        } finally {
+            if (observeStage) {
+                stageObserver.stage("thermal_chunk_unload", false);
+            }
+        }
     }
 
     @SubscribeEvent
@@ -150,17 +170,14 @@ public final class MinecraftThermalEvents {
 
     @SubscribeEvent
     public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+        if (event.getEntity() instanceof ServerPlayer player) {
             MinecraftThermalInput.onPlayerLogout(player);
         }
     }
 
     @SubscribeEvent
-    public static void onPlayerChangedDimension(
-            PlayerEvent.PlayerChangedDimensionEvent event
-    ) {
-        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player
-                && player.getServer() != null) {
+    public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && player.getServer() != null) {
             ServerLevel previous = player.getServer().getLevel(event.getFrom());
             if (previous != null) {
                 MinecraftThermalInput.onPlayerChangedDimension(player, previous);
@@ -191,14 +208,18 @@ public final class MinecraftThermalEvents {
 
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase == TickEvent.Phase.END) DormantThermalMaintenance.tick();
+        if (event.phase == TickEvent.Phase.END) {
+            DormantThermalMaintenance.tick();
+        }
     }
 
-    private static LevelChunk fullChunk(net.minecraft.world.level.chunk.ChunkAccess chunk) {
+    private static LevelChunk fullChunk(ChunkAccess chunk) {
         if (chunk instanceof LevelChunk levelChunk) {
             return levelChunk;
         }
-        return chunk instanceof ImposterProtoChunk imposter
-                ? imposter.getWrapped() : null;
+        if (chunk instanceof ImposterProtoChunk imposter) {
+            return imposter.getWrapped();
+        }
+        return null;
     }
 }

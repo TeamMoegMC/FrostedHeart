@@ -36,11 +36,37 @@ import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.block.AbstractBannerBlock;
+import net.minecraft.world.level.block.BasePressurePlateBlock;
+import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ButtonBlock;
+import net.minecraft.world.level.block.CandleBlock;
+import net.minecraft.world.level.block.CarpetBlock;
+import net.minecraft.world.level.block.CeilingHangingSignBlock;
+import net.minecraft.world.level.block.ChainBlock;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.EndRodBlock;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.FlowerPotBlock;
+import net.minecraft.world.level.block.IronBarsBlock;
+import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.LightningRodBlock;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.RedStoneWireBlock;
+import net.minecraft.world.level.block.ScaffoldingBlock;
+import net.minecraft.world.level.block.SignBlock;
+import net.minecraft.world.level.block.TorchBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.TripWireBlock;
+import net.minecraft.world.level.block.TripWireHookBlock;
+import net.minecraft.world.level.block.WallHangingSignBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraftforge.common.Tags;
 import net.minecraftforge.registries.ForgeRegistries;
 
@@ -133,7 +159,7 @@ public final class MinecraftThermalProfiles {
                     var cooling = data == null ? null : data.cooling();
                     Map<BlockFace, Double> faces = data == null ? Map.of() : data.faceConductanceWPerK();
                     Map<BlockFace, Double> boost = data == null ? Map.of() : data.solidContactBoost();
-                    boolean inheritsAir = material == GameplayMaterial.CROP;
+                    boolean inheritsAir = material == GameplayMaterial.CROP || isOpenablePassageBlock(block);
                     BodyKey key = new BodyKey(conductance, solidConductance, law, heating, cooling, faces, boost, inheritsAir);
                     Integer existing = bodyIds.get(key);
                     if (existing == null) {
@@ -155,22 +181,26 @@ public final class MinecraftThermalProfiles {
                 int octants = defaults.octants(state, stateId);
                 int patches = octants < 0 ? ResolvedThermalSignature.patchesForFullFaces(faces)
                         : ResolvedThermalSignature.patchesForOctants(octants);
+                boolean airCell = state.isAir() || (profileId == 0 && (ventilation == 100 || isAirPassage(state)));
+                int permeability = airPermeability(state, airCell, ventilation, profileId);
+                int floorScale = floorConductanceScale(state, airCell);
+                int blockTypeId = profileId != 0 || isOpenablePassageBlock(block)
+                        ? net.minecraft.core.registries.BuiltInRegistries.BLOCK.getId(block)
+                        : -1;
                 int signatureId =
                         signatures.intern(
                                 new ResolvedThermalSignature(
-                                        ventilation,
+                                        airCell ? Math.max(ventilation, permeability) : ventilation,
                                         profileId,
                                         profileId == 0
                                                 ? -1
                                                 : Block.BLOCK_STATE_REGISTRY.getId(state),
                                         faces,
-                                        // Unobstructed space without a material body exchanges heat as air (e.g. fire).
-                                        state.isAir() || profileId == 0 && ventilation == 100,
-                                        profileId == 0
-                                                ? -1
-                                                : net.minecraft.core.registries.BuiltInRegistries
-                                                        .BLOCK
-                                                        .getId(block), patches));
+                                        airCell,
+                                        blockTypeId,
+                                        patches,
+                                        permeability,
+                                        floorScale));
                 int radiationProfileId = 0;
                 if (staticRadiationEnabled && !campfire) {
                     if (state.getFluidState().is(FluidTags.LAVA)) {
@@ -251,7 +281,10 @@ public final class MinecraftThermalProfiles {
         if (state.is(BlockTags.CROPS) || state.is(Blocks.SUGAR_CANE)) {
             return GameplayMaterial.CROP;
         }
-        if (state.is(BlockTags.WOOL) || state.is(BlockTags.WOOL_CARPETS)) {
+        if (isAirPassage(state)) {
+            return null;
+        }
+        if (state.is(BlockTags.WOOL)) {
             return GameplayMaterial.INSULATING_FABRIC;
         }
         if (state.getBlock() instanceof LeavesBlock || state.is(BlockTags.LEAVES)) {
@@ -279,6 +312,76 @@ public final class MinecraftThermalProfiles {
             return GameplayMaterial.MASONRY;
         }
         return GameplayMaterial.GENERIC_SOLID;
+    }
+
+    private static boolean isOpenablePassageBlock(Block block) {
+        return block instanceof DoorBlock
+                || block instanceof TrapDoorBlock
+                || block instanceof FenceGateBlock;
+    }
+
+    private static boolean isSemiPermeableGrate(BlockState state) {
+        Block block = state.getBlock();
+        if (block instanceof IronBarsBlock && !state.is(Tags.Blocks.GLASS_PANES)) {
+            return true;
+        }
+        return block instanceof FenceBlock
+                || block instanceof ChainBlock
+                || block instanceof LadderBlock
+                || block instanceof ScaffoldingBlock;
+    }
+
+    private static boolean isAirPassage(BlockState state) {
+        if (!state.getFluidState().isEmpty()) {
+            return false;
+        }
+        Block block = state.getBlock();
+        if (isOpenablePassageBlock(block)) {
+            return state.hasProperty(BlockStateProperties.OPEN) && state.getValue(BlockStateProperties.OPEN);
+        }
+        if (block instanceof CarpetBlock || state.is(BlockTags.WOOL_CARPETS)) {
+            return true;
+        }
+        if (isSemiPermeableGrate(state)) {
+            return true;
+        }
+        return block instanceof TorchBlock
+                || block instanceof SignBlock
+                || block instanceof CeilingHangingSignBlock
+                || block instanceof WallHangingSignBlock
+                || block instanceof AbstractBannerBlock
+                || block instanceof ButtonBlock
+                || block instanceof BasePressurePlateBlock
+                || block instanceof LeverBlock
+                || block instanceof BaseRailBlock
+                || block instanceof RedStoneWireBlock
+                || block instanceof TripWireBlock
+                || block instanceof TripWireHookBlock
+                || block instanceof CandleBlock
+                || block instanceof EndRodBlock
+                || block instanceof LightningRodBlock
+                || block instanceof FlowerPotBlock;
+    }
+
+    private static int airPermeability(BlockState state, boolean airCell, int ventilation, int profileId) {
+        if (airCell) {
+            if (isSemiPermeableGrate(state)) {
+                return 75;
+            }
+            return ventilation == 0 ? 100 : ventilation;
+        }
+        if (profileId != 0 && state.getFluidState().isEmpty()
+                && (state.is(BlockTags.CROPS) || state.is(Blocks.SUGAR_CANE))) {
+            return 80;
+        }
+        return 0;
+    }
+
+    private static int floorConductanceScale(BlockState state, boolean airCell) {
+        if (airCell && (state.getBlock() instanceof CarpetBlock || state.is(BlockTags.WOOL_CARPETS))) {
+            return 25;
+        }
+        return 100;
     }
 
     private static boolean isAirLikeFoliage(BlockState state) {

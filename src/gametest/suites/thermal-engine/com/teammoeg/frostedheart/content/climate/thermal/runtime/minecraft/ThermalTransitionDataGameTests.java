@@ -226,7 +226,9 @@ public final class ThermalTransitionDataGameTests {
                     MinecraftThermalInput.tryMaterialPhaseAtRandomTick(level, level.getChunkAt(pos), pos, lava);
                     helper.assertTrue(level.getBlockState(pos) == lava, "First random tick preserves hot lava");
                     var owner = ThermalLoadedWorldGameTests.owner(level, pos);
-                    helper.assertTrue(owner == null || owner.page() == null, "Dormant lava needs no numerical Page");
+                    int localBlock = (pos.getX() & 15) | ((pos.getZ() & 15) << 4) | ((pos.getY() & 15) << 8);
+                    helper.assertTrue(owner == null || !owner.ownsMaterialPosition(localBlock),
+                            "Dormant lava needs no numerical tile");
                     boolean applied = MinecraftPhaseController.applyDormantTransition(level, pos, lava, edge,
                             edge.targetEnthalpyJ(), level.getGameTime());
                     helper.assertTrue(applied == (y > -55), "lava height condition at Y=" + y);

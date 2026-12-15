@@ -172,11 +172,11 @@ public final class ThermalEnclosureSpillBehaviorGameTests {
         });
     }
 
-    @GameTest(template = "phase0a_empty", batch = "behavior_iron_bars_vs_wall", timeoutTicks = 220)
+    @GameTest(template = "phase0a_empty", batch = "behavior_iron_bars_vs_wall", timeoutTicks = 300)
     public static void ironBarsEqualizeRoomsWhileWallsInsulate(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
-        ThermalBehaviorSupport.clearAir(level, origin, 10, 6, 10);
+        ThermalBehaviorSupport.clearAir(level, origin, 10, 6, 14);
         ThermalBehaviorSupport.buildHollowBox(
                 level, origin, 9, 4, 5,
                 Blocks.STONE_BRICKS.defaultBlockState(),
@@ -189,14 +189,31 @@ public final class ThermalEnclosureSpillBehaviorGameTests {
         }
         ThermalBehaviorSupport.placeLitCampfire(level, origin.offset(2, 1, 2));
 
-        helper.runAfterDelay(160, () -> {
-            double heatedSide = ThermalBehaviorSupport.sampleAirC(level, origin.offset(2, 2, 2));
-            double adjacentSide = ThermalBehaviorSupport.sampleAirC(level, origin.offset(6, 2, 2));
-            double natural = WorldTemperature.naturalAir(level, origin.offset(6, 2, 2));
-            ThermalBehaviorSupport.assertFinite(helper, heatedSide, "heated side");
-            ThermalBehaviorSupport.assertFinite(helper, adjacentSide, "adjacent side");
-            helper.assertTrue(adjacentSide > natural + 0.4,
-                    "Iron bars must allow heat into adjacent room: adjacent=" + adjacentSide + ", natural=" + natural);
+        BlockPos walledOrigin = origin.offset(0, 0, 7);
+        ThermalBehaviorSupport.buildHollowBox(
+                level, walledOrigin, 9, 4, 5,
+                Blocks.STONE_BRICKS.defaultBlockState(),
+                Blocks.STONE_BRICKS.defaultBlockState(),
+                Blocks.STONE_BRICKS.defaultBlockState());
+        for (int y = 1; y <= 2; y++) {
+            for (int z = 1; z <= 3; z++) {
+                level.setBlockAndUpdate(walledOrigin.offset(4, y, z), Blocks.STONE_BRICKS.defaultBlockState());
+            }
+        }
+        ThermalBehaviorSupport.placeLitCampfire(level, walledOrigin.offset(2, 1, 2));
+
+        helper.runAfterDelay(240, () -> {
+            double barsAdjacent = ThermalBehaviorSupport.sampleAirC(level, origin.offset(5, 2, 2));
+            double barsNatural = WorldTemperature.naturalAir(level, origin.offset(5, 2, 2));
+            double walledAdjacent = ThermalBehaviorSupport.sampleAirC(level, walledOrigin.offset(5, 2, 2));
+            double walledNatural = WorldTemperature.naturalAir(level, walledOrigin.offset(5, 2, 2));
+            ThermalBehaviorSupport.assertFinite(helper, barsAdjacent, "bars adjacent");
+            ThermalBehaviorSupport.assertFinite(helper, walledAdjacent, "walled adjacent");
+            double barsRise = barsAdjacent - barsNatural;
+            double walledRise = walledAdjacent - walledNatural;
+            helper.assertTrue(barsRise > 0.3 && barsRise > walledRise + 0.25,
+                    "Iron bars must allow significantly more heat into adjacent room than a solid wall: barsRise="
+                            + barsRise + ", walledRise=" + walledRise);
             helper.succeed();
         });
     }

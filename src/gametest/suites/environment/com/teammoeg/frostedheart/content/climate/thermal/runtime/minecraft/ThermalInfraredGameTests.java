@@ -43,10 +43,9 @@ import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.DormantChunkThermalState;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MaterialSectionState;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MinecraftThermalChunkAttachment;
-import com.teammoeg.frostedheart.content.climate.thermal.query.QueryPublication;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft.BlockRadiationIndex;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput.InfraredSnapshot;
-import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPageManager;
+import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
 import com.teammoeg.frostedheart.util.mixin.ICampfireExtra;
 
 import io.netty.buffer.ByteBufUtil;
@@ -110,7 +109,7 @@ public final class ThermalInfraredGameTests {
         var chunk = level.getChunkAt(p);
         var attachment = (MinecraftThermalChunkAttachment) (Object) chunk;
         var previous = attachment.frostedheart$getDormantThermalState();
-        var saved = ThermalMaterialBehaviorGameTests.storedBrick(helper, p, 20.12);
+        var saved = ThermalStoredFixtureSupport.storedBrick(helper, p, 20.12);
         var stored = new DormantChunkThermalState(chunk.getSectionYFromSectionIndex(0), chunk.getSections().length);
         int section = p.getY() >> 4, block = (p.getX() & 15) | (p.getZ() & 15) << 4 | (p.getY() & 15) << 8;
         stored.replaceMaterials(section, saved);
@@ -159,16 +158,13 @@ public final class ThermalInfraredGameTests {
     public static void warmedMaterialRemainsVisibleAfterTheRuntimeCloses(GameTestHelper helper) {
         LiveFixture f = new LiveFixture(helper);
         helper.startSequence().thenWaitUntil(() -> {
-            // Set a known residual on the published body. The campfire flux is exercised separately in surface_live.
-            var pages = ThermalLoadedWorldGameTests.<MinecraftPageManager>read(f.input, "pages");
-            var page = pages.handle(SectionPos.asLong(f.wall));
-            QueryPublication queries = read(f.input, "queryPublication");
-            var body = new com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField.Sample();
-            helper.assertTrue(page != null && page.currentPublication() != null && queries.fixedState() != null
-                    && queries.fixedState().read(f.wall.asLong(), true, body), "publish the real wall body");
-            int local = (f.wall.getX() & 15) | (f.wall.getZ() & 15) << 4 | (f.wall.getY() & 15) << 8;
+            TiledThermalField field = MinecraftThermalInput.liveFieldForObservation(f.level);
+            var body = new TiledThermalField.Sample();
+            helper.assertTrue(field != null && field.idle()
+                    && field.hasPublishedSection(SectionPos.asLong(f.wall))
+                    && field.read(f.wall.asLong(), true, body), "publish the real wall body");
             double warmC = body.naturalC() + 5;
-            helper.assertTrue(queries.publishFixedMaterialControl(page.currentPublication(), local, body.materialGeneration(),
+            helper.assertTrue(field.applyMaterialControl(f.wall.asLong(), body.materialGeneration(),
                     body.law().enthalpyAtTemperature(warmC), body.law().initialBranch(warmC), false, 0),
                     "apply a finite 5 C material residual");
             helper.assertTrue(Math.abs(WorldTemperature.getTempAtBlock(f.level, f.wall) - warmC) < .001,
@@ -198,17 +194,19 @@ public final class ThermalInfraredGameTests {
             var attachment = (MinecraftThermalChunkAttachment) (Object) chunk;
             var previous = attachment.frostedheart$getDormantThermalState();
             try {
-                MinecraftPageManager pages = read(f.input, "pages");
-                var page = pages.handle(SectionPos.asLong(f.wall)).currentPublication();
+                TiledThermalField field = MinecraftThermalInput.liveFieldForObservation(f.level);
+                long liveBricks = field == null ? 0L : field.allocatedBricks(SectionPos.asLong(f.wall));
                 int remoteBrick = 0;
-                while (remoteBrick < 64 && page.brick(remoteBrick).firstSlot() >= 0) remoteBrick++;
+                while (remoteBrick < 64 && (liveBricks & (1L << remoteBrick)) != 0L) {
+                    remoteBrick++;
+                }
                 helper.assertTrue(remoteBrick < 64, "fixture needs a nonresident Brick in the live Page");
                 BlockPos remote = new BlockPos((f.wall.getX() & ~15) + (remoteBrick & 3) * 4 + 1,
                         (f.wall.getY() & ~15) + (remoteBrick >>> 4) * 4 + 1,
                         (f.wall.getZ() & ~15) + (remoteBrick >>> 2 & 3) * 4 + 1);
                 f.level.setBlockAndUpdate(remote, Blocks.STONE.defaultBlockState());
-                var savedLive = ThermalMaterialBehaviorGameTests.storedBrick(helper, f.wall, 99);
-                var savedRemote = ThermalMaterialBehaviorGameTests.storedBrick(helper, remote, 45);
+                var savedLive = ThermalStoredFixtureSupport.storedBrick(helper, f.wall, 99);
+                var savedRemote = ThermalStoredFixtureSupport.storedBrick(helper, remote, 45);
                 var saved = MaterialSectionState.merge(savedLive, savedRemote, 1L << remoteBrick);
                 var stored = new DormantChunkThermalState(chunk.getSectionYFromSectionIndex(0), chunk.getSections().length);
                 int section = remote.getY() >> 4;
@@ -354,8 +352,7 @@ public final class ThermalInfraredGameTests {
         }).thenExecute(() -> {
             try {
                 InfraredSnapshot prior = baseline[0];
-                QueryPublication queries = read(f.input, "queryPublication");
-                queries.close();
+                MinecraftThermalInput.closeActiveLevel(f.level);
                 InfraredSnapshot unavailable = sample(f.player, prior, false, prior.presence());
                 helper.assertTrue(unavailable != null && !unavailable.readable() && unavailable.full(),
                         "closed publication must commit a field-only full");
@@ -649,32 +646,21 @@ public final class ThermalInfraredGameTests {
         return sample.temperatureC();
     }
     private static double material(MinecraftThermalInput input, BlockPos p) {
-        MinecraftPageManager pages=read(input,"pages");
-        var owner=pages.loadedSectionOrAttach(SectionPos.asLong(p));
-        var handle=owner==null?null:owner.page();
-        var publication=handle==null?null:handle.currentPublication();
-        if(publication==null) return Double.NaN;
-        var brick=publication.brickAt(p.getX()&15,p.getY()&15,p.getZ()&15);
-        if(brick.blockLayout()==null || brick.firstSlot()<0) return Double.NaN;
-        int node=brick.blockLayout().nodeAt((p.getX()&3)|(p.getZ()&3)<<2|(p.getY()&3)<<4);
-        if(node<0 || (brick.blockLayout().materialNodeMask() & 1L<<node)==0) return Double.NaN;
-        QueryPublication queries=read(input,"queryPublication"); var sample=new QueryPublication.MutableSample();
-        var reader = new QueryPublication.ReadCursor();
-        try {
-            return queries.beginRead(reader) && reader.tryRead(publication,
-                    (p.getX() & 15) | (p.getZ() & 15) << 4 | (p.getY() & 15) << 8, publication.topologyGeneration(), sample)
-                    ? sample.temperatureC() : Double.NaN;
-        } finally { reader.clear(); }
+        TiledThermalField field = read(input, "field");
+        if (field == null || !field.hasPublishedSection(SectionPos.asLong(p))) {
+            return Double.NaN;
+        }
+        var sample = new TiledThermalField.Sample();
+        return field.read(p.asLong(), true, sample) ? sample.temperatureC() : Double.NaN;
     }
+
     private static double rawAir(MinecraftThermalInput input, BlockPos p) {
-        MinecraftPageManager pages=read(input,"pages"); var owner=pages.loadedSectionOrAttach(SectionPos.asLong(p));
-        var publication=owner==null||owner.page()==null?null:owner.page().currentPublication();
-        if(publication==null) return Double.NaN;
-        int slot=publication.resolveAirPoint(p.getX()&15,p.getY()&15,p.getZ()&15);
-        if(slot<0) return Double.NaN;
-        var brick=publication.brickAt(p.getX()&15,p.getY()&15,p.getZ()&15);
-        QueryPublication queries=read(input,"queryPublication"); var sample=new QueryPublication.MutableSample();
-        return queries.tryReadAir(p.getX() + .5, p.getY() + .5, p.getZ() + .5, sample) ? sample.temperatureC() : Double.NaN;
+        TiledThermalField field = read(input, "field");
+        if (field == null || !field.hasPublishedSection(SectionPos.asLong(p))) {
+            return Double.NaN;
+        }
+        var sample = new TiledThermalField.Sample();
+        return field.sampleAir(p.getX() + 0.5D, p.getY() + 0.5D, p.getZ() + 0.5D, sample) ? sample.temperatureC() : Double.NaN;
     }
     private static void expectMissing(GameTestHelper h, InfraredSnapshot s, BlockPos p, boolean explicit) {
         Short value = temperature(s,p);

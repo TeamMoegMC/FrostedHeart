@@ -16,8 +16,8 @@ import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
-import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ContinuousAirProductionGameTests.room;
-import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ContinuousAirProductionGameTests.useItem;
+import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalLoadedWorldGameTests.room;
+import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalLoadedWorldGameTests.useItem;
 
 @GameTestHolder("frostedheart_production")
 @PrefixGameTestTemplate(false)
@@ -58,11 +58,11 @@ public final class ContinuousAirInfraredProductionGameTests {
             if (level.getGameTime() % 200 == 0) {
                 boolean available = MinecraftThermalInput.sampleMaterialTemperature(level, nearWall, material);
                 com.teammoeg.frostedheart.FHMain.LOGGER.info(
-                        "THERMAL_ARCHITECTURE_IR_REPLACEMENT,tick={},near={},available={},source={},nearChunkLoaded={},farChunkLoaded={},worker={},geometry={}",
+                        "THERMAL_ARCHITECTURE_IR_REPLACEMENT,tick={},near={},available={},source={},nearChunkLoaded={},farChunkLoaded={},worker={}",
                         level.getGameTime(), nearWall, available, material.source(),
                         level.getChunkSource().getChunkNow(nearWall.getX() >> 4, nearWall.getZ() >> 4) != null,
                         level.getChunkSource().getChunkNow(farWall.getX() >> 4, farWall.getZ() >> 4) != null,
-                        MinecraftThermalInput.describeWorkerProgress(level), MinecraftThermalInput.describeGeometryInvalidations(level));
+                        MinecraftThermalInput.describeWorkerProgress(level));
             }
             helper.assertTrue(MinecraftThermalInput.sampleMaterialTemperature(level, nearWall, material)
                             && material.source() == MaterialSample.Source.LIVE,
@@ -71,11 +71,11 @@ public final class ContinuousAirInfraredProductionGameTests {
             boolean nearMatches = snapshot != null && snapshot.readable() && matchesMaterial(snapshot, level, nearWall);
             boolean farMatches = nearMatches && matchesMaterial(snapshot, level, farWall);
             if (level.getGameTime() % 200 == 0) com.teammoeg.frostedheart.FHMain.LOGGER.info(
-                    "THERMAL_ARCHITECTURE_IR_REPLACEMENT_RECORDS,tick={},snapshotPresent={},readable={},nearEncoded={},nearC={},nearMatches={},farEncoded={},farMatches={},reader={}",
+                    "THERMAL_ARCHITECTURE_IR_REPLACEMENT_RECORDS,tick={},snapshotPresent={},readable={},nearEncoded={},nearC={},nearMatches={},farEncoded={},farMatches={},budgetBytes={}",
                     level.getGameTime(), snapshot != null, snapshot != null && snapshot.readable(),
                     snapshot == null ? null : infraredTemperature(snapshot, nearWall), material.temperatureC(), nearMatches,
                     snapshot == null ? null : infraredTemperature(snapshot, farWall), farMatches,
-                    MinecraftThermalInput.queryPublicationForObservation(level).describeReaderMemory());
+                    MinecraftThermalInput.thermalBudgetUsedBytes());
             helper.assertTrue(nearMatches && farMatches,
                     "replacing one material must retain both infrared Pages");
         }).thenExecute(() -> {

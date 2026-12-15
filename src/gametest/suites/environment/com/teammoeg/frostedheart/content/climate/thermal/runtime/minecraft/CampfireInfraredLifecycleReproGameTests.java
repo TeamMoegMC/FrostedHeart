@@ -29,8 +29,8 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 import java.util.Arrays;
 
-import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ContinuousAirProductionGameTests.room;
-import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ContinuousAirProductionGameTests.useItem;
+import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalLoadedWorldGameTests.room;
+import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalLoadedWorldGameTests.useItem;
 
 /** Replays the reported world actions while retaining two independent infrared client baselines. */
 @GameTestHolder("frostedheart_repro")

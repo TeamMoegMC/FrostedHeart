@@ -78,7 +78,8 @@ public final class ThermalDormantCoolingGameTests {
             for (long tick : new long[]{0, 36000, 72000}) {
                 sample.setStored(6000, law, (byte) 0, 0);
                 DormantThermalCooling.project(sample, tick, -20, DormantThermalCooling.rate(1800));
-                double air = state.admissionCut(0, tick, 1800, -20).meanTemperatureC(0);
+                double air = state.air(0).spatialAir().meanC(0, -20, tick, DormantThermalCooling.rate(1800),
+                        state.air(0).savedGameTick());
                 near(helper, air, sample.temperatureC(), "Air and material share sensible cooling");
                 near(helper, tick == 0 ? 20 : tick == 36000 ? 0 : -10, air, "half-life result without save drift");
                 helper.assertTrue(sample.source() == MaterialSample.Source.STORED,
@@ -428,7 +429,7 @@ public final class ThermalDormantCoolingGameTests {
         try {
             attachment.frostedheart$setDormantThermalState(stored);
             applying.set(new MinecraftPhaseController.Mutation(p.asLong(),
-                    com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ResolvedGeometryBatch.MaterialChanges.THERMAL_TRANSITION,
+                    MaterialSectionState.CAUSE_THERMAL_TRANSITION,
                     Blocks.STONE.defaultBlockState(), Blocks.DIRT.defaultBlockState(), 100000, level.getGameTime()));
             // A callback changes the same location to a different target within the outer phase scope.
             level.setBlockAndUpdate(p, Blocks.GLASS.defaultBlockState());

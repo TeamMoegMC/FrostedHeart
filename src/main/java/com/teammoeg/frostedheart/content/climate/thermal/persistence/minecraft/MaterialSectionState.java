@@ -20,18 +20,14 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft;
 
-import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ResolvedGeometryBatch.MaterialChanges.*;
-
-import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
-import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialBoundaryRegistry;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.AirBackingMeter;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialBoundaryRegistry;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
-import com.teammoeg.frostedheart.content.climate.thermal.mesh.PagePublication;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.ThermalRetentionPolicy;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ThermalSignatureTable;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
-import com.teammoeg.frostedheart.content.climate.thermal.query.QueryPublication;
 
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import org.apache.commons.lang3.ArrayUtils;
@@ -55,6 +51,12 @@ import java.util.LinkedHashMap;
  * Editor copies shared arrays before mutation; Air residual packing is a separate format.
  */
 public final class MaterialSectionState {
+    public static final byte CAUSE_NONE = 0;
+    public static final byte CAUSE_REPLACE = 1;
+    public static final byte CAUSE_MASS_CHANGE = 2;
+    public static final byte CAUSE_THERMAL_TRANSITION = 3;
+    public static final byte CAUSE_GAMEPLAY_TRANSITION = 4;
+
     private final short[] positions;
     private final double[] enthalpiesJ;
     private final byte[] branches;
@@ -329,7 +331,7 @@ public final class MaterialSectionState {
             if (nextLaw == null) return removeAt(index);
             double energy = state.enthalpiesJ[index];
             byte branch = state.branches[index];
-            if (cause != REPLACE && coolingRate > 0) {
+            if (cause != CAUSE_REPLACE && coolingRate > 0) {
                 if (changeSample == null) changeSample = new MaterialSample();
                 state.readCheckpoint(index, changeSample);
                 DormantThermalCooling.project(changeSample, tick, coolingNaturalC, coolingRate);
@@ -337,11 +339,11 @@ public final class MaterialSectionState {
                 branch = changeSample.branch();
             }
             boolean lawChanged = !state.law(index).equals(nextLaw);
-            if (cause == REPLACE) {
+            if (cause == CAUSE_REPLACE) {
                 energy = nextLaw.enthalpyAtTemperature(nextLaw.initialTemperatureC(naturalC));
-            } else if (cause == MASS_CHANGE || (cause == 0 && lawChanged)) {
+            } else if (cause == CAUSE_MASS_CHANGE || (cause == 0 && lawChanged)) {
                 energy = state.law(index).afterMassChange(energy, nextLaw, naturalC);
-            } else if (cause == GAMEPLAY_TRANSITION) {
+            } else if (cause == CAUSE_GAMEPLAY_TRANSITION) {
                 energy =
                         nextLaw.enthalpyAtTemperature(
                                 state.law(index).temperatureC(energy, branch));
@@ -639,121 +641,102 @@ public final class MaterialSectionState {
 
     public record Capture(boolean valid, long sampledBricks, MaterialSectionState state) {}
 
-    /** Exact fixed-cell values using the same BlockState/law palette as v6 regional saves. */
+    /** Exact fixed-cell values using the same BlockState/law palette as v7 saves. */
     public static MaterialSectionState captureCells(int[] signatures, double[] enthalpiesJ, byte[] branches,
             long tick, ThermalSignatureTable table, MaterialBoundaryRegistry materials, CaptureScratch scratch) {
+        return captureCells(signatures, enthalpiesJ, branches, tick, table, materials, scratch, -1L, null);
+    }
+
+    /** Captures fixed-cell materials for selected bricks, optionally filtering by ThermalRetentionPolicy. */
+    public static MaterialSectionState captureCells(int[] signatures, double[] enthalpiesJ, byte[] branches,
+            long tick, ThermalSignatureTable table, MaterialBoundaryRegistry materials, CaptureScratch scratch,
+            long brickMask, java.util.function.IntToDoubleFunction naturalAt) {
         resetCapture(scratch);
         int count = 0;
         for (int position = 0; position < 4096; position++) {
+            int brick = (position & 15) >>> 2 | ((position >>> 4 & 15) >>> 2) << 2 | ((position >>> 8) >>> 2) << 4;
+            if ((brickMask & (1L << brick)) == 0L) {
+                continue;
+            }
             int signature = signatures[position];
-            if (!table.valid(signature) || table.isAir(signature)) continue;
-            var profile = materials.profileOrNull(table.materialProfileId(signature));
-            if (profile == null) continue;
-            int state = table.materialStateId(signature), palette = scratch.paletteByState.get(state);
+            if (!table.valid(signature) || table.isAir(signature)) {
+                continue;
+            }
+            MaterialBoundaryRegistry.Profile profile = materials.profileOrNull(table.materialProfileId(signature));
+            if (profile == null) {
+                continue;
+            }
+            MaterialThermalLaw law = profile.thermalLaw();
+            if (naturalAt != null && !ThermalRetentionPolicy.retains(
+                    law, enthalpiesJ[position], branches[position], naturalAt.applyAsDouble(position))) {
+                continue;
+            }
+            int state = table.materialStateId(signature);
+            int palette = scratch.paletteByState.get(state);
             if (palette < 0) {
-                palette = scratch.states.size(); scratch.paletteByState.put(state, palette);
-                scratch.states.add(state); scratch.laws.add(profile.thermalLaw());
+                palette = scratch.states.size();
+                scratch.paletteByState.put(state, palette);
+                scratch.states.add(state);
+                scratch.laws.add(law);
             }
             scratch.presence[position >>> 6] |= 1L << (position & 63);
-            scratch.enthalpies[position] = enthalpiesJ[position]; scratch.branches[position] = branches[position];
-            scratch.palettes[position] = palette; count++;
+            scratch.enthalpies[position] = enthalpiesJ[position];
+            scratch.branches[position] = branches[position];
+            scratch.palettes[position] = palette;
+            count++;
         }
-        return finishCapture(scratch, count, -1L, tick, null).state();
+        return finishCapture(scratch, count, brickMask, tick, null).state();
     }
 
-    public static Capture capture(
-            PagePublication page,
-            QueryPublication query,
-            ThermalSignatureTable signatures,
-            CaptureScratch scratch) {
-        return capture(page, query, signatures, scratch, false, null);
-    }
-
-    public static Capture capture(PagePublication page, QueryPublication query,
-            ThermalSignatureTable signatures, CaptureScratch scratch, boolean preserveRecordTimes,
-            QueryPublication.ReadCursor cursor) {
-        return capture(page, query, signatures, scratch, preserveRecordTimes, cursor, -1L, Double.NaN);
-    }
-
-    public static Capture capture(PagePublication page, QueryPublication query,
-            ThermalSignatureTable signatures, CaptureScratch scratch, boolean preserveRecordTimes,
-            QueryPublication.ReadCursor cursor, long brickMask, double naturalC) {
-        return capture(page, query, signatures, scratch, preserveRecordTimes, cursor, brickMask, local -> naturalC);
-    }
-
-    /** Capture departing live material against each block's natural temperature. */
-    public static Capture capture(PagePublication page, QueryPublication query,
-            ThermalSignatureTable signatures, CaptureScratch scratch, boolean preserveRecordTimes,
-            QueryPublication.ReadCursor cursor, long brickMask, java.util.function.IntToDoubleFunction naturalAt) {
-        resetCapture(scratch);
-        long tick = -1, sampledBricks = 0;
-        boolean mixedTicks = false;
-        int count = 0;
-        for (int brick = 0; brick < 64; brick++) {
-            if ((brickMask & 1L << brick) == 0) continue;
-            var payload = page.brick(brick);
-            if (!payload.resolved() || payload.firstSlot() < 0) continue;
-            sampledBricks |= 1L << brick;
-            if (payload.blockLayout() == null) continue;
-            for (int block = 0; block < 64; block++) {
-                int node = payload.blockLayout().nodeAt(block);
-                int stateId = signatures.materialStateId(payload.signatureAtBlock(block));
-                if (node < 0 || stateId < 0) continue;
-                int local = com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockBrickLayout.pageBlock(brick, block);
-                boolean read = cursor == null ? query.tryReadMaterial(page, local, stateId, scratch.sample)
-                        : cursor.tryReadMaterial(page, local, stateId, scratch.sample);
-                if (!read) {
-                    return new Capture(false, 0, null);
-                }
-                if (scratch.sample.requestSequence() == 0 && !ThermalRetentionPolicy.retains(
-                        scratch.sample.law(), scratch.sample.enthalpyJ(), scratch.sample.branch(), naturalAt.applyAsDouble(local))) continue;
-                if (tick >= 0 && tick != scratch.sample.sampleTick()) {
-                    if (!preserveRecordTimes || scratch.recordTicks == null) {
-                        return new Capture(false, 0, null);
-                    }
-                    if (!mixedTicks) Arrays.fill(scratch.recordTicks, tick);
-                    mixedTicks = true;
-                }
-                if (tick < 0) tick = scratch.sample.sampleTick();
-                int palette = scratch.paletteByState.get(stateId);
-                if (palette < 0) {
-                    palette = scratch.states.size();
-                    scratch.paletteByState.put(stateId, palette);
-                    scratch.states.add(stateId);
-                    scratch.laws.add(scratch.sample.law());
-                }
-                int position =
-                        com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockBrickLayout
-                                .pageBlock(brick, block);
-                scratch.presence[position >>> 6] |= 1L << (position & 63);
-                scratch.enthalpies[position] = scratch.sample.enthalpyJ();
-                scratch.branches[position] = scratch.sample.branch();
-                scratch.palettes[position] = palette;
-                if (mixedTicks) scratch.recordTicks[position] = scratch.sample.sampleTick();
-                count++;
+    /** Strips per-record ticks by unifying on the oldest saved tick (conservative, never creates free heat). */
+    public MaterialSectionState stripMixedTicks() {
+        if (savedTicks == null) {
+            return this;
+        }
+        long commonTick = savedTicks.length > 0 ? savedTicks[0] : savedTick;
+        for (int i = 1; i < savedTicks.length; i++) {
+            if (savedTicks[i] < commonTick) {
+                commonTick = savedTicks[i];
             }
         }
-        if (cursor != null && !cursor.valid()) return new Capture(false, 0, null);
-        return finishCapture(scratch, count, sampledBricks, tick, mixedTicks ? scratch.recordTicks : null);
+        return new MaterialSectionState(
+                positions, enthalpiesJ, branches, paletteIndexes, stateIds, laws, commonTick, null);
     }
 
-    /** Saving consumes the checkpoint's immutable bodies, without another query lease or live slot lookup. */
-    public static Capture capture(RegionalCheckpoint.Section section, CaptureScratch scratch) {
-        return capture(section, scratch, Double.NaN);
-    }
-
-    public static Capture capture(RegionalCheckpoint.Section section, CaptureScratch scratch, double naturalC) {
-        var state = section.acceptedMaterials();
-        if (state != null) state = state.retain(section.sampledBricks(), section.sampleTick(), naturalC, 0);
-        return new Capture(true, section.sampledBricks(), state);
-}
-
-    /** As {@link #capture(RegionalCheckpoint.Section, CaptureScratch, double)}, against each block's own natural. */
-    public static Capture capture(RegionalCheckpoint.Section section, CaptureScratch scratch,
-            java.util.function.IntToDoubleFunction naturalAt) {
-        var state = section.acceptedMaterials();
-        if (state != null) state = state.retain(section.sampledBricks(), section.sampleTick(), naturalAt);
-        return new Capture(true, section.sampledBricks(), state);
+    /** Builds a pruned copy keeping only records whose index is marked true in {@code keep}. */
+    public MaterialSectionState filterByMask(boolean[] keep) {
+        int kept = 0;
+        for (int i = 0; i < positions.length; i++) {
+            if (keep[i]) {
+                kept++;
+            }
+        }
+        if (kept == positions.length) {
+            return this;
+        }
+        if (kept == 0) {
+            return null;
+        }
+        short[] nextPos = new short[kept];
+        double[] nextH = new double[kept];
+        byte[] nextBranches = new byte[kept];
+        int[] nextPalettes = new int[kept];
+        long[] nextTicks = savedTicks == null ? null : new long[kept];
+        int out = 0;
+        for (int i = 0; i < positions.length; i++) {
+            if (!keep[i]) {
+                continue;
+            }
+            nextPos[out] = positions[i];
+            nextH[out] = enthalpiesJ[i];
+            nextBranches[out] = branches[i];
+            nextPalettes[out] = paletteIndexes[i];
+            if (nextTicks != null) {
+                nextTicks[out] = savedTicks[i];
+            }
+            out++;
+        }
+        return new MaterialSectionState(nextPos, nextH, nextBranches, nextPalettes, stateIds, laws, savedTick, nextTicks);
     }
 
     private static void resetCapture(CaptureScratch scratch) {

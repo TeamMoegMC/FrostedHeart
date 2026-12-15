@@ -5,7 +5,7 @@ gradle.beforeProject { project ->
         def fixture = project.sourceSets.create('thermalLoad')
         fixture.java.setSrcDirs([project.file('src/gametest/suites/thermal-load')])
         fixture.java.include('**/ThermalNetworkLoadServer.java',
-                '**/ThermalNetworkWorkerTiming.java', '**/ThermalNetworkWorkerTimingMixin.java', '**/ThermalNetworkMailboxTimingMixin.java')
+                '**/ThermalNetworkWorkerTiming.java', '**/ThermalNetworkWorkerTimingMixin.java')
         fixture.resources.setSrcDirs([project.file('src/gametest/resources')])
         fixture.resources.include('frostedheart.thermal-load-worker-timing.mixins.json')
         fixture.compileClasspath += project.sourceSets.main.output + project.sourceSets.main.compileClasspath

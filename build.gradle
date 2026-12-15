@@ -62,10 +62,7 @@ def gameTestRunDirectory = file(providers.gradleProperty('gameTestDirectory').ge
 def defaultGameTestNamespaces = 'frostedresearch,frostedheart,frostedresearch_knowledge_login,frostedheart_thin_ice,frostedheart_icicle,frostedheart_thermal_behavior'
 def consolidatedGameTestNamespaces = [
         'frostedheart_cultivated_oak',
-        'frostedheart_geometry_preparation',
-        'frostedheart_fixed_mixing',
-        'frostedheart_tiled_thermal',
-        'frostedheart_heat_buffer',
+        'frostedheart_thermal_behavior',
         'frostedheart_town_connectivity',
         'frostedheart_section_cache',
         'frostedheart_infrared_network',
@@ -172,7 +169,6 @@ minecraft {
                 jvmArg "-XX:ActiveProcessorCount=${providers.gradleProperty('thermalTestProcessors').get()}"
             }
             property 'frostedheart.persistenceTestPhase', providers.gradleProperty('teamTownPersistencePhase').getOrElse('read')
-            arg '-mixin.config=frostedheart.native-ticket-return.mixins.json'
             if (providers.gradleProperty('thermalJfrFile').isPresent()) {
                 jvmArg "-XX:StartFlightRecording=settings=profile,dumponexit=true,maxsize=${providers.gradleProperty('thermalJfrMaxSize').getOrElse('128m')},filename=${file(providers.gradleProperty('thermalJfrFile').get()).absolutePath}"
             }

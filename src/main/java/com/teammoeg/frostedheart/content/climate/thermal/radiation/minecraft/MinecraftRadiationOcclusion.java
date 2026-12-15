@@ -22,7 +22,8 @@ package com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.RadiationService;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.RadiationService.MutableTrace;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.RadiationService.TraceStatus;
-import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPageManager;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.SectionResidencyManager;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.ThermalSectionTracker;
 
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -52,7 +53,7 @@ public final class MinecraftRadiationOcclusion implements RadiationService.Occlu
     private static final double TIE_EPSILON = 1.0e-12D;
 
     private final ServerLevel level;
-    private final MinecraftPageManager pages;
+    private final SectionResidencyManager residency;
     private final int maximumTrackedSections;
     private final Long2LongOpenHashMap sectionRevisions =
             new Long2LongOpenHashMap();
@@ -63,11 +64,11 @@ public final class MinecraftRadiationOcclusion implements RadiationService.Occlu
 
     public MinecraftRadiationOcclusion(
             ServerLevel level,
-            MinecraftPageManager pages,
+            SectionResidencyManager residency,
             int maximumTrackedSections
     ) {
         this.level = Objects.requireNonNull(level, "level");
-        this.pages = Objects.requireNonNull(pages, "pages");
+        this.residency = Objects.requireNonNull(residency, "residency");
         if (maximumTrackedSections <= 0) {
             throw new IllegalArgumentException("maximumTrackedSections must be positive");
         }
@@ -261,8 +262,8 @@ public final class MinecraftRadiationOcclusion implements RadiationService.Occlu
                 && sectionRevisions.size() >= maximumTrackedSections) {
             return RadiationService.NO_SECTION_REVISION;
         }
-        MinecraftPageManager.SectionOwner owner =
-                pages.loadedSectionOrAttach(sectionKey);
+        ThermalSectionTracker owner =
+                residency.attachSectionIfLoaded(sectionKey);
         boolean loaded = owner != null;
         traceSection = loaded ? owner.section() : null;
         if (revision == RadiationService.NO_SECTION_REVISION) {

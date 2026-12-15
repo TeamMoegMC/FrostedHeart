@@ -24,6 +24,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.M
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -33,20 +34,48 @@ public final class ThermalStoredFixtureSupport {
 
     public static MaterialSectionState storedBrick(GameTestHelper helper, BlockPos material, double temperatureC) {
         MinecraftThermalProfiles.Snapshot profiles = MinecraftThermalProfiles.prepare();
-        BlockState state = helper.getLevel().getBlockState(material);
-        int signature = profiles.states().signatureId(state);
-        int materialProfileId = profiles.signatures().materialProfileId(signature);
-        MaterialBoundaryRegistry.Profile profile = profiles.materials().profileOrNull(materialProfileId);
-        helper.assertTrue(profile != null, "Block at " + material + " must have a thermal material profile: " + state);
-        MaterialThermalLaw law = profile.thermalLaw();
-        int localIndex = (material.getX() & 15) | ((material.getZ() & 15) << 4) | ((material.getY() & 15) << 8);
-        return MaterialSectionState.startPhase(
-                null,
-                localIndex,
-                Block.getId(state),
-                law,
-                law.enthalpyAtTemperature(temperatureC),
-                MaterialThermalLaw.SENSIBLE,
-                helper.getLevel().getGameTime());
+        ServerLevel level = helper.getLevel();
+        long tick = level.getGameTime();
+        int minX = material.getX() & ~3;
+        int minY = material.getY() & ~3;
+        int minZ = material.getZ() & ~3;
+        MaterialSectionState state = null;
+        boolean capturedTarget = false;
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int dy = 0; dy < 4; dy++) {
+            for (int dz = 0; dz < 4; dz++) {
+                for (int dx = 0; dx < 4; dx++) {
+                    int wx = minX + dx;
+                    int wy = minY + dy;
+                    int wz = minZ + dz;
+                    cursor.set(wx, wy, wz);
+                    BlockState blockState = level.getBlockState(cursor);
+                    int signature = profiles.states().signatureId(blockState);
+                    int materialProfileId = profiles.signatures().materialProfileId(signature);
+                    MaterialBoundaryRegistry.Profile profile = profiles.materials().profileOrNull(materialProfileId);
+                    if (profile == null) {
+                        continue;
+                    }
+                    MaterialThermalLaw law = profile.thermalLaw();
+                    int localIndex = (wx & 15) | ((wz & 15) << 4) | ((wy & 15) << 8);
+                    boolean isTarget = wx == material.getX() && wy == material.getY() && wz == material.getZ();
+                    double initialTemp = isTarget ? temperatureC : 0.0D;
+                    state = MaterialSectionState.startPhase(
+                            state,
+                            localIndex,
+                            Block.getId(blockState),
+                            law,
+                            law.enthalpyAtTemperature(initialTemp),
+                            MaterialThermalLaw.SENSIBLE,
+                            tick);
+                    if (isTarget) {
+                        capturedTarget = true;
+                    }
+                }
+            }
+        }
+        helper.assertTrue(capturedTarget && state != null,
+                "Block at " + material + " must have a thermal material profile: " + level.getBlockState(material));
+        return state;
     }
 }

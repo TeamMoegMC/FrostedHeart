@@ -21,11 +21,21 @@ package com.teammoeg.frostedheart.gametest.thermal;
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticField;
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticFieldIndex;
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalFieldKey;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialBoundaryRegistry;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling;
+import com.teammoeg.frostedheart.content.climate.thermal.profile.ResolvedThermalSignature;
+import com.teammoeg.frostedheart.content.climate.thermal.profile.ThermalSignatureTable;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.ThermalMemoryBudget;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalDimensionWorker;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalExchangeKernel;
+import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
+import com.teammoeg.frostedheart.content.climate.thermal.source.ThermalHeatStep;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceLocation;
+import java.util.Arrays;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
@@ -59,6 +69,8 @@ public final class ThermalHeadlessValidationMain {
         runCheck("analyticFieldSpatialBucketParity", ThermalHeadlessValidationMain::checkAnalyticFieldSpatialBucketParity, failures);
         runCheck("sealedFixtureNumericalDigest", ThermalHeadlessValidationMain::checkSealedFixtureNumericalDigest, failures);
         runCheck("frameSwapConcurrencyTorture", ThermalHeadlessValidationMain::checkFrameSwapConcurrencyTorture, failures);
+        runCheck("realWorkerConcurrencyAndCancelConservation", ThermalHeadlessValidationMain::checkRealWorkerConcurrencyAndCancelConservation, failures);
+        runCheck("synthetic3200SectionCapacity", ThermalHeadlessValidationMain::checkSynthetic3200SectionCapacity, failures);
         runCheck("weakReferenceChunkGcCheck", ThermalHeadlessValidationMain::checkWeakReferenceChunkGc, failures);
 
         if (!failures.isEmpty()) {
@@ -451,6 +463,213 @@ public final class ThermalHeadlessValidationMain {
         if (reference.get() != null) {
             throw new AssertionError("Unreferenced object was not collected");
         }
+    }
+
+    private static void checkSynthetic3200SectionCapacity() throws Exception {
+        MaterialBoundaryRegistry materials = new MaterialBoundaryRegistry(List.of(
+                new MaterialBoundaryRegistry.Profile(1, 1.4D, 10.0D, MaterialThermalLaw.sensible(5400.0D))));
+        ThermalSignatureTable.Builder builder = ThermalSignatureTable.builder();
+        int airSig = builder.intern(new ResolvedThermalSignature(100, 0, 0, 0, true, -1, 0, 100, 100));
+        int stoneSig = builder.intern(new ResolvedThermalSignature(0, 1, 1, 63, false, 1,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        ThermalSignatureTable signatures = builder.build();
+
+        long maxBudgetBytes = 160L * 1024L * 1024L;
+        ThermalMemoryBudget budget = new ThermalMemoryBudget(maxBudgetBytes);
+        int[] captured = new int[4096];
+        Arrays.fill(captured, airSig);
+        for (int i = 0; i < 4096; i += 8) {
+            captured[i] = stoneSig;
+        }
+        long bricks24 = 0x00FF_FFFFL;
+        try (TiledThermalField field = new TiledThermalField(
+                budget, signatures, materials, 1200.0D, 96.0D, 0.0D, 0.0D, 3200, 0L, null)) {
+            int admitted = 0;
+            for (int x = 0; x < 40; x++) {
+                for (int z = 0; z < 40; z++) {
+                    for (int y = 0; y < 2; y++) {
+                        long section = SectionPos.asLong(x * 2, y, z * 2);
+                        if (!field.admit(section, captured, bricks24, -15.0D)) {
+                            throw new AssertionError("Admit refused at section #" + admitted
+                                    + ", usedBytes=" + budget.usedBytes());
+                        }
+                        admitted++;
+                    }
+                }
+            }
+            if (field.tileCount() != 3200) {
+                throw new AssertionError("Expected 3200 tiles, got " + field.tileCount());
+            }
+            long usedBytes = budget.usedBytes();
+            if (usedBytes > maxBudgetBytes) {
+                throw new AssertionError("3200 sections @ 24 bricks exceeded 160 MiB: " + usedBytes);
+            }
+            double usedMiB = usedBytes / (1024.0D * 1024.0D);
+            System.out.println("    [CAPACITY] 3200 sections (4,915,200 cells) used="
+                    + String.format(java.util.Locale.ROOT, "%.2f", usedMiB) + " MiB");
+            ThermalDimensionWorker worker = new ThermalDimensionWorker("capacity_test", field);
+            try {
+                ConstantHeatStep emptyStep = new ConstantHeatStep(1L, 0L, 1L, 0L, 0, 0.0D);
+                if (!field.begin(emptyStep)) {
+                    throw new AssertionError("Failed to begin capacity step");
+                }
+                if (!worker.submitStep()) {
+                    throw new AssertionError("Failed to submit capacity step");
+                }
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+                while (!worker.consumeReady()) {
+                    if (worker.failure() != null) {
+                        throw new AssertionError("Worker failed during capacity step", worker.failure());
+                    }
+                    if (System.nanoTime() > deadline) {
+                        throw new AssertionError("Capacity step timed out");
+                    }
+                    Thread.sleep(1L);
+                }
+                if (!field.commit()) {
+                    throw new AssertionError("Failed to commit capacity step");
+                }
+            } finally {
+                worker.close();
+            }
+        }
+        if (budget.usedBytes() != 0L) {
+            throw new AssertionError("Memory budget leaked bytes after close: " + budget.usedBytes());
+        }
+    }
+
+    private static void checkRealWorkerConcurrencyAndCancelConservation() throws Exception {
+        MaterialBoundaryRegistry materials = new MaterialBoundaryRegistry(List.of(
+                new MaterialBoundaryRegistry.Profile(1, 1.4D, 10.0D, MaterialThermalLaw.sensible(5400.0D))));
+        ThermalSignatureTable.Builder builder = ThermalSignatureTable.builder();
+        int airSig = builder.intern(new ResolvedThermalSignature(100, 0, 0, 0, true, -1, 0, 100, 100));
+        int stoneSig = builder.intern(new ResolvedThermalSignature(0, 1, 1, 63, false, 1,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        ThermalSignatureTable signatures = builder.build();
+
+        ThermalMemoryBudget budget = new ThermalMemoryBudget(32L * 1024L * 1024L);
+        int[] captured = new int[4096];
+        Arrays.fill(captured, airSig);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                captured[x | (z << 4)] = stoneSig;
+            }
+        }
+        long secA = SectionPos.asLong(0, 0, 0);
+        long secB = SectionPos.asLong(1, 0, 0);
+        long heatPos = BlockPos.asLong(8, 1, 8);
+        try (TiledThermalField field = new TiledThermalField(
+                budget, signatures, materials, 1200.0D, 96.0D, 0.0D, 0.0D, 16, 0L, null)) {
+            if (!field.admit(secA, captured, 0xFFFFL, -10.0D)
+                    || !field.admit(secB, captured, 0xFFFFL, -10.0D)) {
+                throw new AssertionError("Failed to admit concurrency test sections");
+            }
+            double initialEnthalpy = field.totalEnthalpyJ();
+            double totalInjected = 0.0D;
+            TiledThermalField.Sample sample = new TiledThermalField.Sample();
+            TiledThermalField.SectionSnapshot snapshot = new TiledThermalField.SectionSnapshot();
+            ThermalDimensionWorker worker = new ThermalDimensionWorker("torture_test", field);
+            try {
+                long tick = 0L;
+                int cuts = 2000;
+                for (int cut = 1; cut <= cuts; cut++) {
+                    double joules = 400.0D;
+                    ConstantHeatStep step = new ConstantHeatStep(cut, tick, tick + 1L, heatPos, 0, joules);
+                    if (!field.begin(step)) {
+                        throw new AssertionError("Failed to begin cut " + cut);
+                    }
+                    if (!worker.submitStep()) {
+                        throw new AssertionError("Failed to submit cut " + cut);
+                    }
+                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                    while (!worker.consumeReady()) {
+                        if (worker.failure() != null) {
+                            throw new AssertionError("Worker failed at cut " + cut, worker.failure());
+                        }
+                        if (!field.sampleAir(8.5D, 1.5D, 8.5D, sample) || !Double.isFinite(sample.temperatureC())) {
+                            throw new AssertionError("Invalid concurrent air read at cut " + cut);
+                        }
+                        if (!field.read(BlockPos.asLong(8, 0, 8), true, sample)
+                                || !Double.isFinite(sample.temperatureC())) {
+                            throw new AssertionError("Invalid concurrent material read at cut " + cut);
+                        }
+                        if ((cut & 63) == 0 && !field.snapshotAccepted(secA, snapshot)) {
+                            throw new AssertionError("Invalid concurrent snapshot at cut " + cut);
+                        }
+                        if (System.nanoTime() > deadline) {
+                            throw new AssertionError("Timed out waiting for worker at cut " + cut);
+                        }
+                        Thread.onSpinWait();
+                    }
+                    if (!field.commit()) {
+                        throw new AssertionError("Failed to commit cut " + cut);
+                    }
+                    if (field.acceptedTick() != tick + 1L) {
+                        throw new AssertionError("Non-monotonic acceptedTick at cut " + cut);
+                    }
+                    totalInjected += joules - step.deferred;
+                    tick++;
+                }
+                double finalEnthalpy = field.totalEnthalpyJ();
+                assertRelativeNear(initialEnthalpy + totalInjected, finalEnthalpy,
+                        RELATIVE_CONSERVATION_TOLERANCE, "2000-cut real worker energy conservation");
+
+                // Test mid-step close and cancel joule conservation.
+                ConstantHeatStep abortedStep = new ConstantHeatStep(cuts + 1L, tick, tick + 1L, heatPos, 0, 5000.0D);
+                if (!field.begin(abortedStep)) {
+                    throw new AssertionError("Failed to begin abort-test step");
+                }
+                worker.submitStep();
+                long closeStart = System.nanoTime();
+                worker.close();
+                long closeMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - closeStart);
+                if (closeMs > 500L) {
+                    throw new AssertionError("Non-blocking close exceeded 500 ms: " + closeMs + " ms");
+                }
+                if (!field.idle()) {
+                    field.cancel();
+                }
+                if (!abortedStep.cancelled && !abortedStep.committed) {
+                    throw new AssertionError("Aborted step was neither cancelled nor committed");
+                }
+            } finally {
+                worker.close();
+            }
+        }
+    }
+
+    private static final class ConstantHeatStep implements ThermalHeatStep {
+        private final long sequence;
+        private final long fromTick;
+        private final long toTick;
+        private final long position;
+        private final int face;
+        private final double joules;
+        double deferred;
+        boolean committed;
+        boolean cancelled;
+
+        ConstantHeatStep(long sequence, long fromTick, long toTick, long position, int face, double joules) {
+            this.sequence = sequence;
+            this.fromTick = fromTick;
+            this.toTick = toTick;
+            this.position = position;
+            this.face = face;
+            this.joules = joules;
+        }
+
+        @Override public long sequence() { return sequence; }
+        @Override public long fromTick() { return fromTick; }
+        @Override public long toTick() { return toTick; }
+        @Override public int size() { return joules == 0.0D ? 0 : 1; }
+        @Override public long position(int slot) { return position; }
+        @Override public int materialGeneration(int slot) { return 0; }
+        @Override public int face(int slot) { return face; }
+        @Override public double joules(int slot) { return joules; }
+        @Override public double pendingJoules(int slot) { return 0.0D; }
+        @Override public void defer(int slot, double amount) { deferred += amount; }
+        @Override public void commit() { committed = true; }
+        @Override public void cancel() { cancelled = true; }
     }
 
     private static void assertFinite(double value, String label) {

@@ -22,16 +22,28 @@ package com.teammoeg.frostedheart.content.climate.thermal.profile;
 
 /** Whole-block transport property and ordinary/phase material identity. */
 public record ResolvedThermalSignature(int ventilation, int materialProfileId,
-        int materialStateId, int fullContactFaces, boolean airMatter, int materialTypeId, int contactPatches) {
+        int materialStateId, int fullContactFaces, boolean airMatter, int materialTypeId, int contactPatches,
+        int airPermeability, int floorConductanceScale) {
+    public ResolvedThermalSignature(int ventilation, int materialProfileId,
+            int materialStateId, int fullContactFaces, boolean airMatter, int materialTypeId, int contactPatches) {
+        this(ventilation, materialProfileId, materialStateId, fullContactFaces, airMatter, materialTypeId,
+                contactPatches, airMatter ? ventilation : 0, 100);
+    }
+
     public ResolvedThermalSignature(int ventilation, int materialProfileId, int stateId, int faces,
             boolean airMatter, int typeId) {
-        this(ventilation, materialProfileId, stateId, faces, airMatter, typeId, patchesForFullFaces(faces));
+        this(ventilation, materialProfileId, stateId, faces, airMatter, typeId, patchesForFullFaces(faces),
+                airMatter ? ventilation : 0, 100);
     }
 
     /** Four aligned quadrants per face, packed in X, Y, Z opposing face order. */
     public static int patchesForFullFaces(int faces) {
         int patches = 0;
-        for (int face = 0; face < 6; face++) if ((faces & (1 << face)) != 0) patches |= 15 << (4 * face);
+        for (int face = 0; face < 6; face++) {
+            if ((faces & (1 << face)) != 0) {
+                patches |= 15 << (4 * face);
+            }
+        }
         return patches;
     }
 
@@ -39,7 +51,9 @@ public record ResolvedThermalSignature(int ventilation, int materialProfileId,
     public static int patchesForOctants(int octants) {
         int patches = 0;
         for (int octant = 0; octant < 8; octant++) {
-            if ((octants & 1 << octant) == 0) continue;
+            if ((octants & 1 << octant) == 0) {
+                continue;
+            }
             int x = octant & 1, y = (octant >> 1) & 1, z = octant >> 2;
             patches |= 1 << (4 * x + 2 * z + y);
             patches |= 1 << (4 * (2 + y) + 2 * z + x);
@@ -57,7 +71,10 @@ public record ResolvedThermalSignature(int ventilation, int materialProfileId,
                 ventilation == 100 && materialProfileId == 0);
     }
     public ResolvedThermalSignature {
-        if (ventilation < 0 || ventilation > 100 || materialProfileId < 0)
+        if (ventilation < 0 || ventilation > 100 || materialProfileId < 0
+                || airPermeability < 0 || airPermeability > 100
+                || floorConductanceScale < 0 || floorConductanceScale > 100) {
             throw new IllegalArgumentException("invalid block thermal signature");
+        }
     }
 }

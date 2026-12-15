@@ -16,16 +16,13 @@
  * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
  *
  */
+
 package com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft;
 
-import com.teammoeg.frostedheart.content.climate.thermal.query.QueryPublication;
 import com.teammoeg.frostedheart.content.climate.thermal.query.ThermalEnvironmentSample;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.ThermalLoadTelemetry;
-import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.engine.ThermalDimensionEngine;
-import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ThermalInputBatch;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalDiagnostics;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
-import com.teammoeg.frostedheart.content.climate.thermal.topology.RegionalContinuationBoundary;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -35,7 +32,7 @@ final class MinecraftThermalLoadTelemetryBridge {
     }
 
     static void register() {
-        ThermalLoadTelemetry.registerBackend(new LegacyProbeProvider(), MinecraftThermalLoadTelemetryBridge::attachObserver);
+        ThermalLoadTelemetry.registerBackend(new DirectProbeProvider(), MinecraftThermalLoadTelemetryBridge::attachObserver);
     }
 
     private static void attachObserver(ThermalLoadTelemetry.Listener listener) {
@@ -45,7 +42,7 @@ final class MinecraftThermalLoadTelemetryBridge {
         }
         ThermalDiagnostics.observer = new ThermalDiagnostics.Observer() {
             @Override
-            public void fixedRoundFinished(ThermalDimensionEngine engine) {
+            public void roundFinished() {
                 listener.roundFinished();
             }
 
@@ -65,26 +62,12 @@ final class MinecraftThermalLoadTelemetryBridge {
             }
 
             @Override
-            public void geometry(
-                    Object task,
-                    ThermalInputBatch input,
-                    RegionalContinuationBoundary boundary,
-                    String stage,
-                    boolean completed) {
-                if (!"PUBLISHED".equals(stage)) {
-                    return;
-                }
-                boolean coefficientOnly = !RegionalContinuationBoundary.hasStructuralInput(input)
-                        && input.environmentUpdates().length == 0;
-                listener.geometryPublished(
-                        boundary.sectionCount(),
-                        coefficientOnly,
-                        input.sequence(),
-                        input.targetTick());
+            public void geometryPublished(int sectionCount, boolean coefficientOnly, long sequence, long targetTick) {
+                listener.geometryPublished(sectionCount, coefficientOnly, sequence, targetTick);
             }
 
             @Override
-            public void mixingUpdated(ThermalInputBatch input, int bricks) {
+            public void mixingUpdated(int bricks) {
                 listener.mixingUpdated(bricks);
             }
 
@@ -105,14 +88,14 @@ final class MinecraftThermalLoadTelemetryBridge {
         };
     }
 
-    private static final class LegacyProbeProvider implements ThermalLoadTelemetry.ProbeProvider {
+    private static final class DirectProbeProvider implements ThermalLoadTelemetry.ProbeProvider {
         @Override
         public ThermalLoadTelemetry.AirReadProbe airReadProbe(ServerLevel level) {
-            QueryPublication publication = MinecraftThermalInput.queryPublicationForObservation(level);
-            if (publication == null) {
+            TiledThermalField field = MinecraftThermalInput.liveFieldForObservation(level);
+            if (field == null) {
                 return null;
             }
-            return new LegacyAirReadProbe(publication);
+            return new DirectAirReadProbe(field);
         }
 
         @Override
@@ -123,84 +106,63 @@ final class MinecraftThermalLoadTelemetryBridge {
                     MinecraftThermalInput.thermalBudgetLimitBytes(),
                     MinecraftThermalInput.thermalBudgetRefusals(),
                     MinecraftThermalInput.enabledPhysicalSourceCount(level),
-                    MinecraftThermalInput.observedMainWaits(level));
+                    MinecraftThermalInput.describeWorkerProgress(level));
         }
     }
 
-    private static final class LegacyAirReadProbe implements ThermalLoadTelemetry.AirReadProbe {
-        private final QueryPublication publication;
-        private final QueryPublication.MutableSample scratch = new QueryPublication.MutableSample();
+    private static final class DirectAirReadProbe implements ThermalLoadTelemetry.AirReadProbe {
+        private final TiledThermalField field;
+        private final TiledThermalField.Sample sample = new TiledThermalField.Sample();
 
-        private LegacyAirReadProbe(QueryPublication publication) {
-            this.publication = publication;
+        DirectAirReadProbe(TiledThermalField field) {
+            this.field = field;
         }
 
         @Override
         public boolean tryReadAir(double x, double y, double z, ThermalLoadTelemetry.AirSample out) {
-            if (!publication.tryReadAir(x, y, z, scratch)) {
+            if (!field.sampleAir(x, y, z, sample)) {
                 return false;
             }
-            out.set(scratch.temperatureC(), scratch.sampleTick(), scratch.minimumQuality());
+            out.set(sample.temperatureC(), sample.sampleTick(), false);
             return true;
         }
 
         @Override
         public String describeAirRead(double x, double y, double z) {
-            return publication.describeAirRead(x, y, z);
+            if (!field.sampleAir(x, y, z, sample)) {
+                return "direct=missing";
+            }
+            return "direct=hit(t=" + sample.temperatureC() + ",tick=" + sample.sampleTick() + ")";
         }
 
         @Override
         public boolean hasSection(long sectionKey) {
-            return publication.hasFixedSection(sectionKey);
+            return field.hasSection(sectionKey);
         }
 
         @Override
         public long sectionSampleTick(long sectionKey) {
-            TiledThermalField field = publication.fixedState();
-            if (field == null) {
-                return -1L;
-            }
-            synchronized (field) {
-                return field.sectionSampleTick(sectionKey);
-            }
+            return field.sectionSampleTick(sectionKey);
         }
 
         @Override
         public boolean frozen(long sectionKey) {
-            TiledThermalField field = publication.fixedState();
-            if (field == null) {
-                return false;
-            }
-            synchronized (field) {
-                return field.frozen(sectionKey);
-            }
+            return field.frozen(sectionKey);
         }
 
         @Override
         public boolean canAdvance(long sectionKey) {
-            TiledThermalField field = publication.fixedState();
-            if (field == null) {
-                return false;
-            }
-            synchronized (field) {
-                return field.canAdvance(sectionKey);
-            }
+            return field.canAdvance(sectionKey);
         }
 
         @Override
         public long pendingActivationTick(long sectionKey) {
-            TiledThermalField field = publication.fixedState();
-            if (field == null) {
-                return -1L;
-            }
-            synchronized (field) {
-                return field.pendingActivationTick(sectionKey);
-            }
+            return field.pendingActivationTick(sectionKey);
         }
 
         @Override
         public boolean isLiveFieldPresent() {
-            return publication.fixedState() != null;
+            return true;
         }
     }
 }

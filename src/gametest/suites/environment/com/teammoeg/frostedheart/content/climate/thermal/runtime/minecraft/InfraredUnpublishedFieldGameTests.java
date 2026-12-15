@@ -20,10 +20,8 @@
 package com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft;
 
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
-import com.teammoeg.frostedheart.content.climate.thermal.query.QueryPublication;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.ThermalMemoryBudget;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
-
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -33,10 +31,6 @@ import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
-/**
- * A runtime that has published nothing yet, as in a new world before anything is resident, still gives infrared its
- * window and natural climate.
- */
 @GameTestHolder("frostedheart_climate_cover")
 @PrefixGameTestTemplate(false)
 public final class InfraredUnpublishedFieldGameTests {
@@ -52,24 +46,19 @@ public final class InfraredUnpublishedFieldGameTests {
         var previous = player.position();
         BlockPos origin = helper.absolutePos(new BlockPos(2, 2, 2));
         try (var field = new TiledThermalField(budget, profiles.signatures(), profiles.materials(),
-                profiles.tuning().airHeatCapacityJPerBlockK(), profiles.tuning().airMixingWPerBlockK(), 0, 4, 0);
+                profiles.tuning().airHeatCapacityJPerBlockK(), profiles.tuning().airMixingWPerBlockK(), 0.0D, 4, 0L);
                 var infrared = new InfraredCapture()) {
-            var publication = QueryPublication.createFixed(budget, 16, field);
-            try {
-                player.setPos(origin.getX() + .5, origin.getY(), origin.getZ() + .5);
-                helper.assertTrue(!publication.beginRead(new QueryPublication.ReadCursor()),
-                        "a field that has published nothing cannot be read");
-                var full = infrared.capture(null, publication, 1, player, true, 0, 0, 0, new long[12], false,
-                        new long[0], 0, 0, -1, -1, 0);
-                helper.assertTrue(full != null && full.full() && !full.readable() && full.natural() != null,
-                        "a client without a readable baseline gets the window and the natural climate");
-                long center = SectionPos.asLong(full.centerChunkX(), full.centerSectionY(), full.centerChunkZ());
-                var kept = infrared.capture(null, publication, 1, player, false, 1, center, 5, new long[12], true,
-                        new long[0], full.storedEpoch(), full.storedSampleTick(), -1, -1, full.natural().revision());
-                helper.assertTrue(kept == null, "a readable baseline is kept rather than mistaken for deleted");
-            } finally {
-                publication.close();
-            }
+            player.setPos(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+            helper.assertTrue(!field.hasFreshSample(level.getGameTime(), MinecraftThermalInput.MAX_PUBLICATION_AGE_TICKS),
+                    "a field that has published nothing cannot be read as fresh");
+            var full = infrared.capture(field, null, 1L, 0, player, true, 0L, 0L, 0, new long[12], false,
+                    new long[0], 0L, 0L, -1, -1, 0L);
+            helper.assertTrue(full != null && full.full() && !full.readable() && full.natural() != null,
+                    "a client without a readable baseline gets the window and the natural climate");
+            long center = SectionPos.asLong(full.centerChunkX(), full.centerSectionY(), full.centerChunkZ());
+            var kept = infrared.capture(field, null, 1L, 0, player, false, 1L, center, 5, new long[12], true,
+                    new long[0], full.storedEpoch(), full.storedSampleTick(), -1, -1, full.natural().revision());
+            helper.assertTrue(kept == null, "a readable baseline is kept rather than mistaken for deleted");
         } finally {
             player.setPos(previous.x, previous.y, previous.z);
         }

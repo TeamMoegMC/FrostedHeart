@@ -72,7 +72,6 @@
     "minecraft.thermal.CampfireBlockMixin_TimeLimit",
     "minecraft.thermal.CampfireTileEntityMixin_TimeLimit",
     "minecraft.thermal.BiomeMixin_FreezeWater",
-    "minecraft.thermal.ChunkMapMixin_ThermalMaintenanceSave",
     "minecraft.thermal.IceBlockMixin_Melt",
     "minecraft.thermal.LevelChunkMixin_ClimateCover",
     "minecraft.thermal.LevelChunkMixin_DormantThermal",

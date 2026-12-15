@@ -9,8 +9,5 @@ allprojects { project ->
         project.sourceSets.gameTest.java.destinationDirectory.set(output)
         project.tasks.named('compileGameTestJava').configure { destinationDirectory.set(output) }
         project.sourceSets.gameTest.output.classesDirs.setFrom(output)
-        project.minecraft.runs.gameTestServer.args.removeAll {
-            it == '-mixin.config=frostedheart.native-ticket-return.mixins.json'
-        }
     }
 }
