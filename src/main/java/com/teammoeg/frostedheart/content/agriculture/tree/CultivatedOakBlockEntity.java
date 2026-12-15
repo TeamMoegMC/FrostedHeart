@@ -1,5 +1,6 @@
 package com.teammoeg.frostedheart.content.agriculture.tree;
 
+import com.teammoeg.frostedheart.content.agriculture.PlantGenes;
 import com.teammoeg.frostedheart.content.climate.network.SoilThermometerUpdatePacket;
 import java.util.Locale;
 import net.minecraft.nbt.Tag;
@@ -30,6 +31,16 @@ public final class CultivatedOakBlockEntity extends BlockEntity {
     private static final java.util.Map<Double, Double> MATURITY_SLOPES = new java.util.concurrent.ConcurrentHashMap<>();
     private short progress;
     private short yieldCredit;
+    private int growthTenths;
+    private CompoundTag genes = new CompoundTag();
+
+    public CompoundTag genes() { return genes; }
+
+    public void setGenes(CompoundTag value) {
+        genes = value.copy();
+        setChanged();
+    }
+
     private String waiting = "growing";
 
     public CultivatedOakBlockEntity(BlockPos pos, BlockState state) {
@@ -43,6 +54,15 @@ public final class CultivatedOakBlockEntity extends BlockEntity {
 
     /** Uses the same random source passed to the random-tick entry, like Forge saplings. */
     public void advance(ServerLevel level, float temperature, RandomSource random) {
+        // Schedule whole, unchanged growth opportunities so speed cannot change yield per step.
+        int ticks = growthTenths + PlantGenes.tenths(genes, PlantGenes.SPEED);
+        growthTenths = ticks % 10;
+        if (ticks != 10) setChanged();
+        for (int i = 0; i < ticks / 10 && !isRemoved(); i++)
+            advanceOnce(level, temperature, random);
+    }
+
+    private void advanceOnce(ServerLevel level, float temperature, RandomSource random) {
         var profile = CultivatedOakProfile.get(((CultivatedOakBlock)getBlockState().getBlock()).profileId());
         if (profile == null) { waiting = "profile"; return; }
         if (level.getMaxLocalRawBrightness(worldPosition.above()) < profile.minLight()) { waiting = "light"; return; }
@@ -51,7 +71,8 @@ public final class CultivatedOakBlockEntity extends BlockEntity {
         FertilizerType type = fertilized ? soil.getValue(FertilizedDirt.FERTILIZER) : null;
         FertilizerGrade grade = fertilized ? soil.getValue(FertilizedDirt.GRADE) : FertilizerGrade.BASIC;
         float protection = type == FertilizerType.PRESERVED ? profile.preservedDegrees() * grade.preserve : 0;
-        double suitability = profile.suitability(temperature, protection);
+        protection += PlantGenes.cold(genes);
+        double suitability = profile.suitability(temperature, protection, PlantGenes.heat(genes));
         if (!Double.isFinite(suitability)) { waiting = "temperature"; return; }
         int total = profile.progressPerStage() * 4 * SCALE;
         int maximumProgress = total * 3 / 2;
@@ -66,7 +87,7 @@ public final class CultivatedOakBlockEntity extends BlockEntity {
         if (type == FertilizerType.ACCELERATED) speed *= acceleratedMultiplier(1 / (.5 * grade.growSpeed));
         int step = (int)Math.round(speed * SCALE);
         int delta = mature ? step : Math.min(step, Math.max(0, maximumProgress - progress));
-        double yieldFactor = suitability;
+        double yieldFactor = suitability * (PlantGenes.tenths(genes, PlantGenes.YIELD) / 10.0);
         if (type == FertilizerType.INCREASING) yieldFactor *= 1 + (grade.productivity - 1) * INCREASING_BONUS_SCALE;
         int previousProgress = progress;
         progress = mature ? progress : (short)Math.min(maximumProgress, progress + delta);
@@ -150,8 +171,8 @@ public final class CultivatedOakBlockEntity extends BlockEntity {
         CompoundTag saved = saveWithFullMetadata();
         BlockState sapling = getBlockState(), soil = level.getBlockState(worldPosition.below());
         level.setBlock(worldPosition, Blocks.AIR.defaultBlockState(), 2);
-        boolean success = Feature.TREE.place(tree, level, level.getChunkSource().getGenerator(),
-                random, worldPosition);
+        boolean success = PlantGenes.grow(level, genes, () -> Feature.TREE.place(tree, level, level.getChunkSource().getGenerator(),
+                random, worldPosition));
         if (success) {
             level.setBlock(worldPosition.below(), soil, 3);
             CultivatedTreeFertilizer.consumeAfterSuccess(level, worldPosition);
@@ -172,7 +193,7 @@ public final class CultivatedOakBlockEntity extends BlockEntity {
     public SoilThermometerUpdatePacket.TreeInfo thermometerInfo() {
         var profile = CultivatedOakProfile.get(((CultivatedOakBlock)getBlockState().getBlock()).profileId());
         if (profile == null) return null;
-        float min = profile.minTemp();
+        float min = profile.minTemp() - PlantGenes.cold(genes);
         if (level != null) {
             BlockState soil = level.getBlockState(worldPosition.below());
             if (soil.is(FHBlocks.FERTILIZED_DIRT.get()) && soil.getValue(FertilizedDirt.FERTILIZER) == FertilizerType.PRESERVED)
@@ -180,7 +201,7 @@ public final class CultivatedOakBlockEntity extends BlockEntity {
         }
         return new SoilThermometerUpdatePacket.TreeInfo(
                 getBlockState().getValue(CultivatedOakBlock.AGE), progress / (float)SCALE,
-                profile.progressPerStage() * 4, waiting, min, profile.maxTemp(), profile.idealMin(), profile.idealMax(), profile.minLight());
+                profile.progressPerStage() * 4, waiting, min, profile.maxTemp() + PlantGenes.heat(genes), profile.idealMin(), profile.idealMax(), profile.minLight());
     }
 
     public Component status() {
@@ -191,11 +212,15 @@ public final class CultivatedOakBlockEntity extends BlockEntity {
     }
     @Override protected void saveAdditional(CompoundTag tag) {
         super.saveAdditional(tag);
+        if (growthTenths != 0) tag.putByte("growthTenths", (byte)growthTenths);
+        if (!genes.isEmpty()) tag.put(PlantGenes.KEY, genes.copy());
         tag.putShort("p", progress);
         tag.putShort("v", yieldCredit);
     }
     @Override public void load(CompoundTag tag) {
         super.load(tag);
+        growthTenths = tag.getByte("growthTenths");
+        genes = tag.getCompound(PlantGenes.KEY).copy();
         progress = tag.contains("p", Tag.TAG_SHORT) ? tag.getShort("p") : compact(tag.getDouble("Progress"));
         yieldCredit = tag.contains("v", Tag.TAG_SHORT) ? tag.getShort("v") : compact(tag.getDouble("YieldCredit"));
     }

@@ -57,3 +57,11 @@
 ## 施肥耕地的湿润肥沃度
 
 `FertilizedFarmlandBlock.isFertile` 与原版湿润耕地一致：`MOISTURE > 0` 时提供原版肥沃生长加成，干燥时不提供。该判定与肥料类型、等级独立，避免施肥替换耕地方块后丢失湿润加成。
+
+## 基因继承（2026-12-15）
+
+种植物品 NBT 使用 `FHGenes:{cold_resistance:3,heat_resistance:4}`，词条名对应整数等级。PlantGenes.cold 每级降低三个低温下限 5°C，效果上限 5 级，与保温肥相加。PlantGenes.heat 每级提高施肥、生长、存活温度上限 5°C，最高 5 级。两种基因可同时遗传。CropFertilization.Records 同位置保存产量和基因，掉落中匹配种植物的物品继承。无自然获取途径。
+
+## 产率与生长速度（2026-12-15）
+
+PlantGenes.tenths 将 yield 和 growth_speed 的有效等级限制为 −5 至 +5，倍率为 1 + 等级 × 0.1。CropFertilization.harvest 将含肥料加成的成熟掉落（含种子）乘以产率倍率，小数按概率取整。ClimateCommonEvents.beforeCropGrow 对有温度数据的作物用基础天数除以速度倍率，单次生长概率仍最高为 1。
