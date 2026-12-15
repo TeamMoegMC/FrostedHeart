@@ -19,9 +19,6 @@
 
 package com.teammoeg.frostedheart.content.ui.tips;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonSyntaxException;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
@@ -45,14 +42,12 @@ import com.teammoeg.chorda.client.icon.FlatIcon;
 import com.teammoeg.chorda.client.popup.PopupOverlay;
 import com.teammoeg.chorda.io.FileUtil;
 import com.teammoeg.chorda.math.Colors;
+import com.teammoeg.chorda.text.ClickAction;
 import com.teammoeg.frostedheart.content.ui.archive.ArchiveCategory;
 import com.teammoeg.frostedheart.infrastructure.command.TipClientCommand;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
@@ -61,9 +56,11 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
+import static com.teammoeg.frostedheart.content.ui.tips.ServerTipHelper.randomString;
 import static com.teammoeg.frostedheart.content.ui.tips.Tip.GSON;
 import static com.teammoeg.frostedheart.content.ui.tips.Tip.LOGGER;
 
+/** Client-side tip editing, storage and presentation. */
 public class TipHelper {
     static final Editor<Tip.Display> DISPLAY_EDITOR = EditorDialogBuilder.create(b -> b
             .add(Editors.openDialog(Editors.STACK_LIST).withName("Display Items").forGetter(Tip.Display::displayItems))
@@ -184,7 +181,7 @@ public class TipHelper {
         LOGGER.debug("Loading tip '{}'", filePath.getName());
         if (filePath.exists()) {
             try {
-                return parse(FileUtil.readString(filePath));
+                return ServerTipHelper.parse(FileUtil.readString(filePath));
             } catch (Exception e) {
                 LOGGER.error("Unable to load file '{}'", filePath, e);
                 return Error.LOAD.create(filePath.toString().replace("\\", "\\\\"), e.getMessage()).build();
@@ -193,23 +190,6 @@ public class TipHelper {
             LOGGER.error("File does not exist '{}'", filePath);
             return Error.LOAD.create("tips.frostedheart.error.load.file_not_exists", filePath.toString().replace("\\", "\\\\")).build();
         }
-    }
-
-    public static Tip parse(String jsonString) {
-        try {
-            return parse(GSON.fromJson(jsonString, JsonElement.class).getAsJsonObject());
-        } catch (JsonSyntaxException | IllegalStateException e) {
-            LOGGER.warn("Unable to parse json: {}", jsonString, e);
-            return Error.LOAD.create("tips.frostedheart.error.load.invalid_json", jsonString, e.getMessage()).build();
-        }
-    }
-
-    public static Tip parse(JsonObject json) {
-        return Tip.CODEC.parse(JsonOps.INSTANCE, json).resultOrPartial(LOGGER::error).orElse(Error.LOAD.create("tips.frostedheart.error.load.invalid_json", json.toString()).build());
-    }
-
-    public static Tip parse(CompoundTag nbt) {
-        return Tip.CODEC.parse(NbtOps.INSTANCE, nbt).resultOrPartial(LOGGER::error).orElse(Error.LOAD.create("tips.frostedheart.error.load.invalid_nbt", nbt.toString()).build());
     }
 
     public enum Error {
@@ -258,16 +238,12 @@ public class TipHelper {
         TipManager.display().general(tip);
     }
 
-    public static void display(Tip tip, ServerPlayer player) {
-        ServerTipHelper.sendCustom(tip, player);
-    }
-
     public static boolean hasNext(Tip tip) {
         return tip != null && tip.nextTip() != null && !tip.nextTip().isBlank();
     }
 
     public static boolean hasClickAction(Tip tip) {
-        return tip != null && tip.clickAction() != ClickActions.NO_ACTION;
+        return tip != null && !ClickAction.NO_ACTION.equals(tip.clickAction());
     }
 
     public static boolean hasImage(Tip tip) {
@@ -276,7 +252,7 @@ public class TipHelper {
 
     public static void runClickAction(Tip tip) {
         if (hasClickAction(tip)) {
-            tip.clickAction().run();
+            ClickActions.run(tip.clickAction());
         }
     }
 
@@ -386,9 +362,5 @@ public class TipHelper {
                 builder.suggest(tip.id(), Component.translatable(getTitle(tip)))
         );
         return builder.buildFuture();
-    }
-
-    public static String randomString() {
-        return Long.toHexString(UUID.randomUUID().getMostSignificantBits());
     }
 }
