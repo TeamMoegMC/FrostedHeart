@@ -53,7 +53,6 @@ import com.teammoeg.frostedheart.content.scenario.parser.providers.ScenarioProvi
 import com.teammoeg.frostedheart.content.scenario.runner.ScenarioCommandContext;
 import com.teammoeg.frostedheart.content.scenario.runner.ScenarioConductor;
 import com.teammoeg.frostedheart.content.scenario.runner.ScenarioContext;
-import com.teammoeg.frostedheart.content.scenario.runner.trigger.IVarTrigger;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -64,28 +63,12 @@ public class FHScenario {
 	static Marker MARKER = MarkerManager.getMarker("Scenario Conductor");
 	public static ScenarioExecutor<ScenarioCommandContext> server = new ScenarioExecutor<>(ScenarioCommandContext.class);
 	private static final List<ScenarioProvider> scenarioProviders = new ArrayList<>();
-	public static Map<Player,Map<EventTriggerType,List<IVarTrigger>>> triggers=new HashMap<>();
 	//private static Map<ServerPlayerEntity,ScenarioConductor> runners=new HashMap<>();
 	public static void startFor(ServerPlayer pe,String lang) {
 		ScenarioConductor sr = get(pe);
 		FHMain.LOGGER.debug(MARKER, "From saved: "+pe.getLanguage()+" From packet: "+lang);
 		sr.init(pe,lang);
-		
-
-		sr.run("init");
-	}
-	public static void addVarTrigger(Player pe,EventTriggerType type,IVarTrigger trig) {
-		triggers.computeIfAbsent(pe,k->new HashMap<>()).computeIfAbsent(type, k->new ArrayList<>()).add(trig);
-	}
-	public static void trigVar(Player pe,EventTriggerType type) {
-		Map<EventTriggerType,List<IVarTrigger>> me=triggers.get(pe);
-		if(me!=null) {
-			List<IVarTrigger> le=me.get(type);
-			le.removeIf(t->{
-				t.trigger();
-				return !t.canStillTrig();
-			});
-		}
+		sr.enableActs();
 	}
 	public static final ScenarioParser parser = new ScenarioParser();
 	static File scenarioPath = new File(FMLPaths.CONFIGDIR.get().toFile(), "fhscenario");

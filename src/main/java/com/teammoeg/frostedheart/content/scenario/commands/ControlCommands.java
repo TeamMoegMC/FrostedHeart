@@ -41,7 +41,7 @@ public class ControlCommands {
 
 	}
 	public void endmacro(ScenarioCommandContext runner) {
-		runner.context().getVaribles().remove("mp");
+		runner.variables().remove("mp");
 		runner.thread().popCallStack(runner.context());
 	}
 	public void er(ScenarioCommandContext runner) {

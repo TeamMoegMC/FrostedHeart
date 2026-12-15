@@ -42,6 +42,10 @@ public class FHKeyHandler {
     @SubscribeEvent
     public static void onClientKey(InputEvent.Key event) {
         if (event.getAction() == GLFW.GLFW_PRESS) {
+            if (FHKeyMappings.objectives.get().consumeClick()) {
+                com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveScreen.open();
+                return;
+            }
             // skip scenario dialog
             if (FHKeyMappings.key_skipDialog.get().consumeClick()) {
                 if (ClientScene.INSTANCE != null)

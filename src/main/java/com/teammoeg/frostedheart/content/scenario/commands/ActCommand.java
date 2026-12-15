@@ -20,37 +20,27 @@
 package com.teammoeg.frostedheart.content.scenario.commands;
 
 import com.teammoeg.frostedheart.content.scenario.Param;
-import com.teammoeg.frostedheart.content.scenario.runner.ActNamespace;
 import com.teammoeg.frostedheart.content.scenario.runner.ActScenarioContext;
 import com.teammoeg.frostedheart.content.scenario.runner.ScenarioCommandContext;
 
 public class ActCommand {
-	public void act(ScenarioCommandContext vrunner,@Param("c")String c,@Param("a")String a) {
-		if(vrunner.context() instanceof ActScenarioContext context) {
-			context.conductor().enterAct(new ActNamespace(c,a));
-		}
-
-		//runner.jump(new ActTarget(new ActNamespace(c,a),runner.getCurrentAct().getCurrentPosition().next()));
-	}
-	public void endAct(ScenarioCommandContext vrunner) {
-		if(vrunner.context() instanceof ActScenarioContext context) {
-			context.conductor().endAct();
-			context.getScene().sendTitles(vrunner.thread(), "","");
-		}
-	}
-	public void startAct(ScenarioCommandContext vrunner,@Param("s")String s,@Param("l")String l,@Param("c")String c,@Param("a")String a) {
-		if(vrunner.context() instanceof ActScenarioContext context) {
-			context.conductor().queueAct(new ActNamespace(c,a),s,l);
-		}
-	}
 	public void actTitle(ScenarioCommandContext vrunner,@Param("t")String t,@Param("st")String st) {
 		if(vrunner.context() instanceof ActScenarioContext context) {
 			context.conductor().getCurrentAct().setTitles(vrunner.context(),vrunner.thread(),t, st);
 		}
 	}
-	public void startSystem(ScenarioCommandContext vrunner) {
-		if(vrunner.context() instanceof ActScenarioContext context) {
-			context.conductor().enableActs();
-		}
-	}
+    public void objectiveHint(ScenarioCommandContext runner, @Param("text") String text) {
+        ((ActScenarioContext) runner.context()).conductor().objectives.hint(runner.thread(), text);
+    }
+
+    private void finish(ScenarioCommandContext runner, String destination) {
+        ((ActScenarioContext) runner.context()).conductor().objectives.finish(runner.thread(), destination);
+    }
+
+    public void objectiveReturn(ScenarioCommandContext runner) { finish(runner, null); }
+    public void objectiveGoto(ScenarioCommandContext runner, @Param("stage") String stage) { finish(runner, stage); }
+    public void objectiveComplete(ScenarioCommandContext runner) { finish(runner, "$complete"); }
+    public void objectiveFail(ScenarioCommandContext runner) { finish(runner, "$fail"); }
+    public void objectiveResume(ScenarioCommandContext runner) { finish(runner, "$resume"); }
+    public void objectiveReset(ScenarioCommandContext runner) { finish(runner, "$reset"); }
 }

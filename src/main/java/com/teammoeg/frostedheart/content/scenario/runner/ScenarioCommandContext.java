@@ -29,6 +29,18 @@ public record ScenarioCommandContext(ScenarioContext context,ScenarioThread thre
 		thread.callCommand(this,command,params);
 		
 	}
+    public IScenarioVaribles variables() { return thread.variables(context); }
+
+    public void assign(String path, net.minecraft.nbt.Tag value) {
+        var vars = variables();
+        ScriptExpression.assign(vars, path, value, context instanceof ActScenarioContext player
+                ? name -> player.flags.set(name, ScriptValues.truth(value), thread.getRunId()) : null);
+    }
+
+    public net.minecraft.nbt.Tag value(String exp) {
+        return ScriptExpression.compile(exp).eval(variables());
+    }
+
 	public double eval(String exp) {
 		return thread.eval(context, exp);
 	}

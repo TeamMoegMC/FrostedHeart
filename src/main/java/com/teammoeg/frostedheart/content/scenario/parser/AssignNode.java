@@ -22,7 +22,7 @@ package com.teammoeg.frostedheart.content.scenario.parser;
 import java.util.Map;
 
 import com.teammoeg.frostedheart.content.scenario.ScenarioUtils;
-import com.teammoeg.frostedheart.content.scenario.runner.ScenarioCommandContext;
+import com.teammoeg.frostedheart.content.scenario.runner.*;
 
 public class AssignNode implements Node {
     String exp;
@@ -32,7 +32,7 @@ public class AssignNode implements Node {
 
     public AssignNode(String command, Map<String, String> params) {
         super();
-        exp = params.getOrDefault("exp", "0");
+        exp = params.getOrDefault("script", params.getOrDefault("code", params.getOrDefault("exp", "0")));
         pat = ScenarioUtils.getOfAlias(params, "v","var");
         str = ScenarioUtils.getOfAlias(params,"s","str");
         pat2 = ScenarioUtils.getOfAlias(params,"v2","var2");
@@ -56,11 +56,11 @@ public class AssignNode implements Node {
     @Override
     public void run(ScenarioCommandContext runner) {
         if (pat2 != null) {
-            runner.context().getVarData().setPath(pat, runner.context().getVarData().evalPath(pat2));
+            runner.assign(pat, runner.value(pat2));
         } else if (str != null) {
-            runner.context().getVarData().setPathString(pat, str);
+            runner.assign(pat, net.minecraft.nbt.StringTag.valueOf(str));
         } else {
-            runner.context().getVarData().setPathNumber(pat, runner.eval(exp));
+            runner.assign(pat, runner.value(exp));
         }
     }
 

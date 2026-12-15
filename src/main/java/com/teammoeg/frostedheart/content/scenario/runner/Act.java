@@ -37,7 +37,38 @@ public class Act extends BaseScenarioRunner{
 	public String toString() {
 		return "Act [name=" + name + ", sp=" + sp + ", nodeNum=" + nodeNum + ", status=" + status + "]";
 	}
-	final int actid;
+    private DirectScenarioVariables locals;
+
+    /** One local store per objective act. Callers pass the executing act, even during silent replay. */
+    @Override
+    public IScenarioVaribles variables(ScenarioContext ctx) {
+        if (!ActNamespace.OBJECTIVES.equals(name.chapter())) return ctx.getVarData();
+        if (locals == null) {
+            locals = new DirectScenarioVariables() {
+                @Override public IScenarioVaribles global() { return ctx.getVarData(); }
+            };
+            locals.load(savedLocals == null ? new CompoundTag() : savedLocals);
+            savedLocals = null;
+        }
+        return locals;
+    }
+
+    private String resumeScene;
+    private int resumeNode;
+    public boolean idle() { return getStatus() == RunStatus.STOPPED && toExecute.isEmpty(); }
+
+    private CompoundTag savedLocals;
+    final int actid;
+    ScenarioConductor owner;
+    private int requestId;
+
+    @Override
+    public int responseId() { return requestId; }
+
+    @Override
+    protected void workChanged() {
+        if (owner != null) owner.refresh(this);
+    }
 	ActNamespace name;
     private String title="";
     private String subtitle="";
@@ -56,6 +87,12 @@ public class Act extends BaseScenarioRunner{
 		this.actid=actid;
 	}
     public void prepareForRun(ScenarioContext ctx) {
+        if (resumeScene != null) {
+            setScenario(ctx.loadScenario(resumeScene));
+            setExecutePos(resumeNode);
+            resumeScene = null;
+            return;
+        }
     	//if(nodeNum<0) {
     		this.restoreLocation(ctx);
     	//}
@@ -66,7 +103,13 @@ public class Act extends BaseScenarioRunner{
     		CodecUtil.encodeNBT(ExecuteTarget.CODEC, nbt,"currentLabel",currentLabel);
     	
     	CodecUtil.encodeNBT(ExecuteStackElement.LIST_CODEC,nbt,"callStack",getCallStack());
-    	nbt.putString("chapter", name.chapter());
+        if (ActNamespace.OBJECTIVES.equals(name.chapter()) && (locals != null || savedLocals != null))
+            nbt.put("locals", (locals == null ? savedLocals : locals.getExecutionData()).copy());
+        if (ActNamespace.OBJECTIVES.equals(name.chapter()) && getScenario() != null && !getStatus().shouldPause) {
+            nbt.putString("resumeScene", getScenario().name());
+            nbt.putInt("resumeNode", isRunning() ? nodeNum : Math.max(0, nodeNum - 1));
+        }
+        nbt.putString("chapter", name.chapter());
     	nbt.putString("act", name.act());
     	nbt.putString("title", title);
     	nbt.putString("subtitle", subtitle);
@@ -83,6 +126,10 @@ public class Act extends BaseScenarioRunner{
     	getCallStack().clear();
     	getCallStack().addAll(CodecUtil.decodeNBTIfPresent(ExecuteStackElement.LIST_CODEC, nbt, "callStack"));
     	name=new ActNamespace(nbt.getString("chapter"),nbt.getString("act"));
+        savedLocals = nbt.contains("locals") ? nbt.getCompound("locals").copy() : null;
+        locals = null;
+        resumeScene = nbt.contains("resumeScene") ? nbt.getString("resumeScene") : null;
+        resumeNode = nbt.getInt("resumeNode");
     	title=nbt.getString("title");
     	subtitle=nbt.getString("subtitle");
     	scene.load(nbt.getCompound("scene"));
@@ -106,6 +153,13 @@ public class Act extends BaseScenarioRunner{
 		//if(!name.isAct()&&status==RunStatus.RUNNING)
 		//	new Exception().printStackTrace();
 		this.status = status;
+        if (owner == null) return;
+        if (requestId != 0) owner.cancelRequest(requestId);
+        requestId = switch (status) {
+            case WAITCLIENT, WAITTIMER, WAITNETWORK, WAITTRANS, WAITRENDER -> owner.beginRequest(this);
+            default -> 0;
+        };
+        workChanged();
 	}
     public String getTitle() {
 		return title;

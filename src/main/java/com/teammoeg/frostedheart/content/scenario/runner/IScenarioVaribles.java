@@ -26,6 +26,9 @@ import net.minecraft.nbt.Tag;
 
 public interface IScenarioVaribles extends IEnvironment{
 
+    /** Ordinary scenes already execute against the player's global store. */
+    default IScenarioVaribles global() { return this; }
+
 	CompoundTag save();
 
 	void load(CompoundTag data);

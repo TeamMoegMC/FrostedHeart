@@ -262,7 +262,6 @@ public class ClientScene implements IClientScene {
 		needUpdate = true;
 		shouldWrap = isReline;
 		unFinished=true;
-		curTextId=curRunId;
 	}
 
 	boolean needUpdate = false;

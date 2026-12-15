@@ -33,6 +33,8 @@ import com.teammoeg.frostedheart.content.scenario.runner.target.ScenarioTarget;
  * Interface for all classes that can store execution information for scenario
  */
 public interface ScenarioThread {
+    default IScenarioVaribles variables(ScenarioContext ctx) { return ctx.getVarData(); }
+
 	
 	/**
 	 * Sets the current scenario.
@@ -126,15 +128,6 @@ public interface ScenarioThread {
 	void waitClient();
 
 	/**
-	 * Adds the trigger.
-	 *
-	 * @param trig the trig
-	 * @param targ the targ
-	 */
-	void addTrigger(IScenarioTrigger trig, ScenarioTarget targ);
-
-
-	/**
 	 * Gets the current position.
 	 *
 	 * @return the current position
@@ -161,6 +154,9 @@ public interface ScenarioThread {
 	 * Run id for this run, use to identify seperate runs in a multiplex runner
 	 * */
 	int getRunId();
+
+    /** Identifier echoed only by the client completing this wait. */
+    default int responseId() { return getRunId(); }
 	default boolean isRunId(int id) {
 		return id==getRunId();
 	};

@@ -186,7 +186,9 @@ public class SceneContext {
 			addLog(currentLiteral.toString());
 			if (!isSlient())
 				ctx.getScene().sendScene(thread,currentLiteral.toString(),status, false, false,isNowait,noAutoDelay);
-		}
+		} else if (!isSlient() && (status == RunStatus.WAITCLIENT || status == RunStatus.WAITTIMER)) {
+            ctx.getScene().sendScene(thread, "", status, false, false, isNowait, noAutoDelay);
+        }
 	
 		currentLiteral = null;
 	}

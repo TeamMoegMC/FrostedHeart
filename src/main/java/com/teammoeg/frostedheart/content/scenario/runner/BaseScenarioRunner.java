@@ -19,10 +19,8 @@
 
 package com.teammoeg.frostedheart.content.scenario.runner;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedList;
-import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.regex.Matcher;
@@ -45,6 +43,8 @@ import net.minecraft.nbt.CompoundTag;
  * The Class BaseScenarioRunner.
  */
 public class BaseScenarioRunner implements ScenarioThread{
+    private boolean scriptFailed;
+    public boolean scriptFailed() { return scriptFailed; }
 	
 	/** Current scenario. */
 	protected Scenario sp;
@@ -57,7 +57,7 @@ public class BaseScenarioRunner implements ScenarioThread{
 	@Override
 	public String toString() {
 		return "BaseScenarioRunner [sp=" + sp + ", nodeNum=" + nodeNum + ", scene=" + scene + ", toExecute=" + toExecute
-				+ ", triggers=" + triggers + ", status=" + status + ", waiting=" + waiting + ", callStack=" + callStack
+				+ ", status=" + status + ", waiting=" + waiting + ", callStack=" + callStack
 				+ ", isConducting=" + isConducting + ", currentLabel=" + currentLabel + "]";
 	}
 
@@ -66,8 +66,6 @@ public class BaseScenarioRunner implements ScenarioThread{
 	/** Actions appended by trigger and awaiting execution. */
 	protected LinkedList<ScenarioTarget> toExecute=new LinkedList<>();
 
-	/** Triggers. */
-	protected List<TriggerTarget> triggers=new ArrayList<>();
 	
 	/** Running Status. */
 	protected RunStatus status=RunStatus.STOPPED;
@@ -179,6 +177,7 @@ public class BaseScenarioRunner implements ScenarioThread{
 	 */
 	public final void addToQueue(ScenarioTarget questExecuteTarget) {
 		toExecute.add(questExecuteTarget);
+        workChanged();
 	}
     
     /**
@@ -231,22 +230,26 @@ public class BaseScenarioRunner implements ScenarioThread{
 	/**
 	 * Run code.
 	 */
-	protected void runCode(ScenarioContext ctx) {
+    protected void runCode(ScenarioContext ctx) {
+        scriptFailed = false;
     	ScenarioCommandContext commandCtx=new ScenarioCommandContext(ctx,this);
     	while(isRunning()&&getScenario()!=null&&nodeNum<getScenario().pieces().size()) {
-    		Node node=getScenario().pieces().get(nodeNum++);
+            if (ctx instanceof ActScenarioContext player && !player.conductor().takeNode(this)) return;
+			Node node=getScenario().pieces().get(nodeNum++);
     		try {
     			scene.appendLiteral(node.getLiteral(commandCtx));
     			node.run(commandCtx);
     		}catch(Throwable t) {
-    			new ScenarioExecutionException("Unexpected error when executing scenario",t).printStackTrace();
+                scriptFailed = true;
+                new ScenarioExecutionException("Unexpected error when executing scenario",t).printStackTrace();
     			ctx.sendMessage("Execution Exception when executing scenario: "+t.getMessage()+" see logs for more detail");
     			setStatus((RunStatus.STOPPED));
     			//ctx.scene().clear(this);
 	    		//sendCachedSence();
     			break;
     		}
-	    	if(getScenario()==null||nodeNum>=getScenario().pieces().size()) {
+            if (getStatus() == RunStatus.WAITTRIGGER) return;
+            if(getScenario()==null||nodeNum>=getScenario().pieces().size()) {
 	    		setStatus((RunStatus.STOPPED));
 	    		//ctx.scene().clear(this);
 	    		//sendCachedSence();
@@ -310,6 +313,7 @@ public class BaseScenarioRunner implements ScenarioThread{
     protected void runCodeExecutionLoop(ScenarioContext ctx) {
 		while(isRunning()){
     		runCode(ctx);
+			if (ctx instanceof ActScenarioContext player && player.conductor().budgetYielded()) return;
     		runScheduled(ctx);
 		}
     }
@@ -318,8 +322,6 @@ public class BaseScenarioRunner implements ScenarioThread{
 	 */
 	public void tick(ScenarioContext ctx) {
 		runIfNeeded(ctx);
-    	//detect triggers
-		tickTrigger(ctx);
 		if(tickWaitIfNeeded())
 			return;
     	runScheduled(ctx);
@@ -347,34 +349,8 @@ public class BaseScenarioRunner implements ScenarioThread{
 			runCodeExecutionLoop(ctx);
 		}
 	}
-	public void tickTrigger(ScenarioContext ctx) {
-    	for(TriggerTarget t:triggers) {
-    		if(t.trigger().test(ctx)) {
-    			if(t.trigger().use()) {
-    				if(t.trigger().isAsync())
-    					addToQueue(t.target());
-					else
-						jump(ctx,t.target());
-    			}
-    		}
-    	}
-    	triggers.removeIf(t->!t.trigger().canUse());
-    	
-	}
-	
-	/**
-	 * Adds the trigger.
-	 *
-	 * @param trig the trig
-	 * @param targ the targ
-	 */
-	@Override
-	public void addTrigger(IScenarioTrigger trig,ScenarioTarget targ) {
-		triggers.add(new TriggerTarget(trig,targ));
-	}
-    
+	protected void workChanged() {}
 
-	
 	/** The Constant cmd. */
 	private static final Pattern cmd=Pattern.compile("\\@([^@$;]+);");
 	
@@ -395,14 +371,14 @@ public class BaseScenarioRunner implements ScenarioThread{
 			Matcher m=cmd.matcher(val);
 	        StringBuffer sb=new StringBuffer();
             while(m.find()){
-                String replacement = ""+eval(ctx.context(),m.group(1));
+                String replacement = Matcher.quoteReplacement(ScriptValues.text(ctx.value(m.group(1))));
                 m.appendReplacement(sb, replacement);
             }
             m.appendTail(sb);
 			m=cmd2.matcher(sb.toString());
 			sb=new StringBuffer();
             while(m.find()){
-                String replacement = ""+eval(ctx.context(),m.group(1));
+                String replacement = Matcher.quoteReplacement(ScriptValues.text(ctx.value(m.group(1))));
                 m.appendReplacement(sb, replacement);
             }
             m.appendTail(sb);
@@ -413,7 +389,7 @@ public class BaseScenarioRunner implements ScenarioThread{
 			for(Entry<String, String> e:cparams.entrySet()) {
 				mp.putString(e.getKey(), e.getValue());
 			}
-			ctx.context().varData.getExtraData().put("mp", mp);
+			ctx.variables().getExecutionData().put("mp", mp);
 			addCallStack(null);
 			jump(ctx.context(),ctx.context().macros.get(name));
 		}else
@@ -429,9 +405,7 @@ public class BaseScenarioRunner implements ScenarioThread{
      * @return the double
      */
     public double eval(ScenarioContext ctx,String exp) {
-        com.teammoeg.chorda.math.evaluator.Node n= Evaluator.eval(exp);
-        //System.out.println(n);
-        return n.eval(ctx.varData);
+        return ScriptValues.number(ScriptExpression.compile(exp).eval(variables(ctx)));
     }
     @Override
 	public void addWait( int time) {

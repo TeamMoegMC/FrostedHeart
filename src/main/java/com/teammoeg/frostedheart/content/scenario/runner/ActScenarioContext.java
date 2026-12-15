@@ -25,6 +25,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 
 public class ActScenarioContext extends ScenarioContext {
+    public final ScenarioFlags flags = new ScenarioFlags(this);
 	ServerPlayer player;
 	String lang;
 	ScenarioConductor conductor;

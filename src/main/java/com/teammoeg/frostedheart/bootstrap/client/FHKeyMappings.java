@@ -29,6 +29,7 @@ import net.minecraftforge.common.util.Lazy;
 import org.lwjgl.glfw.GLFW;
 
 public class FHKeyMappings {
+    public static Lazy<KeyMapping> objectives = createKey("objectives", GLFW.GLFW_KEY_O, KeyConflictContext.IN_GAME);
     public static Lazy<KeyMapping> key_skipDialog = createKey("skip_dialog",GLFW.GLFW_KEY_Z,KeyConflictContext.IN_GAME);
     public static Lazy<KeyMapping> key_InfraredView = createKey("infrared_view",GLFW.GLFW_KEY_I,KeyConflictContext.IN_GAME);
     public static Lazy<KeyMapping> key_openWheelMenu = createKey("open_wheel_menu", GLFW.GLFW_KEY_R, KeyConflictContext.IN_GAME);

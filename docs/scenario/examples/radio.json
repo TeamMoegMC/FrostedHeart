@@ -1,0 +1,29 @@
+{
+  "name": "雪中电台",
+  "hint": "留意电台的呼叫声。",
+  "icon": "minecraft:compass",
+  "category": "营地",
+  "description": "找出雪原上的求救信号。",
+  "visible_when": {"type": "delay", "ticks": 20},
+  "initial": "listen",
+  "stages": {
+    "listen": {
+      "description": "等待电台接通",
+      "triggers": [
+        {"id": "signal", "name": "接收信号", "progress": "{seconds}/5 秒",
+         "condition": {"type": "delay", "ticks": 100},
+         "script": "radio#signal", "next": "reply"}
+      ]
+    },
+    "reply": {
+      "description": "确认收到消息",
+      "triggers": [
+        {"id": "answer", "name": "等待两秒并交互一次", "progress": "{count}/{required}",
+         "condition": {"type": "and", "accumulate": true, "conditions": [
+           {"type": "delay", "ticks": 40}, {"type": "interact", "display": "交互一次", "icon": "minecraft:lever"}
+         ]},
+         "script": "radio#answer", "next": "$complete"}
+      ]
+    }
+  }
+}

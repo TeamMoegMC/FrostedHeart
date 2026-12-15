@@ -343,6 +343,7 @@ public class FHClientEventsMod {
 	public static void registerKeys(RegisterKeyMappingsEvent ev) {
 
 		ev.register(FHKeyMappings.key_skipDialog.get());
+        ev.register(FHKeyMappings.objectives.get());
 		if(CompatModule.isLdLibLoaded())
 			ev.register(FHKeyMappings.key_InfraredView.get());
         ev.register(FHKeyMappings.key_health.get());

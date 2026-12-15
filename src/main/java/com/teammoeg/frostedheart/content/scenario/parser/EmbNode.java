@@ -21,7 +21,7 @@ package com.teammoeg.frostedheart.content.scenario.parser;
 
 import java.util.Map;
 
-import com.teammoeg.frostedheart.content.scenario.runner.ScenarioCommandContext;
+import com.teammoeg.frostedheart.content.scenario.runner.*;
 
 public class EmbNode implements Node {
     String exp;
@@ -31,23 +31,31 @@ public class EmbNode implements Node {
     public EmbNode(String command, Map<String, String> params) {
         super();
         exp = params.get("exp");
-        pat = params.get("var");
+        pat = params.getOrDefault("var", params.get("v"));
         format = params.getOrDefault("format", "%s");
     }
 
     @Override
     public String getLiteral(ScenarioCommandContext runner) {
-        Object dat = "";
-        if (exp != null)
-            dat = runner.eval(exp);
-        else if (pat != null)
-            dat = runner.context().getVarData().evalPathString(pat);
-        return String.format(format, dat);
+        String source = exp != null ? exp : pat;
+        if (source == null) return "";
+        var value = runner.value(source);
+        if (format.equals("%s")) return ScriptValues.text(value);
+        var conversion = java.util.regex.Pattern.compile("%[-#+ 0,(<0-9$.]*([a-zA-Z])").matcher(format);
+        Object arg = ScriptValues.text(value);
+        if (conversion.find()) {
+            switch (Character.toLowerCase(conversion.group(1).charAt(0))) {
+                case 'd', 'o', 'x' -> arg = (long) ScriptValues.number(value);
+                case 'e', 'f', 'g', 'a' -> arg = ScriptValues.number(value);
+                case 'b' -> arg = ScriptValues.truth(value);
+            }
+        }
+        return String.format(java.util.Locale.ROOT, format, arg);
     }
 
     @Override
     public String getText() {
-        return "@emb exp=\"" + exp.replaceAll("\"", "\"") + "\"";
+        return "@emb exp=\"" + (exp == null ? pat : exp) + "\"";
     }
 
     @Override

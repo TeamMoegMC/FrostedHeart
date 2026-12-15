@@ -90,7 +90,7 @@
 @endif
 ```
 
-`eval` 保存值；`v` 是存放位置，`exp` 是计算式。保存原样文字用 `@eval v=nickname s="旅人"`，显示保存的文字用 `[emb var=nickname]`。条件结果大于 0 才算成立；可插入 `@elsif exp="..."`，最后必须写 `@endif`。这不是 JavaScript，不要直接粘贴 JavaScript 程序。
+`eval` 保存值；`v` 是存放位置，`exp` 是计算式。保存原样文字用 `@eval v=nickname s="旅人"`，显示保存的文字用 `[emb var=nickname]`。条件使用下文的真值规则，负数也成立；可插入 `@elsif exp="..."`，最后必须写 `@endif`。这不是 JavaScript，不要直接粘贴 JavaScript 程序。
 
 ## 7. 屏幕、文字速度与声音
 
@@ -131,3 +131,135 @@
 文字挤在一起：加 `[r]` 换行和 `[p]` 分页。选项点不到：点击文字本身，确认 link/endlink 成对，并在选项之后写 wc。一直停住：确认停在普通等待还是事件等待；用测试存档重新跳到对应段落，不要在正式进度中反复跳转。
 
 试读时逐项检查：两种分支都能进入；每页都能继续；声音能停止；关闭画面后能继续游戏；重新进入世界后进度符合预期。本文示例已按源码核对，尚未在客户端实际运行。
+
+## 用 JSON 接管剧情等待（2026-12-15）
+
+在脚本中写 `@flag name=player_start`，需要等待时下一行写 `@wt`。玩家移动超过半格或交互后，内置定义将剧情送到同文件的 `*st` 标签。使用前确保目标标签存在。
+
+自定义例子可放在 `data/example/player_triggers/arrival.json`，脚本使用 `@flag name=arrival`。
+
+```json
+{
+  "flag": "arrival",
+  "condition": {
+    "type": "all",
+    "conditions": [
+      {"type": "delay", "ticks": 20},
+      {"type": "advancement", "id": "minecraft:story/mine_stone"}
+    ]
+  },
+  "scene": "chapter2",
+  "label": "*arrival"
+}
+```
+
+`scene` 省略时沿用当前脚本，`label` 省略时从指定场景开头执行。至少提供一项。条件支持 `move`（distance，方块）、`interact`、`delay`（ticks）、`advancement`（id）、`quest_start` 和 `quest_complete`（quest 为 FTB 十六进制 ID）、`task_complete` 和 `task_team_complete`（另填从 0 起计的 task 序号）。`any` 和 `all` 通过 conditions 嵌套，同一次检查分别要求任一或全部成立。默认交互只在当次检查有效。触发一次后自动移除。
+
+### 脚本目录与任务显示
+
+同一份 JSON 可从数据包或脚本目录加载。执行 `/reload` 会一起刷新定义。已经启动的等待保留原条件、显示文本与跳转目标，下一次启动使用新定义。
+
+| 路径 | 触发器 ID |
+|---|---|
+| `data/example/player_triggers/chapter/wait.json` | `example:chapter/wait` |
+| `config/fhscenario/player_triggers/example/chapter/wait.json` | `example:chapter/wait` |
+| `config/fhscenario/player_triggers/wait.json` 或 `config/fhscenario/wait.json` | `frostedheart:wait` |
+
+同 ID 优先使用 player_triggers 目录中的有效定义，其次是脚本根目录，最后是数据包。脚本根目录仅登记含 condition 的 JSON 对象。移除覆盖文件后重新加载可恢复数据包定义。
+
+例如在 `config/fhscenario/wait.json` 中写入以下内容，在有 `*ready` 标签的脚本中设置 `@flag name=rescue`。
+
+```json
+{
+  "flag": "rescue",
+  "name": "等待救援",
+  "progress": "已等待 {seconds} / 30 秒",
+  "condition": { "type": "delay", "ticks": 600 },
+  "label": "*ready"
+}
+```
+
+name 缺省或空白时显示 ID，progress 可省略或填固定文本。`{ticks}` 表示登记后经过的游戏刻，`{seconds}` 按每 20 刻计一整秒，`{distance}` 为当前位置到登记位置的三维直线距离，单位为格，保留一位小数。
+
+## 玩家 flag 和过程式脚本（2026-12-15）
+
+JSON 顶层 flag 指定监听名称，省略时使用完整资源 ID。多个定义可以共享同名 flag。脚本只设置状态，条件、显示文本和跳转目标交给 JSON。设置后脚本继续，只有需要等待时才加 @wt。触发后续段落进入所属章节队列。重复置真不会重启等待，置假取消未完成项，再置真可重新触发。
+
+```text
+@eval v=bag exp="{items:[null,'2',3],total:0}"
+@for v=i from=0 to=bag.items.length
+@if exp="bag.items[i] == null"
+@continue
+@endif
+@eval v=bag.total exp="bag.total + Number(bag.items[i])"
+@endfor
+@flag name=rescue value="bag.total >= 5"
+@if exp=flags.rescue
+@wt
+@endif
+```
+
+- @flag 的 value 默认 1。简单名称还可用 @eval v=flags.rescue exp=0 清除。名称带冒号时用 flags['example:arrival'] 读取。
+- @for v=i from=0 to=5 step=1 遍历 0 到 4，to 不包含在内。允许负步长，禁止零步长。@while exp="i < 5" 配 @endwhile，循环内用 @break 退出或 @continue 进入下一轮。循环变量与其他剧情变量同作用域。每条指令计入执行预算。
+- 类型为 null、string、number、object、array。用 typeof(x)、Number(x)、String(x) 查看或转换。对象用点或下标访问，数组从 0 开始，支持 length、混合类型和末尾下标追加。赋值按值复制。表达式含空格时用双引号包参数，里面的字符串可用单引号。
+- 假值为 null、缺失变量、0、NaN 和空字符串。负数、非空字符串（包括 '0'）、空数组及空对象都为真。比较与 true/false 用 1/0 表示。&&、|| 短路并返回选中的操作数。== 允许数字字符串与数值比较，=== 同时检查类型。+ 遇字符串会拼接，其他算术按数字计算，缺失值和 null 转为 0。^ 保留原有乘方含义。
+- 支持原有数学内置操作，不支持自定义函数、类和方法定义。
+
+## 字符串指令与多行脚本（2026-12-15）
+
+短脚本写成 `@eval exp="score = 0; items = [1, 2, 3]"`。不指定 v 或 var 时，exp、script、code、s 均可传入脚本文本。保留 `@eval v=score exp=0` 和原来的 str、v2 赋值语法。
+
+```text
+@eval exp="score = 0; items = [1, 2, 3]"
+@script
+for (let i = 0; i < items.length; i++) {
+    score += items[i];
+}
+if (score >= 6) {
+    flags.rescue = 1;
+}
+@endscript
+得分 [emb exp="score" format=%03d]
+```
+
+上例显示 006。@script 和 @endscript 分别独占一行，也可用 [script] 和 [endscript]。块内直接写过程式语句，字符串中的 @、#、方括号不作为剧情标记。用 // 注释，用分号或换行分隔语句。支持 let、var、赋值、复合赋值、后置自增自减、if/else、for、while、break、continue。声明与外层共用玩家变量。脚本块中不使用剧情命令，结束后再写 @wt 等指令。
+
+emb 接受 exp、v 或 var，支持下标和对象字段。默认输出文本，%03d 补齐整数，%.2f 保留两位小数，%b 按脚本真值格式化。
+
+## 必做条件与任选条件（2026-12-15）
+
+下面的 condition 要求至少等待 100 刻，同时从交互、移动超过 5 格和取得石器时代进度中任选两项。任选项可以在等待期间完成。
+
+```json
+{
+  "type": "and",
+  "conditions": [
+    {"type": "delay", "ticks": 100},
+    {
+      "type": "at_least", "count": 2, "accumulate": true,
+      "conditions": [
+        {"type": "interact"},
+        {"type": "move", "distance": 5},
+        {"type": "advancement", "id": "minecraft:story/mine_stone"}
+      ]
+    }
+  ]
+}
+```
+
+and 与 all 等价，any 要求满足一项。at_least 的 count 必须是 1 到本组直接子项数之间的整数。每个嵌套组对父组算一项。默认按同一次检查判定，各组可单独设置 accumulate 为 true 来记住已满足的子项。同一子项反复达成只计一次。累计进度仅在本次等待期间保留，取消或重连后重新开始。
+
+## 任务变量作用域（2026-12-15）
+
+由[阶段表](stages.md)调度脚本。同一 ID 的各阶段共享局部变量，不同 ID 相互隔离。
+
+```text
+@script
+found = (found || 0) + 1;
+global.totalFound = (global.totalFound || 0) + 1;
+if (found >= 3) global.flags.rescue_ready = 1;
+@endscript
+当前任务 [emb v=found]，累计 [emb exp=global.totalFound]
+```
+
+在任务中，未限定名称只读写本任务，缺失时为空。global 为保留根，不能整体替换。global.x 与 global['x'] 访问同一玩家的全局值。任务内 flags.x 属于任务，global.flags.x 或 @flag 才会通知玩家级触发器。普通剧情的默认变量空间仍为玩家全局。切换场景、等待及读档保留同一任务的局部值。

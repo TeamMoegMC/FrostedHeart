@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.content.scenario.parser;
 
 import java.io.File;
+import com.teammoeg.frostedheart.content.scenario.runner.ScriptProgram;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -74,6 +75,8 @@ public class ScenarioParser {
     public static final Map<String,BiFunction<String,Map<String, String>,Node>> nodeFactory=new HashMap<>();
     static {
 	    nodeFactory.put("eval",AssignNode::new);
+        for (String keyword : List.of("for","endfor","while","endwhile","break","continue"))
+            nodeFactory.put(keyword, LoopNode::new);
 	    nodeFactory.put("if",IfNode::new);
 	    nodeFactory.put("elsif",ElsifNode::new);
 	    nodeFactory.put("else",ElseNode::new);
@@ -112,11 +115,26 @@ public class ScenarioParser {
         LinkedList<CommandStack> ifstack = new LinkedList<>();
         Map<String,Integer> labels=new HashMap<>();
         List<NodeInfo> nodes=result.node();
+        LinkedList<LoopNode> loops = new LinkedList<>();
         int macro=0;
         for (int i = 0; i < nodes.size(); i++) {
         	NodeInfo ni = nodes.get(i);
         	Node n=ni.node();
-            if(n instanceof LabelNode ln) {
+            if (n instanceof LoopNode loop) {
+                if (loop.command.equals("while") || loop.command.equals("for")) {
+                    loop.start = i;
+                    loop.ifDepth = ifstack.size();
+                    loops.addLast(loop);
+                } else {
+                    if (loops.isEmpty()) throw ni.state().generateException("Unexpected " + loop.command);
+                    loop.loop = loops.getLast();
+                    if (loop.command.startsWith("end")) {
+                        if (!loop.command.equals("end" + loop.loop.command) || loop.loop.ifDepth != ifstack.size())
+                            throw ni.state().generateException("Mismatched " + loop.command);
+                        loops.removeLast().end = i;
+                    }
+                }
+            } else if(n instanceof LabelNode ln) {
             	labels.put(ln.name, i);
             }else if (n instanceof IfNode ifn) {
                 ifstack.add(new CommandStack(ifn));
@@ -150,8 +168,9 @@ public class ScenarioParser {
             		labels.put(cn.name, i);
             }
         }
+        if (!loops.isEmpty()) throw nodes.get(loops.getLast().start).state().generateException("Unclosed loop");
         if(!ifstack.isEmpty()) {
-        	result.state().generateException("Unclosed if");
+            throw result.state().generateException("Unclosed if");
         }
         if(macro!=0) {
         	result.state().generateException("Unclosed Macro");
@@ -209,19 +228,53 @@ public class ScenarioParser {
         return new NodeInfo(new LiteralNode(reader.fromStart()),state);
     }
 
+    private void appendCommand(List<NodeInfo> nodes, NodeInfo info) {
+        if (info.node() instanceof AssignNode assignment && assignment.pat == null) {
+            ScriptProgram.append(assignment.str != null ? assignment.str : assignment.exp, info.state(), nodes);
+        } else if (info.node() instanceof CommandNode cmd &&
+                (cmd.command.equals("script") || cmd.command.equals("endscript"))) {
+            throw info.state().generateException("Script delimiters must be paired on separate lines");
+        } else nodes.add(info);
+    }
+
+    private static String rawLine(ParseReader reader) {
+        reader.saveIndex();
+        while (reader.has()) reader.eat();
+        String line = reader.fromStart();
+        reader.restoreIndex();
+        return line;
+    }
+
     private ParseResult parseLine(CodeLineSource source) {
         ParseReader reader = new ParseReader(source);
         List<NodeInfo> nodes = new ArrayList<>();
         while(reader.nextLine()) {
+            String marker = rawLine(reader).strip();
+            if (marker.equals("@script") || marker.equals("[script]")) {
+                ParserState opening = reader.getCurrentState();
+                StringBuilder body = new StringBuilder();
+                boolean closed = false;
+                while (reader.nextLine()) {
+                    String line = rawLine(reader);
+                    if (line.strip().equals("@endscript") || line.strip().equals("[endscript]")) {
+                        closed = true;
+                        break;
+                    }
+                    body.append(line).append('\n');
+                }
+                if (!closed) throw opening.generateException("Missing @endscript");
+                ScriptProgram.append(body.toString(), new ParserState(opening.name(), opening.lineNum() + 1, 0), nodes);
+                continue;
+            }
         	try {
 		        while (reader.has()) {
 		        	reader.saveIndex();
 		        	if(reader.eat('#')) {
 		        		break;
 		        	}else if (reader.eat('@')) {
-		                nodes.add(parseAtCommand(reader));
+		                appendCommand(nodes, parseAtCommand(reader));
 		            } else if (reader.eat('[')) {
-		                nodes.add(parseBarackCommand(reader));
+		                appendCommand(nodes, parseBarackCommand(reader));
 		            }else{
 		            	ParserState state=reader.getCurrentState();
 		            	String lit=parseLiteral(reader);

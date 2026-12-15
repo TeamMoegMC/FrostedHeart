@@ -29,7 +29,10 @@ import org.apache.logging.log4j.MarkerManager;
 
 import com.teammoeg.chorda.io.CodecUtil;
 import com.teammoeg.chorda.io.NBTSerializable;
-import com.teammoeg.chorda.io.registry.IdRegistry;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
 import com.teammoeg.frostedheart.content.scenario.runner.target.ExecuteTarget;
@@ -53,15 +56,69 @@ public class ScenarioConductor implements NBTSerializable{
     //Sence control
     private transient Act currentAct;
     public Map<ActNamespace,Act> acts=new HashMap<>();
-    public IdRegistry<ActNamespace> actids=new IdRegistry<>();
+    private final ArrayList<Act> byId = new ArrayList<>();
+    private final Set<Act> ready = new LinkedHashSet<>();
+    private final Set<Act> restoring = new LinkedHashSet<>();
+    private final Map<Integer, Act> requests = new HashMap<>();
+    private int requestSequence;
+    private int remaining = 1000;
+    private int consecutiveYields;
+    private boolean yielded;
+    boolean budgetYielded() { return yielded; }
+
+    /** All acts, including silent replay, share this player's allowance. */
+    boolean takeNode(BaseScenarioRunner runner) {
+        if (remaining > 0) {
+            remaining--;
+            return true;
+        }
+        if (!yielded) {
+            yielded = true;
+            consecutiveYields++;
+            if (consecutiveYields == 5 || consecutiveYields % 200 == 0)
+                FHMain.LOGGER.warn("Scenario budget exhausted for {} ticks: player={}, act={}, scene={}, label={}, node={}",
+                        consecutiveYields, context.player(), runner.getRunId(), runner.getScenario().name(),
+                        runner.currentLabel, runner.getExecutePos());
+        }
+        return false;
+    }
+
+    private Act register(Act act) {
+        byId.add(act);
+        acts.put(act.name, act);
+        act.owner = this;
+        refresh(act);
+        return act;
+    }
+
+    void refresh(Act act) {
+        if (act.getStatus().shouldPause && act.toExecute.isEmpty()) ready.remove(act);
+        else ready.add(act);
+    }
+
+    /** Echo a per-wait handle in the existing VarInt field. Zero never acknowledges a wait. */
+    int beginRequest(Act act) {
+        do { requestSequence++; } while (requestSequence == 0 || requests.containsKey(requestSequence));
+        requests.put(requestSequence, act);
+        return requestSequence;
+    }
+
+    void cancelRequest(int id) { requests.remove(id); }
+
+    public Act pending(int id, RunStatus expected) {
+        Act act = requests.get(id);
+        return act != null && act.getStatus() == expected ? act : null;
+    }
     private transient boolean isActsEnabled;
     private ServerScene scene=new ServerScene();
     //private transient ActNamespace lastQuest;
     private ActScenarioContext context=new ActScenarioContext(this,scene);
     
+    public final com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveManager objectives =
+            new com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveManager(this);
     private ActNamespace lastCurrent;
 	private static final ActNamespace init=new ActNamespace(null,null);
-	int actcounter=0;
+
     public void copy() {}
     public void enableActs() {
     	if(!isActsEnabled) {
@@ -69,7 +126,7 @@ public class ScenarioConductor implements NBTSerializable{
        		if(lastCurrent!=null) {
        			currentAct=acts.get(lastCurrent);
     		}
-    		acts.values().forEach(t->{
+            new ArrayList<>(acts.values()).forEach(t->{
     			if(!t.name.isAct())return;
     			if(t.getStatus()==RunStatus.WAITTRIGGER) {
     				t.scene().setSlient(true);
@@ -79,7 +136,8 @@ public class ScenarioConductor implements NBTSerializable{
     				
     				t.restoreLocation(getContext());
     				t.runCodeExecutionLoop(getContext());
-    				t.scene().setSlient(false);
+                    if (t.isRunning()) restoring.add(t);
+                    else t.scene().setSlient(false);
     			}else if(t.getStatus()==RunStatus.RUNNING) {
     				t.prepareForRun(context);
     			}
@@ -93,17 +151,17 @@ public class ScenarioConductor implements NBTSerializable{
     }
     public ScenarioConductor() {
 		super();
-		currentAct=new Act(0,init);
-		acts.put(init,currentAct);
-		actids.register(init);
+		currentAct=register(new Act(0,init));
 	}
 
     public void init(ServerPlayer player,String lang) {
     	initContext(player,lang);
+        context.flags.restore();
 	}
 	
 	public void notifyClientResponse(int id,boolean isSkip,int status) {
-		this.getById(id).notifyClientResponse(context, isSkip, status);
+		Act act = requests.get(id);
+        if (act != null) act.notifyClientResponse(context, isSkip, status);
 		
     }
 
@@ -120,11 +178,6 @@ public class ScenarioConductor implements NBTSerializable{
 	}
 
 
-	public void addTrigger(IScenarioTrigger trig,ScenarioTarget targ) {
-		//if(getCurrentAct().name.isAct()) {
-			getCurrentAct().addTrigger(trig,targ);
-		//}else super.addTrigger(trig,targ);
-	}
     public void run(String scenario) {
 		if (scenario == null) {
 			FHMain.LOGGER.error("[Scenario Conductor] Scenario to run is null");
@@ -136,37 +189,38 @@ public class ScenarioConductor implements NBTSerializable{
 	}
 	public void tick(ServerPlayer player) {
 		
-		init(player,null);
-    	//detect triggers
-		//System.out.println("start tick==============");
-		
-		
-		
-		
-		//start act scheduling after system started
-		if(isActsEnabled) {
-	    	for(Act act:acts.values()) {
-	    		//System.out.println(act.name+": "+act);
-	    		act.tickTrigger(context);
-	    	}
-	    	//System.out.println("current act: "+getCurrentAct());
-	    	if(currentAct!=null) {
-		    	currentAct.tickMain(context);
-		    	if(currentAct.getStatus().shouldPause) {
-		    		currentAct=null;
-		    	}
-	    	}
-	    	if(currentAct==null)
-		    	for(Act act:acts.values()) {
-		    		
-		    		act.runScheduled(context);
-		    		if(!act.getStatus().shouldPause) {
-		    			currentAct=act;
-		    		}
-		    	}
+        init(player,null);
+        beginTick(FHConfig.SERVER.MISC.scenarioNodesPerTick.get());
+        if (isActsEnabled) objectives.tick(player);
+        tickActs();
+    }
+
+    void beginTick(int budget) {
+        remaining = budget;
+        if (!yielded) consecutiveYields = 0;
+        yielded = false;
+    }
+
+    void tickActs() {
+        if (isActsEnabled) {
+            for (var it = restoring.iterator(); it.hasNext();) {
+                Act act = it.next();
+                act.runCodeExecutionLoop(context);
+                if (act.isRunning()) return;
+                act.scene().setSlient(false);
+                it.remove();
+            }
+            if (currentAct != null) {
+                currentAct.tickMain(context);
+                if (currentAct != null && currentAct.getStatus().shouldPause) currentAct = null;
+            }
+            if (currentAct == null && !ready.isEmpty()) {
+                Act next = ready.iterator().next();
+                next.runScheduled(context);
+                if (!next.getStatus().shouldPause) currentAct = next;
+            }
 		}else {//during bootstrap steps
 			Act initact=acts.get(init);
-			initact.tickTrigger(context);
 			initact.tickMain(context);
 			initact.runScheduled(context);
 		}
@@ -219,9 +273,7 @@ public class ScenarioConductor implements NBTSerializable{
 		Act data=acts.get(quest);
 		if(data!=null) {
 		}else {
-			data=new Act(++actcounter,quest);
-			acts.put(quest, data);
-			actids.register(quest);
+			data=register(new Act(byId.size(),quest));
 		}
 		if(old.currentLabel!=null)
 			data.currentLabel=old.currentLabel;
@@ -240,14 +292,19 @@ public class ScenarioConductor implements NBTSerializable{
 		later.setStatus(old.getStatus());
 		later.setCallStack(old.getCallStack());
 	}
+    /** Resolve a stable per-player task scope shared by all stages of this objective. */
+    public Act objective(String id) {
+        var name = ActNamespace.objective(id);
+        Act existing = acts.get(name);
+        return existing != null ? existing : register(new Act(byId.size(), name));
+    }
+
 	public void queueAct(ActNamespace quest,String scene,String label) {
 		Act data=getCurrentAct();
 		if(!quest.equals(getCurrentAct().name)) {
 			data=acts.get(quest);
 			if(data==null){
-				data=new Act(++actcounter,quest);
-				acts.put(quest, data);
-				actids.register(quest);
+				data=register(new Act(byId.size(),quest));
 			}
 		}
 		if(scene==null)
@@ -282,6 +339,7 @@ public class ScenarioConductor implements NBTSerializable{
 	@Override
 	public void save(CompoundTag data, boolean isPacket) {
     	data.put("vars", getContext().varData.save());
+        data.put("objectives", objectives.save());
     	ListTag lacts=new ListTag();
     	for(Act v:acts.values()) {
     		if(v.name.isAct())
@@ -296,6 +354,8 @@ public class ScenarioConductor implements NBTSerializable{
 	@Override
 	public void load(CompoundTag data, boolean isPacket) {
 		getContext().varData.load(data.getCompound("vars"));
+        context.flags.reset();
+        objectives.load(data.getCompound("objectives"));
     	getContext().takeSnapshot();
     	FHMain.LOGGER.info(MARKER, data.getCompound("vars"));
     	ListTag lacts=data.getList("acts", Tag.TAG_COMPOUND);
@@ -306,9 +366,7 @@ public class ScenarioConductor implements NBTSerializable{
     		if(acts.containsKey(ns)) {
     			acts.get(ns).load(t);
     		}else {
-    			Act i=new Act(++actcounter,t);
-        		acts.put(i.name, i);
-        		actids.register(i.name);
+                register(new Act(byId.size(),t));
     		}
     		
     	}
@@ -333,9 +391,6 @@ public class ScenarioConductor implements NBTSerializable{
 		getCurrentAct().queue(executeTarget);
 	}
 	public Act getById(int id) {
-		for(Act act:acts.values())
-			if(id==act.getRunId())
-				return act;
-		return null;
+		return id >= 0 && id < byId.size() ? byId.get(id) : null;
 	}
 }

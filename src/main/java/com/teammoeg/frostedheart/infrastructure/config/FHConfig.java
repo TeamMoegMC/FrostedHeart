@@ -2200,6 +2200,7 @@ public class FHConfig {
 			public final ForgeConfigSpec.IntValue sledGroundTransitionTicks;
 			public final ForgeConfigSpec.ConfigValue<Boolean> enablePlayerPooping;
 			public final ForgeConfigSpec.BooleanValue enableDailyKitchen;
+			public final ForgeConfigSpec.IntValue scenarioNodesPerTick;
 			public final ForgeConfigSpec.ConfigValue<Boolean> enableScenario;
 			public final ForgeConfigSpec.ConfigValue<Boolean> specialMode;
 
@@ -2227,6 +2228,8 @@ public class FHConfig {
 				enableDailyKitchen = builder
 					.comment("Enables sending wanted food message. ")
 					.define("enableDailyKitchen", true);
+				scenarioNodesPerTick = builder.comment("Maximum scenario nodes per player per tick.")
+					.defineInRange("scenarioNodesPerTick", 1000, 1, 1000000);
 				enableScenario = builder
 					.comment("Enables the scenario system. ")
 					.define("enableScenario", true);
