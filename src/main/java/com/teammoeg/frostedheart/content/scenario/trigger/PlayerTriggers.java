@@ -47,7 +47,11 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
 
     /** Read-only snapshot for objective lists. Rendering never evaluates a condition. */
     public record Display(ResourceLocation id, String name, Optional<String> progress) {}
-    public record Sample(ServerPlayer player, Vec3 origin, int elapsed, boolean interacted, CompoundTag flags) {
+    public record Sample(ServerPlayer player, Vec3 origin, int elapsed, boolean interacted,
+                         CompoundTag flags, boolean actionsEnabled) {
+        public Sample(ServerPlayer player, Vec3 origin, int elapsed, boolean interacted, CompoundTag flags) {
+            this(player, origin, elapsed, interacted, flags, true);
+        }
         public Sample(ServerPlayer player, Vec3 origin, int elapsed, boolean interacted) {
             this(player, origin, elapsed, interacted, null);
         }
@@ -64,6 +68,18 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
     public record Described(Condition test, String type, String caption, String icon, String target) implements Condition {
         public boolean matches(Sample sample) { return test.matches(sample); }
         public Condition bind(CompoundTag state) { return test.bind(state); }
+    }
+
+    /** Delay measured in active ticks of the current trigger registration. */
+    public record Delay(int ticks) implements Condition {
+        @Override public boolean matches(Sample sample) { return sample.elapsed() >= ticks; }
+    }
+
+    /** Straight-line displacement in blocks. The journal uses the same threshold as the condition. */
+    public record Move(double distance) implements Condition {
+        @Override public boolean matches(Sample sample) {
+            return sample.actionsEnabled() && sample.player().position().distanceToSqr(sample.origin()) > distance * distance;
+        }
     }
 
     public record Group(List<Condition> children, int required, boolean accumulate) implements Condition {
@@ -180,6 +196,12 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
 
     /** Objective references resolve only after the player trigger registry has been loaded. */
     public static Condition parse(JsonObject obj, java.util.function.Function<JsonObject, Condition> parseChild) {
+        return parse(obj, parseChild, "");
+    }
+
+    /** Inline FTB conditions inherit their objective's binding unless they name another quest. */
+    public static Condition parse(JsonObject obj, java.util.function.Function<JsonObject, Condition> parseChild,
+                                  String boundQuest) {
         String type = GsonHelper.getAsString(obj, "type");
         Condition test = switch (type) {
             case "any", "all", "and", "at_least" -> {
@@ -213,16 +235,16 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
                     return flags.getBoolean(name) == expected;
                 };
             }
-            case "interact" -> Sample::interacted;
+            case "interact" -> sample -> sample.actionsEnabled() && sample.interacted();
             case "move" -> {
                 double distance = GsonHelper.getAsFloat(obj, "distance", 0.5f);
                 if (distance < 0) throw new JsonParseException("Negative distance");
-                yield sample -> sample.player.position().distanceToSqr(sample.origin) > distance * distance;
+                yield new Move(distance);
             }
             case "delay" -> {
                 int ticks = GsonHelper.getAsInt(obj, "ticks");
                 if (ticks < 1) throw new JsonParseException("Expected positive ticks");
-                yield sample -> sample.elapsed >= ticks;
+                yield new Delay(ticks);
             }
             case "advancement" -> {
                 ResourceLocation id = new ResourceLocation(GsonHelper.getAsString(obj, "id"));
@@ -231,8 +253,9 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
                     return advancement != null && sample.player.getAdvancements().getOrStartProgress(advancement).isDone();
                 };
             }
-            case "quest_complete", "quest_start", "task_complete", "task_team_complete" ->
-                quest(type, GsonHelper.getAsString(obj, "quest"), GsonHelper.getAsInt(obj, "task", 0));
+            case "quest_complete", "quest_start", "quest_ready", "task_complete", "task_team_complete" ->
+                quest(type, boundQuest.isBlank() ? GsonHelper.getAsString(obj, "quest")
+                        : GsonHelper.getAsString(obj, "quest", boundQuest), GsonHelper.getAsInt(obj, "task", 0));
             default -> throw new JsonParseException("Unknown condition " + type);
         };
         String icon = switch (type) {

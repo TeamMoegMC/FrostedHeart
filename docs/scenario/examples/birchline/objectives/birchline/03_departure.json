@@ -1,0 +1,44 @@
+{
+  "name": "三 · 最后一盏尾灯",
+  "category": "白桦站末班车",
+  "icon": "minecraft:lantern",
+  "description": "车门开了。扳道工把提灯递到你面前。他说站里总得留个人。",
+  "hint": "右键接灯留守，或离开起点超过 12 格登车。选定后再右键确认。",
+  "visible_when": {"type": "and", "conditions": [
+    {"type": "flag", "name": "birchline_found"},
+    {"type": "flag", "name": "birchline_locked"}
+  ]},
+  "initial": "choice",
+  "stages": {
+    "choice": {
+      "description": "留下还是出发",
+      "triggers": [
+        {
+          "id": "stay", "name": "接灯留守", "priority": 10,
+          "trigger": "birchline:handle", "icon": "minecraft:lantern",
+          "script": "birchline#stay", "next": "signal"
+        },
+        {
+          "id": "ride", "name": "走向车厢", "progress": "{distance} 格",
+          "condition": {"type": "move", "distance": 12},
+          "script": "birchline#ride", "next": "signal"
+        }
+      ]
+    },
+    "signal": {
+      "description": "发出开车信号",
+      "triggers": [
+        {
+          "id": "depart", "name": "右键发车", "trigger": "birchline:handle",
+          "script": "birchline#depart"
+        },
+        {
+          "id": "lost", "name": "远离信号点，错过末班车", "visible": false,
+          "priority": 20, "progress": "{distance} 格",
+          "condition": {"type": "move", "distance": 32},
+          "script": "birchline#lost", "next": "$fail"
+        }
+      ]
+    }
+  }
+}

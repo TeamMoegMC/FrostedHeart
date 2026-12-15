@@ -1,9 +1,9 @@
 # Scenario 使用指南
 
 > 状态：Partial（源码核对，未做游戏实测）
-> 核对日期：2026-11-14
+> 核对日期：2026-12-16（个人选择、团队投票与标题）
 > 范围：阅读剧情、编写文本与选择、控制画面和声音。
-> 核对依据：ScenarioParser、ControlCommands、TextualCommands、ClientControl、ImageScreenDialog、FHKeyHandler。
+> 核对依据：ScenarioParser、ControlCommands、ActCommand.end、TextualCommands、ClientControl、ImageScreenDialog、FHKeyHandler。
 
 ## 1. 只想阅读剧情
 
@@ -21,10 +21,10 @@
 这是你的第一段剧情。[l]
 @er
 祝你旅途顺利。[l]
-@s
+@end
 ```
 
-进入游戏后输入 `/frostedheart scenario jump hello`。需要权限等级 2；聊天栏输入命令时带斜杠，文件内容不带斜杠。名字不带 `.ks`。`[l]` 是小写字母 L，表示等待读者继续；`[r]` 表示换行；`@er` 清除文字；`@s` 停止执行。
+进入游戏后输入 `/frostedheart scenario jump hello`。需要权限等级 2；聊天栏输入命令时带斜杠，文件内容不带斜杠。名字不带 `.ks`。`[l]` 是小写字母 L，表示等待读者继续；`[r]` 表示换行；`@er` 清除文字；`@end` 结束剧情。
 
 脚本修改后重新跳转到该脚本试读。若没有变化，检查是否有语言版本覆盖：系统优先找 `config/fhscenario/<语言代码>/hello.ks`，找不到才用上面的通用文件。
 
@@ -49,12 +49,14 @@
 | `@er` | 立即清文字 |
 | `@delay t=20` | 等待计时；时间由游戏 tick 推进，正常 20 tick 约 1 秒 |
 | `@nowait` / `@endnowait` | 开始／结束不等待文字模式 |
-| `@s` | 停止脚本 |
+| `@end` | 结束剧情。任务剧情由[任务配置](stages.md#结束一段剧情)决定后续，普通剧情也兼容旧写法 `@s` |
 | `@return` | 从 call 调用的段落返回，不是普通结尾的替代品 |
 
 `@wt`、`@wa`、`@wr`、`@wtr` 分别涉及事件、动作、绘制或过渡等待。初学者不用这些来实现普通翻页；没有对应事件时可能一直等待。
 
 ## 5. 制作两个选择
+
+个人必选项用 `@wa`。团队选择改用 `@wc id=route` 发起投票，详见[团队剧情与投票](cookbook.md#第四章-团队剧情与投票)。
 
 标签是段落的名字。推荐用 `@label name=...`，跳转时照抄名字。
 
@@ -63,16 +65,20 @@
 你要去哪里？[r]
 [link l=camp]返回营地[endlink][r]
 [link l=road]沿路前进[endlink]
-@wc
+@wa
 @label name=camp
+@er
 营地里升起炊烟。[l]
-@s
+@fullScreenDialog show=0
+@end
 @label name=road
+@er
 你走进了风雪。[l]
-@s
+@fullScreenDialog show=0
+@end
 ```
 
-`link` 与 `endlink` 之间是可点击的文字；`@wc` 在这里等待选择。每个分支末尾加 `@s`，避免接着读到另一个分支。
+`link` 与 `endlink` 之间是可点击的文字。个人剧情里的 `@wc` 可能自动继续，`@wa` 会等待读者点击。每个分支末尾加 `@end`，避免接着读到另一个分支。
 
 跳到另一个文件用 `@jump s=文件名 l=段落名`；只跳本文件用 `@jump l=段落名`。需要读完后回来，用 `@call s=文件名 l=段落名`，被调用的段落末尾写 `@return`。`queue` 是排队执行，不等同于立即跳转。
 
@@ -101,7 +107,7 @@
 | `@fullScreenDialog show=1 x=0.1 y=0.7 w=0.8` | 打开独立剧情屏幕并指定文字区域 |
 | `@fullScreenDialog show=0` | 关闭当前剧情对话 |
 | `@speed v=1` | 设置文字速度；效果需试读调整 |
-| `@showTitle t="第一章" st="出发" in=10 show=60 out=10` | 标题、副标题及淡入、停留、淡出时间 |
+| `@showTitle t="第一章" st="出发"` | 标题和副标题。当前实现未应用 `in/show/out` 时间参数 |
 | `@bgm n=命名空间:声音名` | 播放背景音乐 |
 | `@stopbgm` | 停止背景音乐 |
 | `@sound n=命名空间:声音名 repeat=0` | 播放声音 |
@@ -116,11 +122,17 @@
 ```text
 @fullScreenDialog show=1
 @startLayer
-@ImageLayer n=background s=example:textures/gui/story.png x=0 y=0 w=320 h=180 z=0 opacity=1
+@ImageLayer n=background s=example:story.png z=0 opacity=1
+@FillRect n=shade x=1024 y=0 w=1024 h=1152 z=1 clr=0x80000000
+@TextLayer n=title text="第一幕" x=1120 y=540 w=864 h=90 resize=72 z=2
 @showLayer trans=crossfade t=20 x=0 y=0 w=1 h=1
 ```
 
-`example:textures/gui/story.png` 是占位资源，请替换成真实图片。ImageLayer 的 x/y/w/h 是绘制矩形，sx/sy/sw/sh 是图片截取矩形；showLayer 的位置和大小是相对屏幕比例，不能混为一谈。不同窗口大小下都要检查显示效果。
+`example:story.png` 对应资源包里的 `assets/example/textures/gui/story.png`。请替换成实际图片。示例会铺满背景，在右半屏加一层半透明黑色遮罩，并在遮罩上写标题。
+
+每层使用 **2048 × 1152** 的逻辑画布。左上角是 (0, 0)，向右为正 X，向下为正 Y，中心是 (1024, 576)。图片、文字、矩形和线段共用这套坐标。省略图片或矩形的 w、h 时，分别使用画布的全宽、全高。ImageLayer 的 sx/sy/sw/sh 按原图像素截取。showLayer 的 x/y/w/h 按父层比例指定位置和大小，顶层以屏幕为准。画布沿两个方向分别缩放以填满所在区域。
+
+TextLayer 和 textElement 的 `resize` 是逻辑行高，默认 9。宽度不足时自动换行，超出文字框的部分会被裁剪。DrawLine 使用起点 sx/sy、终点 dx/dy 和线宽 w，默认线宽 1。FillRect 和 DrawLine 的 `clr` 使用 0xAARRGGBB，最高两位表示透明度。
 
 `opacity` 从 0（透明）到 1（不透明）；z 是前后顺序。转场名称包括 crossfade、fadein、fadeout、up、down、left、right。`t` 是过渡时间。添加文字可用 TextLayer，矩形用 FillRect，线条用 DrawLine；精确参数见开发指南。复杂画面建议由开发者先做可复制模板。
 
@@ -128,7 +140,7 @@
 
 没有文字：检查路径、扩展名、语言版本和显示对话指令。服务器日志中搜索 `Loading scenario`、`not found` 或 `Exception loading scenario`。
 
-文字挤在一起：加 `[r]` 换行和 `[p]` 分页。选项点不到：点击文字本身，确认 link/endlink 成对，并在选项之后写 wc。一直停住：确认停在普通等待还是事件等待；用测试存档重新跳到对应段落，不要在正式进度中反复跳转。
+文字挤在一起时，加 `[r]` 换行和 `[p]` 分页。选项点不到时，确认 link/endlink 成对并点击文字本身。个人必选用 `@wa`，团队投票用 `@wc id=...`。一直停住时，检查当前等待的事件是否有对应的触发条件。
 
 试读时逐项检查：两种分支都能进入；每页都能继续；声音能停止；关闭画面后能继续游戏；重新进入世界后进度符合预期。本文示例已按源码核对，尚未在客户端实际运行。
 
@@ -153,7 +165,7 @@
 }
 ```
 
-`scene` 省略时沿用当前脚本，`label` 省略时从指定场景开头执行。至少提供一项。条件支持 `move`（distance，方块）、`interact`、`delay`（ticks）、`advancement`（id）、`quest_start` 和 `quest_complete`（quest 为 FTB 十六进制 ID）、`task_complete` 和 `task_team_complete`（另填从 0 起计的 task 序号）。`any` 和 `all` 通过 conditions 嵌套，同一次检查分别要求任一或全部成立。默认交互只在当次检查有效。触发一次后自动移除。
+`scene` 省略时沿用当前脚本，`label` 省略时从指定场景开头执行。至少提供一项。条件支持 `move`（distance，方块）、`interact`、`delay`（ticks）、`advancement`（id）、`quest_ready`（满足前置）、`quest_start`（可积累进度）和 `quest_complete`（quest 为 FTB 十六进制 ID）、`task_complete` 和 `task_team_complete`（另填从 0 起计的 task 序号）。`any` 和 `all` 通过 conditions 嵌套，同一次检查分别要求任一或全部成立。默认交互只在当次检查有效。触发一次后自动移除。
 
 ### 脚本目录与任务显示
 

@@ -32,6 +32,8 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.teammoeg.chorda.client.PartialTickTracker;
 import com.teammoeg.frostedheart.content.scenario.client.ClientScene;
+import com.teammoeg.frostedheart.content.scenario.client.FHScenarioClient;
+import com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveScreen;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.LayerManager;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.RenderParams;
 import com.teammoeg.frostedheart.util.Lang;
@@ -87,7 +89,7 @@ public class ImageScreenDialog extends Screen implements IScenarioDialog {
 		this.width=ClientScene.fromRelativeXW(1);
 		this.height=ClientScene.fromRelativeYH(1);
 		matrixStack.pose().pushPose();
-		getPrimary().render(new RenderParams(this,matrixStack,mouseX,mouseY,partialTicks));
+		getPrimary().render(new RenderParams(matrixStack, partialTicks));
 		int y=ClientScene.fromRelativeYH(dialogY);
 		int h=9*chatlist.size()+4;
 		
@@ -104,6 +106,8 @@ public class ImageScreenDialog extends Screen implements IScenarioDialog {
 		}
 		RenderSystem.disableBlend();
 		matrixStack.pose().popPose();
+        var vote = ObjectiveScreen.teamNotice();
+        if (vote != null) matrixStack.drawCenteredString(font, vote, width / 2, 24, 0xffffce83);
 		if(escapes!=MAX_ESCAPE) {
 			matrixStack.drawString(this.minecraft.font, Lang.translateMessage("escape_count",escapes), 10, 10, 0xFFAAAAAA);
 		}
@@ -122,7 +126,8 @@ public class ImageScreenDialog extends Screen implements IScenarioDialog {
 			 int x=(ClientScene.fromRelativeXW(dialogW)-crlen)/2+ClientScene.fromRelativeXW(dialogX)+12;
 			 int dx=(int) (mouseX-x);
 			 if(dx>0&&dx<crlen) {
-				 return this.handleComponentClicked(font.getSplitter().componentStyleAtWidth(line.asFinished(), dx));
+                 var style = font.getSplitter().componentStyleAtWidth(line.asFinished(), dx);
+                 return FHScenarioClient.clickLink(style) || this.handleComponentClicked(style);
 
 			 }
 		}

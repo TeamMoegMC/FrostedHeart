@@ -1,7 +1,7 @@
 # Scenario 开发指南
 
 > 状态：Partial（源码核对，未完成运行验证）
-> 核对日期：2026-11-14
+> 核对日期：2026-12-16
 > 范围：剧情解析、执行、客户端画面、扩展与验证；不包含城镇模拟器。
 > 代码锚点：FHScenario、ScenarioParser、ScenarioExecutor、ScenarioConductor、ScenarioThread、ClientScene。
 
@@ -58,9 +58,13 @@ ClientControl.startLayer 将编辑中的 LayerManager 入栈，showLayer 出栈�
 | showLayer | n/name、trans、t、x/y/w/h、nowait |
 | freeLayer | n/name |
 
-showLayer 默认 w/h=1，t<=0 时使用 10。转场名由 `client/gui/layered/Transition` 解析。该方法接收 nowait，但当前实现中未用该参数决定等待，不应文档化为“写 nowait 就能控制执行等待”。像素绘制矩形与相对布局分别核对 RenderParams、ClientScene 和具体内容类。
+showLayer 默认 w/h=1，t<=0 时使用 10 tick。转场名由 `client/gui/layered/Transition` 解析。该方法接收 nowait，但当前实现中未用该参数决定等待。
 
-图片和声音资源解析见 FHScenarioClient.getPathOf 及 ClientControl。字体、缓存和 Java2D/GL 路线详见[字体渲染说明](../scenario-font-rendering.md)，不在玩家指南展开。
+`HUDDialog` 与 `ImageScreenDialog` 共用 `LayerManager`。showLayer 通过 `RenderParams.child` 将父视口比例换算为 GUI 坐标。每个视口内，`GLLayerContent.render` 将左上角为原点的 2048 × 1152 画布映射到视口，X 向右、Y 向下。横纵缩放分别为视口宽 / 2048、视口高 / 1152。`RenderParams.clip` 独立换算绝对 GUI 裁剪边界。滑动使用当前视口尺寸，over 系列只改变裁剪边界。全屏对白框和链接命中仍用 `ClientScene.fromRelativeXW/fromRelativeYH`。
+
+`LayerManager.commitChanges` 在客户端线程按 z 升序稳定排序，同 z 保留具名元素的插入顺序。提交后立即触发 `onRenderComplete`，此时绘制列表已就绪，首帧可能尚未绘制。无转场时直接触发 `onTransitionComplete`，有转场时由 tick 推进。转场期间保留前后列表，淡入淡出的透明度乘到每个元素上。结束后释放旧列表独有的纹理。关闭 HUD 或全屏时调用 `LayerManager.close`。
+
+`FHScenarioClient.getPathOf` 为图片优先查找 `textures/gui/<语言>/`，再查找 `textures/gui/`。`GLImageContent` 首次绘制时通过 `SimpleTexture` 解码上传，源矩形以原图像素计，越界部分裁掉。资源重载后下次绘制重新加载。`GLShapeContent` 用填充四边形绘制矩形和方头线段。文字布局、缓存和已移除的客户端配置见[字体渲染说明](../scenario-font-rendering.md)。
 
 ## 管理命令与已知限制
 
@@ -87,9 +91,53 @@ continue 的注册当前使用字面量 chapter/act，却读取同名字符串�
 
 客户端就绪后 FHScenario.startFor 启用 ScenarioConductor。ObjectiveRegistry 负责重载阶段表，ObjectiveManager 负责可见性、条件进度、脚本转移和玩家存档。MCCommands.flag 通过 ScenarioFlags 发布状态。参见[阶段编写示例](stages.md)。
 
+### 脚本结束与任务转移
+
+`ObjectiveRegistry.parse` 按 `mode` 补全省略的 `next`（`branch` 为 `$complete`，`event` 为 `$resume`）。`Instance.start` 在触发时保存目标。`ActCommand.end` 执行 `@end` 时，`ObjectiveManager.finish` 核对追踪任务和执行线程，清除返回栈并停止脚本，交由 `Instance.finish` 使用保存的去向。无脚本、脚本自然结束也走同一结算逻辑。显式 `@end next=...` 仅覆盖本次转移，目标和 JSON 共用阶段名及 `ObjectiveRegistry.DESTINATIONS`。普通剧情的 `@end` 复用 `ControlCommands.s`。
+
+旧脚本的 `@objectiveReturn` 等价于 `@end`，`@objectiveGoto stage=reply` 等价于 `@end next=reply`。`@objectiveResume`、`@objectiveReset`、`@objectiveComplete`、`@objectiveFail` 分别保留原有的显式覆盖。迁移前先检查任务配置，已有相同去向时只写 `@end`。
+
+### 团队任务的服务端执行
+
+`ObjectiveRegistry.condition` 将定义上的 `ftb_quest` 传入 `PlayerTriggers.parse`，只为内联 FTB 条件提供默认任务 ID。`ObjectiveManager.snapshot` 在 FTBQ 可用时同步 `ftbQuest` 长整数。`ObjectiveScreen.install` 通过 `StringTextComponentParser` 解析日志中的翻译键，日志按钮复用 `FTBQCompat.openQuest`。
+
+`ObjectiveManager.canRead` 在 `advanceTeam` 和 `forceComplete` 建立读者表时检查玩家的 `participant_flag`。空读者表直接提交默认转移，强制完成时省略无人接收的 fallback。成员筛选不影响团队条件采样。
+
+`ObjectiveRegistry.Definition.team` 默认关闭。开启后，`ObjectiveManager.advance` 把 `Instance.state` 绑定到 `FHSpecialDataTypes.TEAM_OBJECTIVES`，`Instance.local` 保留玩家的追踪、归档、作用域和当前段标识。团队组件 `team_objectives` 使用 Chorda 的 `SpecialData` 检查点捕获机制，`TeamObjectives.CODEC` 复制 NBT。团队任务的存档包含阶段、累计条件、分成员的 `origins` 和 `$queue`。条件绑定缓存在队伍组件里，定义重载或阶段切换时清理。
+
+`ScenarioCommonEvents.tickTeams` 在服务端 tick 末尾调用 `ObjectiveManager.tickTeams`，按在线玩家当前的 Chorda 团队组件分组。`advanceTeam` 每阶段只推进一次时钟，使用各个队员的坐标、交互和个人旗标调用 `Instance.evaluate`，按同一触发表的优先级选出一条。无脚本直接转移。有脚本的条目保存 `round.id`、`round.members`，进入队列。成员表以玩家 UUID 为键，布尔值记录是否读完，离线或退队时从所有待播段移除。
+
+`playTeam` 仅在轮到此段时保存玩家的 `objectives.$return` 并切换追踪。空字符串表示之前没有追踪。个人 `Act` 负责脚本变量、返回栈和恢复点。各成员的 `Instance.finish` 报告本人的结束状态，全部结束后只调用一次 `Instance.commit`。下一段沿用原追踪备份，队列清空后 `continuePersonal` 处理个人 fallback 并由 `restoreTracking` 恢复原目标。
+
+聊天框和全屏对话统一经 `FHScenarioClient.clickLink` 发送 `C2SLinkClickedPacket`。服务端只查询前台 Act 的链接。`ObjectiveManager.choosing` 在团队选项等待时拦截普通继续包。`TeamObjectives.vote` 按到达顺序保存玩家与 `ExecuteTarget`，`poll` 按 `@wc id=...` 或文件和节点位置核对同一选择点。全票立即结束，部分票在全员到达且无新票 200 tick 后结束。按最终总数和首次得票顺序取胜者，`Act.followVote` 保存分支恢复点并跳转。普通翻页独立。`ScenarioParser` 为 `CriticalNode` 配对并计算跳过位置，`round.claims` 记录各临界区首次进入者。
+
+### FTB Quests 与 fallback
+
+`ftb_quest` 和 `fallback` 默认均为空。可选依赖通过 `CompatModule.isFTBQLoaded()` 隔离。`QuestConditions.register` 监听 `ObjectCompletedEvent.QUEST`，`reconcileQuests` 在绑定任务表时补查。正常完成先写入 Scenario 结果，再用 `QuestConditions.complete` 和 `Quest.forceProgress` 更新 FTBQ，防止同一任务回调时再次入队。
+
+`ScenarioCommand` 的 `complete`、`ActCommand.forceObjective` 与 FTBQ 回调共用 `ObjectiveManager.forceComplete`。该方法取消旧的前台等待和排队内容，保留任务局部变量。结果立即成为 `completed`，有 fallback 时将 `pending` 设为 `$fallback` 并保存脚本入口。团队 fallback 使用同一成员表、投票与临界区机制。结束 fallback 只清理待播状态，不能覆盖已保存的结果。见[配置和示例](stages.md#ftb-quests-联动和强制完成)。
+
+### 个人任务追踪、切换与重登
+
+`ObjectiveManager.advance` 按完整任务 ID 检查定义。旧存档包含多个 `tracked` 时保留首个可用项。每轮只记录第一条刚满足 `visible_when` 的任务，轮末仍无追踪才调用 `select`。加载已有阶段不会触发自动选择。
+
+`PlayerTriggers.Sample.actionsEnabled` 在显示条件、团队任务和普通外部订阅中为真，在个人任务阶段中仅对追踪项为真。`Move` 与 `interact` 在叶节点检查它，组合中的时间和标记仍可独立累计。`interactionOwner` 记录交互发生时的追踪任务。切走记录 `pausedAt`，重新追踪时 `Instance.resumePosition` 将阶段及单独重置过的触发器起点平移未追踪期间的位移。
+
+任务存档的 `objectives.$stories` 按触发顺序存放已有待播或播放中脚本的任务 ID。每个任务使用 `pending`、`script`、`next` 和 `once` 保存本次转移，结算或整项重置移除队列项。未追踪时保留 `RunStatus.PAUSED`，不占用前台。普通 `@queue` 和已触发的 flag 回调另用 `Act.saveQueue/loadQueue` 保存各自的 `queue`，相对标签入队时补全文件名。全局队列放在玩家剧情存档根，其他队列随各自的 Act 保存。
+
+切换时 `ScenarioConductor.pauseObjective` 取消旧等待、清理对话并释放前台。登录时 `enableActs` 将未结算的任务脚本交回 `Instance.resumeStory`。`ScenarioParser.createCommand` 将 `@save` 解析为标签，`Act.setCurrentLabel` 记录恢复点及该处的返回栈。存档复用 `currentLabel` 与 `callStack`，不再从旧的 `resumeNode` 直接重发等待指令。没有有效恢复点则使用 `script`，旧存档缺少该字段时按当前阶段的 `pending` 找到触发条目。见[脚本示例](stages.md#切换剧情与恢复点)。
+
 ### Objectives 展示接口（2026-12-15）
 
 服务端调用 `PlayerTriggers.activeDisplays(ServerPlayer)` 取得活动触发器的只读快照。每个 Display 包含 id、name 和 Optional<String> progress。查询只格式化文本，不触发条件求值。命中项在执行回调前移出。数据包和脚本目录通过 PlayerTriggers.load 构建同一注册表，具体路径和覆盖顺序见使用指南。阶段表的显示信息由 ObjectiveManager.snapshot 同步到 ObjectiveScreen。
+
+任务日志使用 [Chorda UI](../chorda-cui.md)。`ObjectiveScreen.open` 通过 `CUIScreenWrapper.open` 打开 `PrimaryLayer`。`TaskList`（`#tasks`）与 `Details`（`#details`）各绑定一条 `LayerScrollBar`。任务行使用 `Button`，条件树使用 `ItemSlot`、`TextField` 和 `TextButton`。页眉和底部操作位于滚动区域外。`onBeforeRender` 对比服务端快照，只有选中项进度变化时单独刷新右栏。左上角跟踪 HUD 继续通过 `ObjectiveScreen.hud` 在 `RenderGuiEvent.Post` 绘制。
+
+`ObjectiveManager.snapshot` 在调试模式下向任务和当前阶段的触发器下发 `reset` 按钮标识。客户端通过 `ObjectivePackets.Action` 回传，`ObjectiveManager.debugAction` 按当前视图和阶段处理。整项重置替换该玩家的任务状态并清空对应 `Act` 的局部变量，下一次 `advance` 重新检查显示条件。
+
+`Instance.enter` 清除旧阶段进度和计时。各触发器进度保存在 `objectives.<任务 ID>.progress.<触发器 ID>`。阶段内重新登记触发器时，`Instance.restart` 解除该条的条件绑定，用当前阶段计时作为新记录的 `start`。调试按钮 `Instance.resetTrigger` 还记录点击时的 `x/y/z` 坐标（格），没有独立坐标时沿用阶段起点。
+
+`Instance.triggerElapsed` 返回 `(hitAt 或当前阶段 elapsed) - start`，单位为服务端 tick。缺省 `start` 为 0，`hitAt` 是命中时的阶段计时。条件判断和日志共用该间隔。`PlayerTriggers.Delay` 使用 `elapsed >= ticks` 判断等待完成。阶段切换和触发器结算使旧快照失效，常规进度仍每 10 tick 检查一次。操作范围见[管理员调试](stages.md#管理员调试)。
 
 ## 变量和标记（2026-12-15）
 

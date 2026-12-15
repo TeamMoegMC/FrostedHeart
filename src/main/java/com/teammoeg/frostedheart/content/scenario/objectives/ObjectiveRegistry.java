@@ -14,12 +14,16 @@ import static net.minecraft.util.GsonHelper.*;
 
 /** One immutable graph per objective, replaced atomically after each resource reload. */
 public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
+    static final Set<String> DESTINATIONS = Set.of("$resume", "$complete", "$fail", "$reset");
     public record Definition(String id, String name, String description, String hint, String category, String icon,
-                             Condition visible, String initial, Map<String, Stage> stages) {}
+                             Condition visible, String initial, Map<String, Stage> stages, boolean team,
+                             String ftbQuest, String fallback, String participantFlag) {}
     public record Stage(String description, List<Edge> edges) {}
     public record Edge(String id, String name, String progress, String icon, boolean visible, boolean once, int priority,
                        Condition condition, String script, String next) {}
     private static Map<String, Definition> definitions = Map.of();
+    private static boolean hasTeams;
+    public static boolean hasTeams() { return hasTeams; }
     public static Map<String, Definition> all() { return definitions; }
 
     public ObjectiveRegistry() { super(new Gson(), "scenario/objectives"); }
@@ -40,6 +44,7 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
                 }
             } catch (Exception ex) { FHMain.LOGGER.error("Cannot read objectives {}", root, ex); }
         }
+        hasTeams = result.values().stream().anyMatch(Definition::team);
         definitions = Collections.unmodifiableMap(result);
     }
 
@@ -48,7 +53,7 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
         catch (RuntimeException ex) { FHMain.LOGGER.error("Invalid objective {}", id, ex); }
     }
 
-    private static Condition condition(JsonObject data) {
+    private static Condition condition(JsonObject data, String quest) {
         if (data.has("trigger")) {
             if (data.has("type") || data.has("condition"))
                 throw new JsonParseException("Choose one of trigger, condition or type");
@@ -56,13 +61,14 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
         }
         if (data.has("condition")) {
             if (data.has("type")) throw new JsonParseException("Choose condition or type");
-            return condition(getAsJsonObject(data, "condition"));
+            return condition(getAsJsonObject(data, "condition"), quest);
         }
-        return PlayerTriggers.parse(data, ObjectiveRegistry::condition);
+        return PlayerTriggers.parse(data, child -> condition(child, quest), quest);
     }
 
     public static Definition parse(String id, JsonObject json) {
         String initial = getAsString(json, "initial");
+        String quest = getAsString(json, "ftb_quest", "");
         var stages = new LinkedHashMap<String, Stage>();
         var table = getAsJsonObject(json, "stages");
         if (!table.has(initial)) throw new JsonParseException("Missing initial stage " + initial);
@@ -75,11 +81,11 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
                 String key = getAsString(data, "id");
                 if (key.isBlank() || !ids.add(key)) throw new JsonParseException("Invalid transition ID " + key);
                 var ref = data.has("trigger") ? PlayerTriggers.get(new ResourceLocation(getAsString(data, "trigger"))) : null;
-                var condition = condition(data);
+                var condition = condition(data, quest);
                 String mode = getAsString(data, "mode", "branch");
                 if (!Set.of("event", "branch").contains(mode)) throw new JsonParseException("Unknown mode " + mode);
                 String next = getAsString(data, "next", mode.equals("event") ? "$resume" : "$complete");
-                if (!table.has(next) && !Set.of("$resume","$complete","$fail","$reset").contains(next))
+                if (!table.has(next) && !DESTINATIONS.contains(next))
                     throw new JsonParseException("Unknown destination " + next);
                 String name = getAsString(data, "name", ref == null ? key : ref.name());
                 String progress = getAsString(data, "progress", ref == null ? "" : ref.progress().orElse(""));
@@ -91,8 +97,10 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
             edges.sort(Comparator.comparingInt(Edge::priority).reversed());
             stages.put(entry.getKey(), new Stage(getAsString(stage, "description", ""), List.copyOf(edges)));
         });
-        Condition visible = json.has("visible_when") ? condition(getAsJsonObject(json, "visible_when")) : sample -> true;
+        Condition visible = json.has("visible_when") ? condition(getAsJsonObject(json, "visible_when"), quest) : sample -> true;
         return new Definition(id, getAsString(json,"name",id), getAsString(json,"description",""),
-                getAsString(json,"hint",""), getAsString(json,"category",""), getAsString(json,"icon","minecraft:book"), visible, initial, Map.copyOf(stages));
+                getAsString(json,"hint",""), getAsString(json,"category",""), getAsString(json,"icon","minecraft:book"),
+                visible, initial, Map.copyOf(stages), getAsBoolean(json, "team", false),
+                quest, getAsString(json, "fallback", ""), getAsString(json, "participant_flag", ""));
     }
 }

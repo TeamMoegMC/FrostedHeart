@@ -4,10 +4,10 @@
 @hudDialog show=1
 雪原呼叫营地，收到请回答。[l]
 @er
-@objectiveReturn
+@end
 *answer
 @eval exp="global.lastFrequency = frequency"
 @hudDialog show=1
 营地收到。请保持联络。[l]
 @er
-@objectiveComplete
+@end

@@ -1,0 +1,51 @@
+{
+  "name": "二 · 冻住的道岔",
+  "category": "白桦站末班车",
+  "icon": "minecraft:powered_rail",
+  "description": "道岔只扳到一半，扳道工的手套还冻在铁杆上。得先让加热器转起来。",
+  "hint": "预热 12 秒，同时从右键、离开起点超过 10 格、等待 30 秒中完成两项。",
+  "visible_when": {"type": "flag", "name": "birchline_found"},
+  "initial": "thaw",
+  "stages": {
+    "thaw": {
+      "description": "给道岔除冰",
+      "triggers": [
+        {
+          "id": "whistle", "name": "听到第一声汽笛", "mode": "event", "once": true,
+          "priority": 10, "condition": {"type": "delay", "ticks": 120},
+          "script": "birchline#whistle"
+        },
+        {
+          "id": "heat", "name": "预热并完成两项检查", "progress": "{count}/{required}",
+          "icon": "minecraft:campfire",
+          "condition": {"type": "and", "conditions": [
+            {"type": "delay", "ticks": 240, "display": "预热道岔"},
+            {"type": "at_least", "count": 2, "accumulate": true, "display": "任选两项，累计生效",
+             "conditions": [
+               {"trigger": "birchline:handle"},
+               {"type": "move", "distance": 10, "display": "检查远端铁轨"},
+               {"type": "delay", "ticks": 600, "display": "等冰层松动"}
+             ]}
+          ]},
+          "script": "birchline#thawed", "next": "lock"
+        }
+      ]
+    },
+    "lock": {
+      "description": "锁定道岔",
+      "triggers": [
+        {
+          "id": "pin", "name": "等 6 秒后右键或离开超过 8 格",
+          "condition": {"type": "and", "conditions": [
+            {"type": "delay", "ticks": 120, "display": "等锁销落下"},
+            {"type": "any", "display": "任选其一", "conditions": [
+              {"trigger": "birchline:handle"},
+              {"type": "move", "distance": 8, "display": "退到锁销外侧"}
+            ]}
+          ]},
+          "script": "birchline#locked"
+        }
+      ]
+    }
+  }
+}

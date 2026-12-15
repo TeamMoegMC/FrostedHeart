@@ -39,11 +39,9 @@ import com.teammoeg.frostedheart.content.scenario.client.dialog.HUDDialog;
 import com.teammoeg.frostedheart.content.scenario.client.dialog.ImageScreenDialog;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.LayerManager;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.Transition;
+import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLImageContent;
+import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLShapeContent;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLTextContent;
-import com.teammoeg.frostedheart.content.scenario.client.gui.layered.java2d.GraphicsImageContent;
-import com.teammoeg.frostedheart.content.scenario.client.gui.layered.java2d.GraphicsLineContent;
-import com.teammoeg.frostedheart.content.scenario.client.gui.layered.java2d.GraphicsRectContent;
-import com.teammoeg.frostedheart.content.scenario.client.gui.layered.java2d.GraphicsTextContent;
 import com.teammoeg.frostedheart.util.Lang;
 
 import dev.ftb.mods.ftbquests.client.FTBQuestsClient;
@@ -227,10 +225,7 @@ public class ClientControl implements IClientControlCommand {
 			h=1f;
 		if(time<=0)
 			time=10;
-		lm.setX((x));
-		lm.setY((y));
-		lm.setWidth((w));
-		lm.setHeight((h));
+		lm.setViewport(x, y, w, h);
 
 		lm.commitChanges(transition!=null?Transition.valueOf(transition.toLowerCase()):null,time);
 
@@ -248,57 +243,34 @@ public class ClientControl implements IClientControlCommand {
 		if(opacity==null)
 			opacity=1f;
 		ResourceLocation ip=FHScenarioClient.getPathOf(new ResourceLocation(path), "textures/gui/");
-		GraphicsImageContent ic=new GraphicsImageContent(ip,drect,srect);
-		ic.setZ(z);
-		ic.setOpacity(opacity);
-		ClientScene.INSTANCE.layers.peekLast().addLayer(name,ic);
+		ClientScene.INSTANCE.layers.peekLast().addLayer(name, new GLImageContent(ip, drect, srect, z, opacity));
 	}
 	@Override
 	public void TextLayer(IClientScene runner,@Param("n")@Param("name")String name,@Param("text")String text,@Param("")Rect rect,@Param("z")int z,@Param("opacity")Float opacity,@Param("shadow")int shadow,@Param("resize")int resize) {
-		if(ClientScene.INSTANCE.dialog==null)
-			return;
-		if(opacity==null)
-			opacity=1f;
-		if(resize==0)
-			resize=9;
-		GraphicsTextContent tc=new GraphicsTextContent(StringTextComponentParser.parse(text),rect,resize,shadow>0);
-		tc.setOpacity(opacity);
-		tc.setZ(z);
-		ClientScene.INSTANCE.layers.peekLast().addLayer(name,tc);
-		
+		addText(name, text, rect.getX(), rect.getY(), rect.getW(), rect.getH(), z, opacity, shadow, resize);
 	}
 	@Override
 	public void textElement(IClientScene runner,@Param("n")@Param("name")String name,@Param("text")String text,@Param("x")float x,@Param("y")float y,@Param("w")float w,@Param("h")float h,@Param("z")int z,@Param("opacity")Float opacity,@Param("shadow")int shadow,@Param("resize")int resize) {
-		if(ClientScene.INSTANCE.dialog==null)
-			return;
-		if(opacity==null)
-			opacity=1f;
-		if(resize==0)
-			resize=9;
-		GLTextContent tc=new GLTextContent(StringTextComponentParser.parse(text),x,y,w,h,z,shadow>0,resize);
-		tc.setOpacity(opacity);
-		ClientScene.INSTANCE.layers.peekLast().addLayer(name,tc);
-		
+		addText(name, text, x, y, w == 0 ? -1 : w, h == 0 ? -1 : h, z, opacity, shadow, resize);
+	}
+
+	private void addText(String name, String text, float x, float y, float w, float h, int z, Float opacity, int shadow, int resize) {
+		if (ClientScene.INSTANCE.dialog == null) return;
+		ClientScene.INSTANCE.layers.peekLast().addLayer(name, new GLTextContent(StringTextComponentParser.parse(text),
+				x, y, w, h, z, shadow > 0, resize, opacity == null ? 1 : opacity));
 	}
 	@Override
 	public void FillRect(IClientScene runner,@Param("n")@Param("name")String name,@Param("")Rect rect,@Param("z")int z,@Param("clr")int color) {
 		if(ClientScene.INSTANCE.dialog==null)
 			return;
-		GraphicsRectContent tc=new GraphicsRectContent(color,rect);
-		tc.setZ(z);
-		ClientScene.INSTANCE.layers.peekLast().addLayer(name,tc);
+		ClientScene.INSTANCE.layers.peekLast().addLayer(name, new GLShapeContent(rect, color, z));
 		
 	}
 	@Override
 	public void DrawLine(IClientScene runner,@Param("n")@Param("name")String name,@Param("s")Point start,@Param("d")Point end,@Param("w")int w,@Param("z")int z,@Param("clr")int color) {
 		if(ClientScene.INSTANCE.dialog==null)
 			return;
-		if(w<=0)
-			w=1;
-		GraphicsLineContent tc=new GraphicsLineContent(color,start,end);
-		tc.setZ(z);
-		tc.wid=w;
-		ClientScene.INSTANCE.layers.peekLast().addLayer(name,tc);
+		ClientScene.INSTANCE.layers.peekLast().addLayer(name, new GLShapeContent(start, end, w, color, z));
 		
 	}
 	@Override

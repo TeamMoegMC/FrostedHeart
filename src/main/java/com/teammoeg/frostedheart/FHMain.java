@@ -174,8 +174,10 @@ public class FHMain {
 			CreateCompat.init();
 		//if (CompatModule.isTetraLoaded())
 		//	TetraCompat.init();
-		if (CompatModule.isFTBQLoaded())
+		if (CompatModule.isFTBQLoaded()) {
 			FHRewardTypes.init();
+            com.teammoeg.frostedheart.content.scenario.trigger.QuestConditions.register();
+        }
 		//if (CompatModule.isFTBTLoaded())
 		//	FTBTeamsEvents.init();
 		if (CompatModule.isCauponaLoaded())

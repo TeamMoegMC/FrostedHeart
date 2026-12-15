@@ -22,6 +22,8 @@ package com.teammoeg.frostedheart.content.scenario.event;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
 import com.teammoeg.frostedheart.content.scenario.FHScenario;
+import com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveManager;
+import com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveRegistry;
 import com.teammoeg.frostedheart.content.scenario.runner.ScenarioConductor;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.minecraft.resources.ResourceLocation;
@@ -30,12 +32,28 @@ import net.minecraft.world.entity.Entity;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.AttachCapabilitiesEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.LogicalSide;
 import net.minecraftforge.fml.common.Mod;
 
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class ScenarioCommonEvents {
+    @SubscribeEvent
+    public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            var runner = FHScenario.getNullable(player);
+            if (runner != null) runner.objectives.leaveTeamPlayback(player);
+        }
+    }
+
+    /** Evaluate shared triggers and ballots once after all online players have advanced their scripts. */
+    @SubscribeEvent
+    public static void tickTeams(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END && ObjectiveRegistry.hasTeams() && FHConfig.SERVER.MISC.enableScenario.get())
+            ObjectiveManager.tickTeams(event.getServer().getPlayerList().getPlayers());
+    }
+
     @SubscribeEvent
     public static void attachToPlayer(AttachCapabilitiesEvent<Entity> event) {
         if (event.getObject() instanceof ServerPlayer) {//server-side only capabilities

@@ -34,6 +34,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.scenario.FHScenario;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
 import com.teammoeg.frostedheart.content.scenario.runner.target.ExecuteTarget;
 import com.teammoeg.frostedheart.content.scenario.runner.target.ScenarioTarget;
@@ -92,7 +93,7 @@ public class ScenarioConductor implements NBTSerializable{
     }
 
     void refresh(Act act) {
-        if (act.getStatus().shouldPause && act.toExecute.isEmpty()) ready.remove(act);
+        if (act.getStatus() == RunStatus.PAUSED || (act.getStatus().shouldPause && act.toExecute.isEmpty())) ready.remove(act);
         else ready.add(act);
     }
 
@@ -128,6 +129,12 @@ public class ScenarioConductor implements NBTSerializable{
     		}
             new ArrayList<>(acts.values()).forEach(t->{
     			if(!t.name.isAct())return;
+                if (ActNamespace.OBJECTIVES.equals(t.name.chapter()) && objectives.pending(t.name.act())) {
+                    // ObjectiveManager resumes only the selected story, after the registry is available.
+                    if (!t.idle()) t.setStatus(RunStatus.PAUSED);
+                    if (currentAct == t) currentAct = null;
+                    return;
+                }
     			if(t.getStatus()==RunStatus.WAITTRIGGER) {
     				t.scene().setSlient(true);
     				//t.getScene().setSlient(true);
@@ -161,20 +168,16 @@ public class ScenarioConductor implements NBTSerializable{
 	
 	public void notifyClientResponse(int id,boolean isSkip,int status) {
 		Act act = requests.get(id);
-        if (act != null) act.notifyClientResponse(context, isSkip, status);
+        if (act != null && !objectives.choosing(act)) act.notifyClientResponse(context, isSkip, status);
 		
     }
 
 	public void onLinkClicked(String link) {
-		for(Act act:this.acts.values()) {
-			ExecuteTarget target=act.scene().getLinks().get(link);
-			if(target!=null) {
-				act.jump(getContext(), target);
-				return;
-			}
-		}
-		
-		
+        Act act = getCurrentAct();
+        ExecuteTarget target = act.scene().getLinks().get(link);
+        if (target == null || objectives.vote(act, target)) return;
+        act.scene().clearLink();
+        act.jump(getContext(), target);
 	}
 
 
@@ -292,6 +295,22 @@ public class ScenarioConductor implements NBTSerializable{
 		later.setStatus(old.getStatus());
 		later.setCallStack(old.getCallStack());
 	}
+    /** Suspend the old story without rolling back shared variables or other foreground acts. */
+    public void pauseObjective(String id) {
+        var act = acts.get(ActNamespace.objective(id));
+        if (act == null || act.idle() || act.getStatus() == RunStatus.PAUSED) return;
+        act.setStatus(RunStatus.PAUSED);
+        restoring.remove(act);
+        if (currentAct == act) {
+            currentAct = null;
+            act.scene().forcedClear(context, act, RunStatus.PAUSED);
+            FHScenario.callClientCommand(
+                    "hudDialog", new ScenarioCommandContext(context, act), "show", "0");
+        }
+        act.scene = new SceneContext();
+        act.waiting = 0;
+    }
+
     /** Resolve a stable per-player task scope shared by all stages of this objective. */
     public Act objective(String id) {
         var name = ActNamespace.objective(id);
@@ -341,10 +360,11 @@ public class ScenarioConductor implements NBTSerializable{
     	data.put("vars", getContext().varData.save());
         data.put("objectives", objectives.save());
     	ListTag lacts=new ListTag();
-    	for(Act v:acts.values()) {
-    		if(v.name.isAct())
-    			lacts.add(v.save());
-    	}
+        acts.get(init).saveQueue(data);
+        // Registration order is the scheduling order on load, including queued background acts.
+        var ordered = new LinkedHashSet<>(ready);
+        ordered.addAll(byId);
+        for (Act act : ordered) if (act.name.isAct()) lacts.add(act.save());
     	
     	data.put("acts", lacts);
     	if(getCurrentAct()!=null&&getCurrentAct().name.isAct()) {
@@ -356,6 +376,7 @@ public class ScenarioConductor implements NBTSerializable{
 		getContext().varData.load(data.getCompound("vars"));
         context.flags.reset();
         objectives.load(data.getCompound("objectives"));
+        acts.get(init).loadQueue(data);
     	getContext().takeSnapshot();
     	FHMain.LOGGER.info(MARKER, data.getCompound("vars"));
     	ListTag lacts=data.getList("acts", Tag.TAG_COMPOUND);

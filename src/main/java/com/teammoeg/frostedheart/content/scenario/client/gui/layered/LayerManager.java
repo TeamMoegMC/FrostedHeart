@@ -19,210 +19,127 @@
 
 package com.teammoeg.frostedheart.content.scenario.client.gui.layered;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.PriorityQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
-import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedheart.content.scenario.client.ClientScene;
-import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLImageContent;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLLayerContent;
-import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
+/** Named edits become a stable draw list on showLayer. Only a transition needs two lists. */
 public class LayerManager extends GLLayerContent {
-	private static record RerenderRequest(TransitionFunction trans,int ticks){}
-	private static record LayerContext(PriorityQueue<OrderedRenderableContent> pq,GLImageContent glc) {
-		public void render(RenderParams params) {
-			glc.render(params);
-			if (pq != null)
-				for(OrderedRenderableContent i:pq) {
-					i.render(params);
-				}
-		}
+	private final Map<String, GLLayerContent> names = new LinkedHashMap<>();
+	private List<GLLayerContent> current = List.of();
+	private List<GLLayerContent> previous = List.of();
+	private TransitionFunction transition;
+	private int elapsed, duration;
+	private float x, y, width = 1, height = 1;
 
-		public void close() {
-			glc.texture.release();
-		}
-		
-	}
-	private static class TransitionInfo{
-		int transTicks=0;
-		int maxTransTicks;
-		TransitionFunction trans;
-		public TransitionInfo(int maxTransTicks, TransitionFunction trans) {
-			super();
-			this.maxTransTicks = maxTransTicks;
-			this.trans = trans;
-		}
-	}
-	Map<String, OrderedRenderableContent> names = new LinkedHashMap<>();
-	volatile LayerContext nextlayer;
-	volatile LayerContext current;
-	volatile TransitionInfo trans;
-
-	static ExecutorService renderThread=Executors.newFixedThreadPool(FHConfig.CLIENT.scenarioRenderThread.get(),CUtils.makeThreadFactory("scenario-render-pool", true));
-	RerenderRequest rrq;
-	
 	public LayerManager() {
-	}
-	public LayerContext createContext() {
-		return new LayerContext(new PriorityQueue<>(Comparator.comparingInt(OrderedRenderableContent::getZ).thenComparing(OrderedRenderableContent::getOrder)),new GLImageContent(null,0,0, 1f, 1f, 0, 0, 1024*FHConfig.CLIENT.getScenarioScale(), 576*FHConfig.CLIENT.getScenarioScale(), 1024*FHConfig.CLIENT.getScenarioScale(), 576*FHConfig.CLIENT.getScenarioScale()));
-	}
-	public LayerManager(Map<String, OrderedRenderableContent> names) {
-		super();
-		this.names = names;
+		super(0);
 	}
 
-	public LayerManager copy() {
-		return new LayerManager(names);
+	/** Set the viewport in fractions of the parent, independently of script drawing units. */
+	public void setViewport(float x, float y, float width, float height) {
+		this.x = x;
+		this.y = y;
+		this.width = width < 0 ? 1 : width;
+		this.height = height < 0 ? 1 : height;
 	}
 
-	public LayerManager(int x, int y, int w, int h) {
-		super(x, y, w, h);
-	}
-
-	@Override
-	public void tick() {
-		if(trans!=null&&trans.maxTransTicks>0) {
-			trans.transTicks++;
-
-			if (trans.transTicks >= trans.maxTransTicks) {
-				LayerContext ol=current;
-				current=nextlayer;
-				trans = null;
-				nextlayer=null;
-				if(ol!=null)
-				ol.close();
-				ClientScene.INSTANCE.onTransitionComplete.setFinished();
-				
-			}
-		}
-		for (RenderableContent i : names.values()) {
-			i.tick();
-		}
-	}
-
-	public void addLayer(String name, OrderedRenderableContent layer) {
+	public void addLayer(String name, GLLayerContent layer) {
 		names.put(name, layer);
 	}
 
 	public void freeLayer(String name) {
-		OrderedRenderableContent ctx=names.remove(name);
-		if(ctx instanceof LayerManager) {
-			((LayerManager) ctx).close();
-		}
+		names.remove(name);
 	}
 
 	public LayerManager getLayer(String name) {
-		RenderableContent v = names.get(name);
-		if (v instanceof LayerManager)
-			return ((LayerManager) v);
-		return new LayerManager();
+		return names.get(name) instanceof LayerManager layer ? layer : new LayerManager();
 	}
-	public void close() {
-		if(nextlayer!=null){
-			nextlayer.close();
-			nextlayer=null;
+
+	/** Keep shared elements alive when a name is unchanged between consecutive snapshots. */
+	private void retirePrevious() {
+		for (var layer : previous) {
+			if (!current.contains(layer)) layer.close();
 		}
-		if(current!=null) {
-			current.close();
-			current=null;
-		}
-		if(trans!=null)
+		previous = List.of();
+		transition = null;
+	}
+
+	@Override
+	public void tick() {
+		if (transition != null && ++elapsed >= duration) {
+			retirePrevious();
 			ClientScene.INSTANCE.onTransitionComplete.setFinished();
-		for(OrderedRenderableContent ctx:names.values())
-			if(ctx instanceof LayerManager) {
-				((LayerManager) ctx).close();
-			}
-	}
-	boolean prerenderRequested;
-	public void commitChanges(TransitionFunction t, int ticks) {
-		//rrq=new RerenderRequest(t,ticks);
-		ClientScene.INSTANCE.onRenderComplete.resetFinished();
-		ClientScene.INSTANCE.onTransitionComplete.resetFinished();
-		LayerContext inext=this.createContext();
-		List<CompletableFuture<Void>> futures=new LinkedList<>();
-		if (!names.isEmpty()) {
-			int i = 0;
-			
-			for (OrderedRenderableContent r : names.values()) {
-				r.setOrder(i);
-				inext.pq.add(r);
-				CompletableFuture<Void> future=r.prepare(renderThread);
-				if(future!=null)
-					futures.add(future);
-				i++;
-			}
 		}
-		CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
-		.whenCompleteAsync((r,ex)->{renderPrerendered(inext,t,ticks);},renderThread);
-		
-		
+		for (var layer : current) layer.tick();
 	}
-	public void renderPrerendered(LayerContext inext,TransitionFunction t, int ticks) {
+
+	@Override
+	public void close() {
+		boolean transitioning = transition != null;
+		retirePrevious();
+		for (var layer : current) layer.close();
+		current = List.of();
+		names.clear();
+		if (transitioning) ClientScene.INSTANCE.onTransitionComplete.setFinished();
+	}
+
+	/** Publish edits synchronously on the client thread. A later commit supersedes a running transition. */
+	public void commitChanges(TransitionFunction function, int ticks) {
+		var scene = ClientScene.INSTANCE;
+		scene.onRenderComplete.resetFinished();
+		scene.onTransitionComplete.resetFinished();
+		retirePrevious();
+		previous = current;
+		current = new ArrayList<>(names.values());
+		current.sort(Comparator.comparingInt(GLLayerContent::getZ));
+		transition = function;
+		duration = ticks;
+		elapsed = 0;
+		if (function == null || ticks <= 0) {
+			retirePrevious();
+			scene.onTransitionComplete.setFinished();
+		}
+		scene.onRenderComplete.setFinished();
+	}
+
+	@Override
+	public void render(RenderParams parent) {
+		if (current.isEmpty() && previous.isEmpty() || width <= 0 || height <= 0) return;
+		var viewport = parent.child(x, y, width, height);
+		viewport.clip(0, 0, RenderParams.WIDTH, RenderParams.HEIGHT);
 		try {
-			if (!names.isEmpty()) {
-				final PrerenderParams prerender=new PrerenderParams();
-				inext.pq.forEach(s->s.prerender(prerender));				
-				inext.glc.texture=prerender.loadTexture();
-	
-			}
-			if (t != null) {
-				this.nextlayer=inext;
-				this.trans = new TransitionInfo(ticks,t);
-			}else {
-				try {
-					LayerContext otex=current;
-					current=inext;
-					if(otex!=null)
-						otex.close();
-				}finally {
-					ClientScene.INSTANCE.onTransitionComplete.setFinished();
-				}
-			}
-		}finally {
-			ClientScene.INSTANCE.onRenderComplete.setFinished();
+			renderContents(viewport);
+		} finally {
+			parent.graphics.disableScissor();
 		}
 	}
 
 	@Override
-	public void renderContents(RenderParams params) {
-		/*if(rrq!=null)
-			synchronized(this) {
-				if(rrq!=null) {
-					RerenderRequest trrq=rrq;
-					rrq=null;
-					renderPrerendered(trrq.trans(),trrq.ticks());
-				}
-			}
-		*/
-		if (trans != null) {
-			RenderParams prev = params.copyWithCurrent(this);
-			RenderParams next = params.copyWithCurrent(this);
-			float val = (trans.transTicks+params.partialTicks)*1f / trans.maxTransTicks;
-			// System.out.println(val);
-			trans.trans.compute(prev, next, val);
+	protected void renderContents(RenderParams viewport) {
+		if (transition == null) {
+			for (var layer : current) layer.render(viewport);
+			return;
+		}
+		var old = viewport.child(0, 0, 1, 1);
+		transition.compute(old, viewport, Math.min(1, (elapsed + viewport.partialTicks) / duration));
+		if (!old.forceFirst) draw(previous, old);
+		draw(current, viewport);
+		if (old.forceFirst) draw(previous, old);
+	}
 
-			if (prev.forceFirst) {
-				if(nextlayer!=null)
-					nextlayer.render(next);
-				if(current!=null)
-					current.render(prev);
-			} else {
-				if(current!=null)
-					current.render(prev);
-				if(nextlayer!=null)
-					nextlayer.render(next);
-			}
-		} else {
-			if(current!=null)
-				current.render(params);
+	private static void draw(List<GLLayerContent> layers, RenderParams params) {
+		if (layers.isEmpty() || params.opacity <= 0) return;
+		params.clip(params.clipLeft, params.clipTop, params.clipRight, params.clipBottom);
+		try {
+			for (var layer : layers) layer.render(params);
+		} finally {
+			params.graphics.disableScissor();
 		}
 	}
 }

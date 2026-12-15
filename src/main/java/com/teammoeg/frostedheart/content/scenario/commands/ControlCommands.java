@@ -58,7 +58,8 @@ public class ControlCommands {
     		runner.thread().scene().sendCurrent(runner.context(),runner.thread(),RunStatus.WAITCLIENT,false);
     	}else runner.thread().scene().clear(runner.context(),runner.thread(),RunStatus.RUNNING);
 	}
-	public void wc(ScenarioCommandContext runner) {
+	public void wc(ScenarioCommandContext runner, @Param("id") String id) {
+        runner.thread().scene().choiceId = id;
 		runner.thread().waitClient();
 		runner.thread().scene().sendCurrent(runner.context(),runner.thread(), RunStatus.WAITCLIENT,true);
 	}
@@ -70,7 +71,7 @@ public class ControlCommands {
 		runner.thread().setStatus((RunStatus.WAITACTION));
 		runner.thread().scene().sendCurrent(runner.context(),runner.thread(), RunStatus.WAITACTION,false);
 	}
-	public void s(ScenarioCommandContext runner) {
+	public static void s(ScenarioCommandContext runner) {
 		runner.thread().stop();
 		runner.thread().scene().sendCurrent(runner.context(),runner.thread(), RunStatus.STOPPED,false);
 	}

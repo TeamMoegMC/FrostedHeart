@@ -23,6 +23,10 @@ import java.util.Map;
 import java.util.Optional;
 
 import com.teammoeg.chorda.client.ClientUtils;
+import com.teammoeg.frostedheart.FHNetwork;
+import com.teammoeg.frostedheart.content.scenario.network.C2SLinkClickedPacket;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Style;
 import com.teammoeg.frostedheart.content.scenario.ScenarioExecutor;
 import com.teammoeg.frostedheart.content.scenario.ScenarioExecutor.ScenarioMethod;
 import com.teammoeg.frostedheart.content.scenario.commands.client.ClientControl;
@@ -34,6 +38,15 @@ import net.minecraftforge.registries.IForgeRegistry;
 public class FHScenarioClient {
     static ScenarioExecutor<IClientScene> client = new ScenarioExecutor<>(IClientScene.class);
     public static final String LINK_SYMBOL="fh$scenario$link:";
+
+    /** Forward the opaque scenario link from either a chat line or a full-screen dialogue. */
+    public static boolean clickLink(Style style) {
+        var click = style == null ? null : style.getClickEvent();
+        if (click == null || click.getAction() != ClickEvent.Action.RUN_COMMAND
+                || !click.getValue().startsWith(LINK_SYMBOL)) return false;
+        FHNetwork.INSTANCE.sendToServer(new C2SLinkClickedPacket(click.getValue().substring(LINK_SYMBOL.length())));
+        return true;
+    }
     public static void callCommand(String name, IClientScene runner, Map<String, String> params) {
         client.callCommand(name, runner, params);
     }

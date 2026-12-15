@@ -33,14 +33,28 @@ public class ActCommand {
         ((ActScenarioContext) runner.context()).conductor().objectives.hint(runner.thread(), text);
     }
 
-    private void finish(ScenarioCommandContext runner, String destination) {
-        ((ActScenarioContext) runner.context()).conductor().objectives.finish(runner.thread(), destination);
+    /** Force a named objective to complete through the same fallback path as the administrator command. */
+    public void forceObjective(ScenarioCommandContext runner, @Param("id") String id) {
+        ((ActScenarioContext) runner.context()).conductor().objectives.forceComplete(id);
     }
 
-    public void objectiveReturn(ScenarioCommandContext runner) { finish(runner, null); }
-    public void objectiveGoto(ScenarioCommandContext runner, @Param("stage") String stage) { finish(runner, stage); }
-    public void objectiveComplete(ScenarioCommandContext runner) { finish(runner, "$complete"); }
-    public void objectiveFail(ScenarioCommandContext runner) { finish(runner, "$fail"); }
-    public void objectiveResume(ScenarioCommandContext runner) { finish(runner, "$resume"); }
-    public void objectiveReset(ScenarioCommandContext runner) { finish(runner, "$reset"); }
+    /**
+     * End the current story. An objective normally follows its trigger's saved destination.
+     * @param runner executing script
+     * @param next optional destination for a choice made inside the script
+     */
+    public void end(ScenarioCommandContext runner, @Param("next") String next) {
+        if (runner.context() instanceof ActScenarioContext context
+                && context.conductor().objectives.finish(runner.thread(), next)) return;
+        if (next != null) throw new IllegalStateException("end next requires an active objective");
+        ControlCommands.s(runner);
+    }
+
+    // Compatibility for existing .ks files, including stories resumed from an older save.
+    @Deprecated public void objectiveReturn(ScenarioCommandContext runner) { end(runner, null); }
+    @Deprecated public void objectiveGoto(ScenarioCommandContext runner, @Param("stage") String stage) { end(runner, stage); }
+    @Deprecated public void objectiveComplete(ScenarioCommandContext runner) { end(runner, "$complete"); }
+    @Deprecated public void objectiveFail(ScenarioCommandContext runner) { end(runner, "$fail"); }
+    @Deprecated public void objectiveResume(ScenarioCommandContext runner) { end(runner, "$resume"); }
+    @Deprecated public void objectiveReset(ScenarioCommandContext runner) { end(runner, "$reset"); }
 }

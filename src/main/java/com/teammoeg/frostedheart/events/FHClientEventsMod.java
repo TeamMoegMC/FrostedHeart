@@ -55,7 +55,7 @@ import com.teammoeg.frostedheart.content.climate.tooltips.EquipmentTempStats;
 import com.teammoeg.frostedheart.content.climate.tooltips.FoodTempStats;
 import com.teammoeg.frostedheart.content.climate.tooltips.PlantTempStats;
 import com.teammoeg.frostedheart.content.health.tooltip.FoodNutritionStats;
-import com.teammoeg.frostedheart.content.scenario.client.gui.layered.font.KGlyphProvider;
+import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLLayerContent;
 import com.teammoeg.frostedheart.content.steamenergy.charger.client.ChargerDockRenderer;
 import com.teammoeg.frostedheart.content.town.citizen.client.FakeCitizenRenderer;
 import com.teammoeg.frostedheart.content.town.render.SpaceOutlineRenderer;
@@ -334,7 +334,7 @@ public class FHClientEventsMod {
     }
     @SubscribeEvent
     public static void registerReloadListeners(RegisterClientReloadListenersEvent event) {
-        event.registerReloadListener(KGlyphProvider.INSTANCE);
+        event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> GLLayerContent.invalidateResources());
         event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> LightPillarSources.clearColors());
     }
     

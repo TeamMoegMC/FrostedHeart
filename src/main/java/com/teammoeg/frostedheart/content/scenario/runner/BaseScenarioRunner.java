@@ -248,7 +248,8 @@ public class BaseScenarioRunner implements ScenarioThread{
 	    		//sendCachedSence();
     			break;
     		}
-            if (getStatus() == RunStatus.WAITTRIGGER) return;
+            if (getStatus() == RunStatus.WAITTRIGGER || getStatus() == RunStatus.PAUSED
+                    || getStatus() == RunStatus.WAITCLIENT) return;
             if(getScenario()==null||nodeNum>=getScenario().pieces().size()) {
 	    		setStatus((RunStatus.STOPPED));
 	    		//ctx.scene().clear(this);

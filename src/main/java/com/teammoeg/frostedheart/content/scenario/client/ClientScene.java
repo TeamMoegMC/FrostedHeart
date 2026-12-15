@@ -272,6 +272,11 @@ public class ClientScene implements IClientScene {
 	public void process(int curTextId,String text, boolean isReline, boolean isNowait, boolean resetScene, RunStatus status) {
 		if (resetScene) {
 			cls();
+            if (status == RunStatus.PAUSED) {
+                reset();
+                layers.clear();
+                preset = null;
+            }
 		}
 		//System.out.println("Received " + isReline + " " + text + " " + resetScene);
 		if (!text.isEmpty()) {

@@ -39,6 +39,8 @@ import net.minecraft.nbt.Tag;
 public class SceneContext {
 
 	private final transient Map<String, ExecuteTarget> links = new HashMap<>();
+    /** Optional stable vote identifier shared by translated copies of a script. */
+    public String choiceId;
 	private transient StringBuilder currentLiteral;
 	public transient boolean isNowait;
 	private boolean isSaveNowait;
@@ -203,6 +205,7 @@ public class SceneContext {
 		this.isSlient = isSlient;
 	}
 	public void clearLink() {
+        choiceId = null;
 		getLinks().clear();
 	}
 

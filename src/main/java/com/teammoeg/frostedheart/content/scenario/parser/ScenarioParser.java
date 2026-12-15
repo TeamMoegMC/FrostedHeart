@@ -70,11 +70,15 @@ public class ScenarioParser {
     	
     }
     private NodeInfo createCommand(String command, Map<String, String> params,ParserState state,String text) {
+        if (command.equalsIgnoreCase("save"))
+            return new NodeInfo(new LabelNode(params.getOrDefault("name", "$save_" + state.lineNum())), state);
         return new NodeInfo(createCommandNode(command,params,text),state);
     }
     public static final Map<String,BiFunction<String,Map<String, String>,Node>> nodeFactory=new HashMap<>();
     static {
 	    nodeFactory.put("eval",AssignNode::new);
+        nodeFactory.put("critical", CriticalNode::new);
+        nodeFactory.put("endcritical", CriticalNode::new);
         for (String keyword : List.of("for","endfor","while","endwhile","break","continue"))
             nodeFactory.put(keyword, LoopNode::new);
 	    nodeFactory.put("if",IfNode::new);
@@ -84,7 +88,6 @@ public class ScenarioParser {
 	    nodeFactory.put("emb",EmbNode::new);
 	    nodeFactory.put("label",LabelNode::new);
 	    //nodeFactory.put("p",ParagraphNode::new);
-	    //nodeFactory.put("save",SavepointNode::new);
 	    nodeFactory.put("sharp",ShpNode::new);
 	    nodeFactory.put("include",IncludeNode::new);
 	    nodeFactory.put("call",CallNode::new);
@@ -116,11 +119,20 @@ public class ScenarioParser {
         Map<String,Integer> labels=new HashMap<>();
         List<NodeInfo> nodes=result.node();
         LinkedList<LoopNode> loops = new LinkedList<>();
+        LinkedList<CriticalNode> critical = new LinkedList<>();
         int macro=0;
         for (int i = 0; i < nodes.size(); i++) {
         	NodeInfo ni = nodes.get(i);
         	Node n=ni.node();
-            if (n instanceof LoopNode loop) {
+            if (n instanceof CriticalNode block) {
+                if (block.command.equals("critical")) {
+                    block.start = i;
+                    critical.addLast(block);
+                } else {
+                    if (critical.isEmpty()) throw ni.state().generateException("Unexpected endcritical");
+                    critical.removeLast().after = i + 1;
+                }
+            } else if (n instanceof LoopNode loop) {
                 if (loop.command.equals("while") || loop.command.equals("for")) {
                     loop.start = i;
                     loop.ifDepth = ifstack.size();
@@ -168,6 +180,7 @@ public class ScenarioParser {
             		labels.put(cn.name, i);
             }
         }
+        if (!critical.isEmpty()) throw nodes.get(critical.getLast().start).state().generateException("Unclosed critical");
         if (!loops.isEmpty()) throw nodes.get(loops.getLast().start).state().generateException("Unclosed loop");
         if(!ifstack.isEmpty()) {
             throw result.state().generateException("Unclosed if");

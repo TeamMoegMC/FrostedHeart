@@ -23,6 +23,7 @@ import com.teammoeg.chorda.dataholders.SpecialDataType;
 import com.teammoeg.frostedheart.content.climate.block.generator.GeneratorData;
 import com.teammoeg.frostedheart.content.robotics.labor.MachineLevelManager;
 import com.teammoeg.frostedheart.content.scenario.client.ClientStoredFlags;
+import com.teammoeg.frostedheart.content.scenario.objectives.TeamObjectives;
 import com.teammoeg.frostedheart.content.town.TeamTownData;
 import com.teammoeg.frostedheart.content.world.dimensionalseed.DimensionalSeed;
 
@@ -45,6 +46,8 @@ public class FHSpecialDataTypes {
 	/** Legacy API name for the same component; holders key components by identity. */
 	public static final SpecialDataType<ClientStoredFlags> COOKIES=SCENARIO_COOKIES;
 	public static final SpecialDataType<DimensionalSeed> SEED=new SpecialDataType<>("seed",DimensionalSeed::new,DimensionalSeed.CODEC);
+    public static final SpecialDataType<TeamObjectives> TEAM_OBJECTIVES =
+        new SpecialDataType<>("team_objectives", holder -> new TeamObjectives(), TeamObjectives.CODEC);
 	
 	public static void init() {}
 }

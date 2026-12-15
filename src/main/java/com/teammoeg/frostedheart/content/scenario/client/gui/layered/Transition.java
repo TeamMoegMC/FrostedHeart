@@ -19,62 +19,50 @@
 
 package com.teammoeg.frostedheart.content.scenario.client.gui.layered;
 
-public enum Transition implements TransitionFunction{
-	crossfade((o,n,t)->{
-		o.opacity=o.opacity*(1-t);
-		n.opacity=n.opacity*t;
+/** Slide the viewport or reveal a portion of it without stretching its contents. */
+public enum Transition implements TransitionFunction {
+	crossfade((o, n, t) -> {
+		o.opacity *= 1 - t;
+		n.opacity *= t;
 	}),
-	fadein((o,n,t)-> n.opacity=n.opacity*t),
-	fadeout((o,n,t)->{
-		o.opacity=o.opacity*(1-t);
-		o.setForceFirst(true);
+	fadein((o, n, t) -> n.opacity *= t),
+	fadeout((o, n, t) -> {
+		o.opacity *= 1 - t;
+		o.forceFirst = true;
 	}),
-	up((o,n,t)->{
-		o.y=(int) (o.y-t*o.getScreenHeight());
-		n.y=(int) (n.y+(1-t)*o.getScreenHeight());
+	up((o, n, t) -> {
+		o.y -= t * o.height;
+		n.y += (1 - t) * n.height;
 	}),
-	down((o,n,t)->{
-		o.y=(int) (o.y+t*o.getScreenHeight());
-		n.y=(int) (n.y-(1-t)*o.getScreenHeight());
+	down((o, n, t) -> {
+		o.y += t * o.height;
+		n.y -= (1 - t) * n.height;
 	}),
-	right((o,n,t)->{
-		o.x=(int) (o.x-t*o.getScreenWidth());
-		n.x=(int) (n.x+(1-t)*o.getScreenWidth());
+	right((o, n, t) -> {
+		o.x -= t * o.width;
+		n.x += (1 - t) * n.width;
 	}),
-	left((o,n,t)->{
-		o.x=(int) (o.x+t*o.getScreenWidth());
-		n.x=(int) (n.x-(1-t)*o.getScreenWidth());
+	left((o, n, t) -> {
+		o.x += t * o.width;
+		n.x -= (1 - t) * n.width;
 	}),
-	nup((o,n,t)-> n.y=(int) (n.y+(1-t)*o.getScreenHeight())),
-	ndown((o,n,t)-> n.y=(int) (n.y-(1-t)*o.getScreenHeight())),
-	nright((o,n,t)-> n.x=(int) (n.x+(1-t)*o.getScreenWidth())),
-	nleft((o,n,t)-> n.x=(int) (n.x-(1-t)*o.getScreenWidth())),
-	overup((o,n,t)->{
-		//n.setY((int) ((1-t)*n.height))
-		int oldy=n.y;
-		n.y=(int) ((1-t)*n.height);
-		n.setContentY(oldy);
-		n.height=(int) (t*n.height)+1;
-		//n.setContentY((int) ((1-t)*n.height));
+	nup((o, n, t) -> n.y += (1 - t) * n.height),
+	ndown((o, n, t) -> n.y -= (1 - t) * n.height),
+	nright((o, n, t) -> n.x += (1 - t) * n.width),
+	nleft((o, n, t) -> n.x -= (1 - t) * n.width),
+	overup((o, n, t) -> n.clipTop = (1 - t) * RenderParams.HEIGHT),
+	overdown((o, n, t) -> n.clipBottom = t * RenderParams.HEIGHT),
+	overright((o, n, t) -> n.clipRight = t * RenderParams.WIDTH),
+	overleft((o, n, t) -> n.clipLeft = (1 - t) * RenderParams.WIDTH);
 
-	}),
-	overdown((o,n,t)-> n.height=(int) (t*n.height)),
-	overright((o,n,t)-> n.width=(int) (t*n.width)),
-	overleft((o,n,t)->{
-		int oldx=n.x;
-		n.x=(int) ((1-t)*n.width);
-		n.setContentX(oldx);
-		n.width=(int) (t*n.width)+1;
-	})
-	;
+	private final TransitionFunction func;
 
-	final TransitionFunction func;
 	Transition(TransitionFunction func) {
 		this.func = func;
 	}
-	@Override
-	public void compute(RenderParams old, RenderParams neo, float time) {
-		func.compute(old, neo, time);
-	}
 
+	@Override
+	public void compute(RenderParams old, RenderParams next, float time) {
+		func.compute(old, next, time);
+	}
 }

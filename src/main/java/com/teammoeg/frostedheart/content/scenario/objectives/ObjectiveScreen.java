@@ -1,17 +1,36 @@
 package com.teammoeg.frostedheart.content.scenario.objectives;
 
+import java.util.Comparator;
 import java.util.List;
+import com.teammoeg.chorda.client.ClientUtils;
+import com.teammoeg.chorda.client.RenderingHint;
+import com.teammoeg.chorda.client.StringTextComponentParser;
+import com.teammoeg.chorda.compat.ftb.FTBQCompat;
+import com.teammoeg.chorda.client.cui.base.MouseButton;
+import com.teammoeg.chorda.client.cui.base.PrimaryLayer;
+import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
+import com.teammoeg.chorda.client.cui.base.UILayer;
+import com.teammoeg.chorda.client.cui.screenadapter.CUIScreenWrapper;
+import com.teammoeg.chorda.client.cui.theme.Coloring;
+import com.teammoeg.chorda.client.cui.theme.SimpleTechTheme;
+import com.teammoeg.chorda.client.cui.widgets.Button;
+import com.teammoeg.chorda.client.cui.widgets.ItemSlot;
+import com.teammoeg.chorda.client.cui.widgets.LayerScrollBar;
+import com.teammoeg.chorda.client.cui.widgets.SimpleLayer;
+import com.teammoeg.chorda.client.cui.widgets.TextButton;
+import com.teammoeg.chorda.client.cui.widgets.TextField;
+import com.teammoeg.chorda.client.icon.CIcons;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.bootstrap.client.FHKeyMappings;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.RenderGuiEvent;
@@ -20,24 +39,44 @@ import net.minecraftforge.fml.common.Mod;
 
 /** Client journal and tracked tasks. The server owns visibility, outcomes and tracking. */
 @Mod.EventBusSubscriber(modid = FHMain.MODID, value = Dist.CLIENT)
-public final class ObjectiveScreen extends Screen {
+public final class ObjectiveScreen extends PrimaryLayer {
     private static final int GOLD = 0xffffce83, PAPER = 0xffe9ece4, CYAN = 0xff8adbd6;
     private static CompoundTag data = new CompoundTag();
     private static boolean received, debug, all;
-    private record Button(String id, String token, int x, int y) {}
-    private final List<Button> buttons = new java.util.ArrayList<>();
+    private static List<String> journal = List.of(), archives = List.of(), tracked = List.of();
+    private final TaskList tasks = new TaskList();
+    private final Details details = new Details();
+    private CompoundTag displayed = data;
+    private List<String> displayedTracking = tracked;
+    private boolean displayedDebug, displayedAll;
     private String selected = "";
     private boolean archive;
-    private int scroll, detail, maxDetail;
-    private int left, top, right, bottom, divider;
+    private int divider;
 
     private static Component tr(String key) { return Component.translatable("objectives.frostedheart." + key); }
-    private ObjectiveScreen() { super(tr("title")); }
-    public static void open() { Minecraft.getInstance().setScreen(new ObjectiveScreen()); }
+    private ObjectiveScreen() { setTheme(SimpleTechTheme.INSTANCE); }
+    public static void open() { CUIScreenWrapper.open(new ObjectiveScreen()); }
+    /** Resolve dialogue translation keys once per snapshot, before measuring text for the HUD. */
+    private static void localize(CompoundTag row) {
+        for (String key : List.of("name", "category", "description", "hint", "stage", "progress")) {
+            String value = row.getString(key);
+            if (value.contains("{") && value.contains("}"))
+                row.putString(key, StringTextComponentParser.parse(value).getString());
+        }
+        for (Tag child : row.getList("children", Tag.TAG_COMPOUND)) localize((CompoundTag) child);
+    }
+
     public static void install(CompoundTag next) {
         debug = next.contains("$debug");
         all = next.getBoolean("$debug");
         next.remove("$debug");
+        var stories = next.getList("$stories", Tag.TAG_STRING);
+        next.remove("$stories");
+        for (String id : next.getAllKeys()) {
+            var row = next.getCompound(id);
+            localize(row);
+            for (Tag line : row.getList("lines", Tag.TAG_COMPOUND)) localize((CompoundTag) line);
+        }
         var player = Minecraft.getInstance().player;
         if (received && player != null) for (String id : next.getAllKeys()) {
             var old = data.getCompound(id);
@@ -48,196 +87,389 @@ public final class ObjectiveScreen extends Screen {
                 player.displayClientMessage(tr(row.getString("status")).copy().append(" · " + row.getString("name")), true);
         }
         data = next;
+        // The saved story queue comes first, followed by available tasks in ID order.
+        var ids = new java.util.LinkedHashSet<String>();
+        for (Tag id : stories) ids.add(id.getAsString());
+        data.getAllKeys().stream().sorted(Comparator
+                .comparingInt((String id) -> order(data.getCompound(id)))
+                .thenComparing(Comparator.naturalOrder())).forEach(ids::add);
+        journal = all ? List.copyOf(ids) : ids.stream().filter(id -> !data.getCompound(id).getBoolean("archived")).toList();
+        archives = ids.stream().filter(id -> data.getCompound(id).getBoolean("archived")).toList();
+        tracked = ids.stream().filter(id -> data.getCompound(id).getBoolean("tracked")).toList();
         received = true;
     }
 
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         data = new CompoundTag();
+        journal = archives = tracked = List.of();
         received = debug = all = false;
     }
 
-    private static String line(CompoundTag goal) {
+    private static String label(CompoundTag goal) {
         String name = goal.getString("name");
-        if (name.isBlank()) name = tr(goal.getString("type")).getString() + " " + goal.getString("target");
-        return (goal.getBoolean("done") ? "✓ " : "") + name + "  " + goal.getString("progress");
+        return name.isBlank() ? tr(goal.getString("type")).getString() + " " + goal.getString("target") : name;
+    }
+
+    /** Shared by the in-world HUD and the full-screen choice dialogue. */
+    public static Component teamNotice() {
+        if (tracked.isEmpty()) return null;
+        var row = data.getCompound(tracked.get(0));
+        if (row.getBoolean("waiting"))
+            return Component.translatable("objectives.frostedheart.wait_team", row.getInt("finished"), row.getInt("readers"));
+        if (!row.getBoolean("choosing")) return null;
+        var notice = Component.translatable("objectives.frostedheart." + (row.getBoolean("voted") ? "voted" : "vote"),
+                row.getInt("votes"), row.getInt("readers") - row.getInt("finished"));
+        if (row.contains("seconds")) notice.append(" · " + row.getInt("seconds") + " s");
+        return notice;
     }
 
     @SubscribeEvent public static void hud(RenderGuiEvent.Post event) {
         var mc = Minecraft.getInstance();
-        if (mc.player == null || mc.screen != null || mc.options.hideGui) return;
+        if (mc.player == null || mc.options.hideGui) return;
         var g = event.getGuiGraphics();
-        int y = 12, x = g.guiWidth() - 150;
-        for (String id : data.getAllKeys()) {
+        var notice = teamNotice();
+        if (notice != null && (mc.screen == null || mc.screen instanceof net.minecraft.client.gui.screens.ChatScreen))
+            g.drawCenteredString(mc.font, notice, g.guiWidth() / 2, 46, GOLD);
+        if (mc.screen != null) return;
+        int y = 12, x = 6;
+        for (String id : tracked) {
             var row = data.getCompound(id);
-            if (!row.getBoolean("tracked")) continue;
             String text = row.getString("stage");
+            String progress = "";
             for (Tag tag : row.getList("lines", Tag.TAG_COMPOUND)) {
                 var goal = (CompoundTag)tag;
-                if (!goal.getBoolean("done")) { text = line(goal); break; }
+                if (goal.getBoolean("done")) continue;
+                text = label(goal);
+                progress = mc.font.plainSubstrByWidth(goal.getString("progress"), 132);
+                break;
             }
             g.fill(x, y, x + 144, y + 28, 0xb013202b);
             g.fill(x, y, x + 2, y + 28, GOLD);
             g.drawString(mc.font, mc.font.plainSubstrByWidth(row.getString("name"), 132), x + 6, y + 4, GOLD);
-            g.drawString(mc.font, mc.font.plainSubstrByWidth(text, 132), x + 6, y + 16, PAPER);
+            int space = progress.isEmpty() ? 132 : Math.max(0, 128 - mc.font.width(progress));
+            g.drawString(mc.font, mc.font.plainSubstrByWidth(text, space), x + 6, y + 16, PAPER);
+            if (!progress.isEmpty()) g.drawString(mc.font, progress, x + 138 - mc.font.width(progress), y + 16, CYAN);
             y += 31;
         }
     }
 
-    @Override protected void init() {
-        left = Math.max(6, (width - 430) / 2);
-        top = Math.max(6, (height - 270) / 2);
-        right = width - left;
-        bottom = height - top;
-        divider = left + (right - left) * 2 / 5;
+    private static int order(CompoundTag row) {
+        return switch (row.getString("status")) {
+            case "locked" -> 1;
+            case "completed", "failed" -> 2;
+            default -> 0;
+        };
     }
 
-    private List<String> entries() {
-        return data.getAllKeys().stream().filter(id -> all && !archive || data.getCompound(id).getBoolean("archived") == archive).sorted().toList();
-    }
-    private int capacity() { return (bottom - top - 32) / 27; }
-    private boolean ended(CompoundTag row) {
-        return row.getString("status").equals("completed") || row.getString("status").equals("failed");
+    private List<String> entries() { return archive ? archives : journal; }
+
+    @Override public boolean onInit() {
+        setSize(Math.min(494, ClientUtils.screenWidth() - 12), Math.min(308, ClientUtils.screenHeight() - 12));
+        divider = width * 2 / 5;
+        return true;
     }
 
-    @Override public void render(GuiGraphics g, int mx, int my, float partial) {
-        buttons.clear();
-        renderBackground(g);
-        g.fill(left - 1, top - 1, right + 1, bottom + 1, 0xff647681);
-        g.fill(left, top, right, bottom, 0xff12212c);
-        g.fill(left, top, right, top + 24, 0xff293d4b);
-        g.fill(divider, top + 24, divider + 1, bottom, 0xff465965);
-        g.drawString(font, title, left + 10, top + 8, GOLD);
-        if (debug) {
-            g.fill(right - 191, top + 4, right - 90, top + 20, 0xff68452e);
-            g.drawCenteredString(font, tr(all ? "visible" : "all_debug"), right - 140, top + 8, GOLD);
+    /** Progress updates only rebuild the detail pane. Keep both scrollbars alive across rebuilds. */
+    @Override public void onBeforeRender() {
+        if (displayed != data) {
+            var old = displayed.getCompound(selected);
+            var row = data.getCompound(selected);
+            if (!tasks.ids.equals(entries()) || displayedDebug != debug || displayedAll != all
+                    || !tracked.equals(displayedTracking) || old.getBoolean("archived") != row.getBoolean("archived")
+                    || !old.getString("status").equals(row.getString("status"))
+                    || old.getBoolean("teamPlayback") != row.getBoolean("teamPlayback")
+                    || !old.getString("reset").equals(row.getString("reset"))) {
+                refreshElements();
+            } else if (!row.equals(old)) {
+                details.refresh();
+            }
+            displayed = data;
         }
-        g.drawString(font, tr(archive ? "back" : "archives"), right - 82, top + 8, CYAN);
-        g.drawString(font, "×", right - 14, top + 8, PAPER);
-        List<String> ids = entries();
+        super.onBeforeRender();
+    }
+
+    @Override public void addChildUIElements() {
+        displayed = data;
+        displayedDebug = debug;
+        displayedAll = all;
+        displayedTracking = tracked;
+        var ids = entries();
+        if (!ids.contains(selected)) {
+            String current = tracked.isEmpty() ? "" : tracked.get(0);
+            selected = ids.isEmpty() ? "" : ids.contains(current) ? current : ids.get(0);
+            details.scroll.setValue(0);
+            tasks.revealSelection = true;
+        }
+        var title = tr(archive ? "archives" : "title").copy().append("  " + ids.size());
+        text(this, title, 10, 9, width - 165, GOLD).setMaxLines(1);
+        button(this, "close", Component.literal("×"), width - 24, 4, 19, PAPER, this::back);
+        button(this, "archiveTab", tr(archive ? "back" : "archives"), width - 95, 4, 68, CYAN, () -> {
+            archive = !archive;
+            tasks.scroll.setValue(0);
+            details.scroll.setValue(0);
+            refreshElements();
+        });
+        if (debug) button(this, "filter", tr(all ? "all_debug" : "visible"), width - 151, 4, 53, GOLD, () -> {
+            send("", all ? "visible" : "all");
+            archive = false;
+            tasks.scroll.setValue(0);
+            details.scroll.setValue(0);
+            refreshElements();
+        });
         if (ids.isEmpty()) {
-            g.drawCenteredString(font, tr("empty"), width / 2, height / 2, PAPER);
+            tasks.ids = List.of();
+            text(this, tr("empty"), 0, height / 2, width, PAPER).centerH().setWidth(width);
             return;
         }
-        if (!ids.contains(selected)) { selected = ids.get(0); detail = 0; }
-        scroll = Mth.clamp(scroll, 0, Math.max(0, ids.size() - capacity()));
-        for (int i = 0; i < capacity() && i + scroll < ids.size(); i++) {
-            String id = ids.get(i + scroll);
-            var row = data.getCompound(id);
-            int y = top + 28 + i * 27;
-            boolean focus = id.equals(selected);
-            if (focus || mx >= left && mx < divider && my >= y && my < y + 26)
-                g.fill(left + 3, y, divider - 3, y + 26, focus ? 0xff34515e : 0xff263944);
-            if (focus) g.fill(left + 3, y, left + 5, y + 26, GOLD);
-            icon(g, row, left + 8, y + 5);
-            g.drawString(font, font.plainSubstrByWidth(row.getString("name"), divider - left - 34), left + 28, y + 3, PAPER);
-            String status = (row.getBoolean("tracked") ? "◆ " : "") + tr(row.getString("status")).getString();
-            g.drawString(font, font.plainSubstrByWidth(status, divider - left - 34), left + 28, y + 15, CYAN);
+        tasks.attach(5, 31, divider - 9, height - 36);
+        details.attach(divider + 9, 35, width - divider - 15, height - 70);
+        addActions(selected, data.getCompound(selected));
+    }
+
+    /** Keep the viewport size set by onInit even when a pane is empty. */
+    @Override public void alignWidgets() {}
+
+    private void addActions(String id, CompoundTag row) {
+        int x = divider + 8, w = width - x - 8;
+        if (debug && row.contains("reset")) {
+            int half = (w - 4) / 2;
+            button(this, "resetTask", tr("reset_task"), x, height - 24, half, GOLD,
+                    () -> send(id, row.getString("reset")));
+            x += half + 4;
+            w -= half + 4;
         }
-        var row = data.getCompound(selected);
-        int x = divider + 10, w = right - x - 9;
-        int y = top + 34 - detail;
-        g.enableScissor(divider + 1, top + 27, right, bottom - 29);
-        y = wrap(g, row.getString("name"), x, y, w, GOLD);
-        y = wrap(g, row.getString("category"), x, y, w, CYAN);
-        y = wrap(g, row.getString("description"), x, y + 4, w, PAPER);
-        if (!row.getString("hint").isBlank()) {
-            y += 5;
-            var notes = font.split(Component.literal(row.getString("hint")), w - 14);
-            g.fill(x, y, x + w, y + 19 + notes.size() * 12, 0xff223b45);
-            g.fill(x, y, x + 2, y + 19 + notes.size() * 12, CYAN);
-            g.drawString(font, tr("hint"), x + 7, y + 5, CYAN);
-            y += 18;
-            for (var note : notes) {
-                g.drawString(font, note, x + 7, y, PAPER, false);
-                y += 12;
-            }
+        if (row.getBoolean("teamPlayback") && order(row) != 2) {
+            text(this, tr("team_playback"), x, height - 19, w, GOLD).centerH().setWidth(w);
+            return;
         }
-        y = wrap(g, row.getString("stage"), x, y + 9, w, GOLD);
-        y = wrap(g, tr("conditions").getString(), x, y + 5, w, CYAN);
-        y = conditions(g, row.getList("lines", Tag.TAG_COMPOUND), x, y, w);
-        g.disableScissor();
-        maxDetail = Math.max(0, y + detail - bottom + 34);
-        detail = Math.min(detail, maxDetail);
         if ("locked".equals(row.getString("status"))) {
-            g.drawCenteredString(font, tr("locked"), x + w / 2, bottom - 19, GOLD);
+            text(this, tr("locked"), x, height - 19, w, GOLD).centerH().setWidth(w);
             return;
         }
-        g.fill(x, bottom - 25, right - 9, bottom - 5, 0xff355563);
-        String action = ended(row) ? row.getBoolean("archived") ? "restore" : "archive" : row.getBoolean("tracked") ? "untrack" : "track";
-        g.drawCenteredString(font, tr(action), x + w / 2, bottom - 19, PAPER);
+        boolean ended = order(row) == 2;
+        if (row.contains("ftbQuest")) {
+            int half = (w - 4) / 2;
+            button(this, "quest", tr("open_quest"), x, height - 24, half, GOLD,
+                    () -> FTBQCompat.openQuest(row.getLong("ftbQuest")));
+            x += half + 4;
+            w -= half + 4;
+        }
+        String action = ended ? row.getBoolean("archived") ? "restore" : "archive"
+                : row.getBoolean("tracked") ? "untrack" : tracked.isEmpty() ? "track" : "switch";
+        button(this, action, tr(action), x, height - 24, w, CYAN, () -> send(id, ended ? "archive" : "track"));
     }
 
-    private void icon(GuiGraphics g, CompoundTag entry, int x, int y) {
+    private static void send(String id, String action) {
+        FHNetwork.INSTANCE.sendToServer(new ObjectivePackets.Action(id, action));
+    }
+
+    private static void button(UILayer parent, String name, Component title, int x, int y, int w, int color, Runnable action) {
+        var button = new TextButton(parent, title, CIcons.nop()) {
+            @Override public boolean renderTitleInCenter() { return true; }
+            @Override public void onClicked(MouseButton mouse) {
+                if (mouse == MouseButton.LEFT) action.run();
+            }
+        };
+        button.setName(name);
+        button.setTextColor(Coloring.of(color));
+        parent.add(button.setPosAndSize(x, y, w, 18));
+    }
+
+    private static TextField text(UILayer parent, Component value, int x, int y, int w, int color) {
+        var field = new TextField(parent).setMaxWidth(Math.max(1, w)).setSpacing(12)
+                .setColor(Coloring.of(color)).setText(value);
+        field.setPos(x, y);
+        parent.add(field);
+        return field;
+    }
+
+    private static Item iconItem(CompoundTag entry) {
         var id = ResourceLocation.tryParse(entry.getString("icon"));
-        var item = id == null ? net.minecraft.world.item.Items.BOOK : BuiltInRegistries.ITEM.get(id);
-        if (item == net.minecraft.world.item.Items.AIR) item = net.minecraft.world.item.Items.BOOK;
-        g.renderItem(item.getDefaultInstance(), x, y);
+        var item = id == null ? Items.BOOK : BuiltInRegistries.ITEM.get(id);
+        return item == Items.AIR ? Items.BOOK : item;
     }
 
-    private int conditions(GuiGraphics g, ListTag list, int x, int y, int w) {
-        for (Tag tag : list) {
-            var goal = (CompoundTag) tag;
-            boolean done = goal.getBoolean("done");
-            g.fill(x, y + 2, x + 19, y + 21, done ? 0xff315850 : 0xff293d4b);
-            icon(g, goal, x + 2, y + 3);
-            int space = 0;
-            if (debug && goal.contains("button")) {
-                space = 48;
-                int bx = x + w - 45;
-                buttons.add(new Button(selected, goal.getString("button"), bx, y + 3));
-                g.fill(bx, y + 3, bx + 45, y + 20, 0xff71432e);
-                g.drawCenteredString(font, tr("force"), bx + 22, y + 7, GOLD);
+    /** Each pane owns its clipping region. Its scrollbar stays outside the scrolling content. */
+    private abstract class Pane extends SimpleLayer {
+        final LayerScrollBar scroll = new LayerScrollBar(ObjectiveScreen.this, this);
+
+        Pane(String name) {
+            super(ObjectiveScreen.this);
+            setName(name);
+            scroll.setName(name + "Scroll");
+            // Input uses the actual offset. Keep debug actions aligned even during fast scrolling.
+            setSmoothScrollEnabled(false);
+        }
+
+        void attach(int x, int y, int w, int h) {
+            ObjectiveScreen.this.add(setPosAndSize(x, y, w - 10, h));
+            ObjectiveScreen.this.add(scroll.setPosAndSize(x + w - 8, y, 8, h));
+        }
+
+        @Override public void alignWidgets() {
+            scroll.setValue(scroll.getValue());
+        }
+    }
+
+    private final class TaskList extends Pane {
+        private static final int STEP = 30;
+        private List<String> ids = List.of();
+        private boolean revealSelection;
+
+        TaskList() {
+            super("tasks");
+            setScrollStep(STEP);
+        }
+
+        @Override public void addUIElements() {
+            ids = entries();
+            for (String id : ids) add(new TaskButton(id));
+        }
+
+        @Override public void alignWidgets() {
+            align(2, false);
+            if (revealSelection) {
+                int top = ids.indexOf(selected) * STEP;
+                scroll.setValue(Math.max(0, top + STEP - height));
+                revealSelection = false;
             }
-            y = Math.max(y + 23, wrap(g, line(goal), x + 24, y + 6, w - 24 - space, done ? CYAN : PAPER));
-            int indent = w > 100 ? 12 : 0;
-            y = conditions(g, goal.getList("children", Tag.TAG_COMPOUND), x + indent, y, w - indent);
+            super.alignWidgets();
         }
-        return y;
-    }
 
-    private int wrap(GuiGraphics g, String value, int x, int y, int width, int color) {
-        if (!value.isBlank()) for (var line : font.split(Component.literal(value), width)) {
-            g.drawString(font, line, x, y, color, false);
-            y += 12;
-        }
-        return y;
-    }
+        /** One selectable row with the task icon, name, tracking marker and localized status. */
+        private final class TaskButton extends Button {
+            private final String id;
+            private CompoundTag row;
+            private String name, status;
+            private int statusColor;
 
-    @Override public boolean mouseClicked(double x, double y, int button) {
-        if (button != 0 || x < left || x >= right || y < top || y >= bottom) return false;
-        if (y < top + 24) {
-            if (debug && x >= right - 191 && x < right - 90) {
-                FHNetwork.INSTANCE.sendToServer(new ObjectivePackets.Action("", all ? "visible" : "all"));
-                archive = false;
-                scroll = detail = 0;
-            } else if (x >= right - 20) onClose();
-            else if (x >= right - 86) { archive = !archive; scroll = detail = 0; }
-        } else if (x < divider && y >= top + 28) {
-            int index = (int)(y - top - 28) / 27;
-            var ids = entries();
-            if (index < capacity() && scroll + index < ids.size()) { selected = ids.get(scroll + index); detail = 0; }
-        } else if (debug && y >= top + 27 && y < bottom - 29) {
-            for (var b : buttons) {
-                if (b.id.equals(selected) && x >= b.x && x < b.x + 45 && y >= b.y && y < b.y + 17) {
-                    FHNetwork.INSTANCE.sendToServer(new ObjectivePackets.Action(b.id, b.token));
-                    return true;
+            TaskButton(String id) {
+                super(TaskList.this);
+                this.id = id;
+                setSize(TaskList.this.width, STEP - 2);
+                updateRow(data.getCompound(id));
+            }
+
+            private void updateRow(CompoundTag next) {
+                if (row == null || !next.getString("icon").equals(row.getString("icon")))
+                    icon = CIcons.getIcon(iconItem(next));
+                row = next;
+                title = Component.literal(row.getString("name"));
+                name = getFont().plainSubstrByWidth(row.getString("name"), width - 30);
+                String state = (row.getBoolean("tracked") ? "◆ " : "")
+                        + (row.getBoolean("team") ? tr("team").getString() + " · " : "")
+                        + tr(row.getString("status")).getString();
+                status = getFont().plainSubstrByWidth(state, width - 30);
+                statusColor = order(row) == 0 ? CYAN : 0xffadbcc4;
+            }
+
+            @Override public void getTooltip(TooltipBuilder tooltip) {
+                if (!name.equals(row.getString("name"))) tooltip.accept(title);
+            }
+
+            @Override public void onClicked(MouseButton mouse) {
+                if (mouse != MouseButton.LEFT || selected.equals(id)) return;
+                selected = id;
+                details.scroll.setValue(0);
+                refreshElements();
+            }
+
+            @Override public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
+                var next = data.getCompound(id);
+                if (row != next) updateRow(next);
+                boolean focus = selected.equals(id);
+                if (focus || isMouseOver()) {
+                    g.fill(x, y, x + w, y + h, focus ? 0xff34515e : 0xff263944);
+                    if (focus) g.fill(x, y, x + 2, y + h, GOLD);
                 }
+                drawIcon(g, x + 6, y + 6, 16, 16);
+                g.drawString(getFont(), name, x + 26, y + 4, focus ? GOLD : PAPER, false);
+                g.drawString(getFont(), status, x + 26, y + 16, statusColor, false);
             }
-        } else if (x >= divider + 10 && x < right - 9 && y >= bottom - 25 && y < bottom - 5 && entries().contains(selected)
-                && !"locked".equals(data.getCompound(selected).getString("status"))) {
-            FHNetwork.INSTANCE.sendToServer(new ObjectivePackets.Action(selected, ended(data.getCompound(selected)) ? "archive" : "track"));
         }
-        return true;
     }
 
-    @Override public boolean mouseScrolled(double x, double y, double delta) {
-        if (x < divider) scroll -= (int)Math.signum(delta);
-        else detail = Mth.clamp(detail - (int)Math.signum(delta) * 12, 0, maxDetail);
-        return true;
+    /** Wrapping text and trigger controls share the same scrollable coordinate space. */
+    private final class Details extends Pane {
+        Details() { super("details"); }
+
+        @Override public void addUIElements() {
+            var row = data.getCompound(selected);
+            int y = paragraph(row.getString("name"), 0, GOLD);
+            y = paragraph(row.getString("category"), y, CYAN);
+            y = paragraph(row.getString("description"), y + 3, PAPER);
+            if (!row.getString("hint").isBlank()) {
+                var note = new TextField(this) {
+                    @Override public void drawBackground(GuiGraphics g, int x, int y, int w, int h) {
+                        g.fill(x - 7, y - 5, x + w + 7, y + h + 5, 0xff223b45);
+                        g.fill(x - 7, y - 5, x - 5, y + h + 5, CYAN);
+                    }
+                };
+                int wrap = width - 14;
+                note.setMinWidth(wrap).setMaxWidth(wrap).setSpacing(12).setColor(Coloring.of(PAPER))
+                        .setText(tr("hint").copy().withStyle(style -> style.withColor(CYAN & 0xffffff))
+                                .append("\n").append(Component.literal(row.getString("hint")).withStyle(s -> s.withColor(PAPER & 0xffffff))));
+                note.setPos(7, y + 8);
+                add(note);
+                y += note.getHeight() + 18;
+            }
+            y = paragraph(row.getString("stage"), y + 5, GOLD);
+            var lines = row.getList("lines", Tag.TAG_COMPOUND);
+            if (!lines.isEmpty()) {
+                y = paragraph(tr("conditions").getString(), y + 2, CYAN);
+                conditions(selected, lines, 0, y);
+            }
+        }
+
+        private int paragraph(String value, int y, int color) {
+            if (value.isBlank()) return y;
+            return y + text(this, Component.literal(value), 0, y, width, color).getHeight() + 5;
+        }
+
+        private int conditions(String id, ListTag lines, int indent, int y) {
+            for (Tag tag : lines) {
+                var goal = (CompoundTag) tag;
+                boolean done = goal.getBoolean("done");
+                boolean force = debug && goal.contains("button"), reset = debug && goal.contains("reset");
+                int controls = (force ? 48 : 0) + (reset ? 48 : 0);
+                int room = width - indent - 22;
+                boolean stacked = room - controls < 90;
+                var slot = new ItemSlot(this, iconItem(goal).getDefaultInstance());
+                slot.setPos(indent, y + 2);
+                slot.setHoverOverlayEnabled(false);
+                slot.setEnabled(false);
+                add(slot);
+                var line = Component.literal((done ? "✓ " : "") + label(goal));
+                if (!goal.getString("progress").isBlank()) {
+                    line.append(Component.literal("  " + goal.getString("progress")).withStyle(s -> s.withColor(CYAN & 0xffffff)));
+                }
+                int h = text(this, line, indent + 22, y + 5, stacked ? room : room - controls, done ? CYAN : PAPER).getHeight();
+                int next = y + Math.max(22, h + 10);
+                int by = stacked ? next : y + 1;
+                if (force) button(this, "force", tr("force"), width - controls + 2, by, 46, GOLD,
+                        () -> send(id, goal.getString("button")));
+                if (reset) button(this, "reset", tr("reset"), width - 46, by, 46, GOLD,
+                        () -> send(id, goal.getString("reset")));
+                if (stacked && controls > 0) next += 21;
+                int childIndent = width - indent > 125 ? indent + 12 : indent;
+                y = conditions(id, goal.getList("children", Tag.TAG_COMPOUND), childIndent, next);
+            }
+            return y;
+        }
     }
-    @Override public boolean keyPressed(int key, int scan, int mods) {
-        if (FHKeyMappings.objectives.get().matches(key, scan)) { onClose(); return true; }
-        return super.keyPressed(key, scan, mods);
+
+    @Override public void drawBackground(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
+        g.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xff647681);
+        g.fill(x, y, x + w, y + h, 0xff12212c);
+        g.fill(x, y, x + w, y + 26, 0xff293d4b);
+        if (entries().isEmpty()) return;
+        g.fill(x, y + 26, x + divider, y + h, 0xff101c26);
+        g.fill(x + divider, y + 26, x + divider + 1, y + h, 0xff465965);
+        g.fill(x + divider + 1, y + h - 30, x + w, y + h, 0xff223542);
     }
-    @Override public boolean isPauseScreen() { return false; }
+
+    @Override public boolean onKeyPressed(int key, int scan, int mods) {
+        if (FHKeyMappings.objectives.get().matches(key, scan)) { back(); return true; }
+        return super.onKeyPressed(key, scan, mods);
+    }
 }
