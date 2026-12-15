@@ -48,6 +48,19 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
         catch (RuntimeException ex) { FHMain.LOGGER.error("Invalid objective {}", id, ex); }
     }
 
+    private static Condition condition(JsonObject data) {
+        if (data.has("trigger")) {
+            if (data.has("type") || data.has("condition"))
+                throw new JsonParseException("Choose one of trigger, condition or type");
+            return PlayerTriggers.get(new ResourceLocation(getAsString(data, "trigger"))).condition();
+        }
+        if (data.has("condition")) {
+            if (data.has("type")) throw new JsonParseException("Choose condition or type");
+            return condition(getAsJsonObject(data, "condition"));
+        }
+        return PlayerTriggers.parse(data, ObjectiveRegistry::condition);
+    }
+
     public static Definition parse(String id, JsonObject json) {
         String initial = getAsString(json, "initial");
         var stages = new LinkedHashMap<String, Stage>();
@@ -62,7 +75,7 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
                 String key = getAsString(data, "id");
                 if (key.isBlank() || !ids.add(key)) throw new JsonParseException("Invalid transition ID " + key);
                 var ref = data.has("trigger") ? PlayerTriggers.get(new ResourceLocation(getAsString(data, "trigger"))) : null;
-                var condition = ref == null ? PlayerTriggers.parse(getAsJsonObject(data, "condition")) : ref.condition();
+                var condition = condition(data);
                 String mode = getAsString(data, "mode", "branch");
                 if (!Set.of("event", "branch").contains(mode)) throw new JsonParseException("Unknown mode " + mode);
                 String next = getAsString(data, "next", mode.equals("event") ? "$resume" : "$complete");
@@ -78,7 +91,7 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
             edges.sort(Comparator.comparingInt(Edge::priority).reversed());
             stages.put(entry.getKey(), new Stage(getAsString(stage, "description", ""), List.copyOf(edges)));
         });
-        Condition visible = json.has("visible_when") ? PlayerTriggers.parse(getAsJsonObject(json, "visible_when")) : sample -> true;
+        Condition visible = json.has("visible_when") ? condition(getAsJsonObject(json, "visible_when")) : sample -> true;
         return new Definition(id, getAsString(json,"name",id), getAsString(json,"description",""),
                 getAsString(json,"hint",""), getAsString(json,"category",""), getAsString(json,"icon","minecraft:book"), visible, initial, Map.copyOf(stages));
     }

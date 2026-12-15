@@ -20,6 +20,8 @@
 package com.teammoeg.frostedheart.infrastructure.command;
 
 import com.mojang.brigadier.Command;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import net.minecraft.network.chat.Component;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -40,7 +42,16 @@ public class ScenarioCommand {
 	@SubscribeEvent
 	public static void register(RegisterCommandsEvent event) {
 		CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
-		LiteralArgumentBuilder<CommandSourceStack> run=Commands.literal("scenario").then(
+		LiteralArgumentBuilder<CommandSourceStack> run=Commands.literal("scenario")
+            .then(Commands.literal("debug").requires(source -> source.hasPermission(2))
+                .then(Commands.argument("enabled", BoolArgumentType.bool()).executes(ct -> {
+                    var player = ct.getSource().getPlayerOrException();
+                    boolean enabled = BoolArgumentType.getBool(ct, "enabled");
+                    if (!FHScenario.get(player).objectives.setDebug(player, enabled)) return 0;
+                    ct.getSource().sendSuccess(() -> Component.translatable("objectives.frostedheart."
+                            + (enabled ? "debug_on" : "debug_off")), false);
+                    return Command.SINGLE_SUCCESS;
+                }))).then(
 			
 			Commands.literal("jump").then(
 			Commands.argument("scenario", StringArgumentType.string()).then(

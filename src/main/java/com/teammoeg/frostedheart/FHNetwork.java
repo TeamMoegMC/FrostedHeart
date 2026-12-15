@@ -122,6 +122,7 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("trade_update", TradeUpdatePacket.class);
 
         //Scenario Messages
+        registerMessage("scenario_dialog_state", C2SDialogState.class);
         registerMessage("objective_snapshot", com.teammoeg.frostedheart.content.scenario.objectives.ObjectivePackets.Snapshot.class);
         registerMessage("objective_action", com.teammoeg.frostedheart.content.scenario.objectives.ObjectivePackets.Action.class);
         registerMessage("scenario_client_op", C2SScenarioResponsePacket.class);

@@ -122,4 +122,85 @@ public class ObjectiveGameTests {
                 "event resume, objective scope or script override failed");
         helper.succeed();
     }
+
+    @GameTest(template = "phase0a_empty")
+    public static void objectiveDebug(GameTestHelper helper) {
+        var player = new net.minecraftforge.common.util.FakePlayer(helper.getLevel(),
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "ScenarioDebug")) {
+            boolean admin;
+            @Override public boolean hasPermissions(int level) { return admin; }
+        };
+        var c = new ScenarioConductor();
+        c.init(player, "en_us");
+        var manager = c.objectives;
+        var def = ObjectiveRegistry.parse(ID, JsonParser.parseString("""
+                {"initial":"a","visible_when":{"type":"flag","name":"locked"},"stages":{
+                  "a":{"triggers":[{"id":"secret","visible":false,"condition":{"type":"interact"},"next":"b"}]},
+                  "b":{"triggers":[{"id":"secret","condition":{"type":"interact"}}]}}}
+                """).getAsJsonObject());
+        manager.advance(player, Map.of(ID, def));
+        var before = manager.save();
+        helper.assertTrue(!manager.setDebug(player, true), "non-admin debug");
+        player.admin = true;
+        manager.setDebug(player, true);
+        helper.assertTrue(!manager.snapshot(player).contains(ID), "default view leaked hidden task");
+        manager.debugAction(player, "", "all");
+        var row = manager.snapshot(player).getCompound(ID);
+        var button = row.getList("lines", Tag.TAG_COMPOUND).getCompound(0).getString("button");
+        helper.assertTrue(!button.isEmpty() && row.getString("status").equals("locked")
+                && before.equals(manager.save()), "preview changed progress");
+        player.admin = false;
+        manager.debugAction(player, ID, button);
+        helper.assertTrue(before.equals(manager.save()) && manager.snapshot(player).isEmpty(), "revocation failed");
+        player.admin = true;
+        manager.debugAction(player, ID, button);
+        manager.debugAction(player, ID, button);
+        helper.assertTrue(manager.save().getCompound(ID).getString("stage").equals("b")
+                && !manager.save().getCompound(ID).contains("result"), "stale click advanced twice");
+        manager.setDebug(player, false);
+        helper.assertTrue(!manager.snapshot(player).contains("$debug"), "debug not disabled");
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty")
+    public static void compositeVisibility(GameTestHelper helper) {
+        var player = FakePlayerFactory.getMinecraft(helper.getLevel());
+        var c = new ScenarioConductor();
+        c.init(player, "en_us");
+        var def = ObjectiveRegistry.parse(ID, JsonParser.parseString("""
+                {"visible_when":{"type":"and","conditions":[
+                  {"condition":{"type":"flag","name":"radio"}},
+                  {"type":"at_least","count":2,"accumulate":true,"conditions":[
+                    {"trigger":"frostedheart:player_start"},
+                    {"type":"flag","name":"fuel"},
+                    {"type":"flag","name":"map"}]}]},
+                 "initial":"first","stages":{"first":{"triggers":[
+                   {"id":"fresh","trigger":"frostedheart:player_start"}]}}}
+                """).getAsJsonObject());
+        var defs = Map.of(ID, def);
+        c.objectives.interact();
+        c.objectives.advance(player, defs);
+        helper.assertTrue(c.objectives.snapshot(player).isEmpty(), "unlocked with one optional condition");
+        var saved = new CompoundTag();
+        c.save(saved, false);
+        c = new ScenarioConductor();
+        c.load(saved, false);
+        c.init(player, "en_us");
+        var flags = ((ActScenarioContext)c.getContext()).flags;
+        flags.set("radio", true, 0);
+        c.objectives.advance(player, defs);
+        helper.assertTrue(c.objectives.snapshot(player).isEmpty(), "threshold ignored");
+        flags.set("radio", false, 0);
+        flags.set("fuel", true, 0);
+        c.objectives.advance(player, defs);
+        helper.assertTrue(c.objectives.snapshot(player).isEmpty(), "mandatory flag ignored");
+        flags.set("fuel", false, 0);
+        flags.set("radio", true, 0);
+        c.objectives.advance(player, defs);
+        flags.set("radio", false, 0);
+        c.objectives.advance(player, defs);
+        helper.assertTrue(c.objectives.snapshot(player).getCompound(ID).getString("status").equals("active"),
+                "lost nested progress or reused visibility hits in stage");
+        helper.succeed();
+    }
 }

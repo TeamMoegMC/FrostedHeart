@@ -175,11 +175,16 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
 
     /** Compile conditions once on reload. Groups may retain per-subscription progress. */
     public static Condition parse(JsonObject obj) {
+        return parse(obj, PlayerTriggers::parse);
+    }
+
+    /** Objective references resolve only after the player trigger registry has been loaded. */
+    public static Condition parse(JsonObject obj, java.util.function.Function<JsonObject, Condition> parseChild) {
         String type = GsonHelper.getAsString(obj, "type");
         Condition test = switch (type) {
             case "any", "all", "and", "at_least" -> {
                 List<Condition> children = new ArrayList<>();
-                for (var child : GsonHelper.getAsJsonArray(obj, "conditions")) children.add(parse(child.getAsJsonObject()));
+                for (var child : GsonHelper.getAsJsonArray(obj, "conditions")) children.add(parseChild.apply(child.getAsJsonObject()));
                 if (children.isEmpty()) throw new JsonParseException("Empty " + type);
                 int required = type.equals("any") ? 1 : children.size();
                 if (type.equals("at_least")) {

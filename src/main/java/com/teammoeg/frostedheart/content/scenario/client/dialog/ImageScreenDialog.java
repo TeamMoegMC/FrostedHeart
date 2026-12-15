@@ -21,6 +21,12 @@ package com.teammoeg.frostedheart.content.scenario.client.dialog;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import com.teammoeg.frostedheart.FHNetwork;
+import com.teammoeg.frostedheart.content.scenario.DialogFreeze;
+import com.teammoeg.frostedheart.content.scenario.network.C2SDialogState;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -137,11 +143,38 @@ public class ImageScreenDialog extends Screen implements IScenarioDialog {
 		}
 	}
 	@Override
-	public void onClose() {
-		ClientScene.INSTANCE.dialog=null;
-		getPrimary().close();
-		super.onClose();
-	}
+    public void removed() {
+        if (ClientScene.INSTANCE.dialog == this) ClientScene.INSTANCE.dialog = null;
+        if (owner != null) {
+            DialogFreeze.release(owner);
+            if (minecraft.player == owner && minecraft.getConnection() != null && owner.connection.getConnection().isConnected())
+                FHNetwork.INSTANCE.sendToServer(new C2SDialogState(token, false));
+            owner = null;
+        }
+        getPrimary().close();
+        super.removed();
+    }
+
+    private UUID token;
+    private LocalPlayer owner;
+    private int heartbeat;
+
+    public static void bind(UUID token) {
+        var mc = Minecraft.getInstance();
+        if (mc.screen instanceof ImageScreenDialog screen && mc.player != null) {
+            screen.owner = mc.player;
+            screen.token = token;
+            DialogFreeze.lock(mc.player, token);
+        } else if (mc.getConnection() != null) {
+            FHNetwork.INSTANCE.sendToServer(new C2SDialogState(token, false));
+        }
+    }
+
+    @Override
+    public void tick() {
+        if (owner != null && owner == minecraft.player && heartbeat++ % 40 == 0)
+            FHNetwork.INSTANCE.sendToServer(new C2SDialogState(token, true));
+    }
 	@Override
 	public void closeDialog() {
 		onClose();

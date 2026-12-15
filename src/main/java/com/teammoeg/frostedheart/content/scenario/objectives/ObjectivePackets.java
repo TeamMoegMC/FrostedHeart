@@ -29,7 +29,9 @@ public final class ObjectivePackets {
             var player = ctx.getSender();
             if (player != null) ctx.enqueueWork(() -> {
                 var owner = FHScenario.getNullable(player);
-                if (owner != null) owner.objectives.action(id, action);
+                if (owner == null) return;
+                if (action.equals("track") || action.equals("archive")) owner.objectives.action(id, action);
+                else owner.objectives.debugAction(player, id, action);
             });
             ctx.setPacketHandled(true);
         }

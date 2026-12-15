@@ -152,7 +152,8 @@ public class ClientControl implements IClientControlCommand {
 		if(show!=null) {
 			if(show>0) {
 				if(!(ClientScene.INSTANCE.dialog instanceof HUDDialog)) {
-					id=new HUDDialog();
+					if (ClientScene.INSTANCE.dialog != null) ClientScene.INSTANCE.dialog.closeDialog();
+                    id=new HUDDialog();
 					ClientScene.INSTANCE.dialog=id;
 				}else {
 					id=(HUDDialog) ClientScene.INSTANCE.dialog;

@@ -20,18 +20,59 @@ public final class ObjectiveManager {
     private CompoundTag last;
     private boolean interacted;
     private int syncTicks;
+    private boolean debug, showAll;
+
+    public boolean setDebug(ServerPlayer player, boolean enabled) {
+        if (enabled && !player.hasPermissions(2)) return false;
+        debug = enabled;
+        showAll = false;
+        running.values().forEach(task -> task.buttons.clear());
+        last = null;
+        return true;
+    }
+
+    public void debugAction(ServerPlayer player, String id, String action) {
+        if (!debug || !player.hasPermissions(2)) return;
+        if ("all".equals(action) || "visible".equals(action)) {
+            showAll = action.equals("all");
+            running.values().forEach(task -> task.buttons.clear());
+            last = null;
+            return;
+        }
+        var task = running.get(id);
+        if (task == null || task.state.contains("pending") || task.state.contains("result")) return;
+        boolean locked = !task.state.contains("stage");
+        if (locked && !showAll) return;
+        var stage = locked ? task.def.stages().get(task.def.initial()) : task.stage();
+        if (stage == null) return;
+        for (Edge edge : stage.edges()) {
+            if (!action.equals(task.buttons.get(edge.id())) || (!edge.visible() && !showAll)) continue;
+            if (locked) {
+                task.enter(task.def.initial());
+                task.origin(player);
+            }
+            var info = task.progress(edge.id());
+            if (info.getBoolean("consumed") || info.getBoolean("hit")) return;
+            info.putBoolean("hit", true);
+            task.start(edge);
+            last = null;
+            return;
+        }
+    }
 
     public ObjectiveManager(ScenarioConductor conductor) { this.conductor = conductor; }
     public void interact() { interacted = true; }
     public CompoundTag save() { return data.copy(); }
     public void load(CompoundTag saved) {
         data = saved.copy();
+        debug = showAll = false;
         registry = null;
         last = null;
         running.clear();
     }
 
     public void tick(ServerPlayer player) {
+        if (debug && !player.hasPermissions(2)) setDebug(player, false);
         advance(player, ObjectiveRegistry.all());
         if (syncTicks++ % 10 == 0 || last == null) {
             var current = snapshot(player);
@@ -117,34 +158,41 @@ public final class ObjectiveManager {
 
     public CompoundTag snapshot(ServerPlayer player) {
         var result = new CompoundTag();
+        boolean admin = debug && player.hasPermissions(2);
+        boolean all = admin && showAll;
+        if (admin) result.putBoolean("$debug", all);
         for (var task : running.values()) {
-            if (!task.state.contains("stage")) continue;
+            boolean locked = !task.state.contains("stage");
+            if (locked && !all) continue;
             var row = new CompoundTag();
             row.putString("name", task.def.name());
             row.putString("category", task.def.category());
             row.putString("icon", task.def.icon());
             row.putString("description", task.def.description());
             row.putString("hint", task.state.contains("hint") ? task.state.getString("hint") : task.def.hint());
-            row.putString("status", task.state.contains("result") ? task.state.getString("result")
+            row.putString("status", locked ? "locked" : task.state.contains("result") ? task.state.getString("result")
                     : task.state.contains("pending") ? "scripting" : "active");
             row.putBoolean("tracked", task.state.getBoolean("tracked"));
             row.putBoolean("archived", task.state.getBoolean("archived"));
-            Stage stage = task.stage();
+            Stage stage = locked ? task.def.stages().get(task.def.initial()) : task.stage();
             if (stage != null) {
                 row.putString("stage", stage.description());
                 ListTag lines = new ListTag();
                 for (Edge edge : stage.edges()) {
-                    if (!edge.visible()) continue;
+                    if (!edge.visible() && !all) continue;
                     var line = new CompoundTag();
-                    var progress = task.progress(edge.id());
+                    var progress = locked ? new CompoundTag() : task.progress(edge.id());
                     line.putString("name", edge.name());
                     line.putBoolean("done", progress.getBoolean("consumed") || progress.getBoolean("hit"));
-                    String text = edge.progress().replace("{ticks}", Integer.toString(task.elapsed()))
-                            .replace("{seconds}", Integer.toString(task.elapsed() / 20))
+                    if (admin && !line.getBoolean("done") && !task.state.contains("pending") && !task.state.contains("result"))
+                        line.putString("button", task.buttons.computeIfAbsent(edge.id(), key -> UUID.randomUUID().toString()));
+                    int elapsed = locked ? 0 : task.elapsed();
+                    String text = edge.progress().replace("{ticks}", Integer.toString(elapsed))
+                            .replace("{seconds}", Integer.toString(elapsed / 20))
                             .replace("{count}", Integer.toString(progress.getInt("count")))
                             .replace("{required}", Integer.toString(edge.condition() instanceof PlayerTriggers.Described d && d.test() instanceof PlayerTriggers.Group group ? group.required() : progress.getInt("required")));
                     if (text.contains("{distance}")) text = text.replace("{distance}",
-                            String.format(Locale.ROOT, "%.1f", task.origin(player).distanceTo(player.position())));
+                            String.format(Locale.ROOT, "%.1f", locked ? 0.0 : task.origin(player).distanceTo(player.position())));
                     line.putString("progress", text);
                     describe(line, edge.condition(), progress);
                     if (!edge.icon().isBlank()) line.putString("icon", edge.icon());
@@ -158,6 +206,8 @@ public final class ObjectiveManager {
     }
 
     private final class Instance {
+        // Only valid for this rendered stage. Discard on every transition or reload.
+        final Map<String, String> buttons = new HashMap<>();
         final Definition def;
         final CompoundTag state;
         final Map<String, PlayerTriggers.Condition> bound = new HashMap<>();
@@ -179,6 +229,7 @@ public final class ObjectiveManager {
         }
 
         void enter(String stage) {
+            buttons.clear();
             state.putString("stage", stage);
             state.remove("progress");
             state.remove("x");
@@ -213,7 +264,11 @@ public final class ObjectiveManager {
                         key -> edge.condition().bind(info)).matches(sample)) info.putBoolean("hit", true);
                 if (winner == null && info.getBoolean("hit")) winner = edge;
             }
-            if (winner == null) return;
+            if (winner != null) start(winner);
+        }
+
+        void start(Edge winner) {
+            buttons.clear();
             state.putString("pending", winner.id());
             state.putString("next", winner.next());
             state.putBoolean("once", winner.once());
