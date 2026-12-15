@@ -139,6 +139,10 @@ public class FRContents {
                 public String getDescriptionId() { return "block.frostedresearch.prototype_tuyere"; }
             });
 
+        public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.TrialExchangerBlock> TRIAL_EXCHANGER =
+                register("trial_exchanger", () -> new com.teammoeg.frostedresearch.knowledge.experiment.TrialExchangerBlock(
+                        BlockBehaviour.Properties.of().mapColor(MapColor.METAL).sound(SoundType.METAL).strength(1.5f).noOcclusion()));
+
         public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTankBlock> EXPERIMENT_TANK = register("experiment_tank",
             () -> new com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTankBlock(BlockBehaviour.Properties.of()
                 .mapColor(MapColor.WOOD).sound(SoundType.WOOD).strength(1.5f).noOcclusion()));

@@ -1210,6 +1210,7 @@ public final class KnowledgeLayer extends UILayer {
         if (isCylinder(r)) return "research.cylinder";
         if (isDraft(r)) return "research.drafting";
         if (isNesting(r)) return r.game().endsWith("_fill") ? "research.nesting_fill" : "research.nesting_pack";
+        if (isFoldline(r) && r.level() == com.teammoeg.frostedresearch.knowledge.game.FoldlineGame.HEAT) return "research.heat";
         return isFoldline(r) ? "research.foldline" : "research.airflow";
     }
 

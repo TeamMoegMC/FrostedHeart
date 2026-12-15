@@ -20,7 +20,7 @@ public enum DeskCompletion {
         if (FoldlineGame.ID.equals(game)) return switch (level) {
             case 0 -> MIRROR_0;
             case 1 -> MIRROR_1;
-            case 2 -> MIRROR_2;
+            case 2, FoldlineGame.HEAT -> MIRROR_2;
             default -> null;
         };
         return null;

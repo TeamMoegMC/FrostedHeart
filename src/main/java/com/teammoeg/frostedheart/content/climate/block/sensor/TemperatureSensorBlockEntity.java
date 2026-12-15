@@ -23,6 +23,10 @@ public class TemperatureSensorBlockEntity extends CBlockEntity implements MenuPr
     private boolean inverted;
     private float temperature;
     private int ticks;
+    private long sampledAt = -1;
+
+    /** Game tick of the actual air reading, excluding unsampled values after a chunk load. */
+    public long sampledAt() { return sampledAt; }
     public TemperatureSensorBlockEntity(BlockPos pos, BlockState state) {
         super(FHBlockEntityTypes.TEMPERATURE_SENSOR.get(), pos, state);
     }
@@ -42,6 +46,7 @@ public class TemperatureSensorBlockEntity extends CBlockEntity implements MenuPr
     }
     private void refresh() {
         if (level == null || level.isClientSide) return;
+        sampledAt = level.getGameTime();
         temperature = (float) WorldTemperature.getTempAtBlock(level, worldPosition, SURROUNDINGS);
         boolean powered = inverted ? temperature < targetTemperature : temperature >= targetTemperature;
         if (powered != isPowered()) {

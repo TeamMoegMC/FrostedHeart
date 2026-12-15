@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "open=false": {
+      "model": "frostedresearch:block/trial_exchanger"
+    },
+    "open=true": {
+      "model": "frostedresearch:block/trial_exchanger_open"
+    }
+  }
+}

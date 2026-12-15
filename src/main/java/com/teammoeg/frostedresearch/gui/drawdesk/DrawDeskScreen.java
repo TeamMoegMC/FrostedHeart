@@ -273,7 +273,9 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
             return true;
         }
         if (deskGame instanceof FoldlineDeskPanel foldline && payload.getString("action").endsWith("_FOLDLINE")) {
+            String controls = foldline.statusKey();
             foldline.receive(payload);
+            if (!controls.equals(foldline.statusKey())) p.refresh();
             return true;
         }
         var airflow = getAirflowPanel();

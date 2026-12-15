@@ -11,7 +11,7 @@
 
 成果开放 `the_winter_rescue:research/generator_core_t1`，用一枚能量核心、四块红砖和四枚铜锭制作塔芯。搭建成果开放 `frostedheart:multiblocks/generator` 的工程师锤成形权限。「一级能量塔」备料任务要求一枚塔芯、八个一级增幅器和二十一块能量塔砖。
 
-旧 `generator_T1` 已完成的队伍承接配方、搭建权限和完成信用。原核心领取状态仍由旧效果 `4994b13a11204080` 记录，旧完成未领和新项目完成的队伍都从同一队伍记录领取。旧研究有投入的未完成队伍可通过已有桥接获得研究想法，旧效果分别映射，原投入留在旧档。新完成信用供 `generator_T2`、`generator_efficiency_1`、`generator_regain` 和 `wool_armor` 判断父项。
+旧 `generator_T1` 已完成的队伍承接配方、搭建权限和完成信用。原核心领取状态仍由旧效果 `4994b13a11204080` 记录，旧完成未领和新项目完成的队伍都从同一队伍记录领取。旧研究有投入的未完成队伍可通过已有桥接获得研究想法，旧效果分别映射，原投入留在旧档。[二级塔](generator-t2.md)开题读取一级塔建造成果。新完成信用供 `generator_efficiency_1`、`generator_regain` 和 `wool_armor` 判断父项。
 
 [整合包项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/generator_t1.json) · [旧研究处置](../research/legacy-content-disposition.md)
 

@@ -19,7 +19,7 @@ public sealed interface RigStep {
         if (this instanceof Fire fire) return fire.firing.ticks();
         throw new IllegalStateException("Blast trial duration depends on the selected shell");
     }
-    enum Kind { PUMP, FIRE, BLAST_TRIAL, STEAM }
+    enum Kind { PUMP, FIRE, BLAST_TRIAL, STEAM, STEAM_HEAT }
 
     /** Volumes use millibuckets and rates use effective staffed ticks per bucket. */
     record Pump(String id, String device, String crank, String from, String to, int target, int rate) implements RigStep {
@@ -50,6 +50,17 @@ public sealed interface RigStep {
         public long staffedTicks() { return 1; }
     }
 
+    /** One physical line with a valve on the heated inlet and a sensor above the outlet. */
+    record SteamHeat(String id) implements RigStep {
+        static final Codec<SteamHeat> CODEC = Codec.STRING.fieldOf("id").xmap(SteamHeat::new, SteamHeat::id).codec();
+        public String device() { return "inlet"; }
+        public List<String> positions() {
+            return List.of("burner", "boiler", "fire", "inlet", "pipe1", "pipe2", "pipe3", "pipe4", "outlet", "sensor");
+        }
+        public Kind kind() { return Kind.STEAM_HEAT; }
+        public long staffedTicks() { return 300; }
+    }
+
     /** One charge in the current team's eligible blast-furnace prototype. */
     record BlastTrial(String id, String device) implements RigStep {
         static final Codec<BlastTrial> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -65,5 +76,6 @@ public sealed interface RigStep {
                 case FIRE -> Fire.CODEC;
                 case BLAST_TRIAL -> BlastTrial.CODEC;
                 case STEAM -> Steam.CODEC;
+                case STEAM_HEAT -> SteamHeat.CODEC;
             });
 }

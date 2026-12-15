@@ -220,6 +220,8 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 命名空间 `frostedresearch_guidance`（`KnowledgeGuidanceGameTests`）覆盖[知识活性与引导](../../docs/knowledge/state-and-api.md#梦境讨论与暗示)：Day 0 空档案自动补发无前置前沿提示与完成研究零空窗过渡、跨前置不可推进想法不误判与 `idea_hint/` 读写往返、梦境修复 `findFirst()` 死循环与空窗满配梦中顿悟、绘图台零精力免费连续深化与常规扣费细想、居民低/高学历讨论上限与空窗期兜底、大档案研究所前沿回退，以及正式 TWR 数据包的图标、静态可达性、初始预报想法、序章雷达和后续随想。
 
+蒸汽能量塔用例（`frostedresearch_steam`、`frostedresearch_foldline`）覆盖沸水与本队燃烧塔的领悟条件、0.6 已完成记录、实际锅炉和传感器、研究员从镇仓领料与交接、断管恢复、关阀读数存档编解码和 U 型管全部镜面组合。见[蒸汽能量塔](../../docs/knowledge/generator-t2.md)。旧档测试服以同 ID 测试配方代替 KubeJS 配方，物料和配方权限另在正式客户端核对。
+
 蒸汽动力用例（`frostedresearch_steam`）核对真实项目的六项设计图标、汽缸拼装、等待往复运动成果时的步骤记录、四张罗马数字牌与两条临时配方。手工装配另见 `frostedheart_assembly`。
 
 自动随想用例还覆盖无手写文案时的三级提示、档案变化与读档、手写覆盖、另一个可获得的想法、并行规则及同一份记录不能重复计数。

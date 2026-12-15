@@ -150,6 +150,12 @@ public final class SteamTrial {
     /** The attached flywheel changes its connection property and the boiler and burner can light up. */
     static boolean matches(BlockState intended, BlockState actual) {
         if (intended == actual) return true;
+        // The heat rig checks flow direction, flame and valve state during operation.
+        if (actual.is(intended.getBlock()) && (actual.getBlock() instanceof TrialExchangerBlock
+                || actual.getBlock() instanceof com.teammoeg.steampowered.content.burner.CastIronBurnerBlock
+                || actual.getBlock() instanceof com.teammoeg.frostedheart.content.climate.block.sensor.TemperatureSensorBlock
+                || actual.getBlock() instanceof net.minecraft.world.level.block.CampfireBlock
+                || actual.getBlock() instanceof com.simibubi.create.content.fluids.pipes.FluidPipeBlock)) return true;
         if (!actual.is(intended.getBlock()) || !"steampowered".equals(BuiltInRegistries.BLOCK.getKey(actual.getBlock()).getNamespace()))
             return false;
         if (actual.hasProperty(OldFlywheelBlock.CONNECTION))
@@ -161,6 +167,11 @@ public final class SteamTrial {
 
     /** Supply the running apparatus through the same tanks and inventory that players use. */
     static String supply(ServerLevel level, TeamDataHolder team, ExperimentRun run, BlockPos boiler, BlockPos burner) {
+        return supply(level, team, run, boiler, burner, 1);
+    }
+
+    /** Draw a new bucket only when both water and a usable dose of steam have run out. */
+    static String supply(ServerLevel level, TeamDataHolder team, ExperimentRun run, BlockPos boiler, BlockPos burner, int dose) {
         if (!level.hasChunkAt(boiler) || !level.hasChunkAt(burner)) return "rig_delivery";
         var pot = level.getBlockEntity(boiler);
         var fire = level.getBlockEntity(burner);
@@ -168,7 +179,7 @@ public final class SteamTrial {
         var tank = pot.getCapability(ForgeCapabilities.FLUID_HANDLER).resolve().orElse(null);
         var inventory = fire.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
         if (tank == null || inventory == null) return "rig_obstructed";
-        if (tank.getFluidInTank(0).isEmpty() && tank.getFluidInTank(1).isEmpty()) {
+        if (tank.getFluidInTank(0).isEmpty() && tank.getFluidInTank(1).getAmount() < dose) {
             var water = new FluidStack(Fluids.WATER, 1000);
             if (tank.fill(water, FluidAction.SIMULATE) < 1000) return "rig_obstructed";
             var bucket = ExperimentSiteSupply.take(team, stack -> stack.is(Items.WATER_BUCKET), 1);

@@ -91,6 +91,18 @@ final class ResearchRig {
     private boolean pumping() { return target > 0; }
     boolean assembly() { return steps.isEmpty() && target == 0 && recipe == null; }
 
+    private SteamHeatTrial heat;
+
+    boolean heatTrial() { return heat != null; }
+
+    String measureHeat(ServerLevel level, TeamDataHolder team, ExperimentRun run, String reason) {
+        if (!reason.isEmpty() && !reason.equals("rig_manual") || !run.hold.isEmpty()) {
+            heat.stop(level, run);
+            return reason.isEmpty() || reason.equals("rig_manual") ? run.hold : reason;
+        }
+        return heat.advance(level, team, run, manual, current(), name -> cell(name).pos);
+    }
+
     boolean steamTrial() { return !steps.isEmpty() && current() instanceof RigStep.Steam; }
 
     private boolean blastTrial() { return !steps.isEmpty() && current() instanceof RigStep.BlastTrial; }
@@ -232,6 +244,7 @@ final class ResearchRig {
     private String stepLabel;
     String stepLabel() {
         if (steps.isEmpty()) return "";
+        if (heatTrial()) return heat.label();
         if (stepLabel == null) stepLabel = (cursor + 1) + "/" + steps.size() + " · " + current().id() + " · " + current().device();
         return stepLabel;
     }
@@ -252,6 +265,9 @@ final class ResearchRig {
             recipe = f.firing().recipe(); temperature = f.firing().temperature(); duration = f.firing().ticks();
         } else if (blastTrial()) {
             duration = blastShell().duration();
+        } else if (current() instanceof RigStep.SteamHeat) {
+            heat = new SteamHeatTrial();
+            duration = (int) current().staffedTicks();
         } else if (steamTrial()) {
             duration = 1;
         }
@@ -331,6 +347,7 @@ final class ResearchRig {
     void leaving(LevelChunk chunk, TeamDataHolder team, ExperimentRun run) {
         var group = layout().get(chunk.getPos().toLong());
         if (group == null || run.outcome != ExperimentRun.Outcome.NONE) return;
+        if (heatTrial()) heat.stop((ServerLevel)chunk.getLevel(), run);
         for (Cell cell : group) checkCell(chunk, team, run, cell);
         if (manual && !assembly() && current().positions().stream().map(this::cell).anyMatch(c -> chunk.getPos().equals(new net.minecraft.world.level.ChunkPos(c.pos)))) {
             if (blastTrial() && faults.isEmpty()) advanceManualBlast((ServerLevel)chunk.getLevel(), run);
@@ -653,7 +670,7 @@ final class ResearchRig {
     }
 
     boolean submit(ServerLevel level, KnowledgeService service, ExperimentRun run, ProjectRequirement definition) {
-        if (steamTrial()) return run.progress >= duration && service.recordObservationTask(run.run, run.requirement).succeeded();
+        if (steamTrial() || heatTrial()) return run.progress >= duration && service.recordObservationTask(run.run, run.requirement).succeeded();
         if (blastTrial()) return blastLit && blastShell().refractory() && run.progress >= duration
                 && service.recordObservationTask(run.run, run.requirement).succeeded();
         if (pumping()) {
@@ -771,6 +788,7 @@ final class ResearchRig {
     boolean deliveredAll() { return finished; }
 
     void cancel(ServerLevel level, TeamDataHolder team, ExperimentRun run) {
+        if (heatTrial()) heat.stop(level, run);
         cancelled = true;
         for (var stack : toSupply.values()) ExperimentPreparations.giveBack(team, level, run.pos, stack);
         toSupply.clear();
@@ -809,7 +827,7 @@ final class ResearchRig {
             if (!run.staffed && sourceAmount() <= 0) return false;
             src.apply(run.session, sourceAmount());
             dst.apply(run.session, receiverAmount());
-        } else if (!steamTrial()) {
+        } else if (!steamTrial() && !heatTrial()) {
             if (!(level.getBlockEntity(device) instanceof ControlledFurnaceBlockEntity furnace) || !furnace.reservedBy(run.session)) return false;
             if (sample.isEmpty() && operator != null && !run.staffed) {
                 if (actor == null) actor = (net.minecraft.server.level.ServerPlayer)level.getPlayerByUUID(operator);
@@ -941,6 +959,7 @@ final class ResearchRig {
             if (!sample.isEmpty()) out.put("sample", sample.save(new CompoundTag()));
             if (!firedInput.isEmpty()) out.put("fired_input", firedInput.save(new CompoundTag()));
         }
+        if (heatTrial()) heat.write(out);
         return out;
     }
 
@@ -977,6 +996,10 @@ final class ResearchRig {
         var tanks = tag.getCompound("water");
         for (String key : tanks.getAllKeys()) rig.water.put(key, tanks.getInt(key));
         if (tag.contains("steps")) rig.steps = RigStep.CODEC.listOf().parse(NbtOps.INSTANCE, tag.get("steps")).getOrThrow(false, ignored -> {});
+        if (!rig.steps.isEmpty() && rig.current() instanceof RigStep.SteamHeat) {
+            rig.heat = new SteamHeatTrial();
+            rig.heat.read(tag);
+        }
         if (rig.blastTrial()) {
             rig.blastLit = tag.getBoolean("blast_lit");
             rig.sample = ItemStack.of(tag.getCompound("sample"));

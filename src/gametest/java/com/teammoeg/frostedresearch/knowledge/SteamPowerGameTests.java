@@ -13,6 +13,9 @@ import com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource;
 import com.teammoeg.frostedresearch.knowledge.state.KnowledgeState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import com.teammoeg.frostedheart.content.research.TwrKnowledgeFixtures;
+import com.teammoeg.frostedresearch.knowledge.model.Observation;
+import com.teammoeg.frostedresearch.knowledge.model.ObservationValue;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -148,6 +151,83 @@ public final class SteamPowerGameTests {
             h.succeed();
         } finally {
             KnowledgeDefinitions.install(previous);
+        }
+    }
+
+    @GameTest(template = "empty", batch = "tower_discovery")
+    public static void boilingAndOwnTowerGiveHeatingIdea(GameTestHelper h) throws IOException {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            install();
+            var service = new KnowledgeService(UUID.randomUUID(), new KnowledgeState(), 1, () -> {});
+            var tower = TwrKnowledgeFixtures.observation(Observation.Type.BLOCK, "frostedheart:generator_t1", Map.of(
+                    "context.multiblock", ObservationValue.known("frostedheart:multiblocks/generator"),
+                    "context.generator", ObservationValue.known("burning"),
+                    "context.multiblock_owner", ObservationValue.known("own")));
+            var seen = List.of(new IdeaAcquisitionService.Signal(IdeaAcquisitionService.OBSERVATION_COMPLETED,tower));
+            var idea = KnowledgeKey.idea(new ResourceLocation("the_winter_rescue:generator_t2"));
+            IdeaAcquisitionService.fire(service, seen, () -> 0);
+            h.assertTrue(!service.isActive(idea), "water must have boiled");
+            var pot = TwrKnowledgeFixtures.observation(Observation.Type.BLOCK,"caupona:stew_pot",
+                    Map.of("context.stew_pot",ObservationValue.known("boiling_water")));
+            service.produce(pot,SOURCE_TEST);
+            IdeaAcquisitionService.fire(service, seen, () -> .99);
+            h.assertTrue(service.isActive(idea), "guaranteed, without an engine");
+            h.succeed();
+        } finally {
+            KnowledgeDefinitions.install(previous);
+        }
+    }
+
+    /** Forge's test server has no KubeJS. Stand in for the two recipes during the migration check. */
+    @GameTest(template = "empty", batch = "steam_heat_legacy")
+    public static void towerHeatLegacy(GameTestHelper h) throws IOException {
+        var previous = KnowledgeDefinitions.current();
+        var manager = h.getLevel().getRecipeManager();
+        var original = List.copyOf(manager.getRecipes());
+        var saved = FHResearch.getResearch("generator_T2");
+        var source = findCompanionKnowledge().resolve("../../../../../config/fhresearches/generator_T2.json").normalize();
+        var legacyDefinition = Research.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE,
+                com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(source))).getOrThrow(false, h::fail);
+        legacyDefinition.setId("generator_T2");
+        FHResearch.register(legacyDefinition);
+        try (var actor = new TrialKilnGameTests.PlayerFixture(h); var old = new TrialKilnGameTests.PlayerFixture(h)) {
+            install();
+            var recipes = new ArrayList<net.minecraft.world.item.crafting.Recipe<?>>(original);
+            var project = KnowledgeDefinitions.current().projects().get(new ResourceLocation("the_winter_rescue:generator_t2"));
+            var targets = new ArrayList<ResourceLocation>();
+            for (var result : project.results()) {
+                if (!(KnowledgeDefinitions.current().results().get(result).result() instanceof ResearchResult.Design design)) continue;
+                var id = design.recipes().get(0);
+                targets.add(id);
+                if (manager.byKey(id).isEmpty())
+                    recipes.add(new net.minecraft.world.item.crafting.ShapelessRecipe(id, "",
+                            net.minecraft.world.item.crafting.CraftingBookCategory.MISC, new ItemStack(net.minecraft.world.item.Items.STICK),
+                            net.minecraft.core.NonNullList.of(net.minecraft.world.item.crafting.Ingredient.EMPTY,
+                                    net.minecraft.world.item.crafting.Ingredient.of(net.minecraft.world.item.Items.STONE))));
+            }
+            manager.replaceRecipes(recipes);
+            LegacyResearchBridge.refreshDefinitions();
+            var team = com.teammoeg.frostedresearch.api.ResearchDataAPI.getData(actor.player).team();
+            var service = KnowledgeService.forPlayer(actor.player);
+            h.assertTrue(LegacyResearchBridge.isReplaced("generator_T2"), "mapping active");
+            h.assertTrue(targets.stream().noneMatch(id -> TechnologyAccessResolver.project(team).recipe(id).allowed()), "locked");
+            var data = com.teammoeg.frostedresearch.api.ResearchDataAPI.getData(old.player);
+            var legacy = data.get().getData("generator_T2");
+            legacy.setFinished(true);
+            LegacyResearchBridge.reconcile(data.team(), KnowledgeService.forPlayer(old.player));
+            h.assertTrue(targets.size() == 2 && targets.stream().allMatch(id -> TechnologyAccessResolver.project(data.team()).recipe(id).allowed())
+                    && LegacyResearchBridge.isPrerequisiteCompleted(data.team(), "generator_T2"), "designs and downstream credit");
+            for (var id : project.results())
+                h.assertTrue(KnowledgeService.forPlayer(old.player).isActive(KnowledgeKey.result(id)), "restored " + id);
+            h.succeed();
+        } finally {
+            FHResearch.researches.remove(legacyDefinition);
+            if (saved != null) FHResearch.register(saved);
+            FHResearch.clearCache();
+            manager.replaceRecipes(original);
+            KnowledgeDefinitions.install(previous);
+            LegacyResearchBridge.refreshDefinitions();
         }
     }
 

@@ -28,6 +28,22 @@ public final class FoldlineGameTests {
         h.succeed();
     }
 
+    @GameTest(template="empty")
+    public static void centralSourceCrossesSixFixedWindows(GameTestHelper h) {
+        var g = new FoldlineGame(FoldlineGame.HEAT, 1);
+        h.assertTrue(g.entries[0] == 24 && g.entries[1] == 24 && g.budget == 4
+                && Integer.bitCount(g.heatMask(g.draft)) == 2 && !g.solved(g.draft), "two cold arms, hot centers");
+        int full = 0;
+        for (int i=0;i<6561;i++) {
+            String layout = Integer.toString(i+6561,3).substring(1);
+            int hits = Integer.bitCount(g.heatMask(layout));
+            h.assertTrue(g.solved(layout) == (hits >= 4 && FoldlineGame.used(layout) <= 4), "four windows and budget");
+            if (hits == 6 && g.solved(layout)) full++;
+        }
+        h.assertTrue(full == 6 && g.heatMask(g.solution) == 63, "six full solutions");
+        h.succeed();
+    }
+
     private static String version(CompoundTag paper) { return paper.getLong("seed")+"/"+paper.getString("mirrors"); }
 
     // The live debug definition must not be replaced by another test's temporary catalogue.

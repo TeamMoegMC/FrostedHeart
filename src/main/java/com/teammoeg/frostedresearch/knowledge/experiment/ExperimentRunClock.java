@@ -281,7 +281,9 @@ public final class ExperimentRunClock {
         }
         int previousProgress = run.progress;
         if (rig != null && intact && reason.equals("rig_manual")) rig.advanceManualBlast(level, run);
-        if (reason.isEmpty() && run.rig.isPresent()) {
+        if (rig != null && rig.heatTrial()) {
+            reason = rig.measureHeat(level, team, run, reason);
+        } else if (reason.isEmpty() && run.rig.isPresent()) {
             int ticks = run.status == ExperimentTableBlockEntity.Status.RUNNING
                     ? (int)Math.min(ExperimentTableBlockEntity.CHECK_INTERVAL, Math.max(0, now - run.syncTime)) : 0;
             reason = rig.advance(level, team, run, definition, ticks);

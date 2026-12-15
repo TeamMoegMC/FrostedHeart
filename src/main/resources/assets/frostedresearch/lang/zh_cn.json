@@ -1361,5 +1361,19 @@
   "knowledge.frostedresearch.inspiration.geoscience_environment.title": "地学与环境灵感",
   "knowledge.frostedresearch.inspiration.geoscience_environment.body": "从岩石、矿藏、气象与极地生态的联系中萌生的灵感，也许能解释环境中的线索并发现资源。",
   "knowledge.frostedresearch.inspiration.society_organization.title": "社会与组织灵感",
-  "knowledge.frostedresearch.inspiration.society_organization.body": "从交流、协作、物流、教育与知识传承的联系中萌生的灵感，也许能找到组织人群与共同求生的新办法。"
+  "knowledge.frostedresearch.inspiration.society_organization.body": "从交流、协作、物流、教育与知识传承的联系中萌生的灵感，也许能找到组织人群与共同求生的新办法。",
+  "block.frostedresearch.trial_exchanger": "试验换热管",
+  "message.frostedresearch.exchanger.open": "已开阀，蒸汽可以通过。",
+  "message.frostedresearch.exchanger.closed": "已关阀。",
+  "message.frostedresearch.exchanger.outlet": "放热端。把温度传感器放在上面。",
+  "gui.frostedresearch.experiment.reason.heat_line": "用四根直管连通两端。",
+  "gui.frostedresearch.experiment.reason.heat_close": "先空手右击营火上的换热管关阀。",
+  "gui.frostedresearch.experiment.reason.heat_open": "已记录初温。空手右击营火上的换热管开阀。",
+  "gui.frostedresearch.experiment.reason.heat_fire": "请点燃换热管下方的营火。",
+  "gui.frostedresearch.experiment.reason.heat_steam": "等待锅炉产汽和传感器读数。",
+  "gui.frostedresearch.journal.research.heat_start": "蒸汽管受热图",
+  "gui.frostedresearch.journal.research.heat_count": "受热 %s / 6",
+  "gui.frostedresearch.journal.research.heat_goal": "至少照到 4 段",
+  "gui.frostedresearch.journal.research.heat_controls": "让塔芯两侧的热量穿过蓝色管段。每段只计一次。左键转动镜片，右键取下。",
+  "gui.frostedresearch.journal.research.heat_explain": "让中央塔芯的热量穿过蓝色管段"
 }

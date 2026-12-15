@@ -33,7 +33,7 @@
 
 新系统真实完成且相关成果有效时可满足旧父项；外来成果可以提供技术权限，但不能单独伪造研究完成。详细来源并集、回执及生命周期见[状态与同步](state-persistence-and-sync.md)和[技术权限](results-and-access.md)。
 
-普通耐火砖是新增项目，没有同名旧项目映射。旧 `blast_furnace` 已由简易高炉新项目接替：两项效果分别映射为高炉砖设计和高炉搭建权限，旧有投入只授予新想法，`generator_T2`/`simple_machines` 继续读取旧项目完成信用。新成果只管理项目解锁的正式高炉砖配方、回收配方和 IE 高炉成形权限；陶窑、工业窑和其它既有高炉工艺继续存在。`thermos_T2` 继续读取 `electrolyzer` 和一级研究的完成状态。
+普通耐火砖是新增项目，没有同名旧项目映射。旧 `blast_furnace` 已由简易高炉新项目接替：两项效果分别映射为高炉砖设计和高炉搭建权限，旧有投入只授予新想法，二级塔开题读取高炉搭建权限，`simple_machines` 继续读取旧项目完成信用。新成果只管理项目解锁的正式高炉砖配方、回收配方和 IE 高炉成形权限；陶窑、工业窑和其它既有高炉工艺继续存在。`thermos_T2` 继续读取 `electrolyzer` 和一级研究的完成状态。
 
 ## 逐项处置
 
@@ -72,7 +72,7 @@
 | `generator_heat_1` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/generator_heat_1.json) |
 | `generator_regain` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/generator_regain.json) |
 | `generator_T1` | 接续为阶段研究，保留塔芯配方、搭建权限和核心奖励 | [能量核心再利用](../knowledge/generator-t1.md) · [原定义](../../../TheWinterRescue/config/fhresearches/generator_T1.json) |
-| `generator_T2` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/generator_T2.json) |
+| `generator_T2` | [蒸汽能量塔](../knowledge/generator-t2.md) | [新项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/generator_t2.json) |
 | `geology_understanding` | 由探矿镐使用研究接替 | [正式流程](../knowledge/prospecting.md) |
 | `hand_warmer` | 由阴燃利用新项目接替 | [正式流程](../knowledge/hand-warmer.md) |
 | `heat_incubator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/heat_incubator.json) |

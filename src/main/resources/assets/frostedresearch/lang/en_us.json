@@ -1361,5 +1361,19 @@
   "knowledge.frostedresearch.inspiration.geoscience_environment.title": "Geoscience and Environment Inspiration",
   "knowledge.frostedresearch.inspiration.geoscience_environment.body": "An insight into rocks, deposits, weather and polar ecosystems that may explain environmental clues and reveal resources.",
   "knowledge.frostedresearch.inspiration.society_organization.title": "Society and Organization Inspiration",
-  "knowledge.frostedresearch.inspiration.society_organization.body": "An insight into communication, cooperation, logistics, education and shared knowledge that may suggest a new way to organize people and survive together."
+  "knowledge.frostedresearch.inspiration.society_organization.body": "An insight into communication, cooperation, logistics, education and shared knowledge that may suggest a new way to organize people and survive together.",
+  "block.frostedresearch.trial_exchanger": "Trial Heat Exchanger",
+  "message.frostedresearch.exchanger.open": "Valve open. Steam can pass.",
+  "message.frostedresearch.exchanger.closed": "Valve closed.",
+  "message.frostedresearch.exchanger.outlet": "Outlet. Place the temperature sensor above.",
+  "gui.frostedresearch.experiment.reason.heat_line": "Join the fittings with four straight pipes.",
+  "gui.frostedresearch.experiment.reason.heat_close": "Close the valve above the campfire with an empty hand.",
+  "gui.frostedresearch.experiment.reason.heat_open": "Reference recorded. Open the valve above the fire.",
+  "gui.frostedresearch.experiment.reason.heat_fire": "Light the campfire below the inlet.",
+  "gui.frostedresearch.experiment.reason.heat_steam": "Waiting for steam and a sensor reading.",
+  "gui.frostedresearch.journal.research.heat_start": "Steam heating",
+  "gui.frostedresearch.journal.research.heat_count": "Heated %s / 6",
+  "gui.frostedresearch.journal.research.heat_goal": "Light 4 or more",
+  "gui.frostedresearch.journal.research.heat_controls": "Reflect the heat through the blue sections. Each counts once. Left click to turn a mirror, right click to remove it.",
+  "gui.frostedresearch.journal.research.heat_explain": "Direct heat from the core through the blue pipe sections"
 }

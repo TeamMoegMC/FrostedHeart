@@ -711,8 +711,11 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
             boolean steam = type == Type.OBSERVATION && rig.steps.size() == 1 && rig.steps.get(0) instanceof RigStep.Steam
                     && observation.filter(o -> o.teamCurrentRun() && o.experiment().filter(
                         com.teammoeg.frostedresearch.knowledge.experiment.SteamTrial.ID::equals).isPresent()).isPresent();
-            if ((!pump && !kiln && !blast && !steam) || space.site.isEmpty()) errors.add(id + ": a rig requires a site and a supported device task");
-            if (kiln || blast || steam) validate(space, errors);
+            boolean heat = type == Type.OBSERVATION && rig.steps.size() == 1 && rig.steps.get(0) instanceof RigStep.SteamHeat
+                    && observation.filter(o -> o.teamCurrentRun() && o.experiment().filter(
+                        com.teammoeg.frostedresearch.knowledge.experiment.SteamHeatTrial.ID::equals).isPresent()).isPresent();
+            if ((!pump && !kiln && !blast && !steam && !heat) || space.site.isEmpty()) errors.add(id + ": a rig requires a site and a supported device task");
+            if (kiln || blast || steam || heat) validate(space, errors);
             if (pump && measurement.filter(m -> m.researcherTicksPerBucket > 0 && (long)m.targetMb * m.researcherTicksPerBucket <= (long)Integer.MAX_VALUE * 1000).isEmpty())
                 errors.add(id + ": a staffed pump needs positive researcher_ticks_per_bucket and a representable duration");
             Set<String> roles = new HashSet<>();
@@ -741,7 +744,8 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
                 if (end instanceof RigStep.Pump p && (!pump || measurement.get().targetMb != p.target() || measurement.get().researcherTicksPerBucket != p.rate())
                         || end instanceof RigStep.Fire && !kiln || end instanceof RigStep.BlastTrial && !blast
                         || rig.steps.stream().anyMatch(RigStep.BlastTrial.class::isInstance) && !blast
-                        || rig.steps.stream().anyMatch(RigStep.Steam.class::isInstance) && !steam)
+                        || rig.steps.stream().anyMatch(RigStep.Steam.class::isInstance) && !steam
+                        || rig.steps.stream().anyMatch(RigStep.SteamHeat.class::isInstance) && !heat)
                     errors.add(id + ": terminal step must match task evidence");
             } else if (pump && !roles.equals(Set.of("pump", "source", "receiver", "crank")) || kiln && !roles.equals(Set.of("furnace"))) errors.add(id + ": missing or unexpected rig roles");
         });
@@ -762,7 +766,7 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
         switch (type) {
             case MINIGAME, OBSERVATION -> {
                 boolean foldline = type == Type.MINIGAME && game.filter(com.teammoeg.frostedresearch.knowledge.game.FoldlineGame.ID::equals).isPresent();
-                if ((foldline ? level < 0 || level > 2 : level != 0) || count!=1 || !inputs.isEmpty() || !conditions.isEmpty() || !distinct.isEmpty()) errors.add(id+": task takes one fresh success");
+                if ((foldline ? level < 0 || level > com.teammoeg.frostedresearch.knowledge.game.FoldlineGame.HEAT : level != 0) || count!=1 || !inputs.isEmpty() || !conditions.isEmpty() || !distinct.isEmpty()) errors.add(id+": task takes one fresh success");
                 if (type==Type.MINIGAME && !foldline && game.filter(g -> g.equals(new ResourceLocation("frostedresearch:airflow"))
                         || g.equals(com.teammoeg.frostedresearch.knowledge.game.CylinderGame.ID)
                         || g.equals(com.teammoeg.frostedresearch.knowledge.game.NestingGame.PACK)
