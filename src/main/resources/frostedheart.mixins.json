@@ -47,7 +47,6 @@
     "minecraft.agriculture.BlockFertilizerLootMixin",
     "minecraft.agriculture.CropFertilizerLifecycleMixin",
     "minecraft.agriculture.SugarCaneFertilizerMixin",
-    "minecraft.climate.LeavesBlockMixin_Snowy",
     "minecraft.fix.LevelStorageSourceMixin_FixBiome",
     "minecraft.fix.PistonBaseBlockMixin",
     "minecraft.fix.SwordItemMixin_AddDropTag",

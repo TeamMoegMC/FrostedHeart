@@ -1,7 +1,7 @@
 # Snowy Leaves
 
-- Status: `current` (source, GameTests, and Overworld `runClient` visuals verified; Embeddium Fast Leaves Quality, *Fabulous!*, Embeddium off, Oculus shaderpack toggles, and `F3+T` reload not separately recorded)
-- Last verified: `2026-12-08`
+- Status: `disabled` since `2026-12-14`: `minecraft.climate.LeavesBlockMixin_Snowy` is no longer registered in `frostedheart.mixins.json` (see "Disabled: Vanilla Block State IDs" below). The rest of this document describes the code as written, which stays in the tree but does nothing at runtime.
+- Last verified: `2026-12-08` (before it was disabled)
 - Scope: Purely visual, climate-reactive 4-tier snow accumulation across vanilla, FrostedHeart, and modded `LeavesBlock`s, including chunk-promotion worldgen, runtime snowfall and thawing, procedural cushioned/draped snow texture and coverage-preserving mipmap synthesis, cold foliage frosting, and zero-bias client model rendering.
 - Code anchors:
   - Blockstate and mechanics (`com.teammoeg.frostedheart.content.climate.snowyleaves`): `SnowyLeaves`, `SnowyLeafRules`, `SnowyLeafWorldgen`, `LeavesBlockMixin_Snowy`, `ClimateBlockUpdates`
@@ -9,6 +9,14 @@
   - Client atlas and model pipeline (`com.teammoeg.frostedheart.content.climate.snowyleaves.client`): `SpriteResourceLoaderMixin_SnowyLeaves`, `BlockColorsAccessor_SnowyLeaves`, `SnowyLeafTextureDiscovery`, `SnowyLeafSpriteSource`, `SnowSpriteContents`, `SnowyLeavesBakedModel`, `SnowyLeavesClientEvents`
   - Mixin config: `src/main/resources/frostedheart.mixins.json` (`minecraft.climate.LeavesBlockMixin_Snowy`, `client.SpriteResourceLoaderMixin_SnowyLeaves`, `client.BlockColorsAccessor_SnowyLeaves`)
   - Tests (`frostedheart_snowy_leaves`): `SnowyLeavesGameTests`, `SnowyLeafTextureGameTests`
+
+## Disabled: Vanilla Block State IDs
+
+The network sends blocks as global block state IDs, which the client numbers by registry order and each block's possible states. Adding `snow` (4 values) to the 10 vanilla `LeavesBlock`s takes them from 28 to 112 states each, so every vanilla state after the first leaves (vanilla ID 237) moves up by 840 on a client with this mixin. A server without FrostedHeart, such as the plugin login lobby in front of TWR, still sends vanilla IDs, and the client reads the wrong blocks. In 1.20.1 vanilla snow layers (IDs 5772 to 5779) land on `spruce_hanging_sign`, whose odd layers are waterlogged: with no block entity the sign draws nothing, so snow showed as water or vanished in `0.7.0-rc1-pre25`. Servers running FrostedHeart agree with the client and were unaffected.
+
+With the mixin unregistered, no leaves have `SnowyLeaves.SNOW`. Every reader checks `SnowyLeaves.isSnowableLeaf` (`hasProperty(SNOW)`) first, so worldgen, random ticks, the baked model and the block color all fall through to plain leaves. Chunks saved with a `snow` property load as plain leaves, because unknown block state properties are dropped on read. The `frostedheart_snowy_leaves` GameTests that need the property fail until the feature returns.
+
+Before re-enabling, store the snow tier without changing vanilla block states, for example separately registered snowy leaf blocks (registered after vanilla, so vanilla IDs stay put) or a chunk attachment synced to clients and read through `ModelData`.
 
 ## 1. Blockstate Contract And Constants
 
