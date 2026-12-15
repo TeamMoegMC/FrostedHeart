@@ -86,6 +86,10 @@ minecraft {
     runs {
         client {
             workingDirectory project.file('run')
+            // JDK 17 on Windows can fail to connect Netty's selector pipe in the user temp directory.
+            if (System.getProperty('os.name').startsWith('Windows')) {
+                property 'jdk.net.unixdomain.tmpdir', buildDir.absolutePath
+            }
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${buildDir}/createSrgToMcp/output.srg"
 
