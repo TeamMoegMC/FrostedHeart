@@ -202,12 +202,12 @@ public final class SnowyLeafWorldgen {
                             }
                         } else if (SnowyLeaves.isSnowableLeaf(state)) {
                             if (state.getValue(LeavesBlock.WATERLOGGED)) {
-                                if (state.getValue(SnowyLeaves.SNOW) != SnowyLeaves.MIN_TIER) {
+                                if (SnowyLeaves.getTier(state) != SnowyLeaves.MIN_TIER) {
                                     section.setBlockState(
                                             localX,
                                             localY,
                                             localZ,
-                                            state.setValue(SnowyLeaves.SNOW, SnowyLeaves.MIN_TIER),
+                                            SnowyLeaves.withTier(state, SnowyLeaves.MIN_TIER),
                                             false
                                     );
                                     modified = true;
@@ -218,12 +218,12 @@ public final class SnowyLeafWorldgen {
                                 if (isExcludedBiome(biome)) {
                                     canopySnow[columnIndex] = 0;
                                 } else {
-                                    if (state.getValue(SnowyLeaves.SNOW) != activeTier) {
+                                    if (SnowyLeaves.getTier(state) != activeTier) {
                                         section.setBlockState(
                                                 localX,
                                                 localY,
                                                 localZ,
-                                                state.setValue(SnowyLeaves.SNOW, activeTier),
+                                                SnowyLeaves.withTier(state, activeTier),
                                                 false
                                         );
                                         modified = true;

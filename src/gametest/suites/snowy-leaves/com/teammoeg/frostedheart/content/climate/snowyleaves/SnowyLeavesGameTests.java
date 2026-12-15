@@ -46,6 +46,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
@@ -67,7 +68,7 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 import net.minecraftforge.registries.ForgeRegistries;
 
 /**
- * GameTests for snowy leaves blockstate injection, waterlogging invariants, and canopy snow rules.
+ * GameTests for snowy leaves blocks (vanilla block states untouched), waterlogging invariants, and canopy snow rules.
  * Covers thawing, silent updates, worldgen equivalence, and zero-allocation hot paths.
  */
 @GameTestHolder("frostedheart_snowy_leaves")
@@ -86,32 +87,80 @@ public final class SnowyLeavesGameTests {
     private SnowyLeavesGameTests() {
     }
 
+    /**
+     * Vanilla block state IDs of 1.20.1 from the vanilla server's block report. A property added to a vanilla block
+     * (as the first snowy leaves did to every LeavesBlock) moves every later ID, and clients then read vanilla
+     * servers' blocks wrong: snow layers turned into waterlogged hanging signs, which showed as water.
+     */
+    private static final int VANILLA_FIRST_OAK_LEAVES_ID = 237;
+    private static final int VANILLA_SNOW_LAYER_ID = 5772;
+    private static final int VANILLA_SNOW_BLOCK_ID = 5781;
+    private static final int VANILLA_STONE_BRICKS_ID = 6538;
+    private static final int VANILLA_LEAVES_STATE_COUNT = 28;
+
     @GameTest(template = "phase0a_empty", batch = "snowy_leaves_properties", timeoutTicks = 40)
-    public static void propertyPresentOnVanillaModdedAndDefaultZero(GameTestHelper helper) {
-        Block[] requiredBlocks = new Block[] {
-                Blocks.OAK_LEAVES,
-                Blocks.SPRUCE_LEAVES,
-                Blocks.MANGROVE_LEAVES,
-                Blocks.CHERRY_LEAVES,
-                FHBlocks.JACK_PINE.leaves().get()
+    public static void snowyFormsLeaveVanillaBlockStatesAlone(GameTestHelper helper) {
+        helper.assertTrue(Block.BLOCK_STATE_REGISTRY.getId(Blocks.OAK_LEAVES.getStateDefinition().getPossibleStates()
+                        .get(0)) == VANILLA_FIRST_OAK_LEAVES_ID,
+                "the first oak leaves state must keep vanilla ID " + VANILLA_FIRST_OAK_LEAVES_ID);
+        helper.assertTrue(Block.BLOCK_STATE_REGISTRY.getId(Blocks.SNOW.defaultBlockState()) == VANILLA_SNOW_LAYER_ID,
+                "one snow layer must keep vanilla ID " + VANILLA_SNOW_LAYER_ID + ", got "
+                        + Block.BLOCK_STATE_REGISTRY.getId(Blocks.SNOW.defaultBlockState()));
+        helper.assertTrue(Block.BLOCK_STATE_REGISTRY.getId(Blocks.SNOW_BLOCK.defaultBlockState())
+                        == VANILLA_SNOW_BLOCK_ID, "the snow block must keep vanilla ID " + VANILLA_SNOW_BLOCK_ID);
+        helper.assertTrue(Block.BLOCK_STATE_REGISTRY.getId(Blocks.STONE_BRICKS.defaultBlockState())
+                        == VANILLA_STONE_BRICKS_ID, "stone bricks must keep vanilla ID " + VANILLA_STONE_BRICKS_ID);
+
+        Block[] plainLeaves = new Block[] {
+                Blocks.OAK_LEAVES, Blocks.SPRUCE_LEAVES, Blocks.BIRCH_LEAVES, Blocks.JUNGLE_LEAVES,
+                Blocks.ACACIA_LEAVES, Blocks.CHERRY_LEAVES, Blocks.DARK_OAK_LEAVES, Blocks.MANGROVE_LEAVES,
+                Blocks.AZALEA_LEAVES, Blocks.FLOWERING_AZALEA_LEAVES, FHBlocks.JACK_PINE.leaves().get()
         };
+        helper.assertTrue(SnowyLeaves.snowyByBase().size() == plainLeaves.length,
+                "expected " + plainLeaves.length + " snowy forms, found " + SnowyLeaves.snowyByBase().size());
+        for (Block plain : plainLeaves) {
+            ResourceLocation plainId = ForgeRegistries.BLOCKS.getKey(plain);
+            BlockState plainDefault = plain.defaultBlockState();
+            helper.assertTrue(plain.getStateDefinition().getPossibleStates().size() == VANILLA_LEAVES_STATE_COUNT,
+                    plainId + " must keep its " + VANILLA_LEAVES_STATE_COUNT + " leaves states");
+            helper.assertTrue(!plainDefault.hasProperty(SnowyLeavesBlock.SNOW), plainId + " must not carry snow");
+            helper.assertTrue(SnowyLeaves.isSnowableLeaf(plainDefault), plainId + " must be snowable");
+            helper.assertTrue(SnowyLeaves.getTier(plainDefault) == SnowyLeaves.MIN_TIER, plainId + " must be tier 0");
 
-        for (Block block : requiredBlocks) {
-            BlockState defaultState = block.defaultBlockState();
-            helper.assertTrue(SnowyLeaves.isSnowableLeaf(defaultState),
-                    "expected SNOW property on " + ForgeRegistries.BLOCKS.getKey(block));
-            helper.assertTrue(defaultState.getValue(SnowyLeaves.SNOW) == SnowyLeaves.MIN_TIER,
-                    "expected default SNOW == 0 on " + ForgeRegistries.BLOCKS.getKey(block));
+            SnowyLeavesBlock snowy = SnowyLeaves.snowyFormOf(plain);
+            helper.assertTrue(snowy != null && snowy.getBase() == plain, plainId + " must have a snowy form");
+            BlockState snowyDefault = snowy.defaultBlockState();
+            helper.assertTrue(SnowyLeaves.isSnowableLeaf(snowyDefault), "the snowy form of " + plainId
+                    + " must be snowable");
+            helper.assertTrue(snowyDefault.is(BlockTags.LEAVES), "the snowy form of " + plainId
+                    + " must be in #minecraft:leaves");
+            helper.assertTrue(snowy.getLootTable().equals(plain.getLootTable()), "the snowy form of " + plainId
+                    + " must drop by the plain loot table");
+            helper.assertTrue(snowy.getDescriptionId().equals(plain.getDescriptionId()), "the snowy form of "
+                    + plainId + " must be named as the plain leaves");
+            helper.assertTrue(snowy.getCloneItemStack(helper.getLevel(), BlockPos.ZERO, snowyDefault).getItem()
+                    == plain.asItem(), "picking the snowy form of " + plainId + " must give the plain item");
+
+            for (BlockState plainState : plain.getStateDefinition().getPossibleStates()) {
+                for (int tier = SnowyLeaves.MIN_TIER; tier <= SnowyLeaves.MAX_TIER; tier++) {
+                    BlockState tiered = SnowyLeaves.withTier(plainState, tier);
+                    helper.assertTrue(SnowyLeaves.getTier(tiered) == tier, plainId + " " + plainState
+                            + " at tier " + tier + " reads back tier " + SnowyLeaves.getTier(tiered));
+                    helper.assertTrue(tiered.getBlock() == (tier == SnowyLeaves.MIN_TIER ? plain : snowy),
+                            plainId + " at tier " + tier + " must be the " + (tier == 0 ? "plain" : "snowy")
+                                    + " block");
+                    helper.assertTrue(tiered.getValue(LeavesBlock.DISTANCE).equals(plainState.getValue(
+                                    LeavesBlock.DISTANCE))
+                                    && tiered.getValue(LeavesBlock.PERSISTENT).equals(plainState.getValue(
+                                    LeavesBlock.PERSISTENT))
+                                    && tiered.getValue(LeavesBlock.WATERLOGGED).equals(plainState.getValue(
+                                    LeavesBlock.WATERLOGGED)),
+                            plainId + " at tier " + tier + " must keep distance, persistence and waterlogging");
+                    helper.assertTrue(SnowyLeaves.withTier(tiered, SnowyLeaves.MIN_TIER) == plainState,
+                            plainId + " at tier " + tier + " must return to the same plain state");
+                }
+            }
         }
-
-        Block cauponaLeaves = ForgeRegistries.BLOCKS.getValue(new ResourceLocation("caupona", "walnut_leaves"));
-        helper.assertTrue(cauponaLeaves instanceof LeavesBlock,
-                "expected caupona:walnut_leaves to be a LeavesBlock, found " + cauponaLeaves);
-        BlockState cauponaDefault = cauponaLeaves.defaultBlockState();
-        helper.assertTrue(SnowyLeaves.isSnowableLeaf(cauponaDefault),
-                "expected SNOW property on caupona:walnut_leaves");
-        helper.assertTrue(cauponaDefault.getValue(SnowyLeaves.SNOW) == SnowyLeaves.MIN_TIER,
-                "expected default SNOW == 0 on caupona:walnut_leaves");
 
         helper.succeed();
     }
@@ -129,7 +178,7 @@ public final class SnowyLeavesGameTests {
             cleanup.place(waterloggedPos, persistentLeaf(Blocks.SPRUCE_LEAVES, 3));
             cleanup.place(belowWaterloggedPos, persistentLeaf(Blocks.SPRUCE_LEAVES, 0));
 
-            boolean placed = ((SimpleWaterloggedBlock) Blocks.SPRUCE_LEAVES).placeLiquid(
+            boolean placed = ((SimpleWaterloggedBlock) level.getBlockState(waterloggedPos).getBlock()).placeLiquid(
                     level,
                     waterloggedPos,
                     level.getBlockState(waterloggedPos),
@@ -139,8 +188,9 @@ public final class SnowyLeavesGameTests {
             BlockState afterWaterlog = level.getBlockState(waterloggedPos);
             helper.assertTrue(afterWaterlog.getValue(LeavesBlock.WATERLOGGED),
                     "leaf should be waterlogged after placeLiquid");
-            helper.assertTrue(afterWaterlog.getValue(SnowyLeaves.SNOW) == 0,
-                    "waterlogging a snowy leaf must immediately clear SNOW to 0");
+            helper.assertTrue(afterWaterlog.getBlock() == Blocks.SPRUCE_LEAVES
+                            && SnowyLeaves.getTier(afterWaterlog) == 0,
+                    "waterlogging a snowy leaf must immediately turn it back into plain leaves");
 
             LevelChunk chunk = level.getChunkAt(waterloggedPos);
             helper.assertTrue(
@@ -165,8 +215,8 @@ public final class SnowyLeavesGameTests {
                     true
             );
             helper.assertTrue(changed, "random tick must clear SNOW from a waterlogged snowy leaf");
-            helper.assertTrue(level.getBlockState(forcedSnowyWaterloggedPos).getValue(SnowyLeaves.SNOW) == 0,
-                    "waterlogged leaf must reset to SNOW == 0");
+            helper.assertTrue(SnowyLeaves.getTier(level.getBlockState(forcedSnowyWaterloggedPos)) == 0,
+                    "waterlogged leaf must reset to tier 0");
 
             boolean secondChanged = SnowyLeafRules.randomTickLeaf(
                     level,
@@ -176,8 +226,8 @@ public final class SnowyLeavesGameTests {
                     true
             );
             helper.assertTrue(!secondChanged, "waterlogged leaf must never accumulate snow");
-            helper.assertTrue(level.getBlockState(forcedSnowyWaterloggedPos).getValue(SnowyLeaves.SNOW) == 0,
-                    "waterlogged leaf must stay at SNOW == 0");
+            helper.assertTrue(SnowyLeaves.getTier(level.getBlockState(forcedSnowyWaterloggedPos)) == 0,
+                    "waterlogged leaf must stay at tier 0");
         }
 
         helper.succeed();
@@ -451,12 +501,10 @@ public final class SnowyLeavesGameTests {
         level.setBlockAndUpdate(logPos, Blocks.SPRUCE_LOG.defaultBlockState());
         level.setBlockAndUpdate(leafPos, Blocks.SPRUCE_LEAVES.defaultBlockState()
                 .setValue(LeavesBlock.PERSISTENT, Boolean.FALSE)
-                .setValue(LeavesBlock.DISTANCE, 1)
-                .setValue(SnowyLeaves.SNOW, 0));
+                .setValue(LeavesBlock.DISTANCE, 1));
         level.setBlockAndUpdate(neighborLeafPos, Blocks.SPRUCE_LEAVES.defaultBlockState()
                 .setValue(LeavesBlock.PERSISTENT, Boolean.FALSE)
-                .setValue(LeavesBlock.DISTANCE, 2)
-                .setValue(SnowyLeaves.SNOW, 0));
+                .setValue(LeavesBlock.DISTANCE, 2));
         level.setBlockAndUpdate(observerPos, Blocks.OBSERVER.defaultBlockState()
                 .setValue(ObserverBlock.FACING, Direction.WEST));
 
@@ -497,7 +545,7 @@ public final class SnowyLeavesGameTests {
                             "observer must remain unpowered after silent leaf transitions");
 
                     // Positive control: standard UPDATE_ALL triggers the observer.
-                    level.setBlock(leafPos, level.getBlockState(leafPos).setValue(SnowyLeaves.SNOW, 2), Block.UPDATE_ALL);
+                    level.setBlock(leafPos, SnowyLeaves.withTier(level.getBlockState(leafPos), 2), Block.UPDATE_ALL);
                     helper.assertTrue(level.getBlockTicks().hasScheduledTick(observerPos, Blocks.OBSERVER),
                             "positive control: UPDATE_ALL must trigger the facing observer");
                 } finally {
@@ -620,7 +668,7 @@ public final class SnowyLeavesGameTests {
                 // Step C: reset all leaves to 0 and converge purely via runtime snowfall.
                 for (BlockPos pos : rigLeaves) {
                     BlockState state = level.getBlockState(pos);
-                    level.setBlock(pos, state.setValue(SnowyLeaves.SNOW, 0), Block.UPDATE_CLIENTS);
+                    level.setBlock(pos, SnowyLeaves.withTier(state, 0), Block.UPDATE_CLIENTS);
                 }
                 convergeSnowfall(level, chunk, rigLeaves, 25);
 
@@ -796,10 +844,9 @@ public final class SnowyLeavesGameTests {
     }
 
     private static BlockState persistentLeaf(Block leafBlock, int snowTier) {
-        return leafBlock.defaultBlockState()
+        return SnowyLeaves.withTier(leafBlock.defaultBlockState()
                 .setValue(LeavesBlock.PERSISTENT, Boolean.TRUE)
-                .setValue(LeavesBlock.WATERLOGGED, Boolean.FALSE)
-                .setValue(SnowyLeaves.SNOW, snowTier);
+                .setValue(LeavesBlock.WATERLOGGED, Boolean.FALSE), snowTier);
     }
 
     private static boolean tickLeaf(ServerLevel level, LevelChunk chunk, BlockPos pos, boolean isSnowing) {

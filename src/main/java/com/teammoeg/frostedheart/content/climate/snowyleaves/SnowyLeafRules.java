@@ -104,7 +104,7 @@ public final class SnowyLeafRules {
             return SnowyLeaves.MIN_TIER;
         }
 
-        int currentTier = state.getValue(SnowyLeaves.SNOW);
+        int currentTier = SnowyLeaves.getTier(state);
         if (currentTier == SnowyLeaves.MIN_TIER) {
             if (!isSnowing) {
                 return SnowyLeaves.MIN_TIER;
@@ -147,12 +147,12 @@ public final class SnowyLeafRules {
             BlockState state,
             boolean isSnowing
     ) {
-        int currentTier = state.getValue(SnowyLeaves.SNOW);
+        int currentTier = SnowyLeaves.getTier(state);
         int nextTier = computeNextTier(level, chunk, pos, state, isSnowing);
         if (nextTier == currentTier) {
             return false;
         }
-        level.setBlock(pos, state.setValue(SnowyLeaves.SNOW, nextTier), SnowyLeaves.SILENT_CLIENT_UPDATE_FLAGS);
+        level.setBlock(pos, SnowyLeaves.withTier(state, nextTier), SnowyLeaves.SILENT_CLIENT_UPDATE_FLAGS);
         return true;
     }
 

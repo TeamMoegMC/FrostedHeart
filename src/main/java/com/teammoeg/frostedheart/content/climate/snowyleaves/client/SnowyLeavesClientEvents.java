@@ -21,6 +21,7 @@ package com.teammoeg.frostedheart.content.climate.snowyleaves.client;
 
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.snowyleaves.SnowyLeaves;
+import com.teammoeg.frostedheart.content.climate.snowyleaves.SnowyLeavesBlock;
 import com.teammoeg.frostedheart.content.climate.snowyleaves.texture.SnowyLeafTextureGenerator;
 import com.teammoeg.frostedheart.mixin.client.BlockColorsAccessor_SnowyLeaves;
 import java.util.BitSet;
@@ -41,7 +42,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -54,8 +54,9 @@ import net.minecraftforge.registries.ForgeRegistries;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Mod-bus client lifecycle hooks that wrap snowy {@link LeavesBlock} state models, pre-bake their
- * overlay quads once the blocks texture atlas has been uploaded, and wrap leaf biome tints with mild frost.
+ * Mod-bus client lifecycle hooks that give every {@link SnowyLeavesBlock} state its plain leaves model wrapped with the
+ * snow overlay, pre-bake the overlay quads once the blocks texture atlas has been uploaded, and give the snowy blocks
+ * their plain leaves' tint with mild frost.
  */
 @OnlyIn(Dist.CLIENT)
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
@@ -64,38 +65,30 @@ public final class SnowyLeavesClientEvents {
     }
 
     /**
-     * Wraps existing {@link BlockColor} handlers on snowable leaves to apply progressive mild cool frost.
+     * Gives each snowy leaves block whose plain leaves are tinted that tint, with progressive mild cool frost.
      */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRegisterBlockColors(RegisterColorHandlersEvent.Block event) {
         Map<Holder.Reference<Block>, BlockColor> registeredColors =
                 ((BlockColorsAccessor_SnowyLeaves) event.getBlockColors()).frostedheart$getBlockColors();
-        int wrappedBlocks = 0;
+        int tintedBlocks = 0;
 
-        for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : ForgeRegistries.BLOCKS.getEntries()) {
-            Block block = entry.getValue();
-            if (!(block instanceof LeavesBlock)) {
+        for (Map.Entry<Block, SnowyLeavesBlock> family : SnowyLeaves.snowyByBase().entrySet()) {
+            BlockColor baseColor = registeredColors.get(ForgeRegistries.BLOCKS.getDelegateOrThrow(family.getKey()));
+            if (baseColor == null) {
                 continue;
             }
-            if (!SnowyLeaves.isSnowableLeaf(block.defaultBlockState())) {
-                continue;
-            }
-
-            Holder.Reference<Block> delegateHolder = ForgeRegistries.BLOCKS.getDelegateOrThrow(block);
-            BlockColor existingColor = registeredColors.get(delegateHolder);
-            if (existingColor == null || existingColor instanceof FrostedLeafBlockColor) {
-                continue;
-            }
-
-            event.register(new FrostedLeafBlockColor(existingColor), block);
-            wrappedBlocks++;
+            event.register(new FrostedLeafBlockColor(baseColor), family.getValue());
+            tintedBlocks++;
         }
 
-        FHMain.LOGGER.debug("Wrapped {} tinted snowy leaf block color handlers", wrappedBlocks);
+        FHMain.LOGGER.debug("Registered {} tinted snowy leaf block color handlers", tintedBlocks);
     }
 
     /**
-     * Wraps every snowable {@link LeavesBlock} state with {@code snow > 0} in a deduplicated {@link SnowyLeavesBakedModel}.
+     * Gives every {@link SnowyLeavesBlock} state the model of its plain leaves state, wrapped in a deduplicated
+     * {@link SnowyLeavesBakedModel} for its snow tier. The plain model is looked up by the plain leaves' own
+     * blockstate, so resource packs that change the plain leaves change their snowy form too.
      */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onModifyBakingResult(ModelEvent.ModifyBakingResult event) {
@@ -106,24 +99,13 @@ public final class SnowyLeavesClientEvents {
         Map<MultiPartKey, SnowyLeavesBakedModel> multiPartCache = new HashMap<>();
         int wrappedStates = 0;
 
-        for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : ForgeRegistries.BLOCKS.getEntries()) {
-            Block block = entry.getValue();
-            if (!(block instanceof LeavesBlock)) {
-                continue;
-            }
-            if (!SnowyLeaves.isSnowableLeaf(block.defaultBlockState())) {
-                continue;
-            }
-
-            ResourceLocation blockId = entry.getKey().location();
-            for (BlockState state : block.getStateDefinition().getPossibleStates()) {
-                int tier = state.getValue(SnowyLeaves.SNOW);
-                if (tier <= SnowyLeaves.MIN_TIER) {
-                    continue;
-                }
-
-                ModelResourceLocation modelLocation = BlockModelShaper.stateToModelLocation(blockId, state);
-                BakedModel baseModel = models.get(modelLocation);
+        for (Map.Entry<Block, SnowyLeavesBlock> family : SnowyLeaves.snowyByBase().entrySet()) {
+            ResourceLocation baseId = ForgeRegistries.BLOCKS.getKey(family.getKey());
+            SnowyLeavesBlock snowyBlock = family.getValue();
+            ResourceLocation snowyId = ForgeRegistries.BLOCKS.getKey(snowyBlock);
+            for (BlockState state : snowyBlock.getStateDefinition().getPossibleStates()) {
+                BlockState baseState = snowyBlock.toBaseState(state);
+                BakedModel baseModel = models.get(BlockModelShaper.stateToModelLocation(baseId, baseState));
                 if (baseModel == null
                         || baseModel == missingModel
                         || baseModel instanceof SnowyLeavesBakedModel) {
@@ -132,12 +114,12 @@ public final class SnowyLeavesClientEvents {
 
                 SnowyLeavesBakedModel wrappedModel = getOrCreateWrappedModel(
                         baseModel,
-                        tier,
-                        state,
+                        SnowyLeaves.getTier(state),
+                        baseState,
                         simpleCache,
                         multiPartCache
                 );
-                models.put(modelLocation, wrappedModel);
+                models.put(BlockModelShaper.stateToModelLocation(snowyId, state), wrappedModel);
                 wrappedStates++;
             }
         }
@@ -246,12 +228,9 @@ public final class SnowyLeavesClientEvents {
                 @Nullable BlockPos pos,
                 int tintIndex
         ) {
-            int baseColor = this.delegate.getColor(state, level, pos, tintIndex);
-            if (baseColor == -1 || !SnowyLeaves.isSnowableLeaf(state)) {
-                return baseColor;
-            }
-            int tier = state.getValue(SnowyLeaves.SNOW);
-            if (tier <= SnowyLeaves.MIN_TIER) {
+            int baseColor = this.delegate.getColor(SnowyLeaves.toBaseState(state), level, pos, tintIndex);
+            int tier = SnowyLeaves.getTier(state);
+            if (baseColor == -1 || tier <= SnowyLeaves.MIN_TIER) {
                 return baseColor;
             }
             return SnowyLeafTextureGenerator.frostTintRgb(baseColor, tier);
