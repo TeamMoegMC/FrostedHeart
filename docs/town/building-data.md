@@ -227,6 +227,7 @@ store 以 `changeVersion` 与 `encodedVersion` 判断单栋缓存是否过期。
 `TownRoadRenderer` 跟随现有区域视图按键（默认 J，`FHKeyMappings.key_zoneView` / `RoomZoneRenderer.visible`）。
 开启时保留房间高亮，并叠加青色连到本队塔的道路、绿色最大集群回退道路、橙色其余集群道路；
 建筑控制方块以青色/绿色/红色标识连塔/最大集群回退工作/未获准工作。
+路径所在格有积雪时贴雪面绘制，否则按下方方块轮廓的最高点绘制。雪面和非整格高度的顶面上移 0.01 格，普通整格顶面保留 0.09 格偏移。
 仅绘制相机 96 格内的路线与建筑。道路是用于证明集群连接的生成森林，不是全部可走地面，也不显示失败搜索范围。
 
 客户端仅在区域视图开启期间每 40 tick 发 `TownRoadViewRequestPacket`，携带已知版本 UUID；

@@ -11,6 +11,7 @@ import com.teammoeg.frostedheart.content.town.network.TownRoadViewPacket;
 import com.teammoeg.frostedheart.content.town.network.TownRoadViewRequestPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SnowLayerBlock;
@@ -91,8 +92,17 @@ public final class TownRoadRenderer {
             floors.forEach((pos, status) -> {
                 if (pos.distSqr(center) > 96 * 96) return;
                 var cover = mc.level.getBlockState(pos);
-                // Snow's visible surface is one layer higher than its collision surface.
-                float offset = cover.is(Blocks.SNOW) ? cover.getValue(SnowLayerBlock.LAYERS) / 8.0f + 0.01f : 0.09f;
+                float offset;
+                if (cover.is(Blocks.SNOW)) {
+                    offset = cover.getValue(SnowLayerBlock.LAYERS) / 8.0f + 0.01f;
+                } else {
+                    BlockPos below = pos.below();
+                    var support = mc.level.getBlockState(below);
+                    // The outline includes the top snow layer omitted by the collision shape.
+                    var shape = support.getShape(mc.level, below);
+                    float top = shape.isEmpty() ? 1.0f : (float) shape.max(Direction.Axis.Y);
+                    offset = top == 1.0f && !support.is(Blocks.SNOW) ? 0.09f : top - 1.0f + 0.01f;
+                }
                 RoomZoneRenderer.renderDoubleFloorFace(shapes, matrix, pos.getX(), pos.getY() + offset, pos.getZ(),
                         status == 2 ? ROAD_TOWER : status == 1 ? ROAD_LARGEST : ROAD_OTHER);
             });
