@@ -9,291 +9,138 @@
   },
   "elements": [
     {
-      "from": [
-        2,
-        2,
-        2
-      ],
-      "to": [
-        14,
-        13,
-        14
-      ],
+      "name": "body",
+      "from": [2, 3, 2],
+      "to": [14, 13, 14],
       "faces": {
-        "up": {
-          "texture": "#metal"
-        },
-        "down": {
-          "texture": "#metal"
-        },
-        "north": {
-          "texture": "#metal"
-        },
-        "south": {
-          "texture": "#metal"
-        },
-        "east": {
-          "texture": "#metal"
-        },
-        "west": {
-          "texture": "#metal"
-        }
+        "north": {"texture": "#metal"},
+        "south": {"texture": "#metal"},
+        "east": {"texture": "#metal"},
+        "west": {"texture": "#metal"}
       }
     },
     {
-      "from": [
-        0,
-        4,
-        4
-      ],
-      "to": [
-        16,
-        11,
-        12
-      ],
+      "name": "west tube",
+      "from": [0, 4, 4],
+      "to": [2, 10.75, 12],
       "faces": {
-        "up": {
-          "texture": "#pipe"
-        },
-        "down": {
-          "texture": "#pipe"
-        },
-        "north": {
-          "texture": "#pipe"
-        },
-        "south": {
-          "texture": "#pipe"
-        },
-        "east": {
-          "texture": "#pipe"
-        },
-        "west": {
-          "texture": "#pipe"
-        }
+        "up": {"texture": "#pipe"},
+        "down": {"texture": "#pipe"},
+        "north": {"texture": "#pipe"},
+        "south": {"texture": "#pipe"},
+        "west": {"texture": "#pipe", "cullface": "west"}
       }
     },
     {
-      "from": [
-        4,
-        4,
-        0
-      ],
-      "to": [
-        12,
-        11,
-        16
-      ],
+      "name": "east tube",
+      "from": [14, 4, 4],
+      "to": [16, 10.75, 12],
       "faces": {
-        "up": {
-          "texture": "#pipe"
-        },
-        "down": {
-          "texture": "#pipe"
-        },
-        "north": {
-          "texture": "#pipe"
-        },
-        "south": {
-          "texture": "#pipe"
-        },
-        "east": {
-          "texture": "#pipe"
-        },
-        "west": {
-          "texture": "#pipe"
-        }
+        "up": {"texture": "#pipe"},
+        "down": {"texture": "#pipe"},
+        "north": {"texture": "#pipe"},
+        "south": {"texture": "#pipe"},
+        "east": {"texture": "#pipe", "cullface": "east"}
       }
     },
     {
-      "from": [
-        1,
-        2,
-        1
-      ],
-      "to": [
-        15,
-        3,
-        15
-      ],
+      "name": "north tube",
+      "from": [4, 4, 0],
+      "to": [12, 10.75, 2],
       "faces": {
-        "up": {
-          "texture": "#trim"
-        },
-        "down": {
-          "texture": "#trim"
-        },
-        "north": {
-          "texture": "#trim"
-        },
-        "south": {
-          "texture": "#trim"
-        },
-        "east": {
-          "texture": "#trim"
-        },
-        "west": {
-          "texture": "#trim"
-        }
+        "up": {"texture": "#pipe"},
+        "down": {"texture": "#pipe"},
+        "north": {"texture": "#pipe", "cullface": "north"},
+        "east": {"texture": "#pipe"},
+        "west": {"texture": "#pipe"}
       }
     },
     {
-      "from": [
-        1,
-        6,
-        1
-      ],
-      "to": [
-        15,
-        7,
-        15
-      ],
+      "name": "south tube",
+      "from": [4, 4, 14],
+      "to": [12, 10.75, 16],
       "faces": {
-        "up": {
-          "texture": "#trim"
-        },
-        "down": {
-          "texture": "#trim"
-        },
-        "north": {
-          "texture": "#trim"
-        },
-        "south": {
-          "texture": "#trim"
-        },
-        "east": {
-          "texture": "#trim"
-        },
-        "west": {
-          "texture": "#trim"
-        }
+        "up": {"texture": "#pipe"},
+        "down": {"texture": "#pipe"},
+        "south": {"texture": "#pipe", "cullface": "south"},
+        "east": {"texture": "#pipe"},
+        "west": {"texture": "#pipe"}
       }
     },
     {
-      "from": [
-        1,
-        10,
-        1
-      ],
-      "to": [
-        15,
-        11,
-        15
-      ],
+      "name": "fin",
+      "from": [1, 2, 1],
+      "to": [15, 3, 15],
       "faces": {
-        "up": {
-          "texture": "#trim"
-        },
-        "down": {
-          "texture": "#trim"
-        },
-        "north": {
-          "texture": "#trim"
-        },
-        "south": {
-          "texture": "#trim"
-        },
-        "east": {
-          "texture": "#trim"
-        },
-        "west": {
-          "texture": "#trim"
-        }
+        "up": {"texture": "#trim"},
+        "down": {"texture": "#trim"},
+        "north": {"texture": "#trim"},
+        "south": {"texture": "#trim"},
+        "east": {"texture": "#trim"},
+        "west": {"texture": "#trim"}
       }
     },
     {
-      "from": [
-        1,
-        13,
-        1
-      ],
-      "to": [
-        15,
-        14,
-        15
-      ],
+      "name": "fin",
+      "from": [1, 6, 1],
+      "to": [15, 7, 15],
       "faces": {
-        "up": {
-          "texture": "#trim"
-        },
-        "down": {
-          "texture": "#trim"
-        },
-        "north": {
-          "texture": "#trim"
-        },
-        "south": {
-          "texture": "#trim"
-        },
-        "east": {
-          "texture": "#trim"
-        },
-        "west": {
-          "texture": "#trim"
-        }
+        "up": {"texture": "#trim"},
+        "down": {"texture": "#trim"},
+        "north": {"texture": "#trim"},
+        "south": {"texture": "#trim"},
+        "east": {"texture": "#trim"},
+        "west": {"texture": "#trim"}
       }
     },
     {
-      "from": [
-        6,
-        14,
-        6
-      ],
-      "to": [
-        10,
-        15,
-        10
-      ],
+      "name": "fin",
+      "from": [1, 10, 1],
+      "to": [15, 11, 15],
       "faces": {
-        "up": {
-          "texture": "#metal"
-        },
-        "down": {
-          "texture": "#metal"
-        },
-        "north": {
-          "texture": "#metal"
-        },
-        "south": {
-          "texture": "#metal"
-        },
-        "east": {
-          "texture": "#metal"
-        },
-        "west": {
-          "texture": "#metal"
-        }
+        "up": {"texture": "#trim"},
+        "down": {"texture": "#trim"},
+        "north": {"texture": "#trim"},
+        "south": {"texture": "#trim"},
+        "east": {"texture": "#trim"},
+        "west": {"texture": "#trim"}
       }
     },
     {
-      "from": [
-        6,
-        15,
-        2
-      ],
-      "to": [
-        10,
-        16,
-        14
-      ],
+      "name": "fin",
+      "from": [1, 13, 1],
+      "to": [15, 14, 15],
       "faces": {
-        "up": {
-          "texture": "#valve"
-        },
-        "down": {
-          "texture": "#valve"
-        },
-        "north": {
-          "texture": "#valve"
-        },
-        "south": {
-          "texture": "#valve"
-        },
-        "east": {
-          "texture": "#valve"
-        },
-        "west": {
-          "texture": "#valve"
-        }
+        "up": {"texture": "#trim"},
+        "down": {"texture": "#trim"},
+        "north": {"texture": "#trim"},
+        "south": {"texture": "#trim"},
+        "east": {"texture": "#trim"},
+        "west": {"texture": "#trim"}
+      }
+    },
+    {
+      "name": "stem",
+      "from": [6, 14, 6],
+      "to": [10, 15, 10],
+      "faces": {
+        "north": {"texture": "#metal"},
+        "south": {"texture": "#metal"},
+        "east": {"texture": "#metal"},
+        "west": {"texture": "#metal"}
+      }
+    },
+    {
+      "name": "handle",
+      "from": [6, 15, 2],
+      "to": [10, 16, 14],
+      "faces": {
+        "up": {"texture": "#valve"},
+        "down": {"texture": "#valve"},
+        "north": {"texture": "#valve"},
+        "south": {"texture": "#valve"},
+        "east": {"texture": "#valve"},
+        "west": {"texture": "#valve"}
       }
     }
   ]

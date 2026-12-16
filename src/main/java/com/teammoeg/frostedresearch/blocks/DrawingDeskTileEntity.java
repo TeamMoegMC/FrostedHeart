@@ -245,7 +245,7 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
                 setChanged();
             } else if ((action == Action.STAMP_FOLDLINE || action == Action.STAMP_NESTING) && board.solved(current)) {
                 done = service.recordMinigameWin(run, task, gameId).succeeded();
-            } else if (action == Action.REROLL_FOLDLINE || action == Action.REROLL_NESTING) {
+            } else if (board.canReroll() && (action == Action.REROLL_FOLDLINE || action == Action.REROLL_NESTING)) {
                 long next = player.getRandom().nextLong();
                 var fresh = factory.apply(next);
                 paper.putLong("seed", next);

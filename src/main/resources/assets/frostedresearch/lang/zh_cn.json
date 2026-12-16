@@ -1372,8 +1372,9 @@
   "gui.frostedresearch.experiment.reason.heat_fire": "请点燃换热管下方的营火。",
   "gui.frostedresearch.experiment.reason.heat_steam": "等待锅炉产汽和传感器读数。",
   "gui.frostedresearch.journal.research.heat_start": "蒸汽管受热图",
-  "gui.frostedresearch.journal.research.heat_count": "受热 %s / 6",
-  "gui.frostedresearch.journal.research.heat_goal": "至少照到 4 段",
-  "gui.frostedresearch.journal.research.heat_controls": "让塔芯两侧的热量穿过蓝色管段。每段只计一次。左键转动镜片，右键取下。",
-  "gui.frostedresearch.journal.research.heat_explain": "让中央塔芯的热量穿过蓝色管段"
+  "gui.frostedresearch.journal.research.heat_route": "%s 穿过 %s 段",
+  "gui.frostedresearch.journal.research.heat_count": "受热 %s / %s",
+  "gui.frostedresearch.journal.research.heat_goal": "至少照到 %s 段",
+  "gui.frostedresearch.journal.research.heat_controls": "让热辐射穿过管段。\n每段只计一次。\n点字母可单看一路。\n左键转镜，右键清除。",
+  "gui.frostedresearch.journal.research.heat_explain": "让塔芯的热辐射穿过 U 形管"
 }

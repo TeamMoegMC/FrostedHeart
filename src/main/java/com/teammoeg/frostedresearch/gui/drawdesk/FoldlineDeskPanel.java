@@ -19,6 +19,7 @@ import java.util.UUID;
 
 import static com.teammoeg.frostedresearch.knowledge.client.KnowledgePresentation.t;
 import static com.teammoeg.frostedresearch.knowledge.client.ui.KnowledgeUiTheme.*;
+import static com.teammoeg.frostedresearch.knowledge.game.FoldlineGame.STRIDE;
 
 public final class FoldlineDeskPanel extends TimedDeskPanel {
     private static final int CELL = 17;
@@ -26,6 +27,7 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
     private final ArrayDeque<String> undo = new ArrayDeque<>();
     private UUID pending;
     private FoldlineGame game;
+    private FoldlineGame.Drawing drawing;
     private String mirrors = "";
     private boolean unavailable;
     private int focus = -1;
@@ -37,7 +39,7 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
         setPosAndSize(165, 25, 213, 163);
     }
     @Override protected DeskCompletion offer() { return game == null ? null : DeskCompletion.forGame(FoldlineGame.ID, game.level); }
-    public String statusKey() { return game != null && game.level == FoldlineGame.HEAT ? "research.heat_controls" : "research.foldline_controls"; }
+    public String statusKey() { return game != null && game.pipe != null ? "research.heat_controls" : "research.foldline_controls"; }
     public void start() { send(Action.START_FOLDLINE, ""); }
     private void send(Action action, String value) {
         if (pending != null) return;
@@ -58,6 +60,7 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
             undo.clear();
         }
         mirrors = paper.getString("mirrors");
+        drawing = game.evaluate(mirrors);
         done = paper.getBoolean("done");
     }
     private void edit(String next) {
@@ -72,7 +75,7 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
     }
     @Override public void addUIElements() {
         var grid = new Grid();
-        grid.setPosAndSize(2, 15, CELL * 7, CELL * 7); add(grid);
+        grid.setPosAndSize(2, 15, CELL * STRIDE, CELL * STRIDE); add(grid);
         revert = button("foldline_undo", 129, 64, 79, () -> {
             if (pending == null && !undo.isEmpty()) send(Action.EDIT_FOLDLINE, undo.pop());
         });
@@ -87,25 +90,33 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
         super.tick();
         if (stamp == null) return;
         boolean edit = game != null && !done && pending == null;
-        stamp.setEnabled(edit && game.solved(mirrors)); revert.setEnabled(edit && !undo.isEmpty());
-        reroll.setEnabled(edit && game.level != FoldlineGame.HEAT); reset.setEnabled(edit && !mirrors.equals(game.draft));
+        stamp.setEnabled(edit && drawing.solved()); revert.setEnabled(edit && !undo.isEmpty());
+        reroll.setEnabled(edit && game.canReroll()); reset.setEnabled(edit && !mirrors.equals(game.draft));
     }
     @Override public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint rh) {
         super.render(g,x,y,w,h,rh);
-        g.drawString(getFont(), t(game != null && game.level == FoldlineGame.HEAT ? "research.heat_start" : "research.foldline_start"), x+4,y+1, INK,false);
+        g.drawString(getFont(), t(game != null && game.pipe != null ? "research.heat_start" : "research.foldline_start"), x+4,y+1, INK,false);
         if (game == null) {
             g.drawString(getFont(), t(unavailable ? "research.unchanged" : "research.foldline_loading"), x+4,y+24,MUTED,false);
             return;
         }
-        int used = FoldlineGame.used(mirrors);
+        int used = drawing.used();
         g.drawString(getFont(), t("research.foldline_budget", used, game.budget), x+130,y+4,used>game.budget ? COLORS[0] : INK,false);
-        if (game.level == FoldlineGame.HEAT) {
-            int heated = Integer.bitCount(game.heatMask(mirrors));
-            g.drawString(getFont(), t("research.heat_count", heated), x+130,y+19, heated >= 4 ? COLORS[1] : INK,false);
-            g.drawString(getFont(), t("research.heat_goal"), x+130,y+31, INK,false);
-        } else for (int i=0;i<game.entries.length;i++) {
-            var ok = game.trace(mirrors,i,null)==game.exits[i];
-            g.drawString(getFont(), t(ok ? "research.foldline_connected" : "research.foldline_open", String.valueOf((char)('A'+i))), x+130,y+19+i*12,COLORS[i],false);
+        int line = y + 18;
+        for (int i = 0; i < drawing.routes().length; i++) {
+            var route = drawing.routes()[i];
+            String letter = String.valueOf((char) ('A' + i));
+            Component status = game.pipe != null
+                    ? t("research.heat_route", letter, Integer.bitCount(route.heated()))
+                    : t(route.end() == game.exits[i] ? "research.foldline_connected" : "research.foldline_open", letter);
+            g.drawString(getFont(), status, x + 130, line, COLORS[i], false);
+            line += 11;
+        }
+        if (game.pipe != null) {
+            int count = Integer.bitCount(drawing.heated());
+            g.drawString(getFont(), t("research.heat_count", count, game.pipe.rows() * 2), x + 130, line,
+                    count >= game.pipe.goal() ? COLORS[1] : INK, false);
+            g.drawString(getFont(), t("research.heat_goal", game.pipe.goal()), x + 130, line + 11, INK, false);
         }
         if (done) g.drawString(getFont(), t("research.foldline_won"), x+3,y+132,INK,false);
     }
@@ -113,9 +124,15 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
         Grid() { super(FoldlineDeskPanel.this); }
         @Override public boolean onMousePressed(MouseButton button) {
             if (!isMouseOver() || game==null || (button!=MouseButton.LEFT && button!=MouseButton.RIGHT)) return false;
-            int cell=(int)(getMouseX()/CELL)+7*(int)(getMouseY()/CELL);
-            for(int i=0;i<game.exits.length;i++) if(cell==game.entries[i] || cell==game.exits[i]) {
-                focus=focus==i ? -1 : i; return true;
+            int mx = (int) getMouseX(), my = (int) getMouseY();
+            int cell = mx / CELL + STRIDE * (my / CELL);
+            for (int i = 0; i < game.entries.length; i++) {
+                boolean source = game.pipe == null ? cell == game.entries[i]
+                        : Math.abs(mx - sourceX(0, i)) <= 6 && Math.abs(my - cy(0, game.entries[i])) <= 6;
+                if (source || (i < game.exits.length && cell == game.exits[i])) {
+                    focus = focus == i ? -1 : i;
+                    return true;
+                }
             }
             if(done || pending!=null) return true;
             for(int i=0;i<game.pads.length;i++) if(cell==game.pads[i]) {
@@ -125,70 +142,80 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
             }
             return true;
         }
-        private int cx(int x,int cell) { return x+CELL*(cell%7)+CELL/2; }
-        private int cy(int y,int cell) { return y+CELL*(cell/7)+CELL/2; }
-        @Override public void render(GuiGraphics g,int x,int y,int w,int h,RenderingHint rh) {
-            if(game==null) return;
-            g.fill(x,y,x+w,y+h,0xFFECE0C3);
-            for(int i=1;i<=5;i++) {
-                int d=i*CELL+CELL/2;
-                g.hLine(x+CELL,x+w-CELL,y+d,0xFFD3C8AE);
-                g.vLine(x+d,y+CELL,y+h-CELL,0xFFD3C8AE);
+        private int cx(int x,int cell) { return x+CELL*(cell%STRIDE)+CELL/2; }
+        private int cy(int y,int cell) { return y+CELL*(cell/STRIDE)+CELL/2; }
+        /** Two letters share the central cell. Draw and hit-test them at the same offsets. */
+        private int sourceX(int x, int ray) {
+            int center = cx(x, game.entries[ray]);
+            return game.pipe == null ? center : center + (ray == 0 ? -7 : 7);
+        }
+
+        @Override public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint rh) {
+            if (game == null) return;
+            g.fill(x, y, x + w, y + h, 0xFFECE0C3);
+            for (int i = 1; i < STRIDE - 1; i++) {
+                int d = i * CELL + CELL / 2;
+                g.hLine(x + CELL, x + w - CELL, y + d, 0xFFD3C8AE);
+                g.vLine(x + d, y + CELL, y + h - CELL, 0xFFD3C8AE);
             }
-            boolean heat = game.level == FoldlineGame.HEAT;
-            if (heat) drawPipe(g,x,y,game.heatMask(mirrors));
-            for(int ray=0;ray<game.entries.length;ray++) {
-                if(focus>=0 && focus!=ray) continue;
-                int[] previous={game.entries[ray]}; int color=heat ? 0xFFEC690D : COLORS[ray];
-                game.trace(mirrors,ray,p->{
-                    int a=previous[0];
-                    if(p!=a) {
-                        if(p/7==a/7) g.hLine(cx(x,a),cx(x,p),cy(y,p),color);
-                        else g.vLine(cx(x,p),cy(y,a),cy(y,p),color);
+            if (game.pipe != null) drawPipe(g, x, y, game.pipe);
+            for (int ray = 0; ray < drawing.routes().length; ray++) {
+                if (focus >= 0 && focus != ray) continue;
+                int[] cells = drawing.routes()[ray].cells();
+                for (int i = 1; i < cells.length; i++) {
+                    int a = cells[i - 1], b = cells[i];
+                    if (a / STRIDE == b / STRIDE) g.hLine(cx(x, a), cx(x, b), cy(y, a), COLORS[ray]);
+                    else g.vLine(cx(x, a), cy(y, a), cy(y, b), COLORS[ray]);
+                }
+            }
+            for (int i = 0; i < game.pads.length; i++) {
+                int xx = cx(x, game.pads[i]), yy = cy(y, game.pads[i]);
+                g.renderOutline(xx - 6, yy - 6, 13, 13, 0xFF9D927C);
+                char mirror = mirrors.charAt(i);
+                if (mirror != '0') for (int j = -4; j <= 4; j++) {
+                    int dy = mirror == '1' ? -j : j;
+                    g.fill(xx + j, yy + dy, xx + j + 1, yy + dy + 2, INK);
+                }
+            }
+            for (int i = 0; i < game.entries.length; i++)
+                port(g, sourceX(x, i), cy(y, game.entries[i]), i, true);
+            for (int i = 0; i < game.exits.length; i++)
+                port(g, cx(x, game.exits[i]), cy(y, game.exits[i]), i, false);
+        }
+
+        /** Pipe targets sit between mirror columns. A filled window carries the ink of its crossing ray. */
+        private void drawPipe(GuiGraphics g, int x, int y, FoldlineGame.Pipe pipe) {
+            int left = x + pipe.left() * CELL, right = x + pipe.right() * CELL;
+            int top = y + (pipe.top() - 1) * CELL + CELL / 2;
+            int bottom = top + (pipe.rows() + 1) * CELL;
+            int edge = 0xFF806D51;
+            g.fill(left - 1, bottom - 1, right + 1, bottom + 1, edge);
+            for (int arm = 0; arm < 2; arm++) {
+                int px = arm == 0 ? left : right;
+                g.fill(px - 1, top, px + 1, bottom, edge);
+                g.fill(px - 3, top - 1, px + 3, top + 1, edge);
+                for (int row = 0; row < pipe.rows(); row++) {
+                    int py = top + (row + 1) * CELL;
+                    int bit = pipe.bit(arm, row);
+                    boolean a = focus != 1 && (drawing.routes()[0].heated() & bit) != 0;
+                    boolean b = focus != 0 && (drawing.routes()[1].heated() & bit) != 0;
+                    if (!a && !b) {
+                        g.fill(px - 2, py - 6, px + 2, py + 7, 0xFFECE0C3);
+                        g.renderOutline(px - 2, py - 6, 4, 13, edge);
+                    } else {
+                        if (a) g.fill(px - 2, py - 6, px + 2, b ? py : py + 7, COLORS[0]);
+                        if (b) g.fill(px - 2, a ? py : py - 6, px + 2, py + 7, COLORS[1]);
                     }
-                    previous[0]=p;
-                });
-            }
-            for(int i=0;i<game.pads.length;i++) {
-                int xx=cx(x,game.pads[i]), yy=cy(y,game.pads[i]);
-                int r = heat ? 5 : 6;
-                g.renderOutline(xx-r,yy-r,2*r+1,2*r+1,0xFF9D927C);
-                char mirror=mirrors.charAt(i);
-                if(mirror!='0') for(int j=-4;j<=4;j++) {
-                    int dy=mirror=='1' ? -j : j; g.fill(xx+j,yy+dy,xx+j+1,yy+dy+2,INK);
-                }
-            }
-            if (heat) {
-                int a=cx(x,24), b=cy(y,24);
-                g.fill(a-7,b-7,a+8,b+8,0xFF713915);
-                g.fill(a-5,b-5,a+6,b+6,0xFFF7971B);
-                g.fill(a-3,b-3,a+4,b+4,0xFFFFF6A4);
-                return;
-            }
-            for(int i=0;i<game.entries.length;i++) {
-                port(g,x,y,game.entries[i],i,true);port(g,x,y,game.exits[i],i,false);
-            }
-        }
-        /** Copper bends connect the six cold/illuminated straight sections. */
-        private void drawPipe(GuiGraphics g,int x,int y,int mask) {
-            int left=x+2*CELL, right=x+5*CELL, bottom=y+5*CELL+8;
-            g.fill(left-1,bottom-1,right+2,bottom+2,0xFF975828);
-            for (int arm=0;arm<2;arm++) {
-                int px=arm==0?left:right;
-                g.fill(px-1,y+CELL+8,px+2,bottom,0xFF975828);
-                g.fill(px-3,y+CELL+7,px+4,y+CELL+10,0xFF693B21);
-                for (int row=0;row<3;row++) {
-                    int py=y+(2+row)*CELL+8;
-                    g.fill(px-2,py-6,px+3,py+7,0xFF4A4336);
-                    g.fill(px-1,py-5,px+2,py+6,(mask & 1 << (3*arm+row))==0 ? 0xFF27B6CC : 0xFFFFAD21);
                 }
             }
         }
-        private void port(GuiGraphics g,int x,int y,int cell,int ray,boolean source) {
-            int xx=cx(x,cell), yy=cy(y,cell), color=COLORS[ray];
-            if(source) g.fill(xx-6,yy-6,xx+7,yy+7,color);
-            else g.renderOutline(xx-6,yy-6,13,13,color);
-            g.drawString(getFont(),String.valueOf((char)('A'+ray)),xx-3,yy-4,source ? 0xFFFFF1D3 : color,false);
+
+        private void port(GuiGraphics g, int xx, int yy, int ray, boolean source) {
+            int color = COLORS[ray];
+            if (source) g.fill(xx - 6, yy - 6, xx + 7, yy + 7, color);
+            else g.renderOutline(xx - 6, yy - 6, 13, 13, color);
+            g.drawString(getFont(), String.valueOf((char) ('A' + ray)), xx - 3, yy - 4,
+                    source ? 0xFFFFF1D3 : color, false);
         }
     }
 }

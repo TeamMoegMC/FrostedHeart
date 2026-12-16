@@ -12,7 +12,7 @@
 | 开发称呼 | 配置 ID | 判定目标 |
 |---|---|---|
 | 风道 | `frostedresearch:airflow` | 让冷风经过炭床并从炉顶排出 |
-| 转镜子 | `frostedresearch:foldline` | 用限额内的镜片将每条线接到同字母出口 |
+| 转镜子 | `frostedresearch:foldline` | 用限额内的镜片接通同字母出口，或让规定数量的管段受热 |
 | 填满的拼图 | `frostedresearch:nesting_fill` | 铺满整个凹槽，盘内可剩件 |
 | 用完零件的拼图 | `frostedresearch:nesting_pack` | 装入所有零件，槽内可留空 |
 
@@ -50,10 +50,15 @@
 | 0（默认） | 双线 | 2 | 7 | 3 |
 | 1 | 交错 | 2 | 8 | 4 |
 | 2 | 三线 | 3 | 9 | 5 |
+| 3 | U 型管 | 2 | 8 | 4 |
 
-左页说明如何将热辐射从实心字母反射到同字母出口。底稿已接通 A 线。玩家左键切换空位、正斜镜和反斜镜，右键清除。实心字母表示入口，空框表示出口，点击字母可只看该线，再点恢复全图。盘面提供撤销、恢复底稿和同难度换题。三档各有 32 份基础图，开题时随机选择横纵位置、方向与转置。图纸生成与镜片调整均无纸笔消耗。
+所有图纸共用镜位和操作。左键切换空位、正斜镜和反斜镜，右键清除。点击字母可只看该线，再点恢复全图。玩家可以撤销或恢复底稿。图纸生成与镜片调整均无纸笔消耗。
 
-每个任务需要一次定稿。服务器检查镜片总数与所有实际出口，接受任意符合条件的布局。定稿后记录本次研究的任务完成，回到研究页按阶段要求继续。未定稿时，在同一张绘图台上重开同一研究任务会续上上次的题目和镜片。不同绘图台各存自己的草稿，完成情况属于队伍。
+0 至 2 级从实心字母出发，接通同字母空框。底稿已接通 A 线。每级有 32 份基础图，开题时随机选择横纵位置、方向与转置，可以同难度换题。3 级的 A、B 从塔芯中央分别向左右发出，穿过的管段填上对应墨色。六段中至少四段受热即可，重复穿过同一段只计一次。固定图纸不能换题。
+
+四级图纸都由 [FoldlineGame](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/FoldlineGame.java) 读取内置的 [patterns.json](../../src/main/resources/data/frostedresearch/foldline/patterns.json)。指定 `directions` 时，`pads`、`entries`、`exits` 直接使用 7×7 网格中从左上角 0 开始的行优先编号，方向 0 至 3 依次向上、右、下、左。`pipe.left` 和 `pipe.right` 表示管臂右侧的列号，`top`、`rows` 和 `goal` 分别指定首行、每臂段数和达标段数。
+
+每个任务需要一次定稿。服务器用 `FoldlineGame.evaluate` 重算镜片总数和线路，接受任意符合目标的布局。定稿后记录本次研究的任务完成，回到研究页按阶段要求继续。未定稿时，在同一张绘图台上重开同一研究任务会续上上次的题目和镜片。不同绘图台各存自己的草稿，完成情况属于队伍。
 
 试玩命令为 `/knowledge grant idea frostedresearch:foldline_debug`。打开绘图台，在研究页开启「调试：折线图纸」，选任一档点击「校核图纸」。三项都定稿后可完成项目。示例定义见 [foldline_debug.json](../../src/main/resources/data/frostedresearch/frostedresearch/knowledge/projects/foldline_debug.json)。
 

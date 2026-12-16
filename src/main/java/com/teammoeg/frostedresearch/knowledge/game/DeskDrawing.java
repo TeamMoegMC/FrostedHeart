@@ -5,4 +5,5 @@ public interface DeskDrawing {
     String initialLayout();
     boolean valid(String layout);
     boolean solved(String layout);
+    default boolean canReroll() { return true; }
 }
