@@ -97,6 +97,14 @@ continue 的注册当前使用字面量 chapter/act，却读取同名字符串�
 
 旧脚本的 `@objectiveReturn` 等价于 `@end`，`@objectiveGoto stage=reply` 等价于 `@end next=reply`。`@objectiveResume`、`@objectiveReset`、`@objectiveComplete`、`@objectiveFail` 分别保留原有的显式覆盖。迁移前先检查任务配置，已有相同去向时只写 `@end`。
 
+### 任务专注与中途加入
+
+`ObjectiveRegistry.parse` 将顶层 `force_focus` 读入 `Definition.forceFocus`，默认值为 `false`。`ObjectiveScreen` 的 Chorda `CheckBox` 用 `ObjectivePackets.Action` 发送 `focus` 和 `unfocus`。`ObjectiveManager.action` 只接受已解锁且未结束的非强制个人任务，偏好保存为 `objectives.<id>.focus`。快照中的 `focus` 包含配置强制值，`forceFocus` 指示只读。前台以 `tracked` 为准，未追踪条目的偏好不阻止插播。
+
+切换、重新绑定及勾选时，`applyFocus` 通过 `TeamObjectives.leaveExcept` 从其他队列段移除读者及票。新段通过 `canRead` 筛选。`continuePersonal` 保留被延后的个人 fallback。`trackingLocked` 允许主动切入或切出专注，切走时清理旧段和临时追踪备份。
+
+`advanceTeam` 每 tick 对已解锁的强制团队任务调用 `joinForcedTeam`，包括等待条件与播放中的阶段。自动切换前保留原 `$return`。新读者从段首加入，清除 `round.since`，保留选票。`round.decisions` 按结算顺序保存目标，玩家本地 `decisions` 记录已跟随的个数。`replayDecision` 让后来者依次跟随旧分支，到达尚未决出的选项才计票。脚本各语言版本应保持相同选择顺序。
+
 ### 团队任务的服务端执行
 
 `ObjectiveRegistry.condition` 将定义上的 `ftb_quest` 传入 `PlayerTriggers.parse`，只为内联 FTB 条件提供默认任务 ID。`ObjectiveManager.snapshot` 在 FTBQ 可用时同步 `ftbQuest` 长整数。`ObjectiveScreen.install` 通过 `StringTextComponentParser` 解析日志中的翻译键，日志按钮复用 `FTBQCompat.openQuest`。
@@ -107,7 +115,7 @@ continue 的注册当前使用字面量 chapter/act，却读取同名字符串�
 
 `ScenarioCommonEvents.tickTeams` 在服务端 tick 末尾调用 `ObjectiveManager.tickTeams`，按在线玩家当前的 Chorda 团队组件分组。`advanceTeam` 每阶段只推进一次时钟，使用各个队员的坐标、交互和个人旗标调用 `Instance.evaluate`，按同一触发表的优先级选出一条。无脚本直接转移。有脚本的条目保存 `round.id`、`round.members`，进入队列。成员表以玩家 UUID 为键，布尔值记录是否读完，离线或退队时从所有待播段移除。
 
-`playTeam` 仅在轮到此段时保存玩家的 `objectives.$return` 并切换追踪。空字符串表示之前没有追踪。个人 `Act` 负责脚本变量、返回栈和恢复点。各成员的 `Instance.finish` 报告本人的结束状态，全部结束后只调用一次 `Instance.commit`。下一段沿用原追踪备份，队列清空后 `continuePersonal` 处理个人 fallback 并由 `restoreTracking` 恢复原目标。
+普通团队任务的 `playTeam` 仅在轮到此段时保存玩家的 `objectives.$return` 并切换追踪。空字符串表示之前没有追踪。每人的 `Act` 保留个人变量、返回栈和恢复点。各成员的 `Instance.finish` 报告本人的结束状态，全部结束后只调用一次 `Instance.commit`。下一段沿用原追踪备份，队列清空且专注解除后 `continuePersonal` 处理个人 fallback 并由 `restoreTracking` 恢复原目标。
 
 聊天框和全屏对话统一经 `FHScenarioClient.clickLink` 发送 `C2SLinkClickedPacket`。服务端只查询前台 Act 的链接。`ObjectiveManager.choosing` 在团队选项等待时拦截普通继续包。`TeamObjectives.vote` 按到达顺序保存玩家与 `ExecuteTarget`，`poll` 按 `@wc id=...` 或文件和节点位置核对同一选择点。全票立即结束，部分票在全员到达且无新票 200 tick 后结束。按最终总数和首次得票顺序取胜者，`Act.followVote` 保存分支恢复点并跳转。普通翻页独立。`ScenarioParser` 为 `CriticalNode` 配对并计算跳过位置，`round.claims` 记录各临界区首次进入者。
 
@@ -139,9 +147,13 @@ continue 的注册当前使用字面量 chapter/act，却读取同名字符串�
 
 `Instance.triggerElapsed` 返回 `(hitAt 或当前阶段 elapsed) - start`，单位为服务端 tick。缺省 `start` 为 0，`hitAt` 是命中时的阶段计时。条件判断和日志共用该间隔。`PlayerTriggers.Delay` 使用 `elapsed >= ticks` 判断等待完成。阶段切换和触发器结算使旧快照失效，常规进度仍每 10 tick 检查一次。操作范围见[管理员调试](stages.md#管理员调试)。
 
-## 变量和标记（2026-12-15）
+## 变量和标记（2026-12-16）
 
-ScenarioFlags.set 发布玩家 flag 边沿，PlayerTriggers 按 JSON flag 索引监听。flags 和 $flagState 保存开关、所属章节及已消费的定义 ID。重连只恢复未完成条件，计时和移动起点重新计算。重载后的新监听器需下一次置真才能激活。
+`ScenarioFlags.set` 按传入的 Act ID 选择写入表。玩家和团队各自持有 `flags` 和 `$flagState`。团队开关共用，监听进度按执行人的 UUID 分开。每人首次执行同一轮置真时可登记自己的等待。`PlayerTriggers.Subscription` 按团队对象区分同名标记，团队清除只取消本队对应订阅。`bindTeam` 仅恢复本人未消费的回调。重连重新计算等待和位移。
+
+`PlayerTriggers.Sample` 携带个人标记、团队组件和任务类型。默认个人任务取个人或团队任一为真，团队任务只查团队。显式 `scope` 和 `min` 见[条件说明](stages.md#团队与个人标记)。`participant_flag` 始终筛选每位读者的个人标记。
+
+`TeamObjectives.flagCount` 按 `AbstractTeam.getMemberIds()` 遍历成员。FTB 适配器使用 `Team.getMembers()`，单人队伍使用所有者。在线时读取玩家 Scenario 能力，离线时按需从 `playerdata/<uuid>.dat` 的 `ForgeCaps.frostedheart:scenario.vars.flags` 读取。离线标记只在内存中缓存，玩家绑定队伍或退出时清除。人数按标记缓存一个服务端 tick，个人写入时立即失效。
 
 ScriptExpression 编译表达式并缓存最近 512 项，表达式不持有玩家状态。ScriptValues 以原生 NBT 数字、字符串和复合标签保存值，混合数组使用每项带 $fh:value 的 ListTag，null 使用 $fh:null 标记。脚本对象应避开这两个保留键。ScenarioParser 在解析时配对循环，LoopNode 通过程序位置跳转，执行预算仍由 ScenarioConductor 管理。
 
@@ -151,6 +163,8 @@ ScenarioParser 在剧情分词前识别独占一行的 script/endscript。无目
 
 PlayerTriggers.Group 在 Session.arm 时通过 Condition.bind 递归分配每个订阅的累计状态。每次检查都访问尚未完成的子组，避免外层条件暂时不成立时漏掉内部交互。JSON 示例见使用指南的必做条件与任选条件。
 
-### 任务作用域（2026-12-15）
+### 任务作用域和个人插段（2026-12-16）
 
-ScenarioConductor.objective(id) 以保留章节 $objectives 和任务 ID 查找 Act。Act.variables(ctx) 选择变量表，局部数据保存在该 Act 的 locals 复合标签。命令和节点通过 ScenarioCommandContext.variables()/assign() 读写，避免使用共享上下文的 getVarData() 绕过当前执行线程。表达式缓存不持有变量表。global 解析到玩家原有变量表。
+`Act.variables` 和 `ObjectiveManager.variables` 根据当前任务绑定选择 `ObjectiveVariables`。个人局部仍在玩家 `$objectives` Act 的 `locals`，个人全局在玩家 `vars`。团队局部在 `team_objectives` 的任务状态 `locals`，团队全局在同一组件的 `$vars`。每个执行人有独立视图，底层团队 NBT 共用。旧存档中同一团队任务的个人值留在 `personalTask`，不自动合并。调试重置清理任务局部值，保留全局值。
+
+`ActCommand.personal` 调用 `ObjectiveManager.personal`。父 Act 以 `continuation` 和调用栈保存下一节点，暂停并交出前台。`ScenarioConductor.personal(id)` 使用 `$personal` 章节独立保存选项、请求、队列与恢复点，读写父任务的个人变量。只有父 Act 参与投票和团队临界区。`Instance.resumeStory` 等子 Act 空闲后恢复父 Act。强制完成、退出本段或作用域切换会清理子 Act。已发布脚本改动节点顺序会影响按位置保存的返回点。

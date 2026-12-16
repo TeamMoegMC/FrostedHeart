@@ -93,7 +93,8 @@ public final class ObjectiveManager {
             }
             var info = task.progress(edge.id());
             if (info.getBoolean("consumed") || info.getBoolean("hit")) return;
-            if (!task.def.team() && !edge.script().isBlank() && !data.contains("$return")) select(task, player);
+            if (!task.def.team() && !edge.script().isBlank() && !data.contains("$return") && !focused())
+                select(task, player);
             task.markHit(info);
             if (!task.def.team()) task.start(edge);
             else task.state.putString("force", edge.id());
@@ -104,9 +105,36 @@ public final class ObjectiveManager {
 
     public ObjectiveManager(ScenarioConductor conductor) { this.conductor = conductor; }
 
+    /** Resolve the current binding on each access so switching teams never leaves an old writable view. */
+    public ObjectiveVariables variables(String id, ObjectiveVariables personal) {
+        var task = running.get(id);
+        if (task == null || !task.def.team()) return personal;
+        if (task.shared == null || task.shared.personalTask() != personal.getExecutionData()) {
+            task.shared = new ObjectiveVariables(this, team.globals, personal);
+            task.shared.load(child(task.state, "locals"));
+        }
+        return task.shared;
+    }
+
+    public int flagCount(String name) { return team == null ? 0 : team.flagCount(player(), name); }
+
+    public TeamObjectives teamVariables() { return team; }
+
+    /** Reading a player's effective flags must never copy team truth into their saved personal data. */
+    public CompoundTag effectiveFlags(CompoundTag personal) {
+        if (team == null || team.flags().isEmpty()) return personal;
+        var effective = personal.copy();
+        var shared = team.flags();
+        for (String name : shared.getAllKeys())
+            if (shared.getBoolean(name) || !effective.contains(name)) effective.putBoolean(name, shared.getBoolean(name));
+        return effective;
+    }
+
     /** Retire even the last online participant without discarding a server shutdown checkpoint. */
     public void leaveTeamPlayback(ServerPlayer player) {
-        if (team != null && player.serverLevel().getServer().isRunning()) team.leave(player.getStringUUID());
+        if (team == null) return;
+        team.forgetOffline(player.getUUID());
+        if (player.serverLevel().getServer().isRunning()) team.leave(player.getStringUUID());
     }
     public void interact() {
         interacted = true;
@@ -155,13 +183,17 @@ public final class ObjectiveManager {
     }
 
     public void advance(ServerPlayer player, Map<String, Definition> definitions) {
-        var holder = ObjectiveRegistry.hasTeams() ? CTeamDataManager.get(player) : null;
+        var holder = definitions.isEmpty() ? null : CTeamDataManager.get(player);
         var context = holder == null ? null : holder.getData(FHSpecialDataTypes.TEAM_OBJECTIVES);
         if (registry != definitions || team != context || team != null && teamGeneration != team.generation) {
             if (tracked != null && (team != context && tracked.def.team() || !definitions.containsKey(tracked.def.id())))
                 select(null, player);
+            boolean changedTeam = team != context;
             team = context;
-            if (team != null) teamGeneration = team.generation;
+            if (team != null) {
+                teamGeneration = team.generation;
+                team.forgetOffline(player.getUUID());
+            }
             registry = definitions;
             running.clear();
             tracked = null;
@@ -185,6 +217,8 @@ public final class ObjectiveManager {
                 if (tracked == null && task.available()) tracked = task;
                 else task.local.remove("tracked");
             }
+            applyFocus();
+            if (changedTeam) ((ActScenarioContext) conductor.getContext()).flags.bindTeam(team);
             reconcileQuests(player);
             if (data.contains("$return") && (tracked == null || tracked.def.team() && !tracked.participating()))
                 continuePersonal();
@@ -197,7 +231,7 @@ public final class ObjectiveManager {
         interactionOwner = null;
         // Only an unlock in this pass may fill an empty tracker. Loading an existing stage is not an unlock.
         if (tracked == null && newlyVisible != null && !data.contains("$return")) select(newlyVisible, player);
-        if (team == null || team.nextAvailable(registry).isEmpty()) continuePersonal();
+        if (focused() || team == null || team.nextAvailable(registry).isEmpty()) continuePersonal();
     }
 
     /** FTBQ can finish while a player is offline, or before the client has enabled scripts. */
@@ -264,6 +298,7 @@ public final class ObjectiveManager {
             interactionOwner = null;
         }
         if (task.def.team()) task.local.remove("pending");
+        cancelPersonal(id);
         task.buttons.clear();
         stories.remove(id);
         var act = conductor.acts.get(ActNamespace.objective(id));
@@ -274,12 +309,16 @@ public final class ObjectiveManager {
         last = null;
     }
 
-    /** Personal fallback segments run automatically, but never interrupt a team queue. */
+    /** A focused story retains the foreground. Other personal fallbacks keep their saved FIFO position. */
     private void continuePersonal() {
+        if (focused()) {
+            if (!tracked.def.team() && tracked.fallback()) tracked.resumeStory();
+            return;
+        }
         for (String id : stories) {
             var task = running.get(id);
             if (task == null || task.def.team() || !task.fallback()) continue;
-            if (!data.contains("$return")) data.putString("$return", tracked == null ? "" : tracked.def.id());
+            rememberTracking();
             if (tracked != task) select(task, player());
             else task.resumeStory();
             return;
@@ -288,6 +327,7 @@ public final class ObjectiveManager {
     }
 
     private void discardStory(String id) {
+        cancelPersonal(id);
         stories.remove(id);
         data.getCompound(id).remove("pending");
         var act = conductor.acts.get(ActNamespace.objective(id));
@@ -310,25 +350,60 @@ public final class ObjectiveManager {
         for (var group : groups.values()) group.values().iterator().next().advanceTeam(group);
     }
 
+    private boolean focused() {
+        return tracked != null && tracked.focused();
+    }
+
+    /** A reader already enrolled before focus was enabled must not hold up a later vote or completion. */
+    private void applyFocus() {
+        if (team != null && focused()) team.leaveExcept(member(), tracked.def.id());
+    }
+
     /** Filter the audience only. Quest progress and stage conditions still belong to the entire team. */
     private boolean canRead(Definition def) {
+        if (focused() && !tracked.def.id().equals(def.id())) return false;
         return def.participantFlag().isBlank() || conductor.getContext().getVarData().getExecutionData()
                 .getCompound("flags").getBoolean(def.participantFlag());
+    }
+
+    /** Hold the team objective across stages, even between scripts. A previously focused task wins. */
+    private void joinForcedTeam(Instance task) {
+        if (tracked != task) {
+            if (!canRead(task.def)) return;
+            rememberTracking();
+            if (tracked != null && tracked.def.team() && tracked.participating()) cancelStory(tracked.def.id());
+            select(task, player());
+        }
+        if (!task.state.contains("round")) return;
+        var round = task.round();
+        if (!round.getCompound("members").contains(member()) && canRead(task.def)) {
+            TeamObjectives.join(round, member());
+            last = null;
+        }
+    }
+
+    private void rememberTracking() {
+        if (!data.contains("$return")) data.putString("$return", tracked == null ? "" : tracked.def.id());
     }
 
     private void advanceTeam(Map<String, ObjectiveManager> online) {
         team.retainOnline(online.keySet());
         for (var task : running.values()) {
-            if (!task.def.team() || task.state.contains("result") || task.state.contains("pending")) continue;
+            if (!task.def.team()) continue;
             String id = task.def.id();
-            task.state.putInt("elapsed", task.elapsed() + 1);
+            if (task.state.contains("result") && !task.fallback()) continue;
             boolean locked = !task.state.contains("stage");
             Edge winner = null;
-            for (var manager : online.values()) {
-                // Hits are shared; the last evaluation sees every hit and resolves priority in definition order.
-                winner = manager.running.get(id).evaluate(manager.player());
-                if (locked && task.state.contains("stage")) break;
+            if (!task.state.contains("pending")) {
+                task.state.putInt("elapsed", task.elapsed() + 1);
+                for (var manager : online.values()) {
+                    // Hits are shared; the last evaluation sees every hit and resolves priority in definition order.
+                    winner = manager.running.get(id).evaluate(manager.player());
+                    if (locked && task.state.contains("stage")) break;
+                }
             }
+            if (task.def.forceFocus() && task.state.contains("stage"))
+                for (var manager : online.values()) manager.joinForcedTeam(manager.running.get(id));
             if (winner != null) {
                 task.state.remove("force");
                 task.start(winner);
@@ -358,16 +433,20 @@ public final class ObjectiveManager {
                 if (members.getBoolean(key)) continue;
                 readers++;
                 var act = manager.conductor.objective(id);
-                if (!manager.choosing(act) || !round.getString("event").equals(choiceKey(act))) ready = false;
+                if (!manager.choosing(act)) ready = false;
+                else if (task.def.forceFocus() && manager.replayDecision(act, round)) ready = false;
+                else if (!round.getString("event").equals(choiceKey(act))) ready = false;
             }
             if (readers != 0) {
                 var target = TeamObjectives.poll(round, readers, ready, player().serverLevel().getGameTime());
                 if (target != null) {
+                    if (task.def.forceFocus()) TeamObjectives.recordDecision(round, target);
                     for (String key : members.getAllKeys()) {
                         if (members.getBoolean(key)) continue;
                         var manager = online.get(key);
                         var act = manager.conductor.objective(id);
                         act.followVote(manager.conductor.getContext(), target);
+                        if (task.def.forceFocus()) manager.tracked.local.putInt("decisions", TeamObjectives.decisionCount(round));
                         manager.last = null;
                     }
                 }
@@ -379,6 +458,7 @@ public final class ObjectiveManager {
             for (var manager : online.values()) {
                 manager.stories.remove(id);
                 manager.data.getCompound(id).remove("pending");
+                manager.data.getCompound(id).remove("decisions");
             }
         }
         for (var manager : online.values())
@@ -397,10 +477,22 @@ public final class ObjectiveManager {
         }
     }
 
+    /** Late readers follow settled choices in order, even when a loop visits the same choice twice. */
+    private boolean replayDecision(Act act, CompoundTag round) {
+        int index = tracked.local.getInt("decisions");
+        if (index >= TeamObjectives.decisionCount(round)) return false;
+        act.followVote(conductor.getContext(), TeamObjectives.decision(round, index));
+        tracked.local.putInt("decisions", index + 1);
+        last = null;
+        return true;
+    }
+
     private void playTeam(String id) {
         var task = running.get(id);
         if (!task.participating()) {
-            if (!data.contains("$return")) data.putString("$return", tracked == null ? "" : tracked.def.id());
+            cancelPersonal(id);
+            rememberTracking();
+            task.local.remove("decisions");
             task.local.putString("pending", task.round().getString("id"));
             stories.add(id);
             var act = conductor.objective(id);
@@ -419,6 +511,34 @@ public final class ObjectiveManager {
         last = null;
     }
 
+    /** Start an independent personal interpreter. Its parent remains a reader until the team script ends. */
+    public void personal(ScenarioThread thread, String file, String label) {
+        if (tracked == null || !tracked.def.team() || !tracked.participating()
+                || conductor.objective(tracked.def.id()) != thread)
+            throw new IllegalStateException("@personal requires a playing team objective");
+        if (file == null || file.isBlank()) {
+            if (label == null || label.isBlank()) throw new IllegalArgumentException("@personal requires s or l");
+            file = thread.getScenario().name();
+        }
+        var context = conductor.getContext();
+        var script = context.loadScenario(file);
+        if (label != null && !script.labels().containsKey(label)) label = "*" + label;
+        if (script.pieces().isEmpty() || label != null && !script.labels().containsKey(label))
+            throw new IllegalArgumentException("Missing personal script " + file + "#" + label);
+        var target = new ExecuteTarget(file, label);
+        conductor.objective(tracked.def.id()).suspendForPersonal(context);
+        tracked.local.putBoolean("personal", true);
+        conductor.personal(tracked.def.id()).startPersonal(context, target);
+        last = null;
+    }
+
+    private void cancelPersonal(String id) {
+        if (!data.getCompound(id).getBoolean("personal")) return;
+        data.getCompound(id).remove("personal");
+        conductor.pauseObjective(id);
+        conductor.personal(id).cancelObjective();
+    }
+
     /** Only link choices on the currently playing team act participate in a ballot. */
     public boolean choosing(Act act) {
         return tracked != null && tracked.def.team() && tracked.participating()
@@ -434,6 +554,7 @@ public final class ObjectiveManager {
     public boolean vote(Act act, ExecuteTarget target) {
         if (tracked == null || !tracked.def.team() || conductor.objective(tracked.def.id()) != act) return false;
         if (choosing(act)) {
+            if (tracked.local.getInt("decisions") < TeamObjectives.decisionCount(tracked.round())) return true;
             TeamObjectives.vote(tracked.round(), member(), choiceKey(act), target);
             last = null;
         }
@@ -458,6 +579,7 @@ public final class ObjectiveManager {
         tracked = next;
         if (next != null) {
             next.local.putBoolean("tracked", true);
+            applyFocus();
             if (!next.def.team()) next.resumePosition(player);
             next.resumeStory();
         }
@@ -472,11 +594,26 @@ public final class ObjectiveManager {
     public void action(String id, String action) {
         var task = running.get(id);
         if (task == null || !task.state.contains("stage")) return;
-        if ("track".equals(action) && !task.state.contains("result") && !data.contains("$return")) {
-            select(task == tracked ? null : task, (ServerPlayer) conductor.getContext().player());
+        if ("focus".equals(action) || "unfocus".equals(action)) {
+            if (task.def.team() || task.def.forceFocus() || task.state.contains("result")) return;
+            task.local.putBoolean("focus", "focus".equals(action));
+            if (task == tracked) applyFocus();
+        } else if ("track".equals(action) && !task.state.contains("result") && !trackingLocked(task)) {
+            var next = task == tracked ? null : task;
+            data.remove("$return");
+            if (tracked != null && tracked.def.team() && (tracked.focused() || tracked.participating())) {
+                team.leave(member());
+                cancelStory(tracked.def.id());
+            }
+            select(next, player());
         } else if ("archive".equals(action) && task.state.contains("result"))
             task.local.putBoolean("archived", !task.local.getBoolean("archived"));
         last = null;
+    }
+
+    /** A deliberate switch into or out of focus takes precedence over a temporary playback lock. */
+    private boolean trackingLocked(Instance target) {
+        return data.contains("$return") && !focused() && !target.focused();
     }
 
     /**
@@ -571,13 +708,15 @@ public final class ObjectiveManager {
             row.putString("status", locked ? "locked" : task.state.contains("result") ? task.state.getString("result")
                     : task.state.contains("pending") ? task == tracked && pending(task.def.id()) ? "scripting" : "paused" : "active");
             row.putBoolean("tracked", task == tracked);
+            if (task.focused()) row.putBoolean("focus", true);
+            if (task.def.forceFocus()) row.putBoolean("forceFocus", true);
             row.putBoolean("archived", task.local.getBoolean("archived"));
             if (task.def.team()) {
                 TeamObjectives.describe(row, task.round(), member(), player.serverLevel().getGameTime());
                 if (task == tracked && task.participating() && choosing(conductor.objective(task.def.id())))
                     row.putBoolean("choosing", true);
             }
-            if (data.contains("$return")) row.putBoolean("teamPlayback", true);
+            if (trackingLocked(task)) row.putBoolean("teamPlayback", true);
             boolean editable = admin && !task.state.contains("pending");
             if (admin && (editable || !task.def.team() && task != tracked && !task.fallback()))
                 row.putString("reset", task.button("reset"));
@@ -623,6 +762,7 @@ public final class ObjectiveManager {
         // Only valid for this rendered stage. Discard on every transition or reload.
         final Map<String, String> buttons = new HashMap<>();
         final Definition def;
+        ObjectiveVariables shared;
         final CompoundTag state;
         final CompoundTag local;
         final Map<String, PlayerTriggers.Condition> bound;
@@ -638,6 +778,7 @@ public final class ObjectiveManager {
                     if (!saved.contains(edge.id())) restart(edge.id());
             }
         }
+        boolean focused() { return def.forceFocus() || !def.team() && local.getBoolean("focus"); }
         boolean available() {
             return fallback() || state.contains("stage") && !state.contains("result") && !local.getBoolean("archived");
         }
@@ -760,7 +901,7 @@ public final class ObjectiveManager {
             boolean actions = def.team() || locked || this == tracked;
             var sample = new PlayerTriggers.Sample(player, actions ? origin(player) : player.position(), elapsed(),
                     def.team() ? teamInteraction : locked ? interacted : def.id().equals(interactionOwner),
-                    conductor.getContext().getVarData().getExecutionData().getCompound("flags"), actions);
+                    conductor.getContext().getVarData().getExecutionData().getCompound("flags"), actions, team, def.team());
             if (locked) {
                 if (bound.computeIfAbsent("", key -> def.visible().bind(progress(key))).matches(sample)) {
                     enter(def.initial());
@@ -781,7 +922,7 @@ public final class ObjectiveManager {
                         if (def.team() && info.contains("origins") && !origin.contains("x")) setOrigin(origin, player);
                         var base = origin.contains("x") ? readOrigin(origin) : sample.origin();
                         input = new PlayerTriggers.Sample(player, base, triggerElapsed(info),
-                                sample.interacted(), sample.flags(), actions);
+                                sample.interacted(), sample.flags(), actions, team, def.team());
                     }
                     if (bound.computeIfAbsent(edge.id(), key -> edge.condition().bind(info)).matches(input))
                         markHit(info);
@@ -816,6 +957,18 @@ public final class ObjectiveManager {
             if (!state.contains("pending")) return;
             if (def.team() && (!participating() || round().getCompound("members").getBoolean(member()))) return;
             var act = conductor.objective(def.id());
+            if (def.team() && local.getBoolean("personal")) {
+                var child = conductor.personal(def.id());
+                if (child.getStatus() == RunStatus.PAUSED && !child.resumeObjective(conductor.getContext()))
+                    child.cancelObjective();
+                if (!child.idle()) return;
+                local.remove("personal");
+                if (child.scriptFailed()) {
+                    act.stop();
+                    finish("$fail");
+                    return;
+                }
+            }
             if (act.idle()) {
                 finish(act.scriptFailed() ? "$fail" : null);
                 return;

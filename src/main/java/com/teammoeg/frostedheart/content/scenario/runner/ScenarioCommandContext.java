@@ -34,7 +34,7 @@ public record ScenarioCommandContext(ScenarioContext context,ScenarioThread thre
     public void assign(String path, net.minecraft.nbt.Tag value) {
         var vars = variables();
         ScriptExpression.assign(vars, path, value, context instanceof ActScenarioContext player
-                ? name -> player.flags.set(name, ScriptValues.truth(value), thread.getRunId()) : null);
+                ? (name, personal) -> player.flags.set(name, ScriptValues.truth(value), thread.getRunId(), personal) : null);
     }
 
     public net.minecraft.nbt.Tag value(String exp) {

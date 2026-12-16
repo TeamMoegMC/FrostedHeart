@@ -17,7 +17,7 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
     static final Set<String> DESTINATIONS = Set.of("$resume", "$complete", "$fail", "$reset");
     public record Definition(String id, String name, String description, String hint, String category, String icon,
                              Condition visible, String initial, Map<String, Stage> stages, boolean team,
-                             String ftbQuest, String fallback, String participantFlag) {}
+                             String ftbQuest, String fallback, String participantFlag, boolean forceFocus) {}
     public record Stage(String description, List<Edge> edges) {}
     public record Edge(String id, String name, String progress, String icon, boolean visible, boolean once, int priority,
                        Condition condition, String script, String next) {}
@@ -101,6 +101,7 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
         return new Definition(id, getAsString(json,"name",id), getAsString(json,"description",""),
                 getAsString(json,"hint",""), getAsString(json,"category",""), getAsString(json,"icon","minecraft:book"),
                 visible, initial, Map.copyOf(stages), getAsBoolean(json, "team", false),
-                quest, getAsString(json, "fallback", ""), getAsString(json, "participant_flag", ""));
+                quest, getAsString(json, "fallback", ""), getAsString(json, "participant_flag", ""),
+                getAsBoolean(json, "force_focus", false));
     }
 }

@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.*;
 import net.minecraft.nbt.CompoundTag;
 import com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveRegistry;
+import com.teammoeg.frostedheart.content.scenario.objectives.TeamObjectives;
 import net.minecraftforge.fml.loading.FMLPaths;
 import java.util.function.Consumer;
 import com.google.gson.*;
@@ -48,7 +49,10 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
     /** Read-only snapshot for objective lists. Rendering never evaluates a condition. */
     public record Display(ResourceLocation id, String name, Optional<String> progress) {}
     public record Sample(ServerPlayer player, Vec3 origin, int elapsed, boolean interacted,
-                         CompoundTag flags, boolean actionsEnabled) {
+                         CompoundTag flags, boolean actionsEnabled, TeamObjectives team, boolean teamTask) {
+        public Sample(ServerPlayer player, Vec3 origin, int elapsed, boolean interacted, CompoundTag flags, boolean actionsEnabled) {
+            this(player, origin, elapsed, interacted, flags, actionsEnabled, null, false);
+        }
         public Sample(ServerPlayer player, Vec3 origin, int elapsed, boolean interacted, CompoundTag flags) {
             this(player, origin, elapsed, interacted, flags, true);
         }
@@ -225,14 +229,27 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
             case "flag" -> {
                 String name = GsonHelper.getAsString(obj, "name");
                 boolean expected = GsonHelper.getAsBoolean(obj, "value", true);
+                String scope = GsonHelper.getAsString(obj, "scope", "auto");
+                if (!Set.of("auto", "team", "personal", "count").contains(scope))
+                    throw new JsonParseException("Unknown flag scope " + scope);
+                int min = GsonHelper.getAsInt(obj, "min", 1);
                 yield sample -> {
                     CompoundTag flags = sample.flags;
+                    TeamObjectives team = sample.team;
                     if (flags == null) {
                         var owner = com.teammoeg.frostedheart.content.scenario.FHScenario.getNullable(sample.player);
                         if (owner == null) return false;
                         flags = owner.getContext().getVarData().getExecutionData().getCompound("flags");
+                        if (team == null) team = owner.objectives.teamVariables();
                     }
-                    return flags.getBoolean(name) == expected;
+                    boolean shared = team != null && team.flags().getBoolean(name);
+                    boolean actual = switch (scope) {
+                        case "team" -> shared;
+                        case "personal" -> flags.getBoolean(name);
+                        case "count" -> team != null && team.flagCount(sample.player, name) >= min;
+                        default -> shared || !sample.teamTask && flags.getBoolean(name);
+                    };
+                    return actual == expected;
                 };
             }
             case "interact" -> sample -> sample.actionsEnabled() && sample.interacted();
@@ -281,25 +298,43 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
         return QuestConditions.create(type, quest, task);
     }
 
-    private record Subscription(String flag, ResourceLocation id) {}
+    private record Subscription(String flag, ResourceLocation id, TeamObjectives team) {}
+
+    /** Leaving a team must not cancel personal listeners with the same name. */
+    public static void clearTeamSubscriptions(ServerPlayer player) {
+        var session = sessions.get(player);
+        if (session != null) session.entries.keySet().removeIf(key -> key instanceof Subscription s && s.team != null);
+    }
 
     /** Observe a flag change. A rising edge creates at most one wait per JSON definition. */
     public static void flagChanged(ServerPlayer player, String name, boolean enabled, Set<String> completed,
                                    Consumer<Definition> onComplete) {
-        observe(player, name, enabled, completed, listeners.getOrDefault(name, List.of()), onComplete);
+        flagChanged(player, null, name, enabled, completed, onComplete);
+    }
+
+    public static void flagChanged(ServerPlayer player, TeamObjectives team, String name, boolean enabled, Set<String> completed,
+                                   Consumer<Definition> onComplete) {
+        observe(player, team, name, enabled, completed, listeners.getOrDefault(name, List.of()), onComplete);
     }
 
     /** Compatibility flag with a per-script target supplied by old wait commands. */
     public static void observe(ServerPlayer player, String name, boolean enabled, Set<String> completed,
                                List<Definition> definitions, Consumer<Definition> onComplete) {
+        observe(player, null, name, enabled, completed, definitions, onComplete);
+    }
+
+    private static void observe(ServerPlayer player, TeamObjectives team, String name, boolean enabled,
+                                Set<String> completed, List<Definition> definitions, Consumer<Definition> onComplete) {
         if (!enabled) {
-            Session session = sessions.get(player);
-            if (session != null) session.entries.keySet().removeIf(key -> key instanceof Subscription s && s.flag.equals(name));
+            if (team == null) {
+                var session = sessions.get(player);
+                if (session != null) session.cancelFlag(null, name);
+            } else sessions.values().forEach(session -> session.cancelFlag(team, name));
             return;
         }
         for (Definition definition : definitions) {
             if (completed.contains(definition.id.toString()) || definition.scene == null && definition.label == null) continue;
-            arm(player, new Subscription(name, definition.id), definition, ignored -> onComplete.accept(definition));
+            arm(player, new Subscription(name, definition.id, team), definition, ignored -> onComplete.accept(definition));
         }
     }
 
@@ -310,6 +345,10 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
         private final Map<Object, Entry> entries = new LinkedHashMap<>();
         private int clock;
         private boolean interacted;
+
+        private void cancelFlag(TeamObjectives team, String name) {
+            entries.keySet().removeIf(key -> key instanceof Subscription s && s.team == team && s.flag.equals(name));
+        }
 
         public void arm(Object key, Definition definition, Vec3 origin, Consumer<ServerPlayer> callback) {
             entries.put(key, new Entry(definition, definition.condition.bind(), origin, clock, callback));
@@ -327,9 +366,12 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
             boolean interaction = interacted;
             interacted = false;
             List<Entry> fired = null;
-            for (var it = entries.values().iterator(); it.hasNext();) {
-                Entry entry = it.next();
-                if (!entry.condition.matches(new Sample(player, entry.origin, clock - entry.start, interaction))) continue;
+            for (var it = entries.entrySet().iterator(); it.hasNext();) {
+                var subscription = it.next();
+                Entry entry = subscription.getValue();
+                var team = subscription.getKey() instanceof Subscription s ? s.team : null;
+                if (!entry.condition.matches(new Sample(player, entry.origin, clock - entry.start, interaction,
+                        null, true, team, team != null))) continue;
                 it.remove();
                 if (fired == null) fired = new ArrayList<>();
                 fired.add(entry);

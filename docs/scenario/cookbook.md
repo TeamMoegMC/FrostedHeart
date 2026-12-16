@@ -280,7 +280,9 @@
 
 默认 **O** 打开 Chorda UI 任务日志。左栏选择预览，右栏显示提示、阶段和条件树，底部按钮负责追踪、切换和归档。左上角 HUD 显示当前待办。归档只收起已结束的任务，可从归档记录恢复。
 
-同一时间只追踪一条。没有追踪时，新解锁的个人任务自动补位，同时解锁多条取完整 ID 升序的第一条。已有追踪不会被普通新任务抢占。完成、失败或取消后，若没有新任务出现，就保持空位。重登和打开日志不算新解锁。
+同一时间只追踪一条。没有追踪时，新解锁的个人任务自动补位，同时解锁多条取完整 ID 升序的第一条。已有追踪不会被普通新任务抢占。完成、失败或取消后，若没有新任务出现，也没有强制专注的团队任务，就保持空位。重登和打开日志不算新解锁。
+
+想先读完站台上的个人剧情，可以在它的详情中勾选「专注此任务」。选择随玩家存档，追踪时生效，包括等待触发器的时间。其他任务照常记录进度，个人补完剧情留待稍后播放。其他团队任务会跳过你的对白、投票和补完，队友无需等你。作者在任务顶层写入 `"force_focus": true` 后，勾选变为只读。两种专注都允许主动切换或取消追踪。
 
 | 情形 | 仍在推进的内容 |
 | --- | --- |
@@ -316,7 +318,7 @@
 
 ## 第四章 团队剧情与投票
 
-道岔已经锁好。最后一张发车单需要全站商议，但只应交到一个人手中。第三条任务用 `team: true` 共享阶段和结果，通过 `visible_when` 接收第二条任务发出的标记。
+道岔已经锁好。最后一张发车单需要全站商议，但只应交到一个人手中。第三条任务用 `team: true` 共享阶段和结果。第二条任务写入的是个人标记，所以这里用 `scope: count` 检查队中是否至少有一人锁好道岔。即使他已经下线，也能发车。
 
 **`config/fhscenario/objectives/lantern/03_departure.json`**
 
@@ -324,7 +326,7 @@
 {
   "name": "最后一张发车单",
   "team": true,
-  "visible_when": {"type": "flag", "name": "lantern_switch_ready"},
+  "visible_when": {"type": "flag", "name": "lantern_switch_ready", "scope": "count", "min": 1},
   "initial": "dispatch",
   "fallback": "departure#relieved",
   "stages": {
@@ -396,13 +398,15 @@
 
 ### 谁触发，谁参加，谁收尾
 
-队伍沿用 Chorda 的团队归属。阶段、时钟、条件进度、提示和结果共用。每人保留自己的脚本变量、阅读位置、追踪和归档。位移从各自起点算，团队时钟每 tick 只走一次。累计组可以分工，非累计组要由同一人一次满足。
+队伍沿用 Chorda 的团队归属。阶段、时钟、条件进度、提示、结果和默认变量共用。每人保留自己的阅读位置、追踪和归档。位移从各自起点算，团队时钟每 tick 只走一次。累计组可以分工，非累计组要由同一人一次满足。
 
-一段剧情触发时默认记录在线且剧情系统已就绪的成员。中途离线或退队会从当前段和已排队的段落中移除，其投票也会移除。后来加入或重连的人从下一次新触发的段落参与。
+普通团队剧情触发时记录在线、已就绪且未专注其他任务的成员。中途离线、退队或转去专注其他任务时，会从当前段和已排队的段落中移除该成员及其投票。后来加入或重连的人从下一次新触发的段落参与。
 
 如果只有读完个人序章的队员可以参加，任务顶层可加 `"participant_flag": "lantern_switch_ready"`。触发时只让已有该玩家标记的人阅读、投票和参与补完剧情。其他队员仍可触发，共享进度照常推进。无人符合时跳过脚本，普通段按配置的 `next` 转移。必须有人阅读的段落应在触发条件里也检查该标记。
 
-**只有真正开播时才临时切换全员追踪。** 单纯解锁、排队和无脚本转移都不会切换。原个人剧情暂停，连播期间锁定追踪。普通对白各自翻页。最后一人读完盖章对白，才开始 `signal` 的 5 秒。队列播空后恢复原来仍有效的追踪，原先没有追踪则恢复为空。
+**普通团队任务在开播时临时切换参与者的追踪。** 原个人剧情暂停，普通对白各自翻页。最后一人读完盖章对白，才开始 `signal` 的 5 秒。队列播空后恢复原来仍有效的追踪。连播时也可以主动切到一条专注任务。
+
+团队任务不提供手动专注。若同时配置 `"team": true` 和 `"force_focus": true`，任务从解锁起持续吸纳符合参与条件、没有专注其他任务的队员。只切到普通任务会被拉回，先勾选个人任务的专注再切换即可暂离。中途上线或解除专注的队员从当前段开头读，先前投票已经决定的分支会自动跟随，尚未结束的投票可以参加。新成员到达前暂停计时，抵达后重新计算无新增票的 10 秒。
 
 ### 一次投票怎样结束
 
@@ -418,9 +422,45 @@
 
 所有人一起跳到胜出分支。若成员脚本最终提交不同的 `@end next=...`，`$fail` 优先，否则取最先提交的显式去向。把共同去向写回 JSON 可以避免这种分歧。
 
+### 让每位队员单独回答
+
+发车顺序要投票，是否留下值夜可以各自决定。在团队脚本里用 `@personal` 调入一段个人剧情。下面两段可放在同一个文件中。团队条目从 `register` 进入。
+
+```text
+@label name=register
+@personal l=night_shift
+@hudDialog show=1
+你的登记是「[emb exp=personalTask.choice]」。[l]
+@er
+@hudDialog show=0
+@end
+
+@label name=night_shift
+@fullScreenDialog show=1 y=0.65
+今晚，你打算留在哪里？[r]
+[link l=stay]守在站台[endlink][r]
+[link l=rest]回宿舍休息[endlink]
+@wa
+@label name=stay
+@set v=choice val=值夜
+@flag name=night_watch
+@jump l=registered
+@label name=rest
+@set v=choice val=休息
+@flag name=night_watch value=0
+@label name=registered
+@er
+@fullScreenDialog show=0
+@end
+```
+
+个人段里的选项只决定本人的去向。`choice` 是该玩家在本任务中的局部变量，`night_watch` 写入个人标记。每人读完后从自己的 `@personal` 下一行继续。若个人段在另一个文件里，可用 `@personal s=roster l=night_shift`。同一段中较早返回的人仍须等其他人读完，团队才会进入下一阶段。
+
+回到团队脚本后，`@flag name=ready` 会写入团队。若只登记本人，可写 `@eval exp="personal.flags.ready = 1"`。用 `@if exp="personal.flags.night_watch"` 判断执行人是否值夜，用 `@if exp="flagCount('night_watch') >= 2"` 判断已登记的队员是否够两人。人数取求值当时的记录。若要统计全员最终答案，把判定放到下一阶段。
+
 ### 临界区里只放一次性操作
 
-`@critical id=dispatch_slip` 与 `@endcritical` 之间的指令只由本段首位进入者执行，其余人直接跳到块后。示例中的一张纸归执行者。人人都要得到的奖励应放在块外。
+`@critical id=dispatch_slip` 与 `@endcritical` 之间的指令只由本段首位进入者执行，其余人直接跳到块后。示例中的一张纸归执行者。全队只加一次的共享计数也放在块内。人人都要得到的奖励应放在块外。
 
 同段重复进入或重播不会再次执行同一 ID，新触发的段落重新计数。归属在进入时登记，执行者中途离开也不会有人接手。临界区宜短，选项和等待读者的对白放在外面。个人剧情会照常执行整个块。
 
@@ -438,7 +478,7 @@
 | 管理员 `complete` 或脚本 `@forceObjective` | 强制完成指定 Scenario 任务 | 同样播放 `fallback`，该路径不主动回写 FTBQ |
 | 调试面板点某条件的「完成」 | 只跳过该条件 | 仍走正常脚本和阶段转移 |
 
-强制完成会取消被替换的等待、投票与待播内容，保留任务局部变量，**先写入结果，再播放补完剧情**。补完脚本以 `@end` 收尾，不能重写结果。已结束的任务不会重复播放。个人补完自动执行，遇到团队连播则等队列结束。团队补完由当时符合参与条件的在线成员共同执行，一次性操作仍放进临界区。
+强制完成会取消被替换的等待、投票与待播内容，保留任务局部变量，**先写入结果，再播放补完剧情**。补完脚本以 `@end` 收尾，不能重写结果。已结束的任务不会重复播放。个人补完自动执行，遇到团队连播或正在专注其他任务时会延后。团队补完由符合参与条件的在线成员共同执行，一次性操作仍放进临界区。
 
 绑定后，已解锁任务的详情可通过「查看任务书」打开对应页面。内联的 FTBQ 条件（含嵌套组）省略 `quest` 时继承 `ftb_quest`，显式指定时以该值为准。例如 `"visible_when": {"type":"quest_ready"}` 沿用任务书前置关系。独立 `player_triggers` 文件仍需写明 `quest`。
 
@@ -476,7 +516,8 @@ FTBQ 进度属于队伍，绑定个人任务也可能使队友的对应任务完
 | 任务 | `name` 默认完整 ID，`icon` 默认 `minecraft:book` | 日志标题和物品图标 |
 | 任务 | `category`、`description`、`hint` 默认空串 | 分类、简介、初始提示 |
 | 任务 | `visible_when` 默认成立，`team` 默认 `false` | 首次显示条件、是否共享团队进度 |
-| 任务 | `participant_flag` 默认空串 | 团队剧情参与者所需的玩家标记，空串表示所有就绪成员 |
+| 任务 | `force_focus` 默认 `false` | 个人任务在追踪时强制专注，团队任务从解锁起持续吸纳未专注的合资格队员 |
+| 任务 | `participant_flag` 默认空串 | 团队剧情参与者所需的玩家标记，空串表示不要求标记 |
 | 任务 | `ftb_quest`、`fallback` 默认空串 | 联动任务 ID、强制完成后的脚本入口，两者可以单独配置 |
 | 阶段 | `description` 默认空串，`triggers` 必填 | 当前步骤说明和非空数组 |
 | 条目 | `id` 必填 | 阶段内唯一的非空字符串，存档据此区分进度 |
@@ -509,7 +550,9 @@ FTBQ 进度属于队伍，绑定个人任务也可能使队友的对应任务完
 | `{"type":"delay","ticks":60}` | 本轮已过至少 60 个服务端 tick。填正整数，正常 20 tick 约 1 秒 |
 | `{"type":"move","distance":6}` | 当前位置到起点的三维直线距离**严格大于** 6 格。默认 0.5，允许 0，不能为负 |
 | `{"type":"interact"}` | 本轮服务端收到了玩家的 `PlayerInteractEvent`。右键方块是方便的触发方式，其他交互也可能命中。没有指定方块、物品、左右键或坐标的过滤字段 |
-| `{"type":"flag","name":"lantern_signal_sent"}` | 玩家的同名全局标记为真。加 `"value": false` 可检查未置真，包括未设置 |
+| `{"type":"flag","name":"lantern_signal_sent"}` | 个人任务检查个人或团队任一为真。团队任务只检查团队。加 `"value":false` 对最终判定取反 |
+| `{"type":"flag","scope":"personal","name":"ready"}` | 只检查当前采样队员。换成 `"team"` 只查团队 |
+| `{"type":"flag","scope":"count","name":"ready","min":2}` | 当前队伍中至少两人有该个人标记，包括离线成员。`min` 默认 1 |
 | `{"type":"advancement","id":"minecraft:story/mine_stone"}` | 玩家已完成指定原版进度，先前取得也算 |
 | `{"type":"quest_ready","quest":"0123456789ABCDEF"}` | FTBQ 队伍已满足前置依赖，使用 `areDependenciesComplete` |
 | `{"type":"quest_start","quest":"0123456789ABCDEF"}` | FTBQ 队伍可开始积累进度，使用 `canStartTasks`。在 `flexible` 模式下无需完成前置 |
@@ -690,9 +733,12 @@ FTBQ 条件需要安装 FTB Quests，否则含这些条件的定义无法加载�
 | `@eval v=copy v2=route` | 复制值，`v2` 别名 `var2`。多种来源并存时优先级为 `v2`、`s`、`exp` |
 | `@eval exp="a = 2; b = a + 1"` | 无目标变量时执行短语句，也接受 `script`、`code` 或 `s` |
 | `[emb exp="total / 3" format="%.2f"]` | 表达式求值一次。可用 `v` 或 `var` 取值，默认 `%s`，`%03d` 补零，`%b` 输出真值 |
-| `route`、`ticket.rows[0]` | 任务内属于本玩家的当前任务，跨阶段保留。普通剧情默认读写玩家全局 |
-| `global.route`、`global['route']` | 同一玩家跨任务共享。`global` 根不可整体替换，团队成员各有自己的值 |
-| `flags.x`、`global.flags.x` | 任务内前者是局部字段，后者和 `@flag name=x` 都能通知玩家级触发器。含冒号的名称用 `global.flags['lantern:x']` |
+| `route`、`ticket.rows[0]` | 当前任务局部变量，跨阶段保留。团队任务内全队共享，个人任务与个人插段中各自保存 |
+| `global.route`、`global['route']` | 团队脚本使用团队全局，个人脚本使用玩家全局。不同任务共享各自的全局表 |
+| `global.flags.x` | 团队脚本只读写团队标记，也可用 `flags.x`。个人脚本读取个人或团队任一为真，写入只改个人。个人任务中单写 `flags.x` 仍是局部字段 |
+| `personal.x`、`personal.flags.x` | 显式读写当前执行人的个人全局变量和个人标记。名称含冒号可写 `personal.flags['lantern:x']` |
+| `personalTask.route` | 当前执行人在本任务内的个人局部变量，与 `@personal` 插段中的 `route` 共用 |
+| `flagCount('ready')` | 当前队伍中个人标记为真的人数，含离线成员。每人最多计一次，团队标记不计入 |
 
 类型为 `null`、`number`、`string`、`object`、`array`。数组可混合类型，从 0 开始，向 `a[a.length]` 赋值可追加。字符串也支持下标和 `length`。对象支持点号和方括号。赋值按值复制。对象键应避开内部使用的 `$fh:value` 和 `$fh:null`。
 
@@ -752,7 +798,8 @@ for (let i = 0; i < ticket.rows.length; i++) {
 | `call`、`return` | `[s=文件] [l=标签] [n=调用点名]` | 调用片段并返回下一条指令。`s/l/n` 别名为 `storage/label/name`。`return` 无参数 |
 | `queue` | `[s=文件] [l=标签]` | 排入所属执行器，等其可接收队列工作时取出。相对标签入队时绑定当前文件 |
 | `end` | `[next=阶段或特殊去向]` | 结束当前段并清空任务调用栈。普通剧情用无参数形式 |
-| `flag` | `name=标记 [value=表达式]` | 发布玩家标记，默认真，`value=0` 清除 |
+| `flag` | `name=标记 [value=表达式]` | 默认真，`value=0` 清除。团队脚本写团队，个人脚本写个人 |
+| `personal` | `[s=文件] [l=标签]` | 团队脚本调用个人插段，至少给一项。省略文件时使用当前文件。以 `@end` 返回 |
 | `objectiveHint` | `text=提示` | 覆盖正在播放的任务提示 |
 | `forceObjective` | `id=完整任务ID` | 强制完成指定任务，按配置播放补完剧情 |
 | `critical`、`endcritical` | `[id=临界区名]` | 成对包围团队一次性操作。省略 ID 时按文件与节点位置区分 |
@@ -839,7 +886,7 @@ for (let i = 0; i < ticket.rows.length; i++) {
 | `completequest` | `q=任务ID` | 直接完成 FTBQ Quest |
 | `completetask`、`showTask` | `q=任务ID t=序号` | 分别完成、显示 FTBQ 子任务，序号从 0 起 |
 | `setCookie`、`sendCookie` | `k=键` 和 `var/str/exp` 之一 | 批量暂存客户端记录，再用无参 `sendCookie` 发送 |
-| `getCookie`、`requestCookie` | `k=键` | 登记待读的键，无参 `requestCookie` 请求并等待客户端回包。返回值写到玩家全局 `client.键`，任务中读 `global.client.键` |
+| `getCookie`、`requestCookie` | `k=键` | 登记待读的键，无参 `requestCookie` 请求并等待客户端回包。返回值写到玩家全局 `client.键`，任务中读 `personal.client.键` |
 
 ## 第十章 渲染与界面动画
 

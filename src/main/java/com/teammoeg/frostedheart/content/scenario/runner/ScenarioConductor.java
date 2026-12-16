@@ -129,7 +129,7 @@ public class ScenarioConductor implements NBTSerializable{
     		}
             new ArrayList<>(acts.values()).forEach(t->{
     			if(!t.name.isAct())return;
-                if (ActNamespace.OBJECTIVES.equals(t.name.chapter()) && objectives.pending(t.name.act())) {
+                if (t.name.isObjective() && objectives.pending(t.name.act())) {
                     // ObjectiveManager resumes only the selected story, after the registry is available.
                     if (!t.idle()) t.setStatus(RunStatus.PAUSED);
                     if (currentAct == t) currentAct = null;
@@ -297,7 +297,11 @@ public class ScenarioConductor implements NBTSerializable{
 	}
     /** Suspend the old story without rolling back shared variables or other foreground acts. */
     public void pauseObjective(String id) {
-        var act = acts.get(ActNamespace.objective(id));
+        pauseObjectiveAct(acts.get(ActNamespace.personal(id)));
+        pauseObjectiveAct(acts.get(ActNamespace.objective(id)));
+    }
+
+    private void pauseObjectiveAct(Act act) {
         if (act == null || act.idle() || act.getStatus() == RunStatus.PAUSED) return;
         act.setStatus(RunStatus.PAUSED);
         restoring.remove(act);
@@ -313,7 +317,12 @@ public class ScenarioConductor implements NBTSerializable{
 
     /** Resolve a stable per-player task scope shared by all stages of this objective. */
     public Act objective(String id) {
-        var name = ActNamespace.objective(id);
+        return objectiveAct(ActNamespace.objective(id));
+    }
+
+    public Act personal(String id) { return objectiveAct(ActNamespace.personal(id)); }
+
+    private Act objectiveAct(ActNamespace name) {
         Act existing = acts.get(name);
         return existing != null ? existing : register(new Act(byId.size(), name));
     }

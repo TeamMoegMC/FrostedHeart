@@ -9,6 +9,7 @@ import net.minecraft.nbt.*;
 /** Expression compiler. Compiled nodes carry no player state. */
 public final class ScriptExpression {
     public interface Expr { Tag eval(IScenarioVaribles vars); }
+    private static final Expr GLOBAL = vars -> vars.global().getExecutionData();
     private static final Pattern TOKEN = Pattern.compile(
         "\\s*(?:([\\p{L}_$][\\p{L}\\p{N}_$]*)|((?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)|"
         + "('(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\")|//[^\r\n]*|===|!==|==|!=|<=|>=|&&|\\|\\||.)");
@@ -51,19 +52,26 @@ public final class ScriptExpression {
         assign(vars, path, value, null);
     }
 
-    static void assign(IScenarioVaribles vars, String path, Tag value, java.util.function.Consumer<String> flag) {
+    static void assign(IScenarioVaribles vars, String path, Tag value, java.util.function.BiConsumer<String, Boolean> flag) {
         var parser = new ScriptExpression(path);
         String key = parser.identifier();
         Tag parent = vars.getExecutionData();
-        if (key.equals("global")) {
-            if (parser.peek().isEmpty()) throw new IllegalArgumentException("Cannot replace global scope");
+        if (key.equals("flags") && vars instanceof ObjectiveVariables task && task.isTeam())
             parent = vars.global().getExecutionData();
+        boolean personal = key.equals("personal") && vars instanceof ObjectiveVariables;
+        if (key.equals("global") || personal || key.equals("personalTask") && vars instanceof ObjectiveVariables) {
+            if (parser.peek().isEmpty()) throw new IllegalArgumentException("Cannot replace " + key + " scope");
+            parent = switch (key) {
+                case "personal" -> ((ObjectiveVariables) vars).personal();
+                case "personalTask" -> ((ObjectiveVariables) vars).personalTask();
+                default -> vars.global().getExecutionData();
+            };
             key = text(parser.property().eval(vars));
         }
-        if (flag != null && parent == vars.global().getExecutionData() && key.equals("flags") && !parser.peek().isEmpty()) {
+        if (flag != null && (personal || parent == vars.global().getExecutionData()) && key.equals("flags") && !parser.peek().isEmpty()) {
             String name = text(parser.property().eval(vars));
             parser.requireEnd();
-            flag.accept(name);
+            flag.accept(name, personal);
             return;
         }
         while (parser.pos < parser.tokens.size()) {
@@ -182,7 +190,11 @@ public final class ScriptExpression {
             String name = identifier();
             if (eat("(")) value = builtin(name, arguments(")"));
             else value = switch (name) {
-                case "global" -> vars -> vars.global().getExecutionData();
+                case "global" -> GLOBAL;
+                case "flags" -> vars -> vars instanceof ObjectiveVariables task && task.isTeam()
+                        ? task.flags() : vars.evalPath(name);
+                case "personal" -> vars -> vars instanceof ObjectiveVariables task ? task.personal() : vars.evalPath(name);
+                case "personalTask" -> vars -> vars instanceof ObjectiveVariables task ? task.personalTask() : vars.evalPath(name);
                 case "null" -> vars -> nil();
                 case "true", "false" -> vars -> bool(name.equals("true"));
                 default -> vars -> Evaluator.constants.containsKey(name)
@@ -191,7 +203,12 @@ public final class ScriptExpression {
         }
         while (peek().equals(".") || peek().equals("[")) {
             Expr parent = value, key = property();
-            value = vars -> read(parent.eval(vars), text(key.eval(vars)));
+            value = vars -> {
+                String property = text(key.eval(vars));
+                if (parent == GLOBAL && property.equals("flags") && vars instanceof ObjectiveVariables task)
+                    return task.flags();
+                return read(parent.eval(vars), property);
+            };
         }
         return value;
     }
@@ -209,6 +226,8 @@ public final class ScriptExpression {
         if (args.size() == 1) {
             Expr first = args.get(0);
             switch (name) {
+                case "flagCount": return vars -> num(vars instanceof ObjectiveVariables task
+                        ? task.flagCount(text(first.eval(vars))) : 0);
                 case "Number", "number": return vars -> num(number(first.eval(vars)));
                 case "String", "string": return vars -> StringTag.valueOf(text(first.eval(vars)));
                 case "typeof": return vars -> StringTag.valueOf(type(first.eval(vars)));

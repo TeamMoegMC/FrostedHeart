@@ -24,6 +24,10 @@ import com.teammoeg.frostedheart.content.scenario.runner.ActScenarioContext;
 import com.teammoeg.frostedheart.content.scenario.runner.ScenarioCommandContext;
 
 public class ActCommand {
+    /** Run a private script for this reader and return to the team at the next instruction. */
+    public void personal(ScenarioCommandContext runner, @Param("s") String script, @Param("l") String label) {
+        ((ActScenarioContext) runner.context()).conductor().objectives.personal(runner.thread(), script, label);
+    }
 	public void actTitle(ScenarioCommandContext vrunner,@Param("t")String t,@Param("st")String st) {
 		if(vrunner.context() instanceof ActScenarioContext context) {
 			context.conductor().getCurrentAct().setTitles(vrunner.context(),vrunner.thread(),t, st);

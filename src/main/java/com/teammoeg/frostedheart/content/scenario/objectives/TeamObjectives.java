@@ -1,6 +1,14 @@
 package com.teammoeg.frostedheart.content.scenario.objectives;
 
 import java.util.*;
+import java.io.IOException;
+import java.nio.file.Files;
+import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
+import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.scenario.FHScenario;
+import com.teammoeg.frostedheart.content.scenario.runner.DirectScenarioVariables;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.storage.LevelResource;
 import com.mojang.serialization.Codec;
 import com.teammoeg.chorda.dataholders.SpecialData;
 import com.teammoeg.chorda.io.CodecUtil;
@@ -17,6 +25,10 @@ public final class TeamObjectives implements SpecialData {
     private static final int QUIET_TICKS = 200;
     private final CompoundTag data;
     private final ListTag queue;
+    final DirectScenarioVariables globals = new DirectScenarioVariables();
+    private final Map<UUID, CompoundTag> offlineFlags = new HashMap<>();
+    private final Map<String, Integer> counts = new HashMap<>();
+    private int countTick;
     private final Map<String, Map<String, PlayerTriggers.Condition>> bindings = new HashMap<>();
     private Map<String, ObjectiveRegistry.Definition> registry;
     int generation;
@@ -25,11 +37,62 @@ public final class TeamObjectives implements SpecialData {
 
     private TeamObjectives(CompoundTag saved) {
         data = saved.copy();
+        globals.load(child(data, "$vars"));
         queue = data.getList("$queue", Tag.TAG_STRING);
         data.put("$queue", queue);
     }
 
     private CompoundTag save() { return data.copy(); }
+
+    public CompoundTag flags() { return globals.getExecutionData().getCompound("flags"); }
+    public CompoundTag flagState() { return child(globals.getExecutionData(), "$flagState"); }
+
+    void forgetOffline(UUID player) {
+        offlineFlags.remove(player);
+        counts.clear();
+    }
+
+    public void personalFlagChanged(String name) { counts.remove(name); }
+
+    /** Count true personal flags against the live roster. Never count a shared flag once per member. */
+    public int flagCount(ServerPlayer executor, String name) {
+        var server = executor.serverLevel().getServer();
+        if (countTick != server.getTickCount()) {
+            counts.clear();
+            countTick = server.getTickCount();
+        }
+        Integer cached = counts.get(name);
+        if (cached != null) return cached;
+        var holder = CTeamDataManager.get(executor);
+        if (holder == null || holder.getTeam() == null) return 0;
+        int count = 0;
+        for (var id : holder.getTeam().getMemberIds()) {
+            var online = server.getPlayerList().getPlayer(id);
+            if (online == null) {
+                if (offlineFlags.computeIfAbsent(id, key -> loadFlags(executor, key)).getBoolean(name)) count++;
+            } else {
+                var runner = FHScenario.getNullable(online);
+                if (runner != null && runner.getContext().getVarData().getExecutionData()
+                        .getCompound("flags").getBoolean(name)) count++;
+            }
+        }
+        counts.put(name, count);
+        return count;
+    }
+
+    /** Read just the Scenario flag set on the first query for an offline member, including old saves. */
+    private static CompoundTag loadFlags(ServerPlayer player, UUID id) {
+        var file = player.serverLevel().getServer().getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(id + ".dat");
+        if (Files.isRegularFile(file)) {
+            try {
+                return NbtIo.readCompressed(file.toFile()).getCompound("ForgeCaps")
+                        .getCompound(FHMain.MODID + ":scenario").getCompound("vars").getCompound("flags");
+            } catch (IOException ex) {
+                FHMain.LOGGER.warn("Cannot read offline Scenario flags for {}", id, ex);
+            }
+        }
+        return new CompoundTag();
+    }
 
     CompoundTag state(String id) {
         if (!data.contains(id)) data.put(id, new CompoundTag());
@@ -90,11 +153,30 @@ public final class TeamObjectives implements SpecialData {
         }
     }
 
+    /** Preserve existing ballots, but give the new reader time to reach the current question. */
+    static void join(CompoundTag round, String player) {
+        round.getCompound("members").putBoolean(player, false);
+        round.remove("since");
+    }
+
     void leave(String player) {
+        leaveExcept(player, null);
+    }
+
+    /** Drop a reader and their ballot from all other segments, including stories still waiting to play. */
+    void leaveExcept(String player, String keep) {
         for (Tag entry : queue) {
+            if (entry.getAsString().equals(keep)) continue;
             var round = state(entry.getAsString()).getCompound("round");
-            round.getCompound("members").remove(player);
-            round.getList("votes", Tag.TAG_COMPOUND).removeIf(tag -> player.equals(((CompoundTag)tag).getString("player")));
+            var members = round.getCompound("members");
+            if (!members.contains(player)) continue;
+            members.remove(player);
+            var votes = round.getList("votes", Tag.TAG_COMPOUND);
+            votes.removeIf(tag -> player.equals(((CompoundTag)tag).getString("player")));
+            if (votes.isEmpty()) {
+                round.remove("event");
+                round.remove("since");
+            }
         }
     }
 
@@ -115,6 +197,23 @@ public final class TeamObjectives implements SpecialData {
         for (Tag tag : round.getList("votes", Tag.TAG_COMPOUND))
             if (player.equals(((CompoundTag)tag).getString("player"))) return true;
         return false;
+    }
+
+    /** Only forced rounds admit new readers after a ballot has closed. */
+    static void recordDecision(CompoundTag round, ExecuteTarget target) {
+        var decisions = round.getList("decisions", Tag.TAG_COMPOUND);
+        var entry = new CompoundTag();
+        CodecUtil.encodeNBT(ExecuteTarget.CODEC, entry, "choice", target);
+        decisions.add(entry);
+        round.put("decisions", decisions);
+    }
+
+    static int decisionCount(CompoundTag round) {
+        return round.getList("decisions", Tag.TAG_COMPOUND).size();
+    }
+
+    static ExecuteTarget decision(CompoundTag round, int index) {
+        return CodecUtil.decodeNBT(ExecuteTarget.CODEC, round.getList("decisions", Tag.TAG_COMPOUND).getCompound(index), "choice");
     }
 
     /** Store the script target, never the random link ID generated for a single client. */

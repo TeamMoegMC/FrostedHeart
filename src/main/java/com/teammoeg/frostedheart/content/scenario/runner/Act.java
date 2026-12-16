@@ -38,16 +38,19 @@ public class Act extends BaseScenarioRunner{
 	public String toString() {
 		return "Act [name=" + name + ", sp=" + sp + ", nodeNum=" + nodeNum + ", status=" + status + "]";
 	}
-    private DirectScenarioVariables locals;
+    private ObjectiveVariables locals;
 
-    /** One local store per objective act. Callers pass the executing act, even during silent replay. */
+    /** The parent owns the player's task slot. Its personal child never binds to shared variables. */
     @Override
     public IScenarioVaribles variables(ScenarioContext ctx) {
+        if (ActNamespace.PERSONAL.equals(name.chapter())) return owner.objective(name.act()).personalVariables(ctx);
         if (!ActNamespace.OBJECTIVES.equals(name.chapter())) return ctx.getVarData();
+        return owner.objectives.variables(name.act(), personalVariables(ctx));
+    }
+
+    private ObjectiveVariables personalVariables(ScenarioContext ctx) {
         if (locals == null) {
-            locals = new DirectScenarioVariables() {
-                @Override public IScenarioVaribles global() { return ctx.getVarData(); }
-            };
+            locals = new ObjectiveVariables(owner.objectives, ctx.getVarData(), null);
             locals.load(savedLocals == null ? new CompoundTag() : savedLocals);
             savedLocals = null;
         }
@@ -55,6 +58,7 @@ public class Act extends BaseScenarioRunner{
     }
 
     private ExecuteTarget checkpoint;
+    private ExecuteStackElement continuation;
     private List<ScenarioTarget> checkpointStack = List.of();
     public boolean idle() { return getStatus() == RunStatus.STOPPED && toExecute.isEmpty(); }
 
@@ -95,7 +99,8 @@ public class Act extends BaseScenarioRunner{
     @Override
     public void setCurrentLabel(String target) {
         super.setCurrentLabel(target);
-        if (ActNamespace.OBJECTIVES.equals(name.chapter())) {
+        if (name.isObjective()) {
+            continuation = null;
             checkpoint = currentLabel;
             checkpointStack = List.copyOf(callStack);
         }
@@ -103,6 +108,16 @@ public class Act extends BaseScenarioRunner{
 
     /** A missing or removed checkpoint lets the objective restart its own configured entry. */
     public boolean resumeObjective(ScenarioContext ctx) {
+        if (continuation != null) {
+            var script = ctx.loadScenario(continuation.name());
+            if (script.pieces().isEmpty() || continuation.nodeNum() > script.pieces().size()) return false;
+            callStack.clear();
+            callStack.addAll(checkpointStack);
+            setScenario(script);
+            setExecutePos(continuation.nodeNum());
+            run();
+            return true;
+        }
         if (checkpoint == null || checkpoint.file() == null) return false;
         var script = ctx.loadScenario(checkpoint.file());
         if (script.pieces().isEmpty() || checkpoint.label() != null && !script.labels().containsKey(checkpoint.label()))
@@ -116,10 +131,32 @@ public class Act extends BaseScenarioRunner{
 
     /** Save a decided branch before the next tick, so a reconnect cannot reopen the ballot. */
     public void followVote(ScenarioContext ctx, ExecuteTarget target) {
+        continuation = null;
         checkpoint = target.file() == null ? new ExecuteTarget(getScenario().name(), target.label()) : target;
         checkpointStack = List.copyOf(callStack);
         scene.forcedClear(ctx, this, RunStatus.RUNNING);
         jump(ctx, checkpoint);
+    }
+
+    /** Suspend at the instruction following @personal without losing enclosing calls or macros. */
+    public void suspendForPersonal(ScenarioContext ctx) {
+        continuation = getCurrentPosition(1);
+        checkpoint = null;
+        checkpointStack = List.copyOf(callStack);
+        scene.forcedClear(ctx, this, RunStatus.PAUSED);
+        setStatus(RunStatus.PAUSED);
+    }
+
+    /** A child starts with its own entry checkpoint and a fresh scene, including on a second call. */
+    public void startPersonal(ScenarioContext ctx, ExecuteTarget target) {
+        cancelObjective();
+        checkpoint = target;
+        jump(ctx, target);
+    }
+
+    @Override public void popCallStack(ScenarioContext ctx) {
+        if (ActNamespace.PERSONAL.equals(name.chapter()) && callStack.isEmpty()) stop();
+        else super.popCallStack(ctx);
     }
 
     /** Bind relative queued labels to their source file before that script can stop or unload. */
@@ -135,7 +172,8 @@ public class Act extends BaseScenarioRunner{
     protected void runScheduled(ScenarioContext ctx) {
         if (getStatus() == RunStatus.PAUSED) return;
         if (getStatus().shouldPause && toExecute.peekFirst() instanceof ExecuteTarget entry
-                && ActNamespace.OBJECTIVES.equals(name.chapter())) {
+                && name.isObjective()) {
+            continuation = null;
             checkpoint = entry;
             checkpointStack = List.copyOf(callStack);
         }
@@ -156,7 +194,8 @@ public class Act extends BaseScenarioRunner{
     /** Discard only the reset objective's script state and queued work. */
     public void resetObjective(ScenarioContext ctx) {
         cancelObjective();
-        variables(ctx).load(new CompoundTag());
+        locals = null;
+        savedLocals = null;
     }
 
     /** Cancel displaced story work while keeping the task's locals available to its fallback. */
@@ -171,7 +210,8 @@ public class Act extends BaseScenarioRunner{
     public CompoundTag save() {
         CompoundTag nbt = new CompoundTag();
         saveQueue(nbt);
-        boolean objective = ActNamespace.OBJECTIVES.equals(name.chapter());
+        boolean objective = name.isObjective();
+        if (continuation != null) CodecUtil.encodeNBT(ExecuteStackElement.RAW_CODEC, nbt, "continuation", continuation);
         var label = objective ? checkpoint : currentLabel;
         if (label != null) CodecUtil.encodeNBT(ExecuteTarget.CODEC, nbt, "currentLabel", label);
         CodecUtil.encodeNBT(ExecuteStackElement.LIST_CODEC, nbt, "callStack", objective ? checkpointStack : callStack);
@@ -197,7 +237,8 @@ public class Act extends BaseScenarioRunner{
         loadQueue(nbt);
         savedLocals = nbt.contains("locals") ? nbt.getCompound("locals").copy() : null;
         locals = null;
-        if (ActNamespace.OBJECTIVES.equals(name.chapter())) {
+        if (name.isObjective()) {
+            continuation = CodecUtil.decodeNBTIfPresent(ExecuteStackElement.RAW_CODEC, nbt, "continuation");
             checkpoint = currentLabel;
             checkpointStack = List.copyOf(callStack);
         }
@@ -276,6 +317,7 @@ public class Act extends BaseScenarioRunner{
 		super.stop();
 		currentLabel=null;
         checkpoint = null;
+        continuation = null;
         checkpointStack = List.of();
 	}
 	@Override

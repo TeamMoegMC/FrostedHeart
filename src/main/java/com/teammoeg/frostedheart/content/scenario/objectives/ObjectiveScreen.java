@@ -14,6 +14,7 @@ import com.teammoeg.chorda.client.cui.screenadapter.CUIScreenWrapper;
 import com.teammoeg.chorda.client.cui.theme.Coloring;
 import com.teammoeg.chorda.client.cui.theme.SimpleTechTheme;
 import com.teammoeg.chorda.client.cui.widgets.Button;
+import com.teammoeg.chorda.client.cui.widgets.CheckBox;
 import com.teammoeg.chorda.client.cui.widgets.ItemSlot;
 import com.teammoeg.chorda.client.cui.widgets.LayerScrollBar;
 import com.teammoeg.chorda.client.cui.widgets.SimpleLayer;
@@ -78,9 +79,12 @@ public final class ObjectiveScreen extends PrimaryLayer {
             for (Tag line : row.getList("lines", Tag.TAG_COMPOUND)) localize((CompoundTag) line);
         }
         var player = Minecraft.getInstance().player;
+        boolean focused = next.getAllKeys().stream().anyMatch(id ->
+                next.getCompound(id).getBoolean("tracked") && next.getCompound(id).getBoolean("focus"));
         if (received && player != null) for (String id : next.getAllKeys()) {
             var old = data.getCompound(id);
             var row = next.getCompound(id);
+            if (focused && !row.getBoolean("tracked")) continue;
             if (row.getString("status").equals("locked")) continue;
             if (!data.contains(id) || !old.getString("stage").equals(row.getString("stage"))
                     || !old.getString("status").equals(row.getString("status")))
@@ -397,6 +401,10 @@ public final class ObjectiveScreen extends PrimaryLayer {
             var row = data.getCompound(selected);
             int y = paragraph(row.getString("name"), 0, GOLD);
             y = paragraph(row.getString("category"), y, CYAN);
+            if (order(row) == 0 && (!row.getBoolean("team") || row.getBoolean("forceFocus"))) {
+                addFocus(selected, row, y);
+                y += 21;
+            }
             y = paragraph(row.getString("description"), y + 3, PAPER);
             if (!row.getString("hint").isBlank()) {
                 var note = new TextField(this) {
@@ -419,6 +427,32 @@ public final class ObjectiveScreen extends PrimaryLayer {
                 y = paragraph(tr("conditions").getString(), y + 2, CYAN);
                 conditions(selected, lines, 0, y);
             }
+        }
+
+        /** Keep the label clickable and show the server's mandatory setting as a read-only check. */
+        private void addFocus(String id, CompoundTag row, int y) {
+            boolean forced = row.getBoolean("forceFocus");
+            var label = tr(forced ? "focus_forced" : "focus");
+            var box = new CheckBox(this, CIcons.nop(), CIcons.getIcon(Component.literal("✓")), row.getBoolean("focus")) {
+                @Override public void onSwitched() {
+                    send(id, isChecked() ? "focus" : "unfocus");
+                }
+
+                @Override public void getTooltip(TooltipBuilder tooltip) {
+                    tooltip.accept(tr("focus_tip"));
+                }
+
+                @Override public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
+                    int color = forced ? GOLD : isMouseOver() ? PAPER : CYAN;
+                    g.fill(x, y + 2, x + 13, y + 15, color);
+                    g.fill(x + 1, y + 3, x + 12, y + 14, 0xff12212c);
+                    super.render(g, x + 2, y + 4, 9, 9, hint);
+                    g.drawString(getFont(), label, x + 18, y + 4, color, false);
+                }
+            };
+            box.setName("focus");
+            box.setEnabled(!forced);
+            add(box.setPosAndSize(0, y, Math.min(width, getFont().width(label) + 20), 17));
         }
 
         private int paragraph(String value, int y, int color) {
