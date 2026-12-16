@@ -57,7 +57,11 @@ public class LogisticCoreScreen extends MenuPrimaryLayer<LogisticCoreMenu> {
 
     @Override
     public void drawBackground(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
-        hint.theme(this).drawUIBackground(g, x - 5, y - 5, w + 10, h + 10);
+        g.fill(x - 5, y - 5, x + w + 5, y + h + 5, 0xFF081119);
+        g.fill(x - 4, y - 4, x + w + 4, y + h + 4, 0xFF435765);
+        g.fill(x - 4, y - 4, x + w + 4, y - 3, 0xFF607785);
+        g.fill(x - 2, y - 2, x + w + 2, y + h + 2, 0xFF111C24);
+        g.fill(x, y + 96, x + w, y + h, 0xFF223039);
         var font = Minecraft.getInstance().font;
         g.fill(x, y, x + w, y + 20, 0xFF273943);
         g.fill(x, y + 19, x + w, y + 20, 0xFFCB984D);
