@@ -87,7 +87,7 @@
 
 代码锚点：`BlacksmithBlock`、`BlacksmithBlockEntity`、`BlacksmithBuilding`。核心物品与方块 ID 为 `frostedheart:blacksmith`，建筑存档类型为 `blacksmith`。可用 `/give @s frostedheart:blacksmith` 或现有功能方块创造栏获取。核心材质沿用城镇核心侧面并使用锻造台顶面，自己的核心不算炉子。
 
-铁匠铺复用现有工坊菜单、九个样板槽、逐项原料下限/产物上限、共享仓库供料、进度保存、道路资格、封闭带门房间扫描和拆除返还。仅接受 `minecraft:smelting` 与 `minecraft:blasting` 样板；普通合成样板无法正常插入，旧数据强行混入也不会执行。加工仍沿用工坊每次 20 工作量和原有料理样板语义，不额外读取实体炉子物品栏或增加燃料规则。
+铁匠铺复用现有工坊菜单、九个样板槽、逐项原料下限/产物上限、共享仓库供料、进度保存、道路资格、封闭带门房间扫描和拆除返还。仅接受 `minecraft:smelting` 与 `minecraft:blasting` 样板；普通合成样板无法正常插入，旧数据强行混入也不会执行。加工仍沿用工坊每次 20 工作量和原有料理样板语义，不读取实体炉子物品栏。WorkshopEngine.requireCoal 启用城镇仓库供燃料，每份 minecraft:coals（煤炭、木炭）供 8 次加工，熔炉与高炉共享。首次成功出货时与原料一起扣除，剩余次数存入 FuelLeft，耗尽且缺燃料时按缺料暂停。
 
 扫描分别统计房内及其邻接家具集合中的 `minecraft:furnace` 和 `minecraft:blast_furnace`。普通/点燃状态均计数；没有任何炉子时不可工作。每台炉子提供一个岗位，因此岗位上限为两种炉子数量之和。只计算实际在岗且满足现有年龄、健康、精神、住房资格的居民，每人最多提供一条生产线。岗位与城镇原生岗位分配共用同一份居民名单。
 

@@ -77,9 +77,13 @@ public final class BlacksmithGameTests {
         WorkshopGameTests.enable(f.core.workshop());
         f.core.tick();h.assertTrue(f.core.workshop().recipe(0).threads()==0,"Empty posts produced work");
         f.building.addResident(worker(f,0));f.building.addResident(worker(f,1));
+        for(int i=0;i<20;i++)f.core.tick();
+        h.assertTrue(f.town.getResourceHolder().get(new ItemStack(Items.IRON_ORE))==100,"Cooking without fuel");
+        new TownResourceManager(f.town.getResourceHolder()).addIfHaveCapacity(new ItemStack(Items.COAL),1);
         f.core.tick();h.assertTrue(f.core.workshop().recipe(0).threads()==1 && f.core.workshop().recipe(1).threads()==0 && f.core.workshop().recipe(2).threads()==1,"One furnace supplied multiple smelting threads or stole blast capacity");
         for(int i=0;i<19;i++)f.core.tick();
         h.assertTrue(f.town.getResourceHolder().get(new ItemStack(Items.IRON_INGOT))==2 && f.town.getResourceHolder().get(new ItemStack(Items.IRON_ORE))==98,"Mixed cooking did not consume once per recipe");
+        h.assertTrue(f.town.getResourceHolder().get(new ItemStack(Items.COAL))==0,"Coal was not consumed");
         h.getLevel().setBlockAndUpdate(f.origin.offset(4,1,2),Blocks.FURNACE.defaultBlockState());f.core.refresh_safe(f.building);f.building.setConnectivityWorkable(true);f.building.addResident(worker(f,2));f.core.tick();
         h.assertTrue(f.core.workshop().recipe(0).threads()==1 && f.core.workshop().recipe(1).threads()==1 && f.core.workshop().recipe(2).threads()==1,"New furnace and worker did not add one thread");
         f.building.setConnectivityWorkable(false);f.core.tick();h.assertTrue(f.core.workshop().recipe(0).threads()==0 && f.core.workshop().recipe(2).threads()==0,"Road loss failed to stop work");
@@ -88,6 +92,7 @@ public final class BlacksmithGameTests {
     @GameTest(template="phase0a_empty",timeoutTicks=200)
     public static void blastFurnaceCannotRunSmeltingWithoutFurnace(GameTestHelper h) {
         var f=fixture(h,"smith-blast-only",0,1);stock(f);f.building.addResident(worker(f,0));
+        new TownResourceManager(f.town.getResourceHolder()).addIfHaveCapacity(new ItemStack(Items.CHARCOAL),1);
         f.core.workshop().patterns().setStackInSlot(0,pattern(h,"smelting",Items.IRON_ORE));f.core.workshop().patterns().setStackInSlot(1,pattern(h,"blasting",Items.IRON_ORE));
         WorkshopGameTests.enable(f.core.workshop());
         for(int i=0;i<20;i++)f.core.tick();

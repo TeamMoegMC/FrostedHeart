@@ -33,6 +33,20 @@ public final class WorkshopEngine {
     private final ItemStackHandler patterns;
     private final WorkshopRecipe[] recipes;
     private final Runnable changed;
+    private static final int CRAFTS_PER_COAL = 8;
+    private boolean requiresCoal;
+    private int fuelLeft;
+
+    void requireCoal() { requiresCoal = true; }
+
+    private ItemStack fuel(Map<ItemStackResourceKey, Long> remaining) {
+        for (var entry : remaining.entrySet()) {
+            if (entry.getValue() <= 0) continue;
+            ItemStack stack = entry.getKey().toItemStack();
+            if (stack.is(net.minecraft.tags.ItemTags.COALS)) return stack.copyWithCount(1);
+        }
+        return ItemStack.EMPTY;
+    }
     public WorkshopEngine(int slots, Runnable changed) { this(slots, changed, pattern -> true); }
     public WorkshopEngine(int slots, Runnable changed, Predicate<PatternData.Recorded> accepts) {
         if (slots < 1 || slots > 9) throw new IllegalArgumentException("Workshop pattern slots must be 1..9");
@@ -100,13 +114,23 @@ public final class WorkshopEngine {
                 List<ItemStack> inputs = plan(level, stock, recipe);
                 if (inputs == null) { recipe.progress = duration; break; }
                 var simulation = PatternTypes.simulate(recipe.pattern.type(), level, inputs);
+                List<ItemStack> costs = inputs;
+                if (requiresCoal && fuelLeft == 0) {
+                    var remaining = new HashMap<>(stock.snapshot());
+                    TownWorkshopStock.aggregate(inputs).forEach((key, count) -> remaining.merge(key, -count, Long::sum));
+                    ItemStack coal = fuel(remaining);
+                    if (coal.isEmpty()) { recipe.state = WorkshopRecipe.State.SHORTAGE; break; }
+                    costs = new ArrayList<>(inputs);
+                    costs.add(coal);
+                }
                 if (simulation.isEmpty() || !simulation.get().recipe().equals(recipe.pattern.recipe())
                         || !sameOutputs(recipe.pattern.outputs(), simulation.get().outputs())
-                        || !fits(stock, recipe, inputs, simulation.get().outputs())
-                        || !stock.exchange(inputs, simulation.get().outputs())) {
+                        || !fits(stock, recipe, costs, simulation.get().outputs())
+                        || !stock.exchange(costs, simulation.get().outputs())) {
                     if (recipe.state == WorkshopRecipe.State.RUNNING) recipe.state = WorkshopRecipe.State.BLOCKED;
                     recipe.progress = duration; break;
                 }
+                if (requiresCoal) fuelLeft = (fuelLeft == 0 ? CRAFTS_PER_COAL : fuelLeft) - 1;
                 recipe.progress -= duration;
             }
         }
@@ -147,7 +171,7 @@ public final class WorkshopEngine {
     private static boolean sameOutputs(List<ItemStack> expected, List<ItemStack> actual) {
         return TownWorkshopStock.aggregate(expected).equals(TownWorkshopStock.aggregate(actual));
     }
-    private static List<ItemStack> plan(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe) {
+    private List<ItemStack> plan(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe) {
         Map<ItemStackResourceKey, Long> available = stock.snapshot();
         List<Integer> order = new ArrayList<>();
         for (var group : recipe.ingredients) {
@@ -170,9 +194,10 @@ public final class WorkshopEngine {
         recipe.state = previous;
         return selected;
     }
-    private static boolean select(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe, List<Integer> order,
+    private boolean select(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe, List<Integer> order,
                                   int at, Map<ItemStackResourceKey, Long> available, List<ItemStack> selected) {
         if (at == order.size()) {
+            if (requiresCoal && fuelLeft == 0 && fuel(available).isEmpty()) return false;
             ItemStack preview = PatternTypes.preview(recipe.pattern.type(), level, selected);
             if (!preview.isEmpty() && !ItemStack.matches(preview, recipe.pattern.outputs().get(0))) {
                 if (recipe.state == WorkshopRecipe.State.SHORTAGE) recipe.state = WorkshopRecipe.State.BLOCKED;
@@ -217,9 +242,11 @@ public final class WorkshopEngine {
         for (int i = 0; i < recipes.length; i++) if (recipes[i] != null) {
             CompoundTag entry = recipes[i].save(); entry.putInt("Slot", i); entries.add(entry);
         }
+        if (requiresCoal) tag.putInt("FuelLeft", fuelLeft);
         tag.put("Recipes", entries); return tag;
     }
     public void load(CompoundTag tag) {
+        fuelLeft = Math.max(0, Math.min(CRAFTS_PER_COAL - 1, tag.getInt("FuelLeft")));
         CompoundTag inventory = tag.getCompound("Patterns").copy(); inventory.putInt("Size", recipes.length);
         patterns.deserializeNBT(inventory);
         for (int i = 0; i < recipes.length; i++) rebuild(i);
