@@ -14,7 +14,7 @@ import java.util.Random;
 /** Five by five drafting grid inside a ring of labelled ports. Empty mounts transmit straight through. */
 public final class FoldlineGame implements DeskDrawing {
     public static final ResourceLocation ID = new ResourceLocation("frostedresearch", "foldline");
-    /** Fixed U-tube drawing. Both rays leave the same central core. */
+    /** Fixed U-tube drawing with one bottom inlet and one top outlet. */
     public static final int HEAT = 3;
     public static final int STRIDE = 7;
     private static final int[] STEP = {-STRIDE, 1, STRIDE, -1};

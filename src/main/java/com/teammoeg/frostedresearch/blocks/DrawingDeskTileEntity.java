@@ -122,6 +122,21 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         setChanged();
     }
 
+    /** File a verified mirror layout after the desk's timed completion has finished. */
+    public boolean finishAutoHeatDrawing(KnowledgeService service, UUID run, String task) {
+        var paper = foldlineDrafts.getCompound(run.toString()).getCompound(task);
+        var board = new FoldlineGame(FoldlineGame.HEAT, paper.getLong("seed"));
+        String layout = paper.getString("mirrors");
+        if (!board.solved(layout)) {
+            layout = board.solution;
+            if (!board.solved(layout)) return false;
+        }
+        if (!service.recordMinigameWin(run, task, FoldlineGame.ID).succeeded()) return false;
+        paper.putString("mirrors", layout);
+        setChanged();
+        return true;
+    }
+
     public CompoundTag draftAction(KnowledgeService service, UUID run, String task, Action action,
                                    String revision, String layout) {
         var game = service.minigameId(run, task).filter(DraftingSheet::matches);
@@ -239,6 +254,12 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         var board = factory.apply(seed);
         String current = paper.getString(field);
         boolean done = service.state().research().get(run).stageState().completedTasks().contains(task);
+        // A revised pattern may have a different number of mounts. Only replace the incompatible drawing.
+        if (board instanceof FoldlineGame mirrors && !board.valid(current)) {
+            current = done ? mirrors.solution : mirrors.initialLayout();
+            paper.putString(field, current);
+            setChanged();
+        }
         if (!done && !opening && expected.equals(seed + "/" + current)) {
             if ((action == Action.EDIT_FOLDLINE || action == Action.EDIT_NESTING) && board.valid(layout)) {
                 paper.putString(field, layout);

@@ -31,43 +31,41 @@ public final class FoldlineGameTests {
     }
 
     @GameTest(template="empty")
-    public static void centralSourceCrossesSixFixedWindows(GameTestHelper h) {
+    public static void heatDrawingRequiresAllSectionsAndTheTopOutlet(GameTestHelper h) {
         var g = new FoldlineGame(FoldlineGame.HEAT, 1);
-        var draft = g.evaluate(g.draft);
         h.assertTrue(!g.canReroll() && g.sources.length == 1
-                && g.sources[0].equals(new FoldlineGame.Source(24, 1, true)) && g.budget == 4
-                && draft.routes().length == 1 && draft.heated() == 18 && !draft.solved(),
-                "one bidirectional source heats both middle sections");
+                && g.sources[0].equals(new FoldlineGame.Source(45, 0, false))
+                && g.exits.length == 1 && g.exits[0] == 3 && g.budget == 10,
+                "one upward ray from bottom center to top center");
+        h.assertTrue(java.util.Arrays.equals(g.pads, new int[]{8,10,12,15,17,19,22,24,26,29,31,33})
+                && g.draft.equals("000000000011") && !g.solved(g.draft), "U-shaped pipe starting drawing");
         int[] sections = {16, 23, 30, 18, 25, 32};
         for (int i = 0; i < sections.length; i++)
             h.assertTrue(g.pipe.cell(i / 3, i % 3) == sections[i] && g.pipe.section(sections[i]) == (1 << i),
-                    "each arm sits in the free column between the mirror and the core");
-        h.assertTrue(java.util.Arrays.equals(g.pads, new int[]{15,17,19,22,26,29,31,33})
-                && g.draft.equals("00021000"), "retained papers keep their mirror indices");
-        var shared = g.evaluate("00012201");
-        h.assertTrue(shared.solved() && shared.routes()[0].cells()[0] == 24 && shared.routes()[0].end() == 24
-                && shared.heated() == 54,
-                "opposite passes along the same path heat four distinct sections and stop at the core");
-        int full = 0;
-        for (int i=0;i<6561;i++) {
-            String layout = Integer.toString(i+6561,3).substring(1);
+                    "centered pipe sections");
+        var partial = g.evaluate("000112000201");
+        h.assertTrue(partial.routes()[0].end() == 3 && Integer.bitCount(partial.heated()) == 4 && !partial.solved(),
+                "the four-section prototype route no longer qualifies");
+        var miss = g.evaluate("012001102211");
+        h.assertTrue(miss.heated() == 63 && miss.routes()[0].end() != 3 && !miss.solved(),
+                "a fully heated pipe with the wrong exit cannot be filed");
+        h.assertTrue(!g.solved("00021000") && g.solved(g.solution), "only a current valid solution can be filed");
+        int wins = 0;
+        final int combinations = 531441; // 3^12
+        for (int i = 0; i < combinations; i++) {
+            String layout = Integer.toString(i + combinations, 3).substring(1);
             var drawing = g.evaluate(layout);
-            int hits = Integer.bitCount(drawing.heated());
             int expected = 0;
             int[] stroke = drawing.routes()[0].cells();
-            for (int j = 0; j < stroke.length; j++) {
-                if (j > 0) {
-                    int step = Math.abs(stroke[j] - stroke[j-1]);
-                    h.assertTrue(step == 1 || step == FoldlineGame.STRIDE, "continuous path through the core");
-                }
+            for (int cell : stroke)
                 for (int bit = 0; bit < sections.length; bit++)
-                    if (stroke[j] == sections[bit]) expected |= 1 << bit;
-            }
-            h.assertTrue(drawing.heated() == expected, "only visited cells heat up and each counts once");
-            h.assertTrue(g.solved(layout) == (hits >= 4 && drawing.used() <= 4), "four windows and budget");
-            if (hits == 6 && drawing.solved()) full++;
+                    if (cell == sections[bit]) expected |= 1 << bit;
+            h.assertTrue(drawing.heated() == expected, "only visited sections count and each counts once");
+            h.assertTrue(drawing.solved() == (expected == 63 && stroke[stroke.length - 1] == 3 && drawing.used() <= 10),
+                    "all six sections, the correct outlet and the mirror budget");
+            if (drawing.solved()) wins++;
         }
-        h.assertTrue(full == 6 && g.evaluate(g.solution).heated() == 63, "six full solutions");
+        h.assertTrue(wins == 16, "all sixteen ten-mirror solutions remain playable");
         h.succeed();
     }
 

@@ -1373,7 +1373,7 @@
   "gui.frostedresearch.experiment.reason.heat_steam": "等待锅炉产汽和传感器读数。",
   "gui.frostedresearch.journal.research.heat_start": "蒸汽管受热图",
   "gui.frostedresearch.journal.research.heat_count": "受热 %s / %s",
-  "gui.frostedresearch.journal.research.heat_goal": "至少照到 %s 段",
-  "gui.frostedresearch.journal.research.heat_controls": "塔芯向两侧发出热辐射。\n让热辐射穿过管段，\n每段只计一次。\n左键转镜，右键清除。",
-  "gui.frostedresearch.journal.research.heat_explain": "让塔芯的热辐射穿过 U 形管"
+  "gui.frostedresearch.journal.research.heat_exit": "顶部出口",
+  "gui.frostedresearch.journal.research.heat_controls": "射线从底部向上发出。\n让六段蒸汽管全部受热，\n再接通顶部中央的出口。\n左键转镜，右键清除。",
+  "gui.frostedresearch.journal.research.heat_explain": "照亮全部六段蒸汽管并接通顶部出口"
 }

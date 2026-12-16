@@ -103,9 +103,10 @@
   ],
   [
     {
-      "pads":[15,17,19,22,26,29,31,33], "sources":[{"cell":24,"direction":1,"bidirectional":true}], "exits":[],
-      "draft":"00021000", "solution":"10201200", "budget":4,
-      "pipe":{"left":2,"right":4,"top":2,"rows":3,"goal":4}
+      "pads":[8,10,12,15,17,19,22,24,26,29,31,33],
+      "sources":[{"cell":45,"direction":0}], "exits":[3],
+      "draft":"000000000011", "solution":"112201112201", "budget":10,
+      "pipe":{"left":2,"right":4,"top":2,"rows":3,"goal":6}
     }
   ]
 ]

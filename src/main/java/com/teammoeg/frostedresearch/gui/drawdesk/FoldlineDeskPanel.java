@@ -103,18 +103,19 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
         int used = drawing.used();
         g.drawString(getFont(), t("research.foldline_budget", used, game.budget), x+130,y+4,used>game.budget ? COLORS[0] : INK,false);
         int line = y + 18;
-        for (int i = 0; i < game.exits.length; i++) {
-            var route = drawing.routes()[i];
-            String letter = String.valueOf((char) ('A' + i));
-            Component status = t(route.end() == game.exits[i] ? "research.foldline_connected" : "research.foldline_open", letter);
-            g.drawString(getFont(), status, x + 130, line, COLORS[i], false);
-            line += 11;
-        }
         if (game.pipe != null) {
             int count = Integer.bitCount(drawing.heated());
             g.drawString(getFont(), t("research.heat_count", count, game.pipe.rows() * 2), x + 130, line,
                     count >= game.pipe.goal() ? COLORS[1] : INK, false);
-            g.drawString(getFont(), t("research.heat_goal", game.pipe.goal()), x + 130, line + 11, INK, false);
+            line += 12;
+        }
+        for (int i = 0; i < game.exits.length; i++) {
+            boolean connected = drawing.routes()[i].end() == game.exits[i];
+            Component name = game.pipe != null ? t("research.heat_exit") : Component.literal(String.valueOf((char) ('A' + i)));
+            Component status = t(connected ? "research.foldline_connected" : "research.foldline_open", name);
+            int color = game.pipe == null ? COLORS[i] : connected ? COLORS[1] : COLORS[0];
+            g.drawString(getFont(), status, x + 130, line, color, false);
+            line += 11;
         }
         if (done) g.drawString(getFont(), t("research.foldline_won"), x+3,y+132,INK,false);
     }
@@ -124,7 +125,7 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
             if (!isMouseOver() || game==null || (button!=MouseButton.LEFT && button!=MouseButton.RIGHT)) return false;
             int mx = (int) getMouseX(), my = (int) getMouseY();
             int cell = mx / CELL + STRIDE * (my / CELL);
-            for (int i = 0; i < game.exits.length; i++) {
+            for (int i = 0; game.sources.length > 1 && i < game.exits.length; i++) {
                 if (cell == game.sources[i].cell() || cell == game.exits[i]) {
                     focus = focus == i ? -1 : i;
                     return true;
@@ -215,11 +216,18 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
         }
 
         private void port(GuiGraphics g, int xx, int yy, int ray, boolean source) {
-            int color = COLORS[ray];
+            boolean arrow = game.pipe != null;
+            int color = arrow && !source && drawing.routes()[ray].end() == game.exits[ray] ? COLORS[1] : COLORS[ray];
+            int ink = source ? 0xFFFFF1D3 : color;
             if (source) g.fill(xx - 6, yy - 6, xx + 7, yy + 7, color);
-            else g.renderOutline(xx - 6, yy - 6, 13, 13, color);
-            g.drawString(getFont(), String.valueOf((char) ('A' + ray)), xx - 3, yy - 4,
-                    source ? 0xFFFFF1D3 : color, false);
+            else {
+                if (arrow) g.fill(xx - 6, yy - 6, xx + 7, yy + 7, 0xFFECE0C3);
+                g.renderOutline(xx - 6, yy - 6, 13, 13, color);
+            }
+            if (arrow) {
+                g.fill(xx - 1, yy - 1, xx + 2, yy + 5, ink);
+                for (int i = 0; i <= 4; i++) g.hLine(xx - i, xx + i, yy - 4 + i, ink);
+            } else g.drawString(getFont(), String.valueOf((char) ('A' + ray)), xx - 3, yy - 4, ink, false);
         }
     }
 }

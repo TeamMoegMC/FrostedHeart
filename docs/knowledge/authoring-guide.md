@@ -12,11 +12,11 @@
 | 开发称呼 | 配置 ID | 判定目标 |
 |---|---|---|
 | 风道 | `frostedresearch:airflow` | 让冷风经过炭床并从炉顶排出 |
-| 转镜子 | `frostedresearch:foldline` | 用限额内的镜片接通同字母出口，或让规定数量的管段受热 |
+| 转镜子 | `frostedresearch:foldline` | 用限额内的镜片接通指定出口，U 形管还要六段全亮 |
 | 填满的拼图 | `frostedresearch:nesting_fill` | 铺满整个凹槽，盘内可剩件 |
 | 用完零件的拼图 | `frostedresearch:nesting_pack` | 装入所有零件，槽内可留空 |
 
-「方块拼图」是「填满的拼图」和「用完零件的拼图」的统称。普通转镜子分 0、1、2 级。`level: 3` 选用[中央热源与 U 型管](generator-t2.md)，以受热管段数判定。
+「方块拼图」是「填满的拼图」和「用完零件的拼图」的统称。普通转镜子分 0、1、2 级。`level: 3` 选用[蒸汽能量塔的 U 形管](generator-t2.md)。
 
 ## 方块排样
 
@@ -50,13 +50,13 @@
 | 0（默认） | 双线 | 2 | 7 | 3 |
 | 1 | 交错 | 2 | 8 | 4 |
 | 2 | 三线 | 3 | 9 | 5 |
-| 3 | U 型管 | 1 个双向源 | 8 | 4 |
+| 3 | U 形管 | 1 | 12 | 10 |
 
 所有图纸共用镜位和操作。左键切换空位、正斜镜和反斜镜，右键清除。玩家可以撤销或恢复底稿。图纸生成与镜片调整均无纸笔消耗。
 
 0 至 2 级从实心字母出发，接通同字母空框。点击字母可只看该线，再点恢复全图。底稿已接通 A 线。每级有 32 份基础图，开题时随机选择横纵位置、方向与转置，可以同难度换题。
 
-3 级用一个双向源从塔芯向左右发出热辐射。两侧共用一种墨色。管段位于格心，射线穿过时填实。六段中至少四段受热即可，重复穿过同一段只计一次。固定图纸不能换题。
+3 级射线从底部中央向上发射。十二个镜位排成四行三列，管段沿两列空格的中心排列。定稿要求全部六段受热且射线最终到达顶部中央出口，重复穿过同一段只计一次。固定图纸不能换题。
 
 [FoldlineGame](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/FoldlineGame.java) 读取内置的 [patterns.json](../../src/main/resources/data/frostedresearch/foldline/patterns.json)。固定图纸用 `sources` 定义射线源，`pads`、`sources[].cell`、`exits` 使用 7×7 网格从左上角 0 开始的行优先编号。`direction` 从 0 至 3 依次向上、右、下、左，`bidirectional` 为真时同时向反方向发射。例如 `{"cell":24,"direction":1,"bidirectional":true}` 表示中央水平双向源。`pipe.left` 和 `pipe.right` 是管臂所在列的编号，`top`、`rows` 和 `goal` 分别指定首行、每臂段数和达标段数。
 

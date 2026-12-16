@@ -21,6 +21,7 @@ package com.teammoeg.frostedresearch.gui.drawdesk;
 
 import com.teammoeg.frostedresearch.knowledge.network.KnowledgeWorkbenchActionPacket.Action;
 import com.teammoeg.frostedresearch.knowledge.game.DeskCompletion;
+import com.teammoeg.frostedresearch.knowledge.game.FoldlineGame;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
 import net.minecraft.server.level.ServerPlayer;
@@ -63,7 +64,8 @@ public class DrawDeskContainer extends CBlockEntityMenu<DrawingDeskTileEntity> {
             reply.putBoolean("done", true);
             return;
         }
-        var price = DeskCompletion.forGame(game, service.minigameLevel(run, task, game).orElse(-1));
+        int level = service.minigameLevel(run, task, game).orElse(-1);
+        var price = DeskCompletion.forGame(game, level);
         if (price == null) return;
         Target target = new Target(run, stage.current(), task, game, price);
         long now = player.serverLevel().getGameTime();
@@ -83,7 +85,10 @@ public class DrawDeskContainer extends CBlockEntityMenu<DrawingDeskTileEntity> {
             return;
         }
         waiting = null;
-        if (service.recordMinigameWin(run, task, game).succeeded()) {
+        boolean completed = FoldlineGame.ID.equals(game) && level == FoldlineGame.HEAT
+                ? getBlock().finishAutoHeatDrawing(service, run, task)
+                : service.recordMinigameWin(run, task, game).succeeded();
+        if (completed) {
             energy.spend(player, price.cost);
             if (price == DeskCompletion.DRAFT) getBlock().finishAutoDraft(run, task);
             reply.putBoolean("done", true);
