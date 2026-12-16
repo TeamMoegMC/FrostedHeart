@@ -22,7 +22,7 @@ package com.teammoeg.frostedheart.content.town.buildings.workshop;
 import java.util.*;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.*;
-import com.teammoeg.chorda.client.cui.widgets.TextButton;
+import com.teammoeg.chorda.client.cui.widgets.ToggleSwitch;
 import com.teammoeg.frostedheart.content.town.client.board.*;
 import com.teammoeg.frostedheart.content.town.ui.view.BoardView.*;
 import com.teammoeg.chorda.client.icon.CIcons;
@@ -38,7 +38,7 @@ public class WorkshopScreen extends NoticeBoardBuildingScreen<WorkshopMenu> {
     private static final int MAX_ROWS = 8;
     private int lanes = 1, visibleRows = 3, rowTop, rowHeight, editorX, columnWidth;
     private final Column inputs = new Column(), outputs = new Column();
-    private TextButton toggle;
+    private ToggleSwitch toggle;
     private int selected = -1;
     private long revision, acknowledged;
     private int[] minimums, maximums;
@@ -161,35 +161,6 @@ public class WorkshopScreen extends NoticeBoardBuildingScreen<WorkshopMenu> {
         super(menu);
     }
     private static Component t(String key, Object... args) { return Component.translatable("workshop.frostedheart." + key, args); }
-    private static final CIcons.CTextureIcon POWER_ON = powerIcon("power_on");
-    private static final CIcons.CTextureIcon POWER_OFF = powerIcon("power_off");
-
-    private static CIcons.CTextureIcon powerIcon(String name) {
-        return CIcons.getIcon(new net.minecraft.resources.ResourceLocation(
-                com.teammoeg.frostedheart.FHMain.MODID, "textures/gui/workshop/" + name + ".png"));
-    }
-
-    private TextButton powerSwitch() {
-        TextButton button = new TextButton(this, Component.empty(), CIcons.nop()) {
-            @Override public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
-                (WorkshopScreen.this.enabled ? POWER_ON : POWER_OFF).draw(g, x, y, w, h);
-                if (isMouseOver()) g.fill(x + 2, y + 1, x + w - 2, y + h - 1, 0x30FFFFFF);
-            }
-
-            @Override public void getTooltip(TooltipBuilder tip) {
-                tip.accept(t(WorkshopScreen.this.enabled ? "power_off" : "power_on"));
-            }
-
-            @Override public void onClicked(MouseButton mouse) {
-                if (mouse == MouseButton.LEFT && present) {
-                    WorkshopScreen.this.enabled = !WorkshopScreen.this.enabled;
-                    submit();
-                }
-            }
-        };
-        button.setPosAndSize(WorkshopMenu.SLOT_X + 4, wide() ? 107 : 131, 24, 12);
-        return button;
-    }
     @Override protected void addTabs(List<Tab> tabs, boolean detailed) {
         tabs.add(new Tab(CIcons.getIcon(menu.getBlock().getBlockState().getBlock()), t("overview"), false, this::overview));
         tabs.add(new Tab(CIcons.getIcon(FHItems.TOWN_PATTERN.get()), t("settings"), false, this::settings));
@@ -299,7 +270,12 @@ public class WorkshopScreen extends NoticeBoardBuildingScreen<WorkshopMenu> {
         lanes = columnWidth >= 158 ? 2 : 1;
         inputs.create(editorX);
         outputs.create(editorX + columnWidth);
-        toggle = powerSwitch();
+        toggle = new ToggleSwitch(this, () -> enabled, next -> {
+            if (!present) return;
+            enabled = next;
+            submit();
+        }).tooltips(t("power_on"), t("power_off"));
+        toggle.setPos(WorkshopMenu.SLOT_X + 4, wide() ? 107 : 131);
         add(toggle);
         inputs.showRows();
         outputs.showRows();
