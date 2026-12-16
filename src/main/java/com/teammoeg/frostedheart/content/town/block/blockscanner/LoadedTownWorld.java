@@ -71,13 +71,30 @@ public final class LoadedTownWorld implements LevelReader, AbstractWorld {
         return isPathDoor(getBlockState(position)) ? BlockType.AIR : getBlockType(position);
     }
 
+    /** Low four bits retain passability. Upper bits store the snow penalty divided by two. */
+    byte roadCell(BlockPos pos) {
+        BlockState state = getBlockState(pos);
+        int type = isPathDoor(state) ? BlockType.AIR.ordinal() : classify(pos, state).ordinal();
+        int snow = 0;
+        if (state.hasProperty(net.minecraft.world.level.block.SnowLayerBlock.LAYERS)) {
+            int layers = state.getValue(net.minecraft.world.level.block.SnowLayerBlock.LAYERS);
+            snow = layers <= 2 ? 1 : layers <= 5 ? 2 : 4;
+        } else if (state.is(net.minecraft.world.level.block.Blocks.SNOW_BLOCK)) {
+            snow = 4;
+        }
+        return (byte)(type | snow << 4);
+    }
+
     static boolean isPathDoor(BlockState state) {
         return state.getBlock() instanceof net.minecraft.world.level.block.DoorBlock;
     }
 
     @Override
     public BlockType getBlockType(BlockPos position) {
-        BlockState state = getBlockState(position);
+        return classify(position, getBlockState(position));
+    }
+
+    private BlockType classify(BlockPos position, BlockState state) {
         if (state.isAir()) {
             return BlockType.AIR;
         }

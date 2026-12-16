@@ -188,7 +188,14 @@ public final class TownConnectivity {
         private final Map<SectionPos,Local> sections=new HashMap<>();
         Snapshot(Batch batch){this.batch=batch;}
         public BlockType getBlockType(BlockPos pos){
-            return TYPES[local(pos).snapshot().valueAt(((pos.getY()&15)<<8)|((pos.getZ()&15)<<4)|(pos.getX()&15))];
+            return TYPES[cell(pos) & 15];
+        }
+        private byte cell(BlockPos pos) {
+            return local(pos).snapshot().valueAt(((pos.getY()&15)<<8)|((pos.getZ()&15)<<4)|(pos.getX()&15));
+        }
+        @Override public int snowCost(BlockPos foot) {
+            // Thin layers share the foot cell. Solid layers support it from below.
+            return Math.max(cell(foot) >> 4, cell(foot.below()) >> 4) * 2;
         }
         /** Unloaded terrain is unknown: the scan reads it as walls, and remembered routes take it as it was. */
         @Override public boolean isKnown(BlockPos pos){return !local(pos).snapshot().missing();}
@@ -317,7 +324,7 @@ public final class TownConnectivity {
                 if (from == null || to == null || find(parents, from) == find(parents, to)) continue;
                 if (!intact(world, route, tower, ports)) continue;
                 parents[find(parents, to)] = find(parents, from);
-                routes.add(route);
+                routes.add(improve(world, route, cancelled));
             }
         }
         for (int source = 0; source < nodes.size(); source++) {
@@ -348,7 +355,7 @@ public final class TownConnectivity {
                         List<BlockPos> steps = new ArrayList<>();
                         for (BlockPos step = pos; step != null; step = previous.get(step)) steps.add(step);
                         Collections.reverse(steps);
-                        routes.add(new Route(nodes.get(source), nodes.get(target), steps, false));
+                        routes.add(improve(world, new Route(nodes.get(source), nodes.get(target), steps, false), cancelled));
                     }
                     // Once a target joins our cluster, its other entrances need no further search.
                     targets.entrySet().removeIf(entry -> {
@@ -388,6 +395,59 @@ public final class TownConnectivity {
                 connected.contains(route.from()) || route.from().equals(tower))).toList();
         return new Result(connected, working, marked);
     }
+    private record Visit(BlockPos pos, int cost, int estimate, int length, Visit parent) {}
+
+    private static int remaining(BlockPos a, BlockPos b) {
+        // A horizontal move can also change height by one.
+        return Math.max(Math.abs(a.getY() - b.getY()),
+                Math.abs(a.getX() - b.getX()) + Math.abs(a.getZ() - b.getZ()));
+    }
+
+    private static int stepCost(AbstractWorld world, BlockPos a, BlockPos b) {
+        return 10 + world.snowCost(b) + 6 * Math.abs(a.getY() - b.getY());
+    }
+
+    /** Bound A* work per forest edge. The original witness always preserves the 60-step link. */
+    static Route improve(AbstractWorld world, Route route, java.util.function.BooleanSupplier cancelled) {
+        List<BlockPos> path = route.steps();
+        if (path.size() < 3) return route;
+        BlockPos start = path.get(0), goal = path.get(path.size() - 1);
+        int lower = remaining(start, goal);
+        int limit = 0;
+        if (!world.isKnown(start)) return route;
+        for (int i = 1; i < path.size(); i++) {
+            if (!world.isKnown(path.get(i))) return route;
+            limit += stepCost(world, path.get(i - 1), path.get(i));
+        }
+        if (limit <= lower * 10) return route;
+        PriorityQueue<Visit> open = new PriorityQueue<>(Comparator.comparingInt(Visit::estimate)
+                .thenComparingInt(v -> -v.length()));
+        Map<BlockPos, Integer> best = new HashMap<>();
+        best.put(start, 0);
+        open.add(new Visit(start, 0, lower * 10, 0, null));
+        int budget = 4 * path.size();
+        while (!open.isEmpty() && budget-- > 0 && !cancelled.getAsBoolean()) {
+            Visit current = open.remove();
+            if (current.cost() != best.get(current.pos())) continue;
+            if (current.pos().equals(goal)) {
+                List<BlockPos> steps = new ArrayList<>();
+                for (Visit v = current; v != null; v = v.parent()) steps.add(v.pos());
+                Collections.reverse(steps);
+                return new Route(route.from(), route.to(), steps, route.powered());
+            }
+            for (BlockPos next : RoomPathfinder.getNeighbors(world, route.from(), current.pos())) {
+                int left = remaining(next, goal);
+                if (current.length() + 1 + left > MAX_DISTANCE) continue;
+                int cost = current.cost() + stepCost(world, current.pos(), next);
+                int estimate = cost + left * 10;
+                if (estimate >= limit || cost >= best.getOrDefault(next, Integer.MAX_VALUE)) continue;
+                best.put(next, cost);
+                open.add(new Visit(next, cost, estimate, current.length() + 1, current));
+            }
+        }
+        return route;
+    }
+
     /** Whether a remembered route still holds: steps in unknown terrain stand as they were, known ones are checked. */
     private static boolean intact(AbstractWorld world, Route route, BlockPos tower, Map<BlockPos, List<BlockPos>> ports) {
         List<BlockPos> steps = route.steps();

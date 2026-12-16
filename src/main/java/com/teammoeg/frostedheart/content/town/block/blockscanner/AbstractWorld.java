@@ -33,6 +33,8 @@ public interface AbstractWorld {
      * 实现留空，由使用者补充。
      */
     BlockType getBlockType(BlockPos pos);
+    /** Extra road cost at a standing position, in tenths of a flat step. */
+    default int snowCost(BlockPos foot) { return 0; }
     int getMaxY(BlockPos pos);
 
     /**

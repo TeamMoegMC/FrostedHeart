@@ -38,7 +38,7 @@ public final class TownSectionSnapshots {
         var world=new LoadedTownWorld(level);byte[] cells=new byte[4096];var pos=new BlockPos.MutableBlockPos();
         for(int y=0;y<16;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
             pos.set(section.minBlockX()+x,section.minBlockY()+y,section.minBlockZ()+z);
-            cells[(y<<8)|(z<<4)|x]=(byte)world.getPathBlockType(pos).ordinal();
+            cells[(y<<8)|(z<<4)|x]=world.roadCell(pos);
         }
         return cells;
     }
