@@ -72,11 +72,16 @@ public class ScenarioParser {
     private NodeInfo createCommand(String command, Map<String, String> params,ParserState state,String text) {
         if (command.equalsIgnoreCase("save"))
             return new NodeInfo(new LabelNode(params.getOrDefault("name", "$save_" + state.lineNum())), state);
+        if ("eval".equalsIgnoreCase(command) || "emb".equalsIgnoreCase(command)) {
+            String exp = params.get("exp");
+            if (params.size() != 1 || exp == null || exp.isBlank())
+                throw state.generateException(command + " requires only a non-empty exp parameter");
+            command = command.toLowerCase(java.util.Locale.ROOT);
+        }
         return new NodeInfo(createCommandNode(command,params,text),state);
     }
     public static final Map<String,BiFunction<String,Map<String, String>,Node>> nodeFactory=new HashMap<>();
     static {
-	    nodeFactory.put("eval",AssignNode::new);
         nodeFactory.put("critical", CriticalNode::new);
         nodeFactory.put("endcritical", CriticalNode::new);
         for (String keyword : List.of("for","endfor","while","endwhile","break","continue"))
@@ -242,8 +247,8 @@ public class ScenarioParser {
     }
 
     private void appendCommand(List<NodeInfo> nodes, NodeInfo info) {
-        if (info.node() instanceof AssignNode assignment && assignment.pat == null) {
-            ScriptProgram.append(assignment.str != null ? assignment.str : assignment.exp, info.state(), nodes);
+        if (info.node() instanceof CommandNode eval && eval.command.equals("eval")) {
+            ScriptProgram.append(eval.params.get("exp"), info.state(), nodes);
         } else if (info.node() instanceof CommandNode cmd &&
                 (cmd.command.equals("script") || cmd.command.equals("endscript"))) {
             throw info.state().generateException("Script delimiters must be paired on separate lines");

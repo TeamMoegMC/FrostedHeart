@@ -24,38 +24,20 @@ import java.util.Map;
 import com.teammoeg.frostedheart.content.scenario.runner.*;
 
 public class EmbNode implements Node {
-    String exp;
-    String pat;
-    String format;
+    private final String exp;
 
     public EmbNode(String command, Map<String, String> params) {
-        super();
         exp = params.get("exp");
-        pat = params.getOrDefault("var", params.get("v"));
-        format = params.getOrDefault("format", "%s");
     }
 
     @Override
     public String getLiteral(ScenarioCommandContext runner) {
-        String source = exp != null ? exp : pat;
-        if (source == null) return "";
-        var value = runner.value(source);
-        if (format.equals("%s")) return ScriptValues.text(value);
-        var conversion = java.util.regex.Pattern.compile("%[-#+ 0,(<0-9$.]*([a-zA-Z])").matcher(format);
-        Object arg = ScriptValues.text(value);
-        if (conversion.find()) {
-            switch (Character.toLowerCase(conversion.group(1).charAt(0))) {
-                case 'd', 'o', 'x' -> arg = (long) ScriptValues.number(value);
-                case 'e', 'f', 'g', 'a' -> arg = ScriptValues.number(value);
-                case 'b' -> arg = ScriptValues.truth(value);
-            }
-        }
-        return String.format(java.util.Locale.ROOT, format, arg);
+        return ScriptValues.text(runner.value(exp));
     }
 
     @Override
     public String getText() {
-        return "@emb exp=\"" + (exp == null ? pat : exp) + "\"";
+        return "@emb exp=\"" + exp + "\"";
     }
 
     @Override

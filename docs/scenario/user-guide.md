@@ -93,8 +93,8 @@
 ## 6. 数字、文字和条件（按需阅读）
 
 ```text
-@eval v=score exp="2+3"
-分数：[emb exp="2+3" format="%.0f"][r]
+@eval exp="score = 2+3"
+分数：[emb exp="score"][r]
 @if exp="2+3>4"
 条件成立。[r]
 @else
@@ -102,7 +102,7 @@
 @endif
 ```
 
-`eval` 保存值；`v` 是存放位置，`exp` 是计算式。保存原样文字用 `@eval v=nickname s="旅人"`，显示保存的文字用 `[emb var=nickname]`。条件使用下文的真值规则，负数也成立；可插入 `@elsif exp="..."`，最后必须写 `@endif`。这不是 JavaScript，不要直接粘贴 JavaScript 程序。
+`eval` 和 `emb` 只接受非空的 `exp` 参数，传入其他参数会触发解析错误。`eval` 直接执行表达式，赋值也写在表达式里，例如 `@eval exp="nickname = '旅人'"`。`emb` 将表达式的结果插入正文，例如 `[emb exp="nickname"]`。条件使用下文的真值规则，负数也成立；可插入 `@elsif exp="..."`，最后必须写 `@endif`。这不是 JavaScript，不要直接粘贴 JavaScript 程序。
 
 ## 7. 屏幕、文字速度与声音
 
@@ -204,12 +204,12 @@ name 缺省或空白时显示 ID，progress 可省略或填固定文本。`{tick
 JSON 顶层 flag 指定监听名称，省略时使用完整资源 ID。多个定义可以共享同名 flag。脚本只设置状态，条件、显示文本和跳转目标交给 JSON。设置后脚本继续，只有需要等待时才加 @wt。触发后续段落进入所属章节队列。重复置真不会重启等待，置假取消未完成项，再置真可重新触发。
 
 ```text
-@eval v=bag exp="{items:[null,'2',3],total:0}"
+@eval exp="bag = {items:[null,'2',3],total:0}"
 @for v=i from=0 to=bag.items.length
 @if exp="bag.items[i] == null"
 @continue
 @endif
-@eval v=bag.total exp="bag.total + Number(bag.items[i])"
+@eval exp="bag.total = bag.total + Number(bag.items[i])"
 @endfor
 @flag name=rescue value="bag.total >= 5"
 @if exp=flags.rescue
@@ -217,7 +217,7 @@ JSON 顶层 flag 指定监听名称，省略时使用完整资源 ID。多个定
 @endif
 ```
 
-- @flag 的 value 默认 1。简单名称还可用 @eval v=flags.rescue exp=0 清除。名称带冒号时用 flags['example:arrival'] 读取。
+- @flag 的 value 默认 1。简单名称还可用 `@eval exp="flags.rescue = 0"` 清除。名称带冒号时用 flags['example:arrival'] 读取。
 - @for v=i from=0 to=5 step=1 遍历 0 到 4，to 不包含在内。允许负步长，禁止零步长。@while exp="i < 5" 配 @endwhile，循环内用 @break 退出或 @continue 进入下一轮。循环变量与其他剧情变量同作用域。每条指令计入执行预算。
 - 类型为 null、string、number、object、array。用 typeof(x)、Number(x)、String(x) 查看或转换。对象用点或下标访问，数组从 0 开始，支持 length、混合类型和末尾下标追加。赋值按值复制。表达式含空格时用双引号包参数，里面的字符串可用单引号。
 - 假值为 null、缺失变量、0、NaN 和空字符串。负数、非空字符串（包括 '0'）、空数组及空对象都为真。比较与 true/false 用 1/0 表示。&&、|| 短路并返回选中的操作数。== 允许数字字符串与数值比较，=== 同时检查类型。+ 遇字符串会拼接，其他算术按数字计算，缺失值和 null 转为 0。^ 保留原有乘方含义。
@@ -225,7 +225,7 @@ JSON 顶层 flag 指定监听名称，省略时使用完整资源 ID。多个定
 
 ## 字符串指令与多行脚本（2026-12-15）
 
-短脚本写成 `@eval exp="score = 0; items = [1, 2, 3]"`。不指定 v 或 var 时，exp、script、code、s 均可传入脚本文本。保留 `@eval v=score exp=0` 和原来的 str、v2 赋值语法。
+短脚本写成 `@eval exp="score = 0; items = [1, 2, 3]"`。
 
 ```text
 @eval exp="score = 0; items = [1, 2, 3]"
@@ -237,12 +237,12 @@ if (score >= 6) {
     flags.rescue = 1;
 }
 @endscript
-得分 [emb exp="score" format=%03d]
+得分 [emb exp="score"]
 ```
 
-上例显示 006。@script 和 @endscript 分别独占一行，也可用 [script] 和 [endscript]。块内直接写过程式语句，字符串中的 @、#、方括号不作为剧情标记。用 // 注释，用分号或换行分隔语句。支持 let、var、赋值、复合赋值、后置自增自减、if/else、for、while、break、continue。声明与外层共用玩家变量。脚本块中不使用剧情命令，结束后再写 @wt 等指令。
+上例算出的得分为 6。@script 和 @endscript 分别独占一行，也可用 [script] 和 [endscript]。块内直接写过程式语句，字符串中的 @、#、方括号不作为剧情标记。用 // 注释，用分号或换行分隔语句。支持 let、var、赋值、复合赋值、后置自增自减、if/else、for、while、break、continue。声明与外层共用玩家变量。脚本块中不使用剧情命令，结束后再写 @wt 等指令。
 
-emb 接受 exp、v 或 var，支持下标和对象字段。默认输出文本，%03d 补齐整数，%.2f 保留两位小数，%b 按脚本真值格式化。
+`emb` 的表达式可以使用下标和对象字段，例如 `[emb exp="bag.total"]`。
 
 ## 必做条件与任选条件（2026-12-15）
 
@@ -277,7 +277,7 @@ found = (found || 0) + 1;
 global.totalFound = (global.totalFound || 0) + 1;
 if (found >= 3) global.flags.rescue_ready = 1;
 @endscript
-当前任务 [emb v=found]，累计 [emb exp=global.totalFound]
+当前任务 [emb exp="found"]，累计 [emb exp=global.totalFound]
 ```
 
 这段示例用于个人任务，`found` 属于本任务，`global.totalFound` 属于玩家。个人任务读 `global.flags.x` 时，个人或团队任一为真即可。写入和 `@flag` 只改个人。只查个人用 `personal.flags.x`。

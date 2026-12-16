@@ -24,9 +24,6 @@ import com.teammoeg.frostedheart.content.scenario.runner.*;
 
 public class VariableCommand {
 
-	public static void eval(ScenarioCommandContext runner,@Param("v")String v,@Param("exp")String exp) {
-		runner.assign(v, runner.value(exp));
-	}
 	public static void set(ScenarioCommandContext runner,@Param("v")String v,@Param("val")String exp) {
 		runner.assign(v, net.minecraft.nbt.StringTag.valueOf(exp));
 	}

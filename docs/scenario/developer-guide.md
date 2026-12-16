@@ -20,7 +20,7 @@
 
 `@...` 与 `[...]` 分别解析独立和内联命令；# 注释、双引号和反斜杠转义由解析器自身处理。普通行末没有自动插入 r。`*` 起始文本创建 LabelNode，名称包含星号。显式 label 读取 name。
 
-内建 nodeFactory 包括 eval、if、elsif、else、endif、emb、label、sharp、include、call。它们在普通 CommandNode 之前分派，大小写应照 factory 键书写。普通 CommandNode 会将命令名转小写；未知命令捕获 CommandNotFoundException 后作为原始文本追加，不能以“没有异常”证明注册成功。
+解析器将 eval 展开为脚本节点。内建 nodeFactory 包括 if、elsif、else、endif、emb、label、sharp、include、call。它们在普通 CommandNode 之前分派，大小写应照 factory 键书写。普通 CommandNode 会将命令名转小写；未知命令捕获 CommandNotFoundException 后作为原始文本追加，不能以“没有异常”证明注册成功。
 
 AssignNode 的值来源优先级为 v2/var2、s/str、exp；目标位置为 v/var。IfNode 和 LoopNode 使用 ScriptValues.truth 判断，非零负数也成立。EmbNode 支持 exp 或 var 与 String.format 格式，数值格式必须匹配数值类型。不要把该表达式环境当作 JavaScript。
 
@@ -159,7 +159,7 @@ ScriptExpression 编译表达式并缓存最近 512 项，表达式不持有玩�
 
 ### 脚本块编译（2026-12-15）
 
-ScenarioParser 在剧情分词前识别独占一行的 script/endscript。无目标变量的 eval 字符串与原始脚本块均交给 ScriptProgram.append，在剧情标签定位前展开到同一节点序列。跳转和更新独立计入预算。脚本字符串在解析时编译，不递归执行变量中的任意文本。EmbNode 仅对表达式求值一次，再按格式选择输出类型。
+ScenarioParser 在剧情分词前识别独占一行的 script/endscript。`eval` 的 `exp` 脚本与原始脚本块均交给 ScriptProgram.append，在剧情标签定位前展开到同一节点序列。跳转和更新独立计入预算。脚本字符串在解析时编译，不递归执行变量中的任意文本。EmbNode 对 `exp` 求值一次，将结果插入正文。`eval` 和 `emb` 都要求非空的 `exp`，传入其他参数会触发解析错误。
 
 PlayerTriggers.Group 在 Session.arm 时通过 Condition.bind 递归分配每个订阅的累计状态。每次检查都访问尚未完成的子组，避免外层条件暂时不成立时漏掉内部交互。JSON 示例见使用指南的必做条件与任选条件。
 

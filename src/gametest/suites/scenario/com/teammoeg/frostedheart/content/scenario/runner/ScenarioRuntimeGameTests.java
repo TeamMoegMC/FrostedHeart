@@ -137,15 +137,15 @@ public class ScenarioRuntimeGameTests {
         var act = conductor.getCurrentAct();
         var script = new com.teammoeg.frostedheart.content.scenario.parser.ScenarioParser()
                 .parseString("values", java.util.List.of(
-                    "@eval v=data exp={items:[null,'2',3],total:0}",
+                    "@eval exp=\"data = {items:[null,'2',3],total:0}\"",
                     "@for v=i from=0 to=data.items.length",
                     "@if exp=i==0", "@continue", "@endif",
-                    "@eval v=data.total exp=data.total+Number(data.items[i])", "@endfor",
-                    "@while exp=data.total<10", "@eval v=data.total exp=data.total+1",
+                    "@eval exp=\"data.total = data.total+Number(data.items[i])\"", "@endfor",
+                    "@while exp=data.total<10", "@eval exp=\"data.total = data.total+1\"",
                     "@if exp=data.total==7", "@break", "@endif", "@endwhile",
-                    "@eval v=data.items[0] exp='sum='+data.total",
-                    "@eval v=check exp=typeof(null)=='null'&&('2'==2)&&('2'!==2)",
-                    "@eval v=legacy exp=max(2,3)^2+1-missing"));
+                    "@eval exp=\"data.items[0] = 'sum='+data.total\"",
+                    "@eval exp=\"check = typeof(null)=='null'&&('2'==2)&&('2'!==2)\"",
+                    "@eval exp=\"legacy = max(2,3)^2+1-missing\""));
         act.setScenario(script);
         act.setStatus(RunStatus.RUNNING);
         for (int i = 0; i < 30 && act.isRunning(); i++) {
@@ -177,7 +177,7 @@ public class ScenarioRuntimeGameTests {
                 "if (sum == 11) { bag.items[0] = text; } else { sum = -1; }",
                 "@endscript",
                 "[eval exp=\"sum += 1\"]",
-                "[emb exp=\"bag.items[0]\"][emb v=sum format=%03d]"));
+                "[emb exp=\"bag.items[0]\"][emb exp=sum]"));
         act.setScenario(script);
         act.setStatus(RunStatus.RUNNING);
         for (int i = 0; i < 60 && act.isRunning(); i++) {
@@ -188,8 +188,15 @@ public class ScenarioRuntimeGameTests {
         int size = script.pieces().size();
         helper.assertTrue(act.getStatus() == RunStatus.STOPPED
                 && script.pieces().get(size - 2).getLiteral(ctx).equals("@foo [bar] #")
-                && script.pieces().get(size - 1).getLiteral(ctx).equals("012"), "script or emb failed");
+                && script.pieces().get(size - 1).getLiteral(ctx).equals("12"), "script or emb failed");
         boolean rejected = false;
+        for (String invalid : java.util.List.of("@eval", "@eval v=x exp=1", "@eval script=x",
+                "[emb var=x]", "[emb exp=x format=%03d]", "[emb exp=\"\"]")) {
+            boolean failed = false;
+            try { parser.parseString("invalid", java.util.List.of(invalid)); }
+            catch (RuntimeException expected) { failed = true; }
+            helper.assertTrue(failed, "Expected rejection of " + invalid);
+        }
         try { parser.parseString("unclosed", java.util.List.of("@script", "x = 1")); }
         catch (RuntimeException expected) { rejected = true; }
         helper.assertTrue(rejected, "missing endscript must be reported");
