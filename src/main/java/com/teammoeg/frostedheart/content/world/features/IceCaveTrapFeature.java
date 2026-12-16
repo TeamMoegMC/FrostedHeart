@@ -3,12 +3,12 @@ package com.teammoeg.frostedheart.content.world.features;
 import java.util.ArrayList;
 import java.util.List;
 import com.mojang.serialization.Codec;
-import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
 import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
@@ -58,8 +58,9 @@ public final class IceCaveTrapFeature extends Feature<NoneFeatureConfiguration> 
         }
         // One choice for the complete successful cavity; rejected candidates do not draw its wet/dry outcome.
         boolean wet = random.nextInt(5) == 0;
+        BlockState ice = IceCaveThinIce.formation(random);
         for (BlockPos pos : cavity) level.setBlock(pos, (wet ? Blocks.WATER : Blocks.CAVE_AIR).defaultBlockState(), 2);
-        for (BlockPos pos : lids) level.setBlock(pos, FHBlocks.THIN_ICE_BLOCK.get().defaultBlockState(), 2);
+        for (BlockPos pos : lids) level.setBlock(pos, ice, 2);
         return true;
     }
 }

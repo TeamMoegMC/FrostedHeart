@@ -63,7 +63,7 @@ public final class GeneratorHeatFieldGameTests {
                 for (int quarter = 0; quarter <= 4; quarter++) {
                     BlockPos point = center.relative(direction, generator.getRadius() * quarter / 4);
                     level.getChunkAt(point);
-                    double delta = 30 + boosts[quarter];
+                    double delta = 35 + boosts[quarter];
                     near(helper, -40 + delta,
                             MinecraftThermalInput.sampleAirTemperature(level, point, -40), "passive radial boost");
                     double natural = WorldTemperature.naturalAir(level, point);
@@ -83,7 +83,7 @@ public final class GeneratorHeatFieldGameTests {
             helper.assertTrue(ThermalLoadedWorldGameTests.owner(level, center) == null,
                     "passive, crop, town and phase queries must leave physics absent");
             player.setPos(center.getX() + .5, center.getY() + .5 - player.getEyeHeight(), center.getZ() + .5);
-            near(helper, -5, MinecraftThermalInput.samplePlayerAirTemperature(player, -40,
+            near(helper, 0, MinecraftThermalInput.samplePlayerAirTemperature(player, -40,
                     new ThermalEnvironmentSample()), "player receives the exact center boost");
             helper.succeed();
         } finally {

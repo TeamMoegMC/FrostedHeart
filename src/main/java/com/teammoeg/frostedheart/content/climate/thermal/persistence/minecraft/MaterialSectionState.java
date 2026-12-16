@@ -33,6 +33,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.profile.ThermalSignatur
 import com.teammoeg.frostedheart.content.climate.thermal.query.QueryPublication;
 
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import org.apache.commons.lang3.ArrayUtils;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -40,6 +41,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -448,12 +450,34 @@ public final class MaterialSectionState {
         return used;
     }
 
-    /** Add the first latent state for one previously untracked block, preserving every neighbour and timestamp. */
+    /** Insert one untracked body in position order, reusing the snapshot's material palette when possible. */
     public static MaterialSectionState startPhase(MaterialSectionState previous, int position, int stateId,
             MaterialThermalLaw law, double energyJ, byte branch, long tick) {
-        var initial = new MaterialSectionState(new short[]{(short) position}, new double[]{energyJ},
-                new byte[]{branch}, new int[]{0}, new int[]{stateId}, new MaterialThermalLaw[]{law}, tick, null);
-        return merge(previous, initial, 0L);
+        if (previous == null) {
+            return new MaterialSectionState(new short[]{(short) position}, new double[]{energyJ},
+                    new byte[]{branch}, new int[]{0}, new int[]{stateId}, new MaterialThermalLaw[]{law}, tick, null);
+        }
+        int found = previous.find(position);
+        if (found >= 0) return previous;
+        int insert = ~found;
+        int[] states = previous.stateIds;
+        MaterialThermalLaw[] laws = previous.laws;
+        int palette = 0;
+        while (palette < states.length && (states[palette] != stateId || !law.equals(laws[palette]))) palette++;
+        if (palette == states.length) {
+            states = ArrayUtils.add(states, stateId);
+            laws = ArrayUtils.add(laws, law);
+        }
+        long[] ticks = previous.savedTicks;
+        if (ticks != null) ticks = ArrayUtils.insert(insert, ticks, tick);
+        else if (tick != previous.savedTick) {
+            ticks = new long[previous.size() + 1];
+            Arrays.fill(ticks, previous.savedTick);
+            ticks[insert] = tick;
+        }
+        return new MaterialSectionState(ArrayUtils.insert(insert, previous.positions, (short) position),
+                ArrayUtils.insert(insert, previous.enthalpiesJ, energyJ), ArrayUtils.insert(insert, previous.branches, branch),
+                ArrayUtils.insert(insert, previous.paletteIndexes, palette), states, laws, previous.savedTick, ticks);
     }
 
     /** Replace only sampled Bricks; untouched dormant material remains owned by the chunk. */
@@ -829,7 +853,10 @@ public final class MaterialSectionState {
         MaterialThermalLaw[] laws = new MaterialThermalLaw[palette.size()];
         for (int index = 0; index < palette.size(); index++) {
             CompoundTag entry = palette.getCompound(index);
-            stateIds[index] = readState(entry.getCompound("state"));
+            var state = NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), entry.getCompound("state"));
+            // Older saves tracked lava. Leave its law absent so only those rows are skipped below.
+            if (state.is(Blocks.LAVA)) continue;
+            stateIds[index] = Block.getId(state);
             double capacity = entry.getDouble("capacity"), offset = entry.getDouble("offset");
             if (!Double.isFinite(capacity) || capacity <= 0 || !Double.isFinite(offset)) continue;
             laws[index] =

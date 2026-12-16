@@ -45,6 +45,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.KeyboardHandler;
@@ -319,6 +320,10 @@ public final class AgentClientBridge {
                     return true;
                 };
             }
+            case "inspection" -> job.tick = (mc, j) -> {
+                j.out.put("inspection", com.teammoeg.frostedheart.content.handheld.firearms.client.WeaponClient.inspectionDiagnostics());
+                return true;
+            };
             case "state" -> job.tick = (mc, j) -> true;
             case "wait" -> {
                 int ticks = Integer.parseInt(arg(args, 0, "ticks"));
@@ -448,6 +453,19 @@ public final class AgentClientBridge {
                     return j.age >= 2;
                 };
             }
+            case "keyedge" -> {
+                InputConstants.Key key = parseKey(arg(args, 0, "key name"));
+                int action = switch (arg(args, 1, "press or release")) {
+                    case "press" -> GLFW.GLFW_PRESS;
+                    case "release" -> GLFW.GLFW_RELEASE;
+                    default -> throw new IllegalArgumentException("usage: keyedge <keyboard key> <press|release>");
+                };
+                if (key.getType() != InputConstants.Type.KEYSYM) throw new IllegalArgumentException("keyedge expects a keyboard key");
+                job.tick = (mc, j) -> {
+                    mc.keyboardHandler.keyPress(window(mc), key.getValue(), GLFW.glfwGetKeyScancode(key.getValue()), action, 0);
+                    return true;
+                };
+            }
             case "type" -> {
                 if (rest.isEmpty()) throw new IllegalArgumentException("usage: type <text>");
                 job.tick = (mc, j) -> {
@@ -456,6 +474,31 @@ public final class AgentClientBridge {
                         rest.codePoints().forEach(c -> invoke(KEYBOARD_CHAR, mc.keyboardHandler, window(mc), c, 0));
                     }
                     return j.age >= 2;
+                };
+            }
+            case "windowfocus" -> {
+                boolean active = switch (arg(args, 0, "gain or lose")) {
+                    case "gain" -> true;
+                    case "lose" -> false;
+                    default -> throw new IllegalArgumentException("windowfocus <gain|lose>");
+                };
+                job.tick = (mc, j) -> {
+                    mc.setWindowActive(active);
+                    j.out.put("active", mc.isWindowActive());
+                    return true;
+                };
+            }
+            case "mousebutton" -> {
+                int button = parseButton(arg(args, 0, "mouse button"));
+                int action = switch (arg(args, 1, "press or release")) {
+                    case "press" -> GLFW.GLFW_PRESS;
+                    case "release" -> GLFW.GLFW_RELEASE;
+                    default -> throw new IllegalArgumentException("mousebutton <button> <press|release>");
+                };
+                job.tick = (mc, j) -> {
+                    if (mc.level == null || mc.screen != null) throw new IllegalStateException("mousebutton requires gameplay");
+                    invoke(MOUSE_PRESS, mc.mouseHandler, window(mc), button, action, 0);
+                    return true;
                 };
             }
             case "mouseedge" -> {
@@ -646,6 +689,38 @@ public final class AgentClientBridge {
                 j.out.put("screen", describeScreen(mc));
                 return true;
             };
+            case "heldframes" -> {
+                int count = Integer.parseInt(arg(args, 0, "frame count"));
+                if (count < 1 || count > 240) throw new IllegalArgumentException("Expected 1..240 frames");
+                var frames = new ArrayList<Map<String, Object>>(count);
+                var writes = new CompletableFuture<?>[count];
+                Path dir = root.resolve("screenshots").resolve(job.id);
+                job.timeout = count * 4 + 40;
+                job.render = (mc, j) -> {
+                    if (mc.level == null || mc.player == null) throw new IllegalStateException("No active world");
+                    if (j.frames == j.age) return false;
+                    if (frames.isEmpty()) Files.createDirectories(dir);
+                    j.frames = j.age;
+                    var pose = com.teammoeg.frostedheart.content.handheld.firearms.client.WeaponClient.inspectionDiagnostics();
+                    // Read the framebuffer here, then transfer ownership to a bounded set of PNG writers.
+                    int index = frames.size();
+                    if (index >= 4) writes[index - 4].join();
+                    NativeImage image = Screenshot.takeScreenshot(mc.getMainRenderTarget());
+                    writes[index] = CompletableFuture.runAsync(() -> {
+                        try (image) {
+                            image.writeToFile(dir.resolve(index + ".png"));
+                        } catch (java.io.IOException failure) {
+                            throw new java.io.UncheckedIOException(failure);
+                        }
+                    }, net.minecraft.Util.ioPool());
+                    frames.add(pose);
+                    if (frames.size() < count) return false;
+                    CompletableFuture.allOf(writes).join();
+                    j.out.put("directory", dir.toString());
+                    j.out.put("frames", frames);
+                    return true;
+                };
+            }
             case "screenshot" -> {
                 String name = args.length > 0 ? args[0].replaceAll("[^A-Za-z0-9_-]", "_") : "shot";
                 job.render = (mc, j) -> {

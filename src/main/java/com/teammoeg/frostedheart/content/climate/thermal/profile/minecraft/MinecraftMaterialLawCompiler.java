@@ -29,48 +29,48 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.ToDoubleFunction;
+import java.util.function.ToDoubleBiFunction;
 
 /** Two passes: establish each state's energy reference, then resolve its declared edges. */
 final class MinecraftMaterialLawCompiler {
-    private final Map<BlockState, MaterialThermalLaw> laws = new IdentityHashMap<>();
+    private final Map<BlockState, MaterialThermalLaw> references = new IdentityHashMap<>(Block.BLOCK_STATE_REGISTRY.size());
 
-    MinecraftMaterialLawCompiler(List<Block> blocks, ToDoubleFunction<BlockState> defaultCapacity) {
-        for (Block block : blocks)
+    MinecraftMaterialLawCompiler(List<Block> blocks, Map<Block, GameplayMaterial> materials,
+            ToDoubleBiFunction<BlockState, GameplayMaterial> defaultCapacity) {
+        for (Block block : blocks) {
+            var material = materials.getOrDefault(block, GameplayMaterial.GENERIC_SOLID);
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
-                double capacity = defaultCapacity.applyAsDouble(state);
+                double capacity = defaultCapacity.applyAsDouble(state, material);
                 if (capacity <= 0) continue;
                 var data = StateTransitionData.getData(state);
                 double offset = 0;
                 if (data != null) {
                     double quantity =
                             data.allStates()
-                                    ? capacity / defaultCapacity.applyAsDouble(data.block())
+                                    ? capacity / defaultCapacity.applyAsDouble(data.block(), material)
                                     : 1;
                     if (Double.isFinite(data.capacityJPerK()))
                         capacity = data.capacityJPerK() * quantity;
                     offset = data.offsetJ() * quantity;
                 }
-                laws.put(state, new MaterialThermalLaw(capacity, offset, null, null));
+                references.put(state, new MaterialThermalLaw(capacity, offset, null, null));
             }
-        for (var entry : laws.entrySet()) {
-            var data = StateTransitionData.getData(entry.getKey());
-            if (data == null || !data.hasTransitions()) continue;
-            var base = entry.getValue();
-            entry.setValue(
-                    new MaterialThermalLaw(
-                            base.capacityJPerK(),
-                            base.offsetJ(),
-                            compileEdge(base, data.heating(), true),
-                            compileEdge(base, data.cooling(), false)));
         }
+    }
+
+    /** Resolve edges while publishing profiles. Incoming edges can also reference a nonphysical target. */
+    MaterialThermalLaw compile(BlockState state, StateTransitionData data) {
+        var base = references.get(state);
+        if (base == null || data == null || !data.hasTransitions()) return base;
+        return new MaterialThermalLaw(base.capacityJPerK(), base.offsetJ(),
+                compileEdge(base, data.heating(), true), compileEdge(base, data.cooling(), false));
     }
 
     private MaterialThermalLaw.Transition compileEdge(
             MaterialThermalLaw source, StateTransitionData.Edge edge, boolean heating) {
         if (edge == null) return null;
         double sourceEnergyJ = source.enthalpyAtTemperature(edge.temperatureC());
-        var target = laws.get(edge.target());
+        var target = references.get(edge.target());
         double targetEnergyJ =
                 target == null
                         ? sourceEnergyJ + (heating ? edge.latentHeatJ() : -edge.latentHeatJ())
@@ -80,9 +80,5 @@ final class MinecraftMaterialLawCompiler {
                 edge.temperatureC(),
                 sourceEnergyJ,
                 targetEnergyJ);
-    }
-
-    MaterialThermalLaw law(BlockState state) {
-        return laws.get(state);
     }
 }

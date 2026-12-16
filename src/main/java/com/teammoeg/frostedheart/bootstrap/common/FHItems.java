@@ -29,8 +29,9 @@ import com.teammoeg.frostedheart.bootstrap.reference.FHArmorMaterial;
 import com.teammoeg.frostedheart.bootstrap.reference.FHFoodProperties;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.agriculture.Fertilizer;
-import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxFeature;
-import com.teammoeg.frostedheart.content.handheld.firearms.greybox.GreyboxItem;
+import com.teammoeg.frostedheart.content.handheld.firearms.WeaponPrototypes;
+import com.teammoeg.frostedheart.content.handheld.firearms.WeaponItem;
+import com.teammoeg.frostedheart.content.handheld.firearms.MagazineItem;
 import com.teammoeg.frostedheart.content.climate.block.stove.CassetteStoveBlockEntity;
 import com.teammoeg.frostedheart.content.health.food.CannedFoodItem;
 import com.teammoeg.frostedheart.content.health.food.FHSoupItem;
@@ -111,8 +112,13 @@ public class FHItems {
     }
 
     public static void init() {
-        if (GreyboxFeature.CHARGE_PROTOTYPE) {
-            ITEMS.register("firearm_greybox_charge", () -> new GreyboxItem(createProps(), GreyboxItem.Profile.CHARGE));
+        if (WeaponPrototypes.CHARGE_PROTOTYPE) {
+            ITEMS.register("firearm_greybox_charge", () -> new WeaponItem(createProps(), WeaponItem.Defaults.ENERGY));
+            ITEMS.register("firearm_greybox_dual_cell", () -> new com.teammoeg.frostedheart.content.handheld.firearms.DualCellItem(createProps()));
+            ITEMS.register("firearm_greybox_field_rifle", () -> new WeaponItem(createProps()));
+            ITEMS.register("firearm_greybox_magazine", () -> new MagazineItem(createProps()));
+            ITEMS.register("firearm_greybox_short_magazine", () -> new MagazineItem(createProps()));
+            ITEMS.register("firearm_greybox_carbine", () -> new WeaponItem(createProps()));
         }
         ITEMS.register(StrataDrillItem.ID, () -> CompatModule.isTetraLoaded()
                 ? TetraDrillFactory.create() : new StrataDrillItem());
@@ -387,6 +393,9 @@ thinner.png
             taggedIngredient("nickel_slurry", FHTags.Items.SLURRY.tag);
     public static final ItemEntry<Item> LEAD_SLURRY =
             taggedIngredient("lead_slurry", FHTags.Items.SLURRY.tag);
+
+    public static final ItemEntry<Item> SALTPETER_DUST = taggedIngredient("saltpeter_dust", forgeItemTag("dusts/saltpeter"), forgeItemTag("dusts"));
+    public static final ItemEntry<Item> SALTPETER_SOIL = taggedIngredient("saltpeter_soil");
 
     // Crushed ores
     public static final ItemEntry<Item> CRUSHED_RAW_TIN =
@@ -1365,9 +1374,16 @@ thinner.png
         REGISTRATE.setCreativeTab(FHTabs.TOOLS);
     }
 
-    public static final ItemEntry<GreyboxItem> BOLT_ACTION_RIFLE = REGISTRATE
-            .item("bolt_action_rifle", properties -> new GreyboxItem(properties, GreyboxItem.Profile.MANUAL))
+    public static final ItemEntry<WeaponItem> BOLT_ACTION_RIFLE = REGISTRATE
+            .item("bolt_action_rifle", WeaponItem::new)
             .lang("Bolt-Action Rifle")
+            .model(FHBlockStateGen.existingItemModel())
+            .register();
+
+    /** A full 7.62×54R cartridge available from the FH Tools creative tab. */
+    public static final ItemEntry<Item> CARTRIDGE_762X54R = REGISTRATE
+            .item("cartridge_762x54r", Item::new)
+            .lang("7.62×54R Cartridge")
             .model(FHBlockStateGen.existingItemModel())
             .register();
 

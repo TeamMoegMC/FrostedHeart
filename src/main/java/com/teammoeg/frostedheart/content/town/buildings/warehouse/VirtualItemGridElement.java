@@ -24,6 +24,7 @@ import java.util.function.Supplier;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.teammoeg.chorda.client.ClientUtils;
+import com.teammoeg.chorda.client.ui.VirtualItemRenderer;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.MouseButton;
 import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
@@ -127,23 +128,19 @@ public class VirtualItemGridElement extends UIElement{
             ItemStack display = itemList.get(startIndex + slot).getDisplayStack();
             int sx = x + slot % cols * slotSize + 1;
             int sy = y + slot / cols * slotSize + 1;
-            guiGraphics.renderItem(display, sx, sy);
-            guiGraphics.renderItemDecorations(mc.font, display, sx, sy);
+            VirtualItemRenderer.drawItem(guiGraphics, mc.font, display, sx, sy);
         }
 
         // Draw all stock counts above the finished item models with one buffer submission.
-        guiGraphics.pose().pushPose();
-        guiGraphics.pose().translate(0, 0, 200);
-        var matrix = guiGraphics.pose().last().pose();
         for (int slot = 0; slot < visibleCount; slot++) {
             var label = itemList.get(startIndex + slot).getAmountLabel().getVisualOrderText();
-            int sx = x + slot % cols * slotSize + 17 - mc.font.width(label);
-            int sy = y + slot / cols * slotSize + 9;
-            mc.font.drawInBatch8xOutline(label, sx, sy, 0xFFFFFFFF, 0xFF2C2C2A, matrix,
-                    guiGraphics.bufferSource(), net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
+            int sx = x + slot % cols * slotSize + 1;
+            int sy = y + slot / cols * slotSize + 1;
+            int right = sx + 17;
+            int bottom = sy + 9 + mc.font.lineHeight;
+            VirtualItemRenderer.drawCount(guiGraphics, mc.font, label, right, bottom, 200);
         }
         guiGraphics.flush();
-        guiGraphics.pose().popPose();
 
         if (isMouseOver() && getMouseX() >= 0 && getMouseY() >= 0) {
             int col = (int) getMouseX() / slotSize;

@@ -1380,6 +1380,28 @@ public final class MinecraftThermalInput implements AutoCloseable {
     }
 
     /**
+     * Returns true when a snow position is actively owned by a thermal worker, already has dormant
+     * thermal phase state, or sits inside a gameplay heat floor at or above the snow melting point.
+     */
+    public static boolean isThermallyManagedSnow(ServerLevel level, LevelChunk chunk, BlockPos position) {
+        if (chunk == null || level.isOutsideBuildHeight(position)) {
+            return false;
+        }
+        int block = (position.getX() & 15) | ((position.getZ() & 15) << 4) | ((position.getY() & 15) << 8);
+        LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(position.getY()));
+        var owner = ((MinecraftThermalSectionAttachment) (Object) section).frostedheart$getThermalInputOwner();
+        if (owner != null && owner.ownsMaterialPosition(block)) {
+            return true;
+        }
+        DormantChunkThermalState stored = ((MinecraftThermalChunkAttachment) (Object) chunk)
+                .frostedheart$getDormantThermalState();
+        if (stored != null && stored.hasMaterial(position.getY() >> 4, block)) {
+            return true;
+        }
+        return MinecraftGameplayFields.guaranteedFloor(level, position) >= WorldTemperature.WATER_ICE_MELTS;
+    }
+
+    /**
      * Final display transaction; readable describes the live worker baseline, independent of stored bodies and fields.
      * {@code natural} lets the client fill blocks without a value with their natural temperature; it travels in the
      * first part only and is null in the others.
@@ -1735,19 +1757,18 @@ public final class MinecraftThermalInput implements AutoCloseable {
     }
 
     /**
-     * Publishes a burner payment for [this server tick, next tick), in total watts before the profile split.
-     * Report once per actually paid tick; zero cuts the source without discarding an already paid tick. A missed renewal expires even
-     * when the chunk is loaded but its block entities have stopped ticking. No offline fuel is simulated.
+     * Offers power for [now, now + 1). Debit fuel only on acceptance. A missed renewal expires
+     * at the server tick boundary, including when the block entity stops ticking.
+     *
+     * @return true if the producer accepted a positive interval, independent of downstream heat loss
      */
-    public static void onStoveOutput(
+    public static boolean onStoveOutput(
             ServerLevel level, BlockPos stove, MinecraftPhysicalSourceProfile profile, double outputW
     ) {
-        if (!level.getServer().isSameThread() || !Double.isFinite(outputW)) return;
+        if (!level.getServer().isSameThread() || !Double.isFinite(outputW)) return false;
         MinecraftThermalInput input = active(level);
         if (input == null && outputW > 0.0D) input = start(level, stove);
-        if (input != null) {
-            input.physicalSources.observeStoveOutput(stove, profile, outputW, level.getGameTime());
-        }
+        return input != null && input.physicalSources.observeStoveOutput(stove, profile, outputW, level.getGameTime());
     }
 
     public static void onFountainTick(

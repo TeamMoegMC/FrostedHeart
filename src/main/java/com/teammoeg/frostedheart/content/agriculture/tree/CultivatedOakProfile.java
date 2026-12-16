@@ -120,12 +120,17 @@ public final class CultivatedOakProfile extends SimpleJsonResourceReloadListener
         }
         /** Temperature yield factor; each outer band has the unprotected growing-range width. */
         public double suitability(float temperature, float coldProtection) {
+            return suitability(temperature, coldProtection, 0);
+        }
+
+        public double suitability(float temperature, float coldProtection, float heatProtection) {
+            float max = maxTemp + heatProtection;
             float min = minTemp - coldProtection;
             double width = maxTemp - minTemp;
             if (temperature < min) return minimumYieldFactor * Math.max(0, 1 - (min - temperature) / width);
-            if (temperature > maxTemp) return minimumYieldFactor * Math.max(0, 1 - (temperature - maxTemp) / width);
+            if (temperature > max) return minimumYieldFactor * Math.max(0, 1 - (temperature - max) / width);
             if (temperature < idealMin) return minimumYieldFactor + (1 - minimumYieldFactor) * (temperature - min) / (idealMin - min);
-            if (temperature > idealMax) return minimumYieldFactor + (1 - minimumYieldFactor) * (maxTemp - temperature) / (maxTemp - idealMax);
+            if (temperature > idealMax) return minimumYieldFactor + (1 - minimumYieldFactor) * (max - temperature) / (max - idealMax);
             return 1;
         }
         /** Temperature never changes growth speed; fertilizer acceleration is applied by the ledger. */

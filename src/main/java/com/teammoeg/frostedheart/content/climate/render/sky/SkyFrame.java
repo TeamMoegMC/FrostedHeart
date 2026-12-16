@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.content.climate.render.sky;
 
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.climate.render.fog.ClimateWeather;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
@@ -96,8 +97,9 @@ public final class SkyFrame {
         dustExtinction = DiamondDustExtinction.update(partialTick);
         dayExposure = SkySetting.EXPOSURE.get();
         NightSkyDimming.floorColor(SkySetting.NIGHT_SKY_FLOOR.get(), SkySetting.MOONLIGHT_BLUE_SHIFT.get(), nightFloor);
-        rainLevel = level.getRainLevel(partialTick);
-        thunderLevel = level.getThunderLevel(partialTick);
+        ClimateWeather.update(level, partialTick);
+        rainLevel = ClimateWeather.law().skyRainLevel();
+        thunderLevel = ClimateWeather.law().skyThunderLevel();
         stale = false;
     }
 
@@ -159,10 +161,16 @@ public final class SkyFrame {
         return nightFloor;
     }
 
+    /**
+     * The rain level the sky is drawn with in this frame, as WeatherLaw.skyRainLevel gives it.
+     */
     public float rainLevel() {
         return rainLevel;
     }
 
+    /**
+     * The thunder level the sky is drawn with in this frame, as WeatherLaw.skyThunderLevel gives it.
+     */
     public float thunderLevel() {
         return thunderLevel;
     }

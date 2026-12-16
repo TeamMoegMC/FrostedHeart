@@ -103,6 +103,8 @@ The factory also adds `$experiment_points`, a read-only system row backed by `ge
 
 A destination never submits an item, starts or settles the theory game, grants points, completes a clue, or sends a research action packet.
 
+`ResearchProjectWorkspace.drawMaterials` uses the shared `VirtualItemRenderer`: item icons are drawn first, then full required-count labels with normal shadows, bottom-right alignment and width fitting. Counts render at relative Z+200 so item models cannot cover them; the count pass flushes once. Material render data caches formatted labels and no longer stores a separate count X offset.
+
 ## Archive State And Navigation
 
 `ResearchWorkspaceState` is client-only and is not serialized into team data. It retains surface, normalized research type, search text, selected research/clue, project tab, bookmarks, list expansion/scroll, per-type camera/zoom, and a one-shot drawing-desk focus target. Zoom is clamped to `0.15-1.75`.

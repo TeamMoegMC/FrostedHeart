@@ -156,8 +156,8 @@ public final class PhysicalSourceSpatialIndex
                 active);
     }
 
-    /** Registers one already paid stove tick, or cuts a stopped burner at the end of its last payment. */
-    public void observeStoveOutput(
+    /** Returns true for a burn interval accepted by the producer. Zero output ends renewal. */
+    public boolean observeStoveOutput(
             BlockPos source, MinecraftPhysicalSourceProfile profile, double outputW, long tick
     ) {
         long id = source.asLong();
@@ -166,16 +166,21 @@ public final class PhysicalSourceSpatialIndex
             // belongs to the original emitter; a cold stove need not tick once more to deliver it.
             long lastPaid = paidStoves.getOrDefault(id, Long.MIN_VALUE);
             if (lastPaid != Long.MIN_VALUE && lastPaid < tick) remove(source.getX(), source.getY(), source.getZ());
-            return;
+            return false;
         }
         int x = source.getX(), y = source.getY(), z = source.getZ();
-        if (!observe(x, y, z, x, y, z, profile, outputW, true)) return;
-        paidStoves.putAndMoveToLast(id, tick);
+        if (!observe(x, y, z, x, y, z, profile, outputW, true)) return false;
         int slot = slotsById.get(id);
-        // Do not sample a one-tick burn at the next 20-tick cut. Its actual start or power change
-        // belongs to the existing timeline now. Identical renewals send no control or worker message.
-        if (!flag(slot, REGISTERED) || flag(slot, REGISTRATION_STALE) || offeredPowerW[slot] != outputW)
-            offerPresent(slot, tick);
+        // Identical renewals do not send control messages. A failed offer must not be
+        // retried by a later flush without the stove paying for that interval.
+        if (!flag(slot, REGISTERED) || flag(slot, REGISTRATION_STALE) || offeredPowerW[slot] != outputW) {
+            if (!offerPresent(slot, tick)) {
+                remove(x, y, z);
+                return false;
+            }
+        }
+        paidStoves.putAndMoveToLast(id, tick);
+        return true;
     }
 
     /** After block-entity ticking, expire only the unpaid prefix; never scan blocks, chunks or idle stoves. */

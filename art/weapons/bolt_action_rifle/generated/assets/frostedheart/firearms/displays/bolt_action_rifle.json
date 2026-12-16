@@ -1,0 +1,232 @@
+{
+  "model": "frostedheart:item/bolt_action_rifle/bolt_action_rifle",
+  "rig": "frostedheart:animations/handheld/woodtrim.json",
+  "firstPerson": {
+    "pivot": [
+      0.5,
+      0.483,
+      0.835
+    ],
+    "scale": 2.8,
+    "handReferenceScale": 2.8,
+    "blendTicks": 2
+  },
+  "sounds": {
+    "shot": {
+      "local": "frostedheart:bolt_action_rifle/shot_local.ogg",
+      "world": "frostedheart:bolt_action_rifle/shot_world.ogg",
+      "volume": 0.95,
+      "subtitle": "subtitle.frostedheart.rifle_shot"
+    },
+    "cycle_1": {
+      "local": "frostedheart:bolt_action_rifle/cycle_1_local.ogg",
+      "world": "frostedheart:bolt_action_rifle/cycle_1_world.ogg",
+      "volume": 0.278,
+      "subtitle": "subtitle.frostedheart.rifle_cycle"
+    },
+    "cycle_2": {
+      "local": "frostedheart:bolt_action_rifle/cycle_2_local.ogg",
+      "world": "frostedheart:bolt_action_rifle/cycle_2_world.ogg",
+      "volume": 0.278
+    },
+    "cycle_3": {
+      "local": "frostedheart:bolt_action_rifle/cycle_3_local.ogg",
+      "world": "frostedheart:bolt_action_rifle/cycle_3_world.ogg",
+      "volume": 0.278
+    },
+    "cycle_4": {
+      "local": "frostedheart:bolt_action_rifle/cycle_4_local.ogg",
+      "world": "frostedheart:bolt_action_rifle/cycle_4_world.ogg",
+      "volume": 0.278
+    },
+    "roundAccepted": {
+      "world": "minecraft:item.crossbow.loading_end",
+      "volume": 0.42
+    }
+  },
+  "muzzle": {
+    "size": 0.135,
+    "ticks": 1.6,
+    "surfaceLight": 12,
+    "texture": "frostedheart:textures/particle/woodtrim_flash.png",
+    "position": [
+      0.5,
+      0.5550862,
+      -0.1158175
+    ]
+  },
+  "clips": {
+    "cycle": "cycle_magazine_empty",
+    "cycle.feed": {
+      "clip": "cycle_magazine_loaded",
+      "requires": [
+        "refill_cartridge"
+      ]
+    },
+    "inspect": "inspect_chamber_empty",
+    "idle.loaded": {
+      "clip": "chamber_pose_loaded",
+      "window": [
+        0,
+        0
+      ],
+      "requires": [
+        "refill_cartridge"
+      ]
+    },
+    "inspect.loaded": "inspect_chamber_loaded",
+    "inspect.empty": "inspect_chamber_empty",
+    "inspect.no_magazine.loaded": "inspect_chamber_loaded",
+    "inspect.no_magazine.empty": "inspect_chamber_empty",
+    "reload.empty.start": {
+      "clip": "reload_chamber_empty",
+      "window": [
+        0,
+        0.9
+      ],
+      "requires": [
+        "refill_cartridge"
+      ]
+    },
+    "reload.empty.insert": {
+      "clip": "reload_chamber_empty",
+      "window": [
+        0.9,
+        1.55
+      ],
+      "requires": [
+        "refill_cartridge"
+      ],
+      "markers": [
+        {
+          "event": "roundAccepted",
+          "seconds": 1.55
+        }
+      ]
+    },
+    "reload.empty.finish": {
+      "clip": "reload_chamber_empty",
+      "window": [
+        1.55,
+        2.35
+      ],
+      "requires": [
+        "refill_cartridge"
+      ]
+    },
+    "reload.empty.abort.loaded": {
+      "clip": "reload_chamber_empty",
+      "window": [
+        1.55,
+        2.35
+      ],
+      "requires": [
+        "refill_cartridge"
+      ]
+    },
+    "reload.loaded.start": {
+      "clip": "reload_chamber_loaded",
+      "window": [
+        0,
+        1.831
+      ],
+      "requires": [
+        "fh_grip_main",
+        "refill_cartridge",
+        "refill_supply_round"
+      ]
+    },
+    "reload.loaded.insert": {
+      "clip": "reload_chamber_loaded",
+      "window": [
+        1.831,
+        2.49
+      ],
+      "requires": [
+        "fh_grip_main",
+        "refill_cartridge",
+        "refill_supply_round"
+      ],
+      "markers": [
+        {
+          "event": "roundAccepted",
+          "seconds": 2.49
+        }
+      ]
+    },
+    "reload.loaded.finish": {
+      "clip": "reload_chamber_loaded",
+      "window": [
+        2.49,
+        3.24
+      ],
+      "requires": [
+        "fh_grip_main",
+        "refill_cartridge",
+        "refill_supply_round"
+      ]
+    },
+    "reload.loaded.abort.loaded": {
+      "clip": "reload_chamber_loaded",
+      "window": [
+        2.49,
+        3.24
+      ],
+      "requires": [
+        "fh_grip_main",
+        "refill_cartridge",
+        "refill_supply_round"
+      ]
+    }
+  },
+  "view": "frostedheart:animations/handheld/woodtrim_view.json",
+  "soundTracks": {
+    "cycle_magazine_empty": [
+      {
+        "seconds": 0.2,
+        "sound": "cycle_1"
+      },
+      {
+        "seconds": 0.44,
+        "sound": "cycle_2"
+      },
+      {
+        "seconds": 0.74,
+        "sound": "cycle_3"
+      },
+      {
+        "seconds": 0.96,
+        "sound": "cycle_4"
+      }
+    ],
+    "cycle_magazine_loaded": [
+      {
+        "seconds": 0.2,
+        "sound": "cycle_1"
+      },
+      {
+        "seconds": 0.44,
+        "sound": "cycle_2"
+      },
+      {
+        "seconds": 0.74,
+        "sound": "cycle_3"
+      },
+      {
+        "seconds": 0.96,
+        "sound": "cycle_4"
+      }
+    ]
+  },
+  "props": {
+    "fx_shell": {
+      "model": "frostedheart:item/bolt_action_rifle/fx_shell"
+    },
+    "refill_cartridge": {
+      "model": "frostedheart:item/bolt_action_rifle/refill_cartridge"
+    },
+    "refill_supply_round": {
+      "model": "frostedheart:item/bolt_action_rifle/refill_cartridge"
+    }
+  }
+}

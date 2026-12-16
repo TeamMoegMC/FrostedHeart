@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "frostedheart:firearm_greybox_magazine",
+      "required": false
+    },
+    {
+      "id": "frostedheart:firearm_greybox_short_magazine",
+      "required": false
+    }
+  ]
+}

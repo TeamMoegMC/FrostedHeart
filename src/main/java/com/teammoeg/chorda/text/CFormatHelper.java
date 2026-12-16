@@ -224,6 +224,19 @@ public class CFormatHelper {
 		System.out.println("-"+i+"="+toBigReadableUnit(num));
 		}
 	}
+    /**
+     * Formats a nonnegative item count with integer k/M units, rounding down.
+     * Preserves exact values below 1000; negative values display as zero.
+     *
+     * @param count quantity independent of an ItemStack's stack limit
+     * @return compact label such as 999, 1k, 123k or 1M
+     */
+    public static String toCompactItemCount(long count) {
+        if (count < 1000) return Long.toString(Math.max(0, count));
+        if (count < 1_000_000) return (count / 1000) + "k";
+        return (count / 1_000_000) + "M";
+    }
+
 	/**
 	 * 将长整数转换为适用于物品堆叠显示的可读单位字符串（超过1000时升级单位）。
 	 * <p>

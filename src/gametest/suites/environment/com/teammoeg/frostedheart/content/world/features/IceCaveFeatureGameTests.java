@@ -272,6 +272,9 @@ public final class IceCaveFeatureGameTests {
             helper.assertTrue(depth >= 3 && depth <= 12, "trap depth counts from the first cell below its lid");
             boolean water = pit.get(cavity.iterator().next()).is(Blocks.WATER);
             if (water) wet++;
+            BlockState lidState = pit.get(lids.get(0));
+            helper.assertTrue(lids.stream().allMatch(top -> pit.get(top) == lidState),
+                    "the complete trap lid shares an initial crack stage");
             for (BlockPos top : lids) for (int down = 1; down <= depth; down++) {
                 BlockState fill = pit.get(top.below(down));
                 helper.assertTrue(water ? fill.is(Blocks.WATER) && fill.getFluidState().isSource() : fill.isAir(),
@@ -407,6 +410,51 @@ public final class IceCaveFeatureGameTests {
     }
 
     @GameTest(template = "phase0a_empty", batch = "ice_cave", timeoutTicks = 40)
+    public static void wallColumnsKeepAirAndOreAndShareOneCrackStage(GameTestHelper helper) {
+        BlockPos wall = CENTER.east();
+        BlockState ore = FHBlocks.PYRITE_ORE.get().defaultBlockState();
+        boolean cracked = false;
+        for (int height : new int[] {4, 16}) for (int diameter : new int[] {4, 8}) {
+            Terrain cave = new Terrain(helper, CENTER, false);
+            cave.restrictToChunk = false;
+            cave.shape = pos -> pos.getX() < wall.getX() ? Blocks.AIR.defaultBlockState() : Blocks.STONE.defaultBlockState();
+            cave.states.put(wall, ore);
+            cave.states.put(wall.east(), ore);
+            helper.assertTrue(IceCaveThinIceColumnFeature.tryPlace(cave.level, CENTER, wall,
+                    height, diameter, RandomSource.create(height + diameter)), "flat mineral wall accepts a thin-ice column");
+            helper.assertTrue(cave.get(wall) == ore && cave.get(wall.east()) == ore,
+                    "wall and buried ore inclusions stay in place");
+            BlockState ice = cave.get(cave.writes.get(0));
+            cracked |= ice != FHBlocks.THIN_ICE_BLOCK.get().defaultBlockState();
+            helper.assertTrue(ice.is(FHBlocks.THIN_ICE_BLOCK.get())
+                            && cave.writes.stream().allMatch(pos -> pos.getX() >= wall.getX() && cave.get(pos) == ice),
+                    "every column cell is recessed and shares the same initial state");
+            helper.assertTrue(cave.writes.stream().map(BlockPos::getY).distinct().count() == height
+                            && cave.writes.stream().map(BlockPos::getZ).distinct().count() == diameter,
+                    "column spans the requested height and diameter");
+        }
+        helper.assertTrue(cracked, "some generated columns start cracked");
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "ice_cave", timeoutTicks = 40)
+    public static void adjacentSurfaceThinIceKeepsItsStageAcrossChunks(GameTestHelper helper) {
+        Set<BlockState> stages = new HashSet<>();
+        var thinIce = FHBlocks.THIN_ICE_BLOCK.get();
+        for (int x = -130; x < 130; x++) for (int z = -130; z < 130; z++) {
+            BlockState state = IceCaveThinIce.surface(21L, x, z);
+            if (!state.is(thinIce)) continue;
+            stages.add(state);
+            BlockState west = IceCaveThinIce.surface(21L, x - 1, z);
+            BlockState north = IceCaveThinIce.surface(21L, x, z - 1);
+            helper.assertTrue((!west.is(thinIce) || west == state) && (!north.is(thinIce) || north == state),
+                    "adjoining generated thin ice cannot have different initial crack stages");
+        }
+        helper.assertTrue(stages.size() == 4, "the surface sampler emits every crack stage");
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "ice_cave", timeoutTicks = 40)
     public static void surfaceBandsSampleEachColumnOnceIncludingOrdinaryIce(GameTestHelper helper) {
         for (double value : new double[] {.1, .4, .7}) {
             int[] calls = {0};
@@ -420,7 +468,7 @@ public final class IceCaveFeatureGameTests {
                 surfaces.add(pos);
                 changes.put(pos, Blocks.ICE.defaultBlockState());
             }
-            IceCaveSurfaceFeature.applyBands(noise, surfaces, changes);
+            IceCaveSurfaceFeature.applyBands(noise, 17L, surfaces, changes);
             int expectedCalls = value < .25 ? 256 : 512;
             helper.assertTrue(calls[0] == expectedCalls, "each x/z column samples its mask and material only once, noise=" + value);
             var expected = value == .4 ? Blocks.PACKED_ICE : Blocks.ICE;

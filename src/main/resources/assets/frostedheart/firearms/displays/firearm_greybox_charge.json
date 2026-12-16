@@ -1,0 +1,18 @@
+{
+  "parent": "frostedheart:bolt_action_rifle",
+  "chargeIndicator": true,
+  "extraClips": {
+    "tail_flex": "frostedheart:animations/handheld/woodtrim/tail_flex.json",
+    "pose_compare": "frostedheart:animations/handheld/woodtrim/pose_compare.json"
+  },
+  "clips": {
+    "charge": {
+      "clip": "pose_compare",
+      "window": [
+        0,
+        1
+      ]
+    },
+    "accepted": "tail_flex"
+  }
+}
