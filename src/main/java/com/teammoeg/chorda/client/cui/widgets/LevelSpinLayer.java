@@ -104,7 +104,12 @@ public class LevelSpinLayer extends UIElement {
         int x = center - text.length() * 2 + 1;
         for (int k = 0; k < text.length(); k++, x += 4) {
             char c = text.charAt(k);
-            int bits = c == '/' ? 0b001_001_010_100_100 : c == '-' ? 0x1c0 : DIGITS[c - '0'];
+            int bits = switch (c) {
+                case '+' -> 0x5d0;
+                case '-' -> 0x1c0;
+                case '/' -> 0b001_001_010_100_100;
+                default -> c >= '0' && c <= '9' ? DIGITS[c - '0'] : 0;
+            };
             for (int i = 0; i < 15; i++) {
                 if ((bits & (1 << (14 - i))) == 0) continue;
                 int px = x + i % 3, py = y + i / 3;
