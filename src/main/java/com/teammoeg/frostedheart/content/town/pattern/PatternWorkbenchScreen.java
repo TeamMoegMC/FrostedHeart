@@ -31,13 +31,15 @@ import net.minecraft.world.item.Items;
 
 /** Town notice-board presentation using the existing shared board and paper artwork. */
 public class PatternWorkbenchScreen extends AbstractContainerScreen<PatternWorkbenchMenu> {
-    private Button mode;
+    private Button mode, record, clear;
+    private int lastPaint = -1;
+    private static Component label(String key) { return Component.translatable("pattern.frostedheart." + key); }
     public PatternWorkbenchScreen(PatternWorkbenchMenu menu, Inventory inv, Component title) {
-        super(menu, inv, title); imageHeight = 188; inventoryLabelY = 94;
+        super(menu, inv, title); imageHeight = 202; inventoryLabelY = 107;
     }
     @Override protected void init() {
         super.init();
-        mode = addRenderableWidget(new Button(leftPos + 139, topPos + 21, 22, 22,
+        mode = addRenderableWidget(new Button(leftPos + 139, topPos + 29, 22, 22,
                 modeName(), b -> send(0), narration -> narration.get()) {
             @Override public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
                 NoticeBoardTheme.INSTANCE.drawButton(g, getX(), getY(), getWidth(), getHeight(), isHoveredOrFocused(), active);
@@ -45,8 +47,24 @@ public class PatternWorkbenchScreen extends AbstractContainerScreen<PatternWorkb
             }
         });
         mode.setTooltip(Tooltip.create(modeName()));
-        addRenderableWidget(Button.builder(Component.translatable("pattern.frostedheart.encode"), b -> send(1)).bounds(leftPos + 103, topPos + 70, 65, 20).build());
+        clear = actionButton("erase", 12, 2, NoticeBoardTheme.RED_DARK);
+        clear.setTooltip(Tooltip.create(label("erase_tip")));
+        record = actionButton("encode", 92, 1, NoticeBoardTheme.GREEN);
+        updateActions();
     }
+
+    private Button actionButton(String key, int x, int action, int ink) {
+        return addRenderableWidget(new Button(leftPos + x, topPos + 84, 72, 16,
+                label(key), b -> send(action), narration -> narration.get()) {
+            @Override public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
+                NoticeBoardTheme.INSTANCE.drawButton(g, getX(), getY(), getWidth(), getHeight(), isHoveredOrFocused(), active);
+                var font = PatternWorkbenchScreen.this.font;
+                g.drawString(font, getMessage(), getX() + (getWidth() - font.width(getMessage())) / 2,
+                        getY() + (getHeight() - font.lineHeight) / 2, active ? ink : NoticeBoardTheme.FAINT, false);
+            }
+        });
+    }
+
     private Component modeName() { return Component.translatable("pattern.frostedheart.type." + menu.selectedType().getPath()); }
     /** Reuse vanilla machine item models; unknown extension types retain a neutral work-order icon. */
     private ItemStack modeIcon() {
@@ -57,9 +75,51 @@ public class PatternWorkbenchScreen extends AbstractContainerScreen<PatternWorkb
             default -> Items.PAPER;
         });
     }
+    private void updateActions() {
+        var stack = menu.getSlot(9).getItem();
+        boolean written = stack.getTagElement(PatternItem.DATA) != null;
+        boolean free = menu.getSlot(10).getItem().isEmpty();
+        record.active = free && !written && !stack.isEmpty();
+        clear.active = free && written;
+    }
+
+    private int cell(double x, double y) {
+        for (int i = 0; i < menu.visibleInputSlots(); i++) {
+            var slot = menu.getSlot(i);
+            if (isHovering(slot.x, slot.y, 16, 16, x, y)) return i;
+        }
+        return -1;
+    }
+    private void paint(int slot) {
+        if (slot < 0 || slot == lastPaint) return;
+        lastPaint = slot;
+        minecraft.gameMode.handleInventoryMouseClick(menu.containerId, slot, 1,
+                net.minecraft.world.inventory.ClickType.PICKUP, minecraft.player);
+    }
+    @Override public boolean mouseClicked(double x, double y, int button) {
+        if (button == 1 && cell(x, y) >= 0) {
+            paint(cell(x, y));
+            return true;
+        }
+        return super.mouseClicked(x, y, button);
+    }
+    @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        if (button != 1 || lastPaint < 0) return super.mouseDragged(x, y, button, dx, dy);
+        int samples = Math.max(1, (int)Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 6));
+        for (int i = 1; i <= samples; i++) paint(cell(x - dx + dx * i / samples, y - dy + dy * i / samples));
+        return true;
+    }
+    @Override public boolean mouseReleased(double x, double y, int button) {
+        if (button == 1 && lastPaint >= 0) {
+            lastPaint = -1;
+            return true;
+        }
+        return super.mouseReleased(x, y, button);
+    }
     private void send(int id) { minecraft.gameMode.handleInventoryButtonClick(menu.containerId, id); }
     @Override protected void containerTick() {
         super.containerTick();
+        updateActions();
         Component name = modeName();
         if (!mode.getMessage().equals(name)) {
             mode.setMessage(name);
@@ -68,12 +128,16 @@ public class PatternWorkbenchScreen extends AbstractContainerScreen<PatternWorkb
     }
     @Override protected void renderBg(GuiGraphics g, float partial, int mouseX, int mouseY) {
         NoticeBoardTheme.drawBoard(g, leftPos, topPos, imageWidth, imageHeight);
-        NoticeBoardTheme.INSTANCE.drawPanel(g, leftPos + 4, topPos + 18, 168, 74);
-        NoticeBoardTheme.INSTANCE.drawPanel(g, leftPos + 4, topPos + 102, 168, 82);
+        NoticeBoardTheme.INSTANCE.drawPanel(g, leftPos + 4, topPos + 18, 168, 86);
+        NoticeBoardTheme.INSTANCE.drawPanel(g, leftPos + 4, topPos + 116, 168, 82);
         for (var slot : menu.slots) if (slot.isActive()) NoticeBoardTheme.INSTANCE.drawSlot(g, leftPos + slot.x, topPos + slot.y, 16, 16);
     }
     @Override protected void renderLabels(GuiGraphics g, int mouseX, int mouseY) {
         g.drawString(font, title, titleLabelX, titleLabelY, NoticeBoardTheme.ON_WOOD, false);
+        g.drawString(font, label("materials"), 12, 21, NoticeBoardTheme.INK, false);
+        g.drawString(font, label("result"), 88, 21, NoticeBoardTheme.INK, false);
+        g.drawString(font, label("input"), 92, 54, NoticeBoardTheme.INK, false);
+        g.drawString(font, label("output"), 136, 54, NoticeBoardTheme.INK, false);
         g.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, NoticeBoardTheme.ON_WOOD, false);
     }
     @Override public void render(GuiGraphics g, int x, int y, float partial) {
@@ -86,8 +150,15 @@ public class PatternWorkbenchScreen extends AbstractContainerScreen<PatternWorkb
                 g.pose().popPose();
             }
         }
+        if (hoveredSlot != null && hoveredSlot.index < 9) {
+            var lines = new java.util.ArrayList<Component>();
+            if (hoveredSlot.hasItem()) lines.add(hoveredSlot.getItem().getHoverName());
+            menu.selectedTag(hoveredSlot.index).ifPresent(tag -> lines.add(Component.literal("#" + tag)));
+            String hint = menu.getCarried().isEmpty() && hoveredSlot.hasItem() ? "hint" : "drag";
+            lines.add(label(hint).copy().withStyle(net.minecraft.ChatFormatting.GRAY));
+            g.renderComponentTooltip(font, lines, x, y);
+            return;
+        }
         renderTooltip(g, x, y);
-        if (hoveredSlot != null && hoveredSlot.index < 9) menu.selectedTag(hoveredSlot.index)
-            .ifPresent(tag -> g.renderTooltip(font, Component.literal("#" + tag), x, y));
     }
 }

@@ -76,6 +76,12 @@ import java.util.stream.Collectors;
 
 @JeiPlugin
 public class JEICompat implements IModPlugin {
+    @Override public void registerRecipeTransferHandlers(mezz.jei.api.registration.IRecipeTransferRegistration registration) {
+        PatternTransfer.register(registration, mezz.jei.api.constants.RecipeTypes.CRAFTING);
+        PatternTransfer.register(registration, mezz.jei.api.constants.RecipeTypes.SMELTING);
+        PatternTransfer.register(registration, mezz.jei.api.constants.RecipeTypes.BLASTING);
+    }
+
     public static IRecipeManager man;
 
     public static IJeiRuntime jei;

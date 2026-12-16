@@ -224,6 +224,8 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("stratadrill_work", StrataDrillWorkPacket.class);
         registerMessage("stratadrill_cutters", StrataDrillMaterials.Sync.class);
         registerMessage("firearm_greybox_input", WeaponInput.class);
+        registerMessage("pattern_fill", com.teammoeg.frostedheart.content.town.pattern.PatternFillPacket.class);
+        registerMessage("workshop_apply", com.teammoeg.frostedheart.content.town.buildings.workshop.WorkshopMenu.Apply.class);
         registerMessage("firearm_greybox_display", WeaponSnapshot.class);
     }
 }

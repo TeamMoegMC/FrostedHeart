@@ -1,6 +1,7 @@
 package com.teammoeg.frostedheart.content.town;
 
 import java.util.*;
+import com.teammoeg.frostedheart.content.town.buildings.workshop.WorkshopLimit;
 import com.teammoeg.frostedheart.content.town.pattern.*;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
 import net.minecraft.gametest.framework.*;
@@ -128,5 +129,44 @@ public class PatternGameTests {
     }
     private static int count(List<ItemStack> stacks, Item item) {
         return stacks.stream().filter(s -> s.is(item)).mapToInt(ItemStack::getCount).sum();
+    }
+
+    @GameTest(template = "phase0a_empty")
+    public static void transferAndErase(GameTestHelper helper) {
+        var player = FakePlayerFactory.getMinecraft(helper.getLevel());
+        var menu = new PatternWorkbenchMenu(40, player.getInventory());
+        helper.assertTrue(menu.fillRecipe(new ResourceLocation("minecraft:stick")), "stick transfer rejected");
+        helper.assertTrue(menu.getSlot(0).hasItem() && menu.getSlot(3).hasItem() && !menu.getSlot(1).hasItem()
+                && menu.getSlot(PatternWorkbenchMenu.PREVIEW_SLOT).getItem().is(Items.STICK), "wrong shaped layout");
+        helper.assertTrue(!menu.fillRecipe(new ResourceLocation("frostedheart:missing_test_recipe")), "invalid recipe");
+        for (String type : List.of("smelting", "blasting")) {
+            helper.assertTrue(menu.fillRecipe(new ResourceLocation("minecraft:iron_ingot_from_" + type + "_iron_ore"))
+                    && menu.selectedType().getPath().equals(type) && !menu.getSlot(3).hasItem()
+                    && menu.getSlot(0).getItem().is(Items.IRON_ORE), "cooking transfer " + type);
+        }
+        menu.getSlot(9).set(new ItemStack(FHItems.TOWN_PATTERN.get()));
+        helper.assertTrue(menu.clickMenuButton(player, 1), "record transferred recipe");
+        var item = menu.getSlot(10).remove(1);
+        item.getOrCreateTagElement("WorkshopSettings").putBoolean("Enabled", true);
+        item.setHoverName(net.minecraft.network.chat.Component.literal("Mine"));
+        helper.assertTrue(menu.getSlot(9).mayPlace(item), "written pattern refused");
+        menu.getSlot(9).set(item);
+        helper.assertTrue(!menu.clickMenuButton(player, 1) && menu.clickMenuButton(player, 2), "erase action");
+        var blank = menu.getSlot(10).getItem();
+        helper.assertTrue(blank.is(FHItems.TOWN_PATTERN.get()) && blank.getHoverName().getString().equals("Mine")
+                && PatternData.read(blank).isEmpty() && blank.getTagElement("WorkshopSettings") == null
+                && !menu.getSlot(9).hasItem() && !menu.clickMenuButton(player, 2), "erase lost name or duplicated pattern");
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty")
+    public static void workshopScrollSteps(GameTestHelper helper) {
+        helper.assertTrue(WorkshopLimit.adjust(-1, 1, false, false) == 1
+                && WorkshopLimit.adjust(0, 1, true, false) == 16
+                && WorkshopLimit.adjust(0, 1, false, true) == 64
+                && WorkshopLimit.adjust(0, 1, true, true) == 576
+                && WorkshopLimit.adjust(Integer.MAX_VALUE, 1, true, true) == Integer.MAX_VALUE
+                && WorkshopLimit.adjust(0, -1, false, false) == -1, "wrong scroll increment");
+        helper.succeed();
     }
 }

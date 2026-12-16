@@ -20,16 +20,39 @@
 package com.teammoeg.frostedheart.content.town.buildings.workshop;
 
 import java.util.OptionalInt;
-import java.util.function.IntConsumer;
+import com.teammoeg.chorda.client.CInputHelper;
+import com.teammoeg.chorda.client.ScrollTracker;
+import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
+import com.teammoeg.chorda.client.cui.widgets.AbstractFilterGhostSlot;
 import com.teammoeg.chorda.client.cui.base.UIElement;
 import com.teammoeg.chorda.client.cui.base.Verifier;
 import com.teammoeg.chorda.client.cui.widgets.TextBox;
 
 /** Existing Chorda text box specialized for nonnegative limits and the -1/∞ sentinel. */
 public class WorkshopLimitBox extends TextBox {
-    private final IntConsumer submitted;
-    public WorkshopLimitBox(UIElement parent, IntConsumer submitted) {
-        super(parent); this.submitted = submitted; allowInput();
+    private final ScrollTracker tracker = new ScrollTracker();
+
+    @Override public boolean onMouseScrolled(double amount) {
+        if (!isMouseOver() || !isVisible()) return false;
+        tracker.addScroll(amount);
+        int steps = tracker.getScroll();
+        if (steps != 0) {
+            setLimit(WorkshopLimit.adjust(parseLimit(getText()).orElse(-1), steps,
+                    CInputHelper.isShiftKeyDown(), CInputHelper.isCtrlKeyDown()));
+            onTextChanged();
+            setFocused(false);
+        }
+        return true;
+    }
+
+    @Override public void getTooltip(TooltipBuilder tooltip) {
+        super.getTooltip(tooltip);
+        AbstractFilterGhostSlot.addAdjustmentTooltip(tooltip,
+                WorkshopLimit.increment(CInputHelper.isShiftKeyDown(), CInputHelper.isCtrlKeyDown()));
+    }
+
+    public WorkshopLimitBox(UIElement parent) {
+        super(parent); allowInput();
         setFilter(Verifier.successOrTranslatable(text -> parseLimit(text).isPresent(), "workshop.frostedheart.invalid_limit"));
         setLimit(-1);
     }
@@ -38,6 +61,5 @@ public class WorkshopLimitBox extends TextBox {
     @Override public void onTextChanged() {
         if ("-1".equals(getText().trim())) setText("∞", false);
     }
-    public void submit() { parseLimit(getText()).ifPresent(submitted); }
-    @Override public void onEnterPressed() { submit(); }
+    @Override public void onEnterPressed() { setFocused(false); }
 }

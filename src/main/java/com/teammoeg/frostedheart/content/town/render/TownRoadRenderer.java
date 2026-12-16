@@ -12,6 +12,8 @@ import com.teammoeg.frostedheart.content.town.network.TownRoadViewRequestPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
@@ -87,9 +89,12 @@ public final class TownRoadRenderer {
             var matrix = pose.last().pose();
             BlockPos center = event.getCamera().getBlockPosition();
             floors.forEach((pos, status) -> {
-                if (pos.distSqr(center) <= 96 * 96)
-                    RoomZoneRenderer.renderDoubleFloorFace(shapes, matrix, pos.getX(), pos.getY() + 0.09f, pos.getZ(),
-                            status == 2 ? ROAD_TOWER : status == 1 ? ROAD_LARGEST : ROAD_OTHER);
+                if (pos.distSqr(center) > 96 * 96) return;
+                var cover = mc.level.getBlockState(pos);
+                // Snow's visible surface is one layer higher than its collision surface.
+                float offset = cover.is(Blocks.SNOW) ? cover.getValue(SnowLayerBlock.LAYERS) / 8.0f + 0.01f : 0.09f;
+                RoomZoneRenderer.renderDoubleFloorFace(shapes, matrix, pos.getX(), pos.getY() + offset, pos.getZ(),
+                        status == 2 ? ROAD_TOWER : status == 1 ? ROAD_LARGEST : ROAD_OTHER);
             });
             town.getTownBuildings().forEach((pos, building) -> {
                 // Buildings off the road network, such as mines, get no road verdict.

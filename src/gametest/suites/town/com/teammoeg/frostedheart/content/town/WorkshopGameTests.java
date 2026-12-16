@@ -58,23 +58,30 @@ public final class WorkshopGameTests {
         var stock = stock(100); add(stock, Items.IRON_ORE, 4);
         var engine = new WorkshopEngine(1, () -> {});
         engine.patterns().setStackInSlot(0, pattern(h, SMELTING, grid(Items.IRON_ORE)));
-        engine.configure(0, false, 0, 5); engine.configure(0, true, 0, 1);
+        enable(engine);
+        tick(h, engine, stock, 0, 20);
+        h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.NO_WORKERS, "No worker badge");
+        configure(engine, 0, false, 0, 5); configure(engine, 0, true, 0, 1);
         tick(h, engine, stock, 20, 20);
         h.assertTrue(count(stock, Items.IRON_INGOT) == 0 && count(stock, Items.IRON_ORE) == 4, "Input minimum ignored");
+        h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.SHORTAGE, "Expected SHORTAGE badge");
         add(stock, Items.IRON_ORE, 1); tick(h, engine, stock, 20, 20);
         h.assertTrue(count(stock, Items.IRON_INGOT) == 1 && count(stock, Items.IRON_ORE) == 4, "Eligible production missing");
-        engine.configure(0, false, 0, -1); tick(h, engine, stock, 20, 20);
+        h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.RUNNING, "Expected RUNNING badge");
+        configure(engine, 0, false, 0, -1); tick(h, engine, stock, 20, 20);
         h.assertTrue(count(stock, Items.IRON_INGOT) == 1, "Output maximum ignored");
-        engine.configure(0, true, 0, -1); tick(h, engine, stock, 20, 20);
+        h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.LIMIT, "Expected LIMIT badge");
+        configure(engine, 0, true, 0, -1); tick(h, engine, stock, 20, 20);
         h.assertTrue(count(stock, Items.IRON_INGOT) == 2 && count(stock, Items.IRON_ORE) == 3, "Unlimited thresholds not applied");
-        h.assertTrue(!engine.configure(0, false, 0, -2), "Invalid limit accepted"); h.succeed();
+        h.assertTrue(!configure(engine, 0, false, 0, -2), "Invalid limit accepted"); h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void projectedOutputCeilingStopsBatch(GameTestHelper h) {
         var stock = stock(100); add(stock, Items.IRON_ORE, 10);
         var engine = new WorkshopEngine(1, () -> {});
         engine.patterns().setStackInSlot(0, pattern(h, SMELTING, grid(Items.IRON_ORE)));
-        engine.configure(0, true, 0, 2); tick(h, engine, stock, 100, 20);
+        enable(engine);
+        configure(engine, 0, true, 0, 2); tick(h, engine, stock, 100, 20);
         h.assertTrue(count(stock, Items.IRON_INGOT) == 2 && count(stock, Items.IRON_ORE) == 8, "Batch overshot ceiling or lost input"); h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
@@ -82,12 +89,15 @@ public final class WorkshopGameTests {
         var stock = stock(100); add(stock, Items.IRON_ORE, 10); add(stock, Items.GOLD_ORE, 10);
         var engine = new WorkshopEngine(3, () -> {});
         engine.patterns().setStackInSlot(0, pattern(h, SMELTING, grid(Items.IRON_ORE)));
+        enable(engine);
         engine.patterns().setStackInSlot(1, pattern(h, SMELTING, grid(Items.GOLD_ORE)));
+        enable(engine);
         engine.patterns().setStackInSlot(2, pattern(h, SMELTING, grid(Items.IRON_ORE)));
+        enable(engine);
         tick(h, engine, stock, 7, 100);
         h.assertTrue(engine.recipe(0).threads() == 3 && engine.recipe(1).threads() == 2 && engine.recipe(2).threads() == 2, "7/3 thread split wrong");
         h.assertTrue(engine.recipe(0).progress() == 3 && engine.recipe(1).progress() == 2, "Threads did not advance work");
-        engine.configure(1, false, 0, 50); tick(h, engine, stock, 7, 100);
+        configure(engine, 1, false, 0, 50); tick(h, engine, stock, 7, 100);
         h.assertTrue(engine.recipe(0).threads() == 4 && engine.recipe(1).threads() == 0 && engine.recipe(2).threads() == 3, "Blocked pattern kept threads");
         tick(h, engine, stock, 1, 100);
         h.assertTrue(engine.recipe(0).threads() == 1 && engine.recipe(2).threads() == 0, "Small thread budget exceeded"); h.succeed();
@@ -98,6 +108,7 @@ public final class WorkshopGameTests {
         var engine = new WorkshopEngine(2, () -> {});
         ItemStack pattern = pattern(h, SMELTING, grid(Items.IRON_ORE));
         engine.patterns().setStackInSlot(0, pattern.copy()); engine.patterns().setStackInSlot(1, pattern.copy());
+        enable(engine);
         tick(h, engine, stock, 2, 1);
         h.assertTrue(count(stock, Items.IRON_INGOT) == 1 && count(stock, Items.IRON_ORE) == 0, "Shared input duplicated or stock went negative");
         tick(h, engine, stock, 2, 1);
@@ -108,6 +119,7 @@ public final class WorkshopGameTests {
         var stock = stock(1); add(stock, Items.IRON_ORE, 1);
         var engine = new WorkshopEngine(1, () -> {});
         engine.patterns().setStackInSlot(0, pattern(h, SMELTING, grid(Items.IRON_ORE)));
+        enable(engine);
         tick(h, engine, stock, 1, 1);
         h.assertTrue(count(stock, Items.IRON_INGOT) == 1 && stock.getOccupiedCapacity() == 1, "Net capacity accounting incorrect"); h.succeed();
     }
@@ -116,20 +128,52 @@ public final class WorkshopGameTests {
         var stock = stock(100); add(stock, Items.SPRUCE_PLANKS, 2);
         var engine = new WorkshopEngine(1, () -> {});
         engine.patterns().setStackInSlot(0, pattern(h, PatternTypes.CRAFTING, grid(Items.OAK_PLANKS, Items.AIR, Items.AIR, Items.OAK_PLANKS), 0, 3));
+        enable(engine);
         tick(h, engine, stock, 1, 1);
         h.assertTrue(count(stock, Items.STICK) == 4 && count(stock, Items.SPRUCE_PLANKS) == 0 && count(stock, Items.OAK_PLANKS) == 0, "Tag did not consume actual substitute"); h.succeed();
+    }
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void repeatedInputsShareOneMinimum(GameTestHelper h) {
+        var item = pattern(h, PatternTypes.CRAFTING, grid(Items.OAK_PLANKS, Items.AIR, Items.AIR, Items.OAK_PLANKS));
+        var settings = item.getOrCreateTagElement("WorkshopSettings");
+        settings.putIntArray("Minimums", new int[]{2, -1, -1, 5});
+        var engine = new WorkshopEngine(1, () -> {});
+        engine.patterns().setStackInSlot(0, item);
+        var recipe = engine.recipe(0);
+        var groups = WorkshopRecipe.ingredients(recipe.pattern);
+        h.assertTrue(groups.size() == 1 && groups.get(0).total().getCount() == 2, "Duplicate slots not summed");
+        h.assertTrue(recipe.minimum(0) == 5 && recipe.minimum(3) == 5, "Lost strictest legacy limit");
+        enable(engine);
+        var stock = stock(100);
+        add(stock, Items.OAK_PLANKS, 4);
+        tick(h, engine, stock, 1, 1);
+        h.assertTrue(count(stock, Items.STICK) == 0, "Legacy minimum bypassed");
+        add(stock, Items.OAK_PLANKS, 1);
+        tick(h, engine, stock, 1, 1);
+        h.assertTrue(count(stock, Items.STICK) == 4 && count(stock, Items.OAK_PLANKS) == 3, "Wrong shared gate or consumption");
+        h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void cakeRemaindersAreCountedAndLimited(GameTestHelper h) {
         var stock = stock(100); add(stock, Items.MILK_BUCKET, 3); add(stock, Items.SUGAR, 2); add(stock, Items.EGG, 1); add(stock, Items.WHEAT, 3);
         var engine = new WorkshopEngine(1, () -> {});
         engine.patterns().setStackInSlot(0, pattern(h, PatternTypes.CRAFTING, grid(Items.MILK_BUCKET, Items.MILK_BUCKET, Items.MILK_BUCKET, Items.SUGAR, Items.EGG, Items.SUGAR, Items.WHEAT, Items.WHEAT, Items.WHEAT)));
+        enable(engine);
+        h.assertTrue(WorkshopRecipe.ingredients(engine.recipe(0).pattern).size() == 4, "Cake should have four input limits");
         var outputs = engine.recipe(0).pattern.outputs(); int bucket = -1;
         for (int i = 0; i < outputs.size(); i++) if (outputs.get(i).is(Items.BUCKET)) { bucket = i; break; }
         h.assertTrue(bucket >= 0, "Fixture lacks bucket output");
-        engine.configure(0, true, bucket, 2); tick(h, engine, stock, 1, 1);
+        var recipe = engine.recipe(0);
+        var products = WorkshopRecipe.products(recipe.pattern);
+        h.assertTrue(products.size() == 2 && products.get(1).total().getCount() == 3, "Expected one three-bucket group");
+        int[] caps = recipe.save().getIntArray("Maximums");
+        caps[bucket] = 5;
+        caps[products.get(1).slots().get(1)] = 2;
+        engine.confirm(0, recipe.revision(), recipe.save().getIntArray("Minimums"), caps, true);
+        for (int slot : products.get(1).slots()) h.assertTrue(recipe.maximum(slot) == 2, "Lost strictest finite cap");
+        tick(h, engine, stock, 1, 1);
         h.assertTrue(count(stock, Items.MILK_BUCKET) == 3 && count(stock, Items.CAKE) == 0, "Duplicate bucket outputs evaded cap");
-        engine.configure(0, true, bucket, 3); tick(h, engine, stock, 1, 1);
+        configure(engine, 0, true, bucket, 3); tick(h, engine, stock, 1, 1);
         h.assertTrue(count(stock, Items.CAKE) == 1 && count(stock, Items.BUCKET) == 3 && count(stock, Items.MILK_BUCKET) == 0, "Remainders missing"); h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
@@ -137,14 +181,15 @@ public final class WorkshopGameTests {
         var stock = stock(100); add(stock, Items.IRON_ORE, 10);
         var engine = new WorkshopEngine(1, () -> {});
         ItemStack installed = pattern(h, SMELTING, grid(Items.IRON_ORE)); engine.patterns().setStackInSlot(0, installed);
-        engine.configure(0, false, 0, 3); engine.configure(0, true, 0, 6); tick(h, engine, stock, 5, 20);
+        enable(engine);
+        configure(engine, 0, false, 0, 3); configure(engine, 0, true, 0, 6); tick(h, engine, stock, 5, 20);
         var restored = new WorkshopEngine(1, () -> {}); restored.load(engine.save());
         h.assertTrue(restored.recipe(0).minimum(0) == 3 && restored.recipe(0).maximum(0) == 6 && restored.recipe(0).progress() == 5, "Settings or progress lost");
         tick(h, restored, stock, 15, 20);
         h.assertTrue(count(stock, Items.IRON_INGOT) == 1, "Restored work did not complete");
-        restored.patterns().extractItem(0, 1, false); h.assertTrue(restored.recipe(0) == null, "Removed pattern retained recipe");
-        restored.patterns().setStackInSlot(0, installed.copy());
-        h.assertTrue(restored.recipe(0).minimum(0) == -1 && restored.recipe(0).progress() == 0, "Replacement inherited old configuration");
+        ItemStack removed = restored.patterns().extractItem(0, 1, false); h.assertTrue(restored.recipe(0) == null, "Removed pattern retained recipe");
+        restored.patterns().setStackInSlot(0, removed);
+        h.assertTrue(restored.recipe(0).minimum(0) == 3 && restored.recipe(0).maximum(0) == 6 && !restored.recipe(0).runnable() && restored.recipe(0).progress() == 0, "Reinserted settings or work state incorrect");
         h.assertTrue(WorkshopLimit.format(-1).equals("∞") && WorkshopLimit.parse("∞").orElse(0) == -1 && WorkshopLimit.parse("-1").orElse(0) == -1 && WorkshopLimit.parse("-2").isEmpty(), "Infinity mapping incorrect"); h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
@@ -154,7 +199,59 @@ public final class WorkshopGameTests {
         var stock = stock(100); add(stock, Items.OAK_PLANKS, 1); add(stock, Items.SPRUCE_PLANKS, 1);
         var engine = new WorkshopEngine(1, () -> {});
         engine.patterns().setStackInSlot(0, pattern(h, type, grid(Items.OAK_PLANKS, Items.OAK_PLANKS), 0));
+        enable(engine);
+        h.assertTrue(WorkshopRecipe.ingredients(engine.recipe(0).pattern).size() == 2, "Exact and tag merged");
         tick(h, engine, stock, 1, 1);
         h.assertTrue(count(stock, Items.DIAMOND) == 1 && count(stock, Items.OAK_PLANKS) == 0 && count(stock, Items.SPRUCE_PLANKS) == 0, "Broad tag stole exact ingredient"); h.succeed();
+    }
+
+    static void enable(WorkshopEngine engine) {
+        for (int i = 0; i < engine.patterns().getSlots(); i++) {
+            var recipe = engine.recipe(i);
+            if (recipe != null && !recipe.runnable()) {
+                var settings = recipe.save();
+                engine.confirm(i, recipe.revision(), settings.getIntArray("Minimums"), settings.getIntArray("Maximums"), true);
+            }
+        }
+    }
+    private static boolean configure(WorkshopEngine engine, int slot, boolean output, int index, int limit) {
+        var recipe = engine.recipe(slot);
+        var state = recipe.save();
+        int[] min = state.getIntArray("Minimums"), max = state.getIntArray("Maximums");
+        var groups = output ? WorkshopRecipe.products(recipe.pattern) : WorkshopRecipe.ingredients(recipe.pattern);
+        for (var group : groups) if (group.slots().contains(index))
+            for (int slotIndex : group.slots()) (output ? max : min)[slotIndex] = limit;
+        return engine.confirm(slot, recipe.revision(), min, max, true);
+    }
+
+    @GameTest(template = "phase0a_empty")
+    public static void powerAndPortableLimits(GameTestHelper h) {
+        var engine = new WorkshopEngine(2, () -> {});
+        var stock = stock(100);
+        add(stock, Items.IRON_ORE, 10);
+        var fresh = pattern(h, SMELTING, grid(Items.IRON_ORE));
+        engine.patterns().setStackInSlot(0, fresh.copy());
+        tick(h, engine, stock, 20, 20);
+        var recipe = engine.recipe(0);
+        h.assertTrue(recipe.threads() == 0 && count(stock, Items.IRON_ORE) == 10, "new pattern started automatically");
+        h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.OFF, "Expected OFF badge");
+        long revision = recipe.revision();
+        int[] min = recipe.save().getIntArray("Minimums");
+        min[0] = 5;
+        h.assertTrue(!engine.confirm(0, revision, min, new int[]{-2}, true) && recipe.minimum(0) == -1, "partial apply");
+        h.assertTrue(engine.confirm(0, revision, min, new int[]{2}, false), "disable");
+        h.assertTrue(!engine.confirm(0, revision, min, new int[]{3}, true), "stale draft");
+        tick(h, engine, stock, 20, 20);
+        h.assertTrue(count(stock, Items.IRON_ORE) == 10, "disabled recipe ran");
+        h.assertTrue(engine.confirm(0, recipe.revision(), min, new int[]{2}, true), "switch on");
+        engine.load(engine.save());
+        h.assertTrue(engine.recipe(0).runnable(), "active installation did not resume");
+        engine.patterns().setStackInSlot(1, engine.patterns().extractItem(0, 1, false));
+        engine.patterns().setStackInSlot(0, fresh);
+        h.assertTrue(engine.recipe(0).minimum(0) == -1 && engine.recipe(1).minimum(0) == 5
+                && engine.recipe(1).maximum(0) == 2 && !engine.recipe(1).save().getBoolean("Enabled"), "portable limits");
+        engine.load(engine.save());
+        h.assertTrue(!engine.recipe(0).runnable() && !engine.recipe(1).runnable(), "load started disabled pattern");
+        h.succeed();
     }
 }
