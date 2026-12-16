@@ -217,7 +217,7 @@ store 以 `changeVersion` 与 `encodedVersion` 判断单栋缓存是否过期。
 木门/铁门、上下半部和开关状态。水平台阶移动一步可改变两个坐标，因此候选筛选的曼哈顿距离上限
 为 `2 * MAX_DISTANCE + 两端入口到控制方块的最大曼哈顿偏移`（回退端点每端偏移上限 2）；最终仍由 BFS 步数限制决定是否连通。
 
-`TownConnectivity.improve` 对已知路线在相同入口间尝试限量 A*，每条最多出队 4 × 路径点数次。每步 10，升降一格加 6，目标脚部或脚下的 1–2、3–5、6–8 层雪分别加 2、4、8，雪块加 8，取较高值。仅采用 60 步以内且更便宜的路线。旧路复查时也可恢复清雪后的近路。未知路段沿用原路径。
+`TownConnectivity.improve` 对已知路线在相同入口间尝试限量 A*，每条最多出队 4 × 路径点数次。每步 10，露天加 1（区块 MOTION_BLOCKING 高度图最高阻挡方块在脚部上方至少两格时视为有遮盖），升降一格加 6，目标脚部或脚下的 1–2、3–5、6–8 层雪分别加 2、4、8，雪块加 8，取较高值。仅采用 60 步以内且更便宜的路线。旧路复查时也可恢复清雪后的近路。未知路段沿用原路径。
 执行：`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_town_connectivity
 -PgameTestDirectory=build/town-connectivity-gametest`（写为一行）。
 

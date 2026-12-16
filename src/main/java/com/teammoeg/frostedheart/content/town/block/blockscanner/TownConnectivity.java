@@ -188,11 +188,12 @@ public final class TownConnectivity {
         private final Map<SectionPos,Local> sections=new HashMap<>();
         Snapshot(Batch batch){this.batch=batch;}
         public BlockType getBlockType(BlockPos pos){
-            return TYPES[cell(pos) & 15];
+            return TYPES[cell(pos) & 7];
         }
         private byte cell(BlockPos pos) {
             return local(pos).snapshot().valueAt(((pos.getY()&15)<<8)|((pos.getZ()&15)<<4)|(pos.getX()&15));
         }
+        @Override public boolean exposed(BlockPos foot) { return (cell(foot) & 8) == 0; }
         @Override public int snowCost(BlockPos foot) {
             // Thin layers share the foot cell. Solid layers support it from below.
             return Math.max(cell(foot) >> 4, cell(foot.below()) >> 4) * 2;
@@ -404,7 +405,7 @@ public final class TownConnectivity {
     }
 
     private static int stepCost(AbstractWorld world, BlockPos a, BlockPos b) {
-        return 10 + world.snowCost(b) + 6 * Math.abs(a.getY() - b.getY());
+        return 10 + (world.exposed(b) ? 1 : 0) + world.snowCost(b) + 6 * Math.abs(a.getY() - b.getY());
     }
 
     /** Bound A* work per forest edge. The original witness always preserves the 60-step link. */
@@ -420,6 +421,9 @@ public final class TownConnectivity {
             limit += stepCost(world, path.get(i - 1), path.get(i));
         }
         if (limit <= lower * 10) return route;
+        // On a straight flat road a lateral detour needs at least two extra steps.
+        if (start.getY() == goal.getY() && (start.getX() == goal.getX() || start.getZ() == goal.getZ())
+                && limit <= lower * 10 + 12 && path.size() == lower + 1) return route;
         PriorityQueue<Visit> open = new PriorityQueue<>(Comparator.comparingInt(Visit::estimate)
                 .thenComparingInt(v -> -v.length()));
         Map<BlockPos, Integer> best = new HashMap<>();

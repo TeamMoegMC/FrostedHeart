@@ -34,11 +34,16 @@ public final class TownSectionSnapshots {
     }
     public static byte[] copySection(ServerLevel level,long key){
         SectionPos section=SectionPos.of(key);
-        if(level.getChunkSource().getChunkNow(section.x(),section.z())==null)return null;
+        var chunk = level.getChunkSource().getChunkNow(section.x(), section.z());
+        if (chunk == null) return null;
         var world=new LoadedTownWorld(level);byte[] cells=new byte[4096];var pos=new BlockPos.MutableBlockPos();
-        for(int y=0;y<16;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
-            pos.set(section.minBlockX()+x,section.minBlockY()+y,section.minBlockZ()+z);
-            cells[(y<<8)|(z<<4)|x]=world.roadCell(pos);
+        for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+            int roof = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z);
+            for (int y = 0; y < 16; y++) {
+                pos.set(section.minBlockX() + x, section.minBlockY() + y, section.minBlockZ() + z);
+                int shelter = roof >= pos.getY() + 2 ? 8 : 0;
+                cells[(y << 8) | (z << 4) | x] = (byte)(world.roadCell(pos) | shelter);
+            }
         }
         return cells;
     }

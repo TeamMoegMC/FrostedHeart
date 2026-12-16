@@ -71,7 +71,7 @@ public final class LoadedTownWorld implements LevelReader, AbstractWorld {
         return isPathDoor(getBlockState(position)) ? BlockType.AIR : getBlockType(position);
     }
 
-    /** Low four bits retain passability. Upper bits store the snow penalty divided by two. */
+    /** Low three bits retain passability. Bit 3 is reserved for shelter. Upper bits store the snow penalty divided by two. */
     byte roadCell(BlockPos pos) {
         BlockState state = getBlockState(pos);
         int type = isPathDoor(state) ? BlockType.AIR.ordinal() : classify(pos, state).ordinal();

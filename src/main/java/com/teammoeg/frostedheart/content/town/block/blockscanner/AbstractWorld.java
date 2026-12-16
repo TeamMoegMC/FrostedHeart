@@ -35,6 +35,8 @@ public interface AbstractWorld {
     BlockType getBlockType(BlockPos pos);
     /** Extra road cost at a standing position, in tenths of a flat step. */
     default int snowCost(BlockPos foot) { return 0; }
+    /** Whether the standing position is exposed to precipitation. */
+    default boolean exposed(BlockPos foot) { return true; }
     int getMaxY(BlockPos pos);
 
     /**
