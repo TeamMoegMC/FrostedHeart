@@ -157,7 +157,7 @@ public final class TownHallPresenter {
         int healthShown = (int) Math.floor(health), mentalShown = (int) Math.floor(mental);
         Tone wellTone = Math.min(healthShown, mentalShown) < 30 ? Tone.BAD : Math.min(healthShown, mentalShown) < 50 ? Tone.WARN : Tone.GOOD;
         Stat wellbeing = empty ? new Stat(t("stat.wellbeing"), b("work.stat.none"), t("stat.wellbeing.nobody"), Tone.MUTED, List.of(t("stat.wellbeing.tooltip")), TAB_RESIDENTS)
-                : new Stat(t("stat.wellbeing"), Component.literal(healthShown + " · " + mentalShown), t("stat.wellbeing.sub"), wellTone,
+                : new Stat(t("stat.wellbeing"), Component.literal(healthShown + "  " + mentalShown), t("stat.wellbeing.sub"), wellTone,
                 status == null ? List.of(t("stat.wellbeing.tooltip"))
                         : List.of(t("stat.wellbeing.tooltip"), t("stat.wellbeing.weakest", (int) Math.floor(status.p10Health()), (int) Math.floor(status.p10Mental()))),
                 TAB_RESIDENTS);

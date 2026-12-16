@@ -104,7 +104,7 @@ public class LevelSpinLayer extends UIElement {
         int x = center - text.length() * 2 + 1;
         for (int k = 0; k < text.length(); k++, x += 4) {
             char c = text.charAt(k);
-            int bits = c == '+' ? 0x5d0 : c == '-' ? 0x1c0 : DIGITS[c - '0'];
+            int bits = c == '/' ? 0b001_001_010_100_100 : c == '-' ? 0x1c0 : DIGITS[c - '0'];
             for (int i = 0; i < 15; i++) {
                 if ((bits & (1 << (14 - i))) == 0) continue;
                 int px = x + i % 3, py = y + i / 3;
@@ -143,9 +143,12 @@ public class LevelSpinLayer extends UIElement {
         int tick = x + END + (actual - min) * pitch + pitch / 2 - 1;
         g.fill(tick - 2, y + 13, tick + 3, y + 15, CYAN);
         g.fill(tick - 1, y + 15, tick + 2, y + 16, CYAN);
-        int delta = target - actual;
+        String current = Integer.toString(actual);
+        String requested = "/" + target;
+        int split = end + 10 + 2 * (current.length() - requested.length());
         g.fill(end, y + 3, end + 1, y + 15, 0xff435765);
-        number(g, end + 10, y + 6, (delta > 0 ? "+" : "") + delta, delta < 0 ? RED : delta > 0 ? GOLD : CYAN);
+        number(g, split - 2 * current.length(), y + 6, current, actual < target ? RED : CYAN);
+        number(g, split + 2 * requested.length(), y + 6, requested, CYAN);
     }
 
 	/**

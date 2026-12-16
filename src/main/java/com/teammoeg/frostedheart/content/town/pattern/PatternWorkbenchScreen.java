@@ -47,20 +47,25 @@ public class PatternWorkbenchScreen extends AbstractContainerScreen<PatternWorkb
             }
         });
         mode.setTooltip(Tooltip.create(modeName()));
-        clear = actionButton("erase", 12, 2, NoticeBoardTheme.RED_DARK);
-        clear.setTooltip(Tooltip.create(label("erase_tip")));
-        record = actionButton("encode", 92, 1, NoticeBoardTheme.GREEN);
+        clear = actionButton("erase", 100, 2, NoticeBoardTheme.RED_DARK);
+        clear.setTooltip(Tooltip.create(label("erase").copy().append(" — ").append(label("erase_tip"))));
+        record = actionButton("encode", 142, 1, NoticeBoardTheme.GREEN);
+        record.setTooltip(Tooltip.create(label("encode")));
         updateActions();
     }
 
     private Button actionButton(String key, int x, int action, int ink) {
-        return addRenderableWidget(new Button(leftPos + x, topPos + 84, 72, 16,
+        return addRenderableWidget(new Button(leftPos + x, topPos + 83, 22, 19,
                 label(key), b -> send(action), narration -> narration.get()) {
             @Override public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
                 NoticeBoardTheme.INSTANCE.drawButton(g, getX(), getY(), getWidth(), getHeight(), isHoveredOrFocused(), active);
-                var font = PatternWorkbenchScreen.this.font;
-                g.drawString(font, getMessage(), getX() + (getWidth() - font.width(getMessage())) / 2,
-                        getY() + (getHeight() - font.lineHeight) / 2, active ? ink : NoticeBoardTheme.FAINT, false);
+                int color = active ? ink : NoticeBoardTheme.FAINT;
+                int x = getX() + 5, y = getY() + 4;
+                for (int i = 0; i < 10; i++) {
+                    int row = action == 1 ? 7 - Math.abs(i - 3) : i;
+                    g.fill(x + i, y + row, x + i + 2, y + row + 2, color);
+                    if (action == 2) g.fill(x + i, y + 9 - i, x + i + 2, y + 11 - i, color);
+                }
             }
         });
     }
@@ -130,6 +135,11 @@ public class PatternWorkbenchScreen extends AbstractContainerScreen<PatternWorkb
         NoticeBoardTheme.drawBoard(g, leftPos, topPos, imageWidth, imageHeight);
         NoticeBoardTheme.INSTANCE.drawPanel(g, leftPos + 4, topPos + 18, 168, 86);
         NoticeBoardTheme.INSTANCE.drawPanel(g, leftPos + 4, topPos + 116, 168, 82);
+        int x = leftPos + 72, y = topPos + 39;
+        g.fill(x, y - 2, x + 16, y + 2, NoticeBoardTheme.INK);
+        for (int i = 0; i < 6; i++) {
+            g.fill(x + 16 + i, y - 6 + i, x + 17 + i, y + 6 - i, NoticeBoardTheme.INK);
+        }
         for (var slot : menu.slots) if (slot.isActive()) NoticeBoardTheme.INSTANCE.drawSlot(g, leftPos + slot.x, topPos + slot.y, 16, 16);
     }
     @Override protected void renderLabels(GuiGraphics g, int mouseX, int mouseY) {
@@ -156,6 +166,7 @@ public class PatternWorkbenchScreen extends AbstractContainerScreen<PatternWorkb
             menu.selectedTag(hoveredSlot.index).ifPresent(tag -> lines.add(Component.literal("#" + tag)));
             String hint = menu.getCarried().isEmpty() && hoveredSlot.hasItem() ? "hint" : "drag";
             lines.add(label(hint).copy().withStyle(net.minecraft.ChatFormatting.GRAY));
+            if ("hint".equals(hint)) lines.add(label("hint_clear").copy().withStyle(net.minecraft.ChatFormatting.GRAY));
             g.renderComponentTooltip(font, lines, x, y);
             return;
         }

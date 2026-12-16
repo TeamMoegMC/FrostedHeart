@@ -55,11 +55,7 @@ public class PatternWorkbenchMenu extends AbstractContainerMenu {
             tagChoices[i] = DataSlot.standalone();
             addDataSlot(tagChoices[i]);
         }
-        for (int i = 0; i < 9; i++) addSlot(new Slot(grid, i, 12 + i % 3 * 18, 31 + i / 3 * 18) {
-            @Override public boolean mayPlace(ItemStack stack) { return false; }
-            @Override public boolean mayPickup(Player player) { return false; }
-            @Override public boolean isActive() { return getContainerSlot() < visibleInputSlots(); }
-        });
+        for (int i = 0; i < 9; i++) addSlot(inputSlot(i, 12 + i % 3 * 18));
         addSlot(new Slot(patterns, 0, 103, 64) {
             @Override public boolean mayPlace(ItemStack stack) {
                 return stack.is(FHItems.TOWN_PATTERN.get());
@@ -70,11 +66,31 @@ public class PatternWorkbenchMenu extends AbstractContainerMenu {
         });
         for (int y = 0; y < 3; y++) for (int x = 0; x < 9; x++) addSlot(new Slot(inv, x + y * 9 + 9, 8 + x * 18, 120 + y * 18));
         for (int x = 0; x < 9; x++) addSlot(new Slot(inv, x, 8 + x * 18, 178));
-        addSlot(new Slot(preview, 0, 105, 33) {
+        addSlot(new Slot(preview, 0, 105, 31) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
             @Override public boolean mayPickup(Player player) { return false; }
         });
     }
+    private Slot inputSlot(int i, int x) {
+        return new Slot(grid, i, x, 31 + i / 3 * 18) {
+            @Override public boolean mayPlace(ItemStack stack) { return false; }
+            @Override public boolean mayPickup(Player player) { return false; }
+            @Override public boolean isActive() { return getContainerSlot() < visibleInputSlots(); }
+        };
+    }
+
+    @Override public void setData(int id, int value) {
+        super.setData(id, value);
+        if (id != 0) return;
+        // Slot coordinates are immutable. Keep the same grid cell and packet index across mode syncs.
+        int x = visibleInputSlots() == 1 ? 48 : 12;
+        if (getSlot(0).x != x) {
+            Slot first = inputSlot(0, x);
+            first.index = 0;
+            slots.set(0, first);
+        }
+    }
+
     public ResourceLocation selectedType() {
         var ids = PatternTypes.ids();
         return ids.get(Math.floorMod(type.get(), ids.size()));
