@@ -21,6 +21,8 @@ package com.teammoeg.frostedheart.content.town.pattern;
 
 import com.teammoeg.frostedheart.content.town.client.board.NoticeBoardTheme;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.resources.ResourceLocation;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -31,6 +33,7 @@ import net.minecraft.world.item.Items;
 
 /** Town notice-board presentation using the existing shared board and paper artwork. */
 public class PatternWorkbenchScreen extends AbstractContainerScreen<PatternWorkbenchMenu> {
+    private static final ResourceLocation GHOST = new ResourceLocation("frostedheart", "textures/item/town_pattern.png");
     private Button mode, record, clear;
     private int lastPaint = -1;
     private static Component label(String key) { return Component.translatable("pattern.frostedheart." + key); }
@@ -47,24 +50,29 @@ public class PatternWorkbenchScreen extends AbstractContainerScreen<PatternWorkb
             }
         });
         mode.setTooltip(Tooltip.create(modeName()));
-        clear = actionButton("erase", 100, 2, NoticeBoardTheme.RED_DARK);
+        clear = actionButton("erase", 143, 2, NoticeBoardTheme.RED_DARK);
         clear.setTooltip(Tooltip.create(label("erase").copy().append(" — ").append(label("erase_tip"))));
-        record = actionButton("encode", 142, 1, NoticeBoardTheme.GREEN);
-        record.setTooltip(Tooltip.create(label("encode")));
+        record = actionButton("encode", 96, 1, NoticeBoardTheme.GREEN);
+        record.setTooltip(Tooltip.create(label("encode_tip")));
         updateActions();
     }
 
     private Button actionButton(String key, int x, int action, int ink) {
-        return addRenderableWidget(new Button(leftPos + x, topPos + 83, 22, 19,
+        return addRenderableWidget(new Button(leftPos + x, topPos + 63, 22, 22,
                 label(key), b -> send(action), narration -> narration.get()) {
             @Override public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
                 NoticeBoardTheme.INSTANCE.drawButton(g, getX(), getY(), getWidth(), getHeight(), isHoveredOrFocused(), active);
                 int color = active ? ink : NoticeBoardTheme.FAINT;
-                int x = getX() + 5, y = getY() + 4;
-                for (int i = 0; i < 10; i++) {
-                    int row = action == 1 ? 7 - Math.abs(i - 3) : i;
-                    g.fill(x + i, y + row, x + i + 2, y + row + 2, color);
-                    if (action == 2) g.fill(x + i, y + 9 - i, x + i + 2, y + 11 - i, color);
+                int x = getX() + 5, y = getY() + 5;
+                if (action == 1) {
+                    g.fill(x, y + 5, x + 7, y + 7, color);
+                    for (int i = 0; i < 6; i++)
+                        g.fill(x + 6 + i, y + i, x + 7 + i, y + 12 - i, color);
+                } else {
+                    for (int i = 0; i < 10; i++) {
+                        g.fill(x + i, y + i, x + i + 2, y + i + 2, color);
+                        g.fill(x + i, y + 9 - i, x + i + 2, y + 11 - i, color);
+                    }
                 }
             }
         });
@@ -81,11 +89,10 @@ public class PatternWorkbenchScreen extends AbstractContainerScreen<PatternWorkb
         });
     }
     private void updateActions() {
-        var stack = menu.getSlot(9).getItem();
-        boolean written = stack.getTagElement(PatternItem.DATA) != null;
-        boolean free = menu.getSlot(10).getItem().isEmpty();
-        record.active = free && !written && !stack.isEmpty();
-        clear.active = free && written;
+        var output = menu.getSlot(10).getItem();
+        var source = output.isEmpty() ? menu.getSlot(9).getItem() : output;
+        record.active = !source.isEmpty() && source.getTagElement(PatternItem.DATA) == null;
+        clear.active = output.getTagElement(PatternItem.DATA) != null;
     }
 
     private int cell(double x, double y) {
@@ -141,13 +148,19 @@ public class PatternWorkbenchScreen extends AbstractContainerScreen<PatternWorkb
             g.fill(x + 16 + i, y - 6 + i, x + 17 + i, y + 6 - i, NoticeBoardTheme.INK);
         }
         for (var slot : menu.slots) if (slot.isActive()) NoticeBoardTheme.INSTANCE.drawSlot(g, leftPos + slot.x, topPos + slot.y, 16, 16);
+        RenderSystem.enableBlend();
+        g.setColor(1, 1, 1, 0.35f);
+        for (int i = 9; i <= 10; i++) {
+            var slot = menu.getSlot(i);
+            if (!slot.hasItem()) g.blit(GHOST, leftPos + slot.x, topPos + slot.y, 16, 16, 0, 0, 32, 32, 32, 32);
+        }
+        g.setColor(1, 1, 1, 1);
+        RenderSystem.disableBlend();
     }
     @Override protected void renderLabels(GuiGraphics g, int mouseX, int mouseY) {
         g.drawString(font, title, titleLabelX, titleLabelY, NoticeBoardTheme.ON_WOOD, false);
         g.drawString(font, label("materials"), 12, 21, NoticeBoardTheme.INK, false);
         g.drawString(font, label("result"), 88, 21, NoticeBoardTheme.INK, false);
-        g.drawString(font, label("input"), 92, 54, NoticeBoardTheme.INK, false);
-        g.drawString(font, label("output"), 136, 54, NoticeBoardTheme.INK, false);
         g.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, NoticeBoardTheme.ON_WOOD, false);
     }
     @Override public void render(GuiGraphics g, int x, int y, float partial) {

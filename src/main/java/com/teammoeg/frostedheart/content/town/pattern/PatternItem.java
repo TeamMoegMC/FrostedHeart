@@ -29,7 +29,7 @@ import net.minecraft.world.level.Level;
 /** A blank town work order becomes a recorded pattern; empty slots preserve recipe geometry. */
 public class PatternItem extends Item {
     public static final String DATA = "TownPattern";
-    public PatternItem() { super(new Item.Properties().stacksTo(1)); }
+    public PatternItem() { super(new Item.Properties()); }
     @Override public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> lines, TooltipFlag flag) {
         if (stack.getTag() == null || !stack.getTag().contains(DATA)) {
             lines.add(Component.translatable("pattern.frostedheart.blank"));
