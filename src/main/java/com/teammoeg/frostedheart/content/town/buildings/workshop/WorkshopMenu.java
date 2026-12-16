@@ -24,39 +24,74 @@ import com.teammoeg.chorda.menu.CBlockEntityMenu;
 import com.teammoeg.chorda.menu.CCustomMenuSlot.CDataSlot;
 import com.teammoeg.frostedheart.bootstrap.common.*;
 import net.minecraft.nbt.CompoundTag;
+import com.teammoeg.chorda.network.CMessage;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraftforge.network.NetworkEvent;
+import java.util.function.Supplier;
 import net.minecraft.world.entity.player.*;
 
 /** Shared workshop inventory and selected-pattern configuration, synchronized by Chorda data slots. */
 public class WorkshopMenu extends CBlockEntityMenu<AbstractWorkshopBlockEntity<?>> {
     private final Player owner;
+    // Align the two nine-slot rows with the left margin of the board.
+    static final int SLOT_X = 47;
     private final CDataSlot<CompoundTag> configuration;
     private int selected;
+    private long nextSample;
+    private CompoundTag overview;
     public WorkshopMenu(int id, Inventory inventory, AbstractWorkshopBlockEntity<?> block) {
         super(FHMenuTypes.WORKSHOP.get(), block, id, inventory.player, block.workshop().patterns().getSlots());
         owner = inventory.player;
         for (int i = 0; i < block.workshop().patterns().getSlots(); i++)
-            addSlot(new CUISlotItemHandler(block.workshop().patterns(), i, 8 + i * 18, 20));
+            addSlot(new CUISlotItemHandler(block.workshop().patterns(), i, SLOT_X + i * 18, 39));
         configuration = FHMenuSlots.WORKSHOP_CONFIGURATION_SLOT.create(this);
         if (!owner.level().isClientSide) configuration.bind(() -> {
-            CompoundTag state = new CompoundTag(); state.putInt("Selected", selected);
+            long now = owner.level().getGameTime();
+            if (overview == null || now >= nextSample) {
+                overview = new CompoundTag();
+                block.overview(overview);
+                overview.putFloat("Temperature", com.teammoeg.frostedheart.content.climate.WorldTemperature
+                        .getTempAtBlock(owner.level(), block.getBlockPos()));
+                nextSample = now + 20;
+            }
+            CompoundTag state = overview.copy();
+            state.putInt("Selected", selected);
             WorkshopRecipe recipe = block.workshop().recipe(selected);
-            if (recipe != null) state.put("Recipe", recipe.save());
+            if (recipe != null) {
+                state.put("Recipe", recipe.save());
+                state.putLong("Revision", recipe.revision());
+            }
             return state;
         });
-        addPlayerInventory(inventory, 8, 140, 198);
+        addPlayerInventory(inventory, SLOT_X, 147, 205);
     }
     public int patternSlots() { return getBlock().workshop().patterns().getSlots(); }
     public CompoundTag state() { return configuration.getValue(); }
     public int selected() { return state().getInt("Selected"); }
     public void select(int slot) { sendMessage(0, slot); }
-    public void setLimit(boolean output, int index, int value) { sendMessage((output ? 10 : 1) + index, value); }
     @Override public void receiveMessage(short command, int value) {
-        if (!stillValid(owner)) return;
-        if (command == 0) {
-            if (value >= 0 && value < patternSlots()) selected = value;
-        } else if (value >= -1) {
-            if (command >= 1 && command <= 9) blockEntity.workshop().configure(selected, false, command - 1, value);
-            else if (command >= 10) blockEntity.workshop().configure(selected, true, command - 10, value);
+        if (stillValid(owner) && command == 0 && value >= 0 && value < patternSlots()) selected = value;
+    }
+
+    /** A single submission is bound to the open menu, slot and exact installation revision. */
+    public record Apply(int menuId, int slot, long revision, int[] inputs, int[] outputs, boolean enabled) implements CMessage {
+        public Apply(FriendlyByteBuf buf) {
+            this(buf.readVarInt(), buf.readVarInt(), buf.readLong(), buf.readVarIntArray(9),
+                buf.readVarIntArray(4096), buf.readBoolean());
+        }
+        public void encode(FriendlyByteBuf buf) {
+            buf.writeVarInt(menuId).writeVarInt(slot).writeLong(revision);
+            buf.writeVarIntArray(inputs).writeVarIntArray(outputs).writeBoolean(enabled);
+        }
+        public void handle(Supplier<NetworkEvent.Context> supplier) {
+            var ctx = supplier.get();
+            var player = ctx.getSender();
+            if (player != null) ctx.enqueueWork(() -> {
+                if (player.containerMenu instanceof WorkshopMenu menu && menu.containerId == menuId
+                        && menu.selected == slot && menu.stillValid(player))
+                    menu.getBlock().workshop().confirm(slot, revision, inputs, outputs, enabled);
+            });
+            ctx.setPacketHandled(true);
         }
     }
     @Override public boolean stillValid(Player player) {

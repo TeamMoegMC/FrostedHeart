@@ -31,6 +31,8 @@ import net.minecraft.world.*;
 import net.minecraft.world.entity.player.*;
 import net.minecraft.world.inventory.*;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.*;
+import net.minecraft.core.registries.BuiltInRegistries;
 
 /** Server-owned ghost grid and real blank/result slots; menu button packets select type and encode. */
 public class PatternWorkbenchMenu extends AbstractContainerMenu {
@@ -53,22 +55,22 @@ public class PatternWorkbenchMenu extends AbstractContainerMenu {
             tagChoices[i] = DataSlot.standalone();
             addDataSlot(tagChoices[i]);
         }
-        for (int i = 0; i < 9; i++) addSlot(new Slot(grid, i, 12 + i % 3 * 18, 24 + i / 3 * 18) {
+        for (int i = 0; i < 9; i++) addSlot(new Slot(grid, i, 12 + i % 3 * 18, 31 + i / 3 * 18) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
             @Override public boolean mayPickup(Player player) { return false; }
             @Override public boolean isActive() { return getContainerSlot() < visibleInputSlots(); }
         });
-        addSlot(new Slot(patterns, 0, 111, 48) {
+        addSlot(new Slot(patterns, 0, 103, 64) {
             @Override public boolean mayPlace(ItemStack stack) {
-                return stack.is(FHItems.TOWN_PATTERN.get()) && (stack.getTag() == null || !stack.getTag().contains(PatternItem.DATA));
+                return stack.is(FHItems.TOWN_PATTERN.get());
             }
         });
-        addSlot(new Slot(patterns, 1, 143, 48) {
+        addSlot(new Slot(patterns, 1, 145, 64) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
         });
-        for (int y = 0; y < 3; y++) for (int x = 0; x < 9; x++) addSlot(new Slot(inv, x + y * 9 + 9, 8 + x * 18, 106 + y * 18));
-        for (int x = 0; x < 9; x++) addSlot(new Slot(inv, x, 8 + x * 18, 164));
-        addSlot(new Slot(preview, 0, 111, 24) {
+        for (int y = 0; y < 3; y++) for (int x = 0; x < 9; x++) addSlot(new Slot(inv, x + y * 9 + 9, 8 + x * 18, 120 + y * 18));
+        for (int x = 0; x < 9; x++) addSlot(new Slot(inv, x, 8 + x * 18, 178));
+        addSlot(new Slot(preview, 0, 105, 33) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
             @Override public boolean mayPickup(Player player) { return false; }
         });
@@ -84,6 +86,36 @@ public class PatternWorkbenchMenu extends AbstractContainerMenu {
         for (int i = 0; i < 9; i++) inputs.add(i < visibleInputSlots() ? grid.getItem(i).copy() : ItemStack.EMPTY);
         return inputs;
     }
+    /** Populate ghosts from a registered recipe without taking or creating real items. */
+    public boolean fillRecipe(ResourceLocation id) {
+        if (!(owner.level() instanceof ServerLevel server)) return false;
+        Recipe<?> recipe = server.getRecipeManager().byKey(id).orElse(null);
+        if (recipe == null || !(recipe instanceof CraftingRecipe || recipe instanceof SmeltingRecipe
+                || recipe instanceof BlastingRecipe)) return false;
+        int mode = PatternTypes.ids().indexOf(BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType()));
+        if (mode < 0 || !recipe.canCraftInDimensions(3, 3)) return false;
+        var ingredients = recipe.getIngredients();
+        int width = recipe instanceof ShapedRecipe shaped ? shaped.getWidth() : 3;
+        if (width < 1 || width > 3 || ingredients.isEmpty() || ingredients.size() > width * 3) return false;
+        var next = new ArrayList<>(Collections.nCopies(9, ItemStack.EMPTY));
+        for (int i = 0; i < ingredients.size(); i++) {
+            Ingredient ingredient = ingredients.get(i);
+            if (ingredient.isEmpty()) continue;
+            var choices = ingredient.getItems();
+            if (choices.length == 0) return false;
+            next.set(i / width * 3 + i % width, choices[0].copyWithCount(1));
+        }
+        type.set(mode);
+        for (int i = 0; i < 9; i++) {
+            grid.setItem(i, next.get(i));
+            tags[i] = null;
+            tagChoices[i].set(0);
+        }
+        refreshPreview();
+        broadcastChanges();
+        return true;
+    }
+
     private void refreshPreview() {
         if (owner.level() instanceof ServerLevel level)
             preview.setItem(0, PatternTypes.preview(selectedType(), level, activeInputs()));
@@ -127,7 +159,17 @@ public class PatternWorkbenchMenu extends AbstractContainerMenu {
             type.set((type.get() + 1) % PatternTypes.ids().size());
             refreshPreview(); broadcastChanges(); return true;
         }
-        if (button != 1 || patterns.getItem(0).isEmpty() || !patterns.getItem(1).isEmpty()) return false;
+        ItemStack input = patterns.getItem(0);
+        if (!input.is(FHItems.TOWN_PATTERN.get()) || !patterns.getItem(1).isEmpty()) return false;
+        if (button == 2 && input.getTagElement(PatternItem.DATA) != null) {
+            var blank = patterns.removeItem(0, 1);
+            blank.removeTagKey(PatternItem.DATA);
+            blank.removeTagKey("WorkshopSettings");
+            patterns.setItem(1, blank);
+            broadcastChanges();
+            return true;
+        }
+        if (button != 1 || input.getTagElement(PatternItem.DATA) != null) return false;
         List<ItemStack> inputs = activeInputs();
         var simulation = PatternTypes.simulate(selectedType(), (ServerLevel) player.level(), inputs);
         if (simulation.isEmpty()) {

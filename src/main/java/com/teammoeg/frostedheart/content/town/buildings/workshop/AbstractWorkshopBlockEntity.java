@@ -54,6 +54,36 @@ public abstract class AbstractWorkshopBlockEntity<T extends AbstractTownBuilding
     protected WorkshopStock getWorkshopStock() {
         return getTown() instanceof TeamTown town ? new TownWorkshopStock(town.getResourceHolder()) : null;
     }
+    /** Shared live values for the crafting and smithing overview. */
+    void overview(CompoundTag view) {
+        int installed = 0, enabled = 0, running = 0, shortages = 0;
+        for (int i = 0; i < workshop.patterns().getSlots(); i++) {
+            WorkshopRecipe recipe = workshop.recipe(i);
+            if (recipe == null) continue;
+            installed++;
+            if (recipe.runnable()) enabled++;
+            if (recipe.threads() > 0) running++;
+            if (recipe.shortOnInputs) shortages++;
+        }
+        view.putInt("Installed", installed);
+        view.putInt("Enabled", enabled);
+        view.putInt("Running", running);
+        view.putInt("Shortages", shortages);
+        getBuilding().ifPresent(building -> {
+            view.putBoolean("Ready", building.isBuildingWorkable());
+            view.putBoolean("Road", building.isConnectivityWorkable());
+            view.putInt("Workers", getWorkThreadCount(building));
+            if (building instanceof com.teammoeg.frostedheart.content.town.building.AbstractTownResidentWorkBuilding work) {
+                view.putInt("Seats", work.getMaxResidents());
+                view.putInt("Assigned", work.getResidentsID().size());
+            }
+            if (building instanceof BlacksmithBuilding smith) {
+                view.putInt("Furnaces", smith.getFurnaces());
+                view.putInt("Blast", smith.getBlastFurnaces());
+            }
+        });
+    }
+
     @Override public void tick() {
         super.tick();
         if (!(level instanceof ServerLevel server)) return;

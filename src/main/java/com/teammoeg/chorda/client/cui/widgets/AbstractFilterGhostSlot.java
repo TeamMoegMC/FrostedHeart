@@ -167,6 +167,17 @@ public abstract class AbstractFilterGhostSlot extends UIElement {
         return true;
     }
 
+    public static void addAdjustmentTooltip(TooltipBuilder tooltip, int increment) {
+        tooltip.add(Component.empty()
+                .append(FlatIcon.INFO.toCTextIcon())
+                .append(" ")
+                .append(Component.translatable("gui.frostedheart.scroll_to_adjust"))
+                .append(Component.literal("±" + increment))
+                .withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("gui.frostedheart.adjust_increment")
+                .withStyle(ChatFormatting.DARK_GRAY));
+    }
+
     // -------- 默认 tooltip 实现
     @Override
     public void getTooltip(TooltipBuilder tooltip) {
@@ -175,14 +186,7 @@ public abstract class AbstractFilterGhostSlot extends UIElement {
             tooltip.add(Component.empty()
                     .append(stack.getHoverName())
                     .append(" x" + getCurrentValue()));
-            tooltip.add(Component.empty()
-                    .append(FlatIcon.INFO.toCTextIcon())
-                    .append(" ")
-                    .append(Component.translatable("gui.frostedheart.scroll_to_adjust"))
-                    .append(Component.literal("±" + getAdjustIncrement()))
-                    .withStyle(ChatFormatting.GRAY));
-            tooltip.add(Component.translatable("gui.frostedheart.adjust_increment")
-                    .withStyle(ChatFormatting.DARK_GRAY));
+            addAdjustmentTooltip(tooltip, getAdjustIncrement());
         }else {
             tooltip.add(Component.translatable("gui.frostedheart.empty_slot")
                     .withStyle(ChatFormatting.GRAY));

@@ -55,10 +55,11 @@ public final class WorkshopEngine {
     }
     public ItemStackHandler patterns() { return patterns; }
     public WorkshopRecipe recipe(int slot) { return slot >= 0 && slot < recipes.length ? recipes[slot] : null; }
-    public boolean configure(int slot, boolean output, int index, int limit) {
+    public boolean confirm(int slot, long revision, int[] inputs, int[] outputs, boolean enabled) {
         WorkshopRecipe recipe = recipe(slot);
-        if (recipe == null || !recipe.setLimit(output, index, limit)) return false;
-        changed.run(); return true;
+        if (recipe == null || recipe.revision() != revision || !recipe.confirm(inputs, outputs, enabled)) return false;
+        changed.run();
+        return true;
     }
     /** Quotient/remainder split in stable slot order; unused allocations are not redistributed. */
     public void tick(ServerLevel level, WorkshopStock stock, int totalThreads,
@@ -75,7 +76,7 @@ public final class WorkshopEngine {
         Map<net.minecraft.resources.ResourceLocation,Integer> capacity = new HashMap<>();
         for (int i = 0; i < recipes.length; i++) {
             WorkshopRecipe recipe = recipes[i];
-            if (recipe == null || !accepts.test(recipe.pattern)) continue;
+            if (recipe == null || !recipe.runnable() || !accepts.test(recipe.pattern)) continue;
             int limit = Math.max(0, threadsPerType.applyAsInt(recipe.pattern));
             if (limit == 0 || plan(level, stock, recipe) == null) continue;
             ready.add(i); capacity.merge(recipe.pattern.type(), limit, Math::min);
@@ -130,23 +131,30 @@ public final class WorkshopEngine {
             active.removeIf(slot -> capacity.get(recipes[slot].pattern.type()) == 0);
         }
     }
-    public void stop() { for (WorkshopRecipe recipe : recipes) if (recipe != null) recipe.threads = 0; }
+    public void stop() {
+        for (WorkshopRecipe recipe : recipes) if (recipe != null) {
+            recipe.threads = 0;
+            recipe.shortOnInputs = false;
+        }
+    }
     private static boolean sameOutputs(List<ItemStack> expected, List<ItemStack> actual) {
         return TownWorkshopStock.aggregate(expected).equals(TownWorkshopStock.aggregate(actual));
     }
     private static List<ItemStack> plan(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe) {
         Map<ItemStackResourceKey, Long> available = stock.snapshot();
         List<Integer> order = new ArrayList<>();
-        for (int i = 0; i < 9; i++) {
-            var input = recipe.pattern.inputs().get(i);
-            if (input.stack().isEmpty()) continue;
+        for (var group : recipe.ingredients) {
+            var input = recipe.pattern.inputs().get(group.first());
             long count = 0;
             for (var entry : available.entrySet()) if (input.matches(entry.getKey().toItemStack())) count += entry.getValue();
-            if (count < Math.max(input.stack().getCount(), recipe.minimum(i))) return null;
-            order.add(i);
+            if (count < Math.max(group.total().getCount(), recipe.minimum(group.first()))) {
+                recipe.shortOnInputs = true;
+                return null;
+            }
+            order.addAll(group.slots());
         }
         // Exact ingredients first; backtracking prevents a broad tag from stealing a constrained ingredient.
-        order.sort(Comparator.comparing(i -> recipe.pattern.inputs().get(i).tag().isPresent()));
+        order.sort(Comparator.<Integer, Boolean>comparing(i -> recipe.pattern.inputs().get(i).tag().isPresent()).thenComparingInt(i -> i));
         List<ItemStack> selected = new ArrayList<>(Collections.nCopies(9, ItemStack.EMPTY));
         return select(level, stock, recipe, order, 0, available, selected) ? selected : null;
     }
@@ -173,10 +181,10 @@ public final class WorkshopEngine {
     private static boolean fits(WorkshopStock stock, WorkshopRecipe recipe, List<ItemStack> inputs, List<ItemStack> outputs) {
         Map<ItemStackResourceKey, Long> costs = TownWorkshopStock.aggregate(inputs), gains = TownWorkshopStock.aggregate(outputs);
         Map<ItemStackResourceKey, Long> current = stock.snapshot();
-        for (int i = 0; i < recipe.pattern.outputs().size(); i++) {
-            int maximum = recipe.maximum(i);
+        for (var group : recipe.products) {
+            int maximum = recipe.maximum(group.first());
             if (maximum < 0) continue;
-            var key = new ItemStackResourceKey(recipe.pattern.outputs().get(i));
+            var key = new ItemStackResourceKey(recipe.pattern.outputs().get(group.first()));
             long projected = current.getOrDefault(key, 0L) - costs.getOrDefault(key, 0L) + gains.getOrDefault(key, 0L);
             if (projected > maximum) return false;
         }
