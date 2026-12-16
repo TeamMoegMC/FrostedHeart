@@ -1,7 +1,7 @@
 # 实验台、实验桌与实验空间
 
 - Status: `Current`（源码、GameTest 与 AgentBridge 实机核对，范围见本页末尾）
-- Last verified: `2026-12-09`（多设备批次、主台交接与分区交付）
+- Last verified: `2026-12-16`（设备匹配与蒸汽输热）
 - Scope: 实验台 `frostedresearch:experiment_table` 的界面、实验桌 `frostedresearch:experiment_bench`
   、实验空间（场地方框）检查、运行与消耗规则、开工后的计时与运行记录、实验空间互斥、构建模式与世界内反馈、研究所的实验操作岗位、研究员布置实验空间、旧存档迁移及定量实验。
 - Code anchors: [
@@ -275,7 +275,9 @@ N 个人手做理论推导 · M 人在实验岗位」，总览的研究人手卡
 
 `steam` 在 `burner`、`boiler`、`engine` 和 `wheel` 四个位置运行[青铜蒸汽机](steam-power.md)。水和燃料由实际设备消耗，飞轮获得动力后记录完成。玩家接手时暂停从镇仓添料。
 
-`steam_heat` 使用 [蒸汽能量塔的装置](generator-t2.md)。`RigStep.SteamHeat` 规定十个方块的位置名。玩家和居民共用 `SteamHeatTrial` 的关阀基准与开阀实测，实验台显示初温和当前读数。
+备料、摆放和运行巡检都用 `ResearchRig.matchesDevice` 识别设备。燃烧室点燃、飞轮接合、阀门切换和传感器输出变化时可以继续使用原设备。铸铁燃烧室可以转向，须解除红石锁定。管道和营火的含水状态须与图纸一致。
+
+`steam_heat` 使用 [蒸汽能量塔的装置](generator-t2.md)。`RigStep.SteamHeat` 规定十个方块的位置名。玩家和居民共用 `SteamHeatTrial`，运行时检查管道连通、火焰和阀门，实验台显示初温和当前读数。
 
 `blast_trial` 是单炉工序，只引用一个 `furnace` 位置。实验台按队伍知识选择砂质或耐火样机，沿用领料、交接和区块卸载后的结算。炉体结算成碎炉或试烧完成样机，只有耐火样机的成功试烧计入研究任务。 [高炉试烧](blast-furnace.md#在实验台托管试烧) · [工序定义](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/RigStep.java) · [双泵布局示例](../../plans/2026-12-09_01-05-35_research-multidevice-experiment-architecture.md#双泵用例)
 

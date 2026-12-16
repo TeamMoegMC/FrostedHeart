@@ -23,7 +23,7 @@ public final class FoldlineGameTests {
         for (int level=0;level<3;level++) for (int seed=0;seed<1024;seed++) {
             var g=new FoldlineGame(level, seed * 2654435761L);
             var draft = g.evaluate(g.draft);
-            h.assertTrue(g.canReroll() && g.pipe == null && draft.routes()[0].end() == g.exits[0] && !draft.solved(),
+            h.assertTrue(g.canReroll() && g.pipe == null && draft.routes()[0].connected() && !draft.solved(),
                     "Only the first route starts connected");
             h.assertTrue(g.solved(g.solution),"Transformed reference solution must fit budget and all outlets");
         }
@@ -33,8 +33,7 @@ public final class FoldlineGameTests {
     @GameTest(template="empty")
     public static void heatDrawingRequiresAllSectionsAndTheTopOutlet(GameTestHelper h) {
         var g = new FoldlineGame(FoldlineGame.HEAT, 1);
-        h.assertTrue(!g.canReroll() && g.sources.length == 1
-                && g.sources[0].equals(new FoldlineGame.Source(45, 0, false))
+        h.assertTrue(!g.canReroll() && g.entries.length == 1 && g.entries[0] == 45
                 && g.exits.length == 1 && g.exits[0] == 3 && g.budget == 10,
                 "one upward ray from bottom center to top center");
         h.assertTrue(java.util.Arrays.equals(g.pads, new int[]{8,10,12,15,17,19,22,24,26,29,31,33})
@@ -44,10 +43,10 @@ public final class FoldlineGameTests {
             h.assertTrue(g.pipe.cell(i / 3, i % 3) == sections[i] && g.pipe.section(sections[i]) == (1 << i),
                     "centered pipe sections");
         var partial = g.evaluate("000112000201");
-        h.assertTrue(partial.routes()[0].end() == 3 && Integer.bitCount(partial.heated()) == 4 && !partial.solved(),
-                "the four-section prototype route no longer qualifies");
+        h.assertTrue(partial.routes()[0].connected() && Integer.bitCount(partial.heated()) == 4 && !partial.solved(),
+                "reaching the outlet with two cold sections cannot finish the drawing");
         var miss = g.evaluate("012001102211");
-        h.assertTrue(miss.heated() == 63 && miss.routes()[0].end() != 3 && !miss.solved(),
+        h.assertTrue(miss.heated() == 63 && !miss.routes()[0].connected() && !miss.solved(),
                 "a fully heated pipe with the wrong exit cannot be filed");
         h.assertTrue(!g.solved("00021000") && g.solved(g.solution), "only a current valid solution can be filed");
         int wins = 0;

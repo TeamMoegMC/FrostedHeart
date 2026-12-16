@@ -104,9 +104,9 @@
   [
     {
       "pads":[8,10,12,15,17,19,22,24,26,29,31,33],
-      "sources":[{"cell":45,"direction":0}], "exits":[3],
+      "entries":[45], "exits":[3],
       "draft":"000000000011", "solution":"112201112201", "budget":10,
-      "pipe":{"left":2,"right":4,"top":2,"rows":3,"goal":6}
+      "pipe":{"left":2,"right":4,"top":2,"rows":3}
     }
   ]
 ]

@@ -12,6 +12,9 @@ import net.minecraft.resources.ResourceLocation;
 import com.teammoeg.frostedresearch.knowledge.SteamPowerGameTests;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRunClock;
 import com.teammoeg.frostedresearch.knowledge.experiment.SteamTrial;
+import com.teammoeg.steampowered.content.boiler.BoilerTileEntity;
+import com.teammoeg.steampowered.content.burner.BurnerBlock;
+import com.teammoeg.steampowered.registrate.SPFluids;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
@@ -19,6 +22,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -158,14 +162,14 @@ public final class SteamTrialTableGameTests {
                 level.setBlockAndUpdate(pos.offset(part.offset()), part.state());
             var fire = (com.teammoeg.frostedheart.util.mixin.ICampfireExtra)level.getBlockEntity(pos.offset(-2,0,1));
             fire.setLifeTime(1600);
-            var boiler = level.getBlockEntity(pos.offset(-3,1,1));
-            var burner = level.getBlockEntity(pos.offset(-3,0,1));
-            boiler.getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER).resolve().orElseThrow()
-                    .fill(new net.minecraftforge.fluids.FluidStack(net.minecraft.world.level.material.Fluids.WATER,1000),
-                            net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
-            burner.getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.ITEM_HANDLER).resolve().orElseThrow()
-                    .insertItem(0, new ItemStack(Items.COAL), false);
+            var boiler = (BoilerTileEntity) level.getBlockEntity(pos.offset(-3,1,1));
+            boiler.output.setFluid(new FluidStack(SPFluids.STEAM.get(), 100));
+            var burner = pos.offset(-3,0,1);
+            var rotated = level.getBlockState(burner).cycle(BurnerBlock.FACING);
             h.assertTrue(table.select(fixture.player,study,"steam_heat"), "select line");
+            level.setBlockAndUpdate(burner, rotated.setValue(BurnerBlock.REDSTONE_LOCKED, true));
+            asTeamMember(fixture, () -> h.assertTrue(!table.start(fixture.player), "locked burner must not pass inspection"));
+            level.setBlockAndUpdate(burner, rotated);
             asTeamMember(fixture, () -> h.assertTrue(table.start(fixture.player), "manual start " + table.message()));
             await(fixture, 400, () -> table.reason().equals("heat_open"),
                     () -> "expected reference " + table.reason()+table.rigStep(), () -> {
@@ -184,9 +188,14 @@ public final class SteamTrialTableGameTests {
                             var before = level.getBlockState(pipe);
                             level.removeBlock(pipe,false);
                             await(fixture, 80, () -> table.progress() == 100, () -> "broken line must interrupt", () -> {
+                                // Ten doses with no water or fuel to make an eleventh.
+                                boiler.output.setFluid(new FluidStack(SPFluids.STEAM.get(), 100));
                                 level.setBlockAndUpdate(pipe,before);
                                 await(fixture, 400, () -> service.state().research().get(study).stageState().completedTasks().contains("steam_heat"),
-                                        () -> "expected recovery "+table.reason()+table.rigStep(), () -> finish(fixture));
+                                        () -> "expected recovery "+table.reason()+table.rigStep(), () -> {
+                                            h.assertTrue(boiler.output.isEmpty(), "all ten doses consumed");
+                                            finish(fixture);
+                                        });
                             });
                         });
                     });

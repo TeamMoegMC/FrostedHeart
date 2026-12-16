@@ -122,10 +122,10 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         setChanged();
     }
 
-    /** File a verified mirror layout after the desk's timed completion has finished. */
-    public boolean finishAutoHeatDrawing(KnowledgeService service, UUID run, String task) {
+    /** Keep a solved player layout or file the reference solution for this paper's seed. */
+    public boolean finishAutoFoldline(KnowledgeService service, UUID run, String task, int level) {
         var paper = foldlineDrafts.getCompound(run.toString()).getCompound(task);
-        var board = new FoldlineGame(FoldlineGame.HEAT, paper.getLong("seed"));
+        var board = new FoldlineGame(level, paper.getLong("seed"));
         String layout = paper.getString("mirrors");
         if (!board.solved(layout)) {
             layout = board.solution;
@@ -239,24 +239,20 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         if (!paper.contains(field) || paper.getInt("level") != level ||
                 !gameId.toString().equals(paper.contains("game") ? paper.getString("game") : FoldlineGame.ID.toString())) {
             if (!opening) return new CompoundTag();
-            long seed = player.getRandom().nextLong();
             paper = new CompoundTag();
             paper.putString("game", gameId.toString());
-            var fresh = factory.apply(seed);
-            paper.putLong("seed", seed);
+            paper.putLong("seed", player.getRandom().nextLong());
             paper.putInt("level", level);
-            paper.putString(field, fresh.initialLayout());
             tasks.put(task, paper);
             foldlineDrafts.put(group, tasks);
-            setChanged();
         }
         long seed = paper.getLong("seed");
         var board = factory.apply(seed);
         String current = paper.getString(field);
         boolean done = service.state().research().get(run).stageState().completedTasks().contains(task);
-        // A revised pattern may have a different number of mounts. Only replace the incompatible drawing.
-        if (board instanceof FoldlineGame mirrors && !board.valid(current)) {
-            current = done ? mirrors.solution : mirrors.initialLayout();
+        // New papers and drafts whose layout no longer fits both need a starting layout.
+        if (opening && !board.valid(current)) {
+            current = done && board instanceof FoldlineGame mirrors ? mirrors.solution : board.initialLayout();
             paper.putString(field, current);
             setChanged();
         }

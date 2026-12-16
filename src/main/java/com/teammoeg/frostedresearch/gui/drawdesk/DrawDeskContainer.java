@@ -85,8 +85,8 @@ public class DrawDeskContainer extends CBlockEntityMenu<DrawingDeskTileEntity> {
             return;
         }
         waiting = null;
-        boolean completed = FoldlineGame.ID.equals(game) && level == FoldlineGame.HEAT
-                ? getBlock().finishAutoHeatDrawing(service, run, task)
+        boolean completed = FoldlineGame.ID.equals(game)
+                ? getBlock().finishAutoFoldline(service, run, task, level)
                 : service.recordMinigameWin(run, task, game).succeeded();
         if (completed) {
             energy.spend(player, price.cost);

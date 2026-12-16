@@ -4,8 +4,6 @@ import com.simibubi.create.content.fluids.pipes.FluidPipeBlock;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.frostedheart.content.climate.block.campfire.CampfireGameplay;
 import com.teammoeg.frostedheart.util.mixin.ICampfireExtra;
-import net.minecraftforge.common.ForgeHooks;
-import net.minecraft.world.item.crafting.RecipeType;
 import com.teammoeg.frostedheart.content.climate.block.sensor.TemperatureSensorBlockEntity;
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticField;
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalFieldKey;
@@ -18,8 +16,10 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.fluids.capability.IFluidHandler.FluidAction;
 
 import java.util.Locale;
@@ -74,7 +74,7 @@ public final class SteamHeatTrial {
         return reason;
     }
 
-    /** Use the pack campfire's fuel budget. A placed, uncharged fire would go out on its first tick. */
+    /** Relight an extinguished campfire, taking fuel only if its burn time has run out. */
     private static String tendFire(ServerLevel level, TeamDataHolder team, ExperimentRun run, BlockPos fire) {
         var state = level.getBlockState(fire);
         if (!(level.getBlockEntity(fire) instanceof ICampfireExtra camp) || state.getValue(CampfireBlock.WATERLOGGED))
@@ -89,7 +89,7 @@ public final class SteamHeatTrial {
             var container = stack.getCraftingRemainingItem();
             if (!container.isEmpty()) ExperimentPreparations.giveBack(team, level, run.pos, container);
         }
-        if (!state.getValue(CampfireBlock.LIT)) level.setBlockAndUpdate(fire, state.setValue(CampfireBlock.LIT, true));
+        level.setBlockAndUpdate(fire, state.setValue(CampfireBlock.LIT, true));
         return "";
     }
 
@@ -117,14 +117,6 @@ public final class SteamHeatTrial {
                     || !FluidPipeBlock.isOpenAt(pipe,axis) || !FluidPipeBlock.isOpenAt(pipe,axis.getOpposite()))
                 return pause(level, run, "heat_line");
         }
-        if (!manual) {
-            // A full boiler shuts its burner off. Use the stored steam before requesting fresh fuel.
-            String supply = pot.output.getFluidAmount() >= DOSE_MB ? "" : SteamTrial.supply(level, team, run, boiler, burner, DOSE_MB);
-            if (!supply.isEmpty()) return pause(level, run, supply);
-            supply = tendFire(level, team, run, fire);
-            if (!supply.isEmpty()) return pause(level, run, supply);
-        }
-        if (!CampfireBlock.isLitCampfire(level.getBlockState(fire))) return pause(level, run, "heat_fire");
         var valve = level.getBlockState(inlet);
         if (!(valve.getBlock() instanceof TrialExchangerBlock) || !(level.getBlockState(outlet).getBlock() instanceof TrialExchangerBlock))
             return pause(level, run, "rig_obstructed");
@@ -132,25 +124,32 @@ public final class SteamHeatTrial {
             if (manual) return pause(level, run, sampled ? "heat_open" : "heat_close");
             level.setBlockAndUpdate(inlet, valve.setValue(BlockStateProperties.OPEN, sampled));
         }
-        if (sensor.sampledAt() < 0 || now - sensor.sampledAt() > INTERVAL
-                || pot.output.drain(DOSE_MB, FluidAction.SIMULATE).getAmount() < DOSE_MB)
-            return pause(level, run, "heat_steam");
+        if (sensor.sampledAt() < 0 || now - sensor.sampledAt() > INTERVAL) return pause(level, run, "heat_steam");
         current = sensor.getTemperature();
+        // Settle the previous dose before drawing any more steam or supplies.
+        boolean lit = CampfireBlock.isLitCampfire(level.getBlockState(fire));
+        if (lastDose >= 0) {
+            boolean warm = lit && sensor.sampledAt() >= lastDose && current >= baseline + RISE;
+            run.progress = warm ? run.progress + INTERVAL : REFERENCE;
+            if (run.progress >= run.duration) {
+                stop(level, run);
+                level.setBlockAndUpdate(inlet, valve.setValue(BlockStateProperties.OPEN, false));
+                return "";
+            }
+        }
+        if (pot.output.getFluidAmount() < DOSE_MB) {
+            String need = manual ? "" : SteamTrial.supply(level, team, run, boiler, burner, DOSE_MB);
+            return pause(level, run, need.isEmpty() ? "heat_steam" : need);
+        }
+        if (!lit) {
+            String need = manual ? "heat_fire" : tendFire(level, team, run, fire);
+            if (!need.isEmpty()) return pause(level, run, need);
+        }
         if (!sampled) {
-            if (run.progress == 0) baseline = current;
             baseline += (current - baseline) / (1 + run.progress / INTERVAL);
             run.progress += INTERVAL;
             sampled = run.progress >= REFERENCE;
             return sampled && manual ? "heat_open" : "";
-        }
-        // Count only a reading made after the previous hot dose, never a preheated sensor alone.
-        if (lastDose >= 0 && now - lastDose == INTERVAL && sensor.sampledAt() >= lastDose && current >= baseline + RISE)
-            run.progress += INTERVAL;
-        else run.progress = REFERENCE;
-        if (run.progress >= run.duration) {
-            stop(level, run);
-            level.setBlockAndUpdate(inlet, valve.setValue(BlockStateProperties.OPEN, false));
-            return "";
         }
         pot.output.drain(DOSE_MB, FluidAction.EXECUTE);
         pot.setChanged();

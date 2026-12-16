@@ -1,7 +1,7 @@
 # 编写研究内容
 
 - Status: `Verified`：本页核对当前数据格式与服务端实现；各正式项目的客户端及游玩验证范围见其操作文档。
-- Last verified: `2026-12-12`（自动随想。其他系统的验证范围见对应章节。）
+- Last verified: `2026-12-16`（转镜子。其他系统的验证范围见对应章节。）
 - Scope: 数据包内容作者的入口与可复制范例，不替代完整字段参考。
 - Code anchors: [ProjectDefinition](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/ProjectDefinition.java)、[StageDefinition](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/StageDefinition.java)、[IdeaAcquisitionService.emit](../../src/main/java/com/teammoeg/frostedresearch/knowledge/IdeaAcquisitionService.java)。
 
@@ -58,7 +58,7 @@
 
 3 级射线从底部中央向上发射。十二个镜位排成四行三列，管段沿两列空格的中心排列。定稿要求全部六段受热且射线最终到达顶部中央出口，重复穿过同一段只计一次。固定图纸不能换题。
 
-[FoldlineGame](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/FoldlineGame.java) 读取内置的 [patterns.json](../../src/main/resources/data/frostedresearch/foldline/patterns.json)。固定图纸用 `sources` 定义射线源，`pads`、`sources[].cell`、`exits` 使用 7×7 网格从左上角 0 开始的行优先编号。`direction` 从 0 至 3 依次向上、右、下、左，`bidirectional` 为真时同时向反方向发射。例如 `{"cell":24,"direction":1,"bidirectional":true}` 表示中央水平双向源。`pipe.left` 和 `pipe.right` 是管臂所在列的编号，`top`、`rows` 和 `goal` 分别指定首行、每臂段数和达标段数。
+[FoldlineGame](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/FoldlineGame.java) 读取内置的 [patterns.json](../../src/main/resources/data/frostedresearch/foldline/patterns.json)。每个入口 `entries[i]` 对应一个出口 `exits[i]`。射线从棋盘边缘垂直射入。普通图纸用 3×3 模板生成镜位和端口。有 `pipe` 的图纸固定布局，`pads`、`entries` 和 `exits` 使用 7×7 网格从左上角 0 开始逐行编号。二级塔从 45 格向上发射，出口在 3 格。`pipe.left` 和 `right` 指定两臂所在列，`top` 指定首行，`rows` 指定每臂段数。两臂共 `2 × rows` 段，全部受热才能定稿。
 
 每个任务需要一次定稿。服务器用 `FoldlineGame.evaluate` 重算镜片总数和线路，接受任意符合目标的布局。定稿后记录本次研究的任务完成，回到研究页按阶段要求继续。未定稿时，在同一张绘图台上重开同一研究任务会续上上次的题目和镜片。不同绘图台各存自己的草稿，完成情况属于队伍。
 

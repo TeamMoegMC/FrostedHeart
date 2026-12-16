@@ -1,30 +1,37 @@
 package com.teammoeg.frostedresearch.knowledge.experiment;
 
 import com.mojang.serialization.Codec;
-import com.teammoeg.frostedresearch.knowledge.definition.RigStep;
-import net.minecraft.world.level.chunk.LevelChunk;
+import com.simibubi.create.content.fluids.pipes.FluidPipeBlock;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
+import com.teammoeg.frostedheart.content.climate.block.sensor.TemperatureSensorBlock;
 import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
+import com.teammoeg.frostedresearch.knowledge.definition.RigStep;
 import com.teammoeg.frostedresearch.knowledge.furnace.ControlledFiringRecipe;
 import com.teammoeg.frostedresearch.knowledge.furnace.ControlledFurnaceBlockEntity;
 import com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval;
 import com.teammoeg.frostedresearch.knowledge.model.Observation;
 import com.teammoeg.frostedresearch.knowledge.state.ResearchHistory;
+import com.teammoeg.steampowered.content.burner.BurnerBlock;
+import com.teammoeg.steampowered.content.burner.CastIronBurnerBlock;
+import com.teammoeg.steampowered.oldcreatestuff.OldFlywheelBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.entity.LivingEntity;
 
 import java.util.*;
 
@@ -32,15 +39,25 @@ import java.util.*;
 final class ResearchRig {
     static final Codec<ResearchRig> CODEC = CompoundTag.CODEC.xmap(ResearchRig::read, ResearchRig::write);
     private record Cell(BlockPos pos, BlockState state, String role) {
-        boolean matches(BlockState actual) {
-            if (SteamTrial.matches(state, actual)) return true;
-            // A hand crank changes its animation through its entity. A controlled oven can light up independently.
-            if (!actual.is(state.getBlock())) return false;
-            if (state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT))
-                return actual.setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT,
-                        state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT)) == state;
-            return false;
-        }
+        boolean matches(BlockState actual) { return matchesDevice(state, actual); }
+    }
+
+    /** Shared by planning, placement and inspection. Live trials check flow, flame and valve position. */
+    static boolean matchesDevice(BlockState expected, BlockState actual) {
+        if (actual == expected) return true;
+        Block block = expected.getBlock();
+        if (!actual.is(block)) return false;
+        // The valve toggles, and sensor orientation and redstone output do not affect its reading.
+        if (block instanceof TrialExchangerBlock || block instanceof TemperatureSensorBlock) return true;
+        if (block instanceof CampfireBlock || block instanceof FluidPipeBlock)
+            return actual.getValue(BlockStateProperties.WATERLOGGED) == expected.getValue(BlockStateProperties.WATERLOGGED);
+        if (block instanceof CastIronBurnerBlock)
+            actual = actual.setValue(BurnerBlock.FACING, expected.getValue(BurnerBlock.FACING));
+        if (block instanceof OldFlywheelBlock)
+            actual = actual.setValue(OldFlywheelBlock.CONNECTION, expected.getValue(OldFlywheelBlock.CONNECTION));
+        if (actual.hasProperty(BlockStateProperties.LIT))
+            actual = actual.setValue(BlockStateProperties.LIT, expected.getValue(BlockStateProperties.LIT));
+        return actual == expected;
     }
     private final List<Cell> cells = new ArrayList<>();
     private final Map<BlockPos, ItemStack> toPlace = new LinkedHashMap<>();
@@ -119,7 +136,7 @@ final class ResearchRig {
             var previous = prep.departedDevices.remove(pos);
             changed |= previous != null;
             var state = part.state().rotate(rotation);
-            if (!SteamTrial.matches(state, chunk.getBlockState(pos))) continue;
+            if (!matchesDevice(state, chunk.getBlockState(pos))) continue;
             var entity = chunk.getBlockEntity(pos);
             CompoundTag data = new CompoundTag();
             if (entity instanceof ExperimentTankBlock.Entity tank) {
@@ -282,7 +299,7 @@ final class ResearchRig {
         return cell(step.from()).pos.equals(pump.pos.relative(face.getOpposite())) && cell(step.to()).pos.equals(pump.pos.relative(face))
                 && cell(step.from()).state.is(FRContents.Blocks.EXPERIMENT_TANK.get()) && cell(step.to()).state.is(FRContents.Blocks.EXPERIMENT_TANK.get())
                 && crank.pos.equals(pump.pos.relative(shaft)) && crank.state.is(com.simibubi.create.AllBlocks.HAND_CRANK.get())
-                && crank.state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING) == shaft;
+                && crank.state.getValue(BlockStateProperties.FACING) == shaft;
     }
 
     private void bind(ServerLevel level, Cell cell, UUID team, BlockPos table, UUID session) {
@@ -435,7 +452,7 @@ final class ResearchRig {
             if (run.progress >= duration) return "";
             for (var role : current().positions())
                 if (!level.isPositionEntityTicking(cell(role).pos)) return "rig_delivery";
-            return SteamTrial.supply(level, team, run, cell("boiler").pos, cell("burner").pos);
+            return SteamTrial.supply(level, team, run, cell("boiler").pos, cell("burner").pos, 1);
         }
         if (blastTrial()) return advanceBlast(level, team, run, dt);
         if (assembly()) {

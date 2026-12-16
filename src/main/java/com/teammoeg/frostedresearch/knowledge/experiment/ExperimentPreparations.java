@@ -547,7 +547,7 @@ public final class ExperimentPreparations {
                 var rig = definition.apparatus().orElse(null);
                 if (rig == null || unit.index() < 0 || unit.index() >= rig.placements().size()) yield unused(level, team, preparation, taken, Put.BLOCKED);
                 var state = rig.placements().get(unit.index()).state().rotate(ExperimentSitePlan.rotation(unit.facing()));
-                if (SteamTrial.matches(state, level.getBlockState(pos))) yield unused(level, team, preparation, taken, Put.ALREADY);
+                if (ResearchRig.matchesDevice(state, level.getBlockState(pos))) yield unused(level, team, preparation, taken, Put.ALREADY);
                 if (!level.isEmptyBlock(pos) || !state.canSurvive(level, pos)) yield unused(level, team, preparation, taken, Put.BLOCKED);
                 if (occupied(level, pos)) yield Put.WAIT;
                 var stock = taken.isEmpty() ? take(team, preparation, unit, definition) : taken;

@@ -16,7 +16,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
@@ -147,31 +146,8 @@ public final class SteamTrial {
         return entity != null && read(entity.getPersistentData()).filter(b -> b.team().equals(team) && b.run().equals(run)).isPresent();
     }
 
-    /** The attached flywheel changes its connection property and the boiler and burner can light up. */
-    static boolean matches(BlockState intended, BlockState actual) {
-        if (intended == actual) return true;
-        // The heat rig checks flow direction, flame and valve state during operation.
-        if (actual.is(intended.getBlock()) && (actual.getBlock() instanceof TrialExchangerBlock
-                || actual.getBlock() instanceof com.teammoeg.steampowered.content.burner.CastIronBurnerBlock
-                || actual.getBlock() instanceof com.teammoeg.frostedheart.content.climate.block.sensor.TemperatureSensorBlock
-                || actual.getBlock() instanceof net.minecraft.world.level.block.CampfireBlock
-                || actual.getBlock() instanceof com.simibubi.create.content.fluids.pipes.FluidPipeBlock)) return true;
-        if (!actual.is(intended.getBlock()) || !"steampowered".equals(BuiltInRegistries.BLOCK.getKey(actual.getBlock()).getNamespace()))
-            return false;
-        if (actual.hasProperty(OldFlywheelBlock.CONNECTION))
-            actual = actual.setValue(OldFlywheelBlock.CONNECTION, intended.getValue(OldFlywheelBlock.CONNECTION));
-        if (actual.hasProperty(BlockStateProperties.LIT))
-            actual = actual.setValue(BlockStateProperties.LIT, intended.getValue(BlockStateProperties.LIT));
-        return actual == intended;
-    }
-
-    /** Supply the running apparatus through the same tanks and inventory that players use. */
-    static String supply(ServerLevel level, TeamDataHolder team, ExperimentRun run, BlockPos boiler, BlockPos burner) {
-        return supply(level, team, run, boiler, burner, 1);
-    }
-
-    /** Draw a new bucket only when both water and a usable dose of steam have run out. */
-    static String supply(ServerLevel level, TeamDataHolder team, ExperimentRun run, BlockPos boiler, BlockPos burner, int dose) {
+    /** Draw a bucket only when the boiler has no water and less than one usable dose of steam. */
+    static String supply(ServerLevel level, TeamDataHolder team, ExperimentRun run, BlockPos boiler, BlockPos burner, int doseMb) {
         if (!level.hasChunkAt(boiler) || !level.hasChunkAt(burner)) return "rig_delivery";
         var pot = level.getBlockEntity(boiler);
         var fire = level.getBlockEntity(burner);
@@ -179,7 +155,7 @@ public final class SteamTrial {
         var tank = pot.getCapability(ForgeCapabilities.FLUID_HANDLER).resolve().orElse(null);
         var inventory = fire.getCapability(ForgeCapabilities.ITEM_HANDLER).resolve().orElse(null);
         if (tank == null || inventory == null) return "rig_obstructed";
-        if (tank.getFluidInTank(0).isEmpty() && tank.getFluidInTank(1).getAmount() < dose) {
+        if (tank.getFluidInTank(0).isEmpty() && tank.getFluidInTank(1).getAmount() < doseMb) {
             var water = new FluidStack(Fluids.WATER, 1000);
             if (tank.fill(water, FluidAction.SIMULATE) < 1000) return "rig_obstructed";
             var bucket = ExperimentSiteSupply.take(team, stack -> stack.is(Items.WATER_BUCKET), 1);

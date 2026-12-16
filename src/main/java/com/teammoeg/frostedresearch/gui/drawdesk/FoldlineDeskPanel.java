@@ -105,12 +105,12 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
         int line = y + 18;
         if (game.pipe != null) {
             int count = Integer.bitCount(drawing.heated());
-            g.drawString(getFont(), t("research.heat_count", count, game.pipe.rows() * 2), x + 130, line,
-                    count >= game.pipe.goal() ? COLORS[1] : INK, false);
+            g.drawString(getFont(), t("research.heat_count", count, game.pipe.sectionCount()), x + 130, line,
+                    game.pipe.fullyHeated(drawing.heated()) ? COLORS[1] : INK, false);
             line += 12;
         }
         for (int i = 0; i < game.exits.length; i++) {
-            boolean connected = drawing.routes()[i].end() == game.exits[i];
+            boolean connected = drawing.routes()[i].connected();
             Component name = game.pipe != null ? t("research.heat_exit") : Component.literal(String.valueOf((char) ('A' + i)));
             Component status = t(connected ? "research.foldline_connected" : "research.foldline_open", name);
             int color = game.pipe == null ? COLORS[i] : connected ? COLORS[1] : COLORS[0];
@@ -125,8 +125,8 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
             if (!isMouseOver() || game==null || (button!=MouseButton.LEFT && button!=MouseButton.RIGHT)) return false;
             int mx = (int) getMouseX(), my = (int) getMouseY();
             int cell = mx / CELL + STRIDE * (my / CELL);
-            for (int i = 0; game.sources.length > 1 && i < game.exits.length; i++) {
-                if (cell == game.sources[i].cell() || cell == game.exits[i]) {
+            for (int i = 0; game.entries.length > 1 && i < game.entries.length; i++) {
+                if (cell == game.entries[i] || cell == game.exits[i]) {
                     focus = focus == i ? -1 : i;
                     return true;
                 }
@@ -169,28 +169,9 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
                     g.fill(xx + j, yy + dy, xx + j + 1, yy + dy + 2, INK);
                 }
             }
-            for (int i = 0; i < game.sources.length; i++) {
-                var source = game.sources[i];
-                int xx = cx(x, source.cell()), yy = cy(y, source.cell());
-                if (source.bidirectional()) doubleArrow(g, xx, yy, COLORS[i], (source.direction() & 1) == 1);
-                else port(g, xx, yy, i, true);
-            }
-            for (int i = 0; i < game.exits.length; i++)
+            for (int i = 0; i < game.entries.length; i++) {
+                port(g, cx(x, game.entries[i]), cy(y, game.entries[i]), i, true);
                 port(g, cx(x, game.exits[i]), cy(y, game.exits[i]), i, false);
-        }
-
-        /** The same solid square as a lettered inlet, marked with the two directions of emission. */
-        private void doubleArrow(GuiGraphics g, int x, int y, int color, boolean horizontal) {
-            g.fill(x - 6, y - 6, x + 7, y + 7, color);
-            int ink = 0xFFFFF1D3;
-            if (horizontal) g.hLine(x - 4, x + 4, y, ink);
-            else g.vLine(x, y - 5, y + 5, ink);
-            for (int sign = -1; sign <= 1; sign += 2) {
-                for (int i = 1; i <= 3; i++) {
-                    int tip = sign * (5 - i);
-                    if (horizontal) g.vLine(x + tip, y - i - 1, y + i + 1, ink);
-                    else g.hLine(x - i, x + i, y + tip, ink);
-                }
             }
         }
 
@@ -217,7 +198,7 @@ public final class FoldlineDeskPanel extends TimedDeskPanel {
 
         private void port(GuiGraphics g, int xx, int yy, int ray, boolean source) {
             boolean arrow = game.pipe != null;
-            int color = arrow && !source && drawing.routes()[ray].end() == game.exits[ray] ? COLORS[1] : COLORS[ray];
+            int color = arrow && !source && drawing.routes()[ray].connected() ? COLORS[1] : COLORS[ray];
             int ink = source ? 0xFFFFF1D3 : color;
             if (source) g.fill(xx - 6, yy - 6, xx + 7, yy + 7, color);
             else {

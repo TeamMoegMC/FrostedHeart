@@ -1,6 +1,6 @@
 # 个人精力与绘图台
 
-状态：已核对源码与服务端 GameTest。核对日期：2026-12-06。范围：服务器端个人精力、事件想法、绘图台一键完成、绘图台细想深化、Tab 健康信息。
+状态　已核对源码与服务端 GameTest。2026-12-16 复核转镜子一键完成。其余内容核对于 2026-12-06。范围包括服务器端个人精力、事件想法、绘图台一键完成、绘图台细想深化和 Tab 健康信息。
 
 代码入口：[PlayerEnergy](../../src/main/java/com/teammoeg/frostedheart/content/health/energy/PlayerEnergy.java)、[HealthCommonEvents](../../src/main/java/com/teammoeg/frostedheart/content/health/handler/HealthCommonEvents.java)、[IdeaAcquisitionService.chance](../../src/main/java/com/teammoeg/frostedresearch/knowledge/IdeaAcquisitionService.java)、[KnowledgeService.ponderDetailed](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)、[JournalEnergyMeter](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/JournalEnergyMeter.java)、[FRConfig](../../src/main/java/com/teammoeg/frostedresearch/FRConfig.java)、[DeskCompletion](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/DeskCompletion.java)、[DrawDeskContainer.autoComplete](../../src/main/java/com/teammoeg/frostedresearch/gui/drawdesk/DrawDeskContainer.java)。
 
@@ -19,6 +19,8 @@
 | 图纸绘制 | 30 秒 | 25,000 |
 
 时间按 20 个服务器游戏刻/秒计算。玩家在同一绘图台菜单内等待，取消、退出或断线可以保留手动进度。服务器到期复核当前研究运行、阶段、任务和余额。只有成功新增这次小游戏胜利才扣费。队友先完成、余额不足或任务变动都不扣费。
+
+所有转镜子图纸都由 `DrawingDeskTileEntity.finishAutoFoldline` 校验布局。玩家已经摆对时保留原解，否则用这张图纸的标准答案。成功后在同一台重开可以看到通过校验的布局。
 
 绘图台「随想」与「细想一会儿」的**沉思**（`KnowledgeWorkbenchActionPacket.Action.PONDER`）同样接入个人精力：
 - 队伍已有可推进的开放想法/研究时，每人每日可沉思一次，成功揭示或深化提示后扣除 `FRConfig.SERVER.knowledgePonderEnergyCost`（默认 `2,000`，范围 `0..100,000`）；无可用新提示或精力不足时不扣费。

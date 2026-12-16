@@ -116,7 +116,7 @@ public final class ResearchEnergyGameTests {
         }
     }
 
-    @GameTest(template = "empty", batch = "energy_desk", timeoutTicks = 260)
+    @GameTest(template = "empty", batch = "energy_desk", timeoutTicks = 460)
     public static void sameTaskOnTwoMenusChargesOnlyTheWinner(GameTestHelper h) {
         var server = h.getLevel().getServer();
         var player = new ServerPlayer(server, h.getLevel(), new GameProfile(UUID.randomUUID(), "energy-desk"));
@@ -133,7 +133,9 @@ public final class ResearchEnergyGameTests {
             var project = ProjectDefinition.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("""
                 {"results":["stage_test:result"],"stages":[{"id":"paper","tasks":[
                 {"requirement":{"id":"puzzle","type":"minigame","game":"frostedresearch:nesting_fill","level":0}},
-                {"requirement":{"id":"mirror","type":"minigame","game":"frostedresearch:foldline","level":0}}
+                {"requirement":{"id":"mirror","type":"minigame","game":"frostedresearch:foldline","level":0}},
+                {"requirement":{"id":"ordinary","type":"minigame","game":"frostedresearch:foldline","level":1}},
+                {"requirement":{"id":"pipe","type":"minigame","game":"frostedresearch:foldline","level":3}}
                 ]}]}
                 """)).getOrThrow(false, message -> {});
             StageResearchGameTests.install(project);
@@ -152,6 +154,13 @@ public final class ResearchEnergyGameTests {
             var first = new DrawDeskContainer(1, player.getInventory(), desk);
             var second = new DrawDeskContainer(2, player.getInventory(), desk);
             var mirror = new DrawDeskContainer(3, player.getInventory(), desk);
+            var timed = java.util.Map.of("ordinary", new DrawDeskContainer(4, player.getInventory(), desk),
+                    "pipe", new DrawDeskContainer(5, player.getInventory(), desk));
+            set(energy, 25_000);
+            timed.forEach((task, menu) -> {
+                desk.foldlineAction(player, run, task, Action.START_FOLDLINE, "", "");
+                menu.autoComplete(player, service, run, task, Action.AUTO_START, new CompoundTag());
+            });
             var reply = new CompoundTag();
             set(energy, 0);
             first.autoComplete(player, service, run, "puzzle", Action.AUTO_START, reply);
@@ -162,7 +171,7 @@ public final class ResearchEnergyGameTests {
             mirror.autoComplete(player, service, run, "mirror", Action.AUTO_START, new CompoundTag());
             first.autoComplete(player, service, run, "puzzle", Action.AUTO_FINISH, reply);
             h.assertTrue(reply.getInt("remaining") == 200 && energy.points() == 5_000, "early finish is free and deferred");
-            h.runAfterDelay(205, () -> {
+            h.runAfterDelay(405, () -> {
                 try {
                     // Retried start does not extend the original wait.
                     first.autoComplete(player, service, run, "puzzle", Action.AUTO_START, new CompoundTag());
@@ -184,6 +193,15 @@ public final class ResearchEnergyGameTests {
                     desk.foldlineAction(player, run, "mirror", Action.EDIT_FOLDLINE, board.seed + "/" + board.draft, board.solution);
                     var won = desk.foldlineAction(player, run, "mirror", Action.STAMP_FOLDLINE, board.seed + "/" + board.solution, "");
                     h.assertTrue(won.getBoolean("done") && energy.points() == 0, "manual victory at zero energy");
+                    set(energy, 18_000);
+                    timed.forEach((task, menu) -> {
+                        menu.autoComplete(player, service, run, task, Action.AUTO_FINISH, new CompoundTag());
+                        var paper = desk.foldlineAction(player, run, task, Action.START_FOLDLINE, "", "");
+                        var game = new FoldlineGame(paper.getInt("level"), paper.getLong("seed"));
+                        h.assertTrue(paper.getBoolean("done") && game.solved(paper.getString("mirrors")),
+                                "automatic completion saves a valid " + task + " layout");
+                    });
+                    h.assertTrue(energy.points() == 0, "both mirror prices charged once");
                     h.succeed();
                 } finally { cleanup.run(); }
             });
@@ -211,6 +229,7 @@ public final class ResearchEnergyGameTests {
         check(h, FoldlineGame.ID, 0, 10, 5_000);
         check(h, FoldlineGame.ID, 1, 15, 8_000);
         check(h, FoldlineGame.ID, 2, 20, 10_000);
+        check(h, FoldlineGame.ID, FoldlineGame.HEAT, 20, 10_000);
         check(h, new ResourceLocation("frostedresearch:drafting/four_blade_pump"), 0, 30, 25_000);
         h.assertTrue(DeskCompletion.forGame(new ResourceLocation("frostedresearch:airflow"), 0) == null,
                 "unpriced game stays manual");

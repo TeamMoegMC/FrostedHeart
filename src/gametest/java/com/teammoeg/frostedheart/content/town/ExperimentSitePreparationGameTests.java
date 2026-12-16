@@ -846,7 +846,9 @@ public final class ExperimentSitePreparationGameTests {
             table.authorize(f.player,table.selection());
             f.level.setDayTime(14000);
         });
-        await(f,150,()->f.record(at).map(r -> r.reason().equals("researchers.off_shift")).orElse(false),()->"workers went off shift",()->{
+        // A building rescan can temporarily leave no room for the bucket returned during takeover.
+        await(f, 150, () -> f.record(at).map(r -> r.reason().equals("researchers.off_shift")).orElse(false)
+                && town.town().getResourceHolder().getCapacityLeft() >= 1, () -> "off shift with warehouse space", () -> {
             var active = f.record(at).orElseThrow();
             h.assertTrue(active.progress() == 0, "off shift did not pump");
             asTeamMember(f,()->handoff(f,at,run,active.session(),true));
