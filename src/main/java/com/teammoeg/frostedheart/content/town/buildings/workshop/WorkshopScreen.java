@@ -49,6 +49,30 @@ public class WorkshopScreen extends NoticeBoardBuildingScreen<WorkshopMenu> {
 
     @Override protected int boardHeight(int available) { return 234; }
     private Column dragging;
+    private int hoverSlot = -1;
+    private long selectAt;
+
+    private void updateHoveredPattern() {
+        int next = -1;
+        if (configuring && dragging == null && menu.getCarried().isEmpty() && isMouseOver()) {
+            for (int i = 0; i < menu.patternSlots(); i++) {
+                var slot = menu.getSlot(i);
+                if (slot.hasItem() && getMouseX() >= slot.x && getMouseX() < slot.x + 16
+                        && getMouseY() >= slot.y && getMouseY() < slot.y + 24) {
+                    next = i;
+                    break;
+                }
+            }
+        }
+        long now = net.minecraft.Util.getMillis();
+        if (next != hoverSlot) {
+            hoverSlot = next;
+            selectAt = now + 150;
+        } else if (next >= 0 && now >= selectAt) {
+            selectAt = Long.MAX_VALUE;
+            if (next != menu.selected()) menu.select(next);
+        }
+    }
 
     private final class Column {
         int x;
@@ -137,15 +161,33 @@ public class WorkshopScreen extends NoticeBoardBuildingScreen<WorkshopMenu> {
         super(menu);
     }
     private static Component t(String key, Object... args) { return Component.translatable("workshop.frostedheart." + key, args); }
-    private TextButton powerSwitch() {
-        TextButton button = new TextButton(this, Component.empty(), com.teammoeg.chorda.client.icon.CIcons.nop()) {
-            // setTitle normally resizes the widget, even for a checkbox state change.
-            @Override protected void fitSize() {}
-            @Override public boolean renderTitleInCenter() { return true; }
-            @Override public void onClicked(MouseButton mouse) { if (mouse == MouseButton.LEFT && present) { enabled = !enabled; submit(); } }
+    private static final CIcons.CTextureIcon POWER_ON = powerIcon("power_on");
+    private static final CIcons.CTextureIcon POWER_OFF = powerIcon("power_off");
 
+    private static CIcons.CTextureIcon powerIcon(String name) {
+        return CIcons.getIcon(new net.minecraft.resources.ResourceLocation(
+                com.teammoeg.frostedheart.FHMain.MODID, "textures/gui/workshop/" + name + ".png"));
+    }
+
+    private TextButton powerSwitch() {
+        TextButton button = new TextButton(this, Component.empty(), CIcons.nop()) {
+            @Override public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
+                (WorkshopScreen.this.enabled ? POWER_ON : POWER_OFF).draw(g, x, y, w, h);
+                if (isMouseOver()) g.fill(x + 2, y + 1, x + w - 2, y + h - 1, 0x30FFFFFF);
+            }
+
+            @Override public void getTooltip(TooltipBuilder tip) {
+                tip.accept(t(WorkshopScreen.this.enabled ? "power_off" : "power_on"));
+            }
+
+            @Override public void onClicked(MouseButton mouse) {
+                if (mouse == MouseButton.LEFT && present) {
+                    WorkshopScreen.this.enabled = !WorkshopScreen.this.enabled;
+                    submit();
+                }
+            }
         };
-        button.setPosAndSize(WorkshopMenu.SLOT_X + 4, wide() ? 107 : 131, 66, 12);
+        button.setPosAndSize(WorkshopMenu.SLOT_X + 4, wide() ? 107 : 131, 24, 12);
         return button;
     }
     @Override protected void addTabs(List<Tab> tabs, boolean detailed) {
@@ -213,6 +255,15 @@ public class WorkshopScreen extends NoticeBoardBuildingScreen<WorkshopMenu> {
         return new Note(NoteKind.IMPROVE, key, t("note." + key), t("action." + key), menu.getBlock().getDisplayName());
     }
 
+    private WorkshopRecipe.State stateAt(int slot) {
+        String name = menu.state().getString("State" + slot);
+        return name.isEmpty() ? null : WorkshopRecipe.State.valueOf(name);
+    }
+
+    private Component stateLabel(WorkshopRecipe.State state) {
+        return t("state." + state.name().toLowerCase(Locale.ROOT));
+    }
+
     private void settings(UILayer layer) {
         header(layer, t("settings"));
     }
@@ -229,20 +280,16 @@ public class WorkshopScreen extends NoticeBoardBuildingScreen<WorkshopMenu> {
         if (!configuring) return;
         for (int i = 0; i < menu.patternSlots(); i++) {
             final int slot = i;
-            TextButton select = new TextButton(this, Component.empty(), com.teammoeg.chorda.client.icon.CIcons.nop()) {
-                @Override public void onClicked(MouseButton mouse) { menu.select(slot); }
-                @Override public void getTooltip(TooltipBuilder tip) { tip.accept(t("select")); }
-                @Override public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
-                    if (wide() && menu.selected() == slot) return;
-                    drawBackground(g, x, y, w, h, hint);
-                    int color = menu.selected() == slot ? NoticeBoardTheme.AMBER : NoticeBoardTheme.INK;
-                    int center = x + w / 2;
-                    for (int line = 0; line < 3; line++)
-                        g.fill(center - 2 + line, y + 1 + line, center + 3 - line, y + 2 + line, color);
-                }
-            };
-            select.setPosAndSize(WorkshopMenu.SLOT_X + i * 18, 56, 16, 6);
-            add(select);
+            var pattern = menu.getSlot(i);
+            add(new HitArea(this, pattern.x, pattern.y + 17, 16, 7)
+                    .tooltip(() -> {
+                        var state = pattern.hasItem() ? stateAt(slot) : null;
+                        return state == null ? List.of() : List.of(stateLabel(state));
+                    })
+                    .painter((g, x, y, w, h) -> {
+                        var state = pattern.hasItem() ? stateAt(slot) : null;
+                        if (state != null) WorkshopStatusIcon.get(state).draw(g, x + (w - 8) / 2, y, 8, 7);
+                    }));
         }
         visibleRows = wide() ? MAX_ROWS : 3;
         rowTop = wide() ? 54 : 74;
@@ -298,6 +345,7 @@ public class WorkshopScreen extends NoticeBoardBuildingScreen<WorkshopMenu> {
 
     @Override public void onBeforeRender() {
         super.onBeforeRender();
+        updateHoveredPattern();
         if (!configuring) return;
         var state = menu.state();
         long current = state.getLong("Revision");
@@ -310,7 +358,6 @@ public class WorkshopScreen extends NoticeBoardBuildingScreen<WorkshopMenu> {
                     || !Arrays.equals(minimums, saved.getIntArray("Minimums"))
                     || !Arrays.equals(maximums, saved.getIntArray("Maximums")))) reload();
         }
-        toggle.setTitle(t(enabled ? "power_on" : "power_off"));
     }
     private Column hovered() { return getMouseX() < outputs.x ? inputs : outputs; }
     private boolean inRows() { return configuring && getMouseX() >= editorX && getMouseX() < editorX + 2 * columnWidth && isMouseOver() && getMouseY() >= rowTop && getMouseY() < rowTop + rowHeight; }
@@ -374,9 +421,6 @@ public class WorkshopScreen extends NoticeBoardBuildingScreen<WorkshopMenu> {
         g.fill(x, panelTop, x + 160, y + 58, paper);
         g.fill(tab - 1, y - 30, tab + 17, panelTop, edge);
         g.fill(tab, y - 29, tab + 16, panelTop, paper);
-        g.fill(tab + 5, y - 9, tab + 11, y - 8, NoticeBoardTheme.AMBER);
-        g.fill(tab + 6, y - 8, tab + 10, y - 7, NoticeBoardTheme.AMBER);
-        g.fill(tab + 7, y - 7, tab + 9, y - 6, NoticeBoardTheme.AMBER);
         BoardDraw.text(g, t("slot", selected + 1), x + 5, y + 5, 70, NoticeBoardTheme.INK);
         if (!present) {
             BoardDraw.text(g, t("insert"), x + 5, y + 27, 150, NoticeBoardTheme.MUTED);
@@ -387,6 +431,9 @@ public class WorkshopScreen extends NoticeBoardBuildingScreen<WorkshopMenu> {
         g.renderItem(product, x + 5, y + 19);
         BoardDraw.text(g, Component.literal(product.getCount() + " × ").append(product.getHoverName()),
                 x + 25, y + 23, 130, NoticeBoardTheme.INK);
-        BoardDraw.text(g, t("threads", recipe.getInt("Threads")), x + 76, y + 42, 80, NoticeBoardTheme.MUTED);
+        var state = stateAt(selected);
+        if (state != null) BoardDraw.text(g, state == WorkshopRecipe.State.RUNNING
+                ? t("threads", recipe.getInt("Threads")) : stateLabel(state),
+                x + 35, y + 42, 120, NoticeBoardTheme.MUTED);
     }
 }

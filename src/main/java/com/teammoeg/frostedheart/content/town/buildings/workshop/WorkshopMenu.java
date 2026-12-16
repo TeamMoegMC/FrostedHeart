@@ -56,6 +56,10 @@ public class WorkshopMenu extends CBlockEntityMenu<AbstractWorkshopBlockEntity<?
             }
             CompoundTag state = overview.copy();
             state.putInt("Selected", selected);
+            for (int slot = 0; slot < patternSlots(); slot++) {
+                var installed = block.workshop().recipe(slot);
+                if (installed != null) state.putString("State" + slot, installed.state().name());
+            }
             WorkshopRecipe recipe = block.workshop().recipe(selected);
             if (recipe != null) {
                 state.put("Recipe", recipe.save());

@@ -62,8 +62,8 @@ public abstract class AbstractWorkshopBlockEntity<T extends AbstractTownBuilding
             if (recipe == null) continue;
             installed++;
             if (recipe.runnable()) enabled++;
-            if (recipe.threads() > 0) running++;
-            if (recipe.shortOnInputs) shortages++;
+            if (recipe.state() == WorkshopRecipe.State.RUNNING) running++;
+            if (recipe.state() == WorkshopRecipe.State.SHORTAGE) shortages++;
         }
         view.putInt("Installed", installed);
         view.putInt("Enabled", enabled);

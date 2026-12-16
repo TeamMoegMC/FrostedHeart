@@ -9,7 +9,7 @@
   "workshop.frostedheart.disconnected": "No road",
   "workshop.frostedheart.machines": "Furnaces %s   Blast %s",
   "workshop.frostedheart.benches": "Crafting tables %s",
-  "workshop.frostedheart.select": "Select this pattern",
+  "workshop.frostedheart.select": "Hover to select pattern",
   "workshop.frostedheart.inputs": "Input min",
   "workshop.frostedheart.outputs": "Output max",
   "workshop.frostedheart.title": "Workshop",
@@ -45,6 +45,14 @@
   "workshop.frostedheart.slot": "Pattern #%s",
   "workshop.frostedheart.insert": "Insert a pattern above",
   "workshop.frostedheart.threads": "Production lines  %s",
-  "workshop.frostedheart.power_on": "[x] On",
-  "workshop.frostedheart.power_off": "[ ] Off"
+  "workshop.frostedheart.power_on": "Click to enable production",
+  "workshop.frostedheart.power_off": "Click to disable production",
+  "workshop.frostedheart.state.off": "Off",
+  "workshop.frostedheart.state.running": "Running",
+  "workshop.frostedheart.state.limit": "Stock limit",
+  "workshop.frostedheart.state.shortage": "Low inputs",
+  "workshop.frostedheart.state.no_workers": "No workers",
+  "workshop.frostedheart.state.full": "Storage full",
+  "workshop.frostedheart.state.blocked": "Blocked",
+  "workshop.frostedheart.state.waiting": "Waiting"
 }

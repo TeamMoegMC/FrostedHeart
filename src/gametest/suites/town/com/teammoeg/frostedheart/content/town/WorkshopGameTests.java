@@ -59,13 +59,18 @@ public final class WorkshopGameTests {
         var engine = new WorkshopEngine(1, () -> {});
         engine.patterns().setStackInSlot(0, pattern(h, SMELTING, grid(Items.IRON_ORE)));
         enable(engine);
+        tick(h, engine, stock, 0, 20);
+        h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.NO_WORKERS, "No worker badge");
         configure(engine, 0, false, 0, 5); configure(engine, 0, true, 0, 1);
         tick(h, engine, stock, 20, 20);
         h.assertTrue(count(stock, Items.IRON_INGOT) == 0 && count(stock, Items.IRON_ORE) == 4, "Input minimum ignored");
+        h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.SHORTAGE, "Expected SHORTAGE badge");
         add(stock, Items.IRON_ORE, 1); tick(h, engine, stock, 20, 20);
         h.assertTrue(count(stock, Items.IRON_INGOT) == 1 && count(stock, Items.IRON_ORE) == 4, "Eligible production missing");
+        h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.RUNNING, "Expected RUNNING badge");
         configure(engine, 0, false, 0, -1); tick(h, engine, stock, 20, 20);
         h.assertTrue(count(stock, Items.IRON_INGOT) == 1, "Output maximum ignored");
+        h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.LIMIT, "Expected LIMIT badge");
         configure(engine, 0, true, 0, -1); tick(h, engine, stock, 20, 20);
         h.assertTrue(count(stock, Items.IRON_INGOT) == 2 && count(stock, Items.IRON_ORE) == 3, "Unlimited thresholds not applied");
         h.assertTrue(!configure(engine, 0, false, 0, -2), "Invalid limit accepted"); h.succeed();
@@ -229,6 +234,7 @@ public final class WorkshopGameTests {
         tick(h, engine, stock, 20, 20);
         var recipe = engine.recipe(0);
         h.assertTrue(recipe.threads() == 0 && count(stock, Items.IRON_ORE) == 10, "new pattern started automatically");
+        h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.OFF, "Expected OFF badge");
         long revision = recipe.revision();
         int[] min = recipe.save().getIntArray("Minimums");
         min[0] = 5;

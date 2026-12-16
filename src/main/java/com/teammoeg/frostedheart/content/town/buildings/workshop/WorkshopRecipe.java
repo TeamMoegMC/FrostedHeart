@@ -96,7 +96,9 @@ public final class WorkshopRecipe {
     private long revision = java.util.concurrent.ThreadLocalRandom.current().nextLong();
     long progress;
     int threads;
-    boolean shortOnInputs;
+    public enum State { OFF, WAITING, RUNNING, LIMIT, SHORTAGE, NO_WORKERS, FULL, BLOCKED }
+    State state = State.WAITING;
+    public State state() { return enabled ? state : State.OFF; }
     WorkshopRecipe(ItemStack source, PatternData.Recorded pattern) {
         this.source = source; this.pattern = pattern;
         ingredients = ingredients(pattern);
@@ -121,6 +123,7 @@ public final class WorkshopRecipe {
         readMaximums(outputs);
         enabled = enable;
         if (!enabled) threads = 0;
+        state = State.WAITING;
         revision++;
         source.getOrCreateTag().put("WorkshopSettings", settings());
         return true;

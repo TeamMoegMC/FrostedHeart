@@ -71,7 +71,11 @@ public final class WorkshopEngine {
                      Predicate<PatternData.Recorded> accepts, ToIntFunction<PatternData.Recorded> workPerCraft,
                      ToIntFunction<PatternData.Recorded> threadsPerType) {
         stop();
-        if (stock == null || totalThreads <= 0) return;
+        if (totalThreads <= 0) {
+            for (var recipe : recipes) if (recipe != null) recipe.state = WorkshopRecipe.State.NO_WORKERS;
+            return;
+        }
+        if (stock == null) return;
         List<Integer> ready = new ArrayList<>();
         Map<net.minecraft.resources.ResourceLocation,Integer> capacity = new HashMap<>();
         for (int i = 0; i < recipes.length; i++) {
@@ -79,6 +83,7 @@ public final class WorkshopEngine {
             if (recipe == null || !recipe.runnable() || !accepts.test(recipe.pattern)) continue;
             int limit = Math.max(0, threadsPerType.applyAsInt(recipe.pattern));
             if (limit == 0 || plan(level, stock, recipe) == null) continue;
+            recipe.state = WorkshopRecipe.State.WAITING;
             ready.add(i); capacity.merge(recipe.pattern.type(), limit, Math::min);
         }
         if (ready.isEmpty()) return;
@@ -88,6 +93,7 @@ public final class WorkshopEngine {
             WorkshopRecipe recipe = recipes[ready.get(n)];
             int duration = Math.max(1, workPerCraft.applyAsInt(recipe.pattern));
             if (recipe.threads == 0) continue;
+            recipe.state = WorkshopRecipe.State.RUNNING;
             recipe.progress = Math.min(Long.MAX_VALUE - recipe.threads, recipe.progress) + recipe.threads;
             dirty = true;
             while (recipe.progress >= duration) {
@@ -98,6 +104,7 @@ public final class WorkshopEngine {
                         || !sameOutputs(recipe.pattern.outputs(), simulation.get().outputs())
                         || !fits(stock, recipe, inputs, simulation.get().outputs())
                         || !stock.exchange(inputs, simulation.get().outputs())) {
+                    if (recipe.state == WorkshopRecipe.State.RUNNING) recipe.state = WorkshopRecipe.State.BLOCKED;
                     recipe.progress = duration; break;
                 }
                 recipe.progress -= duration;
@@ -134,7 +141,7 @@ public final class WorkshopEngine {
     public void stop() {
         for (WorkshopRecipe recipe : recipes) if (recipe != null) {
             recipe.threads = 0;
-            recipe.shortOnInputs = false;
+            recipe.state = WorkshopRecipe.State.BLOCKED;
         }
     }
     private static boolean sameOutputs(List<ItemStack> expected, List<ItemStack> actual) {
@@ -148,7 +155,7 @@ public final class WorkshopEngine {
             long count = 0;
             for (var entry : available.entrySet()) if (input.matches(entry.getKey().toItemStack())) count += entry.getValue();
             if (count < Math.max(group.total().getCount(), recipe.minimum(group.first()))) {
-                recipe.shortOnInputs = true;
+                recipe.state = WorkshopRecipe.State.SHORTAGE;
                 return null;
             }
             order.addAll(group.slots());
@@ -156,14 +163,22 @@ public final class WorkshopEngine {
         // Exact ingredients first; backtracking prevents a broad tag from stealing a constrained ingredient.
         order.sort(Comparator.<Integer, Boolean>comparing(i -> recipe.pattern.inputs().get(i).tag().isPresent()).thenComparingInt(i -> i));
         List<ItemStack> selected = new ArrayList<>(Collections.nCopies(9, ItemStack.EMPTY));
-        return select(level, stock, recipe, order, 0, available, selected) ? selected : null;
+        // A complete candidate can fail a cap, then a different tag substitution can still fit.
+        var previous = recipe.state;
+        recipe.state = WorkshopRecipe.State.SHORTAGE;
+        if (!select(level, stock, recipe, order, 0, available, selected)) return null;
+        recipe.state = previous;
+        return selected;
     }
     private static boolean select(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe, List<Integer> order,
                                   int at, Map<ItemStackResourceKey, Long> available, List<ItemStack> selected) {
         if (at == order.size()) {
             ItemStack preview = PatternTypes.preview(recipe.pattern.type(), level, selected);
-            return (preview.isEmpty() || ItemStack.matches(preview, recipe.pattern.outputs().get(0)))
-                && fits(stock, recipe, selected, recipe.pattern.outputs());
+            if (!preview.isEmpty() && !ItemStack.matches(preview, recipe.pattern.outputs().get(0))) {
+                if (recipe.state == WorkshopRecipe.State.SHORTAGE) recipe.state = WorkshopRecipe.State.BLOCKED;
+                return false;
+            }
+            return fits(stock, recipe, selected, recipe.pattern.outputs());
         }
         int index = order.get(at); var input = recipe.pattern.inputs().get(index);
         List<ItemStackResourceKey> candidates = new ArrayList<>(available.keySet());
@@ -186,11 +201,16 @@ public final class WorkshopEngine {
             if (maximum < 0) continue;
             var key = new ItemStackResourceKey(recipe.pattern.outputs().get(group.first()));
             long projected = current.getOrDefault(key, 0L) - costs.getOrDefault(key, 0L) + gains.getOrDefault(key, 0L);
-            if (projected > maximum) return false;
+            if (projected > maximum) {
+                recipe.state = WorkshopRecipe.State.LIMIT;
+                return false;
+            }
         }
         long consumed = costs.values().stream().mapToLong(Long::longValue).sum();
         long produced = gains.values().stream().mapToLong(Long::longValue).sum();
-        return stock.capacityLeft() + consumed >= produced;
+        if (stock.capacityLeft() + consumed >= produced) return true;
+        recipe.state = WorkshopRecipe.State.FULL;
+        return false;
     }
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag(); tag.put("Patterns", patterns.serializeNBT()); ListTag entries = new ListTag();

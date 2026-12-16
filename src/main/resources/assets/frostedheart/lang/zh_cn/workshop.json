@@ -9,7 +9,7 @@
   "workshop.frostedheart.disconnected": "道路未连接",
   "workshop.frostedheart.machines": "熔炉  %s    高炉  %s",
   "workshop.frostedheart.benches": "工作台  %s",
-  "workshop.frostedheart.select": "选择此样板",
+  "workshop.frostedheart.select": "悬停切换样板",
   "workshop.frostedheart.inputs": "原料下限",
   "workshop.frostedheart.outputs": "产物上限",
   "workshop.frostedheart.title": "通用工坊",
@@ -45,6 +45,14 @@
   "workshop.frostedheart.slot": "样板 #%s",
   "workshop.frostedheart.insert": "请在上方放入样板",
   "workshop.frostedheart.threads": "生产线  %s",
-  "workshop.frostedheart.power_on": "[×] 已开启",
-  "workshop.frostedheart.power_off": "[ ] 已关闭"
+  "workshop.frostedheart.power_on": "点击开启生产",
+  "workshop.frostedheart.power_off": "点击关闭生产",
+  "workshop.frostedheart.state.off": "已关闭",
+  "workshop.frostedheart.state.running": "生产中",
+  "workshop.frostedheart.state.limit": "库存上限",
+  "workshop.frostedheart.state.shortage": "原料不足",
+  "workshop.frostedheart.state.no_workers": "无工人",
+  "workshop.frostedheart.state.full": "仓库已满",
+  "workshop.frostedheart.state.blocked": "无法生产",
+  "workshop.frostedheart.state.waiting": "等待生产线"
 }
