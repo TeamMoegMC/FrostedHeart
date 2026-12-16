@@ -34,22 +34,36 @@ public final class FoldlineGameTests {
     public static void centralSourceCrossesSixFixedWindows(GameTestHelper h) {
         var g = new FoldlineGame(FoldlineGame.HEAT, 1);
         var draft = g.evaluate(g.draft);
-        h.assertTrue(!g.canReroll() && g.entries[0] == 24 && g.entries[1] == 24 && g.budget == 4
-                && draft.routes()[0].heated() == 2 && draft.routes()[1].heated() == 16 && !draft.solved(),
-                "A and B leave the center through separate middle sections");
+        h.assertTrue(!g.canReroll() && g.sources.length == 1
+                && g.sources[0].equals(new FoldlineGame.Source(24, 1, true)) && g.budget == 4
+                && draft.routes().length == 1 && draft.heated() == 18 && !draft.solved(),
+                "one bidirectional source heats both middle sections");
+        int[] sections = {16, 23, 30, 18, 25, 32};
+        for (int i = 0; i < sections.length; i++)
+            h.assertTrue(g.pipe.cell(i / 3, i % 3) == sections[i] && g.pipe.section(sections[i]) == (1 << i),
+                    "each arm sits in the free column between the mirror and the core");
         h.assertTrue(java.util.Arrays.equals(g.pads, new int[]{15,17,19,22,26,29,31,33})
                 && g.draft.equals("00021000"), "retained papers keep their mirror indices");
         var shared = g.evaluate("00012201");
-        h.assertTrue(shared.solved() && shared.routes()[0].end() == 24 && shared.routes()[1].end() == 24
-                && shared.routes()[0].heated() == 54 && shared.routes()[1].heated() == 54 && shared.heated() == 54,
+        h.assertTrue(shared.solved() && shared.routes()[0].cells()[0] == 24 && shared.routes()[0].end() == 24
+                && shared.heated() == 54,
                 "opposite passes along the same path heat four distinct sections and stop at the core");
         int full = 0;
         for (int i=0;i<6561;i++) {
             String layout = Integer.toString(i+6561,3).substring(1);
             var drawing = g.evaluate(layout);
             int hits = Integer.bitCount(drawing.heated());
-            h.assertTrue(drawing.heated() == (drawing.routes()[0].heated() | drawing.routes()[1].heated()),
-                    "focus never changes the distinct total");
+            int expected = 0;
+            int[] stroke = drawing.routes()[0].cells();
+            for (int j = 0; j < stroke.length; j++) {
+                if (j > 0) {
+                    int step = Math.abs(stroke[j] - stroke[j-1]);
+                    h.assertTrue(step == 1 || step == FoldlineGame.STRIDE, "continuous path through the core");
+                }
+                for (int bit = 0; bit < sections.length; bit++)
+                    if (stroke[j] == sections[bit]) expected |= 1 << bit;
+            }
+            h.assertTrue(drawing.heated() == expected, "only visited cells heat up and each counts once");
             h.assertTrue(g.solved(layout) == (hits >= 4 && drawing.used() <= 4), "four windows and budget");
             if (hits == 6 && drawing.solved()) full++;
         }

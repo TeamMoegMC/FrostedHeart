@@ -1372,9 +1372,8 @@
   "gui.frostedresearch.experiment.reason.heat_fire": "Light the campfire below the inlet.",
   "gui.frostedresearch.experiment.reason.heat_steam": "Waiting for steam and a sensor reading.",
   "gui.frostedresearch.journal.research.heat_start": "Steam heating",
-  "gui.frostedresearch.journal.research.heat_route": "%s hits %s",
   "gui.frostedresearch.journal.research.heat_count": "Heated %s / %s",
   "gui.frostedresearch.journal.research.heat_goal": "Heat at least %s",
-  "gui.frostedresearch.journal.research.heat_controls": "Each heated section counts once. Click a letter to isolate a ray. Left-click to cycle mirrors, right-click to clear.",
+  "gui.frostedresearch.journal.research.heat_controls": "The core emits both ways. Heat each section once. Left-click to turn mirrors, right-click to clear.",
   "gui.frostedresearch.journal.research.heat_explain": "Reflect heat from the core through the U-shaped pipe"
 }

@@ -50,13 +50,15 @@
 | 0（默认） | 双线 | 2 | 7 | 3 |
 | 1 | 交错 | 2 | 8 | 4 |
 | 2 | 三线 | 3 | 9 | 5 |
-| 3 | U 型管 | 2 | 8 | 4 |
+| 3 | U 型管 | 1 个双向源 | 8 | 4 |
 
-所有图纸共用镜位和操作。左键切换空位、正斜镜和反斜镜，右键清除。点击字母可只看该线，再点恢复全图。玩家可以撤销或恢复底稿。图纸生成与镜片调整均无纸笔消耗。
+所有图纸共用镜位和操作。左键切换空位、正斜镜和反斜镜，右键清除。玩家可以撤销或恢复底稿。图纸生成与镜片调整均无纸笔消耗。
 
-0 至 2 级从实心字母出发，接通同字母空框。底稿已接通 A 线。每级有 32 份基础图，开题时随机选择横纵位置、方向与转置，可以同难度换题。3 级的 A、B 从塔芯中央分别向左右发出，穿过的管段填上对应墨色。六段中至少四段受热即可，重复穿过同一段只计一次。固定图纸不能换题。
+0 至 2 级从实心字母出发，接通同字母空框。点击字母可只看该线，再点恢复全图。底稿已接通 A 线。每级有 32 份基础图，开题时随机选择横纵位置、方向与转置，可以同难度换题。
 
-四级图纸都由 [FoldlineGame](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/FoldlineGame.java) 读取内置的 [patterns.json](../../src/main/resources/data/frostedresearch/foldline/patterns.json)。指定 `directions` 时，`pads`、`entries`、`exits` 直接使用 7×7 网格中从左上角 0 开始的行优先编号，方向 0 至 3 依次向上、右、下、左。`pipe.left` 和 `pipe.right` 表示管臂右侧的列号，`top`、`rows` 和 `goal` 分别指定首行、每臂段数和达标段数。
+3 级用一个双向源从塔芯向左右发出热辐射。两侧共用一种墨色。管段位于格心，射线穿过时填实。六段中至少四段受热即可，重复穿过同一段只计一次。固定图纸不能换题。
+
+[FoldlineGame](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/FoldlineGame.java) 读取内置的 [patterns.json](../../src/main/resources/data/frostedresearch/foldline/patterns.json)。固定图纸用 `sources` 定义射线源，`pads`、`sources[].cell`、`exits` 使用 7×7 网格从左上角 0 开始的行优先编号。`direction` 从 0 至 3 依次向上、右、下、左，`bidirectional` 为真时同时向反方向发射。例如 `{"cell":24,"direction":1,"bidirectional":true}` 表示中央水平双向源。`pipe.left` 和 `pipe.right` 是管臂所在列的编号，`top`、`rows` 和 `goal` 分别指定首行、每臂段数和达标段数。
 
 每个任务需要一次定稿。服务器用 `FoldlineGame.evaluate` 重算镜片总数和线路，接受任意符合目标的布局。定稿后记录本次研究的任务完成，回到研究页按阶段要求继续。未定稿时，在同一张绘图台上重开同一研究任务会续上上次的题目和镜片。不同绘图台各存自己的草稿，完成情况属于队伍。
 

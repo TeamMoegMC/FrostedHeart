@@ -2,6 +2,7 @@ package com.teammoeg.frostedresearch.knowledge.game;
 
 import com.google.gson.Gson;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntArrays;
 import net.minecraft.resources.ResourceLocation;
 
 import java.io.InputStreamReader;
@@ -17,25 +18,33 @@ public final class FoldlineGame implements DeskDrawing {
     public static final int HEAT = 3;
     public static final int STRIDE = 7;
     private static final int[] STEP = {-STRIDE, 1, STRIDE, -1};
-    /** Explicit directions select fixed grid cells. Other patterns use the original randomized 3x3 template. */
+    /** Explicit sources select fixed grid cells. Other patterns use the original randomized 3x3 template. */
     private record Pattern(int[] pads, int[] entries, int[] exits, String draft, String solution,
-                           int[] directions, int budget, Pipe pipe) {}
+                           Source[] sources, int budget, Pipe pipe) {}
     private static final Pattern[][] PATTERNS = loadPatterns();
 
-    /** Each arm lies just before its column. The same row and column boundaries drive drawing and scoring. */
-    public record Pipe(int left, int right, int top, int rows, int goal) {
-        public int bit(int arm, int row) { return 1 << (arm * rows + row); }
-
-        private int crossing(int from, int to) {
-            if (Math.abs(to - from) != 1) return 0;
-            int row = from / STRIDE - top;
-            if (row < 0 || row >= rows) return 0;
-            int col = Math.max(from, to) % STRIDE;
-            return col == left ? bit(0, row) : col == right ? bit(1, row) : 0;
+    /** Direction follows STEP. A bidirectional source emits along both ends of the same axis. */
+    public record Source(int cell, int direction, boolean bidirectional) {
+        private static Source inlet(int cell) {
+            int direction = cell / STRIDE == 0 ? 2 : cell % STRIDE == STRIDE - 1 ? 3
+                    : cell / STRIDE == STRIDE - 1 ? 0 : 1;
+            return new Source(cell, direction, false);
         }
     }
 
-    /** A stroke includes its source and final cell, even when reflected back to its source. */
+    /** Each heated section occupies one grid cell, aligned with the sources and mirror mounts. */
+    public record Pipe(int left, int right, int top, int rows, int goal) {
+        public int cell(int arm, int row) { return (top + row) * STRIDE + (arm == 0 ? left : right); }
+
+        public int section(int cell) {
+            int row = cell / STRIDE - top;
+            if (row < 0 || row >= rows) return 0;
+            int col = cell % STRIDE;
+            return col == left ? 1 << row : col == right ? 1 << (rows + row) : 0;
+        }
+    }
+
+    /** One continuous stroke per source, from end to end for a bidirectional source. */
     public record Route(int[] cells, int heated) {
         public int end() { return cells[cells.length - 1]; }
     }
@@ -46,10 +55,10 @@ public final class FoldlineGame implements DeskDrawing {
     public final int level, budget;
     public final Pipe pipe;
     public final long seed;
-    public final int[] pads, entries, exits;
+    public final int[] pads, exits;
+    public final Source[] sources;
     public final String draft, solution;
     private final int[] mount = new int[STRIDE * STRIDE];
-    private final int[] directions;
 
     private static Pattern[][] loadPatterns() {
         var file = FoldlineGame.class.getResourceAsStream("/data/frostedresearch/foldline/patterns.json");
@@ -67,11 +76,10 @@ public final class FoldlineGame implements DeskDrawing {
         Pattern base = PATTERNS[level][random.nextInt(PATTERNS[level].length)];
         budget = base.budget > 0 ? base.budget : 3 + level;
         pipe = base.pipe;
-        if (base.directions != null) {
+        if (base.sources != null) {
             pads = base.pads.clone();
-            entries = base.entries.clone();
+            sources = base.sources.clone();
             exits = base.exits.clone();
-            directions = base.directions;
             draft = base.draft;
             solution = base.solution;
         } else {
@@ -81,13 +89,8 @@ public final class FoldlineGame implements DeskDrawing {
             draft = orient(base.draft, flipMirror);
             solution = orient(base.solution, flipMirror);
             pads = Arrays.stream(base.pads).map(p -> cell(x[p % 3], y[p / 3], transpose)).toArray();
-            entries = Arrays.stream(base.entries).map(p -> port(p, x, y, transpose)).toArray();
+            sources = Arrays.stream(base.entries).mapToObj(p -> Source.inlet(port(p, x, y, transpose))).toArray(Source[]::new);
             exits = Arrays.stream(base.exits).map(p -> port(p, x, y, transpose)).toArray();
-            directions = Arrays.stream(entries).map(p -> {
-                if (p / STRIDE == 0) return 2;
-                if (p % STRIDE == 6) return 3;
-                return p / STRIDE == 6 ? 0 : 1;
-            }).toArray();
         }
         Arrays.fill(mount, -1);
         for (int i = 0; i < pads.length; i++) mount[pads[i]] = i;
@@ -120,17 +123,27 @@ public final class FoldlineGame implements DeskDrawing {
     }
     @Override public boolean canReroll() { return PATTERNS[level].length > 1; }
 
-    /** Visit each point in order, stopping at the boundary or on returning to the core. */
-    private Route trace(String mirrors, int ray) {
-        int position = entries[ray], direction = directions[ray], heated = 0;
+    private Route trace(String mirrors, Source source) {
         var cells = new IntArrayList();
-        cells.add(position);
+        cells.add(source.cell);
+        int heated = 0;
+        if (source.bidirectional) {
+            heated = extend(mirrors, source.cell, source.direction ^ 2, cells);
+            // The opposite half now ends at the source, ready to continue from the same cell.
+            IntArrays.reverse(cells.elements(), 0, cells.size());
+        }
+        heated |= extend(mirrors, source.cell, source.direction, cells);
+        return new Route(cells.toIntArray(), heated);
+    }
+
+    /** Follow one emission until it reaches the boundary or returns to the source. */
+    private int extend(String mirrors, int origin, int direction, IntArrayList cells) {
+        int position = origin, heated = 0;
         do {
-            int previous = position;
             position += STEP[direction];
             cells.add(position);
-            if (pipe != null) heated |= pipe.crossing(previous, position);
-            if (position == entries[ray]) break;
+            if (pipe != null) heated |= pipe.section(position);
+            if (position == origin) break;
             int i = mount[position];
             if (i >= 0) {
                 char mirror = mirrors.charAt(i);
@@ -138,17 +151,17 @@ public final class FoldlineGame implements DeskDrawing {
                 if (mirror == '2') direction ^= 3;
             }
         } while (position % STRIDE != 0 && position % STRIDE != 6 && position / STRIDE != 0 && position / STRIDE != 6);
-        return new Route(cells.toIntArray(), heated);
+        return heated;
     }
 
     /** Trace each ray once. A pipe section shared by several rays contributes only once. */
     public Drawing evaluate(String mirrors) {
         int used = (int) mirrors.chars().filter(c -> c != '0').count();
-        var routes = new Route[entries.length];
+        var routes = new Route[sources.length];
         int heated = 0;
         boolean solved = used <= budget;
         for (int ray = 0; ray < routes.length; ray++) {
-            Route route = routes[ray] = trace(mirrors, ray);
+            Route route = routes[ray] = trace(mirrors, sources[ray]);
             heated |= route.heated;
             if (ray < exits.length && route.end() != exits[ray]) solved = false;
         }

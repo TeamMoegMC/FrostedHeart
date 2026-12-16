@@ -103,9 +103,9 @@
   ],
   [
     {
-      "pads":[15,17,19,22,26,29,31,33], "entries":[24,24], "directions":[3,1], "exits":[],
+      "pads":[15,17,19,22,26,29,31,33], "sources":[{"cell":24,"direction":1,"bidirectional":true}], "exits":[],
       "draft":"00021000", "solution":"10201200", "budget":4,
-      "pipe":{"left":2,"right":5,"top":2,"rows":3,"goal":4}
+      "pipe":{"left":2,"right":4,"top":2,"rows":3,"goal":4}
     }
   ]
 ]
