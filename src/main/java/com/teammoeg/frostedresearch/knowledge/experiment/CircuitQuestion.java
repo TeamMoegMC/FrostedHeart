@@ -29,6 +29,19 @@ public enum CircuitQuestion {
 
     public boolean lit(int input) { return (outputs & (1 << input)) != 0; }
 
+    /**
+     * Suggest one switch from the actual input, without prescribing a test order.
+     * Prefer a new reading. On a tie, walk the cycle 00 → 01 → 11 → 10 → 00,
+     * including when reaching the last missing state requires an intermediate step.
+     */
+    public String nextLever(int input, int verified) {
+        if (this == INVERT) return "a";
+        boolean needA = (verified & (1 << (input ^ 1))) == 0;
+        boolean needB = (verified & (1 << (input ^ 2))) == 0;
+        if (needA != needB) return needA ? "a" : "b";
+        return input == 0 || input == 3 ? "a" : "b";
+    }
+
     /** Reference plan viewed from above, with x in 0..7 and z in 0..2. */
     public String cell(int x, int z) {
         return switch (layout[z].charAt(x)) {

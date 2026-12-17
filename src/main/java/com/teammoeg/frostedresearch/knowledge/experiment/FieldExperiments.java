@@ -120,6 +120,7 @@ public final class FieldExperiments {
             tag.putInt("run_copies", copies.size());
             boolean active = task != null && !trial.done();
             tag.putBoolean("active", active);
+            if (trial.pending != null) tag.putBoolean("measuring", true);
             if (active) tag.putInt("deadline", task.deadlines().get(trial.question - 1));
             result.put(run.id().toString(), tag);
         }
@@ -341,6 +342,11 @@ public final class FieldExperiments {
         MEASURING.add(trial);
         message(player, "measuring");
         sample(level, team, trial, signal, player);
+        if (player != null && trial.pending != null) {
+            var packet = FieldUpdatePacket.measuring(trial.binding.run());
+            for (var member : team.getOnlineMembers())
+                if (member.connection != null && !(member instanceof FakePlayer)) FRNetwork.INSTANCE.sendPlayer(member, packet);
+        }
     }
 
     static void interrupt(TeamDataHolder team, CircuitTrial trial, long now) {
@@ -476,12 +482,12 @@ public final class FieldExperiments {
         publish(team);
     }
 
-    /** Walk a Gray-code cycle from the actual lever states, toggling just one input at a time. */
+    /** Use the same single-switch suggestion as a player taking over the current round. */
     static boolean operate(ServerLevel level, TeamDataHolder team, CircuitTrial trial) {
         var inputs = read(level, trial);
         if (inputs == null || !trial.staffed()) return false;
         if (trial.pending != null) return true;
-        String lever = trial.question == 1 || inputs.mask == 0 || inputs.mask == 3 ? "a" : "b";
+        String lever = trial.rule().nextLever(inputs.mask, trial.verified);
         var pos = trial.devices.get(lever);
         ((LeverBlock)Blocks.LEVER).pull(level.getBlockState(pos), level, pos);
         begin(level, team, trial, pos, null);

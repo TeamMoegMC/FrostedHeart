@@ -24,6 +24,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -56,9 +57,17 @@ public final class WorldLabels {
         pose.scale(-scale, -scale, scale);
         Matrix4f matrix = pose.last().pose();
         float x = -font.width(text) / 2F;
-        int background = (int) (minecraft.options.getBackgroundOpacity(0.45F) * 255) << 24;
-        font.drawInBatch(text, x, 0, color, false, matrix, buffers, Font.DisplayMode.SEE_THROUGH, background, light);
-        font.drawInBatch(text, x, 0, color, false, matrix, buffers, Font.DisplayMode.NORMAL, 0, light);
+        // Draw the backdrop before any glyphs. A font can switch atlases mid-word,
+        // in which case a background batched with the glyphs can darken only part of the line.
+        int alpha = (int) (minecraft.options.getBackgroundOpacity(0.45F) * 255);
+        if (alpha > 0) {
+            var background = buffers.getBuffer(RenderType.textBackgroundSeeThrough());
+            background.vertex(matrix, x - 1, -1, 0).color(0, 0, 0, alpha).uv2(light).endVertex();
+            background.vertex(matrix, x - 1, 9, 0).color(0, 0, 0, alpha).uv2(light).endVertex();
+            background.vertex(matrix, 1 - x, 9, 0).color(0, 0, 0, alpha).uv2(light).endVertex();
+            background.vertex(matrix, 1 - x, -1, 0).color(0, 0, 0, alpha).uv2(light).endVertex();
+        }
+        font.drawInBatch(text, x, 0, color, false, matrix, buffers, Font.DisplayMode.SEE_THROUGH, 0, light);
         pose.popPose();
     }
 }

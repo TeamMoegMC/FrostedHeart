@@ -5,6 +5,7 @@ import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
 import com.teammoeg.frostedresearch.knowledge.model.KnowledgeElement;
 import com.teammoeg.frostedresearch.knowledge.network.FieldActionPacket;
 import com.teammoeg.frostedresearch.knowledge.network.FieldActionPacket.Action;
+import com.teammoeg.frostedresearch.knowledge.experiment.CircuitQuestion;
 import com.teammoeg.frostedresearch.knowledge.experiment.FieldExperiments;
 import com.teammoeg.frostedresearch.knowledge.experiment.TeamExperimentData;
 import com.teammoeg.frostedresearch.FRSpecialDataTypes;
@@ -113,6 +114,7 @@ public final class FieldNotebookGameTests {
                     && page().getLong("lamp") == lamp.asLong(), "marking a device must not operate it " + page());
             check(1, 0);
             flip(start);
+            h.assertTrue(page().getBoolean("measuring"), "hide the next suggestion during the lamp response");
         }
 
         void flip(BlockPos pos) { use(pos, ItemStack.EMPTY); }
@@ -158,12 +160,37 @@ public final class FieldNotebookGameTests {
         }
     }
 
+    /** Any starting position, including a repeated input or an interrupted round, must have a way forward. */
+    @GameTest(template = "phase0a_empty", batch = "circuit_player")
+    public static void suggestionsReachAllMissingStatesFromAnyInput(GameTestHelper h) {
+        for (var rule : CircuitQuestion.values()) {
+            int states = rule.combinations(), complete = (1 << states) - 1;
+            for (int initial = 0; initial < states; initial++) {
+                for (int previous = 0; previous < complete; previous++) {
+                    int input = initial, verified = previous;
+                    for (int i = 0; i < states && verified != complete; i++) {
+                        var role = rule.nextLever(input, verified);
+                        h.assertTrue(role.equals("a") || states == 4 && role.equals("b"), "only suggest a registered lever");
+                        int next = input ^ (role.equals("a") ? 1 : 2);
+                        if (states == 4 && (verified & (1 << next)) != 0)
+                            h.assertTrue((verified & (1 << (next ^ 3))) != 0, "use an untested adjacent state first");
+                        input = next;
+                        verified |= 1 << input;
+                    }
+                    h.assertTrue(verified == complete, "suggestions stalled for " + rule + " at " + initial + "/" + previous);
+                }
+            }
+        }
+        h.succeed();
+    }
+
     @GameTest(template = "phase0a_empty", batch = "circuit_player", timeoutTicks = 330)
     public static void allTenStatesWithoutAnExperimentTable(GameTestHelper h) throws IOException {
         var s = new Scene(h);
         s.at(12, s::setup);
         s.at(24, () -> {
             s.check(1, 2);
+            h.assertTrue(!s.page().getBoolean("measuring"), "show the next lever after a successful reading");
             var data = KnowledgeDataAPI.getData(s.actor.player).team().getData(FRSpecialDataTypes.EXPERIMENTS);
             var tag = TeamExperimentData.CODEC.encodeStart(NbtOps.INSTANCE, data).result().orElseThrow();
             var roundTrip = TeamExperimentData.CODEC.parse(NbtOps.INSTANCE, tag).result().orElseThrow();
@@ -208,6 +235,7 @@ public final class FieldNotebookGameTests {
         s.at(25, () -> s.flip(s.start));
         s.at(37, () -> {
             s.check(1, 2);
+            h.assertTrue(!s.page().getBoolean("measuring"), "an interrupted measurement releases the guide");
             h.assertTrue(s.page().getList("readings", Tag.TAG_COMPOUND).getCompound(1).getString("outcome").equals("interrupted"),
                     "overlap cancels the unfinished reading only");
             s.flip(s.start);

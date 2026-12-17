@@ -48,6 +48,11 @@ public final class KnowledgeClientState {
 
     /** A measurement only changes the field views. Leave the rest of the knowledge snapshot in place. */
     public static void fieldUpdate(CompoundTag trials) {
+        if (trials.hasUUID("measuring")) {
+            // Only the world marker changes. Finish and interruption both replace this temporary flag.
+            fieldTrials().getCompound(trials.getUUID("measuring").toString()).putBoolean("measuring", true);
+            return;
+        }
         snapshot.put("field_trials", trials);
         serial++;
         KnowledgeLayer layer = KnowledgeScreen.current();

@@ -1,7 +1,7 @@
 # 玫瑰石英、电子管与实验记录本
 
 - 状态　Current
-- 核对日期　2026-12-17
+- 核对日期　2026-12-18
 - 范围　《冬季救援》的材料对比、现场电路、电子管试制、机械手后继、研究员操作和 0.6 旧档
 - 实现　[三个项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/)、[实验记录本](../../src/main/java/com/teammoeg/frostedresearch/knowledge/item/ExperimentNotebookItem.java)、[FieldExperiments](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldExperiments.java)、[CircuitTrial](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/CircuitTrial.java)、[StaffedCircuit](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/StaffedCircuit.java)
 
@@ -17,14 +17,16 @@
 
 1. 在绘图台开题。用一张纸、一块皮革和一支炭笔无序合成一本[实验记录本](../../src/main/resources/data/frostedresearch/recipes/experiment_notebook.json)。
 2. 在任意地点用普通拉杆和红石灯布线。手持记录本对空气右击选择研究，再右击方块登记。登记不会拨动拉杆。持本可看附近登记方块的名称和轮廓，在「设置实验方块」中更换或解除登记。
-3. 收起记录本，每次拨动一根拉杆。快捷栏上方显示测量结果。记录本「当前步骤」与绘图台显示相同的目标、方法、时限和本轮进度。绘图台另可展开状态表、测量明细、分步提示和参考图。
+3. 收起记录本，按金色轮廓上方的提示拨动拉杆。墙上的拉杆会显示「拉下拉杆甲」「抬起拉杆乙」等操作。装在地面或顶面的拉杆显示「打开」或「关闭」。测量期间暂时收起高亮，等快捷栏上方显示结果后再拨下一根。若当前灯光不符合要求，先按红石灯上的提示检查接线。
 4. 通过一题就自动进入下一题。第二题保留原有拉杆，标为拉杆甲，补登拉杆乙。第三题沿用三处登记。通过全部三题后可拆走电路，直接去实验室试制。
 
 | 题目 | 亮灯条件 | 本轮需要验证的状态 | 最长响应时间 |
 |---|---|---:|---:|
-| 用一根拉杆控制红石灯 | 拉杆关闭 | 2 | 7 红石刻 |
+| 反转红石信号 | 拉杆关闭 | 2 | 7 红石刻 |
 | 任意一根拉杆打开时亮灯 | 至少一根打开 | 4 | 6 红石刻 |
 | 两根拉杆都打开时亮灯 | 两根都打开 | 4 | 8 红石刻 |
+
+记录本「当前步骤」与绘图台显示相同的目标、方法、时限和本轮进度。绘图台另可展开状态表、测量明细、分步提示和参考图。
 
 输入顺序不限。初始状态仅用于对照。每次操作按拨杆后的状态计入，重复状态不重复计数。灯光错误、闪烁或超时会清空本题本轮进度。再次拨动拉杆即可重测。操作重叠、临时离开或区块停止运行时，未完成的测量作废，保留先前通过的状态。拆掉或换掉登记设备会重置本轮，已完成的题目仍保留。验收只读取登记端点，无法辨别未引起端点变化的中间改线。
 
@@ -44,6 +46,7 @@
 
 - [电子管项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/electron_tube.json)的 `circuits` 任务使用 `observation`、`team_current_run`、`frostedresearch:redstone`。装置只有一个 `redstone` 工序，`placements` 为空。三个 `deadlines` 按题给出红石刻上限，每项 1 至 100。两个游戏刻为一红石刻。
 - [CircuitQuestion](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/CircuitQuestion.java)共用亮灯条件和参考图。玩家不受参考图的位置或方向限制。[FieldDevices](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldDevices.java)按维度和位置索引设备角色。原方块照常运行，研究系统不替换方块或添加方块实体。
+- [ExperimentNotebookOverlay](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/experiment/ExperimentNotebookOverlay.java)只显示 24 格内的标记。收起记录本后，附近的手动试验在登记齐全且方块已加载时给出提示。玩家和研究员共用 `CircuitQuestion.nextLever`，按实际开关状态优先选择拨一次即可验证的新组合。玩家可以自行选择另一根拉杆，测量后提示随之调整。研究员操作期间不给玩家拨杆提示。
 - 拉杆状态写入时读取原有灯光。玩家实际拨杆触发 `VanillaGameEvent`，研究员调用 `LeverBlock.pull` 后进入同一判定。先比对拨杆前灯光，拨杆当刻立即采样，随后仅对测量中的电路逐游戏刻读取。变化可在截止当刻发生，连续保持两个游戏刻即通过。要求不变时必须观察整个时限。
 - [TeamExperimentData](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/TeamExperimentData.java)保存每轮研究的登记、本题进度和每题最近 16 次测量。客户端通过 `field_trials` 和 `FieldUpdatePacket` 接收同一份数据。物品只保存 `field_run` 和待替换的 `field_role`。重启后已验证的状态仍有效，未结束的测量重新操作。放弃研究会清除登记和明细。
 - 0.6 的三条配方逐项导入，具体映射和下游资格见[旧研究衔接](../research/legacy-content-disposition.md)。
