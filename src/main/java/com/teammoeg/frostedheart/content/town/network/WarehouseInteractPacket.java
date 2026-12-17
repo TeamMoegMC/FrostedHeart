@@ -25,11 +25,6 @@ import com.teammoeg.chorda.network.CMessage;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseMenu;
 import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
-import com.teammoeg.frostedheart.content.town.resource.action.IActionExecutorHandler;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActionResults;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
@@ -70,7 +65,6 @@ public class WarehouseInteractPacket implements CMessage {
 
 			if (player.containerMenu instanceof WarehouseMenu warehouseMenu
 					&& warehouseMenu.canUseStock()) {
-				IActionExecutorHandler executor = town.getActionExecutorHandler();
 				ItemStack carried = player.containerMenu.getCarried();
 
 				// 构建存入 Action
@@ -79,10 +73,10 @@ public class WarehouseInteractPacket implements CMessage {
 					if (button==1){
 						copyItem.setCount(1);
 					}
-					TownResourceActions.ItemStackAction action = new TownResourceActions.ItemStackAction(copyItem, ResourceActionType.ADD, ResourceActionMode.MAXIMIZE);
-					TownResourceActionResults.ItemStackActionResult result = executor.execute(action);
-					if (!result.itemStackModified().isEmpty()) {
-						carried.shrink(result.itemStackModified().getCount());
+					try (var tx = town.getResourceHolder().openTransaction()) {
+						int moved = (int) tx.insert(copyItem, copyItem.getCount(), true, true);
+						carried.shrink(moved);
+						tx.commit();
 					}
 				} else if (this.action == Action.EXTRACT) {
 					if (targetItem.isEmpty()) return;

@@ -45,13 +45,12 @@ public final class TownWorkshopStock implements WorkshopStock {
     @Override public boolean exchange(List<ItemStack> inputs, List<ItemStack> outputs) {
         Map<ItemStackResourceKey, Long> costs = aggregate(inputs), gains = aggregate(outputs);
         try (var transaction = holder.openTransaction()) {
-            TownResourceManager manager = new TownResourceManager(transaction);
             for (var entry : costs.entrySet()) {
                 var extracted = transaction.extract(entry.getKey(), entry.getValue());
                 if (extracted.amount() < entry.getValue()) return false;
             }
             for (var entry : gains.entrySet()) {
-                if (!manager.addIfHaveCapacity(entry.getKey().toItemStack(), entry.getValue()).allSuccess()) return false;
+                if (transaction.insert(entry.getKey().toItemStack(), entry.getValue(), false, true) < entry.getValue()) return false;
             }
             transaction.commit();
             return true;

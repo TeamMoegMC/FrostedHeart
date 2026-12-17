@@ -19,9 +19,6 @@ import com.teammoeg.frostedheart.content.town.event.ITownResidentListener;
 import com.teammoeg.frostedheart.content.town.provider.TeamTownProvider;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceType;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -68,10 +65,11 @@ public final class TeamTownPersistenceGameTests {
         data.getBuildingStore().install(house);
         Resident resident = new Resident("Persistent", "Resident", UUID.randomUUID());
         helper.assertTrue(town.addResident(resident), "the town must recruit into its real housing roster");
-        town.getActionExecutorHandler().execute(new TownResourceActions.VirtualResourceAttributeAction(
-                VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 1000, ResourceActionType.ADD, ResourceActionMode.ATTEMPT));
-        town.getActionExecutorHandler().execute(new TownResourceActions.ItemStackAction(
-                new ItemStack(Items.IRON_INGOT, 64), ResourceActionType.ADD, ResourceActionMode.ATTEMPT));
+        try (var tx = town.getResourceHolder().openTransaction()) {
+            tx.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 1000);
+            tx.insert(new ItemStack(Items.IRON_INGOT), 64, false, true);
+            tx.commit();
+        }
         CitizenSimScheduler.get(level).refreshRegistryNow(level);
         TownSimData sim = AITownManager.peekPlayerSim(holder.getId());
         helper.assertTrue(sim != null && sim.sim().size() == 1, "recruitment must create exactly one simulation resident");

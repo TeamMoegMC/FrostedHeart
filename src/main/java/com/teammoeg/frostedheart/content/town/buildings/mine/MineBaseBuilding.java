@@ -43,10 +43,6 @@ import com.teammoeg.frostedheart.content.town.building.ITownBuilding;
 import com.teammoeg.frostedheart.content.town.building.TownProductionReportItem;
 import com.teammoeg.frostedheart.content.town.building.TownProductionStopReason;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActionResults;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import com.teammoeg.frostedheart.content.town.terrainresource.TerrainResourceType;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
@@ -267,15 +263,14 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
                 Item item = wEntry.getKey();
                 double itemAmount = MiningDailyModel.weightedShare(
                         actual, wEntry.getValue(), weightSum);
-                TownResourceActionResults.ItemResourceActionResult result =
-                        teamTown.getActionExecutorHandler().execute(
-                        new TownResourceActions.ItemResourceAction(
-                                new ItemStack(item), ResourceActionType.ADD, itemAmount, ResourceActionMode.ATTEMPT
-                        )
-                );
+                double added;
+                try (var tx = teamTown.getResourceHolder().openTransaction()) {
+                    added = tx.insert(new ItemStack(item), itemAmount, false, false);
+                    tx.commit();
+                }
                 double[] amounts = reportAmounts.computeIfAbsent(item, ignored -> new double[2]);
                 amounts[0] += itemAmount;
-                amounts[1] += result.modifiedAmount();
+                amounts[1] += added;
             }
         }
         TownProductionStopReason stopReason =

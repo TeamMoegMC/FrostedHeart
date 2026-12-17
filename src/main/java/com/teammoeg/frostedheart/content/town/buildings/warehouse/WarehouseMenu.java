@@ -37,10 +37,6 @@ import com.teammoeg.frostedheart.bootstrap.common.FHMenuTypes;
 import com.teammoeg.frostedheart.content.town.ITownWithBuildings;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.network.WarehouseUpdatePacket;
-import com.teammoeg.frostedheart.content.town.resource.action.IActionExecutorHandler;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
@@ -253,19 +249,12 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 			if (!player.level().isClientSide) {
 				TeamTown town = TeamTown.find(player).orElse(null);
 				if (town == null) return ItemStack.EMPTY;
-				IActionExecutorHandler executor = town.getActionExecutorHandler();
-				//构建存入 Action
-				TownResourceActions.ItemStackAction action = new TownResourceActions.ItemStackAction(
-						slotStack,
-						ResourceActionType.ADD,
-						ResourceActionMode.MAXIMIZE
-				);
-
-				var result = executor.execute(action);
-				ItemStack itemLeft = result.itemStackLeft();
-				if(!result.itemStackModified().isEmpty()){
-					slot.set(itemLeft);
+				try (var tx = town.getResourceHolder().openTransaction()) {
+					int moved = (int) tx.insert(slotStack, slotStack.getCount(), true, true);
+					if (moved == 0) return ItemStack.EMPTY;
+					slotStack.shrink(moved);
 					slot.setChanged();
+					tx.commit();
 				}
 			}
 

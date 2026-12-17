@@ -53,7 +53,7 @@
 
 完成工作量时使用 `PatternTypes.simulate` 执行原版合成/冶炼取出流程，检查实际配方 ID 和全部实际产物是否与样板一致，再将材料扣除、完整产物加入仓库。实际产物包括合成格残留、模拟玩家收到的赠品和丢出物。真实输出与已记录样板不同或对应配方不可执行时不扣库存；这类样板需要重新记录，使可配置输出与真实输出保持一致。
 
-`TownWorkshopStock` 复用 `TeamTownResourceHolder` 的物品/NBT 键、库存、容量，以及 `TownResourceManager` 的扣除/增加操作。预检使用输出总量减输入总量的净容量，因此满仓时仍可用一个矿石替换为一个锭。共享资源操作在同一服务端线程内顺序完成；自定义 `WorkshopStock.exchange` 必须整批成功或保持库存不变。
+`TownWorkshopStock` 复用 `TeamTownResourceHolder` 的物品/NBT 键、库存、容量，在同一事务中用 `extract` 扣料、用 `insert` 入库。预检使用输出总量减输入总量的净容量，因此满仓时仍可用一个矿石替换为一个锭。共享资源操作在同一服务端线程内顺序完成；自定义 `WorkshopStock.exchange` 必须整批成功或保持库存不变。
 
 ## 存档与扩展
 

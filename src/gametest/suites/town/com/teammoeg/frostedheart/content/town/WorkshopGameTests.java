@@ -28,7 +28,7 @@ public final class WorkshopGameTests {
     }
     private static void add(TeamTownResourceHolder stock, Item item, int amount) {
         try (var tx = stock.openTransaction()) {
-            if (!new TownResourceManager(tx).addIfHaveCapacity(new ItemStack(item), amount).allSuccess())
+            if (tx.insert(new ItemStack(item), amount, false, true) != amount)
                 throw new AssertionError("Stock fixture full");
             tx.commit();
         }
@@ -55,6 +55,34 @@ public final class WorkshopGameTests {
             tx.configureLimit(id, max, destroy);
             tx.commit();
         }
+    }
+
+    private static boolean acceptOverflow(TeamTownResourceHolder holder, ItemStack stack) {
+        try (var tx = holder.openTransaction()) {
+            double accepted = tx.insert(stack, stack.getCount(), true, true);
+            tx.commit();
+            return accepted == stack.getCount();
+        }
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void boundedLevelConsumption(GameTestHelper h) {
+        var holder = stock(10);
+        var labor = VirtualResourceType.RESEARCH_LABOR;
+        try (var tx = holder.openTransaction()) {
+            tx.insert(labor.generateAttribute(1), 2);
+            tx.insert(labor.generateAttribute(3), 8);
+            tx.commit();
+        }
+        try (var tx = holder.openTransaction()) {
+            h.assertTrue(tx.extractLevels(labor, 1, 2, 5, true) == 2, "Counted excluded labor");
+        }
+        try (var tx = holder.openTransaction()) {
+            h.assertTrue(tx.extractLevels(labor, 1, 3, 9, false) == 9
+                    && tx.get(labor.generateAttribute(1)) == 1, "Descending consumption or rollback failed");
+            tx.commit();
+        }
+        h.succeed();
     }
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
@@ -87,14 +115,14 @@ public final class WorkshopGameTests {
         configureLimit(holder, id, 3, false);
         var tagged = new ItemStack(Items.COAL, 4);
         tagged.getOrCreateTag().putInt("batch", 7);
-        var action = new com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions.ItemStackAction(
-                tagged, com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType.ADD,
-                com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode.MAXIMIZE);
-        var result = holder.actionExecutor.execute(action);
-        h.assertTrue(result.itemStackLeft().getCount() == 3 && holder.read(v -> v.get(tagged)) == 1,
+        try (var tx = holder.openTransaction()) {
+            h.assertTrue(tx.insert(tagged, 4, true, true) == 1, "Expected partial acceptance");
+            tx.commit();
+        }
+        h.assertTrue(holder.read(v -> v.get(tagged)) == 1,
                 "NBT variants bypassed the shared maximum");
         configureLimit(holder, id, 1, true);
-        h.assertTrue(holder.actionExecutor.execute(action).itemStackLeft().isEmpty()
+        h.assertTrue(acceptOverflow(holder, tagged)
                 && count(holder, Items.COAL) == 2 && holder.read(v -> v.getCapacityLeft()) == 3,
                 "Lowering limit or discarding overflow changed existing stock");
         configureLimit(holder, id, 9, true);
@@ -160,7 +188,7 @@ public final class WorkshopGameTests {
             // A completed query cannot be reused.
         }
         try (var tx = holder.openTransaction()) {
-            new TownResourceManager(tx).addIfHaveCapacity(new ItemStack(Items.COAL), 2);
+            tx.insert(new ItemStack(Items.COAL), 2, false, true);
             h.assertTrue(count(holder, Items.COAL) == 2, "Nested query missed tentative stock");
         }
         h.assertTrue(count(holder, Items.COAL) == 0, "Uncommitted deposit survived");

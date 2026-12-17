@@ -220,7 +220,6 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
     /**
      * ITown resources. Including normal resources and town services. Including
      * resources gathered from town and resources gathered from player. Must be
-     * changed by TownResourceManager.
      */
     TeamTownResourceHolder resources = new TeamTownResourceHolder();
     /**

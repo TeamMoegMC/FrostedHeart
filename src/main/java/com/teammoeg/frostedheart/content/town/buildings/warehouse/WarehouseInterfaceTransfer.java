@@ -19,11 +19,8 @@
 
 package com.teammoeg.frostedheart.content.town.buildings.warehouse;
 
-import com.teammoeg.frostedheart.content.town.resource.action.IActionExecutorHandler;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActionResults;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
+import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
+import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
 
 import net.minecraft.world.item.ItemStack;
 
@@ -36,7 +33,7 @@ final class WarehouseInterfaceTransfer {
             InventoryAccess inventory,
             WarehouseInterfaceTarget[] targets,
             boolean outputAllowed,
-            IActionExecutorHandler executor,
+            TeamTownResourceHolder holder,
             int tickBudget
     ) {
         boolean changed = false;
@@ -58,10 +55,11 @@ final class WarehouseInterfaceTransfer {
 
             int requestedAmount = Math.min(amountToExport, remainingBudget);
             ItemStack offered = current.copyWithCount(requestedAmount);
-            TownResourceActions.ItemStackAction action = new TownResourceActions.ItemStackAction(
-                    offered, ResourceActionType.ADD, ResourceActionMode.MAXIMIZE);
-            TownResourceActionResults.ItemStackActionResult result = executor.execute(action);
-            int moved = Math.min(requestedAmount, result.itemStackModified().getCount());
+            int moved;
+            try (var tx = holder.openTransaction()) {
+                moved = (int) tx.insert(offered, requestedAmount, true, true);
+                tx.commit();
+            }
             if (moved > 0) {
                 ItemStack remainder = current.copy();
                 remainder.shrink(moved);
@@ -89,16 +87,14 @@ final class WarehouseInterfaceTransfer {
 
             int requestedAmount = Math.min(deficit, remainingBudget);
             ItemStack requested = target.key().toStack(requestedAmount);
-            TownResourceActions.ItemStackAction action = new TownResourceActions.ItemStackAction(
-                    requested, ResourceActionType.COST, ResourceActionMode.MAXIMIZE);
-            TownResourceActionResults.ItemStackActionResult result = executor.execute(action);
-            ItemStack extracted = result.itemStackModified();
-            if (extracted.isEmpty()) {
-                continue;
+            int moved;
+            try (var tx = holder.openTransaction()) {
+                moved = Math.min(requestedAmount, (int) Math.floor(tx.get(requested)));
+                if (moved <= 0) continue;
+                tx.extract(new ItemStackResourceKey(requested), moved);
+                tx.commit();
             }
-
-            int moved = Math.min(requestedAmount, extracted.getCount());
-            ItemStack filled = current.isEmpty() ? extracted.copyWithCount(moved) : current.copy();
+            ItemStack filled = current.isEmpty() ? requested.copyWithCount(moved) : current.copy();
             if (!current.isEmpty()) {
                 filled.grow(moved);
             }

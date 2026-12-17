@@ -82,9 +82,8 @@ public final class CraftingWorkshopGameTests {
     public static void staffedCoreCraftsThroughBaseAndRoadLossStopsIt(GameTestHelper h) {
         var f = fixture(h, "crafting-core-production", 1);
         var resources = f.town.getResourceHolder(); try (var fixtureTx = resources.openTransaction()) {
-            var manager = new TownResourceManager(fixtureTx);
-            manager.addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY, 64);
-            manager.addIfHaveCapacity(new ItemStack(Items.OAK_LOG), 4);
+            fixtureTx.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 64);
+            fixtureTx.insert(new ItemStack(Items.OAK_LOG), 4, false, true);
             fixtureTx.commit();
         }
         var installed = pattern(h, "crafting", Items.OAK_LOG); f.core.workshop().patterns().setStackInSlot(0, installed);
@@ -110,9 +109,8 @@ public final class CraftingWorkshopGameTests {
             h.assertTrue(inventory.getStackInSlot(0).isEmpty(), "Rejected pattern consumed");
         }
         try (var fixtureTx = f.town.getResourceHolder().openTransaction()) {
-            var manager = new TownResourceManager(fixtureTx);
-            manager.addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY, 64);
-        manager.addIfHaveCapacity(new ItemStack(Items.IRON_ORE), 1);
+            fixtureTx.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 64);
+        fixtureTx.insert(new ItemStack(Items.IRON_ORE), 1, false, true);
             fixtureTx.commit();
         }
         inventory.setStackInSlot(0, pattern(h, "smelting", Items.IRON_ORE));

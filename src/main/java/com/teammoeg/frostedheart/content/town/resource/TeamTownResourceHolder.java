@@ -51,9 +51,7 @@ import lombok.Getter;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * 此类用于封装resources，仅提供addUnsafe和costUnsafe两个方法来修改resources，确保在修改资源数量时，occupiedCapacity也会随之修改。
  * 为保证OccupiedCapacity本身不会被意外修改，它并非作为一个service resource储存在resources中，而是以private变量的形式存在这里。
- * 此类中提供的方法都有可能产生不应出现的数据(如负数的资源或超过上限的资源)，请使用TownResourceManager来修改资源数量。
  */
 public class TeamTownResourceHolder {
     private transient java.util.function.Consumer<Runnable> notificationDispatcher = Runnable::run;
@@ -199,9 +197,35 @@ public class TeamTownResourceHolder {
             return TeamTownResourceHolder.this.getAllBetweenLevel(type, minLevel, maxLevel);
         }
 
-        void addUnsafe(VirtualResourceAttribute key, double amount) {
+        public double insert(VirtualResourceAttribute key, double amount) {
             requireActive();
-            TeamTownResourceHolder.this.addUnsafe(key, amount);
+            if (!(amount > 0) || !Double.isFinite(amount)) return 0;
+            if (key.getType().needCapacity && amount > getCapacityLeft()) return 0;
+            addSigned(key, amount);
+            return amount;
+        }
+
+        /** Returns actual units taken within the requested levels. Caller decides whether to commit. */
+        public double extractLevels(ITownResourceType type, int min, int max, double requested, boolean ascending) {
+            requireActive();
+            if (min < 0 || max > type.getMaxLevel() || min > max || !(requested > 0)) return 0;
+            double taken = 0;
+            for (int i = 0; i <= max - min && taken < requested; i++) {
+                var attribute = type.generateAttribute(ascending ? min + i : max - i);
+                if (attribute instanceof VirtualResourceAttribute key) {
+                    taken += extract(key, requested - taken).amount();
+                } else if (attribute instanceof ItemResourceAttribute item) {
+                    var keys = new ArrayList<>(getAllItemsByResourceAttribute(item).keySet());
+                    keys.sort(Comparator.comparing(ItemStackResourceKey::toString));
+                    for (var key : keys) {
+                        double units = getResourceAmount(key, item);
+                        if (!(units > 0)) continue;
+                        taken += extract(key, (requested - taken) / units).amount() * units;
+                        if (taken >= requested) break;
+                    }
+                }
+            }
+            return taken;
         }
 
         /** Returns the amount removed from the source, including explicitly discarded overflow. */
@@ -224,28 +248,8 @@ public class TeamTownResourceHolder {
             // A shortage of general warehouse space never triggers disposal.
             double accepted = limit != null && limit.destroy() && stored == allowed ? amount : stored;
             if (!partial && accepted < amount) return 0;
-            if (stored > 0) TeamTownResourceHolder.this.addUnsafe(stack, stored);
+            if (stored > 0) addSigned(new ItemStackResourceKey(stack), stored);
             return accepted;
-        }
-
-        void costUnsafe(VirtualResourceAttribute key, double amount) {
-            requireActive();
-            TeamTownResourceHolder.this.costUnsafe(key, amount);
-        }
-
-        void costUnsafe(ItemStack itemStack, double amount) {
-            requireActive();
-            TeamTownResourceHolder.this.costUnsafe(itemStack, amount);
-        }
-
-        void costUnsafe(ItemStackResourceKey itemStack, double amount) {
-            requireActive();
-            TeamTownResourceHolder.this.costUnsafe(itemStack, amount);
-        }
-
-        void costUnsafe(ItemStack itemStack) {
-            requireActive();
-            TeamTownResourceHolder.this.costUnsafe(itemStack);
         }
 
         void set(VirtualResourceAttribute key, double amount) {
@@ -339,11 +343,9 @@ public class TeamTownResourceHolder {
         activeTransaction.remember(key, resources.containsKey(key) ? resources.getDouble(key) : null);
     }
 
-    public final TeamTownResourceActionExecutorHandler actionExecutor = new TeamTownResourceActionExecutorHandler(this);
 
     /**
      * 表示已占用的资源容量。
-     * 使用此类的中的addUnsafe和costUnsafe方法修改需要占用容量的资源时，已占用资源会随之修改。
      * 对于物品，每一个物品都占用1个容量。每一个需要占用容量的虚拟资源也占用1个容量。
      */
     private double occupiedCapacity = 0.0;
@@ -547,7 +549,6 @@ public class TeamTownResourceHolder {
      * <p>
      * 当尝试获取Attribute数量时
      * 若为ItemResourceAttribute，获取的是城镇中，所有该ItemResourceAttribute对应物品的(物品数量 * 单个物品能转化为ItemResourceAttribute数量)之和。
-     * 这也是TownResourceManager中，两种cost(ItemResourceAttribute)能消耗的最大数量。
      * 举个例子，比如城镇中，有20个铁锭、10个铁块，1个铁锭可转化为1 metal_1，1个铁块可转化为9 metal_1，使用这个get方法获取metal_1的数量，会得到20*1+10*9=110.
      * </p>
      */
@@ -682,8 +683,6 @@ public class TeamTownResourceHolder {
     /**
      * Add or subtract resource to the town. Add if amount >= 0, subtract if amount < 0.
      * Only used in this class.
-     * Use addUnsafe and costUnsafe in this package.
-     * Use methods in TownResourceManager in other classes.
      */
     private void addSigned(ITownResourceKey townResourceKey, double amount){
         rememberBeforeWrite(townResourceKey);
@@ -718,82 +717,6 @@ public class TeamTownResourceHolder {
     }
 
 
-    /**
-     * Add resource to the town without checking capacity.
-     * If you want to change the resource, please use methods in TownResourceManager.
-     */
-    private void addUnsafe(VirtualResourceAttribute key, double amount){
-        if(amount < 0){
-            throw new IllegalArgumentException("Amount putted in addUnsafe() must be positive.");
-        }
-        addSigned(key, amount);
-    }
-
-    /**
-     * Add resource to the town without checking capacity.
-     * If you want to change the resource, please use methods in TownResourceManager.
-     * @param ItemStack ItemStack to add. The count of ItemStack will be ignored.
-     * @param amount The amount that will actually be added.
-     */
-    private void addUnsafe(ItemStack ItemStack, double amount){
-        if(amount < 0) {
-            throw new IllegalArgumentException("Amount putted in addUnsafe() must be positive.");
-        }
-        addSigned(ItemStack, amount);
-    }
-
-
-    /**
-     * Add resource to the town without checking capacity.
-     * If you want to change the resource, please use methods in TownResourceManager.
-     * @param itemStack ItemStack to add. The amount will be added is the count of ItemStack
-     */
-    private void addUnsafe(ItemStack itemStack){
-        addUnsafe(itemStack, itemStack.getCount());
-    }
-
-    /**
-     * Cost resource from the town without checking resource left.
-     * If you want to change the resource, please use methods in TownResourceManager.
-     */
-    private void costUnsafe(VirtualResourceAttribute key, double amount){
-        if(amount < 0){
-            throw new IllegalArgumentException("Amount putted in costUnsafe() must be positive.");
-        }
-        addSigned(key, -amount);
-    }
-
-    /**
-     * Cost resource from the town without checking resource left.
-     * If you want to change the resource, please use methods in TownResourceManager.
-     * @param itemStack ItemStack to cost. The count of ItemStack will be ignored.
-     * @param amount The amount that will actually be cost.
-     */
-    private void costUnsafe(ItemStack itemStack, double amount){
-        if(amount < 0){
-            throw new IllegalArgumentException("Amount putted in costUnsafe() must be positive.");
-        }
-        addSigned(itemStack, -amount);
-    }
-    private void costUnsafe(ItemStackResourceKey itemStack, double amount){
-        if(amount < 0){
-            throw new IllegalArgumentException("Amount putted in costUnsafe() must be positive.");
-        }
-        addSigned(itemStack, -amount);
-    }
-
-    /**
-     * Cost resource from the town without checking resource left.
-     * If you want to change the resource, please use methods in TownResourceManager.
-     * @param itemStack ItemStack to cost. The amount will be cost is the count of ItemStack
-     */
-    private void costUnsafe(ItemStack itemStack){
-        costUnsafe(itemStack, itemStack.getCount());
-    }
-
-    /**
-     * Set resource.
-     */
     private void set(VirtualResourceAttribute key, double amount){
         double different = amount - get(key);
         this.addSigned(key, different);

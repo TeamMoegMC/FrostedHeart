@@ -27,9 +27,6 @@ import com.teammoeg.frostedheart.content.town.ITown;
 import com.teammoeg.frostedheart.content.town.block.OccupiedZoneInfo;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceType;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
@@ -124,8 +121,10 @@ public class WarehouseBuilding extends AbstractTownBuilding {
 	 */
 	public void addCapacity(ITown town) {
 		//town.getResourceManager().addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), capacity);
-		TownResourceActions.VirtualResourceAttributeAction action = new TownResourceActions.VirtualResourceAttributeAction(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), capacity, ResourceActionType.ADD, ResourceActionMode.ATTEMPT);
-		town.getActionExecutorHandler().execute(action);
+		try (var tx = town.getResourceHolder().openTransaction()) {
+			tx.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), capacity);
+			tx.commit();
+		}
 	}
 
 	public int getVolume() {

@@ -44,10 +44,6 @@ import com.teammoeg.frostedheart.content.town.building.ITownTemperatureBuilding;
 import com.teammoeg.frostedheart.content.town.building.TownProductionReportItem;
 import com.teammoeg.frostedheart.content.town.building.TownProductionStopReason;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActionResults;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import com.teammoeg.frostedheart.content.town.terrainresource.TerrainResourceType;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
@@ -331,16 +327,12 @@ public class HuntingBaseBuilding extends AbstractTownResidentWorkBuilding implem
         Map<Item, double[]> reportAmounts = new HashMap<>();
         for (Map.Entry<Item, Integer> entry : merged.entrySet()) {
             ItemStack batch = new ItemStack(entry.getKey(), entry.getValue());
-            TownResourceActionResults.ItemResourceActionResult result =
-                    teamTown.getActionExecutorHandler().execute(
-                    new TownResourceActions.ItemResourceAction(
-                            batch,
-                            ResourceActionType.ADD,
-                            entry.getValue(),
-                            ResourceActionMode.MAXIMIZE
-                    )
-            );
-            reportAmounts.put(entry.getKey(), new double[]{entry.getValue(), result.modifiedAmount()});
+            double added;
+            try (var tx = teamTown.getResourceHolder().openTransaction()) {
+                added = tx.insert(batch, entry.getValue(), true, false);
+                tx.commit();
+            }
+            reportAmounts.put(entry.getKey(), new double[]{entry.getValue(), added});
         }
 
         // 6. 扣除对应的野外猎物储量（无论仓库是否满，猎物已猎杀）

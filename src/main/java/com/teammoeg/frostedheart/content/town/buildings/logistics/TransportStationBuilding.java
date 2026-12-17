@@ -38,10 +38,6 @@ import com.teammoeg.frostedheart.content.town.building.TownProductionStopReason;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceType;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActionResults;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
 import lombok.Getter;
@@ -224,21 +220,18 @@ public class TransportStationBuilding extends AbstractTownResidentWorkBuilding {
             return false;
         }
 
-        TownResourceActionResults.VirtualResourceAttributeActionResult actionResult =
-                teamTown.getActionExecutorHandler().execute(
-                        new TownResourceActions.VirtualResourceAttributeAction(
-                                VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0),
-                                result.producedCapacity(),
-                                ResourceActionType.ADD,
-                                ResourceActionMode.ATTEMPT));
-        double added = actionResult.modifiedAmount();
+        double added;
+        try (var tx = teamTown.getResourceHolder().openTransaction()) {
+            added = tx.insert(VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0), result.producedCapacity());
+            tx.commit();
+        }
         if (added > TeamTownResourceHolder.DELTA) {
             recordCompletedTransportWork(workingResidents);
         }
         setDailyReport(new TransportStationDailyReport(
                 true, result.workerCount(), result.totalProductivity(),
                 result.producedCapacity(), added,
-                actionResult.allModified()
+                added == result.producedCapacity()
                         ? TownProductionStopReason.NONE
                         : TownProductionStopReason.RESOURCE_REJECTED));
         return added > TeamTownResourceHolder.DELTA;

@@ -50,10 +50,9 @@ public final class BlacksmithGameTests {
     }
     private static void stock(Fixture f) {
         try (var fixtureTx = f.town.getResourceHolder().openTransaction()) {
-            var manager = new TownResourceManager(fixtureTx);
-            manager.addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY,1000);
-        manager.addIfHaveCapacity(new ItemStack(Items.IRON_ORE),100);
-            manager.addIfHaveCapacity(new ItemStack(Items.GOLD_ORE),100);
+            fixtureTx.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0),1000);
+        fixtureTx.insert(new ItemStack(Items.IRON_ORE), 100, false, true);
+            fixtureTx.insert(new ItemStack(Items.GOLD_ORE), 100, false, true);
             fixtureTx.commit();
         }
     }
@@ -86,14 +85,14 @@ public final class BlacksmithGameTests {
         h.assertTrue(f.town.getResourceHolder().read(view -> view.get(new ItemStack(Items.IRON_ORE)))==100,"Cooking without fuel");
         var holder = f.town.getResourceHolder();
         try (var fixtureTx = holder.openTransaction()) {
-            new TownResourceManager(fixtureTx).addIfHaveCapacity(new ItemStack(Items.CHARCOAL), 1);
+            fixtureTx.insert(new ItemStack(Items.CHARCOAL), 1, false, true);
             fixtureTx.commit();
         }
         holder.demands.set(com.teammoeg.frostedheart.content.town.resource.TownDemand.FUEL,
                 java.util.List.of(new net.minecraft.resources.ResourceLocation("minecraft:coal"),
                         new net.minecraft.resources.ResourceLocation("minecraft:charcoal")));
         try (var fixtureTx = f.town.getResourceHolder().openTransaction()) {
-            new TownResourceManager(fixtureTx).addIfHaveCapacity(new ItemStack(Items.COAL),1);
+            fixtureTx.insert(new ItemStack(Items.COAL), 1, false, true);
             fixtureTx.commit();
         }
         f.core.tick();h.assertTrue(f.core.workshop().recipe(0).threads()==1 && f.core.workshop().recipe(1).threads()==0 && f.core.workshop().recipe(2).threads()==1,"One furnace supplied multiple smelting threads or stole blast capacity");
@@ -110,7 +109,7 @@ public final class BlacksmithGameTests {
     public static void blastFurnaceCannotRunSmeltingWithoutFurnace(GameTestHelper h) {
         var f=fixture(h,"smith-blast-only",0,1);stock(f);f.building.addResident(worker(f,0));
         try (var fixtureTx = f.town.getResourceHolder().openTransaction()) {
-            new TownResourceManager(fixtureTx).addIfHaveCapacity(new ItemStack(Items.CHARCOAL),1);
+            fixtureTx.insert(new ItemStack(Items.CHARCOAL), 1, false, true);
             fixtureTx.commit();
         }
         f.core.workshop().patterns().setStackInSlot(0,pattern(h,"smelting",Items.IRON_ORE));f.core.workshop().patterns().setStackInSlot(1,pattern(h,"blasting",Items.IRON_ORE));
@@ -126,9 +125,8 @@ public final class BlacksmithGameTests {
         h.assertTrue(slots.isItemValid(0,pattern(h,"smelting",Items.IRON_ORE)) && slots.isItemValid(0,pattern(h,"blasting",Items.IRON_ORE)),"Cooking pattern rejected");
         var crafting=pattern(h,"crafting",Items.OAK_LOG);h.assertTrue(!slots.isItemValid(0,crafting) && !slots.insertItem(0,crafting,false).isEmpty(),"Crafting pattern accepted");
         try (var fixtureTx = f.town.getResourceHolder().openTransaction()) {
-            var manager = new TownResourceManager(fixtureTx);
-            manager.addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY,100);
-            manager.addIfHaveCapacity(new ItemStack(Items.OAK_LOG),1);
+            fixtureTx.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0),100);
+            fixtureTx.insert(new ItemStack(Items.OAK_LOG), 1, false, true);
             fixtureTx.commit();
         }
         slots.setStackInSlot(0,crafting);for(int i=0;i<20;i++)f.core.tick();

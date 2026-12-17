@@ -14,7 +14,7 @@ This document records invariants that are easy to violate when extending the tow
 
 `TownBuildingStore` owns logical building records and exposes a read-only resolved map. Disk storage uses `BuildingRecordsCodec.DISK`; the management baseline uses `TeamTownData.MANAGEMENT_CODEC`, while known-building deltas retain `ITownBuilding.CODEC`. Physical cores use `TeamTown.onCorePlaced`, `ensureCoreBound`, and `onCoreRemoved`; getters do not create records. Removal must use the facade so assignments, recovery intent, plans, retained records, mine links and derived capacity are cleaned together. See [building-data.md](building-data.md) for the format and lifecycle contract.
 
-Resource mutations use `TeamTownResourceActionExecutorHandler` and `TownResourceActions`. `TownResourceManager` and direct `addUnsafe` or `costUnsafe` calls are not extension APIs.
+Open a transaction with `TeamTownResourceHolder.openTransaction()`, check the amounts returned by `insert`, `extract` or `extractLevels`, and commit only when the caller accepts the result.
 
 The current file layout, server binding, migration, automatic scheduling and synchronization recovery are owned by [persistence-and-runtime.md](persistence-and-runtime.md).
 
@@ -46,7 +46,7 @@ Inside `TeamTownData#buildingsWork`, service reconstruction has a stricter neste
 
 1. `TeamTownResourceHolder#resetAllServices` clears all service resources, including `MAX_CAPACITY` and `TRANSPORT_CAPACITY`.
 2. `TeamTownData#reloadMaxCapacity` rebuilds warehouse capacity.
-3. Every non-house building whose `shouldRunDailySettlement()` is true executes once in descending work-priority order, with x/y/z coordinate order breaking ties. A workable `TransportStationBuilding` adds its deterministic output through `TownResourceActions.VirtualResourceAttributeAction`; it never writes the holder directly.
+3. Every non-house building whose `shouldRunDailySettlement()` is true executes once in descending work-priority order, with x/y/z coordinate order breaking ties. A workable `TransportStationBuilding` adds its deterministic output through `TeamTownResourceHolder.Transaction.insert`; it never writes the holder directly.
 4. `TeamTownData#finishDailyTransportSettlement` snapshots town total transport capacity and the reservation map's current nominal reserved capacity into `TownTransportState.DailyReport`.
 
 `RESEARCH_LABOR` is the leveled daily service of research institutes (level = researcher education 0–5); `resetAllServices` clears every level. Right after `buildingsWork`, `TownResearchSettlement.settle` reads the levels into a `ResearchLaborPool`, lets `KnowledgeService.workLabor` assign it to labor requirements (drawing daily items through `TownResearchSupplies`), rolls the day's association for the idle labor, and records the team's `LaborReport` in knowledge state. A morning with no labor at all only replaces a report that still shows labor with an empty one (`retireReport`), once. It writes no town state of its own and logs, rather than propagates, knowledge-side failures. Institutes also register the `KnowledgeCapacity` provider in common setup; see [town-model.md §24](town-model.md).

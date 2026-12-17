@@ -37,9 +37,6 @@ import com.teammoeg.frostedheart.content.town.buildings.institute.ResearchInstit
 import com.teammoeg.frostedheart.content.town.buildings.institute.TownResearchSupplies;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceType;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedresearch.FRConfig;
 import com.teammoeg.frostedresearch.FRContents;
@@ -276,10 +273,11 @@ public final class ResearchInstituteGameTests {
 
     private static TownResearchSupplies warehouseWithPaper(GameTestHelper helper, String name, double paper) {
         TeamTown town = TownBuildingGameTests.newTeam(helper, name).getData(FHSpecialDataTypes.TOWN_DATA).createTeamTown();
-        town.getActionExecutorHandler().execute(new TownResourceActions.VirtualResourceAttributeAction(
-                VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 1000, ResourceActionType.ADD, ResourceActionMode.ATTEMPT));
-        town.getActionExecutorHandler().execute(new TownResourceActions.ItemResourceAction(
-                new ItemStack(Items.PAPER), ResourceActionType.ADD, paper, ResourceActionMode.ATTEMPT));
+        try (var tx = town.getResourceHolder().openTransaction()) {
+            tx.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 1000);
+            tx.insert(new ItemStack(Items.PAPER), paper, false, true);
+            tx.commit();
+        }
         return new TownResearchSupplies(town);
     }
 

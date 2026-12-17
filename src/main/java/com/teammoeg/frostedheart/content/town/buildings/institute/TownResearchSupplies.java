@@ -29,10 +29,6 @@ import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
 import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActionResults;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
 import com.teammoeg.frostedresearch.knowledge.labor.ResearchSupplies;
 
@@ -88,13 +84,12 @@ public final class TownResearchSupplies implements ResearchSupplies {
             }
             if (wanted > TeamTownResourceHolder.DELTA) return false;
         }
-        for (Map.Entry<ItemStackResourceKey, Double> use : plan) {
-            TownResourceActionResults.ItemResourceActionResult result = town.getActionExecutorHandler().execute(
-                    new TownResourceActions.ItemResourceAction(use.getKey().toItemStack(), ResourceActionType.COST,
-                            use.getValue(), ResourceActionMode.MAXIMIZE));
-            if (result.modifiedAmount() + TeamTownResourceHolder.DELTA < use.getValue())
-                FHMain.LOGGER.warn("Research labor took {} of {} {} that the warehouse listed", result.modifiedAmount(),
-                        use.getValue(), BuiltInRegistries.ITEM.getKey(use.getKey().getItem()));
+        try (var tx = town.getResourceHolder().openTransaction()) {
+            for (var use : plan) {
+                if (tx.extract(use.getKey(), use.getValue()).amount() + TeamTownResourceHolder.DELTA < use.getValue())
+                    return false;
+            }
+            tx.commit();
         }
         return true;
     }
