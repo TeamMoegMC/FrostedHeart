@@ -68,6 +68,148 @@ public final class WorkshopGameTests {
         }
     }
 
+    private static TeamTownResourceHolder.TransactionListener trace(List<String> events, String id) {
+        return new TeamTownResourceHolder.TransactionListener() {
+            @Override public void onCommit() { events.add("+" + id); }
+            @Override public void onRollback() { events.add("-" + id); }
+        };
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void childrenPublishAfterFinalCommit(GameTestHelper h) {
+        var holder = stock(10);
+        var events = new ArrayList<String>();
+        holder.setChangeListener(event -> events.add("stock"));
+        var coal = new ItemStack(Items.COAL);
+        try (var parent = holder.openTransaction()) {
+            holder.insert(coal, 1, false, true);
+            try (var child = parent.openChild()) {
+                child.addListener(trace(events, "child"));
+                holder.insert(coal, 2, false, true);
+                try (var nested = child.openChild()) {
+                    nested.addListener(trace(events, "nested"));
+                    nested.commit();
+                }
+                child.commit();
+            }
+            h.assertTrue(events.isEmpty(), "Premature child notification");
+            try (var child = parent.openChild()) {
+                child.addListener(trace(events, "a"));
+                holder.insert(coal, 4, false, true);
+                child.addListener(trace(events, "b"));
+            }
+            h.assertTrue(holder.get(coal) == 3 && events.equals(List.of("-b", "-a")), "Child rollback leaked");
+            parent.addListener(trace(events, "parent"));
+            parent.commit();
+        }
+        h.assertTrue(events.equals(List.of("-b", "-a", "+child", "+nested", "+parent", "stock")),
+                "Inventory notification must follow all commit listeners");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void failedCommitSkipsInventoryNotification(GameTestHelper h) {
+        var holder = stock(10);
+        var events = new ArrayList<String>();
+        holder.setChangeListener(event -> events.add("stock"));
+        var failure = new IllegalStateException("commit callback");
+        try (var parent = holder.openTransaction()) {
+            try (var child = parent.openChild()) {
+                holder.insert(new ItemStack(Items.COAL), 1, false, true);
+                child.addListener(new TeamTownResourceHolder.TransactionListener() {
+                    @Override public void onCommit() { throw failure; }
+                });
+                child.commit();
+            }
+            parent.commit();
+            throw new AssertionError("Missing callback failure");
+        } catch (IllegalStateException ex) {
+            if (ex != failure) throw ex;
+        }
+        h.assertTrue(events.isEmpty(), "Failed callback published stock");
+        add(holder, Items.COAL, 1);
+        h.assertTrue(events.equals(List.of("stock")), "Next transaction missed its notification");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void inventoryWritesApplyOnlyOnce(GameTestHelper h) {
+        var holder = stock(10);
+        var stack = new ItemStack(Items.COAL);
+        var key = new ItemStackResourceKey(stack);
+        var events = new ArrayList<Object>();
+        holder.setChangeListener(events::add);
+        try (var tx = holder.openTransaction()) {
+            holder.insert(stack, 3, false, true);
+            holder.extract(key, 3);
+            tx.commit();
+        }
+        h.assertTrue(events.isEmpty() && holder.getCapacityLeft() == 10, "Net-zero write published");
+        try (var tx = holder.openTransaction()) {
+            holder.insert(stack, 5, false, true);
+            holder.extract(key, 2);
+            h.assertTrue(holder.get(key) == 3 && events.isEmpty(), "Write not immediately visible");
+            tx.commit();
+        }
+        h.assertTrue(holder.get(key) == 3 && holder.getCapacityLeft() == 7 && events.size() == 1,
+                "Commit reapplied inventory changes");
+        try (var tx = holder.openTransaction()) {
+            holder.extract(key, 3);
+        }
+        h.assertTrue(holder.get(key) == 3 && holder.getCapacityLeft() == 7 && events.size() == 1,
+                "Rollback lost stock or emitted a notification");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void transactionListenerOrder(GameTestHelper h) {
+        var holder = stock(10);
+        var events = new ArrayList<String>();
+        try (var outer = holder.openTransaction()) {
+            outer.addListener(trace(events, "a"));
+            try (var inner = holder.openTransaction()) {
+                inner.addListener(trace(events, "b"));
+                inner.commit();
+            }
+            h.assertTrue(events.isEmpty(), "Nested commit published early");
+            outer.addListener(trace(events, "c"));
+            outer.commit();
+        }
+        h.assertTrue(events.equals(List.of("+a", "+b", "+c")), "Commit order or duplicate close");
+        events.clear();
+        try (var outer = holder.openTransaction()) {
+            outer.addListener(trace(events, "a"));
+            try (var inner = holder.openTransaction()) {
+                inner.addListener(trace(events, "b"));
+                inner.commit();
+            }
+            try (var inner = holder.openTransaction()) {
+                inner.addListener(trace(events, "c"));
+            }
+            h.assertTrue(events.equals(List.of("-c")), "Inner rollback escaped scope");
+        }
+        h.assertTrue(events.equals(List.of("-c", "-b", "-a")), "Rollback order");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void rollbackSurvivesListenerFailure(GameTestHelper h) {
+        var holder = stock(10);
+        var failure = new IllegalStateException("listener failed");
+        try (var tx = holder.openTransaction()) {
+            holder.insert(new ItemStack(Items.COAL), 2, false, true);
+            tx.addListener(new TeamTownResourceHolder.TransactionListener() {
+                @Override public void onRollback() { throw failure; }
+            });
+        } catch (IllegalStateException ex) {
+            if (ex != failure) throw ex;
+            h.assertTrue(holder.getCapacityLeft() == 10 && count(holder, Items.COAL) == 0, "Incomplete rollback");
+            h.succeed();
+            return;
+        }
+        throw new AssertionError("Listener failure swallowed");
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void rejectedOutputRollsBackCraft(GameTestHelper h) {
         var holder = stock(2);

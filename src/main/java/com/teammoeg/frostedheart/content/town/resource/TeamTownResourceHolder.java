@@ -81,7 +81,7 @@ public class TeamTownResourceHolder {
     private transient Transaction activeTransaction;
 
     /**
-     * 同一仓储、同一线程内同步使用。仓库立即执行操作，事务只记录撤销所需的旧值。
+     * 同一仓储、同一线程内同步使用。仓库立即执行操作，事务通过监听器处理提交与回滚。
      * 用 try-with-resources 管理作用域，检查动作结果后显式提交，否则自动回滚。
      */
     public Transaction openTransaction() {
@@ -91,64 +91,91 @@ public class TeamTownResourceHolder {
 
     public record Extraction<K extends ITownResourceKey>(K key, double amount) {}
 
-    // One entry per mutation. A null key denotes a capacity or rule change only.
-    private interface UndoEntry {}
-    private record RestoreSource(Runnable restore) implements UndoEntry {}
-    private record Undo(ITownResourceKey key, Double previous, double capacity,
-                        Map<ResourceLocation, ItemLimit> limits) implements UndoEntry {}
+    public interface TransactionListener {
+        default void onCommit() {}
+        default void onRollback() {}
+    }
 
     public final class Transaction implements AutoCloseable {
         private final Transaction parent = activeTransaction;
-        private final ArrayList<UndoEntry> log = parent == null ? new ArrayList<>() : parent.log;
-        private final int start = log.size();
+        private final List<TransactionListener> listeners = new ArrayList<>();
         private boolean closed;
 
         private Transaction() {}
 
-        /** Restore the source of a transfer if this transaction or its parent rolls back. */
-        public void onRollback(Runnable restore) {
-            if (activeTransaction != this) throw new IllegalStateException("Inactive transaction");
-            log.add(new RestoreSource(Objects.requireNonNull(restore)));
+        public Transaction openChild() {
+            if (activeTransaction != this) throw new IllegalStateException("Inactive parent transaction");
+            return openTransaction();
         }
 
-        private void finish() {
-            if (activeTransaction != this) throw new IllegalStateException("Close transactions in reverse order");
-            activeTransaction = parent;
-            closed = true;
+        public void addListener(TransactionListener listener) {
+            if (activeTransaction != this) throw new IllegalStateException("Inactive transaction");
+            listeners.add(Objects.requireNonNull(listener));
         }
 
         public void commit() {
-            finish();
-            if (parent != null) return;
-            // Publish each net change once, even when several operations touched the same key.
-            var first = new LinkedHashMap<ITownResourceKey, Double>();
-            for (var entry : log) {
-                if (!(entry instanceof Undo undo)) continue;
-                if (undo.key != null) first.putIfAbsent(undo.key, undo.previous == null ? 0d : undo.previous);
-            }
-            log.clear();
-            first.forEach((key, old) -> {
-                if (resources.getDouble(key) != old) publishChange(key);
-            });
+            finish(true);
         }
 
         @Override public void close() {
-            if (closed) return;
-            finish();
-            while (log.size() > start) {
-                var entry = log.remove(log.size() - 1);
-                if (entry instanceof RestoreSource source) {
-                    source.restore.run();
-                    continue;
-                }
-                var undo = (Undo) entry;
-                occupiedCapacity = undo.capacity;
-                limits = undo.limits;
-                if (undo.key == null) continue;
-                if (undo.previous == null) resources.removeDouble(undo.key);
-                else resources.put(undo.key, undo.previous.doubleValue());
-                if (undo.key instanceof ItemStackResourceKey) markVirtualItemsDirty();
+            if (!closed) finish(false);
+        }
+
+        private void finish(boolean commit) {
+            if (activeTransaction != this) throw new IllegalStateException("Close transactions in reverse order");
+            activeTransaction = parent;
+            closed = true;
+            if (commit && parent != null) {
+                parent.listeners.addAll(listeners);
+                listeners.clear();
+                return;
             }
+            // Detach the root batch before callbacks can start another transaction.
+            var changes = commit ? pendingChanges : null;
+            if (commit) pendingChanges = new LinkedHashMap<>();
+            // One failing callback must not prevent the remaining participants from finishing.
+            RuntimeException failure = null;
+            for (int i = 0; i < listeners.size(); i++) {
+                try {
+                    if (commit) listeners.get(i).onCommit();
+                    else listeners.get(listeners.size() - 1 - i).onRollback();
+                } catch (RuntimeException ex) {
+                    if (failure == null) failure = ex;
+                    else if (failure != ex) failure.addSuppressed(ex);
+                }
+            }
+            listeners.clear();
+            if (failure != null) throw failure;
+            if (commit) changes.forEach((key, original) -> {
+                if (resources.getDouble(key) != original) publishChange(key);
+            });
+        }
+    }
+
+    // Only the first write to a key publishes its net change. A nested rollback releases its claim.
+    private transient Map<ITownResourceKey, Double> pendingChanges = new LinkedHashMap<>();
+
+    private final class InventoryChange implements TransactionListener {
+        private final ITownResourceKey key;
+        private final Double previous;
+        private final double capacity = occupiedCapacity;
+        private final Map<ResourceLocation, ItemLimit> previousLimits = limits;
+        private final boolean first;
+
+        private InventoryChange(ITownResourceKey key) {
+            this.key = key;
+            previous = key != null && resources.containsKey(key) ? resources.getDouble(key) : null;
+            first = key != null && pendingChanges.putIfAbsent(key, previous == null ? 0d : previous) == null;
+        }
+
+        @Override public void onRollback() {
+            occupiedCapacity = capacity;
+            limits = previousLimits;
+            if (key == null) return;
+            if (first) pendingChanges.remove(key);
+            if (previous == null) resources.removeDouble(key);
+            else resources.put(key, previous.doubleValue());
+            if (key instanceof ItemStackResourceKey) markVirtualItemsDirty();
         }
     }
 
@@ -158,8 +185,7 @@ public class TeamTownResourceHolder {
 
     private void rememberBeforeWrite(ITownResourceKey key) {
         requireTransaction();
-        Double previous = key != null && resources.containsKey(key) ? resources.getDouble(key) : null;
-        activeTransaction.log.add(new Undo(key, previous, occupiedCapacity, limits));
+        activeTransaction.addListener(new InventoryChange(key));
     }
 
     public double getOccupiedCapacity() { return occupiedCapacity; }

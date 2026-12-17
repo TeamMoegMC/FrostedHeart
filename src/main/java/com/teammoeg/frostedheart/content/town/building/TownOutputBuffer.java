@@ -55,7 +55,9 @@ public final class TownOutputBuffer {
                 amounts[1] += accepted;
             }
             var previous = pending;
-            tx.onRollback(() -> pending = previous);
+            tx.addListener(new TeamTownResourceHolder.TransactionListener() {
+                @Override public void onRollback() { pending = previous; }
+            });
             pending = remaining;
             tx.commit();
         }
