@@ -1,6 +1,9 @@
 package com.teammoeg.frostedheart.content.town;
 
 import java.util.*;
+import com.teammoeg.frostedheart.content.town.buildings.mine.MineBaseBuilding;
+import com.teammoeg.frostedheart.content.town.buildings.hunting.HuntingBaseBuilding;
+import net.minecraft.core.BlockPos;
 import com.teammoeg.frostedheart.content.town.resident.ResidentPublicMenuModel;
 import com.teammoeg.frostedheart.content.town.resident.ResidentNutrition;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
@@ -63,6 +66,65 @@ public final class WorkshopGameTests {
             tx.commit();
             return accepted == stack.getCount();
         }
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void rejectedOutputRollsBackCraft(GameTestHelper h) {
+        var holder = stock(2);
+        add(holder, Items.IRON_ORE, 1);
+        var iron = new ResourceLocation("minecraft:iron_ingot");
+        configureLimit(holder, iron, 0, false);
+        var engine = new WorkshopEngine(1, () -> {});
+        engine.patterns().setStackInSlot(0, pattern(h, SMELTING, grid(Items.IRON_ORE)));
+        enable(engine);
+        tick(h, engine, holder, 1, 1);
+        h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.FULL
+                && count(holder, Items.IRON_ORE) == 1 && count(holder, Items.IRON_INGOT) == 0
+                && holder.getCapacityLeft() == 1, "Rejected output did not restore ingredients");
+        configureLimit(holder, iron, -1, false);
+        tick(h, engine, holder, 1, 1);
+        h.assertTrue(count(holder, Items.IRON_INGOT) == 1, "Unblocked craft did not retry");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void blockedProduction(GameTestHelper h) {
+        var warehouse = stock(2);
+        var stack = new ItemStack(Items.COAL);
+        stack.getOrCreateTag().putInt("batch", 7);
+        var key = new ItemStackResourceKey(stack);
+        var mine = new MineBaseBuilding(BlockPos.ZERO);
+        var buffer = mine.getOutputBuffer();
+        buffer.add(key, 3.5);
+        try (var outer = warehouse.openTransaction()) {
+            buffer.deliver(warehouse);
+            h.assertTrue(buffer.amount() == 1.5 && warehouse.get(key) == 2, "Wrong overflow");
+        }
+        h.assertTrue(buffer.amount() == 3.5 && warehouse.get(key) == 0, "Transfer rollback lost stock");
+        buffer.deliver(warehouse);
+        var ops = NbtOps.INSTANCE;
+        var saved = MineBaseBuilding.CODEC.encodeStart(ops, mine).result().orElseThrow();
+        var loaded = MineBaseBuilding.CODEC.parse(ops, saved).result().orElseThrow().getOutputBuffer();
+        loaded.deliver(warehouse);
+        h.assertTrue(loaded.items().get(key) == 1.5, "Blocked ore lost on reload or retry");
+        try (var tx = warehouse.openTransaction()) {
+            warehouse.extract(key, 2);
+            tx.commit();
+        }
+        loaded.deliver(warehouse);
+        h.assertTrue(!loaded.blocked() && warehouse.get(key) == 1.5, "Retry failed");
+        var hunt = new HuntingBaseBuilding(BlockPos.ZERO);
+        hunt.getOutputBuffer().add(key, 3);
+        var huntTag = HuntingBaseBuilding.CODEC.encodeStart(ops, hunt).result().orElseThrow();
+        var pending = HuntingBaseBuilding.CODEC.parse(ops, huntTag).result().orElseThrow().getOutputBuffer();
+        configureLimit(warehouse, new ResourceLocation("minecraft:coal"), 0, false);
+        pending.deliver(warehouse);
+        h.assertTrue(pending.amount() == 3, "Limit lost loot");
+        configureLimit(warehouse, new ResourceLocation("minecraft:coal"), 0, true);
+        var report = pending.deliver(warehouse);
+        h.assertTrue(!pending.blocked() && report.get(0).stored() == 3 && warehouse.get(key) == 1.5,
+                "Warehouse disposal leaked into production");
+        h.succeed();
     }
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
@@ -151,8 +213,6 @@ public final class WorkshopGameTests {
         }
         configureLimit(holder, id, 4, true);
         var adapter = new TownWorkshopStock(holder);
-        h.assertTrue(adapter.fits(List.of(), List.of(tagged), 4) && holder.get(tagged) == 1,
-                "Preview changed inventory");
         h.assertTrue(adapter.exchange(List.of(), List.of(tagged)) && holder.get(tagged) == 2,
                 "Workshop failed to discard overflow");
         var codec = TeamTownResourceHolder.CODEC;
@@ -281,7 +341,7 @@ public final class WorkshopGameTests {
         var inputs = List.of(new ItemStack(Items.COAL), new ItemStack(Items.STICK, 3));
         h.assertTrue(!adapter.exchange(inputs, List.of()), "Workshop accepted partial payment");
         h.assertTrue(count(holder, Items.COAL) == 1 && count(holder, Items.STICK) == 2
-                && adapter.capacityLeft() == 1, "Partial payment did not roll back");
+                && holder.getCapacityLeft() == 1, "Partial payment did not roll back");
         var key = new ItemStackResourceKey(new ItemStack(Items.STICK));
         try (var tx = holder.openTransaction()) {
             var taken = holder.extract(key, 3);
@@ -289,7 +349,7 @@ public final class WorkshopGameTests {
             h.assertTrue(holder.extract(key, 1).amount() == 0, "Empty stock charged twice");
             tx.commit();
         }
-        h.assertTrue(count(holder, Items.STICK) == 0 && adapter.capacityLeft() == 3, "Partial commit lost");
+        h.assertTrue(count(holder, Items.STICK) == 0 && holder.getCapacityLeft() == 3, "Partial commit lost");
         var capacity = VirtualResourceType.MAX_CAPACITY.generateAttribute(0);
         try (var tx = holder.openTransaction()) {
             var taken = holder.extract(capacity, 6);
@@ -310,7 +370,7 @@ public final class WorkshopGameTests {
         h.assertTrue(!adapter.exchange(inputs, List.of(new ItemStack(Items.STICK), new ItemStack(Items.APPLE, 2))),
                 "Accepted overflowing second output");
         h.assertTrue(count(holder, Items.COAL) == 1 && count(holder, Items.STICK) == 0
-                && adapter.capacityLeft() == 1 && events.isEmpty(), "Failed exchange leaked changes");
+                && holder.getCapacityLeft() == 1 && events.isEmpty(), "Failed exchange leaked changes");
         try (var outer = holder.openTransaction()) {
             h.assertTrue(adapter.exchange(inputs, outputs), "Nested exchange failed");
             h.assertTrue(count(holder, Items.STICK) == 1 && events.isEmpty(), "Nested commit published early");

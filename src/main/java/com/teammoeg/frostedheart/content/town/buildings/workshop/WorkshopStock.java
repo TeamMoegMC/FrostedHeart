@@ -28,9 +28,5 @@ import net.minecraft.world.item.ItemStack;
 public interface WorkshopStock {
     Map<ItemStackResourceKey, Long> snapshot();
     default int fuelPriority(ItemStackResourceKey key) { return 0; }
-    double capacityLeft();
-    default boolean fits(List<ItemStack> inputs, List<ItemStack> outputs, long net) {
-        return capacityLeft() >= net;
-    }
     boolean exchange(List<ItemStack> inputs, List<ItemStack> outputs);
 }

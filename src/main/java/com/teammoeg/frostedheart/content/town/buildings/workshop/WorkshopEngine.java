@@ -98,12 +98,16 @@ public final class WorkshopEngine {
         }
         if (stock == null) return;
         List<Integer> ready = new ArrayList<>();
+        var selections = new HashMap<Integer, Selection>();
         Map<net.minecraft.resources.ResourceLocation,Integer> capacity = new HashMap<>();
         for (int i = 0; i < recipes.length; i++) {
             WorkshopRecipe recipe = recipes[i];
             if (recipe == null || !recipe.runnable() || !accepts.test(recipe.pattern)) continue;
             int limit = Math.max(0, threadsPerType.applyAsInt(recipe.pattern));
-            if (limit == 0 || plan(level, stock, recipe) == null) continue;
+            if (limit == 0) continue;
+            var selection = plan(level, stock, recipe);
+            if (selection == null) continue;
+            selections.put(i, selection);
             recipe.state = WorkshopRecipe.State.WAITING;
             ready.add(i); capacity.merge(recipe.pattern.type(), limit, Math::min);
         }
@@ -118,25 +122,23 @@ public final class WorkshopEngine {
             recipe.progress = Math.min(Long.MAX_VALUE - recipe.threads, recipe.progress) + recipe.threads;
             dirty = true;
             while (recipe.progress >= duration) {
-                List<ItemStack> inputs = plan(level, stock, recipe);
-                if (inputs == null) { recipe.progress = duration; break; }
-                var simulation = PatternTypes.simulate(recipe.pattern.type(), level, inputs);
-                List<ItemStack> costs = inputs;
-                if (requiresCoal && fuelLeft == 0) {
-                    var remaining = new HashMap<>(stock.snapshot());
-                    TownWorkshopStock.aggregate(inputs).forEach((key, count) -> remaining.merge(key, -count, Long::sum));
-                    ItemStack coal = fuel(stock, remaining);
-                    if (coal.isEmpty()) { recipe.state = WorkshopRecipe.State.SHORTAGE; break; }
-                    costs = new ArrayList<>(inputs);
-                    costs.add(coal);
-                }
+                var selection = selections.remove(ready.get(n));
+                if (selection == null) selection = plan(level, stock, recipe);
+                if (selection == null) { recipe.progress = duration; break; }
+                var simulation = PatternTypes.simulate(recipe.pattern.type(), level, selection.inputs());
                 if (simulation.isEmpty() || !simulation.get().recipe().equals(recipe.pattern.recipe())
-                        || !sameOutputs(recipe.pattern.outputs(), simulation.get().outputs())
-                        || !fits(stock, recipe, costs, simulation.get().outputs())
-                        || !stock.exchange(costs, simulation.get().outputs())) {
-                    if (recipe.state == WorkshopRecipe.State.RUNNING) recipe.state = WorkshopRecipe.State.BLOCKED;
-                    recipe.progress = duration; break;
+                        || !sameOutputs(recipe.pattern.outputs(), simulation.get().outputs())) {
+                    recipe.state = WorkshopRecipe.State.BLOCKED;
+                    recipe.progress = duration;
+                    break;
                 }
+                if (!stock.exchange(selection.costs(), simulation.get().outputs())) {
+                    recipe.state = WorkshopRecipe.State.FULL;
+                    recipe.progress = duration;
+                    break;
+                }
+                // A committed craft changes the candidates for all remaining recipes.
+                selections.clear();
                 if (requiresCoal) fuelLeft = (fuelLeft == 0 ? CRAFTS_PER_COAL : fuelLeft) - 1;
                 recipe.progress -= duration;
             }
@@ -178,7 +180,9 @@ public final class WorkshopEngine {
     private static boolean sameOutputs(List<ItemStack> expected, List<ItemStack> actual) {
         return TownWorkshopStock.aggregate(expected).equals(TownWorkshopStock.aggregate(actual));
     }
-    private List<ItemStack> plan(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe) {
+    private record Selection(List<ItemStack> inputs, List<ItemStack> costs) {}
+
+    private Selection plan(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe) {
         Map<ItemStackResourceKey, Long> available = stock.snapshot();
         List<Integer> order = new ArrayList<>();
         for (var group : recipe.ingredients) {
@@ -199,7 +203,10 @@ public final class WorkshopEngine {
         recipe.state = WorkshopRecipe.State.SHORTAGE;
         if (!select(level, stock, recipe, order, 0, available, selected)) return null;
         recipe.state = previous;
-        return selected;
+        if (!requiresCoal || fuelLeft > 0) return new Selection(selected, selected);
+        var costs = new ArrayList<>(selected);
+        costs.add(fuel(stock, available));
+        return new Selection(selected, costs);
     }
     private boolean select(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe, List<Integer> order,
                                   int at, Map<ItemStackResourceKey, Long> available, List<ItemStack> selected) {
@@ -210,7 +217,7 @@ public final class WorkshopEngine {
                 if (recipe.state == WorkshopRecipe.State.SHORTAGE) recipe.state = WorkshopRecipe.State.BLOCKED;
                 return false;
             }
-            return fits(stock, recipe, selected, recipe.pattern.outputs());
+            return withinPatternLimits(recipe, available);
         }
         int index = order.get(at); var input = recipe.pattern.inputs().get(index);
         List<ItemStackResourceKey> candidates = new ArrayList<>(available.keySet());
@@ -225,24 +232,17 @@ public final class WorkshopEngine {
         }
         return false;
     }
-    private static boolean fits(WorkshopStock stock, WorkshopRecipe recipe, List<ItemStack> inputs, List<ItemStack> outputs) {
-        Map<ItemStackResourceKey, Long> costs = TownWorkshopStock.aggregate(inputs), gains = TownWorkshopStock.aggregate(outputs);
-        Map<ItemStackResourceKey, Long> current = stock.snapshot();
+    private static boolean withinPatternLimits(WorkshopRecipe recipe, Map<ItemStackResourceKey, Long> afterInputs) {
         for (var group : recipe.products) {
             int maximum = recipe.maximum(group.first());
             if (maximum < 0) continue;
             var key = new ItemStackResourceKey(recipe.pattern.outputs().get(group.first()));
-            long projected = current.getOrDefault(key, 0L) - costs.getOrDefault(key, 0L) + gains.getOrDefault(key, 0L);
-            if (projected > maximum) {
+            if (afterInputs.getOrDefault(key, 0L) + group.total().getCount() > maximum) {
                 recipe.state = WorkshopRecipe.State.LIMIT;
                 return false;
             }
         }
-        long consumed = costs.values().stream().mapToLong(Long::longValue).sum();
-        long produced = gains.values().stream().mapToLong(Long::longValue).sum();
-        if (stock.fits(inputs, outputs, produced - consumed)) return true;
-        recipe.state = WorkshopRecipe.State.FULL;
-        return false;
+        return true;
     }
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag(); tag.put("Patterns", patterns.serializeNBT()); ListTag entries = new ListTag();

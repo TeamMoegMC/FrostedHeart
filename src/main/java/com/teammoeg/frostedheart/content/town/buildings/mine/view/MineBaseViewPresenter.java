@@ -149,8 +149,8 @@ public final class MineBaseViewPresenter {
         if (stopped.isEmpty() && reason == TownProductionStopReason.NO_ELIGIBLE_WORKERS) stopped.add(b("reason.no_workers"));
         List<Component> limited = new ArrayList<>();
         if (reason == TownProductionStopReason.TERRAIN_DEPLETED) limited.add(t("reason.depleted"));
-        long lost = report.hasData() ? WorkPresenters.lost(report.items()) : 0;
-        if (lost > 0) limited.add(b("work.reason.lost"));
+        boolean blocked = building.getOutputBuffer().blocked();
+        if (blocked) stopped.add(0, b("stop.output_blocked"));
         if (in.residents().size() < building.getMaxResidents()) limited.add(b("reason.empty_slots", building.getMaxResidents() - in.residents().size()));
         Header header = BoardPresenters.header(building, in.town(), in.pos(), in.townName(), in.townDay(), stopped, limited, 0);
 
@@ -188,8 +188,8 @@ public final class MineBaseViewPresenter {
         if (reason == TownProductionStopReason.TERRAIN_DEPLETED)
             notes.add(BoardPresenters.improve("depleted", t("note.depleted"), t("note.depleted.action", radius), signer));
         WorkPresenters.crewNotes(notes, in.residents(), people, buildings, t("noun"), signer);
-        Note lostNote = WorkPresenters.lostNote(lost, signer);
-        if (lostNote != null) notes.add(lostNote);
+        if (blocked) notes.add(0, BoardPresenters.improve("storage_full", b("work.note.blocked"),
+                b("work.note.blocked.action"), signer));
         notes = BoardPresenters.firstNotes(notes, MAX_IMPROVEMENTS);
 
         List<Note> talk = new ArrayList<>();
@@ -202,7 +202,7 @@ public final class MineBaseViewPresenter {
         Component yieldEmpty = !report.hasData() ? b("work.yield.no_report")
                 : report.stopReason() != TownProductionStopReason.NONE ? b("work.yield.stopped", WorkPresenters.stopReason(report.stopReason()))
                 : b("work.yield.nothing");
-        Component yieldNote = lost > 0 ? b("work.yield.lost", lost)
+        Component yieldNote = blocked ? b("stop.output_blocked")
                 : report.hasData() && report.extracted() > 1e-6 ? t("output.total", TownFormat.whole(report.extracted())) : Component.empty();
         List<Forecast> forecasts = new ArrayList<>();
         forecasts.add(new Forecast(t("forecast.tomorrow"), tomorrow > 0 ? t("stat.tomorrow.value", tomorrow) : b("work.stat.none"), tomorrowSub,
@@ -210,8 +210,9 @@ public final class MineBaseViewPresenter {
         forecasts.add(new Forecast(t("forecast.deposit"), days < 0 ? b("work.stat.none") : t("forecast.deposit.value", days),
                 days < 0 ? t("forecast.deposit.unknown") : t("forecast.deposit.line"), days >= 0 && days < 7 ? Tone.WARN : Tone.MUTED,
                 List.of(t("forecast.deposit.tooltip"))));
-        Output output = new Output(report.hasData() ? t("output.yield") : t("output.yield.none"), WorkPresenters.yield(report.items()), yieldEmpty,
-                yieldNote, lost > 0 ? Tone.WARN : Tone.MUTED, forecasts, tips);
+        Output output = new Output(blocked ? b("work.yield.buffer") : report.hasData() ? t("output.yield") : t("output.yield.none"),
+                blocked ? WorkPresenters.pending(building.getOutputBuffer()) : WorkPresenters.yield(report.items()), yieldEmpty,
+                yieldNote, blocked ? Tone.WARN : Tone.MUTED, forecasts, tips);
         return new WorkView.Board(header, List.of(crew, handsStat, tomorrowStat, minesStat), chips, notes, talk,
                 WorkPresenters.crew(people, building.getMaxResidents(), t("noun")), output, t("mines.title", radius), sites, t("mines.none", radius));
     }

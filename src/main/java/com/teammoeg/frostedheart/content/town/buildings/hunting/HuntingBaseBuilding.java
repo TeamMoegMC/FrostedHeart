@@ -23,6 +23,8 @@ import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 import static com.teammoeg.frostedheart.content.town.ITown.*;
 
 import java.util.ArrayList;
+import com.teammoeg.frostedheart.content.town.building.TownOutputBuffer;
+import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -93,9 +95,6 @@ public class HuntingBaseBuilding extends AbstractTownResidentWorkBuilding implem
             return items.stream().mapToDouble(TownProductionReportItem::stored).sum();
         }
 
-        public double lost() {
-            return items.stream().mapToDouble(TownProductionReportItem::lost).sum();
-        }
     }
 
     public record HuntingForecast(
@@ -122,7 +121,9 @@ public class HuntingBaseBuilding extends AbstractTownResidentWorkBuilding implem
 					strict(Codec.DOUBLE).optionalFieldOf("rating",0D).forGetter(o -> o.getRating()),
 					strict(Codec.DOUBLE).optionalFieldOf("lootRollCarry",0D).forGetter(o -> o.getLootRollCarry()),
                     strict(HuntingDailyReport.CODEC).optionalFieldOf("dailyReport", HuntingDailyReport.EMPTY)
-                            .forGetter(HuntingBaseBuilding::getDailyReport))
+                            .forGetter(HuntingBaseBuilding::getDailyReport),
+                    strict(TownOutputBuffer.CODEC).optionalFieldOf("outputBuffer", Map.of())
+                            .forGetter(o -> o.outputBuffer.items()))
 			.apply(t, HuntingBaseBuilding::new)));
         public static final Codec<HuntingBaseBuilding> CODEC = MAP_CODEC.codec();
 
@@ -142,6 +143,8 @@ public class HuntingBaseBuilding extends AbstractTownResidentWorkBuilding implem
 	private double lootRollCarry;
     @Getter
     private HuntingDailyReport dailyReport = HuntingDailyReport.EMPTY;
+    @Getter
+    private final TownOutputBuffer outputBuffer = new TownOutputBuffer();
 
 	public void setArea(int area) {
 	    if (this.area == area) {
@@ -219,7 +222,7 @@ public class HuntingBaseBuilding extends AbstractTownResidentWorkBuilding implem
                               java.util.List<UUID> residentsID, int area, int volume,
                               double temperature, int maxResidents, int tanningRackNum,
                               double temperatureModifier, double rating, double lootRollCarry,
-                              HuntingDailyReport dailyReport) {
+                              HuntingDailyReport dailyReport, Map<ItemStackResourceKey, Double> pending) {
 		super(pos);
         this.setInitialized(initialized);
 		this.setIsStructureValid(isStructureValid);
@@ -233,6 +236,7 @@ public class HuntingBaseBuilding extends AbstractTownResidentWorkBuilding implem
 		this.setTemperatureModifier(temperatureModifier);
         this.setRating(rating);
 		this.setLootRollCarry(lootRollCarry);
+        pending.forEach(outputBuffer::add);
         this.dailyReport = dailyReport == null ? HuntingDailyReport.EMPTY : dailyReport;
 	}
 
@@ -241,6 +245,15 @@ public class HuntingBaseBuilding extends AbstractTownResidentWorkBuilding implem
         if (!(town instanceof TeamTown teamTown)) {
             FHMain.LOGGER.error("HuntingBaseBuilding.work: ITown is not TeamTown, need to fix work method.");//添加对其它城镇的适配
             throw new IllegalArgumentException("HuntingBaseBuilding ERROR: Can't work in non-team town :" + town);
+        }
+
+        if (outputBuffer.blocked()) {
+            outputBuffer.deliver(teamTown.getResourceHolder());
+            if (outputBuffer.blocked()) {
+                setDailyReport(new HuntingDailyReport(true, 0, 0, List.of(), TownProductionStopReason.OUTPUT_BLOCKED));
+                return false;
+            }
+            fireChange();
         }
 
         // 1. Dimensionless productivity relative to a standard hunter.
@@ -315,25 +328,10 @@ public class HuntingBaseBuilding extends AbstractTownResidentWorkBuilding implem
             lootTable.getRandomItems(lootParams, world.random.nextInt(), loot::add);
         }
 
-// 合并同类物品并入库...
-        // 合并同类物品
-        Map<Item, Integer> merged = new HashMap<>();
         for (ItemStack stack : loot) {
-            if (stack.isEmpty()) continue;
-            merged.merge(stack.getItem(), stack.getCount(), Integer::sum);
+            if (!stack.isEmpty()) outputBuffer.add(new ItemStackResourceKey(stack), stack.getCount());
         }
-
-        // 5. 将战利品存入仓库
-        Map<Item, double[]> reportAmounts = new HashMap<>();
-        for (Map.Entry<Item, Integer> entry : merged.entrySet()) {
-            ItemStack batch = new ItemStack(entry.getKey(), entry.getValue());
-            double added;
-            try (var tx = teamTown.getResourceHolder().openTransaction()) {
-                added = teamTown.getResourceHolder().insert(batch, entry.getValue(), true, false);
-                tx.commit();
-            }
-            reportAmounts.put(entry.getKey(), new double[]{entry.getValue(), added});
-        }
+        var delivered = outputBuffer.deliver(teamTown.getResourceHolder());
 
         // 6. 扣除对应的野外猎物储量（无论仓库是否满，猎物已猎杀）
         teamTown.pickTerrainResource(TerrainResourceType.HUNT, actualThrows);
@@ -344,7 +342,8 @@ public class HuntingBaseBuilding extends AbstractTownResidentWorkBuilding implem
                 true,
                 desiredThrows,
                 actualThrows,
-                toReportItems(reportAmounts),
+                delivered,
+                outputBuffer.blocked() ? TownProductionStopReason.OUTPUT_BLOCKED :
                 actualThrows < desiredThrows
                         ? TownProductionStopReason.TERRAIN_DEPLETED
                         : TownProductionStopReason.NONE
@@ -353,6 +352,7 @@ public class HuntingBaseBuilding extends AbstractTownResidentWorkBuilding implem
 	}
 
     public HuntingForecast getForecast(TeamTown town) {
+        if (outputBuffer.blocked()) return new HuntingForecast(0, 0, lootRollCarry, 0, 0, TownProductionStopReason.OUTPUT_BLOCKED);
         double totalProductivity = this.getResidents(town).stream()
                 .filter(Objects::nonNull)
                 .filter(this::canResidentWork)
@@ -389,14 +389,6 @@ public class HuntingBaseBuilding extends AbstractTownResidentWorkBuilding implem
         fireChange();
     }
 
-    private static List<TownProductionReportItem> toReportItems(Map<Item, double[]> amounts) {
-        return amounts.entrySet().stream()
-                .map(entry -> new TownProductionReportItem(
-                        entry.getKey(), entry.getValue()[0], entry.getValue()[1]))
-                .sorted(Comparator.comparingDouble(TownProductionReportItem::produced).reversed()
-                        .thenComparing(item -> item.item().getDescriptionId()))
-                .toList();
-    }
 
     private static void grantDailyHuntingProficiency(List<Resident> workingResidents) {
         FHConfig.Server.Town.ResidentProgression progression =

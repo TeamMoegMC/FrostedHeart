@@ -35,13 +35,6 @@ public final class TownWorkshopStock implements WorkshopStock {
     @Override public int fuelPriority(ItemStackResourceKey key) {
         return holder.demands.priority(TownDemand.FUEL, key);
     }
-    @Override public double capacityLeft() { return holder.getCapacityLeft(); }
-    @Override public boolean fits(List<ItemStack> inputs, List<ItemStack> outputs, long net) {
-        if (holder.itemLimits().isEmpty()) return capacityLeft() >= net;
-        try (var preview = holder.openTransaction()) {
-            return exchange(inputs, outputs);
-        }
-    }
     @Override public boolean exchange(List<ItemStack> inputs, List<ItemStack> outputs) {
         Map<ItemStackResourceKey, Long> costs = aggregate(inputs), gains = aggregate(outputs);
         try (var transaction = holder.openTransaction()) {

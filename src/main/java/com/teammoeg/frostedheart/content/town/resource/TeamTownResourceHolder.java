@@ -92,16 +92,24 @@ public class TeamTownResourceHolder {
     public record Extraction<K extends ITownResourceKey>(K key, double amount) {}
 
     // One entry per mutation. A null key denotes a capacity or rule change only.
+    private interface UndoEntry {}
+    private record RestoreSource(Runnable restore) implements UndoEntry {}
     private record Undo(ITownResourceKey key, Double previous, double capacity,
-                        Map<ResourceLocation, ItemLimit> limits) {}
+                        Map<ResourceLocation, ItemLimit> limits) implements UndoEntry {}
 
     public final class Transaction implements AutoCloseable {
         private final Transaction parent = activeTransaction;
-        private final ArrayList<Undo> log = parent == null ? new ArrayList<>() : parent.log;
+        private final ArrayList<UndoEntry> log = parent == null ? new ArrayList<>() : parent.log;
         private final int start = log.size();
         private boolean closed;
 
         private Transaction() {}
+
+        /** Restore the source of a transfer if this transaction or its parent rolls back. */
+        public void onRollback(Runnable restore) {
+            if (activeTransaction != this) throw new IllegalStateException("Inactive transaction");
+            log.add(new RestoreSource(Objects.requireNonNull(restore)));
+        }
 
         private void finish() {
             if (activeTransaction != this) throw new IllegalStateException("Close transactions in reverse order");
@@ -114,7 +122,8 @@ public class TeamTownResourceHolder {
             if (parent != null) return;
             // Publish each net change once, even when several operations touched the same key.
             var first = new LinkedHashMap<ITownResourceKey, Double>();
-            for (var undo : log) {
+            for (var entry : log) {
+                if (!(entry instanceof Undo undo)) continue;
                 if (undo.key != null) first.putIfAbsent(undo.key, undo.previous == null ? 0d : undo.previous);
             }
             log.clear();
@@ -127,7 +136,12 @@ public class TeamTownResourceHolder {
             if (closed) return;
             finish();
             while (log.size() > start) {
-                var undo = log.remove(log.size() - 1);
+                var entry = log.remove(log.size() - 1);
+                if (entry instanceof RestoreSource source) {
+                    source.restore.run();
+                    continue;
+                }
+                var undo = (Undo) entry;
                 occupiedCapacity = undo.capacity;
                 limits = undo.limits;
                 if (undo.key == null) continue;
