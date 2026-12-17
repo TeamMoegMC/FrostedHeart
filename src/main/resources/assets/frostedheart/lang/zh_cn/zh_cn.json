@@ -574,6 +574,7 @@
   "gui.frostedheart.warehouse.sort.amount_asc": "数量 ↑",
   "gui.frostedheart.warehouse.sort.name_asc": "名称 ↑",
   "gui.frostedheart.warehouse.sort.name_desc": "名称 ↓",
+  "gui.frostedheart.warehouse.jei.tooltip": "切换 JEI 筛选同步。开启时同时应用仓库搜索和 JEI 筛选。",
   "gui.frostedheart.warehouse.sort.tooltip": "点击切换排序方式",
   "gui.frostedheart.warehouse_level_emitter.current_stock": "当前存量：%s",
   "gui.frostedheart.warehouse_level_emitter.mode.high": "存量≥阈值发信",

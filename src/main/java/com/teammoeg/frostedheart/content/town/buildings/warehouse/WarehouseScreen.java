@@ -45,6 +45,8 @@ import com.teammoeg.frostedheart.content.town.client.board.NoticeBoardIcons;
 import com.teammoeg.frostedheart.content.town.client.board.NoticeBoardTheme;
 import com.teammoeg.frostedheart.content.town.client.board.PaperCard;
 import com.teammoeg.frostedheart.content.town.network.TownOperationalStatusRequestPacket;
+import com.teammoeg.chorda.CompatModule;
+import com.teammoeg.frostedheart.compat.jei.JEICompat;
 import com.teammoeg.frostedheart.content.town.observation.TownOperationalStatus;
 import com.teammoeg.frostedheart.content.town.observation.TownOperationalStatusClientCache;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceType;
@@ -78,6 +80,17 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
     /** The search box survives rebuilds: a new one takes over the focus of the old. */
     private TextBox searchBox;
     private boolean refocusSearch;
+    private boolean syncJei = true;
+    private String jeiQuery = "";
+
+    private void updateJeiFilter() {
+        String query = syncJei && CompatModule.isJeiLoaded() ? JEICompat.filterText() : "";
+        if (query.equals(jeiQuery)) return;
+        jeiQuery = query;
+        menu.setJeiItems(query.isBlank() ? null : JEICompat.filteredItemTypes());
+        ledgerScrollItemOffset = 0;
+        if (grid != null) grid.resetScroll();
+    }
 
     public WarehouseScreen(WarehouseMenu menu) {
         super(menu);
@@ -113,6 +126,7 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
     @Override
     public void tick() {
         super.tick();
+        updateJeiFilter();
         if (++statusTicks % STATUS_REQUEST_TICKS == 0) FHNetwork.INSTANCE.sendToServer(new TownOperationalStatusRequestPacket());
     }
 
@@ -227,7 +241,7 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
             if (menu.getAllResources().isEmpty())
                 BoardDraw.wrapped(g, t("ledger.empty"), x + 14, y + gridTop + 12, cw - 28, NoticeBoardTheme.MUTED, 3);
             else if (menu.getResources().isEmpty())
-                BoardDraw.wrapped(g, t("ledger.no_match", menu.getSearchText()), x + 14, y + gridTop + 12, cw - 28, NoticeBoardTheme.MUTED, 2);
+                BoardDraw.wrapped(g, t("ledger.no_match", (menu.getSearchText() + " " + jeiQuery).trim()), x + 14, y + gridTop + 12, cw - 28, NoticeBoardTheme.MUTED, 2);
         }).content(c -> {
             grid = new VirtualItemGridElement(c, 7, gridTop, cols, rows, menu::getResources) {
                 @Override
@@ -266,9 +280,28 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
             search.ghostText = Component.translatable("gui.frostedheart.warehouse.search_hint").getString();
             search.setMaxLength(64);
             search.setText(menu.getSearchText(), false);
-            int searchW = Math.min(110, ledgerW - 16 - sortW - 4);
+            int jeiW = CompatModule.isJeiLoaded() ? 34 : 0;
+            int searchW = Math.min(110, ledgerW - 16 - sortW - 4 - jeiW);
             int rowY = oneRow ? 4 : 18;
-            search.setPosAndSize(ledgerW - 8 - sortW - 4 - searchW, rowY, searchW, 13);
+            int searchX = ledgerW - 8 - sortW - 4 - searchW;
+            search.setPosAndSize(searchX, rowY, searchW, 13);
+            if (jeiW > 0) {
+                TextButton toggle = new TextButton(c, Component.literal(syncJei ? "JEI +" : "JEI -"), CIcons.nop()) {
+                    @Override
+                    public void onClicked(MouseButton button) {
+                        syncJei = !syncJei;
+                        setTitle(Component.literal(syncJei ? "JEI +" : "JEI -"));
+                        updateJeiFilter();
+                    }
+
+                    @Override
+                    public void getTooltip(TooltipBuilder tooltip) {
+                        tooltip.accept(Component.translatable("gui.frostedheart.warehouse.jei.tooltip"));
+                    }
+                };
+                toggle.setPos(searchX - jeiW, rowY - 1);
+                c.add(toggle);
+            }
             sort.setPos(ledgerW - 8 - sortW, rowY - 1);
             c.add(search);
             c.add(sort);

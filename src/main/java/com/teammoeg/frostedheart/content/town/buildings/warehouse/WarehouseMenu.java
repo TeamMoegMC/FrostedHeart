@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import net.minecraft.world.item.Item;
 import java.util.function.Supplier;
 
 import com.teammoeg.chorda.menu.CBlockEntityMenu;
@@ -64,6 +66,12 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 	private final List<VirtualItemStack> clientViewList = new ArrayList<>();
 	private WarehouseSortMode sortMode = WarehouseSortMode.AMOUNT_DESC;
 	private String searchText = "";
+	private Set<Item> jeiItems;
+
+	void setJeiItems(Set<Item> items) {
+		jeiItems = items;
+		viewDirty = true;
+	}
 	private boolean viewDirty = true;
 
 	public WarehouseMenu(int id, Inventory inventoryPlayer, WarehouseBlockEntity tile) {
@@ -193,11 +201,12 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 	private void rebuildViewList() {
 		clientViewList.clear();
 		String query = searchText.trim().toLowerCase(Locale.ROOT);
-		if (query.isEmpty()) {
+		if (query.isEmpty() && jeiItems == null) {
 			clientViewList.addAll(clientItemList);
 		} else {
 			for (VirtualItemStack vStack : clientItemList) {
-				if (vStack.getLowercaseName().contains(query)) {
+				if (jeiItems != null && !jeiItems.contains(vStack.getDisplayStack().getItem())) continue;
+				if (query.isEmpty() || vStack.getLowercaseName().contains(query)) {
 					clientViewList.add(vStack);
 				}
 			}

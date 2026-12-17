@@ -86,6 +86,22 @@ public class JEICompat implements IModPlugin {
 
     public static IJeiRuntime jei;
 
+    @Override
+    public void onRuntimeUnavailable() {
+        jei = null;
+        man = null;
+    }
+
+    public static String filterText() {
+        return jei == null ? "" : jei.getIngredientFilter().getFilterText();
+    }
+
+    public static java.util.Set<net.minecraft.world.item.Item> filteredItemTypes() {
+        var types = new java.util.HashSet<net.minecraft.world.item.Item>();
+        for (var stack : jei.getIngredientFilter().getFilteredItemStacks()) types.add(stack.getItem());
+        return types;
+    }
+
 
     public static <T> void checkNotNull(@Nullable T object, String name) {
         if (object == null) {
