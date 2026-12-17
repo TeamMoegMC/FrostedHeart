@@ -25,12 +25,10 @@ import java.util.List;
 import com.teammoeg.frostedheart.content.town.citizen.sync.S2CCitizenBatchPacket;
 import com.teammoeg.frostedheart.content.town.citizen.sync.S2CCitizenSpawnPacket;
 
-import org.joml.Vector3f;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntList;
-import net.minecraft.client.Camera;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.entity.player.Player;
 
 /**
  * 客户端居民缓存：id → 渲染状态。
@@ -181,43 +179,7 @@ public final class ClientCitizenCache {
 		return CITIZENS.values();
 	}
 
-	/**
-	 * 准星射线选取：找视线上的居民（垂直圆柱近似，半径 0.5 格）。
-	 * <p>
-	 * Crosshair ray picking: finds the citizen under the crosshair
-	 * (vertical-cylinder approximation, radius 0.5 blocks).
-	 *
-	 * @param cam 当前相机 / current camera
-	 * @param maxDist 最大距离 / max distance
-	 * @return 命中的居民 id，未命中返回 -1 / hit citizen id, or -1 if none
-	 */
-	public static int pick(Camera cam, double maxDist) {
-		Vec3 eye = cam.getPosition();
-		Vector3f look = cam.getLookVector();
-		int bestId = -1;
-		double bestT = maxDist;
-		double now = ClientCitizen.currentTimeSeconds();
-		for (ClientCitizen c : CITIZENS.values()) {
-			double[] pos = c.presentationPos(now);
-			double modelScale = c.modelScale();
-			double cx = pos[0] - eye.x;
-			double cy = pos[1] + 0.9 * modelScale - eye.y;
-			double cz = pos[2] - eye.z;
-			double t = cx * look.x + cy * look.y + cz * look.z;
-			if (t < 0 || t > bestT)
-				continue;
-			double closestX = eye.x + look.x * t;
-			double closestY = eye.y + look.y * t;
-			double closestZ = eye.z + look.z * t;
-			double dx = closestX - pos[0];
-			double dz = closestZ - pos[2];
-			if (dx * dx + dz * dz > 0.25 * modelScale * modelScale)
-				continue;
-			if (closestY < pos[1] - 0.2 * modelScale || closestY > pos[1] + 2.0 * modelScale)
-				continue;
-			bestId = c.id;
-			bestT = t;
-		}
-		return bestId;
+	public static int pick(Player player, float partialTick, double maxDist) {
+		return CITIZENS.isEmpty() ? -1 : CitizenHitTest.pick(player, partialTick, maxDist);
 	}
 }
