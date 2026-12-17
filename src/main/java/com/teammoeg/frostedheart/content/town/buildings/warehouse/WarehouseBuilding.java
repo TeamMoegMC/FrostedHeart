@@ -122,7 +122,7 @@ public class WarehouseBuilding extends AbstractTownBuilding {
 	public void addCapacity(ITown town) {
 		//town.getResourceManager().addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), capacity);
 		try (var tx = town.getResourceHolder().openTransaction()) {
-			tx.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), capacity);
+			town.getResourceHolder().insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), capacity);
 			tx.commit();
 		}
 	}

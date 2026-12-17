@@ -259,7 +259,7 @@ public final class TownGameplayBaselineGameTests {
             row.put("town", townReading());
             if (tick == 0) {
                 helper.assertTrue(town.data.residents.size() == 3 && animals.isEmpty()
-                        && town.data.resources.read(view -> view.get(new ItemStack(Items.BREAD))) == 64 && players.size() == 2,
+                        && town.data.resources.get(new ItemStack(Items.BREAD)) == 64 && players.size() == 2,
                         "Both wool-clad players start in the same stocked three-resident town");
             }
             if (tick == EXTINGUISH - SAMPLE) {
@@ -311,9 +311,9 @@ public final class TownGameplayBaselineGameTests {
             row.put("meanHealth", data.residents.values().stream().mapToDouble(r -> r.getHealth()).average().orElse(0));
             row.put("connectedBuildings", data.connectivityView().view().working().size());
             row.put("houseTemperatureC", house.getEffectiveTemperature());
-            row.put("warehouseSticks", data.resources.read(view -> view.get(new ItemStack(Items.STICK))));
-            row.put("warehouseBread", data.resources.read(view -> view.get(new ItemStack(Items.BREAD))));
-            row.put("warehouseItems", data.resources.read(view -> view.getAllItems()).values().stream().mapToDouble(Double::doubleValue).sum());
+            row.put("warehouseSticks", data.resources.get(new ItemStack(Items.STICK)));
+            row.put("warehouseBread", data.resources.get(new ItemStack(Items.BREAD)));
+            row.put("warehouseItems", data.resources.getAllItems().values().stream().mapToDouble(Double::doubleValue).sum());
             row.put("meal", Map.of("required", meal.foodRequired(), "consumed", meal.foodConsumed(), "satisfaction", meal.foodSatisfaction()));
             row.put("hunting", Map.of("rolls", production.executedRolls(), "stopReason", production.stopReason().name(), "items", production.items().stream().map(item -> Map.of(
                     "id", BuiltInRegistries.ITEM.getKey(item.item()).toString(), "produced", item.produced(), "stored", item.stored())).toList()));
@@ -412,14 +412,14 @@ public final class TownGameplayBaselineGameTests {
         }
 
         void stock(boolean deposit, int sticks) {
-            double before = town.data.resources.read(view -> view.get(new ItemStack(Items.STICK)));
+            double before = town.data.resources.get(new ItemStack(Items.STICK));
             try (var tx = town.data.resources.openTransaction()) {
-                if (deposit) tx.insert(new ItemStack(Items.STICK), sticks, false, true);
-                else tx.extract(new com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey(Items.STICK), sticks);
+                if (deposit) town.data.resources.insert(new ItemStack(Items.STICK), sticks, false, true);
+                else town.data.resources.extract(new com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey(Items.STICK), sticks);
                 tx.commit();
             }
             double expected = before + (deposit ? sticks : -sticks);
-            helper.assertTrue(Math.abs(town.data.resources.read(view -> view.get(new ItemStack(Items.STICK))) - expected) < 1e-6,
+            helper.assertTrue(Math.abs(town.data.resources.get(new ItemStack(Items.STICK)) - expected) < 1e-6,
                     "warehouse accounts for the fuel used by all three fires");
         }
 

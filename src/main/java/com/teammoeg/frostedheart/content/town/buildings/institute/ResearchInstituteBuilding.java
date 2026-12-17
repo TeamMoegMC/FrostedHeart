@@ -275,7 +275,7 @@ public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding 
             for (int education = 0; education < labor.size(); education++) {
                 double amount = labor.get(education);
                 if (amount > TeamTownResourceHolder.DELTA)
-                    tx.insert(VirtualResourceType.RESEARCH_LABOR.generateAttribute(education), amount);
+                    teamTown.getResourceHolder().insert(VirtualResourceType.RESEARCH_LABOR.generateAttribute(education), amount);
             }
             tx.commit();
         }

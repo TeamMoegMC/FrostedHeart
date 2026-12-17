@@ -81,7 +81,7 @@ public class TeamTownResourceHolder {
     private transient Transaction activeTransaction;
 
     /**
-     * 同一仓储、同一线程内同步使用。现有资源动作直接读写事务中的余额。
+     * 同一仓储、同一线程内同步使用。仓库立即执行操作，事务只记录撤销所需的旧值。
      * 用 try-with-resources 管理作用域，检查动作结果后显式提交，否则自动回滚。
      */
     public Transaction openTransaction() {
@@ -89,260 +89,141 @@ public class TeamTownResourceHolder {
         return activeTransaction;
     }
 
-    public interface ReadView {
-        Map<ResourceLocation, ItemLimit> itemLimits();
-        double getOccupiedCapacity();
-        double get(IGettable thing);
-        double get(ItemStack pItemStack);
-        Map<ItemStackResourceKey, Double> getAllItems();
-        Map<ItemStackResourceKey, Double> getAllItemsByResourceAttribute(ItemResourceAttribute itemResourceAttribute);
-        Map<ItemStackResourceKey, Double> getAllItems(ItemResourceAttribute attribute);
-        Map<VirtualResourceAttribute, Double> getAllVirtualResources();
-        Map<ITownResourceKey , Double> getAllResources();
-        double getCapacityLeft();
-        double getAllAboveLevel(ITownResourceType type, int minLevel);
-        double getAllBetweenLevel(ITownResourceType type, int minLevel, int maxLevel);
-        Map<SimpleItemKey, Long> getVirtualItemMap();
-    }
-
-    /** Scoped queries see tentative balances and cannot persist changes on return. */
-    public <T> T read(java.util.function.Function<ReadView, T> query) {
-        try (var tx = openTransaction()) {
-            return query.apply(tx);
-        }
-    }
-
     public record Extraction<K extends ITownResourceKey>(K key, double amount) {}
 
-    public final class Transaction implements AutoCloseable, ReadView {
-        private final Transaction parent = activeTransaction;
-        private final double initialCapacity = occupiedCapacity;
-        // null 表示原本没有这个键，区别于已存在的零余额。
-        private final Map<ITownResourceKey, Double> before = new LinkedHashMap<>();
-        private boolean closed;
+    // One entry per mutation. A null key denotes a capacity or rule change only.
+    private record Undo(ITownResourceKey key, Double previous, double capacity,
+                        Map<ResourceLocation, ItemLimit> limits) {}
 
-        private final Map<ResourceLocation, ItemLimit> initialLimits = limits;
+    public final class Transaction implements AutoCloseable {
+        private final Transaction parent = activeTransaction;
+        private final ArrayList<Undo> log = parent == null ? new ArrayList<>() : parent.log;
+        private final int start = log.size();
+        private boolean closed;
 
         private Transaction() {}
 
-        @Override public Map<ResourceLocation, ItemLimit> itemLimits() {
-            requireActive();
-            return limits;
-        }
-
-        public void configureLimit(ResourceLocation id, int maximum, boolean destroy) {
-            requireActive();
-            var updated = new HashMap<>(limits);
-            if (maximum < 0) updated.remove(id);
-            else updated.put(id, new ItemLimit(maximum, destroy));
-            limits = Map.copyOf(updated);
-        }
-
-        private void requireActive() {
-            if (activeTransaction != this) throw new IllegalStateException("Transaction is not active");
-        }
-
-        public double getOccupiedCapacity() {
-            requireActive();
-            return occupiedCapacity;
-        }
-
-        public double get(IGettable thing) {
-            requireActive();
-            return TeamTownResourceHolder.this.get(thing);
-        }
-
-        public double get(ItemStack pItemStack) {
-            requireActive();
-            return TeamTownResourceHolder.this.get(pItemStack);
-        }
-
-        public Map<ItemStackResourceKey, Double> getAllItems() {
-            requireActive();
-            return TeamTownResourceHolder.this.getAllItems();
-        }
-
-        public Map<ItemStackResourceKey, Double> getAllItemsByResourceAttribute(ItemResourceAttribute itemResourceAttribute) {
-            requireActive();
-            return TeamTownResourceHolder.this.getAllItemsByResourceAttribute(itemResourceAttribute);
-        }
-
-        public Map<ItemStackResourceKey, Double> getAllItems(ItemResourceAttribute attribute) {
-            requireActive();
-            return TeamTownResourceHolder.this.getAllItems(attribute);
-        }
-
-        public Map<VirtualResourceAttribute, Double> getAllVirtualResources() {
-            requireActive();
-            return TeamTownResourceHolder.this.getAllVirtualResources();
-        }
-
-        public Map<ITownResourceKey , Double> getAllResources() {
-            requireActive();
-            return TeamTownResourceHolder.this.getAllResources();
-        }
-
-        public double getCapacityLeft() {
-            requireActive();
-            return TeamTownResourceHolder.this.getCapacityLeft();
-        }
-
-        public double getAllAboveLevel(ITownResourceType type, int minLevel) {
-            requireActive();
-            return TeamTownResourceHolder.this.getAllAboveLevel(type, minLevel);
-        }
-
-        public double getAllBetweenLevel(ITownResourceType type, int minLevel, int maxLevel) {
-            requireActive();
-            return TeamTownResourceHolder.this.getAllBetweenLevel(type, minLevel, maxLevel);
-        }
-
-        public double insert(VirtualResourceAttribute key, double amount) {
-            requireActive();
-            if (!(amount > 0) || !Double.isFinite(amount)) return 0;
-            if (key.getType().needCapacity && amount > getCapacityLeft()) return 0;
-            addSigned(key, amount);
-            return amount;
-        }
-
-        /** Returns actual units taken within the requested levels. Caller decides whether to commit. */
-        public double extractLevels(ITownResourceType type, int min, int max, double requested, boolean ascending) {
-            requireActive();
-            if (min < 0 || max > type.getMaxLevel() || min > max || !(requested > 0)) return 0;
-            double taken = 0;
-            for (int i = 0; i <= max - min && taken < requested; i++) {
-                var attribute = type.generateAttribute(ascending ? min + i : max - i);
-                if (attribute instanceof VirtualResourceAttribute key) {
-                    taken += extract(key, requested - taken).amount();
-                } else if (attribute instanceof ItemResourceAttribute item) {
-                    var keys = new ArrayList<>(getAllItemsByResourceAttribute(item).keySet());
-                    keys.sort(Comparator.comparing(ItemStackResourceKey::toString));
-                    for (var key : keys) {
-                        double units = getResourceAmount(key, item);
-                        if (!(units > 0)) continue;
-                        taken += extract(key, (requested - taken) / units).amount() * units;
-                        if (taken >= requested) break;
-                    }
-                }
-            }
-            return taken;
-        }
-
-        /** Returns the amount removed from the source, including explicitly discarded overflow. */
-        public double insert(ItemStack stack, double amount, boolean partial, boolean wholeItems) {
-            requireActive();
-            if (stack.isEmpty() || !(amount > 0) || !Double.isFinite(amount)) return 0;
-            ItemLimit limit = limits.get(BuiltInRegistries.ITEM.getKey(stack.getItem()));
-            double allowed = amount;
-            if (limit != null) {
-                double left = limit.maximum();
-                for (var entry : resources.object2DoubleEntrySet()) {
-                    if (entry.getKey() instanceof ItemStackResourceKey key && key.getItem() == stack.getItem())
-                        left -= entry.getDoubleValue();
-                }
-                allowed = Math.min(amount, Math.max(0, left));
-                if (wholeItems) allowed = Math.floor(allowed);
-            }
-            double stored = Math.min(allowed, Math.max(0, getCapacityLeft()));
-            if (wholeItems) stored = Math.floor(stored);
-            // A shortage of general warehouse space never triggers disposal.
-            double accepted = limit != null && limit.destroy() && stored == allowed ? amount : stored;
-            if (!partial && accepted < amount) return 0;
-            if (stored > 0) addSigned(new ItemStackResourceKey(stack), stored);
-            return accepted;
-        }
-
-        void set(VirtualResourceAttribute key, double amount) {
-            requireActive();
-            TeamTownResourceHolder.this.set(key, amount);
-        }
-
-        public void removeZeros() {
-            requireActive();
-            TeamTownResourceHolder.this.removeZeros();
-        }
-
-        public void applySyncEntry(ITownResourceKey key, double amount) {
-            requireActive();
-            TeamTownResourceHolder.this.applySyncEntry(key, amount);
-        }
-
-        public void setOccupiedCapacity(double occupiedCapacity) {
-            requireActive();
-            TeamTownResourceHolder.this.setOccupiedCapacity(occupiedCapacity);
-        }
-
-        public void resetAllServices() {
-            requireActive();
-            TeamTownResourceHolder.this.resetAllServices();
-        }
-
-        public void resetMaxCapacity() {
-            requireActive();
-            TeamTownResourceHolder.this.resetMaxCapacity();
-        }
-
-        public Map<SimpleItemKey, Long> getVirtualItemMap() {
-            requireActive();
-            return TeamTownResourceHolder.this.getVirtualItemMap();
-        }
-
-
-        /** 按具体资源键最多扣除 requested，库存不足时由调用方决定是否接受实扣量。 */
-        public <K extends ITownResourceKey> Extraction<K> extract(K key, double requested) {
-            requireActive();
-            if (!(requested > 0)) return new Extraction<>(key, 0);
-            double available = get(key);
-            double amount = Math.min(available, requested);
-            if (!(amount > 0)) return new Extraction<>(key, 0);
-            addSigned(key, -amount);
-            return new Extraction<>(key, available - get(key));
-        }
-
-        private void remember(ITownResourceKey key, Double value) {
-            if (!before.containsKey(key)) before.put(key, value);
-        }
-
         private void finish() {
-            if (activeTransaction != this) {
-                throw new IllegalStateException("Close town resource transactions in reverse order");
-            }
+            if (activeTransaction != this) throw new IllegalStateException("Close transactions in reverse order");
             activeTransaction = parent;
             closed = true;
         }
 
-        /** 子事务提交只合并回滚记录，最外层提交后才发送通知。 */
         public void commit() {
             finish();
-            if (parent != null) {
-                before.forEach(parent::remember);
-                return;
+            if (parent != null) return;
+            // Publish each net change once, even when several operations touched the same key.
+            var first = new LinkedHashMap<ITownResourceKey, Double>();
+            for (var undo : log) {
+                if (undo.key != null) first.putIfAbsent(undo.key, undo.previous == null ? 0d : undo.previous);
             }
-            before.forEach((key, value) -> {
-                if (resources.getDouble(key) != (value == null ? 0.0 : value.doubleValue())) {
-                    publishChange(key);
-                }
+            log.clear();
+            first.forEach((key, old) -> {
+                if (resources.getDouble(key) != old) publishChange(key);
             });
         }
 
-        @Override
-        public void close() {
+        @Override public void close() {
             if (closed) return;
             finish();
-            before.forEach((key, value) -> {
-                if (value == null) resources.removeDouble(key);
-                else resources.put(key, value.doubleValue());
-                if (key instanceof ItemStackResourceKey) markVirtualItemsDirty();
-            });
-            occupiedCapacity = initialCapacity;
-            limits = initialLimits;
+            while (log.size() > start) {
+                var undo = log.remove(log.size() - 1);
+                occupiedCapacity = undo.capacity;
+                limits = undo.limits;
+                if (undo.key == null) continue;
+                if (undo.previous == null) resources.removeDouble(undo.key);
+                else resources.put(undo.key, undo.previous.doubleValue());
+                if (undo.key instanceof ItemStackResourceKey) markVirtualItemsDirty();
+            }
         }
+    }
+
+    private void requireTransaction() {
+        if (activeTransaction == null) throw new IllegalStateException("Warehouse writes require an active transaction");
     }
 
     private void rememberBeforeWrite(ITownResourceKey key) {
-        activeTransaction.remember(key, resources.containsKey(key) ? resources.getDouble(key) : null);
+        requireTransaction();
+        Double previous = key != null && resources.containsKey(key) ? resources.getDouble(key) : null;
+        activeTransaction.log.add(new Undo(key, previous, occupiedCapacity, limits));
     }
 
+    public double getOccupiedCapacity() { return occupiedCapacity; }
+    public Map<ResourceLocation, ItemLimit> itemLimits() { return limits; }
+
+    public void configureLimit(ResourceLocation id, int maximum, boolean destroy) {
+        rememberBeforeWrite(null);
+        var updated = new HashMap<>(limits);
+        if (maximum < 0) updated.remove(id);
+        else updated.put(id, new ItemLimit(maximum, destroy));
+        limits = Map.copyOf(updated);
+    }
+
+    public double insert(VirtualResourceAttribute key, double amount) {
+        requireTransaction();
+        if (!(amount > 0) || !Double.isFinite(amount)) return 0;
+        if (key.getType().needCapacity && amount > getCapacityLeft()) return 0;
+        addSigned(key, amount);
+        return amount;
+    }
+
+    /** Returns actual units taken within the requested levels. Caller decides whether to commit. */
+    public double extractLevels(ITownResourceType type, int min, int max, double requested, boolean ascending) {
+        requireTransaction();
+        if (min < 0 || max > type.getMaxLevel() || min > max || !(requested > 0)) return 0;
+        double taken = 0;
+        for (int i = 0; i <= max - min && taken < requested; i++) {
+            var attribute = type.generateAttribute(ascending ? min + i : max - i);
+            if (attribute instanceof VirtualResourceAttribute key) {
+                taken += extract(key, requested - taken).amount();
+            } else if (attribute instanceof ItemResourceAttribute item) {
+                var keys = new ArrayList<>(getAllItemsByResourceAttribute(item).keySet());
+                keys.sort(Comparator.comparing(ItemStackResourceKey::toString));
+                for (var key : keys) {
+                    double units = getResourceAmount(key, item);
+                    if (!(units > 0)) continue;
+                    taken += extract(key, (requested - taken) / units).amount() * units;
+                    if (taken >= requested) break;
+                }
+            }
+        }
+        return taken;
+    }
+
+    /** Returns the amount removed from the source, including explicitly discarded overflow. */
+    public double insert(ItemStack stack, double amount, boolean partial, boolean wholeItems) {
+        requireTransaction();
+        if (stack.isEmpty() || !(amount > 0) || !Double.isFinite(amount)) return 0;
+        ItemLimit limit = limits.get(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+        double allowed = amount;
+        if (limit != null) {
+            double left = limit.maximum();
+            for (var entry : resources.object2DoubleEntrySet()) {
+                if (entry.getKey() instanceof ItemStackResourceKey key && key.getItem() == stack.getItem())
+                    left -= entry.getDoubleValue();
+            }
+            allowed = Math.min(amount, Math.max(0, left));
+            if (wholeItems) allowed = Math.floor(allowed);
+        }
+        double stored = Math.min(allowed, Math.max(0, getCapacityLeft()));
+        if (wholeItems) stored = Math.floor(stored);
+        // A shortage of general warehouse space never triggers disposal.
+        double accepted = limit != null && limit.destroy() && stored == allowed ? amount : stored;
+        if (!partial && accepted < amount) return 0;
+        if (stored > 0) addSigned(new ItemStackResourceKey(stack), stored);
+        return accepted;
+    }
+
+    /** 按具体资源键最多扣除 requested，库存不足时由调用方决定是否接受实扣量。 */
+    public <K extends ITownResourceKey> Extraction<K> extract(K key, double requested) {
+        requireTransaction();
+        if (!(requested > 0)) return new Extraction<>(key, 0);
+        double available = get(key);
+        double amount = Math.min(available, requested);
+        if (!(amount > 0)) return new Extraction<>(key, 0);
+        addSigned(key, -amount);
+        return new Extraction<>(key, available - get(key));
+    }
 
     /**
      * 表示已占用的资源容量。
@@ -552,7 +433,7 @@ public class TeamTownResourceHolder {
      * 举个例子，比如城镇中，有20个铁锭、10个铁块，1个铁锭可转化为1 metal_1，1个铁块可转化为9 metal_1，使用这个get方法获取metal_1的数量，会得到20*1+10*9=110.
      * </p>
      */
-    private double get(IGettable thing){
+    public double get(IGettable thing){
         if(thing instanceof ITownResourceKey townResourceKey){
             return resources.getOrDefault(townResourceKey, 0.0);
         }
@@ -583,7 +464,7 @@ public class TeamTownResourceHolder {
     /**
      * 获取城镇中某个物品的储量。
      */
-    private double get(ItemStack pItemStack){
+    public double get(ItemStack pItemStack){
         return get(new ItemStackResourceKey(pItemStack));
     }
 
@@ -591,7 +472,7 @@ public class TeamTownResourceHolder {
      * Get all items stored in town.
      * @return A map that contains all items stored in town.
      */
-    private Map<ItemStackResourceKey, Double> getAllItems(){
+    public Map<ItemStackResourceKey, Double> getAllItems(){
         Map<ItemStackResourceKey, Double> items = new HashMap<>();
         for(ITownResourceKey townResourceKey : resources.keySet()){
             if(townResourceKey instanceof ItemStackResourceKey itemStackResourceKey) {
@@ -604,7 +485,7 @@ public class TeamTownResourceHolder {
         return items;
     }
 
-    private Map<ItemStackResourceKey, Double> getAllItemsByResourceAttribute(ItemResourceAttribute itemResourceAttribute){
+    public Map<ItemStackResourceKey, Double> getAllItemsByResourceAttribute(ItemResourceAttribute itemResourceAttribute){
         Map<ItemStackResourceKey, Double> items = new HashMap<>();
         // 缺键视为空集（contains 恒 false），避免每调用分配空 HashSet
         HashSet<ItemStackResourceKey> attrItems = ITEM_RESOURCE_ATTRIBUTE_CACHE.get(itemResourceAttribute);
@@ -625,7 +506,7 @@ public class TeamTownResourceHolder {
      * Can't be used to change the resource.
      * @return A map that contains all items of the given attribute stored in town.
      */
-    private Map<ItemStackResourceKey, Double> getAllItems(ItemResourceAttribute attribute){
+    public Map<ItemStackResourceKey, Double> getAllItems(ItemResourceAttribute attribute){
         Map<ItemStackResourceKey, Double> items = new HashMap<>();
         for(ItemStackResourceKey itemStackResourceKey : ITEM_RESOURCE_ATTRIBUTE_CACHE.get(attribute)){
             double amount = get(itemStackResourceKey);
@@ -636,7 +517,7 @@ public class TeamTownResourceHolder {
         return items;
     }
 
-    private Map<VirtualResourceAttribute, Double> getAllVirtualResources() {
+    public Map<VirtualResourceAttribute, Double> getAllVirtualResources() {
         return resources.object2DoubleEntrySet().stream()
                 .filter(entry -> entry.getKey() instanceof VirtualResourceAttribute)
                 .collect(Collectors.toMap(
@@ -645,21 +526,21 @@ public class TeamTownResourceHolder {
                 ));
     }
 
-    private Map<ITownResourceKey , Double> getAllResources(){
+    public Map<ITownResourceKey , Double> getAllResources(){
         return Map.copyOf(resources);
     }
 
     /**
      * 获取城镇剩余(未被占用)的容量。
      */
-    private double getCapacityLeft(){
+    public double getCapacityLeft(){
         return this.get(VirtualResourceType.MAX_CAPACITY.generateAttribute(0)) - this.occupiedCapacity;
     }
 
     /**
      * 获取给定的level以上的，某ITownResourceType的资源数量之和。
      */
-    private double getAllAboveLevel(ITownResourceType type, int minLevel){
+    public double getAllAboveLevel(ITownResourceType type, int minLevel){
         if(!type.isLevelValid(minLevel)) return 0;
         double sum = 0;
         for(int i=minLevel;i<=type.getMaxLevel();i++){
@@ -671,7 +552,7 @@ public class TeamTownResourceHolder {
     /**
      * 获取给定的level之间的，某ITownResourceType的资源数量之和。
      */
-    private double getAllBetweenLevel(ITownResourceType type, int minLevel, int maxLevel){
+    public double getAllBetweenLevel(ITownResourceType type, int minLevel, int maxLevel){
         if(!type.isLevelValid(minLevel) || !type.isLevelValid(maxLevel)) return 0;
         double sum = 0;
         for(int i=minLevel;i<=maxLevel;i++){
@@ -755,7 +636,8 @@ public class TeamTownResourceHolder {
     /**
      * Remove all items and virtual resources with zero amount from map.
      */
-    private void removeZeros(){
+    public void removeZeros(){
+        requireTransaction();
         resources.object2DoubleEntrySet().removeIf(entry -> {
             if (entry.getDoubleValue() >= DELTA) return false;
             rememberBeforeWrite(entry.getKey());
@@ -769,7 +651,7 @@ public class TeamTownResourceHolder {
      * 数量近似为 0 时移除该键，与服务端 {@link #removeZeros()} 行为对齐。
      * 占用容量由单独的 {@link #setOccupiedCapacity(double)} 同步。
      */
-    private void applySyncEntry(ITownResourceKey key, double amount) {
+    public void applySyncEntry(ITownResourceKey key, double amount) {
         rememberBeforeWrite(key);
         if (key instanceof ItemStackResourceKey) markVirtualItemsDirty();
         if (amount <= DELTA) {
@@ -783,14 +665,16 @@ public class TeamTownResourceHolder {
      * 客户端增量同步用：直接覆盖已占用容量。
      * 权威值由服务端在资源增量包中一并下发，客户端无需自行重算。
      */
-    private void setOccupiedCapacity(double occupiedCapacity) {
+    public void setOccupiedCapacity(double occupiedCapacity) {
+        rememberBeforeWrite(null);
         this.occupiedCapacity = occupiedCapacity;
     }
 
     /**
      * 将所有服务资源设置为0
      */
-    private void resetAllServices(){
+    public void resetAllServices(){
+        requireTransaction();
         // Leveled services, such as research labor by education level, are cleared at every level.
         Arrays.stream(VirtualResourceType.values())
                 .filter(type -> type.isService)
@@ -801,7 +685,7 @@ public class TeamTownResourceHolder {
                 });
     }
 
-    private void resetMaxCapacity(){
+    public void resetMaxCapacity(){
         set(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 0);
     }
 
@@ -813,7 +697,7 @@ public class TeamTownResourceHolder {
         this.isVirtualItemsDirty = true;
     }
 
-    private Map<SimpleItemKey, Long> getVirtualItemMap() {
+    public Map<SimpleItemKey, Long> getVirtualItemMap() {
         if (!isVirtualItemsDirty) {
             return cachedVirtualItems;
         }
@@ -851,7 +735,7 @@ public class TeamTownResourceHolder {
     private void notifyStockWatchers(ITownResourceKey townResourceKey) {
         if (!(townResourceKey instanceof ItemStackResourceKey itemKey)) return;
         SimpleItemKey simpleKey = SimpleItemKey.from(itemKey);
-        long newAmount = read(tx -> tx.get(itemKey)).longValue();
+        long newAmount = (long) get(itemKey);
 
         // 精确匹配
         Set<WarehouseStockWatcher> exact = exactIndex.get(simpleKey);

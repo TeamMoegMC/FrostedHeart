@@ -124,7 +124,7 @@ public final class TownSchedulingGameTests {
             if (!session.data.createTeamTown().addResident(resident)) throw new AssertionError("physical house must accept resident " + index);
         }
         try (var tx = session.data.createTeamTown().getResourceHolder().openTransaction()) {
-            tx.insert(new ItemStack(Items.BREAD), 64, false, true);
+            session.data.createTeamTown().getResourceHolder().insert(new ItemStack(Items.BREAD), 64, false, true);
             tx.commit();
         }
         session.data.prepareView(session.level, session.holder);

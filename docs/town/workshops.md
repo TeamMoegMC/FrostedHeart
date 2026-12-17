@@ -49,7 +49,7 @@
 
 `WorkshopEngine` 先从库存快照中选择实际材料，精确材料优先，再为 Tag 材料回溯选择，避免宽泛 Tag 抢占另一项的精确原料。Tag 不会把物品凭空转换为样板上的代表物品；消耗的是仓库中的实际物品。
 
-`TownWorkshopStock.exchange` 通过 `TeamTownResourceHolder.openTransaction()` 将一次加工的扣料与入库合并提交。`Transaction.extract(key, requested)` 按具体物品或虚拟资源键尝试扣除，返回资源键和实扣量。调用方可以接受部分扣除并提交。工坊要求每种原料足额，缺料或产物无法完整入库时，关闭事务时恢复库存和占用容量。内层提交仍可由外层撤销，最外层提交后才按资源净变化通知监听器。
+`TownWorkshopStock.exchange` 通过 `TeamTownResourceHolder.openTransaction()` 将一次加工的扣料与入库合并提交。`TeamTownResourceHolder.extract(key, requested)` 按具体物品或虚拟资源键尝试扣除，返回资源键和实扣量。调用方可以接受部分扣除并提交。工坊要求每种原料足额，缺料或产物无法完整入库时，关闭事务时恢复库存和占用容量。内层提交仍可由外层撤销，最外层提交后才按资源净变化通知监听器。
 
 完成工作量时使用 `PatternTypes.simulate` 执行原版合成/冶炼取出流程，检查实际配方 ID 和全部实际产物是否与样板一致，再将材料扣除、完整产物加入仓库。实际产物包括合成格残留、模拟玩家收到的赠品和丢出物。真实输出与已记录样板不同或对应配方不可执行时不扣库存；这类样板需要重新记录，使可配置输出与真实输出保持一致。
 

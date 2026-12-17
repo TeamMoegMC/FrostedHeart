@@ -40,7 +40,7 @@ public enum TownDemand {
             var type = ItemResourceType.RESIDENT_FOOD_LEVEL;
             for (int level = type.getMaxLevel(); level >= 0; level--) {
                 var attribute = type.generateAttribute(level);
-                for (var entry : holder.read(view -> view.getAllItemsByResourceAttribute(attribute)).entrySet()) {
+                for (var entry : holder.getAllItemsByResourceAttribute(attribute).entrySet()) {
                     var key = entry.getKey();
                     int rank = holder.demands.priority(this, key);
                     if (rank < 0 || available.containsKey(key)) continue;
@@ -49,7 +49,7 @@ public enum TownDemand {
                 }
             }
         } else {
-            holder.read(view -> view.getAllItems()).forEach((key, amount) -> {
+            holder.getAllItems().forEach((key, amount) -> {
                 int rank = holder.demands.priority(this, key);
                 if (rank >= 0 && amount >= 1 && key.toItemStack().is(net.minecraft.tags.ItemTags.COALS))
                     available.put(key, new Supply(key, Math.floor(amount), 1, 0, rank));

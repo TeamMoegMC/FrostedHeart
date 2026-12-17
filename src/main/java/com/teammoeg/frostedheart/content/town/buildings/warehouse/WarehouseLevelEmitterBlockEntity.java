@@ -318,7 +318,7 @@ public class WarehouseLevelEmitterBlockEntity extends CBlockEntity implements IW
             return;
         }
 
-        long stock = (long) resourceTown.getResourceHolder().read(v -> v.get(filter.toStack(1))).doubleValue();
+        long stock = (long) resourceTown.getResourceHolder().get(filter.toStack(1));
         boolean on = shouldEmit(mode, stock, threshold);
         setEmitterOn(on, stock);
     }

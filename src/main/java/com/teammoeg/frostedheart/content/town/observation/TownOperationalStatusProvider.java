@@ -118,7 +118,7 @@ public final class TownOperationalStatusProvider {
         }
 
         TownOperationalStatus.Metric foodReserve = TownOperationalStatusModel.foodReserveDays(
-                town.getResourceHolder().read(view -> view.get(ItemResourceType.RESIDENT_FOOD_LEVEL)),
+                town.getResourceHolder().get(ItemResourceType.RESIDENT_FOOD_LEVEL),
                 residents.population(), FHConfig.SERVER.TOWN.HOUSING.foodConsumptionPerResidentDay.get());
 
         // Only a tower in the town's own dimension serves it; one elsewhere reads as no tower.
@@ -182,7 +182,7 @@ public final class TownOperationalStatusProvider {
 
         ItemStack input = generator.inventory.getStackInSlot(GeneratorData.INPUT_SLOT);
         addFuelStock(stocks, input, input.getCount(), recipes, baseMultiplier, researchBonus);
-        for (Map.Entry<ItemStackResourceKey, Double> entry : town.getResourceHolder().read(view -> view.getAllItems()).entrySet()) {
+        for (Map.Entry<ItemStackResourceKey, Double> entry : town.getResourceHolder().getAllItems().entrySet()) {
             addFuelStock(stocks, entry.getKey().toItemStack(), entry.getValue(), recipes,
                     baseMultiplier, researchBonus);
         }

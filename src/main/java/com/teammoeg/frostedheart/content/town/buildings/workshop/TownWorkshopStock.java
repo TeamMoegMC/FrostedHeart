@@ -29,15 +29,15 @@ public final class TownWorkshopStock implements WorkshopStock {
     public TownWorkshopStock(TeamTownResourceHolder holder) { this.holder = holder; }
     @Override public Map<ItemStackResourceKey, Long> snapshot() {
         Map<ItemStackResourceKey, Long> result = new LinkedHashMap<>();
-        holder.read(view -> view.getAllItems()).forEach((key, amount) -> { if (amount >= 1) result.put(key, (long) Math.floor(amount)); });
+        holder.getAllItems().forEach((key, amount) -> { if (amount >= 1) result.put(key, (long) Math.floor(amount)); });
         return result;
     }
     @Override public int fuelPriority(ItemStackResourceKey key) {
         return holder.demands.priority(TownDemand.FUEL, key);
     }
-    @Override public double capacityLeft() { return holder.read(view -> view.getCapacityLeft()); }
+    @Override public double capacityLeft() { return holder.getCapacityLeft(); }
     @Override public boolean fits(List<ItemStack> inputs, List<ItemStack> outputs, long net) {
-        if (holder.read(v -> v.itemLimits()).isEmpty()) return capacityLeft() >= net;
+        if (holder.itemLimits().isEmpty()) return capacityLeft() >= net;
         try (var preview = holder.openTransaction()) {
             return exchange(inputs, outputs);
         }
@@ -46,11 +46,11 @@ public final class TownWorkshopStock implements WorkshopStock {
         Map<ItemStackResourceKey, Long> costs = aggregate(inputs), gains = aggregate(outputs);
         try (var transaction = holder.openTransaction()) {
             for (var entry : costs.entrySet()) {
-                var extracted = transaction.extract(entry.getKey(), entry.getValue());
+                var extracted = holder.extract(entry.getKey(), entry.getValue());
                 if (extracted.amount() < entry.getValue()) return false;
             }
             for (var entry : gains.entrySet()) {
-                if (transaction.insert(entry.getKey().toItemStack(), entry.getValue(), false, true) < entry.getValue()) return false;
+                if (holder.insert(entry.getKey().toItemStack(), entry.getValue(), false, true) < entry.getValue()) return false;
             }
             transaction.commit();
             return true;

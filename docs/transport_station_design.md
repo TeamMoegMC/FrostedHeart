@@ -204,7 +204,7 @@ producedCapacity = totalProductivity * 64
 `(physical=1.0, learning=0.25)` 并增加运输熟练度；不可工作、无有效员工、零产出或实际增加量为零时两者都不发生。
 
 `TRANSPORT_CAPACITY` 是不消耗仓库容量、不会在运输中扣减、每个城镇结算日重新建立的 service。晨间必须在
-任何货运站工作前将其归零，再由所有可工作货运站分别在仓库事务中调用 `tx.insert(VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0), producedCapacity)` 加回当日产出并提交。
+任何货运站工作前将其归零，再由所有可工作货运站分别在仓库事务中调用 `holder.insert(VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0), producedCapacity)` 加回当日产出并提交。
 
 `VirtualResourceType.TRANSPORT_CAPACITY` 已设为
 `isService=true`，并由 `TeamTownData#buildingsWork` 在逐建筑生产前调用 `resetAllServices()`；所有货运站完成

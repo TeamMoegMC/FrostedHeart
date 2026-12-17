@@ -177,7 +177,7 @@ public final class TownSync {
         if(data.dataSyncCache.hasChangedResources() || data.dataSyncCache.hasTransportStateChange()){
             Map<ITownResourceKey, Double> changedResource = new HashMap<>();
             for(ITownResourceKey resourceKey : data.dataSyncCache.drainChangedResources()){
-                double current = data.resources.read(view -> view.get(resourceKey));
+                double current = data.resources.get(resourceKey);
                 // 发送端值级去重：当前值与上次已同步值相同（且此前已同步过）时跳过，
                 // 消除"操作级 fire"（如 reloadMaxCapacity 的清零+加回）造成的空转资源包。
                 if(data.dataSyncCache.isResourceUnchanged(resourceKey, current)){
@@ -189,7 +189,7 @@ public final class TownSync {
             if(!changedResource.isEmpty() || transportStateChanged){
                 teamData.sendToOnline(FHNetwork.INSTANCE, new TownResourceUpdatePacket(
                         changedResource,
-                        data.resources.read(view -> view.getOccupiedCapacity()),
+                        data.resources.getOccupiedCapacity(),
                         data.createTransportSnapshot()));
                 changedResource.forEach(data.dataSyncCache::markResourceSynced);
             }

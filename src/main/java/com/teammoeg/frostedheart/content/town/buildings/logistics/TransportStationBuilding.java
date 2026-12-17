@@ -222,7 +222,7 @@ public class TransportStationBuilding extends AbstractTownResidentWorkBuilding {
 
         double added;
         try (var tx = teamTown.getResourceHolder().openTransaction()) {
-            added = tx.insert(VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0), result.producedCapacity());
+            added = teamTown.getResourceHolder().insert(VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0), result.producedCapacity());
             tx.commit();
         }
         if (added > TeamTownResourceHolder.DELTA) {

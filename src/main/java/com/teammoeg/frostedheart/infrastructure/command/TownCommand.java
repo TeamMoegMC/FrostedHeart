@@ -58,7 +58,7 @@ public class TownCommand {
     private static boolean consume(TeamTown town, ITownResourceType type, int min, int max,
                                    double amount, boolean ascending) {
         try (var tx = town.getResourceHolder().openTransaction()) {
-            double taken = tx.extractLevels(type, min, max, amount, ascending);
+            double taken = town.getResourceHolder().extractLevels(type, min, max, amount, ascending);
             if (taken + Math.ulp(amount) < amount) return false;
             tx.commit();
             return true;
@@ -118,7 +118,7 @@ public class TownCommand {
                 Commands.literal("list_items")
                         .executes(ct -> {
                             TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
-                            ct.getSource().sendSuccess(()-> town.getResourceHolder().read(view -> Components.str(view.getAllItems()) ), true);
+                            ct.getSource().sendSuccess(()-> Components.str(town.getResourceHolder().getAllItems()), true);
                             return Command.SINGLE_SUCCESS;
                         });
 
@@ -127,7 +127,7 @@ public class TownCommand {
                         .executes(ct -> {
                             TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
                             //System.out.println(town.getResourceManager().resourceHolder.getAllVirtualResources());
-                            ct.getSource().sendSuccess(()-> town.getResourceHolder().read(view -> Components.str(view.getAllVirtualResources()) ), true);
+                            ct.getSource().sendSuccess(()-> Components.str(town.getResourceHolder().getAllVirtualResources()), true);
                             return Command.SINGLE_SUCCESS;
                         });
 
@@ -136,7 +136,7 @@ public class TownCommand {
                         .executes(ct -> {
                             TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
                             //System.out.println(town.getResourceManager().resourceHolder.getAllVirtualResources());
-                            ct.getSource().sendSuccess(()-> town.getResourceHolder().read(view -> Components.str(view.getAllResources()) ), true);
+                            ct.getSource().sendSuccess(()-> Components.str(town.getResourceHolder().getAllResources()), true);
                             return Command.SINGLE_SUCCESS;
                         });
 
@@ -163,8 +163,8 @@ public class TownCommand {
                                                     var town = TeamTown.from(ct.getSource().getPlayerOrException());
                                                     boolean success;
                                                     try (var tx = town.getResourceHolder().openTransaction()) {
-                                                        success = amount > 0 ? tx.insert(attribute, amount) == amount
-                                                                : tx.extract(attribute, -amount).amount() >= -amount;
+                                                        success = amount > 0 ? town.getResourceHolder().insert(attribute, amount) == amount
+                                                                : town.getResourceHolder().extract(attribute, -amount).amount() >= -amount;
                                                         if (success) tx.commit();
                                                     }
                                                     if(success){
@@ -305,7 +305,7 @@ public class TownCommand {
                                     ct.getSource().sendSuccess(()-> Components.str("Adding ItemStack: " + itemStack), true);
                                     boolean success;
                                     try (var tx = town.getResourceHolder().openTransaction()) {
-                                        success = amount > 0 && tx.insert(itemStack, amount, false, false) == amount;
+                                        success = amount > 0 && town.getResourceHolder().insert(itemStack, amount, false, false) == amount;
                                         if (success) tx.commit();
                                     }
                                     if (success) {

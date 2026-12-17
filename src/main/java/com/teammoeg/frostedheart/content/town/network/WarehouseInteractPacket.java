@@ -74,7 +74,7 @@ public class WarehouseInteractPacket implements CMessage {
 						copyItem.setCount(1);
 					}
 					try (var tx = town.getResourceHolder().openTransaction()) {
-						int moved = (int) tx.insert(copyItem, copyItem.getCount(), true, true);
+						int moved = (int) town.getResourceHolder().insert(copyItem, copyItem.getCount(), true, true);
 						carried.shrink(moved);
 						tx.commit();
 					}
@@ -82,14 +82,14 @@ public class WarehouseInteractPacket implements CMessage {
 					if (targetItem.isEmpty()) return;
 					int amountToTake  = targetItem.getMaxStackSize();
 					if (button==1) {
-						int halfToTake = (int) Math.ceil(town.getResourceHolder().read(view -> view.get(targetItem)) / 2);
+						int halfToTake = (int) Math.ceil(town.getResourceHolder().get(targetItem) / 2);
 						amountToTake  = (amountToTake  + 1) / 2;
 						amountToTake = Math.min(amountToTake, halfToTake);
 					}
 					// 背包装不下的部分留在原库存，避免按新入库规则销毁。
 					try (var tx = town.getResourceHolder().openTransaction()) {
 						var key = new ItemStackResourceKey(targetItem);
-						int offered = Math.min(amountToTake, (int) Math.floor(tx.get(key)));
+						int offered = Math.min(amountToTake, (int) Math.floor(town.getResourceHolder().get(key)));
 						if (offered <= 0) return;
 						ItemStack stack = targetItem.copyWithCount(offered);
 						int taken = offered;
@@ -99,7 +99,7 @@ public class WarehouseInteractPacket implements CMessage {
 						} else {
 							player.containerMenu.setCarried(stack);
 						}
-						tx.extract(key, taken);
+						town.getResourceHolder().extract(key, taken);
 						tx.commit();
 					}
 				}

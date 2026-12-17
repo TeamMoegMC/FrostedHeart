@@ -177,14 +177,14 @@ public final class ResearchInstituteGameTests {
             institute.addResident(resident);
         }
         try (var tx = data.resources.openTransaction()) {
-            tx.resetAllServices();
+            data.resources.resetAllServices();
             tx.commit();
         }
         helper.assertTrue(institute.work(town, helper.getLevel()), "eligible researchers work");
         double multiplier = ResearchInstituteDailyModel.decorationMultiplier(institute.getDecorationRating(),
                 FHConfig.SERVER.TOWN.RESEARCH_INSTITUTE.decorationBonusAtFullRating.get());
-        double primary = data.resources.read(view -> view.get(VirtualResourceType.RESEARCH_LABOR.generateAttribute(1)));
-        double higher = data.resources.read(view -> view.get(VirtualResourceType.RESEARCH_LABOR.generateAttribute(3)));
+        double primary = data.resources.get(VirtualResourceType.RESEARCH_LABOR.generateAttribute(1));
+        double higher = data.resources.get(VirtualResourceType.RESEARCH_LABOR.generateAttribute(3));
         helper.assertTrue(Math.abs(primary - multiplier) < 1e-6,
                 "a standard researcher gives one standard researcher of labor times decoration, got " + primary);
         helper.assertTrue(higher > primary, "higher intelligence gives more labor, got " + higher);
@@ -195,10 +195,10 @@ public final class ResearchInstituteGameTests {
         helper.assertTrue(TownResearchSettlement.laborPool(data.resources).available(3) == higher,
                 "the settlement reads labor back by level");
         try (var tx = data.resources.openTransaction()) {
-            tx.resetAllServices();
+            data.resources.resetAllServices();
             tx.commit();
         }
-        helper.assertTrue(data.resources.read(view -> view.get(VirtualResourceType.RESEARCH_LABOR)) == 0, "every labor level is a daily service");
+        helper.assertTrue(data.resources.get(VirtualResourceType.RESEARCH_LABOR) == 0, "every labor level is a daily service");
 
         institute.setAverageLight(0);
         helper.assertTrue(!institute.work(town, helper.getLevel())
@@ -274,8 +274,8 @@ public final class ResearchInstituteGameTests {
     private static TownResearchSupplies warehouseWithPaper(GameTestHelper helper, String name, double paper) {
         TeamTown town = TownBuildingGameTests.newTeam(helper, name).getData(FHSpecialDataTypes.TOWN_DATA).createTeamTown();
         try (var tx = town.getResourceHolder().openTransaction()) {
-            tx.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 1000);
-            tx.insert(new ItemStack(Items.PAPER), paper, false, true);
+            town.getResourceHolder().insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 1000);
+            town.getResourceHolder().insert(new ItemStack(Items.PAPER), paper, false, true);
             tx.commit();
         }
         return new TownResearchSupplies(town);

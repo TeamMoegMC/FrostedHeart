@@ -329,7 +329,7 @@ public class HuntingBaseBuilding extends AbstractTownResidentWorkBuilding implem
             ItemStack batch = new ItemStack(entry.getKey(), entry.getValue());
             double added;
             try (var tx = teamTown.getResourceHolder().openTransaction()) {
-                added = tx.insert(batch, entry.getValue(), true, false);
+                added = teamTown.getResourceHolder().insert(batch, entry.getValue(), true, false);
                 tx.commit();
             }
             reportAmounts.put(entry.getKey(), new double[]{entry.getValue(), added});

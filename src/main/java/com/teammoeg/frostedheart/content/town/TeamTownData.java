@@ -1465,11 +1465,11 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
                 totalCapacity += warehouse.getCapacity();
             }
         }
-        if (Math.abs(totalCapacity - resources.read(view -> view.get(VirtualResourceType.MAX_CAPACITY.generateAttribute(0)))) < TeamTownResourceHolder.DELTA) {
+        if (Math.abs(totalCapacity - resources.get(VirtualResourceType.MAX_CAPACITY.generateAttribute(0))) < TeamTownResourceHolder.DELTA) {
             return;
         }
         try (var tx = resources.openTransaction()) {
-            tx.resetMaxCapacity();
+            resources.resetMaxCapacity();
             TeamTown teamTown = this.createTeamTown();
             buildings.values().stream().filter(building -> building instanceof WarehouseBuilding)
                     .filter(AbstractTownBuilding::isBuildingWorkable)
@@ -1649,9 +1649,9 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
     ) {
         try (var tx = resources.openTransaction()) {
             for (Map.Entry<ITownResourceKey, Double> entry : changes.entrySet()) {
-                tx.applySyncEntry(entry.getKey(), entry.getValue());
+                resources.applySyncEntry(entry.getKey(), entry.getValue());
             }
-            tx.setOccupiedCapacity(occupiedCapacity);
+            resources.setOccupiedCapacity(occupiedCapacity);
             tx.commit();
         }
         applyTransportSnapshot(transportSnapshot);
@@ -1667,8 +1667,8 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
     }
 
     public TownTransportSnapshot createTransportSnapshot() {
-        double totalCapacity = resources.read(view -> view.get(
-                VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0)));
+        double totalCapacity = resources.get(
+                VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0));
         if (!warehouseTopologyInitialized) {
             return TownTransportSnapshot.from(totalCapacity, transportState,
                     transportState.getEffectiveWarehouseCount(),
@@ -1709,14 +1709,14 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
     ) {
         applyResourceUpdate(changes, occupiedCapacity,
                 new TownTransportSnapshot(transportDailyReport,
-                        resources.read(view -> view.get(VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0))), List.of()));
+                        resources.get(VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0)), List.of()));
     }
 
     /** Source-compatible client helper for callers predating transport reports. */
     public void applyResourceUpdate(Map<ITownResourceKey, Double> changes, double occupiedCapacity) {
         applyResourceUpdate(changes, occupiedCapacity,
                 TownTransportSnapshot.from(
-                        resources.read(view -> view.get(VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0))),
+                        resources.get(VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0)),
                         transportState));
     }
 

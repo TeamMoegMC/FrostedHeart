@@ -167,8 +167,8 @@ public final class WarehouseViewPresenter {
     /** The town's storage use; unknown towns hold nothing. */
     static Capacity capacity(@Nullable TeamTown town) {
         if (town == null) return new Capacity(0, 0, 0, Tone.MUTED, t("stored.none"));
-        double limit = town.getResourceHolder().read(view -> view.get(VirtualResourceType.MAX_CAPACITY.generateAttribute(0)));
-        double used = Math.max(0, limit - town.getResourceHolder().read(view -> view.getCapacityLeft()));
+        double limit = town.getResourceHolder().get(VirtualResourceType.MAX_CAPACITY.generateAttribute(0));
+        double used = Math.max(0, limit - town.getResourceHolder().getCapacityLeft());
         long shownLimit = TownFormat.whole(limit), shownUsed = (long) Math.ceil(used - 1e-9);
         int percent = shownLimit <= 0 ? 0 : (int) Math.min(100, Math.floor(100 * used / limit + 1e-9));
         Tone tone = shownLimit <= 0 ? Tone.BAD : percent >= NEARLY_FULL ? Tone.BAD : percent >= 70 ? Tone.WARN : Tone.MUTED;

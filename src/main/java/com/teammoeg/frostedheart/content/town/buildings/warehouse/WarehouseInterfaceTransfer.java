@@ -57,7 +57,7 @@ final class WarehouseInterfaceTransfer {
             ItemStack offered = current.copyWithCount(requestedAmount);
             int moved;
             try (var tx = holder.openTransaction()) {
-                moved = (int) tx.insert(offered, requestedAmount, true, true);
+                moved = (int) holder.insert(offered, requestedAmount, true, true);
                 tx.commit();
             }
             if (moved > 0) {
@@ -89,9 +89,9 @@ final class WarehouseInterfaceTransfer {
             ItemStack requested = target.key().toStack(requestedAmount);
             int moved;
             try (var tx = holder.openTransaction()) {
-                moved = Math.min(requestedAmount, (int) Math.floor(tx.get(requested)));
+                moved = Math.min(requestedAmount, (int) Math.floor(holder.get(requested)));
                 if (moved <= 0) continue;
-                tx.extract(new ItemStackResourceKey(requested), moved);
+                holder.extract(new ItemStackResourceKey(requested), moved);
                 tx.commit();
             }
             ItemStack filled = current.isEmpty() ? requested.copyWithCount(moved) : current.copy();

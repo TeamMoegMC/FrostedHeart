@@ -82,20 +82,20 @@ public final class CraftingWorkshopGameTests {
     public static void staffedCoreCraftsThroughBaseAndRoadLossStopsIt(GameTestHelper h) {
         var f = fixture(h, "crafting-core-production", 1);
         var resources = f.town.getResourceHolder(); try (var fixtureTx = resources.openTransaction()) {
-            fixtureTx.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 64);
-            fixtureTx.insert(new ItemStack(Items.OAK_LOG), 4, false, true);
+            resources.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 64);
+            resources.insert(new ItemStack(Items.OAK_LOG), 4, false, true);
             fixtureTx.commit();
         }
         var installed = pattern(h, "crafting", Items.OAK_LOG); f.core.workshop().patterns().setStackInSlot(0, installed);
         WorkshopGameTests.enable(f.core.workshop());
         for (int i = 0; i < 20; i++) f.core.tick();
-        h.assertTrue(resources.read(view -> view.get(new ItemStack(Items.OAK_PLANKS))) == 0, "Empty seat supplied free work");
+        h.assertTrue(resources.get(new ItemStack(Items.OAK_PLANKS)) == 0, "Empty seat supplied free work");
         Resident resident = worker(f, 0); f.building.addResident(resident);
         f.core.tick(); h.assertTrue(f.core.workshop().recipe(0).threads() == 1 && f.core.workshop().recipe(0).progress() == 1, "One resident must supply exactly one thread");
         for (int i = 0; i < 19; i++) f.core.tick();
-        h.assertTrue(resources.read(view -> view.get(new ItemStack(Items.OAK_PLANKS))) == 4 && resources.read(view -> view.get(new ItemStack(Items.OAK_LOG))) == 3, "Concrete core did not craft using base/warehouse");
+        h.assertTrue(resources.get(new ItemStack(Items.OAK_PLANKS)) == 4 && resources.get(new ItemStack(Items.OAK_LOG)) == 3, "Concrete core did not craft using base/warehouse");
         f.building.setConnectivityWorkable(false); for (int i = 0; i < 20; i++) f.core.tick();
-        h.assertTrue(resources.read(view -> view.get(new ItemStack(Items.OAK_PLANKS))) == 4 && f.core.workshop().recipe(0).threads() == 0, "Road-ineligible core continued work");
+        h.assertTrue(resources.get(new ItemStack(Items.OAK_PLANKS)) == 4 && f.core.workshop().recipe(0).threads() == 0, "Road-ineligible core continued work");
         h.assertTrue(!f.building.work(f.town, h.getLevel()), "Daily settlement repeated tick production"); h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 200)
@@ -109,14 +109,14 @@ public final class CraftingWorkshopGameTests {
             h.assertTrue(inventory.getStackInSlot(0).isEmpty(), "Rejected pattern consumed");
         }
         try (var fixtureTx = f.town.getResourceHolder().openTransaction()) {
-            fixtureTx.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 64);
-        fixtureTx.insert(new ItemStack(Items.IRON_ORE), 1, false, true);
+            f.town.getResourceHolder().insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 64);
+        f.town.getResourceHolder().insert(new ItemStack(Items.IRON_ORE), 1, false, true);
             fixtureTx.commit();
         }
         inventory.setStackInSlot(0, pattern(h, "smelting", Items.IRON_ORE));
         WorkshopGameTests.enable(f.core.workshop());
         for (int i = 0; i < 20; i++) f.core.tick();
-        h.assertTrue(f.town.getResourceHolder().read(view -> view.get(new ItemStack(Items.IRON_INGOT))) == 0 && f.town.getResourceHolder().read(view -> view.get(new ItemStack(Items.IRON_ORE))) == 1, "Injected cooking pattern executed"); h.succeed();
+        h.assertTrue(f.town.getResourceHolder().get(new ItemStack(Items.IRON_INGOT)) == 0 && f.town.getResourceHolder().get(new ItemStack(Items.IRON_ORE)) == 1, "Injected cooking pattern executed"); h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 200)
     public static void buildingCodecsPreserveSeatsRosterAndManagementCard(GameTestHelper h) {

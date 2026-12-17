@@ -103,7 +103,7 @@ public final class TownResearchSettlement {
         ResearchLaborPool pool = new ResearchLaborPool();
         for (int education = 0; education <= VirtualResourceType.RESEARCH_LABOR.getMaxLevel(); education++) {
             var resourceKey = VirtualResourceType.RESEARCH_LABOR.generateAttribute(education);
-            pool.add(education, resources.read(view -> view.get(resourceKey)));
+            pool.add(education, resources.get(resourceKey));
         }
         return pool;
     }

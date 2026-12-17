@@ -252,7 +252,7 @@ public final class TownHousingMealService {
             for (Map.Entry<ItemStackResourceKey, Double> entry : plan.itemAmounts().entrySet()) {
                 FoodCandidate candidate = byItem.get(entry.getKey());
                 if (candidate == null) continue;
-                double usedItems = tx.extract(candidate.item, entry.getValue()).amount();
+                double usedItems = town.getResourceHolder().extract(candidate.item, entry.getValue()).amount();
                 if (usedItems <= TeamTownResourceHolder.DELTA) continue;
                 actualItems.merge(candidate.item, usedItems, Double::sum);
                 consumed += usedItems * candidate.foodUnitsPerItem;

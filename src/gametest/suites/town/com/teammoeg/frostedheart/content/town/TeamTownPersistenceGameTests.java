@@ -66,8 +66,8 @@ public final class TeamTownPersistenceGameTests {
         Resident resident = new Resident("Persistent", "Resident", UUID.randomUUID());
         helper.assertTrue(town.addResident(resident), "the town must recruit into its real housing roster");
         try (var tx = town.getResourceHolder().openTransaction()) {
-            tx.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 1000);
-            tx.insert(new ItemStack(Items.IRON_INGOT), 64, false, true);
+            town.getResourceHolder().insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 1000);
+            town.getResourceHolder().insert(new ItemStack(Items.IRON_INGOT), 64, false, true);
             tx.commit();
         }
         CitizenSimScheduler.get(level).refreshRegistryNow(level);
@@ -92,7 +92,7 @@ public final class TeamTownPersistenceGameTests {
         helper.assertTrue(root.getInt("storageVersion") == 1 && root.contains("townSim"), "V1 team file must own townSim");
         TeamTownData restored = TeamTownData.CODEC.parse(NbtOps.INSTANCE, root.getCompound("data").get("town")).result().orElseThrow();
         helper.assertTrue(restored.residents.get(fixture.resident().getUUID()).getFirstName().equals("Latest"), "latest economic mutation must survive the asynchronous checkpoint");
-        helper.assertTrue(restored.resources.read(view -> view.get(new ItemStack(Items.IRON_INGOT))) == 64, "real resource action inventory must survive saving");
+        helper.assertTrue(restored.resources.get(new ItemStack(Items.IRON_INGOT)) == 64, "real resource action inventory must survive saving");
         helper.assertTrue(root.getCompound("townSim").getCompound("sim").getInt("size") == 1, "simulation must share that record");
 
         FileTime sentinel = FileTime.fromMillis(1234);

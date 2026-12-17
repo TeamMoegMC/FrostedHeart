@@ -28,12 +28,12 @@ public final class WorkshopGameTests {
     }
     private static void add(TeamTownResourceHolder stock, Item item, int amount) {
         try (var tx = stock.openTransaction()) {
-            if (tx.insert(new ItemStack(item), amount, false, true) != amount)
+            if (stock.insert(new ItemStack(item), amount, false, true) != amount)
                 throw new AssertionError("Stock fixture full");
             tx.commit();
         }
     }
-    private static double count(TeamTownResourceHolder stock, Item item) { return stock.read(view -> view.get(new ItemStack(item))); }
+    private static double count(TeamTownResourceHolder stock, Item item) { return stock.get(new ItemStack(item)); }
     private static ItemStack pattern(GameTestHelper h, ResourceLocation type, List<ItemStack> inputs, int... tagSlots) {
         var simulation = PatternTypes.simulate(type, h.getLevel(), inputs).orElseThrow();
         CompoundTag data = new CompoundTag(); data.putInt("Version", 1); data.putString("Type", type.toString()); data.putString("Recipe", simulation.recipe().toString());
@@ -52,17 +52,37 @@ public final class WorkshopGameTests {
     }
     private static void configureLimit(TeamTownResourceHolder holder, ResourceLocation id, int max, boolean destroy) {
         try (var tx = holder.openTransaction()) {
-            tx.configureLimit(id, max, destroy);
+            holder.configureLimit(id, max, destroy);
             tx.commit();
         }
     }
 
     private static boolean acceptOverflow(TeamTownResourceHolder holder, ItemStack stack) {
         try (var tx = holder.openTransaction()) {
-            double accepted = tx.insert(stack, stack.getCount(), true, true);
+            double accepted = holder.insert(stack, stack.getCount(), true, true);
             tx.commit();
             return accepted == stack.getCount();
         }
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void warehouseCloseRequiresCommit(GameTestHelper h) {
+        var holder = stock(10);
+        var coal = new ItemStack(Items.COAL);
+        var failure = new IllegalStateException("Simulated failure");
+        try (var tx = holder.openTransaction()) {
+            holder.insert(coal, 3, false, true);
+            tx.commit();
+        }
+        try (var tx = holder.openTransaction()) {
+            holder.insert(coal, 4, false, true);
+            throw failure;
+        } catch (IllegalStateException ex) {
+            if (ex != failure) throw ex;
+        }
+        h.assertTrue(holder.get(coal) == 3 && holder.getCapacityLeft() == 7,
+                "Auto-close lost a commit or retained an exceptional write");
+        h.succeed();
     }
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
@@ -70,16 +90,16 @@ public final class WorkshopGameTests {
         var holder = stock(10);
         var labor = VirtualResourceType.RESEARCH_LABOR;
         try (var tx = holder.openTransaction()) {
-            tx.insert(labor.generateAttribute(1), 2);
-            tx.insert(labor.generateAttribute(3), 8);
+            holder.insert(labor.generateAttribute(1), 2);
+            holder.insert(labor.generateAttribute(3), 8);
             tx.commit();
         }
         try (var tx = holder.openTransaction()) {
-            h.assertTrue(tx.extractLevels(labor, 1, 2, 5, true) == 2, "Counted excluded labor");
+            h.assertTrue(holder.extractLevels(labor, 1, 2, 5, true) == 2, "Counted excluded labor");
         }
         try (var tx = holder.openTransaction()) {
-            h.assertTrue(tx.extractLevels(labor, 1, 3, 9, false) == 9
-                    && tx.get(labor.generateAttribute(1)) == 1, "Descending consumption or rollback failed");
+            h.assertTrue(holder.extractLevels(labor, 1, 3, 9, false) == 9
+                    && holder.get(labor.generateAttribute(1)) == 1, "Descending consumption or rollback failed");
             tx.commit();
         }
         h.succeed();
@@ -93,16 +113,16 @@ public final class WorkshopGameTests {
         configureLimit(holder, id, 5, false);
         try (var outer = holder.openTransaction()) {
             configureLimit(holder, id, 2, true);
-            h.assertTrue(outer.insert(coal, 4, true, true) == 4 && outer.get(coal) == 2,
+            h.assertTrue(holder.insert(coal, 4, true, true) == 4 && holder.get(coal) == 2,
                     "Nested rule not used for overflow");
             try (var child = holder.openTransaction()) {
-                child.configureLimit(id, -1, false);
+                holder.configureLimit(id, -1, false);
             }
-            h.assertTrue(outer.itemLimits().get(id).destroy(), "Child rollback lost discard rule");
+            h.assertTrue(holder.itemLimits().get(id).destroy(), "Child rollback lost discard rule");
         }
         try (var tx = holder.openTransaction()) {
-            h.assertTrue(tx.get(coal) == 0 && tx.getCapacityLeft() == 10
-                    && tx.insert(coal, 7, true, true) == 5, "Outer rollback lost original rule or stock");
+            h.assertTrue(holder.get(coal) == 0 && holder.getCapacityLeft() == 10
+                    && holder.insert(coal, 7, true, true) == 5, "Outer rollback lost original rule or stock");
         }
         h.succeed();
     }
@@ -116,30 +136,30 @@ public final class WorkshopGameTests {
         var tagged = new ItemStack(Items.COAL, 4);
         tagged.getOrCreateTag().putInt("batch", 7);
         try (var tx = holder.openTransaction()) {
-            h.assertTrue(tx.insert(tagged, 4, true, true) == 1, "Expected partial acceptance");
+            h.assertTrue(holder.insert(tagged, 4, true, true) == 1, "Expected partial acceptance");
             tx.commit();
         }
-        h.assertTrue(holder.read(v -> v.get(tagged)) == 1,
+        h.assertTrue(holder.get(tagged) == 1,
                 "NBT variants bypassed the shared maximum");
         configureLimit(holder, id, 1, true);
         h.assertTrue(acceptOverflow(holder, tagged)
-                && count(holder, Items.COAL) == 2 && holder.read(v -> v.getCapacityLeft()) == 3,
+                && count(holder, Items.COAL) == 2 && holder.getCapacityLeft() == 3,
                 "Lowering limit or discarding overflow changed existing stock");
         configureLimit(holder, id, 9, true);
         try (var tx = holder.openTransaction()) {
-            h.assertTrue(tx.insert(tagged, 4, true, true) == 3, "Global overflow destroyed");
+            h.assertTrue(holder.insert(tagged, 4, true, true) == 3, "Global overflow destroyed");
         }
         configureLimit(holder, id, 4, true);
         var adapter = new TownWorkshopStock(holder);
-        h.assertTrue(adapter.fits(List.of(), List.of(tagged), 4) && holder.read(v -> v.get(tagged)) == 1,
+        h.assertTrue(adapter.fits(List.of(), List.of(tagged), 4) && holder.get(tagged) == 1,
                 "Preview changed inventory");
-        h.assertTrue(adapter.exchange(List.of(), List.of(tagged)) && holder.read(v -> v.get(tagged)) == 2,
+        h.assertTrue(adapter.exchange(List.of(), List.of(tagged)) && holder.get(tagged) == 2,
                 "Workshop failed to discard overflow");
         var codec = TeamTownResourceHolder.CODEC;
         var ops = NbtOps.INSTANCE;
         var saved = codec.encodeStart(ops, holder).result().orElseThrow();
         var restored = codec.parse(ops, saved).result().orElseThrow();
-        h.assertTrue(restored.read(v -> v.itemLimits()).equals(holder.read(v -> v.itemLimits())), "Lost overflow policy");
+        h.assertTrue(restored.itemLimits().equals(holder.itemLimits()), "Lost overflow policy");
         configureLimit(restored, id, -1, false);
         add(restored, Items.COAL, 2);
         h.succeed();
@@ -158,7 +178,7 @@ public final class WorkshopGameTests {
         coal.getOrCreateTag().putInt("batch", 7);
         var key = new ItemStackResourceKey(coal);
         try (var tx = holder.openTransaction()) {
-            h.assertTrue(tx.getCapacityLeft() == 9 && tx.extract(key, 2).amount() == 2, "Split inventory lost");
+            h.assertTrue(holder.getCapacityLeft() == 9 && holder.extract(key, 2).amount() == 2, "Split inventory lost");
         }
         var unified = (CompoundTag) codec.encodeStart(ops, holder).result().orElseThrow();
         h.assertTrue(unified.contains("resources") && !unified.contains("itemResources")
@@ -167,31 +187,44 @@ public final class WorkshopGameTests {
         var restored = codec.parse(ops, unified).result().orElseThrow();
         h.assertTrue(restored.demands.order(TownDemand.FOOD).isEmpty(), "Old save restricted food");
         try (var tx = restored.openTransaction()) {
-            h.assertTrue(tx.get(key) == 3 && tx.getOccupiedCapacity() == 3, "Rollback or capacity lost");
-            tx.extract(key, 1);
+            h.assertTrue(restored.get(key) == 3 && restored.getOccupiedCapacity() == 3, "Rollback or capacity lost");
+            restored.extract(key, 1);
             tx.commit();
         }
         var saved = codec.encodeStart(ops, restored).result().orElseThrow();
         var reopened = codec.parse(ops, saved).result().orElseThrow();
-        h.assertTrue(reopened.read(v -> v.get(key) == 2 && v.getCapacityLeft() == 10), "Commit lost");
+        h.assertTrue(reopened.get(key) == 2 && reopened.getCapacityLeft() == 10, "Commit lost");
         h.succeed();
     }
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
-    public static void warehouseAccessExpires(GameTestHelper h) {
-        var holder = stock(4);
-        var expired = holder.read(view -> view);
+    public static void warehouseUndoOrder(GameTestHelper h) {
+        var holder = stock(10);
+        var coal = new ItemStack(Items.COAL);
+        var key = new ItemStackResourceKey(coal);
         try {
-            expired.getCapacityLeft();
-            throw new AssertionError("Read view escaped its transaction");
+            holder.insert(coal, 1, false, true);
+            throw new AssertionError("Write outside transaction");
         } catch (IllegalStateException expected) {
-            // A completed query cannot be reused.
+            h.assertTrue(holder.get(key) == 0, "Rejected write leaked");
         }
-        try (var tx = holder.openTransaction()) {
-            tx.insert(new ItemStack(Items.COAL), 2, false, true);
-            h.assertTrue(count(holder, Items.COAL) == 2, "Nested query missed tentative stock");
+        try (var outer = holder.openTransaction()) {
+            holder.insert(coal, 4, false, true);
+            try (var inner = holder.openTransaction()) {
+                holder.extract(key, 3);
+                holder.insert(coal, 6, false, true);
+                h.assertTrue(holder.get(key) == 7 && holder.getCapacityLeft() == 3, "Writes not visible");
+            }
+            h.assertTrue(holder.get(key) == 4 && holder.getCapacityLeft() == 6, "Wrong inner rollback order");
+            try (var inner = holder.openTransaction()) {
+                holder.applySyncEntry(key, 9);
+                holder.setOccupiedCapacity(9);
+                inner.commit();
+            }
+            holder.extract(key, 2);
         }
-        h.assertTrue(count(holder, Items.COAL) == 0, "Uncommitted deposit survived");
+        h.assertTrue(!holder.getAllResources().containsKey(key) && holder.getCapacityLeft() == 10,
+                "Outer rollback did not restore the original inventory");
         h.succeed();
     }
 
@@ -222,7 +255,7 @@ public final class WorkshopGameTests {
         h.assertTrue(TownDemand.FUEL.available(holder) == 3
                 && TownDemand.FUEL.supplies(holder).get(0).key().equals(charcoal), "Wrong virtual fuel supply");
         try (var tx = holder.openTransaction()) {
-            tx.extract(charcoal, 1);
+            holder.extract(charcoal, 1);
             h.assertTrue(TownDemand.FUEL.available(holder) == 2, "Stale supply during transaction");
         }
         h.assertTrue(TownDemand.FUEL.available(holder) == 3, "Supply did not recover");
@@ -251,18 +284,18 @@ public final class WorkshopGameTests {
                 && adapter.capacityLeft() == 1, "Partial payment did not roll back");
         var key = new ItemStackResourceKey(new ItemStack(Items.STICK));
         try (var tx = holder.openTransaction()) {
-            var taken = tx.extract(key, 3);
+            var taken = holder.extract(key, 3);
             h.assertTrue(taken.key().equals(key) && taken.amount() == 2, "Wrong extraction result");
-            h.assertTrue(tx.extract(key, 1).amount() == 0, "Empty stock charged twice");
+            h.assertTrue(holder.extract(key, 1).amount() == 0, "Empty stock charged twice");
             tx.commit();
         }
         h.assertTrue(count(holder, Items.STICK) == 0 && adapter.capacityLeft() == 3, "Partial commit lost");
         var capacity = VirtualResourceType.MAX_CAPACITY.generateAttribute(0);
         try (var tx = holder.openTransaction()) {
-            var taken = tx.extract(capacity, 6);
+            var taken = holder.extract(capacity, 6);
             h.assertTrue(taken.key().equals(capacity) && taken.amount() == 4, "Wrong virtual extraction");
         }
-        h.assertTrue(holder.read(view -> view.get(capacity)) == 4, "Virtual rollback failed");
+        h.assertTrue(holder.get(capacity) == 4, "Virtual rollback failed");
         h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
@@ -401,7 +434,7 @@ public final class WorkshopGameTests {
         engine.patterns().setStackInSlot(0, pattern(h, SMELTING, grid(Items.IRON_ORE)));
         enable(engine);
         tick(h, engine, stock, 1, 1);
-        h.assertTrue(count(stock, Items.IRON_INGOT) == 1 && stock.read(view -> view.getOccupiedCapacity()) == 1, "Net capacity accounting incorrect"); h.succeed();
+        h.assertTrue(count(stock, Items.IRON_INGOT) == 1 && stock.getOccupiedCapacity() == 1, "Net capacity accounting incorrect"); h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void tagsUseActualWarehouseMaterials(GameTestHelper h) {

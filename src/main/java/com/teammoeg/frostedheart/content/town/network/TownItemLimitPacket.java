@@ -45,8 +45,9 @@ public record TownItemLimitPacket(ResourceLocation item, int maximum, boolean de
     }
 
     private void apply(com.teammoeg.frostedheart.content.town.TeamTownData data) {
-        try (var tx = data.createTeamTown().getResourceHolder().openTransaction()) {
-            tx.configureLimit(item, maximum, destroy);
+        var holder = data.createTeamTown().getResourceHolder();
+        try (var tx = holder.openTransaction()) {
+            holder.configureLimit(item, maximum, destroy);
             tx.commit();
         }
     }

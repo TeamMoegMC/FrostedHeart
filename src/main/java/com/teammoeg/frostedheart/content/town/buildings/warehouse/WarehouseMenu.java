@@ -79,7 +79,7 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 				if (!canAccessWarehouse()) return Collections.emptyMap();
 				TeamTown town = TeamTown.find(serverPlayer).orElse(null);
 				if (town == null) return Collections.emptyMap();
-				return town.getResourceHolder().read(view -> view.getVirtualItemMap());
+				return town.getResourceHolder().getVirtualItemMap();
 			};
 
 		} else {
@@ -250,7 +250,7 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 				TeamTown town = TeamTown.find(player).orElse(null);
 				if (town == null) return ItemStack.EMPTY;
 				try (var tx = town.getResourceHolder().openTransaction()) {
-					int moved = (int) tx.insert(slotStack, slotStack.getCount(), true, true);
+					int moved = (int) town.getResourceHolder().insert(slotStack, slotStack.getCount(), true, true);
 					if (moved == 0) return ItemStack.EMPTY;
 					slotStack.shrink(moved);
 					slot.setChanged();

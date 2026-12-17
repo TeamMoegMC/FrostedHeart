@@ -374,8 +374,8 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
                 building.getDecorationAmount())));
         TeamTown town = menu.getTown().orElse(null);
         if (town != null) {
-            double limit = town.getResourceHolder().read(view -> view.get(VirtualResourceType.MAX_CAPACITY.generateAttribute(0)));
-            rows.add(TownInfoPanel.Row.text(t("debug.town_limit", decimal(limit), decimal(town.getResourceHolder().read(view -> view.getCapacityLeft())))));
+            double limit = town.getResourceHolder().get(VirtualResourceType.MAX_CAPACITY.generateAttribute(0));
+            rows.add(TownInfoPanel.Row.text(t("debug.town_limit", decimal(limit), decimal(town.getResourceHolder().getCapacityLeft()))));
         }
         TownOperationalStatus status = TownOperationalStatusClientCache.get();
         rows.add(status == null ? TownInfoPanel.Row.colored(t("debug.status_missing"), 0xFFAAAAAA)

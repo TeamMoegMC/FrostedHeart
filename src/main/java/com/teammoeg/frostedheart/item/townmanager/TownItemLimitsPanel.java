@@ -72,14 +72,14 @@ final class TownItemLimitsPanel extends UILayer {
         var stock = holder();
         if (stock == null) return;
         counts.clear();
-        stock.read(v -> v.getAllItems()).forEach((key, n) ->
+        stock.getAllItems().forEach((key, n) ->
                 counts.merge(BuiltInRegistries.ITEM.getKey(key.getItem()), n, Double::sum));
     }
 
     private void filter() {
         var stock = holder();
         var ids = new LinkedHashSet<ResourceLocation>();
-        if (stock != null) ids.addAll(stock.read(v -> v.itemLimits()).keySet());
+        if (stock != null) ids.addAll(stock.itemLimits().keySet());
         ids.addAll(counts.keySet());
         ids.addAll(BuiltInRegistries.ITEM.keySet());
         String q = search.toLowerCase(Locale.ROOT);
@@ -107,7 +107,7 @@ final class TownItemLimitsPanel extends UILayer {
         box(g, x, y, left, search.isEmpty() ? label("search") : search, editingAmount ? PAPER : ACCENT);
         var stock = holder();
         if (stock == null) return;
-        var rules = stock.read(v -> v.itemLimits());
+        var rules = stock.itemLimits();
         for (int i = 0; i < rows() && offset + i < choices.size(); i++) {
             var id = choices.get(offset + i);
             var item = BuiltInRegistries.ITEM.get(id);
@@ -153,7 +153,7 @@ final class TownItemLimitsPanel extends UILayer {
                 int index = offset + (y - 21) / 20;
                 if (index >= choices.size()) return true;
                 selected = choices.get(index);
-                var rule = holder().read(v -> v.itemLimits()).get(selected);
+                var rule = holder().itemLimits().get(selected);
                 amount = rule == null ? "" : Integer.toString(rule.maximum());
                 destroy = rule != null && rule.destroy();
                 editingAmount = replace = true;

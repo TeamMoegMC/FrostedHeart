@@ -265,7 +265,7 @@ public class MineBaseBuilding extends AbstractTownResidentWorkBuilding {
                         actual, wEntry.getValue(), weightSum);
                 double added;
                 try (var tx = teamTown.getResourceHolder().openTransaction()) {
-                    added = tx.insert(new ItemStack(item), itemAmount, false, false);
+                    added = teamTown.getResourceHolder().insert(new ItemStack(item), itemAmount, false, false);
                     tx.commit();
                 }
                 double[] amounts = reportAmounts.computeIfAbsent(item, ignored -> new double[2]);
