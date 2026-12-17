@@ -122,7 +122,7 @@ public final class TeamTownPersistenceRestartGameTests {
         var resident = town.residents.get(manifest.getUUID("resident"));
         helper.assertTrue(resident != null && resident.getFirstName().equals(manifest.getString("firstName")), "economic resident identity must survive the actual restart");
         helper.assertTrue(town.getTownDay() == 48, "loading must not perform economic settlement");
-        helper.assertTrue(town.resources.get(new ItemStack(Items.IRON_INGOT)) == 64, "inventory must survive migration and restart");
+        helper.assertTrue(town.resources.read(view -> view.get(new ItemStack(Items.IRON_INGOT))) == 64, "inventory must survive migration and restart");
         BlockPos origin = BlockPos.of(manifest.getLong("buildingOrigin"));
         helper.assertTrue(town.buildings.size() == 6 && town.getBuildingStore().retainedCount() == 2,
                 "six healthy building types and two retained records must survive both real restarts");

@@ -53,7 +53,7 @@ public final class TownResearchSupplies implements ResearchSupplies {
 
     @Override
     public double share(List<ProjectRequirement.Material> items, List<Double> amounts) {
-        Map<ItemStackResourceKey, Double> stock = town.getResourceHolder().getAllItems();
+        Map<ItemStackResourceKey, Double> stock = town.getResourceHolder().read(view -> view.getAllItems());
         double share = 1;
         for (int i = 0; i < items.size(); i++) {
             double wanted = amounts.get(i);
@@ -68,7 +68,7 @@ public final class TownResearchSupplies implements ResearchSupplies {
 
     @Override
     public boolean take(List<ProjectRequirement.Material> items, List<Double> amounts) {
-        Map<ItemStackResourceKey, Double> stock = new HashMap<>(town.getResourceHolder().getAllItems());
+        Map<ItemStackResourceKey, Double> stock = new HashMap<>(town.getResourceHolder().read(view -> view.getAllItems()));
         List<ItemStackResourceKey> order = new ArrayList<>(stock.keySet());
         // A stable order keeps repeated days drawing from the same stacks.
         order.sort(Comparator.comparing((ItemStackResourceKey key) -> BuiltInRegistries.ITEM.getKey(key.getItem()).toString())

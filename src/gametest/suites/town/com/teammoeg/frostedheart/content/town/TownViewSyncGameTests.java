@@ -194,7 +194,7 @@ public final class TownViewSyncGameTests {
                 try {
                     session.data.tick(session.level, session.holder);
                     session.drain();
-                    helper.assertTrue(session.data.resources.get(new ItemStack(Items.COAL)) == deposits[0],
+                    helper.assertTrue(session.data.resources.read(view -> view.get(new ItemStack(Items.COAL))) == deposits[0],
                             "every actual warehouse quick-move action changes authoritative stock once");
                     helper.assertTrue(session.firstProbe.resources > 0 && session.secondProbe.resources > 0
                                     && session.firstProbe.buildings > 0 && session.secondProbe.buildings > 0,
@@ -226,7 +226,7 @@ public final class TownViewSyncGameTests {
                     helper.assertTrue(session.data.buildings.get(session.warehousePos).isBuildingWorkable()
                                     && session.scanWorks(session.housePos, session.warehousePos),
                             "a rescan must not unlink the warehouse while it runs");
-                    helper.assertTrue(session.data.resources.getCapacityLeft() >= 100,
+                    helper.assertTrue(session.data.resources.read(view -> view.getCapacityLeft()) >= 100,
                             "the warehouse keeps its capacity while the rescan runs");
                     helper.assertTrue(!session.scanWorks(session.extraPos),
                             "a new building is not linked before a scan includes it");
@@ -417,7 +417,7 @@ public final class TownViewSyncGameTests {
                 warehouse.refresh_safe(warehouse.getBuilding().orElseThrow());
                 linkAll();
                 data.prepareView(level, holder);
-                if (data.resources.getCapacityLeft() < 100) throw new AssertionError("the real warehouse room must provide capacity");
+                if (data.resources.read(view -> view.getCapacityLeft()) < 100) throw new AssertionError("the real warehouse room must provide capacity");
                 second.setPos(warehousePos.getX() + .5, warehousePos.getY() + 1, warehousePos.getZ() + .5);
                 NetworkHooks.openScreen(second, warehouse, warehousePos);
             } catch (RuntimeException | Error failure) { close(); throw failure; }
@@ -447,11 +447,11 @@ public final class TownViewSyncGameTests {
         }
 
         public void deposit() {
-            double before = data.resources.get(new ItemStack(Items.COAL));
+            double before = data.resources.read(view -> view.get(new ItemStack(Items.COAL)));
             second.getInventory().setItem(9, new ItemStack(Items.COAL));
             ((WarehouseMenu) second.containerMenu).quickMoveStack(second, 0);
             if (!second.getInventory().getItem(9).isEmpty()
-                    || data.resources.get(new ItemStack(Items.COAL)) != before + 1)
+                    || data.resources.read(view -> view.get(new ItemStack(Items.COAL))) != before + 1)
                 throw new AssertionError("the normal warehouse menu must accept the real inventory stack");
         }
 

@@ -60,6 +60,8 @@ public class TownCommand {
     public static void register(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
 
+        TownDemandCommand.register(dispatcher);
+
         var tickManual =
                 Commands.literal("tick")
                         .executes(ct -> advanceTown(ct.getSource(), 1))
@@ -107,7 +109,7 @@ public class TownCommand {
                 Commands.literal("list_items")
                         .executes(ct -> {
                             TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
-                            ct.getSource().sendSuccess(()-> Components.str(town.getResourceHolder().getAllItems() ), true);
+                            ct.getSource().sendSuccess(()-> town.getResourceHolder().read(view -> Components.str(view.getAllItems()) ), true);
                             return Command.SINGLE_SUCCESS;
                         });
 
@@ -116,7 +118,7 @@ public class TownCommand {
                         .executes(ct -> {
                             TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
                             //System.out.println(town.getResourceManager().resourceHolder.getAllVirtualResources());
-                            ct.getSource().sendSuccess(()-> Components.str(town.getResourceHolder().getAllVirtualResources() ), true);
+                            ct.getSource().sendSuccess(()-> town.getResourceHolder().read(view -> Components.str(view.getAllVirtualResources()) ), true);
                             return Command.SINGLE_SUCCESS;
                         });
 
@@ -125,7 +127,7 @@ public class TownCommand {
                         .executes(ct -> {
                             TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
                             //System.out.println(town.getResourceManager().resourceHolder.getAllVirtualResources());
-                            ct.getSource().sendSuccess(()-> Components.str(town.getResourceHolder().getAllResources() ), true);
+                            ct.getSource().sendSuccess(()-> town.getResourceHolder().read(view -> Components.str(view.getAllResources()) ), true);
                             return Command.SINGLE_SUCCESS;
                         });
 

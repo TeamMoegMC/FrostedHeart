@@ -81,18 +81,22 @@ public final class CraftingWorkshopGameTests {
     @GameTest(template = "phase0a_empty", timeoutTicks = 200)
     public static void staffedCoreCraftsThroughBaseAndRoadLossStopsIt(GameTestHelper h) {
         var f = fixture(h, "crafting-core-production", 1);
-        var resources = f.town.getResourceHolder(); var manager = new TownResourceManager(resources);
-        manager.addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY, 64); manager.addIfHaveCapacity(new ItemStack(Items.OAK_LOG), 4);
+        var resources = f.town.getResourceHolder(); try (var fixtureTx = resources.openTransaction()) {
+            var manager = new TownResourceManager(fixtureTx);
+            manager.addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY, 64);
+            manager.addIfHaveCapacity(new ItemStack(Items.OAK_LOG), 4);
+            fixtureTx.commit();
+        }
         var installed = pattern(h, "crafting", Items.OAK_LOG); f.core.workshop().patterns().setStackInSlot(0, installed);
         WorkshopGameTests.enable(f.core.workshop());
         for (int i = 0; i < 20; i++) f.core.tick();
-        h.assertTrue(resources.get(new ItemStack(Items.OAK_PLANKS)) == 0, "Empty seat supplied free work");
+        h.assertTrue(resources.read(view -> view.get(new ItemStack(Items.OAK_PLANKS))) == 0, "Empty seat supplied free work");
         Resident resident = worker(f, 0); f.building.addResident(resident);
         f.core.tick(); h.assertTrue(f.core.workshop().recipe(0).threads() == 1 && f.core.workshop().recipe(0).progress() == 1, "One resident must supply exactly one thread");
         for (int i = 0; i < 19; i++) f.core.tick();
-        h.assertTrue(resources.get(new ItemStack(Items.OAK_PLANKS)) == 4 && resources.get(new ItemStack(Items.OAK_LOG)) == 3, "Concrete core did not craft using base/warehouse");
+        h.assertTrue(resources.read(view -> view.get(new ItemStack(Items.OAK_PLANKS))) == 4 && resources.read(view -> view.get(new ItemStack(Items.OAK_LOG))) == 3, "Concrete core did not craft using base/warehouse");
         f.building.setConnectivityWorkable(false); for (int i = 0; i < 20; i++) f.core.tick();
-        h.assertTrue(resources.get(new ItemStack(Items.OAK_PLANKS)) == 4 && f.core.workshop().recipe(0).threads() == 0, "Road-ineligible core continued work");
+        h.assertTrue(resources.read(view -> view.get(new ItemStack(Items.OAK_PLANKS))) == 4 && f.core.workshop().recipe(0).threads() == 0, "Road-ineligible core continued work");
         h.assertTrue(!f.building.work(f.town, h.getLevel()), "Daily settlement repeated tick production"); h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 200)
@@ -105,12 +109,16 @@ public final class CraftingWorkshopGameTests {
             h.assertTrue(!inventory.isItemValid(0, cooking) && !inventory.insertItem(0, cooking.copy(), false).isEmpty(), "Cooking pattern accepted by crafting slot");
             h.assertTrue(inventory.getStackInSlot(0).isEmpty(), "Rejected pattern consumed");
         }
-        var manager = new TownResourceManager(f.town.getResourceHolder()); manager.addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY, 64);
+        try (var fixtureTx = f.town.getResourceHolder().openTransaction()) {
+            var manager = new TownResourceManager(fixtureTx);
+            manager.addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY, 64);
         manager.addIfHaveCapacity(new ItemStack(Items.IRON_ORE), 1);
+            fixtureTx.commit();
+        }
         inventory.setStackInSlot(0, pattern(h, "smelting", Items.IRON_ORE));
         WorkshopGameTests.enable(f.core.workshop());
         for (int i = 0; i < 20; i++) f.core.tick();
-        h.assertTrue(f.town.getResourceHolder().get(new ItemStack(Items.IRON_INGOT)) == 0 && f.town.getResourceHolder().get(new ItemStack(Items.IRON_ORE)) == 1, "Injected cooking pattern executed"); h.succeed();
+        h.assertTrue(f.town.getResourceHolder().read(view -> view.get(new ItemStack(Items.IRON_INGOT))) == 0 && f.town.getResourceHolder().read(view -> view.get(new ItemStack(Items.IRON_ORE))) == 1, "Injected cooking pattern executed"); h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 200)
     public static void buildingCodecsPreserveSeatsRosterAndManagementCard(GameTestHelper h) {

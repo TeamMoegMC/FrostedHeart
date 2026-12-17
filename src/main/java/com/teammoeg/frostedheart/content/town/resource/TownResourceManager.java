@@ -30,14 +30,10 @@ import java.util.Map;
  */
 @Deprecated
 public class TownResourceManager {
-    public final TeamTownResourceHolder resourceHolder;
+    private final TeamTownResourceHolder.Transaction resourceHolder;
 
-    public TownResourceManager(TeamTownResourceHolder holder){
+    public TownResourceManager(TeamTownResourceHolder.Transaction holder){
         this.resourceHolder = holder;
-    }
-
-    public TownResourceManager(){
-        this.resourceHolder = new TeamTownResourceHolder();
     }
 
     /**

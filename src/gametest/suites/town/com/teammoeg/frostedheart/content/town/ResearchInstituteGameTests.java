@@ -179,12 +179,15 @@ public final class ResearchInstituteGameTests {
             data.residents.put(resident.getUUID(), resident);
             institute.addResident(resident);
         }
-        data.resources.resetAllServices();
+        try (var tx = data.resources.openTransaction()) {
+            tx.resetAllServices();
+            tx.commit();
+        }
         helper.assertTrue(institute.work(town, helper.getLevel()), "eligible researchers work");
         double multiplier = ResearchInstituteDailyModel.decorationMultiplier(institute.getDecorationRating(),
                 FHConfig.SERVER.TOWN.RESEARCH_INSTITUTE.decorationBonusAtFullRating.get());
-        double primary = data.resources.get(VirtualResourceType.RESEARCH_LABOR.generateAttribute(1));
-        double higher = data.resources.get(VirtualResourceType.RESEARCH_LABOR.generateAttribute(3));
+        double primary = data.resources.read(view -> view.get(VirtualResourceType.RESEARCH_LABOR.generateAttribute(1)));
+        double higher = data.resources.read(view -> view.get(VirtualResourceType.RESEARCH_LABOR.generateAttribute(3)));
         helper.assertTrue(Math.abs(primary - multiplier) < 1e-6,
                 "a standard researcher gives one standard researcher of labor times decoration, got " + primary);
         helper.assertTrue(higher > primary, "higher intelligence gives more labor, got " + higher);
@@ -194,8 +197,11 @@ public final class ResearchInstituteGameTests {
                 "study records learning activity for intelligence growth");
         helper.assertTrue(TownResearchSettlement.laborPool(data.resources).available(3) == higher,
                 "the settlement reads labor back by level");
-        data.resources.resetAllServices();
-        helper.assertTrue(data.resources.get(VirtualResourceType.RESEARCH_LABOR) == 0, "every labor level is a daily service");
+        try (var tx = data.resources.openTransaction()) {
+            tx.resetAllServices();
+            tx.commit();
+        }
+        helper.assertTrue(data.resources.read(view -> view.get(VirtualResourceType.RESEARCH_LABOR)) == 0, "every labor level is a daily service");
 
         institute.setAverageLight(0);
         helper.assertTrue(!institute.work(town, helper.getLevel())

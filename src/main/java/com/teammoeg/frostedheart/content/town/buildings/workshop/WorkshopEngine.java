@@ -39,13 +39,20 @@ public final class WorkshopEngine {
 
     void requireCoal() { requiresCoal = true; }
 
-    private ItemStack fuel(Map<ItemStackResourceKey, Long> remaining) {
+    private ItemStack fuel(WorkshopStock stock, Map<ItemStackResourceKey, Long> remaining) {
+        int best = Integer.MAX_VALUE;
+        ItemStack selected = ItemStack.EMPTY;
         for (var entry : remaining.entrySet()) {
             if (entry.getValue() <= 0) continue;
             ItemStack stack = entry.getKey().toItemStack();
-            if (stack.is(net.minecraft.tags.ItemTags.COALS)) return stack.copyWithCount(1);
+            if (!stack.is(net.minecraft.tags.ItemTags.COALS)) continue;
+            int priority = stock.fuelPriority(entry.getKey());
+            if (priority < 0 || priority >= best) continue;
+            selected = stack.copyWithCount(1);
+            best = priority;
+            if (best == 0) break;
         }
-        return ItemStack.EMPTY;
+        return selected;
     }
     public WorkshopEngine(int slots, Runnable changed) { this(slots, changed, pattern -> true); }
     public WorkshopEngine(int slots, Runnable changed, Predicate<PatternData.Recorded> accepts) {
@@ -118,7 +125,7 @@ public final class WorkshopEngine {
                 if (requiresCoal && fuelLeft == 0) {
                     var remaining = new HashMap<>(stock.snapshot());
                     TownWorkshopStock.aggregate(inputs).forEach((key, count) -> remaining.merge(key, -count, Long::sum));
-                    ItemStack coal = fuel(remaining);
+                    ItemStack coal = fuel(stock, remaining);
                     if (coal.isEmpty()) { recipe.state = WorkshopRecipe.State.SHORTAGE; break; }
                     costs = new ArrayList<>(inputs);
                     costs.add(coal);
@@ -197,7 +204,7 @@ public final class WorkshopEngine {
     private boolean select(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe, List<Integer> order,
                                   int at, Map<ItemStackResourceKey, Long> available, List<ItemStack> selected) {
         if (at == order.size()) {
-            if (requiresCoal && fuelLeft == 0 && fuel(available).isEmpty()) return false;
+            if (requiresCoal && fuelLeft == 0 && fuel(stock, available).isEmpty()) return false;
             ItemStack preview = PatternTypes.preview(recipe.pattern.type(), level, selected);
             if (!preview.isEmpty() && !ItemStack.matches(preview, recipe.pattern.outputs().get(0))) {
                 if (recipe.state == WorkshopRecipe.State.SHORTAGE) recipe.state = WorkshopRecipe.State.BLOCKED;

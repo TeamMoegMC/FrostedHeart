@@ -67,6 +67,7 @@ public class TeamTownResourceHolder {
     private final Object2DoubleOpenHashMap<ITownResourceKey> resources
             = new Object2DoubleOpenHashMap<>();
 
+    public final TownDemand.Rules demands = new TownDemand.Rules();
     private transient Transaction activeTransaction;
 
     /**
@@ -78,7 +79,31 @@ public class TeamTownResourceHolder {
         return activeTransaction;
     }
 
-    public final class Transaction implements AutoCloseable {
+    public interface ReadView {
+        double getOccupiedCapacity();
+        double get(IGettable thing);
+        double get(ItemStack pItemStack);
+        Map<ItemStackResourceKey, Double> getAllItems();
+        Map<ItemStackResourceKey, Double> getAllItemsByResourceAttribute(ItemResourceAttribute itemResourceAttribute);
+        Map<ItemStackResourceKey, Double> getAllItems(ItemResourceAttribute attribute);
+        Map<VirtualResourceAttribute, Double> getAllVirtualResources();
+        Map<ITownResourceKey , Double> getAllResources();
+        double getCapacityLeft();
+        double getAllAboveLevel(ITownResourceType type, int minLevel);
+        double getAllBetweenLevel(ITownResourceType type, int minLevel, int maxLevel);
+        Map<SimpleItemKey, Long> getVirtualItemMap();
+    }
+
+    /** Scoped queries see tentative balances and cannot persist changes on return. */
+    public <T> T read(java.util.function.Function<ReadView, T> query) {
+        try (var tx = openTransaction()) {
+            return query.apply(tx);
+        }
+    }
+
+    public record Extraction<K extends ITownResourceKey>(K key, double amount) {}
+
+    public final class Transaction implements AutoCloseable, ReadView {
         private final Transaction parent = activeTransaction;
         private final double initialCapacity = occupiedCapacity;
         // null 表示原本没有这个键，区别于已存在的零余额。
@@ -86,6 +111,147 @@ public class TeamTownResourceHolder {
         private boolean closed;
 
         private Transaction() {}
+
+        private void requireActive() {
+            if (activeTransaction != this) throw new IllegalStateException("Transaction is not active");
+        }
+
+        public double getOccupiedCapacity() {
+            requireActive();
+            return occupiedCapacity;
+        }
+
+        public double get(IGettable thing) {
+            requireActive();
+            return TeamTownResourceHolder.this.get(thing);
+        }
+
+        public double get(ItemStack pItemStack) {
+            requireActive();
+            return TeamTownResourceHolder.this.get(pItemStack);
+        }
+
+        public Map<ItemStackResourceKey, Double> getAllItems() {
+            requireActive();
+            return TeamTownResourceHolder.this.getAllItems();
+        }
+
+        public Map<ItemStackResourceKey, Double> getAllItemsByResourceAttribute(ItemResourceAttribute itemResourceAttribute) {
+            requireActive();
+            return TeamTownResourceHolder.this.getAllItemsByResourceAttribute(itemResourceAttribute);
+        }
+
+        public Map<ItemStackResourceKey, Double> getAllItems(ItemResourceAttribute attribute) {
+            requireActive();
+            return TeamTownResourceHolder.this.getAllItems(attribute);
+        }
+
+        public Map<VirtualResourceAttribute, Double> getAllVirtualResources() {
+            requireActive();
+            return TeamTownResourceHolder.this.getAllVirtualResources();
+        }
+
+        public Map<ITownResourceKey , Double> getAllResources() {
+            requireActive();
+            return TeamTownResourceHolder.this.getAllResources();
+        }
+
+        public double getCapacityLeft() {
+            requireActive();
+            return TeamTownResourceHolder.this.getCapacityLeft();
+        }
+
+        public double getAllAboveLevel(ITownResourceType type, int minLevel) {
+            requireActive();
+            return TeamTownResourceHolder.this.getAllAboveLevel(type, minLevel);
+        }
+
+        public double getAllBetweenLevel(ITownResourceType type, int minLevel, int maxLevel) {
+            requireActive();
+            return TeamTownResourceHolder.this.getAllBetweenLevel(type, minLevel, maxLevel);
+        }
+
+        void addUnsafe(VirtualResourceAttribute key, double amount) {
+            requireActive();
+            TeamTownResourceHolder.this.addUnsafe(key, amount);
+        }
+
+        void addUnsafe(ItemStack ItemStack, double amount) {
+            requireActive();
+            TeamTownResourceHolder.this.addUnsafe(ItemStack, amount);
+        }
+
+        void addUnsafe(ItemStack itemStack) {
+            requireActive();
+            TeamTownResourceHolder.this.addUnsafe(itemStack);
+        }
+
+        void costUnsafe(VirtualResourceAttribute key, double amount) {
+            requireActive();
+            TeamTownResourceHolder.this.costUnsafe(key, amount);
+        }
+
+        void costUnsafe(ItemStack itemStack, double amount) {
+            requireActive();
+            TeamTownResourceHolder.this.costUnsafe(itemStack, amount);
+        }
+
+        void costUnsafe(ItemStackResourceKey itemStack, double amount) {
+            requireActive();
+            TeamTownResourceHolder.this.costUnsafe(itemStack, amount);
+        }
+
+        void costUnsafe(ItemStack itemStack) {
+            requireActive();
+            TeamTownResourceHolder.this.costUnsafe(itemStack);
+        }
+
+        void set(VirtualResourceAttribute key, double amount) {
+            requireActive();
+            TeamTownResourceHolder.this.set(key, amount);
+        }
+
+        public void removeZeros() {
+            requireActive();
+            TeamTownResourceHolder.this.removeZeros();
+        }
+
+        public void applySyncEntry(ITownResourceKey key, double amount) {
+            requireActive();
+            TeamTownResourceHolder.this.applySyncEntry(key, amount);
+        }
+
+        public void setOccupiedCapacity(double occupiedCapacity) {
+            requireActive();
+            TeamTownResourceHolder.this.setOccupiedCapacity(occupiedCapacity);
+        }
+
+        public void resetAllServices() {
+            requireActive();
+            TeamTownResourceHolder.this.resetAllServices();
+        }
+
+        public void resetMaxCapacity() {
+            requireActive();
+            TeamTownResourceHolder.this.resetMaxCapacity();
+        }
+
+        public Map<SimpleItemKey, Long> getVirtualItemMap() {
+            requireActive();
+            return TeamTownResourceHolder.this.getVirtualItemMap();
+        }
+
+
+        /** 按具体资源键最多扣除 requested，库存不足时由调用方决定是否接受实扣量。 */
+        public <K extends ITownResourceKey> Extraction<K> extract(K key, double requested) {
+            requireActive();
+            if (!(requested > 0)) return new Extraction<>(key, 0);
+            double available = get(key);
+            double amount = Math.min(available, requested);
+            if (!(amount > 0)) return new Extraction<>(key, 0);
+            addSigned(key, -amount);
+            return new Extraction<>(key, available - get(key));
+        }
 
         private void remember(ITownResourceKey key, Double value) {
             if (!before.containsKey(key)) before.put(key, value);
@@ -127,9 +293,7 @@ public class TeamTownResourceHolder {
     }
 
     private void rememberBeforeWrite(ITownResourceKey key) {
-        if (activeTransaction != null) {
-            activeTransaction.remember(key, resources.containsKey(key) ? resources.getDouble(key) : null);
-        }
+        activeTransaction.remember(key, resources.containsKey(key) ? resources.getDouble(key) : null);
     }
 
     public final TeamTownResourceActionExecutorHandler actionExecutor = new TeamTownResourceActionExecutorHandler(this);
@@ -139,7 +303,6 @@ public class TeamTownResourceHolder {
      * 使用此类的中的addUnsafe和costUnsafe方法修改需要占用容量的资源时，已占用资源会随之修改。
      * 对于物品，每一个物品都占用1个容量。每一个需要占用容量的虚拟资源也占用1个容量。
      */
-    @Getter
     private double occupiedCapacity = 0.0;
 
     /**
@@ -167,19 +330,46 @@ public class TeamTownResourceHolder {
 
     public static final double DELTA = 1.0/8192;//一个非常小的值，当资源数量小于这个值时，认为资源为0，抵消误差。
 
+    // Before 50182cba6 separate item and virtual maps used nested ItemStack and type fields.
+    private static final Codec<ItemStackResourceKey> OLD_ITEM = ItemStack.CODEC.fieldOf("itemStack")
+            .codec().xmap(ItemStackResourceKey::new, ItemStackResourceKey::toItemStack);
+    private static final Codec<VirtualResourceAttribute> OLD_VIRTUAL = RecordCodecBuilder.create(t -> t.group(
+            VirtualResourceType.CODEC.fieldOf("type").forGetter(VirtualResourceAttribute::getType),
+            Codec.INT.optionalFieldOf("level", 0).forGetter(VirtualResourceAttribute::getLevel)
+    ).apply(t, VirtualResourceAttribute::of));
+
     public static final Codec<TeamTownResourceHolder> CODEC = RecordCodecBuilder.create(t -> t.group(
-            //CodecUtil.mapCodec("itemStack", ItemStackResourceKey.CODEC, "amount", Codec.DOUBLE) .optionalFieldOf("itemResources",Map.of()).forGetter(o->o.itemResources),
-            //CodecUtil.mapCodec("virtualKey", VirtualResourceAttribute.CODEC, "amount", Codec.DOUBLE).optionalFieldOf("virtualResources",Map.of()).forGetter(o->o.virtualResources),
-            CodecUtil.mapCodec("resourceKey", ITownResourceKey.CODEC, "amount", Codec.DOUBLE).optionalFieldOf("resources",Map.of()).forGetter(o->o.resources),
-            Codec.DOUBLE.optionalFieldOf("occupiedCapacity",0d).forGetter(o->o.occupiedCapacity)
-            ).apply(t, TeamTownResourceHolder::new)
-    );
+            CodecUtil.mapCodec("resourceKey", ITownResourceKey.CODEC, "amount", Codec.DOUBLE)
+                    .optionalFieldOf("resources").forGetter(o -> Optional.of(o.resources)),
+            Codec.DOUBLE.optionalFieldOf("occupiedCapacity").forGetter(o -> Optional.of(o.occupiedCapacity)),
+            Codec.unboundedMap(Codec.STRING, net.minecraft.resources.ResourceLocation.CODEC.listOf())
+                    .optionalFieldOf("demandOrders", Map.of()).forGetter(o -> o.demands.save()),
+            CodecUtil.mapCodec("itemStack", OLD_ITEM, "amount", Codec.DOUBLE)
+                    .optionalFieldOf("itemResources", Map.of()).forGetter(o -> Map.of()),
+            CodecUtil.mapCodec("virtualKey", OLD_VIRTUAL, "amount", Codec.DOUBLE)
+                    .optionalFieldOf("virtualResources", Map.of()).forGetter(o -> Map.of())
+    ).apply(t, TeamTownResourceHolder::restore));
 
     public TeamTownResourceHolder() {}
+
+    private static TeamTownResourceHolder restore(Optional<Map<ITownResourceKey, Double>> current,
+            Optional<Double> occupied, Map<String, List<net.minecraft.resources.ResourceLocation>> orders,
+            Map<ItemStackResourceKey, Double> items, Map<VirtualResourceAttribute, Double> virtual) {
+        var balances = current.orElseGet(() -> {
+            Map<ITownResourceKey, Double> merged = new HashMap<>(items);
+            merged.putAll(virtual);
+            return merged;
+        });
+        var holder = occupied.isPresent() ? new TeamTownResourceHolder(balances, occupied.get())
+                : new TeamTownResourceHolder(balances);
+        holder.demands.load(orders);
+        return holder;
+    }
+
     public TeamTownResourceHolder(Map<ITownResourceKey, Double> resources, double occupiedCapacity) {
         this.resources.putAll(resources);
         this.occupiedCapacity = occupiedCapacity;
-        removeZeros();
+        this.resources.object2DoubleEntrySet().removeIf(entry -> entry.getDoubleValue() < DELTA);
         updateCache();
     }
 
@@ -196,7 +386,7 @@ public class TeamTownResourceHolder {
             }
         }
         this.occupiedCapacity = adder;
-        removeZeros();
+        this.resources.object2DoubleEntrySet().removeIf(entry -> entry.getDoubleValue() < DELTA);
         updateCache();
     }
 
@@ -314,7 +504,7 @@ public class TeamTownResourceHolder {
      * 举个例子，比如城镇中，有20个铁锭、10个铁块，1个铁锭可转化为1 metal_1，1个铁块可转化为9 metal_1，使用这个get方法获取metal_1的数量，会得到20*1+10*9=110.
      * </p>
      */
-    public double get(IGettable thing){
+    private double get(IGettable thing){
         if(thing instanceof ITownResourceKey townResourceKey){
             return resources.getOrDefault(townResourceKey, 0.0);
         }
@@ -345,7 +535,7 @@ public class TeamTownResourceHolder {
     /**
      * 获取城镇中某个物品的储量。
      */
-    public double get(ItemStack pItemStack){
+    private double get(ItemStack pItemStack){
         return get(new ItemStackResourceKey(pItemStack));
     }
 
@@ -353,7 +543,7 @@ public class TeamTownResourceHolder {
      * Get all items stored in town.
      * @return A map that contains all items stored in town.
      */
-    public Map<ItemStackResourceKey, Double> getAllItems(){
+    private Map<ItemStackResourceKey, Double> getAllItems(){
         Map<ItemStackResourceKey, Double> items = new HashMap<>();
         for(ITownResourceKey townResourceKey : resources.keySet()){
             if(townResourceKey instanceof ItemStackResourceKey itemStackResourceKey) {
@@ -366,7 +556,7 @@ public class TeamTownResourceHolder {
         return items;
     }
 
-    public Map<ItemStackResourceKey, Double> getAllItemsByResourceAttribute(ItemResourceAttribute itemResourceAttribute){
+    private Map<ItemStackResourceKey, Double> getAllItemsByResourceAttribute(ItemResourceAttribute itemResourceAttribute){
         Map<ItemStackResourceKey, Double> items = new HashMap<>();
         // 缺键视为空集（contains 恒 false），避免每调用分配空 HashSet
         HashSet<ItemStackResourceKey> attrItems = ITEM_RESOURCE_ATTRIBUTE_CACHE.get(itemResourceAttribute);
@@ -387,7 +577,7 @@ public class TeamTownResourceHolder {
      * Can't be used to change the resource.
      * @return A map that contains all items of the given attribute stored in town.
      */
-    public Map<ItemStackResourceKey, Double> getAllItems(ItemResourceAttribute attribute){
+    private Map<ItemStackResourceKey, Double> getAllItems(ItemResourceAttribute attribute){
         Map<ItemStackResourceKey, Double> items = new HashMap<>();
         for(ItemStackResourceKey itemStackResourceKey : ITEM_RESOURCE_ATTRIBUTE_CACHE.get(attribute)){
             double amount = get(itemStackResourceKey);
@@ -398,7 +588,7 @@ public class TeamTownResourceHolder {
         return items;
     }
 
-    public Map<VirtualResourceAttribute, Double> getAllVirtualResources() {
+    private Map<VirtualResourceAttribute, Double> getAllVirtualResources() {
         return resources.object2DoubleEntrySet().stream()
                 .filter(entry -> entry.getKey() instanceof VirtualResourceAttribute)
                 .collect(Collectors.toMap(
@@ -407,21 +597,21 @@ public class TeamTownResourceHolder {
                 ));
     }
 
-    public Map<ITownResourceKey , Double> getAllResources(){
+    private Map<ITownResourceKey , Double> getAllResources(){
         return Map.copyOf(resources);
     }
 
     /**
      * 获取城镇剩余(未被占用)的容量。
      */
-    public double getCapacityLeft(){
+    private double getCapacityLeft(){
         return this.get(VirtualResourceType.MAX_CAPACITY.generateAttribute(0)) - this.occupiedCapacity;
     }
 
     /**
      * 获取给定的level以上的，某ITownResourceType的资源数量之和。
      */
-    public double getAllAboveLevel(ITownResourceType type, int minLevel){
+    private double getAllAboveLevel(ITownResourceType type, int minLevel){
         if(!type.isLevelValid(minLevel)) return 0;
         double sum = 0;
         for(int i=minLevel;i<=type.getMaxLevel();i++){
@@ -433,7 +623,7 @@ public class TeamTownResourceHolder {
     /**
      * 获取给定的level之间的，某ITownResourceType的资源数量之和。
      */
-    public double getAllBetweenLevel(ITownResourceType type, int minLevel, int maxLevel){
+    private double getAllBetweenLevel(ITownResourceType type, int minLevel, int maxLevel){
         if(!type.isLevelValid(minLevel) || !type.isLevelValid(maxLevel)) return 0;
         double sum = 0;
         for(int i=minLevel;i<=maxLevel;i++){
@@ -468,7 +658,7 @@ public class TeamTownResourceHolder {
                 this.occupiedCapacity += amount;
             }
         }
-        if (activeTransaction == null && amount != 0) publishChange(townResourceKey);
+
     }
 
     private void publishChange(ITownResourceKey key) {
@@ -485,7 +675,7 @@ public class TeamTownResourceHolder {
      * Add resource to the town without checking capacity.
      * If you want to change the resource, please use methods in TownResourceManager.
      */
-    void addUnsafe(VirtualResourceAttribute key, double amount){
+    private void addUnsafe(VirtualResourceAttribute key, double amount){
         if(amount < 0){
             throw new IllegalArgumentException("Amount putted in addUnsafe() must be positive.");
         }
@@ -498,7 +688,7 @@ public class TeamTownResourceHolder {
      * @param ItemStack ItemStack to add. The count of ItemStack will be ignored.
      * @param amount The amount that will actually be added.
      */
-    void addUnsafe(ItemStack ItemStack, double amount){
+    private void addUnsafe(ItemStack ItemStack, double amount){
         if(amount < 0) {
             throw new IllegalArgumentException("Amount putted in addUnsafe() must be positive.");
         }
@@ -511,7 +701,7 @@ public class TeamTownResourceHolder {
      * If you want to change the resource, please use methods in TownResourceManager.
      * @param itemStack ItemStack to add. The amount will be added is the count of ItemStack
      */
-    void addUnsafe(ItemStack itemStack){
+    private void addUnsafe(ItemStack itemStack){
         addUnsafe(itemStack, itemStack.getCount());
     }
 
@@ -519,7 +709,7 @@ public class TeamTownResourceHolder {
      * Cost resource from the town without checking resource left.
      * If you want to change the resource, please use methods in TownResourceManager.
      */
-    void costUnsafe(VirtualResourceAttribute key, double amount){
+    private void costUnsafe(VirtualResourceAttribute key, double amount){
         if(amount < 0){
             throw new IllegalArgumentException("Amount putted in costUnsafe() must be positive.");
         }
@@ -532,13 +722,13 @@ public class TeamTownResourceHolder {
      * @param itemStack ItemStack to cost. The count of ItemStack will be ignored.
      * @param amount The amount that will actually be cost.
      */
-    void costUnsafe(ItemStack itemStack, double amount){
+    private void costUnsafe(ItemStack itemStack, double amount){
         if(amount < 0){
             throw new IllegalArgumentException("Amount putted in costUnsafe() must be positive.");
         }
         addSigned(itemStack, -amount);
     }
-    void costUnsafe(ItemStackResourceKey itemStack, double amount){
+    private void costUnsafe(ItemStackResourceKey itemStack, double amount){
         if(amount < 0){
             throw new IllegalArgumentException("Amount putted in costUnsafe() must be positive.");
         }
@@ -550,14 +740,14 @@ public class TeamTownResourceHolder {
      * If you want to change the resource, please use methods in TownResourceManager.
      * @param itemStack ItemStack to cost. The amount will be cost is the count of ItemStack
      */
-    void costUnsafe(ItemStack itemStack){
+    private void costUnsafe(ItemStack itemStack){
         costUnsafe(itemStack, itemStack.getCount());
     }
 
     /**
      * Set resource.
      */
-    void set(VirtualResourceAttribute key, double amount){
+    private void set(VirtualResourceAttribute key, double amount){
         double different = amount - get(key);
         this.addSigned(key, different);
     }
@@ -565,7 +755,7 @@ public class TeamTownResourceHolder {
     /**
      * 遍历存储的所有物品，获取物品对应的ItemResourceAttribute及其数量，加入到缓存中。
      */
-    public void updateCache(){
+    private void updateCache(){
         for(ITownResourceKey key : resources.keySet()){
             if(key instanceof ItemStackResourceKey itemStackResourceKey){
                 if(itemStackResourceKey.isEmpty()) continue;
@@ -595,16 +785,13 @@ public class TeamTownResourceHolder {
     /**
      * Remove all items and virtual resources with zero amount from map.
      */
-    public void removeZeros(){
-        var removed = new java.util.ArrayList<ITownResourceKey>();
+    private void removeZeros(){
         resources.object2DoubleEntrySet().removeIf(entry -> {
             if (entry.getDoubleValue() >= DELTA) return false;
             rememberBeforeWrite(entry.getKey());
             if (entry.getKey() instanceof ItemStackResourceKey) markVirtualItemsDirty();
-            removed.add(entry.getKey());
             return true;
         });
-        if (activeTransaction == null && changeListener != null) removed.forEach(key -> changeListener.onResourceChange(new TownResourceChangeEvent(this, key)));
     }
 
     /**
@@ -612,7 +799,7 @@ public class TeamTownResourceHolder {
      * 数量近似为 0 时移除该键，与服务端 {@link #removeZeros()} 行为对齐。
      * 占用容量由单独的 {@link #setOccupiedCapacity(double)} 同步。
      */
-    public void applySyncEntry(ITownResourceKey key, double amount) {
+    private void applySyncEntry(ITownResourceKey key, double amount) {
         rememberBeforeWrite(key);
         if (key instanceof ItemStackResourceKey) markVirtualItemsDirty();
         if (amount <= DELTA) {
@@ -626,14 +813,14 @@ public class TeamTownResourceHolder {
      * 客户端增量同步用：直接覆盖已占用容量。
      * 权威值由服务端在资源增量包中一并下发，客户端无需自行重算。
      */
-    public void setOccupiedCapacity(double occupiedCapacity) {
+    private void setOccupiedCapacity(double occupiedCapacity) {
         this.occupiedCapacity = occupiedCapacity;
     }
 
     /**
      * 将所有服务资源设置为0
      */
-    public void resetAllServices(){
+    private void resetAllServices(){
         // Leveled services, such as research labor by education level, are cleared at every level.
         Arrays.stream(VirtualResourceType.values())
                 .filter(type -> type.isService)
@@ -644,7 +831,7 @@ public class TeamTownResourceHolder {
                 });
     }
 
-    public void resetMaxCapacity(){
+    private void resetMaxCapacity(){
         set(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 0);
     }
 
@@ -652,11 +839,11 @@ public class TeamTownResourceHolder {
     private Map<SimpleItemKey, Long> cachedVirtualItems = Collections.emptyMap();
     private boolean isVirtualItemsDirty = true;
 
-    public void markVirtualItemsDirty() {
+    private void markVirtualItemsDirty() {
         this.isVirtualItemsDirty = true;
     }
 
-    public Map<SimpleItemKey, Long> getVirtualItemMap() {
+    private Map<SimpleItemKey, Long> getVirtualItemMap() {
         if (!isVirtualItemsDirty) {
             return cachedVirtualItems;
         }
@@ -694,7 +881,7 @@ public class TeamTownResourceHolder {
     private void notifyStockWatchers(ITownResourceKey townResourceKey) {
         if (!(townResourceKey instanceof ItemStackResourceKey itemKey)) return;
         SimpleItemKey simpleKey = SimpleItemKey.from(itemKey);
-        long newAmount = (long) get(itemKey);
+        long newAmount = read(tx -> tx.get(itemKey)).longValue();
 
         // 精确匹配
         Set<WarehouseStockWatcher> exact = exactIndex.get(simpleKey);

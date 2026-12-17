@@ -49,7 +49,7 @@
 
 `WorkshopEngine` 先从库存快照中选择实际材料，精确材料优先，再为 Tag 材料回溯选择，避免宽泛 Tag 抢占另一项的精确原料。Tag 不会把物品凭空转换为样板上的代表物品；消耗的是仓库中的实际物品。
 
-`TownWorkshopStock.exchange` 通过 `TeamTownResourceHolder.openTransaction()` 将一次加工的扣料与入库合并提交。任一操作未完全成功，关闭事务时恢复库存和占用容量。内层提交仍可由外层撤销，最外层提交后才按资源净变化通知监听器。
+`TownWorkshopStock.exchange` 通过 `TeamTownResourceHolder.openTransaction()` 将一次加工的扣料与入库合并提交。`Transaction.extract(key, requested)` 按具体物品或虚拟资源键尝试扣除，返回资源键和实扣量。调用方可以接受部分扣除并提交。工坊要求每种原料足额，缺料或产物无法完整入库时，关闭事务时恢复库存和占用容量。内层提交仍可由外层撤销，最外层提交后才按资源净变化通知监听器。
 
 完成工作量时使用 `PatternTypes.simulate` 执行原版合成/冶炼取出流程，检查实际配方 ID 和全部实际产物是否与样板一致，再将材料扣除、完整产物加入仓库。实际产物包括合成格残留、模拟玩家收到的赠品和丢出物。真实输出与已记录样板不同或对应配方不可执行时不扣库存；这类样板需要重新记录，使可配置输出与真实输出保持一致。
 
@@ -115,3 +115,5 @@
 `BlacksmithGameTests` 覆盖房间两类炉子统计/拆除、原生岗位分配、混合配方与共享员工、单类炉子不能供给另一类、拒绝合成样板、同类多配方容量均分、建筑/管理 Codec 及拆除返还。客户端在 SmithCheck1216 副本验证了熔炉和高炉各一台、两个岗位、便签翻页、两类样板分别保存阈值及重放保留阈值。无在岗工人，实际生产由 GameTest 覆盖。
 
 铁匠铺验证结果（2026-12-02）：`compileJava compileGameTestJava` 通过（1m24s）；上述四组共 30 项 GameTest 全部通过（8 项铁匠铺专用、22 项既有工坊/样板回归），`BUILD SUCCESSFUL`（3m5s）。日志为 `build/blacksmith-compile.log`、`build/blacksmith-gametest.log`。
+
+铁匠铺在预检和实际取用新燃料时遵循城镇的 `/towndemand fuel` 有序白名单，详见 [城镇需求](town-model.md#城镇需求与消耗顺序)。修改规则不清除已点燃的剩余加工次数。

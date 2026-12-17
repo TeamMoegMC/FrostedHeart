@@ -29,16 +29,20 @@ public final class TownWorkshopStock implements WorkshopStock {
     public TownWorkshopStock(TeamTownResourceHolder holder) { this.holder = holder; }
     @Override public Map<ItemStackResourceKey, Long> snapshot() {
         Map<ItemStackResourceKey, Long> result = new LinkedHashMap<>();
-        holder.getAllItems().forEach((key, amount) -> { if (amount >= 1) result.put(key, (long) Math.floor(amount)); });
+        holder.read(view -> view.getAllItems()).forEach((key, amount) -> { if (amount >= 1) result.put(key, (long) Math.floor(amount)); });
         return result;
     }
-    @Override public double capacityLeft() { return holder.getCapacityLeft(); }
+    @Override public int fuelPriority(ItemStackResourceKey key) {
+        return holder.demands.priority(TownDemand.FUEL, key);
+    }
+    @Override public double capacityLeft() { return holder.read(view -> view.getCapacityLeft()); }
     @Override public boolean exchange(List<ItemStack> inputs, List<ItemStack> outputs) {
         Map<ItemStackResourceKey, Long> costs = aggregate(inputs), gains = aggregate(outputs);
-        TownResourceManager manager = new TownResourceManager(holder);
         try (var transaction = holder.openTransaction()) {
+            TownResourceManager manager = new TownResourceManager(transaction);
             for (var entry : costs.entrySet()) {
-                if (!manager.costIfHaveEnough(entry.getKey().toItemStack(), entry.getValue()).allSuccess()) return false;
+                var extracted = transaction.extract(entry.getKey(), entry.getValue());
+                if (extracted.amount() < entry.getValue()) return false;
             }
             for (var entry : gains.entrySet()) {
                 if (!manager.addIfHaveCapacity(entry.getKey().toItemStack(), entry.getValue()).allSuccess()) return false;

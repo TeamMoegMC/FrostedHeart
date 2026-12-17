@@ -87,7 +87,7 @@ public class WarehouseInteractPacket implements CMessage {
 					if (targetItem.isEmpty()) return;
 					int amountToTake  = targetItem.getMaxStackSize();
 					if (button==1) {
-						int halfToTake = (int) Math.ceil(town.getResourceHolder().get(targetItem) / 2);
+						int halfToTake = (int) Math.ceil(town.getResourceHolder().read(view -> view.get(targetItem)) / 2);
 						amountToTake  = (amountToTake  + 1) / 2;
 						amountToTake = Math.min(amountToTake, halfToTake);
 					}

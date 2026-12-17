@@ -717,7 +717,7 @@ final class TownTransportService {
     }
 
     private double getCurrentTransportCapacity() {
-        return data.resources.get(VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0));
+        return data.resources.read(view -> view.get(VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0)));
     }
 
     public void prepareTransportState() {

@@ -395,7 +395,10 @@ public final class TownSettlement {
         //updateAllBlocks(world);
 
         TeamTown teamTown = new TeamTown(data);
-        data.resources.resetAllServices();
+        try (var tx = data.resources.openTransaction()) {
+            tx.resetAllServices();
+            tx.commit();
+        }
         data.reloadMaxCapacity();
 
         data.buildings.values().stream()
@@ -409,8 +412,8 @@ public final class TownSettlement {
     }
 
     static void finishDailyTransportSettlement(TeamTownData data) {
-        double totalCapacity = data.resources.get(
-                VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0));
+        double totalCapacity = data.resources.read(view -> view.get(
+                VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0)));
         double reservedCapacity = data.getTransportState().getReservedTransportCapacity();
         TownTransportState.DailyReport report = new TownTransportState.DailyReport(
                 true, totalCapacity, reservedCapacity);

@@ -32,7 +32,7 @@ import java.util.function.Predicate;
 
 public class TeamTownResourceActionExecutorHandler extends AbstractActionExecutorHandler{
     //进行操作的数据本身
-    public TeamTownResourceHolder resourceHolder;
+    public final TeamTownResourceHolder resourceHolder;
 
     TeamTownResourceActionExecutorHandler(TeamTownResourceHolder resourceHolder) {
         this.resourceHolder = resourceHolder;
@@ -49,6 +49,14 @@ public class TeamTownResourceActionExecutorHandler extends AbstractActionExecuto
 
         @Override
         public TownResourceActionResults.ItemResourceAttributeCostActionResult execute(TownResourceActions.ItemResourceAttributeCostAction action) {
+            try (var tx = resourceHolder.openTransaction()) {
+                var result = execute(action, tx);
+                tx.commit();
+                return result;
+            }
+        }
+
+        private TownResourceActionResults.ItemResourceAttributeCostActionResult execute(TownResourceActions.ItemResourceAttributeCostAction action, TeamTownResourceHolder.Transaction resourceHolder) {
             double availableAmount;
             availableAmount = resourceHolder.get(action.resourceToModify());
             double toCost = action.amount();
@@ -80,6 +88,14 @@ public class TeamTownResourceActionExecutorHandler extends AbstractActionExecuto
     public class ItemStackActionExecutor implements ITownResourceActionExecutor<TownResourceActions.ItemStackAction, TownResourceActionResults.ItemStackActionResult> {
         @Override
         public TownResourceActionResults.ItemStackActionResult execute(TownResourceActions.ItemStackAction action) {
+            try (var tx = resourceHolder.openTransaction()) {
+                var result = execute(action, tx);
+                tx.commit();
+                return result;
+            }
+        }
+
+        private TownResourceActionResults.ItemStackActionResult execute(TownResourceActions.ItemStackAction action, TeamTownResourceHolder.Transaction resourceHolder) {
             int amount = action.itemToModify().getCount();
             double availableAmount;
             if (action.isAdd()) availableAmount = resourceHolder.getCapacityLeft();
@@ -109,6 +125,14 @@ public class TeamTownResourceActionExecutorHandler extends AbstractActionExecuto
     public class TownResourceTypeCostActionExecutor implements ITownResourceActionExecutor<TownResourceActions.TownResourceTypeCostAction, TownResourceActionResults.TownResourceTypeCostActionResult> {
         @Override
         public TownResourceActionResults.TownResourceTypeCostActionResult execute(TownResourceActions.TownResourceTypeCostAction action) {
+            try (var tx = resourceHolder.openTransaction()) {
+                var result = execute(action, tx);
+                tx.commit();
+                return result;
+            }
+        }
+
+        private TownResourceActionResults.TownResourceTypeCostActionResult execute(TownResourceActions.TownResourceTypeCostAction action, TeamTownResourceHolder.Transaction resourceHolder) {
             double availableAmount = resourceHolder.get(action.resourceToCost());
             double toCost = action.amount();
             if(action.amount() > availableAmount){
@@ -146,6 +170,14 @@ public class TeamTownResourceActionExecutorHandler extends AbstractActionExecuto
     public class VirtualResourceAttributeActionExecutor implements ITownResourceActionExecutor<TownResourceActions.VirtualResourceAttributeAction, TownResourceActionResults.VirtualResourceAttributeActionResult> {
         @Override
         public TownResourceActionResults.VirtualResourceAttributeActionResult execute(TownResourceActions.VirtualResourceAttributeAction action) {
+            try (var tx = resourceHolder.openTransaction()) {
+                var result = execute(action, tx);
+                tx.commit();
+                return result;
+            }
+        }
+
+        private TownResourceActionResults.VirtualResourceAttributeActionResult execute(TownResourceActions.VirtualResourceAttributeAction action, TeamTownResourceHolder.Transaction resourceHolder) {
             double availableAmount;
             if(action.isAdd()){
                 if(action.resourceToModify().getType().needCapacity){
@@ -179,6 +211,14 @@ public class TeamTownResourceActionExecutorHandler extends AbstractActionExecuto
     public class ItemResourceActionExecutor implements ITownResourceActionExecutor<TownResourceActions.ItemResourceAction, TownResourceActionResults.ItemResourceActionResult> {
         @Override
         public TownResourceActionResults.ItemResourceActionResult execute(TownResourceActions.ItemResourceAction action) {
+            try (var tx = resourceHolder.openTransaction()) {
+                var result = execute(action, tx);
+                tx.commit();
+                return result;
+            }
+        }
+
+        private TownResourceActionResults.ItemResourceActionResult execute(TownResourceActions.ItemResourceAction action, TeamTownResourceHolder.Transaction resourceHolder) {
             double amount = action.amount();
             double availableAmount;
             if (action.isAdd()) availableAmount = resourceHolder.getCapacityLeft();
@@ -210,6 +250,14 @@ public class TeamTownResourceActionExecutorHandler extends AbstractActionExecuto
     public class GetActionExecutor implements ITownResourceActionExecutor<TownResourceActions.GetAction, TownResourceActionResults.GetActionResult> {
         @Override
         public TownResourceActionResults.GetActionResult execute(TownResourceActions.GetAction action) {
+            try (var tx = resourceHolder.openTransaction()) {
+                var result = execute(action, tx);
+                tx.commit();
+                return result;
+            }
+        }
+
+        private TownResourceActionResults.GetActionResult execute(TownResourceActions.GetAction action, TeamTownResourceHolder.Transaction resourceHolder) {
             double amount = resourceHolder.get(action.toGet());
             return new TownResourceActionResults.GetActionResult(action, amount);
         }

@@ -75,7 +75,7 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 				if (!canAccessWarehouse()) return Collections.emptyMap();
 				TeamTown town = TeamTown.find(serverPlayer).orElse(null);
 				if (town == null) return Collections.emptyMap();
-				return town.getResourceHolder().getVirtualItemMap();
+				return town.getResourceHolder().read(view -> view.getVirtualItemMap());
 			};
 
 		} else {

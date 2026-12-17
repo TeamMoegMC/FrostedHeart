@@ -1,6 +1,8 @@
 package com.teammoeg.frostedheart.content.town;
 
 import java.util.*;
+import com.teammoeg.frostedheart.content.town.resident.ResidentPublicMenuModel;
+import com.teammoeg.frostedheart.content.town.resident.ResidentNutrition;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
 import com.teammoeg.frostedheart.content.town.buildings.workshop.*;
 import com.teammoeg.frostedheart.content.town.pattern.*;
@@ -25,9 +27,13 @@ public final class WorkshopGameTests {
         return new TeamTownResourceHolder(Map.of(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), capacity));
     }
     private static void add(TeamTownResourceHolder stock, Item item, int amount) {
-        if (!new TownResourceManager(stock).addIfHaveCapacity(new ItemStack(item), amount).allSuccess()) throw new AssertionError("Stock fixture full");
+        try (var tx = stock.openTransaction()) {
+            if (!new TownResourceManager(tx).addIfHaveCapacity(new ItemStack(item), amount).allSuccess())
+                throw new AssertionError("Stock fixture full");
+            tx.commit();
+        }
     }
-    private static double count(TeamTownResourceHolder stock, Item item) { return stock.get(new ItemStack(item)); }
+    private static double count(TeamTownResourceHolder stock, Item item) { return stock.read(view -> view.get(new ItemStack(item))); }
     private static ItemStack pattern(GameTestHelper h, ResourceLocation type, List<ItemStack> inputs, int... tagSlots) {
         var simulation = PatternTypes.simulate(type, h.getLevel(), inputs).orElseThrow();
         CompoundTag data = new CompoundTag(); data.putInt("Version", 1); data.putString("Type", type.toString()); data.putString("Recipe", simulation.recipe().toString());
@@ -43,6 +49,126 @@ public final class WorkshopGameTests {
     }
     private static void tick(GameTestHelper h, WorkshopEngine engine, TeamTownResourceHolder stock, int threads, int duration) {
         engine.tick(h.getLevel(), new TownWorkshopStock(stock), threads, p -> true, p -> duration);
+    }
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void legacyWarehouseRoundTrip(GameTestHelper h) throws Exception {
+        var old = TagParser.parseTag("""
+                {itemResources:[{itemStack:{itemStack:{id:"minecraft:coal",Count:1b,tag:{batch:7}}},amount:3.0d}],
+                 virtualResources:[{virtualKey:{type:"max_capacity"},amount:12.0d}]}
+                """);
+        var codec = TeamTownResourceHolder.CODEC;
+        var ops = NbtOps.INSTANCE;
+        var holder = codec.parse(ops, old).result().orElseThrow();
+        var coal = new ItemStack(Items.COAL);
+        coal.getOrCreateTag().putInt("batch", 7);
+        var key = new ItemStackResourceKey(coal);
+        try (var tx = holder.openTransaction()) {
+            h.assertTrue(tx.getCapacityLeft() == 9 && tx.extract(key, 2).amount() == 2, "Split inventory lost");
+        }
+        var unified = (CompoundTag) codec.encodeStart(ops, holder).result().orElseThrow();
+        h.assertTrue(unified.contains("resources") && !unified.contains("itemResources")
+                && !unified.contains("virtualResources"), "Legacy maps written twice");
+        unified.remove("demandOrders");
+        var restored = codec.parse(ops, unified).result().orElseThrow();
+        h.assertTrue(restored.demands.order(TownDemand.FOOD).isEmpty(), "Old save restricted food");
+        try (var tx = restored.openTransaction()) {
+            h.assertTrue(tx.get(key) == 3 && tx.getOccupiedCapacity() == 3, "Rollback or capacity lost");
+            tx.extract(key, 1);
+            tx.commit();
+        }
+        var saved = codec.encodeStart(ops, restored).result().orElseThrow();
+        var reopened = codec.parse(ops, saved).result().orElseThrow();
+        h.assertTrue(reopened.read(v -> v.get(key) == 2 && v.getCapacityLeft() == 10), "Commit lost");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void warehouseAccessExpires(GameTestHelper h) {
+        var holder = stock(4);
+        var expired = holder.read(view -> view);
+        try {
+            expired.getCapacityLeft();
+            throw new AssertionError("Read view escaped its transaction");
+        } catch (IllegalStateException expected) {
+            // A completed query cannot be reused.
+        }
+        try (var tx = holder.openTransaction()) {
+            new TownResourceManager(tx).addIfHaveCapacity(new ItemStack(Items.COAL), 2);
+            h.assertTrue(count(holder, Items.COAL) == 2, "Nested query missed tentative stock");
+        }
+        h.assertTrue(count(holder, Items.COAL) == 0, "Uncommitted deposit survived");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void foodPriorityBeforeTier(GameTestHelper h) {
+        var zero = ResidentNutrition.NutritionIntake.ZERO;
+        var low = new ResidentPublicMenuModel.Candidate<>("low", "low", 0, 1, 1, zero, 0);
+        var high = new ResidentPublicMenuModel.Candidate<>("high", "high", 4, 2, 1, zero, 1);
+        var plan = ResidentPublicMenuModel.plan(2, 1, List.of(high, low), List.of(), null);
+        h.assertTrue(plan.itemAmounts().equals(Map.of("low", 1.0, "high", 1.0)), "Food priority ignored");
+        var normal = new ResidentPublicMenuModel.Candidate<>("high", "high", 4, 2, 1, zero);
+        var original = ResidentPublicMenuModel.plan(2, 1, List.of(normal, low), List.of(), null);
+        h.assertTrue(original.itemAmounts().equals(Map.of("high", 2.0)), "Default tier lost");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void demandOrderRoundTrip(GameTestHelper h) {
+        var holder = stock(4);
+        var coal = new ItemStackResourceKey(Items.COAL);
+        var charcoal = new ItemStackResourceKey(Items.CHARCOAL);
+        holder.demands.set(TownDemand.FUEL, List.of(new ResourceLocation("minecraft:charcoal"),
+                new ResourceLocation("minecraft:coal")));
+        holder.demands.set(TownDemand.FOOD, List.of());
+        add(holder, Items.COAL, 2);
+        add(holder, Items.CHARCOAL, 1);
+        add(holder, Items.STICK, 1);
+        h.assertTrue(TownDemand.FUEL.available(holder) == 3
+                && TownDemand.FUEL.supplies(holder).get(0).key().equals(charcoal), "Wrong virtual fuel supply");
+        try (var tx = holder.openTransaction()) {
+            tx.extract(charcoal, 1);
+            h.assertTrue(TownDemand.FUEL.available(holder) == 2, "Stale supply during transaction");
+        }
+        h.assertTrue(TownDemand.FUEL.available(holder) == 3, "Supply did not recover");
+        var codec = TeamTownResourceHolder.CODEC;
+        var ops = NbtOps.INSTANCE;
+        var saved = codec.encodeStart(ops, holder).result().orElseThrow();
+        var loaded = codec.parse(ops, saved).result().orElseThrow();
+        var adapter = new TownWorkshopStock(loaded);
+        h.assertTrue(adapter.fuelPriority(charcoal) == 0 && adapter.fuelPriority(coal) == 1, "Fuel order lost");
+        h.assertTrue(loaded.demands.priority(TownDemand.FOOD, coal) < 0, "Empty whitelist lost");
+        loaded.demands.reset(TownDemand.FUEL);
+        h.assertTrue(adapter.fuelPriority(coal) == 0 && holder.demands.priority(TownDemand.FUEL, coal) == 1,
+                "Reset affected another warehouse");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void callerDecidesPartialExtraction(GameTestHelper h) {
+        var holder = stock(4);
+        add(holder, Items.COAL, 1);
+        add(holder, Items.STICK, 2);
+        var adapter = new TownWorkshopStock(holder);
+        var inputs = List.of(new ItemStack(Items.COAL), new ItemStack(Items.STICK, 3));
+        h.assertTrue(!adapter.exchange(inputs, List.of()), "Workshop accepted partial payment");
+        h.assertTrue(count(holder, Items.COAL) == 1 && count(holder, Items.STICK) == 2
+                && adapter.capacityLeft() == 1, "Partial payment did not roll back");
+        var key = new ItemStackResourceKey(new ItemStack(Items.STICK));
+        try (var tx = holder.openTransaction()) {
+            var taken = tx.extract(key, 3);
+            h.assertTrue(taken.key().equals(key) && taken.amount() == 2, "Wrong extraction result");
+            h.assertTrue(tx.extract(key, 1).amount() == 0, "Empty stock charged twice");
+            tx.commit();
+        }
+        h.assertTrue(count(holder, Items.STICK) == 0 && adapter.capacityLeft() == 3, "Partial commit lost");
+        var capacity = VirtualResourceType.MAX_CAPACITY.generateAttribute(0);
+        try (var tx = holder.openTransaction()) {
+            var taken = tx.extract(capacity, 6);
+            h.assertTrue(taken.key().equals(capacity) && taken.amount() == 4, "Wrong virtual extraction");
+        }
+        h.assertTrue(holder.read(view -> view.get(capacity)) == 4, "Virtual rollback failed");
+        h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void warehouseTransactions(GameTestHelper h) {
@@ -180,7 +306,7 @@ public final class WorkshopGameTests {
         engine.patterns().setStackInSlot(0, pattern(h, SMELTING, grid(Items.IRON_ORE)));
         enable(engine);
         tick(h, engine, stock, 1, 1);
-        h.assertTrue(count(stock, Items.IRON_INGOT) == 1 && stock.getOccupiedCapacity() == 1, "Net capacity accounting incorrect"); h.succeed();
+        h.assertTrue(count(stock, Items.IRON_INGOT) == 1 && stock.read(view -> view.getOccupiedCapacity()) == 1, "Net capacity accounting incorrect"); h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void tagsUseActualWarehouseMaterials(GameTestHelper h) {

@@ -174,7 +174,7 @@ public final class TownVirtualResourcesPanel extends UILayer {
         return switch (type) {
             case MAX_CAPACITY -> {
                 TownVirtualResourceMetrics.CapacityBreakdown capacity = TownVirtualResourceMetrics.capacity(
-                        town.getResourceHolder().get(VirtualResourceType.MAX_CAPACITY), town.getResourceHolder().getOccupiedCapacity());
+                        town.getResourceHolder().read(view -> view.get(VirtualResourceType.MAX_CAPACITY)), town.getResourceHolder().read(view -> view.getOccupiedCapacity()));
                 long used = (long) Math.ceil(capacity.used() - 1e-9), total = (long) Math.floor(capacity.total() + 1e-9);
                 float fill = capacity.total() <= TeamTownResourceHolder.DELTA ? -1 : (float) (capacity.used() / capacity.total());
                 if (capacity.overcommitted())
@@ -205,8 +205,10 @@ public final class TownVirtualResourcesPanel extends UILayer {
             }
             case RESEARCH_LABOR -> {
                 double total = 0;
-                for (int level = 0; level <= VirtualResourceType.RESEARCH_LABOR.getMaxLevel(); level++)
-                    total += town.getResourceHolder().get(VirtualResourceType.RESEARCH_LABOR.generateAttribute(level));
+                for (int level = 0; level <= VirtualResourceType.RESEARCH_LABOR.getMaxLevel(); level++) {
+                    var resourceKey = VirtualResourceType.RESEARCH_LABOR.generateAttribute(level);
+                    total += town.getResourceHolder().read(view -> view.get(resourceKey));
+                }
                 long hands = (long) Math.floor(total + 1e-9);
                 yield new Summary(s("research.title"), Component.literal(count(hands)), -1, 0,
                         total <= TeamTownResourceHolder.DELTA ? s("research.none") : hands < 1 ? s("research.under_one") : s("research.some"),
@@ -295,13 +297,16 @@ public final class TownVirtualResourcesPanel extends UILayer {
     private static List<TownInfoPanel.Row> researchLaborRows(TeamTownResourceHolder resources) {
         List<TownInfoPanel.Row> rows = new ArrayList<>();
         double total = 0;
-        for (int level = 0; level <= VirtualResourceType.RESEARCH_LABOR.getMaxLevel(); level++)
-            total += resources.get(VirtualResourceType.RESEARCH_LABOR.generateAttribute(level));
+        for (int level = 0; level <= VirtualResourceType.RESEARCH_LABOR.getMaxLevel(); level++) {
+            var resourceKey = VirtualResourceType.RESEARCH_LABOR.generateAttribute(level);
+            total += resources.read(view -> view.get(resourceKey));
+        }
         rows.add(total <= TeamTownResourceHolder.DELTA ? status("no_research_labor", 0xFFFFAA00) : status("available", 0xFF55FF55));
         rows.add(TownInfoPanel.Row.text(Component.translatable(
                 "gui.frostedheart.town_manager.virtual_resource.research_labor_total", (long) Math.floor(total + 1e-9))));
         for (int level = 0; level <= VirtualResourceType.RESEARCH_LABOR.getMaxLevel(); level++) {
-            double value = resources.get(VirtualResourceType.RESEARCH_LABOR.generateAttribute(level));
+            var resourceKey = VirtualResourceType.RESEARCH_LABOR.generateAttribute(level);
+            double value = resources.read(view -> view.get(resourceKey));
             if (value <= TeamTownResourceHolder.DELTA) continue;
             rows.add(TownInfoPanel.Row.text(Component.translatable(
                     "gui.frostedheart.town_manager.virtual_resource.research_labor_level",
@@ -317,7 +322,7 @@ public final class TownVirtualResourcesPanel extends UILayer {
             TeamTownResourceHolder resources, VirtualResourceType type
     ) {
         List<TownInfoPanel.Row> rows = new ArrayList<>();
-        rows.add(amount("current_amount", resources.get(type), 0xFFFFFFFF));
+        rows.add(amount("current_amount", resources.read(view -> view.get(type)), 0xFFFFFFFF));
         rows.add(property(
                 "daily_service",
                 Component.translatable(type.isService
@@ -330,10 +335,11 @@ public final class TownVirtualResourcesPanel extends UILayer {
                         : "gui.frostedheart.common.no")));
         if (type.getMaxLevel() > 0) {
             for (int level = 0; level <= type.getMaxLevel(); level++) {
+                var resourceKey = type.generateAttribute(level);
                 rows.add(TownInfoPanel.Row.text(Component.translatable(
                         "gui.frostedheart.town_manager.virtual_resource.level_amount",
                         level,
-                        formatNumber(resources.get(type.generateAttribute(level))))));
+                        formatNumber(resources.read(view -> view.get(resourceKey))))));
             }
         }
         return rows;
@@ -344,8 +350,8 @@ public final class TownVirtualResourcesPanel extends UILayer {
     ) {
         TownVirtualResourceMetrics.CapacityBreakdown capacity =
                 TownVirtualResourceMetrics.capacity(
-                        resources.get(VirtualResourceType.MAX_CAPACITY),
-                        resources.getOccupiedCapacity());
+                        resources.read(view -> view.get(VirtualResourceType.MAX_CAPACITY)),
+                        resources.read(view -> view.getOccupiedCapacity()));
         List<TownInfoPanel.Row> rows = new ArrayList<>();
         if (capacity.overcommitted()) {
             rows.add(status("overcommitted", 0xFFFF5555));
