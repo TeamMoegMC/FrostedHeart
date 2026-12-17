@@ -240,7 +240,7 @@ public final class WorkshopEngine {
         }
         long consumed = costs.values().stream().mapToLong(Long::longValue).sum();
         long produced = gains.values().stream().mapToLong(Long::longValue).sum();
-        if (stock.capacityLeft() + consumed >= produced) return true;
+        if (stock.fits(inputs, outputs, produced - consumed)) return true;
         recipe.state = WorkshopRecipe.State.FULL;
         return false;
     }

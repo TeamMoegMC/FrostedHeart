@@ -24,6 +24,7 @@ import java.util.function.Supplier;
 import com.teammoeg.chorda.network.CMessage;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseMenu;
+import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
 import com.teammoeg.frostedheart.content.town.resource.action.IActionExecutorHandler;
 import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
 import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
@@ -91,45 +92,21 @@ public class WarehouseInteractPacket implements CMessage {
 						amountToTake  = (amountToTake  + 1) / 2;
 						amountToTake = Math.min(amountToTake, halfToTake);
 					}
-                    // 构建取出 Action
-					//TownResourceActions.ItemResourceAction action = new TownResourceActions.ItemResourceAction(targetItem,
-					//		ResourceActionType.COST,
-                    //        maxStack,
-					//		ResourceActionMode.MAXIMIZE
-					//);
-					//TownResourceActionResults.ItemResourceActionResult result = (TownResourceActionResults.ItemResourceActionResult) executor.execute(action);
-					//尝试ItemStackAction
-					TownResourceActions.ItemStackAction action = new TownResourceActions.ItemStackAction(targetItem.copyWithCount(amountToTake), ResourceActionType.COST, ResourceActionMode.MAXIMIZE);
-					TownResourceActionResults.ItemStackActionResult result = executor.execute(action);
-
-
-					//int shouldStack = (int) result.modifiedAmount();
-					if (/*shouldStack > 0*/!result.itemStackModified().isEmpty()) {
-						//ItemStack extracted = targetItem.copy();
-						ItemStack extracted = result.itemStackModified();
-						//extracted.setCount(shouldStack);
-						// Shift取出
+					// 背包装不下的部分留在原库存，避免按新入库规则销毁。
+					try (var tx = town.getResourceHolder().openTransaction()) {
+						var key = new ItemStackResourceKey(targetItem);
+						int offered = Math.min(amountToTake, (int) Math.floor(tx.get(key)));
+						if (offered <= 0) return;
+						ItemStack stack = targetItem.copyWithCount(offered);
+						int taken = offered;
 						if (this.isShift) {
-							player.getInventory().add(extracted);
-							// 检查剩余
-							if (!extracted.isEmpty()) {
-								// 4. 退款：背包满了，把剩下的存回仓库
-//								double refundAmount = extracted.getCount();
-/*								TownResourceActions.ItemResourceAction refundAction = new TownResourceActions.ItemResourceAction(
-										extracted,
-										ResourceActionType.ADD,
-										refundAmount,
-										ResourceActionMode.MAXIMIZE
-								);
-								executor.execute(refundAction);*/
-								TownResourceActions.ItemStackAction refundAction = new TownResourceActions.ItemStackAction(extracted, ResourceActionType.ADD, ResourceActionMode.MAXIMIZE);
-								executor.execute(refundAction);
-
-							}
+							player.getInventory().add(stack);
+							taken -= stack.getCount();
+						} else {
+							player.containerMenu.setCarried(stack);
 						}
-						else {
-							player.containerMenu.setCarried(extracted);
-						}
+						tx.extract(key, taken);
+						tx.commit();
 					}
 				}
 				player.containerMenu.broadcastChanges();

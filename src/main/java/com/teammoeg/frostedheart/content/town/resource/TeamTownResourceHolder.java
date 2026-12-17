@@ -20,6 +20,8 @@
 package com.teammoeg.frostedheart.content.town.resource;
 
 import java.util.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.registries.BuiltInRegistries;
 import java.util.stream.Collectors;
 
 import com.teammoeg.frostedheart.FHMain;
@@ -67,6 +69,16 @@ public class TeamTownResourceHolder {
     private final Object2DoubleOpenHashMap<ITownResourceKey> resources
             = new Object2DoubleOpenHashMap<>();
 
+    public record ItemLimit(int maximum, boolean destroy) {
+        static final Codec<ItemLimit> CODEC = RecordCodecBuilder.create(t -> t.group(
+                Codec.intRange(0, Integer.MAX_VALUE).fieldOf("maximum").forGetter(ItemLimit::maximum),
+                Codec.BOOL.optionalFieldOf("destroy", false).forGetter(ItemLimit::destroy)
+        ).apply(t, ItemLimit::new));
+    }
+
+    // Immutable snapshots keep reads and transaction savepoints O(1).
+    private Map<ResourceLocation, ItemLimit> limits = Map.of();
+
     public final TownDemand.Rules demands = new TownDemand.Rules();
     private transient Transaction activeTransaction;
 
@@ -80,6 +92,7 @@ public class TeamTownResourceHolder {
     }
 
     public interface ReadView {
+        Map<ResourceLocation, ItemLimit> itemLimits();
         double getOccupiedCapacity();
         double get(IGettable thing);
         double get(ItemStack pItemStack);
@@ -110,7 +123,22 @@ public class TeamTownResourceHolder {
         private final Map<ITownResourceKey, Double> before = new LinkedHashMap<>();
         private boolean closed;
 
+        private final Map<ResourceLocation, ItemLimit> initialLimits = limits;
+
         private Transaction() {}
+
+        @Override public Map<ResourceLocation, ItemLimit> itemLimits() {
+            requireActive();
+            return limits;
+        }
+
+        public void configureLimit(ResourceLocation id, int maximum, boolean destroy) {
+            requireActive();
+            var updated = new HashMap<>(limits);
+            if (maximum < 0) updated.remove(id);
+            else updated.put(id, new ItemLimit(maximum, destroy));
+            limits = Map.copyOf(updated);
+        }
 
         private void requireActive() {
             if (activeTransaction != this) throw new IllegalStateException("Transaction is not active");
@@ -176,14 +204,28 @@ public class TeamTownResourceHolder {
             TeamTownResourceHolder.this.addUnsafe(key, amount);
         }
 
-        void addUnsafe(ItemStack ItemStack, double amount) {
+        /** Returns the amount removed from the source, including explicitly discarded overflow. */
+        public double insert(ItemStack stack, double amount, boolean partial, boolean wholeItems) {
             requireActive();
-            TeamTownResourceHolder.this.addUnsafe(ItemStack, amount);
-        }
-
-        void addUnsafe(ItemStack itemStack) {
-            requireActive();
-            TeamTownResourceHolder.this.addUnsafe(itemStack);
+            if (stack.isEmpty() || !(amount > 0) || !Double.isFinite(amount)) return 0;
+            ItemLimit limit = limits.get(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+            double allowed = amount;
+            if (limit != null) {
+                double left = limit.maximum();
+                for (var entry : resources.object2DoubleEntrySet()) {
+                    if (entry.getKey() instanceof ItemStackResourceKey key && key.getItem() == stack.getItem())
+                        left -= entry.getDoubleValue();
+                }
+                allowed = Math.min(amount, Math.max(0, left));
+                if (wholeItems) allowed = Math.floor(allowed);
+            }
+            double stored = Math.min(allowed, Math.max(0, getCapacityLeft()));
+            if (wholeItems) stored = Math.floor(stored);
+            // A shortage of general warehouse space never triggers disposal.
+            double accepted = limit != null && limit.destroy() && stored == allowed ? amount : stored;
+            if (!partial && accepted < amount) return 0;
+            if (stored > 0) TeamTownResourceHolder.this.addUnsafe(stack, stored);
+            return accepted;
         }
 
         void costUnsafe(VirtualResourceAttribute key, double amount) {
@@ -289,6 +331,7 @@ public class TeamTownResourceHolder {
                 if (key instanceof ItemStackResourceKey) markVirtualItemsDirty();
             });
             occupiedCapacity = initialCapacity;
+            limits = initialLimits;
         }
     }
 
@@ -344,6 +387,8 @@ public class TeamTownResourceHolder {
             Codec.DOUBLE.optionalFieldOf("occupiedCapacity").forGetter(o -> Optional.of(o.occupiedCapacity)),
             Codec.unboundedMap(Codec.STRING, net.minecraft.resources.ResourceLocation.CODEC.listOf())
                     .optionalFieldOf("demandOrders", Map.of()).forGetter(o -> o.demands.save()),
+            Codec.unboundedMap(ResourceLocation.CODEC, ItemLimit.CODEC)
+                    .optionalFieldOf("itemLimits", Map.of()).forGetter(o -> o.limits),
             CodecUtil.mapCodec("itemStack", OLD_ITEM, "amount", Codec.DOUBLE)
                     .optionalFieldOf("itemResources", Map.of()).forGetter(o -> Map.of()),
             CodecUtil.mapCodec("virtualKey", OLD_VIRTUAL, "amount", Codec.DOUBLE)
@@ -354,6 +399,7 @@ public class TeamTownResourceHolder {
 
     private static TeamTownResourceHolder restore(Optional<Map<ITownResourceKey, Double>> current,
             Optional<Double> occupied, Map<String, List<net.minecraft.resources.ResourceLocation>> orders,
+            Map<ResourceLocation, ItemLimit> limits,
             Map<ItemStackResourceKey, Double> items, Map<VirtualResourceAttribute, Double> virtual) {
         var balances = current.orElseGet(() -> {
             Map<ITownResourceKey, Double> merged = new HashMap<>(items);
@@ -363,6 +409,7 @@ public class TeamTownResourceHolder {
         var holder = occupied.isPresent() ? new TeamTownResourceHolder(balances, occupied.get())
                 : new TeamTownResourceHolder(balances);
         holder.demands.load(orders);
+        holder.limits = Map.copyOf(limits);
         return holder;
     }
 

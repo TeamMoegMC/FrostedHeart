@@ -50,6 +50,73 @@ public final class WorkshopGameTests {
     private static void tick(GameTestHelper h, WorkshopEngine engine, TeamTownResourceHolder stock, int threads, int duration) {
         engine.tick(h.getLevel(), new TownWorkshopStock(stock), threads, p -> true, p -> duration);
     }
+    private static void configureLimit(TeamTownResourceHolder holder, ResourceLocation id, int max, boolean destroy) {
+        try (var tx = holder.openTransaction()) {
+            tx.configureLimit(id, max, destroy);
+            tx.commit();
+        }
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void rollbackLimitAndStockTogether(GameTestHelper h) {
+        var holder = stock(10);
+        var id = new ResourceLocation("minecraft:coal");
+        var coal = new ItemStack(Items.COAL);
+        configureLimit(holder, id, 5, false);
+        try (var outer = holder.openTransaction()) {
+            configureLimit(holder, id, 2, true);
+            h.assertTrue(outer.insert(coal, 4, true, true) == 4 && outer.get(coal) == 2,
+                    "Nested rule not used for overflow");
+            try (var child = holder.openTransaction()) {
+                child.configureLimit(id, -1, false);
+            }
+            h.assertTrue(outer.itemLimits().get(id).destroy(), "Child rollback lost discard rule");
+        }
+        try (var tx = holder.openTransaction()) {
+            h.assertTrue(tx.get(coal) == 0 && tx.getCapacityLeft() == 10
+                    && tx.insert(coal, 7, true, true) == 5, "Outer rollback lost original rule or stock");
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void itemLimitOverflow(GameTestHelper h) {
+        var holder = stock(6);
+        var id = new ResourceLocation("minecraft:coal");
+        add(holder, Items.COAL, 2);
+        configureLimit(holder, id, 3, false);
+        var tagged = new ItemStack(Items.COAL, 4);
+        tagged.getOrCreateTag().putInt("batch", 7);
+        var action = new com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions.ItemStackAction(
+                tagged, com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType.ADD,
+                com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode.MAXIMIZE);
+        var result = holder.actionExecutor.execute(action);
+        h.assertTrue(result.itemStackLeft().getCount() == 3 && holder.read(v -> v.get(tagged)) == 1,
+                "NBT variants bypassed the shared maximum");
+        configureLimit(holder, id, 1, true);
+        h.assertTrue(holder.actionExecutor.execute(action).itemStackLeft().isEmpty()
+                && count(holder, Items.COAL) == 2 && holder.read(v -> v.getCapacityLeft()) == 3,
+                "Lowering limit or discarding overflow changed existing stock");
+        configureLimit(holder, id, 9, true);
+        try (var tx = holder.openTransaction()) {
+            h.assertTrue(tx.insert(tagged, 4, true, true) == 3, "Global overflow destroyed");
+        }
+        configureLimit(holder, id, 4, true);
+        var adapter = new TownWorkshopStock(holder);
+        h.assertTrue(adapter.fits(List.of(), List.of(tagged), 4) && holder.read(v -> v.get(tagged)) == 1,
+                "Preview changed inventory");
+        h.assertTrue(adapter.exchange(List.of(), List.of(tagged)) && holder.read(v -> v.get(tagged)) == 2,
+                "Workshop failed to discard overflow");
+        var codec = TeamTownResourceHolder.CODEC;
+        var ops = NbtOps.INSTANCE;
+        var saved = codec.encodeStart(ops, holder).result().orElseThrow();
+        var restored = codec.parse(ops, saved).result().orElseThrow();
+        h.assertTrue(restored.read(v -> v.itemLimits()).equals(holder.read(v -> v.itemLimits())), "Lost overflow policy");
+        configureLimit(restored, id, -1, false);
+        add(restored, Items.COAL, 2);
+        h.succeed();
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void legacyWarehouseRoundTrip(GameTestHelper h) throws Exception {
         var old = TagParser.parseTag("""

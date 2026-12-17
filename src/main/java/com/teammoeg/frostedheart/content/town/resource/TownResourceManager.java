@@ -126,12 +126,8 @@ public class TownResourceManager {
      * @param amount The amount to add
      */
     public SimpleResourceActionResult addIfHaveCapacity(ItemStack itemStack, double amount){
-        double spaceLeft = getCapacityLeft();
-        if(spaceLeft>=amount){
-            resourceHolder.addUnsafe(itemStack, amount);
-            return new SimpleResourceActionResult(true, amount, 0, 0);
-        }
-        return SimpleResourceActionResult.NOT_SUCCESS;
+        double accepted = resourceHolder.insert(itemStack, amount, false, false);
+        return new SimpleResourceActionResult(accepted == amount, accepted, 0, 0);
     }
 
     //You can't add ItemResourceAttribute to town, because item resource are saved as ItemStackKey.
@@ -165,15 +161,8 @@ public class TownResourceManager {
      * @return The result of the action. You can know if all the resource is added, and how many resources are added.
      */
     public SimpleResourceActionResult addToMax(ItemStack itemStack, double amount){
-        double capacityLeft = getCapacityLeft();
-        if(capacityLeft <= 0) return SimpleResourceActionResult.NOT_SUCCESS;
-        if(capacityLeft>=amount){
-            resourceHolder.addUnsafe( itemStack,amount);
-            return new SimpleResourceActionResult(true, amount, 0, 0);
-        } else {
-            resourceHolder.addUnsafe(itemStack,capacityLeft);
-            return new SimpleResourceActionResult(false, capacityLeft, 0, 0);
-        }
+        double accepted = resourceHolder.insert(itemStack, amount, true, false);
+        return new SimpleResourceActionResult(accepted == amount, accepted, 0, 0);
     }
 
     /**

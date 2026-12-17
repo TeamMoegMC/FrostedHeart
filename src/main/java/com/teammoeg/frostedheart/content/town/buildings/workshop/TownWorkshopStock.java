@@ -36,6 +36,12 @@ public final class TownWorkshopStock implements WorkshopStock {
         return holder.demands.priority(TownDemand.FUEL, key);
     }
     @Override public double capacityLeft() { return holder.read(view -> view.getCapacityLeft()); }
+    @Override public boolean fits(List<ItemStack> inputs, List<ItemStack> outputs, long net) {
+        if (holder.read(v -> v.itemLimits()).isEmpty()) return capacityLeft() >= net;
+        try (var preview = holder.openTransaction()) {
+            return exchange(inputs, outputs);
+        }
+    }
     @Override public boolean exchange(List<ItemStack> inputs, List<ItemStack> outputs) {
         Map<ItemStackResourceKey, Long> costs = aggregate(inputs), gains = aggregate(outputs);
         try (var transaction = holder.openTransaction()) {

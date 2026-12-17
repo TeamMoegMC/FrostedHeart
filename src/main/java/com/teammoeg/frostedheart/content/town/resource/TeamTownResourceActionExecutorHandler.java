@@ -97,28 +97,17 @@ public class TeamTownResourceActionExecutorHandler extends AbstractActionExecuto
 
         private TownResourceActionResults.ItemStackActionResult execute(TownResourceActions.ItemStackAction action, TeamTownResourceHolder.Transaction resourceHolder) {
             int amount = action.itemToModify().getCount();
-            double availableAmount;
-            if (action.isAdd()) availableAmount = resourceHolder.getCapacityLeft();
-            else availableAmount = resourceHolder.get(action.itemToModify());
-            if (availableAmount < amount) {
-                if (action.actionMode() == ResourceActionMode.ATTEMPT || availableAmount <= TeamTownResourceHolder.DELTA) {
-                    return new TownResourceActionResults.ItemStackActionResult(action, false, ItemStack.EMPTY, action.itemToModify().copy());
-                }
-                int toModify = (int) Math.floor(availableAmount);
-                if (action.isAdd()) {
-                    resourceHolder.addUnsafe(action.itemToModify(), toModify);
-                } else {
-                    resourceHolder.costUnsafe(action.itemToModify(), toModify);
-                }
-                return new TownResourceActionResults.ItemStackActionResult(action, false, action.itemToModify().copyWithCount(toModify), action.itemToModify().copyWithCount(amount - toModify));
-            } else {
-                if (action.isAdd()) {
-                    resourceHolder.addUnsafe(action.itemToModify(), amount);
-                } else {
-                    resourceHolder.costUnsafe(action.itemToModify(), amount);
-                }
-                return new TownResourceActionResults.ItemStackActionResult(action, true, action.itemToModify().copy(), ItemStack.EMPTY);
+            if (action.isAdd()) {
+                int accepted = (int) resourceHolder.insert(action.itemToModify(), amount,
+                        action.actionMode() == ResourceActionMode.MAXIMIZE, true);
+                return new TownResourceActionResults.ItemStackActionResult(action, accepted == amount,
+                        action.itemToModify().copyWithCount(accepted), action.itemToModify().copyWithCount(amount - accepted));
             }
+            int taken = (int) Math.floor(Math.min(amount, Math.max(0, resourceHolder.get(action.itemToModify()))));
+            if (taken < amount && action.actionMode() == ResourceActionMode.ATTEMPT) taken = 0;
+            if (taken > 0) resourceHolder.costUnsafe(action.itemToModify(), taken);
+            return new TownResourceActionResults.ItemStackActionResult(action, taken == amount,
+                    action.itemToModify().copyWithCount(taken), action.itemToModify().copyWithCount(amount - taken));
         }
     }
 
@@ -220,30 +209,15 @@ public class TeamTownResourceActionExecutorHandler extends AbstractActionExecuto
 
         private TownResourceActionResults.ItemResourceActionResult execute(TownResourceActions.ItemResourceAction action, TeamTownResourceHolder.Transaction resourceHolder) {
             double amount = action.amount();
-            double availableAmount;
-            if (action.isAdd()) availableAmount = resourceHolder.getCapacityLeft();
-            else availableAmount = resourceHolder.get(action.itemToModify());
-            double modifiedAmount = TownInventoryModel.modifiedAmount(
-                    amount, availableAmount, action.actionMode());
-            if (modifiedAmount < amount) {
-                if (modifiedAmount <= TeamTownResourceHolder.DELTA) {
-                    return new TownResourceActionResults.ItemResourceActionResult(action, false, 0, amount);
-                }
-                if (action.isAdd()) {
-                    resourceHolder.addUnsafe(action.itemToModify(), modifiedAmount);
-                } else {
-                    resourceHolder.costUnsafe(action.itemToModify(), modifiedAmount);
-                }
-                return new TownResourceActionResults.ItemResourceActionResult(
-                        action, false, modifiedAmount, amount - modifiedAmount);
+            double modified;
+            if (action.isAdd()) {
+                modified = resourceHolder.insert(action.itemToModify(), amount,
+                        action.actionMode() == ResourceActionMode.MAXIMIZE, false);
             } else {
-                if (action.isAdd()) {
-                    resourceHolder.addUnsafe(action.itemToModify(), amount);
-                } else {
-                    resourceHolder.costUnsafe(action.itemToModify(), amount);
-                }
-                return new TownResourceActionResults.ItemResourceActionResult(action, true, amount, 0);
+                modified = TownInventoryModel.modifiedAmount(amount, resourceHolder.get(action.itemToModify()), action.actionMode());
+                if (modified > 0) resourceHolder.costUnsafe(action.itemToModify(), modified);
             }
+            return new TownResourceActionResults.ItemResourceActionResult(action, modified == amount, modified, amount - modified);
         }
     }
 

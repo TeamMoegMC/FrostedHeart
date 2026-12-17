@@ -1,0 +1,12 @@
+{
+  "gui.frostedheart.limits.title": "仓储上限",
+  "gui.frostedheart.limits.search": "搜索名称或物品 ID",
+  "gui.frostedheart.limits.select": "选择左侧物品",
+  "gui.frostedheart.limits.stock": "库存",
+  "gui.frostedheart.limits.maximum": "上限",
+  "gui.frostedheart.limits.destroy": "超额销毁",
+  "gui.frostedheart.limits.reject": "超额退回",
+  "gui.frostedheart.limits.save": "保存规则",
+  "gui.frostedheart.limits.clear": "取消限制",
+  "gui.frostedheart.limits.warning": "超额物品将永久丢弃"
+}

@@ -227,5 +227,6 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("pattern_fill", com.teammoeg.frostedheart.content.town.pattern.PatternFillPacket.class);
         registerMessage("workshop_apply", com.teammoeg.frostedheart.content.town.buildings.workshop.WorkshopMenu.Apply.class);
         registerMessage("firearm_greybox_display", WeaponSnapshot.class);
+        registerMessage("town_item_limit", com.teammoeg.frostedheart.content.town.network.TownItemLimitPacket.class);
     }
 }

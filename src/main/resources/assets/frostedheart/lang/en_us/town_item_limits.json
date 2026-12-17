@@ -1,0 +1,12 @@
+{
+  "gui.frostedheart.limits.title": "Stock limits",
+  "gui.frostedheart.limits.search": "Search name or ID",
+  "gui.frostedheart.limits.select": "Select an item",
+  "gui.frostedheart.limits.stock": "Stock",
+  "gui.frostedheart.limits.maximum": "Limit",
+  "gui.frostedheart.limits.destroy": "Discard overflow",
+  "gui.frostedheart.limits.reject": "Reject overflow",
+  "gui.frostedheart.limits.save": "Save rule",
+  "gui.frostedheart.limits.clear": "Remove limit",
+  "gui.frostedheart.limits.warning": "Excess items are lost"
+}
