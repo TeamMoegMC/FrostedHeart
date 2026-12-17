@@ -35,15 +35,17 @@ public final class TownWorkshopStock implements WorkshopStock {
     @Override public double capacityLeft() { return holder.getCapacityLeft(); }
     @Override public boolean exchange(List<ItemStack> inputs, List<ItemStack> outputs) {
         Map<ItemStackResourceKey, Long> costs = aggregate(inputs), gains = aggregate(outputs);
-        for (var entry : costs.entrySet()) if (holder.get(entry.getKey()) < entry.getValue()) return false;
-        long used = costs.values().stream().mapToLong(Long::longValue).sum();
-        long added = gains.values().stream().mapToLong(Long::longValue).sum();
-        if (capacityLeft() + used < added) return false;
         TownResourceManager manager = new TownResourceManager(holder);
-        // Preflight is complete; all mutations run synchronously on the same server thread.
-        costs.forEach((key, amount) -> manager.costIfHaveEnough(key.toItemStack(), amount));
-        gains.forEach((key, amount) -> manager.addIfHaveCapacity(key.toItemStack(), amount));
-        return true;
+        try (var transaction = holder.openTransaction()) {
+            for (var entry : costs.entrySet()) {
+                if (!manager.costIfHaveEnough(entry.getKey().toItemStack(), entry.getValue()).allSuccess()) return false;
+            }
+            for (var entry : gains.entrySet()) {
+                if (!manager.addIfHaveCapacity(entry.getKey().toItemStack(), entry.getValue()).allSuccess()) return false;
+            }
+            transaction.commit();
+            return true;
+        }
     }
     static Map<ItemStackResourceKey, Long> aggregate(List<ItemStack> stacks) {
         Map<ItemStackResourceKey, Long> result = new LinkedHashMap<>();

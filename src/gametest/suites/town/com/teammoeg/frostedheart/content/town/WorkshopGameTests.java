@@ -45,6 +45,28 @@ public final class WorkshopGameTests {
         engine.tick(h.getLevel(), new TownWorkshopStock(stock), threads, p -> true, p -> duration);
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void warehouseTransactions(GameTestHelper h) {
+        var holder = stock(2);
+        add(holder, Items.COAL, 1);
+        var adapter = new TownWorkshopStock(holder);
+        var inputs = List.of(new ItemStack(Items.COAL));
+        var outputs = List.of(new ItemStack(Items.STICK));
+        List<Object> events = new ArrayList<>();
+        holder.setChangeListener(events::add);
+        h.assertTrue(!adapter.exchange(inputs, List.of(new ItemStack(Items.STICK), new ItemStack(Items.APPLE, 2))),
+                "Accepted overflowing second output");
+        h.assertTrue(count(holder, Items.COAL) == 1 && count(holder, Items.STICK) == 0
+                && adapter.capacityLeft() == 1 && events.isEmpty(), "Failed exchange leaked changes");
+        try (var outer = holder.openTransaction()) {
+            h.assertTrue(adapter.exchange(inputs, outputs), "Nested exchange failed");
+            h.assertTrue(count(holder, Items.STICK) == 1 && events.isEmpty(), "Nested commit published early");
+        }
+        h.assertTrue(count(holder, Items.COAL) == 1 && count(holder, Items.STICK) == 0 && events.isEmpty(),
+                "Outer rollback lost original stock");
+        h.assertTrue(adapter.exchange(inputs, outputs) && events.size() == 2, "Expected two committed changes");
+        h.succeed();
+    }
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void birchLogTagKeepsRecipe(GameTestHelper h) {
         var player = net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(h.getLevel());
         var menu = new PatternWorkbenchMenu(79, player.getInventory());

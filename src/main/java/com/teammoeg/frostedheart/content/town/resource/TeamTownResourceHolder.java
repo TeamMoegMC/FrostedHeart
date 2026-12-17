@@ -67,6 +67,71 @@ public class TeamTownResourceHolder {
     private final Object2DoubleOpenHashMap<ITownResourceKey> resources
             = new Object2DoubleOpenHashMap<>();
 
+    private transient Transaction activeTransaction;
+
+    /**
+     * 同一仓储、同一线程内同步使用。现有资源动作直接读写事务中的余额。
+     * 用 try-with-resources 管理作用域，检查动作结果后显式提交，否则自动回滚。
+     */
+    public Transaction openTransaction() {
+        activeTransaction = new Transaction();
+        return activeTransaction;
+    }
+
+    public final class Transaction implements AutoCloseable {
+        private final Transaction parent = activeTransaction;
+        private final double initialCapacity = occupiedCapacity;
+        // null 表示原本没有这个键，区别于已存在的零余额。
+        private final Map<ITownResourceKey, Double> before = new LinkedHashMap<>();
+        private boolean closed;
+
+        private Transaction() {}
+
+        private void remember(ITownResourceKey key, Double value) {
+            if (!before.containsKey(key)) before.put(key, value);
+        }
+
+        private void finish() {
+            if (activeTransaction != this) {
+                throw new IllegalStateException("Close town resource transactions in reverse order");
+            }
+            activeTransaction = parent;
+            closed = true;
+        }
+
+        /** 子事务提交只合并回滚记录，最外层提交后才发送通知。 */
+        public void commit() {
+            finish();
+            if (parent != null) {
+                before.forEach(parent::remember);
+                return;
+            }
+            before.forEach((key, value) -> {
+                if (resources.getDouble(key) != (value == null ? 0.0 : value.doubleValue())) {
+                    publishChange(key);
+                }
+            });
+        }
+
+        @Override
+        public void close() {
+            if (closed) return;
+            finish();
+            before.forEach((key, value) -> {
+                if (value == null) resources.removeDouble(key);
+                else resources.put(key, value.doubleValue());
+                if (key instanceof ItemStackResourceKey) markVirtualItemsDirty();
+            });
+            occupiedCapacity = initialCapacity;
+        }
+    }
+
+    private void rememberBeforeWrite(ITownResourceKey key) {
+        if (activeTransaction != null) {
+            activeTransaction.remember(key, resources.containsKey(key) ? resources.getDouble(key) : null);
+        }
+    }
+
     public final TeamTownResourceActionExecutorHandler actionExecutor = new TeamTownResourceActionExecutorHandler(this);
 
     /**
@@ -384,7 +449,7 @@ public class TeamTownResourceHolder {
      * Use methods in TownResourceManager in other classes.
      */
     private void addSigned(ITownResourceKey townResourceKey, double amount){
-        //System.out.println("resourcesBefore: " + resources);
+        rememberBeforeWrite(townResourceKey);
         if(townResourceKey instanceof ItemStackResourceKey itemStackResourceKey){
             if(itemStackResourceKey.isEmpty()) return;
             double amountExist = get(itemStackResourceKey);
@@ -403,13 +468,14 @@ public class TeamTownResourceHolder {
                 this.occupiedCapacity += amount;
             }
         }
-        if(amount != 0 && this.changeListener != null){
-            this.changeListener.onResourceChange(new TownResourceChangeEvent(this, townResourceKey));
-        }
-        notificationDispatcher.accept(() -> notifyStockWatchers(townResourceKey));
-        //System.out.println("addSigned: " + townResourceKey + " " + amount);
-        //System.out.println("resources: " + resources);
+        if (activeTransaction == null && amount != 0) publishChange(townResourceKey);
     }
+
+    private void publishChange(ITownResourceKey key) {
+        if (changeListener != null) changeListener.onResourceChange(new TownResourceChangeEvent(this, key));
+        if (key instanceof ItemStackResourceKey) notificationDispatcher.accept(() -> notifyStockWatchers(key));
+    }
+
     private void addSigned(ItemStack pItemStack, double amount){
         addSigned(new ItemStackResourceKey(pItemStack), amount);
     }
@@ -533,10 +599,12 @@ public class TeamTownResourceHolder {
         var removed = new java.util.ArrayList<ITownResourceKey>();
         resources.object2DoubleEntrySet().removeIf(entry -> {
             if (entry.getDoubleValue() >= DELTA) return false;
+            rememberBeforeWrite(entry.getKey());
+            if (entry.getKey() instanceof ItemStackResourceKey) markVirtualItemsDirty();
             removed.add(entry.getKey());
             return true;
         });
-        if (changeListener != null) removed.forEach(key -> changeListener.onResourceChange(new TownResourceChangeEvent(this, key)));
+        if (activeTransaction == null && changeListener != null) removed.forEach(key -> changeListener.onResourceChange(new TownResourceChangeEvent(this, key)));
     }
 
     /**
@@ -545,6 +613,8 @@ public class TeamTownResourceHolder {
      * 占用容量由单独的 {@link #setOccupiedCapacity(double)} 同步。
      */
     public void applySyncEntry(ITownResourceKey key, double amount) {
+        rememberBeforeWrite(key);
+        if (key instanceof ItemStackResourceKey) markVirtualItemsDirty();
         if (amount <= DELTA) {
             resources.removeDouble(key);
         } else {
