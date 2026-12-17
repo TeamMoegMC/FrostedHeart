@@ -192,6 +192,8 @@ public class FRContents {
 		public static RegistryObject<FRBaseItem> intelligence = REGISTER.register("intelligence", () -> new FRBaseItem(new Item.Properties()));
 		public static final RegistryObject<ResearchNoteItem> RESEARCH_NOTE = REGISTER.register(
 				"research_note", () -> new ResearchNoteItem(new Item.Properties()));
+        public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.item.ExperimentNotebookItem> EXPERIMENT_NOTEBOOK =
+                REGISTER.register("experiment_notebook", com.teammoeg.frostedresearch.knowledge.item.ExperimentNotebookItem::new);
 		public static final RegistryObject<UpgradePrototypeItem> UPGRADE_PROTOTYPE = REGISTER.register(
 			"upgrade_prototype", () -> new UpgradePrototypeItem(new Item.Properties().stacksTo(1)));
         public static final RegistryObject<TrialKilnItem> TRIAL_KILN_CLAY_RICH = trialKiln(TrialKilnVariant.CLAY_RICH);

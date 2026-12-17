@@ -1,7 +1,7 @@
 # 旧研究目录与新项目衔接
 
 - Status: `Verified`（目录与现行替换映射）
-- Last verified: `2026-12-13`（蒸汽动力）
+- Last verified: `2026-12-17`（电子管与后续机械手、动力臂的拆分）
 - Scope: TWR 旧研究的当前处置、旧存档承接与验证边界。
 - Code anchors: [LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)、[TeamResearchData](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java)、[KnowledgeService](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
@@ -24,10 +24,13 @@
 | steam_powerd | the_winter_rescue:steam_powerd | 青铜、铸铁和钢的引擎与飞轮六项逐项映射。旧完成档补领缺少的实物，见[蒸汽动力](../knowledge/steam-power.md) |
 | mixer | the_winter_rescue:material_mixing | ffd2c74f98494956→mechanical_mixer_design。工作盆配方公开，原工作盆奖励保留在旧档案 |
 | simple_machines | the_winter_rescue:powered_millstone、the_winter_rescue:encased_fan | dc0086f2b0a04669→动力石磨设计，3d71b57970614d47→鼓风机设计。动力石磨承担旧前置。旧项目完成时同时取得转子设计 |
+| electron_tube | the_winter_rescue:electron_tube、the_winter_rescue:mechanical_handling | b57d5551a07844b1→电子管，7f09f15f3749468c→机械手，41c6c03849954567→动力臂。电子管承担旧前置。旧投入引出玫瑰石英想法 |
 | mechanical_press | the_winter_rescue:mechanical_press | 1d1635e0077042fa→辊压机设计。新项目直接要求齿轮设计 |
 | mechanical_saw | the_winter_rescue:mechanical_saw | 68704f366ba4fcd→动力锯设计。工业锯木机读取简单机械与重型工程完成 |
 | coke_oven | the_winter_rescue:coke_oven | 5938110ad0154232→coke_brick_design，6d782276c0774dd4→coke_oven_construction |
 | blast_furnace | the_winter_rescue:blast_furnace | 7a59b074753747e6→blast_brick_design，8a9d01be7d574eaa→blast_furnace_construction |
+
+一个旧项目拆成多项研究时，如果旧档已领取主项目映射的全部效果，且主项目的所有成果仍有效，`LegacyResearchBridge.isPrerequisiteCompleted` 允许继续后继研究。这种情况只取得后继资格，仍保留旧项目原有的完成状态。只领取机械手或动力臂的队伍须另行取得电子管设计。
 
 旧finished承接对应成果并记旧完成信用，不伪造新实验记录；仅已领取某效果则只承接该映射，不能冒充完成。部分旧投入只授予新想法，保留原材料/点数/线索记录，不把百分比换成实验成功。成功导入有回执，重复登录/重载不重放奖励，遗忘导入成果也不强行补回。有效替换映射停用时恢复旧路线，例如整包撤除或目标配方不可用；原投入可重新选择继续。
 
@@ -62,7 +65,7 @@
 | `crushing_wheel` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/crushing_wheel.json) |
 | `electrolyzer` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/electrolyzer.json) |
 | `electromagnetics` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/electromagnetics.json) |
-| `electron_tube` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/electron_tube.json) |
+| `electron_tube` | [玫瑰石英、电子管和机械手](../knowledge/electron-tube.md) | [原定义](../../../TheWinterRescue/config/fhresearches/electron_tube.json) |
 | `enchantment_table` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/enchantment_table.json) |
 | `fermenter` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/fermenter.json) |
 | `fluid_transport` | 由新流体运输项目接替 | [现行流程](../knowledge/fluid-transport.md) · [旧定义](../../../TheWinterRescue/config/fhresearches/fluid_transport.json) |

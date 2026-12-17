@@ -72,6 +72,7 @@ public final class KnowledgeLayer extends UILayer {
     private final JournalList list;
     private final JournalText reading;
     private final ResearchDossierPage dossierPage;
+    private final FieldTrialPage fieldTrials = new FieldTrialPage(this::rebuild);
     private final KnowledgeGraphViewport overview;
     private final KnowledgeNodeSheet nodeSheet;
     private KnowledgeGraphModel graphModel;
@@ -251,6 +252,11 @@ public final class KnowledgeLayer extends UILayer {
         if (focusedProject != null && researchProject(focusedProject) == null) focusedProject = null;
         rowsDirty = true;
         rebuild();
+    }
+
+    /** An individual reading does not invalidate the archive, graph, selection or unsaved notes. */
+    void refreshFieldTrials() {
+        if (page == Page.RESEARCH && mode == Mode.READ && focusedProject != null) rebuild();
     }
 
     private void rebuild() {
@@ -829,7 +835,7 @@ public final class KnowledgeLayer extends UILayer {
                                   @Nullable KnowledgeJournalData.Run displayed) {
         var page = dossierPage;
         // A completed board can advance the same run while the journal is hidden.
-        page.begin(project.id() + "/" + (run != null ? run.id() + "/" + run.stage().id()
+        page.begin(project.id() + "/" + (run != null ? run.id() + "/" + run.stage().id() + "/" + fieldTrials.question(run)
                 : displayed != null ? displayed.id() : ""));
         long standby = data.runs.stream().filter(r -> r.project().equals(project.id()) && r.status().equals("standby")).count();
         if (standby > 0) page.paragraph(t("research.standby", standby), MUTED);
@@ -905,6 +911,7 @@ public final class KnowledgeLayer extends UILayer {
                 if (!stage.requirements().isEmpty()) taskBlocks(page, null, stage.requirements(), false);
                 else if (!stage.records().isEmpty())
                     page.items(t("research.step.records"), stage.records().stream().map(KnowledgeJournalData.RecordView::icon).toList(), 14);
+                if (displayed != null) fieldTrials.completed(page, displayed, stage.requirements());
                 if (!stage.conclusion().getString().isBlank()) page.paragraph(stage.conclusion(), PINE, 14);
                 page.gap(3);
             } else if (stage.status().equals("skipped")) {
@@ -929,7 +936,11 @@ public final class KnowledgeLayer extends UILayer {
 
     private void currentStep(ResearchDossierPage page, KnowledgeJournalData.Run run, int number) {
         var stage = run.stage();
-        page.step(number, stage.title().getString().isBlank() ? t("research.tasks") : stage.title(), "current", done(run.journalRequirements()));
+        var requirements = run.journalRequirements();
+        var progress = done(requirements);
+        if (requirements.size() == 1 && requirements.get(0).setup() != null && requirements.get(0).setup().fieldTrial())
+            progress = FieldTrialPage.text("tests", Math.max(0, fieldTrials.question(run) - 1));
+        page.step(number, stage.title().getString().isBlank() ? t("research.tasks") : stage.title(), "current", progress);
         page.paragraph(stage.objective(), INK, 14);
         if (stage.waitingForResearch()) {
             page.paragraph(stage.waitInstruction(), GOLD, 14);
@@ -966,6 +977,8 @@ public final class KnowledgeLayer extends UILayer {
     private void taskBlocks(ResearchDossierPage page, @Nullable KnowledgeJournalData.Run run, List<KnowledgeJournalData.Requirement> requirements,
                             boolean active) {
         for (var requirement : requirements) {
+            if (active && run != null && fieldTrials.append(page, run, requirement, !readOnly() && creativePreviewBack == null))
+                continue;
             boolean shownProgress = run != null || requirement.satisfied();
             page.task(new ResearchDossierPage.Task(requirementTitle(requirement), shownProgress ? requirementProgress(requirement) : Component.empty(),
                     requirementEmblem(requirement), requirement.satisfied()));

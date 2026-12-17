@@ -71,7 +71,7 @@ public final class ResearchDossierPage extends UIElement {
                          List<Component> tooltip, Runnable onClick) {
     }
 
-    private interface Block {
+    interface Block {
         int height(Font font, int width);
 
         /** {@code mx}/{@code my} are local to the block, or -1 when the mouse is elsewhere. */
@@ -187,6 +187,11 @@ public final class ResearchDossierPage extends UIElement {
 
     public void gap(int height) {
         blocks.add(new Gap(height));
+    }
+
+    /** Bespoke records such as measured truth tables share the journal's clipping, scrolling and input. */
+    void block(Block block) {
+        blocks.add(block);
     }
 
     private int contentWidth(int w) {

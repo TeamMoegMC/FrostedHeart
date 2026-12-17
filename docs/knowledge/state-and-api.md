@@ -1,7 +1,7 @@
 # 知识状态、API 与生命周期
 
 - Status: `Current`（源码与本轮自动化测试核对；游戏内视觉与多人联机流程尚未人工验收）
-- Last verified: `2026-12-14`（自动随想、视野权限、研究步骤历史与等待成果提示）
+- Last verified: `2026-12-17`（现场试验的队伍状态与增量同步）
 - Scope: 队伍知识身份、档案、来件、学习与忘记、理解与休眠、联络、历史、联想、想法活性引导、队伍迁移、权限桥接及同步
 - Code anchors: [`KnowledgeService`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)、[
   `KnowledgeGuidance`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeGuidance.java)、[
@@ -193,6 +193,8 @@ KnowledgeLinkSessions 是每玩家临时联络棋盘，不写存档。关闭绘�
 每队每条规则默认只保存首次成功绑定。既有不同规则的替代路径历史保留；手动联络仍允许输出已在档案或来件的规则形成新路径，同一规则反复请求保留首次绑定，不追加历史或再次产出。外部学习不创建本队未执行的联络。
 
 ### 研究启动记录
+
+[现场电路](electron-tube.md#数据和计时)另以研究轮次 UUID 关联 `TeamExperimentData.circuits`。设备角色、通过状态和最近的测量记录属于队伍。研究快照的 `field_trials` 供绘图台和记录本同时读取，登记或单次测量完成后用 `FieldUpdatePacket` 刷新。普通阶段结果、定稿与放弃仍走完整知识同步。
 
 `ResearchHistory` 是一次启动：实际来源知识列表 `origins`、启动时间、`completed` / `abandoned` 状态、完成时的成果，以及按需求 `id` 保存的进度——
 `calculation_numbers` 记录每局获胜时的罗马数字牌数。加载旧 `calculations` 胜局列表时，按旧编号换算每局的牌数，`evidence` 记录每个槽位提交的观察副本，`experiments` 记录每项实验完成的次数，`labor` 记录研究所投入的人·天（小数）。空进度不写入存档；进度存在但无法解码时整条启动记录按

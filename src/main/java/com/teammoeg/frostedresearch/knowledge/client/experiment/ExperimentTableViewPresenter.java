@@ -54,9 +54,14 @@ public final class ExperimentTableViewPresenter {
     public record Option(String run, String requirement, Component title, Component project, int done, int count,
                          int duration,
                          KnowledgeJournalData.Experiment setup, List<KnowledgeJournalData.Table> tables,
-                         Component method) {
+                         Component method, List<Line> shortfalls) {
         public boolean is(String run, String requirement) {
             return this.run.equals(run) && this.requirement.equals(requirement);
+        }
+
+        /** Field trials count verified states, even while the table owns the controls. */
+        public boolean fieldTrial() {
+            return setup != null && setup.fieldTrial();
         }
     }
 
@@ -208,6 +213,8 @@ public final class ExperimentTableViewPresenter {
             if (elsewhere.isPresent())
                 progress = share(elsewhere.get().progressAt(inputs.gameTime()), elsewhere.get().duration());
         }
+        if (option.fieldTrial() && (state == RowState.RUNNING_HERE || state == RowState.PAUSED_HERE || state == RowState.RUNNING_ELSEWHERE))
+            progress = share(option.done(), option.count());
         return new Row(option.title(), subtitle, state, tone, progress, viewed, here);
     }
 
@@ -215,7 +222,8 @@ public final class ExperimentTableViewPresenter {
         Table table = inputs.table();
         boolean bound = table.bound(option);
         boolean started = bound && (table.status() == Status.RUNNING || table.status() == Status.PAUSED);
-        Component subtitle = t("detail.subtitle", option.project(), option.done(), option.count(), clock(option.duration()));
+        Component subtitle = option.fieldTrial() ? option.project()
+                : t("detail.subtitle", option.project(), option.done(), option.count(), clock(option.duration()));
 
         // Site lines: the live check when there is one, else the table's last report, else the definition's needs.
         List<Line> site;
@@ -233,6 +241,12 @@ public final class ExperimentTableViewPresenter {
 
         int step = (int) Math.floorMod(inputs.second(), 1 << 30);
         List<Group> groups = new ArrayList<>();
+        if (option.fieldTrial()) {
+            List<Check> equipment = new ArrayList<>();
+            for (Line line : option.shortfalls()) equipment.add(check(line, true, step));
+            equipment.add(new Check(Component.translatable("field.frostedresearch.staff_materials"), Mark.INFO, Tier.CREW, Component.empty()));
+            groups.add(new Group(Component.translatable("field.frostedresearch.staff_site"), List.copyOf(equipment)));
+        }
         for (Tier tier : List.of(Tier.BASE, Tier.SPECIAL, Tier.CREW)) {
             List<Check> checks = new ArrayList<>();
             for (Line line : site) if (line.tier() == tier) checks.add(check(line, measured, step));
@@ -300,6 +314,10 @@ public final class ExperimentTableViewPresenter {
             paused = !preparation.reason().isEmpty();
             progressText = paused ? t("prepare.paused", reasonText(preparation.reason()))
                     : t("prepare.progress", preparation.done(), preparation.total());
+        }
+        if (option.fieldTrial() && started) {
+            progress = share(option.done(), option.count());
+            if (!paused) progressText = Component.translatable("field.frostedresearch.progress", option.done(), option.count());
         }
         boolean products = option.setup() != null && !option.setup().results().isEmpty();
         String message = (table.message().equals("completed") || table.message().equals("completed_away")) && products

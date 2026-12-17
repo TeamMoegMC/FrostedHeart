@@ -134,6 +134,12 @@ public final class KnowledgeService {
 
     public Optional<UUID> actor() { return actor; }
 
+    /** Only the team component owns device registrations and the detailed measurement log. */
+    public net.minecraft.nbt.CompoundTag fieldTrials() {
+        return team == null ? new net.minecraft.nbt.CompoundTag()
+                : com.teammoeg.frostedresearch.knowledge.experiment.FieldExperiments.view(team, this);
+    }
+
     public long time() { return time; }
 
     private KnowledgeCapacity.Limits limits() {
@@ -453,7 +459,10 @@ public final class KnowledgeService {
                 state.recordResearch(prepared); notifyChanged();
             }
         }
-        if (team != null) LegacyResearchBridge.reconcile(team, this);
+        if (team != null) {
+            LegacyResearchBridge.reconcile(team, this);
+            com.teammoeg.frostedresearch.knowledge.experiment.FieldExperiments.restore(team, this);
+        }
         clearSupersededProofs();
         boolean reconciled = state.reconcileHints(KnowledgeDefinitions.current().links(), KnowledgeDefinitions.current().ideas());
         if (state.initialized() || KnowledgeDefinitions.current().revision() == 0) {
@@ -488,12 +497,14 @@ public final class KnowledgeService {
         return team == null ? new net.minecraft.nbt.ListTag() : LegacyResearchBridge.projection(team);
     }
     public void merge(TeamDataHolder source) {
+        if (team != null) com.teammoeg.frostedresearch.knowledge.experiment.FieldExperiments.merge(team, source);
         if (team != null) LegacyResearchBridge.mergeReceipts(team.getData(FRSpecialDataTypes.RESEARCH_DATA), source.getData(FRSpecialDataTypes.RESEARCH_DATA));
         merge(source.getData(FRSpecialDataTypes.KNOWLEDGE_DATA));
         TeamResearchService.sync(source);
     }
     public void merge(KnowledgeState source) {
         state.merge(source);
+        if (team != null) com.teammoeg.frostedresearch.knowledge.experiment.FieldExperiments.restore(team, this);
         refreshRecordedObservations();
         clearSupersededProofs();
         ensureGuidance();
@@ -586,6 +597,7 @@ public final class KnowledgeService {
     private UUID createRun(ResourceLocation project, List<KnowledgeKey> origins) {
         UUID id = UUID.randomUUID();
         state.recordResearch(ResearchStages.update(this, new ResearchHistory(id, project, origins, time, false, List.of())));
+        if (team != null) com.teammoeg.frostedresearch.knowledge.experiment.FieldExperiments.enter(team, this, id);
         notifyChanged();
         return id;
     }
@@ -1002,7 +1014,9 @@ public final class KnowledgeService {
         var next=ResearchStages.next(this,run);
         if(next.isEmpty()) return result(Status.DEFINITION_UNAVAILABLE,null);
         run=run.withStages(next.get());
-        state.recordResearch(ResearchStages.update(this,run));notifyChanged();return result(Status.SUCCESS,null);
+        state.recordResearch(ResearchStages.update(this,run));
+        if (team != null) com.teammoeg.frostedresearch.knowledge.experiment.FieldExperiments.enter(team, this, runId);
+        notifyChanged();return result(Status.SUCCESS,null);
     }
 
     private ProjectRequirement openRequirement(ResearchHistory run, String requirementId, ProjectRequirement.Type type) {
@@ -1027,6 +1041,7 @@ public final class KnowledgeService {
         ResearchHistory run = state.research().get(runId);
         if (run == null || !run.open()) return result(Status.NOT_FOUND, null);
         state.recordResearch(run.abandon());
+        if (team != null) com.teammoeg.frostedresearch.knowledge.experiment.FieldExperiments.close(team, runId, true);
         com.teammoeg.frostedresearch.knowledge.experiment.PendingResearchProofs.removeRun(runId);
         ensureGuidance();
         notifyChanged();
@@ -1058,6 +1073,7 @@ public final class KnowledgeService {
         List<KnowledgeKey> keys = results.stream().distinct().map(KnowledgeKey::result).toList();
         state.recordResearch(history.completedWith(keys));
         com.teammoeg.frostedresearch.knowledge.experiment.PendingResearchProofs.removeRun(run);
+        if (team != null) com.teammoeg.frostedresearch.knowledge.experiment.FieldExperiments.close(team, run, false);
         boolean prevDefer = deferGuidance;
         deferGuidance = true;
         List<OperationResult> outputs;

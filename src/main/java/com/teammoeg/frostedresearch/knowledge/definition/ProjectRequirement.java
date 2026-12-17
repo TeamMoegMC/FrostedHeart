@@ -169,6 +169,12 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     /** Named workflows obtain their evidence through the batch that owns the devices. */
     public boolean requiresRigEvidence() { return apparatus.isPresent() && !apparatus.get().steps.isEmpty(); }
 
+    /** Players register these devices in the field. Only a delegated batch uses the table's site. */
+    public Optional<RigStep.Redstone> circuit() {
+        return apparatus.filter(rig -> rig.steps.size() == 1).map(rig -> rig.steps.get(0))
+                .filter(RigStep.Redstone.class::isInstance).map(RigStep.Redstone.class::cast);
+    }
+
     /** Resolves the shell for a new blast trial. A started batch keeps its selected shell. */
     public Optional<ProjectRequirement> forExperimentPlanning(java.util.function.Predicate<KnowledgeKey> active) {
         var layout = apparatus.orElse(null);
@@ -714,8 +720,12 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
             boolean heat = type == Type.OBSERVATION && rig.steps.size() == 1 && rig.steps.get(0) instanceof RigStep.SteamHeat
                     && observation.filter(o -> o.teamCurrentRun() && o.experiment().filter(
                         com.teammoeg.frostedresearch.knowledge.experiment.SteamHeatTrial.ID::equals).isPresent()).isPresent();
-            if ((!pump && !kiln && !blast && !steam && !heat) || space.site.isEmpty()) errors.add(id + ": a rig requires a site and a supported device task");
-            if (kiln || blast || steam || heat) validate(space, errors);
+            boolean circuit = type == Type.OBSERVATION && circuit().filter(step -> step.deadlines().size() == 3).isPresent()
+                    && space.site.filter(site -> site.size() >= 9).isPresent() && rig.placements.isEmpty()
+                    && observation.filter(o -> o.teamCurrentRun() && o.experiment().filter(
+                        com.teammoeg.frostedresearch.knowledge.experiment.CircuitQuestion.ID::equals).isPresent()).isPresent();
+            if ((!pump && !kiln && !blast && !steam && !heat && !circuit) || space.site.isEmpty()) errors.add(id + ": a rig requires a site and a supported device task");
+            if (kiln || blast || steam || heat || circuit) validate(space, errors);
             if (pump && measurement.filter(m -> m.researcherTicksPerBucket > 0 && (long)m.targetMb * m.researcherTicksPerBucket <= (long)Integer.MAX_VALUE * 1000).isEmpty())
                 errors.add(id + ": a staffed pump needs positive researcher_ticks_per_bucket and a representable duration");
             Set<String> roles = new HashSet<>();
@@ -745,7 +755,8 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
                         || end instanceof RigStep.Fire && !kiln || end instanceof RigStep.BlastTrial && !blast
                         || rig.steps.stream().anyMatch(RigStep.BlastTrial.class::isInstance) && !blast
                         || rig.steps.stream().anyMatch(RigStep.Steam.class::isInstance) && !steam
-                        || rig.steps.stream().anyMatch(RigStep.SteamHeat.class::isInstance) && !heat)
+                        || rig.steps.stream().anyMatch(RigStep.SteamHeat.class::isInstance) && !heat
+                        || rig.steps.stream().anyMatch(RigStep.Redstone.class::isInstance) && !circuit)
                     errors.add(id + ": terminal step must match task evidence");
             } else if (pump && !roles.equals(Set.of("pump", "source", "receiver", "crank")) || kiln && !roles.equals(Set.of("furnace"))) errors.add(id + ": missing or unexpected rig roles");
         });

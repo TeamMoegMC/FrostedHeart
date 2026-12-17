@@ -19,6 +19,7 @@ import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -159,6 +160,31 @@ public final class KnowledgeBehaviorBridge {
     @SubscribeEvent
     public static void pickup(PlayerEvent.ItemPickupEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) obtained(player, List.of(event.getStack()));
+    }
+
+    private static final net.minecraft.tags.TagKey<net.minecraft.world.item.Item> SANDPAPER =
+            net.minecraft.tags.ItemTags.create(new ResourceLocation("create", "sandpaper"));
+    private static final Map<ServerPlayer, List<ItemStack>> POLISHING = new WeakHashMap<>();
+
+    /** Create returns hand-polished items directly to the inventory, outside a menu or pickup. */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void polishing(LivingEntityUseItemEvent.Tick event) {
+        if (event.getDuration() == 1 && event.getEntity() instanceof ServerPlayer player
+                && !(player instanceof FakePlayer) && event.getItem().is(SANDPAPER)
+                && interested(IdeaAcquisitionService.ITEM_OBTAINED))
+            POLISHING.put(player, owned(player, player.containerMenu.getCarried()));
+    }
+
+    /** Only report products actually added in the final tick. Exclude the changed tool itself. */
+    @SubscribeEvent
+    public static void polished(LivingEntityUseItemEvent.Finish event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        var before = POLISHING.remove(player);
+        if (before != null && event.getItem().is(SANDPAPER)) {
+            var products = gained(before, owned(player, player.containerMenu.getCarried()));
+            products.removeIf(stack -> stack.is(SANDPAPER));
+            obtained(player, products);
+        }
     }
     /** Aggregate player-owned inventory AND cursor. Moving stacks within that ownership is not acquisition. */
     public static List<ItemStack> owned(Player player, ItemStack carried) {

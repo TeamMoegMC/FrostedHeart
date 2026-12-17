@@ -75,6 +75,7 @@ public final class KnowledgeRuntime {
         // snapshots.
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         if (server != null) {
+            com.teammoeg.frostedresearch.knowledge.experiment.FieldExperiments.tick(server);
             com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRunClock.tick(server);
             com.teammoeg.frostedresearch.knowledge.experiment.ExperimentPreparations.tick(server);
         }

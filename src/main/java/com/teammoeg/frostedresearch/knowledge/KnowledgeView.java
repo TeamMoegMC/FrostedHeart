@@ -53,6 +53,7 @@ public final class KnowledgeView {
             id -> evaluations.computeIfAbsent(id, service::projectAccess);
         CompoundTag view = new CompoundTag();
         view.putLong("revision", service.state().mutationRevision());
+        view.put("field_trials", service.fieldTrials());
         ListTag inspirations = new ListTag();
         service.state().inspirations().ids().stream().sorted(Comparator.comparing(ResourceLocation::toString)).forEach(id -> {
             var definition = KnowledgeDefinitions.current().inspirations().get(id);
@@ -458,6 +459,7 @@ public final class KnowledgeView {
         CompoundTag tag = new CompoundTag();
         tag.putString("id", requirement.id());
         tag.putString("type", requirement.type().name().toLowerCase(Locale.ROOT));
+        if (requirement.circuit().isPresent()) tag.putBoolean("field_trial", true);
         tag.putString("title", requirement.title());
         tag.putInt("level", requirement.level());
         requirement.game().ifPresent(id -> tag.putString("game", id.toString()));

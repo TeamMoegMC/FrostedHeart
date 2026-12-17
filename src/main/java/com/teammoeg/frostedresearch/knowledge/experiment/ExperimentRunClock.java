@@ -118,12 +118,13 @@ public final class ExperimentRunClock {
         var rig = run.rig.get();
         if (rig.assembly() || rig.manual() == manual || rig.operator != null && !rig.operator.equals(player.getUUID())) return;
         if (manual) {
-            step(level, team, run);
+            // A circuit has no accrued work to settle. Advancing here would flip a lever just as the player takes over.
+            if (!rig.circuitTrial()) step(level, team, run);
             if (run.outcome != ExperimentRun.Outcome.NONE || run.reason.equals("standby") || !run.hold.isEmpty()) return;
         }
         if (manual) rig.operator = player.getUUID();
         if (!rig.handOver(level, team, run, rig.device(), player)) { if (manual) rig.operator = null; return; }
-        rig.operator = manual ? player.getUUID() : null;
+        rig.operator = manual && !rig.circuitTrial() ? player.getUUID() : null;
         run.reason = manual ? "rig_manual" : "";
         run.status = manual ? ExperimentTableBlockEntity.Status.PAUSED : ExperimentTableBlockEntity.Status.RUNNING;
         run.syncTime = level.getGameTime();
@@ -319,6 +320,21 @@ public final class ExperimentRunClock {
         }
         publish(team, run);
         table(level, run).ifPresent(table -> table.mirror(run, true));
+    }
+
+    /** A live lamp measurement can finish between staffed work ticks. Retire the table with that reading. */
+    static void finishCircuit(ServerLevel level, TeamDataHolder team, CircuitTrial trial) {
+        if (trial.staffSession == null) return;
+        for (var run : data(team).runs()) {
+            if (run.session.equals(trial.staffSession) && run.outcome == ExperimentRun.Outcome.NONE) {
+                var world = level.getServer().getLevel(run.dimension);
+                if (world != null) {
+                    run.progress = run.duration;
+                    conclude(world, team, run, ExperimentRun.Outcome.SETTLE, "completed");
+                }
+                return;
+            }
+        }
     }
 
     private static void settle(ServerLevel level, TeamDataHolder team, KnowledgeService service, ExperimentRun run, ProjectRequirement definition) {

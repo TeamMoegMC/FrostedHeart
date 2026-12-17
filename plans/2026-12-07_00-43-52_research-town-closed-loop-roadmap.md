@@ -153,7 +153,7 @@ flowchart LR
 | 项目                     | 迁移自                                                               | 居民要求                                                  | 解锁 & 城镇反哺                                                          |
 |------------------------|-------------------------------------------------------------------|-------------------------------------------------------|--------------------------------------------------------------------|
 | `mechanical_tooling`   | `mechanics_tools` + `mechanics_measurement`                       | 单人或学历 ≥ 1 协作                                          | Create 扳手、测速仪、应力计                                                  |
-| `vacuum_electron_tube` | `electron_tube`                                                   | `space.researchers: 1`（学历 ≥ 2）+ 控温封接实验                | 电子管、机械手、动力臂                                                        |
+| [玫瑰石英与电子管](../docs/knowledge/electron-tube.md) | `electron_tube` | 已实施材料对比、现场红石试验与试制电子管。研究员可代做三道设计题 | 红石元件的小型化、电子管。后续「机械手与动力臂」解锁两种设备 |
 | `precision_mechanisms` | `precision_mechanism` + `mechanical_crafter` + `create_structure` | `space.researchers: 2`（学历 ≥ 2）+ `labor`（学历 ≥ 2，5 人·天） | 精密构件、转速控制器、动力合成器、动态结构（自动收割/农场核心）                                   |
 | `mechanical_computing` | `mechanical_calculator` + `rubbing_tool`                          | **`labor`（学历 ≥ 2，6 人·天）** + 精密装配                      | 机械计算器（`Design` + `Procedure`）；**将机械计算器纳入研究所高阶增效设施，放置后提升研究所理论人力倍率** |
 

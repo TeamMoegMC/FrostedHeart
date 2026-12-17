@@ -224,6 +224,8 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 蒸汽动力用例（`frostedresearch_steam`）核对真实项目的六项设计图标、汽缸拼装、等待往复运动成果时的步骤记录、四张罗马数字牌与两条临时配方。手工装配另见 `frostedheart_assembly`。
 
+[玫瑰石英与电子管](../../docs/knowledge/electron-tube.md)使用 `frostedresearch_electron_content`（正式包定义、手持砂纸、联络、实验材料、分项承接）和 `frostedresearch_circuits`（玩家实际登记与拨杆、时限、重试、交接和镇仓回收）。两组都需要同级目录中的 TheWinterRescue。运行 `.\gradlew.bat --offline runGameTestServer '-PgameTestNamespaces=frostedresearch_electron_content,frostedresearch_circuits' '-PgameTestDirectory=build/electron-tube/gametest'`。
+
 自动随想用例还覆盖无手写文案时的三级提示、档案变化与读档、手写覆盖、另一个可获得的想法、并行规则及同一份记录不能重复计数。
 
 ```bash

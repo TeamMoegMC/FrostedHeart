@@ -19,7 +19,20 @@ public sealed interface RigStep {
         if (this instanceof Fire fire) return fire.firing.ticks();
         throw new IllegalStateException("Blast trial duration depends on the selected shell");
     }
-    enum Kind { PUMP, FIRE, BLAST_TRIAL, STEAM, STEAM_HEAT }
+    enum Kind { PUMP, FIRE, BLAST_TRIAL, STEAM, STEAM_HEAT, REDSTONE }
+
+    /** The three successive lamp tests. The public reference drawings also specify the staffed layout. */
+    record Redstone(String id, List<Integer> deadlines) implements RigStep {
+        public Redstone { deadlines = List.copyOf(deadlines); }
+        static final Codec<Redstone> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("id").forGetter(Redstone::id),
+                Codec.intRange(1, 100).listOf().fieldOf("deadlines").forGetter(Redstone::deadlines))
+                .apply(i, Redstone::new));
+        public String device() { return "lamp"; }
+        public List<String> positions() { return List.of(); }
+        public Kind kind() { return Kind.REDSTONE; }
+        public long staffedTicks() { return 10 * 20; }
+    }
 
     /** Volumes use millibuckets and rates use effective staffed ticks per bucket. */
     record Pump(String id, String device, String crank, String from, String to, int target, int rate) implements RigStep {
@@ -77,5 +90,6 @@ public sealed interface RigStep {
                 case BLAST_TRIAL -> BlastTrial.CODEC;
                 case STEAM -> Steam.CODEC;
                 case STEAM_HEAT -> SteamHeat.CODEC;
+                case REDSTONE -> Redstone.CODEC;
             });
 }

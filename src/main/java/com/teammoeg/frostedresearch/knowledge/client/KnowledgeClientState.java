@@ -41,6 +41,19 @@ public final class KnowledgeClientState {
         return snapshot;
     }
 
+    /** The shared run views used by the drawing desk, the notebook and the labels above real devices. */
+    public static CompoundTag fieldTrials() {
+        return snapshot.getCompound("field_trials");
+    }
+
+    /** A measurement only changes the field views. Leave the rest of the knowledge snapshot in place. */
+    public static void fieldUpdate(CompoundTag trials) {
+        snapshot.put("field_trials", trials);
+        serial++;
+        KnowledgeLayer layer = KnowledgeScreen.current();
+        if (layer != null) layer.refreshFieldTrials();
+    }
+
     public static void setSnapshot(CompoundTag value) {
         snapshot = value.copy();
         serial++;

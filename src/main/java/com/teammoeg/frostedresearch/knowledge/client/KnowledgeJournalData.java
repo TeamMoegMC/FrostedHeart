@@ -116,7 +116,12 @@ public final class KnowledgeJournalData {
      * @param needs     场地要求的说明行 / the site's needs as explanation lines
      */
     public record Experiment(List<Material> materials, List<Material> results,
-                             List<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Line> needs) {
+                             List<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Line> needs, boolean fieldTrial) {
+        public Experiment(List<Material> materials, List<Material> results,
+                          List<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Line> needs) {
+            this(materials, results, needs, false);
+        }
+
         /**
          * One material; {@code returned} materials come back when a run completes. {@code name} is the fixed name
          * ({@link com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.Arg#component()}); {@code arg}
@@ -672,7 +677,8 @@ public final class KnowledgeJournalData {
             results.add(new Experiment.Material(arg(output), output.getInt("count"), false));
         }
         return new Experiment(List.copyOf(materials), List.copyOf(results),
-                com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.read(tag.getCompound("needs")).lines());
+                com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.read(tag.getCompound("needs")).lines(),
+                tag.getBoolean("field_trial"));
     }
 
     private static List<Table> tables(ListTag list) {

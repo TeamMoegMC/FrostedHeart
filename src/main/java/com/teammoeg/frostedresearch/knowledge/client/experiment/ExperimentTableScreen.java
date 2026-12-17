@@ -32,10 +32,12 @@ import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeClientState;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeJournalData;
 import com.teammoeg.frostedresearch.knowledge.client.experiment.ExperimentTableViewPresenter.*;
+import com.teammoeg.frostedresearch.knowledge.client.ui.FieldTrialPage;
 import com.teammoeg.frostedresearch.knowledge.client.ui.JournalButton;
 import com.teammoeg.frostedresearch.knowledge.client.ui.JournalDraw;
 import com.teammoeg.frostedresearch.knowledge.client.ui.JournalIcons;
 import com.teammoeg.frostedresearch.knowledge.client.ui.KnowledgeUiTheme;
+import com.teammoeg.frostedresearch.knowledge.experiment.CircuitQuestion;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableActionPacket;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableActionPacket.Action;
@@ -46,7 +48,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.locale.Language;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
@@ -136,8 +141,21 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
                 for (var requirement : run.requirements()) {
                     if ((requirement.experiment() && requirement.playerRemaining() > 0 || requirement.type().equals("observation") && requirement.duration() > 0) && !requirement.satisfied()) {
                         Component project = run.copies() > 1 ? run.title().copy().append(" · ").append(KnowledgeJournalData.runLabel(run)) : run.title();
-                        list.add(new Option(run.id(), requirement.id(), requirement.title(), project, requirement.done(), requirement.count(),
-                                requirement.duration(), requirement.setup(), data.tablesFor(run.id(), requirement.id()), requirement.method()));
+                        Component title = requirement.title();
+                        int done = requirement.done(), count = requirement.count();
+                        List<ExperimentReport.Line> shortfalls = List.of();
+                        if (requirement.setup() != null && requirement.setup().fieldTrial()) {
+                            var trial = KnowledgeClientState.fieldTrials().getCompound(run.id());
+                            shortfalls = missingEquipment(trial);
+                            int question = trial.getInt("question");
+                            if (question > 0 && question <= 3) {
+                                title = FieldTrialPage.text("question", question, FieldTrialPage.text("q" + question + ".title"));
+                                done = Integer.bitCount(trial.getInt("verified"));
+                                count = CircuitQuestion.of(question).combinations();
+                            }
+                        }
+                        list.add(new Option(run.id(), requirement.id(), title, project, done, count,
+                                requirement.duration(), requirement.setup(), data.tablesFor(run.id(), requirement.id()), requirement.method(), shortfalls));
                     }
                 }
             }
@@ -151,6 +169,19 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
             if (previous != null && options.get(i).is(previous.run(), previous.requirement())) viewed = i;
         }
         watch();
+    }
+
+    /** Preserve the item argument so a missing circuit part has the same JEI actions as normal supplies. */
+    private static List<ExperimentReport.Line> missingEquipment(CompoundTag trial) {
+        List<ExperimentReport.Line> missing = new ArrayList<>();
+        for (Tag raw : trial.getList("shortfalls", Tag.TAG_COMPOUND)) {
+            var part = (CompoundTag) raw;
+            var id = ResourceLocation.tryParse(part.getString("item"));
+            if (id != null && part.getInt("count") > 0)
+                missing.add(new ExperimentReport.Line("prepare.short.item", List.of(ExperimentReport.Arg.item(id),
+                        ExperimentReport.Arg.text(part.getInt("count"))), false, ExperimentReport.Tier.CREW));
+        }
+        return List.copyOf(missing);
     }
 
     private Option option() {
@@ -253,7 +284,8 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         var player = Minecraft.getInstance().player;
         Option viewedOption = option();
         var current = table();
-        boolean cheat = shown != null && player != null && player.hasPermissions(2) && viewedOption != null && current.run() != null
+        boolean field = viewedOption != null && viewedOption.fieldTrial();
+        boolean cheat = !field && shown != null && player != null && player.hasPermissions(2) && viewedOption != null && current.run() != null
                 && viewedOption.is(current.run().toString(), current.requirement())
                 && (current.status() == ExperimentTableBlockEntity.Status.RUNNING || current.status() == ExperimentTableBlockEntity.Status.PAUSED);
         detail.setPosAndSize(detailX, top, detailWidth, Math.max(40, footer - top - 4 - (cheat ? 22 : 0)));
@@ -275,8 +307,20 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
                         else send(Action.SELECT, option);
                     }), shown.primary());
             if ("select".equals(confirm) && confirmTicks > 0) selectBtn.danger();
+        } else if (field && !table.started()) {
+            // Player-built circuits can be anywhere. This site is reserved for the researchers' own circuit.
+            var action = shown.secondary().orElse(null);
+            if (action != null) {
+                boolean preparing = table.preparing();
+                var authorize = apply(button(detailX + third + 4, footer, detailWidth - third - 4, 19, action.label(), preparing,
+                        () -> {
+                            if (preparing) confirmThen("cancel_prepare", () -> send(Action.CANCEL_PREPARE, option));
+                            else send(Action.PREPARE, option);
+                        }), action);
+                if ("cancel_prepare".equals(confirm) && confirmTicks > 0) authorize.danger();
+            }
         } else {
-            if (table.started() && !table.rigStep().isEmpty()) {
+            if (table.started() && (field || !table.rigStep().isEmpty())) {
                 boolean manual = table.playerOperating();
                 var handoff = button(detailX + third + 4, footer, third, 19, t(manual ? "return_staff" : "take_over"), false,
                         () -> send(manual ? Action.RETURN_TO_STAFF : Action.TAKE_OVER, option));
@@ -361,7 +405,12 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         Component state = switch (table.status()) {
             case IDLE -> t("header.idle");
             case PREPARING -> t("header.preparing");
-            case RUNNING -> t("header.running", Math.round(ExperimentTableViewPresenter.share(table.progressAt(time()), table.duration()) * 100));
+            case RUNNING -> {
+                Option bound = options.isEmpty() ? null : options.get(0);
+                if (bound != null && bound.fieldTrial() && bound.is(String.valueOf(table.run()), table.requirement()))
+                    yield FieldTrialPage.text("progress", bound.done(), bound.count());
+                yield t("header.running", Math.round(ExperimentTableViewPresenter.share(table.progressAt(time()), table.duration()) * 100));
+            }
             case PAUSED -> t("header.paused");
         };
         int color = switch (table.status()) {
@@ -750,12 +799,14 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
 
         private float live(Detail detail) {
             var table = table();
+            if (option() != null && option().fieldTrial()) return detail.progress();
             return detail.paused() || table.status() != ExperimentTableBlockEntity.Status.RUNNING ? Math.max(0, detail.progress())
                     : ExperimentTableViewPresenter.share(table.progressAt(time()), table.duration());
         }
 
         private Component liveText(Detail detail, float share) {
             var table = table();
+            if (option() != null && option().fieldTrial()) return detail.progressText();
             if (table.status() != ExperimentTableBlockEntity.Status.RUNNING) return detail.progressText();
             return t("progress.running", Math.round(share * 100), ExperimentTableViewPresenter.clock(table.duration() - table.progressAt(time())));
         }

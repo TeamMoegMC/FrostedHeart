@@ -186,7 +186,14 @@ public final class LegacyResearchBridge {
         if (project == null) return false;
         var service = KnowledgeService.forTeam(team, 0);
         var m = mapping(KnowledgeDefinitions.current().projects().get(project), id);
-        return service.state().research().values().stream().anyMatch(run -> run.completed() && run.project().equals(project)) && m.effects().values().stream().allMatch(r -> service.isActive(KnowledgeKey.result(r)));
+        if (!m.effects().values().stream().allMatch(r -> service.isActive(KnowledgeKey.result(r)))) return false;
+        if (service.state().research().values().stream().anyMatch(run -> run.completed() && run.project().equals(project))) return true;
+        // A split legacy node may have granted every primary recipe, but only some secondary ones.
+        // The primary project cannot be opened again when all of its results are already known.
+        // Honor those recorded grants for downstream access without inventing a completed run.
+        return imports.stream().anyMatch(entry -> entry.mapping().importOnly() && entry.mapping().research().equals(id))
+                && ResearchRuns.resultsKnown(service.state(), project)
+                && data.getExistingData(id).filter(raw -> m.effects().keySet().stream().allMatch(raw::isEffectGranted)).isPresent();
     }
     public static ListTag projection(TeamDataHolder team) {
         ListTag list = new ListTag();

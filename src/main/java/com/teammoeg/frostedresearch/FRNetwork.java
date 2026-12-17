@@ -42,7 +42,7 @@ public class FRNetwork extends CBaseNetwork {
 
     @Override
     protected String protocolVersion(String modVersion) {
-        return modVersion + ":experiment-bench-1:locked-access-tip-1:experiment-site-tip-1:inspiration-links-1:staffed-run-2:knowledge-views-1";
+        return modVersion + ":experiment-bench-1:locked-access-tip-1:experiment-site-tip-1:inspiration-links-1:staffed-run-2:knowledge-views-1:field-trial-1";
     }
 
 	@Override
@@ -58,6 +58,8 @@ public class FRNetwork extends CBaseNetwork {
         registerMessage("controlled_furnace_start", com.teammoeg.frostedresearch.knowledge.furnace.ControlledFurnaceStartPacket.class);
         registerMessage("knowledge_locked_access_tip", com.teammoeg.frostedresearch.knowledge.network.LockedAccessTipPacket.class);
         registerMessage("knowledge_experiment_site_tip", com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSiteTipPacket.class);
+        registerMessage("field_action", com.teammoeg.frostedresearch.knowledge.network.FieldActionPacket.class);
+        registerMessage("field_update", com.teammoeg.frostedresearch.knowledge.network.FieldUpdatePacket.class);
         //Research Messages
         registerMessage("research_registry", FHResearchRegistrtySyncPacket.class);
         registerMessage("research_sync", FHResearchSyncPacket.class);

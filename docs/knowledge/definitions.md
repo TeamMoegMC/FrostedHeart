@@ -1,7 +1,7 @@
 # 知识定义、观察快照与联络规则
 
 - Status: `Current`
-- Last verified: `2026-12-12`（演算需求等级与联络规则自动随想。其他系统的验证范围见对应章节。）
+- Last verified: `2026-12-17`（砂纸打磨和现场电路工序）
 - Scope: 知识身份、不可变观察、独立想法/成果定义、项目关系与研究需求、物品检索规则、服务端联络匹配、观察用途判定及活性静态校验。
 - Code anchors: [
   `KnowledgeElement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/model/KnowledgeElement.java)、[
@@ -13,6 +13,8 @@
   `ProjectRequirement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/ProjectRequirement.java)。
 
 ## 行为触发想法（M2）
+
+手持 `#create:sandpaper` 完成打磨时，`KnowledgeBehaviorBridge.polishing` 和 `polished` 对比最后一刻的物品变化。直接送入背包的打磨成品也能触发 `frostedresearch:item_obtained`。砂纸本身的耐久变化和中途停止操作均不计入。
 
 `IdeaDefinition.acquisition` 缺席时保持没有行为入口、没有获取前置。存在时支持：
 
@@ -242,6 +244,8 @@ research topic 内。类型效果结构见 [成果与权限](../research/results
 | `evidence`    | `title`（必填）、`inputs`、`conditions`、`distinct`                           | 提交一组观察，一份记录占一个槽位。`inputs` 为 1–8 个观察槽位，写法同联络规则；`conditions` 最多 10 条跨条件；不使用 `level`/`count`                   |
 | `calculation` | `title`（可选）、`level`（0–7，默认 4）、`count`（1–16，默认 1）、`labor`               | 在绘图台赢下 `count` 局难度不低于 `level` 的连连看；不读取观察                                                                    |
 | `experiment`  | `title`（必填）、`count`（1–16，默认 1）、`duration`、`materials`、`result`、`space` | 在实验台完成 `count` 次实验，每次连续运行 `duration` tick（20–72000）；不读取观察，不使用 `level`。不接受 `labor`，研究员写在 `space.researchers` |
+
+[现场电路](electron-tube.md#数据和计时)使用本轮 `observation` 和 `apparatus.steps` 中唯一一道 `redstone` 工序。记录本登记设备，`placements` 为空。研究员的场地边长至少 9 格。三个 `deadlines` 依次给出响应时限，单位为红石刻。
 
 演算的 `level` 等于需要依次与放大镜配对的罗马数字牌数。省略时使用 4 张。显式填 0 时仍要配完图案并点中央论文。纸笔门槛见[完整难度表与调试研究](../research/gameplay-and-integrations.md#theory-card-game)。
 

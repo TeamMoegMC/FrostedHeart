@@ -69,6 +69,12 @@ public class TipOverlay extends PrimaryLayer {
         INSTANCE.tipLayer.state = TipLayer.State.FADING_OUT;
     }
 
+    /** Retire one temporary instruction when its task changes, leaving other queued tips alone. */
+    public static void dismiss(String id) {
+        QUEUE.removeIf(tip -> tip.id().equals(id));
+        if (id.equals(getCurrent().id())) INSTANCE.tipLayer.clearImmediately();
+    }
+
     private static boolean isTownEventTip(Tip tip) {
         return tip != null && tip.id().startsWith("/town/events/");
     }

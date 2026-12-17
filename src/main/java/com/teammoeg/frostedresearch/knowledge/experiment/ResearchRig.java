@@ -109,6 +109,9 @@ final class ResearchRig {
     boolean assembly() { return steps.isEmpty() && target == 0 && recipe == null; }
 
     private SteamHeatTrial heat;
+    private StaffedCircuit circuit;
+
+    boolean circuitTrial() { return circuit != null; }
 
     boolean heatTrial() { return heat != null; }
 
@@ -260,12 +263,13 @@ final class ResearchRig {
     private RigStep current() { return steps.get(cursor); }
     private String stepLabel;
     String stepLabel() {
+        if (circuitTrial()) return "";
         if (steps.isEmpty()) return "";
         if (heatTrial()) return heat.label();
         if (stepLabel == null) stepLabel = (cursor + 1) + "/" + steps.size() + " · " + current().id() + " · " + current().device();
         return stepLabel;
     }
-    BlockPos device() { return cell(current().device()).pos; }
+    BlockPos device() { return circuitTrial() ? origin : cell(current().device()).pos; }
     private RigStep.Pump waterStep() { return (RigStep.Pump) current(); }
 
     /** Initialize just the operation cursor. Device balances live until final delivery. */
@@ -284,6 +288,9 @@ final class ResearchRig {
             duration = blastShell().duration();
         } else if (current() instanceof RigStep.SteamHeat) {
             heat = new SteamHeatTrial();
+            duration = (int) current().staffedTicks();
+        } else if (current() instanceof RigStep.Redstone) {
+            circuit = new StaffedCircuit();
             duration = (int) current().staffedTicks();
         } else if (steamTrial()) {
             duration = 1;
@@ -412,6 +419,7 @@ final class ResearchRig {
     private String faultLabel;
 
     String fault() {
+        if (circuitTrial()) return circuit.fault();
         if (faults.isEmpty()) return "";
         if (faultLabel != null) return faultLabel;
         BlockPos pos = faults.iterator().next();
@@ -448,6 +456,7 @@ final class ResearchRig {
     /** Spend the effective ticks once, carrying only unused whole ticks across step boundaries. */
     String advance(ServerLevel level, TeamDataHolder team, ExperimentRun run, ProjectRequirement definition, int dt) {
         if (manual) return "rig_manual";
+        if (circuitTrial()) return circuit.advance(level, team, run, orientation);
         if (steamTrial()) {
             if (run.progress >= duration) return "";
             for (var role : current().positions())
@@ -721,6 +730,7 @@ final class ResearchRig {
     /** Retire each original endpoint once when its own chunk arrives. Applied tanks stay locked until both have landed. */
     boolean land(ServerLevel level, TeamDataHolder team, ExperimentRun run) {
         if (finished) return true;
+        if (circuitTrial() && !circuit.recover(level, team, run)) return false;
         if (!anyChunkPresent(level)) return false;
         boolean changed = false;
         int budget = ExperimentPreparations.LAND_PER_TICK;
@@ -816,6 +826,11 @@ final class ResearchRig {
     /** Transfer the live containers or specimen before switching the progress writer. */
     boolean handOver(ServerLevel level, TeamDataHolder team, ExperimentRun run, BlockPos device, net.minecraft.server.level.ServerPlayer actor) {
         if (assembly() || !device().equals(device)) return false;
+        if (circuitTrial()) {
+            if (!FieldExperiments.take(team, run, !manual, level.getGameTime())) return false;
+            manual = !manual;
+            return true;
+        }
         if (manual) {
             if (blastTrial() && faults.isEmpty() && level.hasChunkAt(device)) advanceManualBlast(level, run);
             if (recipe != null && canReturnFurnace(level, run)) collectFurnace((ControlledFurnaceBlockEntity)level.getBlockEntity(device), run);
@@ -934,6 +949,7 @@ final class ResearchRig {
         }
         out.put("cells", list);
         out.putInt("duration", duration);
+        if (circuitTrial()) circuit.write(out);
         out.putBoolean("finished", finished);
         out.putBoolean("cancelled", cancelled);
         out.putBoolean("manual", manual);
@@ -1013,6 +1029,10 @@ final class ResearchRig {
         var tanks = tag.getCompound("water");
         for (String key : tanks.getAllKeys()) rig.water.put(key, tanks.getInt(key));
         if (tag.contains("steps")) rig.steps = RigStep.CODEC.listOf().parse(NbtOps.INSTANCE, tag.get("steps")).getOrThrow(false, ignored -> {});
+        if (!rig.steps.isEmpty() && rig.current() instanceof RigStep.Redstone) {
+            rig.circuit = new StaffedCircuit();
+            rig.circuit.read(tag);
+        }
         if (!rig.steps.isEmpty() && rig.current() instanceof RigStep.SteamHeat) {
             rig.heat = new SteamHeatTrial();
             rig.heat.read(tag);

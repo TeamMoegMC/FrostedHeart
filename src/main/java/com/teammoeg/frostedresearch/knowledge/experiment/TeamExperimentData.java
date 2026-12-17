@@ -31,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * 队伍已开工的实验，每张实验台最多一条。只负责保存；推进见 {@link ExperimentRunClock}，查询走 {@link ExperimentTableIndex}。
@@ -46,10 +47,13 @@ public final class TeamExperimentData implements PersistentComponent {
             ExperimentPreparation.CODEC.listOf().optionalFieldOf("preparations", List.of())
                     .forGetter(data -> List.copyOf(data.preparations.values())),
             ItemStack.CODEC.listOf().optionalFieldOf("returns", List.of()).forGetter(data -> List.copyOf(data.returns)),
-            ExperimentPreparation.NOTICE_CODEC.listOf().optionalFieldOf("notices", List.of()).forGetter(data -> List.copyOf(data.notices))
+            ExperimentPreparation.NOTICE_CODEC.listOf().optionalFieldOf("notices", List.of()).forGetter(data -> List.copyOf(data.notices)),
+            CircuitTrial.CODEC.listOf().optionalFieldOf("circuits", List.of()).forGetter(data -> List.copyOf(data.circuits.values()))
     ).apply(i, TeamExperimentData::new));
 
     private final Map<ExperimentTableIndex.Key, ExperimentRun> runs = new LinkedHashMap<>();
+    /** Field notes stay with the run when a teammate, a new book or a researcher takes over. */
+    final Map<UUID, CircuitTrial> circuits = new LinkedHashMap<>();
     /** Site preparations researchers are working on, one per table. */
     private final Map<ExperimentTableIndex.Key, ExperimentPreparation> preparations = new LinkedHashMap<>();
     /** Stock a preparation gave back that the warehouse had no room for, for the next teammate at a table. */
@@ -63,7 +67,8 @@ public final class TeamExperimentData implements PersistentComponent {
     }
 
     private TeamExperimentData(List<ExperimentRun> saved, List<ExperimentPreparation> prepared, List<ItemStack> returned,
-                               List<ExperimentPreparation.Notice> noticed) {
+                               List<ExperimentPreparation.Notice> noticed, List<CircuitTrial> trials) {
+        for (var trial : trials) circuits.put(trial.binding.run(), trial);
         for (ExperimentRun run : saved) runs.put(run.key(), run);
         for (ExperimentPreparation preparation : prepared) preparations.put(preparation.key(), preparation);
         for (ItemStack stack : returned) if (!stack.isEmpty()) returns.add(stack.copy());
