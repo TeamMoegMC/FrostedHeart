@@ -52,7 +52,7 @@
 
 ## 棉花
 
-`frostedheart:cotton` 为八阶段耕地作物，以 `frostedheart:cotton_seeds` 种植，支持骨粉和现有作物肥料。未成熟破坏掉落一粒种子；成熟掉落两粒种子及 1～3 个 `frostedheart:cotton_fiber`（`forge:fibers`）。温度配方 `plant_temperature/cotton.json` 暂沿用小麦的温度范围和七天生长周期。种子暂通过创造模式获取，未增加自然生成或配方。
+`frostedheart:cotton` 为八阶段耕地作物，以 `frostedheart:cotton_seeds` 种植，支持骨粉和现有作物肥料。未成熟破坏掉落一粒种子；成熟掉落两粒种子及 1～3 个 `frostedheart:cotton_fiber`（`forge:fibers`）。温度配方 `plant_temperature/cotton.json` 设定的基础存活温度为 0～40°C，自然生长温度为 16～34°C，骨粉催熟温度为 22～30°C，生长周期为七天。种子暂通过创造模式获取，未增加自然生成或配方。
 
 ## 施肥耕地的湿润肥沃度
 
