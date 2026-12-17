@@ -66,6 +66,12 @@ public final class TownSettlement {
             TownAssignments.reconcile(data);
             data.allocateHouse();
             data.assignWork();
+            // Include inactive buildings so a missed morning clears yesterday's supply.
+            for (var building : data.buildings.values()) {
+                if (building instanceof com.teammoeg.frostedheart.content.town.buildings.dispatch.LaborDispatchBuilding dispatch) {
+                    dispatch.settleMorning(town);
+                }
+            }
             tickRefugeeSpawnAndDespawn(data, level, holder);
             linkMinesToBases(data);
             recalcOreChunkResources(data);

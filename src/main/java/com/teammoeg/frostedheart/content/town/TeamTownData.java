@@ -1026,7 +1026,7 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
         int dispatchWorkers = buildings.values().stream()
                 .filter(com.teammoeg.frostedheart.content.town.buildings.dispatch.LaborDispatchBuilding.class::isInstance)
                 .map(com.teammoeg.frostedheart.content.town.buildings.dispatch.LaborDispatchBuilding.class::cast)
-                .mapToInt(building -> building.availableWorkers(createTeamTown())).sum();
+                .mapToInt(building -> building.getLaborSupply()).sum();
         teamData.getData(FHSpecialDataTypes.LABOUR_DATA).setExtraProviderValue(
                 com.teammoeg.frostedheart.content.robotics.LaborTypes.WORKER, dispatchWorkers);
         TownSync.tick(this, level, teamData);
