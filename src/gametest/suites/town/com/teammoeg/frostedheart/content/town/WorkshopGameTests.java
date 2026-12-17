@@ -45,6 +45,43 @@ public final class WorkshopGameTests {
         engine.tick(h.getLevel(), new TownWorkshopStock(stock), threads, p -> true, p -> duration);
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void birchLogTagKeepsRecipe(GameTestHelper h) {
+        var player = net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(h.getLevel());
+        var menu = new PatternWorkbenchMenu(79, player.getInventory());
+        menu.setCarried(new ItemStack(Items.BIRCH_LOG, 16));
+        menu.clicked(4, 0, net.minecraft.world.inventory.ClickType.PICKUP, player);
+        menu.setCarried(ItemStack.EMPTY);
+        var logs = new ResourceLocation("minecraft", "logs");
+        var preview = menu.getSlot(PatternWorkbenchMenu.PREVIEW_SLOT);
+        h.assertTrue(preview.getItem().is(Items.BIRCH_PLANKS), "No exact birch preview");
+        do {
+            menu.clicked(4, 0, net.minecraft.world.inventory.ClickType.PICKUP, player);
+            h.assertTrue(menu.selectedTag(4).isPresent(), "Missing logs tag");
+            h.assertTrue(ItemStack.matches(preview.getItem(), new ItemStack(Items.BIRCH_PLANKS, 4)), "Tag changed preview");
+        } while (!menu.selectedTag(4).orElseThrow().equals(logs));
+        menu.getSlot(9).set(new ItemStack(FHItems.TOWN_PATTERN.get()));
+        h.assertTrue(menu.clickMenuButton(player, 1), "Could not record birch log");
+        var written = menu.getSlot(10).getItem();
+        var data = PatternData.read(written).orElseThrow();
+        h.assertTrue(data.inputs().get(4).stack().is(Items.BIRCH_LOG) && data.inputs().get(4).tag().orElseThrow().equals(logs)
+                && data.recipe().equals(new ResourceLocation("minecraft", "birch_planks"))
+                && ItemStack.matches(data.outputs().get(0), preview.getItem()), "Lost concrete birch recipe");
+        var stock = stock(100);
+        add(stock, Items.OAK_LOG, 1);
+        var engine = new WorkshopEngine(1, () -> {});
+        engine.patterns().setStackInSlot(0, written);
+        enable(engine);
+        tick(h, engine, stock, 1, 1);
+        h.assertTrue(count(stock, Items.OAK_LOG) == 1 && count(stock, Items.BIRCH_PLANKS) == 0
+                && count(stock, Items.OAK_PLANKS) == 0, "Broad tag changed recipe");
+        add(stock, Items.STRIPPED_BIRCH_LOG, 1);
+        tick(h, engine, stock, 1, 1);
+        h.assertTrue(count(stock, Items.STRIPPED_BIRCH_LOG) == 0 && count(stock, Items.BIRCH_PLANKS) == 4
+                && count(stock, Items.OAK_LOG) == 1, "Did not select compatible birch substitute");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void missingTagRetainsExactItemMatching(GameTestHelper h) {
         ItemStack recorded = pattern(h, SMELTING, grid(Items.IRON_ORE));
         var input = PatternData.read(recorded).orElseThrow().inputs().get(0);

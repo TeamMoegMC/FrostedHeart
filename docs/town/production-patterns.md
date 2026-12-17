@@ -35,6 +35,8 @@
 
 Tag 选择只泛化输入匹配；模拟仍使用玩家放置的具体物品。样板产物是该具体输入的模拟结果，不承诺任意 Tag 成员一定拥有相同配方或相同产物。后续执行器须重新匹配并模拟实际选择的材料。
 
+开发环境中，Stone Age 1.6.8 的六个树桩配方占用了原版木板配方 ID。Gradle 任务 `stoneAgeDevJar` 将开发副本的树桩配方移到 `stone_age:tree_stump/` 下，保留原版合成。白桦原木选择 `#minecraft:logs` 后仍记录 `minecraft:birch_planks` 和四块白桦木板。去皮白桦原木可替代，橡木原木不可替代。发布包仍遵循实际加载的配方，移除木板合成的整合包不会因选择标签而恢复该配方。
+
 ## 数据与扩展
 
 样板 ItemStack 的 `TownPattern` compound 版本 `Version=1`：`Type` 为记录类型资源 ID，`Recipe` 为实际配方 ID；`Inputs` 保存九个有序材料格（空格也保存），每格 `Stack` 保存完整 ItemStack NBT，可选 `Tag` 保存泛化 ID；`Outputs` 保存模拟得到的所有非空 ItemStack，保留数量、NBT 和重复条目。
