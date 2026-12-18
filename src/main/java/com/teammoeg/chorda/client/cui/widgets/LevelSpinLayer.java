@@ -19,107 +19,57 @@
 
 package com.teammoeg.chorda.client.cui.widgets;
 
-import org.joml.Matrix4f;
 
 import com.teammoeg.chorda.client.RenderingHint;
-import com.teammoeg.chorda.client.TesselateHelper;
 import com.teammoeg.chorda.client.cui.base.MouseButton;
 import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
 import com.teammoeg.chorda.client.cui.base.UIElement;
 import com.teammoeg.chorda.text.Components;
 
 import lombok.Getter;
-import lombok.Setter;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 
-/**
- * 滚动条控件。支持水平和垂直方向的滚动操作，可通过鼠标拖拽、点击轨道和滚轮滚动控制。
- * <p>
- * Scroll bar widget. Supports both horizontal and vertical scrolling via mouse dragging,
- * track clicking, and mouse wheel scrolling.
- */
+/** Discrete selector. The cyan tick follows the actual level, the brass frame follows the request. */
+@Getter
 public class LevelSpinLayer extends UIElement {
-	/** 滚动条滑块大小（像素） / Scroll bar thumb size in pixels */
-	@Getter
-	private final int scrollBarSize;
-	/** 当前滚动值 / Current scroll value */
-	@Setter
-	@Getter
-	private int value = 0;
-	@Getter
-	private int ghostValue = 0;
-	/** 最小滚动值 / Minimum scroll value */
-	@Getter
-	private int min = 0;
-	/** 最大滚动值 / Maximum scroll value */
-	@Getter
-	private int max = 0;
+    private static final int END = 13;
+    private final int scrollBarSize;
+    private int min, max, value, ghostValue;
 
-	/**
-	 * 创建滚动条控件。
-	 * <p>
-	 * Creates a scroll bar widget.
-	 *
-	 * @param parent 父级UI元素 / Parent UI element
-	 * @param size 滑块大小（像素） / Thumb size in pixels
-	 */
-	public LevelSpinLayer(UIElement parent, int size) {
-		super(parent);
-		scrollBarSize = Math.max(size, 0);
-		this.setHeight(scrollBarSize+2);
-		this.setMaxValue(10);
-	}
+    public LevelSpinLayer(UIElement parent, int size) {
+        super(parent);
+        scrollBarSize = Math.max(10, size);
+        setHeight(18);
+        setMaxValue(10);
+    }
 
-	/**
-	 * 设置最小滚动值。
-	 * <p>
-	 * Sets the minimum scroll value.
-	 *
-	 * @param min 最小值 / Minimum value
-	 */
-	public void setMinValue(int min) {
-		this.min = min;
-		setGhostValue(getGhostValue());
-		setValue(getValue());
-	}
+    public void setValue(int actual) {
+        value = Mth.clamp(actual, min, max);
+    }
 
-	/**
-	 * 设置最大滚动值。
-	 * <p>
-	 * Sets the maximum scroll value.
-	 *
-	 * @param max 最大值 / Maximum value
-	 */
-	public void setMaxValue(int max) {
-		this.max = max;
-		setGhostValue(getGhostValue());
-		setValue(getValue());
-		this.setWidth(scrollBarSize*(max-min+1)+24);
-	}
+    public void setMinValue(int lower) {
+        min = lower;
+        setMaxValue(max);
+    }
 
-	/** {@inheritDoc} */
-	@Override
-	public boolean onMousePressed(MouseButton button) {
-		if (isMouseOver()) {
-			int scrollBarSize=getScrollBarSize();
-			if(this.getMouseX()<10) {
-				this.setGhostValue(this.getGhostValue()-1);
-				return true;
-			}
-			if(this.getMouseX()>scrollBarSize*(max-min)+10) {
-				this.setGhostValue(this.getGhostValue()+1);
-				return true;
-			}
-			int setValue=Mth.floor((this.getMouseX()-10)/(scrollBarSize+1))+1;
-			this.setGhostValue(setValue);
-			
-			return true;
-		}
+    public void setMaxValue(int upper) {
+        max = Math.max(min, upper);
+        setWidth(2 * END + (max - min + 1) * scrollBarSize + 21);
+        setValue(value);
+        setGhostValue(ghostValue);
+    }
 
-		return false;
-	}
+    @Override
+    public boolean onMousePressed(MouseButton button) {
+        if (!isMouseOver()) return false;
+        int x = Mth.floor(getMouseX());
+        int right = END + (max - min + 1) * scrollBarSize;
+        if (x >= right + END) return false;
+        setGhostValue(x < END ? ghostValue - 1 : x >= right ? ghostValue + 1 : min + (x - END) / scrollBarSize);
+        return true;
+    }
 
 	/** {@inheritDoc} */
 	@Override
@@ -141,38 +91,70 @@ public class LevelSpinLayer extends UIElement {
 		return false;
 	}
 
-	/** {@inheritDoc} */
-	@Override
-	public void render(GuiGraphics graphics, int x, int y, int width, int height, RenderingHint hint) {
-		int scrollBarSize = getScrollBarSize();
-		int dx=x;
-		boolean isMinMouseOver=isMouseOver&&this.getMouseX()<10;
-		hint.theme(this).drawButton(graphics, dx, y, 10, scrollBarSize, isMinMouseOver, ghostValue>min);
-		graphics.drawString(getFont(), "-", dx+2, y+2, hint.theme(this).buttonTextColor());
-		dx+=11;
-		try(var helper=TesselateHelper.getShapeTesslator()){
-			Matrix4f m4f=graphics.pose().last().pose();
-			int maxVal=(max-min);
-			int curVal=value-min;
-			int curGhost=ghostValue-min;
-			for(int i=0;i<maxVal;i++) {
+    @Override
+    public void render(GuiGraphics graphics, int x, int y, int width, int height, RenderingHint hint) {
+        paint(graphics, x, y, scrollBarSize, min, max, value, ghostValue, isMouseOver() ? Mth.floor(getMouseX()) : -1);
+    }
 
-				helper.drawRect(m4f, dx, y, dx+scrollBarSize, y+scrollBarSize, hint.theme(this).UITextColor(), true);
-				if(i<curVal) {
-					helper.fillRect(m4f, dx+2, y+2, dx+scrollBarSize-2, y+scrollBarSize-2, hint.theme(this).UITextColor());
-				}else if(i<curGhost) {
-					helper.fillRect(m4f, dx+2, y+2, dx+scrollBarSize-2, y+scrollBarSize-2, 0xffaaaaaa);
-				}
-				dx+=scrollBarSize+1;
-			}
-		}
-		boolean isMaxMouseOver=isMouseOver&&this.getMouseX()>dx+1;
-		hint.theme(this).drawButton(graphics, dx, y, 10, scrollBarSize, isMaxMouseOver, ghostValue<max);
-		graphics.drawString(getFont(), "+", dx+2, y+2, hint.theme(this).buttonTextColor());
-		
+    private static final int INK = 0xff111c24, CYAN = 0xff80e6df, GOLD = 0xffffcf78, RED = 0xffff947c;
+    private static final int[] DIGITS = {0x7b6f, 0x2c97, 0x73e7, 0x73cf, 0x5bc9, 0x79cf, 0x79ef, 0x7249, 0x7bef, 0x7bcf};
 
-	}
+    /** Three by five pixel numerals keep the readout legible at native GUI scale. */
+    private static void number(GuiGraphics g, int center, int y, String text, int color) {
+        int x = center - text.length() * 2 + 1;
+        for (int k = 0; k < text.length(); k++, x += 4) {
+            char c = text.charAt(k);
+            int bits = switch (c) {
+                case '+' -> 0x5d0;
+                case '-' -> 0x1c0;
+                case '/' -> 0b001_001_010_100_100;
+                default -> c >= '0' && c <= '9' ? DIGITS[c - '0'] : 0;
+            };
+            for (int i = 0; i < 15; i++) {
+                if ((bits & (1 << (14 - i))) == 0) continue;
+                int px = x + i % 3, py = y + i / 3;
+                g.fill(px, py, px + 1, py + 1, color);
+            }
+        }
+    }
 
+    private static void paint(GuiGraphics g, int x, int y, int pitch, int min, int max, int actual, int target, int mouse) {
+        int right = END + (max - min + 1) * pitch;
+        int end = x + right + END;
+        g.fill(x, y + 1, end + 21, y + 17, INK);
+        g.fill(x + 1, y, end + 20, y + 1, 0xff556876);
+        g.fill(x + 1, y + 17, end + 20, y + 18, 0xff081119);
+        for (int side = 0; side < 2; side++) {
+            int offset = side == 0 ? 0 : right;
+            int left = x + offset;
+            boolean enabled = side == 0 ? target > min : target < max;
+            boolean hover = enabled && mouse >= offset && mouse < offset + END;
+            g.fill(left + 1, y + 2, left + 12, y + 16, hover ? 0xff586f7d : 0xff304351);
+            g.fill(left + 1, y + 2, left + 12, y + 3, hover ? GOLD : 0xff607785);
+            number(g, left + 6, y + 6, side == 0 ? "-" : "+", enabled ? 0xfff3eddb : 0xff607481);
+        }
+        for (int level = min; level <= max; level++) {
+            int offset = END + (level - min) * pitch;
+            int left = x + offset, mid = left + pitch / 2;
+            boolean selected = level == target;
+            boolean hover = mouse >= offset && mouse < offset + pitch;
+            int face = selected ? GOLD : hover ? 0xff526875 : level == actual ? 0xff22545d : 0xff243440;
+            g.fill(left, y + 3, left + pitch - 1, y + 13, face);
+            if (selected || hover) g.fill(left, y + 3, left + pitch - 1, y + 4, 0xfffff2cc);
+            number(g, mid - 1, y + 6, Integer.toString(level), selected ? INK : level == actual ? CYAN : 0xffc2d0d8);
+            if (level < max && level >= Math.min(actual, target) && level < Math.max(actual, target))
+                g.fill(mid - 1, y + 14, mid + pitch - 1, y + 15, target > actual ? GOLD : RED);
+        }
+        int tick = x + END + (actual - min) * pitch + pitch / 2 - 1;
+        g.fill(tick - 2, y + 13, tick + 3, y + 15, CYAN);
+        g.fill(tick - 1, y + 15, tick + 2, y + 16, CYAN);
+        String current = Integer.toString(actual);
+        String requested = "/" + target;
+        int split = end + 10 + 2 * (current.length() - requested.length());
+        g.fill(end, y + 3, end + 1, y + 15, 0xff435765);
+        number(g, split - 2 * current.length(), y + 6, current, actual < target ? RED : CYAN);
+        number(g, split + 2 * requested.length(), y + 6, requested, CYAN);
+    }
 
 	/**
 	 * 滚动值改变时的回调方法。子类可重写以响应值变化。

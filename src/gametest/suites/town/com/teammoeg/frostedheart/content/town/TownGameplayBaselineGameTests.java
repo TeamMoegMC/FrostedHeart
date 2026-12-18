@@ -19,9 +19,6 @@ import com.teammoeg.frostedheart.content.town.buildings.house.HouseBlockEntity;
 import com.teammoeg.frostedheart.content.town.buildings.house.HouseBuilding;
 import com.teammoeg.frostedheart.content.town.buildings.hunting.HuntingBaseBlockEntity;
 import com.teammoeg.frostedheart.content.town.buildings.hunting.HuntingBaseBuilding;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import com.teammoeg.frostedheart.content.water.capability.WaterLevelCapability;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.util.mixin.ICampfireExtra;
@@ -169,7 +166,7 @@ public final class TownGameplayBaselineGameTests {
             town = new TownViewSyncGameTests.Session(level, origin, null);
             TownSchedulingGameTests.populate(town);
             town.second.closeContainer();
-            stock(ResourceActionType.ADD, 48);
+            stock(true, 48);
             prepareFire(houseFire);
             for (BlockPos stove : List.of(warmBarn, coldBarn)) {
                 for (BlockPos cell : BlockPos.betweenClosed(stove.offset(-2, 0, -2), stove.offset(2, 3, 2))) {
@@ -214,7 +211,7 @@ public final class TownGameplayBaselineGameTests {
             int tick = Math.toIntExact(level.getGameTime() - startedAt);
             if (tick <= 0 || tick > END) return;
             if (tick == IGNITE) {
-                stock(ResourceActionType.COST, 48);
+                stock(false, 48);
                 fire(true);
             }
             if (tick == STOCK_BARN) {
@@ -414,11 +411,14 @@ public final class TownGameplayBaselineGameTests {
             hunt.refresh_safe(hunt.getBuilding().orElseThrow());
         }
 
-        void stock(ResourceActionType operation, int sticks) {
+        void stock(boolean deposit, int sticks) {
             double before = town.data.resources.get(new ItemStack(Items.STICK));
-            town.data.createTeamTown().getActionExecutorHandler().execute(new TownResourceActions.ItemStackAction(
-                    new ItemStack(Items.STICK, sticks), operation, ResourceActionMode.ATTEMPT));
-            double expected = before + (operation == ResourceActionType.ADD ? sticks : -sticks);
+            try (var tx = town.data.resources.openTransaction()) {
+                if (deposit) town.data.resources.insert(new ItemStack(Items.STICK), sticks, false, true);
+                else town.data.resources.extract(new com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey(Items.STICK), sticks);
+                tx.commit();
+            }
+            double expected = before + (deposit ? sticks : -sticks);
             helper.assertTrue(Math.abs(town.data.resources.get(new ItemStack(Items.STICK)) - expected) < 1e-6,
                     "warehouse accounts for the fuel used by all three fires");
         }

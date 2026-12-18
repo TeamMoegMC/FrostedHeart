@@ -24,6 +24,18 @@ import java.util.OptionalInt;
 /** Common limit representation shared by persistence, tests and the existing-text-box specialization. */
 public final class WorkshopLimit {
     private WorkshopLimit() {}
+    static int increment(boolean shift, boolean ctrl) {
+        return shift ? (ctrl ? 576 : 16) : (ctrl ? 64 : 1);
+    }
+
+    /** Same steps as a requester chest, with infinity one notch below zero. */
+    public static int adjust(int value, int steps, boolean shift, boolean ctrl) {
+        int step = increment(shift, ctrl);
+        if (steps == 0) return value;
+        long target = Math.max(0, value) + (long) step * steps;
+        return value <= 0 && steps < 0 ? -1 : (int) Math.max(0, Math.min(Integer.MAX_VALUE, target));
+    }
+
     public static String format(int value) { return value == -1 ? "∞" : Integer.toString(value); }
     public static OptionalInt parse(String text) {
         if ("∞".equals(text.trim())) return OptionalInt.of(-1);

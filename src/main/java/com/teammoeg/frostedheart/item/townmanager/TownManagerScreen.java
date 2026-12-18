@@ -220,6 +220,8 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
         tab(CIcons.getIcon(net.minecraft.world.item.Items.MAP), t("tab.statistics"), false, page((l, w, h) ->
                 new TownStatisticsPanel(l, 0, 28, w, h - 28, this::getTownData)), true);
         tab(CIcons.getIcon(net.minecraft.world.item.Items.BELL), t("tab.events"), false, this::buildEvents, false);
+        tab(CIcons.getIcon(net.minecraft.world.item.Items.CHEST), Component.translatable("gui.frostedheart.limits.title"),
+                false, page((l, w, h) -> new TownItemLimitsPanel(l, w, h - 28, this::getTown)), true);
         if (detailed) tab(CIcons.getIcon(net.minecraft.world.item.Items.SPYGLASS), b("detailed"), true, this::buildDebug, true);
     }
 
@@ -261,7 +263,7 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
         content.setPosAndSize(PLAQUE_COLUMN + PAD, PAD, contentWidth(), contentHeight());
         add(content);
         // Ten plaques must fit a short window too: they close up rather than run off the board.
-        int step = Math.max(19, Math.min(27, (getHeight() - 14) / Math.max(1, tabs.size())));
+        int step = Math.max(16, Math.min(27, (getHeight() - 14) / Math.max(1, tabs.size())));
         for (int i = 0; i < tabs.size(); i++) {
             final int index = i;
             NoticeBoardBuildingScreen.Tab tab = tabs.get(i);

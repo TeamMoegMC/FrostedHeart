@@ -137,6 +137,9 @@
     "frostedheart:generator_t2",
     "frostedheart:radiator",
     "frostedheart:cassette_stove",
-    "frostedheart:iron_room_stove"
+    "frostedheart:iron_room_stove",
+    "frostedheart:saltpeter_crystal",
+    "frostedheart:saltpeter_rock",
+    "frostedheart:saltpeter_ore"
   ]
 }

@@ -28,9 +28,7 @@ import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.content.town.ITownWithResources;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.provider.TeamTownProvider;
-import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceActionExecutorHandler;
 import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import com.teammoeg.frostedheart.content.town.resource.watcher.IWarehouseStockWatcher;
 import com.teammoeg.frostedheart.content.town.resource.watcher.IWarehouseStockWatcherNode;
 import com.teammoeg.frostedheart.content.town.transport.WarehouseTopologyListener;
@@ -287,7 +285,7 @@ public class WarehouseLevelEmitterBlockEntity extends CBlockEntity implements IW
         }
         ITownWithResources resourceTown = teamTown;
 
-        TeamTownResourceHolder holder = ((TeamTownResourceActionExecutorHandler) resourceTown.getActionExecutorHandler()).resourceHolder;
+        TeamTownResourceHolder holder = resourceTown.getResourceHolder();
 
         this.watcher = holder.createWatcher(this); // 会回调 updateWatcher
 
@@ -320,7 +318,7 @@ public class WarehouseLevelEmitterBlockEntity extends CBlockEntity implements IW
             return;
         }
 
-        long stock = (long) TownResourceActions.get(resourceTown.getActionExecutorHandler(), filter.toStack(1));
+        long stock = (long) resourceTown.getResourceHolder().get(filter.toStack(1));
         boolean on = shouldEmit(mode, stock, threshold);
         setEmitterOn(on, stock);
     }

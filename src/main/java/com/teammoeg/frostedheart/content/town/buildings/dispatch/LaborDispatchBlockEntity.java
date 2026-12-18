@@ -28,6 +28,8 @@ import com.teammoeg.frostedheart.content.town.block.blockscanner.BlockScanner;
 import com.teammoeg.frostedheart.content.town.block.blockscanner.BlockScanner.RoomData;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 
+import com.teammoeg.frostedheart.content.climate.block.wardrobe.WardrobeBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.MenuProvider;
@@ -54,23 +56,22 @@ public class LaborDispatchBlockEntity
         if (room.doors.isEmpty()) {
             room = room.withValidity(false);
         }
-        if (!room.isValid()) {
-            building.setOccupiedVolume(room.occupiedCells);
-            return StructureScanResult.INVALID;
-        }
-        applyScanResult(building, room.area, room.volume);
         building.setOccupiedVolume(room.occupiedCells);
-        return StructureScanResult.VALID;
-    }
-
-    static void applyScanResult(
-            LaborDispatchBuilding building,
-            int area,
-            int volume
-    ) {
-        building.setArea(area);
-        building.setVolume(volume);
-        building.setMaxResidents(Math.max(0, area / 4));
+        building.setArea(room.area);
+        building.setVolume(room.volume);
+        int wardrobes = 0;
+        if (room.isValid()) {
+            for (var entry : room.insideBlockIndex.entrySet()) {
+                BlockState lower = entry.getValue();
+                if (!(lower.getBlock() instanceof WardrobeBlock)
+                        || lower.getValue(WardrobeBlock.HALF) != DoubleBlockHalf.LOWER) continue;
+                BlockState upper = room.insideBlockIndex.get(entry.getKey().above());
+                if (upper != null && upper.is(lower.getBlock())
+                        && upper.getValue(WardrobeBlock.HALF) == DoubleBlockHalf.UPPER) wardrobes++;
+            }
+        }
+        building.setWardrobes(wardrobes);
+        return room.isValid() && wardrobes > 0 ? StructureScanResult.VALID : StructureScanResult.INVALID;
     }
 
     @Override

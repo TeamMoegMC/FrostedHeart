@@ -184,9 +184,9 @@ public final class CassetteStoveBlockEntity extends BlockEntity {
             MinecraftThermalInput.onStoveOutput(server, pos, HEAT_PROFILE, 0.0D);
             return;
         }
+        if (!MinecraftThermalInput.onStoveOutput(server, pos, HEAT_PROFILE, ROOM_OUTPUT_W)) return;
         // Don't use hurtAndBreak: a spent, named or otherwise customized shell must remain removable.
         stove.canister.setDamageValue(stove.canister.getMaxDamage() - remaining + 1);
-        MinecraftThermalInput.onStoveOutput(server, pos, HEAT_PROFILE, ROOM_OUTPUT_W);
         boolean changed = false;
         for (int slot = 0; slot < FOOD_SLOTS; slot++) {
             if (stove.recipeIds[slot] == null) continue;

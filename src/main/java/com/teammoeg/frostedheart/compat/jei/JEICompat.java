@@ -76,9 +76,31 @@ import java.util.stream.Collectors;
 
 @JeiPlugin
 public class JEICompat implements IModPlugin {
+    @Override public void registerRecipeTransferHandlers(mezz.jei.api.registration.IRecipeTransferRegistration registration) {
+        PatternTransfer.register(registration, mezz.jei.api.constants.RecipeTypes.CRAFTING);
+        PatternTransfer.register(registration, mezz.jei.api.constants.RecipeTypes.SMELTING);
+        PatternTransfer.register(registration, mezz.jei.api.constants.RecipeTypes.BLASTING);
+    }
+
     public static IRecipeManager man;
 
     public static IJeiRuntime jei;
+
+    @Override
+    public void onRuntimeUnavailable() {
+        jei = null;
+        man = null;
+    }
+
+    public static String filterText() {
+        return jei == null ? "" : jei.getIngredientFilter().getFilterText();
+    }
+
+    public static java.util.Set<net.minecraft.world.item.Item> filteredItemTypes() {
+        var types = new java.util.HashSet<net.minecraft.world.item.Item>();
+        for (var stack : jei.getIngredientFilter().getFilteredItemStacks()) types.add(stack.getItem());
+        return types;
+    }
 
 
     public static <T> void checkNotNull(@Nullable T object, String name) {

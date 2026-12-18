@@ -66,6 +66,12 @@ public final class TownSettlement {
             TownAssignments.reconcile(data);
             data.allocateHouse();
             data.assignWork();
+            // Include inactive buildings so a missed morning clears yesterday's supply.
+            for (var building : data.buildings.values()) {
+                if (building instanceof com.teammoeg.frostedheart.content.town.buildings.dispatch.LaborDispatchBuilding dispatch) {
+                    dispatch.settleMorning(town);
+                }
+            }
             tickRefugeeSpawnAndDespawn(data, level, holder);
             linkMinesToBases(data);
             recalcOreChunkResources(data);
@@ -389,7 +395,10 @@ public final class TownSettlement {
         //updateAllBlocks(world);
 
         TeamTown teamTown = new TeamTown(data);
-        data.resources.resetAllServices();
+        try (var tx = data.resources.openTransaction()) {
+            data.resources.resetAllServices();
+            tx.commit();
+        }
         data.reloadMaxCapacity();
 
         data.buildings.values().stream()

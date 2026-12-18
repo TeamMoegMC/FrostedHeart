@@ -19,13 +19,14 @@
 
 package com.teammoeg.frostedheart.content.town.resource;
 
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
+
 
 /**
  * Forge-independent warehouse mutation rules shared by gameplay and the
  * command-line town simulator.
  */
 public final class TownInventoryModel {
+    public enum Mode { ATTEMPT, MAXIMIZE }
     private TownInventoryModel() {
     }
 
@@ -36,12 +37,12 @@ public final class TownInventoryModel {
     public static double modifiedAmount(
             double requestedAmount,
             double availableAmount,
-            ResourceActionMode mode
+            Mode mode
     ) {
         double requested = nonNegative(requestedAmount);
         double available = nonNegativeOrInfinity(availableAmount);
         if (requested <= available) return requested;
-        if (mode == ResourceActionMode.MAXIMIZE
+        if (mode == Mode.MAXIMIZE
                 && available > TownFoodInventoryModel.RESOURCE_EPSILON) {
             return available;
         }
@@ -51,7 +52,7 @@ public final class TownInventoryModel {
     public static Mutation settle(
             double requestedAmount,
             double availableAmount,
-            ResourceActionMode mode
+            Mode mode
     ) {
         double requested = nonNegative(requestedAmount);
         double modified = modifiedAmount(requested, availableAmount, mode);

@@ -42,6 +42,7 @@ import com.teammoeg.frostedheart.content.agriculture.RyeBlock;
 import com.teammoeg.frostedheart.content.agriculture.WhiteTurnipBlock;
 import com.teammoeg.frostedheart.content.agriculture.WildRubberDandelionBlock;
 import com.teammoeg.frostedheart.content.climate.block.CooledMagmaBlock;
+import com.teammoeg.frostedheart.content.climate.snowyleaves.SnowyLeavesBlock;
 import com.teammoeg.frostedheart.content.climate.block.LayeredThinIceBlock;
 import com.teammoeg.frostedheart.content.climate.block.ThinIceBlock;
 import com.teammoeg.frostedheart.content.climate.block.IcicleBlock;
@@ -91,8 +92,11 @@ import com.teammoeg.frostedheart.infrastructure.gen.FHBlockStateGen;
 import com.teammoeg.frostedheart.infrastructure.gen.FHLootGen;
 import com.teammoeg.frostedheart.item.FHBlockItem;
 import com.teammoeg.frostedheart.util.FUtils;
+import com.tterrag.registrate.providers.ProviderType;
 import com.tterrag.registrate.providers.loot.RegistrateBlockLootTables;
 import com.tterrag.registrate.util.entry.BlockEntry;
+import com.tterrag.registrate.util.nullness.NonNullBiConsumer;
+import com.tterrag.registrate.util.nullness.NonNullSupplier;
 import net.minecraft.advancements.critereon.StatePropertiesPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.data.loot.packs.VanillaBlockLoot;
@@ -200,7 +204,7 @@ public class FHBlocks {
                     .isRedstoneConductor(FHBlocks::never).isValidSpawn((state, level, pos, type) -> false))
             .blockstate(FHBlockStateGen.icicle())
             .lang("Icicle")
-            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchOnlyTable(block)))
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchDispatchTable(block, LootItem.lootTableItem(FHItems.ICE_CHIP.get()))))
             .item().model((c, p) -> p.withExistingParent(c.getName(), p.modLoc("block/icicle_tip")))
             .build().register();
 
@@ -209,9 +213,28 @@ public class FHBlocks {
             .properties(p -> p.randomTicks())
             .blockstate(FHBlockStateGen.eaveIcicles())
             .lang("Eave Icicles")
-            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchOnlyTable(block)))
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchDispatchTable(block, LootItem.lootTableItem(FHItems.ICE_CHIP.get()))))
             .item().model((c, p) -> p.withExistingParent(c.getName(), p.modLoc("block/eave_icicles")))
             .build().register();
+
+    public static final BlockEntry<AmethystClusterBlock> SALTPETER_CRYSTAL = REGISTRATE.block("saltpeter_crystal", p -> new AmethystClusterBlock(5, 3, p))
+            .properties(p -> p.strength(0.5F).sound(SoundType.CALCITE).noOcclusion())
+            .tag(BlockTags.MINEABLE_WITH_PICKAXE)
+            .blockstate(FHBlockStateGen.existed())
+            .loot((lt, b) -> lt.dropOther(b, FHItems.SALTPETER_SOIL.get()))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
+
+    public static final BlockEntry<Block> SALTPETER_ROCK = REGISTRATE.block("saltpeter_rock", Block::new)
+            .initialProperties(() -> Blocks.STONE).transform(pickaxeOnly())
+            .blockstate(FHBlockStateGen.existed())
+            .loot((lt, b) -> lt.dropOther(b, FHItems.SALTPETER_SOIL.get()))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
+
+    public static final BlockEntry<Block> SALTPETER_ORE = REGISTRATE.block("saltpeter_ore", Block::new)
+            .initialProperties(() -> Blocks.SANDSTONE).transform(pickaxeOnly())
+            .blockstate(FHBlockStateGen.existed())
+            .loot((lt, b) -> lt.dropOther(b, FHItems.SALTPETER_SOIL.get()))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
 
     public static final BlockEntry<AmethystClusterBlock> ICE_CRYSTAL = REGISTRATE.block("ice_crystal", p -> new AmethystClusterBlock(7, 3, p))
             .properties(p -> p.mapColor(MapColor.ICE).strength(0.5F).sound(SoundType.GLASS)
@@ -1494,6 +1517,42 @@ public class FHBlocks {
             "jack_pine",
             DefaultTreeGrower.supply(FHFeatures.FHConfiguredFeatures.JACK_PINE_CFG)
     );
+
+    /*
+     * Snowy forms of leaves, one block each holding snow tiers 1 to 3 (tier 0 is the plain leaves). They are separate
+     * blocks so that vanilla leaves keep their vanilla block states: a property added to vanilla blocks shifts every
+     * vanilla block state ID after them and breaks servers without Frosted Heart. No items; drops, pick block and name
+     * come from the plain leaves.
+     */
+    public static final List<BlockEntry<SnowyLeavesBlock>> SNOWY_LEAVES = List.of(
+            snowyLeaves("oak", () -> OAK_LEAVES, () -> OAK_LEAVES),
+            snowyLeaves("spruce", () -> SPRUCE_LEAVES, () -> SPRUCE_LEAVES),
+            snowyLeaves("birch", () -> BIRCH_LEAVES, () -> BIRCH_LEAVES),
+            snowyLeaves("jungle", () -> JUNGLE_LEAVES, () -> JUNGLE_LEAVES),
+            snowyLeaves("acacia", () -> ACACIA_LEAVES, () -> ACACIA_LEAVES),
+            snowyLeaves("cherry", () -> CHERRY_LEAVES, () -> CHERRY_LEAVES),
+            snowyLeaves("dark_oak", () -> DARK_OAK_LEAVES, () -> DARK_OAK_LEAVES),
+            snowyLeaves("mangrove", () -> MANGROVE_LEAVES, () -> MANGROVE_LEAVES),
+            snowyLeaves("azalea", () -> AZALEA_LEAVES, () -> AZALEA_LEAVES),
+            snowyLeaves("flowering_azalea", () -> FLOWERING_AZALEA_LEAVES, () -> FLOWERING_AZALEA_LEAVES),
+            snowyLeaves("jack_pine", JACK_PINE.leaves(), () -> SPRUCE_LEAVES)
+    );
+
+    /**
+     * @param base           the plain leaves, read lazily for the loot table and at runtime
+     * @param propertiesFrom a block registered before this one whose properties the snowy form copies
+     */
+    private static BlockEntry<SnowyLeavesBlock> snowyLeaves(String name,
+            NonNullSupplier<? extends Block> base, NonNullSupplier<? extends Block> propertiesFrom) {
+        return REGISTRATE.block("snowy_" + name + "_leaves", p -> new SnowyLeavesBlock(p, base))
+                .initialProperties(propertiesFrom)
+                .properties(p -> p.lootFrom(base))
+                .blockstate(FHBlockStateGen.existed())
+                .loot(FHLootGen.existed())
+                .setData(ProviderType.LANG, NonNullBiConsumer.noop())
+                .tag(BlockTags.LEAVES)
+                .register();
+    }
 
 
     static {

@@ -49,8 +49,12 @@ public final class BlacksmithGameTests {
         ItemStack pattern=new ItemStack(FHItems.TOWN_PATTERN.get());pattern.getOrCreateTag().put(PatternItem.DATA,data);return pattern;
     }
     private static void stock(Fixture f) {
-        var manager=new TownResourceManager(f.town.getResourceHolder());manager.addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY,1000);
-        manager.addIfHaveCapacity(new ItemStack(Items.IRON_ORE),100);manager.addIfHaveCapacity(new ItemStack(Items.GOLD_ORE),100);
+        try (var fixtureTx = f.town.getResourceHolder().openTransaction()) {
+            f.town.getResourceHolder().insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0),1000);
+        f.town.getResourceHolder().insert(new ItemStack(Items.IRON_ORE), 100, false, true);
+            f.town.getResourceHolder().insert(new ItemStack(Items.GOLD_ORE), 100, false, true);
+            fixtureTx.commit();
+        }
     }
     @GameTest(template="phase0a_empty",timeoutTicks=200)
     public static void scansBothFurnacesAndClampsRemovedSeats(GameTestHelper h) {
@@ -74,11 +78,28 @@ public final class BlacksmithGameTests {
     public static void mixedRecipesRespectTypeCapacityAndSharedWorkers(GameTestHelper h) {
         var f=fixture(h,"smith-production",1,1);stock(f);
         var patterns=f.core.workshop().patterns();patterns.setStackInSlot(0,pattern(h,"smelting",Items.IRON_ORE));patterns.setStackInSlot(1,pattern(h,"smelting",Items.GOLD_ORE));patterns.setStackInSlot(2,pattern(h,"blasting",Items.IRON_ORE));
+        WorkshopGameTests.enable(f.core.workshop());
         f.core.tick();h.assertTrue(f.core.workshop().recipe(0).threads()==0,"Empty posts produced work");
         f.building.addResident(worker(f,0));f.building.addResident(worker(f,1));
+        for(int i=0;i<20;i++)f.core.tick();
+        h.assertTrue(f.town.getResourceHolder().get(new ItemStack(Items.IRON_ORE))==100,"Cooking without fuel");
+        var holder = f.town.getResourceHolder();
+        try (var fixtureTx = holder.openTransaction()) {
+            holder.insert(new ItemStack(Items.CHARCOAL), 1, false, true);
+            fixtureTx.commit();
+        }
+        holder.demands.set(com.teammoeg.frostedheart.content.town.resource.TownDemand.FUEL,
+                java.util.List.of(new net.minecraft.resources.ResourceLocation("minecraft:coal"),
+                        new net.minecraft.resources.ResourceLocation("minecraft:charcoal")));
+        try (var fixtureTx = f.town.getResourceHolder().openTransaction()) {
+            f.town.getResourceHolder().insert(new ItemStack(Items.COAL), 1, false, true);
+            fixtureTx.commit();
+        }
         f.core.tick();h.assertTrue(f.core.workshop().recipe(0).threads()==1 && f.core.workshop().recipe(1).threads()==0 && f.core.workshop().recipe(2).threads()==1,"One furnace supplied multiple smelting threads or stole blast capacity");
         for(int i=0;i<19;i++)f.core.tick();
         h.assertTrue(f.town.getResourceHolder().get(new ItemStack(Items.IRON_INGOT))==2 && f.town.getResourceHolder().get(new ItemStack(Items.IRON_ORE))==98,"Mixed cooking did not consume once per recipe");
+        h.assertTrue(holder.get(new ItemStack(Items.CHARCOAL)) == 1, "Lower priority fuel consumed");
+        h.assertTrue(f.town.getResourceHolder().get(new ItemStack(Items.COAL))==0,"Coal was not consumed");
         h.getLevel().setBlockAndUpdate(f.origin.offset(4,1,2),Blocks.FURNACE.defaultBlockState());f.core.refresh_safe(f.building);f.building.setConnectivityWorkable(true);f.building.addResident(worker(f,2));f.core.tick();
         h.assertTrue(f.core.workshop().recipe(0).threads()==1 && f.core.workshop().recipe(1).threads()==1 && f.core.workshop().recipe(2).threads()==1,"New furnace and worker did not add one thread");
         f.building.setConnectivityWorkable(false);f.core.tick();h.assertTrue(f.core.workshop().recipe(0).threads()==0 && f.core.workshop().recipe(2).threads()==0,"Road loss failed to stop work");
@@ -87,7 +108,12 @@ public final class BlacksmithGameTests {
     @GameTest(template="phase0a_empty",timeoutTicks=200)
     public static void blastFurnaceCannotRunSmeltingWithoutFurnace(GameTestHelper h) {
         var f=fixture(h,"smith-blast-only",0,1);stock(f);f.building.addResident(worker(f,0));
+        try (var fixtureTx = f.town.getResourceHolder().openTransaction()) {
+            f.town.getResourceHolder().insert(new ItemStack(Items.CHARCOAL), 1, false, true);
+            fixtureTx.commit();
+        }
         f.core.workshop().patterns().setStackInSlot(0,pattern(h,"smelting",Items.IRON_ORE));f.core.workshop().patterns().setStackInSlot(1,pattern(h,"blasting",Items.IRON_ORE));
+        WorkshopGameTests.enable(f.core.workshop());
         for(int i=0;i<20;i++)f.core.tick();
         h.assertTrue(f.core.workshop().recipe(0).threads()==0 && f.core.workshop().recipe(1).threads()==1 && f.town.getResourceHolder().get(new ItemStack(Items.IRON_INGOT))==1,"Blast furnace lent capacity to smelting");
         h.getLevel().setBlockAndUpdate(f.origin.offset(4,1,4),Blocks.AIR.defaultBlockState());f.core.refresh_safe(f.building);f.core.tick();
@@ -98,14 +124,20 @@ public final class BlacksmithGameTests {
         var f=fixture(h,"smith-patterns",1,1);f.building.addResident(worker(f,0));var slots=f.core.workshop().patterns();
         h.assertTrue(slots.isItemValid(0,pattern(h,"smelting",Items.IRON_ORE)) && slots.isItemValid(0,pattern(h,"blasting",Items.IRON_ORE)),"Cooking pattern rejected");
         var crafting=pattern(h,"crafting",Items.OAK_LOG);h.assertTrue(!slots.isItemValid(0,crafting) && !slots.insertItem(0,crafting,false).isEmpty(),"Crafting pattern accepted");
-        var manager=new TownResourceManager(f.town.getResourceHolder());manager.addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY,100);manager.addIfHaveCapacity(new ItemStack(Items.OAK_LOG),1);
+        try (var fixtureTx = f.town.getResourceHolder().openTransaction()) {
+            f.town.getResourceHolder().insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0),100);
+            f.town.getResourceHolder().insert(new ItemStack(Items.OAK_LOG), 1, false, true);
+            fixtureTx.commit();
+        }
         slots.setStackInSlot(0,crafting);for(int i=0;i<20;i++)f.core.tick();
+        WorkshopGameTests.enable(f.core.workshop());
         h.assertTrue(f.town.getResourceHolder().get(new ItemStack(Items.OAK_LOG))==1 && f.town.getResourceHolder().get(new ItemStack(Items.OAK_PLANKS))==0,"Injected crafting ran");h.succeed();
     }
     @GameTest(template="phase0a_empty",timeoutTicks=200)
     public static void typeCapFairlySplitsMultiplePatternsWithoutOverallocating(GameTestHelper h) {
         var f=fixture(h,"smith-cap-split",2,1);stock(f);var engine=new WorkshopEngine(4,()->{});
         for(int i=0;i<3;i++)engine.patterns().setStackInSlot(i,pattern(h,"smelting",Items.IRON_ORE));engine.patterns().setStackInSlot(3,pattern(h,"blasting",Items.IRON_ORE));
+        WorkshopGameTests.enable(engine);
         engine.tick(h.getLevel(),new TownWorkshopStock(f.town.getResourceHolder()),4,p->true,p->1000,p->p.type().getPath().equals("smelting")?2:1);
         h.assertTrue(engine.recipe(0).threads()==1 && engine.recipe(1).threads()==1 && engine.recipe(2).threads()==0 && engine.recipe(3).threads()==1,"Type budget not shared fairly or total exceeded machines");
         engine.tick(h.getLevel(),new TownWorkshopStock(f.town.getResourceHolder()),6,p->true,p->1000,p->p.type().getPath().equals("smelting")?5:1);
@@ -127,6 +159,7 @@ public final class BlacksmithGameTests {
     @GameTest(template="phase0a_empty",timeoutTicks=200)
     public static void breakingReturnsPatternsAndUnregistersBuilding(GameTestHelper h) {
         var f=fixture(h,"smith-break",1,0);f.core.workshop().patterns().setStackInSlot(0,pattern(h,"smelting",Items.IRON_ORE));
+        WorkshopGameTests.enable(f.core.workshop());
         h.getLevel().removeBlock(f.core.getBlockPos(),false);
         long count=h.getLevel().getEntitiesOfClass(ItemEntity.class,new AABB(f.core.getBlockPos()).inflate(1)).stream().filter(e->e.getItem().is(FHItems.TOWN_PATTERN.get())).mapToLong(e->e.getItem().getCount()).sum();
         h.assertTrue(count==1 && f.town.getTownBuilding(f.core.getBlockPos()).isEmpty(),"Core removal lost pattern or left building registered");h.succeed();

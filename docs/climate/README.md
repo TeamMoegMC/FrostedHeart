@@ -37,11 +37,17 @@
 | [hot-spring.md](hot-spring.md) | 温泉液体、接触换热、湿身与采集限制 | Partial |
 | [ice-cave-blocks.md](ice-cave-blocks.md) | 冰晶、荧石晶体、软锰矿与装饰热液岩 | Partial |
 | [weather-rendering.md](weather-rendering.md) | 暴风雪与白幕的空间状态、天气同步、降水/雾/粒子/声音渲染 | Current |
+| [weather-sound.md](weather-sound.md) | Overworld procedural spatial winter storm audio, voxel acoustic probing, OpenAL streaming, settings, and `/weatherSound` command | Current for source and GameTests; calm snowfall and non-blizzard fine-tuning open |
 | [calculated-sky.md](calculated-sky.md) | Optional overworld sky calculated from air, nanobot, and ice scattering, with ice crystal halos on sky-fixed texels, the fog color taken from it; config and client command | Partial; seen in game, edge cases not yet checked |
+| [clouds.md](clouds.md) | Volumetric cloud deck integrated into the calculated sky, weather-driven coverage and daylight/horizon coupling, double-buffered amortization, visibility probe, blizzard skip, config, and commands | Current for source and GameTests; overworld edge-case matrix in progress |
+| [snowy-leaves.md](snowy-leaves.md) | Climate-reactive 4-tier snowy leaves (separately registered snowy blocks), chunk-promotion worldgen, runtime snowfall/thawing, procedural snow textures and mipmaps, and zero-bias client model pipeline | Current for source and GameTests; separately registered snowy blocks since 2026-12-14 (the old property on vanilla leaves broke vanilla servers), not yet checked in game |
+| [snow-accumulation.md](snow-accumulation.md) | Stateless two-phase wind-drift and cohesion rules for surface snow accumulation, ambient warm thawing, block-light melting, and thermal-engine ownership boundaries | Current for source and GameTests; Overworld `runClient` check pending |
 | [player-temperature.md](player-temperature.md) | 玩家环境查询、分部位体温、衣物、效果与同步 | Current |
 | [heat-production-and-network.md](heat-production-and-network.md) | 物理 source、worker 能量、材料/phase 与独立热网 | Transitional |
 | [stoves.md](stoves.md) | 无界面卡式炉、篝火兼容四食位与固体燃料暖炉 | 实现及对应验证范围见文档 |
 | [data-lifecycle-and-integration.md](data-lifecycle-and-integration.md) | 配方、能力、持久化、服务端生命周期、网络与消费者 | Transitional |
+
+2026-12-02 静态复核与配置默认值说明见[运行时复核](thermal-runtime-control.md#2026-12-02-源码与配置复核)；本次不更新历史测试成绩或性能资格。
 
 理解当前热系统先读[运行时控制说明](thermal-runtime-control.md)，公式与单位读[世界气候与温度](world-climate-and-temperature.md)。玩家体温、机器/热网和持久化分别从表中对应文档进入；城镇温度消费者见[城镇模型](../town/town-model.md)。按日期保留的试验只证明其对应版本，不能作为当前资格。
 

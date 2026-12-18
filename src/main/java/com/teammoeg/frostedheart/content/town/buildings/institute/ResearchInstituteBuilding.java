@@ -42,9 +42,6 @@ import com.teammoeg.frostedheart.content.town.building.TownProductionStopReason;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceType;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
 import lombok.Getter;
@@ -274,12 +271,13 @@ public class ResearchInstituteBuilding extends AbstractTownResidentWorkBuilding 
             return false;
         }
         List<Double> labor = laborByEducation(researchers);
-        for (int education = 0; education < labor.size(); education++) {
-            double amount = labor.get(education);
-            if (amount <= TeamTownResourceHolder.DELTA) continue;
-            teamTown.getActionExecutorHandler().execute(new TownResourceActions.VirtualResourceAttributeAction(
-                    VirtualResourceType.RESEARCH_LABOR.generateAttribute(education), amount,
-                    ResourceActionType.ADD, ResourceActionMode.ATTEMPT));
+        try (var tx = teamTown.getResourceHolder().openTransaction()) {
+            for (int education = 0; education < labor.size(); education++) {
+                double amount = labor.get(education);
+                if (amount > TeamTownResourceHolder.DELTA)
+                    teamTown.getResourceHolder().insert(VirtualResourceType.RESEARCH_LABOR.generateAttribute(education), amount);
+            }
+            tx.commit();
         }
         recordStudy(researchers);
         setDailyReport(new InstituteDailyReport(true, researchers.size(), labor, TownProductionStopReason.NONE));

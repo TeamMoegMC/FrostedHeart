@@ -188,7 +188,6 @@ public class MineBaseScreen extends WorkBoardScreen<MineBaseMenu> {
         rows.add(text("gui.frostedheart.mine_base.planned_mining", one(report.requested())));
         rows.add(text("gui.frostedheart.mine_base.actual_mining", one(report.extracted())));
         rows.add(text("gui.frostedheart.town.actual_stored", one(report.stored())));
-        rows.add(text("gui.frostedheart.town.storage_loss", one(report.lost())));
         if (report.stopReason() != TownProductionStopReason.NONE) {
             rows.add(reason(report.stopReason()));
         }

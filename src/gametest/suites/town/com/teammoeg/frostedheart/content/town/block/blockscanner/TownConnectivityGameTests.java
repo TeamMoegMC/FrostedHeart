@@ -20,6 +20,10 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 public final class TownConnectivityGameTests {
     private static final BlockPos START = new BlockPos(0, 1, 0);
     private static final class World implements AbstractWorld {
+        final Set<BlockPos> covered = new java.util.HashSet<>();
+        public boolean exposed(BlockPos foot) { return !covered.contains(foot); }
+        final Set<BlockPos> snow = new java.util.HashSet<>();
+        public int snowCost(BlockPos foot) { return snow.contains(foot) ? 8 : 0; }
         final Map<BlockPos, BlockType> cells = new HashMap<>();
         /** Cells this world does not know, as a scan does not know unloaded chunks: read as walls. */
         final Set<BlockPos> unknown = new java.util.HashSet<>();
@@ -33,6 +37,44 @@ public final class TownConnectivityGameTests {
         Set<BlockPos> solve(Set<BlockPos> buildings, BlockPos tower) {
             return TownConnectivity.calculate(buildings, tower, () -> this, () -> false);
         }
+    }
+
+    @GameTest(template = "phase0a_empty")
+    public static void shelterMattersLessThanSnow(GameTestHelper helper) {
+        World world = new World();
+        var a = new BlockPos(1, 1, 0);
+        var b = a.east().south();
+        for (var p : java.util.List.of(a, a.east(), a.south(), b)) {
+            world.air(p.getX(), 1, p.getZ());
+            world.air(p.getX(), 2, p.getZ());
+        }
+        world.covered.add(a.south());
+        var open = new TownConnectivity.Route(a, b, java.util.List.of(a, a.east(), b), false);
+        var sheltered = TownConnectivity.improve(world, open, () -> false);
+        helper.assertTrue(sheltered.steps().contains(a.south()), "prefer covered corner");
+        world.snow.add(a.south());
+        helper.assertTrue(TownConnectivity.improve(world, sheltered, () -> false).equals(open), "avoid snow first");
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty")
+    public static void preferClearRoadAndReturnAfterShoveling(GameTestHelper helper) {
+        World world = new World();
+        world.corridor(10);
+        var direct = new java.util.ArrayList<BlockPos>();
+        for (int x = 1; x <= 9; x++) {
+            direct.add(new BlockPos(x, 1, 0));
+            world.air(x, 1, 1);
+            world.air(x, 2, 1);
+            if (x >= 3 && x <= 7) world.snow.add(new BlockPos(x, 1, 0));
+        }
+        var road = new TownConnectivity.Route(START, new BlockPos(10, 1, 0), direct, false);
+        var clear = TownConnectivity.improve(world, road, () -> false);
+        helper.assertTrue(clear.steps().size() == 11 && clear.steps().stream().noneMatch(world.snow::contains),
+                "two extra steps should beat five snowy cells");
+        world.snow.clear();
+        helper.assertTrue(TownConnectivity.improve(world, clear, () -> false).equals(road), "reuse cleared shortcut");
+        helper.succeed();
     }
 
     @GameTest(template = "phase0a_empty")

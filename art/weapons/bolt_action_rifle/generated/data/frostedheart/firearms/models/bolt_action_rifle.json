@@ -9,9 +9,6 @@
   "range": 24,
   "damage": 2.0,
   "roundsPerStep": 1,
-  "shotSound": "frostedheart:rifle_shot",
-  "cycleSound": "frostedheart:rifle_cycle",
-  "refillSound": "minecraft:item.crossbow.loading_end",
   "reloadCadence": {
     "empty": {
       "prepareTicks": 18,

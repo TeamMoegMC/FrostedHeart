@@ -459,12 +459,16 @@ public final class StoveGameTests {
         h.assertTrue(f.iron().getFuelTicks() == stocked && f.player.getMainHandItem().isEmpty(),
                 "the last two minutes of the tank can hold shorter fuels");
         f.selectEmptyHand();
-        f.click(f.face(Direction.UP), MAIN);
+        for (var face : Direction.values()) f.click(f.face(face), MAIN);
+        h.assertTrue(f.lit() && f.iron().getFuelTicks() == stocked, "checking fuel keeps a running stove lit");
+        f.toggleIron(Direction.UP);
+        f.click(f.face(Direction.SOUTH), MAIN);
+        h.assertTrue(!f.lit() && f.iron().getFuelTicks() == stocked, "checking fuel preserves a manual pause");
         var restored = (IronRoomStoveBlockEntity) f.reload();
         h.assertTrue(!f.lit() && restored.getFuelTicks() == stocked, "iron pause and loaded fuel survive NBT");
         h.runAfterDelay(3, () -> {
             h.assertTrue(restored.getFuelTicks() == stocked && !f.lit(), "off stove spends nothing on real ticks");
-            f.click(f.face(Direction.SOUTH), MAIN);
+            f.toggleIron(Direction.SOUTH);
             h.runAfterDelay(5, () -> {
                 h.assertTrue(restored.getFuelTicks() == stocked - 5 && f.lit(), "five actual loaded lit ticks spend exactly five fuel ticks");
                 f.level.destroyBlock(f.pos, false);
@@ -524,7 +528,7 @@ public final class StoveGameTests {
             h.assertTrue(hopper.getItem(0).isEmpty() && f.lit() && f.iron().getFuelTicks() > 0,
                     "a real hopper pushed one coal and started the empty stove");
         }).thenExecute(() -> {
-            f.click(f.face(Direction.NORTH), MAIN);
+            f.toggleIron(Direction.NORTH);
             h.assertTrue(!f.lit(), "manual switch from another face pauses the automatically fueled stove");
             pauseReserve[0] = f.iron().getFuelTicks();
             h.assertTrue(pauseReserve[0] <= IRON_COAL_TICKS && pauseReserve[0] >= IRON_COAL_TICKS - 1,
@@ -550,7 +554,9 @@ public final class StoveGameTests {
             hopper.clearContent();
             f.level.removeBlock(hopperPos, false);
             f.click(f.face(Direction.EAST), MAIN);
-            h.assertTrue(f.lit(), "a manual click resumes the refueled stove");
+            h.assertTrue(!f.lit(), "checking hopper fuel preserves pause");
+            f.toggleIron(Direction.EAST);
+            h.assertTrue(f.lit(), "sneak-click resumes the refueled stove");
             f.level.destroyBlock(f.pos, false);
         }).thenSucceed();
     }
@@ -603,6 +609,11 @@ public final class StoveGameTests {
             return restored;
         }
         void held(ItemStack stack) { player.setItemInHand(MAIN, stack); }
+        void toggleIron(Direction side) {
+            player.setShiftKeyDown(true);
+            click(face(side), MAIN);
+            player.setShiftKeyDown(false);
+        }
         void selectEmptyHand() {
             for (int i = 0; i < 9; i++)
                 if (player.getInventory().getItem(i).isEmpty()) { player.getInventory().selected = i; return; }

@@ -1,7 +1,7 @@
 # 世界气候与环境温度
 
 - Status: `Current`
-- Last verified: `2026-11-20`（第5、8节和温度传感器小节的取温接口），`2026-11-19`（统一背景、材料读数、固体接触与相变），`2026-11-17`（第7节：能量塔中心额外5°C、到边缘归零的平滑增温及消费者接线）；`2026-11-15`（第4–6节：连续海拔、覆盖层气候滞后、逐格热场背景；`2026-11-08`红外接收驱动分片、渐进GPU显示、真实双客户端限速与单慢观察者；`2026-11-07`核对编码去重与窗口重叠；`2026-11-06`核对区域退出；`2026-11-05`核对预报栏和同步接线）
+- Last verified: `2026-11-28` (section 3, the wind), `2026-11-20`（第5、8节和温度传感器小节的取温接口），`2026-11-19`（统一背景、材料读数、固体接触与相变），`2026-11-17`（第7节：能量塔中心额外5°C、到边缘归零的平滑增温及消费者接线）；`2026-11-15`（第4–6节：连续海拔、覆盖层气候滞后、逐格热场背景；`2026-11-08`红外接收驱动分片、渐进GPU显示、真实双客户端限速与单慢观察者；`2026-11-07`核对编码去重与窗口重叠；`2026-11-06`核对区域退出；`2026-11-05`核对预报栏和同步接线）
 - Scope: 逻辑气候时钟、长期事件、局部白幕、覆盖层气候滞后、自然/mesh/analytic 温度合成、红外视野、方块状态消费者
 - Primary code anchors: `WorldClockSource`, `WorldClimate`, `CoveredClimateHistory`, `ClimateCover`, `ClimateCoverColumns`, `LevelChunkMixin_ClimateCover`, `NaturalProfile`, `MinecraftEnvironmentCapture.naturalProfile`, `ClimateEventModel`, `ClimateEventTrack`, `InterpolationClimateEvent`, `WhiteCurtainDescriptor`, `WhiteCurtainFieldModel`, `WhiteCurtainInfo`, `WorldTemperature.getTempAtBlock/naturalAir`, `ThermalAnalyticField`, `ThermalAnalyticFieldIndex`, `MinecraftThermalInput.sampleAirTemperature`, `MinecraftThermalInput.captureInfraredSnapshot`, `BlockScanner.RoomData.calculateTemperature`, `TownThermalProjection`, `MinecraftThermalInput.sampleWeightedAirTemperature`, `InfraredViewRenderer`
 
@@ -77,13 +77,13 @@ C_hour = max + min
 
 每日湿度由前一日值叠加标准差 `5` 的高斯随机游走，并限制在 `[0,50]`。`dayNoise` 同样在 `[-5,5]` 随机游走，但 `generateDay` 当前明确没有把它加到小时温度。
 
-风速按天气获得基础值：`NONE=0`、`SUN=30`、`CLOUDY=40`、`SNOW=50`、`BLIZZARD=70`、`SNOW_BLIZZARD=90`。随后执行：
+The wind level (0 to 100, where 100 is 19.444 m/s in `PlayerThermalModel`) has a base value by climate type: `NONE=0`, `SUN=30`, `CLOUDY=40`, `SNOW=50`, `SNOW_BLIZZARD=65`, `BLIZZARD=90`. The core of a blizzard event (`BLIZZARD`) is the windiest weather, and its snowy shoulders (`SNOW_BLIZZARD`) blow less. Each hour then takes:
 
 ```text
-wind = clamp(0.5 * baseWind + 0.5 * previousWind + gaussian(0,3), 0, 100)
+wind(h) = clamp((int) (0.5 * baseWind(h) + 0.5 * wind(h - 1)) + (int) (gaussian * 3), 0, 100)
 ```
 
-这里使用新建的 `java.util.Random`，不使用世界种子，因此风噪声不具备固定种子复现性。生成一日的 24 个小时都传入上一日最后一小时风速，而不是逐小时把本日上一小时结果继续传递。
+`wind(h - 1)` is the previous hour of the same day, and for hour 0 the last hour of the day before, so the gap to the base halves every climate hour and the wind builds up and dies down over a few hours. The noise comes from a fork of the day's `generateDay` random source, taken after the hourly temperatures and types are computed, so it does not change them. That source is seeded from the climate clock, so a day generated at the same clock time gets the same winds.
 
 `WhiteCurtainDescriptor` 保存矩形走廊、水平传播方向和局部 `ClimateEvent`；`WhiteCurtainInfo` 是保留预报缓存和旧 Codec 外形的运行时包装器。`WhiteCurtainFieldModel` 统一计算四方向传播，延迟为每区块 `6` 个气候小时，即 `300 logical seconds/chunk`。查询某区块时：
 
@@ -459,7 +459,7 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 - Status: `Current`（实现已核对，验证结果见开发日记）
 - Last verified: `2026-12-18`（本格气温、通风与镂空模型），`2026-11-16`（客户端界面与操作）
 - Scope: `frostedheart:temperature_sensor` 方块、菜单、保存、红石与配方。
-- Code anchors: `TemperatureSensorBlock`, `TemperatureSensorBlockEntity.refresh`, `TemperatureSensorMenu`, `TemperatureSensorScreen`, `WorldTemperature.getTempAtBlock`, `MinecraftThermalProfiles.classify`, `StateStaticThermalResolver.ventilation`。
+- Code anchors: `TemperatureSensorBlock`, `TemperatureSensorBlockEntity.refresh`, `TemperatureSensorMenu`, `TemperatureSensorScreen`, `WorldTemperature.getTempAtBlock`, `GameplayMaterial.classDefault`, `GameplayMaterial.OPEN_FRAME`, `StateStaticThermalResolver.ventilation`。
 
 传感器通过 `WorldTemperature.getTempAtBlock(level, worldPosition, SURROUNDINGS)` 读取镂空框架所在格的气温。取不到空气数据时使用当地自然气温，随后叠加局部解析热场。界面与红石输出共用这个读数。上方可以紧贴天花板。
 
@@ -490,3 +490,38 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 `./gradlew --offline assemble` 构建通过；使用 `./gradlew --offline runClient -I Scripts/dev_client_bridge.init.gradle` 启动真实图形客户端，在已有创造测试世界右键打开界面、输入并应用目标值、切换模式，确认布局和图标正常。原始 1280×720 截图：`run/agent/screenshots/01794842807532683100-temperature-sensor-vanilla-final.png`。客户端通过 bridge `quit` 正常退出，Gradle 成功结束。
 
 2026-11-16 文案排版补充：目标标签改为“目标温度”，输入框右移并缩窄；反转开/关提示中的点击动作说明使用显式换行。已离线构建并在中文真实客户端悬停验收，截图 `run/agent/screenshots/01794843699030940000-temperature-sensor-target-label-tooltip-newline-zh.png`。
+
+
+## 材料热物性完整表
+
+本节状态：`Current`；最后源码核验：`2026-12-02`。范围：材料默认分类、热容换算与数据覆盖；源码锚点：[MinecraftThermalProfiles](../../src/main/java/com/teammoeg/frostedheart/content/climate/thermal/profile/minecraft/MinecraftThermalProfiles.java) 的 `GameplayMaterial`、`classify`、`bodyCapacity`、`prepare`，同目录 `MinecraftMaterialLawCompiler`，以及 `StateTransitionData.updateCache`。
+
+以下均为源码默认值，不是现实材料常数。G 是每个完整面/接触使用的导纳（W/K），不是 W/(m·K) 的导热系数；实际接触还受几何面积与两端材料组合影响。枚举的 `capacity` 是热容基数 c；普通材料实际热容为 **C = 6 × c × V**（J/K），V 为相对整方块的占用体积分数。整方块 V=1；`occupiedOctants` 可用时 V=占用八分体数/8，否则取 1。不能把枚举 capacity 直接当作方块热容。
+
+| 类别 | G（W/K） | 枚举 c → 整方块 C（J/K） | 主要归类依据（先命中优先） |
+|---|---:|---:|---|
+| `INSULATING_FABRIC` | 0.12 | 120 → 720 | LeavesBlock、树叶、树苗、花、可替换植物；羊毛与羊毛地毯 |
+| `CROP` | 2.5 | 120 → 720 | `minecraft:crops` |
+| `WOOD` | 0.45 | 450 → 2700 | 木质机器、原木、木板及下述木材标签 |
+| `CAMPFIRE` | 3.0 | 150 → 900 | 原版营火、灵魂营火；有效热格具有六个换热面 |
+| `EARTH` | 1.0 | 1100 → 6600 | `FHTags.Blocks.SOIL`、泥土、沙、Forge 砾石、铲类可挖 |
+| `MASONRY` | 1.4 | 900 → 5400 | `FHTags.Blocks.STONE`、石砖、陶瓦、主世界/下界基岩类、Forge 石头/圆石/末地石/下界岩/黑曜石/砂岩、镐类可挖 |
+| `GLASS` | 0.8 | 250 → 1500 | Forge `glass`、`glass_panes` |
+| `METAL` | 6.0 | 700 → 4200 | 金属机器、铁砧、铁/金/铜/下界合金储存块及粗铁/粗金/粗铜储存块 |
+| `GENERIC_SOLID` | 1.0 | 650 → 3900 | 未被前述规则命中的通用材料回退 |
+
+判定顺序为：**空气/特殊方块 → 作物 → 植物羊毛 → 玻璃 → 营火 → 金属 → 木材 → 土 → 砖石 → 通用固体**，先命中优先。空气、`BaseFireBlock`、下界传送门、末地传送门、末地折跃门、结构空位和光源方块返回无材料，不属于第十类。
+
+木材判定使用 `FHTags.Blocks.WOODEN_MACHINES`（`frostedheart:machines/wooden`）及 `minecraft:logs`、`minecraft:planks`、`minecraft:wooden_doors`、`minecraft:wooden_stairs`、`minecraft:wooden_slabs`、`minecraft:wooden_fences`、`minecraft:wooden_trapdoors`、`minecraft:mineable/axe`。因此木板和原木属于 WOOD，不能按 earth/masonry 两档理解；同时命中更早类别的方块仍以前者为准。
+
+热容特殊处理：`LiquidBlock` 使用 `6600 × fluidAmount/8` J/K；非液体的含水状态在几何缩放后额外加 `1650 J/K`。作物与营火按有效热格解释，不能用外观大小直接推算 V。
+
+### 配方与数据包覆盖优先级
+
+`frostedheart:state_transition` 数据的有限显式 `conductance_w_per_k` 覆盖类别 G；未提供则保留默认值。显式 `capacity_j_per_k` 覆盖默认 C，单位已经是 J/K，**不再乘 6**。精确状态声明直接使用该值；`all_states` 声明按 `quantity = 当前状态默认热容 / 声明基准状态默认热容` 缩放显式热容（`offset_j` 也同样缩放）。这保留状态间体积/流体数量差异，不是再机械乘一次 V。无材料、默认热容为零的特殊状态不会因此凭空获得材料热容。
+
+同一状态的数据选择由 `StateTransitionData.updateCache` 决定：精确状态声明优先于 `all_states`；同层声明按配方 ID 字符串升序写入，后写覆盖前写。选择的是整条定义，不逐字段合并；获选定义省略的字段回退类别默认，不继承另一配方字段。数据包先经 Minecraft 配方加载得到有效配方，再执行此规则。是否有升温/降温相变边不改变导纳优先级。
+
+### 验证边界
+
+完整九类表、木材标签与 ×6 换算本次依据源码逐项核对，未发现覆盖全部九类数值的参数化自动测试。已有 `ThermalCropGameTests` 对作物/植物导纳与 720 J/K 有断言，`ThermalTransitionDataGameTests` 对显式配方导纳覆盖有断言；这不是完整表的自动测试证明。本次仅改文档，未运行 GameTest 或构建，也未新增测试。

@@ -6,7 +6,7 @@
   "message.frostedheart.cassette_stove.turn_off": "Turn the stove off before removing the canister.",
   "message.frostedheart.cassette_stove.bay_full": "Remove the installed canister first.",
   "message.frostedheart.iron_room_stove.full": "The stove is too full for another piece of fuel.",
-  "message.frostedheart.iron_room_stove.burning": "Room stove on (%s s of fuel left).",
-  "message.frostedheart.iron_room_stove.paused": "Room stove paused (%s s of fuel left).",
+  "message.frostedheart.iron_room_stove.burning": "Stove on, %s s of fuel left. Sneak and right-click with an empty hand to pause.",
+  "message.frostedheart.iron_room_stove.paused": "Stove paused, %s s of fuel left. Sneak and right-click with an empty hand to resume.",
   "message.frostedheart.iron_room_stove.empty": "Add solid fuel to the stove."
 }

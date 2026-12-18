@@ -204,20 +204,9 @@ producedCapacity = totalProductivity * 64
 `(physical=1.0, learning=0.25)` 并增加运输熟练度；不可工作、无有效员工、零产出或实际增加量为零时两者都不发生。
 
 `TRANSPORT_CAPACITY` 是不消耗仓库容量、不会在运输中扣减、每个城镇结算日重新建立的 service。晨间必须在
-任何货运站工作前将其归零，再由所有可工作货运站分别通过以下 Action 加回当日产出：
+任何货运站工作前将其归零，再由所有可工作货运站分别在仓库事务中调用 `holder.insert(VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0), producedCapacity)` 加回当日产出并提交。
 
-```java
-town.getActionExecutorHandler().execute(
-    new TownResourceActions.VirtualResourceAttributeAction(
-        VirtualResourceType.TRANSPORT_CAPACITY.generateAttribute(0),
-        producedCapacity,
-        ResourceActionType.ADD,
-        ResourceActionMode.ATTEMPT
-    )
-);
-```
-
-不要直接调用 `TeamTownResourceHolder` 的 unsafe 方法。`VirtualResourceType.TRANSPORT_CAPACITY` 已设为
+`VirtualResourceType.TRANSPORT_CAPACITY` 已设为
 `isService=true`，并由 `TeamTownData#buildingsWork` 在逐建筑生产前调用 `resetAllServices()`；所有货运站完成
 生产后，城镇再写入汇总日报。运力不会跨日囤积，也不存在运输任务扣减。
 

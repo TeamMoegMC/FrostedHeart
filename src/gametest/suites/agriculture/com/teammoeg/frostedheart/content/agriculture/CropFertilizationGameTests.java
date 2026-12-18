@@ -18,6 +18,55 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public class CropFertilizationGameTests {
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void independentRates(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = helper.absolutePos(new BlockPos(2, 3, 2));
+        var wheat = ((CropBlock) Blocks.WHEAT).getStateForAge(7);
+        level.setBlock(pos.below(), Blocks.FARMLAND.defaultBlockState(), 18);
+        level.setBlock(pos, wheat, 18);
+        for (int speed : new int[]{-5, 5}) for (int rate : new int[]{-5, 0, 5}) {
+            var genes = new net.minecraft.nbt.CompoundTag();
+            genes.putInt(PlantGenes.SPEED, speed);
+            genes.putInt(PlantGenes.YIELD, rate);
+            var inherited = new net.minecraft.nbt.CompoundTag();
+            PlantGenes.merge(inherited, genes);
+            CropFertilization.plantGenes(level, pos, inherited);
+            var drops = CropFertilization.harvest(level, pos, wheat, List.of(new ItemStack(Items.WHEAT, 10)));
+            helper.assertTrue(drops.get(0).getCount() == 10 + rate, "speed must not change harvest");
+            helper.assertTrue(CropFertilization.growthTime(level, pos, 6) == (speed > 0 ? 4 : 12),
+                    "yield must not change duration");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void inheritedSeed(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = helper.absolutePos(new BlockPos(2, 3, 2));
+        var state = Blocks.WHEAT.defaultBlockState();
+        level.setBlock(pos.below(), Blocks.FARMLAND.defaultBlockState(), 18);
+        level.setBlock(pos, state, 18);
+        var genes = new net.minecraft.nbt.CompoundTag();
+        genes.putInt(PlantGenes.COLD, 3);
+        genes.putInt(PlantGenes.HEAT, 4);
+        CropFertilization.plantGenes(level, pos, genes);
+        var records = CropFertilization.records(level);
+        records.add(pos, state, 0.5);
+        var loaded = CropFertilization.Records.load(records.save(new net.minecraft.nbt.CompoundTag()));
+        helper.assertTrue(PlantGenes.cold(loaded.genes(pos, state)) == 15
+                && PlantGenes.heat(loaded.genes(pos, state)) == 20 && loaded.peek(pos, state) == 0.5,
+                "genes and yield survive reload");
+        var seeds = new ItemStack(Items.WHEAT_SEEDS);
+        var grain = new ItemStack(Items.WHEAT);
+        CropFertilization.harvest(level, pos, state, List.of(seeds, grain));
+        helper.assertTrue(genes.equals(seeds.getTagElement(PlantGenes.KEY)) && !grain.hasTag(), "seed only");
+        level.removeBlock(pos, false);
+        level.setBlock(pos, state, 18);
+        helper.assertTrue(records.genes(pos, state) == null, "replant clears genes");
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void growthCreditAndLateApplication(GameTestHelper helper) {
         var level = helper.getLevel();
         BlockPos pos = helper.absolutePos(new BlockPos(2, 3, 2));
@@ -109,6 +158,9 @@ public class CropFertilizationGameTests {
                 new net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo(
                     BlockPos.ZERO, com.simibubi.create.AllBlocks.MECHANICAL_HARVESTER.getDefaultState(), new net.minecraft.nbt.CompoundTag()), null);
             growToMaturity(level, pos);
+            double credit = CropFertilization.records(level).peek(pos, level.getBlockState(pos));
+            helper.assertTrue(Math.abs(credit - 1) < 1e-6, "before Create harvest credit=" + credit
+                    + ", soil=" + level.getBlockState(pos.below()) + ", crop=" + level.getBlockState(pos));
             harvester.visitNewPosition(context, pos);
             checkCreateRound(helper, pos, collected, 2, "first fertilized harvest");
             level.setBlock(pos.below(), Blocks.FARMLAND.defaultBlockState()

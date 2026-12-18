@@ -453,7 +453,7 @@ public final class TiledThermalField implements AutoCloseable {
                     frame.signatures[cell] = captured[tile.pageCell(cell)];
                     var law = law(frame.signatures[cell]);
                     if (law != null) {
-                        double initialC = law.initialTemperatureC(tile.natural[cell]);
+                        double initialC = tile.natural[cell];
                         frame.h[cell] = law.enthalpyAtTemperature(initialC); frame.branches[cell] = law.initialBranch(initialC);
                         if (law != airLaw && frame == tile.frames[0])
                             frame.materialGenerations[cell] = nextMaterialGeneration = Math.incrementExact(nextMaterialGeneration);
@@ -573,7 +573,7 @@ public final class TiledThermalField implements AutoCloseable {
                     var frame = next.working();
                     frame.signatures[cell] = signature; frame.materialGenerations[cell] = generation;
                     if (law != null) {
-                        double initialC = law.initialTemperatureC(next.natural[cell]);
+                        double initialC = next.natural[cell];
                         frame.h[cell] = law.enthalpyAtTemperature(initialC);
                         frame.branches[cell] = law.initialBranch(initialC);
                     }
@@ -1025,7 +1025,7 @@ public final class TiledThermalField implements AutoCloseable {
     private double replacementEnthalpy(MaterialThermalLaw previousLaw, double previousJ, int nextSignature,
             MaterialThermalLaw nextLaw, double naturalC) {
         double initialC = previousLaw == airLaw && inheritsAirOnPlacement(nextSignature)
-                ? previousJ * inverseAirCapacity : nextLaw.initialTemperatureC(naturalC);
+                ? previousJ * inverseAirCapacity : naturalC;
         return nextLaw.enthalpyAtTemperature(initialC);
     }
 

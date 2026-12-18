@@ -48,6 +48,20 @@ def verify(gltf, marked_project, work):
     assert files(generated) == baseline and profile.read_bytes() == WEAPON.read_bytes()
     run('--check')
 
+    # Moving one sound key in the editor must only move that clip's cue.
+    source_doc = json.loads(project.read_bytes())
+    original_display = json.loads(display.read_bytes())
+    cycle = next(a for a in source_doc['animations'] if a['name'] == 'animation.cycle_magazine_loaded')
+    key = next(k for k in cycle['animators']['effects']['keyframes'] if k['channel'] == 'sound')
+    key['time'] += 0.01
+    project.write_text(json.dumps(source_doc), encoding='utf8')
+    run('--publish')
+    expected = original_display['soundTracks']['cycle_magazine_loaded']
+    next(k for k in expected if k['sound'] == key['data_points'][0]['effect'])['seconds'] = round(key['time'], 6)
+    assert json.loads(display.read_bytes()) == original_display
+    assert server.read_bytes() == baseline[server.relative_to(generated)]
+    assert not any(k in json.loads(server.read_bytes()) for k in ('sounds', 'shotSound', 'cycleSound', 'refillSound'))
+    shutil.copyfile(marked_project, project)
     # Edit only the source marker and one source parameter, then check both consumers.
     definition = json.loads(profile.read_bytes())
     definition['gameplay']['capacity'] = 7

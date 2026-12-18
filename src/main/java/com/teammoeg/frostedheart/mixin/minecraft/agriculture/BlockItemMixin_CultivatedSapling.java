@@ -13,6 +13,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /** Makes client placement prediction match the server cultivation state immediately. */
 @Mixin(BlockItem.class)
 public class BlockItemMixin_CultivatedSapling {
+    @Inject(method = "placeBlock", at = @At("RETURN"))
+    private void fh$genes(BlockPlaceContext context, BlockState state, CallbackInfoReturnable<Boolean> result) {
+        if (!result.getReturnValue() || !(context.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
+        var genes = context.getItemInHand().getTagElement(com.teammoeg.frostedheart.content.agriculture.PlantGenes.KEY);
+        if (genes != null && !genes.isEmpty())
+            com.teammoeg.frostedheart.content.agriculture.CropFertilization.plantGenes(level, context.getClickedPos(), genes);
+    }
+
     @Inject(method = "getPlacementState", at = @At("RETURN"), cancellable = true)
     private void fh$cultivatedPlacement(BlockPlaceContext context, CallbackInfoReturnable<BlockState> cir) {
         BlockState original = cir.getReturnValue();

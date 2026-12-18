@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import net.minecraft.world.item.Item;
 import java.util.function.Supplier;
 
 import com.teammoeg.chorda.menu.CBlockEntityMenu;
@@ -35,10 +37,6 @@ import com.teammoeg.frostedheart.bootstrap.common.FHMenuTypes;
 import com.teammoeg.frostedheart.content.town.ITownWithBuildings;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.network.WarehouseUpdatePacket;
-import com.teammoeg.frostedheart.content.town.resource.action.IActionExecutorHandler;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
@@ -64,6 +62,12 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 	private final List<VirtualItemStack> clientViewList = new ArrayList<>();
 	private WarehouseSortMode sortMode = WarehouseSortMode.AMOUNT_DESC;
 	private String searchText = "";
+	private Set<Item> jeiItems;
+
+	void setJeiItems(Set<Item> items) {
+		jeiItems = items;
+		viewDirty = true;
+	}
 	private boolean viewDirty = true;
 
 	public WarehouseMenu(int id, Inventory inventoryPlayer, WarehouseBlockEntity tile) {
@@ -193,11 +197,12 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 	private void rebuildViewList() {
 		clientViewList.clear();
 		String query = searchText.trim().toLowerCase(Locale.ROOT);
-		if (query.isEmpty()) {
+		if (query.isEmpty() && jeiItems == null) {
 			clientViewList.addAll(clientItemList);
 		} else {
 			for (VirtualItemStack vStack : clientItemList) {
-				if (vStack.getLowercaseName().contains(query)) {
+				if (jeiItems != null && !jeiItems.contains(vStack.getDisplayStack().getItem())) continue;
+				if (query.isEmpty() || vStack.getLowercaseName().contains(query)) {
 					clientViewList.add(vStack);
 				}
 			}
@@ -244,19 +249,12 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 			if (!player.level().isClientSide) {
 				TeamTown town = TeamTown.find(player).orElse(null);
 				if (town == null) return ItemStack.EMPTY;
-				IActionExecutorHandler executor = town.getActionExecutorHandler();
-				//构建存入 Action
-				TownResourceActions.ItemStackAction action = new TownResourceActions.ItemStackAction(
-						slotStack,
-						ResourceActionType.ADD,
-						ResourceActionMode.MAXIMIZE
-				);
-
-				var result = executor.execute(action);
-				ItemStack itemLeft = result.itemStackLeft();
-				if(!result.itemStackModified().isEmpty()){
-					slot.set(itemLeft);
+				try (var tx = town.getResourceHolder().openTransaction()) {
+					int moved = (int) town.getResourceHolder().insert(slotStack, slotStack.getCount(), true, true);
+					if (moved == 0) return ItemStack.EMPTY;
+					slotStack.shrink(moved);
 					slot.setChanged();
+					tx.commit();
 				}
 			}
 

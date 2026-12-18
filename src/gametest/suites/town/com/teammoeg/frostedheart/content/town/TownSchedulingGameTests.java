@@ -9,9 +9,6 @@ import com.teammoeg.frostedheart.content.town.buildings.hunting.HuntingBaseBlock
 import com.teammoeg.frostedheart.content.town.buildings.hunting.HuntingBaseBuilding;
 import com.teammoeg.frostedheart.content.town.buildings.warehouse.WarehouseBlockEntity;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
@@ -126,8 +123,10 @@ public final class TownSchedulingGameTests {
             resident.setMental(80);
             if (!session.data.createTeamTown().addResident(resident)) throw new AssertionError("physical house must accept resident " + index);
         }
-        session.data.createTeamTown().getActionExecutorHandler().execute(new TownResourceActions.ItemStackAction(
-                new ItemStack(Items.BREAD, 64), ResourceActionType.ADD, ResourceActionMode.ATTEMPT));
+        try (var tx = session.data.createTeamTown().getResourceHolder().openTransaction()) {
+            session.data.createTeamTown().getResourceHolder().insert(new ItemStack(Items.BREAD), 64, false, true);
+            tx.commit();
+        }
         session.data.prepareView(session.level, session.holder);
     }
 

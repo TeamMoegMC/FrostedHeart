@@ -220,7 +220,6 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
     /**
      * ITown resources. Including normal resources and town services. Including
      * resources gathered from town and resources gathered from player. Must be
-     * changed by TownResourceManager.
      */
     TeamTownResourceHolder resources = new TeamTownResourceHolder();
     /**
@@ -1026,7 +1025,7 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
         int dispatchWorkers = buildings.values().stream()
                 .filter(com.teammoeg.frostedheart.content.town.buildings.dispatch.LaborDispatchBuilding.class::isInstance)
                 .map(com.teammoeg.frostedheart.content.town.buildings.dispatch.LaborDispatchBuilding.class::cast)
-                .mapToInt(building -> building.availableWorkers(createTeamTown())).sum();
+                .mapToInt(building -> building.getLaborSupply()).sum();
         teamData.getData(FHSpecialDataTypes.LABOUR_DATA).setExtraProviderValue(
                 com.teammoeg.frostedheart.content.robotics.LaborTypes.WORKER, dispatchWorkers);
         TownSync.tick(this, level, teamData);
@@ -1469,11 +1468,11 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
         if (Math.abs(totalCapacity - resources.get(VirtualResourceType.MAX_CAPACITY.generateAttribute(0))) < TeamTownResourceHolder.DELTA) {
             return;
         }
-        resources.resetMaxCapacity();
-        TeamTown teamTown = this.createTeamTown();
-        buildings.values().stream().filter(building -> building instanceof WarehouseBuilding)
-                .filter(AbstractTownBuilding::isBuildingWorkable)
-                .forEach(building -> ((WarehouseBuilding) building).addCapacity(teamTown));
+        try (var tx = resources.openTransaction()) {
+            resources.resetMaxCapacity();
+            resources.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), totalCapacity);
+            tx.commit();
+        }
     }
 
     private static final Function<TerrainResourceType, TerrainResourceData> RESOURCE_DATA_SUPPLIER = type -> {
@@ -1645,10 +1644,13 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
             double occupiedCapacity,
             TownTransportSnapshot transportSnapshot
     ) {
-        for (Map.Entry<ITownResourceKey, Double> entry : changes.entrySet()) {
-            resources.applySyncEntry(entry.getKey(), entry.getValue());
+        try (var tx = resources.openTransaction()) {
+            for (Map.Entry<ITownResourceKey, Double> entry : changes.entrySet()) {
+                resources.applySyncEntry(entry.getKey(), entry.getValue());
+            }
+            resources.setOccupiedCapacity(occupiedCapacity);
+            tx.commit();
         }
-        resources.setOccupiedCapacity(occupiedCapacity);
         applyTransportSnapshot(transportSnapshot);
         fireResourcesChanged();
     }

@@ -25,6 +25,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.ui.tips.Tip;
+import com.teammoeg.frostedheart.content.ui.tips.ServerTipHelper;
 import com.teammoeg.frostedheart.content.ui.tips.TipHelper;
 import com.teammoeg.frostedheart.content.ui.tips.TipManager;
 import net.minecraft.commands.CommandSourceStack;
@@ -69,7 +70,7 @@ public class TipClientCommand {
 
     private static int clientDisplayJson(CommandContext<CommandSourceStack> ctx) {
         String json = StringArgumentType.getString(ctx, "json");
-        Tip tip = TipHelper.parse(json).copy()
+        Tip tip = ServerTipHelper.parse(json).copy()
                 .temporary()
                 .build();
         TipManager.display().general(tip);
