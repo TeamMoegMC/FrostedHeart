@@ -105,6 +105,8 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
     private final List<NoticeBoardBuildingScreen.Tab> tabs = new ArrayList<>();
     private final List<Boolean> liveTabs = new ArrayList<>();
     private final UILayer content;
+    /** Keep the item picker callback and input focus attached across dialog rebuilds. */
+    private TownItemLimitsPanel itemLimits;
     @Nullable
     private final VirtualResourceType initialVirtualResource;
     /** The original pages, kept for the debug tab. */
@@ -221,7 +223,11 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
                 new TownStatisticsPanel(l, 0, 28, w, h - 28, this::getTownData)), true);
         tab(CIcons.getIcon(net.minecraft.world.item.Items.BELL), t("tab.events"), false, this::buildEvents, false);
         tab(CIcons.getIcon(net.minecraft.world.item.Items.CHEST), Component.translatable("gui.frostedheart.limits.title"),
-                false, page((l, w, h) -> new TownItemLimitsPanel(l, w, h - 28, this::getTown)), true);
+                false, page((l, w, h) -> {
+                    if (itemLimits == null) itemLimits = new TownItemLimitsPanel(l, w, h - 28, this::getTown);
+                    else itemLimits.setSize(w, h - 28);
+                    return itemLimits;
+                }), true);
         if (detailed) tab(CIcons.getIcon(net.minecraft.world.item.Items.SPYGLASS), b("detailed"), true, this::buildDebug, true);
     }
 
@@ -281,6 +287,22 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
 
     @Override
     public void alignWidgets() {
+        // PrimaryLayer inserts the dialog first. Keep it above the board and block clicks through it.
+        var dialog = getDialog();
+        content.setEnabled(dialog == null);
+        if (dialog == null) return;
+        elements.remove(dialog);
+        elements.forEach(element -> element.setEnabled(false));
+        dialog.setPos((getWidth() - dialog.getWidth()) / 2, (getHeight() - dialog.getHeight()) / 2);
+        if (dialog instanceof UILayer layer) layer.setZIndex(250);
+        add(dialog);
+    }
+
+    /** Closing an embedded editor returns to the current tab, leaving the manager open. */
+    @Override
+    public void closeDialog(boolean refresh) {
+        super.closeDialog(false);
+        if (refresh) refreshElements();
     }
 
     @Override

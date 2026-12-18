@@ -67,12 +67,22 @@ public class TeamTownResourceHolder {
     private final Object2DoubleOpenHashMap<ITownResourceKey> resources
             = new Object2DoubleOpenHashMap<>();
 
+    /** Explicitly configured items stay listed even when their maximum is unlimited. */
     public record ItemLimit(int maximum, boolean destroy) {
+        public static final int UNLIMITED = -1;
+
+        public ItemLimit {
+            if (maximum == UNLIMITED) destroy = false;
+        }
+
         static final Codec<ItemLimit> CODEC = RecordCodecBuilder.create(t -> t.group(
-                Codec.intRange(0, Integer.MAX_VALUE).fieldOf("maximum").forGetter(ItemLimit::maximum),
+                Codec.intRange(UNLIMITED, Integer.MAX_VALUE).fieldOf("maximum").forGetter(ItemLimit::maximum),
                 Codec.BOOL.optionalFieldOf("destroy", false).forGetter(ItemLimit::destroy)
         ).apply(t, ItemLimit::new));
     }
+
+    /** Command value for removing a rule. Never stored as a maximum. */
+    public static final int DELETE_LIMIT = -2;
 
     // Immutable snapshots keep reads and transaction savepoints O(1).
     private Map<ResourceLocation, ItemLimit> limits = Map.of();
@@ -269,14 +279,14 @@ public class TeamTownResourceHolder {
      * 开启销毁时立即扣除已有超额库存，优先扣除无 NBT 的物品。
      *
      * @param id 物品注册名
-     * @param maximum 库存上限，负数表示移除规则，零表示不再存入该物品
+     * @param maximum 非负库存上限，{@link ItemLimit#UNLIMITED} 保留无限条目，{@link #DELETE_LIMIT} 移除规则
      * @param destroy 是否销毁现有库存和后续入库中超过单品上限的部分
      * @throws IllegalStateException 当前线程没有本仓库的活动事务
      */
     public void configureLimit(ResourceLocation id, int maximum, boolean destroy) {
         rememberBeforeWrite(null);
         var updated = new HashMap<>(limits);
-        if (maximum < 0) updated.remove(id);
+        if (maximum < ItemLimit.UNLIMITED) updated.remove(id);
         else updated.put(id, new ItemLimit(maximum, destroy));
         limits = Map.copyOf(updated);
         if (maximum < 0 || !destroy) return;
@@ -362,7 +372,7 @@ public class TeamTownResourceHolder {
         if (stack.isEmpty() || !(amount > 0) || !Double.isFinite(amount)) return 0;
         ItemLimit limit = limits.get(BuiltInRegistries.ITEM.getKey(stack.getItem()));
         double allowed = amount;
-        if (limit != null) {
+        if (limit != null && limit.maximum() != ItemLimit.UNLIMITED) {
             double left = limit.maximum();
             for (var entry : resources.object2DoubleEntrySet()) {
                 if (entry.getKey() instanceof ItemStackResourceKey key && key.getItem() == stack.getItem())

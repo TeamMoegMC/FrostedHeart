@@ -261,7 +261,7 @@ public final class WorkshopGameTests {
         h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.FULL
                 && count(holder, Items.IRON_ORE) == 1 && count(holder, Items.IRON_INGOT) == 0
                 && holder.getCapacityLeft() == 1, "Rejected output did not restore ingredients");
-        configureLimit(holder, iron, -1, false);
+        configureLimit(holder, iron, TeamTownResourceHolder.ItemLimit.UNLIMITED, false);
         tick(h, engine, holder, 1, 1);
         h.assertTrue(count(holder, Items.IRON_INGOT) == 1, "Unblocked craft did not retry");
         h.succeed();
@@ -362,7 +362,8 @@ public final class WorkshopGameTests {
             h.assertTrue(holder.insert(coal, 4, true, true) == 4 && holder.get(coal) == 2,
                     "Nested rule not used for overflow");
             try (var child = outer.openChild()) {
-                holder.configureLimit(id, -1, false);
+                holder.configureLimit(id, TeamTownResourceHolder.DELETE_LIMIT, false);
+                h.assertTrue(!holder.itemLimits().containsKey(id), "Delete left a rule behind");
             }
             h.assertTrue(holder.itemLimits().get(id).destroy(), "Child rollback lost discard rule");
         }
@@ -414,8 +415,31 @@ public final class WorkshopGameTests {
         var saved = codec.encodeStart(ops, holder).result().orElseThrow();
         var restored = codec.parse(ops, saved).result().orElseThrow();
         h.assertTrue(restored.itemLimits().equals(holder.itemLimits()), "Lost overflow policy");
-        configureLimit(restored, id, -1, false);
+        configureLimit(restored, id, TeamTownResourceHolder.DELETE_LIMIT, false);
         add(restored, Items.COAL, 2);
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void unlimitedItemRuleSurvivesEmptyWarehouse(GameTestHelper h) {
+        var holder = stock(6);
+        var id = new ResourceLocation("minecraft:coal");
+        configureLimit(holder, id, 0, true);
+        configureLimit(holder, id, TeamTownResourceHolder.ItemLimit.UNLIMITED, true);
+        var codec = TeamTownResourceHolder.CODEC;
+        var saved = codec.encodeStart(NbtOps.INSTANCE, holder).result().orElseThrow();
+        var restored = codec.parse(NbtOps.INSTANCE, saved).result().orElseThrow();
+        var rule = restored.itemLimits().get(id);
+        h.assertTrue(rule != null && rule.maximum() == TeamTownResourceHolder.ItemLimit.UNLIMITED
+                && !rule.destroy(), "Unlimited rule lost or still discarding");
+        try (var tx = restored.openTransaction()) {
+            h.assertTrue(restored.insert(new ItemStack(Items.COAL), 7, true, true) == 6,
+                    "Unlimited rule must only respect warehouse capacity");
+            tx.commit();
+        }
+        configureLimit(restored, id, TeamTownResourceHolder.DELETE_LIMIT, true);
+        h.assertTrue(!restored.itemLimits().containsKey(id) && count(restored, Items.COAL) == 6,
+                "Deleting a rule must leave stock intact");
         h.succeed();
     }
 

@@ -2,7 +2,7 @@
 
 - Time: 2026-12-17 05:05:00 UTC+00:00
 - Author: Codex（OpenAI，调查与设计）
-- Related: [现行施肥规则](../docs/climate/crop-fertilization.md) · [本轮温度调整](../diary/2026-12-17_05-02-11_crop-temperatures.md)
+- Related: [现行施肥规则](../docs/climate/crop-fertilization.md) · [本轮温度调整](../diary/2026-12-17_05-02-11_crop-traits-and-temperature.md#棉花与作物温度)
 
 **建议先用棉花验证积温。** 玩家在白天供暖数小时，应能保留这段时间获得的发育进度。过冷时暂停，过热时减速，冻害另行判断。下面分别记录现状、农业依据和待验证方案。
 

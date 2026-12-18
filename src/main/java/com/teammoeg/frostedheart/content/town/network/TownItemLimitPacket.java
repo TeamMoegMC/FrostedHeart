@@ -25,6 +25,7 @@ import com.teammoeg.chorda.network.CMessage;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.bootstrap.common.FHSpecialDataTypes;
 import com.teammoeg.frostedheart.content.town.client.TownClientUpdates;
+import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -34,6 +35,9 @@ import java.util.function.Supplier;
 
 /** One rule per request. The server echoes its change to the owning team. */
 public record TownItemLimitPacket(ResourceLocation item, int maximum, boolean destroy) implements CMessage {
+    /** Selecting an item must not overwrite a rule another player has just saved. */
+    public static final int ADD_IF_ABSENT = -3;
+
     public TownItemLimitPacket(FriendlyByteBuf buf) {
         this(buf.readResourceLocation(), buf.readVarInt(), buf.readBoolean());
     }
@@ -46,8 +50,9 @@ public record TownItemLimitPacket(ResourceLocation item, int maximum, boolean de
 
     private void apply(com.teammoeg.frostedheart.content.town.TeamTownData data) {
         var holder = data.createTeamTown().getResourceHolder();
+        if (maximum == ADD_IF_ABSENT && holder.itemLimits().containsKey(item)) return;
         try (var tx = holder.openTransaction()) {
-            holder.configureLimit(item, maximum, destroy);
+            holder.configureLimit(item, maximum == ADD_IF_ABSENT ? TeamTownResourceHolder.ItemLimit.UNLIMITED : maximum, destroy);
             tx.commit();
         }
     }
@@ -55,7 +60,7 @@ public record TownItemLimitPacket(ResourceLocation item, int maximum, boolean de
     @Override public void handle(Supplier<NetworkEvent.Context> context) {
         var ctx = context.get();
         ctx.enqueueWork(() -> {
-            if (maximum < -1 || BuiltInRegistries.ITEM.get(item) == Items.AIR) return;
+            if (maximum < ADD_IF_ABSENT || BuiltInRegistries.ITEM.get(item) == Items.AIR) return;
             if (ctx.getDirection().getReceptionSide().isClient()) {
                 if (TownClientUpdates.canApply(ctx.getNetworkManager()))
                     TownClientUpdates.apply(this::apply);

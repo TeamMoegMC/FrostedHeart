@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.item.townmanager;
 
+import com.teammoeg.chorda.client.CInputHelper;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
 import com.teammoeg.chorda.client.ui.VirtualItemRenderer;
@@ -31,11 +32,16 @@ import static com.teammoeg.frostedheart.content.town.client.board.NoticeBoardThe
 import com.teammoeg.chorda.client.cui.base.MouseButton;
 import com.teammoeg.chorda.client.cui.base.UIElement;
 import com.teammoeg.chorda.client.cui.base.UILayer;
+import com.teammoeg.chorda.client.cui.base.Verifier;
+import com.teammoeg.chorda.client.cui.editor.Editors;
+import com.teammoeg.chorda.client.cui.theme.Coloring;
+import com.teammoeg.chorda.client.cui.widgets.TextBox;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.network.TownItemLimitPacket;
 import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
-import net.minecraft.client.Minecraft;
+import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder.ItemLimit;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -43,30 +49,67 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Items;
 import java.util.*;
 import java.util.function.Supplier;
-import org.lwjgl.glfw.GLFW;
 
+/** Edits warehouse rules by item ID, aggregating all stocked NBT variants into one cell. */
 final class TownItemLimitsPanel extends UILayer {
     private final Supplier<TeamTown> town;
     private final Map<ResourceLocation, Double> counts = new HashMap<>();
     private final List<ResourceLocation> choices = new ArrayList<>();
     private ResourceLocation selected;
-    private String search = "", amount = "";
-    private boolean destroy, editingAmount, replace;
+    private enum Action { SAVE, DELETE }
+    private Action pressed;
+    /** Keep newly picked items visible until the server echoes their rules. */
+    private final Set<ResourceLocation> pendingAdds = new HashSet<>();
+    private final TextBox amount = new TextBox(this) {
+        @Override public void onTextChanged() {
+            if (getText().isEmpty()) destroy = false;
+        }
+    };
+    private final TextBox search = new TextBox(this) {
+        @Override public void onTextChanged() {
+            if (getText().equals(query)) return;
+            query = getText();
+            offset = 0;
+            filter();
+        }
+    };
+    private String query = "";
+    private boolean destroy;
     private int offset, ticks;
     TownItemLimitsPanel(UIElement parent, int width, int height, Supplier<TeamTown> town) {
         super(parent);
         this.town = town;
         setPos(0, 28);
         setSize(width, height);
-        refreshStock();
-        if (!choices.isEmpty()) select(choices.get(0));
+        amount.ghostText = "∞";
+        amount.showGhostWhenFocused = true;
+        amount.textColor = search.textColor = Coloring.argb(INK);
+        amount.errorColor = Coloring.argb(RED);
+        amount.setFilter(Verifier.successOrComponent(value -> value.isEmpty()
+                || value.length() <= 10 && value.chars().allMatch(c -> c >= '0' && c <= '9')
+                && Long.parseLong(value) <= Integer.MAX_VALUE, () -> label("invalid")));
+        search.ghostText = label("search").getString();
+        search.setMaxLength(80);
     }
 
-    @Override public void addUIElements() {}
-    @Override public void alignWidgets() {}
+    @Override public void addUIElements() {
+        add(amount);
+        add(search);
+    }
+
+    @Override public void alignWidgets() {
+        pressed = null;
+        amount.setPosAndSize(editorWidth() - 75, 34, 68, 16);
+        search.setPosAndSize(gridX(), 4, addX() - gridX() - 3, 16);
+        refreshStock();
+        amount.setVisible(selected != null);
+        scroll(0);
+    }
+
     @Override public void tick() {
         super.tick();
-        if (++ticks % 20 == 0) refreshStock();
+        var stock = holder();
+        if (++ticks % 20 == 0 || stock != null && rules != stock.itemLimits()) refreshStock();
     }
 
     private TeamTownResourceHolder holder() {
@@ -80,24 +123,29 @@ final class TownItemLimitsPanel extends UILayer {
         var updated = new HashMap<ResourceLocation, Double>();
         stock.getAllItems().forEach((key, n) ->
                 updated.merge(BuiltInRegistries.ITEM.getKey(key.getItem()), n, Double::sum));
-        boolean ruleChange = !rules.equals(stock.itemLimits());
-        if (ticks > 0 && !ruleChange && counts.equals(updated)) return;
+        var previous = rules;
+        rules = stock.itemLimits();
+        if (previous == rules && counts.equals(updated)) return;
         counts.clear();
         counts.putAll(updated);
-        if (selected != null && rules.containsKey(selected) && !stock.itemLimits().containsKey(selected))
-            clearLimit();
-        rules = stock.itemLimits();
-        if (ticks == 0 || ruleChange && limitedOnly) filter();
-        else if (!byName) sortChoices();
+        pendingAdds.removeAll(rules.keySet());
+        filter();
+        if (selected == null || !configured(selected) && (limitedOnly || !counts.containsKey(selected))) {
+            select(choices.isEmpty() ? null : choices.get(offset), false);
+        } else if (!Objects.equals(previous.get(selected), rules.get(selected))
+                && (!amount.isFocused() || !configured(selected))) {
+            select(selected, false);
+        }
     }
 
     private static final int EDIT_HEIGHT = 150, GRID_TOP = 40;
     private static final NoticeBoardTheme THEME = NoticeBoardTheme.INSTANCE;
     private boolean limitedOnly, byName;
-    private Map<ResourceLocation, TeamTownResourceHolder.ItemLimit> rules = Map.of();
+    private Map<ResourceLocation, ItemLimit> rules = Map.of();
 
     private int editorWidth() { return Math.min(176, getWidth() - 112); }
     private int gridX() { return editorWidth() + 12; }
+    private int addX() { return getWidth() - 6 - (getWidth() - gridX() < 140 ? 20 : 52); }
     private int columns() { return (getWidth() - gridX() - 6) / 18; }
     private int rows() { return (getHeight() - GRID_TOP - 17) / 18; }
     private int pageSize() { return rows() * columns(); }
@@ -111,36 +159,63 @@ final class TownItemLimitsPanel extends UILayer {
         return Component.translatable("gui.frostedheart.limits." + key);
     }
 
-    private void clearLimit() {
-        amount = "";
-        destroy = false;
+    private boolean configured(ResourceLocation id) {
+        return rules.containsKey(id) || pendingAdds.contains(id);
     }
 
-    private void select(ResourceLocation id) {
+    private void select(ResourceLocation id, boolean focus) {
+        pressed = null;
         selected = id;
+        amount.setVisible(id != null);
+        if (id == null) {
+            amount.setFocused(false);
+            return;
+        }
         var rule = rules.get(id);
-        amount = rule == null ? "" : Integer.toString(rule.maximum());
+        amount.setText(rule == null || rule.maximum() == ItemLimit.UNLIMITED ? "" : Integer.toString(rule.maximum()));
         destroy = rule != null && rule.destroy();
-        editingAmount = replace = true;
+        if (focus) {
+            amount.setFocused(true);
+            amount.selectAll();
+        }
+    }
+
+    private void pickItem() {
+        Editors.EDITOR_SIMPLE_ITEM.open(this, label("add"), null, stack -> {
+            if (stack.isEmpty()) return;
+            refreshStock();
+            var id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            if (!configured(id)) {
+                pendingAdds.add(id);
+                FHNetwork.INSTANCE.sendToServer(new TownItemLimitPacket(id, TownItemLimitPacket.ADD_IF_ABSENT, false));
+            }
+            if (query.isEmpty()) filter();
+            else search.setText("");
+            select(id, true);
+            int index = choices.indexOf(id);
+            if (index < offset || index >= offset + pageSize()) scroll(index / columns() - offset / columns());
+        });
     }
 
     private void filter() {
-        String q = search.toLowerCase(Locale.ROOT);
+        String q = query.toLowerCase(Locale.ROOT);
         choices.clear();
-        var ids = limitedOnly ? rules.keySet() : BuiltInRegistries.ITEM.keySet();
+        var ids = new HashSet<>(rules.keySet());
+        if (!limitedOnly) ids.addAll(counts.keySet());
+        ids.addAll(pendingAdds);
         for (var id : ids) {
             var item = BuiltInRegistries.ITEM.get(id);
             if (item != Items.AIR && (q.isEmpty() || id.toString().contains(q)
                     || item.getDescription().getString().toLowerCase(Locale.ROOT).contains(q))) choices.add(id);
         }
         sortChoices();
-        offset = 0;
+        scroll(0);
     }
 
     private void sortChoices() {
         if (byName) choices.sort(Comparator.comparing(id -> BuiltInRegistries.ITEM.get(id).getDescription().getString()));
         else choices.sort(Comparator.comparingDouble(this::stock).reversed()
-                .thenComparing(id -> !rules.containsKey(id)).thenComparing(ResourceLocation::toString));
+                .thenComparing(id -> !configured(id)).thenComparing(ResourceLocation::toString));
     }
 
     private void scroll(int lines) {
@@ -155,13 +230,21 @@ final class TownItemLimitsPanel extends UILayer {
         return i < choices.size() ? choices.get(i) : null;
     }
 
+    private boolean overAdd() {
+        return isMouseOver() && getMouseX() >= addX() && getMouseX() < getWidth() - 6
+                && getMouseY() >= 4 && getMouseY() < 20;
+    }
+
     @Override public void getTooltip(TooltipBuilder tooltip) {
+        super.getTooltip(tooltip);
+        if (overAdd()) tooltip.accept(label("add"));
         var id = hovered();
         if (id == null) return;
         tooltip.accept(BuiltInRegistries.ITEM.get(id).getDescription());
         var rule = rules.get(id);
-        tooltip.accept(label("stock").copy().append(" " + precise(stock(id)) + " / " + (rule == null ? "∞" : rule.maximum())));
-        if (rule != null) tooltip.accept(label(rule.destroy() ? "destroy" : "reject"));
+        boolean finite = rule != null && rule.maximum() != ItemLimit.UNLIMITED;
+        tooltip.accept(label("stock").copy().append(" " + precise(stock(id)) + " / " + (finite ? rule.maximum() : "∞")));
+        if (finite && rule.destroy()) tooltip.accept(label("destroy_tip").copy().withStyle(ChatFormatting.RED));
     }
 
     @Override public void drawBackground(GuiGraphics g, int x, int y, int width, int height, RenderingHint hint) {
@@ -170,22 +253,37 @@ final class TownItemLimitsPanel extends UILayer {
         NoticeBoardIcons.PIN_BRASS.draw(g, x + w / 2 - 4, y - 2, 8, 8);
         if (selected == null) BoardDraw.wrapped(g, label("select"), x + 8, y + 12, w - 16, INK, 3);
         else drawEditor(g, x + 7, y, w - 14);
-        BoardDraw.helpNote(g, label("legend"), List.of(label("colors"), label("reset_tip")),
+        BoardDraw.helpNote(g, label("legend"), List.of(label("colors"), label("delete_tip")),
                 x, y + EDIT_HEIGHT + 8, w, height - EDIT_HEIGHT - 8);
         THEME.drawPanel(g, x + w + 6, y, width - w - 6, height);
         drawGrid(g, x + gridX(), y, width - gridX() - 6, height);
     }
 
+    private int maximum() {
+        String value = amount.getLastValidText();
+        return value.isEmpty() ? ItemLimit.UNLIMITED : Integer.parseInt(value);
+    }
+
+    private int actionWidth() { return (editorWidth() - 18) / 2; }
+
+    /** Use the same bounds for highlighting, pressing and releasing the two paper buttons. */
+    private Action hoveredAction() {
+        if (selected == null || !isMouseOver() || getMouseY() < 126 || getMouseY() >= 143) return null;
+        double x = getMouseX();
+        if (x >= 7 && x < 7 + actionWidth() && amount.isTextValid()) return Action.SAVE;
+        int right = editorWidth() - 7;
+        if (x >= right - actionWidth() && x < right && configured(selected)) return Action.DELETE;
+        return null;
+    }
+
     private void drawEditor(GuiGraphics g, int x, int y, int w) {
         var item = BuiltInRegistries.ITEM.get(selected);
         double count = stock(selected);
-        int max = amount.isEmpty() ? -1 : Integer.parseInt(amount);
+        int max = maximum();
         g.renderItem(item.getDefaultInstance(), x, y + 9);
         BoardDraw.text(g, item.getDescription(), x + 21, y + 7, w - 21, INK);
         BoardDraw.textRight(g, label("stock").copy().append(" " + precise(count)), x + w, y + 20, INK);
         BoardDraw.text(g, label("maximum"), x, y + 39, w - 68, INK);
-        THEME.drawTextboxBackground(g, x + w - 68, y + 34, 68, 16, editingAmount);
-        BoardDraw.textRight(g, Component.literal(max < 0 ? "∞" : amount), x + w - 3, y + 39, INK);
         double ratio = max < 0 ? 0 : max == 0 ? 1 : Math.min(1, count / max);
         String left = max < 0 ? "∞" : TownFormat.count((long) Math.max(0, max - count));
         BoardDraw.text(g, label("remaining").copy().append(" " + left), x, y + 56, w - 24, INK);
@@ -198,17 +296,24 @@ final class TownItemLimitsPanel extends UILayer {
         int knob = sx + (destroy ? 17 : 2);
         g.fill(knob, y + 81, knob + 11, y + 92, 0xfffaf7ea);
         BoardDraw.textCentered(g, label(destroy ? "on" : "off"), sx + (destroy ? 9 : 21), y + 83, 0xffffffff);
-        BoardDraw.wrapped(g, label(max < 0 ? "reset_tip" : destroy ? "warning" : "reject"), x, y + 99, w, destroy ? RED : MUTED, 2);
-        int bw = w / 2 - 2;
-        boolean canSave = max >= 0 || rules.containsKey(selected);
-        THEME.drawButton(g, x, y + 126, bw, 17, false, canSave);
-        THEME.drawButton(g, x + w - bw, y + 126, bw, 17, false, true);
-        BoardDraw.textCentered(g, label("save"), x + bw / 2, y + 131, canSave ? GREEN : FAINT);
-        BoardDraw.textCentered(g, label("clear"), x + w - bw / 2, y + 131, INK);
+        boolean canSave = amount.isTextValid();
+        boolean canDelete = configured(selected);
+        BoardDraw.wrapped(g, label(!canSave ? "invalid" : destroy ? "warning" : "reject"),
+                x, y + 99, w, !canSave || destroy ? RED : MUTED, 2);
+        int bw = actionWidth();
+        Action hover = hoveredAction();
+        boolean saveDown = hover == Action.SAVE && pressed == hover;
+        boolean deleteDown = hover == Action.DELETE && pressed == hover;
+        THEME.drawButton(g, x, y + 126, bw, 17, hover == Action.SAVE, canSave && !saveDown);
+        THEME.drawButton(g, x + w - bw, y + 126, bw, 17, hover == Action.DELETE, canDelete && !deleteDown);
+        BoardDraw.textCentered(g, label("save"), x + bw / 2, y + (saveDown ? 132 : 131), canSave ? GREEN : FAINT);
+        BoardDraw.textCentered(g, label("delete"), x + w - bw / 2, y + (deleteDown ? 132 : 131), canDelete ? RED : FAINT);
     }
     private void drawGrid(GuiGraphics g, int x, int y, int w, int h) {
-        THEME.drawTextboxBackground(g, x, y + 4, w, 15, !editingAmount);
-        BoardDraw.text(g, search.isEmpty() ? label("search") : Component.literal(search), x + 3, y + 8, w - 6, INK);
+        int buttonWidth = getWidth() - 6 - addX();
+        THEME.drawButton(g, x + w - buttonWidth, y + 4, buttonWidth, 16, overAdd(), true);
+        BoardDraw.textCentered(g, buttonWidth == 20 ? Component.literal("+") : label("add"),
+                x + w - buttonWidth / 2, y + 8, INK);
         BoardDraw.text(g, Component.literal(limitedOnly ? "[x] " : "[ ] ").append(label("only")), x, y + 25, w - 34, INK);
         BoardDraw.textRight(g, label(byName ? "name" : "quantity"), x + w, y + 25, INK);
         var hover = hovered();
@@ -226,8 +331,9 @@ final class TownItemLimitsPanel extends UILayer {
                         sx + 17, sy + 9 + BoardDraw.font().lineHeight, 200);
             }
             var rule = rules.get(id);
-            if (rule != null) {
-                int color = n > rule.maximum() ? RED : n == rule.maximum() ? AMBER : GREEN;
+            if (configured(id)) {
+                int color = rule == null || rule.maximum() == ItemLimit.UNLIMITED ? MUTED
+                        : n > rule.maximum() ? RED : n == rule.maximum() ? AMBER : GREEN;
                 g.pose().pushPose();
                 g.pose().translate(0, 0, 210);
                 g.fill(sx, sy, sx + 4, sy + 4, color);
@@ -246,61 +352,41 @@ final class TownItemLimitsPanel extends UILayer {
     }
 
     @Override public boolean onMousePressed(MouseButton button) {
+        if (super.onMousePressed(button)) return true;
         if (!isMouseOver() || button != MouseButton.LEFT || holder() == null) return false;
         int x = (int) getMouseX(), y = (int) getMouseY(), w = editorWidth();
         if (x >= gridX()) {
-            if (y < 20) {
-                editingAmount = false;
-                replace = true;
-            } else if (y < GRID_TOP) {
+            if (overAdd()) pickItem();
+            else if (y >= 20 && y < GRID_TOP) {
                 if (x >= getWidth() - 40) byName = !byName;
                 else limitedOnly = !limitedOnly;
+                offset = 0;
                 filter();
             } else if (y >= getHeight() - 17) {
                 scroll(x < (gridX() + getWidth()) / 2 ? -rows() : rows());
             } else {
                 var id = hovered();
-                if (id != null) select(id);
+                if (id != null) select(id, true);
             }
         } else if (selected != null && x >= 7 && x < w - 7) {
-            if (y >= 34 && y < 50) editingAmount = replace = true;
-            if (y >= 79 && y < 94 && !amount.isEmpty()) destroy = !destroy;
-            if (y >= 126 && y < 143) {
-                boolean reset = x >= w / 2 + 2;
-                if (reset) clearLimit();
-                if (reset || x < w / 2 - 2 && (!amount.isEmpty() || rules.containsKey(selected))) {
-                    int maximum = amount.isEmpty() ? -1 : Integer.parseInt(amount);
-                    FHNetwork.INSTANCE.sendToServer(new TownItemLimitPacket(selected, maximum, destroy));
-                }
-            }
+            if (y >= 79 && y < 94 && amount.isTextValid() && maximum() >= 0) destroy = !destroy;
+            pressed = hoveredAction();
         }
         return true;
     }
 
-    @Override public boolean onIMEInput(char c, int modifier) {
-        if (editingAmount) {
-            if (c < '0' || c > '9') return false;
-            String next = (replace ? "" : amount) + c;
-            if (next.length() <= 10 && Long.parseLong(next) <= Integer.MAX_VALUE) amount = next;
+    @Override public void onMouseReleased(MouseButton button) {
+        super.onMouseReleased(button);
+        if (button != MouseButton.LEFT || pressed == null) return;
+        Action action = pressed;
+        pressed = null;
+        if (action != hoveredAction() || holder() == null) return;
+        CInputHelper.playClickSound();
+        if (action == Action.DELETE) {
+            pendingAdds.remove(selected);
+            FHNetwork.INSTANCE.sendToServer(new TownItemLimitPacket(selected, TeamTownResourceHolder.DELETE_LIMIT, false));
         } else {
-            if (Character.isISOControl(c) || search.length() >= 80) return false;
-            search = (replace ? "" : search) + c;
-            filter();
+            FHNetwork.INSTANCE.sendToServer(new TownItemLimitPacket(selected, maximum(), destroy));
         }
-        replace = false;
-        return true;
-    }
-
-    @Override public boolean onKeyPressed(int key, int scan, int mods) {
-        if (key != GLFW.GLFW_KEY_BACKSPACE) return super.onKeyPressed(key, scan, mods);
-        if (editingAmount) {
-            if (amount.length() <= 1) clearLimit();
-            else amount = amount.substring(0, amount.length() - 1);
-        } else {
-            search = search.substring(0, Math.max(0, search.length() - 1));
-            filter();
-        }
-        replace = false;
-        return true;
     }
 }
