@@ -4,9 +4,18 @@
   "gui.frostedheart.limits.select": "Select an item",
   "gui.frostedheart.limits.stock": "Stock",
   "gui.frostedheart.limits.maximum": "Limit",
-  "gui.frostedheart.limits.destroy": "Discard overflow",
-  "gui.frostedheart.limits.reject": "Reject overflow",
-  "gui.frostedheart.limits.save": "Save rule",
-  "gui.frostedheart.limits.clear": "Remove limit",
-  "gui.frostedheart.limits.warning": "Excess items are lost"
+  "gui.frostedheart.limits.destroy": "Discard excess",
+  "gui.frostedheart.limits.reject": "Reject overflow. Keep existing stock.",
+  "gui.frostedheart.limits.save": "Save",
+  "gui.frostedheart.limits.clear": "Reset",
+  "gui.frostedheart.limits.warning": "Deletes excess now and on future deposits.",
+  "gui.frostedheart.limits.remaining": "Free space",
+  "gui.frostedheart.limits.only": "Limited",
+  "gui.frostedheart.limits.name": "Name",
+  "gui.frostedheart.limits.quantity": "Qty ↓",
+  "gui.frostedheart.limits.legend": "Stock markers",
+  "gui.frostedheart.limits.colors": "Green: limited. Amber: full. Red: over limit.",
+  "gui.frostedheart.limits.reset_tip": "Reset removes the limit and turns off disposal.",
+  "gui.frostedheart.limits.on": "On",
+  "gui.frostedheart.limits.off": "Off"
 }

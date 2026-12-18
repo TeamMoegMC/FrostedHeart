@@ -266,11 +266,11 @@ public class TeamTownResourceHolder {
 
     /**
      * 在当前事务中修改单品上限。同一物品的不同 NBT 共用额度。
-     * 调低上限只影响后续入库，已有库存保持不变。
+     * 开启销毁时立即扣除已有超额库存，优先扣除无 NBT 的物品。
      *
      * @param id 物品注册名
      * @param maximum 库存上限，负数表示移除规则，零表示不再存入该物品
-     * @param destroy 是否销毁新交付物品中超过单品上限的部分
+     * @param destroy 是否销毁现有库存和后续入库中超过单品上限的部分
      * @throws IllegalStateException 当前线程没有本仓库的活动事务
      */
     public void configureLimit(ResourceLocation id, int maximum, boolean destroy) {
@@ -279,6 +279,20 @@ public class TeamTownResourceHolder {
         if (maximum < 0) updated.remove(id);
         else updated.put(id, new ItemLimit(maximum, destroy));
         limits = Map.copyOf(updated);
+        if (maximum < 0 || !destroy) return;
+
+        // 快照避免扣除时修改正在遍历的库存。客户端与服务端按相同顺序处理变体。
+        var variants = resources.keySet().stream()
+                .filter(ItemStackResourceKey.class::isInstance)
+                .map(ItemStackResourceKey.class::cast)
+                .filter(key -> id.equals(BuiltInRegistries.ITEM.getKey(key.getItem())))
+                .sorted(Comparator.comparing(key -> Objects.toString(key.getCompoundTag(), "")))
+                .toList();
+        double excess = variants.stream().mapToDouble(this::get).sum() - maximum;
+        for (var key : variants) {
+            if (excess <= 0) break;
+            excess -= extract(key, excess).amount();
+        }
     }
 
     /**

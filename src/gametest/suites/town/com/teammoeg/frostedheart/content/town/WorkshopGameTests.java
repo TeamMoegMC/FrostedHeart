@@ -301,8 +301,9 @@ public final class WorkshopGameTests {
         pending.deliver(warehouse);
         h.assertTrue(pending.amount() == 3, "Limit lost loot");
         configureLimit(warehouse, new ResourceLocation("minecraft:coal"), 0, true);
+        h.assertTrue(warehouse.get(key) == 0 && warehouse.getCapacityLeft() == 2, "Existing fractional excess retained");
         var report = pending.deliver(warehouse);
-        h.assertTrue(!pending.blocked() && report.get(0).stored() == 3 && warehouse.get(key) == 1.5,
+        h.assertTrue(!pending.blocked() && report.get(0).stored() == 3 && warehouse.get(key) == 0,
                 "Warehouse disposal leaked into production");
         h.succeed();
     }
@@ -386,17 +387,27 @@ public final class WorkshopGameTests {
         }
         h.assertTrue(holder.get(tagged) == 1,
                 "NBT variants bypassed the shared maximum");
+        configureLimit(holder, id, 1, false);
+        h.assertTrue(holder.getCapacityLeft() == 3, "Reject mode deleted existing items");
+        try (var outer = holder.openTransaction()) {
+            try (var child = outer.openChild()) {
+                holder.configureLimit(id, 0, true);
+                child.commit();
+            }
+            h.assertTrue(holder.getCapacityLeft() == 6 && holder.get(tagged) == 0, "Zero limit did not clear stock");
+        }
+        h.assertTrue(!holder.itemLimits().get(id).destroy() && holder.getCapacityLeft() == 3
+                && count(holder, Items.COAL) == 2 && holder.get(tagged) == 1, "Discard rollback lost stock or rule");
         configureLimit(holder, id, 1, true);
-        h.assertTrue(acceptOverflow(holder, tagged)
-                && count(holder, Items.COAL) == 2 && holder.getCapacityLeft() == 3,
-                "Lowering limit or discarding overflow changed existing stock");
+        h.assertTrue(count(holder, Items.COAL) == 0 && holder.get(tagged) == 1 && holder.getCapacityLeft() == 5
+                && acceptOverflow(holder, tagged) && holder.get(tagged) == 1, "Failed to trim or discard excess");
         configureLimit(holder, id, 9, true);
         try (var tx = holder.openTransaction()) {
-            h.assertTrue(holder.insert(tagged, 4, true, true) == 3, "Global overflow destroyed");
+            h.assertTrue(holder.insert(tagged, 6, true, true) == 5, "Global overflow destroyed");
         }
         configureLimit(holder, id, 4, true);
         var adapter = new TownWorkshopStock(holder);
-        h.assertTrue(adapter.exchange(List.of(), List.of(tagged)) && holder.get(tagged) == 2,
+        h.assertTrue(adapter.exchange(List.of(), List.of(tagged)) && holder.get(tagged) == 4,
                 "Workshop failed to discard overflow");
         var codec = TeamTownResourceHolder.CODEC;
         var ops = NbtOps.INSTANCE;
