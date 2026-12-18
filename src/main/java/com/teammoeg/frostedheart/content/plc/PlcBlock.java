@@ -1,0 +1,26 @@
+package com.teammoeg.frostedheart.content.plc;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.*;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.entity.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+
+/** Server-ticked wireless controller. */
+public class PlcBlock extends Block implements EntityBlock {
+    public PlcBlock(Properties properties) { super(properties); }
+
+    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new Plc(pos, state); }
+
+    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
+        return level.isClientSide ? null : (world, pos, block, entity) -> ((Plc) entity).step();
+    }
+
+    public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        if (level.isClientSide && level.getBlockEntity(pos) instanceof Plc plc) PlcScreen.open(plc);
+        return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+}

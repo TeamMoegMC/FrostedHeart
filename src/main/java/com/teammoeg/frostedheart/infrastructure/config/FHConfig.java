@@ -2360,7 +2360,9 @@ public class FHConfig {
 		public final Misc MISC;
 		public final Curiosity CURIOSITY;
 
+        public final ForgeConfigSpec.IntValue plcMaxInstructions;
 		Server(ForgeConfigSpec.Builder builder) {
+            plcMaxInstructions = builder.defineInRange("plcMaxInstructions", 128, 8, 65536);
 			WEATHER_FORECAST = new WeatherForecast(builder);
 			CLIMATE = new Climate(builder);
 			STEAM_CORE = new SteamCore(builder);

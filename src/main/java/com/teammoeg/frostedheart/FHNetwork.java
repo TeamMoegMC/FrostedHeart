@@ -222,6 +222,7 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("station_supply_snapshot", com.teammoeg.frostedheart.content.space.communications.StationSupplySnapshotPacket.class);
         registerMessage("station_credit_request", com.teammoeg.frostedheart.content.space.communications.StationCreditRequestPacket.class);
         registerMessage("station_credit_sync", com.teammoeg.frostedheart.content.space.communications.StationCreditSyncPacket.class);
+        registerMessage("plc_apply", com.teammoeg.frostedheart.content.plc.PlcApply.class);
         registerMessage("town_snapshot_request", com.teammoeg.frostedheart.content.town.network.TownSnapshotRequestPacket.class);
         registerMessage("infrared_continue_c2s", FHContinueInfraredViewPacket.class);
         registerMessage("stratadrill_work", StrataDrillWorkPacket.class);
