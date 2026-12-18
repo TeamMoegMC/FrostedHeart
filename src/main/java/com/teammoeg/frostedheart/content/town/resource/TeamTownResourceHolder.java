@@ -114,6 +114,8 @@ public class TeamTownResourceHolder {
     }
 
     public final class Transaction implements AutoCloseable {
+        // 每层事务独立保留首次写入前的状态，同时按写入顺序汇总根事务的库存通知。
+        private final Map<ITownResourceKey, InventoryChange> changes = new LinkedHashMap<>();
         private final Transaction parent = activeTransaction;
         private final Thread owner = Thread.currentThread();
         private final List<TransactionListener> listeners = new ArrayList<>();
@@ -176,19 +178,22 @@ public class TeamTownResourceHolder {
             try {
                 complete(commit);
             } finally {
+                changes.clear();
                 activeTransaction = parent;
             }
         }
 
         private void complete(boolean commit) {
             if (commit && parent != null) {
-                parent.listeners.addAll(listeners);
+                for (var listener : listeners) {
+                    if (listener instanceof InventoryChange change && change.key != null
+                            && parent.changes.putIfAbsent(change.key, change) != null) continue;
+                    parent.listeners.add(listener);
+                }
                 listeners.clear();
                 return;
             }
             // Keep the root reserved while callbacks and stock notifications run.
-            var changes = commit ? pendingChanges : null;
-            if (commit) pendingChanges = new LinkedHashMap<>();
             // One failing callback must not prevent the remaining participants from finishing.
             RuntimeException failure = null;
             for (int i = 0; i < listeners.size(); i++) {
@@ -202,33 +207,28 @@ public class TeamTownResourceHolder {
             }
             listeners.clear();
             if (failure != null) throw failure;
-            if (commit) changes.forEach((key, original) -> {
+            if (commit) changes.forEach((key, change) -> {
+                double original = change.previous == null ? 0d : change.previous;
                 if (resources.getDouble(key) != original) publishChange(key);
             });
         }
     }
-
-    // Only the first write to a key publishes its net change. A nested rollback releases its claim.
-    private transient Map<ITownResourceKey, Double> pendingChanges = new LinkedHashMap<>();
 
     private final class InventoryChange implements TransactionListener {
         private final ITownResourceKey key;
         private final Double previous;
         private final double capacity = occupiedCapacity;
         private final Map<ResourceLocation, ItemLimit> previousLimits = limits;
-        private final boolean first;
 
         private InventoryChange(ITownResourceKey key) {
             this.key = key;
             previous = key != null && resources.containsKey(key) ? resources.getDouble(key) : null;
-            first = key != null && pendingChanges.putIfAbsent(key, previous == null ? 0d : previous) == null;
         }
 
         @Override public void onRollback() {
             occupiedCapacity = capacity;
             limits = previousLimits;
             if (key == null) return;
-            if (first) pendingChanges.remove(key);
             if (previous == null) resources.removeDouble(key);
             else resources.put(key, previous.doubleValue());
             if (key instanceof ItemStackResourceKey) markVirtualItemsDirty();
@@ -243,7 +243,12 @@ public class TeamTownResourceHolder {
 
     private void rememberBeforeWrite(ITownResourceKey key) {
         requireTransaction();
-        activeTransaction.addListener(new InventoryChange(key));
+        var transaction = activeTransaction;
+        // null 表示容量或上限配置，不参与资源键去重。
+        if (key != null && transaction.changes.containsKey(key)) return;
+        var change = new InventoryChange(key);
+        if (key != null) transaction.changes.put(key, change);
+        transaction.listeners.add(change);
     }
 
     /**
