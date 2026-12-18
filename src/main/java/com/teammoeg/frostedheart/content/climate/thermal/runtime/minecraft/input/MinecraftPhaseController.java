@@ -35,6 +35,9 @@ import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.Minec
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.SectionResidencyManager;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayDeque;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -284,11 +287,35 @@ public final class MinecraftPhaseController {
                 new Mutation(position.asLong(), MaterialSectionState.CAUSE_THERMAL_TRANSITION, state, target, energyJ, tick));
     }
 
+    private static final int MAXIMUM_PROBES_PER_TICK = 64;
+    private static final int MAX_REARM_PROBES_PER_CUT = 16;
+    private static final long PROBE_GRACE_CUTS = 2L;
+
+    private static final byte VETO_NONE = 0;
+    private static final byte VETO_RANDOM_TICK_RULE = 1;
+    private static final byte VETO_MIN_Y = 2;
+    private static final byte VETO_FLOOR_SPHERE = 4;
+    private static final byte VETO_EXCLUDED_BIOME = 8;
+    private static final byte VETO_INVALID_DEFINITION = 16;
+    private static final byte VETO_FLUID_BOUNDARY = 32;
+    private static final byte VETO_TRANSIENT_STATE = 64;
+
+    private record FieldVetoSync(int materialGeneration, byte branch, boolean vetoed) {
+    }
+
     private final ServerLevel level;
     private final MinecraftThermalProfiles.Snapshot profiles;
     private final int maximumPerTick;
     private final ArrayDeque<PhaseRequest> pending = new ArrayDeque<>();
+    private final VetoedPhaseMap vetoed = new VetoedPhaseMap();
+    private final Long2ObjectOpenHashMap<FieldVetoSync> pendingFieldVetoSync = new Long2ObjectOpenHashMap<>();
+    private final LongOpenHashSet pendingClearSections = new LongOpenHashSet();
     private final TiledThermalField.Sample fieldSample = new TiledThermalField.Sample();
+    private final BlockPos.MutableBlockPos scratchPos = new BlockPos.MutableBlockPos();
+    private long cutNumber;
+    private long vetoEpoch;
+    private long lastAnalyticFieldRevision = Long.MIN_VALUE;
+    private boolean lastRandomTickEnabled = true;
 
     public MinecraftPhaseController(ServerLevel level, MinecraftThermalProfiles.Snapshot profiles, int maximumPerTick) {
         if (maximumPerTick <= 0) {
@@ -297,63 +324,312 @@ public final class MinecraftPhaseController {
         this.level = level;
         this.profiles = profiles;
         this.maximumPerTick = maximumPerTick;
+        this.lastRandomTickEnabled = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING) > 0;
+        this.lastAnalyticFieldRevision = MinecraftGameplayFields.revision(level);
     }
 
-    public void collectFromField(TiledThermalField field) {
-        pending.clear();
-        field.collectCompletedPhaseRequests((worldPos, sectionKey, generation, profileId, stateId, branch, targetStateId, enthalpyJ, requestSeq) ->
-                pending.addLast(new PhaseRequest(worldPos, sectionKey, generation, profileId, stateId, branch, targetStateId, enthalpyJ, requestSeq)));
+    public int vetoedCount() {
+        return vetoed.size();
     }
 
-    public void tick(TiledThermalField field, SectionResidencyManager residency) {
-        int remaining = maximumPerTick;
-        while (remaining-- > 0 && !pending.isEmpty()) {
-            PhaseRequest request = pending.removeFirst();
-            apply(field, residency, request);
+    public void syncFieldVetoes(TiledThermalField field) {
+        if ((pendingClearSections.isEmpty() && pendingFieldVetoSync.isEmpty()) || !field.idle()) {
+            return;
+        }
+        if (!pendingClearSections.isEmpty()) {
+            var it = pendingClearSections.iterator();
+            while (it.hasNext()) {
+                if (field.clearSectionPhaseVetoes(it.nextLong())) {
+                    it.remove();
+                }
+            }
+        }
+        if (!pendingFieldVetoSync.isEmpty()) {
+            for (Long2ObjectMap.Entry<FieldVetoSync> entry : pendingFieldVetoSync.long2ObjectEntrySet()) {
+                long worldPos = entry.getLongKey();
+                FieldVetoSync sync = entry.getValue();
+                boolean applied = field.setPhaseVetoed(worldPos, sync.materialGeneration(), sync.branch(), sync.vetoed());
+                if (sync.vetoed() && !applied) {
+                    vetoed.removeIfMatches(worldPos, sync.materialGeneration(), sync.branch());
+                }
+            }
+            pendingFieldVetoSync.clear();
         }
     }
 
-    private void apply(TiledThermalField field, SectionResidencyManager residency, PhaseRequest request) {
+    public void collectFromField(TiledThermalField field, SectionResidencyManager residency) {
+        cutNumber++;
+        refreshVetoEpoch();
+        pending.clear();
+        field.collectCompletedPhaseRequests((worldPos, sectionKey, generation, profileId, stateId, branch, targetStateId, enthalpyJ, requestSeq) -> {
+            int existingSlot = vetoed.findSlot(worldPos);
+            if (existingSlot >= 0) {
+                if (vetoed.materialGeneration(existingSlot) == generation && vetoed.branch(existingSlot) == branch) {
+                    queueFieldVetoSync(worldPos, generation, branch, true);
+                    return;
+                }
+                vetoed.removeSlot(existingSlot);
+            }
+            pending.addLast(new PhaseRequest(worldPos, sectionKey, generation, profileId, stateId, branch, targetStateId, enthalpyJ, requestSeq));
+        });
+        probeVetoed(field, residency);
+    }
+
+    public void tick(TiledThermalField field, SectionResidencyManager residency) {
+        int mutations = 0;
+        int probes = 0;
+        while (mutations < maximumPerTick && probes < MAXIMUM_PROBES_PER_TICK && !pending.isEmpty()) {
+            PhaseRequest request = pending.removeFirst();
+            probes++;
+            if (apply(field, residency, request)) {
+                mutations++;
+            }
+        }
+    }
+
+    public void onBlockEdited(long worldPos) {
+        int slot = vetoed.findSlot(worldPos);
+        if (slot >= 0) {
+            int generation = vetoed.materialGeneration(slot);
+            byte branch = vetoed.branch(slot);
+            vetoed.removeSlot(slot);
+            queueFieldVetoSync(worldPos, generation, branch, false);
+        } else {
+            FieldVetoSync existing = pendingFieldVetoSync.get(worldPos);
+            if (existing != null && existing.vetoed()) {
+                pendingFieldVetoSync.remove(worldPos);
+            }
+        }
+    }
+
+    public void onPhaseForced(long worldPos) {
+        vetoed.removePosition(worldPos);
+        pendingFieldVetoSync.remove(worldPos);
+    }
+
+    public void onSectionResynced(long sectionKey) {
+        onSectionRetired(sectionKey);
+        pendingClearSections.add(sectionKey);
+    }
+
+    public void onSectionRetired(long sectionKey) {
+        vetoed.removeSection(sectionKey);
+        pendingClearSections.remove(sectionKey);
+        if (!pendingFieldVetoSync.isEmpty()) {
+            var it = pendingFieldVetoSync.long2ObjectEntrySet().iterator();
+            while (it.hasNext()) {
+                long pos = it.next().getLongKey();
+                long sec = SectionPos.asLong(BlockPos.getX(pos) >> 4, BlockPos.getY(pos) >> 4, BlockPos.getZ(pos) >> 4);
+                if (sec == sectionKey) {
+                    it.remove();
+                }
+            }
+        }
+    }
+
+    public void onBricksDropped(long sectionKey, long droppedBricksMask) {
+        if (droppedBricksMask == 0L) {
+            return;
+        }
+        vetoed.removeBricks(sectionKey, droppedBricksMask);
+        if (!pendingFieldVetoSync.isEmpty()) {
+            var it = pendingFieldVetoSync.long2ObjectEntrySet().iterator();
+            while (it.hasNext()) {
+                long pos = it.next().getLongKey();
+                long sec = SectionPos.asLong(BlockPos.getX(pos) >> 4, BlockPos.getY(pos) >> 4, BlockPos.getZ(pos) >> 4);
+                if (sec == sectionKey) {
+                    int brick = ((BlockPos.getX(pos) & 15) >>> 2)
+                            | (((BlockPos.getZ(pos) & 15) >>> 2) << 2)
+                            | (((BlockPos.getY(pos) & 15) >>> 2) << 4);
+                    if ((droppedBricksMask & (1L << brick)) != 0L) {
+                        it.remove();
+                    }
+                }
+            }
+        }
+    }
+
+    public void onChunkUnload(int chunkX, int chunkZ, int minSectionY, int sectionCount) {
+        vetoed.removeChunk(chunkX, chunkZ, minSectionY, sectionCount);
+        if (!pendingFieldVetoSync.isEmpty()) {
+            var it = pendingFieldVetoSync.long2ObjectEntrySet().iterator();
+            while (it.hasNext()) {
+                long pos = it.next().getLongKey();
+                if ((BlockPos.getX(pos) >> 4) == chunkX && (BlockPos.getZ(pos) >> 4) == chunkZ) {
+                    it.remove();
+                }
+            }
+        }
+    }
+
+    public void clear() {
+        pending.clear();
+        vetoed.clear();
+        pendingFieldVetoSync.clear();
+        pendingClearSections.clear();
+    }
+
+    private void refreshVetoEpoch() {
+        long fieldRevision = MinecraftGameplayFields.revision(level);
+        boolean randomTickEnabled = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING) > 0;
+        if (fieldRevision != lastAnalyticFieldRevision || randomTickEnabled != lastRandomTickEnabled) {
+            lastAnalyticFieldRevision = fieldRevision;
+            lastRandomTickEnabled = randomTickEnabled;
+            vetoEpoch++;
+        }
+    }
+
+    private void queueFieldVetoSync(long worldPos, int generation, byte branch, boolean isVetoed) {
+        pendingFieldVetoSync.put(worldPos, new FieldVetoSync(generation, branch, isVetoed));
+    }
+
+    private void probeVetoed(TiledThermalField field, SectionResidencyManager residency) {
+        int budget = Math.min(MAX_REARM_PROBES_PER_CUT, vetoed.size());
+        for (int i = 0; i < budget && !vetoed.isEmpty(); i++) {
+            int slot = vetoed.currentProbeSlot();
+            if (slot < 0) {
+                break;
+            }
+            boolean epochChanged = vetoed.lastProbedEpoch(slot) != vetoEpoch;
+            if (!epochChanged && vetoed.recordedCut(slot) == cutNumber) {
+                vetoed.advanceProbeCursor();
+                continue;
+            }
+            if (!epochChanged && cutNumber - vetoed.recordedCut(slot) < PROBE_GRACE_CUTS) {
+                vetoed.advanceProbeCursor();
+                continue;
+            }
+            long worldPos = vetoed.worldPosition(slot);
+            long sectionKey = vetoed.sectionKey(slot);
+            int generation = vetoed.materialGeneration(slot);
+            int profileId = vetoed.profileId(slot);
+            int stateId = vetoed.stateId(slot);
+            int targetStateId = vetoed.targetStateId(slot);
+            byte branch = vetoed.branch(slot);
+
+            scratchPos.set(BlockPos.getX(worldPos), BlockPos.getY(worldPos), BlockPos.getZ(worldPos));
+            LevelChunk chunk = level.getChunkSource().getChunkNow(
+                    SectionPos.blockToSectionCoord(scratchPos.getX()),
+                    SectionPos.blockToSectionCoord(scratchPos.getZ()));
+            if (chunk == null || level.isOutsideBuildHeight(scratchPos.getY())) {
+                vetoed.removeSlot(slot);
+                pendingFieldVetoSync.remove(worldPos);
+                continue;
+            }
+            if (!field.read(worldPos, true, fieldSample)
+                    || fieldSample.materialGeneration() != generation
+                    || fieldSample.branch() != branch
+                    || !fieldSample.waiting()) {
+                vetoed.removeSlot(slot);
+                pendingFieldVetoSync.remove(worldPos);
+                field.setPhaseVetoed(worldPos, generation, branch, false);
+                continue;
+            }
+            MaterialBoundaryRegistry.Profile profile = profiles.materials().profileOrNull(profileId);
+            BlockState state = chunk.getBlockState(scratchPos);
+            if (profile == null || Block.BLOCK_STATE_REGISTRY.getId(state) != stateId) {
+                vetoed.removeSlot(slot);
+                pendingFieldVetoSync.remove(worldPos);
+                field.setPhaseVetoed(worldPos, generation, branch, false);
+                continue;
+            }
+            MaterialThermalLaw.Transition transition = profile.thermalLaw().transition(branch);
+            if (transition == null || transition.targetStateId() != targetStateId) {
+                vetoed.removeSlot(slot);
+                pendingFieldVetoSync.remove(worldPos);
+                field.setPhaseVetoed(worldPos, generation, branch, false);
+                continue;
+            }
+            if (!transition.complete(fieldSample.enthalpyJ())) {
+                vetoed.markProbed(slot, vetoed.vetoReason(slot), cutNumber, vetoEpoch);
+                vetoed.advanceProbeCursor();
+                continue;
+            }
+            ThermalSectionTracker tracker = residency.tracker(sectionKey);
+            int localBlock = (scratchPos.getX() & 15) | (scratchPos.getZ() & 15) << 4 | (scratchPos.getY() & 15) << 8;
+            if (tracker != null && tracker.hasPendingEditAt(localBlock)) {
+                vetoed.removeSlot(slot);
+                pendingFieldVetoSync.remove(worldPos);
+                field.setPhaseVetoed(worldPos, generation, branch, false);
+                continue;
+            }
+            StateTransitionData.Edge definition = profiles.transitionData(profile.id(), transition.heating());
+            byte reason = vetoReason(level, scratchPos, state, transition, definition, false);
+            if (reason == VETO_NONE) {
+                vetoed.removeSlot(slot);
+                pendingFieldVetoSync.remove(worldPos);
+                field.setPhaseVetoed(worldPos, generation, branch, false);
+                pending.addLast(new PhaseRequest(
+                        worldPos, sectionKey, generation, profileId, stateId, branch,
+                        targetStateId, fieldSample.enthalpyJ(), fieldSample.requestSequence()));
+            } else if (reason == VETO_TRANSIENT_STATE) {
+                vetoed.removeSlot(slot);
+                pendingFieldVetoSync.remove(worldPos);
+                field.setPhaseVetoed(worldPos, generation, branch, false);
+            } else {
+                vetoed.markProbed(slot, reason, cutNumber, vetoEpoch);
+                vetoed.advanceProbeCursor();
+            }
+        }
+    }
+
+    private boolean apply(TiledThermalField field, SectionResidencyManager residency, PhaseRequest request) {
         BlockPos position = BlockPos.of(request.worldPosition());
         LevelChunk chunk = level.getChunkSource().getChunkNow(
                 SectionPos.blockToSectionCoord(position.getX()),
                 SectionPos.blockToSectionCoord(position.getZ()));
         if (chunk == null || level.isOutsideBuildHeight(position.getY())) {
-            return;
+            return false;
         }
         MaterialBoundaryRegistry.Profile profile = profiles.materials().profileOrNull(request.profileId());
         if (profile == null) {
-            return;
+            return false;
         }
         BlockState state = chunk.getBlockState(position);
         if (Block.BLOCK_STATE_REGISTRY.getId(state) != request.stateId()) {
-            return;
+            return false;
         }
         int signatureId = profiles.states().signatureId(state);
         if (!profiles.signatures().valid(signatureId)
                 || profiles.signatures().materialProfileId(signatureId) != profile.id()) {
-            return;
+            return false;
         }
         MaterialThermalLaw.Transition transition = profile.thermalLaw().transition(request.branch());
         if (transition == null || transition.targetStateId() != request.targetStateId()) {
-            return;
+            return false;
         }
         ThermalSectionTracker tracker = residency.tracker(request.sectionKey());
         int localBlock = (position.getX() & 15) | (position.getZ() & 15) << 4 | (position.getY() & 15) << 8;
         if (tracker != null && tracker.hasPendingEditAt(localBlock)) {
-            return;
+            return false;
         }
         if (!field.read(request.worldPosition(), true, fieldSample)) {
-            return;
+            return false;
         }
         if (fieldSample.materialGeneration() != request.materialGeneration()
                 || fieldSample.branch() != request.branch()
                 || !transition.complete(fieldSample.enthalpyJ())) {
-            return;
+            return false;
         }
         StateTransitionData.Edge definition = profiles.transitionData(profile.id(), transition.heating());
-        if (!canTransition(level, position, state, transition, definition, false)) {
-            return;
+        byte reason = vetoReason(level, position, state, transition, definition, false);
+        if (reason != VETO_NONE) {
+            if (reason != VETO_TRANSIENT_STATE) {
+                vetoed.put(
+                        request.worldPosition(),
+                        request.sectionKey(),
+                        request.materialGeneration(),
+                        request.profileId(),
+                        request.stateId(),
+                        request.targetStateId(),
+                        request.branch(),
+                        reason,
+                        cutNumber,
+                        vetoEpoch,
+                        (evictedPos, evictedGen, evictedBranch) -> queueFieldVetoSync(evictedPos, evictedGen, evictedBranch, false));
+                queueFieldVetoSync(request.worldPosition(), request.materialGeneration(), request.branch(), true);
+            }
+            return false;
         }
         boolean changed;
         if (IcicleBlock.isIcicle(state) && transition.heating()) {
@@ -361,13 +637,14 @@ public final class MinecraftPhaseController {
         } else {
             BlockState target = Block.BLOCK_STATE_REGISTRY.byId(transition.targetStateId());
             if (target == null) {
-                return;
+                return false;
             }
             changed = setMaterialBlock(level, position, state, target, MaterialSectionState.CAUSE_THERMAL_TRANSITION);
         }
         if (changed && definition != null) {
             playEffect(level, position, definition.effect());
         }
+        return changed;
     }
 
     private static boolean canTransition(
@@ -377,28 +654,38 @@ public final class MinecraftPhaseController {
             MaterialThermalLaw.Transition transition,
             StateTransitionData.Edge definition,
             boolean requireFluidBoundary) {
+        return vetoReason(level, position, state, transition, definition, requireFluidBoundary) == VETO_NONE;
+    }
+
+    private static byte vetoReason(
+            ServerLevel level,
+            BlockPos position,
+            BlockState state,
+            MaterialThermalLaw.Transition transition,
+            StateTransitionData.Edge definition,
+            boolean requireFluidBoundary) {
         if (definition == null
                 || Block.BLOCK_STATE_REGISTRY.getId(definition.target()) != transition.targetStateId()) {
-            return false;
+            return VETO_INVALID_DEFINITION;
         }
         if (level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING) <= 0) {
-            return false;
+            return VETO_RANDOM_TICK_RULE;
         }
         LevelChunk chunk = level.getChunkSource().getChunkNow(position.getX() >> 4, position.getZ() >> 4);
         if (chunk == null || chunk.getBlockState(position) != state) {
-            return false;
+            return VETO_TRANSIENT_STATE;
         }
         StateTransitionData.WorldConditions conditions = definition.worldConditions();
         if (position.getY() <= conditions.minYExclusive()) {
-            return false;
+            return VETO_MIN_Y;
         }
         if (!transition.heating()
                 && MinecraftGameplayFields.guaranteedFloor(level, position) >= transition.transitionTemperatureC()) {
-            return false;
+            return VETO_FLOOR_SPHERE;
         }
         if (requireFluidBoundary && conditions.fluidBoundary() != null) {
             if (!level.isAreaLoaded(position, 1)) {
-                return false;
+                return VETO_TRANSIENT_STATE;
             }
             BlockPos.MutableBlockPos neighbor = NEIGHBOR.get();
             var fluid = conditions.fluidBoundary();
@@ -407,10 +694,13 @@ public final class MinecraftPhaseController {
                     || !level.getFluidState(neighbor.set(position).move(Direction.NORTH)).is(fluid)
                     || !level.getFluidState(neighbor.set(position).move(Direction.SOUTH)).is(fluid);
             if (!boundary) {
-                return false;
+                return VETO_FLUID_BOUNDARY;
             }
         }
-        return conditions.excludedBiome() == null || !level.getBiome(position).is(conditions.excludedBiome());
+        if (conditions.excludedBiome() != null && level.getBiome(position).is(conditions.excludedBiome())) {
+            return VETO_EXCLUDED_BIOME;
+        }
+        return VETO_NONE;
     }
 
     private static void playEffect(ServerLevel level, BlockPos position, StateTransitionData.Effect effect) {

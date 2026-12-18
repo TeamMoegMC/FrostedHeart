@@ -43,9 +43,14 @@ public final class ThermalAnalyticFieldIndex {
     private final Long2ObjectOpenHashMap<ArrayList<ThermalAnalyticField>> chunkBuckets =
             new Long2ObjectOpenHashMap<>();
     private final ArrayList<ThermalAnalyticField> largeFields = new ArrayList<>();
+    private long revision;
 
     public boolean isEmpty() {
         return fields.isEmpty();
+    }
+
+    public long revision() {
+        return revision;
     }
 
     public void collectIntersecting(
@@ -442,6 +447,7 @@ public final class ThermalAnalyticFieldIndex {
     }
 
     private void rebuildBuckets() {
+        revision++;
         chunkBuckets.clear();
         largeFields.clear();
         for (int i = 0; i < fields.size(); i++) {

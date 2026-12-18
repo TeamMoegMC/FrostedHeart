@@ -108,6 +108,8 @@ public final class TiledThermalField implements AutoCloseable {
         private int materialStateId;
         private int materialGeneration;
         private byte branch;
+        private boolean waiting;
+        private boolean vetoed;
 
         public double temperatureC() {
             return temperatureC;
@@ -144,6 +146,14 @@ public final class TiledThermalField implements AutoCloseable {
         public byte branch() {
             return branch;
         }
+
+        public boolean waiting() {
+            return waiting;
+        }
+
+        public boolean vetoed() {
+            return vetoed;
+        }
     }
 
     public static final class SectionSnapshot {
@@ -168,6 +178,7 @@ public final class TiledThermalField implements AutoCloseable {
         final double[] h;
         final byte[] branches;
         final long[] waiting;
+        final long[] vetoed;
         final double[] brickMaxDepartureC;
         final byte[] brickFaceMaxDepartureQ;
         long phaseBrickMask;
@@ -178,6 +189,7 @@ public final class TiledThermalField implements AutoCloseable {
             this.h = new double[count];
             this.branches = new byte[count];
             this.waiting = new long[(count + 63) / 64];
+            this.vetoed = new long[(count + 63) / 64];
             int brickCount = count >>> 6;
             this.brickMaxDepartureC = new double[brickCount];
             this.brickFaceMaxDepartureQ = new byte[brickCount * 6];
@@ -496,6 +508,7 @@ public final class TiledThermalField implements AutoCloseable {
                 + 2L * (AirBackingMeter.arrayPayloadBytes(count, 8)
                         + AirBackingMeter.arrayPayloadBytes(count, 1)
                         + AirBackingMeter.arrayPayloadBytes((count + 63) / 64, 8)
+                        + AirBackingMeter.arrayPayloadBytes((count + 63) / 64, 8)
                         + AirBackingMeter.arrayPayloadBytes(bricks, 8)
                         + AirBackingMeter.arrayPayloadBytes(bricks * 6, 1))
                 + AirBackingMeter.arrayPayloadBytes(64, 1)
@@ -690,10 +703,16 @@ public final class TiledThermalField implements AutoCloseable {
                     double initialC = cellLaw.initialTemperatureC(tile.natural[cell]);
                     double h = cellLaw.enthalpyAtTemperature(initialC);
                     byte branch = cellLaw.initialBranch(initialC);
+                    MaterialThermalLaw.Transition edge = cellLaw.transition(branch);
+                    boolean isWaiting = edge != null && edge.complete(h);
                     tile.frames[0].h[cell] = h;
                     tile.frames[1].h[cell] = h;
                     tile.frames[0].branches[cell] = branch;
                     tile.frames[1].branches[cell] = branch;
+                    if (isWaiting) {
+                        setWaiting(tile.frames[0], cell, true);
+                        setWaiting(tile.frames[1], cell, true);
+                    }
                     if (cellLaw != airLaw) {
                         tile.materialGenerations[cell] = nextMaterialGeneration = Math.incrementExact(nextMaterialGeneration);
                     }
@@ -890,6 +909,7 @@ public final class TiledThermalField implements AutoCloseable {
                     nextCurrent.h[cell] = prevCurrent.h[oldCell];
                     nextCurrent.branches[cell] = prevCurrent.branches[oldCell];
                     setWaiting(nextCurrent, cell, waiting(prevCurrent, oldCell));
+                    setVetoed(nextCurrent, cell, vetoed(prevCurrent, oldCell));
                     next.materialGenerations[cell] = previous.materialGenerations[oldCell];
                     if (nextWorking.signatures != nextCurrent.signatures) {
                         nextWorking.signatures[cell] = prevWorking.signatures[oldCell];
@@ -897,6 +917,7 @@ public final class TiledThermalField implements AutoCloseable {
                     nextWorking.h[cell] = prevWorking.h[oldCell];
                     nextWorking.branches[cell] = prevWorking.branches[oldCell];
                     setWaiting(nextWorking, cell, waiting(prevWorking, oldCell));
+                    setVetoed(nextWorking, cell, vetoed(prevWorking, oldCell));
                     if (next.workingMaterialGenerations != null) {
                         next.workingMaterialGenerations[cell] = previous.workingGeneration(oldCell);
                     }
@@ -917,8 +938,12 @@ public final class TiledThermalField implements AutoCloseable {
                     next.workingMaterialGenerations[cell] = generation;
                     if (cellLaw != null) {
                         double initialC = cellLaw.initialTemperatureC(next.natural[cell]);
-                        trial.h[cell] = cellLaw.enthalpyAtTemperature(initialC);
-                        trial.branches[cell] = cellLaw.initialBranch(initialC);
+                        double h = cellLaw.enthalpyAtTemperature(initialC);
+                        byte branch = cellLaw.initialBranch(initialC);
+                        MaterialThermalLaw.Transition edge = cellLaw.transition(branch);
+                        trial.h[cell] = h;
+                        trial.branches[cell] = branch;
+                        setWaiting(trial, cell, edge != null && edge.complete(h));
                     }
                     next.changes[cell] = (byte) (1 << Change.PHYSICAL.ordinal());
                     next.geometryChanged = true;
@@ -1045,8 +1070,13 @@ public final class TiledThermalField implements AutoCloseable {
                 frame.h[cell] = targetJ;
             }
         }
+        boolean branchChanged = frame.branches[cell] != branch;
         frame.branches[cell] = branch;
         setWaiting(frame, cell, edge.complete(frame.h[cell]));
+        setVetoed(frame, cell, false);
+        if (branchChanged) {
+            tile.setRequest(cell, 0L);
+        }
         if (waiting(frame, cell) && tile.requestAt(cell) == 0L) {
             tile.setRequest(cell, nextRequestSequence++);
         }
@@ -1055,7 +1085,66 @@ public final class TiledThermalField implements AutoCloseable {
         return true;
     }
 
-    /** Scans accepted tiles for completed waiting phase transitions and allocates request sequences. */
+    /** Marks or clears the main-thread phase veto bit on an idle accepted cell. */
+    public synchronized boolean setPhaseVetoed(long position, int expectedGeneration, byte expectedBranch, boolean vetoed) {
+        if (closed || stage != IDLE) {
+            return false;
+        }
+        Tile tile = bySection.get(section(position));
+        if (tile == null) {
+            return !vetoed;
+        }
+        if (vetoed && tile.frozen) {
+            return false;
+        }
+        int cell = tile.index(local(position));
+        if (cell < 0) {
+            return !vetoed;
+        }
+        Frame frame = tile.current();
+        int sig = frame.signatures[cell];
+        if (!material(sig) || tile.materialGenerations[cell] != expectedGeneration) {
+            return !vetoed;
+        }
+        if (vetoed) {
+            if (frame.branches[cell] != expectedBranch || !waiting(frame, cell)) {
+                return false;
+            }
+        }
+        if (vetoed(frame, cell) == vetoed) {
+            return true;
+        }
+        setVetoed(frame, cell, vetoed);
+        tile.mutationRevision++;
+        notifyResidency(tile);
+        return true;
+    }
+
+    /** Clears all phase veto bits on an idle accepted tile (used on section identity replacement / full resync). */
+    public synchronized boolean clearSectionPhaseVetoes(long section) {
+        if (closed || stage != IDLE) {
+            return false;
+        }
+        Tile tile = bySection.get(section);
+        if (tile == null) {
+            return true;
+        }
+        Frame frame = tile.current();
+        boolean cleared = false;
+        for (int i = 0; i < frame.vetoed.length; i++) {
+            if (frame.vetoed[i] != 0L) {
+                frame.vetoed[i] = 0L;
+                cleared = true;
+            }
+        }
+        if (cleared) {
+            tile.mutationRevision++;
+            notifyResidency(tile);
+        }
+        return true;
+    }
+
+    /** Scans accepted tiles for completed non-vetoed waiting phase transitions and allocates request sequences. */
     public synchronized void collectCompletedPhaseRequests(PhaseCompletionConsumer consumer) {
         if (closed || stage != IDLE) {
             return;
@@ -1066,11 +1155,12 @@ public final class TiledThermalField implements AutoCloseable {
             }
             Frame frame = tile.current();
             long[] waitingWords = frame.waiting;
+            long[] vetoedWords = frame.vetoed;
             int minX = SectionPos.x(tile.section) << 4;
             int minY = SectionPos.y(tile.section) << 4;
             int minZ = SectionPos.z(tile.section) << 4;
             for (int wordIndex = 0; wordIndex < waitingWords.length; wordIndex++) {
-                long word = waitingWords[wordIndex];
+                long word = waitingWords[wordIndex] & ~vetoedWords[wordIndex];
                 while (word != 0L) {
                     int bit = Long.numberOfTrailingZeros(word);
                     word &= word - 1L;
@@ -1333,6 +1423,7 @@ public final class TiledThermalField implements AutoCloseable {
         System.arraycopy(before.h, 0, trial.h, 0, count);
         System.arraycopy(before.branches, 0, trial.branches, 0, count);
         System.arraycopy(before.waiting, 0, trial.waiting, 0, before.waiting.length);
+        System.arraycopy(before.vetoed, 0, trial.vetoed, 0, before.vetoed.length);
         tile.workingRequests = tile.requests == null ? null : new Int2LongOpenHashMap(tile.requests);
         if (!tile.geometryChanged) {
             return;
@@ -1357,10 +1448,14 @@ public final class TiledThermalField implements AutoCloseable {
             trialExternalJ += previousJ - nextJ;
             trial.h[cell] = nextJ;
             boolean keepBranch = same && oldLaw == nextLaw && !converted;
-            trial.branches[cell] = nextLaw == null ? 0 : keepBranch ? before.branches[cell]
+            byte nextBranch = nextLaw == null ? 0 : keepBranch ? before.branches[cell]
                     : nextLaw.initialBranch(nextLaw.temperatureC(nextJ, (byte) 0));
-            setWaiting(trial, cell, keepBranch && waiting(before, cell));
-            if (!keepBranch) {
+            trial.branches[cell] = nextBranch;
+            MaterialThermalLaw.Transition nextEdge = nextLaw == null ? null : nextLaw.transition(nextBranch);
+            boolean nextWaiting = nextEdge != null && nextEdge.stillWaiting(nextJ, keepBranch && waiting(before, cell));
+            setWaiting(trial, cell, nextWaiting);
+            setVetoed(trial, cell, keepBranch && nextWaiting && vetoed(before, cell));
+            if (!keepBranch || !nextWaiting) {
                 tile.clearWorkingRequest(cell);
             }
         }
@@ -1628,7 +1723,11 @@ public final class TiledThermalField implements AutoCloseable {
         frame.branches[cell] = nextLaw == null ? 0 : inherited ? frame.branches[cell]
                 : nextLaw.initialBranch(nextLaw.temperatureC(nextJ, (byte) 0));
         MaterialThermalLaw.Transition edge = nextLaw == null ? null : nextLaw.transition(frame.branches[cell]);
-        setWaiting(frame, cell, edge != null && edge.complete(nextJ));
+        boolean isWaiting = edge != null && edge.complete(nextJ);
+        setWaiting(frame, cell, isWaiting);
+        if (!inherited || !isWaiting) {
+            setVetoed(frame, cell, false);
+        }
         if (!material(signature)) {
             tile.materialGenerations[cell] = 0;
         } else if (!converted && !same) {
@@ -1693,7 +1792,11 @@ public final class TiledThermalField implements AutoCloseable {
                 injectAirFace(position, input.face(inputCursor), energy);
                 continue;
             }
+            boolean wasWaiting = waiting(frame, cell);
             double remaining = addMaterialEnergy(frame, cell, cellLaw, energy);
+            if (wasWaiting && !waiting(frame, cell)) {
+                tile.clearWorkingRequest(cell);
+            }
             if (remaining != 0.0D) {
                 input.defer(inputCursor, remaining);
             }
@@ -1713,15 +1816,27 @@ public final class TiledThermalField implements AutoCloseable {
     }
 
     private static double addMaterialEnergy(Frame frame, int cell, MaterialThermalLaw law, double remaining) {
-        while (remaining != 0.0D && !waiting(frame, cell)) {
+        boolean wasWaiting = waiting(frame, cell);
+        while (remaining != 0.0D) {
             double direction = Math.signum(remaining);
-            byte branch = law.selectBranch(frame.h[cell], frame.branches[cell], direction);
+            byte currentBranch = frame.branches[cell];
+            byte branch = law.selectBranch(frame.h[cell], currentBranch, direction);
+            double limit = law.energyLimitJ(frame.h[cell], branch, direction);
+            if (limit == 0.0D) {
+                break;
+            }
             frame.branches[cell] = branch;
-            double amount = direction * Math.min(Math.abs(remaining), law.energyLimitJ(frame.h[cell], branch, direction));
+            double amount = direction * Math.min(Math.abs(remaining), limit);
             frame.h[cell] += amount;
             remaining -= amount;
             MaterialThermalLaw.Transition transition = law.transition(branch);
-            setWaiting(frame, cell, transition != null && transition.complete(frame.h[cell]));
+            boolean stillWaiting = transition != null
+                    && transition.stillWaiting(frame.h[cell], wasWaiting && branch == currentBranch);
+            setWaiting(frame, cell, stillWaiting);
+            if (!stillWaiting || branch != currentBranch) {
+                setVetoed(frame, cell, false);
+            }
+            wasWaiting = stillWaiting;
             if (amount == 0.0D) {
                 break;
             }
@@ -1915,7 +2030,7 @@ public final class TiledThermalField implements AutoCloseable {
         }
         int firstSignature = frame.signatures[cell];
         MaterialThermalLaw secondLaw = nextSignature == firstSignature ? firstLaw : law(nextSignature);
-        if (secondLaw == null || waiting(frame, cell) || waiting(target, next)) {
+        if (secondLaw == null) {
             return;
         }
         if (firstLaw == airLaw && secondLaw == airLaw) {
@@ -1968,15 +2083,33 @@ public final class TiledThermalField implements AutoCloseable {
         if (g == 0.0D) {
             return;
         }
-        ThermalExchangeKernel.exchangeMaterialsInto(firstLaw, frame.h[cell], frame.branches[cell], false,
-                secondLaw, target.h[next], target.branches[next], false, g, halfSeconds,
+        boolean firstWasWaiting = waiting(frame, cell);
+        boolean secondWasWaiting = waiting(target, next);
+        byte prevFirstBranch = frame.branches[cell];
+        byte prevSecondBranch = target.branches[next];
+        ThermalExchangeKernel.exchangeMaterialsInto(firstLaw, frame.h[cell], prevFirstBranch, firstWasWaiting,
+                secondLaw, target.h[next], prevSecondBranch, secondWasWaiting, g, halfSeconds,
                 (double) tile.natural[cell] - other.natural[next], materialPair);
         frame.h[cell] = materialPair.firstJ();
         target.h[next] = materialPair.secondJ();
         frame.branches[cell] = materialPair.firstBranch();
         target.branches[next] = materialPair.secondBranch();
-        setWaiting(frame, cell, materialPair.firstWaiting());
-        setWaiting(target, next, materialPair.secondWaiting());
+        boolean firstNowWaiting = materialPair.firstWaiting();
+        boolean secondNowWaiting = materialPair.secondWaiting();
+        setWaiting(frame, cell, firstNowWaiting);
+        setWaiting(target, next, secondNowWaiting);
+        if (!firstNowWaiting || materialPair.firstBranch() != prevFirstBranch) {
+            setVetoed(frame, cell, false);
+            if (!firstNowWaiting && firstWasWaiting) {
+                tile.clearWorkingRequest(cell);
+            }
+        }
+        if (!secondNowWaiting || materialPair.secondBranch() != prevSecondBranch) {
+            setVetoed(target, next, false);
+            if (!secondNowWaiting && secondWasWaiting) {
+                other.clearWorkingRequest(next);
+            }
+        }
         pairUpdates += materialPair.updates();
     }
 
@@ -2050,7 +2183,7 @@ public final class TiledThermalField implements AutoCloseable {
 
     private void exchangeEnvironment(Tile tile, Frame frame, int cell, double boundaryConductance) {
         double conductance = boundaryConductance * windScale;
-        if (conductance == 0.0D || waiting(frame, cell)) {
+        if (conductance == 0.0D) {
             return;
         }
         MaterialThermalLaw cellLaw = law(frame.signatures[cell]);
@@ -2062,14 +2195,21 @@ public final class TiledThermalField implements AutoCloseable {
             frame.h[cell] = airBoundary.enthalpyJ();
         } else {
             double remaining = halfSeconds;
+            boolean initialWaiting = waiting(frame, cell);
+            boolean wasWaiting = initialWaiting;
             for (int part = 0; part < 6 && remaining > 0.0D; part++) {
-                double delta = bath - cellLaw.temperatureC(frame.h[cell], frame.branches[cell]);
+                byte currentBranch = frame.branches[cell];
+                double delta = bath - cellLaw.temperatureC(frame.h[cell], currentBranch);
                 if (delta == 0.0D) {
                     break;
                 }
                 double direction = Math.signum(delta);
-                byte branch = frame.branches[cell] = cellLaw.selectBranch(frame.h[cell], frame.branches[cell], direction);
+                byte branch = cellLaw.selectBranch(frame.h[cell], currentBranch, direction);
                 double limit = cellLaw.energyLimitJ(frame.h[cell], branch, direction);
+                if (limit == 0.0D) {
+                    break;
+                }
+                frame.branches[cell] = branch;
                 double slope = cellLaw.slopeKPerJ(frame.h[cell], branch);
                 double absDelta = Math.abs(delta);
                 double requested = ThermalExchangeKernel.relaxSegmentRequestedJ(absDelta, slope, conductance, remaining);
@@ -2079,12 +2219,21 @@ public final class TiledThermalField implements AutoCloseable {
                 }
                 frame.h[cell] += direction * amount;
                 MaterialThermalLaw.Transition transition = cellLaw.transition(branch);
-                setWaiting(frame, cell, transition != null && transition.complete(frame.h[cell]));
-                if (amount == requested || waiting(frame, cell)) {
+                boolean stillWaiting = transition != null
+                        && transition.stillWaiting(frame.h[cell], wasWaiting && branch == currentBranch);
+                setWaiting(frame, cell, stillWaiting);
+                if (!stillWaiting || branch != currentBranch) {
+                    setVetoed(frame, cell, false);
+                }
+                wasWaiting = stillWaiting;
+                if (amount == requested) {
                     break;
                 }
                 double elapsed = ThermalExchangeKernel.relaxSegmentElapsedSeconds(absDelta, slope, conductance, amount);
                 remaining = Math.max(0.0D, remaining - elapsed);
+            }
+            if (initialWaiting && !waiting(frame, cell)) {
+                tile.clearWorkingRequest(cell);
             }
         }
         trialExternalJ += oldJ - frame.h[cell];
@@ -2192,6 +2341,7 @@ public final class TiledThermalField implements AutoCloseable {
         frame.branches[cell] = branch;
         MaterialThermalLaw.Transition edge = law(frame.signatures[cell]).transition(branch);
         setWaiting(frame, cell, edge != null && edge.complete(energy));
+        setVetoed(frame, cell, false);
     }
 
     public synchronized void cancel() {
@@ -2234,6 +2384,8 @@ public final class TiledThermalField implements AutoCloseable {
         out.requestSequence = tile.requestAt(cell);
         out.materialStateId = material ? signatures.materialStateId(signature) : -1;
         out.materialGeneration = material ? tile.materialGenerations[cell] : 0;
+        out.waiting = waiting(frame, cell);
+        out.vetoed = vetoed(frame, cell);
         return true;
     }
 
@@ -2262,6 +2414,8 @@ public final class TiledThermalField implements AutoCloseable {
                 out.materialStateId = -1;
                 out.materialGeneration = 0;
                 out.requestSequence = 0L;
+                out.waiting = false;
+                out.vetoed = false;
                 return true;
             }
             return sampleNearestAirNeighbor(bx, by, bz, fx, fy, fz, out);
@@ -2291,6 +2445,8 @@ public final class TiledThermalField implements AutoCloseable {
         out.materialStateId = -1;
         out.materialGeneration = 0;
         out.requestSequence = 0L;
+        out.waiting = false;
+        out.vetoed = false;
         return true;
     }
 
@@ -2412,6 +2568,7 @@ public final class TiledThermalField implements AutoCloseable {
         frame.h[cell] = enthalpyJ;
         frame.branches[cell] = branch;
         setWaiting(frame, cell, waiting);
+        setVetoed(frame, cell, false);
         tile.setRequest(cell, requestSequence);
         tile.mutationRevision++;
         notifyResidency(tile);
@@ -2583,6 +2740,7 @@ public final class TiledThermalField implements AutoCloseable {
                 frame.branches[cell] = branches[pageCell];
                 MaterialThermalLaw.Transition edge = cellLaw.transition(frame.branches[cell]);
                 setWaiting(frame, cell, edge != null && edge.complete(frame.h[cell]));
+                setVetoed(frame, cell, false);
             }
         }
         if (savedAir != null) {
@@ -2642,6 +2800,7 @@ public final class TiledThermalField implements AutoCloseable {
             frame.h[cell] = enthalpyJ;
             frame.branches[cell] = branch;
             setWaiting(frame, cell, isWaiting);
+            setVetoed(frame, cell, false);
         }
         tile.mutationRevision++;
         invalidateQueries();
@@ -2681,6 +2840,7 @@ public final class TiledThermalField implements AutoCloseable {
                 frame.h[cell] = restoredH;
                 frame.branches[cell] = branch;
                 setWaiting(frame, cell, isWaiting);
+                setVetoed(frame, cell, false);
             }
         }
         tile.mutationRevision++;
@@ -2707,11 +2867,12 @@ public final class TiledThermalField implements AutoCloseable {
         Frame frame = tile.current();
         for (int cell = ordinal * 64, end = cell + 64; cell < end; cell++) {
             MaterialThermalLaw cellLaw = law(frame.signatures[cell]);
-            if (cellLaw == null) {
+            if (cellLaw == null || isVetoEquilibrium(tile, frame, cell, cellLaw)) {
                 continue;
             }
             MaterialThermalLaw.Transition edge = cellLaw.transition(frame.branches[cell]);
-            if (waiting(frame, cell) || (edge != null && edge.progress(frame.h[cell]) > 0.0D)
+            if ((waiting(frame, cell) && !vetoed(frame, cell))
+                    || (edge != null && edge.progress(frame.h[cell]) > 0.0D && !vetoed(frame, cell))
                     || Math.abs(cellLaw.temperatureC(frame.h[cell], frame.branches[cell]) - tile.natural[cell]) >= thresholdC) {
                 return true;
             }
@@ -2729,7 +2890,7 @@ public final class TiledThermalField implements AutoCloseable {
         double max = 0.0D;
         for (int cell = ordinal * 64, end = cell + 64; cell < end; cell++) {
             MaterialThermalLaw cellLaw = law(frame.signatures[cell]);
-            if (cellLaw == null) {
+            if (cellLaw == null || isVetoEquilibrium(tile, frame, cell, cellLaw)) {
                 continue;
             }
             double departure = Math.abs(cellLaw.temperatureC(frame.h[cell], frame.branches[cell]) - tile.natural[cell]);
@@ -2817,7 +2978,7 @@ public final class TiledThermalField implements AutoCloseable {
         double max = 0.0D;
         for (int cell = 0; cell < frame.h.length; cell++) {
             MaterialThermalLaw cellLaw = law(frame.signatures[cell]);
-            if (cellLaw == null) {
+            if (cellLaw == null || isVetoEquilibrium(tile, frame, cell, cellLaw)) {
                 continue;
             }
             double departure = Math.abs(cellLaw.temperatureC(frame.h[cell], frame.branches[cell]) - tile.natural[cell]);
@@ -2835,11 +2996,11 @@ public final class TiledThermalField implements AutoCloseable {
             return false;
         }
         Frame frame = tile.current();
-        if (frame.waiting[ordinal] != 0L) {
+        if ((frame.waiting[ordinal] & ~frame.vetoed[ordinal]) != 0L) {
             return true;
         }
         for (int cell = ordinal * 64, end = cell + 64; cell < end; cell++) {
-            if (frame.branches[cell] != MaterialThermalLaw.SENSIBLE) {
+            if (frame.branches[cell] != MaterialThermalLaw.SENSIBLE && !vetoed(frame, cell)) {
                 MaterialThermalLaw cellLaw = law(frame.signatures[cell]);
                 MaterialThermalLaw.Transition edge = cellLaw == null ? null : cellLaw.transition(frame.branches[cell]);
                 if (edge != null && edge.progress(frame.h[cell]) > 0.0D) {
@@ -2903,7 +3064,7 @@ public final class TiledThermalField implements AutoCloseable {
         long phaseMask = 0L;
         for (int ordinal = 0; ordinal < brickCount; ordinal++) {
             int brick = Byte.toUnsignedInt(tile.brickIds[ordinal]);
-            boolean phase = frame.waiting[ordinal] != 0L;
+            boolean phase = (frame.waiting[ordinal] & ~frame.vetoed[ordinal]) != 0L;
             double maxDep = 0.0D;
             double f0 = 0.0D;
             double f1 = 0.0D;
@@ -2916,11 +3077,11 @@ public final class TiledThermalField implements AutoCloseable {
                 int cell = base + local;
                 int sig = frame.signatures[cell];
                 MaterialThermalLaw cellLaw = law(sig);
-                if (cellLaw == null) {
+                if (cellLaw == null || isVetoEquilibrium(tile, frame, cell, cellLaw)) {
                     continue;
                 }
                 byte branch = frame.branches[cell];
-                if (!phase && branch != MaterialThermalLaw.SENSIBLE) {
+                if (!phase && branch != MaterialThermalLaw.SENSIBLE && !vetoed(frame, cell)) {
                     MaterialThermalLaw.Transition edge = cellLaw.transition(branch);
                     if (edge != null && edge.progress(frame.h[cell]) > 0.0D) {
                         phase = true;
@@ -3058,18 +3219,18 @@ public final class TiledThermalField implements AutoCloseable {
         for (int ordinal = 0; ordinal < brickCount; ordinal++) {
             int brick = Byte.toUnsignedInt(tile.brickIds[ordinal]);
             long bit = 1L << brick;
-            boolean keep = frame.waiting[ordinal] != 0L;
+            boolean keep = (frame.waiting[ordinal] & ~frame.vetoed[ordinal]) != 0L;
             int faces = 0;
             int base = ordinal * 64;
             for (int local = 0; local < 64; local++) {
                 int cell = base + local;
                 int sig = frame.signatures[cell];
                 MaterialThermalLaw cellLaw = law(sig);
-                if (cellLaw == null) {
+                if (cellLaw == null || isVetoEquilibrium(tile, frame, cell, cellLaw)) {
                     continue;
                 }
                 byte branch = frame.branches[cell];
-                if (!keep && branch != MaterialThermalLaw.SENSIBLE) {
+                if (!keep && branch != MaterialThermalLaw.SENSIBLE && !vetoed(frame, cell)) {
                     MaterialThermalLaw.Transition edge = cellLaw.transition(branch);
                     if (edge != null && edge.progress(frame.h[cell]) > 0.0D) {
                         keep = true;
@@ -3461,8 +3622,36 @@ public final class TiledThermalField implements AutoCloseable {
         if (waiting) {
             frame.waiting[cell >>> 6] |= 1L << (cell & 63);
         } else {
-            frame.waiting[cell >>> 6] &= ~(1L << (cell & 63));
+            long mask = ~(1L << (cell & 63));
+            frame.waiting[cell >>> 6] &= mask;
+            frame.vetoed[cell >>> 6] &= mask;
         }
+    }
+
+    private static boolean vetoed(Frame frame, int cell) {
+        return (frame.vetoed[cell >>> 6] & 1L << (cell & 63)) != 0L;
+    }
+
+    private static void setVetoed(Frame frame, int cell, boolean vetoed) {
+        if (vetoed) {
+            frame.vetoed[cell >>> 6] |= 1L << (cell & 63);
+        } else {
+            frame.vetoed[cell >>> 6] &= ~(1L << (cell & 63));
+        }
+    }
+
+    private static boolean isVetoEquilibrium(Tile tile, Frame frame, int cell, MaterialThermalLaw cellLaw) {
+        if (!waiting(frame, cell) || !vetoed(frame, cell)) {
+            return false;
+        }
+        MaterialThermalLaw.Transition edge = cellLaw.transition(frame.branches[cell]);
+        if (edge == null || !edge.complete(frame.h[cell])) {
+            return false;
+        }
+        double natural = tile.natural[cell];
+        return edge.heating()
+                ? natural >= edge.transitionTemperatureC()
+                : natural <= edge.transitionTemperatureC();
     }
 
     private static int local(long position) {

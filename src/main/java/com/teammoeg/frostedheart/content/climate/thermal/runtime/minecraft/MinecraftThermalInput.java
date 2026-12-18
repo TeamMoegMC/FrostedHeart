@@ -338,7 +338,8 @@ public final class MinecraftThermalInput implements AutoCloseable {
             if (field.commit()) {
                 infraredEpoch++;
                 inFlightCut = null;
-                phaseController.collectFromField(field);
+                phaseController.syncFieldVetoes(field);
+                phaseController.collectFromField(field, residency);
             }
         }
         if (field.idle() && !worker.isStepInFlight() && residency.hasPendingRetirements()) {
@@ -350,6 +351,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
 
         if (field.idle() && !worker.isStepInFlight()) {
             drainPhaseIntents();
+            phaseController.syncFieldVetoes(field);
             environment.tick(gameTick, field);
             maybeStartNextCut(gameTick);
         }
@@ -431,6 +433,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
             worker = new ThermalDimensionWorker(level.dimension().location().getPath(), field);
             residency.close();
             residency = new SectionResidencyManager(level, this, profiles, field, MEMORY, MAXIMUM_SECTIONS, environment);
+            phaseController.clear();
             lastCutTick = Long.MIN_VALUE;
         } catch (RuntimeException failure) {
             FHMain.LOGGER.error("Failed to restart thermal worker for dimension {}", level.dimension().location(), failure);
@@ -458,7 +461,9 @@ public final class MinecraftThermalInput implements AutoCloseable {
         while (!pendingPhaseIntents.isEmpty()) {
             PhaseIntent intent = pendingPhaseIntents.removeFirst();
             pendingPhaseIntentPositions.remove(intent.position());
-            field.forcePhaseIntent(intent.position(), intent.stateId(), intent.branch());
+            if (field.forcePhaseIntent(intent.position(), intent.stateId(), intent.branch())) {
+                phaseController.onPhaseForced(intent.position());
+            }
         }
     }
 
@@ -661,9 +666,18 @@ public final class MinecraftThermalInput implements AutoCloseable {
 
     private void invalidateSectionDependents(long sectionKey, long gameTick) {
         physicalSources.invalidateSection(sectionKey, gameTick);
+        phaseController.onSectionResynced(sectionKey);
         if (blockRadiation != null) {
             blockRadiation.onSectionIdentityReplaced(sectionKey);
         }
+    }
+
+    void onSectionRetired(long sectionKey) {
+        phaseController.onSectionRetired(sectionKey);
+    }
+
+    void onBricksDropped(long sectionKey, long droppedBricksMask) {
+        phaseController.onBricksDropped(sectionKey, droppedBricksMask);
     }
 
     @Override
@@ -678,6 +692,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         unloadFlushedChunks.clear();
         pendingPhaseIntents.clear();
         pendingPhaseIntentPositions.clear();
+        phaseController.clear();
         pendingSourceChunks.clear();
         worker.close();
         inFlightCut = null;
@@ -1369,6 +1384,9 @@ public final class MinecraftThermalInput implements AutoCloseable {
                     flags |= MinecraftThermalProfiles.TOPOLOGY_MUTATION;
                 }
             }
+            if (oldState != newState) {
+                input.phaseController.onBlockEdited(BlockPos.asLong(worldX, worldY, worldZ));
+            }
             if ((flags & MinecraftThermalProfiles.TOPOLOGY_MUTATION) != 0) {
                 int localBlock = localX | (localZ << 4) | (localY << 8);
                 owner.recordCellEdit(localBlock, newSignature, cause);
@@ -1428,6 +1446,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
             input.inFlightCut.markChunkUnloaded(chunkKey);
         }
         input.physicalSources.discardPendingForChunk(chunkKey);
+        input.phaseController.onChunkUnload(chunk.getPos().x, chunk.getPos().z, chunk.getMinSection(), chunk.getSections().length);
         input.residency.onChunkUnload(chunk);
         input.pendingSourceChunks.remove(chunkKey);
         if (input.blockRadiation != null) {
@@ -1788,6 +1807,10 @@ public final class MinecraftThermalInput implements AutoCloseable {
 
     ThermalSourceRegistry physicalSourcesForTest() {
         return physicalSources;
+    }
+
+    MinecraftPhaseController phaseControllerForTest() {
+        return phaseController;
     }
 
     boolean workerIdleForTest() {

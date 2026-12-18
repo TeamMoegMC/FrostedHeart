@@ -72,6 +72,7 @@ public final class ThermalHeadlessValidationMain {
         runCheck("realWorkerConcurrencyAndCancelConservation", ThermalHeadlessValidationMain::checkRealWorkerConcurrencyAndCancelConservation, failures);
         runCheck("synthetic3200SectionCapacity", ThermalHeadlessValidationMain::checkSynthetic3200SectionCapacity, failures);
         runCheck("workerResidencySummaryParity", ThermalHeadlessValidationMain::checkWorkerResidencySummaryParity, failures);
+        runCheck("directionalWaitingAndVetoResidencyParity", ThermalHeadlessValidationMain::checkDirectionalWaitingAndVetoResidencyParity, failures);
         runCheck("weakReferenceChunkGcCheck", ThermalHeadlessValidationMain::checkWeakReferenceChunkGc, failures);
 
         if (!failures.isEmpty()) {
@@ -778,6 +779,189 @@ public final class ThermalHeadlessValidationMain {
         }
     }
 
+    private static void checkDirectionalWaitingAndVetoResidencyParity() {
+        // 1. Kernel directional waiting + exact conservation + hysteresis.
+        MaterialThermalLaw.Transition cooling = new MaterialThermalLaw.Transition(9, -10.0D, 162_000.0D, -66_000.0D);
+        MaterialThermalLaw dirtLaw = new MaterialThermalLaw(6_600.0D, 228_000.0D, null, cooling);
+        MaterialThermalLaw airLaw = MaterialThermalLaw.sensible(1_200.0D);
+        ThermalExchangeKernel.MutableMaterialPairResult out = new ThermalExchangeKernel.MutableMaterialPairResult();
+
+        double waitingH = cooling.targetEnthalpyJ();
+        double coldAirH = airLaw.enthalpyAtTemperature(-20.0D);
+        ThermalExchangeKernel.exchangeMaterialsInto(
+                dirtLaw, waitingH, MaterialThermalLaw.COOLING, true,
+                airLaw, coldAirH, MaterialThermalLaw.SENSIBLE, false,
+                20.0D, 1.0D, out);
+        assertNear(waitingH, out.firstJ(), 1e-12D, "Waiting cooling cell must not cool past targetEnthalpyJ");
+        assertNear(coldAirH, out.secondJ(), 1e-12D, "Colder partner must not gain energy from clamped cell");
+        if (!out.firstWaiting()) {
+            throw new AssertionError("Clamped waiting cooling cell must remain waiting");
+        }
+
+        // Tiny warming perturbation (< 2% latent heat) stays waiting (hysteresis) while conserving exact energy.
+        double slightlyWarmAirH = airLaw.enthalpyAtTemperature(-9.5D);
+        double totalBeforeTiny = waitingH + slightlyWarmAirH;
+        ThermalExchangeKernel.exchangeMaterialsInto(
+                dirtLaw, waitingH, MaterialThermalLaw.COOLING, true,
+                airLaw, slightlyWarmAirH, MaterialThermalLaw.SENSIBLE, false,
+                2.0D, 0.5D, out);
+        assertNear(totalBeforeTiny, out.firstJ() + out.secondJ(), 1e-9D, "Tiny retreat must conserve exact energy");
+        if (!(out.firstJ() > waitingH)) {
+            throw new AssertionError("Directional waiting must allow warming retreat: " + out.firstJ());
+        }
+        if (!out.firstWaiting()) {
+            throw new AssertionError("Tiny warming retreat inside hysteresis band must preserve waiting state");
+        }
+
+        // Larger warming (> 2% latent heat) clears waiting while conserving exact energy.
+        double hotAirH = airLaw.enthalpyAtTemperature(80.0D);
+        double totalBeforeLarge = waitingH + hotAirH;
+        ThermalExchangeKernel.exchangeMaterialsInto(
+                dirtLaw, waitingH, MaterialThermalLaw.COOLING, true,
+                airLaw, hotAirH, MaterialThermalLaw.SENSIBLE, false,
+                200.0D, 1.0D, out);
+        assertNear(totalBeforeLarge, out.firstJ() + out.secondJ(), 1e-9D, "Warming retreat must conserve exact energy");
+        if (out.firstWaiting()) {
+            throw new AssertionError("Substantial warming retreat must clear waiting state: progress="
+                    + cooling.progress(out.firstJ()));
+        }
+
+        // 2. Field-level veto equilibrium residency parity + requestSequence stability under hysteresis.
+        MaterialBoundaryRegistry materials = new MaterialBoundaryRegistry(List.of(
+                new MaterialBoundaryRegistry.Profile(1, 0.5D, 10.0D, dirtLaw)));
+        ThermalSignatureTable.Builder sigBuilder = ThermalSignatureTable.builder();
+        int airSig = sigBuilder.intern(new ResolvedThermalSignature(100, 0, 0, 0, true, -1, 0, 100, 100));
+        int dirtSig = sigBuilder.intern(new ResolvedThermalSignature(0, 1, 77, 63, false, 1,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        ThermalSignatureTable signatures = sigBuilder.build();
+        ThermalMemoryBudget budget = new ThermalMemoryBudget(64L * 1024L * 1024L);
+        long sec = SectionPos.asLong(0, 0, 0);
+        int[] captured = new int[4096];
+        Arrays.fill(captured, airSig);
+        captured[0] = dirtSig; // (0,0,0) = dirt in brick 0
+        try (TiledThermalField field = new TiledThermalField(
+                budget, signatures, materials, 1_200.0D, 1.0D, 0.0D, 0.0D, 8, 0L, null)) {
+            if (!field.admit(sec, captured, 1L, -20.0D)) {
+                throw new AssertionError("Failed to admit test tile");
+            }
+            long dirtPos = BlockPos.asLong(0, 0, 0);
+            if (!field.forcePhaseIntent(dirtPos, 77, MaterialThermalLaw.COOLING)) {
+                throw new AssertionError("Failed to arm cooling phase");
+            }
+            TiledThermalField.Sample sample = new TiledThermalField.Sample();
+            if (!field.read(dirtPos, true, sample) || !sample.waiting() || sample.requestSequence() <= 0L) {
+                throw new AssertionError("Armed cell must be waiting with positive requestSequence");
+            }
+            int gen = sample.materialGeneration();
+            long initialSeq = sample.requestSequence();
+            if (!field.setPhaseVetoed(dirtPos, gen, MaterialThermalLaw.COOLING, true)) {
+                throw new AssertionError("setPhaseVetoed(true) must succeed on waiting cell");
+            }
+            // Step once with zero external input at -20 C ambient so worker summary builds with vetoed cell.
+            ConstantHeatStep idleStep = new ConstantHeatStep(1L, 0L, 20L, BlockPos.asLong(1, 0, 0), 0, 0.0D);
+            if (!field.begin(idleStep)) {
+                throw new AssertionError("Failed to begin idle step");
+            }
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!field.advance(deadline)) {
+                if (System.nanoTime() > deadline) {
+                    throw new AssertionError("Timed out advancing idle step");
+                }
+            }
+            if (!field.commit()) {
+                throw new AssertionError("Failed to commit idle step");
+            }
+            if (!field.hasValidResidencySummary(sec)) {
+                throw new AssertionError("Expected valid worker residency summary after commit");
+            }
+            TiledThermalField.ResidencyAnalysis summaryOut = new TiledThermalField.ResidencyAnalysis();
+            TiledThermalField.ResidencyAnalysis directOut = new TiledThermalField.ResidencyAnalysis();
+            field.analyzeSectionResidency(sec, 0.5D, 0.25D, summaryOut);
+            field.analyzeSectionResidencyDirect(sec, 0.5D, 0.25D, directOut);
+            if (summaryOut.activeOrPhaseMask != 0L || directOut.activeOrPhaseMask != 0L) {
+                throw new AssertionError("Equilibrium vetoed dirt at -20 C must not pin residency: summary="
+                        + summaryOut.activeOrPhaseMask + ", direct=" + directOut.activeOrPhaseMask);
+            }
+            if (summaryOut.expandBrickMask != 0L || directOut.expandBrickMask != 0L) {
+                throw new AssertionError("Equilibrium vetoed dirt must not expand residency");
+            }
+            if (field.sectionMaxDepartureC(sec) != 0.0D) {
+                throw new AssertionError("Equilibrium vetoed dirt must report 0 departure: " + field.sectionMaxDepartureC(sec));
+            }
+            int[] collected = {0};
+            field.collectCompletedPhaseRequests((pos, s, g, p, st, b, t, h, seq) -> collected[0]++);
+            if (collected[0] != 0) {
+                throw new AssertionError("Vetoed cell must be skipped by collectCompletedPhaseRequests");
+            }
+            // Tiny heat deposit (< 1% latent) preserves waiting + requestSequence.
+            ConstantHeatStep tinyWarmWithGen = new ConstantHeatStep(2L, 20L, 40L, dirtPos, -1, 1_000.0D, gen);
+            if (!field.begin(tinyWarmWithGen)) {
+                throw new AssertionError("Failed to begin tiny warm step");
+            }
+            deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!field.advance(deadline)) {
+                if (System.nanoTime() > deadline) {
+                    throw new AssertionError("Timed out advancing tiny warm step");
+                }
+            }
+            field.commit();
+            if (!field.read(dirtPos, true, sample) || !sample.waiting() || sample.requestSequence() != initialSeq) {
+                throw new AssertionError("Tiny warm deposit must preserve waiting and requestSequence: waiting="
+                        + sample.waiting() + ", seq=" + sample.requestSequence() + ", initial=" + initialSeq);
+            }
+            // Large heat deposit (> 5% latent) retreats out of waiting, clearing vetoed and requestSequence.
+            ConstantHeatStep largeWarm = new ConstantHeatStep(3L, 40L, 60L, dirtPos, -1, 20_000.0D, gen);
+            if (!field.begin(largeWarm)) {
+                throw new AssertionError("Failed to begin large warm step");
+            }
+            deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!field.advance(deadline)) {
+                if (System.nanoTime() > deadline) {
+                    throw new AssertionError("Timed out advancing large warm step");
+                }
+            }
+            field.commit();
+            if (!field.read(dirtPos, true, sample) || sample.waiting() || sample.vetoed() || sample.requestSequence() != 0L) {
+                throw new AssertionError("Large warm deposit must clear waiting, vetoed, and requestSequence: waiting="
+                        + sample.waiting() + ", vetoed=" + sample.vetoed() + ", seq=" + sample.requestSequence());
+            }
+            // Verify cold admission past targetEnthalpyJ initializes waiting=true immediately, and clearSectionPhaseVetoes clears veto bits.
+            long coldSec = SectionPos.asLong(1, 0, 0);
+            if (!field.admit(coldSec, captured, 1L, -50.0D)) {
+                throw new AssertionError("Failed to admit cold section");
+            }
+            long coldDirtPos = BlockPos.asLong(16, 0, 0);
+            if (!field.read(coldDirtPos, true, sample) || !sample.waiting()) {
+                throw new AssertionError("Cold admission past targetEnthalpyJ must initialize waiting=true");
+            }
+            int coldGen = sample.materialGeneration();
+            if (!field.setPhaseVetoed(coldDirtPos, coldGen, MaterialThermalLaw.COOLING, true)) {
+                throw new AssertionError("Failed to mark cold dirt vetoed");
+            }
+            if (!field.clearSectionPhaseVetoes(coldSec)) {
+                throw new AssertionError("clearSectionPhaseVetoes must succeed on idle field");
+            }
+            if (!field.read(coldDirtPos, true, sample) || sample.vetoed()) {
+                throw new AssertionError("clearSectionPhaseVetoes must clear veto bit on cold cell");
+            }
+        }
+        // 3. Verify ThermalAnalyticFieldIndex.revision() bumps on real changes and stays steady on no-op upserts.
+        ThermalAnalyticFieldIndex revIndex = new ThermalAnalyticFieldIndex();
+        ResourceLocation revProvider = new ResourceLocation("frostedheart", "rev_test");
+        ThermalFieldKey revKey = new ThermalFieldKey(revProvider, 1L, 0L, 0);
+        long rev0 = revIndex.revision();
+        revIndex.upsertSphere(revKey, 10, ThermalAnalyticField.CombineMode.FLOOR_FROM_NATURAL, 0.0D, 0.0D, 0.0D, 8.0D, 20.0D);
+        long rev1 = revIndex.revision();
+        revIndex.upsertSphere(revKey, 10, ThermalAnalyticField.CombineMode.FLOOR_FROM_NATURAL, 0.0D, 0.0D, 0.0D, 8.0D, 20.0D);
+        long rev2 = revIndex.revision();
+        revIndex.remove(revKey);
+        long rev3 = revIndex.revision();
+        if (!(rev1 > rev0 && rev2 == rev1 && rev3 > rev2)) {
+            throw new AssertionError("Analytic field revision must bump only on real changes: "
+                    + rev0 + " -> " + rev1 + " -> " + rev2 + " -> " + rev3);
+        }
+    }
+
     private static final class ConstantHeatStep implements ThermalHeatStep {
         private final long sequence;
         private final long fromTick;
@@ -785,17 +969,23 @@ public final class ThermalHeadlessValidationMain {
         private final long position;
         private final int face;
         private final double joules;
+        private final int generation;
         double deferred;
         boolean committed;
         boolean cancelled;
 
         ConstantHeatStep(long sequence, long fromTick, long toTick, long position, int face, double joules) {
+            this(sequence, fromTick, toTick, position, face, joules, 0);
+        }
+
+        ConstantHeatStep(long sequence, long fromTick, long toTick, long position, int face, double joules, int generation) {
             this.sequence = sequence;
             this.fromTick = fromTick;
             this.toTick = toTick;
             this.position = position;
             this.face = face;
             this.joules = joules;
+            this.generation = generation;
         }
 
         @Override public long sequence() { return sequence; }
@@ -803,7 +993,7 @@ public final class ThermalHeadlessValidationMain {
         @Override public long toTick() { return toTick; }
         @Override public int size() { return joules == 0.0D ? 0 : 1; }
         @Override public long position(int slot) { return position; }
-        @Override public int materialGeneration(int slot) { return 0; }
+        @Override public int materialGeneration(int slot) { return generation; }
         @Override public int face(int slot) { return face; }
         @Override public double joules(int slot) { return joules; }
         @Override public double pendingJoules(int slot) { return 0.0D; }
@@ -819,7 +1009,7 @@ public final class ThermalHeadlessValidationMain {
     }
 
     private static void assertNear(double expected, double actual, double tolerance, String label) {
-        if (Math.abs(expected - actual) > tolerance) {
+        if (!(Math.abs(expected - actual) <= tolerance)) {
             throw new AssertionError(label + ": expected=" + expected + ", actual=" + actual);
         }
     }

@@ -216,6 +216,7 @@ public final class SectionResidencyManager implements AutoCloseable {
             long sec = it.nextLong();
             environment.untrack(sec);
             field.retire(sec);
+            input.onSectionRetired(sec);
             brickCooldowns.remove(sec);
             dirtyMixingSections.remove(sec);
         }
@@ -311,6 +312,7 @@ public final class SectionResidencyManager implements AutoCloseable {
                     retireSection(sec);
                     retiredSections++;
                 } else if (field.shrink(sec, keepMask)) {
+                    input.onBricksDropped(sec, dropping);
                     ThermalSectionTracker tracker = trackers.get(sec);
                     if (tracker != null) {
                         tracker.setResidentBricks(keepMask);
@@ -547,6 +549,7 @@ public final class SectionResidencyManager implements AutoCloseable {
     private void retireSection(long sectionKey) {
         environment.untrack(sectionKey);
         field.retire(sectionKey);
+        input.onSectionRetired(sectionKey);
         detachSection(sectionKey);
         maintainAdmitTick = Long.MIN_VALUE;
     }

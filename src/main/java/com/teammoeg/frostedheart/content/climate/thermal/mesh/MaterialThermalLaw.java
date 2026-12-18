@@ -153,8 +153,17 @@ public record MaterialThermalLaw(
             return targetEnthalpyJ > sourceEnthalpyJ;
         }
 
+        public static final double WAITING_RELEASE_PROGRESS = 0.98D;
+
         public boolean complete(double enthalpyJ) {
             return heating() ? enthalpyJ >= targetEnthalpyJ : enthalpyJ <= targetEnthalpyJ;
+        }
+
+        public boolean stillWaiting(double enthalpyJ, boolean wasWaiting) {
+            if (complete(enthalpyJ)) {
+                return true;
+            }
+            return wasWaiting && progress(enthalpyJ) > WAITING_RELEASE_PROGRESS;
         }
     }
 }
