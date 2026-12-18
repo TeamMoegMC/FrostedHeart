@@ -84,6 +84,8 @@ final class TownItemLimitsPanel extends UILayer {
         if (ticks > 0 && !ruleChange && counts.equals(updated)) return;
         counts.clear();
         counts.putAll(updated);
+        if (selected != null && rules.containsKey(selected) && !stock.itemLimits().containsKey(selected))
+            clearLimit();
         rules = stock.itemLimits();
         if (ticks == 0 || ruleChange && limitedOnly) filter();
         else if (!byName) sortChoices();
@@ -107,6 +109,11 @@ final class TownItemLimitsPanel extends UILayer {
 
     private static Component label(String key) {
         return Component.translatable("gui.frostedheart.limits." + key);
+    }
+
+    private void clearLimit() {
+        amount = "";
+        destroy = false;
     }
 
     private void select(ResourceLocation id) {
@@ -185,17 +192,18 @@ final class TownItemLimitsPanel extends UILayer {
         BoardDraw.textRight(g, Component.literal((int) (ratio * 100) + "%"), x + w, y + 56, INK);
         g.fill(x, y + 68, x + w, y + 73, 0xffd8d5c9);
         g.fill(x, y + 68, x + (int) (w * ratio), y + 73, max >= 0 && count > max ? RED : GREEN_FILL);
-        BoardDraw.text(g, label("destroy"), x, y + 82, w - 33, INK);
+        BoardDraw.text(g, label("destroy"), x, y + 82, w - 33, max < 0 ? FAINT : INK);
         int sx = x + w - 30;
-        g.fill(sx, y + 79, sx + 30, y + 94, destroy ? RED : MUTED);
+        g.fill(sx, y + 79, sx + 30, y + 94, max < 0 ? FAINT : destroy ? RED : MUTED);
         int knob = sx + (destroy ? 17 : 2);
         g.fill(knob, y + 81, knob + 11, y + 92, 0xfffaf7ea);
         BoardDraw.textCentered(g, label(destroy ? "on" : "off"), sx + (destroy ? 9 : 21), y + 83, 0xffffffff);
-        BoardDraw.wrapped(g, label(destroy ? "warning" : "reject"), x, y + 99, w, destroy ? RED : MUTED, 2);
+        BoardDraw.wrapped(g, label(max < 0 ? "reset_tip" : destroy ? "warning" : "reject"), x, y + 99, w, destroy ? RED : MUTED, 2);
         int bw = w / 2 - 2;
-        THEME.drawButton(g, x, y + 126, bw, 17, false, max >= 0);
+        boolean canSave = max >= 0 || rules.containsKey(selected);
+        THEME.drawButton(g, x, y + 126, bw, 17, false, canSave);
         THEME.drawButton(g, x + w - bw, y + 126, bw, 17, false, true);
-        BoardDraw.textCentered(g, label("save"), x + bw / 2, y + 131, max < 0 ? FAINT : GREEN);
+        BoardDraw.textCentered(g, label("save"), x + bw / 2, y + 131, canSave ? GREEN : FAINT);
         BoardDraw.textCentered(g, label("clear"), x + w - bw / 2, y + 131, INK);
     }
     private void drawGrid(GuiGraphics g, int x, int y, int w, int h) {
@@ -256,14 +264,13 @@ final class TownItemLimitsPanel extends UILayer {
             }
         } else if (selected != null && x >= 7 && x < w - 7) {
             if (y >= 34 && y < 50) editingAmount = replace = true;
-            if (y >= 79 && y < 94) destroy = !destroy;
+            if (y >= 79 && y < 94 && !amount.isEmpty()) destroy = !destroy;
             if (y >= 126 && y < 143) {
-                if (x < w / 2 - 2 && !amount.isEmpty())
-                    FHNetwork.INSTANCE.sendToServer(new TownItemLimitPacket(selected, Integer.parseInt(amount), destroy));
-                if (x >= w / 2 + 2) {
-                    FHNetwork.INSTANCE.sendToServer(new TownItemLimitPacket(selected, -1, false));
-                    amount = "";
-                    destroy = false;
+                boolean reset = x >= w / 2 + 2;
+                if (reset) clearLimit();
+                if (reset || x < w / 2 - 2 && (!amount.isEmpty() || rules.containsKey(selected))) {
+                    int maximum = amount.isEmpty() ? -1 : Integer.parseInt(amount);
+                    FHNetwork.INSTANCE.sendToServer(new TownItemLimitPacket(selected, maximum, destroy));
                 }
             }
         }
@@ -286,8 +293,10 @@ final class TownItemLimitsPanel extends UILayer {
 
     @Override public boolean onKeyPressed(int key, int scan, int mods) {
         if (key != GLFW.GLFW_KEY_BACKSPACE) return super.onKeyPressed(key, scan, mods);
-        if (editingAmount) amount = amount.substring(0, Math.max(0, amount.length() - 1));
-        else {
+        if (editingAmount) {
+            if (amount.length() <= 1) clearLimit();
+            else amount = amount.substring(0, amount.length() - 1);
+        } else {
             search = search.substring(0, Math.max(0, search.length() - 1));
             filter();
         }
