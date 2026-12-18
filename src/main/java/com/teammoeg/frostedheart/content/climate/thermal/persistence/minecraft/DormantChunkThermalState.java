@@ -90,6 +90,7 @@ public final class DormantChunkThermalState {
     private PendingHeatCheckpoint coldPending = PendingHeatCheckpoint.EMPTY;
     private long restorationPageFloor;
 
+    public PendingHeatCheckpoint pending() { return pending; }
     public PendingHeatCheckpoint coldPending() { return coldPending; }
     public long restorationPageFloor() { return restorationPageFloor; }
     public void restorationPageFloor(long floor) { if (restorationPageFloor == 0) restorationPageFloor = floor; }
@@ -122,6 +123,12 @@ public final class DormantChunkThermalState {
                 copy.materialEntries[index] = new MaterialSectionState.Editor(materialEntries[index].snapshot());
         }
         if (materialRevisions != null) copy.materialRevisions = materialRevisions.clone();
+        if (cachedNaturalTicks != null) {
+            copy.cachedNaturalTicks = cachedNaturalTicks.clone();
+        }
+        if (cachedNaturalTemperatures != null) {
+            copy.cachedNaturalTemperatures = cachedNaturalTemperatures.clone();
+        }
         copy.pending = pending; copy.coldPending = coldPending; copy.restorationPageFloor = restorationPageFloor;
         return copy;
     }
@@ -162,10 +169,14 @@ public final class DormantChunkThermalState {
                 SectionEntry entry = SectionEntry.decode(section);
                 if (entry != null) {
                     result.entries[index] = entry;
+                    result.setDecodedNatural(sectionY, entry.savedNaturalC);
                 }
                 if (section.contains("materials", Tag.TAG_COMPOUND)) {
                     result.replaceMaterials(
                             sectionY, MaterialSectionState.decode(section.getCompound("materials")));
+                }
+                if (section.contains("natural_c", Tag.TAG_DOUBLE)) {
+                    result.setDecodedNatural(sectionY, section.getDouble("natural_c"));
                 }
             }
             return result.isEmpty() ? null : result;
@@ -224,6 +235,12 @@ public final class DormantChunkThermalState {
                 section.putInt("y", minimumSectionY + index);
                 if (material != null) {
                     section.put("materials", material.encode());
+                    if (entry == null
+                            && cachedNaturalTicks != null
+                            && cachedNaturalTicks[index] != Long.MIN_VALUE
+                            && Double.isFinite(cachedNaturalTemperatures[index])) {
+                        section.putDouble("natural_c", cachedNaturalTemperatures[index]);
+                    }
                 }
                 sections.add(section);
             }
@@ -694,10 +711,34 @@ public final class DormantChunkThermalState {
 
     /** Only real captures rebase retained Air; serializing an unchanged checkpoint does not. */
     public double captureNatural(int sectionY, long tick, double naturalC) {
-        SectionEntry previous = entries[index(sectionY)];
+        int index = index(sectionY);
+        if (Double.isFinite(naturalC)) {
+            if (cachedNaturalTicks == null) {
+                cachedNaturalTicks = new long[entries.length];
+                cachedNaturalTemperatures = new double[entries.length];
+                Arrays.fill(cachedNaturalTicks, Long.MIN_VALUE);
+            }
+            cachedNaturalTemperatures[index] = naturalC;
+            cachedNaturalTicks[index] = Math.floorDiv(tick, CACHE_INTERVAL_TICKS) * CACHE_INTERVAL_TICKS;
+        }
+        SectionEntry previous = entries[index];
         return previous != null && previous.savedGameTick == tick
                 ? previous.savedNaturalC
                 : naturalC;
+    }
+
+    private void setDecodedNatural(int sectionY, double naturalC) {
+        if (!Double.isFinite(naturalC)) {
+            return;
+        }
+        int index = index(sectionY);
+        if (cachedNaturalTicks == null) {
+            cachedNaturalTicks = new long[entries.length];
+            cachedNaturalTemperatures = new double[entries.length];
+            Arrays.fill(cachedNaturalTicks, Long.MIN_VALUE);
+        }
+        cachedNaturalTemperatures[index] = naturalC;
+        cachedNaturalTicks[index] = Long.MIN_VALUE + 1L;
     }
 
     public boolean mergeAir(

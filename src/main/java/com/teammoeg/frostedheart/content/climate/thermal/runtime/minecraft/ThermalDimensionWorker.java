@@ -147,8 +147,7 @@ public final class ThermalDimensionWorker implements AutoCloseable {
                     int state = lifecycle.getAndSet(STATE_CLOSED);
                     if (state == STATE_ABANDONED) {
                         try {
-                            field.cancel();
-                            field.close();
+                            field.closeAbandoned();
                         } catch (Throwable ignored) {
                         }
                     }
@@ -157,8 +156,7 @@ public final class ThermalDimensionWorker implements AutoCloseable {
                 int state = lifecycle.getAndSet(STATE_CLOSED);
                 if (state == STATE_ABANDONED) {
                     try {
-                        field.cancel();
-                        field.close();
+                        field.closeAbandoned();
                     } catch (Throwable ignored) {
                     }
                 }

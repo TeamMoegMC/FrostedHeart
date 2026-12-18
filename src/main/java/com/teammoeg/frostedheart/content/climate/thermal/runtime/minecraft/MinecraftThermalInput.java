@@ -59,6 +59,7 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -66,6 +67,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.IntToDoubleFunction;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -204,8 +206,13 @@ public final class MinecraftThermalInput implements AutoCloseable {
     private final BlockPos.MutableBlockPos dormantPosition = new BlockPos.MutableBlockPos();
     private final LongArrayList saveSectionsScratch = new LongArrayList();
     private final int[] resyncSignaturesScratch = new int[4096];
+    private int saveNaturalSectionX;
+    private int saveNaturalSectionY;
+    private int saveNaturalSectionZ;
+    private final IntToDoubleFunction saveNaturalLookup;
     private static final int MAX_PENDING_PHASE_INTENTS_PER_TICK = 512;
     private final Set<ThermalSectionTracker> offThreadResyncOwners = ConcurrentHashMap.newKeySet();
+    private final Set<LevelChunk> unloadFlushedChunks = Collections.newSetFromMap(new IdentityHashMap<>());
     private final ArrayDeque<PhaseIntent> pendingPhaseIntents = new ArrayDeque<>();
     private final LongOpenHashSet pendingPhaseIntentPositions = new LongOpenHashSet();
     private final LongLinkedOpenHashSet pendingSourceChunks = new LongLinkedOpenHashSet();
@@ -231,6 +238,16 @@ public final class MinecraftThermalInput implements AutoCloseable {
 
     private MinecraftThermalInput(ServerLevel level, BlockPos center) {
         this.level = Objects.requireNonNull(level, "level");
+        this.saveNaturalLookup = local -> {
+            double natural = saveSnapshotScratch.naturalC[local];
+            if (Double.isFinite(natural)) {
+                return natural;
+            }
+            return WorldTemperature.naturalAir(this.level, dormantPosition.set(
+                    (saveNaturalSectionX << 4) + (local & 15),
+                    (saveNaturalSectionY << 4) + (local >>> 8),
+                    (saveNaturalSectionZ << 4) + ((local >>> 4) & 15)));
+        };
         this.mainThread = Thread.currentThread();
         this.dimensionGeneration = nextGeneration();
         this.profiles = MinecraftThermalProfiles.prepare();
@@ -324,6 +341,9 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 phaseController.collectFromField(field);
             }
         }
+        if (field.idle() && !worker.isStepInFlight() && residency.hasPendingRetirements()) {
+            residency.flushPendingRetirements();
+        }
 
         physicalSources.drainDeferredBlockResyncs(gameTick);
         drainPendingSources(gameTick);
@@ -355,6 +375,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         if (!cutDue) {
             return;
         }
+        unloadFlushedChunks.clear();
         residency.maintain(physicalSources, gameTick);
         if (field.tileCount() == 0) {
             lastCutTick = Long.MIN_VALUE;
@@ -380,17 +401,17 @@ public final class MinecraftThermalInput implements AutoCloseable {
 
     private void handleWorkerFailure(long gameTick) {
         FHMain.LOGGER.error("Recovering thermal worker after failure in dimension {}", level.dimension().location(), worker.failure());
-        ThermalDimensionWorker failedWorker = worker;
-        flushAllSectionsToDormant(gameTick);
-        if (inFlightCut != null && field.idle()) {
-            inFlightCut.cancel();
-        }
-        inFlightCut = null;
         if (workerRestarts >= MAX_WORKER_RESTARTS) {
             close();
             STARTUP_RETRIES.put(level, new StartupRetry(BlockPos.ZERO, gameTick + 200L));
             return;
         }
+        ThermalDimensionWorker failedWorker = worker;
+        flushAllSectionsToDormant(gameTick, false);
+        if (inFlightCut != null && field.idle()) {
+            inFlightCut.cancel();
+        }
+        inFlightCut = null;
         workerRestarts++;
         try {
             failedWorker.close();
@@ -515,20 +536,19 @@ public final class MinecraftThermalInput implements AutoCloseable {
         out.setRadiation(radiationSample.radiantFluxWPerM2());
     }
 
-    void flushSectionToDormant(LevelChunk chunk, long sectionKey, long bricks, long gameTick) {
-        if (bricks == 0L || !field.snapshotAccepted(sectionKey, saveSnapshotScratch)) {
-            return;
+    boolean flushSectionToDormant(LevelChunk chunk, long sectionKey, long bricks, long gameTick) {
+        if (bricks == 0L || !field.snapshot(sectionKey, saveSnapshotScratch)) {
+            return false;
         }
         ThermalSectionTracker tracker = residency.tracker(sectionKey);
         overlayTrackerEdits(tracker, saveSnapshotScratch);
         int sectionX = SectionPos.x(sectionKey);
         int sectionY = SectionPos.y(sectionKey);
         int sectionZ = SectionPos.z(sectionKey);
-        DormantChunkThermalState state = dormantState(chunk);
-        if (state == null) {
-            state = new DormantChunkThermalState(chunk.getMinSection(), chunk.getSections().length);
-            setDormantState(chunk, state);
-        }
+        DormantChunkThermalState previousState = dormantState(chunk);
+        DormantChunkThermalState state = previousState != null
+                ? previousState
+                : new DormantChunkThermalState(chunk.getMinSection(), chunk.getSections().length);
         dormantPosition.set(
                 SectionPos.sectionToBlockCoord(sectionX) + 8,
                 SectionPos.sectionToBlockCoord(sectionY) + 8,
@@ -540,7 +560,10 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 ? null
                 : new DormantChunkThermalState.SectionEntry(saveSnapshotScratch.sampleTick, airNatural, capturedAir);
         double rate = DormantThermalCooling.rate(dormantHalfLifeSeconds());
-        state.mergeAir(sectionY, airEntry, bricks, saveSnapshotScratch.sampleTick, airNatural, rate, airCaptureScratch);
+        boolean airChanged = state.mergeAir(sectionY, airEntry, bricks, saveSnapshotScratch.sampleTick, airNatural, rate, airCaptureScratch);
+        saveNaturalSectionX = sectionX;
+        saveNaturalSectionY = sectionY;
+        saveNaturalSectionZ = sectionZ;
         MaterialSectionState capturedMaterials = MaterialSectionState.captureCells(
                 saveSnapshotScratch.signatures,
                 saveSnapshotScratch.enthalpyJ,
@@ -550,13 +573,20 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 profiles.materials(),
                 materialCaptureScratch,
                 bricks,
-                WorldTemperature.sectionBackground(level, sectionKey, dormantPosition));
-        state.mergeMaterials(sectionY, capturedMaterials, bricks);
+                saveNaturalLookup);
+        boolean matChanged = state.mergeMaterials(sectionY, capturedMaterials, bricks);
         if (state.isEmpty()) {
-            setDormantState(chunk, null);
-        } else {
-            DormantThermalMaintenance.track(chunk);
+            if (previousState != null) {
+                setDormantState(chunk, null);
+                return true;
+            }
+            return false;
         }
+        if (previousState == null) {
+            setDormantState(chunk, state);
+        }
+        DormantThermalMaintenance.track(chunk);
+        return airChanged || matChanged || previousState == null;
     }
 
     private void overlayTrackerEdits(ThermalSectionTracker tracker, TiledThermalField.SectionSnapshot snapshot) {
@@ -585,31 +615,48 @@ public final class MinecraftThermalInput implements AutoCloseable {
         }
     }
 
-    private void flushChunkToDormant(LevelChunk chunk, long gameTick) {
+    private boolean flushChunkToDormant(LevelChunk chunk, long gameTick) {
+        return flushChunkToDormant(chunk, gameTick, false);
+    }
+
+    private boolean flushChunkToDormant(LevelChunk chunk, long gameTick, boolean preserveAsCold) {
         long chunkKey = chunk.getPos().toLong();
+        boolean changed = false;
         saveSectionsScratch.clear();
         field.forEachSectionInChunk(chunkKey, saveSectionsScratch::add);
         for (int i = 0; i < saveSectionsScratch.size(); i++) {
             long sec = saveSectionsScratch.getLong(i);
             long bricks = field.allocatedBricks(sec);
-            if (bricks != 0L) {
-                flushSectionToDormant(chunk, sec, bricks, gameTick);
+            if (bricks != 0L && flushSectionToDormant(chunk, sec, bricks, gameTick)) {
+                changed = true;
             }
         }
-        PendingHeatCheckpoint pending = physicalSources.capturePendingForChunk(chunkKey, gameTick, inFlightCut);
+        PendingHeatCheckpoint livePending = physicalSources.capturePendingForChunk(chunkKey, gameTick, inFlightCut);
         DormantChunkThermalState state = dormantState(chunk);
-        if (!pending.empty()) {
+        PendingHeatCheckpoint existingCold = state == null ? PendingHeatCheckpoint.EMPTY : state.coldPending();
+        PendingHeatCheckpoint combinedPending = PendingHeatCheckpoint.merge(existingCold, livePending);
+        PendingHeatCheckpoint nextCold = preserveAsCold ? combinedPending : existingCold;
+        if (!combinedPending.empty()) {
             if (state == null) {
                 state = new DormantChunkThermalState(chunk.getMinSection(), chunk.getSections().length);
                 setDormantState(chunk, state);
+                changed = true;
             }
-            state.setPending(pending, state.coldPending(), 0L);
+            if (state.pending() != combinedPending || state.coldPending() != nextCold) {
+                changed = true;
+            }
+            state.setPending(combinedPending, nextCold, 0L);
         } else if (state != null) {
-            state.setPending(PendingHeatCheckpoint.EMPTY, state.coldPending(), 0L);
+            if (!state.pending().empty() || !state.coldPending().empty()) {
+                changed = true;
+            }
+            state.setPending(PendingHeatCheckpoint.EMPTY, PendingHeatCheckpoint.EMPTY, 0L);
             if (state.isEmpty()) {
                 setDormantState(chunk, null);
+                changed = true;
             }
         }
+        return changed;
     }
 
     private void invalidateSectionDependents(long sectionKey, long gameTick) {
@@ -626,8 +673,9 @@ public final class MinecraftThermalInput implements AutoCloseable {
             return;
         }
         closed = true;
-        flushAllSectionsToDormant(level.getGameTime());
+        flushAllSectionsToDormant(level.getGameTime(), true);
         offThreadResyncOwners.clear();
+        unloadFlushedChunks.clear();
         pendingPhaseIntents.clear();
         pendingPhaseIntentPositions.clear();
         pendingSourceChunks.clear();
@@ -648,7 +696,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         }
     }
 
-    private void flushAllSectionsToDormant(long gameTick) {
+    private void flushAllSectionsToDormant(long gameTick, boolean preserveAsCold) {
         it.unimi.dsi.fastutil.longs.LongArrayList sections = new it.unimi.dsi.fastutil.longs.LongArrayList();
         field.forEachSection(sections::add);
         it.unimi.dsi.fastutil.longs.LongOpenHashSet chunks = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
@@ -656,12 +704,13 @@ public final class MinecraftThermalInput implements AutoCloseable {
             long sec = sections.getLong(i);
             chunks.add(ChunkPos.asLong(SectionPos.x(sec), SectionPos.z(sec)));
         }
+        physicalSources.forEachPendingChunk(inFlightCut, chunks::add);
         var it = chunks.iterator();
         while (it.hasNext()) {
             long chunkKey = it.nextLong();
             LevelChunk chunk = level.getChunkSource().getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey));
-            if (chunk != null) {
-                flushChunkToDormant(chunk, gameTick);
+            if (chunk != null && flushChunkToDormant(chunk, gameTick, preserveAsCold)) {
+                chunk.setUnsaved(true);
             }
         }
     }
@@ -1167,6 +1216,10 @@ public final class MinecraftThermalInput implements AutoCloseable {
         if (stored.hasMaterial(section, block)) {
             return;
         }
+        if (chunk.getLevel() instanceof ServerLevel level) {
+            stored.naturalTemperature(level, chunk.getPos().x, section, chunk.getPos().z,
+                    tick, DORMANT_QUERY_POSITION.get());
+        }
         stored.replaceMaterials(section, MaterialSectionState.startPhase(stored.materials(section), block,
                 Block.getId(blockState), law, energyJ, branch, tick));
         chunk.setUnsaved(true);
@@ -1347,6 +1400,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 return;
             }
         }
+        input.unloadFlushedChunks.remove(chunk);
         input.enqueueSourceDiscovery(chunk);
     }
 
@@ -1364,7 +1418,15 @@ public final class MinecraftThermalInput implements AutoCloseable {
         }
         long gameTick = level.getGameTime();
         input.physicalSources.onChunkUnload(chunkKey, gameTick);
-        input.flushChunkToDormant(chunk, gameTick);
+        boolean flushed = input.flushChunkToDormant(chunk, gameTick, true);
+        DormantChunkThermalState dormant = dormantState(chunk);
+        if (flushed || (dormant != null && !dormant.isEmpty())) {
+            chunk.setUnsaved(true);
+            input.unloadFlushedChunks.add(chunk);
+        }
+        if (input.inFlightCut != null) {
+            input.inFlightCut.markChunkUnloaded(chunkKey);
+        }
         input.physicalSources.discardPendingForChunk(chunkKey);
         input.residency.onChunkUnload(chunk);
         input.pendingSourceChunks.remove(chunkKey);
@@ -1605,9 +1667,21 @@ public final class MinecraftThermalInput implements AutoCloseable {
         if (chunk.getBlockState(position) != next) {
             return;
         }
-        if (BlockStatePhysicalSource.machineEmissionChanged(previous, next)
-                && level.getChunkSource().getChunkNow(position.getX() >> 4, position.getZ() >> 4) == chunk) {
-            resyncBlockSource(level, chunk, position, next);
+        if (BlockStatePhysicalSource.machineEmissionChanged(previous, next)) {
+            if (level.getChunkSource().getChunkNow(position.getX() >> 4, position.getZ() >> 4) == chunk) {
+                resyncBlockSource(level, chunk, position, next);
+            }
+        } else if (previous.hasBlockEntity()
+                || next.hasBlockEntity()
+                || BlockStatePhysicalSource.forState(previous) != null
+                || BlockStatePhysicalSource.forState(next) != null) {
+            MinecraftThermalInput input = active(level);
+            if (input != null
+                    && input.physicalSources.hasEmitterAt(position.asLong())
+                    && level.getChunkSource().getChunkNow(position.getX() >> 4, position.getZ() >> 4) == chunk) {
+                input.physicalSources.refreshCachedSourceState(
+                        position.getX(), position.getY(), position.getZ(), next);
+            }
         }
         DormantChunkThermalState stored = dormantState(chunk);
         int sectionY = SectionPos.blockToSectionCoord(position.getY());
@@ -1697,8 +1771,38 @@ public final class MinecraftThermalInput implements AutoCloseable {
     static void checkpointForSave(ServerLevel level, LevelChunk chunk) {
         MinecraftThermalInput input = active(level);
         if (input != null && level.getServer().isSameThread()) {
+            if (input.unloadFlushedChunks.remove(chunk)) {
+                return;
+            }
             input.flushChunkToDormant(chunk, level.getGameTime());
         }
+    }
+
+    TiledThermalField fieldForTest() {
+        return field;
+    }
+
+    SectionResidencyManager residencyForTest() {
+        return residency;
+    }
+
+    ThermalSourceRegistry physicalSourcesForTest() {
+        return physicalSources;
+    }
+
+    boolean workerIdleForTest() {
+        return field.idle() && !worker.isStepInFlight();
+    }
+
+    void drainPendingSourcesForChunkForTest(long chunkKey, long gameTick) {
+        int guard = 256;
+        while (pendingSourceChunks.contains(chunkKey) && guard-- > 0) {
+            drainPendingSources(gameTick);
+        }
+    }
+
+    void flushAllSectionsForTest(long gameTick, boolean preserveAsCold) {
+        flushAllSectionsToDormant(gameTick, preserveAsCold);
     }
 
     static void checkpointAllForStop() {

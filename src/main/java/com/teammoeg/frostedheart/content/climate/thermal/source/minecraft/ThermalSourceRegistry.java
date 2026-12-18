@@ -24,13 +24,13 @@ import com.teammoeg.frostedheart.content.climate.thermal.radiation.RadiationServ
 import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
 import com.teammoeg.frostedheart.content.climate.thermal.source.AirMixingRegion;
 import com.teammoeg.frostedheart.content.climate.thermal.source.ThermalHeatStep;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
+import java.util.function.LongConsumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
@@ -43,6 +43,9 @@ import net.minecraft.world.level.chunk.LevelChunk;
 public final class ThermalSourceRegistry implements RadiationService.SourceIndex, AutoCloseable {
     private static final double SECONDS_PER_TICK = 0.05D;
     private static final int MAX_PENDING_PER_CHUNK = 1024;
+    private static final long[] EMPTY_LONGS = new long[0];
+    private static final int[] EMPTY_INTS = new int[0];
+    private static final double[] EMPTY_DOUBLES = new double[0];
 
     private final ServerLevel level;
     private final MinecraftPhysicalSourceProfile campfireProfile;
@@ -50,10 +53,17 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
     private final Long2ObjectOpenHashMap<ActiveEmitter> emitters = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<ArrayList<ActiveEmitter>> emittersBySection = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<ArrayList<ActiveEmitter>> emittersByChunk = new Long2ObjectOpenHashMap<>();
-    private final Long2ObjectOpenHashMap<ArrayList<PendingRecord>> pendingByChunk = new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectOpenHashMap<ChunkPendingBucket> pendingByChunk = new Long2ObjectOpenHashMap<>();
     private final LongOpenHashSet deferredBlockResyncs = new LongOpenHashSet();
     private final LongOpenHashSet dirtyMixingSections = new LongOpenHashSet();
     private final LongArrayList expiredEmittersScratch = new LongArrayList();
+    private final LongArrayList cutChunkKeysScratch = new LongArrayList();
+    private final ArrayList<ChunkPendingBucket> cutBucketsScratch = new ArrayList<>();
+    private long[] cutPositionsScratch = new long[0];
+    private int[] cutFacesScratch = new int[0];
+    private int[] cutStateIdsScratch = new int[0];
+    private int[] cutGenerationsScratch = new int[0];
+    private byte[] cutActionsScratch = new byte[0];
     private final BlockPos.MutableBlockPos stateScratch = new BlockPos.MutableBlockPos();
     private long nextSourceRevision = 1L;
     private long mixingRevision = 1L;
@@ -77,6 +87,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         long paidUntilTick;
         long revision;
         boolean blockStateManaged;
+        int cachedSourceStateId = -1;
 
         ActiveEmitter(long sourceKey, int sourceX, int sourceY, int sourceZ,
                 int targetX, int targetY, int targetZ, MinecraftPhysicalSourceProfile profile,
@@ -110,14 +121,63 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         long fromTick;
         long toTick;
         double joules;
+        boolean seeded;
 
-        PendingRecord(long position, byte face, int materialStateId, long fromTick, long toTick, double joules) {
+        PendingRecord(long position, byte face, int materialStateId, long fromTick, long toTick, double joules, boolean seeded) {
             this.position = position;
             this.face = face;
             this.materialStateId = materialStateId;
             this.fromTick = fromTick;
             this.toTick = toTick;
             this.joules = joules;
+            this.seeded = seeded;
+        }
+    }
+
+    private static final class ChunkPendingBucket {
+        final ArrayList<PendingRecord> records = new ArrayList<>(4);
+        final Long2IntOpenHashMap indexByKey = new Long2IntOpenHashMap(4);
+
+        ChunkPendingBucket() {
+            indexByKey.defaultReturnValue(-1);
+        }
+
+        static long recordKey(long position, byte face, int materialStateId) {
+            int lx = BlockPos.getX(position) & 15;
+            int lz = BlockPos.getZ(position) & 15;
+            int yBits = BlockPos.getY(position) & 0xFFFF;
+            long faceBits = (face + 1) & 0xFL;
+            long stateBits = (materialStateId + 1L) & 0xFFFFFFFFL;
+            return lx | ((long) lz << 4) | ((long) yBits << 8) | (faceBits << 24) | (stateBits << 28);
+        }
+
+        boolean isEmpty() {
+            return records.isEmpty();
+        }
+
+        int size() {
+            return records.size();
+        }
+
+        void removeAt(int index) {
+            PendingRecord removed = records.get(index);
+            indexByKey.remove(recordKey(removed.position, removed.face, removed.materialStateId));
+            int last = records.size() - 1;
+            if (index < last) {
+                PendingRecord moved = records.remove(last);
+                records.set(index, moved);
+                indexByKey.put(recordKey(moved.position, moved.face, moved.materialStateId), index);
+            } else {
+                records.remove(last);
+            }
+        }
+
+        void rebuildIndex() {
+            indexByKey.clear();
+            for (int i = 0; i < records.size(); i++) {
+                PendingRecord record = records.get(i);
+                indexByKey.put(recordKey(record.position, record.face, record.materialStateId), i);
+            }
         }
     }
 
@@ -165,8 +225,24 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
     }
 
     public boolean hasPendingForChunk(long chunkKey) {
-        ArrayList<PendingRecord> list = pendingByChunk.get(chunkKey);
-        return list != null && !list.isEmpty();
+        ChunkPendingBucket bucket = pendingByChunk.get(chunkKey);
+        return bucket != null && !bucket.isEmpty();
+    }
+
+    public double pendingTotalJoulesForChunk(long chunkKey) {
+        ChunkPendingBucket bucket = pendingByChunk.get(chunkKey);
+        if (bucket == null || bucket.isEmpty()) {
+            return 0.0D;
+        }
+        double sum = 0.0D;
+        for (int i = 0; i < bucket.records.size(); i++) {
+            sum += bucket.records.get(i).joules;
+        }
+        return sum;
+    }
+
+    public boolean hasEmitterAt(long sourcePos) {
+        return !closed && emitters.containsKey(sourcePos);
     }
 
     public boolean hasActiveSource(long sourcePos) {
@@ -187,8 +263,9 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
     public double pendingAirJoulesAt(long airPos) {
         double sum = 0.0D;
         long chunkKey = ChunkPos.asLong(BlockPos.getX(airPos) >> 4, BlockPos.getZ(airPos) >> 4);
-        ArrayList<PendingRecord> list = pendingByChunk.get(chunkKey);
-        if (list != null) {
+        ChunkPendingBucket bucket = pendingByChunk.get(chunkKey);
+        if (bucket != null) {
+            ArrayList<PendingRecord> list = bucket.records;
             for (int i = 0; i < list.size(); i++) {
                 PendingRecord record = list.get(i);
                 if (record.position == airPos && record.face >= 0) {
@@ -251,10 +328,14 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
             return false;
         }
         long key = BlockPos.asLong(x, y, z);
+        int stateId = Block.BLOCK_STATE_REGISTRY.getId(state);
+        ActiveEmitter existing = emitters.get(key);
+        if (existing != null) {
+            existing.cachedSourceStateId = stateId;
+        }
         BlockStatePhysicalSource kind = BlockStatePhysicalSource.forState(state);
         boolean lit = kind != null && BlockStatePhysicalSource.isLit(state);
         if (!lit) {
-            ActiveEmitter existing = emitters.get(key);
             if (existing != null && existing.blockStateManaged) {
                 removeInternal(existing, gameTick);
             }
@@ -263,14 +344,27 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         MinecraftPhysicalSourceProfile profile = kind.profile(campfireProfile);
         double powerW = profile.ratedPowerW();
         if (powerW <= 0.0D) {
-            ActiveEmitter existing = emitters.get(key);
             if (existing != null && existing.blockStateManaged) {
                 removeInternal(existing, gameTick);
             }
             return true;
         }
         upsertEmitter(key, x, y, z, x, y, z, profile, powerW, gameTick, Long.MAX_VALUE, true);
+        ActiveEmitter updated = emitters.get(key);
+        if (updated != null) {
+            updated.cachedSourceStateId = stateId;
+        }
         return true;
+    }
+
+    public void refreshCachedSourceState(int x, int y, int z, BlockState state) {
+        if (closed || emitters.isEmpty()) {
+            return;
+        }
+        ActiveEmitter existing = emitters.get(BlockPos.asLong(x, y, z));
+        if (existing != null) {
+            existing.cachedSourceStateId = Block.BLOCK_STATE_REGISTRY.getId(state);
+        }
     }
 
     public void observeMachine(
@@ -315,9 +409,13 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                 if (existing.paidUntilTick <= gameTick) {
                     removeInternal(existing, gameTick);
                 } else {
-                    boolean hadOutlets = existing.profile.hasAirMixingOutlets() && existing.powerW > 0.0D;
+                    boolean wasActive = existing.powerW > 0.0D;
+                    boolean hadOutlets = existing.profile.hasAirMixingOutlets() && wasActive;
                     existing.powerW = 0.0D;
                     existing.revision = nextSourceRevision++;
+                    if (wasActive) {
+                        seedRevision++;
+                    }
                     if (hadOutlets) {
                         markMixingDirty(existing.profile, existing.targetX, existing.targetY, existing.targetZ);
                         mixingRevision++;
@@ -334,6 +432,9 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                 existing.paidUntilTick = Math.max(existing.paidUntilTick, paidUntil);
                 return;
             }
+            boolean seedChanged = existing.profile != profile
+                    || existing.powerW <= 0.0D
+                    || existing.paidUntilTick <= gameTick;
             boolean hadOutlets = existing.profile.hasAirMixingOutlets() && existing.powerW > 0.0D;
             if (existing.lastIntegratedTick < existing.paidUntilTick && existing.paidUntilTick <= gameTick) {
                 integrateEmitterToPending(existing, existing.paidUntilTick, true);
@@ -352,6 +453,9 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
             existing.powerW = outputW;
             existing.paidUntilTick = Math.max(existing.paidUntilTick, paidUntil);
             existing.revision = nextSourceRevision++;
+            if (seedChanged) {
+                seedRevision++;
+            }
             if (mixingChanged && (profile.hasAirMixingOutlets() || hadOutlets)) {
                 if (profile.hasAirMixingOutlets()) {
                     markMixingDirty(profile, existing.targetX, existing.targetY, existing.targetZ);
@@ -389,6 +493,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int index = list.size() - 1; index >= 0; index--) {
             ActiveEmitter emitter = list.get(index);
+            emitter.cachedSourceStateId = -1;
             if (!emitter.blockStateManaged) {
                 continue;
             }
@@ -427,6 +532,19 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         }
     }
 
+    public void forEachPendingChunk(CutStep inFlightStep, LongConsumer consumer) {
+        var iterator = pendingByChunk.long2ObjectEntrySet().fastIterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            if (!entry.getValue().isEmpty()) {
+                consumer.accept(entry.getLongKey());
+            }
+        }
+        if (inFlightStep != null) {
+            inFlightStep.forEachActiveChunk(consumer);
+        }
+    }
+
     /** Restores saved pending heat from disk into this registry after applying dormant cooling. */
     public void restorePendingCheckpoint(PendingHeatCheckpoint checkpoint, long currentTick, double halfLifeSeconds) {
         if (closed || checkpoint == null || checkpoint.empty()) {
@@ -449,8 +567,11 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
 
     /** Captures pending heat for one chunk into a v7 checkpoint (optionally including an uncommitted step). */
     public PendingHeatCheckpoint capturePendingForChunk(long chunkKey, long referenceTick, CutStep inFlightStep) {
-        ArrayList<PendingRecord> list = pendingByChunk.get(chunkKey);
-        boolean hasInFlight = inFlightStep != null && inFlightStep.hasChunk(chunkKey);
+        ChunkPendingBucket bucket = pendingByChunk.get(chunkKey);
+        ArrayList<PendingRecord> list = bucket == null ? null : bucket.records;
+        boolean hasInFlight = inFlightStep != null
+                && inFlightStep.hasChunk(chunkKey)
+                && !inFlightStep.isChunkUnloaded(chunkKey);
         if ((list == null || list.isEmpty()) && !hasInFlight) {
             return PendingHeatCheckpoint.EMPTY;
         }
@@ -527,8 +648,10 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                 }
             }
         }
-        for (ArrayList<PendingRecord> list : pendingByChunk.values()) {
-            for (PendingRecord record : list) {
+        for (ChunkPendingBucket bucket : pendingByChunk.values()) {
+            ArrayList<PendingRecord> list = bucket.records;
+            for (int i = 0; i < list.size(); i++) {
+                PendingRecord record = list.get(i);
                 if (Math.abs(record.joules) >= 1.0D) {
                     int x = BlockPos.getX(record.position);
                     int y = BlockPos.getY(record.position);
@@ -628,49 +751,85 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         }
         if (pendingByChunk.isEmpty()) {
             return new CutStep(this, sequence, fromTick, toTick,
-                    new long[0], new int[0], new int[0], new int[0], new double[0], new double[0]);
+                    EMPTY_LONGS, EMPTY_INTS, EMPTY_INTS, EMPTY_INTS, EMPTY_DOUBLES, EMPTY_DOUBLES);
         }
-        int capacity = 0;
-        for (ArrayList<PendingRecord> list : pendingByChunk.values()) {
-            capacity += list.size();
-        }
-        long[] positions = new long[capacity];
-        int[] generations = new int[capacity];
-        int[] faces = new int[capacity];
-        int[] stateIds = new int[capacity];
-        double[] joules = new double[capacity];
-        double[] pendingJ = new double[capacity];
-        int count = 0;
+        int totalPending = 0;
+        cutChunkKeysScratch.clear();
+        cutBucketsScratch.clear();
         var chunkIterator = pendingByChunk.long2ObjectEntrySet().fastIterator();
         while (chunkIterator.hasNext()) {
             var entry = chunkIterator.next();
-            ArrayList<PendingRecord> list = entry.getValue();
+            ChunkPendingBucket bucket = entry.getValue();
+            if (bucket.isEmpty()) {
+                chunkIterator.remove();
+                continue;
+            }
+            cutChunkKeysScratch.add(entry.getLongKey());
+            cutBucketsScratch.add(bucket);
+            totalPending += bucket.size();
+        }
+        if (totalPending == 0) {
+            return new CutStep(this, sequence, fromTick, toTick,
+                    EMPTY_LONGS, EMPTY_INTS, EMPTY_INTS, EMPTY_INTS, EMPTY_DOUBLES, EMPTY_DOUBLES);
+        }
+        ensureCutScratchCapacity(totalPending);
+        int flatIndex = 0;
+        for (int b = 0; b < cutBucketsScratch.size(); b++) {
+            ArrayList<PendingRecord> list = cutBucketsScratch.get(b).records;
+            for (int i = 0; i < list.size(); i++) {
+                PendingRecord record = list.get(i);
+                cutPositionsScratch[flatIndex] = record.position;
+                cutFacesScratch[flatIndex] = record.face;
+                cutStateIdsScratch[flatIndex] = record.materialStateId;
+                flatIndex++;
+            }
+        }
+        field.resolveCutRecords(
+                cutPositionsScratch,
+                cutFacesScratch,
+                cutStateIdsScratch,
+                totalPending,
+                cutGenerationsScratch,
+                cutActionsScratch);
+        int dispatchCount = 0;
+        for (int i = 0; i < totalPending; i++) {
+            if (cutActionsScratch[i] == TiledThermalField.CUT_RECORD_DISPATCH) {
+                dispatchCount++;
+            }
+        }
+        long[] positions = dispatchCount == 0 ? EMPTY_LONGS : new long[dispatchCount];
+        int[] generations = dispatchCount == 0 ? EMPTY_INTS : new int[dispatchCount];
+        int[] faces = dispatchCount == 0 ? EMPTY_INTS : new int[dispatchCount];
+        int[] stateIds = dispatchCount == 0 ? EMPTY_INTS : new int[dispatchCount];
+        double[] joules = dispatchCount == 0 ? EMPTY_DOUBLES : new double[dispatchCount];
+        double[] pendingJ = dispatchCount == 0 ? EMPTY_DOUBLES : new double[dispatchCount];
+        int count = 0;
+        flatIndex = 0;
+        boolean pendingChanged = false;
+        for (int b = 0; b < cutBucketsScratch.size(); b++) {
+            long chunkKey = cutChunkKeysScratch.getLong(b);
+            ChunkPendingBucket bucket = cutBucketsScratch.get(b);
+            ArrayList<PendingRecord> list = bucket.records;
             int write = 0;
             for (int read = 0; read < list.size(); read++) {
                 PendingRecord record = list.get(read);
-                long sec = SectionPos.asLong(
-                        BlockPos.getX(record.position) >> 4,
-                        BlockPos.getY(record.position) >> 4,
-                        BlockPos.getZ(record.position) >> 4);
-                if (!field.hasSection(sec)) {
+                byte action = cutActionsScratch[flatIndex];
+                int gen = cutGenerationsScratch[flatIndex];
+                flatIndex++;
+                if (action == TiledThermalField.CUT_RECORD_KEEP_PENDING) {
+                    boolean nowEligible = Math.abs(record.joules) >= 1.0D;
+                    if (record.seeded != nowEligible) {
+                        record.seeded = nowEligible;
+                        pendingChanged = true;
+                    }
                     list.set(write++, record);
                     continue;
                 }
-                int gen = -1;
-                if (record.face < 0) {
-                    gen = field.currentMaterialGeneration(record.position);
-                    if (gen < 0) {
-                        // Target cell is not yet resident as material; hold in pending until admitted or discarded.
-                        list.set(write++, record);
-                        continue;
+                if (action == TiledThermalField.CUT_RECORD_DROP_STALE) {
+                    if (record.seeded) {
+                        pendingChanged = true;
                     }
-                    if (record.materialStateId >= 0) {
-                        int liveState = field.currentMaterialStateId(record.position, gen);
-                        if (liveState >= 0 && liveState != record.materialStateId) {
-                            // Block was replaced before pending energy could be delivered; drop stale material heat.
-                            continue;
-                        }
-                    }
+                    continue;
                 }
                 positions[count] = record.position;
                 generations[count] = gen;
@@ -679,24 +838,44 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                 joules[count] = record.joules;
                 pendingJ[count] = 0.0D;
                 count++;
+                if (record.seeded) {
+                    pendingChanged = true;
+                }
             }
             if (write == 0) {
-                chunkIterator.remove();
+                pendingByChunk.remove(chunkKey);
             } else if (write < list.size()) {
                 list.subList(write, list.size()).clear();
+                bucket.rebuildIndex();
             }
         }
+        if (pendingChanged) {
+            seedRevision++;
+        }
+        cutBucketsScratch.clear();
         return new CutStep(
                 this,
                 sequence,
                 fromTick,
                 toTick,
-                Arrays.copyOf(positions, count),
-                Arrays.copyOf(generations, count),
-                Arrays.copyOf(faces, count),
-                Arrays.copyOf(stateIds, count),
-                Arrays.copyOf(joules, count),
-                Arrays.copyOf(pendingJ, count));
+                positions,
+                generations,
+                faces,
+                stateIds,
+                joules,
+                pendingJ);
+    }
+
+    private void ensureCutScratchCapacity(int required) {
+        if (cutPositionsScratch.length >= required) {
+            return;
+        }
+        int capacity = Math.max(required, cutPositionsScratch.length * 2);
+        cutPositionsScratch = new long[capacity];
+        cutFacesScratch = new int[capacity];
+        cutStateIdsScratch = new int[capacity];
+        cutGenerationsScratch = new int[capacity];
+        cutActionsScratch = new byte[capacity];
     }
 
     @Override
@@ -872,7 +1051,11 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                         emitter.targetZ + port.offsetZ());
                 addPending(pos, (byte) port.targetFace().ordinal(), -1, startTick, endTick, portJ, bumpSeed);
             } else if (port.kind() == MinecraftPhysicalSourceProfile.PortKind.SOURCE_MATERIAL) {
-                int stateId = currentBlockStateId(emitter.sourceX, emitter.sourceY, emitter.sourceZ);
+                int stateId = emitter.cachedSourceStateId;
+                if (stateId < 0) {
+                    stateId = currentBlockStateId(emitter.sourceX, emitter.sourceY, emitter.sourceZ);
+                    emitter.cachedSourceStateId = stateId;
+                }
                 addPending(emitter.sourceKey, (byte) -1, stateId, startTick, endTick, portJ, bumpSeed);
             }
         }
@@ -896,28 +1079,37 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
             return;
         }
         long chunkKey = ChunkPos.asLong(BlockPos.getX(position) >> 4, BlockPos.getZ(position) >> 4);
-        ArrayList<PendingRecord> list = pendingByChunk.computeIfAbsent(chunkKey, ignored -> new ArrayList<>(4));
-        for (int i = 0; i < list.size(); i++) {
-            PendingRecord record = list.get(i);
-            if (record.position == position && record.face == face && record.materialStateId == materialStateId) {
-                record.joules += joules;
-                record.fromTick = Math.min(record.fromTick, fromTick);
-                record.toTick = Math.max(record.toTick, toTick);
-                if (Math.abs(record.joules) < 1e-12D) {
-                    list.remove(i);
-                    if (list.isEmpty()) {
-                        pendingByChunk.remove(chunkKey);
-                    }
+        ChunkPendingBucket bucket = pendingByChunk.get(chunkKey);
+        long recordKey = ChunkPendingBucket.recordKey(position, face, materialStateId);
+        int existingIndex = bucket == null ? -1 : bucket.indexByKey.get(recordKey);
+        if (existingIndex >= 0) {
+            PendingRecord record = bucket.records.get(existingIndex);
+            record.joules += joules;
+            record.fromTick = Math.min(record.fromTick, fromTick);
+            record.toTick = Math.max(record.toTick, toTick);
+            if (Math.abs(record.joules) < 1e-12D) {
+                bucket.removeAt(existingIndex);
+                if (bucket.isEmpty()) {
+                    pendingByChunk.remove(chunkKey);
                 }
-                return;
+                if (record.seeded) {
+                    seedRevision++;
+                }
+            } else {
+                boolean nowEligible = Math.abs(record.joules) >= 1.0D;
+                if (bumpSeed) {
+                    if (record.seeded != nowEligible) {
+                        record.seeded = nowEligible;
+                        seedRevision++;
+                    }
+                } else if (record.seeded && !nowEligible) {
+                    record.seeded = false;
+                    seedRevision++;
+                }
             }
+            return;
         }
-        if (list.size() < MAX_PENDING_PER_CHUNK) {
-            list.add(new PendingRecord(position, face, materialStateId, fromTick, toTick, joules));
-            if (bumpSeed) {
-                seedRevision++;
-            }
-        } else {
+        if (bucket != null && bucket.size() >= MAX_PENDING_PER_CHUNK) {
             pendingCapWarnedCount++;
             if (pendingCapWarnedCount <= 4L || (pendingCapWarnedCount & 255L) == 0L) {
                 com.teammoeg.frostedheart.FHMain.LOGGER.warn(
@@ -925,6 +1117,18 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                         MAX_PENDING_PER_CHUNK, ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey),
                         joules, pendingCapWarnedCount);
             }
+            return;
+        }
+        if (bucket == null) {
+            bucket = new ChunkPendingBucket();
+            pendingByChunk.put(chunkKey, bucket);
+        }
+        int addedIndex = bucket.records.size();
+        boolean initiallySeeded = bumpSeed && Math.abs(joules) >= 1.0D;
+        bucket.records.add(new PendingRecord(position, face, materialStateId, fromTick, toTick, joules, initiallySeeded));
+        bucket.indexByKey.put(recordKey, addedIndex);
+        if (initiallySeeded) {
+            seedRevision++;
         }
     }
 
@@ -932,7 +1136,14 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         for (int i = 0; i < step.size(); i++) {
             double deferred = step.deferred[i];
             if (deferred != 0.0D && Double.isFinite(deferred)) {
-                addPending(step.positions[i], (byte) step.faces[i], step.materialStateIds[i],
+                long position = step.positions[i];
+                int cx = BlockPos.getX(position) >> 4;
+                int cz = BlockPos.getZ(position) >> 4;
+                long chunkKey = ChunkPos.asLong(cx, cz);
+                if (step.isChunkUnloaded(chunkKey) || level.getChunkSource().getChunkNow(cx, cz) == null) {
+                    continue;
+                }
+                addPending(position, (byte) step.faces[i], step.materialStateIds[i],
                         step.fromTick, step.toTick, deferred);
             }
         }
@@ -942,7 +1153,14 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         for (int i = 0; i < step.size(); i++) {
             double restored = step.joules[i] + step.pendingJoules[i];
             if (restored != 0.0D && Double.isFinite(restored)) {
-                addPending(step.positions[i], (byte) step.faces[i], step.materialStateIds[i],
+                long position = step.positions[i];
+                int cx = BlockPos.getX(position) >> 4;
+                int cz = BlockPos.getZ(position) >> 4;
+                long chunkKey = ChunkPos.asLong(cx, cz);
+                if (step.isChunkUnloaded(chunkKey) || level.getChunkSource().getChunkNow(cx, cz) == null) {
+                    continue;
+                }
+                addPending(position, (byte) step.faces[i], step.materialStateIds[i],
                         step.fromTick, step.toTick, restored);
             }
         }
@@ -957,6 +1175,8 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         pendingByChunk.clear();
         deferredBlockResyncs.clear();
         dirtyMixingSections.clear();
+        cutChunkKeysScratch.clear();
+        cutBucketsScratch.clear();
     }
 
     /** Immutable per-cut heat step borrowed by TiledThermalField; never loses joules on cancel or deferral. */
@@ -973,6 +1193,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         private final double[] pendingJoules;
         private final double[] deferred;
         private final LongOpenHashSet chunkKeys;
+        private LongOpenHashSet unloadedChunks;
         private boolean settled;
 
         CutStep(ThermalSourceRegistry owner, long sequence, long fromTick, long toTick,
@@ -1002,6 +1223,32 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
 
         boolean hasChunk(long chunkKey) {
             return chunkKeys != null && chunkKeys.contains(chunkKey);
+        }
+
+        void forEachActiveChunk(LongConsumer consumer) {
+            if (chunkKeys == null) {
+                return;
+            }
+            var iterator = chunkKeys.iterator();
+            while (iterator.hasNext()) {
+                long chunkKey = iterator.nextLong();
+                if (!isChunkUnloaded(chunkKey)) {
+                    consumer.accept(chunkKey);
+                }
+            }
+        }
+
+        public void markChunkUnloaded(long chunkKey) {
+            if (chunkKeys != null && chunkKeys.contains(chunkKey)) {
+                if (unloadedChunks == null) {
+                    unloadedChunks = new LongOpenHashSet(2);
+                }
+                unloadedChunks.add(chunkKey);
+            }
+        }
+
+        boolean isChunkUnloaded(long chunkKey) {
+            return unloadedChunks != null && unloadedChunks.contains(chunkKey);
         }
 
         public int materialStateId(int slot) {

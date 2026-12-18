@@ -65,6 +65,7 @@ public final class SectionResidencyManager implements AutoCloseable {
     private static final int EXIT_COOLDOWN_STEPS = 3;
     private static final int MAX_ADMIT_SECTIONS_PER_CUT = 16;
     private static final int MAX_RETIRE_SECTIONS_PER_CUT = 16;
+    private static final int EVICTION_BATCH_CAPACITY = 128;
 
     private final ServerLevel level;
     private final MinecraftThermalInput input;
@@ -87,6 +88,12 @@ public final class SectionResidencyManager implements AutoCloseable {
     private final MaterialSample restoreSample = new MaterialSample();
     private final double[] restoredBlockTemps = new double[64];
     private final TiledThermalField.ResidencyAnalysis analysisScratch = new TiledThermalField.ResidencyAnalysis();
+    private final long[] evictionVictimSections = new long[EVICTION_BATCH_CAPACITY];
+    private final double[] evictionVictimDepartures = new double[EVICTION_BATCH_CAPACITY];
+    private int evictionVictimCount;
+    private int evictionVictimCursor;
+    private long maintainAdmitTick = Long.MIN_VALUE;
+    private boolean inMaintain;
     private long lastSeedRevision = -1L;
     private boolean closed;
 
@@ -220,6 +227,11 @@ public final class SectionResidencyManager implements AutoCloseable {
         if (closed || !field.idle()) {
             return;
         }
+        evictionVictimCount = 0;
+        evictionVictimCursor = 0;
+        maintainAdmitTick = Long.MIN_VALUE;
+        inMaintain = true;
+        try {
         // 1. Retire unloaded sections first.
         flushPendingRetirements();
 
@@ -290,18 +302,21 @@ public final class SectionResidencyManager implements AutoCloseable {
                 collectFrontierNeighborsFromMask(sec, brick, faceBits);
             }
             if (keepMask != allocated && retiredSections < MAX_RETIRE_SECTIONS_PER_CUT) {
+                if (field.hasPendingGeometryChange(sec)) {
+                    continue;
+                }
                 long dropping = allocated & ~keepMask;
                 flushDroppingBricksToDormant(sec, dropping, gameTick);
                 if (keepMask == 0L) {
                     retireSection(sec);
-                } else {
-                    field.shrink(sec, keepMask);
+                    retiredSections++;
+                } else if (field.shrink(sec, keepMask)) {
                     ThermalSectionTracker tracker = trackers.get(sec);
                     if (tracker != null) {
                         tracker.setResidentBricks(keepMask);
                     }
+                    retiredSections++;
                 }
-                retiredSections++;
             }
         }
 
@@ -322,6 +337,10 @@ public final class SectionResidencyManager implements AutoCloseable {
         if (!dirtyMixingSections.isEmpty()) {
             refreshMixingMasks(sources, dirtyMixingSections);
             dirtyMixingSections.clear();
+        }
+        } finally {
+            inMaintain = false;
+            maintainAdmitTick = Long.MIN_VALUE;
         }
     }
 
@@ -387,11 +406,24 @@ public final class SectionResidencyManager implements AutoCloseable {
         }
     }
 
-    private boolean ensureBricksResident(long sectionKey, long neededBricks, long gameTick, boolean allowEviction) {
-        if (neededBricks == 0L) {
+    private long resolveAdmitTick(long gameTick) {
+        if (!inMaintain) {
+            return field.tileCount() > 0 ? field.acceptedTick() : gameTick;
+        }
+        if (maintainAdmitTick == Long.MIN_VALUE) {
+            maintainAdmitTick = field.tileCount() > 0 ? field.acceptedTick() : gameTick;
+        }
+        return maintainAdmitTick;
+    }
+
+    boolean ensureBricksResident(long sectionKey, long neededBricks, long gameTick, boolean allowEviction) {
+        if (neededBricks == 0L || closed || !field.idle()) {
             return false;
         }
-        pendingRetireSections.remove(sectionKey);
+        if (pendingRetireSections.remove(sectionKey)) {
+            retireSection(sectionKey);
+            dirtyMixingSections.remove(sectionKey);
+        }
         int cx = SectionPos.x(sectionKey);
         int sy = SectionPos.y(sectionKey);
         int cz = SectionPos.z(sectionKey);
@@ -412,10 +444,11 @@ public final class SectionResidencyManager implements AutoCloseable {
         MinecraftSignatureCapture.capture(chunkSection, profiles.states(), capturedSignatures);
         if (existing == 0L) {
             MinecraftEnvironmentCapture.Captured env = environment.capture(sectionKey, chunk, neededBricks);
-            long admitTick = field.tileCount() > 0 ? field.acceptedTick() : gameTick;
+            long admitTick = resolveAdmitTick(gameTick);
             boolean admitted = field.admit(sectionKey, capturedSignatures, neededBricks, env.naturalTemperatureC(), admitTick, null);
             if (!admitted && allowEviction) {
                 evictColdestUnprotectedSections(TiledThermalField.tileBytes(neededBricks), gameTick);
+                admitTick = resolveAdmitTick(gameTick);
                 admitted = field.admit(sectionKey, capturedSignatures, neededBricks, env.naturalTemperatureC(), admitTick, null);
             }
             if (!admitted) {
@@ -449,29 +482,65 @@ public final class SectionResidencyManager implements AutoCloseable {
     private void evictColdestUnprotectedSections(long neededBytes, long gameTick) {
         int maxEvictions = 8;
         long freed = 0L;
-        for (int attempt = 0; attempt < maxEvictions && (freed < neededBytes || field.tileCount() >= maximumSections); attempt++) {
-            long victim = Long.MIN_VALUE;
-            double lowestDeparture = Double.POSITIVE_INFINITY;
-            activeSectionsScratch.clear();
-            field.forEachSection(activeSectionsScratch::add);
-            for (int i = 0; i < activeSectionsScratch.size(); i++) {
-                long sec = activeSectionsScratch.getLong(i);
-                if (protectedBricks.get(sec) != 0L || seedBricks.get(sec) != 0L) {
-                    continue;
+        int evicted = 0;
+        int evictedAtLastPopulate = -1;
+        while (evicted < maxEvictions && (freed < neededBytes || field.tileCount() >= maximumSections)) {
+            if (evictionVictimCursor >= evictionVictimCount) {
+                if (evicted == evictedAtLastPopulate) {
+                    break;
                 }
-                double dep = field.sectionMaxDepartureC(sec);
-                if (dep < lowestDeparture) {
-                    lowestDeparture = dep;
-                    victim = sec;
+                evictedAtLastPopulate = evicted;
+                populateEvictionVictims();
+                if (evictionVictimCount == 0) {
+                    break;
                 }
             }
-            if (victim == Long.MIN_VALUE) {
-                break;
+            long victim = evictionVictimSections[evictionVictimCursor++];
+            if (!field.hasSection(victim)
+                    || protectedBricks.get(victim) != 0L
+                    || seedBricks.get(victim) != 0L
+                    || field.hasPendingGeometryChange(victim)) {
+                continue;
             }
             long bricks = field.allocatedBricks(victim);
+            if (bricks == 0L) {
+                continue;
+            }
             flushDroppingBricksToDormant(victim, bricks, gameTick);
             freed += TiledThermalField.tileBytes(bricks);
             retireSection(victim);
+            evicted++;
+        }
+    }
+
+    private void populateEvictionVictims() {
+        evictionVictimCount = 0;
+        evictionVictimCursor = 0;
+        activeSectionsScratch.clear();
+        field.forEachSection(activeSectionsScratch::add);
+        for (int i = 0; i < activeSectionsScratch.size(); i++) {
+            long sec = activeSectionsScratch.getLong(i);
+            if (protectedBricks.get(sec) != 0L
+                    || seedBricks.get(sec) != 0L
+                    || field.hasPendingGeometryChange(sec)
+                    || field.allocatedBricks(sec) == 0L) {
+                continue;
+            }
+            double dep = field.sectionMaxDepartureC(sec);
+            if (evictionVictimCount == EVICTION_BATCH_CAPACITY
+                    && dep >= evictionVictimDepartures[EVICTION_BATCH_CAPACITY - 1]) {
+                continue;
+            }
+            int insert = evictionVictimCount < EVICTION_BATCH_CAPACITY
+                    ? evictionVictimCount++
+                    : EVICTION_BATCH_CAPACITY - 1;
+            while (insert > 0 && dep < evictionVictimDepartures[insert - 1]) {
+                evictionVictimDepartures[insert] = evictionVictimDepartures[insert - 1];
+                evictionVictimSections[insert] = evictionVictimSections[insert - 1];
+                insert--;
+            }
+            evictionVictimDepartures[insert] = dep;
+            evictionVictimSections[insert] = sec;
         }
     }
 
@@ -479,9 +548,10 @@ public final class SectionResidencyManager implements AutoCloseable {
         environment.untrack(sectionKey);
         field.retire(sectionKey);
         detachSection(sectionKey);
+        maintainAdmitTick = Long.MIN_VALUE;
     }
 
-    private void flushDroppingBricksToDormant(long sectionKey, long droppingBricks, long gameTick) {
+    void flushDroppingBricksToDormant(long sectionKey, long droppingBricks, long gameTick) {
         if (droppingBricks == 0L) {
             return;
         }
@@ -489,7 +559,9 @@ public final class SectionResidencyManager implements AutoCloseable {
         if (chunk == null) {
             return;
         }
-        input.flushSectionToDormant(chunk, sectionKey, droppingBricks, gameTick);
+        if (input.flushSectionToDormant(chunk, sectionKey, droppingBricks, gameTick)) {
+            chunk.setUnsaved(true);
+        }
     }
 
     private void restoreDormantIntoNewBricks(LevelChunk chunk, long sectionKey, int sectionY, long addedBricks, long gameTick) {

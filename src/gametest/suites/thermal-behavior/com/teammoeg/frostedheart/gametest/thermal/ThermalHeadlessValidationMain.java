@@ -71,6 +71,7 @@ public final class ThermalHeadlessValidationMain {
         runCheck("frameSwapConcurrencyTorture", ThermalHeadlessValidationMain::checkFrameSwapConcurrencyTorture, failures);
         runCheck("realWorkerConcurrencyAndCancelConservation", ThermalHeadlessValidationMain::checkRealWorkerConcurrencyAndCancelConservation, failures);
         runCheck("synthetic3200SectionCapacity", ThermalHeadlessValidationMain::checkSynthetic3200SectionCapacity, failures);
+        runCheck("workerResidencySummaryParity", ThermalHeadlessValidationMain::checkWorkerResidencySummaryParity, failures);
         runCheck("weakReferenceChunkGcCheck", ThermalHeadlessValidationMain::checkWeakReferenceChunkGc, failures);
 
         if (!failures.isEmpty()) {
@@ -634,6 +635,145 @@ public final class ThermalHeadlessValidationMain {
                 }
             } finally {
                 worker.close();
+            }
+        }
+    }
+
+    private static void checkWorkerResidencySummaryParity() {
+        MaterialThermalLaw.Transition phaseMelt = new MaterialThermalLaw.Transition(1, -10.0D, 0.0D, 36000.0D);
+        MaterialThermalLaw phaseLaw = new MaterialThermalLaw(360.0D, 0.0D, phaseMelt, null);
+        MaterialBoundaryRegistry materials = new MaterialBoundaryRegistry(List.of(
+                new MaterialBoundaryRegistry.Profile(1, 1.4D, 10.0D, MaterialThermalLaw.sensible(3000.0D)),
+                new MaterialBoundaryRegistry.Profile(2, 0.5D, 10.0D, phaseLaw)));
+        ThermalSignatureTable.Builder sigBuilder = ThermalSignatureTable.builder();
+        int airSig = sigBuilder.intern(new ResolvedThermalSignature(100, 0, 0, 0, true, -1, 0, 100, 100));
+        int stoneSig = sigBuilder.intern(new ResolvedThermalSignature(0, 1, 1, 63, false, 1,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        int phaseSig = sigBuilder.intern(new ResolvedThermalSignature(0, 2, 2, 63, false, 2,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        ThermalSignatureTable signatures = sigBuilder.build();
+        ThermalMemoryBudget budget = new ThermalMemoryBudget(64L * 1024L * 1024L);
+        int[] captured = new int[4096];
+        Arrays.fill(captured, airSig);
+        for (int z = 0; z < 16; z++) {
+            for (int x = 0; x < 16; x++) {
+                captured[x | (z << 4)] = stoneSig;
+            }
+        }
+        // Place a phase material in brick 15 (14, 0, 14) so phaseBrickMask is exercised independently of departure.
+        int phaseLocal = 14 | (14 << 4);
+        captured[phaseLocal] = phaseSig;
+        long sec = SectionPos.asLong(0, 0, 0);
+        long heatPos = BlockPos.asLong(6, 2, 6);
+        long phasePos = BlockPos.asLong(14, 0, 14);
+        long phaseBrickBit = 1L << 15;
+        long boundaryBrickBit = 1L << 3;
+        try (TiledThermalField field = new TiledThermalField(
+                budget, signatures, materials, 1200.0D, 96.0D, 0.0D, 0.0D, 16, 0L, null)) {
+            if (!field.admit(sec, captured, 0xFFFFL, -10.0D)) {
+                throw new AssertionError("Failed to admit residency parity test section");
+            }
+            for (int cut = 1; cut <= 15; cut++) {
+                ConstantHeatStep step = new ConstantHeatStep(cut, (cut - 1L) * 20L, cut * 20L, heatPos, 0, 20000.0D);
+                if (!field.begin(step)) {
+                    throw new AssertionError("Failed to begin cut " + cut);
+                }
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (!field.advance(deadline)) {
+                    if (System.nanoTime() > deadline) {
+                        throw new AssertionError("Timed out advancing parity cut " + cut);
+                    }
+                }
+                if (!field.commit()) {
+                    throw new AssertionError("Failed to commit cut " + cut);
+                }
+            }
+            // Place brick 15's air at natural and its phase cell mid-transition at 0 departure so phaseBrickMask is sole keeper.
+            field.restoreIdleAirBricks(sec, phaseBrickBit, (brick, cell, naturalC) -> naturalC, false);
+            int phaseGen = field.currentMaterialGeneration(phasePos);
+            if (phaseGen <= 0 || !field.applyMaterialControl(
+                    phasePos, phaseGen, 18000.0D, MaterialThermalLaw.HEATING, false, 0L)) {
+                throw new AssertionError("Failed to place phase test cell mid-transition");
+            }
+            field.restoreIdleAirBricks(sec, boundaryBrickBit,
+                    (brick, cell, naturalC) -> (cell & 3) == 0 ? naturalC + 0.45D : naturalC + 0.55D, false);
+            ConstantHeatStep refreshStep = new ConstantHeatStep(16L, 300L, 301L, heatPos, 0, 0.0D);
+            if (!field.begin(refreshStep)) {
+                throw new AssertionError("Failed to begin summary refresh cut");
+            }
+            long refreshDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!field.advance(refreshDeadline)) {
+                if (System.nanoTime() > refreshDeadline) {
+                    throw new AssertionError("Timed out advancing summary refresh cut");
+                }
+            }
+            if (!field.commit()) {
+                throw new AssertionError("Failed to commit summary refresh cut");
+            }
+            if (!field.hasValidResidencySummary(sec)) {
+                throw new AssertionError("Expected valid worker residency summary after commit");
+            }
+            if (!field.hasActivePhaseInBrick(sec, 15)) {
+                throw new AssertionError("Expected brick 15 to remain phase-active after refresh cut");
+            }
+            TiledThermalField.ResidencyAnalysis summaryOut = new TiledThermalField.ResidencyAnalysis();
+            TiledThermalField.ResidencyAnalysis directOut = new TiledThermalField.ResidencyAnalysis();
+            double[] exactThresholds = {0.5D, 2.0D, 6.0D, 12.75D};
+            for (double enterC : exactThresholds) {
+                if (!field.analyzeSectionResidency(sec, enterC, 0.2D, summaryOut)
+                        || !field.analyzeSectionResidencyDirect(sec, enterC, 0.2D, directOut)) {
+                    throw new AssertionError("analyzeSectionResidency failed at enterC=" + enterC);
+                }
+                if (summaryOut.activeOrPhaseMask == 0L || (summaryOut.activeOrPhaseMask & phaseBrickBit) == 0L) {
+                    throw new AssertionError("Expected non-zero activeOrPhaseMask including phase brick 15 at enterC="
+                            + enterC + ", got=" + Long.toHexString(summaryOut.activeOrPhaseMask));
+                }
+                if (enterC <= 2.0D && summaryOut.expandBrickMask == 0L) {
+                    throw new AssertionError("Expected non-zero expandBrickMask at enterC=" + enterC);
+                }
+                if (summaryOut.allocatedMask != directOut.allocatedMask
+                        || summaryOut.activeOrPhaseMask != directOut.activeOrPhaseMask
+                        || summaryOut.expandBrickMask != directOut.expandBrickMask) {
+                    throw new AssertionError("Residency mask mismatch at enterC=" + enterC
+                            + ": summary=(" + summaryOut.activeOrPhaseMask + "," + summaryOut.expandBrickMask
+                            + "), direct=(" + directOut.activeOrPhaseMask + "," + directOut.expandBrickMask + ")");
+                }
+                for (int brick = 0; brick < 64; brick++) {
+                    if (summaryOut.expandFaceMasks[brick] != directOut.expandFaceMasks[brick]) {
+                        throw new AssertionError("Face mask mismatch at enterC=" + enterC + ", brick=" + brick
+                                + ": summary=" + summaryOut.expandFaceMasks[brick]
+                                + ", direct=" + directOut.expandFaceMasks[brick]);
+                    }
+                }
+            }
+            double[] fallbackThresholds = {0.49D, 0.53D, 12.8D, Math.nextUp(1.7D)};
+            for (double enterC : fallbackThresholds) {
+                boolean summaryOk = field.analyzeSectionResidency(sec, enterC, 0.2D, summaryOut);
+                boolean directOk = field.analyzeSectionResidencyDirect(sec, enterC, 0.2D, directOut);
+                if (!summaryOk || !directOk
+                        || summaryOut.allocatedMask != directOut.allocatedMask
+                        || summaryOut.activeOrPhaseMask != directOut.activeOrPhaseMask
+                        || summaryOut.expandBrickMask != directOut.expandBrickMask
+                        || !Arrays.equals(summaryOut.expandFaceMasks, directOut.expandFaceMasks)) {
+                    throw new AssertionError("Non-exact threshold fallback mismatch at enterC=" + enterC);
+                }
+            }
+            double summaryMax = field.sectionMaxDepartureC(sec);
+            // Bump mutationRevision on brick 12 (cold corner) and verify fallback updates both max and masks.
+            long coldCornerBit = 1L << 12;
+            field.analyzeSectionResidency(sec, 6.0D, 0.2D, summaryOut);
+            boolean coldCornerExpandedBefore = (summaryOut.expandBrickMask & coldCornerBit) != 0L;
+            field.restoreIdleAirBricks(sec, coldCornerBit, (brick, cell, naturalC) -> naturalC + 25.0D, false);
+            if (field.hasValidResidencySummary(sec)) {
+                throw new AssertionError("Expected residency summary invalidation after main-thread mutation");
+            }
+            double fallbackMax = field.sectionMaxDepartureC(sec);
+            if (!(fallbackMax >= 25.0D - 1e-6D && fallbackMax >= summaryMax)) {
+                throw new AssertionError("Fallback sectionMaxDepartureC missed mutation: fallback=" + fallbackMax + ", before=" + summaryMax);
+            }
+            field.analyzeSectionResidency(sec, 6.0D, 0.2D, summaryOut);
+            if (coldCornerExpandedBefore || (summaryOut.expandBrickMask & coldCornerBit) == 0L) {
+                throw new AssertionError("Fallback residency analysis failed to reflect post-mutation heated brick");
             }
         }
     }

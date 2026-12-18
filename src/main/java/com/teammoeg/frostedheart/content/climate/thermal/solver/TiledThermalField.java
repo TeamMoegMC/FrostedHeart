@@ -81,7 +81,12 @@ public final class TiledThermalField implements AutoCloseable {
     private static final int FORWARD = 3;
     private static final int REVERSE = 4;
     private static final int SECOND_INPUT = 5;
-    private static final int READY = 6;
+    private static final int SUMMARIZE = 6;
+    private static final int READY = 7;
+
+    public static final byte CUT_RECORD_KEEP_PENDING = 0;
+    public static final byte CUT_RECORD_DISPATCH = 1;
+    public static final byte CUT_RECORD_DROP_STALE = 2;
     private static final int[] CELL_STEPS = {1, 256, 16};
     private static final int[] CELL_SHIFTS = {0, 8, 4};
 
@@ -163,12 +168,19 @@ public final class TiledThermalField implements AutoCloseable {
         final double[] h;
         final byte[] branches;
         final long[] waiting;
+        final double[] brickMaxDepartureC;
+        final byte[] brickFaceMaxDepartureQ;
+        long phaseBrickMask;
+        long summaryBasis = -1L;
 
         Frame(int[] sharedSignatures, int count) {
             this.signatures = sharedSignatures;
             this.h = new double[count];
             this.branches = new byte[count];
             this.waiting = new long[(count + 63) / 64];
+            int brickCount = count >>> 6;
+            this.brickMaxDepartureC = new double[brickCount];
+            this.brickFaceMaxDepartureQ = new byte[brickCount * 6];
         }
     }
 
@@ -196,6 +208,8 @@ public final class TiledThermalField implements AutoCloseable {
         long pendingGeometryRevision = -1L;
         long preparedSequence;
         long stepSequence;
+        long mutationRevision;
+        long stepSummaryBasis;
         boolean geometryChanged;
         boolean geometryPrepared;
         boolean frozen;
@@ -481,7 +495,9 @@ public final class TiledThermalField implements AutoCloseable {
                 + AirBackingMeter.arrayPayloadBytes(count, 4)
                 + 2L * (AirBackingMeter.arrayPayloadBytes(count, 8)
                         + AirBackingMeter.arrayPayloadBytes(count, 1)
-                        + AirBackingMeter.arrayPayloadBytes((count + 63) / 64, 8))
+                        + AirBackingMeter.arrayPayloadBytes((count + 63) / 64, 8)
+                        + AirBackingMeter.arrayPayloadBytes(bricks, 8)
+                        + AirBackingMeter.arrayPayloadBytes(bricks * 6, 1))
                 + AirBackingMeter.arrayPayloadBytes(64, 1)
                 + AirBackingMeter.arrayPayloadBytes(256, 1)
                 + AirBackingMeter.arrayPayloadBytes(bricks, 1)
@@ -548,6 +564,7 @@ public final class TiledThermalField implements AutoCloseable {
             acceptedExternalJ -= energy;
         }
         if (changed) {
+            tile.mutationRevision++;
             notifyResidency(tile);
         }
         invalidateQueries();
@@ -752,6 +769,7 @@ public final class TiledThermalField implements AutoCloseable {
         tile.ensureWorkingEditable();
         tile.geometryPrepared = false;
         tile.geometryChanged = true;
+        tile.mutationRevision++;
         int cell = capturedCell;
         Frame before = tile.current();
         Frame trial = tile.working();
@@ -838,6 +856,8 @@ public final class TiledThermalField implements AutoCloseable {
             next.geometryChanged = previous.geometryChanged;
             next.geometryRevision = previous.geometryRevision;
             next.pendingGeometryRevision = previous.pendingGeometryRevision;
+            next.mutationRevision = previous.mutationRevision + 1L;
+            next.stepSummaryBasis = previous.stepSummaryBasis;
             next.frozen = previous.frozen;
             next.published = previous.published;
             next.current = previous.current;
@@ -1030,6 +1050,7 @@ public final class TiledThermalField implements AutoCloseable {
         if (waiting(frame, cell) && tile.requestAt(cell) == 0L) {
             tile.setRequest(cell, nextRequestSequence++);
         }
+        tile.mutationRevision++;
         notifyResidency(tile);
         return true;
     }
@@ -1113,6 +1134,7 @@ public final class TiledThermalField implements AutoCloseable {
                     return false;
                 }
                 tile.stepSequence = batch.sequence();
+                tile.stepSummaryBasis = tile.mutationRevision;
                 stepTiles.add(tile);
             }
         }
@@ -1275,6 +1297,8 @@ public final class TiledThermalField implements AutoCloseable {
                     prepareNextTile();
                 } else if (stage == FIRST_INPUT || stage == SECOND_INPUT) {
                     injectNextBatch();
+                } else if (stage == SUMMARIZE) {
+                    summarizeNextTile();
                 } else {
                     sweepNextCells(stage == REVERSE);
                 }
@@ -1611,6 +1635,7 @@ public final class TiledThermalField implements AutoCloseable {
             tile.materialGenerations[cell] = nextMaterialGeneration = Math.incrementExact(nextMaterialGeneration);
         }
         tile.working().signatures = frame.signatures;
+        tile.mutationRevision++;
         geometryCells++;
         invalidateQueries();
         return true;
@@ -1675,7 +1700,8 @@ public final class TiledThermalField implements AutoCloseable {
         }
         if (inputCursor == input.size()) {
             if (stage == SECOND_INPUT) {
-                stage = READY;
+                stage = SUMMARIZE;
+                tileCursor = 0;
             } else if (halfSeconds == 0.0D) {
                 stage = SECOND_INPUT;
                 inputCursor = 0;
@@ -2133,6 +2159,7 @@ public final class TiledThermalField implements AutoCloseable {
                 writePreparedMaterial(tile, cell, cellLaw.enthalpyAtTemperature(value), cellLaw.initialBranch(value));
             }
         }
+        frame.summaryBasis = -1L;
     }
 
     public synchronized void restorePreparedMaterial(long position, double energy, byte branch) {
@@ -2143,6 +2170,7 @@ public final class TiledThermalField implements AutoCloseable {
         int cell = tile.index(local(position));
         writePreparedMaterial(tile, cell, energy, branch);
         tile.clearWorkingRequest(cell);
+        tile.working().summaryBasis = -1L;
     }
 
     public synchronized void prepareMaterialValue(long position, double energy, byte branch) {
@@ -2385,6 +2413,7 @@ public final class TiledThermalField implements AutoCloseable {
         frame.branches[cell] = branch;
         setWaiting(frame, cell, waiting);
         tile.setRequest(cell, requestSequence);
+        tile.mutationRevision++;
         notifyResidency(tile);
         return true;
     }
@@ -2581,6 +2610,7 @@ public final class TiledThermalField implements AutoCloseable {
                 }
             }
         }
+        tile.mutationRevision++;
         notifyResidency(tile);
         invalidateQueries();
         return true;
@@ -2613,6 +2643,7 @@ public final class TiledThermalField implements AutoCloseable {
             frame.branches[cell] = branch;
             setWaiting(frame, cell, isWaiting);
         }
+        tile.mutationRevision++;
         invalidateQueries();
         return true;
     }
@@ -2652,6 +2683,7 @@ public final class TiledThermalField implements AutoCloseable {
                 setWaiting(frame, cell, isWaiting);
             }
         }
+        tile.mutationRevision++;
         invalidateQueries();
         return true;
     }
@@ -2708,12 +2740,80 @@ public final class TiledThermalField implements AutoCloseable {
         return max;
     }
 
+    public synchronized boolean hasPendingGeometryChange(long section) {
+        Tile tile = bySection.get(section);
+        return !closed && tile != null && tile.geometryChanged;
+    }
+
+    public synchronized boolean hasValidResidencySummary(long section) {
+        Tile tile = bySection.get(section);
+        return !closed && tile != null && !tile.frozen && tile.current().summaryBasis == tile.mutationRevision;
+    }
+
+    /** Resolves section residency, material generation, and state compatibility for a batch of pending records under one lock. */
+    public synchronized void resolveCutRecords(
+            long[] positions,
+            int[] faces,
+            int[] expectedStateIds,
+            int count,
+            int[] outGenerations,
+            byte[] outActions) {
+        if (closed) {
+            Arrays.fill(outActions, 0, count, CUT_RECORD_KEEP_PENDING);
+            return;
+        }
+        for (int i = 0; i < count; i++) {
+            long position = positions[i];
+            Tile tile = bySection.get(section(position));
+            if (tile == null) {
+                outActions[i] = CUT_RECORD_KEEP_PENDING;
+                continue;
+            }
+            if (faces[i] >= 0) {
+                outGenerations[i] = -1;
+                outActions[i] = CUT_RECORD_DISPATCH;
+                continue;
+            }
+            int cell = tile.index(local(position));
+            if (cell < 0) {
+                outActions[i] = CUT_RECORD_KEEP_PENDING;
+                continue;
+            }
+            Frame frame = tile.geometryChanged ? tile.working() : tile.current();
+            int signature = frame.signatures[cell];
+            if (!material(signature)) {
+                outActions[i] = signatures.valid(signature) ? CUT_RECORD_DROP_STALE : CUT_RECORD_KEEP_PENDING;
+                continue;
+            }
+            int gen = tile.geometryChanged ? tile.workingGeneration(cell) : tile.materialGenerations[cell];
+            int expectedStateId = expectedStateIds[i];
+            if (expectedStateId >= 0) {
+                int liveState = signatures.materialStateId(signature);
+                if (liveState >= 0 && liveState != expectedStateId) {
+                    outActions[i] = CUT_RECORD_DROP_STALE;
+                    continue;
+                }
+            }
+            outGenerations[i] = gen;
+            outActions[i] = CUT_RECORD_DISPATCH;
+        }
+    }
+
     public synchronized double sectionMaxDepartureC(long section) {
         Tile tile = bySection.get(section);
         if (closed || tile == null || tile.frozen) {
             return 0.0D;
         }
         Frame frame = tile.current();
+        if (frame.summaryBasis == tile.mutationRevision) {
+            double max = 0.0D;
+            for (double dep : frame.brickMaxDepartureC) {
+                if (dep > max) {
+                    max = dep;
+                }
+            }
+            return max;
+        }
         double max = 0.0D;
         for (int cell = 0; cell < frame.h.length; cell++) {
             MaterialThermalLaw cellLaw = law(frame.signatures[cell]);
@@ -2777,9 +2877,120 @@ public final class TiledThermalField implements AutoCloseable {
         public final byte[] expandFaceMasks = new byte[64];
     }
 
-    /** Single-pass residency scan per section: computes active/phase bricks and expansion faces in one lock acquisition. */
+    private static byte quantizeDeparture(double departureC) {
+        if (!(departureC > 0.0D)) {
+            return 0;
+        }
+        int quantized = (int) (departureC * 20.0D);
+        return (byte) Math.min(255, quantized);
+    }
+
+    private void summarizeNextTile() {
+        if (tileCursor == stepTiles.size()) {
+            stage = READY;
+            tileCursor = 0;
+            return;
+        }
+        Tile tile = stepTiles.get(tileCursor++);
+        if (!tile.paused() && tile.preparedSequence == input.sequence()) {
+            summarizeWorkingFrame(tile);
+        }
+    }
+
+    private void summarizeWorkingFrame(Tile tile) {
+        Frame frame = tile.working();
+        int brickCount = tile.brickIds.length;
+        long phaseMask = 0L;
+        for (int ordinal = 0; ordinal < brickCount; ordinal++) {
+            int brick = Byte.toUnsignedInt(tile.brickIds[ordinal]);
+            boolean phase = frame.waiting[ordinal] != 0L;
+            double maxDep = 0.0D;
+            double f0 = 0.0D;
+            double f1 = 0.0D;
+            double f2 = 0.0D;
+            double f3 = 0.0D;
+            double f4 = 0.0D;
+            double f5 = 0.0D;
+            int base = ordinal * 64;
+            for (int local = 0; local < 64; local++) {
+                int cell = base + local;
+                int sig = frame.signatures[cell];
+                MaterialThermalLaw cellLaw = law(sig);
+                if (cellLaw == null) {
+                    continue;
+                }
+                byte branch = frame.branches[cell];
+                if (!phase && branch != MaterialThermalLaw.SENSIBLE) {
+                    MaterialThermalLaw.Transition edge = cellLaw.transition(branch);
+                    if (edge != null && edge.progress(frame.h[cell]) > 0.0D) {
+                        phase = true;
+                    }
+                }
+                double dep = Math.abs(cellLaw.temperatureC(frame.h[cell], branch) - tile.natural[cell]);
+                if (dep > maxDep) {
+                    maxDep = dep;
+                }
+                int lx = local & 3;
+                if (lx == 0) {
+                    if (dep > f0) {
+                        f0 = dep;
+                    }
+                } else if (lx == 3) {
+                    if (dep > f1) {
+                        f1 = dep;
+                    }
+                }
+                int ly = local >>> 4;
+                if (ly == 0) {
+                    if (dep > f2) {
+                        f2 = dep;
+                    }
+                } else if (ly == 3) {
+                    if (dep > f3) {
+                        f3 = dep;
+                    }
+                }
+                int lz = (local >>> 2) & 3;
+                if (lz == 0) {
+                    if (dep > f4) {
+                        f4 = dep;
+                    }
+                } else if (lz == 3) {
+                    if (dep > f5) {
+                        f5 = dep;
+                    }
+                }
+            }
+            frame.brickMaxDepartureC[ordinal] = maxDep;
+            int fBase = ordinal * 6;
+            frame.brickFaceMaxDepartureQ[fBase] = quantizeDeparture(f0);
+            frame.brickFaceMaxDepartureQ[fBase + 1] = quantizeDeparture(f1);
+            frame.brickFaceMaxDepartureQ[fBase + 2] = quantizeDeparture(f2);
+            frame.brickFaceMaxDepartureQ[fBase + 3] = quantizeDeparture(f3);
+            frame.brickFaceMaxDepartureQ[fBase + 4] = quantizeDeparture(f4);
+            frame.brickFaceMaxDepartureQ[fBase + 5] = quantizeDeparture(f5);
+            if (phase) {
+                phaseMask |= 1L << brick;
+            }
+        }
+        frame.phaseBrickMask = phaseMask;
+        frame.summaryBasis = tile.stepSummaryBasis;
+    }
+
+    /** Single-pass residency scan per section: uses worker-computed brick maxima when clean, falling back to direct scan. */
     public synchronized boolean analyzeSectionResidency(
             long section, double enterC, double exitC, ResidencyAnalysis out) {
+        return analyzeSectionResidency(section, enterC, exitC, out, true);
+    }
+
+    /** Direct cell-scan residency analysis for verification against the worker-computed summary. */
+    public synchronized boolean analyzeSectionResidencyDirect(
+            long section, double enterC, double exitC, ResidencyAnalysis out) {
+        return analyzeSectionResidency(section, enterC, exitC, out, false);
+    }
+
+    private boolean analyzeSectionResidency(
+            long section, double enterC, double exitC, ResidencyAnalysis out, boolean allowSummary) {
         Tile tile = bySection.get(section);
         if (closed || tile == null || tile.frozen || tile.activeBricks == 0L) {
             out.allocatedMask = 0L;
@@ -2788,12 +2999,62 @@ public final class TiledThermalField implements AutoCloseable {
             return false;
         }
         out.allocatedMask = tile.activeBricks;
-        long activeMask = 0L;
-        long expandMask = 0L;
         Frame frame = tile.current();
         boolean checkExpand = tile.published && enterC < Double.POSITIVE_INFINITY;
+        double scaledEnter = checkExpand ? enterC * 20.0D : 0.0D;
+        boolean exactFaceThreshold = exitC > 0.0D
+                && (!checkExpand
+                        || (scaledEnter > 0.0D
+                                && scaledEnter <= 255.0D
+                                && scaledEnter == Math.rint(scaledEnter)
+                                && Math.nextDown(enterC) * 20.0D < scaledEnter));
         byte[] faceMasks = out.expandFaceMasks;
         int brickCount = tile.brickIds.length;
+        if (allowSummary && exactFaceThreshold && frame.summaryBasis == tile.mutationRevision) {
+            int enterQ = checkExpand ? (int) scaledEnter : 256;
+            long activeMask = frame.phaseBrickMask;
+            long expandMask = 0L;
+            for (int ordinal = 0; ordinal < brickCount; ordinal++) {
+                int brick = Byte.toUnsignedInt(tile.brickIds[ordinal]);
+                long bit = 1L << brick;
+                if ((activeMask & bit) == 0L && frame.brickMaxDepartureC[ordinal] >= exitC) {
+                    activeMask |= bit;
+                }
+                int faces = 0;
+                if (checkExpand && frame.brickMaxDepartureC[ordinal] >= enterC) {
+                    int fBase = ordinal * 6;
+                    if (Byte.toUnsignedInt(frame.brickFaceMaxDepartureQ[fBase]) >= enterQ) {
+                        faces |= 1;
+                    }
+                    if (Byte.toUnsignedInt(frame.brickFaceMaxDepartureQ[fBase + 1]) >= enterQ) {
+                        faces |= 2;
+                    }
+                    if (Byte.toUnsignedInt(frame.brickFaceMaxDepartureQ[fBase + 2]) >= enterQ) {
+                        faces |= 4;
+                    }
+                    if (Byte.toUnsignedInt(frame.brickFaceMaxDepartureQ[fBase + 3]) >= enterQ) {
+                        faces |= 8;
+                    }
+                    if (Byte.toUnsignedInt(frame.brickFaceMaxDepartureQ[fBase + 4]) >= enterQ) {
+                        faces |= 16;
+                    }
+                    if (Byte.toUnsignedInt(frame.brickFaceMaxDepartureQ[fBase + 5]) >= enterQ) {
+                        faces |= 32;
+                    }
+                }
+                if (faces != 0) {
+                    expandMask |= bit;
+                    faceMasks[brick] = (byte) faces;
+                } else {
+                    faceMasks[brick] = 0;
+                }
+            }
+            out.activeOrPhaseMask = activeMask;
+            out.expandBrickMask = expandMask;
+            return true;
+        }
+        long activeMask = 0L;
+        long expandMask = 0L;
         for (int ordinal = 0; ordinal < brickCount; ordinal++) {
             int brick = Byte.toUnsignedInt(tile.brickIds[ordinal]);
             long bit = 1L << brick;
@@ -2955,6 +3216,7 @@ public final class TiledThermalField implements AutoCloseable {
             tile.publishWorkingFrame();
             acceptedExternalJ += before - ownedEnthalpyJ(tile.current());
             tile.geometryPrepared = false;
+            tile.mutationRevision++;
         }
         tile.frozen = true;
         tile.activateAt = Long.MIN_VALUE;
@@ -3059,6 +3321,7 @@ public final class TiledThermalField implements AutoCloseable {
         }
         tile.sampleTick = tile.activeSince = tile.activateAt;
         tile.frozen = false;
+        tile.mutationRevision++;
         latestLifetimeStart = Math.max(latestLifetimeStart, tile.activeSince);
         tile.activateAt = Long.MIN_VALUE;
         activationRevision++;
@@ -3215,6 +3478,12 @@ public final class TiledThermalField implements AutoCloseable {
                 SectionPos.x(section) + (axis == 0 ? step : 0),
                 SectionPos.y(section) + (axis == 1 ? step : 0),
                 SectionPos.z(section) + (axis == 2 ? step : 0));
+    }
+
+    /** Releases solver storage from an abandoned worker without invoking main-thread step callbacks. */
+    public synchronized void closeAbandoned() {
+        input = null;
+        close();
     }
 
     @Override

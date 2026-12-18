@@ -67,6 +67,50 @@ public final class PendingHeatCheckpoint {
         return positions.length == 0;
     }
 
+    public static PendingHeatCheckpoint merge(
+            PendingHeatCheckpoint first, PendingHeatCheckpoint second) {
+        boolean firstEmpty = first == null || first.empty();
+        boolean secondEmpty = second == null || second.empty();
+        if (firstEmpty) {
+            return secondEmpty ? EMPTY : second;
+        }
+        if (secondEmpty) {
+            return first;
+        }
+        Builder builder = new Builder(first.size() + second.size());
+        appendClampedToReference(builder, first);
+        appendClampedToReference(builder, second);
+        long ref;
+        if (first.referenceTick == Long.MAX_VALUE || second.referenceTick == Long.MAX_VALUE) {
+            ref = Long.MAX_VALUE;
+        } else {
+            ref = Math.max(first.referenceTick, second.referenceTick);
+        }
+        return builder.build(ref);
+    }
+
+    private static void appendClampedToReference(Builder builder, PendingHeatCheckpoint source) {
+        long sourceRef = source.referenceTick;
+        for (int index = 0; index < source.size(); index++) {
+            long from = source.fromTicks[index];
+            long to = source.toTicks[index];
+            if (sourceRef != Long.MAX_VALUE) {
+                long middle = from + (to - from) / 2L;
+                if (middle > sourceRef) {
+                    from = sourceRef;
+                    to = sourceRef;
+                }
+            }
+            builder.add(
+                    source.positions[index],
+                    source.faces[index],
+                    source.materialStateIds[index],
+                    from,
+                    to,
+                    source.joules[index]);
+        }
+    }
+
     public long retainedBytes() {
         return positions.length == 0 ? 0L : 96L + positions.length * 37L;
     }
