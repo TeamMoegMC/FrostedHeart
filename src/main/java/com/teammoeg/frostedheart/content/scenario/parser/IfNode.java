@@ -18,28 +18,33 @@
  */
 
 package com.teammoeg.frostedheart.content.scenario.parser;
+import com.teammoeg.chorda.kscript.ScriptValues;
 
-import java.util.LinkedHashMap;
+import com.teammoeg.chorda.kscript.ScriptProgram;
+import java.util.ArrayList;
 import java.util.Map;
-import java.util.Map.Entry;
+
 
 import com.teammoeg.frostedheart.content.scenario.runner.*;
 
 public class IfNode implements Node {
     String cmd;
     String exp;
-    Map<String,Integer> elsifs=new LinkedHashMap<>();
+    private final ScriptProgram condition;
+    record Branch(ScriptProgram test, int target) {}
+    final ArrayList<Branch> elsifs = new ArrayList<>();
     int elseBlock = -1;
 
     public IfNode(String exp, int elseBlock) {
         super();
         this.exp = exp;
+        condition = ScriptProgram.compileValue(exp);
         this.elseBlock = elseBlock;
     }
 
     public IfNode(String cmd, Map<String, String> params) {
+        this(params.getOrDefault("exp", "1"), -1);
         this.cmd = cmd;
-        exp = params.getOrDefault("exp","1");
     }
 
     @Override
@@ -59,10 +64,13 @@ public class IfNode implements Node {
 
     @Override
     public void run(ScenarioCommandContext runner) {
-        if (ScriptValues.truth(runner.value(exp))) return;
-        for (Entry<String, Integer> ent : elsifs.entrySet()) {
-            if (ScriptValues.truth(runner.value(ent.getKey()))) {
-                runner.thread().setExecutePos(ent.getValue());
+        var value = runner.thread().executeScript(runner, condition);
+        if (value == null || ScriptValues.truth(value)) return;
+        for (var branch : elsifs) {
+            value = runner.thread().executeScript(runner, branch.test());
+            if (value == null) return;
+            if (ScriptValues.truth(value)) {
+                runner.thread().setExecutePos(branch.target());
                 return;
             }
         }

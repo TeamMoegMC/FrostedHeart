@@ -18,6 +18,7 @@
  */
 
 package com.teammoeg.frostedheart.content.scenario.commands;
+import com.teammoeg.chorda.kscript.ScriptValues;
 
 import java.util.ArrayList;
 
@@ -36,11 +37,11 @@ public class CookieCommand {
 	public void setCookie(ScenarioCommandContext runner,@Param("k")String key,@Param("exp")String exp,@Param("var")String var,@Param("str")String str) {
 		CompoundTag tag=(CompoundTag) runner.context().getCommandData().computeIfAbsent("set_cookie", t->new CompoundTag());
 		if (var != null) {
-			tag.put(key, java.util.Objects.requireNonNullElseGet(runner.value(var), com.teammoeg.frostedheart.content.scenario.runner.ScriptValues::nil));
+			tag.put(key, java.util.Objects.requireNonNullElseGet(runner.value(var), ScriptValues::nil));
         } else if (str != null) {
         	tag.putString(key, str);
         } else {
-            tag.put(key, java.util.Objects.requireNonNullElseGet(runner.value(exp), com.teammoeg.frostedheart.content.scenario.runner.ScriptValues::nil));
+            tag.put(key, java.util.Objects.requireNonNullElseGet(runner.value(exp), ScriptValues::nil));
         }
 			
 	}

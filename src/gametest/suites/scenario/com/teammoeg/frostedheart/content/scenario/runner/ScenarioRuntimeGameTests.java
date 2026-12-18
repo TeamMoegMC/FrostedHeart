@@ -1,4 +1,6 @@
 package com.teammoeg.frostedheart.content.scenario.runner;
+import com.teammoeg.chorda.kscript.ScriptValues;
+import com.teammoeg.chorda.kscript.ScriptExpression;
 
 import com.teammoeg.frostedheart.content.scenario.parser.Node;
 import com.teammoeg.frostedheart.content.scenario.parser.Scenario;
@@ -14,6 +16,48 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder("frostedheart_scenario")
 @PrefixGameTestTemplate(false)
 public class ScenarioRuntimeGameTests {
+    @GameTest(template = "phase0a_empty")
+    public static void scriptControlFlow(GameTestHelper helper) {
+        var conductor = new ScenarioConductor();
+        conductor.init(net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(helper.getLevel()), "en_us");
+        var act = conductor.getCurrentAct();
+        var parser = new com.teammoeg.frostedheart.content.scenario.parser.ScenarioParser();
+        act.setScenario(parser.parseString("control", java.util.List.of(
+                "@script", "let total = 0; let turns = 0; let letters = '';",
+                "do { turns++; continue; } while (turns < 2);",
+                "do { turns++; } while (false);",
+                "for (let v of [1,'1',2,3]) {",
+                "  switch (v) {",
+                "    default: total += 100; break;",
+                "    case 1: continue;",
+                "    case '1': total += 10;",
+                "    case 2: total += 1; break;",
+                "  }",
+                "  total += 5;",
+                "}",
+                "for (var row of [['a','b'],['c']]) { for (c of row) { letters += c; break; } }",
+                "for (c of '中文') letters += c;",
+                "for (c of []) total = -1;",
+                "switch (42) { case 0: total = -2; }", "@endscript")));
+        act.setStatus(RunStatus.RUNNING);
+        for (int i = 0; i < 100 && act.isRunning(); i++) {
+            conductor.beginTick(2);
+            conductor.tickActs();
+        }
+        var vars = conductor.getContext().getVarData();
+        helper.assertTrue(act.getStatus() == RunStatus.STOPPED && vars.get("turns") == 3
+                && vars.get("total") == 127 && "ac中文".equals(ScriptValues.text(vars.evalPath("letters"))),
+                "Unexpected control flow: " + vars.save());
+        for (String invalid : java.util.List.of("do {} while", "switch (1) { default: default: }",
+                "switch (1) { case 1: continue; }", "for (let v of ) {}")) {
+            boolean rejected = false;
+            try { parser.parseString("invalid", java.util.List.of("@script", invalid, "@endscript")); }
+            catch (RuntimeException ex) { rejected = true; }
+            helper.assertTrue(rejected, "Accepted " + invalid);
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "phase0a_empty")
     public static void budgetAndResume(GameTestHelper helper) {
         var conductor = new ScenarioConductor();
@@ -145,7 +189,7 @@ public class ScenarioRuntimeGameTests {
                     "@if exp=data.total==7", "@break", "@endif", "@endwhile",
                     "@eval exp=\"data.items[0] = 'sum='+data.total\"",
                     "@eval exp=\"check = typeof(null)=='null'&&('2'==2)&&('2'!==2)\"",
-                    "@eval exp=\"legacy = max(2,3)^2+1-missing\""));
+                    "@eval exp=\"legacy = max(2,3)**2+1-missing\""));
         act.setScenario(script);
         act.setStatus(RunStatus.RUNNING);
         for (int i = 0; i < 30 && act.isRunning(); i++) {

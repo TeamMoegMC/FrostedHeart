@@ -22,7 +22,8 @@ package com.teammoeg.frostedheart.content.scenario.runner;
 import java.util.LinkedList;
 import java.util.List;
 
-import com.teammoeg.chorda.io.CodecUtil;
+import com.mojang.serialization.Codec;
+import net.minecraft.nbt.NbtOps;
 import com.teammoeg.frostedheart.content.scenario.runner.target.ExecuteStackElement;
 import com.teammoeg.frostedheart.content.scenario.runner.target.ExecuteTarget;
 import com.teammoeg.frostedheart.content.scenario.runner.target.ScenarioTarget;
@@ -180,14 +181,22 @@ public class Act extends BaseScenarioRunner{
         super.runScheduled(ctx);
     }
 
+    private static <T> void writeField(Codec<T> codec, CompoundTag out, String key, T value) {
+        out.put(key, codec.encodeStart(NbtOps.INSTANCE, value).result().orElseThrow());
+    }
+
+    private static <T> T readField(Codec<T> codec, CompoundTag in, String key) {
+        return in.contains(key) ? codec.parse(NbtOps.INSTANCE, in.get(key)).result().orElse(null) : null;
+    }
+
     void saveQueue(CompoundTag nbt) {
-        if (!toExecute.isEmpty()) CodecUtil.encodeNBT(ExecuteStackElement.LIST_CODEC, nbt, "queue", toExecute);
+        if (!toExecute.isEmpty()) writeField(ExecuteStackElement.LIST_CODEC, nbt, "queue", toExecute);
     }
 
     void loadQueue(CompoundTag nbt) {
         toExecute.clear();
         if (nbt.contains("queue"))
-            toExecute.addAll(CodecUtil.decodeNBT(ExecuteStackElement.LIST_CODEC, nbt, "queue"));
+            toExecute.addAll(readField(ExecuteStackElement.LIST_CODEC, nbt, "queue"));
         workChanged();
     }
 
@@ -211,10 +220,10 @@ public class Act extends BaseScenarioRunner{
         CompoundTag nbt = new CompoundTag();
         saveQueue(nbt);
         boolean objective = name.isObjective();
-        if (continuation != null) CodecUtil.encodeNBT(ExecuteStackElement.RAW_CODEC, nbt, "continuation", continuation);
+        if (continuation != null) writeField(ExecuteStackElement.RAW_CODEC, nbt, "continuation", continuation);
         var label = objective ? checkpoint : currentLabel;
-        if (label != null) CodecUtil.encodeNBT(ExecuteTarget.CODEC, nbt, "currentLabel", label);
-        CodecUtil.encodeNBT(ExecuteStackElement.LIST_CODEC, nbt, "callStack", objective ? checkpointStack : callStack);
+        if (label != null) writeField(ExecuteTarget.CODEC, nbt, "currentLabel", label);
+        writeField(ExecuteStackElement.LIST_CODEC, nbt, "callStack", objective ? checkpointStack : callStack);
         if (objective && (locals != null || savedLocals != null))
             nbt.put("locals", (locals == null ? savedLocals : locals.getExecutionData()).copy());
         nbt.putString("chapter", name.chapter());
@@ -230,19 +239,21 @@ public class Act extends BaseScenarioRunner{
     	return nbt;
     }
     public void load(CompoundTag nbt) {
-    	currentLabel=CodecUtil.decodeNBTIfPresent(ExecuteTarget.CODEC, nbt, "currentLabel");
+        currentLabel = readField(ExecuteTarget.CODEC, nbt, "currentLabel");
     	getCallStack().clear();
-    	getCallStack().addAll(CodecUtil.decodeNBTIfPresent(ExecuteStackElement.LIST_CODEC, nbt, "callStack"));
+        var savedCalls = readField(ExecuteStackElement.LIST_CODEC, nbt, "callStack");
+        if (savedCalls != null) getCallStack().addAll(savedCalls);
     	name=new ActNamespace(nbt.getString("chapter"),nbt.getString("act"));
         loadQueue(nbt);
+        clearScripts();
         savedLocals = nbt.contains("locals") ? nbt.getCompound("locals").copy() : null;
         locals = null;
         if (name.isObjective()) {
-            continuation = CodecUtil.decodeNBTIfPresent(ExecuteStackElement.RAW_CODEC, nbt, "continuation");
+            continuation = readField(ExecuteStackElement.RAW_CODEC, nbt, "continuation");
             checkpoint = currentLabel;
             checkpointStack = List.copyOf(callStack);
         }
-    	title=nbt.getString("title");
+        title=nbt.getString("title");
     	subtitle=nbt.getString("subtitle");
     	scene.load(nbt.getCompound("scene"));
     	setStatus((RunStatus.values()[nbt.getInt("status")]));
@@ -251,7 +262,7 @@ public class Act extends BaseScenarioRunner{
 
 	@Override
 	public void setExecutePos(int num) {
-		this.nodeNum=num;
+		super.setExecutePos(num);
 	}
 	@Override
 	public int getExecutePos() {
@@ -264,7 +275,7 @@ public class Act extends BaseScenarioRunner{
 	public void setStatus(RunStatus status) {
 		//if(!name.isAct()&&status==RunStatus.RUNNING)
 		//	new Exception().printStackTrace();
-		this.status = status;
+		super.setStatus(status);
         if (owner == null) return;
         if (requestId != 0) owner.cancelRequest(requestId);
         requestId = switch (status) {

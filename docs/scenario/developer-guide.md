@@ -159,7 +159,7 @@ ScriptExpression 编译表达式并缓存最近 512 项，表达式不持有玩�
 
 ### 脚本块编译（2026-12-15）
 
-ScenarioParser 在剧情分词前识别独占一行的 script/endscript。`eval` 的 `exp` 脚本与原始脚本块均交给 ScriptProgram.append，在剧情标签定位前展开到同一节点序列。跳转和更新独立计入预算。脚本字符串在解析时编译，不递归执行变量中的任意文本。EmbNode 对 `exp` 求值一次，将结果插入正文。`eval` 和 `emb` 都要求非空的 `exp`，传入其他参数会触发解析错误。
+ScenarioParser 在剧情分词前识别独占一行的 script/endscript。`eval` 的 `exp` 脚本与原始脚本块均交给 Chorda 的 `com.teammoeg.chorda.kscript.ScriptProgram.compile`，每段编译为一个独立程序。Scenario 将当次剩余预算传给程序，按实际执行的指令数扣费。脚本字符串在解析时编译，不递归执行变量中的任意文本。EmbNode 对 `exp` 求值一次，将结果插入正文。`eval` 和 `emb` 都要求非空的 `exp`，传入其他参数会触发解析错误。
 
 PlayerTriggers.Group 在 Session.arm 时通过 Condition.bind 递归分配每个订阅的累计状态。每次检查都访问尚未完成的子组，避免外层条件暂时不成立时漏掉内部交互。JSON 示例见使用指南的必做条件与任选条件。
 
@@ -168,3 +168,27 @@ PlayerTriggers.Group 在 Session.arm 时通过 Condition.bind 递归分配每个
 `Act.variables` 和 `ObjectiveManager.variables` 根据当前任务绑定选择 `ObjectiveVariables`。个人局部仍在玩家 `$objectives` Act 的 `locals`，个人全局在玩家 `vars`。团队局部在 `team_objectives` 的任务状态 `locals`，团队全局在同一组件的 `$vars`。每个执行人有独立视图，底层团队 NBT 共用。旧存档中同一团队任务的个人值留在 `personalTask`，不自动合并。调试重置清理任务局部值，保留全局值。
 
 `ActCommand.personal` 调用 `ObjectiveManager.personal`。父 Act 以 `continuation` 和调用栈保存下一节点，暂停并交出前台。`ScenarioConductor.personal(id)` 使用 `$personal` 章节独立保存选项、请求、队列与恢复点，读写父任务的个人变量。只有父 Act 参与投票和团队临界区。`Instance.resumeStory` 等子 Act 空闲后恢复父 Act。强制完成、退出本段或作用域切换会清理子 Act。已发布脚本改动节点顺序会影响按位置保存的返回点。
+
+### 独立调用 kscript
+
+```java
+var data = new CompoundTag();
+ScriptEnvironment env = () -> data;
+var program = ScriptProgram.compile("for (n of [1,2]) yield n; return 3;");
+var result = program.run(env, 10);
+while (!result.finished()) {
+    result.value().ifPresent(this::onYield);
+    result = program.run(env, 10, result.continuation());
+}
+result.value().ifPresent(this::onReturn);
+```
+
+上例的回调由宿主提供。实际调度时可以在下一 tick 再恢复。`effort` 必须非负，限制单次指令数，表达式内部的运算不单独计费。`executed()` 是本次执行量，`pc()` 指向下一条指令。遇到 `EXHAUSTED` 或 `YIELDED` 时，用原程序、同一变量环境和 `continuation()` 恢复。恢复点保留调用栈、局部变量、已完成的表达式和嵌套遍历位置，每个内存恢复点只能执行一次。调用 `continuation.save()` 可生成二进制快照，不会消耗恢复点。宿主需同时保存变量环境，读档时先恢复同一时刻的变量，再调用 `program.restore(bytes, env)`。若函数来自其他脚本块，保存和恢复时需传入对应的程序集合以校验版本。`RETURNED` 和 `FINISHED` 表示执行结束。未提供值时 `value()` 为空，显式的脚本 null 则使用 NBT 空值标记。
+
+### kscript 对象方法
+
+宿主覆盖 `ScriptEnvironment.callMethod(Tag receiver, String name, List<Tag> args)`，按接收对象、方法名和参数显式分派。默认实现提供字符串和脚本数组方法，拒绝其他未注册的方法。自定义宿主遇到未处理的方法时可委托给默认实现。方法分派不使用 Java 反射。接收对象是脚本中的原值，宿主可以修改它并返回该对象以支持链式调用。例如，宿主提供 `add` 后，可写 `counter.add(2)` 或 `return counter.add(3).n`。动态方法名可写 `counter[method](2)`。方法在当前指令内同步执行。
+
+### 函数生命周期
+
+`ScriptEnvironment.functions()` 可提供当前环境独享的运行时绑定表，以便多个程序共享顶层函数。默认环境只在本次执行和后续恢复期间保留绑定。Scenario 在 `DirectScenarioVariables` 加载新数据时清空绑定表。调用栈由引擎维护，递归和数组回调都使用调用方的 effort。函数返回后调用方继续完成未结束的指令，已求值的操作数会复用。

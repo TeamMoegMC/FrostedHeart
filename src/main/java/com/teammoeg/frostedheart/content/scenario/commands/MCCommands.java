@@ -18,6 +18,7 @@
  */
 
 package com.teammoeg.frostedheart.content.scenario.commands;
+import com.teammoeg.chorda.kscript.ScriptValues;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -62,7 +63,7 @@ public class MCCommands {
 
     /** Publish a player flag. Use @wt separately when this act should suspend. */
     public void flag(ScenarioCommandContext runner, @Param("name") String name, @Param("value") String value) {
-        ((com.teammoeg.frostedheart.content.scenario.runner.ActScenarioContext) runner.context()).flags.set(name, value == null || com.teammoeg.frostedheart.content.scenario.runner.ScriptValues.truth(runner.value(value)), runner.thread().getRunId());
+        ((com.teammoeg.frostedheart.content.scenario.runner.ActScenarioContext) runner.context()).flags.set(name, value == null || ScriptValues.truth(runner.value(value)), runner.thread().getRunId());
     }
 
 	public void gameCommand(ScenarioCommandContext runner,@Param("op")boolean op,@Param("asPlayer")boolean asp, @Param("cmd") @Param("command") String s) {

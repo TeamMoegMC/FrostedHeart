@@ -76,7 +76,7 @@ public class SceneContext {
 			log.add(new StringBuilder(s.getAsString()));
 		}
 	}
-	public void markClearAfterClick() {
+    public void markClearAfterClick() {
 		clearAfterClick=true;
 	}
 	public void notifyClientResponse(ScenarioContext ctx,ScenarioThread thread,int clientStatus) {

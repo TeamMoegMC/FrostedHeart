@@ -20,7 +20,8 @@
 package com.teammoeg.frostedheart.content.scenario.parser;
 
 import java.io.File;
-import com.teammoeg.frostedheart.content.scenario.runner.ScriptProgram;
+import com.teammoeg.chorda.kscript.ScriptProgram;
+import com.teammoeg.frostedheart.content.scenario.runner.ScenarioCommandContext;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -49,7 +50,7 @@ public class ScenarioParser {
         }
 
         public void add(int idx, ElsifNode elsif) {
-            f.elsifs.put(elsif.exp, idx+1);
+            f.elsifs.add(new IfNode.Branch(ScriptProgram.compileValue(elsif.exp), idx + 1));
             elses.add(elsif);
         }
 
@@ -200,7 +201,7 @@ public class ScenarioParser {
 
 
     private NodeInfo parseAtCommand(ParseReader reader) {
-        Map<String, String> params = new HashMap<>();
+        Map<String, String> params = new java.util.LinkedHashMap<>();
         ParserState state=reader.getCurrentState();
         String command = parseLiteralOrString(reader, -1);
         reader.skipWhitespace();
@@ -225,7 +226,7 @@ public class ScenarioParser {
     }
 
     private NodeInfo parseBarackCommand(ParseReader reader) {
-        Map<String, String> params = new HashMap<>();
+        Map<String, String> params = new java.util.LinkedHashMap<>();
         ParserState state=reader.getCurrentState();
         String command = parseLiteralOrString(reader, ']');
         reader.skipWhitespace();
@@ -246,9 +247,21 @@ public class ScenarioParser {
         return new NodeInfo(new LiteralNode(reader.fromStart()),state);
     }
 
+    private record EmbeddedScript(String getText, ScriptProgram program) implements Node {
+        public String getLiteral(ScenarioCommandContext ctx) { return ""; }
+        public boolean isLiteral() { return false; }
+        public void run(ScenarioCommandContext ctx) {
+            ctx.thread().executeScript(ctx, program);
+        }
+    }
+
+    private static void appendScript(String source, ParserState state, List<NodeInfo> nodes) {
+        nodes.add(new NodeInfo(new EmbeddedScript(source, ScriptProgram.compile(source, state)), state));
+    }
+
     private void appendCommand(List<NodeInfo> nodes, NodeInfo info) {
         if (info.node() instanceof CommandNode eval && eval.command.equals("eval")) {
-            ScriptProgram.append(eval.params.get("exp"), info.state(), nodes);
+            appendScript(eval.params.get("exp"), info.state(), nodes);
         } else if (info.node() instanceof CommandNode cmd &&
                 (cmd.command.equals("script") || cmd.command.equals("endscript"))) {
             throw info.state().generateException("Script delimiters must be paired on separate lines");
@@ -267,7 +280,8 @@ public class ScenarioParser {
         ParseReader reader = new ParseReader(source);
         List<NodeInfo> nodes = new ArrayList<>();
         while(reader.nextLine()) {
-            String marker = rawLine(reader).strip();
+            String raw = rawLine(reader);
+            String marker = raw.strip();
             if (marker.equals("@script") || marker.equals("[script]")) {
                 ParserState opening = reader.getCurrentState();
                 StringBuilder body = new StringBuilder();
@@ -281,7 +295,7 @@ public class ScenarioParser {
                     body.append(line).append('\n');
                 }
                 if (!closed) throw opening.generateException("Missing @endscript");
-                ScriptProgram.append(body.toString(), new ParserState(opening.name(), opening.lineNum() + 1, 0), nodes);
+                appendScript(body.toString(), new ParserState(opening.name(), opening.lineNum() + 1, 0), nodes);
                 continue;
             }
         	try {

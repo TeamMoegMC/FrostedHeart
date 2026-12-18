@@ -18,6 +18,8 @@
  */
 
 package com.teammoeg.frostedheart.content.scenario.runner;
+import com.teammoeg.chorda.kscript.ScriptValues;
+import com.teammoeg.chorda.kscript.ScriptExpression;
 
 import java.util.Map;
 
@@ -33,8 +35,25 @@ public record ScenarioCommandContext(ScenarioContext context,ScenarioThread thre
 
     public void assign(String path, net.minecraft.nbt.Tag value) {
         var vars = variables();
-        ScriptExpression.assign(vars, path, value, context instanceof ActScenarioContext player
-                ? (name, personal) -> player.flags.set(name, ScriptValues.truth(value), thread.getRunId(), personal) : null);
+        var keys = ScriptExpression.path(vars, path);
+        var root = vars.getExecutionData();
+        boolean personal = false;
+        String first = keys.get(0);
+        if (first.equals("global")) {
+            root = vars.global().getExecutionData();
+            keys.remove(0);
+        } else if (vars instanceof ObjectiveVariables task) {
+            if (first.equals("personal") || first.equals("personalTask")) {
+                personal = first.equals("personal");
+                root = personal ? task.personal() : task.personalTask();
+                keys.remove(0);
+            } else if (first.equals("flags") && task.isTeam()) root = vars.global().getExecutionData();
+        }
+        if (context instanceof ActScenarioContext player && (personal || root == vars.global().getExecutionData())
+                && keys.size() > 1 && keys.get(0).equals("flags")) {
+            if (keys.size() != 2) throw new IllegalArgumentException("Invalid flag path " + path);
+            player.flags.set(keys.get(1), ScriptValues.truth(value), thread.getRunId(), personal);
+        } else ScriptExpression.assign(root, keys, value);
     }
 
     public net.minecraft.nbt.Tag value(String exp) {

@@ -1,4 +1,6 @@
 package com.teammoeg.frostedheart.content.scenario.parser;
+import com.teammoeg.chorda.kscript.ScriptValues;
+import com.teammoeg.chorda.kscript.ScriptExpression;
 
 import java.util.Map;
 import com.teammoeg.frostedheart.content.scenario.runner.*;

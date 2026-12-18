@@ -21,6 +21,7 @@ package com.teammoeg.frostedheart.content.scenario.runner;
 
 import java.util.LinkedList;
 import java.util.Map;
+import com.teammoeg.chorda.kscript.ScriptProgram;
 
 import com.teammoeg.frostedheart.content.scenario.parser.Scenario;
 import com.teammoeg.frostedheart.content.scenario.runner.target.ExecuteStackElement;
@@ -33,6 +34,10 @@ import com.teammoeg.frostedheart.content.scenario.runner.target.ScenarioTarget;
  * Interface for all classes that can store execution information for scenario
  */
 public interface ScenarioThread {
+    /** Java null means suspended. An absent script result is represented by ScriptValues.nil(). */
+    net.minecraft.nbt.Tag executeScript(ScenarioCommandContext context, ScriptProgram program);
+
+
     default IScenarioVaribles variables(ScenarioContext ctx) { return ctx.getVarData(); }
 
 	

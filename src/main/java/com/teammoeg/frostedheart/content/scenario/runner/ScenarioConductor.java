@@ -65,6 +65,13 @@ public class ScenarioConductor implements NBTSerializable{
     private int remaining = 1000;
     private int consecutiveYields;
     private boolean yielded;
+    int remainingNodes() { return remaining; }
+
+    void chargeScript(int executed) {
+        // The outer scenario node already paid for the first instruction.
+        remaining -= Math.max(0, executed - 1);
+    }
+
     boolean budgetYielded() { return yielded; }
 
     /** All acts, including silent replay, share this player's allowance. */
@@ -145,7 +152,7 @@ public class ScenarioConductor implements NBTSerializable{
     				t.runCodeExecutionLoop(getContext());
                     if (t.isRunning()) restoring.add(t);
                     else t.scene().setSlient(false);
-    			}else if(t.getStatus()==RunStatus.RUNNING) {
+                } else if (t.getStatus() == RunStatus.RUNNING) {
     				t.prepareForRun(context);
     			}
     		});
