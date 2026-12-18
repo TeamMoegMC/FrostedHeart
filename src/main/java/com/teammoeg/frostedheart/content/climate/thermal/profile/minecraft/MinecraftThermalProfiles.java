@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft;
 
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
+import com.teammoeg.frostedheart.content.climate.block.sensor.TemperatureSensorBlock;
 import com.teammoeg.frostedheart.content.climate.block.stove.IronRoomStoveBlock;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
@@ -233,6 +234,7 @@ public final class MinecraftThermalProfiles {
     /** Selects the block material defaults before state transition data can override them. */
     private static GameplayMaterial classify(BlockState state) {
         if (state.isAir()
+                || state.getBlock() instanceof TemperatureSensorBlock
                 || state.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock
                 || state.getBlock() instanceof net.minecraft.world.level.block.NetherPortalBlock
                 || state.getBlock() instanceof net.minecraft.world.level.block.EndPortalBlock

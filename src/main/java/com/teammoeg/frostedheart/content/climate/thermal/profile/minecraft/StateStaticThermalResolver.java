@@ -20,6 +20,7 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft;
 
+import com.teammoeg.frostedheart.content.climate.block.sensor.TemperatureSensorBlock;
 import com.teammoeg.frostedheart.content.climate.block.stove.IronRoomStoveBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -96,6 +97,8 @@ public final class StateStaticThermalResolver {
     public static int ventilation(BlockState state) {
         if (!state.getFluidState().isEmpty()) return 0;
         Block block = state.getBlock();
+        // The open frame retains a full collision box for placement and redstone support.
+        if (block instanceof TemperatureSensorBlock) return 100;
         if (block instanceof DoorBlock || block instanceof TrapDoorBlock)
             return state.getValue(BlockStateProperties.OPEN) ? 100 : 0;
         // Registered generator multiblocks use a full collision cube even though

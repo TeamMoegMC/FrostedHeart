@@ -176,7 +176,7 @@ float位），不进入网络包；`addInitTempEvent` 清空历史。没有历�
 
 | 入口 | 用途与结果 |
 |---|---|
-| `getTempAtBlock(level, pos, SURROUNDINGS)` | 降雪和冰体热裂按当地空气判断。背包蓄热物品用它与空气换热。`SURROUNDINGS` 来自 `WorldTemperature.BlockTemperatureUse`。 |
+| `getTempAtBlock(level, pos, SURROUNDINGS)` | 降雪和冰体热裂按当地空气判断。温度传感器读取本格气温，背包蓄热物品用它与空气换热。`SURROUNDINGS` 来自 `WorldTemperature.BlockTemperatureUse`。 |
 | `getTempAtBlock(level, pos, PHASE_CHANGE)` | 冰体相变、生长和滴水读取材料温度。确实没有记录的已加载材料采用位置环境估算，归属待发布或存档不匹配时返回 `NaN` 并等待下次采样。 |
 | `getTempAtBlock(level, pos, materialSample)` | 与两参数入口取同一个温度。土壤温度计用 `MaterialSample.Source` 标明读数来自材料记录（`LIVE` 或 `STORED`）还是当地环境气温（`UNAVAILABLE` 表示没有可读材料记录）。 |
 | `getTempAtBlock(serverLevel, pos, biomeView)` | 城镇按室内坐标取环境温度，通过 `LoadedTownWorld` 查询群系，服务端世界提供覆盖、海拔、维度与热场。 |
@@ -457,11 +457,15 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 ## 温度传感器（2026-11-16）
 
 - Status: `Current`（实现已核对，验证结果见开发日记）
-- Last verified: `2026-12-12`（上方取样按源码核对，实机验证待办），`2026-11-16`（客户端界面与操作）
+- Last verified: `2026-12-18`（本格气温、通风与镂空模型），`2026-11-16`（客户端界面与操作）
 - Scope: `frostedheart:temperature_sensor` 方块、菜单、保存、红石与配方。
-- Code anchors: `TemperatureSensorBlock`, `TemperatureSensorBlockEntity`, `TemperatureSensorMenu`, `TemperatureSensorScreen`, `WorldTemperature.getTempAtBlock`。
+- Code anchors: `TemperatureSensorBlock`, `TemperatureSensorBlockEntity.refresh`, `TemperatureSensorMenu`, `TemperatureSensorScreen`, `WorldTemperature.getTempAtBlock`, `MinecraftThermalProfiles.classify`, `StateStaticThermalResolver.ventilation`。
 
-传感器通过 `WorldTemperature.getTempAtBlock(level, worldPosition.above())` 读取正上方一格。优先读取该格实时或存档的材料温度，其次取当地空气温度，最后回退到该格自然环境温度。通用接口会合成局部解析热场。界面与红石输出共用这个读数。摄氏目标温度默认为 `0`，支持负值和小数。主手右键（不潜行）打开 GUI，输入目标值后点击“应用”；模式按钮切换正常/反转。界面显示当前温度与输出强度。
+传感器通过 `WorldTemperature.getTempAtBlock(level, worldPosition, SURROUNDINGS)` 读取镂空框架所在格的气温。取不到空气数据时使用当地自然气温，随后叠加局部解析热场。界面与红石输出共用这个读数。上方可以紧贴天花板。
+
+通电和断电时，传感器在热模拟中都与空气共用同一套参数。通风率为 100%，框架不单独蓄热，也不遮挡热辐射。方块保留整格碰撞。要保持房间密封，请将传感器放在室内，直接用它代替一格外墙会漏热。模型 `temperature_sensor_on.json` 复用 `temperature_sensor.json`，输出信号时顶框变红。
+
+摄氏目标温度默认为 `0`，支持负值和小数。主手右键（不潜行）打开 GUI，输入目标值后点击“应用”。模式按钮切换正常/反转。界面显示当前温度与输出强度。
 
 服务端首次 tick 和随后每 20 tick 采样一次，修改配置立即采样。正常模式 `T >= target` 输出 15，反转模式 `T < target` 输出 15，其余输出 0。六面均提供强、弱红石信号。输出变化和拆除会通知邻居。区块卸载期间不采样，重新加载后首次 tick 重算。此比较不设置回差。
 

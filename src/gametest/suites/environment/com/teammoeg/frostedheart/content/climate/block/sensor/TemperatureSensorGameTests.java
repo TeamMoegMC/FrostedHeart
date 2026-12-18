@@ -3,17 +3,60 @@ package com.teammoeg.frostedheart.content.climate.block.sensor;
 
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
+import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+import static com.teammoeg.frostedheart.content.climate.WorldTemperature.BlockTemperatureUse.SURROUNDINGS;
 
 @GameTestHolder("frostedheart_temperature_sensor")
 @PrefixGameTestTemplate(false)
 public class TemperatureSensorGameTests {
+    /** A solid ceiling must not hide a rise in the air temperature inside the frame. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 600)
+    public static void coveredSensorRespondsToCampfireInSealedRoom(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var states = MinecraftThermalProfiles.prepare().states();
+        int air = states.signatureId(Blocks.AIR.defaultBlockState());
+        for (var state : FHBlocks.TEMPERATURE_SENSOR.get().getStateDefinition().getPossibleStates()) {
+            helper.assertTrue(states.signatureId(state) == air && !state.canOcclude(),
+                    "Both output states must let air and radiation through");
+        }
+        BlockPos pos = helper.absolutePos(new BlockPos(4, 3, 4));
+        for (BlockPos p : BlockPos.betweenClosed(pos.offset(-2, -2, -2), pos.offset(2, 1, 2))) {
+            boolean wall = Math.abs(p.getX() - pos.getX()) == 2 || Math.abs(p.getZ() - pos.getZ()) == 2
+                    || p.getY() == pos.getY() + 1 || p.getY() == pos.getY() - 2;
+            level.setBlockAndUpdate(p, (wall ? Blocks.STONE : Blocks.AIR).defaultBlockState());
+        }
+        level.setBlockAndUpdate(pos, FHBlocks.TEMPERATURE_SENSOR.get().defaultBlockState());
+        var sensor = (TemperatureSensorBlockEntity) level.getBlockEntity(pos);
+        float baseline = (float) WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS);
+        sensor.configure(baseline + .5F, false);
+        checkPower(helper, pos, 0);
+        BlockPos fire = pos.below();
+        level.setBlockAndUpdate(fire, Blocks.CAMPFIRE.defaultBlockState());
+        var fuel = level.getBlockEntity(fire).getCapability(ForgeCapabilities.ITEM_HANDLER)
+                .orElseThrow(() -> new IllegalStateException("Campfire fuel slot missing"));
+        helper.assertTrue(fuel.insertItem(0, new ItemStack(Items.COAL), false).isEmpty(), "Campfire accepts coal");
+        helper.succeedWhen(() -> {
+            double local = MinecraftThermalInput.sampleAirTemperature(level, pos, WorldTemperature.naturalAir(level, pos));
+            helper.assertTrue(local >= baseline + .5 && sensor.getTemperature() >= baseline + .5F,
+                    "Campfire should warm the sensor's own air cell and raise its reading");
+            checkPower(helper, pos, 15);
+            sensor.configure(sensor.getTargetTemperature(), false);
+            helper.assertTrue(sensor.getTemperature() == (float) local, "Refresh reads the air under the ceiling");
+        });
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void thresholdInversionPersistenceAndPeriodicOutput(GameTestHelper helper) {
         var level = helper.getLevel();
@@ -27,7 +70,7 @@ public class TemperatureSensorGameTests {
         helper.assertTrue(menu.stillValid(player), "shared validator accepts nearby player");
         player.setPos(pos.getX() + 9, pos.getY() + .5, pos.getZ() + .5);
         helper.assertTrue(!menu.stillValid(player), "shared validator rejects player outside eight blocks");
-        float temperature = WorldTemperature.getTempAtBlock(level, pos.above());
+        float temperature = (float) WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS);
         sensor.configure(temperature, false);
         checkPower(helper, pos, 15);
         sensor.configure(temperature, true);
