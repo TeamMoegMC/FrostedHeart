@@ -81,8 +81,12 @@ public class TeamTownResourceHolder {
     private transient volatile Transaction activeTransaction;
 
     /**
-     * 同一仓储、同一线程内同步使用。仓库立即执行操作，事务通过监听器处理提交与回滚。
-     * 用 try-with-resources 管理作用域，检查动作结果后显式提交，否则自动回滚。
+     * 在当前线程开启本仓库唯一的根事务。写入立即可见，查询无需开启事务。
+     * 使用 try-with-resources 管理作用域，成功时显式调用 {@link Transaction#commit()}。
+     * 嵌套操作请使用 {@link Transaction#openChild()}。
+     *
+     * @return 当前线程持有的根事务
+     * @throws IllegalStateException 仓库已有事务，或上一次事务的回调、通知尚未结束
      */
     public synchronized Transaction openTransaction() {
         if (activeTransaction != null) throw new IllegalStateException("Warehouse already has a root transaction");
@@ -90,7 +94,13 @@ public class TeamTownResourceHolder {
         return activeTransaction;
     }
 
-    /** Validate that an explicitly supplied parent belongs to this warehouse. */
+    /**
+     * 检查父事务属于本仓库后，在其下开启子事务。
+     *
+     * @param parent 本仓库当前活动的事务
+     * @return 新的活动子事务
+     * @throws IllegalStateException 父事务不属于本仓库、已失效或调用线程不匹配
+     */
     public Transaction openChild(Transaction parent) {
         if (parent == null || parent != activeTransaction) throw new IllegalStateException("Inactive parent transaction");
         return parent.openChild();
@@ -111,6 +121,12 @@ public class TeamTownResourceHolder {
 
         private Transaction() {}
 
+        /**
+         * 开启子事务。子事务结束前，父事务不能提交或继续注册监听器。
+         *
+         * @return 子事务，关闭后恢复父事务
+         * @throws IllegalStateException 当前事务未处于活动状态或调用线程不匹配
+         */
         public Transaction openChild() {
             checkActive();
             activeTransaction = new Transaction();
@@ -122,15 +138,34 @@ public class TeamTownResourceHolder {
                 throw new IllegalStateException("Transaction must be active on its owning thread");
         }
 
+        /**
+         * 注册事务监听器。提交时按注册顺序回调，回滚时按相反顺序回调。
+         *
+         * @param listener 接收最终提交或回滚结果的监听器
+         * @throws IllegalStateException 当前事务未处于活动状态或调用线程不匹配
+         * @throws NullPointerException 监听器为 {@code null}
+         */
         public void addListener(TransactionListener listener) {
             checkActive();
             listeners.add(Objects.requireNonNull(listener));
         }
 
+        /**
+         * 提交并关闭当前事务。子事务将监听器移交父事务，父事务仍可撤销这些写入。
+         * 根事务的提交回调全部成功后，才按资源键通知库存净变化。
+         * 提交回调抛出运行时异常时，仍会执行剩余回调，已提交的库存不会回滚。
+         *
+         * @throws IllegalStateException 当前事务未处于活动状态或调用线程不匹配
+         */
         public void commit() {
             finish(true);
         }
 
+        /**
+         * 逆序回滚尚未提交的操作。事务已经提交或关闭时，重复调用无效果。
+         *
+         * @throws IllegalStateException 未关闭的事务仍有活动子事务或调用线程不匹配
+         */
         @Override public void close() {
             if (!closed) finish(false);
         }
@@ -211,9 +246,28 @@ public class TeamTownResourceHolder {
         activeTransaction.addListener(new InventoryChange(key));
     }
 
+    /**
+     * 查询当前占用容量，包含活动事务中已执行的变更。
+     *
+     * @return 物品与需要占用容量的虚拟资源所占容量之和
+     */
     public double getOccupiedCapacity() { return occupiedCapacity; }
+    /**
+     * 查询按物品注册名配置的上限。
+     *
+     * @return 当前规则的不可修改快照，未配置的物品不受单品上限限制
+     */
     public Map<ResourceLocation, ItemLimit> itemLimits() { return limits; }
 
+    /**
+     * 在当前事务中修改单品上限。同一物品的不同 NBT 共用额度。
+     * 调低上限只影响后续入库，已有库存保持不变。
+     *
+     * @param id 物品注册名
+     * @param maximum 库存上限，负数表示移除规则，零表示不再存入该物品
+     * @param destroy 是否销毁新交付物品中超过单品上限的部分
+     * @throws IllegalStateException 当前线程没有本仓库的活动事务
+     */
     public void configureLimit(ResourceLocation id, int maximum, boolean destroy) {
         rememberBeforeWrite(null);
         var updated = new HashMap<>(limits);
@@ -222,6 +276,14 @@ public class TeamTownResourceHolder {
         limits = Map.copyOf(updated);
     }
 
+    /**
+     * 在当前事务中整批增加指定等级的虚拟资源。
+     *
+     * @param key 虚拟资源及其等级
+     * @param amount 请求增加的资源量
+     * @return 成功时返回请求量，容量不足或数量无效时返回零
+     * @throws IllegalStateException 当前线程没有本仓库的活动事务
+     */
     public double insert(VirtualResourceAttribute key, double amount) {
         requireTransaction();
         if (!(amount > 0) || !Double.isFinite(amount)) return 0;
@@ -230,7 +292,18 @@ public class TeamTownResourceHolder {
         return amount;
     }
 
-    /** Returns actual units taken within the requested levels. Caller decides whether to commit. */
+    /**
+     * 在指定等级范围内依次扣除资源。物品按每件提供的资源单位折算。
+     * 允许部分扣除，调用方要求足额时应在不足时回滚事务。
+     *
+     * @param type 资源类型
+     * @param min 最低等级，含该等级
+     * @param max 最高等级，含该等级
+     * @param requested 请求扣除的资源单位数
+     * @param ascending 为 {@code true} 时从低等级开始，否则从高等级开始
+     * @return 实际扣除的资源单位数，等级范围无效时返回零
+     * @throws IllegalStateException 当前线程没有本仓库的活动事务
+     */
     public double extractLevels(ITownResourceType type, int min, int max, double requested, boolean ascending) {
         requireTransaction();
         if (min < 0 || max > type.getMaxLevel() || min > max || !(requested > 0)) return 0;
@@ -253,7 +326,18 @@ public class TeamTownResourceHolder {
         return taken;
     }
 
-    /** Returns the amount removed from the source, including explicitly discarded overflow. */
+    /**
+     * 在当前事务中尝试接收物品。只有实际存入的部分占用仓库容量。
+     * 当单品规则允许销毁且限额内的部分能全部存下时，超限部分也视为交付成功。
+     * 总容量不足导致的拒收不会触发销毁。
+     *
+     * @param stack 提供物品类型和 NBT，方法不会修改此物品堆
+     * @param amount 请求交付的数量，独立于物品堆自身的数量
+     * @param partial 是否允许部分接收。关闭时，无法整批接收就不写入并返回零
+     * @param wholeItems 是否将可存入数量向下取整，搬运实体物品时应传入整件数量
+     * @return 来源方可扣除的数量，包含实际存入量和按规则销毁的数量
+     * @throws IllegalStateException 当前线程没有本仓库的活动事务
+     */
     public double insert(ItemStack stack, double amount, boolean partial, boolean wholeItems) {
         requireTransaction();
         if (stack.isEmpty() || !(amount > 0) || !Double.isFinite(amount)) return 0;
@@ -277,7 +361,15 @@ public class TeamTownResourceHolder {
         return accepted;
     }
 
-    /** 按具体资源键最多扣除 requested，库存不足时由调用方决定是否接受实扣量。 */
+    /**
+     * 按精确库存键扣除资源。库存不足时只扣除可用量，调用方决定是否提交。
+     *
+     * @param <K> 具体库存键类型
+     * @param key 包含 NBT 的物品键或指定等级的虚拟资源键
+     * @param requested 请求扣除的数量
+     * @return 原库存键和实际扣除量，未扣除时数量为零
+     * @throws IllegalStateException 当前线程没有本仓库的活动事务
+     */
     public <K extends ITownResourceKey> Extraction<K> extract(K key, double requested) {
         requireTransaction();
         if (!(requested > 0)) return new Extraction<>(key, 0);
