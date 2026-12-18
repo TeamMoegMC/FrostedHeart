@@ -1470,10 +1470,7 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
         }
         try (var tx = resources.openTransaction()) {
             resources.resetMaxCapacity();
-            TeamTown teamTown = this.createTeamTown();
-            buildings.values().stream().filter(building -> building instanceof WarehouseBuilding)
-                    .filter(AbstractTownBuilding::isBuildingWorkable)
-                    .forEach(building -> ((WarehouseBuilding) building).addCapacity(teamTown));
+            resources.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), totalCapacity);
             tx.commit();
         }
     }

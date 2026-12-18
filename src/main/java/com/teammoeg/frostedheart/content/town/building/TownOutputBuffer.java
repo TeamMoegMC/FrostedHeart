@@ -41,10 +41,14 @@ public final class TownOutputBuffer {
     }
 
     public List<TownProductionReportItem> deliver(TeamTownResourceHolder holder) {
+        return deliver(holder, null);
+    }
+
+    public List<TownProductionReportItem> deliver(TeamTownResourceHolder holder, TeamTownResourceHolder.Transaction parent) {
         if (!blocked()) return List.of();
         var remaining = new LinkedHashMap<ItemStackResourceKey, Double>();
         Map<Item, double[]> totals = new HashMap<>();
-        try (var tx = holder.openTransaction()) {
+        try (var tx = parent == null ? holder.openTransaction() : holder.openChild(parent)) {
             for (var entry : pending.entrySet()) {
                 var key = entry.getKey();
                 double offered = entry.getValue();

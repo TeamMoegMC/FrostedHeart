@@ -36,8 +36,11 @@ public final class TownWorkshopStock implements WorkshopStock {
         return holder.demands.priority(TownDemand.FUEL, key);
     }
     @Override public boolean exchange(List<ItemStack> inputs, List<ItemStack> outputs) {
+        return exchange(inputs, outputs, null);
+    }
+    public boolean exchange(List<ItemStack> inputs, List<ItemStack> outputs, TeamTownResourceHolder.Transaction parent) {
         Map<ItemStackResourceKey, Long> costs = aggregate(inputs), gains = aggregate(outputs);
-        try (var transaction = holder.openTransaction()) {
+        try (var transaction = parent == null ? holder.openTransaction() : holder.openChild(parent)) {
             for (var entry : costs.entrySet()) {
                 var extracted = holder.extract(entry.getKey(), entry.getValue());
                 if (extracted.amount() < entry.getValue()) return false;

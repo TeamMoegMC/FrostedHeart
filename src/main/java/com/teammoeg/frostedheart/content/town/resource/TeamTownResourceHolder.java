@@ -78,15 +78,22 @@ public class TeamTownResourceHolder {
     private Map<ResourceLocation, ItemLimit> limits = Map.of();
 
     public final TownDemand.Rules demands = new TownDemand.Rules();
-    private transient Transaction activeTransaction;
+    private transient volatile Transaction activeTransaction;
 
     /**
      * 同一仓储、同一线程内同步使用。仓库立即执行操作，事务通过监听器处理提交与回滚。
      * 用 try-with-resources 管理作用域，检查动作结果后显式提交，否则自动回滚。
      */
-    public Transaction openTransaction() {
+    public synchronized Transaction openTransaction() {
+        if (activeTransaction != null) throw new IllegalStateException("Warehouse already has a root transaction");
         activeTransaction = new Transaction();
         return activeTransaction;
+    }
+
+    /** Validate that an explicitly supplied parent belongs to this warehouse. */
+    public Transaction openChild(Transaction parent) {
+        if (parent == null || parent != activeTransaction) throw new IllegalStateException("Inactive parent transaction");
+        return parent.openChild();
     }
 
     public record Extraction<K extends ITownResourceKey>(K key, double amount) {}
@@ -98,18 +105,25 @@ public class TeamTownResourceHolder {
 
     public final class Transaction implements AutoCloseable {
         private final Transaction parent = activeTransaction;
+        private final Thread owner = Thread.currentThread();
         private final List<TransactionListener> listeners = new ArrayList<>();
         private boolean closed;
 
         private Transaction() {}
 
         public Transaction openChild() {
-            if (activeTransaction != this) throw new IllegalStateException("Inactive parent transaction");
-            return openTransaction();
+            checkActive();
+            activeTransaction = new Transaction();
+            return activeTransaction;
+        }
+
+        private void checkActive() {
+            if (Thread.currentThread() != owner || closed || activeTransaction != this)
+                throw new IllegalStateException("Transaction must be active on its owning thread");
         }
 
         public void addListener(TransactionListener listener) {
-            if (activeTransaction != this) throw new IllegalStateException("Inactive transaction");
+            checkActive();
             listeners.add(Objects.requireNonNull(listener));
         }
 
@@ -122,15 +136,22 @@ public class TeamTownResourceHolder {
         }
 
         private void finish(boolean commit) {
-            if (activeTransaction != this) throw new IllegalStateException("Close transactions in reverse order");
-            activeTransaction = parent;
+            checkActive();
             closed = true;
+            try {
+                complete(commit);
+            } finally {
+                activeTransaction = parent;
+            }
+        }
+
+        private void complete(boolean commit) {
             if (commit && parent != null) {
                 parent.listeners.addAll(listeners);
                 listeners.clear();
                 return;
             }
-            // Detach the root batch before callbacks can start another transaction.
+            // Keep the root reserved while callbacks and stock notifications run.
             var changes = commit ? pendingChanges : null;
             if (commit) pendingChanges = new LinkedHashMap<>();
             // One failing callback must not prevent the remaining participants from finishing.
@@ -180,7 +201,9 @@ public class TeamTownResourceHolder {
     }
 
     private void requireTransaction() {
-        if (activeTransaction == null) throw new IllegalStateException("Warehouse writes require an active transaction");
+        var current = activeTransaction;
+        if (current == null) throw new IllegalStateException("Warehouse writes require an active transaction");
+        current.checkActive();
     }
 
     private void rememberBeforeWrite(ITownResourceKey key) {

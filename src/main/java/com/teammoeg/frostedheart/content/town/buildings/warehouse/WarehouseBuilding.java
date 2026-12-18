@@ -112,21 +112,6 @@ public class WarehouseBuilding extends AbstractTownBuilding {
         this.setDecorationAmount(decorationAmount);
     }
 
-	/**
-	 * 为城镇添加仓库容量。
-	 * 应且只应在城镇清空仓库容量后调用一次。
-	 * <br>
-	 * 这曾是仓库的work方法，但是我认为考虑到它的特殊性，将它单独分出来了。
-	 * @param town 城镇
-	 */
-	public void addCapacity(ITown town) {
-		//town.getResourceManager().addIfHaveCapacity(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), capacity);
-		try (var tx = town.getResourceHolder().openTransaction()) {
-			town.getResourceHolder().insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), capacity);
-			tx.commit();
-		}
-	}
-
 	public int getVolume() {
 		return volume;
 	}

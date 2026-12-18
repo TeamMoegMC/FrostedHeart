@@ -75,6 +75,44 @@ public final class WorkshopGameTests {
         };
     }
 
+    private static void expectRejected(Runnable action) {
+        try {
+            action.run();
+            throw new AssertionError("Overlapping warehouse transaction allowed");
+        } catch (IllegalStateException expected) {
+            // The original transaction must remain active.
+        }
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void singleRootPerWarehouse(GameTestHelper h) {
+        var holder = stock(10);
+        var other = stock(10);
+        try (var root = holder.openTransaction(); var independent = other.openTransaction()) {
+            expectRejected(holder::openTransaction);
+            expectRejected(() -> other.openChild(root));
+            java.util.concurrent.CompletableFuture.runAsync(() -> {
+                expectRejected(holder::openTransaction);
+                expectRejected(root::openChild);
+                expectRejected(root::commit);
+            }).join();
+            try (var child = root.openChild()) {
+                expectRejected(holder::openTransaction);
+                expectRejected(root::commit);
+                holder.insert(new ItemStack(Items.COAL), 2, false, true);
+                child.commit();
+            }
+            root.addListener(new TeamTownResourceHolder.TransactionListener() {
+                @Override public void onCommit() { expectRejected(holder::openTransaction); }
+            });
+            root.commit();
+        }
+        try (var next = holder.openTransaction()) {
+            h.assertTrue(count(holder, Items.COAL) == 2, "Original transaction damaged");
+        }
+        h.succeed();
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void childrenPublishAfterFinalCommit(GameTestHelper h) {
         var holder = stock(10);
@@ -167,7 +205,7 @@ public final class WorkshopGameTests {
         var events = new ArrayList<String>();
         try (var outer = holder.openTransaction()) {
             outer.addListener(trace(events, "a"));
-            try (var inner = holder.openTransaction()) {
+            try (var inner = outer.openChild()) {
                 inner.addListener(trace(events, "b"));
                 inner.commit();
             }
@@ -179,11 +217,11 @@ public final class WorkshopGameTests {
         events.clear();
         try (var outer = holder.openTransaction()) {
             outer.addListener(trace(events, "a"));
-            try (var inner = holder.openTransaction()) {
+            try (var inner = outer.openChild()) {
                 inner.addListener(trace(events, "b"));
                 inner.commit();
             }
-            try (var inner = holder.openTransaction()) {
+            try (var inner = outer.openChild()) {
                 inner.addListener(trace(events, "c"));
             }
             h.assertTrue(events.equals(List.of("-c")), "Inner rollback escaped scope");
@@ -239,7 +277,7 @@ public final class WorkshopGameTests {
         var buffer = mine.getOutputBuffer();
         buffer.add(key, 3.5);
         try (var outer = warehouse.openTransaction()) {
-            buffer.deliver(warehouse);
+            buffer.deliver(warehouse, outer);
             h.assertTrue(buffer.amount() == 1.5 && warehouse.get(key) == 2, "Wrong overflow");
         }
         h.assertTrue(buffer.amount() == 3.5 && warehouse.get(key) == 0, "Transfer rollback lost stock");
@@ -316,10 +354,13 @@ public final class WorkshopGameTests {
         var coal = new ItemStack(Items.COAL);
         configureLimit(holder, id, 5, false);
         try (var outer = holder.openTransaction()) {
-            configureLimit(holder, id, 2, true);
+            try (var child = outer.openChild()) {
+                holder.configureLimit(id, 2, true);
+                child.commit();
+            }
             h.assertTrue(holder.insert(coal, 4, true, true) == 4 && holder.get(coal) == 2,
                     "Nested rule not used for overflow");
-            try (var child = holder.openTransaction()) {
+            try (var child = outer.openChild()) {
                 holder.configureLimit(id, -1, false);
             }
             h.assertTrue(holder.itemLimits().get(id).destroy(), "Child rollback lost discard rule");
@@ -412,13 +453,13 @@ public final class WorkshopGameTests {
         }
         try (var outer = holder.openTransaction()) {
             holder.insert(coal, 4, false, true);
-            try (var inner = holder.openTransaction()) {
+            try (var inner = outer.openChild()) {
                 holder.extract(key, 3);
                 holder.insert(coal, 6, false, true);
                 h.assertTrue(holder.get(key) == 7 && holder.getCapacityLeft() == 3, "Writes not visible");
             }
             h.assertTrue(holder.get(key) == 4 && holder.getCapacityLeft() == 6, "Wrong inner rollback order");
-            try (var inner = holder.openTransaction()) {
+            try (var inner = outer.openChild()) {
                 holder.applySyncEntry(key, 9);
                 holder.setOccupiedCapacity(9);
                 inner.commit();
@@ -514,7 +555,7 @@ public final class WorkshopGameTests {
         h.assertTrue(count(holder, Items.COAL) == 1 && count(holder, Items.STICK) == 0
                 && holder.getCapacityLeft() == 1 && events.isEmpty(), "Failed exchange leaked changes");
         try (var outer = holder.openTransaction()) {
-            h.assertTrue(adapter.exchange(inputs, outputs), "Nested exchange failed");
+            h.assertTrue(adapter.exchange(inputs, outputs, outer), "Nested exchange failed");
             h.assertTrue(count(holder, Items.STICK) == 1 && events.isEmpty(), "Nested commit published early");
         }
         h.assertTrue(count(holder, Items.COAL) == 1 && count(holder, Items.STICK) == 0 && events.isEmpty(),
