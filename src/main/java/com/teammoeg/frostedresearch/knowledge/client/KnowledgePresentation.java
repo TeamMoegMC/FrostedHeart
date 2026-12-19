@@ -20,6 +20,9 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedresearch.knowledge.client;
 
+import com.teammoeg.frostedresearch.FRContents;
+import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock;
+import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnVariant;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource;
 import net.minecraft.client.Minecraft;
@@ -88,6 +91,10 @@ public final class KnowledgePresentation {
     public static ItemStack icon(KnowledgeElement element) {
         if(element.observation().isEmpty()) return new ItemStack(element.key().kind()==KnowledgeKey.Kind.IDEA ? Items.FEATHER : Items.PAPER);
         Observation o=element.observation().get();
+        if (o.type() == Observation.Type.BLOCK && o.object().equals(FRContents.Blocks.FIRING_PROTOTYPE.getId())) {
+            return o.value("block_state.variant").text().flatMap(TrialKilnBlock.VARIANT::getValue)
+                .orElse(TrialKilnVariant.BALANCED).rawStack();
+        }
         return icon(o.type(),o.object());
     }
     /** What a record shows as its icon: the block's or item's own item, a creature's spawn egg, else a spyglass. */

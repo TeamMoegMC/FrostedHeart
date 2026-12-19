@@ -131,7 +131,7 @@ public class FRContents {
         public static final RegistryObject<TrialKilnBlock> FIRING_PROTOTYPE = REGISTER.register("firing_prototype",
             () -> new TrialKilnBlock(BlockBehaviour.Properties.of()
                 .mapColor(MapColor.CLAY).sound(SoundType.GRAVEL).strength(0.7f).noOcclusion()
-                .lightLevel(state -> state.getValue(TrialKilnBlock.PHASE) == 1 ? 7 : 0)));
+                .lightLevel(state -> state.getValue(TrialKilnBlock.PHASE).light())));
         public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.PrototypeTuyereBlock> FLUID_PROTOTYPE = register("fluid_prototype", () -> new com.teammoeg.frostedresearch.knowledge.experiment.PrototypeTuyereBlock(
             BlockBehaviour.Properties.of().mapColor(MapColor.TERRACOTTA_ORANGE).sound(SoundType.STONE).strength(1.5f).noOcclusion()),
             "prototype_tuyere", blk -> new CBlockItem(blk, new Item.Properties(), Tabs.BLOCK_TAB_TYPE) {

@@ -1,0 +1,9 @@
+{
+  "parent": "frostedresearch:block/trial_kiln/balanced",
+  "textures": {
+    "base": "minecraft:block/brown_terracotta",
+    "wall": "minecraft:block/terracotta",
+    "collar": "minecraft:block/bricks",
+    "rim": "minecraft:block/bricks"
+  }
+}

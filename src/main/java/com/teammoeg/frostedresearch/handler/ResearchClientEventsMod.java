@@ -45,7 +45,6 @@ public class ResearchClientEventsMod {
                 com.teammoeg.frostedresearch.knowledge.client.experiment.ExperimentTableRenderer::new);
         event.registerBlockEntityRenderer(FRContents.BlockEntityTypes.EXPERIMENT_BENCH.get(),
                 com.teammoeg.frostedresearch.knowledge.client.experiment.ExperimentBenchRenderer::new);
-        event.registerBlockEntityRenderer(FRContents.BlockEntityTypes.TRIAL_KILN.get(), PrototypeRenderer::new);
         event.registerBlockEntityRenderer(FRContents.BlockEntityTypes.PROTOTYPE_PUMP.get(), PrototypeRenderer::new);
         event.registerBlockEntityRenderer(FRContents.BlockEntityTypes.PROTOTYPE_TUYERE.get(), PrototypeRenderer::new);
 	}

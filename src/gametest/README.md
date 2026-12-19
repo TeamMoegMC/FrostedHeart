@@ -44,7 +44,7 @@ crafting/furnace/container extraction, use/interaction bridges and repeated obse
 Shared rotor checks in `frostedresearch_drafting` use the two pack project definitions and a real `DrawingDeskTileEntity` to verify acceptance, team sharing and the following task.
 
 M3-A trial kiln and physical submission checks use `frostedresearch_m3` (`TrialKilnGameTests`), a separate `m3_trial_kiln` batch
-and trial_kiln_empty structure. They cover real loaded ticks, three ratios, lifecycle/settlement, sample binding and schema4 progress. The formal project now compares three fired-item observations: current-run binding, separate cracked-mixture identities, no consumption/archive, and progress persistence are checked alongside the sample-submission example.
+and trial_kiln_empty structure. They cover one-click fueling, mixed fuels, real loaded ticks, the hot stage, three baked model states per phase, settlement, sample binding and schema4 progress. The formal project accepts in-place inspections and collected samples. Tests cover premature inspection, abandoned runs, repeat credit, leaving all three kilns in place after completion and later collection. The separate submission example still consumes a physical sample.
 
 `LegacyResearchBridgeGameTests` (`frostedresearch_m3b`) uses separate synchronous batches for legacy import/retry,
 new-run prerequisite and permission projection, replaced-entry guards/removal recovery, knowledge/receipt merge,

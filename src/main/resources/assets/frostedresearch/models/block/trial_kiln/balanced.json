@@ -1,0 +1,9 @@
+{
+  "parent": "frostedresearch:block/trial_kiln/intact",
+  "textures": {
+    "base": "minecraft:block/terracotta",
+    "wall": "minecraft:block/yellow_terracotta",
+    "collar": "minecraft:block/terracotta",
+    "rim": "minecraft:block/yellow_terracotta"
+  }
+}

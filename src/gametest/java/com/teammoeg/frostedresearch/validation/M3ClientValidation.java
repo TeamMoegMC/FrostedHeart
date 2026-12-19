@@ -15,6 +15,7 @@ import com.teammoeg.frostedresearch.knowledge.client.*;
 import com.teammoeg.frostedresearch.knowledge.client.ui.JournalButton;
 import com.teammoeg.frostedresearch.knowledge.definition.*;
 import com.teammoeg.frostedresearch.knowledge.experiment.*;
+import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock.Phase;
 import com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import com.teammoeg.frostedresearch.knowledge.observation.ObservationActionPacket;
@@ -105,8 +106,7 @@ public final class M3ClientValidation {
         var variants = TrialKilnVariant.values();
         for (int i = 0; i < variants.length; i++) {
             BlockPos pos = KILNS.get(i);
-            level.setBlockAndUpdate(pos, block.defaultBlockState());
-            block.setPlacedBy(level, pos, level.getBlockState(pos), p, variants[i].rawStack());
+            level.setBlockAndUpdate(pos, block.defaultBlockState().setValue(TrialKilnBlock.VARIANT, variants[i]));
         }
         if (MODELS_ONLY) {
             level.setBlockAndUpdate(DUPLICATE_KILN, block.defaultBlockState());
@@ -236,38 +236,25 @@ public final class M3ClientValidation {
     private static ResourceLocation privateSlot;
     private static int privateGlId;
 
-    private static boolean verifyKilnModels(int phase) throws Exception {
+    /** Check the baked geometry used by the actual client, including both parts of a burning kiln. */
+    private static boolean verifyKilnModels(Phase phase) {
         var mc = Minecraft.getInstance();
-        var sprites = new ArrayList<String>();
+        var walls = new ArrayList<Set<String>>();
         for (var variant : TrialKilnVariant.values()) {
-            BlockPos pos = KILNS.get(variant.ordinal());
-            var state = mc.level.getBlockState(pos);
-            require(state.is(FRContents.Blocks.FIRING_PROTOTYPE.get())
-                && mc.level.getBlockEntity(pos) instanceof TrialKilnBlockEntity kiln && kiln.variant() == variant,
-                "synced block entity variant for " + variant);
-            int expectedPhase = phase == 2 && variant != TrialKilnVariant.BALANCED ? 3 : phase;
-            require(state.getValue(TrialKilnBlock.PHASE) == expectedPhase, "client phase for " + variant);
-            String expectedWall = switch (expectedPhase) {
-                case 0 -> List.of("clay", "sand", "sandstone").get(variant.ordinal());
-                case 3 -> "cracked_stone_bricks";
-                default -> "terracotta";
-            };
-            var mesh = mesh(FRMain.rl(switch (expectedPhase) {
-                case 0 -> variant.itemPath() + "_raw";
-                case 1 -> "trial_kiln_burning";
-                case 2 -> "trial_kiln_fired";
-                default -> "trial_kiln_cracked";
-            }));
-            if (mesh == null) return false;
-            var quads = (List<?>) read(mesh, "shared");
-            require(quads.size() == 30, "real kiln geometry retained");
-            var textures = quads.stream().map(q -> ((net.minecraft.client.renderer.block.model.BakedQuad) q)
-                .getSprite().contents().name().getPath()).toList();
-            require(textures.contains("block/" + expectedWall), "baked wall texture for " + variant + " at phase " + expectedPhase);
-            if (phase == 1) require(textures.contains("block/furnace_front_on"), "burning front for " + variant);
-            sprites.add(expectedWall);
+            var state = mc.level.getBlockState(KILNS.get(variant.ordinal()));
+            if (!state.is(FRContents.Blocks.FIRING_PROTOTYPE.get())) return false;
+            require(state.getValue(TrialKilnBlock.VARIANT) == variant, "client mixture for " + variant);
+            require(state.getValue(TrialKilnBlock.PHASE) == phase, "client phase for " + variant);
+            var model = mc.getBlockRenderer().getBlockModel(state);
+            var sprites = new TreeSet<String>();
+            for (var quad : model.getQuads(state, null, net.minecraft.util.RandomSource.create(0)))
+                sprites.add(quad.getSprite().contents().name().getPath());
+            require(!sprites.isEmpty() && !sprites.contains("missingno"), "baked wall textures for " + variant);
+            require(sprites.contains("block/fire_0") == phase.firing(), "visible flames only during firing");
+            walls.add(sprites);
         }
-        checks.put("phase_" + phase + "_wall_textures", sprites);
+        require(new HashSet<>(walls).size() == 3, "three distinct kiln models at " + phase);
+        checks.put("phase_" + phase.getSerializedName() + "_textures", walls);
         return true;
     }
 
@@ -344,13 +331,13 @@ public final class M3ClientValidation {
                     if (MODELS_ONLY) {
                         if (ticks < 30) return;
                         facePrototypes(mc);
-                        if (!verifyKilnModels(0)) return;
+                        if (!verifyKilnModels(Phase.RAW)) return;
                         var key = verifyTuyere(mc);
                         if (key == null) return;
                         recordPrivateTexture(mc, key);
                         require(mc.level.getBlockEntity(DUPLICATE_KILN) instanceof TrialKilnBlockEntity
-                            && appearances().size() == 4, "five instances share four appearances");
-                        checks.put("five_instances_four_appearances", true);
+                            && appearances().size() == 1, "only the tuyere needs a custom appearance");
+                        checks.put("four_kilns_no_custom_appearances", true);
                         checks.put("private_pack_override_uploaded", true);
                         shot("trial-kiln-raw");
                         server(() -> {
@@ -394,7 +381,7 @@ public final class M3ClientValidation {
                 case 7 -> {if(ticks<20||project().openRun().isBlank())return;run=UUID.fromString(project().openRun());shot("04-started");mc.player.closeContainer();next();}
                 case 8 -> {if(ticks<20||mc.screen!=null)return;mc.player.setYRot(0);mc.player.setXRot(17);shot("05-three-raw-models");server(()->{for(var pos:KILNS){player().setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.CHARCOAL));var state=player().level().getBlockState(pos);state.use(player().level(),player(),InteractionHand.MAIN_HAND,new BlockHitResult(Vec3.atCenterOf(pos),Direction.UP,pos,false));}});next();}
                 case 9 -> {if(ticks<20)return;shot("06-three-burning-models");next();}
-                case 10 -> {if(ticks<410)return;require(mc.level.getBlockState(KILNS.get(2)).getValue(TrialKilnBlock.PHASE)==2,"intact client model state");require(mc.level.getBlockState(KILNS.get(0)).getValue(TrialKilnBlock.PHASE)==3,"broken client model state");shot("07-two-bad-one-good");server(()->{
+                case 10 -> {if(ticks<410 || !verifyKilnModels(Phase.FINISHED))return;shot("07-two-bad-one-good");server(()->{
                     int selected=player().getInventory().selected;
                     for(var pos:KILNS) {
                         int empty=-1;for(int slot=0;slot<9;slot++) if(player().getInventory().items.get(slot).isEmpty()){empty=slot;break;}
@@ -427,9 +414,10 @@ public final class M3ClientValidation {
                 case 18 -> {if(ticks<25||!project().startStatus().equals("LEGACY_COMPLETED"))return;var retained=new KnowledgeJournalData(KnowledgeClientState.snapshot()).run((String)checks.get("retained_run"));require(retained!=null && retained.status().equals("legacy_superseded"),"retained run projects as superseded");openProject(PROJECT.toString());shot("12-legacy-completed-with-open-run");checks.put("legacy_list_status",invokeStatus());desk.showTechTree();var state=(ResearchWorkspaceState)read(desk,"workspaceState");state.selectResearch("alloy_kiln");state.setProjectWorkspaceOpen(true);desk.refresh();next();}
                 case 19 -> {if(ticks<20)return;shot("13-old-entry-replacement");LegacyResearchClient.open("alloy_kiln");layer=desk.getKnowledgeLayer();require(layer!=null && PROJECT.toString().equals(read(layer,"focusedProject")),"old replacement navigation callback");checks.put("old_navigation_callback",true);next();}
                 case 20 -> {if(ticks<15)return;shot("14-knowledge-navigation");finish(null);}
-                case 21 -> { if (ticks < 20 || !verifyKilnModels(1)) return; shot("trial-kiln-burning"); next(); }
+                case 21 -> { if (ticks < 20 || !verifyKilnModels(Phase.BURNING)) return; shot("trial-kiln-burning"); next(); }
                 case 22 -> {
-                    if (ticks < 405 || !verifyKilnModels(2)) return;
+                    if (ticks == 205 && verifyKilnModels(Phase.HOT)) shot("trial-kiln-hot");
+                    if (ticks < 405 || !verifyKilnModels(Phase.FINISHED)) return;
                     shot("trial-kiln-fired");
                     server(() -> player().teleportTo(.5, 64, -120.5));
                     next();
@@ -485,7 +473,7 @@ public final class M3ClientValidation {
     }
     private static void finish(Throwable error) {
         if(finished)return;finished=true;var mc=Minecraft.getInstance();
-        try {Files.createDirectories(OUT);checks.put("status",error==null?"passed":"failed");checks.put("mode",MODELS_ONLY ? "trial-kiln-models" : FORMAL?"formal-loaded-pack":"dev-formal-codec-with-stand-in-recipe");checks.put("stage",stage);checks.put("failure",error==null?null:error.toString());checks.put("input",MODELS_ONLY ? "live client block entity renderer, resource override, and GL texture lifetime" : "JournalButton callbacks and timed held-item observation C2S; no physical keyboard/mouse");Files.writeString(OUT.resolve("result.json"),new GsonBuilder().setPrettyPrinting().create().toJson(checks));if(error!=null)FRMain.LOGGER.error("M3C_FAILED stage="+stage,error);else FRMain.LOGGER.info("M3C_PASSED {}",OUT);
+        try {Files.createDirectories(OUT);checks.put("status",error==null?"passed":"failed");checks.put("mode",MODELS_ONLY ? "trial-kiln-models" : FORMAL?"formal-loaded-pack":"dev-formal-codec-with-stand-in-recipe");checks.put("stage",stage);checks.put("failure",error==null?null:error.toString());checks.put("input",MODELS_ONLY ? "baked kiln models, tuyere resource override and GL texture lifetime" : "JournalButton callbacks and timed held-item observation C2S; no physical keyboard/mouse");Files.writeString(OUT.resolve("result.json"),new GsonBuilder().setPrettyPrinting().create().toJson(checks));if(error!=null)FRMain.LOGGER.error("M3C_FAILED stage="+stage,error);else FRMain.LOGGER.info("M3C_PASSED {}",OUT);
         }catch(Exception e){FRMain.LOGGER.error("M3C result",e);}finally {if(captured){mc.options.guiScale().set(originalScale);mc.options.framerateLimit().set(originalFps);mc.options.pauseOnLostFocus=originalPause;mc.options.languageCode=originalLanguage;mc.getLanguageManager().setSelected(originalLanguage);}mc.stop();}
     }
 }

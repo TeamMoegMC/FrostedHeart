@@ -1,0 +1,76 @@
+{
+  "parent": "frostedresearch:block/trial_kiln/burning",
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "core": "minecraft:block/lava_still"
+  },
+  "elements": [
+    {
+      "from": [4.75, 2.5, 4],
+      "to": [11.25, 3, 11.25],
+      "shade": false,
+      "faces": {
+        "up": {"texture": "#coals"},
+        "north": {"texture": "#coals"},
+        "south": {"texture": "#coals"},
+        "west": {"texture": "#coals"},
+        "east": {"texture": "#coals"}
+      }
+    },
+    {
+      "from": [5.5, 3, 4.75],
+      "to": [10.5, 3.25, 10.5],
+      "shade": false,
+      "faces": {
+        "up": {"texture": "#core"},
+        "north": {"texture": "#core"},
+        "south": {"texture": "#core"},
+        "west": {"texture": "#core"},
+        "east": {"texture": "#core"}
+      }
+    },
+    {
+      "from": [4.25, 3.25, 8],
+      "to": [11.75, 12, 8],
+      "rotation": {
+        "origin": [8, 3.25, 8],
+        "axis": "y",
+        "angle": -45,
+        "rescale": false
+      },
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [0, 0, 16, 16],
+          "texture": "#fire_outer"
+        },
+        "south": {
+          "uv": [0, 0, 16, 16],
+          "texture": "#fire_outer"
+        }
+      }
+    },
+    {
+      "from": [4.25, 3.25, 8],
+      "to": [11.75, 11.75, 8],
+      "rotation": {
+        "origin": [8, 3.25, 8],
+        "axis": "y",
+        "angle": 45,
+        "rescale": false
+      },
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [0, 0, 16, 16],
+          "texture": "#fire_inner"
+        },
+        "south": {
+          "uv": [0, 0, 16, 16],
+          "texture": "#fire_inner"
+        }
+      }
+    }
+  ]
+}

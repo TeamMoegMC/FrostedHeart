@@ -20,7 +20,10 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedresearch.knowledge.client.observation;
 
+import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgePresentation;
+import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock;
+import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnVariant;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -44,6 +47,13 @@ public final class ObservationPresentation {
         List<Component> lines = new ArrayList<>();
         if (o.type() == Observation.Type.ITEM) {
             lines.add(t("observation.item"));
+            TrialKilnBlock.VARIANT.getValue(string(o, "item.trial_kiln_variant")).ifPresent(ratio ->
+                describeKiln(lines, ratio, true));
+        } else if (o.object().equals(FRContents.Blocks.FIRING_PROTOTYPE.getId())) {
+            var phase = TrialKilnBlock.PHASE.getValue(string(o, "block_state.phase")).orElse(TrialKilnBlock.Phase.RAW);
+            TrialKilnBlock.VARIANT.getValue(string(o, "block_state.variant")).ifPresent(ratio ->
+                describeKiln(lines, ratio, phase == TrialKilnBlock.Phase.FINISHED));
+            if (phase.firing()) lines.add(t("observation.lit"));
         }
         String biome = string(o, "biome"), dimension = string(o, "dimension");
         if (!biome.isEmpty() || !dimension.isEmpty())
@@ -67,6 +77,12 @@ public final class ObservationPresentation {
         if (open.equals("true")) lines.add(t("observation.open"));
         if ("boiling_water".equals(string(o, "context.stew_pot"))) lines.add(t("observation.boiling_water"));
         return List.copyOf(lines);
+    }
+
+    /** Put the material ratio and the visible effect of firing before the general weather notes. */
+    private static void describeKiln(List<Component> lines, TrialKilnVariant ratio, boolean finished) {
+        lines.add(Component.translatable("tooltip.frostedresearch.trial_kiln." + ratio.id()));
+        if (finished) lines.add(Component.translatable(ratio.outcomeKey()));
     }
 
     public static List<Component> details(Observation o) {

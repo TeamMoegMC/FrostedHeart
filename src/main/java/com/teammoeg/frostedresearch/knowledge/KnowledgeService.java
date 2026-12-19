@@ -32,6 +32,11 @@ import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
 import com.teammoeg.frostedresearch.knowledge.definition.StageDefinition;
 import com.teammoeg.frostedresearch.knowledge.event.KnowledgeOperationEvent;
 import com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock;
+import com.teammoeg.frostedresearch.knowledge.experiment.PendingResearchProofs;
+import com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding;
+import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlock;
+import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnBlockEntity;
+import com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval;
 import com.teammoeg.frostedresearch.knowledge.labor.LaborReport;
 import com.teammoeg.frostedresearch.knowledge.labor.ResearchLaborPool;
 import com.teammoeg.frostedresearch.knowledge.labor.ResearchSupplies;
@@ -40,10 +45,13 @@ import com.teammoeg.frostedresearch.knowledge.link.LinkRule;
 import com.teammoeg.frostedresearch.knowledge.link.TagLookup;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import com.teammoeg.frostedresearch.knowledge.state.*;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.common.MinecraftForge;
 
 import java.util.*;
@@ -929,29 +937,49 @@ public final class KnowledgeService {
         });return List.copyOf(targets);
     }
     /** Fresh sampling only. Received notes/archive entries never call this world-action endpoint. */
-    public void observeResearchTarget(ServerPlayer player,Observation observation,net.minecraft.core.BlockPos liveBlock,net.minecraft.world.item.ItemStack liveStack) {
-        if(!KnowledgeDataAPI.getData(player).team().getId().equals(teamId())) return;
+    public void observeResearchTarget(ServerPlayer player, Observation observation, BlockPos liveBlock, ItemStack liveStack) {
+        if (!KnowledgeDataAPI.getData(player).team().getId().equals(teamId())) return;
         if (observation.object().equals(new ResourceLocation("frostedresearch:cracked_blast_trial")))
             BlastTrialBlock.discoverBrick(player);
-        for(var run:ResearchRuns.sorted(state)) {
-            if(!runActive(run)) continue;
-            for(var requirement:requirements(run)) {
-                if(requirement.type()!=ProjectRequirement.Type.OBSERVATION || requirement.requiresRigEvidence() || requirementMet(run,requirement)) continue;
-                var task=requirement.observation().orElseThrow();
-                if(task.acceptRecorded() || !task.condition().matches(KnowledgeElement.observation(observation))) continue;
-                com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding binding=null;
-                if(task.teamCurrentRun()) {
-                    if(observation.type()==Observation.Type.BLOCK && liveBlock!=null && player.serverLevel().hasChunkAt(liveBlock)
-                        && net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(player.serverLevel().getBlockState(liveBlock).getBlock()).equals(observation.object()))
-                        binding=com.teammoeg.frostedresearch.knowledge.experiment.PendingResearchProofs.get(player.serverLevel()).at(liveBlock).orElse(null);
-                    else if(observation.type()==Observation.Type.ITEM && !liveStack.isEmpty()
-                        && net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(liveStack.getItem()).equals(observation.object()))
-                        binding=com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding.read(liveStack).orElse(null);
-                    if(binding==null || !binding.team().equals(teamId()) || !binding.run().equals(run.id()) || !binding.requirement().equals(requirement.id())
-                        || task.experiment().filter(binding.experiment()::equals).isEmpty()) continue;
+
+        var observed = KnowledgeElement.observation(observation);
+        var evidence = observed;
+        var level = player.serverLevel();
+        var placed = observation.type() == Observation.Type.BLOCK && liveBlock != null && level.hasChunkAt(liveBlock)
+            ? level.getBlockState(liveBlock) : null;
+        boolean live = placed != null && observation.object().equals(ForgeRegistries.BLOCKS.getKey(placed.getBlock()));
+        boolean trialKiln = live && placed.getBlock() instanceof TrialKilnBlock;
+        ResearchSampleBinding binding = null;
+        if (trialKiln && level.getBlockEntity(liveBlock) instanceof TrialKilnBlockEntity kiln) {
+            // Keep the actual block in the journal. The bound task checks the same specimen as collection.
+            var sample = kiln.firedSample();
+            if (!sample.isEmpty()) {
+                binding = kiln.binding().orElse(null);
+                var fields = new LinkedHashMap<>(observation.values());
+                fields.keySet().removeIf(key -> !ObservationFields.applies(key, Observation.Type.ITEM));
+                evidence = ItemRetrieval.sample(sample, fields, observation.source());
+            }
+        } else if (observation.type() == Observation.Type.ITEM && !liveStack.isEmpty()
+            && observation.object().equals(ForgeRegistries.ITEMS.getKey(liveStack.getItem()))) {
+            binding = ResearchSampleBinding.read(liveStack).orElse(null);
+        }
+
+        for (var run : ResearchRuns.sorted(state)) {
+            if (!runActive(run)) continue;
+            for (var requirement : requirements(run)) {
+                if (requirement.type() != ProjectRequirement.Type.OBSERVATION || requirement.requiresRigEvidence()
+                    || requirementMet(run, requirement)) continue;
+                var task = requirement.observation().orElseThrow();
+                if (task.acceptRecorded() || !task.condition().matches(task.teamCurrentRun() ? evidence : observed)) continue;
+                if (task.teamCurrentRun()) {
+                    if (live && !trialKiln)
+                        binding = PendingResearchProofs.get(level).at(liveBlock).orElse(null);
+                    if (binding == null || !binding.team().equals(teamId()) || !binding.run().equals(run.id())
+                        || !binding.requirement().equals(requirement.id()) || task.experiment().filter(binding.experiment()::equals).isEmpty())
+                        continue;
                 }
-                if(recordObservationTask(run.id(),requirement.id()).succeeded() && binding!=null)
-                    com.teammoeg.frostedresearch.knowledge.experiment.PendingResearchProofs.removeBinding(binding);
+                if (recordObservationTask(run.id(), requirement.id()).succeeded() && task.teamCurrentRun())
+                    PendingResearchProofs.removeBinding(binding);
             }
         }
     }

@@ -1,0 +1,104 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#wall",
+    "hearth": "minecraft:block/blackstone"
+  },
+  "elements": [
+    {
+      "from": [1, 0, 1],
+      "to": [15, 2, 15],
+      "faces": {
+        "down": {"texture": "#base"},
+        "up": {"texture": "#base"},
+        "north": {"texture": "#base"},
+        "south": {"texture": "#base"},
+        "west": {"texture": "#base"},
+        "east": {"texture": "#base"}
+      }
+    },
+    {
+      "from": [4.5, 2, 2],
+      "to": [11.5, 2.5, 11.5],
+      "faces": {
+        "up": {"texture": "#hearth"},
+        "north": {"texture": "#hearth"}
+      }
+    },
+    {
+      "from": [1.5, 2, 1.5],
+      "to": [4.5, 7.5, 14.5],
+      "faces": {
+        "up": {"texture": "#wall"},
+        "north": {"texture": "#wall"},
+        "south": {"texture": "#wall"},
+        "west": {"texture": "#wall"},
+        "east": {"texture": "#wall"}
+      }
+    },
+    {
+      "from": [11.5, 2, 1.5],
+      "to": [14.5, 7.5, 14.5],
+      "faces": {
+        "up": {"texture": "#wall"},
+        "north": {"texture": "#wall"},
+        "south": {"texture": "#wall"},
+        "west": {"texture": "#wall"},
+        "east": {"texture": "#wall"}
+      }
+    },
+    {
+      "from": [4.5, 2, 11.5],
+      "to": [11.5, 7.5, 14.5],
+      "faces": {
+        "up": {"texture": "#wall"},
+        "north": {"texture": "#wall"},
+        "south": {"texture": "#wall"}
+      }
+    },
+    {
+      "from": [2.5, 7.5, 2.5],
+      "to": [5.25, 10.5, 13.5],
+      "faces": {
+        "down": {"texture": "#collar"},
+        "up": {"texture": "#rim"},
+        "north": {"texture": "#collar"},
+        "south": {"texture": "#collar"},
+        "west": {"texture": "#collar"},
+        "east": {"texture": "#collar"}
+      }
+    },
+    {
+      "from": [10.75, 7.5, 2.5],
+      "to": [13.5, 10.5, 13.5],
+      "faces": {
+        "down": {"texture": "#collar"},
+        "up": {"texture": "#rim"},
+        "north": {"texture": "#collar"},
+        "south": {"texture": "#collar"},
+        "west": {"texture": "#collar"},
+        "east": {"texture": "#collar"}
+      }
+    },
+    {
+      "from": [5.25, 7.5, 2.5],
+      "to": [10.75, 10.5, 4.75],
+      "faces": {
+        "down": {"texture": "#collar"},
+        "up": {"texture": "#rim"},
+        "north": {"texture": "#collar"},
+        "south": {"texture": "#collar"}
+      }
+    },
+    {
+      "from": [5.25, 7.5, 11.25],
+      "to": [10.75, 10.5, 13.5],
+      "faces": {
+        "down": {"texture": "#collar"},
+        "up": {"texture": "#rim"},
+        "north": {"texture": "#collar"},
+        "south": {"texture": "#collar"}
+      }
+    }
+  ]
+}

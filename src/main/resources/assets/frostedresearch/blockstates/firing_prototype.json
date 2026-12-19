@@ -1,16 +1,80 @@
 {
-  "variants": {
-    "phase=0": {
-      "model": "frostedresearch:block/prototype_placeholder"
+  "multipart": [
+    {
+      "when": {
+        "variant": "clay_rich",
+        "phase": "raw|burning"
+      },
+      "apply": {"model": "frostedresearch:block/trial_kiln/clay_rich"}
     },
-    "phase=1": {
-      "model": "frostedresearch:block/prototype_placeholder"
+    {
+      "when": {
+        "variant": "sand_rich",
+        "phase": "raw|burning"
+      },
+      "apply": {"model": "frostedresearch:block/trial_kiln/sand_rich"}
     },
-    "phase=2": {
-      "model": "frostedresearch:block/prototype_placeholder"
+    {
+      "when": {
+        "variant": "balanced",
+        "phase": "raw|burning|hot"
+      },
+      "apply": {"model": "frostedresearch:block/trial_kiln/balanced"}
     },
-    "phase=3": {
-      "model": "frostedresearch:block/prototype_placeholder"
+    {
+      "when": {
+        "variant": "clay_rich",
+        "phase": "hot"
+      },
+      "apply": {"model": "frostedresearch:block/trial_kiln/clay_rich_hot"}
+    },
+    {
+      "when": {
+        "variant": "sand_rich",
+        "phase": "hot"
+      },
+      "apply": {"model": "frostedresearch:block/trial_kiln/sand_rich_hot"}
+    },
+    {
+      "when": {
+        "variant": "clay_rich",
+        "phase": "finished"
+      },
+      "apply": {"model": "frostedresearch:block/trial_kiln/clay_rich_finished"}
+    },
+    {
+      "when": {
+        "variant": "sand_rich",
+        "phase": "finished"
+      },
+      "apply": {"model": "frostedresearch:block/trial_kiln/sand_rich_finished"}
+    },
+    {
+      "when": {
+        "variant": "balanced",
+        "phase": "finished"
+      },
+      "apply": {"model": "frostedresearch:block/trial_kiln/balanced_finished"}
+    },
+    {
+      "when": {
+        "phase": "burning"
+      },
+      "apply": {"model": "frostedresearch:block/trial_kiln/burning"}
+    },
+    {
+      "when": {
+        "variant": "clay_rich|sand_rich",
+        "phase": "hot"
+      },
+      "apply": {"model": "frostedresearch:block/trial_kiln/burning"}
+    },
+    {
+      "when": {
+        "variant": "balanced",
+        "phase": "hot"
+      },
+      "apply": {"model": "frostedresearch:block/trial_kiln/hot"}
     }
-  }
+  ]
 }
