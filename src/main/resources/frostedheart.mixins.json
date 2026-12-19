@@ -114,6 +114,7 @@
     "tetra.ConfigSchematicMixin_StrataDrill"
   ],
   "client": [
+    "client.MultilineFieldAccess",
     "client.embeddium.CloudRendererFogMixin",
     "client.embeddium.InfraredRendererFactoryMixin",
     "client.embeddium.InfraredArenaFormatMixin",

@@ -13,3 +13,5 @@ PIN[0] 到 PIN[31] 每 tick 采样。写入截为整数并限制到 0–15，覆
 脚本页左侧按源码行显示行号，自动折行的续行不重复编号。右侧预留滚动条空间。下方预算滑块每档 8 条指令，聚焦后可用左右方向键调节。
 
 PlcScreen 使用 Chorda CUIMenuScreenWrapper 和 PrimaryLayer 管理三个页签。按钮使用 TextButton，频道格与预算滑块是 UIElement。多行代码输入保留 MultiLineEditBox 及行号栏。
+
+频道第一格为浅红色、第二格为浅蓝色，颜色仅表示顺序。编辑器支持鼠标点击定位和跨行拖选，行号栏宽 21 个界面像素。

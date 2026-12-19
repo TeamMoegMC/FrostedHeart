@@ -3,6 +3,7 @@ package com.teammoeg.frostedheart.content.plc;
 import com.teammoeg.chorda.kscript.ScriptProgram;
 import com.teammoeg.frostedheart.FHNetwork;
 import net.minecraft.Util;
+import com.teammoeg.frostedheart.mixin.client.MultilineFieldAccess;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.client.gui.GuiGraphics;
@@ -124,6 +125,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
 
         @Override public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
             hint.theme(this).drawSlot(g, x+1, y+1, 16, 16);
+            g.fill(x+1, y+1, x+17, y+17, index % 2 == 0 ? 0xffffc6c6 : 0xffc2e1ff);
             g.renderItem(ItemStack.of(draft.getCompound(key(index))), x+1, y+1);
             if (isMouseOver()) g.fill(x+1, y+1, x+17, y+17, 0x80ffffff);
         }
@@ -174,13 +176,45 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
 
     /** The gutter follows the same visual rows as the vanilla text field. */
     private final class CodeEditor extends MultiLineEditBox {
-        private static final int GUTTER = 35;
+        private static final int GUTTER = 21;
         private final java.util.List<String> labels = new java.util.ArrayList<>();
         private String numbered;
 
         CodeEditor(int left, int top, int width, int height) {
             super(PlcScreen.this.font, left + GUTTER, top, width - GUTTER - 6, height,
                     Component.literal("PIN[1] = PIN[0];"), PlcScreen.this.title);
+        }
+
+        private boolean selecting;
+
+        private void positionCursor(double mx, double my, boolean extend) {
+            var field = ((MultilineFieldAccess) (Object) this).frostedheart$getTextField();
+            field.setSelecting(extend);
+            field.seekCursorToPoint(Math.max(0, mx - getX() - innerPadding()),
+                    my - getY() - innerPadding() + scrollAmount());
+            field.setSelecting(false);
+        }
+
+        @Override
+        public boolean mouseClicked(double mx, double my, int button) {
+            // The 1.20.1 scroll widget consumes content clicks before the editor can seek.
+            selecting = button == 0 && withinContentAreaPoint(mx, my) && mx < getX() + getWidth();
+            if (!selecting) return super.mouseClicked(mx, my, button);
+            positionCursor(mx, my, hasShiftDown());
+            return true;
+        }
+
+        @Override
+        public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+            if (!selecting || button != 0) return super.mouseDragged(mx, my, button, dx, dy);
+            positionCursor(mx, my, true);
+            return true;
+        }
+
+        @Override
+        public boolean mouseReleased(double mx, double my, int button) {
+            selecting = false;
+            return super.mouseReleased(mx, my, button);
         }
 
         private void numberRows(String text) {
@@ -209,10 +243,26 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
                 int top = getY() + innerPadding() + row * face.lineHeight - (int) scrollAmount();
                 if (top >= bottom) break;
                 String label = labels.get(row);
-                g.drawString(face, label, getX()-3-face.width(label), top, 0xffb7c9d3, false);
+                if (label.isEmpty()) continue;
+                int width = face.width(label);
+                float scale = Math.min(1f, (GUTTER - 3f) / width);
+                g.pose().pushPose();
+                g.pose().translate(getX()-2, top + (1-scale)*face.lineHeight/2, 0);
+                g.pose().scale(scale, scale, 1);
+                g.drawString(face, label, -width, 0, 0xffb7c9d3, false);
+                g.pose().popPose();
             }
             g.disableScissor();
         }
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int button) {
+        if (getFocused() instanceof CodeEditor editor && button == 0) {
+            editor.mouseReleased(mx, my, button);
+            setDragging(false);
+        }
+        return super.mouseReleased(mx, my, button);
     }
 
     @Override
