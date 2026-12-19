@@ -35,3 +35,9 @@ PLC 使用 Chorda 的 CBlock、CEntityBlock、CBlockEntity、CTickableBlockEntit
 世界配置 `serverconfig/frostedheart-server.toml` 中的 `plcVariableMemoryKiB` 按每台 PLC 计，默认 1024，范围 16–16384。估算包括 PIN、变量、容器、闭包、调用帧、循环和暂停现场。容器按值计费，共享作用域按身份去重。变量嵌套最多 128 层。源码、编译结果和 JVM 临时分配不计入这项预算。
 
 超限时当前 PLC 停止运行并释放变量和暂停现场，丢弃未提交的 PIN 写入。源码、频道和已发送的信号保持不变。修改脚本后重新编译，或调整配置后重置 PLC。
+
+## 外观和语言
+
+PLC 使用遗迹机器系列的 16×16 贴图。南北面为波形面板，东西面为端子，底面复用 general_machine_top。物品继承方块模型。
+
+界面、八页教程、Agent 提示词和离线参考的译文位于 assets/frostedheart/lang/{zh_cn,en_us}/plc.json。API 示例共用 PlcHelp.java 中的代码，每节说明按从 0 开始的示例下标对应。增删示例时须同步调整两份译文。

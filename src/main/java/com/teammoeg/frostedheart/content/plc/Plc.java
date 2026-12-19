@@ -29,11 +29,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     private int requestedSteps;
     int lastLine;
     int completedSteps;
-    enum Stop {
-        NONE(""), BUDGET("预算耗尽"), STEP("单步"), YIELD("yield"), RETURN("return"), END("执行结束"), ERROR("运行错误");
-        final String label;
-        Stop(String label) { this.label = label; }
-    }
+    enum Stop { NONE, BUDGET, STEP, YIELD, RETURN, END, ERROR }
     Stop stop = Stop.NONE;
 
     boolean paused() { return paused; }
