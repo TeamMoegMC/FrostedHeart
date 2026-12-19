@@ -73,6 +73,7 @@ public final class ThermalHeadlessValidationMain {
         runCheck("synthetic3200SectionCapacity", ThermalHeadlessValidationMain::checkSynthetic3200SectionCapacity, failures);
         runCheck("workerResidencySummaryParity", ThermalHeadlessValidationMain::checkWorkerResidencySummaryParity, failures);
         runCheck("directionalWaitingAndVetoResidencyParity", ThermalHeadlessValidationMain::checkDirectionalWaitingAndVetoResidencyParity, failures);
+        runCheck("dormantMidTransitionClassifier", ThermalHeadlessValidationMain::checkDormantMidTransitionClassifier, failures);
         runCheck("weakReferenceChunkGcCheck", ThermalHeadlessValidationMain::checkWeakReferenceChunkGc, failures);
 
         if (!failures.isEmpty()) {
@@ -1000,6 +1001,123 @@ public final class ThermalHeadlessValidationMain {
         @Override public void defer(int slot, double amount) { deferred += amount; }
         @Override public void commit() { committed = true; }
         @Override public void cancel() { cancelled = true; }
+    }
+
+    private static void checkDormantMidTransitionClassifier() {
+        MaterialThermalLaw stoneLaw = MaterialThermalLaw.sensible(5_400.0D);
+        if (DormantThermalCooling.isMidTransition(stoneLaw, stoneLaw.enthalpyAtTemperature(20.0D), MaterialThermalLaw.SENSIBLE)) {
+            throw new AssertionError("Pure sensible law must never be classified as mid-transition");
+        }
+        if (DormantThermalCooling.isMidTransition(null, 0.0D, MaterialThermalLaw.SENSIBLE)) {
+            throw new AssertionError("Null law must not be classified as mid-transition");
+        }
+        MaterialThermalLaw.Transition cooling = new MaterialThermalLaw.Transition(101, -10.0D, -66_000.0D, -266_000.0D);
+        MaterialThermalLaw.Transition heating = new MaterialThermalLaw.Transition(102, 100.0D, 660_000.0D, 860_000.0D);
+        MaterialThermalLaw dirtLaw = new MaterialThermalLaw(6_600.0D, 0.0D, heating, cooling);
+        if (DormantThermalCooling.isMidTransition(dirtLaw, dirtLaw.enthalpyAtTemperature(20.0D), MaterialThermalLaw.SENSIBLE)) {
+            throw new AssertionError("Warm sensible dirt must not be classified as mid-transition");
+        }
+        if (DormantThermalCooling.isMidTransition(dirtLaw, cooling.sourceEnthalpyJ(), MaterialThermalLaw.SENSIBLE)) {
+            throw new AssertionError("Threshold dirt at cooling progress=0 (SENSIBLE) must not be classified as mid-transition");
+        }
+        if (DormantThermalCooling.isMidTransition(dirtLaw, cooling.sourceEnthalpyJ(), MaterialThermalLaw.COOLING)) {
+            throw new AssertionError("Threshold dirt at cooling progress=0 (COOLING) must not be classified as mid-transition");
+        }
+        if (DormantThermalCooling.isMidTransition(dirtLaw, heating.sourceEnthalpyJ(), MaterialThermalLaw.SENSIBLE)) {
+            throw new AssertionError("Threshold dirt at heating progress=0 (SENSIBLE) must not be classified as mid-transition");
+        }
+        if (DormantThermalCooling.isMidTransition(dirtLaw, heating.sourceEnthalpyJ(), MaterialThermalLaw.HEATING)) {
+            throw new AssertionError("Threshold dirt at heating progress=0 (HEATING) must not be classified as mid-transition");
+        }
+        if (!DormantThermalCooling.isMidTransition(dirtLaw, -166_000.0D, MaterialThermalLaw.COOLING)) {
+            throw new AssertionError("Half-frozen dirt (cooling progress=0.5) must be classified as mid-transition");
+        }
+        if (!DormantThermalCooling.isMidTransition(dirtLaw, cooling.targetEnthalpyJ(), MaterialThermalLaw.COOLING)) {
+            throw new AssertionError("Completed/waiting dirt (cooling progress=1.0) must be classified as mid-transition");
+        }
+        if (!DormantThermalCooling.isMidTransition(dirtLaw, 760_000.0D, MaterialThermalLaw.HEATING)) {
+            throw new AssertionError("Half-heated dual-edge law (heating progress=0.5) must be classified as mid-transition");
+        }
+        if (!DormantThermalCooling.isMidTransition(dirtLaw, heating.targetEnthalpyJ(), MaterialThermalLaw.HEATING)) {
+            throw new AssertionError("Completed heating transition (progress=1.0) must be classified as mid-transition");
+        }
+        if (!DormantThermalCooling.isMidTransition(dirtLaw, -100_000.0D, MaterialThermalLaw.SENSIBLE)) {
+            throw new AssertionError("SENSIBLE checkpoint past cooling threshold must promote to mid-transition");
+        }
+        if (!DormantThermalCooling.isMidTransition(dirtLaw, 700_000.0D, MaterialThermalLaw.SENSIBLE)) {
+            throw new AssertionError("SENSIBLE checkpoint past heating threshold must promote to mid-transition");
+        }
+        if (DormantThermalCooling.isMidTransition(dirtLaw, Double.NaN, MaterialThermalLaw.COOLING)
+                || DormantThermalCooling.isMidTransition(dirtLaw, Double.POSITIVE_INFINITY, MaterialThermalLaw.HEATING)
+                || DormantThermalCooling.isMidTransition(dirtLaw, Double.NEGATIVE_INFINITY, MaterialThermalLaw.COOLING)) {
+            throw new AssertionError("Non-finite enthalpy must not be classified as mid-transition");
+        }
+
+        // Two-rate DormantThermalCooling.project continuity and path-independence checks.
+        double sensibleRate = DormantThermalCooling.rate(1_800.0D);
+        double phaseRate = DormantThermalCooling.rate(30.0D);
+        long t0 = 0L;
+        long t30s = 600L;
+        double sensibleFrac30s = DormantThermalCooling.fraction(t0, t30s, sensibleRate);
+
+        // Zero-progress threshold dirt cooling toward -20 C must immediately use phaseRate on the plateau (continuous with progress > 0).
+        MaterialSample atBoundary = new MaterialSample();
+        atBoundary.setStored(cooling.sourceEnthalpyJ(), dirtLaw, MaterialThermalLaw.COOLING, t0);
+        DormantThermalCooling.project(atBoundary, t30s, -20.0D, sensibleRate, phaseRate, sensibleFrac30s);
+
+        MaterialSample justInside = new MaterialSample();
+        justInside.setStored(cooling.sourceEnthalpyJ() - 1.0D, dirtLaw, MaterialThermalLaw.COOLING, t0);
+        DormantThermalCooling.project(justInside, t30s, -20.0D, sensibleRate, phaseRate, sensibleFrac30s);
+
+        MaterialSample purePhase = new MaterialSample();
+        purePhase.setStored(cooling.sourceEnthalpyJ(), dirtLaw, MaterialThermalLaw.COOLING, t0);
+        DormantThermalCooling.project(purePhase, t30s, -20.0D, phaseRate);
+
+        assertNear(purePhase.enthalpyJ(), atBoundary.enthalpyJ(), 1e-6D,
+                "Zero-progress plateau traversal must use phaseRate");
+        assertNear(atBoundary.enthalpyJ() - 1.0D, justInside.enthalpyJ(), 1e-6D,
+                "Plateau projection must be continuous across progress=0 boundary");
+
+        // Warm dirt (+20 C) cooling in -20 C over 3660 s reaches -10 C at 3600 s then spends 60 s partially inside the 30 s plateau.
+        long t3660s = 73_200L;
+        MaterialSample oneShot = new MaterialSample();
+        oneShot.setStored(dirtLaw.enthalpyAtTemperature(20.0D), dirtLaw, MaterialThermalLaw.SENSIBLE, t0);
+        DormantThermalCooling.project(oneShot, t3660s, -20.0D, sensibleRate, phaseRate,
+                DormantThermalCooling.fraction(t0, t3660s, sensibleRate));
+
+        MaterialSample incremental = new MaterialSample();
+        incremental.setStored(dirtLaw.enthalpyAtTemperature(20.0D), dirtLaw, MaterialThermalLaw.SENSIBLE, t0);
+        for (long stepTick = 600L; stepTick <= t3660s; stepTick += 600L) {
+            DormantThermalCooling.project(incremental, stepTick, -20.0D, sensibleRate, phaseRate,
+                    DormantThermalCooling.fraction(incremental.sampleTick(), stepTick, sensibleRate));
+        }
+        assertNear(oneShot.enthalpyJ(), incremental.enthalpyJ(), 1e-3D,
+                "Two-rate projection crossing threshold must be path-independent across loaded vs unloaded intervals");
+        if (oneShot.enthalpyJ() >= cooling.sourceEnthalpyJ() - 1_000.0D
+                || oneShot.enthalpyJ() <= cooling.targetEnthalpyJ() + 1_000.0D) {
+            throw new AssertionError("Warm dirt over 3660 s in -20 C must sit strictly inside the freezing plateau: H="
+                    + oneShot.enthalpyJ());
+        }
+
+        // Mid-transition dirt (progress=0.5) retreating in +20 C spring: plateau at 30 s, then sensible leg at 1800 s.
+        long t600s = 12_000L;
+        MaterialSample retreatOneShot = new MaterialSample();
+        retreatOneShot.setStored(-166_000.0D, dirtLaw, MaterialThermalLaw.COOLING, t0);
+        DormantThermalCooling.project(retreatOneShot, t600s, 20.0D, sensibleRate, phaseRate,
+                DormantThermalCooling.fraction(t0, t600s, sensibleRate));
+
+        MaterialSample retreatIncremental = new MaterialSample();
+        retreatIncremental.setStored(-166_000.0D, dirtLaw, MaterialThermalLaw.COOLING, t0);
+        for (long stepTick = 200L; stepTick <= t600s; stepTick += 200L) {
+            DormantThermalCooling.project(retreatIncremental, stepTick, 20.0D, sensibleRate, phaseRate,
+                    DormantThermalCooling.fraction(retreatIncremental.sampleTick(), stepTick, sensibleRate));
+        }
+        assertNear(retreatOneShot.enthalpyJ(), retreatIncremental.enthalpyJ(), 1e-3D,
+                "Two-rate retreat off plateau into sensible leg must be path-independent");
+        if (retreatOneShot.temperatureC() <= -10.0D || retreatOneShot.temperatureC() >= 5.0D) {
+            throw new AssertionError("Retreating dirt should clear plateau at 30 s then warm slowly at 1800 s: T="
+                    + retreatOneShot.temperatureC());
+        }
     }
 
     private static void assertFinite(double value, String label) {

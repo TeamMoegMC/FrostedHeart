@@ -296,6 +296,7 @@ public final class DormantChunkThermalState {
                 int stateId = mat.stateId(r);
                 BlockState state = Block.BLOCK_STATE_REGISTRY.byId(stateId);
                 boolean tier0 = branch != MaterialThermalLaw.SENSIBLE
+                        || DormantThermalCooling.isMidTransition(law, mat.enthalpyJ(r), branch)
                         || Double.isFinite(law.freshTemperatureC())
                         || (state != null && (state.is(BlockTags.CROPS) || state.is(Blocks.SUGAR_CANE)));
                 if (tier0) {
@@ -484,10 +485,20 @@ public final class DormantChunkThermalState {
                 : MaterialRead.MISSING;
     }
 
+    /** Reads the stored checkpoint regardless of expected stateId, returning its stored stateId or -1 if absent. */
+    public int readMaterialCheckpoint(int sectionY, int position, MaterialSample out) {
+        int index = sectionY - minimumSectionY;
+        if (index < 0 || index >= materialEntries.length || materialEntries[index] == null) {
+            return -1;
+        }
+        return materialEntries[index].readCheckpoint(position, out);
+    }
+
     /** Main-thread projection of an already-read checkpoint; never changes its stored H or timestamp. */
     public void projectMaterial(
             ServerLevel level,
             BlockPos position,
+            int stateId,
             MaterialThermalLaw currentLaw,
             MaterialSample out,
             BlockPos.MutableBlockPos naturalPosition) {
@@ -501,12 +512,20 @@ public final class DormantChunkThermalState {
                 tick,
                 naturalPosition);
         double natural = WorldTemperature.naturalAir(level, naturalPosition.set(position));
+        MinecraftThermalProfiles.Snapshot profiles = MinecraftThermalProfiles.currentOrPrepare();
+        double phaseRate = DormantThermalCooling.rate(
+                profiles.tuning().dormantPhaseMaterialHalfLifeSeconds());
+        double sensibleRate = profiles.isDormantPhaseMaterialState(stateId)
+                ? phaseRate
+                : DormantThermalCooling.rate(profiles.tuning().dormantTemperatureHalfLifeSeconds());
+        double sensibleFraction = DormantThermalCooling.fraction(out.sampleTick(), tick, sensibleRate);
         DormantThermalCooling.project(
                 out,
                 tick,
                 natural,
-                DormantThermalCooling.rate(
-                        MinecraftThermalProfiles.dormantTemperatureHalfLifeSeconds()));
+                sensibleRate,
+                phaseRate,
+                sensibleFraction);
         MaterialSectionState.adaptLaw(out, currentLaw);
     }
 
@@ -520,6 +539,30 @@ public final class DormantChunkThermalState {
             long tick,
             double coolingRate,
             double coolingNaturalC) {
+        return applyMaterialChange(
+                sectionY,
+                position,
+                stateId,
+                law,
+                cause,
+                naturalC,
+                tick,
+                coolingRate,
+                coolingRate,
+                coolingNaturalC);
+    }
+
+    public boolean applyMaterialChange(
+            int sectionY,
+            int position,
+            int stateId,
+            MaterialThermalLaw law,
+            byte cause,
+            double naturalC,
+            long tick,
+            double sensibleCoolingRate,
+            double phaseCoolingRate,
+            double coolingNaturalC) {
         int index = index(sectionY);
         var editor = materialEntries[index];
         if (editor == null
@@ -530,9 +573,14 @@ public final class DormantChunkThermalState {
                         cause,
                         naturalC,
                         tick,
-                        coolingRate,
-                        coolingNaturalC)) return false;
-        if (editor.isEmpty()) materialEntries[index] = null;
+                        sensibleCoolingRate,
+                        phaseCoolingRate,
+                        coolingNaturalC)) {
+            return false;
+        }
+        if (editor.isEmpty()) {
+            materialEntries[index] = null;
+        }
         markMaterialChanged(index);
         return true;
     }

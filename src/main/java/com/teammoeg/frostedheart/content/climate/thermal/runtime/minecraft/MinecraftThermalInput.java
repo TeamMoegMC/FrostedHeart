@@ -94,7 +94,6 @@ public final class MinecraftThermalInput implements AutoCloseable {
     static final int CUT_INTERVAL_TICKS = 20;
     private static final int MAX_STEP_DT_TICKS = 60;
     static final int MAX_PUBLICATION_AGE_TICKS = 100;
-    private static final double PHASE_REPAIR_HALF_LIFE_SECONDS = 30.0D;
     private static final int MAXIMUM_SECTIONS = 3_200;
     private static final int MAXIMUM_RADIATION_SECTIONS = 3_200;
     private static final int MAXIMUM_PHASE_MUTATIONS_PER_TICK = 8;
@@ -134,6 +133,8 @@ public final class MinecraftThermalInput implements AutoCloseable {
     private static final ThreadLocal<ThermalAnalyticFieldIndex.Sample> TOWN_FIELD_SAMPLE =
             ThreadLocal.withInitial(ThermalAnalyticFieldIndex.Sample::new);
     private static final ThreadLocal<MaterialSample> MATERIAL_SAMPLE =
+            ThreadLocal.withInitial(MaterialSample::new);
+    private static final ThreadLocal<MaterialSample> MATERIAL_EDIT_SAMPLE =
             ThreadLocal.withInitial(MaterialSample::new);
     private static InfraredCapture infraredCapture;
 
@@ -1150,7 +1151,8 @@ public final class MinecraftThermalInput implements AutoCloseable {
         if (law == null) {
             return 0.0D;
         }
-        return DormantThermalCooling.rate(PHASE_REPAIR_HALF_LIFE_SECONDS) * law.capacityJPerK();
+        return DormantThermalCooling.rate(MinecraftThermalProfiles.dormantPhaseMaterialHalfLifeSeconds())
+                * law.capacityJPerK();
     }
 
     private static boolean readMaterial(ServerLevel level, BlockPos position, MaterialSample out, boolean estimate) {
@@ -1199,11 +1201,12 @@ public final class MinecraftThermalInput implements AutoCloseable {
             if (law == null) {
                 return false;
             }
+            int stateId = Block.getId(state);
             DormantChunkThermalState.MaterialRead read = stored == null
                     ? DormantChunkThermalState.MaterialRead.MISSING
-                    : stored.readMaterial(y >> 4, block, Block.getId(state), out);
+                    : stored.readMaterial(y >> 4, block, stateId, out);
             if (read == DormantChunkThermalState.MaterialRead.MATCH) {
-                stored.projectMaterial(level, position, law, out, DORMANT_QUERY_POSITION.get());
+                stored.projectMaterial(level, position, stateId, law, out, DORMANT_QUERY_POSITION.get());
                 return true;
             }
             if (estimate && read == DormantChunkThermalState.MaterialRead.MISSING) {
@@ -1748,23 +1751,43 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 return;
             }
             boolean live = owner != null && owner.ownsMaterialPosition(block);
-            double rate = live ? 0.0D : DormantThermalCooling.rate(dormantHalfLifeSeconds());
+            byte effectiveCause = cause;
+            double sensibleCoolingRate = 0.0D;
+            double phaseCoolingRate = 0.0D;
             double natural = 0.0D;
             double coolingNatural = 0.0D;
             if (nextLaw != null) {
-                if (cause == MaterialSectionState.CAUSE_REPLACE || cause == MaterialSectionState.CAUSE_MASS_CHANGE) {
+                MaterialSample prior = MATERIAL_EDIT_SAMPLE.get();
+                int storedStateId = stored.readMaterialCheckpoint(sectionY, block, prior);
+                int previousId = Block.BLOCK_STATE_REGISTRY.getId(previous);
+                if (storedStateId >= 0 && storedStateId != previousId && effectiveCause != MaterialSectionState.CAUSE_REPLACE) {
+                    effectiveCause = MaterialSectionState.CAUSE_REPLACE;
+                }
+                boolean sameLawNoOp = effectiveCause == MaterialSectionState.CAUSE_NONE
+                        && storedStateId >= 0
+                        && nextLaw.equals(prior.law());
+                boolean needsNatural = effectiveCause == MaterialSectionState.CAUSE_REPLACE
+                        || effectiveCause == MaterialSectionState.CAUSE_MASS_CHANGE
+                        || (effectiveCause == MaterialSectionState.CAUSE_NONE && !sameLawNoOp);
+                if (needsNatural) {
                     natural = WorldTemperature.naturalAir(level, position);
                 }
-                if (!live && cause != MaterialSectionState.CAUSE_REPLACE) {
+                if (!live && effectiveCause != MaterialSectionState.CAUSE_REPLACE) {
                     stored.naturalTemperature(level, chunk.getPos().x, sectionY, chunk.getPos().z,
                             level.getGameTime(), DORMANT_QUERY_POSITION.get());
-                    coolingNatural = cause == MaterialSectionState.CAUSE_MASS_CHANGE
+                    coolingNatural = needsNatural
                             ? natural
                             : WorldTemperature.naturalAir(level, position);
+                    MinecraftThermalProfiles.Snapshot profiles = MinecraftThermalProfiles.currentOrPrepare();
+                    phaseCoolingRate = DormantThermalCooling.rate(
+                            profiles.tuning().dormantPhaseMaterialHalfLifeSeconds());
+                    sensibleCoolingRate = storedStateId >= 0 && profiles.isDormantPhaseMaterialState(storedStateId)
+                            ? phaseCoolingRate
+                            : DormantThermalCooling.rate(profiles.tuning().dormantTemperatureHalfLifeSeconds());
                 }
             }
-            if (stored.applyMaterialChange(sectionY, block, nextId, nextLaw, cause, natural,
-                    level.getGameTime(), rate, coolingNatural)) {
+            if (stored.applyMaterialChange(sectionY, block, nextId, nextLaw, effectiveCause, natural,
+                    level.getGameTime(), sensibleCoolingRate, phaseCoolingRate, coolingNatural)) {
                 chunk.setUnsaved(true);
             }
         }

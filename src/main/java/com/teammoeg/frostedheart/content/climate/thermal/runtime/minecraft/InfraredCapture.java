@@ -20,7 +20,6 @@
 package com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft;
 
 import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput.MAX_PUBLICATION_AGE_TICKS;
-import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput.dormantHalfLifeSeconds;
 
 import com.teammoeg.frostedheart.content.climate.ClimateCover;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
@@ -461,10 +460,15 @@ final class InfraredCapture implements AutoCloseable {
         int x = originX + local % 9 * 16;
         int z = originZ + local / 9 % 9 * 16;
         int y = originY + local / 81 * 16;
-        double coolingRate = DormantThermalCooling.rate(dormantHalfLifeSeconds());
-        long cachedTick = Long.MIN_VALUE;
-        double currentFraction = 0.0D;
-        double previousFraction = 0.0D;
+        MinecraftThermalProfiles.Snapshot profiles = MinecraftThermalProfiles.currentOrPrepare();
+        double sensibleRate = DormantThermalCooling.rate(profiles.tuning().dormantTemperatureHalfLifeSeconds());
+        double phaseRate = DormantThermalCooling.rate(profiles.tuning().dormantPhaseMaterialHalfLifeSeconds());
+        long cachedSensibleTick = Long.MIN_VALUE;
+        long cachedPhaseTick = Long.MIN_VALUE;
+        double sensibleCurrentFraction = 0.0D;
+        double sensiblePreviousFraction = 0.0D;
+        double phaseCurrentFraction = 0.0D;
+        double phasePreviousFraction = 0.0D;
         for (int index = 0; index < stored.size(); index++) {
             int block = stored.position(index);
             int brick = (block & 15) >>> 2 | ((block >>> 4 & 15) >>> 2) << 2 | ((block >>> 8) >>> 2) << 4;
@@ -472,24 +476,44 @@ final class InfraredCapture implements AutoCloseable {
                 continue;
             }
             BlockState state = chunk.getBlockState(position.set(x + (block & 15), y + (block >>> 8), z + (block >>> 4 & 15)));
-            if (Block.BLOCK_STATE_REGISTRY.getId(state) != stored.stateId(index)) {
+            int stateId = Block.BLOCK_STATE_REGISTRY.getId(state);
+            if (stateId != stored.stateId(index)) {
                 continue;
             }
             var law = MinecraftThermalProfiles.materialLaw(state);
             if (law == null) {
                 continue;
             }
+            boolean phaseState = profiles.isDormantPhaseMaterialState(stateId);
             double natural = WorldTemperature.naturalAir(level, position);
-            if (stored.savedTick(index) != cachedTick) {
-                cachedTick = stored.savedTick(index);
-                currentFraction = DormantThermalCooling.fraction(cachedTick, tick, coolingRate);
-                previousFraction = DormantThermalCooling.fraction(cachedTick, previousTick, coolingRate);
+            long savedTick = stored.savedTick(index);
+            double legRate;
+            double currentFraction;
+            double previousFraction;
+            if (phaseState) {
+                if (savedTick != cachedPhaseTick) {
+                    cachedPhaseTick = savedTick;
+                    phaseCurrentFraction = DormantThermalCooling.fraction(savedTick, tick, phaseRate);
+                    phasePreviousFraction = DormantThermalCooling.fraction(savedTick, previousTick, phaseRate);
+                }
+                legRate = phaseRate;
+                currentFraction = phaseCurrentFraction;
+                previousFraction = phasePreviousFraction;
+            } else {
+                if (savedTick != cachedSensibleTick) {
+                    cachedSensibleTick = savedTick;
+                    sensibleCurrentFraction = DormantThermalCooling.fraction(savedTick, tick, sensibleRate);
+                    sensiblePreviousFraction = DormantThermalCooling.fraction(savedTick, previousTick, sensibleRate);
+                }
+                legRate = sensibleRate;
+                currentFraction = sensibleCurrentFraction;
+                previousFraction = sensiblePreviousFraction;
             }
-            stored.read(index, law, tick, natural, coolingRate, currentFraction, storedSample);
+            stored.read(index, law, tick, natural, legRate, phaseRate, currentFraction, storedSample);
             storedTemperatures[block] = storedSample.temperatureC();
             if (tick != previousTick && (changed & (1L << brick)) == 0L) {
                 short current = InfraredBrickCodec.quantize(storedSample.temperatureC());
-                stored.read(index, law, previousTick, natural, coolingRate, previousFraction, storedSample);
+                stored.read(index, law, previousTick, natural, legRate, phaseRate, previousFraction, storedSample);
                 if (current != InfraredBrickCodec.quantize(storedSample.temperatureC())) {
                     changed |= 1L << brick;
                 }

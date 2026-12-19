@@ -271,6 +271,8 @@ public class FHConfig {
 			public final ForgeConfigSpec.DoubleValue radiationReferenceTemperatureC;
 			public final ForgeConfigSpec.DoubleValue fireRadiantPowerW;
 			public final ForgeConfigSpec.DoubleValue dormantTemperatureHalfLifeSeconds;
+			public final ForgeConfigSpec.DoubleValue dormantPhaseMaterialHalfLifeSeconds;
+			public final ForgeConfigSpec.IntValue dormantHalfLifeConfigVersion;
 
 			ThermalRuntime(ForgeConfigSpec.Builder builder) {
 				builder.comment(
@@ -323,8 +325,14 @@ public class FHConfig {
 					.comment("Direct radiant power of an ordinary fire block in W.")
 					.defineInRange("fireRadiantPowerW", 1_000.0D, 0.0D, 1.0e9D);
 				dormantTemperatureHalfLifeSeconds = builder
-					.comment("Sensible temperature half-life in game seconds for dormant Air and materials approaching natural temperature. Material latent heat is retained; no offline source simulation.")
-					.defineInRange("dormantTemperatureHalfLifeSeconds", 30.0D, 1.0D, 604_800.0D);
+					.comment("Sensible temperature half-life in game seconds for dormant Air, pending heat, and non-phase solid materials approaching natural temperature. Material latent heat is retained; no offline source simulation.")
+					.defineInRange("dormantTemperatureHalfLifeSeconds", 1_800.0D, 1.0D, 604_800.0D);
+				dormantPhaseMaterialHalfLifeSeconds = builder
+					.comment("Temperature and latent-progress half-life in game seconds for dormant phase-active materials (ice, thin ice, water, snow, icicles, lava, magma, and latent transition plateaus) and thin-ice cold crack repair.")
+					.defineInRange("dormantPhaseMaterialHalfLifeSeconds", 30.0D, 1.0D, 604_800.0D);
+				dormantHalfLifeConfigVersion = builder
+					.comment("Internal migration version for dormant half-life defaults.")
+					.defineInRange("dormantHalfLifeConfigVersion", 1, 1, 100);
 				builder.pop();
 			}
 		}
@@ -2436,10 +2444,35 @@ public class FHConfig {
 
 	public static void onConfigLoading(ModConfigEvent.Loading event) {
 		migratePersistentServerConfig(event.getConfig());
+		migratePersistentCommonConfig(event.getConfig());
 	}
 
 	public static void onConfigReloading(ModConfigEvent.Reloading event) {
 		migratePersistentServerConfig(event.getConfig());
+		migratePersistentCommonConfig(event.getConfig());
+	}
+
+	private static void migratePersistentCommonConfig(ModConfig config) {
+		if (config.getType() != ModConfig.Type.COMMON
+				|| config.getSpec() != COMMON_CONFIG
+				|| !ConfigMigrationSupport.isPersistent(config.getConfigData())) {
+			return;
+		}
+		if (migrateDormantHalfLifeDefaults()) {
+			((CommentedFileConfig) config.getConfigData()).save();
+		}
+	}
+
+	private static boolean migrateDormantHalfLifeDefaults() {
+		Common.ThermalRuntime runtime = COMMON.THERMAL_RUNTIME;
+		if (runtime.dormantHalfLifeConfigVersion.get() >= 2) {
+			return false;
+		}
+		if (Double.compare(runtime.dormantTemperatureHalfLifeSeconds.get(), 30.0D) == 0) {
+			runtime.dormantTemperatureHalfLifeSeconds.set(1_800.0D);
+		}
+		runtime.dormantHalfLifeConfigVersion.set(2);
+		return true;
 	}
 
 	private static void migratePersistentServerConfig(ModConfig config) {

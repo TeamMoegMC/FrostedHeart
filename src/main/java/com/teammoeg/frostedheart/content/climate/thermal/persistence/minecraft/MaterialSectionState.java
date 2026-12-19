@@ -138,37 +138,79 @@ public final class MaterialSectionState {
     /** A bounded scan records removals; publication copies survivors once and preserves their clocks. */
     public final class Retirement {
         private final long eligibleBricks, tick;
-        private final double naturalC, rate;
+        private final double naturalC, sensibleRate, phaseRate;
+        private final MinecraftThermalProfiles.Snapshot profiles;
         /** Natural temperature of each Page block, when bodies are measured against their own block. */
         private final java.util.function.IntToDoubleFunction naturalAt;
         private final long[] removed = new long[64];
         private final MaterialSample sample = new MaterialSample();
         private int cursor, removedCount;
-        private long projectedTick = Long.MIN_VALUE;
-        private double fraction;
+        private long projectedSensibleTick = Long.MIN_VALUE;
+        private long projectedPhaseTick = Long.MIN_VALUE;
+        private double sensibleFraction;
+        private double phaseFraction;
 
         public Retirement(long eligibleBricks, long tick, double naturalC, double rate) {
-            this(eligibleBricks, tick, naturalC, rate, null);
+            this(eligibleBricks, tick, naturalC, rate, rate, null, null);
         }
 
-        private Retirement(long eligibleBricks, long tick, double naturalC, double rate,
+        public Retirement(
+                long eligibleBricks,
+                long tick,
+                double naturalC,
+                double sensibleRate,
+                double phaseRate,
+                MinecraftThermalProfiles.Snapshot profiles) {
+            this(eligibleBricks, tick, naturalC, sensibleRate, phaseRate, profiles, null);
+        }
+
+        private Retirement(
+                long eligibleBricks,
+                long tick,
+                double naturalC,
+                double sensibleRate,
+                double phaseRate,
+                MinecraftThermalProfiles.Snapshot profiles,
                 java.util.function.IntToDoubleFunction naturalAt) {
-            this.eligibleBricks = eligibleBricks; this.tick = tick; this.naturalC = naturalC; this.rate = rate;
+            this.eligibleBricks = eligibleBricks;
+            this.tick = tick;
+            this.naturalC = naturalC;
+            this.sensibleRate = sensibleRate;
+            this.phaseRate = phaseRate;
+            this.profiles = profiles;
             this.naturalAt = naturalAt;
         }
 
         public boolean advance(int maximumRecords) {
             int end = Math.min(size(), cursor + maximumRecords);
             for (; cursor < end; cursor++) {
-                if ((eligibleBricks & 1L << brickIndex(position(cursor))) == 0) continue;
-                if (projectedTick != savedTick(cursor)) {
-                    projectedTick = savedTick(cursor);
-                    fraction = DormantThermalCooling.fraction(projectedTick, tick, rate);
+                if ((eligibleBricks & 1L << brickIndex(position(cursor))) == 0) {
+                    continue;
+                }
+                boolean phaseState = profiles != null && profiles.isDormantPhaseMaterialState(stateId(cursor));
+                long saved = savedTick(cursor);
+                double legRate;
+                double legFraction;
+                if (phaseState) {
+                    if (projectedPhaseTick != saved) {
+                        projectedPhaseTick = saved;
+                        phaseFraction = DormantThermalCooling.fraction(saved, tick, phaseRate);
+                    }
+                    legRate = phaseRate;
+                    legFraction = phaseFraction;
+                } else {
+                    if (projectedSensibleTick != saved) {
+                        projectedSensibleTick = saved;
+                        sensibleFraction = DormantThermalCooling.fraction(saved, tick, sensibleRate);
+                    }
+                    legRate = sensibleRate;
+                    legFraction = sensibleFraction;
                 }
                 double natural = naturalAt == null ? naturalC : naturalAt.applyAsDouble(position(cursor));
-                read(cursor, law(cursor), tick, natural, rate, fraction, sample);
-                if (!ThermalRetentionPolicy.retains(sample.law(), sample.enthalpyJ(), sample.branch(), natural))
+                read(cursor, law(cursor), tick, natural, legRate, phaseRate, legFraction, sample);
+                if (!ThermalRetentionPolicy.retains(sample.law(), sample.enthalpyJ(), sample.branch(), natural)) {
                     remove(cursor);
+                }
             }
             return cursor == size();
         }
@@ -215,7 +257,7 @@ public final class MaterialSectionState {
 
     /** Filter sleeping bodies using the natural background at their own coordinates and their original ages. */
     public MaterialSectionState retain(long eligibleBricks, long tick, java.util.function.IntToDoubleFunction naturalAt, double rate) {
-        var retirement = new Retirement(eligibleBricks, tick, Double.NaN, rate, naturalAt);
+        var retirement = new Retirement(eligibleBricks, tick, Double.NaN, rate, rate, null, naturalAt);
         retirement.advance(size());
         return retirement.finish();
     }
@@ -285,6 +327,15 @@ public final class MaterialSectionState {
             return DormantChunkThermalState.MaterialRead.MATCH;
         }
 
+        public int readCheckpoint(int position, MaterialSample out) {
+            int index = find(position);
+            if (index < 0) {
+                return -1;
+            }
+            state.readCheckpoint(index, out);
+            return state.stateId(index);
+        }
+
         public MaterialSectionState snapshot() {
             if (state == null) return null;
             if (size != state.size()) {
@@ -326,15 +377,40 @@ public final class MaterialSectionState {
                 long tick,
                 double coolingRate,
                 double coolingNaturalC) {
+            return applyChange(
+                    position,
+                    stateId,
+                    nextLaw,
+                    cause,
+                    naturalC,
+                    tick,
+                    coolingRate,
+                    coolingRate,
+                    coolingNaturalC);
+        }
+
+        public boolean applyChange(
+                int position,
+                int stateId,
+                MaterialThermalLaw nextLaw,
+                byte cause,
+                double naturalC,
+                long tick,
+                double sensibleCoolingRate,
+                double phaseCoolingRate,
+                double coolingNaturalC) {
             int index = find(position);
             if (index < 0) return false;
             if (nextLaw == null) return removeAt(index);
             double energy = state.enthalpiesJ[index];
             byte branch = state.branches[index];
-            if (cause != CAUSE_REPLACE && coolingRate > 0) {
+            if (cause != CAUSE_REPLACE && (sensibleCoolingRate > 0.0D || phaseCoolingRate > 0.0D)) {
                 if (changeSample == null) changeSample = new MaterialSample();
                 state.readCheckpoint(index, changeSample);
-                DormantThermalCooling.project(changeSample, tick, coolingNaturalC, coolingRate);
+                double sensibleFraction = DormantThermalCooling.fraction(
+                        changeSample.sampleTick(), tick, sensibleCoolingRate);
+                DormantThermalCooling.project(
+                        changeSample, tick, coolingNaturalC, sensibleCoolingRate, phaseCoolingRate, sensibleFraction);
                 energy = changeSample.enthalpyJ();
                 branch = changeSample.branch();
             }
@@ -580,23 +656,68 @@ public final class MaterialSectionState {
             double coolingRate,
             double sensibleFraction,
             MaterialSample out) {
+        read(index, currentLaw, tick, naturalC, coolingRate, coolingRate, sensibleFraction, out);
+    }
+
+    public void read(
+            int index,
+            MaterialThermalLaw currentLaw,
+            long tick,
+            double naturalC,
+            double sensibleRate,
+            double phaseRate,
+            double sensibleFraction,
+            MaterialSample out) {
         readCheckpoint(index, out);
-        DormantThermalCooling.project(out, tick, naturalC, coolingRate, sensibleFraction);
+        DormantThermalCooling.project(out, tick, naturalC, sensibleRate, phaseRate, sensibleFraction);
         adaptLaw(out, currentLaw);
     }
 
     /** A different saved state is usable only after its recorded transition really completed. */
     public boolean readMatchingState(int index, int currentStateId, MaterialThermalLaw currentLaw,
             long tick, double naturalC, double coolingRate, MaterialSample out) {
+        return readMatchingState(index, currentStateId, currentLaw, tick, naturalC, coolingRate, coolingRate, out);
+    }
+
+    public boolean readMatchingState(
+            int index,
+            int currentStateId,
+            MaterialThermalLaw currentLaw,
+            long tick,
+            double naturalC,
+            double sensibleRate,
+            double phaseRate,
+            MaterialSample out) {
         if (stateId(index) == currentStateId) {
-            read(index, currentLaw, tick, naturalC, coolingRate, out);
+            read(
+                    index,
+                    currentLaw,
+                    tick,
+                    naturalC,
+                    sensibleRate,
+                    phaseRate,
+                    DormantThermalCooling.fraction(savedTick(index), tick, sensibleRate),
+                    out);
             return true;
         }
-        var edge = law(index).transition(branch(index));
-        if (edge == null || !edge.complete(enthalpyJ(index)) || edge.targetStateId() != currentStateId) return false;
+        MaterialThermalLaw storedLaw = law(index);
         double energy = enthalpyJ(index);
-        out.setStored(energy, currentLaw, currentLaw.initialBranch(currentLaw.temperatureC(energy, (byte) 0)), savedTick(index));
-        DormantThermalCooling.project(out, tick, naturalC, coolingRate);
+        byte effectiveBranch = branch(index);
+        if (effectiveBranch == MaterialThermalLaw.SENSIBLE
+                && (storedLaw.heating() != null || storedLaw.cooling() != null)) {
+            effectiveBranch = storedLaw.initialBranch(storedLaw.temperatureC(energy, effectiveBranch));
+        }
+        var edge = storedLaw.transition(effectiveBranch);
+        if (edge == null || !edge.complete(energy) || edge.targetStateId() != currentStateId) {
+            return false;
+        }
+        out.setStored(
+                energy,
+                currentLaw,
+                currentLaw.initialBranch(currentLaw.temperatureC(energy, MaterialThermalLaw.SENSIBLE)),
+                savedTick(index));
+        double sensibleFraction = DormantThermalCooling.fraction(out.sampleTick(), tick, sensibleRate);
+        DormantThermalCooling.project(out, tick, naturalC, sensibleRate, phaseRate, sensibleFraction);
         return true;
     }
 

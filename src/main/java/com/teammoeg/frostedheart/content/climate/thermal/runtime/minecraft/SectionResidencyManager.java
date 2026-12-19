@@ -572,8 +572,8 @@ public final class SectionResidencyManager implements AutoCloseable {
         if (dormant == null) {
             return;
         }
-        double halfLife = profiles.tuning().dormantTemperatureHalfLifeSeconds();
-        double rate = DormantThermalCooling.rate(halfLife);
+        double sensibleRate = DormantThermalCooling.rate(profiles.tuning().dormantTemperatureHalfLifeSeconds());
+        double phaseRate = DormantThermalCooling.rate(profiles.tuning().dormantPhaseMaterialHalfLifeSeconds());
         DormantChunkThermalState.SectionEntry air = dormant.air(sectionY);
         if (air != null && (air.brickMask() & addedBricks) != 0L) {
             long airBricks = air.brickMask() & addedBricks;
@@ -590,13 +590,13 @@ public final class SectionResidencyManager implements AutoCloseable {
                             (SectionPos.y(sectionKey) << 4) + (pageCell >>> 8) + 0.5D,
                             (SectionPos.z(sectionKey) << 4) + (pageCell >>> 4 & 15) + 0.5D,
                             air.savedGameTick());
-                    double factor = DormantThermalCooling.factor(sampled, gameTick, rate);
+                    double factor = DormantThermalCooling.factor(sampled, gameTick, sensibleRate);
                     return DormantThermalCooling.temperature(saved, naturalC, factor);
                 }, true);
             } else {
                 double sectionNatural = dormant.naturalTemperature(
                         level, SectionPos.x(sectionKey), sectionY, SectionPos.z(sectionKey), gameTick, scratchPos);
-                double factor = DormantThermalCooling.factor(air.savedGameTick(), gameTick, rate);
+                double factor = DormantThermalCooling.factor(air.savedGameTick(), gameTick, sensibleRate);
                 int[] lastBrick = {-1};
                 field.restoreIdleAirBricks(sectionKey, airBricks, (brick, cell, naturalC) -> {
                     if (lastBrick[0] != brick) {
@@ -629,7 +629,8 @@ public final class SectionResidencyManager implements AutoCloseable {
                 }
                 int liveStateId = Block.BLOCK_STATE_REGISTRY.getId(liveState);
                 double localNatural = WorldTemperature.naturalAir(level, scratchPos);
-                if (materials.readMatchingState(index, liveStateId, liveLaw, gameTick, localNatural, rate, restoreSample)) {
+                double legRate = profiles.isDormantPhaseMaterialState(liveStateId) ? phaseRate : sensibleRate;
+                if (materials.readMatchingState(index, liveStateId, liveLaw, gameTick, localNatural, legRate, phaseRate, restoreSample)) {
                     field.restoreIdleMaterialCell(
                             BlockPos.asLong(wx, wy, wz),
                             liveStateId,

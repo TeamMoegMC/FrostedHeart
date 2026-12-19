@@ -182,9 +182,13 @@ public final class ThermalStage3PhaseVetoGameTests {
                 dirtPositions.add(pos);
             }
         }
-        // Keep section resident with a campfire far enough above/away not to melt the dirt blocks below.
-        BlockPos keeperFire = sectionOrigin.offset(14, 14, 14);
-        level.setBlockAndUpdate(keeperFire.below(), stoneState);
+        // Keep dirt bricks (0,0,0) and (1,0,0) inside the 1-brick sourceSeedMask ring via a stone-isolated campfire above.
+        for (int z = 0; z < 4; z++) {
+            for (int x = 0; x < 8; x++) {
+                level.setBlockAndUpdate(sectionOrigin.offset(x, 4, z), stoneState);
+            }
+        }
+        BlockPos keeperFire = sectionOrigin.offset(4, 5, 1);
         placeLitCampfire(level, keeperFire);
 
         BlockPos waterPos = sectionOrigin.offset(10, 14, 2);
@@ -283,6 +287,11 @@ public final class ThermalStage3PhaseVetoGameTests {
                                             } finally {
                                                 MinecraftGameplayFields.remove(level, sphereKey);
                                                 level.setBlockAndUpdate(keeperFire, Blocks.AIR.defaultBlockState());
+                                                for (int z = 0; z < 4; z++) {
+                                                    for (int x = 0; x < 8; x++) {
+                                                        level.setBlockAndUpdate(sectionOrigin.offset(x, 4, z), Blocks.AIR.defaultBlockState());
+                                                    }
+                                                }
                                                 level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING)
                                                         .set(oldRandomTickSpeed, level.getServer());
                                             }

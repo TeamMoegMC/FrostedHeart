@@ -194,7 +194,7 @@ public final class MinecraftPhaseController {
         if (read == DormantChunkThermalState.MaterialRead.MISMATCH) {
             return PhaseAttempt.DEFERRED;
         }
-        stored.projectMaterial(level, position, law, sample, NEIGHBOR.get());
+        stored.projectMaterial(level, position, Block.getId(state), law, sample, NEIGHBOR.get());
         double energy = sample.enthalpyJ();
         MaterialThermalLaw.Transition edge = law.transition(sample.branch());
         if (law.heating() != null

@@ -44,9 +44,23 @@ public final class DormantThermalCooling {
         return naturalC + (initialC - naturalC) * factor;
     }
 
+    /** True when a material record carries active or completed latent transition progress. */
+    public static boolean isMidTransition(MaterialThermalLaw law, double enthalpyJ, byte branch) {
+        if (law == null || !Double.isFinite(enthalpyJ)) {
+            return false;
+        }
+        byte effectiveBranch = branch;
+        if (effectiveBranch == MaterialThermalLaw.SENSIBLE
+                && (law.heating() != null || law.cooling() != null)) {
+            effectiveBranch = law.initialBranch(law.temperatureC(enthalpyJ, effectiveBranch));
+        }
+        MaterialThermalLaw.Transition transition = law.transition(effectiveBranch);
+        return transition != null && transition.progress(enthalpyJ) > 0.0D;
+    }
+
     /** Advances only this BlockState's law. A completed transition waits for world application. */
     public static void project(MaterialSample sample, long tick, double naturalC, double rate) {
-        project(sample, tick, naturalC, rate, fraction(sample.sampleTick(), tick, rate));
+        project(sample, tick, naturalC, rate, rate, fraction(sample.sampleTick(), tick, rate));
     }
 
     /** Batch readers can reuse the sensible fraction for records with the same timestamp. */
@@ -55,6 +69,17 @@ public final class DormantThermalCooling {
             long tick,
             double naturalC,
             double rate,
+            double sensibleFraction) {
+        project(sample, tick, naturalC, rate, rate, sensibleFraction);
+    }
+
+    /** Projects sensible legs at sensibleRate and latent plateau segments at phaseRate. */
+    public static void project(
+            MaterialSample sample,
+            long tick,
+            double naturalC,
+            double sensibleRate,
+            double phaseRate,
             double sensibleFraction) {
         double seconds = Math.max(0L, tick - sample.sampleTick()) / 20.0;
         MaterialThermalLaw law = sample.law();
@@ -81,7 +106,8 @@ public final class DormantThermalCooling {
                 branch = MaterialThermalLaw.HEATING;
             }
         }
-        double conductance = rate * law.capacityJPerK();
+        double sensibleConductance = sensibleRate * law.capacityJPerK();
+        double phaseConductance = phaseRate * law.capacityJPerK();
         // Reverse plateau, sensible interval, then forward plateau: bounded independently of age.
         for (int segment = 0; segment < 4 && seconds > 0; segment++) {
             double delta = naturalC - law.temperatureC(energy, branch);
@@ -99,6 +125,7 @@ public final class DormantThermalCooling {
                 break;
             }
             double slope = law.slopeKPerJ(energy, branch);
+            double conductance = slope == 0.0D ? phaseConductance : sensibleConductance;
             double absDelta = Math.abs(delta);
             double requested =
                     slope != 0.0D && segment == 0

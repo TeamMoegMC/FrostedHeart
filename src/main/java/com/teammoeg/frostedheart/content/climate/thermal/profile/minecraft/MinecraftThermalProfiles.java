@@ -22,11 +22,15 @@ package com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft;
 
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
+import com.teammoeg.frostedheart.content.climate.block.CooledMagmaBlock;
+import com.teammoeg.frostedheart.content.climate.block.EaveIcicleBlock;
+import com.teammoeg.frostedheart.content.climate.block.IcicleBlock;
 import com.teammoeg.frostedheart.content.climate.block.stove.IronRoomStoveBlock;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialBoundaryRegistry;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
+import com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ResolvedThermalSignature;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ThermalSignatureTable;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft.MinecraftRadiationOcclusion;
@@ -71,6 +75,7 @@ import net.minecraftforge.common.Tags;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -102,6 +107,7 @@ public final class MinecraftThermalProfiles {
                         config.airMixingWPerBlockK.get(),
                         config.farFieldConductanceWPerK.get(),
                         config.dormantTemperatureHalfLifeSeconds.get(),
+                        config.dormantPhaseMaterialHalfLifeSeconds.get(),
                         MinecraftPhysicalSourceProfile.campfire(
                                 config.campfirePowerW.get(), config.campfireRadiationShare.get()),
                         config.enableHeatSourceAirMixing.get());
@@ -134,10 +140,14 @@ public final class MinecraftThermalProfiles {
                         MinecraftStateThermalTable.RADIATION_LAVA_SURFACE, lavaSurfacePowerWPerM2);
         int staticStates = 0;
         int transitionStates = 0;
+        BitSet dormantPhaseMaterialStates = new BitSet(Block.BLOCK_STATE_REGISTRY.size());
 
         for (Block block : blocks) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 int stateId = Block.BLOCK_STATE_REGISTRY.getId(state);
+                if (stateId >= 0 && isDormantPhaseMaterialState(state)) {
+                    dormantPhaseMaterialStates.set(stateId);
+                }
                 boolean campfire = isCampfire(state);
                 boolean ironStove = block instanceof IronRoomStoveBlock;
                 boolean fullContactStoveOrCampfire = campfire || ironStove;
@@ -224,7 +234,8 @@ public final class MinecraftThermalProfiles {
                         new MaterialBoundaryRegistry(profiles, directional, solidBoosts),
                         tuning,
                         heatingData.toArray(StateTransitionData.Edge[]::new),
-                        coolingData.toArray(StateTransitionData.Edge[]::new));
+                        coolingData.toArray(StateTransitionData.Edge[]::new),
+                        dormantPhaseMaterialStates);
         FHMain.LOGGER.info(
                 "Compiled {} static material states, {} phase states, " + "{} material profiles",
                 staticStates,
@@ -233,9 +244,34 @@ public final class MinecraftThermalProfiles {
         return snapshot;
     }
 
-    public static double dormantTemperatureHalfLifeSeconds() {
+    public static Snapshot currentOrPrepare() {
         Snapshot current = snapshot;
-        return (current == null ? prepare() : current).tuning().dormantTemperatureHalfLifeSeconds();
+        return current == null ? prepare() : current;
+    }
+
+    public static double dormantTemperatureHalfLifeSeconds() {
+        return currentOrPrepare().tuning().dormantTemperatureHalfLifeSeconds();
+    }
+
+    public static double dormantPhaseMaterialHalfLifeSeconds() {
+        return currentOrPrepare().tuning().dormantPhaseMaterialHalfLifeSeconds();
+    }
+
+    private static boolean isDormantPhaseMaterialState(BlockState state) {
+        if (state == null) {
+            return false;
+        }
+        Block block = state.getBlock();
+        return state.is(Blocks.WATER)
+                || state.is(BlockTags.ICE)
+                || state.is(Blocks.SNOW)
+                || state.is(Blocks.SNOW_BLOCK)
+                || state.is(Blocks.POWDER_SNOW)
+                || block instanceof IcicleBlock
+                || block instanceof EaveIcicleBlock
+                || state.is(Blocks.LAVA)
+                || state.is(Blocks.MAGMA_BLOCK)
+                || block instanceof CooledMagmaBlock;
     }
 
     public static synchronized void invalidate() {
@@ -506,9 +542,23 @@ public final class MinecraftThermalProfiles {
             MaterialBoundaryRegistry materials,
             Tuning tuning,
             StateTransitionData.Edge[] heatingData,
-            StateTransitionData.Edge[] coolingData) {
+            StateTransitionData.Edge[] coolingData,
+            BitSet dormantPhaseMaterialStates) {
+        public Snapshot {
+            dormantPhaseMaterialStates = (BitSet) dormantPhaseMaterialStates.clone();
+        }
+
+        @Override
+        public BitSet dormantPhaseMaterialStates() {
+            return (BitSet) dormantPhaseMaterialStates.clone();
+        }
+
         public StateTransitionData.Edge transitionData(int profileId, boolean heating) {
             return (heating ? heatingData : coolingData)[profileId];
+        }
+
+        public boolean isDormantPhaseMaterialState(int stateId) {
+            return stateId >= 0 && dormantPhaseMaterialStates.get(stateId);
         }
     }
 
@@ -517,6 +567,7 @@ public final class MinecraftThermalProfiles {
             double airMixingWPerBlockK,
             double farFieldConductanceWPerK,
             double dormantTemperatureHalfLifeSeconds,
+            double dormantPhaseMaterialHalfLifeSeconds,
             MinecraftPhysicalSourceProfile campfire,
             boolean enableHeatSourceAirMixing) {}
 
