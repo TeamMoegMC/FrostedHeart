@@ -3,10 +3,17 @@ package com.teammoeg.frostedheart.content.plc;
 import com.teammoeg.chorda.kscript.ScriptProgram;
 import com.teammoeg.frostedheart.FHNetwork;
 import net.minecraft.Util;
-import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.Rect2i;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
-import net.minecraft.client.gui.screens.Screen;
+import com.teammoeg.chorda.client.RenderingHint;
+import com.teammoeg.chorda.client.cui.base.MouseButton;
+import com.teammoeg.chorda.client.cui.base.PrimaryLayer;
+import com.teammoeg.chorda.client.cui.base.UIElement;
+import com.teammoeg.chorda.client.cui.screenadapter.CUIMenuScreenWrapper;
+import com.teammoeg.chorda.client.cui.widgets.TextButton;
+import com.teammoeg.chorda.client.icon.CIcons;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -15,76 +22,216 @@ import java.nio.file.Files;
 import java.util.Base64;
 
 /** Client draft shared by all three tabs. */
-public class PlcScreen extends Screen {
-    private static final String GUIDE = """
-            先在 IO 控制页选背包物品，再点频道格。
-            给 0 和 1 配置不同频道，编译以下代码
-            PIN[1] = 15 - PIN[0];
-            KScript 支持 let、if、for 和函数。
-            值基于 NBT，数组赋值会复制，没有浏览器 API。
-            PIN 固定 32 项，只用下标访问，强度 0 到 15。
-            写后立即读到新值，结束或 yield 时才发送。
-            yield; 在下一 tick 续跑，结束后下一 tick 重跑。
-            预算耗尽仅暂停，未提交的写入会保留。
-            """;
+public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
+    private int helpPage;
+    private String notice = "";
+    private long noticeUntil;
+
+    private void notifyUser(String text) {
+        notice = text;
+        noticeUntil = Util.getMillis() + 2500;
+    }
+
     private final Plc plc;
     private CompoundTag draft;
-    private int x, y, tab, page, selected = -1, budget;
+    private int x, y, tab, page, budget;
     private String status = "";
 
-    static void open(Plc plc) { Minecraft.getInstance().setScreen(new PlcScreen(plc)); }
-    private PlcScreen(Plc plc) {
-        super(Component.literal("PLC"));
-        this.plc = plc;
+    public PlcScreen(PlcMenu menu, Inventory inventory, Component title) {
+        super(new Panel(), menu, inventory, title);
+        ((Panel) getPrimaryLayer()).owner = this;
+        imageWidth = 284;
+        imageHeight = 222;
+        plc = menu.getBlock();
         draft = plc.config.copy();
         budget = draft.contains("budget") ? Math.min(Plc.limit(), draft.getInt("budget")) : Plc.limit();
     }
-    public boolean isPauseScreen() { return false; }
-    private Button button(int left, int top, int w, String label, Runnable action) {
-        return addRenderableWidget(Button.builder(Component.literal(label), b -> action.run())
-                .bounds(x+left, y+top, w, 18).build());
+
+    /** CUI owns the page lifecycle. The native multiline editor retains IME and clipboard handling. */
+    private static final class Panel extends PrimaryLayer {
+        private PlcScreen owner;
+
+        @Override public void addChildUIElements() { owner.buildPage(); }
+        @Override public void alignWidgets() { setSize(284, 222); }
+        @Override public void drawBackground(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
+            owner.drawPanel(g, x, y);
+        }
+        @Override public void drawForeground(GuiGraphics g, int x, int y, int w, int h) {
+            owner.drawStatus(g);
+        }
     }
-    protected void init() {
-        x = (width-300)/2;
-        y = (height-226)/2;
+
+    private TextButton button(int left, int top, int w, String label, Runnable action) {
+        var control = new TextButton(getPrimaryLayer(), Component.literal(label), CIcons.nop()) {
+            @Override public boolean renderTitleInCenter() { return true; }
+            @Override public void onClicked(MouseButton mouse) {
+                if (mouse == MouseButton.LEFT) action.run();
+            }
+        };
+        control.setPosAndSize(left, top, w, 18);
+        getPrimaryLayer().add(control);
+        return control;
+    }
+
+    private void buildPage() {
+        x = leftPos;
+        y = topPos;
+        menu.setSlotVisible(tab == 0);
         String[] names = {"IO 控制", "脚本编写", "帮助"};
         for (int i=0; i<3; i++) {
             int index = i;
-            button(i*101, 0, 98, names[i], () -> { tab=index; rebuildWidgets(); }).active = tab!=i;
+            button(40+i*79, 7, 77, names[i], () -> { noticeUntil=0; tab=index; rebuildWidgets(); }).setEnabled(tab != i);
         }
         if (tab == 0) {
-            button(213, 23, 87, page==0 ? "下一页  ›" : "‹  上一页", () -> { page ^= 1; rebuildWidgets(); });
+            for (int i = 0; i < 32; i++) getPrimaryLayer().add(new Channel(i));
+            button(180, 121, 94, page==0 ? "PIN 16–31  >" : "<  PIN 00–15", () -> { page ^= 1; rebuildWidgets(); });
         } else if (tab == 1) {
-            var editor = addRenderableWidget(new MultiLineEditBox(font,x,y+23,300,125,
-                    Component.literal("PIN[1] = PIN[0];"), title));
+            // Reserve six pixels for the vanilla scroll bar outside the text widget.
+            var editor = addRenderableWidget(new CodeEditor(x+10, y+31, 264, 104));
             editor.setCharacterLimit(16000);
             editor.setValue(draft.getString("code"));
             editor.setValueListener(s -> draft.putString("code", s));
-            int steps = Plc.limit()/8-1;
-            addRenderableWidget(new AbstractSliderButton(x,y+154,300,18,title,(budget/8-1.0)/Math.max(1,steps)) {
-                { updateMessage(); }
-                protected void updateMessage() { setMessage(Component.literal(budget+" / "+Plc.limit()+" 指令每 tick")); }
-                protected void applyValue() { budget = 8*(1+(int)Math.round(value*steps)); }
-            });
-            button(0,178,146,"复制配置",this::copy);
-            button(154,178,146,"粘贴配置",this::paste);
+            getPrimaryLayer().add(new Budget());
+            button(10,173,130,"复制配置",this::copy);
+            button(144,173,130,"粘贴配置",this::paste);
         } else {
-            button(0,175,146,"复制 Agent 提示词", () -> {
-                minecraft.keyboardHandler.setClipboard("请为 Minecraft Create 无线 PLC 编写 KScript，只输出可编译的脚本。按以下运行规则，注明频道分配。\n"+GUIDE);
-                status="已复制";
+            button(10,150,76,"上一页", () -> { helpPage--; rebuildWidgets(); }).setEnabled(helpPage > 0);
+            button(198,150,76,"下一页", () -> { helpPage++; rebuildWidgets(); }).setEnabled(helpPage+1 < PlcHelp.PAGES.size());
+            button(10,173,130,"复制 Agent 提示词", () -> {
+                minecraft.keyboardHandler.setClipboard(PlcHelp.prompt());
+                notifyUser("已复制 Agent 提示词");
             });
-            button(154,175,146,"打开 API 参考",this::reference);
+            button(144,173,130,"打开 API 参考",this::reference);
         }
-        if (tab != 2) button(200,204,100,"编译并应用",this::apply);
+        if (tab != 2) button(180,194,94,"编译并应用",this::apply);
     }
+    private final class Channel extends UIElement {
+        private final int index;
+
+        Channel(int index) {
+            super(PlcScreen.this.getPrimaryLayer());
+            this.index = index;
+            setPosAndSize(left(index) - PlcScreen.this.x - 1, top(index) - PlcScreen.this.y - 1, 18, 18);
+        }
+
+        @Override public boolean onMousePressed(MouseButton button) {
+            if (!isMouseOver()) return false;
+            if (button == MouseButton.RIGHT) setChannel(key(index), ItemStack.EMPTY);
+            else if (button == MouseButton.LEFT && !menu.getCarried().isEmpty())
+                setChannel(key(index), menu.getCarried());
+            return true;
+        }
+
+        @Override public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
+            hint.theme(this).drawSlot(g, x+1, y+1, 16, 16);
+            g.renderItem(ItemStack.of(draft.getCompound(key(index))), x+1, y+1);
+            if (isMouseOver()) g.fill(x+1, y+1, x+17, y+17, 0x80ffffff);
+        }
+    }
+
+    /** Discrete slider with matching pointer and keyboard increments. */
+    private final class Budget extends UIElement {
+        private boolean sliding;
+        private boolean selected;
+
+        Budget() {
+            super(PlcScreen.this.getPrimaryLayer());
+            setPosAndSize(10, 151, 264, 18);
+        }
+
+        private void adjust() {
+            double fraction = Math.max(0, Math.min(1, (getMouseX()-4)/(getWidth()-8.0)));
+            budget = 8 + 8 * (int) Math.round(fraction * (Plc.limit()/8-1));
+        }
+
+        @Override public boolean onMousePressed(MouseButton button) {
+            selected = isMouseOver() && button == MouseButton.LEFT;
+            if (!selected) return false;
+            PlcScreen.this.setFocused(null);
+            sliding = true;
+            adjust();
+            return true;
+        }
+        @Override public boolean onMouseDragged(MouseButton button, double dx, double dy) {
+            if (sliding) adjust();
+            return sliding;
+        }
+        @Override public void onMouseReleased(MouseButton button) { sliding = false; }
+        @Override public boolean onKeyPressed(int key, int scan, int mods) {
+            if (!selected || (key != 263 && key != 262)) return false;
+            budget = Math.max(8, Math.min(Plc.limit(), budget + (key == 263 ? -8 : 8)));
+            return true;
+        }
+        @Override public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
+            int limit = Plc.limit();
+            int pos = (int) Math.round((w-8.0)*(budget-8)/Math.max(1, limit-8));
+            g.fill(x,y,x+w,y+h,0xff26333a);
+            g.fill(x+1,y+1,x+pos+4,y+h-1,0xff396e74);
+            hint.theme(this).drawButton(g,x+pos,y,8,h,isMouseOver() || sliding,true);
+            g.drawCenteredString(getFont(),budget+" / "+limit+" 指令每 tick",x+w/2,y+5,0xffffff);
+        }
+    }
+
+    /** The gutter follows the same visual rows as the vanilla text field. */
+    private final class CodeEditor extends MultiLineEditBox {
+        private static final int GUTTER = 35;
+        private final java.util.List<String> labels = new java.util.ArrayList<>();
+        private String numbered;
+
+        CodeEditor(int left, int top, int width, int height) {
+            super(PlcScreen.this.font, left + GUTTER, top, width - GUTTER - 6, height,
+                    Component.literal("PIN[1] = PIN[0];"), PlcScreen.this.title);
+        }
+
+        private void numberRows(String text) {
+            numbered = text;
+            labels.clear();
+            int[] line = {1};
+            PlcScreen.this.font.getSplitter().splitLines(text, getWidth() - totalInnerPadding(),
+                    net.minecraft.network.chat.Style.EMPTY, false, (style, start, end) -> {
+                        boolean first = start == 0 || text.charAt(start - 1) == '\n';
+                        labels.add(first ? Integer.toString(line[0]++) : "");
+                    });
+            if (labels.isEmpty() || text.endsWith("\n")) labels.add(Integer.toString(line[0]));
+        }
+
+        @Override
+        protected void renderDecorations(GuiGraphics g) {
+            super.renderDecorations(g);
+            if (!getValue().equals(numbered)) numberRows(getValue());
+            int left = getX() - GUTTER;
+            int bottom = getY() + getHeight();
+            g.fill(left, getY(), getX(), bottom, 0xff25313a);
+            var face = PlcScreen.this.font;
+            int first = (int) scrollAmount() / face.lineHeight;
+            g.enableScissor(left, getY()+1, getX(), bottom-1);
+            for (int row = first; row < labels.size(); row++) {
+                int top = getY() + innerPadding() + row * face.lineHeight - (int) scrollAmount();
+                if (top >= bottom) break;
+                String label = labels.get(row);
+                g.drawString(face, label, getX()-3-face.width(label), top, 0xffb7c9d3, false);
+            }
+            g.disableScissor();
+        }
+    }
+
+    @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (tab == 1 && button == 0 && isDragging()
+                && getFocused() instanceof CodeEditor)
+            return getFocused().mouseDragged(mx, my, button, dx, dy);
+        return super.mouseDragged(mx, my, button, dx, dy);
+    }
+
     private void apply() {
         try {
             String code = draft.getString("code");
             if (!code.isBlank()) ScriptProgram.compile(code);
             draft.putInt("budget", budget);
             FHNetwork.INSTANCE.sendToServer(new PlcApply(plc.getBlockPos(),draft.copy()));
-            status="编译通过，已提交";
-        } catch (RuntimeException e) { status=e.toString(); }
+            status = "";
+            notifyUser("编译通过，已提交");
+        } catch (RuntimeException e) { noticeUntil=0; status=e.toString(); }
     }
     private void copy() {
         try {
@@ -94,8 +241,8 @@ public class PlcScreen extends Screen {
             data.putString("code", draft.getString("code"));
             NbtIo.writeCompressed(data,bytes);
             minecraft.keyboardHandler.setClipboard("PLC1:"+Base64.getEncoder().encodeToString(bytes.toByteArray()));
-            status="已复制代码和频道";
-        } catch (Exception e) { status=e.toString(); }
+            notifyUser("已复制代码和频道");
+        } catch (Exception e) { noticeUntil=0; status=e.toString(); }
     }
     private void paste() {
         try {
@@ -105,67 +252,106 @@ public class PlcScreen extends Screen {
             if (!data.contains("code",8) || data.getString("code").length()>16000) throw new IOException();
             draft=data;
             rebuildWidgets();
-            status="已导入，编译后生效";
-        } catch (Exception e) { status="无效的 PLC 配置"; }
+            noticeUntil=0; status="已导入，编译后生效";
+        } catch (Exception e) { noticeUntil=0; status="无效的 PLC 配置"; }
     }
     private void reference() {
         try {
             var path = minecraft.gameDirectory.toPath().resolve("plc-api.html");
-            Files.writeString(path,"""
-                    <!doctype html><meta charset=utf-8><title>PLC · KScript</title>
-                    <style>body{max-width:48em;margin:4em auto;font:18px/1.7 system-ui}pre{background:#edf4fa;padding:1em}</style>
-                    <h1>PLC · KScript API</h1><pre>""" + GUIDE + """
-                    </pre><h2>PIN[index]</h2>
-                    <p>索引 0–31。两个物品按顺序组成 Create 频道。双空格表示禁用，输入为 0。
-                    每 tick 采样，待发送值优先。写入截为整数并限制到 0–15。同一轮最后一次写入生效。
-                    输出持续到改写，写 0 停发。收发共用频道，可能收到自己的信号。</p>
-                    <h2>执行控制</h2><p>return; 结束本轮。yield; 提交并暂停一 tick。
-                    每档 8 条虚拟机指令，一行可能消耗多条。重新应用或区块重载会重启程序。</p>
-                    <h2>示例 · 交替开关</h2><pre>PIN[1] = 15;
-                    yield;
-                    PIN[1] = 0;</pre>
-                    <h2>常用语法</h2><pre>let a = [1, 2];
-                    a.push(3);
-                    for (let i = 0; i &lt; a.length; i++) { PIN[i] = a[i]; }</pre>
-                    """);
+            Files.writeString(path, PlcHelp.html());
             Util.getPlatform().openFile(path.toFile());
-        } catch (Exception e) { status=e.toString(); }
+        } catch (Exception e) { noticeUntil=0; status=e.toString(); }
     }
-    private int left(int i) { return x+(i<32 ? 18+i/2%4*75+i%2*18 : 42+(i-32)%12*18); }
-    private int top(int i) { return y+(i<32 ? 44+i/8*19 : 139+(i-32)/12*18); }
-    private ItemStack stack(int i) {
-        return i<32 ? ItemStack.of(draft.getCompound("s"+(page*32+i))) : minecraft.player.getInventory().getItem(i-32);
+    private int left(int i) { return x + 33 + i / 2 % 4 * 67 + i % 2 * 18; }
+    private int top(int i) { return y + 32 + i / 8 * 21; }
+    private String key(int i) { return "s" + (page * 32 + i); }
+
+    /** Enumerate only visible frequency slots, in screen coordinates, for optional item browsers. */
+    public void forEachChannel(java.util.function.BiConsumer<Rect2i, java.util.function.Consumer<ItemStack>> target) {
+        if (tab != 0) return;
+        int currentPage = page;
+        for (int i = 0; i < 32; i++) {
+            String slot = key(i);
+            target.accept(new Rect2i(left(i)-1, top(i)-1, 18, 18), stack -> {
+                if (tab == 0 && page == currentPage && !stack.isEmpty()) setChannel(slot, stack);
+            });
+        }
     }
-    private boolean over(int i,double mx,double my) {
-        return mx>=left(i) && mx<left(i)+18 && my>=top(i) && my<top(i)+18;
+
+    private void setChannel(String slot, ItemStack stack) {
+        if (stack.isEmpty()) draft.remove(slot);
+        else draft.put(slot, stack.copyWithCount(1).save(new CompoundTag()));
+        noticeUntil = 0;
+        status = "尚未应用";
     }
-    public boolean mouseClicked(double mx,double my,int key) {
-        if (tab==0) for (int i=0;i<68;i++) if (over(i,mx,my)) {
-            String slot="s"+(page*32+i);
-            if (i>=32) selected=i;
-            else if (key==1) draft.remove(slot);
-            else if (selected>=32 && !stack(selected).isEmpty())
-                draft.put(slot,stack(selected).copyWithCount(1).save(new CompoundTag()));
+
+    private int channelAt(double mx, double my) {
+        if (tab == 0) {
+            for (int i = 0; i < 32; i++) {
+                if (mx >= left(i)-1 && mx < left(i)+17 && my >= top(i)-1 && my < top(i)+17) return i;
+            }
+        }
+        return -1;
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int modifiers) {
+        // Keep inventory shortcuts out of script input.
+        if (key != 256 && getFocused() instanceof MultiLineEditBox editor) {
+            editor.keyPressed(key, scan, modifiers);
             return true;
         }
-        return super.mouseClicked(mx,my,key);
+        return super.keyPressed(key, scan, modifiers);
     }
-    public void render(GuiGraphics g,int mx,int my,float delta) {
-        renderBackground(g);
-        g.fill(x-5,y-4,x+305,y+226,0xff17232c);
-        super.render(g,mx,my,delta);
-        if (tab==0) {
-            g.drawString(font,"先选背包物品，再点频道格 · 右键清空",x,y+27,0xffb7dfec);
-            g.drawString(font,"背包 · 仅复制物品标记",x+42,y+125,0xffb7dfec);
-            for (int i=0;i<68;i++) {
-                int a=left(i), b=top(i);
-                if (i<32 && i%2==0) g.drawString(font,""+(page*16+i/2),a-16,b+5,0xffefc785);
-                g.fill(a,b,a+17,b+17,i==selected ? 0xffbd8638 : over(i,mx,my) ? 0xff507486 : 0xff314551);
-                g.renderItem(stack(i),a+1,b+1);
-            }
-        } else if (tab==2) g.drawWordWrap(font,Component.literal(GUIDE),x+5,y+30,290,0xffdcecf0);
-        String msg=plc.error.isEmpty() ? status : plc.error;
-        g.drawString(font,font.plainSubstrByWidth(msg,193),x,y+209,0xffefc785);
-        if (my>=y+204 && mx<x+195 && !msg.isEmpty()) g.renderComponentTooltip(font,java.util.List.of(Component.literal(msg)),mx,my);
+
+    private void drawStatus(GuiGraphics g) {
+        g.drawString(font, title, 11, 12, 0x343434, false);
+        String msg = message();
+        g.drawString(font, font.plainSubstrByWidth(msg, tab == 0 ? 94 : 166),
+                tab == 0 ? 180 : 10, tab == 0 ? 180 : 199, 0x713716, false);
+    }
+
+    private String message() {
+        if (Util.getMillis() < noticeUntil) return notice;
+        return plc.error.isEmpty() ? status : plc.error;
+    }
+
+    private void drawPanel(GuiGraphics g, int x, int y) {
+        var theme = getPrimaryLayer().theme();
+        theme.drawUIBackground(g, x, y, imageWidth, imageHeight);
+        if (tab == 2) {
+            var pageText = PlcHelp.PAGES.get(helpPage);
+            g.drawString(font, pageText.title(), x+11, y+33, 0x274658, false);
+            g.fill(x+10,y+46,x+274,y+47,0xff858585);
+            g.drawWordWrap(font, Component.literal(pageText.body()), x+11, y+52, 262, 0x343434);
+            String counter = (helpPage+1) + " / " + PlcHelp.PAGES.size();
+            g.drawString(font, counter, x+142-font.width(counter)/2, y+155, 0x343434, false);
+        }
+        if (tab != 0) return;
+        for (int i = 0; i < 32; i += 2) {
+            int a = left(i), b = top(i);
+            int pin = page * 16 + i / 2;
+            g.fill(a-23, b-1, a-1, b+17, 0xff444b50);
+            g.drawString(font, pin < 10 ? "0"+pin : ""+pin, a-18, b+4, 0xfff0cd86, false);
+        }
+        g.fill(x+9, y+116, x+275, y+117, 0xff858585);
+        g.drawString(font, playerInventoryTitle, x+10, y+123, 0x343434, false);
+        for (var slot : menu.slots) theme.drawSlot(g, x+slot.x, y+slot.y, 16, 16);
+        g.drawString(font, "拿起物品左键复制", x+180, y+146, 0x343434, false);
+        g.drawString(font, "右键清空频道格", x+180, y+159, 0x343434, false);
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mx, int my, float delta) {
+        super.render(g, mx, my, delta);
+        renderTooltip(g, mx, my);
+        int i = channelAt(mx, my);
+        if (i >= 0 && menu.getCarried().isEmpty()) {
+            ItemStack stack = ItemStack.of(draft.getCompound(key(i)));
+            if (!stack.isEmpty()) g.renderTooltip(font, stack, mx, my);
+        }
+        if (!message().isEmpty() && (tab == 0 ? isHovering(180, 176, 94, 16, mx, my)
+                : isHovering(10, 194, 166, 18, mx, my)))
+            g.renderComponentTooltip(font, java.util.List.of(Component.literal(message())), mx, my);
     }
 }

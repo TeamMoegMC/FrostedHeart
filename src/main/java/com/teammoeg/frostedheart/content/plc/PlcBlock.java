@@ -1,5 +1,8 @@
 package com.teammoeg.frostedheart.content.plc;
 
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.network.NetworkHooks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.*;
 import net.minecraft.world.entity.player.Player;
@@ -20,7 +23,10 @@ public class PlcBlock extends Block implements EntityBlock {
     }
 
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
-        if (level.isClientSide && level.getBlockEntity(pos) instanceof Plc plc) PlcScreen.open(plc);
+        if (player instanceof ServerPlayer server && level.getBlockEntity(pos) instanceof Plc plc) {
+            NetworkHooks.openScreen(server, new SimpleMenuProvider(
+                    (id, inventory, owner) -> new PlcMenu(id, inventory, plc), Component.literal("PLC")), pos);
+        }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
 }
