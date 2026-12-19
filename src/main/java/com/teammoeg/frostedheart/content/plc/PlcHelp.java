@@ -16,7 +16,8 @@ final class PlcHelp {
 
     static final List<Page> PAGES = List.of(
             new Page("intro"), new Page("inverter"), new Page("pin"), new Page("yield"),
-            new Page("types"), new Page("functions"), new Page("debug"), new Page("budget"));
+            new Page("types"), new Page("functions"), new Page("debug"), new Page("budget"),
+            new Page("faces"));
 
     static String prompt() {
         var text = new StringBuilder(tr("agent", Plc.codeLimit())).append('\n');
@@ -45,6 +46,9 @@ final class PlcHelp {
                 "while(x>0) x--; / do { x++; } while(x<4);",
                 "function f(x){return x+1;} / let g=x=>x+1;",
                 "let f=function(x){return x;};");
+        section(text, "faces",
+                "write('east', PIN[0]);",
+                "let s = read('west');");
         section(text, "operators",
                 "(a+b)*c / (a=1,b=2)",
                 "o.x / o[k] / a[i] / f(x)",

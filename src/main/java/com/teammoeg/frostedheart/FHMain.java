@@ -233,6 +233,7 @@ public class FHMain {
 	 * @param event The event
 	 */
 	private void setup(final FMLCommonSetupEvent event) {
+        event.enqueueWork(com.teammoeg.frostedheart.content.plc.PlcDisplay::register);
 		if (CompatModule.isTetraLoaded()) event.enqueueWork(TetraStrataDrillItem::registerHeadModule);
 
         event.enqueueWork(() -> com.teammoeg.chorda.dataholders.team.CTeamDataManager.registerExtension(

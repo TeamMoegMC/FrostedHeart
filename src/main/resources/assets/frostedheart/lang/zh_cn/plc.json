@@ -150,5 +150,17 @@
   "gui.frostedheart.plc.stop.RETURN": "return",
   "gui.frostedheart.plc.stop.END": "执行结束",
   "gui.frostedheart.plc.stop.ERROR": "运行错误",
-  "block.frostedheart.plc": "PLC"
+  "block.frostedheart.plc": "PLC",
+  "gui.frostedheart.plc.face.down": "下面输入",
+  "gui.frostedheart.plc.face.up": "上面输入",
+  "gui.frostedheart.plc.face.north": "北面输入",
+  "gui.frostedheart.plc.face.south": "南面输入",
+  "gui.frostedheart.plc.face.west": "西面输入",
+  "gui.frostedheart.plc.face.east": "东面输入",
+  "gui.frostedheart.plc.display": "PLC 面输出",
+  "gui.frostedheart.plc.help.faces.title": "六面通信与显示",
+  "gui.frostedheart.plc.help.faces.body": "两台 PLC 东西紧贴。西边的写东面，东边的读西面。\n西边：write('east', PIN[0]);\n东边：write('up', read('west'));\n在东边 PLC 顶部装显示连接器，就能转发到显示板。\n方向用 north、south、east、west、up、down。\n写入在 yield 或结束时提交，邻机下一刻读到文本。\n要接收远处的显示连接器，在目标行选择接收面。\n例如选择上面输入后，用 read('up') 读取。\n相邻数据源优先，没有时才读取同面连接器。",
+  "gui.frostedheart.plc.api.faces.title": "六面文本端口",
+  "gui.frostedheart.plc.api.faces.0": "方向为 north/south/east/west/up/down。每面最多 6 行，每行 128 个码点。yield 或结束时提交，空串清空。",
+  "gui.frostedheart.plc.api.faces.1": "优先读取邻机相对面或相邻 Create 数据源的默认文本。没有相邻数据源时读取同面连接器的最近消息。无内容返回空串，转数字用 Number(s)。"
 }

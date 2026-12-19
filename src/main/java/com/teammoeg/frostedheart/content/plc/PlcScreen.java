@@ -26,7 +26,7 @@ import java.util.Base64;
 /** Client draft shared by all three tabs. */
 public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
     private int helpPage, helpNav;
-    private TextButton toggle, stepButton;
+    private TextButton stepButton;
     private CodeEditor editor;
     private int observedSteps, awaitingSteps;
 
@@ -46,8 +46,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             budget = Math.min(Plc.limit(), draft.getInt("budget"));
             rebuildWidgets();
         }
-        if (tab == 1 && toggle != null) {
-            toggle.setTitle(Component.literal(menu.paused() ? tr("run") : tr("pause")));
+        if (tab == 1 && stepButton != null) {
             stepButton.setEnabled(menu.hasProgram());
             int completed = menu.completedSteps();
             int delta = (completed - observedSteps) & 0xffff;
@@ -114,7 +113,9 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
                 }
             }
             @Override public void getTooltip(TooltipBuilder tooltip) {
-                if (controlId >= 0) tooltip.add(getTitle());
+                // setTitle triggers Chorda auto-sizing, so resolve the toggle tooltip on demand.
+                if (controlId == PlcMenu.RUN) tooltip.add(Component.literal(menu.paused() ? tr("run") : tr("pause")));
+                else if (controlId >= 0) tooltip.add(getTitle());
             }
             @Override public void onClicked(MouseButton mouse) {
                 if (mouse == MouseButton.LEFT) action.run();
@@ -185,7 +186,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             editor.setValue(draft.getString("code"));
             editor.setValueListener(s -> draft.putString("code", s));
             getPrimaryLayer().add(new Budget());
-            toggle = button(10,173,28,menu.paused() ? tr("run") : tr("pause"),
+            button(10,173,28,menu.paused() ? tr("run") : tr("pause"),
                     () -> control(menu.paused() ? PlcMenu.RUN : PlcMenu.PAUSE), PlcMenu.RUN);
             stepButton = button(42,173,28,tr("step"), () -> control(PlcMenu.STEP), PlcMenu.STEP);
             stepButton.setEnabled(menu.hasProgram());

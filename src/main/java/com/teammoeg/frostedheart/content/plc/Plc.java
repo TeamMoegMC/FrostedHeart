@@ -21,6 +21,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     String error = "";
     private final Link[] links = new Link[32];
     private final CompoundTag globals = new CompoundTag();
+    final PlcFaces faces = new PlcFaces();
     private final BitSet pending = new BitSet();
     private ScriptProgram program;
     private ScriptProgram.Continuation resume;
@@ -124,6 +125,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         ScriptProgram next = compile(source);
         disconnect();
         config = candidate;
+        faces.reset();
         error = "";
         requestedSteps = 0;
         lastLine = 0;
@@ -152,6 +154,14 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         if (index < 0 || index >= 32) throw new IllegalArgumentException("PIN 0..31");
         sample(index, Math.max(0, Math.min(15, (int) ScriptValues.number(value))));
         pending.set(index);
+    }
+
+    @Override public Tag call(String name, List<Tag> args) {
+        return switch (name) {
+            case "read", "write" ->
+                    faces.call(name, args, level.getGameTime(), face -> PlcDisplay.adjacent(this, face));
+            default -> ScriptEnvironment.super.call(name, args);
+        };
     }
 
     public Tag callMethod(Tag receiver, String name, List<Tag> args) {
@@ -185,6 +195,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
             };
             resume = result.finished() ? null : result.continuation();
             if (result.status() == ScriptProgram.Status.EXHAUSTED) return;
+            faces.commit(level.getGameTime());
             for (int i = pending.nextSetBit(0); i >= 0; i = pending.nextSetBit(i+1)) {
                 Link link = links[i];
                 if (link == null) continue;
@@ -195,6 +206,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
             }
             pending.clear();
         } catch (RuntimeException | StackOverflowError ex) {
+            faces.discard();
             stop = Stop.ERROR;
             paused = true;
             requestedSteps = 0;

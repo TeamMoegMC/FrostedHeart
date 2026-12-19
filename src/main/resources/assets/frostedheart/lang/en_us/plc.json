@@ -150,5 +150,17 @@
   "gui.frostedheart.plc.stop.RETURN": "return",
   "gui.frostedheart.plc.stop.END": "Finished",
   "gui.frostedheart.plc.stop.ERROR": "Error",
-  "block.frostedheart.plc": "PLC"
+  "block.frostedheart.plc": "PLC",
+  "gui.frostedheart.plc.face.down": "Down input",
+  "gui.frostedheart.plc.face.up": "Up input",
+  "gui.frostedheart.plc.face.north": "North input",
+  "gui.frostedheart.plc.face.south": "South input",
+  "gui.frostedheart.plc.face.west": "West input",
+  "gui.frostedheart.plc.face.east": "East input",
+  "gui.frostedheart.plc.display": "PLC face output",
+  "gui.frostedheart.plc.help.faces.title": "Face I/O and Display Links",
+  "gui.frostedheart.plc.help.faces.body": "Place two PLCs side by side, west to east.\nOn the west PLC:\nwrite('east', PIN[0]);\nOn the east PLC:\nwrite('up', read('west'));\nAttach a Display Link on top of the east PLC.\nUse north, south, east, west, up or down.\nWrites commit at yield or completion. Neighbors see text next tick.\nFor remote input select a face on the link targeting the PLC. Use read('up') for the top input. Local sources take priority over links.",
+  "gui.frostedheart.plc.api.faces.title": "Face text ports",
+  "gui.frostedheart.plc.api.faces.0": "Use north/south/east/west/up/down. Up to 6 lines of 128 code points per face. Commit at yield or completion. Write an empty string to clear.",
+  "gui.frostedheart.plc.api.faces.1": "Read the facing PLC port or default text of the first adjacent Create source. With no adjacent source, read the latest link message for this face. Missing input returns an empty string. Convert with Number(s)."
 }
