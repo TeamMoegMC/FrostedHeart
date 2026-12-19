@@ -2,6 +2,7 @@ package com.teammoeg.frostedheart.content.plc;
 
 import com.teammoeg.chorda.kscript.ScriptProgram;
 import net.minecraft.Util;
+import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
 import com.teammoeg.frostedheart.mixin.client.MultilineFieldAccess;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.world.entity.player.Inventory;
@@ -23,19 +24,38 @@ import java.util.Base64;
 
 /** Client draft shared by all three tabs. */
 public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
-    private int helpPage;
+    private int helpPage, helpNav;
     private TextButton toggle, stepButton;
+    private CodeEditor editor;
+    private int observedSteps, awaitingSteps;
 
     private void control(int action) {
+        if (action == PlcMenu.STEP) {
+            if (awaitingSteps == 0) observedSteps = menu.completedSteps();
+            awaitingSteps++;
+        } else awaitingSteps = 0;
         minecraft.gameMode.handleInventoryButtonClick(menu.containerId, action);
     }
 
     @Override
     public void containerTick() {
         super.containerTick();
+        if (draft == null && menu.ready()) {
+            draft = menu.initialDraft();
+            budget = Math.min(Plc.limit(), draft.getInt("budget"));
+            rebuildWidgets();
+        }
         if (tab == 1 && toggle != null) {
             toggle.setTitle(Component.literal(menu.paused() ? "运行" : "暂停"));
             stepButton.setEnabled(menu.hasProgram());
+            int completed = menu.completedSteps();
+            int delta = (completed - observedSteps) & 0xffff;
+            observedSteps = completed;
+            if (delta != 0 && awaitingSteps > 0) {
+                awaitingSteps = Math.max(0, awaitingSteps - delta);
+                if (menu.paused() && editor != null) editor.focusStop(menu.lastLine());
+            }
+            if (!menu.hasProgram()) awaitingSteps = 0;
         }
     }
     private String notice = "";
@@ -46,7 +66,6 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
         noticeUntil = Util.getMillis() + 2500;
     }
 
-    private final Plc plc;
     private CompoundTag draft;
     private int x, y, tab, page, budget;
     private String status = "";
@@ -56,9 +75,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
         ((Panel) getPrimaryLayer()).owner = this;
         imageWidth = 284;
         imageHeight = 222;
-        plc = menu.getBlock();
-        draft = plc.config.copy();
-        budget = draft.contains("budget") ? Math.min(Plc.limit(), draft.getInt("budget")) : Plc.limit();
+
     }
 
     /** CUI owns the page lifecycle. The native multiline editor retains IME and clipboard handling. */
@@ -66,7 +83,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
         private PlcScreen owner;
 
         @Override public void addChildUIElements() { owner.buildPage(); }
-        @Override public void alignWidgets() { setSize(284, 222); }
+        @Override public void alignWidgets() { setSize(284, owner.imageHeight); }
         @Override public void drawBackground(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
             owner.drawPanel(g, x, y);
         }
@@ -76,8 +93,28 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
     }
 
     private TextButton button(int left, int top, int w, String label, Runnable action) {
+        return button(left, top, w, label, action, -1);
+    }
+
+    private TextButton button(int left, int top, int w, String label, Runnable action, int controlId) {
         var control = new TextButton(getPrimaryLayer(), Component.literal(label), CIcons.nop()) {
-            @Override public boolean renderTitleInCenter() { return true; }
+            @Override public void render(GuiGraphics g, int x, int y, int width, int h, RenderingHint hint) {
+                boolean active = top == 7 && !isEnabled();
+                boolean hover = isEnabled() && isMouseOver();
+                int edge = active ? 0xffcb984d : hover ? 0xff99e3cc : 0xff435765;
+                int color = active ? 0xffffe4ad : !isEnabled() ? 0xff81919b : 0xffe1e9ec;
+                g.fill(x,y,x+width,y+h,edge);
+                g.fill(x+1,y+1,x+width-1,y+h-1,hover ? 0xff395762 : active ? 0xff493b2a : 0xff223039);
+                if (controlId < 0) {
+                    g.drawString(getFont(),getTitle(),x+(width-getFont().width(getTitle()))/2,y+5,color,false);
+                } else {
+                    int mode = controlId == PlcMenu.RUN && !menu.paused() ? PlcMenu.PAUSE : controlId;
+                    PlcScreen.drawIcon(g, x+width/2, y+9, mode, isEnabled());
+                }
+            }
+            @Override public void getTooltip(TooltipBuilder tooltip) {
+                if (controlId >= 0) tooltip.add(getTitle());
+            }
             @Override public void onClicked(MouseButton mouse) {
                 if (mouse == MouseButton.LEFT) action.run();
             }
@@ -87,10 +124,44 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
         return control;
     }
 
+    /** Pixel icons keep the controls independent of installed font packs. */
+    private static void drawIcon(GuiGraphics g, int x, int y, int mode, boolean enabled) {
+        int ink = !enabled ? 0xff788994 : switch (mode) {
+            case PlcMenu.RUN -> 0xff99e3cc;
+            case PlcMenu.PAUSE -> 0xffffcb78;
+            case PlcMenu.STEP -> 0xffacd9ff;
+            default -> 0xffffab93;
+        };
+        if (mode == PlcMenu.PAUSE) {
+            g.fill(x-4,y-5,x-1,y+5,ink);
+            g.fill(x+1,y-5,x+4,y+5,ink);
+        } else if (mode == PlcMenu.RESET) {
+            g.fill(x-4,y-5,x+4,y-3,ink);
+            g.fill(x+3,y-4,x+5,y+4,ink);
+            g.fill(x-3,y+3,x+4,y+5,ink);
+            g.fill(x-5,y+1,x-3,y+4,ink);
+            for (int i=0;i<4;i++) g.fill(x-6+i,y-4-i,x-5+i,y-3+i,ink);
+        } else {
+            int start = x - (mode == PlcMenu.STEP ? 5 : 3);
+            for (int i=0;i<5;i++) g.fill(start,y-5+i,start+2+i*2,y-4+i,ink);
+            for (int i=0;i<4;i++) g.fill(start,y+i,start+8-i*2,y+1+i,ink);
+            if (mode == PlcMenu.STEP) g.fill(x+6,y-5,x+8,y+5,ink);
+        }
+    }
+
     private void buildPage() {
+        if (tab == 2) {
+            int lines = font.split(Component.literal(PlcHelp.PAGES.get(helpPage).body()), 262).size();
+            helpNav = 60 + lines * font.lineHeight;
+        }
+        imageHeight = tab == 2 ? helpNav + 62 : 222;
+        topPos = (height - imageHeight) / 2;
         x = leftPos;
         y = topPos;
-        menu.setSlotVisible(tab == 0);
+        editor = null;
+        awaitingSteps = 0;
+        menu.setSlotVisible(draft != null && tab == 0);
+        if (draft == null) return;
         String[] names = {"IO 控制", "脚本编写", "帮助"};
         for (int i=0; i<3; i++) {
             int index = i;
@@ -101,26 +172,26 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             button(180, 121, 94, page==0 ? "PIN 16–31  >" : "<  PIN 00–15", () -> { page ^= 1; rebuildWidgets(); });
         } else if (tab == 1) {
             // Reserve six pixels for the vanilla scroll bar outside the text widget.
-            var editor = addRenderableWidget(new CodeEditor(x+10, y+31, 264, 104));
+            editor = addRenderableWidget(new CodeEditor(x+10, y+31, 264, 104));
             editor.setCharacterLimit(Math.max(Plc.codeLimit(), draft.getString("code").length()));
             editor.setValue(draft.getString("code"));
             editor.setValueListener(s -> draft.putString("code", s));
             getPrimaryLayer().add(new Budget());
-            toggle = button(10,173,46,menu.paused() ? "运行" : "暂停",
-                    () -> control(menu.paused() ? PlcMenu.RUN : PlcMenu.PAUSE));
-            stepButton = button(58,173,44,"步进", () -> control(PlcMenu.STEP));
+            toggle = button(10,173,28,menu.paused() ? "运行" : "暂停",
+                    () -> control(menu.paused() ? PlcMenu.RUN : PlcMenu.PAUSE), PlcMenu.RUN);
+            stepButton = button(42,173,28,"步进", () -> control(PlcMenu.STEP), PlcMenu.STEP);
             stepButton.setEnabled(menu.hasProgram());
-            button(104,173,44,"重置", () -> control(PlcMenu.RESET));
-            button(150,173,61,"复制配置",this::copy);
-            button(213,173,61,"粘贴配置",this::paste);
+            button(74,173,28,"重置", () -> control(PlcMenu.RESET), PlcMenu.RESET);
+            button(110,173,80,"复制配置",this::copy);
+            button(194,173,80,"粘贴配置",this::paste);
         } else {
-            button(10,150,76,"上一页", () -> { helpPage--; rebuildWidgets(); }).setEnabled(helpPage > 0);
-            button(198,150,76,"下一页", () -> { helpPage++; rebuildWidgets(); }).setEnabled(helpPage+1 < PlcHelp.PAGES.size());
-            button(10,173,130,"复制 Agent 提示词", () -> {
+            button(10,helpNav,76,"上一页", () -> { helpPage--; rebuildWidgets(); }).setEnabled(helpPage > 0);
+            button(198,helpNav,76,"下一页", () -> { helpPage++; rebuildWidgets(); }).setEnabled(helpPage+1 < PlcHelp.PAGES.size());
+            button(10,helpNav+22,130,"复制 Agent 提示词", () -> {
                 minecraft.keyboardHandler.setClipboard(PlcHelp.prompt());
                 notifyUser("已复制 Agent 提示词");
             });
-            button(144,173,130,"打开 API 参考",this::reference);
+            button(144,helpNav+22,130,"打开 API 参考",this::reference);
         }
         if (tab != 2) button(180,194,94,"编译并应用",this::apply);
     }
@@ -235,6 +306,22 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             return super.mouseReleased(mx, my, button);
         }
 
+        /** Use the gutter's wrapped row mapping. A step never moves the caret in an edited draft. */
+        private void focusStop(int line) {
+            String text = getValue();
+            if (line <= 0 || !text.equals(menu.source())) return;
+            if (!text.equals(numbered)) numberRows(text);
+            int row = labels.indexOf(Integer.toString(line));
+            if (row < 0) return;
+            var field = ((MultilineFieldAccess) (Object) this).frostedheart$getTextField();
+            field.setSelecting(false);
+            field.seekCursorToPoint(0, row * PlcScreen.this.font.lineHeight);
+            int centered = innerPadding() + row * PlcScreen.this.font.lineHeight
+                    - (getHeight() - PlcScreen.this.font.lineHeight) / 2;
+            setScrollAmount(Math.max(0, Math.min(centered, getMaxScrollAmount())));
+            PlcScreen.this.setFocused(this);
+        }
+
         private void numberRows(String text) {
             numbered = text;
             labels.clear();
@@ -255,12 +342,12 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             int bottom = getY() + getHeight();
             g.fill(left, getY(), getX(), bottom, 0xff25313a);
             var face = PlcScreen.this.font;
-            boolean applied = getValue().equals(plc.config.getString("code"));
+            boolean applied = getValue().equals(menu.source());
             String marker = applied && menu.lastLine() > 0 ? Integer.toString(menu.lastLine()) : "";
             int accent = menu.stop() == Plc.Stop.ERROR ? 0xffad3232 : 0xff996212;
             if (menu.lastLine() > 0) {
                 String info = applied ? "第 " + marker + " 行 · " + menu.stop().label : "草稿已修改，已隐藏执行位置";
-                g.drawString(face, info, left, bottom+3, accent, false);
+                g.drawString(face, info, left, bottom+3, menu.stop() == Plc.Stop.ERROR ? 0xffffab93 : 0xffffcb78, false);
             }
             int first = (int) scrollAmount() / face.lineHeight;
             g.enableScissor(left, getY()+1, getX(), bottom-1);
@@ -306,7 +393,8 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             Plc.checkLength(code);
             if (!code.isBlank()) ScriptProgram.compile(code);
             draft.putInt("budget", budget);
-            PlcApply.send(plc.getBlockPos(), draft);
+            awaitingSteps = 0;
+            PlcApply.send(menu.getBlock().getBlockPos(), draft);
             status = "";
             notifyUser("编译通过，已提交");
         } catch (RuntimeException e) { noticeUntil=0; status=e.toString(); }
@@ -352,7 +440,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
 
     /** Enumerate only visible frequency slots, in screen coordinates, for optional item browsers. */
     public void forEachChannel(java.util.function.BiConsumer<Rect2i, java.util.function.Consumer<ItemStack>> target) {
-        if (tab != 0) return;
+        if (draft == null || tab != 0) return;
         int currentPage = page;
         for (int i = 0; i < 32; i++) {
             String slot = key(i);
@@ -389,31 +477,39 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
     }
 
     private void drawStatus(GuiGraphics g) {
-        g.drawString(font, title, 11, 12, 0x343434, false);
+        g.drawString(font, title, 11, 12, 0xffe1e9ec, false);
         String msg = message();
         g.drawString(font, font.plainSubstrByWidth(msg, tab == 0 ? 94 : 166),
-                tab == 0 ? 180 : 10, tab == 0 ? 180 : 199, 0x713716, false);
+                tab == 0 ? 180 : 10, tab == 0 ? 180 : imageHeight-15, 0xffffcb78, false);
     }
 
     private String message() {
+        if (draft == null) return "正在读取配置…";
         if (Util.getMillis() < noticeUntil) return notice;
-        if (!plc.error.isEmpty()) return plc.error;
-        String mode = menu.paused() ? "已暂停" : menu.hasProgram() ? "运行中" : "无程序";
+        if (!menu.error().isEmpty()) return menu.error();
+        String mode = !menu.hasProgram() ? "无程序" : menu.paused() ? "已暂停" : "运行中";
         return status.isEmpty() ? mode : mode + " · " + status;
     }
 
     private void drawPanel(GuiGraphics g, int x, int y) {
         var theme = getPrimaryLayer().theme();
-        theme.drawUIBackground(g, x, y, imageWidth, imageHeight);
+        int right = x + imageWidth, bottom = y + imageHeight;
+        g.fill(x-5,y-5,right+5,bottom+5,0xff081119);
+        g.fill(x-4,y-4,right+4,bottom+4,0xff435765);
+        g.fill(x-4,y-4,right+4,y-3,0xff607785);
+        g.fill(x-2,y-2,right+2,bottom+2,0xff111c24);
+        g.fill(x,y,right,y+27,0xff273943);
+        g.fill(x,y+27,right,y+28,0xffcb984d);
+        g.fill(x,y+(tab == 0 ? 117 : tab == 1 ? 149 : helpNav-4),right,bottom,0xff223039);
         if (tab == 2) {
             var pageText = PlcHelp.PAGES.get(helpPage);
-            g.drawString(font, pageText.title(), x+11, y+33, 0x274658, false);
-            g.fill(x+10,y+46,x+274,y+47,0xff858585);
-            g.drawWordWrap(font, Component.literal(pageText.body()), x+11, y+52, 262, 0x343434);
+            g.drawString(font, pageText.title(), x+11, y+33, 0xffffe4ad, false);
+            g.fill(x+10,y+46,x+274,y+47,0xff435765);
+            g.drawWordWrap(font, Component.literal(pageText.body()), x+11, y+52, 262, 0xffe1e9ec);
             String counter = (helpPage+1) + " / " + PlcHelp.PAGES.size();
-            g.drawString(font, counter, x+142-font.width(counter)/2, y+155, 0x343434, false);
+            g.drawString(font, counter, x+142-font.width(counter)/2, y+helpNav+5, 0xffe1e9ec, false);
         }
-        if (tab != 0) return;
+        if (draft == null || tab != 0) return;
         for (int i = 0; i < 32; i += 2) {
             int a = left(i), b = top(i);
             int pin = page * 16 + i / 2;
@@ -425,18 +521,18 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             g.fill(a-20, b+14, a-20+menu.output(pin), b+16, 0xffffc052);
             g.drawString(font, pin < 10 ? "0"+pin : ""+pin, a-18, b+4, 0xfff0cd86, false);
         }
-        g.fill(x+9, y+116, x+275, y+117, 0xff858585);
-        g.drawString(font, playerInventoryTitle, x+10, y+123, 0x343434, false);
+        g.fill(x+9, y+116, x+275, y+117, 0xff435765);
+        g.drawString(font, playerInventoryTitle, x+10, y+123, 0xffe1e9ec, false);
         for (var slot : menu.slots) theme.drawSlot(g, x+slot.x, y+slot.y, 16, 16);
-        g.drawString(font, "拿起物品左键复制", x+180, y+146, 0x343434, false);
-        g.drawString(font, "右键清空频道格", x+180, y+159, 0x343434, false);
+        g.drawString(font, "拿起物品左键复制", x+180, y+146, 0xffe1e9ec, false);
+        g.drawString(font, "右键清空频道格", x+180, y+159, 0xffe1e9ec, false);
     }
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float delta) {
         super.render(g, mx, my, delta);
         renderTooltip(g, mx, my);
-        if (tab == 0 && menu.getCarried().isEmpty()) {
+        if (draft != null && tab == 0 && menu.getCarried().isEmpty()) {
             int slot = channelAt(mx, my);
             for (int i = 0; i < 32; i += 2) {
                 int a = left(i), b = top(i);
@@ -456,7 +552,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             }
         }
         if (!message().isEmpty() && (tab == 0 ? isHovering(180, 176, 94, 16, mx, my)
-                : isHovering(10, 194, 166, 18, mx, my)))
+                : isHovering(10, imageHeight-20, 166, 18, mx, my)))
             g.renderComponentTooltip(font, java.util.List.of(Component.literal(message())), mx, my);
     }
 }

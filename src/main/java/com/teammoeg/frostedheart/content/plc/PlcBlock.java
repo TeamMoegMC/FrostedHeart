@@ -1,5 +1,8 @@
 package com.teammoeg.frostedheart.content.plc;
 
+import com.teammoeg.chorda.block.CBlock;
+import com.teammoeg.chorda.block.CEntityBlock;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkHooks;
@@ -13,15 +16,15 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 
 /** Server-ticked wireless controller. */
-public class PlcBlock extends Block implements EntityBlock {
+public class PlcBlock extends CBlock implements CEntityBlock<Plc> {
     public PlcBlock(Properties properties) { super(properties); }
 
-    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new Plc(pos, state); }
-
-    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
-        return level.isClientSide ? null : (world, pos, block, entity) -> ((Plc) entity).step();
+    @Override
+    public java.util.function.Supplier<BlockEntityType<Plc>> getBlock() {
+        return FHBlockEntityTypes.PLC;
     }
 
+    @Override
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
         if (player instanceof ServerPlayer server && level.getBlockEntity(pos) instanceof Plc plc) {
             NetworkHooks.openScreen(server, new SimpleMenuProvider(

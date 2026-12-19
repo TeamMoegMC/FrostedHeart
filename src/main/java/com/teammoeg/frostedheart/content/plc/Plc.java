@@ -9,14 +9,14 @@ import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
-import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import com.teammoeg.chorda.block.entity.CBlockEntity;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.entity.BlockEntity;
+import com.teammoeg.chorda.block.entity.CTickableBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import java.util.*;
 
 /** One Create endpoint per configured pair. Outputs latch across scans. */
-public class Plc extends BlockEntity implements ScriptEnvironment {
+public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnvironment {
     CompoundTag config = new CompoundTag();
     String error = "";
     private final Link[] links = new Link[32];
@@ -28,6 +28,7 @@ public class Plc extends BlockEntity implements ScriptEnvironment {
     private boolean paused;
     private int requestedSteps;
     int lastLine;
+    int completedSteps;
     enum Stop {
         NONE(""), BUDGET("预算耗尽"), STEP("单步"), YIELD("yield"), RETURN("return"), END("执行结束"), ERROR("运行错误");
         final String label;
@@ -58,7 +59,7 @@ public class Plc extends BlockEntity implements ScriptEnvironment {
                     apply(config);
                 } catch (RuntimeException e) {
                     error = e.toString();
-                    sync();
+                    setChanged();
                 }
             }
         }
@@ -100,8 +101,8 @@ public class Plc extends BlockEntity implements ScriptEnvironment {
         Arrays.fill(links, null);
         connected = false;
     }
-    public void setRemoved() { disconnect(); super.setRemoved(); }
-    public void onChunkUnloaded() { disconnect(); super.onChunkUnloaded(); }
+    @Override public void onRemoved() { disconnect(); }
+    @Override public void onUnloaded() { disconnect(); }
 
     void apply(CompoundTag data) {
         String source = data.getString("code");
@@ -119,17 +120,13 @@ public class Plc extends BlockEntity implements ScriptEnvironment {
         requestedSteps = 0;
         lastLine = 0;
         stop = Stop.NONE;
+        paused = true;
         program = next;
         resume = null;
         pending.clear();
         globals.getAllKeys().clear();
         globals.put("PIN", new ListTag());
-        sync();
-    }
-
-    private void sync() {
         setChanged();
-        level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 2);
     }
 
     private void sample(int index, int value) {
@@ -155,7 +152,8 @@ public class Plc extends BlockEntity implements ScriptEnvironment {
     }
 
     /** Refresh clean pins each tick. Budget exhaustion keeps the dirty overlay. */
-    void step() {
+    @Override public void tick() {
+        if (level.isClientSide) return;
         if (!connected) {
             connected = true;
             for (int i = 0; i < 32; i++) {
@@ -192,20 +190,22 @@ public class Plc extends BlockEntity implements ScriptEnvironment {
             stop = Stop.ERROR;
             program = null;
             error = ex.toString();
-            sync();
+            setChanged();
+        } finally {
+            // Also signal steps ending in yield, return, a runtime error or the same source line.
+            if (paused) completedSteps++;
         }
     }
 
-    protected void saveAdditional(CompoundTag tag) {
-        super.saveAdditional(tag);
+    /** Only disk persistence includes the program. Tracking the chunk requires no PLC data. */
+    @Override public void writeCustomNBT(CompoundTag tag, boolean descPacket) {
+        if (descPacket) return;
         tag.putBoolean("paused", paused);
         tag.put("plc", PlcSource.pack(config));
         tag.putString("error", error);
     }
-    public CompoundTag getUpdateTag() { return saveWithoutMetadata(); }
-    public ClientboundBlockEntityDataPacket getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
-    public void load(CompoundTag tag) {
-        super.load(tag);
+    @Override public void readCustomNBT(CompoundTag tag, boolean descPacket) {
+        if (descPacket) return;
         paused = tag.getBoolean("paused");
         config = PlcSource.unpack(tag.getCompound("plc"));
         error = tag.getString("error");

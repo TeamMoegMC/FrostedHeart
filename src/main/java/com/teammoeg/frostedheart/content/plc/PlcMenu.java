@@ -1,6 +1,9 @@
 package com.teammoeg.frostedheart.content.plc;
 
 import com.teammoeg.chorda.menu.CBlockEntityMenu;
+import com.teammoeg.chorda.menu.CCustomMenuSlot.CDataSlot;
+import com.teammoeg.frostedheart.bootstrap.common.FHMenuSlots;
+import net.minecraft.nbt.CompoundTag;
 import com.teammoeg.frostedheart.bootstrap.common.FHMenuTypes;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -9,7 +12,10 @@ import net.minecraft.world.inventory.DataSlot;
 /** Only the player inventory holds real items. Frequency pairs belong to the configuration draft. */
 public class PlcMenu extends CBlockEntityMenu<Plc> {
     static final int RUN = 0, PAUSE = 1, STEP = 2, RESET = 3;
-    private final DataSlot state, line;
+    private final DataSlot state, line, steps;
+    private final CDataSlot<String> source, error;
+    private final CDataSlot<CompoundTag> channels;
+    private CompoundTag lastConfig, channelSnapshot;
     final PlcSource.Upload upload = new PlcSource.Upload();
     private final DataSlot[] signals = new DataSlot[32];
 
@@ -17,6 +23,14 @@ public class PlcMenu extends CBlockEntityMenu<Plc> {
         super(FHMenuTypes.PLC.get(), plc, id, inventory.player, 0);
         addPlayerInventory(inventory, 10, 136, 194);
         boolean client = inventory.player.level().isClientSide;
+        source = FHMenuSlots.PLC_TEXT.create(this);
+        error = FHMenuSlots.PLC_TEXT.create(this);
+        channels = FHMenuSlots.WORKSHOP_CONFIGURATION_SLOT.create(this);
+        if (!client) {
+            source.bind(() -> plc.config.getString("code"));
+            error.bind(() -> plc.error);
+            channels.bind(this::channelData);
+        }
         line = addDataSlot(new DataSlot() {
             private int synced;
             @Override public int get() { return client ? synced : plc.lastLine & 0xffff; }
@@ -29,6 +43,12 @@ public class PlcMenu extends CBlockEntityMenu<Plc> {
             }
             @Override public void set(int value) { synced = value; }
         });
+        // Send completion after both parts of the source location, including repeated lines.
+        steps = addDataSlot(new DataSlot() {
+            private int synced;
+            @Override public int get() { return client ? synced : plc.completedSteps & 0xffff; }
+            @Override public void set(int value) { synced = value & 0xffff; }
+        });
         for (int i = 0; i < signals.length; i++) {
             int pin = i;
             signals[i] = addDataSlot(new DataSlot() {
@@ -40,6 +60,28 @@ public class PlcMenu extends CBlockEntityMenu<Plc> {
     }
 
 
+    /** Plc replaces its configuration atomically. Never copy or encode the source in the channel slot. */
+    private CompoundTag channelData() {
+        if (lastConfig != blockEntity.config) {
+            lastConfig = blockEntity.config;
+            channelSnapshot = new CompoundTag();
+            channelSnapshot.putInt("budget", lastConfig.contains("budget") ? lastConfig.getInt("budget") : Plc.limit());
+            for (String key : lastConfig.getAllKeys())
+                if (key.startsWith("s")) channelSnapshot.put(key, lastConfig.get(key));
+        }
+        return channelSnapshot;
+    }
+
+    boolean ready() { return channels.getValue().contains("budget"); }
+    String source() { return source.getValue(); }
+    String error() { return error.getValue(); }
+    CompoundTag initialDraft() {
+        CompoundTag draft = channels.getValue().copy();
+        draft.putString("code", source());
+        return draft;
+    }
+
+    int completedSteps() { return steps.get(); }
     int lastLine() { return (line.get() & 0xffff) | ((state.get() >>> 5) << 16); }
     Plc.Stop stop() { return Plc.Stop.values()[(state.get() >>> 2) & 7]; }
     boolean paused() { return (state.get() & 1) != 0; }
