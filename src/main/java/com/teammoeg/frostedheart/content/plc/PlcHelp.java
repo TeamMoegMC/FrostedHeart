@@ -57,6 +57,14 @@ final class PlcHelp {
             for (let k in a) 遍历键，索引键是字符串。
             字符串匹配用模式文本，如 'A2'.search('[0-9]')。
             完整方法和参数见下方 API 参考。"""),
+        new Page("运行、暂停与单步调试", """
+            控制按钮作用于已应用的程序，不会覆盖草稿。
+            暂停保留执行位置、待发送值和已发输出。
+            运行从暂停处继续。暂停时应用新代码仍暂停。
+            步进在下一 tick 执行一条虚拟机指令后暂停。
+            一行代码可能要点多次，结束或 yield 才发信。
+            重置清空变量、执行进度和全部输出并暂停。
+            代码、频道与指令预算保留，点运行从头开始。"""),
         new Page("执行预算与调试", """
             滑块每档 8 条虚拟机指令，默认上限 128。
             一行源码可能用掉多条，循环和回调也计费。
@@ -71,11 +79,11 @@ final class PlcHelp {
         var text = new StringBuilder("""
             你在为 Minecraft Frosted Heart 的 PLC 写 KScript。用户随后给出目标。以下是本机语言规范。
             请先明确 PIN 分工、边界值和时序，再给一段能直接粘贴的完整脚本，最后给出输入和预期输出。
-            未指定的频道请标明假设。脚本上限 16000 字符。使用普通引号、显式分号、let 或 var。
+            未指定的频道请标明假设。脚本上限 %d 字符。使用普通引号、显式分号、let 或 var。
             仅使用下列语言能力。不要假设有 JS 标准库全集、const、解构、展开、模板字符串、异步或外部 API。
             支持 if/else、switch/case/default、while、do/while、for、break、continue、函数与 return。
             只用直接 PIN[i] = value 写输出。不要用 PIN 作为普通数组做变更。不要依赖永久存储。
-            """);
+            """.formatted(Plc.codeLimit()));
         for (Page page : PAGES) text.append('\n').append(page.title).append('\n').append(page.body).append('\n');
         return text.append(API).append("\n用户需求（请在此补充输入、输出、触发条件和持续 tick 数）\n").toString();
     }

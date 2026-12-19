@@ -2360,8 +2360,11 @@ public class FHConfig {
 		public final Misc MISC;
 		public final Curiosity CURIOSITY;
 
+        public final ForgeConfigSpec.IntValue plcMaxCodeLength;
         public final ForgeConfigSpec.IntValue plcMaxInstructions;
 		Server(ForgeConfigSpec.Builder builder) {
+            plcMaxCodeLength = builder.comment("Maximum PLC source length in UTF-16 units.")
+                    .defineInRange("plcMaxCodeLength", 64000, 1, 262144);
             plcMaxInstructions = builder.defineInRange("plcMaxInstructions", 128, 8, 65536);
 			WEATHER_FORECAST = new WeatherForecast(builder);
 			CLIMATE = new Climate(builder);

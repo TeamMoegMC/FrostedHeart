@@ -197,6 +197,8 @@ public final class ScriptProgram {
     }
 
     private final List<Consumer<Frame>> output = new ArrayList<>();
+    private final List<Integer> sourceLines = new ArrayList<>();
+    private int statementLine;
     final ScriptExpression in;
     final int codeId;
     List<String> parameters = List.of();
@@ -245,6 +247,7 @@ public final class ScriptProgram {
 
     private ScriptProgram(ScriptExpression parser, ParserState origin) {
         this.in = parser;
+        statementLine = origin.lineNum() + parser.line();
         codeId = parser.programs.size();
         parser.programs.add(this);
         this.origin = origin;
@@ -304,6 +307,12 @@ public final class ScriptProgram {
 
     /** Execute at most effort instructions. Resume with the same environment and the previous continuation. */
     public Result run(ScriptEnvironment vars, int effort, Continuation resume, BiConsumer<String, Tag> writer) {
+        return run(vars, effort, resume, writer, null);
+    }
+
+    /** Report the source statement before dispatch, including instructions that throw or suspend. */
+    public Result run(ScriptEnvironment vars, int effort, Continuation resume, BiConsumer<String, Tag> writer,
+                      java.util.function.IntConsumer traceLine) {
         if (effort < 0) throw new IllegalArgumentException("Negative effort");
         Frame frame;
         if (resume == null) frame = new Frame(this, vars);
@@ -335,6 +344,12 @@ public final class ScriptProgram {
             active.host = vars;
             active.writer = writer;
             try {
+                if (traceLine != null) {
+                    // Built-in array helpers run synthetic scripts. Attribute them to the call site.
+                    Frame source = active;
+                    while (source != null && source.code.in != in) source = source.caller;
+                    if (source != null) traceLine.accept(source.code.sourceLines.get(source.pc));
+                }
                 active.code.output.get(active.pc++).accept(active);
                 active.evaluated.clear();
             } catch (Invoke call) {
@@ -362,9 +377,22 @@ public final class ScriptProgram {
         return new ParserState(origin.name(), origin.lineNum() + in.line(), origin.position());
     }
 
-    private void emit(Consumer<Frame> action) { output.add(action); }
+    private void emit(Consumer<Frame> action) {
+        sourceLines.add(statementLine);
+        output.add(action);
+    }
 
     private void statement(Label exit, Label next) {
+        int enclosing = statementLine;
+        statementLine = origin.lineNum() + in.line();
+        try {
+            compileStatement(exit, next);
+        } finally {
+            statementLine = enclosing;
+        }
+    }
+
+    private void compileStatement(Label exit, Label next) {
         if (in.eat(";")) return;
         if (in.eat("function")) {
             String name = in.identifier();

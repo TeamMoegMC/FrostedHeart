@@ -25,8 +25,52 @@ public class Plc extends BlockEntity implements ScriptEnvironment {
     private ScriptProgram program;
     private ScriptProgram.Continuation resume;
     private boolean connected;
+    private boolean paused;
+    private int requestedSteps;
+    int lastLine;
+    enum Stop {
+        NONE(""), BUDGET("预算耗尽"), STEP("单步"), YIELD("yield"), RETURN("return"), END("执行结束"), ERROR("运行错误");
+        final String label;
+        Stop(String label) { this.label = label; }
+    }
+    Stop stop = Stop.NONE;
+
+    boolean paused() { return paused; }
+    boolean hasProgram() { return program != null; }
+
+    /** Consume individual steps on server ticks so yield always ends a tick. */
+    void control(int action) {
+        switch (action) {
+            case PlcMenu.RUN, PlcMenu.PAUSE -> {
+                paused = action == PlcMenu.PAUSE;
+                requestedSteps = 0;
+                setChanged();
+            }
+            case PlcMenu.STEP -> {
+                if (program == null) return;
+                paused = true;
+                requestedSteps++;
+                setChanged();
+            }
+            case PlcMenu.RESET -> {
+                paused = true;
+                try {
+                    apply(config);
+                } catch (RuntimeException e) {
+                    error = e.toString();
+                    sync();
+                }
+            }
+        }
+    }
 
     public Plc(BlockPos pos, BlockState state) { super(FHBlockEntityTypes.PLC.get(), pos, state); }
+    static int codeLimit() { return FHConfig.SERVER.plcMaxCodeLength.get(); }
+
+    static void checkLength(String source) {
+        if (source.length() > codeLimit()) throw new IllegalArgumentException("代码超过 " + codeLimit() + " 字符");
+    }
+
     static int limit() { return FHConfig.SERVER.plcMaxInstructions.get() / 8 * 8; }
     public CompoundTag getExecutionData() { return globals; }
 
@@ -44,6 +88,12 @@ public class Plc extends BlockEntity implements ScriptEnvironment {
         public BlockPos getLocation() { return worldPosition; }
     }
 
+    /** Current Create receiver and latched transmitter, four bits each. Excludes pending script writes. */
+    int signal(int pin) {
+        Link link = links[pin];
+        return link == null ? 0 : link.input | (link.output << 4);
+    }
+
     private void disconnect() {
         if (!connected) return;
         for (Link link : links) if (link != null) Create.REDSTONE_LINK_NETWORK_HANDLER.removeFromNetwork(level, link);
@@ -55,7 +105,7 @@ public class Plc extends BlockEntity implements ScriptEnvironment {
 
     void apply(CompoundTag data) {
         String source = data.getString("code");
-        if (source.length() > 16000) throw new IllegalArgumentException("代码超过 16000 字符");
+        checkLength(source);
         ScriptProgram next = source.isBlank() ? null : ScriptProgram.compile(source);
         disconnect();
         config = new CompoundTag();
@@ -66,6 +116,9 @@ public class Plc extends BlockEntity implements ScriptEnvironment {
             if (!stack.isEmpty()) config.put("s" + i, stack.copyWithCount(1).save(new CompoundTag()));
         }
         error = "";
+        requestedSteps = 0;
+        lastLine = 0;
+        stop = Stop.NONE;
         program = next;
         resume = null;
         pending.clear();
@@ -112,11 +165,18 @@ public class Plc extends BlockEntity implements ScriptEnvironment {
                     Create.REDSTONE_LINK_NETWORK_HANDLER.addToNetwork(level, links[i] = new Link(a,b));
             }
         }
-        if (program == null) return;
+        if (program == null || (paused && requestedSteps == 0)) return;
+        if (paused) requestedSteps--;
         try {
             for (int i = 0; i < 32; i++)
                 if (!pending.get(i)) sample(i, links[i] == null ? 0 : links[i].input);
-            var result = program.run(this, Math.min(limit(), config.getInt("budget")), resume, this::write);
+            var result = program.run(this, paused ? 1 : Math.min(limit(), config.getInt("budget")), resume, this::write, line -> lastLine = line);
+            stop = switch (result.status()) {
+                case EXHAUSTED -> paused ? Stop.STEP : Stop.BUDGET;
+                case YIELDED -> Stop.YIELD;
+                case RETURNED -> Stop.RETURN;
+                case FINISHED -> Stop.END;
+            };
             resume = result.finished() ? null : result.continuation();
             if (result.status() == ScriptProgram.Status.EXHAUSTED) return;
             for (int i = pending.nextSetBit(0); i >= 0; i = pending.nextSetBit(i+1)) {
@@ -129,6 +189,7 @@ public class Plc extends BlockEntity implements ScriptEnvironment {
             }
             pending.clear();
         } catch (RuntimeException ex) {
+            stop = Stop.ERROR;
             program = null;
             error = ex.toString();
             sync();
@@ -137,19 +198,21 @@ public class Plc extends BlockEntity implements ScriptEnvironment {
 
     protected void saveAdditional(CompoundTag tag) {
         super.saveAdditional(tag);
-        tag.put("plc", config.copy());
+        tag.putBoolean("paused", paused);
+        tag.put("plc", PlcSource.pack(config));
         tag.putString("error", error);
     }
     public CompoundTag getUpdateTag() { return saveWithoutMetadata(); }
     public ClientboundBlockEntityDataPacket getUpdatePacket() { return ClientboundBlockEntityDataPacket.create(this); }
     public void load(CompoundTag tag) {
         super.load(tag);
-        config = tag.getCompound("plc");
+        paused = tag.getBoolean("paused");
+        config = PlcSource.unpack(tag.getCompound("plc"));
         error = tag.getString("error");
         if (level != null && level.isClientSide) return;
         globals.put("PIN", new ListTag());
         String code = config.getString("code");
-        try { program = code.isBlank() ? null : ScriptProgram.compile(code); }
+        try { checkLength(code); program = code.isBlank() ? null : ScriptProgram.compile(code); }
         catch (RuntimeException ex) { error = ex.toString(); }
     }
 }
