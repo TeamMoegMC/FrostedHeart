@@ -20,6 +20,8 @@
 package com.teammoeg.frostedheart.content.town.resource;
 
 import java.util.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.registries.BuiltInRegistries;
 import java.util.stream.Collectors;
 
 import com.teammoeg.frostedheart.FHMain;
@@ -49,9 +51,7 @@ import lombok.Getter;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * 此类用于封装resources，仅提供addUnsafe和costUnsafe两个方法来修改resources，确保在修改资源数量时，occupiedCapacity也会随之修改。
  * 为保证OccupiedCapacity本身不会被意外修改，它并非作为一个service resource储存在resources中，而是以private变量的形式存在这里。
- * 此类中提供的方法都有可能产生不应出现的数据(如负数的资源或超过上限的资源)，请使用TownResourceManager来修改资源数量。
  */
 public class TeamTownResourceHolder {
     private transient java.util.function.Consumer<Runnable> notificationDispatcher = Runnable::run;
@@ -67,14 +67,352 @@ public class TeamTownResourceHolder {
     private final Object2DoubleOpenHashMap<ITownResourceKey> resources
             = new Object2DoubleOpenHashMap<>();
 
-    public final TeamTownResourceActionExecutorHandler actionExecutor = new TeamTownResourceActionExecutorHandler(this);
+    /** Explicitly configured items stay listed even when their maximum is unlimited. */
+    public record ItemLimit(int maximum, boolean destroy) {
+        public static final int UNLIMITED = -1;
+
+        public ItemLimit {
+            if (maximum == UNLIMITED) destroy = false;
+        }
+
+        static final Codec<ItemLimit> CODEC = RecordCodecBuilder.create(t -> t.group(
+                Codec.intRange(UNLIMITED, Integer.MAX_VALUE).fieldOf("maximum").forGetter(ItemLimit::maximum),
+                Codec.BOOL.optionalFieldOf("destroy", false).forGetter(ItemLimit::destroy)
+        ).apply(t, ItemLimit::new));
+    }
+
+    /** Command value for removing a rule. Never stored as a maximum. */
+    public static final int DELETE_LIMIT = -2;
+
+    // Immutable snapshots keep reads and transaction savepoints O(1).
+    private Map<ResourceLocation, ItemLimit> limits = Map.of();
+
+    public final TownDemand.Rules demands = new TownDemand.Rules();
+    private transient volatile Transaction activeTransaction;
+
+    /**
+     * 在当前线程开启本仓库唯一的根事务。写入立即可见，查询无需开启事务。
+     * 使用 try-with-resources 管理作用域，成功时显式调用 {@link Transaction#commit()}。
+     * 嵌套操作请使用 {@link Transaction#openChild()}。
+     *
+     * @return 当前线程持有的根事务
+     * @throws IllegalStateException 仓库已有事务，或上一次事务的回调、通知尚未结束
+     */
+    public synchronized Transaction openTransaction() {
+        if (activeTransaction != null) throw new IllegalStateException("Warehouse already has a root transaction");
+        activeTransaction = new Transaction();
+        return activeTransaction;
+    }
+
+    /**
+     * 检查父事务属于本仓库后，在其下开启子事务。
+     *
+     * @param parent 本仓库当前活动的事务
+     * @return 新的活动子事务
+     * @throws IllegalStateException 父事务不属于本仓库、已失效或调用线程不匹配
+     */
+    public Transaction openChild(Transaction parent) {
+        if (parent == null || parent != activeTransaction) throw new IllegalStateException("Inactive parent transaction");
+        return parent.openChild();
+    }
+
+    public record Extraction<K extends ITownResourceKey>(K key, double amount) {}
+
+    public interface TransactionListener {
+        default void onCommit() {}
+        default void onRollback() {}
+    }
+
+    public final class Transaction implements AutoCloseable {
+        // 每层事务独立保留首次写入前的状态，同时按写入顺序汇总根事务的库存通知。
+        private final Map<ITownResourceKey, InventoryChange> changes = new LinkedHashMap<>();
+        private final Transaction parent = activeTransaction;
+        private final Thread owner = Thread.currentThread();
+        private final List<TransactionListener> listeners = new ArrayList<>();
+        private boolean closed;
+
+        private Transaction() {}
+
+        /**
+         * 开启子事务。子事务结束前，父事务不能提交或继续注册监听器。
+         *
+         * @return 子事务，关闭后恢复父事务
+         * @throws IllegalStateException 当前事务未处于活动状态或调用线程不匹配
+         */
+        public Transaction openChild() {
+            checkActive();
+            activeTransaction = new Transaction();
+            return activeTransaction;
+        }
+
+        private void checkActive() {
+            if (Thread.currentThread() != owner || closed || activeTransaction != this)
+                throw new IllegalStateException("Transaction must be active on its owning thread");
+        }
+
+        /**
+         * 注册事务监听器。提交时按注册顺序回调，回滚时按相反顺序回调。
+         *
+         * @param listener 接收最终提交或回滚结果的监听器
+         * @throws IllegalStateException 当前事务未处于活动状态或调用线程不匹配
+         * @throws NullPointerException 监听器为 {@code null}
+         */
+        public void addListener(TransactionListener listener) {
+            checkActive();
+            listeners.add(Objects.requireNonNull(listener));
+        }
+
+        /**
+         * 提交并关闭当前事务。子事务将监听器移交父事务，父事务仍可撤销这些写入。
+         * 根事务的提交回调全部成功后，才按资源键通知库存净变化。
+         * 提交回调抛出运行时异常时，仍会执行剩余回调，已提交的库存不会回滚。
+         *
+         * @throws IllegalStateException 当前事务未处于活动状态或调用线程不匹配
+         */
+        public void commit() {
+            finish(true);
+        }
+
+        /**
+         * 逆序回滚尚未提交的操作。事务已经提交或关闭时，重复调用无效果。
+         *
+         * @throws IllegalStateException 未关闭的事务仍有活动子事务或调用线程不匹配
+         */
+        @Override public void close() {
+            if (!closed) finish(false);
+        }
+
+        private void finish(boolean commit) {
+            checkActive();
+            closed = true;
+            try {
+                complete(commit);
+            } finally {
+                changes.clear();
+                activeTransaction = parent;
+            }
+        }
+
+        private void complete(boolean commit) {
+            if (commit && parent != null) {
+                for (var listener : listeners) {
+                    if (listener instanceof InventoryChange change && change.key != null
+                            && parent.changes.putIfAbsent(change.key, change) != null) continue;
+                    parent.listeners.add(listener);
+                }
+                listeners.clear();
+                return;
+            }
+            // Keep the root reserved while callbacks and stock notifications run.
+            // One failing callback must not prevent the remaining participants from finishing.
+            RuntimeException failure = null;
+            for (int i = 0; i < listeners.size(); i++) {
+                try {
+                    if (commit) listeners.get(i).onCommit();
+                    else listeners.get(listeners.size() - 1 - i).onRollback();
+                } catch (RuntimeException ex) {
+                    if (failure == null) failure = ex;
+                    else if (failure != ex) failure.addSuppressed(ex);
+                }
+            }
+            listeners.clear();
+            if (failure != null) throw failure;
+            if (commit) changes.forEach((key, change) -> {
+                double original = change.previous == null ? 0d : change.previous;
+                if (resources.getDouble(key) != original) publishChange(key);
+            });
+        }
+    }
+
+    private final class InventoryChange implements TransactionListener {
+        private final ITownResourceKey key;
+        private final Double previous;
+        private final double capacity = occupiedCapacity;
+        private final Map<ResourceLocation, ItemLimit> previousLimits = limits;
+
+        private InventoryChange(ITownResourceKey key) {
+            this.key = key;
+            previous = key != null && resources.containsKey(key) ? resources.getDouble(key) : null;
+        }
+
+        @Override public void onRollback() {
+            occupiedCapacity = capacity;
+            limits = previousLimits;
+            if (key == null) return;
+            if (previous == null) resources.removeDouble(key);
+            else resources.put(key, previous.doubleValue());
+            if (key instanceof ItemStackResourceKey) markVirtualItemsDirty();
+        }
+    }
+
+    private void requireTransaction() {
+        var current = activeTransaction;
+        if (current == null) throw new IllegalStateException("Warehouse writes require an active transaction");
+        current.checkActive();
+    }
+
+    private void rememberBeforeWrite(ITownResourceKey key) {
+        requireTransaction();
+        var transaction = activeTransaction;
+        // null 表示容量或上限配置，不参与资源键去重。
+        if (key != null && transaction.changes.containsKey(key)) return;
+        var change = new InventoryChange(key);
+        if (key != null) transaction.changes.put(key, change);
+        transaction.listeners.add(change);
+    }
+
+    /**
+     * 查询当前占用容量，包含活动事务中已执行的变更。
+     *
+     * @return 物品与需要占用容量的虚拟资源所占容量之和
+     */
+    public double getOccupiedCapacity() { return occupiedCapacity; }
+    /**
+     * 查询按物品注册名配置的上限。
+     *
+     * @return 当前规则的不可修改快照，未配置的物品不受单品上限限制
+     */
+    public Map<ResourceLocation, ItemLimit> itemLimits() { return limits; }
+
+    /**
+     * 在当前事务中修改单品上限。同一物品的不同 NBT 共用额度。
+     * 开启销毁时立即扣除已有超额库存，优先扣除无 NBT 的物品。
+     *
+     * @param id 物品注册名
+     * @param maximum 非负库存上限，{@link ItemLimit#UNLIMITED} 保留无限条目，{@link #DELETE_LIMIT} 移除规则
+     * @param destroy 是否销毁现有库存和后续入库中超过单品上限的部分
+     * @throws IllegalStateException 当前线程没有本仓库的活动事务
+     */
+    public void configureLimit(ResourceLocation id, int maximum, boolean destroy) {
+        rememberBeforeWrite(null);
+        var updated = new HashMap<>(limits);
+        if (maximum < ItemLimit.UNLIMITED) updated.remove(id);
+        else updated.put(id, new ItemLimit(maximum, destroy));
+        limits = Map.copyOf(updated);
+        if (maximum < 0 || !destroy) return;
+
+        // 快照避免扣除时修改正在遍历的库存。客户端与服务端按相同顺序处理变体。
+        var variants = resources.keySet().stream()
+                .filter(ItemStackResourceKey.class::isInstance)
+                .map(ItemStackResourceKey.class::cast)
+                .filter(key -> id.equals(BuiltInRegistries.ITEM.getKey(key.getItem())))
+                .sorted(Comparator.comparing(key -> Objects.toString(key.getCompoundTag(), "")))
+                .toList();
+        double excess = variants.stream().mapToDouble(this::get).sum() - maximum;
+        for (var key : variants) {
+            if (excess <= 0) break;
+            excess -= extract(key, excess).amount();
+        }
+    }
+
+    /**
+     * 在当前事务中整批增加指定等级的虚拟资源。
+     *
+     * @param key 虚拟资源及其等级
+     * @param amount 请求增加的资源量
+     * @return 成功时返回请求量，容量不足或数量无效时返回零
+     * @throws IllegalStateException 当前线程没有本仓库的活动事务
+     */
+    public double insert(VirtualResourceAttribute key, double amount) {
+        requireTransaction();
+        if (!(amount > 0) || !Double.isFinite(amount)) return 0;
+        if (key.getType().needCapacity && amount > getCapacityLeft()) return 0;
+        addSigned(key, amount);
+        return amount;
+    }
+
+    /**
+     * 在指定等级范围内依次扣除资源。物品按每件提供的资源单位折算。
+     * 允许部分扣除，调用方要求足额时应在不足时回滚事务。
+     *
+     * @param type 资源类型
+     * @param min 最低等级，含该等级
+     * @param max 最高等级，含该等级
+     * @param requested 请求扣除的资源单位数
+     * @param ascending 为 {@code true} 时从低等级开始，否则从高等级开始
+     * @return 实际扣除的资源单位数，等级范围无效时返回零
+     * @throws IllegalStateException 当前线程没有本仓库的活动事务
+     */
+    public double extractLevels(ITownResourceType type, int min, int max, double requested, boolean ascending) {
+        requireTransaction();
+        if (min < 0 || max > type.getMaxLevel() || min > max || !(requested > 0)) return 0;
+        double taken = 0;
+        for (int i = 0; i <= max - min && taken < requested; i++) {
+            var attribute = type.generateAttribute(ascending ? min + i : max - i);
+            if (attribute instanceof VirtualResourceAttribute key) {
+                taken += extract(key, requested - taken).amount();
+            } else if (attribute instanceof ItemResourceAttribute item) {
+                var keys = new ArrayList<>(getAllItemsByResourceAttribute(item).keySet());
+                keys.sort(Comparator.comparing(ItemStackResourceKey::toString));
+                for (var key : keys) {
+                    double units = getResourceAmount(key, item);
+                    if (!(units > 0)) continue;
+                    taken += extract(key, (requested - taken) / units).amount() * units;
+                    if (taken >= requested) break;
+                }
+            }
+        }
+        return taken;
+    }
+
+    /**
+     * 在当前事务中尝试接收物品。只有实际存入的部分占用仓库容量。
+     * 当单品规则允许销毁且限额内的部分能全部存下时，超限部分也视为交付成功。
+     * 总容量不足导致的拒收不会触发销毁。
+     *
+     * @param stack 提供物品类型和 NBT，方法不会修改此物品堆
+     * @param amount 请求交付的数量，独立于物品堆自身的数量
+     * @param partial 是否允许部分接收。关闭时，无法整批接收就不写入并返回零
+     * @param wholeItems 是否将可存入数量向下取整，搬运实体物品时应传入整件数量
+     * @return 来源方可扣除的数量，包含实际存入量和按规则销毁的数量
+     * @throws IllegalStateException 当前线程没有本仓库的活动事务
+     */
+    public double insert(ItemStack stack, double amount, boolean partial, boolean wholeItems) {
+        requireTransaction();
+        if (stack.isEmpty() || !(amount > 0) || !Double.isFinite(amount)) return 0;
+        ItemLimit limit = limits.get(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+        double allowed = amount;
+        if (limit != null && limit.maximum() != ItemLimit.UNLIMITED) {
+            double left = limit.maximum();
+            for (var entry : resources.object2DoubleEntrySet()) {
+                if (entry.getKey() instanceof ItemStackResourceKey key && key.getItem() == stack.getItem())
+                    left -= entry.getDoubleValue();
+            }
+            allowed = Math.min(amount, Math.max(0, left));
+            if (wholeItems) allowed = Math.floor(allowed);
+        }
+        double stored = Math.min(allowed, Math.max(0, getCapacityLeft()));
+        if (wholeItems) stored = Math.floor(stored);
+        // A shortage of general warehouse space never triggers disposal.
+        double accepted = limit != null && limit.destroy() && stored == allowed ? amount : stored;
+        if (!partial && accepted < amount) return 0;
+        if (stored > 0) addSigned(new ItemStackResourceKey(stack), stored);
+        return accepted;
+    }
+
+    /**
+     * 按精确库存键扣除资源。库存不足时只扣除可用量，调用方决定是否提交。
+     *
+     * @param <K> 具体库存键类型
+     * @param key 包含 NBT 的物品键或指定等级的虚拟资源键
+     * @param requested 请求扣除的数量
+     * @return 原库存键和实际扣除量，未扣除时数量为零
+     * @throws IllegalStateException 当前线程没有本仓库的活动事务
+     */
+    public <K extends ITownResourceKey> Extraction<K> extract(K key, double requested) {
+        requireTransaction();
+        if (!(requested > 0)) return new Extraction<>(key, 0);
+        double available = get(key);
+        double amount = Math.min(available, requested);
+        if (!(amount > 0)) return new Extraction<>(key, 0);
+        addSigned(key, -amount);
+        return new Extraction<>(key, available - get(key));
+    }
 
     /**
      * 表示已占用的资源容量。
-     * 使用此类的中的addUnsafe和costUnsafe方法修改需要占用容量的资源时，已占用资源会随之修改。
      * 对于物品，每一个物品都占用1个容量。每一个需要占用容量的虚拟资源也占用1个容量。
      */
-    @Getter
     private double occupiedCapacity = 0.0;
 
     /**
@@ -102,19 +440,50 @@ public class TeamTownResourceHolder {
 
     public static final double DELTA = 1.0/8192;//一个非常小的值，当资源数量小于这个值时，认为资源为0，抵消误差。
 
+    // Before 50182cba6 separate item and virtual maps used nested ItemStack and type fields.
+    private static final Codec<ItemStackResourceKey> OLD_ITEM = ItemStack.CODEC.fieldOf("itemStack")
+            .codec().xmap(ItemStackResourceKey::new, ItemStackResourceKey::toItemStack);
+    private static final Codec<VirtualResourceAttribute> OLD_VIRTUAL = RecordCodecBuilder.create(t -> t.group(
+            VirtualResourceType.CODEC.fieldOf("type").forGetter(VirtualResourceAttribute::getType),
+            Codec.INT.optionalFieldOf("level", 0).forGetter(VirtualResourceAttribute::getLevel)
+    ).apply(t, VirtualResourceAttribute::of));
+
     public static final Codec<TeamTownResourceHolder> CODEC = RecordCodecBuilder.create(t -> t.group(
-            //CodecUtil.mapCodec("itemStack", ItemStackResourceKey.CODEC, "amount", Codec.DOUBLE) .optionalFieldOf("itemResources",Map.of()).forGetter(o->o.itemResources),
-            //CodecUtil.mapCodec("virtualKey", VirtualResourceAttribute.CODEC, "amount", Codec.DOUBLE).optionalFieldOf("virtualResources",Map.of()).forGetter(o->o.virtualResources),
-            CodecUtil.mapCodec("resourceKey", ITownResourceKey.CODEC, "amount", Codec.DOUBLE).optionalFieldOf("resources",Map.of()).forGetter(o->o.resources),
-            Codec.DOUBLE.optionalFieldOf("occupiedCapacity",0d).forGetter(o->o.occupiedCapacity)
-            ).apply(t, TeamTownResourceHolder::new)
-    );
+            CodecUtil.mapCodec("resourceKey", ITownResourceKey.CODEC, "amount", Codec.DOUBLE)
+                    .optionalFieldOf("resources").forGetter(o -> Optional.of(o.resources)),
+            Codec.DOUBLE.optionalFieldOf("occupiedCapacity").forGetter(o -> Optional.of(o.occupiedCapacity)),
+            Codec.unboundedMap(Codec.STRING, net.minecraft.resources.ResourceLocation.CODEC.listOf())
+                    .optionalFieldOf("demandOrders", Map.of()).forGetter(o -> o.demands.save()),
+            Codec.unboundedMap(ResourceLocation.CODEC, ItemLimit.CODEC)
+                    .optionalFieldOf("itemLimits", Map.of()).forGetter(o -> o.limits),
+            CodecUtil.mapCodec("itemStack", OLD_ITEM, "amount", Codec.DOUBLE)
+                    .optionalFieldOf("itemResources", Map.of()).forGetter(o -> Map.of()),
+            CodecUtil.mapCodec("virtualKey", OLD_VIRTUAL, "amount", Codec.DOUBLE)
+                    .optionalFieldOf("virtualResources", Map.of()).forGetter(o -> Map.of())
+    ).apply(t, TeamTownResourceHolder::restore));
 
     public TeamTownResourceHolder() {}
+
+    private static TeamTownResourceHolder restore(Optional<Map<ITownResourceKey, Double>> current,
+            Optional<Double> occupied, Map<String, List<net.minecraft.resources.ResourceLocation>> orders,
+            Map<ResourceLocation, ItemLimit> limits,
+            Map<ItemStackResourceKey, Double> items, Map<VirtualResourceAttribute, Double> virtual) {
+        var balances = current.orElseGet(() -> {
+            Map<ITownResourceKey, Double> merged = new HashMap<>(items);
+            merged.putAll(virtual);
+            return merged;
+        });
+        var holder = occupied.isPresent() ? new TeamTownResourceHolder(balances, occupied.get())
+                : new TeamTownResourceHolder(balances);
+        holder.demands.load(orders);
+        holder.limits = Map.copyOf(limits);
+        return holder;
+    }
+
     public TeamTownResourceHolder(Map<ITownResourceKey, Double> resources, double occupiedCapacity) {
         this.resources.putAll(resources);
         this.occupiedCapacity = occupiedCapacity;
-        removeZeros();
+        this.resources.object2DoubleEntrySet().removeIf(entry -> entry.getDoubleValue() < DELTA);
         updateCache();
     }
 
@@ -131,7 +500,7 @@ public class TeamTownResourceHolder {
             }
         }
         this.occupiedCapacity = adder;
-        removeZeros();
+        this.resources.object2DoubleEntrySet().removeIf(entry -> entry.getDoubleValue() < DELTA);
         updateCache();
     }
 
@@ -245,7 +614,6 @@ public class TeamTownResourceHolder {
      * <p>
      * 当尝试获取Attribute数量时
      * 若为ItemResourceAttribute，获取的是城镇中，所有该ItemResourceAttribute对应物品的(物品数量 * 单个物品能转化为ItemResourceAttribute数量)之和。
-     * 这也是TownResourceManager中，两种cost(ItemResourceAttribute)能消耗的最大数量。
      * 举个例子，比如城镇中，有20个铁锭、10个铁块，1个铁锭可转化为1 metal_1，1个铁块可转化为9 metal_1，使用这个get方法获取metal_1的数量，会得到20*1+10*9=110.
      * </p>
      */
@@ -380,11 +748,9 @@ public class TeamTownResourceHolder {
     /**
      * Add or subtract resource to the town. Add if amount >= 0, subtract if amount < 0.
      * Only used in this class.
-     * Use addUnsafe and costUnsafe in this package.
-     * Use methods in TownResourceManager in other classes.
      */
     private void addSigned(ITownResourceKey townResourceKey, double amount){
-        //System.out.println("resourcesBefore: " + resources);
+        rememberBeforeWrite(townResourceKey);
         if(townResourceKey instanceof ItemStackResourceKey itemStackResourceKey){
             if(itemStackResourceKey.isEmpty()) return;
             double amountExist = get(itemStackResourceKey);
@@ -403,95 +769,20 @@ public class TeamTownResourceHolder {
                 this.occupiedCapacity += amount;
             }
         }
-        if(amount != 0 && this.changeListener != null){
-            this.changeListener.onResourceChange(new TownResourceChangeEvent(this, townResourceKey));
-        }
-        notificationDispatcher.accept(() -> notifyStockWatchers(townResourceKey));
-        //System.out.println("addSigned: " + townResourceKey + " " + amount);
-        //System.out.println("resources: " + resources);
+
     }
+
+    private void publishChange(ITownResourceKey key) {
+        if (changeListener != null) changeListener.onResourceChange(new TownResourceChangeEvent(this, key));
+        if (key instanceof ItemStackResourceKey) notificationDispatcher.accept(() -> notifyStockWatchers(key));
+    }
+
     private void addSigned(ItemStack pItemStack, double amount){
         addSigned(new ItemStackResourceKey(pItemStack), amount);
     }
 
 
-    /**
-     * Add resource to the town without checking capacity.
-     * If you want to change the resource, please use methods in TownResourceManager.
-     */
-    void addUnsafe(VirtualResourceAttribute key, double amount){
-        if(amount < 0){
-            throw new IllegalArgumentException("Amount putted in addUnsafe() must be positive.");
-        }
-        addSigned(key, amount);
-    }
-
-    /**
-     * Add resource to the town without checking capacity.
-     * If you want to change the resource, please use methods in TownResourceManager.
-     * @param ItemStack ItemStack to add. The count of ItemStack will be ignored.
-     * @param amount The amount that will actually be added.
-     */
-    void addUnsafe(ItemStack ItemStack, double amount){
-        if(amount < 0) {
-            throw new IllegalArgumentException("Amount putted in addUnsafe() must be positive.");
-        }
-        addSigned(ItemStack, amount);
-    }
-
-
-    /**
-     * Add resource to the town without checking capacity.
-     * If you want to change the resource, please use methods in TownResourceManager.
-     * @param itemStack ItemStack to add. The amount will be added is the count of ItemStack
-     */
-    void addUnsafe(ItemStack itemStack){
-        addUnsafe(itemStack, itemStack.getCount());
-    }
-
-    /**
-     * Cost resource from the town without checking resource left.
-     * If you want to change the resource, please use methods in TownResourceManager.
-     */
-    void costUnsafe(VirtualResourceAttribute key, double amount){
-        if(amount < 0){
-            throw new IllegalArgumentException("Amount putted in costUnsafe() must be positive.");
-        }
-        addSigned(key, -amount);
-    }
-
-    /**
-     * Cost resource from the town without checking resource left.
-     * If you want to change the resource, please use methods in TownResourceManager.
-     * @param itemStack ItemStack to cost. The count of ItemStack will be ignored.
-     * @param amount The amount that will actually be cost.
-     */
-    void costUnsafe(ItemStack itemStack, double amount){
-        if(amount < 0){
-            throw new IllegalArgumentException("Amount putted in costUnsafe() must be positive.");
-        }
-        addSigned(itemStack, -amount);
-    }
-    void costUnsafe(ItemStackResourceKey itemStack, double amount){
-        if(amount < 0){
-            throw new IllegalArgumentException("Amount putted in costUnsafe() must be positive.");
-        }
-        addSigned(itemStack, -amount);
-    }
-
-    /**
-     * Cost resource from the town without checking resource left.
-     * If you want to change the resource, please use methods in TownResourceManager.
-     * @param itemStack ItemStack to cost. The amount will be cost is the count of ItemStack
-     */
-    void costUnsafe(ItemStack itemStack){
-        costUnsafe(itemStack, itemStack.getCount());
-    }
-
-    /**
-     * Set resource.
-     */
-    void set(VirtualResourceAttribute key, double amount){
+    private void set(VirtualResourceAttribute key, double amount){
         double different = amount - get(key);
         this.addSigned(key, different);
     }
@@ -499,7 +790,7 @@ public class TeamTownResourceHolder {
     /**
      * 遍历存储的所有物品，获取物品对应的ItemResourceAttribute及其数量，加入到缓存中。
      */
-    public void updateCache(){
+    private void updateCache(){
         for(ITownResourceKey key : resources.keySet()){
             if(key instanceof ItemStackResourceKey itemStackResourceKey){
                 if(itemStackResourceKey.isEmpty()) continue;
@@ -530,13 +821,13 @@ public class TeamTownResourceHolder {
      * Remove all items and virtual resources with zero amount from map.
      */
     public void removeZeros(){
-        var removed = new java.util.ArrayList<ITownResourceKey>();
+        requireTransaction();
         resources.object2DoubleEntrySet().removeIf(entry -> {
             if (entry.getDoubleValue() >= DELTA) return false;
-            removed.add(entry.getKey());
+            rememberBeforeWrite(entry.getKey());
+            if (entry.getKey() instanceof ItemStackResourceKey) markVirtualItemsDirty();
             return true;
         });
-        if (changeListener != null) removed.forEach(key -> changeListener.onResourceChange(new TownResourceChangeEvent(this, key)));
     }
 
     /**
@@ -545,6 +836,8 @@ public class TeamTownResourceHolder {
      * 占用容量由单独的 {@link #setOccupiedCapacity(double)} 同步。
      */
     public void applySyncEntry(ITownResourceKey key, double amount) {
+        rememberBeforeWrite(key);
+        if (key instanceof ItemStackResourceKey) markVirtualItemsDirty();
         if (amount <= DELTA) {
             resources.removeDouble(key);
         } else {
@@ -557,6 +850,7 @@ public class TeamTownResourceHolder {
      * 权威值由服务端在资源增量包中一并下发，客户端无需自行重算。
      */
     public void setOccupiedCapacity(double occupiedCapacity) {
+        rememberBeforeWrite(null);
         this.occupiedCapacity = occupiedCapacity;
     }
 
@@ -564,6 +858,7 @@ public class TeamTownResourceHolder {
      * 将所有服务资源设置为0
      */
     public void resetAllServices(){
+        requireTransaction();
         // Leveled services, such as research labor by education level, are cleared at every level.
         Arrays.stream(VirtualResourceType.values())
                 .filter(type -> type.isService)
@@ -582,7 +877,7 @@ public class TeamTownResourceHolder {
     private Map<SimpleItemKey, Long> cachedVirtualItems = Collections.emptyMap();
     private boolean isVirtualItemsDirty = true;
 
-    public void markVirtualItemsDirty() {
+    private void markVirtualItemsDirty() {
         this.isVirtualItemsDirty = true;
     }
 

@@ -81,6 +81,7 @@ public class FHRegistrateTags {
                 Blocks.JUKEBOX, FRContents.Blocks.EXPERIMENT_TABLE.get())
                 .addTag(BlockTags.FLOWER_POTS).addTag(BlockTags.CANDLES).addTag(BlockTags.BANNERS);
         prov.tag(FHTags.Blocks.TOWN_FURNITURE.tag)
+        .add(com.teammoeg.frostedheart.bootstrap.common.FHBlocks.WARDROBE.get())
         .addTag(FHTags.Blocks.TOWN_DECORATIONS.tag)
         .addTag(BlockTags.BEDS);
         

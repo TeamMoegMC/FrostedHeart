@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft;
 
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
+import com.teammoeg.frostedheart.content.climate.block.sensor.TemperatureSensorBlock;
 import com.teammoeg.frostedheart.content.climate.block.stove.IronRoomStoveBlock;
 
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -56,6 +57,8 @@ enum GameplayMaterial {
     CAMPFIRE(390, 1.5, Trait.FULL_CONTACT, Trait.NO_STATIC_FIRE),
     IRON_STOVE(METAL.capacityJPerK, CAMPFIRE.airBase, METAL.solidBase, 75, Trait.FULL_CONTACT),
     LAVA(6600, 0, Trait.REFERENCE_ONLY),
+    // The frame has a full collision box but leaves its thermal cell entirely open.
+    OPEN_FRAME(0, 0, 0, 100),
     NO_BODY(0, 0);
 
     enum Trait { INHERIT_AIR, FULL_CONTACT, NO_STATIC_FIRE, REFERENCE_ONLY }
@@ -126,6 +129,7 @@ enum GameplayMaterial {
 
     /** Blocks with their own contact, radiation or energy semantics keep those rules across tag reloads. */
     static GameplayMaterial classDefault(Block block) {
+        if (block instanceof TemperatureSensorBlock) return OPEN_FRAME;
         if (block instanceof IronRoomStoveBlock) return IRON_STOVE;
         if (block instanceof BaseFireBlock || block instanceof NetherPortalBlock || block instanceof EndPortalBlock
                 || block instanceof EndGatewayBlock || block instanceof StructureVoidBlock || block instanceof LightBlock)

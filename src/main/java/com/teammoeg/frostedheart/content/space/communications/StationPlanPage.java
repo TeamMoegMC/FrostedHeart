@@ -57,12 +57,12 @@ public final class StationPlanPage implements TabletPage {
             var queue=station().getConstructions();var projectOrders=station().projectQueue();int totalOrders=queue.size()+projectOrders.size();queuePage=Math.min(queuePage,Math.max(0,(totalOrders-1)/2));
             for(int i=queuePage*2;i<Math.min(queue.size(),queuePage*2+2);i++){
                 final int order=i;var site=queue.get(i);
-                button(2,47+(i%2)*22,112,name(site.definition)+" · "+site.remaining()+text("day"),()->{target=site.slot;blueprint=null;selected=null;menu=false;rebuild();});
+                button(2,47+(i%2)*22,112,name(site.definition)+"  "+site.remaining()+text("day"),()->{target=site.slot;blueprint=null;selected=null;menu=false;rebuild();});
                 button(116,47+(i%2)*22,20,"×",()->StationPlanClient.action(stationId,"cancel","",0,order));
             }
             for(int i=Math.max(queue.size(),queuePage*2);i<Math.min(totalOrders,queuePage*2+2);i++){
                 var order=projectOrders.get(i-queue.size());int y=47+(i%2)*22;
-                button(2,y,112,Component.translatable(order.project.translationKey()).getString()+" · "+order.remaining()+text("day"),()->shell.showPage(new StationProjectsPage(stationId,StationPlanPage.this)));
+                button(2,y,112,Component.translatable(order.project.translationKey()).getString()+"  "+order.remaining()+text("day"),()->shell.showPage(new StationProjectsPage(stationId,StationPlanPage.this)));
                 button(116,y,20,"×",()->request("cancel_project",order.id.toString(),null));
             }
             if(totalOrders>2){button(90,25,22,"<",()->{queuePage=Math.floorMod(queuePage-1,(totalOrders+1)/2);rebuild();});button(114,25,22,">",()->{queuePage=(queuePage+1)%((totalOrders+1)/2);rebuild();});}
@@ -126,7 +126,7 @@ public final class StationPlanPage implements TabletPage {
                 if(history.isEmpty())line(g,text("no_events"),x+431,y+104,125,0xff6c8b98);
                 if(s.surveyedRegion()>=0)line(g,text("weather."+s.observedWeather()),x+431,y+214,125,0xffa3d2cf);
             }
-            line(g,text("day_number",s.day())+" · "+s.unlockedLayers()+"/"+s.getLayout().layerCount(),x+3,y+236,137,0xff7da0aa);
+            line(g,text("day_number",s.day())+"  "+s.unlockedLayers()+"/"+s.getLayout().layerCount(),x+3,y+236,137,0xff7da0aa);
             if(!StationPlanClient.feedback().equals("ok"))line(g,text("reason."+StationPlanClient.feedback()),x+145,y+17,276,0xffdf9e7d);
         }
         private String event(String event){String[] parts=event.split(":",2);String key=parts.length==2?parts[1]:event;if(key.startsWith("weather_region_"))return parts[0]+" "+text("survey",key.substring(14));return parts[0]+" "+text("event."+key);}
@@ -200,7 +200,7 @@ public final class StationPlanPage implements TabletPage {
                 BufferUploader.drawWithShader(buffer.end());RenderSystem.enableCull();RenderSystem.disableBlend();
                 g.fill(x+127,y+89,x+151,y+109,0xff18303c);line(g,"ORBIT",x+127,y+95,28,0xff85b7be);
                 for(Section section:s.sections())if(section instanceof StationSection r && r.definition()!=null){StationSlot slot=r.getSlot();double angle=slot.angleRadians()+StationShape.TAU*(r.getSlotCount()-1)/slot.layerSectionCount()/2;double radius=33+slot.layer()*23;String label=Component.translatable(r.getType().getTranslationKey()).getString();label=label.substring(0,1)+r.definition().tier();int xx=x+139+(int)(Math.cos(angle)*radius),yy=y+99+(int)(Math.sin(angle)*radius);g.drawString(getFont(),label,xx-getFont().width(label)/2,yy-4,0xffe1ece9,false);}
-                if(hover!=null)line(g,"L"+(hover.layer()+1)+" / "+(hover.index()+1)+(d==null?"":" · "+text("reason."+placement(d,hover))),x+3,y+187,270,0xff9bbbc3);
+                if(hover!=null)line(g,"L"+(hover.layer()+1)+" / "+(hover.index()+1)+(d==null?"":"  "+text("reason."+placement(d,hover))),x+3,y+187,270,0xff9bbbc3);
             }
             private void wedge(BufferBuilder b,Matrix4f m,int cx,int cy,double inner,double outer,double start,double end,int color){
                 int steps=6;for(int i=0;i<steps;i++){double a=start+(end-start)*i/steps,z=start+(end-start)*(i+1)/steps;vertex(b,m,cx,cy,inner,a,color);vertex(b,m,cx,cy,outer,a,color);vertex(b,m,cx,cy,outer,z,color);vertex(b,m,cx,cy,inner,a,color);vertex(b,m,cx,cy,outer,z,color);vertex(b,m,cx,cy,inner,z,color);}

@@ -176,7 +176,7 @@ float位），不进入网络包；`addInitTempEvent` 清空历史。没有历�
 
 | 入口 | 用途与结果 |
 |---|---|
-| `getTempAtBlock(level, pos, SURROUNDINGS)` | 降雪和冰体热裂按当地空气判断。背包蓄热物品用它与空气换热。`SURROUNDINGS` 来自 `WorldTemperature.BlockTemperatureUse`。 |
+| `getTempAtBlock(level, pos, SURROUNDINGS)` | 降雪和冰体热裂按当地空气判断。温度传感器读取本格气温，背包蓄热物品用它与空气换热。`SURROUNDINGS` 来自 `WorldTemperature.BlockTemperatureUse`。 |
 | `getTempAtBlock(level, pos, PHASE_CHANGE)` | 冰体相变、生长和滴水读取材料温度。确实没有记录的已加载材料采用位置环境估算，归属待发布或存档不匹配时返回 `NaN` 并等待下次采样。 |
 | `getTempAtBlock(level, pos, materialSample)` | 与两参数入口取同一个温度。土壤温度计用 `MaterialSample.Source` 标明读数来自材料记录（`LIVE` 或 `STORED`）还是当地环境气温（`UNAVAILABLE` 表示没有可读材料记录）。 |
 | `getTempAtBlock(serverLevel, pos, biomeView)` | 城镇按室内坐标取环境温度，通过 `LoadedTownWorld` 查询群系，服务端世界提供覆盖、海拔、维度与热场。 |
@@ -457,11 +457,15 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 ## 温度传感器（2026-11-16）
 
 - Status: `Current`（实现已核对，验证结果见开发日记）
-- Last verified: `2026-12-12`（上方取样按源码核对，实机验证待办），`2026-11-16`（客户端界面与操作）
+- Last verified: `2026-12-18`（本格气温、通风与镂空模型），`2026-11-16`（客户端界面与操作）
 - Scope: `frostedheart:temperature_sensor` 方块、菜单、保存、红石与配方。
-- Code anchors: `TemperatureSensorBlock`, `TemperatureSensorBlockEntity`, `TemperatureSensorMenu`, `TemperatureSensorScreen`, `WorldTemperature.getTempAtBlock`。
+- Code anchors: `TemperatureSensorBlock`, `TemperatureSensorBlockEntity.refresh`, `TemperatureSensorMenu`, `TemperatureSensorScreen`, `WorldTemperature.getTempAtBlock`, `GameplayMaterial.classDefault`, `GameplayMaterial.OPEN_FRAME`, `StateStaticThermalResolver.ventilation`。
 
-传感器通过 `WorldTemperature.getTempAtBlock(level, worldPosition.above())` 读取正上方一格。优先读取该格实时或存档的材料温度，其次取当地空气温度，最后回退到该格自然环境温度。通用接口会合成局部解析热场。界面与红石输出共用这个读数。摄氏目标温度默认为 `0`，支持负值和小数。主手右键（不潜行）打开 GUI，输入目标值后点击“应用”；模式按钮切换正常/反转。界面显示当前温度与输出强度。
+传感器通过 `WorldTemperature.getTempAtBlock(level, worldPosition, SURROUNDINGS)` 读取镂空框架所在格的气温。取不到空气数据时使用当地自然气温，随后叠加局部解析热场。界面与红石输出共用这个读数。上方可以紧贴天花板。
+
+通电和断电时，传感器在热模拟中都与空气共用同一套参数。通风率为 100%，框架不单独蓄热，也不遮挡热辐射。方块保留整格碰撞。要保持房间密封，请将传感器放在室内，直接用它代替一格外墙会漏热。模型 `temperature_sensor_on.json` 复用 `temperature_sensor.json`，输出信号时顶框变红。
+
+摄氏目标温度默认为 `0`，支持负值和小数。主手右键（不潜行）打开 GUI，输入目标值后点击“应用”。模式按钮切换正常/反转。界面显示当前温度与输出强度。
 
 服务端首次 tick 和随后每 20 tick 采样一次，修改配置立即采样。正常模式 `T >= target` 输出 15，反转模式 `T < target` 输出 15，其余输出 0。六面均提供强、弱红石信号。输出变化和拆除会通知邻居。区块卸载期间不采样，重新加载后首次 tick 重算。此比较不设置回差。
 
@@ -486,3 +490,38 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 `./gradlew --offline assemble` 构建通过；使用 `./gradlew --offline runClient -I Scripts/dev_client_bridge.init.gradle` 启动真实图形客户端，在已有创造测试世界右键打开界面、输入并应用目标值、切换模式，确认布局和图标正常。原始 1280×720 截图：`run/agent/screenshots/01794842807532683100-temperature-sensor-vanilla-final.png`。客户端通过 bridge `quit` 正常退出，Gradle 成功结束。
 
 2026-11-16 文案排版补充：目标标签改为“目标温度”，输入框右移并缩窄；反转开/关提示中的点击动作说明使用显式换行。已离线构建并在中文真实客户端悬停验收，截图 `run/agent/screenshots/01794843699030940000-temperature-sensor-target-label-tooltip-newline-zh.png`。
+
+
+## 材料热物性完整表
+
+本节状态：`Current`；最后源码核验：`2026-12-02`。范围：材料默认分类、热容换算与数据覆盖；源码锚点：[MinecraftThermalProfiles](../../src/main/java/com/teammoeg/frostedheart/content/climate/thermal/profile/minecraft/MinecraftThermalProfiles.java) 的 `GameplayMaterial`、`classify`、`bodyCapacity`、`prepare`，同目录 `MinecraftMaterialLawCompiler`，以及 `StateTransitionData.updateCache`。
+
+以下均为源码默认值，不是现实材料常数。G 是每个完整面/接触使用的导纳（W/K），不是 W/(m·K) 的导热系数；实际接触还受几何面积与两端材料组合影响。枚举的 `capacity` 是热容基数 c；普通材料实际热容为 **C = 6 × c × V**（J/K），V 为相对整方块的占用体积分数。整方块 V=1；`occupiedOctants` 可用时 V=占用八分体数/8，否则取 1。不能把枚举 capacity 直接当作方块热容。
+
+| 类别 | G（W/K） | 枚举 c → 整方块 C（J/K） | 主要归类依据（先命中优先） |
+|---|---:|---:|---|
+| `INSULATING_FABRIC` | 0.12 | 120 → 720 | LeavesBlock、树叶、树苗、花、可替换植物；羊毛与羊毛地毯 |
+| `CROP` | 2.5 | 120 → 720 | `minecraft:crops` |
+| `WOOD` | 0.45 | 450 → 2700 | 木质机器、原木、木板及下述木材标签 |
+| `CAMPFIRE` | 3.0 | 150 → 900 | 原版营火、灵魂营火；有效热格具有六个换热面 |
+| `EARTH` | 1.0 | 1100 → 6600 | `FHTags.Blocks.SOIL`、泥土、沙、Forge 砾石、铲类可挖 |
+| `MASONRY` | 1.4 | 900 → 5400 | `FHTags.Blocks.STONE`、石砖、陶瓦、主世界/下界基岩类、Forge 石头/圆石/末地石/下界岩/黑曜石/砂岩、镐类可挖 |
+| `GLASS` | 0.8 | 250 → 1500 | Forge `glass`、`glass_panes` |
+| `METAL` | 6.0 | 700 → 4200 | 金属机器、铁砧、铁/金/铜/下界合金储存块及粗铁/粗金/粗铜储存块 |
+| `GENERIC_SOLID` | 1.0 | 650 → 3900 | 未被前述规则命中的通用材料回退 |
+
+判定顺序为：**空气/特殊方块 → 作物 → 植物羊毛 → 玻璃 → 营火 → 金属 → 木材 → 土 → 砖石 → 通用固体**，先命中优先。空气、`BaseFireBlock`、下界传送门、末地传送门、末地折跃门、结构空位和光源方块返回无材料，不属于第十类。
+
+木材判定使用 `FHTags.Blocks.WOODEN_MACHINES`（`frostedheart:machines/wooden`）及 `minecraft:logs`、`minecraft:planks`、`minecraft:wooden_doors`、`minecraft:wooden_stairs`、`minecraft:wooden_slabs`、`minecraft:wooden_fences`、`minecraft:wooden_trapdoors`、`minecraft:mineable/axe`。因此木板和原木属于 WOOD，不能按 earth/masonry 两档理解；同时命中更早类别的方块仍以前者为准。
+
+热容特殊处理：`LiquidBlock` 使用 `6600 × fluidAmount/8` J/K；非液体的含水状态在几何缩放后额外加 `1650 J/K`。作物与营火按有效热格解释，不能用外观大小直接推算 V。
+
+### 配方与数据包覆盖优先级
+
+`frostedheart:state_transition` 数据的有限显式 `conductance_w_per_k` 覆盖类别 G；未提供则保留默认值。显式 `capacity_j_per_k` 覆盖默认 C，单位已经是 J/K，**不再乘 6**。精确状态声明直接使用该值；`all_states` 声明按 `quantity = 当前状态默认热容 / 声明基准状态默认热容` 缩放显式热容（`offset_j` 也同样缩放）。这保留状态间体积/流体数量差异，不是再机械乘一次 V。无材料、默认热容为零的特殊状态不会因此凭空获得材料热容。
+
+同一状态的数据选择由 `StateTransitionData.updateCache` 决定：精确状态声明优先于 `all_states`；同层声明按配方 ID 字符串升序写入，后写覆盖前写。选择的是整条定义，不逐字段合并；获选定义省略的字段回退类别默认，不继承另一配方字段。数据包先经 Minecraft 配方加载得到有效配方，再执行此规则。是否有升温/降温相变边不改变导纳优先级。
+
+### 验证边界
+
+完整九类表、木材标签与 ×6 换算本次依据源码逐项核对，未发现覆盖全部九类数值的参数化自动测试。已有 `ThermalCropGameTests` 对作物/植物导纳与 720 J/K 有断言，`ThermalTransitionDataGameTests` 对显式配方导纳覆盖有断言；这不是完整表的自动测试证明。本次仅改文档，未运行 GameTest 或构建，也未新增测试。

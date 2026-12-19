@@ -155,7 +155,7 @@
 
 ## 资源与故障
 
-本轮没有调整进入1°C、退出/保存0.5°C、误差`max(1°C, 5% × |参照温度−环境温度|)`及工作额度。配置`continuousAirWorkBudgetMsPerSecond`仍按任务执行经过时间计量，包含抢占和GC，不能当作纯CPU。128MiB仍是原资源计账目标，不是已证明的实际可达堆硬上限。
+本轮没有调整进入1°C、退出/保存0.5°C、误差`max(1°C, 5% × |参照温度−环境温度|)`及工作额度。配置 `Thermal Runtime.continuousAirCpuBudgetMsPerSecond`（Java 字段 `continuousAirWorkBudgetMsPerSecond`，源码默认 1000，范围 1–4000 ms/墙钟秒）仍按任务执行经过时间计量，包含抢占和GC，不能当作纯CPU。128MiB仍是原资源计账目标，不是已证明的实际可达堆硬上限。
 
 旧投影专用的`continuousAirCorrectionToleranceC`配置及其引擎参数已经移除。当前构建/材料/源所共用的拓扑和物理定律继续使用原实现。
 
@@ -168,3 +168,9 @@ worker故障取消未提交状态，原Store、已提交温场和源窗口保持
 本轮退役范围、迁移测试、字节码依赖检查与最终结果见[生产运行链路退役回执](validation/thermal-cell-enthalpy-validation-2026-11-14.json#/records/thermal-production-runtime-retirement-2026-11-14)。此前[提交时间批次](validation/thermal-cell-enthalpy-validation-2026-11-14.json#/records/thermal-committed-domains-2026-11-14)和[第一轮小范围清理](validation/thermal-cell-enthalpy-validation-2026-11-14.json#/records/thermal-production-cleanup-2026-11-14)只证明其对应代码。
 
 11 月 18 日的第一组合并候选已有[历史对照](validation/thermal-100p-validation-2026-11-18-to-19.json#/records/thermal-cpu-hot-paths-100p-2026-11-18)。当前生产代码采用上述有界截止查询，同一组 52 项 Forge GameTest 通过。百人服同基线的 CPU、时效、分配和恢复实测见[当前验证记录](validation/thermal-100p-validation-2026-11-18-to-19.json#/records/thermal-bounded-source-cutoff-100p-2026-11-18)。后续局部几何改动通过 57 项测试，阶梯式改动范围与单轮百人数据见[局部几何实测](validation/thermal-100p-validation-2026-11-18-to-19.json#/records/thermal-brick-work-100p-2026-11-18)。11 月 19 日的 66 项 Forge GameTest 全部通过。同一热源历史的三组对照在 5,888 个温度样本和热量账上差异为 0。百人服的 22,453 对同采样时刻温度中，有两次读数超出该点 1°C 的容差，均来自同一位置和同一温场采样时刻。实测 CPU、时效及采样范围见[覆盖掩码验证记录](validation/thermal-100p-validation-2026-11-18-to-19.json#/records/thermal-packed-mixing-100p-2026-11-19)。完整 128 MiB 可达峰和 8h/24h 耐久资格仍待验证。
+
+## 2026-12-02 源码与配置复核
+
+本次为静态复核，不新增运行或性能资格。`MinecraftThermalInput.createWorker` 仍创建固定温场和 `QueryPublication.createFixed`；`DormantChunkThermalState.FORMAT_VERSION` 仍为 7，`ThermalRetentionPolicy.ENTER_C/EXIT_C` 仍为 1/0.5°C，因此保留对应合同和历史验证边界。
+
+配置以 `infrastructure/config/FHConfig.java` 的 `ThermalRuntime` 为准：`thermalMemoryTargetMiB` 默认 128，范围 16–16384 MiB，是服务端共享准入目标；`continuousAirNativeCheckpoint` 默认 true。这些是源码默认值，本次未读取部署实例的生效配置。配置修改要求重启。`continuousAirOverloadProtection` 默认 true，其配置注释仍提旧区域粗网格，但不能据此推断生产入口支持后端切换；当前入口只有固定温场。

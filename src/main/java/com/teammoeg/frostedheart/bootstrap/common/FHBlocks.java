@@ -204,7 +204,7 @@ public class FHBlocks {
                     .isRedstoneConductor(FHBlocks::never).isValidSpawn((state, level, pos, type) -> false))
             .blockstate(FHBlockStateGen.icicle())
             .lang("Icicle")
-            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchOnlyTable(block)))
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchDispatchTable(block, LootItem.lootTableItem(FHItems.ICE_CHIP.get()))))
             .item().model((c, p) -> p.withExistingParent(c.getName(), p.modLoc("block/icicle_tip")))
             .build().register();
 
@@ -213,7 +213,7 @@ public class FHBlocks {
             .properties(p -> p.randomTicks())
             .blockstate(FHBlockStateGen.eaveIcicles())
             .lang("Eave Icicles")
-            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchOnlyTable(block)))
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchDispatchTable(block, LootItem.lootTableItem(FHItems.ICE_CHIP.get()))))
             .item().model((c, p) -> p.withExistingParent(c.getName(), p.modLoc("block/eave_icicles")))
             .build().register();
 
@@ -2611,6 +2611,7 @@ public class FHBlocks {
     public static final BlockEntry<TemperatureSensorBlock> TEMPERATURE_SENSOR =
             REGISTRATE.block("temperature_sensor", TemperatureSensorBlock::new)
                     .initialProperties(() -> Blocks.IRON_BLOCK)
+                    .properties(p -> p.noOcclusion())
                     .tag(FHTags.Blocks.METAL_MACHINES.tag)
                     .blockstate(FHBlockStateGen.existed())
                     .item().model(existingItemModel()).build()

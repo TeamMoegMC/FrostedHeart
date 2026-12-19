@@ -37,9 +37,6 @@ import com.teammoeg.frostedheart.content.town.buildings.institute.ResearchInstit
 import com.teammoeg.frostedheart.content.town.buildings.institute.TownResearchSupplies;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceType;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedresearch.FRConfig;
 import com.teammoeg.frostedresearch.FRContents;
@@ -179,7 +176,10 @@ public final class ResearchInstituteGameTests {
             data.residents.put(resident.getUUID(), resident);
             institute.addResident(resident);
         }
-        data.resources.resetAllServices();
+        try (var tx = data.resources.openTransaction()) {
+            data.resources.resetAllServices();
+            tx.commit();
+        }
         helper.assertTrue(institute.work(town, helper.getLevel()), "eligible researchers work");
         double multiplier = ResearchInstituteDailyModel.decorationMultiplier(institute.getDecorationRating(),
                 FHConfig.SERVER.TOWN.RESEARCH_INSTITUTE.decorationBonusAtFullRating.get());
@@ -194,7 +194,10 @@ public final class ResearchInstituteGameTests {
                 "study records learning activity for intelligence growth");
         helper.assertTrue(TownResearchSettlement.laborPool(data.resources).available(3) == higher,
                 "the settlement reads labor back by level");
-        data.resources.resetAllServices();
+        try (var tx = data.resources.openTransaction()) {
+            data.resources.resetAllServices();
+            tx.commit();
+        }
         helper.assertTrue(data.resources.get(VirtualResourceType.RESEARCH_LABOR) == 0, "every labor level is a daily service");
 
         institute.setAverageLight(0);
@@ -270,10 +273,11 @@ public final class ResearchInstituteGameTests {
 
     private static TownResearchSupplies warehouseWithPaper(GameTestHelper helper, String name, double paper) {
         TeamTown town = TownBuildingGameTests.newTeam(helper, name).getData(FHSpecialDataTypes.TOWN_DATA).createTeamTown();
-        town.getActionExecutorHandler().execute(new TownResourceActions.VirtualResourceAttributeAction(
-                VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 1000, ResourceActionType.ADD, ResourceActionMode.ATTEMPT));
-        town.getActionExecutorHandler().execute(new TownResourceActions.ItemResourceAction(
-                new ItemStack(Items.PAPER), ResourceActionType.ADD, paper, ResourceActionMode.ATTEMPT));
+        try (var tx = town.getResourceHolder().openTransaction()) {
+            town.getResourceHolder().insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 1000);
+            town.getResourceHolder().insert(new ItemStack(Items.PAPER), paper, false, true);
+            tx.commit();
+        }
         return new TownResearchSupplies(town);
     }
 

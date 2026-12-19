@@ -28,7 +28,7 @@ Apart from the bridge class, the client has the same mods and data as a plain ./
     mouseedge <button> <press|release|tap>  post an in-world Forge mouse edge without moving the cursor
     type <text>                    type text into the open screen
     click <x> <y> [left|right|middle]       click inside the open screen
-    drag <x1> <y1> <x2> <y2>       press at x1,y1, drag to x2,y2 with the left button, release (sliders, reordering)
+    drag <x1> <y1> <x2> <y2> [left|right|middle]  press at x1,y1, drag to x2,y2 with the left button, release (sliders, reordering)
     scroll <x> <y> <delta>         scroll inside the open screen
     move <x> <y>                   move the in-game cursor (hover/tooltips) without moving the OS cursor
     screen                         describe the open screen: vanilla widgets, container slots, CUI element tree

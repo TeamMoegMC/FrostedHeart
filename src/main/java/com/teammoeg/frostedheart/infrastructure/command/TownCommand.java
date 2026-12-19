@@ -37,7 +37,6 @@ import com.teammoeg.frostedheart.content.town.resource.ITownResourceType;
 import com.teammoeg.frostedheart.content.town.resource.ItemResourceType;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceAttribute;
 import com.teammoeg.frostedheart.content.town.resource.VirtualResourceType;
-import com.teammoeg.frostedheart.content.town.resource.action.*;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -56,9 +55,21 @@ import java.util.stream.IntStream;
 
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class TownCommand {
+    private static boolean consume(TeamTown town, ITownResourceType type, int min, int max,
+                                   double amount, boolean ascending) {
+        try (var tx = town.getResourceHolder().openTransaction()) {
+            double taken = town.getResourceHolder().extractLevels(type, min, max, amount, ascending);
+            if (taken + Math.ulp(amount) < amount) return false;
+            tx.commit();
+            return true;
+        }
+    }
+
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
+
+        TownDemandCommand.register(dispatcher);
 
         var tickManual =
                 Commands.literal("tick")
@@ -107,7 +118,7 @@ public class TownCommand {
                 Commands.literal("list_items")
                         .executes(ct -> {
                             TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
-                            ct.getSource().sendSuccess(()-> Components.str(town.getResourceHolder().getAllItems() ), true);
+                            ct.getSource().sendSuccess(()-> Components.str(town.getResourceHolder().getAllItems()), true);
                             return Command.SINGLE_SUCCESS;
                         });
 
@@ -116,7 +127,7 @@ public class TownCommand {
                         .executes(ct -> {
                             TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
                             //System.out.println(town.getResourceManager().resourceHolder.getAllVirtualResources());
-                            ct.getSource().sendSuccess(()-> Components.str(town.getResourceHolder().getAllVirtualResources() ), true);
+                            ct.getSource().sendSuccess(()-> Components.str(town.getResourceHolder().getAllVirtualResources()), true);
                             return Command.SINGLE_SUCCESS;
                         });
 
@@ -125,7 +136,7 @@ public class TownCommand {
                         .executes(ct -> {
                             TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
                             //System.out.println(town.getResourceManager().resourceHolder.getAllVirtualResources());
-                            ct.getSource().sendSuccess(()-> Components.str(town.getResourceHolder().getAllResources() ), true);
+                            ct.getSource().sendSuccess(()-> Components.str(town.getResourceHolder().getAllResources()), true);
                             return Command.SINGLE_SUCCESS;
                         });
 
@@ -148,23 +159,18 @@ public class TownCommand {
                                                     double amount = DoubleArgumentType.getDouble(ct, "amount");
                                                     String type = StringArgumentType.getString(ct, "type");
                                                     int level = IntegerArgumentType.getInteger(ct, "level");
-                                                    ResourceActionType actionType;
-                                                    if(amount > 0){
-                                                        actionType = ResourceActionType.ADD;
-                                                    } else{
-                                                        actionType = ResourceActionType.COST;
-                                                        amount = -amount;
+                                                    var attribute = VirtualResourceAttribute.of(VirtualResourceType.from(type), level);
+                                                    var town = TeamTown.from(ct.getSource().getPlayerOrException());
+                                                    boolean success;
+                                                    try (var tx = town.getResourceHolder().openTransaction()) {
+                                                        success = amount > 0 ? town.getResourceHolder().insert(attribute, amount) == amount
+                                                                : town.getResourceHolder().extract(attribute, -amount).amount() >= -amount;
+                                                        if (success) tx.commit();
                                                     }
-                                                    VirtualResourceAttribute attribute = VirtualResourceAttribute.of(VirtualResourceType.from(type), level);
-                                                    TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
-                                                    IActionExecutorHandler executor = town.getActionExecutorHandler();
-                                                    TownResourceActions.VirtualResourceAttributeAction action = new TownResourceActions.VirtualResourceAttributeAction(attribute, amount, actionType, ResourceActionMode.ATTEMPT);
-                                                    TownResourceActionResults.VirtualResourceAttributeActionResult result = executor.execute(action);
-                                                    //TownResourceManager.SimpleResourceActionResult result = town.getResourceManager().addIfHaveCapacity(VirtualResourceType.from(type).generateAttribute(level), amount);
-                                                    if(result.allModified()){
+                                                    if(success){
                                                         ct.getSource().sendSuccess(()-> Components.str("Resource modified."), true);
                                                     } else {
-                                                        if(actionType == ResourceActionType.ADD){
+                                                        if(amount > 0){
                                                             ct.getSource().sendSuccess(()-> Components.str("Resource added failed: No enough capacity."), true);
                                                         } else{
                                                             ct.getSource().sendSuccess(()-> Components.str("Resource cost failed: No enough resource."), true);
@@ -218,10 +224,7 @@ public class TownCommand {
                                                                 return Command.SINGLE_SUCCESS;
                                                             }
                                                             TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
-                                                            IActionExecutorHandler executor = town.getActionExecutorHandler();
-                                                            TownResourceActions.TownResourceTypeCostAction action = new TownResourceActions.TownResourceTypeCostAction(type, amount, minLevel, maxLevel, ResourceActionMode.ATTEMPT, ResourceActionOrder.ASCENDING);
-                                                            TownResourceActionResults.TownResourceTypeCostActionResult result = executor.execute(action);
-                                                            if(result.allCosted()){
+                                                            if (consume(town, type, minLevel, maxLevel, amount, true)) {
                                                                 ct.getSource().sendSuccess(()-> Components.str("Resource costed (ascending)."), true);
                                                             } else ct.getSource().sendSuccess(()-> Components.str("Resource cost failed: No enough resource."), true);
                                                             return Command.SINGLE_SUCCESS;
@@ -241,10 +244,7 @@ public class TownCommand {
                                                                 return Command.SINGLE_SUCCESS;
                                                             }
                                                             TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
-                                                            IActionExecutorHandler executor = town.getActionExecutorHandler();
-                                                            TownResourceActions.TownResourceTypeCostAction action = new TownResourceActions.TownResourceTypeCostAction(type, amount, minLevel, maxLevel, ResourceActionMode.ATTEMPT, ResourceActionOrder.DESCENDING);
-                                                            TownResourceActionResults.TownResourceTypeCostActionResult result = executor.execute(action);
-                                                            if(result.allCosted()){
+                                                            if (consume(town, type, minLevel, maxLevel, amount, false)) {
                                                                 ct.getSource().sendSuccess(()-> Components.str("Resource costed (descending)."), true);
                                                             } else ct.getSource().sendSuccess(()-> Components.str("Resource cost failed: No enough resource."), true);
                                                             return Command.SINGLE_SUCCESS;
@@ -286,12 +286,7 @@ public class TownCommand {
                                                         return Command.SINGLE_SUCCESS;
                                                     }
                                                     TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
-                                                    IActionExecutorHandler executor = town.getActionExecutorHandler();
-                                                    ITownResourceAction<? extends ITownResourceAttributeActionResult<?>> action = TownResourceActions.createAttributeCostAction(type.generateAttribute(level), amount, ResourceActionMode.ATTEMPT);
-                                                    ITownResourceAttributeActionResult<?> result = executor.executeFuzzy(action);
-                                                    //TownResourceManager.SimpleResourceActionResult result = null;
-                                                    //result = town.getResourceManager().costIfHaveEnough(type.generateAttribute(level), amount);
-                                                    if(result.allModified()){
+                                                    if (consume(town, type, level, level, amount, true)) {
                                                         ct.getSource().sendSuccess(()-> Components.str("Resource costed."), true);
                                                     } else ct.getSource().sendSuccess(()-> Components.str("Resource cost failed: No enough resource."), true);
                                                     return Command.SINGLE_SUCCESS;
@@ -308,10 +303,12 @@ public class TownCommand {
                                     TeamTown town = TeamTown.from(ct.getSource().getPlayerOrException());
                                     ItemStack itemStack = ct.getSource().getPlayerOrException().getMainHandItem();
                                     ct.getSource().sendSuccess(()-> Components.str("Adding ItemStack: " + itemStack), true);
-                                    TownResourceActions.ItemResourceAction action = new TownResourceActions.ItemResourceAction(itemStack, ResourceActionType.ADD, amount, ResourceActionMode.ATTEMPT);
-                                    TownResourceActionResults.ItemResourceActionResult result = town.getActionExecutorHandler().execute(action);
-                                    //TownResourceManager.SimpleResourceActionResult result = town.getResourceManager().addIfHaveCapacity(itemStack, amount);
-                                    if(result.allModified()){
+                                    boolean success;
+                                    try (var tx = town.getResourceHolder().openTransaction()) {
+                                        success = amount > 0 && town.getResourceHolder().insert(itemStack, amount, false, false) == amount;
+                                        if (success) tx.commit();
+                                    }
+                                    if (success) {
                                         ct.getSource().sendSuccess(()-> Components.str("Resource added"), true);
                                         return Command.SINGLE_SUCCESS;
                                     } else ct.getSource().sendSuccess(()-> Components.str("Resource added failed: No enough capacity."), true);

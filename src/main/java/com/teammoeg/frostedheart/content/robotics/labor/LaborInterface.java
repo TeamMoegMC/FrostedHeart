@@ -39,12 +39,13 @@ public class LaborInterface extends UILayer {
 	public void addUIElements() {
 		for(LaborType type:slot.getType().getLaborTypes()) {
 			LevelSpinLayer spinner;
-			this.add(spinner=new LevelSpinLayer(this,slot.getType().maxLevel(type)) {
+			this.add(spinner=new LevelSpinLayer(this, 10) {
 				@Override
 				public void onValueChanged() {
 					levelSetter.accept(type,this.getGhostValue());
 				}
 			});
+			spinner.setMaxValue(slot.getType().maxLevel(type));
 			TypePool pool=slot.getSlot(type);
 			pool.setLevel.bind(spinner::setGhostValue);
 			pool.currentLevel.bind(spinner::setValue);

@@ -23,7 +23,6 @@ import com.mojang.brigadier.context.CommandContext;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.ui.tips.ServerTipHelper;
 import com.teammoeg.frostedheart.content.ui.tips.Tip;
-import com.teammoeg.frostedheart.content.ui.tips.TipHelper;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -84,7 +83,7 @@ public class TipCommand {
         try {
             var players = c.getPlayers("players");
             String json = c.getString("json");
-            Tip tip = TipHelper.parse(json).copy()
+            Tip tip = ServerTipHelper.parse(json).copy()
                     .temporary()
                     .build();
             int count = 0;
@@ -144,7 +143,7 @@ public class TipCommand {
         if (!content.isEmpty()) {
             contents.addAll(Arrays.asList(content.split("\\$\\$")));
         }
-        return Tip.builder(TipHelper.randomString())
+        return Tip.builder(ServerTipHelper.randomString())
                 .contents(title)
                 .contents(contents)
                 .displayTime(displayTime)

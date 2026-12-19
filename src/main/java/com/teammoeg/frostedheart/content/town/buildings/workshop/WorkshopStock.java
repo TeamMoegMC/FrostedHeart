@@ -27,6 +27,6 @@ import net.minecraft.world.item.ItemStack;
 /** Main-server-thread stock adapter. Exchange must apply the entire batch or leave stock unchanged. */
 public interface WorkshopStock {
     Map<ItemStackResourceKey, Long> snapshot();
-    double capacityLeft();
+    default int fuelPriority(ItemStackResourceKey key) { return 0; }
     boolean exchange(List<ItemStack> inputs, List<ItemStack> outputs);
 }

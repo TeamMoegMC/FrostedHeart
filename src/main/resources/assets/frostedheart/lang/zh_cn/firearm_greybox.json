@@ -7,13 +7,13 @@
   "item.frostedheart.firearm_greybox_magazine": "[开发] 弹匣",
   "item.frostedheart.bolt_action_rifle": "栓动步枪",
   "item.frostedheart.cartridge_762x54r": "7.62×54R 子弹",
-  "item.frostedheart.firearm_greybox_charge": "【灰盒】电能 · 蓄力",
+  "item.frostedheart.firearm_greybox_charge": "【灰盒】电能（蓄力）",
   "key.frostedheart.rifle_low_ready": "步枪低姿持握 / 抬起",
   "key.frostedheart.firearm_greybox_replenish": "步枪装填 / 检查余量",
   "subtitle.frostedheart.rifle_shot": "栓动步枪射击",
   "subtitle.frostedheart.rifle_cycle": "栓动步枪拉栓",
-  "hud.frostedheart.firearm.chamber_loaded": "膛内 1  ·  仓内 %s",
-  "hud.frostedheart.firearm.chamber_empty": "膛内 0  ·  仓内 %s",
-  "hud.frostedheart.firearm.no_magazine_loaded": "膛内 1  ·  无弹匣",
-  "hud.frostedheart.firearm.no_magazine_empty": "膛内 0  ·  无弹匣"
+  "hud.frostedheart.firearm.chamber_loaded": "膛内 1  仓内 %s",
+  "hud.frostedheart.firearm.chamber_empty": "膛内 0  仓内 %s",
+  "hud.frostedheart.firearm.no_magazine_loaded": "膛内 1  无弹匣",
+  "hud.frostedheart.firearm.no_magazine_empty": "膛内 0  无弹匣"
 }

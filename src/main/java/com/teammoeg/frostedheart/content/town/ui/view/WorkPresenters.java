@@ -97,21 +97,22 @@ public final class WorkPresenters {
             ItemStack stack = new ItemStack(item.item());
             Component amount = TownFormat.underOne(item.produced()) ? b("work.yield.little")
                     : Component.literal("× " + TownFormat.whole(item.produced()));
-            double lost = item.produced() - item.stored();
-            Tone tone = lost > 0.5 ? Tone.WARN : Tone.NORMAL;
-            List<Component> tooltip = lost > 0.5
-                    ? List.of(stack.getHoverName(), b("work.yield.lost.tooltip", TownFormat.hands(item.produced()), TownFormat.hands(item.stored())))
-                    : List.of(stack.getHoverName());
+            Tone tone = Tone.NORMAL;
+            List<Component> tooltip = List.of(stack.getHoverName());
             lines.add(new ItemLine(stack, stack.getHoverName(), amount, tone, tooltip));
         }
         return lines;
     }
 
-    /** Whole items of yesterday's yield that found no room in storage. */
-    public static long lost(List<TownProductionReportItem> items) {
-        double lost = 0;
-        for (TownProductionReportItem item : items) lost += Math.max(0, item.produced() - item.stored());
-        return TownFormat.whole(lost);
+    public static List<ItemLine> pending(com.teammoeg.frostedheart.content.town.building.TownOutputBuffer buffer) {
+        List<ItemLine> lines = new ArrayList<>();
+        buffer.items().forEach((key, quantity) -> {
+            var stack = key.toItemStack();
+            var amount = Component.literal("× " + java.math.BigDecimal.valueOf(quantity)
+                    .setScale(4, java.math.RoundingMode.CEILING).stripTrailingZeros().toPlainString());
+            lines.add(new ItemLine(stack, stack.getHoverName(), amount, Tone.WARN, List.of(stack.getHoverName(), amount)));
+        });
+        return lines;
     }
 
     /**
@@ -132,9 +133,4 @@ public final class WorkPresenters {
         }
     }
 
-    /** A note when yesterday's yield partly found no room in storage; null otherwise. */
-    public static Note lostNote(long lost, Component signer) {
-        if (lost <= 0) return null;
-        return BoardPresenters.improve("storage_full", b("work.note.lost", lost), b("work.note.lost.action"), signer);
-    }
 }
