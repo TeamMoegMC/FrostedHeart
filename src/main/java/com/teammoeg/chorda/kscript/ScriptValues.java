@@ -82,16 +82,21 @@ public final class ScriptValues {
         return true;
     }
 
-    static ListTag keys(Tag parent) {
+    static ListTag keys(Tag parent, int limit) {
+        var memory = limit > 0 ? new ScriptMemory(limit) : null;
         var keys = new ListTag();
         if (empty(parent)) return keys;
         if (parent instanceof CompoundTag obj) {
-            for (String key : obj.getAllKeys()) keys.add(wrap(StringTag.valueOf(key)));
+            for (String key : obj.getAllKeys()) {
+                if (memory != null) memory.charge(224L + 2L * key.length());
+                keys.add(wrap(StringTag.valueOf(key)));
+            }
         } else {
             int length = parent instanceof CollectionTag<?> list ? list.size()
                     : parent instanceof StringTag s ? s.getAsString().length() : 0;
             for (int i = 0; i < length; i++) {
                 if (parent instanceof ListTag list && hole(list.get(i))) continue;
+                if (memory != null) memory.charge(224);
                 keys.add(wrap(StringTag.valueOf(Integer.toString(i))));
             }
         }
@@ -133,6 +138,10 @@ public final class ScriptValues {
     }
 
     static void write(Tag parent, String key, Tag value) {
+        write(parent, key, value, 0);
+    }
+
+    static void write(Tag parent, String key, Tag value, int limit) {
         if (parent instanceof CompoundTag obj && !empty(obj)) {
             obj.put(key, value);
         } else if (parent instanceof ListTag list) {
@@ -140,12 +149,14 @@ public final class ScriptValues {
                 double length = number(value);
                 if (!(length >= 0 && length <= 65535 && length == (int) length))
                     throw new IllegalArgumentException("Invalid array length");
+                if (limit > 0 && length > list.size()) ScriptMemory.checkLength(limit, (int) length);
                 while (list.size() > length) list.remove(list.size() - 1);
                 while (list.size() < length) list.add(new CompoundTag());
                 return;
             }
             int index = Integer.parseInt(key);
             if (index < 0 || index >= 65535) throw new IllegalArgumentException("Invalid array index");
+            if (limit > 0 && index >= list.size()) ScriptMemory.checkLength(limit, index + 1);
             while (list.size() < index) list.add(new CompoundTag());
             if (index == list.size()) list.add(wrap(value));
             else list.set(index, wrap(value));

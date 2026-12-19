@@ -2362,9 +2362,12 @@ public class FHConfig {
 
         public final ForgeConfigSpec.IntValue plcMaxCodeLength;
         public final ForgeConfigSpec.IntValue plcMaxInstructions;
+        public final ForgeConfigSpec.IntValue plcVariableMemoryKiB;
 		Server(ForgeConfigSpec.Builder builder) {
             plcMaxCodeLength = builder.comment("Maximum PLC source length in UTF-16 units.")
                     .defineInRange("plcMaxCodeLength", 64000, 1, 262144);
+            plcVariableMemoryKiB = builder.comment("Estimated live variable and execution state budget per PLC in KiB.")
+                    .defineInRange("plcVariableMemoryKiB", 1024, 16, 16384);
             plcMaxInstructions = builder.defineInRange("plcMaxInstructions", 128, 8, 65536);
 			WEATHER_FORECAST = new WeatherForecast(builder);
 			CLIMATE = new Climate(builder);

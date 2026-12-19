@@ -49,6 +49,16 @@ public class FHMenuSlots {
         @Override public NetworkEncoder<String> getEncoder() { return PLC_TEXT_ENCODER; }
     };
 
+    public static final NetworkEncoder<net.minecraft.nbt.CompoundTag> PLC_CHANNELS_ENCODER =
+        new NetworkEncoder<>() {
+            @Override public net.minecraft.nbt.CompoundTag read(net.minecraft.network.FriendlyByteBuf buf) { return buf.readNbt(); }
+            @Override public void write(net.minecraft.network.FriendlyByteBuf buf, net.minecraft.nbt.CompoundTag value) { buf.writeNbt(value); }
+        };
+    public static final OtherDataSlotEncoder<net.minecraft.nbt.CompoundTag> PLC_CHANNELS_SLOT = new OtherDataSlotEncoder<>() {
+        @Override public net.minecraft.nbt.CompoundTag copy(net.minecraft.nbt.CompoundTag value) { return value.copy(); }
+        @Override public net.minecraft.nbt.CompoundTag getDefault() { return new net.minecraft.nbt.CompoundTag(); }
+        @Override public NetworkEncoder<net.minecraft.nbt.CompoundTag> getEncoder() { return PLC_CHANNELS_ENCODER; }
+    };
     public static final NetworkEncoder<net.minecraft.nbt.CompoundTag> WORKSHOP_CONFIGURATION_ENCODER =
         CCustomMenuSlot.Encoders.codec(net.minecraft.nbt.CompoundTag.CODEC);
     public static final OtherDataSlotEncoder<net.minecraft.nbt.CompoundTag> WORKSHOP_CONFIGURATION_SLOT = new OtherDataSlotEncoder<>() {
@@ -165,5 +175,6 @@ public class FHMenuSlots {
 		event.getRegistry().register(WAREHOUSE_INTERFACE_TRANSPORT_VIEW_ENCODER);
 		event.getRegistry().register(P2P_TERMINAL_MENU_VIEW_ENCODER);
         event.getRegistry().register(PLC_TEXT_ENCODER);
+        event.getRegistry().register(PLC_CHANNELS_ENCODER);
 	}
 }

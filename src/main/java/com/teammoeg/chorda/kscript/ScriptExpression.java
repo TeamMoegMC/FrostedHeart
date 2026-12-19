@@ -84,7 +84,7 @@ public final class ScriptExpression {
     }
 
     public static void assign(ScriptEnvironment vars, String path, Tag value) {
-        assign(vars.getExecutionData(), path(vars, path), value);
+        assign(vars.getExecutionData(), path(vars, path), value, vars.variableMemoryLimit());
     }
 
     /** Resolve computed keys once before handing a write to the host. */
@@ -97,17 +97,21 @@ public final class ScriptExpression {
     }
 
     public static void assign(Tag parent, List<String> keys, Tag value) {
+        assign(parent, keys, value, 0);
+    }
+
+    static void assign(Tag parent, List<String> keys, Tag value, int limit) {
         if (keys.isEmpty()) throw new IllegalArgumentException("Cannot replace a scope");
         for (int i = 0; i < keys.size() - 1; i++) {
             String key = keys.get(i);
             Tag child = read(parent, key);
             if (empty(child)) {
                 child = new CompoundTag();
-                write(parent, key, child);
+                write(parent, key, child, limit);
             }
             parent = child;
         }
-        write(parent, keys.get(keys.size() - 1), value == null ? nil() : value.copy());
+        write(parent, keys.get(keys.size() - 1), value == null ? nil() : value.copy(), limit);
     }
 
     private void requireEnd() {

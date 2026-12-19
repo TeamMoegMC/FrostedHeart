@@ -28,7 +28,7 @@ public record PlcApply(BlockPos pos, CompoundTag data) implements CMessage {
                 var complete = menu.upload.accept(data);
                 if (complete != null) plc.apply(complete);
             } catch (RuntimeException ex) {
-                player.displayClientMessage(Component.literal("PLC: " + ex.getMessage()), false);
+                player.displayClientMessage(Component.literal("PLC: " + PlcSource.message(ex.toString())), false);
             }
         });
         ctx.setPacketHandled(true);

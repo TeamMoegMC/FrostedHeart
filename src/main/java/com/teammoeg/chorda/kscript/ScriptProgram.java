@@ -144,6 +144,8 @@ public final class ScriptProgram {
         Tag evaluate(Expr expr) {
             if (evaluated.containsKey(expr)) return evaluated.get(expr);
             Tag result = expr.compute(this);
+            if (result instanceof ListTag || result instanceof CompoundTag || result instanceof StringTag)
+                ScriptMemory.copies(host.variableMemoryLimit(), result, 1);
             if (code.in.ids.containsKey(expr)) evaluated.put(expr, result);
             return result;
         }
@@ -170,7 +172,7 @@ public final class ScriptProgram {
             }
             if (owner != null && (owner.local || value instanceof Function)) {
                 if (keys.size() == 1) owner.bindings.put(name, value == null ? ScriptValues.nil() : value.copy());
-                else ScriptExpression.assign(owner.bindings.get(name), keys.subList(1, keys.size()), value);
+                else ScriptExpression.assign(owner.bindings.get(name), keys.subList(1, keys.size()), value, host.variableMemoryLimit());
             } else {
                 if (owner != null) owner.bindings.remove(name);
                 writer.accept(path, value);
@@ -321,8 +323,11 @@ public final class ScriptProgram {
             frame = resume.top;
             resume.top = null;
         }
+        int limit = vars.variableMemoryLimit();
+        var memory = limit > 0 ? new ScriptMemory(limit) : null;
         int executed = 0;
         while (true) {
+            if (memory != null) memory.check(frame);
             if (frame.status == Status.YIELDED) {
                 Tag value = frame.value;
                 frame.status = null;
@@ -509,7 +514,7 @@ public final class ScriptProgram {
         Label head = new Label(), done = new Label();
         emit(ctx -> {
             Tag value = source.eval(ctx);
-            if (keys) value = ScriptValues.keys(value);
+            if (keys) value = ScriptValues.keys(value, ctx.host.variableMemoryLimit());
             if (!(value instanceof CollectionTag<?> || value instanceof StringTag))
                 throw new IllegalArgumentException("for...of requires an array or string");
             if (declare && !scoped && ctx.caller != null) {

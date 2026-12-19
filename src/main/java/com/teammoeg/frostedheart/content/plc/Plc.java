@@ -58,7 +58,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
                 try {
                     apply(config);
                 } catch (RuntimeException e) {
-                    error = e.toString();
+                    error = PlcSource.message(e.toString());
                     setChanged();
                 }
             }
@@ -73,6 +73,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     }
 
     static int limit() { return FHConfig.SERVER.plcMaxInstructions.get() / 8 * 8; }
+    @Override public int variableMemoryLimit() { return FHConfig.SERVER.plcVariableMemoryKiB.get() * 1024; }
     public CompoundTag getExecutionData() { return globals; }
 
     private class Link implements IRedstoneLinkable {
@@ -104,18 +105,29 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     @Override public void onRemoved() { disconnect(); }
     @Override public void onUnloaded() { disconnect(); }
 
+    static ScriptProgram compile(String code) {
+        try {
+            return code.isBlank() ? null : ScriptProgram.compile(code);
+        } catch (StackOverflowError tooDeep) {
+            throw new IllegalArgumentException("PLC 脚本嵌套过深");
+        }
+    }
+
     void apply(CompoundTag data) {
         String source = data.getString("code");
         checkLength(source);
-        ScriptProgram next = source.isBlank() ? null : ScriptProgram.compile(source);
-        disconnect();
-        config = new CompoundTag();
-        config.putString("code", source);
-        config.putInt("budget", Math.max(8, Math.min(limit(), data.getInt("budget") / 8 * 8)));
+        PlcSource.channels(data);
+        var candidate = new CompoundTag();
+        candidate.putString("code", source);
+        candidate.putInt("budget", Math.max(8, Math.min(limit(), data.getInt("budget") / 8 * 8)));
         for (int i = 0; i < 64; i++) {
             ItemStack stack = ItemStack.of(data.getCompound("s" + i));
-            if (!stack.isEmpty()) config.put("s" + i, stack.copyWithCount(1).save(new CompoundTag()));
+            if (!stack.isEmpty()) candidate.put("s" + i, stack.copyWithCount(1).save(new CompoundTag()));
         }
+        PlcSource.channels(candidate);
+        ScriptProgram next = compile(source);
+        disconnect();
+        config = candidate;
         error = "";
         requestedSteps = 0;
         lastLine = 0;
@@ -186,10 +198,15 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
                 Create.REDSTONE_LINK_NETWORK_HANDLER.updateNetworkOf(level, link);
             }
             pending.clear();
-        } catch (RuntimeException ex) {
+        } catch (RuntimeException | StackOverflowError ex) {
             stop = Stop.ERROR;
+            paused = true;
+            requestedSteps = 0;
+            resume = null;
+            globals.getAllKeys().clear();
+            pending.clear();
             program = null;
-            error = ex.toString();
+            error = PlcSource.message(ex.toString());
             setChanged();
         } finally {
             // Also signal steps ending in yield, return, a runtime error or the same source line.
@@ -208,11 +225,11 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         if (descPacket) return;
         paused = tag.getBoolean("paused");
         config = PlcSource.unpack(tag.getCompound("plc"));
-        error = tag.getString("error");
+        error = PlcSource.message(tag.getString("error"));
         if (level != null && level.isClientSide) return;
         globals.put("PIN", new ListTag());
         String code = config.getString("code");
-        try { checkLength(code); program = code.isBlank() ? null : ScriptProgram.compile(code); }
-        catch (RuntimeException ex) { error = ex.toString(); }
+        try { checkLength(code); program = compile(code); }
+        catch (RuntimeException ex) { error = PlcSource.message(ex.toString()); }
     }
 }

@@ -25,10 +25,10 @@ public class PlcMenu extends CBlockEntityMenu<Plc> {
         boolean client = inventory.player.level().isClientSide;
         source = FHMenuSlots.PLC_TEXT.create(this);
         error = FHMenuSlots.PLC_TEXT.create(this);
-        channels = FHMenuSlots.WORKSHOP_CONFIGURATION_SLOT.create(this);
+        channels = FHMenuSlots.PLC_CHANNELS_SLOT.create(this);
         if (!client) {
-            source.bind(() -> plc.config.getString("code"));
-            error.bind(() -> plc.error);
+            source.bind(() -> channelData().contains("budget") ? plc.config.getString("code") : "");
+            error.bind(() -> channelData().contains("budget") ? plc.error : "PLC 配置过大或损坏，已停止同步");
             channels.bind(this::channelData);
         }
         line = addDataSlot(new DataSlot() {
@@ -64,10 +64,12 @@ public class PlcMenu extends CBlockEntityMenu<Plc> {
     private CompoundTag channelData() {
         if (lastConfig != blockEntity.config) {
             lastConfig = blockEntity.config;
-            channelSnapshot = new CompoundTag();
-            channelSnapshot.putInt("budget", lastConfig.contains("budget") ? lastConfig.getInt("budget") : Plc.limit());
-            for (String key : lastConfig.getAllKeys())
-                if (key.startsWith("s")) channelSnapshot.put(key, lastConfig.get(key));
+            try {
+                channelSnapshot = PlcSource.channels(lastConfig);
+                if (!lastConfig.contains("budget")) channelSnapshot.putInt("budget", Plc.limit());
+            } catch (RuntimeException invalid) {
+                channelSnapshot = new CompoundTag();
+            }
         }
         return channelSnapshot;
     }

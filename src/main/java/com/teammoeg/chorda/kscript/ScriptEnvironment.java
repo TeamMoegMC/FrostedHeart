@@ -9,6 +9,9 @@ import java.util.List;
 public interface ScriptEnvironment extends IEnvironment {
     CompoundTag getExecutionData();
 
+    /** Estimated live byte budget. Zero leaves the host unrestricted. */
+    default int variableMemoryLimit() { return 0; }
+
     /** Optional runtime bindings shared by scripts on the same host, never written to NBT. */
     default java.util.Map<String, Tag> functions() { return null; }
 
@@ -16,8 +19,8 @@ public interface ScriptEnvironment extends IEnvironment {
     default Tag property(Tag parent, String key) { return ScriptValues.read(parent, key); }
     /** Dispatch only methods explicitly exposed by the host. The receiver is the original script value. */
     default Tag callMethod(Tag receiver, String name, List<Tag> args) {
-        if (receiver instanceof StringTag s) return ScriptStrings.call(s.getAsString(), name, args);
-        if (receiver instanceof ListTag list) return ScriptArrays.call(list, name, args);
+        if (receiver instanceof StringTag s) return ScriptStrings.call(s.getAsString(), name, args, variableMemoryLimit());
+        if (receiver instanceof ListTag list) return ScriptArrays.call(list, name, args, variableMemoryLimit());
         throw new IllegalArgumentException("Unknown method " + name + " on " + ScriptValues.type(receiver));
     }
 

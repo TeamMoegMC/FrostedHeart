@@ -1,6 +1,5 @@
 package com.teammoeg.frostedheart.content.plc;
 
-import com.teammoeg.chorda.kscript.ScriptProgram;
 import net.minecraft.Util;
 import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
 import com.teammoeg.frostedheart.mixin.client.MultilineFieldAccess;
@@ -391,13 +390,13 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
         try {
             String code = draft.getString("code");
             Plc.checkLength(code);
-            if (!code.isBlank()) ScriptProgram.compile(code);
+            Plc.compile(code);
             draft.putInt("budget", budget);
             awaitingSteps = 0;
             PlcApply.send(menu.getBlock().getBlockPos(), draft);
             status = "";
             notifyUser("编译通过，已提交");
-        } catch (RuntimeException e) { noticeUntil=0; status=e.toString(); }
+        } catch (RuntimeException e) { noticeUntil=0; status=PlcSource.message(e.toString()); }
     }
     private void copy() {
         try {
@@ -405,18 +404,16 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             var data = draft.copy();
             data.remove("budget");
             data.putString("code", draft.getString("code"));
+            PlcSource.channels(data);
             NbtIo.writeCompressed(PlcSource.pack(data),bytes);
             minecraft.keyboardHandler.setClipboard("PLC1:"+Base64.getEncoder().encodeToString(bytes.toByteArray()));
             notifyUser("已复制代码和频道");
-        } catch (Exception e) { noticeUntil=0; status=e.toString(); }
+        } catch (Exception e) { noticeUntil=0; status=PlcSource.message(e.toString()); }
     }
     private void paste() {
         try {
             String text = minecraft.keyboardHandler.getClipboard();
-            if (!text.startsWith("PLC1:")) throw new IOException();
-            var data = NbtIo.readCompressed(new ByteArrayInputStream(Base64.getDecoder().decode(text.substring(5))));
-            data = PlcSource.unpack(data);
-            if (!data.contains("code",8)) throw new IOException();
+            var data = PlcSource.clipboard(text);
             if (data.getString("code").length() > Plc.codeLimit()) {
                 noticeUntil = 0;
                 status = "代码超过 " + Plc.codeLimit() + " 字符";
@@ -432,7 +429,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             var path = minecraft.gameDirectory.toPath().resolve("plc-api.html");
             Files.writeString(path, PlcHelp.html());
             Util.getPlatform().openFile(path.toFile());
-        } catch (Exception e) { noticeUntil=0; status=e.toString(); }
+        } catch (Exception e) { noticeUntil=0; status=PlcSource.message(e.toString()); }
     }
     private int left(int i) { return x + 33 + i / 2 % 4 * 67 + i % 2 * 18; }
     private int top(int i) { return y + 32 + i / 8 * 21; }
@@ -484,7 +481,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
     }
 
     private String message() {
-        if (draft == null) return "正在读取配置…";
+        if (draft == null) return menu.error().isEmpty() ? "正在读取配置…" : menu.error();
         if (Util.getMillis() < noticeUntil) return notice;
         if (!menu.error().isEmpty()) return menu.error();
         String mode = !menu.hasProgram() ? "无程序" : menu.paused() ? "已暂停" : "运行中";

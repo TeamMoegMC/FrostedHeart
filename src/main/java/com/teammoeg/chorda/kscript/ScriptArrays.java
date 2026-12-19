@@ -86,7 +86,18 @@ final class ScriptArrays {
         return List.of(items, args.get(0), initial, IntTag.valueOf(start), IntTag.valueOf(items.size()));
     }
 
-    static Tag call(ListTag list, String method, List<Tag> args) {
+    static Tag call(ListTag list, String method, List<Tag> args, int limit) {
+        if (limit > 0 && switch (method) {
+            case "concat", "push", "unshift", "splice" -> true;
+            default -> false;
+        }) {
+            var memory = new ScriptMemory(limit);
+            if (method.equals("concat")) memory.value(list, 0);
+            for (int i = method.equals("splice") ? 2 : 0; i < args.size(); i++) {
+                memory.charge(176);
+                memory.value(args.get(i), 0);
+            }
+        }
         int n = list.size();
         return switch (method) {
             case "at" -> {
@@ -182,6 +193,7 @@ final class ScriptArrays {
                 if (args.isEmpty()) throw new IllegalArgumentException("fill requires a value");
                 int start = boundary(args, 1, 0, n), end = boundary(args, 2, n, n);
                 Tag value = box(args.get(0));
+                ScriptMemory.copies(limit, value, end - start);
                 for (int i = start; i < end; i++) list.set(i, value.copy());
                 yield list;
             }

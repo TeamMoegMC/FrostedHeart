@@ -9,7 +9,7 @@ import static com.teammoeg.chorda.kscript.ScriptValues.*;
 final class ScriptStrings {
     private ScriptStrings() {}
 
-    static Tag call(String s, String method, List<Tag> args) {
+    static Tag call(String s, String method, List<Tag> args, int budget) {
         int n = s.length();
         return switch (method) {
             case "at" -> {
@@ -71,9 +71,12 @@ final class ScriptStrings {
                 var matcher = java.util.regex.Pattern.compile(args.isEmpty() ? "" : text(args.get(0))).matcher(s);
                 if (method.equals("search")) yield IntTag.valueOf(matcher.find() ? matcher.start() : -1);
                 var matches = new ListTag();
+                var memory = budget > 0 ? new ScriptMemory(budget) : null;
                 while (matcher.find()) {
+                    if (memory != null) memory.charge(224);
                     var groups = new ListTag();
                     for (int i = 0; i <= matcher.groupCount(); i++) {
+                        if (memory != null) memory.charge(224L + 2L * (matcher.end(i) - matcher.start(i)));
                         String group = matcher.group(i);
                         groups.add(wrap(group == null ? nil() : StringTag.valueOf(group)));
                     }
@@ -82,7 +85,7 @@ final class ScriptStrings {
                 }
                 yield method.equals("match") ? nil() : matches;
             }
-            case "split" -> split(s, args);
+            case "split" -> split(s, args, budget);
             case "replace", "replaceAll" -> {
                 String find = required(args, 0, method), replacement = required(args, 1, method);
                 int first = s.indexOf(find);
@@ -127,7 +130,8 @@ final class ScriptStrings {
         };
     }
 
-    private static ListTag split(String s, List<Tag> args) {
+    private static ListTag split(String s, List<Tag> args, int budget) {
+        var memory = budget > 0 ? new ScriptMemory(budget) : null;
         var parts = new ListTag();
         int limit = integer(args, 1, Integer.MAX_VALUE);
         if (limit == 0) return parts;
@@ -138,12 +142,15 @@ final class ScriptStrings {
         }
         String sep = text(args.get(0));
         if (sep.isEmpty()) {
-            for (int i = 0; i < s.length() && i < limit; i++)
+            for (int i = 0; i < s.length() && i < limit; i++) {
+                if (memory != null) memory.charge(226);
                 parts.add(wrap(StringTag.valueOf(s.substring(i, i + 1))));
+            }
         } else {
             int from = 0;
             while (parts.size() < limit) {
                 int end = s.indexOf(sep, from);
+                if (memory != null) memory.charge(224L + 2L * ((end < 0 ? s.length() : end) - from));
                 parts.add(wrap(StringTag.valueOf(end < 0 ? s.substring(from) : s.substring(from, end))));
                 if (end < 0) break;
                 from = end + sep.length();
