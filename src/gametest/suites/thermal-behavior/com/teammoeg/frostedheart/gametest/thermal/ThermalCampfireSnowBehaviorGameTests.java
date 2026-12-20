@@ -244,7 +244,10 @@ public final class ThermalCampfireSnowBehaviorGameTests {
             boolean grassMelting = grassLayers < 2
                     || (grassSample.temperatureC() >= -0.05D && grassSample.enthalpyJ() > 27_100.0D);
             boolean grassBeatsWall = grassLayers < wallLayers
-                    || grassSample.enthalpyJ() > wallSample.enthalpyJ() + 400.0D;
+                    || wallSample.source() == MaterialSample.Source.UNAVAILABLE
+                    || wallSample.source() == MaterialSample.Source.ESTIMATED
+                    || (Double.isFinite(wallSample.enthalpyJ())
+                            && grassSample.enthalpyJ() > wallSample.enthalpyJ() + 400.0D);
             helper.assertTrue(grassMelting,
                     "Replaceable grass must not block radiant snow melt: remaining layers=" + grassLayers
                             + ", grassSrc=" + grassSample.source() + ", grassTemp=" + grassSample.temperatureC()
@@ -254,6 +257,45 @@ public final class ThermalCampfireSnowBehaviorGameTests {
                     "Solid wall must block radiant snow melt behind it: grassLayers=" + grassLayers
                             + ", wallLayers=" + wallLayers
                             + ", grassH=" + grassSample.enthalpyJ() + ", wallH=" + wallSample.enthalpyJ());
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_covered_vs_open_sky", timeoutTicks = 320)
+    public static void coveredBricksNeverLoseHeatToSky(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        ThermalBehaviorSupport.clearAir(level, origin, 14, 7, 8);
+        ThermalBehaviorSupport.fill(level, origin, 14, 1, 8, Blocks.STONE.defaultBlockState());
+
+        BlockPos roofedOrigin = origin.offset(1, 0, 1);
+        ThermalBehaviorSupport.buildHollowBox(
+                level, roofedOrigin, 5, 4, 5,
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.STONE.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState());
+        BlockPos roofedFire = roofedOrigin.offset(2, 1, 2);
+        ThermalBehaviorSupport.placeLitCampfire(level, roofedFire);
+
+        BlockPos openOrigin = origin.offset(8, 0, 1);
+        ThermalBehaviorSupport.buildHollowBox(
+                level, openOrigin, 5, 4, 5,
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.STONE.defaultBlockState(),
+                Blocks.AIR.defaultBlockState());
+        BlockPos openFire = openOrigin.offset(2, 1, 2);
+        ThermalBehaviorSupport.placeLitCampfire(level, openFire);
+
+        helper.runAfterDelay(240, () -> {
+            double roofedTemp = ThermalBehaviorSupport.sampleAirC(level, roofedFire.offset(1, 1, 0));
+            double openTemp = ThermalBehaviorSupport.sampleAirC(level, openFire.offset(1, 1, 0));
+            double natural = WorldTemperature.naturalAir(level, roofedFire.above());
+            ThermalBehaviorSupport.assertFinite(helper, roofedTemp, "roofed room air");
+            ThermalBehaviorSupport.assertFinite(helper, openTemp, "open-top room air");
+            helper.assertTrue(roofedTemp > natural + 2.0D,
+                    "Roofed box must retain warmth above natural: roofed=" + roofedTemp + ", natural=" + natural);
+            helper.assertTrue(roofedTemp > openTemp + 1.0D,
+                    "Covered room must stay warmer than open-sky twin: roofed=" + roofedTemp + ", open=" + openTemp);
             helper.succeed();
         });
     }

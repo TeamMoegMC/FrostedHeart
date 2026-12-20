@@ -5,6 +5,7 @@ import com.google.gson.Gson;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.ThermalLoadTelemetry;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftEnvironmentCapture;
 import com.teammoeg.frostedheart.util.mixin.ICampfireExtra;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
@@ -58,6 +59,8 @@ public final class ThermalNetworkLoadServer {
     private static final boolean RECOVERY_RETURN_HOME = Boolean.getBoolean("frostedheart.thermalLoad.recoveryReturnHome");
     /** Scout trips cycle through the first this-many trip sites; 0 sends every trip to new terrain. */
     private static final int SCOUT_SITES = Integer.getInteger("frostedheart.thermalLoad.scoutSites", 0);
+    private static final boolean OUTDOOR = Boolean.getBoolean("frostedheart.thermalLoad.outdoor");
+    private static final int FORCED_WIND = Integer.getInteger("frostedheart.thermalLoad.wind", -1);
     private static final int WIDTH = SOURCE_SIDE * 4, HEIGHT = 7;
     private static final boolean LIFECYCLE_TRACE = Boolean.getBoolean("frostedheart.thermalLoad.lifecycleTrace");
     private static final java.util.concurrent.ArrayBlockingQueue<String> lifecycleEvents = LIFECYCLE_TRACE ? new java.util.concurrent.ArrayBlockingQueue<>(4096) : null;
@@ -431,7 +434,8 @@ public final class ThermalNetworkLoadServer {
             for (int budget = 0; budget < 512 && buildBase < BASES; budget++) {
                 if (buildCell == 0) { forceBase(buildBase, true); forcedBases++; }
                 int side = WIDTH + 1, x = buildCell % side, z = buildCell / side % side, y = buildCell / (side * side);
-                var block = x == 0 || x == WIDTH || z == 0 || z == WIDTH || y == 0 || y == HEIGHT ? Blocks.STONE : Blocks.AIR;
+                boolean solid = OUTDOOR ? (y == 0) : (x == 0 || x == WIDTH || z == 0 || z == WIDTH || y == 0 || y == HEIGHT);
+                var block = solid ? Blocks.STONE : Blocks.AIR;
                 level.setBlockAndUpdate(origin(buildBase).offset(x, y, z), block.defaultBlockState());
                 if (++buildCell == side * side * (HEIGHT + 1)) { buildBase++; buildCell = 0; }
             }
@@ -473,11 +477,22 @@ public final class ThermalNetworkLoadServer {
                 var fire = fires.get(ignited);
                 level.setBlockAndUpdate(fire, level.getBlockState(fire).setValue(CampfireBlock.LIT, true));
             }
-            if (ignited == fires.size()) { ignitionCompletedTick = level.getGameTime(); phaseTicks = 0; }
+            if (ignited == fires.size()) {
+                ignitionCompletedTick = level.getGameTime();
+                phaseTicks = 0;
+                if (FORCED_WIND >= 0) {
+                    MinecraftThermalInput.setWindScaleOverride(level,
+                            MinecraftEnvironmentCapture.windScaleForWindLevel(FORCED_WIND));
+                }
+            }
         } else if (phase == Phase.WARMUP && phaseTicks >= 200) {
             var publication = ThermalLoadTelemetry.airReadProbe(level);
             if (publication == null) {
                 throw new IllegalStateException("The real fueled workload has not created its runtime");
+            }
+            if (FORCED_WIND >= 0) {
+                MinecraftThermalInput.setWindScaleOverride(level,
+                        MinecraftEnvironmentCapture.windScaleForWindLevel(FORCED_WIND));
             }
             runtimeKind = "fixed_cell_enthalpy";
             measurementStartedTick = level.getGameTime();
@@ -894,7 +909,9 @@ public final class ThermalNetworkLoadServer {
         double seconds = startedNanos == 0 ? 0 : (System.nanoTime() - startedNanos) / 1e9;
         result.put("phase", phase.name()); result.put("pid", ProcessHandle.current().pid()); result.put("elapsedSeconds", seconds);
         result.put("runtime", runtimeKind); result.put("readyTick", readyTick); result.put("ignitionStartedTick", ignitionStartedTick);
-        result.put("workloadProfile", "join_then_ignite_with_comparison_points");
+        result.put("workloadProfile", OUTDOOR ? "outdoor_join_then_ignite_with_comparison_points" : "join_then_ignite_with_comparison_points");
+        result.put("outdoor", OUTDOOR);
+        result.put("forcedWind", FORCED_WIND);
         result.put("ignitionCompletedTick", ignitionCompletedTick); result.put("measurementStartedTick", measurementStartedTick);
         result.put("warmupTicksAfterIgnition", measurementStartedTick - ignitionCompletedTick); result.put("sourcesIgnited", ignited);
         result.put("measuredTicks", measuredTicks); result.put("achievedTps", seconds == 0 ? 0 : measuredTicks / seconds);

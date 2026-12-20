@@ -49,7 +49,7 @@ public final class MinecraftEnvironmentCapture implements AutoCloseable {
     private static final int MAX_COVER_COLUMNS_PER_TICK = 64;
     private static final double NATURAL_DELTA_C = 0.25D;
     private static final double CLIMATE_DELTA_C = 0.05D;
-    private static final double WIND_GAIN = 0.8D;
+    private static final double WIND_GAIN = 1.5D;
     private static final double WIND_SCALE_DELTA = 0.05D;
 
     private final ServerLevel level;
@@ -62,10 +62,31 @@ public final class MinecraftEnvironmentCapture implements AutoCloseable {
     private int refreshCursor;
     private long nextWindRefreshTick;
     private double capturedWindScale = Double.NaN;
+    private double windScaleOverride = Double.NaN;
 
     public MinecraftEnvironmentCapture(ServerLevel level, NaturalProfiles profiles) {
         this.level = level;
         this.profiles = profiles;
+    }
+
+    public static double windScaleForWindLevel(int windLevel) {
+        double clamped = Math.max(0.0D, Math.min(100.0D, windLevel));
+        return 1.0D + WIND_GAIN * clamped / 100.0D;
+    }
+
+    public void setWindScaleOverride(double scale) {
+        if (Double.isFinite(scale) && scale > 0.0D) {
+            this.windScaleOverride = scale;
+        } else {
+            this.windScaleOverride = Double.NaN;
+        }
+        this.capturedWindScale = Double.NaN;
+        this.nextWindRefreshTick = Long.MIN_VALUE;
+    }
+
+    public void resetWindScale() {
+        this.capturedWindScale = Double.NaN;
+        this.nextWindRefreshTick = Long.MIN_VALUE;
     }
 
     public Captured capture(long sectionKey, LevelChunk chunk, long residentBrickMask) {
@@ -261,12 +282,14 @@ public final class MinecraftEnvironmentCapture implements AutoCloseable {
     public void tick(long gameTick, TiledThermalField field) {
         if (gameTick >= nextWindRefreshTick) {
             nextWindRefreshTick = gameTick + REFRESH_INTERVAL_TICKS;
-            double windScale = 1.0D + WIND_GAIN
-                    * Math.max(0.0D, Math.min(100.0D, WorldTemperature.wind(level))) / 100.0D;
+            double windScale = Double.isFinite(windScaleOverride)
+                    ? windScaleOverride
+                    : windScaleForWindLevel(WorldTemperature.wind(level));
             if (Double.isNaN(capturedWindScale) || Math.abs(capturedWindScale - windScale) >= WIND_SCALE_DELTA) {
-                capturedWindScale = windScale;
-                if (field.idle()) {
-                    field.windScale(windScale);
+                if (field.idle() && field.windScale(windScale)) {
+                    capturedWindScale = windScale;
+                } else {
+                    nextWindRefreshTick = gameTick;
                 }
             }
         }

@@ -32,6 +32,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft.Min
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft.RadiantSurfaceCache;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.ThermalMemoryBudget;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalDimensionWorker;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftEnvironmentCapture;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalExchangeKernel;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
 import com.teammoeg.frostedheart.content.climate.thermal.source.ThermalHeatStep;
@@ -79,6 +80,7 @@ public final class ThermalHeadlessValidationMain {
         runCheck("dormantMidTransitionClassifier", ThermalHeadlessValidationMain::checkDormantMidTransitionClassifier, failures);
         runCheck("tier4SolidTargetInspectionAndNonDeferrableStep", ThermalHeadlessValidationMain::checkTier4SolidTargetInspectionAndNonDeferrableStep, failures);
         runCheck("radiantSurfaceCacheAndNearFieldKernel", ThermalHeadlessValidationMain::checkRadiantSurfaceCacheAndNearFieldKernel, failures);
+        runCheck("skyAndLateralFarFieldConductance", ThermalHeadlessValidationMain::checkSkyAndLateralFarFieldConductance, failures);
         runCheck("weakReferenceChunkGcCheck", ThermalHeadlessValidationMain::checkWeakReferenceChunkGc, failures);
 
         if (!failures.isEmpty()) {
@@ -1421,6 +1423,221 @@ public final class ThermalHeadlessValidationMain {
         }
         if (!(skySum > 0.0D && skySum < 0.05D)) {
             throw new AssertionError("Single distant block must keep small unscaled weight: " + skySum);
+        }
+    }
+
+    private static void checkSkyAndLateralFarFieldConductance() {
+        assertNear(1.0D, MinecraftEnvironmentCapture.windScaleForWindLevel(0), 1e-12, "calm wind scale");
+        assertNear(1.75D, MinecraftEnvironmentCapture.windScaleForWindLevel(50), 1e-12, "mid wind scale");
+        assertNear(2.5D, MinecraftEnvironmentCapture.windScaleForWindLevel(100), 1e-12, "blizzard wind scale");
+        assertNear(1.0D, MinecraftEnvironmentCapture.windScaleForWindLevel(-20), 1e-12, "negative wind clamped");
+        assertNear(2.5D, MinecraftEnvironmentCapture.windScaleForWindLevel(250), 1e-12, "high wind clamped");
+
+        ThermalSignatureTable.Builder sigBuilder = ThermalSignatureTable.builder();
+        int airSig = sigBuilder.intern(new ResolvedThermalSignature(100, 0));
+        ThermalSignatureTable signatures = sigBuilder.build();
+        MaterialBoundaryRegistry materials = new MaterialBoundaryRegistry(List.of());
+        int[] allAir = new int[4096];
+        Arrays.fill(allAir, airSig);
+        long section = SectionPos.asLong(0, 0, 0);
+        long centerCell = BlockPos.asLong(1, 1, 1);
+        long singleBrickMask = 1L;
+        byte[] openSky = new byte[256];
+        byte[] coveredSky = new byte[256];
+        Arrays.fill(coveredSky, (byte) 16);
+
+        double calm20NoLat = runSingleBrickSkyCooling(signatures, materials, allAir, section, singleBrickMask,
+                openSky, centerCell, 20.0D, 0.0D, 1.0D);
+        double calm20 = runSingleBrickSkyCooling(signatures, materials, allAir, section, singleBrickMask,
+                openSky, centerCell, 20.0D, 12.0D, 1.0D);
+        double windy20 = runSingleBrickSkyCooling(signatures, materials, allAir, section, singleBrickMask,
+                openSky, centerCell, 20.0D, 12.0D, 2.5D);
+        double legacy242 = runSingleBrickSkyCooling(signatures, materials, allAir, section, singleBrickMask,
+                openSky, centerCell, 242.1D, 0.0D, 1.0D);
+        if (!(calm20 > windy20 + 0.5D)) {
+            throw new AssertionError("2.5x wind must cool open-sky brick faster than calm: calm=" + calm20
+                    + ", windy=" + windy20);
+        }
+        if (!(calm20NoLat > legacy242 + 1.0D)) {
+            throw new AssertionError("20 W/K sky must stay warmer than legacy 242.1 W/K sky: calm20NoLat="
+                    + calm20NoLat + ", legacy242=" + legacy242);
+        }
+        if (!(calm20NoLat > calm20 + 0.5D)) {
+            throw new AssertionError("12 W/K lateral far-field must cool cut-off plume: noLat="
+                    + calm20NoLat + ", withLat=" + calm20);
+        }
+
+        // Covered brick (skyY = 16) must stay strictly adiabatic even with sky + lateralSky enabled.
+        try (TiledThermalField covered = new TiledThermalField(
+                new ThermalMemoryBudget(16L << 20), signatures, materials,
+                1_200.0D, 96.0D, 0.0D, 20.0D, 12.0D, 8, 0L, null)) {
+            if (!covered.admit(section, allAir, singleBrickMask, -20.0D, 0L, null)) {
+                throw new AssertionError("Failed to admit covered section");
+            }
+            covered.setSky(section, coveredSky);
+            stepFixedHeat(covered, 1L, 0L, 20L, centerCell, 20_000.0D);
+            double energyBefore = sumBrickAirEnergyJ(covered, 0, 0, 0, 1_200.0D);
+            for (int i = 2; i <= 10; i++) {
+                stepFixedHeat(covered, i, (i - 1L) * 20L, i * 20L, centerCell, 0.0D);
+            }
+            double energyAfter = sumBrickAirEnergyJ(covered, 0, 0, 0, 1_200.0D);
+            assertRelativeNear(energyBefore, energyAfter, RELATIVE_CONSERVATION_TOLERANCE,
+                    "covered brick must not lose heat to sky or lateral far-field");
+        }
+
+        // Sky-exposed lateral far-field (skyConductance = 0, lateralSkyConductance = 12) must cool
+        // symmetrically across -X/+X and -Z/+Z frontiers.
+        try (TiledThermalField lateral = new TiledThermalField(
+                new ThermalMemoryBudget(16L << 20), signatures, materials,
+                1_200.0D, 96.0D, 0.0D, 0.0D, 12.0D, 8, 0L, null)) {
+            if (!lateral.admit(section, allAir, singleBrickMask, -20.0D, 0L, null)) {
+                throw new AssertionError("Failed to admit lateral section");
+            }
+            lateral.setSky(section, openSky);
+            ThermalHeatStep symmetricStep = new ThermalHeatStep() {
+                private final long[] positions = {BlockPos.asLong(1, 1, 1), BlockPos.asLong(2, 1, 2)};
+                @Override public long sequence() { return 1L; }
+                @Override public long fromTick() { return 0L; }
+                @Override public long toTick() { return 20L; }
+                @Override public int size() { return 2; }
+                @Override public long position(int slot) { return positions[slot]; }
+                @Override public int materialGeneration(int slot) { return -1; }
+                @Override public int face(int slot) { return -1; }
+                @Override public double joules(int slot) { return 10_000.0D; }
+                @Override public double pendingJoules(int slot) { return 0.0D; }
+                @Override public void defer(int slot, double deferred) { }
+                @Override public void commit() { }
+                @Override public void cancel() { }
+            };
+            if (!lateral.begin(symmetricStep)) {
+                throw new AssertionError("Failed to begin symmetric lateral step");
+            }
+            while (!lateral.advance(Long.MAX_VALUE)) {
+            }
+            if (!lateral.commit()) {
+                throw new AssertionError("Failed to commit symmetric lateral step");
+            }
+            double energyAfterHeat = sumBrickAirEnergyJ(lateral, 0, 0, 0, 1_200.0D);
+            for (int i = 2; i <= 11; i++) {
+                stepFixedHeat(lateral, i, (i - 1L) * 20L, i * 20L, centerCell, 0.0D);
+            }
+            double energyAfterCool = sumBrickAirEnergyJ(lateral, 0, 0, 0, 1_200.0D);
+            if (!(energyAfterCool < energyAfterHeat - 1_000.0D)) {
+                throw new AssertionError("Sky-exposed lateral frontier must lose heat sideways: before="
+                        + energyAfterHeat + ", after=" + energyAfterCool);
+            }
+            TiledThermalField.Sample negX = new TiledThermalField.Sample();
+            TiledThermalField.Sample posX = new TiledThermalField.Sample();
+            TiledThermalField.Sample negZ = new TiledThermalField.Sample();
+            TiledThermalField.Sample posZ = new TiledThermalField.Sample();
+            if (!lateral.read(BlockPos.asLong(0, 1, 1), false, negX)
+                    || !lateral.read(BlockPos.asLong(3, 1, 2), false, posX)
+                    || !lateral.read(BlockPos.asLong(1, 1, 0), false, negZ)
+                    || !lateral.read(BlockPos.asLong(2, 1, 3), false, posZ)) {
+                throw new AssertionError("Failed to read lateral symmetry cells");
+            }
+            assertNear(negX.temperatureC(), posX.temperatureC(), 1e-3, "lateral -X/+X symmetry");
+            assertNear(negZ.temperatureC(), posZ.temperatureC(), 1e-3, "lateral -Z/+Z symmetry");
+        }
+
+        // A frozen active lateral neighbor must NOT be treated as an open far-field frontier.
+        long neighborEast = SectionPos.asLong(1, 0, 0);
+        try (TiledThermalField frozenNeighbor = new TiledThermalField(
+                new ThermalMemoryBudget(16L << 20), signatures, materials,
+                1_200.0D, 96.0D, 0.0D, 0.0D, 12.0D, 8, 0L, null)) {
+            // Brick 3 sits on the +X edge of section (0,0,0), adjacent to brick 0 of section (1,0,0).
+            if (!frozenNeighbor.admit(section, allAir, 1L << 3, -20.0D, 0L, null)) {
+                throw new AssertionError("Failed to admit west section");
+            }
+            if (!frozenNeighbor.admit(neighborEast, allAir, 1L, -20.0D, 0L, null)) {
+                throw new AssertionError("Failed to admit east section");
+            }
+            // Only interior +X face columns of brick 3 (x=15, z=1..2) are sky-exposed; other columns covered.
+            byte[] eastEdgeSky = new byte[256];
+            Arrays.fill(eastEdgeSky, (byte) 16);
+            for (int z = 1; z <= 2; z++) {
+                eastEdgeSky[15 | (z << 4)] = 0;
+            }
+            frozenNeighbor.setSky(section, eastEdgeSky);
+            frozenNeighbor.freeze(neighborEast);
+            long eastFaceCell = BlockPos.asLong(15, 1, 1);
+            stepFixedHeat(frozenNeighbor, 1L, 0L, 20L, eastFaceCell, 10_000.0D);
+            double energyBefore = sumBrickAirEnergyJ(frozenNeighbor, 12, 0, 0, 1_200.0D);
+            for (int i = 2; i <= 8; i++) {
+                stepFixedHeat(frozenNeighbor, i, (i - 1L) * 20L, i * 20L, eastFaceCell, 0.0D);
+            }
+            double energyAfter = sumBrickAirEnergyJ(frozenNeighbor, 12, 0, 0, 1_200.0D);
+            assertRelativeNear(energyBefore, energyAfter, RELATIVE_CONSERVATION_TOLERANCE,
+                    "frozen active lateral neighbor must not leak heat to far-field");
+        }
+    }
+
+    private static double sumBrickAirEnergyJ(
+            TiledThermalField field, int baseX, int baseY, int baseZ, double airCapacity) {
+        double sum = 0.0D;
+        TiledThermalField.Sample sample = new TiledThermalField.Sample();
+        for (int dy = 0; dy < 4; dy++) {
+            for (int dz = 0; dz < 4; dz++) {
+                for (int dx = 0; dx < 4; dx++) {
+                    if (!field.read(BlockPos.asLong(baseX + dx, baseY + dy, baseZ + dz), false, sample)) {
+                        throw new AssertionError("Failed to read air cell in brick sum");
+                    }
+                    sum += sample.temperatureC() * airCapacity;
+                }
+            }
+        }
+        return sum;
+    }
+
+    private static double runSingleBrickSkyCooling(
+            ThermalSignatureTable signatures,
+            MaterialBoundaryRegistry materials,
+            int[] allAir,
+            long section,
+            long brickMask,
+            byte[] sky,
+            long heatCell,
+            double skyConductance,
+            double lateralSkyConductance,
+            double windScale) {
+        try (TiledThermalField field = new TiledThermalField(
+                new ThermalMemoryBudget(16L << 20), signatures, materials,
+                1_200.0D, 96.0D, 0.0D, skyConductance, lateralSkyConductance, 8, 0L, null)) {
+            if (!field.admit(section, allAir, brickMask, -20.0D, 0L, null)) {
+                throw new AssertionError("Failed to admit sky cooling test section");
+            }
+            field.setSky(section, sky);
+            field.windScale(windScale);
+            for (int i = 1; i <= 60; i++) {
+                stepFixedHeat(field, i, (i - 1L) * 20L, i * 20L, heatCell, 6_400.0D);
+            }
+            return sumBrickAirEnergyJ(field, 0, 0, 0, 1_200.0D) / (64.0D * 1_200.0D);
+        }
+    }
+
+    private static void stepFixedHeat(
+            TiledThermalField field, long seq, long fromTick, long toTick, long pos, double joules) {
+        ThermalHeatStep step = new ThermalHeatStep() {
+            @Override public long sequence() { return seq; }
+            @Override public long fromTick() { return fromTick; }
+            @Override public long toTick() { return toTick; }
+            @Override public int size() { return joules > 0.0D ? 1 : 0; }
+            @Override public long position(int slot) { return pos; }
+            @Override public int materialGeneration(int slot) { return -1; }
+            @Override public int face(int slot) { return -1; }
+            @Override public double joules(int slot) { return joules; }
+            @Override public double pendingJoules(int slot) { return 0.0D; }
+            @Override public void defer(int slot, double deferred) { }
+            @Override public void commit() { }
+            @Override public void cancel() { }
+        };
+        if (!field.begin(step)) {
+            throw new AssertionError("Failed to begin step " + seq);
+        }
+        while (!field.advance(Long.MAX_VALUE)) {
+        }
+        if (!field.commit()) {
+            throw new AssertionError("Failed to commit step " + seq);
         }
     }
 

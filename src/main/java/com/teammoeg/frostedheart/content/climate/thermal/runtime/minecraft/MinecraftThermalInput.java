@@ -101,6 +101,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
     private static final int MAX_DISCOVERY_BLOCK_ENTITIES_PER_TICK = 64;
     private static final int MAX_WORKER_RESTARTS = 3;
     private static final double SKY_REFERENCE_OPENING_AREA = 32.0D;
+    private static final double LATERAL_FAR_FIELD_RADIUS_BLOCKS = 8.0D;
     static final int GAMEPLAY_ITEM_ENVIRONMENT_SAMPLES_PER_TICK = 64;
 
     private static final ThermalMemoryBudget MEMORY = new ThermalMemoryBudget(() ->
@@ -256,6 +257,9 @@ public final class MinecraftThermalInput implements AutoCloseable {
         long initialTick = level.getGameTime();
         MinecraftThermalProfiles.Tuning tuning = profiles.tuning();
         double skyConductance = tuning.farFieldConductanceWPerK() / SKY_REFERENCE_OPENING_AREA;
+        double lateralSkyConductance = skyConductance > 0.0D
+                ? tuning.airMixingWPerBlockK() / LATERAL_FAR_FIELD_RADIUS_BLOCKS
+                : 0.0D;
         this.field = new TiledThermalField(
                 MEMORY.createCategory(),
                 profiles.signatures(),
@@ -264,6 +268,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 tuning.airMixingWPerBlockK(),
                 0.0D,
                 skyConductance,
+                lateralSkyConductance,
                 MAXIMUM_SECTIONS,
                 initialTick,
                 naturalProfiles);
@@ -424,6 +429,9 @@ public final class MinecraftThermalInput implements AutoCloseable {
             failedWorker.close();
             MinecraftThermalProfiles.Tuning tuning = profiles.tuning();
             double skyConductance = tuning.farFieldConductanceWPerK() / SKY_REFERENCE_OPENING_AREA;
+            double lateralSkyConductance = skyConductance > 0.0D
+                    ? tuning.airMixingWPerBlockK() / LATERAL_FAR_FIELD_RADIUS_BLOCKS
+                    : 0.0D;
             field = new TiledThermalField(
                     MEMORY.createCategory(),
                     profiles.signatures(),
@@ -432,10 +440,12 @@ public final class MinecraftThermalInput implements AutoCloseable {
                     tuning.airMixingWPerBlockK(),
                     0.0D,
                     skyConductance,
+                    lateralSkyConductance,
                     MAXIMUM_SECTIONS,
                     gameTick,
                     naturalProfiles);
             worker = new ThermalDimensionWorker(level.dimension().location().getPath(), field);
+            environment.resetWindScale();
             residency.close();
             residency = new SectionResidencyManager(level, this, profiles, field, MEMORY, MAXIMUM_SECTIONS, environment);
             physicalSources.markAllRadiantSurfacesDirty();
@@ -2026,6 +2036,14 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 generationTick = tick;
                 size = 0;
             }
+        }
+    }
+
+    static void setWindScaleOverride(ServerLevel level, double scale) {
+        MinecraftThermalInput instance = active(level);
+        if (instance != null) {
+            instance.requireMainThread();
+            instance.environment.setWindScaleOverride(scale);
         }
     }
 }

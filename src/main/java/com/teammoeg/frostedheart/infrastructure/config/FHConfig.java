@@ -301,8 +301,8 @@ public class FHConfig {
 					.comment("Enable the local 4x air mixing boost around eligible heat source outlets.")
 					.define("enableHeatSourceAirMixing", true);
 				farFieldConductanceWPerK = builder
-					.comment("Base conductance from exposed Air boundaries to natural temperature in W/K.")
-					.defineInRange("farFieldConductanceWPerK", 7_747.2298793470545D, 0.001D, 1.0e9D);
+					.comment("Base conductance from exposed Air boundaries to natural temperature in W/K (divided by 32 m^2 reference opening area; default 640 gives 20 W/K per open-sky face).")
+					.defineInRange("farFieldConductanceWPerK", 640.0D, 0.001D, 1.0e9D);
 				campfirePowerW = builder
 					.comment("Total thermal power of a lit campfire in W.")
 					.defineInRange("campfirePowerW", 8_000.0D, 0.0D, 1.0e9D);
@@ -2465,13 +2465,17 @@ public class FHConfig {
 
 	private static boolean migrateDormantHalfLifeDefaults() {
 		Common.ThermalRuntime runtime = COMMON.THERMAL_RUNTIME;
-		if (runtime.dormantHalfLifeConfigVersion.get() >= 2) {
+		int version = runtime.dormantHalfLifeConfigVersion.get();
+		if (version >= 3) {
 			return false;
 		}
-		if (Double.compare(runtime.dormantTemperatureHalfLifeSeconds.get(), 30.0D) == 0) {
+		if (version < 2 && Double.compare(runtime.dormantTemperatureHalfLifeSeconds.get(), 30.0D) == 0) {
 			runtime.dormantTemperatureHalfLifeSeconds.set(1_800.0D);
 		}
-		runtime.dormantHalfLifeConfigVersion.set(2);
+		if (version < 3 && Math.abs(runtime.farFieldConductanceWPerK.get() - 7_747.2298793470545D) <= 1e-6D) {
+			runtime.farFieldConductanceWPerK.set(640.0D);
+		}
+		runtime.dormantHalfLifeConfigVersion.set(3);
 		return true;
 	}
 

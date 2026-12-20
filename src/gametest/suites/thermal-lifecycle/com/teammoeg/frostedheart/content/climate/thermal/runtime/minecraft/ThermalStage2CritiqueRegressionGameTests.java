@@ -367,9 +367,9 @@ public final class ThermalStage2CritiqueRegressionGameTests {
                     helper.assertTrue(!field.hasPendingGeometryChange(sec),
                             "Tile should have clean geometry after cut commit before edit");
 
-                    // 1. Partial shrink case: one brick cold, one brick warm, plus a pending block edit.
-                    field.restoreIdleAirBricks(sec, coldBrickBit, (brick, cell, naturalC) -> naturalC, false);
+                    // 1. Partial shrink case: one brick warm, all others (including coldBrickBit) cold, plus a pending block edit.
                     long keepBrickBit = Long.lowestOneBit(allocated & ~coldBrickBit);
+                    field.restoreIdleAirBricks(sec, allocated & ~keepBrickBit, (brick, cell, naturalC) -> naturalC, false);
                     field.restoreIdleAirBricks(sec, keepBrickBit, (brick, cell, naturalC) -> naturalC + 20.0D, false);
                     TiledThermalField.ResidencyAnalysis preAnalysis = new TiledThermalField.ResidencyAnalysis();
                     field.analyzeSectionResidency(sec, 0.5D, 0.2D, preAnalysis);
@@ -399,7 +399,8 @@ public final class ThermalStage2CritiqueRegressionGameTests {
                         helper.assertTrue(!field.hasPendingGeometryChange(sec),
                                 "Geometry change must clear after subsequent cut commit");
                         long postTick = level.getGameTime();
-                        field.restoreIdleAirBricks(sec, coldBrickBit, (brick, cell, naturalC) -> naturalC, false);
+                        long currentAllocated = field.allocatedBricks(sec);
+                        field.restoreIdleAirBricks(sec, currentAllocated & ~keepBrickBit, (brick, cell, naturalC) -> naturalC, false);
                         residency.maintain(sources, postTick);
                         residency.maintain(sources, postTick + 1L);
                         residency.maintain(sources, postTick + 2L);
