@@ -135,6 +135,19 @@ public final class MaterialSectionState {
         return brickMask;
     }
 
+    public long wakeBrickMask() {
+        long mask = 0L;
+        for (int i = 0; i < positions.length; i++) {
+            MaterialThermalLaw law = laws[paletteIndexes[i]];
+            if (Double.isFinite(law.freshTemperatureC()) || branches[i] == MaterialThermalLaw.HEATING) {
+                int local = Short.toUnsignedInt(positions[i]);
+                int brick = (local & 15) >>> 2 | ((local >>> 4 & 15) >>> 2) << 2 | ((local >>> 8) >>> 2) << 4;
+                mask |= 1L << brick;
+            }
+        }
+        return mask;
+    }
+
     /** A bounded scan records removals; publication copies survivors once and preserves their clocks. */
     public final class Retirement {
         private final long eligibleBricks, tick;

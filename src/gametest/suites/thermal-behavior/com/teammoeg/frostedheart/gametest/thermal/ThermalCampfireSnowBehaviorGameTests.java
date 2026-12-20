@@ -18,18 +18,30 @@
  */
 package com.teammoeg.frostedheart.gametest.thermal;
 
+import com.teammoeg.frostedheart.content.climate.ClimateBlockUpdates;
+import com.teammoeg.frostedheart.content.climate.SnowAccumulationRules;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
+import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticField;
+import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalFieldKey;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftGameplayFields;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftThermalSectionAttachment;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.ThermalSectionTracker;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -298,5 +310,130 @@ public final class ThermalCampfireSnowBehaviorGameTests {
                     "Covered room must stay warmer than open-sky twin: roofed=" + roofedTemp + ", open=" + openTemp);
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_campfire_brick_boundary_snow", timeoutTicks = 120)
+    public static void campfireDoesNotBlockLightMeltSnowAcrossBrickBoundary(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        ThermalBehaviorSupport.clearAir(level, origin, 14, 6, 10);
+        ThermalBehaviorSupport.fill(level, origin, 14, 1, 10, Blocks.STONE.defaultBlockState());
+
+        BlockState fiveLayers = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 5);
+        for (int dx = 0; dx <= 9; dx++) {
+            for (int dz = 0; dz <= 9; dz++) {
+                level.setBlockAndUpdate(origin.offset(dx, 1, dz), fiveLayers);
+            }
+        }
+
+        BlockPos fire = origin.offset(5, 1, 5);
+        ThermalBehaviorSupport.placeLitCampfire(level, fire);
+
+        BlockPos openAcrossBoundary = fire.east(3);
+        BlockPos shelteredAcrossBoundary = fire.south(3);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                level.setBlockAndUpdate(shelteredAcrossBoundary.offset(dx, 3, dz), Blocks.STONE.defaultBlockState());
+            }
+        }
+
+        BlockPos glowstoneSnow = origin.offset(12, 1, 5);
+        BlockPos glowstonePos = origin.offset(13, 1, 5);
+        level.setBlockAndUpdate(glowstoneSnow, fiveLayers);
+        level.setBlockAndUpdate(glowstonePos, Blocks.GLOWSTONE.defaultBlockState());
+
+        ThermalFieldKey coldFieldKey = new ThermalFieldKey(
+                new ResourceLocation("frostedheart", "campfire_brick_boundary_cold"), 0, origin.asLong(), 0);
+        MinecraftGameplayFields.upsertSphere(
+                level,
+                coldFieldKey,
+                10_000,
+                ThermalAnalyticField.CombineMode.OVERRIDE,
+                origin.getX() + 7.5D,
+                origin.getY() + 1.5D,
+                origin.getZ() + 5.5D,
+                16.0D,
+                -50.0D);
+
+        helper.runAfterDelay(40, () -> {
+            try {
+                LevelChunk openChunk = level.getChunkAt(openAcrossBoundary);
+                LevelChunk shelteredChunk = level.getChunkAt(shelteredAcrossBoundary);
+                LevelChunk glowstoneChunk = level.getChunkAt(glowstoneSnow);
+
+                helper.assertTrue(level.getBrightness(LightLayer.BLOCK, openAcrossBoundary) > 11,
+                        "Campfire at d=3 across brick boundary must light snow above 11");
+                helper.assertTrue(level.getBrightness(LightLayer.BLOCK, shelteredAcrossBoundary) > 11,
+                        "Campfire at d=3 must light sheltered snow above 11");
+                helper.assertTrue(level.getBrightness(LightLayer.BLOCK, glowstoneSnow) > 11,
+                        "Distant glowstone must light adjacent snow above 11");
+                helper.assertTrue(!SnowAccumulationRules.isManagedSurfaceSnow(
+                        level, shelteredChunk, shelteredAcrossBoundary, level.getBlockState(shelteredAcrossBoundary)),
+                        "Roofed snow fixture must exercise sheltered snow path");
+
+                helper.assertTrue(!isResidentInBrick(openChunk, openAcrossBoundary),
+                        "Open d=3 snow across 4x4 brick boundary should be in an unadmitted brick at -50 C");
+                helper.assertTrue(!isResidentInBrick(shelteredChunk, shelteredAcrossBoundary),
+                        "Sheltered d=3 snow across 4x4 brick boundary should be in an unadmitted brick at -50 C");
+
+                helper.assertTrue(MinecraftThermalInput.isThermallyManagedSnow(level, openChunk, openAcrossBoundary),
+                        "Unadmitted brick within campfire range must still be thermally managed");
+                helper.assertTrue(MinecraftThermalInput.isThermallyManagedSnow(level, shelteredChunk, shelteredAcrossBoundary),
+                        "Sheltered snow in unadmitted brick within campfire range must still be thermally managed");
+                helper.assertTrue(!MinecraftThermalInput.isThermallyManagedSnow(level, glowstoneChunk, glowstoneSnow),
+                        "Snow beside distant non-physical glowstone must not be thermally managed");
+
+                for (int step = 0; step < 20; step++) {
+                    ClimateBlockUpdates.tickAfterThunder(level, openChunk, 64);
+                    BlockState openState = level.getBlockState(openAcrossBoundary);
+                    if (openState.is(Blocks.SNOW)) {
+                        ClimateBlockUpdates.tickSnowLayer(openState, level, openAcrossBoundary);
+                        SnowAccumulationRules.tryBlockLightThaw(level, openChunk, openAcrossBoundary, openState);
+                    }
+                    BlockState shelteredState = level.getBlockState(shelteredAcrossBoundary);
+                    if (shelteredState.is(Blocks.SNOW)) {
+                        ClimateBlockUpdates.tickSnowLayer(shelteredState, level, shelteredAcrossBoundary);
+                        SnowAccumulationRules.tryBlockLightThaw(level, shelteredChunk, shelteredAcrossBoundary, shelteredState);
+                    }
+                }
+
+                BlockState openAfter = level.getBlockState(openAcrossBoundary);
+                int openLayers = openAfter.is(Blocks.SNOW) ? openAfter.getValue(SnowLayerBlock.LAYERS) : 0;
+                BlockState shelteredAfter = level.getBlockState(shelteredAcrossBoundary);
+                int shelteredLayers = shelteredAfter.is(Blocks.SNOW) ? shelteredAfter.getValue(SnowLayerBlock.LAYERS) : 0;
+                helper.assertTrue(openLayers == 5,
+                        "Open snow across 4x4 brick boundary must not block-light melt at -50 C: layers=" + openLayers);
+                helper.assertTrue(shelteredLayers == 5,
+                        "Sheltered snow across 4x4 brick boundary must not block-light melt at -50 C: layers=" + shelteredLayers);
+
+                for (int step = 0; step < 5; step++) {
+                    BlockState current = level.getBlockState(glowstoneSnow);
+                    if (current.is(Blocks.SNOW)) {
+                        ClimateBlockUpdates.tickSnowLayer(current, level, glowstoneSnow);
+                    }
+                }
+                BlockState glowstoneAfter = level.getBlockState(glowstoneSnow);
+                int glowstoneLayers = glowstoneAfter.is(Blocks.SNOW) ? glowstoneAfter.getValue(SnowLayerBlock.LAYERS) : 0;
+                helper.assertTrue(glowstoneLayers < 5,
+                        "Distant glowstone must keep block-light snow thaw: layers=" + glowstoneLayers);
+
+                level.setBlockAndUpdate(fire, Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, false));
+                helper.assertTrue(!MinecraftThermalInput.isThermallyManagedSnow(level, openChunk, openAcrossBoundary),
+                        "Extinguished campfire must release unadmitted snow back to unmanaged state");
+                helper.succeed();
+            } finally {
+                MinecraftGameplayFields.remove(level, coldFieldKey);
+            }
+        });
+    }
+
+    private static boolean isResidentInBrick(LevelChunk chunk, BlockPos position) {
+        int localBlock = (position.getX() & 15)
+                | ((position.getZ() & 15) << 4)
+                | ((position.getY() & 15) << 8);
+        LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(position.getY()));
+        ThermalSectionTracker owner = ((MinecraftThermalSectionAttachment) (Object) section)
+                .frostedheart$getThermalInputOwner();
+        return owner != null && owner.ownsMaterialPosition(localBlock);
     }
 }

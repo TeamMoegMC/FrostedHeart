@@ -50,6 +50,13 @@ public record MaterialThermalLaw(
         return new MaterialThermalLaw(capacityJPerK, 0, null, null);
     }
 
+    public MaterialThermalLaw withoutCooling() {
+        if (cooling == null) {
+            return this;
+        }
+        return new MaterialThermalLaw(capacityJPerK, offsetJ, heating, null, freshTemperatureC);
+    }
+
     public double enthalpyAtTemperature(double temperatureC) {
         return offsetJ + capacityJPerK * temperatureC;
     }

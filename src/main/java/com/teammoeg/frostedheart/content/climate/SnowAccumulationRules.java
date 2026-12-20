@@ -658,6 +658,9 @@ public final class SnowAccumulationRules {
         if (!state.is(Blocks.SNOW) || startChunk == null) {
             return removeLayerDirect(level, position, state, true);
         }
+        if (MinecraftThermalInput.isThermallyManagedSnow(level, startChunk, position)) {
+            return false;
+        }
         int startX = position.getX();
         int posY = position.getY();
         int startZ = position.getZ();

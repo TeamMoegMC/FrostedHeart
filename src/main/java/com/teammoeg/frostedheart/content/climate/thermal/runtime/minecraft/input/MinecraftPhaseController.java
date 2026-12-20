@@ -129,6 +129,19 @@ public final class MinecraftPhaseController {
             if (law.heating() != null
                     && MinecraftGameplayFields.guaranteedFloor(level, position) >= law.heating().transitionTemperatureC()) {
                 MinecraftThermalInput.requestGameplayPhase(level, position, state, MaterialThermalLaw.HEATING);
+            } else if (law.cooling() != null && MinecraftThermalInput.isAmbientPassiveMaterial(level, position)) {
+                double temperature = (float) WorldTemperature.getTempAtBlock(level, position, SURROUNDINGS);
+                MaterialThermalLaw.Transition cooling = law.cooling();
+                if (temperature <= cooling.transitionTemperatureC()) {
+                    StateTransitionData.Edge definition = profiles.transitionData(profileId, false);
+                    if (canTransition(level, position, state, cooling, definition, true)) {
+                        BlockState target = definition.target();
+                        if (setMaterialBlock(level, position, state, target, MaterialSectionState.CAUSE_GAMEPLAY_TRANSITION)) {
+                            playEffect(level, position, definition.effect());
+                            return PhaseAttempt.CHANGED;
+                        }
+                    }
+                }
             }
             return PhaseAttempt.DEFERRED;
         }
@@ -290,6 +303,8 @@ public final class MinecraftPhaseController {
     private static final int MAXIMUM_PROBES_PER_TICK = 64;
     private static final int MAX_REARM_PROBES_PER_CUT = 16;
     private static final long PROBE_GRACE_CUTS = 2L;
+    private static final int QUEUE_CAP_PER_BRANCH = 256;
+    private static final int PER_TILE_PER_ROUND = 8;
 
     private static final byte VETO_NONE = 0;
     private static final byte VETO_RANDOM_TICK_RULE = 1;
@@ -306,7 +321,9 @@ public final class MinecraftPhaseController {
     private final ServerLevel level;
     private final MinecraftThermalProfiles.Snapshot profiles;
     private final int maximumPerTick;
-    private final ArrayDeque<PhaseRequest> pending = new ArrayDeque<>();
+    private final ArrayDeque<PhaseRequest> pendingHeating = new ArrayDeque<>();
+    private final ArrayDeque<PhaseRequest> pendingCooling = new ArrayDeque<>();
+    private final LongOpenHashSet queuedPositions = new LongOpenHashSet();
     private final VetoedPhaseMap vetoed = new VetoedPhaseMap();
     private final Long2ObjectOpenHashMap<FieldVetoSync> pendingFieldVetoSync = new Long2ObjectOpenHashMap<>();
     private final LongOpenHashSet pendingClearSections = new LongOpenHashSet();
@@ -360,26 +377,193 @@ public final class MinecraftPhaseController {
     public void collectFromField(TiledThermalField field, SectionResidencyManager residency) {
         cutNumber++;
         refreshVetoEpoch();
-        pending.clear();
-        field.collectCompletedPhaseRequests((worldPos, sectionKey, generation, profileId, stateId, branch, targetStateId, enthalpyJ, requestSeq) -> {
-            int existingSlot = vetoed.findSlot(worldPos);
-            if (existingSlot >= 0) {
-                if (vetoed.materialGeneration(existingSlot) == generation && vetoed.branch(existingSlot) == branch) {
-                    queueFieldVetoSync(worldPos, generation, branch, true);
-                    return;
-                }
-                vetoed.removeSlot(existingSlot);
-            }
-            pending.addLast(new PhaseRequest(worldPos, sectionKey, generation, profileId, stateId, branch, targetStateId, enthalpyJ, requestSeq));
-        });
         probeVetoed(field, residency);
+        syncFieldVetoes(field);
+        int freeHeating = QUEUE_CAP_PER_BRANCH - pendingHeating.size();
+        if (freeHeating > 0) {
+            field.collectCompletedPhaseRequests(
+                    MaterialThermalLaw.HEATING,
+                    freeHeating,
+                    PER_TILE_PER_ROUND,
+                    queuedPositions::contains,
+                    (worldPos, sectionKey, generation, profileId, stateId, branch, targetStateId, enthalpyJ, requestSeq) ->
+                            acceptCollectedRequest(field, worldPos, sectionKey, generation, profileId, stateId, branch, targetStateId, enthalpyJ, requestSeq));
+        }
+        int freeCooling = QUEUE_CAP_PER_BRANCH - pendingCooling.size();
+        if (freeCooling > 0) {
+            field.collectCompletedPhaseRequests(
+                    MaterialThermalLaw.COOLING,
+                    freeCooling,
+                    PER_TILE_PER_ROUND,
+                    queuedPositions::contains,
+                    (worldPos, sectionKey, generation, profileId, stateId, branch, targetStateId, enthalpyJ, requestSeq) ->
+                            acceptCollectedRequest(field, worldPos, sectionKey, generation, profileId, stateId, branch, targetStateId, enthalpyJ, requestSeq));
+        }
+    }
+
+    private void acceptCollectedRequest(
+            TiledThermalField field,
+            long worldPos,
+            long sectionKey,
+            int generation,
+            int profileId,
+            int stateId,
+            byte branch,
+            int targetStateId,
+            double enthalpyJ,
+            long requestSeq) {
+        int existingSlot = vetoed.findSlot(worldPos);
+        if (existingSlot >= 0) {
+            if (vetoed.materialGeneration(existingSlot) == generation && vetoed.branch(existingSlot) == branch) {
+                field.setPhaseVetoed(worldPos, generation, branch, true);
+                queueFieldVetoSync(worldPos, generation, branch, true);
+                return;
+            }
+            vetoed.removeSlot(existingSlot);
+        }
+        enqueueRequest(new PhaseRequest(worldPos, sectionKey, generation, profileId, stateId, branch, targetStateId, enthalpyJ, requestSeq));
+    }
+
+    private boolean enqueueRequest(PhaseRequest request) {
+        ArrayDeque<PhaseRequest> targetQueue = request.branch() == MaterialThermalLaw.HEATING
+                ? pendingHeating
+                : pendingCooling;
+        if (targetQueue.size() >= QUEUE_CAP_PER_BRANCH) {
+            return false;
+        }
+        if (!queuedPositions.add(request.worldPosition())) {
+            return false;
+        }
+        targetQueue.addLast(request);
+        return true;
+    }
+
+    private PhaseRequest pollQueue(ArrayDeque<PhaseRequest> queue) {
+        PhaseRequest request = queue.pollFirst();
+        if (request != null) {
+            queuedPositions.remove(request.worldPosition());
+        }
+        return request;
+    }
+
+    private void removeQueuedPosition(long worldPos) {
+        if (!queuedPositions.remove(worldPos)) {
+            return;
+        }
+        removePositionFromDeque(pendingHeating, worldPos);
+        removePositionFromDeque(pendingCooling, worldPos);
+    }
+
+    private static void removePositionFromDeque(ArrayDeque<PhaseRequest> queue, long worldPos) {
+        var it = queue.iterator();
+        while (it.hasNext()) {
+            if (it.next().worldPosition() == worldPos) {
+                it.remove();
+            }
+        }
+    }
+
+    private void removeQueuedSection(long sectionKey) {
+        removeSectionFromDeque(pendingHeating, sectionKey);
+        removeSectionFromDeque(pendingCooling, sectionKey);
+    }
+
+    private void removeSectionFromDeque(ArrayDeque<PhaseRequest> queue, long sectionKey) {
+        var it = queue.iterator();
+        while (it.hasNext()) {
+            PhaseRequest request = it.next();
+            if (request.sectionKey() == sectionKey) {
+                it.remove();
+                queuedPositions.remove(request.worldPosition());
+            }
+        }
+    }
+
+    private void removeQueuedBricks(long sectionKey, long droppedBricksMask) {
+        removeBricksFromDeque(pendingHeating, sectionKey, droppedBricksMask);
+        removeBricksFromDeque(pendingCooling, sectionKey, droppedBricksMask);
+    }
+
+    private void removeBricksFromDeque(ArrayDeque<PhaseRequest> queue, long sectionKey, long droppedBricksMask) {
+        var it = queue.iterator();
+        while (it.hasNext()) {
+            PhaseRequest request = it.next();
+            if (request.sectionKey() == sectionKey) {
+                long pos = request.worldPosition();
+                int brick = ((BlockPos.getX(pos) & 15) >>> 2)
+                        | (((BlockPos.getZ(pos) & 15) >>> 2) << 2)
+                        | (((BlockPos.getY(pos) & 15) >>> 2) << 4);
+                if ((droppedBricksMask & (1L << brick)) != 0L) {
+                    it.remove();
+                    queuedPositions.remove(pos);
+                }
+            }
+        }
+    }
+
+    private void removeQueuedChunk(int chunkX, int chunkZ) {
+        removeChunkFromDeque(pendingHeating, chunkX, chunkZ);
+        removeChunkFromDeque(pendingCooling, chunkX, chunkZ);
+    }
+
+    private void removeChunkFromDeque(ArrayDeque<PhaseRequest> queue, int chunkX, int chunkZ) {
+        var it = queue.iterator();
+        while (it.hasNext()) {
+            PhaseRequest request = it.next();
+            long pos = request.worldPosition();
+            if ((BlockPos.getX(pos) >> 4) == chunkX && (BlockPos.getZ(pos) >> 4) == chunkZ) {
+                it.remove();
+                queuedPositions.remove(pos);
+            }
+        }
     }
 
     public void tick(TiledThermalField field, SectionResidencyManager residency) {
+        int heatingShare = Math.min(maximumPerTick, Math.max(1, (maximumPerTick * 3) / 4));
+        if (maximumPerTick > 1 && heatingShare >= maximumPerTick) {
+            heatingShare = maximumPerTick - 1;
+        }
+        int coolingShare = maximumPerTick - heatingShare;
         int mutations = 0;
         int probes = 0;
-        while (mutations < maximumPerTick && probes < MAXIMUM_PROBES_PER_TICK && !pending.isEmpty()) {
-            PhaseRequest request = pending.removeFirst();
+        int heatingMutations = 0;
+        while (heatingMutations < heatingShare
+                && mutations < maximumPerTick
+                && probes < MAXIMUM_PROBES_PER_TICK
+                && !pendingHeating.isEmpty()) {
+            PhaseRequest request = pollQueue(pendingHeating);
+            probes++;
+            if (apply(field, residency, request)) {
+                heatingMutations++;
+                mutations++;
+            }
+        }
+        int coolingMutations = 0;
+        int coolingLimit = pendingHeating.isEmpty() ? maximumPerTick - mutations : coolingShare;
+        while (coolingMutations < coolingLimit
+                && mutations < maximumPerTick
+                && probes < MAXIMUM_PROBES_PER_TICK
+                && !pendingCooling.isEmpty()) {
+            PhaseRequest request = pollQueue(pendingCooling);
+            probes++;
+            if (apply(field, residency, request)) {
+                coolingMutations++;
+                mutations++;
+            }
+        }
+        while (mutations < maximumPerTick
+                && probes < MAXIMUM_PROBES_PER_TICK
+                && !pendingHeating.isEmpty()) {
+            PhaseRequest request = pollQueue(pendingHeating);
+            probes++;
+            if (apply(field, residency, request)) {
+                mutations++;
+            }
+        }
+        while (mutations < maximumPerTick
+                && probes < MAXIMUM_PROBES_PER_TICK
+                && !pendingCooling.isEmpty()) {
+            PhaseRequest request = pollQueue(pendingCooling);
             probes++;
             if (apply(field, residency, request)) {
                 mutations++;
@@ -388,6 +572,7 @@ public final class MinecraftPhaseController {
     }
 
     public void onBlockEdited(long worldPos) {
+        removeQueuedPosition(worldPos);
         int slot = vetoed.findSlot(worldPos);
         if (slot >= 0) {
             int generation = vetoed.materialGeneration(slot);
@@ -403,6 +588,7 @@ public final class MinecraftPhaseController {
     }
 
     public void onPhaseForced(long worldPos) {
+        removeQueuedPosition(worldPos);
         vetoed.removePosition(worldPos);
         pendingFieldVetoSync.remove(worldPos);
     }
@@ -413,6 +599,7 @@ public final class MinecraftPhaseController {
     }
 
     public void onSectionRetired(long sectionKey) {
+        removeQueuedSection(sectionKey);
         vetoed.removeSection(sectionKey);
         pendingClearSections.remove(sectionKey);
         if (!pendingFieldVetoSync.isEmpty()) {
@@ -431,6 +618,7 @@ public final class MinecraftPhaseController {
         if (droppedBricksMask == 0L) {
             return;
         }
+        removeQueuedBricks(sectionKey, droppedBricksMask);
         vetoed.removeBricks(sectionKey, droppedBricksMask);
         if (!pendingFieldVetoSync.isEmpty()) {
             var it = pendingFieldVetoSync.long2ObjectEntrySet().iterator();
@@ -450,6 +638,7 @@ public final class MinecraftPhaseController {
     }
 
     public void onChunkUnload(int chunkX, int chunkZ, int minSectionY, int sectionCount) {
+        removeQueuedChunk(chunkX, chunkZ);
         vetoed.removeChunk(chunkX, chunkZ, minSectionY, sectionCount);
         if (!pendingFieldVetoSync.isEmpty()) {
             var it = pendingFieldVetoSync.long2ObjectEntrySet().iterator();
@@ -463,7 +652,9 @@ public final class MinecraftPhaseController {
     }
 
     public void clear() {
-        pending.clear();
+        pendingHeating.clear();
+        pendingCooling.clear();
+        queuedPositions.clear();
         vetoed.clear();
         pendingFieldVetoSync.clear();
         pendingClearSections.clear();
@@ -559,7 +750,7 @@ public final class MinecraftPhaseController {
                 vetoed.removeSlot(slot);
                 pendingFieldVetoSync.remove(worldPos);
                 field.setPhaseVetoed(worldPos, generation, branch, false);
-                pending.addLast(new PhaseRequest(
+                enqueueRequest(new PhaseRequest(
                         worldPos, sectionKey, generation, profileId, stateId, branch,
                         targetStateId, fieldSample.enthalpyJ(), fieldSample.requestSequence()));
             } else if (reason == VETO_TRANSIENT_STATE) {

@@ -18,10 +18,19 @@
  */
 package com.teammoeg.frostedheart.gametest.thermal;
 
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.DormantChunkThermalState;
+import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MaterialSectionState;
+import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MinecraftThermalChunkAttachment;
+import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.query.ThermalEnvironmentSample;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPhaseController;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftThermalSectionAttachment;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.ThermalSectionTracker;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -30,9 +39,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -172,5 +186,351 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
         DormantChunkThermalState decoded = DormantChunkThermalState.decode(root, chunk.getMinSection(), chunk.getSectionsCount());
         helper.assertTrue(decoded != null || root.isEmpty(), "Empty or encoded v7 state must decode cleanly without throwing");
         helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_cold_cascade_minus29", timeoutTicks = 260)
+    public static void coldDirtAndWaterAtMinus29CDoNotCascade(GameTestHelper helper) {
+        assertColdDirtAndWaterDoNotCascade(helper, -28.85D);
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_cold_cascade_minus53", timeoutTicks = 260)
+    public static void coldDirtAndWaterAtMinus53CDoNotCascade(GameTestHelper helper) {
+        assertColdDirtAndWaterDoNotCascade(helper, -53.0D);
+    }
+
+    private static void assertColdDirtAndWaterDoNotCascade(
+            GameTestHelper helper, double ambientC) {
+        ServerLevel level = helper.getLevel();
+        MinecraftThermalInput.closeActiveLevel(level);
+        int oldRandomTick = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
+        level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(3, level.getServer());
+
+        BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        ThermalBehaviorSupport.clearAir(level, origin, 28, 6, 28);
+        // 28x2x28 dirt pad with a 4-wide water channel starting 2 blocks south of the campfire.
+        ThermalBehaviorSupport.fill(level, origin, 28, 2, 28, Blocks.DIRT.defaultBlockState());
+        for (int x = 0; x < 28; x++) {
+            for (int z = 16; z < 20; z++) {
+                level.setBlockAndUpdate(origin.offset(x, 1, z), Blocks.WATER.defaultBlockState());
+            }
+        }
+
+        BlockPos fire = origin.offset(14, 2, 14);
+        BlockPos nearSnow = fire.east(1);
+        BlockPos nearDirt = fire.offset(3, -1, 0);
+        BlockPos farDirt = origin.offset(26, 1, 14);
+        BlockPos farWater = origin.offset(26, 1, 17);
+
+        boolean hadWorldTemp = WorldTemperature.worldCache.containsKey(level);
+        Float previousWorldTemp = WorldTemperature.worldCache.get(level);
+        float baseNatural = WorldTemperature.naturalAir(level, fire);
+        float baseWorld = previousWorldTemp != null ? previousWorldTemp : WorldTemperature.dimension(level);
+        WorldTemperature.worldCache.put(level, baseWorld + (float) (ambientC - baseNatural));
+
+        double actualNatural = WorldTemperature.naturalAir(level, fire);
+        helper.assertTrue(Math.abs(actualNatural - ambientC) < 1.0D,
+                "Expected naturalAir near " + ambientC + " C, got " + actualNatural);
+
+        level.setBlockAndUpdate(nearSnow, Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 1));
+        ThermalBehaviorSupport.placeLitCampfire(level, fire);
+
+        // Trigger ambient random-tick conversion on resident dirt near the fire mid-run to catch post-conversion spikes.
+        helper.runAfterDelay(50, () -> {
+            LevelChunk nearChunk = level.getChunkAt(nearDirt);
+            BlockState nearState = level.getBlockState(nearDirt);
+            if (nearState.is(Blocks.DIRT)) {
+                MinecraftPhaseController.tryAtRandomTick(level, nearChunk, nearDirt, nearState);
+            }
+        });
+
+        helper.runAfterDelay(180, () -> {
+            try {
+                LevelChunk farDirtChunk = level.getChunkAt(farDirt);
+                LevelChunk farWaterChunk = level.getChunkAt(farWater);
+                boolean farDirtResident = isResidentInBrick(farDirtChunk, farDirt);
+                boolean farWaterResident = isResidentInBrick(farWaterChunk, farWater);
+                double farDirtNatural = WorldTemperature.naturalAir(level, farDirt.above());
+                double farWaterNatural = WorldTemperature.naturalAir(level, farWater.above());
+                double farDirtAirT = ThermalBehaviorSupport.sampleAirC(level, farDirt.above());
+                double farWaterAirT = ThermalBehaviorSupport.sampleAirC(level, farWater.above());
+                MaterialSample nearDirtSample = new MaterialSample();
+                double nearDirtT = WorldTemperature.getTempAtBlock(level, nearDirt, nearDirtSample);
+                BlockState nearSnowAfter = level.getBlockState(nearSnow);
+                MaterialSample nearSnowSample = new MaterialSample();
+                double nearSnowT = nearSnowAfter.isAir()
+                        ? 0.0D
+                        : WorldTemperature.getTempAtBlock(level, nearSnow, nearSnowSample);
+
+                helper.assertTrue(!farDirtResident,
+                        "Distant cold dirt at " + ambientC + " C must not be admitted by cascade");
+                helper.assertTrue(!farWaterResident,
+                        "Distant cold water at " + ambientC + " C must not be admitted by cascade");
+                helper.assertTrue(Math.abs(farDirtAirT - farDirtNatural) < 1.0D,
+                        "Air above distant cold dirt must remain near ambient " + farDirtNatural + " C: got " + farDirtAirT);
+                helper.assertTrue(Math.abs(farWaterAirT - farWaterNatural) < 1.0D,
+                        "Air above distant cold water must remain near ambient " + farWaterNatural + " C: got " + farWaterAirT);
+                helper.assertTrue(level.getBlockState(nearDirt).is(FHBlocks.DIRT_PERMAFROST.get()),
+                        "Mid-run random tick on ambientPassive cold dirt at " + ambientC + " C must convert to permafrost: state="
+                                + level.getBlockState(nearDirt));
+                helper.assertTrue(nearDirtT < actualNatural + 20.0D,
+                        "Converted cold dirt at " + ambientC + " C must not jump +34.55 K: got " + nearDirtT);
+                helper.assertTrue(nearSnowAfter.isAir() || nearSnowT > actualNatural + 8.0D,
+                        "Campfire d=1 snow at " + ambientC + " C must warm strongly or melt: state=" + nearSnowAfter + ", T=" + nearSnowT);
+                helper.succeed();
+            } finally {
+                level.setBlockAndUpdate(fire, Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, false));
+                if (hadWorldTemp) {
+                    WorldTemperature.worldCache.put(level, previousWorldTemp);
+                } else {
+                    WorldTemperature.worldCache.remove(level);
+                }
+                level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(oldRandomTick, level.getServer());
+                MinecraftThermalInput.closeActiveLevel(level);
+            }
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_heating_not_starved", timeoutTicks = 200)
+    public static void heatingSnowNotStarvedByBulkCoolingDirt(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftThermalInput.closeActiveLevel(level);
+        int oldRandomTick = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
+        level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(3, level.getServer());
+
+        BlockPos raw = helper.absolutePos(new BlockPos(0, 8, 0));
+        BlockPos sec0 = new BlockPos(raw.getX() & ~15, raw.getY() & ~15, raw.getZ() & ~15);
+        BlockPos sec2 = sec0.east(32);
+
+        ThermalBehaviorSupport.clearAir(level, sec0, 16, 4, 16);
+        ThermalBehaviorSupport.fill(level, sec0, 16, 1, 16, Blocks.DIRT.defaultBlockState());
+        ThermalBehaviorSupport.clearAir(level, sec2, 8, 4, 8);
+        ThermalBehaviorSupport.fill(level, sec2, 8, 1, 8, Blocks.STONE.defaultBlockState());
+
+        // Seed both sections so sec0 (lower section key) holds bulk cooling dirt and sec2 holds heating snow
+        // centered inside brick (1,0,1) so all 4 d=1 snow blocks are immediately resident.
+        BlockPos coolSeedFire = sec0.offset(8, 1, 8);
+        BlockPos heatSeedFire = sec2.offset(5, 1, 5);
+        BlockPos snow1 = heatSeedFire.east(1);
+        BlockPos snow2 = heatSeedFire.west(1);
+        BlockPos snow3 = heatSeedFire.north(1);
+        BlockPos snow4 = heatSeedFire.south(1);
+
+        boolean hadWorldTemp = WorldTemperature.worldCache.containsKey(level);
+        Float previousWorldTemp = WorldTemperature.worldCache.get(level);
+        float baseNatural = WorldTemperature.naturalAir(level, heatSeedFire);
+        float baseWorld = previousWorldTemp != null ? previousWorldTemp : WorldTemperature.dimension(level);
+        WorldTemperature.worldCache.put(level, baseWorld + (-20.0F - baseNatural));
+
+        ThermalBehaviorSupport.placeLitCampfire(level, coolSeedFire);
+        ThermalBehaviorSupport.placeLitCampfire(level, heatSeedFire);
+        BlockState snowLayer1 = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 1);
+        level.setBlockAndUpdate(snow1, snowLayer1);
+        level.setBlockAndUpdate(snow2, snowLayer1);
+        level.setBlockAndUpdate(snow3, snowLayer1);
+        level.setBlockAndUpdate(snow4, snowLayer1);
+
+        // After sections are resident, arm 180 cooling dirt transitions in sec0 AND 4 heating snow transitions in sec2.
+        helper.runAfterDelay(45, () -> {
+            BlockState dirt = Blocks.DIRT.defaultBlockState();
+            int armedCooling = 0;
+            for (int x = 0; x < 16 && armedCooling < 180; x++) {
+                for (int z = 0; z < 16 && armedCooling < 180; z++) {
+                    BlockPos pos = sec0.offset(x, 0, z);
+                    if (MinecraftThermalInput.requestGameplayPhase(level, pos, dirt, MaterialThermalLaw.COOLING)) {
+                        armedCooling++;
+                    }
+                }
+            }
+            MinecraftThermalInput.requestGameplayPhase(level, snow1, level.getBlockState(snow1), MaterialThermalLaw.HEATING);
+            MinecraftThermalInput.requestGameplayPhase(level, snow2, level.getBlockState(snow2), MaterialThermalLaw.HEATING);
+            MinecraftThermalInput.requestGameplayPhase(level, snow3, level.getBlockState(snow3), MaterialThermalLaw.HEATING);
+            MinecraftThermalInput.requestGameplayPhase(level, snow4, level.getBlockState(snow4), MaterialThermalLaw.HEATING);
+        });
+
+        // Within one cut + a few ticks (40 ticks after arming), all 4 heating snow cells must have melted despite 180 cooling dirt cells ahead.
+        helper.runAfterDelay(90, () -> {
+            try {
+                int melted = 0;
+                if (level.getBlockState(snow1).isAir()) {
+                    melted++;
+                }
+                if (level.getBlockState(snow2).isAir()) {
+                    melted++;
+                }
+                if (level.getBlockState(snow3).isAir()) {
+                    melted++;
+                }
+                if (level.getBlockState(snow4).isAir()) {
+                    melted++;
+                }
+                helper.assertTrue(melted == 4,
+                        "All 4 heating snow cells in sec2 must melt promptly without starving behind sec0 cooling dirt: melted=" + melted);
+                helper.succeed();
+            } finally {
+                level.setBlockAndUpdate(coolSeedFire, Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, false));
+                level.setBlockAndUpdate(heatSeedFire, Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, false));
+                if (hadWorldTemp) {
+                    WorldTemperature.worldCache.put(level, previousWorldTemp);
+                } else {
+                    WorldTemperature.worldCache.remove(level);
+                }
+                level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(oldRandomTick, level.getServer());
+                MinecraftThermalInput.closeActiveLevel(level);
+            }
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_single_section_throughput", timeoutTicks = 180)
+    public static void singleSectionHeatingKeepsFullThroughput(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftThermalInput.closeActiveLevel(level);
+        int oldRandomTick = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
+        level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(3, level.getServer());
+
+        BlockPos raw = helper.absolutePos(new BlockPos(0, 8, 0));
+        BlockPos sec0 = new BlockPos(raw.getX() & ~15, raw.getY() & ~15, raw.getZ() & ~15);
+        ThermalBehaviorSupport.clearAir(level, sec0, 12, 4, 12);
+        ThermalBehaviorSupport.fill(level, sec0, 12, 1, 12, Blocks.STONE.defaultBlockState());
+
+        // Place 4 campfires inside one section so all 40 snow blocks around them are resident.
+        BlockPos fireA = sec0.offset(2, 1, 2);
+        BlockPos fireB = sec0.offset(6, 1, 2);
+        BlockPos fireC = sec0.offset(2, 1, 6);
+        BlockPos fireD = sec0.offset(6, 1, 6);
+        ThermalBehaviorSupport.placeLitCampfire(level, fireA);
+        ThermalBehaviorSupport.placeLitCampfire(level, fireB);
+        ThermalBehaviorSupport.placeLitCampfire(level, fireC);
+        ThermalBehaviorSupport.placeLitCampfire(level, fireD);
+
+        BlockState snow1 = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 1);
+        BlockPos[] snowPositions = new BlockPos[40];
+        int count = 0;
+        for (int x = 0; x < 8 && count < 40; x++) {
+            for (int z = 0; z < 8 && count < 40; z++) {
+                BlockPos pos = sec0.offset(x, 1, z);
+                if (pos.equals(fireA) || pos.equals(fireB) || pos.equals(fireC) || pos.equals(fireD)) {
+                    continue;
+                }
+                level.setBlockAndUpdate(pos, snow1);
+                snowPositions[count++] = pos;
+            }
+        }
+
+        // Wait for residency, then arm all 40 snow cells in this single section at once.
+        helper.runAfterDelay(45, () -> {
+            for (BlockPos pos : snowPositions) {
+                BlockState state = level.getBlockState(pos);
+                if (state.is(Blocks.SNOW)) {
+                    MinecraftThermalInput.requestGameplayPhase(level, pos, state, MaterialThermalLaw.HEATING);
+                }
+            }
+        });
+
+        // One cut (20 ticks) + 15 ticks must melt >= 32 of the 40 cells (single-sweep 8/tile would melt <= 8).
+        helper.runAfterDelay(80, () -> {
+            try {
+                int melted = 0;
+                for (BlockPos pos : snowPositions) {
+                    if (level.getBlockState(pos).isAir()) {
+                        melted++;
+                    }
+                }
+                helper.assertTrue(melted >= 32,
+                        "Single section must drain heating snow at full multi-round throughput (not throttled to 8/cut): melted=" + melted);
+                helper.succeed();
+            } finally {
+                level.setBlockAndUpdate(fireA, Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, false));
+                level.setBlockAndUpdate(fireB, Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, false));
+                level.setBlockAndUpdate(fireC, Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, false));
+                level.setBlockAndUpdate(fireD, Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, false));
+                level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(oldRandomTick, level.getServer());
+                MinecraftThermalInput.closeActiveLevel(level);
+            }
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_dormant_permafrost_no_readmit", timeoutTicks = 160)
+    public static void dormantPermafrostAndOldCascadeAirDoNotRestartCascadeOnReload(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftThermalInput.closeActiveLevel(level);
+        BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        ThermalBehaviorSupport.clearAir(level, origin, 16, 4, 16);
+        ThermalBehaviorSupport.fill(level, origin, 16, 1, 16, Blocks.DIRT.defaultBlockState());
+
+        // 1. Verify dormant -10 C dirt_permafrost (no air, no fresh heat, no HEATING) produces wakeBrickMask == 0.
+        BlockPos pfPos = origin.offset(2, 0, 2);
+        BlockState pfState = FHBlocks.DIRT_PERMAFROST.get().defaultBlockState();
+        level.setBlockAndUpdate(pfPos, pfState);
+        MaterialThermalLaw pfLaw = MinecraftThermalProfiles.materialLaw(pfState);
+        helper.assertTrue(pfLaw != null, "dirt_permafrost must have a thermal law");
+        int localPf = (pfPos.getX() & 15) | ((pfPos.getZ() & 15) << 4) | ((pfPos.getY() & 15) << 8);
+        MaterialSectionState dormantPf = MaterialSectionState.startPhase(
+                null, localPf, Block.getId(pfState), pfLaw, pfLaw.enthalpyAtTemperature(-10.0D),
+                MaterialThermalLaw.SENSIBLE, level.getGameTime());
+        helper.assertTrue(dormantPf.brickMask() != 0L, "Dormant permafrost state must record its brick");
+        helper.assertTrue(dormantPf.wakeBrickMask() == 0L,
+                "Sensible dormant permafrost must NOT wake live residency on chunk reload");
+
+        // 2. Verify passive COOLING dirt also does not wake live residency, whereas fresh lava and HEATING snow do.
+        BlockState dirtState = Blocks.DIRT.defaultBlockState();
+        MaterialThermalLaw dirtLaw = MinecraftThermalProfiles.materialLaw(dirtState);
+        MaterialSectionState dormantCoolingDirt = MaterialSectionState.startPhase(
+                null, localPf, Block.getId(dirtState), dirtLaw, dirtLaw.enthalpyAtTemperature(-20.0D),
+                MaterialThermalLaw.COOLING, level.getGameTime());
+        helper.assertTrue(dormantCoolingDirt.wakeBrickMask() == 0L,
+                "Passive COOLING dirt must NOT wake live residency on chunk reload");
+
+        BlockState lavaState = Blocks.LAVA.defaultBlockState();
+        MaterialThermalLaw lavaLaw = MinecraftThermalProfiles.materialLaw(lavaState);
+        MaterialSectionState dormantLava = MaterialSectionState.startPhase(
+                null, localPf, Block.getId(lavaState), lavaLaw, lavaLaw.enthalpyAtTemperature(1000.0D),
+                MaterialThermalLaw.SENSIBLE, level.getGameTime());
+        helper.assertTrue(dormantLava.wakeBrickMask() != 0L,
+                "Placed fresh-heat lava MUST still wake live residency on chunk reload");
+
+        BlockState snowState = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 1);
+        MaterialThermalLaw snowLaw = MinecraftThermalProfiles.materialLaw(snowState);
+        MaterialSectionState dormantHeatingSnow = MaterialSectionState.startPhase(
+                null, localPf, Block.getId(snowState), snowLaw, snowLaw.enthalpyAtTemperature(0.0D),
+                MaterialThermalLaw.HEATING, level.getGameTime());
+        helper.assertTrue(dormantHeatingSnow.wakeBrickMask() != 0L,
+                "Active HEATING snow MUST still wake live residency on chunk reload");
+
+        // 3. Attach dormant permafrost to the chunk and confirm chunk discovery does not admit it.
+        LevelChunk chunk = level.getChunkAt(pfPos);
+        MinecraftThermalChunkAttachment attachment = (MinecraftThermalChunkAttachment) (Object) chunk;
+        DormantChunkThermalState previousDormant = attachment.frostedheart$getDormantThermalState();
+        try {
+            DormantChunkThermalState dormant = new DormantChunkThermalState(chunk.getMinSection(), chunk.getSectionsCount());
+            dormant.replaceMaterials(pfPos.getY() >> 4, dormantPf);
+            attachment.frostedheart$setDormantThermalState(dormant);
+            // Trigger a live thermal runtime far away so chunk discovery runs without touching pfPos.
+            BlockPos farFire = origin.offset(12, 1, 12);
+            ThermalBehaviorSupport.placeLitCampfire(level, farFire);
+            helper.runAfterDelay(50, () -> {
+                try {
+                    helper.assertTrue(!isResidentInBrick(chunk, pfPos),
+                            "Dormant -10 C permafrost brick must remain unadmitted after chunk discovery");
+                    helper.succeed();
+                } finally {
+                    level.setBlockAndUpdate(farFire, Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, false));
+                    attachment.frostedheart$setDormantThermalState(previousDormant);
+                    MinecraftThermalInput.closeActiveLevel(level);
+                }
+            });
+        } catch (Throwable failure) {
+            attachment.frostedheart$setDormantThermalState(previousDormant);
+            throw failure;
+        }
+    }
+
+    private static boolean isResidentInBrick(LevelChunk chunk, BlockPos position) {
+        int localBlock = (position.getX() & 15)
+                | ((position.getZ() & 15) << 4)
+                | ((position.getY() & 15) << 8);
+        LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(position.getY()));
+        ThermalSectionTracker owner = ((MinecraftThermalSectionAttachment) (Object) section)
+                .frostedheart$getThermalInputOwner();
+        return owner != null && owner.ownsMaterialPosition(localBlock);
     }
 }

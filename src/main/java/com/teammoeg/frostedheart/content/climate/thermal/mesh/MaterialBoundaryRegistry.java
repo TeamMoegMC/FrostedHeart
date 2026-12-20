@@ -51,6 +51,7 @@ public final class MaterialBoundaryRegistry {
     }
 
     private final Profile[] profiles;
+    private final MaterialThermalLaw[] passiveCoolingLaws;
 
     private final FaceRules[] faceRules;
 
@@ -80,6 +81,7 @@ public final class MaterialBoundaryRegistry {
     public MaterialBoundaryRegistry(List<Profile> profiles, Map<Integer, Map<BlockFace, Double>> overrides,
             Map<Integer, Map<BlockFace, Double>> boosts) {
         this.profiles = indexProfiles(profiles);
+        this.passiveCoolingLaws = buildPassiveCoolingLaws(this.profiles);
         var configured = new HashSet<>(overrides.keySet());
         configured.addAll(boosts.keySet());
         FaceRules[] rules = null;
@@ -164,6 +166,20 @@ public final class MaterialBoundaryRegistry {
 
     public Profile profileOrNull(int id) {
         return id > 0 && id < profiles.length ? profiles[id] : null;
+    }
+
+    public MaterialThermalLaw passiveCoolingLawOrNull(int id) {
+        return id > 0 && id < passiveCoolingLaws.length ? passiveCoolingLaws[id] : null;
+    }
+
+    private static MaterialThermalLaw[] buildPassiveCoolingLaws(Profile[] profiles) {
+        MaterialThermalLaw[] result = new MaterialThermalLaw[profiles.length];
+        for (int i = 1; i < profiles.length; i++) {
+            if (profiles[i] != null) {
+                result[i] = profiles[i].thermalLaw().withoutCooling();
+            }
+        }
+        return result;
     }
 
     private static Profile[] indexProfiles(List<Profile> values) {

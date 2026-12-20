@@ -102,6 +102,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
     private static final int MAX_WORKER_RESTARTS = 3;
     private static final double SKY_REFERENCE_OPENING_AREA = 32.0D;
     private static final double LATERAL_FAR_FIELD_RADIUS_BLOCKS = 8.0D;
+    private static final int ACTIVE_EMITTER_SNOW_OWNERSHIP_RADIUS_BLOCKS = 6;
     static final int GAMEPLAY_ITEM_ENVIRONMENT_SAMPLES_PER_TICK = 64;
 
     private static final ThermalMemoryBudget MEMORY = new ThermalMemoryBudget(() ->
@@ -1278,7 +1279,21 @@ public final class MinecraftThermalInput implements AutoCloseable {
         if (stored != null && stored.hasMaterial(position.getY() >> 4, block)) {
             return true;
         }
-        return MinecraftGameplayFields.guaranteedFloor(level, position) >= WorldTemperature.WATER_ICE_MELTS;
+        if (MinecraftGameplayFields.guaranteedFloor(level, position) >= WorldTemperature.WATER_ICE_MELTS) {
+            return true;
+        }
+        MinecraftServer server = level.getServer();
+        if (server != null && server.isSameThread()) {
+            MinecraftThermalInput input = active(level);
+            if (input != null && input.physicalSources.hasActiveEmitterNear(
+                    position.getX(),
+                    position.getY(),
+                    position.getZ(),
+                    ACTIVE_EMITTER_SNOW_OWNERSHIP_RADIUS_BLOCKS)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static BlockPos nearestGameplayGenerator(Level level, BlockPos position, double maximumDistanceBlocks) {
@@ -1292,6 +1307,18 @@ public final class MinecraftThermalInput implements AutoCloseable {
         return input == null
                 ? null
                 : input.physicalSources.nearestEnabledGenerator(position, maximumDistanceBlocks * maximumDistanceBlocks);
+    }
+
+    public static boolean isAmbientPassiveMaterial(ServerLevel level, BlockPos position) {
+        if (level == null || position == null || !level.getServer().isSameThread()) {
+            return false;
+        }
+        MinecraftThermalInput input = active(level);
+        if (input == null) {
+            return false;
+        }
+        TiledThermalField.Sample sample = input.materialSampleScratch;
+        return input.field.read(position.asLong(), true, sample) && sample.ambientPassive();
     }
 
     public static boolean requestGameplayPhase(ServerLevel level, BlockPos position, BlockState state, byte branch) {

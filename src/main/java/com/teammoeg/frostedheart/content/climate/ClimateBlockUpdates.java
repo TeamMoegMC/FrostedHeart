@@ -239,6 +239,9 @@ public final class ClimateBlockUpdates {
         if (phase != MinecraftPhaseController.PhaseAttempt.GAMEPLAY) {
             return;
         }
+        if (state.is(Blocks.SNOW) && MinecraftThermalInput.isThermallyManagedSnow(level, chunk, position)) {
+            return;
+        }
         SnowAccumulationRules.tryBlockLightThaw(level, chunk, position, state);
     }
 }

@@ -785,6 +785,50 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         return best;
     }
 
+    public boolean hasActiveEmitterNear(int worldX, int worldY, int worldZ, int maxDistanceBlocks) {
+        if (closed || emittersByChunk.isEmpty() || maxDistanceBlocks < 0) {
+            return false;
+        }
+        long now = level.getGameTime();
+        long maxDistanceSquared = (long) maxDistanceBlocks * (long) maxDistanceBlocks;
+        int minChunkX = (worldX - maxDistanceBlocks) >> 4;
+        int maxChunkX = (worldX + maxDistanceBlocks) >> 4;
+        int minChunkZ = (worldZ - maxDistanceBlocks) >> 4;
+        int maxChunkZ = (worldZ + maxDistanceBlocks) >> 4;
+        for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+            for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+                ArrayList<ActiveEmitter> list = emittersByChunk.get(ChunkPos.asLong(chunkX, chunkZ));
+                if (list == null || list.isEmpty()) {
+                    continue;
+                }
+                for (int index = 0; index < list.size(); index++) {
+                    ActiveEmitter emitter = list.get(index);
+                    if (!emitter.isEmittingAt(now)) {
+                        continue;
+                    }
+                    long deltaX = emitter.sourceX - worldX;
+                    long deltaY = emitter.sourceY - worldY;
+                    long deltaZ = emitter.sourceZ - worldZ;
+                    if (deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ <= maxDistanceSquared) {
+                        return true;
+                    }
+                    if (emitter.targetX != emitter.sourceX
+                            || emitter.targetY != emitter.sourceY
+                            || emitter.targetZ != emitter.sourceZ) {
+                        long targetDeltaX = emitter.targetX - worldX;
+                        long targetDeltaY = emitter.targetY - worldY;
+                        long targetDeltaZ = emitter.targetZ - worldZ;
+                        if (targetDeltaX * targetDeltaX + targetDeltaY * targetDeltaY + targetDeltaZ * targetDeltaZ
+                                <= maxDistanceSquared) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     /** Marks every brick containing an active emitter or its resolved outlet targets, plus a 1-brick Chebyshev shell. */
     public void collectSeedBricks(Long2LongOpenHashMap seedBricksBySection, Long2LongOpenHashMap protectedBricksBySection) {
         long now = level.getGameTime();

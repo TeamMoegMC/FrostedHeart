@@ -359,7 +359,7 @@ public final class SectionResidencyManager implements AutoCloseable {
             int sy = minY + i;
             DormantChunkThermalState.SectionEntry air = dormant.air(sy);
             MaterialSectionState mats = dormant.materials(sy);
-            long bricks = (air == null ? 0L : air.brickMask()) | (mats == null ? 0L : mats.brickMask());
+            long bricks = (air == null ? 0L : air.brickMask()) | (mats == null ? 0L : mats.wakeBrickMask());
             if (bricks != 0L) {
                 ensureBricksResident(SectionPos.asLong(cx, sy, cz), bricks, gameTick, false);
             }

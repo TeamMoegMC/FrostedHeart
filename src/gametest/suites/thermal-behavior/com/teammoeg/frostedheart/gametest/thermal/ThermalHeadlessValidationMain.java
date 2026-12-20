@@ -36,6 +36,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input
 import com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalExchangeKernel;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
 import com.teammoeg.frostedheart.content.climate.thermal.source.ThermalHeatStep;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceLocation;
@@ -81,6 +82,9 @@ public final class ThermalHeadlessValidationMain {
         runCheck("tier4SolidTargetInspectionAndNonDeferrableStep", ThermalHeadlessValidationMain::checkTier4SolidTargetInspectionAndNonDeferrableStep, failures);
         runCheck("radiantSurfaceCacheAndNearFieldKernel", ThermalHeadlessValidationMain::checkRadiantSurfaceCacheAndNearFieldKernel, failures);
         runCheck("skyAndLateralFarFieldConductance", ThermalHeadlessValidationMain::checkSkyAndLateralFarFieldConductance, failures);
+        runCheck("ambientPassiveColdAdmissionAndWakeup", ThermalHeadlessValidationMain::checkAmbientPassiveColdAdmissionAndWakeup, failures);
+        runCheck("pastTargetConvertedEnthalpyNoJump", ThermalHeadlessValidationMain::checkPastTargetConvertedEnthalpyNoJump, failures);
+        runCheck("boundedMultiRoundPhaseCollectionFairness", ThermalHeadlessValidationMain::checkBoundedMultiRoundPhaseCollectionFairness, failures);
         runCheck("weakReferenceChunkGcCheck", ThermalHeadlessValidationMain::checkWeakReferenceChunkGc, failures);
 
         if (!failures.isEmpty()) {
@@ -933,14 +937,21 @@ public final class ThermalHeadlessValidationMain {
                 throw new AssertionError("Large warm deposit must clear waiting, vetoed, and requestSequence: waiting="
                         + sample.waiting() + ", vetoed=" + sample.vetoed() + ", seq=" + sample.requestSequence());
             }
-            // Verify cold admission past targetEnthalpyJ initializes waiting=true immediately, and clearSectionPhaseVetoes clears veto bits.
+            // Cold admission below freezing starts ambientPassive=true (no phantom departure or immediate waiting);
+            // explicit cooling arming still sets waiting=true and clearSectionPhaseVetoes clears veto bits.
             long coldSec = SectionPos.asLong(1, 0, 0);
             if (!field.admit(coldSec, captured, 1L, -50.0D)) {
                 throw new AssertionError("Failed to admit cold section");
             }
             long coldDirtPos = BlockPos.asLong(16, 0, 0);
-            if (!field.read(coldDirtPos, true, sample) || !sample.waiting()) {
-                throw new AssertionError("Cold admission past targetEnthalpyJ must initialize waiting=true");
+            if (!field.read(coldDirtPos, true, sample) || sample.waiting() || !sample.ambientPassive()) {
+                throw new AssertionError("Cold admission must initialize ambientPassive=true and waiting=false");
+            }
+            if (!field.forcePhaseIntent(coldDirtPos, 77, MaterialThermalLaw.COOLING)) {
+                throw new AssertionError("Failed to arm cooling phase on cold dirt");
+            }
+            if (!field.read(coldDirtPos, true, sample) || !sample.waiting() || sample.ambientPassive()) {
+                throw new AssertionError("Armed cold dirt must clear ambientPassive and set waiting=true");
             }
             int coldGen = sample.materialGeneration();
             if (!field.setPhaseVetoed(coldDirtPos, coldGen, MaterialThermalLaw.COOLING, true)) {
@@ -1638,6 +1649,310 @@ public final class ThermalHeadlessValidationMain {
         }
         if (!field.commit()) {
             throw new AssertionError("Failed to commit step " + seq);
+        }
+    }
+
+    private static void checkAmbientPassiveColdAdmissionAndWakeup() {
+        double dirtCap = 6_600.0D;
+        double dirtOffset = 228_000.0D;
+        MaterialThermalLaw.Transition dirtCooling = new MaterialThermalLaw.Transition(
+                101, -10.0D, dirtOffset + dirtCap * (-10.0D), dirtCap * (-10.0D));
+        MaterialThermalLaw dirtLaw = new MaterialThermalLaw(dirtCap, dirtOffset, null, dirtCooling);
+
+        double waterCap = 6_600.0D;
+        double waterOffset = 1_889_200.0D;
+        MaterialThermalLaw.Transition waterCooling = new MaterialThermalLaw.Transition(
+                102, -5.0D, waterOffset + waterCap * (-5.0D), 1_520_000.0D + 5_400.0D * (-5.0D));
+        MaterialThermalLaw waterLaw = new MaterialThermalLaw(waterCap, waterOffset, null, waterCooling);
+
+        MaterialBoundaryRegistry materials = new MaterialBoundaryRegistry(List.of(
+                new MaterialBoundaryRegistry.Profile(1, 1.4D, 10.0D, dirtLaw),
+                new MaterialBoundaryRegistry.Profile(2, 1.4D, 10.0D, waterLaw)));
+        ThermalSignatureTable.Builder sigBuilder = ThermalSignatureTable.builder();
+        int airSig = sigBuilder.intern(new ResolvedThermalSignature(100, 0, 0, 0, true, -1, 0, 100, 100));
+        int dirtSig = sigBuilder.intern(new ResolvedThermalSignature(0, 1, 77, 63, false, 1,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        int waterSig = sigBuilder.intern(new ResolvedThermalSignature(0, 2, 78, 63, false, 1,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        ThermalSignatureTable signatures = sigBuilder.build();
+
+        int[] captured = new int[4096];
+        Arrays.fill(captured, airSig);
+        captured[0] = dirtSig;
+        captured[1] = waterSig;
+
+        double[] temps = {-28.85D, -53.0D};
+        for (double ambientC : temps) {
+            ThermalMemoryBudget budget = new ThermalMemoryBudget(64L * 1024L * 1024L);
+            long sec = SectionPos.asLong(0, 0, 0);
+            try (TiledThermalField field = new TiledThermalField(
+                    budget, signatures, materials, 1_200.0D, 96.0D, 0.0D, 20.0D, 8, 0L, null)) {
+                if (!field.admit(sec, captured, 1L, ambientC)) {
+                    throw new AssertionError("Failed to admit section at " + ambientC);
+                }
+                TiledThermalField.Sample sample = new TiledThermalField.Sample();
+                long dirtPos = BlockPos.asLong(0, 0, 0);
+                long waterPos = BlockPos.asLong(1, 0, 0);
+                if (!field.read(dirtPos, true, sample) || !sample.ambientPassive()
+                        || sample.branch() != MaterialThermalLaw.SENSIBLE || sample.waiting()) {
+                    throw new AssertionError("Cold dirt must start ambientPassive sensible at " + ambientC);
+                }
+                assertNear(ambientC, sample.temperatureC(), 1e-6D, "cold dirt initial temp at " + ambientC);
+                if (!field.read(waterPos, true, sample) || !sample.ambientPassive()
+                        || sample.branch() != MaterialThermalLaw.SENSIBLE || sample.waiting()) {
+                    throw new AssertionError("Cold water must start ambientPassive sensible at " + ambientC);
+                }
+                assertNear(ambientC, sample.temperatureC(), 1e-6D, "cold water initial temp at " + ambientC);
+
+                // Step with zero input: neither dirt nor water may inject phantom heat or expand residency.
+                stepFixedHeat(field, 1L, 0L, 20L, BlockPos.asLong(2, 0, 0), 0.0D);
+                assertNear(0.0D, field.sectionMaxDepartureC(sec), 1e-6D,
+                        "Zero-input step on cold dirt/water must stay at 0 departure at " + ambientC);
+                TiledThermalField.ResidencyAnalysis analysis = new TiledThermalField.ResidencyAnalysis();
+                if (!field.analyzeSectionResidency(sec, 0.5D, 0.5D, analysis)) {
+                    throw new AssertionError("Residency analysis failed at " + ambientC);
+                }
+                if (analysis.expandBrickMask != 0L || analysis.activeOrPhaseMask != 0L) {
+                    throw new AssertionError("Cold dirt/water must not pin or expand residency: expand="
+                            + analysis.expandBrickMask + ", active=" + analysis.activeOrPhaseMask);
+                }
+
+                // Growing a new brick containing cold dirt/water must preserve ambientPassive across prepareTile + commit.
+                int[] grownCaptured = captured.clone();
+                grownCaptured[4] = dirtSig;  // (4,0,0) in brick 1
+                grownCaptured[5] = waterSig; // (5,0,0) in brick 1
+                if (!field.grow(sec, grownCaptured, 1L << 1, null)) {
+                    throw new AssertionError("Failed to grow brick 1 at " + ambientC);
+                }
+                stepFixedHeat(field, 2L, 20L, 40L, BlockPos.asLong(2, 0, 0), 0.0D);
+                long grownDirtPos = BlockPos.asLong(4, 0, 0);
+                long grownWaterPos = BlockPos.asLong(5, 0, 0);
+                if (!field.read(grownDirtPos, true, sample) || !sample.ambientPassive()
+                        || sample.branch() != MaterialThermalLaw.SENSIBLE || sample.waiting()) {
+                    throw new AssertionError("Grown cold dirt must stay ambientPassive sensible at " + ambientC
+                            + ": passive=" + sample.ambientPassive() + ", branch=" + sample.branch());
+                }
+                assertNear(ambientC, sample.temperatureC(), 1e-6D, "grown cold dirt temp at " + ambientC);
+                if (!field.read(grownWaterPos, true, sample) || !sample.ambientPassive()
+                        || sample.branch() != MaterialThermalLaw.SENSIBLE || sample.waiting()) {
+                    throw new AssertionError("Grown cold water must stay ambientPassive sensible at " + ambientC
+                            + ": passive=" + sample.ambientPassive() + ", branch=" + sample.branch());
+                }
+                assertNear(ambientC, sample.temperatureC(), 1e-6D, "grown cold water temp at " + ambientC);
+                assertNear(0.0D, field.sectionMaxDepartureC(sec), 1e-6D,
+                        "Grown cold dirt/water must stay at 0 departure at " + ambientC);
+            }
+        }
+
+        // Verify warming an ambientPassive dirt cell above -10 C clears ambientPassive so subsequent cooling freezes.
+        ThermalMemoryBudget budget = new ThermalMemoryBudget(64L * 1024L * 1024L);
+        long sec = SectionPos.asLong(0, 0, 0);
+        try (TiledThermalField field = new TiledThermalField(
+                budget, signatures, materials, 1_200.0D, 96.0D, 20.0D, 0.0D, 8, 0L, null)) {
+            if (!field.admit(sec, captured, 1L, -28.85D)) {
+                throw new AssertionError("Failed to admit wakeup section");
+            }
+            long dirtPos = BlockPos.asLong(0, 0, 0);
+            TiledThermalField.Sample sample = new TiledThermalField.Sample();
+            if (!field.read(dirtPos, true, sample)) {
+                throw new AssertionError("Failed to read dirt");
+            }
+            int dirtGen = sample.materialGeneration();
+            // Warm by ~30 K (6600 * 30 = 198,000 J -> ~+1.15 C, well above -10 C).
+            ConstantHeatStep warmStep = new ConstantHeatStep(1L, 0L, 20L, dirtPos, -1, 220_000.0D, dirtGen);
+            if (!field.begin(warmStep)) {
+                throw new AssertionError("Failed to begin warm step");
+            }
+            while (!field.advance(Long.MAX_VALUE)) {
+            }
+            if (!field.commit()) {
+                throw new AssertionError("Failed to commit warm step");
+            }
+            if (!field.read(dirtPos, true, sample) || sample.ambientPassive() || sample.temperatureC() <= -10.0D) {
+                throw new AssertionError("Warming dirt above -10 C must clear ambientPassive: passive="
+                        + sample.ambientPassive() + ", T=" + sample.temperatureC());
+            }
+            // Subsequent cooling in -28.85 C bath must enter COOLING branch normally.
+            for (int step = 2; step <= 60; step++) {
+                stepFixedHeat(field, step, (step - 1L) * 20L, step * 20L, BlockPos.asLong(2, 0, 0), 0.0D);
+                if (field.read(dirtPos, true, sample) && sample.branch() == MaterialThermalLaw.COOLING) {
+                    break;
+                }
+            }
+            if (!field.read(dirtPos, true, sample) || sample.branch() != MaterialThermalLaw.COOLING) {
+                throw new AssertionError("Warmed dirt cooling back down must enter COOLING branch: branch="
+                        + sample.branch() + ", T=" + sample.temperatureC());
+            }
+        }
+    }
+
+    private static void checkPastTargetConvertedEnthalpyNoJump() {
+        double dirtCap = 6_600.0D;
+        double dirtOffset = 228_000.0D;
+        MaterialThermalLaw permafrostLaw = new MaterialThermalLaw(dirtCap, 0.0D, null, null);
+        MaterialThermalLaw.Transition dirtCooling = new MaterialThermalLaw.Transition(
+                101, -10.0D, dirtOffset + dirtCap * (-10.0D), dirtCap * (-10.0D));
+        MaterialThermalLaw dirtLaw = new MaterialThermalLaw(dirtCap, dirtOffset, null, dirtCooling);
+
+        MaterialBoundaryRegistry materials = new MaterialBoundaryRegistry(List.of(
+                new MaterialBoundaryRegistry.Profile(1, 1.4D, 10.0D, dirtLaw),
+                new MaterialBoundaryRegistry.Profile(2, 1.4D, 10.0D, permafrostLaw)));
+        ThermalSignatureTable.Builder sigBuilder = ThermalSignatureTable.builder();
+        int airSig = sigBuilder.intern(new ResolvedThermalSignature(100, 0, 0, 0, true, -1, 0, 100, 100));
+        int dirtSig = sigBuilder.intern(new ResolvedThermalSignature(0, 1, 77, 63, false, 1,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        int permafrostSig = sigBuilder.intern(new ResolvedThermalSignature(0, 2, 101, 63, false, 2,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        ThermalSignatureTable signatures = sigBuilder.build();
+
+        int[] captured = new int[4096];
+        Arrays.fill(captured, airSig);
+        captured[0] = dirtSig;
+        ThermalMemoryBudget budget = new ThermalMemoryBudget(64L * 1024L * 1024L);
+        long sec = SectionPos.asLong(0, 0, 0);
+        try (TiledThermalField field = new TiledThermalField(
+                budget, signatures, materials, 1_200.0D, 96.0D, 0.0D, 0.0D, 8, 0L, null)) {
+            if (!field.admit(sec, captured, 1L, -53.0D)) {
+                throw new AssertionError("Failed to admit -53 C section");
+            }
+            long pos = BlockPos.asLong(0, 0, 0);
+            TiledThermalField.Sample sample = new TiledThermalField.Sample();
+            if (!field.read(pos, true, sample)) {
+                throw new AssertionError("Failed to read dirt");
+            }
+            // Simulate a legacy -53 C waiting dirt cell with h = dirtLaw.enthalpyAtTemperature(-53 C) = -121,800 J.
+            double legacyH = dirtLaw.enthalpyAtTemperature(-53.0D);
+            if (!field.restoreIdleMaterialCell(pos, 77, legacyH, MaterialThermalLaw.COOLING)) {
+                throw new AssertionError("Failed to install legacy past-target dirt state");
+            }
+            // Convert dirt -> dirt_permafrost via Change.PHASE.
+            if (!field.changeCell(pos, permafrostSig, TiledThermalField.Change.PHASE)) {
+                throw new AssertionError("Failed to schedule PHASE conversion");
+            }
+            stepFixedHeat(field, 1L, 0L, 20L, BlockPos.asLong(2, 0, 0), 0.0D);
+            if (!field.read(pos, true, sample)) {
+                throw new AssertionError("Failed to read converted permafrost");
+            }
+            assertNear(-53.0D, sample.temperatureC(), 1e-6D,
+                    "Converted past-target -53 C dirt must remain at -53 C without +34.55 K jump");
+            assertNear(0.0D, field.sectionMaxDepartureC(sec), 1e-6D,
+                    "Converted past-target -53 C dirt must leave zero departure");
+        }
+    }
+
+    private static void checkBoundedMultiRoundPhaseCollectionFairness() {
+        double cap = 6_600.0D;
+        MaterialThermalLaw.Transition cooling = new MaterialThermalLaw.Transition(
+                101, -10.0D, cap * (-10.0D), cap * (-10.0D) - 10_000.0D);
+        MaterialThermalLaw.Transition heating = new MaterialThermalLaw.Transition(
+                102, 0.0D, 0.0D, 4_500.0D);
+        MaterialThermalLaw coolingLaw = new MaterialThermalLaw(cap, 0.0D, null, cooling);
+        MaterialThermalLaw heatingLaw = new MaterialThermalLaw(90.0D, 0.0D, heating, null);
+        MaterialBoundaryRegistry materials = new MaterialBoundaryRegistry(List.of(
+                new MaterialBoundaryRegistry.Profile(1, 1.0D, 1.0D, coolingLaw),
+                new MaterialBoundaryRegistry.Profile(2, 1.0D, 1.0D, heatingLaw)));
+        ThermalSignatureTable.Builder sigBuilder = ThermalSignatureTable.builder();
+        int airSig = sigBuilder.intern(new ResolvedThermalSignature(100, 0, 0, 0, true, -1, 0, 100, 100));
+        int coolSig = sigBuilder.intern(new ResolvedThermalSignature(0, 1, 77, 63, false, 1,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        int heatSig = sigBuilder.intern(new ResolvedThermalSignature(0, 2, 78, 63, false, 2,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        ThermalSignatureTable signatures = sigBuilder.build();
+
+        // 1. Five sections with 12 cooling cells each + 4 heating cells in the last section.
+        ThermalMemoryBudget budget = new ThermalMemoryBudget(64L * 1024L * 1024L);
+        try (TiledThermalField field = new TiledThermalField(
+                budget, signatures, materials, 1_200.0D, 1.0D, 0.0D, 0.0D, 16, 0L, null)) {
+            int[] captured = new int[4096];
+            for (int s = 0; s < 5; s++) {
+                Arrays.fill(captured, airSig);
+                for (int i = 0; i < 12; i++) {
+                    captured[i] = coolSig;
+                }
+                if (s == 4) {
+                    for (int i = 12; i < 16; i++) {
+                        captured[i] = heatSig;
+                    }
+                }
+                long secKey = SectionPos.asLong(s, 0, 0);
+                if (!field.admit(secKey, captured, -1L, -5.0D)) {
+                    throw new AssertionError("Failed to admit section " + s);
+                }
+                for (int i = 0; i < 12; i++) {
+                    if (!field.forcePhaseIntent(BlockPos.asLong((s << 4) + i, 0, 0), 77, MaterialThermalLaw.COOLING)) {
+                        throw new AssertionError("Failed to arm cooling cell " + i + " in section " + s);
+                    }
+                }
+                if (s == 4) {
+                    for (int i = 12; i < 16; i++) {
+                        if (!field.forcePhaseIntent(BlockPos.asLong((s << 4) + i, 0, 0), 78, MaterialThermalLaw.HEATING)) {
+                            throw new AssertionError("Failed to arm heating cell " + i);
+                        }
+                    }
+                }
+            }
+            // Publish all 5 tiles with a zero-heat step.
+            stepFixedHeat(field, 1L, 0L, 20L, BlockPos.asLong(0, 1, 0), 0.0D);
+
+            // Heating collection immediately gets all 4 heating requests despite 60 cooling cells ahead.
+            LongOpenHashSet heatingSeen = new LongOpenHashSet();
+            int heatCount = field.collectCompletedPhaseRequests(
+                    MaterialThermalLaw.HEATING, 256, 8, heatingSeen::contains,
+                    (pos, sec, g, p, st, b, t, h, seq) -> heatingSeen.add(pos));
+            if (heatCount != 4 || heatingSeen.size() != 4) {
+                throw new AssertionError("Heating collection must find all 4 heating cells: count=" + heatCount);
+            }
+
+            // Cooling collection in top-up slices of 10 (perTile=8, hitting mid-tile on section 1!)
+            // across 6 slices must collect all 60 unique cells with zero skipped sections.
+            LongOpenHashSet coolingSeen = new LongOpenHashSet();
+            for (int slice = 0; slice < 6; slice++) {
+                int before = coolingSeen.size();
+                int got = field.collectCompletedPhaseRequests(
+                        MaterialThermalLaw.COOLING, 10, 8, coolingSeen::contains,
+                        (pos, sec, g, p, st, b, t, h, seq) -> {
+                            if (!coolingSeen.add(pos)) {
+                                throw new AssertionError("Duplicate cooling position collected: " + pos);
+                            }
+                        });
+                if (got != 10 || coolingSeen.size() - before != 10) {
+                    throw new AssertionError("Slice " + slice + " must collect 10 unique cooling requests: got=" + got);
+                }
+            }
+            if (coolingSeen.size() != 60) {
+                throw new AssertionError("All 60 cooling cells must be collected without skipping: " + coolingSeen.size());
+            }
+        }
+
+        // 2. Single section with 160 heating cells must fill all 160 in one multi-round cut (no 8/cut throttle).
+        ThermalMemoryBudget singleBudget = new ThermalMemoryBudget(64L * 1024L * 1024L);
+        try (TiledThermalField field = new TiledThermalField(
+                singleBudget, signatures, materials, 1_200.0D, 1.0D, 0.0D, 0.0D, 8, 0L, null)) {
+            int[] captured = new int[4096];
+            Arrays.fill(captured, airSig);
+            for (int i = 0; i < 160; i++) {
+                captured[i] = heatSig;
+            }
+            long secKey = SectionPos.asLong(0, 0, 0);
+            if (!field.admit(secKey, captured, -1L, -5.0D)) {
+                throw new AssertionError("Failed to admit single-section throughput tile");
+            }
+            for (int i = 0; i < 160; i++) {
+                int x = i & 15;
+                int z = (i >>> 4) & 15;
+                if (!field.forcePhaseIntent(BlockPos.asLong(x, 0, z), 78, MaterialThermalLaw.HEATING)) {
+                    throw new AssertionError("Failed to arm heating cell " + i);
+                }
+            }
+            stepFixedHeat(field, 1L, 0L, 20L, BlockPos.asLong(0, 1, 0), 0.0D);
+            LongOpenHashSet seen = new LongOpenHashSet();
+            int collected = field.collectCompletedPhaseRequests(
+                    MaterialThermalLaw.HEATING, 256, 8, seen::contains,
+                    (pos, sec, g, p, st, b, t, h, seq) -> seen.add(pos));
+            if (collected != 160 || seen.size() != 160) {
+                throw new AssertionError("Single section must collect all 160 heating cells in one cut: collected="
+                        + collected + ", unique=" + seen.size());
+            }
         }
     }
 
