@@ -2237,22 +2237,6 @@ public class FHConfig {
 			}
 		}
 
-		public static class StorageDrawers {
-			public final ForgeConfigSpec.IntValue inputCooldownTicks;
-			public final ForgeConfigSpec.IntValue outputCooldownTicks;
-
-			StorageDrawers(ForgeConfigSpec.Builder builder) {
-				builder.push("Storage Drawers");
-				inputCooldownTicks = builder
-						.comment("Minimum ticks between successful automated item insertions into a drawer controller or slave.")
-						.defineInRange("inputCooldownTicks", 10, 1, Integer.MAX_VALUE);
-				outputCooldownTicks = builder
-						.comment("Minimum ticks between successful automated item extractions from a drawer controller or slave.")
-						.defineInRange("outputCooldownTicks", 40, 1, Integer.MAX_VALUE);
-				builder.pop();
-			}
-		}
-
 		/**
 		 * 「雪原深处的好奇心」Boss 配置。
 		 * <p>
@@ -2366,7 +2350,6 @@ public class FHConfig {
 		public final WorldGen WORLDGEN;
 		public final FireIgnition FIRE_IGNITION;
 		public final Town TOWN;
-		public final StorageDrawers STORAGE_DRAWERS;
 		public final Misc MISC;
 		public final Curiosity CURIOSITY;
 
@@ -2379,7 +2362,6 @@ public class FHConfig {
 			WORLDGEN = new WorldGen(builder);
 			FIRE_IGNITION = new FireIgnition(builder);
 			TOWN = new Town(builder);
-			STORAGE_DRAWERS = new StorageDrawers(builder);
 			MISC = new Misc(builder);
 			CURIOSITY = new Curiosity(builder);
 		}
