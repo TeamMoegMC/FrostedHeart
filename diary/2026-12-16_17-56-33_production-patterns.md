@@ -1,6 +1,6 @@
 # 生产样板与样板工作台
 
-- 记录日期 2026-12-16
+- 记录日期 2026-12-16 至 2026-12-17
 - 原记录与整理 OpenAI Codex（开发协作者）
 - 状态 已完成
 - 范围 生产样板物品、样板工作台的模型、交互和存储
@@ -17,6 +17,12 @@
 - 开发客户端实测早期界面的数量框提示、写入、清空和返回空白样板，也检查了蓝底版空白样板、工坊页签和产物图标。
 - 共用底图的离线编译、资源处理与底图比对通过。模型 JSON、PNG 像素回读、后续界面 `compileJava`、语言 JSON 和 `git diff --check` 通过。最终模型与批量操作未实机复测，旧世界迁移也未验证。
 - `build/pattern-storage-1747.log` 记录 `frostedheart_patterns` 8 项通过，覆盖保存读取、从左格取一张和右格整叠写入。
-- 同步样板使用文档。JEI 填入和白桦标签取料的专项验证保存在独立条目。[生产样板](../docs/town/production-patterns.md) · [样板操作实测](2026-12-16_02-36-15_workshop-pattern-actions.md) · [D29A 白桦样板](2026-12-17_03-29-20_d29a-birch-pattern.md)
+- 同步[生产样板文档](../docs/town/production-patterns.md)。
+
+## 配方填入与白桦原木标签
+
+工作台增加分栏标题、JEI 配方填入、右键拖动和清空操作。创造栏可搜到两件样板物品。12 月 16 日在 `WorkshopCheck1216` 实测右键连续三格、填入白桦木配方、写入后清空和创造栏搜索。熔炼与高炉填入由服务端测试覆盖。
+
+12 月 17 日处理 D29A。Stone Age 的树桩配方覆盖六个原版木板配方，仅在构建开发副本时移动对应资源，保留原始依赖和发布数据。`WorkshopGameTests.birchLogTagKeepsRecipe` 覆盖标签切换、预览、写入、异种拒绝与去皮白桦取料。默认和临时加入开发副本的服务器各通过 21 项，见 `build/d29a.log` 和 `build/d29a-dev.log`。此次修复未复测图形客户端。
 
 原短记随以下提交保存。[08a45b2c1](https://github.com/TeamMoegMC/FrostedHeart/commit/08a45b2c1) · [3e59c76a0](https://github.com/TeamMoegMC/FrostedHeart/commit/3e59c76a0) · [329839c3e](https://github.com/TeamMoegMC/FrostedHeart/commit/329839c3e)
