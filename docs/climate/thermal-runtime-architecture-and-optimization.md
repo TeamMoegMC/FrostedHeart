@@ -1,17 +1,44 @@
 # Thermal Runtime Architecture
 
-- Status: `Transitional; current control contract linked below, historical implementation sections retain their dated provenance`
-- Last verified: `2026-10-22; current control contract and final 15-group/24-required qualification verified; dated trials remain historical`
-- Scope: server-side thermal capture, asynchronous dimension workers, Page/Brick topology, source energy, phase requests, query publication, and hot-path cost bounds
-- Code anchors: `SpatialSourceIngress`, `SpatialHeatStore`, `TopologyIngress`, `TopologyInbox`, `RegionalQualityControl`, `RegionalWorkQueue`, `ThermalDimensionEngine`, `RegionalAirRuntime`, `ThermalWorkerPool`
+- Status: `Current for the consolidated double-buffered TiledThermalField runtime; historical dated sections below retain their original provenance`
+- Last verified: `2026-12-20`
+- Scope: server-side thermal capture, single-worker-per-dimension double-buffered `TiledThermalField` stepping, anti-thrash residency, source registry and 4-tier spill, hemisphere surface radiation, directional phase vetoes, direct accepted-frame queries, viewer-scoped infrared capture, and non-blocking 16 KiB-capped v7 chunk saves
+- Code anchors: `MinecraftThermalInput`, `ThermalDimensionWorker`, `TiledThermalField`, `SectionResidencyManager`, `ThermalSourceRegistry`, `RadiantSurfaceCache`, `ThermalSectionTracker`, `MinecraftEnvironmentCapture`, `MinecraftPhaseController`, `VetoedPhaseMap`, `InfraredCapture`, `DormantChunkThermalState`, `ThermalAnalyticFieldIndex`
 
-当前SHARED_GRID合同由[运行时控制说明](thermal-runtime-control.md)维护：可配置内存目标只约束可选细档工作，已接收更新、输入、粗档、发布和保存按所有者完成并继续记账；没有跨区域额度借还、压力抢占取消和容量重捕获。细粗共用任务协议，普通结构同时开工数按共享工作池线程数限制。查询以区域目录及自身几何为权威，源窗口不阻挡Page运输退休。最终生产r17的15组/24项流程资格通过，各组退出root0；压力空读、冷建40tick未达、峰值超目标和恢复延迟在当前说明中单列。
+## Current Consolidated Architecture
 
-2026-10-25清理后，正式入口只拥有`ThermalDimensionEngine`与`RegionalAirRuntime`；旧整批引擎、双协议接口、旧运输队列、整维度查询双缓冲及历史Trial选择器已删除。当前配置与数据边界以[运行时控制说明](thermal-runtime-control.md)为准；下文旧默认后端和旧调度方法只属于历史记录。
+The production thermal runtime runs directly on a single double-buffered `TiledThermalField` per active `ServerLevel`, driven by one dedicated `ThermalDimensionWorker` per dimension. The earlier regional arena, `QueryPublication`, `ThermalWorkerPool`, `ThermalDimensionEngine`, `TopologyUpdatePlanner`, `AirRouteCompiler`, and multi-stage source ingress/ledger layers have been retired.
 
-同日后续内部清理继续删除了旧标量求解、节点源积分器和局部函数构建/筛选。`ThermalSolver`承担当前拓扑存储与安装，数值由区域求解器持有；`ThermalSourceLedger`仅持有源身份、绑定及结算，不再生成第二份节点积分。固定步长材料/远场系数缓存和旧接触合并状态同步退出，详见[本批删除与重点验证](validation/thermal-subsystems-cleanup-2026-10-25.json)。
+### Ownership and Double-Buffered Frame Swap
 
-## 历史实现与试验
+- **Main thread (`MinecraftThermalInput`):** owns world reads, `ThermalSectionTracker` (per-section mutation bitmaps and sky-column dirties), `ThermalSourceRegistry` (active emitters, wattage fences, 4-tier blocked-outlet spill, and per-cut `ThermalHeatStep` snapshots), `RadiantSurfaceCache` (main-thread `r <= 5` hemisphere solid-angle target cache), `SectionResidencyManager` (section/brick admission, shrink, retirement, and anti-thrash eviction), `MinecraftPhaseController` + `VetoedPhaseMap`, `InfraredCapture`, and `DormantChunkThermalState` v7 saves.
+- **Worker thread (`ThermalDimensionWorker`):** steps `TiledThermalField` on the spare frame (`frames[working]`) using immutable `TickPacket` cuts (`CUT_INTERVAL_TICKS = 20`, with a `60`-tick lag dt clamp that never drops queued emitter joules), computes per-brick residency summaries (`brickMaxDepartureC`, `brickFaceMaxDepartureQ`, `phaseBrickMask`), and signals completion.
+- **Main-thread commit:** swaps the spare frame to accepted (`frames[accepted]`), mutates the section directory only on the main thread, and returns uncommitted joules to pending on `/reload`, worker fault, or non-blocking `close()`.
+- **Direct queries:** main-thread callers read `frames[accepted]` directly with zero copy layer or global publication lock. Off-thread callers (`isSameThread() == false`) fall back safely to dormant/natural values, and off-thread block writes queue into an atomic resync/MPSC path drained on `tickLevel`.
+
+### Memory Layout and Bounded Residency
+
+- `TiledThermalField` shares `int[] signatures` copy-on-write across both frames, omits spare-frame `materialGenerations`, and accounts lazy `requests[]` and `Frame.vetoed` bitsets accurately in `tileBytes`.
+- `SectionResidencyManager` protects a 1-brick Chebyshev ring around `sourceSeedMask`, expands across boundary faces only above `1.5 C` (`>= 3 * EXIT_C`), dynamically raises `ENTER_C` (`1.0 -> 3.0 -> 8.0 C`) above 85% of the residency budget, and evicts coldest outer plumes (`lowest max |T - natural|`, `sourceSeedMask == 0`) rather than oldest active cabins.
+- `AirCornerTopology` is retained as a pure octant bitmask table for air corner reconstruction. `ThermalSignatureTable` includes quantized `(airPermeability, floorConductanceScale)` in `contactKey` so carpets, open doors, iron bars, fence gates, and plain air never alias in `TiledThermalField`'s 8-slot `contactClass` cache.
+
+### Package Layout
+
+| Package | Responsibility |
+|---|---|
+| `thermal.runtime.minecraft` | Forge lifecycle, `MinecraftThermalInput`, `ThermalDimensionWorker`, `SectionResidencyManager`, `InfraredCapture`, `InfraredDisplayCache`, `DormantThermalMaintenance`, `MinecraftGameplayFields` |
+| `thermal.runtime.minecraft.input` | `ThermalSectionTracker`, `MinecraftEnvironmentCapture`, `MinecraftPhaseController`, `VetoedPhaseMap` |
+| `thermal.solver` | Double-buffered `TiledThermalField`, `ThermalExchangeKernel` (`expm1`/`log1p` segment relaxation), `NaturalProfile`/`NaturalProfiles`, `ThermalDiagnostics` |
+| `thermal.source` / `thermal.source.minecraft` | `ThermalSourceRegistry`, `ThermalHeatStep`, `AirMixingRegion`, `MinecraftPhysicalSourceProfile`, `BlockStatePhysicalSource` |
+| `thermal.radiation` / `thermal.radiation.minecraft` | `RadiationService`, `RadiantEquivalentTemperature`, `RadiantSurfaceCache`, `BlockRadiationIndex`, `MinecraftRadiationOcclusion` (2-bit per-state occlusion) |
+| `thermal.persistence` / `thermal.persistence.minecraft` | `DormantChunkThermalState`, `AirFieldCheckpoint`, `MaterialSectionState`, `PendingHeatCheckpoint`, `DormantThermalCooling`, `ThermalRetentionPolicy` |
+| `thermal.profile` / `thermal.profile.minecraft` | `ThermalSignatureTable`, `MinecraftThermalProfiles`, `MinecraftStateThermalTable`, `StateStaticThermalResolver`, `MinecraftMaterialLawCompiler` |
+| `thermal.field` | Spatially-bucketed order-preserving `ThermalAnalyticFieldIndex`, `ThermalAnalyticField`, `SphericalHeatFieldModel` |
+| `thermal.mesh` / `thermal.topology` | `MaterialThermalLaw`, `MaterialBoundaryRegistry`, `MaterialSample`, `BlockBrickLayout`, `AirCornerTopology` |
+
+See [Thermal Runtime Control](thermal-runtime-control.md), [Thermal Residual Lifecycle](thermal-residual-lifecycle.md), [Heat Production And Network](heat-production-and-network.md), and [World Climate And Temperature](world-climate-and-temperature.md) for current contracts.
+
+## 历史实现与试验 (Pre-Consolidation Archive)
 
 以下带日期的旧流程、预算和通过范围只描述其对应批次；其中“当前”“待实施”和失败状态不是新控制协议的现状。
 

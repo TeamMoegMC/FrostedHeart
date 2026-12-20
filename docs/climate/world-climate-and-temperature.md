@@ -1,7 +1,7 @@
 # 世界气候与环境温度
 
 - Status: `Current`
-- Last verified: `2026-11-28` (section 3, the wind), `2026-11-20`（第5、8节和温度传感器小节的取温接口），`2026-11-19`（统一背景、材料读数、固体接触与相变），`2026-11-17`（第7节：能量塔中心额外5°C、到边缘归零的平滑增温及消费者接线）；`2026-11-15`（第4–6节：连续海拔、覆盖层气候滞后、逐格热场背景；`2026-11-08`红外接收驱动分片、渐进GPU显示、真实双客户端限速与单慢观察者；`2026-11-07`核对编码去重与窗口重叠；`2026-11-06`核对区域退出；`2026-11-05`核对预报栏和同步接线）
+- Last verified: `2026-12-20` (sections 6 and 7: open-sky `20 W/K` + lateral `12 W/K` far-field cooling with `1.0..2.5x` wind scaling, explicit per-tile `skyY`, spatially-bucketed order-preserving analytic field index, and decoupled `1,800 s` sensible / `30 s` phase dormant half-lives); `2026-11-28` (section 3, the wind), `2026-11-20`（第5、8节和温度传感器小节的取温接口），`2026-11-19`（统一背景、材料读数、固体接触与相变），`2026-11-17`（第7节：能量塔中心额外5°C、到边缘归零的平滑增温及消费者接线）；`2026-11-15`（第4–6节：连续海拔、覆盖层气候滞后、逐格热场背景）
 - Scope: 逻辑气候时钟、长期事件、局部白幕、覆盖层气候滞后、自然/mesh/analytic 温度合成、红外视野、方块状态消费者
 - Primary code anchors: `WorldClockSource`, `WorldClimate`, `CoveredClimateHistory`, `ClimateCover`, `ClimateCoverColumns`, `LevelChunkMixin_ClimateCover`, `NaturalProfile`, `MinecraftEnvironmentCapture.naturalProfile`, `ClimateEventModel`, `ClimateEventTrack`, `InterpolationClimateEvent`, `WhiteCurtainDescriptor`, `WhiteCurtainFieldModel`, `WhiteCurtainInfo`, `WorldTemperature.getTempAtBlock/naturalAir`, `ThermalAnalyticField`, `ThermalAnalyticFieldIndex`, `MinecraftThermalInput.sampleAirTemperature`, `MinecraftThermalInput.captureInfraredSnapshot`, `BlockScanner.RoomData.calculateTemperature`, `TownThermalProjection`, `MinecraftThermalInput.sampleWeightedAirTemperature`, `InfraredViewRenderer`
 
@@ -226,13 +226,7 @@ NaturalProfile.at(block) = max(absoluteZero, brickBase[b] + A(y) + climate[min(c
 天空截面不做周期全 Page 重采样：方块 mutation 在 heightmap 更新完成后于 tick-end 合并查询实际变化的 XZ 列，
 每 tick 最多处理 `64` 列；积压列留到后续 tick，并只重编该列穿过的 Brick open fragment。
 
-当前 gameplay runtime 为各维度安装同一空气 open-space FarField 阻抗，FarField 的外部温度是暴露格自己的背景，
-维度只通过背景起作用。Page capture 还封存每个 XZ 列首个天空暴露 local Y；拓扑编译只在当前 Brick
-及其已 admission 的相邻 Brick 中生成 Air pair。真实天空暴露才会生成完整 FarField；开放方向
-数量不作为室外证明。物理source播种其出口Brick，worker根据热残差请求相邻驻留Brick；
-缺失的非天空邻居没有合成FarField散热项，也没有旧的一层continuation扫描。
-当前FarField由顶层Brick上方缺失邻Page且该列真实天空暴露的方块面生成，按通风率缩放。
-全局风力把calm导纳连续缩放到`1.0..1.8`倍。玩家、作物和显示查询不直接admission Page。
+The gameplay runtime installs the same open-space far-field conductance model across dimensions, using each exposed cell's own natural temperature as the bath temperature so dimensions act through their natural background. Each `Tile` stores an explicit per-column sky-exposure height `short[256] skyY` (never inferred from missing/inactive neighbors, so covered bricks never leak heat to the sky). True sky-exposed top faces use `farFieldConductanceWPerK` (default `640.0 W/K` per `32 m^2`, i.e., `20.0 W/K` per column), and sky-exposed (`localY >= skyY`) lateral open-frontier air faces additionally exchange at `lateralSkyConductance = airMixingWPerBlockK / 8` (default `12.0 W/K`), while indoor and solid frontiers remain adiabatic. `MinecraftEnvironmentCapture.WIND_GAIN = 1.5` scales far-field conductance continuously from `1.0x` to `2.5x` across wind levels `0..100`. Player, crop, and display queries do not directly admit sections.
 
 ## 7. Analytic control fields
 
@@ -245,7 +239,7 @@ field 可为
 创建 Page，也不参与 `H/C/P/G` 守恒账本。键为 `ThermalFieldKey(provider, ownerHigh, ownerLow, channel)`：
 generator 使用团队数据完整 UUID，Curiosity 使用实体完整 UUID，命令使用独立命名空间内的位置。
 更新 map 与有序列表引用同一 Entry；重复球形报告不创建定义，不排序；仅新增、删除、mode/priority
-变化需要移动列表。普通点查询仍按列表进行 O(F) 扫描。
+变化需要移动列表。`ThermalAnalyticFieldIndex` spatially buckets entries by chunk/section while preserving exact mode/priority/key composition order, so queries scan only matching buckets.
 
 合成发生在 natural/mesh 选择之后，固定顺序为：
 
@@ -292,7 +286,7 @@ T1、T2 共用 `GeneratorData.publishGameplayHeat`，均使用这一规则。
 `DormantChunkThermalState.materials`的既有材料记录，并验证当前BlockState一致。
 这与温度计使用同一`MaterialSectionState.read`关系。活动Page正在更新时不以旧记录覆盖它。
 活动模拟关闭后，保存的材料温度按`DormantThermalCooling`投影后显示；不创建新Page或第二份H。
-空气与普通材料共用源码默认30游戏秒温差半衰期，相变材料保留潜热平台；旧配置中的显式值仍优先。
+Air and non-phase solid materials default to a `1,800` game-second dormant half-life (`dormantTemperatureHalfLifeSeconds`), while phase-capable materials, latent plateaus, and thin-ice cold crack repair use `30` game seconds (`dormantPhaseMaterialHalfLifeSeconds`); custom values in existing configs are preserved.
 普通余温低于0.5°C后由捕获/有限维护释放，相变和未消费输入继续按其责任保留。
 具体退出、保存与红外删除合同见[余温生命周期](thermal-residual-lifecycle.md)。
 休眠查询朝方块自己当前的自然温度（`WorldTemperature.naturalAir`，含覆盖层滞后）衰减，

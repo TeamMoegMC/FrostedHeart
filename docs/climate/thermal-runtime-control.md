@@ -1,9 +1,50 @@
-# 热模拟运行时：固定温场、输入与保存
+# Thermal Runtime Control: Consolidated Double-Buffered Field, Residency, And Persistence
 
-- Status: `Current for the production fixed-field implementation; retirement validated by full 156/157 plus corrected source-focused 8/8, 157 distinct functional checks; hundred-player performance qualification incomplete`
-- Last verified: `2026-12-04`（竖直空气面三档换热）；`2026-12-03`（材料换热系数复用、按 Brick 扫描相邻面）；`2026-12-02`（通风材料与相邻受热表面）；`2026-11-20`（材料不限层传热与通用边界扩张、待处理几何范围、跨区出口与温区成员）。其余最近核验于 `2026-11-19`（热混合覆盖、驻留通知、几何切点顺序与百人实测）。热源输入截止与存盘判定核验于 `2026-11-18`。自然背景与扩容压力核验于 `2026-11-15`，固定温场主体核验于 `2026-11-14`。
-- Scope: 正式生产运行链路、输入所有权、物理时间、逐格自然背景、查询、热数据v7与关闭恢复。
-- Code anchors: `MinecraftThermalInput.createWorker`、`ThermalDimensionEngine`、`TiledThermalField`、`NaturalProfile`、`NaturalProfiles`、`SpatialSourceIngress`、`SpatialHeatStore`、`SpatialHeatBuffer`、`QueryPublication`、`RegionalCheckpoint`、`AirFieldCheckpoint`、`DormantChunkThermalState`。
+- Status: `Current for the consolidated double-buffered TiledThermalField runtime`
+- Last verified: `2026-12-20`
+- Scope: production single-worker double-buffered `TiledThermalField` execution, anti-thrash `SectionResidencyManager`, `ThermalSourceRegistry` and 4-tier spill, open-sky and lateral far-field cooling, directional phase vetoes, direct queries, and non-blocking 16 KiB-capped v7 chunk saves
+- Code anchors: `MinecraftThermalInput`, `ThermalDimensionWorker`, `TiledThermalField`, `SectionResidencyManager`, `ThermalSourceRegistry`, `RadiantSurfaceCache`, `ThermalSectionTracker`, `MinecraftEnvironmentCapture`, `MinecraftPhaseController`, `VetoedPhaseMap`, `NaturalProfile`, `NaturalProfiles`, `DormantChunkThermalState`, `AirFieldCheckpoint`, `MaterialSectionState`, `PendingHeatCheckpoint`
+
+## Consolidated Runtime Contract (Current)
+
+### Execution Model and Frame Swap
+
+`MinecraftThermalInput` owns one `TiledThermalField` and one `ThermalDimensionWorker` per active `ServerLevel`. The worker executes `TiledThermalField` steps on the spare frame while the main thread reads the accepted frame directly with no `QueryPublication` copy layer or global read lock.
+
+- **Single-worker cut cadence:** `CUT_INTERVAL_TICKS = 20` (1 logical second). Each `TickPacket` carries immutable emitter snapshots (`ThermalHeatStep`), `PhaseIntent[]` for analytic-floor melting across walls, budgeted dirty sections (`<= 16/cut`), and dirty sky columns (`<= 64/cut`).
+- **Lag clamping without energy loss:** when a worker falls more than `60` ticks behind, simulated `dt` is clamped while queued emitter joules remain conserved.
+- **Non-blocking shutdown and fault recovery:** `close()` never waits on the worker thread; uncommitted joules return to pending (`CutStep.cancel()` / `PendingHeatCheckpoint`), and an abandoned worker cleans up via `TiledThermalField.closeAbandoned()`. `/reload` flushes live heat to dormant, refreshes profiles, and warm-restarts active runtimes.
+
+### Open-Sky Ceiling, Lateral Far-Field, and Wind Scaling
+
+- **Explicit sky height:** each `Tile` stores per-column `short[256] skyY` (never inferred from `adjacentBase < 0`, so inactive/frozen neighbors above covered bricks never leak heat to the sky).
+- **Open-sky ceiling conductance:** `FHConfig.COMMON.THERMAL_RUNTIME.farFieldConductanceWPerK` defaults to `640.0 W/K` per `32 m^2` (`20.0 W/K` per open-sky air column; migrated from the old `7,747.23` default via `dormantHalfLifeConfigVersion` v2 -> v3 while preserving custom values).
+- **Lateral far-field cooling:** sky-exposed (`localY >= skyY`) air cells on open lateral frontiers (`hasAnyBrickLateral` checking `activeBricks`) exchange with their own natural background at `lateralSkyConductance = airMixingWPerBlockK / 8` (`12.0 W/K` at default `96.0 W/K`), preserving Strang sweep symmetry while keeping indoor and solid frontiers strictly adiabatic.
+- **Wind scaling:** `MinecraftEnvironmentCapture.WIND_GAIN = 1.5` scales open-sky and lateral far-field conductance continuously across `1.0..2.5x` for wind levels `0..100`.
+
+### Anti-Thrash Residency and Worker Summaries
+
+- `TiledThermalField` computes per-brick residency summaries (`brickMaxDepartureC`, `brickFaceMaxDepartureQ`, `phaseBrickMask`) on the worker thread during the step, with a `mutationRevision` fallback when edits occur concurrently.
+- `SectionResidencyManager` protects a 1-brick Chebyshev ring around `sourceSeedMask`, triggers frontier expansion only when boundary-face departure exceeds `1.5 C` (`>= 3 * EXIT_C`), dynamically raises `ENTER_C` (`1.0 -> 3.0 -> 8.0 C`) above 85% of the residency budget, and evicts coldest outer tails (`sourceSeedMask == 0`, lowest `max |T - natural|`) instead of oldest active cabins.
+
+### Directional Phase Waiting and Bounded Veto Re-Arming
+
+- All four permanent phase vetoes in `MinecraftPhaseController` (`randomTickSpeed <= 0`, `guaranteedFloor >= transitionTempC`, minimum height, excluded biome) clamp enthalpy `H` at `targetEnthalpyJ` and set a per-frame `Frame.vetoed` bit.
+- `TiledThermalField` enforces directional `waiting` with exact pair conservation and 2% release hysteresis (`WAITING_RELEASE_PROGRESS = 0.98D`): flux into the completed transition direction is blocked, while warming/cooling retreat out of the plateau remains smooth with no temperature discontinuity.
+- `VetoedPhaseMap` (main thread, bounded primitive arrays capped at `16,384` entries) probes vetoed positions round-robin (`<= 16/cut`), re-arms immediately on `ThermalAnalyticFieldIndex.revision()` or `RULE_RANDOMTICKING` epoch changes, and requires a 2-cut grace window before committing so 1-tick floor lapses do not flash-freeze water. Mutation (`8/tick`, changed only) and probe (`64/tick`) budgets are decoupled.
+
+### Non-Blocking 16 KiB-Capped v7 Chunk Saves
+
+- `onChunkDataSave` and `checkpointAllForStop` overlay the accepted frame (plus newer block edits) onto `DormantChunkThermalState` on the main thread with zero worker waits and are guarded against uncaught exceptions so vanilla chunk saves are never lost.
+- Chunks whose encoded v7 NBT fits within `16,384 B` are written losslessly with exact sample ticks.
+- Only chunks exceeding `16,384 B` compact progressively: (1) project material `ticks` to `gameTime` to omit `long[] ticks`; (2) encode air using native v7 `1/16 C` packed `int16` residuals + 2-byte brick means; (3) rank materials chunk-wide across all Y sections (Tier 0: `PendingHeatCheckpoint`, active/mid-transition phase materials, placed `freshTemperatureC` lava, `CROP`; Tier 1: `|dT| >= 10 K`; Tier 2: smaller sensible departures) so deep cave rock never evicts a surface cabin or resets cooled lava.
+- `onChunkUnload` checks `LevelChunk` identity (`current == chunk`) before removing tracked state so late unloads of replaced chunks never wipe a reloaded chunk, and marks unloaded chunks dirty (`setUnsaved(true)`) before retirement.
+
+---
+
+## Historical Pre-Consolidation Reference (2026-11 to 2026-12-04)
+
+The sections below retain the historical notes from the earlier `ThermalDimensionEngine` / `SpatialHeatStore` / `QueryPublication` architecture for reference; the current production contract is defined above.
 
 ## 正式入口与数值状态
 

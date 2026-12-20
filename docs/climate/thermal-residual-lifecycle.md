@@ -1,9 +1,9 @@
-# 余温退出、保存与红外清理
+# Residual Thermal Lifecycle, Persistence, And Infrared Cleanup
 
-- Status: `Current for the implemented lifecycle and listed validation; full modpack/client capacity remains outside this qualification`
-- Last verified: `2026-11-20` for material conduction without a depth cutoff and fixed-field residency thresholds; remaining lifecycle sections retain their `2026-11-06` provenance
-- Scope: 普通空气/材料余温保留、Page/Brick 退出、已加载休眠维护、v6 恢复、红外删除及自然冻结启动/已完成相变提交
-- Code anchors: `ThermalRetentionPolicy`, `WorkerPageStore.advanceMaintenance/requestFace/collectMaterialFrontier`, `TiledThermalField.read/conductance`, `ThermalSignatureTable.contactFraction`, `MaterialThermalLaw.initialBranch`, `MinecraftPhaseController.tryAtRandomTick/applyDormantTransition/apply/canTransition`, `AirFieldCheckpoint.retain`, `MaterialSectionState.Retirement`, `DormantChunkThermalState.commitRetirement`, `DormantThermalMaintenance`, `MinecraftPageManager.retire/processShrinks`, `MinecraftThermalInput.captureDormantPage/dormantMaintenanceMask`, `InfraredCapture`
+- Status: `Current for the consolidated TiledThermalField runtime; dated validation notes below retain their historical provenance`
+- Last verified: `2026-12-20`
+- Scope: sensible/phase residual retention, `SectionResidencyManager` brick/section retirement, decoupled dormant half-lives (`1800 s` sensible vs `30 s` phase), loaded dormant maintenance, 16 KiB-capped v7 persistence, infrared invalidation, and bounded phase veto re-arming
+- Code anchors: `ThermalRetentionPolicy`, `SectionResidencyManager`, `TiledThermalField`, `DormantThermalCooling`, `MinecraftPhaseController`, `VetoedPhaseMap`, `AirFieldCheckpoint`, `MaterialSectionState`, `DormantChunkThermalState`, `DormantThermalMaintenance`, `InfraredCapture`, `MinecraftThermalProfiles.Snapshot`
 
 ## 阈值的含义
 
@@ -75,7 +75,17 @@ Chunk 实际卸载、Level 卸载、服务器停止会解除维护引用。已�
 
 这与无覆盖时的开关行为独立：红外视野仍可保持开启。材料读数缺失时温度计使用当前不可用合同，红外显示蓝色占位；该颜色不是实测 -20°C。仍有解析场时按既有顺序重新合成，不因材料删除抹掉能量塔等场的显示。详见[世界温度与红外](world-climate-and-temperature.md)。
 
-## 散热时间
+## Dormant Cooling Half-Lives (Current)
+
+`FHConfig.COMMON.THERMAL_RUNTIME` decouples unloaded cabin warmth from dormant phase material cooling:
+
+- `dormantTemperatureHalfLifeSeconds` defaults to `1,800.0` game seconds (30 minutes) and governs unloaded sensible air, pending heat checkpoints, and non-phase solid blocks so unloaded cabins retain warmth across normal exploration trips.
+- `dormantPhaseMaterialHalfLifeSeconds` defaults to `30.0` game seconds and governs phase-capable materials (`MinecraftThermalProfiles.Snapshot` immutable phase-capable `BitSet`, excluding `packed_snow`, `condensed_*_ore`, and sensible soils), mid-transition latent plateaus, and `ThinIcePhaseData` cold crack repair (~73 s at 10 K delta).
+- Versioned COMMON config migration (`dormantHalfLifeConfigVersion` 1 -> 2) upgrades unmodified `30.0 s` configs to `1,800.0 s` while preserving custom user values.
+- `DormantThermalCooling.project` applies continuous two-rate projection for phase-active/mid-transition records (`DormantThermalCooling.isMidTransition`), and `ThermalRetentionPolicy.retains` preserves mid-transition and phase-active records as Tier-0 state during v7 compaction.
+- Live online rooms continue to cool via physical heat capacity, material conductance, and open-sky / lateral far-field exchange rather than dormant half-lives.
+
+## 散热时间 (Historical Notes)
 
 `FHConfig.COMMON.THERMAL_RUNTIME.dormantTemperatureHalfLifeSeconds` 的源码默认改为 30 游戏秒。在线 `airHeatCapacityJPerBlockK` 仍为 1200 J/(block·K)，普通材料类别仍采用 stone 5400、wood 2700 J/K；显式配方热容/潜热仍由配方决定。本批试过的全局热容缩小已撤回。原有配置文件中的显式数值仍优先，修改需要重启。测试配置与实际整合包配置必须分别核对。
 

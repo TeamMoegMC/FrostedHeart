@@ -1,9 +1,9 @@
 # Heat Production And Network
 
-- Status: `Transitional; current source and material ownership described below, earlier measurements retain their build scope`
-- Last verified: `2026-12-03` for material-to-solid conductance, campfire ground heating and Steam Powered burner top-face contact, `2026-12-02` for world-face material conductance, `2026-12-01` for the shared heat-source mixing switch (source inspection), `2026-11-29` for furnace and Steam Powered burner self-heating, `2026-11-22` for T2 pressure accounting; `2026-11-20` for six-face campfire heat exchange and material-frontier propagation without a depth cutoff, `2026-11-19` for fixed-field outlet mixing and source-triggered coverage updates, `2026-11-17` for fixed T1/T2 exhaust power, 2,000 W radiation, four horizontal targets and smooth 5°C center boost; `2026-11-06` for energy-complete phase submission; `2026-10-25` for source ownership and internal subsystem retirement; `2026-10-12` for campfire fuel countdown. Other sections retain their existing provenance.
-- Scope: physical Minecraft sources, worker energy integration, material/phase sinks, and the separate heat-network model
-- Primary code anchors: `MinecraftPhysicalSourceProfile`, `PhysicalSourceSpatialIndex`, `WorkerPhysicalSourceBindings`, `AirMixingRegion`, `SpatialSourceTimeline`, `SpatialSourceIngress`, `SpatialHeatStore`, `ThermalSourceBatch`, `ThermalSourceLedger`, `LocalMaterialBoundary`, `MaterialThermalLaw.initialBranch`, `RegionalQuerySnapshot.materialPerturbationAtSlotC`, `WorkerPageStore.collectMaterialFrontier`, `HeatEndpoint`, `HeatNetwork`
+- Status: `Current for the consolidated TiledThermalField runtime; earlier dated measurements retain their build scope`
+- Last verified: `2026-12-20` (4-tier blocked-outlet spill, radiator `y+3` anchor, `RadiantSurfaceCache` hemisphere surface radiation, `nearFieldHemisphereFlux`, programmatic `snow_layer_1..8` recipes, and consolidated `ThermalSourceRegistry`)
+- Scope: physical Minecraft sources, 4-tier spill routing, hemisphere surface radiation, material/phase sinks, and the separate heat-network model
+- Primary code anchors: `ThermalSourceRegistry`, `ThermalHeatStep`, `MinecraftPhysicalSourceProfile`, `BlockStatePhysicalSource`, `AirMixingRegion`, `RadiantSurfaceCache`, `RadiationService`, `BlockRadiationIndex`, `MinecraftRadiationOcclusion`, `TiledThermalField`, `MaterialBoundaryRegistry`, `MaterialThermalLaw`, `HeatEndpoint`, `HeatNetwork`
 
 ## Physical Sources
 
@@ -44,7 +44,7 @@ players and other queries do not hold Pages open.
 
 ### Steam Radiator
 
-A powered `frostedheart:radiator` consumes 4 steam-network heat units per tick. At network temperature level 1 it supplies 16,000 W, of which 14,400 W goes to the air outlet. Physical power scales with the network temperature level.
+A powered `frostedheart:radiator` consumes 4 steam-network heat units per tick. At network temperature level 1 it supplies 16,000 W, of which 14,400 W goes to the air outlet. Physical power scales with the network temperature level. `RadiatorLogic` targets the canonical air outlet directly above the multiblock (`sourcePosition.above(3)`), and `ThermalSourceRegistry`'s 4-tier spill policy routes power cleanly to the 4 horizontal neighbors at `y = 2` when `y = 3` is blocked by a 3-block ceiling.
 
 `RadiatorState.updateGameplayField` also sets a uniform temperature floor of **local natural temperature + 15°C** throughout a sphere centered on the bottom block. Its radius is `floor(8 × level)` blocks, including the boundary. At level 1, a natural temperature of −10°C gives a floor of +5°C through a radius of 8 blocks. Higher levels extend the radius with the same 15°C increase. Overlapping floors use the highest value. The floor is withdrawn when the steam buffer runs out, the master unloads or the structure is dismantled.
 
@@ -176,14 +176,25 @@ lifetime were retained;23 matched Air observations differed by at most0.000119C.
 See the [fuel comparison](../../build/checkpoint-hotspots-fuel-comparison-20261012.json)
 and [save hotspot execution plan](../../plans/2026-10-12_checkpoint-save-hotspots-next.md).
 
-### Port Binding And Mixing
+### Port Binding, 4-Tier Blocked-Outlet Spill, And Mixing
 
-Blocked AIR_FACE ports become declared loss; topology-unavailable ports become
-degraded loss until their exact source Brick is compiled. Neither creates a
-fake natural sink, accumulates pending energy, or forces a chunk load. Campfire block-state changes are
-coalesced by position, and a lit/unlit change with identical thermal signature
-updates the source state and the nearby Air coefficients. The campfire body
-carries its accumulated heat through the lit state transition.
+`ThermalSourceRegistry` replaces the earlier multi-class source ingress/ledger stack and applies a centralized 4-tier spill policy (`resolveSpillTier`) whenever a primary `AIR_FACE` outlet is obstructed:
+
+1. **Tier 1 (Primary air):** deliver to the source's nominal `AIR_FACE` outlet when open.
+2. **Tier 2 (Cardinal / orthogonal air):** when the primary outlet is blocked, spill across open cardinal side air neighbors (or orthogonal exhaust air for generators), with 1-cut switch hysteresis (`SPILL_SWITCH_HYSTERESIS_CUTS = 1`) to avoid chatter.
+3. **Tier 3 (Diagonal eave air):** when cardinal sides are occupied by sub-half-height obstacles such as thin snow layers or bottom slabs (precomputed in `MinecraftThermalProfiles.Snapshot.subHalfHeightSpillObstacleStates`), spill into the diagonal eave air cell above the obstacle.
+4. **Tier 4 (Non-deferred solid fallback):** when completely enclosed, route into the source solid body and contacting solid neighbors as non-deferred per-cut heat (`ThermalHeatStep.deferrable(i) == false`), bounded by `TIER4_TEMPERATURE_CEILING_C = 300.0 C` and a shared-target water-fill cap of `TIER4_MAX_POWER_PER_TARGET_W = 500.0 W` (using `TiledThermalField.inspectSolidHeatTargets`, skipping `isWaiting` cells and uncapping active `HEATING`-plateau cells so phase transitions do not stall). Excess power above the cap is accounted in `throttledSpillJoules` / `throttledSpillEvents` rather than causing runaway enclosure temperatures.
+
+Unloaded border routes hold briefly (`BLOCKED_HOLD_MAX_SECONDS = 2.0`) without forcing chunk loads; `CutStep.cancel()` restores routes and returns uncommitted joules cleanly on abort or shutdown. Cast-iron stoves retain `allowAirMixing = false`.
+
+### Hemisphere Surface Radiation (`RadiantSurfaceCache`)
+
+Radiative physical sources (campfires, generators, fountains, radiators) deposit their radiative share into visible solid, snow, and ice boundary faces via the main-thread `RadiantSurfaceCache`:
+
+- **Search volume & occlusion:** scans the `r <= 5` (`11 x 7 x 11`, `dy in [-2, +4]`) AABB using 3D DDA over `MinecraftRadiationOcclusion`'s 2-bit per-state occlusion (`TRANSPARENT`, `BOTTOM_HALF`, `TOP_HALF`, `FULL_OPAQUE`) and snow-layer heights, excluding the supporting block `(0, -1, 0)`.
+- **Energy-conserving weights:** weights visible faces by hemisphere solid-angle view factor normalized to `sum <= 1.0`, capped at `64` targets per source, and dispatches non-deferred per-cut solid heat (`deferrable = false`) sharing Tier-4 headroom accounting (`externalEnergyJ`). Bricks receiving `>= 25 W` are deterministically seeded (`seedBrickCoords`).
+- **Invalidation:** indexed by `4 x 4 x 4` brick and chunk for targeted invalidation on block edits, budgeted at `<= 16` rebuilds per cut.
+- **Player near-field kernel:** `RadiationService.nearFieldHemisphereFlux` uses `q = directionalBound * power / (2 * pi * (d^2 + 0.5))` with the same 2-bit occlusion and no 64-slot admission cap.
 
 `enableHeatSourceAirMixing` in `config/frostedheart-common.toml` under
 `["Thermal Runtime"]` defaults to `true`. Setting it to `false` disables the boost
@@ -425,8 +436,7 @@ heating 能量端点差的 1/3；比例由数据维护，编译器没有冰锥�
 被删除末端的部分潜热不转交源段。详细的生长、热裂与生命周期规则见 [icicle.md](icicle.md)。
 
 Authoring input: `src/datagen/resources/data/frostedheart/data/state_transition.xlsx`.
-`FHRecipeProvider` emits 74 `frostedheart:state_transition` recipes under the existing
-`state_transition/` path. `StateTransitionData.CODEC` reads only the new schema.
+`FHRecipeProvider` emits `frostedheart:state_transition` recipes under `state_transition/`, plus 8 programmatic exact-state `snow_layer_1..8` recipes (`capacity = 90 * L J/K`, `enthalpy_offset = 4,500 * (8 - L)`, `latent = 4,500 J/layer`, directional `face_conductance_w_per_k`, heating `layers = L -> L - 1` at `0 C`, replacing the broad `minecraft/snow` entry). `StateTransitionData.CODEC` reads only the new schema.
 
 Edit the workbook's original `block_temperature` data sheet, save, then use the
 project's `runData` task. `FHRecipeProvider.materialTransitions` reads the table with
