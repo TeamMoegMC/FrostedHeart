@@ -1175,7 +1175,7 @@ public final class TiledThermalField implements AutoCloseable {
                     }
                     byte branch = frame.branches[cell];
                     MaterialThermalLaw.Transition edge = cellLaw.transition(branch);
-                    if (edge == null || !edge.complete(frame.h[cell])) {
+                    if (edge == null || !edge.stillWaiting(frame.h[cell], waiting(frame, cell))) {
                         continue;
                     }
                     long seq = tile.requestAt(cell);
@@ -1687,7 +1687,16 @@ public final class TiledThermalField implements AutoCloseable {
 
     private static double convertedEnthalpy(MaterialThermalLaw before, MaterialThermalLaw after,
             double energy, byte branch, boolean keepTemperature) {
-        return keepTemperature ? after.enthalpyAtTemperature(before.temperatureC(energy, branch)) : energy;
+        if (keepTemperature) {
+            return after.enthalpyAtTemperature(before.temperatureC(energy, branch));
+        }
+        MaterialThermalLaw.Transition edge = before.transition(branch);
+        if (edge != null) {
+            return edge.heating()
+                    ? Math.max(energy, edge.targetEnthalpyJ())
+                    : Math.min(energy, edge.targetEnthalpyJ());
+        }
+        return energy;
     }
 
     private boolean changeFrozenCell(Tile tile, int cell, int signature, Change change) {
@@ -1749,21 +1758,32 @@ public final class TiledThermalField implements AutoCloseable {
             }
             long position = input.position(inputCursor);
             int generation = input.materialGeneration(inputCursor);
+            boolean deferrable = input.deferrable(inputCursor);
             Tile tile = bySection.get(section(position));
             if (tile == null) {
-                input.defer(inputCursor, energy);
+                if (deferrable) {
+                    input.defer(inputCursor, energy);
+                } else {
+                    trialExternalJ += energy;
+                    trialRejectedInputJ += energy;
+                }
                 continue;
             }
             int cell = tile.index(local(position));
             if (cell < 0) {
-                input.defer(inputCursor, energy);
+                if (deferrable) {
+                    input.defer(inputCursor, energy);
+                } else {
+                    trialExternalJ += energy;
+                    trialRejectedInputJ += energy;
+                }
                 continue;
             }
             if (!selected(tile)) {
                 Frame held = tile.current();
                 boolean matches = generation < 0 ? law(held.signatures[cell]) == airLaw
                         : material(held.signatures[cell]) && tile.materialGenerations[cell] == generation;
-                if (matches || !signatures.valid(held.signatures[cell])) {
+                if (deferrable && (matches || !signatures.valid(held.signatures[cell]))) {
                     input.defer(inputCursor, energy);
                 } else {
                     trialExternalJ += energy;
@@ -1777,7 +1797,12 @@ public final class TiledThermalField implements AutoCloseable {
             Frame frame = tile.working();
             int signature = frame.signatures[cell];
             if (!signatures.valid(signature)) {
-                input.defer(inputCursor, energy);
+                if (deferrable) {
+                    input.defer(inputCursor, energy);
+                } else {
+                    trialExternalJ += energy;
+                    trialRejectedInputJ += energy;
+                }
                 continue;
             }
             MaterialThermalLaw cellLaw = law(signature);
@@ -1798,7 +1823,12 @@ public final class TiledThermalField implements AutoCloseable {
                 tile.clearWorkingRequest(cell);
             }
             if (remaining != 0.0D) {
-                input.defer(inputCursor, remaining);
+                if (deferrable) {
+                    input.defer(inputCursor, remaining);
+                } else {
+                    trialExternalJ += remaining;
+                    trialRejectedInputJ += remaining;
+                }
             }
         }
         if (inputCursor == input.size()) {
@@ -2957,6 +2987,89 @@ public final class TiledThermalField implements AutoCloseable {
             }
             outGenerations[i] = gen;
             outActions[i] = CUT_RECORD_DISPATCH;
+        }
+    }
+
+    /** Inspects resident solid targets for positive-energy spillover headroom under one lock. */
+    public synchronized void inspectSolidHeatTargets(
+            long[] positions,
+            int count,
+            double ceilingC,
+            int[] outGenerations,
+            int[] outStateIds,
+            double[] outHeadroomJ) {
+        if (closed || !Double.isFinite(ceilingC)) {
+            Arrays.fill(outGenerations, 0, count, -1);
+            Arrays.fill(outStateIds, 0, count, -1);
+            Arrays.fill(outHeadroomJ, 0, count, 0.0D);
+            return;
+        }
+        for (int i = 0; i < count; i++) {
+            outGenerations[i] = -1;
+            outStateIds[i] = -1;
+            outHeadroomJ[i] = 0.0D;
+            long position = positions[i];
+            Tile tile = bySection.get(section(position));
+            if (tile == null || tile.frozen) {
+                continue;
+            }
+            int cell = tile.index(local(position));
+            if (cell < 0) {
+                continue;
+            }
+            Frame current = tile.current();
+            Frame active = tile.geometryChanged ? tile.working() : current;
+            int signature = active.signatures[cell];
+            if (!material(signature)) {
+                continue;
+            }
+            MaterialThermalLaw cellLaw = law(signature);
+            if (cellLaw == null) {
+                continue;
+            }
+            double h;
+            byte branch;
+            boolean isWaiting;
+            if (!tile.geometryChanged
+                    || (current.signatures[cell] == signature && (tile.changes == null || tile.changes[cell] == 0))) {
+                h = current.h[cell];
+                branch = current.branches[cell];
+                isWaiting = waiting(current, cell);
+            } else {
+                MaterialThermalLaw oldLaw = law(current.signatures[cell]);
+                boolean converted = conversionKeepsMatter(tile, current, active, cell);
+                boolean same = sameMatter(tile, current, active, cell);
+                h = projectedEnthalpy(tile, current, active, cell);
+                boolean keepBranch = same && oldLaw == cellLaw && !converted;
+                branch = keepBranch
+                        ? current.branches[cell]
+                        : cellLaw.initialBranch(cellLaw.temperatureC(h, (byte) 0));
+                MaterialThermalLaw.Transition nextEdge = cellLaw.transition(branch);
+                isWaiting = nextEdge != null && nextEdge.stillWaiting(h, keepBranch && waiting(current, cell));
+            }
+            if (isWaiting) {
+                continue;
+            }
+            MaterialThermalLaw.Transition heating = cellLaw.heating();
+            double headroom;
+            if (heating != null && heating.transitionTemperatureC() <= ceilingC) {
+                // Uncap in-plateau melting cells so conduction loss cannot stall them short of targetEnthalpyJ.
+                headroom = branch == MaterialThermalLaw.HEATING
+                        ? Double.POSITIVE_INFINITY
+                        : Math.max(0.0D, heating.targetEnthalpyJ() - h);
+            } else {
+                double maxH = cellLaw.enthalpyAtTemperature(ceilingC);
+                if (heating != null) {
+                    maxH = Math.min(maxH, heating.sourceEnthalpyJ());
+                }
+                headroom = maxH - h;
+            }
+            if (headroom <= 0.0D || Double.isNaN(headroom)) {
+                continue;
+            }
+            outGenerations[i] = tile.geometryChanged ? tile.workingGeneration(cell) : tile.materialGenerations[cell];
+            outStateIds[i] = signatures.materialStateId(signature);
+            outHeadroomJ[i] = headroom;
         }
     }
 

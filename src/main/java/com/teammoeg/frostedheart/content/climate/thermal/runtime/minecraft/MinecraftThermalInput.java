@@ -270,7 +270,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         this.worker = new ThermalDimensionWorker(level.dimension().location().getPath(), field);
         this.environment = new MinecraftEnvironmentCapture(level, naturalProfiles);
         this.residency = new SectionResidencyManager(level, this, profiles, field, MEMORY, MAXIMUM_SECTIONS, environment);
-        this.physicalSources = new ThermalSourceRegistry(level, tuning.campfire(), tuning.enableHeatSourceAirMixing());
+        this.physicalSources = new ThermalSourceRegistry(level, profiles, tuning.campfire(), tuning.enableHeatSourceAirMixing());
         this.phaseController = new MinecraftPhaseController(level, profiles, MAXIMUM_PHASE_MUTATIONS_PER_TICK);
         this.radiationOcclusion = new MinecraftRadiationOcclusion(level, residency, MAXIMUM_RADIATION_SECTIONS);
         this.blockRadiation = profiles.states().radiationEnabled()
@@ -379,6 +379,9 @@ public final class MinecraftThermalInput implements AutoCloseable {
             return;
         }
         unloadFlushedChunks.clear();
+        if (needsBootstrap || needsInitialCommit || field.tileCount() == 0 || gameTick > fromTick) {
+            physicalSources.refreshOutletRoutes(gameTick);
+        }
         residency.maintain(physicalSources, gameTick);
         if (field.tileCount() == 0) {
             lastCutTick = Long.MIN_VALUE;

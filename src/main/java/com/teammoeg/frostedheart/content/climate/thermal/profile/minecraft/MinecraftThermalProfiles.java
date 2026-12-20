@@ -69,7 +69,11 @@ import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.TripWireBlock;
 import net.minecraft.world.level.block.TripWireHookBlock;
 import net.minecraft.world.level.block.WallHangingSignBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraftforge.common.Tags;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -140,13 +144,20 @@ public final class MinecraftThermalProfiles {
                         MinecraftStateThermalTable.RADIATION_LAVA_SURFACE, lavaSurfacePowerWPerM2);
         int staticStates = 0;
         int transitionStates = 0;
-        BitSet dormantPhaseMaterialStates = new BitSet(Block.BLOCK_STATE_REGISTRY.size());
+        int stateRegistrySize = Block.BLOCK_STATE_REGISTRY.size();
+        BitSet dormantPhaseMaterialStates = new BitSet(stateRegistrySize);
+        BitSet subHalfHeightSpillObstacleStates = new BitSet(stateRegistrySize);
 
         for (Block block : blocks) {
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 int stateId = Block.BLOCK_STATE_REGISTRY.getId(state);
-                if (stateId >= 0 && isDormantPhaseMaterialState(state)) {
-                    dormantPhaseMaterialStates.set(stateId);
+                if (stateId >= 0) {
+                    if (isDormantPhaseMaterialState(state)) {
+                        dormantPhaseMaterialStates.set(stateId);
+                    }
+                    if (isSubHalfHeightSpillObstacleState(state)) {
+                        subHalfHeightSpillObstacleStates.set(stateId);
+                    }
                 }
                 boolean campfire = isCampfire(state);
                 boolean ironStove = block instanceof IronRoomStoveBlock;
@@ -235,7 +246,8 @@ public final class MinecraftThermalProfiles {
                         tuning,
                         heatingData.toArray(StateTransitionData.Edge[]::new),
                         coolingData.toArray(StateTransitionData.Edge[]::new),
-                        dormantPhaseMaterialStates);
+                        dormantPhaseMaterialStates,
+                        subHalfHeightSpillObstacleStates);
         FHMain.LOGGER.info(
                 "Compiled {} static material states, {} phase states, " + "{} material profiles",
                 staticStates,
@@ -272,6 +284,28 @@ public final class MinecraftThermalProfiles {
                 || state.is(Blocks.LAVA)
                 || state.is(Blocks.MAGMA_BLOCK)
                 || block instanceof CooledMagmaBlock;
+    }
+
+    private static boolean isSubHalfHeightSpillObstacleState(BlockState state) {
+        if (state == null || state.isAir() || !state.getFluidState().isEmpty()) {
+            return false;
+        }
+        Block block = state.getBlock();
+        if (block instanceof SnowLayerBlock) {
+            return state.getValue(SnowLayerBlock.LAYERS) <= 4;
+        }
+        if (block instanceof SlabBlock) {
+            return state.getValue(SlabBlock.TYPE) == SlabType.BOTTOM;
+        }
+        if (block.hasDynamicShape()) {
+            return false;
+        }
+        try {
+            VoxelShape shape = state.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO);
+            return shape.isEmpty() || shape.max(net.minecraft.core.Direction.Axis.Y) <= 0.5D + 1.0e-6D;
+        } catch (RuntimeException unsupported) {
+            return false;
+        }
     }
 
     public static synchronized void invalidate() {
@@ -543,14 +577,21 @@ public final class MinecraftThermalProfiles {
             Tuning tuning,
             StateTransitionData.Edge[] heatingData,
             StateTransitionData.Edge[] coolingData,
-            BitSet dormantPhaseMaterialStates) {
+            BitSet dormantPhaseMaterialStates,
+            BitSet subHalfHeightSpillObstacleStates) {
         public Snapshot {
             dormantPhaseMaterialStates = (BitSet) dormantPhaseMaterialStates.clone();
+            subHalfHeightSpillObstacleStates = (BitSet) subHalfHeightSpillObstacleStates.clone();
         }
 
         @Override
         public BitSet dormantPhaseMaterialStates() {
             return (BitSet) dormantPhaseMaterialStates.clone();
+        }
+
+        @Override
+        public BitSet subHalfHeightSpillObstacleStates() {
+            return (BitSet) subHalfHeightSpillObstacleStates.clone();
         }
 
         public StateTransitionData.Edge transitionData(int profileId, boolean heating) {
@@ -559,6 +600,10 @@ public final class MinecraftThermalProfiles {
 
         public boolean isDormantPhaseMaterialState(int stateId) {
             return stateId >= 0 && dormantPhaseMaterialStates.get(stateId);
+        }
+
+        public boolean isSubHalfHeightSpillObstacle(int stateId) {
+            return stateId >= 0 && subHalfHeightSpillObstacleStates.get(stateId);
         }
     }
 

@@ -74,6 +74,7 @@ public final class ThermalHeadlessValidationMain {
         runCheck("workerResidencySummaryParity", ThermalHeadlessValidationMain::checkWorkerResidencySummaryParity, failures);
         runCheck("directionalWaitingAndVetoResidencyParity", ThermalHeadlessValidationMain::checkDirectionalWaitingAndVetoResidencyParity, failures);
         runCheck("dormantMidTransitionClassifier", ThermalHeadlessValidationMain::checkDormantMidTransitionClassifier, failures);
+        runCheck("tier4SolidTargetInspectionAndNonDeferrableStep", ThermalHeadlessValidationMain::checkTier4SolidTargetInspectionAndNonDeferrableStep, failures);
         runCheck("weakReferenceChunkGcCheck", ThermalHeadlessValidationMain::checkWeakReferenceChunkGc, failures);
 
         if (!failures.isEmpty()) {
@@ -1117,6 +1118,146 @@ public final class ThermalHeadlessValidationMain {
         if (retreatOneShot.temperatureC() <= -10.0D || retreatOneShot.temperatureC() >= 5.0D) {
             throw new AssertionError("Retreating dirt should clear plateau at 30 s then warm slowly at 1800 s: T="
                     + retreatOneShot.temperatureC());
+        }
+    }
+
+    private static void checkTier4SolidTargetInspectionAndNonDeferrableStep() {
+        MaterialThermalLaw stoneLaw = MaterialThermalLaw.sensible(5_400.0D);
+        MaterialThermalLaw.Transition snowMelt = new MaterialThermalLaw.Transition(
+                10, 0.0D, 0.0D, 4_500.0D);
+        MaterialThermalLaw snowLaw = new MaterialThermalLaw(90.0D, 0.0D, snowMelt, null);
+        MaterialThermalLaw.Transition thinIceMelt = new MaterialThermalLaw.Transition(
+                11, 0.0D, 1_520_000.0D, 1_889_200.0D);
+        MaterialThermalLaw.Transition thinIceFreeze = new MaterialThermalLaw.Transition(
+                12, -20.0D, 1_412_000.0D, 997_200.0D);
+        MaterialThermalLaw thinIceLaw = new MaterialThermalLaw(5_400.0D, 1_520_000.0D, thinIceMelt, thinIceFreeze);
+
+        ThermalSignatureTable.Builder sigBuilder = ThermalSignatureTable.builder();
+        int airSig = sigBuilder.intern(new ResolvedThermalSignature(100, 0));
+        int stoneSig = sigBuilder.intern(new ResolvedThermalSignature(0, 1, 101, 63, false, 1));
+        int snowSig = sigBuilder.intern(new ResolvedThermalSignature(0, 2, 102, 63, false, 2));
+        int thinIceSig = sigBuilder.intern(new ResolvedThermalSignature(0, 3, 103, 63, false, 3));
+        ThermalSignatureTable signatures = sigBuilder.build();
+        MaterialBoundaryRegistry materials = new MaterialBoundaryRegistry(List.of(
+                new MaterialBoundaryRegistry.Profile(1, 1.4D, 10.0D, stoneLaw),
+                new MaterialBoundaryRegistry.Profile(2, 0.3D, 2.0D, snowLaw),
+                new MaterialBoundaryRegistry.Profile(3, 1.0D, 5.0D, thinIceLaw)));
+
+        ThermalMemoryBudget budget = new ThermalMemoryBudget(64L * 1024L * 1024L);
+        long sec = SectionPos.asLong(0, 0, 0);
+        int[] captured = new int[4096];
+        Arrays.fill(captured, airSig);
+        captured[0] = stoneSig;   // (0,0,0) stone
+        captured[1] = snowSig;    // (1,0,0) cold sensible snow
+        captured[2] = snowSig;    // (2,0,0) waiting HEATING snow
+        captured[3] = snowSig;    // (3,0,0) mid-plateau HEATING snow
+        captured[4] = thinIceSig; // (4,0,0) waiting COOLING thin_ice
+
+        try (TiledThermalField field = new TiledThermalField(
+                budget, signatures, materials, 1_200.0D, 1.0D, 0.0D, 0.0D, 8, 0L, null)) {
+            if (!field.admit(sec, captured, 3L, -10.0D)) {
+                throw new AssertionError("Failed to admit Tier-4 test tile");
+            }
+            long stonePos = BlockPos.asLong(0, 0, 0);
+            long coldSnowPos = BlockPos.asLong(1, 0, 0);
+            long waitingHeatSnowPos = BlockPos.asLong(2, 0, 0);
+            long plateauSnowPos = BlockPos.asLong(3, 0, 0);
+            long waitingCoolIcePos = BlockPos.asLong(4, 0, 0);
+            long airPos = BlockPos.asLong(5, 0, 0);
+            long unloadedPos = BlockPos.asLong(32, 0, 0);
+
+            if (!field.forcePhaseIntent(waitingHeatSnowPos, 102, MaterialThermalLaw.HEATING)) {
+                throw new AssertionError("Failed to arm heating phase on snow");
+            }
+            if (!field.restoreIdleMaterialCell(plateauSnowPos, 102, 4_480.0D, MaterialThermalLaw.HEATING)) {
+                throw new AssertionError("Failed to place snow near top of heating plateau");
+            }
+            if (!field.forcePhaseIntent(waitingCoolIcePos, 103, MaterialThermalLaw.COOLING)) {
+                throw new AssertionError("Failed to arm cooling phase on thin_ice");
+            }
+
+            long[] positions = {stonePos, coldSnowPos, waitingHeatSnowPos, plateauSnowPos, waitingCoolIcePos, airPos, unloadedPos};
+            int[] gens = new int[positions.length];
+            int[] stateIds = new int[positions.length];
+            double[] headroom = new double[positions.length];
+            field.inspectSolidHeatTargets(positions, positions.length, 300.0D, gens, stateIds, headroom);
+
+            if (gens[0] <= 0 || stateIds[0] != 101) {
+                throw new AssertionError("Stone must be eligible for Tier-4 spill: gen=" + gens[0] + ", state=" + stateIds[0]);
+            }
+            assertNear(5_400.0D * 310.0D, headroom[0], 1e-6D, "Stone headroom from -10 C to 300 C ceiling");
+            if (gens[1] <= 0 || stateIds[1] != 102) {
+                throw new AssertionError("Cold sensible snow must be eligible for Tier-4 melt spill");
+            }
+            assertNear(90.0D * 10.0D + 4_500.0D, headroom[1], 1e-6D, "Cold sensible snow finite headroom up to melt target");
+            if (gens[2] >= 0 || headroom[2] != 0.0D) {
+                throw new AssertionError("Waiting heating snow must be skipped: gen=" + gens[2] + ", headroom=" + headroom[2]);
+            }
+            if (gens[3] <= 0 || !Double.isInfinite(headroom[3]) || headroom[3] <= 0.0D) {
+                throw new AssertionError("In-plateau melting snow must get uncapped positive headroom to avoid Zeno stall: gen="
+                        + gens[3] + ", headroom=" + headroom[3]);
+            }
+            if (gens[4] >= 0 || headroom[4] != 0.0D) {
+                throw new AssertionError("Waiting cooling thin_ice must be skipped: gen=" + gens[4] + ", headroom=" + headroom[4]);
+            }
+            if (gens[5] >= 0 || headroom[5] != 0.0D) {
+                throw new AssertionError("Air cell must not be returned as solid Tier-4 target");
+            }
+            if (gens[6] >= 0 || headroom[6] != 0.0D) {
+                throw new AssertionError("Unloaded cell must not be returned as solid Tier-4 target");
+            }
+
+            // Verify zero-dt non-deferrable ThermalHeatStep rejects exact overflow (4,600 J) + unloaded (500 J) = 5,100 J
+            // into externalEnergyJ/rejectedInputJ and never calls defer().
+            double[] deferred = {0.0D};
+            double injectedJ = 10_000.0D; // Cold snow headroom is exactly 90*10 + 4,500 = 5,400 J -> 4,600 J overflow.
+            double externalBefore = field.externalEnergyJ();
+            double rejectedBefore = field.rejectedInputJ();
+            ThermalHeatStep nonDeferStep = new ThermalHeatStep() {
+                @Override public long sequence() { return 1L; }
+                @Override public long fromTick() { return 0L; }
+                @Override public long toTick() { return 0L; }
+                @Override public int size() { return 2; }
+                @Override public long position(int slot) { return slot == 0 ? coldSnowPos : unloadedPos; }
+                @Override public int materialGeneration(int slot) { return slot == 0 ? gens[1] : 1; }
+                @Override public int face(int slot) { return -1; }
+                @Override public double joules(int slot) { return slot == 0 ? injectedJ : 500.0D; }
+                @Override public double pendingJoules(int slot) { return 0.0D; }
+                @Override public boolean deferrable(int slot) { return false; }
+                @Override public void defer(int slot, double amount) { deferred[0] += amount; }
+                @Override public void commit() {}
+                @Override public void cancel() {}
+            };
+            if (!field.begin(nonDeferStep)) {
+                throw new AssertionError("Failed to begin non-deferrable step");
+            }
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (!field.advance(deadline)) {
+                if (System.nanoTime() > deadline) {
+                    throw new AssertionError("Timed out advancing non-deferrable step");
+                }
+            }
+            if (!field.commit()) {
+                throw new AssertionError("Failed to commit non-deferrable step");
+            }
+            if (deferred[0] != 0.0D) {
+                throw new AssertionError("Non-deferrable Tier-4 step must never call defer(): deferred=" + deferred[0]);
+            }
+            double rejectedDelta = field.rejectedInputJ() - rejectedBefore;
+            double externalDelta = field.externalEnergyJ() - externalBefore;
+            assertNear(5_100.0D, rejectedDelta, 1e-6D,
+                    "Exact non-deferrable overflow (4,600 J) + unloaded (500 J) rejectedInputJ");
+            assertRelativeNear(rejectedDelta, externalDelta, 1e-12D,
+                    "In isolated field, rejected non-deferrable energy must match externalEnergyJ delta");
+
+            // After heating stone to >= 300 C, headroom must drop to 0.
+            if (!field.restoreIdleMaterialCell(stonePos, 101, stoneLaw.enthalpyAtTemperature(305.0D), MaterialThermalLaw.SENSIBLE)) {
+                throw new AssertionError("Failed to set stone above ceiling");
+            }
+            field.inspectSolidHeatTargets(new long[]{stonePos}, 1, 300.0D, gens, stateIds, headroom);
+            if (gens[0] >= 0 || headroom[0] != 0.0D) {
+                throw new AssertionError("Stone above 300 C ceiling must have zero headroom: gen=" + gens[0] + ", headroom=" + headroom[0]);
+            }
         }
     }
 

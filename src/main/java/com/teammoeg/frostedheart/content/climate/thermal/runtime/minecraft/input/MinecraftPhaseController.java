@@ -540,7 +540,7 @@ public final class MinecraftPhaseController {
                 field.setPhaseVetoed(worldPos, generation, branch, false);
                 continue;
             }
-            if (!transition.complete(fieldSample.enthalpyJ())) {
+            if (!transition.stillWaiting(fieldSample.enthalpyJ(), fieldSample.waiting())) {
                 vetoed.markProbed(slot, vetoed.vetoReason(slot), cutNumber, vetoEpoch);
                 vetoed.advanceProbeCursor();
                 continue;
@@ -608,7 +608,7 @@ public final class MinecraftPhaseController {
         }
         if (fieldSample.materialGeneration() != request.materialGeneration()
                 || fieldSample.branch() != request.branch()
-                || !transition.complete(fieldSample.enthalpyJ())) {
+                || !transition.stillWaiting(fieldSample.enthalpyJ(), fieldSample.waiting())) {
             return false;
         }
         StateTransitionData.Edge definition = profiles.transitionData(profile.id(), transition.heating());

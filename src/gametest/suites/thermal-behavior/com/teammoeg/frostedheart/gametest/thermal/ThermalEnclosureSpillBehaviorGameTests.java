@@ -18,17 +18,29 @@
  */
 package com.teammoeg.frostedheart.gametest.thermal;
 
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
+import com.teammoeg.frostedheart.content.climate.block.stove.IronRoomStoveBlock;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
+import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.MinecraftPhysicalSourceProfile;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -245,5 +257,334 @@ public final class ThermalEnclosureSpillBehaviorGameTests {
                     "Both sides of chunk boundary must warm: west=" + westC + ", east=" + eastC + ", natural=" + natural);
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_spill_thin_snow", timeoutTicks = 280)
+    public static void blockedStoveOutletSpillsOverThinSnowWithoutPowerLoss(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        ThermalBehaviorSupport.clearAir(level, origin, 14, 7, 8);
+
+        BlockPos openRoom = origin.offset(0, 0, 0);
+        ThermalBehaviorSupport.buildHollowBox(
+                level, openRoom, 5, 5, 5,
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState());
+        BlockPos openStove = openRoom.offset(2, 1, 2);
+        placeLitIronStove(level, openStove);
+
+        BlockPos blockedRoom = origin.offset(7, 0, 0);
+        ThermalBehaviorSupport.buildHollowBox(
+                level, blockedRoom, 5, 5, 5,
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState());
+        BlockPos blockedStove = blockedRoom.offset(2, 1, 2);
+        placeLitIronStove(level, blockedStove);
+        level.setBlockAndUpdate(blockedStove.above(), Blocks.STONE_BRICKS.defaultBlockState());
+        BlockState twoLayerSnow = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 2);
+        BlockState bottomSlab = Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM);
+        level.setBlockAndUpdate(blockedStove.west(), twoLayerSnow);
+        level.setBlockAndUpdate(blockedStove.east(), twoLayerSnow);
+        level.setBlockAndUpdate(blockedStove.north(), bottomSlab);
+        level.setBlockAndUpdate(blockedStove.south(), bottomSlab);
+
+        helper.runAfterDelay(220, () -> {
+            double openRiseSum = 0.0;
+            double blockedRiseSum = 0.0;
+            int samples = 0;
+            for (int x = 1; x <= 3; x++) {
+                for (int y = 2; y <= 3; y++) {
+                    for (int z = 1; z <= 3; z++) {
+                        if (x == 2 && y == 2 && z == 2) {
+                            continue;
+                        }
+                        BlockPos openCell = openRoom.offset(x, y, z);
+                        BlockPos blockedCell = blockedRoom.offset(x, y, z);
+                        double openVal = ThermalBehaviorSupport.sampleAirC(level, openCell)
+                                - WorldTemperature.naturalAir(level, openCell);
+                        double blockedVal = ThermalBehaviorSupport.sampleAirC(level, blockedCell)
+                                - WorldTemperature.naturalAir(level, blockedCell);
+                        ThermalBehaviorSupport.assertFinite(helper, openVal, "open stove room cell");
+                        ThermalBehaviorSupport.assertFinite(helper, blockedVal, "blocked stove room cell");
+                        openRiseSum += openVal;
+                        blockedRiseSum += blockedVal;
+                        samples++;
+                    }
+                }
+            }
+            double openRise = openRiseSum / samples;
+            double blockedRise = blockedRiseSum / samples;
+            level.destroyBlock(openStove, false);
+            level.destroyBlock(blockedStove, false);
+            helper.assertTrue(openRise > 2.0,
+                    "Open iron stove room must warm clearly: openRise=" + openRise);
+            helper.assertTrue(blockedRise >= openRise * 0.80,
+                    "Blocked stove over thin snow and bottom slabs must retain >= 80% rise via Tier-3 eave spill: openRise="
+                            + openRise + ", blockedRise=" + blockedRise);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_spill_tier4_cap", timeoutTicks = 520)
+    public static void entombedSourceTier4CappedAndHoldsResidual(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        ThermalBehaviorSupport.clearAir(level, origin, 14, 7, 7);
+
+        // 1. Completely entombed radiator top block inside a 3x3x3 oak plank cube (Tier 4 only, no body port).
+        BlockPos radSource = origin.offset(2, 1, 2);
+        BlockPos radTop = radSource.above(2);
+        ThermalBehaviorSupport.fill(level, radTop.offset(-1, -1, -1), 3, 3, 3, Blocks.OAK_PLANKS.defaultBlockState());
+        level.setBlockAndUpdate(radSource, Blocks.STONE_BRICKS.defaultBlockState());
+        level.setBlockAndUpdate(radSource.above(), Blocks.STONE_BRICKS.defaultBlockState());
+        level.setBlockAndUpdate(radTop, Blocks.STONE_BRICKS.defaultBlockState());
+        MinecraftThermalInput.onRadiatorTick(level, radSource, radTop.above(), 1.0D, true);
+
+        // 2. Completely entombed iron stove inside a 3x3x3 oak plank cube to check ceiling + residual after pause.
+        BlockPos stovePos = origin.offset(9, 2, 2);
+        ThermalBehaviorSupport.fill(level, stovePos.offset(-1, -1, -1), 3, 3, 3, Blocks.OAK_PLANKS.defaultBlockState());
+        placeLitIronStove(level, stovePos);
+
+        BlockPos radNeighbor = radTop.east();
+        BlockPos stoveNeighbor = stovePos.east();
+
+        helper.runAfterDelay(240, () -> {
+            MaterialSample radSample = new MaterialSample();
+            MaterialSample stoveBody = new MaterialSample();
+            MaterialSample stoveWall = new MaterialSample();
+            boolean hasRad = MinecraftThermalInput.sampleMaterialTemperature(level, radNeighbor, radSample);
+            boolean hasBody = MinecraftThermalInput.sampleMaterialTemperature(level, stovePos, stoveBody);
+            boolean hasWall = MinecraftThermalInput.sampleMaterialTemperature(level, stoveNeighbor, stoveWall);
+            double radNatural = WorldTemperature.naturalAir(level, radNeighbor);
+            double stoveNatural = WorldTemperature.naturalAir(level, stovePos);
+            MinecraftThermalInput.onPhysicalSourceRemoved(level, radSource);
+            BlockState stoveState = level.getBlockState(stovePos);
+            if (stoveState.hasProperty(IronRoomStoveBlock.LIT)) {
+                level.setBlockAndUpdate(stovePos, stoveState.setValue(IronRoomStoveBlock.LIT, false));
+            }
+            helper.assertTrue(hasRad && Double.isFinite(radSample.temperatureC()),
+                    "Entombed radiator neighbor must have finite material sample");
+            helper.assertTrue(radSample.temperatureC() > radNatural + 1.2,
+                    "Entombed radiator must warm surrounding oak planks via Tier-4 spill: temp="
+                            + radSample.temperatureC() + ", natural=" + radNatural);
+            helper.assertTrue(radSample.temperatureC() <= 305.0,
+                    "Entombed radiator Tier-4 neighbor must stay capped at <= 300 C ceiling: temp=" + radSample.temperatureC());
+            helper.assertTrue(hasBody && hasWall
+                            && Double.isFinite(stoveBody.temperatureC())
+                            && Double.isFinite(stoveWall.temperatureC()),
+                    "Entombed iron stove body and neighbor must be finite");
+            helper.assertTrue(stoveBody.temperatureC() <= 380.0 && stoveWall.temperatureC() <= 350.0,
+                    "Entombed stove must stay capped below runaway: body="
+                            + stoveBody.temperatureC() + ", wall=" + stoveWall.temperatureC());
+
+            // Wait one cut for any in-flight stove cut to settle before taking the post-pause baseline.
+            helper.runAfterDelay(25, () -> {
+                MaterialSample settledBody = new MaterialSample();
+                boolean hasSettled = MinecraftThermalInput.sampleMaterialTemperature(level, stovePos, settledBody);
+                helper.assertTrue(hasSettled && Double.isFinite(settledBody.temperatureC()),
+                        "Settled paused iron stove must have finite temperature");
+                double bodyBeforeCool = settledBody.temperatureC();
+                helper.runAfterDelay(160, () -> {
+                    MaterialSample pausedBody = new MaterialSample();
+                    boolean hasPaused = MinecraftThermalInput.sampleMaterialTemperature(level, stovePos, pausedBody);
+                    level.destroyBlock(stovePos, false);
+                    helper.assertTrue(hasPaused && Double.isFinite(pausedBody.temperatureC()),
+                            "Paused iron stove must keep finite residual body temperature");
+                    helper.assertTrue(pausedBody.temperatureC() > stoveNatural + 1.0
+                                    && pausedBody.temperatureC() < bodyBeforeCool,
+                            "Iron stove body must retain residual warmth and cool smoothly after pause: before="
+                                    + bodyBeforeCool + ", after=" + pausedBody.temperatureC() + ", natural=" + stoveNatural);
+                    helper.succeed();
+                });
+            });
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_radiator_spill_hysteresis", timeoutTicks = 280)
+    public static void radiatorSpillsHorizontallyUnderLowCeilingAndHandlesTransientBlock(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        ThermalBehaviorSupport.clearAir(level, origin, 16, 7, 8);
+
+        // Room 1: 3-block interior height (y=1..3), solid ceiling at y=4 blocks radiator above(3) -> Tier 2 at y=3.
+        BlockPos lowRoom = origin.offset(0, 0, 0);
+        ThermalBehaviorSupport.buildHollowBox(
+                level, lowRoom, 7, 5, 7,
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState());
+        BlockPos lowSource = lowRoom.offset(3, 1, 3);
+        level.setBlockAndUpdate(lowSource, Blocks.STONE_BRICKS.defaultBlockState());
+        level.setBlockAndUpdate(lowSource.above(), Blocks.STONE_BRICKS.defaultBlockState());
+        level.setBlockAndUpdate(lowSource.above(2), Blocks.STONE_BRICKS.defaultBlockState());
+        MinecraftThermalInput.onRadiatorTick(level, lowSource, lowSource.above(3), 1.0D, true);
+
+        // Room 2: 4-block interior height (y=1..4) where above(3) is open air, tested with a within-cut transient block.
+        BlockPos tallRoom = origin.offset(8, 0, 0);
+        ThermalBehaviorSupport.buildHollowBox(
+                level, tallRoom, 7, 6, 7,
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState());
+        BlockPos tallSource = tallRoom.offset(3, 1, 3);
+        level.setBlockAndUpdate(tallSource, Blocks.STONE_BRICKS.defaultBlockState());
+        level.setBlockAndUpdate(tallSource.above(), Blocks.STONE_BRICKS.defaultBlockState());
+        level.setBlockAndUpdate(tallSource.above(2), Blocks.STONE_BRICKS.defaultBlockState());
+        MinecraftThermalInput.onRadiatorTick(level, tallSource, tallSource.above(3), 1.0D, true);
+
+        BlockPos lowEast = lowRoom.offset(5, 3, 3);
+        BlockPos lowWest = lowRoom.offset(1, 3, 3);
+        BlockPos tallProbe = tallRoom.offset(3, 4, 2);
+
+        helper.runAfterDelay(85, () -> {
+            level.setBlockAndUpdate(tallSource.above(3), Blocks.STONE_BRICKS.defaultBlockState());
+        });
+        helper.runAfterDelay(93, () -> {
+            level.setBlockAndUpdate(tallSource.above(3), Blocks.AIR.defaultBlockState());
+        });
+
+        helper.runAfterDelay(180, () -> {
+            double lowNatural = WorldTemperature.naturalAir(level, lowEast);
+            double eastRise = ThermalBehaviorSupport.sampleAirC(level, lowEast) - lowNatural;
+            double westRise = ThermalBehaviorSupport.sampleAirC(level, lowWest) - lowNatural;
+            double tallNatural = WorldTemperature.naturalAir(level, tallProbe);
+            double tallRise = ThermalBehaviorSupport.sampleAirC(level, tallProbe) - tallNatural;
+            MinecraftThermalInput.onPhysicalSourceRemoved(level, lowSource);
+            MinecraftThermalInput.onPhysicalSourceRemoved(level, tallSource);
+            ThermalBehaviorSupport.assertFinite(helper, eastRise, "low ceiling east rise");
+            ThermalBehaviorSupport.assertFinite(helper, westRise, "low ceiling west rise");
+            ThermalBehaviorSupport.assertFinite(helper, tallRise, "transient block tall room rise");
+            helper.assertTrue(eastRise > 1.0 && westRise > 1.0,
+                    "Radiator under 3-block ceiling must spill symmetrically to y+2 horizontal air: east="
+                            + eastRise + ", west=" + westRise);
+            helper.assertTrue(Math.abs(eastRise - westRise) < 0.5,
+                    "Horizontal radiator spill must split symmetrically across open sides: east="
+                            + eastRise + ", west=" + westRise);
+            helper.assertTrue(tallRise > 1.0,
+                    "Transient within-cut obstruction must not stall radiator heating: tallRise=" + tallRise);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_spill_melts_snow", timeoutTicks = 460)
+    public static void entombedSourceMeltsSnowAndOpensAirSpill(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        int oldRandomTickSpeed = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
+        level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(3, level.getServer());
+        BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        ThermalBehaviorSupport.clearAir(level, origin, 9, 7, 9);
+
+        ThermalBehaviorSupport.buildHollowBox(
+                level, origin, 7, 5, 7,
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState());
+        BlockPos radSource = origin.offset(3, 1, 3);
+        BlockPos radTop = radSource.above(2);
+        level.setBlockAndUpdate(radSource, Blocks.STONE_BRICKS.defaultBlockState());
+        level.setBlockAndUpdate(radSource.above(), Blocks.STONE_BRICKS.defaultBlockState());
+        level.setBlockAndUpdate(radTop, Blocks.STONE_BRICKS.defaultBlockState());
+
+        // Block Tier 1 (ceiling at y=4), Tier 2 (1-layer snow on 4 sides of radTop), and Tier 3 (ceiling above snow).
+        BlockState oneLayerSnow = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 1);
+        for (Direction dir : Direction.Plane.HORIZONTAL) {
+            BlockPos side = radTop.relative(dir);
+            level.setBlockAndUpdate(side.below(), Blocks.STONE_BRICKS.defaultBlockState());
+            level.setBlockAndUpdate(side, oneLayerSnow);
+        }
+        MinecraftThermalInput.onRadiatorTick(level, radSource, radTop.above(), 1.0D, true);
+
+        BlockPos roomProbe = origin.offset(1, 3, 3);
+        helper.runAfterDelay(400, () -> {
+            try {
+                int meltedSides = 0;
+                for (Direction dir : Direction.Plane.HORIZONTAL) {
+                    if (level.getBlockState(radTop.relative(dir)).isAir()) {
+                        meltedSides++;
+                    }
+                }
+                double natural = WorldTemperature.naturalAir(level, roomProbe);
+                double rise = ThermalBehaviorSupport.sampleAirC(level, roomProbe) - natural;
+                MaterialSample westSample = new MaterialSample();
+                MinecraftThermalInput.sampleMaterialTemperature(level, radTop.west(), westSample);
+                ThermalBehaviorSupport.assertFinite(helper, rise, "room air rise after snow melt");
+                helper.assertTrue(meltedSides >= 2,
+                        "Entombed Tier-4 spill must melt surrounding snow without waiting-phase deadlock: meltedSides="
+                                + meltedSides + ", westState=" + level.getBlockState(radTop.west())
+                                + ", westTemp=" + westSample.temperatureC());
+                helper.assertTrue(rise > 0.8,
+                        "Once snow melts into air, spill must upgrade to Tier 2 and warm the room: rise=" + rise);
+                helper.succeed();
+            } finally {
+                MinecraftThermalInput.onPhysicalSourceRemoved(level, radSource);
+                level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(oldRandomTickSpeed, level.getServer());
+            }
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_spill_campfire_generator", timeoutTicks = 280)
+    public static void blockedCampfireAndGeneratorHorizontalOutletsSpillCleanly(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        ThermalBehaviorSupport.clearAir(level, origin, 18, 7, 10);
+
+        // 1. Blocked campfire inside a 5x5x5 cabin with stone directly above -> Tier 2 cardinal side air spill.
+        BlockPos campRoom = origin.offset(0, 0, 0);
+        ThermalBehaviorSupport.buildHollowBox(
+                level, campRoom, 5, 5, 5,
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState());
+        BlockPos campPos = campRoom.offset(2, 1, 2);
+        ThermalBehaviorSupport.placeLitCampfire(level, campPos);
+        level.setBlockAndUpdate(campPos.above(), Blocks.STONE_BRICKS.defaultBlockState());
+
+        // 2. Generator horizontal exhaust (+2, 2, 0) plugged with stone -> Tier 2 orthogonal air spill at (+2, 3, 0).
+        BlockPos genRoom = origin.offset(8, 0, 0);
+        ThermalBehaviorSupport.buildHollowBox(
+                level, genRoom, 9, 6, 7,
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState(),
+                Blocks.OAK_PLANKS.defaultBlockState());
+        BlockPos genSource = genRoom.offset(3, 1, 3);
+        BlockPos eastExhaust = genSource.offset(2, 2, 0);
+        level.setBlockAndUpdate(eastExhaust, Blocks.STONE_BRICKS.defaultBlockState());
+        MinecraftThermalInput.onGeneratorTick(
+                level, genSource, genSource, MinecraftPhysicalSourceProfile.GENERATOR, 1.0D, true);
+
+        BlockPos campSideProbe = campPos.west();
+        BlockPos genSpillProbe = eastExhaust.above();
+
+        helper.runAfterDelay(180, () -> {
+            try {
+                double campRise = ThermalBehaviorSupport.sampleAirC(level, campSideProbe)
+                        - WorldTemperature.naturalAir(level, campSideProbe);
+                double genSpillRise = ThermalBehaviorSupport.sampleAirC(level, genSpillProbe)
+                        - WorldTemperature.naturalAir(level, genSpillProbe);
+                ThermalBehaviorSupport.assertFinite(helper, campRise, "blocked campfire side spill rise");
+                ThermalBehaviorSupport.assertFinite(helper, genSpillRise, "blocked generator horizontal spill rise");
+                helper.assertTrue(campRise > 1.0,
+                        "Blocked campfire must spill cleanly to cardinal side air: rise=" + campRise);
+                helper.assertTrue(genSpillRise > 1.0,
+                        "Plugged generator horizontal exhaust must spill orthogonally into open air: rise="
+                                + genSpillRise);
+                helper.succeed();
+            } finally {
+                level.destroyBlock(campPos, false);
+                MinecraftThermalInput.onPhysicalSourceRemoved(level, genSource);
+            }
+        });
+    }
+
+    private static void placeLitIronStove(ServerLevel level, BlockPos pos) {
+        level.setBlockAndUpdate(pos, FHBlocks.IRON_ROOM_STOVE.get().defaultBlockState());
+        BlockEntity entity = level.getBlockEntity(pos);
+        if (entity != null) {
+            entity.getCapability(ForgeCapabilities.ITEM_HANDLER).ifPresent(handler -> {
+                handler.insertItem(0, new ItemStack(Items.COAL, 4), false);
+            });
+        }
     }
 }
