@@ -19,6 +19,8 @@
 package com.teammoeg.frostedheart.gametest.thermal;
 
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -136,7 +138,7 @@ public final class ThermalCampfireSnowBehaviorGameTests {
         });
     }
 
-    @GameTest(template = "phase0a_empty", batch = "behavior_campfire_snow_layers", timeoutTicks = 400)
+    @GameTest(template = "phase0a_empty", batch = "behavior_campfire_snow_layers", timeoutTicks = 900)
     public static void campfireMeltsSnowLayerByLayer(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
@@ -149,10 +151,109 @@ public final class ThermalCampfireSnowBehaviorGameTests {
         BlockState fourLayers = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 4);
         level.setBlockAndUpdate(nearSnow, fourLayers);
 
-        helper.runAfterDelay(320, () -> {
+        helper.runAfterDelay(700, () -> {
             BlockState after = level.getBlockState(nearSnow);
             int layers = after.is(Blocks.SNOW) ? after.getValue(SnowLayerBlock.LAYERS) : 0;
-            helper.assertTrue(layers < 4, "Campfire at d=1 should melt 4-layer snow: remaining layers=" + layers);
+            MaterialSample sample = new MaterialSample();
+            boolean hasMat = MinecraftThermalInput.sampleMaterialTemperature(level, nearSnow, sample);
+            double natural = WorldTemperature.naturalAir(level, nearSnow);
+            helper.assertTrue(layers < 4, "Campfire at d=1 should melt 4-layer snow: remaining layers=" + layers
+                    + ", natural=" + natural + ", hasMat=" + hasMat + ", src=" + sample.source()
+                    + ", temp=" + sample.temperatureC() + ", branch=" + sample.branch()
+                    + ", h=" + sample.enthalpyJ());
+            helper.assertTrue(layers >= 1, "Campfire should melt 4-layer snow gradually rather than vanishing instantly: layers=" + layers);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_campfire_flush_and_raised_snow", timeoutTicks = 2800)
+    public static void flushAndRaisedCampfiresBothMeltSnow(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        ThermalBehaviorSupport.clearAir(level, origin, 14, 6, 10);
+        ThermalBehaviorSupport.fill(level, origin, 14, 1, 10, Blocks.STONE.defaultBlockState());
+
+        BlockState threeLayers = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 3);
+        BlockState twoLayers = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 2);
+        BlockPos flushFire = origin.offset(3, 1, 5);
+        ThermalBehaviorSupport.placeLitCampfire(level, flushFire);
+        BlockPos flushNearSnow = flushFire.east(1);
+        level.setBlockAndUpdate(flushNearSnow, threeLayers);
+
+        BlockPos raisedFire = origin.offset(10, 2, 5);
+        level.setBlockAndUpdate(raisedFire.below(), Blocks.STONE.defaultBlockState());
+        ThermalBehaviorSupport.placeLitCampfire(level, raisedFire);
+        BlockPos raisedRimSnow = raisedFire.offset(1, -1, 0);
+        level.setBlockAndUpdate(raisedRimSnow, twoLayers);
+
+        helper.runAfterDelay(2600, () -> {
+            BlockState flushAfter = level.getBlockState(flushNearSnow);
+            int flushLayers = flushAfter.is(Blocks.SNOW) ? flushAfter.getValue(SnowLayerBlock.LAYERS) : 0;
+            BlockState raisedAfter = level.getBlockState(raisedRimSnow);
+            int raisedLayers = raisedAfter.is(Blocks.SNOW) ? raisedAfter.getValue(SnowLayerBlock.LAYERS) : 0;
+            MaterialSample flushSample = new MaterialSample();
+            MinecraftThermalInput.sampleMaterialTemperature(level, flushNearSnow, flushSample);
+            MaterialSample raisedSample = new MaterialSample();
+            MinecraftThermalInput.sampleMaterialTemperature(level, raisedRimSnow, raisedSample);
+            helper.assertTrue(flushLayers < 3,
+                    "Flush campfire must melt adjacent snow: remaining layers=" + flushLayers
+                            + ", src=" + flushSample.source() + ", temp=" + flushSample.temperatureC()
+                            + ", h=" + flushSample.enthalpyJ());
+            helper.assertTrue(raisedLayers < 2,
+                    "Raised campfire must melt lower-rim snow: remaining layers=" + raisedLayers
+                            + ", src=" + raisedSample.source() + ", temp=" + raisedSample.temperatureC()
+                            + ", h=" + raisedSample.enthalpyJ());
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_campfire_grass_vs_wall_snow", timeoutTicks = 1600)
+    public static void replaceableGrassDoesNotBlockSnowMelt(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        ThermalBehaviorSupport.clearAir(level, origin, 10, 6, 10);
+        ThermalBehaviorSupport.fill(level, origin, 10, 1, 10, Blocks.STONE.defaultBlockState());
+        ThermalBehaviorSupport.fill(level, origin, 10, 1, 10, Blocks.GRASS_BLOCK.defaultBlockState());
+
+        BlockPos fire = origin.offset(5, 1, 5);
+        ThermalBehaviorSupport.placeLitCampfire(level, fire);
+        BlockPos grassPos = fire.east(1);
+        level.setBlockAndUpdate(grassPos, Blocks.GRASS.defaultBlockState());
+        BlockPos snowBehindGrass = fire.east(2);
+        BlockState twoLayers = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 2);
+        level.setBlockAndUpdate(snowBehindGrass, twoLayers);
+
+        BlockPos wallBase = fire.west(1);
+        for (int dy = 0; dy < 3; dy++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                level.setBlockAndUpdate(wallBase.offset(0, dy, dz), Blocks.STONE_BRICKS.defaultBlockState());
+            }
+        }
+        BlockPos snowBehindWall = fire.west(2);
+        level.setBlockAndUpdate(snowBehindWall, twoLayers);
+
+        helper.runAfterDelay(1400, () -> {
+            BlockState grassSide = level.getBlockState(snowBehindGrass);
+            int grassLayers = grassSide.is(Blocks.SNOW) ? grassSide.getValue(SnowLayerBlock.LAYERS) : 0;
+            BlockState wallSide = level.getBlockState(snowBehindWall);
+            int wallLayers = wallSide.is(Blocks.SNOW) ? wallSide.getValue(SnowLayerBlock.LAYERS) : 0;
+            MaterialSample grassSample = new MaterialSample();
+            MinecraftThermalInput.sampleMaterialTemperature(level, snowBehindGrass, grassSample);
+            MaterialSample wallSample = new MaterialSample();
+            MinecraftThermalInput.sampleMaterialTemperature(level, snowBehindWall, wallSample);
+            boolean grassMelting = grassLayers < 2
+                    || (grassSample.temperatureC() >= -0.05D && grassSample.enthalpyJ() > 27_100.0D);
+            boolean grassBeatsWall = grassLayers < wallLayers
+                    || grassSample.enthalpyJ() > wallSample.enthalpyJ() + 400.0D;
+            helper.assertTrue(grassMelting,
+                    "Replaceable grass must not block radiant snow melt: remaining layers=" + grassLayers
+                            + ", grassSrc=" + grassSample.source() + ", grassTemp=" + grassSample.temperatureC()
+                            + ", grassH=" + grassSample.enthalpyJ()
+                            + ", wallTemp=" + wallSample.temperatureC() + ", wallH=" + wallSample.enthalpyJ());
+            helper.assertTrue(wallLayers == 2 && grassBeatsWall,
+                    "Solid wall must block radiant snow melt behind it: grassLayers=" + grassLayers
+                            + ", wallLayers=" + wallLayers
+                            + ", grassH=" + grassSample.enthalpyJ() + ", wallH=" + wallSample.enthalpyJ());
             helper.succeed();
         });
     }

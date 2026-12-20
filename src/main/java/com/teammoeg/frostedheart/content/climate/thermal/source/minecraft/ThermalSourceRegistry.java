@@ -23,6 +23,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.PendingHeatCheckpoint;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.RadiationService;
+import com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft.RadiantSurfaceCache;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
 import com.teammoeg.frostedheart.content.climate.thermal.source.AirMixingRegion;
 import com.teammoeg.frostedheart.content.climate.thermal.source.ThermalHeatStep;
@@ -52,6 +53,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
 
     private static final double SECONDS_PER_TICK = 0.05D;
     private static final double BLOCKED_HOLD_MAX_SECONDS = 2.0D;
+    private static final double MAX_RADIANT_CUT_SECONDS = 3.0D;
     private static final int MAX_PENDING_PER_CHUNK = 1024;
     private static final int MAX_SPILL_TARGETS = 7;
     private static final int[][] HORIZONTAL_CARDINALS = {
@@ -76,6 +78,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
     private final MinecraftThermalProfiles.Snapshot profiles;
     private final MinecraftPhysicalSourceProfile campfireProfile;
     private final boolean enableAirMixing;
+    private final RadiantSurfaceCache radiantSurfaceCache;
     private final Long2ObjectOpenHashMap<ActiveEmitter> emitters = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<ArrayList<ActiveEmitter>> emittersBySection = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<ArrayList<ActiveEmitter>> emittersByChunk = new Long2ObjectOpenHashMap<>();
@@ -89,9 +92,20 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
     private final byte[] routeFaceScratch = new byte[MAX_SPILL_TARGETS];
     private final ArrayList<PortRoute> tier4RoutesScratch = new ArrayList<>();
     private final Long2DoubleOpenHashMap tier4RemainingCapByPos = new Long2DoubleOpenHashMap();
+    private final Long2DoubleOpenHashMap tier4AllocatedByPos = new Long2DoubleOpenHashMap();
+    private final Long2DoubleOpenHashMap radiantEnergyByPosScratch = new Long2DoubleOpenHashMap();
     private final double[] tier4SliceCapsScratch = new double[MAX_SPILL_TARGETS];
     private final double[] tier4SliceAllocScratch = new double[MAX_SPILL_TARGETS];
     private final boolean[] tier4SliceActiveScratch = new boolean[MAX_SPILL_TARGETS];
+    private long[] radiantPositionsScratch = new long[0];
+    private double[] radiantRequestedScratch = new double[0];
+    private int[] radiantGenerationsScratch = new int[0];
+    private int[] radiantStateIdsScratch = new int[0];
+    private double[] radiantHeadroomScratch = new double[0];
+    private long[] radiantDispatchPositionsScratch = new long[0];
+    private int[] radiantDispatchGenerationsScratch = new int[0];
+    private int[] radiantDispatchStateIdsScratch = new int[0];
+    private double[] radiantDispatchJoulesScratch = new double[0];
     private int[] tier4RouteOffsetsScratch = new int[0];
     private int[] tier4RouteCountsScratch = new int[0];
     private long[] tier4PositionsScratch = new long[0];
@@ -156,6 +170,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         int targetY;
         int targetZ;
         double powerW;
+        double radiantCutJ;
         long lastIntegratedTick;
         long paidUntilTick;
         long revision;
@@ -275,7 +290,40 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         this.profiles = profiles;
         this.campfireProfile = campfireProfile;
         this.enableAirMixing = enableAirMixing;
+        this.radiantSurfaceCache = new RadiantSurfaceCache(level, profiles);
         this.tier4RemainingCapByPos.defaultReturnValue(Double.NaN);
+        this.tier4AllocatedByPos.defaultReturnValue(0.0D);
+        this.radiantEnergyByPosScratch.defaultReturnValue(0.0D);
+    }
+
+    public void maintainRadiantSurfaces() {
+        if (!closed && radiantSurfaceCache.rebuildDirty(RadiantSurfaceCache.MAX_REBUILDS_PER_CUT)) {
+            seedRevision++;
+        }
+    }
+
+    public void onBlockChanged(int worldX, int worldY, int worldZ) {
+        if (!closed) {
+            radiantSurfaceCache.onBlockChanged(worldX, worldY, worldZ);
+        }
+    }
+
+    public void onSectionChanged(int sectionX, int sectionY, int sectionZ) {
+        if (!closed) {
+            radiantSurfaceCache.onSectionChanged(sectionX, sectionY, sectionZ);
+        }
+    }
+
+    public void onChunkLoaded(int chunkX, int chunkZ) {
+        if (!closed) {
+            radiantSurfaceCache.onChunkLoaded(chunkX, chunkZ);
+        }
+    }
+
+    public void markAllRadiantSurfacesDirty() {
+        if (!closed) {
+            radiantSurfaceCache.markAllDirty();
+        }
     }
 
     public double throttledSpillJoules() {
@@ -589,6 +637,8 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         if (closed) {
             return;
         }
+        radiantSurfaceCache.onSectionChanged(
+                SectionPos.x(sectionKey), SectionPos.y(sectionKey), SectionPos.z(sectionKey));
         ArrayList<ActiveEmitter> list = emittersBySection.get(sectionKey);
         if (list == null || list.isEmpty()) {
             return;
@@ -614,6 +664,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         if (closed) {
             return;
         }
+        radiantSurfaceCache.onChunkUnloaded(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey));
         ArrayList<ActiveEmitter> list = emittersByChunk.get(chunkKey);
         if (list == null || list.isEmpty()) {
             return;
@@ -753,6 +804,24 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                                 BlockPos.getZ(pos),
                                 seedBricksBySection,
                                 protectedBricksBySection);
+                    }
+                }
+            }
+            double radPowerW = emitter.profile.radiativePowerW(emitter.powerW);
+            if (radPowerW > 0.0D) {
+                RadiantSurfaceCache.SurfaceEntry surface = radiantSurfaceCache.entry(emitter.sourceKey);
+                if (surface != null) {
+                    long[] brickCoords = surface.seedBrickCoords;
+                    float[] brickWeights = surface.seedBrickWeights;
+                    for (int b = 0; b < brickCoords.length; b++) {
+                        if (brickWeights[b] * radPowerW >= RadiantSurfaceCache.SEED_BRICK_POWER_THRESHOLD_W) {
+                            long pos = brickCoords[b];
+                            markSingleBrick(
+                                    BlockPos.getX(pos),
+                                    BlockPos.getY(pos),
+                                    BlockPos.getZ(pos),
+                                    seedBricksBySection);
+                        }
                     }
                 }
             }
@@ -1277,10 +1346,26 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
     public CutStep prepareCut(long sequence, long fromTick, long toTick, TiledThermalField field) {
         expiredEmittersScratch.clear();
         tier4RoutesScratch.clear();
+        radiantEnergyByPosScratch.clear();
         for (ActiveEmitter emitter : emitters.values()) {
             long end = Math.min(emitter.paidUntilTick, toTick);
             if (end > emitter.lastIntegratedTick && emitter.powerW > 0.0D) {
                 integrateEmitterToPending(emitter, end, false, false);
+            }
+            if (emitter.radiantCutJ > 0.0D) {
+                double radiantJ = emitter.radiantCutJ;
+                emitter.radiantCutJ = 0.0D;
+                RadiantSurfaceCache.SurfaceEntry surface = radiantSurfaceCache.entry(emitter.sourceKey);
+                if (surface != null) {
+                    long[] targets = surface.targetPositions;
+                    float[] weights = surface.targetWeights;
+                    for (int t = 0; t < targets.length; t++) {
+                        double sliceJ = radiantJ * weights[t];
+                        if (sliceJ > 1.0e-6D) {
+                            radiantEnergyByPosScratch.addTo(targets[t], sliceJ);
+                        }
+                    }
+                }
             }
             if (emitter.portRoutes != null) {
                 for (int r = 0; r < emitter.portRoutes.length; r++) {
@@ -1336,7 +1421,8 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
 
         double cutSeconds = Math.max(SECONDS_PER_TICK, (toTick - fromTick) * SECONDS_PER_TICK);
         int tier4DispatchCount = prepareTier4Dispatch(field, cutSeconds);
-        if (totalPending == 0 && tier4DispatchCount == 0) {
+        int radiantDispatchCount = prepareRadiantDispatch(field, tier4DispatchCount > 0);
+        if (totalPending == 0 && tier4DispatchCount == 0 && radiantDispatchCount == 0) {
             return new CutStep(this, sequence, fromTick, toTick,
                     EMPTY_LONGS, EMPTY_INTS, EMPTY_INTS, EMPTY_INTS, EMPTY_DOUBLES, EMPTY_DOUBLES, null, null);
         }
@@ -1369,14 +1455,15 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
             }
         }
 
-        int dispatchCount = pendingDispatchCount + tier4DispatchCount;
+        int dispatchCount = pendingDispatchCount + tier4DispatchCount + radiantDispatchCount;
+        boolean hasNonDeferrable = tier4DispatchCount > 0 || radiantDispatchCount > 0;
         long[] positions = dispatchCount == 0 ? EMPTY_LONGS : new long[dispatchCount];
         int[] generations = dispatchCount == 0 ? EMPTY_INTS : new int[dispatchCount];
         int[] faces = dispatchCount == 0 ? EMPTY_INTS : new int[dispatchCount];
         int[] stateIds = dispatchCount == 0 ? EMPTY_INTS : new int[dispatchCount];
         double[] joules = dispatchCount == 0 ? EMPTY_DOUBLES : new double[dispatchCount];
         double[] pendingJ = dispatchCount == 0 ? EMPTY_DOUBLES : new double[dispatchCount];
-        boolean[] deferrable = tier4DispatchCount == 0 ? null : new boolean[dispatchCount];
+        boolean[] deferrable = hasNonDeferrable ? new boolean[dispatchCount] : null;
         PortRoute[] tier4OwnerRoutes = tier4DispatchCount == 0 ? null : new PortRoute[dispatchCount];
         int count = 0;
         int flatIndex = 0;
@@ -1439,6 +1526,16 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
             tier4DispatchRoutesScratch[i] = null;
             count++;
         }
+        for (int i = 0; i < radiantDispatchCount; i++) {
+            positions[count] = radiantDispatchPositionsScratch[i];
+            generations[count] = radiantDispatchGenerationsScratch[i];
+            faces[count] = -1;
+            stateIds[count] = radiantDispatchStateIdsScratch[i];
+            joules[count] = radiantDispatchJoulesScratch[i];
+            pendingJ[count] = 0.0D;
+            deferrable[count] = false;
+            count++;
+        }
         if (pendingChanged) {
             seedRevision++;
         }
@@ -1498,6 +1595,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         double cappedCutSeconds = Math.min(BLOCKED_HOLD_MAX_SECONDS, Math.max(SECONDS_PER_TICK, cutSeconds));
         double perTargetCapJ = TIER4_MAX_POWER_PER_TARGET_W * cappedCutSeconds;
         tier4RemainingCapByPos.clear();
+        tier4AllocatedByPos.clear();
         int dispatchCount = 0;
         for (int r = 0; r < routeCount; r++) {
             PortRoute route = tier4RoutesScratch.get(r);
@@ -1600,10 +1698,77 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                 if (!Double.isNaN(remainingShared)) {
                     tier4RemainingCapByPos.put(pos, Math.max(0.0D, remainingShared - allocated));
                 }
+                tier4AllocatedByPos.addTo(pos, allocated);
             }
         }
         tier4RoutesScratch.clear();
         return dispatchCount;
+    }
+
+    private int prepareRadiantDispatch(TiledThermalField field, boolean hasTier4Allocations) {
+        int candidateCount = radiantEnergyByPosScratch.size();
+        if (candidateCount == 0) {
+            return 0;
+        }
+        ensureRadiantScratchCapacity(candidateCount);
+        int cursor = 0;
+        var iterator = radiantEnergyByPosScratch.long2DoubleEntrySet().fastIterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            radiantPositionsScratch[cursor] = entry.getLongKey();
+            radiantRequestedScratch[cursor] = entry.getDoubleValue();
+            cursor++;
+        }
+        radiantEnergyByPosScratch.clear();
+        field.inspectSolidHeatTargets(
+                radiantPositionsScratch,
+                candidateCount,
+                RadiantSurfaceCache.RADIANT_TEMPERATURE_CEILING_C,
+                radiantGenerationsScratch,
+                radiantStateIdsScratch,
+                radiantHeadroomScratch);
+        int dispatchCount = 0;
+        for (int i = 0; i < candidateCount; i++) {
+            if (radiantGenerationsScratch[i] < 0) {
+                continue;
+            }
+            double headroom = radiantHeadroomScratch[i];
+            if (hasTier4Allocations) {
+                double alreadyAllocated = tier4AllocatedByPos.get(radiantPositionsScratch[i]);
+                if (alreadyAllocated > 0.0D && Double.isFinite(headroom)) {
+                    headroom -= alreadyAllocated;
+                }
+            }
+            if (headroom <= 1.0e-6D) {
+                continue;
+            }
+            double grant = Math.min(radiantRequestedScratch[i], headroom);
+            if (grant <= 1.0e-6D) {
+                continue;
+            }
+            radiantDispatchPositionsScratch[dispatchCount] = radiantPositionsScratch[i];
+            radiantDispatchGenerationsScratch[dispatchCount] = radiantGenerationsScratch[i];
+            radiantDispatchStateIdsScratch[dispatchCount] = radiantStateIdsScratch[i];
+            radiantDispatchJoulesScratch[dispatchCount] = grant;
+            dispatchCount++;
+        }
+        return dispatchCount;
+    }
+
+    private void ensureRadiantScratchCapacity(int required) {
+        if (radiantPositionsScratch.length >= required) {
+            return;
+        }
+        int capacity = Math.max(required, radiantPositionsScratch.length * 2);
+        radiantPositionsScratch = new long[capacity];
+        radiantRequestedScratch = new double[capacity];
+        radiantGenerationsScratch = new int[capacity];
+        radiantStateIdsScratch = new int[capacity];
+        radiantHeadroomScratch = new double[capacity];
+        radiantDispatchPositionsScratch = new long[capacity];
+        radiantDispatchGenerationsScratch = new int[capacity];
+        radiantDispatchStateIdsScratch = new int[capacity];
+        radiantDispatchJoulesScratch = new double[capacity];
     }
 
     private void ensureTier4ScratchCapacity(int required) {
@@ -1708,6 +1873,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
             existing.paidUntilTick = paidUntilTick;
             existing.blockStateManaged = blockStateManaged;
             existing.revision = nextSourceRevision++;
+            syncRadiantSource(existing);
             seedRevision++;
             if (mixingChanged && (profile.hasAirMixingOutlets() || hadOutlets)) {
                 if (profile.hasAirMixingOutlets()) {
@@ -1724,6 +1890,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         emitters.put(key, created);
         emittersBySection.computeIfAbsent(created.sectionKey, ignored -> new ArrayList<>(2)).add(created);
         emittersByChunk.computeIfAbsent(created.chunkKey, ignored -> new ArrayList<>(2)).add(created);
+        syncRadiantSource(created);
         seedRevision++;
         if (profile.hasAirMixingOutlets()) {
             markMixingDirtyForEmitter(created);
@@ -1731,14 +1898,32 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         }
     }
 
+    private void syncRadiantSource(ActiveEmitter emitter) {
+        if (emitter.profile.radiativePowerW(emitter.powerW) > 0.0D) {
+            radiantSurfaceCache.syncSource(
+                    emitter.sourceKey,
+                    emitter.sourceX,
+                    emitter.sourceY,
+                    emitter.sourceZ,
+                    emitter.sourceX + emitter.profile.radiationOffsetX(),
+                    emitter.sourceY + emitter.profile.radiationOffsetY(),
+                    emitter.sourceZ + emitter.profile.radiationOffsetZ());
+        } else {
+            emitter.radiantCutJ = 0.0D;
+            radiantSurfaceCache.removeSource(emitter.sourceKey);
+        }
+    }
+
     private void removeInternal(ActiveEmitter emitter, long gameTick) {
         integrateEmitterToPending(emitter, Math.min(emitter.paidUntilTick, gameTick), true, true);
+        emitter.radiantCutJ = 0.0D;
         discardRouteScratchEnergy(emitter);
         removeEmitterEntry(emitter);
     }
 
     private void removeEmitterEntry(ActiveEmitter emitter) {
         emitters.remove(emitter.sourceKey);
+        radiantSurfaceCache.removeSource(emitter.sourceKey);
         seedRevision++;
         ArrayList<ActiveEmitter> sectionList = emittersBySection.get(emitter.sectionKey);
         if (sectionList != null) {
@@ -1856,6 +2041,11 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                     emitter.cachedSourceStateId = stateId;
                 }
                 addPending(emitter.sourceKey, (byte) -1, stateId, startTick, endTick, portJ, bumpSeed);
+            } else if (port.kind() == MinecraftPhysicalSourceProfile.PortKind.RADIATION_LOSS && !discarding) {
+                double maxRadiantJ = emitter.profile.radiativePowerW(emitter.powerW) * MAX_RADIANT_CUT_SECONDS;
+                if (maxRadiantJ > 0.0D) {
+                    emitter.radiantCutJ = Math.min(maxRadiantJ, emitter.radiantCutJ + portJ);
+                }
             }
         }
     }
@@ -1966,7 +2156,10 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                     && level.getChunkSource().getChunkNow(cx, cz) != null;
             if (!step.deferrable(i)) {
                 PortRoute ownerRoute = step.tier4OwnerRoutes == null ? null : step.tier4OwnerRoutes[i];
-                ActiveEmitter activeOwner = ownerRoute == null ? null : emitters.get(ownerRoute.ownerSourceKey);
+                if (ownerRoute == null) {
+                    continue;
+                }
+                ActiveEmitter activeOwner = emitters.get(ownerRoute.ownerSourceKey);
                 if (!closed && chunkAvailable && activeOwner != null
                         && activeOwner.routeForPort(ownerRoute.portIndex) == ownerRoute) {
                     accumulateTier4Energy(ownerRoute, restored, stepSeconds);
@@ -1996,6 +2189,9 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         cutBucketsScratch.clear();
         tier4RoutesScratch.clear();
         tier4RemainingCapByPos.clear();
+        tier4AllocatedByPos.clear();
+        radiantEnergyByPosScratch.clear();
+        radiantSurfaceCache.close();
         cachedRouteChunk = null;
     }
 

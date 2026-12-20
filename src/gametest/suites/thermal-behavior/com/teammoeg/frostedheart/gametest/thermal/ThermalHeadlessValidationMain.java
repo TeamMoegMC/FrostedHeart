@@ -27,6 +27,9 @@ import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ResolvedThermalSignature;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ThermalSignatureTable;
+import com.teammoeg.frostedheart.content.climate.thermal.radiation.RadiationService;
+import com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft.MinecraftRadiationOcclusion;
+import com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft.RadiantSurfaceCache;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.ThermalMemoryBudget;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalDimensionWorker;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalExchangeKernel;
@@ -75,6 +78,7 @@ public final class ThermalHeadlessValidationMain {
         runCheck("directionalWaitingAndVetoResidencyParity", ThermalHeadlessValidationMain::checkDirectionalWaitingAndVetoResidencyParity, failures);
         runCheck("dormantMidTransitionClassifier", ThermalHeadlessValidationMain::checkDormantMidTransitionClassifier, failures);
         runCheck("tier4SolidTargetInspectionAndNonDeferrableStep", ThermalHeadlessValidationMain::checkTier4SolidTargetInspectionAndNonDeferrableStep, failures);
+        runCheck("radiantSurfaceCacheAndNearFieldKernel", ThermalHeadlessValidationMain::checkRadiantSurfaceCacheAndNearFieldKernel, failures);
         runCheck("weakReferenceChunkGcCheck", ThermalHeadlessValidationMain::checkWeakReferenceChunkGc, failures);
 
         if (!failures.isEmpty()) {
@@ -1259,6 +1263,174 @@ public final class ThermalHeadlessValidationMain {
                 throw new AssertionError("Stone above 300 C ceiling must have zero headroom: gen=" + gens[0] + ", headroom=" + headroom[0]);
             }
         }
+    }
+
+    private static void checkRadiantSurfaceCacheAndNearFieldKernel() {
+        double fluxAt2 = RadiationService.nearFieldHemisphereFlux(1_600.0D, 1.0D, 4.0D);
+        double expectedAt2 = 1_600.0D / (2.0D * Math.PI * 4.5D);
+        assertRelativeNear(expectedAt2, fluxAt2, 1e-12D, "Near-field hemisphere flux at d=2");
+        double fluxAt0 = RadiationService.nearFieldHemisphereFlux(1_600.0D, 1.0D, 0.0D);
+        assertFinite(fluxAt0, "Near-field flux at d=0");
+        double fluxAt4 = RadiationService.nearFieldHemisphereFlux(1_600.0D, 1.0D, 16.0D);
+        if (!(fluxAt0 > fluxAt2 && fluxAt2 > fluxAt4 && fluxAt4 > 0.0D)) {
+            throw new AssertionError("Near-field flux must decrease monotonically with distance");
+        }
+
+        // 1. Sealed 5x5x5 box: sum(weights) must be <= 1.0 and capped at MAX_TARGETS_PER_SOURCE.
+        RadiantSurfaceCache.VoxelSampler sealedRoom = new RadiantSurfaceCache.VoxelSampler() {
+            @Override
+            public boolean isMaterial(int x, int y, int z) {
+                return Math.abs(x) >= 2 || Math.abs(z) >= 2 || y <= 0 || y >= 4;
+            }
+
+            @Override
+            public byte occlusionMode(int x, int y, int z) {
+                return isMaterial(x, y, z)
+                        ? MinecraftRadiationOcclusion.OCCLUSION_FULL_OPAQUE
+                        : MinecraftRadiationOcclusion.OCCLUSION_TRANSPARENT;
+            }
+
+            @Override
+            public double bottomHeight(int x, int y, int z) {
+                return 0.0D;
+            }
+
+            @Override
+            public double topHeight(int x, int y, int z) {
+                return 1.0D;
+            }
+        };
+        RadiantSurfaceCache.SurfaceEntry roomEntry = RadiantSurfaceCache.buildStandalone(
+                0, 1, 0, 0.5D, 1.75D, 0.5D, sealedRoom);
+        if (roomEntry.targetPositions.length == 0
+                || roomEntry.targetPositions.length > RadiantSurfaceCache.MAX_TARGETS_PER_SOURCE) {
+            throw new AssertionError("Sealed room target count out of bounds: " + roomEntry.targetPositions.length);
+        }
+        double roomWeightSum = 0.0D;
+        for (int i = 0; i < roomEntry.targetWeights.length; i++) {
+            roomWeightSum += roomEntry.targetWeights[i];
+        }
+        if (roomWeightSum > 1.0001D || roomWeightSum < 0.7D) {
+            throw new AssertionError("Sealed room normalized weight sum out of bounds: " + roomWeightSum);
+        }
+
+        // 2. Open ground with flush campfire, snow at d=1/d=2/diagonal, opaque wall, and tall grass.
+        RadiantSurfaceCache.VoxelSampler outdoorSnow = new RadiantSurfaceCache.VoxelSampler() {
+            private boolean isSnow(int x, int y, int z) {
+                if (y != 1) {
+                    return false;
+                }
+                return (x == 1 && z == 0)
+                        || (x == 2 && z == 0)
+                        || (x == 1 && z == 1)
+                        || (x == -2 && z == 0)
+                        || (x == 0 && z == 2);
+            }
+
+            private boolean isWall(int x, int y, int z) {
+                return x == -1 && (y == 1 || y == 2) && Math.abs(z) <= 1;
+            }
+
+            @Override
+            public boolean isMaterial(int x, int y, int z) {
+                return y <= 0 || isSnow(x, y, z) || isWall(x, y, z);
+            }
+
+            @Override
+            public byte occlusionMode(int x, int y, int z) {
+                if (y <= 0 || isWall(x, y, z)) {
+                    return MinecraftRadiationOcclusion.OCCLUSION_FULL_OPAQUE;
+                }
+                if (isSnow(x, y, z)) {
+                    return MinecraftRadiationOcclusion.OCCLUSION_BOTTOM_HALF;
+                }
+                return MinecraftRadiationOcclusion.OCCLUSION_TRANSPARENT;
+            }
+
+            @Override
+            public double bottomHeight(int x, int y, int z) {
+                return 0.0D;
+            }
+
+            @Override
+            public double topHeight(int x, int y, int z) {
+                return isSnow(x, y, z) ? 0.5D : 1.0D;
+            }
+        };
+        RadiantSurfaceCache.SurfaceEntry outdoorEntry = RadiantSurfaceCache.buildStandalone(
+                0, 1, 0, 0.5D, 1.75D, 0.5D, outdoorSnow);
+        double wNear = findTargetWeight(outdoorEntry, BlockPos.asLong(1, 1, 0));
+        double wDiag = findTargetWeight(outdoorEntry, BlockPos.asLong(1, 1, 1));
+        double wFar = findTargetWeight(outdoorEntry, BlockPos.asLong(2, 1, 0));
+        double wBehindWall = findTargetWeight(outdoorEntry, BlockPos.asLong(-2, 1, 0));
+        double wBehindGrass = findTargetWeight(outdoorEntry, BlockPos.asLong(0, 1, 2));
+        if (!(wNear > wDiag && wDiag > wFar && wFar > 0.0D)) {
+            throw new AssertionError("Outdoor snow weights must order d=1 > diag > d=2 > 0: near="
+                    + wNear + ", diag=" + wDiag + ", far=" + wFar);
+        }
+        if (wBehindWall != 0.0D) {
+            throw new AssertionError("Opaque wall must occlude snow behind it: weight=" + wBehindWall);
+        }
+        if (!(wBehindGrass > 0.0D)) {
+            throw new AssertionError("Transparent tall grass must not occlude snow behind it: weight=" + wBehindGrass);
+        }
+        double outdoorSum = 0.0D;
+        for (int i = 0; i < outdoorEntry.targetWeights.length; i++) {
+            outdoorSum += outdoorEntry.targetWeights[i];
+        }
+        if (outdoorSum > 1.0001D) {
+            throw new AssertionError("Outdoor weight sum must never exceed 1.0: " + outdoorSum);
+        }
+
+        // 3. Raised campfire above snow hits snow directly beneath and adjacent.
+        RadiantSurfaceCache.SurfaceEntry raisedEntry = RadiantSurfaceCache.buildStandalone(
+                0, 2, 0, 0.5D, 2.75D, 0.5D, outdoorSnow);
+        if (!(findTargetWeight(raisedEntry, BlockPos.asLong(1, 1, 0)) > 0.0D)) {
+            throw new AssertionError("Raised campfire must radiate onto snow at (1, 1, 0)");
+        }
+
+        // 4. Open-air campfire with single distant block must not scale up sky losses.
+        RadiantSurfaceCache.VoxelSampler openSky = new RadiantSurfaceCache.VoxelSampler() {
+            @Override
+            public boolean isMaterial(int x, int y, int z) {
+                return x == 4 && y == 1 && z == 0;
+            }
+
+            @Override
+            public byte occlusionMode(int x, int y, int z) {
+                return isMaterial(x, y, z)
+                        ? MinecraftRadiationOcclusion.OCCLUSION_FULL_OPAQUE
+                        : MinecraftRadiationOcclusion.OCCLUSION_TRANSPARENT;
+            }
+
+            @Override
+            public double bottomHeight(int x, int y, int z) {
+                return 0.0D;
+            }
+
+            @Override
+            public double topHeight(int x, int y, int z) {
+                return 1.0D;
+            }
+        };
+        RadiantSurfaceCache.SurfaceEntry skyEntry = RadiantSurfaceCache.buildStandalone(
+                0, 1, 0, 0.5D, 1.75D, 0.5D, openSky);
+        double skySum = 0.0D;
+        for (int i = 0; i < skyEntry.targetWeights.length; i++) {
+            skySum += skyEntry.targetWeights[i];
+        }
+        if (!(skySum > 0.0D && skySum < 0.05D)) {
+            throw new AssertionError("Single distant block must keep small unscaled weight: " + skySum);
+        }
+    }
+
+    private static double findTargetWeight(RadiantSurfaceCache.SurfaceEntry entry, long pos) {
+        for (int i = 0; i < entry.targetPositions.length; i++) {
+            if (entry.targetPositions[i] == pos) {
+                return entry.targetWeights[i];
+            }
+        }
+        return 0.0D;
     }
 
     private static void assertFinite(double value, String label) {

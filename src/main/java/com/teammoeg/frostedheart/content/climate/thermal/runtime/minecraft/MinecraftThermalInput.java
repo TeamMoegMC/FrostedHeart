@@ -381,6 +381,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         unloadFlushedChunks.clear();
         if (needsBootstrap || needsInitialCommit || field.tileCount() == 0 || gameTick > fromTick) {
             physicalSources.refreshOutletRoutes(gameTick);
+            physicalSources.maintainRadiantSurfaces();
         }
         residency.maintain(physicalSources, gameTick);
         if (field.tileCount() == 0) {
@@ -437,6 +438,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
             worker = new ThermalDimensionWorker(level.dimension().location().getPath(), field);
             residency.close();
             residency = new SectionResidencyManager(level, this, profiles, field, MEMORY, MAXIMUM_SECTIONS, environment);
+            physicalSources.markAllRadiantSurfacesDirty();
             phaseController.clear();
             lastCutTick = Long.MIN_VALUE;
         } catch (RuntimeException failure) {
@@ -1392,6 +1394,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
             }
             if (oldState != newState) {
                 input.phaseController.onBlockEdited(BlockPos.asLong(worldX, worldY, worldZ));
+                input.physicalSources.onBlockChanged(worldX, worldY, worldZ);
             }
             if ((flags & MinecraftThermalProfiles.TOPOLOGY_MUTATION) != 0) {
                 int localBlock = localX | (localZ << 4) | (localY << 8);
@@ -1425,6 +1428,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
             }
         }
         input.unloadFlushedChunks.remove(chunk);
+        input.physicalSources.onChunkLoaded(chunk.getPos().x, chunk.getPos().z);
         input.enqueueSourceDiscovery(chunk);
     }
 

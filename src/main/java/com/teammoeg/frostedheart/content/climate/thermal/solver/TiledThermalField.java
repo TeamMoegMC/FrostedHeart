@@ -3004,12 +3004,22 @@ public final class TiledThermalField implements AutoCloseable {
             Arrays.fill(outHeadroomJ, 0, count, 0.0D);
             return;
         }
+        long lastSectionKey = Long.MIN_VALUE;
+        Tile lastTile = null;
         for (int i = 0; i < count; i++) {
             outGenerations[i] = -1;
             outStateIds[i] = -1;
             outHeadroomJ[i] = 0.0D;
             long position = positions[i];
-            Tile tile = bySection.get(section(position));
+            long secKey = section(position);
+            Tile tile;
+            if (secKey == lastSectionKey) {
+                tile = lastTile;
+            } else {
+                tile = bySection.get(secKey);
+                lastSectionKey = secKey;
+                lastTile = tile;
+            }
             if (tile == null || tile.frozen) {
                 continue;
             }

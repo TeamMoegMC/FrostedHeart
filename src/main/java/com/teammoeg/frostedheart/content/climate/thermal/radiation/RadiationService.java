@@ -33,7 +33,8 @@ public final class RadiationService implements AutoCloseable {
     public static final int ITEM_MAXIMUM_RAYS = 4;
     public static final long NO_SECTION_REVISION = Long.MIN_VALUE;
     public static final long STATIC_BLOCK_REVISION = -1L;
-    private static final double FOUR_PI = 4.0D * Math.PI;
+    private static final double TWO_PI = 2.0D * Math.PI;
+    private static final double NEAR_FIELD_DISTANCE_SQUARED_OFFSET = 0.5D;
     private static final TraceStatus[] TRACE_STATUSES = TraceStatus.values();
 
     private final Thread ownerThread = Thread.currentThread();
@@ -576,18 +577,26 @@ public final class RadiationService implements AutoCloseable {
         return minimum;
     }
 
-    private static double flux(
+    public static double nearFieldHemisphereFlux(
             double power,
             double directionalBound,
             double distanceSquared
     ) {
         double result = directionalBound * power
-                / (FOUR_PI * distanceSquared);
+                / (TWO_PI * (distanceSquared + NEAR_FIELD_DISTANCE_SQUARED_OFFSET));
         if (!Double.isFinite(result) || result < 0.0D) {
             throw new ArithmeticException(
                     "radiant flux exceeded the finite domain");
         }
         return result;
+    }
+
+    private static double flux(
+            double power,
+            double directionalBound,
+            double distanceSquared
+    ) {
+        return nearFieldHemisphereFlux(power, directionalBound, distanceSquared);
     }
 
     public void removeReceiver(long receiverKey) {
