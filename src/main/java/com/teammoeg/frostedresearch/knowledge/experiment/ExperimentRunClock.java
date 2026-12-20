@@ -207,14 +207,17 @@ public final class ExperimentRunClock {
         for (var entry : ACTIVE.entries()) {
             var table = entry.getKey();
             ServerLevel level = server.getLevel(table.dimension());
-            if (level == null || (level.getGameTime() + phase(table.pos())) % ExperimentTableBlockEntity.CHECK_INTERVAL != 0) continue;
+            if (level == null) continue;
             TeamDataHolder team = CTeamDataManager.INSTANCE.get(entry.getValue());
             ExperimentRun run = team == null ? null : data(team).get(table).orElse(null);
             if (run == null) {
                 ACTIVE.remove(table);
                 continue;
             }
-            step(level, team, run);
+            if (run.outcome == ExperimentRun.Outcome.NONE && run.rig.filter(ResearchRig::manualPump).isPresent())
+                run.rig.get().samplePump(level, team, run);
+            if ((level.getGameTime() + phase(table.pos())) % ExperimentTableBlockEntity.CHECK_INTERVAL == 0)
+                step(level, team, run);
         }
     }
 
@@ -294,6 +297,8 @@ public final class ExperimentRunClock {
                 return;
             }
         }
+        if (rig != null && (rig.heatTrial() || rig.targetMb() > 0))
+            FieldExperiments.reportStaffProgress(team, run);
         boolean withoutCrew = rig != null && reason.startsWith("researchers.");
         boolean burned = withoutCrew && rig.burnLoaded(level, team, run);
         boolean waitForCrew = withoutCrew && rig.awaitingInspection(run);

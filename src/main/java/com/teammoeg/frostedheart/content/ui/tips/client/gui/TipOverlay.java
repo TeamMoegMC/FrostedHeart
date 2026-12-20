@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.content.ui.tips.client.gui;
 
+import com.simibubi.create.foundation.ponder.ui.PonderUI;
 import com.teammoeg.chorda.client.ClientUtils;
 import com.teammoeg.chorda.client.cui.base.PrimaryLayer;
 import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
@@ -157,9 +158,10 @@ public class TipOverlay extends PrimaryLayer {
         return tipLayer.isEnabled() && !coveredByBoard();
     }
 
-    /** A board that fills the window is open, such as a town building's board or the Mayor's Seal. */
+    /** Keep queued tips out of a full-window board or a Ponder scene with its own instructions. */
     private static boolean coveredByBoard() {
-        return com.teammoeg.chorda.client.cui.base.HidesSidebarButtons.isOpen();
+        return com.teammoeg.chorda.client.cui.base.HidesSidebarButtons.isOpen()
+                || ClientUtils.getMc().screen instanceof PonderUI;
     }
 
     @Override

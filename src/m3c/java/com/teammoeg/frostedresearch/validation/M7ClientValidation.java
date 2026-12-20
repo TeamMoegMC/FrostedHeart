@@ -11,17 +11,14 @@ import com.teammoeg.frostedresearch.gui.drawdesk.DrawDeskScreen;
 import com.teammoeg.frostedresearch.knowledge.*;
 import com.teammoeg.frostedresearch.knowledge.client.*;
 import com.teammoeg.frostedresearch.knowledge.client.ui.JournalButton;
-import com.teammoeg.frostedresearch.knowledge.experiment.*;
 import com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import com.teammoeg.frostedresearch.knowledge.network.KnowledgeWorkbenchActionPacket;
 import com.teammoeg.frostedresearch.knowledge.network.KnowledgeWorkbenchActionPacket.Action;
-import com.teammoeg.frostedresearch.knowledge.observation.ObservationActionPacket;
 import com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource;
 import dev.ftb.mods.ftbteams.api.FTBTeamsAPI;
 import net.minecraft.client.*;
 import net.minecraft.client.gui.screens.*;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.client.server.IntegratedServer;
@@ -32,22 +29,17 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.*;
-import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.*;
 import net.minecraft.world.level.block.*;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.*;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
-import net.minecraftforge.event.entity.player.PlayerInteractEvent;
-import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
-import net.minecraftforge.registries.ForgeRegistries;
 import org.lwjgl.glfw.GLFW;
 
 import java.net.*;
@@ -61,19 +53,17 @@ public final class M7ClientValidation {
     private static final Path ROOT = Path.of(System.getProperty("frostedresearch.m7Session",
         "D:/games/minecraft/prismlauncher/instances/The-Winter-Rescue-Research-Playtest-20261112/.minecraft/build/m7-session"));
     private static final ResourceLocation PROJECT = id("the_winter_rescue:iron_bloomery"), IDEA = id("the_winter_rescue:iron_smelting");
-    private static final ResourceLocation RESULT = id("the_winter_rescue:iron_bloomery_design"), PROTOTYPE = id("the_winter_rescue:research/prototype_tuyere");
+    private static final ResourceLocation RESULT = id("the_winter_rescue:iron_bloomery_design");
     private static final ResourceLocation BLOOMERY = id("the_winter_rescue:research/main_bloomery"), TUYERE = id("the_winter_rescue:research/sandy_tuyere");
-    private static final BlockPos DESK = new BlockPos(0,64,-2), BELLOWS = new BlockPos(-2,64,2), TARGET = BELLOWS.east();
+    private static final BlockPos DESK = new BlockPos(0,64,-2);
     private static final long START = System.nanoTime();
     private static final Map<String,Object> facts = Collections.synchronizedMap(new LinkedHashMap<>());
     private static Path session;
     private static int phase, ticks, strokes, originalScale;
     private static String originalLanguage;
     private static boolean captured, originalPause, peerFocused;
-    private static volatile boolean busy, finished, partyReady, sameTeam, peerOnline, placedVerified, blowArmed, blown, finalVerified, duplicateVerified;
+    private static volatile boolean busy, finished, partyReady, sameTeam, peerOnline, finalVerified, duplicateVerified;
     private static volatile int port, logins, logouts;
-    private static volatile UUID peerId, placingPlayer;
-    private static volatile long clickAt = -1;
     private static volatile Throwable failure;
     private static UUID run, firstRun;
     private static int[] waitingDug;
@@ -88,12 +78,6 @@ public final class M7ClientValidation {
     private static ServerPlayer host() { return Objects.requireNonNull(server().getPlayerList().getPlayerByName("M7Host")); }
     private static ServerPlayer peer() { return server().getPlayerList().getPlayerByName("M7Peer"); }
     private static KnowledgeService service() { return KnowledgeService.forPlayer(host()); }
-    private static Block block(String value) { return Objects.requireNonNull(ForgeRegistries.BLOCKS.getValue(id(value))); }
-
-    private static Item prototypeItem() {
-        Block value = FRContents.Blocks.FLUID_PROTOTYPE.get();
-        return value.asItem();
-    }
     private static boolean allowed(ResourceLocation value) { return TechnologyAccessResolver.isRecipeUnlocked(service().teamId(),value); }
     private static boolean clientAllowed(ResourceLocation value) { return ClientKnowledgeDataAPI.technologyProjection().recipe(value).allowed(); }
     private static long rewards() { return service().state().acquisitions().stream().filter(e -> e.element().key().equals(KnowledgeKey.result(RESULT))).count(); }
@@ -145,12 +129,6 @@ public final class M7ClientValidation {
     }
     private static void command(String value) { facts.put("command_"+value,true);mc().getConnection().sendCommand(value); }
     private static void use(BlockPos pos,Direction face) { mc().gameMode.useItemOn(mc().player,InteractionHand.MAIN_HAND,new BlockHitResult(Vec3.atCenterOf(pos),face,pos,false)); }
-    private static void slot(int value) { mc().gameMode.handleInventoryMouseClick(mc().player.containerMenu.containerId,value,0,ClickType.PICKUP,mc().player); }
-    private static void look() {
-        Vec3 delta=Vec3.atCenterOf(TARGET).subtract(mc().player.getEyePosition());
-        mc().player.setYRot((float)Math.toDegrees(Math.atan2(-delta.x,delta.z)));
-        mc().player.setXRot((float)-Math.toDegrees(Math.atan2(delta.y,Math.sqrt(delta.x*delta.x+delta.z*delta.z))));
-    }
     private static boolean solve() throws Exception {
         var board=Objects.requireNonNull(desk.getAirflowPanel()).board();int[] dug=board.getIntArray("dug");
         if(board.getBoolean("won")) return current()!=null && current().stage().ready();
@@ -191,22 +169,14 @@ public final class M7ClientValidation {
         for(int x=-5;x<=5;x++)for(int z=-4;z<=7;z++) {level.setBlockAndUpdate(new BlockPos(x,63,z),Blocks.STONE.defaultBlockState());for(int y=64;y<=68;y++)level.setBlockAndUpdate(new BlockPos(x,y,z),Blocks.AIR.defaultBlockState());}
         for(var player:List.of(a,b)) {FHScenario.get(player).pauseAct();player.getInventory().clearContent();}
         a.teleportTo(.5,64,.5);b.teleportTo(1.5,64,.5);b.setGameMode(GameType.SURVIVAL);b.setInvulnerable(true);
-        facts.put("peer_inventory_fixture","SURVIVAL UI with invulnerability and supplied ingredients; not survival progression");
+        facts.put("peer_inventory_fixture","SURVIVAL UI with invulnerability");
         var source=new AcquisitionSource("m7_fixture",Optional.of(a.getUUID()),level.getGameTime());
         service().produce(KnowledgeElement.idea(IDEA),source);
         for(var item:List.of(Items.COPPER_INGOT,Items.COAL))service().learn(ItemRetrieval.observe(a,new ItemStack(item)),source,KnowledgeService.Grant.NORMAL);
         a.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(FRContents.Blocks.DRAWING_DESK.get()));
         require(a.getMainHandItem().useOn(new UseOnContext(a,InteractionHand.MAIN_HAND,new BlockHitResult(Vec3.atCenterOf(DESK.below()),Direction.UP,DESK.below(),false))).consumesAction(),"fixture desk placement");
         a.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
-        Block bellows=block("charcoal_pit:bellows");level.setBlockAndUpdate(BELLOWS,bellows.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING,Direction.EAST));
         TeamResearchService.send(a,CTeamDataManager.get(a));TeamResearchService.send(b,CTeamDataManager.get(b));
-    }
-    private static void materials() {
-        var p=Objects.requireNonNull(peer());var values=p.serverLevel().getRecipeManager().byKey(PROTOTYPE).orElseThrow().getIngredients();
-        require(values.size()==3,"prototype material count");
-        for(int i=0;i<3;i++) {var choices=values.get(i).getItems();require(choices.length>0,"resolved material");var stack=choices[0].copy();stack.setCount(1);p.getInventory().setItem(9+i,stack);}
-        p.getInventory().selected=0;p.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
-        p.inventoryMenu.broadcastChanges();p.containerMenu.broadcastChanges();
     }
     private static void connect() {
         String address="127.0.0.1:"+port;
@@ -215,28 +185,11 @@ public final class M7ClientValidation {
     private static void disconnectPeer() { mc().level.disconnect();mc().clearLevel(new TitleScreen()); }
     @SubscribeEvent public static void login(PlayerEvent.PlayerLoggedInEvent event) {
         if(!ENABLED||!HOST||!(event.getEntity() instanceof ServerPlayer p)||!p.getGameProfile().getName().equals("M7Peer"))return;
-        peerId=p.getUUID();peerOnline=true;logins++;facts.put("peer_login_events",logins);
+        peerOnline=true;logins++;facts.put("peer_login_events",logins);
     }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         if(!ENABLED||!HOST||!event.getEntity().getGameProfile().getName().equals("M7Peer"))return;
         peerOnline=false;logouts++;facts.put("peer_logout_events",logouts);
-    }
-    @SubscribeEvent public static void placed(BlockEvent.EntityPlaceEvent event) {
-        if(ENABLED&&HOST&&event.getPos().equals(TARGET)&&event.getEntity() instanceof ServerPlayer p)placingPlayer=p.getUUID();
-    }
-    @SubscribeEvent public static void interact(PlayerInteractEvent.RightClickBlock event) {
-        if(ENABLED&&HOST&&blowArmed&&event.getEntity() instanceof ServerPlayer p&&event.getPos().equals(BELLOWS))clickAt=p.level().getGameTime();
-    }
-    @SubscribeEvent public static void serverTick(TickEvent.ServerTickEvent event) {
-        if(!ENABLED||!HOST||finished||event.phase!=TickEvent.Phase.END||!blowArmed||blown||clickAt<0)return;
-        try {
-            var level=host().serverLevel();long elapsed=level.getGameTime()-clickAt;
-            if(level.getBlockState(TARGET).is(block("charcoal_pit:sandy_tuyere"))) {
-                require(elapsed>=10,"actual delayed bellows tick");require(peer()==null,"placer remains offline during blow");
-                require(PendingResearchProofs.get(level).at(TARGET).orElseThrow().run().equals(firstRun),"trial proof");
-                facts.put("delayed_blow_ticks",elapsed);blown=true;
-            } else require(elapsed<100,"bellows did not convert prototype");
-        }catch(Throwable e){failure=e;}
     }
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
         if(!ENABLED||finished||event.phase!=TickEvent.Phase.END)return;
@@ -279,44 +232,32 @@ public final class M7ClientValidation {
             case 7 -> {if(ticks<15||!project().startStatus().equals("LEARNABLE"))return;shot("01-same-team-before-start");click("research.start");next();}
             case 8 -> {if(ticks<15||project().openRun().isBlank())return;run=firstRun=UUID.fromString(project().openRun());signal("airflow");click("research.airflow_start");next();}
             case 9 -> {if(ticks<5)return;if(!solve()){ticks=0;return;}shot("02-host-won");click("research.airflow_back");next();}
-            case 10 -> {if(ticks<20||!step("peer","airflow-seen"))return;signal("advance");click("research.advance_stage");next();}
-            case 11 -> {
-                if(ticks<20||current()==null||!current().stage().id().equals("trial")||!step("peer","advanced"))return;
-                onServer(() -> {require(service().state().research().size()==1&&!service().state().research().get(run).completed(),"duplicate advance did not skip/complete");materials();});signal("craft");next();
-            }
+            case 10 -> {if(ticks<20||!step("peer","airflow-seen"))return;signal("airflow-ready");next();}
+            case 11 -> {if(!step("peer","airflow-ready-checked"))return;signal("disconnect");next();}
             case 12 -> {
-                if(!step("peer","placed"))return;
-                if(!placedVerified){onServer(() -> {var be=host().serverLevel().getBlockEntity(TARGET);require(be instanceof PrototypeTuyereBlockEntity,"real peer world placement");
-                    var binding=((PrototypeTuyereBlockEntity)be).binding().orElseThrow();require(binding.team().equals(service().teamId())&&binding.run().equals(run),"shared run binding");
-                    require(peerId.equals(placingPlayer),"default placement event came from Peer");facts.put("placer_uuid",peerId.toString());placedVerified=true;});return;}
-                signal("disconnect");next();
+                if(peerOnline||logouts<1||!step("peer","offline"))return;
+                shot("03-shared-drawing-ready-to-finalize");click("research.complete");action(Action.COMPLETE_RESEARCH,firstRun,"");next();
             }
-            case 13 -> {if(peerOnline||logouts<1||!step("peer","offline"))return;onServer(() -> require(peer()==null&&host()!=null,"only placer left, integrated host still present"));mc().player.closeContainer();next();}
-            case 14 -> {if(ticks<15||mc().screen!=null)return;look();shot("03-peer-offline-prototype");blowArmed=true;use(BELLOWS,Direction.UP);next();}
-            case 15 -> {if(!blown||ticks<25)return;shot("04-host-blow-normal-tuyere");FRNetwork.INSTANCE.sendToServer(new ObservationActionPacket(ObservationActionPacket.Action.BLOCK,TARGET,-1));next();}
-            case 16 -> {if(ticks<80||current()==null||!current().stage().ready())return;onServer(() -> {require(peer()==null&&PendingResearchProofs.get(host().serverLevel()).at(TARGET).isEmpty(),"host sampled peer trial while placer offline");facts.put("host_observed_peer_trial_while_peer_offline",true);});FRNetwork.INSTANCE.sendToServer(new ObservationActionPacket(ObservationActionPacket.Action.DISCARD));next();}
-            case 17 -> {if(ticks<10||!openDesk())return;focus();next();}
-            case 18 -> {if(ticks<15)return;shot("05-host-ready-to-finish");click("research.complete");action(Action.COMPLETE_RESEARCH,firstRun,"");next();}
-            case 19 -> {
+            case 13 -> {
                 if(ticks<30||current()==null||!current().status().equals("completed"))return;
-                if(!finalVerified){onServer(() -> {require(rewards()==1&&allowed(BLOOMERY)&&allowed(TUYERE)&&!allowed(PROTOTYPE),"one Design, both permanent recipes, no temporary source");facts.put("first_run_rewards",rewards());finalVerified=true;});return;}
-                shot("06-host-normal-completed");signal("reconnect");next();
+                if(!finalVerified){onServer(() -> {require(rewards()==1&&allowed(BLOOMERY)&&allowed(TUYERE),"one Design and both permanent recipes");facts.put("first_run_rewards",rewards());finalVerified=true;});return;}
+                shot("04-host-finalized-while-peer-offline");signal("reconnect");next();
             }
-            case 20 -> {if(!step("peer","reconnected-checked")||!peerOnline||logins<2)return;onServer(() -> {require(FTBTeamsAPI.api().getManager().arePlayersInSameTeam(host().getUUID(),peer().getUUID()),"party survives reconnect");service().forget(KnowledgeKey.result(RESULT));facts.put("fixture_forgot_design_for_second_run",true);TeamResearchService.send(host(),CTeamDataManager.get(host()));});next();}
-            case 21 -> {if(ticks<20)return;focus();if(!project().startStatus().equals("LEARNABLE"))return;click("research.start");next();}
-            case 22 -> {if(ticks<20||project().openRun().isBlank()||project().openRun().equals(firstRun.toString()))return;run=UUID.fromString(project().openRun());waitingDug=null;signal("airflow2");click("research.airflow_start");next();}
-            case 23 -> {if(ticks<5)return;if(!solve()){ticks=0;return;}click("research.airflow_back");next();}
-            case 24 -> {if(ticks<20||!step("peer","second-seen"))return;signal("advance2");click("research.advance_stage");next();}
-            case 25 -> {
-                if(ticks<30||!step("peer","duplicates-sent")||current()==null||!current().stage().id().equals("trial"))return;
-                if(!duplicateVerified){onServer(() -> {var value=service().state().research().get(run);require(value.open()&&!value.stageState().visits().get("trial").ready(),"second run advanced exactly once");
-                    require(service().state().research().get(firstRun).completed()&&rewards()==1&&!service().query(KnowledgeKey.result(RESULT)).inArchive(),"stale first-run finish did not issue reward again");
+            case 14 -> {if(!step("peer","reconnected-checked")||!peerOnline||logins<2)return;onServer(() -> {require(FTBTeamsAPI.api().getManager().arePlayersInSameTeam(host().getUUID(),peer().getUUID()),"party survives reconnect");service().forget(KnowledgeKey.result(RESULT));facts.put("fixture_forgot_design_for_second_run",true);TeamResearchService.send(host(),CTeamDataManager.get(host()));});next();}
+            case 15 -> {if(ticks<20)return;focus();if(!project().startStatus().equals("LEARNABLE"))return;click("research.start");next();}
+            case 16 -> {if(ticks<20||project().openRun().isBlank()||project().openRun().equals(firstRun.toString()))return;run=UUID.fromString(project().openRun());waitingDug=null;signal("airflow2");click("research.airflow_start");next();}
+            case 17 -> {if(ticks<5)return;if(!solve()){ticks=0;return;}click("research.airflow_back");next();}
+            case 18 -> {if(ticks<20||!step("peer","second-seen"))return;signal("verify-second-run");next();}
+            case 19 -> {
+                if(ticks<30||!step("peer","duplicates-sent")||current()==null||!current().stage().ready())return;
+                if(!duplicateVerified){onServer(() -> {var value=service().state().research().get(run);require(value.open()&&value.stageState().order().equals(List.of("airflow")),"the second drawing remains ready for finalization");
+                    require(service().state().research().get(firstRun).completed()&&rewards()==1&&!service().query(KnowledgeKey.result(RESULT)).inArchive(),"stale first-run finish issues no reward");
                     facts.put("second_run_duplicate_advance_and_stale_finish",true);duplicateVerified=true;});return;}
-                shot("07-second-run-no-duplicate-reward");click("research.abandon");click("research.abandon.confirm");next();
+                shot("05-second-run-no-duplicate-reward");click("research.abandon");click("research.abandon.confirm");next();
             }
-            case 26 -> {if(ticks<20||current()==null||!current().status().equals("abandoned"))return;onServer(() -> require(rewards()==1&&!allowed(PROTOTYPE)&&!allowed(BLOOMERY)&&!allowed(TUYERE),"abandoned fixture leaves no new permission/reward"));signal("fixture-end");next();}
-            case 27 -> {if(!step("peer","fixture-checked"))return;signal("finish");next();}
-            case 28 -> {if(!step("peer","passed")||peerOnline)return;facts.put("total_ui_excavation_strokes",strokes);finish(null);}
+            case 20 -> {if(ticks<20||current()==null||!current().status().equals("abandoned"))return;onServer(() -> require(rewards()==1&&!allowed(BLOOMERY)&&!allowed(TUYERE),"abandoned fixture leaves no new permission or reward"));signal("fixture-end");next();}
+            case 21 -> {if(!step("peer","fixture-checked"))return;signal("finish");next();}
+            case 22 -> {if(!step("peer","passed")||peerOnline)return;facts.put("total_ui_excavation_strokes",strokes);finish(null);}
         }
     }
     private static void peerTick() throws Exception {
@@ -333,31 +274,25 @@ public final class M7ClientValidation {
                 facts.put("client_ftb_team",FTBTeamsAPI.api().getClientManager().selfTeam().getId().toString());facts.put("client_chorda_team",CClientTeamDataManager.INSTANCE.getInstance().getId().toString());
                 shot("01-peer-shared-airflow");signal("airflow-seen");next();
             }
-            case 6 -> {if(!step("host","advance"))return;action(Action.ADVANCE_STAGE,run,"airflow");action(Action.ADVANCE_STAGE,run,"airflow");signal("advanced");next();}
-            case 7 -> {if(!step("host","craft")||current()==null||!current().stage().id().equals("trial"))return;mc().player.closeContainer();next();}
-            case 8 -> {if(ticks<15||mc().screen!=null)return;require(mc().gameMode.getPlayerMode()==GameType.SURVIVAL,"Peer fixture uses normal inventory UI");mc().setScreen(new InventoryScreen(mc().player));for(int i=0;i<3;i++){slot(9+i);slot(1+i);}next();}
-            case 9 -> {if(ticks<20)return;require(mc().player.inventoryMenu.getSlot(0).getItem().is(prototypeItem()),"real peer crafting output");shot("02-peer-real-crafting-grid");slot(0);slot(36);next();}
-            case 10 -> {if(ticks<15)return;require(mc().player.getMainHandItem().is(prototypeItem()),"crafted prototype in peer hand");mc().player.closeContainer();look();use(TARGET.below(),Direction.UP);next();}
-            case 11 -> {
-                if (ticks < 25 || !mc().level.getBlockState(TARGET).is(FRContents.Blocks.FLUID_PROTOTYPE.get())) return;
-                shot("03-peer-placed-prototype");
-                signal("placed");
-                next();
+            case 6 -> {
+                if(!step("host","airflow-ready")||current()==null||!current().stage().ready())return;
+                require(!clientAllowed(BLOOMERY)&&!clientAllowed(TUYERE),"both recipes remain locked before finalization");
+                shot("02-peer-sees-solved-drawing");signal("airflow-ready-checked");next();
             }
-            case 12 -> {if(!step("host","disconnect"))return;disconnectPeer();next();}
-            case 13 -> {if(mc().level!=null||mc().getConnection()!=null)return;signal("offline");next();}
-            case 14 -> {if(!step("host","reconnect"))return;connect();next();}
-            case 15 -> {
+            case 7 -> {if(!step("host","disconnect"))return;disconnectPeer();next();}
+            case 8 -> {if(mc().level!=null||mc().getConnection()!=null)return;signal("offline");next();}
+            case 9 -> {if(!step("host","reconnect"))return;connect();next();}
+            case 10 -> {
                 if(mc().player==null||mc().level==null||ticks<30||(mc().screen!=null&&!(mc().screen instanceof CUIScreen)))return;
                 require(!mc().getConnection().getConnection().isMemoryConnection(),"reconnect remains TCP");
-                if(data().run(firstRun.toString())==null||!data().run(firstRun.toString()).status().equals("completed")||!clientAllowed(BLOOMERY)||!clientAllowed(TUYERE)||clientAllowed(PROTOTYPE))return;
+                if(data().run(firstRun.toString())==null||!data().run(firstRun.toString()).status().equals("completed")||!clientAllowed(BLOOMERY)||!clientAllowed(TUYERE))return;
                 if(!openDesk())return;if(!peerFocused){focus();peerFocused=true;ticks=0;return;}
-                if(ticks<15)return;shot("04-peer-reconnected-completed");facts.put("reconnected_stage_and_recipe_permissions",true);signal("reconnected-checked");next();
+                if(ticks<15)return;shot("03-peer-reconnected-completed");facts.put("reconnected_stage_and_recipe_permissions",true);signal("reconnected-checked");next();
             }
-            case 16 -> {if(!step("host","airflow2"))return;run=UUID.fromString(text(state("host"),"run"));focus();if(current()==null)return;signal("second-seen");next();}
-            case 17 -> {if(!step("host","advance2"))return;action(Action.ADVANCE_STAGE,run,"airflow");action(Action.ADVANCE_STAGE,run,"airflow");action(Action.COMPLETE_RESEARCH,firstRun,"");action(Action.COMPLETE_RESEARCH,firstRun,"");signal("duplicates-sent");next();}
-            case 18 -> {if(!step("host","fixture-end")||current()==null||!current().status().equals("abandoned")||clientAllowed(PROTOTYPE)||clientAllowed(BLOOMERY)||clientAllowed(TUYERE))return;shot("05-peer-second-run-abandoned");facts.put("second_run_and_permission_sync",true);signal("fixture-checked");next();}
-            case 19 -> {if(!step("host","finish"))return;finish(null);}
+            case 11 -> {if(!step("host","airflow2"))return;run=UUID.fromString(text(state("host"),"run"));focus();if(current()==null)return;signal("second-seen");next();}
+            case 12 -> {if(!step("host","verify-second-run"))return;action(Action.ADVANCE_STAGE,run,"airflow");action(Action.ADVANCE_STAGE,run,"airflow");action(Action.COMPLETE_RESEARCH,firstRun,"");action(Action.COMPLETE_RESEARCH,firstRun,"");signal("duplicates-sent");next();}
+            case 13 -> {if(!step("host","fixture-end")||current()==null||!current().status().equals("abandoned")||clientAllowed(BLOOMERY)||clientAllowed(TUYERE))return;shot("04-peer-second-run-abandoned");facts.put("second_run_and_permission_sync",true);signal("fixture-checked");next();}
+            case 14 -> {if(!step("host","finish"))return;finish(null);}
         }
     }
     private static void finish(Throwable error) {
@@ -366,7 +301,7 @@ public final class M7ClientValidation {
             if(session==null)session=ROOT.resolve("unattached-"+ROLE+"-"+System.currentTimeMillis());
             facts.put("status",error==null?"passed":"failed");facts.put("role",ROLE);facts.put("phase",phase);
             if(firstRun!=null)facts.put("first_run",firstRun.toString());if(run!=null)facts.put("last_run",run.toString());
-            facts.put("scope","two real clients, actual TCP/default player events/FTB party commands/C2S; fixture world, knowledge and materials; no survival or physical input claim");
+            facts.put("scope","two real clients, actual TCP/default player events/FTB party commands/C2S; fixture world and knowledge");
             if(error!=null){Throwable root=error;while(root.getCause()!=null)root=root.getCause();facts.put("failure",root.toString());}
             synchronized(facts){write(session.resolve(ROLE+"-result.json"),facts);}
             signal(error==null?"passed":"failed");if(error!=null)FRMain.LOGGER.error("M7_"+ROLE+"_FAILED",error);else FRMain.LOGGER.info("M7_{}_PASSED {}",ROLE,session);

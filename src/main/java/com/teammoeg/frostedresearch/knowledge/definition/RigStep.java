@@ -35,13 +35,22 @@ public sealed interface RigStep {
     }
 
     /** Volumes use millibuckets and rates use effective staffed ticks per bucket. */
-    record Pump(String id, String device, String crank, String from, String to, int target, int rate) implements RigStep {
+    record Pump(String id, String device, String crank, String cog, String inputPipe, String outputPipe,
+                String from, String to, int target, int rate) implements RigStep {
+        Pump(String id, String device, String crank, String from, String to, int target, int rate) {
+            this(id, device, crank, "cog", "input_pipe", "output_pipe", from, to, target, rate);
+        }
+
         static final Codec<Pump> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.STRING.fieldOf("id").forGetter(Pump::id), Codec.STRING.fieldOf("pump").forGetter(Pump::device),
-                Codec.STRING.fieldOf("crank").forGetter(Pump::crank), Codec.STRING.fieldOf("from").forGetter(Pump::from),
+                Codec.STRING.fieldOf("crank").forGetter(Pump::crank),
+                Codec.STRING.optionalFieldOf("cog", "cog").forGetter(Pump::cog),
+                Codec.STRING.optionalFieldOf("input_pipe", "input_pipe").forGetter(Pump::inputPipe),
+                Codec.STRING.optionalFieldOf("output_pipe", "output_pipe").forGetter(Pump::outputPipe),
+                Codec.STRING.fieldOf("from").forGetter(Pump::from),
                 Codec.STRING.fieldOf("to").forGetter(Pump::to), Codec.intRange(1, 1_000_000).fieldOf("target_mb").forGetter(Pump::target),
                 Codec.intRange(1, 1_000_000).fieldOf("researcher_ticks_per_bucket").forGetter(Pump::rate)).apply(i, Pump::new));
-        public List<String> positions() { return List.of(device, crank, from, to); }
+        public List<String> positions() { return List.of(device, crank, cog, inputPipe, outputPipe, from, to); }
         public Kind kind() { return Kind.PUMP; }
     }
 

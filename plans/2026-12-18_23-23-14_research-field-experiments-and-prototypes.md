@@ -2,15 +2,26 @@
 
 - Time: `2026-12-18 23:23:14 +08:00`
 - Authors: 项目所有者提出玩法方向，OpenAI Codex（GPT-6）核对现状并整理方案。
-- Status: `in-progress`，第 1 项土制冶炼炉已完成，见[实施与验收记录](../diary/2026-12-19_15-32-00_earthen-smelter-in-place-kilns.md)。第 2 至 5 项仍为设计稿。
+- Status: `completed`，五项已实施。第 1 项原实施经过见[试烧小炉记录](../diary/2026-12-19_15-32-00_earthen-smelter-in-place-kilns.md)，本次收尾与验收见下文。
 - Scope: FrostedHeart 的现场实验与实验设备，TheWinterRescue 的五项研究、配方、任务和提示。
 - Related: [研究项目设计清单](../docs/knowledge/project-design.md) · [实验台与实验桌](../docs/knowledge/experiment-table.md) · [电子管和实验记录本](../docs/knowledge/electron-tube.md) · [正式研究定义](../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/)
+
+## 实施结果（2026-12-21）
+
+五项均已在两仓落实。下方保留原设计与验收清单，当前行为以各节所链接的系统文档和正式项目为准。
+
+- 小炉保留三种配比、四个阶段和现场检视，简化普通方块模型。取消冶铁炉试吹，保留真实送风发现。一号原型机带轴损坏后，完成改进图纸，主手持支持 `hammer_dig` 的锤子右击两次。直制路线产出带本轮试验标记的布质风机。
+- 装配一台正式动力泵耗时 200 有效游戏刻。手动输水逐游戏刻比较两个已登记容器，不设额外时间容差。研究员使用两只木桶、两根直管、动力泵、小齿轮和曲柄。玩家接手时沿用同批剩余水量。
+- 玩家登记营火上方的近端换热管，在现场完成输热。研究员继续使用主实验台。手动和代做复用测温、耗汽和关阀规则。保留电子管原有三题和记录本配方。
+- 移除专用试验泵、实验液箱、鼓风口原型、二号原型机及其专用配方和不再使用的渲染代码。保留 0.6 已完成成果及分项承接，未对 0.7 开发存档试件做迁移。
+
+验收包括 100 项综合回归、另 22 项专项复测、两轮各 4 项跨进程存读检查，以及独立 Prism 客户端的装配、泵送、输热、试烧、风机和思索检查。各轮有重叠用例。工具提供前置知识和材料，双客户端联机与从零开始的生存流程尚未实测。详见[开发与验收日记](../diary/2026-12-21_02-50-23_research-notebook-pump-steam-and-wind.md)。
 
 ## 玩家会遇到什么变化
 
 各项沿用既有的想法、联络和开题条件，仍在绘图台开题、定稿。下表按游玩阶段排列，风力利用与流体运输可以并行。核对基线为 FrostedHeart `463280783` 和 TheWinterRescue `555ec87a`。
 
-| 研究 | 当前要做的事 | 拟改流程 | 记录本登记对象 |
+| 研究 | 改动前流程 | 改动后流程 | 记录本登记对象 |
 |---|---|---|---|
 | 土制冶炼炉 | 制作三座小炉，逐座添燃料、取样和检视 | 各放一座小炉，一次添足燃料，直接观察三种炉壁的变化 | 无 |
 | 冶铁炉 | 规划风道，再制原型、试吹、检视风口 | 规划风道后即可定稿，实际炼铁时发现有效送风 | 无 |
@@ -116,15 +127,15 @@
 
 ## 实施顺序与核对清单
 
-第 1 项的三配比试烧独立实施。其余项目按下列顺序讨论和实施。
+以下是实施前确定的顺序和验收清单。
 
 1. **先拆分研究与实物。** 土制冶炼炉保留三座小炉并改用普通方块模型。冶铁炉移除 `trial` 及原型临时配方，保留 `BlockBellowsMixin_ResearchTrial` 中真实送风事件。风机复用 `VAWTBlockEntity` 与 `VawtTrials`，处理原地敲击、丢失补做和直制路线。
-2. **扩展记录本。** [FieldExperiments](../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldExperiments.java) 目前只接收拉杆与红石灯。复用 `FieldDevices` 的位置索引、队伍同步与现有界面，分别处理容器计量和换热管定位。登记右击优先于木桶界面和阀门操作。换研究、换手或收起本子不会结束已登记的实验。取消研究、拆除登记方块或完成任务后清理相应监听，不强制加载区块。
-3. **同时处理研究员。** [ResearchRig](../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ResearchRig.java) 仍按专用泵和实验液箱处理预约、搬运、离线工作与回场结算。先替换这些依赖，再移除旧设备。二级塔复用 `SteamHeatTrial` 的相对位置与读数逻辑，分别从实验台布局和玩家登记的近端取得位置。
+2. **扩展记录本。** [FieldExperiments](../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldExperiments.java) 在改动前只接收拉杆与红石灯。复用 `FieldDevices` 的位置索引、队伍同步与现有界面，分别处理容器计量和换热管定位。登记右击优先于木桶界面和阀门操作。换研究、换手或收起本子不会结束已登记的实验。取消研究、拆除登记方块或完成任务后清理相应监听，不强制加载区块。
+3. **同时处理研究员。** [ResearchRig](../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ResearchRig.java) 在改动前按专用泵和实验液箱处理预约、搬运、离线工作与回场结算。先替换这些依赖，再移除旧设备。二级塔复用 `SteamHeatTrial` 的相对位置与读数逻辑，分别从实验台布局和玩家登记的近端取得位置。
 4. **按实际引用清理。** 小炉保留 `firing_prototype`，已移出专用渲染器。试验泵与鼓风口共用 `fluid_prototype`，待这两个型号均退出后再核查 `PrototypeRenderer`、`PrototypeAppearances`、`PrototypeMesh` 及其外观资源。保留一号风机所需的 `mechanical_prototype`。同步复查 `TemporaryResearchRecipes`、示例数据、JEI、配方、双语文本、任务书、Tips 和思索。保留 0.6 旧成果与分项解锁承接，不额外迁移 0.7 开发存档内的试件。
 5. **验证后记录结果。** FrostedHeart 更新相应系统文档、测试与日记，TheWinterRescue 单独核对项目、配方和玩家指引。实施后回填本方案状态、验证范围与剩余问题。
 
-| 待验证场景 | 预期结果 |
+| 验证场景 | 预期结果 |
 |---|---|
 | 三种小炉同烧，重复检视同一配比，先观察后收取，使用旧炉 | 三种结果清晰可辨，原地观察可结题，每种最多计一次，旧轮次无效 |
 | 无风箱完成风道，随后空吹、向真正的冶铁炉送风 | 可定稿，只有实际送风触发「有效送风」 |

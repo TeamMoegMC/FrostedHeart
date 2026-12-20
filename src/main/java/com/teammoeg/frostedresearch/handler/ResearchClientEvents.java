@@ -29,11 +29,9 @@ import com.teammoeg.frostedresearch.research.effects.Effect;
 import com.teammoeg.frostedresearch.research.effects.EffectCrafting;
 import com.teammoeg.frostedresearch.research.effects.EffectShowCategory;
 import com.teammoeg.frostedresearch.knowledge.client.LockedRecipeIndex;
-import com.teammoeg.frostedresearch.knowledge.client.PrototypeAppearances;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.event.entity.player.ItemTooltipEvent;
-import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.TickEvent.ClientTickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -63,13 +61,7 @@ public class ResearchClientEvents {
     	}
     }
     @SubscribeEvent
-    public static void beginRenderFrame(TickEvent.RenderTickEvent event) {
-        if (event.phase == TickEvent.Phase.START) PrototypeAppearances.beginFrame();
-    }
-
-    @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        PrototypeAppearances.reset();
         LockedRecipeIndex.reset();
     }
 

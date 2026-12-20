@@ -18,7 +18,7 @@ public class LevelChunkMixin_ResearchProof {
         var previous = ci.getReturnValue();
         if (level instanceof ServerLevel server && previous != null && previous != next) {
             PendingResearchProofs.blockChanged(server, pos);
-            if (previous.is(net.minecraft.world.level.block.Blocks.LEVER)
+            if (previous.getBlock() != next.getBlock() || previous.is(net.minecraft.world.level.block.Blocks.LEVER)
                     || previous.is(net.minecraft.world.level.block.Blocks.REDSTONE_LAMP))
                 FieldExperiments.changed(server, pos, previous, next);
         }

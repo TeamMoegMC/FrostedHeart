@@ -27,11 +27,10 @@
                     0,
                     -1
                   ],
-                  "item": "frostedresearch:prototype_pump",
+                  "item": "create:mechanical_pump",
                   "state": {
-                    "Name": "frostedresearch:fluid_prototype",
+                    "Name": "create:mechanical_pump",
                     "Properties": {
-                      "pump": "true",
                       "facing": "east"
                     }
                   }
@@ -39,31 +38,88 @@
                 {
                   "role": "source",
                   "offset": [
-                    -1,
+                    -2,
                     0,
                     -1
                   ],
-                  "item": "frostedresearch:experiment_tank",
+                  "item": "create:fluid_tank",
                   "state": {
-                    "Name": "frostedresearch:experiment_tank"
+                    "Name": "create:fluid_tank"
                   }
                 },
                 {
                   "role": "receiver",
                   "offset": [
+                    2,
+                    0,
+                    -1
+                  ],
+                  "item": "create:fluid_tank",
+                  "state": {
+                    "Name": "create:fluid_tank"
+                  }
+                },
+                {
+                  "role": "input_pipe",
+                  "offset": [
+                    -1,
+                    0,
+                    -1
+                  ],
+                  "item": "create:fluid_pipe",
+                  "state": {
+                    "Name": "create:fluid_pipe",
+                    "Properties": {
+                      "west": "true",
+                      "east": "true",
+                      "north": "false",
+                      "south": "false",
+                      "up": "false",
+                      "down": "false",
+                      "waterlogged": "false"
+                    }
+                  }
+                },
+                {
+                  "role": "output_pipe",
+                  "offset": [
                     1,
                     0,
                     -1
                   ],
-                  "item": "frostedresearch:experiment_tank",
+                  "item": "create:fluid_pipe",
                   "state": {
-                    "Name": "frostedresearch:experiment_tank"
+                    "Name": "create:fluid_pipe",
+                    "Properties": {
+                      "west": "true",
+                      "east": "true",
+                      "north": "false",
+                      "south": "false",
+                      "up": "false",
+                      "down": "false",
+                      "waterlogged": "false"
+                    }
+                  }
+                },
+                {
+                  "role": "cog",
+                  "offset": [
+                    0,
+                    0,
+                    -2
+                  ],
+                  "item": "create:cogwheel",
+                  "state": {
+                    "Name": "create:cogwheel",
+                    "Properties": {
+                      "axis": "x"
+                    }
                   }
                 },
                 {
                   "role": "crank",
                   "offset": [
-                    0,
+                    1,
                     0,
                     -2
                   ],
@@ -71,7 +127,7 @@
                   "state": {
                     "Name": "create:hand_crank",
                     "Properties": {
-                      "facing": "north"
+                      "facing": "east"
                     }
                   }
                 }

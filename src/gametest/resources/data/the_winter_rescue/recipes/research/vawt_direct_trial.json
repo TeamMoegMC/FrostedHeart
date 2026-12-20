@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "ABA",
+    "ACA"
+  ],
+  "key": {
+    "A": {
+      "item": "immersiveengineering:hemp_fabric"
+    },
+    "B": {
+      "item": "immersiveengineering:treated_fence"
+    },
+    "C": {
+      "item": "create:shaft"
+    }
+  },
+  "result": {
+    "item": "frostedheart:fabric_vawt",
+    "nbt": {
+      "WindDirectTrial": true
+    }
+  }
+}

@@ -18,7 +18,7 @@
 输入使用 minecraft:clay_ball 与 minecraft:sand；每配方输出1座未烧小炉。这里是固定玩法配比，不是材料物理模拟。
 放置后主手持熔炉燃料右键。门槛为当前木棍的熔炉燃烧值乘以 4，原版共 400 游戏刻。木棍不可燃时按每根 100 计算。每次按 `ForgeHooks.getBurnTime(stack, RecipeType.SMELTING)` 取得手中燃料每件的燃烧值。用尚缺的燃烧值除以每件燃烧值，向上取整，最多取手中现有数量。燃料不足时显示累计值与门槛，可混用其他燃料补足。岩浆桶等燃料的剩余容器逐件掉在炉边。达到门槛自动点火，不保留多余燃烧值，试烧期间右键显示剩余秒数。
 
-三种未烧物品在放置时直接确定共用方块 `frostedresearch:firing_prototype` 的 `variant`，可取 `clay_rich`、`sand_rich` 或 `balanced`。另一个方块状态为 `phase`。外观见[试验原型的客户端外观](prototype-appearances.md)。
+三种未烧物品在放置时直接确定共用方块 `frostedresearch:firing_prototype` 的 `variant`，可取 `clay_rich`、`sand_rich` 或 `balanced`。`phase` 表示烧制阶段。 [小炉模型](prototype-appearances.md#试烧小炉)
 
 | 阶段 | 切换时机 | 发光等级 | 现场表现 |
 |---|---|---:|---|

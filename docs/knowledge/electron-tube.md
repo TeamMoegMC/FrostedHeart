@@ -1,7 +1,7 @@
 # 玫瑰石英、电子管与实验记录本
 
 - 状态　Current
-- 核对日期　2026-12-18
+- 核对日期　2026-12-21，现场记录本操作按源码核对
 - 范围　《冬季救援》的材料对比、现场电路、电子管试制、机械手后继、研究员操作和 0.6 旧档
 - 实现　[三个项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/)、[实验记录本](../../src/main/java/com/teammoeg/frostedresearch/knowledge/item/ExperimentNotebookItem.java)、[FieldExperiments](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldExperiments.java)、[CircuitTrial](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/CircuitTrial.java)、[StaffedCircuit](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/StaffedCircuit.java)
 
@@ -15,7 +15,7 @@
 
 ## 基本逻辑电路元件
 
-1. 在绘图台开题。用一张纸、一块皮革和一支炭笔无序合成一本[实验记录本](../../src/main/resources/data/frostedresearch/recipes/experiment_notebook.json)。
+1. 在绘图台开题，准备一本实验记录本。 [配方与登记方法](workbench.md#实验记录本)
 2. 在任意地点用普通拉杆和红石灯布线。手持记录本对空气右击选择研究，再右击方块登记。登记不会拨动拉杆。持本可看附近登记方块的名称和轮廓，在「设置实验方块」中更换或解除登记。
 3. 收起记录本，按金色轮廓上方的提示拨动拉杆。墙上的拉杆会显示「拉下拉杆甲」「抬起拉杆乙」等操作。装在地面或顶面的拉杆显示「打开」或「关闭」。测量期间暂时收起高亮，等快捷栏上方显示结果后再拨下一根。若当前灯光不符合要求，先按红石灯上的提示检查接线。
 4. 通过一题就自动进入下一题。第二题保留原有拉杆，标为拉杆甲，补登拉杆乙。第三题沿用三处登记。通过全部三题后可拆走电路，直接去实验室试制。

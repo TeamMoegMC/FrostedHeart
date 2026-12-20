@@ -3,7 +3,19 @@ package com.teammoeg.frostedheart.content.town;
 import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
 import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
 import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
+import com.teammoeg.frostedresearch.FRContents;
+import com.teammoeg.frostedresearch.FRSpecialDataTypes;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
+import com.teammoeg.frostedresearch.knowledge.experiment.FieldExperiments;
+import com.teammoeg.frostedresearch.knowledge.experiment.TeamExperimentData;
+import com.teammoeg.frostedresearch.knowledge.network.FieldActionPacket;
+import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import com.teammoeg.frostedresearch.knowledge.game.FoldlineGame;
 import com.teammoeg.frostedresearch.knowledge.game.NestingGame;
 import com.teammoeg.frostedresearch.knowledge.model.KnowledgeElement;
@@ -139,66 +151,93 @@ public final class SteamTrialTableGameTests {
 
     @GameTest(template = "phase0a_empty", batch = "steam_heat_manual", timeoutTicks = 1700)
     public static void manualHeat(GameTestHelper h) {
-        var fixture = new Fixture(h, "manual-heat", 80, 1, ROOM);
-        guard(fixture, () -> {
-            town(fixture, false);
-            var level = fixture.level;
+        var f = new Fixture(h, "manual-heat", 80, 1, ROOM);
+        guard(f, () -> {
+            town(f, false);
+            var level = f.level;
             level.setDayTime(6000);
-            var pos = high(77).offset(8, 0, 8);
-            fixture.force(pos, true);
-            for (var floor : BlockPos.betweenClosed(pos.offset(-3,-1,-3), pos.offset(3,-1,3)))
-                level.setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
-            var table = fixture.table(pos);
-            fixture.player.setPos(pos.getX()+0.5, pos.getY(), pos.getZ()+2.5);
+            var origin = high(77).offset(8, 0, 8);
+            f.force(origin, true);
             try {
                 SteamPowerGameTests.install();
             } catch (java.io.IOException e) {
                 throw new IllegalStateException(e);
             }
-            var service = KnowledgeService.forTeam(fixture.team, level.getGameTime());
+            var service = KnowledgeService.forTeam(f.team, level.getGameTime());
             var study = heatStudy(h, service);
             var definition = service.experimentRequirement(study, "steam_heat").orElseThrow();
-            for (var part : definition.apparatus().orElseThrow().placements())
-                level.setBlockAndUpdate(pos.offset(part.offset()), part.state());
-            var fire = (com.teammoeg.frostedheart.util.mixin.ICampfireExtra)level.getBlockEntity(pos.offset(-2,0,1));
-            fire.setLifeTime(1600);
-            var boiler = (BoilerTileEntity) level.getBlockEntity(pos.offset(-3,1,1));
+            var book = new ItemStack(FRContents.Items.EXPERIMENT_NOTEBOOK.get());
+            var hand = InteractionHand.MAIN_HAND;
+            f.player.setItemInHand(hand, book);
+            java.util.function.Supplier<net.minecraft.nbt.CompoundTag> page =
+                    () -> service.fieldTrials().getCompound(study.toString());
+            // Place only the ten parts and two supports. There is no table, complete floor, or required player position.
+            for (var facing : Rotation.values()) {
+                for (var part : definition.apparatus().orElseThrow().placements()) {
+                    var pos = origin.offset(part.offset().rotate(facing));
+                    if (part.role().equals("fire") || part.role().equals("burner"))
+                        level.setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
+                    level.setBlockAndUpdate(pos, part.state().rotate(facing));
+                }
+                BlockPos inlet = origin.offset(new BlockPos(-2, 1, 1).rotate(facing));
+                asTeamMember(f, () -> {
+                    FieldExperiments.action(f.player, new FieldActionPacket(FieldActionPacket.Action.SELECT,
+                            study.toString(), "", hand, 0));
+                    book.onItemUseFirst(new UseOnContext(f.player, hand, new BlockHitResult(Vec3.atCenterOf(inlet),
+                            Direction.UP, inlet, false)));
+                });
+                h.assertTrue(page.get().getLong("inlet") == inlet.asLong()
+                        && !level.getBlockState(inlet).getValue(BlockStateProperties.OPEN), "registration " + facing);
+                if (facing != Rotation.COUNTERCLOCKWISE_90)
+                    for (var part : definition.apparatus().orElseThrow().placements())
+                        level.removeBlock(origin.offset(part.offset().rotate(facing)), false);
+            }
+            java.util.function.Function<String, BlockPos> at = role -> origin.offset(definition.apparatus().orElseThrow()
+                    .placements().stream().filter(p -> p.role().equals(role)).findFirst().orElseThrow()
+                    .offset().rotate(Rotation.COUNTERCLOCKWISE_90));
+            var fire = (com.teammoeg.frostedheart.util.mixin.ICampfireExtra)level.getBlockEntity(at.apply("fire"));
+            fire.setLifeTime(2600);
+            var boiler = (BoilerTileEntity) level.getBlockEntity(at.apply("boiler"));
             boiler.output.setFluid(new FluidStack(SPFluids.STEAM.get(), 100));
-            var burner = pos.offset(-3,0,1);
+            var burner = at.apply("burner");
             var rotated = level.getBlockState(burner).cycle(BurnerBlock.FACING);
-            h.assertTrue(table.select(fixture.player,study,"steam_heat"), "select line");
+            var inlet = at.apply("inlet");
+            f.player.setItemInHand(hand, ItemStack.EMPTY);
+            Runnable flip = () -> level.getBlockState(inlet).use(level, f.player, hand,
+                    new BlockHitResult(Vec3.atCenterOf(inlet), Direction.UP, inlet, false));
             level.setBlockAndUpdate(burner, rotated.setValue(BurnerBlock.REDSTONE_LOCKED, true));
-            asTeamMember(fixture, () -> h.assertTrue(!table.start(fixture.player), "locked burner must not pass inspection"));
-            level.setBlockAndUpdate(burner, rotated);
-            asTeamMember(fixture, () -> h.assertTrue(table.start(fixture.player), "manual start " + table.message()));
-            await(fixture, 400, () -> table.reason().equals("heat_open"),
-                    () -> "expected reference " + table.reason()+table.rigStep(), () -> {
-                        var codec = com.teammoeg.frostedresearch.knowledge.experiment.ExperimentRun.CODEC;
-                        var tag = codec.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, fixture.record(pos).orElseThrow()).getOrThrow(false, h::fail);
+            await(f, 120, () -> page.get().getLong("fault") == burner.asLong(), () -> "locked burner " + page.get(), () -> {
+                level.setBlockAndUpdate(burner, rotated);
+                flip.run();
+                await(f, 120, () -> page.get().getString("reason").equals("heat_close"), () -> "early opening " + page.get(), () -> {
+                    h.assertTrue(boiler.output.getFluidAmount() == 100, "early opening must not spend steam");
+                    flip.run();
+                    await(f, 400, () -> page.get().getString("reason").equals("heat_open"), () -> "expected reference " + page.get(), () -> {
+                        var codec = TeamExperimentData.CODEC;
+                        var tag = codec.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, f.team.getData(FRSpecialDataTypes.EXPERIMENTS)).getOrThrow(false, h::fail);
                         var saved = codec.parse(net.minecraft.nbt.NbtOps.INSTANCE, tag).getOrThrow(false, h::fail);
-                        h.assertTrue(saved.progress()==100 && codec.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE,saved)
-                                .getOrThrow(false,h::fail).equals(tag), "reference and apparatus survive a save");
-                        var inlet = pos.offset(-2,1,1);
-                        var valve = level.getBlockState(inlet);
-                        valve.use(level, fixture.player, net.minecraft.world.InteractionHand.MAIN_HAND,
-                                new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(inlet),
-                                        net.minecraft.core.Direction.UP, inlet, false));
-                        await(fixture, 200, () -> table.progress() >= 140, () -> "expected heating "+table.reason(), () -> {
-                            var pipe = pos.offset(0,1,1);
+                        h.assertTrue(page.get().getInt("progress") == 100 && codec.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE,saved)
+                                .getOrThrow(false,h::fail).equals(tag), "reference and registered inlet survive a save");
+                        flip.run();
+                        await(f, 200, () -> page.get().getInt("progress") >= 140, () -> "expected heating "+page.get(), () -> {
+                            var pipe = at.apply("pipe2");
                             var before = level.getBlockState(pipe);
                             level.removeBlock(pipe,false);
-                            await(fixture, 80, () -> table.progress() == 100, () -> "broken line must interrupt", () -> {
-                                // Ten doses with no water or fuel to make an eleventh.
+                            await(f, 80, () -> page.get().getInt("progress") == 100 && page.get().getLong("fault") == pipe.asLong(),
+                                    () -> "broken line must interrupt and flag the gap " + page.get(), () -> {
                                 boiler.output.setFluid(new FluidStack(SPFluids.STEAM.get(), 100));
                                 level.setBlockAndUpdate(pipe,before);
-                                await(fixture, 400, () -> service.state().research().get(study).stageState().completedTasks().contains("steam_heat"),
-                                        () -> "expected recovery "+table.reason()+table.rigStep(), () -> {
-                                            h.assertTrue(boiler.output.isEmpty(), "all ten doses consumed");
-                                            finish(fixture);
+                                await(f, 420, () -> service.state().research().get(study).stageState().completedTasks().contains("steam_heat"),
+                                        () -> "expected recovery "+page.get(), () -> {
+                                            h.assertTrue(boiler.output.isEmpty() && !level.getBlockState(inlet).getValue(BlockStateProperties.OPEN)
+                                                    && page.get().isEmpty(), "ten doses only, valve closed and registration retired");
+                                            finish(f);
                                         });
                             });
                         });
                     });
+                });
+            });
         });
     }
 

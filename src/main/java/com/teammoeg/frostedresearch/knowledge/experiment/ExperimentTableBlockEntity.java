@@ -419,7 +419,7 @@ public class ExperimentTableBlockEntity extends CBlockEntity implements CTickabl
      */
     public boolean start(ServerPlayer player) {
         var definition = service().flatMap(this::target);
-        if (definition.flatMap(ProjectRequirement::circuit).isPresent()) {
+        if (definition.filter(ProjectRequirement::usesNotebook).isPresent()) {
             player.displayClientMessage(Component.translatable("field.frostedresearch.message.select"), true);
             return false;
         }

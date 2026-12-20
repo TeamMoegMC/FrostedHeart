@@ -67,27 +67,45 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
     private long damage = 0; // ms
 
     private ResearchSampleBinding trial;
-    private VAWTItem.Prototype prototype = VAWTItem.Prototype.ONE;
-
-    public VAWTItem.Prototype prototype() {
-        return prototype;
-    }
-
-    /** Placement copies the research item variant before attempting to bind a trial. */
-    void setPrototype(VAWTItem.Prototype prototype) {
-        if (this.prototype == prototype) return;
-        this.prototype = prototype;
-        setChanged();
-        sendData();
-    }
+    private boolean directTrial;
+    private boolean firstTrialPending;
+    private int repairStrikes;
 
     ResearchSampleBinding trial() {
         return trial;
     }
 
-    void setTrial(ResearchSampleBinding binding) {
+    void setTrial(ResearchSampleBinding binding, boolean directTrial) {
         trial = binding;
+        this.directTrial = directTrial;
         setChanged();
+        sendData();
+    }
+
+    boolean directTrial() {
+        return directTrial;
+    }
+
+    boolean firstTrialPending() {
+        return firstTrialPending;
+    }
+
+    void setFirstTrialPending(boolean pending) {
+        firstTrialPending = pending;
+        setChanged();
+    }
+
+    int repairStrikes() {
+        return repairStrikes;
+    }
+
+    void setRepairStrikes(int count) {
+        repairStrikes = Mth.clamp(count, 0, VawtTrials.REQUIRED_STRIKES - 1);
+        setChanged();
+    }
+
+    private boolean exhausted() {
+        return getDurability() <= 0 || VawtTrials.isPrototype(getBlockState()) && getBlockState().getValue(VAWTBlock.DAMAGED);
     }
 
     public VAWTBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
@@ -102,21 +120,22 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
             return;
         }
 
-        damaged = getDurability() <= 0;
+        damaged = exhausted();
         updateEffects();
-        if (!damaged && generatable) {
+        boolean prototype = VawtTrials.isPrototype(getBlockState());
+        if (!prototype && !damaged && generatable) {
             damage();
         }
         // Publish only the final state, including exhaustion during this interval.
         this.updateGeneratedRotation();
-        if (trial != null && generatable && !damaged && level instanceof ServerLevel server) {
+        if (level instanceof ServerLevel server && (!damaged && (prototype || trial != null) || firstTrialPending)) {
             VawtTrials.tryRun(server, this);
         }
     }
 
     public void setDamage(long damage) {
         this.damage = Math.max(0L, damage);
-        this.damaged = getDurability() <= 0;
+        this.damaged = exhausted();
         if (damaged) {
             generatable = false;
             reason = "damaged";
@@ -307,15 +326,15 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
     protected void read(CompoundTag compound, boolean clientPacket) {
         super.read(compound, clientPacket);
         this.damage = Math.max(0L, compound.getLong("damage"));
-        if (VawtTrials.isPrototype(getBlockState())) {
-            prototype = "two".equals(compound.getString("prototype")) ? VAWTItem.Prototype.TWO : VAWTItem.Prototype.ONE;
-        }
+        directTrial = compound.getBoolean(VawtTrials.DIRECT_TRIAL);
+        firstTrialPending = compound.getBoolean(VawtTrials.FIRST_TRIAL_PENDING);
+        repairStrikes = Mth.clamp(compound.getInt(VawtTrials.REPAIR_STRIKES), 0, VawtTrials.REQUIRED_STRIKES - 1);
         if (!clientPacket) {
             trial = compound.contains(ResearchSampleBinding.TAG)
                     ? ResearchSampleBinding.CODEC.parse(NbtOps.INSTANCE, compound.get(ResearchSampleBinding.TAG)).result().orElse(null)
                     : null;
         }
-        this.damaged = getDurability() <= 0;
+        this.damaged = exhausted();
         this.reason = compound.getString("reason");
         this.speedEffect = compound.getFloat("speed_effect");
         this.damageEffect = compound.getFloat("damage_effect");
@@ -326,9 +345,9 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
     protected void write(CompoundTag compound, boolean clientPacket) {
         super.write(compound, clientPacket);
         compound.putLong("damage", damage);
-        if (VawtTrials.isPrototype(getBlockState()) && prototype == VAWTItem.Prototype.TWO) {
-            compound.putString("prototype", "two");
-        }
+        if (directTrial) compound.putBoolean(VawtTrials.DIRECT_TRIAL, true);
+        if (firstTrialPending) compound.putBoolean(VawtTrials.FIRST_TRIAL_PENDING, true);
+        if (repairStrikes > 0) compound.putInt(VawtTrials.REPAIR_STRIKES, repairStrikes);
         if (!clientPacket && trial != null) {
             ResearchSampleBinding.CODEC.encodeStart(NbtOps.INSTANCE, trial).result()
                     .ifPresent(tag -> compound.put(ResearchSampleBinding.TAG, tag));

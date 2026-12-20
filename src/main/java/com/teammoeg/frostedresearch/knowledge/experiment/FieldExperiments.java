@@ -27,6 +27,7 @@ import net.minecraft.world.level.block.RedstoneLampBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.server.ServerLifecycleHooks;
 import net.minecraftforge.event.VanillaGameEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
@@ -40,13 +41,15 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Server-side notebook registration, device dispatch and lamp readings. Only a
- * live, matching lever edge can start a measurement. Idle devices need no polling.
+ * Server-side notebook registration and device dispatch. Circuits only poll a live
+ * lever measurement. Water and heat trials sample their registered endpoints.
  */
 @Mod.EventBusSubscriber(modid = FRMain.MODID)
 public final class FieldExperiments {
     private static final FieldDevices<CircuitTrial> DEVICES = new FieldDevices<>();
     private static final Set<CircuitTrial> MEASURING = new HashSet<>();
+    private static final FieldDevices<FieldMeasurement> ENDPOINTS = new FieldDevices<>();
+    private static final Set<FieldMeasurement> WATCHING = new HashSet<>();
     private static final String RUN = "field_run", ROLE = "field_role";
     private FieldExperiments() {}
 
@@ -57,6 +60,7 @@ public final class FieldExperiments {
     /** Rebuild missing entries after a reload or a team merge without replaying the opening tip. */
     public static void restore(TeamDataHolder team, KnowledgeService service) {
         var saved = data(team);
+        saved.measurements.values().forEach(FieldExperiments::index);
         for (var run : service.state().research().values()) {
             if (!service.runActive(run)) continue;
             var trial = saved.circuits.get(run.id());
@@ -76,6 +80,10 @@ public final class FieldExperiments {
     /** Carry measured work into an explicitly merged team. A table authorization belongs to the original town. */
     public static void merge(TeamDataHolder team, TeamDataHolder source) {
         var target = data(team);
+        data(source).measurements.forEach((run, trial) -> {
+            detach(trial);
+            if (target.measurements.putIfAbsent(run, trial.forTeam(team.getId())) == null) target.changed();
+        });
         data(source).circuits.forEach((run, trial) -> {
             if (target.circuits.putIfAbsent(run, trial.forTeam(team.getId())) == null) target.changed();
         });
@@ -89,6 +97,18 @@ public final class FieldExperiments {
     private static void enter(TeamDataHolder team, KnowledgeService service, UUID run, boolean announce) {
         var history = service.state().research().get(run);
         for (var task : service.requirements(history)) {
+            var kind = FieldMeasurement.type(task);
+            if (kind != null && !service.requirementMet(history, task)) {
+                var previous = data(team).measurements.get(run);
+                if (previous != null && previous.binding.requirement().equals(task.id())) continue;
+                if (previous != null) detach(previous);
+                var trial = new FieldMeasurement(new ResearchSampleBinding(team.getId(), run, task.id(), kind));
+                data(team).measurements.put(run, trial);
+                data(team).changed();
+                index(trial);
+                if (announce) tip(team, run, trial.water() ? "water" : "heat");
+                continue;
+            }
             if (task.circuit().isEmpty() || service.requirementMet(history, task)) continue;
             if (data(team).circuits.containsKey(run)) continue;
             var binding = new ResearchSampleBinding(team.getId(), run, task.id(), CircuitQuestion.ID);
@@ -110,21 +130,41 @@ public final class FieldExperiments {
         for (var trial : data(team).circuits.values()) {
             var run = service.state().research().get(trial.binding.run());
             if (run == null) continue;
-            var project = KnowledgeDefinitions.current().projects().get(run.project());
-            if (project == null) continue;
             var task = open(service, trial);
             var tag = trial.view();
-            tag.putString("title", project.title());
-            var copies = ResearchRuns.project(service.state(), run.project());
-            tag.putInt("run_number", copies.indexOf(run) + 1);
-            tag.putInt("run_copies", copies.size());
+            describe(service, run, tag);
             boolean active = task != null && !trial.done();
             tag.putBoolean("active", active);
             if (trial.pending != null) tag.putBoolean("measuring", true);
             if (active) tag.putInt("deadline", task.deadlines().get(trial.question - 1));
             result.put(run.id().toString(), tag);
         }
+        for (var trial : data(team).measurements.values()) {
+            var run = service.state().research().get(trial.binding.run());
+            var task = open(service, trial);
+            if (run == null || task == null) continue;
+            var tag = trial.view(task, data(team).rigFor(trial.binding));
+            describe(service, run, tag);
+            result.put(run.id().toString(), tag);
+        }
         return result;
+    }
+
+    private static void describe(KnowledgeService service, com.teammoeg.frostedresearch.knowledge.state.ResearchHistory run,
+                                 CompoundTag tag) {
+        var project = KnowledgeDefinitions.current().projects().get(run.project());
+        if (project == null) return;
+        tag.putString("title", project.title());
+        var copies = ResearchRuns.project(service.state(), run.project());
+        tag.putInt("run_number", copies.indexOf(run) + 1);
+        tag.putInt("run_copies", copies.size());
+    }
+
+    /** Keep a teammate reading the book or the desk in sync with a delegated apparatus. */
+    static void reportStaffProgress(TeamDataHolder team, ExperimentRun run) {
+        var measurement = data(team).measurements.get(run.run);
+        if (measurement != null && measurement.binding.requirement().equals(run.requirement)
+                && measurement.staffChanged(run)) publish(team);
     }
 
     private static void publish(TeamDataHolder team) {
@@ -138,8 +178,12 @@ public final class FieldExperiments {
     }
 
     private static void tip(TeamDataHolder team, CircuitTrial trial) {
-        String key = "field.frostedresearch.q" + trial.question;
-        var packet = new ExperimentSiteTipPacket("field/" + trial.binding.run(),
+        tip(team, trial.binding.run(), "q" + trial.question);
+    }
+
+    private static void tip(TeamDataHolder team, UUID run, String name) {
+        String key = "field.frostedresearch." + name;
+        var packet = new ExperimentSiteTipPacket("field/" + run,
                 List.of(Component.translatable(key + ".title"), Component.translatable(key + ".tip")),
                 new ItemStack(FRContents.Items.EXPERIMENT_NOTEBOOK.get()));
         for (var player : team.getOnlineMembers())
@@ -148,6 +192,11 @@ public final class FieldExperiments {
 
     /** Abandoned work is discarded. Finalized work keeps only the bounded report, without live device links. */
     public static void close(TeamDataHolder team, UUID run, boolean abandon) {
+        var measurement = data(team).measurements.remove(run);
+        if (measurement != null) {
+            detach(measurement);
+            data(team).changed();
+        }
         var trials = data(team).circuits;
         var trial = trials.get(run);
         if (trial == null) return;
@@ -171,16 +220,22 @@ public final class FieldExperiments {
     public static void started(ServerStartedEvent event) {
         DEVICES.clear();
         MEASURING.clear();
+        ENDPOINTS.clear();
+        WATCHING.clear();
         if (CTeamDataManager.INSTANCE != null)
-            CTeamDataManager.INSTANCE.forAllData(FRSpecialDataTypes.EXPERIMENTS, (data, team) ->
-                    data.circuits.values().forEach(trial -> trial.devices.forEach((role, pos) ->
-                            DEVICES.add(trial.dimension, pos, trial, role))));
+            CTeamDataManager.INSTANCE.forAllData(FRSpecialDataTypes.EXPERIMENTS, (data, team) -> {
+                data.measurements.values().forEach(FieldExperiments::index);
+                data.circuits.values().forEach(trial -> trial.devices.forEach((role, pos) ->
+                        DEVICES.add(trial.dimension, pos, trial, role)));
+            });
     }
 
     @SubscribeEvent
     public static void stopped(ServerStoppedEvent event) {
         DEVICES.clear();
         MEASURING.clear();
+        ENDPOINTS.clear();
+        WATCHING.clear();
     }
 
     private static CircuitTrial selected(TeamDataHolder team, String run) {
@@ -194,6 +249,22 @@ public final class FieldExperiments {
     /** Coordinates are never taken from this packet. Block use supplies the actual clicked position. */
     public static void action(ServerPlayer player, FieldActionPacket packet) {
         var team = CTeamDataManager.get(player);
+        if (packet.question() == 0) {
+            var measurement = measurement(team, packet.run());
+            if (measurement == null || packet.action() == FieldActionPacket.Action.RETRY) return;
+            var book = player.getItemInHand(packet.hand());
+            if (!book.is(FRContents.Items.EXPERIMENT_NOTEBOOK.get())) return;
+            String role = packet.role();
+            if (!role.isEmpty() && !measurement.roles().contains(role)) return;
+            if (packet.action() == FieldActionPacket.Action.REMOVE) {
+                if (data(team).rigFor(measurement.binding) != null) { message(player, "staffed"); return; }
+                if (!measurement.devices.containsKey(role)) return;
+                remove(team, measurement, role);
+                role = "";
+            }
+            select(player, book, packet.run(), role);
+            return;
+        }
         var trial = selected(team, packet.run());
         if (trial == null || trial.question != packet.question()) return;
         if (packet.action() == FieldActionPacket.Action.RETRY) {
@@ -215,7 +286,11 @@ public final class FieldExperiments {
             remove(team, trial, role);
             role = "";
         }
-        stack.getOrCreateTag().putString(RUN, packet.run());
+        select(player, stack, packet.run(), role);
+    }
+
+    private static void select(ServerPlayer player, ItemStack stack, String run, String role) {
+        stack.getOrCreateTag().putString(RUN, run);
         stack.getOrCreateTag().putString(ROLE, role);
         player.getInventory().setChanged();
         player.containerMenu.broadcastChanges();
@@ -225,6 +300,11 @@ public final class FieldExperiments {
     public static void register(ServerPlayer player, ItemStack stack, BlockPos clicked) {
         var team = CTeamDataManager.get(player);
         var tag = stack.getTag();
+        var field = tag == null ? null : measurement(team, tag.getString(RUN));
+        if (field != null) {
+            register(player, team, field, tag, clicked);
+            return;
+        }
         var trial = tag == null ? null : selected(team, tag.getString(RUN));
         if (trial == null) { message(player, "select"); return; }
         if (trial.staffed()) { message(player, "staffed"); return; }
@@ -264,8 +344,122 @@ public final class FieldExperiments {
         publish(team);
     }
 
+    private static void index(FieldMeasurement trial) {
+        trial.devices.forEach((role, pos) -> ENDPOINTS.add(trial.dimension, pos, trial, role));
+        if (trial.ready()) WATCHING.add(trial);
+    }
+
+    private static ServerLevel level(FieldMeasurement trial) {
+        var server = ServerLifecycleHooks.getCurrentServer();
+        return server == null || trial.dimension == null ? null : server.getLevel(trial.dimension);
+    }
+
+    private static void detach(FieldMeasurement trial) {
+        WATCHING.remove(trial);
+        trial.devices.values().forEach(pos -> ENDPOINTS.remove(trial.dimension, pos, trial));
+        trial.interrupt(level(trial));
+    }
+
+    private static ProjectRequirement open(KnowledgeService service, FieldMeasurement trial) {
+        return service.experimentBatchRequirement(trial.binding.run(), trial.binding.requirement())
+                .filter(task -> trial.binding.experiment().equals(FieldMeasurement.type(task))).orElse(null);
+    }
+
+    private static FieldMeasurement measurement(TeamDataHolder team, String run) {
+        if (team == null || run.isEmpty()) return null;
+        UUID id;
+        try { id = UUID.fromString(run); } catch (IllegalArgumentException ignored) { return null; }
+        var field = data(team).measurements.get(id);
+        return field == null || open(KnowledgeService.forTeam(team, 0), field) == null ? null : field;
+    }
+
+    private static void register(ServerPlayer player, TeamDataHolder team, FieldMeasurement trial, CompoundTag tag, BlockPos pos) {
+        if (data(team).rigFor(trial.binding) != null) { message(player, "staffed"); return; }
+        var world = player.serverLevel();
+        String role = tag.getString(ROLE);
+        if (role.isEmpty()) role = trial.roles().stream().filter(r -> !trial.devices.containsKey(r)).findFirst().orElse("");
+        if (!trial.roles().contains(role)) { message(player, "replace"); return; }
+        if (trial.dimension != null && trial.dimension != world.dimension()
+                && (trial.devices.size() > 1 || !trial.devices.containsKey(role))) { message(player, "dimension"); return; }
+        var task = open(KnowledgeService.forPlayer(player), trial);
+        if (task == null) return;
+        var error = trial.check(world, task, role, pos);
+        if (!error.isEmpty()) { message(player, error); return; }
+        detach(trial);
+        trial.registered(world, task, role, pos);
+        index(trial);
+        tag.remove(ROLE);
+        player.getInventory().setChanged();
+        publish(team);
+        message(player, trial.water() ? trial.ready() ? "water_ready" : "water_next" : "heat_ready");
+    }
+
+    private static void remove(TeamDataHolder team, FieldMeasurement trial, String role) {
+        detach(trial);
+        trial.devices.remove(role);
+        trial.reset(level(trial));
+        if (trial.devices.isEmpty()) trial.dimension = null;
+        index(trial);
+        publish(team);
+    }
+
+    /** Poll only fully registered devices, never a team's entire project catalogue or a pipe network. */
+    private static void tick(MinecraftServer server, FieldMeasurement trial) {
+        var team = CTeamDataManager.INSTANCE.get(trial.binding.team());
+        UUID run = trial.binding.run();
+        if (team == null || data(team).measurements.get(run) != trial) {
+            detach(trial);
+            return;
+        }
+        var level = server.getLevel(trial.dimension);
+        long now = server.overworld().getGameTime();
+        if (level == null || data(team).rigFor(trial.binding) != null) {
+            trial.interrupt(level);
+            return;
+        }
+        var service = KnowledgeService.forTeam(team, now);
+        var task = open(service, trial);
+        if (task == null) {
+            trial.interrupt(level);
+            if (!service.standby(run)) {
+                detach(trial);
+                data(team).measurements.remove(run);
+                publish(team);
+            }
+            return;
+        }
+        int before = trial.progress();
+        String reason = trial.reason();
+        BlockPos fault = trial.fault();
+        boolean done = trial.sample(level, team, service, task);
+        boolean changed = !reason.equals(trial.reason()) || !java.util.Objects.equals(fault, trial.fault());
+        if (done) {
+            detach(trial);
+            data(team).measurements.remove(run);
+        } else if (before != trial.progress()) data(team).changed();
+        if (done || changed || (trial.water() ? trial.progress() / 50 != before / 50 : trial.progress() != before)) {
+            publish(team);
+            for (var player : team.getOnlineMembers()) {
+                if (player.connection == null || player instanceof FakePlayer || player.level() != level) continue;
+                if (trial.devices.values().stream().noneMatch(pos -> pos.closerToCenterThan(player.position(), 32))) continue;
+                if (done) message(player, trial.water() ? "water_done" : "heat_done");
+                else if (!trial.reason().isEmpty()) message(player, trial.reason());
+                else if (trial.water()) message(player, "water_progress", trial.progress(), task.measurement().orElseThrow().targetMb());
+                else if (trial.progress() < SteamHeatTrial.REFERENCE) message(player, "heat_progress", trial.progress() / 20);
+                else message(player, "heat_warm", (trial.progress() - SteamHeatTrial.REFERENCE) / 20);
+            }
+        }
+    }
+
     /** Take a before-image at the vanilla block-state write, before wire updates can light the lamp. */
     public static void changed(ServerLevel level, BlockPos pos, BlockState old, BlockState next) {
+        if (!next.is(old.getBlock())) {
+            for (var entry : ENDPOINTS.at(level.dimension(), pos)) {
+                var field = entry.experiment();
+                var team = CTeamDataManager.INSTANCE.get(field.binding.team());
+                if (team != null) remove(team, field, entry.role());
+            }
+        }
         for (var entry : DEVICES.at(level.dimension(), pos)) {
             var trial = entry.experiment();
             if (!next.is(old.getBlock())) {
@@ -358,6 +552,9 @@ public final class FieldExperiments {
 
     /** One sample per server tick, only for the few trials currently waiting for the lamp. */
     public static void tick(MinecraftServer server) {
+        if (!WATCHING.isEmpty()) {
+            for (var field : List.copyOf(WATCHING)) tick(server, field);
+        }
         if (MEASURING.isEmpty()) return;
         for (var trial : List.copyOf(MEASURING)) {
             var team = CTeamDataManager.INSTANCE.get(trial.binding.team());

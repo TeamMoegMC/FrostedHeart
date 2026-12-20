@@ -25,7 +25,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Bridges a manual press to Charcoal Pit's delayed delivery and lets bellows operate a research tuyere. */
+/** Bridges a manual press to Charcoal Pit's delayed delivery to a production bloomery. */
 @Mixin(BlockBellows.class)
 public class BlockBellowsMixin_ResearchTrial {
     @Unique
@@ -63,15 +63,6 @@ public class BlockBellowsMixin_ResearchTrial {
         ServerPlayer player = server.getServer().getPlayerList().getPlayer(press.player());
         if (player != null && player.serverLevel() == server) {
             IdeaAcquisitionService.emit(player, TuyereTrials.MANUAL_BLOW, Optional.empty());
-        }
-    }
-
-    @Inject(method = "blow", at = @At("HEAD"), cancellable = true, remap = false)
-    private void researchTrial(Level level, BlockPos pos, BlockState state, CallbackInfo ci) {
-        if (level instanceof ServerLevel server && TuyereTrials.tryBlow(server, pos, state)) {
-            var presses = frost$presses.get(server);
-            if (presses != null) presses.remove(pos);
-            ci.cancel();
         }
     }
 }

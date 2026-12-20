@@ -1,7 +1,7 @@
 # 实验台、实验桌与实验空间
 
 - Status: `Current`（源码、GameTest 与 AgentBridge 实机核对，范围见本页末尾）
-- Last verified: `2026-12-17`（委托研究员搭建并操作红石电路）
+- Last verified: `2026-12-21`（记录本与泵送、输热委托的分工按源码核对）
 - Scope: 实验台 `frostedresearch:experiment_table` 的界面、实验桌 `frostedresearch:experiment_bench`
   、实验空间（场地方框）检查、运行与消耗规则、开工后的计时与运行记录、实验空间互斥、构建模式与世界内反馈、研究所的实验操作岗位、研究员布置实验空间、旧存档迁移及定量实验。
 - Code anchors: [
@@ -271,15 +271,17 @@ N 个人手做理论推导 · M 人在实验岗位」，总览的研究人手卡
 
 [电子管的电路试验](electron-tube.md#委托研究员)允许玩家在任意地点自行操作。主实验台仅负责委托和交接。研究员在 9×9×5 场地的一侧按参考图布线，操作普通拉杆，按实际灯光取得结果。玩家接手后可以在远处继续，需在主实验台明确交还操作权。开关变化按游戏刻判定，委托批次按已通过的状态显示进度。
 
-主实验台选题后，「授权本轮实验」让研究员领取库存并工作至这一批结束。在已布置的现场，「开始实验」走玩家手动路径。已开工的设备实验在同一位置显示「接手本轮」或「交还研究员」。可从进度文字查看工序序号、工序名和当前设备名。泵由 Create 曲柄或动力驱动，炉子在接手后打开查看试样与余燃。已授权批次在操作者离场后交还。纯手动批次保存并等待现场玩家。
+手动泵送和蒸汽输热可直接登记自建装置。主实验台上的这两项任务用于委托和交接，委托批次运行期间记录本会显示对应的操作权和进度。 [实验记录本](workbench.md#实验记录本) · [流体运输](fluid-transport.md#委托研究员) · [蒸汽能量塔](generator-t2.md#委托研究员)
 
-`ProjectRequirement.Apparatus` 中 `placements[].role` 是本实验内的位置名。`steps` 依次引用这些位置。`pump` 指定 `pump/crank/from/to/target_mb/researcher_ticks_per_bucket`，`fire` 指定 `furnace` 和 `firing` 配方、温度、有效刻。泵送的镇仓补水位置、最大桶数由 `supply.water_bucket_to` 和 `supply.count` 指定。相邻工序可以复用同一只缓冲箱。每次只计算本步实际转移量，最后一步的交付量或实际试样决定入档。正式包单泵和控温炉数据由同一运行路径读取。
+主实验台选题后，「授权本轮实验」让研究员领取库存并工作至这一批结束。用主台手动开工的项目在场地备齐后按「开始实验」。委托设备开始运行后，主台显示「接手本轮」或「交还研究员」。可从进度文字查看工序序号、工序名和当前设备名。接手泵送后需驱动与动力泵啮合的齿轮，接手炉子后可查看试样与余燃。已授权批次在操作者离场后交还。纯手动台架批次保存并等待现场玩家。
+
+`ProjectRequirement.Apparatus` 中 `placements[].role` 是本实验内的位置名。`steps` 依次引用这些位置。`pump` 指定 `pump/crank/from/to/target_mb/researcher_ticks_per_bucket`，`fire` 指定 `furnace` 和 `firing` 配方、温度、有效刻。也可用 `measurement.type: pump_delivery` 声明单泵试验。多步泵送可用 `supply.water_bucket_to` 和 `supply.count` 指定镇仓补水位置与桶数，相邻工序可以复用同一只缓冲容器。研究员按实际可供水量、接收空间和工作刻结算，玩家接手时按两端同步变化计量。最后一步的交付量或实际试样决定入档。
 
 `steam` 在 `burner`、`boiler`、`engine` 和 `wheel` 四个位置运行[青铜蒸汽机](steam-power.md)。水和燃料由实际设备消耗，飞轮获得动力后记录完成。玩家接手时暂停从镇仓添料。
 
 备料、摆放和运行巡检都用 `ResearchRig.matchesDevice` 识别设备。燃烧室点燃、飞轮接合、阀门切换和传感器输出变化时可以继续使用原设备。铸铁燃烧室可以转向，须解除红石锁定。管道和营火的含水状态须与图纸一致。
 
-`steam_heat` 使用 [蒸汽能量塔的装置](generator-t2.md)。`RigStep.SteamHeat` 规定十个方块的位置名。玩家和居民共用 `SteamHeatTrial`，运行时检查管道连通、火焰和阀门，实验台显示初温和当前读数。
+`RigStep.SteamHeat` 规定蒸汽输热的十个位置名。玩家和居民共用 `SteamHeatTrial`，运行时检查管道连通、火焰和阀门，实验台显示基准和当前读数。 [蒸汽能量塔的装置](generator-t2.md)
 
 `blast_trial` 是单炉工序，只引用一个 `furnace` 位置。实验台按队伍知识选择砂质或耐火样机，沿用领料、交接和区块卸载后的结算。炉体结算成碎炉或试烧完成样机，只有耐火样机的成功试烧计入研究任务。 [高炉试烧](blast-furnace.md#在实验台托管试烧) · [工序定义](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/RigStep.java) · [双泵布局示例](../../plans/2026-12-09_01-05-35_research-multidevice-experiment-architecture.md#双泵用例)
 

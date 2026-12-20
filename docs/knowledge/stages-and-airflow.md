@@ -1,13 +1,11 @@
 # 有序阶段、临时配方与风道试验
 
-- Status: `Current`（粒子调整已通过12项定向GameTest及正式单客户端；阶段/真实风箱既有证据范围见各节）
-- Last verified: `2026-12-06`（绘图验收和共享发现。风道核对日期为 2026-11-17）
-- Scope: 有序研究阶段、变体固定、临时配方、绘图台风道、队伍试吹对象关联；正式整合包路线由 iron-bloomery.md 说明。
-- Code anchors: `StageDefinition`、`StageRunState`、`ResearchStages`、`KnowledgeService.advanceStage`、`AirflowGame`、`AirflowParticles`、`AirflowDeskPanel`、`TuyereTrials`、`PendingResearchProofs`。
+- Status: Current（按源码和正式数据核对）
+- Last verified: 2026-12-20
+- Scope: 有序研究阶段、变体固定、临时配方和绘图台风道
+- Code anchors: `StageDefinition`、`StageRunState`、`ResearchStages`、`KnowledgeService.advanceStage`、`AirflowGame`、`AirflowParticles`、`AirflowDeskPanel`、`BlockBellowsMixin_ResearchTrial`
 
 ## 阶段和任务
-
-鼓风口原型的模型外轮廓覆盖完整 16×16×16 方块范围，保留中央风孔；注册使用 `noOcclusion()`，避免镂空模型把相邻地面等方块的面错误遮掉。该外观修正不改变试吹、绑定或碰撞逻辑。
 
 `ProjectDefinition.stages` 与非空顶层 requirements 互斥；旧平铺任务适配为 main 单阶段，不增加推进点击。
 阶段包含 id/title/objective/method/conclusion、tasks、variants、completion_recipes 和可选的 `completion_findings`。
@@ -36,10 +34,10 @@ StageRunState 保存 order/current/visits/completed_tasks；visit 保存 variant
 
 临时来源为 TemporaryResearchSource(project,run,stage)，与永久结果、旧研究和其它 run 取并集。
 首次必需任务全部成功就开放 completion_recipes，直至完成、放弃或旧完成承接；离线、关闭页面、区块卸载不撤销。
-所有声明配方都受管理，无来源时不可用。专用 prototype_tuyere 产物配方在最终配方重载时另建受管集合，避免项目定义缺席时变成公开配方。
+所有声明配方都受管理，无来源时不可用。配方重载时补列一号风机产物配方和直制布质风机试转配方，确保缺少项目定义时依然需要临时授权。
 当前有效定义和真实 RecipeManager 均须认可记录的临时授权；缺内容保留历史，恢复后重建。
 
-## 风道与试吹
+## 风道规划
 
 风道使用28×28固定网格：左侧偏下为风入口，上方偏右是预挖炉腔；炭床覆盖炉腔底部截面，顶部设出口。入口旁预留一小段空腔，玩家从那里继续凿开砂砖。入口与出口为蓝色，炭床为橙红色。炭床未通风时轻微闪烁阴燃，提示目标位置。
 玩家按住左键拖动挖砂砖，3格宽笔刷沿拖动线挖掘并补齐线段间的采样点。冷空气进入后在连通空腔内游走，尚未经过炭床前可见冷色粒子；经过炭床后粒子转暖色并上升至炉顶。判定先检查冷空气是否能从除入口以外的任意地图外边界漏出，包括绕过炭床从顶部出口漏出。若能漏出，本轮立即失败，即使另有通路经过炭床；盘面暂停并显示红色漏口提示，可无消耗重置。只有不存在冷风漏口后，才判定入口到炭床再到顶部出口的成功路径。无评分或时限。
@@ -57,15 +55,7 @@ StageRunState 保存 order/current/visits/completed_tasks；visit 保存 variant
 本轮12项定向GameTest及正式Playtest单客户端检查通过：初始入口空腔6粒且预挖炉腔无粒子，示例通关后45粒沿固定路线持续移动，冷热颜色、漏气失败/重置、盘面重开与返回任务页通过。详见[本轮记录](../../diary/2026-11-17_00-14-33_research-sparser-gas-and-completed-flow.md)。此前密度0.5的版本通过11项定向GameTest及正式Playtest检查，性能与数量证据见[前轮粒子记录](../../diary/2026-11-16_23-39-00_research-volume-particles-and-collisions.md)；其中61/90粒及387粒耗时不代表本版。
 绘图台独立保存 airflow_target/airflow_game，不改变旧连连看记录。客户端发送 `DIG_AIRFLOW` 笔段和 `RESET_AIRFLOW` 重置，服务端先判漏气，再判成功并写任务；保留旧 `ROTATE_AIRFLOW` 编号但不执行动作。每批最多32笔段，同一面板一个在途请求，客户端先预览挖掘再按服务端回复重放未确认笔段；离开地图断开笔段，返回或关闭时补发未发送笔段。新 NBT 的 `format=3` 保存 `dug`、`completed` 和 `failed`；读取 format=2 时保留已挖砂砖，旧 rotations 用于重建更早的未完成盘面，已完成研究任务保持完成。关闭重开延续盘面。客户端从知识札记任务按钮切到旧绘图台桌面，由 AirflowDeskPanel 占用连连看原来的区域（165,25,218×164），桌面整体仍为387×203。返回按钮或Esc恢复原项目详情、阶段任务标签和所选记录。小游戏期间不展示旧连连看/旧项目进度控件，桌面三种工具槽停用；玩家背包仍可用。
 
-prototype_tuyere 放置或空手选择任务时绑定 team/run/task/experiment，无个人 owner。多候选须选择。
-真实 Charcoal Pit BlockBellows.blow 前置接点按 FACING 查出风侧原型，当前队伍任务仍有效才转为真实 sandy_tuyere。
-不需要 Bloomery；正常鼓风口没有朝向和 BE，保持原方块默认状态。未处理对象继续原供气逻辑。
-
-转化成功后在每维度 SavedData 保存位置到绑定的 pending proof；同一任务跨维度保留最近成功对象。
-新鲜现场观察直接判任务，不依赖收件/学习/是否重复观察。同队任意当前成员可观察；普通鼓风口、旧run、物品观察或笔记不替代本次试吹。
-世界实际方块变化按坐标删除 proof，区块卸载保留；完成/放弃/旧承接清本 run 的关联。丢失对象可重制，不重玩已通关游戏。
-
-真实Charcoal Pit、同队新鲜观察、真实区块卸载与独立进程重启已通过本轮服务端测试；正式包客户端、生存和真实键鼠仍由主协调组织。
+冶铁炉以风道小游戏通关作为唯一的研究任务。通关后在绘图台定稿开放主冶铁炉和砂质鼓风口。手动风箱经普通鼓风口向冶铁炉实际送风时，单独取得「有效送风」。[冶铁炉](iron-bloomery.md) · [机械风箱](mechanical-bellows.md)
 
 ## 本地服务端验证入口
 
@@ -78,14 +68,9 @@ $env:JAVA_HOME='C:/Program Files/Java/jdk-17.0.2'
 .\gradlew.bat compileJava compileGameTestJava runGameTestServer '-Pm4CharcoalPitTests' '-PgameTestNamespaces=frostedresearch_m4,frostedresearch_m4_cp' '-PgameTestDirectory=build/m4-gametest-20261112' '-PthermalTestHeap=3G' '-PthermalTestProcessors=4' --offline --no-daemon --console=plain '-Dnet.minecraftforge.gradle.check.certs=false'
 ```
 
-跨进程验证单独使用frostedresearch_m4_restart命名空间、固定同一build下运行目录，先-Pm4RestartPhase=write，
-进程保存退出后再-Pm4RestartPhase=read；读阶段保留先前world。标记文件只存本测试生成的team/run/位置。
-每次运行必须确认当轮 GAME TESTS COMPLETE 和 All N required tests passed；Gradle exit0可能只是Minecraft启动失败，不能当测试通过。
+跨进程验证使用 `frostedresearch_m4_restart` 命名空间和同一运行目录。先用 `-Pm4RestartPhase=write` 记录已通过的风道项目，再用 `-Pm4RestartPhase=read` 重新开启世界并定稿。验收以当轮 Forge GameTest 汇总为准。
 
-正式JSON与三个物品tag是当前TWR内容的逐字节fixture；原型配方也直接复制正式JSON。
-另外两条生产配方是按当前TWR KubeJS声明建立的运行fixture，不能据此宣称KubeJS整包脚本已执行。
-
-最终服务端验证与完整文件清单见 [M4交接](../../diary/2026-11-12_17-27-52_research-m4-full-stage-tuyere-handoff.md).
+项目和矿料标签使用正式整合包的文件。两条生产配方按正式 KubeJS 配方建立独立测试夹具。
 
 ## M4 风道绘制
 
@@ -103,4 +88,4 @@ KnowledgeClientState 把风道操作回复转交当前桌面面板；隐藏的�
 
 ## M6 合并后的备用记录
 
-所有run入口按ResearchRuns.ORDER（创建时间+UUID）排序。M4原型的既有空手cycle仍选择实际绑定，目标文案附同项目记录序号、阶段和任务，可区分合入的进度。若该项目已有真实完成run且全部成果有效已学，其余open run按统一standby暂停；原阶段/任务/proof事实保留，推进和TemporaryResearchSource停用，遗忘成果后恢复。不同项目的临时来源与永久来源仍取并集。知识merge不重写世界原型或未提交样品的队伍绑定，需重新绑定或制作。
+所有run入口按ResearchRuns.ORDER（创建时间+UUID）排序。支持空手选择的实物会显示同项目的研究序号、阶段和任务。若该项目已有真实完成run且全部成果有效已学，其余open run按统一standby暂停；原阶段/任务/proof事实保留，推进和TemporaryResearchSource停用，遗忘成果后恢复。不同项目的临时来源与永久来源仍取并集。知识merge不重写世界原型或未提交样品的队伍绑定，需重新绑定或制作。

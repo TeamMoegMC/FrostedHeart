@@ -32,14 +32,14 @@ public final class MergedResearchRunGameTests {
               "result":{"item":"minecraft:glass_bottle","count":2}}},
             {"optional":true,"requirement":{"id":"early_sample","title":"Early sample","type":"sample","sample":{"experiment":"frostedresearch:trial_kiln","item":"frostedresearch:fired_trial_kiln"}}},
             {"optional":true,"requirement":{"id":"early_brick","title":"Early brick","type":"observation","observation":{"experiment":"frostedresearch:refractory_trial","team_current_run":true,"condition":{"kind":"observation","observation_type":"item"}}}},
-            {"optional":true,"requirement":{"id":"early_tuyere","title":"Early tuyere","type":"observation","observation":{"experiment":"frostedresearch:tuyere_trial","team_current_run":true,"condition":{"kind":"observation","observation_type":"block"}}}}
+            {"optional":true,"requirement":{"id":"early_block","title":"Early block","type":"observation","observation":{"experiment":"m6_test:block_trial","team_current_run":true,"condition":{"kind":"observation","observation_type":"block"}}}}
           ]},
           {"id":"late","title":"Fire","tasks":[
             {"requirement":{"id":"finish","type":"calculation","level":1}},
             {"optional":true,"requirement":{"id":"late_experiment","title":"Late experiment","type":"experiment","duration":200,"materials":[{"item":"minecraft:clay_ball","count":1}]}},
             {"optional":true,"requirement":{"id":"late_sample","title":"Late sample","type":"sample","sample":{"experiment":"frostedresearch:trial_kiln","item":"frostedresearch:fired_trial_kiln"}}},
             {"optional":true,"requirement":{"id":"late_brick","title":"Late brick","type":"observation","observation":{"experiment":"frostedresearch:refractory_trial","team_current_run":true,"condition":{"kind":"observation","observation_type":"item"}}}},
-            {"optional":true,"requirement":{"id":"late_tuyere","title":"Late tuyere","type":"observation","observation":{"experiment":"frostedresearch:tuyere_trial","team_current_run":true,"condition":{"kind":"observation","observation_type":"block"}}}}
+            {"optional":true,"requirement":{"id":"late_block","title":"Late block","type":"observation","observation":{"experiment":"m6_test:block_trial","team_current_run":true,"condition":{"kind":"observation","observation_type":"block"}}}}
           ]}
         ]}
         """)).getOrThrow(false,e->{});

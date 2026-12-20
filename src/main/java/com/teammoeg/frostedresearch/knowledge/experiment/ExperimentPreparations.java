@@ -852,8 +852,8 @@ public final class ExperimentPreparations {
             var box = prep.box.get();
             if (at.x < box.minX() >> 4 || at.x > box.maxX() >> 4 || at.z < box.minZ() >> 4 || at.z > box.maxZ() >> 4) continue;
             var requirement = KnowledgeService.forTeam(team, level.getGameTime()).experimentRequirement(prep.run,prep.requirement);
-            requirement.flatMap(ProjectRequirement::apparatus).ifPresent(layout -> {
-                if (ResearchRig.survey(chunk, team, prep, layout)) data(team).changed();
+            requirement.filter(definition -> definition.apparatus().isPresent()).ifPresent(definition -> {
+                if (ResearchRig.survey(chunk, team, prep, definition)) data(team).changed();
             });
         }
     }

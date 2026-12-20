@@ -41,6 +41,8 @@ public final class ExperimentNotebookScreen extends PrimaryLayer implements Hide
     private final InteractionHand hand;
     private final ResearchDossierPage page = new ResearchDossierPage(this);
     private final ItemStack lever = new ItemStack(Items.LEVER), lamp = new ItemStack(Items.REDSTONE_LAMP);
+    private final ItemStack source = new ItemStack(Items.WATER_BUCKET), receiver = new ItemStack(Items.BUCKET);
+    private final ItemStack inlet = new ItemStack(FRContents.Blocks.TRIAL_EXCHANGER.get());
     private CompoundTag trial = new CompoundTag();
     private String run = "", replacement = "", confirm = "";
     private long serial = -1;
@@ -75,13 +77,13 @@ public final class ExperimentNotebookScreen extends PrimaryLayer implements Hide
         String current = tag == null ? "" : tag.getString("field_run");
         String replacing = tag == null ? "" : tag.getString("field_role");
         if (serial == KnowledgeClientState.serial() && current.equals(run) && replacing.equals(replacement)) return false;
-        if (!current.equals(run)) choosing = false;
+        if (!current.equals(run)) { choosing = false; confirm = ""; }
         run = current;
         replacement = replacing;
         serial = KnowledgeClientState.serial();
         trial = KnowledgeClientState.fieldTrials().getCompound(run);
         if (!trial.getBoolean("active")) reading = false;
-        confirm = "";
+        if (!trial.getBoolean("active")) confirm = "";
         return true;
     }
 
@@ -144,18 +146,22 @@ public final class ExperimentNotebookScreen extends PrimaryLayer implements Hide
         } else if (reading) {
             FieldTrialPage.step(page, trial);
         } else {
-            rows = roles(trial.getInt("question"));
+            rows = roles(trial);
             boolean staffed = trial.getBoolean("staffed");
             for (var name : rows) {
                 if ((trial.contains(name, Tag.TAG_LONG) || replacement.equals(name)) && !staffed) controls(name, top + 5);
                 top += ROW;
             }
-            if (staffed) page.paragraph(text("staffed"), ACCENT);
+            if (staffed) page.paragraph(text(trial.getBoolean("operator") ? "operating" : "staffed"), ACCENT);
             else if (!replacement.isEmpty() && rows.contains(replacement)) {
                 page.paragraph(text("replacing", role(trial.getInt("question"), replacement)), BRASS_DARK);
             } else {
                 boolean ready = rows.stream().allMatch(name -> trial.contains(name, Tag.TAG_LONG));
-                page.paragraph(text(ready ? "ready" : "register"), MUTED);
+                String kind = trial.getString("kind");
+                String key = kind.isEmpty() ? ready ? "ready" : "register"
+                        : ready ? "message." + kind + "_ready"
+                        : trial.contains("source") ? "message.water_next" : kind + ".register";
+                page.paragraph(text(key), MUTED);
             }
         }
         page.setPosAndSize(PAD, top, width, Math.max(12, getHeight() - top - PAD));
@@ -166,6 +172,25 @@ public final class ExperimentNotebookScreen extends PrimaryLayer implements Hide
         var title = KnowledgePresentation.text(trial.getString("title"));
         return trial.getInt("run_copies") > 1 ? title.copy().append(" · ")
                 .append(KnowledgePresentation.t("research.run_number", trial.getInt("run_number"))) : title;
+    }
+
+    /** The lists follow registration order and are also used by the world labels. */
+    static List<String> roles(CompoundTag trial) {
+        return switch (trial.getString("kind")) {
+            case "water" -> List.of("source", "receiver");
+            case "heat" -> List.of("inlet");
+            default -> roles(trial.getInt("question"));
+        };
+    }
+
+    private ItemStack icon(String role) {
+        return switch (role) {
+            case "source" -> source;
+            case "receiver" -> receiver;
+            case "inlet" -> inlet;
+            case "lamp" -> lamp;
+            default -> lever;
+        };
     }
 
     /** The second input becomes available only once the first circuit is complete. */
@@ -179,16 +204,16 @@ public final class ExperimentNotebookScreen extends PrimaryLayer implements Hide
         button(right - 118, y, 57, text(cancelling ? "cancel" : "replace"), () -> {
             send(Action.SELECT, trial, cancelling ? "" : name);
             if (!cancelling) closeGui(false);
-        }).tooltip(text("replace_help"));
+        }).tooltip(text(trial.contains("kind") ? "device_replace" : "replace_help"));
         if (!trial.contains(name, Tag.TAG_LONG)) return;
         boolean confirming = confirm.equals(name);
         var remove = button(right - 57, y, 57, text(confirming ? "confirm" : "remove"), () -> {
-            if (confirming || trial.getInt("verified") == 0) {
+            if (confirming || trial.getInt("verified") == 0 && trial.getInt("progress") == 0) {
                 send(Action.REMOVE, trial, name);
                 confirm = "";
             } else confirm = name;
             refresh();
-        }).tooltip(text("remove_help"));
+        }).tooltip(text(trial.contains("kind") ? "device_remove" : "remove_help"));
         if (confirming) remove.danger();
     }
 
@@ -206,7 +231,7 @@ public final class ExperimentNotebookScreen extends PrimaryLayer implements Hide
         int top = y + CONTENT;
         for (var name : rows) {
             boolean bound = trial.contains(name, Tag.TAG_LONG);
-            JournalDraw.specimenMount(g, x + PAD, top + 2, 22, name.equals("lamp") ? lamp : lever, null);
+            JournalDraw.specimenMount(g, x + PAD, top + 2, 22, icon(name), null);
             var label = role(trial.getInt("question"), name).copy().append("  ·  ").append(text(bound ? "bound" : "unbound"));
             int labelWidth = w - 2 * PAD - ((bound || replacement.equals(name)) && !trial.getBoolean("staffed") ? 150 : 28);
             g.drawString(getFont(), JournalDraw.clip(getFont(), label, labelWidth), x + PAD + 27, top + (bound ? 3 : 8), bound ? PINE : INK, false);

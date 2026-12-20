@@ -3,64 +3,31 @@
   "render_type": "minecraft:cutout",
   "ambientocclusion": false,
   "textures": {
-    "particle": "minecraft:block/magma",
+    "particle": "#coals",
     "coals": "minecraft:block/magma",
-    "fire_outer": "minecraft:block/fire_0",
-    "fire_inner": "minecraft:block/fire_1"
+    "flame": "minecraft:block/fire_0"
   },
   "elements": [
     {
-      "from": [4.75, 2.5, 4],
-      "to": [11.25, 3.25, 11.25],
+      "from": [5, 2, 4],
+      "to": [11, 3, 11],
       "shade": false,
       "faces": {
+        "down": {"texture": "#coals"},
         "up": {"texture": "#coals"},
         "north": {"texture": "#coals"},
         "south": {"texture": "#coals"},
-        "west": {"texture": "#coals"},
-        "east": {"texture": "#coals"}
+        "east": {"texture": "#coals"},
+        "west": {"texture": "#coals"}
       }
     },
     {
-      "from": [4.25, 3.25, 8],
-      "to": [11.75, 11.5, 8],
-      "rotation": {
-        "origin": [8, 3.25, 8],
-        "axis": "y",
-        "angle": -45,
-        "rescale": false
-      },
+      "from": [5, 2, 7],
+      "to": [11, 10, 7],
       "shade": false,
       "faces": {
-        "north": {
-          "uv": [0, 0, 16, 16],
-          "texture": "#fire_outer"
-        },
-        "south": {
-          "uv": [0, 0, 16, 16],
-          "texture": "#fire_outer"
-        }
-      }
-    },
-    {
-      "from": [4.25, 3.25, 8],
-      "to": [11.75, 11, 8],
-      "rotation": {
-        "origin": [8, 3.25, 8],
-        "axis": "y",
-        "angle": 45,
-        "rescale": false
-      },
-      "shade": false,
-      "faces": {
-        "north": {
-          "uv": [0, 0, 16, 16],
-          "texture": "#fire_inner"
-        },
-        "south": {
-          "uv": [0, 0, 16, 16],
-          "texture": "#fire_inner"
-        }
+        "north": {"texture": "#flame", "uv": [3, 2, 13, 16]},
+        "south": {"texture": "#flame", "uv": [3, 2, 13, 16]}
       }
     }
   ]

@@ -1,6 +1,0 @@
-{
-  "parent": "frostedresearch:item/prototype_tuyere_icon",
-  "textures": {
-    "body": "minecraft:block/terracotta"
-  }
-}

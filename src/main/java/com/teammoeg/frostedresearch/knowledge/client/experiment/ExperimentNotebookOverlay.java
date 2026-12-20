@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.RedstoneLampBlock;
 import net.minecraft.world.level.block.state.properties.AttachFace;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
@@ -27,6 +28,7 @@ import net.minecraftforge.fml.common.Mod;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Holding the notebook identifies the devices. Putting it away reveals one suggested action. */
@@ -34,6 +36,7 @@ import java.util.Map;
 public final class ExperimentNotebookOverlay {
     private static final String SLOT = "frostedresearch_notebook_";
     private static final int RANGE = 24;
+    private static final List<String> ROLES = List.of("a", "b", "lamp", "source", "receiver", "inlet", "fault");
     private static final Map<String, Mark> MARKS = new HashMap<>();
 
     private record Mark(BlockPos pos, Component title, int color, double height) {}
@@ -70,27 +73,35 @@ public final class ExperimentNotebookOverlay {
             return;
         }
         int question = trial.getInt("question");
-        for (String role : ExperimentNotebookScreen.roles(3)) {
+        for (String role : ROLES) {
+            if (holding && role.equals("fault")) { remove(role); continue; }
             var pos = trial.contains(role, Tag.TAG_LONG) ? BlockPos.of(trial.getLong(role)) : null;
             if (pos != null && (question > 1 || !role.equals("b")) && (prompt == null || prompt.role().equals(role))
                     && pos.closerToCenterThan(player.position(), RANGE) && level.hasChunkAt(pos)) {
                 var state = level.getBlockState(pos);
-                if (state.is(role.equals("lamp") ? Blocks.REDSTONE_LAMP : Blocks.LEVER)) {
-                    int color = role.equals("lamp") ? 0xFFCB63 : role.equals("b") ? 0x98CEFF : 0x7AE4C5;
+                boolean valid = trial.contains("kind") ? role.equals("fault") || !state.isAir()
+                        : state.is(role.equals("lamp") ? Blocks.REDSTONE_LAMP : Blocks.LEVER);
+                if (valid) {
+                    int color = role.equals("lamp") ? 0xFFCB63 : role.equals("b") || role.equals("receiver") ? 0x98CEFF : 0x7AE4C5;
                     double height = role.equals("lamp") ? 1.42 : role.equals("b") ? 1.75 : 1.1;
                     if (prompt != null) color = prompt.color();
                     var label = prompt != null ? prompt.text().copy().withStyle(ChatFormatting.BOLD) : FieldTrialPage.role(question, role);
                     MARKS.put(role, new Mark(pos, label, color, prompt != null ? 1.32 : height));
                     // The tip of the handle sticks out past the vanilla selection shape.
-                    var box = state.getShape(level, pos).bounds().move(pos)
+                    var shape = state.getShape(level, pos);
+                    var box = (shape.isEmpty() ? new AABB(pos) : shape.bounds().move(pos))
                             .inflate(prompt != null && state.is(Blocks.LEVER) ? 0.12 : 0.02);
                     CreateClient.OUTLINER.showAABB(SLOT + role, box).colored(color)
                             .lineWidth(prompt != null ? 1 / 20F : 1 / 24F).disableLineNormals();
                     continue;
                 }
             }
-            if (MARKS.remove(role) != null) CreateClient.OUTLINER.remove(SLOT + role);
+            remove(role);
         }
+    }
+
+    private static void remove(String role) {
+        if (MARKS.remove(role) != null) CreateClient.OUTLINER.remove(SLOT + role);
     }
 
     private static void clear() {
@@ -107,7 +118,8 @@ public final class ExperimentNotebookOverlay {
             var trial = trials.getCompound(run);
             if (!trial.getBoolean("active") || trial.getBoolean("staffed")
                     || !level.dimension().location().toString().equals(trial.getString("dimension"))) continue;
-            for (String role : ExperimentNotebookScreen.roles(trial.getInt("question"))) {
+            if (trial.contains("kind") && !trial.contains("fault", Tag.TAG_LONG)) continue;
+            for (String role : ExperimentNotebookScreen.roles(trial)) {
                 if (!trial.contains(role, Tag.TAG_LONG)) continue;
                 double d = BlockPos.of(trial.getLong(role)).distToCenterSqr(player);
                 if (d < distance) {
@@ -122,6 +134,19 @@ public final class ExperimentNotebookOverlay {
     /** Read live switches, including a teammate's changes. A wrong baseline would fail before the first response. */
     @Nullable
     private static Prompt prompt(ClientLevel level, CompoundTag trial) {
+        if (trial.contains("kind")) {
+            if (!trial.contains("fault", Tag.TAG_LONG)) return null;
+            String reason = trial.getString("reason");
+            var pos = BlockPos.of(trial.getLong("fault"));
+            if (!level.hasChunkAt(pos)) return null;
+            if (reason.equals("heat_open") || reason.equals("heat_close")) {
+                boolean open = level.getBlockState(pos)
+                        .getOptionalValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN).orElse(false);
+                if (open == reason.equals("heat_open")) return null;
+            }
+            return new Prompt("fault", FieldTrialPage.text("message." + reason),
+                    reason.equals("heat_open") ? 0xFFDF53 : 0xFF9474);
+        }
         if (trial.getBoolean("measuring")) return null;
         int question = trial.getInt("question");
         int input = 0;

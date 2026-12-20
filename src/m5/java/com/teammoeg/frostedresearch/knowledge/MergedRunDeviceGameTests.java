@@ -41,19 +41,13 @@ public final class MergedRunDeviceGameTests {
             h.succeed();
         }
     }
-    @GameTest(batch="m6_m3_m4_targets",template="trial_kiln_empty",timeoutTicks=100)
-    public static void existingM3M4CycleUsesSameRecordAndStageLabelsWithoutMovingMergeBindings(GameTestHelper h){
+    @GameTest(batch="m6_m3_targets",template="trial_kiln_empty",timeoutTicks=100)
+    public static void kilnCycleUsesRecordAndStageLabelsWithoutMovingMergeBindings(GameTestHelper h){
         try(var scope=new ControlledFurnaceGameTests.Scope()){
             install();var a=scope.actor(h);var s=a.service();mergePair(s);
             h.setBlock(new BlockPos(1,1,1),FRContents.Blocks.FIRING_PROTOTYPE.get());var kiln=(TrialKilnBlockEntity)h.getBlockEntity(new BlockPos(1,1,1));
             var k1=kiln.cycleTarget(s).orElseThrow();var k2=kiln.cycleTarget(s).orElseThrow();
             h.assertTrue(k1.run().equals(EARLY) && k2.run().equals(LATE) && !s.targetLabel(k1).equals(s.targetLabel(k2)),"M3 cycles distinguish record ordinal and stage");
-            h.setBlock(new BlockPos(4,1,1),FRContents.Blocks.FLUID_PROTOTYPE.get());var prototype=(PrototypeTuyereBlockEntity)h.getBlockEntity(new BlockPos(4,1,1));
-            prototype.placed(s);h.assertTrue(prototype.binding().isEmpty(),"M4 multiple targets still require explicit choice");
-            var t1=prototype.cycle(s).orElseThrow();var t2=prototype.cycle(s).orElseThrow();
-            h.assertTrue(t1.run().equals(EARLY) && t2.run().equals(LATE) && !s.targetLabel(t1).equals(s.targetLabel(t2)),"M4 follows same ordered records");
-            var serialized=prototype.saveWithFullMetadata();var copy=new PrototypeTuyereBlockEntity(prototype.getBlockPos(),prototype.getBlockState());copy.load(serialized);
-            h.assertTrue(copy.binding().equals(prototype.binding()),"existing M4 binding persistence unchanged");
             var oldTeam=UUID.randomUUID();var brick=new ItemStack(ControlledFurnaceGameTests.item("frostedheart:refractory_brick"));
             new ResearchSampleBinding(oldTeam,LATE,"late_brick",new ResourceLocation("frostedresearch:refractory_trial")).write(brick);
             var originalTag=brick.getTag().copy();var incoming=new com.teammoeg.frostedresearch.knowledge.state.KnowledgeState();incoming.recordResearch(s.state().research().get(LATE));s.merge(incoming);

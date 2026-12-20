@@ -284,7 +284,9 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
         var player = Minecraft.getInstance().player;
         Option viewedOption = option();
         var current = table();
-        boolean field = viewedOption != null && viewedOption.fieldTrial();
+        var trial = viewedOption == null ? new CompoundTag() : KnowledgeClientState.fieldTrials().getCompound(viewedOption.run());
+        boolean field = viewedOption != null && (viewedOption.fieldTrial() ||
+                trial.getBoolean("active") && viewedOption.requirement().equals(trial.getString("requirement")));
         boolean cheat = !field && shown != null && player != null && player.hasPermissions(2) && viewedOption != null && current.run() != null
                 && viewedOption.is(current.run().toString(), current.requirement())
                 && (current.status() == ExperimentTableBlockEntity.Status.RUNNING || current.status() == ExperimentTableBlockEntity.Status.PAUSED);
@@ -308,7 +310,7 @@ public final class ExperimentTableScreen extends MenuPrimaryLayer<ExperimentTabl
                     }), shown.primary());
             if ("select".equals(confirm) && confirmTicks > 0) selectBtn.danger();
         } else if (field && !table.started()) {
-            // Player-built circuits can be anywhere. This site is reserved for the researchers' own circuit.
+            // A hand-built notebook experiment has no table site. The table can still authorize a staffed rig.
             var action = shown.secondary().orElse(null);
             if (action != null) {
                 boolean preparing = table.preparing();

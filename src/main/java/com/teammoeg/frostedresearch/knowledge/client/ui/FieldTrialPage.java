@@ -53,6 +53,25 @@ public final class FieldTrialPage {
 
     /** The whole read-only assignment, also used verbatim by the notebook. */
     public static void step(ResearchDossierPage page, CompoundTag trial) {
+        String kind = trial.getString("kind");
+        if (!kind.isEmpty()) {
+            page.paragraph(text(kind + ".objective"), INK);
+            boolean staff = trial.getBoolean("staffed");
+            int current = trial.getInt("progress"), target = trial.getInt("target");
+            if (staff) page.paragraph(text(trial.getBoolean("operator") ? "operating" : "staffed"), ACCENT);
+            else page.paragraph(text(kind + ".method"), MUTED);
+            if (kind.equals("water")) {
+                page.paragraph(text("message.water_progress", current, target), PINE);
+            } else {
+                page.paragraph(current < 100 ? text("message.heat_progress", current / 20)
+                        : text("message.heat_warm", (current - 100) / 20), PINE);
+                if (trial.contains("temperature")) page.paragraph(text("heat.temperatures", trial.getString("temperature")), INK);
+            }
+            page.progress(1, target > 0 ? (float)current / target : 0, Component.empty(), PINE);
+            String reason = trial.getString("reason");
+            if (!staff && !reason.isEmpty()) page.paragraph(text("message." + reason), ACCENT);
+            return;
+        }
         int q = trial.getInt("question");
         if (q < 1 || q > 3) return;
         int total = CircuitQuestion.of(q).combinations();
@@ -69,9 +88,13 @@ public final class FieldTrialPage {
     /** Replaces the generic observation prompt only for the matching active requirement. */
     public boolean append(ResearchDossierPage page, KnowledgeJournalData.Run run,
                           KnowledgeJournalData.Requirement requirement, boolean editable) {
-        if (!requirement.type().equals("observation")) return false;
         var trial = KnowledgeClientState.fieldTrials().getCompound(run.id());
         if (!requirement.id().equals(trial.getString("requirement"))) return false;
+        if (trial.contains("kind")) {
+            step(page, trial);
+            return true;
+        }
+        if (!requirement.type().equals("observation")) return false;
         int q = trial.getInt("question");
         if (q < 1) return false;
         enter(run.id(), q);
@@ -117,7 +140,7 @@ public final class FieldTrialPage {
     public void completed(ResearchDossierPage page, KnowledgeJournalData.Run run,
                           List<KnowledgeJournalData.Requirement> requirements) {
         var trial = KnowledgeClientState.fieldTrials().getCompound(run.id());
-        if (trial.isEmpty() || requirements.stream().noneMatch(r -> r.id().equals(trial.getString("requirement")))) return;
+        if (trial.isEmpty() || trial.contains("kind") || requirements.stream().noneMatch(r -> r.id().equals(trial.getString("requirement")))) return;
         enter(run.id(), trial.getInt("question"));
         history(page, trial, true);
     }

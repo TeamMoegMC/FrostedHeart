@@ -6,20 +6,39 @@ import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.ui.tips.ServerTipHelper;
 import com.teammoeg.frostedresearch.api.KnowledgeDataAPI;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
-import com.teammoeg.frostedresearch.knowledge.experiment.PendingResearchProofs;
+import com.teammoeg.frostedresearch.knowledge.ResearchRuns;
+import com.teammoeg.frostedresearch.knowledge.ResearchStages;
+import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
 import com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding;
+import net.minecraft.core.Direction;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
-/** Connects the real VAWT kinetic output to the two stages of the wind research. */
+/** Connects shaft output and on-site prototype repairs to the wind study. */
 final class VawtTrials {
+    static final String DIRECT_TRIAL = "WindDirectTrial";
+    static final String REPAIR_STRIKES = "WindRepairStrikes";
+    static final String FIRST_TRIAL_PENDING = "WindFirstTrialPending";
+    static final int REQUIRED_STRIKES = 2;
     private static final ResourceLocation FIRST = new ResourceLocation("the_winter_rescue", "vawt_trial_one");
-    private static final ResourceLocation SECOND = new ResourceLocation("the_winter_rescue", "vawt_trial_two");
+    private static final ResourceLocation IMPROVED = new ResourceLocation("the_winter_rescue", "vawt_trial_improved");
+    private static final ResourceLocation DIRECT = new ResourceLocation("the_winter_rescue", "vawt_trial_direct");
+    private static final Set<ResourceLocation> PROTOTYPE_TRIALS = Set.of(FIRST, IMPROVED);
+    private static final Set<ResourceLocation> IMPROVED_TRIALS = Set.of(IMPROVED);
+    private static final Set<ResourceLocation> DIRECT_TRIALS = Set.of(DIRECT);
 
     private VawtTrials() {}
 
@@ -27,68 +46,147 @@ final class VawtTrials {
         return state.is(FHBlocks.MECHANICAL_PROTOTYPE.get());
     }
 
-    /** Show the corresponding once-only tutorial and bind an unambiguous research record. */
-    static void placed(VAWTBlockEntity turbine, ServerPlayer player) {
-        boolean first = turbine.prototype() == VAWTItem.Prototype.ONE;
-        ServerTipHelper.sendGeneral(first ? "vawt_prototype_one" : "vawt_prototype_two", player);
-        var candidates = candidates(KnowledgeService.forPlayer(player), first);
-        if (candidates.size() == 1) {
-            turbine.setTrial(candidates.get(0));
-        } else {
-            player.displayClientMessage(Component.translatable(candidates.isEmpty()
-                    ? "message.frostedheart.vawt_trial.no_task" : "message.frostedheart.vawt_trial.select"), true);
+    /** Restores a moved machine's study and allows new trial devices to choose a live record. */
+    static void placed(VAWTBlockEntity turbine, ServerPlayer player, ItemStack stack) {
+        boolean prototype = isPrototype(turbine.getBlockState());
+        boolean direct = turbine.getBlockState().is(FHBlocks.FABRIC_VAWT.get()) && stack.getTag() != null
+                && stack.getTag().getBoolean(DIRECT_TRIAL);
+        if (!prototype && !direct && !turbine.getBlockState().is(FHBlocks.FABRIC_VAWT.get())) return;
+
+        var binding = ResearchSampleBinding.read(stack).filter(sample -> prototype
+                ? PROTOTYPE_TRIALS.contains(sample.experiment())
+                : (direct ? DIRECT : IMPROVED).equals(sample.experiment()));
+        if (!prototype && !direct && binding.isEmpty()) return;
+        turbine.setTrial(binding.orElse(null), direct);
+        if (prototype && turbine.isDamaged() && stack.getTag() != null) {
+            turbine.setRepairStrikes(stack.getTag().getInt(REPAIR_STRIKES));
+            turbine.setFirstTrialPending(stack.getTag().getBoolean(FIRST_TRIAL_PENDING));
+        }
+        if (prototype || direct) {
+            ServerTipHelper.sendGeneral(prototype ? "vawt_prototype_one" : "vawt_direct_trial", player);
+            if (binding.isEmpty()) select(turbine, player);
         }
     }
 
-    /** Lets a player choose between active records after placement. */
+    /** Selects another candidate from the same team, before a prototype is repaired. */
     static void select(VAWTBlockEntity turbine, ServerPlayer player) {
-        var candidates = candidates(KnowledgeService.forPlayer(player), turbine.prototype() == VAWTItem.Prototype.ONE);
+        var service = KnowledgeService.forPlayer(player);
+        boolean prototype = isPrototype(turbine.getBlockState());
+        var current = turbine.trial();
+        if (current != null && (!current.team().equals(service.teamId()) || prototype && turbine.isDamaged())) return;
+
+        var experiments = prototype ? (turbine.isDamaged() ? IMPROVED_TRIALS : PROTOTYPE_TRIALS) : DIRECT_TRIALS;
+        var candidates = targets(service, experiments);
         if (candidates.isEmpty()) {
             player.displayClientMessage(Component.translatable("message.frostedheart.vawt_trial.no_task"), true);
             return;
         }
-        int current = turbine.trial() == null ? -1 : candidates.indexOf(turbine.trial());
-        int next = (current + 1) % candidates.size();
-        turbine.setTrial(candidates.get(next));
-        player.displayClientMessage(Component.translatable("message.frostedheart.vawt_trial.selected", next + 1, candidates.size()), true);
+        int next = current == null ? 0 : (candidates.indexOf(current) + 1) % candidates.size();
+        turbine.setTrial(candidates.get(next), turbine.directTrial());
+        if (candidates.size() > 1) {
+            player.displayClientMessage(Component.translatable("message.frostedheart.vawt_trial.selected",
+                    service.targetLabel(candidates.get(next))), true);
+        }
     }
 
-    private static List<ResearchSampleBinding> candidates(KnowledgeService service, boolean first) {
-        if (!first) return service.observationTargets(SECOND);
-        var candidates = service.observationTargets(FIRST);
-        // The first recipe stays usable after its trial, so a lost repair input can be replaced.
-        return candidates.isEmpty() ? service.observationTargets(SECOND) : candidates;
+    /**
+     * Once a drawing is complete, its devices may already be placed while the next stage still
+     * awaits a click at the desk. Find its task without advancing the run.
+     */
+    private static List<ResearchSampleBinding> targets(KnowledgeService service, Set<ResourceLocation> experiments) {
+        var bindings = new LinkedHashSet<>(service.observationTargets(experiments));
+        for (var run : ResearchRuns.sorted(service.state())) {
+            if (!service.runActive(run) || !ResearchStages.available(run)
+                    || !run.stageState().visits().get(run.stageState().current()).ready()) continue;
+            ResearchStages.next(service, run).ifPresent(next -> {
+                for (var task : ResearchStages.tasks(run.withStages(next))) {
+                    var requirement = task.requirement();
+                    if (requirement.type() != ProjectRequirement.Type.OBSERVATION) continue;
+                    requirement.observation().filter(observation -> observation.teamCurrentRun())
+                            .flatMap(observation -> observation.experiment()).filter(experiments::contains)
+                            .ifPresent(experiment -> bindings.add(new ResearchSampleBinding(
+                                    service.teamId(), run.id(), requirement.id(), experiment)));
+                }
+            });
+        }
+        return List.copyOf(bindings);
     }
 
-    /** Called after the turbine updates its output. A turning shaft must receive power from this block. */
-    static void tryRun(ServerLevel level, VAWTBlockEntity turbine) {
-        var pos = turbine.getBlockPos();
-        var shaftPos = pos.below();
-        if (turbine.getGeneratedSpeed() == 0 || turbine.getSpeed() == 0 || turbine.hasSource()
-                || !level.hasChunkAt(shaftPos) || !level.getBlockState(shaftPos).is(AllBlocks.SHAFT.get())
-                || !(level.getBlockEntity(shaftPos) instanceof KineticBlockEntity shaft)
-                || !pos.equals(shaft.source) || shaft.getSpeed() == 0) {
+    /** Applies one hammer strike after the repair drawing has been accepted by the desk. */
+    static void strike(ServerLevel level, VAWTBlockEntity turbine, ServerPlayer player) {
+        var service = KnowledgeService.forPlayer(player);
+        var current = turbine.trial();
+        var confirmation = current == null || !current.team().equals(service.teamId()) ? null :
+                targets(service, IMPROVED_TRIALS).stream().filter(target -> target.run().equals(current.run()))
+                        .findFirst().orElse(null);
+        if (confirmation == null) {
+            player.displayClientMessage(Component.translatable("message.frostedheart.vawt_trial.repair_locked"), true);
             return;
         }
+
+        var pos = turbine.getBlockPos();
+        var oldState = turbine.getBlockState();
+        int strikes = turbine.repairStrikes() + 1;
+        if (strikes < REQUIRED_STRIKES) {
+            turbine.setRepairStrikes(strikes);
+        } else if (level.setBlockAndUpdate(pos, FHBlocks.FABRIC_VAWT.getDefaultState())
+                && level.getBlockEntity(pos) instanceof VAWTBlockEntity improved) {
+            improved.setTrial(confirmation, false);
+        } else {
+            return;
+        }
+
+        level.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.55F, 1.2F);
+        level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, oldState),
+                pos.getX() + 0.5D, pos.getY() + 0.75D, pos.getZ() + 0.5D, 12, 0.3D, 0.25D, 0.3D, 0.1D);
+        var message = strikes == REQUIRED_STRIKES
+                ? Component.translatable("message.frostedheart.vawt_trial.repaired", strikes, REQUIRED_STRIKES)
+                : Component.translatable("message.frostedheart.vawt_trial.strike", strikes, REQUIRED_STRIKES);
+        player.displayClientMessage(message, true);
+    }
+
+    /** A working experiment requires the vertical shaft below to take its output from this turbine. */
+    static void tryRun(ServerLevel level, VAWTBlockEntity turbine) {
+        var state = turbine.getBlockState();
+        boolean prototype = isPrototype(state);
         var binding = turbine.trial();
+        if (!prototype && binding == null) return;
+
+        if (!turbine.isDamaged()) {
+            var pos = turbine.getBlockPos();
+            var shaftPos = pos.below();
+            if (turbine.getGeneratedSpeed() == 0 || turbine.getSpeed() == 0 || turbine.hasSource()
+                    || !level.hasChunkAt(shaftPos)
+                    || !level.getBlockState(shaftPos).is(AllBlocks.SHAFT.get())
+                    || level.getBlockState(shaftPos).getValue(BlockStateProperties.AXIS) != Direction.Axis.Y
+                    || !(level.getBlockEntity(shaftPos) instanceof KineticBlockEntity shaft)
+                    || !pos.equals(shaft.source) || shaft.getSpeed() == 0) return;
+
+            // The structural defect belongs to the machine, even with no active study.
+            if (prototype) {
+                level.setBlockAndUpdate(pos, state.setValue(VAWTBlock.DAMAGED, true));
+                turbine.setDamage(((VAWTBlock) state.getBlock()).type.getDurability());
+                turbine.setFirstTrialPending(binding != null && FIRST.equals(binding.experiment()));
+                turbine.updateGeneratedRotation();
+            }
+        } else if (!prototype || !turbine.firstTrialPending()) {
+            return;
+        }
+
+        if (binding == null || prototype != FIRST.equals(binding.experiment())) return;
         var team = KnowledgeDataAPI.getData(binding.team()).orElse(null);
         if (team == null) return;
         var service = KnowledgeService.forTeam(team.team(), level.getGameTime());
-        if (!service.observationTargets(binding.experiment()).contains(binding)) return;
-
-        var state = turbine.getBlockState();
-        if (!isPrototype(state)) return;
-        if (turbine.prototype() == VAWTItem.Prototype.ONE) {
-            if (level.setBlockAndUpdate(pos, state.setValue(VAWTBlock.DAMAGED, true))) {
-                turbine.setDamage(turbine.getDamage() + turbine.getDurability());
-                turbine.setTrial(null);
-                turbine.updateGeneratedRotation();
-                if (binding.experiment().equals(FIRST)) service.recordObservationTask(binding.run(), binding.requirement());
-            }
-        } else if (binding.experiment().equals(SECOND)
-                && !PendingResearchProofs.hasBinding(level, binding)
-                && level.setBlockAndUpdate(pos, FHBlocks.FABRIC_VAWT.getDefaultState())) {
-            PendingResearchProofs.put(level, pos, binding);
+        var run = service.state().research().get(binding.run());
+        if (run == null || !run.open()) {
+            if (prototype) turbine.setFirstTrialPending(false);
+            else turbine.setTrial(null, false);
+            return;
+        }
+        if (service.observationTargets(binding.experiment()).contains(binding)
+                && service.recordObservationTask(binding.run(), binding.requirement()).succeeded()) {
+            if (prototype) turbine.setFirstTrialPending(false);
+            else turbine.setTrial(null, false);
         }
     }
 }

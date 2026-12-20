@@ -20,6 +20,8 @@
 package com.teammoeg.frostedheart.content.utility.vawt;
 
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
+import com.teammoeg.frostedheart.bootstrap.common.ToolCompat;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -111,10 +113,7 @@ public class VAWTBlock extends KineticBlock implements IBE<VAWTBlockEntity> {
     public List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
         BlockEntity be = params.getOptionalParameter(LootContextParams.BLOCK_ENTITY);
         if (be instanceof VAWTBlockEntity turbine) {
-            if (VawtTrials.isPrototype(state) && turbine.prototype() == VAWTItem.Prototype.ONE && state.getValue(DAMAGED)) {
-                return List.of(new ItemStack(FHItems.DAMAGED_VAWT_PROTOTYPE.get()));
-            }
-            return List.of(setNBTOnStack(deviceStack(turbine, state), turbine, state));
+            return List.of(setNBTOnStack(deviceStack(state), turbine, state));
         }
         return super.getDrops(state, params);
     }
@@ -122,22 +121,25 @@ public class VAWTBlock extends KineticBlock implements IBE<VAWTBlockEntity> {
     public ItemStack getCloneItemStack(BlockGetter level, BlockPos pos, BlockState state) {
         var entity = level.getBlockEntity(pos);
         return entity instanceof VAWTBlockEntity turbine
-                ? setNBTOnStack(deviceStack(turbine, state), turbine, state)
+                ? setNBTOnStack(deviceStack(state), turbine, state)
                 : super.getCloneItemStack(level, pos, state);
     }
 
-    /** Returns the research item matching the placed variant, or the normal turbine item. */
-    private ItemStack deviceStack(VAWTBlockEntity turbine, BlockState state) {
-        if (!VawtTrials.isPrototype(state)) return new ItemStack(this);
-        return new ItemStack(turbine.prototype() == VAWTItem.Prototype.ONE
-                ? FHItems.VAWT_PROTOTYPE_ONE.get() : FHItems.VAWT_PROTOTYPE_TWO.get());
+    /** Preserves the placeable prototype item when the shared mechanical block is removed. */
+    private ItemStack deviceStack(BlockState state) {
+        return VawtTrials.isPrototype(state) ? new ItemStack(FHItems.VAWT_PROTOTYPE_ONE.get()) : new ItemStack(this);
     }
 
     private static ItemStack setNBTOnStack(ItemStack stack, VAWTBlockEntity turbine, BlockState state) {
         VAWTItem.setWear(stack, turbine.getDamage());
+        if (turbine.trial() != null) turbine.trial().write(stack);
+        if (turbine.directTrial()) stack.getOrCreateTag().putBoolean(VawtTrials.DIRECT_TRIAL, true);
+        if (turbine.repairStrikes() > 0) stack.getOrCreateTag().putInt(VawtTrials.REPAIR_STRIKES, turbine.repairStrikes());
+        if (turbine.firstTrialPending()) stack.getOrCreateTag().putBoolean(VawtTrials.FIRST_TRIAL_PENDING, true);
         if (state.getValue(DAMAGED)) {
             var stateTag = new CompoundTag();
-            stateTag.putBoolean(DAMAGED.getName(), true);
+            if (VawtTrials.isPrototype(state)) stateTag.putString(DAMAGED.getName(), "true");
+            else stateTag.putBoolean(DAMAGED.getName(), true);
             stack.addTagElement("BlockStateTag", stateTag);
         }
         return stack;
@@ -149,24 +151,30 @@ public class VAWTBlock extends KineticBlock implements IBE<VAWTBlockEntity> {
 		BlockEntity blockEntity = worldIn.getBlockEntity(pos);
         if (blockEntity instanceof VAWTBlockEntity vawt) {
             vawt.setDamage(VAWTItem.getWear(stack));
-            if (VawtTrials.isPrototype(state) && stack.getItem() instanceof VAWTItem item && item.prototype() != null) {
-                vawt.setPrototype(item.prototype());
-                if (placer instanceof ServerPlayer player) VawtTrials.placed(vawt, player);
-            }
+            if (placer instanceof ServerPlayer player) VawtTrials.placed(vawt, player, stack);
         }
 
 	}
 
-    /** Selects the player's current trial when more than one record can use this prototype. */
+    /** Takes a main-hand hammer strike or an empty-hand choice for a research machine. */
     @Override
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
-        if (!VawtTrials.isPrototype(state) || state.getValue(DAMAGED) || !player.getItemInHand(hand).isEmpty()) {
+        if (hand != InteractionHand.MAIN_HAND || !(level.getBlockEntity(pos) instanceof VAWTBlockEntity turbine)) {
             return super.use(state, level, pos, player, hand, hit);
         }
-        if (player instanceof ServerPlayer serverPlayer && level.getBlockEntity(pos) instanceof VAWTBlockEntity turbine) {
-            VawtTrials.select(turbine, serverPlayer);
+        var held = player.getItemInHand(hand);
+        boolean prototype = VawtTrials.isPrototype(state);
+        if (prototype && state.getValue(DAMAGED) && held.canPerformAction(ToolCompat.hammer)) {
+            if (level instanceof ServerLevel server && player instanceof ServerPlayer actor) {
+                VawtTrials.strike(server, turbine, actor);
+            }
+            return InteractionResult.sidedSuccess(level.isClientSide);
         }
-        return InteractionResult.sidedSuccess(level.isClientSide);
+        if ((prototype || turbine.directTrial()) && held.isEmpty()) {
+            if (player instanceof ServerPlayer actor) VawtTrials.select(turbine, actor);
+            return InteractionResult.sidedSuccess(level.isClientSide);
+        }
+        return super.use(state, level, pos, player, hand, hit);
     }
 
     @Override

@@ -132,20 +132,9 @@ public class FRContents {
             () -> new TrialKilnBlock(BlockBehaviour.Properties.of()
                 .mapColor(MapColor.CLAY).sound(SoundType.GRAVEL).strength(0.7f).noOcclusion()
                 .lightLevel(state -> state.getValue(TrialKilnBlock.PHASE).light())));
-        public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.PrototypeTuyereBlock> FLUID_PROTOTYPE = register("fluid_prototype", () -> new com.teammoeg.frostedresearch.knowledge.experiment.PrototypeTuyereBlock(
-            BlockBehaviour.Properties.of().mapColor(MapColor.TERRACOTTA_ORANGE).sound(SoundType.STONE).strength(1.5f).noOcclusion()),
-            "prototype_tuyere", blk -> new CBlockItem(blk, new Item.Properties(), Tabs.BLOCK_TAB_TYPE) {
-                @Override
-                public String getDescriptionId() { return "block.frostedresearch.prototype_tuyere"; }
-            });
-
         public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.TrialExchangerBlock> TRIAL_EXCHANGER =
                 register("trial_exchanger", () -> new com.teammoeg.frostedresearch.knowledge.experiment.TrialExchangerBlock(
                         BlockBehaviour.Properties.of().mapColor(MapColor.METAL).sound(SoundType.METAL).strength(1.5f).noOcclusion()));
-
-        public static final RegistryObject<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTankBlock> EXPERIMENT_TANK = register("experiment_tank",
-            () -> new com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTankBlock(BlockBehaviour.Properties.of()
-                .mapColor(MapColor.WOOD).sound(SoundType.WOOD).strength(1.5f).noOcclusion()));
 
 		// MECHANICAL_CALCULATOR
 		public static final RegistryObject<MechCalcBlock> MECHANICAL_CALCULATOR = CFunctionUtils.makeIf(CompatModule.isCreateLoaded(), ()->
@@ -175,13 +164,6 @@ public class FRContents {
 
 		public static final DeferredRegister<Item> REGISTER = DeferredRegister.create(
 			ForgeRegistries.ITEMS, FRMain.MODID);
-        public static final RegistryObject<Item> PROTOTYPE_PUMP = REGISTER.register("prototype_pump",
-            () -> new CBlockItem(Blocks.FLUID_PROTOTYPE.get(), new Item.Properties(), Tabs.BLOCK_TAB_TYPE) {
-                @Override public String getDescriptionId() { return "item.frostedresearch.prototype_pump"; }
-                @Override public void registerBlocks(java.util.Map<Block, Item> map, Item item) {
-                    // The tuyere stays the canonical block item for the shared block.
-                }
-            });
 		public static final RegistryObject<Item> CRACKED_REFRACTORY_BRICK = REGISTER.register("cracked_refractory_brick", () -> new Item(new Item.Properties()));
 		public static RegistryObject<RubbingTool> rubbing_tool = REGISTER
 			.register("rubbing_tool", () -> new RubbingTool(new Item.Properties().durability(5).setNoRepair()));
@@ -226,12 +208,6 @@ public class FRContents {
         public static final RegistryObject<BlockEntityType<TrialKilnBlockEntity>> TRIAL_KILN = REGISTER.register(
             "trial_kiln", makeType(TrialKilnBlockEntity::new, Blocks.FIRING_PROTOTYPE::get));
 
-        public static final RegistryObject<BlockEntityType<com.teammoeg.frostedresearch.knowledge.experiment.PrototypePumpBlockEntity>> PROTOTYPE_PUMP = REGISTER.register(
-            "prototype_pump", makeType(com.teammoeg.frostedresearch.knowledge.experiment.PrototypePumpBlockEntity::new, Blocks.FLUID_PROTOTYPE::get));
-        public static final RegistryObject<BlockEntityType<com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTankBlock.Entity>> EXPERIMENT_TANK = REGISTER.register(
-            "experiment_tank", makeType(com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTankBlock.Entity::new, Blocks.EXPERIMENT_TANK::get));
-        public static final RegistryObject<BlockEntityType<com.teammoeg.frostedresearch.knowledge.experiment.PrototypeTuyereBlockEntity>> PROTOTYPE_TUYERE = REGISTER.register(
-            "prototype_tuyere", makeType(com.teammoeg.frostedresearch.knowledge.experiment.PrototypeTuyereBlockEntity::new, Blocks.FLUID_PROTOTYPE::get));
 		public static final RegistryObject<BlockEntityType<MechCalcTileEntity>> MECH_CALC = CFunctionUtils.makeIf(CompatModule.isCreateLoaded(),()->REGISTER.register(
 			"mechanical_calculator", makeType(MechCalcTileEntity::new, ()->Blocks.MECHANICAL_CALCULATOR.get())));
 

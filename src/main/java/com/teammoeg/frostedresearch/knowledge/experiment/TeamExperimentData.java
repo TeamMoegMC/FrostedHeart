@@ -48,12 +48,22 @@ public final class TeamExperimentData implements PersistentComponent {
                     .forGetter(data -> List.copyOf(data.preparations.values())),
             ItemStack.CODEC.listOf().optionalFieldOf("returns", List.of()).forGetter(data -> List.copyOf(data.returns)),
             ExperimentPreparation.NOTICE_CODEC.listOf().optionalFieldOf("notices", List.of()).forGetter(data -> List.copyOf(data.notices)),
-            CircuitTrial.CODEC.listOf().optionalFieldOf("circuits", List.of()).forGetter(data -> List.copyOf(data.circuits.values()))
+            CircuitTrial.CODEC.listOf().optionalFieldOf("circuits", List.of()).forGetter(data -> List.copyOf(data.circuits.values())),
+            FieldMeasurement.CODEC.listOf().optionalFieldOf("measurements", List.of()).forGetter(data -> List.copyOf(data.measurements.values()))
     ).apply(i, TeamExperimentData::new));
 
     private final Map<ExperimentTableIndex.Key, ExperimentRun> runs = new LinkedHashMap<>();
     /** Field notes stay with the run when a teammate, a new book or a researcher takes over. */
     final Map<UUID, CircuitTrial> circuits = new LinkedHashMap<>();
+    final Map<UUID, FieldMeasurement> measurements = new LinkedHashMap<>();
+
+    /** A delegated rig takes precedence over field sampling, including while a player takes over that rig. */
+    ExperimentRun rigFor(ResearchSampleBinding binding) {
+        for (var run : runs.values())
+            if (run.outcome == ExperimentRun.Outcome.NONE && run.run.equals(binding.run())
+                    && run.requirement.equals(binding.requirement()) && run.rig.isPresent()) return run;
+        return null;
+    }
     /** Site preparations researchers are working on, one per table. */
     private final Map<ExperimentTableIndex.Key, ExperimentPreparation> preparations = new LinkedHashMap<>();
     /** Stock a preparation gave back that the warehouse had no room for, for the next teammate at a table. */
@@ -67,7 +77,9 @@ public final class TeamExperimentData implements PersistentComponent {
     }
 
     private TeamExperimentData(List<ExperimentRun> saved, List<ExperimentPreparation> prepared, List<ItemStack> returned,
-                               List<ExperimentPreparation.Notice> noticed, List<CircuitTrial> trials) {
+                               List<ExperimentPreparation.Notice> noticed, List<CircuitTrial> trials,
+                               List<FieldMeasurement> readings) {
+        for (var trial : readings) measurements.put(trial.binding.run(), trial);
         for (var trial : trials) circuits.put(trial.binding.run(), trial);
         for (ExperimentRun run : saved) runs.put(run.key(), run);
         for (ExperimentPreparation preparation : prepared) preparations.put(preparation.key(), preparation);

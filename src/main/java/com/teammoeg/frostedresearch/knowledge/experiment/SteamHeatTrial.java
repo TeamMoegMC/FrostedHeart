@@ -23,6 +23,7 @@ import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.fluids.capability.IFluidHandler.FluidAction;
 
 import java.util.Locale;
+import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -32,7 +33,10 @@ import java.util.function.Function;
  */
 public final class SteamHeatTrial {
     public static final ResourceLocation ID = new ResourceLocation("frostedresearch:steam_heat");
-    private static final int REFERENCE = 100;
+    static final int REFERENCE = 100;
+    static final int DURATION = 300;
+    private int progress;
+    private BlockPos fault;
     private static final int DOSE_MB = 10;
     private static final int INTERVAL = ExperimentTableBlockEntity.CHECK_INTERVAL;
     private static final float RISE = 5;
@@ -54,23 +58,34 @@ public final class SteamHeatTrial {
         baseline = tag.getFloat("air_reference");
         current = tag.getFloat("air_last");
         sampled = tag.getBoolean("air_sampled");
+        progress = sampled ? REFERENCE : 0;
     }
 
     String label() {
         return sampled ? String.format(Locale.ROOT, "%.1f → %.1f °C", baseline, current) : "ΔT ≥ 5 °C";
     }
 
-    private ThermalFieldKey key(ExperimentRun run) { return ThermalFieldKey.of(ID, run.session, 0); }
+    int progress() { return progress; }
+    boolean sampled() { return sampled; }
+    BlockPos fault() { return fault; }
 
-    /** Stop heating on a break in the supply, an operator absence or cancellation. */
-    void stop(ServerLevel level, ExperimentRun run) {
-        if (lastDose >= 0) MinecraftGameplayFields.remove(level, key(run));
+    private ThermalFieldKey key(UUID session) { return ThermalFieldKey.of(ID, session, 0); }
+
+    /** A broken line or unloaded site loses its uninterrupted readings, but keeps a completed reference. */
+    void stop(ServerLevel level, UUID session) {
+        if (lastDose >= 0 && level != null) MinecraftGameplayFields.remove(level, key(session));
         lastDose = -1;
-        if (run.progress < run.duration) run.progress = sampled ? REFERENCE : 0;
+        if (progress < DURATION) progress = sampled ? REFERENCE : 0;
     }
 
-    private String pause(ServerLevel level, ExperimentRun run, String reason) {
-        stop(level, run);
+    void stop(ServerLevel level, ExperimentRun run) {
+        stop(level, run.session);
+        if (run.progress < run.duration) run.progress = progress;
+    }
+
+    private String pause(ServerLevel level, UUID session, String reason, BlockPos position) {
+        fault = position;
+        stop(level, session);
         return reason;
     }
 
@@ -95,13 +110,23 @@ public final class SteamHeatTrial {
 
     String advance(ServerLevel level, TeamDataHolder team, ExperimentRun run, boolean manual,
                    RigStep step, Function<String, BlockPos> at) {
+        if (lastCheck == level.getGameTime()) return run.reason;
+        String reason = measure(level, run.session, step, at, team, manual ? null : run);
+        run.progress = progress;
+        return reason;
+    }
+
+    /** The same thermometer and steam accounting are used at a freely placed line and at a staffed table. */
+    String measure(ServerLevel level, UUID session, RigStep step, Function<String, BlockPos> at,
+                   TeamDataHolder team, @javax.annotation.Nullable ExperimentRun operator) {
+        boolean manual = operator == null;
         long now = level.getGameTime();
-        if (lastCheck == now) return run.reason;
         for (String role : step.positions())
-            if (!level.isPositionEntityTicking(at.apply(role))) return pause(level, run, "rig_delivery");
-        if (lastCheck < 0 || now - lastCheck > INTERVAL) stop(level, run);
+            if (!level.isPositionEntityTicking(at.apply(role))) return pause(level, session, "rig_delivery", at.apply(role));
+        if (lastCheck < 0 || now - lastCheck > INTERVAL) stop(level, session);
         if (lastCheck >= 0 && now - lastCheck < INTERVAL) return "";
         lastCheck = now;
+        fault = null;
         BlockPos boiler = at.apply("boiler"), burner = at.apply("burner"), inlet = at.apply("inlet");
         BlockPos outlet = at.apply("outlet"), fire = at.apply("fire"), probe = at.apply("sensor");
         Direction axis = Direction.fromDelta(inlet.getX()-boiler.getX(), 0, inlet.getZ()-boiler.getZ());
@@ -109,52 +134,56 @@ public final class SteamHeatTrial {
                 || !probe.equals(outlet.above()) || !fire.equals(inlet.below()) || !burner.equals(boiler.below())
                 || !(level.getBlockEntity(boiler) instanceof BoilerTileEntity pot)
                 || !(level.getBlockEntity(probe) instanceof TemperatureSensorBlockEntity sensor))
-            return pause(level, run, "rig_obstructed");
+            return pause(level, session, "rig_obstructed", inlet);
         for (int i = 1; i <= 4; i++) {
             var p = inlet.relative(axis,i);
             var pipe = level.getBlockState(p);
             if (!p.equals(at.apply("pipe"+i)) || !(pipe.getBlock() instanceof FluidPipeBlock)
                     || !FluidPipeBlock.isOpenAt(pipe,axis) || !FluidPipeBlock.isOpenAt(pipe,axis.getOpposite()))
-                return pause(level, run, "heat_line");
+                return pause(level, session, "heat_line", p);
         }
         var valve = level.getBlockState(inlet);
         if (!(valve.getBlock() instanceof TrialExchangerBlock) || !(level.getBlockState(outlet).getBlock() instanceof TrialExchangerBlock))
-            return pause(level, run, "rig_obstructed");
+            return pause(level, session, "rig_obstructed", inlet);
         if (valve.getValue(BlockStateProperties.OPEN) != sampled) {
-            if (manual) return pause(level, run, sampled ? "heat_open" : "heat_close");
+            if (manual) return pause(level, session, sampled ? "heat_open" : "heat_close", inlet);
             level.setBlockAndUpdate(inlet, valve.setValue(BlockStateProperties.OPEN, sampled));
         }
-        if (sensor.sampledAt() < 0 || now - sensor.sampledAt() > INTERVAL) return pause(level, run, "heat_steam");
+        if (sensor.sampledAt() < 0 || now - sensor.sampledAt() > INTERVAL) return pause(level, session, "heat_steam", probe);
         current = sensor.getTemperature();
         // Settle the previous dose before drawing any more steam or supplies.
         boolean lit = CampfireBlock.isLitCampfire(level.getBlockState(fire));
         if (lastDose >= 0) {
             boolean warm = lit && sensor.sampledAt() >= lastDose && current >= baseline + RISE;
-            run.progress = warm ? run.progress + INTERVAL : REFERENCE;
-            if (run.progress >= run.duration) {
-                stop(level, run);
+            progress = warm ? progress + INTERVAL : REFERENCE;
+            if (progress >= DURATION) {
+                stop(level, session);
                 level.setBlockAndUpdate(inlet, valve.setValue(BlockStateProperties.OPEN, false));
                 return "";
             }
         }
         if (pot.output.getFluidAmount() < DOSE_MB) {
-            String need = manual ? "" : SteamTrial.supply(level, team, run, boiler, burner, DOSE_MB);
-            return pause(level, run, need.isEmpty() ? "heat_steam" : need);
+            String need = manual ? "" : SteamTrial.supply(level, team, operator, boiler, burner, DOSE_MB);
+            return pause(level, session, need.isEmpty() ? "heat_steam" : need, boiler);
         }
         if (!lit) {
-            String need = manual ? "heat_fire" : tendFire(level, team, run, fire);
-            if (!need.isEmpty()) return pause(level, run, need);
+            String need = manual ? "heat_fire" : tendFire(level, team, operator, fire);
+            if (!need.isEmpty()) return pause(level, session, need, fire);
         }
         if (!sampled) {
-            baseline += (current - baseline) / (1 + run.progress / INTERVAL);
-            run.progress += INTERVAL;
-            sampled = run.progress >= REFERENCE;
-            return sampled && manual ? "heat_open" : "";
+            baseline += (current - baseline) / (1 + progress / INTERVAL);
+            progress += INTERVAL;
+            sampled = progress >= REFERENCE;
+            if (sampled && manual) {
+                fault = inlet;
+                return "heat_open";
+            }
+            return "";
         }
         pot.output.drain(DOSE_MB, FluidAction.EXECUTE);
         pot.setChanged();
         lastDose = now;
-        MinecraftGameplayFields.upsertSphere(level, key(run), 0, ThermalAnalyticField.CombineMode.ADD_DELTA,
+        MinecraftGameplayFields.upsertSphere(level, key(session), 0, ThermalAnalyticField.CombineMode.ADD_DELTA,
                 outlet.getX()+.5, outlet.getY()+.5, outlet.getZ()+.5, 1.25, 8);
         level.sendParticles(ParticleTypes.CLOUD, outlet.getX()+.5, outlet.getY()+.95, outlet.getZ()+.5, 3, .32,.08,.32,.01);
         return "";

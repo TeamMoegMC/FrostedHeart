@@ -1,9 +1,9 @@
 # 蒸汽能量塔
 
-- 状态　Current
-- 核对日期　2026-12-16
+- 状态　Current，按源码与正式包定义核对
+- 核对日期　2026-12-21
 - 范围　《冬季救援》二级塔的想法、实验、研究员代做、图纸和旧档
-- 实现　[项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/generator_t2.json)、[SteamHeatTrial](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/SteamHeatTrial.java)、[FoldlineGame](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/FoldlineGame.java)、[思索](../../../TheWinterRescue/kubejs/client_scripts/src/ponder/frostedheart/generator.js)
+- 实现　[项目 `the_winter_rescue:generator_t2`](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/generator_t2.json)、[FieldMeasurement](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldMeasurement.java)、[SteamHeatTrial](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/SteamHeatTrial.java)、[FoldlineGame](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/FoldlineGame.java)
 
 ## 开题
 
@@ -11,23 +11,25 @@
 
 开题后「准备换热管」直接提供临时配方，点击进入下一阶段。用四块殷钢板、两块铜板和一根 Create 流体管道制成两只 `frostedresearch:trial_exchanger`。结题或放弃时收回临时配方，实物保留。
 
-## 世界实验
+## 手动输热实验
 
-在有完整地面的 7×7×5 场地中央放实验台，选中蒸汽输热。面对实验台，在靠自己的一排横向搭七格，和实验台紧邻。沿同一方向站定并开始。图中每一列是一格，实验台在第 4 列后面，装置随站位旋转。
+进入「蒸汽输热」阶段后，自选场地按下图搭建。每列占一格，整套装置可水平旋转。玩家的位置和场地地板可以自行安排。 [试验换热管的思索](../../../TheWinterRescue/kubejs/client_scripts/src/ponder/frostedheart/generator.js)
 
 | 高度 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|
 | 2 | | | | | | | 温度传感器 |
-| 1 | 铸铁锅炉 | 换热管 | 流体管道 | 流体管道 | 流体管道 | 流体管道 | 换热管 |
+| 1 | 铸铁锅炉 | 近端换热管 | 流体管道 | 流体管道 | 流体管道 | 流体管道 | 远端换热管 |
 | 0 | 铸铁燃烧室 | 营火 | | | | | |
 
-锅炉添水，燃烧室和营火分别加燃料，点燃营火。确认四根 Create 管道直通。营火上方的换热管自带阀门，空手右击切换。温度传感器用 `frostedheart:temperature_sensor`，无需改红石阈值。
+对空气右击实验记录本选择蒸汽能量塔研究，再持本右击营火上方的近端换热管。研究系统根据旁边铸铁锅炉的位置确定朝向。给锅炉添水，给燃烧室和营火加燃料，点燃营火。检查四根 Create 流体管道直通。试验中缺件或断管的位置会高亮。温度传感器用 `frostedheart:temperature_sensor`，红石阈值与测温无关。 [实验记录本的操作](workbench.md#实验记录本)
 
-1. 关闭阀门。锅炉有蒸汽且营火燃烧时，实验台每 20 游戏刻读取一次传感器的实际气温，取五次平均值作为基准。
-2. 等提示再开阀。每次供热从锅炉扣除 10 mB 蒸汽，按在末端冷凝处理。末端用 `MinecraftGameplayFields.upsertSphere` 在 1.25 格半径内提供 8℃ 的局部温升。流动按整条试验管路结算，无需机械泵。数值为玩法常量。
-3. 每次先读取上一份蒸汽带来的温升。连续十次高出基准至少 5℃ 就关阀完成，无需再备一份蒸汽。还需供热时才检查余汽和补料。断管、停火、断汽、卸载或无人操作时停止放热，保留已经取得的基准，恢复后重新累计连续读数。结题不拆设备，不接入城镇热网。
+1. 关闭近端阀门。锅炉有蒸汽且营火燃烧时，每 20 游戏刻读取一次传感器的实际气温，取五次平均值作为基准。
+2. 收到开阀提示后，空手右击高亮的近端换热管。每次供热从锅炉扣除 10 mB 蒸汽。远端用 `MinecraftGameplayFields.upsertSphere` 在 1.25 格半径内提供 8 °C 局部温升。流动按整条试验管路结算。数值为玩法常量。
+3. 记录本与绘图台显示基准气温、当前气温和连续达标次数。连续十次高出基准至少 5 °C 即自动关阀、完成 `steam_heat`。最后一次读取先结算结果，成功后不再扣蒸汽。断管、停火、断汽或区块卸载时停止放热，保留已经取得的基准，恢复后重新累计连续读数。重新登记换热管后重测基准。
 
-也可在主实验台授权一名研究员。镇仓备齐图中尚未摆放的设备、水桶和两处热源所需的燃料。研究员按实验台方框领料搭建、供水、退回空桶、添燃料、点火和操作阀门。玩家接手时停止领料和自动切换阀门。两种操作都要求设备所在区块实际运行。
+## 委托研究员
+
+在 7×7×5 场地的主实验台选择蒸汽输热并授权一名研究员。图中的装置沿实验台近侧横向布置，实验台在第 4 列后面。镇仓备齐尚未摆放的设备、水桶和两处热源所需的燃料。研究员按实验台方框领料搭建、供水、退回空桶、添燃料、点火和操作阀门。玩家接手后自己添料及操作阀门。两种路线共用 `SteamHeatTrial` 的测温判据，测温时装置区块须实际运行。 [主实验台的操作权与交付](experiment-table.md#多设备实验和操作权)
 
 ## 图纸与旧档
 

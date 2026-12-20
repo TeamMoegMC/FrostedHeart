@@ -1920,21 +1920,12 @@ thinner.png
             .lang("Iron Bottle")
             .register();
 
-    public static final ItemEntry<VAWTItem> VAWT_PROTOTYPE_ONE = windPrototype("vawt_prototype_one",
-            "Wind Turbine Prototype I", VAWTItem.Prototype.ONE);
-    public static final ItemEntry<VAWTItem> VAWT_PROTOTYPE_TWO = windPrototype("vawt_prototype_two",
-            "Wind Turbine Prototype II", VAWTItem.Prototype.TWO);
-
-    private static ItemEntry<VAWTItem> windPrototype(String id, String name, VAWTItem.Prototype prototype) {
-        return REGISTRATE.item(id, properties -> new VAWTItem(FHBlocks.MECHANICAL_PROTOTYPE.get(), properties, prototype))
-                .model(FHBlockStateGen.existingItemModel()).lang(name).register();
-    }
-
-    public static final ItemEntry<Item> DAMAGED_VAWT_PROTOTYPE = REGISTRATE
-            .item("damaged_vawt_prototype", Item::new)
-            .model(FHBlockStateGen.existingItemModel())
-            .lang("Damaged Wind Turbine Prototype")
-            .register();
+    public static final ItemEntry<VAWTItem> VAWT_PROTOTYPE_ONE = REGISTRATE
+            .item("vawt_prototype_one", properties -> {
+                var block = FHBlocks.MECHANICAL_PROTOTYPE.get();
+                return new VAWTItem(block, properties, block.type);
+            })
+            .model(FHBlockStateGen.existingItemModel()).lang("Wind Turbine Prototype I").register();
 
     public static final ItemEntry<SledItem> SLED = REGISTRATE
             .item("sled", SledItem::new)

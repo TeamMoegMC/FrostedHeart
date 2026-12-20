@@ -169,7 +169,14 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
     /** Named workflows obtain their evidence through the batch that owns the devices. */
     public boolean requiresRigEvidence() { return apparatus.isPresent() && !apparatus.get().steps.isEmpty(); }
 
-    /** Players register these devices in the field. Only a delegated batch uses the table's site. */
+    /** Only researchers use a table layout for these tasks. Hand-built devices use notebook registration. */
+    public boolean usesNotebook() {
+        if (circuit().isPresent()) return true;
+        if (measurement.isPresent()) return apparatus.map(layout -> layout.steps.size() <= 1).orElse(true);
+        return apparatus.filter(layout -> layout.steps.size() == 1 && layout.steps.get(0) instanceof RigStep.SteamHeat).isPresent();
+    }
+
+    /** The three logic questions have a shared record of lever changes. */
     public Optional<RigStep.Redstone> circuit() {
         return apparatus.filter(rig -> rig.steps.size() == 1).map(rig -> rig.steps.get(0))
                 .filter(RigStep.Redstone.class::isInstance).map(RigStep.Redstone.class::cast);
@@ -758,7 +765,9 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
                         || rig.steps.stream().anyMatch(RigStep.SteamHeat.class::isInstance) && !heat
                         || rig.steps.stream().anyMatch(RigStep.Redstone.class::isInstance) && !circuit)
                     errors.add(id + ": terminal step must match task evidence");
-            } else if (pump && !roles.equals(Set.of("pump", "source", "receiver", "crank")) || kiln && !roles.equals(Set.of("furnace"))) errors.add(id + ": missing or unexpected rig roles");
+            } else if ((pump || kiln) && !roles.equals(Set.copyOf(rig.operations(measurement).get(0).positions()))) {
+                errors.add(id + ": missing or unexpected rig roles");
+            }
         });
         if (type != Type.EXPERIMENT && !results.isEmpty()) errors.add(id + ": result only applies to experiments");
         if (measurement.isPresent() && (type != Type.EXPERIMENT || count != 1 || duration != 0

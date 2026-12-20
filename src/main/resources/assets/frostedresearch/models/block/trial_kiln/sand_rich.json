@@ -1,9 +1,7 @@
 {
   "parent": "frostedresearch:block/trial_kiln/intact",
   "textures": {
-    "base": "minecraft:block/sandstone_bottom",
     "wall": "minecraft:block/sand",
-    "collar": "minecraft:block/sandstone",
     "rim": "minecraft:block/sandstone_top"
   }
 }

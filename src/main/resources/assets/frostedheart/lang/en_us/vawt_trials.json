@@ -1,8 +1,8 @@
 {
   "item.frostedheart.vawt_prototype_one": "Wind Turbine Prototype I",
-  "item.frostedheart.vawt_prototype_two": "Wind Turbine Prototype II",
-  "item.frostedheart.damaged_vawt_prototype": "Damaged Wind Turbine Prototype",
-  "message.frostedheart.vawt_trial.no_task": "There is no active field test at the drafting desk.",
-  "message.frostedheart.vawt_trial.select": "More than one field test is available. Use the prototype with an empty hand to select one.",
-  "message.frostedheart.vawt_trial.selected": "Prototype linked to field test %s/%s."
+  "message.frostedheart.vawt_trial.no_task": "There is no active wind turbine test at the drafting desk.",
+  "message.frostedheart.vawt_trial.selected": "Linked to trial %s. Use an empty hand to change the selection.",
+  "message.frostedheart.vawt_trial.repair_locked": "Finish the repair design for this turbine at the drafting desk first.",
+  "message.frostedheart.vawt_trial.strike": "Hammer strikes %s/%s. Strike once more.",
+  "message.frostedheart.vawt_trial.repaired": "Hammer strikes %s/%s. Let the improved turbine drive the shaft below."
 }

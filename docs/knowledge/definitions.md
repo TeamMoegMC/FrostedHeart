@@ -1,7 +1,7 @@
 # 知识定义、观察快照与联络规则
 
 - Status: `Current`
-- Last verified: `2026-12-17`（砂纸打磨和现场电路工序）
+- Last verified: `2026-12-21`（记录本适用的任务按源码核对）
 - Scope: 知识身份、不可变观察、独立想法/成果定义、项目关系与研究需求、物品检索规则、服务端联络匹配、观察用途判定及活性静态校验。
 - Code anchors: [
   `KnowledgeElement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/model/KnowledgeElement.java)、[
@@ -246,6 +246,8 @@ research topic 内。类型效果结构见 [成果与权限](../research/results
 | `experiment`  | `title`（必填）、`count`（1–16，默认 1）、`duration`、`materials`、`result`、`space` | 在实验台完成 `count` 次实验，每次连续运行 `duration` tick（20–72000）；不读取观察，不使用 `level`。不接受 `labor`，研究员写在 `space.researchers` |
 
 [现场电路](electron-tube.md#数据和计时)使用本轮 `observation` 和 `apparatus.steps` 中唯一一道 `redstone` 工序。记录本登记设备，`placements` 为空。研究员的场地边长至少 9 格。三个 `deadlines` 依次给出响应时限，单位为红石刻。
+
+`ProjectRequirement.usesNotebook()` 还识别单道泵送和单道 `steam_heat` 工序。流体运输的 `measurement.type` 为 `pump_delivery`，`target_mb` 为普通水送达量，单位 mB，`researcher_ticks_per_bucket` 为研究员每桶所需工作刻。正式包使用 `1000` 和 `1200`。蒸汽输热使用 `observation`、`team_current_run`、`frostedresearch:steam_heat` 和唯一的 `steam_heat` 工序。现场试验按登记位置采样，`space` 和装置绝对摆位供主实验台使用。输热现场按 `apparatus.placements` 的相对位置核对设备。 [流体运输定义](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/fluid_transport.json) · [蒸汽能量塔定义](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/generator_t2.json)
 
 演算的 `level` 等于需要依次与放大镜配对的罗马数字牌数。省略时使用 4 张。显式填 0 时仍要配完图案并点中央论文。纸笔门槛见[完整难度表与调试研究](../research/gameplay-and-integrations.md#theory-card-game)。
 

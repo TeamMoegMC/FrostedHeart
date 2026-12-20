@@ -30,6 +30,7 @@ import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTableIndex;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -555,7 +556,7 @@ public final class ExperimentSitePreparationGameTests {
                 f.force(at,true);
                 await(f, 160, () -> f.record(at).isEmpty(), () -> "materialized and settled", () -> {
                     if (pump) {
-                        var be = f.level.getBlockEntity(at.offset(1,0,-1));
+                        var be = f.level.getBlockEntity(at.offset(2,0,-1));
                         var handler = be.getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER).orElseThrow(IllegalStateException::new);
                         h.assertTrue(handler.getFluidInTank(0).getAmount()==1000 && town.held(Items.BUCKET)==1,"one bucket delivered and returned");
                     } else {
@@ -572,8 +573,8 @@ public final class ExperimentSitePreparationGameTests {
         var f = new Fixture(h, "split-pump", 80, 1, ROOM);
         var town = town(f, true);
         var at = high(53).offset(0, 0, 8);
-        var source = at.offset(-1, 0, -1);
-        var receiver = at.offset(1, 0, -1);
+        var source = at.offset(-2, 0, -1);
+        var receiver = at.offset(2, 0, -1);
         var eastTicket = at.offset(32, 0, 0);
         var westTicket = source.offset(-32, 0, 0);
         com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions.install(f.savedDefinitions());
@@ -601,8 +602,8 @@ public final class ExperimentSitePreparationGameTests {
             f.level.getChunkAt(receiver);
             f.level.removeBlock(receiver,false);
             await(f,120,()->f.record(at).map(r -> r.reason().equals("rig_delivery")).orElse(false),()->"missing receiver retains the archived bucket",()->{
-                f.level.setBlockAndUpdate(receiver, FRContents.Blocks.EXPERIMENT_TANK.get().defaultBlockState());
-            await(f, 250, () -> !f.unloaded(receiver) && f.unloaded(source) && f.level.getChunkSource().getChunkNow(receiver.getX() >> 4, receiver.getZ() >> 4).getBlockEntity(receiver) instanceof com.teammoeg.frostedresearch.knowledge.experiment.ExperimentTankBlock.Entity be
+                f.level.setBlockAndUpdate(receiver, com.simibubi.create.AllBlocks.FLUID_TANK.getDefaultState());
+            await(f, 250, () -> !f.unloaded(receiver) && f.unloaded(source) && f.level.getBlockEntity(receiver) instanceof com.simibubi.create.content.fluids.tank.FluidTankBlockEntity be
                             && be.getCapability(fluid).map(t -> t.getFluidInTank(0).getAmount() == 1000).orElse(false),
                     () -> "receiver applied while source remains unloaded, source unloaded=" + f.unloaded(source) + ", record=" + f.record(at).map(r -> r.outcome()+"/"+r.progress())
                             + ", receiver=" + (f.unloaded(receiver) ? "away" : f.level.getBlockEntity(receiver)), () -> {
@@ -610,7 +611,7 @@ public final class ExperimentSitePreparationGameTests {
                         .getCapability(fluid).orElseThrow(IllegalStateException::new);
                 int amount = handler.getFluidInTank(0).getAmount();
                 var extracted = handler.drain(1000,execute);
-                h.assertTrue(amount == 1000 && extracted.isEmpty(), "written once and locked until the source lands: amount=" + amount
+                h.assertTrue(amount == 1000 && extracted.getAmount() == 1000, "the warehouse water is accessible after the receiver lands: amount=" + amount
                         + ", extracted=" + extracted.getAmount() + ", source unloaded=" + f.unloaded(source) + ", record=" + f.record(at).map(r->r.outcome()+"/"+r.progress()));
                 f.force(eastTicket, false);
                 await(f, 300, () -> f.unloaded(receiver), () -> "receiver goes away again", () -> {
@@ -620,7 +621,7 @@ public final class ExperimentSitePreparationGameTests {
                         f.force(at, true);
                         await(f, 200, () -> f.record(at).isEmpty(), () -> "handed off both ends", () -> {
                             var tank = f.level.getBlockEntity(receiver).getCapability(fluid).orElseThrow(IllegalStateException::new);
-                            h.assertTrue(tank.drain(1000,execute).getAmount() == 1000 && tank.drain(1000,execute).isEmpty(), "one recoverable bucket");
+                            h.assertTrue(tank.drain(1000,execute).isEmpty(), "the withdrawn bucket was not replayed when the other end landed");
                             finish(f);
                         });
                     });
@@ -631,10 +632,16 @@ public final class ExperimentSitePreparationGameTests {
     }
 
     private static void stockPump(Town town) {
-        town.stock(FRContents.Items.PROTOTYPE_PUMP.get(), 1);
-        town.stock(FRContents.Blocks.EXPERIMENT_TANK.get().asItem(), 2);
-        town.stock(com.simibubi.create.AllBlocks.HAND_CRANK.asItem(), 1);
+        stockPumpEquipment(town, 1, 2);
         town.stock(Items.WATER_BUCKET, 1);
+    }
+
+    static void stockPumpEquipment(Town town, int pumps, int tanks) {
+        town.stock(com.simibubi.create.AllBlocks.MECHANICAL_PUMP.asItem(), pumps);
+        town.stock(com.simibubi.create.AllBlocks.FLUID_TANK.asItem(), tanks);
+        town.stock(com.simibubi.create.AllBlocks.FLUID_PIPE.asItem(), 2 * pumps);
+        town.stock(com.simibubi.create.AllBlocks.COGWHEEL.asItem(), pumps);
+        town.stock(com.simibubi.create.AllBlocks.HAND_CRANK.asItem(), pumps);
     }
 
     /** Build a two-stage fixture from the existing single-pump project and its registered devices. */
@@ -647,6 +654,7 @@ public final class ExperimentSitePreparationGameTests {
         var json = codec.encodeStart(ops,base).result().orElseThrow().getAsJsonObject();
         var req = json.getAsJsonArray("stages").get(0).getAsJsonObject().getAsJsonArray("tasks").get(0).getAsJsonObject().getAsJsonObject("requirement");
         req.remove("measurement");
+        req.getAsJsonObject("space").getAsJsonObject("site").addProperty("size", 9);
         var layout = req.getAsJsonObject("apparatus");
         var cells = layout.getAsJsonArray("placements");
         var original = cells.deepCopy();
@@ -656,20 +664,20 @@ public final class ExperimentSitePreparationGameTests {
             if (role.equals("source")) continue;
             cell.addProperty("role", role + "_b");
             var offset = cell.getAsJsonArray("offset");
-            offset.set(0,new com.google.gson.JsonPrimitive(offset.get(0).getAsInt()+2));
+            offset.set(0,new com.google.gson.JsonPrimitive(offset.get(0).getAsInt()+4));
             cells.add(cell);
         }
-        // Center both pumps inside the original 5x5 site.
+        // Center the two pumps around their shared buffer.
         for (var entry : cells) {
             var offset = entry.getAsJsonObject().getAsJsonArray("offset");
-            offset.set(0,new com.google.gson.JsonPrimitive(offset.get(0).getAsInt()-1));
+            offset.set(0,new com.google.gson.JsonPrimitive(offset.get(0).getAsInt()-2));
         }
         layout.add("supply",com.google.gson.JsonParser.parseString("""
                 {"water_bucket_to":"source","count":1}
                 """));
         layout.add("steps",com.google.gson.JsonParser.parseString("""
                 [{"id":"fill","type":"pump","pump":"pump","crank":"crank","from":"source","to":"receiver","target_mb":1000,"researcher_ticks_per_bucket":%d},
-                 {"id":"deliver","type":"pump","pump":"pump_b","crank":"crank_b","from":"receiver","to":"receiver_b","target_mb":1000,"researcher_ticks_per_bucket":%d}]
+                 {"id":"deliver","type":"pump","pump":"pump_b","crank":"crank_b","cog":"cog_b","input_pipe":"input_pipe_b","output_pipe":"output_pipe_b","from":"receiver","to":"receiver_b","target_mb":1000,"researcher_ticks_per_bucket":%d}]
                 """.formatted(firstRate,secondRate)));
         var workflow = codec.parse(ops,json).result().orElseThrow();
         var projects = new java.util.HashMap<>(saved.projects()); projects.put(project,workflow);
@@ -727,7 +735,7 @@ public final class ExperimentSitePreparationGameTests {
             f.force(at,true);
             await(f,240,()->f.record(at).isEmpty(),()->"batch delivered",()->{
                 var oven = (com.teammoeg.frostedresearch.knowledge.furnace.ControlledFurnaceBlockEntity) f.level.getBlockEntity(at.offset(1,0,1));
-                var receiver = f.level.getBlockEntity(at.offset(1,0,-1)).getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER).orElseThrow(IllegalStateException::new);
+                var receiver = f.level.getBlockEntity(at.offset(2,0,-1)).getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER).orElseThrow(IllegalStateException::new);
                 h.assertTrue(oven.inventory().getStackInSlot(0).is(Items.BRICK) && receiver.getFluidInTank(0).getAmount()==1000,"brick and water delivered together");
                 h.assertTrue(town.held(Items.BUCKET)==1 && town.held(Items.CLAY_BALL)==0,"one input and one returned container");
                 finish(f);
@@ -740,7 +748,13 @@ public final class ExperimentSitePreparationGameTests {
                 .getAsJsonObject("requirement").getAsJsonObject("apparatus");
     }
 
-    /** A prefilled tank is reserved at unload while the other devices are still waiting for warehouse stock. */
+    /** The two inline pumps need a wider site than the fixture's usual 7x7 floor. */
+    private static void extendPumpWorkflowFloor(ServerLevel level, BlockPos table) {
+        for (BlockPos pos : BlockPos.betweenClosed(table.offset(-4, -1, -4), table.offset(4, -1, 4)))
+            if (level.isEmptyBlock(pos)) level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+    }
+
+    /** A prefilled tank is surveyed at unload while the other devices are still waiting for warehouse stock. */
     @GameTest(template = "phase0a_empty", batch = "partially_built_rig", timeoutTicks = 1800)
     public static void existingTankJoinsPaidConstructionAway(GameTestHelper h) {
         var f = new Fixture(h,"partial-rig",80,1,ROOM);
@@ -754,25 +768,28 @@ public final class ExperimentSitePreparationGameTests {
             f.force(at,true);
             f.level.setDayTime(6000);
             var table = f.table(at);
+            extendPumpWorkflowFloor(f.level, at);
             f.player.setPos(at.getX()+0.5,at.getY(),at.getZ()+2.5);
-            var source = at.offset(-2,0,-1);
-            f.level.setBlockAndUpdate(source,FRContents.Blocks.EXPERIMENT_TANK.get().defaultBlockState());
+            var source = at.offset(-4,0,-1);
+            f.level.setBlockAndUpdate(source,com.simibubi.create.AllBlocks.FLUID_TANK.getDefaultState());
             var tank = f.level.getBlockEntity(source).getCapability(fluid).orElseThrow(IllegalStateException::new);
-            tank.fill(new net.minecraftforge.fluids.FluidStack(net.minecraft.world.level.material.Fluids.WATER,1000),net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+            int filled = tank.fill(new net.minecraftforge.fluids.FluidStack(net.minecraft.world.level.material.Fluids.WATER,1000),
+                    net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+            h.assertTrue(filled == 1000, "the original tank contains a full bucket before departure");
             h.assertTrue(table.select(f.player,run,"trial"),"select partial rig");
             table.authorize(f.player,table.selection());
             f.force(at,false);
         });
         await(f,700,()->f.unloaded(at),()->"source departed while still preparing",()->{
-            town.stock(FRContents.Items.PROTOTYPE_PUMP.get(),2);
-            town.stock(com.simibubi.create.AllBlocks.HAND_CRANK.asItem(),2);
-            town.stock(FRContents.Blocks.EXPERIMENT_TANK.get().asItem(),2);
-            await(f,900,()->service.experimentRequirement(run,"trial").isEmpty(),()->"finish from surveyed water and paid devices: "+ f.record(at).map(r->r.reason()),()->{
+            stockPumpEquipment(town, 2, 2);
+            await(f,900,()->service.experimentRequirement(run,"trial").isEmpty(),()->"finish from surveyed water and paid devices: "
+                    + f.record(at).map(r -> r.reason() + " " + r.progress())
+                    + preparation(f, at).map(p -> p.reason() + " " + p.done() + "/" + p.units().size() + " " + p.shortfalls()),()->{
                 h.assertTrue(f.unloaded(at),"did not load the prefilled source");
                 f.force(at,true);
                 await(f,180,()->f.record(at).isEmpty(),()->"settled",()->{
-                    var src = f.level.getBlockEntity(at.offset(-2,0,-1)).getCapability(fluid).orElseThrow(IllegalStateException::new);
-                    var dst = f.level.getBlockEntity(at.offset(2,0,-1)).getCapability(fluid).orElseThrow(IllegalStateException::new);
+                    var src = f.level.getBlockEntity(at.offset(-4,0,-1)).getCapability(fluid).orElseThrow(IllegalStateException::new);
+                    var dst = f.level.getBlockEntity(at.offset(4,0,-1)).getCapability(fluid).orElseThrow(IllegalStateException::new);
                     h.assertTrue(src.getFluidInTank(0).isEmpty() && dst.getFluidInTank(0).getAmount()==1000 && town.held(Items.BUCKET)==0,"used only the original water");
                     finish(f);
                 });
@@ -796,7 +813,9 @@ public final class ExperimentSitePreparationGameTests {
         var end = parts.stream().filter(part -> part.role().equals("receiver_b")).findFirst().orElseThrow();
         guard(f,()->{
             f.force(at,true); f.level.setDayTime(6000);
-            var table = f.table(at); f.player.setPos(at.getX()+0.5,at.getY(),at.getZ()+2.5);
+            var table = f.table(at);
+            extendPumpWorkflowFloor(f.level, at);
+            f.player.setPos(at.getX()+0.5,at.getY(),at.getZ()+2.5);
             for (var part : parts) f.level.setBlockAndUpdate(at.offset(part.offset()), part.state());
             town.stock(Items.WATER_BUCKET,1);
             h.assertTrue(table.select(f.player,study,"trial"),"select workflow");
@@ -827,7 +846,7 @@ public final class ExperimentSitePreparationGameTests {
     public static void physicalPumpAndShiftWorkShareTheSameBucket(GameTestHelper h) {
         var f = new Fixture(h, "pump-handoff", 80, 1, ROOM);
         var town = town(f, true);
-        var at = high(54).offset(0, 0, 8);
+        var at = high(54).offset(8, 0, 8);
         var device = at.north();
         com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions.install(f.savedDefinitions());
         var service = com.teammoeg.frostedresearch.knowledge.KnowledgeService.forTeam(f.team, f.level.getGameTime());
@@ -852,22 +871,35 @@ public final class ExperimentSitePreparationGameTests {
             var active = f.record(at).orElseThrow();
             h.assertTrue(active.progress() == 0, "off shift did not pump");
             asTeamMember(f,()->handoff(f,at,run,active.session(),true));
-            var crank = (com.simibubi.create.content.kinetics.crank.HandCrankBlockEntity)f.level.getBlockEntity(device.north());
-            var receiver = f.level.getBlockEntity(device.east()).getCapability(fluid).orElseThrow(IllegalStateException::new);
-            var source = f.level.getBlockEntity(device.west()).getCapability(fluid).orElseThrow(IllegalStateException::new);
-            await(f, 150, () -> {
+            var crank = (com.simibubi.create.content.kinetics.crank.HandCrankBlockEntity)f.level.getBlockEntity(device.north().east());
+            var cog = (com.simibubi.create.content.kinetics.base.KineticBlockEntity)f.level.getBlockEntity(device.north());
+            var pump = (com.simibubi.create.content.fluids.pump.PumpBlockEntity)f.level.getBlockEntity(device);
+            var receiver = f.level.getBlockEntity(device.east(2)).getCapability(fluid).orElseThrow(IllegalStateException::new);
+            var source = f.level.getBlockEntity(device.west(2)).getCapability(fluid).orElseThrow(IllegalStateException::new);
+            h.assertTrue(active.reason().equals("rig_manual") && source.getFluidInTank(0).getAmount() == 1000
+                    && receiver.getFluidInTank(0).isEmpty(), "takeover installs one bucket in the source: " + active.reason()
+                    + ", water=" + source.getFluidInTank(0).getAmount() + "/" + receiver.getFluidInTank(0).getAmount());
+            await(f, 450, () -> {
                 if (receiver.getFluidInTank(0).getAmount() >= 400) return true;
                 crank.turn(false);
                 return false;
-            }, () -> "hand crank actually transfers water", () -> {
+            }, () -> "hand crank actually transfers water: speed=" + crank.getSpeed() + "/" + cog.getSpeed() + "/" + pump.getSpeed()
+                    + ", water=" + source.getFluidInTank(0).getAmount() + "/" + receiver.getFluidInTank(0).getAmount()
+                    + ", pipes=" + f.level.getBlockState(device.west()) + "/" + f.level.getBlockState(device.east()), () -> {
                 int amount = receiver.getFluidInTank(0).getAmount();
-                h.assertTrue(amount == 400 && source.getFluidInTank(0).getAmount() == 600, "400 mB came from the original supply");
+                int remaining = source.getFluidInTank(0).getAmount();
+                h.assertTrue(amount >= 400 && amount < 1000 && remaining + amount == 1000,
+                        "only the original supply was used during manual operation: source=" + remaining + ", receiver=" + amount
+                        + ", progress=" + active.progress() + ", pipes=" + f.level.getBlockState(device.west())
+                        + "/" + f.level.getBlockState(device.east()));
                 asTeamMember(f,()->handoff(f,at,run,active.session(),false));
                 f.level.setDayTime(6000);
-                await(f,240,()->f.record(at).isEmpty(),()->"staffed remaining 600 mB",()->{
+                await(f,240,()->f.record(at).isEmpty(),()->"staffed work sends the rest of the original bucket",()->{
                     var report = service.state().research().get(run).pumpReports().get("trial");
                     h.assertTrue(report.batch().equals(active.session()) && !report.field() && report.deliveredMb()==1000, "one mixed batch report");
-                    h.assertTrue(receiver.getFluidInTank(0).getAmount()==1000 && source.getFluidInTank(0).isEmpty() && town.held(Items.BUCKET)==1,"water and containers balance");
+                    h.assertTrue(receiver.getFluidInTank(0).getAmount()==1000 && source.getFluidInTank(0).isEmpty()
+                            && town.held(Items.BUCKET)==1, "water and containers balance: source=" + source.getFluidInTank(0).getAmount()
+                            + ", receiver=" + receiver.getFluidInTank(0).getAmount() + ", empty buckets=" + town.held(Items.BUCKET));
                     finish(f);
                 });
             });

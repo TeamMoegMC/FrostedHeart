@@ -91,8 +91,7 @@ for setup, evidence paths and the distinction between callback tests, full-pack 
 
 The opt-in M4 client helper also supports `-Dfrostedresearch.m4Validation=true -Dfrostedresearch.m4DeskOnly=true`.
 It creates a fresh full-pack fixture world, opens the formal project, excavates airflow through the actual screen's press/drag/release handlers,
-checks Esc/button return and retained board state, then exits. It covers the airflow stage only, not the later
-prototype trial or survival materials. Output is `<frostedresearch.m4Root>/build/m4-client/`.
+checks Esc/button return and retained board state, then exits. The study can now be finalized after airflow planning. Survival gathering is outside this fixture. Output is `<frostedresearch.m4Root>/build/m4-client/`.
 
 For a running Prism launcher, the helper also accepts an instance-local `research-client-m4-desk-check.txt` in the game directory.
 Its UTF-8 content is the absolute output root; it enables the M4 desk-only check without changing JVM arguments.
@@ -106,7 +105,7 @@ heating, recycling without interpolation streaks, completed-board reopening, res
 Its `AIRFLOW_PARTICLE_PROFILE` log records computational timing without asserting machine-specific speed.
 The M4 helper checks real client population growth, contact counters and completed fixed-path flow as well as both failures, resets and completion.
 Before synthetic Screen press events, it updates the drawing desk's hover cache at the event coordinates, matching normal render preparation independently of the physical cursor.
-Formal Charcoal Pit tests continue through prototype access and blowing; those integration tests were not rerun for this visual-only change.
+Formal Charcoal Pit tests cover direct finalization after airflow, access to the bloomery and sandy tuyere, the transmission study and effective air delivery during a later real use.
 
 Matching puzzle checks use `frostedresearch_matching` (`MatchingDifficultyGameTests`):
 `./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_matching`.
@@ -175,7 +174,7 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 ## 研究回归
 
-使用 JDK 17（macOS、Linux 用 `./gradlew`）。覆盖实验台与实验桌、开工后的计时、研究所岗位、试验泵的手动现场泵送、绘图与 m2–m6 的研究设备：
+使用 JDK 17（macOS、Linux 用 `./gradlew`）。覆盖实验台与实验桌、开工后的计时、研究所岗位、用记录本登记两个流体容器、实际动力泵送水、绘图与 m2–m6 的研究设备：
 
 ```powershell
 .\gradlew.bat --offline runGameTestServer -Pm4CharcoalPitTests -Pm5Tests '-PgameTestNamespaces=frostedresearch,frostedresearch_offline,frostedresearch_prepare,frostedresearch_pump,frostedheart_institute,frostedresearch_drafting,frostedresearch_m2,frostedresearch_m4,frostedresearch_m4_cp,frostedresearch_m5,frostedresearch_m6,frostedresearch_m6_devices,frostedresearch_airflow' '-PgameTestDirectory=build/research-precommit'
@@ -220,7 +219,9 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 命名空间 `frostedresearch_guidance`（`KnowledgeGuidanceGameTests`）覆盖[知识活性与引导](../../docs/knowledge/state-and-api.md#梦境讨论与暗示)：Day 0 空档案自动补发无前置前沿提示与完成研究零空窗过渡、跨前置不可推进想法不误判与 `idea_hint/` 读写往返、梦境修复 `findFirst()` 死循环与空窗满配梦中顿悟、绘图台零精力免费连续深化与常规扣费细想、居民低/高学历讨论上限与空窗期兜底、大档案研究所前沿回退，以及正式 TWR 数据包的图标、静态可达性、初始预报想法、序章雷达和后续随想。
 
-蒸汽能量塔用例（`frostedresearch_steam`、`frostedresearch_foldline`）覆盖沸水与本队燃烧塔的领悟条件、0.6 已完成记录、实际锅炉和传感器、研究员从镇仓领料与交接、燃烧室红石锁定、断管后用 100 mB 存汽完成实验、关阀读数存档编解码和 U 形管全部镜面组合。`frostedresearch_energy` 还会重开普通题和 U 形管的一键完成图纸，核对解法与精力扣费。见[蒸汽能量塔](../../docs/knowledge/generator-t2.md)。旧档测试服以同 ID 测试配方代替 KubeJS 配方，物料和配方权限另在正式客户端核对。
+`frostedresearch_pump` 通过正式项目定义检查登记、解除和替换、仅同步增减计量、跨区块卸载后重新采初值、木桶与储罐混用、多方块共用储罐和正式动力泵带动两个木桶。`frostedresearch_prepare` 检查接手与交还、分区块结算、离线研究员和多步实验。`frostedheart_vawt` 检查风机带轴损坏、锤击和改进后的复试。读取正式项目需要同级 TheWinterRescue 目录。选择涉及整套项目定义的命名空间时，Gradle 会为测试服加入 Charcoal Pit，以便解析木桶方块状态。风箱集成测试仍需 `-Pm4CharcoalPitTests`。
+
+蒸汽能量塔用例（`frostedresearch_steam`、`frostedresearch_foldline`）覆盖沸水与本队燃烧塔的领悟条件、0.6 已完成记录、记录本登记四个朝向的近端换热管、无实验台的实际锅炉和传感器、研究员从镇仓领料与交接、提前开阀、燃烧室红石锁定、断管后用 100 mB 存汽完成实验、关阀读数存档编解码和 U 形管全部镜面组合。`frostedresearch_energy` 还会重开普通题和 U 形管的一键完成图纸，核对解法与精力扣费。见[蒸汽能量塔](../../docs/knowledge/generator-t2.md)。旧档测试服以同 ID 测试配方代替 KubeJS 配方，物料和配方权限另在正式客户端核对。
 
 蒸汽动力用例（`frostedresearch_steam`）核对真实项目的六项设计图标、汽缸拼装、等待往复运动成果时的步骤记录、四张罗马数字牌与两条临时配方。手工装配另见 `frostedheart_assembly`。
 

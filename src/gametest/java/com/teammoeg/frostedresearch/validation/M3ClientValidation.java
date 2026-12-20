@@ -57,9 +57,6 @@ public final class M3ClientValidation {
     private static final ResourceLocation MULTIBLOCK = new ResourceLocation("immersiveengineering:multiblocks/alloy_smelter");
     private static final BlockPos DESK = new BlockPos(0, 64, -2);
     private static final List<BlockPos> KILNS = List.of(new BlockPos(-2,64,4),new BlockPos(0,64,4),new BlockPos(2,64,4));
-    private static final ResourceLocation TUYERE = FRMain.rl("prototype_tuyere");
-    private static final ResourceLocation PRIVATE_TEXTURE = FRMain.rl("prototypes/textures/validation");
-    private static final BlockPos DUPLICATE_KILN = new BlockPos(-1, 64, 6);
     private static final long START = System.nanoTime();
     private static final Map<String,Object> checks = new LinkedHashMap<>();
     private static int stage, ticks, originalScale, originalFps;
@@ -109,8 +106,6 @@ public final class M3ClientValidation {
             level.setBlockAndUpdate(pos, block.defaultBlockState().setValue(TrialKilnBlock.VARIANT, variants[i]));
         }
         if (MODELS_ONLY) {
-            level.setBlockAndUpdate(DUPLICATE_KILN, block.defaultBlockState());
-            level.setBlockAndUpdate(new BlockPos(1, 64, 6), FRContents.Blocks.FLUID_PROTOTYPE.get().defaultBlockState());
             p.teleportTo(.5, 64, .5);
             return;
         }
@@ -165,76 +160,10 @@ public final class M3ClientValidation {
 
         TeamResearchService.send(p,team);
     }
-    private static void installAppearancePack(Minecraft mc) throws Exception {
-        var pack = ROOT.resolve("resourcepacks/prototype-validation");
-        var assets = pack.resolve("assets/frostedresearch");
-        var model = assets.resolve("prototypes/appearance/prototype_tuyere.json");
-        var png = assets.resolve("prototypes/textures/validation.png");
-        Files.createDirectories(model.getParent());
-        Files.createDirectories(png.getParent());
-        Files.writeString(pack.resolve("pack.mcmeta"), "{\"pack\":{\"pack_format\":15,\"description\":\"Prototype validation\"}}");
-        try (var reader = mc.getResourceManager().openAsReader(FRMain.rl("prototypes/appearance/prototype_tuyere.json"))) {
-            var json = JsonParser.parseReader(reader).getAsJsonObject();
-            json.getAsJsonObject("textures").addProperty("all", PRIVATE_TEXTURE.toString());
-            Files.writeString(model, json.toString());
-        }
-        try (var image = new com.mojang.blaze3d.platform.NativeImage(16, 16, false)) {
-            for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
-                image.setPixelRGBA(x, y, ((x + y) / 4 % 2 == 0) ? 0xFF33A85A : 0xFF21883F);
-            }
-            image.writeToFile(png);
-        }
-        mc.getResourcePackRepository().reload();
-        require(mc.getResourcePackRepository().addPack("file/prototype-validation"), "select appearance override pack");
-    }
-
-    private static Map<?, ?> appearances() throws Exception {
-        var field = PrototypeAppearances.class.getDeclaredField("CACHE");
-        field.setAccessible(true);
-        return (Map<?, ?>) field.get(null);
-    }
-
-    private static Object mesh(ResourceLocation appearance) throws Exception {
-        var entry = appearances().get(appearance);
-        return entry == null ? null : read(entry, "mesh");
-    }
-
-    private static Map<?, ?> registeredTextures(Minecraft mc) throws Exception {
-        return (Map<?, ?>) read(mc.getTextureManager(), "byPath");
-    }
-
-    private static ResourceLocation verifyTuyere(Minecraft mc) throws Exception {
-        var mesh = mesh(TUYERE);
-        if (mesh == null) return null;
-        var quads = (List<?>) read(mesh, "dedicated");
-        require(quads.size() == 24, "resource pack override baked 24 independent texture quads");
-        var sprite = ((net.minecraft.client.renderer.block.model.BakedQuad) quads.get(0)).getSprite();
-        require(sprite.contents().name().equals(PRIVATE_TEXTURE), "override uses the private texture");
-        var key = (ResourceLocation) read(appearances().get(TUYERE), "atlasId");
-        var texture = (net.minecraft.client.renderer.texture.AbstractTexture) registeredTextures(mc).get(key);
-        require(texture != null && org.lwjgl.opengl.GL11.glIsTexture(texture.getId()), "private texture uploaded to GL");
-        return key;
-    }
-
-    private static void verifyPrivateRelease(Minecraft mc, String check) throws Exception {
-        require(appearances().isEmpty(), "appearance cache cleared: " + check);
-        require(!registeredTextures(mc).containsKey(privateSlot) && !org.lwjgl.opengl.GL11.glIsTexture(privateGlId),
-            "private texture removed and GL handle deleted: " + check);
-        checks.put(check, true);
-    }
-
-    private static void recordPrivateTexture(Minecraft mc, ResourceLocation key) throws Exception {
-        privateSlot = key;
-        privateGlId = ((net.minecraft.client.renderer.texture.AbstractTexture) registeredTextures(mc).get(key)).getId();
-    }
-
-    private static void facePrototypes(Minecraft mc) {
+    private static void faceKilns(Minecraft mc) {
         mc.player.setYRot(0);
         mc.player.setXRot(17);
     }
-
-    private static ResourceLocation privateSlot;
-    private static int privateGlId;
 
     /** Check the baked geometry used by the actual client, including both parts of a burning kiln. */
     private static boolean verifyKilnModels(Phase phase) {
@@ -292,7 +221,6 @@ public final class M3ClientValidation {
                     mc.options.pauseOnLostFocus=false;mc.options.guiScale().set(2);mc.options.framerateLimit().set(60);
                     GLFW.glfwSetWindowSize(mc.getWindow().getWindow(),1280,800);mc.resizeDisplay();
                     mc.options.languageCode="zh_cn";mc.getLanguageManager().setSelected("zh_cn");
-                    if (MODELS_ONLY) installAppearancePack(mc);
                     reload=mc.reloadResourcePacks(); next();
                 }
                 case 1 -> {
@@ -305,8 +233,7 @@ public final class M3ClientValidation {
                     if (MODELS_ONLY) {
                         var icons = List.of(TrialKilnVariant.CLAY_RICH.rawStack(), TrialKilnVariant.SAND_RICH.rawStack(),
                             TrialKilnVariant.BALANCED.rawStack(), FRContents.Items.FIRED_TRIAL_KILN.get().getDefaultInstance(),
-                            FRContents.Items.CRACKED_TRIAL_KILN.get().getDefaultInstance(),
-                            FRContents.Blocks.FLUID_PROTOTYPE.get().asItem().getDefaultInstance());
+                            FRContents.Items.CRACKED_TRIAL_KILN.get().getDefaultInstance());
                         var sprites = new ArrayList<String>();
                         for (var stack : icons) {
                             var model = mc.getItemRenderer().getModel(stack, mc.level, mc.player, 0);
@@ -315,30 +242,16 @@ public final class M3ClientValidation {
                             sprites.add(icon.get(0).getSprite().contents().name().getPath());
                         }
                         require(sprites.equals(List.of("block/clay", "block/sand", "block/sandstone", "block/terracotta",
-                            "block/cracked_stone_bricks", "block/terracotta")), "all six icon materials resolve");
+                            "block/cracked_stone_bricks")), "all five icon materials resolve");
                         checks.put("static_icons", sprites);
-                        require(appearances().isEmpty(), "empty world and item models request zero detailed appearances");
-                        require(registeredTextures(mc).keySet().stream().noneMatch(k -> k.toString().contains("runtime/prototype_atlas")),
-                            "empty world uploads no private texture");
-                        var blockAtlas = mc.getModelManager().getAtlas(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS);
-                        require(!blockAtlas.getTextureLocations().contains(PRIVATE_TEXTURE), "private PNG excluded from shared atlas");
-                        checks.put("empty_world_detailed_requests", 0);
-                        checks.put("empty_world_private_uploads", 0);
                     }
                     server(M3ClientValidation::prepare);next();
                 }
                 case 3 -> {
                     if (MODELS_ONLY) {
                         if (ticks < 30) return;
-                        facePrototypes(mc);
+                        faceKilns(mc);
                         if (!verifyKilnModels(Phase.RAW)) return;
-                        var key = verifyTuyere(mc);
-                        if (key == null) return;
-                        recordPrivateTexture(mc, key);
-                        require(mc.level.getBlockEntity(DUPLICATE_KILN) instanceof TrialKilnBlockEntity
-                            && appearances().size() == 1, "only the tuyere needs a custom appearance");
-                        checks.put("four_kilns_no_custom_appearances", true);
-                        checks.put("private_pack_override_uploaded", true);
                         shot("trial-kiln-raw");
                         server(() -> {
                             for (BlockPos pos : KILNS) {
@@ -419,49 +332,6 @@ public final class M3ClientValidation {
                     if (ticks == 205 && verifyKilnModels(Phase.HOT)) shot("trial-kiln-hot");
                     if (ticks < 405 || !verifyKilnModels(Phase.FINISHED)) return;
                     shot("trial-kiln-fired");
-                    server(() -> player().teleportTo(.5, 64, -120.5));
-                    next();
-                }
-                case 23 -> {
-                    if (ticks < 220 || !appearances().isEmpty()) return;
-                    verifyPrivateRelease(mc, "idle_eviction_releases_gl_texture");
-                    server(() -> player().teleportTo(.5, 64, .5));
-                    next();
-                }
-                case 24 -> {
-                    if (ticks < 40) return;
-                    facePrototypes(mc);
-                    var key = verifyTuyere(mc);
-                    if (key == null) return;
-                    recordPrivateTexture(mc, key);
-                    server(() -> player().teleportTo(.5, 64, -120.5));
-                    next();
-                }
-                case 25 -> {
-                    if (ticks < 15) return;
-                    require(registeredTextures(mc).containsKey(privateSlot), "texture still resident before reload");
-                    reload = mc.reloadResourcePacks();
-                    next();
-                }
-                case 26 -> {
-                    if (!reload.isDone()) return;
-                    reload.join();
-                    verifyPrivateRelease(mc, "resource_reload_releases_gl_texture");
-                    server(() -> player().teleportTo(.5, 64, .5));
-                    next();
-                }
-                case 27 -> {
-                    if (ticks < 40) return;
-                    facePrototypes(mc);
-                    var key = verifyTuyere(mc);
-                    if (key == null) return;
-                    recordPrivateTexture(mc, key);
-                    next();
-                    // Match the pause menu: disconnect the integrated server before waiting for it.
-                    mc.level.disconnect();
-                    mc.clearLevel(new net.minecraft.client.gui.screens.GenericDirtMessageScreen(
-                        Component.translatable("menu.savingLevel")));
-                    verifyPrivateRelease(mc, "logout_releases_gl_texture");
                     finish(null);
                 }
             }
@@ -473,7 +343,7 @@ public final class M3ClientValidation {
     }
     private static void finish(Throwable error) {
         if(finished)return;finished=true;var mc=Minecraft.getInstance();
-        try {Files.createDirectories(OUT);checks.put("status",error==null?"passed":"failed");checks.put("mode",MODELS_ONLY ? "trial-kiln-models" : FORMAL?"formal-loaded-pack":"dev-formal-codec-with-stand-in-recipe");checks.put("stage",stage);checks.put("failure",error==null?null:error.toString());checks.put("input",MODELS_ONLY ? "baked kiln models, tuyere resource override and GL texture lifetime" : "JournalButton callbacks and timed held-item observation C2S; no physical keyboard/mouse");Files.writeString(OUT.resolve("result.json"),new GsonBuilder().setPrettyPrinting().create().toJson(checks));if(error!=null)FRMain.LOGGER.error("M3C_FAILED stage="+stage,error);else FRMain.LOGGER.info("M3C_PASSED {}",OUT);
+        try {Files.createDirectories(OUT);checks.put("status",error==null?"passed":"failed");checks.put("mode",MODELS_ONLY ? "trial-kiln-models" : FORMAL?"formal-loaded-pack":"dev-formal-codec-with-stand-in-recipe");checks.put("stage",stage);checks.put("failure",error==null?null:error.toString());checks.put("input",MODELS_ONLY ? "baked kiln models and item icons" : "JournalButton callbacks and timed held-item observation C2S; no physical keyboard/mouse");Files.writeString(OUT.resolve("result.json"),new GsonBuilder().setPrettyPrinting().create().toJson(checks));if(error!=null)FRMain.LOGGER.error("M3C_FAILED stage="+stage,error);else FRMain.LOGGER.info("M3C_PASSED {}",OUT);
         }catch(Exception e){FRMain.LOGGER.error("M3C result",e);}finally {if(captured){mc.options.guiScale().set(originalScale);mc.options.framerateLimit().set(originalFps);mc.options.pauseOnLostFocus=originalPause;mc.options.languageCode=originalLanguage;mc.getLanguageManager().setSelected(originalLanguage);}mc.stop();}
     }
 }

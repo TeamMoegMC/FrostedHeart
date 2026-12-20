@@ -87,9 +87,7 @@ public final class ExperimentPreparationRestartGameTests {
             level.setDayTime(6000);
             force(level, pos, true);
             var table = ExperimentOfflineRunGameTests.site(level, team, pos);
-            town.stock(FRContents.Items.PROTOTYPE_PUMP.get(), 1);
-            town.stock(com.simibubi.create.AllBlocks.HAND_CRANK.asItem(), 1);
-            town.stock(FRContents.Blocks.EXPERIMENT_TANK.get().asItem(), 2);
+            ExperimentSitePreparationGameTests.stockPumpEquipment(town, 1, 2);
             h.assertTrue(table.select(player, run, "trial"), "the pump task is open");
             table.authorize(player, table.selection());
             force(level, pos, false);
@@ -108,14 +106,14 @@ public final class ExperimentPreparationRestartGameTests {
             force(level,pos,true);
             h.startSequence().thenWaitUntil(() -> h.assertTrue(ExperimentRunClock.find(team,key).isEmpty(), "original table accepts the saved session"))
                     .thenExecute(() -> {
-                        var receiver = level.getBlockEntity(pos.offset(1,0,-1));
+                        var receiver = level.getBlockEntity(pos.offset(2,0,-1));
                         var handler = receiver.getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER).orElseThrow(IllegalStateException::new);
                         h.assertTrue(handler.drain(1000, net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE).getAmount()==1000, "one recovered bucket");
                         force(level,pos,false);
                     }).thenWaitUntil(() -> h.assertTrue(unloaded(level,pos), "chunk unloaded again"))
                     .thenExecute(() -> force(level,pos,true))
                     .thenExecuteAfter(20, () -> {
-                        var handler = level.getBlockEntity(pos.offset(1,0,-1)).getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER).orElseThrow(IllegalStateException::new);
+                        var handler = level.getBlockEntity(pos.offset(2,0,-1)).getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER).orElseThrow(IllegalStateException::new);
                         h.assertTrue(handler.getFluidInTank(0).isEmpty(), "collected water is not replayed");
                         force(level,pos,false);
                     }).thenSucceed();
