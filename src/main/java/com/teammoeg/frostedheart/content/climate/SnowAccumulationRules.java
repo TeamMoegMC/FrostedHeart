@@ -25,6 +25,7 @@ import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClimate;
 import com.teammoeg.frostedheart.content.climate.render.fog.ClientMockWeather;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import java.lang.ref.WeakReference;
@@ -89,6 +90,12 @@ public final class SnowAccumulationRules {
     public static final int EXTRA_SNOW_MAX_BLOCK_LIGHT = 10;
     /** Lower block-light bound (exclusive) for light-driven snow melting. */
     public static final int BLOCK_LIGHT_MELT_THRESHOLD = 11;
+    /** Substrate temperature at or above which falling snow crystals melt on contact. */
+    public static final double SNOW_SUBSTRATE_MELT_TEMP_C = 0.0;
+    /** Top-face air conductance of a 1-layer snow sheet (matches snow_layer_1.json). */
+    private static final double SNOW_SKIN_AIR_CONDUCTANCE_W_PER_K = 1.5;
+    /** Bottom-face substrate conductance of a 1-layer snow sheet (matches snow_layer_1.json). */
+    private static final double SNOW_SKIN_SUBSTRATE_CONDUCTANCE_W_PER_K = 0.15;
     /** Inverse probability per chunk tick of probing a column for ambient warm thaw. */
     public static final int AMBIENT_THAW_CHECK_INTERVAL = 4;
     /** Minimum acceptance probability at the melting threshold (combined with probe interval = 1/16 per tick). */
@@ -477,15 +484,16 @@ public final class SnowAccumulationRules {
                     return false;
                 }
                 Workspace workspace = WORKSPACE.get();
-                if (isSingleColumnExtraSnowEligible(level, startChunk, startX, eligibilityY, startZ,
-                        workspace.queryPos)) {
+                if (isSingleColumnExtraSnowEligible(level, startChunk, startX, startY, startLayers, eligibilityY, startZ,
+                        workspace.queryPos, workspace.substrateSample)) {
                     updateSnowyGroundInChunk(level, startChunk, startX, startY, startZ);
                 }
                 return false;
             }
         }
         Workspace workspace = WORKSPACE.get();
-        if (!isSingleColumnExtraSnowEligible(level, startChunk, startX, eligibilityY, startZ, workspace.queryPos)) {
+        if (!isSingleColumnExtraSnowEligible(level, startChunk, startX, startY, startLayers, eligibilityY, startZ,
+                workspace.queryPos, workspace.substrateSample)) {
             return false;
         }
         double direction = windDirection(level);
@@ -1484,12 +1492,53 @@ public final class SnowAccumulationRules {
     }
 
     private static boolean isSingleColumnExtraSnowEligible(ServerLevel level, LevelChunk chunk,
-                                                           int x, int y, int z, BlockPos.MutableBlockPos scratchPos) {
-        scratchPos.set(x, y, z);
-        return level.getBrightness(LightLayer.BLOCK, scratchPos) < EXTRA_SNOW_MAX_BLOCK_LIGHT
-                && CUtils.fastGetBiome(chunk, scratchPos).value().coldEnoughToSnow(scratchPos)
-                && (float) WorldTemperature.getTempAtBlock(level, scratchPos, SURROUNDINGS)
-                        <= WorldTemperature.SNOW_REACHES_GROUND;
+                                                           int x, int baseY, int layers, int topSampleY, int z,
+                                                           BlockPos.MutableBlockPos scratchPos,
+                                                           MaterialSample materialScratch) {
+        scratchPos.set(x, topSampleY, z);
+        if (!CUtils.fastGetBiome(chunk, scratchPos).value().coldEnoughToSnow(scratchPos)) {
+            return false;
+        }
+        float airTemp = (float) WorldTemperature.getTempAtBlock(level, scratchPos, SURROUNDINGS);
+        if (airTemp > WorldTemperature.SNOW_REACHES_GROUND) {
+            return false;
+        }
+        return canSnowDepositOnSurface(level, chunk, x, baseY, layers, topSampleY, z,
+                airTemp, scratchPos, materialScratch);
+    }
+
+    private static boolean canSnowDepositOnSurface(ServerLevel level, LevelChunk chunk,
+                                                   int x, int baseY, int layers, int topSampleY, int z,
+                                                   double airTempC, BlockPos.MutableBlockPos scratchPos,
+                                                   MaterialSample materialScratch) {
+        scratchPos.set(x, topSampleY, z);
+        if (level.getBrightness(LightLayer.BLOCK, scratchPos) >= EXTRA_SNOW_MAX_BLOCK_LIGHT
+                && !MinecraftThermalInput.isThermallyManagedSnow(level, chunk, scratchPos)) {
+            return false;
+        }
+        int substrateY = layers == 0 ? baseY - 1 : (layers <= 8 ? baseY : topSampleY);
+        double substrateTempC = airTempC;
+        if (substrateY >= level.getMinBuildHeight()) {
+            scratchPos.set(x, substrateY, z);
+            double sampled = MinecraftThermalInput.materialTemperature(level, chunk, scratchPos, materialScratch);
+            if (Double.isFinite(sampled)) {
+                if (sampled >= SNOW_SUBSTRATE_MELT_TEMP_C) {
+                    return false;
+                }
+                substrateTempC = sampled;
+            }
+        }
+        double radiantW = MinecraftThermalInput.sampleSurfaceRadiantPowerW(level, x, substrateY, topSampleY, z);
+        if (radiantW > 0.0D) {
+            double airCoolingW = SNOW_SKIN_AIR_CONDUCTANCE_W_PER_K
+                    * Math.max(0.0D, SNOW_SUBSTRATE_MELT_TEMP_C - airTempC);
+            double substrateCoolingW = SNOW_SKIN_SUBSTRATE_CONDUCTANCE_W_PER_K
+                    * Math.max(0.0D, SNOW_SUBSTRATE_MELT_TEMP_C - substrateTempC);
+            if (radiantW >= airCoolingW + substrateCoolingW) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean needsSnowyGroundUpdate(ServerLevel level, LevelChunk chunk,
@@ -1647,6 +1696,7 @@ public final class SnowAccumulationRules {
         final BlockPos.MutableBlockPos queryPos = new BlockPos.MutableBlockPos();
         final BlockPos.MutableBlockPos belowPos = new BlockPos.MutableBlockPos();
         final BlockPos.MutableBlockPos wallPos = new BlockPos.MutableBlockPos();
+        final MaterialSample substrateSample = new MaterialSample();
 
         ServerLevel level;
         WorldClimate worldClimate;
@@ -2380,12 +2430,20 @@ public final class SnowAccumulationRules {
             boolean valid;
             if (mode == MODE_BASE_ACCUMULATE) {
                 this.queryPos.set(x, topSampleY, z);
-                valid = sampleSurroundingsTemp(chunk, x, topSampleY, z) < WorldTemperature.SNOW_REACHES_GROUND;
+                float airTemp = sampleSurroundingsTemp(chunk, x, topSampleY, z);
+                valid = airTemp < WorldTemperature.SNOW_REACHES_GROUND
+                        && canSnowDepositOnSurface(this.level, chunk, x, y, layers, topSampleY, z,
+                                airTemp, this.queryPos, this.substrateSample);
             } else if (mode == MODE_EXTRA_ACCUMULATE) {
                 this.queryPos.set(x, topSampleY, z);
-                valid = this.level.getBrightness(LightLayer.BLOCK, this.queryPos) < EXTRA_SNOW_MAX_BLOCK_LIGHT
-                        && CUtils.fastGetBiome(chunk, this.queryPos).value().coldEnoughToSnow(this.queryPos)
-                        && sampleSurroundingsTemp(chunk, x, topSampleY, z) <= WorldTemperature.SNOW_REACHES_GROUND;
+                if (!CUtils.fastGetBiome(chunk, this.queryPos).value().coldEnoughToSnow(this.queryPos)) {
+                    valid = false;
+                } else {
+                    float airTemp = sampleSurroundingsTemp(chunk, x, topSampleY, z);
+                    valid = airTemp <= WorldTemperature.SNOW_REACHES_GROUND
+                            && canSnowDepositOnSurface(this.level, chunk, x, y, layers, topSampleY, z,
+                                    airTemp, this.queryPos, this.substrateSample);
+                }
             } else if (mode == MODE_AMBIENT_THAW) {
                 this.queryPos.set(x, y, z);
                 boolean managed = MinecraftThermalInput.isThermallyManagedSnow(this.level, chunk, this.queryPos);

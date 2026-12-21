@@ -64,6 +64,12 @@ public final class RadiantSurfaceCache {
         double bottomHeight(int x, int y, int z);
 
         double topHeight(int x, int y, int z);
+
+        default boolean shieldsLowerSurface(int x, int y, int z) {
+            return isMaterial(x, y, z)
+                    && bottomHeight(x, y, z) <= 1.0e-6D
+                    && topHeight(x, y, z) < 1.0D - 1.0e-6D;
+        }
     }
 
     /** Immutable normalized target weights and brick summaries for one radiative emitter. */
@@ -82,6 +88,10 @@ public final class RadiantSurfaceCache {
         long[] watchedBricks = EMPTY_LONGS;
         long[] watchedChunks = EMPTY_LONGS;
         boolean built;
+
+        public boolean isBuilt() {
+            return built;
+        }
 
         SurfaceEntry(long sourceKey, int sourceX, int sourceY, int sourceZ,
                 double originX, double originY, double originZ) {
@@ -271,13 +281,13 @@ public final class RadiantSurfaceCache {
         }
     }
 
-    private void registerWatches(SurfaceEntry entry) {
-        int minX = entry.sourceX - HORIZONTAL_RADIUS;
-        int maxX = entry.sourceX + HORIZONTAL_RADIUS;
-        int minY = entry.sourceY + VERTICAL_MIN;
-        int maxY = entry.sourceY + VERTICAL_MAX;
-        int minZ = entry.sourceZ - HORIZONTAL_RADIUS;
-        int maxZ = entry.sourceZ + HORIZONTAL_RADIUS;
+    public static long[] watchedBricksForSource(int sourceX, int sourceY, int sourceZ) {
+        int minX = sourceX - HORIZONTAL_RADIUS;
+        int maxX = sourceX + HORIZONTAL_RADIUS;
+        int minY = sourceY + VERTICAL_MIN - 1;
+        int maxY = sourceY + VERTICAL_MAX + 1;
+        int minZ = sourceZ - HORIZONTAL_RADIUS;
+        int maxZ = sourceZ + HORIZONTAL_RADIUS;
 
         int minBx = minX >> 2;
         int maxBx = maxX >> 2;
@@ -291,15 +301,25 @@ public final class RadiantSurfaceCache {
         for (int by = minBy; by <= maxBy; by++) {
             for (int bz = minBz; bz <= maxBz; bz++) {
                 for (int bx = minBx; bx <= maxBx; bx++) {
-                    long brickKey = packBrick(bx, by, bz);
-                    bricks[bi++] = brickKey;
-                    sourcesByBrick.computeIfAbsent(brickKey, ignored -> new LongOpenHashSet(2))
-                            .add(entry.sourceKey);
+                    bricks[bi++] = packBrick(bx, by, bz);
                 }
             }
         }
+        return bricks;
+    }
+
+    private void registerWatches(SurfaceEntry entry) {
+        long[] bricks = watchedBricksForSource(entry.sourceX, entry.sourceY, entry.sourceZ);
+        for (int i = 0; i < bricks.length; i++) {
+            sourcesByBrick.computeIfAbsent(bricks[i], ignored -> new LongOpenHashSet(2))
+                    .add(entry.sourceKey);
+        }
         entry.watchedBricks = bricks;
 
+        int minX = entry.sourceX - HORIZONTAL_RADIUS;
+        int maxX = entry.sourceX + HORIZONTAL_RADIUS;
+        int minZ = entry.sourceZ - HORIZONTAL_RADIUS;
+        int maxZ = entry.sourceZ + HORIZONTAL_RADIUS;
         int minCx = minX >> 4;
         int maxCx = maxX >> 4;
         int minCz = minZ >> 4;
@@ -373,16 +393,21 @@ public final class RadiantSurfaceCache {
         SurfaceEntry entry = new SurfaceEntry(
                 BlockPos.asLong(sourceX, sourceY, sourceZ),
                 sourceX, sourceY, sourceZ, originX, originY, originZ);
+        rebuildStandalone(entry, sampler);
+        return entry;
+    }
+
+    /** Rebuilds a standalone entry in place and returns true when seed brick coords or weights changed. */
+    public static boolean rebuildStandalone(SurfaceEntry entry, VoxelSampler sampler) {
         Long2FloatOpenHashMap brickWeights = new Long2FloatOpenHashMap();
         brickWeights.defaultReturnValue(0.0f);
-        populateEntry(
+        return populateEntry(
                 entry,
                 sampler,
                 new long[MAX_SCAN_CELLS],
                 new double[MAX_SCAN_CELLS],
                 new int[MAX_SCAN_CELLS],
                 brickWeights);
-        return entry;
     }
 
     private static boolean populateEntry(
@@ -439,21 +464,21 @@ public final class RadiantSurfaceCache {
         }
 
         long[] previousSeeds = entry.seedBrickCoords;
+        float[] previousSeedWeights = entry.seedBrickWeights;
         if (hitCount == 0 || rawTotalWeight <= 0.0D) {
             entry.targetPositions = EMPTY_LONGS;
             entry.targetWeights = EMPTY_FLOATS;
             entry.seedBrickCoords = EMPTY_LONGS;
             entry.seedBrickWeights = EMPTY_FLOATS;
             entry.built = true;
-            return previousSeeds.length != 0;
+            return previousSeeds.length != 0 || previousSeedWeights.length != 0;
         }
 
-        double scale = rawTotalWeight > 1.0D ? (1.0D / rawTotalWeight) : 1.0D;
+        double targetTotalWeight = Math.min(rawTotalWeight, 1.0D);
+        double filterScale = targetTotalWeight / rawTotalWeight;
         int kept = 0;
         for (int i = 0; i < hitCount; i++) {
-            double normalized = weightScratch[i] * scale;
-            if (normalized >= MIN_TARGET_WEIGHT) {
-                weightScratch[i] = normalized;
+            if (weightScratch[i] * filterScale >= MIN_TARGET_WEIGHT) {
                 orderScratch[kept++] = i;
             }
         }
@@ -463,18 +488,23 @@ public final class RadiantSurfaceCache {
             entry.seedBrickCoords = EMPTY_LONGS;
             entry.seedBrickWeights = EMPTY_FLOATS;
             entry.built = true;
-            return previousSeeds.length != 0;
+            return previousSeeds.length != 0 || previousSeedWeights.length != 0;
         }
 
         sortDescendingByWeight(orderScratch, kept, weightScratch);
         int finalCount = Math.min(kept, MAX_TARGETS_PER_SOURCE);
+        double keptRawSum = 0.0D;
+        for (int i = 0; i < finalCount; i++) {
+            keptRawSum += weightScratch[orderScratch[i]];
+        }
+        double finalScale = keptRawSum > 0.0D ? (targetTotalWeight / keptRawSum) : 0.0D;
         long[] targetPositions = new long[finalCount];
         float[] targetWeights = new float[finalCount];
         brickWeightsScratch.clear();
         for (int i = 0; i < finalCount; i++) {
             int idx = orderScratch[i];
             long pos = posScratch[idx];
-            float weight = (float) weightScratch[idx];
+            float weight = (float) (weightScratch[idx] * finalScale);
             targetPositions[i] = pos;
             targetWeights[i] = weight;
             long brickOrigin = BlockPos.asLong(
@@ -513,7 +543,8 @@ public final class RadiantSurfaceCache {
         entry.seedBrickCoords = seedBricks;
         entry.seedBrickWeights = seedWeights;
         entry.built = true;
-        return !Arrays.equals(previousSeeds, seedBricks);
+        return !Arrays.equals(previousSeeds, seedBricks)
+                || !Arrays.equals(previousSeedWeights, seedWeights);
     }
 
     private static double visibleCellWeight(
@@ -584,11 +615,14 @@ public final class RadiantSurfaceCache {
             boolean checkBoundaryNeighbor,
             int neighborX, int neighborY, int neighborZ,
             VoxelSampler sampler) {
-        if (checkBoundaryNeighbor
-                && (neighborX != sx || neighborY != sy || neighborZ != sz)
-                && sampler.occlusionMode(neighborX, neighborY, neighborZ)
-                        == MinecraftRadiationOcclusion.OCCLUSION_FULL_OPAQUE) {
-            return 0.0D;
+        if (checkBoundaryNeighbor && (neighborX != sx || neighborY != sy || neighborZ != sz)) {
+            if (sampler.occlusionMode(neighborX, neighborY, neighborZ)
+                    == MinecraftRadiationOcclusion.OCCLUSION_FULL_OPAQUE) {
+                return 0.0D;
+            }
+            if (ny > 0.5D && sampler.shieldsLowerSurface(neighborX, neighborY, neighborZ)) {
+                return 0.0D;
+            }
         }
         double vx = ox - fx;
         double vy = oy - fy;
@@ -653,22 +687,25 @@ public final class RadiantSurfaceCache {
                 continue;
             }
             byte mode = sampler.occlusionMode(blockX, blockY, blockZ);
-            if (mode == MinecraftRadiationOcclusion.OCCLUSION_TRANSPARENT) {
-                continue;
-            }
             if (mode == MinecraftRadiationOcclusion.OCCLUSION_FULL_OPAQUE) {
                 return false;
+            }
+            boolean shieldsLower = mode == MinecraftRadiationOcclusion.OCCLUSION_TRANSPARENT
+                    && sampler.shieldsLowerSurface(blockX, blockY, blockZ);
+            if (mode == MinecraftRadiationOcclusion.OCCLUSION_TRANSPARENT && !shieldsLower) {
+                continue;
             }
             double cellExitT = Math.min(1.0D, Math.min(tMaxX, Math.min(tMaxY, tMaxZ)));
             double yEnter = oy + deltaY * Math.min(1.0D, next);
             double yExit = oy + deltaY * cellExitT;
-            double splitY = blockY + 0.5D;
-            if (mode == MinecraftRadiationOcclusion.OCCLUSION_BOTTOM_HALF) {
-                if (Math.min(yEnter, yExit) < splitY) {
+            if (shieldsLower || mode == MinecraftRadiationOcclusion.OCCLUSION_BOTTOM_HALF) {
+                double splitY = blockY + sampler.topHeight(blockX, blockY, blockZ);
+                if (Math.min(yEnter, yExit) < splitY - 1.0e-6D) {
                     return false;
                 }
             } else {
-                if (Math.max(yEnter, yExit) > splitY) {
+                double splitY = blockY + sampler.bottomHeight(blockX, blockY, blockZ);
+                if (Math.max(yEnter, yExit) > splitY + 1.0e-6D) {
                     return false;
                 }
             }
@@ -782,6 +819,27 @@ public final class RadiantSurfaceCache {
             }
             byte mode = states.occlusionModeFromCode(states.code(state));
             return mode == MinecraftRadiationOcclusion.OCCLUSION_BOTTOM_HALF ? 0.5D : 1.0D;
+        }
+
+        @Override
+        public boolean shieldsLowerSurface(int x, int y, int z) {
+            BlockState state = blockState(x, y, z);
+            if (state == null || state.isAir()) {
+                return false;
+            }
+            if (state.getBlock() instanceof SnowLayerBlock) {
+                return true;
+            }
+            int code = states.code(state);
+            byte mode = states.occlusionModeFromCode(code);
+            if (mode == MinecraftRadiationOcclusion.OCCLUSION_FULL_OPAQUE) {
+                return true;
+            }
+            if (mode == MinecraftRadiationOcclusion.OCCLUSION_BOTTOM_HALF) {
+                int sig = states.signatureIdFromCode(code);
+                return profiles.signatures().materialProfileId(sig) != 0;
+            }
+            return false;
         }
     }
 }

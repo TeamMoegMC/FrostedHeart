@@ -24,6 +24,8 @@ import com.teammoeg.frostedheart.content.climate.WorldTemperature;
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticField;
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalFieldKey;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
+import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftGameplayFields;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftThermalSectionAttachment;
@@ -42,6 +44,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -423,6 +426,169 @@ public final class ThermalCampfireSnowBehaviorGameTests {
                 helper.succeed();
             } finally {
                 MinecraftGameplayFields.remove(level, coldFieldKey);
+            }
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_base_snow_radiant_and_substrate", timeoutTicks = 120)
+    public static void baseSnowRespectsRadiantSkinWarmSubstrateAndGlowstone(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos aligned = ThermalBehaviorSupport.alignedOrigin(helper);
+        int maxSurfaceY = level.getMinBuildHeight();
+        for (int dx = -8; dx <= 30; dx += 4) {
+            for (int dz = -8; dz <= 26; dz += 4) {
+                int wx = aligned.getX() + dx;
+                int wz = aligned.getZ() + dz;
+                LevelChunk scanChunk = level.getChunkSource().getChunkNow(wx >> 4, wz >> 4);
+                if (scanChunk != null) {
+                    int surfaceY = scanChunk.getHeight(Heightmap.Types.MOTION_BLOCKING, wx & 15, wz & 15);
+                    if (surfaceY > maxSurfaceY) {
+                        maxSurfaceY = surfaceY;
+                    }
+                }
+            }
+        }
+        int openSkyY = ((Math.max(160, maxSurfaceY + 32)) >> 4) << 4;
+        BlockPos origin = new BlockPos(aligned.getX(), openSkyY, aligned.getZ());
+        ThermalBehaviorSupport.clearAir(level, origin, 24, 6, 20);
+        ThermalBehaviorSupport.fill(level, origin, 24, 1, 20, Blocks.STONE.defaultBlockState());
+
+        BlockState surroundSnow = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 3);
+        for (int dx = 0; dx < 24; dx++) {
+            for (int dz = 0; dz < 20; dz++) {
+                level.setBlockAndUpdate(origin.offset(dx, 1, dz), surroundSnow);
+            }
+        }
+
+        BlockPos fire = origin.offset(4, 1, 5);
+        ThermalBehaviorSupport.placeLitCampfire(level, fire);
+        BlockPos[] nearFire = new BlockPos[] {
+                fire.east(), fire.west(), fire.north(), fire.south()
+        };
+        for (BlockPos pos : nearFire) {
+            level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+        }
+
+        BlockPos farFireBare = fire.east(4);
+        level.setBlockAndUpdate(farFireBare, Blocks.AIR.defaultBlockState());
+
+        BlockPos warmTile = origin.offset(20, 1, 17);
+        level.setBlockAndUpdate(warmTile.below(), Blocks.DIRT.defaultBlockState());
+        level.setBlockAndUpdate(warmTile, Blocks.AIR.defaultBlockState());
+
+        BlockPos glowstonePos = origin.offset(20, 1, 1);
+        BlockPos glowTile = glowstonePos.west();
+        level.setBlockAndUpdate(glowstonePos, Blocks.GLOWSTONE.defaultBlockState());
+        level.setBlockAndUpdate(glowTile, Blocks.AIR.defaultBlockState());
+
+        ThermalFieldKey coldFieldKey = new ThermalFieldKey(
+                new ResourceLocation("frostedheart", "base_snow_radiant_substrate_cold"), 0, origin.asLong(), 0);
+        ThermalFieldKey warmSubstrateFieldKey = new ThermalFieldKey(
+                new ResourceLocation("frostedheart", "base_snow_warm_substrate_only"), 0, warmTile.below().asLong(), 0);
+        MinecraftGameplayFields.upsertSphere(
+                level,
+                coldFieldKey,
+                10_000,
+                ThermalAnalyticField.CombineMode.OVERRIDE,
+                origin.getX() + 12.0D,
+                origin.getY() + 1.5D,
+                origin.getZ() + 10.0D,
+                26.0D,
+                -28.0D);
+        MinecraftGameplayFields.upsertSphere(
+                level,
+                warmSubstrateFieldKey,
+                20_000,
+                ThermalAnalyticField.CombineMode.OVERRIDE,
+                warmTile.getX() + 0.5D,
+                warmTile.getY() - 0.5D,
+                warmTile.getZ() + 0.5D,
+                0.45D,
+                15.0D);
+
+        helper.runAfterDelay(30, () -> {
+            try {
+                LevelChunk warmChunk = level.getChunkAt(warmTile);
+                MaterialThermalLaw dirtLaw = MinecraftThermalProfiles.materialLaw(Blocks.DIRT.defaultBlockState());
+                helper.assertTrue(dirtLaw != null, "Dirt must have a compiled MaterialThermalLaw");
+                MinecraftThermalInput.startDormantPhase(
+                        warmChunk,
+                        warmTile.below(),
+                        Blocks.DIRT.defaultBlockState(),
+                        dirtLaw,
+                        dirtLaw.enthalpyAtTemperature(15.0D),
+                        MaterialThermalLaw.SENSIBLE,
+                        level.getGameTime());
+
+                double nearRadiantW = MinecraftThermalInput.sampleSurfaceRadiantPowerW(
+                        level, fire.getX() + 1, fire.getY() - 1, fire.getY(), fire.getZ());
+                helper.assertTrue(nearRadiantW > 50.0D,
+                        "Cleared d=1 substrate beside lit campfire must receive strong radiant power: " + nearRadiantW);
+
+                for (BlockPos pos : nearFire) {
+                    LevelChunk chunk = level.getChunkAt(pos);
+                    for (int attempt = 0; attempt < 16; attempt++) {
+                        SnowAccumulationRules.tryAccumulateBaseSnow(level, chunk, pos.getX(), pos.getZ(), 1);
+                    }
+                    helper.assertTrue(level.getBlockState(pos).isAir(),
+                            "Base snowfall must not re-cover cleared d=1 tile beside lit campfire at -28 C: " + pos);
+                }
+
+                helper.assertTrue(level.getBrightness(LightLayer.BLOCK, farFireBare) >= SnowAccumulationRules.EXTRA_SNOW_MAX_BLOCK_LIGHT,
+                        "d=4 tile beside campfire must have blockLight >= 10 to prove thermal bypass of light cutoff");
+                LevelChunk farChunk = level.getChunkAt(farFireBare);
+                int farMotionTop = farChunk.getHeight(
+                        Heightmap.Types.MOTION_BLOCKING, farFireBare.getX() & 15, farFireBare.getZ() & 15);
+                helper.assertTrue(farMotionTop == farFireBare.getY() - 1,
+                        "Fixture must sit under open sky: motionTop=" + farMotionTop + ", expected=" + (farFireBare.getY() - 1));
+                double farAirTemp = WorldTemperature.getTempAtBlock(
+                        level, farFireBare, WorldTemperature.BlockTemperatureUse.SURROUNDINGS);
+                double farSubTemp = MinecraftThermalInput.materialTemperature(level, farChunk, farFireBare.below(), null);
+                double farRadW = MinecraftThermalInput.sampleSurfaceRadiantPowerW(
+                        level, farFireBare.getX(), farFireBare.getY() - 1, farFireBare.getY(), farFireBare.getZ());
+                boolean farManaged = MinecraftThermalInput.isThermallyManagedSnow(level, farChunk, farFireBare);
+                boolean placedAtFar = SnowAccumulationRules.tryAccumulateBaseSnow(
+                        level, farChunk, farFireBare.getX(), farFireBare.getZ(), 1);
+                helper.assertTrue(placedAtFar && level.getBlockState(farFireBare).is(Blocks.SNOW),
+                        "Base snowfall must still deposit at d=4 beside campfire where radiant skin stays frozen: "
+                                + "placed=" + placedAtFar
+                                + ", state=" + level.getBlockState(farFireBare)
+                                + ", air=" + farAirTemp
+                                + ", sub=" + farSubTemp
+                                + ", radW=" + farRadW
+                                + ", managed=" + farManaged);
+
+                helper.assertTrue(level.getBrightness(LightLayer.BLOCK, warmTile) == 0,
+                        "Warm dark substrate test tile must have zero block light");
+                double warmAirTemp = WorldTemperature.getTempAtBlock(
+                        level, warmTile, WorldTemperature.BlockTemperatureUse.SURROUNDINGS);
+                double warmSubstrateTemp = MinecraftThermalInput.materialTemperature(level, warmTile.below());
+                helper.assertTrue(warmAirTemp < WorldTemperature.SNOW_REACHES_GROUND,
+                        "Air above warm substrate must remain below snow threshold: " + warmAirTemp);
+                helper.assertTrue(warmSubstrateTemp >= 5.0D,
+                        "Warm substrate must report temperature >= 5 C: " + warmSubstrateTemp);
+                for (int attempt = 0; attempt < 16; attempt++) {
+                    SnowAccumulationRules.tryAccumulateBaseSnow(level, warmChunk, warmTile.getX(), warmTile.getZ(), 1);
+                }
+                helper.assertTrue(level.getBlockState(warmTile).isAir(),
+                        "Base snowfall must not deposit onto warm dark substrate (>= 0 C)");
+
+                LevelChunk glowChunk = level.getChunkAt(glowTile);
+                helper.assertTrue(!MinecraftThermalInput.isThermallyManagedSnow(level, glowChunk, glowTile),
+                        "Tile beside distant glowstone must not be thermally managed");
+                helper.assertTrue(level.getBrightness(LightLayer.BLOCK, glowTile) >= SnowAccumulationRules.EXTRA_SNOW_MAX_BLOCK_LIGHT,
+                        "Tile beside glowstone must have blockLight >= 10");
+                for (int attempt = 0; attempt < 16; attempt++) {
+                    SnowAccumulationRules.tryAccumulateBaseSnow(level, glowChunk, glowTile.getX(), glowTile.getZ(), 1);
+                }
+                helper.assertTrue(level.getBlockState(glowTile).isAir(),
+                        "Base snowfall must not deposit onto non-thermal blockLight >= 10 tile beside glowstone");
+
+                helper.succeed();
+            } finally {
+                MinecraftGameplayFields.remove(level, coldFieldKey);
+                MinecraftGameplayFields.remove(level, warmSubstrateFieldKey);
+                ThermalBehaviorSupport.clearAir(level, origin, 24, 6, 20);
             }
         });
     }

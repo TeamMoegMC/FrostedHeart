@@ -1103,8 +1103,13 @@ public final class MinecraftThermalInput implements AutoCloseable {
     }
 
     public static double materialTemperature(ServerLevel level, BlockPos position, @Nullable MaterialSample material) {
+        return materialTemperature(level, null, position, material);
+    }
+
+    public static double materialTemperature(
+            ServerLevel level, @Nullable LevelChunk chunk, BlockPos position, @Nullable MaterialSample material) {
         MaterialSample sample = material == null ? MATERIAL_SAMPLE.get() : material;
-        return sampleMaterialTemperature(level, position, sample)
+        return readMaterial(level, chunk, position, sample, false)
                 ? composeMaterialTemperature(level, position, sample.temperatureC())
                 : Double.NaN;
     }
@@ -1172,6 +1177,11 @@ public final class MinecraftThermalInput implements AutoCloseable {
     }
 
     private static boolean readMaterial(ServerLevel level, BlockPos position, MaterialSample out, boolean estimate) {
+        return readMaterial(level, null, position, out, estimate);
+    }
+
+    private static boolean readMaterial(
+            ServerLevel level, @Nullable LevelChunk knownChunk, BlockPos position, MaterialSample out, boolean estimate) {
         ThermalDiagnostics.Observer stageObserver = ThermalDiagnostics.observer;
         if (stageObserver != null) {
             stageObserver.stage("thermal_material_query", true);
@@ -1199,7 +1209,11 @@ public final class MinecraftThermalInput implements AutoCloseable {
                     return true;
                 }
             }
-            LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+            LevelChunk chunk = knownChunk != null
+                    && knownChunk.getPos().x == (x >> 4)
+                    && knownChunk.getPos().z == (z >> 4)
+                    ? knownChunk
+                    : level.getChunkSource().getChunkNow(x >> 4, z >> 4);
             if (chunk == null || level.isOutsideBuildHeight(position)) {
                 return false;
             }
@@ -1294,6 +1308,22 @@ public final class MinecraftThermalInput implements AutoCloseable {
             }
         }
         return false;
+    }
+
+    public static double sampleSurfaceRadiantPowerW(
+            ServerLevel level, int worldX, int substrateY, int depositY, int worldZ) {
+        if (level == null) {
+            return 0.0D;
+        }
+        MinecraftServer server = level.getServer();
+        if (server == null || !server.isSameThread()) {
+            return 0.0D;
+        }
+        MinecraftThermalInput input = active(level);
+        if (input == null) {
+            return 0.0D;
+        }
+        return input.physicalSources.radiantPowerAtSurface(worldX, substrateY, depositY, worldZ);
     }
 
     public static BlockPos nearestGameplayGenerator(Level level, BlockPos position, double maximumDistanceBlocks) {

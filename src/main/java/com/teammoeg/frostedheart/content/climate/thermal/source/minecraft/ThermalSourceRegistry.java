@@ -829,6 +829,78 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
         return false;
     }
 
+    public double radiantPowerAtSurface(int worldX, int substrateY, int depositY, int worldZ) {
+        if (closed || emittersByChunk.isEmpty()) {
+            return 0.0D;
+        }
+        long now = level.getGameTime();
+        int radius = RadiantSurfaceCache.HORIZONTAL_RADIUS;
+        int minChunkX = (worldX - radius) >> 4;
+        int maxChunkX = (worldX + radius) >> 4;
+        int minChunkZ = (worldZ - radius) >> 4;
+        int maxChunkZ = (worldZ + radius) >> 4;
+        boolean hasSubstrate = substrateY >= level.getMinBuildHeight() && substrateY < level.getMaxBuildHeight();
+        boolean hasDeposit = depositY >= level.getMinBuildHeight() && depositY < level.getMaxBuildHeight();
+        if (!hasSubstrate && !hasDeposit) {
+            return 0.0D;
+        }
+        long substrateKey = hasSubstrate ? BlockPos.asLong(worldX, substrateY, worldZ) : Long.MIN_VALUE;
+        long depositKey = hasDeposit ? BlockPos.asLong(worldX, depositY, worldZ) : Long.MIN_VALUE;
+        int minQueryY = hasSubstrate && hasDeposit
+                ? Math.min(substrateY, depositY)
+                : (hasSubstrate ? substrateY : depositY);
+        int maxQueryY = hasSubstrate && hasDeposit
+                ? Math.max(substrateY, depositY)
+                : (hasSubstrate ? substrateY : depositY);
+        double totalPowerW = 0.0D;
+        for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+            for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+                ArrayList<ActiveEmitter> list = emittersByChunk.get(ChunkPos.asLong(chunkX, chunkZ));
+                if (list == null || list.isEmpty()) {
+                    continue;
+                }
+                for (int index = 0; index < list.size(); index++) {
+                    ActiveEmitter emitter = list.get(index);
+                    if (!emitter.isEmittingAt(now)) {
+                        continue;
+                    }
+                    double radiantW = emitter.profile.radiativePowerW(emitter.powerW);
+                    if (radiantW <= 0.0D) {
+                        continue;
+                    }
+                    int dx = worldX - emitter.sourceX;
+                    int dz = worldZ - emitter.sourceZ;
+                    if (dx * dx + dz * dz > RadiantSurfaceCache.RADIUS_SQUARED) {
+                        continue;
+                    }
+                    if (maxQueryY - emitter.sourceY < RadiantSurfaceCache.VERTICAL_MIN
+                            || minQueryY - emitter.sourceY > RadiantSurfaceCache.VERTICAL_MAX) {
+                        continue;
+                    }
+                    RadiantSurfaceCache.SurfaceEntry entry = radiantSurfaceCache.entry(emitter.sourceKey);
+                    if (entry == null || !entry.isBuilt()) {
+                        continue;
+                    }
+                    long[] targets = entry.targetPositions;
+                    float[] weights = entry.targetWeights;
+                    float matchedWeight = 0.0f;
+                    for (int targetIndex = 0; targetIndex < targets.length; targetIndex++) {
+                        long target = targets[targetIndex];
+                        if ((hasSubstrate && target == substrateKey) || (hasDeposit && target == depositKey)) {
+                            if (weights[targetIndex] > matchedWeight) {
+                                matchedWeight = weights[targetIndex];
+                            }
+                        }
+                    }
+                    if (matchedWeight > 0.0f) {
+                        totalPowerW += radiantW * matchedWeight;
+                    }
+                }
+            }
+        }
+        return totalPowerW;
+    }
+
     /** Marks every brick containing an active emitter or its resolved outlet targets, plus a 1-brick Chebyshev shell. */
     public void collectSeedBricks(Long2LongOpenHashMap seedBricksBySection, Long2LongOpenHashMap protectedBricksBySection) {
         long now = level.getGameTime();

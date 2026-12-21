@@ -1323,8 +1323,8 @@ public final class ThermalHeadlessValidationMain {
         for (int i = 0; i < roomEntry.targetWeights.length; i++) {
             roomWeightSum += roomEntry.targetWeights[i];
         }
-        if (roomWeightSum > 1.0001D || roomWeightSum < 0.7D) {
-            throw new AssertionError("Sealed room normalized weight sum out of bounds: " + roomWeightSum);
+        if (Math.abs(roomWeightSum - 1.0D) > 1.0e-4D) {
+            throw new AssertionError("Sealed room post-cap normalized weight sum must equal 1.0: " + roomWeightSum);
         }
 
         // 2. Open ground with flush campfire, snow at d=1/d=2/diagonal, opaque wall, and tall grass.
@@ -1434,6 +1434,195 @@ public final class ThermalHeadlessValidationMain {
         }
         if (!(skySum > 0.0D && skySum < 0.05D)) {
             throw new AssertionError("Single distant block must keep small unscaled weight: " + skySum);
+        }
+
+        // 5. Flat thin-snow field (layers=1, OCCLUSION_TRANSPARENT, topHeight=0.125):
+        // snow must completely shield the solid ground directly beneath it (zero double-counting).
+        RadiantSurfaceCache.VoxelSampler flatThinSnow = new RadiantSurfaceCache.VoxelSampler() {
+            private boolean isThinSnow(int x, int y, int z) {
+                return y == 1 && !(x == 0 && z == 0);
+            }
+
+            @Override
+            public boolean isMaterial(int x, int y, int z) {
+                return y <= 0 || isThinSnow(x, y, z);
+            }
+
+            @Override
+            public byte occlusionMode(int x, int y, int z) {
+                if (y <= 0) {
+                    return MinecraftRadiationOcclusion.OCCLUSION_FULL_OPAQUE;
+                }
+                return MinecraftRadiationOcclusion.OCCLUSION_TRANSPARENT;
+            }
+
+            @Override
+            public double bottomHeight(int x, int y, int z) {
+                return 0.0D;
+            }
+
+            @Override
+            public double topHeight(int x, int y, int z) {
+                return isThinSnow(x, y, z) ? 0.125D : 1.0D;
+            }
+        };
+        RadiantSurfaceCache.SurfaceEntry thinSnowEntry = RadiantSurfaceCache.buildStandalone(
+                0, 1, 0, 0.5D, 1.75D, 0.5D, flatThinSnow);
+        if (!(findTargetWeight(thinSnowEntry, BlockPos.asLong(1, 1, 0)) > 0.0D)) {
+            throw new AssertionError("Thin snow at (1, 1, 0) must receive radiant weight");
+        }
+        for (int gz = -RadiantSurfaceCache.HORIZONTAL_RADIUS; gz <= RadiantSurfaceCache.HORIZONTAL_RADIUS; gz++) {
+            for (int gx = -RadiantSurfaceCache.HORIZONTAL_RADIUS; gx <= RadiantSurfaceCache.HORIZONTAL_RADIUS; gx++) {
+                double groundWeight = findTargetWeight(thinSnowEntry, BlockPos.asLong(gx, 0, gz));
+                if (groundWeight != 0.0D) {
+                    throw new AssertionError("Ground beneath thin snow must not be double-counted at ("
+                            + gx + ", 0, " + gz + "): weight=" + groundWeight);
+                }
+            }
+        }
+
+        // 5b. Grazing ray across thin snow at (1, 1, 0) toward bare ground at (2, 0, 0):
+        // ray exits (1, 1, 0) at y = 1.1875, so 1-layer snow (0.125) clears while 2-layer snow (0.25) blocks it.
+        RadiantSurfaceCache.VoxelSampler oneLayerGrazing = new RadiantSurfaceCache.VoxelSampler() {
+            @Override
+            public boolean isMaterial(int x, int y, int z) {
+                return y <= 0 || (x == 1 && y == 1 && z == 0);
+            }
+
+            @Override
+            public byte occlusionMode(int x, int y, int z) {
+                return y <= 0
+                        ? MinecraftRadiationOcclusion.OCCLUSION_FULL_OPAQUE
+                        : MinecraftRadiationOcclusion.OCCLUSION_TRANSPARENT;
+            }
+
+            @Override
+            public double bottomHeight(int x, int y, int z) {
+                return 0.0D;
+            }
+
+            @Override
+            public double topHeight(int x, int y, int z) {
+                return (x == 1 && y == 1 && z == 0) ? 0.125D : 1.0D;
+            }
+        };
+        RadiantSurfaceCache.VoxelSampler twoLayerGrazing = new RadiantSurfaceCache.VoxelSampler() {
+            @Override
+            public boolean isMaterial(int x, int y, int z) {
+                return y <= 0 || (x == 1 && y == 1 && z == 0);
+            }
+
+            @Override
+            public byte occlusionMode(int x, int y, int z) {
+                return y <= 0
+                        ? MinecraftRadiationOcclusion.OCCLUSION_FULL_OPAQUE
+                        : MinecraftRadiationOcclusion.OCCLUSION_TRANSPARENT;
+            }
+
+            @Override
+            public double bottomHeight(int x, int y, int z) {
+                return 0.0D;
+            }
+
+            @Override
+            public double topHeight(int x, int y, int z) {
+                return (x == 1 && y == 1 && z == 0) ? 0.25D : 1.0D;
+            }
+        };
+        RadiantSurfaceCache.SurfaceEntry oneLayerEntry = RadiantSurfaceCache.buildStandalone(
+                0, 1, 0, 0.5D, 1.75D, 0.5D, oneLayerGrazing);
+        RadiantSurfaceCache.SurfaceEntry twoLayerEntry = RadiantSurfaceCache.buildStandalone(
+                0, 1, 0, 0.5D, 1.75D, 0.5D, twoLayerGrazing);
+        if (!(findTargetWeight(oneLayerEntry, BlockPos.asLong(2, 0, 0)) > 0.0D)) {
+            throw new AssertionError("Ray clearing 1-layer snow topHeight must reach bare ground at (2, 0, 0)");
+        }
+        if (findTargetWeight(twoLayerEntry, BlockPos.asLong(2, 0, 0)) != 0.0D) {
+            throw new AssertionError("Ray dipping below 2-layer snow topHeight must be occluded from (2, 0, 0)");
+        }
+
+        // 6. seedBrickWeights change detection with identical seedBrickCoords + ty +- 1 watched bricks.
+        RadiantSurfaceCache.VoxelSampler twoBlocksSameBrick = new RadiantSurfaceCache.VoxelSampler() {
+            @Override
+            public boolean isMaterial(int x, int y, int z) {
+                return y == 1 && x == 1 && (z == 0 || z == 1);
+            }
+
+            @Override
+            public byte occlusionMode(int x, int y, int z) {
+                return isMaterial(x, y, z)
+                        ? MinecraftRadiationOcclusion.OCCLUSION_FULL_OPAQUE
+                        : MinecraftRadiationOcclusion.OCCLUSION_TRANSPARENT;
+            }
+
+            @Override
+            public double bottomHeight(int x, int y, int z) {
+                return 0.0D;
+            }
+
+            @Override
+            public double topHeight(int x, int y, int z) {
+                return 1.0D;
+            }
+        };
+        RadiantSurfaceCache.VoxelSampler oneBlockSameBrick = new RadiantSurfaceCache.VoxelSampler() {
+            @Override
+            public boolean isMaterial(int x, int y, int z) {
+                return y == 1 && z == 0 && x == 1;
+            }
+
+            @Override
+            public byte occlusionMode(int x, int y, int z) {
+                return isMaterial(x, y, z)
+                        ? MinecraftRadiationOcclusion.OCCLUSION_FULL_OPAQUE
+                        : MinecraftRadiationOcclusion.OCCLUSION_TRANSPARENT;
+            }
+
+            @Override
+            public double bottomHeight(int x, int y, int z) {
+                return 0.0D;
+            }
+
+            @Override
+            public double topHeight(int x, int y, int z) {
+                return 1.0D;
+            }
+        };
+        RadiantSurfaceCache.SurfaceEntry seedWatchEntry = RadiantSurfaceCache.buildStandalone(
+                0, 1, 0, 0.5D, 1.75D, 0.5D, twoBlocksSameBrick);
+        long[] coordsBefore = seedWatchEntry.seedBrickCoords.clone();
+        boolean changedOnWeightShift = RadiantSurfaceCache.rebuildStandalone(seedWatchEntry, oneBlockSameBrick);
+        if (!java.util.Arrays.equals(coordsBefore, seedWatchEntry.seedBrickCoords)) {
+            throw new AssertionError("Test fixture must keep identical seedBrickCoords across rebuild");
+        }
+        if (!changedOnWeightShift) {
+            throw new AssertionError("rebuildStandalone must report seedsChanged when seedBrickWeights change");
+        }
+        if (RadiantSurfaceCache.rebuildStandalone(seedWatchEntry, oneBlockSameBrick)) {
+            throw new AssertionError("Identical rebuildStandalone must report seedsChanged == false");
+        }
+        long[] lowerWatched = RadiantSurfaceCache.watchedBricksForSource(0, 6, 0);
+        boolean foundLowerNeighborBrick = false;
+        long expectedLowerBrick = BlockPos.asLong(0, 0, 0);
+        for (int i = 0; i < lowerWatched.length; i++) {
+            if (lowerWatched[i] == expectedLowerBrick) {
+                foundLowerNeighborBrick = true;
+                break;
+            }
+        }
+        if (!foundLowerNeighborBrick) {
+            throw new AssertionError("watchedBricksForSource must include ty - 1 neighbor brick below scan AABB");
+        }
+        long[] upperWatched = RadiantSurfaceCache.watchedBricksForSource(0, 3, 0);
+        boolean foundUpperNeighborBrick = false;
+        long expectedUpperBrick = BlockPos.asLong(0, 2, 0);
+        for (int i = 0; i < upperWatched.length; i++) {
+            if (upperWatched[i] == expectedUpperBrick) {
+                foundUpperNeighborBrick = true;
+                break;
+            }
+        }
+        if (!foundUpperNeighborBrick) {
+            throw new AssertionError("watchedBricksForSource must include ty + 1 neighbor brick above scan AABB");
         }
     }
 
