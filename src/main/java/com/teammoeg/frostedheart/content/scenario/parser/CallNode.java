@@ -26,11 +26,13 @@ import com.teammoeg.frostedheart.content.scenario.runner.ScenarioCommandContext;
 import com.teammoeg.frostedheart.content.scenario.runner.target.ExecuteTarget;
 
 public class CallNode implements Node {
-	String storage;
+	private final ScriptParameters arguments;
+    String storage;
 	String label;
 	String name;
 	public CallNode(String command,Map<String,String> params) {
-		storage=ScenarioUtils.getOfAlias(params,"s","storage");
+		arguments = new ScriptParameters(params);
+        storage=ScenarioUtils.getOfAlias(params,"s","storage");
 		label=ScenarioUtils.getOfAlias(params,"l","label");
 		name=ScenarioUtils.getOfAlias(params,"n","name");
 				
@@ -52,9 +54,12 @@ public class CallNode implements Node {
 
 	@Override
 	public void run(ScenarioCommandContext scenarioVM) {
-		scenarioVM.thread().addCallStack(name==null?null:new ExecuteTarget(scenarioVM.thread().getScenario().name(),name));
-		scenarioVM.thread().jump(scenarioVM.context(),storage, label);
-		
-	}
-
+		var resolved = arguments.resolve(scenarioVM);
+        if (resolved == null) return;
+        String dest = ScenarioUtils.getOfAlias(resolved, "s", "storage");
+        String target = ScenarioUtils.getOfAlias(resolved, "l", "label");
+        String back = ScenarioUtils.getOfAlias(resolved, "n", "name");
+        scenarioVM.thread().addCallStack(back == null ? null : new ExecuteTarget(scenarioVM.thread().getScenario().name(), back));
+        scenarioVM.thread().jump(scenarioVM.context(), dest, target);
+    }
 }

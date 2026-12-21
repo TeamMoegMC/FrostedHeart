@@ -1,0 +1,31 @@
+{
+  "name": "风雪中的呼号",
+  "category": "北线联络站",
+  "icon": "minecraft:compass",
+  "description": "风雪掩住了铁路。队员们必须决定先向哪座营地发报。",
+  "team": true,
+  "fallback": "team_radio#relieved",
+  "initial": "listen",
+  "stages": {
+    "listen": {
+      "description": "接通电台",
+      "triggers": [
+        {
+          "id": "radio", "name": "任意队员右键方块",
+          "condition": {"type": "interact"},
+          "script": "team_radio#call", "next": "transmit"
+        }
+      ]
+    },
+    "transmit": {
+      "description": "等待回电",
+      "triggers": [
+        {
+          "id": "reply", "name": "等待 5 秒",
+          "condition": {"type": "delay", "ticks": 100},
+          "script": "team_radio#answer"
+        }
+      ]
+    }
+  }
+}

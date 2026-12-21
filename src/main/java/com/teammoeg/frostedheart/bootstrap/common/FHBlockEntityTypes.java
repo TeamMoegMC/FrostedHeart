@@ -165,6 +165,8 @@ public class FHBlockEntityTypes {
     public static final RegistryObject<BlockEntityType<WarehouseInterfaceBlockEntity>> WAREHOUSE_INTERFACE = REGISTER.register(
             "warehouse_interface", makeType(WarehouseInterfaceBlockEntity::new, FHBlocks.WAREHOUSE_INTERFACE::get)
     );
+    public static final RegistryObject<BlockEntityType<com.teammoeg.frostedheart.content.plc.Plc>> PLC = REGISTER.register(
+            "plc", makeType(com.teammoeg.frostedheart.content.plc.Plc::new, FHBlocks.PLC::get));
     public static final RegistryObject<BlockEntityType<com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchBlockEntity>> PATTERN_WORKBENCH = REGISTER.register(
             "pattern_workbench", makeType(com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchBlockEntity::new, FHBlocks.PATTERN_WORKBENCH::get));
     public static final RegistryObject<BlockEntityType<TemperatureSensorBlockEntity>> TEMPERATURE_SENSOR = REGISTER.register(

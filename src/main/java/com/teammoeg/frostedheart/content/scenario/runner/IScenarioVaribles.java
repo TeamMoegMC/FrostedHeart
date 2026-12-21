@@ -19,12 +19,27 @@
 
 package com.teammoeg.frostedheart.content.scenario.runner;
 
-import com.teammoeg.chorda.math.evaluator.IEnvironment;
+import com.teammoeg.chorda.kscript.ScriptEnvironment;
+import com.teammoeg.chorda.kscript.ScriptValues;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 
-public interface IScenarioVaribles extends IEnvironment{
+public interface IScenarioVaribles extends ScriptEnvironment {
+    @Override default Tag resolve(String name) {
+        return name.equals("global") ? global().getExecutionData() : evalPath(name);
+    }
+
+    @Override default Tag call(String name, java.util.List<Tag> args) {
+        if (name.equals("flagCount") && args.size() == 1)
+            return net.minecraft.nbt.IntTag.valueOf(this instanceof ObjectiveVariables task
+                    ? task.flagCount(ScriptValues.text(args.get(0))) : 0);
+        return ScriptEnvironment.super.call(name, args);
+    }
+
+
+    /** Ordinary scenes already execute against the player's global store. */
+    default IScenarioVaribles global() { return this; }
 
 	CompoundTag save();
 

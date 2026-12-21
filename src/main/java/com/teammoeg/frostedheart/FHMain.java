@@ -174,8 +174,10 @@ public class FHMain {
 			CreateCompat.init();
 		//if (CompatModule.isTetraLoaded())
 		//	TetraCompat.init();
-		if (CompatModule.isFTBQLoaded())
+		if (CompatModule.isFTBQLoaded()) {
 			FHRewardTypes.init();
+            com.teammoeg.frostedheart.content.scenario.trigger.QuestConditions.register();
+        }
 		//if (CompatModule.isFTBTLoaded())
 		//	FTBTeamsEvents.init();
 		if (CompatModule.isCauponaLoaded())
@@ -231,6 +233,7 @@ public class FHMain {
 	 * @param event The event
 	 */
 	private void setup(final FMLCommonSetupEvent event) {
+        event.enqueueWork(com.teammoeg.frostedheart.content.plc.PlcDisplay::register);
 		if (CompatModule.isTetraLoaded()) event.enqueueWork(TetraStrataDrillItem::registerHeadModule);
 
         event.enqueueWork(() -> com.teammoeg.chorda.dataholders.team.CTeamDataManager.registerExtension(

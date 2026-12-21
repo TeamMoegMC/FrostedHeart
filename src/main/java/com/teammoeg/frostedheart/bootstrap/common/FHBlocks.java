@@ -2606,6 +2606,8 @@ public class FHBlocks {
                     .lang("Warehouse Interface")
                     .register();
 
+    public static final BlockEntry<com.teammoeg.frostedheart.content.plc.PlcBlock> PLC = REGISTRATE.block("plc", com.teammoeg.frostedheart.content.plc.PlcBlock::new)
+            .initialProperties(() -> Blocks.IRON_BLOCK).item().build().lang("PLC").register();
     public static final BlockEntry<TemperatureSensorBlock> TEMPERATURE_SENSOR =
             REGISTRATE.block("temperature_sensor", TemperatureSensorBlock::new)
                     .initialProperties(() -> Blocks.IRON_BLOCK)

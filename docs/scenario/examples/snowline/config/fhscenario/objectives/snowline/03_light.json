@@ -1,0 +1,35 @@
+{
+  "name": "灯火回声",
+  "category": "雪线电台",
+  "icon": "minecraft:lantern",
+  "description": "另一头有人在等你的决定。",
+  "hint": "交互一次回应，或离开当前位置超过六格去接应。",
+  "initial": "choose",
+  "stages": {
+    "choose": {
+      "description": "选择回应方式",
+      "triggers": [
+        {
+          "id": "stay",
+          "name": "留在电台值守",
+          "script": "snowline#stay",
+          "trigger": "snowline:contact",
+          "priority": 10
+        },
+        {
+          "id": "go",
+          "name": "出发接应",
+          "script": "snowline#go",
+          "condition": {
+            "type": "move",
+            "distance": 6
+          }
+        }
+      ]
+    }
+  },
+  "visible_when": {
+    "type": "flag",
+    "name": "snowline_found"
+  }
+}

@@ -19,81 +19,97 @@
 
 package com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl;
 
+import java.io.IOException;
+
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.teammoeg.chorda.client.ui.CGuiHelper;
-import com.teammoeg.frostedheart.content.scenario.client.gui.layered.PrerenderParams;
+import com.teammoeg.chorda.math.Rect;
+import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.RenderParams;
-import com.teammoeg.frostedheart.content.scenario.client.gui.layered.RenderableContent;
 
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.SimpleTexture;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.util.Mth;
 
-public class GLImageContent extends GLLayerContent {
-	public ResourceLocation showingImage;
-	public TypedDynamicTexture texture;
-	int u, v, uw, uh, tw, th;
+/** A layer-owned texture. Source coordinates are image pixels, destinations are canvas units. */
+public final class GLImageContent extends GLLayerContent {
+	private final LayerTexture texture;
+	private final Rect destination, source;
+	private final float opacity;
+	private int version = -1;
 
-	public GLImageContent(float x, float y, float width, float height, int z, ResourceLocation showingImage, int u, int v, int uw, int uh, int tw, int th) {
-		super(x, y, width, height, z);
-		this.showingImage = showingImage;
-		this.u = u;
-		this.v = v;
-		this.uw = uw;
-		this.uh = uh;
-		this.tw = tw;
-		this.th = th;
+	public GLImageContent(ResourceLocation image, Rect destination, Rect source, int z, float opacity) {
+		super(z);
+		this.texture = new LayerTexture(image);
+		this.destination = destination;
+		this.source = source;
+		this.opacity = Mth.clamp(opacity, 0, 1);
 	}
 
 	@Override
-	public RenderableContent copy() {
-		return new GLImageContent(x, y, width, height, z, showingImage, u, v, uw, uh, tw, th);
+	protected void renderContents(RenderParams params) {
+		if (opacity <= 0) return;
+		if (version != resourceVersion) {
+			texture.reload();
+			version = resourceVersion;
+		}
+		if (texture.width == 0 || texture.height == 0) return;
+
+		int sx = source.getX(), sy = source.getY();
+		int sw = source.getW() < 0 ? texture.width : source.getW();
+		int sh = source.getH() < 0 ? texture.height : source.getH();
+		int left = Math.max(0, sx), top = Math.max(0, sy);
+		int right = Math.min(texture.width, sx + sw), bottom = Math.min(texture.height, sy + sh);
+		if (left >= right || top >= bottom) return;
+
+		// Clip out-of-bounds source pixels without repeating or stretching the visible part.
+		float scaleX = width(destination.getW()) / sw, scaleY = height(destination.getH()) / sh;
+		var pose = params.graphics.pose();
+		pose.translate(destination.getX() + (left - sx) * scaleX, destination.getY() + (top - sy) * scaleY, 0);
+		pose.scale(scaleX, scaleY, 1);
+		RenderSystem.setShaderTexture(0, texture.getId());
+		CGuiHelper.blit(pose, 0, 0, right - left, bottom - top, left, top, right - left, bottom - top,
+				texture.width, texture.height, opacity * params.opacity);
 	}
 
 	@Override
-	public void renderContents(RenderParams params) {
-		//RenderSystem.colorMask(false, false, false, false);
-		if(texture==null) {
-			if(showingImage!=null) {
-				
-				CGuiHelper.bindTexture(showingImage);
-				CGuiHelper.blit(params.getMatrixStack(), params.getContentX(), params.getContentY(), params.getContentWidth(), params.getContentHeight(), u, v, uw, uh, tw, th, params.getOpacity());
+	public void close() {
+		texture.releaseId();
+		version = -1;
+	}
+
+	/** Capture dimensions during vanilla decoding so cropping needs no second decode or GPU readback. */
+	private static final class LayerTexture extends SimpleTexture {
+		private int width, height;
+
+		LayerTexture(ResourceLocation image) {
+			super(image);
+		}
+
+		void reload() {
+			try {
+				load(Minecraft.getInstance().getResourceManager());
+			} catch (IOException e) {
+				width = height = 0;
+				releaseId();
+				FHMain.LOGGER.error("Could not load scenario image {}", location, e);
 			}
-		}else {
-			texture.draw(params.getGuiGraphics(), params.getContentX(), params.getContentY(), params.getContentWidth(), params.getContentHeight(), u, v, uw, uh, params.getOpacity());
+		}
 
-			//texture.bind();
-			//CGuis.blit(params.getMatrixStack(), params.getContentX(), params.getContentY(), params.getContentWidth(), params.getContentHeight(), u, v, uw, uh, tw, th, params.getOpacity());
+		@Override
+		protected TextureImage getTextureImage(ResourceManager manager) {
+			var image = super.getTextureImage(manager);
+			try {
+				var pixels = image.getImage();
+				width = pixels.getWidth();
+				height = pixels.getHeight();
+			} catch (IOException e) {
+				// SimpleTexture.load propagates the stored exception via throwIfError().
+				width = height = 0;
+			}
+			return image;
 		}
 	}
-
-
-	public GLImageContent(ResourceLocation showingImage, float x, float y, float w, float h, int u, int v, int uw, int uh, int tw, int th) {
-		super(x, y, w, h);
-		this.showingImage = showingImage;
-		this.u = u;
-		this.v = v;
-		this.uw = uw;
-		this.uh = uh;
-		this.tw = tw;
-		this.th = th;
-	}
-
-	public GLImageContent(ResourceLocation showingImage, int uw, int uh, int tw, int th) {
-		super(0, 0, -1, -1);
-		this.showingImage = showingImage;
-		this.u = 0;
-		this.v = 0;
-		this.uw = uw;
-		this.uh = uh;
-		this.tw = tw;
-		this.th = th;
-	}
-
-	@Override
-	public void tick() {
-	}
-
-	@Override
-	public void prerender(PrerenderParams params) {
-
-	}
-
 }

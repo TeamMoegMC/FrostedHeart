@@ -122,6 +122,9 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("trade_update", TradeUpdatePacket.class);
 
         //Scenario Messages
+        registerMessage("scenario_dialog_state", C2SDialogState.class);
+        registerMessage("objective_snapshot", com.teammoeg.frostedheart.content.scenario.objectives.ObjectivePackets.Snapshot.class);
+        registerMessage("objective_action", com.teammoeg.frostedheart.content.scenario.objectives.ObjectivePackets.Action.class);
         registerMessage("scenario_client_op", C2SScenarioResponsePacket.class);
         registerMessage("scenario_server_command", S2CScenarioCommandPacket.class);
         registerMessage("scenario_scene", S2CSenarioScenePacket.class);
@@ -219,6 +222,7 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("station_supply_snapshot", com.teammoeg.frostedheart.content.space.communications.StationSupplySnapshotPacket.class);
         registerMessage("station_credit_request", com.teammoeg.frostedheart.content.space.communications.StationCreditRequestPacket.class);
         registerMessage("station_credit_sync", com.teammoeg.frostedheart.content.space.communications.StationCreditSyncPacket.class);
+        registerMessage("plc_apply", com.teammoeg.frostedheart.content.plc.PlcApply.class);
         registerMessage("town_snapshot_request", com.teammoeg.frostedheart.content.town.network.TownSnapshotRequestPacket.class);
         registerMessage("infrared_continue_c2s", FHContinueInfraredViewPacket.class);
         registerMessage("stratadrill_work", StrataDrillWorkPacket.class);

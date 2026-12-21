@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 import com.teammoeg.chorda.io.SerializeUtil;
+import com.teammoeg.frostedheart.content.scenario.client.dialog.ImageScreenDialog;
 import com.teammoeg.chorda.network.CMessage;
 import com.teammoeg.frostedheart.content.scenario.client.ClientScene;
 import com.teammoeg.frostedheart.content.scenario.client.FHScenarioClient;
@@ -52,6 +53,8 @@ public record S2CScenarioCommandPacket(int runid,String commandName, Map<String,
         	//System.out.println(this);
         	ClientScene.INSTANCE.curRunId=runid;
             FHScenarioClient.callCommand(commandName, ClientScene.INSTANCE, params);
+            if ("fullscreendialog".equals(commandName) && params.containsKey("$dialog"))
+                ImageScreenDialog.bind(java.util.UUID.fromString(params.get("$dialog")));
         });
         context.get().setPacketHandled(true);
     }

@@ -1,0 +1,105 @@
+{
+  "name": "沿线巡查",
+  "category": "雪线电台",
+  "icon": "minecraft:leather_boots",
+  "description": "信号来自北线。沿着旧电缆寻找断点。",
+  "hint": "先等两秒，再任选两项。距离从本阶段起点计算。",
+  "initial": "check",
+  "stages": {
+    "check": {
+      "description": "检查线路",
+      "triggers": [
+        {
+          "id": "check",
+          "name": "巡查准备",
+          "script": "snowline#check",
+          "condition": {
+            "type": "and",
+            "conditions": [
+              {
+                "type": "delay",
+                "ticks": 40,
+                "display": "必做 · 电台预热"
+              },
+              {
+                "type": "at_least",
+                "count": 2,
+                "accumulate": true,
+                "conditions": [
+                  {
+                    "type": "delay",
+                    "ticks": 120,
+                    "display": "守听六秒"
+                  },
+                  {
+                    "type": "move",
+                    "distance": 5,
+                    "display": "离开起点超过五格"
+                  },
+                  {
+                    "trigger": "snowline:contact"
+                  }
+                ]
+              }
+            ]
+          },
+          "progress": "{count}/{required}",
+          "next": "walk"
+        }
+      ]
+    },
+    "walk": {
+      "description": "沿线前进",
+      "triggers": [
+        {
+          "id": "note",
+          "name": "收到短讯",
+          "script": "snowline#note",
+          "condition": {
+            "type": "delay",
+            "ticks": 40
+          },
+          "mode": "event",
+          "priority": 5
+        },
+        {
+          "id": "walk",
+          "name": "离开巡查点超过八格",
+          "script": "snowline#walk",
+          "condition": {
+            "type": "move",
+            "distance": 8
+          },
+          "progress": "{distance} 格"
+        }
+      ]
+    }
+  },
+  "visible_when": {
+    "type": "and",
+    "conditions": [
+      {
+        "type": "flag",
+        "name": "snowline_answered"
+      },
+      {
+        "type": "at_least",
+        "count": 2,
+        "accumulate": true,
+        "conditions": [
+          {
+            "type": "delay",
+            "ticks": 100
+          },
+          {
+            "type": "move",
+            "distance": 3
+          },
+          {
+            "trigger": "snowline:contact"
+          }
+        ]
+      }
+    ]
+  }
+}

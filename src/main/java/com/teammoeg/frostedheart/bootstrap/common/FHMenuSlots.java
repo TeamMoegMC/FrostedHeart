@@ -38,6 +38,27 @@ import net.minecraftforge.fml.common.Mod;
 
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.MOD)
 public class FHMenuSlots {
+    /** Long, immutable strings used by PLC menus, including source above the NBT string limit. */
+    private static final NetworkEncoder<String> PLC_TEXT_ENCODER = new NetworkEncoder<>() {
+        @Override public String read(net.minecraft.network.FriendlyByteBuf buf) { return buf.readUtf(262144); }
+        @Override public void write(net.minecraft.network.FriendlyByteBuf buf, String value) { buf.writeUtf(value, 262144); }
+    };
+    public static final OtherDataSlotEncoder<String> PLC_TEXT = new OtherDataSlotEncoder<>() {
+        @Override public String copy(String value) { return value; }
+        @Override public String getDefault() { return ""; }
+        @Override public NetworkEncoder<String> getEncoder() { return PLC_TEXT_ENCODER; }
+    };
+
+    public static final NetworkEncoder<net.minecraft.nbt.CompoundTag> PLC_CHANNELS_ENCODER =
+        new NetworkEncoder<>() {
+            @Override public net.minecraft.nbt.CompoundTag read(net.minecraft.network.FriendlyByteBuf buf) { return buf.readNbt(); }
+            @Override public void write(net.minecraft.network.FriendlyByteBuf buf, net.minecraft.nbt.CompoundTag value) { buf.writeNbt(value); }
+        };
+    public static final OtherDataSlotEncoder<net.minecraft.nbt.CompoundTag> PLC_CHANNELS_SLOT = new OtherDataSlotEncoder<>() {
+        @Override public net.minecraft.nbt.CompoundTag copy(net.minecraft.nbt.CompoundTag value) { return value.copy(); }
+        @Override public net.minecraft.nbt.CompoundTag getDefault() { return new net.minecraft.nbt.CompoundTag(); }
+        @Override public NetworkEncoder<net.minecraft.nbt.CompoundTag> getEncoder() { return PLC_CHANNELS_ENCODER; }
+    };
     public static final NetworkEncoder<net.minecraft.nbt.CompoundTag> WORKSHOP_CONFIGURATION_ENCODER =
         CCustomMenuSlot.Encoders.codec(net.minecraft.nbt.CompoundTag.CODEC);
     public static final OtherDataSlotEncoder<net.minecraft.nbt.CompoundTag> WORKSHOP_CONFIGURATION_SLOT = new OtherDataSlotEncoder<>() {
@@ -153,5 +174,7 @@ public class FHMenuSlots {
 		event.getRegistry().register(SIMPLE_ITEM_KEY_ENCODER);
 		event.getRegistry().register(WAREHOUSE_INTERFACE_TRANSPORT_VIEW_ENCODER);
 		event.getRegistry().register(P2P_TERMINAL_MENU_VIEW_ENCODER);
+        event.getRegistry().register(PLC_TEXT_ENCODER);
+        event.getRegistry().register(PLC_CHANNELS_ENCODER);
 	}
 }

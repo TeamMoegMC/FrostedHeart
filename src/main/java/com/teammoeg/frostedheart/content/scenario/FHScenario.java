@@ -53,7 +53,6 @@ import com.teammoeg.frostedheart.content.scenario.parser.providers.ScenarioProvi
 import com.teammoeg.frostedheart.content.scenario.runner.ScenarioCommandContext;
 import com.teammoeg.frostedheart.content.scenario.runner.ScenarioConductor;
 import com.teammoeg.frostedheart.content.scenario.runner.ScenarioContext;
-import com.teammoeg.frostedheart.content.scenario.runner.trigger.IVarTrigger;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -64,28 +63,12 @@ public class FHScenario {
 	static Marker MARKER = MarkerManager.getMarker("Scenario Conductor");
 	public static ScenarioExecutor<ScenarioCommandContext> server = new ScenarioExecutor<>(ScenarioCommandContext.class);
 	private static final List<ScenarioProvider> scenarioProviders = new ArrayList<>();
-	public static Map<Player,Map<EventTriggerType,List<IVarTrigger>>> triggers=new HashMap<>();
 	//private static Map<ServerPlayerEntity,ScenarioConductor> runners=new HashMap<>();
 	public static void startFor(ServerPlayer pe,String lang) {
 		ScenarioConductor sr = get(pe);
 		FHMain.LOGGER.debug(MARKER, "From saved: "+pe.getLanguage()+" From packet: "+lang);
 		sr.init(pe,lang);
-		
-
-		sr.run("init");
-	}
-	public static void addVarTrigger(Player pe,EventTriggerType type,IVarTrigger trig) {
-		triggers.computeIfAbsent(pe,k->new HashMap<>()).computeIfAbsent(type, k->new ArrayList<>()).add(trig);
-	}
-	public static void trigVar(Player pe,EventTriggerType type) {
-		Map<EventTriggerType,List<IVarTrigger>> me=triggers.get(pe);
-		if(me!=null) {
-			List<IVarTrigger> le=me.get(type);
-			le.removeIf(t->{
-				t.trigger();
-				return !t.canStillTrig();
-			});
-		}
+		sr.enableActs();
 	}
 	public static final ScenarioParser parser = new ScenarioParser();
 	static File scenarioPath = new File(FMLPaths.CONFIGDIR.get().toFile(), "fhscenario");
@@ -151,8 +134,19 @@ public class FHScenario {
 	}
 
 	public static void callClientCommand(String name, ScenarioCommandContext runner, Map<String, String> params) {
-		FHNetwork.INSTANCE.sendPlayer((ServerPlayer) runner.context().player(),
-				new S2CScenarioCommandPacket(runner.thread().getRunId(),name.toLowerCase(), params));
+        ServerPlayer player = (ServerPlayer) runner.context().player();
+        if (name.equalsIgnoreCase("fullScreenDialog") || name.equalsIgnoreCase("hudDialog")) {
+            if (runner.thread().scene().isSlient()) return;
+            Integer show = server.castParamType(runner, params, Integer.class, (Integer) null, "show");
+            if (show != null) {
+                if (show > 0 && name.equalsIgnoreCase("fullScreenDialog")) {
+                    params = new HashMap<>(params);
+                    params.put("$dialog", DialogFreeze.open(player).toString());
+                } else DialogFreeze.release(player);
+            }
+        }
+        FHNetwork.INSTANCE.sendPlayer(player,
+                new S2CScenarioCommandPacket(runner.thread().getRunId(), name.toLowerCase(java.util.Locale.ROOT), params));
 	}
 
 	public static void callClientCommand(String name, ScenarioCommandContext runner, String... params) {
@@ -161,8 +155,7 @@ public class FHScenario {
 			data.put(params[i * 2], params[i * 2 + 1]);
 		}
 
-		FHNetwork.INSTANCE.sendPlayer((ServerPlayer) runner.context().player(),
-				new S2CScenarioCommandPacket(runner.thread().getRunId(),name.toLowerCase(), data));
+        callClientCommand(name, runner, data);
 	}
 
 	public static void registerClientDelegate(Class<?> cls) {
