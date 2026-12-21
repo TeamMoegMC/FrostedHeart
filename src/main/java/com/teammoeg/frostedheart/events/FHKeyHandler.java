@@ -27,6 +27,7 @@ import com.teammoeg.frostedheart.content.climate.network.C2SOpenClothesScreenMes
 import com.teammoeg.frostedheart.content.climate.render.InfraredViewRenderer;
 import com.teammoeg.frostedheart.content.health.network.C2SOpenNutritionScreenMessage;
 import com.teammoeg.frostedheart.content.scenario.client.ClientScene;
+import com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveScreen;
 import com.teammoeg.frostedheart.content.town.render.RoomZoneRenderer;
 import com.teammoeg.frostedheart.content.town.render.SpaceOutlineRenderer;
 import com.teammoeg.frostedheart.content.ui.wheelmenu.WheelMenuRenderer;
@@ -39,19 +40,28 @@ import org.lwjgl.glfw.GLFW;
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public class FHKeyHandler {
 
+    /** Consume Scenario bindings on the device that produced the click. */
+    private static boolean handleScenarioClick() {
+        if (FHKeyMappings.objectives.get().consumeClick()) {
+            ObjectiveScreen.open();
+            return true;
+        }
+        if (FHKeyMappings.key_skipDialog.get().consumeClick() && ClientScene.INSTANCE != null)
+            ClientScene.INSTANCE.sendContinuePacket(true);
+        return false;
+    }
+
+    @SubscribeEvent
+    public static void onScenarioMouse(InputEvent.MouseButton.Post event) {
+        if (event.getAction() == GLFW.GLFW_PRESS && (FHKeyMappings.objectives.get().matchesMouse(event.getButton())
+                || FHKeyMappings.key_skipDialog.get().matchesMouse(event.getButton())))
+            handleScenarioClick();
+    }
+
     @SubscribeEvent
     public static void onClientKey(InputEvent.Key event) {
         if (event.getAction() == GLFW.GLFW_PRESS) {
-            if (FHKeyMappings.objectives.get().consumeClick()) {
-                com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveScreen.open();
-                return;
-            }
-            // skip scenario dialog
-            if (FHKeyMappings.key_skipDialog.get().consumeClick()) {
-                if (ClientScene.INSTANCE != null)
-                    ClientScene.INSTANCE.sendContinuePacket(true);
-                //event.setCanceled(true);
-            }
+            if (handleScenarioClick()) return;
 
             // toggle infrared view
             if (CompatModule.isLdLibLoaded() && FHKeyMappings.key_InfraredView.get().consumeClick()) {

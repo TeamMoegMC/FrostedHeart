@@ -1,6 +1,6 @@
 # Scenario Cookbook · 剧情任务创作手册
 
-> 版本　Current · 2026-12-16 对照工作区源码核订，示例未经游戏实测。
+> 版本　Current · 2026-12-22 核对单参数表达式和 `LayerManager` 整幅画面淡变，手册示例未经游戏实测。
 >
 > 范围　Frosted Heart 的个人任务、团队剧情、KS 语言、演出与 FTB Quests 联动。`Scripts/town_scenarios` 属于独立的城镇模拟系统。
 >
@@ -113,14 +113,14 @@
 @label name=take_hill
 @er
 @fullScreenDialog show=0
-@eval v=route s="hill"
+@eval exp="route = 'hill'"
 @objectiveHint text="带上灯，离开现在的位置超过 6 格。"
 @end next=hill
 
 @label name=stay_here
 @er
 @fullScreenDialog show=0
-@eval v=route s="platform"
+@eval exp="route = 'platform'"
 @objectiveHint text="等 3 秒，再右键任意方块发信号。"
 @end
 
@@ -304,7 +304,7 @@
 ```text
 @if exp="!ticketGiven"
 @giveItem i=minecraft:paper c=1
-@eval v=ticketGiven exp=1
+@eval exp="ticketGiven = 1"
 @endif
 @save name=ticket_back
 @hudDialog show=1
@@ -519,6 +519,8 @@ FTBQ 进度属于队伍，绑定个人任务也可能使队友的对应任务完
 | 任务 | `force_focus` 默认 `false` | 个人任务在追踪时强制专注，团队任务从解锁起持续吸纳未专注的合资格队员 |
 | 任务 | `participant_flag` 默认空串 | 团队剧情参与者所需的玩家标记，空串表示不要求标记 |
 | 任务 | `ftb_quest`、`fallback` 默认空串 | 联动任务 ID、强制完成后的脚本入口，两者可以单独配置 |
+| 任务、触发条目 | `rewards` 默认空数组 | 任务完成或条目被选中时写入同一任务的[奖励收件箱](stages.md#任务和触发器奖励)，支持 `experience`、`item`、`command` 混排 |
+| 任务、触发条目 | `reward_mode` 任务默认 `per_player`，条目默认沿用任务 | 团队任务按当时成员每人一份，或用 `team_once` 让全队共享一份 |
 | 阶段 | `description` 默认空串，`triggers` 必填 | 当前步骤说明和非空数组 |
 | 条目 | `id` 必填 | 阶段内唯一的非空字符串，存档据此区分进度 |
 | 条目 | `condition`、`trigger`、直接写 `type` 三选一 | 内联条件、复用已登记定义、平铺条件。推荐前两种 |
@@ -664,8 +666,8 @@ FTBQ 条件需要安装 FTB Quests，否则含这些条件的定义无法加载�
 
 ```text
 # 名字和内容放在同一行，末尾等待
-@eval v=speaker s="夜班站长"
-&6[emb v=speaker]&r：“这里是白桦站。”[l]
+@eval exp="speaker = '夜班站长'"
+&6[emb exp=speaker]&r：“这里是白桦站。”[l]
 [er][hudDialog show=1]值班记录 [sharp]17[r]
 原文写着 \[已签收]，落款是 \@北坡。[l]
 ```
@@ -697,7 +699,7 @@ FTBQ 条件需要安装 FTB Quests，否则含这些条件的定义无法加载�
 第一章已把路线存入 `route`。下面两行是同一效果的两种写法，变量取 `hill` 时都显示“北坡信号已收到。”。
 
 ```text
-&6{lantern.route.[emb v=route]}&r[l]
+&6{lantern.route.[emb exp=route]}&r[l]
 &6{[if exp="route == 'hill'"]lantern.route.hill[else]lantern.route.platform[endif]}&r[l]
 ```
 
@@ -724,13 +726,15 @@ FTBQ 条件需要安装 FTB Quests，否则含这些条件的定义无法加载�
 
 ### 变量、作用域与类型
 
+`eval` 和 `emb` 都只接受一个非空的 `exp` 参数。把赋值、复制和格式化写进表达式。旧脚本中的 `v`、`var`、`s`、`v2` 和 `format` 等额外参数会导致解析失败。
+
 | 写法 | 含义 |
 | --- | --- |
-| `@eval v=total exp="2+3"` | 计算表达式并赋值。`v` 也写作 `var` |
-| `@eval v=route s="hill"` | 保存字面文本，`s` 别名 `str`。`@set v=route val=hill` 也写入字符串 |
-| `@eval v=copy v2=route` | 复制值，`v2` 别名 `var2`。多种来源并存时优先级为 `v2`、`s`、`exp` |
-| `@eval exp="a = 2; b = a + 1"` | 无目标变量时执行短语句，也接受 `script`、`code` 或 `s` |
-| `[emb exp="total / 3" format="%.2f"]` | 表达式求值一次。可用 `v` 或 `var` 取值，默认 `%s`，`%03d` 补零，`%b` 输出真值 |
+| `@eval exp="total = 2 + 3"` | 计算表达式并赋值 |
+| `@eval exp="route = 'hill'"` | 保存字面文本 |
+| `@eval exp="copy = route"` | 复制变量的值 |
+| `@eval exp="a = 2; b = a + 1"` | 依次执行多条语句 |
+| `[emb exp="String(total).padStart(3, '0')"]` | 把非负整数转成文本，左侧补零至至少三位 |
 | `route`、`ticket.rows[0]` | 当前任务局部变量，跨阶段保留。团队任务内全队共享，个人任务与个人插段中各自保存 |
 | `global.route`、`global['route']` | 团队脚本使用团队全局，个人脚本使用玩家全局。不同任务共享各自的全局表 |
 | `global.flags.x` | 团队脚本只读写团队标记，也可用 `flags.x`。个人脚本读取个人或团队任一为真，写入只改个人。个人任务中单写 `flags.x` 仍是局部字段 |
@@ -761,7 +765,7 @@ for (let i = 0; i < ticket.rows.length; i++) {
     ticket.total += Number(ticket.rows[i]);
 }
 @endscript
-票孔总数 [emb v=ticket.total format=%03d][l]
+票孔总数 [emb exp="String(ticket.total).padStart(3, '0')"][l]
 ```
 
 脚本支持 `//`、`/* ... */`、函数和流程控制。花括号内的 `let` 仅在当前块及其闭包中可见，`var` 属于所在函数或顶层。字符串中的剧情标记按原文处理，块内不执行剧情指令。
@@ -851,7 +855,7 @@ for (let i = 0; i < ticket.rows.length; i++) {
 @label name=define_radio
 @macro name=radio
 @if exp="mp.text"
-&6[emb v=mp.who]&r　[emb v=mp.text][l][r]
+&6[emb exp=mp.who]&r　[emb exp=mp.text][l][r]
 @endif
 @endmacro
 ```
@@ -969,9 +973,9 @@ for (let i = 0; i < ticket.rows.length; i++) {
 
 | `trans` | 新画面 | 旧画面 |
 | --- | --- | --- |
-| `fadein` | 从透明到正常 | 留在下方，结束后移除 |
-| `fadeout` | 先画在下方 | 盖在上方逐渐淡出 |
-| `crossfade` | 逐渐显现 | 同时逐渐淡出 |
+| `fadein` | 淡入，适合添加内容 | 逐渐退去 |
+| `fadeout` | 逐渐显现 | 淡出，适合移除内容 |
+| `crossfade` | 淡入，适合整幅替换 | 同时淡出 |
 | `up` | 从下边进入 | 向上退出 |
 | `down` | 从上边进入 | 向下退出 |
 | `right` | 从右边进入 | 向左退出 |
@@ -983,7 +987,9 @@ for (let i = 0; i < ticket.rows.length; i++) {
 
 `right` 把整幅新画面从右边推入，`overright` 让新画面的左半边先露出来。后者只改变裁剪范围，画面中的字不会移动或压缩，适合表现路线逐渐点亮。
 
-淡变作用在每个元素上。设进度为 `p`，取值 0 到 1。淡入时元素原有透明度乘 `p`，淡出时乘 `1 − p`。例如 `opacity=0.6` 的图片淡入到一半，实际透明度为 0.3。旧画面还在下方时，半透明元素可能看起来更浓。要让整个画面淡回游戏世界，先从新画面移除所有元素，再用 `fadeout` 提交。
+三种淡变使用相同的整幅画面混合规则，名称表达脚本意图。每帧先在同一背景上分别合成前后两幅画面，再按进度混合。令 `p` 为已过客户端 tick 数（含帧间小数）除以总时长，范围为 0 到 1。每个颜色通道的结果是 `旧画面 × (1 − p) + 新画面 × p`。元素的 `opacity`、遮挡和裁剪在各自画面内生效。两幅画面中相同的像素会保持原色。
+
+分格揭幕时保留底图和其他遮罩，只用 `@freeLayer` 移除要揭开的遮罩，再用 `@showLayer trans=fadeout t=20` 提交。若要淡回游戏世界，先移除所有元素再提交。需要让前一句对白与淡变同时进行时，可以在提交后写对白，下一次 `@startLayer` 前写 `@wtr`，避免玩家快速翻页时截断前一镜。
 
 ### 画面与脚本怎样同步
 

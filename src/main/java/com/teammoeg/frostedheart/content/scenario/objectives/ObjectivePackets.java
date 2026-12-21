@@ -30,7 +30,8 @@ public final class ObjectivePackets {
             if (player != null) ctx.enqueueWork(() -> {
                 var owner = FHScenario.getNullable(player);
                 if (owner == null) return;
-                if (action.equals("track") || action.equals("archive") || action.equals("focus") || action.equals("unfocus"))
+                if (action.equals("track") || action.equals("archive") || action.equals("claim")
+                        || action.equals("focus") || action.equals("unfocus"))
                     owner.objectives.action(id, action);
                 else owner.objectives.debugAction(player, id, action);
             });

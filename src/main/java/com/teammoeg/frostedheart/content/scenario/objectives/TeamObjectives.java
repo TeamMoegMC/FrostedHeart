@@ -134,7 +134,7 @@ public final class TeamObjectives implements SpecialData {
     void reset(String id) {
         remove(id);
         var state = state(id);
-        for (String key : Set.copyOf(state.getAllKeys())) state.remove(key);
+        for (String key : Set.copyOf(state.getAllKeys())) if (!key.equals("inbox")) state.remove(key);
         bindings.remove(id);
         state.putString("resetId", UUID.randomUUID().toString());
         generation++;

@@ -25,6 +25,7 @@ import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import com.teammoeg.frostedheart.FHNetwork;
+import com.teammoeg.frostedheart.bootstrap.client.FHKeyMappings;
 import com.teammoeg.frostedheart.content.scenario.DialogFreeze;
 import com.teammoeg.frostedheart.content.scenario.network.C2SDialogState;
 
@@ -108,11 +109,26 @@ public class ImageScreenDialog extends Screen implements IScenarioDialog {
 		matrixStack.pose().popPose();
         var vote = ObjectiveScreen.teamNotice();
         if (vote != null) matrixStack.drawCenteredString(font, vote, width / 2, 24, 0xffffce83);
+        ObjectiveScreen.drawFullScreenSkip(matrixStack, font);
 		if(escapes!=MAX_ESCAPE) {
 			matrixStack.drawString(this.minecraft.font, Lang.translateMessage("escape_count",escapes), 10, 10, 0xFFAAAAAA);
 		}
 	}
 
+
+    /** The in-game key mapping does not receive clicks while this screen owns input. */
+    private boolean skipDialogue(boolean matches) {
+        var key = FHKeyMappings.key_skipDialog.get();
+        if (!matches || !key.getKeyModifier().isActive(key.getKeyConflictContext())) return false;
+        ClientScene.INSTANCE.sendContinuePacket(true);
+        return true;
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scan, int modifiers) {
+        return skipDialogue(FHKeyMappings.key_skipDialog.get().matches(key, scan))
+                || super.keyPressed(key, scan, modifiers);
+    }
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
@@ -127,11 +143,12 @@ public class ImageScreenDialog extends Screen implements IScenarioDialog {
 			 int dx=(int) (mouseX-x);
 			 if(dx>0&&dx<crlen) {
                  var style = font.getSplitter().componentStyleAtWidth(line.asFinished(), dx);
-                 return FHScenarioClient.clickLink(style) || this.handleComponentClicked(style);
+                 if (FHScenarioClient.clickLink(style) || this.handleComponentClicked(style)) return true;
 
 			 }
 		}
-		return super.mouseClicked(mouseX, mouseY, button);
+		return skipDialogue(FHKeyMappings.key_skipDialog.get().matchesMouse(button))
+				|| super.mouseClicked(mouseX, mouseY, button);
 	}
 
     @Override

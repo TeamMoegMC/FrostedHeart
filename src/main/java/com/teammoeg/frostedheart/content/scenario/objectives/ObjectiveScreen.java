@@ -24,13 +24,20 @@ import com.teammoeg.chorda.client.icon.CIcons;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.bootstrap.client.FHKeyMappings;
+import com.teammoeg.frostedheart.content.scenario.client.ClientScene;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.locale.Language;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -45,6 +52,7 @@ public final class ObjectiveScreen extends PrimaryLayer {
     private static CompoundTag data = new CompoundTag();
     private static boolean received, debug, all;
     private static List<String> journal = List.of(), archives = List.of(), tracked = List.of();
+    private static HudLayout layout;
     private final TaskList tasks = new TaskList();
     private final Details details = new Details();
     private CompoundTag displayed = data;
@@ -91,8 +99,14 @@ public final class ObjectiveScreen extends PrimaryLayer {
                 player.displayClientMessage(tr(row.getString("status")).copy().append(" · " + row.getString("name")), true);
         }
         data = next;
-        // The saved story queue comes first, followed by available tasks in ID order.
+        rebuildLists(stories);
+        received = true;
+    }
+
+    /** Pin inboxes without changing the story queue or the active tracking selection. */
+    private static void rebuildLists(ListTag stories) {
         var ids = new java.util.LinkedHashSet<String>();
+        data.getAllKeys().stream().filter(id -> unclaimed(data.getCompound(id))).sorted().forEach(ids::add);
         for (Tag id : stories) ids.add(id.getAsString());
         data.getAllKeys().stream().sorted(Comparator
                 .comparingInt((String id) -> order(data.getCompound(id)))
@@ -100,11 +114,11 @@ public final class ObjectiveScreen extends PrimaryLayer {
         journal = all ? List.copyOf(ids) : ids.stream().filter(id -> !data.getCompound(id).getBoolean("archived")).toList();
         archives = ids.stream().filter(id -> data.getCompound(id).getBoolean("archived")).toList();
         tracked = ids.stream().filter(id -> data.getCompound(id).getBoolean("tracked")).toList();
-        received = true;
     }
 
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         data = new CompoundTag();
+        layout = null;
         journal = archives = tracked = List.of();
         received = debug = all = false;
     }
@@ -127,34 +141,107 @@ public final class ObjectiveScreen extends PrimaryLayer {
         return notice;
     }
 
+    /** Wrap the tracked snapshot once, keeping trigger progress out of the task text's width budget. */
+    private record HudLayout(CompoundTag row, int width, Language language, List<FormattedCharSequence> lines) {
+        static HudLayout wrap(Font font, CompoundTag row, int width) {
+            var text = Component.empty().append(Component.literal(row.getString("name"))
+                    .withStyle(s -> s.withColor(GOLD & 0xffffff)));
+            String hint = row.getString("hint"), stage = row.getString("stage");
+            if (!hint.isBlank()) text.append("\n").append(hint);
+            if (!stage.isBlank() && !stage.equals(hint)) text.append("\n").append(stage);
+            for (Tag tag : row.getList("lines", Tag.TAG_COMPOUND)) {
+                var goal = (CompoundTag) tag;
+                if (goal.getBoolean("done")) continue;
+                text.append("\n").append(label(goal));
+                String progress = goal.getString("progress");
+                if (!progress.isBlank())
+                    text.append("\n").append(Component.literal(progress).withStyle(s -> s.withColor(CYAN & 0xffffff)));
+                break;
+            }
+            return new HudLayout(row, width, Language.getInstance(), font.split(text, width - 12));
+        }
+    }
+
+    /** Use the controls screen's localized binding, including mouse buttons and Forge modifiers. */
+    private static Component shortcut(KeyMapping key) {
+        return Component.empty().append(Component.literal("[").append(key.getTranslatedKeyMessage()).append("] ")
+                .withStyle(s -> s.withColor(GOLD & 0xffffff))).append(Component.translatable(key.getName()));
+    }
+
+    private static void drawShortcut(GuiGraphics g, Font font, Component text, int width, int x, int y) {
+        g.fill(x, y, x + width, y + font.lineHeight + 6, 0xb013202b);
+        g.drawString(font, text, x + 5, y + 3, PAPER);
+    }
+
+    /** Draw above the full-screen scene, which covers the normal in-world HUD. */
+    public static void drawFullScreenSkip(GuiGraphics g, Font font) {
+        var skip = shortcut(FHKeyMappings.key_skipDialog.get());
+        int width = font.width(skip) + 10;
+        drawShortcut(g, font, skip, width, g.guiWidth() - width - 6, 6);
+    }
+
     @SubscribeEvent public static void hud(RenderGuiEvent.Post event) {
         var mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui) return;
-        var g = event.getGuiGraphics();
-        var notice = teamNotice();
-        if (notice != null && (mc.screen == null || mc.screen instanceof net.minecraft.client.gui.screens.ChatScreen))
-            g.drawCenteredString(mc.font, notice, g.guiWidth() / 2, 46, GOLD);
-        if (mc.screen != null) return;
-        int y = 12, x = 6;
-        for (String id : tracked) {
-            var row = data.getCompound(id);
-            String text = row.getString("stage");
-            String progress = "";
-            for (Tag tag : row.getList("lines", Tag.TAG_COMPOUND)) {
-                var goal = (CompoundTag)tag;
-                if (goal.getBoolean("done")) continue;
-                text = label(goal);
-                progress = mc.font.plainSubstrByWidth(goal.getString("progress"), 132);
-                break;
+        if (mc.screen != null && !(mc.screen instanceof ChatScreen)) return;
+        var scene = ClientScene.INSTANCE;
+        var row = mc.screen == null && !tracked.isEmpty() ? data.getCompound(tracked.get(0)) : null;
+        boolean skip = mc.screen == null && scene != null && scene.hasHudDialogue();
+        boolean actTitle = scene != null && (scene.getCurrentActTitle() != null || scene.getCurrentActSubtitle() != null);
+        drawHud(event.getGuiGraphics(), mc.font, row, skip, actTitle, teamNotice());
+    }
+
+    /** Keep both shortcuts below the card, with skip first when dialogue is playing. */
+    private static void drawHud(GuiGraphics g, Font font, CompoundTag row, boolean showSkip, boolean actTitle, Component notice) {
+        int y = 20, x = 6, right = x;
+        boolean belowTitle = false;
+        if (row != null) {
+            int width = Math.min(224, g.guiWidth() * 2 / 5);
+            if (layout == null || layout.row != row || layout.width != width || layout.language != Language.getInstance())
+                layout = HudLayout.wrap(font, row, width);
+            int spacing = font.lineHeight + 3;
+            int height = 5 + layout.lines.size() * spacing;
+            // FrostedHud.renderScenarioAct draws at y = 70 through 92.
+            belowTitle = actTitle && y + height + font.lineHeight + 9 > 67;
+            if (belowTitle) y = 96;
+            int bottom = y + height;
+            right = x + width;
+            g.fill(x, y, right, bottom, 0xb013202b);
+            g.fill(x, y, x + 2, bottom, GOLD);
+            int lineY = y + 4;
+            for (var line : layout.lines) {
+                g.drawString(font, line, x + 6, lineY, PAPER);
+                lineY += spacing;
             }
-            g.fill(x, y, x + 144, y + 28, 0xb013202b);
-            g.fill(x, y, x + 2, y + 28, GOLD);
-            g.drawString(mc.font, mc.font.plainSubstrByWidth(row.getString("name"), 132), x + 6, y + 4, GOLD);
-            int space = progress.isEmpty() ? 132 : Math.max(0, 128 - mc.font.width(progress));
-            g.drawString(mc.font, mc.font.plainSubstrByWidth(text, space), x + 6, y + 16, PAPER);
-            if (!progress.isEmpty()) g.drawString(mc.font, progress, x + 138 - mc.font.width(progress), y + 16, CYAN);
-            y += 31;
+            y = bottom + 3;
         }
+        if (showSkip || row != null) {
+            var skip = showSkip ? shortcut(FHKeyMappings.key_skipDialog.get()) : null;
+            var journal = row != null ? shortcut(FHKeyMappings.objectives.get()) : null;
+            int skipWidth = skip == null ? 0 : font.width(skip) + 10;
+            int journalWidth = journal == null ? 0 : font.width(journal) + 10;
+            int journalX = skipWidth + (showSkip && journal != null ? 3 : 0);
+            int width = journalX + journalWidth;
+            // Keep long localized mouse and modifier names on the same row on narrow screens.
+            float scale = Math.min(1f, (g.guiWidth() - 2f * x) / width);
+            g.pose().pushPose();
+            g.pose().translate(x, y, 0);
+            g.pose().scale(scale, scale, 1);
+            if (skip != null) drawShortcut(g, font, skip, skipWidth, 0, 0);
+            if (journal != null) drawShortcut(g, font, journal, journalWidth, journalX, 0);
+            g.pose().popPose();
+            right = Math.max(right, x + (int) Math.ceil(width * scale));
+            y += (int) Math.ceil((font.lineHeight + 6) * scale) + 3;
+        }
+        if (notice != null) {
+            boolean overlaps = !belowTitle && (g.guiWidth() - font.width(notice)) / 2 < right + 3;
+            int noticeY = overlaps ? Math.max(y, 46) : 46;
+            g.drawCenteredString(font, notice, g.guiWidth() / 2, noticeY, GOLD);
+        }
+    }
+
+    private static boolean unclaimed(CompoundTag row) {
+        return row.contains("inbox") || row.contains("sharedInbox");
     }
 
     private static int order(CompoundTag row) {
@@ -179,6 +266,7 @@ public final class ObjectiveScreen extends PrimaryLayer {
             var old = displayed.getCompound(selected);
             var row = data.getCompound(selected);
             if (!tasks.ids.equals(entries()) || displayedDebug != debug || displayedAll != all
+                    || unclaimed(old) != unclaimed(row)
                     || !tracked.equals(displayedTracking) || old.getBoolean("archived") != row.getBoolean("archived")
                     || !old.getString("status").equals(row.getString("status"))
                     || old.getBoolean("teamPlayback") != row.getBoolean("teamPlayback")
@@ -200,7 +288,8 @@ public final class ObjectiveScreen extends PrimaryLayer {
         var ids = entries();
         if (!ids.contains(selected)) {
             String current = tracked.isEmpty() ? "" : tracked.get(0);
-            selected = ids.isEmpty() ? "" : ids.contains(current) ? current : ids.get(0);
+            selected = ids.isEmpty() ? "" : ids.get(0);
+            if (!unclaimed(data.getCompound(selected)) && ids.contains(current)) selected = current;
             details.scroll.setValue(0);
             tasks.revealSelection = true;
         }
@@ -226,8 +315,17 @@ public final class ObjectiveScreen extends PrimaryLayer {
             return;
         }
         tasks.attach(5, 31, divider - 9, height - 36);
-        details.attach(divider + 9, 35, width - divider - 15, height - 70);
-        addActions(selected, data.getCompound(selected));
+        var row = data.getCompound(selected);
+        boolean claimRow = unclaimed(row) && (order(row) == 0 || row.contains("ftbQuest") || row.contains("reset"));
+        int extra = claimRow ? 22 : 0;
+        details.attach(divider + 9, 35, width - divider - 15, height - 70 - extra);
+        if (unclaimed(row)) {
+            String id = selected;
+            button(this, "claim", tr("claim"), divider + 8, height - 24 - extra, width - divider - 16, GOLD,
+                    () -> send(id, "claim"));
+            if (!claimRow) return;
+        }
+        addActions(selected, row);
     }
 
     /** Keep the viewport size set by onInit even when a pane is empty. */
@@ -242,11 +340,11 @@ public final class ObjectiveScreen extends PrimaryLayer {
             x += half + 4;
             w -= half + 4;
         }
-        if (row.getBoolean("teamPlayback") && order(row) != 2) {
+        if (row.getBoolean("teamPlayback") && order(row) == 0) {
             text(this, tr("team_playback"), x, height - 19, w, GOLD).centerH().setWidth(w);
             return;
         }
-        if ("locked".equals(row.getString("status"))) {
+        if ("locked".equals(row.getString("status")) && !unclaimed(row)) {
             text(this, tr("locked"), x, height - 19, w, GOLD).centerH().setWidth(w);
             return;
         }
@@ -258,6 +356,7 @@ public final class ObjectiveScreen extends PrimaryLayer {
             x += half + 4;
             w -= half + 4;
         }
+        if (unclaimed(row) && order(row) != 0) return;
         String action = ended ? row.getBoolean("archived") ? "restore" : "archive"
                 : row.getBoolean("tracked") ? "untrack" : tracked.isEmpty() ? "track" : "switch";
         button(this, action, tr(action), x, height - 24, w, CYAN, () -> send(id, ended ? "archive" : "track"));
@@ -360,11 +459,12 @@ public final class ObjectiveScreen extends PrimaryLayer {
                 row = next;
                 title = Component.literal(row.getString("name"));
                 name = getFont().plainSubstrByWidth(row.getString("name"), width - 30);
-                String state = (row.getBoolean("tracked") ? "◆ " : "")
+                String state = (unclaimed(row) ? tr("unclaimed").getString() + " · " : "")
+                        + (row.getBoolean("tracked") ? "◆ " : "")
                         + (row.getBoolean("team") ? tr("team").getString() + " · " : "")
                         + tr(row.getString("status")).getString();
                 status = getFont().plainSubstrByWidth(state, width - 30);
-                statusColor = order(row) == 0 ? CYAN : 0xffadbcc4;
+                statusColor = unclaimed(row) ? GOLD : order(row) == 0 ? CYAN : 0xffadbcc4;
             }
 
             @Override public void getTooltip(TooltipBuilder tooltip) {
@@ -401,6 +501,8 @@ public final class ObjectiveScreen extends PrimaryLayer {
             var row = data.getCompound(selected);
             int y = paragraph(row.getString("name"), 0, GOLD);
             y = paragraph(row.getString("category"), y, CYAN);
+            y = inbox(row, "inbox", y);
+            y = inbox(row, "sharedInbox", y);
             if (order(row) == 0 && (!row.getBoolean("team") || row.getBoolean("forceFocus"))) {
                 addFocus(selected, row, y);
                 y += 21;
@@ -460,6 +562,33 @@ public final class ObjectiveScreen extends PrimaryLayer {
             return y + text(this, Component.literal(value), 0, y, width, color).getHeight() + 5;
         }
 
+        /** Render the actual remaining quantities, including a shared balance another teammate can take. */
+        private int inbox(CompoundTag row, String key, int y) {
+            if (!row.contains(key)) return y;
+            for (Tag tag : row.getList(key, Tag.TAG_COMPOUND)) {
+                var reward = (CompoundTag) tag;
+                ItemStack icon;
+                Component label;
+                if (reward.contains("item")) {
+                    icon = ItemStack.of(reward.getCompound("item"));
+                    label = icon.getHoverName().copy().append(" × " + reward.getInt("count"));
+                } else if (reward.contains("experience")) {
+                    icon = Items.EXPERIENCE_BOTTLE.getDefaultInstance();
+                    label = Component.translatable("objectives.frostedheart.experience", reward.getInt("experience"));
+                } else {
+                    icon = Items.COMMAND_BLOCK.getDefaultInstance();
+                    String name = reward.getString("name");
+                    label = name.isBlank() ? tr("command") : StringTextComponentParser.parse(name);
+                }
+                var slot = new ItemSlot(this, icon);
+                slot.setEnabled(false);
+                slot.setPos(0, y);
+                add(slot);
+                y += Math.max(21, text(this, label, 22, y + 4, width - 22, PAPER).getHeight() + 8);
+            }
+            return y + 3;
+        }
+
         private int conditions(String id, ListTag lines, int indent, int y) {
             for (Tag tag : lines) {
                 var goal = (CompoundTag) tag;
@@ -499,7 +628,7 @@ public final class ObjectiveScreen extends PrimaryLayer {
         if (entries().isEmpty()) return;
         g.fill(x, y + 26, x + divider, y + h, 0xff101c26);
         g.fill(x + divider, y + 26, x + divider + 1, y + h, 0xff465965);
-        g.fill(x + divider + 1, y + h - 30, x + w, y + h, 0xff223542);
+        g.fill(x + divider + 1, y + details.getY() + details.getHeight() + 5, x + w, y + h, 0xff223542);
     }
 
     @Override public boolean onKeyPressed(int key, int scan, int mods) {

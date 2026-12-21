@@ -9,6 +9,9 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -17,6 +20,120 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public class ObjectiveGameTests {
     private static final String ID = "test:rescue";
+
+    private static FakePlayer rewardPlayer(GameTestHelper helper, String name) {
+        return new FakePlayer(helper.getLevel(), new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), name));
+    }
+
+    /** Earned trigger and completion rewards survive reload, partial insertion and repeated clicks. */
+    @GameTest(template = "phase0a_empty")
+    public static void objectiveRewardInbox(GameTestHelper helper) {
+        var player = rewardPlayer(helper, "InboxTest");
+        var conductor = new ScenarioConductor();
+        conductor.init(player, "en_us");
+        var manager = conductor.objectives;
+        var json = JsonParser.parseString("""
+                {"initial":"a","rewards":[{"type":"experience","amount":12},
+                  {"type":"command","command":"tag @s add rescued","name":"Rescue tag"}],
+                 "stages":{"a":{"triggers":[
+                  {"id":"lose","type":"delay","ticks":1,"rewards":[{"type":"experience","amount":999}]},
+                  {"id":"win","priority":1,"type":"delay","ticks":1,"next":"b",
+                   "rewards":[{"type":"item","item":"minecraft:paper","count":66,"nbt":{"radio":1}}]}]},
+                 "b":{"triggers":[{"id":"done","type":"delay","ticks":1}]}}}
+                """).getAsJsonObject();
+        var defs = Map.of(ID, ObjectiveRegistry.parse(ID, json));
+        manager.advance(player, defs);
+        manager.advance(player, defs);
+        var row = manager.snapshot(player).getCompound(ID);
+        helper.assertTrue(row.getList("inbox", Tag.TAG_COMPOUND).size() == 1 && row.getBoolean("tracked"),
+                "winning trigger did not deposit while active");
+        manager.advance(player, defs);
+        manager.load(manager.save());
+        json.remove("rewards");
+        manager.advance(player, Map.of(ID, ObjectiveRegistry.parse(ID, json)));
+        manager.action(ID, "archive");
+        manager.action(ID, "track");
+        row = manager.snapshot(player).getCompound(ID);
+        helper.assertTrue(!row.getBoolean("archived") && !row.getBoolean("tracked") && !manager.forceComplete(ID)
+                && row.getList("inbox", Tag.TAG_COMPOUND).size() == 3 && !row.toString().contains("tag @s"),
+                "ended task could be archived, tracked, duplicated or leaked its command");
+        var inv = player.getInventory();
+        helper.assertTrue(inv.isEmpty() && player.totalExperience == 0 && !player.getTags().contains("rescued"),
+                "rewards issued before clicking claim");
+        for (int i = 1; i < inv.items.size(); i++) inv.setItem(i, new ItemStack(Items.STONE, 64));
+        manager.action(ID, "claim");
+        manager.action(ID, "claim");
+        helper.assertTrue(player.totalExperience == 12 && player.getTags().contains("rescued")
+                && inv.countItem(Items.PAPER) == 64 && inv.getItem(0).getOrCreateTag().getInt("radio") == 1
+                && manager.snapshot(player).getCompound(ID).getList("inbox", Tag.TAG_COMPOUND).getCompound(0).getInt("count") == 2,
+                "wrong XP, command target, stack NBT or overflow");
+        inv.setItem(1, ItemStack.EMPTY);
+        manager.action(ID, "claim");
+        manager.action(ID, "claim");
+        manager.action(ID, "archive");
+        row = manager.snapshot(player).getCompound(ID);
+        helper.assertTrue(inv.countItem(Items.PAPER) == 66 && !row.contains("inbox") && row.getBoolean("archived"),
+                "remainder not delivered exactly once or archive still blocked");
+        helper.succeed();
+    }
+
+    /** A teammate can claim the single shared reward and still has a separate personal balance. */
+    @GameTest(template = "phase0a_empty")
+    public static void objectiveTeamRewards(GameTestHelper helper) throws Exception {
+        var owner = rewardPlayer(helper, "RewardOwner");
+        var reader = rewardPlayer(helper, "RewardReader");
+        var teams = (dev.ftb.mods.ftbteams.data.TeamManagerImpl) dev.ftb.mods.ftbteams.api.FTBTeamsAPI.api().getManager();
+        for (var p : java.util.List.of(owner, reader)) teams.playerLoggedIn(p, p.getUUID(), p.getScoreboardName());
+        var party = teams.createParty(owner, "RewardTest").getRight();
+        party.invite(owner, java.util.List.of(reader.getGameProfile()));
+        party.join(reader);
+        var first = new ScenarioConductor();
+        var second = new ScenarioConductor();
+        first.init(owner, "en_us");
+        second.init(reader, "en_us");
+        var json = JsonParser.parseString("""
+                {"team":true,"initial":"a","reward_mode":"team_once","rewards":[
+                  {"type":"experience","amount":7},{"type":"command","command":"tag @s add claimed"}],
+                 "stages":{"a":{"triggers":[{"id":"finish","type":"interact",
+                   "rewards":[{"type":"experience","amount":100}]}]}}}
+                """).getAsJsonObject();
+        var shared = ObjectiveRegistry.parse(ID, json);
+        json.add("rewards", JsonParser.parseString("""
+                [{"type":"item","item":"minecraft:paper","count":130,"nbt":{"team":1}}]
+                """));
+        var supplies = ObjectiveRegistry.parse("test:supplies", json);
+        json.addProperty("reward_mode", "per_player");
+        json.add("rewards", JsonParser.parseString("[{\"type\":\"experience\",\"amount\":7}]"));
+        var defs = Map.of(ID, shared, "test:each", ObjectiveRegistry.parse("test:each", json), "test:supplies", supplies);
+        first.objectives.advance(owner, defs);
+        helper.assertTrue(first.objectives.forceComplete(ID) && first.objectives.forceComplete("test:each"),
+                "team completion missing");
+        second.objectives.advance(reader, defs);
+        helper.assertTrue(second.objectives.snapshot(reader).getCompound(ID).contains("sharedInbox"), "no shared reward");
+        second.objectives.action(ID, "claim");
+        first.objectives.action(ID, "claim");
+        helper.assertTrue(reader.totalExperience == 7 && reader.getTags().contains("claimed")
+                && owner.totalExperience == 0 && !owner.getTags().contains("claimed"), "shared reward paid twice or wrong @s");
+        for (var c : java.util.List.of(first, second)) c.objectives.action("test:each", "claim");
+        helper.assertTrue(reader.totalExperience == 14 && owner.totalExperience == 7,
+                "per-player rewards lost or forced completion paid a skipped trigger");
+        first.objectives.forceComplete("test:supplies");
+        var inv = owner.getInventory();
+        for (int i = 0; i < inv.items.size(); i++) inv.setItem(i, new ItemStack(Items.STONE, 64));
+        first.objectives.action("test:supplies", "claim");
+        helper.assertTrue(second.objectives.snapshot(reader).getCompound("test:supplies").contains("sharedInbox"),
+                "an entirely full inventory consumed the shared delivery");
+        inv.setItem(0, ItemStack.EMPTY);
+        first.objectives.action("test:supplies", "claim");
+        second.objectives.action("test:supplies", "claim");
+        helper.assertTrue(inv.countItem(Items.PAPER) == 64 && reader.getInventory().countItem(Items.PAPER) == 0,
+                "two players split a shared delivery");
+        inv.setItem(1, ItemStack.EMPTY);
+        inv.setItem(2, ItemStack.EMPTY);
+        first.objectives.action("test:supplies", "claim");
+        helper.assertTrue(inv.countItem(Items.PAPER) == 130, "shared balance truncated or lost");
+        helper.succeed();
+    }
 
     /** A team briefing inherits its quest in visibility and nested conditions without rewriting the source JSON. */
     @GameTest(template = "phase0a_empty")

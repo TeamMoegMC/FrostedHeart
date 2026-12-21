@@ -1,7 +1,7 @@
 # Scenario 开发指南
 
 > 状态：Partial（源码核对，未完成运行验证）
-> 核对日期：2026-12-16
+> 核对日期：2026-12-22（`eval`、`emb` 解析契约及图层淡变）
 > 范围：剧情解析、执行、客户端画面、扩展与验证；不包含城镇模拟器。
 > 代码锚点：FHScenario、ScenarioParser、ScenarioExecutor、ScenarioConductor、ScenarioThread、ClientScene。
 
@@ -22,7 +22,7 @@
 
 解析器将 eval 展开为脚本节点。内建 nodeFactory 包括 if、elsif、else、endif、emb、label、sharp、include、call。它们在普通 CommandNode 之前分派，大小写应照 factory 键书写。普通 CommandNode 会将命令名转小写；未知命令捕获 CommandNotFoundException 后作为原始文本追加，不能以“没有异常”证明注册成功。
 
-AssignNode 的值来源优先级为 v2/var2、s/str、exp；目标位置为 v/var。IfNode 和 LoopNode 使用 ScriptValues.truth 判断，非零负数也成立。EmbNode 支持 exp 或 var 与 String.format 格式，数值格式必须匹配数值类型。不要把该表达式环境当作 JavaScript。
+`ScenarioParser.createCommand` 要求 `eval` 和 `emb` 只传一个非空的 `exp`。`eval` 在表达式内赋值，例如 `@eval exp="total = 6"`。`EmbNode` 用 `ScriptProgram.compileValue` 编译表达式，再用 `ScriptValues.text` 输出结果。格式化写在表达式内，例如 `[emb exp="String(total).padStart(3, '0')"]` 输出 `006`。`IfNode` 和 `LoopNode` 使用 `ScriptValues.truth` 判断，非零负数也成立。
 
 ## 注册新命令
 
@@ -62,7 +62,11 @@ showLayer 默认 w/h=1，t<=0 时使用 10 tick。转场名由 `client/gui/layer
 
 `HUDDialog` 与 `ImageScreenDialog` 共用 `LayerManager`。showLayer 通过 `RenderParams.child` 将父视口比例换算为 GUI 坐标。每个视口内，`GLLayerContent.render` 将左上角为原点的 2048 × 1152 画布映射到视口，X 向右、Y 向下。横纵缩放分别为视口宽 / 2048、视口高 / 1152。`RenderParams.clip` 独立换算绝对 GUI 裁剪边界。滑动使用当前视口尺寸，over 系列只改变裁剪边界。全屏对白框和链接命中仍用 `ClientScene.fromRelativeXW/fromRelativeYH`。
 
-`LayerManager.commitChanges` 在客户端线程按 z 升序稳定排序，同 z 保留具名元素的插入顺序。提交后立即触发 `onRenderComplete`，此时绘制列表已就绪，首帧可能尚未绘制。无转场时直接触发 `onTransitionComplete`，有转场时由 tick 推进。转场期间保留前后列表，淡入淡出的透明度乘到每个元素上。结束后释放旧列表独有的纹理。关闭 HUD 或全屏时调用 `LayerManager.close`。
+`LayerManager.commitChanges` 在客户端线程按 z 升序稳定排序，同 z 保留具名元素的插入顺序。提交后立即触发 `onRenderComplete`，此时绘制列表已就绪，首帧可能尚未绘制。无转场时直接触发 `onTransitionComplete`，有转场时由 tick 推进。转场结束后释放旧列表独有的纹理。关闭 HUD 或全屏时调用 `LayerManager.close`。
+
+`LayerManager.drawTransition` 对 `fadein`、`fadeout`、`crossfade` 使用[同一混合公式](cookbook.md#十五种转场)。首尾帧和相同列表只画一次。只增删一个 `GLShapeContent` 且其他元素身份与顺序不变时，`drawSingleMask` 在原位置缩放该四边形的透明度，避免复制整屏。其他淡变用 `FadeBuffer.capture` 复制当前绘制目标的背景并绘制完整旧画面，在父目标绘制完整新画面，最后 `FadeBuffer.overlay` 以旧画面权重在原裁剪范围内混合。采样纹理中的颜色已含背景，合成前将其 alpha 设为 1，避免再次乘上元素透明度。
+
+每个 `LayerManager` 按需分配一张无深度附件的 `TextureTarget`，窗口尺寸变化时调整，`close` 时释放。内层淡变从当前绑定的父目标复制背景。滑动和方向揭幕沿用 `Transition.compute` 的位移与裁剪。离屏回归入口为 `LayerFadeTest.main`。
 
 `FHScenarioClient.getPathOf` 为图片优先查找 `textures/gui/<语言>/`，再查找 `textures/gui/`。`GLImageContent` 首次绘制时通过 `SimpleTexture` 解码上传，源矩形以原图像素计，越界部分裁掉。资源重载后下次绘制重新加载。`GLShapeContent` 用填充四边形绘制矩形和方头线段。文字布局、缓存和已移除的客户端配置见[字体渲染说明](../scenario-font-rendering.md)。
 
@@ -96,6 +100,16 @@ continue 的注册当前使用字面量 chapter/act，却读取同名字符串�
 `ObjectiveRegistry.parse` 按 `mode` 补全省略的 `next`（`branch` 为 `$complete`，`event` 为 `$resume`）。`Instance.start` 在触发时保存目标。`ActCommand.end` 执行 `@end` 时，`ObjectiveManager.finish` 核对追踪任务和执行线程，清除返回栈并停止脚本，交由 `Instance.finish` 使用保存的去向。无脚本、脚本自然结束也走同一结算逻辑。显式 `@end next=...` 仅覆盖本次转移，目标和 JSON 共用阶段名及 `ObjectiveRegistry.DESTINATIONS`。普通剧情的 `@end` 复用 `ControlCommands.s`。
 
 旧脚本的 `@objectiveReturn` 等价于 `@end`，`@objectiveGoto stage=reply` 等价于 `@end next=reply`。`@objectiveResume`、`@objectiveReset`、`@objectiveComplete`、`@objectiveFail` 分别保留原有的显式覆盖。迁移前先检查任务配置，已有相同去向时只写 `@end`。
+
+### 奖励收件箱
+
+`ObjectiveRegistry.parse` 在重载时解析 `Definition.rewards` 和 `Edge.rewards`。字段、领取顺序及队伍范围见[任务和触发器奖励](stages.md#任务和触发器奖励)。`Instance.start` 只给本次选中的触发条目入箱，恢复脚本不走此入口。`Instance.commit` 写入完成结果后、回写 FTBQ 前存入任务奖励。`forceComplete` 在首次写入完成结果时入箱。失败和补完脚本清理都不写任务奖励。
+
+`ObjectiveRewards.deposit` 把奖励副本存到任务状态的 `inbox.<UUID>` 或 `inbox.$team` 列表。个人任务随 `objectives.<id>` 保存，团队任务随 `team_objectives` 的对应任务保存。团队个人份额按 `AbstractTeam.getMemberIds()` 在入箱时展开。物品用单件 `ItemStack` NBT 和单独的整数 `count`，避免原版字节数量截断。切换阶段与调试重置都保留收件箱。
+
+`ObjectiveManager.snapshot` 仅下发本人的 `inbox` 和 `sharedInbox`，指令只带显示名称。`ObjectiveScreen.rebuildLists` 将有任一列表的行置顶，不改 `$stories` 或追踪状态。`ObjectivePackets.Action(id, "claim")` 在服务端主线程取出尚未领取的两份列表，再由 `ObjectiveRewards.claim` 发放。背包插入沿用 `PlayerMainInvWrapper`，已部分领取的共享余量转入领取者名下。`ObjectiveManager.action` 拒绝归档待领任务，手动切换和追踪恢复只接受 `Instance.trackable()`。已完成的补完脚本仍按原有逻辑播放。
+
+验证入口是 `ObjectiveGameTests.objectiveRewardInbox` 和 `objectiveTeamRewards`，使用 Forge GameTest 命名空间 `frostedheart_scenario`。
 
 ### 任务专注与中途加入
 
@@ -135,11 +149,15 @@ continue 的注册当前使用字面量 chapter/act，却读取同名字符串�
 
 切换时 `ScenarioConductor.pauseObjective` 取消旧等待、清理对话并释放前台。登录时 `enableActs` 将未结算的任务脚本交回 `Instance.resumeStory`。`ScenarioParser.createCommand` 将 `@save` 解析为标签，`Act.setCurrentLabel` 记录恢复点及该处的返回栈。存档复用 `currentLabel` 与 `callStack`，不再从旧的 `resumeNode` 直接重发等待指令。没有有效恢复点则使用 `script`，旧存档缺少该字段时按当前阶段的 `pending` 找到触发条目。见[脚本示例](stages.md#切换剧情与恢复点)。
 
-### Objectives 展示接口（2026-12-15）
+### Objectives 展示接口（2026-12-22）
 
 服务端调用 `PlayerTriggers.activeDisplays(ServerPlayer)` 取得活动触发器的只读快照。每个 Display 包含 id、name 和 Optional<String> progress。查询只格式化文本，不触发条件求值。命中项在执行回调前移出。数据包和脚本目录通过 PlayerTriggers.load 构建同一注册表，具体路径和覆盖顺序见使用指南。阶段表的显示信息由 ObjectiveManager.snapshot 同步到 ObjectiveScreen。
 
 任务日志使用 [Chorda UI](../chorda-cui.md)。`ObjectiveScreen.open` 通过 `CUIScreenWrapper.open` 打开 `PrimaryLayer`。`TaskList`（`#tasks`）与 `Details`（`#details`）各绑定一条 `LayerScrollBar`。任务行使用 `Button`，条件树使用 `ItemSlot`、`TextField` 和 `TextButton`。页眉和底部操作位于滚动区域外。`onBeforeRender` 对比服务端快照，只有选中项进度变化时单独刷新右栏。左上角跟踪 HUD 继续通过 `ObjectiveScreen.hud` 在 `RenderGuiEvent.Post` 绘制。
+
+`ObjectiveScreen.HudLayout.wrap` 按名称、非空 `hint`、与提示不同的阶段说明、首个未完成的可见触发器、非空 `progress` 分行。卡片占 GUI 宽度的 40%，最大 224 个 GUI 单位。按快照、宽度和语言缓存 `Font.split` 结果。卡片高度随行数变化。`ObjectiveScreen.drawHud` 在卡片下方从左到右绘制跳过对话和任务日志快捷键。只有一个提示时靠左显示，整行超过屏幕可用宽度时等比缩小。
+
+`FHKeyMappings.objectives` 与 `key_skipDialog` 通过 `KeyMapping.getTranslatedKeyMessage` 显示当前绑定。`ClientScene.hasHudDialogue` 覆盖 HUD 对话框和聊天栏中正在播放的剧情，跳过提示不依赖追踪状态。`ImageScreenDialog.render` 单独在右上角绘制提示。普通游戏内由 `FHKeyHandler` 消费键盘和鼠标按键，全屏由 `ImageScreenDialog.keyPressed` 和 `mouseClicked` 匹配绑定与修饰键，点击选项优先。跳过沿用 `ClientScene.sendContinuePacket(true)`，由服务端决定是否继续。
 
 `ObjectiveManager.snapshot` 在调试模式下向任务和当前阶段的触发器下发 `reset` 按钮标识。客户端通过 `ObjectivePackets.Action` 回传，`ObjectiveManager.debugAction` 按当前视图和阶段处理。整项重置替换该玩家的任务状态并清空对应 `Act` 的局部变量，下一次 `advance` 重新检查显示条件。
 

@@ -21,15 +21,7 @@ package com.teammoeg.frostedheart.content.scenario.client.gui.layered;
 
 /** Slide the viewport or reveal a portion of it without stretching its contents. */
 public enum Transition implements TransitionFunction {
-	crossfade((o, n, t) -> {
-		o.opacity *= 1 - t;
-		n.opacity *= t;
-	}),
-	fadein((o, n, t) -> n.opacity *= t),
-	fadeout((o, n, t) -> {
-		o.opacity *= 1 - t;
-		o.forceFirst = true;
-	}),
+	crossfade, fadein, fadeout,
 	up((o, n, t) -> {
 		o.y -= t * o.height;
 		n.y += (1 - t) * n.height;
@@ -57,12 +49,26 @@ public enum Transition implements TransitionFunction {
 
 	private final TransitionFunction func;
 
+	/** Fade names describe the script intent. All interpolate the two finished pictures. */
+	Transition() {
+		this.func = null;
+	}
+
+	boolean isFade() {
+		return func == null;
+	}
+
 	Transition(TransitionFunction func) {
 		this.func = func;
 	}
 
 	@Override
 	public void compute(RenderParams old, RenderParams next, float time) {
-		func.compute(old, next, time);
+		if (isFade()) {
+			old.opacity *= 1 - time;
+			next.opacity *= time;
+		} else {
+			func.compute(old, next, time);
+		}
 	}
 }

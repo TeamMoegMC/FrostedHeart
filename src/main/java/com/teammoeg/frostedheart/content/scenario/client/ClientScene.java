@@ -151,6 +151,14 @@ public class ClientScene implements IClientScene {
 	public boolean hasNext() {
 		return unFinished;
 	}
+
+	/** Include chat-based narration while it is playing, but exclude lines retained as chat history. */
+	public boolean hasHudDialogue() {
+		if (dialog != null) return !dialog.hasDialog();
+		return !msgQueue.isEmpty() && (unFinished || status == RunStatus.WAITCLIENT
+				|| status == RunStatus.WAITTIMER || status == RunStatus.WAITACTION);
+	}
+
 	public int charsPerShow=1;
 	public int ticksBetweenShow=2;
 	public boolean showWordMode;

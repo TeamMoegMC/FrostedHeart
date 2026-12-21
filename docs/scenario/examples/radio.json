@@ -4,6 +4,10 @@
   "icon": "minecraft:compass",
   "category": "营地",
   "description": "找出雪原上的求救信号。",
+  "rewards": [
+    {"type": "experience", "amount": 20},
+    {"type": "command", "name": "登记联络员身份", "command": "tag @s add radio_operator"}
+  ],
   "visible_when": {"type": "delay", "ticks": 20},
   "initial": "listen",
   "stages": {
@@ -12,6 +16,7 @@
       "triggers": [
         {"id": "signal", "name": "接收信号", "progress": "{seconds}/5 秒",
          "condition": {"type": "delay", "ticks": 100},
+         "rewards": [{"type": "item", "item": "minecraft:paper", "count": 2}],
          "script": "radio#signal", "next": "reply"}
       ]
     },

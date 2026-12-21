@@ -27,10 +27,12 @@ import java.util.Map;
 
 import com.teammoeg.frostedheart.content.scenario.client.ClientScene;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLLayerContent;
+import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLShapeContent;
 
 /** Named edits become a stable draw list on showLayer. Only a transition needs two lists. */
 public class LayerManager extends GLLayerContent {
 	private final Map<String, GLLayerContent> names = new LinkedHashMap<>();
+	private final FadeBuffer fadeBuffer = new FadeBuffer();
 	private List<GLLayerContent> current = List.of();
 	private List<GLLayerContent> previous = List.of();
 	private TransitionFunction transition;
@@ -86,6 +88,7 @@ public class LayerManager extends GLLayerContent {
 		for (var layer : current) layer.close();
 		current = List.of();
 		names.clear();
+		fadeBuffer.close();
 		if (transitioning) ClientScene.INSTANCE.onTransitionComplete.setFinished();
 	}
 
@@ -126,14 +129,56 @@ public class LayerManager extends GLLayerContent {
 			for (var layer : current) layer.render(viewport);
 			return;
 		}
-		var old = viewport.child(0, 0, 1, 1);
-		transition.compute(old, viewport, Math.min(1, (elapsed + viewport.partialTicks) / duration));
-		if (!old.forceFirst) draw(previous, old);
-		draw(current, viewport);
-		if (old.forceFirst) draw(previous, old);
+		drawTransition(previous, current, transition, viewport, Math.min(1, (elapsed + viewport.partialTicks) / duration), fadeBuffer);
 	}
 
-	private static void draw(List<GLLayerContent> layers, RenderParams params) {
+	/** Composite two z-ordered snapshots at the supplied transition progress. */
+	static void drawTransition(List<GLLayerContent> previous, List<GLLayerContent> current,
+			TransitionFunction transition, RenderParams viewport, float progress, FadeBuffer buffer) {
+		if (transition instanceof Transition type && type.isFade()) {
+			if (progress <= 0 || previous.equals(current)) {
+				draw(previous, viewport);
+			} else if (progress >= 1) {
+				draw(current, viewport);
+			} else if (!drawSingleMask(previous, current, viewport, progress)) {
+				// Both endpoints must see the same backdrop, including through translucent pixels.
+				buffer.capture(viewport, previous);
+				draw(current, viewport);
+				buffer.overlay(viewport, 1 - progress);
+			}
+			return;
+		}
+		var old = viewport.child(0, 0, 1, 1);
+		transition.compute(old, viewport, progress);
+		draw(previous, old);
+		draw(current, viewport);
+	}
+
+	/**
+	 * A single added or removed quad has linear coverage. Scaling its alpha in place
+	 * gives the same result as mixing the two snapshots, without an offscreen pass.
+	 */
+	private static boolean drawSingleMask(List<GLLayerContent> previous, List<GLLayerContent> current,
+			RenderParams viewport, float progress) {
+		if (Math.abs(previous.size() - current.size()) != 1) return false;
+		boolean adding = current.size() > previous.size();
+		var layers = adding ? current : previous;
+		var retained = adding ? previous : current;
+		int mask = 0;
+		while (mask < retained.size() && layers.get(mask) == retained.get(mask)) mask++;
+		if (!(layers.get(mask) instanceof GLShapeContent)) return false;
+		for (int i = mask; i < retained.size(); i++) {
+			if (layers.get(i + 1) != retained.get(i)) return false;
+		}
+		var fading = viewport.child(0, 0, 1, 1);
+		fading.opacity *= adding ? progress : 1 - progress;
+		for (int i = 0; i < layers.size(); i++) {
+			layers.get(i).render(i == mask ? fading : viewport);
+		}
+		return true;
+	}
+
+	static void draw(List<GLLayerContent> layers, RenderParams params) {
 		if (layers.isEmpty() || params.opacity <= 0) return;
 		params.clip(params.clipLeft, params.clipTop, params.clipRight, params.clipBottom);
 		try {

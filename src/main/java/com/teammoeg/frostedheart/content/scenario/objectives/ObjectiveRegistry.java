@@ -17,10 +17,11 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
     static final Set<String> DESTINATIONS = Set.of("$resume", "$complete", "$fail", "$reset");
     public record Definition(String id, String name, String description, String hint, String category, String icon,
                              Condition visible, String initial, Map<String, Stage> stages, boolean team,
-                             String ftbQuest, String fallback, String participantFlag, boolean forceFocus) {}
+                             String ftbQuest, String fallback, String participantFlag, boolean forceFocus,
+                             ObjectiveRewards rewards) {}
     public record Stage(String description, List<Edge> edges) {}
     public record Edge(String id, String name, String progress, String icon, boolean visible, boolean once, int priority,
-                       Condition condition, String script, String next) {}
+                       Condition condition, String script, String next, ObjectiveRewards rewards) {}
     private static Map<String, Definition> definitions = Map.of();
     private static boolean hasTeams;
     public static boolean hasTeams() { return hasTeams; }
@@ -69,6 +70,7 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
     public static Definition parse(String id, JsonObject json) {
         String initial = getAsString(json, "initial");
         String quest = getAsString(json, "ftb_quest", "");
+        var rewards = ObjectiveRewards.parse(json, null);
         var stages = new LinkedHashMap<String, Stage>();
         var table = getAsJsonObject(json, "stages");
         if (!table.has(initial)) throw new JsonParseException("Missing initial stage " + initial);
@@ -91,7 +93,7 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
                 String progress = getAsString(data, "progress", ref == null ? "" : ref.progress().orElse(""));
                 edges.add(new Edge(key, name, progress, getAsString(data, "icon", ""), getAsBoolean(data, "visible", true),
                         getAsBoolean(data, "once", true), getAsInt(data, "priority", 0), condition,
-                        getAsString(data, "script", ""), next));
+                        getAsString(data, "script", ""), next, ObjectiveRewards.parse(data, rewards)));
             }
             if (edges.isEmpty()) throw new JsonParseException("No transitions for " + entry.getKey());
             edges.sort(Comparator.comparingInt(Edge::priority).reversed());
@@ -102,6 +104,6 @@ public final class ObjectiveRegistry extends SimpleJsonResourceReloadListener {
                 getAsString(json,"hint",""), getAsString(json,"category",""), getAsString(json,"icon","minecraft:book"),
                 visible, initial, Map.copyOf(stages), getAsBoolean(json, "team", false),
                 quest, getAsString(json, "fallback", ""), getAsString(json, "participant_flag", ""),
-                getAsBoolean(json, "force_focus", false));
+                getAsBoolean(json, "force_focus", false), rewards);
     }
 }

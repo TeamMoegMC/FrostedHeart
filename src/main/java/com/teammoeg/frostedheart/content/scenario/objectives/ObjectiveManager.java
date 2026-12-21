@@ -69,6 +69,7 @@ public final class ObjectiveManager {
             var act = conductor.acts.get(ActNamespace.objective(id));
             if (act != null) act.resetObjective(conductor.getContext());
             var fresh = new CompoundTag();
+            if (task.state.contains("inbox")) fresh.put("inbox", task.state.getCompound("inbox"));
             data.put(id, fresh);
             running.put(id, new Instance(task.def, fresh));
             last = null;
@@ -230,7 +231,8 @@ public final class ObjectiveManager {
         interacted = false;
         interactionOwner = null;
         // Only an unlock in this pass may fill an empty tracker. Loading an existing stage is not an unlock.
-        if (tracked == null && newlyVisible != null && !data.contains("$return")) select(newlyVisible, player);
+        if (tracked == null && newlyVisible != null && newlyVisible.trackable() && !data.contains("$return"))
+            select(newlyVisible, player);
         if (focused() || team == null || team.nextAvailable(registry).isEmpty()) continuePersonal();
     }
 
@@ -262,6 +264,7 @@ public final class ObjectiveManager {
         var state = task.state;
         if (!state.contains("stage")) task.enter(task.def.initial());
         state.putString("result", "completed");
+        task.deposit(task.def.rewards());
         state.remove("pending");
         state.remove("script");
         state.remove("next");
@@ -507,7 +510,7 @@ public final class ObjectiveManager {
     private void restoreTracking() {
         var previous = running.get(data.getString("$return"));
         data.remove("$return");
-        select(previous != null && previous.available() ? previous : null, player());
+        select(previous != null && previous.trackable() ? previous : null, player());
         last = null;
     }
 
@@ -593,12 +596,20 @@ public final class ObjectiveManager {
 
     public void action(String id, String action) {
         var task = running.get(id);
-        if (task == null || !task.state.contains("stage")) return;
+        if (task == null) return;
+        if ("claim".equals(action)) {
+            if (ObjectiveRewards.pending(task.state, member())) {
+                ObjectiveRewards.claim(task.state, player());
+                last = null;
+            }
+            return;
+        }
+        if (!task.state.contains("stage")) return;
         if ("focus".equals(action) || "unfocus".equals(action)) {
             if (task.def.team() || task.def.forceFocus() || task.state.contains("result")) return;
             task.local.putBoolean("focus", "focus".equals(action));
             if (task == tracked) applyFocus();
-        } else if ("track".equals(action) && !task.state.contains("result") && !trackingLocked(task)) {
+        } else if ("track".equals(action) && task.trackable() && !trackingLocked(task)) {
             var next = task == tracked ? null : task;
             data.remove("$return");
             if (tracked != null && tracked.def.team() && (tracked.focused() || tracked.participating())) {
@@ -606,7 +617,7 @@ public final class ObjectiveManager {
                 cancelStory(tracked.def.id());
             }
             select(next, player());
-        } else if ("archive".equals(action) && task.state.contains("result"))
+        } else if ("archive".equals(action) && task.state.contains("result") && !ObjectiveRewards.pending(task.state, member()))
             task.local.putBoolean("archived", !task.local.getBoolean("archived"));
         last = null;
     }
@@ -696,8 +707,10 @@ public final class ObjectiveManager {
         if (!queue.isEmpty()) result.put("$stories", queue);
         for (var task : running.values()) {
             boolean locked = !task.state.contains("stage");
-            if (locked && !all) continue;
+            boolean pendingRewards = task.state.contains("inbox") && ObjectiveRewards.pending(task.state, member());
+            if (locked && !all && !pendingRewards) continue;
             var row = new CompoundTag();
+            if (pendingRewards) ObjectiveRewards.describe(task.state, member(), row);
             row.putString("name", task.def.name());
             row.putString("category", task.def.category());
             row.putString("icon", task.def.icon());
@@ -710,7 +723,7 @@ public final class ObjectiveManager {
             row.putBoolean("tracked", task == tracked);
             if (task.focused()) row.putBoolean("focus", true);
             if (task.def.forceFocus()) row.putBoolean("forceFocus", true);
-            row.putBoolean("archived", task.local.getBoolean("archived"));
+            row.putBoolean("archived", !pendingRewards && task.local.getBoolean("archived"));
             if (task.def.team()) {
                 TeamObjectives.describe(row, task.round(), member(), player.serverLevel().getGameTime());
                 if (task == tracked && task.participating() && choosing(conductor.objective(task.def.id())))
@@ -720,7 +733,7 @@ public final class ObjectiveManager {
             boolean editable = admin && !task.state.contains("pending");
             if (admin && (editable || !task.def.team() && task != tracked && !task.fallback()))
                 row.putString("reset", task.button("reset"));
-            Stage stage = locked ? task.def.stages().get(task.def.initial()) : task.stage();
+            Stage stage = locked ? all ? task.def.stages().get(task.def.initial()) : null : task.stage();
             if (stage != null) {
                 row.putString("stage", stage.description());
                 Vec3 position = task.def.team() || task == tracked ? player.position() : task.frozenPosition();
@@ -779,8 +792,16 @@ public final class ObjectiveManager {
             }
         }
         boolean focused() { return def.forceFocus() || !def.team() && local.getBoolean("focus"); }
-        boolean available() {
-            return fallback() || state.contains("stage") && !state.contains("result") && !local.getBoolean("archived");
+        boolean trackable() {
+            return state.contains("stage") && !state.contains("result") && !local.getBoolean("archived");
+        }
+
+        /** A completed fallback may resume its script, but cannot be selected for tracking. */
+        boolean available() { return fallback() || trackable(); }
+
+        void deposit(ObjectiveRewards rewards) {
+            rewards.deposit(state, player(), def.team());
+            last = null;
         }
         boolean fallback() { return state.contains("result") && state.contains("pending"); }
         CompoundTag round() { return state.getCompound("round"); }
@@ -937,6 +958,7 @@ public final class ObjectiveManager {
             state.putString("pending", winner.id());
             state.putString("next", winner.next());
             state.putBoolean("once", winner.once());
+            deposit(winner.rewards());
             if (winner.script().isBlank()) {
                 finish(null);
                 return;
@@ -1030,8 +1052,11 @@ public final class ObjectiveManager {
                     state.putString("result", next.equals("$complete") ? "completed" : "failed");
                     if (!def.team() && this == tracked) tracked = null;
                     if (!def.team()) state.remove("tracked");
-                    if ("$complete".equals(next) && !def.ftbQuest().isBlank() && CompatModule.isFTBQLoaded())
-                        QuestConditions.complete(player(), def.ftbQuest());
+                    if ("$complete".equals(next)) {
+                        deposit(def.rewards());
+                        if (!def.ftbQuest().isBlank() && CompatModule.isFTBQLoaded())
+                            QuestConditions.complete(player(), def.ftbQuest());
+                    }
                 }
                 case "$reset" -> enter(state.getString("stage"));
                 case "$resume" -> {

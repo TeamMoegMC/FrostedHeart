@@ -34,7 +34,6 @@ public final class RenderParams {
 	public final float width, height;
 	public float x, y;
 	public float opacity;
-	boolean forceFirst;
 	float clipLeft, clipTop, clipRight = WIDTH, clipBottom = HEIGHT;
 
 	public RenderParams(GuiGraphics graphics, float partialTicks) {
