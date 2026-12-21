@@ -192,9 +192,9 @@ public final class MinecraftThermalInput implements AutoCloseable {
     private final MinecraftEnvironmentCapture environment;
     private final ThermalSourceRegistry physicalSources;
     private final MinecraftPhaseController phaseController;
-    private final MinecraftRadiationOcclusion radiationOcclusion;
-    private final BlockRadiationIndex blockRadiation;
-    private final RadiationService radiation;
+    private MinecraftRadiationOcclusion radiationOcclusion;
+    private BlockRadiationIndex blockRadiation;
+    private RadiationService radiation;
     private final ItemEnvironmentSampleCache itemEnvironmentCache =
             new ItemEnvironmentSampleCache(GAMEPLAY_ITEM_ENVIRONMENT_SAMPLES_PER_TICK);
     private final ThermalEnvironmentSample passiveScratch = new ThermalEnvironmentSample();
@@ -278,21 +278,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         this.residency = new SectionResidencyManager(level, this, profiles, field, MEMORY, MAXIMUM_SECTIONS, environment);
         this.physicalSources = new ThermalSourceRegistry(level, profiles, tuning.campfire(), tuning.enableHeatSourceAirMixing());
         this.phaseController = new MinecraftPhaseController(level, profiles, MAXIMUM_PHASE_MUTATIONS_PER_TICK);
-        this.radiationOcclusion = new MinecraftRadiationOcclusion(level, residency, MAXIMUM_RADIATION_SECTIONS);
-        this.blockRadiation = profiles.states().radiationEnabled()
-                ? BlockRadiationIndex.tryCreate(
-                        level,
-                        residency,
-                        profiles.states(),
-                        MEMORY.createDimensionBudget(BlockRadiationIndex.projectedMaximumBytes(MAXIMUM_RADIATION_SECTIONS)),
-                        MAXIMUM_RADIATION_SECTIONS)
-                : null;
-        this.radiation = RadiationService.tryCreate(
-                RADIATION_PARAMETERS,
-                physicalSources,
-                blockRadiation,
-                radiationOcclusion,
-                MEMORY.createDimensionBudget(RadiationService.projectedMaximumBytes(RADIATION_PARAMETERS)));
+        createRadiation();
         for (var holder : level.getChunkSource().chunkMap.getChunks()) {
             LevelChunk chunk = level.getChunkSource().getChunkNow(holder.getPos().x, holder.getPos().z);
             if (chunk != null) {
@@ -300,6 +286,25 @@ public final class MinecraftThermalInput implements AutoCloseable {
             }
         }
         FHMain.LOGGER.info("Thermal runtime started (direct TiledThermalField), dimension={}", level.dimension().location());
+    }
+
+    /** Builds the radiation occlusion, block radiation index, and radiation service against the current residency manager. */
+    private void createRadiation() {
+        radiationOcclusion = new MinecraftRadiationOcclusion(level, residency, MAXIMUM_RADIATION_SECTIONS);
+        blockRadiation = profiles.states().radiationEnabled()
+                ? BlockRadiationIndex.tryCreate(
+                        level,
+                        residency,
+                        profiles.states(),
+                        MEMORY.createDimensionBudget(BlockRadiationIndex.projectedMaximumBytes(MAXIMUM_RADIATION_SECTIONS)),
+                        MAXIMUM_RADIATION_SECTIONS)
+                : null;
+        radiation = RadiationService.tryCreate(
+                RADIATION_PARAMETERS,
+                physicalSources,
+                blockRadiation,
+                radiationOcclusion,
+                MEMORY.createDimensionBudget(RadiationService.projectedMaximumBytes(RADIATION_PARAMETERS)));
     }
 
     private void tick() {
@@ -447,10 +452,21 @@ public final class MinecraftThermalInput implements AutoCloseable {
                     naturalProfiles);
             worker = new ThermalDimensionWorker(level.dimension().location().getPath(), field);
             environment.resetWindScale();
+            if (radiation != null) {
+                radiation.close();
+                radiation = null;
+            }
+            if (blockRadiation != null) {
+                blockRadiation.close();
+                blockRadiation = null;
+            }
             residency.close();
+            environment.close();
             residency = new SectionResidencyManager(level, this, profiles, field, MEMORY, MAXIMUM_SECTIONS, environment);
+            createRadiation();
             physicalSources.markAllRadiantSurfacesDirty();
             phaseController.clear();
+            infraredEpoch++;
             lastCutTick = Long.MIN_VALUE;
         } catch (RuntimeException failure) {
             FHMain.LOGGER.error("Failed to restart thermal worker for dimension {}", level.dimension().location(), failure);
@@ -508,9 +524,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 if (isEmittingBlockSource(state)) {
                     physicalSources.resyncBlock(pos.getX(), pos.getY(), pos.getZ(), state, gameTick);
                 }
-                if (--beBudget <= 0) {
-                    break;
-                }
+                beBudget--;
             }
             DormantChunkThermalState dormant = dormantState(chunk);
             if (dormant != null) {
@@ -1497,6 +1511,9 @@ public final class MinecraftThermalInput implements AutoCloseable {
         input.unloadFlushedChunks.remove(chunk);
         input.physicalSources.onChunkLoaded(chunk.getPos().x, chunk.getPos().z);
         input.enqueueSourceDiscovery(chunk);
+        if (input.radiationOcclusion != null) {
+            input.radiationOcclusion.onChunkLoad(chunk);
+        }
     }
 
     public static void onChunkUnload(ServerLevel level, LevelChunk chunk) {
@@ -1531,6 +1548,9 @@ public final class MinecraftThermalInput implements AutoCloseable {
             for (int i = 0; i < chunk.getSections().length; i++) {
                 input.blockRadiation.onSectionIdentityReplaced(SectionPos.asLong(chunk.getPos().x, minY + i, chunk.getPos().z));
             }
+        }
+        if (input.radiationOcclusion != null) {
+            input.radiationOcclusion.onChunkUnload(chunk);
         }
     }
 

@@ -119,6 +119,9 @@ public final class SectionResidencyManager implements AutoCloseable {
     }
 
     public ThermalSectionTracker attachSectionIfLoaded(long sectionKey) {
+        if (closed) {
+            return null;
+        }
         ThermalSectionTracker existing = trackers.get(sectionKey);
         if (existing != null && existing.isValid()) {
             return existing;
@@ -138,6 +141,9 @@ public final class SectionResidencyManager implements AutoCloseable {
     }
 
     private ThermalSectionTracker attach(long sectionKey, LevelChunk chunk, LevelChunkSection section) {
+        if (closed) {
+            return null;
+        }
         ThermalSectionTracker existing = trackers.get(sectionKey);
         if (existing != null && existing.isValid() && existing.section() == section) {
             return existing;
@@ -163,6 +169,9 @@ public final class SectionResidencyManager implements AutoCloseable {
     }
 
     public void onSectionIdentityReplaced(LevelChunk chunk, int sectionIndex, LevelChunkSection previous, LevelChunkSection current) {
+        if (closed) {
+            return;
+        }
         int sy = chunk.getSectionYFromSectionIndex(sectionIndex);
         long sectionKey = SectionPos.asLong(chunk.getPos().x, sy, chunk.getPos().z);
         ThermalSectionTracker oldTracker = trackers.get(sectionKey);
@@ -449,7 +458,7 @@ public final class SectionResidencyManager implements AutoCloseable {
             long admitTick = resolveAdmitTick(gameTick);
             boolean admitted = field.admit(sectionKey, capturedSignatures, neededBricks, env.naturalTemperatureC(), admitTick, null);
             if (!admitted && allowEviction) {
-                evictColdestUnprotectedSections(TiledThermalField.tileBytes(neededBricks), gameTick);
+                evictColdestUnprotectedSections(TiledThermalField.tileBytes(neededBricks), sectionKey, gameTick);
                 admitTick = resolveAdmitTick(gameTick);
                 admitted = field.admit(sectionKey, capturedSignatures, neededBricks, env.naturalTemperatureC(), admitTick, null);
             }
@@ -466,7 +475,7 @@ public final class SectionResidencyManager implements AutoCloseable {
         }
         boolean grown = field.grow(sectionKey, capturedSignatures, added, null);
         if (!grown && allowEviction) {
-            evictColdestUnprotectedSections(TiledThermalField.tileBytes(existing | added), gameTick);
+            evictColdestUnprotectedSections(TiledThermalField.tileBytes(existing | added), sectionKey, gameTick);
             grown = field.grow(sectionKey, capturedSignatures, added, null);
         }
         if (!grown) {
@@ -481,7 +490,7 @@ public final class SectionResidencyManager implements AutoCloseable {
     }
 
     /** Anti-thrash eviction: evicts coldest non-protected outer plumes first, never touching active source shells. */
-    private void evictColdestUnprotectedSections(long neededBytes, long gameTick) {
+    private void evictColdestUnprotectedSections(long neededBytes, long excludedSection, long gameTick) {
         int maxEvictions = 8;
         long freed = 0L;
         int evicted = 0;
@@ -492,13 +501,14 @@ public final class SectionResidencyManager implements AutoCloseable {
                     break;
                 }
                 evictedAtLastPopulate = evicted;
-                populateEvictionVictims();
+                populateEvictionVictims(excludedSection);
                 if (evictionVictimCount == 0) {
                     break;
                 }
             }
             long victim = evictionVictimSections[evictionVictimCursor++];
-            if (!field.hasSection(victim)
+            if (victim == excludedSection
+                    || !field.hasSection(victim)
                     || protectedBricks.get(victim) != 0L
                     || seedBricks.get(victim) != 0L
                     || field.hasPendingGeometryChange(victim)) {
@@ -515,14 +525,15 @@ public final class SectionResidencyManager implements AutoCloseable {
         }
     }
 
-    private void populateEvictionVictims() {
+    private void populateEvictionVictims(long excludedSection) {
         evictionVictimCount = 0;
         evictionVictimCursor = 0;
         activeSectionsScratch.clear();
         field.forEachSection(activeSectionsScratch::add);
         for (int i = 0; i < activeSectionsScratch.size(); i++) {
             long sec = activeSectionsScratch.getLong(i);
-            if (protectedBricks.get(sec) != 0L
+            if (sec == excludedSection
+                    || protectedBricks.get(sec) != 0L
                     || seedBricks.get(sec) != 0L
                     || field.hasPendingGeometryChange(sec)
                     || field.allocatedBricks(sec) == 0L) {

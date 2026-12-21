@@ -235,12 +235,14 @@ public final class RadiationService implements AutoCloseable {
                                 true,
                                 traceScratch);
                         status = traceScratch.status();
-                        cache.store(
-                                witness,
-                                candidateKeys[candidate],
-                                candidateRevisions[candidate],
-                                ray, quarterX, quarterY, quarterZ,
-                                traceScratch, sampleSequence);
+                        if (status == TraceStatus.VISIBLE || status == TraceStatus.BLOCKED) {
+                            cache.store(
+                                    witness,
+                                    candidateKeys[candidate],
+                                    candidateRevisions[candidate],
+                                    ray, quarterX, quarterY, quarterZ,
+                                    traceScratch, sampleSequence);
+                        }
                     }
                 }
                 if (status == TraceStatus.VISIBLE) {
@@ -326,11 +328,13 @@ public final class RadiationService implements AutoCloseable {
                             candidateZ[candidate], receiverX, receiverY, receiverZ,
                             parameters.maximumDdaStepsPerRay(), true, traceScratch);
                     status = traceScratch.status();
-                    cache.store(
-                            witness,
-                            candidateKeys[candidate], candidateRevisions[candidate],
-                            0, quarterX, quarterY, quarterZ,
-                            traceScratch, sampleSequence);
+                    if (status == TraceStatus.VISIBLE || status == TraceStatus.BLOCKED) {
+                        cache.store(
+                                witness,
+                                candidateKeys[candidate], candidateRevisions[candidate],
+                                0, quarterX, quarterY, quarterZ,
+                                traceScratch, sampleSequence);
+                    }
                 }
             }
             if (status == TraceStatus.VISIBLE) {

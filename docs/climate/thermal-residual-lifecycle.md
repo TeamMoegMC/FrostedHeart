@@ -1,7 +1,7 @@
 # Residual Thermal Lifecycle, Persistence, And Infrared Cleanup
 
 - Status: `Current for the consolidated TiledThermalField runtime; dated validation notes below retain their historical provenance`
-- Last verified: `2026-12-20`
+- Last verified: `2026-12-21`
 - Scope: sensible/phase residual retention, `SectionResidencyManager` brick/section retirement, decoupled dormant half-lives (`1800 s` sensible vs `30 s` phase), loaded dormant maintenance, 16 KiB-capped v7 persistence, infrared invalidation, and bounded phase veto re-arming
 - Code anchors: `ThermalRetentionPolicy`, `SectionResidencyManager`, `TiledThermalField`, `DormantThermalCooling`, `MinecraftPhaseController`, `VetoedPhaseMap`, `AirFieldCheckpoint`, `MaterialSectionState`, `DormantChunkThermalState`, `DormantThermalMaintenance`, `InfraredCapture`, `MinecraftThermalProfiles.Snapshot`
 
@@ -81,7 +81,7 @@ Chunk 实际卸载、Level 卸载、服务器停止会解除维护引用。已�
 
 - `dormantTemperatureHalfLifeSeconds` defaults to `1,800.0` game seconds (30 minutes) and governs unloaded sensible air, pending heat checkpoints, and non-phase solid blocks so unloaded cabins retain warmth across normal exploration trips.
 - `dormantPhaseMaterialHalfLifeSeconds` defaults to `30.0` game seconds and governs phase-capable materials (`MinecraftThermalProfiles.Snapshot` immutable phase-capable `BitSet`, excluding `packed_snow`, `condensed_*_ore`, and sensible soils), mid-transition latent plateaus, and `ThinIcePhaseData` cold crack repair (~73 s at 10 K delta).
-- Versioned COMMON config migration (`dormantHalfLifeConfigVersion` 1 -> 2) upgrades unmodified `30.0 s` configs to `1,800.0 s` while preserving custom user values.
+- Versioned COMMON config migration (`FHConfig.migrateDormantHalfLifeDefaults`, `dormantHalfLifeConfigVersion` 1 -> 2 -> 3) preserves custom user values and only rewrites untouched old defaults. Version 2 upgrades an unmodified `dormantTemperatureHalfLifeSeconds = 30.0` to `1,800.0 s`. Version 3 lowers an unmodified `farFieldConductanceWPerK = 7,747.23` to `640.0` (`20.0 W/K` per open-sky column). A config at version 1 receives both steps in one pass.
 - `DormantThermalCooling.project` applies continuous two-rate projection for phase-active/mid-transition records (`DormantThermalCooling.isMidTransition`), and `ThermalRetentionPolicy.retains` preserves mid-transition and phase-active records as Tier-0 state during v7 compaction.
 - Live online rooms continue to cool via physical heat capacity, material conductance, and open-sky / lateral far-field exchange rather than dormant half-lives.
 

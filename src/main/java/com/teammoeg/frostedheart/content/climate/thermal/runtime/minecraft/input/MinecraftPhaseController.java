@@ -302,6 +302,7 @@ public final class MinecraftPhaseController {
 
     private static final int MAXIMUM_PROBES_PER_TICK = 64;
     private static final int MAX_REARM_PROBES_PER_CUT = 16;
+    private static final int MAX_REARM_SCANS_PER_CUT = MAX_REARM_PROBES_PER_CUT * 16;
     private static final long PROBE_GRACE_CUTS = 2L;
     private static final int QUEUE_CAP_PER_BRANCH = 256;
     private static final int PER_TILE_PER_ROUND = 8;
@@ -675,8 +676,9 @@ public final class MinecraftPhaseController {
     }
 
     private void probeVetoed(TiledThermalField field, SectionResidencyManager residency) {
-        int budget = Math.min(MAX_REARM_PROBES_PER_CUT, vetoed.size());
-        for (int i = 0; i < budget && !vetoed.isEmpty(); i++) {
+        int scanLimit = Math.min(MAX_REARM_SCANS_PER_CUT, vetoed.size());
+        int probes = 0;
+        for (int scanned = 0; scanned < scanLimit && probes < MAX_REARM_PROBES_PER_CUT && !vetoed.isEmpty(); scanned++) {
             int slot = vetoed.currentProbeSlot();
             if (slot < 0) {
                 break;
@@ -690,6 +692,7 @@ public final class MinecraftPhaseController {
                 vetoed.advanceProbeCursor();
                 continue;
             }
+            probes++;
             long worldPos = vetoed.worldPosition(slot);
             long sectionKey = vetoed.sectionKey(slot);
             int generation = vetoed.materialGeneration(slot);

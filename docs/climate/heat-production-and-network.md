@@ -1,33 +1,35 @@
 # Heat Production And Network
 
 - Status: `Current for the consolidated TiledThermalField runtime; earlier dated measurements retain their build scope`
-- Last verified: `2026-12-20` (4-tier blocked-outlet spill, radiator `y+3` anchor, `RadiantSurfaceCache` hemisphere surface radiation, `nearFieldHemisphereFlux`, programmatic `snow_layer_1..8` recipes, and consolidated `ThermalSourceRegistry`)
+- Last verified: `2026-12-21` (source integration, pending heat, discovery, and residency admission sections rewritten for `ThermalSourceRegistry`); `2026-12-20` (4-tier blocked-outlet spill, radiator `y+3` anchor, `RadiantSurfaceCache` hemisphere surface radiation, `nearFieldHemisphereFlux`, programmatic `snow_layer_1..8` recipes, and consolidated `ThermalSourceRegistry`)
 - Scope: physical Minecraft sources, 4-tier spill routing, hemisphere surface radiation, material/phase sinks, and the separate heat-network model
 - Primary code anchors: `ThermalSourceRegistry`, `ThermalHeatStep`, `MinecraftPhysicalSourceProfile`, `BlockStatePhysicalSource`, `AirMixingRegion`, `RadiantSurfaceCache`, `RadiationService`, `BlockRadiationIndex`, `MinecraftRadiationOcclusion`, `TiledThermalField`, `MaterialBoundaryRegistry`, `MaterialThermalLaw`, `HeatEndpoint`, `HeatNetwork`
 
 ## Physical Sources
 
-当前SHARED_GRID使用`SpatialSourceTimeline → SpatialSourceIngress → SpatialHeatStore`，producer接管、按结构边界绑定和区域提交消费是三个进度。Page片段不再携带源窗口；`ThermalSourceBatch`保留源控制的有序表达，旧后端已于2026-10-25删除。当前实现、计账、保存与不同编译版本的验证范围见[运行时所有权](thermal-runtime-control.md)。
+Physical sources are observed on the server thread and owned by one `ThermalSourceRegistry` per dimension.
+It keeps one `ActiveEmitter` per packed source `BlockPos` and indexes emitters by section and chunk,
+so changing one machine or campfire does not scan all sources. An emitter has a lifecycle revision,
+an origin, an anchor/target, an immutable `MinecraftPhysicalSourceProfile`, and its ports.
 
-Physical sources are observed on the server thread and integrated by `SpatialSourceTimeline`.
-For power W and event interval deltaTick, input J is W * deltaTick / 20; signed impulses
-already contain J. The producer normally seals a window every 20 ticks. A source has one packed BlockPos identity, a
-lifecycle generation, an origin, an anchor/target, a profile, and immutable
-ports. `PhysicalSourceSpatialIndex` indexes origin section/chunk and target
-section, so changing one machine or campfire does not scan all sources.
+For power W over an integration interval deltaTick, `integrateEmitterToPending` books
+W * deltaTick / 20 J and splits it by port share. `AIR_FACE` shares go to the outlet's resolved
+spill route, `SOURCE_MATERIAL` shares go to the source's own material cell, and `RADIATION_LOSS`
+shares go to the emitter's per-cut radiant budget (capped at `MAX_RADIANT_CUT_SECONDS = 3.0` s of
+radiative power). Air and material shares accumulate as per-position pending joules, bucketed by
+chunk with at most `MAX_PENDING_PER_CHUNK = 1024` positions per chunk.
 
-Source windows retain their event times and total signed energy when delayed intervals
-are compacted. `ThermalSourceBatch` only describes registration, power, enabled state
-and unload controls; it no longer transports a second impulse or node-integration path.
-Regional jobs consume claimed J only when the accepted result is published. The coarse
-exchange step does not reconstruct intermediate geometry changes.
+`prepareCut` drains matching pending records, Tier-4 solid shares, and radiant surface shares into
+one immutable `CutStep` (`ThermalHeatStep`) per cut. Joules count as delivered only when the step
+commits. Deferred slots return to pending, and `CutStep.cancel()` restores pending records and
+Tier-4 route energy. Radiant slots of a cancelled cut cannot be returned and are counted in
+`throttledSpillJoules`. Chunk save and unload write the chunk's pending heat, including the
+deferrable slots of an in-flight cut, into its v7 `PendingHeatCheckpoint`.
 
-Each positive-share `AIR_FACE` or `SOURCE_MATERIAL` port retains its target Brick.
-Its zero/nonzero source reference transition updates one main-thread source-seed
-bit. Multiple sources in the same Brick share one lazy count. Source seeds are the only main-thread
-cause of new thermal residency. The worker retains warmed Pages and advances
-heat through loaded neighboring Bricks with changed absolute residency masks;
-players and other queries do not hold Pages open.
+`collectSeedBricks` marks every Brick that holds an active emitter or a resolved outlet target,
+plus a 1-Brick protective shell. Source seeds are the only main-thread cause of new thermal
+residency. `SectionResidencyManager` admits or grows those Bricks and expands the frontier where
+heat spreads; players and other queries do not hold Bricks open.
 
 | Profile | Rated power | Thermal port | Other ports |
 |---|---:|---:|---|
@@ -55,8 +57,8 @@ A powered `frostedheart:radiator` consumes 4 steam-network heat units per tick. 
 `steampowered:steel_burner`. `MinecraftPhysicalSourceProfile.FURNACE` (ID `8`)
 and `STEAM_BURNER` (ID `9`) supply fixed power while `BlockStateProperties.LIT`
 is true. Each registers one `SOURCE_MATERIAL` port at its own position. The block has
-zero static radiation and zero source radiation. `PhysicalSourceSpatialIndex`
-keeps these sources outside the radiating section index. The heated body
+zero static radiation and zero source radiation. `ThermalSourceRegistry.visitSection`
+skips them because their radiative power is zero. The heated body
 exchanges heat across its normal material contacts. Steam Powered's boiler
 continues receiving its own HU from the burner through `BurnerBlockEntity.emitHeat`.
 
@@ -92,33 +94,25 @@ levels `1` and `10`. Gameplay temperature levels continue to determine the analy
 Power is distributed by the existing port mechanism from one registered source.
 Rotation and mirroring preserve the same four world directions.
 
-Each outlet binds, seeds its target Brick and responds to block changes through
-the existing source lifecycle. A blocked outlet's own share becomes declared
-loss; the other outlets keep their shares. Reopening the outlet restores its
-normal binding. Unavailable topology retains the existing degraded-loss path.
-`PhysicalSourceSpatialIndex.MAX_TARGET_BRICKS` reserves four deduplicated target
-slots per source; unchanged machine reports do not reconstruct the static port table.
-`SpatialSourceTimeline.MAX_PORTS_PER_SOURCE = 5` is the shared implementation
-capacity for four `PortKind.AIR_FACE` records and one `PortKind.RADIATION_LOSS`
-record. `ThermalDimensionEngine` uses
-that same value for the ledger and heat-buffer bounds; the producer retains one
-additional common channel and computes its reserved backing from the resulting size.
-These are code capacities, not server configuration settings.
-Here `Port` and `EmissionPort` count entries in the source's power-share array,
-not just physical openings. `WorkerPhysicalSourceBindings.initialPorts` converts
-every profile entry into an `EmissionPort`: `AIR_FACE` has a world offset and face,
-whereas `RADIATION_LOSS` has neither and uses `SourceBinding.declaredLoss`.
-The latter therefore occupies an array slot under the current representation.
-The radiation query itself uses the separately summed `radiativePowerShare`;
-it does not require an Air target or an additional physical outlet.
+Each `AIR_FACE` outlet resolves its own `PortRoute` through the 4-tier spill policy
+below, seeds its target Brick, and responds to block changes through
+`refreshOutletRoutes`. A blocked outlet's share spills to the next open tier; the
+other outlets keep their shares. Reopening the outlet restores its primary route.
+Unchanged machine reports do not rebuild the static port table.
+The profile's port array holds four `PortKind.AIR_FACE` entries and one
+`PortKind.RADIATION_LOSS` entry. These count entries in the source's power-share
+array, not physical openings: `AIR_FACE` has a world offset and face, whereas
+`RADIATION_LOSS` has neither and feeds the emitter's per-cut radiant budget.
+The player radiation query uses `profile.radiativePowerW(totalPowerW)` and
+does not require an Air target or an additional physical outlet.
 The separate 5°C analytic center boost is described under
 [Generator Gameplay Floor](#generator-gameplay-floor).
 
 `RADIATION_LOSS` is an energy-accounting destination, not an additional opening
 on the multiblock. The earlier generator profile used a 20% radiation fraction;
 the current tier profiles fix radiation at `2,000 W` and derive its fraction from
-the tier's total power. The Air/material ledger records it as declared loss, while
-`PhysicalSourceSpatialIndex.visitSection` exposes the active machine's
+the tier's total power. `RadiantSurfaceCache` deposits that budget onto visible
+surfaces, while `ThermalSourceRegistry.visitSection` exposes the active machine's
 `profile.radiativePowerW(totalPowerW)` to `RadiationService`. Actual received flux
 also depends on distance, occlusion and query budgets.
 This dynamic machine-source path is separate from `MinecraftThermalProfiles` /
@@ -144,13 +138,15 @@ contact faces to represent the area around the fuel and flame. `TiledThermalFiel
 exchanges heat between the body and each face-adjacent Air or contacting material
 cell according to the modeled temperature difference and contact conductance.
 In the open stone-floor calibration at −20°C, with 8 kW of fuel power, the fire body reached 135°C after 15 minutes and transferred about 226 kJ into the ground in the first three minutes. The test's 200–300°C body-temperature target is still open.
-`PhysicalSourceSpatialIndex.refreshTargets` retains the positive-share port
-targets: the body and the upward Air target (at most two distinct Bricks).
-`WorkerPageStore.collectMaterialFrontier` admits contacting neighbors once the
-body's Accepted temperature differs from its natural material background by at
-least 1 K. An existing request uses 0.5 K. This applies to every material on a
-Brick boundary, including completely enclosed campfires and heated inner stone.
-The six neighbors are not unconditional source seeds.
+`collectSeedBricks` seeds the positive-share port targets, the body and the
+upward Air target (at most two distinct Bricks), plus a 1-Brick shell.
+`SectionResidencyManager` admits a neighboring Brick once a boundary face of a
+resident Brick departs from its natural background by at least `0.5 K`
+(`BASE_ENTER_C`, raised to `2.0 K` above 85% and `6.0 K` above 95% residency
+pressure). A Brick is released below `EXIT_C = 0.2 K` after `3` cooldown steps.
+This applies to every material on a Brick boundary, including completely
+enclosed campfires and heated inner stone. The six neighbors are not
+unconditional source seeds.
 Neighbors already inside a captured Brick can exchange immediately; a neighbor
 outside it waits for the ordinary threshold and geometry admission.
 If a solid blocks the upward outlet, the body still receives its share and
@@ -192,9 +188,11 @@ Unloaded border routes hold briefly (`BLOCKED_HOLD_MAX_SECONDS = 2.0`) without f
 Radiative physical sources (campfires, generators, fountains, radiators) deposit their radiative share into visible solid, snow, and ice boundary faces via the main-thread `RadiantSurfaceCache`:
 
 - **Search volume & occlusion:** scans the `r <= 5` (`11 x 7 x 11`, `dy in [-2, +4]`) AABB using 3D DDA over `MinecraftRadiationOcclusion`'s 2-bit per-state occlusion (`TRANSPARENT`, `BOTTOM_HALF`, `TOP_HALF`, `FULL_OPAQUE`) and snow-layer heights, excluding the supporting block `(0, -1, 0)`.
-- **Energy-conserving weights:** weights visible faces by hemisphere solid-angle view factor normalized to `sum <= 1.0`, capped at `64` targets per source, and dispatches non-deferred per-cut solid heat (`deferrable = false`) sharing Tier-4 headroom accounting (`externalEnergyJ`). Bricks receiving `>= 25 W` are deterministically seeded (`seedBrickCoords`).
-- **Invalidation:** indexed by `4 x 4 x 4` brick and chunk for targeted invalidation on block edits, budgeted at `<= 16` rebuilds per cut.
-- **Player near-field kernel:** `RadiationService.nearFieldHemisphereFlux` uses `q = directionalBound * power / (2 * pi * (d^2 + 0.5))` with the same 2-bit occlusion and no 64-slot admission cap.
+- **Energy-conserving weights:** weights visible faces by hemisphere solid-angle view factor normalized to `sum <= 1.0`, capped at `64` targets per source, and dispatches non-deferred per-cut solid heat (`deferrable = false`) sharing Tier-4 headroom accounting (`tier4AllocatedByPos`). Bricks receiving `>= 25 W` are deterministically seeded (`seedBrickCoords`).
+- **Snow and slab shielding:** `VoxelSampler.shieldsLowerSurface` culls a block's `+Y` top face when snow layers or a bottom slab cover it, and rays stop below a covering block's `topHeight`, so thin snow absorbs the radiation that hits it instead of also counting the ground beneath. This applies only to surface deposition; player and item radiation keep `MinecraftRadiationOcclusion`, which treats `1..3` layer snow as transparent.
+- **Post-cap renormalization:** after sorting and truncating to the top `64` targets, the kept weights are rescaled to `Math.min(rawTotalWeight, 1.0)`, so truncation in enclosed rooms or on flat snow fields does not discard part of the radiant budget, and open scenes with `rawTotalWeight < 1.0` are not amplified.
+- **Invalidation:** indexed by `4 x 4 x 4` brick and chunk for targeted invalidation on block edits, budgeted at `<= 16` rebuilds per cut. Each source also watches the bricks at `ty +- 1` around its scan volume, so edits just outside the AABB still invalidate boundary-face checks, and a rebuild that changes only `seedBrickWeights` re-seeds residency.
+- **Player near-field kernel:** `RadiationService.nearFieldHemisphereFlux` uses `q = directionalBound * power / (2 * pi * (d^2 + 0.5))` with the same 2-bit occlusion and no 64-slot admission cap. Per-receiver witness caches store only `VISIBLE` and `BLOCKED` traces; `BUDGET_LIMITED` and `UNRESOLVED` traces are traced again on the next sample, so hitting the tracked-section cap never leaves a receiver permanently dark.
 
 `enableHeatSourceAirMixing` in `config/frostedheart-common.toml` under
 `["Thermal Runtime"]` defaults to `true`. Setting it to `false` disables the boost
@@ -229,7 +227,7 @@ off/on transitions across cuts use normal unload/register generations.
 Ordinary fire and exposed lava optionally contribute direct player radiation
 through `BlockRadiationIndex`. They are not physical sources: no power enters
 Air, crops, soil, material cells, machines, dormant checkpoints, or
-`ThermalSourceLedger`. A wall blocks the DDA ray, and removing line of sight
+the `ThermalSourceRegistry` pending heat. A wall blocks the DDA ray, and removing line of sight
 removes the contribution without residual room heat.
 
 Fire power is `FHConfig.COMMON.THERMAL_RUNTIME.fireRadiantPowerW` (`1000 W`
@@ -253,26 +251,27 @@ hundred-player workloads.
 
 ## Worker Energy
 
-The formal runtime uses `SpatialSourceTimeline` to capture event-time power and signed impulses,
-`SpatialSourceIngress` to transfer source windows, and `SpatialHeatStore` to own accepted,
-unconsumed joules. Regional jobs claim a prefix and consume it only when their result commits;
-cancellation returns the claim. `ThermalSourceLedger` supplies source metadata and the energy
-balance, while `MaterialStateAccess` reads the actual regional material owner. See
-[the current ownership contract](thermal-runtime-control.md). The old node accumulator,
-direct arena delivery and dual recording-mode switch have been deleted. Binding changes
-affect the current port identity; already accepted J keeps the Store's world identity and
-handoff rules. The ledger accounts for committed delivery, unaccepted energy, declared
-loss, unavailable-geometry loss and exported pending heat without integrating power again.
+`ThermalSourceRegistry` integrates emitter power into per-position pending joules and hands one
+immutable `CutStep` to the dimension worker per cut. The worker consumes a slot only when the
+step commits, and `TiledThermalField.externalEnergyJ()` records every joule that enters or leaves
+the field. Deferred slots return to pending, cancellation restores pending records and Tier-4
+route energy, and chunk save or unload writes pending heat into the v7 `PendingHeatCheckpoint`.
+Spill that cannot be delivered (blocked-hold overflow, Tier-4 caps, unloaded border targets, and
+radiant slots of a cancelled cut) is counted in `throttledSpillJoules` / `throttledSpillEvents`.
+Route changes affect only future integration; already pending J keeps its world position.
+See [the current ownership contract](thermal-runtime-control.md).
 
 ## Materials And Phase
 
 `TiledThermalField` stores one accepted enthalpy and phase branch per resident material cell. `MaterialThermalLaw` converts that state to degrees Celsius. Local air/material and material/material exchange transfers equal and opposite joules. Geometry, world mutation acknowledgement and chunk handoff use the same cell identity. See the [fixed-field contract](thermal-runtime-control.md).
 
 The phase plateau is part of H-to-temperature conversion, not a separate reservoir.
-`PhaseTransitionRuntime` owns completed-transition requests and applies explicit
-gameplay phase controls through the selected material owner. Main-thread ACK
-requires the matching block, Page lifecycle, profile, branch and request sequence;
-an applied ACK does not subtract latent energy again.
+`MinecraftPhaseController` collects completed-transition requests from the accepted
+frame (`TiledThermalField.collectCompletedPhaseRequests`) into split heating and
+cooling queues and applies them on the main thread. Applying a request requires the
+matching block state, material profile, material generation, branch and target state,
+and no pending block edit at that position; an applied ACK does not subtract latent
+energy again.
 `MinecraftPhaseController` applies `world_conditions.fluid_boundary_tag` when an
 untracked body starts a natural transition. A live or dormant body whose actual H
 has completed the latent interval commits without that start-boundary condition;
@@ -408,11 +407,11 @@ This distinction retains the existing field combination rules.
 
 `MinecraftPhaseController` marks unrecorded environmental conversions with
 `GAMEPLAY_TRANSITION`. Where a material layout is pending, this cause preserves
-material temperature under the target law. `BrickMigrationKernel` records the
-resulting H difference only after topology commit; normal physical phase ACK
-preserves H exactly. `ThermalCellArena.externalMaterialEnergyJ()` also includes
-modeled material replacement and effective-capacity changes, separately from
-the source ledger's finite-power energy balance.
+material temperature under the target law. `TiledThermalField.prepareTile` records
+the resulting H difference when the geometry change commits; normal physical phase
+ACK preserves H exactly. `TiledThermalField.externalEnergyJ()` includes modeled
+material replacement and effective-capacity changes alongside finite-power source
+input.
 
 Original random updates also submit completed dormant physical transitions without
 creating a Page. Data declares snow-to-Air, source-lava-to-basalt,
@@ -605,25 +604,23 @@ in `LevelChunkMixin_DormantThermal`, where `MinecraftThermalInput.onMaterialStat
 checks for a change in the emitting block. These sources need no per-tick poll.
 The shared source queue reconciles changes against the final block state. Startup also attaches already-loaded
 sections, so later ignition is observed even in an initially source-free section.
-`PhysicalSourceSpatialIndex.discoverChunk` reads pending/live BE positions and
-current states without creating BEs. Refueling still only changes BE data;
-discovery does not depend on it or on campfire ticking. An unchanged observation
-does not enter the source dirty queue. `onPhysicalSourceRemoved` marks one packed
-source ID absent. Chunk unload settles and unloads sources in that origin chunk;
-coherent Page checkpoints retain H and its sampling time. Target Page references
-are released by the source index. Dormant data then follows natural relaxation;
-there is no one-shot source-support bit, seven-section support refresh, offline
-source integration or heat-network flow.
+`MinecraftThermalInput.drainPendingSources` reads the block-entity positions and
+current states of queued chunks without creating BEs. It starts at most
+`MAX_DISCOVERY_CHUNKS_PER_TICK = 4` chunks per tick and stops starting new chunks
+once `MAX_DISCOVERY_BLOCK_ENTITIES_PER_TICK = 64` block entities have been read;
+a chunk that has been started is always scanned to the end. Refueling still only
+changes BE data; discovery does not depend on it or on campfire ticking.
+`ThermalSourceRegistry.resyncBlock` updates an existing emitter in place and
+removes a state-managed emitter once its block is no longer lit. Machines report
+removal through `onPhysicalSourceRemoved`. Chunk unload removes the emitters whose
+origin is in that chunk and writes its pending heat into the v7
+`PendingHeatCheckpoint`. Dormant data then follows natural relaxation; there is no
+offline source integration or heat-network flow.
 
 Routine work is proportional to changed sources and affected target buckets.
 Stable state-driven sources do not poll. Generators, fountains, and radiators
-retain their existing O(1) observation per production tick. Unchanged output
-produces no dirty worker message.
-Each dimension admits at most `65,536` physical sources and `131,072` retained
-source-node generations. A source refused at the physical-source cap cannot
-enter the worker batch. State-source refusals return a completion boolean and
-queue their exact chunk; machines retry through normal production. Discovery
-attempts at most eight pending chunks per tick and stops while capacity is full;
-ordinary removals continue and the next available drain resumes queued work.
-Completed chunks are not retained in a recovery directory. External JFR measures source event, binding, and accumulator
-costs; production source classes contain no counters or test probes.
+retain their existing O(1) observation per production tick.
+There is no per-dimension emitter cap; pending heat is capped at
+`MAX_PENDING_PER_CHUNK = 1024` positions per chunk, and further joules for a full
+chunk are dropped with a rate-limited warning. Telemetry for the 100-player load
+benchmark goes through `ThermalLoadTelemetry`.

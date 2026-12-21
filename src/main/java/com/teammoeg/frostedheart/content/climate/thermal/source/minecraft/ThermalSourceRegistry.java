@@ -2273,6 +2273,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
             if (!step.deferrable(i)) {
                 PortRoute ownerRoute = step.tier4OwnerRoutes == null ? null : step.tier4OwnerRoutes[i];
                 if (ownerRoute == null) {
+                    recordThrottledSpill(restored);
                     continue;
                 }
                 ActiveEmitter activeOwner = emitters.get(ownerRoute.ownerSourceKey);

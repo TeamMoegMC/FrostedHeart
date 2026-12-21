@@ -85,6 +85,8 @@ public final class ThermalHeadlessValidationMain {
         runCheck("ambientPassiveColdAdmissionAndWakeup", ThermalHeadlessValidationMain::checkAmbientPassiveColdAdmissionAndWakeup, failures);
         runCheck("pastTargetConvertedEnthalpyNoJump", ThermalHeadlessValidationMain::checkPastTargetConvertedEnthalpyNoJump, failures);
         runCheck("boundedMultiRoundPhaseCollectionFairness", ThermalHeadlessValidationMain::checkBoundedMultiRoundPhaseCollectionFairness, failures);
+        runCheck("growRestoresDormantHeatAndConserves", ThermalHeadlessValidationMain::checkGrowRestoresDormantHeatAndConserves, failures);
+        runCheck("incompleteRadiationTracesAreNotCached", ThermalHeadlessValidationMain::checkIncompleteRadiationTracesAreNotCached, failures);
         runCheck("weakReferenceChunkGcCheck", ThermalHeadlessValidationMain::checkWeakReferenceChunkGc, failures);
 
         if (!failures.isEmpty()) {
@@ -2141,6 +2143,146 @@ public final class ThermalHeadlessValidationMain {
             if (collected != 160 || seen.size() != 160) {
                 throw new AssertionError("Single section must collect all 160 heating cells in one cut: collected="
                         + collected + ", unique=" + seen.size());
+            }
+        }
+    }
+
+    private static void checkGrowRestoresDormantHeatAndConserves() {
+        MaterialThermalLaw stoneLaw = MaterialThermalLaw.sensible(5_400.0D);
+        MaterialBoundaryRegistry materials = new MaterialBoundaryRegistry(List.of(
+                new MaterialBoundaryRegistry.Profile(1, 1.4D, 10.0D, stoneLaw)));
+        ThermalSignatureTable.Builder builder = ThermalSignatureTable.builder();
+        int airSig = builder.intern(new ResolvedThermalSignature(100, 0, 0, 0, true, -1, 0, 100, 100));
+        int stoneSig = builder.intern(new ResolvedThermalSignature(0, 1, 1, 63, false, 1,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        ThermalSignatureTable signatures = builder.build();
+
+        int[] captured = new int[4096];
+        Arrays.fill(captured, airSig);
+        captured[0] = stoneSig;
+        captured[4] = stoneSig;
+        long sec = SectionPos.asLong(0, 0, 0);
+        long grownStonePos = BlockPos.asLong(4, 0, 0);
+        long grownAirPos = BlockPos.asLong(6, 0, 0);
+        double restoredC = 10.0D;
+        for (boolean pendingEdit : new boolean[] {false, true}) {
+            String label = pendingEdit ? " with pending edit" : "";
+            ThermalMemoryBudget budget = new ThermalMemoryBudget(64L * 1024L * 1024L);
+            try (TiledThermalField field = new TiledThermalField(
+                    budget, signatures, materials, 1_200.0D, 96.0D, 0.0D, 0.0D, 8, 0L, null)) {
+                if (!field.admit(sec, captured, 1L, -20.0D)) {
+                    throw new AssertionError("Failed to admit brick 0" + label);
+                }
+                if (pendingEdit && !field.changeCell(BlockPos.asLong(1, 0, 0), stoneSig, TiledThermalField.Change.PHYSICAL)) {
+                    throw new AssertionError("Failed to queue pending edit before grow");
+                }
+                double ledgerBefore = field.totalEnthalpyJ() + field.externalEnergyJ();
+                if (!field.grow(sec, captured, 1L << 1, null)) {
+                    throw new AssertionError("Failed to grow brick 1" + label);
+                }
+                if (!field.restoreIdleAirBricks(sec, 1L << 1, (brick, cell, naturalC) -> restoredC, false)) {
+                    throw new AssertionError("Failed to restore grown air brick" + label);
+                }
+                if (!field.restoreIdleMaterialCell(grownStonePos, 1,
+                        stoneLaw.enthalpyAtTemperature(restoredC), MaterialThermalLaw.SENSIBLE)) {
+                    throw new AssertionError("Restoring a freshly grown material cell must succeed" + label);
+                }
+                TiledThermalField.Sample sample = new TiledThermalField.Sample();
+                if (!field.read(grownAirPos, false, sample)) {
+                    throw new AssertionError("Failed to read grown air" + label);
+                }
+                assertNear(restoredC, sample.temperatureC(), 1e-9D, "grown air after restore" + label);
+                if (!field.read(grownStonePos, true, sample)) {
+                    throw new AssertionError("Failed to read grown stone" + label);
+                }
+                assertNear(restoredC, sample.temperatureC(), 1e-9D, "grown stone after restore" + label);
+
+                TiledThermalField.SectionSnapshot snapshot = new TiledThermalField.SectionSnapshot();
+                if (!field.snapshot(sec, snapshot)) {
+                    throw new AssertionError("Failed to snapshot grown section" + label);
+                }
+                assertNear(restoredC * 1_200.0D, snapshot.enthalpyJ[6], 1e-6D, "projected snapshot of grown air" + label);
+                assertNear(stoneLaw.enthalpyAtTemperature(restoredC), snapshot.enthalpyJ[4], 1e-6D,
+                        "projected snapshot of grown stone" + label);
+
+                stepFixedHeat(field, 1L, 0L, 1L, BlockPos.asLong(2, 0, 0), 0.0D);
+                if (!field.read(grownAirPos, false, sample)) {
+                    throw new AssertionError("Failed to read grown air after step" + label);
+                }
+                if (sample.temperatureC() < restoredC - 1.0D) {
+                    throw new AssertionError("Grown air lost restored heat after step" + label + ": T=" + sample.temperatureC());
+                }
+                if (!field.read(grownStonePos, true, sample)) {
+                    throw new AssertionError("Failed to read grown stone after step" + label);
+                }
+                if (sample.temperatureC() < restoredC - 1.0D) {
+                    throw new AssertionError("Grown stone lost restored heat after step" + label + ": T=" + sample.temperatureC());
+                }
+                double ledgerAfter = field.totalEnthalpyJ() + field.externalEnergyJ();
+                assertRelativeNear(ledgerBefore, ledgerAfter, RELATIVE_CONSERVATION_TOLERANCE,
+                        "grow and restore ledger conservation" + label);
+
+                if (!field.shrink(sec, 1L)) {
+                    throw new AssertionError("Failed to shrink back to brick 0" + label);
+                }
+                if (field.sectionCellCount(sec) != 64) {
+                    throw new AssertionError("Shrink must drop brick 1" + label + ": cells=" + field.sectionCellCount(sec));
+                }
+                double ledgerAfterShrink = field.totalEnthalpyJ() + field.externalEnergyJ();
+                assertRelativeNear(ledgerBefore, ledgerAfterShrink, RELATIVE_CONSERVATION_TOLERANCE,
+                        "shrink ledger conservation" + label);
+            }
+        }
+    }
+
+    private static void checkIncompleteRadiationTracesAreNotCached() {
+        RadiationService.Parameters parameters = new RadiationService.Parameters(
+                64, 8, 32, 8, 24, 8, 64, 16.0D, 0.0D, 0.5D, 0.1D, 0.9D, 1.6D);
+        RadiationService.SourceIndex sources = (sectionX, sectionY, sectionZ, visitor) -> {
+            if (sectionX == 0 && sectionY == 0 && sectionZ == 0) {
+                visitor.visit(1L, 7L, 8.5D, 1.5D, 8.5D, 1_000.0D, 1.0D);
+            }
+        };
+        RadiationService.TraceStatus[] outcome = {RadiationService.TraceStatus.VISIBLE};
+        RadiationService.OcclusionTracer tracer = new RadiationService.OcclusionTracer() {
+            @Override
+            public void trace(double sourceX, double sourceY, double sourceZ, double targetX, double targetY,
+                    double targetZ, int maximumSteps, boolean collectWitnesses, RadiationService.MutableTrace result) {
+                result.finish(outcome[0]);
+            }
+
+            @Override
+            public long currentSectionRevision(long packedSectionKey) {
+                return 0L;
+            }
+        };
+        RadiationService.TraceStatus[] incompleteStatuses = {
+                RadiationService.TraceStatus.BUDGET_LIMITED, RadiationService.TraceStatus.UNRESOLVED};
+        for (RadiationService.TraceStatus incomplete : incompleteStatuses) {
+            RadiationService service = RadiationService.tryCreate(
+                    parameters, sources, null, tracer, new ThermalMemoryBudget(64L * 1024L * 1024L));
+            if (service == null) {
+                throw new AssertionError("Failed to create radiation service");
+            }
+            try {
+                RadiationService.MutableSample sample = new RadiationService.MutableSample();
+                outcome[0] = incomplete;
+                service.samplePlayer(11L, 0, 12.5D, 1.0D, 2.62D, 8.5D, sample);
+                assertNear(0.0D, sample.radiantFluxWPerM2(), 0.0D, "player flux on " + incomplete + " trace");
+                service.sampleItem(12L, 0, 12.5D, 1.5D, 8.5D, sample);
+                assertNear(0.0D, sample.radiantFluxWPerM2(), 0.0D, "item flux on " + incomplete + " trace");
+
+                outcome[0] = RadiationService.TraceStatus.VISIBLE;
+                service.samplePlayer(11L, 0, 12.5D, 1.0D, 2.62D, 8.5D, sample);
+                if (!(sample.radiantFluxWPerM2() > 0.0D)) {
+                    throw new AssertionError("Player must re-trace after a cached " + incomplete + " trace");
+                }
+                service.sampleItem(12L, 0, 12.5D, 1.5D, 8.5D, sample);
+                if (!(sample.radiantFluxWPerM2() > 0.0D)) {
+                    throw new AssertionError("Item must re-trace after a cached " + incomplete + " trace");
+                }
+            } finally {
+                service.close();
             }
         }
     }
