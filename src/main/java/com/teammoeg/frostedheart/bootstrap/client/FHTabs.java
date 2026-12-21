@@ -174,7 +174,7 @@ public class FHTabs {
             Set<Item> exclusions = new ReferenceOpenHashSet<>();
 
             List<ItemProviderEntry<?>> simpleExclusions = List.of(
-
+                    FHItems.random_seeds
             );
 
             List<ItemEntry<TagDependentIngredientItem>> tagDependentExclusions = List.of(

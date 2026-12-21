@@ -255,7 +255,6 @@ public class FHMain {
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.frozen_seeds.asItem(), 0.3f);
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.rye_flour.asItem(), 0.65f);
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.raw_rye_bread.asItem(), 0.65f);
-		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.random_seeds.asItem(), 0.3f);
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.rye_bread.asItem(), 0.65f);
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.black_bread.asItem(), 0.1f);
 		ComposterBlock.COMPOSTABLES.putIfAbsent(FHItems.vegetable_sawdust_soup.asItem(), 0.1f);
