@@ -129,6 +129,34 @@ public class FHScenario {
 		server.callCommand(name, scenarioVM, params);
 	}
 
+    /** Build one ordered set of opaque links and suspend the script until selection. */
+    private static void choice(ScenarioCommandContext runner, Map<String, String> params) {
+        var thread = runner.thread();
+        var scene = thread.scene();
+        int count = 0;
+        for (String key : params.keySet())
+            if (key.matches("(text|l)[0-9]+")) count++;
+        if (count == 0 || count % 2 != 0) throw new IllegalArgumentException("choice requires text1/l1 pairs");
+        count /= 2;
+        for (int i = 1; i <= count; i++)
+            if (params.getOrDefault("text" + i, "").isBlank() || params.getOrDefault("l" + i, "").isBlank())
+                throw new IllegalArgumentException("Missing choice text" + i + " or l" + i);
+
+        scene.clearLink();
+        scene.choiceId = params.get("id");
+        Map<String, String> rows = new HashMap<>();
+        for (int i = 1; i <= count; i++) {
+            rows.put("text" + i, params.get("text" + i));
+            rows.put("link" + i, scene.createLink(null, params.get("s" + i), params.get("l" + i)));
+        }
+        thread.waitClient();
+        if (!(thread instanceof com.teammoeg.frostedheart.content.scenario.runner.Act act
+                && get((ServerPlayer) runner.context().player()).objectives.choosing(act)))
+            thread.setStatus(com.teammoeg.frostedheart.content.scenario.runner.RunStatus.WAITACTION);
+        scene.sendCurrent(runner.context(), thread, thread.getStatus(), true);
+        if (!scene.isSlient()) callClientCommand("choice", runner, rows);
+    }
+
 	public static void register(Class<?> clazz) {
 		server.register(clazz);
 	}
@@ -183,6 +211,7 @@ public class FHScenario {
 			}
 		}*/
 		register(TextualCommands.class);
+        registerCommand("choice", FHScenario::choice);
 		register(ControlCommands.class);
 		if(CompatModule.isFTBQLoaded())
 			register(FTBQCommands.class);
