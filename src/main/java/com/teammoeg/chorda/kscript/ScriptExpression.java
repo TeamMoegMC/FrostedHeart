@@ -2,7 +2,6 @@ package com.teammoeg.chorda.kscript;
 
 import static com.teammoeg.chorda.kscript.ScriptValues.*;
 import java.util.*;
-import java.util.regex.Pattern;
 import com.teammoeg.chorda.math.evaluator.Evaluator;
 import net.minecraft.nbt.*;
 
@@ -14,11 +13,6 @@ public final class ScriptExpression {
             return vars instanceof ScriptProgram.Frame frame ? frame.evaluate(this) : compute(vars);
         }
     }
-    private static final Pattern TOKEN = Pattern.compile(
-        "\\s*(?:([\\p{L}_$][\\p{L}\\p{N}_$]*)|(0[xX][0-9a-fA-F]+|(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)|"
-        + "('(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\")|//[^\r\n]*|/\\*(?s:.*?)(?:\\*/|\\z)|"
-        + ">>>=|>>>|<<=|>>=|\\*\\*=|&&=|\\|\\|=|\\?\\?=|===|!==|=>|==|!=|<=|>=|&&|\\|\\||"
-        + "\\?\\?|\\?\\.(?!\\d)|\\+\\+|--|\\*\\*|<<|>>|[+*/%&|^-]=|.)");
     private static final List<List<String>> OPS = List.of(List.of("??","||"), List.of("&&"),
         List.of("|"), List.of("^"), List.of("&"), List.of("==","!=","===","!=="),
         List.of("<",">","<=",">=","in","instanceof"), List.of("<<",">>",">>>"),
@@ -52,7 +46,7 @@ public final class ScriptExpression {
     int pos;
 
     ScriptExpression(String source) {
-        var matcher = TOKEN.matcher(source.stripTrailing());
+        var matcher = ScriptFormatter.TOKEN.matcher(source.stripTrailing());
         int line = 0;
         while (matcher.find()) {
             String raw = matcher.group();

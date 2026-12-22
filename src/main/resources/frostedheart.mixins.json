@@ -115,6 +115,7 @@
   ],
   "client": [
     "client.MultilineFieldAccess",
+    "client.PlcSelectionAccess",
     "client.embeddium.CloudRendererFogMixin",
     "client.embeddium.InfraredRendererFactoryMixin",
     "client.embeddium.InfraredArenaFormatMixin",

@@ -1,6 +1,6 @@
 {
   "gui.frostedheart.plc.help.intro.title": "KScript basics",
-  "gui.frostedheart.plc.help.intro.body": "Write KScript to control devices with signals.\nExpressions, loops and functions work much like JavaScript. Declare variables with let or var and end statements with semicolons.\nThere is no browser, module system, timer or Promise. Use PIN for signals and yield for timing.\nTurn the page to build a one-line inverter!",
+  "gui.frostedheart.plc.help.intro.body": "Write KScript to control devices with signals.\nExpressions, loops and functions work much like JavaScript. Declare variables with let or var and end statements with semicolons.\nThere is no browser, module system, timer or Promise. Use PIN for signals and yield for timing.\n\nCtrl+Alt+L formats the entire script.\nTab indents by two spaces. Shift+Tab unindents.\nSelect multiple lines to indent them together.\nTurn the page to build a one-line inverter!",
   "gui.frostedheart.plc.help.inverter.title": "Wire an inverter",
   "gui.frostedheart.plc.help.inverter.body": "Drag items from JEI or left-click with an item to copy it. Right-click to clear a slot.\nThe ordered pair sets a Create frequency.\nGive 00 and 01 different frequencies. Put the items back, then enter this in Script:\nPIN[1] = 15 - PIN[0];\nClick Compile & Apply, then Run. Input 4 on 00 gives output 11 on 01. An empty pair reads 0 and sends nothing.",
   "gui.frostedheart.plc.help.pin.title": "Read and write PIN",
@@ -116,6 +116,7 @@
   "gui.frostedheart.plc.help": "Help",
   "gui.frostedheart.plc.step": "Step",
   "gui.frostedheart.plc.reset": "Reset",
+  "gui.frostedheart.plc.format": "Format Code",
   "gui.frostedheart.plc.copy": "Copy Config",
   "gui.frostedheart.plc.paste": "Paste Config",
   "gui.frostedheart.plc.previous": "Previous",

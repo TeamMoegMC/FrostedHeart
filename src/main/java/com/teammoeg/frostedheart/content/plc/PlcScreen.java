@@ -3,6 +3,9 @@ package com.teammoeg.frostedheart.content.plc;
 import static com.teammoeg.frostedheart.content.plc.PlcHelp.tr;
 
 import net.minecraft.Util;
+import com.teammoeg.chorda.kscript.ScriptFormatter;
+import com.teammoeg.frostedheart.mixin.client.PlcSelectionAccess;
+import org.lwjgl.glfw.GLFW;
 import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
 import com.teammoeg.frostedheart.mixin.client.MultilineFieldAccess;
 import net.minecraft.client.renderer.Rect2i;
@@ -126,15 +129,23 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
         return control;
     }
 
+    private static final int FORMAT = 4;
+
     /** Pixel icons keep the controls independent of installed font packs. */
     private static void drawIcon(GuiGraphics g, int x, int y, int mode, boolean enabled) {
         int ink = !enabled ? 0xff788994 : switch (mode) {
             case PlcMenu.RUN -> 0xff99e3cc;
             case PlcMenu.PAUSE -> 0xffffcb78;
+            case FORMAT -> 0xffb8ddf2;
             case PlcMenu.STEP -> 0xffacd9ff;
             default -> 0xffffab93;
         };
-        if (mode == PlcMenu.PAUSE) {
+        if (mode == FORMAT) {
+            for (int row = 0; row < 4; row++) {
+                int top = y - 5 + row * 3;
+                g.fill(x - 6 + (row == 1 || row == 2 ? 4 : 0), top, x + 6, top + 2, ink);
+            }
+        } else if (mode == PlcMenu.PAUSE) {
             g.fill(x-5,y-5,x-2,y+5,ink);
             g.fill(x+2,y-5,x+5,y+5,ink);
         } else if (mode == PlcMenu.RESET) {
@@ -191,8 +202,9 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             stepButton = button(42,173,28,tr("step"), () -> control(PlcMenu.STEP), PlcMenu.STEP);
             stepButton.setEnabled(menu.hasProgram());
             button(74,173,28,tr("reset"), () -> control(PlcMenu.RESET), PlcMenu.RESET);
-            button(110,173,80,tr("copy"),this::copy);
-            button(194,173,80,tr("paste"),this::paste);
+            button(106,173,24,tr("format"),editor::formatCode, FORMAT);
+            button(134,173,68,tr("copy"),this::copy);
+            button(206,173,68,tr("paste"),this::paste);
         } else {
             button(10,helpNav,76,tr("previous"), () -> { helpPage--; rebuildWidgets(); }).setEnabled(helpPage > 0);
             button(198,helpNav,76,tr("next"), () -> { helpPage++; rebuildWidgets(); }).setEnabled(helpPage+1 < PlcHelp.PAGES.size());
@@ -284,6 +296,44 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
         }
 
         private boolean selecting;
+
+        /** Keep the active end of a backward selection when shifting a block. */
+        @Override public boolean keyPressed(int key, int scan, int modifiers) {
+            boolean enter = key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER;
+            if (!enter && key != GLFW.GLFW_KEY_TAB) return super.keyPressed(key, scan, modifiers);
+            var field = ((MultilineFieldAccess) (Object) this).frostedheart$getTextField();
+            int anchor = ((PlcSelectionAccess) (Object) field).frostedheart$getSelectionAnchor();
+            int cursor = field.cursor();
+            boolean backwards = cursor < anchor;
+            var edit = PlcIndent.edit(field.value(), Math.min(anchor, cursor), Math.max(anchor, cursor),
+                    enter, (modifiers & GLFW.GLFW_MOD_SHIFT) != 0);
+            replaceText(field, edit, backwards);
+            return true;
+        }
+
+        private void formatCode() {
+            var field = ((MultilineFieldAccess) (Object) this).frostedheart$getTextField();
+            String source = field.value();
+            String text = ScriptFormatter.format(source, field.characterLimit());
+            if (text.equals(source)) return;
+            int anchor = ((PlcSelectionAccess) (Object) field).frostedheart$getSelectionAnchor();
+            int cursor = field.cursor();
+            replaceText(field, new PlcIndent(text,
+                    ScriptFormatter.position(source, text, Math.min(anchor, cursor)),
+                    ScriptFormatter.position(source, text, Math.max(anchor, cursor))), cursor < anchor);
+        }
+
+        private void replaceText(MultilineTextField field, PlcIndent edit, boolean backwards) {
+            if (edit.text().length() > field.characterLimit()) return;
+            field.setSelecting(false);
+            double scroll = scrollAmount();
+            field.setValue(edit.text());
+            field.seekCursor(Whence.ABSOLUTE, backwards ? edit.end() : edit.start());
+            field.setSelecting(true);
+            setScrollAmount(scroll);
+            field.seekCursor(Whence.ABSOLUTE, backwards ? edit.start() : edit.end());
+            field.setSelecting(false);
+        }
 
         private void positionCursor(double mx, double my, boolean extend) {
             var field = ((MultilineFieldAccess) (Object) this).frostedheart$getTextField();
@@ -475,6 +525,11 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
+        if (editor != null && key == GLFW.GLFW_KEY_L
+                && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0 && (modifiers & GLFW.GLFW_MOD_ALT) != 0) {
+            editor.formatCode();
+            return true;
+        }
         // Keep inventory shortcuts out of script input.
         if (key != 256 && getFocused() instanceof MultiLineEditBox editor) {
             editor.keyPressed(key, scan, modifiers);
@@ -495,7 +550,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
         if (Util.getMillis() < noticeUntil) return notice;
         if (!menu.error().isEmpty()) return menu.error();
         String mode = !menu.hasProgram() ? tr("empty") : menu.paused() ? tr("paused") : tr("running");
-        return status.isEmpty() ? mode : mode + " · " + status;
+        return status.isEmpty() ? mode : mode + " (" + status + ")";
     }
 
     private void drawPanel(GuiGraphics g, int x, int y) {
