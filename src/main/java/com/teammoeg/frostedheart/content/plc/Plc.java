@@ -8,6 +8,12 @@ import com.teammoeg.chorda.kscript.*;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.common.util.LazyOptional;
+import net.minecraftforge.energy.EnergyStorage;
+import net.minecraftforge.energy.IEnergyStorage;
 import net.minecraft.nbt.*;
 import com.teammoeg.chorda.block.entity.CBlockEntity;
 import net.minecraft.world.item.ItemStack;
@@ -17,6 +23,72 @@ import java.util.*;
 
 /** One Create endpoint per configured pair. Outputs latch across scans. */
 public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnvironment {
+    private static final Direction[] SIDES = Direction.values();
+    private static final int FREE_INSTRUCTIONS = 8;
+    private static final int INSTRUCTIONS_PER_FE = 16;
+    private int executed;
+    private final Buffer buffer = new Buffer();
+    private LazyOptional<IEnergyStorage> energyCap = LazyOptional.of(() -> buffer);
+
+    /** External FE is input only. Only adjacent PLCs can draw from this buffer. */
+    private final class Buffer extends EnergyStorage {
+        /** Unspent sixteenths from the last whole FE withdrawn. */
+        private int credit;
+
+        int affordable() {
+            return FREE_INSTRUCTIONS + credit + energy * INSTRUCTIONS_PER_FE;
+        }
+
+        void charge(int instructions) {
+            if (instructions <= FREE_INSTRUCTIONS) return;
+            int remaining = affordable() - instructions;
+            energy = remaining / INSTRUCTIONS_PER_FE;
+            credit = remaining % INSTRUCTIONS_PER_FE;
+            setChanged();
+        }
+
+        Buffer() { super(200, 200, 0); }
+
+        @Override public int receiveEnergy(int amount, boolean simulate) {
+            int received = super.receiveEnergy(Math.max(0, amount), simulate);
+            if (!simulate && received > 0) setChanged();
+            return received;
+        }
+
+        void restore(int stored) {
+            energy = Math.max(0, Math.min(capacity, stored));
+        }
+
+        /** Split the difference without reversing the flow on the next tick. */
+        void share() {
+            int before = energy;
+            for (Direction side : SIDES) {
+                if (energy < 2) break;
+                BlockPos pos = worldPosition.relative(side);
+                if (level.hasChunkAt(pos) && level.getBlockEntity(pos) instanceof Plc other) {
+                    int difference = energy - other.buffer.getEnergyStored();
+                    if (difference >= 2) energy -= other.buffer.receiveEnergy(difference / 2, false);
+                }
+            }
+            if (energy != before) setChanged();
+        }
+    }
+
+    @Override public <T> LazyOptional<T> getCapability(Capability<T> cap, Direction side) {
+        if (cap == ForgeCapabilities.ENERGY && !isRemoved()) return energyCap.cast();
+        return super.getCapability(cap, side);
+    }
+
+    @Override public void invalidateCaps() {
+        super.invalidateCaps();
+        energyCap.invalidate();
+    }
+
+    @Override public void reviveCaps() {
+        super.reviveCaps();
+        energyCap = LazyOptional.of(() -> buffer);
+    }
+
     CompoundTag config = new CompoundTag();
     String error = "";
     private final Link[] links = new Link[32];
@@ -172,6 +244,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     /** Refresh clean pins each tick. Budget exhaustion keeps the dirty overlay. */
     @Override public void tick() {
         if (level.isClientSide) return;
+        buffer.share();
         if (!connected) {
             connected = true;
             for (int i = 0; i < 32; i++) {
@@ -186,7 +259,18 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         try {
             for (int i = 0; i < 32; i++)
                 if (!pending.get(i)) sample(i, links[i] == null ? 0 : links[i].input);
-            var result = program.run(this, paused ? 1 : Math.min(limit(), config.getInt("budget")), resume, this::write, line -> lastLine = line);
+            int budget = paused ? 1 : Math.min(limit(), config.getInt("budget"));
+            ScriptProgram.Result result;
+            executed = 0;
+            try {
+                result = program.run(this, Math.min(budget, buffer.affordable()), resume, this::write, line -> {
+                    executed++;
+                    lastLine = line;
+                });
+            } finally {
+                // The trace also counts instructions before a runtime error.
+                buffer.charge(executed);
+            }
             stop = switch (result.status()) {
                 case EXHAUSTED -> paused ? Stop.STEP : Stop.BUDGET;
                 case YIELDED -> Stop.YIELD;
@@ -225,12 +309,16 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     /** Only disk persistence includes the program. Tracking the chunk requires no PLC data. */
     @Override public void writeCustomNBT(CompoundTag tag, boolean descPacket) {
         if (descPacket) return;
+        tag.putInt("energyCredit", buffer.credit);
+        tag.putInt("energy", buffer.getEnergyStored());
         tag.putBoolean("paused", paused);
         tag.put("plc", PlcSource.pack(config));
         tag.putString("error", error);
     }
     @Override public void readCustomNBT(CompoundTag tag, boolean descPacket) {
         if (descPacket) return;
+        buffer.credit = Math.max(0, Math.min(INSTRUCTIONS_PER_FE - 1, tag.getInt("energyCredit")));
+        buffer.restore(tag.getInt("energy"));
         paused = tag.getBoolean("paused");
         config = PlcSource.unpack(tag.getCompound("plc"));
         error = PlcSource.message(tag.getString("error"));
