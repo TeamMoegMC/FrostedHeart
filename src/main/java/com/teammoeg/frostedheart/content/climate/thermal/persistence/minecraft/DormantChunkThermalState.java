@@ -77,7 +77,7 @@ public final class DormantChunkThermalState {
     private static final int RESIDUAL_SCALE = 16;
     private static final int PRUNE_RESIDUAL = 8; // Half a degree in sixteenths; equality is retained.
     private static final int MAX_AIR_PAYLOAD_BYTES = 8192;
-    private static final int MAX_CHUNK_NBT_BYTES = 16384;
+    private static final int MAX_CHUNK_NBT_BYTES = 65536;
     private static final long CACHE_INTERVAL_TICKS = 20L;
 
     private final int minimumSectionY;
@@ -252,7 +252,7 @@ public final class DormantChunkThermalState {
         return root;
     }
 
-    /** Compacts over-budget chunks while keeping v7 compatibility and never dropping Tier-0 records. */
+    /** Compacts over-budget chunks in the v7 format. Tier-0 records and air sections are always kept, even over budget. */
     private CompoundTag encodeWithinBudget() {
         SectionEntry[] compactAir = new SectionEntry[entries.length];
         MaterialSectionState[] compactMats = snapshotAllMaterials();
@@ -342,22 +342,7 @@ public final class DormantChunkThermalState {
                 return root;
             }
         }
-        ArrayList<Integer> airSections = new ArrayList<>();
-        for (int s = 0; s < compactAir.length; s++) {
-            if (compactAir[s] != null) {
-                airSections.add(s);
-            }
-        }
-        airSections.sort(Comparator.comparingInt(s -> compactAir[s].maxAbsResidual()));
-        for (int s : airSections) {
-            compactAir[s] = null;
-            root = encodeRoot(compactAir, currentMats, encodedPending);
-            size = estimateNbtBytes(root);
-            if (size <= MAX_CHUNK_NBT_BYTES) {
-                return root;
-            }
-        }
-        FHMain.LOGGER.warn(
+        FHMain.LOGGER.debug(
                 "Thermal chunk NBT still exceeds {} byte budget after compaction ({} bytes)",
                 MAX_CHUNK_NBT_BYTES,
                 size);
@@ -1000,35 +985,6 @@ public final class DormantChunkThermalState {
 
         private short meanResidual(int brick) {
             return residualAt(residuals, residualOffsets[brick]);
-        }
-
-        private int maxAbsResidual() {
-            int maxAbs = 0;
-            if (spatialAir != null) {
-                for (int brick = 0; brick < BRICKS; brick++) {
-                    if ((brickMask & (1L << brick)) == 0L) {
-                        continue;
-                    }
-                    double meanC = spatialAir.meanC(brick);
-                    if (Double.isFinite(meanC)) {
-                        int abs = Math.abs((int) quantizeResidual(meanC - savedNaturalC));
-                        if (abs > maxAbs) {
-                            maxAbs = abs;
-                        }
-                    }
-                }
-                return maxAbs;
-            }
-            for (int brick = 0; brick < BRICKS; brick++) {
-                if ((brickMask & (1L << brick)) == 0L) {
-                    continue;
-                }
-                int abs = Math.abs((int) meanResidual(brick));
-                if (abs > maxAbs) {
-                    maxAbs = abs;
-                }
-            }
-            return maxAbs;
         }
 
         public double meanTemperatureC(int brick, double natural, double factor) {

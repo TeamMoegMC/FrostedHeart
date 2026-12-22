@@ -273,7 +273,9 @@ matching block state, material profile, material generation, branch and target s
 and no pending block edit at that position; an applied ACK does not subtract latent
 energy again.
 `MinecraftPhaseController` applies `world_conditions.fluid_boundary_tag` when an
-untracked body starts a natural transition. A live or dormant body whose actual H
+untracked body starts a natural transition. Natural freezing then converts the block
+on that random tick without a dormant record, except `thin_ice`, which hardens through
+its latent interval. A live or dormant body whose actual H
 has completed the latent interval commits without that start-boundary condition;
 interior water can become thin ice after its finite energy interval is complete.
 The dormant entry rejects incomplete H. Random-tick switches, biome exclusions,

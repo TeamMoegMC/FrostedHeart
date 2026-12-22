@@ -21,6 +21,7 @@ package com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.inpu
 
 import static com.teammoeg.frostedheart.content.climate.WorldTemperature.BlockTemperatureUse.SURROUNDINGS;
 
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
 import com.teammoeg.frostedheart.content.climate.block.IcicleBlock;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
@@ -178,7 +179,9 @@ public final class MinecraftPhaseController {
             double energy = law.enthalpyAtTemperature(temperature);
             boolean forcedHeat = edge.heating()
                     && MinecraftGameplayFields.guaranteedFloor(level, position) >= edge.transitionTemperatureC();
-            if (!forcedHeat && !edge.complete(energy)) {
+            // Natural freezing takes no latent record, thin ice still hardens through its plateau.
+            boolean ambientFreeze = !edge.heating() && !state.is(FHBlocks.THIN_ICE_BLOCK.get());
+            if (!forcedHeat && !ambientFreeze && !edge.complete(energy)) {
                 if (energy != edge.sourceEnthalpyJ()) {
                     MinecraftThermalInput.startDormantPhase(chunk, position, state, law, energy, branch, level.getGameTime());
                 }

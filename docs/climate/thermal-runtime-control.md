@@ -1,8 +1,8 @@
 # Thermal Runtime Control: Consolidated Double-Buffered Field, Residency, And Persistence
 
 - Status: `Current for the consolidated double-buffered TiledThermalField runtime`
-- Last verified: `2026-12-21`
-- Scope: production single-worker double-buffered `TiledThermalField` execution, anti-thrash `SectionResidencyManager`, `ThermalSourceRegistry` and 4-tier spill, open-sky and lateral far-field cooling, directional phase vetoes, direct queries, and non-blocking 16 KiB-capped v7 chunk saves
+- Last verified: `2026-12-22`
+- Scope: production single-worker double-buffered `TiledThermalField` execution, anti-thrash `SectionResidencyManager`, `ThermalSourceRegistry` and 4-tier spill, open-sky and lateral far-field cooling, directional phase vetoes, direct queries, and non-blocking v7 chunk saves with a 64 KiB compaction budget
 - Code anchors: `MinecraftThermalInput`, `ThermalDimensionWorker`, `TiledThermalField`, `SectionResidencyManager`, `ThermalSourceRegistry`, `RadiantSurfaceCache`, `ThermalSectionTracker`, `MinecraftEnvironmentCapture`, `MinecraftPhaseController`, `VetoedPhaseMap`, `NaturalProfile`, `NaturalProfiles`, `DormantChunkThermalState`, `AirFieldCheckpoint`, `MaterialSectionState`, `PendingHeatCheckpoint`
 
 ## Consolidated Runtime Contract (Current)
@@ -42,11 +42,12 @@
 - `MinecraftPhaseController` keeps persistent `pendingHeating` and `pendingCooling` queues (`QUEUE_CAP_PER_BRANCH = 256` each) deduplicated through `queuedPositions`. Each cut tops up only the free slots through the bounded `TiledThermalField.collectCompletedPhaseRequests` overload, which sweeps `ordered` in rounds of `PER_TILE_PER_ROUND = 8` requests per tile from a per-branch section-key cursor, so no section is skipped and one heavily melting section still fills the whole budget. `tick` spends `3/4` of `maximumPerTick` (`6` of `8`) on heating and the rest on cooling, with unused budget rolling over, so bulk freezing ground never starves snow melting beside a fire. Requests kept across cuts are re-validated in `apply`.
 - An untracked cold cell admitted below its cooling transition temperature (for example `dirt` below `-10 C` or `water` below `-5 C`) starts in the `SENSIBLE` branch with the per-cell `Frame.ambientPassive` bit set, and the solver evaluates it with `MaterialThermalLaw.withoutCooling()`. It therefore does not release a phantom latent plateau into its neighbors. The bit clears once the cell warms past the cooling source enthalpy, after which it freezes physically across its real plateau. A random tick on an `ambientPassive` cell converts it at ambient through `Change.GAMEPLAY` with no injected energy, matching unadmitted terrain. A conversion whose enthalpy is already past the transition target keeps its temperature instead of jumping.
 
-### Non-Blocking 16 KiB-Capped v7 Chunk Saves
+### Non-Blocking v7 Chunk Saves With A 64 KiB Compaction Budget
 
 - `onChunkDataSave` and `checkpointAllForStop` overlay the accepted frame (plus newer block edits) onto `DormantChunkThermalState` on the main thread with zero worker waits and are guarded against uncaught exceptions so vanilla chunk saves are never lost.
-- Chunks whose encoded v7 NBT fits within `16,384 B` are written losslessly with exact sample ticks.
-- Only chunks exceeding `16,384 B` compact progressively: (1) project material `ticks` to `gameTime` to omit `long[] ticks`; (2) encode air using native v7 `1/16 C` packed `int16` residuals + 2-byte brick means; (3) rank materials chunk-wide across all Y sections (Tier 0: `PendingHeatCheckpoint`, active/mid-transition phase materials, placed `freshTemperatureC` lava, `CROP`; Tier 1: `|dT| >= 10 K`; Tier 2: smaller sensible departures) so deep cave rock never evicts a surface cabin or resets cooled lava.
+- Chunks whose encoded v7 NBT fits within `65,536 B` (`DormantChunkThermalState.MAX_CHUNK_NBT_BYTES`) are written losslessly with exact sample ticks.
+- Only chunks exceeding `65,536 B` compact progressively: (1) project material `ticks` to `gameTime` to omit `long[] ticks`; (2) encode air using native v7 `1/16 C` packed `int16` residuals + 2-byte brick means; (3) rank materials chunk-wide across all Y sections (Tier 0: `PendingHeatCheckpoint`, active/mid-transition phase materials, placed `freshTemperatureC` lava, `CROP`; Tier 1: `|dT| >= 10 K`; Tier 2: smaller sensible departures) so deep cave rock never evicts a surface cabin or resets cooled lava; (4) drop Tier 2, then Tier 1, lowest stored energy first.
+- The budget is a compaction threshold, not a hard limit. Tier 0 records and air sections are never dropped. If they alone exceed it, the chunk is saved over budget and a debug message gives its size.
 - `onChunkUnload` checks `LevelChunk` identity (`current == chunk`) before removing tracked state so late unloads of replaced chunks never wipe a reloaded chunk, and marks unloaded chunks dirty (`setUnsaved(true)`) before retirement.
 
 ---

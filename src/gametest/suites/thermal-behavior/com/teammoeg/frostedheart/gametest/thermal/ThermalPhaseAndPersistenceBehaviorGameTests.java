@@ -20,8 +20,10 @@ package com.teammoeg.frostedheart.gametest.thermal;
 
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
+import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
+import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.AirFieldCheckpoint;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.DormantChunkThermalState;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MaterialSectionState;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MinecraftThermalChunkAttachment;
@@ -31,6 +33,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.Minec
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPhaseController;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftThermalSectionAttachment;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.ThermalSectionTracker;
+import java.util.Arrays;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -186,6 +189,167 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
         DormantChunkThermalState decoded = DormantChunkThermalState.decode(root, chunk.getMinSection(), chunk.getSectionsCount());
         helper.assertTrue(decoded != null || root.isEmpty(), "Empty or encoded v7 state must decode cleanly without throwing");
         helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_over_budget_air", timeoutTicks = 100)
+    public static void overBudgetChunkSaveKeepsWarmRoomAir(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        LevelChunk chunk = level.getChunkAt(ThermalBehaviorSupport.alignedOrigin(helper));
+        int terrainSectionY = chunk.getMinSection();
+        int roomSectionY = terrainSectionY + 2;
+        long tick = level.getGameTime();
+        double naturalC = -20.0D;
+        double roomC = 18.0D;
+
+        // Two full sections of dirt halfway through freezing exceed 64 KB with records that may never be dropped.
+        BlockState dirt = Blocks.DIRT.defaultBlockState();
+        MaterialThermalLaw law = MinecraftThermalProfiles.materialLaw(dirt);
+        double halfFrozenJ = (law.cooling().sourceEnthalpyJ() + law.cooling().targetEnthalpyJ()) / 2.0D;
+        MaterialSectionState terrain = null;
+        for (int position = 0; position < 4096; position++) {
+            terrain = MaterialSectionState.startPhase(
+                    terrain, position, Block.getId(dirt), law, halfFrozenJ, MaterialThermalLaw.COOLING, tick);
+        }
+        DormantChunkThermalState state = new DormantChunkThermalState(terrainSectionY, 3);
+        state.replaceMaterials(terrainSectionY, terrain);
+        state.replaceMaterials(terrainSectionY + 1, terrain);
+
+        double[] roomTemperatures = new double[64];
+        Arrays.fill(roomTemperatures, roomC);
+        AirFieldCheckpoint.Capture capture = new AirFieldCheckpoint.Capture(naturalC).atTick(tick);
+        capture.addCellBrick(
+                chunk.getPos().getMinBlockX(),
+                roomSectionY << 4,
+                chunk.getPos().getMinBlockZ(),
+                0,
+                -1L,
+                roomTemperatures);
+        state.replace(roomSectionY, new DormantChunkThermalState.SectionEntry(tick, naturalC, capture.finish()));
+
+        CompoundTag root = new CompoundTag();
+        state.encode(root);
+        DormantChunkThermalState decoded = DormantChunkThermalState.decode(root, terrainSectionY, 3);
+        helper.assertTrue(decoded != null, "Over-budget chunk must still decode");
+        helper.assertTrue(decoded.materials(terrainSectionY) != null
+                        && decoded.materials(terrainSectionY).size() == 4096
+                        && decoded.materials(terrainSectionY + 1) != null
+                        && decoded.materials(terrainSectionY + 1).size() == 4096,
+                "Over-budget chunk must keep every record that is partway through a transition");
+        DormantChunkThermalState.SectionEntry room = decoded.air(roomSectionY);
+        helper.assertTrue(room != null && room.hasBrick(0), "Over-budget chunk must keep the warm room air");
+        double savedRoomC = room.meanTemperatureC(0, naturalC, 1.0D);
+        helper.assertTrue(Math.abs(savedRoomC - roomC) < 0.1D,
+                "Saved room air must keep its temperature: expected=" + roomC + ", actual=" + savedRoomC);
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_untracked_dirt_freeze", timeoutTicks = 100)
+    public static void untrackedColdSoilConvertsWithoutDormantRecord(GameTestHelper helper) {
+        BlockPos position = ThermalBehaviorSupport.alignedOrigin(helper).offset(5, 1, 5);
+        assertColdRandomTick(helper, position, Blocks.DIRT.defaultBlockState(), false, -20.0D,
+                FHBlocks.DIRT_PERMAFROST.get(), false);
+        assertColdRandomTick(helper, position, Blocks.GRAVEL.defaultBlockState(), false, -10.5D,
+                FHBlocks.GRAVEL_PERMAFROST.get(), false);
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_untracked_water_freeze", timeoutTicks = 100)
+    public static void untrackedShoreWaterFreezesWithoutDormantRecord(GameTestHelper helper) {
+        BlockPos position = freezableWaterPosition(helper);
+        BlockState water = Blocks.WATER.defaultBlockState();
+        assertColdRandomTick(helper, position, water, false, -20.0D, FHBlocks.THIN_ICE_BLOCK.get(), false);
+        assertColdRandomTick(helper, position, water, true, -20.0D, Blocks.WATER, false);
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_untracked_thin_ice", timeoutTicks = 100)
+    public static void untrackedThinIceStillFreezesThroughItsPlateau(GameTestHelper helper) {
+        BlockPos position = ThermalBehaviorSupport.alignedOrigin(helper).offset(5, 1, 5);
+        assertColdRandomTick(helper, position, FHBlocks.THIN_ICE_BLOCK.get().defaultBlockState(), false, -25.0D,
+                FHBlocks.THIN_ICE_BLOCK.get(), true);
+        helper.succeed();
+    }
+
+    private static BlockPos freezableWaterPosition(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        var excluded = StateTransitionData.getData(Blocks.WATER.defaultBlockState())
+                .cooling().worldConditions().excludedBiome();
+        BlockPos position = ThermalBehaviorSupport.alignedOrigin(helper).offset(5, 1, 5).atY(100);
+        while (excluded != null
+                && level.getBiome(position).is(excluded)
+                && position.getY() + 16 < level.getMaxBuildHeight()) {
+            position = position.above(16);
+        }
+        helper.assertTrue(excluded == null || !level.getBiome(position).is(excluded),
+                "Water fixture must be in a biome where water can freeze: " + level.getBiome(position));
+        return position;
+    }
+
+    /** Runs one random tick on an untracked block at a fixed ambient and checks the block and its dormant record. */
+    private static void assertColdRandomTick(
+            GameTestHelper helper,
+            BlockPos position,
+            BlockState state,
+            boolean sameNeighbors,
+            double ambientC,
+            Block expected,
+            boolean expectRecord) {
+        ServerLevel level = helper.getLevel();
+        MinecraftThermalInput.closeActiveLevel(level);
+        LevelChunk chunk = level.getChunkAt(position);
+        MinecraftThermalChunkAttachment attachment = (MinecraftThermalChunkAttachment) (Object) chunk;
+        DormantChunkThermalState previousDormant = attachment.frostedheart$getDormantThermalState();
+        int oldRandomTick = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
+        boolean hadWorldTemp = WorldTemperature.worldCache.containsKey(level);
+        Float previousWorldTemp = WorldTemperature.worldCache.get(level);
+        BlockPos[] fixture = {
+                position.below(), position.west(), position.east(), position.north(), position.south(), position
+        };
+        BlockState[] previousStates = new BlockState[fixture.length];
+        for (int i = 0; i < fixture.length; i++) {
+            previousStates[i] = level.getBlockState(fixture[i]);
+        }
+        try {
+            level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(3, level.getServer());
+            attachment.frostedheart$setDormantThermalState(null);
+            level.setBlock(fixture[0], Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+            for (int i = 1; i < fixture.length - 1; i++) {
+                level.setBlock(fixture[i], sameNeighbors ? state : Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+            level.setBlock(position, state, Block.UPDATE_CLIENTS);
+            float baseWorld = previousWorldTemp != null ? previousWorldTemp : WorldTemperature.dimension(level);
+            float baseNatural = WorldTemperature.naturalAir(level, position);
+            WorldTemperature.worldCache.put(level, baseWorld + (float) (ambientC - baseNatural));
+            double actualC = WorldTemperature.naturalAir(level, position);
+            helper.assertTrue(Math.abs(actualC - ambientC) < 0.1D,
+                    "Fixture ambient must be " + ambientC + " C, got " + actualC);
+
+            MinecraftThermalInput.tryMaterialPhaseAtRandomTick(level, chunk, position, state);
+
+            BlockState result = level.getBlockState(position);
+            helper.assertTrue(result.is(expected),
+                    "One random tick on untracked " + state + " at " + ambientC + " C must give " + expected
+                            + ", got " + result);
+            DormantChunkThermalState stored = attachment.frostedheart$getDormantThermalState();
+            int localBlock = (position.getX() & 15)
+                    | ((position.getZ() & 15) << 4)
+                    | ((position.getY() & 15) << 8);
+            boolean hasRecord = stored != null && stored.hasMaterial(position.getY() >> 4, localBlock);
+            helper.assertTrue(hasRecord == expectRecord,
+                    "Dormant record after a random tick on " + state + " at " + ambientC + " C: expected="
+                            + expectRecord + ", actual=" + hasRecord);
+        } finally {
+            for (int i = fixture.length - 1; i >= 0; i--) {
+                level.setBlock(fixture[i], previousStates[i], Block.UPDATE_CLIENTS);
+            }
+            attachment.frostedheart$setDormantThermalState(previousDormant);
+            if (hadWorldTemp) {
+                WorldTemperature.worldCache.put(level, previousWorldTemp);
+            } else {
+                WorldTemperature.worldCache.remove(level);
+            }
+            level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(oldRandomTick, level.getServer());
+        }
     }
 
     @GameTest(template = "phase0a_empty", batch = "behavior_cold_cascade_minus29", timeoutTicks = 260)

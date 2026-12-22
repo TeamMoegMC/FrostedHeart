@@ -2,7 +2,7 @@
 
 - Status: `Current for the consolidated double-buffered TiledThermalField runtime; historical dated sections below retain their original provenance`
 - Last verified: `2026-12-20`
-- Scope: server-side thermal capture, single-worker-per-dimension double-buffered `TiledThermalField` stepping, anti-thrash residency, source registry and 4-tier spill, hemisphere surface radiation, directional phase vetoes, direct accepted-frame queries, viewer-scoped infrared capture, and non-blocking 16 KiB-capped v7 chunk saves
+- Scope: server-side thermal capture, single-worker-per-dimension double-buffered `TiledThermalField` stepping, anti-thrash residency, source registry and 4-tier spill, hemisphere surface radiation, directional phase vetoes, direct accepted-frame queries, viewer-scoped infrared capture, and non-blocking v7 chunk saves with a 64 KiB compaction budget
 - Code anchors: `MinecraftThermalInput`, `ThermalDimensionWorker`, `TiledThermalField`, `SectionResidencyManager`, `ThermalSourceRegistry`, `RadiantSurfaceCache`, `ThermalSectionTracker`, `MinecraftEnvironmentCapture`, `MinecraftPhaseController`, `VetoedPhaseMap`, `InfraredCapture`, `DormantChunkThermalState`, `ThermalAnalyticFieldIndex`
 
 ## Current Consolidated Architecture

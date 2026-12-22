@@ -1,8 +1,8 @@
 # Residual Thermal Lifecycle, Persistence, And Infrared Cleanup
 
 - Status: `Current for the consolidated TiledThermalField runtime; dated validation notes below retain their historical provenance`
-- Last verified: `2026-12-21`
-- Scope: sensible/phase residual retention, `SectionResidencyManager` brick/section retirement, decoupled dormant half-lives (`1800 s` sensible vs `30 s` phase), loaded dormant maintenance, 16 KiB-capped v7 persistence, infrared invalidation, and bounded phase veto re-arming
+- Last verified: `2026-12-22`
+- Scope: sensible/phase residual retention, `SectionResidencyManager` brick/section retirement, decoupled dormant half-lives (`1800 s` sensible vs `30 s` phase), loaded dormant maintenance, v7 persistence with a 64 KiB compaction budget, infrared invalidation, and bounded phase veto re-arming
 - Code anchors: `ThermalRetentionPolicy`, `SectionResidencyManager`, `TiledThermalField`, `DormantThermalCooling`, `MinecraftPhaseController`, `VetoedPhaseMap`, `AirFieldCheckpoint`, `MaterialSectionState`, `DormantChunkThermalState`, `DormantThermalMaintenance`, `InfraredCapture`, `MinecraftThermalProfiles.Snapshot`
 
 ## 阈值的含义
@@ -57,7 +57,11 @@ material expansion residual = abs(Tmaterial - T0)
 
 ### 自然冻结启动与已完成相变提交
 
-`world_conditions.fluid_boundary_tag`用于没有材料H记录的自然转换启动。`MinecraftPhaseController.tryAtRandomTick` 的环境回退调用 `canTransition(..., requireFluidBoundary=true)`；水的四个水平邻居全都属于 `minecraft:water` 时，不会仅凭低环境温度直接变成薄冰。靠岸的无记录水仍可执行原自然冻结。
+A block without a material record freezes naturally in `MinecraftPhaseController.tryAtRandomTick`. When its surroundings are at or below the cooling transition temperature, the first eligible random tick converts it at ambient with `CAUSE_GAMEPLAY_TRANSITION`. No energy is injected and no dormant record is written, neither before nor after the conversion, so natural terrain such as buried `dirt` and `gravel` does not fill chunk saves with latent progress. The result reads natural temperature. Resident `Frame.ambientPassive` cells convert by the same rule.
+
+Three cases still use records. `thin_ice` without a record starts a dormant `COOLING` plateau before it hardens into `ice`, so fresh ice stays thin for several minutes. Placed or generated source `lava` starts at its fresh temperature. Heating transitions pay their latent heat unless an analytic floor forces them. Blocks that already have a record, including records from older saves, keep projecting it and convert through `applyDormantTransition`.
+
+`world_conditions.fluid_boundary_tag` applies to this natural start through `canTransition(..., requireFluidBoundary=true)`. Water whose four horizontal neighbors are all `minecraft:water` does not freeze from low ambient temperature alone. Shore water without a record does.
 
 已有材料的相变能量完成后，在线 `apply` 与保存/休眠 `applyDormantTransition` 不再重查这项启动边界。在线仍通过原 `matchesMaterialRequest` 核对当前H已完成、方块、Page/profile、分支和请求序号；休眠入口明确要求 `edge.complete(energyJ)`，半程潜热不能提交。二者保留随机刻开关、最低高度、群系禁止和解析场保底等明确世界限制。转换后用原 `THERMAL_TRANSITION` 交接同一H，目标材料按自己的容量/分支继续降温；没有重复支付潜热或增加第二份温度。v6格式未改变。
 

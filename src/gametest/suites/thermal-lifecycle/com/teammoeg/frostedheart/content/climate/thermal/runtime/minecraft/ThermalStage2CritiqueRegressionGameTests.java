@@ -440,13 +440,15 @@ public final class ThermalStage2CritiqueRegressionGameTests {
         MaterialSectionState captured = MaterialSectionState.captureCells(
                 signatures, enthalpies, branches, 100L, profiles.signatures(), profiles.materials(), scratch);
 
-        DormantChunkThermalState state = new DormantChunkThermalState(0, 1);
+        DormantChunkThermalState state = new DormantChunkThermalState(0, 2);
         state.captureNatural(0, 100L, coldNaturalC);
+        state.captureNatural(1, 100L, coldNaturalC);
         state.replaceMaterials(0, captured);
+        state.replaceMaterials(1, captured);
 
         CompoundTag encoded = new CompoundTag();
         state.encode(encoded);
-        DormantChunkThermalState decoded = DormantChunkThermalState.decode(encoded, 0, 1);
+        DormantChunkThermalState decoded = DormantChunkThermalState.decode(encoded, 0, 2);
         helper.assertTrue(decoded != null, "Encoded over-budget state must decode");
         MaterialSectionState decodedMaterials = decoded.materials(0);
         helper.assertTrue(decodedMaterials != null && decodedMaterials.size() < 4096,
@@ -461,7 +463,7 @@ public final class ThermalStage2CritiqueRegressionGameTests {
         copied.replaceMaterials(0, captured);
         CompoundTag reencoded = new CompoundTag();
         copied.encode(reencoded);
-        DormantChunkThermalState redecoded = DormantChunkThermalState.decode(reencoded, 0, 1);
+        DormantChunkThermalState redecoded = DormantChunkThermalState.decode(reencoded, 0, 2);
         helper.assertTrue(redecoded != null, "Re-encoded over-budget state must decode");
         DormantChunkThermalState.MaterialRead reread = redecoded.readMaterial(0, warmPosition, stoneStateId, sample);
         helper.assertTrue(reread == DormantChunkThermalState.MaterialRead.MATCH,
