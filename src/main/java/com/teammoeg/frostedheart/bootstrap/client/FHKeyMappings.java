@@ -29,14 +29,15 @@ import net.minecraftforge.common.util.Lazy;
 import org.lwjgl.glfw.GLFW;
 
 public class FHKeyMappings {
-    public static Lazy<KeyMapping> objectives = createKey("objectives", GLFW.GLFW_KEY_O, KeyConflictContext.IN_GAME);
+    // 字母键均已绑定，加新按键必须评估必要性。
+    public static Lazy<KeyMapping> objectives = createKey("objectives", GLFW.GLFW_KEY_J, KeyConflictContext.IN_GAME);
     public static Lazy<KeyMapping> key_skipDialog = createKey("skip_dialog",GLFW.GLFW_KEY_Z,KeyConflictContext.IN_GAME);
     public static Lazy<KeyMapping> key_InfraredView = createKey("infrared_view",GLFW.GLFW_KEY_I,KeyConflictContext.IN_GAME);
     public static Lazy<KeyMapping> key_openWheelMenu = createKey("open_wheel_menu", GLFW.GLFW_KEY_R, KeyConflictContext.IN_GAME);
     public static Lazy<KeyMapping> key_health = createKey("health",GLFW.GLFW_KEY_H,KeyConflictContext.IN_GAME);
     public static Lazy<KeyMapping> key_clothes = createKey("clothes",GLFW.GLFW_KEY_Y,KeyConflictContext.IN_GAME);
     public static Lazy<KeyMapping> key_drink = createKey("drink",GLFW.GLFW_KEY_C,KeyConflictContext.IN_GAME);
-    public static Lazy<KeyMapping> key_zoneView = createKey("building_area",GLFW.GLFW_KEY_J,KeyConflictContext.IN_GAME);
+    public static Lazy<KeyMapping> key_zoneView = createKey("building_area",GLFW.GLFW_KEY_LEFT_BRACKET,KeyConflictContext.IN_GAME);
     public static void init() {
     	
     }

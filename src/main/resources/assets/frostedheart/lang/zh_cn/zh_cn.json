@@ -268,7 +268,7 @@
   "objectives.frostedheart.force": "完成",
   "objectives.frostedheart.reset": "重置",
   "objectives.frostedheart.reset_task": "重置任务",
-  "objectives.frostedheart.debug_on": "Scenario 调试已开启。按 O 打开日志，点击完成会实际推进剧情。",
+  "objectives.frostedheart.debug_on": "Scenario 调试已开启。按默认键 J 打开日志，点击完成会实际推进剧情。",
   "objectives.frostedheart.debug_off": "Scenario 调试已关闭。",
   "objectives.frostedheart.title": "任务日志",
   "objectives.frostedheart.archives": "归档记录",

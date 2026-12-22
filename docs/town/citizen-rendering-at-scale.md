@@ -502,8 +502,8 @@ Flywheel 实机预期：1024 moving/64 详细名额且测试网格全在 68 格�
   CPU `CitizenBatchRenderLayout.sampleBodyMotion` 与 Flywheel `flags` 使用同一段与相位。旧实现给 GPU 的道路段
   配网络段相位，四肢每 tick 回跳一次。网络包到达时 `walkPhase` 取 `networkWalkPhaseAt(now)`，不再加上整段距离。
 
-居民存在时，即使未按 J 开启区域高亮，也会按道路视图版本请求共享数据；没有居民且视图关闭时停止请求。
-收到新道路版本才重建道路格索引；J 仅控制是否绘制高亮，不控制居民是否有道路表现。
+居民存在时，即使未按 `[` 开启区域高亮，也会按道路视图版本请求共享数据；没有居民且视图关闭时停止请求。
+收到新道路版本才重建道路格索引；区域显示键仅控制是否绘制高亮，不控制居民是否有道路表现。
 当前道路数据按玩家所属队伍获取；外队、AI 与未托管居民保留普通表现，避免错误吸附到本队道路。
 
 验证入口：`CitizenRoadGameTests`（`frostedheart_citizen_roads`），开发客户端桥的 `roads setup`、

@@ -10,4 +10,4 @@
 - 程序开发者：阅读[开发指南](developer-guide.md)。
 - 字体实现：[字体渲染说明](../scenario-font-rendering.md)。
 
-最小用法是将手册第一章的 JSON 与 KS 放到指定位置，执行 `/reload` 后按 **O** 查看任务。
+最小用法是将手册第一章的 JSON 与 KS 放到指定位置，执行 `/reload` 后按 **J** 查看任务。

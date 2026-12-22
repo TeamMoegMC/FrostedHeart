@@ -224,7 +224,7 @@ store 以 `changeVersion` 与 `encodedVersion` 判断单栋缓存是否过期。
 
 ### 道路连接高亮视图
 
-`TownRoadRenderer` 跟随现有区域视图按键（默认 J，`FHKeyMappings.key_zoneView` / `RoomZoneRenderer.visible`）。
+`TownRoadRenderer` 跟随现有区域视图按键（默认 `[`，`FHKeyMappings.key_zoneView` / `RoomZoneRenderer.visible`）。
 开启时保留房间高亮，并叠加青色连到本队塔的道路、绿色最大集群回退道路、橙色其余集群道路；
 建筑控制方块以青色/绿色/红色标识连塔/最大集群回退工作/未获准工作。
 路径所在格有积雪时贴雪面绘制，否则按下方方块轮廓的最高点绘制。雪面和非整格高度的顶面上移 0.01 格，普通整格顶面保留 0.09 格偏移。
@@ -266,7 +266,7 @@ store 以 `changeVersion` 与 `encodedVersion` 判断单栋缓存是否过期。
   F3、隐藏界面或打开任何界面时不画。注视城镇建筑方块时按键提示列出该视图键（`KeyHintRegistrate`）。
 - 任务书（整合包仓库 `twr_quests` 语言文件与 `building_town_expansion.snbt`）：“城镇建筑的基本规则”新增四段——
   什么算路（两格高、每步上下一格、梯子和门可过，不需特定方块）、从门口算起每段 60 步并可由建筑接力、矿井不用连路、
-  连塔优先与无塔取最大片、J 视图的颜色；“城镇如何运转”补一句需要道路相连。
+  连塔优先与无塔取最大片、区域视图的颜色；“城镇如何运转”补一句需要道路相连。
 
 ## 镇长印章的房间快捷入口
 

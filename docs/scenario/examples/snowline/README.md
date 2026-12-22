@@ -1,6 +1,6 @@
 # 雪线电台
 
-适用于 FrostedHeart 的 feature/scenario-objectives 分支（9601849d9 或后续版本）。解压后把 config 合并到游戏实例或服务端根目录，确认存在 config/fhscenario/snowline.ks。进入测试存档执行 `/reload`，按 O 打开日志。无需安装额外数据包。
+适用于 FrostedHeart 的 feature/scenario-objectives 分支（9601849d9 或后续版本）。解压后把 config 合并到游戏实例或服务端根目录，确认存在 config/fhscenario/snowline.ks。进入测试存档执行 `/reload`，按 J 打开日志。无需安装额外数据包。
 
 ## 约一分钟走完
 
@@ -16,4 +16,4 @@
 - `03_light.json` 展示互斥分支和 priority。*stay 和 *go 分别写入结局变量。
 - `player_triggers/snowline/contact.json` 是可复用条件。引用它只判断交互，脚本入口由阶段指定。
 
-管理员可用 `/frostedheart scenario debug true` 开启调试，按 O 后点显示全部。直接完成会真实推进存档，建议按顺序测试。用 `/frostedheart scenario debug false` 关闭。重载不会清空已完成记录，体验另一结局可换测试存档。此包无需改动原任务系统。
+管理员可用 `/frostedheart scenario debug true` 开启调试，按 J 后点显示全部。直接完成会真实推进存档，建议按顺序测试。用 `/frostedheart scenario debug false` 关闭。重载不会清空已完成记录，体验另一结局可换测试存档。此包无需改动原任务系统。

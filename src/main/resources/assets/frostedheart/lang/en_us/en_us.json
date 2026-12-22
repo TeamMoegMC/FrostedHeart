@@ -269,7 +269,7 @@
   "objectives.frostedheart.force": "Trigger",
   "objectives.frostedheart.reset": "Reset",
   "objectives.frostedheart.reset_task": "Reset task",
-  "objectives.frostedheart.debug_on": "Scenario debug enabled. Press O to open the journal. Triggering advances progress.",
+  "objectives.frostedheart.debug_on": "Scenario debug enabled. Press the journal key (default J) to open the journal. Triggering advances progress.",
   "objectives.frostedheart.debug_off": "Scenario debug disabled.",
   "objectives.frostedheart.title": "Journal",
   "objectives.frostedheart.archives": "Archives",

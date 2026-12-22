@@ -5,13 +5,13 @@
 > 范围：个人与团队任务、投票、FTB Quests 绑定、剧情恢复、日志和调试。
 > 代码锚点：ObjectiveRegistry.parse、ObjectiveManager、ObjectiveRewards、TeamObjectives、CriticalNode、QuestConditions、ActCommand.end、ObjectiveScreen。
 
-将 [radio.json](examples/radio.json) 放到服务器的 `config/fhscenario/objectives/example/radio.json`，将 [radio.ks](examples/radio.ks) 放到 `config/fhscenario/radio.ks`。执行 `/reload`，在测试存档按 **O** 打开日志。约一秒后出现「雪中电台」，选中后可追踪。再过五秒阅读来电，翻页后等待两秒并交互一次，阅读回信后即可归档。一次只追踪一条，左上角 HUD 显示当前待办。
+将 [radio.json](examples/radio.json) 放到服务器的 `config/fhscenario/objectives/example/radio.json`，将 [radio.ks](examples/radio.ks) 放到 `config/fhscenario/radio.ks`。执行 `/reload`，在测试存档按 **J** 打开日志。约一秒后出现「雪中电台」，选中后可追踪。再过五秒阅读来电，翻页后等待两秒并交互一次，阅读回信后即可归档。一次只追踪一条，左上角 HUD 显示当前待办。
 
 客户端就绪后自动检查全部定义。入口是阶段表，登录不执行 init.ks。数据包也可使用 `data/example/scenario/objectives/radio.json`。同 ID 的脚本目录定义优先，直接放在 objectives 根目录的文件默认属于 frostedheart。示例没有随模组自动启用。
 
 ## 白桦站末班车 · 三任务示例
 
-[birchline/](examples/birchline/) 下的 `objectives/`、`player_triggers/` 和 [birchline.ks](examples/birchline/birchline.ks) 对应 `config/fhscenario/` 下的同名目录与文件。放好后执行 `/reload`，按 **O** 打开日志。如果已经在追踪其他任务，先选中「站台下的敲击声」并点击「切换追踪」。无需建造车站，右键普通方块即可模拟扳动手柄。距离按当前位置到本阶段起点的直线距离计算。
+[birchline/](examples/birchline/) 下的 `objectives/`、`player_triggers/` 和 [birchline.ks](examples/birchline/birchline.ks) 对应 `config/fhscenario/` 下的同名目录与文件。放好后执行 `/reload`，按 **J** 打开日志。如果已经在追踪其他任务，先选中「站台下的敲击声」并点击「切换追踪」。无需建造车站，右键普通方块即可模拟扳动手柄。距离按当前位置到本阶段起点的直线距离计算。
 
 1. [站台下的敲击声](examples/birchline/objectives/birchline/01_platform.json) 从「敲钟」和「寻找」中选一路。读完敲钟对白后等 9 秒再右键，提前交互无效。寻找需要先离开起点超过 12 格，读完对白后再离开新起点超过 6 格并右键，后两项可分开完成。
 2. [冻住的道岔](examples/birchline/objectives/birchline/02_switch.json) 在第一条完成后解锁。预热 12 秒，同时从右键、离开起点超过 10 格、等待 30 秒中累计两项。第 6 秒触发「听到第一声汽笛」，对白期间暂停计时，读完后继续累计。可单独重置这条一次性事件。进入「锁定道岔」后等 6 秒，再右键或离开新起点超过 8 格。
@@ -21,7 +21,7 @@
 
 ## 任务和触发器奖励
 
-任务顶层和 `stages.<阶段>.triggers[]` 条目都能写 `rewards` 数组。省略时没有奖励。所有类型都先存入该任务的 Inbox，玩家在 **O** 日志里点击「领取奖励」才生效。现有 KS 的 `@giveItem` 和 `@gameCommand` 仍立即执行，迁移时避免两边重复发放。
+任务顶层和 `stages.<阶段>.triggers[]` 条目都能写 `rewards` 数组。省略时没有奖励。所有类型都先存入该任务的 Inbox，玩家在 **J** 日志里点击「领取奖励」才生效。现有 KS 的 `@giveItem` 和 `@gameCommand` 仍立即执行，迁移时避免两边重复发放。
 
 例如下列任务在交互时给每位成员两张纸，全队另有一份经验和指令奖励。可直接试用的个人版见 [radio.json](examples/radio.json)。
 
@@ -58,7 +58,7 @@
 
 | 任务 | 默认 | `"force_focus": true` |
 | --- | --- | --- |
-| 个人 | 按 **O** 在详情勾选「专注此任务」，按玩家、按任务保存 | 追踪时强制专注，勾选只读 |
+| 个人 | 按 **J** 在详情勾选「专注此任务」，按玩家、按任务保存 | 追踪时强制专注，勾选只读 |
 | 团队 | 没有手动开关，按下文常规规则开播 | 解锁后持续让符合 `participant_flag` 且没有专注其他任务的队员追踪并专注 |
 
 两种专注都允许主动切换和取消追踪。要离开强制团队剧情并保持个人追踪，先给目标个人任务勾选专注再切换。只切到普通任务会再次被纳入。多条强制团队任务同时有效时保留当前专注，空闲时按完整任务 ID 升序选择。
@@ -190,7 +190,7 @@
 
 ## 日志提示和图标
 
-按 **O** 打开任务日志。打开时优先选中第一条待领取任务，其次是追踪中的任务，再次是列表首项。左栏列出任务和状态，◆ 表示追踪中。点击左栏只切换预览，使用右栏底部按钮领取奖励、更改追踪或归档。右上角可查看归档记录。再次按 **O** 或 **Esc** 关闭。
+按 **J** 打开任务日志。打开时优先选中第一条待领取任务，其次是追踪中的任务，再次是列表首项。左栏列出任务和状态，◆ 表示追踪中。点击左栏只切换预览，使用右栏底部按钮领取奖励、更改追踪或归档。右上角可查看归档记录。再次按 **J** 或 **Esc** 关闭。
 
 左右两栏可分别用滚轮或拖动滚动条浏览。右栏显示提示、当前阶段和条件树。计时和移动进度更新时保留阅读位置。窗口较窄时，调试按钮会移到条件文字下方。
 
@@ -208,7 +208,7 @@
 
 ## 管理员调试
 
-权限等级 2 及以上的玩家可执行 `/frostedheart scenario debug true`，按 O 打开日志。右上角按钮显示当前筛选状态，点击可切换。
+权限等级 2 及以上的玩家可执行 `/frostedheart scenario debug true`，按 J 打开日志。右上角按钮显示当前筛选状态，点击可切换。
 
 - **可见**（默认）按普通日志规则展示已解锁的任务和公开触发器。已归档的任务在「归档记录」中查看。
 - **全部**在主列表中额外列出未解锁和已归档的任务，并展示隐藏触发器。未解锁条目只预览初始阶段，不会因查看而自动解锁。
