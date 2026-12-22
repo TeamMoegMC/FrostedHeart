@@ -147,7 +147,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
 
     private class Link implements IRedstoneLinkable {
         final Couple<Frequency> key;
-        int input, output;
+        int input, output, target;
         Link(ItemStack first, ItemStack second) {
             key = Couple.create(Frequency.of(first), Frequency.of(second));
         }
@@ -169,6 +169,8 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         if (!connected) return;
         for (Link link : links) if (link != null) Create.REDSTONE_LINK_NETWORK_HANDLER.removeFromNetwork(level, link);
         Arrays.fill(links, null);
+        queued.clear();
+        lastUpdate = -1;
         connected = false;
     }
     @Override public void onRemoved() { disconnect(); }
@@ -241,6 +243,22 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         return ScriptEnvironment.super.callMethod(receiver, name, args);
     }
 
+    private final java.util.BitSet queued = new java.util.BitSet(32);
+    private long lastUpdate = -1;
+
+    /** Publish committed PIN values together, independently of the next script yield. */
+    private void flushOutputs() {
+        if (queued.isEmpty()) return;
+        long now = level.getGameTime();
+        if (lastUpdate >= 0 && now - lastUpdate < FHConfig.SERVER.plcOutputIntervalTicks.get()) return;
+        lastUpdate = now;
+        for (int i = queued.nextSetBit(0); i >= 0; i = queued.nextSetBit(i + 1))
+            links[i].output = links[i].target;
+        for (int i = queued.nextSetBit(0); i >= 0; i = queued.nextSetBit(i + 1))
+            Create.REDSTONE_LINK_NETWORK_HANDLER.updateNetworkOf(level, links[i]);
+        queued.clear();
+    }
+
     /** Refresh clean pins each tick. Budget exhaustion keeps the dirty overlay. */
     @Override public void tick() {
         if (level.isClientSide) return;
@@ -254,7 +272,10 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
                     Create.REDSTONE_LINK_NETWORK_HANDLER.addToNetwork(level, links[i] = new Link(a,b));
             }
         }
-        if (program == null || (paused && requestedSteps == 0)) return;
+        if (program == null || (paused && requestedSteps == 0)) {
+            flushOutputs();
+            return;
+        }
         if (paused) requestedSteps--;
         try {
             for (int i = 0; i < 32; i++)
@@ -284,9 +305,8 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
                 Link link = links[i];
                 if (link == null) continue;
                 int out = (int) ScriptValues.number(property(globals.get("PIN"), Integer.toString(i)));
-                if (out == link.output) continue;
-                link.output = out;
-                Create.REDSTONE_LINK_NETWORK_HANDLER.updateNetworkOf(level, link);
+                link.target = out;
+                queued.set(i, out != link.output);
             }
             pending.clear();
         } catch (RuntimeException | StackOverflowError ex) {
@@ -301,6 +321,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
             error = PlcSource.message(ex.toString());
             setChanged();
         } finally {
+            flushOutputs();
             // Also signal steps ending in yield, return, a runtime error or the same source line.
             if (paused) completedSteps++;
         }

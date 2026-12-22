@@ -2345,12 +2345,15 @@ public class FHConfig {
 
         public final ForgeConfigSpec.IntValue plcMaxCodeLength;
         public final ForgeConfigSpec.IntValue plcMaxInstructions;
+        public final ForgeConfigSpec.IntValue plcOutputIntervalTicks;
         public final ForgeConfigSpec.IntValue plcVariableMemoryKiB;
 		Server(ForgeConfigSpec.Builder builder) {
             plcMaxCodeLength = builder.comment("Maximum PLC source length in UTF-16 units.")
                     .defineInRange("plcMaxCodeLength", 64000, 1, 262144);
             plcVariableMemoryKiB = builder.comment("Estimated live variable and execution state budget per PLC in KiB.")
                     .defineInRange("plcVariableMemoryKiB", 1024, 16, 16384);
+            plcOutputIntervalTicks = builder.comment("Minimum game ticks between redstone output updates per PLC.")
+                    .defineInRange("plcOutputIntervalTicks", 4, 1, Integer.MAX_VALUE);
             plcMaxInstructions = builder.defineInRange("plcMaxInstructions", 128, 8, 65536);
 			WEATHER_FORECAST = new WeatherForecast(builder);
 			CLIMATE = new Climate(builder);
