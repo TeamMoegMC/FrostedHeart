@@ -452,20 +452,40 @@ public final class TownConnectivity {
         return route;
     }
 
-    /** Whether a remembered route still holds: steps in unknown terrain stand as they were, known ones are checked. */
+    private enum RoadCell { CLEAR, BLOCKED, UNKNOWN }
+
+    /** A scan can straddle chunk unload between the feet and head sections. */
+    private static RoadCell standing(AbstractWorld world, BlockPos foot) {
+        if (!world.isKnown(foot)) return RoadCell.UNKNOWN;
+        if (world.getBlockType(foot) == AbstractWorld.BlockType.WALL) return RoadCell.BLOCKED;
+        BlockPos head = foot.above();
+        if (!world.isKnown(head)) return RoadCell.UNKNOWN;
+        if (world.getBlockType(head) == AbstractWorld.BlockType.WALL) return RoadCell.BLOCKED;
+        if (!world.isKnown(foot.below())) return RoadCell.UNKNOWN;
+        return RoomPathfinder.canStandAt(world, foot) ? RoadCell.CLEAR : RoadCell.BLOCKED;
+    }
+
+    /** Preserve uncertain steps, but still check the rest of the route for confirmed obstructions. */
     private static boolean intact(AbstractWorld world, Route route, BlockPos tower, Map<BlockPos, List<BlockPos>> ports) {
         List<BlockPos> steps = route.steps();
         if (steps.isEmpty()) return false;
-        BlockPos first = steps.get(0), last = steps.get(steps.size() - 1);
-        if (world.isKnown(first) && !entrances(world, route.from(), tower, ports).contains(first)) return false;
-        if (world.isKnown(last) && !entrances(world, route.to(), tower, ports).contains(last)) return false;
-        for (int i = 1; i < steps.size(); i++) {
-            BlockPos previous = steps.get(i - 1), step = steps.get(i);
-            if (!world.isKnown(step)) continue;
-            boolean walkable = world.isKnown(previous)
-                    ? RoomPathfinder.getNeighbors(world, route.from(), previous).contains(step)
-                    : RoomPathfinder.canStandAt(world, step);
-            if (!walkable) return false;
+        RoadCell previous = RoadCell.UNKNOWN;
+        for (int i = 0; i < steps.size(); i++) {
+            BlockPos step = steps.get(i);
+            RoadCell current = standing(world, step);
+            if (current == RoadCell.BLOCKED) return false;
+            if (current == RoadCell.CLEAR) {
+                if (i == 0 && !entrances(world, route.from(), tower, ports).contains(step)) return false;
+                if (i == steps.size() - 1 && !entrances(world, route.to(), tower, ports).contains(step)) return false;
+                if (previous == RoadCell.CLEAR) {
+                    BlockPos from = steps.get(i - 1);
+                    if (!RoomPathfinder.getNeighbors(world, route.from(), from).contains(step)) {
+                        BlockPos lower = from.getY() < step.getY() ? from : step;
+                        if (from.getY() == step.getY() || world.isKnown(lower.above(2))) return false;
+                    }
+                }
+            }
+            previous = current;
         }
         return true;
     }
