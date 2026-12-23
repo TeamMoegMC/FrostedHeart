@@ -1,7 +1,7 @@
 # Surface Snow Accumulation And Thawing
 
 - Status: `current` (source and GameTests verified; Overworld `runClient` visual check pending)
-- Last verified: `2026-12-21` (surface deposition gate `canSnowDepositOnSurface` and active-emitter snow ownership in section 5); `2026-12-11`
+- Last verified: `2026-12-23` (column choice in section 5); `2026-12-21` (surface deposition gate `canSnowDepositOnSurface` and active-emitter snow ownership in section 5); `2026-12-11`
 - Scope: Stateless two-phase wind-drift, directional structure-drift, 1-block leeward eave-spill, and cohesion rules for surface `minecraft:snow` accumulation during snow weather, ambient warm-weather thawing, and block-light melting (including direct light melting for custom `SnowLayerBlock` variants), together with their boundary against the thermal phase solver.
 - Code anchors:
   - Rules and scratch workspace (`com.teammoeg.frostedheart.content.climate`): `SnowAccumulationRules` (`tryAccumulateBaseSnow`, `tryAccumulateExtraSnow`, `tryAmbientThaw`, `tryScheduledAmbientThaw`, `ambientThawChance`, `tryBlockLightThaw`, `samplePhaseWind`, `sampleStructureDriftCap`, `isOpenSkySurfaceSnow`, `isManagedSurfaceSnow`, `windDirection`)
@@ -103,6 +103,7 @@ When structure drifts are enabled (except in `MODE_BASE_ACCUMULATE`), raw layer 
 
 ## 5. Runtime Entry Points And Thermal Boundary
 
+- **Column choice (`ClimateBlockUpdates.tickAfterThunder`):** Surface columns and random tick positions come from `Level.getBlockRandomPos`, whose generator is shared by the whole level. When a chunk is visited after the same number of picks every time, that generator repeats and reaches only a part of the chunk's `256` columns. Each surface tick therefore makes one additional pick with a chance of `1/2`, which keeps every column reachable for snow, freezing, crops, and all other random ticks.
 - **Base weather snowfall (`ClimateBlockUpdates.tickAfterThunder`):** On the `tempBlockstateUpdateIntervalTicks` weather tick while `isSnowing` and `RULE_SNOW_ACCUMULATION_HEIGHT > 0`, calls `SnowAccumulationRules.tryAccumulateBaseSnow` (capped at `min(snowAccumulationHeight, 8)`, requiring `temp < WorldTemperature.SNOW_REACHES_GROUND` and the surface deposition gate below).
 - **Extra weather snow (`ClimateBlockUpdates.updateWeatherSnow`):** When `enableSnowAccumulationDuringWeather` is true and `level.isRaining()`, rolls `1 / snowAccumulationDifficulty` once per chunk tick and calls `tryAccumulateExtraSnow` (gates: `Blocks.SNOW` at picked column, `biome.coldEnoughToSnow`, `temp <= WorldTemperature.SNOW_REACHES_GROUND`, and the surface deposition gate below, checking `baseY + 1` when `totalLayers >= 8` so full 8-layer occlusion does not mask adjacent light or heat):
   - When `startLayers >= 5`, exits early if structure drifts are disabled or if `hasNearbyTallObstacle` finds no `MOTION_BLOCKING_NO_LEAVES >= baseY + 2` along the prevailing-wind probe offsets (`0` `BlockState` reads on open terrain), running only a single-column check if the ground below still needs a `FHBlocks.SNOWY_TERRAIN_BLOCKS` or `SNOWY` update.

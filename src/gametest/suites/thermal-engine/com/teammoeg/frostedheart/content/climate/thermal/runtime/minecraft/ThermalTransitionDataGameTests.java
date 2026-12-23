@@ -21,6 +21,7 @@
 package com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import com.google.gson.JsonParser;
@@ -30,17 +31,21 @@ import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPhaseController;
+import com.teammoeg.frostedheart.gametest.thermal.BiomeFill;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -316,7 +321,7 @@ public final class ThermalTransitionDataGameTests {
         var levelData = (net.minecraft.world.level.storage.ServerLevelData) level.getLevelData();
         int speed = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
         int interval = com.teammoeg.frostedheart.infrastructure.config.FHConfig.SERVER.CLIMATE.tempBlockstateUpdateIntervalTicks.get();
-        try {
+        try (BiomeFill ignoredBiome = BiomeFill.around(level, corner, Biomes.SNOWY_PLAINS)) {
             for (int y = -2; y <= 1; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
                 BlockPos pos = corner.offset(x, y, z);
                 originals.put(pos, level.getBlockState(pos));
@@ -340,13 +345,17 @@ public final class ThermalTransitionDataGameTests {
             level.tickChunk(chunk, 0);
             for (BlockPos pos : surfaceWater) helper.assertTrue(level.getBlockState(pos).is(Blocks.WATER),
                     "randomTickSpeed zero disables surface freezing too");
-            int converted = 0;
-            for (int attempt = 0; attempt < 256 && converted == 0; attempt++) {
-                level.tickChunk(chunk, 3);
-                for (BlockPos pos : surfaceWater) if (!level.getBlockState(pos).is(Blocks.WATER)) converted++;
-                helper.assertTrue(converted <= 1, "one scheduled chunk call may change at most one surface water block");
+            helper.assertTrue(freezeBySurfaceSampling(helper, level, chunk, surfaceWater) == 1,
+                    "surface sampling must still freeze an exposed cold water edge");
+            // The other half of the columns must be reachable as well.
+            var shiftedWater = new java.util.ArrayList<BlockPos>();
+            for (BlockPos pos : surfaceWater) {
+                level.setBlock(pos, Blocks.STONE.defaultBlockState(), 2);
+                level.setBlock(pos.west(), Blocks.WATER.defaultBlockState(), 2);
+                shiftedWater.add(pos.west());
             }
-            helper.assertTrue(converted == 1, "surface sampling must still freeze an exposed cold water edge");
+            helper.assertTrue(freezeBySurfaceSampling(helper, level, chunk, shiftedWater) == 1,
+                    "surface sampling must reach every column of a chunk");
             for (BlockPos pos : coveredWater) helper.assertTrue(level.getBlockState(pos).is(Blocks.WATER),
                     "surface sampling cannot reach covered water");
         } finally {
@@ -356,6 +365,21 @@ public final class ThermalTransitionDataGameTests {
             originals.forEach((pos, state) -> level.setBlock(pos, state, 2));
         }
         helper.succeed();
+    }
+
+    private static int freezeBySurfaceSampling(
+            GameTestHelper helper, ServerLevel level, LevelChunk chunk, List<BlockPos> surfaceWater) {
+        int converted = 0;
+        for (int attempt = 0; attempt < 256 && converted == 0; attempt++) {
+            level.tickChunk(chunk, 3);
+            for (BlockPos pos : surfaceWater) {
+                if (!level.getBlockState(pos).is(Blocks.WATER)) {
+                    converted++;
+                }
+            }
+            helper.assertTrue(converted <= 1, "one scheduled chunk call may change at most one surface water block");
+        }
+        return converted;
     }
 
     private static void near(GameTestHelper helper, double expected, double actual, String message) {

@@ -58,6 +58,11 @@ public final class ClimateBlockUpdates {
         level.getProfiler().popPush("weather");
         if (pRandomTickSpeed > 0 && updateTempBlock)
         {
+            // With a fixed number of picks per tick the position generator repeats and never reaches some columns.
+            if (level.random.nextBoolean())
+            {
+                level.getBlockRandomPos(i, 0, j, 15);
+            }
             BlockPos blockpos1 = level.getHeightmapPos(
                     Heightmap.Types.MOTION_BLOCKING,
                     level.getBlockRandomPos(i, 0, j, 15));
