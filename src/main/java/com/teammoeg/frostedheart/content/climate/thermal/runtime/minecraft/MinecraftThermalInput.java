@@ -28,7 +28,6 @@ import com.teammoeg.frostedheart.content.climate.network.InfraredNaturalClimate;
 import com.teammoeg.frostedheart.content.climate.thermal.consumer.TownThermalProjection;
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticField;
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticFieldIndex;
-import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockBrickLayout;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling;
@@ -99,6 +98,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
     private static final int MAXIMUM_PHASE_MUTATIONS_PER_TICK = 8;
     private static final int MAX_DISCOVERY_CHUNKS_PER_TICK = 4;
     private static final int MAX_DISCOVERY_BLOCK_ENTITIES_PER_TICK = 64;
+    private static final int MAX_DORMANT_ADMISSIONS_PER_TICK = 16;
     private static final int MAX_WORKER_RESTARTS = 3;
     private static final double SKY_REFERENCE_OPENING_AREA = 32.0D;
     private static final double LATERAL_FAR_FIELD_RADIUS_BLOCKS = 8.0D;
@@ -219,6 +219,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
     private final ArrayDeque<PhaseIntent> pendingPhaseIntents = new ArrayDeque<>();
     private final LongOpenHashSet pendingPhaseIntentPositions = new LongOpenHashSet();
     private final LongLinkedOpenHashSet pendingSourceChunks = new LongLinkedOpenHashSet();
+    private final LongLinkedOpenHashSet pendingDormantAdmissions = new LongLinkedOpenHashSet();
 
     private TiledThermalField field;
     private ThermalDimensionWorker worker;
@@ -360,6 +361,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
 
         physicalSources.drainDeferredBlockResyncs(gameTick);
         drainPendingSources(gameTick);
+        admitPendingDormantChunks(gameTick);
 
         if (field.idle() && !worker.isStepInFlight()) {
             drainPhaseIntents();
@@ -533,11 +535,24 @@ public final class MinecraftThermalInput implements AutoCloseable {
                     physicalSources.restorePendingCheckpoint(cold, gameTick, dormantHalfLifeSeconds());
                     dormant.acceptedColdPending(cold);
                 }
-                if (field.idle() && !worker.isStepInFlight()) {
-                    residency.admitDormantChunk(chunk, dormant, gameTick);
-                }
+                pendingDormantAdmissions.add(chunkKey);
             }
             completedDiscoveryChunks++;
+        }
+    }
+
+    /** Stored heat waits here while a step runs, because a busy field cannot take new sections. */
+    private void admitPendingDormantChunks(long gameTick) {
+        if (!field.idle() || worker.isStepInFlight()) {
+            return;
+        }
+        int budget = MAX_DORMANT_ADMISSIONS_PER_TICK;
+        while (budget-- > 0 && !pendingDormantAdmissions.isEmpty()) {
+            long chunkKey = pendingDormantAdmissions.removeFirstLong();
+            LevelChunk chunk = level.getChunkSource().getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey));
+            if (chunk != null) {
+                residency.admitDormantChunk(chunk, dormantState(chunk), gameTick);
+            }
         }
     }
 
@@ -725,6 +740,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         pendingPhaseIntentPositions.clear();
         phaseController.clear();
         pendingSourceChunks.clear();
+        pendingDormantAdmissions.clear();
         worker.close();
         inFlightCut = null;
         residency.close();
@@ -1542,6 +1558,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         input.phaseController.onChunkUnload(chunk.getPos().x, chunk.getPos().z, chunk.getMinSection(), chunk.getSections().length);
         input.residency.onChunkUnload(chunk);
         input.pendingSourceChunks.remove(chunkKey);
+        input.pendingDormantAdmissions.remove(chunkKey);
         if (input.blockRadiation != null) {
             int minY = chunk.getMinSection();
             for (int i = 0; i < chunk.getSections().length; i++) {
@@ -1913,10 +1930,15 @@ public final class MinecraftThermalInput implements AutoCloseable {
         return field.idle() && !worker.isStepInFlight();
     }
 
+    boolean workerRunningForTest() {
+        return worker.isStepInFlight() && worker.failure() == null;
+    }
+
     void drainPendingSourcesForChunkForTest(long chunkKey, long gameTick) {
         int guard = 256;
         while (pendingSourceChunks.contains(chunkKey) && guard-- > 0) {
             drainPendingSources(gameTick);
+            admitPendingDormantChunks(gameTick);
         }
     }
 
