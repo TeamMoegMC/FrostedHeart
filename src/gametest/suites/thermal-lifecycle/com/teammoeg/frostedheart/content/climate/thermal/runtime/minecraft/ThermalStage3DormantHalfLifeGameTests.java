@@ -32,6 +32,8 @@ import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.M
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.PendingHeatCheckpoint;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
+import com.teammoeg.frostedheart.gametest.thermal.BiomeFill;
+import com.teammoeg.frostedheart.gametest.thermal.NaturalClimatePin;
 import io.netty.buffer.Unpooled;
 import java.util.Arrays;
 import net.minecraft.core.BlockPos;
@@ -41,6 +43,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FarmBlock;
@@ -57,6 +60,7 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 public final class ThermalStage3DormantHalfLifeGameTests {
     private static final String TEMPLATE = "phase0a_empty";
     private static final int COLD_SECTION_Y = 14;
+    private static final float MILD_NATURAL_C = -8.5F;
     private static final double CABIN_HALF_LIFE_S = 1800.0D;
     private static final double PHASE_HALF_LIFE_S = 30.0D;
 
@@ -290,8 +294,10 @@ public final class ThermalStage3DormantHalfLifeGameTests {
         MinecraftThermalInput.closeActiveLevel(level);
 
         BlockPos brickOrigin = coldBrickOrigin(helper);
-        // Mild section (y = 16, natural ~ -6.6 C) keeps both ice (< 0 C) and dirt (> -10 C) strictly sensible.
+        // Mild section keeps both ice (< 0 C) and dirt (> -10 C) strictly sensible.
         BlockPos mildBrickOrigin = new BlockPos(brickOrigin.getX(), 16, brickOrigin.getZ());
+        BiomeFill biomeFill = BiomeFill.around(level, brickOrigin, Biomes.SNOWY_PLAINS);
+        NaturalClimatePin.pin(level, mildBrickOrigin, MILD_NATURAL_C);
         LevelChunk chunk = level.getChunkAt(brickOrigin);
         DormantThermalMaintenance.unload(chunk);
         MinecraftThermalChunkAttachment attachment = (MinecraftThermalChunkAttachment) (Object) chunk;
@@ -465,7 +471,8 @@ public final class ThermalStage3DormantHalfLifeGameTests {
             dormant.replaceMaterials(sectionY, null);
             long examinedBefore = DormantThermalMaintenance.statistics().examinedRecords();
             DormantThermalMaintenance.loaded(chunk);
-            for (int tick = 0; tick < 64; tick++) {
+            // Other loaded chunks share this queue, so the wait is long enough for a full pass over all of them.
+            for (int tick = 0; tick < 20_000; tick++) {
                 DormantThermalMaintenance.tick();
                 if (DormantThermalMaintenance.statistics().examinedRecords() - examinedBefore >= 3L
                         && !dormant.hasMaterial(mildSectionY, pageBlockIndex(retireIcePos))) {
@@ -484,6 +491,8 @@ public final class ThermalStage3DormantHalfLifeGameTests {
             helper.assertTrue(afterMaint.hasMaterial(mildSectionY, pageBlockIndex(retainYoungIcePos)),
                     "Maintenance must respect per-record savedTick cache and retain younger ice record");
         } finally {
+            NaturalClimatePin.release(level);
+            biomeFill.close();
             MinecraftThermalInput.closeActiveLevel(level);
             DormantThermalMaintenance.unload(chunk);
             ((ServerLevelData) level.getLevelData()).setGameTime(baseTick);

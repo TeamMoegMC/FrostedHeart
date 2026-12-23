@@ -29,8 +29,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 
 public final class ThermalBehaviorSupport {
@@ -52,8 +54,27 @@ public final class ThermalBehaviorSupport {
         }
     }
 
+    /** Clears a box and closes it off from caves, lava and loose blocks of the natural terrain. Open sky stays open. */
     public static void clearAir(ServerLevel level, BlockPos origin, int sizeX, int sizeY, int sizeZ) {
+        closeTerrain(level, origin.offset(-2, -2, -2), sizeX + 4, sizeY + 4, sizeZ + 4);
         fill(level, origin, sizeX, sizeY, sizeZ, Blocks.AIR.defaultBlockState());
+    }
+
+    /** Replaces every underground block that is loose, fluid or not a full cube with stone. */
+    public static void closeTerrain(ServerLevel level, BlockPos origin, int sizeX, int sizeY, int sizeZ) {
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        for (int x = 0; x < sizeX; x++) {
+            for (int z = 0; z < sizeZ; z++) {
+                int surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, origin.getX() + x, origin.getZ() + z);
+                for (int y = 0; y < sizeY && origin.getY() + y < surfaceY; y++) {
+                    BlockPos position = origin.offset(x, y, z);
+                    BlockState state = level.getBlockState(position);
+                    if (!state.isSolidRender(level, position) || state.getBlock() instanceof FallingBlock) {
+                        level.setBlockAndUpdate(position, stone);
+                    }
+                }
+            }
+        }
     }
 
     public static void placeLitCampfire(ServerLevel level, BlockPos pos) {

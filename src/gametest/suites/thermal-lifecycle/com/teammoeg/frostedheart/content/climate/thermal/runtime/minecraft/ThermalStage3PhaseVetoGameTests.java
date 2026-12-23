@@ -25,11 +25,13 @@ import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticFi
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalFieldKey;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
+import com.teammoeg.frostedheart.gametest.thermal.NaturalClimatePin;
 import com.teammoeg.frostedheart.util.mixin.ICampfireExtra;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.gametest.framework.AfterBatch;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -52,8 +54,26 @@ public final class ThermalStage3PhaseVetoGameTests {
     private static final String TEMPLATE = "phase0a_empty";
     private static final ResourceLocation TEST_PROVIDER = new ResourceLocation("frostedheart", "stage3_phase_veto_test");
     private static final int COLD_SECTION_Y = 14;
+    private static final float PINNED_NATURAL_C = -20.0F;
+
+    private static Runnable cleanup = () -> { };
 
     private ThermalStage3PhaseVetoGameTests() {
+    }
+
+    @AfterBatch(batch = "stage3_phase_veto_livelock")
+    public static void cleanUpLivelock(ServerLevel level) {
+        cleanup.run();
+    }
+
+    @AfterBatch(batch = "stage3_phase_veto_retire")
+    public static void cleanUpRetire(ServerLevel level) {
+        cleanup.run();
+    }
+
+    @AfterBatch(batch = "stage3_phase_veto_rearm")
+    public static void cleanUpRearm(ServerLevel level) {
+        cleanup.run();
     }
 
     @GameTest(template = TEMPLATE, batch = "stage3_phase_veto_livelock", timeoutTicks = 260)
@@ -65,11 +85,13 @@ public final class ThermalStage3PhaseVetoGameTests {
                 sectionOrigin.getY() >> 4,
                 sectionOrigin.getZ() >> 4);
         int oldRandomTickSpeed = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
-        level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(3, level.getServer());
+        // Random ticks stay off until the phases are armed, so that they cannot freeze the water first.
+        level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(0, level.getServer());
 
         BlockState dirtState = Blocks.DIRT.defaultBlockState();
         BlockState waterState = Blocks.WATER.defaultBlockState();
         BlockState stoneState = Blocks.STONE.defaultBlockState();
+        NaturalClimatePin.pin(level, sectionOrigin, PINNED_NATURAL_C);
         List<BlockPos> dirtPositions = new ArrayList<>(200);
         for (int z = 0; z < 12; z++) {
             for (int x = 0; x < 16; x++) {
@@ -106,6 +128,12 @@ public final class ThermalStage3PhaseVetoGameTests {
                 sectionOrigin.getZ() + 6.0D,
                 11.5D,
                 40.0D);
+        cleanup = () -> {
+            NaturalClimatePin.release(level);
+            MinecraftGameplayFields.remove(level, sphereKey);
+            level.setBlockAndUpdate(bootstrapFire, Blocks.AIR.defaultBlockState());
+            level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(oldRandomTickSpeed, level.getServer());
+        };
 
         helper.runAfterDelay(25, () -> {
             MinecraftThermalInput input = MinecraftThermalInput.active(level);
@@ -139,21 +167,16 @@ public final class ThermalStage3PhaseVetoGameTests {
                 helper.assertTrue(armedDirt == 200 && armedWater,
                         "All 200 dirt blocks and the water block must arm COOLING phase: armedDirt=" + armedDirt
                                 + ", armedWater=" + armedWater);
+                level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(3, level.getServer());
 
                 helper.runAfterDelay(110, () -> {
-                    try {
-                        BlockState finalWater = level.getBlockState(waterPos);
-                        BlockState finalDirt = level.getBlockState(dirtPositions.get(0));
-                        helper.assertTrue(finalWater.is(FHBlocks.THIN_ICE_BLOCK.get()),
-                                "Water above 200 vetoed dirt blocks must freeze into thin_ice within 5 cuts: water="
-                                        + finalWater + ", naturalWaterC=" + naturalWaterC + ", naturalDirtC=" + naturalDirtC);
-                        helper.assertTrue(finalDirt.is(Blocks.DIRT),
-                                "Vetoed dirt inside floor sphere must remain dirt: dirt=" + finalDirt);
-                    } finally {
-                        MinecraftGameplayFields.remove(level, sphereKey);
-                        level.setBlockAndUpdate(bootstrapFire, Blocks.AIR.defaultBlockState());
-                        level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(oldRandomTickSpeed, level.getServer());
-                    }
+                    BlockState finalWater = level.getBlockState(waterPos);
+                    BlockState finalDirt = level.getBlockState(dirtPositions.get(0));
+                    helper.assertTrue(finalWater.is(FHBlocks.THIN_ICE_BLOCK.get()),
+                            "Water above 200 vetoed dirt blocks must freeze into thin_ice within 5 cuts: water="
+                                    + finalWater + ", naturalWaterC=" + naturalWaterC + ", naturalDirtC=" + naturalDirtC);
+                    helper.assertTrue(finalDirt.is(Blocks.DIRT),
+                            "Vetoed dirt inside floor sphere must remain dirt: dirt=" + finalDirt);
                     helper.succeed();
                 });
             });
@@ -174,6 +197,7 @@ public final class ThermalStage3PhaseVetoGameTests {
         BlockState dirtState = Blocks.DIRT.defaultBlockState();
         BlockState waterState = Blocks.WATER.defaultBlockState();
         BlockState stoneState = Blocks.STONE.defaultBlockState();
+        NaturalClimatePin.pin(level, sectionOrigin, PINNED_NATURAL_C);
         List<BlockPos> dirtPositions = new ArrayList<>(24);
         for (int z = 0; z < 3; z++) {
             for (int x = 0; x < 8; x++) {
@@ -197,7 +221,6 @@ public final class ThermalStage3PhaseVetoGameTests {
         level.setBlockAndUpdate(waterPos.south(), stoneState);
         level.setBlockAndUpdate(waterPos.east(), stoneState);
         level.setBlockAndUpdate(waterPos.west(), stoneState);
-        level.setBlockAndUpdate(waterPos, waterState);
 
         ThermalFieldKey sphereKey = new ThermalFieldKey(TEST_PROVIDER, 2L, sectionOrigin.asLong(), 0);
         MinecraftGameplayFields.upsertSphere(
@@ -210,6 +233,17 @@ public final class ThermalStage3PhaseVetoGameTests {
                 sectionOrigin.getZ() + 1.5D,
                 6.0D,
                 40.0D);
+        cleanup = () -> {
+            NaturalClimatePin.release(level);
+            MinecraftGameplayFields.remove(level, sphereKey);
+            level.setBlockAndUpdate(keeperFire, Blocks.AIR.defaultBlockState());
+            for (int z = 0; z < 4; z++) {
+                for (int x = 0; x < 8; x++) {
+                    level.setBlockAndUpdate(sectionOrigin.offset(x, 4, z), Blocks.AIR.defaultBlockState());
+                }
+            }
+            level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(oldRandomTickSpeed, level.getServer());
+        };
 
         helper.runAfterDelay(25, () -> {
             MinecraftThermalInput input = MinecraftThermalInput.active(level);
@@ -269,32 +303,23 @@ public final class ThermalStage3PhaseVetoGameTests {
 
                             // Verify RULE_RANDOMTICKING = 0 veto re-arms when restored to 3.
                             level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(0, level.getServer());
+                            // Placed only now because a random tick could freeze it earlier.
+                            level.setBlockAndUpdate(waterPos, waterState);
                             whenWorkerIdle(helper, input, 30, () -> {
                                 residency.ensureBricksResident(sectionKey, -1L, level.getGameTime(), true);
                                 helper.runAfterDelay(25, () -> whenWorkerIdle(helper, input, 30, () -> {
                                     int waterStateId = Block.BLOCK_STATE_REGISTRY.getId(waterState);
                                     boolean armedWater = field.forcePhaseIntent(waterPos.asLong(), waterStateId, MaterialThermalLaw.COOLING);
                                     helper.assertTrue(armedWater, "Water block must arm COOLING phase");
-                                    helper.runAfterDelay(45, () -> {
+                                    // One cut blocks the water. A longer wait would let its idle brick leave the live field.
+                                    helper.runAfterDelay(25, () -> {
                                         helper.assertTrue(level.getBlockState(waterPos).is(Blocks.WATER),
                                                 "Water must stay liquid while randomTickSpeed=0");
                                         level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(3, level.getServer());
                                         helper.runAfterDelay(65, () -> {
-                                            try {
-                                                helper.assertTrue(level.getBlockState(waterPos).is(FHBlocks.THIN_ICE_BLOCK.get()),
-                                                        "Restoring randomTickSpeed must re-arm vetoed water into thin_ice: state="
-                                                                + level.getBlockState(waterPos));
-                                            } finally {
-                                                MinecraftGameplayFields.remove(level, sphereKey);
-                                                level.setBlockAndUpdate(keeperFire, Blocks.AIR.defaultBlockState());
-                                                for (int z = 0; z < 4; z++) {
-                                                    for (int x = 0; x < 8; x++) {
-                                                        level.setBlockAndUpdate(sectionOrigin.offset(x, 4, z), Blocks.AIR.defaultBlockState());
-                                                    }
-                                                }
-                                                level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING)
-                                                        .set(oldRandomTickSpeed, level.getServer());
-                                            }
+                                            helper.assertTrue(level.getBlockState(waterPos).is(FHBlocks.THIN_ICE_BLOCK.get()),
+                                                    "Restoring randomTickSpeed must re-arm vetoed water into thin_ice: state="
+                                                            + level.getBlockState(waterPos));
                                             helper.succeed();
                                         });
                                     });
@@ -319,6 +344,8 @@ public final class ThermalStage3PhaseVetoGameTests {
         level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(3, level.getServer());
 
         BlockState dirtState = Blocks.DIRT.defaultBlockState();
+        NaturalClimatePin.pin(level, sectionOrigin, PINNED_NATURAL_C);
+        cleanup = () -> NaturalClimatePin.release(level);
         List<BlockPos> dirtPositions = new ArrayList<>(16);
         for (int z = 0; z < 4; z++) {
             for (int x = 0; x < 4; x++) {

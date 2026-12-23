@@ -26,6 +26,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.Minec
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.MinecraftPhysicalSourceProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.AfterBatch;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
@@ -327,10 +328,16 @@ public final class ThermalEnclosureSpillBehaviorGameTests {
         });
     }
 
+    @AfterBatch(batch = "behavior_spill_tier4_cap")
+    public static void releaseClimateAfterEntombedSource(ServerLevel level) {
+        NaturalClimatePin.release(level);
+    }
+
     @GameTest(template = "phase0a_empty", batch = "behavior_spill_tier4_cap", timeoutTicks = 520)
     public static void entombedSourceTier4CappedAndHoldsResidual(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        NaturalClimatePin.pin(level, origin, -6.0F);
         ThermalBehaviorSupport.clearAir(level, origin, 14, 7, 7);
 
         // 1. Completely entombed radiator top block inside a 3x3x3 oak plank cube (Tier 4 only, no body port).

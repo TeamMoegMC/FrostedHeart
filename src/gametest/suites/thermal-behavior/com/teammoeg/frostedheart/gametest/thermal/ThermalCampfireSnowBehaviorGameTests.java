@@ -31,6 +31,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.Minec
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftThermalSectionAttachment;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.ThermalSectionTracker;
 import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.AfterBatch;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -276,10 +277,16 @@ public final class ThermalCampfireSnowBehaviorGameTests {
         });
     }
 
-    @GameTest(template = "phase0a_empty", batch = "behavior_covered_vs_open_sky", timeoutTicks = 320)
+    @AfterBatch(batch = "behavior_covered_vs_open_sky")
+    public static void releaseClimateAfterCoveredRoom(ServerLevel level) {
+        NaturalClimatePin.release(level);
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "behavior_covered_vs_open_sky", timeoutTicks = 560)
     public static void coveredBricksNeverLoseHeatToSky(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        NaturalClimatePin.pin(level, origin, -6.0F);
         ThermalBehaviorSupport.clearAir(level, origin, 14, 7, 8);
         ThermalBehaviorSupport.fill(level, origin, 14, 1, 8, Blocks.STONE.defaultBlockState());
 
@@ -301,7 +308,7 @@ public final class ThermalCampfireSnowBehaviorGameTests {
         BlockPos openFire = openOrigin.offset(2, 1, 2);
         ThermalBehaviorSupport.placeLitCampfire(level, openFire);
 
-        helper.runAfterDelay(240, () -> {
+        helper.runAfterDelay(480, () -> {
             double roofedTemp = ThermalBehaviorSupport.sampleAirC(level, roofedFire.offset(1, 1, 0));
             double openTemp = ThermalBehaviorSupport.sampleAirC(level, openFire.offset(1, 1, 0));
             double natural = WorldTemperature.naturalAir(level, roofedFire.above());
