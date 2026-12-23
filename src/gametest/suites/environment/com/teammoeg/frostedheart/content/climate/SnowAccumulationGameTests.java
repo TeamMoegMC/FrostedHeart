@@ -860,77 +860,17 @@ public final class SnowAccumulationGameTests {
                         "snow accumulation and thaw must never force-load chunks: before="
                                 + loadedBefore + ", after=" + loadedAfter);
 
-                int iterations = 1000;
-
-                long phaseBytes = 0L;
-                long tempBytes = 0L;
-                long saturatedOpenBytes = 0L;
-                long saturatedNearWallBytes = 0L;
-                long coldThawBytes = 0L;
-
-                // Prime ServerChunkCache's 4-slot chunk cache before each timed block so cross-block chunk evictions
-                // do not attribute vanilla Either.left() Optional allocations to the next benchmark.
-                SnowAccumulationRules.samplePhaseWind(level, chunk, openSampleX, openSampleZ);
-                long phaseStartNs = System.nanoTime();
-                long beforePhase = ALLOCATION_COUNTER != null ? ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() : 0L;
-                double phaseSum = 0.0;
-                for (int i = 0; i < iterations; i++) {
-                    phaseSum += SnowAccumulationRules.samplePhaseWind(level, chunk, openSampleX, openSampleZ);
-                }
-                if (ALLOCATION_COUNTER != null) {
-                    phaseBytes = ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() - beforePhase;
-                }
-                long phaseNs = System.nanoTime() - phaseStartNs;
-
-                WorldTemperature.getTempAtBlock(level, reusablePos, SURROUNDINGS);
-                long tempStartNs = System.nanoTime();
-                long beforeTemp = ALLOCATION_COUNTER != null ? ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() : 0L;
-                double tempSum = 0.0;
-                for (int i = 0; i < iterations; i++) {
-                    tempSum += WorldTemperature.getTempAtBlock(level, reusablePos, SURROUNDINGS);
-                }
-                if (ALLOCATION_COUNTER != null) {
-                    tempBytes = ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() - beforeTemp;
-                }
-                long tempNs = System.nanoTime() - tempStartNs;
-
-                SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, openSampleX, openSampleZ);
-                long satOpenStartNs = System.nanoTime();
-                long beforeSatOpen = ALLOCATION_COUNTER != null
-                        ? ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() : 0L;
-                for (int i = 0; i < iterations; i++) {
-                    SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, openSampleX, openSampleZ);
-                }
-                if (ALLOCATION_COUNTER != null) {
-                    saturatedOpenBytes = ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() - beforeSatOpen;
-                }
-                long satOpenNs = System.nanoTime() - satOpenStartNs;
-
-                for (int i = 0; i < 32; i++) {
-                    SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, nearWallX, nearWallZ);
-                }
-                long satWallStartNs = System.nanoTime();
-                long beforeSatWall = ALLOCATION_COUNTER != null
-                        ? ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() : 0L;
-                for (int i = 0; i < iterations; i++) {
-                    SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, nearWallX, nearWallZ);
-                }
-                if (ALLOCATION_COUNTER != null) {
-                    saturatedNearWallBytes = ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() - beforeSatWall;
-                }
-                long satWallNs = System.nanoTime() - satWallStartNs;
-
-                SnowAccumulationRules.tryScheduledAmbientThaw(level, chunk, openSampleX, openSampleZ);
-                long coldThawStartNs = System.nanoTime();
-                long beforeColdThaw = ALLOCATION_COUNTER != null
-                        ? ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() : 0L;
-                for (int i = 0; i < iterations; i++) {
-                    SnowAccumulationRules.tryScheduledAmbientThaw(level, chunk, openSampleX, openSampleZ);
-                }
-                if (ALLOCATION_COUNTER != null) {
-                    coldThawBytes = ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() - beforeColdThaw;
-                }
-                long coldThawNs = System.nanoTime() - coldThawStartNs;
+                double[] sums = new double[2];
+                WarmCost phaseCost = measureWarmCost(() ->
+                        sums[0] += SnowAccumulationRules.samplePhaseWind(level, chunk, openSampleX, openSampleZ));
+                WarmCost tempCost = measureWarmCost(() ->
+                        sums[1] += WorldTemperature.getTempAtBlock(level, reusablePos, SURROUNDINGS));
+                WarmCost saturatedOpenCost = measureWarmCost(() ->
+                        SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, openSampleX, openSampleZ));
+                WarmCost saturatedNearWallCost = measureWarmCost(() ->
+                        SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, nearWallX, nearWallZ));
+                WarmCost coldThawCost = measureWarmCost(() ->
+                        SnowAccumulationRules.tryScheduledAmbientThaw(level, chunk, openSampleX, openSampleZ));
 
                 // Warm up and measure active mid-storm 2-layer picks on the walled field.
                 Random warmupRandom = new Random(101L);
@@ -1012,31 +952,31 @@ public final class SnowAccumulationGameTests {
                                 + "coldNoOpThaw={} us/pick ({} B total), "
                                 + "activeExtraSnow={} us/pick ({} B/pick), "
                                 + "baselineSetBlock={} us/call ({} B/call)",
-                        String.format("%.2f", phaseNs / (iterations * 1000.0)), phaseBytes,
-                        String.format("%.2f", tempNs / (iterations * 1000.0)), tempBytes,
-                        String.format("%.2f", satOpenNs / (iterations * 1000.0)), saturatedOpenBytes,
-                        String.format("%.2f", satWallNs / (iterations * 1000.0)), saturatedNearWallBytes,
-                        String.format("%.2f", coldThawNs / (iterations * 1000.0)), coldThawBytes,
+                        String.format("%.2f", phaseCost.microsPerCall()), phaseCost.bytes(),
+                        String.format("%.2f", tempCost.microsPerCall()), tempCost.bytes(),
+                        String.format("%.2f", saturatedOpenCost.microsPerCall()), saturatedOpenCost.bytes(),
+                        String.format("%.2f", saturatedNearWallCost.microsPerCall()), saturatedNearWallCost.bytes(),
+                        String.format("%.2f", coldThawCost.microsPerCall()), coldThawCost.bytes(),
                         String.format("%.2f", activeAccumNs / (activePicks * 1000.0)), activeAccumBytes / activePicks,
                         String.format("%.2f", baselineNs / (activePicks * 1000.0)), baselineSetBytes / activePicks);
 
-                helper.assertTrue(Double.isFinite(phaseSum) && Double.isFinite(tempSum),
+                helper.assertTrue(Double.isFinite(sums[0]) && Double.isFinite(sums[1]),
                         "profiled sums must stay finite");
                 helper.assertTrue(activeAccumPlaced == activePicks,
                         "expected all 64 mid-storm picks to place snow, placed=" + activeAccumPlaced);
                 if (ALLOCATION_COUNTER != null) {
-                    helper.assertTrue(phaseBytes == 0L,
-                            "warm samplePhaseWind must allocate 0 B, got " + phaseBytes + " B");
-                    helper.assertTrue(tempBytes == 0L,
-                            "warm WorldTemperature.getTempAtBlock must allocate 0 B, got " + tempBytes + " B");
-                    helper.assertTrue(saturatedOpenBytes == 0L,
+                    helper.assertTrue(phaseCost.bytes() == 0L,
+                            "warm samplePhaseWind must allocate 0 B, got " + phaseCost.bytes() + " B");
+                    helper.assertTrue(tempCost.bytes() == 0L,
+                            "warm WorldTemperature.getTempAtBlock must allocate 0 B, got " + tempCost.bytes() + " B");
+                    helper.assertTrue(saturatedOpenCost.bytes() == 0L,
                             "saturated open-field tryAccumulateExtraSnow must allocate 0 B, got "
-                                    + saturatedOpenBytes + " B");
-                    helper.assertTrue(saturatedNearWallBytes == 0L,
+                                    + saturatedOpenCost.bytes() + " B");
+                    helper.assertTrue(saturatedNearWallCost.bytes() == 0L,
                             "saturated near-wall tryAccumulateExtraSnow must allocate 0 B, got "
-                                    + saturatedNearWallBytes + " B");
-                    helper.assertTrue(coldThawBytes == 0L,
-                            "warm cold tryScheduledAmbientThaw must allocate 0 B, got " + coldThawBytes + " B");
+                                    + saturatedNearWallCost.bytes() + " B");
+                    helper.assertTrue(coldThawCost.bytes() == 0L,
+                            "warm cold tryScheduledAmbientThaw must allocate 0 B, got " + coldThawCost.bytes() + " B");
                 }
 
                 // Exercise a chunk-straddling wall + 1-block leeward eave (dx=14..17) and verify 0 forced chunk loads.
@@ -1125,6 +1065,27 @@ public final class SnowAccumulationGameTests {
             }
         }
         helper.succeed();
+    }
+
+    private record WarmCost(long bytes, double microsPerCall) {}
+
+    /** Returns the lowest cost of several blocks, so a single allocation by the JVM does not count. */
+    private static WarmCost measureWarmCost(Runnable action) {
+        int iterations = 1000;
+        long leastBytes = Long.MAX_VALUE;
+        long leastNanos = Long.MAX_VALUE;
+        for (int block = 0; block < 5; block++) {
+            long startNanos = System.nanoTime();
+            long startBytes = ALLOCATION_COUNTER != null ? ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() : 0L;
+            for (int i = 0; i < iterations; i++) {
+                action.run();
+            }
+            if (ALLOCATION_COUNTER != null) {
+                leastBytes = Math.min(leastBytes, ALLOCATION_COUNTER.getCurrentThreadAllocatedBytes() - startBytes);
+            }
+            leastNanos = Math.min(leastNanos, System.nanoTime() - startNanos);
+        }
+        return new WarmCost(ALLOCATION_COUNTER != null ? leastBytes : 0L, leastNanos / (iterations * 1000.0));
     }
 
     @GameTest(template = "phase0a_empty", batch = "snow_drift_stacked_lee", timeoutTicks = 160)

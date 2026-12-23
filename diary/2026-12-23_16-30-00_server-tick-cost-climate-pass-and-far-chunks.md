@@ -35,6 +35,7 @@ With one player and view distance `24`, about `5,900` chunks are loaded and `208
   The runs ranged from `15.2` to `17.5 ms` before and from `7.3` to `10.3 ms` after in clear weather, and from `15.7` to `20.4 ms` before and from `10.8` to `11.7 ms` after in snow.
 - `frostedheart_server_tick` passed `11 / 11`. It covers the cached flags against a full palette scan, reloads, buried dirt, forced chunks, changes in idle chunks, overdue and new scheduled ticks, and the save sweep.
 - `frostedheart_thermal_behavior`, `frostedheart`, and the thermal integration, thin ice, crop temperature, ice cave, river, section cache, and stove suites passed. In the snow, leaf, icicle, and climate cover suites, only three icicle tests failed, which also fail without this change.
+- `chunkBoundarySafetyAndZeroWarmAllocation` now measures five blocks of calls and uses the lowest. A single allocation by the JVM used to fail it in about one of ten runs (`4 / 40` before, `0 / 40` after). An allocation on every call still fails it.
 
 ## Remaining
 
