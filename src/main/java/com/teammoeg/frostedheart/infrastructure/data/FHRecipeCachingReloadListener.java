@@ -21,6 +21,7 @@ package com.teammoeg.frostedheart.infrastructure.data;
 
 import com.teammoeg.chorda.util.struct.EnumDefaultedMap;
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.climate.ClimateTickFlags;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
 import com.teammoeg.frostedheart.content.climate.data.*;
 import com.teammoeg.frostedheart.content.climate.player.PlayerTemperatureData.BodyPart;
@@ -101,6 +102,7 @@ public class FHRecipeCachingReloadListener implements ResourceManagerReloadListe
         PlantTempData.cacheList=PlantTempData.TYPE.get().filterRecipes(recipes).collect(Collectors.toMap(t->t.getData().block(), t->t.getData()));
         WorldTempData.cacheList=WorldTempData.TYPE.get().filterRecipes(recipes).collect(Collectors.toMap(t->t.getData().world(), t->t.getData()));
         WorldTemperature.clear();
+        ClimateTickFlags.invalidate();
         //System.out.println(TradePolicy.totalW);
 
     }

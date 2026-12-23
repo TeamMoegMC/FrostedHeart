@@ -51,7 +51,7 @@ Invariants:
 Worldgen and runtime snowfall share the same pass-through predicate (`SnowyLeafRules.isCanopyGapPassThrough`: `air`, `minecraft:snow`, `minecraft:snow_block`) and vertical gap bound (`MAX_AIR_GAP_SCAN = 6`) so natural trees and runtime snowfall converge to the same steady state.
 
 ### 2.1 Runtime Tick (`ClimateBlockUpdates` -> `SnowyLeafRules`)
-- `ClimateBlockUpdates.tickAfterThunder` hoists `isSnowing` (`wc == null ? level.isRaining() : wc.getClimate(chunkpos).isSnowyOrBlizzard()`) outside the `updateTempBlock` interval check and includes `SnowyLeaves.isSnowableLeaf` in `CLIMATE_RANDOM_ELIGIBILITY`.
+- `ClimateBlockUpdates.tickAfterThunder` decides once per chunk whether it is snowing (`WorldClimate.getClimate(chunkPos).isSnowyOrBlizzard()`, or `level.isRaining()` without a climate). `SnowyLeaves.isSnowableLeaf` sets the `SNOWABLE_LEAF` flag, which makes the pass visit a section (see [server-tick-cost.md](server-tick-cost.md)).
 - `SnowyLeafRules.computeAccumulationCap(LevelChunk, x, y, z)` scans strictly inside the leaf's own `LevelChunk` column (zero allocations, no neighbor chunk lookups):
   - `firstAboveBlockingY = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, lx, lz) + 1`.
   - If `y + 1 >= firstAboveBlockingY`, returns `MAX_TIER` (`3`).

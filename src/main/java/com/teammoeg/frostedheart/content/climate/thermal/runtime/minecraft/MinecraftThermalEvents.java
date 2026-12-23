@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft;
 
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.climate.ClimateTickFlags;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.DormantChunkThermalState;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalDiagnostics;
 import net.minecraft.server.level.ServerLevel;
@@ -58,6 +59,7 @@ public final class MinecraftThermalEvents {
         if (event.getUpdateCause() != TagsUpdatedEvent.UpdateCause.SERVER_DATA_LOAD) {
             return;
         }
+        ClimateTickFlags.invalidate();
         MinecraftThermalInput.invalidateGameplayProfilesForRecipeReload();
         var server = ServerLifecycleHooks.getCurrentServer();
         if (server != null) {
