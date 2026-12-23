@@ -9,12 +9,40 @@
     ],
     "scale": 2.8,
     "handReferenceScale": 2.8,
-    "supportOffset": [
-      0,
-      -0.00238,
-      0.028
-    ],
     "blendTicks": 2
+  },
+  "sounds": {
+    "shot": {
+      "local": "frostedheart:bolt_action_rifle/shot_local.ogg",
+      "world": "frostedheart:bolt_action_rifle/shot_world.ogg",
+      "volume": 0.95,
+      "subtitle": "subtitle.frostedheart.rifle_shot"
+    },
+    "cycle_1": {
+      "local": "frostedheart:bolt_action_rifle/cycle_1_local.ogg",
+      "world": "frostedheart:bolt_action_rifle/cycle_1_world.ogg",
+      "volume": 0.278,
+      "subtitle": "subtitle.frostedheart.rifle_cycle"
+    },
+    "cycle_2": {
+      "local": "frostedheart:bolt_action_rifle/cycle_2_local.ogg",
+      "world": "frostedheart:bolt_action_rifle/cycle_2_world.ogg",
+      "volume": 0.278
+    },
+    "cycle_3": {
+      "local": "frostedheart:bolt_action_rifle/cycle_3_local.ogg",
+      "world": "frostedheart:bolt_action_rifle/cycle_3_world.ogg",
+      "volume": 0.278
+    },
+    "cycle_4": {
+      "local": "frostedheart:bolt_action_rifle/cycle_4_local.ogg",
+      "world": "frostedheart:bolt_action_rifle/cycle_4_world.ogg",
+      "volume": 0.278
+    },
+    "roundAccepted": {
+      "world": "minecraft:item.crossbow.loading_end",
+      "volume": 0.42
+    }
   },
   "muzzle": {
     "size": 0.135,
@@ -152,6 +180,44 @@
     }
   },
   "view": "frostedheart:animations/handheld/woodtrim_view.json",
+  "soundTracks": {
+    "cycle_magazine_empty": [
+      {
+        "seconds": 0.2,
+        "sound": "cycle_1"
+      },
+      {
+        "seconds": 0.44,
+        "sound": "cycle_2"
+      },
+      {
+        "seconds": 0.74,
+        "sound": "cycle_3"
+      },
+      {
+        "seconds": 0.96,
+        "sound": "cycle_4"
+      }
+    ],
+    "cycle_magazine_loaded": [
+      {
+        "seconds": 0.2,
+        "sound": "cycle_1"
+      },
+      {
+        "seconds": 0.44,
+        "sound": "cycle_2"
+      },
+      {
+        "seconds": 0.74,
+        "sound": "cycle_3"
+      },
+      {
+        "seconds": 0.96,
+        "sound": "cycle_4"
+      }
+    ]
+  },
   "props": {
     "fx_shell": {
       "model": "frostedheart:item/bolt_action_rifle/fx_shell"

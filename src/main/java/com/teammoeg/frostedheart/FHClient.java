@@ -44,8 +44,6 @@ public class FHClient {
 
         LOGGER.info(CLIENT_INIT, "Initializing client");
         FHDynamicModels.setup();
-        // Moved to FHClientEventsMod
-//        KGlyphProvider.addListener();
         mod.addListener(FHClient::setup);
         LOGGER.info(CLIENT_INIT, "Registering client forge event listeners");
 

@@ -1,4 +1,7 @@
 {
   "parent": "frostedheart:bolt_action_rifle",
+  "extraClips": {
+    "return_to_idle": "frostedheart:animations/handheld/woodtrim/return_to_idle.json"
+  },
   "clips": {"recover": "return_to_idle"}
 }

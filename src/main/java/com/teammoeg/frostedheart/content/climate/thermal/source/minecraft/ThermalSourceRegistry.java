@@ -538,13 +538,14 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                 profile, powerW, gameTick, Long.MAX_VALUE, false);
     }
 
-    public void observeStoveOutput(
+    /** Returns true for a burn interval accepted by the producer. Zero output ends renewal. */
+    public boolean observeStoveOutput(
             BlockPos stove,
             MinecraftPhysicalSourceProfile profile,
             double outputW,
             long gameTick) {
         if (closed) {
-            return;
+            return false;
         }
         long key = stove.asLong();
         ActiveEmitter existing = emitters.get(key);
@@ -569,7 +570,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                     }
                 }
             }
-            return;
+            return false;
         }
         long paidUntil = gameTick + 1L;
         if (existing != null) {
@@ -577,7 +578,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                     && existing.profile == profile
                     && existing.powerW == outputW) {
                 existing.paidUntilTick = Math.max(existing.paidUntilTick, paidUntil);
-                return;
+                return true;
             }
             boolean seedChanged = existing.profile != profile
                     || existing.powerW <= 0.0D
@@ -614,13 +615,14 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                 }
                 mixingRevision++;
             }
-            return;
+            return true;
         }
         upsertEmitter(
                 key,
                 stove.getX(), stove.getY(), stove.getZ(),
                 stove.getX(), stove.getY(), stove.getZ(),
                 profile, outputW, gameTick, paidUntil, false);
+        return true;
     }
 
     public void remove(int x, int y, int z, long gameTick) {

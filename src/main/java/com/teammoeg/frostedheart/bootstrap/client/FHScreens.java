@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.bootstrap.client;
 
+import com.teammoeg.frostedheart.content.plc.PlcScreen;
 import com.teammoeg.frostedheart.content.climate.block.sensor.*;
 
 import com.teammoeg.chorda.client.cui.base.PrimaryLayer;
@@ -90,6 +91,7 @@ public class FHScreens {
         MenuScreens.register(FHMenuTypes.INCUBATOR_T1.get(), IncubatorT1Screen::new);
         MenuScreens.register(FHMenuTypes.INCUBATOR_T2.get(), IncubatorT2Screen::new);
         MenuScreens.register(FHMenuTypes.CLOTHES_GUI.get(), ClothesScreen::new);
+        MenuScreens.register(FHMenuTypes.PLC.get(), PlcScreen::new);
         MenuScreens.register(FHMenuTypes.NUTRITION_GUI.get(), HealthStatScreen::new);
         MenuScreens.register(FHMenuTypes.WARDROBE.get(), WardrobeScreen::new);
         registerCUIScreen(FHMenuTypes.SUPPLY_CHEST.get(),SupplierChestScreen::new);

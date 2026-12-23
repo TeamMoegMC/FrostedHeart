@@ -19,6 +19,10 @@
 
 package com.teammoeg.frostedheart.compat.jei;
 
+import com.teammoeg.frostedheart.content.plc.PlcScreen;
+import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
+import mezz.jei.api.ingredients.ITypedIngredient;
+import net.minecraft.client.renderer.Rect2i;
 import com.simibubi.create.compat.jei.category.MysteriousItemConversionCategory;
 import com.teammoeg.chorda.CompatModule;
 import com.teammoeg.chorda.client.cui.screenadapter.CUIOverlay;
@@ -76,9 +80,31 @@ import java.util.stream.Collectors;
 
 @JeiPlugin
 public class JEICompat implements IModPlugin {
+    @Override public void registerRecipeTransferHandlers(mezz.jei.api.registration.IRecipeTransferRegistration registration) {
+        PatternTransfer.register(registration, mezz.jei.api.constants.RecipeTypes.CRAFTING);
+        PatternTransfer.register(registration, mezz.jei.api.constants.RecipeTypes.SMELTING);
+        PatternTransfer.register(registration, mezz.jei.api.constants.RecipeTypes.BLASTING);
+    }
+
     public static IRecipeManager man;
 
     public static IJeiRuntime jei;
+
+    @Override
+    public void onRuntimeUnavailable() {
+        jei = null;
+        man = null;
+    }
+
+    public static String filterText() {
+        return jei == null ? "" : jei.getIngredientFilter().getFilterText();
+    }
+
+    public static java.util.Set<net.minecraft.world.item.Item> filteredItemTypes() {
+        var types = new java.util.HashSet<net.minecraft.world.item.Item>();
+        for (var stack : jei.getIngredientFilter().getFilteredItemStacks()) types.add(stack.getItem());
+        return types;
+    }
 
 
     public static <T> void checkNotNull(@Nullable T object, String name) {
@@ -138,6 +164,21 @@ public class JEICompat implements IModPlugin {
 
     @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registry) {
+        registry.addGhostIngredientHandler(PlcScreen.class, new IGhostIngredientHandler<PlcScreen>() {
+            @Override
+            public <I> java.util.List<Target<I>> getTargetsTyped(PlcScreen screen, ITypedIngredient<I> ingredient, boolean start) {
+                var stack = ingredient.getItemStack();
+                if (stack.isEmpty() || stack.get().isEmpty()) return java.util.List.of();
+                var targets = new ArrayList<Target<I>>(32);
+                screen.forEachChannel((area, write) -> targets.add(new Target<I>() {
+                    @Override public Rect2i getArea() { return area; }
+                    @Override public void accept(I value) { write.accept(stack.get()); }
+                }));
+                return targets;
+            }
+
+            @Override public void onComplete() {}
+        });
         registry.addGenericGuiContainerHandler(GeneratorScreen.class, new IGuiContainerHandler<GeneratorScreen<?,?>>() {
 			@Override
 			public Collection<IGuiClickableArea> getGuiClickableAreas(GeneratorScreen<?,?> containerScreen, double mouseX, double mouseY) {

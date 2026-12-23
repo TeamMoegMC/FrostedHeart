@@ -20,6 +20,8 @@
 package com.teammoeg.frostedheart.infrastructure.command;
 
 import com.mojang.brigadier.Command;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import net.minecraft.network.chat.Component;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -31,16 +33,44 @@ import com.teammoeg.frostedheart.content.scenario.runner.target.ExecuteTarget;
 
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class ScenarioCommand {
+    private static int complete(CommandSourceStack source, ServerPlayer player, String id) {
+        var runner = FHScenario.getNullable(player);
+        if (runner == null || !runner.objectives.forceComplete(id)) {
+            source.sendFailure(Component.translatable("objectives.frostedheart.force_unavailable", id));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable("objectives.frostedheart.force_completed", id), true);
+        return Command.SINGLE_SUCCESS;
+    }
+
 	@SubscribeEvent
 	public static void register(RegisterCommandsEvent event) {
 		CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
-		LiteralArgumentBuilder<CommandSourceStack> run=Commands.literal("scenario").then(
+		LiteralArgumentBuilder<CommandSourceStack> run=Commands.literal("scenario")
+            .then(Commands.literal("complete").then(Commands.argument("id", ResourceLocationArgument.id())
+                .executes(ct -> complete(ct.getSource(), ct.getSource().getPlayerOrException(),
+                        ResourceLocationArgument.getId(ct, "id").toString()))
+                .then(Commands.argument("player", EntityArgument.player())
+                    .executes(ct -> complete(ct.getSource(), EntityArgument.getPlayer(ct, "player"),
+                            ResourceLocationArgument.getId(ct, "id").toString())))))
+            .then(Commands.literal("debug").requires(source -> source.hasPermission(2))
+                .then(Commands.argument("enabled", BoolArgumentType.bool()).executes(ct -> {
+                    var player = ct.getSource().getPlayerOrException();
+                    boolean enabled = BoolArgumentType.getBool(ct, "enabled");
+                    if (!FHScenario.get(player).objectives.setDebug(player, enabled)) return 0;
+                    ct.getSource().sendSuccess(() -> Component.translatable("objectives.frostedheart."
+                            + (enabled ? "debug_on" : "debug_off")), false);
+                    return Command.SINGLE_SUCCESS;
+                }))).then(
 			
 			Commands.literal("jump").then(
 			Commands.argument("scenario", StringArgumentType.string()).then(

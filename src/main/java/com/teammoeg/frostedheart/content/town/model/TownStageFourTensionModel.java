@@ -28,7 +28,7 @@ import com.teammoeg.frostedheart.content.climate.block.generator.GeneratorFuelMo
 import com.teammoeg.frostedheart.content.town.TownMathFunctions;
 import com.teammoeg.frostedheart.content.town.buildings.hunting.HuntingDailyModel;
 import com.teammoeg.frostedheart.content.town.resource.TownFoodInventoryModel;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
+import com.teammoeg.frostedheart.content.town.resource.TownInventoryModel.Mode;
 
 /** Pure controls and measurements for the fixed 24-resident stage-4 experiment. */
 public final class TownStageFourTensionModel {
@@ -177,7 +177,7 @@ public final class TownStageFourTensionModel {
             double items = Math.min(
                     food.amountItems(), excess / food.definition().foodUnitsPerItem());
             double removed = state.cost(
-                    food.item(), items, ResourceActionMode.MAXIMIZE).result().modifiedAmount();
+                    food.item(), items, Mode.MAXIMIZE).result().modifiedAmount();
             double removedUnits = removed * food.definition().foodUnitsPerItem();
             excess -= removedUnits;
             exported += removedUnits;
@@ -213,13 +213,13 @@ public final class TownStageFourTensionModel {
         if ("coke".equals(tower.fuel())) {
             double coal = Math.min(excess, state.amount("minecraft:coal"));
             exported += state.cost(
-                    "minecraft:coal", coal, ResourceActionMode.MAXIMIZE).result().modifiedAmount();
+                    "minecraft:coal", coal, Mode.MAXIMIZE).result().modifiedAmount();
             excess -= coal;
         }
         if (excess > TownFoodInventoryModel.RESOURCE_EPSILON) {
             exported += state.cost(
                     tower.fuelItem(), excess,
-                    ResourceActionMode.MAXIMIZE).result().modifiedAmount();
+                    Mode.MAXIMIZE).result().modifiedAmount();
         }
         return exported;
     }

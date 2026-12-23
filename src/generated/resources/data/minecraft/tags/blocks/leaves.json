@@ -1,5 +1,16 @@
 {
   "values": [
-    "frostedheart:jack_pine_leaves"
+    "frostedheart:jack_pine_leaves",
+    "frostedheart:snowy_oak_leaves",
+    "frostedheart:snowy_spruce_leaves",
+    "frostedheart:snowy_birch_leaves",
+    "frostedheart:snowy_jungle_leaves",
+    "frostedheart:snowy_acacia_leaves",
+    "frostedheart:snowy_cherry_leaves",
+    "frostedheart:snowy_dark_oak_leaves",
+    "frostedheart:snowy_mangrove_leaves",
+    "frostedheart:snowy_azalea_leaves",
+    "frostedheart:snowy_flowering_azalea_leaves",
+    "frostedheart:snowy_jack_pine_leaves"
   ]
 }

@@ -361,7 +361,7 @@ public final class ThermalDormantCoolingGameTests {
     }
 
     @GameTest(template = TEMPLATE, batch = "dormant_native_phase", timeoutTicks = 100)
-    public static void snowCallbackAndSharedLavaTickRespectLatentEnergy(GameTestHelper helper) {
+    public static void snowCallbackRespectsLatentEnergy(GameTestHelper helper) {
         var level = helper.getLevel(); MinecraftThermalInput.closeActiveLevel(level);
         BlockPos p = center(helper).above(16);
         int oldSpeed = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
@@ -371,33 +371,29 @@ public final class ThermalDormantCoolingGameTests {
         var key = new ThermalFieldKey(new ResourceLocation("frostedheart", "native_dormant_test"), 0, p.asLong(), 0);
         try {
             level.setBlockAndUpdate(p.below(), Blocks.STONE.defaultBlockState());
-            for (var state : new net.minecraft.world.level.block.state.BlockState[]{
-                    Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 4), Blocks.LAVA.defaultBlockState()}) {
-                attachment.frostedheart$setDormantThermalState(null);
-                level.setBlockAndUpdate(p, state);
-                var seed = ThermalStoredFixtureSupport.storedBrick(helper, p, 0);
-                int i = seed.find(block(p)); var law = seed.law(i);
-                boolean heating = state.is(Blocks.SNOW);
-                var edge = heating ? law.heating() : law.cooling();
-                helper.assertTrue(edge != null, "native phase needs a real energy boundary: " + state);
-                var editor = new MaterialSectionState.Editor(seed);
-                byte branch = heating ? MaterialThermalLaw.HEATING : MaterialThermalLaw.COOLING;
-                editor.update(block(p), seed.stateId(i), law, (edge.sourceEnthalpyJ() + edge.targetEnthalpyJ()) / 2, branch, level.getGameTime());
-                var stored = new DormantChunkThermalState(p.getY() >> 4, 1); stored.replaceMaterials(p.getY() >> 4, editor.snapshot());
-                attachment.frostedheart$setDormantThermalState(stored);
-                MinecraftGameplayFields.upsertSphere(level, key, 0, ThermalAnalyticField.CombineMode.ADD_DELTA,
-                        p.getX()+.5, p.getY()+.5, p.getZ()+.5, 2, heating ? 1000 : -1000);
-                if (heating) state.randomTick(level, p, level.random); else attempt(helper, p);
-                helper.assertTrue(level.getBlockState(p) == state, "native threshold must not bypass halfway latent energy");
-                editor.update(block(p), seed.stateId(i), law, edge.targetEnthalpyJ(), branch, level.getGameTime());
-                stored.replaceMaterials(p.getY() >> 4, editor.snapshot());
-                if (heating) state.randomTick(level, p, level.random); else attempt(helper, p);
-                helper.assertTrue(Block.BLOCK_STATE_REGISTRY.getId(level.getBlockState(p)) == edge.targetStateId(),
-                        "random phase entry commits the completed energy edge: source=" + state + ", position=" + p
-                                + ", actual=" + level.getBlockState(p) + ", expected=" + Block.BLOCK_STATE_REGISTRY.byId(edge.targetStateId())
-                                + ", materialTemperature=" + MinecraftThermalInput.materialTemperature(level, p));
-                MinecraftGameplayFields.remove(level, key);
-            }
+            var state = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 4);
+            attachment.frostedheart$setDormantThermalState(null);
+            level.setBlockAndUpdate(p, state);
+            var seed = ThermalStoredFixtureSupport.storedBrick(helper, p, 0);
+            int i = seed.find(block(p));
+            var snow = seed.law(i);
+            var edge = snow.heating();
+            var editor = new MaterialSectionState.Editor(seed);
+            editor.update(block(p), seed.stateId(i), snow, (edge.sourceEnthalpyJ() + edge.targetEnthalpyJ()) / 2,
+                    MaterialThermalLaw.HEATING, level.getGameTime());
+            var stored = new DormantChunkThermalState(p.getY() >> 4, 1);
+            stored.replaceMaterials(p.getY() >> 4, editor.snapshot());
+            attachment.frostedheart$setDormantThermalState(stored);
+            MinecraftGameplayFields.upsertSphere(level, key, 0, ThermalAnalyticField.CombineMode.ADD_DELTA,
+                    p.getX()+.5, p.getY()+.5, p.getZ()+.5, 2, 1000);
+            state.randomTick(level, p, level.random);
+            helper.assertTrue(level.getBlockState(p) == state, "snow retains halfway latent energy");
+            editor.update(block(p), seed.stateId(i), snow, edge.targetEnthalpyJ(),
+                    MaterialThermalLaw.HEATING, level.getGameTime());
+            stored.replaceMaterials(p.getY() >> 4, editor.snapshot());
+            state.randomTick(level, p, level.random);
+            helper.assertTrue(Block.getId(level.getBlockState(p)) == edge.targetStateId(), "completed snow edge commits");
+            MinecraftGameplayFields.remove(level, key);
             var flow = Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 3);
             var law = MinecraftThermalProfiles.materialLaw(flow);
             helper.assertTrue(law.cooling() != null, "flowing water must retain its native freezing capability when tracked");
@@ -456,23 +452,38 @@ public final class ThermalDormantCoolingGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = TEMPLATE, batch = "dormant_material_mass_reference", timeoutTicks = 100)
+    public static void changingMassPreservesSpecificTemperature(GameTestHelper helper) {
+        var source = new MaterialThermalLaw(6600, -580000, null, null);
+        var smaller = MaterialThermalLaw.sensible(3300);
+        double energy = source.afterMassChange(source.enthalpyAtTemperature(700), smaller, 20);
+        near(helper, 700, smaller.temperatureC(energy, MaterialThermalLaw.SENSIBLE), "removal retains temperature");
+        energy = smaller.afterMassChange(energy, source, 700);
+        near(helper, 700, source.temperatureC(energy, MaterialThermalLaw.SENSIBLE), "same-temperature refill");
+        helper.succeed();
+    }
+
     @GameTest(template = TEMPLATE, batch = "dormant_lava_mass_reference", timeoutTicks = 100)
-    public static void lavaAmountChangesShareOneSpecificEnthalpyReference(GameTestHelper helper) {
-        var source = MinecraftThermalProfiles.materialLaw(Blocks.LAVA.defaultBlockState());
-        var changedReference = MaterialThermalLaw.sensible(source.capacityJPerK() / 2);
-        near(helper, 700, changedReference.temperatureC(source.afterMassChange(
-                        source.enthalpyAtTemperature(700), changedReference, 700), (byte) 0),
-                "a changed target energy reference must not turn removing matter into a temperature jump");
-        for (int level = 1; level < 16; level++) {
-            var flow = MinecraftThermalProfiles.materialLaw(Blocks.LAVA.defaultBlockState().setValue(LiquidBlock.LEVEL, level));
-            for (double temperature : new double[]{20, 700, 1000}) {
-                double energy = source.afterMassChange(source.enthalpyAtTemperature(temperature), flow, temperature);
-                near(helper, temperature, flow.temperatureC(energy, (byte) 0), "removing lava must not change its specific temperature");
-                energy = flow.afterMassChange(energy, source, temperature);
-                near(helper, temperature, source.temperatureC(energy, (byte) 0), "adding same-temperature lava must preserve temperature");
-            }
-            helper.assertTrue(flow.cooling() == null, "native basalt conversion remains source-lava-only");
+    public static void lavaHasNoMaterialAndOldLavaRowsAreDiscarded(GameTestHelper helper) {
+        var profiles = MinecraftThermalProfiles.prepare();
+        for (var state : Blocks.LAVA.getStateDefinition().getPossibleStates()) {
+            int signature = profiles.states().signatureId(state);
+            helper.assertTrue(profiles.signatures().valid(signature) && !profiles.signatures().isAir(signature)
+                    && profiles.signatures().ventilation(signature) == 0
+                    && profiles.signatures().materialProfileId(signature) == 0, "lava blocks air without a body");
+            helper.assertTrue(profiles.states().hasStaticRadiation(state) == profiles.states().radiationEnabled(),
+                    "surface radiation follows its own switch");
         }
+        var oldLava = new MaterialThermalLaw(6600, -580000, null, null);
+        var rows = MaterialSectionState.startPhase(null, 0, Block.getId(Blocks.LAVA.defaultBlockState()),
+                oldLava, oldLava.enthalpyAtTemperature(1000), MaterialThermalLaw.SENSIBLE, 0);
+        var stone = Blocks.STONE.defaultBlockState();
+        rows = MaterialSectionState.startPhase(rows, 1, Block.getId(stone),
+                MinecraftThermalProfiles.materialLaw(stone), 12345, MaterialThermalLaw.SENSIBLE, 0);
+        var restored = retime(rows, 0, 0);
+        helper.assertTrue(restored.size() == 1 && restored.position(0) == 1 && restored.stateId(0) == Block.getId(stone),
+                "only the old lava record is discarded");
+        near(helper, 12345, restored.enthalpyJ(0), "stone energy survives migration");
         helper.succeed();
     }
 

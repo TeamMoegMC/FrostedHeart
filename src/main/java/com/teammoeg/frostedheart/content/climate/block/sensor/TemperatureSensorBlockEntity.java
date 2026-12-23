@@ -15,7 +15,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
-/** Controls redstone from the material-first temperature reading one block above the sensor. */
+/** Controls redstone from the air inside the sensor's open frame. */
 public class TemperatureSensorBlockEntity extends CBlockEntity implements MenuProvider, CTickableBlockEntity {
     private float targetTemperature;
     private boolean inverted;
@@ -40,7 +40,7 @@ public class TemperatureSensorBlockEntity extends CBlockEntity implements MenuPr
     }
     private void refresh() {
         if (level == null || level.isClientSide) return;
-        temperature = WorldTemperature.getTempAtBlock(level, worldPosition.above());
+        temperature = (float) WorldTemperature.getTempAtBlock(level, worldPosition, WorldTemperature.BlockTemperatureUse.SURROUNDINGS);
         boolean powered = inverted ? temperature < targetTemperature : temperature >= targetTemperature;
         if (powered != isPowered()) {
             level.setBlock(worldPosition, getBlockState().setValue(BlockStateProperties.POWERED, powered), 3);

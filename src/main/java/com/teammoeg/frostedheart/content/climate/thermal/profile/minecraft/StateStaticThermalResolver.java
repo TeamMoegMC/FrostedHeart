@@ -20,7 +20,8 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft;
 
-import com.teammoeg.frostedheart.content.climate.block.stove.IronRoomStoveBlock;
+import com.teammoeg.frostedheart.bootstrap.common.FHMultiblocks;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -94,18 +95,28 @@ public final class StateStaticThermalResolver {
         return faces;
     }
 
+    /** Standalone shape query, including class-specific ventilation. */
     public static int ventilation(BlockState state) {
+        Block block = state.getBlock();
+        var material = GameplayMaterial.classDefault(block);
+        return ventilation(state, ventilationOverride(block, material == null ? -1 : material.ventilationOverride));
+    }
+
+    /** A generator has a full collision cube despite its dynamic renderer. */
+    static int ventilationOverride(Block block, int fallback) {
+        if (block == FHMultiblocks.Registration.GENERATOR_T1.block().get()
+                || block == FHMultiblocks.Registration.GENERATOR_T2.block().get()) return 0;
+        return fallback;
+    }
+
+    static int ventilation(BlockState state, int override) {
         if (!state.getFluidState().isEmpty()) return 0;
         Block block = state.getBlock();
         if (block instanceof DoorBlock || block instanceof TrapDoorBlock || block instanceof FenceGateBlock) {
             return state.getValue(BlockStateProperties.OPEN) ? 100 : 0;
         }
-        // Registered generator multiblocks use a full collision cube even though
-        // their renderer/model is dynamic.
-        if (state.is(com.teammoeg.frostedheart.bootstrap.common.FHMultiblocks.Registration.GENERATOR_T1.block().get())
-                || state.is(com.teammoeg.frostedheart.bootstrap.common.FHMultiblocks.Registration.GENERATOR_T2.block().get()))
-            return 0;
-        if (block instanceof IronRoomStoveBlock || block.hasDynamicShape()) return 75;
+        if (override >= 0) return override;
+        if (block.hasDynamicShape()) return 75;
         try {
             VoxelShape shape = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             if (shape.isEmpty()) return 100;

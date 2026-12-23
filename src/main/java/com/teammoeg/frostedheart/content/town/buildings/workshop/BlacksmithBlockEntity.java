@@ -33,6 +33,7 @@ import net.minecraft.world.level.block.state.BlockState;
 public class BlacksmithBlockEntity extends AbstractWorkshopBlockEntity<BlacksmithBuilding> {
     public BlacksmithBlockEntity(BlockPos pos, BlockState state) {
         super(FHBlockEntityTypes.BLACKSMITH.get(), pos, state, 9);
+        workshop().requireCoal();
     }
     @Override public StructureScanResult scanStructure(BlacksmithBuilding building) {
         var room = BlockScanner.scanRoomDataFromBlock(level, worldPosition);

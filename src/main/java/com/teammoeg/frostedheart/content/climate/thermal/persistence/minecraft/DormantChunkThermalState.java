@@ -297,7 +297,6 @@ public final class DormantChunkThermalState {
                 BlockState state = Block.BLOCK_STATE_REGISTRY.byId(stateId);
                 boolean tier0 = branch != MaterialThermalLaw.SENSIBLE
                         || DormantThermalCooling.isMidTransition(law, mat.enthalpyJ(r), branch)
-                        || Double.isFinite(law.freshTemperatureC())
                         || (state != null && (state.is(BlockTags.CROPS) || state.is(Blocks.SUGAR_CANE)));
                 if (tier0) {
                     continue;

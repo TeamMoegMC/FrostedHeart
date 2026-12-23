@@ -23,9 +23,10 @@ import com.jozufozu.flywheel.event.ReloadRenderersEvent;
 import com.teammoeg.frostedheart.FHMain;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.InteractionHand;
+import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
-import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -82,30 +83,25 @@ public final class CitizenClientEvents {
 		CitizenRenderCoordinator.onRenderersReloaded(event.getWorld());
 	}
 
-	/**
-	 * 准星对准居民时拦截使用键，本地打开交互菜单（流浪难民同款对话 GUI）。
-	 * 菜单数据全部来自本地缓存快照，打开本身不产生网络流量；
-	 * 菜单按钮再发 C2S 动作包，由服务端权威校验。
-	 * <p>
-	 * Intercepts the use key while aiming at a citizen and opens the
-	 * interaction menu locally (the same dialogue GUI the wandering refugee
-	 * uses). Menu data comes from the local cache snapshot, so opening costs
-	 * no traffic; menu buttons then send C2S action packets which the server
-	 * validates authoritatively.
-	 *
-	 * @param event 按键事件 / the input event
-	 */
 	@SubscribeEvent
+	public static void onRenderTick(TickEvent.RenderTickEvent event) {
+		if (event.phase == TickEvent.Phase.START)
+			CitizenHitTest.beginFrame();
+	}
+
+	/** Test once, before vanilla uses either hand. The nearest vanilla hit clips the citizen ray. */
+	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void onUseKey(InputEvent.InteractionKeyMappingTriggered event) {
-		if (!event.isUseItem())
+		if (!event.isUseItem() || event.getHand() != InteractionHand.MAIN_HAND)
 			return;
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || mc.level == null)
+		if (mc.player == null || mc.level == null || mc.screen != null || mc.getCameraEntity() != mc.player)
 			return;
-		int id = ClientCitizenCache.pick(mc.gameRenderer.getMainCamera(), PICK_DIST);
+		int id = ClientCitizenCache.pick(mc.player, mc.getFrameTime(), PICK_DIST);
 		if (id >= 0) {
-			CitizenMenuClient.open(id);
+			event.setSwingHand(false);
 			event.setCanceled(true);
+			CitizenMenuClient.open(id);
 		}
 	}
 

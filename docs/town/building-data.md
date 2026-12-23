@@ -216,15 +216,18 @@ store 以 `changeVersion` 与 `encodedVersion` 判断单栋缓存是否过期。
 建筑中继、头部净空、墙壁、60 级连续台阶、梯子、悬空、空城镇及取消；真实方块分类测试覆盖
 木门/铁门、上下半部和开关状态。水平台阶移动一步可改变两个坐标，因此候选筛选的曼哈顿距离上限
 为 `2 * MAX_DISTANCE + 两端入口到控制方块的最大曼哈顿偏移`（回退端点每端偏移上限 2）；最终仍由 BFS 步数限制决定是否连通。
+
+`TownConnectivity.improve` 对已知路线在相同入口间尝试限量 A*，每条最多出队 4 × 路径点数次。每步 10，露天加 1（区块 MOTION_BLOCKING 高度图最高阻挡方块在脚部上方至少两格时视为有遮盖），升降一格加 6，目标脚部或脚下的 1–2、3–5、6–8 层雪分别加 2、4、8，雪块加 8，取较高值。仅采用 60 步以内且更便宜的路线。旧路复查时也可恢复清雪后的近路。未知路段沿用原路径。
 执行：`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_town_connectivity
 -PgameTestDirectory=build/town-connectivity-gametest`（写为一行）。
 
 
 ### 道路连接高亮视图
 
-`TownRoadRenderer` 跟随现有区域视图按键（默认 J，`FHKeyMappings.key_zoneView` / `RoomZoneRenderer.visible`）。
+`TownRoadRenderer` 跟随现有区域视图按键（默认 `[`，`FHKeyMappings.key_zoneView` / `RoomZoneRenderer.visible`）。
 开启时保留房间高亮，并叠加青色连到本队塔的道路、绿色最大集群回退道路、橙色其余集群道路；
 建筑控制方块以青色/绿色/红色标识连塔/最大集群回退工作/未获准工作。
+路径所在格有积雪时贴雪面绘制，否则按下方方块轮廓的最高点绘制。雪面和非整格高度的顶面上移 0.01 格，普通整格顶面保留 0.09 格偏移。
 仅绘制相机 96 格内的路线与建筑。道路是用于证明集群连接的生成森林，不是全部可走地面，也不显示失败搜索范围。
 
 客户端仅在区域视图开启期间每 40 tick 发 `TownRoadViewRequestPacket`，携带已知版本 UUID；
@@ -232,7 +235,7 @@ store 以 `changeVersion` 与 `encodedVersion` 判断单栋缓存是否过期。
 连接结果及路线变化才更新版本。关闭视图后，若仍有居民则继续为居民站位请求数据；无居民且视图关闭时停止请求。断线、切换维度、切换城镇或安装全量城镇快照时清理旧缓存。
 返回包携带所属城镇、维度和版本，客户端在当前连接及城镇一致时应用。
 
-每次合并集群只保留一条 BFS 最短见证路径，因此最多保存“节点数减集群数”条边。
+每次合并集群只保留一条见证路径，因此最多保存“节点数减集群数”条边。
 一条路径最多 61 个站立点；首点写绝对坐标，后续相邻移动用一字节编码三轴增量。
 同目标加入集群后，不再搜索它的其他入口。客户端只在收到新版本时合并重复路径格，避免每帧重建几何索引。
 测试 `forestWitnessesAndPoweredFlags`、`isolatedClusterHasUnpoweredWitness` 及
@@ -263,7 +266,7 @@ store 以 `changeVersion` 与 `encodedVersion` 判断单栋缓存是否过期。
   F3、隐藏界面或打开任何界面时不画。注视城镇建筑方块时按键提示列出该视图键（`KeyHintRegistrate`）。
 - 任务书（整合包仓库 `twr_quests` 语言文件与 `building_town_expansion.snbt`）：“城镇建筑的基本规则”新增四段——
   什么算路（两格高、每步上下一格、梯子和门可过，不需特定方块）、从门口算起每段 60 步并可由建筑接力、矿井不用连路、
-  连塔优先与无塔取最大片、J 视图的颜色；“城镇如何运转”补一句需要道路相连。
+  连塔优先与无塔取最大片、区域视图的颜色；“城镇如何运转”补一句需要道路相连。
 
 ## 镇长印章的房间快捷入口
 

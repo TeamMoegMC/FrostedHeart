@@ -33,9 +33,7 @@ import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.content.town.ITownWithResources;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.provider.TeamTownProvider;
-import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceActionExecutorHandler;
 import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
-import com.teammoeg.frostedheart.content.town.resource.action.IActionExecutorHandler;
 import com.teammoeg.frostedheart.content.town.resource.watcher.IWarehouseStockWatcher;
 import com.teammoeg.frostedheart.content.town.resource.watcher.IWarehouseStockWatcherNode;
 import com.teammoeg.frostedheart.content.town.transport.TownTransportSummary;
@@ -501,7 +499,7 @@ public class WarehouseInterfaceBlockEntity extends CBlockEntity implements CTick
             needsBalance = true;
             return;
         }
-        BalanceResult balanceResult = balance(resourceTown.getActionExecutorHandler(), tickBudget);
+        BalanceResult balanceResult = balance(resourceTown.getResourceHolder(), tickBudget);
         if (balanceResult.movedItems() > 0) {
             transferBudget.recordSuccess(balanceResult.movedItems(), gameTime);
         } else {
@@ -510,9 +508,9 @@ public class WarehouseInterfaceBlockEntity extends CBlockEntity implements CTick
         needsBalance = balanceResult.hasRemainingWork();
     }
 
-    BalanceResult balance(IActionExecutorHandler executor, int tickBudget) {
+    BalanceResult balance(TeamTownResourceHolder holder, int tickBudget) {
         WarehouseInterfaceTransfer.Result result = WarehouseInterfaceTransfer.balance(
-                inventoryAccess(), targets, isOutputAllowed(), executor, tickBudget);
+                inventoryAccess(), targets, isOutputAllowed(), holder, tickBudget);
         if (result.inventoryChanged()) {
             setChanged();
         }
@@ -553,7 +551,7 @@ public class WarehouseInterfaceBlockEntity extends CBlockEntity implements CTick
         }
         ITownWithResources resourceTown = teamTown;
 
-        TeamTownResourceHolder holder = ((TeamTownResourceActionExecutorHandler) resourceTown.getActionExecutorHandler()).resourceHolder;
+        TeamTownResourceHolder holder = resourceTown.getResourceHolder();
 
         holder.createWatcher(this);
         markNeedsBalance();

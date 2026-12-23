@@ -237,8 +237,6 @@ public class HuntingBaseScreen extends WorkBoardScreen<HuntingBaseMenu> {
                 "gui.frostedheart.hunting_base.generated_loot", whole(report.generated())));
         rows.add(MineBaseScreen.text(
                 "gui.frostedheart.town.actual_stored", whole(report.stored())));
-        rows.add(MineBaseScreen.text(
-                "gui.frostedheart.town.storage_loss", whole(report.lost())));
         if (report.stopReason() != TownProductionStopReason.NONE) {
             rows.add(MineBaseScreen.reason(report.stopReason()));
         }

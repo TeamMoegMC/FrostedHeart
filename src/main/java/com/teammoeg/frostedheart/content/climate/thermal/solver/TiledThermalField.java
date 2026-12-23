@@ -727,7 +727,7 @@ public final class TiledThermalField implements AutoCloseable {
                 sharedSigs[cell] = sig;
                 MaterialThermalLaw cellLaw = law(sig);
                 if (cellLaw != null) {
-                    double initialC = cellLaw.initialTemperatureC(tile.natural[cell]);
+                    double initialC = tile.natural[cell];
                     double h = cellLaw.enthalpyAtTemperature(initialC);
                     boolean passive = cellLaw != airLaw && isAmbientColdUntracked(cellLaw, initialC);
                     byte branch = passive ? MaterialThermalLaw.SENSIBLE : cellLaw.initialBranch(initialC);
@@ -972,7 +972,7 @@ public final class TiledThermalField implements AutoCloseable {
                         next.workingMaterialGenerations[cell] = generation;
                     }
                     if (cellLaw != null) {
-                        double initialC = cellLaw.initialTemperatureC(next.natural[cell]);
+                        double initialC = next.natural[cell];
                         double h = cellLaw.enthalpyAtTemperature(initialC);
                         boolean passive = cellLaw != airLaw && isAmbientColdUntracked(cellLaw, initialC);
                         byte branch = passive ? MaterialThermalLaw.SENSIBLE : cellLaw.initialBranch(initialC);
@@ -1821,7 +1821,7 @@ public final class TiledThermalField implements AutoCloseable {
             MaterialThermalLaw nextLaw, double naturalC) {
         double initialC = previousLaw == airLaw && inheritsAirOnPlacement(nextSignature)
                 ? previousJ * inverseAirCapacity
-                : nextLaw.initialTemperatureC(naturalC);
+                : naturalC;
         return nextLaw.enthalpyAtTemperature(initialC);
     }
 
@@ -4008,7 +4008,6 @@ public final class TiledThermalField implements AutoCloseable {
 
     private static boolean isAmbientColdUntracked(MaterialThermalLaw cellLaw, double initialC) {
         return cellLaw != null
-                && Double.isNaN(cellLaw.freshTemperatureC())
                 && cellLaw.cooling() != null
                 && initialC <= cellLaw.cooling().transitionTemperatureC();
     }
@@ -4016,7 +4015,6 @@ public final class TiledThermalField implements AutoCloseable {
     private static boolean isAmbientColdRestore(MaterialThermalLaw cellLaw, double enthalpyJ, byte branch, double naturalC) {
         return branch == MaterialThermalLaw.SENSIBLE
                 && cellLaw != null
-                && Double.isNaN(cellLaw.freshTemperatureC())
                 && cellLaw.cooling() != null
                 && enthalpyJ <= cellLaw.cooling().sourceEnthalpyJ()
                 && naturalC <= cellLaw.cooling().transitionTemperatureC();

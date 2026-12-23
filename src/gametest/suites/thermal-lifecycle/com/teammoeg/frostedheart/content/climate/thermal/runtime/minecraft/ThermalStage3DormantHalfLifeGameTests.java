@@ -309,7 +309,6 @@ public final class ThermalStage3DormantHalfLifeGameTests {
         BlockPos midTransitionDirtPos = brickOrigin.offset(0, 0, 1);
         BlockPos iciclePos = brickOrigin.offset(1, 0, 1);
         BlockPos magmaPos = brickOrigin.offset(2, 0, 1);
-        BlockPos lavaPos = brickOrigin.offset(3, 0, 1);
 
         BlockPos retireIcePos = mildBrickOrigin.offset(1, 0, 1);
         BlockPos retainDirtPos = mildBrickOrigin.offset(2, 0, 1);
@@ -327,7 +326,6 @@ public final class ThermalStage3DormantHalfLifeGameTests {
             BlockState dirtState = Blocks.DIRT.defaultBlockState();
             BlockState icicleState = FHBlocks.ICICLE.get().defaultBlockState();
             BlockState magmaState = Blocks.MAGMA_BLOCK.defaultBlockState();
-            BlockState lavaState = Blocks.LAVA.defaultBlockState();
 
             level.setBlockAndUpdate(waterPos, waterState);
             level.setBlockAndUpdate(thinIcePos, thinIceState);
@@ -340,16 +338,14 @@ public final class ThermalStage3DormantHalfLifeGameTests {
             helper.assertTrue(level.getBlockState(iciclePos).is(FHBlocks.ICICLE.get()),
                     "Icicle must survive below stone ceiling: " + level.getBlockState(iciclePos));
             level.setBlockAndUpdate(magmaPos, magmaState);
-            level.setBlockAndUpdate(lavaPos, lavaState);
             level.setBlockAndUpdate(retireIcePos, iceState);
             level.setBlockAndUpdate(retainDirtPos, dirtState);
             level.setBlockAndUpdate(retainYoungIcePos, iceState);
 
             MaterialThermalLaw dirtLaw = MinecraftThermalProfiles.materialLaw(dirtState);
             MaterialThermalLaw waterLaw = MinecraftThermalProfiles.materialLaw(waterState);
-            MaterialThermalLaw lavaLaw = MinecraftThermalProfiles.materialLaw(lavaState);
             MaterialThermalLaw magmaLaw = MinecraftThermalProfiles.materialLaw(magmaState);
-            helper.assertTrue(dirtLaw != null && dirtLaw.cooling() != null && waterLaw != null && lavaLaw != null && magmaLaw != null,
+            helper.assertTrue(dirtLaw != null && dirtLaw.cooling() != null && waterLaw != null && magmaLaw != null,
                     "Test blocks must have material laws");
             MaterialThermalLaw.Transition dirtCooling = dirtLaw.cooling();
             double halfLatentH = 0.5D * (dirtCooling.sourceEnthalpyJ() + dirtCooling.targetEnthalpyJ());
@@ -375,7 +371,6 @@ public final class ThermalStage3DormantHalfLifeGameTests {
                     baseTick);
             materials = addSensibleMaterial(materials, iciclePos, icicleState, -2.0D, baseTick);
             materials = addSensibleMaterial(materials, magmaPos, magmaState, 500.0D, baseTick);
-            materials = addSensibleMaterial(materials, lavaPos, lavaState, 1000.0D, baseTick);
 
             // Mixed savedTicks in mildSection exercise per-rate fraction cache invalidation in DormantThermalMaintenance.
             MaterialSectionState mildMaterials = null;
@@ -427,12 +422,6 @@ public final class ThermalStage3DormantHalfLifeGameTests {
             DormantThermalCooling.project(expectedMagma, futureTick, WorldTemperature.naturalAir(level, magmaPos), phaseRate);
             assertNear(helper, expectedMagma.temperatureC(), MinecraftThermalInput.materialTemperature(level, magmaPos), 1.0D,
                     "Dormant magma block must cool on 30 s phase half-life");
-
-            MaterialSample expectedLava = new MaterialSample();
-            expectedLava.setStored(lavaLaw.enthalpyAtTemperature(1000.0D), lavaLaw, MaterialThermalLaw.SENSIBLE, baseTick);
-            DormantThermalCooling.project(expectedLava, futureTick, WorldTemperature.naturalAir(level, lavaPos), phaseRate);
-            assertNear(helper, expectedLava.temperatureC(), MinecraftThermalInput.materialTemperature(level, lavaPos), 1.0D,
-                    "Dormant lava must cool on 30 s phase half-life");
 
             assertNear(helper,
                     DormantThermalCooling.temperature(20.0D, WorldTemperature.naturalAir(level, sensibleDirtPos), cabinFactor),

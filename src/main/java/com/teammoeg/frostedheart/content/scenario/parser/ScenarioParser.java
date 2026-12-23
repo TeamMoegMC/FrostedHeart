@@ -20,6 +20,8 @@
 package com.teammoeg.frostedheart.content.scenario.parser;
 
 import java.io.File;
+import com.teammoeg.chorda.kscript.ScriptProgram;
+import com.teammoeg.frostedheart.content.scenario.runner.ScenarioCommandContext;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -48,7 +50,7 @@ public class ScenarioParser {
         }
 
         public void add(int idx, ElsifNode elsif) {
-            f.elsifs.put(elsif.exp, idx+1);
+            f.elsifs.add(new IfNode.Branch(ScriptProgram.compileValue(elsif.exp), idx + 1));
             elses.add(elsif);
         }
 
@@ -69,11 +71,22 @@ public class ScenarioParser {
     	
     }
     private NodeInfo createCommand(String command, Map<String, String> params,ParserState state,String text) {
+        if (command.equalsIgnoreCase("save"))
+            return new NodeInfo(new LabelNode(params.getOrDefault("name", "$save_" + state.lineNum())), state);
+        if ("eval".equalsIgnoreCase(command) || "emb".equalsIgnoreCase(command)) {
+            String exp = params.get("exp");
+            if (params.size() != 1 || exp == null || exp.isBlank())
+                throw state.generateException(command + " requires only a non-empty exp parameter");
+            command = command.toLowerCase(java.util.Locale.ROOT);
+        }
         return new NodeInfo(createCommandNode(command,params,text),state);
     }
     public static final Map<String,BiFunction<String,Map<String, String>,Node>> nodeFactory=new HashMap<>();
     static {
-	    nodeFactory.put("eval",AssignNode::new);
+        nodeFactory.put("critical", CriticalNode::new);
+        nodeFactory.put("endcritical", CriticalNode::new);
+        for (String keyword : List.of("for","endfor","while","endwhile","break","continue"))
+            nodeFactory.put(keyword, LoopNode::new);
 	    nodeFactory.put("if",IfNode::new);
 	    nodeFactory.put("elsif",ElsifNode::new);
 	    nodeFactory.put("else",ElseNode::new);
@@ -81,7 +94,6 @@ public class ScenarioParser {
 	    nodeFactory.put("emb",EmbNode::new);
 	    nodeFactory.put("label",LabelNode::new);
 	    //nodeFactory.put("p",ParagraphNode::new);
-	    //nodeFactory.put("save",SavepointNode::new);
 	    nodeFactory.put("sharp",ShpNode::new);
 	    nodeFactory.put("include",IncludeNode::new);
 	    nodeFactory.put("call",CallNode::new);
@@ -112,11 +124,35 @@ public class ScenarioParser {
         LinkedList<CommandStack> ifstack = new LinkedList<>();
         Map<String,Integer> labels=new HashMap<>();
         List<NodeInfo> nodes=result.node();
+        LinkedList<LoopNode> loops = new LinkedList<>();
+        LinkedList<CriticalNode> critical = new LinkedList<>();
         int macro=0;
         for (int i = 0; i < nodes.size(); i++) {
         	NodeInfo ni = nodes.get(i);
         	Node n=ni.node();
-            if(n instanceof LabelNode ln) {
+            if (n instanceof CriticalNode block) {
+                if (block.command.equals("critical")) {
+                    block.start = i;
+                    critical.addLast(block);
+                } else {
+                    if (critical.isEmpty()) throw ni.state().generateException("Unexpected endcritical");
+                    critical.removeLast().after = i + 1;
+                }
+            } else if (n instanceof LoopNode loop) {
+                if (loop.command.equals("while") || loop.command.equals("for")) {
+                    loop.start = i;
+                    loop.ifDepth = ifstack.size();
+                    loops.addLast(loop);
+                } else {
+                    if (loops.isEmpty()) throw ni.state().generateException("Unexpected " + loop.command);
+                    loop.loop = loops.getLast();
+                    if (loop.command.startsWith("end")) {
+                        if (!loop.command.equals("end" + loop.loop.command) || loop.loop.ifDepth != ifstack.size())
+                            throw ni.state().generateException("Mismatched " + loop.command);
+                        loops.removeLast().end = i;
+                    }
+                }
+            } else if(n instanceof LabelNode ln) {
             	labels.put(ln.name, i);
             }else if (n instanceof IfNode ifn) {
                 ifstack.add(new CommandStack(ifn));
@@ -150,8 +186,10 @@ public class ScenarioParser {
             		labels.put(cn.name, i);
             }
         }
+        if (!critical.isEmpty()) throw nodes.get(critical.getLast().start).state().generateException("Unclosed critical");
+        if (!loops.isEmpty()) throw nodes.get(loops.getLast().start).state().generateException("Unclosed loop");
         if(!ifstack.isEmpty()) {
-        	result.state().generateException("Unclosed if");
+            throw result.state().generateException("Unclosed if");
         }
         if(macro!=0) {
         	result.state().generateException("Unclosed Macro");
@@ -163,7 +201,7 @@ public class ScenarioParser {
 
 
     private NodeInfo parseAtCommand(ParseReader reader) {
-        Map<String, String> params = new HashMap<>();
+        Map<String, String> params = new java.util.LinkedHashMap<>();
         ParserState state=reader.getCurrentState();
         String command = parseLiteralOrString(reader, -1);
         reader.skipWhitespace();
@@ -188,7 +226,7 @@ public class ScenarioParser {
     }
 
     private NodeInfo parseBarackCommand(ParseReader reader) {
-        Map<String, String> params = new HashMap<>();
+        Map<String, String> params = new java.util.LinkedHashMap<>();
         ParserState state=reader.getCurrentState();
         String command = parseLiteralOrString(reader, ']');
         reader.skipWhitespace();
@@ -209,19 +247,66 @@ public class ScenarioParser {
         return new NodeInfo(new LiteralNode(reader.fromStart()),state);
     }
 
+    private record EmbeddedScript(String getText, ScriptProgram program) implements Node {
+        public String getLiteral(ScenarioCommandContext ctx) { return ""; }
+        public boolean isLiteral() { return false; }
+        public void run(ScenarioCommandContext ctx) {
+            ctx.thread().executeScript(ctx, program);
+        }
+    }
+
+    private static void appendScript(String source, ParserState state, List<NodeInfo> nodes) {
+        nodes.add(new NodeInfo(new EmbeddedScript(source, ScriptProgram.compile(source, state)), state));
+    }
+
+    private void appendCommand(List<NodeInfo> nodes, NodeInfo info) {
+        if (info.node() instanceof CommandNode eval && eval.command.equals("eval")) {
+            appendScript(eval.params.get("exp"), info.state(), nodes);
+        } else if (info.node() instanceof CommandNode cmd &&
+                (cmd.command.equals("script") || cmd.command.equals("endscript"))) {
+            throw info.state().generateException("Script delimiters must be paired on separate lines");
+        } else nodes.add(info);
+    }
+
+    private static String rawLine(ParseReader reader) {
+        reader.saveIndex();
+        while (reader.has()) reader.eat();
+        String line = reader.fromStart();
+        reader.restoreIndex();
+        return line;
+    }
+
     private ParseResult parseLine(CodeLineSource source) {
         ParseReader reader = new ParseReader(source);
         List<NodeInfo> nodes = new ArrayList<>();
         while(reader.nextLine()) {
+            String raw = rawLine(reader);
+            String marker = raw.strip();
+            if (marker.equals("@script") || marker.equals("[script]")) {
+                ParserState opening = reader.getCurrentState();
+                StringBuilder body = new StringBuilder();
+                boolean closed = false;
+                while (reader.nextLine()) {
+                    String line = rawLine(reader);
+                    if (line.strip().equals("@endscript") || line.strip().equals("[endscript]")) {
+                        closed = true;
+                        break;
+                    }
+                    body.append(line).append('\n');
+                }
+                if (!closed) throw opening.generateException("Missing @endscript");
+                appendScript(body.toString(), new ParserState(opening.name(), opening.lineNum() + 1, 0), nodes);
+                continue;
+            }
         	try {
 		        while (reader.has()) {
 		        	reader.saveIndex();
 		        	if(reader.eat('#')) {
 		        		break;
 		        	}else if (reader.eat('@')) {
-		                nodes.add(parseAtCommand(reader));
+		                appendCommand(nodes, parseAtCommand(reader));
 		            } else if (reader.eat('[')) {
-		                nodes.add(parseBarackCommand(reader));
+		                appendCommand(nodes, parseBarackCommand(reader));
 		            }else{
 		            	ParserState state=reader.getCurrentState();
 		            	String lit=parseLiteral(reader);

@@ -43,7 +43,7 @@ public class ServerScene implements Scene {
 
 	@Override
 	public void sendScene(ScenarioThread thread,String text,RunStatus status,boolean wrap, boolean reset,boolean isNowait,boolean noDelay) {
-		FHNetwork.INSTANCE.sendPlayer( player, new S2CSenarioScenePacket(thread.getRunId(),text, wrap, isNowait, reset,status,noDelay));
+		FHNetwork.INSTANCE.sendPlayer( player, new S2CSenarioScenePacket(thread.responseId(),text, wrap, isNowait, reset,status,noDelay));
 	}
 
 	@Override
@@ -54,7 +54,7 @@ public class ServerScene implements Scene {
 
 	@Override
 	public void waitRender(ScenarioThread thread, boolean isTransition) {
-		FHNetwork.INSTANCE.sendPlayer(player, new S2CWaitTransMessage(thread.getRunId(), isTransition));
+		FHNetwork.INSTANCE.sendPlayer(player, new S2CWaitTransMessage(thread.responseId(), isTransition));
 	}
 
 }

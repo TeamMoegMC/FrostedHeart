@@ -38,6 +38,9 @@ import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.bootstrap.common.FHEntityTypes;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
+import com.teammoeg.frostedheart.content.town.pattern.PatternItem;
+import net.minecraft.nbt.Tag;
+import net.minecraft.world.item.ItemStack;
 import com.teammoeg.frostedheart.bootstrap.common.FHMultiblocks;
 import com.teammoeg.frostedheart.bootstrap.reference.FHParticleTypes;
 import com.teammoeg.frostedheart.compat.charcoalpit.CharcoalPitClient;
@@ -55,7 +58,7 @@ import com.teammoeg.frostedheart.content.climate.tooltips.EquipmentTempStats;
 import com.teammoeg.frostedheart.content.climate.tooltips.FoodTempStats;
 import com.teammoeg.frostedheart.content.climate.tooltips.PlantTempStats;
 import com.teammoeg.frostedheart.content.health.tooltip.FoodNutritionStats;
-import com.teammoeg.frostedheart.content.scenario.client.gui.layered.font.KGlyphProvider;
+import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLLayerContent;
 import com.teammoeg.frostedheart.content.steamenergy.charger.client.ChargerDockRenderer;
 import com.teammoeg.frostedheart.content.town.citizen.client.FakeCitizenRenderer;
 import com.teammoeg.frostedheart.content.town.render.SpaceOutlineRenderer;
@@ -100,6 +103,28 @@ import static com.teammoeg.frostedheart.FHMain.*;
  */
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public class FHClientEventsMod {
+    @SubscribeEvent
+    public static void registerPatternPreview(RegisterItemDecorationsEvent event) {
+        event.register(FHItems.TOWN_PATTERN.get(), (graphics, font, stack, x, y) -> {
+            var data = stack.getTagElement(PatternItem.DATA);
+            if (data == null) return false;
+            var outputs = data.getList("Outputs", Tag.TAG_COMPOUND);
+            if (outputs.isEmpty()) return false;
+            var result = ItemStack.of(outputs.getCompound(0));
+            if (result.isEmpty()) return false;
+            var pose = graphics.pose();
+            pose.pushPose();
+            try {
+                pose.translate(x + 2, y + 2, 100);
+                pose.scale(0.75f, 0.75f, 1);
+                graphics.renderItem(result, 0, 0);
+            } finally {
+                pose.popPose();
+            }
+            return true;
+        });
+    }
+
     @SubscribeEvent
     public static void setup(FMLClientSetupEvent event) {
         LOGGER.info(CLIENT_SETUP, "FML Client setup event started");
@@ -334,7 +359,7 @@ public class FHClientEventsMod {
     }
     @SubscribeEvent
     public static void registerReloadListeners(RegisterClientReloadListenersEvent event) {
-        event.registerReloadListener(KGlyphProvider.INSTANCE);
+        event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> GLLayerContent.invalidateResources());
         event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> LightPillarSources.clearColors());
     }
     
@@ -343,6 +368,7 @@ public class FHClientEventsMod {
 	public static void registerKeys(RegisterKeyMappingsEvent ev) {
 
 		ev.register(FHKeyMappings.key_skipDialog.get());
+        ev.register(FHKeyMappings.objectives.get());
 		if(CompatModule.isLdLibLoaded())
 			ev.register(FHKeyMappings.key_InfraredView.get());
         ev.register(FHKeyMappings.key_health.get());

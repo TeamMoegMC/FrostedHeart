@@ -39,6 +39,8 @@ import net.minecraft.nbt.Tag;
 public class SceneContext {
 
 	private final transient Map<String, ExecuteTarget> links = new HashMap<>();
+    /** Optional stable vote identifier shared by translated copies of a script. */
+    public String choiceId;
 	private transient StringBuilder currentLiteral;
 	public transient boolean isNowait;
 	private boolean isSaveNowait;
@@ -74,7 +76,7 @@ public class SceneContext {
 			log.add(new StringBuilder(s.getAsString()));
 		}
 	}
-	public void markClearAfterClick() {
+    public void markClearAfterClick() {
 		clearAfterClick=true;
 	}
 	public void notifyClientResponse(ScenarioContext ctx,ScenarioThread thread,int clientStatus) {
@@ -186,7 +188,9 @@ public class SceneContext {
 			addLog(currentLiteral.toString());
 			if (!isSlient())
 				ctx.getScene().sendScene(thread,currentLiteral.toString(),status, false, false,isNowait,noAutoDelay);
-		}
+		} else if (!isSlient() && (status == RunStatus.WAITCLIENT || status == RunStatus.WAITTIMER)) {
+            ctx.getScene().sendScene(thread, "", status, false, false, isNowait, noAutoDelay);
+        }
 	
 		currentLiteral = null;
 	}
@@ -201,6 +205,7 @@ public class SceneContext {
 		this.isSlient = isSlient;
 	}
 	public void clearLink() {
+        choiceId = null;
 		getLinks().clear();
 	}
 

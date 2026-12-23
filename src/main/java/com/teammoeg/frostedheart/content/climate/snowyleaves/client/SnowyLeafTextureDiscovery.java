@@ -54,22 +54,15 @@ public final class SnowyLeafTextureDiscovery {
     }
 
     /**
-     * Scans all registered snowable {@link LeavesBlock} definitions and resolves their concrete texture sprite IDs.
+     * Scans the blockstates of every plain {@link LeavesBlock} with a registered snowy form and resolves their
+     * concrete texture sprite IDs.
      */
     public static Set<ResourceLocation> discoverLeafTextures(ResourceManager resourceManager) {
         Set<ResourceLocation> discoveredTextures = new TreeSet<>(Comparator.comparing(ResourceLocation::toString));
         Set<ResourceLocation> rootModels = new HashSet<>();
 
-        for (Map.Entry<net.minecraft.resources.ResourceKey<Block>, Block> entry : ForgeRegistries.BLOCKS.getEntries()) {
-            Block block = entry.getValue();
-            if (!(block instanceof LeavesBlock)) {
-                continue;
-            }
-            if (!SnowyLeaves.isSnowableLeaf(block.defaultBlockState())) {
-                continue;
-            }
-            ResourceLocation blockId = entry.getKey().location();
-            collectModelsFromBlockstate(resourceManager, blockId, rootModels);
+        for (Block baseBlock : SnowyLeaves.snowyByBase().keySet()) {
+            collectModelsFromBlockstate(resourceManager, ForgeRegistries.BLOCKS.getKey(baseBlock), rootModels);
         }
 
         Map<ResourceLocation, Optional<JsonObject>> modelCache = new HashMap<>();

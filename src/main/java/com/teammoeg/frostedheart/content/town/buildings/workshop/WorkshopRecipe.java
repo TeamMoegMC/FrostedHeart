@@ -20,6 +20,8 @@
 package com.teammoeg.frostedheart.content.town.buildings.workshop;
 
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 import com.teammoeg.frostedheart.content.town.pattern.PatternData;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
@@ -28,36 +30,134 @@ import net.minecraft.world.item.ItemStack;
 public final class WorkshopRecipe {
     public final PatternData.Recorded pattern;
     private final ItemStack source;
+    // Keep the original nine slots for shaped recipes and existing saves.
+    public record StackGroup(List<Integer> slots, ItemStack total) {
+        public int first() { return slots.get(0); }
+    }
+
+    public static List<StackGroup> ingredients(PatternData.Recorded pattern) {
+        return groupStacks(pattern.inputs());
+    }
+
+    public static List<StackGroup> products(PatternData.Recorded pattern) {
+        return groupStacks(pattern.outputs().stream()
+                .map(stack -> new PatternData.Input(stack, java.util.Optional.empty())).toList());
+    }
+
+    private static List<StackGroup> groupStacks(List<PatternData.Input> stacks) {
+        List<StackGroup> groups = new ArrayList<>();
+        for (int i = 0; i < stacks.size(); i++) {
+            var input = stacks.get(i);
+            if (input.stack().isEmpty()) continue;
+            StackGroup match = null;
+            for (var group : groups) {
+                var other = stacks.get(group.first());
+                if (other.tag().equals(input.tag()) && (input.tag().isPresent()
+                        || ItemStack.isSameItemSameTags(other.stack(), input.stack()))) {
+                    match = group;
+                    break;
+                }
+            }
+            if (match == null) {
+                match = new StackGroup(new ArrayList<>(), input.stack().copy());
+                groups.add(match);
+            } else match.total().grow(input.stack().getCount());
+            match.slots().add(i);
+        }
+        return groups;
+    }
+
+    final List<StackGroup> ingredients, products;
+
+    private void readMaximums(int[] saved) {
+        copyLimits(saved, maximums);
+        for (var group : products) {
+            int cap = -1;
+            for (int slot : group.slots()) {
+                int value = maximums[slot];
+                if (value >= 0 && (cap < 0 || value < cap)) cap = value;
+            }
+            for (int slot : group.slots()) maximums[slot] = cap;
+        }
+    }
+
+    private void readMinimums(int[] saved) {
+        copyLimits(saved, minimums);
+        for (var group : ingredients) {
+            int strictest = -1;
+            for (int slot : group.slots()) strictest = Math.max(strictest, minimums[slot]);
+            for (int slot : group.slots()) minimums[slot] = strictest;
+        }
+    }
+
     private final int[] minimums;
     private final int[] maximums;
+    private boolean enabled;
+    private long revision = java.util.concurrent.ThreadLocalRandom.current().nextLong();
     long progress;
     int threads;
+    public enum State { OFF, WAITING, RUNNING, LIMIT, SHORTAGE, NO_WORKERS, FULL, BLOCKED }
+    State state = State.WAITING;
+    public State state() { return enabled ? state : State.OFF; }
     WorkshopRecipe(ItemStack source, PatternData.Recorded pattern) {
-        this.source = source.copy(); this.pattern = pattern;
+        this.source = source; this.pattern = pattern;
+        ingredients = ingredients(pattern);
+        products = products(pattern);
         minimums = new int[pattern.inputs().size()]; maximums = new int[pattern.outputs().size()];
         Arrays.fill(minimums, -1); Arrays.fill(maximums, -1);
+        CompoundTag settings = source.getTagElement("WorkshopSettings");
+        if (settings != null) readSettings(settings);
     }
     public int minimum(int index) { return minimums[index]; }
     public int maximum(int index) { return maximums[index]; }
     public long progress() { return progress; }
     public int threads() { return threads; }
-    public boolean setLimit(boolean output, int index, int value) {
-        int[] limits = output ? maximums : minimums;
-        if (index < 0 || index >= limits.length || value < -1) return false;
-        limits[index] = value; return true;
+    public boolean runnable() { return enabled; }
+    public long revision() { return revision; }
+
+    /** Validate the entire draft before replacing any setting. */
+    boolean confirm(int[] inputs, int[] outputs, boolean enable) {
+        if (inputs.length != minimums.length || outputs.length != maximums.length
+                || Arrays.stream(inputs).anyMatch(v -> v < -1) || Arrays.stream(outputs).anyMatch(v -> v < -1)) return false;
+        readMinimums(inputs);
+        readMaximums(outputs);
+        enabled = enable;
+        if (!enabled) threads = 0;
+        state = State.WAITING;
+        revision++;
+        source.getOrCreateTag().put("WorkshopSettings", settings());
+        return true;
     }
-    public CompoundTag save() {
+
+    private CompoundTag settings() {
         CompoundTag tag = new CompoundTag();
-        tag.put("Pattern", source.save(new CompoundTag()));
-        tag.putIntArray("Minimums", minimums); tag.putIntArray("Maximums", maximums);
-        tag.putLong("Progress", progress); tag.putInt("Threads", threads);
+        tag.putIntArray("Minimums", minimums.clone());
+        tag.putIntArray("Maximums", maximums.clone());
         return tag;
     }
+
+    public CompoundTag save() {
+        CompoundTag tag = settings();
+        tag.putBoolean("Enabled", enabled);
+        tag.put("Pattern", source.save(new CompoundTag()));
+        tag.putLong("Progress", progress);
+        tag.putInt("Threads", threads);
+        return tag;
+    }
+
     void load(CompoundTag tag) {
         if (!ItemStack.matches(source, ItemStack.of(tag.getCompound("Pattern")))) return;
-        copyLimits(tag.getIntArray("Minimums"), minimums);
-        copyLimits(tag.getIntArray("Maximums"), maximums);
+        readSettings(tag);
+        // Only a loaded installation can resume. Portable settings never start a machine.
+        enabled = (!tag.contains("Confirmed") || tag.getBoolean("Confirmed"))
+                && (!tag.contains("Enabled") || tag.getBoolean("Enabled"));
+        source.getOrCreateTag().put("WorkshopSettings", settings());
         progress = Math.max(0, tag.getLong("Progress"));
+    }
+
+    private void readSettings(CompoundTag tag) {
+        readMinimums(tag.getIntArray("Minimums"));
+        readMaximums(tag.getIntArray("Maximums"));
     }
     private static void copyLimits(int[] saved, int[] target) {
         for (int i = 0; i < Math.min(saved.length, target.length); i++) target[i] = Math.max(-1, saved[i]);

@@ -26,6 +26,16 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 public record ActNamespace(String chapter,String act) {
+    static final String OBJECTIVES = "$objectives";
+    static final String PERSONAL = "$personal";
+
+    boolean isObjective() { return OBJECTIVES.equals(chapter) || PERSONAL.equals(chapter); }
+    public static ActNamespace personal(String id) { return new ActNamespace(PERSONAL, id); }
+
+    public static ActNamespace objective(String id) {
+        if (id == null || id.isBlank()) throw new IllegalArgumentException("Missing objective ID");
+        return new ActNamespace(OBJECTIVES, id);
+    }
 	public static final Codec<ActNamespace> CODEC=RecordCodecBuilder.create(t->t.group(
 		Codec.STRING.fieldOf("chapter").forGetter(o->o.chapter),
 		Codec.STRING.fieldOf("act").forGetter(o->o.act)).apply(t, ActNamespace::new));

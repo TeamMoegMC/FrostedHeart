@@ -576,7 +576,7 @@ public class WorldTemperature {
         if (plantWeatherBlocksGrowth(level, pos, data)) {
             return data.willDie() ? PlantStatus.WILL_DIE : PlantStatus.CAN_SURVIVE;
         }
-        return plantTemperatureStatus(CropFertilization.temperatureData(data, soil), getTempAtBlock(level, pos));
+        return plantTemperatureStatus(CropFertilization.temperatureData(data, soil, level, pos), getTempAtBlock(level, pos));
     }
 
     /** Exposed plants can be harmed by their recipe's weather hazards even in a warm area. */

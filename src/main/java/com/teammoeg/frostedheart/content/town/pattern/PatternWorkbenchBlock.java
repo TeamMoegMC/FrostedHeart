@@ -30,12 +30,24 @@ import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 
-/** Stateless workbench: actual patterns return to the player when its menu closes. */
-public class PatternWorkbenchBlock extends Block {
+public class PatternWorkbenchBlock extends Block implements EntityBlock {
     public PatternWorkbenchBlock() { super(Properties.copy(Blocks.CRAFTING_TABLE)); }
+    @Override public PatternWorkbenchBlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return new PatternWorkbenchBlockEntity(pos, state);
+    }
+
+    @Override public void onRemove(BlockState state, Level level, BlockPos pos, BlockState next, boolean moving) {
+        if (!state.is(next.getBlock()) && !level.isClientSide && level.getBlockEntity(pos) instanceof PatternWorkbenchBlockEntity bench)
+            Containers.dropContents(level, pos, bench.patterns);
+        super.onRemove(state, level, pos, next, moving);
+    }
+
     @Override public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
-        if (player instanceof ServerPlayer server) server.openMenu(new SimpleMenuProvider(
-            (id, inv, owner) -> new PatternWorkbenchMenu(id, inv, ContainerLevelAccess.create(level, pos)),
+        // Workbenches placed before persistent storage was introduced have no saved entity.
+        if (!level.isClientSide && level.getBlockEntity(pos) == null)
+            level.setBlockEntity(newBlockEntity(pos, state));
+        if (player instanceof ServerPlayer server && level.getBlockEntity(pos) instanceof PatternWorkbenchBlockEntity bench) server.openMenu(new SimpleMenuProvider(
+            (id, inv, owner) -> new PatternWorkbenchMenu(id, inv, ContainerLevelAccess.create(level, pos), bench),
             Component.translatable("block.frostedheart.pattern_workbench")));
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

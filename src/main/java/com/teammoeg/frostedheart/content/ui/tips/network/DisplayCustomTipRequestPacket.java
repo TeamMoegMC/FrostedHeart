@@ -19,12 +19,11 @@
 
 package com.teammoeg.frostedheart.content.ui.tips.network;
 
+import com.teammoeg.chorda.io.CodecUtil;
 import com.teammoeg.chorda.network.CMessage;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.ui.tips.ServerTipHelper;
 import com.teammoeg.frostedheart.content.ui.tips.Tip;
-import com.teammoeg.frostedheart.content.ui.tips.TipHelper;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
@@ -34,12 +33,12 @@ import java.util.function.Supplier;
 public record DisplayCustomTipRequestPacket(Tip tip) implements CMessage {
 
     public DisplayCustomTipRequestPacket(FriendlyByteBuf buffer) {
-        this(TipHelper.parse(buffer.readNbt()));
+        this(ServerTipHelper.parse(buffer.readNbt()));
     }
 
     @Override
     public void encode(FriendlyByteBuf buffer) {
-        Tip.CODEC.encodeStart(NbtOps.INSTANCE, tip);
+        CodecUtil.writeCodecNBT(buffer, Tip.CODEC, tip);
     }
 
     @Override

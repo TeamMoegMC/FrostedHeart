@@ -41,7 +41,7 @@
 | 短按 V，膛内仍有原弹且仓有空位 | 走已有的有弹装填分支。原弹交接用独立道具轨，新增补给用另一条轨。 | 原弹和新弹分开计数。比如从膛内一发、仓内零发补至总量三发，只消费两个补给物。回收原弹不增加余额。 |
 | 松开长按 V，或切枪、瞄准、开火等打断 | 正常松手从正在显示的姿势收回。冲突动作由现有姿态混合接管。 | 检视只读同步状态。松开长按不触发装填，回位不把原弹变成新弹，也不提交枪械状态。 |
 
-当前 `GreyboxItem.units()` 的总数含膛内整弹，`chambered()` 单独决定膛内是否有整弹。一次有效射击由 `spend()` 扣减总数并清除 `chambered`。`needsCycle()` 是动作要求，也可能因为「仓有余弹、膛内没有整弹」而成立，单凭它不能确定画面里有空壳。射后有壳、普通空膛、膛内有整弹是三种验收起点。源码入口为 `GreyboxItem`、`GreyboxActions`、`LooseRoundReload`、`GreyboxMotion.InspectionGesture` 与 `WeaponClipBindings.resolveHeld`。
+当前 `WeaponItem.units()` 的总数含膛内整弹，`chambered()` 单独决定膛内是否有整弹。一次有效射击由 `spend()` 扣减总数并清除 `chambered`。`needsCycle()` 是动作要求，也可能因为「仓有余弹、膛内没有整弹」而成立，单凭它不能确定画面里有空壳。射后有壳、普通空膛、膛内有整弹是三种验收起点。源码入口为 `WeaponItem`、`WeaponActions`、`LooseRoundReload`、`WeaponMotion.InspectionGesture` 与 `WeaponClipBindings.resolveHeld`。
 
 ### 逐发装填的半埋停位
 

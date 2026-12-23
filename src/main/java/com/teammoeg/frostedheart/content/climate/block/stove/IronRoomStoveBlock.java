@@ -48,7 +48,7 @@ import net.minecraft.world.phys.BlockHitResult;
 
 import javax.annotation.Nullable;
 
-/** A one-block room heater: every face accepts one whole solid fuel or toggles the damper with an empty hand. */
+/** A one-block room heater: use an empty hand to inspect fuel and sneak to toggle the damper. */
 public class IronRoomStoveBlock extends BaseEntityBlock {
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final BooleanProperty LIT = BlockStateProperties.LIT;
@@ -106,7 +106,9 @@ public class IronRoomStoveBlock extends BaseEntityBlock {
             player.displayClientMessage(Component.translatable(MESSAGE + "empty"), true);
             return InteractionResult.CONSUME;
         }
-        boolean light = burn > 0 || !state.getValue(LIT);
+        boolean light = state.getValue(LIT);
+        if (burn > 0) light = true;
+        else if (player.isShiftKeyDown()) light = !light;
         if (light != state.getValue(LIT)) {
             level.setBlock(pos, state.setValue(LIT, light), Block.UPDATE_ALL);
             if (!light) MinecraftThermalInput.onStoveOutput(server, pos, IronRoomStoveBlockEntity.HEAT_PROFILE, 0.0D);

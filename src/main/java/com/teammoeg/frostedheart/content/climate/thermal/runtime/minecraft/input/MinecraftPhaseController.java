@@ -49,6 +49,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -118,7 +119,9 @@ public final class MinecraftPhaseController {
         int profileId = profiles.signatures().materialProfileId(signature);
         MaterialBoundaryRegistry.Profile profile = profiles.materials().profileOrNull(profileId);
         if (profile == null) {
-            return PhaseAttempt.GAMEPLAY;
+            return state == Blocks.LAVA.defaultBlockState()
+                    ? tryCoolLava(level, position, state)
+                    : PhaseAttempt.GAMEPLAY;
         }
         MaterialThermalLaw law = profile.thermalLaw();
         if (law.heating() == null && law.cooling() == null) {
@@ -153,14 +156,6 @@ public final class MinecraftPhaseController {
                 ? DormantChunkThermalState.MaterialRead.MISSING
                 : stored.readMaterial(sectionY, block, Block.BLOCK_STATE_REGISTRY.getId(state), sample);
         if (read == DormantChunkThermalState.MaterialRead.MISSING) {
-            if (Double.isFinite(law.freshTemperatureC()) && law.cooling() != null) {
-                if (canTransition(level, position, state, law.cooling(), profiles.transitionData(profileId, false), true)) {
-                    double initialC = law.freshTemperatureC();
-                    MinecraftThermalInput.startDormantPhase(chunk, position, state, law,
-                            law.enthalpyAtTemperature(initialC), law.initialBranch(initialC), level.getGameTime());
-                }
-                return PhaseAttempt.GAMEPLAY;
-            }
             double temperature = (float) WorldTemperature.getTempAtBlock(level, position, SURROUNDINGS);
             MaterialThermalLaw.Transition edge =
                     law.heating() != null && temperature >= law.heating().transitionTemperatureC()
@@ -187,21 +182,9 @@ public final class MinecraftPhaseController {
                 }
                 return PhaseAttempt.DEFERRED;
             }
-            boolean changed;
-            if (IcicleBlock.isIcicle(state) && edge.heating()) {
-                changed = meltIcicle(level, position);
-            } else {
-                BlockState target = definition.target();
-                double targetEnergy = Double.NaN;
-                if (Double.isFinite(MinecraftThermalProfiles.freshTemperatureC(target))) {
-                    MaterialThermalLaw targetLaw = MinecraftThermalProfiles.materialLaw(target);
-                    if (targetLaw != null) {
-                        targetEnergy = targetLaw.enthalpyAtTemperature(temperature);
-                    }
-                }
-                changed = setMaterialBlock(level, position, target, new Mutation(position.asLong(),
-                        MaterialSectionState.CAUSE_GAMEPLAY_TRANSITION, state, target, targetEnergy, level.getGameTime()));
-            }
+            boolean changed = IcicleBlock.isIcicle(state) && edge.heating()
+                    ? meltIcicle(level, position)
+                    : setMaterialBlock(level, position, state, definition.target(), MaterialSectionState.CAUSE_GAMEPLAY_TRANSITION);
             if (changed) {
                 playEffect(level, position, definition.effect());
             }
@@ -224,6 +207,39 @@ public final class MinecraftPhaseController {
         return applyDormantTransition(level, position, state, edge, energy, level.getGameTime())
                 ? PhaseAttempt.CHANGED
                 : PhaseAttempt.DEFERRED;
+    }
+
+    /** Chance per sampled source, linearly interpolated at 20°C intervals below freezing. */
+    private static final double[] LAVA_COOLING_CHANCE = {0, .02, .05, .10, .20, .30};
+
+    /** Ambient cooling is independent of solver residency and does not transfer heat to basalt. */
+    private static PhaseAttempt tryCoolLava(ServerLevel level, BlockPos position, BlockState state) {
+        StateTransitionData data = StateTransitionData.getData(state);
+        StateTransitionData.Edge edge = data == null ? null : data.cooling();
+        if (edge == null || worldVetoReason(level, position, state, edge.worldConditions(), true) != VETO_NONE) {
+            return PhaseAttempt.GAMEPLAY;
+        }
+        double chance = lavaCoolingChance(WorldTemperature.getTempAtBlock(level, position, SURROUNDINGS));
+        if (chance == 0 || level.random.nextDouble() >= chance || !level.setBlockAndUpdate(position, edge.target())) {
+            return PhaseAttempt.GAMEPLAY;
+        }
+        playEffect(level, position, edge.effect());
+        return PhaseAttempt.CHANGED;
+    }
+
+    /** Probability that one eligible source turns to basalt at the sampled air temperature in °C. */
+    public static double lavaCoolingChance(double temperatureC) {
+        if (!(temperatureC < 0)) {
+            return 0;
+        }
+        double band = -temperatureC / 20;
+        int lower = (int) band;
+        int last = LAVA_COOLING_CHANCE.length - 1;
+        if (lower >= last) {
+            return LAVA_COOLING_CHANCE[last];
+        }
+        double start = LAVA_COOLING_CHANCE[lower];
+        return start + (band - lower) * (LAVA_COOLING_CHANCE[lower + 1] - start);
     }
 
     public static byte materialChangeCause(BlockState before, BlockState after, int x, int y, int z) {
@@ -865,6 +881,22 @@ public final class MinecraftPhaseController {
                 || Block.BLOCK_STATE_REGISTRY.getId(definition.target()) != transition.targetStateId()) {
             return VETO_INVALID_DEFINITION;
         }
+        byte worldReason = worldVetoReason(level, position, state, definition.worldConditions(), requireFluidBoundary);
+        if (worldReason != VETO_NONE) {
+            return worldReason;
+        }
+        return !transition.heating()
+                && MinecraftGameplayFields.guaranteedFloor(level, position) >= transition.transitionTemperatureC()
+                ? VETO_FLOOR_SPHERE
+                : VETO_NONE;
+    }
+
+    private static byte worldVetoReason(
+            ServerLevel level,
+            BlockPos position,
+            BlockState state,
+            StateTransitionData.WorldConditions conditions,
+            boolean requireFluidBoundary) {
         if (level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING) <= 0) {
             return VETO_RANDOM_TICK_RULE;
         }
@@ -872,13 +904,8 @@ public final class MinecraftPhaseController {
         if (chunk == null || chunk.getBlockState(position) != state) {
             return VETO_TRANSIENT_STATE;
         }
-        StateTransitionData.WorldConditions conditions = definition.worldConditions();
         if (position.getY() <= conditions.minYExclusive()) {
             return VETO_MIN_Y;
-        }
-        if (!transition.heating()
-                && MinecraftGameplayFields.guaranteedFloor(level, position) >= transition.transitionTemperatureC()) {
-            return VETO_FLOOR_SPHERE;
         }
         if (requireFluidBoundary && conditions.fluidBoundary() != null) {
             if (!level.isAreaLoaded(position, 1)) {

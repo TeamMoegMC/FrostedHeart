@@ -1,7 +1,7 @@
 # Heat Production And Network
 
 - Status: `Current for the consolidated TiledThermalField runtime; earlier dated measurements retain their build scope`
-- Last verified: `2026-12-21` (source integration, pending heat, discovery, and residency admission sections rewritten for `ThermalSourceRegistry`); `2026-12-20` (4-tier blocked-outlet spill, radiator `y+3` anchor, `RadiantSurfaceCache` hemisphere surface radiation, `nearFieldHemisphereFlux`, programmatic `snow_layer_1..8` recipes, and consolidated `ThermalSourceRegistry`)
+- Last verified: `2026-12-23` (material registration, ambient lava cooling, and stove output acceptance, source inspection); `2026-12-21` (source integration, pending heat, discovery, and residency admission sections rewritten for `ThermalSourceRegistry`); `2026-12-20` (4-tier blocked-outlet spill, radiator `y+3` anchor, `RadiantSurfaceCache` hemisphere surface radiation, `nearFieldHemisphereFlux`, programmatic `snow_layer_1..8` recipes, and consolidated `ThermalSourceRegistry`)
 - Scope: physical Minecraft sources, 4-tier spill routing, hemisphere surface radiation, material/phase sinks, and the separate heat-network model
 - Primary code anchors: `ThermalSourceRegistry`, `ThermalHeatStep`, `MinecraftPhysicalSourceProfile`, `BlockStatePhysicalSource`, `AirMixingRegion`, `RadiantSurfaceCache`, `RadiationService`, `BlockRadiationIndex`, `MinecraftRadiationOcclusion`, `TiledThermalField`, `MaterialBoundaryRegistry`, `MaterialThermalLaw`, `HeatEndpoint`, `HeatNetwork`
 
@@ -30,6 +30,11 @@ deferrable slots of an in-flight cut, into its v7 `PendingHeatCheckpoint`.
 plus a 1-Brick protective shell. Source seeds are the only main-thread cause of new thermal
 residency. `SectionResidencyManager` admits or grows those Bricks and expands the frontier where
 heat spreads; players and other queries do not hold Bricks open.
+
+Both [stoves](stoves.md) debit one fuel tick only when `MinecraftThermalInput.onStoveOutput`
+accepts that interval. A rejected registration leaves the stove switched on for retry without
+advancing cooking or accumulating missed fuel charges. A blocked outlet remains subject to
+the normal heat-loss rules after acceptance.
 
 | Profile | Rated power | Thermal port | Other ports |
 |---|---:|---:|---|
@@ -416,14 +421,11 @@ material replacement and effective-capacity changes alongside finite-power sourc
 input.
 
 Original random updates also submit completed dormant physical transitions without
-creating a Page. Data declares snow-to-Air, source-lava-to-basalt,
-flowing-water freezing and other terminal energy edges.
-Flowing lava shares the source lava's offset per unit heat capacity, so changing
-fluid amount does not change temperature solely because of a different H reference.
-Tracked snow is one material body, not a per-layer latent reservoir. Every declared
-direction is compiled; missing directions have no conversion. `GAMEPLAY / DEFERRED / CHANGED`
-distinguishes unowned native behavior, owned phase energy and successful mutation. Water/ice biome,
-water-edge and lava-height conditions apply to the relevant physical commits.
+creating a Page. Data declares snow-to-Air, flowing-water freezing and other
+terminal energy edges. Tracked snow is one material body with a shared latent
+reservoir. `GAMEPLAY / DEFERRED / CHANGED` distinguish unowned native behavior,
+owned phase energy and successful mutation. Water/ice biome and water-edge
+conditions apply to the relevant physical commits.
 Dormant heating forced by an explicit analytic floor supplies the required endpoint
 H through the same scoped mutation; additive fields alone do not supply latent heat.
 
@@ -478,10 +480,44 @@ edge instead ends at Hs±L and removes the source record. Broad definitions scal
 C and O together by the existing effective quantity ratio. Exact definitions override
 broad definitions; within the same specificity, later sorted recipe IDs win.
 
-`MinecraftThermalProfiles.StateDefaults` prepares material categories and occupied eighths by state ID for each build. Heat capacity and contact geometry read these same values. Static collision shapes share full-face masks and stair occupancy samples for the duration of that build. Recipe overrides, ventilation and energy-law compilation keep their own rules.
+### Material registration and precedence
 
-The compiler makes two passes at startup/reload: establish references, then resolve
-edges. It contains no material IDs, phase-family graph solver or strategy handlers.
+`GameplayMaterial.register` builds a temporary block identity map during
+`MinecraftThermalProfiles.prepare()`. Capacities are whole-block J/K. Air and solid
+base conductances are W/K before the shared solid contact multiplier. Tag members are
+assigned in order, with later assignments taking priority.
+
+| Optional block tag | Preset | Full block J/K | Base W/K |
+|---|---|---:|---:|
+| `frostedheart:thermal/stone` | MASONRY | 5400 | 1.4 |
+| `frostedheart:thermal/earth` | EARTH | 6600 | 1 |
+| `frostedheart:thermal/wood` | WOOD | 2700 | 0.45 |
+| `frostedheart:thermal/metal` | METAL | 4200 | 6 |
+| `frostedheart:thermal/glass` | GLASS | 1500 | 0.7 |
+| `frostedheart:thermal/insulation` | INSULATING_FABRIC | 720 | 0.12 |
+| `frostedheart:thermal/crop` | CROP | 720 | 2.5 |
+
+1. Existing vanilla, Forge and mod tags infer the categories in the order stone, earth, wood,
+   metal, glass. Flowers, saplings and `#minecraft:replaceable` blocks then become NO_BODY, which
+   has no heat capacity. Leaves and wool become INSULATING_FABRIC, crops and sugar cane become CROP,
+   and snow and ice become EARTH. Unmatched blocks use GENERIC_SOLID (3900 J/K, 1 W/K).
+2. The optional tags above override inference, in table order. To assign existing
+   blocks to METAL, add their IDs to `data/frostedheart/tags/blocks/thermal/metal.json`
+   in a data pack. Empty or missing tags add no overrides.
+3. Fixed assignments for campfires and vanilla lava, and class defaults such as
+   `IronRoomStoveBlock`, take precedence over these tags. A new fixed block can
+   use one `byBlock.put` in `GameplayMaterial.register`. Traits describe full contact,
+   air inheritance, static fire suppression or reference-only behavior.
+4. `MinecraftThermalProfiles.StateDefaults` samples occupied eighths on demand.
+   The compiler accounts for state volume, fluid amount and waterlogging. `StateTransitionData`
+   can still override capacity, conductance, faces and multipliers for physical states.
+5. `MinecraftThermalProfiles.isAirPassage` decides per state and applies after every tag. Open doors,
+   carpets, fences, torches, rails and similar dry states count as air. A closed door or a
+   waterlogged fence keeps the body of its material.
+
+`MinecraftMaterialLawCompiler` first establishes state energy references. During
+profile creation, `compile` resolves edges against these references, including the
+nonphysical lava target. The temporary material map and shape caches are discarded.
 `MinecraftThermalProfiles.Snapshot` stores two edge-reference arrays indexed by shared
 profile ID. World conditions/effects participate in profile identity but are not
 copied into nodes, worker energy laws or NBT. Ordinary unconfigured materials need no recipe.
@@ -493,7 +529,7 @@ and never loads a missing chunk. Water's cooling edge retains `minecraft:water`
 boundary and `frostedheart:water_do_not_freeze` exclusion; ice heating retains
 `frostedheart:ice_do_not_smelt`; source lava cooling requires Y>−55.
 
-An eligible natural random update normally initializes an unrecorded body with the local environmental estimate. Source lava uses its fresh material temperature. An incomplete latent interval becomes a dated chunk material record. A completed interval or an explicit heating floor can commit the declared transition. At the exact threshold zero progress needs no checkpoint. Snow's temperature conversion uses its whole-body
+An eligible natural random update normally initializes an unrecorded body with the local environmental estimate. An incomplete latent interval becomes a dated chunk material record. A completed interval or an explicit heating floor can commit the declared transition. At the exact threshold zero progress needs no checkpoint. Snow's temperature conversion uses its whole-body
 Air target; `SnowLayerBlockMixin_Melt` separately retains light>11 layer loss only when
 the phase controller yields to untracked gameplay. Lava's native ignition remains;
 its separate 1/1000 cooling path is removed. Water uses the original chunk surface
@@ -517,13 +553,26 @@ source lava O=−580,000 (C=6,600 J/K). This supplies a consistent target refere
 previously unmodeled edges, including magma→lava. Earlier valid gaps are retained where
 compatible; remaining gaps use the old content's nominal latent scale during migration.
 These values are gameplay tuning, not measured thermodynamic constants. The runtime does
-not infer or recompute offsets from a recipe graph. `MinecraftThermalProfiles.freshTemperatureC` initializes a new `minecraft:lava[level=0]`
-source at 1000°C. Placement in a dormant Brick writes a dated single-block material record.
-A world-generated source first receives its initial energy on field admission or its first eligible
-cooling random tick. Saved energy takes precedence on reload. Fluid level changes use the existing
-mass-change rule. The cooling edge is 700°C above Y = −55. Static radiation uses its own configuration.
-Dormant material records alone do not request Brick residency. In an active field the material frontier
-compares actual temperature with the initialized background. Fresh lava at 1000°C has zero initial difference.
+not infer or recompute offsets from a recipe graph.
+
+### Lava and ambient cooling
+
+`MinecraftMaterialLawCompiler` uses the source lava reference above solely for incoming
+edges such as magma melting (190,000 J at 800°C with shipped data). All levels of
+`minecraft:lava` have zero ventilation and no physical material profile. Placement,
+flow and repeated pickup supply no heat to Air or solids and require no Brick activation.
+Player surface radiation retains its separate `lavaRadiationTemperatureC` setting.
+`MaterialSectionState.decode` skips previously saved lava rows in v7 checkpoints.
+
+`MinecraftPhaseController.tryCoolLava` runs on existing climate random samples, including
+in active Bricks. Only a source above Y = −55 is eligible with shipped
+`state_transition/minecraft/lava_level_0.json`. The cooling definition supplies the
+world conditions, target and effect. The former 700°C threshold has no role in this roll.
+`lavaCoolingChance` uses `WorldTemperature.getTempAtBlock(..., SURROUNDINGS)`.
+Each eligible sample has a 0%, 2%, 5%, 10%, 20% or 30% chance at 0, −20, −40,
+−60, −80 or −100°C respectively. Linear interpolation applies between points,
+with 0% above and 30% below the range. Basalt enters as an ordinary replacement
+at its natural background temperature. No heat transfers from the old lava.
 
 This contract covers declared material transitions. Cauldron drip collection and
 player ice-breaking are separate interactions and retain their existing rules.

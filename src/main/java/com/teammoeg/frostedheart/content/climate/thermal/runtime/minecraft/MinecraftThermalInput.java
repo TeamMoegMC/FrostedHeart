@@ -1254,9 +1254,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 return true;
             }
             if (estimate && read == DormantChunkThermalState.MaterialRead.MISSING) {
-                out.estimate(Double.isFinite(law.freshTemperatureC())
-                        ? law.freshTemperatureC()
-                        : (float) WorldTemperature.getTempAtBlock(level, position, SURROUNDINGS));
+                out.estimate((float) WorldTemperature.getTempAtBlock(level, position, SURROUNDINGS));
             }
             return false;
         } finally {
@@ -1266,6 +1264,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         }
     }
 
+    /** Keep partially funded natural phase changes in the same chunk checkpoint as other sleeping materials. */
     public static void startDormantPhase(LevelChunk chunk, BlockPos position, BlockState blockState,
             MaterialThermalLaw law, double energyJ, byte branch, long tick) {
         int section = position.getY() >> 4;
@@ -1670,18 +1669,22 @@ public final class MinecraftThermalInput implements AutoCloseable {
         observeMachine(level, source, target, profile, thermalLevel, active);
     }
 
-    public static void onStoveOutput(
+    /**
+     * Offers power for [now, now + 1). Debit fuel only on acceptance. A missed renewal expires
+     * at the server tick boundary, including when the block entity stops ticking.
+     *
+     * @return true if the producer accepted a positive interval, independent of downstream heat loss
+     */
+    public static boolean onStoveOutput(
             ServerLevel level, BlockPos stove, MinecraftPhysicalSourceProfile profile, double outputW) {
         if (!level.getServer().isSameThread() || !Double.isFinite(outputW)) {
-            return;
+            return false;
         }
         MinecraftThermalInput input = active(level);
         if (input == null && outputW > 0.0D) {
             input = start(level, stove);
         }
-        if (input != null) {
-            input.physicalSources.observeStoveOutput(stove, profile, outputW, level.getGameTime());
-        }
+        return input != null && input.physicalSources.observeStoveOutput(stove, profile, outputW, level.getGameTime());
     }
 
     public static void onFountainTick(
@@ -1809,33 +1812,9 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 .frostedheart$getThermalInputOwner();
         int block = (position.getX() & 15) | (position.getZ() & 15) << 4 | (position.getY() & 15) << 8;
         boolean saved = stored != null && stored.hasMaterial(sectionY, block);
-        boolean freshBody = !saved
-                && Double.isFinite(MinecraftThermalProfiles.freshTemperatureC(next))
-                && (owner == null || !owner.ownsMaterialPosition(block));
-        if (!saved && !freshBody) {
-            return;
-        }
-        byte cause = MinecraftPhaseController.materialChangeCause(previous, next, position.getX(), position.getY(), position.getZ());
-        int nextId = Block.BLOCK_STATE_REGISTRY.getId(next);
-        if (freshBody) {
-            MaterialThermalLaw law = MinecraftThermalProfiles.materialLaw(next);
-            if (law == null) {
-                return;
-            }
-            MinecraftPhaseController.Mutation transition = MinecraftPhaseController.dormantTransition(position, previous, next);
-            double energy;
-            if (transition != null) {
-                energy = transition.energyJ();
-            } else if (cause == MaterialSectionState.CAUSE_REPLACE) {
-                energy = law.enthalpyAtTemperature(law.freshTemperatureC());
-            } else {
-                energy = law.enthalpyAtTemperature(WorldTemperature.naturalAir(level, position));
-            }
-            byte branch = law.initialBranch(law.temperatureC(energy, MaterialThermalLaw.SENSIBLE));
-            startDormantPhase(chunk, position, next, law, energy, branch, level.getGameTime());
-            return;
-        }
         if (saved) {
+            byte cause = MinecraftPhaseController.materialChangeCause(previous, next, position.getX(), position.getY(), position.getZ());
+            int nextId = Block.BLOCK_STATE_REGISTRY.getId(next);
             MaterialThermalLaw nextLaw = MinecraftThermalProfiles.materialLaw(next);
             MinecraftPhaseController.Mutation transition = MinecraftPhaseController.dormantTransition(position, previous, next);
             if (transition != null) {

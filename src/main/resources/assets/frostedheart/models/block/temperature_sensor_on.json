@@ -1,8 +1,6 @@
 {
-  "parent": "minecraft:block/cube_bottom_top",
+  "parent": "frostedheart:block/temperature_sensor",
   "textures": {
-    "side": "minecraft:block/iron_block",
-    "bottom": "minecraft:block/iron_block",
-    "top": "minecraft:block/redstone_block"
+    "indicator": "minecraft:block/redstone_block"
   }
 }

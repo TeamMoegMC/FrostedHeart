@@ -253,8 +253,9 @@ needed for a physical heating endpoint. Existing dry/wet effective-capacity chan
 `MaterialThermalLaw.afterMassChange` rule; snow-layer and slab-volume subdivision
 are not implemented.
 Removal uses `Hnext=offsetNext+(H-offsetOld)*Cnext/Cold`, keeping the target energy
-reference explicit, including after parameter changes (H/offset in J, C in J/K). Lava amount variants share
-the source lava's specific offset; only source lava has the native basalt edge.
+reference explicit, including after parameter changes (H/offset in J, C in J/K). All vanilla lava levels are excluded
+from physical storage and exchange. `MaterialSectionState.decode` drops their old rows
+while retaining other materials. Source lava uses the [ambient cooling rule](heat-production-and-network.md#lava-and-ambient-cooling).
 
 `SECTION_REPLACED` also resets material identity when the final thermal signatures
 are unchanged. The reset revision prevents old phase requests and checkpoint
@@ -306,10 +307,10 @@ BlockState，坠落使用 vanilla falling-block NBT。规则与验证入口见 [
 选一列，以MOTION_BLOCKING高度图定位，只让命中的表面水调用同一入口；冻结不要求降水。
 `StateTransitionData.hasRandomTransitions`使水不增加方块随机资格，也不在其他方块
 开启的Section中进入通用相变抽样；重载资格变化比较使用同一判断。独立水温/目标算法没有恢复。
-地表积雪/降水与岩浆原生点火继续执行。
+地表积雪/降水与岩浆原生点火继续执行。岩浆源按环境温度随机凝固。
 Natural freezing of a block without a record converts it on the random tick and stores nothing.
-Other transitions without a record (heating, `thin_ice`, source `lava`) initialize enthalpy from the
-local environment or the fresh temperature and store unfinished latent progress in the chunk attachment.
+Other transitions without a record (heating, `thin_ice`) initialize enthalpy from the
+local environment and store unfinished latent progress in the chunk attachment.
 无H记录的自然冻结继续检查 `world_conditions.fluid_boundary_tag`；在线/休眠的完成相变
 按已完成H兑现，不再因这项启动几何约束等待岸边。休眠入口检查完成度，世界转换沿原
 `THERMAL_TRANSITION` 交接原H；其他明确世界限制保留，见[相变提交](thermal-residual-lifecycle.md#自然冻结启动与已完成相变提交)。
@@ -408,9 +409,7 @@ invalid baseline uses full. Moving still performs a full local texture upload;
 this change saves network data, not that upload.
 Local geometry mutation keeps unchanged bodies readable from the last Page publication;
 the existing material journal excludes replacements and sends affected Brick deltas.
-`QueryPublication.installRegions` invalidates the removed regions' old Page/Brick footprint
-as well as the added footprint. A shrinking or retired region therefore sends explicit
-INVALID records for missing materials even when another region keeps Page presence true.
+`QueryPublication.publishFixed` 在固定温场提交后移除已不在温场中的 Section 发布记录，清除对应红外 freshness，并为待发送变更登记整页 Brick 掩码。旧区域入口 `installRegions` 已移除；当前发布与保存合同见[运行时控制](thermal-runtime-control.md)。
 Concurrent publication/slot mismatches retry the entire snapshot twice, then
 return null for a compact ACK rather than a false removal; the client retains its
 display and requests again on its normal schedule. A stably invalid or over-age physical input

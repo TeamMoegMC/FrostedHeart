@@ -151,6 +151,14 @@ public class ClientScene implements IClientScene {
 	public boolean hasNext() {
 		return unFinished;
 	}
+
+	/** Include chat-based narration while it is playing, but exclude lines retained as chat history. */
+	public boolean hasHudDialogue() {
+		if (dialog != null) return !dialog.hasDialog();
+		return !msgQueue.isEmpty() && (unFinished || status == RunStatus.WAITCLIENT
+				|| status == RunStatus.WAITTIMER || status == RunStatus.WAITACTION);
+	}
+
 	public int charsPerShow=1;
 	public int ticksBetweenShow=2;
 	public boolean showWordMode;
@@ -262,7 +270,6 @@ public class ClientScene implements IClientScene {
 		needUpdate = true;
 		shouldWrap = isReline;
 		unFinished=true;
-		curTextId=curRunId;
 	}
 
 	boolean needUpdate = false;
@@ -273,6 +280,11 @@ public class ClientScene implements IClientScene {
 	public void process(int curTextId,String text, boolean isReline, boolean isNowait, boolean resetScene, RunStatus status) {
 		if (resetScene) {
 			cls();
+            if (status == RunStatus.PAUSED) {
+                reset();
+                layers.clear();
+                preset = null;
+            }
 		}
 		//System.out.println("Received " + isReline + " " + text + " " + resetScene);
 		if (!text.isEmpty()) {

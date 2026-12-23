@@ -129,7 +129,7 @@ event.registerAboveAll("example_tip", new CUIOverlay(TipLayer.INSTANCE, true, CU
   - `ScrollBar(parent, isVertical, thumbSize)`：通用滚动条，支持拖拽、点击轨道翻页、滚轮。
   - `LayerScrollBar(parent, affectedLayer)`：绑定到某个 `UILayer`，自动计算 `max/page/thumb`，
     滚动时设置层的 `offsetY`（或 `offsetX`），并开启平滑滚动。
-  - `LevelSpinLayer`：离散档位选择器（左右箭头 + 档位）。
+  - `LevelSpinLayer`：离散档位选择器（点击数字或加减键，青色指示实际等级，金色显示选中等级，右侧显示实际/设定，仅在实际低于设定时将实际值标红）。
 - 注意：`UILayer.onMouseScrolled` 里“无滚动条时自动滚动”的分支当前是注释掉的，因此**要让层响应滚轮，
   需要放一个 `LayerScrollBar`**（或自己重写 `onMouseScrolled`）。
 

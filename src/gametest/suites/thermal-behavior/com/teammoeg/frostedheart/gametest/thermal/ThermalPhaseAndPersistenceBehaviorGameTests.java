@@ -59,38 +59,6 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
     private ThermalPhaseAndPersistenceBehaviorGameTests() {
     }
 
-    @GameTest(template = "phase0a_empty", batch = "behavior_placed_lava", timeoutTicks = 160)
-    public static void placedLavaStartsHotAndWarmsAdjacentStone(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
-        BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
-        ThermalBehaviorSupport.clearAir(level, origin, 8, 6, 8);
-        ThermalBehaviorSupport.fill(level, origin, 6, 3, 6, Blocks.STONE.defaultBlockState());
-
-        BlockPos lavaPos = origin.offset(1, 1, 2);
-        BlockPos stoneNeighbor = origin.offset(2, 1, 2);
-        BlockPos controlStone = origin.offset(4, 1, 2);
-        ThermalBehaviorSupport.placeLitCampfire(level, origin.offset(3, 3, 2));
-        level.setBlockAndUpdate(lavaPos, Blocks.LAVA.defaultBlockState());
-
-        helper.runAfterDelay(80, () -> {
-            MaterialSample lavaSample = new MaterialSample();
-            MaterialSample stoneSample = new MaterialSample();
-            MaterialSample controlSample = new MaterialSample();
-            double lavaT = WorldTemperature.getTempAtBlock(level, lavaPos, lavaSample);
-            double stoneT = WorldTemperature.getTempAtBlock(level, stoneNeighbor, stoneSample);
-            double controlT = WorldTemperature.getTempAtBlock(level, controlStone, controlSample);
-            double natural = WorldTemperature.naturalAir(level, stoneNeighbor);
-            ThermalBehaviorSupport.assertFinite(helper, lavaT, "lava temp");
-            ThermalBehaviorSupport.assertFinite(helper, stoneT, "adjacent stone temp");
-            ThermalBehaviorSupport.assertFinite(helper, controlT, "control stone temp");
-            helper.assertTrue(lavaT > 500.0, "Placed source lava must remain hot: " + lavaT);
-            helper.assertTrue(stoneT > natural + 2.0 && stoneT > controlT + 1.5,
-                    "Placed lava must warm adjacent stone above symmetric control: stone=" + stoneT
-                            + ", control=" + controlT + ", natural=" + natural);
-            helper.succeed();
-        });
-    }
-
     @GameTest(template = "phase0a_empty", batch = "behavior_crop_inheritance", timeoutTicks = 220)
     public static void cropPlacementInheritsWarmGreenhouseAir(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -635,7 +603,7 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
         helper.assertTrue(dormantPf.wakeBrickMask() == 0L,
                 "Sensible dormant permafrost must NOT wake live residency on chunk reload");
 
-        // 2. Verify passive COOLING dirt also does not wake live residency, whereas fresh lava and HEATING snow do.
+        // 2. Verify passive COOLING dirt also does not wake live residency, whereas HEATING snow does.
         BlockState dirtState = Blocks.DIRT.defaultBlockState();
         MaterialThermalLaw dirtLaw = MinecraftThermalProfiles.materialLaw(dirtState);
         MaterialSectionState dormantCoolingDirt = MaterialSectionState.startPhase(
@@ -643,14 +611,6 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
                 MaterialThermalLaw.COOLING, level.getGameTime());
         helper.assertTrue(dormantCoolingDirt.wakeBrickMask() == 0L,
                 "Passive COOLING dirt must NOT wake live residency on chunk reload");
-
-        BlockState lavaState = Blocks.LAVA.defaultBlockState();
-        MaterialThermalLaw lavaLaw = MinecraftThermalProfiles.materialLaw(lavaState);
-        MaterialSectionState dormantLava = MaterialSectionState.startPhase(
-                null, localPf, Block.getId(lavaState), lavaLaw, lavaLaw.enthalpyAtTemperature(1000.0D),
-                MaterialThermalLaw.SENSIBLE, level.getGameTime());
-        helper.assertTrue(dormantLava.wakeBrickMask() != 0L,
-                "Placed fresh-heat lava MUST still wake live residency on chunk reload");
 
         BlockState snowState = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 1);
         MaterialThermalLaw snowLaw = MinecraftThermalProfiles.materialLaw(snowState);

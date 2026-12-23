@@ -2,13 +2,13 @@
 
 - 状态　当前实现。2026-12-12 按源码核对甘蔗材料档与种植初温，2026-11-20 核对材料优先的取温与服务端生长判定。
 - 范围　速率、保温、存活条件、作物面板与生长期间的增产。
-- 代码锚点　`MinecraftThermalProfiles.classify`、`WorldTemperature.getTempAtBlock`、`WorldTemperature.checkPlantStatus`、`SoilThermometerUpdatePacket.sample`、`PlantTempStats.getStats`、`ClimateCommonEvents.beforeCropGrow`、`CropFertilization`、`BlockFertilizerLootMixin`、`SugarCaneFertilizerMixin`。
+- 代码锚点　`GameplayMaterial.register`、`WorldTemperature.getTempAtBlock`、`WorldTemperature.checkPlantStatus`、`SoilThermometerUpdatePacket.sample`、`PlantTempStats.getStats`、`ClimateCommonEvents.beforeCropGrow`、`CropFertilization`、`BlockFertilizerLootMixin`、`SugarCaneFertilizerMixin`。
 
 ## 生长温度
 
 对准作物时，土壤温度计的作物面板显示 **生长温度**。服务端用摄氏度，通过 `WorldTemperature.getTempAtBlock(level, pos)` 读取作物所在格。作物生长、适宜温度下的加速和温度死亡都使用这一读数。优先读取作物本身已有的材料温度，读不到时使用同格的环境气温。右键测耕地采用同一规则，取样位置为准星命中的耕地格，聊天注明读数来自材料还是环境气温。
 
-甘蔗及带 `#minecraft:crops` 标签的作物使用 `GameplayMaterial.CROP`。源码默认热容为 `720 J/K`，每面向空气的热导为 `2.5 W/K`，与固体接触时的面热导约为 `17.86 W/K`。新植株替换空气时继承同格物理气温，然后与邻格换热。恢复热场时可使用该格保存并已按休眠时长衰减的空气温度，已有植株优先恢复自己的材料记录。缺少同格空气记录时使用当地自然背景。生存查询在读数上合成一次解析热场。数据包可用 `frostedheart:state_transition` 配方的 `conductance_w_per_k` 覆盖默认导纳。
+甘蔗及带 `#minecraft:crops` 标签的作物默认使用 `GameplayMaterial.CROP`。额外作物可加入 `#frostedheart:thermal/crop`，详见[材料登记优先级](heat-production-and-network.md#material-registration-and-precedence)。源码默认热容为 `720 J/K`，每面向空气的热导为 `2.5 W/K`，与固体接触时的面热导约为 `17.86 W/K`。新植株替换空气时继承同格物理气温，然后与邻格换热。恢复热场时可使用该格保存并已按休眠时长衰减的空气温度，已有植株优先恢复自己的材料记录。缺少同格空气记录时使用当地自然背景。生存查询在读数上合成一次解析热场。数据包可用 `frostedheart:state_transition` 配方的 `conductance_w_per_k` 覆盖默认导纳。
 
 - 篝火直接加热上方空气，本体也向六面换热。作物有可读材料记录时，读数随材料换热而变。使用环境气温回退时，读数反映该格的空气场与解析热场。[篝火供热](heat-production-and-network.md#campfire-body-and-six-face-exchange)
 - 能量塔的解析场在环境气温回退中提供保底，取当地自然温度加上该位置的塔温升。篝火和塔同时工作时，这个回退取当地空气温度与保底中的较高值。参见[能量塔供热](heat-production-and-network.md#generator-gameplay-floor)。
@@ -52,8 +52,16 @@
 
 ## 棉花
 
-`frostedheart:cotton` 为八阶段耕地作物，以 `frostedheart:cotton_seeds` 种植，支持骨粉和现有作物肥料。未成熟破坏掉落一粒种子；成熟掉落两粒种子及 1～3 个 `frostedheart:cotton_fiber`（`forge:fibers`）。温度配方 `plant_temperature/cotton.json` 暂沿用小麦的温度范围和七天生长周期。种子暂通过创造模式获取，未增加自然生成或配方。
+`frostedheart:cotton` 为八阶段耕地作物，以 `frostedheart:cotton_seeds` 种植，支持骨粉和现有作物肥料。未成熟破坏掉落一粒种子；成熟掉落两粒种子及 1～3 个 `frostedheart:cotton_fiber`（`forge:fibers`）。温度配方 `plant_temperature/cotton.json` 设定的基础存活温度为 0～40°C，自然生长温度为 16～34°C，骨粉催熟温度为 22～30°C，生长周期为七天。种子暂通过创造模式获取，未增加自然生成或配方。
 
 ## 施肥耕地的湿润肥沃度
 
 `FertilizedFarmlandBlock.isFertile` 与原版湿润耕地一致：`MOISTURE > 0` 时提供原版肥沃生长加成，干燥时不提供。该判定与肥料类型、等级独立，避免施肥替换耕地方块后丢失湿润加成。
+
+## 基因继承（2026-12-15）
+
+种植物品 NBT 使用 `FHGenes:{cold_resistance:3,heat_resistance:4}`，词条名对应整数等级。PlantGenes.cold 每级降低三个低温下限 5°C，效果上限 5 级，与保温肥相加。PlantGenes.heat 每级提高施肥、生长、存活温度上限 5°C，最高 5 级。两种基因可同时遗传。CropFertilization.Records 同位置保存产量和基因，掉落中匹配种植物的物品继承。无自然获取途径。
+
+## 产率与生长速度（2026-12-15）
+
+PlantGenes.tenths 将 yield 和 growth_speed 的有效等级限制为 −5 至 +5，倍率为 1 + 等级 × 0.1。CropFertilization.harvest 将含肥料加成的成熟掉落（含种子）乘以产率倍率，小数按概率取整。ClimateCommonEvents.beforeCropGrow 对有温度数据的作物用基础天数除以速度倍率，单次生长概率仍最高为 1。

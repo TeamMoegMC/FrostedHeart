@@ -174,7 +174,7 @@ public class FHTabs {
             Set<Item> exclusions = new ReferenceOpenHashSet<>();
 
             List<ItemProviderEntry<?>> simpleExclusions = List.of(
-
+                    FHItems.random_seeds
             );
 
             List<ItemEntry<TagDependentIngredientItem>> tagDependentExclusions = List.of(
@@ -287,6 +287,10 @@ public class FHTabs {
                 items.addAll(collectItems(exclusionPredicate.or(IS_ITEM_3D_PREDICATE)));
             }
 
+            if (tabFilter == FUNCTIONAL_BLOCKS) {
+                items.add(FHBlocks.PATTERN_WORKBENCH.get().asItem());
+                items.add(FHItems.TOWN_PATTERN.get());
+            }
             applyOrderings(items, orderings);
             outputAll(output, items, stackFunc, visibilityFunc);
         }
