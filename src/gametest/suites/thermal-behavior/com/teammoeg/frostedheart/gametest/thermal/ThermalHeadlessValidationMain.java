@@ -25,6 +25,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialBoundaryRe
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling;
+import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MaterialSectionState;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ResolvedThermalSignature;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.ThermalSignatureTable;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.RadiationService;
@@ -1843,6 +1844,12 @@ public final class ThermalHeadlessValidationMain {
         }
     }
 
+    private static MaterialSectionState captureMaterials(int[] captured, double[] enthalpyJ, byte[] branches,
+            ThermalSignatureTable signatures, MaterialBoundaryRegistry materials) {
+        return MaterialSectionState.captureCells(captured, enthalpyJ, branches, 0L, signatures, materials,
+                new MaterialSectionState.CaptureScratch(), 1L, local -> -28.85D);
+    }
+
     private static void checkAmbientPassiveColdAdmissionAndWakeup() {
         double dirtCap = 6_600.0D;
         double dirtOffset = 228_000.0D;
@@ -1933,6 +1940,22 @@ public final class ThermalHeadlessValidationMain {
                 assertNear(0.0D, field.sectionMaxDepartureC(sec), 1e-6D,
                         "Grown cold dirt/water must stay at 0 departure at " + ambientC);
             }
+        }
+
+        // A passive cell matches natural terrain, so storage keeps no record that would later freeze with latent heat.
+        double[] storedJ = new double[4096];
+        byte[] storedBranches = new byte[4096];
+        storedJ[0] = dirtLaw.enthalpyAtTemperature(-28.85D);
+        storedJ[1] = waterLaw.enthalpyAtTemperature(-20.0D);
+        if (captureMaterials(captured, storedJ, storedBranches, signatures, materials) != null) {
+            throw new AssertionError("Ambient passive cells must not be written to storage");
+        }
+        storedJ[0] = dirtCooling.sourceEnthalpyJ() - 1_000.0D;
+        storedBranches[0] = MaterialThermalLaw.COOLING;
+        storedJ[1] = waterLaw.enthalpyAtTemperature(4.0D);
+        MaterialSectionState kept = captureMaterials(captured, storedJ, storedBranches, signatures, materials);
+        if (kept == null || kept.size() != 2) {
+            throw new AssertionError("Freezing and warm cells must keep their record: kept=" + (kept == null ? 0 : kept.size()));
         }
 
         // Verify warming an ambientPassive dirt cell above -10 C clears ambientPassive so subsequent cooling freezes.

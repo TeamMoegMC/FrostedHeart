@@ -59,6 +59,14 @@ public record MaterialThermalLaw(
         return SENSIBLE;
     }
 
+    /** Matter that was already colder than its freezing point when it was admitted, in air that is as well. */
+    public boolean isPassiveCold(double energyJ, byte branch, double naturalC) {
+        return branch == SENSIBLE
+                && cooling != null
+                && energyJ <= cooling.sourceEnthalpyJ()
+                && naturalC <= cooling.transitionTemperatureC();
+    }
+
     /** Added matter arrives at ambient; removal scales thermal excess into the target energy reference. */
     public double afterMassChange(double energyJ, MaterialThermalLaw target, double ambientC) {
         return target.capacityJPerK >= capacityJPerK

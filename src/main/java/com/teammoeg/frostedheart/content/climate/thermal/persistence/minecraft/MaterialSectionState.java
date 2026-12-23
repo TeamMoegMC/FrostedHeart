@@ -801,9 +801,13 @@ public final class MaterialSectionState {
                 continue;
             }
             MaterialThermalLaw law = profile.thermalLaw();
-            if (naturalAt != null && !ThermalRetentionPolicy.retains(
-                    law, enthalpiesJ[position], branches[position], naturalAt.applyAsDouble(position))) {
-                continue;
+            if (naturalAt != null) {
+                double naturalC = naturalAt.applyAsDouble(position);
+                // Stored records below freezing pay latent heat, which would wake the neighbors of passive cells later.
+                if (law.isPassiveCold(enthalpiesJ[position], branches[position], naturalC)
+                        || !ThermalRetentionPolicy.retains(law, enthalpiesJ[position], branches[position], naturalC)) {
+                    continue;
+                }
             }
             int state = table.materialStateId(signature);
             int palette = scratch.paletteByState.get(state);

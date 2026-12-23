@@ -4013,11 +4013,7 @@ public final class TiledThermalField implements AutoCloseable {
     }
 
     private static boolean isAmbientColdRestore(MaterialThermalLaw cellLaw, double enthalpyJ, byte branch, double naturalC) {
-        return branch == MaterialThermalLaw.SENSIBLE
-                && cellLaw != null
-                && cellLaw.cooling() != null
-                && enthalpyJ <= cellLaw.cooling().sourceEnthalpyJ()
-                && naturalC <= cellLaw.cooling().transitionTemperatureC();
+        return cellLaw != null && cellLaw.isPassiveCold(enthalpyJ, branch, naturalC);
     }
 
     private static void updateAmbientPassive(Frame frame, int cell, MaterialThermalLaw cellLaw) {
