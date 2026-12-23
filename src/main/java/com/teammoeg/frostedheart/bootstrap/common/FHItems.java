@@ -1300,6 +1300,31 @@ thinner.png
             .model(FHBlockStateGen.existingItemModel())
             .properties(p -> p.food(Foods.BREAD))
             .register();
+    /**
+     * 每块恢复 5 点饱食度，保留压缩饼干的 55% 碳水。按足量进食、倍率 1 计算，
+     * 胡萝卜、马铃薯、白萝卜各一份提供 3 × 60% + 1 × 40% + 3 × 30% = 3.1 点蔬果。
+     * IE 出汁 (3 + 1 + 3) × 50 = 350 mB。每块用 100 mB，折合 3.1 × 100 / 350 点，
+     * 除以饼干的 5 点饱食度得蔬果比例 17.7143%。Create 出汁 280 mB，单位营养相同。
+     */
+    public static final ItemEntry<CannedFoodItem> vegetable_biscuits = REGISTRATE
+            .item("vegetable_biscuits", CannedFoodItem::new)
+            .tag(FHTags.Items.REFUGEE_NEEDS.tag)
+            .tag(FHTags.Items.DRY_FOOD.tag)
+            .tag(CPTags.Items.BAKED)
+            .model(FHBlockStateGen.existingItemModel())
+            .properties(p -> p.food(Foods.BREAD))
+            .register();
+    /**
+     * 500 mB 蔬菜汁按 IE 每点 50 mB 折合 10 点饱食度。
+     * 胡萝卜、马铃薯、白萝卜各一份的蔬果比例为 (3 × 60% + 1 × 40% + 3 × 30%) / 7。
+     * 完整食用每根提供 10 × 3.1 / 7 ≈ 4.43 点基础蔬果营养。
+     */
+    public static final ItemEntry<CannedFoodItem> dried_vegetable_bar = REGISTRATE
+            .item("dried_vegetable_bar", CannedFoodItem::new)
+            .tag(FHTags.Items.DRY_FOOD.tag)
+            .model(FHBlockStateGen.existingItemModel())
+            .properties(p -> p.food(new FoodProperties.Builder().nutrition(10).saturationMod(0.5F).build()))
+            .register();
     public static final ItemEntry<CannedFoodItem> packed_nuts = REGISTRATE
             .item("packed_nuts", CannedFoodItem::new)
             .tag(FHTags.Items.REFUGEE_NEEDS.tag)
