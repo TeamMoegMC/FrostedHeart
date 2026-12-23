@@ -28,17 +28,21 @@ import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.Minec
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.ThermalSectionTracker;
 import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.ThermalSourceRegistry;
+import com.teammoeg.frostedheart.gametest.thermal.NaturalClimatePin;
+import com.teammoeg.frostedheart.gametest.thermal.ThermalBehaviorSupport;
 import com.teammoeg.frostedheart.util.mixin.ICampfireExtra;
 import java.util.Arrays;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import net.minecraft.gametest.framework.AfterBatch;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
@@ -54,6 +58,9 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class ThermalStage2CritiqueRegressionGameTests {
     private static final String TEMPLATE = "phase0a_empty";
+    private static final float PINNED_NATURAL_C = -6.0F;
+
+    private static Runnable cleanUpEditShrink = () -> { };
 
     private ThermalStage2CritiqueRegressionGameTests() {
     }
@@ -336,10 +343,29 @@ public final class ThermalStage2CritiqueRegressionGameTests {
         });
     }
 
+    @AfterBatch(batch = "stage2_edit_shrink")
+    public static void cleanUpEditShrink(ServerLevel level) {
+        cleanUpEditShrink.run();
+    }
+
     @GameTest(template = TEMPLATE, batch = "stage2_edit_shrink", timeoutTicks = 280)
     public static void editDuringMaintainShrinkKeepsTrackerAndFieldAligned(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
+        // A fresh runtime has no sections of earlier tests waiting for retirement.
+        MinecraftThermalInput.closeActiveLevel(level);
         BlockPos origin = alignedOrigin(helper);
+        NaturalClimatePin.pin(level, origin, PINNED_NATURAL_C);
+        // Any other block change in the section would defer the shrink again.
+        int oldRandomTickSpeed = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
+        level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(0, level.getServer());
+        cleanUpEditShrink = () -> {
+            NaturalClimatePin.release(level);
+            level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(oldRandomTickSpeed, level.getServer());
+        };
+        BlockPos sectionOrigin = new BlockPos(origin.getX() & ~15, origin.getY() & ~15, origin.getZ() & ~15);
+        ThermalBehaviorSupport.closeTerrain(level, sectionOrigin, 16, 16, 16);
+        // The cold brick needs one air block that the test can warm:
+        level.setBlockAndUpdate(sectionOrigin.offset(13, 5, 13), Blocks.AIR.defaultBlockState());
         buildSealedCampfireRoom(level, origin);
         BlockPos fire = origin.offset(2, 1, 2);
 
@@ -354,6 +380,7 @@ public final class ThermalStage2CritiqueRegressionGameTests {
             level.setBlockAndUpdate(fire, Blocks.AIR.defaultBlockState());
             long sec = SectionPos.asLong(fire.getX() >> 4, fire.getY() >> 4, fire.getZ() >> 4);
             long coldBrickBit = 1L << 31;
+            long keepBrickBit = 1L << ((fire.getX() & 15) / 4 + (fire.getZ() & 15) / 4 * 4 + (fire.getY() & 15) / 4 * 16);
             whenWorkerIdle(helper, input, 30, () -> {
                 residency.ensureBricksResident(sec, coldBrickBit, level.getGameTime(), false);
                 BlockPos editPos = origin.offset(2, 2, 2);
@@ -361,14 +388,18 @@ public final class ThermalStage2CritiqueRegressionGameTests {
                 helper.runAfterDelay(25, () -> whenWorkerIdle(helper, input, 30, () -> {
                     long tick = level.getGameTime();
                     long allocated = field.allocatedBricks(sec);
-                    helper.assertTrue((allocated & coldBrickBit) != 0L && Long.bitCount(allocated) >= 2,
-                            "Expected cold brick and at least one other brick resident before shrink test: "
+                    helper.assertTrue((allocated & coldBrickBit) != 0L && (allocated & keepBrickBit) != 0L,
+                            "Expected the cold brick and the campfire brick resident before shrink test: "
                                     + Long.toHexString(allocated));
                     helper.assertTrue(!field.hasPendingGeometryChange(sec),
                             "Tile should have clean geometry after cut commit before edit");
 
+                    // A pass over the warm brick starts its cooldown from zero.
+                    field.restoreIdleAirBricks(sec, coldBrickBit, (brick, cell, naturalC) -> naturalC + 20.0D, false);
+                    residency.maintain(sources, tick);
+                    helper.assertTrue(!field.hasPendingGeometryChange(sec), "Only the block edit below may defer the shrink");
+
                     // 1. Partial shrink case: one brick warm, all others (including coldBrickBit) cold, plus a pending block edit.
-                    long keepBrickBit = Long.lowestOneBit(allocated & ~coldBrickBit);
                     field.restoreIdleAirBricks(sec, allocated & ~keepBrickBit, (brick, cell, naturalC) -> naturalC, false);
                     field.restoreIdleAirBricks(sec, keepBrickBit, (brick, cell, naturalC) -> naturalC + 20.0D, false);
                     TiledThermalField.ResidencyAnalysis preAnalysis = new TiledThermalField.ResidencyAnalysis();
@@ -394,16 +425,14 @@ public final class ThermalStage2CritiqueRegressionGameTests {
                     helper.assertTrue(MinecraftThermalInput.dormantState(chunk) == null,
                             "Deferred shrink must not flush dropping bricks to dormant before shrink runs");
 
-                    // 2. After the next real cut commits geometry, shrink must succeed and keep tracker aligned.
-                    helper.runAfterDelay(25, () -> whenWorkerIdle(helper, input, 30, () -> {
-                        helper.assertTrue(!field.hasPendingGeometryChange(sec),
-                                "Geometry change must clear after subsequent cut commit");
+                    // 2. After the next real cut commits geometry, shrink must succeed without another cooldown and keep tracker aligned.
+                    whenGeometryCommitted(helper, input, sec, 60, () -> {
                         long postTick = level.getGameTime();
                         long currentAllocated = field.allocatedBricks(sec);
                         field.restoreIdleAirBricks(sec, currentAllocated & ~keepBrickBit, (brick, cell, naturalC) -> naturalC, false);
+                        field.restoreIdleAirBricks(sec, keepBrickBit, (brick, cell, naturalC) -> naturalC + 20.0D, false);
+                        // A restarted cooldown would need more than this one pass.
                         residency.maintain(sources, postTick);
-                        residency.maintain(sources, postTick + 1L);
-                        residency.maintain(sources, postTick + 2L);
                         long postAllocated = field.allocatedBricks(sec);
                         ThermalSectionTracker postTracker = residency.tracker(sec);
                         helper.assertTrue((postAllocated & coldBrickBit) == 0L,
@@ -411,7 +440,7 @@ public final class ThermalStage2CritiqueRegressionGameTests {
                         helper.assertTrue(postTracker != null && postTracker.residentBricks() == postAllocated,
                                 "Tracker residentBricks must match field allocatedBricks after post-commit shrink");
                         helper.succeed();
-                    }));
+                    });
                 }));
             });
         });
@@ -644,6 +673,16 @@ public final class ThermalStage2CritiqueRegressionGameTests {
         }
         helper.assertTrue(remainingAttempts > 0, "Thermal worker did not become idle in time");
         helper.runAfterDelay(1, () -> whenWorkerIdle(helper, input, remainingAttempts - 1, action));
+    }
+
+    private static void whenGeometryCommitted(
+            GameTestHelper helper, MinecraftThermalInput input, long sec, int remainingAttempts, Runnable action) {
+        if (input.workerIdleForTest() && !input.fieldForTest().hasPendingGeometryChange(sec)) {
+            action.run();
+            return;
+        }
+        helper.assertTrue(remainingAttempts > 0, "Geometry change must clear after subsequent cut commit");
+        helper.runAfterDelay(1, () -> whenGeometryCommitted(helper, input, sec, remainingAttempts - 1, action));
     }
 
     private static void whenSummaryValid(

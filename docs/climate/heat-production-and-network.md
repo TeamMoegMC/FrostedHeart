@@ -149,6 +149,8 @@ upward Air target (at most two distinct Bricks), plus a 1-Brick shell.
 resident Brick departs from its natural background by at least `0.5 K`
 (`BASE_ENTER_C`, raised to `2.0 K` above 85% and `6.0 K` above 95% residency
 pressure). A Brick is released below `EXIT_C = 0.2 K` after `3` cooldown steps.
+A release that is held back, by a block edit waiting for the next step or by
+`MAX_RETIRE_SECTIONS_PER_CUT = 16`, is tried again at the next cut without a new cooldown.
 This applies to every material on a Brick boundary, including completely
 enclosed campfires and heated inner stone. The six neighbors are not
 unconditional source seeds.
@@ -661,6 +663,9 @@ current states of queued chunks without creating BEs. It starts at most
 once `MAX_DISCOVERY_BLOCK_ENTITIES_PER_TICK = 64` block entities have been read;
 a chunk that has been started is always scanned to the end. Refueling still only
 changes BE data; discovery does not depend on it or on campfire ticking.
+A scanned chunk with stored heat then waits in `pendingDormantAdmissions`, because the field
+takes new sections only between worker steps. `MinecraftThermalInput.admitPendingDormantChunks`
+admits up to `MAX_DORMANT_ADMISSIONS_PER_TICK = 16` waiting chunks per tick while no step runs.
 `ThermalSourceRegistry.resyncBlock` updates an existing emitter in place and
 removes a state-managed emitter once its block is no longer lit. Machines report
 removal through `onPhysicalSourceRemoved`. Chunk unload removes the emitters whose

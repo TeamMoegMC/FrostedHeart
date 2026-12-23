@@ -291,20 +291,14 @@ public final class SectionResidencyManager implements AutoCloseable {
             while (coolCandidates != 0L) {
                 int brick = Long.numberOfTrailingZeros(coolCandidates);
                 coolCandidates &= coolCandidates - 1L;
-                int cool = Byte.toUnsignedInt(cooldowns[brick]) + 1;
+                int cool = Math.min(Byte.toUnsignedInt(cooldowns[brick]) + 1, EXIT_COOLDOWN_STEPS);
+                // A finished cooldown stays finished until the brick is dropped, so a deferred drop retries at the next cut.
+                cooldowns[brick] = (byte) cool;
                 if (cool < EXIT_COOLDOWN_STEPS) {
-                    cooldowns[brick] = (byte) cool;
                     keepMask |= 1L << brick;
-                } else {
-                    cooldowns[brick] = 0;
                 }
             }
-            long resetMask = keepMask & (protectedMask | activeOrPhase);
-            while (resetMask != 0L) {
-                int brick = Long.numberOfTrailingZeros(resetMask);
-                resetMask &= resetMask - 1L;
-                cooldowns[brick] = 0;
-            }
+            clearCooldowns(cooldowns, keepMask & (protectedMask | activeOrPhase));
             while (expandMask != 0L) {
                 int brick = Long.numberOfTrailingZeros(expandMask);
                 expandMask &= expandMask - 1L;
@@ -322,6 +316,7 @@ public final class SectionResidencyManager implements AutoCloseable {
                     retiredSections++;
                 } else if (field.shrink(sec, keepMask)) {
                     input.onBricksDropped(sec, dropping);
+                    clearCooldowns(cooldowns, dropping);
                     ThermalSectionTracker tracker = trackers.get(sec);
                     if (tracker != null) {
                         tracker.setResidentBricks(keepMask);
@@ -352,6 +347,13 @@ public final class SectionResidencyManager implements AutoCloseable {
         } finally {
             inMaintain = false;
             maintainAdmitTick = Long.MIN_VALUE;
+        }
+    }
+
+    private static void clearCooldowns(byte[] cooldowns, long bricks) {
+        while (bricks != 0L) {
+            cooldowns[Long.numberOfTrailingZeros(bricks)] = 0;
+            bricks &= bricks - 1L;
         }
     }
 
