@@ -38,16 +38,19 @@ import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.M
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MinecraftThermalChunkAttachment;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPhaseController;
+import com.teammoeg.frostedheart.gametest.thermal.NaturalClimatePin;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.gametest.framework.AfterBatch;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Block;
@@ -277,6 +280,11 @@ public final class ThermalDormantCoolingGameTests {
         helper.succeed();
     }
 
+    @AfterBatch(batch = "dormant_phase_cost")
+    public static void releaseClimateAfterPhaseCost(ServerLevel level) {
+        NaturalClimatePin.release(level);
+    }
+
     @GameTest(template = TEMPLATE, batch = "dormant_phase_cost", timeoutTicks = 200)
     public static void dormantAttemptsStayReadOnlyAcrossSparseAndDenseRegions(GameTestHelper helper) {
         var level = helper.getLevel(); MinecraftThermalInput.closeActiveLevel(level);
@@ -284,6 +292,8 @@ public final class ThermalDormantCoolingGameTests {
         allocation.setThreadAllocatedMemoryEnabled(true);
         long thread = Thread.currentThread().getId();
         BlockPos base = center(helper);
+        // Warm cave biomes would melt the ice, and they can be up to 70 degrees warmer than the biome at the base.
+        NaturalClimatePin.pin(level, base, -80.0F);
         for (int sections : new int[]{1, 8}) for (int records : new int[]{1, 64}) {
             MinecraftThermalChunkAttachment[] attachments = new MinecraftThermalChunkAttachment[sections];
             DormantChunkThermalState[] previous = new DormantChunkThermalState[sections];

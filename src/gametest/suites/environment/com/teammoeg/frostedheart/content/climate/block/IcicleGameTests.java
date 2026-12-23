@@ -31,6 +31,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
@@ -363,6 +364,16 @@ public final class IcicleGameTests {
     public static void sixteenFiveBlockChainsFallWithoutDuplicateEntities(GameTestHelper helper) {
         var level = helper.getLevel();
         var start = helper.absolutePos(new BlockPos(1, 25, 1));
+        var lastRootChunk = new ChunkPos(start.offset(9, 0, 9)).toLong();
+        // The last row can be in the next chunk, and falling entities are only found once its entities are loaded.
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(level.areEntitiesLoaded(lastRootChunk)
+                        && level.getChunkSource().isPositionTicking(lastRootChunk), "waiting for the neighboring chunk"))
+                .thenExecute(() -> dropSixteenChains(helper, level, start))
+                .thenSucceed();
+    }
+
+    private static void dropSixteenChains(GameTestHelper helper, ServerLevel level, BlockPos start) {
         for (int x = 0; x < 11; x++) for (int z = 0; z < 11; z++) {
             level.setBlockAndUpdate(start.offset(x, -9, z), Blocks.STONE.defaultBlockState());
             for (int y = -8; y <= 1; y++) level.setBlockAndUpdate(start.offset(x, y, z), Blocks.AIR.defaultBlockState());
@@ -377,14 +388,14 @@ public final class IcicleGameTests {
         long vibrationNanos = System.nanoTime() - begin;
         var bounds = new AABB(start.offset(-1, -10, -1)).expandTowards(13, 13, 13);
         var falling = level.getEntitiesOfClass(FallingBlockEntity.class, bounds);
-        helper.assertTrue(falling.size() == 64, "sixteen warned roots each release exactly four lower segments");
+        helper.assertTrue(falling.size() == 64, "sixteen warned roots each release exactly four lower segments: falling="
+                + falling.size() + ", foreign=" + falling.stream().filter(entity -> !IcicleBlock.isIcicle(entity.getBlockState())).count());
         begin = System.nanoTime();
         for (int tick = 0; tick < 60; tick++) for (var entity : falling) if (!entity.isRemoved()) entity.tick();
         long fallingNanos = System.nanoTime() - begin;
         helper.assertTrue(falling.stream().allMatch(FallingBlockEntity::isRemoved), "all sixty-four falling entities eventually shatter");
         com.teammoeg.frostedheart.FHMain.LOGGER.info("ICICLE_BURST_16x5 vibration={} ms, 60 manual physics steps={} ms, falling=64",
                 vibrationNanos / 1_000_000.0, fallingNanos / 1_000_000.0);
-        helper.succeed();
     }
 
     /** BiomeManager chooses nearby quart samples, not necessarily the point's own quart. */

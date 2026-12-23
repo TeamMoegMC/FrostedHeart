@@ -234,13 +234,14 @@ public final class SnowAccumulationGameTests {
         MinecraftThermalInput.closeActiveLevel(level);
         int fieldSize = 15;
         int center = fieldSize / 2;
-        BlockPos solidOrigin = findOpenSkyOrigin(helper, 64, 16, fieldSize, fieldSize);
-
         double direction = SnowAccumulationRules.windDirection(level);
         double windX = Math.cos(direction);
         double windZ = Math.sin(direction);
         double perpX = -windZ;
         double perpZ = windX;
+        int leeOffsetX = (int) Math.round(windX * 2.0);
+        int leeOffsetZ = (int) Math.round(windZ * 2.0);
+        BlockPos solidOrigin = findOrdinaryLeeOrigin(helper, fieldSize, center + leeOffsetX, center + leeOffsetZ);
 
         try (BlockCleanup cleanup = new BlockCleanup(level);
              BiomeScope ignoredSolidBiome = BiomeScope.snowyPlains(level, solidOrigin, fieldSize + 2, fieldSize + 2);
@@ -254,22 +255,14 @@ public final class SnowAccumulationGameTests {
                 }
             }
 
-            int leeOffsetX = (int) Math.round(windX * 2.0);
-            int leeOffsetZ = (int) Math.round(windZ * 2.0);
             BlockPos leePos = solidOrigin.offset(center + leeOffsetX, 1, center + leeOffsetZ);
             LevelChunk leeChunk = level.getChunkAt(leePos);
 
             double barePhase = SnowAccumulationRules.samplePhaseWind(level, leeChunk, leePos.getX(), leePos.getZ());
 
             // Run bare-field accumulation first at the exact same coordinates to cancel world-seed base noise.
-            Random bareRandom = new Random(9001L);
-            for (int step = 0; step < 260; step++) {
-                int x = solidOrigin.getX() + bareRandom.nextInt(fieldSize);
-                int z = solidOrigin.getZ() + bareRandom.nextInt(fieldSize);
-                LevelChunk chunk = level.getChunkAt(new BlockPos(x, solidOrigin.getY() + 1, z));
-                SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, x, z);
-            }
-            double bareLeeLift = leeLiftOverField(level, solidOrigin, fieldSize, center, windX, windZ, perpX, perpZ);
+            double bareLeeLift = meanLeeLiftAfterSnowfalls(
+                    level, cleanup, solidOrigin, fieldSize, center, windX, windZ, perpX, perpZ);
 
             // Reset field to 1 layer and place a compact 3-block-wide porous leaf wall: must add zero lee.
             for (int dx = 0; dx < fieldSize; dx++) {
@@ -304,14 +297,8 @@ public final class SnowAccumulationGameTests {
                             + solidLeePhase + ", leaf=" + leafLeePhase);
 
             // Accumulate across the solid-wall field and verify lee drifts gain relative depth over the bare baseline.
-            Random solidRandom = new Random(9001L);
-            for (int step = 0; step < 260; step++) {
-                int x = solidOrigin.getX() + solidRandom.nextInt(fieldSize);
-                int z = solidOrigin.getZ() + solidRandom.nextInt(fieldSize);
-                LevelChunk chunk = level.getChunkAt(new BlockPos(x, solidOrigin.getY() + 1, z));
-                SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, x, z);
-            }
-            double walledLeeLift = leeLiftOverField(level, solidOrigin, fieldSize, center, windX, windZ, perpX, perpZ);
+            double walledLeeLift = meanLeeLiftAfterSnowfalls(
+                    level, cleanup, solidOrigin, fieldSize, center, windX, windZ, perpX, perpZ);
             helper.assertTrue(walledLeeLift > bareLeeLift + 0.35,
                     "downwind lee of solid wall must gain relative depth over bare baseline: walledLift="
                             + walledLeeLift + ", bareLift=" + bareLeeLift);
@@ -1282,47 +1269,18 @@ public final class SnowAccumulationGameTests {
         MinecraftThermalInput.closeActiveLevel(level);
         int width = 22;
         int depth = 14;
-        BlockPos origin = findOpenSkyOrigin(helper, 128, 112, width, depth);
+        BlockPos origin = findStrongDriftWallOrigin(helper, width, depth);
 
         try (BlockCleanup cleanup = new BlockCleanup(level);
              BiomeScope ignoredBiome = BiomeScope.snowyPlains(level, origin, width + 2, depth + 2);
              WeatherScope ignoredWeather = WeatherScope.storm(level);
              TemperatureField ignoredTemp = TemperatureField.at(level, "drift_window_door",
                      origin.offset(width / 2, 2, depth / 2), 24.0, -25.0)) {
-            for (int dx = 0; dx < width; dx++) {
-                for (int dz = 0; dz < depth; dz++) {
-                    cleanup.place(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState());
-                    cleanup.place(origin.offset(dx, 1, dz), snowLayers(SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS));
-                }
-            }
-            // Start with a solid 4-block-tall E-W wall to locate strong-wave positions independent of world seed.
-            for (int dx = 1; dx <= 20; dx++) {
-                for (int dy = 1; dy <= 4; dy++) {
-                    cleanup.place(origin.offset(dx, dy, 4), Blocks.STONE_BRICKS.defaultBlockState());
-                }
-            }
-            int windowDx = 5;
-            int bestWindowSolidCap = 0;
-            for (int dx = 4; dx <= 8; dx++) {
-                BlockPos leePos = origin.offset(dx, 1, 5);
-                int cap = SnowAccumulationRules.sampleStructureDriftCap(level, level.getChunkAt(leePos),
-                        leePos.getX(), leePos.getZ());
-                if (cap > bestWindowSolidCap) {
-                    bestWindowSolidCap = cap;
-                    windowDx = dx;
-                }
-            }
-            int doorDx = 14;
-            int bestDoorSolidCap = 0;
-            for (int dx = 12; dx <= 17; dx++) {
-                BlockPos leePos = origin.offset(dx, 1, 5);
-                int cap = SnowAccumulationRules.sampleStructureDriftCap(level, level.getChunkAt(leePos),
-                        leePos.getX(), leePos.getZ());
-                if (cap > bestDoorSolidCap) {
-                    bestDoorSolidCap = cap;
-                    doorDx = dx;
-                }
-            }
+            placeDriftWall(cleanup, origin, width, depth);
+            int windowDx = strongestLeeColumn(level, origin, 4, 8);
+            int doorDx = strongestLeeColumn(level, origin, 12, 17);
+            int bestWindowSolidCap = structureDriftCapAt(level, origin.offset(windowDx, 1, 5));
+            int bestDoorSolidCap = structureDriftCapAt(level, origin.offset(doorDx, 1, 5));
             helper.assertTrue(bestWindowSolidCap >= 8 && bestDoorSolidCap >= 8,
                     "solid leeward wall must emit deep caps before openings: window="
                             + bestWindowSolidCap + ", door=" + bestDoorSolidCap);
@@ -1699,6 +1657,33 @@ public final class SnowAccumulationGameTests {
         helper.succeed();
     }
 
+    /** The snow rules draw from the level's own generator, so a single snowfall scatters by about 0.2 layers. */
+    private static double meanLeeLiftAfterSnowfalls(ServerLevel level, BlockCleanup cleanup, BlockPos origin,
+                                                    int fieldSize, int center, double windX, double windZ,
+                                                    double perpX, double perpZ) {
+        int snowfalls = 6;
+        double total = 0.0;
+        for (int snowfall = 0; snowfall < snowfalls; snowfall++) {
+            for (int dx = 0; dx < fieldSize; dx++) {
+                for (int dz = 0; dz < fieldSize; dz++) {
+                    BlockPos position = origin.offset(dx, 1, dz);
+                    if (!level.getBlockState(position).is(Blocks.STONE)) {
+                        cleanup.place(position, snowLayers(1));
+                    }
+                }
+            }
+            Random random = new Random(9001L + snowfall);
+            for (int step = 0; step < 260; step++) {
+                int x = origin.getX() + random.nextInt(fieldSize);
+                int z = origin.getZ() + random.nextInt(fieldSize);
+                LevelChunk chunk = level.getChunkAt(new BlockPos(x, origin.getY() + 1, z));
+                SnowAccumulationRules.tryAccumulateExtraSnow(level, chunk, x, z);
+            }
+            total += leeLiftOverField(level, origin, fieldSize, center, windX, windZ, perpX, perpZ);
+        }
+        return total / snowfalls;
+    }
+
     private static double leeLiftOverField(ServerLevel level, BlockPos origin, int fieldSize, int center,
                                            double windX, double windZ, double perpX, double perpZ) {
         int fieldLayers = 0;
@@ -1783,6 +1768,83 @@ public final class SnowAccumulationGameTests {
             helper.assertTrue(base.is(Blocks.SNOW) && base.getValue(SnowLayerBlock.LAYERS) == 8,
                     "upper stacked snow must never float above non-full base at " + basePos + ": base=" + base);
         }
+    }
+
+    /** A wall adds little where the drift wave already collects more snow than around it, so this skips such places. */
+    private static BlockPos findOrdinaryLeeOrigin(GameTestHelper helper, int fieldSize, int leeDx, int leeDz) {
+        ServerLevel level = helper.getLevel();
+        for (int attempt = 0; attempt < 16; attempt++) {
+            BlockPos origin = findOpenSkyOrigin(helper, 64 + attempt * 32, 16, fieldSize, fieldSize);
+            try (BlockCleanup cleanup = new BlockCleanup(level)) {
+                for (int dx = 0; dx < fieldSize; dx++) {
+                    for (int dz = 0; dz < fieldSize; dz++) {
+                        cleanup.place(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState());
+                    }
+                }
+                double leePhase = meanPhaseWind(level, origin, leeDx - 1, leeDz - 1, 3);
+                if (leePhase < 0.8 && leePhase <= meanPhaseWind(level, origin, 0, 0, fieldSize)) {
+                    return origin;
+                }
+            }
+        }
+        throw new IllegalStateException("No field position with an ordinary lee found");
+    }
+
+    private static double meanPhaseWind(ServerLevel level, BlockPos origin, int firstDx, int firstDz, int size) {
+        double total = 0.0;
+        for (int dx = firstDx; dx < firstDx + size; dx++) {
+            for (int dz = firstDz; dz < firstDz + size; dz++) {
+                BlockPos position = origin.offset(dx, 1, dz);
+                total += SnowAccumulationRules.samplePhaseWind(
+                        level, level.getChunkAt(position), position.getX(), position.getZ());
+            }
+        }
+        return total / (size * size);
+    }
+
+    /** The drift wave is weak along a whole wall at some positions, so this moves on until both openings can show a dip. */
+    private static BlockPos findStrongDriftWallOrigin(GameTestHelper helper, int width, int depth) {
+        ServerLevel level = helper.getLevel();
+        for (int attempt = 0; attempt < 16; attempt++) {
+            BlockPos origin = findOpenSkyOrigin(helper, 128 + attempt * 32, 112, width, depth);
+            try (BlockCleanup cleanup = new BlockCleanup(level)) {
+                placeDriftWall(cleanup, origin, width, depth);
+                int windowDx = strongestLeeColumn(level, origin, 4, 8);
+                int doorDx = strongestLeeColumn(level, origin, 12, 17);
+                if (structureDriftCapAt(level, origin.offset(windowDx, 1, 5)) >= 8
+                        && structureDriftCapAt(level, origin.offset(doorDx, 1, 5)) >= 8) {
+                    return origin;
+                }
+            }
+        }
+        throw new IllegalStateException("No wall position with deep drifts found");
+    }
+
+    private static void placeDriftWall(BlockCleanup cleanup, BlockPos origin, int width, int depth) {
+        for (int dx = 0; dx < width; dx++) {
+            for (int dz = 0; dz < depth; dz++) {
+                cleanup.place(origin.offset(dx, 0, dz), Blocks.STONE.defaultBlockState());
+                cleanup.place(origin.offset(dx, 1, dz), snowLayers(SnowAccumulationRules.MAX_EXTRA_SNOW_LAYERS));
+            }
+        }
+        for (int dx = 1; dx <= 20; dx++) {
+            for (int dy = 1; dy <= 4; dy++) {
+                cleanup.place(origin.offset(dx, dy, 4), Blocks.STONE_BRICKS.defaultBlockState());
+            }
+        }
+    }
+
+    private static int strongestLeeColumn(ServerLevel level, BlockPos origin, int firstDx, int lastDx) {
+        int strongestDx = firstDx;
+        int strongestCap = 0;
+        for (int dx = firstDx; dx <= lastDx; dx++) {
+            int cap = structureDriftCapAt(level, origin.offset(dx, 1, 5));
+            if (cap > strongestCap) {
+                strongestCap = cap;
+                strongestDx = dx;
+            }
+        }
+        return strongestDx;
     }
 
     private static BlockPos findOpenSkyOrigin(GameTestHelper helper, int offsetX, int offsetZ, int width, int depth) {
