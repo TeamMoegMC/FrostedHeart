@@ -1315,15 +1315,15 @@ thinner.png
             .properties(p -> p.food(Foods.BREAD))
             .register();
     /**
-     * 500 mB 蔬菜汁按 IE 每点 50 mB 折合 10 点饱食度。
+     * 500 mB 蔬菜汁按 IE 每点 50 mB 折合原料的 10 点饱食度，成品恢复 8 点。
      * 胡萝卜、马铃薯、白萝卜各一份的蔬果比例为 (3 × 60% + 1 × 40% + 3 × 30%) / 7。
-     * 完整食用每根提供 10 × 3.1 / 7 ≈ 4.43 点基础蔬果营养。
+     * 每根保留 10 × 3.1 / 7 ≈ 4.43 点基础蔬果营养，成品蔬果比例为 (10 × 3.1 / 7) / 8 ≈ 55.36%。
      */
     public static final ItemEntry<CannedFoodItem> dried_vegetable_bar = REGISTRATE
             .item("dried_vegetable_bar", CannedFoodItem::new)
             .tag(FHTags.Items.DRY_FOOD.tag)
             .model(FHBlockStateGen.existingItemModel())
-            .properties(p -> p.food(new FoodProperties.Builder().nutrition(10).saturationMod(0.5F).build()))
+            .properties(p -> p.food(new FoodProperties.Builder().nutrition(8).saturationMod(0.5F).build()))
             .register();
     public static final ItemEntry<CannedFoodItem> packed_nuts = REGISTRATE
             .item("packed_nuts", CannedFoodItem::new)
