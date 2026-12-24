@@ -1,7 +1,7 @@
 # 玫瑰石英、电子管与实验记录本
 
 - 状态　Current
-- 核对日期　2026-12-21，现场记录本操作按源码核对
+- 核对日期　2026-12-24 核对机械手与动力臂，2026-12-21 按源码核对现场记录本操作
 - 范围　《冬季救援》的材料对比、现场电路、电子管试制、机械手后继、研究员操作和 0.6 旧档
 - 实现　[三个项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/)、[实验记录本](../../src/main/java/com/teammoeg/frostedresearch/knowledge/item/ExperimentNotebookItem.java)、[FieldExperiments](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldExperiments.java)、[CircuitTrial](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/CircuitTrial.java)、[StaffedCircuit](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/StaffedCircuit.java)
 
@@ -34,7 +34,11 @@
 
 在两张实验桌上放磨制玫瑰石英和一块铁板（`#forge:plates/iron`）。封闭实验室中完成 200 游戏刻的装配，消耗两件，交付一支可以使用的电子管。绘图台定稿解锁电子管配方。首件只在实验桌交付一次。
 
-动力合成器、精密构件和「机械手与动力臂」可以分别推进。后者在绘图台开题，使用一支电子管、一个铸铁机壳和一个黄铜手部零件在实验室装配 200 游戏刻，交付一台机械手。定稿解锁机械手和动力臂。动力臂的制作仍需要精密构件。
+动力合成器、精密构件和[机械手与动力臂](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/mechanical_handling.json)可以分别推进。掌握电子管设计时自动获得「给机器装上一只手」想法，无需观察砂纸。
+
+1. 在绘图台开题，完成一次用完零件的方块拼图（`layout` 阶段的 `frostedresearch:nesting_pack`）。所有零件都要放入凹槽，可以留空格。拼图不消耗材料。
+2. 在封闭的 5×5×5 实验室内，三张实验桌各放一支电子管、一个铸铁机壳和一个黄铜手部零件。在实验台启动装配，200 游戏刻后消耗三件材料，交付一台机械手。
+3. 回绘图台定稿，解锁机械手和动力臂配方。制作动力臂仍需要精密构件。
 
 ## 委托研究员
 

@@ -11,6 +11,7 @@ import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
 import com.teammoeg.frostedresearch.knowledge.experiment.CircuitQuestion;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenches;
+import com.teammoeg.frostedresearch.knowledge.game.NestingGame;
 import com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval;
 import com.teammoeg.frostedresearch.knowledge.link.LinkMatcher;
 import com.teammoeg.frostedresearch.knowledge.link.TagLookup;
@@ -253,6 +254,10 @@ public final class ElectronTubeContentGameTests {
                 LegacyResearchBridge.claimItemRewards(ResearchDataAPI.getData(player).team(), player, OLD);
                 h.assertTrue(player.getInventory().countItem(AllItems.ELECTRON_TUBE.get()) == 0, "no second tube from finalizing");
                 var handling = service.startResearch(HANDLING).orElseThrow();
+                h.assertTrue(service.experimentRequirement(handling, "assemble").isEmpty()
+                        && !service.requirementsMet(handling), "fit the parts before assembling the Deployer");
+                h.assertTrue(service.recordMinigameWin(handling, "fit_parts", NestingGame.PACK).succeeded()
+                        && service.advanceStage(handling, "layout").succeeded(), "one packing puzzle opens assembly");
                 lab(h, service, handling, "assemble", List.of(AllItems.ELECTRON_TUBE.asStack(),
                         AllBlocks.ANDESITE_CASING.asStack(), AllItems.BRASS_HAND.asStack()), Set.of(), AllBlocks.DEPLOYER.get().asItem());
                 access(h, player, Set.of(ELECTRON), true);
