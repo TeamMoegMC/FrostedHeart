@@ -68,7 +68,7 @@ public class RadiatorLogic extends HeatingLogic<RadiatorLogic, RadiatorState> {
             MinecraftThermalInput.onRadiatorTick(
                     serverLevel,
                     sourcePosition,
-                    sourcePosition.above(2),
+                    sourcePosition.above(3),
                     state.getTempLevel(),
                     hasFuel);
         }

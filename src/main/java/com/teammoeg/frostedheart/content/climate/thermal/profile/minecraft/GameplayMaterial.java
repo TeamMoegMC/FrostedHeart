@@ -35,6 +35,7 @@ import net.minecraft.world.level.block.EndGatewayBlock;
 import net.minecraft.world.level.block.EndPortalBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.LightBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.NetherPortalBlock;
 import net.minecraft.world.level.block.StructureVoidBlock;
 import net.minecraftforge.common.Tags;
@@ -62,6 +63,10 @@ enum GameplayMaterial {
     NO_BODY(0, 0);
 
     enum Trait { INHERIT_AIR, FULL_CONTACT, NO_STATIC_FIRE, REFERENCE_ONLY }
+
+    private static final List<Block> LOOSE_FOLIAGE = List.of(
+            Blocks.GRASS, Blocks.TALL_GRASS, Blocks.FERN, Blocks.LARGE_FERN, Blocks.DEAD_BUSH, Blocks.VINE,
+            Blocks.GLOW_LICHEN, Blocks.HANGING_ROOTS, Blocks.SWEET_BERRY_BUSH, Blocks.COBWEB);
 
     final double capacityJPerK, airBase, solidBase;
     final int ventilationOverride;
@@ -101,13 +106,21 @@ enum GameplayMaterial {
                 Tags.Blocks.STORAGE_BLOCKS_RAW_IRON, Tags.Blocks.STORAGE_BLOCKS_RAW_GOLD,
                 Tags.Blocks.STORAGE_BLOCKS_RAW_COPPER);
         assign(byBlock, GLASS, Tags.Blocks.GLASS, Tags.Blocks.GLASS_PANES);
-        assign(byBlock, INSULATING_FABRIC, BlockTags.LEAVES, BlockTags.SAPLINGS, BlockTags.FLOWERS,
-                BlockTags.REPLACEABLE, BlockTags.WOOL, BlockTags.WOOL_CARPETS);
+        // Loose foliage does not hold heat or block air.
+        assign(byBlock, NO_BODY, BlockTags.FLOWERS, BlockTags.SAPLINGS, BlockTags.REPLACEABLE);
+        for (Block block : LOOSE_FOLIAGE) {
+            byBlock.put(block, NO_BODY);
+        }
+        assign(byBlock, INSULATING_FABRIC, BlockTags.LEAVES, BlockTags.WOOL);
         for (Block block : blocks) {
             if (block instanceof LeavesBlock) byBlock.put(block, INSULATING_FABRIC);
         }
         assign(byBlock, CROP, BlockTags.CROPS);
         byBlock.put(Blocks.SUGAR_CANE, CROP);
+        assign(byBlock, EARTH, BlockTags.SNOW, BlockTags.ICE);
+        for (Block block : blocks) {
+            if (block instanceof LiquidBlock) byBlock.put(block, GENERIC_SOLID);
+        }
 
         // Optional pack assignments take priority over inferred categories.
         override(byBlock, "stone", MASONRY);

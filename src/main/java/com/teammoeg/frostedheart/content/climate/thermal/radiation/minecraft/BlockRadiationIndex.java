@@ -23,7 +23,8 @@ package com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftStateThermalTable;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.RadiationService;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.ThermalMemoryBudget;
-import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPageManager;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.SectionResidencyManager;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.ThermalSectionTracker;
 
 import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
@@ -82,7 +83,7 @@ public final class BlockRadiationIndex
     }
 
     private final ServerLevel level;
-    private final MinecraftPageManager pages;
+    private final SectionResidencyManager residency;
     private final MinecraftStateThermalTable states;
     private final Predicate<BlockState> radiationPredicate;
     private final ThermalMemoryBudget.Reservation reservation;
@@ -123,13 +124,13 @@ public final class BlockRadiationIndex
 
     private BlockRadiationIndex(
             ServerLevel level,
-            MinecraftPageManager pages,
+            SectionResidencyManager residency,
             MinecraftStateThermalTable states,
             ThermalMemoryBudget.Reservation reservation,
             int maximumSections
     ) {
         this.level = Objects.requireNonNull(level, "level");
-        this.pages = Objects.requireNonNull(pages, "pages");
+        this.residency = Objects.requireNonNull(residency, "residency");
         this.states = Objects.requireNonNull(states, "states");
         this.reservation = Objects.requireNonNull(reservation, "reservation");
         this.maximumSections = maximumSections;
@@ -142,7 +143,7 @@ public final class BlockRadiationIndex
 
     public static BlockRadiationIndex tryCreate(
             ServerLevel level,
-            MinecraftPageManager pages,
+            SectionResidencyManager residency,
             MinecraftStateThermalTable states,
             ThermalMemoryBudget dimensionBudget,
             int maximumSections
@@ -150,7 +151,7 @@ public final class BlockRadiationIndex
         ThermalMemoryBudget.Reservation reservation = dimensionBudget.tryReserve(
                 projectedMaximumBytes(maximumSections));
         return reservation == null ? null : new BlockRadiationIndex(
-                level, pages, states, reservation, maximumSections);
+                level, residency, states, reservation, maximumSections);
     }
 
     public static long projectedMaximumBytes(int maximumSections) {
@@ -172,7 +173,7 @@ public final class BlockRadiationIndex
 
     /** Invalidate cached readers of a changed state; no block-type test in the writer. */
     public void onStateChanged(
-            MinecraftPageManager.SectionOwner owner,
+            ThermalSectionTracker owner,
             int localX,
             int localY,
             int localZ
@@ -318,8 +319,7 @@ public final class BlockRadiationIndex
             }
             LevelChunkSection section = chunk.getSections()[sectionIndex];
             if (!section.maybeHas(radiationPredicate)
-                    || pages.loadedSectionOrAttach(
-                            sectionKey, chunk, sectionIndex) == null) {
+                    || residency.attachSectionIfLoaded(sectionKey) == null) {
                 return null;
             }
             state = new SectionState();
@@ -401,8 +401,8 @@ public final class BlockRadiationIndex
                 iterator.remove();
                 continue;
             }
-            MinecraftPageManager.SectionOwner owner =
-                    pages.loadedSectionOrAttach(sectionKey);
+            ThermalSectionTracker owner =
+                    residency.attachSectionIfLoaded(sectionKey);
             if (owner == null || !owner.section().maybeHas(radiationPredicate)) {
                 iterator.remove();
                 synchronized (dirtyLock) {
@@ -469,8 +469,8 @@ public final class BlockRadiationIndex
                 if (dirtyMask == 0L) {
                     continue;
                 }
-                MinecraftPageManager.SectionOwner owner =
-                        pages.loadedSectionOrAttach(sectionKey);
+                ThermalSectionTracker owner =
+                        residency.attachSectionIfLoaded(sectionKey);
                 if (owner == null) {
                     pendingBySection.remove(sectionKey);
                     synchronized (dirtyLock) {
@@ -805,8 +805,11 @@ public final class BlockRadiationIndex
             if (chunk != null) {
                 int index = chunk.getSectionIndexFromSectionY(targetY);
                 if (index >= 0 && index < chunk.getSections().length) {
-                    section = pages.loadedSectionOrAttach(
-                            SectionPos.asLong(targetX, targetY, targetZ), chunk, index).section();
+                    ThermalSectionTracker tracker = residency.attachSectionIfLoaded(
+                            SectionPos.asLong(targetX, targetY, targetZ));
+                    if (tracker != null) {
+                        section = tracker.section();
+                    }
                 }
             }
         } else {
@@ -855,8 +858,11 @@ public final class BlockRadiationIndex
             if (sectionIndex >= 0 && sectionIndex < chunk.getSections().length) {
                 // Cached lava faces depend on these neighbor states as well as
                 // their own Section; observe only neighbors actually read.
-                result = pages.loadedSectionOrAttach(
-                        SectionPos.asLong(targetX, targetY, targetZ), chunk, sectionIndex).section();
+                ThermalSectionTracker tracker = residency.attachSectionIfLoaded(
+                        SectionPos.asLong(targetX, targetY, targetZ));
+                if (tracker != null) {
+                    result = tracker.section();
+                }
             }
         }
         neighborSections[face] = result;

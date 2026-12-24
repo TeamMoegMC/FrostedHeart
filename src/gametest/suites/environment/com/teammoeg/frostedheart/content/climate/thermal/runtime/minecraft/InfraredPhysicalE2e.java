@@ -78,12 +78,12 @@ final class InfraredPhysicalE2e {
         var fields=MinecraftGameplayFields.existing(level);
         if(fields!=null&&!fields.isEmpty())throw new IllegalStateException("Analytic field entered physical scene");
         if(phase==0&&received("physical_baseline")) {
-            for(int x=firstFireX;x<=lastFireX;x++)ContinuousAirProductionGameTests.useItem(level,new BlockPos(x,66,-1),Items.FLINT_AND_STEEL);
+            for(int x=firstFireX;x<=lastFireX;x++)ThermalLoadedWorldGameTests.useItem(level,new BlockPos(x,66,-1),Items.FLINT_AND_STEEL);
             phase=1;
         }
         if(tick%20!=0)return;
-        ContinuousAirProductionGameTests.sampleAt(level,-3.5,67.5,-.5,NEAR);
-        ContinuousAirProductionGameTests.sampleAt(level,-6.5,67.5,-3.5,FAR);
+        ThermalLoadedWorldGameTests.sampleAt(level,-3.5,67.5,-.5,NEAR);
+        ThermalLoadedWorldGameTests.sampleAt(level,-6.5,67.5,-3.5,FAR);
         boolean material=MinecraftThermalInput.sampleMaterialTemperature(level,WALL,MATERIAL);
         double temperature=material?MATERIAL.temperatureC():Double.NaN;
         if(phase>=1&&material)peakMaterial=Math.max(peakMaterial,temperature);
@@ -96,7 +96,7 @@ final class InfraredPhysicalE2e {
         boolean heated=phase>=1&&airHeated&&material&&MATERIAL.source()==MaterialSample.Source.LIVE
                 &&Double.isFinite(baseline)&&temperature>=baseline+.5;
         if(phase==1&&received("physical_heated")) {
-            for(int x=firstFireX;x<=lastFireX;x++)ContinuousAirProductionGameTests.useItem(level,new BlockPos(x,66,-1),Items.IRON_SHOVEL);
+            for(int x=firstFireX;x<=lastFireX;x++)ThermalLoadedWorldGameTests.useItem(level,new BlockPos(x,66,-1),Items.IRON_SHOVEL);
             stopped=tick;stopAir=NEAR.airTemperatureC();phase=2;
         }
         boolean airCooled=phase>=2&&NEAR.airAvailable()&&tick-stopped>=80&&NEAR.airTemperatureC()<stopAir-.05;

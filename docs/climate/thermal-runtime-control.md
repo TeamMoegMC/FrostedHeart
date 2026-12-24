@@ -1,9 +1,61 @@
-# 热模拟运行时：固定温场、输入与保存
+# Thermal Runtime Control: Consolidated Double-Buffered Field, Residency, And Persistence
 
-- Status: `Current for the production fixed-field implementation; retirement validated by full 156/157 plus corrected source-focused 8/8, 157 distinct functional checks; hundred-player performance qualification incomplete`
-- Last verified: `2026-12-04`（竖直空气面三档换热）；`2026-12-03`（材料换热系数复用、按 Brick 扫描相邻面）；`2026-12-02`（通风材料与相邻受热表面）；`2026-11-20`（材料不限层传热与通用边界扩张、待处理几何范围、跨区出口与温区成员）。其余最近核验于 `2026-11-19`（热混合覆盖、驻留通知、几何切点顺序与百人实测）。热源输入截止与存盘判定核验于 `2026-11-18`。自然背景与扩容压力核验于 `2026-11-15`，固定温场主体核验于 `2026-11-14`。
-- Scope: 正式生产运行链路、输入所有权、物理时间、逐格自然背景、查询、热数据v7与关闭恢复。
-- Code anchors: `MinecraftThermalInput.createWorker`、`ThermalDimensionEngine`、`TiledThermalField`、`NaturalProfile`、`NaturalProfiles`、`SpatialSourceIngress`、`SpatialHeatStore`、`SpatialHeatBuffer`、`QueryPublication`、`RegionalCheckpoint`、`AirFieldCheckpoint`、`DormantChunkThermalState`。
+- Status: `Current for the consolidated double-buffered TiledThermalField runtime`
+- Last verified: `2026-12-22`
+- Scope: production single-worker double-buffered `TiledThermalField` execution, anti-thrash `SectionResidencyManager`, `ThermalSourceRegistry` and 4-tier spill, open-sky and lateral far-field cooling, directional phase vetoes, direct queries, and non-blocking v7 chunk saves with a 64 KiB compaction budget
+- Code anchors: `MinecraftThermalInput`, `ThermalDimensionWorker`, `TiledThermalField`, `SectionResidencyManager`, `ThermalSourceRegistry`, `RadiantSurfaceCache`, `ThermalSectionTracker`, `MinecraftEnvironmentCapture`, `MinecraftPhaseController`, `VetoedPhaseMap`, `NaturalProfile`, `NaturalProfiles`, `DormantChunkThermalState`, `AirFieldCheckpoint`, `MaterialSectionState`, `PendingHeatCheckpoint`
+
+## Consolidated Runtime Contract (Current)
+
+### Execution Model and Frame Swap
+
+`MinecraftThermalInput` owns one `TiledThermalField` and one `ThermalDimensionWorker` per active `ServerLevel`. The worker executes `TiledThermalField` steps on the spare frame while the main thread reads the accepted frame directly with no `QueryPublication` copy layer or global read lock.
+
+- **Single-worker cut cadence:** `CUT_INTERVAL_TICKS = 20` (1 logical second). Each `TickPacket` carries immutable emitter snapshots (`ThermalHeatStep`), `PhaseIntent[]` for analytic-floor melting across walls, budgeted dirty sections (`<= 16/cut`), and dirty sky columns (`<= 64/cut`).
+- **Lag clamping without energy loss:** when a worker falls more than `60` ticks behind, simulated `dt` is clamped while queued emitter joules remain conserved.
+- **Non-blocking shutdown and fault recovery:** `close()` never waits on the worker thread; uncommitted joules return to pending (`CutStep.cancel()` / `PendingHeatCheckpoint`), and an abandoned worker cleans up via `TiledThermalField.closeAbandoned()`. `/reload` flushes live heat to dormant, refreshes profiles, and warm-restarts active runtimes.
+
+### Open-Sky Ceiling, Lateral Far-Field, and Wind Scaling
+
+- **Explicit sky height:** each `Tile` stores per-column `byte[256] skyY` (never inferred from `adjacentBase < 0`, so inactive/frozen neighbors above covered bricks never leak heat to the sky).
+- **Open-sky ceiling conductance:** `FHConfig.COMMON.THERMAL_RUNTIME.farFieldConductanceWPerK` defaults to `640.0 W/K` per `32 m^2` (`20.0 W/K` per open-sky air column).
+- **Lateral far-field cooling:** sky-exposed (`localY >= skyY`) air cells on open lateral frontiers (`hasAnyBrickLateral` checking `activeBricks`) exchange with their own natural background at `lateralSkyConductance = airMixingWPerBlockK / 8` (`12.0 W/K` at default `96.0 W/K`), preserving Strang sweep symmetry while keeping indoor and solid frontiers strictly adiabatic.
+- **Wind scaling:** `MinecraftEnvironmentCapture.WIND_GAIN = 1.5` scales open-sky and lateral far-field conductance continuously across `1.0..2.5x` for wind levels `0..100`.
+
+### Anti-Thrash Residency and Worker Summaries
+
+- `TiledThermalField` computes per-brick residency summaries (`brickMaxDepartureC`, `brickFaceMaxDepartureQ`, `phaseBrickMask`) on the worker thread during the step, with a `mutationRevision` fallback when edits occur concurrently.
+- `SectionResidencyManager` protects a 1-brick Chebyshev ring around source seed bricks, expands the frontier into a neighboring brick when a boundary face departs from natural by at least `BASE_ENTER_C = 0.5 C`, raises that threshold to `2.0 C` above 85% and `6.0 C` above 95% of the memory or section budget, releases bricks below `EXIT_C = 0.2 C` after `3` cooldown steps, and evicts the coldest unprotected sections (lowest `max |T - natural|`, no seed or protected bricks) instead of oldest active cabins. Eviction never selects the section it is making room for.
+- `TiledThermalField.grow` initializes newly allocated cells directly in the accepted frame, the same way `admit` does. Grow, `shrink`, and `compact` book the change in owned enthalpy against `externalEnergyJ()`, the same way `retire` does. Dormant air and material restored into those cells right after the grow (`restoreDormantIntoNewBricks`) therefore survive reads, saves, and the next step.
+- `SectionResidencyManager.admitDormantChunk` wakes only bricks with saved air or with material records that `MaterialSectionState.wakeBrickMask()` selects (heating progress or placed hot material), so dormant sensible solids such as cooled `dirt_permafrost` stay in `DormantChunkThermalState` without allocating live bricks. If admission is partial, the loaded chunk enters a deduplicated retry queue. At most 16 deferred chunks return to the normal admission queue per 20 ticks. Unloading removes both entries.
+- A worker restart after failure (`handleWorkerFailure`) closes the old residency manager and rebuilds `MinecraftRadiationOcclusion`, `BlockRadiationIndex`, and `RadiationService` against the new one, releasing the old radiation memory reservations first. It clears `MinecraftEnvironmentCapture` and bumps `infraredEpoch`. A closed `SectionResidencyManager` refuses to attach trackers.
+- `MinecraftRadiationOcclusion` tracks at most `3,200` section revisions for trace witnesses. `MinecraftThermalInput.onChunkUnload` drops the unloaded chunk's sections from that table, and `onChunkLoad` bumps the revision of sections it still tracks.
+
+### Directional Phase Waiting and Bounded Veto Re-Arming
+
+- All four permanent phase vetoes in `MinecraftPhaseController` (`randomTickSpeed <= 0`, `guaranteedFloor >= transitionTempC`, minimum height, excluded biome) clamp enthalpy `H` at `targetEnthalpyJ` and set a per-frame `Frame.vetoed` bit.
+- `TiledThermalField` enforces directional `waiting` with exact pair conservation and 2% release hysteresis (`WAITING_RELEASE_PROGRESS = 0.98D`): flux into the completed transition direction is blocked, while warming/cooling retreat out of the plateau remains smooth with no temperature discontinuity.
+- `VetoedPhaseMap` (main thread, bounded primitive arrays capped at `16,384` entries) probes vetoed positions round-robin (`<= 16` real probes per cut, scanning at most `256` slots so entries still inside the grace window do not use up the probe budget), re-arms immediately on `ThermalAnalyticFieldIndex.revision()` or `RULE_RANDOMTICKING` epoch changes, and requires a 2-cut grace window before committing so 1-tick floor lapses do not flash-freeze water. Mutation (`8/tick`, changed only) and probe (`64/tick`) budgets are decoupled.
+
+### Phase Request Queues and Cold Admission
+
+- `MinecraftPhaseController` keeps persistent `pendingHeating` and `pendingCooling` queues (`QUEUE_CAP_PER_BRANCH = 256` each) deduplicated through `queuedPositions`. Each cut tops up only the free slots through the bounded `TiledThermalField.collectCompletedPhaseRequests` overload, which sweeps `ordered` in rounds of `PER_TILE_PER_ROUND = 8` requests per tile from a per-branch section-key cursor, so no section is skipped and one heavily melting section still fills the whole budget. `tick` spends `3/4` of `maximumPerTick` (`6` of `8`) on heating and the rest on cooling, with unused budget rolling over, so bulk freezing ground never starves snow melting beside a fire. Requests kept across cuts are re-validated in `apply`.
+- An untracked cold cell admitted below its cooling transition temperature (for example `dirt` below `-10 C` or `water` below `-5 C`) starts in the `SENSIBLE` branch with the per-cell `Frame.ambientPassive` bit set, and the solver evaluates it with `MaterialThermalLaw.withoutCooling()`. It therefore does not release a phantom latent plateau into its neighbors. The bit clears once the cell warms past the cooling source enthalpy, after which it freezes physically across its real plateau. A random tick on an `ambientPassive` cell converts it at ambient through `Change.GAMEPLAY` with no injected energy, matching unadmitted terrain. For the same reason `MaterialSectionState.captureCells` stores no record for such a cell (`MaterialThermalLaw.isPassiveCold`): stored records below freezing pay their latent heat, and a released brick would come back at the freezing plateau and wake its neighbors. A conversion whose enthalpy is already past the transition target keeps its temperature instead of jumping.
+
+### Non-Blocking v7 Chunk Saves With A 64 KiB Compaction Budget
+
+- `onChunkDataSave` and `checkpointAllForStop` overlay the accepted frame (plus newer block edits) onto `DormantChunkThermalState` on the main thread with zero worker waits and are guarded against uncaught exceptions so vanilla chunk saves are never lost.
+- `DormantChunkThermalState.encode` estimates the uncompressed thermal NBT size per chunk. At or below `MAX_CHUNK_NBT_BYTES = 65,536` the normal v7 payload is written. Larger payloads use `encodeWithinBudget`; the budget is a target, not a hard cap or the final size on disk.
+- `compactAirEntry` projects each Brick mean from its own sample tick to the Section save tick using the configured dormant air rate and saved Section background. It stores one signed residual per Brick in steps of 1/16 °C, dropping within-Brick gradients. `mergeAir` expands retained residuals only on mixed-format partial writes.
+- If still over budget, drop sensible materials below 10 K departure first, then those at or above 10 K, lowest absolute stored energy relative to the reference background first within each tier. Non-sensible branches, latent transitions, `BlockTags.CROPS`, sugar cane, air means and pending heat are protected even if they exceed the target. Retained material records keep their own sample ticks.
+- The serialized `PendingHeatCheckpoint` includes live and cold pending heat. Only the in-memory cache is reset to `coldPending` after encoding.
+- `onChunkUnload` checks `LevelChunk` identity (`current == chunk`) before removing tracked state so late unloads of replaced chunks never wipe a reloaded chunk, and marks unloaded chunks dirty (`setUnsaved(true)`) before retirement.
+
+---
+
+## Historical Pre-Consolidation Reference (2026-11 to 2026-12-04)
+
+The sections below retain the historical notes from the earlier `ThermalDimensionEngine` / `SpatialHeatStore` / `QueryPublication` architecture for reference; the current production contract is defined above.
 
 ## 正式入口与数值状态
 

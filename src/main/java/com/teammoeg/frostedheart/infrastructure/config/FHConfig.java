@@ -258,6 +258,7 @@ public class FHConfig {
 			public final ForgeConfigSpec.DoubleValue radiationReferenceTemperatureC;
 			public final ForgeConfigSpec.DoubleValue fireRadiantPowerW;
 			public final ForgeConfigSpec.DoubleValue dormantTemperatureHalfLifeSeconds;
+			public final ForgeConfigSpec.DoubleValue dormantPhaseMaterialHalfLifeSeconds;
 
 			ThermalRuntime(ForgeConfigSpec.Builder builder) {
 				builder.comment(
@@ -286,8 +287,8 @@ public class FHConfig {
 					.comment("Enable the local 4x air mixing boost around eligible heat source outlets.")
 					.define("enableHeatSourceAirMixing", true);
 				farFieldConductanceWPerK = builder
-					.comment("Base conductance from exposed Air boundaries to natural temperature in W/K.")
-					.defineInRange("farFieldConductanceWPerK", 7_747.2298793470545D, 0.001D, 1.0e9D);
+					.comment("Base conductance from exposed Air boundaries to natural temperature in W/K (divided by 32 m^2 reference opening area; default 640 gives 20 W/K per open-sky face).")
+					.defineInRange("farFieldConductanceWPerK", 640.0D, 0.001D, 1.0e9D);
 				campfirePowerW = builder
 					.comment("Total thermal power of a lit campfire in W.")
 					.defineInRange("campfirePowerW", 8_000.0D, 0.0D, 1.0e9D);
@@ -310,8 +311,11 @@ public class FHConfig {
 					.comment("Direct radiant power of an ordinary fire block in W.")
 					.defineInRange("fireRadiantPowerW", 1_000.0D, 0.0D, 1.0e9D);
 				dormantTemperatureHalfLifeSeconds = builder
-					.comment("Sensible temperature half-life in game seconds for dormant Air and materials approaching natural temperature. Material latent heat is retained; no offline source simulation.")
-					.defineInRange("dormantTemperatureHalfLifeSeconds", 30.0D, 1.0D, 604_800.0D);
+					.comment("Sensible temperature half-life in game seconds for dormant Air, pending heat, and non-phase solid materials approaching natural temperature. Material latent heat is retained; no offline source simulation.")
+					.defineInRange("dormantTemperatureHalfLifeSeconds", 1_800.0D, 1.0D, 604_800.0D);
+				dormantPhaseMaterialHalfLifeSeconds = builder
+					.comment("Temperature and latent-progress half-life in game seconds for dormant phase-active materials (ice, thin ice, water, snow, icicles, lava, magma, and latent transition plateaus) and thin-ice cold crack repair.")
+					.defineInRange("dormantPhaseMaterialHalfLifeSeconds", 30.0D, 1.0D, 604_800.0D);
 				builder.pop();
 			}
 		}

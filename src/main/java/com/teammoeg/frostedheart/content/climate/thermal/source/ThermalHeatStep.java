@@ -15,6 +15,9 @@ public interface ThermalHeatStep {
     int face(int slot);
     double joules(int slot);
     double pendingJoules(int slot);
+    default boolean deferrable(int slot) {
+        return true;
+    }
     void defer(int slot, double joules);
     void commit();
     void cancel();

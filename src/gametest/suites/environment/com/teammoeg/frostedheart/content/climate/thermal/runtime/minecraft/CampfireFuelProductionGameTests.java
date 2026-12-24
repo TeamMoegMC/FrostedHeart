@@ -36,9 +36,9 @@ public final class CampfireFuelProductionGameTests {
     private static volatile CookingObservation cookingObservation;
 
     @GameTest(template = "phase0a_empty", batch = "campfire_countdown", timeoutTicks = 1400)
-    public static void realSticksCookFoodAndExtinguishAfterTheLastFuelTick(GameTestHelper helper) throws java.io.IOException {
-        ContinuousAirPrecisionProductionGameTests.restoreReferenceClimate(helper, true);
+    public static void realSticksCookFoodAndExtinguishAfterTheLastFuelTick(GameTestHelper helper) {
         var level = helper.getLevel();
+        MinecraftThermalInput.closeActiveLevel(level);
         BlockPos relativeFire = new BlockPos(8, 2, 8);
         BlockPos fire = helper.absolutePos(relativeFire);
         placeFire(helper, fire, new ItemStack(Items.STICK, 3));
@@ -60,7 +60,7 @@ public final class CampfireFuelProductionGameTests {
         int[] previousFuel = {-1}, zeroObserved = {-1};
         boolean[] previousLit = {true};
         var air = new com.teammoeg.frostedheart.content.climate.thermal.query.ThermalEnvironmentSample();
-        ContinuousAirProductionTiming.eachTick(helper, initial + 40, elapsed -> {
+        eachTick(helper, initial + 40, elapsed -> {
             int remaining = ((ICampfireExtra) level.getBlockEntity(fire)).getLifeTime();
             boolean lit = level.getBlockState(fire).getValue(CampfireBlock.LIT);
             if (previousFuel[0] >= 0) {
@@ -143,7 +143,7 @@ public final class CampfireFuelProductionGameTests {
                     FHMain.LOGGER.info("THERMAL_CAMPFIRE_FUEL_DISK,savedFuelTicks={},unloadedFuelTicks={},loadedFuelTicks={},liveFuelTicks={},loadedElapsedTicks={}",
                             disk.savedFuel, disk.unloadedFuel, disk.loadedFuel, live, elapsedLoaded);
                     observation = null;
-                    ContinuousAirProductionGameTests.useItem(helper, fire, Items.IRON_SHOVEL);
+                    ThermalLoadedWorldGameTests.useItem(helper, fire, Items.IRON_SHOVEL);
                     level.setChunkForced(fire.getX() >> 4, fire.getZ() >> 4, false);
                 }).thenSucceed();
     }
@@ -159,7 +159,14 @@ public final class CampfireFuelProductionGameTests {
         helper.assertTrue(handler.insertItem(0, fuel, false).isEmpty(), "Real fuel capability must consume the actual items");
         helper.assertTrue(((ICampfireExtra) level.getBlockEntity(fire)).getLifeTime() == expected,
                 "Actual item burn time determines fuel, with the existing multiplier");
-        ContinuousAirProductionGameTests.useItem(helper, fire, Items.FLINT_AND_STEEL);
+        ThermalLoadedWorldGameTests.useItem(helper, fire, Items.FLINT_AND_STEEL);
+    }
+
+    private static void eachTick(GameTestHelper helper, int totalTicks, java.util.function.IntConsumer action) {
+        for (int elapsed = 1; elapsed <= totalTicks; elapsed++) {
+            int tick = elapsed;
+            helper.runAfterDelay(tick, () -> action.accept(tick));
+        }
     }
 
     @SubscribeEvent

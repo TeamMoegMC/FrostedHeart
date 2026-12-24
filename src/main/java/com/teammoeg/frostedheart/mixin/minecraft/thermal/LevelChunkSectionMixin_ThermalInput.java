@@ -17,12 +17,11 @@
  *
  */
 
-/* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.mixin.minecraft.thermal;
 
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
-import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPageManager;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftThermalSectionAttachment;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.ThermalSectionTracker;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import org.spongepowered.asm.mixin.Mixin;
@@ -35,17 +34,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class LevelChunkSectionMixin_ThermalInput
         implements MinecraftThermalSectionAttachment {
     @Unique
-    private volatile MinecraftPageManager.SectionOwner frostedheart$thermalInputOwner;
+    private volatile ThermalSectionTracker frostedheart$thermalInputOwner;
 
     @Override
-    public MinecraftPageManager.SectionOwner frostedheart$getThermalInputOwner() {
+    public ThermalSectionTracker frostedheart$getThermalInputOwner() {
         return frostedheart$thermalInputOwner;
     }
 
     @Override
-    public void frostedheart$setThermalInputOwner(
-            MinecraftPageManager.SectionOwner owner
-    ) {
+    public void frostedheart$setThermalInputOwner(ThermalSectionTracker owner) {
         frostedheart$thermalInputOwner = owner;
     }
 
@@ -57,10 +54,9 @@ public abstract class LevelChunkSectionMixin_ThermalInput
             int x, int y, int z, BlockState newState, boolean useLocks,
             CallbackInfoReturnable<BlockState> callback) {
         BlockState previous = callback.getReturnValue();
-        var owner = frostedheart$thermalInputOwner;
+        ThermalSectionTracker owner = frostedheart$thermalInputOwner;
         if (owner != null && previous != newState) {
-            MinecraftThermalInput.onSectionSetBlockState(
-                    owner, x, y, z, previous, newState);
+            MinecraftThermalInput.onSectionSetBlockState(owner, x, y, z, previous, newState);
         }
     }
 }

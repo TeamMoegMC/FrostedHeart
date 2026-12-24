@@ -58,8 +58,8 @@ public final class MinecraftStateThermalTable {
         }
         occlusionBySignature = new byte[builder.directOcclusion.size()];
         for (int index = 0; index < occlusionBySignature.length; index++) {
-            occlusionBySignature[index] =
-                    builder.directOcclusion.get(index) == 1 ? (byte) 1 : 0;
+            byte direct = builder.directOcclusion.get(index);
+            occlusionBySignature[index] = direct >= 0 ? direct : 0;
         }
         if (builder.radiationEnabled && builder.radiationModes.size() > 1) {
             radiationProfileByExtended = builder.extendedRadiationProfiles.stream()
@@ -133,17 +133,22 @@ public final class MinecraftStateThermalTable {
         return radiationProfileIdFromCode(code(state)) != 0;
     }
 
-    public boolean blocksRadiationFromCode(int code) {
+    public byte occlusionModeFromCode(int code) {
         if (code >= 0) {
             return code < occlusionBySignature.length
-                    && occlusionBySignature[code] != 0;
+                    ? occlusionBySignature[code] : 0;
         }
         if (code == UNRESOLVED_CODE) {
-            return false;
+            return 0;
         }
         int extended = ~code;
         return extended < occlusionByExtended.length
-                && occlusionByExtended[extended] != 0;
+                ? occlusionByExtended[extended] : 0;
+    }
+
+    public boolean blocksRadiationFromCode(int code) {
+        return occlusionModeFromCode(code)
+                == com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft.MinecraftRadiationOcclusion.OCCLUSION_FULL_OPAQUE;
     }
 
     public byte radiationMode(int profileId) {
@@ -164,8 +169,8 @@ public final class MinecraftStateThermalTable {
                 || oldSignature != newSignature
                 ? MinecraftThermalProfiles.TOPOLOGY_MUTATION : 0;
         if (oldSignature == newSignature
-                && blocksRadiationFromCode(oldCode)
-                        != blocksRadiationFromCode(newCode)) {
+                && occlusionModeFromCode(oldCode)
+                        != occlusionModeFromCode(newCode)) {
             flags |= MinecraftThermalProfiles.OCCLUSION_MUTATION;
         }
         return flags;
@@ -217,7 +222,7 @@ public final class MinecraftStateThermalTable {
                 BlockState state,
                 int signatureId,
                 int radiationProfileId,
-                boolean blocksRadiation
+                byte occlusionMode
         ) {
             int stateId = Block.BLOCK_STATE_REGISTRY.getId(state);
             if (stateId < 0) {
@@ -226,7 +231,7 @@ public final class MinecraftStateThermalTable {
             ensureStateCapacity(stateId + 1);
             maximumStateId = Math.max(maximumStateId, stateId);
             boolean directOcclusionMatches = registerDirectOcclusion(
-                    signatureId, blocksRadiation);
+                    signatureId, occlusionMode);
             if (radiationProfileId == 0 && directOcclusionMatches) {
                 stateCodes[stateId] = signatureId >= 0
                         ? signatureId : UNRESOLVED_CODE;
@@ -235,7 +240,7 @@ public final class MinecraftStateThermalTable {
             ExtendedSemantics semantics = new ExtendedSemantics(
                     signatureId,
                     radiationProfileId,
-                    blocksRadiation);
+                    occlusionMode);
             Integer extended = extendedIds.get(semantics);
             if (extended == null) {
                 extended = extendedSignatures.size();
@@ -246,7 +251,7 @@ public final class MinecraftStateThermalTable {
                 extendedIds.put(semantics, extended);
                 extendedSignatures.add(signatureId);
                 extendedRadiationProfiles.add(radiationProfileId);
-                extendedOcclusion.add((byte) (blocksRadiation ? 1 : 0));
+                extendedOcclusion.add(occlusionMode);
             }
             stateCodes[stateId] = ~extended;
         }
@@ -272,28 +277,27 @@ public final class MinecraftStateThermalTable {
 
         private boolean registerDirectOcclusion(
                 int signatureId,
-                boolean blocksRadiation
+                byte occlusionMode
         ) {
             if (signatureId < 0) {
-                return !blocksRadiation;
+                return occlusionMode == 0;
             }
             while (directOcclusion.size() <= signatureId) {
                 directOcclusion.add((byte) -1);
             }
-            byte encoded = (byte) (blocksRadiation ? 1 : 0);
             byte current = directOcclusion.get(signatureId);
             if (current == -1) {
-                directOcclusion.set(signatureId, encoded);
+                directOcclusion.set(signatureId, occlusionMode);
                 return true;
             }
-            return current == encoded;
+            return current == occlusionMode;
         }
     }
 
     private record ExtendedSemantics(
             int signatureId,
             int radiationProfileId,
-            boolean blocksRadiation
+            byte occlusionMode
     ) {
     }
 }

@@ -160,11 +160,11 @@ public final class InfraredBandwidthGameTests {
             var previous=MinecraftThermalInput.dormantState(chunk);
             var stored=new DormantChunkThermalState(chunk.getMinSection(),chunk.getSections().length);
             try {
-                stored.replaceMaterials(scene.p.getY()>>4,ThermalMaterialBehaviorGameTests.storedBrick(helper,scene.p,60));
+                stored.replaceMaterials(scene.p.getY()>>4,ThermalStoredFixtureSupport.storedBrick(helper,scene.p,60));
                 MinecraftThermalInput.setDormantState(chunk,stored);
                 var view=new View(scene.player);
                 poll(view,true,new Traffic());
-                stored.replaceMaterials(scene.p.getY()>>4,ThermalMaterialBehaviorGameTests.storedBrick(helper,scene.p,80));
+                stored.replaceMaterials(scene.p.getY()>>4,ThermalStoredFixtureSupport.storedBrick(helper,scene.p,80));
                 var traffic=new Traffic();
                 var changed=poll(view,false,traffic);
                 traffic.report("material-change-under-field");

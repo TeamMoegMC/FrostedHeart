@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.content.climate.snowyleaves;
 import static com.teammoeg.frostedheart.content.climate.WorldTemperature.BlockTemperatureUse.SURROUNDINGS;
 
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
@@ -113,14 +114,14 @@ public final class SnowyLeafRules {
             if (cap <= SnowyLeaves.MIN_TIER) {
                 return SnowyLeaves.MIN_TIER;
             }
-            double tempC = WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS);
+            double tempC = warmerOfLeafAndAir(level, chunk, pos);
             if (tempC < SnowyLeaves.ACCUMULATE_TEMP_C) {
                 return SnowyLeaves.MIN_TIER + 1;
             }
             return SnowyLeaves.MIN_TIER;
         }
 
-        double tempC = WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS);
+        double tempC = warmerOfLeafAndAir(level, chunk, pos);
         if (tempC >= SnowyLeaves.MELT_TEMP_C) {
             return currentTier - 1;
         }
@@ -154,6 +155,13 @@ public final class SnowyLeafRules {
         }
         level.setBlock(pos, SnowyLeaves.withTier(state, nextTier), SnowyLeaves.SILENT_CLIENT_UPDATE_FLAGS);
         return true;
+    }
+
+    /** Radiation can warm a leaf while the air next to it stays cold. */
+    private static double warmerOfLeafAndAir(ServerLevel level, LevelChunk chunk, BlockPos pos) {
+        double airC = WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS);
+        double leafC = MinecraftThermalInput.materialTemperature(level, chunk, pos, null);
+        return Double.isFinite(leafC) ? Math.max(leafC, airC) : airC;
     }
 
     private static BlockState getBlockStateInChunk(LevelChunk chunk, int localX, int y, int localZ) {

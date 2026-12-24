@@ -15,8 +15,7 @@ public final class ThermalRetentionPolicy {
     }
 
     public static boolean retains(MaterialThermalLaw law, double energyJ, byte branch, double naturalC) {
-        var transition = law.transition(branch);
-        return transition != null && transition.progress(energyJ) > 0
+        return DormantThermalCooling.isMidTransition(law, energyJ, branch)
                 || retains(law.temperatureC(energyJ, branch) - naturalC);
     }
 }

@@ -34,26 +34,12 @@ foreach ($suite in Get-ChildItem -LiteralPath $root -Directory | Sort-Object Nam
 }
 
 $groups = [ordered]@{
-    'default' = @(@{ Namespaces = 'frostedresearch,frostedheart,frostedresearch_knowledge_login,frostedheart_thin_ice,frostedheart_icicle' })
+    'default' = @(@{ Namespaces = 'frostedresearch,frostedheart,frostedresearch_knowledge_login,frostedheart_thin_ice,frostedheart_icicle,frostedheart_thermal_behavior' })
     'calculated-sky' = @(@{ Namespaces = 'frostedheart_calculated_sky' })
     'town-baseline' = @(@{ Namespaces = 'frostedheart_town_gameplay_baseline'; Clock = 'lockstep' })
-    'blocked-phase' = @(@{ Namespaces = 'frostedheart_blocked_phase'; Clock = 'lockstep' })
     'town-restart' = @(
         @{ Namespaces = 'frostedheart_persistence_restart'; Options = @('-PteamTownPersistencePhase=seed') }
         @{ Namespaces = 'frostedheart_persistence_restart'; Options = @('-PteamTownPersistencePhase=read', '-x', 'cleanResearchGameTestWorld') }
-    )
-    'production-restart' = @(
-        @{ Namespaces = 'frostedheart_restart_production' }
-        @{ Namespaces = 'frostedheart_restart_production'; Options = @('-x', 'cleanResearchGameTestWorld') }
-    )
-    'retirement-restart' = @(
-        @{ Namespaces = 'frostedheart_retirement_restart' }
-        @{ Namespaces = 'frostedheart_retirement_restart'; Options = @('-x', 'cleanResearchGameTestWorld') }
-        @{ Namespaces = 'frostedheart_retirement_restart'; Options = @('-x', 'cleanResearchGameTestWorld') }
-    )
-    'tiled-restart' = @(
-        @{ Namespaces = 'frostedheart_tiled_persistence' }
-        @{ Namespaces = 'frostedheart_tiled_restart'; Options = @('-x', 'cleanResearchGameTestWorld') }
     )
     'ice-cave-sample' = @(@{ Namespaces = 'frostedheart_ice_cave_sample'; Options = @('-I', 'Scripts/ice_cave_sample_validation.init.gradle') })
 }

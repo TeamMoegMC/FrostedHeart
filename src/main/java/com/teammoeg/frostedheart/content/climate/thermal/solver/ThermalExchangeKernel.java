@@ -119,40 +119,70 @@ public final class ThermalExchangeKernel {
             boolean secondWaiting, double conductance, double duration, double backgroundOffsetC,
             MutableMaterialPairResult out) {
         int updates = 0;
-        if (conductance != 0 && !firstWaiting && !secondWaiting) {
+        if (conductance != 0) {
             double remaining = duration;
             for (int segment = 0; segment < 6 && remaining > 0; segment++) {
                 double delta = first.temperatureC(firstJ, firstBranch) - second.temperatureC(secondJ, secondBranch)
                         - backgroundOffsetC;
-                if (delta == 0) break;
+                if (delta == 0) {
+                    break;
+                }
                 double direction = Math.signum(delta);
-                firstBranch = first.selectBranch(firstJ, firstBranch, -direction);
-                secondBranch = second.selectBranch(secondJ, secondBranch, direction);
-                double limit = Math.min(first.energyLimitJ(firstJ, firstBranch, -direction),
-                        second.energyLimitJ(secondJ, secondBranch, direction));
-                if (limit == 0) break;
+                byte nextFirstBranch = first.selectBranch(firstJ, firstBranch, -direction);
+                byte nextSecondBranch = second.selectBranch(secondJ, secondBranch, direction);
+                double limit = Math.min(first.energyLimitJ(firstJ, nextFirstBranch, -direction),
+                        second.energyLimitJ(secondJ, nextSecondBranch, direction));
+                if (limit == 0) {
+                    break;
+                }
+                boolean keepFirstWaiting = firstWaiting && nextFirstBranch == firstBranch;
+                boolean keepSecondWaiting = secondWaiting && nextSecondBranch == secondBranch;
+                firstBranch = nextFirstBranch;
+                secondBranch = nextSecondBranch;
                 delta = first.temperatureC(firstJ, firstBranch) - second.temperatureC(secondJ, secondBranch)
                         - backgroundOffsetC;
-                if (delta == 0 || Math.signum(delta) != direction) break;
+                if (delta == 0 || Math.signum(delta) != direction) {
+                    break;
+                }
                 double slope = first.slopeKPerJ(firstJ, firstBranch) + second.slopeKPerJ(secondJ, secondBranch);
-                double requested = slope == 0 ? Math.abs(delta) * conductance * remaining
-                        : Math.abs(delta) / slope * out.relaxation(conductance * slope * remaining);
+                double absDelta = Math.abs(delta);
+                double requested = slope == 0 ? absDelta * conductance * remaining
+                        : absDelta / slope * out.relaxation(conductance * slope * remaining);
                 double transferred = Math.min(requested, limit);
-                if (transferred == 0) break;
-                firstJ -= direction * transferred; secondJ += direction * transferred; updates++;
+                if (transferred == 0) {
+                    break;
+                }
+                firstJ -= direction * transferred;
+                secondJ += direction * transferred;
+                updates++;
                 var a = first.transition(firstBranch);
                 var b = second.transition(secondBranch);
-                firstWaiting |= a != null && a.complete(firstJ);
-                secondWaiting |= b != null && b.complete(secondJ);
-                if (transferred == requested || firstWaiting || secondWaiting) break;
-                double elapsed = slope == 0 ? transferred / (conductance * Math.abs(delta))
-                        : -Math.log1p(-transferred * slope / Math.abs(delta)) / (conductance * slope);
+                firstWaiting = a != null && a.stillWaiting(firstJ, keepFirstWaiting);
+                secondWaiting = b != null && b.stillWaiting(secondJ, keepSecondWaiting);
+                if (transferred == requested) {
+                    break;
+                }
+                double elapsed = relaxSegmentElapsedSeconds(absDelta, slope, conductance, transferred);
                 remaining = Math.max(0, remaining - elapsed);
             }
         }
         out.firstJ = firstJ; out.secondJ = secondJ;
         out.firstBranch = firstBranch; out.secondBranch = secondBranch;
         out.firstWaiting = firstWaiting; out.secondWaiting = secondWaiting; out.updates = updates;
+    }
+
+    public static double relaxSegmentRequestedJ(double absDelta, double slope, double conductance, double remainingSeconds) {
+        if (slope == 0.0D) {
+            return absDelta * conductance * remainingSeconds;
+        }
+        return absDelta / slope * -Math.expm1(-conductance * slope * remainingSeconds);
+    }
+
+    public static double relaxSegmentElapsedSeconds(double absDelta, double slope, double conductance, double transferredJ) {
+        if (slope == 0.0D) {
+            return transferredJ / (conductance * absDelta);
+        }
+        return -Math.log1p(-transferredJ * slope / absDelta) / (conductance * slope);
     }
 
     /** Generic pair path using arena-owned inverse capacities. */

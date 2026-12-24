@@ -1,0 +1,60 @@
+# Thermal Runtime Consolidation, Bounded Residency, Spill Routing, Hemisphere Surface Radiation, And Open-Sky Calibration
+
+- Time: `2026-12-20 17:35:00 +0200`
+- Author: `Gemini 4 Neon, supervised by empireu (outside contributor)`
+- Status: `done` (implemented, compiled, invariant/GameTest-verified, and 100-player 1200 s soak verified; `runClient` visual walkthrough pending).
+- Scope:
+  - Added: `ThermalDimensionWorker`, `SectionResidencyManager`, `ThermalSourceRegistry`, `ThermalHeatStep`, `ThermalSectionTracker`, `VetoedPhaseMap`, `RadiantSurfaceCache`, `ThermalLoadTelemetry`, `MinecraftThermalLoadTelemetryBridge`, `frostedheart_thermal_behavior` GameTest suite, `validateThermalInvariants` headless verification task, programmatic `snow_layer_1..8` state-transition recipes, `diary/2026-12-20_17-35-00_thermal-runtime-consolidation-and-gameplay-features.md`
+  - Modified: `TiledThermalField`, `ThermalExchangeKernel`, `MinecraftThermalInput`, `MinecraftThermalEvents`, `MinecraftEnvironmentCapture`, `MinecraftPhaseController`, `MinecraftThermalProfiles`, `StateStaticThermalResolver`, `ThermalSignatureTable`, `MinecraftMaterialLawCompiler`, `MinecraftRadiationOcclusion`, `RadiationService`, `BlockRadiationIndex`, `ThermalAnalyticFieldIndex`, `DormantChunkThermalState`, `DormantThermalCooling`, `DormantThermalMaintenance`, `ThermalRetentionPolicy`, `MaterialSectionState`, `PendingHeatCheckpoint`, `InfraredCapture`, `RadiatorLogic`, `ThinIcePhaseData`, `FHConfig`, `FHRecipeCachingReloadListener`, `FHRecipeProvider`, `ThermalNetworkLoadServer`, living docs under `docs/climate/`
+  - Removed: retired regional arena, `QueryPublication`, `ThermalWorkerPool`, `ThermalDimensionEngine`, `TopologyUpdatePlanner`, `AirRouteCompiler`, multi-stage source ingress/ledger layers, unreachable dead code, and reflection-coupled white-box tests
+
+## Completed
+
+**Why.** The previous server-side thermal runtime spanned ~39.8k production LOC across overlapping regional arena, topology compilation, worker-pool mailbox, multi-stage source ledger, and publication copy layers. Under 100-player server load, it allocated ~8.8 MiB/s on the worker, peaked at ~122 MiB of accounted thermal memory, stalled main-thread chunk saves (`5.35 s` cumulative wait), and suffered from several gameplay and lifecycle issues: blocked stove/radiator outlets losing power or hitting runaway temperatures, campfires failing to melt snow layer-by-layer, open-sky conductance set too high (`242.1 W/K`), unloaded cabins cooling on the same 30 s half-life as dormant phase materials, and permanent phase vetoes risking temperature discontinuities or starvation.
+
+**What changed.**
+- **Lifecycle, profile, radiation, and indexing hardening:**
+  - Guarded `MinecraftThermalEvents.onChunkDataSave` against uncaught exceptions, fixed `MinecraftThermalInput.onChunkUnload` to verify `LevelChunk` identity (`current == chunk`) before removing tracked state, added `isSameThread()` fallback on `readMaterial` and atomic/MPSC resync on off-thread block writes, bounded worker-failure shutdown waits, and updated `FHRecipeCachingReloadListener` to flush live heat to dormant and warm-restart active runtimes on `/reload`.
+  - Fixed `MinecraftThermalProfiles.classify` ordering (`LiquidBlock`/snow/ice before `BlockTags.REPLACEABLE`), separated material body from `airPermeability`, added explicit `FenceGateBlock` handling, and included quantized `(airPermeability, floorConductanceScale)` in `ThermalSignatureTable.contactKey` so carpets, open doors, iron bars, and plain air never alias in `TiledThermalField`'s 8-slot contact cache.
+  - Programmatically generated 8 exact-state `snow_layer_1..8` recipes in `FHRecipeProvider` (`capacity = 90 * L J/K`, `enthalpy_offset = 4,500 * (8 - L)`, `latent = 4,500 J/layer`, directional `face_conductance_w_per_k`, `layers = L -> L - 1` at `0 C`), validated edges in `MinecraftMaterialLawCompiler.compileEdge`, unified plateau-clamped `expm1`/`log1p` exchange onto `ThermalExchangeKernel.relaxSegment`, implemented 2-bit per-state occlusion in `MinecraftRadiationOcclusion` (removing the 64-slot radiation cutoff), and spatially bucketed `ThermalAnalyticFieldIndex` while preserving exact mode/priority/key order.
+- **Consolidated double-buffered `TiledThermalField` runtime:**
+  - Replaced the regional arena, `QueryPublication`, `ThermalWorkerPool`, `ThermalDimensionEngine`, `TopologyUpdatePlanner`, `AirRouteCompiler`, and multi-stage source ledger with one `ThermalDimensionWorker` per active `ServerLevel` stepping a double-buffered `TiledThermalField` on the spare frame and swapping to the accepted frame on main-thread commit.
+  - Shared `int[] signatures` copy-on-write across frames, dropped spare-frame `materialGenerations`, corrected `tileBytes` accounting for lazy `requests[]` and `Frame.vetoed`, stored explicit per-column `byte[256] skyY` on each `Tile`, and moved per-brick residency summaries (`brickMaxDepartureC`, `brickFaceMaxDepartureQ`, `phaseBrickMask`) onto the worker thread.
+  - Added anti-thrash `SectionResidencyManager` (1-brick Chebyshev ring protection around source seed bricks, `0.5 C` boundary-face expansion threshold raised to `2.0 C` above 85% and `6.0 C` above 95% budget, `0.2 C` exit with a 3-step cooldown, and coldest-outer-plume eviction), viewer-scoped `InfraredCapture`, and non-blocking v7 chunk saves (lossless `<= 16,384 B`, progressive projection + native v7 quantized air + chunk-wide tiered material pruning above `16,384 B`, preserving full v7 compatibility).
+- **Gameplay features on the consolidated core:**
+  - **Directional `waiting` and bounded phase vetoes:** clamped enthalpy at `targetEnthalpyJ` across all four permanent vetoes (`randomTickSpeed <= 0`, `guaranteedFloor >= transitionTempC`, min height, excluded biome), enforced directional `waiting` with 2% release hysteresis (`WAITING_RELEASE_PROGRESS = 0.98D`), and added bounded main-thread `VetoedPhaseMap` (cap `16,384`, `<= 16/cut` round-robin probes, 2-cut grace window, immediate re-arm on `ThermalAnalyticFieldIndex.revision()` or `RULE_RANDOMTICKING` epoch bump) with decoupled mutation (`8/tick`) and probe (`64/tick`) budgets.
+  - **Decoupled dormant half-lives:** split `dormantTemperatureHalfLifeSeconds` (`1,800.0 s` for sensible air, pending heat, and non-phase solids) from `dormantPhaseMaterialHalfLifeSeconds` (`30.0 s` for phase-capable materials, latent plateaus, and `ThinIcePhaseData` cold crack repair) with versioned COMMON config migration (`v1 -> v2`) preserving custom values.
+  - **4-tier blocked-outlet spill and radiator anchor:** centralized `resolveSpillTier` in `ThermalSourceRegistry` (primary air -> cardinal side air / orthogonal generator air -> diagonal eave above sub-half-height snow/slab -> non-deferred Tier-4 solid fallback with `300.0 C` ceiling and `500.0 W/target` shared-target water-fill cap; `STOVE` `allowAirMixing = false` preserved) and simplified `RadiatorLogic` to target canonical `sourcePosition.above(3)`.
+  - **Hemisphere surface radiation (`RadiantSurfaceCache`):** added main-thread `r <= 5` (`11 x 7 x 11`, `dy in [-2, +4]`) 3D DDA target cache using 2-bit per-state occlusion and snow-layer heights, normalized hemisphere solid-angle weights (`sum <= 1.0`, capped at `64` targets/source, deterministic brick seeding `>= 25 W`, `<= 16` rebuilds/cut), and updated `RadiationService.nearFieldHemisphereFlux` to `q = directionalBound * power / (2 * pi * (d^2 + 0.5))`.
+  - **Open-sky and lateral far-field calibration:** lowered `farFieldConductanceWPerK` default from `7,747.23` (`242.1 W/K`) to `640.0` (`20.0 W/K` across `32 m^2`, migrated `v2 -> v3` preserving custom values), raised `MinecraftEnvironmentCapture.WIND_GAIN` to `1.5` (`1.0..2.5x` wind scaling), and added `lateralSkyConductance` (`airMixingWPerBlockK / 8 = 12.0 W/K`) on sky-exposed (`localY >= skyY`) lateral open-frontier air faces while keeping indoor and solid frontiers adiabatic.
+
+**Decisions.**
+- Kept `AirCornerTopology` as a pure octant bitmask table and retained v7 chunk save compatibility (both v7 air formats) so existing worlds load losslessly.
+- Kept dual-model generators and radiators (analytic spherical floor plus physical watts) and Dec 4 / Dec 12 calibrated contact, crop, lava, and thin-ice contracts intact.
+- Replaced reflection-coupled white-box tests with zero-reflection public-API GameTests (`frostedheart_thermal_behavior`) and headless pure-Java conservation, concurrency, and capacity invariants (`validateThermalInvariants`).
+
+**Gameplay effect.**
+- Campfires melt surrounding snow layer-by-layer (`4 -> 3 -> 2 -> 1 -> air`) across flush, raised, and tall-grass setups, warm outdoor air more believably under calm vs blizzard wind, and warm nearby players cleanly behind/around partial blocks.
+- Blocked stove, campfire, generator, and radiator outlets spill cleanly over thin snow and under 3-block ceilings without losing heat or overheating enclosed blocks.
+- Unloaded cabins retain warmth across exploration trips (`1,800 s` half-life) while thin-ice repair and dormant water/ice phase exchange keep their physical `30 s` cadence.
+- Vetoed phase blocks (e.g., water inside a radiator sphere or under `randomTickSpeed = 0`) never jump in temperature or starve other transitions, and re-arm cleanly once the veto clears.
+
+**Documentation impact.**
+- Updated `docs/climate/thermal-runtime-architecture-and-optimization.md`, `docs/climate/thermal-runtime-control.md`, `docs/climate/thermal-residual-lifecycle.md`, `docs/climate/heat-production-and-network.md`, and `docs/climate/world-climate-and-temperature.md`.
+
+## Validation
+
+- **Build (`compileJava`, `compileGameTestJava`):** succeeded (`0` errors).
+- **Headless invariants (`validateThermalInvariants`):** `17 / 17` passed (`sealedSnowStone=afa7861518df32f7` bit-exact digest preserved; synthetic 3,200-section / 4,915,200-cell capacity = `151.50 MiB <= 160 MiB`; conservation, extreme `G/C` stability, frame-swap concurrency torture, worker cancel conservation, residency summaries, directional waiting, dormant classifier, Tier-4 inspection, `RadiantSurfaceCache`, sky/lateral conductance, and `WeakReference` chunk GC check all green).
+- **GameTests:**
+  - `frostedheart_thermal_behavior`, `frostedheart`, `frostedheart_thin_ice`, `frostedheart_icicle`, `frostedheart_stoves`: `116 / 117` passed (all `37 / 37` `frostedheart_thermal_behavior` tests plus `frostedheart`, `frostedheart_thin_ice`, and `frostedheart_stoves` passed; the single failure is the pre-existing `dormantmeltingpaysforeachtipandkeepswarning` icicle recipe ratio assertion).
+  - `frostedheart_crop_temperature`, `frostedheart_temperature_sensor`, `frostedheart_climate_cover`, `frostedheart_thermal_integration`: all passed.
+- **100-player dedicated server soak (`ThermalNetworkLoadServer`, `1200 s` measurement + `120 s` recovery, `100` real TCP survival clients, `1,600` campfires, `27,000` wall edits, `436,650` chunk saves, `scoutSites=8`, `returnHome=true`):**
+  - `100 / 100` clients qualified, `0` disconnects, `0` deaths, `achievedTps = 19.81` (baseline `17.59`).
+  - Main-thread thermal P50 `0.78 ms` (baseline `1.07 ms`), `0` save-wait stalls (baseline `5.35 s` across `4,623` calls).
+  - Worker steady allocation: `0 B` (`0.000 MiB/s` during both measurement and recovery; baseline `8.77 MiB/s` / `5.20 MiB/s`).
+  - Worker CPU: `87,953 ms` across `24,000` ticks (`3.66 ms/tick`; baseline `11.26 ms/tick`).
+  - Peak accounted thermal memory: `18,224,496 B` (`17.38 MiB`; baseline `122.36 MiB`).
+  - Resident sample availability & freshness: `0 / 104,000` unavailable (`0.00%`; baseline `5.14%`), `0` age violations (`P99 = 22 ticks`, `max = 22 ticks`), `0` admission refusals.
+  - Outdoor 100-player stress check (`1,600` open-sky campfires, `120 s + 20 s`, calm `wind=0` and blizzard `wind=100`): `~322` tiles (`12.75 MiB`), `4.23..4.34 ms/tick` worker CPU, `0.000 MiB/s` worker alloc, `0 / 10,400` unavailable, `0` age violations, `17.26..17.34 TPS`.
+- **Client (`runClient`):** pending manual visual walkthrough in snow/blizzard conditions.

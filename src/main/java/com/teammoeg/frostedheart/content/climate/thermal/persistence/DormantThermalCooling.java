@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.content.climate.thermal.persistence;
 
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
+import com.teammoeg.frostedheart.content.climate.thermal.solver.ThermalExchangeKernel;
 
 /** Lazy exchange with a constant natural-temperature bath; no world access or ticking. */
 public final class DormantThermalCooling {
@@ -43,9 +44,23 @@ public final class DormantThermalCooling {
         return naturalC + (initialC - naturalC) * factor;
     }
 
+    /** True when a material record carries active or completed latent transition progress. */
+    public static boolean isMidTransition(MaterialThermalLaw law, double enthalpyJ, byte branch) {
+        if (law == null || !Double.isFinite(enthalpyJ)) {
+            return false;
+        }
+        byte effectiveBranch = branch;
+        if (effectiveBranch == MaterialThermalLaw.SENSIBLE
+                && (law.heating() != null || law.cooling() != null)) {
+            effectiveBranch = law.initialBranch(law.temperatureC(enthalpyJ, effectiveBranch));
+        }
+        MaterialThermalLaw.Transition transition = law.transition(effectiveBranch);
+        return transition != null && transition.progress(enthalpyJ) > 0.0D;
+    }
+
     /** Advances only this BlockState's law. A completed transition waits for world application. */
     public static void project(MaterialSample sample, long tick, double naturalC, double rate) {
-        project(sample, tick, naturalC, rate, fraction(sample.sampleTick(), tick, rate));
+        project(sample, tick, naturalC, rate, rate, fraction(sample.sampleTick(), tick, rate));
     }
 
     /** Batch readers can reuse the sensible fraction for records with the same timestamp. */
@@ -54,6 +69,17 @@ public final class DormantThermalCooling {
             long tick,
             double naturalC,
             double rate,
+            double sensibleFraction) {
+        project(sample, tick, naturalC, rate, rate, sensibleFraction);
+    }
+
+    /** Projects sensible legs at sensibleRate and latent plateau segments at phaseRate. */
+    public static void project(
+            MaterialSample sample,
+            long tick,
+            double naturalC,
+            double sensibleRate,
+            double phaseRate,
             double sensibleFraction) {
         double seconds = Math.max(0L, tick - sample.sampleTick()) / 20.0;
         MaterialThermalLaw law = sample.law();
@@ -67,33 +93,51 @@ public final class DormantThermalCooling {
             sample.setStored(energy, law, MaterialThermalLaw.SENSIBLE, tick);
             return;
         }
-        double conductance = rate * law.capacityJPerK();
+        if (branch == MaterialThermalLaw.SENSIBLE) {
+            MaterialThermalLaw.Transition cooling = law.cooling();
+            MaterialThermalLaw.Transition heating = law.heating();
+            if (cooling != null
+                    && energy <= cooling.sourceEnthalpyJ()
+                    && naturalC <= cooling.transitionTemperatureC()) {
+                branch = MaterialThermalLaw.COOLING;
+            } else if (heating != null
+                    && energy >= heating.sourceEnthalpyJ()
+                    && naturalC >= heating.transitionTemperatureC()) {
+                branch = MaterialThermalLaw.HEATING;
+            }
+        }
+        double sensibleConductance = sensibleRate * law.capacityJPerK();
+        double phaseConductance = phaseRate * law.capacityJPerK();
         // Reverse plateau, sensible interval, then forward plateau: bounded independently of age.
         for (int segment = 0; segment < 4 && seconds > 0; segment++) {
             double delta = naturalC - law.temperatureC(energy, branch);
-            if (delta == 0) break;
+            if (delta == 0) {
+                break;
+            }
             double direction = Math.signum(delta);
             branch = law.selectBranch(energy, branch, direction);
             double limit = law.energyLimitJ(energy, branch, direction);
-            if (limit == 0) break;
+            if (limit == 0) {
+                break;
+            }
             delta = naturalC - law.temperatureC(energy, branch);
-            if (delta == 0 || Math.signum(delta) != direction) break;
+            if (delta == 0 || Math.signum(delta) != direction) {
+                break;
+            }
             double slope = law.slopeKPerJ(energy, branch);
+            double conductance = slope == 0.0D ? phaseConductance : sensibleConductance;
+            double absDelta = Math.abs(delta);
             double requested =
-                    slope == 0
-                            ? Math.abs(delta) * conductance * seconds
-                            : Math.abs(delta)
-                                    / slope
-                                    * (segment == 0
-                                            ? sensibleFraction
-                                            : -Math.expm1(-rate * seconds));
+                    slope != 0.0D && segment == 0
+                            ? absDelta / slope * sensibleFraction
+                            : ThermalExchangeKernel.relaxSegmentRequestedJ(absDelta, slope, conductance, seconds);
             double transferred = Math.min(requested, limit);
             energy += direction * transferred;
-            if (transferred == requested) break;
+            if (transferred == requested) {
+                break;
+            }
             double elapsed =
-                    slope == 0
-                            ? transferred / (conductance * Math.abs(delta))
-                            : -Math.log1p(-transferred * slope / Math.abs(delta)) / rate;
+                    ThermalExchangeKernel.relaxSegmentElapsedSeconds(absDelta, slope, conductance, transferred);
             seconds = Math.max(0, seconds - elapsed);
         }
         sample.setStored(energy, law, branch, tick);

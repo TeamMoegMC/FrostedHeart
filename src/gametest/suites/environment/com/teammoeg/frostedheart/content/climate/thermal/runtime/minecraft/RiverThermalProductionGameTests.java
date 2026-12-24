@@ -85,18 +85,26 @@ public final class RiverThermalProductionGameTests {
                     data.inventory.setStackInSlot(0, new ItemStack(Items.COAL, 32));
                     generator[0] = data;
                     initialFuel[0] = data.inventory.getStackInSlot(0).getCount();
-                    ThermalConvergenceScenes.fire(helper, rivers.get(1).origin.offset(1, 1, 3));
+                    BlockPos pulseFire = rivers.get(1).origin.offset(1, 1, 3);
+                    level.setBlockAndUpdate(pulseFire.below(), Blocks.STONE.defaultBlockState());
+                    level.setBlockAndUpdate(pulseFire, Blocks.CAMPFIRE.defaultBlockState()
+                            .setValue(net.minecraft.world.level.block.CampfireBlock.LIT, false));
+                    var pulseFuel = level.getBlockEntity(pulseFire)
+                            .getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.ITEM_HANDLER)
+                            .orElseThrow(() -> new IllegalStateException("Pulse campfire has no fuel capability"));
+                    helper.assertTrue(pulseFuel.insertItem(0, new ItemStack(Items.COAL, 4), false).isEmpty(),
+                            "Pulse campfire must accept fuel");
+                    ThermalLoadedWorldGameTests.useItem(helper, pulseFire, Items.FLINT_AND_STEEL);
                     for (var river : rivers) helper.assertTrue(level.getBiome(river.water(128)).is(Biomes.FROZEN_RIVER),
                             "The actual long river uses minecraft:frozen_river");
                     started[0] = level.getGameTime();
-                    ContinuousAirGameTestPacing.beginMeasurement();
                     FHMain.LOGGER.info("RIVER_THERMAL_START,length={},width={},durationTicks={},naturalC={},towerMaster={}",
                             LENGTH, WIDTH, DURATION, WorldTemperature.naturalAir(level, towerRiver.water(4)), master[0]);
                 }).thenExecute(() -> {
                     for (int delay = 100; delay <= DURATION; delay += 100) {
                         int elapsed = delay;
                         helper.runAfterDelay(delay, () -> {
-                            if (elapsed == 200) ContinuousAirProductionGameTests.useItem(helper,
+                            if (elapsed == 200) ThermalLoadedWorldGameTests.useItem(helper,
                                     rivers.get(1).origin.offset(1, 1, 3), Items.IRON_SHOVEL);
                             observe(helper, rivers, elapsed, maximumFarRise);
                         });
@@ -151,13 +159,15 @@ public final class RiverThermalProductionGameTests {
                         maximumFarRise[0] = Math.max(maximumFarRise[0], temperature - natural);
                     MinecraftThermalInput.samplePlacedReservoirAirAndRadiation(level, point.above(),
                             WorldTemperature.naturalAir(level, point.above()), air);
+                    var liveField = MinecraftThermalInput.liveFieldForObservation(level);
+                    long allocatedMask = liveField == null ? 0L : liveField.allocatedBricks(SectionPos.asLong(point));
                     if (elapsed % 400 == 0 || readable && distance >= 96)
                         FHMain.LOGGER.info("RIVER_THERMAL_SAMPLE,scene={},elapsed={},distance={},material={},state={},source={},naturalC={},temperatureC={},enthalpyJ={},branch={},sampleTick={},airC={},airTick={},capturedMask={}",
                                 river.name, elapsed, distance, which == 0 ? "water" : "bank", level.getBlockState(point),
                                 readable ? material.source() : MaterialSample.Source.UNAVAILABLE, natural, temperature,
                                 readable ? material.enthalpyJ() : Double.NaN, readable ? material.branch() : 0,
                                 readable ? material.sampleTick() : -1, air.airTemperatureC(), air.airSampleTick(),
-                                Long.toUnsignedString(MinecraftThermalInput.inputProgress(level, SectionPos.asLong(point)).capturedMask()));
+                                Long.toUnsignedString(allocatedMask));
                 }
             }
         }

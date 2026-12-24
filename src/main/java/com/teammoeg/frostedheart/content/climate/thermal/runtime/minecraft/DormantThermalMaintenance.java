@@ -110,14 +110,33 @@ final class DormantThermalMaintenance {
                                 current.chunk.getPos().getMinBlockZ() + (local >>> 4 & 15));
                         var state = current.chunk.getBlockState(position);
                         var law = MinecraftThermalProfiles.materialLaw(state);
-                        if (law == null || Block.getId(state) != current.materials.stateId(index)) { current.retirement.remove(index); continue; }
+                        int stateId = Block.getId(state);
+                        if (law == null || stateId != current.materials.stateId(index)) {
+                            current.retirement.remove(index);
+                            continue;
+                        }
+                        boolean phaseState = current.profiles.isDormantPhaseMaterialState(stateId);
                         long saved = current.materials.savedTick(index);
-                        if (current.projectedTick != saved) {
-                            current.projectedTick = saved;
-                            current.fraction = DormantThermalCooling.fraction(saved, current.tick, current.rate);
+                        double legRate;
+                        double legFraction;
+                        if (phaseState) {
+                            if (current.projectedPhaseTick != saved) {
+                                current.projectedPhaseTick = saved;
+                                current.phaseFraction = DormantThermalCooling.fraction(saved, current.tick, current.phaseRate);
+                            }
+                            legRate = current.phaseRate;
+                            legFraction = current.phaseFraction;
+                        } else {
+                            if (current.projectedSensibleTick != saved) {
+                                current.projectedSensibleTick = saved;
+                                current.sensibleFraction = DormantThermalCooling.fraction(saved, current.tick, current.sensibleRate);
+                            }
+                            legRate = current.sensibleRate;
+                            legFraction = current.sensibleFraction;
                         }
                         double localNatural = WorldTemperature.naturalAir(current.level, position);
-                        current.materials.read(index, law, current.tick, localNatural, current.rate, current.fraction, sample);
+                        current.materials.read(
+                                index, law, current.tick, localNatural, legRate, current.phaseRate, legFraction, sample);
                         var edge = law.transition(sample.branch());
                         if (edge != null && edge.complete(sample.enthalpyJ()) && MinecraftPhaseController.applyDormantTransition(
                                 current.level, position, state, edge, sample.enthalpyJ(), current.tick)) {
@@ -142,21 +161,28 @@ final class DormantThermalMaintenance {
         final DormantChunkThermalState.SectionEntry air;
         final MaterialSectionState materials;
         final MaterialSectionState.Retirement retirement;
+        final MinecraftThermalProfiles.Snapshot profiles;
         final int sectionY, profileEpoch;
         final long tick, eligible, materialRevision;
-        final double natural, rate;
+        final double natural, sensibleRate, phaseRate;
         int cursor;
-        long projectedTick = Long.MIN_VALUE;
-        double fraction;
+        long projectedSensibleTick = Long.MIN_VALUE;
+        long projectedPhaseTick = Long.MIN_VALUE;
+        double sensibleFraction;
+        double phaseFraction;
 
         Work(LevelChunk chunk, DormantChunkThermalState state, int sectionY, long eligible, long tick,
                 DormantChunkThermalState.SectionEntry air, MaterialSectionState materials) {
             this.chunk = chunk; level = (ServerLevel) chunk.getLevel(); this.state = state; this.sectionY = sectionY;
             this.eligible = eligible; this.tick = tick; this.air = air; this.materials = materials;
             natural = natural(); materialRevision = state.materialRevision(sectionY);
-            rate = DormantThermalCooling.rate(MinecraftThermalInput.dormantHalfLifeSeconds());
             profileEpoch = MinecraftThermalProfiles.profileEpoch();
-            retirement = materials == null ? null : materials.new Retirement(eligible, tick, natural, rate);
+            profiles = MinecraftThermalProfiles.currentOrPrepare();
+            sensibleRate = DormantThermalCooling.rate(profiles.tuning().dormantTemperatureHalfLifeSeconds());
+            phaseRate = DormantThermalCooling.rate(profiles.tuning().dormantPhaseMaterialHalfLifeSeconds());
+            retirement = materials == null
+                    ? null
+                    : materials.new Retirement(eligible, tick, natural, sensibleRate, phaseRate, profiles);
         }
 
         double natural() {
@@ -174,7 +200,7 @@ final class DormantThermalMaintenance {
 
         void commit() {
             if (!current()) return;
-            var nextAir = air == null ? null : air.retain(eligible, natural, tick, rate,
+            var nextAir = air == null ? null : air.retain(eligible, natural, tick, sensibleRate,
                     WorldTemperature.sectionBackground(level, SectionPos.asLong(chunk.getPos().x, sectionY, chunk.getPos().z), position));
             var nextMaterials = retirement == null ? null : retirement.finish();
             if (!state.commitRetirement(sectionY, air, materials, nextAir, nextMaterials)) return;

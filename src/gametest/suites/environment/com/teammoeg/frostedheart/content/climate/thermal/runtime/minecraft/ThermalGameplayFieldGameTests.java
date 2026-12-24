@@ -101,7 +101,7 @@ public final class ThermalGameplayFieldGameTests {
             player.setPos(position.getX() + 0.5, position.getY(), position.getZ() + 0.5);
             near(helper, 42, MinecraftThermalInput.samplePlayerAirTemperature(player, -40,
                     new ThermalEnvironmentSample()), "player temperature");
-            helper.assertTrue(read(owner(level, position).input(), "analyticFields") == fields,
+            helper.assertTrue(read(MinecraftThermalInput.active(level), "analyticFields") == fields,
                     "runtime must cache the exact same index");
             MinecraftThermalInput.invalidateGameplayProfilesForRecipeReload();
             helper.assertTrue(MinecraftGameplayFields.existing(level) == fields, "profile reload must retain field authority");
@@ -411,9 +411,6 @@ public final class ThermalGameplayFieldGameTests {
             if (level.getBlockState(wall).isAir()) level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
         }
         MinecraftThermalInput input = start(level, enclosedAir);
-        com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.PhysicalSourceSpatialIndex physicalSources = read(input, "physicalSources");
-        it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap sourceSlots = read(physicalSources, "slotsById");
-        BlockPos openSource = open.below(multiblock.masterPosInMB().getY());
         helper.startSequence().thenWaitUntil(() -> {
             double natural = WorldTemperature.naturalAir(level, enclosedAir);
             double raw = rawAir(input, enclosedAir);
@@ -423,11 +420,10 @@ public final class ThermalGameplayFieldGameTests {
             helper.assertTrue(Double.isFinite(raw) && raw > natural + delta + .25,
                     "normal generator exhaust must heat enclosed Air above its floor: raw=" + raw + ", natural=" + natural);
             helper.assertTrue(Double.isFinite(rawAir(input, openAir)),
-                    "outdoor physical target unavailable: source=" + sourceSlots.containsKey(openSource.asLong())
+                    "outdoor physical target unavailable: sources=" + MinecraftThermalInput.enabledPhysicalSourceCount(level)
                             + ", temperatureLevel=" + openTower.getTempLevel()
                             + ", active=" + openTeam.getData(FHSpecialDataTypes.GENERATOR_DATA).isActive
-                            + ", targetState=" + level.getBlockState(openAir)
-                            + ", page=" + owner(level, openAir).page());
+                            + ", targetState=" + level.getBlockState(openAir));
         }).thenExecute(() -> {
             try {
                 double raw = rawAir(input, enclosedAir);

@@ -38,16 +38,19 @@ import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.M
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MinecraftThermalChunkAttachment;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPhaseController;
+import com.teammoeg.frostedheart.gametest.thermal.NaturalClimatePin;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.gametest.framework.AfterBatch;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Block;
@@ -78,7 +81,8 @@ public final class ThermalDormantCoolingGameTests {
             for (long tick : new long[]{0, 36000, 72000}) {
                 sample.setStored(6000, law, (byte) 0, 0);
                 DormantThermalCooling.project(sample, tick, -20, DormantThermalCooling.rate(1800));
-                double air = state.admissionCut(0, tick, 1800, -20).meanTemperatureC(0);
+                double air = state.air(0).spatialAir().meanC(0, -20, tick, DormantThermalCooling.rate(1800),
+                        state.air(0).savedGameTick());
                 near(helper, air, sample.temperatureC(), "Air and material share sensible cooling");
                 near(helper, tick == 0 ? 20 : tick == 36000 ? 0 : -10, air, "half-life result without save drift");
                 helper.assertTrue(sample.source() == MaterialSample.Source.STORED,
@@ -120,7 +124,7 @@ public final class ThermalDormantCoolingGameTests {
         BlockPos first = center(helper), second = first.east();
         level.setBlockAndUpdate(first, Blocks.STONE.defaultBlockState());
         level.setBlockAndUpdate(second, Blocks.STONE.defaultBlockState());
-        var original = retime(ThermalMaterialBehaviorGameTests.storedBrick(helper, first, 20), first.getY() >> 4, 0);
+        var original = retime(ThermalStoredFixtureSupport.storedBrick(helper, first, 20), first.getY() >> 4, 0);
         var editor = new MaterialSectionState.Editor(original);
         int a = original.find(block(first)), b = original.find(block(second));
         editor.update(block(first), original.stateId(a), original.law(a), original.enthalpyJ(a), original.branch(a), 600);
@@ -162,7 +166,7 @@ public final class ThermalDormantCoolingGameTests {
         var chunk = level.getChunkAt(position);
         var attachment = (MinecraftThermalChunkAttachment) (Object) chunk;
         var previous = attachment.frostedheart$getDormantThermalState();
-        var seed = ThermalMaterialBehaviorGameTests.storedBrick(helper, position, 0);
+        var seed = ThermalStoredFixtureSupport.storedBrick(helper, position, 0);
         int index = seed.find(block(position));
         var law = seed.law(index); var edge = law.cooling();
         helper.assertTrue(edge != null, "water fixture needs a freezing law");
@@ -211,7 +215,7 @@ public final class ThermalDormantCoolingGameTests {
         BlockPos position = center(helper); level.setBlockAndUpdate(position, Blocks.ICE.defaultBlockState());
         var chunk = level.getChunkAt(position); var attachment = (MinecraftThermalChunkAttachment) (Object) chunk;
         var previous = attachment.frostedheart$getDormantThermalState();
-        var seed = ThermalMaterialBehaviorGameTests.storedBrick(helper, position, -20);
+        var seed = ThermalStoredFixtureSupport.storedBrick(helper, position, -20);
         var stored = new DormantChunkThermalState(position.getY() >> 4, 1); stored.replaceMaterials(position.getY() >> 4, seed);
         ThermalFieldKey key = new ThermalFieldKey(new ResourceLocation("frostedheart", "dormant_test"), 0, position.asLong(), 0);
         int oldSpeed = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
@@ -241,7 +245,7 @@ public final class ThermalDormantCoolingGameTests {
         var chunk = level.getChunkAt(position); var attachment = (MinecraftThermalChunkAttachment) (Object) chunk;
         var previous = attachment.frostedheart$getDormantThermalState();
         long tick = level.getGameTime();
-        var seed = ThermalMaterialBehaviorGameTests.storedBrick(helper, position, 120);
+        var seed = ThermalStoredFixtureSupport.storedBrick(helper, position, 120);
         var stored = new DormantChunkThermalState(position.getY() >> 4, 1); stored.replaceMaterials(position.getY() >> 4, seed);
         ServerPlayer player = FakePlayerFactory.getMinecraft(level); player.setPos(position.getX()+.5, position.getY(), position.getZ()+.5);
         try {
@@ -276,6 +280,11 @@ public final class ThermalDormantCoolingGameTests {
         helper.succeed();
     }
 
+    @AfterBatch(batch = "dormant_phase_cost")
+    public static void releaseClimateAfterPhaseCost(ServerLevel level) {
+        NaturalClimatePin.release(level);
+    }
+
     @GameTest(template = TEMPLATE, batch = "dormant_phase_cost", timeoutTicks = 200)
     public static void dormantAttemptsStayReadOnlyAcrossSparseAndDenseRegions(GameTestHelper helper) {
         var level = helper.getLevel(); MinecraftThermalInput.closeActiveLevel(level);
@@ -283,6 +292,8 @@ public final class ThermalDormantCoolingGameTests {
         allocation.setThreadAllocatedMemoryEnabled(true);
         long thread = Thread.currentThread().getId();
         BlockPos base = center(helper);
+        // Warm cave biomes would melt the ice, and they can be up to 70 degrees warmer than the biome at the base.
+        NaturalClimatePin.pin(level, base, -80.0F);
         for (int sections : new int[]{1, 8}) for (int records : new int[]{1, 64}) {
             MinecraftThermalChunkAttachment[] attachments = new MinecraftThermalChunkAttachment[sections];
             DormantChunkThermalState[] previous = new DormantChunkThermalState[sections];
@@ -305,7 +316,7 @@ public final class ThermalDormantCoolingGameTests {
                         oldBlocks[s][i] = chunk.getBlockState(p);
                         level.setBlockAndUpdate(p, i < records ? Blocks.ICE.defaultBlockState() : Blocks.AIR.defaultBlockState());
                     }
-                    var seed = ThermalMaterialBehaviorGameTests.storedBrick(helper, corner, -200);
+                    var seed = ThermalStoredFixtureSupport.storedBrick(helper, corner, -200);
                     var editor = new MaterialSectionState.Editor(seed);
                     for (int i = 0; i < seed.size(); i++) {
                         int p = seed.position(i);
@@ -373,7 +384,7 @@ public final class ThermalDormantCoolingGameTests {
             var state = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 4);
             attachment.frostedheart$setDormantThermalState(null);
             level.setBlockAndUpdate(p, state);
-            var seed = ThermalMaterialBehaviorGameTests.storedBrick(helper, p, 0);
+            var seed = ThermalStoredFixtureSupport.storedBrick(helper, p, 0);
             int i = seed.find(block(p));
             var snow = seed.law(i);
             var edge = snow.heating();
@@ -415,7 +426,7 @@ public final class ThermalDormantCoolingGameTests {
         level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState());
         var chunk = level.getChunkAt(p); var attachment = (MinecraftThermalChunkAttachment) (Object) chunk;
         var previousState = attachment.frostedheart$getDormantThermalState();
-        var seed = ThermalMaterialBehaviorGameTests.storedBrick(helper, p, 70);
+        var seed = ThermalStoredFixtureSupport.storedBrick(helper, p, 70);
         var stored = new DormantChunkThermalState(p.getY() >> 4, 1); stored.replaceMaterials(p.getY() >> 4, seed);
         var field = MinecraftPhaseController.class.getDeclaredField("APPLYING"); field.setAccessible(true);
         @SuppressWarnings("unchecked")
@@ -424,7 +435,7 @@ public final class ThermalDormantCoolingGameTests {
         try {
             attachment.frostedheart$setDormantThermalState(stored);
             applying.set(new MinecraftPhaseController.Mutation(p.asLong(),
-                    com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ResolvedGeometryBatch.MaterialChanges.THERMAL_TRANSITION,
+                    MaterialSectionState.CAUSE_THERMAL_TRANSITION,
                     Blocks.STONE.defaultBlockState(), Blocks.DIRT.defaultBlockState(), 100000, level.getGameTime()));
             // A callback changes the same location to a different target within the outer phase scope.
             level.setBlockAndUpdate(p, Blocks.GLASS.defaultBlockState());

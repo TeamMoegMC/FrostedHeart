@@ -22,6 +22,9 @@ package com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft;
 
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
+import com.teammoeg.frostedheart.content.climate.block.CooledMagmaBlock;
+import com.teammoeg.frostedheart.content.climate.block.EaveIcicleBlock;
+import com.teammoeg.frostedheart.content.climate.block.IcicleBlock;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialBoundaryRegistry;
@@ -35,12 +38,47 @@ import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.Minecr
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.block.AbstractBannerBlock;
+import net.minecraft.world.level.block.BasePressurePlateBlock;
+import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ButtonBlock;
+import net.minecraft.world.level.block.CandleBlock;
+import net.minecraft.world.level.block.CarpetBlock;
+import net.minecraft.world.level.block.CeilingHangingSignBlock;
+import net.minecraft.world.level.block.ChainBlock;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.EndRodBlock;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.FlowerPotBlock;
+import net.minecraft.world.level.block.IronBarsBlock;
+import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.LightningRodBlock;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.RedStoneWireBlock;
+import net.minecraft.world.level.block.ScaffoldingBlock;
+import net.minecraft.world.level.block.SignBlock;
+import net.minecraft.world.level.block.TorchBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.TripWireBlock;
+import net.minecraft.world.level.block.TripWireHookBlock;
+import net.minecraft.world.level.block.WallHangingSignBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraftforge.common.Tags;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +110,7 @@ public final class MinecraftThermalProfiles {
                         config.airMixingWPerBlockK.get(),
                         config.farFieldConductanceWPerK.get(),
                         config.dormantTemperatureHalfLifeSeconds.get(),
+                        config.dormantPhaseMaterialHalfLifeSeconds.get(),
                         MinecraftPhysicalSourceProfile.campfire(
                                 config.campfirePowerW.get(), config.campfireRadiationShare.get()),
                         config.enableHeatSourceAirMixing.get());
@@ -105,11 +144,14 @@ public final class MinecraftThermalProfiles {
                         MinecraftStateThermalTable.RADIATION_LAVA_SURFACE, lavaSurfacePowerWPerM2);
         int staticStates = 0;
         int transitionStates = 0;
+        int stateRegistrySize = Block.BLOCK_STATE_REGISTRY.size();
+        BitSet dormantPhaseMaterialStates = new BitSet(stateRegistrySize);
+        BitSet subHalfHeightSpillObstacleStates = new BitSet(stateRegistrySize);
 
         for (Block block : blocks) {
             var material = materials.getOrDefault(block, GameplayMaterial.GENERIC_SOLID);
             boolean fullContact = material.has(Trait.FULL_CONTACT);
-            boolean inheritsAir = material.has(Trait.INHERIT_AIR);
+            boolean inheritsAir = material.has(Trait.INHERIT_AIR) || isOpenablePassageBlock(block);
             boolean staticRadiation = staticRadiationEnabled && !material.has(Trait.NO_STATIC_FIRE);
             boolean fireRadiator = staticRadiation && FHTags.Blocks.STATIC_FIRE_RADIATORS.matches(block);
             boolean physical = material.capacityJPerK > 0 && !material.has(Trait.REFERENCE_ONLY);
@@ -117,6 +159,14 @@ public final class MinecraftThermalProfiles {
             int ventilationOverride = StateStaticThermalResolver.ventilationOverride(block, material.ventilationOverride);
             for (BlockState state : block.getStateDefinition().getPossibleStates()) {
                 int stateId = Block.BLOCK_STATE_REGISTRY.getId(state);
+                if (stateId >= 0) {
+                    if (isDormantPhaseMaterialState(state)) {
+                        dormantPhaseMaterialStates.set(stateId);
+                    }
+                    if (isSubHalfHeightSpillObstacleState(state)) {
+                        subHalfHeightSpillObstacleStates.set(stateId);
+                    }
+                }
                 int ventilation = StateStaticThermalResolver.ventilation(state, ventilationOverride);
                 int profileId = 0;
                 var data = physical ? StateTransitionData.getData(state) : null;
@@ -154,16 +204,23 @@ public final class MinecraftThermalProfiles {
                 int octants = defaults.octants(state, stateId);
                 int patches = octants < 0 ? ResolvedThermalSignature.patchesForFullFaces(faces)
                         : ResolvedThermalSignature.patchesForOctants(octants);
+                boolean airCell = state.isAir() || (profileId == 0 && (ventilation == 100 || isAirPassage(state)));
+                boolean bodyIsCrop = profileId != 0 && material == GameplayMaterial.CROP;
+                int permeability = airPermeability(state, airCell, ventilation, bodyIsCrop);
+                int floorScale = floorConductanceScale(state, airCell);
+                int blockTypeId = profileId != 0 || isOpenablePassageBlock(block) ? blockId : -1;
                 int signatureId =
                         signatures.intern(
                                 new ResolvedThermalSignature(
-                                        ventilation,
+                                        airCell ? Math.max(ventilation, permeability) : ventilation,
                                         profileId,
                                         profileId == 0 ? -1 : stateId,
                                         faces,
-                                        // Unobstructed space without a material body exchanges heat as air (e.g. fire).
-                                        state.isAir() || profileId == 0 && ventilation == 100,
-                                        profileId == 0 ? -1 : blockId, patches));
+                                        airCell,
+                                        blockTypeId,
+                                        patches,
+                                        permeability,
+                                        floorScale));
                 int radiationProfileId = 0;
                 if (staticRadiation) {
                     if (state.getFluidState().is(FluidTags.LAVA)) {
@@ -177,7 +234,7 @@ public final class MinecraftThermalProfiles {
                         state,
                         signatureId,
                         radiationProfileId,
-                        MinecraftRadiationOcclusion.blocksRadiation(state));
+                        MinecraftRadiationOcclusion.occlusionMode(state));
             }
         }
         snapshot =
@@ -187,7 +244,9 @@ public final class MinecraftThermalProfiles {
                         new MaterialBoundaryRegistry(profiles, directional, solidBoosts),
                         tuning,
                         heatingData.toArray(StateTransitionData.Edge[]::new),
-                        coolingData.toArray(StateTransitionData.Edge[]::new));
+                        coolingData.toArray(StateTransitionData.Edge[]::new),
+                        dormantPhaseMaterialStates,
+                        subHalfHeightSpillObstacleStates);
         FHMain.LOGGER.info(
                 "Compiled {} static material states, {} phase states, " + "{} material profiles",
                 staticStates,
@@ -196,9 +255,55 @@ public final class MinecraftThermalProfiles {
         return snapshot;
     }
 
-    public static double dormantTemperatureHalfLifeSeconds() {
+    public static Snapshot currentOrPrepare() {
         Snapshot current = snapshot;
-        return (current == null ? prepare() : current).tuning().dormantTemperatureHalfLifeSeconds();
+        return current == null ? prepare() : current;
+    }
+
+    public static double dormantTemperatureHalfLifeSeconds() {
+        return currentOrPrepare().tuning().dormantTemperatureHalfLifeSeconds();
+    }
+
+    public static double dormantPhaseMaterialHalfLifeSeconds() {
+        return currentOrPrepare().tuning().dormantPhaseMaterialHalfLifeSeconds();
+    }
+
+    private static boolean isDormantPhaseMaterialState(BlockState state) {
+        if (state == null) {
+            return false;
+        }
+        Block block = state.getBlock();
+        return state.is(Blocks.WATER)
+                || state.is(BlockTags.ICE)
+                || state.is(Blocks.SNOW)
+                || state.is(Blocks.SNOW_BLOCK)
+                || state.is(Blocks.POWDER_SNOW)
+                || block instanceof IcicleBlock
+                || block instanceof EaveIcicleBlock
+                || state.is(Blocks.MAGMA_BLOCK)
+                || block instanceof CooledMagmaBlock;
+    }
+
+    private static boolean isSubHalfHeightSpillObstacleState(BlockState state) {
+        if (state == null || state.isAir() || !state.getFluidState().isEmpty()) {
+            return false;
+        }
+        Block block = state.getBlock();
+        if (block instanceof SnowLayerBlock) {
+            return state.getValue(SnowLayerBlock.LAYERS) <= 4;
+        }
+        if (block instanceof SlabBlock) {
+            return state.getValue(SlabBlock.TYPE) == SlabType.BOTTOM;
+        }
+        if (block.hasDynamicShape()) {
+            return false;
+        }
+        try {
+            VoxelShape shape = state.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO);
+            return shape.isEmpty() || shape.max(net.minecraft.core.Direction.Axis.Y) <= 0.5D + 1.0e-6D;
+        } catch (RuntimeException unsupported) {
+            return false;
+        }
     }
 
     public static synchronized void invalidate() {
@@ -218,6 +323,72 @@ public final class MinecraftThermalProfiles {
                 config.effectiveLavaEmissivity.get()
                         * STEFAN_BOLTZMANN_W_PER_M2_K4
                         * (Math.pow(lavaK, 4.0D) - Math.pow(referenceK, 4.0D)));
+    }
+
+    private static boolean isOpenablePassageBlock(Block block) {
+        return block instanceof DoorBlock
+                || block instanceof TrapDoorBlock
+                || block instanceof FenceGateBlock;
+    }
+
+    private static boolean isSemiPermeableGrate(BlockState state) {
+        Block block = state.getBlock();
+        if (block instanceof IronBarsBlock && !state.is(Tags.Blocks.GLASS_PANES)) {
+            return true;
+        }
+        return block instanceof FenceBlock
+                || block instanceof ChainBlock
+                || block instanceof LadderBlock
+                || block instanceof ScaffoldingBlock;
+    }
+
+    private static boolean isAirPassage(BlockState state) {
+        if (!state.getFluidState().isEmpty()) {
+            return false;
+        }
+        Block block = state.getBlock();
+        if (isOpenablePassageBlock(block)) {
+            return state.hasProperty(BlockStateProperties.OPEN) && state.getValue(BlockStateProperties.OPEN);
+        }
+        if (block instanceof CarpetBlock || state.is(BlockTags.WOOL_CARPETS)) {
+            return true;
+        }
+        if (isSemiPermeableGrate(state)) {
+            return true;
+        }
+        return block instanceof TorchBlock
+                || block instanceof SignBlock
+                || block instanceof CeilingHangingSignBlock
+                || block instanceof WallHangingSignBlock
+                || block instanceof AbstractBannerBlock
+                || block instanceof ButtonBlock
+                || block instanceof BasePressurePlateBlock
+                || block instanceof LeverBlock
+                || block instanceof BaseRailBlock
+                || block instanceof RedStoneWireBlock
+                || block instanceof TripWireBlock
+                || block instanceof TripWireHookBlock
+                || block instanceof CandleBlock
+                || block instanceof EndRodBlock
+                || block instanceof LightningRodBlock
+                || block instanceof FlowerPotBlock;
+    }
+
+    private static int airPermeability(BlockState state, boolean airCell, int ventilation, boolean bodyIsCrop) {
+        if (airCell) {
+            if (isSemiPermeableGrate(state)) {
+                return 75;
+            }
+            return ventilation == 0 ? 100 : ventilation;
+        }
+        return bodyIsCrop && state.getFluidState().isEmpty() ? 80 : 0;
+    }
+
+    private static int floorConductanceScale(BlockState state, boolean airCell) {
+        if (airCell && (state.getBlock() instanceof CarpetBlock || state.is(BlockTags.WOOL_CARPETS))) {
+            return 25;
+        }
+        return 100;
     }
 
     public static MaterialThermalLaw materialLaw(BlockState state) {
@@ -243,7 +414,9 @@ public final class MinecraftThermalProfiles {
 
         double capacity(BlockState state, GameplayMaterial material) {
             if (state.isAir() || material.capacityJPerK == 0) return 0;
-            if (state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) {
+            // An open door or a dry torch is air whatever it is made of. Crops keep their body.
+            if (material != GameplayMaterial.CROP && isAirPassage(state)) return 0;
+            if (state.getBlock() instanceof LiquidBlock) {
                 return WATER_CAPACITY_J_PER_K * state.getFluidState().getAmount() / 8.0;
             }
             int octants = octants(state, Block.BLOCK_STATE_REGISTRY.getId(state));
@@ -259,9 +432,34 @@ public final class MinecraftThermalProfiles {
             MaterialBoundaryRegistry materials,
             Tuning tuning,
             StateTransitionData.Edge[] heatingData,
-            StateTransitionData.Edge[] coolingData) {
+            StateTransitionData.Edge[] coolingData,
+            BitSet dormantPhaseMaterialStates,
+            BitSet subHalfHeightSpillObstacleStates) {
+        public Snapshot {
+            dormantPhaseMaterialStates = (BitSet) dormantPhaseMaterialStates.clone();
+            subHalfHeightSpillObstacleStates = (BitSet) subHalfHeightSpillObstacleStates.clone();
+        }
+
+        @Override
+        public BitSet dormantPhaseMaterialStates() {
+            return (BitSet) dormantPhaseMaterialStates.clone();
+        }
+
+        @Override
+        public BitSet subHalfHeightSpillObstacleStates() {
+            return (BitSet) subHalfHeightSpillObstacleStates.clone();
+        }
+
         public StateTransitionData.Edge transitionData(int profileId, boolean heating) {
             return (heating ? heatingData : coolingData)[profileId];
+        }
+
+        public boolean isDormantPhaseMaterialState(int stateId) {
+            return stateId >= 0 && dormantPhaseMaterialStates.get(stateId);
+        }
+
+        public boolean isSubHalfHeightSpillObstacle(int stateId) {
+            return stateId >= 0 && subHalfHeightSpillObstacleStates.get(stateId);
         }
     }
 
@@ -270,6 +468,7 @@ public final class MinecraftThermalProfiles {
             double airMixingWPerBlockK,
             double farFieldConductanceWPerK,
             double dormantTemperatureHalfLifeSeconds,
+            double dormantPhaseMaterialHalfLifeSeconds,
             MinecraftPhysicalSourceProfile campfire,
             boolean enableHeatSourceAirMixing) {}
 

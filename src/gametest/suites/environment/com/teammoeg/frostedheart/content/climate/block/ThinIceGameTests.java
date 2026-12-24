@@ -16,7 +16,7 @@ import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.M
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftGameplayFields;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
-import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalMaterialBehaviorGameTests;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.ThermalStoredFixtureSupport;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPhaseController;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -143,13 +143,34 @@ public class ThinIceGameTests {
         for (double progress : new double[] {0, .249, .25, .499, .50, .749, .75, .99, 1}) {
             double enthalpy = meltEnthalpy(law.heating(), progress);
             sample.set(enthalpy, law, MaterialThermalLaw.HEATING, level.getGameTime());
+            double earnedProgress = sample.law().heating().progress(sample.enthalpyJ());
             helper.assertTrue(sample.temperatureC() == 0
-                    && ThinIcePhaseData.meltCrackStage(sample, 4) == Math.min(3, (int) (4 * progress)),
+                    && ThinIcePhaseData.meltCrackStage(earnedProgress, 4) == Math.min(3, (int) (4 * progress)),
                     "melt plateau and crack boundary at " + progress);
-            helper.assertTrue(ThinIcePhaseData.meltCrackStage(sample, 2) <= 1,
+            helper.assertTrue(ThinIcePhaseData.meltCrackStage(earnedProgress, 2) <= 1,
                     "thermal cracks cannot remove a shallow layer before the phase completes");
         }
         helper.assertTrue(Math.abs(ThinIcePhaseData.coolingBudgetJ() - 90800) < 0.01, "repair work is a quarter of the compiled freezing budget");
+        var waterState = Blocks.WATER.defaultBlockState();
+        var waterLaw = MinecraftThermalProfiles.materialLaw(waterState);
+        var coolingPos = pos.above(2);
+        level.setBlockAndUpdate(coolingPos, waterState);
+        int coolingLocal = (coolingPos.getY() & 15) << 8 | (coolingPos.getZ() & 15) << 4 | (coolingPos.getX() & 15);
+        var coolingMaterials = MaterialSectionState.startPhase(
+                null,
+                coolingLocal,
+                Block.getId(waterState),
+                waterLaw,
+                waterLaw.cooling().sourceEnthalpyJ() - 5000.0,
+                MaterialThermalLaw.COOLING,
+                level.getGameTime());
+        var coolingStored = new DormantChunkThermalState(chunk.getMinSection(), chunk.getSectionsCount());
+        coolingStored.replaceMaterials(coolingPos.getY() >> 4, coolingMaterials);
+        attachment.frostedheart$setDormantThermalState(coolingStored);
+        helper.assertTrue(MinecraftThermalInput.materialMeltProgress(level, coolingPos) < 0.0,
+                "cooling body must not report melt progress");
+        level.setBlockAndUpdate(coolingPos, Blocks.AIR.defaultBlockState());
+        attachment.frostedheart$setDormantThermalState(previous);
         helper.startSequence().thenWaitUntil(() -> helper.assertTrue(level.isPositionEntityTicking(pos),
                 "the thin ice fixture needs an entity-ticking chunk"))
                 .thenExecute(() -> {
@@ -233,7 +254,7 @@ public class ThinIceGameTests {
         double coldDelta = -10 - WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS);
         MinecraftGameplayFields.upsertSphere(level, key, Integer.MAX_VALUE, ThermalAnalyticField.CombineMode.ADD_DELTA,
                 pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5, 2, coldDelta);
-        var stale = ThermalMaterialBehaviorGameTests.storedBrick(helper, pos, 2);
+        var stale = ThermalStoredFixtureSupport.storedBrick(helper, pos, 2);
         level.setBlockAndUpdate(pos, ice.defaultBlockState().setValue(ThinIceBlock.CRACK, 1));
         var chunk = level.getChunkAt(pos);
         var staleContainer = new DormantChunkThermalState(chunk.getMinSection(), chunk.getSectionsCount());
@@ -366,7 +387,7 @@ public class ThinIceGameTests {
     }
 
     private static void seedBody(GameTestHelper helper, BlockPos pos, MinecraftThermalChunkAttachment attachment, double temperature) {
-        var state = ThermalMaterialBehaviorGameTests.storedBrick(helper, pos, temperature);
+        var state = ThermalStoredFixtureSupport.storedBrick(helper, pos, temperature);
         var chunk = helper.getLevel().getChunkAt(pos);
         var stored = new DormantChunkThermalState(chunk.getMinSection(), chunk.getSectionsCount());
         stored.replaceMaterials(pos.getY() >> 4, state);

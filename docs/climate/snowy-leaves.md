@@ -51,15 +51,15 @@ Invariants:
 Worldgen and runtime snowfall share the same pass-through predicate (`SnowyLeafRules.isCanopyGapPassThrough`: `air`, `minecraft:snow`, `minecraft:snow_block`) and vertical gap bound (`MAX_AIR_GAP_SCAN = 6`) so natural trees and runtime snowfall converge to the same steady state.
 
 ### 2.1 Runtime Tick (`ClimateBlockUpdates` -> `SnowyLeafRules`)
-- `ClimateBlockUpdates.tickAfterThunder` hoists `isSnowing` (`wc == null ? level.isRaining() : wc.getClimate(chunkpos).isSnowyOrBlizzard()`) outside the `updateTempBlock` interval check and includes `SnowyLeaves.isSnowableLeaf` in `CLIMATE_RANDOM_ELIGIBILITY`.
+- `ClimateBlockUpdates.tickAfterThunder` decides once per chunk whether it is snowing (`WorldClimate.getClimate(chunkPos).isSnowyOrBlizzard()`, or `level.isRaining()` without a climate). `SnowyLeaves.isSnowableLeaf` sets the `SNOWABLE_LEAF` flag, which makes the pass visit a section (see [server-tick-cost.md](server-tick-cost.md)).
 - `SnowyLeafRules.computeAccumulationCap(LevelChunk, x, y, z)` scans strictly inside the leaf's own `LevelChunk` column (zero allocations, no neighbor chunk lookups):
   - `firstAboveBlockingY = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, lx, lz) + 1`.
   - If `y + 1 >= firstAboveBlockingY`, returns `MAX_TIER` (`3`).
   - Scans upward `1 .. MAX_AIR_GAP_SCAN + 1`: pass-through blocks reaching `firstAboveBlockingY` yield `MAX_TIER`; a non-waterlogged snowable leaf yields `max(0, tier(above) - CANOPY_DEPTH_STEP)`; a waterlogged leaf, any other block (roof, glass, log, under-canopy vine), or exceeding the gap limit yields `0`.
-- `SnowyLeafRules.computeNextTier`:
+- `SnowyLeafRules.computeNextTier` uses the warmer of the leaf's own temperature, when it has a live or stored record, and the surrounding air (`warmerOfLeafAndAir`), so leaves warmed by radiation thaw in cold air:
   - Waterlogged leaves reset to `0` without querying temperature.
-  - At `tier == 0`: exits immediately if `!isSnowing` or `computeAccumulationCap <= 0`, avoiding `WorldTemperature.getTempAtBlock(..., SURROUNDINGS)` for sheltered/indoor leaves; increments to `1` only when `tempC < ACCUMULATE_TEMP_C`.
-  - At `tier > 0`: queries `WorldTemperature.getTempAtBlock(..., SURROUNDINGS)`. Thawing takes priority (`tempC >= MELT_TEMP_C` -> `tier - 1`); otherwise, if `isSnowing && tempC < ACCUMULATE_TEMP_C && tier < MAX_TIER` and `tier < computeAccumulationCap`, increments to `tier + 1`.
+  - At `tier == 0`: exits immediately if `!isSnowing` or `computeAccumulationCap <= 0`, avoiding the temperature query for sheltered/indoor leaves; increments to `1` only when `tempC < ACCUMULATE_TEMP_C`.
+  - At `tier > 0`: queries the temperature. Thawing takes priority (`tempC >= MELT_TEMP_C` -> `tier - 1`); otherwise, if `isSnowing && tempC < ACCUMULATE_TEMP_C && tier < MAX_TIER` and `tier < computeAccumulationCap`, increments to `tier + 1`.
 - Tier mutations call `level.setBlock(pos, SnowyLeaves.withTier(state, nextTier), SILENT_CLIENT_UPDATE_FLAGS)` (flag `18`).
 
 ### 2.2 Chunk-Promotion Worldgen (`SnowyLeafWorldgen`)

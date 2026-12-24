@@ -42,6 +42,7 @@
 | [clouds.md](clouds.md) | Volumetric cloud deck integrated into the calculated sky, weather-driven coverage and daylight/horizon coupling, double-buffered amortization, visibility probe, blizzard skip, config, and commands | Current for source and GameTests; overworld edge-case matrix in progress |
 | [snowy-leaves.md](snowy-leaves.md) | Climate-reactive 4-tier snowy leaves (separately registered snowy blocks), chunk-promotion worldgen, runtime snowfall/thawing, procedural snow textures and mipmaps, and zero-bias client model pipeline | Current for source and GameTests; separately registered snowy blocks since 2026-12-14 (the old property on vanilla leaves broke vanilla servers), not yet checked in game |
 | [snow-accumulation.md](snow-accumulation.md) | Stateless two-phase wind-drift and cohesion rules for surface snow accumulation, ambient warm thawing, block-light melting, and thermal-engine ownership boundaries | Current for source and GameTests; Overworld `runClient` check pending |
+| [server-tick-cost.md](server-tick-cost.md) | Cached rule flags of the climate random tick pass, and reduced per-tick loops over far loaded chunks | Current for source and GameTests; not tested with several players or the full pack |
 | [player-temperature.md](player-temperature.md) | 玩家环境查询、分部位体温、衣物、效果与同步 | Current |
 | [heat-production-and-network.md](heat-production-and-network.md) | 物理 source、worker 能量、材料/phase 与独立热网 | Transitional |
 | [stoves.md](stoves.md) | 无界面卡式炉、篝火兼容四食位与固体燃料暖炉 | 实现及对应验证范围见文档 |

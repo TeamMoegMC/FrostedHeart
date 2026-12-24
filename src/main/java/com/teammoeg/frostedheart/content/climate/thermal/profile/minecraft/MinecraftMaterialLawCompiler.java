@@ -20,6 +20,7 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft;
 
+import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
 
@@ -63,20 +64,50 @@ final class MinecraftMaterialLawCompiler {
         var base = references.get(state);
         if (base == null || data == null || !data.hasTransitions()) return base;
         return new MaterialThermalLaw(base.capacityJPerK(), base.offsetJ(),
-                compileEdge(base, data.heating(), true), compileEdge(base, data.cooling(), false));
+                compileEdge(state, base, data.heating(), true), compileEdge(state, base, data.cooling(), false));
     }
 
     private MaterialThermalLaw.Transition compileEdge(
-            MaterialThermalLaw source, StateTransitionData.Edge edge, boolean heating) {
-        if (edge == null) return null;
+            BlockState sourceState, MaterialThermalLaw source, StateTransitionData.Edge edge, boolean heating) {
+        if (edge == null) {
+            return null;
+        }
         double sourceEnergyJ = source.enthalpyAtTemperature(edge.temperatureC());
         var target = references.get(edge.target());
+        if (target == null && !edge.target().isAir()) {
+            FHMain.LOGGER.warn(
+                    "Skipping {} state transition edge for {} -> {}: non-air target has no compiled thermal law",
+                    heating ? "heating" : "cooling",
+                    sourceState,
+                    edge.target());
+            return null;
+        }
         double targetEnergyJ =
                 target == null
                         ? sourceEnergyJ + (heating ? edge.latentHeatJ() : -edge.latentHeatJ())
                         : target.enthalpyAtTemperature(edge.temperatureC());
+        boolean validDirection = heating ? targetEnergyJ > sourceEnergyJ : targetEnergyJ < sourceEnergyJ;
+        if (!Double.isFinite(sourceEnergyJ) || !Double.isFinite(targetEnergyJ) || !validDirection) {
+            FHMain.LOGGER.warn(
+                    "Skipping invalid {} state transition edge for {} -> {}: sourceEnthalpyJ={}, targetEnthalpyJ={}",
+                    heating ? "heating" : "cooling",
+                    sourceState,
+                    edge.target(),
+                    sourceEnergyJ,
+                    targetEnergyJ);
+            return null;
+        }
+        int targetStateId = Block.BLOCK_STATE_REGISTRY.getId(edge.target());
+        if (targetStateId < 0) {
+            FHMain.LOGGER.warn(
+                    "Skipping {} state transition edge for {} with unregistered target {}",
+                    heating ? "heating" : "cooling",
+                    sourceState,
+                    edge.target());
+            return null;
+        }
         return new MaterialThermalLaw.Transition(
-                Block.BLOCK_STATE_REGISTRY.getId(edge.target()),
+                targetStateId,
                 edge.temperatureC(),
                 sourceEnergyJ,
                 targetEnergyJ);

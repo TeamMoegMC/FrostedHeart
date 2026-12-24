@@ -2,10 +2,6 @@ package com.teammoeg.frostedheart.content.climate.block;
 
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
-import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
-import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
-import com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling;
-import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
 import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -29,7 +25,6 @@ import net.minecraft.world.phys.AABB;
 public final class ThinIcePhaseData extends SavedData {
     private static final String ID = "frostedheart_thin_ice";
     private static final int INTERVAL = 20;
-    private static final MaterialSample SAMPLE = new MaterialSample();
     private final Long2DoubleOpenHashMap repairWorkJ = new Long2DoubleOpenHashMap();
     private final LongOpenHashSet active = new LongOpenHashSet();
 
@@ -68,24 +63,24 @@ public final class ThinIcePhaseData extends SavedData {
     }
 
     /** Returns the visible crack stage earned by this body's heating branch. */
-    static int meltCrackStage(MaterialSample sample, int fractureStages) {
-        if (sample.branch() != MaterialThermalLaw.HEATING) return 0;
-        var edge = sample.law().heating();
-        double progress = edge.progress(sample.enthalpyJ());
+    static int meltCrackStage(double progress, int fractureStages) {
+        if (progress < 0.0D) {
+            return 0;
+        }
         // The last stage would break the block and bypass the material's melt result.
         return Math.max(0, Math.min(fractureStages - 1, (int) (4 * progress)));
     }
 
     public static double coolingBudgetJ() {
-        var edge = MinecraftThermalProfiles.materialLaw(Blocks.WATER.defaultBlockState()).cooling();
-        return (edge.sourceEnthalpyJ() - edge.targetEnthalpyJ()) / 4;
+        return MinecraftThermalInput.coolingTransitionEnergyJ(Blocks.WATER.defaultBlockState()) / 4.0D;
     }
 
     /** Activates a body already in its melt interval or eligible for cold repair. */
     public static void observe(ServerLevel level, BlockPos pos, BlockState state) {
         int crack = state.getValue(ThinIceBlock.CRACK);
-        double temperature = MinecraftThermalInput.sampleMaterialTemperatureWithEstimate(level, pos, SAMPLE);
-        if (SAMPLE.branch() == MaterialThermalLaw.HEATING || canRepair(level, pos, crack, temperature)) {
+        double meltProgress = MinecraftThermalInput.materialMeltProgress(level, pos);
+        double temperature = MinecraftThermalInput.materialTemperatureEstimate(level, pos);
+        if (meltProgress >= 0.0D || canRepair(level, pos, crack, temperature)) {
             get(level).active.add(pos.asLong());
         }
     }
@@ -100,8 +95,8 @@ public final class ThinIcePhaseData extends SavedData {
         var data = level.getDataStorage().get(ThinIcePhaseData::load, ID);
         if (data == null || data.active.isEmpty()) return;
         if (level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING) <= 0) return;
-        double capacity = MinecraftThermalProfiles.materialLaw(FHBlocks.THIN_ICE_BLOCK.get().defaultBlockState()).capacityJPerK();
-        double conductance = DormantThermalCooling.rate(MinecraftThermalProfiles.dormantTemperatureHalfLifeSeconds()) * capacity;
+        double conductance = MinecraftThermalInput.materialPhaseRepairConductanceWPerK(
+                FHBlocks.THIN_ICE_BLOCK.get().defaultBlockState());
         double coolingBudget = coolingBudgetJ();
         var iterator = data.active.iterator();
         while (iterator.hasNext()) {
@@ -119,11 +114,16 @@ public final class ThinIcePhaseData extends SavedData {
                 continue;
             }
             int crack = state.getValue(ThinIceBlock.CRACK);
-            double temperature = MinecraftThermalInput.sampleMaterialTemperatureWithEstimate(level, pos, SAMPLE);
-            if (SAMPLE.branch() == MaterialThermalLaw.HEATING) {
-                int stage = meltCrackStage(SAMPLE, ice.fractureStages(state));
-                if (stage > crack) ice.advanceCrack(level, pos, stage - crack);
-            } else if (canRepair(level, pos, crack, temperature)
+            double meltProgress = MinecraftThermalInput.materialMeltProgress(level, pos);
+            double temperature = MinecraftThermalInput.materialTemperatureEstimate(level, pos);
+            if (meltProgress >= 0.0D) {
+                int stage = meltCrackStage(meltProgress, ice.fractureStages(state));
+                if (stage > crack) {
+                    ice.advanceCrack(level, pos, stage - crack);
+                }
+            } else if (Double.isFinite(coolingBudget)
+                    && coolingBudget > 0.0D
+                    && canRepair(level, pos, crack, temperature)
                     && level.getEntitiesOfClass(LivingEntity.class,
                     new AABB(pos.getX(), pos.getY() + state.getCollisionShape(level, pos).max(Direction.Axis.Y) - 0.01,
                             pos.getZ(), pos.getX() + 1, pos.getY() + 1.1, pos.getZ() + 1),

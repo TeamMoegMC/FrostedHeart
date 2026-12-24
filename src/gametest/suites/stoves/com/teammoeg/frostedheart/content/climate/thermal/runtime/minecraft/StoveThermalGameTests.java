@@ -33,12 +33,8 @@ import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.query.ThermalEnvironmentSample;
-import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.DimensionInputAccumulator;
-import com.teammoeg.frostedheart.content.climate.thermal.source.SpatialHeatInput;
-import com.teammoeg.frostedheart.content.climate.thermal.source.SpatialSourceTimeline;
 import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.MinecraftPhysicalSourceProfile;
-import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.PhysicalSourceSpatialIndex;
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.ThermalSourceRegistry;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -136,10 +132,12 @@ public final class StoveThermalGameTests {
             level.destroyBlock(vented, false); // break while emitting
         }).thenIdle(24).thenExecute(() -> {
             var index = index(level, sealed);
-            Long2IntOpenHashMap slots = read(index, "slotsById");
-            h.assertTrue(!slots.containsKey(gas.asLong()) && !slots.containsKey(sealed.asLong()) && !slots.containsKey(vented.asLong()),
+            h.assertTrue(!index.hasActiveSource(gas.asLong())
+                            && !index.hasActiveSource(sealed.asLong())
+                            && !index.hasActiveSource(vented.asLong()),
                     "fuel exhaustion, damper pause and block removal all retire the native source identity");
-            level.destroyBlock(sealed, false); level.destroyBlock(gas, false);
+            level.destroyBlock(sealed, false);
+            level.destroyBlock(gas, false);
         }).thenSucceed();
     }
 
@@ -190,8 +188,8 @@ public final class StoveThermalGameTests {
             double after = body.temperatureC() - WorldTemperature.naturalAir(level, pos);
             h.assertTrue(after > .5 && after < burning[0] - .02,
                     "stored heat survives pause and leaves through ordinary exchange: burning=" + burning[0] + ", paused=" + after);
-            Long2IntOpenHashMap slots = read(index(level, pos), "slotsById");
-            h.assertTrue(!slots.containsKey(pos.asLong()) && !table.states().hasStaticRadiation(level.getBlockState(pos)),
+            var index = index(level, pos);
+            h.assertTrue(!index.hasActiveSource(pos.asLong()) && !table.states().hasStaticRadiation(level.getBlockState(pos)),
                     "cooling does not require any active or static stove emitter");
             FHMain.LOGGER.info("STOVE_NATIVE_BODY,airW=9000,bodyW=1000,directRadiationW=0,bodyBurningAboveNaturalK={},bodyPausedAboveNaturalK={},ticksSincePause={}",
                     burning[0], after, body.sampleTick() - paused[0]);
@@ -212,33 +210,35 @@ public final class StoveThermalGameTests {
         level.getBlockState(pos).use(level, player, InteractionHand.MAIN_HAND,
                 new BlockHitResult(Vec3.atLowerCornerOf(pos).add(x, y, z), face, pos, false));
     }
-    private static PhysicalSourceSpatialIndex index(ServerLevel level, BlockPos stove) {
-        return read(owner(level, stove).input(), "physicalSources");
+    private static ThermalSourceRegistry index(ServerLevel level, BlockPos stove) {
+        return read(MinecraftThermalInput.active(level), "physicalSources");
     }
-    private static double radiation(PhysicalSourceSpatialIndex index, BlockPos pos) {
+
+    private static double radiation(ThermalSourceRegistry index, BlockPos pos) {
         double[] watts = {0};
         index.visitSection(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getY()),
                 SectionPos.blockToSectionCoord(pos.getZ()), (id, revision, x, y, z, power, direction) -> {
-                    if (id == pos.asLong()) watts[0] += power;
+                    if (id == pos.asLong()) {
+                        watts[0] += power;
+                    }
                     return true;
                 });
         return watts[0];
     }
-    private static void assertIronSource(GameTestHelper h, ServerLevel level, PhysicalSourceSpatialIndex index, BlockPos pos) {
+
+    private static void assertIronSource(GameTestHelper h, ServerLevel level, ThermalSourceRegistry index, BlockPos pos) {
         assertSource(h, level, index, pos, 6, 10_000, 9_000, 1_000);
     }
 
     private static void assertSource(
-            GameTestHelper h, ServerLevel level, PhysicalSourceSpatialIndex index, BlockPos pos,
+            GameTestHelper h, ServerLevel level, ThermalSourceRegistry index, BlockPos pos,
             int profileId, double watts, double airWatts, double bodyWatts
     ) {
-        Long2IntOpenHashMap slots = read(index, "slotsById");
-        byte[] ids = read(index, "profileIds");
-        double[] reported = read(index, "offeredPowerW");
-        int slot = slots.get(pos.asLong());
-        h.assertTrue(slot >= 0 && ids[slot] == profileId && Math.abs(reported[slot] - watts) < .001,
-                "actual producer registers the correct stove profile at " + watts + " W");
-        var profile = MinecraftPhysicalSourceProfile.byId(ids[slot]);
+        int id = index.activeSourceProfileId(pos.asLong());
+        double reported = index.activeSourcePowerW(pos.asLong());
+        h.assertTrue(id == profileId && Math.abs(reported - watts) < .001,
+                "actual producer registers the correct stove profile at " + watts + " W: id=" + id + ", watts=" + reported);
+        var profile = MinecraftPhysicalSourceProfile.byId(id);
         var air = profile.port(0);
         h.assertTrue(profile.portCount() == (bodyWatts == 0.0D ? 1 : 2)
                 && air.kind() == MinecraftPhysicalSourceProfile.PortKind.AIR_FACE
@@ -256,19 +256,8 @@ public final class StoveThermalGameTests {
         h.assertTrue(MinecraftThermalInput.analyticFieldsAt(level, pos.above()).isEmpty(), "stove heat has no synthetic regional floor");
     }
 
-    /**
-     * Read each port of the actual producer's unsealed terminal window. Test-only addresses label the two
-     * output channels for observation; unlike Pending.export this does not claim their joules.
-     */
     private static double[] pulseJoules(ServerLevel level, BlockPos activeIron, BlockPos stove) {
-        DimensionInputAccumulator source = read(owner(level, activeIron).input(), "accumulator");
-        long chunk = new ChunkPos(stove).toLong();
-        double[] joules = {0, 0};
-        try (var snapshot = source.sourceTimeline().captureChunk(level.getGameTime(), chunk, (d, port, unused) ->
-                d.sourceId() != stove.asLong() ? null : SpatialSourceTimeline.PortDestination.thermal(
-                        new SpatialHeatInput.Target(stove.asLong(), (byte)port, -1, 0, 0, 0, d.sourceId(), d.generation())))) {
-            snapshot.pending(chunk, (d, port) -> null, (target, from, to, j) -> joules[target.face()] += j);
-        }
-        return joules;
+        ThermalSourceRegistry sources = index(level, activeIron);
+        return new double[]{sources.pendingAirJoulesAt(stove.above().asLong()), 0.0D};
     }
 }

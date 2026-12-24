@@ -20,23 +20,30 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft;
 
+import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.AirBackingMeter;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialThermalLaw;
-import com.teammoeg.frostedheart.content.climate.thermal.mesh.ThermalPageHandle;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling;
-import com.teammoeg.frostedheart.content.climate.thermal.mesh.AirBackingMeter;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
-import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.message.ThermalInputBatch;
-
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.nbt.ByteArrayTag;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.LongArrayTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
-
-import java.util.Arrays;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * LevelChunk 自有的、有界休眠温度 checkpoint。
@@ -64,12 +71,13 @@ public final class DormantChunkThermalState {
 
     private static final String ROOT_TAG = "FrostedHeartThermal";
     private static final int FORMAT_VERSION = 7;
-    private static final int BRICKS = ThermalPageHandle.BASE_BRICK_COUNT;
+    private static final int BRICKS = 64;
     // Air stores signed temperature excess in sixteenths of a degree, relative to savedNaturalC.
     // All short values are valid here, including MIN_VALUE (unlike infrared's missing marker).
     private static final int RESIDUAL_SCALE = 16;
     private static final int PRUNE_RESIDUAL = 8; // Half a degree in sixteenths; equality is retained.
-    private static final int MAX_AIR_PAYLOAD_BYTES = 640;
+    private static final int MAX_AIR_PAYLOAD_BYTES = 8192;
+    private static final int MAX_CHUNK_NBT_BYTES = 65536;
     private static final long CACHE_INTERVAL_TICKS = 20L;
 
     private final int minimumSectionY;
@@ -82,6 +90,7 @@ public final class DormantChunkThermalState {
     private PendingHeatCheckpoint coldPending = PendingHeatCheckpoint.EMPTY;
     private long restorationPageFloor;
 
+    public PendingHeatCheckpoint pending() { return pending; }
     public PendingHeatCheckpoint coldPending() { return coldPending; }
     public long restorationPageFloor() { return restorationPageFloor; }
     public void restorationPageFloor(long floor) { if (restorationPageFloor == 0) restorationPageFloor = floor; }
@@ -114,6 +123,12 @@ public final class DormantChunkThermalState {
                 copy.materialEntries[index] = new MaterialSectionState.Editor(materialEntries[index].snapshot());
         }
         if (materialRevisions != null) copy.materialRevisions = materialRevisions.clone();
+        if (cachedNaturalTicks != null) {
+            copy.cachedNaturalTicks = cachedNaturalTicks.clone();
+        }
+        if (cachedNaturalTemperatures != null) {
+            copy.cachedNaturalTemperatures = cachedNaturalTemperatures.clone();
+        }
         copy.pending = pending; copy.coldPending = coldPending; copy.restorationPageFloor = restorationPageFloor;
         return copy;
     }
@@ -154,10 +169,14 @@ public final class DormantChunkThermalState {
                 SectionEntry entry = SectionEntry.decode(section);
                 if (entry != null) {
                     result.entries[index] = entry;
+                    result.setDecodedNatural(sectionY, entry.savedNaturalC);
                 }
                 if (section.contains("materials", Tag.TAG_COMPOUND)) {
                     result.replaceMaterials(
                             sectionY, MaterialSectionState.decode(section.getCompound("materials")));
+                }
+                if (section.contains("natural_c", Tag.TAG_DOUBLE)) {
+                    result.setDecodedNatural(sectionY, section.getDouble("natural_c"));
                 }
             }
             return result.isEmpty() ? null : result;
@@ -174,30 +193,194 @@ public final class DormantChunkThermalState {
                 chunkTag.remove(ROOT_TAG);
                 return;
             }
-            CompoundTag root = new CompoundTag();
-            root.putInt("version", FORMAT_VERSION);
-            ListTag sections = new ListTag();
-            for (int index = 0; index < entries.length; index++) {
-                SectionEntry entry = entries[index];
-                MaterialSectionState material = materials(minimumSectionY + index);
-                if (entry != null || material != null) {
-                    CompoundTag section =
-                            entry == null ? new CompoundTag() : entry.encode(minimumSectionY + index);
-                    section.putInt("y", minimumSectionY + index);
-                    if (material != null) section.put("materials", material.encode());
-                    sections.add(section);
-                }
+            CompoundTag root = encodeRoot(entries, snapshotAllMaterials());
+            if (estimateNbtBytes(root) > MAX_CHUNK_NBT_BYTES) {
+                root = encodeWithinBudget();
             }
-            root.put("sections", sections);
-            if (!pending.empty()) root.put("pending", pending.encode());
             chunkTag.put(ROOT_TAG, root);
-            if (stageObserver != null) stageObserver.checkpointEncoded(
-                    net.minecraft.world.level.ChunkPos.asLong(chunkTag.getInt("xPos"), chunkTag.getInt("zPos")), root.getCompound("pending"));
             // The next live write recaptures its current owner. Keep only truly cold
             // data in the chunk cache after vanilla has serialized the disk copy.
             pending = coldPending;
-        } finally { if (observeStage) stageObserver.stage("thermal_encode", false); }
+        } finally {
+            if (observeStage) {
+                stageObserver.stage("thermal_encode", false);
+            }
+        }
+    }
 
+    private MaterialSectionState[] snapshotAllMaterials() {
+        MaterialSectionState[] result = new MaterialSectionState[entries.length];
+        for (int index = 0; index < entries.length; index++) {
+            result[index] = materials(minimumSectionY + index);
+        }
+        return result;
+    }
+
+    private CompoundTag encodeRoot(SectionEntry[] airEntries, MaterialSectionState[] matEntries) {
+        CompoundTag root = new CompoundTag();
+        root.putInt("version", FORMAT_VERSION);
+        ListTag sections = new ListTag();
+        for (int index = 0; index < airEntries.length; index++) {
+            SectionEntry entry = airEntries[index];
+            MaterialSectionState material = matEntries[index];
+            if (entry != null || material != null) {
+                CompoundTag section = entry == null ? new CompoundTag() : entry.encode(minimumSectionY + index);
+                section.putInt("y", minimumSectionY + index);
+                if (material != null) {
+                    section.put("materials", material.encode());
+                    if (entry == null
+                            && cachedNaturalTicks != null
+                            && cachedNaturalTicks[index] != Long.MIN_VALUE
+                            && Double.isFinite(cachedNaturalTemperatures[index])) {
+                        section.putDouble("natural_c", cachedNaturalTemperatures[index]);
+                    }
+                }
+                sections.add(section);
+            }
+        }
+        root.put("sections", sections);
+        if (!pending.empty()) {
+            root.put("pending", pending.encode());
+        }
+        return root;
+    }
+
+    /** Quantize air and prune lower-priority materials, never pending heat or retained material timestamps. */
+    private CompoundTag encodeWithinBudget() {
+        SectionEntry[] compactAir = new SectionEntry[entries.length];
+        MaterialSectionState[] compactMats = snapshotAllMaterials();
+        for (int i = 0; i < compactMats.length; i++) {
+            compactAir[i] = entries[i] == null ? null : compactAirEntry(entries[i]);
+        }
+        CompoundTag root = encodeRoot(compactAir, compactMats);
+        int size = estimateNbtBytes(root);
+        if (size <= MAX_CHUNK_NBT_BYTES) {
+            return root;
+        }
+        // Rank droppable sensible material records chunk-wide across all Y sections.
+        record Candidate(int sectionIdx, int recordIdx, int tier, double energyJ) { }
+        ArrayList<Candidate> candidates = new ArrayList<>();
+        boolean[][] keep = new boolean[compactMats.length][];
+        for (int s = 0; s < compactMats.length; s++) {
+            MaterialSectionState mat = compactMats[s];
+            if (mat == null) {
+                continue;
+            }
+            keep[s] = new boolean[mat.size()];
+            Arrays.fill(keep[s], true);
+            double refNatural;
+            if (cachedNaturalTicks != null
+                    && cachedNaturalTicks[s] != Long.MIN_VALUE
+                    && Double.isFinite(cachedNaturalTemperatures[s])) {
+                refNatural = cachedNaturalTemperatures[s];
+            } else if (compactAir[s] != null && Double.isFinite(compactAir[s].savedNaturalC)) {
+                refNatural = compactAir[s].savedNaturalC;
+            } else {
+                refNatural = 0.0D;
+            }
+            for (int r = 0; r < mat.size(); r++) {
+                MaterialThermalLaw law = mat.law(r);
+                byte branch = mat.branch(r);
+                int stateId = mat.stateId(r);
+                BlockState state = Block.BLOCK_STATE_REGISTRY.byId(stateId);
+                boolean tier0 = branch != MaterialThermalLaw.SENSIBLE
+                        || DormantThermalCooling.isMidTransition(law, mat.enthalpyJ(r), branch)
+                        || (state != null && (state.is(BlockTags.CROPS) || state.is(Blocks.SUGAR_CANE)));
+                if (tier0) {
+                    continue;
+                }
+                double dt = Math.abs(mat.temperatureC(r) - refNatural);
+                int tier = dt >= 10.0D ? 1 : 2;
+                double storedJ = Math.abs(mat.enthalpyJ(r) - law.enthalpyAtTemperature(refNatural));
+                candidates.add(new Candidate(s, r, tier, storedJ));
+            }
+        }
+        // Drop Tier 2 first (lowest energy first), then Tier 1 (lowest energy first).
+        candidates.sort(Comparator.comparingInt(Candidate::tier).reversed()
+                .thenComparingDouble(Candidate::energyJ));
+        int excess = size - MAX_CHUNK_NBT_BYTES;
+        int toDrop = Math.min(candidates.size(), (excess + 14) / 15 + 16);
+        int dropped = 0;
+        while (dropped < candidates.size()) {
+            int batchEnd = Math.min(candidates.size(), dropped + Math.max(1, toDrop));
+            for (int i = dropped; i < batchEnd; i++) {
+                Candidate c = candidates.get(i);
+                keep[c.sectionIdx()][c.recordIdx()] = false;
+            }
+            dropped = batchEnd;
+            MaterialSectionState[] pruned = new MaterialSectionState[compactMats.length];
+            for (int s = 0; s < compactMats.length; s++) {
+                pruned[s] = compactMats[s] == null ? null : compactMats[s].filterByMask(keep[s]);
+            }
+            root = encodeRoot(compactAir, pruned);
+            size = estimateNbtBytes(root);
+            if (size <= MAX_CHUNK_NBT_BYTES) {
+                return root;
+            }
+            excess = size - MAX_CHUNK_NBT_BYTES;
+            toDrop = Math.max(16, (excess + 14) / 15);
+        }
+        FHMain.LOGGER.debug(
+                "Thermal chunk NBT still exceeds {} byte budget after compaction ({} bytes)",
+                MAX_CHUNK_NBT_BYTES,
+                size);
+        return root;
+    }
+
+    private static SectionEntry compactAirEntry(SectionEntry entry) {
+        if (entry.spatialAir == null) {
+            return entry;
+        }
+        long mask = entry.brickMask;
+        int meansCount = Long.bitCount(mask);
+        if (meansCount == 0) {
+            return null;
+        }
+        // A merged section can include older bricks. Cool each mean to the common tick before quantizing.
+        double rate = DormantThermalCooling.rate(MinecraftThermalProfiles.dormantTemperatureHalfLifeSeconds());
+        short[] residuals = new short[meansCount];
+        byte[] counts = new byte[meansCount];
+        int idx = 0;
+        for (int brick = 0; brick < 64; brick++) {
+            if ((mask & (1L << brick)) == 0L) {
+                continue;
+            }
+            double meanC = entry.spatialAir.meanC(brick, entry.savedNaturalC, entry.savedGameTick,
+                    rate, entry.savedGameTick);
+            double diff = Double.isFinite(meanC) ? meanC - entry.savedNaturalC : 0.0D;
+            residuals[idx++] = quantizeResidual(diff);
+        }
+        return new SectionEntry(entry.savedGameTick, entry.savedNaturalC, mask, counts, pack(residuals), new long[0]);
+    }
+
+    private static int estimateNbtBytes(Tag tag) {
+        if (tag instanceof CompoundTag compound) {
+            int sum = 8;
+            for (String key : compound.getAllKeys()) {
+                sum += 4 + key.length() + estimateNbtBytes(compound.get(key));
+            }
+            return sum;
+        }
+        if (tag instanceof ListTag list) {
+            int sum = 8;
+            for (Tag element : list) {
+                sum += estimateNbtBytes(element);
+            }
+            return sum;
+        }
+        if (tag instanceof ByteArrayTag arr) {
+            return 8 + arr.getAsByteArray().length;
+        }
+        if (tag instanceof IntArrayTag arr) {
+            return 8 + arr.getAsIntArray().length * 4;
+        }
+        if (tag instanceof LongArrayTag arr) {
+            return 8 + arr.getAsLongArray().length * 8;
+        }
+        if (tag instanceof StringTag s) {
+            return 4 + s.getAsString().length() * 3;
+        }
+        return 12;
     }
 
     public boolean replace(int sectionY, SectionEntry entry) {
@@ -212,6 +395,23 @@ public final class DormantChunkThermalState {
 
     public SectionEntry air(int sectionY) { return entries[index(sectionY)]; }
     public boolean hasPendingHeat() { return !pending.empty() || !coldPending.empty(); }
+
+    public boolean hasStoredState() {
+        if (hasPendingHeat()) {
+            return true;
+        }
+        for (SectionEntry entry : entries) {
+            if (entry != null) {
+                return true;
+            }
+        }
+        for (MaterialSectionState.Editor editor : materialEntries) {
+            if (editor != null) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /** Both values come from the same main-thread maintenance cut. Older readers keep their arrays. */
     public boolean commitRetirement(int sectionY, SectionEntry expectedAir, MaterialSectionState expectedMaterial,
@@ -251,10 +451,20 @@ public final class DormantChunkThermalState {
                 : MaterialRead.MISSING;
     }
 
+    /** Reads the stored checkpoint regardless of expected stateId, returning its stored stateId or -1 if absent. */
+    public int readMaterialCheckpoint(int sectionY, int position, MaterialSample out) {
+        int index = sectionY - minimumSectionY;
+        if (index < 0 || index >= materialEntries.length || materialEntries[index] == null) {
+            return -1;
+        }
+        return materialEntries[index].readCheckpoint(position, out);
+    }
+
     /** Main-thread projection of an already-read checkpoint; never changes its stored H or timestamp. */
     public void projectMaterial(
             ServerLevel level,
             BlockPos position,
+            int stateId,
             MaterialThermalLaw currentLaw,
             MaterialSample out,
             BlockPos.MutableBlockPos naturalPosition) {
@@ -268,12 +478,20 @@ public final class DormantChunkThermalState {
                 tick,
                 naturalPosition);
         double natural = WorldTemperature.naturalAir(level, naturalPosition.set(position));
+        MinecraftThermalProfiles.Snapshot profiles = MinecraftThermalProfiles.currentOrPrepare();
+        double phaseRate = DormantThermalCooling.rate(
+                profiles.tuning().dormantPhaseMaterialHalfLifeSeconds());
+        double sensibleRate = profiles.isDormantPhaseMaterialState(stateId)
+                ? phaseRate
+                : DormantThermalCooling.rate(profiles.tuning().dormantTemperatureHalfLifeSeconds());
+        double sensibleFraction = DormantThermalCooling.fraction(out.sampleTick(), tick, sensibleRate);
         DormantThermalCooling.project(
                 out,
                 tick,
                 natural,
-                DormantThermalCooling.rate(
-                        MinecraftThermalProfiles.dormantTemperatureHalfLifeSeconds()));
+                sensibleRate,
+                phaseRate,
+                sensibleFraction);
         MaterialSectionState.adaptLaw(out, currentLaw);
     }
 
@@ -287,6 +505,30 @@ public final class DormantChunkThermalState {
             long tick,
             double coolingRate,
             double coolingNaturalC) {
+        return applyMaterialChange(
+                sectionY,
+                position,
+                stateId,
+                law,
+                cause,
+                naturalC,
+                tick,
+                coolingRate,
+                coolingRate,
+                coolingNaturalC);
+    }
+
+    public boolean applyMaterialChange(
+            int sectionY,
+            int position,
+            int stateId,
+            MaterialThermalLaw law,
+            byte cause,
+            double naturalC,
+            long tick,
+            double sensibleCoolingRate,
+            double phaseCoolingRate,
+            double coolingNaturalC) {
         int index = index(sectionY);
         var editor = materialEntries[index];
         if (editor == null
@@ -297,9 +539,14 @@ public final class DormantChunkThermalState {
                         cause,
                         naturalC,
                         tick,
-                        coolingRate,
-                        coolingNaturalC)) return false;
-        if (editor.isEmpty()) materialEntries[index] = null;
+                        sensibleCoolingRate,
+                        phaseCoolingRate,
+                        coolingNaturalC)) {
+            return false;
+        }
+        if (editor.isEmpty()) {
+            materialEntries[index] = null;
+        }
         markMaterialChanged(index);
         return true;
     }
@@ -395,33 +642,6 @@ public final class DormantChunkThermalState {
         return entry.spatialAir.sampleC(x, y, z, natural, gameTick, DormantThermalCooling.rate(halfLifeSeconds), entry.savedGameTick);
     }
 
-    public ThermalInputBatch.DormantAirCut admissionCut(
-            int sectionY,
-            long gameTick,
-            double halfLifeSeconds,
-            double currentNaturalTemperatureC) {
-        return admissionCut(sectionY, gameTick, halfLifeSeconds, currentNaturalTemperatureC, local -> currentNaturalTemperatureC);
-    }
-
-    /** Select restartable Air cells against the same spatial background used when restoring them. */
-    public ThermalInputBatch.DormantAirCut admissionCut(int sectionY, long gameTick, double halfLifeSeconds,
-            double currentNaturalTemperatureC, java.util.function.IntToDoubleFunction naturalAt) {
-        int index = sectionY - minimumSectionY;
-        if (index < 0 || index >= entries.length || entries[index] == null) {
-            return null;
-        }
-        SectionEntry entry = entries[index];
-        entry = entry.retain(-1L, currentNaturalTemperatureC, gameTick, DormantThermalCooling.rate(halfLifeSeconds), naturalAt);
-        if (entry == null) return null;
-        return new ThermalInputBatch.DormantAirCut(
-                entry,
-                currentNaturalTemperatureC,
-                DormantThermalCooling.factor(
-                        entry.savedGameTick,
-                        gameTick,
-                        DormantThermalCooling.rate(halfLifeSeconds)), gameTick, DormantThermalCooling.rate(halfLifeSeconds));
-    }
-
     public boolean isEmpty() {
         if (!pending.empty() || !coldPending.empty()) return false;
         for (MaterialSectionState.Editor material : materialEntries) {
@@ -505,10 +725,34 @@ public final class DormantChunkThermalState {
 
     /** Only real captures rebase retained Air; serializing an unchanged checkpoint does not. */
     public double captureNatural(int sectionY, long tick, double naturalC) {
-        SectionEntry previous = entries[index(sectionY)];
+        int index = index(sectionY);
+        if (Double.isFinite(naturalC)) {
+            if (cachedNaturalTicks == null) {
+                cachedNaturalTicks = new long[entries.length];
+                cachedNaturalTemperatures = new double[entries.length];
+                Arrays.fill(cachedNaturalTicks, Long.MIN_VALUE);
+            }
+            cachedNaturalTemperatures[index] = naturalC;
+            cachedNaturalTicks[index] = Math.floorDiv(tick, CACHE_INTERVAL_TICKS) * CACHE_INTERVAL_TICKS;
+        }
+        SectionEntry previous = entries[index];
         return previous != null && previous.savedGameTick == tick
                 ? previous.savedNaturalC
                 : naturalC;
+    }
+
+    private void setDecodedNatural(int sectionY, double naturalC) {
+        if (!Double.isFinite(naturalC)) {
+            return;
+        }
+        int index = index(sectionY);
+        if (cachedNaturalTicks == null) {
+            cachedNaturalTicks = new long[entries.length];
+            cachedNaturalTemperatures = new double[entries.length];
+            Arrays.fill(cachedNaturalTicks, Long.MIN_VALUE);
+        }
+        cachedNaturalTemperatures[index] = naturalC;
+        cachedNaturalTicks[index] = Long.MIN_VALUE + 1L;
     }
 
     public boolean mergeAir(
@@ -524,9 +768,11 @@ public final class DormantChunkThermalState {
             return replace(sectionY, current);
         if (current == null && sampledBricks == 0) return false;
         if (previous.spatialAir != null || current != null && current.spatialAir != null) {
-            if (current != null && current.spatialAir == null) return replace(sectionY, current);
-            AirFieldCheckpoint merged = AirFieldCheckpoint.mergeDated(previous.spatialAir, previous.savedGameTick,
-                    current == null ? null : current.spatialAir, current == null ? tick : current.savedGameTick, sampledBricks);
+            AirFieldCheckpoint origin = previous.spatialAir != null ? previous.spatialAir : current.spatialAir;
+            AirFieldCheckpoint merged = AirFieldCheckpoint.mergeDated(
+                    previous.asSpatial(origin, ~sampledBricks), previous.savedGameTick,
+                    current == null ? null : current.asSpatial(origin, sampledBricks),
+                    current == null ? tick : current.savedGameTick, sampledBricks);
             return replace(sectionY, merged == null ? null : new SectionEntry(tick, naturalC, merged));
         }
         long mask = 0;
@@ -619,6 +865,19 @@ public final class DormantChunkThermalState {
         }
 
         public AirFieldCheckpoint spatialAir() { return spatialAir; }
+
+        /** Expand retained brick means only when a partial write mixes them with cell samples. */
+        private AirFieldCheckpoint asSpatial(AirFieldCheckpoint origin, long selected) {
+            if (spatialAir != null) return spatialAir;
+            var capture = new AirFieldCheckpoint.Capture(Double.NaN).atTick(savedGameTick);
+            for (long mask = brickMask & selected; mask != 0; mask &= mask - 1) {
+                int brick = Long.numberOfTrailingZeros(mask);
+                double[] values = new double[64];
+                fillBlockTemperatures(brick, savedNaturalC, 1.0D, values);
+                capture.addCellBrick(origin.minX(), origin.minY(), origin.minZ(), brick, -1L, values);
+            }
+            return capture.finish();
+        }
 
         public SectionEntry retain(long eligibleBricks, double naturalC, long tick, double rate,
                 java.util.function.IntToDoubleFunction naturalAt) {

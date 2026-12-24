@@ -41,6 +41,13 @@ public record MaterialThermalLaw(
         return new MaterialThermalLaw(capacityJPerK, 0, null, null);
     }
 
+    public MaterialThermalLaw withoutCooling() {
+        if (cooling == null) {
+            return this;
+        }
+        return new MaterialThermalLaw(capacityJPerK, offsetJ, heating, null);
+    }
+
     public double enthalpyAtTemperature(double temperatureC) {
         return offsetJ + capacityJPerK * temperatureC;
     }
@@ -50,6 +57,14 @@ public record MaterialThermalLaw(
         if (heating != null && naturalC >= heating.transitionTemperatureC()) return HEATING;
         if (cooling != null && naturalC <= cooling.transitionTemperatureC()) return COOLING;
         return SENSIBLE;
+    }
+
+    /** Matter that was already colder than its freezing point when it was admitted, in air that is as well. */
+    public boolean isPassiveCold(double energyJ, byte branch, double naturalC) {
+        return branch == SENSIBLE
+                && cooling != null
+                && energyJ <= cooling.sourceEnthalpyJ()
+                && naturalC <= cooling.transitionTemperatureC();
     }
 
     /** Added matter arrives at ambient; removal scales thermal excess into the target energy reference. */
@@ -144,8 +159,17 @@ public record MaterialThermalLaw(
             return targetEnthalpyJ > sourceEnthalpyJ;
         }
 
+        public static final double WAITING_RELEASE_PROGRESS = 0.98D;
+
         public boolean complete(double enthalpyJ) {
             return heating() ? enthalpyJ >= targetEnthalpyJ : enthalpyJ <= targetEnthalpyJ;
+        }
+
+        public boolean stillWaiting(double enthalpyJ, boolean wasWaiting) {
+            if (complete(enthalpyJ)) {
+                return true;
+            }
+            return wasWaiting && progress(enthalpyJ) > WAITING_RELEASE_PROGRESS;
         }
     }
 }

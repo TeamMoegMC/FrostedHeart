@@ -27,6 +27,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -111,8 +112,9 @@ public final class StateStaticThermalResolver {
     static int ventilation(BlockState state, int override) {
         if (!state.getFluidState().isEmpty()) return 0;
         Block block = state.getBlock();
-        if (block instanceof DoorBlock || block instanceof TrapDoorBlock)
+        if (block instanceof DoorBlock || block instanceof TrapDoorBlock || block instanceof FenceGateBlock) {
             return state.getValue(BlockStateProperties.OPEN) ? 100 : 0;
+        }
         if (override >= 0) return override;
         if (block.hasDynamicShape()) return 75;
         try {

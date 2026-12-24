@@ -31,6 +31,8 @@ import java.util.Map;
 public final class ThermalSignatureTable {
     public static final int UNRESOLVED = -1;
     private final byte[] ventilation;
+    private final byte[] airPermeability;
+    private final byte[] floorConductanceScale;
     private final int[] materials;
     private final int[] materialStates;
     private final int[] materialTypes;
@@ -41,6 +43,8 @@ public final class ThermalSignatureTable {
 
     private ThermalSignatureTable(List<ResolvedThermalSignature> values) {
         ventilation = new byte[values.size()];
+        airPermeability = new byte[values.size()];
+        floorConductanceScale = new byte[values.size()];
         materials = new int[values.size()];
         materialStates = new int[values.size()];
         materialTypes = new int[values.size()];
@@ -51,13 +55,20 @@ public final class ThermalSignatureTable {
         airMatter = new boolean[values.size()];
         payloads = new Integer[values.size()];
         for (int i = 0; i < values.size(); i++) {
-            ventilation[i] = (byte) values.get(i).ventilation();
-            materials[i] = values.get(i).materialProfileId();
-            materialStates[i] = values.get(i).materialStateId();
-            materialTypes[i] = values.get(i).materialTypeId();
-            int facePatches = values.get(i).contactPatches();
-            int thermalProfile = values.get(i).airMatter() ? 0 : materials[i];
-            long contactKey = (long) thermalProfile << 32 | Integer.toUnsignedLong(facePatches);
+            ResolvedThermalSignature entry = values.get(i);
+            ventilation[i] = (byte) entry.ventilation();
+            airPermeability[i] = (byte) entry.airPermeability();
+            floorConductanceScale[i] = (byte) entry.floorConductanceScale();
+            materials[i] = entry.materialProfileId();
+            materialStates[i] = entry.materialStateId();
+            materialTypes[i] = entry.materialTypeId();
+            int facePatches = entry.contactPatches();
+            int thermalProfile = entry.airMatter() ? 0 : materials[i];
+            int transportKey = (entry.airPermeability() & 0xFF) << 8
+                    | (entry.floorConductanceScale() & 0xFF);
+            long contactKey = ((long) thermalProfile << 40)
+                    | ((long) transportKey << 24)
+                    | (Integer.toUnsignedLong(facePatches) & 0xFF_FFFFL);
             int contact = contactIds.get(contactKey);
             if (contact == 0) {
                 contact = patches.size();
@@ -65,21 +76,29 @@ public final class ThermalSignatureTable {
                 contactIds.put(contactKey, contact);
             }
             contactClasses[i] = contact;
-            airMatter[i] = values.get(i).airMatter();
+            airMatter[i] = entry.airMatter();
             payloads[i] = i;
         }
         patchesByContactClass = patches.toIntArray();
     }
     public boolean valid(int id) { return id >= 0 && id < ventilation.length; }
-    public int ventilation(int id) { return valid(id) ? ventilation[id] : 0; }
+    public int ventilation(int id) { return valid(id) ? Byte.toUnsignedInt(ventilation[id]) : 0; }
+    public int airPermeability(int id) { return valid(id) ? Byte.toUnsignedInt(airPermeability[id]) : 0; }
+    public double floorConductanceScale(int id) {
+        return valid(id) ? Byte.toUnsignedInt(floorConductanceScale[id]) * 0.01D : 1.0D;
+    }
     public int materialProfileId(int id) { return valid(id) ? materials[id] : 0; }
     public boolean isAir(int id) { return valid(id) && airMatter[id]; }
     public int materialStateId(int id) { return valid(id) ? materialStates[id] : -1; }
     /** State IDs describe the world/save state; these attributes determine the physical model. */
     public boolean samePhysicalProperties(int first, int second) {
         return valid(first) && valid(second) && (first == second
-                || ventilation[first] == ventilation[second] && materials[first] == materials[second]
-                && materialTypes[first] == materialTypes[second] && contactClasses[first] == contactClasses[second]
+                || ventilation[first] == ventilation[second]
+                && airPermeability[first] == airPermeability[second]
+                && floorConductanceScale[first] == floorConductanceScale[second]
+                && materials[first] == materials[second]
+                && materialTypes[first] == materialTypes[second]
+                && contactClasses[first] == contactClasses[second]
                 && airMatter[first] == airMatter[second]);
     }
     public boolean sameMaterialType(int first, int second) {

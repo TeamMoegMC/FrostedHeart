@@ -66,7 +66,7 @@ public final class ThermalCropGameTests {
         var chunk = level.getChunkAt(soil);
         var previous = MinecraftThermalInput.dormantState(chunk);
         var checkpoint = new DormantChunkThermalState(chunk.getMinSection(), chunk.getSectionsCount());
-        var soilRecords = new MaterialSectionState.Editor(ThermalMaterialBehaviorGameTests.storedBrick(helper, soil, -15));
+        var soilRecords = new MaterialSectionState.Editor(ThermalStoredFixtureSupport.storedBrick(helper, soil, -15));
         if (soil.getY() >> 4 == crop.getY() >> 4) {
             soilRecords.remove((crop.getX() & 15) | (crop.getZ() & 15) << 4 | (crop.getY() & 15) << 8);
         }
@@ -97,7 +97,7 @@ public final class ThermalCropGameTests {
             helper.assertTrue(WorldTemperature.checkPlantStatus(level, crop, data).canGrow(),
                     "wheat without a material read uses the ambient temperature at the crop");
 
-            checkpoint.replaceMaterials(crop.getY() >> 4, ThermalMaterialBehaviorGameTests.storedBrick(helper, crop, -12));
+            checkpoint.replaceMaterials(crop.getY() >> 4, ThermalStoredFixtureSupport.storedBrick(helper, crop, -12));
             near(helper, floor, SoilThermometerUpdatePacket.sample(level, crop).temperature(),
                     "the crop material read applies the tower floor");
             generator.removeGameplayHeat(level.getServer());
