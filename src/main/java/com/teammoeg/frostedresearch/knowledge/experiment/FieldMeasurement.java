@@ -1,7 +1,9 @@
 package com.teammoeg.frostedresearch.knowledge.experiment;
 
 import com.mojang.serialization.Codec;
+import com.simibubi.create.content.fluids.pump.PumpBlockEntity;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
+import com.teammoeg.frostedheart.content.climate.block.sensor.TemperatureSensorBlockEntity;
 import com.teammoeg.frostedresearch.FRMain;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
@@ -25,14 +27,12 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * One notebook measurement of a pair of reservoirs or a straight heat line.
+ * One notebook measurement of a pump between two reservoirs or a straight heat line.
  * Positions and finished work belong to the team. Consecutive samples never span a gap in loaded time.
  */
 final class FieldMeasurement {
     static final Codec<FieldMeasurement> CODEC = CompoundTag.CODEC.xmap(FieldMeasurement::read, FieldMeasurement::write);
     static final ResourceLocation WATER = FRMain.rl("pump_delivery");
-    static final List<String> TANKS = List.of("source", "receiver");
-    static final List<String> INLET = List.of("inlet");
     final ResearchSampleBinding binding;
     final Map<String, BlockPos> devices = new LinkedHashMap<>();
     ResourceKey<Level> dimension;
@@ -71,8 +71,18 @@ final class FieldMeasurement {
     }
 
     boolean water() { return heat == null; }
-    List<String> roles() { return water() ? TANKS : INLET; }
+    List<String> roles() { return water() ? FieldExperiments.WATER_ROLES : FieldExperiments.HEAT_ROLES; }
     boolean ready() { return devices.size() == roles().size(); }
+    String nextRole() {
+        for (String role : roles()) if (!devices.containsKey(role)) return role;
+        return "";
+    }
+
+    /** A removed device can leave a gap anywhere in the normal registration order. */
+    String setupMessage() {
+        return (water() ? "water_" : "heat_") + (ready() ? "ready" : nextRole());
+    }
+
     int progress() { return water() ? delivered : heat.progress(); }
     String reason() { return reason; }
     BlockPos fault() { return fault; }
@@ -83,7 +93,7 @@ final class FieldMeasurement {
         if (!water()) heat = new SteamHeatTrial();
         delivered = 0;
         session = UUID.randomUUID();
-        rotation = null;
+        if (!devices.containsKey("inlet")) rotation = null;
         line.clear();
         reason = "";
         fault = null;
@@ -100,6 +110,7 @@ final class FieldMeasurement {
     String check(ServerLevel level, ProjectRequirement task, String role, BlockPos pos) {
         if (devices.containsValue(pos)) return "duplicate";
         if (water()) {
+            if (role.equals("pump")) return level.getBlockEntity(pos) instanceof PumpBlockEntity ? "" : "water_pump";
             var next = WaterMeasurement.endpoint(level, pos);
             if (next == null) return "water_container";
             var other = devices.get(role.equals("source") ? "receiver" : "source");
@@ -108,6 +119,11 @@ final class FieldMeasurement {
                 if (existing != null && existing.same(next)) return "same_storage";
             }
             return "";
+        }
+        if (role.equals("sensor")) {
+            if (rotation == null) return "heat_inlet";
+            return pos.equals(heatLine(task).get("sensor")) && level.getBlockEntity(pos) instanceof TemperatureSensorBlockEntity
+                    ? "" : "heat_sensor";
         }
         if (!(level.getBlockState(pos).getBlock() instanceof TrialExchangerBlock)
                 || !(level.getBlockState(pos.below()).getBlock() instanceof CampfireBlock)) return "heat_inlet";
@@ -126,6 +142,17 @@ final class FieldMeasurement {
         return null;
     }
 
+    /** Derive the sensor position and the rest of the line from the same rotated apparatus definition. */
+    private Map<String, BlockPos> heatLine(ProjectRequirement task) {
+        if (line.isEmpty()) {
+            var parts = task.apparatus().orElseThrow().placements();
+            var anchor = parts.stream().filter(p -> p.role().equals("inlet")).findFirst().orElseThrow();
+            for (var part : parts)
+                line.put(part.role(), devices.get("inlet").offset(part.offset().subtract(anchor.offset()).rotate(rotation)));
+        }
+        return line;
+    }
+
     void registered(ServerLevel level, ProjectRequirement task, String role, BlockPos pos) {
         reset(level);
         dimension = level.dimension();
@@ -133,9 +160,15 @@ final class FieldMeasurement {
         if (water()) {
             if (ready()) sampleWater(level, task.measurement().orElseThrow().targetMb());
         } else {
-            rotation = orientation(level, task, pos);
-            reason = "heat_reference";
-            lastSample = level.getGameTime();
+            if (role.equals("inlet")) {
+                rotation = orientation(level, task, pos);
+                // Moving the inlet to a different line also releases its old sensor.
+                if (!heatLine(task).get("sensor").equals(devices.get("sensor"))) devices.remove("sensor");
+            }
+            if (ready()) {
+                reason = "heat_reference";
+                lastSample = level.getGameTime();
+            }
         }
     }
 
@@ -153,6 +186,12 @@ final class FieldMeasurement {
     }
 
     private void sampleWater(ServerLevel level, int target) {
+        var pos = devices.get("pump");
+        if (!level.isPositionEntityTicking(pos) || !(level.getBlockEntity(pos) instanceof PumpBlockEntity pump)) {
+            interrupt(level);
+            reason = "unloaded";
+            return;
+        }
         var from = WaterMeasurement.endpoint(level, devices.get("source"));
         var to = WaterMeasurement.endpoint(level, devices.get("receiver"));
         if (from == null || to == null || from.same(to)) {
@@ -162,7 +201,9 @@ final class FieldMeasurement {
         }
         int a = WaterMeasurement.amount(from.handler()), b = WaterMeasurement.amount(to.handler());
         long now = level.getGameTime();
-        if (beforeFrom >= 0 && now == lastSample + 1 && from.storage().equals(fromStorage) && to.storage().equals(toStorage)) {
+        // Keep sampling while stopped so that restarting cannot credit water moved during the pause.
+        boolean running = pump.getSpeed() != 0;
+        if (running && beforeFrom >= 0 && now == lastSample + 1 && from.storage().equals(fromStorage) && to.storage().equals(toStorage)) {
             int paired = WaterMeasurement.paired(beforeFrom, beforeTo, a, b);
             delivered += Math.min(target - delivered, paired);
         }
@@ -171,15 +212,16 @@ final class FieldMeasurement {
         beforeTo = b;
         fromStorage = from.storage();
         toStorage = to.storage();
-        reason = "";
+        reason = running ? "" : "water_idle";
     }
 
     private void measureHeat(ServerLevel level, TeamDataHolder team, ProjectRequirement task) {
         var layout = task.apparatus().orElseThrow();
-        if (line.isEmpty()) {
-            var anchor = layout.placements().stream().filter(p -> p.role().equals("inlet")).findFirst().orElseThrow();
-            for (var part : layout.placements())
-                line.put(part.role(), devices.get("inlet").offset(part.offset().subtract(anchor.offset()).rotate(rotation)));
+        if (!devices.get("sensor").equals(heatLine(task).get("sensor"))) {
+            interrupt(level);
+            reason = "heat_sensor";
+            fault = line.get("sensor");
+            return;
         }
         for (var pos : line.values()) {
             if (!level.isPositionEntityTicking(pos)) {
@@ -219,6 +261,7 @@ final class FieldMeasurement {
             tag.putString("reason", rig.reason);
         } else {
             writePositions(tag);
+            tag.putString("setup", setupMessage());
             tag.putInt("progress", progress());
             tag.putString("reason", reason);
             if (fault != null) tag.putLong("fault", fault.asLong());

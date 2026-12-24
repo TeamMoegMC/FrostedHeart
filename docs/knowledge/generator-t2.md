@@ -1,7 +1,7 @@
 # 蒸汽能量塔
 
 - 状态　Current，按源码与正式包定义核对
-- 核对日期　2026-12-21
+- 核对日期　2026-12-24
 - 范围　《冬季救援》二级塔的想法、实验、研究员代做、图纸和旧档
 - 实现　[项目 `the_winter_rescue:generator_t2`](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/generator_t2.json)、[FieldMeasurement](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldMeasurement.java)、[SteamHeatTrial](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/SteamHeatTrial.java)、[FoldlineGame](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/FoldlineGame.java)
 
@@ -21,11 +21,11 @@
 | 1 | 铸铁锅炉 | 近端换热管 | 流体管道 | 流体管道 | 流体管道 | 流体管道 | 远端换热管 |
 | 0 | 铸铁燃烧室 | 营火 | | | | | |
 
-对空气右击实验记录本选择蒸汽能量塔研究，再持本右击营火上方的近端换热管。研究系统根据旁边铸铁锅炉的位置确定朝向。给锅炉添水，给燃烧室和营火加燃料，点燃营火。检查四根 Create 流体管道直通。试验中缺件或断管的位置会高亮。温度传感器用 `frostedheart:temperature_sensor`，红石阈值与测温无关。 [实验记录本的操作](workbench.md#实验记录本)
+对空气右击实验记录本选择蒸汽能量塔研究，再持本依次右击**营火上方的近端换热管、远端换热管正上方的温度传感器**。记录本根据近端旁边的铸铁锅炉确定朝向，按项目定义核对远端传感器的位置。两处登记齐全后开始测温。给锅炉添水，给燃烧室和营火加燃料，点燃营火。检查四根 Create 流体管道直通。试验中缺件或断管的位置会高亮。温度传感器用 `frostedheart:temperature_sensor`，红石阈值与测温无关。 [实验记录本的操作](workbench.md#实验记录本)
 
 1. 关闭近端阀门。锅炉有蒸汽且营火燃烧时，每 20 游戏刻读取一次传感器的实际气温，取五次平均值作为基准。
 2. 收到开阀提示后，空手右击高亮的近端换热管。每次供热从锅炉扣除 10 mB 蒸汽。远端用 `MinecraftGameplayFields.upsertSphere` 在 1.25 格半径内提供 8 °C 局部温升。流动按整条试验管路结算。数值为玩法常量。
-3. 记录本与绘图台显示基准气温、当前气温和连续达标次数。连续十次高出基准至少 5 °C 即自动关阀、完成 `steam_heat`。最后一次读取先结算结果，成功后不再扣蒸汽。断管、停火、断汽或区块卸载时停止放热，保留已经取得的基准，恢复后重新累计连续读数。重新登记换热管后重测基准。
+3. 记录本与绘图台显示基准气温、当前气温和连续达标次数。连续十次高出基准至少 5 °C 即自动关阀、完成 `steam_heat`。最后一次读取先结算结果，成功后不再扣蒸汽。断管、停火、断汽或区块卸载时停止放热，保留已经取得的基准，恢复后重新累计连续读数。拆除、更换或解除登记近端换热管或温度传感器后，要重新测定基准。若换到另一条管线，需重新登记对应的温度传感器。
 
 ## 委托研究员
 

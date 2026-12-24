@@ -40,7 +40,7 @@ import java.util.UUID;
 
 import static net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
 
-/** The formal project, two registered reservoirs and a standard Create pump without any custom pump callbacks. */
+/** The formal project, two reservoirs and the registered Create pump driven by a hand crank. */
 @GameTestHolder("frostedresearch_pump")
 @PrefixGameTestTemplate(false)
 public final class FieldPumpGameTests {
@@ -106,12 +106,28 @@ public final class FieldPumpGameTests {
         }
         void setup(int millibuckets) {
             h.assertTrue(fluid(source).fill(new FluidStack(Fluids.WATER, millibuckets), EXECUTE) == millibuckets, "barrel holds water");
+            h.assertTrue(view().getString("setup").equals("water_source"), "choose source first");
             mark(source);
+            mark(receiver);
+            h.assertTrue(view().getString("setup").equals("water_pump") && !view().contains("pump")
+                    && !view().contains("receiver"), "a barrel cannot be the pump " + view());
+            mark(pump);
+            h.assertTrue(view().getLong("pump") == pump.asLong() && view().getString("setup").equals("water_receiver"),
+                    "register the actual pump before the receiver " + view());
             mark(source);
             h.assertTrue(!view().contains("receiver") && view().getLong("source") == source.asLong(), "one container cannot fill both roles " + view());
             mark(receiver);
-            h.assertTrue(view().getLong("receiver") == receiver.asLong() && view().getInt("progress") == 0, "initial water is not delivery " + view());
+            h.assertTrue(view().getLong("receiver") == receiver.asLong() && view().getInt("progress") == 0
+                    && view().getString("setup").equals("water_ready"), "initial water is not delivery " + view());
             actor.player.setItemInHand(HAND, ItemStack.EMPTY);
+        }
+        void turn() {
+            ((HandCrankBlockEntity) level.getBlockEntity(crank)).turn(false);
+        }
+        /** Drive the registered pump without letting pipe flow interfere with controlled volume changes. */
+        void isolateAndTurn() {
+            level.removeBlock(pump.west(), false);
+            turn();
         }
         void transfer(int remove, int add) {
             if (remove > 0) fluid(source).drain(remove, EXECUTE);
@@ -145,6 +161,7 @@ public final class FieldPumpGameTests {
         var f = new Scene(h);
         f.after(4, () -> {
             f.setup(2000);
+            f.isolateAndTurn();
             f.after(2, () -> f.transfer(80, 50));
             f.after(4, () -> {
                 h.assertTrue(f.view().getInt("progress") == 50, "80 out, 50 in");
@@ -152,6 +169,7 @@ public final class FieldPumpGameTests {
             });
             f.after(6, () -> f.transfer(0, 200));
             f.after(8, () -> {
+                f.turn();
                 h.assertTrue(f.view().getInt("progress") == 50, "unrelated changes never pair");
                 f.fluid(f.source).fill(new FluidStack(Fluids.WATER, 100), EXECUTE);
                 f.fluid(f.receiver).drain(100, EXECUTE);
@@ -162,10 +180,59 @@ public final class FieldPumpGameTests {
                 var saved = codec.encodeStart(NbtOps.INSTANCE, KnowledgeDataAPI.getData(f.actor.player).team()
                         .getData(FRSpecialDataTypes.EXPERIMENTS)).getOrThrow(false, h::fail);
                 var read = codec.parse(NbtOps.INSTANCE, saved).getOrThrow(false, h::fail);
-                h.assertTrue(codec.encodeStart(NbtOps.INSTANCE, read).getOrThrow(false, h::fail).equals(saved), "water and endpoints persist");
+                h.assertTrue(codec.encodeStart(NbtOps.INSTANCE, read).getOrThrow(false, h::fail).equals(saved), "water, pump and endpoints persist");
                 f.transfer(1000, 1000);
             });
             f.after(12, f::finish);
+        });
+    }
+
+    /** Water moved while stopped is never credited, even on restart. Only the marked pump counts. */
+    @GameTest(template = "empty", batch = "field_water_idle", timeoutTicks = 100)
+    public static void stoppedPumpPausesAndReplacementStartsANewBatch(GameTestHelper h) throws IOException {
+        var f = new Scene(h);
+        f.after(6, () -> {
+            f.setup(2000);
+            f.isolateAndTurn();
+            f.after(2, () -> f.transfer(100, 100));
+            f.after(15, () -> {
+                h.assertTrue(f.view().getInt("progress") == 100 && f.view().getString("reason").equals("water_idle"),
+                        "stopping preserves delivery " + f.view());
+                f.transfer(300, 300);
+            });
+            f.after(17, f::turn);
+            f.after(19, () -> {
+                h.assertTrue(f.view().getInt("progress") == 100 && f.view().getString("reason").isEmpty(),
+                        "no credit for stopped transfer on restart " + f.view());
+                f.transfer(150, 150);
+            });
+            var other = f.pump.above(2);
+            f.after(21, () -> {
+                h.assertTrue(f.view().getInt("progress") == 250, "pumping resumes " + f.view());
+                f.level.setBlockAndUpdate(other, f.level.getBlockState(f.pump));
+                f.actor.player.setItemInHand(HAND, f.book);
+                f.choose("pump");
+                f.mark(other);
+                h.assertTrue(f.view().getInt("progress") == 0 && f.view().getLong("pump") == other.asLong(), "replaced pump starts over");
+                f.turn();
+                f.transfer(200, 200);
+            });
+            f.after(23, () -> {
+                h.assertTrue(((PumpBlockEntity) f.level.getBlockEntity(f.pump)).getSpeed() != 0
+                        && f.view().getInt("progress") == 0, "running the old pump cannot advance the new one");
+                f.level.removeBlock(other, false);
+                h.assertTrue(!f.view().contains("pump") && f.view().getString("setup").equals("water_pump")
+                        && f.view().contains("source") && f.view().contains("receiver"), "only the pump needs marking again");
+                f.mark(f.pump);
+            });
+            f.after(24, () -> f.transfer(100, 100));
+            f.after(26, () -> {
+                h.assertTrue(f.view().getInt("progress") == 100, "new baseline after re-registration " + f.view());
+                f.level.removeBlock(f.pump, false);
+                h.assertTrue(!f.view().contains("pump") && f.view().getInt("progress") == 0, "break clears delivery");
+                f.close();
+                h.succeed();
+            });
         });
     }
 
@@ -174,8 +241,7 @@ public final class FieldPumpGameTests {
         var f = new Scene(h);
         f.after(8, () -> f.setup(1000));
         for (int i = 10; i < 730; i += 5) f.after(i, () -> {
-            if (!f.service.requirementsMet(f.run))
-                ((HandCrankBlockEntity) f.level.getBlockEntity(f.crank)).turn(false);
+            if (!f.service.requirementsMet(f.run)) f.turn();
         });
         f.after(42, () -> h.assertTrue(((PumpBlockEntity)f.level.getBlockEntity(f.pump)).getSpeed() != 0,
                 "small cog drives the pump"));
@@ -201,7 +267,9 @@ public final class FieldPumpGameTests {
                 .thenExecute(() -> {
                     f.fluid(f.source).fill(new FluidStack(Fluids.WATER, 1500), EXECUTE);
                     f.mark(f.source);
+                    f.mark(f.pump);
                     f.mark(remote);
+                    f.isolateAndTurn();
                     f.actor.player.setItemInHand(HAND, ItemStack.EMPTY);
                 })
                 .thenExecuteAfter(2, () -> {
@@ -214,6 +282,7 @@ public final class FieldPumpGameTests {
                 })
                 .thenWaitUntil(() -> h.assertTrue(f.level.getChunkSource().getChunkNow(x, z) == null, "the notebook lets the barrel unload"))
                 .thenExecute(() -> {
+                    f.turn();
                     f.fluid(f.source).drain(500, EXECUTE);
                     f.level.setChunkForced(x, z, true);
                     f.level.getChunkAt(remote);
@@ -222,6 +291,7 @@ public final class FieldPumpGameTests {
                 .thenWaitUntil(() -> h.assertTrue(f.level.isPositionEntityTicking(remote), "remote barrel ticks again"))
                 .thenExecuteAfter(3, () -> {
                     h.assertTrue(f.view().getInt("progress") == 100, "the 500 mB gap is not a measurement");
+                    f.turn();
                     f.fluid(f.source).drain(900, EXECUTE);
                     f.fluid(remote).fill(new FluidStack(Fluids.WATER, 900), EXECUTE);
                 })
@@ -236,6 +306,7 @@ public final class FieldPumpGameTests {
         var f = new Scene(h);
         f.after(6, () -> {
             f.setup(2000);
+            f.isolateAndTurn();
             f.after(2, () -> f.transfer(120, 120));
             f.after(4, () -> {
                 h.assertTrue(f.view().getInt("progress") == 120, "partial progress");
@@ -245,7 +316,10 @@ public final class FieldPumpGameTests {
                 f.level.setBlockAndUpdate(f.receiver, AllBlocks.FLUID_TANK.getDefaultState());
                 f.level.setBlockAndUpdate(f.receiver.above(), AllBlocks.FLUID_TANK.getDefaultState());
             });
-            f.after(15, () -> f.mark(f.receiver));
+            f.after(15, () -> {
+                f.mark(f.receiver);
+                f.turn();
+            });
             f.after(16, () -> f.transfer(100, 100));
             f.after(18, () -> {
                 h.assertTrue(f.view().getInt("progress") == 100, "barrel and tank work together " + f.view());

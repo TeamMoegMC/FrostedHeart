@@ -63,7 +63,7 @@ final class VawtTrials {
             turbine.setFirstTrialPending(stack.getTag().getBoolean(FIRST_TRIAL_PENDING));
         }
         if (prototype || direct) {
-            ServerTipHelper.sendGeneral(prototype ? "vawt_prototype_one" : "vawt_direct_trial", player);
+            if (!turbine.isDamaged()) ServerTipHelper.sendGeneral(prototype ? "vawt_prototype_one" : "vawt_direct_trial", player);
             if (binding.isEmpty()) select(turbine, player);
         }
     }
@@ -145,6 +145,24 @@ final class VawtTrials {
         player.displayClientMessage(message, true);
     }
 
+    /** Play the failure once, when a working rotor breaks, even if its study is recorded later. */
+    private static void showFailure(ServerLevel level, VAWTBlockEntity turbine) {
+        var pos = turbine.getBlockPos();
+        level.playSound(null, pos, SoundEvents.ITEM_BREAK, SoundSource.BLOCKS, 1.2F, 0.85F);
+        level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, turbine.getBlockState()),
+                pos.getX() + 0.5, pos.getY() + 1.2, pos.getZ() + 0.5, 36, 0.42, 0.35, 0.42, 0.15);
+        var trial = turbine.trial();
+        if (trial == null) return;
+        var data = KnowledgeDataAPI.getData(trial.team()).orElse(null);
+        if (data == null) return;
+        var notice = Component.translatable(FIRST.equals(trial.experiment())
+                ? "message.frostedheart.vawt_trial.broken" : "message.frostedheart.vawt_trial.replacement_broken");
+        for (var player : data.team().getOnlineMembers()) {
+            if (player.level() == level && pos.closerToCenterThan(player.position(), 24))
+                player.displayClientMessage(notice, true);
+        }
+    }
+
     /** A working experiment requires the vertical shaft below to take its output from this turbine. */
     static void tryRun(ServerLevel level, VAWTBlockEntity turbine) {
         var state = turbine.getBlockState();
@@ -168,6 +186,7 @@ final class VawtTrials {
                 turbine.setDamage(((VAWTBlock) state.getBlock()).type.getDurability());
                 turbine.setFirstTrialPending(binding != null && FIRST.equals(binding.experiment()));
                 turbine.updateGeneratedRotation();
+                showFailure(level, turbine);
             }
         } else if (!prototype || !turbine.firstTrialPending()) {
             return;

@@ -1,7 +1,7 @@
 # 试烧小炉与试制风机的模型
 
 - 状态　Current，按注册代码和模型资源核对
-- 核对日期　2026-12-21
+- 核对日期　2026-12-24
 - 范围　试烧小炉与试制风机的世界方块、物品模型和资源包路径
 - 代码入口　[FRContents](../../src/main/java/com/teammoeg/frostedresearch/FRContents.java)、[TrialKilnBlock](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/TrialKilnBlock.java)、[FHBlocks](../../src/main/java/com/teammoeg/frostedheart/bootstrap/common/FHBlocks.java)、[VawtTrials](../../src/main/java/com/teammoeg/frostedheart/content/utility/vawt/VawtTrials.java)
 
@@ -13,6 +13,6 @@
 
 ## 试制风机
 
-一号机使用 `frostedheart:mechanical_prototype` 和 `damaged` 方块状态。完成原位改进后，世界方块变为 `frostedheart:fabric_vawt`。已有机械设计基础的队伍可直接试制布质风机。两者都沿用 `VAWTBlockEntity` 与风机的 Create 传动渲染。 [试制与改进流程](wind-utilize.md)
+一号机使用 `frostedheart:mechanical_prototype` 和 `damaged` 方块状态，完好与损坏时共用布质风机模型。完成原位改进后，世界方块变为 `frostedheart:fabric_vawt`。已有机械设计基础的队伍可直接试制布质风机。两者都沿用 `VAWTBlockEntity` 与风机的 Create 传动渲染。 [试制与改进流程](wind-utilize.md)
 
 旧的独立原型渲染器及其 `prototypes/appearance/` 资源已移除。研究中实际送风用正式鼓风口，泵送用正式动力泵和兼容容器。 [冶铁炉](iron-bloomery.md) · [流体运输](fluid-transport.md)

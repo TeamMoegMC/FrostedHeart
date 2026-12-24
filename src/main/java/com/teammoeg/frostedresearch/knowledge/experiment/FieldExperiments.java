@@ -46,6 +46,9 @@ import java.util.UUID;
  */
 @Mod.EventBusSubscriber(modid = FRMain.MODID)
 public final class FieldExperiments {
+    /** Registration order shared with the notebook's settings page. */
+    public static final List<String> WATER_ROLES = List.of("source", "pump", "receiver");
+    public static final List<String> HEAT_ROLES = List.of("inlet", "sensor");
     private static final FieldDevices<CircuitTrial> DEVICES = new FieldDevices<>();
     private static final Set<CircuitTrial> MEASURING = new HashSet<>();
     private static final FieldDevices<FieldMeasurement> ENDPOINTS = new FieldDevices<>();
@@ -377,7 +380,7 @@ public final class FieldExperiments {
         if (data(team).rigFor(trial.binding) != null) { message(player, "staffed"); return; }
         var world = player.serverLevel();
         String role = tag.getString(ROLE);
-        if (role.isEmpty()) role = trial.roles().stream().filter(r -> !trial.devices.containsKey(r)).findFirst().orElse("");
+        if (role.isEmpty()) role = trial.nextRole();
         if (!trial.roles().contains(role)) { message(player, "replace"); return; }
         if (trial.dimension != null && trial.dimension != world.dimension()
                 && (trial.devices.size() > 1 || !trial.devices.containsKey(role))) { message(player, "dimension"); return; }
@@ -391,7 +394,7 @@ public final class FieldExperiments {
         tag.remove(ROLE);
         player.getInventory().setChanged();
         publish(team);
-        message(player, trial.water() ? trial.ready() ? "water_ready" : "water_next" : "heat_ready");
+        message(player, trial.setupMessage());
     }
 
     private static void remove(TeamDataHolder team, FieldMeasurement trial, String role) {

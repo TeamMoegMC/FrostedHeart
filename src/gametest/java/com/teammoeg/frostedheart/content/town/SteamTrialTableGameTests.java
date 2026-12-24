@@ -171,6 +171,9 @@ public final class SteamTrialTableGameTests {
             f.player.setItemInHand(hand, book);
             java.util.function.Supplier<net.minecraft.nbt.CompoundTag> page =
                     () -> service.fieldTrials().getCompound(study.toString());
+            java.util.function.Consumer<BlockPos> mark = pos -> asTeamMember(f, () ->
+                    book.onItemUseFirst(new UseOnContext(f.player, hand, new BlockHitResult(Vec3.atCenterOf(pos),
+                            Direction.UP, pos, false))));
             // Place only the ten parts and two supports. There is no table, complete floor, or required player position.
             for (var facing : Rotation.values()) {
                 for (var part : definition.apparatus().orElseThrow().placements()) {
@@ -180,14 +183,21 @@ public final class SteamTrialTableGameTests {
                     level.setBlockAndUpdate(pos, part.state().rotate(facing));
                 }
                 BlockPos inlet = origin.offset(new BlockPos(-2, 1, 1).rotate(facing));
-                asTeamMember(f, () -> {
-                    FieldExperiments.action(f.player, new FieldActionPacket(FieldActionPacket.Action.SELECT,
-                            study.toString(), "", hand, 0));
-                    book.onItemUseFirst(new UseOnContext(f.player, hand, new BlockHitResult(Vec3.atCenterOf(inlet),
-                            Direction.UP, inlet, false)));
-                });
+                BlockPos sensor = origin.offset(new BlockPos(3, 2, 1).rotate(facing));
+                asTeamMember(f, () -> FieldExperiments.action(f.player, new FieldActionPacket(FieldActionPacket.Action.SELECT,
+                        study.toString(), "", hand, 0)));
+                mark.accept(inlet);
                 h.assertTrue(page.get().getLong("inlet") == inlet.asLong()
+                        && page.get().getString("setup").equals("heat_sensor") && page.get().getString("reason").isEmpty()
                         && !level.getBlockState(inlet).getValue(BlockStateProperties.OPEN), "registration " + facing);
+                level.setBlockAndUpdate(inlet.above(), level.getBlockState(sensor));
+                mark.accept(inlet.above());
+                level.removeBlock(inlet.above(), false);
+                mark.accept(sensor.below());
+                h.assertTrue(!page.get().contains("sensor"), "reject an unrelated sensor and the outlet itself");
+                mark.accept(sensor);
+                h.assertTrue(page.get().getLong("sensor") == sensor.asLong() && page.get().getString("setup").equals("heat_ready")
+                        && page.get().getString("reason").equals("heat_reference"), "registered sensor " + facing);
                 if (facing != Rotation.COUNTERCLOCKWISE_90)
                     for (var part : definition.apparatus().orElseThrow().placements())
                         level.removeBlock(origin.offset(part.offset().rotate(facing)), false);
@@ -208,6 +218,15 @@ public final class SteamTrialTableGameTests {
             level.setBlockAndUpdate(burner, rotated.setValue(BurnerBlock.REDSTONE_LOCKED, true));
             await(f, 120, () -> page.get().getLong("fault") == burner.asLong(), () -> "locked burner " + page.get(), () -> {
                 level.setBlockAndUpdate(burner, rotated);
+                var probe = at.apply("sensor");
+                var probeState = level.getBlockState(probe);
+                level.removeBlock(probe, false);
+                h.assertTrue(page.get().getLong("inlet") == inlet.asLong() && !page.get().contains("sensor")
+                        && page.get().getString("setup").equals("heat_sensor"), "only the broken sensor is unbound");
+                level.setBlockAndUpdate(probe, probeState);
+                f.player.setItemInHand(hand, book);
+                mark.accept(probe);
+                f.player.setItemInHand(hand, ItemStack.EMPTY);
                 flip.run();
                 await(f, 120, () -> page.get().getString("reason").equals("heat_close"), () -> "early opening " + page.get(), () -> {
                     h.assertTrue(boiler.output.getFluidAmount() == 100, "early opening must not spend steam");
@@ -217,7 +236,7 @@ public final class SteamTrialTableGameTests {
                         var tag = codec.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, f.team.getData(FRSpecialDataTypes.EXPERIMENTS)).getOrThrow(false, h::fail);
                         var saved = codec.parse(net.minecraft.nbt.NbtOps.INSTANCE, tag).getOrThrow(false, h::fail);
                         h.assertTrue(page.get().getInt("progress") == 100 && codec.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE,saved)
-                                .getOrThrow(false,h::fail).equals(tag), "reference and registered inlet survive a save");
+                                .getOrThrow(false,h::fail).equals(tag), "reference, inlet and sensor survive a save");
                         flip.run();
                         await(f, 200, () -> page.get().getInt("progress") >= 140, () -> "expected heating "+page.get(), () -> {
                             var pipe = at.apply("pipe2");

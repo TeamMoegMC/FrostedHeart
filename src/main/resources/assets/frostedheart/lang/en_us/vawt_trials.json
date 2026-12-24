@@ -2,6 +2,8 @@
   "item.frostedheart.vawt_prototype_one": "Wind Turbine Prototype I",
   "message.frostedheart.vawt_trial.no_task": "There is no active wind turbine test at the drafting desk.",
   "message.frostedheart.vawt_trial.selected": "Linked to trial %s. Use an empty hand to change the selection.",
+  "message.frostedheart.vawt_trial.broken": "Prototype I broke. Leave it in place and revise the design at the drafting desk.",
+  "message.frostedheart.vawt_trial.replacement_broken": "Prototype I broke. Right-click it twice with a hammer to apply the revised design.",
   "message.frostedheart.vawt_trial.repair_locked": "Finish the repair design for this turbine at the drafting desk first.",
   "message.frostedheart.vawt_trial.strike": "Hammer strikes %s/%s. Strike once more.",
   "message.frostedheart.vawt_trial.repaired": "Hammer strikes %s/%s. Let the improved turbine drive the shaft below."

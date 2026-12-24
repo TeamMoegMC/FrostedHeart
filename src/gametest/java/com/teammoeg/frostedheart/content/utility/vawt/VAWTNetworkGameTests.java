@@ -19,6 +19,7 @@ import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.level.block.Blocks;
 
 import java.io.InputStreamReader;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
@@ -43,6 +45,8 @@ import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.PlayLevelSoundEvent;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -125,14 +129,27 @@ public final class VAWTNetworkGameTests {
             var level = helper.getLevel();
             var first = place(helper, fixture.player, pos, fixture.result(PROTOTYPE_RECIPE));
             helper.assertTrue(first.trial().run().equals(run), "placement registers the next trial before the desk advances");
-            first.lazyTick();
-            helper.assertTrue(!first.isDamaged(), "free-spinning turbine does not complete the trial");
-            var axle = shaft(helper, pos);
-            first.lazyTick();
-            helper.assertTrue(first.isDamaged() && axle.getSpeed() == 0 && first.firstTrialPending(),
-                    "the failed operation is retained until the first field stage begins");
-            helper.assertTrue(service.advanceStage(run, "assembly").succeeded(), "enter normal field stage");
-            first.lazyTick();
+            int[] breaks = {0};
+            Consumer<PlayLevelSoundEvent.AtPosition> listen = event -> {
+                if (event.getLevel() == level && BlockPos.containing(event.getPosition()).equals(pos)
+                        && event.getSound().value() == SoundEvents.ITEM_BREAK) breaks[0]++;
+            };
+            KineticBlockEntity axle;
+            MinecraftForge.EVENT_BUS.addListener(listen);
+            try {
+                first.lazyTick();
+                helper.assertTrue(!first.isDamaged() && breaks[0] == 0, "free-spinning turbine does not break");
+                axle = shaft(helper, pos);
+                first.lazyTick();
+                helper.assertTrue(first.isDamaged() && first.getBlockState().getValue(VAWTBlock.DAMAGED)
+                        && axle.getSpeed() == 0 && first.firstTrialPending() && breaks[0] == 1,
+                        "first failure stops the shaft and plays one break sound");
+                helper.assertTrue(service.advanceStage(run, "assembly").succeeded(), "enter normal field stage");
+                first.lazyTick();
+                helper.assertTrue(breaks[0] == 1, "recording a pending failure must not replay the sound");
+            } finally {
+                MinecraftForge.EVENT_BUS.unregister(listen);
+            }
             helper.assertTrue(service.advanceStage(run, "field_trial").succeeded(), "the actual failure counts at the desk");
             hitWithHammer(fixture.player, pos, InteractionHand.MAIN_HAND);
             helper.assertTrue(first.repairStrikes() == 0, "strikes before the repair drawing do not count");

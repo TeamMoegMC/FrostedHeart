@@ -219,9 +219,9 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 命名空间 `frostedresearch_guidance`（`KnowledgeGuidanceGameTests`）覆盖[知识活性与引导](../../docs/knowledge/state-and-api.md#梦境讨论与暗示)：Day 0 空档案自动补发无前置前沿提示与完成研究零空窗过渡、跨前置不可推进想法不误判与 `idea_hint/` 读写往返、梦境修复 `findFirst()` 死循环与空窗满配梦中顿悟、绘图台零精力免费连续深化与常规扣费细想、居民低/高学历讨论上限与空窗期兜底、大档案研究所前沿回退，以及正式 TWR 数据包的图标、静态可达性、初始预报想法、序章雷达和后续随想。
 
-`frostedresearch_pump` 通过正式项目定义检查登记、解除和替换、仅同步增减计量、跨区块卸载后重新采初值、木桶与储罐混用、多方块共用储罐和正式动力泵带动两个木桶。`frostedresearch_prepare` 检查接手与交还、分区块结算、离线研究员和多步实验。`frostedheart_vawt` 检查风机带轴损坏、锤击和改进后的复试。读取正式项目需要同级 TheWinterRescue 目录。选择涉及整套项目定义的命名空间时，Gradle 会为测试服加入 Charcoal Pit，以便解析木桶方块状态。风箱集成测试仍需 `-Pm4CharcoalPitTests`。
+`frostedresearch_pump` 通过正式项目定义检查供水容器、动力泵和接收容器的登记与替换，停泵、恢复和换泵计量，运转时仅同步增减计量、跨区块卸载后重新采初值、木桶与储罐混用、多方块共用储罐和正式动力泵带动两个木桶。`frostedresearch_prepare` 检查接手与交还、分区块结算、离线研究员和多步实验。`frostedheart_vawt` 检查风机带轴损坏时只触发一次破坏音效、锤击和改进后的复试。读取正式项目需要同级 TheWinterRescue 目录。选择涉及整套项目定义的命名空间时，Gradle 会为测试服加入 Charcoal Pit，以便解析木桶方块状态。风箱集成测试仍需 `-Pm4CharcoalPitTests`。
 
-蒸汽能量塔用例（`frostedresearch_steam`、`frostedresearch_foldline`）覆盖沸水与本队燃烧塔的领悟条件、0.6 已完成记录、记录本登记四个朝向的近端换热管、无实验台的实际锅炉和传感器、研究员从镇仓领料与交接、提前开阀、燃烧室红石锁定、断管后用 100 mB 存汽完成实验、关阀读数存档编解码和 U 形管全部镜面组合。`frostedresearch_energy` 还会重开普通题和 U 形管的一键完成图纸，核对解法与精力扣费。见[蒸汽能量塔](../../docs/knowledge/generator-t2.md)。旧档测试服以同 ID 测试配方代替 KubeJS 配方，物料和配方权限另在正式客户端核对。
+蒸汽能量塔用例（`frostedresearch_steam`、`frostedresearch_foldline`）覆盖沸水与本队燃烧塔的领悟条件、0.6 已完成记录、记录本登记四个朝向的近端换热管与远端温度传感器、拒绝错位传感器和拆放后重新登记、无实验台的实际锅炉和传感器、研究员从镇仓领料与交接、提前开阀、燃烧室红石锁定、断管后用 100 mB 存汽完成实验、关阀读数存档编解码和 U 形管全部镜面组合。`frostedresearch_energy` 还会重开普通题和 U 形管的一键完成图纸，核对解法与精力扣费。见[蒸汽能量塔](../../docs/knowledge/generator-t2.md)。旧档测试服以同 ID 测试配方代替 KubeJS 配方，物料和配方权限另在正式客户端核对。
 
 蒸汽动力用例（`frostedresearch_steam`）核对真实项目的六项设计图标、汽缸拼装、等待往复运动成果时的步骤记录、四张罗马数字牌与两条临时配方。手工装配另见 `frostedheart_assembly`。
 

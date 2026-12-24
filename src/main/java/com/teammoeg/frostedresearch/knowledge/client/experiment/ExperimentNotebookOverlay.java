@@ -36,7 +36,7 @@ import java.util.Map;
 public final class ExperimentNotebookOverlay {
     private static final String SLOT = "frostedresearch_notebook_";
     private static final int RANGE = 24;
-    private static final List<String> ROLES = List.of("a", "b", "lamp", "source", "receiver", "inlet", "fault");
+    private static final List<String> ROLES = List.of("a", "b", "lamp", "source", "pump", "receiver", "inlet", "sensor", "fault");
     private static final Map<String, Mark> MARKS = new HashMap<>();
 
     private record Mark(BlockPos pos, Component title, int color, double height) {}
@@ -82,8 +82,17 @@ public final class ExperimentNotebookOverlay {
                 boolean valid = trial.contains("kind") ? role.equals("fault") || !state.isAir()
                         : state.is(role.equals("lamp") ? Blocks.REDSTONE_LAMP : Blocks.LEVER);
                 if (valid) {
-                    int color = role.equals("lamp") ? 0xFFCB63 : role.equals("b") || role.equals("receiver") ? 0x98CEFF : 0x7AE4C5;
-                    double height = role.equals("lamp") ? 1.42 : role.equals("b") ? 1.75 : 1.1;
+                    int color = switch (role) {
+                        case "lamp", "pump" -> 0xFFCB63;
+                        case "b", "receiver", "sensor" -> 0x98CEFF;
+                        default -> 0x7AE4C5;
+                    };
+                    // Labels extend downward from their anchor. Leave room above the outline of a full block.
+                    double height = switch (role) {
+                        case "a" -> 1.1;
+                        case "b", "pump", "sensor" -> 1.75;
+                        default -> 1.42;
+                    };
                     if (prompt != null) color = prompt.color();
                     var label = prompt != null ? prompt.text().copy().withStyle(ChatFormatting.BOLD) : FieldTrialPage.role(question, role);
                     MARKS.put(role, new Mark(pos, label, color, prompt != null ? 1.32 : height));

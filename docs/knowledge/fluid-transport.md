@@ -1,7 +1,7 @@
 # 流体运输
 
 - 状态　Current，按源码与正式包定义核对
-- 核对日期　2026-12-21
+- 核对日期　2026-12-24
 - 范围　《冬季救援》T2 流体运输研究、现场泵送与研究员代做
 - 实现　[项目 `the_winter_rescue:fluid_transport`](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/fluid_transport.json)、[FieldMeasurement](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldMeasurement.java)、[WaterMeasurement](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/WaterMeasurement.java)、[ResearchRig](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ResearchRig.java)
 
@@ -21,9 +21,9 @@
 
 对动力泵或实验记录本使用思索可播放[流体运输示范](../../../TheWinterRescue/kubejs/client_scripts/src/ponder/frostedheart/fluid_transport.js)。播放思索时，`TipOverlay.coveredByBoard()` 暂停并隐藏侧边提示，关闭后继续显示，避免遮住字幕。
 
-对空气右击实验记录本，选择「试验流体运输」所属研究。持本依次右击**供水容器、接收容器**登记。在同一维度选两只独立容器，连成一体的 Create 储罐算一只。登记齐全后收起记录本，开动动力泵。快捷栏上方、记录本和绘图台可查看送达水量。 [实验记录本的操作](workbench.md#实验记录本)
+对空气右击实验记录本，选择「试验流体运输」所属研究。持本依次右击**供水容器、动力泵、接收容器**登记。在同一维度选两只独立容器，连成一体的 Create 储罐算一只。登记齐全后收起记录本，开动动力泵。快捷栏上方、记录本和绘图台可查看送达水量。 [实验记录本的操作](workbench.md#实验记录本)
 
-服务器在游戏刻末读取两端实际存有的普通水。相邻两次采样中，供水端少了、接收端多了，本刻计入两者中较小的量。例如供水端少 80 mB，接收端多 50 mB，就计入 50 mB。仅一端变化或变化方向相反时计 0 mB，两端变化不跨刻累计。其他操作若造成同样的同步增减也会计入。首次登记齐两端或缺测后恢复时，先重新读一次存量。容器所在区块暂时卸载时保留已送达量。拆掉登记的容器或更换登记位置后，从头计量。
+服务器在游戏刻末检查登记的 Create 动力泵和两端的普通水量。只有本刻 `PumpBlockEntity.getSpeed()` 非零，并且与上一刻相比供水端减少、接收端增加时，才计入两者中较小的量。例如供水端少 80 mB，接收端多 50 mB，就计入 50 mB。仅一端变化或变化方向相反时计 0 mB，两端变化不跨刻累计。停泵或动力过载时，保留进度并更新两端存量，重新开泵不会补计停机时移动的水。记录本不追踪管网，泵运转时其他操作造成的同刻同步增减仍会计入。首次登记齐三处或缺测后恢复时，先重新读取存量。任一处所在区块暂时卸载时保留已送达量。拆掉、更换或解除登记任一处后，从头计量。
 
 送达 **1,000 mB** 自动通过 `pumping` 阶段的 `deliver_pumped_water`，取得「泵送给水」`the_winter_rescue:pumped_water_supply`。回绘图台定稿，永久开放动力泵和流体储罐。横竖两种流体管道配方可直接制作。 [0.6 旧档映射](../research/legacy-content-disposition.md)
 

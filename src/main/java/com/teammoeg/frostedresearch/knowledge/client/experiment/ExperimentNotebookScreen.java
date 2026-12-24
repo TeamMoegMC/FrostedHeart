@@ -1,9 +1,11 @@
 package com.teammoeg.frostedresearch.knowledge.client.experiment;
 
+import com.simibubi.create.AllBlocks;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.HidesSidebarButtons;
 import com.teammoeg.chorda.client.cui.base.PrimaryLayer;
 import com.teammoeg.chorda.client.cui.screenadapter.CUIScreenWrapper;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeClientState;
@@ -13,6 +15,7 @@ import com.teammoeg.frostedresearch.knowledge.client.ui.JournalButton;
 import com.teammoeg.frostedresearch.knowledge.client.ui.JournalDraw;
 import com.teammoeg.frostedresearch.knowledge.client.ui.JournalIcons;
 import com.teammoeg.frostedresearch.knowledge.client.ui.ResearchDossierPage;
+import com.teammoeg.frostedresearch.knowledge.experiment.FieldExperiments;
 import com.teammoeg.frostedresearch.knowledge.network.FieldActionPacket;
 import com.teammoeg.frostedresearch.knowledge.network.FieldActionPacket.Action;
 import net.minecraft.client.Minecraft;
@@ -42,7 +45,9 @@ public final class ExperimentNotebookScreen extends PrimaryLayer implements Hide
     private final ResearchDossierPage page = new ResearchDossierPage(this);
     private final ItemStack lever = new ItemStack(Items.LEVER), lamp = new ItemStack(Items.REDSTONE_LAMP);
     private final ItemStack source = new ItemStack(Items.WATER_BUCKET), receiver = new ItemStack(Items.BUCKET);
+    private final ItemStack pump = AllBlocks.MECHANICAL_PUMP.asStack();
     private final ItemStack inlet = new ItemStack(FRContents.Blocks.TRIAL_EXCHANGER.get());
+    private final ItemStack sensor = FHBlocks.TEMPERATURE_SENSOR.asStack();
     private CompoundTag trial = new CompoundTag();
     private String run = "", replacement = "", confirm = "";
     private long serial = -1;
@@ -155,13 +160,11 @@ public final class ExperimentNotebookScreen extends PrimaryLayer implements Hide
             if (staffed) page.paragraph(text(trial.getBoolean("operator") ? "operating" : "staffed"), ACCENT);
             else if (!replacement.isEmpty() && rows.contains(replacement)) {
                 page.paragraph(text("replacing", role(trial.getInt("question"), replacement)), BRASS_DARK);
+            } else if (trial.contains("setup")) {
+                page.paragraph(text("message." + trial.getString("setup")), MUTED);
             } else {
                 boolean ready = rows.stream().allMatch(name -> trial.contains(name, Tag.TAG_LONG));
-                String kind = trial.getString("kind");
-                String key = kind.isEmpty() ? ready ? "ready" : "register"
-                        : ready ? "message." + kind + "_ready"
-                        : trial.contains("source") ? "message.water_next" : kind + ".register";
-                page.paragraph(text(key), MUTED);
+                page.paragraph(text(ready ? "ready" : "register"), MUTED);
             }
         }
         page.setPosAndSize(PAD, top, width, Math.max(12, getHeight() - top - PAD));
@@ -177,8 +180,8 @@ public final class ExperimentNotebookScreen extends PrimaryLayer implements Hide
     /** The lists follow registration order and are also used by the world labels. */
     static List<String> roles(CompoundTag trial) {
         return switch (trial.getString("kind")) {
-            case "water" -> List.of("source", "receiver");
-            case "heat" -> List.of("inlet");
+            case "water" -> FieldExperiments.WATER_ROLES;
+            case "heat" -> FieldExperiments.HEAT_ROLES;
             default -> roles(trial.getInt("question"));
         };
     }
@@ -186,8 +189,10 @@ public final class ExperimentNotebookScreen extends PrimaryLayer implements Hide
     private ItemStack icon(String role) {
         return switch (role) {
             case "source" -> source;
+            case "pump" -> pump;
             case "receiver" -> receiver;
             case "inlet" -> inlet;
+            case "sensor" -> sensor;
             case "lamp" -> lamp;
             default -> lever;
         };

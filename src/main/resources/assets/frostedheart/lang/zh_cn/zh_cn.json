@@ -2710,6 +2710,8 @@
   "item.frostedheart.vawt_prototype_one": "风力涡轮原型机一号",
   "message.frostedheart.vawt_trial.no_task": "绘图台当前没有可用的试转任务。",
   "message.frostedheart.vawt_trial.selected": "已关联试转记录 %s。空手右击可切换。",
+  "message.frostedheart.vawt_trial.broken": "一号机已损坏。请保留原机，回绘图台改进设计。",
+  "message.frostedheart.vawt_trial.replacement_broken": "一号机已损坏。手持锤子右击两次，按改进图纸修复。",
   "message.frostedheart.vawt_trial.repair_locked": "先在绘图台完成这台原型机的改进设计。",
   "message.frostedheart.vawt_trial.strike": "已敲击 %s/%s 次。再敲一下。",
   "message.frostedheart.vawt_trial.repaired": "已敲击 %s/%s 次。让改进后的风机带动下方的传动杆。",
