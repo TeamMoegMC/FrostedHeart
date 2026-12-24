@@ -133,6 +133,12 @@ public final class RadiantSurfaceCache {
         return closed ? null : entries.get(sourceKey);
     }
 
+    /** Geometry consumers must not use an old visibility result while its rebuild is queued. */
+    public SurfaceEntry readyEntry(long sourceKey) {
+        SurfaceEntry result = entry(sourceKey);
+        return result != null && result.built && !dirtySources.contains(sourceKey) ? result : null;
+    }
+
     public int trackedSourceCount() {
         return entries.size();
     }

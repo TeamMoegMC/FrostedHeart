@@ -879,8 +879,8 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                             || minQueryY - emitter.sourceY > RadiantSurfaceCache.VERTICAL_MAX) {
                         continue;
                     }
-                    RadiantSurfaceCache.SurfaceEntry entry = radiantSurfaceCache.entry(emitter.sourceKey);
-                    if (entry == null || !entry.isBuilt()) {
+                    RadiantSurfaceCache.SurfaceEntry entry = radiantSurfaceCache.readyEntry(emitter.sourceKey);
+                    if (entry == null) {
                         continue;
                     }
                     long[] targets = entry.targetPositions;
@@ -1471,10 +1471,11 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                 integrateEmitterToPending(emitter, end, false, false);
             }
             if (emitter.radiantCutJ > 0.0D) {
-                double radiantJ = emitter.radiantCutJ;
-                emitter.radiantCutJ = 0.0D;
-                RadiantSurfaceCache.SurfaceEntry surface = radiantSurfaceCache.entry(emitter.sourceKey);
+                // Keep the bounded cut budget until the current visibility map can consume it.
+                RadiantSurfaceCache.SurfaceEntry surface = radiantSurfaceCache.readyEntry(emitter.sourceKey);
                 if (surface != null) {
+                    double radiantJ = emitter.radiantCutJ;
+                    emitter.radiantCutJ = 0.0D;
                     long[] targets = surface.targetPositions;
                     float[] weights = surface.targetWeights;
                     for (int t = 0; t < targets.length; t++) {
@@ -2027,6 +2028,7 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
                     emitter.sourceY + emitter.profile.radiationOffsetY(),
                     emitter.sourceZ + emitter.profile.radiationOffsetZ());
         } else {
+            recordThrottledSpill(emitter.radiantCutJ);
             emitter.radiantCutJ = 0.0D;
             radiantSurfaceCache.removeSource(emitter.sourceKey);
         }
@@ -2034,12 +2036,13 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
 
     private void removeInternal(ActiveEmitter emitter, long gameTick) {
         integrateEmitterToPending(emitter, Math.min(emitter.paidUntilTick, gameTick), true, true);
-        emitter.radiantCutJ = 0.0D;
         discardRouteScratchEnergy(emitter);
         removeEmitterEntry(emitter);
     }
 
     private void removeEmitterEntry(ActiveEmitter emitter) {
+        recordThrottledSpill(emitter.radiantCutJ);
+        emitter.radiantCutJ = 0.0D;
         emitters.remove(emitter.sourceKey);
         radiantSurfaceCache.removeSource(emitter.sourceKey);
         seedRevision++;
@@ -2162,7 +2165,9 @@ public final class ThermalSourceRegistry implements RadiationService.SourceIndex
             } else if (port.kind() == MinecraftPhysicalSourceProfile.PortKind.RADIATION_LOSS && !discarding) {
                 double maxRadiantJ = emitter.profile.radiativePowerW(emitter.powerW) * MAX_RADIANT_CUT_SECONDS;
                 if (maxRadiantJ > 0.0D) {
-                    emitter.radiantCutJ = Math.min(maxRadiantJ, emitter.radiantCutJ + portJ);
+                    double total = emitter.radiantCutJ + portJ;
+                    if (total > maxRadiantJ) recordThrottledSpill(total - maxRadiantJ);
+                    emitter.radiantCutJ = Math.min(maxRadiantJ, total);
                 }
             }
         }

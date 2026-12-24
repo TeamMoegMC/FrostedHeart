@@ -826,21 +826,6 @@ public final class MaterialSectionState {
         return finishCapture(scratch, count, brickMask, tick, null).state();
     }
 
-    /** Strips per-record ticks by unifying on the oldest saved tick (conservative, never creates free heat). */
-    public MaterialSectionState stripMixedTicks() {
-        if (savedTicks == null) {
-            return this;
-        }
-        long commonTick = savedTicks.length > 0 ? savedTicks[0] : savedTick;
-        for (int i = 1; i < savedTicks.length; i++) {
-            if (savedTicks[i] < commonTick) {
-                commonTick = savedTicks[i];
-            }
-        }
-        return new MaterialSectionState(
-                positions, enthalpiesJ, branches, paletteIndexes, stateIds, laws, commonTick, null);
-    }
-
     /** Builds a pruned copy keeping only records whose index is marked true in {@code keep}. */
     public MaterialSectionState filterByMask(boolean[] keep) {
         int kept = 0;

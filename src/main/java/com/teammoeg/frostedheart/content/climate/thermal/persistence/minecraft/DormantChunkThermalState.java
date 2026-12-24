@@ -217,13 +217,6 @@ public final class DormantChunkThermalState {
     }
 
     private CompoundTag encodeRoot(SectionEntry[] airEntries, MaterialSectionState[] matEntries) {
-        return encodeRoot(airEntries, matEntries, pending);
-    }
-
-    private CompoundTag encodeRoot(
-            SectionEntry[] airEntries,
-            MaterialSectionState[] matEntries,
-            PendingHeatCheckpoint pendingCheckpoint) {
         CompoundTag root = new CompoundTag();
         root.putInt("version", FORMAT_VERSION);
         ListTag sections = new ListTag();
@@ -246,25 +239,20 @@ public final class DormantChunkThermalState {
             }
         }
         root.put("sections", sections);
-        if (!pendingCheckpoint.empty()) {
-            root.put("pending", pendingCheckpoint.encode());
+        if (!pending.empty()) {
+            root.put("pending", pending.encode());
         }
         return root;
     }
 
-    /** Compacts over-budget chunks in the v7 format. Tier-0 records and air sections are always kept, even over budget. */
+    /** Quantize air and prune lower-priority materials, never pending heat or retained material timestamps. */
     private CompoundTag encodeWithinBudget() {
         SectionEntry[] compactAir = new SectionEntry[entries.length];
         MaterialSectionState[] compactMats = snapshotAllMaterials();
         for (int i = 0; i < compactMats.length; i++) {
-            if (compactMats[i] != null) {
-                compactMats[i] = compactMats[i].stripMixedTicks();
-            }
             compactAir[i] = entries[i] == null ? null : compactAirEntry(entries[i]);
         }
-        PendingHeatCheckpoint encodedPending = pending;
-        MaterialSectionState[] currentMats = compactMats;
-        CompoundTag root = encodeRoot(compactAir, currentMats, encodedPending);
+        CompoundTag root = encodeRoot(compactAir, compactMats);
         int size = estimateNbtBytes(root);
         if (size <= MAX_CHUNK_NBT_BYTES) {
             return root;
@@ -324,22 +312,13 @@ public final class DormantChunkThermalState {
             for (int s = 0; s < compactMats.length; s++) {
                 pruned[s] = compactMats[s] == null ? null : compactMats[s].filterByMask(keep[s]);
             }
-            currentMats = pruned;
-            root = encodeRoot(compactAir, currentMats, encodedPending);
+            root = encodeRoot(compactAir, pruned);
             size = estimateNbtBytes(root);
             if (size <= MAX_CHUNK_NBT_BYTES) {
                 return root;
             }
             excess = size - MAX_CHUNK_NBT_BYTES;
             toDrop = Math.max(16, (excess + 14) / 15);
-        }
-        if (encodedPending != coldPending) {
-            encodedPending = coldPending;
-            root = encodeRoot(compactAir, currentMats, encodedPending);
-            size = estimateNbtBytes(root);
-            if (size <= MAX_CHUNK_NBT_BYTES) {
-                return root;
-            }
         }
         FHMain.LOGGER.debug(
                 "Thermal chunk NBT still exceeds {} byte budget after compaction ({} bytes)",
@@ -357,6 +336,8 @@ public final class DormantChunkThermalState {
         if (meansCount == 0) {
             return null;
         }
+        // A merged section can include older bricks. Cool each mean to the common tick before quantizing.
+        double rate = DormantThermalCooling.rate(MinecraftThermalProfiles.dormantTemperatureHalfLifeSeconds());
         short[] residuals = new short[meansCount];
         byte[] counts = new byte[meansCount];
         int idx = 0;
@@ -364,7 +345,8 @@ public final class DormantChunkThermalState {
             if ((mask & (1L << brick)) == 0L) {
                 continue;
             }
-            double meanC = entry.spatialAir.meanC(brick);
+            double meanC = entry.spatialAir.meanC(brick, entry.savedNaturalC, entry.savedGameTick,
+                    rate, entry.savedGameTick);
             double diff = Double.isFinite(meanC) ? meanC - entry.savedNaturalC : 0.0D;
             residuals[idx++] = quantizeResidual(diff);
         }
@@ -786,9 +768,11 @@ public final class DormantChunkThermalState {
             return replace(sectionY, current);
         if (current == null && sampledBricks == 0) return false;
         if (previous.spatialAir != null || current != null && current.spatialAir != null) {
-            if (current != null && current.spatialAir == null) return replace(sectionY, current);
-            AirFieldCheckpoint merged = AirFieldCheckpoint.mergeDated(previous.spatialAir, previous.savedGameTick,
-                    current == null ? null : current.spatialAir, current == null ? tick : current.savedGameTick, sampledBricks);
+            AirFieldCheckpoint origin = previous.spatialAir != null ? previous.spatialAir : current.spatialAir;
+            AirFieldCheckpoint merged = AirFieldCheckpoint.mergeDated(
+                    previous.asSpatial(origin, ~sampledBricks), previous.savedGameTick,
+                    current == null ? null : current.asSpatial(origin, sampledBricks),
+                    current == null ? tick : current.savedGameTick, sampledBricks);
             return replace(sectionY, merged == null ? null : new SectionEntry(tick, naturalC, merged));
         }
         long mask = 0;
@@ -881,6 +865,19 @@ public final class DormantChunkThermalState {
         }
 
         public AirFieldCheckpoint spatialAir() { return spatialAir; }
+
+        /** Expand retained brick means only when a partial write mixes them with cell samples. */
+        private AirFieldCheckpoint asSpatial(AirFieldCheckpoint origin, long selected) {
+            if (spatialAir != null) return spatialAir;
+            var capture = new AirFieldCheckpoint.Capture(Double.NaN).atTick(savedGameTick);
+            for (long mask = brickMask & selected; mask != 0; mask &= mask - 1) {
+                int brick = Long.numberOfTrailingZeros(mask);
+                double[] values = new double[64];
+                fillBlockTemperatures(brick, savedNaturalC, 1.0D, values);
+                capture.addCellBrick(origin.minX(), origin.minY(), origin.minZ(), brick, -1L, values);
+            }
+            return capture.finish();
+        }
 
         public SectionEntry retain(long eligibleBricks, double naturalC, long tick, double rate,
                 java.util.function.IntToDoubleFunction naturalAt) {

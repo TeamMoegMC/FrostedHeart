@@ -357,11 +357,11 @@ public final class SectionResidencyManager implements AutoCloseable {
         }
     }
 
-    /** Admits bricks for a chunk that loaded with warm dormant air/materials. */
-    public void admitDormantChunk(LevelChunk chunk, DormantChunkThermalState dormant, long gameTick) {
-        if (closed || !field.idle() || dormant == null) {
-            return;
-        }
+    /** Returns false only while a loaded chunk still needs an admission attempt. */
+    public boolean admitDormantChunk(LevelChunk chunk, DormantChunkThermalState dormant, long gameTick) {
+        if (closed || dormant == null) return true;
+        if (!field.idle()) return false;
+        boolean complete = true;
         int cx = chunk.getPos().x;
         int cz = chunk.getPos().z;
         int minY = chunk.getMinSection();
@@ -372,9 +372,14 @@ public final class SectionResidencyManager implements AutoCloseable {
             MaterialSectionState mats = dormant.materials(sy);
             long bricks = (air == null ? 0L : air.brickMask()) | (mats == null ? 0L : mats.wakeBrickMask());
             if (bricks != 0L) {
-                ensureBricksResident(SectionPos.asLong(cx, sy, cz), bricks, gameTick, false);
+                long key = SectionPos.asLong(cx, sy, cz);
+                if (!ensureBricksResident(key, bricks, gameTick, false)
+                        && (bricks & ~field.allocatedBricks(key)) != 0L) {
+                    complete = false;
+                }
             }
         }
+        return complete;
     }
 
     private double currentEnterThresholdC() {

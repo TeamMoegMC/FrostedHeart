@@ -54,6 +54,43 @@ public final class ThermalDormantAdmissionGameTests {
     private ThermalDormantAdmissionGameTests() {
     }
 
+    /** A failed admission retries after capacity returns, without another chunk-load notification. */
+    @GameTest(template = "phase0a_empty", batch = "dormant_admission_pressure", timeoutTicks = 600)
+    public static void storedHeatRetriesAfterPressure(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var origin = helper.absolutePos(new BlockPos(2, 2, 2));
+        LevelChunk chunk = level.getChunkAt(origin);
+        var previous = MinecraftThermalInput.dormantState(chunk);
+        MinecraftThermalInput.closeActiveLevel(level);
+        var input = MinecraftThermalInput.start(level, origin);
+        long key = SectionPos.asLong(chunk.getPos().x, STORED_SECTION_Y, chunk.getPos().z);
+        var field = input.fieldForTest();
+        long tick = level.getGameTime();
+        MinecraftThermalInput.setDormantState(chunk, storedWarmAir(level, chunk, tick));
+        MinecraftThermalInput.onChunkLoad(level, chunk);
+        long before = MinecraftThermalInput.thermalBudgetRefusals();
+        long spare = MinecraftThermalInput.thermalBudgetLimitBytes() - MinecraftThermalInput.thermalBudgetUsedBytes();
+        try (var held = field.reserveGeometryStorage(spare, 0, 0, false)) {
+            helper.assertTrue(held != null, "Pressure fixture must own spare capacity");
+            input.drainPendingSourcesForChunkForTest(chunk.getPos().toLong(), tick);
+            helper.assertTrue(!field.hasSection(key) && MinecraftThermalInput.thermalBudgetRefusals() > before,
+                    "The first attempt must be refused");
+        }
+        whenAdmitted(helper, field, key, ADMISSION_ATTEMPTS, () -> {
+            try {
+                var pos = storedBrickOrigin(chunk).offset(1, 1, 1);
+                var sample = new TiledThermalField.Sample();
+                helper.assertTrue(field.sampleAir(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, sample)
+                                && sample.temperatureC() > WorldTemperature.naturalAir(level, pos) + 10,
+                        "Retry must restore heat, not just allocate the section");
+            } finally {
+                MinecraftThermalInput.closeActiveLevel(level);
+                MinecraftThermalInput.setDormantState(chunk, previous);
+            }
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "phase0a_empty", batch = "dormant_admission_during_step", timeoutTicks = 1200)
     public static void chunkLoadedDuringRunningStepStillAdmitsStoredHeat(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();

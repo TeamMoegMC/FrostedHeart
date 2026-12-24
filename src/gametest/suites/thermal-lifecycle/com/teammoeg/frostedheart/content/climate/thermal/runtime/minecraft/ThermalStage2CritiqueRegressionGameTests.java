@@ -492,6 +492,9 @@ public final class ThermalStage2CritiqueRegressionGameTests {
         copied.replaceMaterials(0, captured);
         CompoundTag reencoded = new CompoundTag();
         copied.encode(reencoded);
+        var sections = reencoded.getCompound("FrostedHeartThermal").getList("sections", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        helper.assertTrue(sections.size() == 2 && sections.getCompound(0).getDouble("natural_c") == coldNaturalC,
+                "A material-only section must not replace its saved natural with zero");
         DormantChunkThermalState redecoded = DormantChunkThermalState.decode(reencoded, 0, 2);
         helper.assertTrue(redecoded != null, "Re-encoded over-budget state must decode");
         DormantChunkThermalState.MaterialRead reread = redecoded.readMaterial(0, warmPosition, stoneStateId, sample);

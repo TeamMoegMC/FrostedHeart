@@ -220,6 +220,8 @@ public final class MinecraftThermalInput implements AutoCloseable {
     private final LongOpenHashSet pendingPhaseIntentPositions = new LongOpenHashSet();
     private final LongLinkedOpenHashSet pendingSourceChunks = new LongLinkedOpenHashSet();
     private final LongLinkedOpenHashSet pendingDormantAdmissions = new LongLinkedOpenHashSet();
+    private final LongLinkedOpenHashSet deferredDormantAdmissions = new LongLinkedOpenHashSet();
+    private long nextDormantRetryTick;
 
     private TiledThermalField field;
     private ThermalDimensionWorker worker;
@@ -535,6 +537,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
                     physicalSources.restorePendingCheckpoint(cold, gameTick, dormantHalfLifeSeconds());
                     dormant.acceptedColdPending(cold);
                 }
+                deferredDormantAdmissions.remove(chunkKey);
                 pendingDormantAdmissions.add(chunkKey);
             }
             completedDiscoveryChunks++;
@@ -546,12 +549,18 @@ public final class MinecraftThermalInput implements AutoCloseable {
         if (!field.idle() || worker.isStepInFlight()) {
             return;
         }
+        // Back off under pressure. A failed chunk cannot consume the rest of this tick's budget.
+        if (!deferredDormantAdmissions.isEmpty() && gameTick >= nextDormantRetryTick) {
+            int retries = Math.min(MAX_DORMANT_ADMISSIONS_PER_TICK, deferredDormantAdmissions.size());
+            while (retries-- > 0) pendingDormantAdmissions.add(deferredDormantAdmissions.removeFirstLong());
+            nextDormantRetryTick = gameTick + CUT_INTERVAL_TICKS;
+        }
         int budget = MAX_DORMANT_ADMISSIONS_PER_TICK;
         while (budget-- > 0 && !pendingDormantAdmissions.isEmpty()) {
             long chunkKey = pendingDormantAdmissions.removeFirstLong();
             LevelChunk chunk = level.getChunkSource().getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey));
-            if (chunk != null) {
-                residency.admitDormantChunk(chunk, dormantState(chunk), gameTick);
+            if (chunk != null && !residency.admitDormantChunk(chunk, dormantState(chunk), gameTick)) {
+                deferredDormantAdmissions.add(chunkKey);
             }
         }
     }
@@ -741,6 +750,8 @@ public final class MinecraftThermalInput implements AutoCloseable {
         phaseController.clear();
         pendingSourceChunks.clear();
         pendingDormantAdmissions.clear();
+        deferredDormantAdmissions.clear();
+        nextDormantRetryTick = 0L;
         worker.close();
         inFlightCut = null;
         residency.close();
@@ -1559,6 +1570,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
         input.residency.onChunkUnload(chunk);
         input.pendingSourceChunks.remove(chunkKey);
         input.pendingDormantAdmissions.remove(chunkKey);
+        input.deferredDormantAdmissions.remove(chunkKey);
         if (input.blockRadiation != null) {
             int minY = chunk.getMinSection();
             for (int i = 0; i < chunk.getSections().length; i++) {

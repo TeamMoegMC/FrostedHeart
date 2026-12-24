@@ -27,6 +27,12 @@ import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.A
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.DormantChunkThermalState;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MaterialSectionState;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MinecraftThermalChunkAttachment;
+import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.PendingHeatCheckpoint;
+import com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.ThermalMemoryBudget;
+import com.teammoeg.frostedheart.content.climate.thermal.solver.TiledThermalField;
+import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.MinecraftPhysicalSourceProfile;
+import com.teammoeg.frostedheart.content.climate.thermal.source.minecraft.ThermalSourceRegistry;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.query.ThermalEnvironmentSample;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
@@ -159,6 +165,102 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
         helper.succeed();
     }
 
+    /** A large save cannot change the start of either the crop or the air cooling interval. */
+    @GameTest(template = "phase0a_empty", batch = "behavior_checkpoint_time", timeoutTicks = 100)
+    public static void mixedAgeCheckpointPreservesCropAndAir(GameTestHelper helper) {
+        long now = 36_000L;
+        double rate = DormantThermalCooling.rate(MinecraftThermalProfiles.dormantTemperatureHalfLifeSeconds());
+        var state = new DormantChunkThermalState(0, 3);
+        var wheat = Blocks.WHEAT.defaultBlockState();
+        var law = MinecraftThermalProfiles.materialLaw(wheat);
+        for (int brick = 0; brick < 2; brick++) {
+            long tick = brick == 0 ? 0L : now;
+            var crop = MaterialSectionState.startPhase(null, brick * 4, Block.getId(wheat), law,
+                    law.enthalpyAtTemperature(20), MaterialThermalLaw.SENSIBLE, tick);
+            state.mergeMaterials(0, crop, 1L << brick);
+            var air = new AirFieldCheckpoint.Capture(-40).atTick(tick);
+            air.addCellBrick(0, 0, 0, brick, 2L, new double[]{20});
+            state.mergeAir(0, new DormantChunkThermalState.SectionEntry(tick, -40, air.finish()),
+                    1L << brick, tick, -40, rate, new DormantChunkThermalState.CaptureScratch());
+        }
+        for (int y = 1; y <= 2; y++) {
+            var air = new AirFieldCheckpoint.Capture(-40).atTick(now);
+            for (int brick = 0; brick < 64; brick++) {
+                double[] cells = new double[64];
+                Arrays.fill(cells, 20.0D);
+                air.addCellBrick(0, y << 4, 0, brick, -1L, cells);
+            }
+            state.replace(y, new DormantChunkThermalState.SectionEntry(now, -40, air.finish()));
+        }
+        CompoundTag tag = new CompoundTag();
+        state.encode(tag);
+        var saved = DormantChunkThermalState.decode(tag, 0, 3);
+        var sample = new MaterialSample();
+        for (int brick = 0; brick < 2; brick++) {
+            int index = saved.materials(0).find(brick * 4);
+            saved.materials(0).read(index, law, now, -40, rate, sample);
+            double expected = brick == 0 ? DormantThermalCooling.temperature(
+                    20, -40, DormantThermalCooling.factor(0, now, rate)) : 20.0D;
+            helper.assertTrue(Math.abs(sample.temperatureC() - expected) < 1e-6D, "Incorrect crop age " + brick);
+            var entry = saved.air(0);
+            helper.assertTrue(entry.spatialAir() == null && entry.hasBrick(brick),
+                    "Large saves must use the brick mean rather than cell samples");
+            double air = entry.meanTemperatureC(brick, -40, DormantThermalCooling.factor(entry.savedGameTick(), now, rate));
+            helper.assertTrue(Math.abs(air - expected) <= 1.0D / 32, "Incorrect air age " + brick);
+        }
+        helper.succeed();
+    }
+
+    /** A partial write must preserve the neighbouring brick mean and its timestamp. */
+    @GameTest(template = "phase0a_empty", batch = "behavior_checkpoint_time", timeoutTicks = 100)
+    public static void partialSaveRetainsOlderResidualBrick(GameTestHelper helper) {
+        var state = new DormantChunkThermalState(0, 1);
+        state.replace(0, new DormantChunkThermalState.SectionEntry(0, -40, 1L, new byte[]{0},
+                new long[]{960L}, new long[0]));
+        var air = new AirFieldCheckpoint.Capture(-40).atTick(36_000L);
+        air.addCellBrick(0, 0, 0, 1, 1L, new double[]{20});
+        double rate = DormantThermalCooling.rate(1800);
+        state.mergeAir(0, new DormantChunkThermalState.SectionEntry(36_000L, -40, air.finish()),
+                2L, 36_000L, -40, rate, new DormantChunkThermalState.CaptureScratch());
+        var tag = new CompoundTag();
+        state.encode(tag);
+        var saved = DormantChunkThermalState.decode(tag, 0, 1).air(0);
+        helper.assertTrue(saved.brickMask() == 3L, "Partial write removed a different brick");
+        double old = saved.spatialAir().blockCenterC(0, 0, -40, 36_000L, rate, 36_000L);
+        helper.assertTrue(Math.abs(old + 10.0D) < 1e-6D, "Old residual age must survive expansion");
+        helper.succeed();
+    }
+
+    /** A newly queued emitter keeps its budget, and an invalidated emitter cannot use stale visibility. */
+    @GameTest(template = "phase0a_empty", batch = "behavior_radiant_backlog", timeoutTicks = 100)
+    public static void radiationBacklogAccountsForPendingEnergy(GameTestHelper helper) {
+        var profiles = MinecraftThermalProfiles.prepare();
+        var profile = new MinecraftPhysicalSourceProfile(71, 100,
+                new MinecraftPhysicalSourceProfile.Port[]{MinecraftPhysicalSourceProfile.Port.radiationLoss(0, 1)},
+                0.5, 0.5, 0.5, 1);
+        var pos = helper.absolutePos(new BlockPos(1, 1, 1));
+        try (var field = new TiledThermalField(new ThermalMemoryBudget(1L << 20), profiles.signatures(),
+                profiles.materials(), 1200, 1, 0, 1, 0);
+             var sources = new ThermalSourceRegistry(helper.getLevel(), profiles, profile, false)) {
+            for (int i = 0; i < 17; i++) {
+                var source = pos.offset(i % 5, 0, i / 5);
+                sources.observeMachine(source, source, profile, 1, true, 0);
+            }
+            sources.maintainRadiantSurfaces();
+            sources.prepareCut(1, 0, 20, field).commit();
+            helper.assertTrue(sources.throttledSpillJoules() == 0, "Unbuilt emitter must wait");
+            sources.markAllRadiantSurfacesDirty();
+            sources.prepareCut(2, 20, 80, field).commit();
+            helper.assertTrue(sources.throttledSpillJoules() == 100, "Only the seventeenth source exceeds the 3s cap");
+            for (int i = 0; i < 17; i++) {
+                var source = pos.offset(i % 5, 0, i / 5);
+                sources.remove(source.getX(), source.getY(), source.getZ(), 80);
+            }
+            helper.assertTrue(sources.throttledSpillJoules() == 5200, "Unspent radiation must be accounted once");
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "phase0a_empty", batch = "behavior_over_budget_air", timeoutTicks = 100)
     public static void overBudgetChunkSaveKeepsWarmRoomAir(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -169,7 +271,7 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
         double naturalC = -20.0D;
         double roomC = 18.0D;
 
-        // Two full sections of dirt halfway through freezing exceed 64 KB with records that may never be dropped.
+        // Two full sections exceed the 64 KiB compaction threshold.
         BlockState dirt = Blocks.DIRT.defaultBlockState();
         MaterialThermalLaw law = MinecraftThermalProfiles.materialLaw(dirt);
         double halfFrozenJ = (law.cooling().sourceEnthalpyJ() + law.cooling().targetEnthalpyJ()) / 2.0D;
@@ -181,6 +283,9 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
         DormantChunkThermalState state = new DormantChunkThermalState(terrainSectionY, 3);
         state.replaceMaterials(terrainSectionY, terrain);
         state.replaceMaterials(terrainSectionY + 1, terrain);
+        var pending = new PendingHeatCheckpoint.Builder(1);
+        pending.add(chunk.getPos().getWorldPosition().atY(roomSectionY << 4).asLong(), (byte) 0, -1, tick - 1, tick, 500);
+        state.setPending(pending.build(tick), PendingHeatCheckpoint.EMPTY, 0L);
 
         double[] roomTemperatures = new double[64];
         Arrays.fill(roomTemperatures, roomC);
@@ -197,7 +302,9 @@ public final class ThermalPhaseAndPersistenceBehaviorGameTests {
         CompoundTag root = new CompoundTag();
         state.encode(root);
         DormantChunkThermalState decoded = DormantChunkThermalState.decode(root, terrainSectionY, 3);
-        helper.assertTrue(decoded != null, "Over-budget chunk must still decode");
+        helper.assertTrue(decoded != null, "Large chunk must still decode");
+        helper.assertTrue(decoded.pending().size() == 1 && decoded.pending().energyJ(0) == 500,
+                "A live pending slot must survive even when there is no cold pending heat");
         helper.assertTrue(decoded.materials(terrainSectionY) != null
                         && decoded.materials(terrainSectionY).size() == 4096
                         && decoded.materials(terrainSectionY + 1) != null
