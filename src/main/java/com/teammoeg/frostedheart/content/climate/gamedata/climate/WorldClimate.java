@@ -1099,6 +1099,27 @@ public class WorldClimate implements NBTSerializable {
 		return added;
 	}
 
+    /** Add a debug curtain with optional target-chunk delay in climate seconds. */
+    public boolean addDebugCurtain(ServerLevel level, BlockPos center, boolean force, int tier, Integer delay) {
+        var info = WhiteCurtainInfo.generateWhiteCurtain(level.random, getSec(), center);
+        if (tier != 0 || delay != null) {
+            var descriptor = info.descriptor();
+            var event = (InterpolationClimateEvent) descriptor.climate();
+            Long arrival = delay == null ? null : getSec() + delay
+                    - WhiteCurtainFieldModel.deltaSeconds(descriptor, new ChunkPos(center));
+            info = new WhiteCurtainInfo(descriptor.affectedArea(), descriptor.moveDirection(),
+                    event.forDebugCurtain(tier, arrival));
+        }
+        if (force) {
+            whitecurtains.add(0, info);
+            invalidateWhiteCurtainCache();
+        } else if (!tryAddWhiteCurtain(info)) {
+            return false;
+        }
+        syncWhiteCurtains(level);
+        return true;
+    }
+
 	public void syncWhiteCurtains(ServerLevel level) {
 		FHWhiteCurtainSnapshotPacket snapshot = new FHWhiteCurtainSnapshotPacket(this, level);
 		for (ServerPlayer player : level.players()) {

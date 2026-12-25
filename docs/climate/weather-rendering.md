@@ -83,7 +83,7 @@ gameplayHour      = trunc((localSeconds - event.startTime) / 50)
 - NBT 载入；
 - 每秒检查发现白幕已完全结束并自然移除。
 
-创建仍拒绝与现有白幕走廊相交。自然结束条件为：
+普通创建拒绝与现有白幕走廊相交，调试指令 `/climate white_curtain force` 可跳过检查并同步全部走廊。自然结束条件为：
 
 ```text
 event.calmEndTime + maxDeltaChunks * 300 < climateSeconds

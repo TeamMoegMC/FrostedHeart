@@ -92,7 +92,9 @@ local climate type = merge(global type, white-curtain type)
 local climate temp = min(global temp, white-curtain temp)
 ```
 
-相交白幕不会被创建，含末端区块也不能与另一走廊共享。白幕在事件结束并完全越过影响矩形后移除。区块结果继续按整气候小时采样；`WorldClimate.whitecurtainCache` 会在该区块下一玩法相位精确过期，并在创建、清除、载入和自然移除时通过 generation 立即失效。`getTemp(BlockPos)` 的 cache hit 直接从 block 坐标计算 packed chunk key，只在 miss 时构造 `ChunkPos`。客户端连续视觉场不反向参与这里的温度、作物或玩法查询，具体见 [weather-rendering.md](weather-rendering.md)。
+权限等级 2 可用 `/climate white_curtain query` 按玩法优先级查询当前区块全部白幕走廊、方向、相位、最低温和到达时间。用 `/climate white_curtain add [x y z] [strength <5..8>] [delay <seconds>]` 创建。省略位置使用执行位置，T5–T8 最低温依次为 −40、−50、−60、−70°C。delay 为目标区块首次进入 BLIZZARD 前的非负气候秒数（每气候小时 50 秒），0 表示立即到达。省略参数沿用原生成规则。将 add 换成 force 可保留已有白幕并插入列表首位，重叠区玩法采样优先使用新走廊，即使它尚未到达。
+
+普通创建拒绝相交，含末端区块也不能与另一走廊共享。白幕在事件结束并完全越过影响矩形后移除。区块结果继续按整气候小时采样；`WorldClimate.whitecurtainCache` 会在该区块下一玩法相位精确过期，并在创建、清除、载入和自然移除时通过 generation 立即失效。`getTemp(BlockPos)` 的 cache hit 直接从 block 坐标计算 packed chunk key，只在 miss 时构造 `ChunkPos`。客户端连续视觉场不反向参与这里的温度、作物或玩法查询，具体见 [weather-rendering.md](weather-rendering.md)。
 
 ## 4. 世界温度分层
 

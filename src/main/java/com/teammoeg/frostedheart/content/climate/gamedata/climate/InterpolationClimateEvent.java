@@ -39,7 +39,33 @@ public class InterpolationClimateEvent implements ClimateEvent {
     private long peakTime;
     private float peakTemp;
     private long bottomTime;
+    @Getter
     private float bottomTemp;
+
+    /** First gameplay hour with ground-level blizzard conditions, or MAX_VALUE if absent. */
+    public long firstBlizzardSecond() {
+        for (long t = startTime; t < calmEndTime; t += WorldClockSource.secondsPerHour) {
+            if (getHourClimate(t).climate() == ClimateType.BLIZZARD) return t;
+        }
+        return Long.MAX_VALUE;
+    }
+
+    /** Keep the generated curve shape and shift its first blizzard hour to the requested time. */
+    public InterpolationClimateEvent forDebugCurtain(int tier, Long arrival) {
+        float bottom = switch (tier) {
+            case 5 -> WorldTemperature.COLD_PERIOD_BOTTOM_T5;
+            case 6 -> WorldTemperature.COLD_PERIOD_BOTTOM_T6;
+            case 7 -> WorldTemperature.COLD_PERIOD_BOTTOM_T7;
+            case 8 -> WorldTemperature.COLD_PERIOD_BOTTOM_T8;
+            default -> bottomTemp;
+        };
+        var event = new InterpolationClimateEvent(startTime, peakTime, peakTemp, bottomTime, bottom,
+                endTime, calmEndTime, true, true);
+        if (arrival == null) return event;
+        long shift = arrival - event.firstBlizzardSecond();
+        return new InterpolationClimateEvent(startTime + shift, peakTime + shift, peakTemp,
+                bottomTime + shift, bottom, endTime + shift, calmEndTime + shift, true, true);
+    }
     private long endTime;
     private boolean isCold;
     private boolean isBlizzard;
