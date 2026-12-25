@@ -73,6 +73,10 @@ public final class TranslucentFogChunkShaderInterface extends ChunkShaderInterfa
     public void setupState() {
         super.setupState();
         boundExcess = false;
+        // Set even while the fog is inactive: a sampler2DArray left on its default unit 0 shares that unit with the
+        // sampler2D u_BlockTex, which makes every draw of the program invalid, and macOS then drops all translucent
+        // terrain without an error in the log.
+        excessesSampler.setInt(TranslucentFogShader.EXCESS_TEXTURE_UNIT);
         boolean active = WeatherFogRenderer.isTranslucentFogActive();
         weatherFogActive.setInt(active ? 1 : 0);
         if (!active) {
@@ -93,7 +97,6 @@ public final class TranslucentFogChunkShaderInterface extends ChunkShaderInterfa
                 WeatherFogRenderer.snowColor(2));
         eyeExtinction.setFloat((float) WeatherFogRenderer.eyeExtinction());
         heightScale.setFloat((float) WeatherFogRenderer.heightScale());
-        excessesSampler.setInt(TranslucentFogShader.EXCESS_TEXTURE_UNIT);
         columnCount.setInt(WeatherFogRenderer.froxelColumnCount());
         rowCount.setInt(WeatherFogRenderer.froxelRowCount());
         sliceCount.setInt(WeatherFogRenderer.froxelSliceCount());
