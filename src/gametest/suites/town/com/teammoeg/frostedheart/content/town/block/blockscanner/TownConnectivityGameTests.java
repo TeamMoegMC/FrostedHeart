@@ -369,6 +369,15 @@ public final class TownConnectivityGameTests {
         Set<BlockPos> both = Set.of(START, far);
         var seen = TownConnectivity.calculateView(both, null, () -> world, () -> false, Map.of(), java.util.List.of());
         helper.assertTrue(seen.routes().size() == 1 && seen.working().equals(both), "the corridor links both ends");
+        BlockPos head = new BlockPos(15, 2, 0);
+        world.unknown.add(head);
+        var partial = TownConnectivity.calculateView(both, null, () -> world, () -> false, Map.of(), seen.routes());
+        helper.assertTrue(partial.routes().equals(seen.routes()), "missing head section preserves the road");
+        world.unknown.clear();
+        world.cells.put(head, AbstractWorld.BlockType.WALL);
+        var blocked = TownConnectivity.calculateView(both, null, () -> world, () -> false, Map.of(), partial.routes());
+        helper.assertTrue(blocked.routes().isEmpty(), "confirmed head obstruction breaks the road after reload");
+        world.air(15, 2, 0);
         for (int x = 10; x < 20; x++) for (int y = 0; y <= 2; y++) world.unknown.add(new BlockPos(x, y, 0));
         var blind = TownConnectivity.calculateView(both, null, () -> world, () -> false, Map.of(), java.util.List.of());
         helper.assertTrue(blind.routes().isEmpty(), "without a remembered route, unknown terrain cuts the corridor");
