@@ -119,6 +119,7 @@ import net.minecraft.world.level.storage.loot.entries.LootItem;
 import net.minecraft.world.level.storage.loot.functions.ApplyBonusCount;
 import net.minecraft.world.level.storage.loot.functions.SetItemCountFunction;
 import net.minecraft.world.level.storage.loot.predicates.LootItemBlockStatePropertyCondition;
+import net.minecraft.world.level.storage.loot.predicates.LootItemRandomChanceCondition;
 import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 import net.minecraft.world.level.storage.loot.providers.number.UniformGenerator;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -197,6 +198,56 @@ public class FHBlocks {
     static {
         REGISTRATE.setCreativeTab(FHTabs.NATURAL_BLOCKS);
     }
+
+    public static final BlockEntry<Block> SCRAP_METAL_PILE = REGISTRATE.block("scrap_metal_pile", Block::new)
+            .properties(p -> p.strength(3.0F, 1.5F).sound(SoundType.METAL))
+            .transform(pickaxeOnly())
+            .blockstate(FHBlockStateGen.existed())
+            .lang("Scrap Metal Pile")
+            .loot((lt, block) -> lt.add(block, LootTable.lootTable()
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.75F))
+                            .add(LootItem.lootTableItem(FHItems.IRON_PARTS.get()))
+                            .add(LootItem.lootTableItem(FHItems.IRON_PLATING.get()))
+                            .add(LootItem.lootTableItem(FHItems.IRON_FENCE_REMAINS.get()))
+                            .add(LootItem.lootTableItem(FHItems.IRON_TRUSS_REMAINS.get())))
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.25F))
+                            .add(LootItem.lootTableItem(FHItems.RUSTED_IRON_INGOT.get()))
+                            .add(LootItem.lootTableItem(FHItems.RUSTED_COPPER_INGOT.get()))
+                            .add(LootItem.lootTableItem(FHItems.GRAY_TIN_INGOT.get())))))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
+
+    public static final BlockEntry<Block> SCRAP_WOOD_PILE = REGISTRATE.block("scrap_wood_pile", Block::new)
+            .properties(p -> p.strength(2.0F, 1.0F).sound(SoundType.WOOD))
+            .transform(axeOnly())
+            .blockstate(FHBlockStateGen.existed())
+            .lang("Scrap Wood Pile")
+            .loot((lt, block) -> lt.add(block, LootTable.lootTable()
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.5F))
+                            .add(LootItem.lootTableItem(FHItems.SAWDUST.get())
+                                    .apply(SetItemCountFunction.setCount(UniformGenerator.between(1, 4)))))
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.3F))
+                            .add(LootItem.lootTableItem(Items.OAK_PLANKS)))))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
+
+    public static final BlockEntry<Block> GARBAGE_PILE = REGISTRATE.block("garbage_pile", Block::new)
+            .properties(p -> p.strength(0.8F).sound(SoundType.GRAVEL))
+            .tag(BlockTags.MINEABLE_WITH_SHOVEL)
+            .blockstate(FHBlockStateGen.existed())
+            .lang("Garbage Pile")
+            .loot((lt, block) -> lt.add(block, LootTable.lootTable()
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.8F))
+                            .add(LootItem.lootTableItem(Items.COARSE_DIRT)))
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.35F))
+                            .add(LootItem.lootTableItem(FHItems.ANTIFREEZE.get()))
+                            .add(LootItem.lootTableItem(FHItems.ENGINE_OIL.get()))
+                            .add(LootItem.lootTableItem(FHItems.RUST_REMOVER.get()))
+                            .add(LootItem.lootTableItem(FHItems.SILICONE_GREASE.get()))
+                            .add(LootItem.lootTableItem(FHItems.THINNER.get())))
+                    .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.03F))
+                            .add(LootItem.lootTableItem(FHItems.packed_nuts.get()))
+                            .add(LootItem.lootTableItem(FHItems.compressed_biscuits_pack.get()))
+                            .add(LootItem.lootTableItem(FHItems.dried_vegetables.get())))))
+            .item().model(FHBlockStateGen.existingItemModel()).build().register();
 
     public static final BlockEntry<IcicleBlock> ICICLE = REGISTRATE.block("icicle", IcicleBlock::new)
             .properties(p -> p.mapColor(MapColor.ICE).randomTicks().strength(.25F).sound(SoundType.GLASS)

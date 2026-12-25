@@ -67,6 +67,8 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.food.Foods;
 import net.minecraft.world.item.ArmorItem.Type;
@@ -1117,6 +1119,33 @@ thinner.png
             ingredient("fire_clay_ball");
     public static final ItemEntry<Item> HIGH_REFRACTORY_BRICK =
             ingredient("high_refractory_brick");
+    public static final ItemEntry<Item> LICHEN_POWDER = REGISTRATE
+            .item("lichen_powder", Item::new)
+            .tag(CPTags.Items.VEGETABLES)
+            .properties(p -> p.food(new FoodProperties.Builder().nutrition(2).saturationMod(0.3F)
+                    .effect(() -> new MobEffectInstance(MobEffects.HUNGER, 300), 0.8F)
+                    .build()))
+            .register();
+    public static final ItemEntry<Item> RAW_LICHEN_POWDER = REGISTRATE
+            .item("raw_lichen_powder", Item::new)
+            .tag(CPTags.Items.VEGETABLES)
+            .properties(p -> p.food(new FoodProperties.Builder().nutrition(1).saturationMod(0.3F)
+                    .effect(() -> new MobEffectInstance(MobEffects.HUNGER, 300), 0.8F)
+                    .effect(() -> new MobEffectInstance(MobEffects.POISON, 100), 0.3F)
+                    .build()))
+            .register();
+    public static final ItemEntry<Item> ROASTED_LICHEN_POWDER = REGISTRATE
+            .item("roasted_lichen_powder", Item::new)
+            .tag(CPTags.Items.VEGETABLES)
+            .properties(p -> p.food(new FoodProperties.Builder().nutrition(3).saturationMod(0.3F).build()))
+            .register();
+    public static final ItemEntry<Item> ROASTED_RAW_LICHEN_POWDER = REGISTRATE
+            .item("roasted_raw_lichen_powder", Item::new)
+            .tag(CPTags.Items.VEGETABLES)
+            .properties(p -> p.food(new FoodProperties.Builder().nutrition(1).saturationMod(0.3F)
+                    .effect(() -> new MobEffectInstance(MobEffects.POISON, 100), 0.2F)
+                    .build()))
+            .register();
     public static final ItemEntry<Item> SAWDUST =
             taggedIngredient("sawdust",
                     forgeItemTag("dusts/wooden"),
@@ -1321,7 +1350,7 @@ thinner.png
      */
     public static final ItemEntry<CannedFoodItem> dried_vegetable_bar = REGISTRATE
             .item("dried_vegetable_bar", CannedFoodItem::new)
-            .tag(FHTags.Items.DRY_FOOD.tag)
+            .tag(FHTags.Items.DRY_FOOD.tag, CPTags.Items.VEGETABLES)
             .model(FHBlockStateGen.existingItemModel())
             .properties(p -> p.food(new FoodProperties.Builder().nutrition(8).saturationMod(0.5F).build()))
             .register();

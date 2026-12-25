@@ -1,0 +1,55 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "conditions": [
+        {
+          "condition": "minecraft:random_chance",
+          "chance": 0.75
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:iron_parts"
+        },
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:iron_plating"
+        },
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:iron_fence_remains"
+        },
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:iron_truss_remains"
+        }
+      ]
+    },
+    {
+      "rolls": 1,
+      "conditions": [
+        {
+          "condition": "minecraft:random_chance",
+          "chance": 0.25
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:rusted_iron_ingot"
+        },
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:rusted_copper_ingot"
+        },
+        {
+          "type": "minecraft:item",
+          "name": "frostedheart:gray_tin_ingot"
+        }
+      ]
+    }
+  ]
+}

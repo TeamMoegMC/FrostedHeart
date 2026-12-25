@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "frostedheart:block/garbage_pile_top",
+    "side": "frostedheart:block/garbage_pile_side"
+  }
+}

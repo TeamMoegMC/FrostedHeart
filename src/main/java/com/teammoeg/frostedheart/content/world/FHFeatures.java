@@ -44,6 +44,7 @@ import com.teammoeg.frostedheart.content.world.features.FallenLogFeature;
 import com.teammoeg.frostedheart.content.world.features.HotdogFoliagePlacer;
 import com.teammoeg.frostedheart.content.world.features.ImprovedFreezeTopLayerFeature;
 import com.teammoeg.frostedheart.content.world.features.ImprovedIceSpikeFeature;
+import com.teammoeg.frostedheart.content.world.features.GarbagePatchFeature;
 import com.teammoeg.frostedheart.content.world.features.LayeredDiskConfiguration;
 import com.teammoeg.frostedheart.content.world.features.LayeredDiskFeature;
 import com.teammoeg.frostedheart.content.world.features.ShrubTreeConfig;
@@ -125,6 +126,7 @@ public class FHFeatures {
     public static final RegistryObject<com.teammoeg.frostedheart.content.world.features.IcicleFeature> ICICLE =
             register("icicle", com.teammoeg.frostedheart.content.world.features.IcicleFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<DiskFeature> DISK = register("disk", DiskFeature::new, DiskConfiguration.CODEC);
+    public static final RegistryObject<GarbagePatchFeature> GARBAGE_PATCH = register("garbage_patch", GarbagePatchFeature::new, DiskConfiguration.CODEC);
     public static final RegistryObject<LayeredDiskFeature> LAYERED_DISK = register("layered_disk", LayeredDiskFeature::new, LayeredDiskConfiguration.CODEC);
     public static final RegistryObject<SpacecraftFeature> SPACECRAFT = register("spacecraft", SpacecraftFeature::new, NoneFeatureConfiguration.CODEC);
     public static final RegistryObject<FHFossilFeature> FH_FOSSIL = register("fossil", FHFossilFeature::new, FossilFeatureConfiguration.CODEC);
