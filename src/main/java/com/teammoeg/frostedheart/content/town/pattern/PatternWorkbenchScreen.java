@@ -51,9 +51,9 @@ public class PatternWorkbenchScreen extends AbstractContainerScreen<PatternWorkb
         });
         mode.setTooltip(Tooltip.create(modeName()));
         clear = actionButton("erase", 143, 2, NoticeBoardTheme.RED_DARK);
-        clear.setTooltip(Tooltip.create(label("erase").copy().append(" — ").append(label("erase_tip"))));
+        clear.setTooltip(Tooltip.create(clear.getMessage()));
         record = actionButton("encode", 96, 1, NoticeBoardTheme.GREEN);
-        record.setTooltip(Tooltip.create(label("encode_tip")));
+        record.setTooltip(Tooltip.create(record.getMessage()));
         updateActions();
     }
 
