@@ -21,6 +21,7 @@ package com.teammoeg.frostedheart.events;
 
 import blusunrize.immersiveengineering.api.EnumMetals;
 import blusunrize.immersiveengineering.common.register.IEBlocks;
+import com.mojang.math.Axis;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.foundation.item.ItemDescription;
 import com.simibubi.create.foundation.item.KineticStats;
@@ -115,9 +116,11 @@ public class FHClientEventsMod {
             var pose = graphics.pose();
             pose.pushPose();
             try {
-                pose.translate(x + 2, y + 2, 100);
-                pose.scale(0.75f, 0.75f, 1);
-                graphics.renderItem(result, 0, 0);
+                // Align the output with the paper's 2:1 pixel slope in town_pattern.png.
+                pose.translate(x + 8, y + 8, 100);
+                pose.mulPose(Axis.ZP.rotationDegrees(-26.565f));
+                pose.scale(0.5f, 0.5f, 1);
+                graphics.renderItem(result, -8, -8);
             } finally {
                 pose.popPose();
             }
