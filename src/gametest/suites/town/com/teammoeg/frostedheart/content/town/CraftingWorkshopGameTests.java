@@ -135,11 +135,52 @@ public final class CraftingWorkshopGameTests {
     @GameTest(template = "phase0a_empty", timeoutTicks = 200)
     public static void removalReturnsInstalledPatternsAndUnregistersCore(GameTestHelper h) {
         var f = fixture(h, "crafting-break-core", 1);
-        f.core.workshop().patterns().setStackInSlot(0, pattern(h, "crafting", Items.OAK_LOG));
+        var holder = f.town.getResourceHolder();
+        try (var tx = holder.openTransaction()) {
+            holder.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 64);
+            holder.insert(new ItemStack(Items.OAK_LOG), 1, false, true);
+            tx.commit();
+        }
+        f.building.addResident(worker(f, 0));
+        var slots = f.core.workshop().patterns();
+        slots.setStackInSlot(0, pattern(h, "crafting", Items.OAK_LOG));
+        WorkshopGameTests.enable(f.core.workshop());
+        f.core.tick();
+        h.assertTrue(holder.get(new ItemStack(Items.OAK_LOG)) == 0, "Core did not withdraw at start");
+        var removed = slots.extractItem(0, 1, false);
+        h.assertTrue(holder.get(new ItemStack(Items.OAK_LOG)) == 1, "Removing pattern did not refund");
+        slots.setStackInSlot(0, removed);
+        WorkshopGameTests.enable(f.core.workshop());
+        f.core.tick();
+        h.assertTrue(holder.get(new ItemStack(Items.OAK_LOG)) == 0, "Reinserted pattern did not start");
         h.getLevel().removeBlock(f.core.getBlockPos(), false);
+        h.assertTrue(holder.get(new ItemStack(Items.OAK_LOG)) == 1 && holder.get(new ItemStack(Items.OAK_PLANKS)) == 0,
+                "Breaking core must return only the original log");
         long drops = h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(f.core.getBlockPos()).inflate(1))
             .stream().filter(e -> e.getItem().is(FHItems.TOWN_PATTERN.get())).mapToLong(e -> e.getItem().getCount()).sum();
         h.assertTrue(drops == 1 && f.core.workshop().patterns().getStackInSlot(0).isEmpty(), "Breaking core lost or duplicated pattern");
         h.assertTrue(f.town.getTownBuilding(f.core.getBlockPos()).isEmpty(), "Removed workshop still registered"); h.succeed();
+    }
+    @GameTest(template = "phase0a_empty", timeoutTicks = 200)
+    public static void fullWorkshopBreakReturnsOnlyCompletedOutputs(GameTestHelper h) {
+        var f = fixture(h, "crafting-full-break", 1);
+        var holder = f.town.getResourceHolder();
+        try (var tx = holder.openTransaction()) {
+            holder.insert(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 1);
+            holder.insert(new ItemStack(Items.OAK_LOG), 1, false, true);
+            tx.commit();
+        }
+        f.building.addResident(worker(f, 0));
+        f.core.workshop().patterns().setStackInSlot(0, pattern(h, "crafting", Items.OAK_LOG));
+        WorkshopGameTests.enable(f.core.workshop());
+        for (int i = 0; i < 21; i++) f.core.tick();
+        h.assertTrue(holder.get(new ItemStack(Items.OAK_PLANKS)) == 0, "Partial delivery before removal");
+        var pos = f.core.getBlockPos();
+        h.getLevel().removeBlock(pos, false);
+        int dropped = h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(1)).stream()
+                .filter(e -> e.getItem().is(Items.OAK_PLANKS)).mapToInt(e -> e.getItem().getCount()).sum();
+        h.assertTrue(holder.get(new ItemStack(Items.OAK_LOG)) == 0
+                && holder.get(new ItemStack(Items.OAK_PLANKS)) == 1 && dropped == 3, "Lost or duplicated finished batch");
+        h.succeed();
     }
 }

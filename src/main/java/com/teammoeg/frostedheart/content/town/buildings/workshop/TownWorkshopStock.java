@@ -21,16 +21,27 @@ package com.teammoeg.frostedheart.content.town.buildings.workshop;
 
 import java.util.*;
 import com.teammoeg.frostedheart.content.town.resource.*;
+import com.teammoeg.frostedheart.content.town.pattern.PatternTypes;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 /** Town warehouse adapter using its existing capacity accounting and resource mutation methods. */
 public final class TownWorkshopStock implements WorkshopStock {
     private final TeamTownResourceHolder holder;
     public TownWorkshopStock(TeamTownResourceHolder holder) { this.holder = holder; }
-    @Override public Map<ItemStackResourceKey, Long> snapshot() {
-        Map<ItemStackResourceKey, Long> result = new LinkedHashMap<>();
-        holder.getAllItems().forEach((key, amount) -> { if (amount >= 1) result.put(key, (long) Math.floor(amount)); });
-        return result;
+    @Override public PatternTypes.WorkshopSimulator simulator() { return holder.workshopSimulator(); }
+    @Override public double amount(ItemStackResourceKey key) {
+        return holder.get(key);
+    }
+    @Override public boolean hasItems(TagKey<Item> tag, int required) {
+        return holder.hasItems(tag, required, key -> true);
+    }
+    @Override public boolean hasFuel() {
+        return holder.hasItems(net.minecraft.tags.ItemTags.COALS, 1, key -> fuelPriority(key) >= 0);
+    }
+    @Override public List<ItemStackResourceKey> matchingItems(TagKey<Item> tag) {
+        return holder.matchingItems(tag);
     }
     @Override public int fuelPriority(ItemStackResourceKey key) {
         return holder.demands.priority(TownDemand.FUEL, key);

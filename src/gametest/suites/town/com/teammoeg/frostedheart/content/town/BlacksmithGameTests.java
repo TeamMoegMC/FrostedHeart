@@ -160,7 +160,19 @@ public final class BlacksmithGameTests {
     public static void breakingReturnsPatternsAndUnregistersBuilding(GameTestHelper h) {
         var f=fixture(h,"smith-break",1,0);f.core.workshop().patterns().setStackInSlot(0,pattern(h,"smelting",Items.IRON_ORE));
         WorkshopGameTests.enable(f.core.workshop());
+        stock(f);
+        var holder = f.town.getResourceHolder();
+        try (var tx = holder.openTransaction()) {
+            holder.insert(new ItemStack(Items.COAL), 1, false, true);
+            tx.commit();
+        }
+        f.building.addResident(worker(f, 0));
+        f.core.tick();
+        h.assertTrue(holder.get(new ItemStack(Items.IRON_ORE)) == 99 && holder.get(new ItemStack(Items.COAL)) == 0,
+                "Expected ore and fuel to be withdrawn at start");
         h.getLevel().removeBlock(f.core.getBlockPos(),false);
+        h.assertTrue(holder.get(new ItemStack(Items.IRON_ORE)) == 100 && holder.get(new ItemStack(Items.COAL)) == 0
+                && holder.get(new ItemStack(Items.IRON_INGOT)) == 0, "Wrong smith refund");
         long count=h.getLevel().getEntitiesOfClass(ItemEntity.class,new AABB(f.core.getBlockPos()).inflate(1)).stream().filter(e->e.getItem().is(FHItems.TOWN_PATTERN.get())).mapToLong(e->e.getItem().getCount()).sum();
         h.assertTrue(count==1 && f.town.getTownBuilding(f.core.getBlockPos()).isEmpty(),"Core removal lost pattern or left building registered");h.succeed();
     }

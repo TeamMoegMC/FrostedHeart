@@ -25,6 +25,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import java.util.stream.Collectors;
 
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.town.pattern.PatternTypes;
 import com.teammoeg.frostedheart.content.town.buildings.warehouse.SimpleItemKey;
 import com.teammoeg.frostedheart.content.town.event.ITownResourceChangeEventListener;
 import com.teammoeg.frostedheart.content.town.event.TownResourceChangeEvent;
@@ -86,6 +87,11 @@ public class TeamTownResourceHolder {
 
     // Immutable snapshots keep reads and transaction savepoints O(1).
     private Map<ResourceLocation, ItemLimit> limits = Map.of();
+
+    /** Shared by the short-lived workshop adapters of this warehouse, outside inventory transactions. */
+    private final transient PatternTypes.WorkshopSimulator workshopSimulator = new PatternTypes.WorkshopSimulator();
+
+    public PatternTypes.WorkshopSimulator workshopSimulator() { return workshopSimulator; }
 
     public final TownDemand.Rules demands = new TownDemand.Rules();
     private transient volatile Transaction activeTransaction;
@@ -368,6 +374,15 @@ public class TeamTownResourceHolder {
      * @throws IllegalStateException 当前线程没有本仓库的活动事务
      */
     public double insert(ItemStack stack, double amount, boolean partial, boolean wholeItems) {
+        return insert(stack, amount, partial, wholeItems, true);
+    }
+
+    /** Return as many whole items as fit without destroying overflow under a disposal rule. */
+    public int returnItems(ItemStack stack) {
+        return (int) insert(stack, stack.getCount(), true, true, false);
+    }
+
+    private double insert(ItemStack stack, double amount, boolean partial, boolean wholeItems, boolean allowDisposal) {
         requireTransaction();
         if (stack.isEmpty() || !(amount > 0) || !Double.isFinite(amount)) return 0;
         ItemLimit limit = limits.get(BuiltInRegistries.ITEM.getKey(stack.getItem()));
@@ -384,10 +399,59 @@ public class TeamTownResourceHolder {
         double stored = Math.min(allowed, Math.max(0, getCapacityLeft()));
         if (wholeItems) stored = Math.floor(stored);
         // A shortage of general warehouse space never triggers disposal.
-        double accepted = limit != null && limit.destroy() && stored == allowed ? amount : stored;
+        double accepted = allowDisposal && limit != null && limit.destroy() && stored == allowed ? amount : stored;
         if (!partial && accepted < amount) return 0;
         if (stored > 0) addSigned(new ItemStackResourceKey(stack), stored);
         return accepted;
+    }
+
+    /** Count whole, eligible items only until the threshold is reached, without collecting candidates. */
+    public boolean hasItems(TagKey<Item> tag, int required, java.util.function.Predicate<ItemStackResourceKey> eligible) {
+        if (required <= 0) return true;
+        for (var entry : resources.object2DoubleEntrySet()) {
+            if (entry.getDoubleValue() >= 1 && entry.getKey() instanceof ItemStackResourceKey key
+                    && key.getItem().builtInRegistryHolder().is(tag) && eligible.test(key)) {
+                required -= (int) entry.getDoubleValue();
+                if (required <= 0) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 返回指定标签下至少有一件完整库存的实物键，保留各自的 NBT。
+     * 只收集匹配键，调用方可以在遍历结果时扣空对应的库存。
+     */
+    public List<ItemStackResourceKey> matchingItems(TagKey<Item> tag) {
+        List<ItemStackResourceKey> matches = new ArrayList<>();
+        for (var entry : resources.object2DoubleEntrySet()) {
+            if (entry.getDoubleValue() >= 1 && entry.getKey() instanceof ItemStackResourceKey key
+                    && key.getItem().builtInRegistryHolder().is(tag)) matches.add(key);
+        }
+        return matches;
+    }
+
+    /**
+     * 在当前事务中按标签跨多个实物键扣除整件物品，保留每个键的小数余量。
+     * 库存不足时返回已扣明细，要求足额的调用方可关闭事务回滚。
+     *
+     * @param tag 物品标签
+     * @param requested 最多扣除的件数，非正数不扣除
+     * @return 每个实际扣除的物品键（含 NBT）及数量
+     * @throws IllegalStateException 当前线程没有本仓库的活动事务
+     */
+    public List<Extraction<ItemStackResourceKey>> extract(TagKey<Item> tag, int requested) {
+        requireTransaction();
+        if (requested <= 0) return List.of();
+        List<Extraction<ItemStackResourceKey>> taken = new ArrayList<>();
+        for (var key : matchingItems(tag)) {
+            var part = extract(key, Math.min(requested, Math.floor(get(key))));
+            if (part.amount() <= 0) continue;
+            taken.add(part);
+            requested -= (int) part.amount();
+            if (requested == 0) break;
+        }
+        return taken;
     }
 
     /**

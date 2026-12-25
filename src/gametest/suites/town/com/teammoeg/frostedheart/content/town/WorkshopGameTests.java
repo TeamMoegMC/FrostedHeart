@@ -85,6 +85,80 @@ public final class WorkshopGameTests {
     }
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void warehousePlayerReuse(GameTestHelper h) {
+        var holder = stock(20);
+        var first = new TownWorkshopStock(holder);
+        var second = new TownWorkshopStock(holder);
+        var other = new TownWorkshopStock(stock(20));
+        var inputs = grid(Items.OAK_LOG);
+        var players = new ArrayList<net.minecraft.world.entity.player.Player>();
+        java.util.function.Consumer<net.minecraftforge.event.entity.player.PlayerEvent.ItemCraftedEvent> listener = event -> {
+            if (!event.getCrafting().is(Items.OAK_PLANKS)) return;
+            var player = event.getEntity();
+            players.add(player);
+            if (players.size() == 1) {
+                player.getInventory().add(new ItemStack(Items.DIAMOND));
+                player.drop(new ItemStack(Items.EMERALD), false);
+                second.simulator().simulate(PatternTypes.CRAFTING, h.getLevel(), inputs).orElseThrow();
+            }
+        };
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            var initial = first.simulator().simulate(PatternTypes.CRAFTING, h.getLevel(), inputs).orElseThrow();
+            var next = second.simulator().simulate(PatternTypes.CRAFTING, h.getLevel(), inputs).orElseThrow();
+            other.simulator().simulate(PatternTypes.CRAFTING, h.getLevel(), inputs).orElseThrow();
+            PatternTypes.simulate(PatternTypes.CRAFTING, h.getLevel(), inputs).orElseThrow();
+            h.assertTrue(players.size() == 5 && players.get(0) == players.get(2), "Player not reused across adapters");
+            h.assertTrue(players.get(0) != players.get(1) && players.get(0) != players.get(3)
+                    && players.get(0) != players.get(4), "Player escaped warehouse or nested callback");
+            h.assertTrue(initial.outputs().size() == 3 && next.outputs().size() == 1
+                    && next.outputs().get(0).is(Items.OAK_PLANKS), "Callback items lost or duplicated");
+            h.assertTrue(players.get(0).containerMenu == players.get(0).inventoryMenu
+                    && players.get(0).getInventory().isEmpty(), "Player retained crafting state");
+        } finally { net.minecraftforge.common.MinecraftForge.EVENT_BUS.unregister(listener); }
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void warehouseTagExtraction(GameTestHelper h) {
+        var holder = stock(20);
+        var tag = net.minecraft.tags.ItemTags.PLANKS;
+        var marked = new ItemStack(Items.OAK_PLANKS);
+        marked.getOrCreateTag().putInt("batch", 7);
+        add(holder, Items.OAK_PLANKS, 2);
+        add(holder, Items.SPRUCE_PLANKS, 1);
+        add(holder, Items.STICK, 1);
+        try (var tx = holder.openTransaction()) {
+            holder.insert(marked, 1.5, false, false);
+            tx.commit();
+        }
+        var events = new ArrayList<Object>();
+        holder.setChangeListener(events::add);
+        expectRejected(() -> holder.extract(tag, 1));
+        try (var tx = holder.openTransaction()) {
+            h.assertTrue(holder.extract(tag, 0).isEmpty(), "Zero request took stock");
+            try (var child = tx.openChild()) {
+                var parts = holder.extract(tag, 10);
+                h.assertTrue(parts.size() == 3 && parts.stream().mapToDouble(p -> p.amount()).sum() == 4
+                        && parts.stream().anyMatch(p -> p.key().matches(marked) && p.amount() == 1),
+                        "Lost a tag variant or extracted fractional stock");
+                h.assertTrue(holder.get(marked) == 0.5 && holder.extract(tag, 1).isEmpty()
+                        && count(holder, Items.STICK) == 1, "Nonmatching stock changed");
+                child.commit();
+            }
+        }
+        h.assertTrue(events.isEmpty() && holder.getOccupiedCapacity() == 5.5 && holder.get(marked) == 1.5,
+                "Root rollback lost stock or published changes");
+        try (var tx = holder.openTransaction()) {
+            var parts = holder.extract(tag, 3);
+            h.assertTrue(parts.stream().mapToDouble(p -> p.amount()).sum() == 3, "Request cap ignored");
+            tx.commit();
+        }
+        h.assertTrue(holder.getOccupiedCapacity() == 2.5 && !events.isEmpty(), "Tag commit failed");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void singleRootPerWarehouse(GameTestHelper h) {
         var holder = stock(10);
         var other = stock(10);
@@ -249,7 +323,7 @@ public final class WorkshopGameTests {
     }
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
-    public static void rejectedOutputRollsBackCraft(GameTestHelper h) {
+    public static void rejectedOutputPersistsUntilDelivery(GameTestHelper h) {
         var holder = stock(2);
         add(holder, Items.IRON_ORE, 1);
         var iron = new ResourceLocation("minecraft:iron_ingot");
@@ -259,8 +333,11 @@ public final class WorkshopGameTests {
         enable(engine);
         tick(h, engine, holder, 1, 1);
         h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.FULL
-                && count(holder, Items.IRON_ORE) == 1 && count(holder, Items.IRON_INGOT) == 0
-                && holder.getCapacityLeft() == 1, "Rejected output did not restore ingredients");
+                && count(holder, Items.IRON_ORE) == 0 && count(holder, Items.IRON_INGOT) == 0
+                && holder.getCapacityLeft() == 2, "Rejected output lost its pending batch");
+        var saved = engine.save();
+        engine = new WorkshopEngine(1, () -> {});
+        engine.load(saved);
         configureLimit(holder, iron, TeamTownResourceHolder.ItemLimit.UNLIMITED, false);
         tick(h, engine, holder, 1, 1);
         h.assertTrue(count(holder, Items.IRON_INGOT) == 1, "Unblocked craft did not retry");
@@ -660,20 +737,35 @@ public final class WorkshopGameTests {
         h.assertTrue(count(stock, Items.IRON_INGOT) == 1 && count(stock, Items.IRON_ORE) == 4, "Eligible production missing");
         h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.RUNNING, "Expected RUNNING badge");
         configure(engine, 0, false, 0, -1); tick(h, engine, stock, 20, 20);
-        h.assertTrue(count(stock, Items.IRON_INGOT) == 1, "Output maximum ignored");
+        h.assertTrue(count(stock, Items.IRON_INGOT) == 2, "Equality should allow one more craft");
+        tick(h, engine, stock, 20, 20);
+        h.assertTrue(count(stock, Items.IRON_INGOT) == 2, "Output maximum ignored");
         h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.LIMIT, "Expected LIMIT badge");
         configure(engine, 0, true, 0, -1); tick(h, engine, stock, 20, 20);
-        h.assertTrue(count(stock, Items.IRON_INGOT) == 2 && count(stock, Items.IRON_ORE) == 3, "Unlimited thresholds not applied");
+        h.assertTrue(count(stock, Items.IRON_INGOT) == 3 && count(stock, Items.IRON_ORE) == 2, "Unlimited thresholds not applied");
         h.assertTrue(!configure(engine, 0, false, 0, -2), "Invalid limit accepted"); h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
-    public static void projectedOutputCeilingStopsBatch(GameTestHelper h) {
+    public static void currentOutputStockStopsNextCraft(GameTestHelper h) {
         var stock = stock(100); add(stock, Items.IRON_ORE, 10);
         var engine = new WorkshopEngine(1, () -> {});
         engine.patterns().setStackInSlot(0, pattern(h, SMELTING, grid(Items.IRON_ORE)));
         enable(engine);
         configure(engine, 0, true, 0, 2); tick(h, engine, stock, 100, 20);
-        h.assertTrue(count(stock, Items.IRON_INGOT) == 2 && count(stock, Items.IRON_ORE) == 8, "Batch overshot ceiling or lost input"); h.succeed();
+        h.assertTrue(count(stock, Items.IRON_INGOT) == 3 && count(stock, Items.IRON_ORE) == 7, "Did not recheck stock within the tick"); h.succeed();
+    }
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void zeroLimitAllowsOneBatchFromEmptyStock(GameTestHelper h) {
+        var holder = stock(100);
+        add(holder, Items.OAK_LOG, 2);
+        var engine = new WorkshopEngine(1, () -> {});
+        engine.patterns().setStackInSlot(0, pattern(h, PatternTypes.CRAFTING, grid(Items.OAK_LOG)));
+        enable(engine);
+        configure(engine, 0, true, 0, 0);
+        tick(h, engine, holder, 2, 1);
+        h.assertTrue(count(holder, Items.OAK_PLANKS) == 4 && count(holder, Items.OAK_LOG) == 1,
+                "Zero threshold should allow exactly one batch from empty stock");
+        h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void threadsSplitOnlyAcrossReadyPatterns(GameTestHelper h) {
@@ -689,6 +781,10 @@ public final class WorkshopGameTests {
         h.assertTrue(engine.recipe(0).threads() == 3 && engine.recipe(1).threads() == 2 && engine.recipe(2).threads() == 2, "7/3 thread split wrong");
         h.assertTrue(engine.recipe(0).progress() == 3 && engine.recipe(1).progress() == 2, "Threads did not advance work");
         configure(engine, 1, false, 0, 50); tick(h, engine, stock, 7, 100);
+        h.assertTrue(engine.recipe(1).threads() == 2 && count(stock, Items.GOLD_ORE) == 9,
+                "Changed minimum stopped or recharged a paid batch");
+        tick(h, engine, stock, 7, 4);
+        tick(h, engine, stock, 7, 100);
         h.assertTrue(engine.recipe(0).threads() == 4 && engine.recipe(1).threads() == 0 && engine.recipe(2).threads() == 3, "Blocked pattern kept threads");
         tick(h, engine, stock, 1, 100);
         h.assertTrue(engine.recipe(0).threads() == 1 && engine.recipe(2).threads() == 0, "Small thread budget exceeded"); h.succeed();
@@ -722,6 +818,120 @@ public final class WorkshopGameTests {
         enable(engine);
         tick(h, engine, stock, 1, 1);
         h.assertTrue(count(stock, Items.STICK) == 4 && count(stock, Items.SPRUCE_PLANKS) == 0 && count(stock, Items.OAK_PLANKS) == 0, "Tag did not consume actual substitute"); h.succeed();
+    }
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void repeatedTagFillsChestWithoutDoubleSpending(GameTestHelper h) {
+        var holder = stock(100);
+        add(holder, Items.OAK_PLANKS, 3);
+        add(holder, Items.SPRUCE_PLANKS, 2);
+        add(holder, Items.BIRCH_PLANKS, 2);
+        var engine = new WorkshopEngine(1, () -> {});
+        var inputs = grid(Items.OAK_PLANKS, Items.OAK_PLANKS, Items.OAK_PLANKS,
+                Items.OAK_PLANKS, Items.AIR, Items.OAK_PLANKS, Items.OAK_PLANKS, Items.OAK_PLANKS, Items.OAK_PLANKS);
+        engine.patterns().setStackInSlot(0, pattern(h, PatternTypes.CRAFTING, inputs, 0, 1, 2, 3, 5, 6, 7, 8));
+        enable(engine);
+        tick(h, engine, holder, 1, 1);
+        h.assertTrue(holder.getOccupiedCapacity() == 7 && count(holder, Items.CHEST) == 0, "Spent incomplete inputs");
+        add(holder, Items.BIRCH_PLANKS, 1);
+        add(holder, Items.CHEST, 1);
+        configure(engine, 0, true, 0, 0);
+        tick(h, engine, holder, 1, 1);
+        h.assertTrue(engine.recipe(0).state() == WorkshopRecipe.State.LIMIT
+                && holder.getOccupiedCapacity() == 9, "Output cap consumed planks");
+        configure(engine, 0, true, 0, 1);
+        tick(h, engine, holder, 1, 1);
+        h.assertTrue(count(holder, Items.CHEST) == 2 && holder.getOccupiedCapacity() == 2, "Mixed chest failed");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void workshopChecksSubstitutionAtStartAndCraftsAtCompletion(GameTestHelper h) {
+        var type = new ResourceLocation("frostedheart_tests", "deferred_recipe_check");
+        class Counter implements PatternTypes.Recorder {
+            int previews, simulations;
+            @Override public Optional<PatternTypes.Simulation> simulate(net.minecraft.server.level.ServerLevel level,
+                                                                         List<ItemStack> inputs) {
+                simulations++;
+                return Optional.of(new PatternTypes.Simulation(type, List.of(new ItemStack(Items.STICK))));
+            }
+            @Override public ItemStack preview(net.minecraft.server.level.ServerLevel level, List<ItemStack> inputs) {
+                previews++;
+                return new ItemStack(Items.STICK);
+            }
+        }
+        var counter = new Counter();
+        PatternTypes.register(type, counter);
+        var holder = stock(10);
+        add(holder, Items.OAK_PLANKS, 1);
+        add(holder, Items.SPRUCE_PLANKS, 1);
+        var engine = new WorkshopEngine(1, () -> {});
+        engine.patterns().setStackInSlot(0, pattern(h, type, grid(Items.OAK_PLANKS), 0));
+        enable(engine);
+        counter.simulations = 0;
+        tick(h, engine, holder, 1, 2);
+        h.assertTrue(counter.previews == 0 && counter.simulations == 0, "Early recipe check");
+        tick(h, engine, holder, 1, 2);
+        h.assertTrue(counter.previews == 0 && counter.simulations == 1, "Recorded material previewed");
+        tick(h, engine, holder, 1, 2);
+        h.assertTrue(counter.previews == 1 && counter.simulations == 1, "Expected substitute check only at start");
+        tick(h, engine, holder, 1, 2);
+        h.assertTrue(counter.previews == 1 && counter.simulations == 2 && count(holder, Items.STICK) == 2,
+                "Expected one substitute preview and one simulation per completed craft");
+        h.succeed();
+    }
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void onlyAllocatedPatternsWithdrawMaterials(GameTestHelper h) {
+        class CountingStock extends TeamTownResourceHolder {
+            int selections;
+            CountingStock() { super(Map.of(VirtualResourceType.MAX_CAPACITY.generateAttribute(0), 20.0)); }
+            @Override public List<ItemStackResourceKey> matchingItems(net.minecraft.tags.TagKey<Item> tag) {
+                selections++;
+                return super.matchingItems(tag);
+            }
+        }
+        var holder = new CountingStock();
+        add(holder, Items.OAK_PLANKS, 2);
+        var engine = new WorkshopEngine(2, () -> {});
+        var sticks = pattern(h, PatternTypes.CRAFTING, grid(Items.OAK_PLANKS, Items.AIR, Items.AIR, Items.OAK_PLANKS), 0, 3);
+        engine.patterns().setStackInSlot(0, sticks.copy());
+        engine.patterns().setStackInSlot(1, sticks.copy());
+        enable(engine);
+        tick(h, engine, holder, 1, 2);
+        h.assertTrue(holder.selections == 1 && engine.recipe(0).progress() == 1
+                && engine.recipe(1).threads() == 0 && count(holder, Items.OAK_PLANKS) == 0
+                && count(holder, Items.STICK) == 0, "Only the assigned slot should hold a batch");
+        add(holder, Items.SPRUCE_PLANKS, 2);
+        var restored = new WorkshopEngine(2, () -> {});
+        restored.load(engine.save());
+        tick(h, restored, holder, 0, 2);
+        h.assertTrue(restored.recipe(0).progress() == 1 && count(holder, Items.STICK) == 0, "Unstaffed batch advanced");
+        tick(h, restored, holder, 1, 2);
+        h.assertTrue(holder.selections == 1 && count(holder, Items.STICK) == 4
+                && count(holder, Items.SPRUCE_PLANKS) == 2, "Reloaded batch withdrew materials twice");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void repeatedTagRetriesRejectedPreview(GameTestHelper h) {
+        var type = new ResourceLocation("frostedheart_tests", "ordered_planks");
+        PatternTypes.register(type, new PatternTypes.Recorder() {
+            @Override public Optional<PatternTypes.Simulation> simulate(net.minecraft.server.level.ServerLevel level,
+                                                                         List<ItemStack> inputs) {
+                return Optional.of(new PatternTypes.Simulation(type, List.of(preview(level, inputs))));
+            }
+            @Override public ItemStack preview(net.minecraft.server.level.ServerLevel level, List<ItemStack> inputs) {
+                return new ItemStack(inputs.get(1).is(Items.OAK_PLANKS) ? Items.STICK : Items.DIAMOND);
+            }
+        });
+        var holder = stock(10);
+        add(holder, Items.OAK_PLANKS, 1);
+        add(holder, Items.SPRUCE_PLANKS, 1);
+        var engine = new WorkshopEngine(1, () -> {});
+        engine.patterns().setStackInSlot(0, pattern(h, type, grid(Items.OAK_PLANKS, Items.OAK_PLANKS), 0, 1));
+        enable(engine);
+        tick(h, engine, holder, 1, 1);
+        h.assertTrue(count(holder, Items.STICK) == 1 && holder.getOccupiedCapacity() == 1, "Fallback lost inputs");
+        h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void repeatedInputsShareOneMinimum(GameTestHelper h) {
@@ -762,10 +972,11 @@ public final class WorkshopGameTests {
         caps[products.get(1).slots().get(1)] = 2;
         engine.confirm(0, recipe.revision(), recipe.save().getIntArray("Minimums"), caps, true);
         for (int slot : products.get(1).slots()) h.assertTrue(recipe.maximum(slot) == 2, "Lost strictest finite cap");
+        add(stock, Items.BUCKET, 3);
         tick(h, engine, stock, 1, 1);
         h.assertTrue(count(stock, Items.MILK_BUCKET) == 3 && count(stock, Items.CAKE) == 0, "Duplicate bucket outputs evaded cap");
         configure(engine, 0, true, bucket, 3); tick(h, engine, stock, 1, 1);
-        h.assertTrue(count(stock, Items.CAKE) == 1 && count(stock, Items.BUCKET) == 3 && count(stock, Items.MILK_BUCKET) == 0, "Remainders missing"); h.succeed();
+        h.assertTrue(count(stock, Items.CAKE) == 1 && count(stock, Items.BUCKET) == 6 && count(stock, Items.MILK_BUCKET) == 0, "Remainders missing"); h.succeed();
     }
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void limitsAndProgressSurviveReloadAndReplacement(GameTestHelper h) {

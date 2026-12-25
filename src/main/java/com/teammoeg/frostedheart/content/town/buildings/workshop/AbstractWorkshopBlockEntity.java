@@ -39,8 +39,25 @@ public abstract class AbstractWorkshopBlockEntity<T extends AbstractTownBuilding
     private final WorkshopEngine workshop;
     protected AbstractWorkshopBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state, int patternSlots) {
         super(type, pos, state);
-        workshop = new WorkshopEngine(patternSlots, () -> { if (level != null && !level.isClientSide) setChanged(); }, this::acceptsPattern);
+        workshop = new WorkshopEngine(patternSlots, this::workshopChanged, this::acceptsPattern);
     }
+    /** Pattern extraction also runs during core removal, before the town binding is detached. */
+    private void workshopChanged() {
+        if (!(level instanceof ServerLevel server)) return;
+        setChanged();
+        var returns = workshop.takeDisplaced();
+        if (returns.isEmpty()) return;
+        if (getTown() instanceof TeamTown town) {
+            var holder = town.getResourceHolder();
+            try (var tx = holder.openTransaction()) {
+                for (var stack : returns) stack.shrink(holder.returnItems(stack));
+                tx.commit();
+            }
+        }
+        for (var stack : returns) if (!stack.isEmpty())
+            net.minecraft.world.Containers.dropItemStack(server, worldPosition.getX(), worldPosition.getY(), worldPosition.getZ(), stack);
+    }
+
     public final WorkshopEngine workshop() { return workshop; }
     /** Logical work units available each server tick, after staffing/power/environment modifiers. */
     protected abstract int getWorkThreadCount(T building);

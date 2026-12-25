@@ -23,6 +23,9 @@ import java.util.*;
 import java.util.function.*;
 import com.teammoeg.frostedheart.content.town.pattern.*;
 import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
@@ -36,6 +39,15 @@ public final class WorkshopEngine {
     private static final int CRAFTS_PER_COAL = 8;
     private boolean requiresCoal;
     private int fuelLeft;
+    private final List<ItemStack> displaced = new ArrayList<>();
+
+    /** Transfer ownership of cancelled batches to the block for refund, including pending outputs. */
+    List<ItemStack> takeDisplaced() {
+        if (displaced.isEmpty()) return List.of();
+        var result = List.copyOf(displaced);
+        displaced.clear();
+        return result;
+    }
 
     void requireCoal() { requiresCoal = true; }
 
@@ -45,7 +57,7 @@ public final class WorkshopEngine {
         for (var entry : remaining.entrySet()) {
             if (entry.getValue() <= 0) continue;
             ItemStack stack = entry.getKey().toItemStack();
-            if (!stack.is(net.minecraft.tags.ItemTags.COALS)) continue;
+            if (!stack.is(ItemTags.COALS)) continue;
             int priority = stock.fuelPriority(entry.getKey());
             if (priority < 0 || priority >= best) continue;
             selected = stack.copyWithCount(1);
@@ -63,7 +75,12 @@ public final class WorkshopEngine {
             @Override public boolean isItemValid(int slot, ItemStack stack) {
                 return stack.getItem() instanceof PatternItem && validPattern(stack).filter(accepts).isPresent();
             }
-            @Override protected void onContentsChanged(int slot) { rebuild(slot); WorkshopEngine.this.changed.run(); }
+            @Override protected void onContentsChanged(int slot) {
+                var old = recipes[slot];
+                if (old != null) for (var stack : old.held) if (!stack.isEmpty()) displaced.add(stack);
+                rebuild(slot);
+                WorkshopEngine.this.changed.run();
+            }
         };
     }
     private static Optional<PatternData.Recorded> validPattern(ItemStack stack) {
@@ -98,16 +115,17 @@ public final class WorkshopEngine {
         }
         if (stock == null) return;
         List<Integer> ready = new ArrayList<>();
-        var selections = new HashMap<Integer, Selection>();
         Map<net.minecraft.resources.ResourceLocation,Integer> capacity = new HashMap<>();
         for (int i = 0; i < recipes.length; i++) {
             WorkshopRecipe recipe = recipes[i];
             if (recipe == null || !recipe.runnable() || !accepts.test(recipe.pattern)) continue;
             int limit = Math.max(0, threadsPerType.applyAsInt(recipe.pattern));
             if (limit == 0) continue;
-            var selection = plan(level, stock, recipe);
-            if (selection == null) continue;
-            selections.put(i, selection);
+            if (recipe.completed) {
+                if (deliver(stock, recipe)) changed.run();
+                continue;
+            }
+            if (recipe.held.isEmpty() && !readyToWork(stock, recipe)) continue;
             recipe.state = WorkshopRecipe.State.WAITING;
             ready.add(i); capacity.merge(recipe.pattern.type(), limit, Math::min);
         }
@@ -119,32 +137,53 @@ public final class WorkshopEngine {
             int duration = Math.max(1, workPerCraft.applyAsInt(recipe.pattern));
             if (recipe.threads == 0) continue;
             recipe.state = WorkshopRecipe.State.RUNNING;
-            recipe.progress = Math.min(Long.MAX_VALUE - recipe.threads, recipe.progress) + recipe.threads;
-            dirty = true;
-            while (recipe.progress >= duration) {
-                var selection = selections.remove(ready.get(n));
-                if (selection == null) selection = plan(level, stock, recipe);
-                if (selection == null) { recipe.progress = duration; break; }
-                var simulation = PatternTypes.simulate(recipe.pattern.type(), level, selection.inputs());
+            int work = recipe.threads;
+            while (work > 0) {
+                if (recipe.held.isEmpty() && !startBatch(level, stock, recipe)) break;
+                int used = (int) Math.min(work, Math.max(0L, duration - recipe.progress));
+                work -= used;
+                recipe.progress += used;
+                dirty = true;
+                if (recipe.progress < duration) break;
+                var simulation = stock.simulator().simulate(recipe.pattern.type(), level, recipe.held);
                 if (simulation.isEmpty() || !simulation.get().recipe().equals(recipe.pattern.recipe())
                         || !sameOutputs(recipe.pattern.outputs(), simulation.get().outputs())) {
                     recipe.state = WorkshopRecipe.State.BLOCKED;
                     recipe.progress = duration;
                     break;
                 }
-                if (!stock.exchange(selection.costs(), simulation.get().outputs())) {
-                    recipe.state = WorkshopRecipe.State.FULL;
-                    recipe.progress = duration;
-                    break;
-                }
-                // A committed craft changes the candidates for all remaining recipes.
-                selections.clear();
-                if (requiresCoal) fuelLeft = (fuelLeft == 0 ? CRAFTS_PER_COAL : fuelLeft) - 1;
-                recipe.progress -= duration;
+                recipe.held = simulation.get().outputs();
+                recipe.completed = true;
+                if (!deliver(stock, recipe)) break;
             }
         }
         if (dirty) changed.run();
     }
+    /** Only an allocated line may withdraw one batch. Fuel is spent when work starts. */
+    private boolean startBatch(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe) {
+        var selection = plan(level, stock, recipe);
+        if (selection == null) return false;
+        if (!stock.exchange(selection.costs(), List.of())) {
+            recipe.state = WorkshopRecipe.State.SHORTAGE;
+            return false;
+        }
+        recipe.held = selection.inputs();
+        if (requiresCoal) fuelLeft = (fuelLeft == 0 ? CRAFTS_PER_COAL : fuelLeft) - 1;
+        return true;
+    }
+
+    /** Retry only the warehouse transaction after a full warehouse, never the crafting callbacks. */
+    private static boolean deliver(WorkshopStock stock, WorkshopRecipe recipe) {
+        if (!stock.exchange(List.of(), recipe.held)) {
+            recipe.state = WorkshopRecipe.State.FULL;
+            return false;
+        }
+        recipe.held = List.of();
+        recipe.completed = false;
+        recipe.progress = 0;
+        return true;
+    }
+
     /** Batched round-robin allocation: a furnace type cannot lend its machine capacity to another type. */
     private void allocateThreads(List<Integer> ready, int remaining,
                                  Map<net.minecraft.resources.ResourceLocation,Integer> capacity) {
@@ -182,72 +221,178 @@ public final class WorkshopEngine {
     }
     private record Selection(List<ItemStack> inputs, List<ItemStack> costs) {}
 
-    private Selection plan(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe) {
-        Map<ItemStackResourceKey, Long> available = stock.snapshot();
-        List<Integer> order = new ArrayList<>();
-        for (var group : recipe.ingredients) {
-            var input = recipe.pattern.inputs().get(group.first());
-            long count = 0;
-            for (var entry : available.entrySet()) if (input.matches(entry.getKey().toItemStack())) count += entry.getValue();
-            if (count < Math.max(group.total().getCount(), recipe.minimum(group.first()))) {
-                recipe.state = WorkshopRecipe.State.SHORTAGE;
-                return null;
-            }
-            order.addAll(group.slots());
-        }
-        // Exact ingredients first; backtracking prevents a broad tag from stealing a constrained ingredient.
-        order.sort(Comparator.<Integer, Boolean>comparing(i -> recipe.pattern.inputs().get(i).tag().isPresent()).thenComparingInt(i -> i));
-        List<ItemStack> selected = new ArrayList<>(Collections.nCopies(9, ItemStack.EMPTY));
-        // A complete candidate can fail a cap, then a different tag substitution can still fit.
-        var previous = recipe.state;
-        recipe.state = WorkshopRecipe.State.SHORTAGE;
-        if (!select(level, stock, recipe, order, 0, available, selected)) return null;
-        recipe.state = previous;
-        if (!requiresCoal || fuelLeft > 0) return new Selection(selected, selected);
-        var costs = new ArrayList<>(selected);
-        costs.add(fuel(stock, available));
-        return new Selection(selected, costs);
-    }
-    private boolean select(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe, List<Integer> order,
-                                  int at, Map<ItemStackResourceKey, Long> available, List<ItemStack> selected) {
-        if (at == order.size()) {
-            if (requiresCoal && fuelLeft == 0 && fuel(stock, available).isEmpty()) return false;
-            ItemStack preview = PatternTypes.preview(recipe.pattern.type(), level, selected);
-            if (!preview.isEmpty() && !ItemStack.matches(preview, recipe.pattern.outputs().get(0))) {
-                if (recipe.state == WorkshopRecipe.State.SHORTAGE) recipe.state = WorkshopRecipe.State.BLOCKED;
-                return false;
-            }
-            return withinPatternLimits(recipe, available);
-        }
-        int index = order.get(at); var input = recipe.pattern.inputs().get(index);
-        List<ItemStackResourceKey> candidates = new ArrayList<>(available.keySet());
-        candidates.sort(Comparator.comparing(key -> !key.matches(input.stack())));
-        int needed = input.stack().getCount();
-        for (var key : candidates) {
-            long amount = available.get(key);
-            if (amount < needed || !input.matches(key.toItemStack())) continue;
-            selected.set(index, key.toItemStack().copyWithCount(needed)); available.put(key, amount - needed);
-            if (select(level, stock, recipe, order, at + 1, available, selected)) return true;
-            available.put(key, amount); selected.set(index, ItemStack.EMPTY);
-        }
-        return false;
-    }
-    private static boolean withinPatternLimits(WorkshopRecipe recipe, Map<ItemStackResourceKey, Long> afterInputs) {
+    /** A tag is queried once, even when several cells use different representative stacks. */
+    private record TagGroup(List<Integer> slots, List<ItemStackResourceKey> keys) {}
+
+    private static boolean withinOutputLimits(WorkshopStock stock, WorkshopRecipe recipe) {
         for (var group : recipe.products) {
             int maximum = recipe.maximum(group.first());
-            if (maximum < 0) continue;
-            var key = new ItemStackResourceKey(recipe.pattern.outputs().get(group.first()));
-            if (afterInputs.getOrDefault(key, 0L) + group.total().getCount() > maximum) {
+            if (maximum >= 0 && stock.amount(new ItemStackResourceKey(group.total())) > maximum) {
                 recipe.state = WorkshopRecipe.State.LIMIT;
                 return false;
             }
         }
         return true;
     }
+
+    /** Independent quantity checks may overlap. Only an allocated line assigns actual warehouse items. */
+    private boolean readyToWork(WorkshopStock stock, WorkshopRecipe recipe) {
+        if (!withinOutputLimits(stock, recipe)) return false;
+        for (var group : recipe.ingredients) {
+            var input = recipe.pattern.inputs().get(group.first());
+            int needed = Math.max(group.total().getCount(), recipe.minimum(group.first()));
+            boolean enough = input.tag().isPresent()
+                    ? stock.hasItems(TagKey.create(Registries.ITEM, input.tag().get()), needed)
+                    : stock.count(new ItemStackResourceKey(input.stack())) >= needed;
+            if (!enough) {
+                recipe.state = WorkshopRecipe.State.SHORTAGE;
+                return false;
+            }
+        }
+        if (requiresCoal && fuelLeft == 0 && !stock.hasFuel()) {
+            recipe.state = WorkshopRecipe.State.SHORTAGE;
+            return false;
+        }
+        return true;
+    }
+
+    /** Recheck current stock after any preceding crafts, then select concrete inputs for this batch. */
+    private Selection plan(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe) {
+        if (!withinOutputLimits(stock, recipe)) return null;
+        // Only reserve keys used by this pattern. Tag alternatives must remain distinct for backtracking.
+        Map<ItemStackResourceKey, Long> available = new LinkedHashMap<>();
+        List<TagGroup> tags = new ArrayList<>();
+        for (var group : recipe.ingredients) {
+            var input = recipe.pattern.inputs().get(group.first());
+            long count = 0;
+            if (input.tag().isPresent()) {
+                var keys = stock.matchingItems(TagKey.create(Registries.ITEM, input.tag().get()));
+                tags.add(new TagGroup(group.slots(), keys));
+                for (var key : keys) {
+                    count += available.computeIfAbsent(key, stock::count);
+                }
+            } else {
+                count = available.computeIfAbsent(new ItemStackResourceKey(input.stack()), stock::count);
+            }
+            if (count < Math.max(group.total().getCount(), recipe.minimum(group.first()))) {
+                recipe.state = WorkshopRecipe.State.SHORTAGE;
+                return null;
+            }
+        }
+        if (requiresCoal && fuelLeft == 0) {
+            for (var key : stock.matchingItems(ItemTags.COALS)) available.computeIfAbsent(key, stock::count);
+        }
+        List<ItemStack> selected = new ArrayList<>(Collections.nCopies(9, ItemStack.EMPTY));
+        // Check all thresholds against the original stock before reserving exact ingredients.
+        for (var group : recipe.ingredients) {
+            var input = recipe.pattern.inputs().get(group.first());
+            if (input.tag().isPresent()) continue;
+            var key = new ItemStackResourceKey(input.stack());
+            available.put(key, available.get(key) - group.total().getCount());
+            for (int slot : group.slots()) selected.set(slot, recipe.pattern.inputs().get(slot).stack().copy());
+        }
+        var previous = recipe.state;
+        recipe.state = WorkshopRecipe.State.SHORTAGE;
+        if (!select(level, stock, recipe, tags, available, selected)) return null;
+        recipe.state = previous;
+        if (!requiresCoal || fuelLeft > 0) return new Selection(selected, selected);
+        var costs = new ArrayList<>(selected);
+        costs.add(fuel(stock, available));
+        return new Selection(selected, costs);
+    }
+    /** Reserve preferred stacks first, then distribute remaining stock in one pass per tag. */
+    private boolean select(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe, List<TagGroup> tags,
+                           Map<ItemStackResourceKey, Long> available, List<ItemStack> selected) {
+        if (tags.isEmpty()) return validSelection(level, stock, recipe, available, selected);
+        boolean complete = true;
+        for (var group : tags) {
+            for (int slot : group.slots()) {
+                var input = recipe.pattern.inputs().get(slot);
+                var key = new ItemStackResourceKey(input.stack());
+                if (available.getOrDefault(key, 0L) >= input.stack().getCount() && input.matches(input.stack()))
+                    reserve(slot, key, input.stack().getCount(), available, selected);
+            }
+            int cursor = 0;
+            for (int slot : group.slots()) {
+                if (!selected.get(slot).isEmpty()) continue;
+                int needed = recipe.pattern.inputs().get(slot).stack().getCount();
+                while (cursor < group.keys().size() && available.get(group.keys().get(cursor)) < needed) cursor++;
+                if (cursor == group.keys().size()) { complete = false; break; }
+                reserve(slot, group.keys().get(cursor), needed, available, selected);
+            }
+            if (!complete) break;
+        }
+        if (complete && validSelection(level, stock, recipe, available, selected)) return true;
+
+        // Undo only tag reservations. Exact slots remain fixed throughout the search.
+        for (var group : tags) for (int slot : group.slots()) {
+            var stack = selected.set(slot, ItemStack.EMPTY);
+            if (!stack.isEmpty()) available.merge(new ItemStackResourceKey(stack), (long) stack.getCount(), Long::sum);
+        }
+        return backtrack(level, stock, recipe, tags, 0, 0, available, selected);
+    }
+
+    private static void reserve(int slot, ItemStackResourceKey key, int count,
+                                Map<ItemStackResourceKey, Long> available, List<ItemStack> selected) {
+        available.put(key, available.get(key) - count);
+        selected.set(slot, key.toItemStack().copyWithCount(count));
+    }
+
+    /** Overlapping tags and constrained outputs may require a different assignment. */
+    private boolean backtrack(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe, List<TagGroup> tags,
+                              int groupIndex, int cell, Map<ItemStackResourceKey, Long> available, List<ItemStack> selected) {
+        if (groupIndex == tags.size()) return validSelection(level, stock, recipe, available, selected);
+        var group = tags.get(groupIndex);
+        int slot = group.slots().get(cell);
+        var stack = recipe.pattern.inputs().get(slot).stack();
+        boolean last = cell + 1 == group.slots().size();
+        for (int pass = 0; pass < 2; pass++) {
+            for (var key : group.keys()) {
+                long amount = available.get(key);
+                if (amount < stack.getCount() || key.matches(stack) != (pass == 0)) continue;
+                reserve(slot, key, stack.getCount(), available, selected);
+                if (backtrack(level, stock, recipe, tags, last ? groupIndex + 1 : groupIndex,
+                        last ? 0 : cell + 1, available, selected)) return true;
+                available.put(key, amount);
+                selected.set(slot, ItemStack.EMPTY);
+            }
+        }
+        return false;
+    }
+
+    private boolean validSelection(ServerLevel level, WorkshopStock stock, WorkshopRecipe recipe,
+                                   Map<ItemStackResourceKey, Long> available, List<ItemStack> selected) {
+        if (requiresCoal && fuelLeft == 0 && fuel(stock, available).isEmpty()) return false;
+        return compatibleInputs(level, recipe, selected);
+    }
+
+    /** Recorded inputs go directly to the real simulation. Only substitutes need a preview for backtracking. */
+    private static boolean compatibleInputs(ServerLevel level, WorkshopRecipe recipe, List<ItemStack> selected) {
+        boolean substituted = false;
+        for (var group : recipe.ingredients) {
+            if (recipe.pattern.inputs().get(group.first()).tag().isEmpty()) continue;
+            for (int slot : group.slots()) {
+                if (!ItemStack.matches(recipe.pattern.inputs().get(slot).stack(), selected.get(slot))) {
+                    substituted = true;
+                    break;
+                }
+            }
+            if (substituted) break;
+        }
+        if (!substituted) return true;
+        ItemStack preview = PatternTypes.preview(recipe.pattern.type(), level, selected);
+        // Custom recorders may omit preview. An empty vanilla crafting result is not a valid substitution.
+        if ((preview.isEmpty() && PatternTypes.CRAFTING.equals(recipe.pattern.type()))
+                || (!preview.isEmpty() && !ItemStack.matches(preview, recipe.pattern.outputs().get(0)))) {
+            if (recipe.state == WorkshopRecipe.State.SHORTAGE) recipe.state = WorkshopRecipe.State.BLOCKED;
+            return false;
+        }
+        return true;
+    }
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag(); tag.put("Patterns", patterns.serializeNBT()); ListTag entries = new ListTag();
         for (int i = 0; i < recipes.length; i++) if (recipes[i] != null) {
-            CompoundTag entry = recipes[i].save(); entry.putInt("Slot", i); entries.add(entry);
+            CompoundTag entry = recipes[i].saveInstallation(); entry.putInt("Slot", i); entries.add(entry);
         }
         if (requiresCoal) tag.putInt("FuelLeft", fuelLeft);
         tag.put("Recipes", entries); return tag;
@@ -255,6 +400,8 @@ public final class WorkshopEngine {
     public void load(CompoundTag tag) {
         fuelLeft = Math.max(0, Math.min(CRAFTS_PER_COAL - 1, tag.getInt("FuelLeft")));
         CompoundTag inventory = tag.getCompound("Patterns").copy(); inventory.putInt("Size", recipes.length);
+        Arrays.fill(recipes, null);
+        displaced.clear();
         patterns.deserializeNBT(inventory);
         for (int i = 0; i < recipes.length; i++) rebuild(i);
         ListTag entries = tag.getList("Recipes", Tag.TAG_COMPOUND);

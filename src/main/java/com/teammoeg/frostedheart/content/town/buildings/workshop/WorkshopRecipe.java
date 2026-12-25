@@ -94,6 +94,9 @@ public final class WorkshopRecipe {
     private final int[] maximums;
     private boolean enabled;
     private long revision = java.util.concurrent.ThreadLocalRandom.current().nextLong();
+    // One slot owns either a nine-cell input grid or completed outputs, never both.
+    List<ItemStack> held = List.of();
+    boolean completed;
     long progress;
     int threads;
     public enum State { OFF, WAITING, RUNNING, LIMIT, SHORTAGE, NO_WORKERS, FULL, BLOCKED }
@@ -145,6 +148,18 @@ public final class WorkshopRecipe {
         return tag;
     }
 
+    /** Keep the physical batch in the block save, never on portable patterns or menu updates. */
+    CompoundTag saveInstallation() {
+        var tag = save();
+        if (!held.isEmpty()) {
+            var items = new net.minecraft.nbt.ListTag();
+            for (var stack : held) items.add(stack.save(new CompoundTag()));
+            tag.put("Batch", items);
+            tag.putBoolean("Completed", completed);
+        }
+        return tag;
+    }
+
     void load(CompoundTag tag) {
         if (!ItemStack.matches(source, ItemStack.of(tag.getCompound("Pattern")))) return;
         readSettings(tag);
@@ -153,6 +168,11 @@ public final class WorkshopRecipe {
                 && (!tag.contains("Enabled") || tag.getBoolean("Enabled"));
         source.getOrCreateTag().put("WorkshopSettings", settings());
         progress = Math.max(0, tag.getLong("Progress"));
+        var items = tag.getList("Batch", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        if (!items.isEmpty()) {
+            held = items.stream().map(item -> ItemStack.of((CompoundTag) item)).toList();
+            completed = tag.getBoolean("Completed");
+        }
     }
 
     private void readSettings(CompoundTag tag) {

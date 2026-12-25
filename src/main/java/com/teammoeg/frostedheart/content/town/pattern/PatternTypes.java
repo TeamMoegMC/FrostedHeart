@@ -46,9 +46,9 @@ public final class PatternTypes {
     private static final Map<ResourceLocation, Recorder> TYPES = new LinkedHashMap<>();
     public static final ResourceLocation CRAFTING = new ResourceLocation("minecraft", "crafting");
     static {
-        register(CRAFTING, new Recorder() {
-            @Override public Optional<Simulation> simulate(ServerLevel level, List<ItemStack> inputs) {
-                return craft(level, inputs);
+        register(CRAFTING, new PlayerRecorder() {
+            @Override public Optional<Simulation> simulate(ServerLevel level, List<ItemStack> inputs, RecordingPlayer player) {
+                return craft(level, inputs, player);
             }
             @Override public ItemStack preview(ServerLevel level, List<ItemStack> inputs) {
                 CraftingContainer grid = new TransientCraftingContainer(new AbstractContainerMenu(null, -1) {
@@ -84,6 +84,36 @@ public final class PatternTypes {
         ItemStack result = recorder == null ? ItemStack.EMPTY : recorder.preview(level, inputs.stream().map(ItemStack::copy).toList());
         return result.isEmpty() || !result.isItemEnabled(level.enabledFeatures()) ? ItemStack.EMPTY : result.copy();
     }
+    /** Standalone recordings get an isolated player. Only warehouse simulations borrow one. */
+    private interface PlayerRecorder extends Recorder {
+        Optional<Simulation> simulate(ServerLevel level, List<ItemStack> inputs, RecordingPlayer player);
+        @Override default Optional<Simulation> simulate(ServerLevel level, List<ItemStack> inputs) {
+            return simulate(level, inputs, new RecordingPlayer(level));
+        }
+    }
+
+    /** Server-thread cache owned by one warehouse. Never serialize the player or share it across levels. */
+    public static final class WorkshopSimulator {
+        private RecordingPlayer idle;
+
+        /** A nested callback cannot borrow the active player. Failed callbacks discard their player. */
+        public Optional<Simulation> simulate(ResourceLocation id, ServerLevel level, List<ItemStack> inputs) {
+            if (!(TYPES.get(id) instanceof PlayerRecorder recorder)) return PatternTypes.simulate(id, level, inputs);
+            RecordingPlayer player = idle;
+            idle = null;
+            if (player == null || player.level() != level) player = new RecordingPlayer(level);
+            var result = recorder.simulate(level, inputs.stream().map(ItemStack::copy).toList(), player);
+            // All outputs have been copied. Release the temporary menu and any callback gifts.
+            player.containerMenu = player.inventoryMenu;
+            player.inventoryMenu.setCarried(ItemStack.EMPTY);
+            player.getInventory().clearContent();
+            player.getInventory().selected = 0;
+            player.drops.clear();
+            idle = player;
+            return result;
+        }
+    }
+
     /** Captures overflow dropped by ResultSlot and crafting callbacks without spawning entities. */
     private static final class RecordingPlayer extends FakePlayer {
         final List<ItemStack> drops = new ArrayList<>();
@@ -95,8 +125,7 @@ public final class PatternTypes {
             return null;
         }
     }
-    private static Optional<Simulation> craft(ServerLevel level, List<ItemStack> inputs) {
-        RecordingPlayer player = new RecordingPlayer(level);
+    private static Optional<Simulation> craft(ServerLevel level, List<ItemStack> inputs, RecordingPlayer player) {
         CraftingMenu menu = new CraftingMenu(0, player.getInventory());
         player.containerMenu = menu;
         CraftingContainer grid = (CraftingContainer) menu.getSlot(1).container;
@@ -119,7 +148,7 @@ public final class PatternTypes {
         return Optional.of(new Simulation(match.get().getId(), List.copyOf(outputs)));
     }
     private static <T extends AbstractCookingRecipe> Recorder cooking(RecipeType<T> type) {
-        return new Recorder() {
+        return new PlayerRecorder() {
             @Override public int inputSlots() { return 1; }
             @Override public ItemStack preview(ServerLevel level, List<ItemStack> inputs) {
                 if (inputs.get(0).isEmpty() || inputs.subList(1, 9).stream().anyMatch(s -> !s.isEmpty())) return ItemStack.EMPTY;
@@ -127,28 +156,27 @@ public final class PatternTypes {
                 return level.getRecipeManager().getRecipeFor(type, inventory, level)
                     .map(recipe -> recipe.assemble(inventory, level.registryAccess())).orElse(ItemStack.EMPTY);
             }
-            @Override public Optional<Simulation> simulate(ServerLevel level, List<ItemStack> inputs) {
-            if (inputs.get(0).isEmpty() || inputs.subList(1, 9).stream().anyMatch(s -> !s.isEmpty())) return Optional.empty();
-            SimpleContainer inventory = new SimpleContainer(inputs.get(0).copy());
-            var match = level.getRecipeManager().getRecipeFor(type, inventory, level);
-            if (match.isEmpty()) return Optional.empty();
-            ItemStack result = match.get().assemble(inventory, level.registryAccess());
-            if (result.isEmpty() || !result.isItemEnabled(level.enabledFeatures())) return Optional.empty();
-            // Same one-item consumption as AbstractFurnaceBlockEntity: fuel is not a recipe ingredient.
-            inventory.removeItem(0, 1);
-            List<ItemStack> outputs = new ArrayList<>();
-            RecordingPlayer player = new RecordingPlayer(level);
-            SimpleContainer furnace = new SimpleContainer(3);
-            furnace.setItem(0, inventory.getItem(0));
-            furnace.setItem(2, result.copy());
-            FurnaceResultSlot slot = new FurnaceResultSlot(player, furnace, 2, 0, 0);
-            ItemStack taken = slot.remove(result.getCount());
-            slot.onTake(player, taken);
-            add(outputs, taken);
-            for (int i = 0; i < furnace.getContainerSize(); i++) add(outputs, furnace.getItem(i));
-            for (int i = 0; i < player.getInventory().getContainerSize(); i++) add(outputs, player.getInventory().getItem(i));
-            player.drops.forEach(stack -> add(outputs, stack));
-            return Optional.of(new Simulation(match.get().getId(), List.copyOf(outputs)));
+            @Override public Optional<Simulation> simulate(ServerLevel level, List<ItemStack> inputs, RecordingPlayer player) {
+                if (inputs.get(0).isEmpty() || inputs.subList(1, 9).stream().anyMatch(s -> !s.isEmpty())) return Optional.empty();
+                SimpleContainer inventory = new SimpleContainer(inputs.get(0).copy());
+                var match = level.getRecipeManager().getRecipeFor(type, inventory, level);
+                if (match.isEmpty()) return Optional.empty();
+                ItemStack result = match.get().assemble(inventory, level.registryAccess());
+                if (result.isEmpty() || !result.isItemEnabled(level.enabledFeatures())) return Optional.empty();
+                // Same one-item consumption as AbstractFurnaceBlockEntity: fuel is not a recipe ingredient.
+                inventory.removeItem(0, 1);
+                List<ItemStack> outputs = new ArrayList<>();
+                SimpleContainer furnace = new SimpleContainer(3);
+                furnace.setItem(0, inventory.getItem(0));
+                furnace.setItem(2, result.copy());
+                FurnaceResultSlot slot = new FurnaceResultSlot(player, furnace, 2, 0, 0);
+                ItemStack taken = slot.remove(result.getCount());
+                slot.onTake(player, taken);
+                add(outputs, taken);
+                for (int i = 0; i < furnace.getContainerSize(); i++) add(outputs, furnace.getItem(i));
+                for (int i = 0; i < player.getInventory().getContainerSize(); i++) add(outputs, player.getInventory().getItem(i));
+                player.drops.forEach(stack -> add(outputs, stack));
+                return Optional.of(new Simulation(match.get().getId(), List.copyOf(outputs)));
             }
         };
     }
