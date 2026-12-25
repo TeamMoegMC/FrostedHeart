@@ -10,8 +10,8 @@
 
 ## 垃圾堆斑块
 
-2026-12-25 核对源码与配置，未实测整合包地形。FHFeatures.GARBAGE_PATCH 注册 frostedheart:garbage_patch。GarbagePatchFeature.place 复用 DiskConfiguration，配套配置在 TheWinterRescue/kubejs/data/the_winter_rescue/ 下的 worldgen/configured_feature、worldgen/placed_feature 和 forge/biome_modifier 的 garbage_patch.json。
+2026-12-25 核对源码和配置，未统计完整整合包中的实际密度。FHFeatures.GARBAGE_PATCH 注册 frostedheart:garbage_patch。GarbagePatchFeature.place 使用 DiskConfiguration。TWR 的 kubejs/data/the_winter_rescue/ 下，forge/biome_modifier/garbage_patch.json 将两个地物挂到 #the_winter_rescue:has_feature/clay_patch，在 vegetal_decoration 阶段生成，早于 top_layer_modification 铺雪。
 
-the_winter_rescue:garbage_patch 在 #the_winter_rescue:has_feature/clay_patch 群系的 vegetal_decoration 阶段尝试生成，早于 top_layer_modification 铺雪。每区块尝试概率 1/40。OCEAN_FLOOR 上方须为空气，地面须匹配 #frostedheart:replaceable_with_snowy_stuff。中心不合格则跳过整片，其余列跳过不合格位置及与中心高差超过 half_height（1 格）的位置。
+worldgen/placed_feature/ 中 garbage_patch 每区块尝试概率为 1/40，pure_scrap_patch 为 1/400。worldgen/configured_feature/ 中普通堆逐格抽取垃圾、废木材、废金属，权重 8、1、1。纯料堆整片等概率选择废木材或废金属。地表半径 3–6 格，埋入地面一层的半径多 1 格。
 
-地表层半径为 3–6 格均匀随机，替换地面的一层半径多 1 格。两层逐格独立抽取 garbage_pile、scrap_wood_pile、scrap_metal_pile，权重依次为 8、1、1。自然生成只影响新生成的区块。
+两种堆均逐列检查 OCEAN_FLOOR，允许与中心高差不超过 half_height（2 格）。中心受阻仅跳过该列。地面必须匹配 #the_winter_rescue:replaceable/garbage_patch，包含原有积雪地面标签、主世界基础岩石及部分砂岩、冰和苔藓。上方可为空气、薄雪或可替换覆盖物。跳过含流体、方块实体、原木、树叶、树苗、#minecraft:features_cannot_replace 或位于已登记结构部件包围盒内的位置。玩家手建的天然方块无法仅凭方块类型区分。检查新生成区块时需同时使用新版 FH 与 TWR 数据。
