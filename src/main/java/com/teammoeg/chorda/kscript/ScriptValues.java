@@ -63,9 +63,9 @@ public final class ScriptValues {
     }
 
     static boolean has(Tag parent, String key) {
-        if (empty(parent)) throw new IllegalArgumentException("Cannot use in on null");
+        if (empty(parent)) throw new ScriptException("Cannot use in on null");
         if (parent instanceof CompoundTag obj) return obj.contains(key);
-        if (!(parent instanceof CollectionTag<?> list)) throw new IllegalArgumentException("Expected object");
+        if (!(parent instanceof CollectionTag<?> list)) throw new ScriptException("Expected object");
         if (key.equals("length")) return true;
         try {
             int index = Integer.parseInt(key);
@@ -148,18 +148,18 @@ public final class ScriptValues {
             if (key.equals("length")) {
                 double length = number(value);
                 if (!(length >= 0 && length <= 65535 && length == (int) length))
-                    throw new IllegalArgumentException("Invalid array length");
+                    throw new ScriptException("Invalid array length");
                 if (limit > 0 && length > list.size()) ScriptMemory.checkLength(limit, (int) length);
                 while (list.size() > length) list.remove(list.size() - 1);
                 while (list.size() < length) list.add(new CompoundTag());
                 return;
             }
             int index = Integer.parseInt(key);
-            if (index < 0 || index >= 65535) throw new IllegalArgumentException("Invalid array index");
+            if (index < 0 || index >= 65535) throw new ScriptException("Invalid array index");
             if (limit > 0 && index >= list.size()) ScriptMemory.checkLength(limit, index + 1);
             while (list.size() < index) list.add(new CompoundTag());
             if (index == list.size()) list.add(wrap(value));
             else list.set(index, wrap(value));
-        } else throw new IllegalArgumentException("Cannot assign property " + key + " on " + type(parent));
+        } else throw new ScriptException("Cannot assign property " + key + " on " + type(parent));
     }
 }

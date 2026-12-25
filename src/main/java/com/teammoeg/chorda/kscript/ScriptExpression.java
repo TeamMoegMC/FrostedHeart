@@ -54,7 +54,7 @@ public final class ScriptExpression {
             String token = raw.stripLeading();
             if (token.startsWith("//")) continue;
             if (token.startsWith("/*")) {
-                if (token.length() < 4 || !token.endsWith("*/")) throw new IllegalArgumentException("Unclosed comment");
+                if (token.length() < 4 || !token.endsWith("*/")) throw new ScriptException("Unclosed comment");
                 continue;
             }
             tokens.add(token);
@@ -95,7 +95,7 @@ public final class ScriptExpression {
     }
 
     static void assign(Tag parent, List<String> keys, Tag value, int limit) {
-        if (keys.isEmpty()) throw new IllegalArgumentException("Cannot replace a scope");
+        if (keys.isEmpty()) throw new ScriptException("Cannot replace a scope");
         for (int i = 0; i < keys.size() - 1; i++) {
             String key = keys.get(i);
             Tag child = read(parent, key);
@@ -109,7 +109,7 @@ public final class ScriptExpression {
     }
 
     private void requireEnd() {
-        if (pos != tokens.size()) throw new IllegalArgumentException("Unexpected " + peek());
+        if (pos != tokens.size()) throw new ScriptException("Unexpected " + peek());
     }
     int line() { return lines.isEmpty() ? 0 : lines.get(Math.min(pos, lines.size() - 1)); }
     boolean newLine() { return pos > 0 && line() > lines.get(pos - 1); }
@@ -122,11 +122,11 @@ public final class ScriptExpression {
         return true;
     }
     void require(String token) {
-        if (!eat(token)) throw new IllegalArgumentException("Expected " + token + " near " + peek());
+        if (!eat(token)) throw new ScriptException("Expected " + token + " near " + peek());
     }
     String identifier() {
         if (peek().isEmpty() || !Character.isJavaIdentifierStart(peek().charAt(0)))
-            throw new IllegalArgumentException("Expected identifier near " + peek());
+            throw new ScriptException("Expected identifier near " + peek());
         return tokens.get(pos++);
     }
 
@@ -152,9 +152,9 @@ public final class ScriptExpression {
             String op = tokens.get(pos++);
             Expr a = left, b = expr(op.equals("**") ? level : level + 1);
             if (op.equals("??") && containsTopLevel(start, "&&", "||"))
-                throw new IllegalArgumentException("Parenthesize && or || when mixing with ??");
+                throw new ScriptException("Parenthesize && or || when mixing with ??");
             if (op.equals("||") && containsTopLevel(start, "??", "??"))
-                throw new IllegalArgumentException("Parenthesize ?? when mixing with ||");
+                throw new ScriptException("Parenthesize ?? when mixing with ||");
             if (op.equals("instanceof") && b instanceof Variable v && Set.of("Array","Object","Function","String","Number").contains(v.name)) {
                 left = track(vars -> bool(ScriptBuiltins.instanceOf(a.eval(vars), v.name)));
                 continue;
@@ -230,7 +230,7 @@ public final class ScriptExpression {
             keys.add(0, member.key);
             root = member.parent;
         }
-        if (!(root instanceof Variable var)) throw new IllegalArgumentException("Invalid assignment target");
+        if (!(root instanceof Variable var)) throw new ScriptException("Invalid assignment target");
         Expr path = track(vars -> {
             var out = new StringBuilder(var.name);
             for (Expr key : keys)
@@ -285,7 +285,7 @@ public final class ScriptExpression {
                 boolean braces = escape == 'u' && token.charAt(i + 1) == '{';
                 int start = i + (braces ? 2 : 1);
                 int stop = braces ? token.indexOf('}', start) : start + (escape == 'x' ? 2 : 4);
-                if (stop <= start || stop > end) throw new IllegalArgumentException("Invalid character escape");
+                if (stop <= start || stop > end) throw new ScriptException("Invalid character escape");
                 result.appendCodePoint(Integer.parseInt(token, start, stop, 16));
                 i = braces ? stop : stop - 1;
             } else result.append(switch (escape) {
@@ -320,7 +320,7 @@ public final class ScriptExpression {
         if (!eat(")")) {
             do {
                 String name = identifier();
-                if (names.contains(name)) throw new IllegalArgumentException("Duplicate parameter " + name);
+                if (names.contains(name)) throw new ScriptException("Duplicate parameter " + name);
                 names.add(name);
             } while (eat(","));
             require(")");
@@ -335,7 +335,7 @@ public final class ScriptExpression {
             var args = arguments.stream().map(arg -> arg.eval(vars)).toList();
             if (value instanceof ScriptProgram.Function fn) return fn.invoke(this, args);
             if (name != null) return vars.call(name, args);
-            throw new IllegalArgumentException("Value is not callable");
+            throw new ScriptException("Value is not callable");
         }
     }
 
@@ -343,7 +343,7 @@ public final class ScriptExpression {
         @Override public Tag compute(ScriptEnvironment vars) {
             Tag target = receiver.eval(vars);
             if (optional && empty(target)) return nil();
-            if (empty(target)) throw new IllegalArgumentException("Cannot call a method on null");
+            if (empty(target)) throw new ScriptException("Cannot call a method on null");
             String name = text(key.eval(vars));
             var args = arguments.stream().map(arg -> arg.eval(vars)).toList();
             if (target instanceof ListTag list && !name.isEmpty() && Character.isDigit(name.charAt(0))
@@ -377,7 +377,7 @@ public final class ScriptExpression {
         if (Set.of("!", "~", "+", "-", "typeof", "void").contains(peek())) {
             String op = tokens.get(pos++);
             Expr operand = atom();
-            if (peek().equals("**")) throw new IllegalArgumentException("Parenthesize unary operand of **");
+            if (peek().equals("**")) throw new ScriptException("Parenthesize unary operand of **");
             return vars -> {
                 Tag x = operand.eval(vars);
                 return switch (op) {
@@ -552,7 +552,7 @@ public final class ScriptExpression {
             case "<<" -> num(int32(a) << int32(b));
             case ">>" -> num(int32(a) >> int32(b));
             case ">>>" -> num(Integer.toUnsignedLong(int32(a) >>> int32(b)));
-            case "instanceof" -> throw new IllegalArgumentException("Expected a built-in constructor");
+            case "instanceof" -> throw new ScriptException("Expected a built-in constructor");
             default -> throw new IllegalArgumentException(op);
         };
     }

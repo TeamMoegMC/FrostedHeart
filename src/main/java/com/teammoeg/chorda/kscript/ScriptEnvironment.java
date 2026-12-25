@@ -21,11 +21,11 @@ public interface ScriptEnvironment extends IEnvironment {
     default Tag callMethod(Tag receiver, String name, List<Tag> args) {
         if (receiver instanceof StringTag s) return ScriptStrings.call(s.getAsString(), name, args, variableMemoryLimit());
         if (receiver instanceof ListTag list) return ScriptArrays.call(list, name, args, variableMemoryLimit());
-        throw new IllegalArgumentException("Unknown method " + name + " on " + ScriptValues.type(receiver));
+        throw new ScriptException("Unknown method " + name + " on " + ScriptValues.type(receiver));
     }
 
     default Tag call(String name, List<Tag> args) {
-        throw new IllegalArgumentException("Unknown function " + name);
+        throw new ScriptException("Unknown function " + name);
     }
     @Override default double get(String name) { return ScriptValues.number(resolve(name)); }
     @Override default Double getOptional(String name) { return resolve(name) == null ? null : get(name); }

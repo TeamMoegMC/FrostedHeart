@@ -27,7 +27,7 @@ final class ScriptBuiltins {
             case "LOG10E" -> Math.log10(Math.E);
             case "SQRT2" -> Math.sqrt(2);
             case "SQRT1_2" -> Math.sqrt(0.5);
-            default -> throw new IllegalArgumentException("Unknown Math constant " + name);
+            default -> throw new ScriptException("Unknown Math constant " + name);
         });
     }
 
@@ -41,7 +41,7 @@ final class ScriptBuiltins {
                     str.getAsString().codePoints().forEach(c -> out.add(wrap(StringTag.valueOf(Character.toString(c)))));
                 else if (!args.isEmpty() && args.get(0) instanceof CollectionTag<?> list)
                     for (Tag item : list) out.add(wrap(unwrap(item)));
-                else throw new IllegalArgumentException("Array.from requires an array or string");
+                else throw new ScriptException("Array.from requires an array or string");
                 return out;
             }
         } else if (owner.equals("String")) {
@@ -50,13 +50,13 @@ final class ScriptBuiltins {
                 if (name.equals("fromCharCode")) out.append((char) int32(value));
                 else if (name.equals("fromCodePoint")) {
                     double n = number(value);
-                    if (n != (int) n) throw new IllegalArgumentException("Invalid code point");
+                    if (n != (int) n) throw new ScriptException("Invalid code point");
                     out.appendCodePoint((int) n);
-                } else throw new IllegalArgumentException("Unknown String method " + name);
+                } else throw new ScriptException("Unknown String method " + name);
             }
             return StringTag.valueOf(out.toString());
         } else if (owner.equals("Math")) return DoubleTag.valueOf(math(name, args));
-        throw new IllegalArgumentException("Unknown method " + owner + "." + name);
+        throw new ScriptException("Unknown method " + owner + "." + name);
     }
 
     private static double math(String name, List<Tag> args) {
@@ -88,12 +88,12 @@ final class ScriptBuiltins {
             }
             case "sumPrecise" -> {
                 if (args.isEmpty() || !(args.get(0) instanceof CollectionTag<?> items))
-                    throw new IllegalArgumentException("Math.sumPrecise requires an array");
+                    throw new ScriptException("Math.sumPrecise requires an array");
                 var sum = java.math.BigDecimal.ZERO;
                 double special = 0;
                 for (Tag item : items) {
                     if (!(unwrap(item) instanceof NumericTag numeric))
-                        throw new IllegalArgumentException("Math.sumPrecise requires numbers");
+                        throw new ScriptException("Math.sumPrecise requires numbers");
                     double term = numeric.getAsDouble();
                     if (Double.isFinite(term)) sum = sum.add(new java.math.BigDecimal(term));
                     else special += term;
@@ -119,7 +119,7 @@ final class ScriptBuiltins {
             case "tan" -> Math.tan(x);
             case "tanh" -> Math.tanh(x);
             case "trunc" -> x < 0 ? Math.ceil(x) : Math.floor(x);
-            default -> throw new IllegalArgumentException("Unknown Math method " + name);
+            default -> throw new ScriptException("Unknown Math method " + name);
         };
     }
 }

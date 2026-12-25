@@ -14,7 +14,7 @@ final class ScriptMemory {
     void charge(long bytes) {
         used += bytes;
         if (used > limit)
-            throw new IllegalArgumentException("变量内存超过 " + limit / 1024 + " KiB");
+            throw new ScriptException("变量内存超过 " + limit / 1024 + " KiB");
     }
 
     void check(ScriptProgram.Frame frame) {
@@ -42,7 +42,7 @@ final class ScriptMemory {
 
     void value(Tag tag, int depth) {
         if (tag == null) return;
-        if (depth > 128) throw new IllegalArgumentException("变量嵌套超过 128 层");
+        if (depth > 128) throw new ScriptException("变量嵌套超过 128 层");
         if (tag instanceof ScriptProgram.Function fn) {
             charge(96);
             scope(fn.captured, depth);
@@ -64,7 +64,7 @@ final class ScriptMemory {
     // Even a hole requires a list slot and an empty compound.
     static void checkLength(int limit, int length) {
         if (48L + 88L * length > limit)
-            throw new IllegalArgumentException("变量内存超过 " + limit / 1024 + " KiB");
+            throw new ScriptException("变量内存超过 " + limit / 1024 + " KiB");
     }
 
     static void copies(int limit, Tag value, int count) {

@@ -1,5 +1,6 @@
 package com.teammoeg.frostedheart.content.plc;
 
+import com.teammoeg.chorda.kscript.ScriptException;
 import net.minecraft.nbt.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -10,6 +11,15 @@ import java.util.function.Consumer;
 final class PlcSource {
     private static final int PART = 30000;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
+
+    /** Only expose diagnostics produced by the script or its parser. */
+    static String message(Throwable failure) {
+        if (failure instanceof ScriptException) return message(failure.getMessage());
+        if (failure instanceof com.teammoeg.chorda.util.parsereader.ParseReaderException
+                && failure.getCause() instanceof ScriptException) return message(failure.getMessage());
+        if (failure instanceof java.util.regex.PatternSyntaxException) return "正则表达式格式错误";
+        return "内部错误";
+    }
 
     static String message(String text) {
         return text.length() <= 512 ? text : text.substring(0, 511) + "…";
@@ -27,7 +37,7 @@ final class PlcSource {
         try {
             var buffer = new ByteArrayOutputStream();
             NbtIo.write(result, new DataOutputStream(buffer));
-            if (buffer.size() > 128 * 1024) throw new IllegalArgumentException("PLC 频道数据超过 128 KiB");
+            if (buffer.size() > 128 * 1024) throw new ScriptException("PLC 频道数据超过 128 KiB");
             // Check the decoder's allocation quota too, including many tiny tags.
             read(buffer.toByteArray(), 1024 * 1024);
             return result;
@@ -77,7 +87,7 @@ final class PlcSource {
             var buffer = new ByteArrayOutputStream();
             NbtIo.write(pack(config), new DataOutputStream(buffer));
             byte[] bytes = buffer.toByteArray();
-            if (bytes.length > MAX_BYTES) throw new IllegalArgumentException("PLC 配置超过 2 MiB");
+            if (bytes.length > MAX_BYTES) throw new ScriptException("PLC 配置超过 2 MiB");
             for (int offset = 0; offset < bytes.length; offset += PART) {
                 int end = Math.min(offset + PART, bytes.length);
                 var part = new CompoundTag();

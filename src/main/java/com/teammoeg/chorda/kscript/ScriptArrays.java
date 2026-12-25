@@ -58,7 +58,7 @@ final class ScriptArrays {
 
     static List<Tag> callbackArgs(ListTag items, String name, List<Tag> args) {
         if (args.isEmpty() || !(args.get(0) instanceof ScriptProgram.Function))
-            throw new IllegalArgumentException(name + " requires a function");
+            throw new ScriptException(name + " requires a function");
         boolean reverse = name.equals("reduceRight");
         int start = reverse ? items.size() - 1 : 0;
         Tag initial = switch (name) {
@@ -78,7 +78,7 @@ final class ScriptArrays {
             else {
                 int step = reverse ? -1 : 1;
                 while (start >= 0 && start < items.size() && hole(items.get(start))) start += step;
-                if (start < 0 || start >= items.size()) throw new IllegalArgumentException("Empty reduce without initial value");
+                if (start < 0 || start >= items.size()) throw new ScriptException("Empty reduce without initial value");
                 initial = unwrap(items.get(start));
                 start += step;
             }
@@ -160,7 +160,7 @@ final class ScriptArrays {
                     Tag item = unwrap(list.get(i));
                     String part = empty(item) ? "" : text(item);
                     if ((long) result.length() + part.length() + (i == 0 ? 0 : separator.length()) > 65535)
-                        throw new IllegalArgumentException("join exceeds 65535 UTF-16 units");
+                        throw new ScriptException("join exceeds 65535 UTF-16 units");
                     if (i != 0) result.append(separator);
                     result.append(part);
                 }
@@ -185,19 +185,19 @@ final class ScriptArrays {
                 yield list;
             }
             case "sort" -> {
-                if (!args.isEmpty()) throw new IllegalArgumentException("sort takes no comparator");
+                if (!args.isEmpty()) throw new ScriptException("sort takes no comparator");
                 list.sort(Comparator.comparing(item -> text(unwrap(item))));
                 yield list;
             }
             case "fill" -> {
-                if (args.isEmpty()) throw new IllegalArgumentException("fill requires a value");
+                if (args.isEmpty()) throw new ScriptException("fill requires a value");
                 int start = boundary(args, 1, 0, n), end = boundary(args, 2, n, n);
                 Tag value = box(args.get(0));
                 ScriptMemory.copies(limit, value, end - start);
                 for (int i = start; i < end; i++) list.set(i, value.copy());
                 yield list;
             }
-            default -> throw new IllegalArgumentException("Unknown array method " + method);
+            default -> throw new ScriptException("Unknown array method " + method);
         };
     }
 

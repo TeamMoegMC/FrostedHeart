@@ -113,7 +113,7 @@ final class ScriptStrings {
             }
             case "repeat" -> {
                 int count = integer(args, 0, 0);
-                if (count < 0) throw new IllegalArgumentException("Negative repeat count");
+                if (count < 0) throw new ScriptException("Negative repeat count");
                 checkSize((long) count * n);
                 yield StringTag.valueOf(s.repeat(count));
             }
@@ -126,7 +126,7 @@ final class ScriptStrings {
                 String fill = pad.repeat(count / pad.length()) + pad.substring(0, count % pad.length());
                 yield StringTag.valueOf(method.equals("padStart") ? fill + s : s + fill);
             }
-            default -> throw new IllegalArgumentException("Unknown string method " + method);
+            default -> throw new ScriptException("Unknown string method " + method);
         };
     }
 
@@ -171,13 +171,13 @@ final class ScriptStrings {
     }
 
     private static String required(List<Tag> args, int i, String method) {
-        if (args.size() <= i) throw new IllegalArgumentException(method + " requires argument " + (i + 1));
+        if (args.size() <= i) throw new ScriptException(method + " requires argument " + (i + 1));
         return text(args.get(i));
     }
 
     // Bound expansion before allocating: a single method call costs only one script instruction.
     private static void checkSize(long size) {
-        if (size > 65535) throw new IllegalArgumentException("String expansion exceeds 65535 UTF-16 units");
+        if (size > 65535) throw new ScriptException("String expansion exceeds 65535 UTF-16 units");
     }
 }
 

@@ -214,7 +214,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             });
             button(144,helpNav+22,130,tr("open"),this::reference);
         }
-        if (tab != 2) button(180,194,94,tr("apply"),this::apply);
+        if (tab == 1) button(180,194,94,tr("apply"),this::apply);
     }
     private final class Channel extends UIElement {
         private final int index;
@@ -456,7 +456,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             PlcApply.send(menu.getBlock().getBlockPos(), draft);
             status = "";
             notifyUser(tr("submitted"));
-        } catch (RuntimeException e) { noticeUntil=0; status=PlcSource.message(e.toString()); }
+        } catch (RuntimeException e) { noticeUntil=0; status=PlcSource.message(e); }
     }
     private void copy() {
         try {
@@ -468,7 +468,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             NbtIo.writeCompressed(PlcSource.pack(data),bytes);
             minecraft.keyboardHandler.setClipboard("PLC1:"+Base64.getEncoder().encodeToString(bytes.toByteArray()));
             notifyUser(tr("copied"));
-        } catch (Exception e) { noticeUntil=0; status=PlcSource.message(e.toString()); }
+        } catch (Exception e) { noticeUntil=0; status=PlcSource.message(e); }
     }
     private void paste() {
         try {
@@ -489,7 +489,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             var path = minecraft.gameDirectory.toPath().resolve("plc-api.html");
             Files.writeString(path, PlcHelp.html());
             Util.getPlatform().openFile(path.toFile());
-        } catch (Exception e) { noticeUntil=0; status=PlcSource.message(e.toString()); }
+        } catch (Exception e) { noticeUntil=0; status=PlcSource.message(e); }
     }
     private int left(int i) { return x + 33 + i / 2 % 4 * 67 + i % 2 * 18; }
     private int top(int i) { return y + 32 + i / 8 * 21; }
@@ -541,8 +541,14 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
     private void drawStatus(GuiGraphics g) {
         g.drawString(font, title, 11, 12, 0xffe1e9ec, false);
         String msg = message();
-        g.drawString(font, font.plainSubstrByWidth(msg, tab == 0 ? 94 : 166),
-                tab == 0 ? 180 : 10, tab == 0 ? 180 : imageHeight-15, 0xffffcb78, false);
+        if (tab == 0) {
+            var lines = font.split(Component.literal(msg), 94);
+            int color = menu.error().isEmpty() ? 0xffffcb78 : 0xffffab93;
+            for (int i = 0; i < Math.min(4, lines.size()); i++)
+                g.drawString(font, lines.get(i), 180, 177 + i * font.lineHeight, color, false);
+        } else {
+            g.drawString(font, font.plainSubstrByWidth(msg, 166), 10, imageHeight-15, 0xffffcb78, false);
+        }
     }
 
     private String message() {
@@ -613,7 +619,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
                 break;
             }
         }
-        if (!message().isEmpty() && (tab == 0 ? isHovering(180, 176, 94, 16, mx, my)
+        if (!message().isEmpty() && (tab == 0 ? isHovering(180, 176, 94, 40, mx, my)
                 : isHovering(10, imageHeight-20, 166, 18, mx, my)))
             g.renderComponentTooltip(font, java.util.List.of(Component.literal(message())), mx, my);
     }

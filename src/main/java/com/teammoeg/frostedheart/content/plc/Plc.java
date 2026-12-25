@@ -127,7 +127,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
                 try {
                     apply(config);
                 } catch (RuntimeException e) {
-                    error = PlcSource.message(e.toString());
+                    error = PlcSource.message(e);
                     setChanged();
                 }
             }
@@ -138,7 +138,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     static int codeLimit() { return FHConfig.SERVER.plcMaxCodeLength.get(); }
 
     static void checkLength(String source) {
-        if (source.length() > codeLimit()) throw new IllegalArgumentException("代码超过 " + codeLimit() + " 字符");
+        if (source.length() > codeLimit()) throw new ScriptException("代码超过 " + codeLimit() + " 字符");
     }
 
     static int limit() { return FHConfig.SERVER.plcMaxInstructions.get() / 8 * 8; }
@@ -180,7 +180,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         try {
             return code.isBlank() ? null : ScriptProgram.compile(code);
         } catch (StackOverflowError tooDeep) {
-            throw new IllegalArgumentException("PLC 脚本嵌套过深");
+            throw new ScriptException("PLC 脚本嵌套过深");
         }
     }
 
@@ -223,9 +223,11 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
             return;
         }
         var keys = ScriptExpression.path(this, path);
-        if (keys.size() != 2) throw new IllegalArgumentException("PIN[index]");
-        int index = Integer.parseInt(keys.get(1));
-        if (index < 0 || index >= 32) throw new IllegalArgumentException("PIN 0..31");
+        if (keys.size() != 2) throw new ScriptException("请用 PIN[index] 写入信号");
+        int index;
+        try { index = Integer.parseInt(keys.get(1)); }
+        catch (NumberFormatException invalid) { throw new ScriptException("PIN 下标必须是 0 到 31 的整数"); }
+        if (index < 0 || index >= 32) throw new ScriptException("PIN 下标必须在 0 到 31 之间");
         sample(index, Math.max(0, Math.min(15, (int) ScriptValues.number(value))));
         pending.set(index);
     }
@@ -239,7 +241,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     }
 
     public Tag callMethod(Tag receiver, String name, List<Tag> args) {
-        if (receiver == globals.get("PIN")) throw new IllegalArgumentException("请用 PIN[index] 读写");
+        if (receiver == globals.get("PIN")) throw new ScriptException("请用 PIN[index] 读写");
         return ScriptEnvironment.super.callMethod(receiver, name, args);
     }
 
@@ -318,7 +320,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
             globals.getAllKeys().clear();
             pending.clear();
             program = null;
-            error = PlcSource.message(ex.toString());
+            error = PlcSource.message(ex);
             setChanged();
         } finally {
             flushOutputs();
@@ -347,6 +349,6 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         globals.put("PIN", new ListTag());
         String code = config.getString("code");
         try { checkLength(code); program = compile(code); }
-        catch (RuntimeException ex) { error = PlcSource.message(ex.toString()); }
+        catch (RuntimeException ex) { error = PlcSource.message(ex); }
     }
 }

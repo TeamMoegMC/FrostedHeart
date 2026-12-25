@@ -1,5 +1,6 @@
 package com.teammoeg.frostedheart.content.plc;
 
+import com.teammoeg.chorda.kscript.ScriptException;
 import com.teammoeg.chorda.kscript.ScriptValues;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.StringTag;
@@ -51,9 +52,9 @@ final class PlcFaces {
 
     Tag call(String name, List<Tag> args, long tick, Function<Direction, String> neighbor) {
         if (args.size() != (name.equals("write") ? 2 : 1))
-            throw new IllegalArgumentException(name + ": invalid argument count");
+            throw new ScriptException(name + ": invalid argument count");
         Direction face = Direction.byName(ScriptValues.text(args.get(0)));
-        if (face == null) throw new IllegalArgumentException("Expected north, south, east, west, up or down");
+        if (face == null) throw new ScriptException("Expected north, south, east, west, up or down");
         if (sampled != tick) {
             inputs.clear();
             sampled = tick;

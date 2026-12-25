@@ -130,7 +130,7 @@ public final class ScriptProgram {
             globals = caller.globals;
             this.caller = caller;
             depth = caller.depth + 1;
-            if (depth > 512) throw new IllegalStateException("kscript call depth exceeds 512");
+            if (depth > 512) throw new ScriptException("函数调用层数超过 512");
             code = call.function.body;
             site = call.site;
             scope = new Scope(call.function.captured, new HashMap<>(), true);
@@ -315,7 +315,7 @@ public final class ScriptProgram {
     /** Report the source statement before dispatch, including instructions that throw or suspend. */
     public Result run(ScriptEnvironment vars, int effort, Continuation resume, BiConsumer<String, Tag> writer,
                       java.util.function.IntConsumer traceLine) {
-        if (effort < 0) throw new IllegalArgumentException("Negative effort");
+        if (effort < 0) throw new ScriptException("Negative effort");
         Frame frame;
         if (resume == null) frame = new Frame(this, vars);
         else {
@@ -493,7 +493,7 @@ public final class ScriptProgram {
             emitResult(expr, keyword.equals("yield") ? Status.YIELDED : Status.RETURNED);
         } else if (in.eat("break") || in.eat("continue")) {
             Label target = keyword.equals("break") ? exit : next;
-            if (target == null) throw new IllegalArgumentException(keyword + " outside valid control structure");
+            if (target == null) throw new ScriptException(keyword + " outside valid control structure");
             int unwind = blockDepth - target.depth;
             emit(ctx -> {
                 for (int i = 0; i < unwind; i++) ctx.scope = ctx.scope.parent;
@@ -504,7 +504,7 @@ public final class ScriptProgram {
             emit(action);
         }
         if (!in.eat(";") && !in.newLine() && !in.peek().isEmpty() && !in.peek().equals("}"))
-            throw new IllegalArgumentException("Expected statement separator near " + in.peek());
+            throw new ScriptException("Expected statement separator near " + in.peek());
     }
 
     private void forOf(String name, boolean declare, boolean scoped, boolean keys) {
@@ -516,7 +516,7 @@ public final class ScriptProgram {
             Tag value = source.eval(ctx);
             if (keys) value = ScriptValues.keys(value, ctx.host.variableMemoryLimit());
             if (!(value instanceof CollectionTag<?> || value instanceof StringTag))
-                throw new IllegalArgumentException("for...of requires an array or string");
+                throw new ScriptException("for...of requires an array or string");
             if (declare && !scoped && ctx.caller != null) {
                 Scope owner = ctx.scope;
                 for (int i = 0; i < enclosing; i++) owner = owner.parent;
@@ -569,12 +569,12 @@ public final class ScriptProgram {
                 cases.add(new Case(in.sequence(), output.size()));
                 in.require(":");
             } else if (in.eat("default")) {
-                if (hasDefault) throw new IllegalArgumentException("Duplicate default in switch");
+                if (hasDefault) throw new ScriptException("Duplicate default in switch");
                 hasDefault = true;
                 fallback.position = output.size();
                 in.require(":");
             } else {
-                if (cases.isEmpty() && !hasDefault) throw new IllegalArgumentException("Expected case or default");
+                if (cases.isEmpty() && !hasDefault) throw new ScriptException("Expected case or default");
                 statement(done, next);
             }
         }
