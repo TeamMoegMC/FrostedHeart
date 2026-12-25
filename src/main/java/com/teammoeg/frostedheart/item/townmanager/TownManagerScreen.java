@@ -107,6 +107,8 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
     private final UILayer content;
     /** Keep the item picker callback and input focus attached across dialog rebuilds. */
     private TownItemLimitsPanel itemLimits;
+    private TownDemandPanel priorities;
+    private boolean showPriorities;
     @Nullable
     private final VirtualResourceType initialVirtualResource;
     /** The original pages, kept for the debug tab. */
@@ -222,13 +224,36 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
         tab(CIcons.getIcon(net.minecraft.world.item.Items.MAP), t("tab.statistics"), false, page((l, w, h) ->
                 new TownStatisticsPanel(l, 0, 28, w, h - 28, this::getTownData)), true);
         tab(CIcons.getIcon(net.minecraft.world.item.Items.BELL), t("tab.events"), false, this::buildEvents, false);
-        tab(CIcons.getIcon(net.minecraft.world.item.Items.CHEST), Component.translatable("gui.frostedheart.limits.title"),
-                false, page((l, w, h) -> {
-                    if (itemLimits == null) itemLimits = new TownItemLimitsPanel(l, w, h - 28, this::getTown);
-                    else itemLimits.setSize(w, h - 28);
-                    return itemLimits;
-                }), true);
+        tab(CIcons.getIcon(net.minecraft.world.item.Items.CHEST), TownDemandPanel.label("materials"),
+                false, this::buildMaterials, true);
         if (detailed) tab(CIcons.getIcon(net.minecraft.world.item.Items.SPYGLASS), b("detailed"), true, this::buildDebug, true);
+    }
+
+    private void buildMaterials(UILayer layer) {
+        header(layer, false);
+        int w = contentWidth(), h = contentHeight() - 49;
+        for (boolean demand : new boolean[]{false, true}) {
+            Component name = demand ? TownDemandPanel.label("title") : Component.translatable("gui.frostedheart.limits.title");
+            layer.add(new HitArea(layer, demand ? 72 : 0, 28, demand ? 83 : 69, 17)
+                    .painter((g, x, y, width, height) -> {
+                        NoticeBoardTheme.INSTANCE.drawButton(g, x, y, width, height, false, demand != showPriorities);
+                        BoardDraw.textCentered(g, name, x + width / 2, y + 5,
+                                demand == showPriorities ? NoticeBoardTheme.AMBER : NoticeBoardTheme.INK);
+                    }).onClick(() -> {
+                        if (showPriorities == demand) return;
+                        showPriorities = demand;
+                        refreshElements();
+                    }));
+        }
+        if (showPriorities) {
+            if (priorities == null) priorities = new TownDemandPanel(layer, this::getTown);
+            priorities.setPosAndSize(0, 28, w, h + 21);
+            layer.add(priorities);
+        } else {
+            if (itemLimits == null) itemLimits = new TownItemLimitsPanel(layer, w, h, this::getTown);
+            itemLimits.setPosAndSize(0, 49, w, h);
+            layer.add(itemLimits);
+        }
     }
 
     private void tab(CIcons.CIcon icon, Component title, boolean debug, Consumer<UILayer> builder, boolean live) {

@@ -155,3 +155,11 @@ Actual resident assignments stay in `housePos` / `workPos`; unavailable building
 | Citizen presence | `citizen/sim`, `citizen/sync`, `citizen/client` |
 | Operational history | `observation`, `TownHistoryEntry` |
 | Network packets | `network`, `FHNetwork` |
+
+### Demand priorities
+
+The Mayor’s Seal supplies tab holds stock limits and demand priorities. Food and fuel each keep a draft while the screen is open. The list and catalog scroll independently. Click a candidate to append it or drop it between rows. The catalog uses resident food levels and the coal tag, including items with no stock. The food column shows units per default item.
+
+Apply sends the selected category through `TownDemandPacket`. The server checks the item tags and duplicates, then echoes the rule to the team. Automatic selection removes the override. A custom order is an exclusive list of at most 4096 item IDs. Only Disable submits an empty list. Reset selects automatic mode and requires Apply.
+
+The top row switches between stock limits and priorities. The priorities page groups category icons and consumption radio controls on a separate strip. Below 310 GUI units, hover a category icon for its name.

@@ -620,7 +620,7 @@ public final class WorkshopGameTests {
         var loaded = codec.parse(ops, saved).result().orElseThrow();
         var adapter = new TownWorkshopStock(loaded);
         h.assertTrue(adapter.fuelPriority(charcoal) == 0 && adapter.fuelPriority(coal) == 1, "Fuel order lost");
-        h.assertTrue(loaded.demands.priority(TownDemand.FOOD, coal) < 0, "Empty whitelist lost");
+        h.assertTrue(loaded.demands.priority(TownDemand.FOOD, coal) == 0, "Empty list restricted food");
         loaded.demands.reset(TownDemand.FUEL);
         h.assertTrue(adapter.fuelPriority(coal) == 0 && holder.demands.priority(TownDemand.FUEL, coal) == 1,
                 "Reset affected another warehouse");

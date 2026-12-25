@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.item.townmanager;
 
+import com.teammoeg.chorda.client.cui.widgets.ToggleSwitch;
 import com.teammoeg.chorda.client.CInputHelper;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
@@ -75,6 +76,11 @@ final class TownItemLimitsPanel extends UILayer {
     };
     private String query = "";
     private boolean destroy;
+    private final ToggleSwitch destroySwitch = new ToggleSwitch(this, () -> destroy, value -> destroy = value) {
+        @Override public boolean isEnabled() {
+            return super.isEnabled() && selected != null && holder() != null && amount.isTextValid() && maximum() >= 0;
+        }
+    };
     private int offset, ticks;
     TownItemLimitsPanel(UIElement parent, int width, int height, Supplier<TeamTown> town) {
         super(parent);
@@ -94,14 +100,17 @@ final class TownItemLimitsPanel extends UILayer {
 
     @Override public void addUIElements() {
         add(amount);
+        add(destroySwitch);
         add(search);
     }
 
     @Override public void alignWidgets() {
         pressed = null;
+        destroySwitch.setPos(editorWidth() - 31, 80);
         amount.setPosAndSize(editorWidth() - 75, 34, 68, 16);
         search.setPosAndSize(gridX(), 4, addX() - gridX() - 3, 16);
         refreshStock();
+        destroySwitch.setVisible(selected != null);
         amount.setVisible(selected != null);
         scroll(0);
     }
@@ -166,6 +175,7 @@ final class TownItemLimitsPanel extends UILayer {
     private void select(ResourceLocation id, boolean focus) {
         pressed = null;
         selected = id;
+        destroySwitch.setVisible(selected != null);
         amount.setVisible(id != null);
         if (id == null) {
             amount.setFocused(false);
@@ -291,11 +301,6 @@ final class TownItemLimitsPanel extends UILayer {
         g.fill(x, y + 68, x + w, y + 73, 0xffd8d5c9);
         g.fill(x, y + 68, x + (int) (w * ratio), y + 73, max >= 0 && count > max ? RED : GREEN_FILL);
         BoardDraw.text(g, label("destroy"), x, y + 82, w - 33, max < 0 ? FAINT : INK);
-        int sx = x + w - 30;
-        g.fill(sx, y + 79, sx + 30, y + 94, max < 0 ? FAINT : destroy ? RED : MUTED);
-        int knob = sx + (destroy ? 17 : 2);
-        g.fill(knob, y + 81, knob + 11, y + 92, 0xfffaf7ea);
-        BoardDraw.textCentered(g, label(destroy ? "on" : "off"), sx + (destroy ? 9 : 21), y + 83, 0xffffffff);
         boolean canSave = amount.isTextValid();
         boolean canDelete = configured(selected);
         BoardDraw.wrapped(g, label(!canSave ? "invalid" : destroy ? "warning" : "reject"),
@@ -369,7 +374,7 @@ final class TownItemLimitsPanel extends UILayer {
                 if (id != null) select(id, true);
             }
         } else if (selected != null && x >= 7 && x < w - 7) {
-            if (y >= 79 && y < 94 && amount.isTextValid() && maximum() >= 0) destroy = !destroy;
+            if (y >= 79 && y < 94) destroySwitch.onClicked(button);
             pressed = hoveredAction();
         }
         return true;

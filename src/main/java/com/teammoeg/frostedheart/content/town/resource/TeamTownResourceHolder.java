@@ -616,6 +616,14 @@ public class TeamTownResourceHolder {
         return amount.getValue();
     }
 
+    /** Catalog previews have no stock cache entry until the first delivery. */
+    public static double catalogAmount(ItemStack stack, ItemResourceAttribute attribute) {
+        if (!stack.is(attribute.toTagKey())) return 0;
+        if (ITEM_RESOURCE_AMOUNTS.isEmpty()) loadItemResourceAmounts();
+        var key = new ItemStackResourceKey(stack);
+        return getConfiguredOrDefaultResourceAmount(key, attribute, ITEM_RESOURCE_AMOUNTS.get(key));
+    }
+
     /**
      * Explicit item-resource recipes remain authoritative. Resident food that
      * has no explicit override is valued from vanilla hunger plus nominal

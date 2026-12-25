@@ -29,6 +29,14 @@ public enum TownDemand {
 
     public String id() { return name().toLowerCase(Locale.ROOT); }
 
+    /** Include eligible items even before the town stocks its first stack. */
+    public List<net.minecraft.tags.TagKey<net.minecraft.world.item.Item>> itemTags() {
+        if (this == FUEL) return List.of(net.minecraft.tags.ItemTags.COALS);
+        var type = ItemResourceType.RESIDENT_FOOD_LEVEL;
+        return java.util.stream.IntStream.rangeClosed(0, type.maxLevel)
+                .mapToObj(i -> type.generateAttribute(type.maxLevel - i).toTagKey()).toList();
+    }
+
     /** Derived inventory, never stored as a second balance. Fuel units are whole coal items. */
     public record Supply(ItemStackResourceKey key, double items, double unitsPerItem, int tier, int priority) {
         public double units() { return items * unitsPerItem; }
@@ -70,7 +78,8 @@ public enum TownDemand {
         }
 
         public void set(TownDemand demand, List<ResourceLocation> items) {
-            orders.put(demand.id(), List.copyOf(new LinkedHashSet<>(items)));
+            if (items.isEmpty()) reset(demand);
+            else orders.put(demand.id(), List.copyOf(new LinkedHashSet<>(items)));
         }
 
         public void reset(TownDemand demand) { orders.remove(demand.id()); }
@@ -83,7 +92,9 @@ public enum TownDemand {
 
         Map<String, List<ResourceLocation>> save() { return Map.copyOf(orders); }
         void load(Map<String, List<ResourceLocation>> saved) {
-            saved.forEach((id, items) -> orders.put(id, List.copyOf(items)));
+            saved.forEach((id, items) -> {
+                if (!items.isEmpty()) orders.put(id, List.copyOf(items));
+            });
         }
     }
 }
