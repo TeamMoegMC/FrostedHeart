@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.bootstrap.common;
 
+import com.teammoeg.frostedheart.content.world.PileBlock;
 import com.teammoeg.frostedheart.content.climate.block.sensor.*;
 
 import com.teammoeg.frostedheart.content.town.buildings.dispatch.*;
@@ -199,8 +200,23 @@ public class FHBlocks {
         REGISTRATE.setCreativeTab(FHTabs.NATURAL_BLOCKS);
     }
 
-    public static final BlockEntry<Block> SCRAP_METAL_PILE = REGISTRATE.block("scrap_metal_pile", Block::new)
-            .properties(p -> p.strength(3.0F, 1.5F).sound(SoundType.METAL))
+    public static final BlockEntry<Block> RUSTED_SHEETMETAL = rustedSheetmetal("rusted_sheetmetal", "Rusted Sheet Metal");
+    public static final BlockEntry<Block> HEAVILY_RUSTED_SHEETMETAL = rustedSheetmetal("heavily_rusted_sheetmetal", "Heavily Rusted Sheet Metal");
+
+    private static BlockEntry<Block> rustedSheetmetal(String id, String name) {
+        return REGISTRATE.block(id, Block::new)
+                .properties(p -> p.strength(3.0F, 1.5F).sound(SoundType.METAL))
+                .transform(pickaxeOnly())
+                .lang(name)
+                .loot((lt, block) -> lt.add(block, LootTable.lootTable()
+                        .withPool(LootPool.lootPool().when(LootItemRandomChanceCondition.randomChance(0.8F))
+                                .add(LootItem.lootTableItem(FHItems.IRON_PLATING.get())))))
+                .simpleItem()
+                .register();
+    }
+
+    public static final BlockEntry<PileBlock> SCRAP_METAL_PILE = REGISTRATE.block("scrap_metal_pile", PileBlock::new)
+            .properties(p -> p.strength(3.0F, 1.5F).sound(SoundType.COPPER))
             .transform(pickaxeOnly())
             .blockstate(FHBlockStateGen.existed())
             .lang("Scrap Metal Pile")
@@ -216,7 +232,7 @@ public class FHBlocks {
                             .add(LootItem.lootTableItem(FHItems.GRAY_TIN_INGOT.get())))))
             .item().model(FHBlockStateGen.existingItemModel()).build().register();
 
-    public static final BlockEntry<Block> SCRAP_WOOD_PILE = REGISTRATE.block("scrap_wood_pile", Block::new)
+    public static final BlockEntry<PileBlock> SCRAP_WOOD_PILE = REGISTRATE.block("scrap_wood_pile", PileBlock::new)
             .properties(p -> p.strength(2.0F, 1.0F).sound(SoundType.WOOD))
             .transform(axeOnly())
             .blockstate(FHBlockStateGen.existed())
@@ -229,7 +245,7 @@ public class FHBlocks {
                             .add(LootItem.lootTableItem(Items.OAK_PLANKS)))))
             .item().model(FHBlockStateGen.existingItemModel()).build().register();
 
-    public static final BlockEntry<Block> GARBAGE_PILE = REGISTRATE.block("garbage_pile", Block::new)
+    public static final BlockEntry<PileBlock> GARBAGE_PILE = REGISTRATE.block("garbage_pile", PileBlock::new)
             .properties(p -> p.strength(0.8F).sound(SoundType.GRAVEL))
             .tag(BlockTags.MINEABLE_WITH_SHOVEL)
             .blockstate(FHBlockStateGen.existed())

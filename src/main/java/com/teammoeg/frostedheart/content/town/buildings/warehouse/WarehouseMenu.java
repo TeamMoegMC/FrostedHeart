@@ -196,7 +196,7 @@ public class WarehouseMenu extends CBlockEntityMenu<WarehouseBlockEntity> {
 
 	private void rebuildViewList() {
 		clientViewList.clear();
-		String query = searchText.trim().toLowerCase(Locale.ROOT);
+		String query = jeiItems != null ? "" : searchText.trim().toLowerCase(Locale.ROOT);
 		if (query.isEmpty() && jeiItems == null) {
 			clientViewList.addAll(clientItemList);
 		} else {

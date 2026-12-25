@@ -1,7 +1,10 @@
 {
   "variants": {
-    "": {
+    "snowy=false": {
       "model": "frostedheart:block/scrap_wood_pile"
+    },
+    "snowy=true": {
+      "model": "frostedheart:block/snowy_scrap_wood_pile"
     }
   }
 }

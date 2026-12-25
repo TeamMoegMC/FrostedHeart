@@ -1,7 +1,10 @@
 {
   "variants": {
-    "": {
+    "snowy=false": {
       "model": "frostedheart:block/garbage_pile"
+    },
+    "snowy=true": {
+      "model": "frostedheart:block/snowy_garbage_pile"
     }
   }
 }

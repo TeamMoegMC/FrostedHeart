@@ -81,13 +81,26 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
     private TextBox searchBox;
     private boolean refocusSearch;
     private boolean syncJei = true;
-    private String jeiQuery = "";
+    private String jeiQuery;
 
+    private boolean syncingJei() {
+        return syncJei && CompatModule.isJeiLoaded() && JEICompat.jei != null;
+    }
+
+    /** Mirror JEI without firing the warehouse edit callback or moving the cursor on local edits. */
     private void updateJeiFilter() {
-        String query = syncJei && CompatModule.isJeiLoaded() ? JEICompat.filterText() : "";
-        if (query.equals(jeiQuery)) return;
-        jeiQuery = query;
-        menu.setJeiItems(query.isBlank() ? null : JEICompat.filteredItemTypes());
+        if (!syncingJei()) {
+            if (jeiQuery == null) return;
+            jeiQuery = null;
+            menu.setJeiItems(null);
+        } else {
+            String query = JEICompat.filterText();
+            if (query.equals(jeiQuery)) return;
+            jeiQuery = query;
+            menu.setSearchText(query);
+            if (searchBox != null && !query.equals(searchBox.getText())) searchBox.setText(query, false);
+            menu.setJeiItems(query.isBlank() ? null : JEICompat.filteredItemTypes());
+        }
         ledgerScrollItemOffset = 0;
         if (grid != null) grid.resetScroll();
     }
@@ -241,7 +254,7 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
             if (menu.getAllResources().isEmpty())
                 BoardDraw.wrapped(g, t("ledger.empty"), x + 14, y + gridTop + 12, cw - 28, NoticeBoardTheme.MUTED, 3);
             else if (menu.getResources().isEmpty())
-                BoardDraw.wrapped(g, t("ledger.no_match", (menu.getSearchText() + " " + jeiQuery).trim()), x + 14, y + gridTop + 12, cw - 28, NoticeBoardTheme.MUTED, 2);
+                BoardDraw.wrapped(g, t("ledger.no_match", menu.getSearchText().trim()), x + 14, y + gridTop + 12, cw - 28, NoticeBoardTheme.MUTED, 2);
         }).content(c -> {
             grid = new VirtualItemGridElement(c, 7, gridTop, cols, rows, menu::getResources) {
                 @Override
@@ -272,13 +285,18 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
                 public void onTextChanged() {
                     String query = getText();
                     if (!query.equals(menu.getSearchText())) {
+                        if (syncingJei()) {
+                            JEICompat.jei.getIngredientFilter().setFilterText(query);
+                            updateJeiFilter();
+                            return;
+                        }
                         menu.setSearchText(query);
                         grid.resetScroll();
                     }
                 }
             };
             search.ghostText = Component.translatable("gui.frostedheart.warehouse.search_hint").getString();
-            search.setMaxLength(64);
+            search.setMaxLength(CompatModule.isJeiLoaded() ? 128 : 64);
             search.setText(menu.getSearchText(), false);
             int jeiW = CompatModule.isJeiLoaded() ? 34 : 0;
             int searchW = Math.min(110, ledgerW - 16 - sortW - 4 - jeiW);

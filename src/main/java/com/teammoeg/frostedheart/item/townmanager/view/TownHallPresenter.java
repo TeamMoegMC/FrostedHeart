@@ -85,7 +85,7 @@ public final class TownHallPresenter {
     public record Law(TownCareLaw law, Component name, Component description, boolean active, boolean pending) {
     }
 
-    public record Laws(Component title, List<Law> laws, Component state, Tone stateTone, boolean locked, List<Component> help) {
+    public record Laws(Component title, List<Law> laws, Component state, Tone stateTone, long cooldownDays, List<Component> help) {
     }
 
     public record TownHallView(Header header, List<Stat> stats, List<Chip> conditions, List<Note> notes, List<Note> talk,
@@ -111,7 +111,7 @@ public final class TownHallPresenter {
         if (town == null || in.data() == null) {
             Header header = new Header(t("no_town"), Component.empty(), Status.STOPPED, List.of(t("no_town.hint")), 0);
             return new TownHallView(header, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                    new Laws(t("laws.title"), List.of(), Component.empty(), Tone.MUTED, true, List.of()));
+                    new Laws(t("laws.title"), List.of(), Component.empty(), Tone.MUTED, 0L, List.of()));
         }
         TownOperationalStatus status = in.status();
         Map<BlockPos, AbstractTownBuilding> buildings = town.getTownBuildings();
@@ -435,6 +435,6 @@ public final class TownHallPresenter {
         }
         Component line = state.hasPendingChanges() ? t("laws.pending") : cooldown > 0 ? t("laws.cooldown", cooldown) : t("laws.ready");
         return new Laws(t("laws.title"), laws, line, state.hasPendingChanges() ? Tone.WARN : cooldown > 0 ? Tone.MUTED : Tone.GOOD,
-                cooldown > 0, List.of(t("laws.help.cooldown"), t("laws.help.next")));
+                cooldown, List.of(t("laws.help.cooldown"), t("laws.help.next")));
     }
 }
