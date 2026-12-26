@@ -151,6 +151,16 @@ public final class MinecraftPhysicalSourceProfile {
     /** Self-heating output shared by the three Steam Powered boiler burner tiers. */
     public static final MinecraftPhysicalSourceProfile STEAM_BURNER = selfHeating(9, 3_000.0D);
 
+    /**
+     * Pottery kiln while its straw and logs burn: about 300 kJ over the 100 s firing. The fire block on top
+     * already radiates to players, so this source only heats the air above and the kiln body.
+     */
+    public static final MinecraftPhysicalSourceProfile KILN =
+            new MinecraftPhysicalSourceProfile(10, 3_000.0D, new Port[]{
+                    Port.airFace(0, 0.7D, 0, 1, 0, BlockFace.NEGATIVE_Y),
+                    Port.sourceMaterial(1, 0.3D)
+            }, 0.5D, 0.5D, 0.5D, 1.0D);
+
     private static MinecraftPhysicalSourceProfile selfHeating(int profileId, double ratedPowerW) {
         return new MinecraftPhysicalSourceProfile(profileId, ratedPowerW,
                 new Port[]{Port.sourceMaterial(0, 1.0D)}, 0.5D, 0.5D, 0.5D, 1.0D);
@@ -167,6 +177,7 @@ public final class MinecraftPhysicalSourceProfile {
             case 7 -> CASSETTE_STOVE;
             case 8 -> FURNACE;
             case 9 -> STEAM_BURNER;
+            case 10 -> KILN;
             default -> throw new IllegalArgumentException(
                     "unknown Minecraft physical source profile: " + profileId);
         };

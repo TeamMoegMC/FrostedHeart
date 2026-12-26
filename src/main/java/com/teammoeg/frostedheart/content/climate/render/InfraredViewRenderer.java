@@ -40,6 +40,7 @@ import com.teammoeg.frostedheart.content.climate.network.InfraredBrickCodec;
 import com.teammoeg.frostedheart.content.climate.network.InfraredRequestState;
 import com.teammoeg.frostedheart.content.climate.network.InfraredWindow;
 import com.teammoeg.frostedheart.content.climate.render.infrared.InfraredSurfaceTarget;
+import com.teammoeg.frostedheart.content.climate.render.weather.CurtainExtinction;
 
 
 import io.netty.buffer.Unpooled;
@@ -84,6 +85,11 @@ public final class InfraredViewRenderer {
     private static final int FULL_RETRY_SPREAD_TICKS = 19;
     private static final float RADIUS_DUR =
             (float) SCAN_RADIUS_BLOCKS / EXPANDING_TICKS;
+    /**
+     * Under a shader pack Oculus draws the held item into the world depth, squeezed into the clip range +-0.125.
+     * World surfaces only get this close within 0.12 blocks of the eye.
+     */
+    private static final float PACK_HAND_DEPTH = 0.5626F;
 
     @Nullable
     private static ShortBuffer temperatureMirror;
@@ -615,7 +621,10 @@ public final class InfraredViewRenderer {
             cameraPose = null;
             return;
         }
-        if (minecraft.cameraEntity == null || minecraft.player == null || !terrainVisited) return;
+        // A shader pack draws terrain with its own programs, so our terrain renderer never runs. Its final pass still
+        // leaves the world depth in the main target, and every pixel reads the environment texture instead.
+        boolean packScene = !terrainVisited && CurtainExtinction.packActive();
+        if (minecraft.cameraEntity == null || minecraft.player == null || !terrainVisited && !packScene) return;
         RenderTarget main = minecraft.getMainRenderTarget();
         int previousFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         if (previousFramebuffer != main.frameBufferId) return;
@@ -668,6 +677,7 @@ public final class InfraredViewRenderer {
                     uniforms.glUniform1I("hasTerrainDepth", terrainDepthCaptured ? 1 : 0);
                     uniforms.glUniform1I("environmentTemperature", 3);
                     uniforms.glUniform1I("hasEnvironmentTemperature", frameTexture != 0 ? 1 : 0);
+                    uniforms.glUniform1F("handDepth", packScene ? PACK_HAND_DEPTH : 0.0F);
                     var camera = minecraft.gameRenderer.getMainCamera().getPosition();
                     uniforms.glUniform3F("cameraToTemperatureOrigin", (float)(camera.x - frameOriginX),
                             (float)(camera.y - frameOriginY), (float)(camera.z - frameOriginZ));

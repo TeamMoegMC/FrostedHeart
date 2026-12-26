@@ -18,6 +18,7 @@
  */
 package com.teammoeg.frostedheart.gametest.thermal;
 
+import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.climate.ClimateBlockUpdates;
 import com.teammoeg.frostedheart.content.climate.SnowAccumulationRules;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
@@ -80,6 +81,38 @@ public final class ThermalCampfireSnowBehaviorGameTests {
             ThermalBehaviorSupport.assertFinite(helper, blockedRad, "blocked radiation delta");
             helper.assertTrue(openRad > 2.0, "Open campfire radiation at d=2 should be positive: " + openRad);
             helper.assertTrue(blockedRad < openRad * 0.25, "Wall should block campfire radiation: open=" + openRad + ", blocked=" + blockedRad);
+            helper.succeed();
+        });
+    }
+
+    /** Fire has no block entity or heat output, so its only warmth is the tag-driven static radiation. */
+    @GameTest(template = "phase0a_empty", batch = "behavior_plain_fire_radiation", timeoutTicks = 120)
+    public static void plainFireRadiatesFromItsTag(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = ThermalBehaviorSupport.alignedOrigin(helper);
+        ThermalBehaviorSupport.clearAir(level, origin, 10, 6, 10);
+        ThermalBehaviorSupport.fill(level, origin, 10, 1, 10, Blocks.STONE.defaultBlockState());
+        for (var block : new net.minecraft.world.level.block.Block[]{Blocks.FIRE, Blocks.SOUL_FIRE})
+            helper.assertTrue(block.defaultBlockState().is(FHTags.Blocks.STATIC_FIRE_RADIATORS.tag),
+                    block + " is missing from thermal/static_fire_radiators");
+
+        // A campfire elsewhere keeps the thermal runtime running; the probe is out of its range.
+        ThermalBehaviorSupport.placeLitCampfire(level, origin.offset(1, 1, 1));
+        level.setBlockAndUpdate(origin.offset(8, 0, 8), Blocks.NETHERRACK.defaultBlockState());
+        BlockPos fire = origin.offset(8, 1, 8);
+        level.setBlockAndUpdate(fire, Blocks.FIRE.defaultBlockState());
+        BlockPos probe = fire.west(2);
+        double[] before = new double[1];
+        // The static index covers a Brick only after a receiver first asks for it.
+        helper.runAfterDelay(20, () -> ThermalBehaviorSupport.sampleItemRadiationDelta(level, probe));
+        helper.runAfterDelay(40, () -> {
+            before[0] = ThermalBehaviorSupport.sampleItemRadiationDelta(level, probe);
+            helper.assertTrue(level.getBlockState(fire).is(Blocks.FIRE), "Fire on netherrack went out");
+            level.setBlockAndUpdate(fire, Blocks.AIR.defaultBlockState());
+        });
+        helper.runAfterDelay(90, () -> {
+            double after = ThermalBehaviorSupport.sampleItemRadiationDelta(level, probe);
+            helper.assertTrue(before[0] > after + 2.0, "Fire should radiate: burning=" + before[0] + ", out=" + after);
             helper.succeed();
         });
     }

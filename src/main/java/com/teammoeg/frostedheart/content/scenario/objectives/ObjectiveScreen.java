@@ -2,6 +2,7 @@ package com.teammoeg.frostedheart.content.scenario.objectives;
 
 import java.util.Comparator;
 import java.util.List;
+import javax.annotation.Nullable;
 import com.teammoeg.chorda.client.ClientUtils;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.StringTextComponentParser;
@@ -30,6 +31,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.locale.Language;
 import net.minecraft.nbt.*;
@@ -53,6 +55,8 @@ public final class ObjectiveScreen extends PrimaryLayer {
     private static boolean received, debug, all;
     private static List<String> journal = List.of(), archives = List.of(), tracked = List.of();
     private static HudLayout layout;
+    /** Top-left area covered by the tracker, its shortcuts and the act title in the last drawn frame. */
+    @Nullable private static Rect2i hudArea;
     private final TaskList tasks = new TaskList();
     private final Details details = new Details();
     private CompoundTag displayed = data;
@@ -119,6 +123,7 @@ public final class ObjectiveScreen extends PrimaryLayer {
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         data = new CompoundTag();
         layout = null;
+        hudArea = null;
         journal = archives = tracked = List.of();
         received = debug = all = false;
     }
@@ -180,20 +185,42 @@ public final class ObjectiveScreen extends PrimaryLayer {
         drawShortcut(g, font, skip, width, g.guiWidth() - width - 6, 6);
     }
 
+    /** Lets other overlays, such as Jade's tooltip, keep clear of the tracker. Null while nothing is shown. */
+    @Nullable public static Rect2i hudArea() { return hudArea; }
+
+    private static void cover(int left, int top, int right, int bottom) {
+        if (hudArea != null) {
+            left = Math.min(left, hudArea.getX());
+            top = Math.min(top, hudArea.getY());
+            right = Math.max(right, hudArea.getX() + hudArea.getWidth());
+            bottom = Math.max(bottom, hudArea.getY() + hudArea.getHeight());
+        }
+        hudArea = new Rect2i(left, top, right - left, bottom - top);
+    }
+
     @SubscribeEvent public static void hud(RenderGuiEvent.Post event) {
+        hudArea = null;
         var mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui) return;
         if (mc.screen != null && !(mc.screen instanceof ChatScreen)) return;
         var scene = ClientScene.INSTANCE;
         var row = mc.screen == null && !tracked.isEmpty() ? data.getCompound(tracked.get(0)) : null;
         boolean skip = mc.screen == null && scene != null && scene.hasHudDialogue();
-        boolean actTitle = scene != null && (scene.getCurrentActTitle() != null || scene.getCurrentActSubtitle() != null);
+        var title = scene == null ? null : scene.getCurrentActTitle();
+        var subtitle = scene == null ? null : scene.getCurrentActSubtitle();
+        boolean actTitle = title != null || subtitle != null;
+        if (actTitle) {
+            // Drawn by FrostedHud.renderScenarioAct.
+            int width = Math.max(60, Math.max(title == null ? 0 : mc.font.width(title), subtitle == null ? 0 : mc.font.width(subtitle)));
+            cover(5, 70, 5 + width, 93);
+        }
         drawHud(event.getGuiGraphics(), mc.font, row, skip, actTitle, teamNotice());
     }
 
     /** Keep both shortcuts below the card, with skip first when dialogue is playing. */
     private static void drawHud(GuiGraphics g, Font font, CompoundTag row, boolean showSkip, boolean actTitle, Component notice) {
         int y = 20, x = 6, right = x;
+        int top = y;
         boolean belowTitle = false;
         if (row != null) {
             int width = Math.min(224, g.guiWidth() * 2 / 5);
@@ -203,7 +230,7 @@ public final class ObjectiveScreen extends PrimaryLayer {
             int height = 5 + layout.lines.size() * spacing;
             // FrostedHud.renderScenarioAct draws at y = 70 through 92.
             belowTitle = actTitle && y + height + font.lineHeight + 9 > 67;
-            if (belowTitle) y = 96;
+            if (belowTitle) top = y = 96;
             int bottom = y + height;
             right = x + width;
             g.fill(x, y, right, bottom, 0xb013202b);
@@ -232,6 +259,7 @@ public final class ObjectiveScreen extends PrimaryLayer {
             g.pose().popPose();
             right = Math.max(right, x + (int) Math.ceil(width * scale));
             y += (int) Math.ceil((font.lineHeight + 6) * scale) + 3;
+            cover(x, top, right, y - 3);
         }
         if (notice != null) {
             boolean overlaps = !belowTitle && (g.guiWidth() - font.width(notice)) / 2 < right + 3;

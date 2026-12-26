@@ -62,7 +62,8 @@ public final class CurtainExtinction {
         for (int index = 0; index < surfaces.length; index++) surfaces[index] = new CurtainVolume.Surface();
     }
 
-    static boolean packActive() {
+    /** Whether an Oculus shader pack draws the world this frame. */
+    public static boolean packActive() {
         return HAS_OCULUS && net.irisshaders.iris.api.v0.IrisApi.getInstance().isShaderPackInUse();
     }
 

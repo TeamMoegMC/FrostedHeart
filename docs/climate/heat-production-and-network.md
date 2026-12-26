@@ -41,6 +41,7 @@ the normal heat-loss rules after acceptance.
 | Campfire and soul campfire | `8,000 W` default | `50%` to the Air above and `30%` to the campfire body at default settings | `20%` direct radiation by default |
 | Vanilla furnace | `1,500 W` while lit | `100%` to its own material cell | None |
 | Steam Powered boiler burners | `3,000 W` per lit block | `100%` to its own material cell | None |
+| Burning pottery kiln | `3,000 W` for one firing | `70%` to the Air above | `30%` to the kiln body; the fire on top radiates separately |
 | T1 generator | `26,000 W` while emitting | Four horizontal exhaust targets, `6,000 W` each (`24,000 W` combined) | `2,000 W` radiation |
 | T2 generator | `34,000 W` while emitting | Four horizontal exhaust targets, `8,000 W` each (`32,000 W` combined) | `2,000 W` radiation |
 | Fountain | `2,000 W * level` | `90%` convection | `10%` radiation loss |
@@ -68,6 +69,17 @@ exchanges heat across its normal material contacts. Steam Powered's boiler
 continues receiving its own HU from the burner through `BurnerBlockEntity.emitHeat`.
 
 The bronze, cast-iron, and steel burner recipes in `recipes/state_transition/steampowered/` set `up` to `5.6 W/K` for every state. A solid directly above the burner uses the top-face `solid_contact_boost` of `117/28`. Whole-face conductance is **30 W/K** with either ordinary rock or a boiler. At a 20 K difference the stone initially receives 600 W. The four sides and bottom use ordinary stone values (10 W/K against a full stone block and 1.4 W/K to air). An exposed burner top exchanges with air at 5.6 W/K.
+
+### Burning Pottery Kiln
+
+`BlockStatePhysicalSource.KILN` (profile ID `10`) covers `charcoal_pit:pottery_kiln` while its
+`kiln_type` property is `active`, the `100 s` stage that burns the straw and logs. The other
+stages emit nothing. The block and property are resolved from the registry, so no Charcoal Pit
+class is loaded. The kiln uses the same `LevelChunk.setBlockState` hook as furnaces.
+
+Charcoal Pit keeps a `minecraft:fire` block on top while the kiln burns. That fire reaches players
+through static radiation, described [below](#static-fire-and-lava-radiation), so the kiln
+profile has no radiation port of its own.
 
 ### Generator Horizontal Exhaust
 
@@ -236,6 +248,10 @@ through `BlockRadiationIndex`. They are not physical sources: no power enters
 Air, crops, soil, material cells, machines, dormant checkpoints, or
 the `ThermalSourceRegistry` pending heat. A wall blocks the DDA ray, and removing line of sight
 removes the contribution without residual room heat.
+
+The `thermal/static_fire_radiators` tag selects the fire blocks. `FHRegistrateTags` generates it; do
+not add a second copy under `src/main/resources`, because the generated file replaces it in the
+built jar. An empty generated copy did that from 2026-10-09 to 2026-12-25, when fire warmed nobody.
 
 Fire power is `FHConfig.COMMON.THERMAL_RUNTIME.fireRadiantPowerW` (`1000 W`
 default). Lava uses the configured `lavaRadiationTemperatureC` (`1000 C`),
@@ -647,12 +663,12 @@ consumption: machines recover on their next valid normal tick. Merely loaded
 but non-ticking machines are not actively advanced; town/offline simulation
 is not a physical-source publisher.
 
-Campfires, vanilla furnaces, and Steam Powered burners are discovered through the
+Campfires, vanilla furnaces, Steam Powered burners, and pottery kilns are discovered through the
 runtime's shared startup/load/retry queue
 after bootstrap by chunk load, first ignition, or the one-time loaded-source check
 at server start or after reloaded server tags bind. Ignition reuses the existing
 CampfireBlock mixin's `onPlace`, including same-block LIT transitions;
-furnaces and burners reuse the server `LevelChunk.setBlockState` return hook
+furnaces, burners, and kilns reuse the server `LevelChunk.setBlockState` return hook
 in `LevelChunkMixin_DormantThermal`, where `MinecraftThermalInput.onMaterialStateWritten`
 checks for a change in the emitting block. These sources need no per-tick poll.
 The shared source queue reconciles changes against the final block state. Startup also attaches already-loaded

@@ -406,7 +406,7 @@ RGB使用预乘`ONE, ONE_MINUS_SRC_ALPHA`，alpha使用`ZERO, ONE`保留目标al
 D24/D32F快照通常按4P bytes计，总预算6P bytes（P为屏幕像素数）；比此前未处理实体遮挡的2P多4P。
 快照是GPU→GPU复制，没有CPU整屏读回；实体环境取色每个遮挡像素最多增加一次3D纹理读取。
 关闭并完成缩圈后释放屏幕附件；资源重载重建program，卸载时删除自有资源，不删除借用附件。
-本轮范围是固定Embeddium整合包且不启用光影；特殊BE和实体的独立热状态留待以后。
+逐面温度图只在不启用光影时可用，光影包下改为整屏深度重建，见[红外视图](infrared-view.md#光影包)；特殊BE和实体的独立热状态留待以后。
 Campfire、Generator 和蒸汽喷泉仍由 `PhysicalSourceSpatialIndex` 注册为显式功率 source。
 T1/T2 Generator 从底座中心偏移 `(±2, 2, 0)`、`(0, 2, ±2)` 的四个水平出口排热，
 T1每口固定6,000W、T2每口固定8,000W，两种塔的辐射功率均固定2,000W；

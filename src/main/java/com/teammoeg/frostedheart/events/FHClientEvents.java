@@ -86,6 +86,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.CustomizeGuiOverlayEvent;
 import net.minecraftforge.client.event.MovementInputUpdateEvent;
 import net.minecraftforge.client.event.RecipesUpdatedEvent;
 import net.minecraftforge.client.event.RenderGuiOverlayEvent;
@@ -244,6 +245,14 @@ public class FHClientEvents {
             InfraredViewRenderer.renderInfraredView();
             ClientUtils.getMc().getProfiler().pop();
         }
+    }
+
+    /** Keep chat and scenario narration above the temperature orb; ChatComponentMixin moves the clicks with it. */
+    @SubscribeEvent
+    public static void liftChat(CustomizeGuiOverlayEvent.Chat event) {
+        // Forge divides the vertical offset by the chat scale before applying it.
+        double scale = ClientUtils.getMc().gui.getChat().getScale();
+        event.setPosY(event.getPosY() - (int) Math.round(FrostedHud.chatLift() * scale));
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

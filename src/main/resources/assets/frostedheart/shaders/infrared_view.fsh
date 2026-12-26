@@ -13,6 +13,8 @@ uniform isampler3D environmentTemperature;
 uniform bool hasEnvironmentTemperature;
 uniform vec3 cameraToTemperatureOrigin;
 uniform mat4 u_InverseViewProjectionMatrix;
+// Depths up to this value belong to the held item a shader pack drew with the world; 0 when it is drawn later.
+uniform float handDepth;
 out vec4 FragColor;
 const float SCANNING_WIDTH = 3.0;
 // How far behind a non-terrain surface its temperature is read, in blocks.
@@ -46,7 +48,7 @@ void main() {
     vec3 world = position.xyz / position.w;
     // Taken before any discard, where derivatives are defined: the surface normal of this pixel quad.
     vec3 normal = cross(dFdx(world), dFdy(world));
-    if (depth == 1.0) discard;
+    if (depth == 1.0 || depth <= handDepth) discard;
     float distance = length(world);
     if (!(distance < radius)) discard;
     if (distance > radius - SCANNING_WIDTH) {

@@ -506,6 +506,9 @@ dependencies {
     compileOnly fg.deobf("maven.modrinth:oculus:${oculus_version}")
     clientRuntimeOnly fg.deobf("maven.modrinth:oculus:${oculus_version}")
 
+    // Jade
+    compileOnly fg.deobf("maven.modrinth:jade:11.12.2+forge")
+
     // embeddium
     implementation fg.deobf("org.embeddedt:embeddium-${minecraft_version}:${embeddium_version}")
 

@@ -133,6 +133,7 @@
     "client.embeddium.SortedRenderListsAccessor",
     "client.BlockColorsAccessor_SnowyLeaves",
     "client.BossHealthOverlayAccess",
+    "client.ChatComponentMixin",
     "client.ChatScreenMixin",
     "client.ClientChunkCacheMixin_LightPillars",
     "client.ClientLevelMixin_LightPillars",

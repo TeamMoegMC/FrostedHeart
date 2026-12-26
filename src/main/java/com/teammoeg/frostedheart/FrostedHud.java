@@ -64,6 +64,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
@@ -929,6 +930,26 @@ public class FrostedHud {
         renderForecast = (forceEnables
                 || (configAllows && ClientResearchDataAPI.getData().get().getVariantDouble(ResearchVariant.HAS_FORECAST)>0))
         && ((BossHealthOverlayAccess) ClientUtils.getGui().getBossOverlay()).getEvents().isEmpty(); // check if not boss fight
+    }
+
+    /** Survival HUD extents from {@link BasePos}: the armor frame is leftmost, the temperature orb is highest. */
+    private static final int HUD_HALF_WIDTH = 79, HUD_HEIGHT = 76;
+    /** Vanilla leaves this much room for its own HUD below the chat. */
+    private static final int VANILLA_CHAT_BOTTOM = 40;
+
+    /**
+     * How far the chat, which also carries the scenario narration, moves up to clear the survival HUD.
+     * Zero while the HUD is hidden or the chat box ends left of it.
+     */
+    public static int chatLift() {
+        Minecraft mc = ClientUtils.getMc();
+        if (mc.player == null || mc.player.isCreative() || mc.player.isSpectator()
+                || mc.options.hideGui || !FHConfig.CLIENT.enableUI.get()) return 0;
+        ChatComponent chat = mc.gui.getChat();
+        // The chat background is 12 unscaled pixels wider than its text.
+        double chatRight = chat.getWidth() + 12 * chat.getScale();
+        return chatRight > mc.getWindow().getGuiScaledWidth() / 2 - HUD_HALF_WIDTH
+                ? HUD_HEIGHT - VANILLA_CHAT_BOTTOM : 0;
     }
 
     private static void renderTemp(GuiGraphics stack, Minecraft mc, float temp, int orbLevel, int offsetX, int offsetY,

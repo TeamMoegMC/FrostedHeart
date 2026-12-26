@@ -157,6 +157,10 @@ continue 的注册当前使用字面量 chapter/act，却读取同名字符串�
 
 `ObjectiveScreen.HudLayout.wrap` 按名称、非空 `hint`、与提示不同的阶段说明、首个未完成的可见触发器、非空 `progress` 分行。卡片占 GUI 宽度的 40%，最大 224 个 GUI 单位。按快照、宽度和语言缓存 `Font.split` 结果。卡片高度随行数变化。`ObjectiveScreen.drawHud` 在卡片下方从左到右绘制跳过对话和任务日志快捷键。只有一个提示时靠左显示，整行超过屏幕可用宽度时等比缩小。
 
+`ObjectiveScreen.hudArea` 返回上一帧任务卡、快捷键行和幕标题的合并矩形，没有内容时为 null。`FHJadePlugin` 在 Jade 的绘制前回调中读取它，由 `TooltipPlacement.avoid` 移开重叠的信息框。新增占用左上角的 HUD 时，用 `ObjectiveScreen.cover` 并入同一矩形。
+
+剧情文字写入原版聊天栏。`FrostedHud.chatLift` 计算聊天栏需要上移的 GUI 单位，`FHClientEvents.liftChat` 用于绘制，`ChatComponentMixin` 用于鼠标命中，两者必须一致，`[link]` 选项才能点中。
+
 `FHKeyMappings.objectives` 与 `key_skipDialog` 通过 `KeyMapping.getTranslatedKeyMessage` 显示当前绑定。`ClientScene.hasHudDialogue` 覆盖 HUD 对话框和聊天栏中正在播放的剧情，跳过提示不依赖追踪状态。`ImageScreenDialog.render` 单独在右上角绘制提示。普通游戏内由 `FHKeyHandler` 消费键盘和鼠标按键，全屏由 `ImageScreenDialog.keyPressed` 和 `mouseClicked` 匹配绑定与修饰键，点击选项优先。跳过沿用 `ClientScene.sendContinuePacket(true)`，由服务端决定是否继续。
 
 `ObjectiveManager.snapshot` 在调试模式下向任务和当前阶段的触发器下发 `reset` 按钮标识。客户端通过 `ObjectivePackets.Action` 回传，`ObjectiveManager.debugAction` 按当前视图和阶段处理。整项重置替换该玩家的任务状态并清空对应 `Act` 的局部变量，下一次 `advance` 重新检查显示条件。
