@@ -2171,6 +2171,8 @@
   "gui.frostedheart.temperature_sensor.apply": "Apply",
   "gui.frostedheart.temperature_sensor.normal": "Inversion off: emits redstone strength 15 at or above the target temperature; emits no signal below it.\nClick to enable inversion.",
   "gui.frostedheart.temperature_sensor.inverted": "Inversion on: emits redstone strength 15 below the target temperature; emits no signal at or above it.\nClick to disable inversion.",
+  "gui.frostedheart.temperature_sensor.air_mode": "Local air temperature\nClick to measure the block in front",
+  "gui.frostedheart.temperature_sensor.block_mode": "Facing block temperature\nClick to measure local air",
   "gui.frostedheart.temperature_sensor.current": "Current: %s °C",
   "gui.frostedheart.temperature_sensor.output": "Redstone output: %s",
   "gui.frostedheart.temperature_sensor.inversion_on": "Invert: On",

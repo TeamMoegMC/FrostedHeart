@@ -21,6 +21,9 @@ public class TemperatureSensorScreen extends AbstractContainerScreen<Temperature
     private final ItemStack redstone = new ItemStack(Items.REDSTONE_TORCH);
     private EditBox target;
     private Button mode;
+    private Button source;
+    private final ItemStack blockIcon = new ItemStack(Items.STONE);
+    private Boolean displayedSource;
     private Boolean displayedInversion;
     private boolean editingTarget;
     public TemperatureSensorScreen(TemperatureSensorMenu menu, Inventory inventory, Component title) {
@@ -45,6 +48,9 @@ public class TemperatureSensorScreen extends AbstractContainerScreen<Temperature
             } catch (NumberFormatException ex) { target.setTextColor(0xFF5555); }
         }).bounds(leftPos + 164, topPos + 58, 20, 20)
                 .tooltip(Tooltip.create(text("apply"))).build());
+        displayedSource = null;
+        source = addRenderableWidget(Button.builder(Component.empty(), button -> menu.toggleSource())
+                .bounds(leftPos + 12, topPos + 29, 20, 20).build());
         displayedInversion = null;
         mode = addRenderableWidget(Button.builder(modeLabel(), button -> menu.toggleInverted())
                 .bounds(leftPos + 12, topPos + 90, 104, 20).build());
@@ -63,6 +69,11 @@ public class TemperatureSensorScreen extends AbstractContainerScreen<Temperature
         return text(menu.isInverted() ? "inversion_on" : "inversion_off");
     }
     private void updateModePresentation() {
+        boolean block = menu.measuresBlock();
+        if (displayedSource == null || displayedSource != block) {
+            displayedSource = block;
+            source.setTooltip(Tooltip.create(text(block ? "block_mode" : "air_mode")));
+        }
         boolean inverted = menu.isInverted();
         if (displayedInversion != null && displayedInversion == inverted) return;
         displayedInversion = inverted;
@@ -75,7 +86,7 @@ public class TemperatureSensorScreen extends AbstractContainerScreen<Temperature
     @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
         int color = THEME.UITextColor();
         graphics.drawString(font, title, 12, 10, color, THEME.isUITextShadow());
-        graphics.renderItem(thermometer, 12, 31);
+        graphics.renderItem(menu.measuresBlock() ? blockIcon : thermometer, 14, 31);
         graphics.drawString(font, String.format(Locale.ROOT, "%.1f °C", menu.getCurrent()),
                 42, 36, color, false);
         graphics.drawString(font, text("target_label"), 12, 64, color, false);
@@ -89,7 +100,7 @@ public class TemperatureSensorScreen extends AbstractContainerScreen<Temperature
         renderTooltip(graphics, mouseX, mouseY);
         if (isHovering(12, 58, 124, 20, mouseX, mouseY))
             graphics.renderTooltip(font, text("target"), mouseX, mouseY);
-        else if (isHovering(12, 30, 124, 19, mouseX, mouseY))
+        else if (isHovering(38, 30, 98, 19, mouseX, mouseY))
             graphics.renderTooltip(font, Component.translatable("gui.frostedheart.temperature_sensor.current",
                     String.format(Locale.ROOT, "%.1f", menu.getCurrent())), mouseX, mouseY);
         else if (isHovering(125, 90, 60, 20, mouseX, mouseY))

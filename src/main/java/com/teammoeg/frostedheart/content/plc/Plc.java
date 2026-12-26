@@ -138,7 +138,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     static int codeLimit() { return FHConfig.SERVER.plcMaxCodeLength.get(); }
 
     static void checkLength(String source) {
-        if (source.length() > codeLimit()) throw new ScriptException("代码超过 " + codeLimit() + " 字符");
+        if (source.length() > codeLimit()) throw new ScriptException("code_limit", codeLimit());
     }
 
     static int limit() { return FHConfig.SERVER.plcMaxInstructions.get() / 8 * 8; }
@@ -178,7 +178,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         try {
             return code.isBlank() ? null : ScriptProgram.compile(code);
         } catch (StackOverflowError tooDeep) {
-            throw new ScriptException("PLC 脚本嵌套过深");
+            throw new ScriptException("script_depth");
         }
     }
 
@@ -234,11 +234,11 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
             return;
         }
         var keys = ScriptExpression.path(this, path);
-        if (keys.size() != 2) throw new ScriptException("请用 PIN[index] 写入信号");
+        if (keys.size() != 2) throw new ScriptException("pin_write");
         int index;
         try { index = Integer.parseInt(keys.get(1)); }
-        catch (NumberFormatException invalid) { throw new ScriptException("PIN 下标必须是 0 到 31 的整数"); }
-        if (index < 0 || index >= 32) throw new ScriptException("PIN 下标必须在 0 到 31 之间");
+        catch (NumberFormatException invalid) { throw new ScriptException("pin_integer"); }
+        if (index < 0 || index >= 32) throw new ScriptException("pin_range");
         sample(index, Math.max(0, Math.min(15, (int) ScriptValues.number(value))));
         pending.set(index);
     }
@@ -252,7 +252,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     }
 
     public Tag callMethod(Tag receiver, String name, List<Tag> args) {
-        if (receiver == globals.get("PIN")) throw new ScriptException("请用 PIN[index] 读写");
+        if (receiver == globals.get("PIN")) throw new ScriptException("pin_access");
         return ScriptEnvironment.super.callMethod(receiver, name, args);
     }
 
@@ -276,6 +276,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     /** Refresh clean pins each tick. Budget exhaustion keeps the dirty overlay. */
     @Override public void tick() {
         if (level.isClientSide) return;
+        faces.refreshLinks(face -> PlcDisplay.refresh(this, face));
         buffer.share();
         if (!connected) {
             connected = true;

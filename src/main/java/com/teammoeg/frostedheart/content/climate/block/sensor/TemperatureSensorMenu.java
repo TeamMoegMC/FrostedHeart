@@ -25,7 +25,7 @@ public class TemperatureSensorMenu extends CBlockEntityMenu<TemperatureSensorBlo
             };
     private final CDataSlot<Float> target;
     private final CDataSlot<Float> current;
-    private final CDataSlot<Boolean> inverted;
+    private final CDataSlot<Boolean> inverted, measureBlock;
     private final CDataSlot<Integer> powered;
     private final Validator validity;
     public TemperatureSensorMenu(int id, Inventory inventory, TemperatureSensorBlockEntity entity) {
@@ -34,11 +34,13 @@ public class TemperatureSensorMenu extends CBlockEntityMenu<TemperatureSensorBlo
         target = TEMPERATURE_SLOT.create(this);
         current = TEMPERATURE_SLOT.create(this);
         inverted = CCustomMenuSlot.SLOT_BOOL.create(this);
+        measureBlock = CCustomMenuSlot.SLOT_BOOL.create(this);
         powered = CCustomMenuSlot.SLOT_INT.create(this);
         if (!getPlayer().level().isClientSide) {
             target.bind(entity::getTargetTemperature);
             current.bind(entity::getTemperature);
             inverted.bind(entity::isInverted);
+            measureBlock.bind(entity::measuresBlock);
             powered.bind(() -> entity.isPowered() ? 15 : 0);
         }
     }
@@ -46,6 +48,8 @@ public class TemperatureSensorMenu extends CBlockEntityMenu<TemperatureSensorBlo
     public float getTarget() { return target.getValue(); }
     public float getCurrent() { return current.getValue(); }
     public boolean isInverted() { return inverted.getValue(); }
+    public boolean measuresBlock() { return measureBlock.getValue(); }
+    public void toggleSource() { sendMessage(2, 0); }
     public int getPower() { return value(powered); }
     public void setTarget(float temperature) { sendMessage(0, temperature); }
     public void toggleInverted() { sendMessage(1, 0); }
@@ -56,5 +60,6 @@ public class TemperatureSensorMenu extends CBlockEntityMenu<TemperatureSensorBlo
         if (getPlayer().level().isClientSide || !stillValid(getPlayer())) return;
         if (id == 0) blockEntity.configure(Float.intBitsToFloat(value), blockEntity.isInverted());
         else if (id == 1) blockEntity.configure(blockEntity.getTargetTemperature(), !blockEntity.isInverted());
+        else if (id == 2) blockEntity.toggleSource();
     }
 }

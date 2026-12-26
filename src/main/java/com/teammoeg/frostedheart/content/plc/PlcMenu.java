@@ -28,7 +28,7 @@ public class PlcMenu extends CBlockEntityMenu<Plc> {
         channels = FHMenuSlots.PLC_CHANNELS_SLOT.create(this);
         if (!client) {
             source.bind(() -> channelData().contains("budget") ? plc.config.getString("code") : "");
-            error.bind(() -> channelData().contains("budget") ? plc.error : "PLC 配置过大或损坏，已停止同步");
+            error.bind(() -> channelData().contains("budget") ? plc.error : "gui.frostedheart.plc.error.sync");
             channels.bind(this::channelData);
         }
         line = addDataSlot(new DataSlot() {

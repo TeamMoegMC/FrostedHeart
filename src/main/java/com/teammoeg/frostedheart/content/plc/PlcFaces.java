@@ -8,7 +8,9 @@ import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** Server-only text ports. A reader always sees the preceding tick, in either tick order. */
@@ -53,9 +55,9 @@ final class PlcFaces {
 
     Tag call(String name, List<Tag> args, long tick, Function<Direction, String> neighbor) {
         if (args.size() != (name.equals("write") ? 2 : 1))
-            throw new ScriptException(name + ": invalid argument count");
+            throw new ScriptException("arguments", name);
         Direction face = Direction.byName(ScriptValues.text(args.get(0)));
-        if (face == null) throw new ScriptException("Expected north, south, east, west, up or down");
+        if (face == null) throw new ScriptException("direction");
         if (sampled != tick) {
             inputs.clear();
             sampled = tick;
@@ -74,8 +76,21 @@ final class PlcFaces {
         };
     }
 
+    private final EnumSet<Direction> changed = EnumSet.noneOf(Direction.class);
+
+    /** Drain before running the next scan, when committed text is visible to readers. */
+    void refreshLinks(Consumer<Direction> refresh) {
+        if (changed.isEmpty()) return;
+        for (Direction face : changed) refresh.accept(face);
+        changed.clear();
+    }
+
     void commit(long tick) {
-        pending.forEach((face, value) -> outputs.put(face, new Sample(tick, output(face, tick), value)));
+        pending.forEach((face, value) -> {
+            String previous = output(face, tick);
+            if (!previous.equals(value)) changed.add(face);
+            outputs.put(face, new Sample(tick, previous, value));
+        });
         pending.clear();
     }
 
@@ -104,6 +119,9 @@ final class PlcFaces {
     }
 
     void reset() {
+        outputs.forEach((face, sample) -> {
+            if (!sample.current().isEmpty()) changed.add(face);
+        });
         outputs.clear();
         links.clear();
         inputs.clear();

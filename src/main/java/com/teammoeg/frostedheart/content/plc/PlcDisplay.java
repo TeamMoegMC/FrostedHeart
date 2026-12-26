@@ -37,7 +37,6 @@ public final class PlcDisplay {
 
     private static final DisplaySource SOURCE = new DisplaySource() {
         @Override public Component getName() { return Component.translatable("gui.frostedheart.plc.display"); }
-        @Override public int getPassiveRefreshTicks() { return 4; }
         @Override public List<MutableComponent> provideText(DisplayLinkContext ctx, DisplayTargetStats stats) {
             if (!(ctx.getSourceBlockEntity() instanceof Plc plc)) return List.of();
             Direction face = ctx.blockEntity().getDirection().getOpposite();
@@ -45,6 +44,15 @@ public final class PlcDisplay {
             return Arrays.stream(text.split("\\n", -1)).limit(stats.maxRows()).map(Component::literal).toList();
         }
     };
+
+    /** Refresh only the link reading this port, respecting Create's redstone lock. */
+    static void refresh(Plc plc, Direction face) {
+        var level = plc.getLevel();
+        var pos = plc.getBlockPos().relative(face);
+        if (level.hasChunkAt(pos) && level.getBlockEntity(pos) instanceof DisplayLinkBlockEntity link
+                && link.getDirection() == face.getOpposite() && link.activeSource == SOURCE)
+            link.tickSource();
+    }
 
     public static void register() {
         AllDisplayBehaviours.assignBlock(AllDisplayBehaviours.register(FHMain.rl("plc_output"), SOURCE), FHBlocks.PLC.get());

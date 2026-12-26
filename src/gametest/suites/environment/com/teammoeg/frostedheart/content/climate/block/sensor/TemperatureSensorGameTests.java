@@ -68,6 +68,20 @@ public class TemperatureSensorGameTests {
         player.setPos(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5);
         var menu = new TemperatureSensorMenu(1, player.getInventory(), sensor);
         helper.assertTrue(menu.stillValid(player), "shared validator accepts nearby player");
+        helper.assertTrue(!sensor.measuresBlock(), "Default source is local air");
+        for (Direction face : Direction.values()) {
+            level.setBlockAndUpdate(pos, sensor.getBlockState().setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING, face));
+            BlockPos sample = pos.relative(face);
+            level.setBlockAndUpdate(sample, Blocks.MAGMA_BLOCK.defaultBlockState());
+            menu.receiveMessage((short) 2, 0);
+            helper.assertTrue(sensor.measuresBlock() && sensor.getTemperature() == WorldTemperature.getTempAtBlock(level, sample), "Facing " + face);
+            var copy = new TemperatureSensorBlockEntity(pos, sensor.getBlockState());
+            copy.load(sensor.saveWithoutMetadata());
+            helper.assertTrue(copy.measuresBlock(), "Block mode persists");
+            menu.receiveMessage((short) 2, 0);
+            helper.assertTrue(!sensor.measuresBlock() && sensor.getTemperature() == (float) WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS), "Return to air");
+            level.setBlockAndUpdate(sample, Blocks.AIR.defaultBlockState());
+        }
         player.setPos(pos.getX() + 9, pos.getY() + .5, pos.getZ() + .5);
         helper.assertTrue(!menu.stillValid(player), "shared validator rejects player outside eight blocks");
         float temperature = (float) WorldTemperature.getTempAtBlock(level, pos, SURROUNDINGS);

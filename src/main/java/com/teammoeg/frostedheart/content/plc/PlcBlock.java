@@ -3,7 +3,6 @@ package com.teammoeg.frostedheart.content.plc;
 import com.teammoeg.chorda.block.CBlock;
 import com.teammoeg.chorda.block.CEntityBlock;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkHooks;
 import net.minecraft.core.BlockPos;
@@ -28,7 +27,7 @@ public class PlcBlock extends CBlock implements CEntityBlock<Plc> {
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
         if (player instanceof ServerPlayer server && level.getBlockEntity(pos) instanceof Plc plc) {
             NetworkHooks.openScreen(server, new SimpleMenuProvider(
-                    (id, inventory, owner) -> new PlcMenu(id, inventory, plc), Component.literal("PLC")), pos);
+                    (id, inventory, owner) -> new PlcMenu(id, inventory, plc), getName()), pos);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

@@ -456,7 +456,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             PlcApply.send(menu.getBlock().getBlockPos(), draft);
             status = "";
             notifyUser(tr("submitted"));
-        } catch (RuntimeException e) { noticeUntil=0; status=PlcSource.message(e); }
+        } catch (RuntimeException e) { noticeUntil=0; status=PlcSource.diagnostic(PlcSource.message(e)).getString(); }
     }
     private void copy() {
         try {
@@ -468,7 +468,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             NbtIo.writeCompressed(PlcSource.pack(data),bytes);
             minecraft.keyboardHandler.setClipboard("PLC1:"+Base64.getEncoder().encodeToString(bytes.toByteArray()));
             notifyUser(tr("copied"));
-        } catch (Exception e) { noticeUntil=0; status=PlcSource.message(e); }
+        } catch (Exception e) { noticeUntil=0; status=PlcSource.diagnostic(PlcSource.message(e)).getString(); }
     }
     private void paste() {
         try {
@@ -489,7 +489,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             var path = minecraft.gameDirectory.toPath().resolve("plc-api.html");
             Files.writeString(path, PlcHelp.html());
             Util.getPlatform().openFile(path.toFile());
-        } catch (Exception e) { noticeUntil=0; status=PlcSource.message(e); }
+        } catch (Exception e) { noticeUntil=0; status=PlcSource.diagnostic(PlcSource.message(e)).getString(); }
     }
     private int left(int i) { return x + 33 + i / 2 % 4 * 67 + i % 2 * 18; }
     private int top(int i) { return y + 32 + i / 8 * 21; }
@@ -552,9 +552,9 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
     }
 
     private String message() {
-        if (draft == null) return menu.error().isEmpty() ? tr("loading") : menu.error();
+        if (draft == null) return menu.error().isEmpty() ? tr("loading") : PlcSource.diagnostic(menu.error()).getString();
         if (Util.getMillis() < noticeUntil) return notice;
-        if (!menu.error().isEmpty()) return menu.error();
+        if (!menu.error().isEmpty()) return PlcSource.diagnostic(menu.error()).getString();
         String mode = !menu.hasProgram() ? tr("empty") : menu.paused() ? tr("paused") : tr("running");
         return status.isEmpty() ? mode : mode + " (" + status + ")";
     }

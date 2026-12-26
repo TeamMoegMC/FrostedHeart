@@ -2,6 +2,7 @@ package com.teammoeg.frostedheart.content.plc;
 
 import com.teammoeg.chorda.kscript.ScriptException;
 import net.minecraft.nbt.*;
+import net.minecraft.network.chat.Component;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -12,13 +13,33 @@ final class PlcSource {
     private static final int PART = 30000;
     private static final int MAX_BYTES = 2 * 1024 * 1024;
 
-    /** Only expose diagnostics produced by the script or its parser. */
+    private static final String PREFIX = "gui.frostedheart.plc.error.";
+
+    /** Keep the key, source location and up to two literal arguments in the existing string slot. */
     static String message(Throwable failure) {
-        if (failure instanceof ScriptException) return message(failure.getMessage());
         if (failure instanceof com.teammoeg.chorda.util.parsereader.ParseReaderException
-                && failure.getCause() instanceof ScriptException) return message(failure.getMessage());
-        if (failure instanceof java.util.regex.PatternSyntaxException) return "正则表达式格式错误";
-        return "内部错误";
+                && failure.getCause() instanceof ScriptException) failure = failure.getCause();
+        if (failure instanceof ScriptException script) {
+            var fields = new java.util.StringJoiner("\t").add(PREFIX + script.key).add(field(script.location()));
+            for (String argument : script.arguments) fields.add(field(argument));
+            return message(fields.toString());
+        }
+        if (failure instanceof java.util.regex.PatternSyntaxException) return PREFIX + "regex";
+        return PREFIX + "internal";
+    }
+
+    private static String field(String value) {
+        return value.length() > 144 ? value.substring(0, 143).replace('\t', ' ') + "…" : value.replace('\t', ' ');
+    }
+
+    /** Resolve only at display time. Older saves contain plain text. */
+    static Component diagnostic(String text) {
+        if (!text.startsWith(PREFIX)) return Component.literal(text);
+        String[] fields = text.split("\t", -1);
+        Object[] args = fields.length <= 2 ? new Object[0] : Arrays.copyOfRange(fields, 2, fields.length);
+        Component detail = Component.translatable(fields[0], args);
+        return fields.length > 1 && !fields[1].isEmpty()
+                ? Component.translatable(PREFIX + "location", detail, fields[1]) : detail;
     }
 
     static String message(String text) {
@@ -27,7 +48,7 @@ final class PlcSource {
 
     // Full menu also carries up to 3 * 262144 source bytes plus a short diagnostic.
     static CompoundTag channels(CompoundTag config) {
-        if (config.getString("code").length() > 262144) throw new IllegalArgumentException("PLC 源码超过同步上限");
+        if (config.getString("code").length() > 262144) throw new ScriptException("source");
         var result = new CompoundTag();
         result.putInt("budget", config.getInt("budget"));
         for (int i = 0; i < 64; i++) {
@@ -37,7 +58,7 @@ final class PlcSource {
         try {
             var buffer = new ByteArrayOutputStream();
             NbtIo.write(result, new DataOutputStream(buffer));
-            if (buffer.size() > 128 * 1024) throw new ScriptException("PLC 频道数据超过 128 KiB");
+            if (buffer.size() > 128 * 1024) throw new ScriptException("channels");
             // Check the decoder's allocation quota too, including many tiny tags.
             read(buffer.toByteArray(), 1024 * 1024);
             return result;
@@ -49,7 +70,7 @@ final class PlcSource {
     private static CompoundTag read(byte[] bytes, int quota) throws IOException {
         var input = new DataInputStream(new ByteArrayInputStream(bytes));
         var tag = NbtIo.read(input, new NbtAccounter(quota));
-        if (tag == null || input.available() != 0) throw new IOException("PLC 配置格式错误");
+        if (tag == null || input.available() != 0) throw new ScriptException("format");
         return tag;
     }
 
@@ -87,7 +108,7 @@ final class PlcSource {
             var buffer = new ByteArrayOutputStream();
             NbtIo.write(pack(config), new DataOutputStream(buffer));
             byte[] bytes = buffer.toByteArray();
-            if (bytes.length > MAX_BYTES) throw new ScriptException("PLC 配置超过 2 MiB");
+            if (bytes.length > MAX_BYTES) throw new ScriptException("size");
             for (int offset = 0; offset < bytes.length; offset += PART) {
                 int end = Math.min(offset + PART, bytes.length);
                 var part = new CompoundTag();
@@ -109,7 +130,7 @@ final class PlcSource {
             if (!part.contains("part", Tag.TAG_BYTE_ARRAY) || !part.contains("offset", Tag.TAG_INT)
                     || !part.contains("last", Tag.TAG_BYTE)) {
                 bytes = new ByteArrayOutputStream();
-                throw new IllegalArgumentException("PLC 配置分包格式错误");
+                throw new ScriptException("fragment");
             }
             int offset = part.getInt("offset");
             if (offset == 0) bytes.reset();
@@ -117,13 +138,13 @@ final class PlcSource {
             if (offset != bytes.size() || data.length == 0 || data.length > PART || offset + data.length > MAX_BYTES
                     || (!part.getBoolean("last") && data.length != PART)) {
                 bytes = new ByteArrayOutputStream();
-                throw new IllegalArgumentException("PLC 配置分包错误");
+                throw new ScriptException("sequence");
             }
             bytes.writeBytes(data);
             if (!part.getBoolean("last")) return null;
             try {
                 var config = unpack(read(bytes.toByteArray(), MAX_BYTES));
-                if (!config.contains("code", Tag.TAG_STRING)) throw new IOException("PLC 缺少源码");
+                if (!config.contains("code", Tag.TAG_STRING)) throw new ScriptException("missing");
                 return config;
             } catch (IOException ex) {
                 throw new UncheckedIOException(ex);

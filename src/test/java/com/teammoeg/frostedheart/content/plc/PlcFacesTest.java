@@ -24,6 +24,27 @@ public final class PlcFacesTest implements ScriptEnvironment {
         return result.value().map(ScriptValues::text).orElse("");
     }
     public static void main(String[] args) {
+        var display = new PlcFacesTest();
+        var notifications = new java.util.ArrayList<Direction>();
+        display.run("write('up', 'A'); write('down', '');");
+        display.tick++;
+        display.faces.refreshLinks(notifications::add);
+        assert notifications.equals(List.of(Direction.UP));
+        notifications.clear();
+        display.run("write('up', 'B'); write('up', 'A');");
+        display.tick++;
+        display.faces.refreshLinks(notifications::add);
+        assert notifications.isEmpty();
+        display.run("write('up', 'B');");
+        display.tick++;
+        display.faces.refreshLinks(notifications::add);
+        assert notifications.equals(List.of(Direction.UP));
+        notifications.clear();
+        display.faces.reset();
+        display.faces.refreshLinks(notifications::add);
+        display.faces.refreshLinks(notifications::add);
+        assert notifications.equals(List.of(Direction.UP));
+
         var a = new PlcFacesTest();
         var b = new PlcFacesTest();
         a.other = b;

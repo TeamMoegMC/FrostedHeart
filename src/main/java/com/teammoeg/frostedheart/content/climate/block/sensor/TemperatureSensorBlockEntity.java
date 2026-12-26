@@ -19,6 +19,16 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 public class TemperatureSensorBlockEntity extends CBlockEntity implements MenuProvider, CTickableBlockEntity {
     private float targetTemperature;
     private boolean inverted;
+    private boolean measureBlock;
+
+    public boolean measuresBlock() { return measureBlock; }
+
+    /** Immediately recompute the output when the sample source changes. */
+    public void toggleSource() {
+        measureBlock = !measureBlock;
+        setChanged();
+        refresh();
+    }
     private float temperature;
     private int ticks;
     public TemperatureSensorBlockEntity(BlockPos pos, BlockState state) {
@@ -40,7 +50,9 @@ public class TemperatureSensorBlockEntity extends CBlockEntity implements MenuPr
     }
     private void refresh() {
         if (level == null || level.isClientSide) return;
-        temperature = (float) WorldTemperature.getTempAtBlock(level, worldPosition, WorldTemperature.BlockTemperatureUse.SURROUNDINGS);
+        temperature = measureBlock
+                ? WorldTemperature.getTempAtBlock(level, worldPosition.relative(getBlockState().getValue(BlockStateProperties.FACING)))
+                : (float) WorldTemperature.getTempAtBlock(level, worldPosition, WorldTemperature.BlockTemperatureUse.SURROUNDINGS);
         boolean powered = inverted ? temperature < targetTemperature : temperature >= targetTemperature;
         if (powered != isPowered()) {
             level.setBlock(worldPosition, getBlockState().setValue(BlockStateProperties.POWERED, powered), 3);
@@ -51,11 +63,13 @@ public class TemperatureSensorBlockEntity extends CBlockEntity implements MenuPr
     }
     @Override public void writeCustomNBT(CompoundTag tag, boolean descPacket) {
         tag.putFloat("TargetTemperature", targetTemperature);
+        tag.putBoolean("MeasureBlock", measureBlock);
         tag.putBoolean("Inverted", inverted);
     }
     @Override public void readCustomNBT(CompoundTag tag, boolean descPacket) {
         float target = tag.getFloat("TargetTemperature");
         targetTemperature = Float.isFinite(target) ? target : 0;
+        measureBlock = tag.getBoolean("MeasureBlock");
         inverted = tag.getBoolean("Inverted");
         ticks = 0;
     }
