@@ -2078,7 +2078,7 @@
   "gui.frostedheart.town_manager.building_recovery": "Building records awaiting recovery or retained: %s",
   "gui.frostedheart.town_manager.pending_house": "Housing awaiting recovery: %s",
   "gui.frostedheart.town_manager.recovery_position_unknown": "Position unavailable",
-  "block.frostedheart.temperature_sensor": "Temperature Sensor",
+  "block.frostedheart.temperature_sensor": "Air Thermometer",
   "gui.frostedheart.temperature_sensor.target": "Target temperature (°C)",
   "gui.frostedheart.temperature_sensor.apply": "Apply",
   "gui.frostedheart.temperature_sensor.normal": "Inversion off: emits redstone strength 15 at or above the target temperature; emits no signal below it.\nClick to enable inversion.",

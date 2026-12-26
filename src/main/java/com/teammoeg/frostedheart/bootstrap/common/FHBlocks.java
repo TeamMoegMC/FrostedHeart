@@ -2541,7 +2541,7 @@ public class FHBlocks {
                     .tag(FHTags.Blocks.METAL_MACHINES.tag)
                     .blockstate(FHBlockStateGen.existed())
                     .item().model(existingItemModel()).build()
-                    .lang("Temperature Sensor").register();
+                    .lang("Air Thermometer").register();
 
     public static final BlockEntry<WarehouseLevelEmitterBlock> WAREHOUSE_LEVEL_EMITTER =
             REGISTRATE.block("warehouse_level_emitter", WarehouseLevelEmitterBlock::new)

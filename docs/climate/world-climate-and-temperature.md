@@ -1,7 +1,7 @@
 # 世界气候与环境温度
 
 - Status: `Current`
-- Last verified: `2026-11-20`（第5、8节和温度传感器小节的取温接口），`2026-11-19`（统一背景、材料读数、固体接触与相变），`2026-11-17`（第7节：能量塔中心额外5°C、到边缘归零的平滑增温及消费者接线）；`2026-11-15`（第4–6节：连续海拔、覆盖层气候滞后、逐格热场背景；`2026-11-08`红外接收驱动分片、渐进GPU显示、真实双客户端限速与单慢观察者；`2026-11-07`核对编码去重与窗口重叠；`2026-11-06`核对区域退出；`2026-11-05`核对预报栏和同步接线）
+- Last verified: `2026-11-20`（第5、8节和气温计小节的取温接口），`2026-11-19`（统一背景、材料读数、固体接触与相变），`2026-11-17`（第7节：能量塔中心额外5°C、到边缘归零的平滑增温及消费者接线）；`2026-11-15`（第4–6节：连续海拔、覆盖层气候滞后、逐格热场背景；`2026-11-08`红外接收驱动分片、渐进GPU显示、真实双客户端限速与单慢观察者；`2026-11-07`核对编码去重与窗口重叠；`2026-11-06`核对区域退出；`2026-11-05`核对预报栏和同步接线）
 - Scope: 逻辑气候时钟、长期事件、局部白幕、覆盖层气候滞后、自然/mesh/analytic 温度合成、红外视野、方块状态消费者
 - Primary code anchors: `WorldClockSource`, `WorldClimate`, `CoveredClimateHistory`, `ClimateCover`, `ClimateCoverColumns`, `LevelChunkMixin_ClimateCover`, `NaturalProfile`, `MinecraftEnvironmentCapture.naturalProfile`, `ClimateEventModel`, `ClimateEventTrack`, `InterpolationClimateEvent`, `WhiteCurtainDescriptor`, `WhiteCurtainFieldModel`, `WhiteCurtainInfo`, `WorldTemperature.getTempAtBlock/naturalAir`, `ThermalAnalyticField`, `ThermalAnalyticFieldIndex`, `MinecraftThermalInput.sampleAirTemperature`, `MinecraftThermalInput.captureInfraredSnapshot`, `BlockScanner.RoomData.calculateTemperature`, `TownThermalProjection`, `MinecraftThermalInput.sampleWeightedAirTemperature`, `InfraredViewRenderer`
 
@@ -176,7 +176,7 @@ float位），不进入网络包；`addInitTempEvent` 清空历史。没有历�
 
 | 入口 | 用途与结果 |
 |---|---|
-| `getTempAtBlock(level, pos, SURROUNDINGS)` | 降雪和冰体热裂按当地空气判断。红石温度传感器用它控制环境气温，背包蓄热物品用它与空气换热。`SURROUNDINGS` 来自 `WorldTemperature.BlockTemperatureUse`。 |
+| `getTempAtBlock(level, pos, SURROUNDINGS)` | 降雪和冰体热裂按当地空气判断。气温计用它读取本格气温并控制红石输出，背包蓄热物品用它与空气换热。`SURROUNDINGS` 来自 `WorldTemperature.BlockTemperatureUse`。 |
 | `getTempAtBlock(level, pos, PHASE_CHANGE)` | 冰体相变、生长和滴水读取材料温度。确实没有记录的已加载材料采用位置环境估算，归属待发布或存档不匹配时返回 `NaN` 并等待下次采样。 |
 | `getTempAtBlock(level, pos, materialSample)` | 与两参数入口取同一个温度。土壤温度计用 `MaterialSample.Source` 标明读数来自材料记录（`LIVE` 或 `STORED`）还是当地环境气温（`UNAVAILABLE` 表示没有可读材料记录）。 |
 | `getTempAtBlock(serverLevel, pos, biomeView)` | 城镇按室内坐标取环境温度，通过 `LoadedTownWorld` 查询群系，服务端世界提供覆盖、海拔、维度与热场。 |
@@ -189,7 +189,7 @@ float位），不进入网络包；`addInitTempEvent` 清空历史。没有历�
 T_natural = max(absoluteZero, D + B + A + C_c)
 ```
 
-空气与材料共用自然背景。`C_c` 是覆盖层影响下到达该处的气候温差，单位 K。位置读数采用完整的 `C_c`。旧配置 `blockMaximumClimateAffection` 和 `blockHeatApplicationMultiplier` 已移除。空气探针与传感器使用同一无随机扰动的环境查询。
+空气与材料共用自然背景。`C_c` 是覆盖层影响下到达该处的气候温差，单位 K。位置读数采用完整的 `C_c`。旧配置 `blockMaximumClimateAffection` 和 `blockHeatApplicationMultiplier` 已移除。空气探针与气温计使用同一无随机扰动的环境查询。
 
 **热场的自然背景。** 固定温场在每一格保存绝对焓，但只模拟相对自然背景的扰动：每个被捕获的方块
 （空气和材料都一样）都有自己的背景 `T_natural_air`，各种换热都按“与各自背景之差”计算，静止时每格停在
@@ -454,14 +454,14 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 
 `WorldTemperature.worldCache` 和 `biomeCache` 分别按 `Level` 和 `Biome` 缓存数据配方结果。当前数据重载监听器会替换 `WorldTempData.cacheList`/`BiomeTempData.cacheList`，但源码中没有调用 `WorldTemperature.clear()`；已缓存的维度和群系值可能在 `/reload` 后继续沿用到进程或对应对象生命周期结束。
 
-## 温度传感器（2026-11-16）
+## 气温计（2026-11-16）
 
 - Status: `Current`（实现已核对，验证结果见开发日记）
-- Last verified: `2026-11-20`（取温接口），`2026-11-16`（客户端界面与操作）
+- Last verified: `2026-12-26`（气温计名称），`2026-11-20`（取温接口），`2026-11-16`（客户端界面与操作）
 - Scope: `frostedheart:temperature_sensor` 方块、菜单、保存、红石与配方。
 - Code anchors: `TemperatureSensorBlock`, `TemperatureSensorBlockEntity`, `TemperatureSensorMenu`, `TemperatureSensorScreen`, `WorldTemperature.getTempAtBlock`。
 
-传感器通过 `WorldTemperature.getTempAtBlock(level, worldPosition, SURROUNDINGS)` 在自身坐标读取环境气温，包含可用的空气数据、自然背景回退和局部解析热场。空气与外壳因热容或接触导热产生温差时，界面和红石输出以气温为准。摄氏目标温度默认为 `0`，支持负值和小数。主手右键（不潜行）打开 GUI，输入目标值后点击“应用”；模式按钮切换正常/反转。界面显示当前温度与输出强度。
+气温计通过 `WorldTemperature.getTempAtBlock(level, worldPosition, SURROUNDINGS)` 在自身坐标读取环境气温，包含可用的空气数据、自然背景回退和局部解析热场。空气与外壳因热容或接触导热产生温差时，界面和红石输出以气温为准。摄氏目标温度默认为 `0`，支持负值和小数。主手右键（不潜行）打开 GUI，输入目标值后点击“应用”；模式按钮切换正常/反转。界面显示当前温度与输出强度。
 
 服务端首次 tick 和随后每 20 tick 采样一次，修改配置立即采样。正常模式 `T >= target` 输出 15，反转模式 `T < target` 输出 15，其余输出 0。六面均提供强、弱红石信号。输出变化和拆除会通知邻居。区块卸载期间不采样，重新加载后首次 tick 重算。此比较不设置回差。
 
@@ -471,13 +471,13 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 
 验证入口：`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_temperature_sensor -PgameTestDirectory=build/temperature-sensor-gametest`。2026-11-16 已通过真实图形客户端创造世界验收：实际右键放置、打开 GUI、输入并应用 -12.5℃、切换反转、关闭重开后保留设置；默认外观和界面已截取原始 1280×720 游戏帧。详见 `diary/2026-11-16_15-07-00_temperature-sensor-client-acceptance.md`。
 
-### 传感器实现复用（2026-11-16）
+### 气温计实现复用（2026-11-16）
 
 `TemperatureSensorBlock` 复用 `CGuiBlock` / `CEntityBlock` 的 GUI 打开、方块实体工厂与 tick 分发；实体使用 `CBlockEntity.readCustomNBT/writeCustomNBT` 和 `CTickableBlockEntity`，配置字段名和存档格式不变。菜单使用 `CBlockEntityMenu`、其 `buildValidator` 提供的实体存在/同维度/8 格距离检查、`CBaseMenu.getPlayer/sendMessage(int,float)`、`CCustomMenuSlot.SLOT_BOOL/SLOT_INT` 与 `MultipleDataSlotConverter`。没有新建网络通道或保存文件。
 
-温度读数的双 16 位属性转换仍是本方块的薄适配：现有 `CCustomMenuSlot.SLOT_FLOAT` 只占一个属性，当前 `ClientboundContainerSetDataPacket` 使用 `writeShort/readShort`，不能完整携带 IEEE float 位模式。界面继续复用 `AbstractContainerScreen`、`EditBox`、`Button`；CUI `RealBox` 需要 `UIElement`/CUI screen adapter，不能直接替换当前原版控件。注册沿用 `REGISTRATE`、`FHBlockEntityTypes.makeType`、`FHMenuTypes.register`、`MenuScreens.register`。红石六面输出和传播没有找到匹配的仓库通用基类：`WarehouseLevelEmitterBlock` 绑定仓库授权/城镇行为，`CBlockEntity.syncData` 只更新中心邻居，不包含强充能经实体方块传播所需的外围通知，因此保留传感器的简短方块状态输出实现。
+温度读数的双 16 位属性转换仍是本方块的薄适配：现有 `CCustomMenuSlot.SLOT_FLOAT` 只占一个属性，当前 `ClientboundContainerSetDataPacket` 使用 `writeShort/readShort`，不能完整携带 IEEE float 位模式。界面继续复用 `AbstractContainerScreen`、`EditBox`、`Button`；CUI `RealBox` 需要 `UIElement`/CUI screen adapter，不能直接替换当前原版控件。注册沿用 `REGISTRATE`、`FHBlockEntityTypes.makeType`、`FHMenuTypes.register`、`MenuScreens.register`。红石六面输出和传播没有找到匹配的仓库通用基类：`WarehouseLevelEmitterBlock` 绑定仓库授权/城镇行为，`CBlockEntity.syncData` 只更新中心邻居，不包含强充能经实体方块传播所需的外围通知，因此保留气温计的简短方块状态输出实现。
 
-### 传感器原版风格界面（2026-11-16）
+### 气温计原版风格界面（2026-11-16）
 
 `TemperatureSensorScreen` 使用 196×124 的紧凑布局，直接调用 Chorda `VanillaTheme.INSTANCE.drawUIBackground` 和主题文字配色/阴影设置，不改变 `AbstractContainerScreen`、菜单、数据槽或消息。`Theme` 绘制接口接受 `GuiGraphics` 与坐标，不依赖 `UIElement`，因此可用于原版容器屏幕；这是主题绘制层复用，不会接入 CUI 元素树或其自动主题继承。
 

@@ -1,7 +1,7 @@
-"""方块的像素贴图与模型（16 像素）：城镇建筑核心、物流与仓库设备、温度传感器、实验台与实验桌。逐像素绘制，JSON 由代码生成。
+"""方块的像素贴图与模型（16 像素）：城镇建筑核心、物流与仓库设备、气温计、实验台与实验桌。逐像素绘制，JSON 由代码生成。
 
 Pixel textures and block models, 16 px at one pixel per model unit: the town building cores, the warehouse and
-logistics devices, the temperature sensor, and the frostedresearch experiment table and bench. Textures are drawn
+logistics devices, the air thermometer, and the frostedresearch experiment table and bench. Textures are drawn
 pixel by pixel with Pillow; the model, blockstate and item model JSON is generated alongside:
 
     python3 Scripts/block_art/build.py              # every piece, plus overview.png, into build/art-preview/block_art/

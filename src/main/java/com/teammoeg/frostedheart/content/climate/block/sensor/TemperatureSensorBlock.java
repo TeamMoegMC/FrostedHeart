@@ -19,9 +19,9 @@ import net.minecraft.world.level.block.state.properties.DirectionProperty;
 
 public class TemperatureSensorBlock extends CGuiBlock<TemperatureSensorBlockEntity> {
     /**
-     * 表盘朝向的一侧；在此之前放下的传感器朝北。
+     * 表盘朝向。旧存档中未记录朝向的气温计默认朝北。
      * <p>
-     * The side the dial faces; sensors placed before it face north.
+     * The dial faces north for air thermometers saved before facing was recorded.
      */
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
 

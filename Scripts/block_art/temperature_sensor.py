@@ -1,7 +1,7 @@
-"""Temperature sensor: a full block in the device family that gives a redstone signal when its temperature passes the
+"""The air thermometer is a full block that gives a redstone signal when the air temperature reaches the
 set mark (or falls under it, inverted).
 
-The front is a mercury thermometer on an enamel scale plate under the redstone lamp: while the sensor gives its signal
+The front is a mercury thermometer on an enamel scale plate under the redstone lamp: while the thermometer gives its signal
 (powered=true) the lamp glows and the mercury stands high; while it does not, the lamp is dark and the mercury low.
 A full block, so that redstone dust and other blocks meet it on every side; its body is the logistics devices' one.
 """
