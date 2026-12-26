@@ -1,0 +1,1068 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>内测反馈工单</title>
+<style>
+:root {
+  --bg: #f3f4f6; --panel: #ffffff; --panel2: #f9fafb; --line: #e1e4e8; --line2: #eceef1;
+  --text: #1c2127; --muted: #66707b; --faint: #98a0a9; --accent: #2f6bdb; --accent-bg: #e8effc;
+  --sel: #e9f0fc; --hover: #f2f4f7; --mark: #ffec8a; --code-bg: #f0f2f4;
+  --c-new: #2563eb; --c-doing: #c2610c; --c-wait: #7c3aed; --c-fixed: #15803d; --c-answered: #0f766e; --c-closed: #6b7280;
+  --p-urgent: #dc2626; --p-high: #ea580c; --p-normal: transparent; --p-low: transparent;
+  --err: #c0262d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121417; --panel: #191c20; --panel2: #1d2025; --line: #2a2e34; --line2: #23272c;
+    --text: #e3e6ea; --muted: #929aa4; --faint: #69717a; --accent: #6ea3ff; --accent-bg: #1c293d;
+    --sel: #1e2a3b; --hover: #1f2328; --mark: #6b5900; --code-bg: #24282e;
+    --c-new: #7ea9ff; --c-doing: #f0a254; --c-wait: #b598ff; --c-fixed: #61cf88; --c-answered: #50c8ba; --c-closed: #959ca5;
+    --err: #ff7b80;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; display: grid; grid-template-rows: auto 1fr; background: var(--bg); color: var(--text);
+  font: 13px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* top bar */
+.top {
+  display: flex; align-items: center; gap: 14px; padding: 9px 16px; background: var(--panel);
+  border-bottom: 1px solid var(--line); position: relative;
+}
+.brand { font-weight: 650; font-size: 14px; white-space: nowrap; }
+.brand small { font-weight: 400; color: var(--muted); margin-left: 8px; font-size: 12px; }
+.search {
+  flex: 1; max-width: 560px; display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 30px;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 7px;
+}
+.search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+.search input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; min-width: 0; }
+.search kbd, .hint kbd {
+  font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--faint); border: 1px solid var(--line);
+  border-radius: 4px; padding: 0 5px; background: var(--panel);
+}
+.sync { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--muted); white-space: nowrap; font-size: 12px; }
+.sync .err { color: var(--err); max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
+.btn {
+  border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 3px 10px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text);
+}
+.btn:hover { background: var(--hover); }
+.btn:disabled { opacity: .55; cursor: default; }
+.btn svg { width: 13px; height: 13px; }
+.spin svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.progress { position: absolute; left: 0; bottom: -1px; height: 2px; background: var(--accent); transition: width .3s; }
+.filter-toggle { display: none; }
+
+/* layout */
+main { display: grid; grid-template-columns: 228px minmax(340px, 440px) minmax(0, 1fr); min-height: 0; }
+.filters, .list, .detail { overflow: auto; min-height: 0; }
+.filters { padding: 12px 10px 24px; border-right: 1px solid var(--line); }
+.list { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+.detail { background: var(--panel); }
+
+/* filters */
+.group { margin-bottom: 16px; }
+.group h4 {
+  margin: 0 0 4px; padding: 0 6px; font-size: 11px; font-weight: 600; color: var(--faint); letter-spacing: .04em;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.group h4 button { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 11px; padding: 0; font-weight: 400; }
+.presets { display: flex; gap: 4px; padding: 0 2px; margin-bottom: 14px; }
+.presets button {
+  flex: 1; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 4px 0; cursor: pointer; font-size: 12px;
+}
+.presets button.on { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.presets button span { color: var(--muted); font-weight: 400; margin-left: 3px; }
+.presets button.on span { color: inherit; }
+.facet {
+  display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; text-align: left;
+  padding: 3px 6px; border-radius: 5px; cursor: pointer; font-size: 12.5px;
+}
+.facet:hover { background: var(--hover); }
+.facet.on { background: var(--sel); }
+.facet .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.facet .n { color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.facet.zero { opacity: .45; }
+.check {
+  width: 13px; height: 13px; border-radius: 3px; border: 1.5px solid var(--faint); flex: none; display: grid; place-items: center;
+}
+.facet.on .check { background: var(--accent); border-color: var(--accent); }
+.facet.on .check::after { content: ""; width: 6px; height: 3px; border: 1.6px solid #fff; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c); }
+.more { border: 0; background: none; color: var(--accent); cursor: pointer; font-size: 12px; padding: 3px 6px; }
+.reset { width: 100%; }
+
+/* list */
+.list-head {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 8px 14px;
+  background: var(--panel); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px;
+}
+.list-head select {
+  margin-left: auto; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+  border-radius: 5px; padding: 2px 4px;
+}
+.item {
+  padding: 9px 14px 9px 12px; border-bottom: 1px solid var(--line2); border-left: 3px solid var(--pc, transparent);
+  cursor: pointer; scroll-margin-top: 40px;
+}
+.item:hover { background: var(--hover); }
+.item.sel { background: var(--sel); }
+.item .t {
+  font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.item .m { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+.item .labels { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; flex: 1; color: var(--faint); }
+.item .when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.item .who { white-space: nowrap; max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+.pill {
+  --c: var(--c-closed); display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 9px; font-size: 11px;
+  font-weight: 550; white-space: nowrap; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent);
+}
+.s-new { --c: var(--c-new); } .s-doing { --c: var(--c-doing); } .s-wait { --c: var(--c-wait); }
+.s-fixed { --c: var(--c-fixed); } .s-answered { --c: var(--c-answered); } .s-closed { --c: var(--c-closed); }
+.prio { font-size: 11px; font-weight: 600; white-space: nowrap; }
+.prio-urgent { color: var(--p-urgent); } .prio-high { color: var(--p-high); }
+.prio-normal, .prio-low { color: var(--muted); font-weight: 450; }
+.stale { color: var(--faint); font-size: 11px; }
+mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1px; }
+.empty, .loading { color: var(--faint); padding: 40px 20px; text-align: center; }
+
+/* detail */
+.d-wrap { max-width: 920px; padding: 18px 28px 60px; }
+.d-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.d-bar .id {
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--line); background: var(--panel2);
+  border-radius: 5px; padding: 1px 7px; cursor: pointer; color: var(--muted);
+}
+.d-bar .id:hover { color: var(--text); }
+.d-bar .tools { margin-left: auto; display: flex; gap: 6px; }
+.d-wrap h1 { font-size: 19px; line-height: 1.4; margin: 10px 0 14px; font-weight: 650; }
+.meta {
+  display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 6px 14px; padding: 12px 14px; background: var(--panel2);
+  border: 1px solid var(--line2); border-radius: 8px; font-size: 12.5px;
+}
+.meta dt { color: var(--faint); white-space: nowrap; }
+.meta dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.meta .wide { grid-column: 2 / -1; }
+.meta dt.w { grid-column: 1; }
+.chip {
+  display: inline-block; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 0 8px;
+  margin: 0 4px 3px 0; font-size: 11.5px; cursor: pointer; color: var(--text);
+}
+.chip:hover { border-color: var(--accent); color: var(--accent); }
+.unset { color: var(--faint); }
+.outline {
+  display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 14px 0 0; padding: 8px 0 0; border-top: 1px dashed var(--line);
+  font-size: 12px;
+}
+.outline a { color: var(--muted); border-radius: 4px; padding: 1px 6px; background: var(--panel2); border: 1px solid var(--line2); }
+.outline a:hover { color: var(--accent); text-decoration: none; }
+.outline a.h3 { font-size: 11.5px; color: var(--faint); }
+
+/* markdown */
+.md { margin-top: 18px; font-size: 13.5px; line-height: 1.72; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { line-height: 1.4; margin: 24px 0 8px; font-weight: 650; scroll-margin-top: 12px; }
+.md h1 { font-size: 17px; } .md h2 { font-size: 15.5px; padding-bottom: 5px; border-bottom: 1px solid var(--line2); }
+.md h3 { font-size: 14px; } .md h4, .md h5, .md h6 { font-size: 13.5px; color: var(--muted); }
+.md p { margin: 8px 0; }
+.md ul, .md ol { margin: 6px 0; padding-left: 22px; }
+.md li { margin: 3px 0; }
+.md li > p { margin: 3px 0; }
+.md li > ul, .md li > ol { margin: 2px 0; }
+.md code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+.md pre { background: var(--code-bg); padding: 10px 12px; border-radius: 7px; overflow: auto; }
+.md pre code { background: none; padding: 0; font-size: 12px; line-height: 1.55; }
+.md blockquote { margin: 8px 0; padding: 2px 12px; border-left: 3px solid var(--line); color: var(--muted); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
+.md table { border-collapse: collapse; margin: 10px 0; font-size: 12.5px; display: block; overflow: auto; max-width: 100%; }
+.md th, .md td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; }
+.md th { background: var(--panel2); font-weight: 600; white-space: nowrap; }
+.md img { max-width: 100%; }
+.md a.tref { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.md a.tref .ttl { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; color: var(--muted); }
+.pill-btn { border: 0; cursor: pointer; }
+.pill-btn:hover { box-shadow: 0 0 0 1px var(--c); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.btn.primary:hover { background: var(--accent); filter: brightness(1.07); }
+.edit {
+  margin: 12px 0 0; padding: 14px; border: 1px solid var(--accent); border-radius: 9px; background: var(--panel2);
+  display: grid; gap: 10px; box-shadow: 0 0 0 3px var(--accent-bg);
+}
+.edit label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; }
+.edit input, .edit select {
+  font: inherit; font-size: 13px; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 5px 8px; min-width: 0; height: 30px;
+}
+.edit input:focus, .edit select:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+.edit input:disabled, .edit select:disabled { opacity: .6; }
+.edit .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.edit .sugg { display: flex; flex-wrap: wrap; gap: 2px; margin-top: -4px; }
+.edit .sugg .chip { color: var(--muted); }
+.edit .changes { font-size: 12.5px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 9px; line-height: 1.8; }
+.edit .changes b { color: var(--text); font-weight: 600; }
+.edit .changes del { color: var(--faint); }
+.edit .changes .to { color: var(--text); background: var(--accent-bg); border-radius: 3px; padding: 0 3px; }
+.edit .actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+.edit .msg { margin-right: auto; font-size: 12px; }
+.edit .err { color: var(--err); }
+.edit .warn { color: var(--c-doing); font-size: 12px; }
+.edit .keys { color: var(--faint); font-size: 11px; }
+.toast {
+  position: fixed; bottom: 20px; left: 50%; transform: translate(-50%, 8px); background: #1f2630; color: #fff;
+  padding: 8px 16px; border-radius: 8px; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0,0,0,.22); z-index: 30;
+  opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.raw { white-space: pre-wrap; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 18px; }
+.hint { color: var(--faint); font-size: 11.5px; padding: 10px 14px; }
+
+@media (max-width: 1180px) { main { grid-template-columns: 200px minmax(300px, 380px) minmax(0, 1fr); } .d-wrap { padding: 16px 20px 60px; } }
+@media (max-width: 920px) {
+  main { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
+  .filters { display: none; }
+  body.show-filters .filters {
+    display: block; position: fixed; top: 49px; left: 0; bottom: 0; width: 260px; z-index: 5; background: var(--bg);
+    box-shadow: 4px 0 20px rgba(0,0,0,.15);
+  }
+  .filter-toggle { display: inline-flex; }
+  .meta { grid-template-columns: auto 1fr; } .meta .wide { grid-column: 2; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <button class="btn filter-toggle" id="filterToggle">筛选</button>
+  <div class="brand">内测反馈工单<small id="summary"></small></div>
+  <label class="search">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" style="color:var(--faint)"><circle cx="7" cy="7" r="5"/><path d="M11 11l3.5 3.5"/></svg>
+    <input id="q" type="search" placeholder="搜索标题、正文、标签、报告人、工单号…（空格分隔多个词）" autocomplete="off">
+    <kbd>/</kbd>
+  </label>
+  <div class="sync">
+    <span id="syncText"></span>
+    <button class="btn" id="refresh" title="从服务器重新同步（R）">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13.5 8A5.5 5.5 0 1 1 11.8 4"/><path d="M12 1.5V4.5H9"/></svg>
+      刷新
+    </button>
+  </div>
+  <div class="progress" id="progress" style="width:0"></div>
+</header>
+<main>
+  <aside class="filters" id="filters"></aside>
+  <section class="list" id="list">
+    <div class="list-head">
+      <span id="listCount"></span>
+      <select id="sort" title="排序">
+        <option value="updated">最近更新</option>
+        <option value="created">最新创建</option>
+        <option value="priority">优先级</option>
+        <option value="rev">修订次数</option>
+      </select>
+    </div>
+    <div id="items"></div>
+    <div class="hint"><kbd>J</kbd>/<kbd>K</kbd> 或方向键切换 · <kbd>/</kbd> 搜索 · <kbd>E</kbd> 编辑 · <kbd>R</kbd> 刷新</div>
+  </section>
+  <section class="detail" id="detail"></section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+"use strict";
+const OPEN = ["待创建", "处理中", "待补充", "待反馈"];
+const CLOSED = ["已修复", "已解答", "设计如此", "暂不修复", "未复现", "重复", "无效", "已拒绝"];
+const STATUS_ORDER = OPEN.concat(CLOSED);
+const STATUS_CLASS = { "待创建": "new", "处理中": "doing", "待补充": "wait", "待反馈": "wait", "已修复": "fixed", "已解答": "answered" };
+const PRI_ORDER = ["urgent", "high", "normal", "low"];
+const PRI_NAME = { urgent: "紧急", high: "高", normal: "普通", low: "低" };
+const PRI_COLOR = { urgent: "var(--p-urgent)", high: "var(--p-high)" };
+const FACETS = ["status", "priority", "label", "reporter"];
+const NO_REPORTER = "(未填)";
+const TREF = /T-\d{14}-[0-9A-F]{4}/g;
+const PREFS_KEY = "fh-feedback-tickets";
+const AUTHOR_KEY = "fh-feedback-author";
+const FIELD_NAME = { title: "标题", status: "状态", priority: "优先级", assignee: "负责人", version: "版本", labels: "标签" };
+
+const S = {
+  tickets: [], byId: new Map(), labelName: new Map(), version: -1, state: null, lastLoad: 0,
+  sel: null, q: "", tokens: [], sort: "updated", raw: false, more: { label: false, reporter: false },
+  f: { status: new Set(OPEN), priority: new Set(), label: new Set(), reporter: new Set() },
+  shown: [], labelCount: [], edit: null, author: "",
+};
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const statusClass = (s) => "s-" + (STATUS_CLASS[s] || "closed");
+const isOpen = (s) => !CLOSED.includes(s);
+
+/* ---------- preferences ---------- */
+function loadPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+    for (const k of FACETS) if (Array.isArray(p[k])) S.f[k] = new Set(p[k]);
+    if (p.sort) S.sort = p.sort;
+  } catch (e) { /* ignore */ }
+}
+function savePrefs() {
+  const p = { sort: S.sort };
+  for (const k of FACETS) p[k] = [...S.f[k]];
+  localStorage.setItem(PREFS_KEY, JSON.stringify(p));
+}
+
+/* ---------- time ---------- */
+function rel(ts, raw) {
+  if (!ts) return raw ? raw.slice(5, 16) : "";
+  const d = (Date.now() - ts) / 1000;
+  if (d < 60) return "刚刚";
+  if (d < 3600) return Math.floor(d / 60) + " 分钟前";
+  if (d < 86400) return Math.floor(d / 3600) + " 小时前";
+  if (d < 86400 * 30) return Math.floor(d / 86400) + " 天前";
+  const dt = new Date(ts);
+  return (dt.getFullYear() !== new Date().getFullYear() ? dt.getFullYear() + "-" : "") +
+    String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
+}
+function localTime(ts, raw) {
+  if (!ts) return raw || "";
+  const d = new Date(ts), p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/* ---------- data ---------- */
+function prepare(list) {
+  const casing = new Map();
+  for (const t of list) {
+    const keys = new Set();
+    for (const l of t.labels || []) {
+      const k = l.toLowerCase();
+      keys.add(k);
+      const m = casing.get(k) || new Map();
+      m.set(l, (m.get(l) || 0) + 1);
+      casing.set(k, m);
+    }
+    t._labels = [...keys];
+    t._reporter = t.reporter || NO_REPORTER;
+    t._priority = t.priority || "normal";
+    t._hay = [t.id, t.title, t.status, t.version, t.assignee, t.reporter, (t.labels || []).join(" "), t.body]
+      .join("\n").toLowerCase();
+  }
+  S.labelName = new Map([...casing].map(([k, m]) => [k, [...m].sort((a, b) => b[1] - a[1])[0][0]]));
+  S.labelCount = [...casing].map(([k, m]) => [k, [...m.values()].reduce((a, b) => a + b, 0)]).sort((a, b) => b[1] - a[1]);
+  S.tickets = list;
+  S.byId = new Map(list.map((t) => [t.id, t]));
+}
+
+function values(t, facet) {
+  switch (facet) {
+    case "status": return [t.status];
+    case "priority": return [t._priority];
+    case "label": return t._labels;
+    case "reporter": return [t._reporter];
+  }
+  return [];
+}
+
+function matches(t, except) {
+  for (const f of FACETS) {
+    if (f === except || !S.f[f].size) continue;
+    if (!values(t, f).some((v) => S.f[f].has(v))) return false;
+  }
+  for (const tok of S.tokens) if (!t._hay.includes(tok)) return false;
+  return true;
+}
+
+function counts(facet) {
+  const m = new Map();
+  for (const t of S.tickets) if (matches(t, facet)) for (const v of values(t, facet)) m.set(v, (m.get(v) || 0) + 1);
+  return m;
+}
+
+function sorted(list) {
+  const upd = (t) => t.updated_ts || 0;
+  const cmp = {
+    updated: (a, b) => upd(b) - upd(a) || (b.updated || "").localeCompare(a.updated || ""),
+    created: (a, b) => (b.created_ts || 0) - (a.created_ts || 0) || b.id.localeCompare(a.id),
+    priority: (a, b) => PRI_ORDER.indexOf(a._priority) - PRI_ORDER.indexOf(b._priority) || upd(b) - upd(a),
+    rev: (a, b) => (b.rev || 0) - (a.rev || 0) || upd(b) - upd(a),
+  }[S.sort] || ((a, b) => upd(b) - upd(a));
+  return list.slice().sort(cmp);
+}
+
+/* ---------- markdown ---------- */
+const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+const indentOf = (l) => l.match(/^[ \t]*/)[0].replace(/\t/g, "    ").length;
+const safeUrl = (u) => /^(https?:|#|\/)/i.test(u);
+
+function inline(src) {
+  const codes = [];
+  let s = src.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return "\u0000" + (codes.length - 1) + "\u0000"; });
+  s = esc(s);
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt, url) => safeUrl(url) ? `<img alt="${alt}" src="${url}">` : m);
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, txt, url) => safeUrl(url) ? `<a href="${url}" target="_blank" rel="noopener">${txt}</a>` : m);
+  s = s.replace(/(^|[^"'>=\w])(https?:\/\/[^\s<]*[^\s<.,;:!?)\]）。，；：！？、])/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+  s = s.replace(/\*\*(?!\s)([^*]+?)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/__(?!\s)([^_]+?)__/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[\s(（：:])\*(?![\s*])([^*\n]+?)\*(?=$|[\s.,;:!?)）。，；：！？])/g, "$1<em>$2</em>");
+  s = s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+  let inLink = 0;  // link ticket ids only in plain text, never inside a tag or an existing link
+  s = s.split(/(<[^>]+>)/).map((seg) => {
+    if (seg.startsWith("<")) {
+      if (/^<a\b/.test(seg)) inLink++;
+      else if (seg === "</a>") inLink--;
+      return seg;
+    }
+    return inLink ? seg : seg.replace(TREF, (id) => {
+      const t = S.byId.get(id);
+      const title = t ? ` <span class="ttl">${esc(t.title.length > 28 ? t.title.slice(0, 28) + "…" : t.title)}</span>` : "";
+      return `<a href="#${id}" class="tref" title="${t ? esc(t.status + " · " + t.title) : "未在列表中"}">${id}${title}</a>`;
+    });
+  }).join("");
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[+i])}</code>`);
+}
+
+function isTableStart(lines, i) {
+  return lines[i].includes("|") && i + 1 < lines.length &&
+    /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes("-");
+}
+function isBlockStart(lines, i) {
+  const l = lines[i];
+  return /^\s*(```|~~~)/.test(l) || /^\s{0,3}#{1,6}\s/.test(l) || /^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(l) ||
+    /^\s*>/.test(l) || LIST_RE.test(l) || isTableStart(lines, i);
+}
+function splitRow(l) {
+  l = l.trim();
+  if (l.startsWith("|")) l = l.slice(1);
+  if (l.endsWith("|") && !l.endsWith("\\|")) l = l.slice(0, -1);
+  return l.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+}
+function dedent(lines) {
+  const ind = lines.filter((l) => l.trim()).map(indentOf);
+  const n = ind.length ? Math.min(...ind) : 0;
+  return lines.map((l) => l.replace(/\t/g, "    ").slice(Math.min(n, indentOf(l))));
+}
+
+function mdList(lines, start) {
+  const base = indentOf(lines[start]);
+  const ordered = /\d/.test(lines[start].match(LIST_RE)[2]);
+  const sameKind = (m) => /\d/.test(m[2]) === ordered;
+  const items = [];
+  let i = start;
+  while (i < lines.length) {
+    const line = lines[i];
+    const m = line.match(LIST_RE);
+    const ind = indentOf(line);
+    if (m && ind < base + 2) {
+      if (ind < base - 1 || !sameKind(m)) break;
+      let text = m[3], task = null;
+      const tm = text.match(/^\[([ xX])\]\s+(.*)$/);
+      if (tm) { task = tm[1] !== " "; text = tm[2]; }
+      items.push({ text, task, num: ordered ? parseInt(m[2], 10) : null, kids: [] });
+      i++;
+      continue;
+    }
+    if (!line.trim()) {
+      let j = i + 1;
+      while (j < lines.length && !lines[j].trim()) j++;
+      if (j < lines.length) {
+        const mj = lines[j].match(LIST_RE);
+        const indj = indentOf(lines[j]);
+        if (indj >= base + 2 || (mj && indj >= base - 1 && indj < base + 2 && sameKind(mj))) {
+          items[items.length - 1].kids.push("");
+          i++;
+          continue;
+        }
+      }
+      break;
+    }
+    if (ind >= base + 2) { items[items.length - 1].kids.push(line); i++; continue; }
+    const last = items[items.length - 1];
+    if (!isBlockStart(lines, i) && !last.kids.length && lines[i - 1].trim()) { last.text += "\n" + line.trim(); i++; continue; }
+    break;
+  }
+  const tag = ordered ? "ol" : "ul";
+  const startAttr = ordered && items[0].num !== 1 ? ` start="${items[0].num}"` : "";
+  const body = items.map((it) => {
+    const box = it.task === null ? "" : `<input type="checkbox" disabled${it.task ? " checked" : ""}> `;
+    const kids = it.kids.some((l) => l.trim()) ? renderBlocks(dedent(it.kids)) : "";
+    return `<li>${box}${it.text.split("\n").map(inline).join("<br>")}${kids}</li>`;
+  }).join("");
+  return [`<${tag}${startAttr}>${body}</${tag}>`, i];
+}
+
+function renderBlocks(lines) {
+  let out = "", i = 0, m;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+    if ((m = line.match(/^\s*(```|~~~)/))) {
+      const fence = m[1], buf = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith(fence)) buf.push(lines[i++]);
+      i++;
+      out += `<pre><code>${esc(dedent(buf).join("\n"))}</code></pre>`;
+      continue;
+    }
+    if ((m = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/))) {
+      const n = m[1].length;
+      out += `<h${n}>${inline(m[2])}</h${n}>`;
+      i++;
+      continue;
+    }
+    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { out += "<hr>"; i++; continue; }
+    if (/^\s*>/.test(line)) {
+      const buf = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ""));
+      out += `<blockquote>${renderBlocks(buf)}</blockquote>`;
+      continue;
+    }
+    if (isTableStart(lines, i)) {
+      const head = splitRow(line);
+      const align = splitRow(lines[i + 1]).map((c) => c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : "");
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) rows.push(splitRow(lines[i++]));
+      const cell = (tag, c, k) => `<${tag}${align[k] ? ` style="text-align:${align[k]}"` : ""}>${inline(c)}</${tag}>`;
+      out += "<table><thead><tr>" + head.map((c, k) => cell("th", c, k)).join("") + "</tr></thead><tbody>" +
+        rows.map((r) => "<tr>" + head.map((_, k) => cell("td", r[k] ?? "", k)).join("") + "</tr>").join("") + "</tbody></table>";
+      continue;
+    }
+    if (LIST_RE.test(line)) {
+      const [html, next] = mdList(lines, i);
+      out += html;
+      i = next;
+      continue;
+    }
+    const buf = [line.trim()];
+    i++;
+    while (i < lines.length && lines[i].trim() && !isBlockStart(lines, i)) buf.push(lines[i++].trim());
+    out += `<p>${buf.map(inline).join("<br>")}</p>`;
+  }
+  return out;
+}
+const markdown = (src) => renderBlocks(String(src || "").replace(/\r\n?/g, "\n").split("\n"));
+
+function highlightIn(root, tokens) {
+  if (!tokens.length) return;
+  const re = new RegExp("(" + tokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi");
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) {
+    re.lastIndex = 0;
+    if (re.test(walker.currentNode.nodeValue)) nodes.push(walker.currentNode);
+  }
+  for (const node of nodes) {
+    re.lastIndex = 0;
+    const span = document.createElement("span");
+    span.innerHTML = esc(node.nodeValue).replace(re, "<mark>$1</mark>");
+    node.replaceWith(...span.childNodes);
+  }
+}
+function highlightText(text) {
+  const s = esc(text);
+  if (!S.tokens.length) return s;
+  const re = new RegExp("(" + S.tokens.map((t) => esc(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi");
+  return s.replace(re, "<mark>$1</mark>");
+}
+
+/* ---------- rendering ---------- */
+function facetButton(facet, value, label, n, dotColor) {
+  const on = S.f[facet].has(value);
+  const dot = dotColor ? `<span class="dot" style="--c:${dotColor}"></span>` : "";
+  return `<button class="facet${on ? " on" : ""}${n ? "" : " zero"}" data-facet="${facet}" data-value="${esc(value)}" title="${esc(label)}">` +
+    `<span class="check"></span>${dot}<span class="name">${esc(label)}</span><span class="n">${n || 0}</span></button>`;
+}
+
+function renderFilters() {
+  const sc = counts("status");
+  const base = S.tickets.filter((t) => matches(t, "status"));
+  const nOpen = base.filter((t) => isOpen(t.status)).length, nClosed = base.length - nOpen;
+  const set = S.f.status;
+  const eq = (arr) => set.size === arr.length && arr.every((s) => set.has(s));
+  const present = new Set(S.tickets.map((t) => t.status));
+  const statuses = STATUS_ORDER.filter((s) => present.has(s) || set.has(s))
+    .concat([...present].filter((s) => !STATUS_ORDER.includes(s)));
+  let h = `<div class="presets">
+    <button data-preset="open" class="${eq(OPEN) ? "on" : ""}">未关闭<span>${nOpen}</span></button>
+    <button data-preset="closed" class="${eq(CLOSED) ? "on" : ""}">已关闭<span>${nClosed}</span></button>
+    <button data-preset="all" class="${set.size === 0 ? "on" : ""}">全部<span>${base.length}</span></button></div>`;
+  h += `<div class="group"><h4>状态</h4>` +
+    statuses.map((s) => facetButton("status", s, s, sc.get(s), `var(--c-${STATUS_CLASS[s] || "closed"})`)).join("") + `</div>`;
+
+  const pc = counts("priority");
+  h += `<div class="group"><h4>优先级</h4>` + PRI_ORDER.filter((p) => pc.get(p) || S.f.priority.has(p))
+    .map((p) => facetButton("priority", p, PRI_NAME[p] + " · " + p, pc.get(p))).join("") + `</div>`;
+
+  h += facetGroup("label", "标签", counts("label"), (k) => S.labelName.get(k) || k, 16);
+  h += facetGroup("reporter", "报告人", counts("reporter"), (k) => k, 8);
+  const dirty = !eqSet(S.f.status, OPEN) || S.f.priority.size || S.f.label.size || S.f.reporter.size || S.q;
+  if (dirty) h += `<button class="btn reset" data-reset>重置筛选</button>`;
+  $("#filters").innerHTML = h;
+}
+const eqSet = (set, arr) => set.size === arr.length && arr.every((s) => set.has(s));
+
+function facetGroup(facet, title, cnt, name, limit) {
+  const keys = [...new Set([...cnt.keys(), ...S.f[facet]])]
+    .sort((a, b) => (cnt.get(b) || 0) - (cnt.get(a) || 0) || name(a).localeCompare(name(b), "zh"));
+  if (!keys.length) return "";
+  const open = S.more[facet];
+  const shown = open ? keys : keys.filter((k, i) => i < limit || S.f[facet].has(k));
+  const clear = S.f[facet].size ? `<button data-clear="${facet}">清除</button>` : "";
+  let h = `<div class="group"><h4>${title}<span>${clear}</span></h4>` +
+    shown.map((k) => facetButton(facet, k, name(k), cnt.get(k))).join("");
+  if (keys.length > limit) h += `<button class="more" data-more="${facet}">${open ? "收起" : `展开全部 ${keys.length} 个`}</button>`;
+  return h + `</div>`;
+}
+
+function renderList() {
+  S.shown = sorted(S.tickets.filter((t) => matches(t, null)));
+  const total = S.tickets.length;
+  $("#listCount").textContent = S.tickets.length ? `显示 ${S.shown.length} / ${total} 张` : "";
+  const nOpen = S.tickets.filter((t) => isOpen(t.status)).length;
+  $("#summary").textContent = total ? `共 ${total} 张 · 未关闭 ${nOpen}` : "";
+  const box = $("#items");
+  if (!S.tickets.length) {
+    box.innerHTML = `<div class="loading">${S.state && S.state.error ? "没有拿到工单：" + esc(S.state.error) : "正在拉取工单列表…"}</div>`;
+    return;
+  }
+  if (!S.shown.length) { box.innerHTML = `<div class="empty">没有符合条件的工单</div>`; return; }
+  box.innerHTML = S.shown.map((t) => {
+    const labels = (t.labels || []).map((l) => "#" + l).join("  ");
+    const prio = t._priority === "urgent" || t._priority === "high"
+      ? `<span class="prio prio-${t._priority}">${PRI_NAME[t._priority]}</span>` : "";
+    return `<div class="item${t.id === S.sel ? " sel" : ""}" data-id="${t.id}" style="--pc:${PRI_COLOR[t._priority] || "transparent"}">
+      <div class="t">${highlightText(t.title)}</div>
+      <div class="m"><span class="pill ${statusClass(t.status)}">${esc(t.status)}</span>${prio}
+        <span class="labels">${esc(labels)}${t.detail_loaded ? "" : ' <span class="stale">· 详情加载中</span>'}</span>
+        <span class="who">${esc(t.reporter || "")}</span>
+        <span class="when" title="更新于 ${esc(localTime(t.updated_ts, t.updated))}">${rel(t.updated_ts, t.updated)}</span></div></div>`;
+  }).join("");
+}
+
+function metaRow(label, value, wide) {
+  const v = value ? value : `<span class="unset">未设置</span>`;
+  return `<dt${wide ? ' class="w"' : ""}>${label}</dt><dd${wide ? ' class="wide"' : ""}>${v}</dd>`;
+}
+
+function renderDetail(force) {
+  const el = $("#detail");
+  const t = S.byId.get(S.sel);
+  if (!t) {
+    el.dataset.key = "";
+    el.innerHTML = `<div class="empty">${S.tickets.length ? "在左侧选择一张工单" : ""}</div>`;
+    return;
+  }
+  const E = S.edit && S.edit.id === t.id ? S.edit : null;
+  const key = [t.id, t.rev, t.detail_loaded, S.raw, S.q, E ? ["edit", E.baseRev, E.saving, E.error, E.warn].join(":") : ""].join("|");
+  if (!force && el.dataset.key === key) return;
+  const sameTicket = el.dataset.key && el.dataset.key.split("|")[0] === t.id;
+  el.dataset.key = key;
+  const prio = `<span class="prio prio-${t._priority}">${PRI_NAME[t._priority] || t._priority}优先级</span>`;
+  const labels = (t.labels || []).map((l) => `<span class="chip" data-label="${esc(l.toLowerCase())}" title="只看这个标签">${esc(l)}</span>`).join("");
+  let body;
+  if (!t.body && !t.detail_loaded) body = `<div class="loading">正在拉取正文…</div>`;
+  else if (!t.body) body = `<div class="empty">（正文为空）</div>`;
+  else if (S.raw) body = `<pre class="raw">${esc(t.body)}</pre>`;
+  else body = `<div class="md">${markdown(t.body)}</div>`;
+  const closed = t.closed ? metaRow("关闭", esc(localTime(t.closed_ts, t.closed))) : "";
+  const extra = Object.entries(t.extra || {}).map(([k, v]) => metaRow(esc(k), esc(v))).join("");
+  el.innerHTML = `<div class="d-wrap">
+    <div class="d-bar">
+      <button class="id" data-copy="${t.id}" title="复制工单号">${t.id}</button>
+      <button class="pill pill-btn ${statusClass(t.status)}" data-edit="status" title="修改状态">${esc(t.status)}</button>${prio}<span>rev ${t.rev ?? "?"}</span>
+      <span class="tools">
+        ${E ? "" : `<button class="btn primary" data-edit="" title="编辑字段（E）"${t.detail_loaded ? "" : " disabled"}>编辑</button>`}
+        <button class="btn" data-raw>${S.raw ? "渲染视图" : "原文"}</button>
+        <button class="btn" data-copybody>复制正文</button>
+      </span>
+    </div>
+    ${E ? editForm(E) : `<h1>${highlightText(t.title)}</h1>`}
+    <dl class="meta"${E ? ' style="margin-top:12px"' : ""}>
+      ${metaRow("报告人", esc(t.reporter))}${metaRow("负责人", esc(t.assignee))}
+      ${metaRow("创建", esc(localTime(t.created_ts, t.created)))}${metaRow("更新", esc(localTime(t.updated_ts, t.updated)))}
+      ${closed}${extra}
+      ${metaRow("版本", esc(t.version), true)}
+      ${metaRow("标签", labels, true)}
+    </dl>
+    <nav class="outline" id="outline" hidden></nav>
+    ${body}
+  </div>`;
+  const md = el.querySelector(".md");
+  if (md) {
+    const hs = [...md.querySelectorAll("h1, h2, h3")];
+    hs.forEach((h, i) => { h.id = "sec-" + i; });
+    if (hs.length >= 3) {
+      const nav = el.querySelector("#outline");
+      nav.hidden = false;
+      nav.innerHTML = hs.map((h) => `<a href="#" data-sec="${h.id}" class="${h.tagName.toLowerCase()}">${esc(h.textContent)}</a>`).join("");
+    }
+    highlightIn(md, S.tokens);
+  }
+  if (E) renderChanges();
+  if (!sameTicket) el.scrollTop = 0;
+}
+
+/* ---------- editing ---------- */
+const splitLabels = (v) => String(v || "").split(/[,，|]/).map((x) => x.trim()).filter(Boolean);
+const labelSig = (arr) => [...new Set(arr)].sort().join("\n");
+const uniqueByFreq = (arr) => {
+  const m = new Map();
+  for (const v of arr) if (v) m.set(v, (m.get(v) || 0) + 1);
+  return [...m].sort((a, b) => b[1] - a[1]).map(([v]) => v);
+};
+function fieldsOf(t) {
+  return { title: t.title || "", status: t.status || "", priority: t._priority || "normal", assignee: t.assignee || "",
+    version: t.version || "", labels: (t.labels || []).join(", ") };
+}
+function changesOf(E) {
+  const out = {};
+  for (const k of ["title", "status", "priority", "assignee", "version"]) {
+    const v = String(E.draft[k] ?? "").trim();
+    if (v !== String(E.orig[k] ?? "").trim()) out[k] = v;
+  }
+  const labels = splitLabels(E.draft.labels);
+  if (labelSig(labels) !== labelSig(splitLabels(E.orig.labels))) out.labels = labels;
+  return out;
+}
+const editDirty = () => !!S.edit && Object.keys(changesOf(S.edit)).length > 0;
+
+function editForm(E) {
+  const d = E.draft, busy = E.saving ? " disabled" : "";
+  const opt = (v, label) => `<option value="${esc(v)}"${v === d.status || v === d.priority ? " selected" : ""}>${esc(label)}</option>`;
+  const statusOpts = `<optgroup label="未关闭">${OPEN.map((x) => opt(x, x)).join("")}</optgroup>` +
+    `<optgroup label="已关闭">${CLOSED.map((x) => opt(x, x)).join("")}</optgroup>` +
+    (STATUS_ORDER.includes(d.status) ? "" : opt(d.status, d.status));
+  const prioOpts = PRI_ORDER.map((x) => opt(x, PRI_NAME[x] + " · " + x)).join("");
+  const people = uniqueByFreq(S.tickets.flatMap((x) => [x.assignee, x.reporter]));
+  const versions = uniqueByFreq(S.tickets.map((x) => x.version));
+  return `<form class="edit" id="editForm" autocomplete="off">
+    <label>标题<input data-field="title" value="${esc(d.title)}"${busy}></label>
+    <div class="g2">
+      <label>状态<select data-field="status"${busy}>${statusOpts}</select></label>
+      <label>优先级<select data-field="priority"${busy}>${prioOpts}</select></label>
+      <label>负责人<input data-field="assignee" list="dl-people" value="${esc(d.assignee)}" placeholder="未分配（留空即清空）"${busy}></label>
+      <label>版本<input data-field="version" list="dl-version" value="${esc(d.version)}" placeholder="未设置"${busy}></label>
+    </div>
+    <label>标签（逗号分隔）<input data-field="labels" value="${esc(d.labels)}"${busy}></label>
+    <div class="sugg" id="labelSugg"></div>
+    <div class="g2">
+      <label>提交说明（可选）<input data-meta="message" value="${esc(E.message)}" placeholder="例如：pre24 已修复"${busy}></label>
+      <label>操作者<input data-meta="author" value="${esc(S.author)}" placeholder="记入工单的修改人"${busy}></label>
+    </div>
+    <div class="changes" id="editChanges"></div>
+    ${E.warn ? `<div class="warn">${esc(E.warn)}</div>` : ""}
+    <div class="actions">
+      <span class="msg">${E.error ? `<span class="err">${esc(E.error)}</span>` : `<span class="keys">⌘/Ctrl+Enter 保存 · Esc 取消</span>`}</span>
+      <button type="button" class="btn" data-cancel${busy}>取消</button>
+      <button type="submit" class="btn primary" id="editSave"${busy}>${E.saving ? "正在保存…" : "保存到工单系统"}</button>
+    </div>
+    <datalist id="dl-people">${people.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+    <datalist id="dl-version">${versions.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+  </form>`;
+}
+
+function renderChanges() {
+  const E = S.edit, box = $("#editChanges");
+  if (!E || !box) return;
+  const ch = changesOf(E);
+  const show = (v) => (Array.isArray(v) ? v.join(", ") : v) || "（空）";
+  const before = (k) => (k === "labels" ? splitLabels(E.orig.labels) : E.orig[k]);
+  const keys = Object.keys(ch);
+  box.innerHTML = keys.length
+    ? "将写入工单系统：<br>" + keys.map((k) => `<b>${FIELD_NAME[k]}</b> <del>${esc(show(before(k)))}</del> → <span class="to">${esc(show(ch[k]))}</span>`).join("<br>")
+    : "还没有修改";
+  const save = $("#editSave");
+  if (save && !E.saving) save.disabled = !keys.length || ch.title === "";
+  const cur = new Set(splitLabels(E.draft.labels).map((l) => l.toLowerCase()));
+  $("#labelSugg").innerHTML = S.labelCount.filter(([k]) => !cur.has(k)).slice(0, 14)
+    .map(([k]) => `<span class="chip" data-addlabel="${esc(S.labelName.get(k) || k)}">+ ${esc(S.labelName.get(k) || k)}</span>`).join("");
+}
+
+function startEdit(focus) {
+  const t = S.byId.get(S.sel);
+  if (!t || !t.detail_loaded) return;
+  if (!S.edit || S.edit.id !== t.id) {
+    const f = fieldsOf(t);
+    S.edit = { id: t.id, baseRev: t.rev, orig: f, draft: Object.assign({}, f), message: "", saving: false, error: "", warn: "" };
+  }
+  renderDetail(true);
+  const input = document.querySelector(`#editForm [data-field="${focus || "status"}"]`);
+  if (input) input.focus();
+}
+function cancelEdit() {
+  if (!S.edit || S.edit.saving) return !S.edit;
+  if (editDirty() && !confirm("放弃还没保存的修改？")) return false;
+  S.edit = null;
+  renderDetail(true);
+  return true;
+}
+function applyTicket(tk) {
+  const list = S.tickets.slice();
+  const i = list.findIndex((x) => x.id === tk.id);
+  if (i >= 0) list[i] = tk; else list.unshift(tk);
+  prepare(list);
+}
+async function saveEdit() {
+  const E = S.edit;
+  if (!E || E.saving) return;
+  const changes = changesOf(E);
+  if (!Object.keys(changes).length || changes.title === "") return;
+  E.saving = true;
+  E.error = "";
+  renderDetail(true);
+  let status = 0, data;
+  try {
+    const r = await fetch("/api/ticket/update", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: E.id, base_revision: E.baseRev, changes, author: S.author, message: E.message }),
+    });
+    status = r.status;
+    data = await r.json();
+  } catch (err) {
+    data = { ok: false, error: "连不上本地服务：" + err.message };
+  }
+  E.saving = false;
+  if (data.ticket) applyTicket(data.ticket);
+  if (data.ok) {
+    if (S.edit === E) S.edit = null;
+    render();
+    renderDetail(true);
+    toast(`已保存 ${E.id}：${Object.keys(changes).map((k) => FIELD_NAME[k]).join("、")} · rev ${data.ticket.rev}`);
+    return;
+  }
+  E.error = data.error || `保存失败（HTTP ${status}）`;
+  if (data.ticket && data.ticket.rev !== E.baseRev) {
+    E.warn = `这张工单在你编辑期间被改过（rev ${E.baseRev} → ${data.ticket.rev}），已载入最新内容，下面的「将写入」按最新内容重新比较。核对后可以再保存。`;
+    E.baseRev = data.ticket.rev;
+    E.orig = fieldsOf(S.byId.get(E.id));
+  }
+  render();
+  renderDetail(true);
+}
+let toastTimer = 0;
+function toast(text) {
+  const el = $("#toast");
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
+}
+
+function renderSync() {
+  const st = S.state || {};
+  const txt = $("#syncText"), bar = $("#progress"), btn = $("#refresh");
+  btn.classList.toggle("spin", !!st.loading);
+  btn.disabled = !!st.loading;
+  if (st.loading) {
+    if (st.phase === "detail" && st.total) {
+      txt.textContent = `正在拉取详情 ${st.done}/${st.total}`;
+      bar.style.width = (100 * st.done / st.total) + "%";
+    } else {
+      txt.textContent = "正在拉取工单列表…";
+      bar.style.width = "8%";
+    }
+  } else {
+    bar.style.width = "0";
+    const when = st.refreshed_at ? "已同步 · " + rel(st.refreshed_at) : "";
+    txt.innerHTML = st.error ? `<span class="err" title="${esc(st.error)}">同步出错：${esc(st.error)}</span>` : esc(when);
+  }
+}
+
+function render() {
+  renderFilters();
+  renderList();
+  renderDetail();
+}
+
+/* ---------- selection ---------- */
+function select(id, opts = {}) {
+  if (!id) return;
+  if (S.edit && S.edit.id !== id) {
+    if (S.edit.saving) return;
+    if (editDirty() && !confirm("放弃还没保存的修改？")) return;
+    S.edit = null;
+  }
+  S.sel = id;
+  if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id);
+  for (const n of document.querySelectorAll(".item.sel")) n.classList.remove("sel");
+  const node = document.querySelector(`.item[data-id="${id}"]`);
+  if (node) {
+    node.classList.add("sel");
+    if (opts.scroll !== false) node.scrollIntoView({ block: "nearest" });
+  }
+  renderDetail();
+}
+function move(delta) {
+  if (!S.shown.length) return;
+  let i = S.shown.findIndex((t) => t.id === S.sel);
+  i = i < 0 ? 0 : Math.max(0, Math.min(S.shown.length - 1, i + delta));
+  select(S.shown[i].id);
+}
+
+/* ---------- sync with the local server ---------- */
+async function getJSON(url, opt) {
+  const r = await fetch(url, opt);
+  if (!r.ok) throw new Error(r.status + " " + r.statusText);
+  return r.json();
+}
+let firstLoad = true;
+async function loadTickets() {
+  const d = await getJSON("/api/tickets");
+  S.version = d.version;
+  S.state = d.state;
+  S.lastLoad = Date.now();
+  prepare(d.tickets);
+  if (!S.sel || !S.byId.has(S.sel)) {
+    const fromHash = decodeURIComponent(location.hash.slice(1));
+    if (S.byId.has(fromHash)) S.sel = fromHash;
+  }
+  render();
+  renderSync();
+  if (!S.sel && S.shown.length) select(S.shown[0].id, { scroll: false });
+  else if (firstLoad && S.sel) select(S.sel);
+  firstLoad = false;
+}
+let polling = false;
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    for (;;) {
+      const d = await getJSON("/api/state");
+      S.state = d.state;
+      renderSync();
+      if (d.version !== S.version && (!d.state.loading || !S.tickets.length || Date.now() - S.lastLoad > 2500)) await loadTickets();
+      if (!d.state.loading) break;
+      await sleep(1000);
+    }
+  } catch (e) {
+    S.state = Object.assign({}, S.state, { loading: false, error: "连不上本地服务（feedback_web.py 是否还在运行？）" });
+    renderSync();
+  } finally {
+    polling = false;
+  }
+}
+async function refresh() {
+  try { await fetch("/api/refresh", { method: "POST" }); } catch (e) { /* poll reports it */ }
+  poll();
+}
+
+/* ---------- events ---------- */
+function setTokens(q) {
+  S.q = q;
+  S.tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+}
+let qTimer = 0;
+$("#q").addEventListener("input", (e) => {
+  clearTimeout(qTimer);
+  qTimer = setTimeout(() => { setTokens(e.target.value.trim()); render(); }, 120);
+});
+$("#q").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.target.value = ""; setTokens(""); render(); e.target.blur(); }
+  if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); e.target.blur(); if (S.shown.length) select(S.shown[0].id); }
+});
+$("#sort").addEventListener("change", (e) => { S.sort = e.target.value; savePrefs(); renderList(); });
+$("#refresh").addEventListener("click", refresh);
+$("#filterToggle").addEventListener("click", () => document.body.classList.toggle("show-filters"));
+
+$("#filters").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.preset) S.f.status = new Set({ open: OPEN, closed: CLOSED, all: [] }[b.dataset.preset]);
+  else if (b.dataset.facet) {
+    const set = S.f[b.dataset.facet], v = b.dataset.value;
+    set.has(v) ? set.delete(v) : set.add(v);
+  } else if (b.dataset.clear) S.f[b.dataset.clear].clear();
+  else if (b.dataset.more) S.more[b.dataset.more] = !S.more[b.dataset.more];
+  else if ("reset" in b.dataset) {
+    S.f = { status: new Set(OPEN), priority: new Set(), label: new Set(), reporter: new Set() };
+    $("#q").value = "";
+    setTokens("");
+  } else return;
+  savePrefs();
+  render();
+});
+
+$("#items").addEventListener("click", (e) => {
+  const it = e.target.closest(".item");
+  if (it) select(it.dataset.id, { scroll: false });
+});
+
+$("#detail").addEventListener("click", async (e) => {
+  const t = S.byId.get(S.sel);
+  const b = e.target.closest("[data-copy],[data-copybody],[data-raw],[data-label],[data-sec],[data-edit],[data-cancel],[data-addlabel]");
+  if (!b || !t || b.disabled) return;
+  if ("edit" in b.dataset) startEdit(b.dataset.edit || "status");
+  else if ("cancel" in b.dataset) cancelEdit();
+  else if (b.dataset.addlabel && S.edit) {
+    S.edit.draft.labels = splitLabels(S.edit.draft.labels).concat(b.dataset.addlabel).join(", ");
+    const input = document.querySelector('#editForm [data-field="labels"]');
+    if (input) input.value = S.edit.draft.labels;
+    renderChanges();
+  } else if (b.dataset.copy) { await navigator.clipboard.writeText(b.dataset.copy); flash(b, "已复制"); }
+  else if ("copybody" in b.dataset) { await navigator.clipboard.writeText(t.title + "\n\n" + (t.body || "")); flash(b, "已复制"); }
+  else if ("raw" in b.dataset) { S.raw = !S.raw; renderDetail(true); }
+  else if (b.dataset.label) { S.f.label = new Set([b.dataset.label]); savePrefs(); render(); }
+  else if (b.dataset.sec) { e.preventDefault(); document.getElementById(b.dataset.sec).scrollIntoView({ behavior: "smooth", block: "start" }); }
+});
+$("#detail").addEventListener("input", (e) => {
+  if (!S.edit) return;
+  const f = e.target.dataset.field, m = e.target.dataset.meta;
+  if (f) { S.edit.draft[f] = e.target.value; renderChanges(); }
+  else if (m === "message") S.edit.message = e.target.value;
+  else if (m === "author") { S.author = e.target.value.trim(); localStorage.setItem(AUTHOR_KEY, S.author); }
+});
+$("#detail").addEventListener("submit", (e) => { e.preventDefault(); saveEdit(); });
+$("#detail").addEventListener("keydown", (e) => {
+  if (!S.edit || !e.target.closest("#editForm")) return;
+  if (e.key === "Escape") { e.preventDefault(); cancelEdit(); }
+  else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveEdit(); }
+});
+window.addEventListener("beforeunload", (e) => { if (editDirty()) { e.preventDefault(); e.returnValue = ""; } });
+function flash(b, text) {
+  const old = b.textContent;
+  b.textContent = text;
+  setTimeout(() => { b.textContent = old; }, 900);
+}
+
+window.addEventListener("hashchange", () => {
+  const id = decodeURIComponent(location.hash.slice(1));
+  if (S.byId.has(id)) select(id);
+});
+
+document.addEventListener("keydown", (e) => {
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "select" || tag === "textarea" || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "/") { e.preventDefault(); $("#q").focus(); $("#q").select(); }
+  else if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); move(1); }
+  else if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); move(-1); }
+  else if (e.key === "r") refresh();
+  else if (e.key === "e") { e.preventDefault(); startEdit(); }
+  else if (e.key === "Escape" && S.edit) cancelEdit();
+});
+
+setInterval(() => {
+  if (S.state && !S.state.loading) renderSync();
+  if (document.visibilityState === "visible") renderList();
+}, 60000);
+setInterval(() => {
+  if (document.visibilityState === "visible" && S.state && !S.state.loading) refresh();
+}, 180000);
+
+loadPrefs();
+$("#sort").value = S.sort;
+S.author = localStorage.getItem(AUTHOR_KEY) ?? "";
+if (localStorage.getItem(AUTHOR_KEY) === null) getJSON("/api/config").then((c) => { S.author = c.author || ""; }).catch(() => {});
+loadTickets().then(poll).catch((e) => { console.error(e); poll(); });
+</script>
+</body>
+</html>
