@@ -77,7 +77,7 @@ public class TipHelper {
     public static final Editor<Tip> EDITOR = EditorDialogBuilder.create(b -> b
                     .add(Editors.STRING_ID.withName(Component.literal("ID")).forGetter(Tip::id))
                     .add(Editors.openDialog(EditListDialog.STRING_LIST).withName(Component.literal("Contents")).forGetter(Tip::contents))
-                    .add(Editors.STRING.withName(Component.literal("Category")).forGetter(Tip::category))
+                    .add(Editors.STRING.withName(Component.literal("Category (use / for subcategories)")).forGetter(Tip::category))
                     .add(Editors.RESOURCELOCATION.withName(Component.literal("Image Location")).forGetter(Tip::image))
                     .add(Editors.STRING.withName(Component.literal("Next Tip")).forGetter(Tip::nextTip))
                     .add(Editors.openDialog(EditListDialog.STRING_LIST).withName(Component.literal("Unlocks")).forGetter(Tip::unlocks))
@@ -260,6 +260,7 @@ public class TipHelper {
         return id.matches(FileUtil.ILLEGAL_CHARS_REGEX);
     }
 
+    /** 按 / 分隔分类路径，各级名称独立翻译，忽略空路径段。 */
     public static Category getCategory(UILayer parent) {
         Category category = new Category(parent, Component.translatable("gui.frostedheart.archive.category.tips"));
         List<Tip> unlockedTips = TipManager.INSTANCE.getUnlockedTips();
@@ -269,30 +270,27 @@ public class TipHelper {
                 .flatMap(tip -> tip.children().stream())
                 .collect(Collectors.toSet());
 
-        // 2. 准备子分类映射和主分类条目列表
-        Map<String, Category> subTipCategory = new HashMap<>();
+        record CategoryKey(Category parent, String name) {}
+        Map<CategoryKey, Category> categories = new HashMap<>();
         List<ArchiveCategory.TipEntry> mainCategoryEntries = new ArrayList<>();
 
-        // 3. 再次遍历，填充分类和条目
         for (Tip tip : unlockedTips) {
-            // 跳过隐藏的提示
-            if (tip.display().hide()) continue;
-            // 跳过子提示和空提示
-            if (tip.contents().isEmpty() || childTipIds.contains(tip.id())) continue;
+            if (tip.display().hide() || tip.contents().isEmpty() || childTipIds.contains(tip.id())) continue;
 
-            String categoryName = tip.category();
-            if (!categoryName.isBlank()) {
-                // 获取或创建子分类
-                Category subCategory = subTipCategory.computeIfAbsent(categoryName,
-                        name -> new Category(category, Component.translatable(name)));
-                subCategory.add(new ArchiveCategory.TipEntry(subCategory, tip.id()));
-            } else {
-                // 无分类的提示放入主分类
-                mainCategoryEntries.add(new ArchiveCategory.TipEntry(category, tip.id()));
+            Category target = category;
+            for (String segment : tip.category().split("/")) {
+                String name = segment.strip();
+                if (name.isEmpty()) continue;
+                target = categories.computeIfAbsent(new CategoryKey(target, name),
+                        key -> new Category(key.parent(), Component.translatable(key.name())));
             }
+
+            var entry = new ArchiveCategory.TipEntry(target, tip.id());
+            if (target == category) mainCategoryEntries.add(entry);
+            else target.add(entry);
         }
 
-        // 4. 将所有主分类条目添加到主分类
+        // 未分类提示仍排在根目录的所有子分类之后。
         category.addAll(mainCategoryEntries);
         return category;
     }
