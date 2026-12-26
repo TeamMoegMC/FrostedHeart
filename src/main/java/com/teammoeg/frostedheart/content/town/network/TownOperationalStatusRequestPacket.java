@@ -24,6 +24,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
+import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.chorda.network.CMessage;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.content.town.observation.TownOperationalStatusProvider;
@@ -53,9 +54,11 @@ public class TownOperationalStatusRequestPacket implements CMessage {
             if (player == null) return;
             long now = player.serverLevel().getGameTime();
             if (!shouldRespond(player.getUUID(), now)) return;
-            var status = TownOperationalStatusProvider.capture(player);
+            var holder = CTeamDataManager.get(player);
+            var status = TownOperationalStatusProvider.capture(player, holder);
             if (status == null) com.teammoeg.frostedheart.content.town.TownSync.ensureCurrent(player);
-            else FHNetwork.INSTANCE.sendPlayer(player, new TownOperationalStatusResponsePacket(status));
+            else FHNetwork.INSTANCE.sendPlayer(player, new TownOperationalStatusResponsePacket(status,
+                    holder.getTeam().isOwnerOrAdmin(player.getUUID())));
         });
         context.get().setPacketHandled(true);
     }

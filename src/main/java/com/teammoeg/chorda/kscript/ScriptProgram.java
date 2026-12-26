@@ -241,6 +241,21 @@ public final class ScriptProgram {
         return ScriptSnapshot.restore(this, data, host, dependencies);
     }
 
+    /**
+     * Save a single-program host's globals and optional suspended call stack together.
+     * Unlike {@link Continuation#save()}, this also preserves closures inside host containers.
+     */
+    public byte[] saveState(ScriptEnvironment host, Continuation resume) {
+        if (resume != null && (resume.program != this || resume.top == null))
+            throw new IllegalArgumentException("Invalid resume point");
+        return ScriptSnapshot.saveState(host.getExecutionData(), resume == null ? null : resume.top);
+    }
+
+    /** Replace the host globals and return the suspended invocation, or null between runs. */
+    public Continuation restoreState(byte[] data, ScriptEnvironment host) {
+        return ScriptSnapshot.restoreState(this, data, host);
+    }
+
     private final ParserState origin;
 
     private ScriptProgram(String source, ParserState origin) {

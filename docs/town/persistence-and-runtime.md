@@ -1,7 +1,7 @@
 # 队伍与城镇：保存、加载和运行边界
 
 - Status: Partial — 调度计划同步已通过39项统一Forge用例及岗位/住宅调度真实客户端验证；后续局部编辑回复修复仅做源码检查，待新增场景验证。三类建筑GUI与独立进程迁移/重开沿用原记录，远程多客户端与长时规模性能未完整验证。
-- Last verified: 2026-11-09（岗位/住宅计划同步、统一回归和真实镇长印章）；2026-11-07（三类建筑GUI）；2026-10-23（独立进程最终read）
+- Last verified: 2026-12-26（城镇印章编辑、管理命令和重进世界）；2026-11-09（岗位/住宅计划同步、统一回归和真实镇长印章）；2026-11-07（三类建筑GUI）；2026-10-23（独立进程最终read）
 - Scope: 队伍组件、玩家居民模拟、AI 城镇、旧档迁移、自动经营和管理视图同步。
 - Code anchors: `CTeamDataManager`, `TeamDataHolder`, `PersistenceCoordinator`, `NbtRecordWriter`, `TownPersistenceAdapter`, `TownRuntimeManager`, `TownSettlement`, `AutoSettlementState`, `TownSync.ensureCurrent/requestFull`, `TownClientUpdates.pending/currentTown`, `ObjectWriter.readWithType`。
 
@@ -63,7 +63,32 @@ V1 `townSim` 显式为空表示没有模拟，不能从旧全局文件补回来�
 
 压缩MapCodec的省略字段在混合列表中使用Java `null`槽。`ObjectWriter.readWithType`必须将列表中的类型标记0读回`null`；此前读成`DataOps.NULLTAG`会让严格可选建筑字段被当成“存在但不是数字”，实际客户端报`Not a Number`并不断请求完整快照。修正保留原有线上类型标记及字节格式，已有的整数、长整数、字符串和空列表编码保持；混合列表的标记区使用当前输入的`readSlice`，不再复制一份未归还的临时ByteBuf。
 
-居民和建筑增量在服务器构造时编码，避免晚编码读取已经改变的对象。客户端应用失败暂停后续增量，通过`TownSnapshotRequestPacket`请求完整数据；同一holder可继续展示当前数据。重试间隔从20 ticks退避到200 ticks。READY表示已提交到有序通道，不代表客户端ACK。实际发送完整视图时的DEBUG `TOWN_VIEW_FULL`记录player、holder、reason与present；原因包括`initial_baseline`、`baseline_changed`、`building_metadata`、`client_recovery`和`delivery_failed`。FH通道协议版本继续包含`:town-view-1:building-data-1`，本次没有更改包字段。
+居民和建筑增量在服务器构造时编码，避免晚编码读取已经改变的对象。客户端应用失败暂停后续增量，通过`TownSnapshotRequestPacket`请求完整数据；同一holder可继续展示当前数据。重试间隔从20 ticks退避到200 ticks。READY表示已提交到有序通道，不代表客户端ACK。实际发送完整视图时的DEBUG `TOWN_VIEW_FULL`记录player、holder、reason与present；原因包括`initial_baseline`、`baseline_changed`、`building_metadata`、`client_recovery`和`delivery_failed`。城镇相关的协议段见 `FHNetwork.protocolVersion`。
+
+### 城镇印章
+
+`TeamTownData` 的 `MAP_CODEC` 和 `MANAGEMENT_CODEC` 共用可选字段 `seal`（`ExtraCodecs.BIT_SET`）。队伍存档路径为 `data.town.seal`。左上角为原点，横向向右、纵向向下，坐标范围均为 0–47，位号为 `y * 48 + x`。置位表示朱色，未置位透明。旧档缺字段和全空画布均由客户端绘制默认镇名印。
+
+`TownSealDialog` 在客户端持有草稿及撤销记录。`TownOperationalStatusResponsePacket` 附带请求者的编辑权限，供界面显示。换队或断开时客户端清空权限缓存。保存请求 `TownSealPacket`（`town_seal`）仅携带 2,304 位像素，固定 288 字节。服务端在主线程从 Forge 连接获取发送者，确认仍是当前在线玩家，再通过 Chorda `TeamsAPI.getTeamByPlayer` 和 `AbstractTeam.isOwnerOrAdmin` 复核当前队伍职级。单人队伍允许队主，`FTBTeam` 适配器允许队长和队伍管理员。通过后用 `CTeamDataManager.findByExternalTeamId` 查找已有记录。提交空白印章也走相同检查。多人同时编辑时以服务端最后收到的有效提交为准。
+
+`FHMain.TOWN_SEAL_REVIEW` 注册世界规则 `fhTownSealReview`，默认 `false`。执行 `/gamerule fhTownSealReview true` 后，服务器在每次提交时按当前规则决定是否送审。已公开的 `data.town.seal` 继续显示。每队最多保留一份非空待审稿 `data.town.pendingSeal`，缺字段或空值表示无待审稿。关闭规则不会自动发布或丢弃已有待审稿，仍可审核，之后的新修改直接生效。
+
+`TeamTownData.setSeal` 逐位比较待审稿（若无则使用公开版）与提交值。相同则跳过写入和广播。像素有变化时更新 `data.town.sealModifiedAt`，取服务器 Unix 毫秒时间与上次值加一的较大值，兼作唯一版本。缺失时取 0，表示未知。再次送审替换待审稿，改回公开图案会撤回待审稿。队伍清空或管理员清除均直接清掉两版，默认镇名印免审。`TeamTownData.reviewSeal` 仅在待审版本匹配时生效。通过则发布该稿，驳回则丢弃该稿，审核本身不改变编辑时间。无历史版本列表。
+
+普通管理视图 `MANAGEMENT_CODEC` 与 `TownSealPacket.Update` 只同步公开版。打开编辑器时 `TownSealPacket.Open` 触发与提交相同的队伍权限检查，`TownSealPacket.Editor` 只向发起者返回世界规则和待审稿。客户端核对当前连接和队伍，待审稿仅进入编辑器。管理员的独立审核页可查看两版。`FHNetwork` 协议段为 `town-ui-7`。通过 `CBaseNetwork.registerMessage` 向 Forge 声明方向，解码前检查。印章提交、编辑请求和经营状态请求只发往服务端。印章更新、编辑回复、管理员印样列表、经营状态响应和完整城镇视图只发往客户端。
+
+`TownSealCommand` 沿用 `/town` 的 2 级命令权限。开启规则后，`TownCommonEvents.syncTownDataOnLogin` 调用 `TownSealCommand.onLogin` 给管理员发送待审队伍数量及执行 `/town seal pending` 的聊天链接。查询通过 `CTeamDataManager.forAllData` 包含离线队伍，按最后修改时间降序排列，每页三队。游戏内通过 `TownSealReviewPacket` 向执行者发送当页印样，`TownSealReviewScreen` 显示本地时间和 Chorda 队伍 ID。控制台以 UTC 输出列表和待审版本号。
+
+| 命令 | 作用 |
+|---|---|
+| `/town seal list [hours] [offsetHours] [page]` | 查询截至 `offsetHours` 小时前、持续 `hours` 小时的现实时间段，左开右闭。默认最近 24 小时、偏移 0、第 1 页。例 `/town seal list 24 24` 查看 48 小时前到 24 小时前最后修改的队伍。包括已清除的印章，排除未知时间。 |
+| `/town seal all [page]` | 列出当前自定义印章，包括缺少时间的旧档。 |
+| `/town seal pending [page]` | 并排显示公开版和待审稿。管理员可通过、驳回或清除。 |
+| `/town seal approve <team> <version> [page]` | 发布对应的待审版本。界面自动带上页码并刷新。 |
+| `/town seal reject <team> <version> [page]` | 驳回对应的待审版本，保留公开版。 |
+| `/town seal clear <team>` | 用列表显示的内部 `holderId` 恢复默认镇名印。点击列表的清除按钮可填入命令，按回车执行。 |
+
+在客户端正常显示时，`BoardDraw.seal` 使用 `TownSealAtlas`。纹理集定义在 `assets/frostedheart/atlases/town_seals.json`，包含默认边框和 `gui/town/seal_custom` 预留的 48 × 48 槽位。页眉和法令复用当前队伍的单个槽位。首次显示、已保存位图对象被替换或资源重载产生新精灵时，`TextureAtlasSprite.uploadFirstFrame()` 更新该槽位。编辑器画布和印样通过 `BoardDraw.pixelSeal` 直接绘制，草稿不改动这个槽位。
 
 ## 验证入口
 

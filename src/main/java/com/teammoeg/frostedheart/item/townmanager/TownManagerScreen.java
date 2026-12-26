@@ -64,6 +64,7 @@ import com.teammoeg.frostedheart.content.town.client.board.ScrollColumn;
 import com.teammoeg.frostedheart.content.town.event.ITownDataUpdateListener;
 import com.teammoeg.frostedheart.content.town.network.TownNameEditRequestPacket;
 import com.teammoeg.frostedheart.content.town.network.TownOperationalStatusRequestPacket;
+import com.teammoeg.frostedheart.content.town.network.TownSealPacket;
 import com.teammoeg.frostedheart.content.town.TownCareLaw;
 import com.teammoeg.frostedheart.content.town.network.TownPolicyEditRequestPacket;
 import com.teammoeg.frostedheart.content.town.network.TownResidentNameEditRequestPacket;
@@ -190,6 +191,10 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
     @Nullable
     public TownOperationalStatus getOperationalStatus() {
         return TownOperationalStatusClientCache.get();
+    }
+
+    boolean canEditSeal() {
+        return TownOperationalStatusClientCache.canEditSeal() && getTownData() != null;
     }
 
     public void selectTab(int index) {
@@ -381,6 +386,8 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
 
     @Override
     public void onBuildingsChanged() {
+        // A holder change clears the old town before the new team's view is installed.
+        if (getDialog() instanceof TownSealDialog && getTownData() == null) closeDialog(true);
         dirty = true;
     }
 
@@ -425,6 +432,19 @@ public class TownManagerScreen extends PrimaryLayer implements ITownDataUpdateLi
     private void header(UILayer layer, boolean tall) {
         BoardWidgets.header(layer, contentWidth(), tall, view.header(), CIcons.getIcon(FHItems.town_manager.get()),
                 view.header().name().getString(), () -> 1f, TownHallPresenter.STATUS_KEY);
+        if (getTownData() == null) return;
+        int height = tall ? BoardWidgets.HEADER_TALL : BoardWidgets.HEADER_SLIM;
+        layer.add(new HitArea(layer, contentWidth() - 30, 0, 28, height)
+                .tooltip(() -> List.of(t(canEditSeal() ? "seal.edit" : "seal.read_only"))).onClick(() -> {
+                    if (canEditSeal()) FHNetwork.INSTANCE.sendToServer(new TownSealPacket.Open());
+                }));
+    }
+
+    void openSealEditor(TownSealPacket.Editor editor) {
+        if (getDialog() != null || !canEditSeal()) return;
+        renamingTown = renamingResident = false;
+        renamingBuilding = null;
+        openDialog(new TownSealDialog(this, getTownData(), view.header().name().getString(), editor), true);
     }
 
     // ------------------------------------------------------------------ overview

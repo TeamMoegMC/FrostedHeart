@@ -1,0 +1,6 @@
+{
+  "sources": [
+    { "type": "minecraft:single", "resource": "frostedheart:gui/town/stamp_square" },
+    { "type": "minecraft:single", "resource": "frostedheart:gui/town/seal_custom" }
+  ]
+}

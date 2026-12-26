@@ -362,6 +362,7 @@ public class FHClientEventsMod {
     }
     @SubscribeEvent
     public static void registerReloadListeners(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener(com.teammoeg.frostedheart.content.town.client.board.TownSealAtlas.INSTANCE);
         event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> GLLayerContent.invalidateResources());
         event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> LightPillarSources.clearColors());
     }

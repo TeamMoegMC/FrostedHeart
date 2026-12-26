@@ -343,6 +343,7 @@ public class TownCommand {
             dispatcher.register(Commands.literal(string)
                     .requires(s -> s.hasPermission(2))
                     .then(Commands.literal("town")
+                            .then(TownSealCommand.command())
                             .then(tickManual)
                             .then(spawnRefugees)
                             .then(name)
@@ -370,6 +371,7 @@ public class TownCommand {
         // alias without modid
         dispatcher.register(Commands.literal("town")
                 .requires(s -> s.hasPermission(2))
+                .then(TownSealCommand.command())
                 .then(tickManual)
                 .then(spawnRefugees)
                 .then(name)

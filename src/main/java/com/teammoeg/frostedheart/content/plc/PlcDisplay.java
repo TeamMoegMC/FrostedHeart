@@ -28,8 +28,10 @@ public final class PlcDisplay {
         }
 
         @Override public void acceptText(int row, List<MutableComponent> lines, DisplayLinkContext ctx) {
-            if (row >= 0 && row < PORTS.length && ctx.getTargetBlockEntity() instanceof Plc plc)
+            if (row >= 0 && row < PORTS.length && ctx.getTargetBlockEntity() instanceof Plc plc) {
                 plc.faces.receive(PORTS[row], plain(lines), ctx.level().getGameTime());
+                plc.setChanged();
+            }
         }
     };
 

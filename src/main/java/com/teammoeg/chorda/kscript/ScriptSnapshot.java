@@ -8,6 +8,7 @@ import net.minecraft.nbt.*;
 /** Compact, versioned continuation stream. Only the host supplies executable code. */
 final class ScriptSnapshot {
     private static final int MAGIC = 0x49534302; // ISC, format 2
+    private static final int STATE = 0x49535301; // Single-program state including globals
     private static final int NULL = 0, REF = 1, SCOPE = 2, FUNCTION = 3, GLOBAL = 4,
             OBJECT = 5, ARRAY = 6, SCALAR = 7, SMALL_DOUBLE = 8, SMALL_INT = 9;
     // One-byte numeric ranges reserve distinct tags for integers and integral doubles.
@@ -68,6 +69,15 @@ final class ScriptSnapshot {
             num(program.codeId);
         }
 
+        // Self-contained snapshots may include strings and keys beyond NBT's writeUTF limit.
+        void text(String value) throws IOException {
+            if (globals != null) writeUTF(value);
+            else {
+                num(value.length());
+                writeChars(value);
+            }
+        }
+
         // Stored host values already have their own save lifecycle. Encode only the path.
         List<String> anchor(Tag value) {
             if (value == globals) return List.of();
@@ -125,7 +135,8 @@ final class ScriptSnapshot {
             if (value instanceof Tag tag && !(tag instanceof CompoundTag || tag instanceof ListTag)) {
                 writeByte(SCALAR);
                 writeByte(tag.getId());
-                tag.write(this);
+                if (globals == null && tag instanceof StringTag string) text(string.getAsString());
+                else tag.write(this);
                 return;
             }
             Integer id = ids.get(value);
@@ -146,7 +157,7 @@ final class ScriptSnapshot {
                 }
                 num(bindings.size());
                 for (var binding : bindings.entrySet()) {
-                    writeUTF(binding.getKey());
+                    text(binding.getKey());
                     ref(binding.getValue(), depth + 1);
                 }
             } else if (value instanceof Function function) {
@@ -154,7 +165,7 @@ final class ScriptSnapshot {
                 code(function.body);
                 ref(function.captured, depth + 1);
             } else {
-                var path = anchor((Tag) value);
+                var path = globals == null ? null : anchor((Tag) value);
                 if (path != null) {
                     writeByte(GLOBAL);
                     num(path.size());
@@ -163,7 +174,7 @@ final class ScriptSnapshot {
                     writeByte(OBJECT);
                     num(obj.size());
                     for (String key : obj.getAllKeys()) {
-                        writeUTF(key);
+                        text(key);
                         ref(obj.get(key), depth + 1);
                     }
                 } else {
@@ -193,6 +204,14 @@ final class ScriptSnapshot {
             }
         }
 
+        void frames(Frame top) throws IOException {
+            if (top == null) { num(0); return; }
+            var frames = new Frame[top.depth + 1];
+            for (Frame f = top; f != null; f = f.caller) frames[f.depth] = f;
+            num(frames.length);
+            for (var f : frames) frame(f);
+        }
+
         byte[] finish() { return ((ByteArrayOutputStream) out).toByteArray(); }
     }
 
@@ -210,10 +229,17 @@ final class ScriptSnapshot {
         try {
             var out = new Writer(top.globals, available);
             out.writeInt(MAGIC);
-            var frames = new Frame[top.depth + 1];
-            for (Frame f = top; f != null; f = f.caller) frames[f.depth] = f;
-            out.num(frames.length);
-            for (var f : frames) out.frame(f);
+            out.frames(top);
+            return out.finish();
+        } catch (IOException e) { throw new UncheckedIOException(e); }
+    }
+
+    static byte[] saveState(CompoundTag globals, Frame top) {
+        try {
+            var out = new Writer(null, null);
+            out.writeInt(STATE);
+            out.ref(globals, 0);
+            out.frames(top);
             return out.finish();
         } catch (IOException e) { throw new UncheckedIOException(e); }
     }
@@ -225,13 +251,28 @@ final class ScriptSnapshot {
         final NbtAccounter accounter = new NbtAccounter(16L << 20);
         final Map<String, Tag> shared = new HashMap<>();
         final CompoundTag globals;
+        final boolean complete;
 
         Reader(byte[] data, ScriptEnvironment host, Collection<ScriptProgram> programs) throws IOException {
+            this(data, host, programs, MAGIC);
+        }
+
+        Reader(byte[] data, ScriptEnvironment host, Collection<ScriptProgram> programs, int format) throws IOException {
             super(new Input(data));
-            require(readInt() == MAGIC, "version");
+            require(readInt() == format, "version");
+            complete = format == STATE;
             globals = host.getExecutionData();
             for (var p : programs) trusted.put(p.fingerprint(), p);
             ScriptArrays.registerPrograms(trusted);
+        }
+
+        String text() throws IOException {
+            if (!complete) return readUTF();
+            int length = num();
+            require(length <= available() / 2, "string length");
+            char[] chars = new char[length];
+            for (int i = 0; i < length; i++) chars[i] = readChar();
+            return new String(chars);
         }
 
         int num() throws IOException {
@@ -273,6 +314,7 @@ final class ScriptSnapshot {
             }
             if (kind == SCALAR) {
                 int type = readUnsignedByte();
+                if (complete && type == Tag.TAG_STRING) return StringTag.valueOf(text());
                 require(type >= 1 && type <= 12 && type != 9 && type != 10, "scalar");
                 return TagTypes.getType(type).load(this, 0, accounter);
             }
@@ -283,9 +325,10 @@ final class ScriptSnapshot {
                 case SCOPE -> {
                     boolean local = readBoolean();
                     Scope parent = (Scope) ref(depth + 1);
-                    Scope scope = new Scope(parent, local ? new HashMap<>() : shared, local);
+                    // A retained closure can refer to an earlier invocation's root scope.
+                    Scope scope = new Scope(parent, local || complete ? new HashMap<>() : shared, local);
                     refs.set(id, scope);
-                    for (int i = num(); i > 0; i--) scope.bindings().put(readUTF(), (Tag) ref(depth + 1));
+                    for (int i = num(); i > 0; i--) scope.bindings().put(text(), (Tag) ref(depth + 1));
                     result = scope;
                 }
                 case FUNCTION -> {
@@ -306,11 +349,13 @@ final class ScriptSnapshot {
                 }
                 case OBJECT -> {
                     CompoundTag obj = new CompoundTag();
-                    for (int i = num(); i > 0; i--) obj.put(readUTF(), (Tag) ref(depth + 1));
+                    refs.set(id, obj);
+                    for (int i = num(); i > 0; i--) obj.put(text(), (Tag) ref(depth + 1));
                     result = obj;
                 }
                 case ARRAY -> {
                     ListTag list = new ListTag();
+                    refs.set(id, list);
                     for (int i = num(); i > 0; i--) list.add((Tag) ref(depth + 1));
                     result = list;
                 }
@@ -338,6 +383,16 @@ final class ScriptSnapshot {
             return frame;
         }
 
+        Continuation frames(ScriptProgram program) throws IOException {
+            int count = num();
+            if (complete && count == 0) return null;
+            require(count > 0 && count <= 513, "frame count");
+            Frame frame = frame(null);
+            require(frame.code == program, "root program");
+            for (int i = 1; i < count; i++) frame = frame(frame);
+            return new Continuation(program, frame);
+        }
+
         void finish(ScriptEnvironment host) throws IOException {
             require(available() == 0, "trailing bytes");
             if (host.functions() != null) host.functions().putAll(shared);
@@ -358,14 +413,23 @@ final class ScriptSnapshot {
         try {
             var reader = new Reader(data, host, dependencies);
             reader.trusted.put(program.fingerprint(), program);
-            int count = reader.num();
-            require(count > 0 && count <= 513, "frame count");
-            Frame frame = reader.frame(null);
-            require(frame.code == program, "root program");
-            for (int i = 1; i < count; i++) frame = reader.frame(frame);
+            var resume = reader.frames(program);
             reader.finish(host);
-            return new Continuation(program, frame);
+            return resume;
         } catch (IOException e) { throw new IllegalArgumentException("Invalid kscript stream", e); }
+    }
+
+    static Continuation restoreState(ScriptProgram program, byte[] data, ScriptEnvironment host) {
+        try {
+            var reader = new Reader(data, host, List.of(program), STATE);
+            var globals = (CompoundTag) reader.ref(0);
+            var resume = reader.frames(program);
+            reader.finish(host);
+            reader.globals.getAllKeys().clear();
+            // Preserve object identity for suspended expressions and active iteration cursors.
+            for (String key : globals.getAllKeys()) reader.globals.put(key, globals.get(key));
+            return resume;
+        } catch (IOException e) { throw new IllegalArgumentException("Invalid kscript state", e); }
     }
 }
 

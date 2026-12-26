@@ -23,6 +23,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -37,6 +38,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.loading.FMLEnvironment;
+import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.PacketDistributor.PacketTarget;
@@ -128,10 +130,15 @@ public abstract class CBaseNetwork {
 	 * @param name 消息名称，用于生成资源标识 / the message name, used to generate a resource location
 	 * @param msg 消息类 / the message class
 	 */
-	public synchronized <T extends CMessage> void registerMessage(String name, Class<T> msg) {
+	public <T extends CMessage> void registerMessage(String name, Class<T> msg) {
+	    registerMessage(name, msg, Optional.empty());
+	}
+
+	/** Forge checks the declared direction before constructing a message from the payload. */
+	protected synchronized <T extends CMessage> void registerMessage(String name, Class<T> msg, Optional<NetworkDirection> direction) {
 	    classesId.put(msg, new ResourceLocation(modid,name));
 	    try {
-	        CHANNEL.registerMessage(++iid, msg, CMessage::encode, accessorFactory.create(msg), CMessage::handle);
+	        CHANNEL.registerMessage(++iid, msg, CMessage::encode, accessorFactory.create(msg), CMessage::handle, direction);
 	    } catch (Throwable e1) {
 	    	Chorda.LOGGER.error("Can not register message " + msg.getSimpleName());
 	        e1.printStackTrace();

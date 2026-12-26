@@ -19,6 +19,10 @@
 
 package com.teammoeg.frostedheart;
 
+import java.util.Optional;
+
+import net.minecraftforge.network.NetworkDirection;
+
 import com.teammoeg.chorda.network.CBaseNetwork;
 import com.teammoeg.frostedheart.clusterserver.network.S2CRedirectPacket;
 import com.teammoeg.frostedheart.clusterserver.network.S2CTokenPacket;
@@ -43,6 +47,8 @@ import com.teammoeg.frostedheart.content.town.network.TownResidentUpdatePacket;
 import com.teammoeg.frostedheart.content.town.network.TownResourceUpdatePacket;
 import com.teammoeg.frostedheart.content.town.network.TownOperationalStatusRequestPacket;
 import com.teammoeg.frostedheart.content.town.network.TownOperationalStatusResponsePacket;
+import com.teammoeg.frostedheart.content.town.network.TownSealPacket;
+import com.teammoeg.frostedheart.content.town.network.TownSealReviewPacket;
 import com.teammoeg.frostedheart.content.town.network.TownHistoryUpdatePacket;
 import com.teammoeg.frostedheart.content.town.network.TownNameEditRequestPacket;
 import com.teammoeg.frostedheart.content.town.network.TownNameUpdatePacket;
@@ -78,7 +84,7 @@ import com.teammoeg.frostedheart.item.snowsack.network.ToggleDeleteOverflowMessa
 
 public class FHNetwork extends CBaseNetwork {
     @Override
-    protected String protocolVersion(String modVersion) { return modVersion + ":town-view-1:building-data-3:town-ui-3:infrared-stream-1:citizen-road-1:soil-thermometer-4:stratadrill-work-1:stratadrill-materials-1:station-supplies-2:station-plan-2:firearms-9" + (WeaponPrototypes.CHARGE_PROTOTYPE ? ":charge-prototype-1" : ""); }
+    protected String protocolVersion(String modVersion) { return modVersion + ":town-view-1:building-data-3:town-ui-7:infrared-stream-1:citizen-road-1:soil-thermometer-4:stratadrill-work-1:stratadrill-materials-1:station-supplies-2:station-plan-2:firearms-9" + (WeaponPrototypes.CHARGE_PROTOTYPE ? ":charge-prototype-1" : ""); }
 	private FHNetwork() {
 		super(FHMain.MODID);
 	}
@@ -145,14 +151,16 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("heat_network_response_s2c", HeatNetworkResponseS2CPacket.class);
 
         // ITown Messages
-        registerMessage("team_town_data_s2c", TeamTownDataS2CPacket.class);
+        var toClient = Optional.of(NetworkDirection.PLAY_TO_CLIENT);
+        var toServer = Optional.of(NetworkDirection.PLAY_TO_SERVER);
+        registerMessage("team_town_data_s2c", TeamTownDataS2CPacket.class, toClient);
         registerMessage("town_building_update", TownBuildingUpdatePacket.class);
         registerMessage("town_road_view_request", com.teammoeg.frostedheart.content.town.network.TownRoadViewRequestPacket.class);
         registerMessage("town_road_view", com.teammoeg.frostedheart.content.town.network.TownRoadViewPacket.class);
         registerMessage("town_resident_update", TownResidentUpdatePacket.class);
         registerMessage("town_resource_update", TownResourceUpdatePacket.class);
-        registerMessage("town_operational_status_request", TownOperationalStatusRequestPacket.class);
-        registerMessage("town_operational_status_response", TownOperationalStatusResponsePacket.class);
+        registerMessage("town_operational_status_request", TownOperationalStatusRequestPacket.class, toServer);
+        registerMessage("town_operational_status_response", TownOperationalStatusResponsePacket.class, toClient);
         registerMessage("town_history_update", TownHistoryUpdatePacket.class);
         registerMessage("town_name_edit_request", TownNameEditRequestPacket.class);
         registerMessage("town_name_update", TownNameUpdatePacket.class);
@@ -233,5 +241,10 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("firearm_greybox_display", WeaponSnapshot.class);
         registerMessage("town_demand", com.teammoeg.frostedheart.content.town.network.TownDemandPacket.class);
         registerMessage("town_item_limit", com.teammoeg.frostedheart.content.town.network.TownItemLimitPacket.class);
+        registerMessage("town_seal", TownSealPacket.class, toServer);
+        registerMessage("town_seal_review", TownSealReviewPacket.class, toClient);
+        registerMessage("town_seal_update", TownSealPacket.Update.class, toClient);
+        registerMessage("town_seal_open", TownSealPacket.Open.class, toServer);
+        registerMessage("town_seal_editor", TownSealPacket.Editor.class, toClient);
     }
 }

@@ -20,6 +20,8 @@
 package com.teammoeg.frostedheart.content.town.observation;
 
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
+import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
+import com.teammoeg.frostedheart.bootstrap.common.FHSpecialDataTypes;
 import com.teammoeg.chorda.multiblock.CMultiblockHelper;
 import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
@@ -56,16 +58,20 @@ public final class TownOperationalStatusProvider {
     }
 
     public static TownOperationalStatus capture(ServerPlayer player) {
-        ServerLevel world = player.serverLevel();
-        var teamData = CTeamDataManager.get(player);
-        TeamTown town = TeamTown.find(player).orElse(null);
-        if (town == null) return null;
-        return capture(world, teamData, town, player.blockPosition());
+        return capture(player, CTeamDataManager.get(player));
+    }
+
+    /** Resolve status and the requester's management rights from the same team holder. */
+    public static TownOperationalStatus capture(ServerPlayer player, TeamDataHolder teamData) {
+        if (teamData == null) return null;
+        return teamData.getOptional(FHSpecialDataTypes.TOWN_DATA)
+                .map(data -> capture(player.serverLevel(), teamData, data.createTeamTown(), player.blockPosition()))
+                .orElse(null);
     }
 
     public static TownOperationalStatus capture(
             ServerLevel world,
-            com.teammoeg.chorda.dataholders.team.TeamDataHolder teamData,
+            TeamDataHolder teamData,
             TeamTown town,
             BlockPos fallbackClimatePosition
     ) {

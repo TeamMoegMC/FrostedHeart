@@ -91,6 +91,10 @@ public class FHMain {
 	public static final String MODNAME = "Frosted Heart";
 	public static final String MODPACK = "The Winter Rescue";
 
+    /** World-local approval requirement for custom town seals. */
+    public static final GameRules.Key<GameRules.BooleanValue> TOWN_SEAL_REVIEW = GameRules.register(
+            "fhTownSealReview", GameRules.Category.MISC, GameRules.BooleanValue.create(false));
+
 	// Logger
 	public static final Logger LOGGER = LogManager.getLogger(MODNAME + " (" + MODPACK + ")");
 	public static final Marker VERSION_CHECK = MarkerManager.getMarker("Version Check");

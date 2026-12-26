@@ -5,6 +5,7 @@ import com.simibubi.create.content.redstone.link.IRedstoneLinkable;
 import com.simibubi.create.content.redstone.link.RedstoneLinkNetworkHandler.Frequency;
 import com.simibubi.create.foundation.utility.Couple;
 import com.teammoeg.chorda.kscript.*;
+import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.minecraft.core.BlockPos;
@@ -44,7 +45,6 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
             int remaining = affordable() - instructions;
             energy = remaining / INSTRUCTIONS_PER_FE;
             credit = remaining % INSTRUCTIONS_PER_FE;
-            setChanged();
         }
 
         Buffer() { super(200, 200, 0); }
@@ -165,12 +165,10 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         return link == null ? 0 : link.input | (link.output << 4);
     }
 
+    /** Chunk unload can precede the final disk write. Detach without dropping output state. */
     private void disconnect() {
         if (!connected) return;
         for (Link link : links) if (link != null) Create.REDSTONE_LINK_NETWORK_HANDLER.removeFromNetwork(level, link);
-        Arrays.fill(links, null);
-        queued.clear();
-        lastUpdate = -1;
         connected = false;
     }
     @Override public void onRemoved() { disconnect(); }
@@ -197,20 +195,33 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         }
         PlcSource.channels(candidate);
         ScriptProgram next = compile(source);
-        disconnect();
-        config = candidate;
-        faces.reset();
         error = "";
+        paused = true;
+        configure(candidate);
+        program = next;
+        setChanged();
+    }
+
+    /** Build endpoints before registration so Create sees restored strengths on first contact. */
+    private void configure(CompoundTag data) {
+        disconnect();
+        config = data;
+        faces.reset();
+        queued.clear();
+        lastUpdate = -1;
+        for (int i = 0; i < links.length; i++) {
+            ItemStack a = ItemStack.of(config.getCompound("s" + (2*i)));
+            ItemStack b = ItemStack.of(config.getCompound("s" + (2*i+1)));
+            links[i] = a.isEmpty() && b.isEmpty() ? null : new Link(a, b);
+        }
         requestedSteps = 0;
         lastLine = 0;
         stop = Stop.NONE;
-        paused = true;
-        program = next;
+        program = null;
         resume = null;
         pending.clear();
         globals.getAllKeys().clear();
         globals.put("PIN", new ListTag());
-        setChanged();
     }
 
     private void sample(int index, int value) {
@@ -249,16 +260,17 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     private long lastUpdate = -1;
 
     /** Publish committed PIN values together, independently of the next script yield. */
-    private void flushOutputs() {
-        if (queued.isEmpty()) return;
+    private boolean flushOutputs() {
+        if (queued.isEmpty()) return false;
         long now = level.getGameTime();
-        if (lastUpdate >= 0 && now - lastUpdate < FHConfig.SERVER.plcOutputIntervalTicks.get()) return;
+        if (lastUpdate >= 0 && now - lastUpdate < FHConfig.SERVER.plcOutputIntervalTicks.get()) return false;
         lastUpdate = now;
         for (int i = queued.nextSetBit(0); i >= 0; i = queued.nextSetBit(i + 1))
             links[i].output = links[i].target;
         for (int i = queued.nextSetBit(0); i >= 0; i = queued.nextSetBit(i + 1))
             Create.REDSTONE_LINK_NETWORK_HANDLER.updateNetworkOf(level, links[i]);
         queued.clear();
+        return true;
     }
 
     /** Refresh clean pins each tick. Budget exhaustion keeps the dirty overlay. */
@@ -267,15 +279,10 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         buffer.share();
         if (!connected) {
             connected = true;
-            for (int i = 0; i < 32; i++) {
-                ItemStack a = ItemStack.of(config.getCompound("s" + (2*i)));
-                ItemStack b = ItemStack.of(config.getCompound("s" + (2*i+1)));
-                if (!a.isEmpty() || !b.isEmpty())
-                    Create.REDSTONE_LINK_NETWORK_HANDLER.addToNetwork(level, links[i] = new Link(a,b));
-            }
+            for (Link link : links) if (link != null) Create.REDSTONE_LINK_NETWORK_HANDLER.addToNetwork(level, link);
         }
         if (program == null || (paused && requestedSteps == 0)) {
-            flushOutputs();
+            if (flushOutputs()) setChanged();
             return;
         }
         if (paused) requestedSteps--;
@@ -321,15 +328,16 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
             pending.clear();
             program = null;
             error = PlcSource.message(ex);
-            setChanged();
         } finally {
+            // Even the free instructions can advance a continuation or change a global.
+            setChanged();
             flushOutputs();
             // Also signal steps ending in yield, return, a runtime error or the same source line.
             if (paused) completedSteps++;
         }
     }
 
-    /** Only disk persistence includes the program. Tracking the chunk requires no PLC data. */
+    /** Save the VM and both output stages at the same tick boundary, only on disk. */
     @Override public void writeCustomNBT(CompoundTag tag, boolean descPacket) {
         if (descPacket) return;
         tag.putInt("energyCredit", buffer.credit);
@@ -337,18 +345,65 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         tag.putBoolean("paused", paused);
         tag.put("plc", PlcSource.pack(config));
         tag.putString("error", error);
+        tag.putString("stop", stop.name());
+        tag.putInt("line", lastLine);
+        tag.putLong("lastUpdate", lastUpdate);
+        byte[] outputs = new byte[links.length];
+        for (int i = 0; i < links.length; i++) {
+            Link link = links[i];
+            if (link != null) outputs[i] = (byte) (link.output | (link.target << 4));
+        }
+        tag.putByteArray("outputs", outputs);
+        faces.save(tag);
+        if (program != null) {
+            try {
+                tag.putByteArray("state", program.saveState(this, resume));
+                tag.putByteArray("pending", pending.toByteArray());
+            } catch (RuntimeException | StackOverflowError ex) {
+                FHMain.LOGGER.warn("Cannot save PLC execution at {}", worldPosition, ex);
+            }
+        }
     }
     @Override public void readCustomNBT(CompoundTag tag, boolean descPacket) {
         if (descPacket) return;
         buffer.credit = Math.max(0, Math.min(INSTRUCTIONS_PER_FE - 1, tag.getInt("energyCredit")));
         buffer.restore(tag.getInt("energy"));
         paused = tag.getBoolean("paused");
-        config = PlcSource.unpack(tag.getCompound("plc"));
         error = PlcSource.message(tag.getString("error"));
         if (level != null && level.isClientSide) return;
-        globals.put("PIN", new ListTag());
+        configure(PlcSource.unpack(tag.getCompound("plc")));
+        lastUpdate = tag.contains("lastUpdate") ? tag.getLong("lastUpdate") : -1;
+        byte[] outputs = tag.getByteArray("outputs");
+        for (int i = 0; i < Math.min(outputs.length, links.length); i++) {
+            Link link = links[i];
+            if (link == null) continue;
+            link.output = outputs[i] & 15;
+            link.target = (outputs[i] & 255) >> 4;
+            queued.set(i, link.output != link.target);
+        }
+        faces.load(tag);
+        for (Stop value : Stop.values()) if (value.name().equals(tag.getString("stop"))) stop = value;
+        lastLine = tag.getInt("line");
+        if (stop == Stop.ERROR) return;
         String code = config.getString("code");
-        try { checkLength(code); program = compile(code); }
-        catch (RuntimeException ex) { error = PlcSource.message(ex); }
+        try {
+            checkLength(code);
+            program = compile(code);
+        } catch (RuntimeException ex) {
+            error = PlcSource.message(ex);
+        }
+        if (program != null && tag.contains("state", Tag.TAG_BYTE_ARRAY)) {
+            try {
+                resume = program.restoreState(tag.getByteArray("state"), this);
+                pending.or(BitSet.valueOf(tag.getByteArray("pending")));
+                return;
+            } catch (RuntimeException | StackOverflowError ex) {
+                FHMain.LOGGER.warn("Restarting PLC at {} after unreadable execution state", worldPosition, ex);
+            }
+        }
+        // Legacy saves have no running VM. Never publish drafts without their continuation.
+        faces.discard();
+        lastLine = 0;
+        stop = Stop.NONE;
     }
 }

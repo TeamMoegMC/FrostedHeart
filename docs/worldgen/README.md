@@ -8,6 +8,8 @@
 
 硝石的生成位置、掉落和转换见 [硝石](saltpeter.md)。
 
+按建筑查找方块数量、可回收材料候选和容器内容，见[建筑结构材料与容器清单](structure-material-inventory.md)。
+
 ## 垃圾堆斑块
 
 2026-12-25 核对源码和配置，未统计完整整合包中的实际密度。FHFeatures.GARBAGE_PATCH 注册 frostedheart:garbage_patch。GarbagePatchFeature.place 使用 DiskConfiguration。TWR 的 kubejs/data/the_winter_rescue/ 下，forge/biome_modifier/garbage_patch.json 将两个地物挂到 #the_winter_rescue:has_feature/clay_patch，在 vegetal_decoration 阶段生成，早于 top_layer_modification 铺雪。

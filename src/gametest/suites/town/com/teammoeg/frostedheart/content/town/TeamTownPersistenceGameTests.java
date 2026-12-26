@@ -3,6 +3,7 @@ package com.teammoeg.frostedheart.content.town;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -78,6 +79,47 @@ public final class TeamTownPersistenceGameTests {
 
     static Path teamFile(TeamDataHolder holder) {
         return CTeamDataManager.INSTANCE.root().resolve("chorda_data").resolve(holder.getId() + ".nbt");
+    }
+
+    /** Identical submissions and repeated resets must preserve both the time and the checkpoint revision. */
+    @GameTest(template = "empty")
+    public static void onlyChangedSealPixelsUpdateTheTeam(GameTestHelper helper) throws Exception {
+        var team = new TestTeam(UUID.randomUUID(), "seal-review");
+        var holder = CTeamDataManager.INSTANCE.get(team);
+        var town = holder.getData(FHSpecialDataTypes.TOWN_DATA);
+        helper.assertTrue(team.isOwnerOrAdmin(team.id()) && !team.isOwnerOrAdmin(UUID.randomUUID()), "solo team rights");
+        helper.assertTrue(town.getSealModifiedAt() == 0 && !town.setSeal(new BitSet(), false), "empty seal must stay undated");
+        var pixels = new BitSet();
+        pixels.set(TeamTownData.SEAL_BITS - 1);
+        helper.assertTrue(town.setSeal(pixels, false), "last pixel must count");
+        long time = town.getSealModifiedAt();
+        long revision = holder.recordState().currentRevision();
+        helper.assertTrue(time > 0 && !town.setSeal((BitSet) pixels.clone(), false), "identical seal");
+        helper.assertTrue(town.getSealModifiedAt() == time && holder.recordState().currentRevision() == revision,
+                "no-op submit must not touch the record");
+        var disk = TeamTownData.CODEC.encodeStart(NbtOps.INSTANCE, town).result().orElseThrow();
+        var restored = TeamTownData.CODEC.parse(NbtOps.INSTANCE, disk).result().orElseThrow();
+        helper.assertTrue(restored.getSealModifiedAt() == time && restored.getSeal().equals(pixels), "disk round trip");
+        var server = helper.getLevel().getServer();
+        var dispatcher = server.getCommands().getDispatcher();
+        var source = server.createCommandSourceStack().withSuppressedOutput();
+        String clear = "town seal clear " + holder.getId();
+        var unprivileged = source.withPermission(1);
+        for (String command : List.of("town seal list", "town seal all", "town seal pending", clear,
+                "town seal approve " + holder.getId() + " " + time, "town seal reject " + holder.getId() + " " + time)) {
+            try {
+                dispatcher.execute(command, unprivileged);
+                helper.fail("level one must not have seal moderation commands");
+            } catch (com.mojang.brigadier.exceptions.CommandSyntaxException expected) {
+                helper.assertTrue(town.getSeal().equals(pixels) && town.getSealModifiedAt() == time, "denied command");
+            }
+        }
+        helper.assertTrue(dispatcher.execute("town seal list 1", source) > 0, "offline town must be listed");
+        helper.assertTrue(dispatcher.execute(clear, source) == 1 && town.getSeal().isEmpty(), "reset offline seal");
+        long cleared = town.getSealModifiedAt();
+        helper.assertTrue(cleared >= time && dispatcher.execute(clear, source) == 0 && town.getSealModifiedAt() == cleared,
+                "resetting an empty seal must preserve the last edit time");
+        helper.succeed();
     }
 
     @GameTest(template = "empty", timeoutTicks = 200)

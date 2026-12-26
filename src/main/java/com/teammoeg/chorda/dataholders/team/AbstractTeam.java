@@ -70,4 +70,9 @@ public interface AbstractTeam {
 	 * @return 所有者 UUID / the owner's UUID
 	 */
 	UUID getOwner();
+
+    /** Whether this player manages the team. Solo teams have only an owner. */
+    default boolean isOwnerOrAdmin(UUID playerId) {
+        return playerId.equals(getOwner());
+    }
 }

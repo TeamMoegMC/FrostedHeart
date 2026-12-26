@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.content.town;
 import com.teammoeg.frostedheart.content.town.block.blockscanner.TownConnectivity;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -203,6 +204,16 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
                 ? Codec.BOOL.optionalFieldOf("latestWorkCountExcludesInfants", false)
                 : MapCodec.unit(false))
             .forGetter(o -> o.latestWorkCountExcludesInfants)))
+        .add(CodecUtil.wrap(net.minecraft.util.ExtraCodecs.BIT_SET.optionalFieldOf("seal", new BitSet())
+            .forGetter(TeamTownData::getSeal)))
+        .add(CodecUtil.wrap((persistent
+                ? Codec.LONG.optionalFieldOf("sealModifiedAt", 0L)
+                : MapCodec.unit(0L))
+            .forGetter(TeamTownData::getSealModifiedAt)))
+        .add(CodecUtil.wrap((persistent
+                ? net.minecraft.util.ExtraCodecs.BIT_SET.optionalFieldOf("pendingSeal", new BitSet())
+                : MapCodec.unit(new BitSet()))
+            .forGetter(TeamTownData::getPendingSeal)))
         .apply(TeamTownData::new));
     }
 
@@ -213,6 +224,57 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
      * The town name.
      */
     String name = "Default ITown";
+    public static final int SEAL_SIZE = 48;
+    public static final int SEAL_BITS = SEAL_SIZE * SEAL_SIZE;
+    private BitSet seal = new BitSet();
+    private BitSet pendingSeal = new BitSet();
+    private long sealModifiedAt;
+
+    /** Read-only, row-major seal. An empty mask selects the automatic town name stamp. */
+    public BitSet getSeal() {
+        return seal;
+    }
+
+    /** Server Unix time in milliseconds, or zero for an unchanged or undated legacy seal. */
+    public long getSealModifiedAt() {
+        return sealModifiedAt;
+    }
+
+    /** Server-only proposal. An empty mask means no submission is waiting for review. */
+    public BitSet getPendingSeal() {
+        return pendingSeal;
+    }
+
+    /** Compare with the latest editable version. A reset always clears both masks immediately. */
+    public boolean setSeal(BitSet pixels, boolean requireReview) {
+        BitSet next = pixels.get(0, SEAL_BITS);
+        if ((pendingSeal.isEmpty() ? seal : pendingSeal).equals(next)) return false;
+        if (requireReview && !next.isEmpty() && !seal.equals(next)) {
+            pendingSeal = next;
+        } else {
+            pendingSeal = new BitSet();
+            if (!seal.equals(next)) seal = next;
+        }
+        // Also serves as the review version, including two edits within one millisecond.
+        sealModifiedAt = Math.max(System.currentTimeMillis(), sealModifiedAt + 1);
+        persistentChanged();
+        return true;
+    }
+
+    /** Decide only the displayed submission. Reviewing does not change the player's edit time. */
+    public boolean reviewSeal(long version, boolean approve) {
+        if (pendingSeal.isEmpty() || version != sealModifiedAt) return false;
+        if (approve) seal = pendingSeal;
+        pendingSeal = new BitSet();
+        persistentChanged();
+        return true;
+    }
+
+    /** Install the server's mask on the client without generating a local modification time. */
+    public void applySealUpdate(BitSet pixels) {
+        seal = pixels.get(0, SEAL_BITS);
+    }
+
     /**
      * The town residents.
      */
@@ -473,7 +535,7 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
 
     public TeamTownData(String name, TeamTownResourceHolder resources, TownBuildingStore decodedBuildings, Map<UUID, Resident> residents, Map<TerrainResourceType, TerrainResourceData> terrainResource, List<TownHistoryEntry> history, long townDay, TownStaffingPlan staffingPlan, TownHousingPlan housingPlan, TownPolicyState policyState, TownTransportState transportState, P2PBindingState p2pBindingState, P2PFilterSummaryState p2pFilterSummaryState, long lastRefugeeSpawnDay, AutoSettlementState autoSettlement, TownConnectivity.Result roads) {
         this(name, resources, decodedBuildings, residents, terrainResource, history, townDay, staffingPlan, housingPlan,
-                policyState, transportState, p2pBindingState, p2pFilterSummaryState, lastRefugeeSpawnDay, autoSettlement, roads, false);
+                policyState, transportState, p2pBindingState, p2pFilterSummaryState, lastRefugeeSpawnDay, autoSettlement, roads, false, new BitSet(), 0L, new BitSet());
     }
 
     private TeamTownData(String name, TeamTownResourceHolder resources, TownBuildingStore decodedBuildings,
@@ -482,8 +544,11 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
                          TownHousingPlan housingPlan, TownPolicyState policyState, TownTransportState transportState,
                          P2PBindingState p2pBindingState, P2PFilterSummaryState p2pFilterSummaryState,
                          long lastRefugeeSpawnDay, AutoSettlementState autoSettlement, TownConnectivity.Result roads,
-                         boolean latestWorkCountExcludesInfants) {
+                         boolean latestWorkCountExcludesInfants, BitSet seal, long sealModifiedAt, BitSet pendingSeal) {
         super();
+        this.seal = seal.get(0, SEAL_BITS);
+        this.sealModifiedAt = sealModifiedAt;
+        this.pendingSeal = pendingSeal.get(0, SEAL_BITS);
         this.history = new ArrayList<>(history);
         this.latestWorkCountExcludesInfants = latestWorkCountExcludesInfants;
         this.townDay = townDay >= 0L ? townDay : history.size();

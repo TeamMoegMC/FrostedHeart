@@ -62,6 +62,93 @@ import net.minecraftforge.network.NetworkHooks;
 public final class TownViewSyncGameTests {
     private TownViewSyncGameTests() {}
 
+    /** Only the reviewed version can replace a public mask. Blank submissions bypass review. */
+    @GameTest(template = "phase0a_empty", batch = "town_view_seal_review", timeoutTicks = 100)
+    public static void pendingSealIsPrivateAndVersioned(GameTestHelper helper) throws Exception {
+        var server = helper.getLevel().getServer();
+        var rule = server.getGameRules().getRule(FHMain.TOWN_SEAL_REVIEW);
+        boolean initial = rule.get();
+        try (var session = new Session(helper.getLevel(), helper.absolutePos(new BlockPos(2, 2, 2)), null)) {
+            session.warm();
+            var town = session.data;
+            var original = new TownSealPacket(BitSet.valueOf(new long[]{1}));
+            var first = new TownSealPacket(BitSet.valueOf(new long[]{2}));
+            var second = new TownSealPacket(BitSet.valueOf(new long[]{3}));
+            var reset = new TownSealPacket(new BitSet());
+            rule.set(false, server);
+            helper.assertTrue(original.saveFrom(session.first) && town.getSeal().equals(original.pixels()), "unmoderated edit");
+            rule.set(true, server);
+            helper.assertTrue(first.saveFrom(session.first) && !first.saveFrom(session.first), "one pending version");
+            long stale = town.getSealModifiedAt();
+            session.secondAdmin = true;
+            helper.assertTrue(second.saveFrom(session.second) && town.getSeal().equals(original.pixels()), "private replacement");
+            session.drain();
+            helper.assertTrue(session.firstProbe.seals == 1 && session.secondProbe.seals == 1, "no pending broadcasts");
+            long version = town.getSealModifiedAt();
+            var ops = net.minecraft.nbt.NbtOps.INSTANCE;
+            var disk = TeamTownData.CODEC.encodeStart(ops, town).result().orElseThrow();
+            var restored = TeamTownData.CODEC.parse(ops, disk).result().orElseThrow();
+            helper.assertTrue(restored.getPendingSeal().equals(second.pixels()) && restored.getSeal().equals(original.pixels())
+                    && restored.getSealModifiedAt() == version, "pending and public masks survive restart");
+            var view = TeamTownData.MANAGEMENT_CODEC.encodeStart(ops, town).result().orElseThrow();
+            var client = TeamTownData.MANAGEMENT_CODEC.parse(ops, view).result().orElseThrow();
+            helper.assertTrue(client.getPendingSeal().isEmpty() && client.getSeal().equals(original.pixels()), "public baseline");
+            var dispatcher = server.getCommands().getDispatcher();
+            var source = server.createCommandSourceStack().withSuppressedOutput();
+            String approve = "town seal approve " + session.holder.getId() + " ";
+            String reject = "town seal reject " + session.holder.getId() + " ";
+            helper.assertTrue(dispatcher.execute("town seal pending", source) > 0, "pending queue");
+            helper.assertTrue(dispatcher.execute(approve + stale, source) == 0 && dispatcher.execute(reject + stale, source) == 0,
+                    "stale decisions cannot affect the replacement");
+            helper.assertTrue(dispatcher.execute(approve + version, source) == 1 && town.getSeal().equals(second.pixels())
+                    && town.getPendingSeal().isEmpty() && town.getSealModifiedAt() == version, "publish exactly once");
+            helper.assertTrue(first.saveFrom(session.first) && dispatcher.execute(reject + town.getSealModifiedAt(), source) == 1
+                    && town.getSeal().equals(second.pixels()) && town.getPendingSeal().isEmpty(), "reject preserves public seal");
+            first.saveFrom(session.first);
+            long cancelled = town.getSealModifiedAt();
+            helper.assertTrue(reset.saveFrom(session.first) && town.getSeal().isEmpty() && town.getPendingSeal().isEmpty()
+                    && dispatcher.execute(approve + cancelled, source) == 0, "reset cancels pending and published seals");
+            first.saveFrom(session.first);
+            helper.assertTrue(reset.saveFrom(session.first) && town.getPendingSeal().isEmpty(), "default stays public");
+            session.drain();
+            helper.assertTrue(session.firstProbe.seals == 3 && session.secondProbe.seals == 3, "only public changes broadcast");
+        } finally {
+            rule.set(initial, server);
+        }
+        helper.succeed();
+    }
+
+    /** Both clients receive changed seals. A stale editor cannot save after the second player loses rank. */
+    @GameTest(template = "phase0a_empty", batch = "town_view_seals", timeoutTicks = 80)
+    public static void sealEditingUsesCurrentTeamRoles(GameTestHelper helper) {
+        try (var session = new Session(helper.getLevel(), helper.absolutePos(new BlockPos(2, 2, 2)), null)) {
+            session.warm();
+            var wire = new FriendlyByteBuf(Unpooled.buffer());
+            TownSealPacket mark;
+            try {
+                new TownSealPacket(BitSet.valueOf(new long[]{1})).encode(wire);
+                helper.assertTrue(wire.readableBytes() == TeamTownData.SEAL_BITS / 8, "submission contains only pixels");
+                mark = new TownSealPacket(wire);
+            } finally {
+                wire.release();
+            }
+            var reset = new TownSealPacket(new BitSet());
+            helper.assertTrue(!mark.saveFrom(session.second) && session.data.getSealModifiedAt() == 0, "ordinary member");
+            helper.assertTrue(mark.saveFrom(session.first) && !mark.saveFrom(session.first), "owner and identical save");
+            long modified = session.data.getSealModifiedAt();
+            helper.assertTrue(!reset.saveFrom(session.second) && session.data.getSeal().equals(mark.pixels())
+                    && session.data.getSealModifiedAt() == modified, "empty submissions also require management rights");
+            session.secondAdmin = true;
+            helper.assertTrue(reset.saveFrom(session.second), "team administrator");
+            session.secondAdmin = false;
+            helper.assertTrue(!mark.saveFrom(session.second) && session.data.getSeal().isEmpty(), "demoted member");
+            session.drain();
+            helper.assertTrue(session.firstProbe.seals == 2 && session.secondProbe.seals == 2,
+                    "each player must receive exactly the two changes");
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "phase0a_empty", batch = "town_view_wire", timeoutTicks = 40)
     public static void compressedBuildingDefaultsSurviveActualWireEncoding(GameTestHelper helper) {
         List<AbstractTownBuilding> buildings = List.of(new HouseBuilding(BlockPos.ZERO),
@@ -364,6 +451,7 @@ public final class TownViewSyncGameTests {
         final List<ServerPlayer> members = new ArrayList<>();
         final List<EmbeddedChannel> channels = new ArrayList<>();
         final boolean ownsFirst;
+        boolean secondAdmin;
         int elapsed;
         boolean closed;
 
@@ -386,6 +474,9 @@ public final class TownViewSyncGameTests {
                 final UUID id = UUID.randomUUID();
                 public UUID getId() { return id; }
                 public UUID getOwner() { return first.getUUID(); }
+                public boolean isOwnerOrAdmin(UUID player) {
+                    return AbstractTeam.super.isOwnerOrAdmin(player) || secondAdmin && second.getUUID().equals(player);
+                }
                 public String getName() { return "town-view-test"; }
                 public Collection<ServerPlayer> getOnlineMembers() { return List.copyOf(members); }
             };
@@ -516,7 +607,8 @@ public final class TownViewSyncGameTests {
 
     public static final class Probe {
         private final EmbeddedChannel channel;
-        private final int fullId, resourceId, buildingId, towerId, staffingId, housingId;
+        private final int fullId, resourceId, buildingId, towerId, staffingId, housingId, sealId;
+        int seals;
         public int full, pending, present, absent, resources, buildings, towers;
         public UUID lastHolder;
         public TownStaffingPlan lastStaffingPlan;
@@ -526,6 +618,7 @@ public final class TownViewSyncGameTests {
         Probe(EmbeddedChannel channel) {
             this.channel = channel;
             fullId = discriminator(TeamTownDataS2CPacket.pending(null));
+            sealId = discriminator(new TownSealPacket.Update(new BitSet()));
             resourceId = discriminator(new TownResourceUpdatePacket(Map.of(), 0, TownTransportSnapshot.EMPTY));
             buildingId = discriminator(new TownBuildingUpdatePacket(Map.of(), Set.of()));
             towerId = discriminator(new TownTowerUpdatePacket((BlockPos) null));
@@ -559,6 +652,7 @@ public final class TownViewSyncGameTests {
                     } else if (id == resourceId) resources++;
                     else if (id == buildingId) buildings++;
                     else if (id == towerId) towers++;
+                    else if (id == sealId) seals++;
                     else if (id == staffingId) {
                         lastStaffingPlan = new com.teammoeg.frostedheart.content.town.network.TownStaffingPlanUpdatePacket(data).plan();
                         staffingPlans++;
@@ -571,7 +665,7 @@ public final class TownViewSyncGameTests {
         }
 
         public void clear() {
-            full = pending = present = absent = resources = buildings = towers = staffingPlans = housingPlans = 0;
+            full = pending = present = absent = resources = buildings = towers = staffingPlans = housingPlans = seals = 0;
             lastHolder = null;
             lastStaffingPlan = null;
             lastHousingPlan = null;

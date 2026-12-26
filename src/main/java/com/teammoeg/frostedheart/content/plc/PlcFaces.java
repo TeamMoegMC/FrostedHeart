@@ -3,6 +3,7 @@ package com.teammoeg.frostedheart.content.plc;
 import com.teammoeg.chorda.kscript.ScriptException;
 import com.teammoeg.chorda.kscript.ScriptValues;
 import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 
@@ -79,6 +80,28 @@ final class PlcFaces {
     }
 
     void discard() { pending.clear(); }
+
+    /** Only retained messages and unfinished writes survive a tick boundary. */
+    void save(CompoundTag tag) {
+        var ports = new CompoundTag();
+        outputs.forEach((face, sample) -> ports.putString("out_" + face.getName(), sample.current()));
+        links.forEach((face, sample) -> ports.putString("in_" + face.getName(), sample.current()));
+        pending.forEach((face, text) -> ports.putString("draft_" + face.getName(), text));
+        if (!ports.isEmpty()) tag.put("ports", ports);
+    }
+
+    /** Restore committed text immediately, leaving per-tick neighbor sampling lazy. */
+    void load(CompoundTag tag) {
+        var ports = tag.getCompound("ports");
+        for (Direction face : Direction.values()) {
+            String name = face.getName();
+            if (ports.contains("out_" + name))
+                outputs.put(face, new Sample(Long.MIN_VALUE, "", ports.getString("out_" + name)));
+            if (ports.contains("in_" + name))
+                links.put(face, new Sample(Long.MIN_VALUE, "", ports.getString("in_" + name)));
+            if (ports.contains("draft_" + name)) pending.put(face, ports.getString("draft_" + name));
+        }
+    }
 
     void reset() {
         outputs.clear();
