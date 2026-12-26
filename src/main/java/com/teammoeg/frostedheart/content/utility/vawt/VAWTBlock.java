@@ -80,7 +80,9 @@ public class VAWTBlock extends KineticBlock implements IBE<VAWTBlockEntity> {
         }
 
         public long getDurability() {
-            return (long)(durability * FHConfig.SERVER.VAWT.vawtDurability.get());
+            // The title screen builds item tooltips too, and the server config is unloaded there.
+            var multiplier = FHConfig.SERVER.VAWT.vawtDurability;
+            return (long)(durability * (FHConfig.SERVER_CONFIG.isLoaded() ? multiplier.get() : multiplier.getDefault()));
         }
     }
 
