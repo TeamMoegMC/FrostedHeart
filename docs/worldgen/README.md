@@ -10,6 +10,29 @@
 
 按建筑查找方块数量、可回收材料候选和容器内容，见[建筑结构材料与容器清单](structure-material-inventory.md)。
 
+## 粘土与砾石斑块
+
+2026-12-26 核对源码和配置，并用开发服务器加 TWR 数据按同一种子生成区块统计，未在完整整合包中统计。薄冰斑块的两层放置由 GameTest 覆盖。
+
+TWR 在 underground_ores 阶段用三个 biome modifier 添加粘土，砾石对应 `gravel_patch.json`。
+
+| modifier 与同名群系标签 | 地物 | 每区块 | 位置 |
+| --- | --- | --- | --- |
+| `clay_patch` | `clay_permafrost_patch` | 概率 1/16，半径 3–6 | 任意地表 |
+| `clay_patch` | `ice_covered_clay` | 概率 1/16，半径 3–8 | 任意地表，薄冰在上、`clay_permafrost` 在下 |
+| `clay_bank` | `clay_bank` | 尝试 1 次，半径 3–5 | 只在水边 |
+| `clay_lowland` | `clay_permafrost_patch_lowland` | 概率 1/16，半径 3–6 | 任意地表，只用于低洼湿冷群系 |
+
+`clay_bank` 是玩家找粘土的线索，任务文本也指向河岸和湖岸。它要求中心本身不在水下，并且在四个水平方向 2 或 4 格处、地表到地表下两格之间有水。判断不区分河、湖和海，陆地群系的海岸也会有。群系标签是 `clay_patch` 加上 `frozen_river`、`frozen_forest`、`destroyed_forest`、`destroyed_birch_forest` 和 `destroyed_marsh`。
+
+`clay_lowland` 包含 `frozen_river`、`glacial_ices`、`glacial_lakes`、`tundra`、`valley_glacier`、`tidewater_glacier`、`destroyed_marsh` 和 `snowy_shrubland`。
+
+同一地物不能在一个群系里添加两次，否则区块生成会报 "Feature order cycle found"。需要提高某些群系的密度时，新建一个 placed_feature。
+
+`LayeredDiskFeature` 逐列把跨度内最高的匹配方块换成上层，再把它正下方的匹配方块换成下层。`vertical_span` 只限制上层，下层可以比跨度低一格。正下方不是 `target` 时只有上层。
+
+铺雪在 top_layer_modification 阶段进行，斑块表面通常会被雪盖住。按高度图统计，岸边斑块约七成有侧面露出。`ImprovedFreezeTopLayerFeature` 用雪替换可替换的植物，不可替换的植物会保留。
+
 ## 垃圾堆斑块
 
 2026-12-25 核对源码和配置，未统计完整整合包中的实际密度。FHFeatures.GARBAGE_PATCH 注册 frostedheart:garbage_patch。GarbagePatchFeature.place 使用 DiskConfiguration。TWR 的 kubejs/data/the_winter_rescue/ 下，forge/biome_modifier/garbage_patch.json 将两个地物挂到 #the_winter_rescue:has_feature/clay_patch，在 vegetal_decoration 阶段生成，早于 top_layer_modification 铺雪。
