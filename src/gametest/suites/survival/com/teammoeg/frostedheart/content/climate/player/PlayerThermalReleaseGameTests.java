@@ -32,6 +32,7 @@ import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.item.ItemStack;
@@ -291,12 +292,23 @@ public final class PlayerThermalReleaseGameTests {
             PlayerTemperatureComputation.updatePlayer(fixture.player, data, 20);
             helper.assertTrue(fixture.player.getEffect(FHMobEffects.HEAVY_LOAD.get()).getAmplifier() == 1,
                     "first heavy item adds the effect without dereferencing a missing instance");
+            assertHeavyLoadShowsOnlyIcon(helper, fixture.player);
+            fixture.player.removeEffect(FHMobEffects.HEAVY_LOAD.get());
+            fixture.player.addEffect(new MobEffectInstance(FHMobEffects.HEAVY_LOAD.get(), -1, 1));
+            PlayerTemperatureComputation.updatePlayer(fixture.player, data, 20);
+            assertHeavyLoadShowsOnlyIcon(helper, fixture.player);
             fixture.player.setItemSlot(EquipmentSlot.CHEST, ItemStack.EMPTY);
             PlayerTemperatureComputation.updatePlayer(fixture.player, data, 20);
             helper.assertTrue(!fixture.player.hasEffect(FHMobEffects.HEAVY_LOAD.get()),
                     "removing the item clears its weight instead of accumulating reusable context state");
             helper.succeed();
         }
+    }
+
+    private static void assertHeavyLoadShowsOnlyIcon(GameTestHelper helper, ServerPlayer player) {
+        var load = player.getEffect(FHMobEffects.HEAVY_LOAD.get());
+        helper.assertTrue(load.getAmplifier() == 1 && !load.isVisible() && load.showIcon(),
+                "heavy load keeps its level and icon but emits no particles, also after an older save");
     }
 
     @GameTest(template = TEMPLATE, batch = "player_release", timeoutTicks = 40)
