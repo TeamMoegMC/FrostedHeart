@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.content.water.item;
 
+import com.teammoeg.frostedheart.bootstrap.common.FHFluids;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 
@@ -33,7 +34,9 @@ public class DurableDrinkContainerItem extends DrinkContainerItem {
 
     @Override
     public int getBarColor(ItemStack stack) {
-        return 0xff7cbeff;
+        boolean snow = stack.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM)
+                .map(t -> t.getFluidInTank(0).getFluid() == FHFluids.SNOW.get()).orElse(false);
+        return snow ? 0xffffffff : 0xff7cbeff;
     }
 
     @Override

@@ -23,6 +23,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.datafixers.util.Pair;
 import com.teammoeg.frostedheart.FHMain;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
@@ -54,7 +55,8 @@ import java.util.List;
 public class WaterLevelAndEffectRecipe implements Recipe<Inventory>, Comparable<WaterLevelAndEffectRecipe> {
     protected final int waterLevel, waterSaturationLevel;
     protected final ResourceLocation id;
-    protected final List<MobEffectInstance> mobEffectInstances;
+    /** 效果及其触发概率，与原版 FoodProperties 一致 / Effects with their chances, as in vanilla FoodProperties. */
+    protected final List<Pair<MobEffectInstance, Float>> mobEffects;
     protected final String group;
     protected final Ingredient ingredient;
     protected final Fluid fluid;
@@ -85,7 +87,7 @@ public class WaterLevelAndEffectRecipe implements Recipe<Inventory>, Comparable<
             int waterSaturationLevel = 0;
             Fluid fluid = null;
             CompoundTag compoundTag = null;
-            List<MobEffectInstance> effectInstances = new ArrayList<>();
+            List<Pair<MobEffectInstance, Float>> mobEffects = new ArrayList<>();
 
             String group = GsonHelper.getAsString(json, "group", "");
 
@@ -105,10 +107,11 @@ public class WaterLevelAndEffectRecipe implements Recipe<Inventory>, Comparable<
                     int duration = GsonHelper.getAsInt(mobEffectJsonObj, "duration");
                     int amplifier = GsonHelper.getAsInt(mobEffectJsonObj, "amplifier");
                     String name = GsonHelper.getAsString(mobEffectJsonObj, "name");
+                    float chance = GsonHelper.getAsFloat(mobEffectJsonObj, "probability", 1);
                     if (duration > 0 && amplifier >= 0) {
                         MobEffect mobEffect = ForgeRegistries.MOB_EFFECTS.getValue(ResourceLocation.tryParse(name));
                         if (mobEffect != null) {
-                            effectInstances.add(new MobEffectInstance(mobEffect, duration, amplifier));
+                            mobEffects.add(Pair.of(new MobEffectInstance(mobEffect, duration, amplifier), chance));
                         }
                     }
                 }
@@ -139,12 +142,12 @@ public class WaterLevelAndEffectRecipe implements Recipe<Inventory>, Comparable<
             waterLevel = GsonHelper.getAsInt(json, "waterLevel", 0);
             waterSaturationLevel = GsonHelper.getAsInt(json, "waterSaturationLevel", 0);
 
-            return new WaterLevelAndEffectRecipe(recipeId, group, ingredient, waterLevel, waterSaturationLevel, effectInstances, fluid, compoundTag,duration ,amplifier,probability );
+            return new WaterLevelAndEffectRecipe(recipeId, group, ingredient, waterLevel, waterSaturationLevel, mobEffects, fluid, compoundTag,duration ,amplifier,probability );
         }
 
         @Override
         public WaterLevelAndEffectRecipe fromNetwork(ResourceLocation recipeId, FriendlyByteBuf packetBuffer) {
-            List<MobEffectInstance> mobEffectInstances = new ArrayList<>();
+            List<Pair<MobEffectInstance, Float>> mobEffects = new ArrayList<>();
             String group = packetBuffer.readUtf();//1
             Ingredient ingredient = Ingredient.fromNetwork(packetBuffer);//2
             int waterLevel = packetBuffer.readVarInt();//3
@@ -159,11 +162,12 @@ public class WaterLevelAndEffectRecipe implements Recipe<Inventory>, Comparable<
                 String mobEffectName = packetBuffer.readUtf();
                 int duratione = packetBuffer.readVarInt();
                 int amplifiere = packetBuffer.readVarInt();
+                float chance = packetBuffer.readFloat();
 
                 MobEffect mobEffect = ForgeRegistries.MOB_EFFECTS.getValue(ResourceLocation.tryParse(mobEffectName));
-                mobEffectInstances.add(new MobEffectInstance(mobEffect, duratione, amplifiere));
+                mobEffects.add(Pair.of(new MobEffectInstance(mobEffect, duratione, amplifiere), chance));
             }
-            return new WaterLevelAndEffectRecipe(recipeId, group, ingredient, waterLevel, waterSaturationLevel, mobEffectInstances, fluid, compoundTag,duration ,amplifier,probability);
+            return new WaterLevelAndEffectRecipe(recipeId, group, ingredient, waterLevel, waterSaturationLevel, mobEffects, fluid, compoundTag,duration ,amplifier,probability);
         }
 
         @Override
@@ -179,22 +183,24 @@ public class WaterLevelAndEffectRecipe implements Recipe<Inventory>, Comparable<
             buffer.writeFloat(recipe.getProbability());
 
 
-            buffer.writeByte(recipe.getMobEffectInstances().size());
-            for (MobEffectInstance mobEffectInstance : recipe.getMobEffectInstances()) {
+            buffer.writeByte(recipe.getMobEffects().size());
+            for (Pair<MobEffectInstance, Float> entry : recipe.getMobEffects()) {
+                MobEffectInstance mobEffectInstance = entry.getFirst();
                 buffer.writeUtf(ForgeRegistries.MOB_EFFECTS.getKey(mobEffectInstance.getEffect()).toString());
                 buffer.writeVarInt(mobEffectInstance.getDuration());
                 buffer.writeVarInt(mobEffectInstance.getAmplifier());
+                buffer.writeFloat(entry.getSecond());
             }
         }
     }
 
-    public WaterLevelAndEffectRecipe(ResourceLocation idIn, String groupIn, Ingredient ingredient, int waterLevel, int waterSaturationLevel, List<MobEffectInstance> effectInstances, Fluid fluid, CompoundTag compoundTag, int duration, int amplifier,float probability) {
+    public WaterLevelAndEffectRecipe(ResourceLocation idIn, String groupIn, Ingredient ingredient, int waterLevel, int waterSaturationLevel, List<Pair<MobEffectInstance, Float>> mobEffects, Fluid fluid, CompoundTag compoundTag, int duration, int amplifier,float probability) {
         this.id = idIn;
         this.group = groupIn;
         this.waterLevel = waterLevel;
         this.waterSaturationLevel = waterSaturationLevel;
         this.ingredient = ingredient;
-        this.mobEffectInstances = effectInstances;
+        this.mobEffects = mobEffects;
         this.fluid = fluid;
         this.compoundTag = compoundTag;
         this.duration = duration;
@@ -205,7 +211,7 @@ public class WaterLevelAndEffectRecipe implements Recipe<Inventory>, Comparable<
         if (!ingredient.isEmpty()) priority += 1.5F;
         if (compoundTag != null) priority += 1F;
         if (fluid != null) priority += 1F;
-        if (effectInstances.size() > 0) priority += 0.1F;
+        if (mobEffects.size() > 0) priority += 0.1F;
 
         this.priority = priority;
     }
@@ -228,8 +234,8 @@ public class WaterLevelAndEffectRecipe implements Recipe<Inventory>, Comparable<
         return waterLevel;
     }
 
-    public List<MobEffectInstance> getMobEffectInstances() {
-        return mobEffectInstances;
+    public List<Pair<MobEffectInstance, Float>> getMobEffects() {
+        return mobEffects;
     }
 
     public Fluid getFluid() {
@@ -254,11 +260,7 @@ public class WaterLevelAndEffectRecipe implements Recipe<Inventory>, Comparable<
             flag &= fluidHandler != null && fluidHandler.getFluidInTank(0).getFluid() == getFluid();
         }
         if (!ingredient.isEmpty()){
-            boolean i = true;
-            for (ItemStack ingredientStack : ingredient.getItems()) {
-                i &= !ingredientStack.is(conformStack.getItem());
-            }
-            flag &= !i;
+            flag &= ingredient.test(conformStack);
         }
         return flag;
     }

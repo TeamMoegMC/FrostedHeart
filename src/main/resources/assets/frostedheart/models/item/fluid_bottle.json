@@ -1,6 +1,7 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "frostedheart:item/fluid_bottle"
+    "layer0": "frostedheart:item/fluid_bottle",
+    "layer1": "minecraft:item/potion_overlay"
   }
 }
