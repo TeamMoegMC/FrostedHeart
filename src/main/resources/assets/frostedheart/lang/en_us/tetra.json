@@ -25,7 +25,7 @@
   "tetra.module.single/basic_shovel.prefix": "%s",
   "tetra.stats.core_spade.tooltip": "This module can be used to detect geology info.",
   "tetra.stats.geo_hammer.tooltip": "This module can be used to detect geology info.",
-  "tetra.stats.prospector_pick.tooltip": "This module can be used to detect geology info, range level %s, with %s times correctness boost.",
+  "tetra.stats.prospector_pick.tooltip": "This module can be used to detect geology info.",
   "tetra.variant.basic_core_spade.item_name": "Core Spade",
   "tetra.variant.basic_geo_hammer.item_name": "Geologists Hammer",
   "tetra.variant.basic_pro_pick.item_name": "Prospector Pick",
