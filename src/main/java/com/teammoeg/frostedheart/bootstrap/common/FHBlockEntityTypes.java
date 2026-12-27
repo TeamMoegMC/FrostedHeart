@@ -170,7 +170,7 @@ public class FHBlockEntityTypes {
     public static final RegistryObject<BlockEntityType<com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchBlockEntity>> PATTERN_WORKBENCH = REGISTER.register(
             "pattern_workbench", makeType(com.teammoeg.frostedheart.content.town.pattern.PatternWorkbenchBlockEntity::new, FHBlocks.PATTERN_WORKBENCH::get));
     public static final RegistryObject<BlockEntityType<TemperatureSensorBlockEntity>> TEMPERATURE_SENSOR = REGISTER.register(
-            "temperature_sensor", makeType(TemperatureSensorBlockEntity::new, FHBlocks.TEMPERATURE_SENSOR::get));
+            "temperature_sensor", makeType(TemperatureSensorBlockEntity::new, FHBlocks.TEMPERATURE_SENSOR::get, FHBlocks.WEATHER_FORECASTER::get));
     public static final RegistryObject<BlockEntityType<WarehouseLevelEmitterBlockEntity>> WAREHOUSE_LEVEL_EMITTER = REGISTER.register(
             "warehouse_level_emitter", makeType(WarehouseLevelEmitterBlockEntity::new, FHBlocks.WAREHOUSE_LEVEL_EMITTER::get)
     );

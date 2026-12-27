@@ -481,9 +481,9 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 
 ### 传感器原版风格界面（2026-11-16）
 
-`TemperatureSensorScreen` 使用 196×124 的紧凑布局，直接调用 Chorda `VanillaTheme.INSTANCE.drawUIBackground` 和主题文字配色/阴影设置，不改变 `AbstractContainerScreen`、菜单、数据槽或消息。`Theme` 绘制接口接受 `GuiGraphics` 与坐标，不依赖 `UIElement`，因此可用于原版容器屏幕；这是主题绘制层复用，不会接入 CUI 元素树或其自动主题继承。
+`TemperatureSensorScreen` 使用 180×90（温度传感器）和 180×134（天气预报器）的紧凑布局，直接调用 Chorda `VanillaTheme.INSTANCE.drawUIBackground` 和主题文字配色/阴影设置，不改变 `AbstractContainerScreen`、菜单、数据槽或消息。`Theme` 绘制接口接受 `GuiGraphics` 与坐标，不依赖 `UIElement`，因此可用于原版容器屏幕；这是主题绘制层复用，不会接入 CUI 元素树或其自动主题继承。
 
-温度计物品图标表示当前温度；“目标温度”标注目标输入，`✓` 应用；模式按钮显示“红石反转：关/开”，悬停说明当前模式的输出温度条件、15级信号/无信号效果及点击切换动作；红石火把图标旁显示 `0 / 15` 或 `15 / 15`。说明文本保留在悬停提示，输入框和按钮仍复用原版控件。界面不新增纹理或图标文件，复用已有温度计物品与原版红石火把。
+温度计物品图标表示当前温度；“目标温度”标注目标输入，`✓` 应用；反转图标按钮用上升阶梯表示正常输出、下降阶梯表示反转输出，悬停说明当前模式的输出温度条件、有无信号及点击切换动作；两个界面均在温度读数同一行的右侧从左到右显示输出指示灯和模式按钮，模式按钮与下方确认按钮对齐。指示灯通电亮红、断电暗灰，悬停显示红石输出开关状态。说明文本保留在悬停提示，输入框和按钮仍复用原版控件。界面不新增纹理或图标文件，复用已有温度计物品。
 
 `./gradlew --offline assemble` 构建通过；使用 `./gradlew --offline runClient -I Scripts/dev_client_bridge.init.gradle` 启动真实图形客户端，在已有创造测试世界右键打开界面、输入并应用目标值、切换模式，确认布局和图标正常。原始 1280×720 截图：`run/agent/screenshots/01794842807532683100-temperature-sensor-vanilla-final.png`。客户端通过 bridge `quit` 正常退出，Gradle 成功结束。
 
@@ -525,3 +525,9 @@ The block registry, its values and its precedence are current in [Material regis
 ### 验证边界
 
 完整九类表、木材标签与 ×6 换算本次依据源码逐项核对，未发现覆盖全部九类数值的参数化自动测试。已有 `ThermalCropGameTests` 对作物/植物导纳与 720 J/K 有断言，`ThermalTransitionDataGameTests` 对显式配方导纳覆盖有断言；这不是完整表的自动测试证明。本次仅改文档，未运行 GameTest 或构建，也未新增测试。
+
+### 天气预报器 `frostedheart:weather_forecaster`
+
+温度传感器与时钟无序合成。右键打开界面，拖动同一条时间轴上的两个滑块设置相对当前气候小时的起止偏移 A、B（0 ≤ A ≤ B ≤ 48，默认 0～48，步长 1 小时，松手生效）。两端都计入，A=B 只查一个小时。输入摄氏温度后点 ✓，默认 0°C。
+
+`TemperatureSensorBlockEntity.forecast()` 每 20 tick 或设置变化时读取 `WorldClimate.getFutureTemp(int)` 的世界逐小时气温，不含局部热源。默认最高气温严格大于目标时六面输出 15，切换后最低气温严格小于目标时输出 15，否则输出 0。界面显示所选极值。模式按钮与温度传感器共用阶梯图标，上升表示最高气温，下降表示最低气温，悬停可查看输出条件和切换说明。存档用 StartHour、EndHour、TargetTemperature 和 Inverted。

@@ -21,6 +21,39 @@ import static com.teammoeg.frostedheart.content.climate.WorldTemperature.BlockTe
 @GameTestHolder("frostedheart_temperature_sensor")
 @PrefixGameTestTemplate(false)
 public class TemperatureSensorGameTests {
+    /** Verify inclusive forecast bounds, strict comparisons and persisted settings. */
+    @GameTest(template = "phase0a_empty")
+    public static void forecastWindow(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var climate = com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClimate.get(level);
+        BlockPos pos = helper.absolutePos(new BlockPos(4, 3, 4));
+        level.setBlockAndUpdate(pos, FHBlocks.WEATHER_FORECASTER.get().defaultBlockState());
+        var sensor = (TemperatureSensorBlockEntity) level.getBlockEntity(pos);
+        float high = Float.NEGATIVE_INFINITY, low = Float.POSITIVE_INFINITY;
+        for (int h = 5; h <= 48; h++) {
+            float sample = climate.getFutureTemp(h);
+            high = Math.max(high, sample);
+            low = Math.min(low, sample);
+        }
+        sensor.setWindow(5, 48);
+        sensor.configure(high, false);
+        helper.assertTrue(sensor.getTemperature() == high, "maximum");
+        checkPower(helper, pos, 0);
+        sensor.configure(high - 1, false);
+        checkPower(helper, pos, 15);
+        sensor.configure(low, true);
+        helper.assertTrue(sensor.getTemperature() == low, "minimum");
+        checkPower(helper, pos, 0);
+        sensor.configure(low + 1, true);
+        checkPower(helper, pos, 15);
+        var saved = sensor.saveWithoutMetadata();
+        sensor.setWindow(48, 48);
+        helper.assertTrue(sensor.getTemperature() == climate.getFutureTemp(48), "single hour");
+        sensor.load(saved);
+        helper.assertTrue(sensor.getStartHour() == 5 && sensor.getEndHour() == 48, "saved window");
+        helper.succeed();
+    }
+
     /** A solid ceiling must not hide a rise in the air temperature inside the frame. */
     @GameTest(template = "phase0a_empty", timeoutTicks = 600)
     public static void coveredSensorRespondsToCampfireInSealedRoom(GameTestHelper helper) {

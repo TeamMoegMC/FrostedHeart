@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    {"item": "frostedheart:temperature_sensor"},
+    {"item": "minecraft:clock"}
+  ],
+  "result": {"item": "frostedheart:weather_forecaster"}
+}

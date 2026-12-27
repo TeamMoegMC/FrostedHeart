@@ -2695,6 +2695,15 @@ public class FHBlocks {
                     .item().model(existingItemModel()).build()
                     .lang("Temperature Sensor").register();
 
+    public static final BlockEntry<TemperatureSensorBlock> WEATHER_FORECASTER =
+            REGISTRATE.block("weather_forecaster", TemperatureSensorBlock::new)
+                    .initialProperties(() -> Blocks.IRON_BLOCK)
+                    .properties(p -> p.noOcclusion())
+                    .tag(FHTags.Blocks.METAL_MACHINES.tag)
+                    .blockstate(FHBlockStateGen.existed())
+                    .item().model(existingItemModel()).build()
+                    .lang("Weather Forecaster").register();
+
     public static final BlockEntry<WarehouseLevelEmitterBlock> WAREHOUSE_LEVEL_EMITTER =
             REGISTRATE.block("warehouse_level_emitter", WarehouseLevelEmitterBlock::new)
                     .initialProperties(() -> Blocks.IRON_BLOCK)
