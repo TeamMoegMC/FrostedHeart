@@ -471,7 +471,7 @@ public final class ScriptExpression {
                     Expr source = track(vars -> ScriptBuiltins.call("Array", "from",
                             Collections.singletonList(args.get(0).eval(vars))));
                     value = new MethodCall(source, vars -> StringTag.valueOf("map"), List.of(args.get(1)), false);
-                } else if (Set.of("Math", "Array", "String").contains(builtin))
+                } else if (Set.of("Math", "Array", "String", "Number").contains(builtin))
                     value = vars -> ScriptBuiltins.call(builtin, text(key.eval(vars)),
                             args.stream().map(a -> a.eval(vars)).toList());
                 else value = new MethodCall(parent, key, args, optional);

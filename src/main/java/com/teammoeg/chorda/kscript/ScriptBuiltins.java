@@ -32,6 +32,13 @@ final class ScriptBuiltins {
     }
 
     static Tag call(String owner, String name, List<Tag> args) {
+        if (owner.equals("Number")) return ScriptNumbers.call(name, args);
+        if (owner.equals("String") && name.equals("format")) return ScriptNumbers.template(args);
+        if (owner.equals("Math") && name.equals("isClose")) {
+            double a = arg(args, 0), b = arg(args, 1);
+            double epsilon = args.size() < 3 ? 1e-9 : arg(args, 2);
+            return IntTag.valueOf(Math.abs(a - b) <= epsilon ? 1 : 0);
+        }
         if (owner.equals("Array")) {
             if (name.equals("isArray")) return IntTag.valueOf(!args.isEmpty() && args.get(0) instanceof CollectionTag<?> ? 1 : 0);
             if (name.equals("of") || name.equals("from")) {
@@ -59,10 +66,53 @@ final class ScriptBuiltins {
         throw new ScriptException("method", owner, name);
     }
 
+    private static double arg(List<Tag> args, int index) {
+        return index < args.size() ? number(args.get(index)) : Double.NaN;
+    }
+
+    /** Bound work and scratch space for a single synchronous filter operation. */
+    private static double statistic(String name, List<Tag> args) {
+        if (args.isEmpty() || !(args.get(0) instanceof CollectionTag<?> items))
+            throw new ScriptException("filter_samples", name);
+        if (items.size() > 4096) throw new ScriptException("filter_length", name);
+        if (items.isEmpty()) return Double.NaN;
+        double[] values = name.equals("median") ? new double[items.size()] : null;
+        double sum = 0;
+        int i = 0;
+        for (Tag item : items) {
+            if (!(unwrap(item) instanceof NumericTag n)) throw new ScriptException("filter_samples", name);
+            double x = n.getAsDouble();
+            if (Double.isNaN(x)) return Double.NaN;
+            if (values == null) sum += x;
+            else values[i++] = x;
+        }
+        if (values == null) return sum / items.size();
+        java.util.Arrays.sort(values);
+        int mid = values.length / 2;
+        return values.length % 2 == 1 ? values[mid] : values[mid - 1] / 2 + values[mid] / 2;
+    }
+
     private static double math(String name, List<Tag> args) {
+        if (name.equals("mean") || name.equals("median")) return statistic(name, args);
         double x = args.isEmpty() ? Double.NaN : number(args.get(0));
         double y = args.size() < 2 ? Double.NaN : number(args.get(1));
         return switch (name) {
+            case "clamp" -> Math.max(y, Math.min(x, arg(args, 2)));
+            case "lerp" -> x + (y - x) * arg(args, 2);
+            case "inverseLerp", "smoothstep" -> {
+                double t = x == y ? Double.NaN : (arg(args, 2) - x) / (y - x);
+                if (name.equals("inverseLerp")) yield t;
+                t = Math.max(0, Math.min(1, t));
+                yield t * t * (3 - 2 * t);
+            }
+            case "map" -> {
+                double end = arg(args, 2), low = arg(args, 3);
+                yield end == y ? Double.NaN : low + (x - y) / (end - y) * (arg(args, 4) - low);
+            }
+            case "mod" -> {
+                double r = x % y;
+                yield !(y > 0) ? Double.NaN : r < 0 ? r + y : r;
+            }
             case "abs" -> Math.abs(x);
             case "acos" -> Math.acos(x);
             case "acosh" -> x > 1e150 ? Math.log(x) + Math.log(2) : Math.log(x + Math.sqrt(x - 1) * Math.sqrt(x + 1));
