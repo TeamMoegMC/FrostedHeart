@@ -33,15 +33,15 @@ public final class DormantThermalCooling {
     }
 
     public static double factor(long savedTick, long tick, double rate) {
-        return Math.exp(-rate * (Math.max(0L, tick - savedTick) / 20.0));
+        return rate == 0 ? 1 : Math.exp(-rate * (Math.max(0L, tick - savedTick) / 20.0));
     }
 
     public static double fraction(long savedTick, long tick, double rate) {
-        return -Math.expm1(-rate * (Math.max(0L, tick - savedTick) / 20.0));
+        return rate == 0 ? 0 : -Math.expm1(-rate * (Math.max(0L, tick - savedTick) / 20.0));
     }
 
     public static double temperature(double initialC, double naturalC, double factor) {
-        return naturalC + (initialC - naturalC) * factor;
+        return factor == 1 ? initialC : naturalC + (initialC - naturalC) * factor;
     }
 
     /** True when a material record carries active or completed latent transition progress. */
@@ -81,6 +81,7 @@ public final class DormantThermalCooling {
             double sensibleRate,
             double phaseRate,
             double sensibleFraction) {
+        if (sensibleRate == 0 && phaseRate == 0) return;
         double seconds = Math.max(0L, tick - sample.sampleTick()) / 20.0;
         MaterialThermalLaw law = sample.law();
         double energy = sample.enthalpyJ();

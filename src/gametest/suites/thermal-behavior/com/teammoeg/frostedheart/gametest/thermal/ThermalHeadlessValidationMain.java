@@ -71,6 +71,7 @@ public final class ThermalHeadlessValidationMain {
         runCheck("steamBurnerExactConservation", ThermalHeadlessValidationMain::checkSteamBurnerExactConservation, failures);
         runCheck("phasePlateauConservation", ThermalHeadlessValidationMain::checkPhasePlateauConservation, failures);
         runCheck("extremeConductanceStability", ThermalHeadlessValidationMain::checkExtremeConductanceStability, failures);
+        runCheck("climateBoundary", ThermalHeadlessValidationMain::checkClimateBoundary, failures);
         runCheck("dormantWaterCoolingProbe", ThermalHeadlessValidationMain::checkDormantWaterCoolingProbe, failures);
         runCheck("analyticFieldSpatialBucketParity", ThermalHeadlessValidationMain::checkAnalyticFieldSpatialBucketParity, failures);
         runCheck("sealedFixtureNumericalDigest", ThermalHeadlessValidationMain::checkSealedFixtureNumericalDigest, failures);
@@ -234,6 +235,42 @@ public final class ThermalHeadlessValidationMain {
         assertRelativeNear(aJ + bJ, out.firstJ() + out.secondJ(), RELATIVE_CONSERVATION_TOLERANCE, "air pair total");
     }
 
+    private static void checkClimateBoundary() {
+        MaterialBoundaryRegistry materials = new MaterialBoundaryRegistry(List.of(
+                new MaterialBoundaryRegistry.Profile(1, 1.4D, 10.0D, MaterialThermalLaw.sensible(5400.0D))));
+        ThermalSignatureTable.Builder builder = ThermalSignatureTable.builder();
+        int air = builder.intern(new ResolvedThermalSignature(100, 0, 0, 0, true, -1, 0, 100, 100));
+        int solid = builder.intern(new ResolvedThermalSignature(0, 1, 1, 63, false, 1,
+                ResolvedThermalSignature.patchesForFullFaces(63), 0, 100));
+        ThermalSignatureTable table = builder.build();
+        for (int signature : new int[]{air, solid}) {
+            int[] cells = new int[4096];
+            Arrays.fill(cells, signature);
+            for (double bath : new double[]{-40, 40}) {
+                try (TiledThermalField field = new TiledThermalField(new ThermalMemoryBudget(16L << 20),
+                        table, materials, 1200, 96, 0.25, 8, 0L)) {
+                    if (!field.admit(0L, cells, 1L, 0)) throw new AssertionError("Admission failed");
+                    double initial = field.totalEnthalpyJ();
+                    double external = field.externalEnergyJ();
+                    if (!field.ambient(0L, bath) || initial != field.totalEnthalpyJ()
+                            || external != field.externalEnergyJ()) throw new AssertionError("Climate moved energy");
+                    stepFixedHeat(field, 1, 0, 20, 0, 0);
+                    double change = field.totalEnthalpyJ() - initial;
+                    if (!(change * bath > 0)) throw new AssertionError("Missing boundary exchange");
+                    assertRelativeNear(change, external - field.externalEnergyJ(), 1e-10, "External energy ledger");
+                }
+            }
+            try (TiledThermalField field = new TiledThermalField(new ThermalMemoryBudget(16L << 20),
+                    table, materials, 1200, 96, 0, 8, 0L)) {
+                long adjacent = SectionPos.asLong(1, 0, 0);
+                if (!field.admit(0L, cells, 8L, 10) || !field.admit(adjacent, cells, 1L, 10)
+                        || !field.ambient(adjacent, -30)) throw new AssertionError("Sealed pair setup");
+                stepFixedHeat(field, 1, 0, 20, 0, 0);
+                if (field.sectionMaxDepartureC(0L) > 1e-8) throw new AssertionError("Spurious climate gradient");
+            }
+        }
+    }
+
     private static void checkDormantWaterCoolingProbe() {
         double capacity = 6600.0;
         double freezeTempC = -5.0;
@@ -242,6 +279,12 @@ public final class ThermalHeadlessValidationMain {
         MaterialThermalLaw.Transition freeze = new MaterialThermalLaw.Transition(3, freezeTempC, sourceJ, targetJ);
         MaterialThermalLaw water = new MaterialThermalLaw(capacity, 0.0, null, freeze);
         double rate = DormantThermalCooling.rate(30.0);
+
+        MaterialSample frozen = new MaterialSample();
+        frozen.setStored(sourceJ - 50, water, MaterialThermalLaw.COOLING, 7L);
+        DormantThermalCooling.project(frozen, 90000L, 30, DormantThermalCooling.rate(Double.POSITIVE_INFINITY));
+        if (frozen.enthalpyJ() != sourceJ - 50 || frozen.branch() != MaterialThermalLaw.COOLING
+                || frozen.sampleTick() != 7L) throw new AssertionError("Frozen checkpoint mutated");
 
         MaterialSample colderBath = new MaterialSample();
         colderBath.setStored(water.enthalpyAtTemperature(-12.0), water, MaterialThermalLaw.SENSIBLE, 0L);

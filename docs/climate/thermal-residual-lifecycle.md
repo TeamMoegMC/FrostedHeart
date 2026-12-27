@@ -5,7 +5,11 @@
 - Scope: sensible/phase residual retention, `SectionResidencyManager` brick/section retirement, decoupled dormant half-lives (`1800 s` sensible vs `30 s` phase), loaded dormant maintenance, v7 persistence with a 64 KiB compaction budget, infrared invalidation, and bounded phase veto re-arming
 - Code anchors: `ThermalRetentionPolicy`, `SectionResidencyManager`, `TiledThermalField`, `DormantThermalCooling`, `MinecraftPhaseController`, `VetoedPhaseMap`, `AirFieldCheckpoint`, `MaterialSectionState`, `DormantChunkThermalState`, `DormantThermalMaintenance`, `InfraredCapture`, `MinecraftThermalProfiles.Snapshot`
 
-## 阈值的含义
+## 2026-12-27 休眠策略
+
+默认关闭 `enableDormantThermalDecay`。保留原 v7 采样时间与压缩预算。有效保存状态冻结，恢复时由实际求解器继续交换能量，不补算卸载期间的热传导。普通材料和相变记录均可请求重新接纳。已加载休眠维护继续检查方块身份、自然背景和保留条件。若重新启用旧衰减，原时间戳会包含暂停期。当前运行时按 3°C 扩张，资源使用率达到 85% 和 95% 时分别提高到 6°C 和 12°C、低于 0.2°C 连续三次检查后可退出。存档保留阈值为 0.5°C。详见[当前运行合同](thermal-runtime-control.md#自然背景)。
+
+## 阈值的含义（旧 WorkerPageStore 实现）
 
 所有数值为相对相应背景的摄氏温差。`ThermalRetentionPolicy.ENTER_C = 1.0` 用于热活动进入及向外扩张，`EXIT_C = 0.5` 用于保留已经形成的热活动和普通保存记录；等于 0.5°C 时保留，小于时允许退出。正负温差对称。
 
@@ -74,7 +78,7 @@ Chunk 实际卸载、Level 卸载、服务器停止会解除维护引用。已�
 
 ## 红外与温度查询
 
-普通查询保持只读，按原 sampleTick 投影。清理提交前可继续看到衰减中的历史记录；提交后材料 revision 或 Chunk materialRevision 通知现有红外 full/delta 路径发送 INVALID，清除客户端已有纹理。删除即使没有跨过 0.25°C 显示量化档也需要发送。
+普通查询保持只读，仅在启用衰减时按原 sampleTick 投影。清理提交前可继续看到衰减中的历史记录；提交后材料 revision 或 Chunk materialRevision 通知现有红外 full/delta 路径发送 INVALID，清除客户端已有纹理。删除即使没有跨过 0.25°C 显示量化档也需要发送。
 
 这与无覆盖时的开关行为独立：红外视野仍可保持开启。材料读数缺失时温度计使用当前不可用合同，红外显示蓝色占位；该颜色不是实测 -20°C。仍有解析场时按既有顺序重新合成，不因材料删除抹掉能量塔等场的显示。详见[世界温度与红外](world-climate-and-temperature.md)。
 

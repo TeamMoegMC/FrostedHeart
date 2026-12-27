@@ -178,8 +178,8 @@ final class DormantThermalMaintenance {
             natural = natural(); materialRevision = state.materialRevision(sectionY);
             profileEpoch = MinecraftThermalProfiles.profileEpoch();
             profiles = MinecraftThermalProfiles.currentOrPrepare();
-            sensibleRate = DormantThermalCooling.rate(profiles.tuning().dormantTemperatureHalfLifeSeconds());
-            phaseRate = DormantThermalCooling.rate(profiles.tuning().dormantPhaseMaterialHalfLifeSeconds());
+            sensibleRate = DormantThermalCooling.rate(profiles.tuning().storedHeatHalfLife());
+            phaseRate = DormantThermalCooling.rate(profiles.tuning().storedPhaseHalfLife());
             retirement = materials == null
                     ? null
                     : materials.new Retirement(eligible, tick, natural, sensibleRate, phaseRate, profiles);

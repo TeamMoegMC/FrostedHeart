@@ -193,9 +193,7 @@ T_natural = max(absoluteZero, D + B + A + C_c)
 
 空气与材料共用自然背景。`C_c` 是覆盖层影响下到达该处的气候温差，单位 K。位置读数采用完整的 `C_c`。旧配置 `blockMaximumClimateAffection` 和 `blockHeatApplicationMultiplier` 已移除。空气探针与传感器使用同一无随机扰动的环境查询。
 
-**热场的自然背景。** 固定温场在每一格保存绝对焓，但只模拟相对自然背景的扰动：每个被捕获的方块
-（空气和材料都一样）都有自己的背景 `T_natural_air`，各种换热都按“与各自背景之差”计算，静止时每格停在
-自己的背景上，背景不同的相邻格之间没有热流。场的合同见[运行时控制](thermal-runtime-control.md#自然背景)。
+**热场的自然背景。** 活跃空气和材料按实际温差换热。自然背景用于初始化、环境边界、驻留及保存判定，见[运行时控制](thermal-runtime-control.md#自然背景)。
 背景由主线程按 Section 发布为 `NaturalProfile`，由 `MinecraftEnvironmentCapture.naturalProfile` 在 Page
 capture 时生成：
 
@@ -221,7 +219,7 @@ NaturalProfile.at(block) = max(absoluteZero, brickBase[b] + A(y) + climate[min(c
 调用 `MinecraftEnvironmentCapture.markCoverColumn`，每 tick 最多处理
 `MAX_COVER_COLUMNS_PER_TICK = 64` 列，复制并更新该列经过的已跟踪 Section 的 `cover` 数组
 （`NaturalProfile.withCover`），再发布。新 profile 经 `NaturalProfiles` 交给 worker，在下一个推进边界生效
-（`TiledThermalField.refreshNaturalProfiles`）：每格保留与背景之差，跟随新背景移动，移动所需能量记为外部能量。
+（`TiledThermalField.refreshNaturalProfiles`）：每格保留实际焓，刷新自然背景不会注入或移除热量。
 几何、coverage slot、Air 邻接都不重建。
 
 全维度风力仍每 `200` ticks采样一次，作为一个有界 FarField scale 输入交给 worker；不会遍历房间或全局连通集合。
@@ -287,11 +285,10 @@ T1、T2 共用 `GeneratorData.publishGameplayHeat`，均使用这一规则。
 活动Brick优先使用当前材料发布；未驻留的Brick可直接读取已加载Chunk中
 `DormantChunkThermalState.materials`的既有材料记录，并验证当前BlockState一致。
 这与温度计使用同一`MaterialSectionState.read`关系。活动Page正在更新时不以旧记录覆盖它。
-活动模拟关闭后，保存的材料温度按`DormantThermalCooling`投影后显示；不创建新Page或第二份H。
-Air and non-phase solid materials default to a `1,800` game-second dormant half-life (`dormantTemperatureHalfLifeSeconds`), while phase-capable materials, latent plateaus, and thin-ice cold crack repair use `30` game seconds (`dormantPhaseMaterialHalfLifeSeconds`); custom values in existing configs are preserved.
+默认直接读取有效保存值。重启启用 `enableDormantThermalDecay` 后才按原采样时间投影，普通材料和空气默认半衰期 1800 游戏秒，相变材料默认 30 游戏秒。薄冰冷裂修复继续使用相变半衰期。
 普通余温低于0.5°C后由捕获/有限维护释放，相变和未消费输入继续按其责任保留。
 具体退出、保存与红外删除合同见[余温生命周期](thermal-residual-lifecycle.md)。
-休眠查询朝方块自己当前的自然温度（`WorldTemperature.naturalAir`，含覆盖层滞后）衰减，
+启用衰减时，休眠查询朝方块自己当前的自然温度（`WorldTemperature.naturalAir`，含覆盖层滞后）衰减，
 不回放休眠期间的背景变化，也不累计服务器停止的现实时间。
 
 局部几何变化不等于材料温度消失。红外和`sampleMaterialTemperature`读取`ThermalPageHandle.lastPublication()`

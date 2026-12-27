@@ -461,8 +461,8 @@ final class InfraredCapture implements AutoCloseable {
         int z = originZ + local / 9 % 9 * 16;
         int y = originY + local / 81 * 16;
         MinecraftThermalProfiles.Snapshot profiles = MinecraftThermalProfiles.currentOrPrepare();
-        double sensibleRate = DormantThermalCooling.rate(profiles.tuning().dormantTemperatureHalfLifeSeconds());
-        double phaseRate = DormantThermalCooling.rate(profiles.tuning().dormantPhaseMaterialHalfLifeSeconds());
+        double sensibleRate = DormantThermalCooling.rate(profiles.tuning().storedHeatHalfLife());
+        double phaseRate = DormantThermalCooling.rate(profiles.tuning().storedPhaseHalfLife());
         long cachedSensibleTick = Long.MIN_VALUE;
         long cachedPhaseTick = Long.MIN_VALUE;
         double sensibleCurrentFraction = 0.0D;
@@ -511,7 +511,7 @@ final class InfraredCapture implements AutoCloseable {
             }
             stored.read(index, law, tick, natural, legRate, phaseRate, currentFraction, storedSample);
             storedTemperatures[block] = storedSample.temperatureC();
-            if (tick != previousTick && (changed & (1L << brick)) == 0L) {
+            if (legRate != 0 && tick != previousTick && (changed & (1L << brick)) == 0L) {
                 short current = InfraredBrickCodec.quantize(storedSample.temperatureC());
                 stored.read(index, law, previousTick, natural, legRate, phaseRate, previousFraction, storedSample);
                 if (current != InfraredBrickCodec.quantize(storedSample.temperatureC())) {

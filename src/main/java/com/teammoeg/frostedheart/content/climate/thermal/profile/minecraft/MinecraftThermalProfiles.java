@@ -109,6 +109,8 @@ public final class MinecraftThermalProfiles {
                         config.airHeatCapacityJPerBlockK.get(),
                         config.airMixingWPerBlockK.get(),
                         config.farFieldConductanceWPerK.get(),
+                        config.boundaryConductanceScale.get(),
+                        config.enableDormantThermalDecay.get(),
                         config.dormantTemperatureHalfLifeSeconds.get(),
                         config.dormantPhaseMaterialHalfLifeSeconds.get(),
                         MinecraftPhysicalSourceProfile.campfire(
@@ -261,7 +263,7 @@ public final class MinecraftThermalProfiles {
     }
 
     public static double dormantTemperatureHalfLifeSeconds() {
-        return currentOrPrepare().tuning().dormantTemperatureHalfLifeSeconds();
+        return currentOrPrepare().tuning().storedHeatHalfLife();
     }
 
     public static double dormantPhaseMaterialHalfLifeSeconds() {
@@ -467,10 +469,20 @@ public final class MinecraftThermalProfiles {
             double airHeatCapacityJPerBlockK,
             double airMixingWPerBlockK,
             double farFieldConductanceWPerK,
+            double boundaryConductanceScale,
+            boolean enableDormantThermalDecay,
             double dormantTemperatureHalfLifeSeconds,
             double dormantPhaseMaterialHalfLifeSeconds,
             MinecraftPhysicalSourceProfile campfire,
-            boolean enableHeatSourceAirMixing) {}
+            boolean enableHeatSourceAirMixing) {
+        public double storedHeatHalfLife() {
+            return enableDormantThermalDecay ? dormantTemperatureHalfLifeSeconds : Double.POSITIVE_INFINITY;
+        }
+
+        public double storedPhaseHalfLife() {
+            return enableDormantThermalDecay ? dormantPhaseMaterialHalfLifeSeconds : Double.POSITIVE_INFINITY;
+        }
+    }
 
     private record BodyKey(
             double conductance, double solidConductance,

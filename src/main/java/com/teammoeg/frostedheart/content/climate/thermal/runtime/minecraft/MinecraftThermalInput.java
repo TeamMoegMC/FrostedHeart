@@ -270,7 +270,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
                 profiles.materials(),
                 tuning.airHeatCapacityJPerBlockK(),
                 tuning.airMixingWPerBlockK(),
-                0.0D,
+                tuning.boundaryConductanceScale(),
                 skyConductance,
                 lateralSkyConductance,
                 MAXIMUM_SECTIONS,
@@ -448,7 +448,7 @@ public final class MinecraftThermalInput implements AutoCloseable {
                     profiles.materials(),
                     tuning.airHeatCapacityJPerBlockK(),
                     tuning.airMixingWPerBlockK(),
-                    0.0D,
+                    tuning.boundaryConductanceScale(),
                     skyConductance,
                     lateralSkyConductance,
                     MAXIMUM_SECTIONS,
@@ -542,6 +542,19 @@ public final class MinecraftThermalInput implements AutoCloseable {
             }
             completedDiscoveryChunks++;
         }
+    }
+
+    /** Retry evicted records through the existing bounded queue, never by evicting another tile. */
+    void deferEvictedHeat(long chunkKey) {
+        if (!profiles.tuning().enableDormantThermalDecay()) {
+            deferredDormantAdmissions.add(chunkKey);
+        }
+    }
+
+    /** A frozen latent record needs an actual solver step before a later random tick can finish it. */
+    public static void requestPhaseAdmission(ServerLevel level, LevelChunk chunk, BlockPos position) {
+        MinecraftThermalInput runtime = start(level, position);
+        if (runtime != null) runtime.pendingDormantAdmissions.add(chunk.getPos().toLong());
     }
 
     /** Stored heat waits here while a step runs, because a busy field cannot take new sections. */
@@ -1882,10 +1895,10 @@ public final class MinecraftThermalInput implements AutoCloseable {
                             : WorldTemperature.naturalAir(level, position);
                     MinecraftThermalProfiles.Snapshot profiles = MinecraftThermalProfiles.currentOrPrepare();
                     phaseCoolingRate = DormantThermalCooling.rate(
-                            profiles.tuning().dormantPhaseMaterialHalfLifeSeconds());
+                            profiles.tuning().storedPhaseHalfLife());
                     sensibleCoolingRate = storedStateId >= 0 && profiles.isDormantPhaseMaterialState(storedStateId)
                             ? phaseCoolingRate
-                            : DormantThermalCooling.rate(profiles.tuning().dormantTemperatureHalfLifeSeconds());
+                            : DormantThermalCooling.rate(profiles.tuning().storedHeatHalfLife());
                 }
             }
             if (stored.applyMaterialChange(sectionY, block, nextId, nextLaw, effectiveCause, natural,

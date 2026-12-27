@@ -480,10 +480,10 @@ public final class DormantChunkThermalState {
         double natural = WorldTemperature.naturalAir(level, naturalPosition.set(position));
         MinecraftThermalProfiles.Snapshot profiles = MinecraftThermalProfiles.currentOrPrepare();
         double phaseRate = DormantThermalCooling.rate(
-                profiles.tuning().dormantPhaseMaterialHalfLifeSeconds());
+                profiles.tuning().storedPhaseHalfLife());
         double sensibleRate = profiles.isDormantPhaseMaterialState(stateId)
                 ? phaseRate
-                : DormantThermalCooling.rate(profiles.tuning().dormantTemperatureHalfLifeSeconds());
+                : DormantThermalCooling.rate(profiles.tuning().storedHeatHalfLife());
         double sensibleFraction = DormantThermalCooling.fraction(out.sampleTick(), tick, sensibleRate);
         DormantThermalCooling.project(
                 out,

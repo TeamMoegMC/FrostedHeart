@@ -257,6 +257,8 @@ public class FHConfig {
 			public final ForgeConfigSpec.DoubleValue effectiveLavaEmissivity;
 			public final ForgeConfigSpec.DoubleValue radiationReferenceTemperatureC;
 			public final ForgeConfigSpec.DoubleValue fireRadiantPowerW;
+			public final ForgeConfigSpec.DoubleValue boundaryConductanceScale;
+			public final ForgeConfigSpec.BooleanValue enableDormantThermalDecay;
 			public final ForgeConfigSpec.DoubleValue dormantTemperatureHalfLifeSeconds;
 			public final ForgeConfigSpec.DoubleValue dormantPhaseMaterialHalfLifeSeconds;
 
@@ -310,6 +312,12 @@ public class FHConfig {
 				fireRadiantPowerW = builder
 					.comment("Direct radiant power of an ordinary fire block in W.")
 					.defineInRange("fireRadiantPowerW", 1_000.0D, 0.0D, 1.0e9D);
+				boundaryConductanceScale = builder
+					.comment("Fraction of self-contact conductance at ordinary open simulation faces.")
+					.defineInRange("boundaryConductanceScale", 0.25D, 0.0D, 1.0D);
+				enableDormantThermalDecay = builder
+					.comment("Apply elapsed-time cooling to stored heat. Re-enabling includes time since the saved sample.")
+					.define("enableDormantThermalDecay", false);
 				dormantTemperatureHalfLifeSeconds = builder
 					.comment("Sensible temperature half-life in game seconds for dormant Air, pending heat, and non-phase solid materials approaching natural temperature. Material latent heat is retained; no offline source simulation.")
 					.defineInRange("dormantTemperatureHalfLifeSeconds", 1_800.0D, 1.0D, 604_800.0D);

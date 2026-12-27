@@ -177,8 +177,11 @@ public final class MinecraftPhaseController {
             // Natural freezing takes no latent record, thin ice still hardens through its plateau.
             boolean ambientFreeze = !edge.heating() && !state.is(FHBlocks.THIN_ICE_BLOCK.get());
             if (!forcedHeat && !ambientFreeze && !edge.complete(energy)) {
-                if (energy != edge.sourceEnthalpyJ()) {
+                if (!profiles.tuning().enableDormantThermalDecay() || energy != edge.sourceEnthalpyJ()) {
                     MinecraftThermalInput.startDormantPhase(chunk, position, state, law, energy, branch, level.getGameTime());
+                    if (!profiles.tuning().enableDormantThermalDecay()) {
+                        MinecraftThermalInput.requestPhaseAdmission(level, chunk, position);
+                    }
                 }
                 return PhaseAttempt.DEFERRED;
             }
@@ -202,6 +205,9 @@ public final class MinecraftPhaseController {
             energy = Math.max(energy, edge.targetEnthalpyJ());
         }
         if (edge == null || !edge.complete(energy)) {
+            if (!profiles.tuning().enableDormantThermalDecay()) {
+                MinecraftThermalInput.requestPhaseAdmission(level, chunk, position);
+            }
             return PhaseAttempt.DEFERRED;
         }
         return applyDormantTransition(level, position, state, edge, energy, level.getGameTime())

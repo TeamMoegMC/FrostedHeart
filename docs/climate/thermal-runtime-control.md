@@ -19,15 +19,15 @@
 
 - **Explicit sky height:** each `Tile` stores per-column `byte[256] skyY` (never inferred from `adjacentBase < 0`, so inactive/frozen neighbors above covered bricks never leak heat to the sky).
 - **Open-sky ceiling conductance:** `FHConfig.COMMON.THERMAL_RUNTIME.farFieldConductanceWPerK` defaults to `640.0 W/K` per `32 m^2` (`20.0 W/K` per open-sky air column).
-- **Lateral far-field cooling:** sky-exposed (`localY >= skyY`) air cells on open lateral frontiers (`hasAnyBrickLateral` checking `activeBricks`) exchange with their own natural background at `lateralSkyConductance = airMixingWPerBlockK / 8` (`12.0 W/K` at default `96.0 W/K`), preserving Strang sweep symmetry while keeping indoor and solid frontiers strictly adiabatic.
+- **Lateral far-field cooling:** sky-exposed (`localY >= skyY`) air cells on open lateral frontiers (`hasAdjacentBrick` checking `activeBricks`) exchange with their own natural background at `lateralSkyConductance = airMixingWPerBlockK / 8` (`12.0 W/K` at default `96.0 W/K`), with symmetric forward and reverse sweeps. Other missing faces use the self-contact boundary described below.
 - **Wind scaling:** `MinecraftEnvironmentCapture.WIND_GAIN = 1.5` scales open-sky and lateral far-field conductance continuously across `1.0..2.5x` for wind levels `0..100`.
 
 ### Anti-Thrash Residency and Worker Summaries
 
 - `TiledThermalField` computes per-brick residency summaries (`brickMaxDepartureC`, `brickFaceMaxDepartureQ`, `phaseBrickMask`) on the worker thread during the step, with a `mutationRevision` fallback when edits occur concurrently.
-- `SectionResidencyManager` protects a 1-brick Chebyshev ring around source seed bricks, expands the frontier into a neighboring brick when a boundary face departs from natural by at least `BASE_ENTER_C = 0.5 C`, raises that threshold to `2.0 C` above 85% and `6.0 C` above 95% of the memory or section budget, releases bricks below `EXIT_C = 0.2 C` after `3` cooldown steps, and evicts the coldest unprotected sections (lowest `max |T - natural|`, no seed or protected bricks) instead of oldest active cabins. Eviction never selects the section it is making room for.
+- `SectionResidencyManager` protects a 1-brick Chebyshev ring around source seed bricks, expands the frontier into a neighboring brick when a boundary face departs from natural by at least `BASE_ENTER_C = 3.0 C`, raises that threshold to `6.0 C` at 85% and `12.0 C` at 95% of the memory or section budget, releases bricks below `EXIT_C = 0.2 C` after `3` cooldown steps, and evicts the coldest unprotected sections (lowest `max |T - natural|`, no seed or protected bricks) instead of oldest active cabins. Eviction never selects the section it is making room for.
 - `TiledThermalField.grow` initializes newly allocated cells directly in the accepted frame, the same way `admit` does. Grow, `shrink`, and `compact` book the change in owned enthalpy against `externalEnergyJ()`, the same way `retire` does. Dormant air and material restored into those cells right after the grow (`restoreDormantIntoNewBricks`) therefore survive reads, saves, and the next step.
-- `SectionResidencyManager.admitDormantChunk` wakes only bricks with saved air or with material records that `MaterialSectionState.wakeBrickMask()` selects (heating progress or placed hot material), so dormant sensible solids such as cooled `dirt_permafrost` stay in `DormantChunkThermalState` without allocating live bricks. If admission is partial, the loaded chunk enters a deduplicated retry queue. At most 16 deferred chunks return to the normal admission queue per 20 ticks. Unloading removes both entries.
+- `SectionResidencyManager.admitDormantChunk` restores saved air and, by default, all retained material bricks. Resource evictions return through the deferred queue. New dormant phase records request admission on random ticks. With legacy decay enabled only the material heating mask requests admission in addition to saved air.
 - A worker restart after failure (`handleWorkerFailure`) closes the old residency manager and rebuilds `MinecraftRadiationOcclusion`, `BlockRadiationIndex`, and `RadiationService` against the new one, releasing the old radiation memory reservations first. It clears `MinecraftEnvironmentCapture` and bumps `infraredEpoch`. A closed `SectionResidencyManager` refuses to attach trackers.
 - `MinecraftRadiationOcclusion` tracks at most `3,200` section revisions for trace witnesses. `MinecraftThermalInput.onChunkUnload` drops the unloaded chunk's sections from that table, and `onChunkLoad` bumps the revision of sections it still tracks.
 
@@ -115,7 +115,7 @@ The sections below retain the historical notes from the earlier `ThermalDimensio
 
 常规材料面和风道材料端点调用 `ThermalExchangeKernel.exchangeMaterialsInto` 时，和显热面缓存的 `refillSensibleFace` 共用 `MutableMaterialPairResult.relaxation`。它复用 `−expm1(−x)`，其中 `x = G × s × dt` 为无量纲指数，`G` 是该次接触的导热率（W/K），`s` 是两侧当前分段温度对焓的斜率之和（K/J），`dt` 是本段参与交换的时间（秒）。按 `x` 的完整双精度位匹配，命中才复用，槽冲突时用原公式重算。两侧均在潜热平台时 `s = 0`，沿用线性交换公式。每个固定温场的工作区持有 16 个槽，`DIRECTORY_BASE_BYTES` 增加 304 B。各格仍各自保存焓，存档格式不变。
 
-`TiledThermalField.exchangeFace` 在每次竖直空气面交换时读取下格和上格的当前温度。下格热至少 1°C 时该面热导乘 2，上格热至少 1°C 时乘 0.5，温差绝对值小于 1°C 时乘 1。水平方向取 1。两侧空气热容相同，代码直接用焓差与 `C × BUOYANCY_THRESHOLD_K` 比较。倍率按实际温度选档，交换的焦耳数仍依据相对各自自然温度的偏差计算。正扫与逆扫都以下方格作为第一个端点。
+`TiledThermalField.exchangeFace` 在每次竖直空气面交换时读取下格和上格的当前温度。下格热至少 1°C 时该面热导乘 2，上格热至少 1°C 时乘 0.5，温差绝对值小于 1°C 时乘 1。水平方向取 1。两侧空气热容相同，代码直接用焓差与 `C × BUOYANCY_THRESHOLD_K` 比较。倍率和交换能量都按实际温度计算。正扫与逆扫都以下方格作为第一个端点。
 
 `TiledThermalField.sweepNextCells` 在每个物理步中按正序和逆序各处理一次相邻面。空气对共用格热容 `C`（J/K）。设该面的导热率为 `G`（W/K），半步时长为 `dt = (toTick − fromTick) / 40` 秒。`ThermalExchangeKernel.equalCapacityPairWeight` 求出 `w = (C/2) × [−expm1(−G × (1/C + 1/C) × dt)]`（J/K）。每次实际换热仍用两格此刻相对各自自然背景的温差乘 `w`，按原顺序从一格转入另一格。半步时长改变时，温场生成 9 个换热权重，对应三个浮力档位和 0、1、2 个位于热源混合区的端点。相邻面查表使用对应的权重。正式入口 `MinecraftThermalInput.createWorker` 的隐式环境导热率为 0，因此负方向的隐式边界可直接结束。非零隐式环境导热率的温场仍检查实际邻格，已安装的通风与环境通路继续由 `advanceTransport` 独立处理。[固定输入与百人服换热实测](validation/thermal-validation-data-2026-11-19-to-20.json#/records/thermal-face-sweep-2026-11-19)。
 
@@ -153,37 +153,12 @@ The sections below retain the historical notes from the earlier `ThermalDimensio
 
 ## 自然背景
 
-自 `2026-11-15` 起，固定温场模拟相对逐格自然背景的扰动。每个Tile的 `natural[cell]`（float）是该格的背景温度：
-有已发布的 `NaturalProfile` 时取 `NaturalProfile.at(pageBlock)`，否则取Tile的 `ambientC`。背景公式和主线程的
-发布节奏见[世界气候与温度](world-climate-and-temperature.md#6-空气温度)。帧里仍是绝对焓，所以温度、能量守恒
-和存档格式都不变；变的是以下各处的参照：
+2026-12-27 更新。每格保存实际焓。自然温度取 `NaturalProfile.at`，无 profile 时取 Tile 的 `ambientC`。`shiftToNatural` 仅刷新参考温度并使驻留摘要和查询失效，不移动焓或推进相变。新格初始化、几何替换、温差判定和存档过滤继续参考本格背景。
 
-- 换热按与背景之差计算：空气–空气面对和通路（`exchangeRoute`）减去两侧背景，材料对把两侧背景差作为
-  `ThermalExchangeKernel.exchangeMaterialsInto(..., backgroundOffsetC, ...)` 传入，FarField 和环境面以本格背景为浴温。
-  两格都在各自背景上时没有热流，背景不同也一样。
-- 新格、几何替换和质量变化按本格背景初始化（`admit`、`resizeTile`、`projectedEnthalpy`、`changeFrozenCell`、
-  `projectSnapshotCell`）。`SectionSnapshot.naturalC` 带出每格背景；手工构造的快照为 NaN，此时退回 `ambientC`。
-- 查询对“与背景之差”做角点重构和三线性插值，再加上查询点所在格的背景（`airMean`、`queryCorner`、
-  `sampleAirCell`）；`Sample.naturalC` 返回该格背景。驻留判断 `activeBrick(section, brick, threshold)` 和
-  `WorkerPageStore` 的材料扩张与面残差都以每格自己的背景为准。
-- 背景变化：`NaturalProfiles` 是主线程到 worker 的旁路，带递增 revision。`begin` 先调用
-  `refreshNaturalProfiles`，对 profile 身份变了的Tile执行 `shiftToNatural`：每个非冻结、非相变握手的格加上
-  `(新背景 - 旧背景) × capacity` 的可交换能量。普通材料随背景平移，相变材料和显式热输入共用 `addMaterialEnergy`，逐段经过显热和潜热，在世界转换端点停住。`acceptedExternalJ` 只计实际转移的能量。
-  冻结Tile只更新背景，重入时 `activate` 朝新背景做休眠冷却。没有 profile 的Tile在 `ambient`/`stageThaw`
-  改变 `ambientC` 时同样整体平移。
-
-休眠存档仍按 Section 保存绝对温度和一个 Section 自然值。为与逐格背景一致，以下几处改用逐格自然温度：
-
-- 写入区块热数据时的保留过滤（`captureChunkSnapshot`）：有 profile 时用 `RegionalCheckpoint.Section.captureAir(IntToDoubleFunction)`
-  和 `MaterialSectionState.capture(..., IntToDoubleFunction)`，只保留偏离本格背景的 Brick 和材料体；
-  静止在自己背景上的格即使偏离 Section 中心值也不写盘。
-- 重入恢复：`DormantAirCut.cellTemperatureC(brick, block, naturalC)` 由场传入本格背景；材料体按
-  `TiledThermalField.naturalC(position)` 衰减。
-- 休眠读数：空气 `DormantChunkThermalState.sampleAt`，材料 `DormantChunkThermalState.projectMaterial`（温度计、
-  `MinecraftPhaseController`），红外 `InfraredCapture.readStoredPage`，以及休眠方块变化前的冷却
-  （`MinecraftThermalInput` 里 `applyMaterialChange` 的 `coolingNatural`），都朝该方块的 `WorldTemperature.naturalAir`
-  衰减，因此红外与温度计读数一致。这几处仍调用 `DormantChunkThermalState.naturalTemperature`，只为在 Section 值
-  变化时推进材料 revision、让红外刷新。
+- 活跃面按实际温差交换能量。空气角点重构和三线性插值使用实际气温，角点限制在相连格的温度范围内。
+- 普通缺邻面的热库温度取内侧本格背景。材料热导取同材料沿该轴的完整接触热导，空气取混合热导乘通透率，两者乘 `boundaryConductanceScale`（默认 0.25，可设 0 至 1）。露天上方和水平空气面优先走原有天空换热，仅此路径受风力影响。已有相邻 Brick 即使暂未调度也不视为外界。
+- 流出能量直接离场，低于背景时允许吸热，净交换记入 `externalEnergyJ()`。不保存虚拟邻格，不主动加载区块。未纳入热场的外侧隔热材料不会限制该面热导。
+- `enableDormantThermalDecay` 默认关闭。空气、材料、相变分支及待消费热量按原值交接，仍受保存过滤、压缩和身份校验约束。薄冰裂纹修复独立使用相变半衰期。打开兼容选项会从原始采样时刻计算，包括曾经暂停的时段。配置修改后重启生效。
 
 区块 v7 数据的休眠维护、重入过滤、退休捕获以及检查点后的方块编辑以本格自然背景为准（`WorldTemperature.sectionBackground`）。每条记录保留原采样时间。
 
@@ -197,7 +172,7 @@ The sections below retain the historical notes from the earlier `ThermalDimensio
 
 用户明确允许舍弃旧区块热数据，因此`FrostedHeartThermal.version`改为7，不迁移v6。版本不匹配时忽略整个旧热数据根，包括旧空气温度、材料储热和待处理热输入。这个决定只作用于该热数据根，未修改原版区块、物品或实体的存档处理。
 
-`AirFieldCheckpoint`只保存Section原点、Brick/单元掩码、每个单元的实际温度和采样时间，不再保存旧角点、形状、模态或系数。加载当前v7值时直接恢复单元能量，休眠冷却从原采样时刻计算。合并、过滤和重新编码不能重置已保存数据的年龄。
+`AirFieldCheckpoint`只保存Section原点、Brick/单元掩码、每个单元的实际温度和采样时间，不再保存旧角点、形状、模态或系数。加载当前v7值时直接恢复单元能量，仅启用休眠衰减时从原采样时刻计算冷却。合并、过滤和重新编码不能重置已保存数据的年龄。
 
 材料继续使用`MaterialSectionState`保存状态身份、材料定律、焓、分支与采样时间。`RegionalCheckpoint`这个现有名字保留，但内容已收敛为Accepted Section空气/材料值和原输入所有者的pending J，没有旧区域帧列表、Part索引或FrameLease。
 

@@ -58,9 +58,9 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
  * and dynamically raises expansion thresholds under memory pressure.
  */
 public final class SectionResidencyManager implements AutoCloseable {
-    private static final double BASE_ENTER_C = 0.5D;
-    private static final double HIGH_PRESSURE_ENTER_C = 2.0D;
-    private static final double CRITICAL_PRESSURE_ENTER_C = 6.0D;
+    private static final double BASE_ENTER_C = 3.0D;
+    private static final double HIGH_PRESSURE_ENTER_C = 6.0D;
+    private static final double CRITICAL_PRESSURE_ENTER_C = 12.0D;
     private static final double EXIT_C = 0.2D;
     private static final int EXIT_COOLDOWN_STEPS = 3;
     private static final int MAX_ADMIT_SECTIONS_PER_CUT = 16;
@@ -370,7 +370,11 @@ public final class SectionResidencyManager implements AutoCloseable {
             int sy = minY + i;
             DormantChunkThermalState.SectionEntry air = dormant.air(sy);
             MaterialSectionState mats = dormant.materials(sy);
-            long bricks = (air == null ? 0L : air.brickMask()) | (mats == null ? 0L : mats.wakeBrickMask());
+            long bricks = air == null ? 0L : air.brickMask();
+            if (mats != null) {
+                // Without offline cooling, even sensible-only records need a live solver.
+                bricks |= profiles.tuning().enableDormantThermalDecay() ? mats.wakeBrickMask() : mats.brickMask();
+            }
             if (bricks != 0L) {
                 long key = SectionPos.asLong(cx, sy, cz);
                 if (!ensureBricksResident(key, bricks, gameTick, false)
@@ -528,6 +532,7 @@ public final class SectionResidencyManager implements AutoCloseable {
             flushDroppingBricksToDormant(victim, bricks, gameTick);
             freed += TiledThermalField.tileBytes(bricks);
             retireSection(victim);
+            input.deferEvictedHeat(ChunkPos.asLong(SectionPos.x(victim), SectionPos.z(victim)));
             evicted++;
         }
     }
@@ -590,8 +595,8 @@ public final class SectionResidencyManager implements AutoCloseable {
         if (dormant == null) {
             return;
         }
-        double sensibleRate = DormantThermalCooling.rate(profiles.tuning().dormantTemperatureHalfLifeSeconds());
-        double phaseRate = DormantThermalCooling.rate(profiles.tuning().dormantPhaseMaterialHalfLifeSeconds());
+        double sensibleRate = DormantThermalCooling.rate(profiles.tuning().storedHeatHalfLife());
+        double phaseRate = DormantThermalCooling.rate(profiles.tuning().storedPhaseHalfLife());
         DormantChunkThermalState.SectionEntry air = dormant.air(sectionY);
         if (air != null && (air.brickMask() & addedBricks) != 0L) {
             long airBricks = air.brickMask() & addedBricks;
