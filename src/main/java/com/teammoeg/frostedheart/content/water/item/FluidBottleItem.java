@@ -22,8 +22,13 @@ package com.teammoeg.frostedheart.content.water.item;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
 
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandlerItem;
@@ -52,6 +57,19 @@ public class FluidBottleItem extends SingleUseSwapDrinkContainerItem{
 	public ItemStack getDrinkItem() {
 		return new ItemStack(FHItems.fluid_bottle.get());
 	}
+
+    /**
+     * 用原版玻璃瓶舀雪，得到装雪的流体瓶。
+     * <p>
+     * Scoops the targeted snow with vanilla glass bottles, producing a snow-filled fluid bottle.
+     *
+     * @return 手中应留下的物品，没有装入时为空 / the stack to leave in hand, or empty if nothing was scooped
+     */
+    public static ItemStack scoopSnowWithGlassBottle(ItemStack bottles, Player player, Level level) {
+        BlockHitResult ray = getPlayerPOVHitResult(level, player, ClipContext.Fluid.SOURCE_ONLY);
+        if (ray.getType() != HitResult.Type.BLOCK) return ItemStack.EMPTY;
+        return scoopSnow(bottles, new ItemStack(FHItems.fluid_bottle.get()), player, level, ray.getBlockPos(), ray.getDirection());
+    }
 
 
 }
