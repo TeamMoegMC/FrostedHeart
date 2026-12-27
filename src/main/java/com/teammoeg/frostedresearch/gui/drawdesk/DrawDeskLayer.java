@@ -31,6 +31,7 @@ import com.teammoeg.frostedresearch.ResearchHooks;
 import com.teammoeg.frostedresearch.api.ClientResearchDataAPI;
 import com.teammoeg.frostedresearch.blocks.DrawingDeskTileEntity;
 import com.teammoeg.frostedresearch.gui.archive.ResearchWorkspaceState;
+import com.teammoeg.frostedresearch.knowledge.game.DeskCompletion;
 import com.teammoeg.frostedresearch.network.FHDrawingDeskOperationPacket;
 import com.teammoeg.frostedresearch.network.FHResearchControlPacket;
 import com.teammoeg.frostedresearch.network.FHResearchControlPacket.Operator;
@@ -41,6 +42,8 @@ import net.minecraft.client.gui.GuiGraphics;
 public class DrawDeskLayer extends UILayer {
 	DrawDeskScreen dd;
 	MainGamePanel mgp;
+	private DeskCompletionTimer calculation;
+	private int calculationRound;
 
 	boolean showHelp;
 	private ResearchWorkspaceState.DrawDeskFocusTarget focusTarget =
@@ -93,7 +96,22 @@ public class DrawDeskLayer extends UILayer {
 		techTree.setPosAndSize(16, 68, 36, 19);
 		techTree.setEnabled(!dd.isLinkGameOpen());
 
-		add(techTree);
+		var desk = dd.getTile();
+		if (desk.hasCalculation() && !desk.getGame().isEmpty() && !dd.isLinkGameOpen()) {
+			// Card moves refresh this layer. Only a fresh board should discard its countdown.
+			if (calculation == null || calculationRound != desk.calculationRound()) {
+				if (calculation != null) calculation.cancel();
+				calculationRound = desk.calculationRound();
+				calculation = new DeskCompletionTimer(this, dd, desk.calculationRun().toString(),
+						desk.calculationRequirement(), Integer.toString(calculationRound));
+			}
+			calculation.button.setPosAndSize(15, 68, 60, 19);
+			add(calculation.button);
+		} else {
+			cancelCalculationWait();
+			calculation = null;
+			add(techTree);
+		}
         Button knowledge = new com.teammoeg.chorda.client.cui.widgets.TextButton(this, net.minecraft.network.chat.Component.translatable("gui.frostedresearch.journal.title"), com.teammoeg.chorda.client.icon.CIcons.nop()) {
             @Override
             public void onClicked(MouseButton button) {
@@ -114,7 +132,7 @@ public class DrawDeskLayer extends UILayer {
 		};
 		techStop.setPosAndSize(55, 68, 19, 19);
 		techStop.setEnabled(!dd.isLinkGameOpen());
-		add(techStop);
+		if (calculation == null) add(techStop);
 		Button itemSubmit = new Button(this) {
 
 			@Override
@@ -181,8 +199,22 @@ public class DrawDeskLayer extends UILayer {
 		focusTicks = target == ResearchWorkspaceState.DrawDeskFocusTarget.NONE ? 0 : 50;
 	}
 
+	void cancelCalculationWait() {
+		if (calculation != null) calculation.cancel();
+	}
+
+	void receiveCalculationWait(net.minecraft.nbt.CompoundTag reply) {
+		if (calculation != null) calculation.receive(reply);
+	}
+
 	@Override
 	public void tick() {
+		if (calculation != null && dd.getDeskGame() == null && !dd.isLinkGameOpen()) {
+			var desk = dd.getTile();
+			if (!desk.hasCalculation() || desk.getGame().isEmpty() || calculationRound != desk.calculationRound())
+				refresh();
+			else calculation.tick(DeskCompletion.forCalculation(desk.getGame().getLvl()));
+		}
 		if (focusTicks > 0) {
 			focusTicks--;
 			if (focusTicks == 0) {

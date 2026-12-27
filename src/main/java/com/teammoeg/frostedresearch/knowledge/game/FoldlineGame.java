@@ -107,6 +107,7 @@ public final class FoldlineGame implements DeskDrawing {
         };
     }
     public String initialLayout() { return draft; }
+    @Override public String solution() { return solution; }
     public boolean valid(String mirrors) {
         return mirrors.length() == pads.length && mirrors.chars().allMatch(c -> c >= '0' && c <= '2');
     }

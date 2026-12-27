@@ -1,7 +1,7 @@
 # 编写研究内容
 
 - Status: `Verified`：本页核对当前数据格式与服务端实现；各正式项目的客户端及游玩验证范围见其操作文档。
-- Last verified: `2026-12-16`（转镜子。其他系统的验证范围见对应章节。）
+- Last verified: `2026-12-26`（城镇代做的数据包配置。转镜子核对于 2026-12-16。）
 - Scope: 数据包内容作者的入口与可复制范例，不替代完整字段参考。
 - Code anchors: [ProjectDefinition](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/ProjectDefinition.java)、[StageDefinition](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/StageDefinition.java)、[IdeaAcquisitionService.emit](../../src/main/java/com/teammoeg/frostedresearch/knowledge/IdeaAcquisitionService.java)。
 
@@ -12,11 +12,14 @@
 | 开发称呼 | 配置 ID | 判定目标 |
 |---|---|---|
 | 风道 | `frostedresearch:airflow` | 让冷风经过炭床并从炉顶排出 |
+| 单作用汽缸 | `frostedresearch:steam_cylinder` | 拼好汽缸，通汽推动活塞，开阀排汽并让活塞回到原位 |
 | 转镜子 | `frostedresearch:foldline` | 用限额内的镜片接通指定出口，U 形管还要六段全亮 |
 | 填满的拼图 | `frostedresearch:nesting_fill` | 铺满整个凹槽，盘内可剩件 |
 | 用完零件的拼图 | `frostedresearch:nesting_pack` | 装入所有零件，槽内可留空 |
 
 「方块拼图」是「填满的拼图」和「用完零件的拼图」的统称。普通转镜子分 0、1、2 级。`level: 3` 选用[蒸汽能量塔的 U 形管](generator-t2.md)。
+
+已有小游戏与演算自动按种类和难度查找[城镇代做表](../../src/main/resources/data/frostedresearch/frostedresearch/knowledge/desk_work/defaults.json)，项目文件无需重复填写人数和工时。要调低 5 数字演算的工时，在数据包中按原路径覆盖这张表，保留其他条目，只改 `cards_5.duration`。若从 12000 改为 6000，仍需两名教育等级至少为 1 的研究员。两人同时在岗要 6000 游戏刻，只有一人时要 12000 游戏刻。见[档位和字段](definitions.md#绘图台的城镇代做)。
 
 ## 方块排样
 
@@ -114,7 +117,7 @@
 | 观察物品、方块或实体 | `item_retrieval`、`observation.condition`、`experiment`、`team_current_run`；观察字段条件写在[身份与观察快照](definitions.md#身份与观察快照) | 实验或对象的特殊快照值需要已有观察/任务接点写入；土制炉通过 `item.trial_kiln_variant` 识别烧后配比 | 新观察字段的采集器、特殊检视方式或新任务证明机制 |
 | 比较多份观察证据 | `type: "evidence"` 的 `inputs`、`conditions`、`distinct`；支持已有跨记录关系，见[定义参考](definitions.md) | 所需时空、环境或扩展值必须已被采集 | 尚未支持的跨记录比较或新采样字段 |
 | 实验台计时与材料 | `type: "experiment"` 的 `duration`、`materials`、`space`；见[定义参考](definitions.md)中的 cold_trial 范例 | 需有实验台实际执行实验并提交进度 | 新实验设备或不同于现有实验台的运行规则 |
-| 演算与已有小游戏 | `type: "calculation"` 的 `level` 填每局罗马数字牌数（0–7，省略为 4），`count` 填所需胜局数；`type: "minigame"` 的 `game` 当前支持 `frostedresearch:airflow`，即绘图台砂砖挖掘风道；漏风优先于炭床通路判定 | 已有游戏不需新增接点 | 新游戏实现及任务、界面接入 |
+| 演算与已有小游戏 | `type: "calculation"` 的 `level` 填每局罗马数字牌数（0–7，省略为 4），`count` 填所需胜局数。每次代做计一局。`type: "minigame"` 的 `game` 见[阶段与风道](stages-and-airflow.md)。[个人精力和等待时间](../research/player-energy.md)由 `DeskCompletion` 设置，[城镇代做](definitions.md#绘图台的城镇代做)由 `desk_work` 配置 | 已有游戏不需新增接点 | 新游戏实现及任务、界面接入 |
 | 独立控温试验 | `frostedresearch:controlled_firing` 配方定义单件材料、温度、时长阈值和产物，见[控温实验炉](controlled-furnace.md) | 研究步骤可要求现场观察实物 | 尚未支持的设备操作、工艺参数或结果机制 |
 | 消耗绑定物品 | `type: "sample"` 的 `sample.experiment`、`sample.item`；见 [旧 sample 示例](example-datapack/data/example/frostedresearch/knowledge/projects/trial_kiln.json) | 设备需能制作并绑定该试验物品 | 新绑定方式或不同提交/消耗规则 |
 | 研究完成后的权限 | `results` 引用成果；成果可声明当前支持的 Design 等 effect，见 [followup_finding](example-datapack/data/example/frostedresearch/knowledge/results/followup_finding.json) | 配方或机器须调用已有权限检查 | 新权限种类或尚未接入检查的设备 |
@@ -168,4 +171,4 @@ IdeaAcquisitionService.emit(player,
 
 `DraftingDeskPanel.locate` 依次尝试基准点与已有笔迹的关键点（3.1 GUI px）、当前提示点（3.1 GUI px）、已有笔迹的投影（2.17 GUI px）、未标为基准点或当前提示点的目标端点和目标与轴线交点（1 GUI px）。最后依次尝试轴线投影（2.17 GUI px）和目标轮廓最近点（1 GUI px）。轴线投影排在目标与轴线交点之后，使交点可被选到。
 
-`DraftingGeometry` 以 0.08 mm 公差比较几何支撑，按覆盖区间的边界分段。[一键完成](../research/player-energy.md)固定等待 30 秒，成功完成图纸消耗个人精力 25,000。取消或离开小游戏会结束等待。绘图台将笔迹和修订号存入 `foldline_drafts` 下的研究运行 UUID / 任务 ID，重开同一台可续画。撤销、重做、提示和当前工具属于本次打开的界面。通过后调用 `KnowledgeService.recordMinigameWin`，回研究页后按原阶段规则推进或结题。
+`DraftingGeometry` 以 0.08 mm 公差比较几何支撑，按覆盖区间的边界分段。选择[个人精力](../research/player-energy.md)等待 30 秒，成功完成图纸消耗 25,000 精力。取消或离开小游戏会结束个人等待。交给城镇时使用 `draft` 档，可离开绘图台。绘图台将笔迹和修订号存入 `foldline_drafts` 下的研究运行 UUID / 任务 ID，重开同一台可续画。撤销、重做、提示和当前工具属于本次打开的界面。通过后调用 `KnowledgeService.recordMinigameWin`，回研究页后按原阶段规则推进或结题。

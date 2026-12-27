@@ -52,7 +52,7 @@ public class CardButton extends Button {
 	public void collectRenderInfo(TextureTesselator tex,GuiGraphics matrixStack, int x, int y, int w, int h, RenderingHint hint) {
 		Card c = game.get(card);
 		if (c.isShow()) {
-			if (game.isTouchable(card)) {
+			if (isEnabled() && game.isTouchable(card)) {
 				DrawDeskIcons.getIcon(c.getCt(), c.getCard(), true).tesselate(tex,matrixStack, x, y, 16, 16);
 				if (super.isMouseOver() || (game.getLastSelect() != null && game.getLastSelect().equals(card)))
 					DrawDeskIcons.SELECTED.tesselate(tex,matrixStack, x, y, 16, 16);

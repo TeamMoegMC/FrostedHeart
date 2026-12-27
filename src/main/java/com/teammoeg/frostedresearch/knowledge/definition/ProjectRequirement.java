@@ -787,7 +787,7 @@ public record ProjectRequirement(String id, Type type, String title, int level, 
             case MINIGAME, OBSERVATION -> {
                 boolean foldline = type == Type.MINIGAME && game.filter(com.teammoeg.frostedresearch.knowledge.game.FoldlineGame.ID::equals).isPresent();
                 if ((foldline ? level < 0 || level > com.teammoeg.frostedresearch.knowledge.game.FoldlineGame.HEAT : level != 0) || count!=1 || !inputs.isEmpty() || !conditions.isEmpty() || !distinct.isEmpty()) errors.add(id+": task takes one fresh success");
-                if (type==Type.MINIGAME && !foldline && game.filter(g -> g.equals(new ResourceLocation("frostedresearch:airflow"))
+                if (type==Type.MINIGAME && !foldline && game.filter(g -> g.equals(com.teammoeg.frostedresearch.knowledge.game.AirflowGame.ID)
                         || g.equals(com.teammoeg.frostedresearch.knowledge.game.CylinderGame.ID)
                         || g.equals(com.teammoeg.frostedresearch.knowledge.game.NestingGame.PACK)
                         || com.teammoeg.frostedresearch.knowledge.game.DraftingSheet.matches(g)

@@ -1,7 +1,7 @@
 # 实验台、实验桌与实验空间
 
 - Status: `Current`（源码、GameTest 与 AgentBridge 实机核对，范围见本页末尾）
-- Last verified: `2026-12-21`（记录本与泵送、输热委托的分工按源码核对）
+- Last verified: `2026-12-26`（研究所与绘图台共用岗位。记录本与泵送、输热委托的分工核对于 2026-12-21。）
 - Scope: 实验台 `frostedresearch:experiment_table` 的界面、实验桌 `frostedresearch:experiment_bench`
   、实验空间（场地方框）检查、运行与消耗规则、开工后的计时与运行记录、实验空间互斥、构建模式与世界内反馈、研究所的实验操作岗位、研究员布置实验空间、旧存档迁移及定量实验。
 - Code anchors: [
@@ -246,6 +246,8 @@ x, y, z 的实验重叠」。按全局实验台索引查找；已开始的实验
   `ExperimentTableIndex`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/ExperimentTableIndex.java)
   与 `PostChanged` 事件），研究所立即补齐。
 - **理论推导**：其余研究员，产出演算的人·天协作并参与联想。实验需求不再接受人·天协作。
+
+绘图台的[城镇代做](../research/player-energy.md#城镇代做)也使用研究所的操作岗位。`ExperimentTableIndex.posts` 在分派时汇总实验台与绘图台的需求，同一名研究员只能占一个岗位。绘图台不需要实验场地，允许部分合格人员先工作。实验台仍按原实验要求补齐人数才能开工。
 
 [
 `ResearchPostPlanner`](../../src/main/java/com/teammoeg/frostedheart/content/town/buildings/institute/ResearchPostPlanner.java)

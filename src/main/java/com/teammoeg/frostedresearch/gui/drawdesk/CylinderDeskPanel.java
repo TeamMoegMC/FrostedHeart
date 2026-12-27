@@ -6,6 +6,7 @@ import com.teammoeg.chorda.client.cui.base.UIElement;
 import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.knowledge.client.ui.JournalButton;
 import com.teammoeg.frostedresearch.knowledge.game.CylinderGame;
+import com.teammoeg.frostedresearch.knowledge.game.DeskCompletion;
 import com.teammoeg.frostedresearch.knowledge.game.CylinderGame.Phase;
 import com.teammoeg.frostedresearch.knowledge.game.CylinderGame.Tool;
 import com.teammoeg.frostedresearch.knowledge.network.KnowledgeWorkbenchActionPacket;
@@ -21,11 +22,8 @@ import static com.teammoeg.frostedresearch.knowledge.client.ui.KnowledgeUiTheme.
 import static com.teammoeg.frostedresearch.knowledge.game.CylinderGame.*;
 
 /** The inlet and valve are clickable parts of the drawing. The return stroke follows the mouse. */
-public final class CylinderDeskPanel extends DeskMinigamePanel {
+public final class CylinderDeskPanel extends TimedDeskPanel {
     private static final int CELL = 13, STEP = 8;
-    private final DrawDeskScreen desk;
-    private final String run, task;
-    private final Component title;
     private final Canvas canvas = new Canvas();
     private CylinderGame board = new CylinderGame();
     private UUID lastRequest;
@@ -35,15 +33,11 @@ public final class CylinderDeskPanel extends DeskMinigamePanel {
     private Chamber chamber;
 
     public CylinderDeskPanel(DrawDeskLayer parent, DrawDeskScreen desk, String run, String task, Component title) {
-        super(parent);
-        this.desk = desk;
-        this.run = run;
-        this.task = task;
-        this.title = title;
+        super(parent, desk, run, task, title);
         setPosAndSize(165, 25, 218, 164);
     }
 
-    @Override public Component projectTitle() { return title; }
+    @Override protected DeskCompletion offer() { return loaded ? DeskCompletion.CYLINDER : null; }
     @Override public String statusKey() { return "research.cylinder_hint"; }
     @Override public void start() { send("", -1, 0); }
 
@@ -52,6 +46,8 @@ public final class CylinderDeskPanel extends DeskMinigamePanel {
         var data = payload.getCompound("cylinder");
         if (data.isEmpty()) return;
         board = CylinderGame.load(data);
+        done = board.phase() == Phase.DONE;
+        if (done) pause = 0;
         loaded = true;
         chamber = null;
     }
@@ -80,10 +76,11 @@ public final class CylinderDeskPanel extends DeskMinigamePanel {
                 send(board.phase() == Phase.EDIT ? "clear" : "edit", -1, 0);
             }
         });
-        reset.setPosAndSize(2, 140, 104, 20);
+        reset.setPosAndSize(1, 140, 63, 20);
         add(reset);
+        addAutoButton(67, 140, 76, 20);
         var back = new JournalButton(this, t("research.airflow_back"), false, desk::closeDeskGame);
-        back.setPosAndSize(110, 140, 104, 20);
+        back.setPosAndSize(146, 140, 71, 20);
         add(back);
     }
     @Override public void alignWidgets() {}

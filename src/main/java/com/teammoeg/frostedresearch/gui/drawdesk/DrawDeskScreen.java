@@ -21,6 +21,7 @@ package com.teammoeg.frostedresearch.gui.drawdesk;
 
 import com.teammoeg.chorda.client.CInputHelper;
 import com.teammoeg.chorda.client.cui.base.MenuPrimaryLayer;
+import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
 import com.teammoeg.chorda.client.cui.base.UIElement;
 import com.teammoeg.chorda.client.cui.screenadapter.CUIScreen;
 import com.teammoeg.frostedresearch.blocks.DrawingDeskTileEntity;
@@ -49,6 +50,7 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
 	private static final int ARCHIVE_MARGIN = 12;
 
 	DrawDeskLayer p;
+    final DeskCompletionChoices choices = new DeskCompletionChoices(this);
 	private final ResearchOpenContext openContext;
 	private final ResearchWorkspaceState workspaceState;
 	private final ResearchNavigationController navigation;
@@ -83,7 +85,13 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
 		if (archive != null) {
 			add(archive);
 		}
+        add(choices);
 	}
+
+    @Override public void getTooltip(TooltipBuilder list) {
+        if (choices.isVisible()) choices.getTooltip(list);
+        else super.getTooltip(list);
+    }
 
 	@Override
 	public void alignWidgets() {
@@ -258,6 +266,7 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
     public boolean receiveAirflowReply(CompoundTag payload) {
         if (payload.getString("action").startsWith("AUTO_")) {
             if (deskGame instanceof TimedDeskPanel timed) timed.receiveAuto(payload);
+            else p.receiveCalculationWait(payload);
             return true;
         }
         if (deskGame instanceof CylinderDeskPanel cylinder && payload.contains("cylinder")) {
@@ -298,6 +307,10 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
         knowledge.resize(width, height);
     }
 	private void applyWorkspaceSurface() {
+        choices.close();
+        if (knowledgeOpen || deskGame != null || isLinkGameOpen()
+                || workspaceState.surface() == ResearchWorkspaceState.Surface.RESEARCH_ARCHIVE)
+            p.cancelCalculationWait();
         if (knowledge != null) {
             knowledge.setVisible(knowledgeOpen);
             knowledge.setEnabled(knowledgeOpen);
@@ -368,6 +381,7 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
 
 	@Override
 	public void onClosed() {
+        p.cancelCalculationWait();
 		if (deskGame != null) deskGame.flushPending();
 		restoreExternalWidgets();
 		super.onClosed();
@@ -413,6 +427,10 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
 
 	@Override
 	public void back() {
+        if (choices.isVisible()) {
+            choices.close();
+            return;
+        }
         if (isLinkGameOpen()) {
             cancelLinkGame();
             return;
@@ -437,6 +455,10 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
 
 	@Override
 	public boolean onKeyPressed(int keyCode, int scanCode, int modifier) {
+        if (choices.isVisible() && CInputHelper.isEsc(keyCode)) {
+            choices.close();
+            return true;
+        }
         if ((knowledgeOpen || deskGame != null) && CInputHelper.isEsc(keyCode)) {
             back();
             return true;

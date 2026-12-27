@@ -52,7 +52,7 @@ public final class StageResearchGameTests {
                 id("result"),new ResultDefinition(new ResearchResult.Finding(id("result"),List.of()),"Result","",List.of(),true),
                 id("alternate"),new ResultDefinition(new ResearchResult.Finding(id("alternate"),List.of()),"Alternate","",List.of(),true),
                 id("theory"),new ResultDefinition(new ResearchResult.Finding(id("theory"),List.of()),"Theory","",List.of(),true)),
-            Map.of(),Map.of(),Map.of(projectId,project),List.of());
+            Map.of(),Map.of(),Map.of(projectId,project),List.of(), KnowledgeDefinitions.current().deskWork());
         if(!KnowledgeDefinitions.validate(snapshot).isEmpty()) throw new IllegalStateException(KnowledgeDefinitions.validate(snapshot).toString());
         KnowledgeDefinitions.install(snapshot);
     }

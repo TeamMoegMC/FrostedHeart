@@ -1,7 +1,7 @@
 # 知识定义、观察快照与联络规则
 
 - Status: `Current`
-- Last verified: `2026-12-24`（记录本适用的任务按源码核对）
+- Last verified: `2026-12-26`（城镇代做表。记录本适用的任务核对于 2026-12-24。）
 - Scope: 知识身份、不可变观察、独立想法/成果定义、项目关系与研究需求、物品检索规则、服务端联络匹配、观察用途判定及活性静态校验。
 - Code anchors: [
   `KnowledgeElement`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/model/KnowledgeElement.java)、[
@@ -111,7 +111,7 @@ subject 描述当次行为载荷，required / optional 查询有效档案；不�
 ## 数据包目录与定义
 
 资源 `data/<namespace>/frostedresearch/knowledge/<kind>/<path>.json` 的标识是 `<namespace>:<path>`。目录分别为 `ideas`、
-`results`、`links`、`projects`、`item_retrieval`、`initial`。
+`results`、`links`、`projects`、`item_retrieval`、`initial`、`inspirations` 和 [`desk_work`](#绘图台的城镇代做)。
 
 [可加载示例数据包](example-datapack/README.md) 演示物品观察、替代联络路径、独立想法、项目关系及两种成果。示例由加载器测试验证，未作为正式游戏内容自动启用。
 
@@ -322,7 +322,7 @@ id 至多 64 字符。
 | `items`     | `[]`    | 至多 4 项，每项写 `item` 或 `tag` 和 `count`（1–64）：投入满 `workers` 人的一天从城镇仓库取用的物品 |
 
 人力不足时按实际投入的人·天累计；物品按投入比例扣除，可以是小数，物品不够时按最短缺的一项缩减当天投入。证据需求不能写
-`labor`。省略 `labor` 时居民不参与这项需求。分配与进度规则见
+`labor`。省略 `labor` 时没有每日理论推导订单，仍可在绘图台[委托城镇完成一局](#绘图台的城镇代做)。分配与进度规则见
 [状态与 API](state-and-api.md#研究所人力)。
 
 需求与项目字段使用严格可选字段：字段存在但无法解码时报告错误，而不是静默回落到默认值。进度规则见
@@ -344,6 +344,29 @@ id 至多 64 字符。
 
 也可使用 `tag` 指定物品标签；同时指定 `item` 与 `tag` 时两者都需满足。`nbt_keys` 默认为空，按顶层键复制匹配物品的附加
 NBT。未列出的数据不会进入这次观察，物品本身不被消耗。
+
+### 绘图台的城镇代做
+
+服务端 [`KnowledgeDefinitions.reload`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/KnowledgeDefinitions.java) 读取 `data/<namespace>/frostedresearch/knowledge/desk_work/*.json` 的各张表。内置 [`defaults.json`](../../src/main/resources/data/frostedresearch/frostedresearch/knowledge/desk_work/defaults.json) 中每项是一次小游戏或一局演算的委托。下例摘录 5 数字演算和制图两档。
+
+```json
+{
+  "cards_5": { "duration": 12000, "researchers": { "count": 2, "education": 1 } },
+  "draft":   { "duration": 12000, "researchers": { "count": 2, "education": 1 } }
+}
+```
+
+| 字段 | 取值 | 含义 |
+|---|---|---|
+| `duration` | 必填，20–72000 游戏刻 | 满员时的在岗时长，每 20 刻约为正常游戏速度下的 1 秒 |
+| `researchers.count` | 1–8，默认 1 | 同时投入的研究员人数上限 |
+| `researchers.education` | 0–5，默认 0 | 每名研究员的最低教育等级 |
+
+`researchers` 对象必填，复用实验台的 `ProjectRequirement.Researchers`。每名合格的在岗研究员每游戏刻贡献一个人刻，累计达到 `duration × researchers.count` 即可完成。上例共需 24000 人刻，两人同时上班需 12000 游戏刻，一人需 24000 游戏刻。下班或无人符合条件时保留进度。演算只增加一局，项目另列的 `labor.required: true` 仍需单独完成。
+
+表键取 [`DeskCompletion`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/DeskCompletion.java) 的小写枚举名。两种拼图共用 `puzzle`，风道用 `airflow`，汽缸用 `cylinder`，制图用 `draft`。0–2 级转镜子分别用 `mirror_0` 至 `mirror_2`，3 级 U 形管沿用 `mirror_2`。演算按罗马数字牌数使用 `cards_0` 至 `cards_7`。
+
+高优先级数据包按原命名空间和路径覆盖整张表。不同文件可分别提供不同档位。漏掉某档时 [`DeskWork.forPrice`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/DeskWork.java) 对该档没有城镇报价，手动和个人精力玩法仍可用。档名未知、数值越界或多个生效文件重复声明同一档位时，按知识定义原有的重载规则保留上次成功的整份快照。
 
 ## KnowledgeElementsTags：统一知识元素标签
 
@@ -581,7 +604,7 @@ Construction 的每个 multiblock 必须能由 IE `MultiblockHandler.getByUnique
 
 全部阶段的证据、观察谓词及变体参考知识都会登记观察用途，不等进入阶段才允许观察入档。
 
-新增任务：minigame 的 game 固定 frostedresearch:airflow；observation 的 observation 包含 condition、可选experiment、
+`minigame` 的 `game` 选择[绘图台小游戏](stages-and-airflow.md)。observation 的 observation 包含 condition、可选experiment、
 team_current_run（缺省false）。绑定 experiment 的任务要求 team_current_run=true 和新鲜采样。普通观察任务可设 `accept_recorded: true`，自动检查队伍来件和档案中的匹配记录，并把当前阶段的成功记入研究进度。此选项缺省为 false，且只适用于未绑定本次试验的任务。
 当前队伍样品沿用ResearchSampleBinding四字段，无个人owner；world试件使用位置proof，不把它塞入知识字段。
 

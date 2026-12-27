@@ -203,6 +203,7 @@ public final class ExperimentRunClock {
 
     /** Called once per server tick, before the knowledge snapshots go out. */
     public static void tick(MinecraftServer server) {
+        DeskAssignments.tick(server);
         if (ACTIVE.isEmpty() || CTeamDataManager.INSTANCE == null) return;
         for (var entry : ACTIVE.entries()) {
             var table = entry.getKey();
@@ -463,8 +464,10 @@ public final class ExperimentRunClock {
     @SubscribeEvent
     public static void started(ServerStartedEvent event) {
         ACTIVE.clear();
+        DeskAssignments.clearIndex();
         if (CTeamDataManager.INSTANCE == null) return;
         CTeamDataManager.INSTANCE.forAllData(FRSpecialDataTypes.EXPERIMENTS, (data, holder) -> {
+            DeskAssignments.restore(holder, data);
             for (ExperimentRun run : data.runs()) {
                 ACTIVE.put(run.key(), holder.getId());
                 ExperimentTableIndex.restore(holder.getId(), run.entry());
@@ -475,5 +478,6 @@ public final class ExperimentRunClock {
     @SubscribeEvent
     public static void stopped(ServerStoppedEvent event) {
         ACTIVE.clear();
+        DeskAssignments.clearIndex();
     }
 }

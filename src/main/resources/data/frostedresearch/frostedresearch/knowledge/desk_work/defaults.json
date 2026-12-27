@@ -1,0 +1,17 @@
+{
+  "puzzle":   { "duration": 2400,  "researchers": { "count": 1, "education": 0 } },
+  "airflow":  { "duration": 2400,  "researchers": { "count": 1, "education": 0 } },
+  "mirror_0": { "duration": 2400,  "researchers": { "count": 1, "education": 0 } },
+  "mirror_1": { "duration": 3600,  "researchers": { "count": 1, "education": 0 } },
+  "mirror_2": { "duration": 4800,  "researchers": { "count": 2, "education": 0 } },
+  "cylinder": { "duration": 4800,  "researchers": { "count": 2, "education": 0 } },
+  "draft":    { "duration": 12000, "researchers": { "count": 2, "education": 1 } },
+  "cards_0":  { "duration": 1200,  "researchers": { "count": 1, "education": 0 } },
+  "cards_1":  { "duration": 2400,  "researchers": { "count": 1, "education": 0 } },
+  "cards_2":  { "duration": 4800,  "researchers": { "count": 2, "education": 0 } },
+  "cards_3":  { "duration": 6000,  "researchers": { "count": 2, "education": 1 } },
+  "cards_4":  { "duration": 9000,  "researchers": { "count": 2, "education": 1 } },
+  "cards_5":  { "duration": 12000, "researchers": { "count": 2, "education": 1 } },
+  "cards_6":  { "duration": 15000, "researchers": { "count": 3, "education": 2 } },
+  "cards_7":  { "duration": 18000, "researchers": { "count": 3, "education": 2 } }
+}

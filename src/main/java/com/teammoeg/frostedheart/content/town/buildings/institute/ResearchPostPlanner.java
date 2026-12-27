@@ -29,6 +29,7 @@ import com.teammoeg.frostedheart.content.town.citizen.sim.BehaviorSystem;
 import com.teammoeg.frostedheart.content.town.citizen.sim.TownSimData;
 import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
+import com.teammoeg.frostedresearch.knowledge.experiment.DeskAssignments;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentPreparations;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSite;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentSiteSupply;
@@ -215,6 +216,7 @@ public final class ResearchPostPlanner implements ExperimentStaffing.Provider {
         TeamTown town = town(team).orElse(null);
         if (town == null) return Optional.empty();
         var post = new ResearchInstituteBuilding.PostRef(level.dimension(), table);
+        boolean desk = DeskAssignments.find(team, level, table).isPresent();
         List<Resident> named = includeNames ? new ArrayList<>() : List.of();
         int assigned = 0;
         boolean found = false, paused = false;
@@ -223,10 +225,14 @@ public final class ResearchPostPlanner implements ExperimentStaffing.Provider {
             found = true;
             var posts = institute.getPosts();
             paused |= posts.paused().contains(post);
+            if (desk && !institute.isBuildingWorkable()) continue;
             for (var entry : posts.experiment().entrySet()) {
                 if (!post.equals(entry.getValue())) continue;
                 Resident resident = town.getResident(entry.getKey()).orElse(null);
                 if (resident == null) continue;
+                // Desks count eligible hands each work interval. Experiment posts keep their daily roster.
+                if (desk && (!institute.getResidentsID().contains(entry.getKey())
+                        || resident.getEducationLevel() < need.education() || !institute.canResidentWork(resident))) continue;
                 assigned++;
                 if (includeNames) named.add(resident);
             }

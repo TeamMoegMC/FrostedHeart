@@ -269,8 +269,8 @@ public final class InstituteViewPresenter {
     // ---------------------------------------------------------------- collaborative research
 
     /**
-     * 本队的实验操作岗位：知识快照里选用了带研究员要求的实验的实验台，以及各研究所把谁安排在那里。
-     * The team's experiment posts: tables whose chosen experiment asks for researchers, and whom the institutes put there.
+     * 实验台和绘图台共用研究所的岗位。绘图台有人即可开工，实验台开工前须达到规定人数。
+     * Show both kinds of institute post. A partial crew can start desk work or prepare a site.
      */
     static List<InstituteView.Post> posts(Inputs in) {
         KnowledgeJournalData knowledge = in.knowledge();
@@ -279,7 +279,9 @@ public final class InstituteViewPresenter {
         for (AbstractTownBuilding building : in.town().getTownBuildings().values())
             if (building instanceof ResearchInstituteBuilding institute) institutes.add(institute);
         boolean workTime = com.teammoeg.frostedheart.content.town.citizen.sim.BehaviorSystem.isWorkTime(in.dayTime());
-        List<InstituteView.Post> posts = new ArrayList<>();
+        record Site(String dimension, BlockPos pos, Component title, Component project, Component where,
+                    int required, int education, int minimum, boolean active) {}
+        List<Site> sites = new ArrayList<>();
         for (var table : knowledge.tables) {
             KnowledgeJournalData.Run run = knowledge.runs.stream().filter(candidate -> candidate.id().equals(table.run())).findFirst().orElse(null);
             if (run == null) continue;
@@ -290,8 +292,25 @@ public final class InstituteViewPresenter {
             if (need == null && !table.preparing()) continue;
             int required = need == null ? 1 : Integer.parseInt(need.args().get(0).value());
             int education = need == null ? 0 : Integer.parseInt(need.args().get(1).value());
-            var dimension = net.minecraft.resources.ResourceLocation.tryParse(table.dimension());
-            var ref = new ResearchInstituteBuilding.PostRef(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, dimension), table.pos());
+            Component where = table.preparing()
+                    ? t("post.where.preparing", table.pos().getX(), table.pos().getY(), table.pos().getZ(), table.progress(), table.duration())
+                    : t("post.where", table.pos().getX(), table.pos().getY(), table.pos().getZ());
+            sites.add(new Site(table.dimension(), table.pos(), requirement.title(), run.title(), where,
+                    required, education, table.preparing() ? 1 : required, table.started() || table.preparing()));
+        }
+        for (var desk : knowledge.deskPosts) {
+            var run = knowledge.runs.stream().filter(candidate -> candidate.id().equals(desk.run())).findFirst().orElse(null);
+            if (run == null) continue;
+            var task = run.requirements().stream().filter(r -> r.id().equals(desk.task())).findFirst().orElse(null);
+            Component title = task == null || task.title().getString().isBlank() ? t("post.desk") : task.title();
+            var where = t("post.where.desk", desk.pos().getX(), desk.pos().getY(), desk.pos().getZ());
+            sites.add(new Site(desk.dimension(), desk.pos(), title, run.title(), where, desk.count(), desk.education(),
+                    1, !desk.reason().equals("standby")));
+        }
+        List<InstituteView.Post> posts = new ArrayList<>();
+        for (var site : sites) {
+            var dimension = net.minecraft.resources.ResourceLocation.tryParse(site.dimension());
+            var ref = new ResearchInstituteBuilding.PostRef(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, dimension), site.pos());
             List<Component> names = new ArrayList<>();
             boolean paused = false;
             for (var institute : institutes) {
@@ -300,16 +319,12 @@ public final class InstituteViewPresenter {
                     if (entry.getValue().equals(ref))
                         in.town().getResident(entry.getKey()).ifPresent(resident -> names.add(Component.literal(resident.getFirstName() + " " + resident.getLastName())));
             }
-            // Preparing the site takes one researcher; the experiment itself waits for its full post until it starts.
             InstituteView.PostState state = paused ? InstituteView.PostState.PAUSED
-                    : names.size() < (table.preparing() ? 1 : required) ? InstituteView.PostState.SHORT
-                    : !table.started() && !table.preparing() ? InstituteView.PostState.WAITING
+                    : names.size() < site.minimum() ? InstituteView.PostState.SHORT
+                    : !site.active() ? InstituteView.PostState.WAITING
                     : workTime ? InstituteView.PostState.ON_POST : InstituteView.PostState.OFF_SHIFT;
-            Component where = table.preparing()
-                    ? t("post.where.preparing", table.pos().getX(), table.pos().getY(), table.pos().getZ(), table.progress(), table.duration())
-                    : t("post.where", table.pos().getX(), table.pos().getY(), table.pos().getZ());
-            posts.add(new InstituteView.Post(requirement.title(), run.title(), where, names.size(), required, education, List.copyOf(names), state, paused,
-                    dimension, table.pos()));
+            posts.add(new InstituteView.Post(site.title(), site.project(), site.where(), names.size(),
+                    site.required(), site.education(), List.copyOf(names), state, paused, dimension, site.pos()));
         }
         return List.copyOf(posts);
     }

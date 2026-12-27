@@ -183,6 +183,29 @@ public final class CylinderGame {
         }
     }
 
+    /** Try the current assembly first. If it cannot cycle, build a straight cylinder with a rear vent. */
+    public boolean completeCycle() {
+        if (phase == Phase.DONE || runCycle()) return true;
+        edit(true);
+        for (int x = 1; x <= TRAVEL + 2; x++) {
+            place(Tool.WALL, WIDTH + x);
+            place(Tool.WALL, 5 * WIDTH + x);
+        }
+        place(Tool.VALVE, SOURCE - WIDTH);
+        place(Tool.WALL, SOURCE + WIDTH);
+        place(Tool.PISTON, INLET - WIDTH);
+        return runCycle();
+    }
+
+    private boolean runCycle() {
+        edit(false);
+        click(SOURCE);
+        if (phase != Phase.EXTENDED) return false;
+        click(valve);
+        drag(piston(), TRAVEL);
+        return phase == Phase.DONE;
+    }
+
     /** Commands contain player gestures only. Both the preview and the desk replay the same moves. */
     public void apply(String gesture, int cell, int steps) {
         switch (gesture) {

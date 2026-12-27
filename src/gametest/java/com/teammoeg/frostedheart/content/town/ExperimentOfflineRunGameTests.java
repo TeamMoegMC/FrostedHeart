@@ -99,10 +99,15 @@ public final class ExperimentOfflineRunGameTests {
         private boolean closed;
 
         Fixture(GameTestHelper h, String name, int duration, int count, String space) {
+            this(h, name, install(duration, count, space));
+        }
+
+        /** Run an alternative definition of the same test project with the usual remote chunk cleanup. */
+        Fixture(GameTestHelper h, String name, KnowledgeDefinitions.Snapshot previous) {
             this.h = h;
             level = h.getLevel();
             day = level.getDayTime();
-            previous = install(duration, count, space);
+            this.previous = previous;
             team = TownBuildingGameTests.newTeam(h, name);
             run = KnowledgeService.forTeam(team, level.getGameTime()).creativeResearchRun(PROJECT).orElseThrow();
             player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), name));
@@ -154,6 +159,8 @@ public final class ExperimentOfflineRunGameTests {
             closed = true;
             // A failed test leaves no run behind for the clock to keep releasing.
             ExperimentRunClock.clear(team, Optional.empty());
+            for (var job : com.teammoeg.frostedresearch.knowledge.experiment.DeskAssignments.jobs(team.getId()))
+                com.teammoeg.frostedresearch.knowledge.experiment.DeskAssignments.cancel(team, level, job.pos(), job.run(), job.task());
             for (BlockPos pos : List.copyOf(forced)) level.setChunkForced(pos.getX() >> 4, pos.getZ() >> 4, false);
             level.setDayTime(day);
             KnowledgeDefinitions.install(previous);

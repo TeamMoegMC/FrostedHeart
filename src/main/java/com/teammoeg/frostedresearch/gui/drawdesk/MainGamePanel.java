@@ -60,6 +60,10 @@ class MainGamePanel extends UILayer {
 			}
 		reset = new Button(this, DrawDeskIcons.RESET) {
 
+			@Override public boolean isEnabled() {
+				return !townCalculating() && super.isEnabled();
+			}
+
 			@Override
 			public void getTooltip(TooltipBuilder list) {
 				super.getTooltip(list);
@@ -81,8 +85,11 @@ class MainGamePanel extends UILayer {
 	@Override
 	public void addUIElements() {
 		rg.bind(ot.dd.matchingGame(), ot.dd.isLinkGameOpen());
+		boolean locked = townCalculating();
+		if (locked) rg.reset();
 		for (int i = 0; i < 9; i++)
 			for (int j = 0; j < 9; j++) {
+				cbs[i][j].setEnabled(!locked);
 				add(cbs[i][j]);
 			}
 		int cntcs = 0;
@@ -186,7 +193,7 @@ class MainGamePanel extends UILayer {
 	public void render(GuiGraphics matrixStack, int x, int y, int w, int h, RenderingHint hint) {
 		
 		super.render(matrixStack, x, y, w, h, hint);
-		if (ot.dd.isLinkGameOpen()) {
+		if (ot.dd.isLinkGameOpen() || townCalculating()) {
 			lstatus = 0;
 			status.setText(Components.immutableEmpty());
 			return;
@@ -231,6 +238,10 @@ class MainGamePanel extends UILayer {
 			lstatus = 0;
 		}
 
+	}
+
+	private boolean townCalculating() {
+		return !ot.dd.isLinkGameOpen() && ot.dd.getTile().isTownCalculating();
 	}
 
 	@Override

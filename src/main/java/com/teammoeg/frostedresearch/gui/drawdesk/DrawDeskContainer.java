@@ -21,8 +21,10 @@ package com.teammoeg.frostedresearch.gui.drawdesk;
 
 import com.teammoeg.frostedresearch.knowledge.network.KnowledgeWorkbenchActionPacket.Action;
 import com.teammoeg.frostedresearch.knowledge.game.DeskCompletion;
-import com.teammoeg.frostedresearch.knowledge.game.FoldlineGame;
+import com.teammoeg.frostedresearch.knowledge.game.DeskWork;
+import com.teammoeg.frostedresearch.knowledge.experiment.DeskAssignments;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
+import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.resources.ResourceLocation;
@@ -38,9 +40,34 @@ import net.minecraft.world.entity.player.Inventory;
 
 public class DrawDeskContainer extends CBlockEntityMenu<DrawingDeskTileEntity> {
     /** Each open menu owns its wait. Closing the desk or disconnecting discards it. */
-    private record Target(UUID run, String stage, String task, ResourceLocation game, DeskCompletion price) {}
+    private record Target(UUID run, String stage, String task, ResourceLocation game, int level, int round,
+                          DeskCompletion price) {
+        boolean calculation() { return game == null; }
+    }
     private Target waiting;
     private long readyAt;
+
+    /** Resolve both offers from the same open paper or already paid calculation round. */
+    private Target target(KnowledgeService service, UUID run, String task, CompoundTag reply) {
+        if (run == null) return null;
+        var desk = getBlock();
+        var history = service.state().research().get(run);
+        if (history == null) return null;
+        var stage = history.stageState();
+        if (desk.isCalculating(run, task)) {
+            int level = desk.getGame().getLvl();
+            if (desk.getGame().isEmpty() || service.calculationLevel(run, task).orElse(-1) != level) return null;
+            return new Target(run, stage.current(), task, null, level, desk.calculationRound(), DeskCompletion.forCalculation(level));
+        }
+        var game = service.minigameId(run, task).orElse(null);
+        if (game == null || !desk.hasPaper(service, run, task, game)) return null;
+        if (stage.completedTasks().contains(task)) {
+            reply.putBoolean("done", true);
+            return null;
+        }
+        int level = service.minigameLevel(run, task, game).orElse(-1);
+        return new Target(run, stage.current(), task, game, level, 0, DeskCompletion.forGame(game, level));
+    }
 
     /**
      * Process an owner's request against the current stage. Repeated starts keep their original deadline.
@@ -53,21 +80,13 @@ public class DrawDeskContainer extends CBlockEntityMenu<DrawingDeskTileEntity> {
             if (waiting != null && waiting.run.equals(run) && waiting.task.equals(task)) waiting = null;
             return;
         }
-        var game = service.minigameId(run, task).orElse(null);
-        if (game == null || !getBlock().hasPaper(run, task, game)) {
+        var desk = getBlock();
+        var target = target(service, run, task, reply);
+        if (target == null || target.price == null || DeskAssignments.find(CTeamDataManager.get(player), run, task).isPresent()) {
             waiting = null;
             return;
         }
-        var stage = service.state().research().get(run).stageState();
-        if (stage.completedTasks().contains(task)) {
-            waiting = null;
-            reply.putBoolean("done", true);
-            return;
-        }
-        int level = service.minigameLevel(run, task, game).orElse(-1);
-        var price = DeskCompletion.forGame(game, level);
-        if (price == null) return;
-        Target target = new Target(run, stage.current(), task, game, price);
+        var price = target.price;
         long now = player.serverLevel().getGameTime();
         if (action == Action.AUTO_FINISH && !target.equals(waiting)) return;
         var energy = FHCapabilities.PLAYER_ENERGY.getCapability(player).orElse(null);
@@ -85,14 +104,62 @@ public class DrawDeskContainer extends CBlockEntityMenu<DrawingDeskTileEntity> {
             return;
         }
         waiting = null;
-        boolean completed = FoldlineGame.ID.equals(game)
-                ? getBlock().finishAutoFoldline(service, run, task, level)
-                : service.recordMinigameWin(run, task, game).succeeded();
+        boolean completed = target.calculation() ? desk.finishCalculation(service)
+                : desk.finishAutoGame(service, run, task, target.game, target.level);
         if (completed) {
             energy.spend(player, price.cost);
-            if (price == DeskCompletion.DRAFT) getBlock().finishAutoDraft(run, task);
+            if (target.calculation()) desk.syncData();
             reply.putBoolean("done", true);
         }
+    }
+
+    /**
+     * Town work belongs to the team, independently of this menu. A teammate can inspect or withdraw
+     * an assignment on another desk without starting another round or spending paper.
+     */
+    public void townWork(ServerPlayer player, KnowledgeService service, UUID run, String task, Action action,
+                         String round, CompoundTag reply) {
+        var view = new CompoundTag();
+        reply.put("town", view);
+        if (run == null) return;
+        var team = CTeamDataManager.get(player);
+        var level = player.serverLevel();
+        var desk = getBlock();
+        var pos = desk.getBlockPos();
+        var job = DeskAssignments.find(team, run, task).orElse(null);
+        if (action == Action.AUTO_TOWN_CANCEL && job != null) {
+            var origin = player.server.getLevel(job.dimension());
+            if (origin != null && DeskAssignments.cancel(team, origin, job.pos(), run, task)) job = null;
+        }
+        var target = target(service, run, task, reply);
+        var work = job != null ? job.work() : target == null ? null : DeskWork.forPrice(target.price).orElse(null);
+        boolean busy = job == null && DeskAssignments.find(team, level, pos).isPresent();
+        view.putBoolean("busy", busy);
+        if (work == null) return;
+
+        if (action == Action.AUTO_TOWN_START && job == null && !busy && target != null
+                && (!target.calculation() || Integer.toString(target.round).equals(round))
+                && DeskAssignments.start(team, level, pos, run, task, target.game, target.level, work)) {
+            waiting = null;
+            job = DeskAssignments.find(team, run, task).orElseThrow();
+        }
+
+        view.putBoolean("available", true);
+        view.putInt("workers", work.researchers().count());
+        view.putInt("education", work.researchers().education());
+        view.putInt("ticks", work.duration());
+        if (job == null) return;
+        view.putBoolean("active", true);
+        view.putBoolean("local", level.dimension().equals(job.dimension()) && pos.equals(job.pos()));
+        view.putDouble("progress", job.progress() / (double) job.total());
+        var origin = player.server.getLevel(job.dimension());
+        if (origin == null || service.standby(run)) {
+            view.putString("reason", "standby");
+            return;
+        }
+        var staff = DeskAssignments.status(team, origin, job);
+        view.putInt("assigned", staff.assigned());
+        view.putString("reason", staff.working() ? "working" : staff.state().name().toLowerCase(java.util.Locale.ROOT));
     }
 
 	public DrawDeskContainer(int id, Inventory inventoryPlayer, DrawingDeskTileEntity tile) {

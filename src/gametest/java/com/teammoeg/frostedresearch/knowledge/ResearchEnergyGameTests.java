@@ -24,6 +24,8 @@ import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -116,7 +118,7 @@ public final class ResearchEnergyGameTests {
         }
     }
 
-    @GameTest(template = "empty", batch = "energy_desk", timeoutTicks = 460)
+    @GameTest(template = "empty", batch = "energy_desk", timeoutTicks = 680)
     public static void sameTaskOnTwoMenusChargesOnlyTheWinner(GameTestHelper h) {
         var server = h.getLevel().getServer();
         var player = new ServerPlayer(server, h.getLevel(), new GameProfile(UUID.randomUUID(), "energy-desk"));
@@ -135,7 +137,11 @@ public final class ResearchEnergyGameTests {
                 {"requirement":{"id":"puzzle","type":"minigame","game":"frostedresearch:nesting_fill","level":0}},
                 {"requirement":{"id":"mirror","type":"minigame","game":"frostedresearch:foldline","level":0}},
                 {"requirement":{"id":"ordinary","type":"minigame","game":"frostedresearch:foldline","level":1}},
-                {"requirement":{"id":"pipe","type":"minigame","game":"frostedresearch:foldline","level":3}}
+                {"requirement":{"id":"pipe","type":"minigame","game":"frostedresearch:foldline","level":3}},
+                {"requirement":{"id":"air","type":"minigame","game":"frostedresearch:airflow"}},
+                {"requirement":{"id":"steam","type":"minigame","game":"frostedresearch:steam_cylinder"}},
+                {"requirement":{"id":"cards","type":"calculation","level":5,"count":2,
+                    "labor":{"required":true,"workers":2,"days":2,"education":1,"items":[]}}}
                 ]}]}
                 """)).getOrThrow(false, message -> {});
             StageResearchGameTests.install(project);
@@ -157,6 +163,7 @@ public final class ResearchEnergyGameTests {
             var timed = java.util.Map.of("ordinary", new DrawDeskContainer(4, player.getInventory(), desk),
                     "pipe", new DrawDeskContainer(5, player.getInventory(), desk));
             set(energy, 25_000);
+            var checkBoards = startOtherBoards(h, player, desk, service, run, energy);
             timed.forEach((task, menu) -> {
                 desk.foldlineAction(player, run, task, Action.START_FOLDLINE, "", "");
                 menu.autoComplete(player, service, run, task, Action.AUTO_START, new CompoundTag());
@@ -171,7 +178,7 @@ public final class ResearchEnergyGameTests {
             mirror.autoComplete(player, service, run, "mirror", Action.AUTO_START, new CompoundTag());
             first.autoComplete(player, service, run, "puzzle", Action.AUTO_FINISH, reply);
             h.assertTrue(reply.getInt("remaining") == 200 && energy.points() == 5_000, "early finish is free and deferred");
-            h.runAfterDelay(405, () -> {
+            h.runAfterDelay(605, () -> {
                 try {
                     // Retried start does not extend the original wait.
                     first.autoComplete(player, service, run, "puzzle", Action.AUTO_START, new CompoundTag());
@@ -202,6 +209,7 @@ public final class ResearchEnergyGameTests {
                                 "automatic completion saves a valid " + task + " layout");
                     });
                     h.assertTrue(energy.points() == 0, "both mirror prices charged once");
+                    checkBoards.run();
                     h.succeed();
                 } finally { cleanup.run(); }
             });
@@ -209,6 +217,67 @@ public final class ResearchEnergyGameTests {
             cleanup.run();
             throw error;
         }
+    }
+
+    /** Start alongside the mirror waits, then verify the saved boards and one-round settlement at the deadline. */
+    private static Runnable startOtherBoards(GameTestHelper h, ServerPlayer player, DrawingDeskTileEntity desk,
+                                            KnowledgeService service, UUID run, PlayerEnergy energy) {
+        var air = new DrawDeskContainer(6, player.getInventory(), desk);
+        var steam = new DrawDeskContainer(7, player.getInventory(), desk);
+        var cards = new DrawDeskContainer(8, player.getInventory(), desk);
+        var stale = new DrawDeskContainer(9, player.getInventory(), desk);
+        var cancelled = new DrawDeskContainer(10, player.getInventory(), desk);
+        h.assertTrue(desk.startAirflow(player, run, "air"), "open air duct");
+        desk.editAirflow(player, run, "air", List.of(AirflowExcavationGameTests.stroke(3, 20, 3, 27)), false);
+        h.assertTrue(desk.airflowView().getBoolean("failed"), "start with a leaking duct");
+        cancelled.autoComplete(player, service, run, "air", Action.AUTO_START, new CompoundTag());
+        cancelled.autoComplete(player, service, run, "air", Action.AUTO_CANCEL, new CompoundTag());
+        air.autoComplete(player, service, run, "air", Action.AUTO_START, new CompoundTag());
+        desk.cylinderAction(player, run, "steam", "", "");
+        steam.autoComplete(player, service, run, "steam", Action.AUTO_START, new CompoundTag());
+        desk.setCalculation(run, "cards", 5);
+        var reply = new CompoundTag();
+        cards.autoComplete(player, service, run, "cards", Action.AUTO_START, reply);
+        h.assertTrue(reply.getInt("remaining") == -1, "no free start without a paper and pen");
+        var inventory = desk.getInventory();
+        inventory.setStackInSlot(DrawingDeskTileEntity.PAPER_SLOT, new ItemStack(Items.PAPER, 3));
+        inventory.setStackInSlot(DrawingDeskTileEntity.INK_SLOT, new ItemStack(FRContents.Items.quill_and_ink.get()));
+        h.assertTrue(desk.initGame(player), "paid five-number board");
+        stale.autoComplete(player, service, run, "cards", Action.AUTO_START, reply);
+        h.assertTrue(reply.getInt("remaining") == 600, "five numerals wait as long as drafting");
+        h.assertTrue(desk.initGame(player), "reroll during wait");
+        cards.autoComplete(player, service, run, "cards", Action.AUTO_START, new CompoundTag());
+        return () -> {
+            set(energy, 15_000);
+            cancelled.autoComplete(player, service, run, "air", Action.AUTO_FINISH, new CompoundTag());
+            h.assertTrue(desk.airflowView().getBoolean("failed") && energy.points() == 15_000, "cancel preserves draft");
+            air.autoComplete(player, service, run, "air", Action.AUTO_FINISH, new CompoundTag());
+            h.assertTrue(energy.points() == 10_000 && desk.airflowView().getBoolean("won"), "airflow price");
+            steam.autoComplete(player, service, run, "steam", Action.AUTO_FINISH, new CompoundTag());
+            var saved = new CompoundTag();
+            desk.writeCustomNBT(saved, false);
+            var restored = new DrawingDeskTileEntity(desk.getBlockPos(), desk.getBlockState());
+            restored.setLevel(h.getLevel());
+            restored.readCustomNBT(saved, false);
+            h.assertTrue(java.util.Arrays.stream(restored.airflowView().getIntArray("path"))
+                    .anyMatch(cell -> AirflowGame.terrain(cell) == AirflowGame.BED), "saved duct crosses charcoal");
+            var board = CylinderGame.load(saved.getCompound("foldline_drafts").getCompound(run.toString())
+                    .getCompound("steam").getCompound("cylinder"));
+            h.assertTrue(energy.points() == 0 && board.phase() == CylinderGame.Phase.DONE && board.open()
+                    && board.travel() == 0 && board.piston() >= 0, "saved cylinder completed a real cycle");
+            set(energy, 25_000);
+            stale.autoComplete(player, service, run, "cards", Action.AUTO_FINISH, new CompoundTag());
+            h.assertTrue(energy.points() == 25_000 && !desk.getGame().isEmpty(), "old timer cannot buy the new board");
+            cards.autoComplete(player, service, run, "cards", Action.AUTO_FINISH, new CompoundTag());
+            h.assertTrue(energy.points() == 0 && desk.getGame().isEmpty() && desk.hasCalculation()
+                    && inventory.getStackInSlot(DrawingDeskTileEntity.PAPER_SLOT).getCount() == 1, "one paid board only");
+            set(energy, 25_000);
+            cards.autoComplete(player, service, run, "cards", Action.AUTO_FINISH, new CompoundTag());
+            var history = service.state().research().get(run);
+            h.assertTrue(energy.points() == 25_000 && history.calculations().get("cards").equals(List.of(5))
+                    && history.labor().isEmpty() && service.calculationLevel(run, "cards").isPresent(),
+                    "retry adds no credit or labor and the next round is still required");
+        };
     }
 
     private static void set(PlayerEnergy energy, int points) {
@@ -231,7 +300,14 @@ public final class ResearchEnergyGameTests {
         check(h, FoldlineGame.ID, 2, 20, 10_000);
         check(h, FoldlineGame.ID, FoldlineGame.HEAT, 20, 10_000);
         check(h, new ResourceLocation("frostedresearch:drafting/four_blade_pump"), 0, 30, 25_000);
-        h.assertTrue(DeskCompletion.forGame(new ResourceLocation("frostedresearch:airflow"), 0) == null,
+        check(h, AirflowGame.ID, 0, 10, 5_000);
+        check(h, CylinderGame.ID, 0, 20, 10_000);
+        for (int numbers = 0; numbers <= 7; numbers++) {
+            var price = DeskCompletion.forCalculation(numbers);
+            h.assertTrue(price.seconds == 5 * (numbers + 1) && price.cost == Math.max(2_500, 5_000 * numbers),
+                    "one calculation board with " + numbers + " numerals");
+        }
+        h.assertTrue(DeskCompletion.forGame(new ResourceLocation("frostedresearch:unknown"), 0) == null,
                 "unpriced game stays manual");
         h.succeed();
     }
@@ -239,5 +315,52 @@ public final class ResearchEnergyGameTests {
     private static void check(GameTestHelper h, ResourceLocation game, int level, int seconds, int cost) {
         var price = DeskCompletion.forGame(game, level);
         h.assertTrue(price != null && price.seconds == seconds && price.cost == cost, game + " level " + level);
+    }
+
+    @GameTest(template = "empty", batch = "desk_work_data")
+    public static void townOffersFollowTheLoadedDatapack(GameTestHelper h) {
+        var previous = KnowledgeDefinitions.current();
+        try {
+            for (var tier : DeskCompletion.values())
+                h.assertTrue(DeskWork.forPrice(tier).isPresent(), "missing built-in town offer for " + tier);
+            var draft = DeskWork.forPrice(DeskCompletion.DRAFT).orElseThrow();
+            h.assertTrue(draft.equals(DeskWork.forPrice(DeskCompletion.CARDS_5).orElseThrow()),
+                    "five numerals and drafting take the same town effort");
+            var path = KnowledgeDefinitions.ROOT + "desk_work/defaults.json";
+            var initial = Map.of(path, """
+                    {"airflow":{"duration":20,"researchers":{}}}
+                    """);
+            h.assertTrue(KnowledgeDefinitions.reload(KnowledgeElementsTagsGameTests.resources(initial)).applied()
+                    && DeskWork.forPrice(DeskCompletion.AIRFLOW).orElseThrow()
+                    .equals(new DeskWork(20, new ProjectRequirement.Researchers(1, 0))),
+                    "an empty crew object uses the laboratory defaults");
+            var override = """
+                    {"cards_5":{"duration":100,"researchers":{"count":3,"education":2}}}
+                    """;
+            var reload = KnowledgeDefinitions.reload(KnowledgeElementsTagsGameTests.resources(initial, Map.of(path, override)));
+            h.assertTrue(reload.applied(), "override loads: " + reload.diagnostics());
+            var offer = DeskWork.forPrice(DeskCompletion.CARDS_5).orElseThrow();
+            h.assertTrue(offer.equals(new DeskWork(100, new ProjectRequirement.Researchers(3, 2)))
+                    && DeskWork.forPrice(DeskCompletion.AIRFLOW).isEmpty()
+                    && DeskCompletion.forGame(AirflowGame.ID, 0) == DeskCompletion.AIRFLOW,
+                    "replacing the table changes only town offers");
+            var saved = DeskWork.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, offer).result().orElseThrow();
+            h.assertTrue(DeskWork.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, saved).result().orElseThrow().equals(offer),
+                    "saved commissions retain their original duration and crew");
+            var active = KnowledgeDefinitions.current();
+            var duplicate = Map.of(path, override, KnowledgeDefinitions.ROOT + "desk_work/other.json", override);
+            h.assertTrue(!KnowledgeDefinitions.reload(KnowledgeElementsTagsGameTests.resources(duplicate)).applied()
+                    && KnowledgeDefinitions.current() == active, "two active files cannot define the same tier");
+            for (var invalid : List.of(override.replace("cards_5", "cards_8"), override.replace("100", "19"),
+                    override.replace("100", "72001"), override.replace(":3", ":0"), override.replace(":3", ":9"),
+                    override.replace(":2", ":-1"), override.replace(":2", ":6"))) {
+                var result = KnowledgeDefinitions.reload(KnowledgeElementsTagsGameTests.resources(Map.of(path, invalid)));
+                h.assertTrue(!result.applied() && KnowledgeDefinitions.current() == active,
+                        "invalid table keeps the last successful snapshot: " + invalid);
+            }
+            h.succeed();
+        } finally {
+            KnowledgeDefinitions.install(previous);
+        }
     }
 }

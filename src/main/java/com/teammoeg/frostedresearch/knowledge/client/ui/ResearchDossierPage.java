@@ -42,6 +42,7 @@ import net.minecraft.world.item.ItemStack;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.DoubleSupplier;
 
 /**
  * 研究页：像在翻一本研究札记，从上往下是可能的成果、概述、前置与各个步骤，可以滚动。完成的步骤保留当时的内容，当前步骤列出任务、
@@ -160,7 +161,12 @@ public final class ResearchDossierPage extends UIElement {
 
     /** A bar of {@code segments} cells, filled to {@code fraction}, with a label on its right. */
     public void progress(int segments, float fraction, Component label, int color) {
-        blocks.add(new Progress(Math.max(1, segments), Mth.clamp(fraction, 0f, 1f), label, color));
+        blocks.add(new Progress(Math.max(1, segments), () -> fraction, label, color));
+    }
+
+    /** Advance a running job's bar from its last synchronized time without rebuilding the page each tick. */
+    public void workProgress(DoubleSupplier fraction, Component label, int color) {
+        blocks.add(new Progress(1, fraction, label, color));
     }
 
     /** A label followed by item icons with their counts, starting where paragraphs of the same indent start. */
@@ -587,7 +593,7 @@ public final class ResearchDossierPage extends UIElement {
         }
     }
 
-    private record Progress(int segments, float fraction, Component label, int color) implements Block {
+    private record Progress(int segments, DoubleSupplier fraction, Component label, int color) implements Block {
         @Override
         public int height(Font font, int width) {
             return 14;
@@ -599,7 +605,7 @@ public final class ResearchDossierPage extends UIElement {
             int barX = x + 4, barW = Math.max(12, w - 4 - labelW);
             int gap = segments > 1 ? 2 : 0;
             int cell = Math.max(3, (barW - gap * (segments - 1)) / segments);
-            float filled = fraction * segments;
+            float filled = Mth.clamp((float) fraction.getAsDouble(), 0f, 1f) * segments;
             for (int i = 0; i < segments; i++) {
                 int cx = barX + i * (cell + gap);
                 if (cx + cell > barX + barW + 1) break;

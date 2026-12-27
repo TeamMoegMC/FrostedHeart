@@ -66,6 +66,7 @@ public final class ExperimentTableIndex {
             snapshot = List.of();
         }
         boolean isEmpty() { return owners.isEmpty(); }
+        boolean contains(Key key) { return owners.containsKey(key); }
         List<Map.Entry<Key, UUID>> entries() {
             if (snapshot == null) snapshot = owners.entrySet().stream().map(Map.Entry::copyOf).toList();
             return snapshot;
@@ -208,10 +209,12 @@ public final class ExperimentTableIndex {
     }
 
     /**
-     * Posts asking for researchers, for the institute's staffing pass.
+     * Posts asking for researchers. Drawing desks compete for the same staff but never occupy an experiment site.
      */
     public static List<Entry> posts(UUID team) {
-        return tables(team).stream().filter(entry -> entry.researchers().isPresent()).toList();
+        return java.util.stream.Stream.concat(
+                tables(team).stream().filter(entry -> entry.researchers().isPresent()),
+                DeskAssignments.jobs(team).stream().map(DeskAssignments.Job::post)).toList();
     }
 
     /** Drops everything when the server stops; tables register again as they load. */

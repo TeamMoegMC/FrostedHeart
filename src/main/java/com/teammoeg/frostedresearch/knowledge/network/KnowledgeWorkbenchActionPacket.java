@@ -61,7 +61,8 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
         START_FOLDLINE, EDIT_FOLDLINE, STAMP_FOLDLINE, REROLL_FOLDLINE,
         START_NESTING, EDIT_NESTING, STAMP_NESTING, REROLL_NESTING,
         OPEN_DRAFT, EDIT_DRAFT, CHECK_DRAFT, TIMER_DRAFT,
-        CREATIVE_START_RESEARCH, CREATIVE_COMPLETE_RESEARCH, AUTO_START, AUTO_CANCEL, AUTO_FINISH, SKIP_EXPERIMENT, CYLINDER
+        CREATIVE_START_RESEARCH, CREATIVE_COMPLETE_RESEARCH, AUTO_START, AUTO_CANCEL, AUTO_FINISH, SKIP_EXPERIMENT, CYLINDER,
+        AUTO_TOWN_STATUS, AUTO_TOWN_START, AUTO_TOWN_CANCEL
     }
 
     public static final int REQUIREMENT_LIMIT = 64;
@@ -240,6 +241,8 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
                         response.put("nesting", desk.nestingAction(player, run(), requirement, action, title, remarks));
                 case AUTO_START, AUTO_CANCEL, AUTO_FINISH ->
                     ((DrawDeskContainer) player.containerMenu).autoComplete(player, service, run(), requirement, action, response);
+                case AUTO_TOWN_STATUS, AUTO_TOWN_START, AUTO_TOWN_CANCEL ->
+                    ((DrawDeskContainer) player.containerMenu).townWork(player, service, run(), requirement, action, title, response);
                 case OPEN_DRAFT, EDIT_DRAFT, CHECK_DRAFT ->
                     response.put("draft", desk.draftAction(service, run(), requirement, action, title, remarks));
                 case ADVANCE_STAGE -> {
@@ -277,6 +280,10 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
                 }
                 case CALCULATE -> calculate(player, desk, service, results, response);
                 case STOP_CALCULATION -> {
+                    if (desk.isTownCalculating()) {
+                        response.putString("message", "research.desk_reserved");
+                        break;
+                    }
                     if (desk.isCalculating(run(), requirement)) {
                         desk.stopCalculation();
                         desk.setChanged();
@@ -345,6 +352,10 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
      */
     private void calculate(ServerPlayer player, DrawingDeskTileEntity desk, KnowledgeService service, ListTag results, CompoundTag response) {
         java.util.UUID run = run();
+        if (desk.isTownCalculating()) {
+            response.putString("message", "research.desk_reserved");
+            return;
+        }
         var level = service.calculationLevel(run, requirement);
         if (level.isEmpty()) {
             addResult(results, new OperationResult(KnowledgeService.Status.NOT_FOUND, null), service);

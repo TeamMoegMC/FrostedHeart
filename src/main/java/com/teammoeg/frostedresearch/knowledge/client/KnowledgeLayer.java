@@ -986,12 +986,28 @@ public final class KnowledgeLayer extends UILayer {
             if (requirement.evidence()) evidenceBlocks(page, requirement);
             if (active && run != null) {
                 taskDetails(page, requirement, run);
-                if (!requirement.satisfied() && !readOnly() && creativePreviewBack == null) page.buttons(requirementButtons(requirement, run));
+                var post = data.deskPosts.stream().filter(p -> p.run().equals(run.id()) && p.task().equals(requirement.id()))
+                        .findFirst().orElse(null);
+                if (!requirement.satisfied() && post != null) deskWorkNote(page, post);
+                if (!requirement.satisfied() && !readOnly() && creativePreviewBack == null)
+                    page.buttons(requirementButtons(requirement, run, post));
             } else if (run == null && !requirement.satisfied() && requirement.labor() != null) {
                 page.paragraph(t("research.labor.has_collaboration"), MUTED, 17);
             }
             page.gap(2);
         }
+    }
+
+    /** The paid card win and any separate daily labor remain distinct from the live institute assignment. */
+    private void deskWorkNote(ResearchDossierPage page, KnowledgeJournalData.DeskPost post) {
+        var where = post.pos().getX() + ", " + post.pos().getY() + ", " + post.pos().getZ();
+        page.line(t("research.desk.at", where), JournalIcons.EMBLEM_INSTITUTE, INK);
+        var status = post.reason().isEmpty() ? t("research.desk.workers", post.working(), post.count())
+                : Component.translatable("gui.frostedresearch.experiment.reason." + post.reason());
+        page.workProgress(() -> {
+            var world = Minecraft.getInstance().level;
+            return post.progressAt(world == null ? post.syncTime() : world.getGameTime()) / (double) post.duration();
+        }, status, PINE);
     }
 
     /** The progress of a task being worked on: bars for games, experiments and the institute's work. */
@@ -1153,12 +1169,17 @@ public final class KnowledgeLayer extends UILayer {
     }
 
     /** The buttons a task offers on the step being worked on. */
-    private List<ResearchDossierPage.Button> requirementButtons(KnowledgeJournalData.Requirement requirement, KnowledgeJournalData.Run run) {
+    private List<ResearchDossierPage.Button> requirementButtons(KnowledgeJournalData.Requirement requirement, KnowledgeJournalData.Run run,
+                                                                 @Nullable KnowledgeJournalData.DeskPost post) {
         if (requirement.type().equals("observation")) return List.of();
+        var withdraw = post == null ? null : new ResearchDossierPage.Button(
+                Component.translatable("gui.frostedresearch.auto.town_cancel"), null, false, true,
+                List.of(Component.translatable("gui.frostedresearch.auto.cancel_warning")),
+                () -> send(Action.AUTO_TOWN_CANCEL, List.of(), run.id(), "", "", requirement.id()));
         if (requirement.type().equals("minigame")) {
             boolean foldline = isFoldline(requirement);
             var label = t(minigameKey(requirement) + "_start");
-            return List.of(new ResearchDossierPage.Button(label, JournalIcons.EMBLEM_DESK, true, true, List.of(), () -> {
+            var open = new ResearchDossierPage.Button(label, JournalIcons.EMBLEM_DESK, true, true, List.of(), () -> {
                 if (getParent() instanceof DrawDeskScreen desk) {
                     var project = researchProject(run.project());
                     var title = project == null ? label : project.title();
@@ -1168,7 +1189,8 @@ public final class KnowledgeLayer extends UILayer {
                     else if (isCylinder(requirement)) desk.openCylinder(run.id(), requirement.id(), title);
                     else desk.openAirflow(run.id(), requirement.id(), title);
                 }
-            }));
+            });
+            return withdraw == null ? List.of(open) : List.of(open, withdraw);
         }
         if (requirement.sample())
             return List.of(new ResearchDossierPage.Button(t("research.sample.submit"), null, true, true, List.of(t("research.sample.explain")),
@@ -1189,12 +1211,17 @@ public final class KnowledgeLayer extends UILayer {
             return List.of(new ResearchDossierPage.Button(t("research.evidence.submit"), JournalIcons.EMBLEM_OBSERVATION, true, requirement.ready(),
                     List.of(t(requirement.ready() ? "research.evidence.ready" : "research.evidence.not_ready")),
                     () -> send(Action.SUBMIT_EVIDENCE, List.of(), run.id(), "", "", requirement.id())));
+        if (withdraw != null) {
+            if (!calculating(run, requirement)) return List.of(withdraw);
+            return List.of(new ResearchDossierPage.Button(t("research.desk.view"), null, true, true, List.of(), back), withdraw);
+        }
         if (calculating(run, requirement))
             return List.of(new ResearchDossierPage.Button(t("research.calculation.continue"), null, true, true, List.of(), back),
                     new ResearchDossierPage.Button(t("research.calculation.stop"), null, false, true, List.of(),
                             () -> send(Action.STOP_CALCULATION, List.of(), run.id(), "", "", requirement.id())));
-        return List.of(new ResearchDossierPage.Button(t("research.calculation.start"), JournalIcons.EMBLEM_DESK, true, true,
-                List.of(t("research.calculation.explain", requirement.level())),
+        boolean reserved = menu != null && menu.getBlock().isTownCalculating();
+        return List.of(new ResearchDossierPage.Button(t("research.calculation.start"), JournalIcons.EMBLEM_DESK, true, !reserved,
+                List.of(reserved ? t("research.desk.reserved") : t("research.calculation.explain", requirement.level())),
                 () -> send(Action.CALCULATE, List.of(), run.id(), "", "", requirement.id())));
     }
 
@@ -1906,6 +1933,7 @@ public final class KnowledgeLayer extends UILayer {
             case "research.calculation_started" -> "research.msg.calculation_started";
             case "research.calculation_prepare" -> "research.msg.calculation_prepare";
             case "research.calculation_stopped" -> "research.msg.calculation_stopped";
+            case "research.desk_reserved" -> "research.desk.reserved";
             case "research.stage_advanced" -> "research.stage_advanced";
             case "research.completed" -> "research.msg.completed";
             case "research.unmet" -> "research.msg.unmet";

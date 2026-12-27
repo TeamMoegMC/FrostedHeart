@@ -97,6 +97,7 @@ public final class NestingGame implements DeskDrawing {
         return all;
     }
     public String initialLayout() { return empty; }
+    @Override public String solution() { return solution; }
     public boolean valid(String layout) { return occupied(layout) >= 0; }
     public boolean solved(String layout) {
         int occupied = occupied(layout);

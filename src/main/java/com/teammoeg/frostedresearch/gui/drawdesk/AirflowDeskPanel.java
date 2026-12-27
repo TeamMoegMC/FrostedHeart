@@ -8,6 +8,7 @@ import com.teammoeg.frostedresearch.FRNetwork;
 import com.teammoeg.frostedresearch.knowledge.client.ui.JournalButton;
 import com.teammoeg.frostedresearch.knowledge.game.AirflowGame;
 import com.teammoeg.frostedresearch.knowledge.game.AirflowParticles;
+import com.teammoeg.frostedresearch.knowledge.game.DeskCompletion;
 import com.teammoeg.frostedresearch.knowledge.network.KnowledgeWorkbenchActionPacket;
 import com.teammoeg.frostedresearch.knowledge.network.KnowledgeWorkbenchActionPacket.Action;
 import net.minecraft.client.gui.GuiGraphics;
@@ -22,11 +23,8 @@ import static com.teammoeg.frostedresearch.knowledge.client.KnowledgePresentatio
 import static com.teammoeg.frostedresearch.knowledge.client.ui.KnowledgeUiTheme.*;
 
 /** Excavation and continuous wind, hosted on the drawing desk's parchment. */
-public final class AirflowDeskPanel extends DeskMinigamePanel {
+public final class AirflowDeskPanel extends TimedDeskPanel {
     private static final int CELL = 4, WIND = 0xFF56B9D3;
-    private final DrawDeskScreen desk;
-    private final String run, task;
-    private final Component projectTitle;
     private final AirflowGame preview = new AirflowGame();
     private final AirflowParticles gas = new AirflowParticles();
     private final ArrayDeque<AirflowGame.Stroke> pending = new ArrayDeque<>();
@@ -37,12 +35,11 @@ public final class AirflowDeskPanel extends DeskMinigamePanel {
     private JournalButton reset;
 
     public AirflowDeskPanel(DrawDeskLayer parent, DrawDeskScreen desk, String run, String task, Component projectTitle) {
-        super(parent);
-        this.desk = desk; this.run = run; this.task = task; this.projectTitle = projectTitle;
+        super(parent, desk, run, task, projectTitle);
         setPosAndSize(165, 25, 218, 164);
     }
 
-    public Component projectTitle() { return projectTitle; }
+    @Override protected DeskCompletion offer() { return board.isEmpty() ? null : DeskCompletion.AIRFLOW; }
     public CompoundTag board() { return board.copy(); }
     public boolean won() { return board.getBoolean("won"); }
     public boolean failed() { return board.getBoolean("failed"); }
@@ -58,7 +55,8 @@ public final class AirflowDeskPanel extends DeskMinigamePanel {
         }
         if (!payload.contains("airflow")) return;
         board = payload.getCompound("airflow").copy();
-        if (payload.getString("action").equals("RESET_AIRFLOW")) gas.clear();
+        done = won();
+        if (payload.getString("action").equals("RESET_AIRFLOW") || done) gas.clear();
         preview.load(board);
         if (won() || failed()) pending.clear();
         else preview.dig(List.copyOf(pending));
@@ -75,7 +73,8 @@ public final class AirflowDeskPanel extends DeskMinigamePanel {
         preview.load(board); preview.dig(List.copyOf(pending));
         if (preview.dugCount() == before) pending.removeLast();
     }
-    public void flushPending() {
+    @Override public void flushPending() {
+        super.flushPending();
         int skip = inFlight == null ? 0 : sent, count = 0;
         var encoded = new StringBuilder();
         for (var stroke : pending) {
@@ -104,9 +103,10 @@ public final class AirflowDeskPanel extends DeskMinigamePanel {
         reset = new JournalButton(this, t("research.airflow_reset"), false, () -> {
             canvas.last = -1; send(Action.RESET_AIRFLOW, "");
         });
-        reset.setPosAndSize(1, 140, 104, 20); add(reset);
+        reset.setPosAndSize(1, 140, 63, 20); add(reset);
+        addAutoButton(67, 140, 76, 20);
         var back = new JournalButton(this, t("research.airflow_back"), false, desk::closeDeskGame);
-        back.setPosAndSize(109, 140, 104, 20); add(back);
+        back.setPosAndSize(146, 140, 71, 20); add(back);
     }
     @Override public void alignWidgets() {}
     @Override public void render(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {

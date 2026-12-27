@@ -1,6 +1,7 @@
 package com.teammoeg.frostedresearch.knowledge.game;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -9,6 +10,7 @@ import java.util.List;
 
 /** Carve sand bricks; a cold-air escape takes priority over a route through the charcoal bed. */
 public final class AirflowGame {
+    public static final ResourceLocation ID = new ResourceLocation("frostedresearch:airflow");
     public static final int WIDTH = 28, HEIGHT = 28, SIZE = WIDTH * HEIGHT;
     public static final int BRICK = 0, OPEN = 1, PROTECTED = 2, BED = 3;
     public static final int INLET = 20 * WIDTH, OUTLET = 18;
@@ -44,6 +46,14 @@ public final class AirflowGame {
     public void restoreCompletion() { completed = true; failed = false; leak = -1; }
     public void reset() { dug.clear(); path = new int[0]; completed = failed = false; leak = -1; }
     public boolean dig(int from, int to) { return dig(List.of(new Stroke(from, to))); }
+
+    /** Dig below the chimney and then up to the charcoal, using the same leak check as manual strokes. */
+    public static AirflowGame solution() {
+        var board = new AirflowGame();
+        int bend = INLET + OUTLET;
+        board.dig(List.of(new Stroke(INLET, bend), new Stroke(bend, 14 * WIDTH + OUTLET)));
+        return board;
+    }
 
     /** Evaluate once after the whole packet: a later breach in the same batch must not be hidden by an earlier win. */
     public boolean dig(List<Stroke> strokes) {

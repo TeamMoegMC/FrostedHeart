@@ -25,6 +25,8 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 import com.teammoeg.frostedresearch.knowledge.ResearchResult;
 import com.teammoeg.frostedresearch.knowledge.ResearchResultCatalog;
+import com.teammoeg.frostedresearch.knowledge.game.DeskCompletion;
+import com.teammoeg.frostedresearch.knowledge.game.DeskWork;
 import com.teammoeg.frostedresearch.knowledge.link.*;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import net.minecraft.resources.ResourceLocation;
@@ -63,9 +65,16 @@ public final class KnowledgeDefinitions {
         var links = read(resources, "links", LinkRule.CODEC, errors);
         var items = read(resources, "item_retrieval", ItemRetrievalRule.CODEC, errors);
         var projects = read(resources, "projects", ProjectDefinition.CODEC, errors);
+        var deskWork = new EnumMap<DeskCompletion, DeskWork>(DeskCompletion.class);
+        read(resources, "desk_work", DeskWork.TABLE_CODEC, errors).forEach((file, table) ->
+                table.forEach((tier, work) -> {
+                    if (deskWork.putIfAbsent(tier, work) != null)
+                        errors.add(file + ": duplicate desk_work tier " + tier);
+                }));
         var initial = read(resources, "initial", KnowledgeKey.CODEC.listOf(), errors).values().stream().flatMap(List::stream).distinct().toList();
         var knowledgeElementsTags = KnowledgeElementsTags.load(resources, errors);
-        Snapshot candidate = new Snapshot(0, ideas, results, links, items, projects, initial, Map.of(), knowledgeElementsTags, inspirations);
+        Snapshot candidate = new Snapshot(0, ideas, results, links, items, projects, initial, Map.of(),
+                knowledgeElementsTags, inspirations, deskWork);
         errors.addAll(validate(candidate));
         errors.addAll(iconErrors(candidate));
         errors.sort(String::compareTo);
@@ -320,6 +329,7 @@ public final class KnowledgeDefinitions {
         private final Map<ResourceLocation, List<LinkRule.Slot>> knowledgeElementsTags;
         private final Map<ResourceLocation, ItemRetrievalRule> itemRetrievalRules;
         private final Map<ResourceLocation, ProjectDefinition> projects;
+        private final Map<DeskCompletion, DeskWork> deskWork;
         private final List<KnowledgeKey> initialKnowledge;
         private final List<ResourceLocation> orderedProjects;
         private final Map<ResourceLocation, ObservationUse> observationUses;
@@ -333,14 +343,24 @@ public final class KnowledgeDefinitions {
         public Snapshot(long revision, Map<ResourceLocation, IdeaDefinition> ideas, Map<ResourceLocation, ResultDefinition> results,
                         Map<ResourceLocation, LinkRule> links, Map<ResourceLocation, ItemRetrievalRule> items,
                         Map<ResourceLocation, ProjectDefinition> projects, List<KnowledgeKey> initial) {
-            this(revision, ideas, results, links, items, projects, initial, Map.of(), Map.of(), Map.of());
+            this(revision, ideas, results, links, items, projects, initial, Map.of());
+        }
+
+        /** In-memory projects can reuse the server's loaded town commission table. */
+        public Snapshot(long revision, Map<ResourceLocation, IdeaDefinition> ideas, Map<ResourceLocation, ResultDefinition> results,
+                        Map<ResourceLocation, LinkRule> links, Map<ResourceLocation, ItemRetrievalRule> items,
+                        Map<ResourceLocation, ProjectDefinition> projects, List<KnowledgeKey> initial,
+                        Map<DeskCompletion, DeskWork> deskWork) {
+            this(revision, ideas, results, links, items, projects, initial, Map.of(), Map.of(), Map.of(), deskWork);
         }
 
         private Snapshot(long revision, Map<ResourceLocation, IdeaDefinition> ideas, Map<ResourceLocation, ResultDefinition> results,
                          Map<ResourceLocation, LinkRule> links, Map<ResourceLocation, ItemRetrievalRule> items,
                          Map<ResourceLocation, ProjectDefinition> projects, List<KnowledgeKey> initial, Map<ResourceLocation, ObservationUse> uses,
-                         Map<ResourceLocation, List<LinkRule.Slot>> knowledgeElementsTags, Map<ResourceLocation, InspirationDefinition> inspirations) {
+                         Map<ResourceLocation, List<LinkRule.Slot>> knowledgeElementsTags, Map<ResourceLocation, InspirationDefinition> inspirations,
+                         Map<DeskCompletion, DeskWork> deskWork) {
             this.inspirations = Map.copyOf(inspirations);
+            this.deskWork = Map.copyOf(deskWork);
             this.revision = revision;
             this.ideas = Map.copyOf(ideas);
             this.results = Map.copyOf(results);
@@ -411,6 +431,7 @@ public final class KnowledgeDefinitions {
         private Snapshot(long revision, Snapshot source, Map<ResourceLocation, ObservationUse> uses) {
             this.revision = revision;
             inspirations = source.inspirations;
+            deskWork = source.deskWork;
             ideas = source.ideas;
             results = source.results;
             links = source.links;
@@ -437,6 +458,9 @@ public final class KnowledgeDefinitions {
 
         /** Resolved shared tags; members remain typed predicates, not copied runtime observations. */
         public Map<ResourceLocation, List<LinkRule.Slot>> knowledgeElementsTags() { return knowledgeElementsTags; }
+
+        /** Town effort needed for a single drawing desk task or calculation round. */
+        public Map<DeskCompletion, DeskWork> deskWork() { return deskWork; }
 
         public List<ResourceLocation> orderedProjects() {
             return orderedProjects;

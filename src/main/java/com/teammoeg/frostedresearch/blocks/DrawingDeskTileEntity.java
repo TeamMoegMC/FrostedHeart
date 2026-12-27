@@ -20,6 +20,10 @@
 package com.teammoeg.frostedresearch.blocks;
 
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
+import com.teammoeg.frostedresearch.knowledge.experiment.DeskAssignments;
+import com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding;
+import com.teammoeg.frostedresearch.mixinutil.IOwnerTile;
+import com.teammoeg.frostedresearch.knowledge.game.AirflowGame;
 import com.teammoeg.frostedresearch.knowledge.game.FoldlineGame;
 import com.teammoeg.frostedresearch.knowledge.game.DraftingSheet;
 import com.teammoeg.frostedresearch.knowledge.game.DeskDrawing;
@@ -35,6 +39,8 @@ import java.util.UUID;
 
 import com.teammoeg.chorda.block.entity.CBlockEntity;
 import com.teammoeg.chorda.client.ClientUtils;
+import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
+import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedresearch.Lang;
 import com.teammoeg.frostedresearch.FRContents;
@@ -48,6 +54,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.MenuProvider;
@@ -80,19 +87,16 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         }
     };
     ResearchGame game = new ResearchGame();
-    /**
-     * Knowledge research run and calculation requirement the current game counts toward; null serves the legacy research.
-     */
-    private final com.teammoeg.frostedresearch.knowledge.game.AirflowGame airflow = new com.teammoeg.frostedresearch.knowledge.game.AirflowGame();
-    private com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding airflowTarget;
+    private AirflowGame airflow = new AirflowGame();
+    private ResearchSampleBinding airflowTarget;
     public CompoundTag airflowView() { return airflow.view(); }
     public boolean startAirflow(ServerPlayer player,UUID run,String task) {
         var service=com.teammoeg.frostedresearch.knowledge.KnowledgeService.forPlayer(player);
-        if(service.minigameLevel(run,task,new net.minecraft.resources.ResourceLocation("frostedresearch:airflow")).isEmpty()) return false;
-        var target=new com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding(service.teamId(),run,task,new net.minecraft.resources.ResourceLocation("frostedresearch:airflow"));
+        if(service.minigameLevel(run,task,AirflowGame.ID).isEmpty()) return false;
+        var target=new ResearchSampleBinding(service.teamId(),run,task,AirflowGame.ID);
         if(!target.equals(airflowTarget)) { airflowTarget=target;airflow.reset();setChanged(); }
         if(service.state().research().get(run).stageState().completedTasks().contains(task) && !airflow.won()) {
-            airflow.restoreCompletion();setChanged();
+            airflow = AirflowGame.solution();setChanged();
         }
         return true;
     }
@@ -107,34 +111,62 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         if(reset) airflow.reset();
         else changed=airflow.dig(strokes);
         if(!changed) return false;
-        if(airflow.won()) service.recordMinigameWin(run,task,airflowTarget.experiment());
+        if(airflow.won()) manualWin(service,run,task,airflowTarget.experiment());
         setChanged();return true;
     }
     private CompoundTag foldlineDrafts = new CompoundTag();
 
     /** The open paper identifies the game the player has actually loaded at this desk. */
-    public boolean hasPaper(UUID run, String task, ResourceLocation game) {
+    public boolean hasPaper(KnowledgeService service, UUID run, String task, ResourceLocation game) {
+        if (AirflowGame.ID.equals(game))
+            return new ResearchSampleBinding(service.teamId(), run, task, game).equals(airflowTarget);
         return game.toString().equals(foldlineDrafts.getCompound(run.toString()).getCompound(task).getString("game"));
     }
 
-    public void finishAutoDraft(UUID run, String task) {
-        foldlineDrafts.getCompound(run.toString()).getCompound(task).putBoolean("autoDrawn", true);
-        setChanged();
+    /** Prepare the solution off the live board. Only file it after a successful win. */
+    private Runnable solution(UUID run, String task, ResourceLocation id, int difficulty) {
+        var paper = foldlineDrafts.getCompound(run.toString()).getCompound(task);
+        if (AirflowGame.ID.equals(id)) {
+            var solution = AirflowGame.solution();
+            return solution.won() ? () -> airflow = solution : null;
+        }
+        if (CylinderGame.ID.equals(id)) {
+            var board = CylinderGame.load(paper.getCompound("cylinder"));
+            return board.completeCycle() ? () -> paper.put("cylinder", board.save()) : null;
+        }
+        if (DraftingSheet.matches(id)) return () -> paper.putBoolean("autoDrawn", true);
+        boolean mirrors = FoldlineGame.ID.equals(id);
+        long seed = paper.getLong("seed");
+        DeskDrawing board = mirrors ? new FoldlineGame(difficulty, seed) : new NestingGame(NestingGame.FILL.equals(id), seed);
+        String field = mirrors ? "mirrors" : "pieces";
+        String layout = board.solved(paper.getString(field)) ? paper.getString(field) : board.solution();
+        return board.solved(layout) ? () -> paper.putString(field, layout) : null;
     }
 
-    /** Keep a solved player layout or file the reference solution for this paper's seed. */
-    public boolean finishAutoFoldline(KnowledgeService service, UUID run, String task, int level) {
-        var paper = foldlineDrafts.getCompound(run.toString()).getCompound(task);
-        var board = new FoldlineGame(level, paper.getLong("seed"));
-        String layout = paper.getString("mirrors");
-        if (!board.solved(layout)) {
-            layout = board.solution;
-            if (!board.solved(layout)) return false;
-        }
-        if (!service.recordMinigameWin(run, task, FoldlineGame.ID).succeeded()) return false;
-        paper.putString("mirrors", layout);
+    /** Settle the menu's personal-energy offer without changing the paper if the task already closed. */
+    public boolean finishAutoGame(KnowledgeService service, UUID run, String task, ResourceLocation id, int difficulty) {
+        var file = solution(run, task, id, difficulty);
+        if (file == null || !service.recordMinigameWin(run, task, id).succeeded()) return false;
+        file.run();
         setChanged();
         return true;
+    }
+
+    private boolean manualWin(KnowledgeService service, UUID run, String task, ResourceLocation id) {
+        if (!service.recordMinigameWin(run, task, id).succeeded()) return false;
+        withdrawAssignment(service, run, task);
+        return true;
+    }
+
+    /** A teammate can finish a task manually from a different drawing desk. Release its post immediately. */
+    private void withdrawAssignment(KnowledgeService service, UUID run, String task) {
+        if (!(level instanceof ServerLevel world) || CTeamDataManager.INSTANCE == null) return;
+        var team = CTeamDataManager.INSTANCE.findByHolderId(service.teamId());
+        if (team == null) return;
+        DeskAssignments.find(team, run, task).ifPresent(job -> {
+            var origin = world.getServer().getLevel(job.dimension());
+            if (origin != null) DeskAssignments.cancel(team, origin, job.pos(), run, task);
+        });
     }
 
     public CompoundTag draftAction(KnowledgeService service, UUID run, String task, Action action,
@@ -168,7 +200,7 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
                 } else if (action == Action.CHECK_DRAFT) {
                     var ink = DraftingSheet.curves(com.google.gson.JsonParser.parseString(paper.getString("ink")).getAsJsonArray());
                     if (sheet.gaps(ink).isEmpty()) {
-                        done = service.recordMinigameWin(run,task,id).succeeded();
+                        done = manualWin(service,run,task,id);
                     }
                 }
                 if (action != Action.OPEN_DRAFT) {
@@ -179,7 +211,10 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
             var view = paper.copy();
             if (action == Action.OPEN_DRAFT) view.putString("sheet", definition.toString());
             view.putBoolean("done", done);
-            if (done && paper.getBoolean("autoDrawn")) view.putString("ink", DraftingSheet.encode(sheet.targets()));
+            // A teammate or the institute may have completed this drawing while this desk was unloaded.
+            if (done && (paper.getBoolean("autoDrawn") || !sheet.gaps(DraftingSheet.curves(
+                    com.google.gson.JsonParser.parseString(paper.getString("ink")).getAsJsonArray())).isEmpty()))
+                view.putString("ink", DraftingSheet.encode(sheet.targets()));
             return view;
         } catch (java.io.IOException | RuntimeException e) {
             com.teammoeg.frostedresearch.FRMain.LOGGER.warn("Cannot read draft {} for {}", resource, task, e);
@@ -201,8 +236,12 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         var service = KnowledgeService.forPlayer(player);
         if (service.minigameLevel(run, task, CylinderGame.ID).isEmpty()) return new CompoundTag();
         var tasks = foldlineDrafts.getCompound(run.toString());
-        var board = CylinderGame.load(tasks.getCompound(task).getCompound("cylinder"));
-        if (!gesture.isEmpty()) {
+        var paper = tasks.getCompound(task);
+        var board = CylinderGame.load(paper.getCompound("cylinder"));
+        boolean done = service.state().research().get(run).stageState().completedTasks().contains(task);
+        if (done && board.phase() != CylinderGame.Phase.DONE) {
+            board.completeCycle();
+        } else if (!done && !gesture.isEmpty()) {
             String[] parts = coordinates.split(",", 2);
             if (parts.length != 2) return board.save();
             try {
@@ -211,13 +250,13 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
                 return board.save();
             }
             if (board.phase() == CylinderGame.Phase.DONE)
-                service.recordMinigameWin(run, task, CylinderGame.ID);
-            var paper = new CompoundTag();
-            paper.put("cylinder", board.save());
-            tasks.put(task, paper);
-            foldlineDrafts.put(run.toString(), tasks);
-            setChanged();
-        }
+                manualWin(service, run, task, CylinderGame.ID);
+        } else if (CylinderGame.ID.toString().equals(paper.getString("game"))) return board.save();
+        paper.putString("game", CylinderGame.ID.toString());
+        paper.put("cylinder", board.save());
+        tasks.put(task, paper);
+        foldlineDrafts.put(run.toString(), tasks);
+        setChanged();
         return board.save();
     }
 
@@ -251,8 +290,8 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         String current = paper.getString(field);
         boolean done = service.state().research().get(run).stageState().completedTasks().contains(task);
         // New papers and drafts whose layout no longer fits both need a starting layout.
-        if (opening && !board.valid(current)) {
-            current = done && board instanceof FoldlineGame mirrors ? mirrors.solution : board.initialLayout();
+        if (opening && !(done ? board.solved(current) : board.valid(current))) {
+            current = done ? board.solution() : board.initialLayout();
             paper.putString(field, current);
             setChanged();
         }
@@ -261,7 +300,7 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
                 paper.putString(field, layout);
                 setChanged();
             } else if ((action == Action.STAMP_FOLDLINE || action == Action.STAMP_NESTING) && board.solved(current)) {
-                done = service.recordMinigameWin(run, task, gameId).succeeded();
+                done = manualWin(service, run, task, gameId);
             } else if (board.canReroll() && (action == Action.REROLL_FOLDLINE || action == Action.REROLL_NESTING)) {
                 long next = player.getRandom().nextLong();
                 var fresh = factory.apply(next);
@@ -278,6 +317,77 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
     private UUID calculationRun;
     private String calculationRequirement = "";
     private int calculationLevel = -1;
+    /** Menu waits expire on reload. Only the live desk and its viewers need the current round number. */
+    private int calculationRound;
+    /** Player wins at handover, or -1 for a board under manual control. Saved across chunk unload. */
+    private int townCalculationWins = -1;
+
+    public int calculationRound() { return calculationRound; }
+
+    /** The paid card board stays in place while researchers work, including while they are off shift. */
+    public boolean isTownCalculating() { return townCalculationWins >= 0; }
+
+    /** Called after the institute has accepted this round. No paper or energy is spent here. */
+    public void reserveCalculation(int wins) {
+        townCalculationWins = wins;
+        syncData();
+    }
+
+    /**
+     * Mirror a team settlement on a loaded desk. The team clock already credited the win.
+     * Cancelling a live round returns the same cards to the player.
+     */
+    public void finishTownWork(KnowledgeService service, UUID run, String task, boolean won) {
+        if (isCalculating(run, task) && isTownCalculating()) {
+            townCalculationWins = -1;
+            if (!service.standby(run) && service.calculationLevel(run, task).isEmpty()) stopCalculation();
+            else if (won) game.reset();
+            syncData();
+        } else if (won) {
+            service.minigameId(run, task).filter(id -> hasPaper(service, run, task, id)).ifPresent(id -> {
+                var file = solution(run, task, id, service.minigameLevel(run, task, id).orElse(0));
+                if (file != null) {
+                    file.run();
+                    setChanged();
+                }
+            });
+        }
+    }
+
+    private TeamDataHolder ownerTeam() {
+        UUID owner = IOwnerTile.getOwner(this);
+        return owner == null || CTeamDataManager.INSTANCE == null ? null : CTeamDataManager.INSTANCE.get(owner);
+    }
+
+    /** A completed order may have left the team log while this chunk was absent. Never submit its board twice. */
+    private void reconcileCalculation() {
+        if (!hasCalculation() || !(level instanceof ServerLevel world)) return;
+        var team = ownerTeam();
+        if (team == null) return;
+        var job = DeskAssignments.find(team, world, worldPosition).orElse(null);
+        if (job != null && job.game() == null && isCalculating(job.run(), job.task())) {
+            if (townCalculationWins != job.wins()) reserveCalculation(job.wins());
+        } else if (isTownCalculating()) {
+            var service = KnowledgeService.forTeam(team, world.getGameTime());
+            var history = service.state().research().get(calculationRun);
+            boolean won = history != null && history.calculations().getOrDefault(calculationRequirement,
+                    java.util.List.of()).size() > townCalculationWins;
+            finishTownWork(service, calculationRun, calculationRequirement, won);
+        }
+    }
+
+    @Override public void onLoad() {
+        super.onLoad();
+        reconcileCalculation();
+    }
+
+    /** Actual removal releases the institute post. Ordinary chunk unload keeps it running. */
+    @Override public void onRemoved() {
+        if (!(level instanceof ServerLevel world)) return;
+        var team = ownerTeam();
+        if (team != null) DeskAssignments.find(team, world, worldPosition).ifPresent(job ->
+                DeskAssignments.cancel(team, world, worldPosition, job.run(), job.task()));
+    }
 
     public DrawingDeskTileEntity(BlockPos pos, BlockState state) {
         super(FRContents.BlockEntityTypes.DRAWING_DESK.get(), pos, state);
@@ -307,7 +417,7 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
      * Starts a game for the knowledge calculation target while it still needs one, otherwise for the legacy research.
      */
     public boolean initGame(ServerPlayer player) {
-        if (inventory.getStackInSlot(PAPER_SLOT).isEmpty()) return false;
+        if (isTownCalculating() || inventory.getStackInSlot(PAPER_SLOT).isEmpty()) return false;
         int lvl = gameLevel(player);
         if (lvl < 0) return false;
         Optional<ResearchPaperRecipe> pr = CUtils.filterRecipes(this.getLevel().getRecipeManager(), ResearchPaperRecipe.TYPE).stream().filter(r -> r.maxlevel >= GenerateInfo.toolLevel(lvl) && r.paper.test(inventory.getStackInSlot(PAPER_SLOT))).findAny();
@@ -316,6 +426,7 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         inventory.getStackInSlot(PAPER_SLOT).shrink(1);
         game.init(GenerateInfo.all[lvl], new Random());
         game.setLvl(lvl);
+        calculationRound++;
         return true;
     }
 
@@ -351,6 +462,7 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         calculationRun = null;
         calculationRequirement = "";
         calculationLevel = -1;
+        townCalculationWins = -1;
     }
 
     public boolean hasCalculation() {
@@ -396,14 +508,16 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         if (!descPacket) foldlineDrafts = nbt.getCompound("foldline_drafts");
         if(nbt.contains("airflow_game")) airflow.load(nbt.getCompound("airflow_game"));
         airflowTarget=nbt.contains("airflow_target") ? com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE,nbt.get("airflow_target")).result().orElse(null) : null;
-        if (nbt.contains("gamedata"))
-            game.load(nbt.getCompound("gamedata"));
+        if (descPacket) calculationRound = nbt.getInt("calculation_round");
         if (nbt.hasUUID("calculation_run")) {
             calculationRun = nbt.getUUID("calculation_run");
             calculationRequirement = nbt.getString("calculation_requirement");
+            townCalculationWins = nbt.contains("town_calculation_wins") ? nbt.getInt("town_calculation_wins") : -1;
             calculationLevel = nbt.contains("calculation_numbers") ? nbt.getInt("calculation_numbers")
                     : GenerateInfo.fromLegacyLevel(nbt.getInt("calculation_level"));
         } else clearCalculation();
+        // Loading the cards refreshes the client UI, which needs the updated target and round.
+        if (nbt.contains("gamedata")) game.load(nbt.getCompound("gamedata"));
         
         if (!descPacket) {
         	if(nbt.contains("Items")) {
@@ -426,6 +540,7 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
     }
 
     public boolean tryCombine(ServerPlayer player, CardPos cp1, CardPos cp2) {
+        if (isTownCalculating()) return false;
         // Testing shortcut: a player allowed to cheat finishes a running game by clicking its final card.
         if (cp2 == null && ResearchGame.FINAL_CARD.equals(cp1) && player.hasPermissions(2))
             return game.forceWin();
@@ -442,15 +557,24 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         });
     }
 
+    /** Submit one paid-for board through the normal player-win counter, retaining any remaining work. */
+    public boolean finishCalculation(KnowledgeService service) {
+        if (calculationRun == null || isTownCalculating()) return false;
+        boolean won = service.recordCalculation(calculationRun, calculationRequirement, game.getLvl()).succeeded();
+        if (won) withdrawAssignment(service, calculationRun, calculationRequirement);
+        if (service.calculationLevel(calculationRun, calculationRequirement).isEmpty()) clearCalculation();
+        game.reset();
+        return won;
+    }
+
     public void updateGame(ServerPlayer player) {
         if (game.isFinished()) {
             if (calculationRun != null) {
-                var service = com.teammoeg.frostedresearch.knowledge.KnowledgeService.forPlayer(player);
-                service.recordCalculation(calculationRun, calculationRequirement, game.getLvl());
-                // The next reset starts another game for the same requirement until it is satisfied.
-                if (service.calculationLevel(calculationRun, calculationRequirement).isEmpty()) clearCalculation();
-            } else ResearchHooks.commitGameLevel(player, game.getLvl());
-            game.reset();
+                finishCalculation(KnowledgeService.forPlayer(player));
+            } else {
+                ResearchHooks.commitGameLevel(player, game.getLvl());
+                game.reset();
+            }
         }
     }
 
@@ -460,10 +584,12 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         nbt.put("airflow_game",airflow.save());
         if(airflowTarget!=null) nbt.put("airflow_target",com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE,airflowTarget).result().orElseThrow());
         nbt.put("gamedata", game.serialize());
+        if (descPacket) nbt.putInt("calculation_round", calculationRound);
         if (calculationRun != null) {
             nbt.putUUID("calculation_run", calculationRun);
             nbt.putString("calculation_requirement", calculationRequirement);
             nbt.putInt("calculation_numbers", calculationLevel);
+            if (isTownCalculating()) nbt.putInt("town_calculation_wins", townCalculationWins);
         }
         if (!descPacket) {
 
@@ -473,6 +599,7 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
 
     @Override
     public AbstractContainerMenu createMenu(int pContainerId, Inventory pPlayerInventory, Player pPlayer) {
+        reconcileCalculation();
         return new DrawDeskContainer(pContainerId, pPlayerInventory, this);
     }
 

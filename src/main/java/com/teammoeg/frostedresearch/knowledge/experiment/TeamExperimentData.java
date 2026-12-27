@@ -49,10 +49,13 @@ public final class TeamExperimentData implements PersistentComponent {
             ItemStack.CODEC.listOf().optionalFieldOf("returns", List.of()).forGetter(data -> List.copyOf(data.returns)),
             ExperimentPreparation.NOTICE_CODEC.listOf().optionalFieldOf("notices", List.of()).forGetter(data -> List.copyOf(data.notices)),
             CircuitTrial.CODEC.listOf().optionalFieldOf("circuits", List.of()).forGetter(data -> List.copyOf(data.circuits.values())),
-            FieldMeasurement.CODEC.listOf().optionalFieldOf("measurements", List.of()).forGetter(data -> List.copyOf(data.measurements.values()))
+            FieldMeasurement.CODEC.listOf().optionalFieldOf("measurements", List.of()).forGetter(data -> List.copyOf(data.measurements.values())),
+            DeskAssignments.Job.CODEC.listOf().optionalFieldOf("desk_jobs", List.of()).forGetter(data -> List.copyOf(data.deskJobs.values()))
     ).apply(i, TeamExperimentData::new));
 
     private final Map<ExperimentTableIndex.Key, ExperimentRun> runs = new LinkedHashMap<>();
+    /** One commissioned paper or calculation per drawing desk, independent of chunk and player presence. */
+    final Map<ExperimentTableIndex.Key, DeskAssignments.Job> deskJobs = new LinkedHashMap<>();
     /** Field notes stay with the run when a teammate, a new book or a researcher takes over. */
     final Map<UUID, CircuitTrial> circuits = new LinkedHashMap<>();
     final Map<UUID, FieldMeasurement> measurements = new LinkedHashMap<>();
@@ -78,7 +81,8 @@ public final class TeamExperimentData implements PersistentComponent {
 
     private TeamExperimentData(List<ExperimentRun> saved, List<ExperimentPreparation> prepared, List<ItemStack> returned,
                                List<ExperimentPreparation.Notice> noticed, List<CircuitTrial> trials,
-                               List<FieldMeasurement> readings) {
+                               List<FieldMeasurement> readings, List<DeskAssignments.Job> assignments) {
+        for (var job : assignments) deskJobs.put(job.key(), job);
         for (var trial : readings) measurements.put(trial.binding.run(), trial);
         for (var trial : trials) circuits.put(trial.binding.run(), trial);
         for (ExperimentRun run : saved) runs.put(run.key(), run);

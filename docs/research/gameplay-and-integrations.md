@@ -1,7 +1,7 @@
 # Research Gameplay And Integrations
 
 - Status: `Current`
-- Last verified: `2026-12-12` (theory card levels and equipment tiers)
+- Last verified: `2026-12-26` (drawing desk commissions, with theory card levels and equipment tiers checked on 2026-12-12)
 - Scope: Player entry points, legacy progression, the knowledge experiment table, V2 result command/prototype shell, unified unlock enforcement, APIs, events, commands, and compatibility modules
 - Code anchors: [`ResearchHooks`](../../src/main/java/com/teammoeg/frostedresearch/ResearchHooks.java), [`TechnologyAccessResolver`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/TechnologyAccessResolver.java), [`TeamResearchService`](../../src/main/java/com/teammoeg/frostedresearch/api/TeamResearchService.java), [`UpgradePrototypeItem`](../../src/main/java/com/teammoeg/frostedresearch/item/UpgradePrototypeItem.java), [`ResearchCommand`](../../src/main/java/com/teammoeg/frostedresearch/ResearchCommand.java), [`JEICompat`](../../src/main/java/com/teammoeg/frostedresearch/compat/JEICompat.java)
 
@@ -103,6 +103,8 @@ The first four boards grow from a 3×3 area through 5×3, 5×5 and 7×5 (randoml
 When loading older saves, the desk translates the board's `lvl` and the target's `calculation_level` from historical IDs. New saves store `number_count` on the board and `calculation_numbers` on the target. Research history and saved stage progress read old `calculations` win lists with the same translation and write counts under `calculation_numbers`. The board's tile positions and next number are stored independently. Completed research and granted results keep their existing identifiers.
 
 `ResearchGame.init` constructs a removal order, places it in reverse, and plays every pair plus the final centre click on a copy before accepting a random board. `initWithSolution` additionally returns that removal order for debug tooling without saving or synchronizing the solution; the existing `void init` entry remains compatible. Random placement tries at most 64 times, then constructs a solvable symmetric layout from opposite exposed corners; it does not return an empty game or retry forever. Both paths preserve the requested tile types and counts. This guarantees an initial solution; it does not guarantee that every arbitrary player choice leaves a solution.
+
+While a knowledge calculation board is running, `DrawDeskLayer` shows **代做一局** beside the journal. [Personal energy and town work](player-energy.md#绘图台一键完成) depend on the number of Roman numerals. Starting the board still consumes paper and pen uses. `DeskCompletionTimer` survives card updates. Each successful `initGame` increments the live `calculation_round` sent to the client. A discarded round's personal countdown or delayed town request cannot complete its replacement. `DrawingDeskTileEntity.finishCalculation` handles manual and personal wins. `DeskAssignments` reserves the paid board during town work and credits one win through the same `KnowledgeService.recordCalculation` counter. Further rounds and required labor remain separate.
 
 ### Debug research
 

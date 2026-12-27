@@ -163,6 +163,14 @@ public final class KnowledgeJournalData {
         }
     }
 
+    /** A drawing-desk order. Each on-duty researcher contributes one worker-tick per elapsed game tick. */
+    public record DeskPost(String dimension, net.minecraft.core.BlockPos pos, String run, String task,
+                           int count, int education, int progress, int duration, int working, long syncTime, String reason) {
+        public int progressAt(long gameTime) {
+            return (int) Math.min(duration, progress + Math.max(0L, gameTime - syncTime) * working);
+        }
+    }
+
     /**
      * Town labor a requirement asks for: researchers per day of at least {@code education}, days per share, the daily
      * items and, once a run exists, the worker-days put in, still useful and the finished optional shares.
@@ -396,6 +404,7 @@ public final class KnowledgeJournalData {
      * The team's loaded experiment tables.
      */
     public final List<Table> tables;
+    public final List<DeskPost> deskPosts;
     private final Map<KnowledgeKey, Entry> entries;
 
     public record Inspiration(String id, Component title, Component body, boolean available) {}
@@ -515,6 +524,7 @@ public final class KnowledgeJournalData {
                 c.getInt("inbox_used"), c.getInt("inbox_limit"), c.getInt("inbox_base"));
         laborDay = snapshot.contains("labor_report", Tag.TAG_COMPOUND) ? laborDay(snapshot.getCompound("labor_report")) : null;
         tables = tables(snapshot.getList("experiment_tables", Tag.TAG_COMPOUND));
+        deskPosts = deskPosts(snapshot.getList("desk_posts", Tag.TAG_COMPOUND));
     }
 
     public boolean ponderedToday(@javax.annotation.Nullable UUID playerId) {
@@ -679,6 +689,18 @@ public final class KnowledgeJournalData {
         return new Experiment(List.copyOf(materials), List.copyOf(results),
                 com.teammoeg.frostedresearch.knowledge.experiment.ExperimentReport.read(tag.getCompound("needs")).lines(),
                 tag.getBoolean("field_trial"));
+    }
+
+    private static List<DeskPost> deskPosts(ListTag list) {
+        List<DeskPost> posts = new ArrayList<>();
+        for (Tag raw : list) {
+            var tag = (CompoundTag) raw;
+            posts.add(new DeskPost(tag.getString("dimension"), net.minecraft.core.BlockPos.of(tag.getLong("pos")),
+                    tag.getString("run"), tag.getString("task"), tag.getInt("count"), tag.getInt("education"),
+                    tag.getInt("progress"), tag.getInt("duration"), tag.getInt("working"), tag.getLong("sync_time"),
+                    tag.getString("reason")));
+        }
+        return List.copyOf(posts);
     }
 
     private static List<Table> tables(ListTag list) {

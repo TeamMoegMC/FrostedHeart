@@ -24,6 +24,7 @@ import com.teammoeg.frostedresearch.FRContents;
 import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
 import com.teammoeg.frostedresearch.knowledge.experiment.BlastTrialBlock;
+import com.teammoeg.frostedresearch.knowledge.experiment.DeskAssignments;
 import com.teammoeg.frostedresearch.knowledge.labor.LaborReport;
 import com.teammoeg.frostedresearch.knowledge.link.LinkMatcher;
 import com.teammoeg.frostedresearch.knowledge.link.TagLookup;
@@ -215,7 +216,29 @@ public final class KnowledgeView {
         view.put("legacy_replacements", service.legacyProjection());
         service.state().laborReport().ifPresent(report -> view.put("labor_report", laborReport(service, report)));
         view.put("experiment_tables", experimentTables(service));
+        view.put("desk_posts", deskPosts(service));
         return view;
+    }
+
+    /** A post remains visible without a loaded chunk. Progress and duration are both measured in worker-ticks. */
+    private static ListTag deskPosts(KnowledgeService service) {
+        ListTag posts = new ListTag();
+        for (var job : DeskAssignments.jobs(service.teamId())) {
+            CompoundTag tag = new CompoundTag();
+            tag.putString("dimension", job.dimension().location().toString());
+            tag.putLong("pos", job.pos().asLong());
+            tag.putString("run", job.run().toString());
+            tag.putString("task", job.task());
+            tag.putInt("count", job.work().researchers().count());
+            tag.putInt("education", job.work().researchers().education());
+            tag.putInt("progress", job.progress());
+            tag.putInt("duration", job.total());
+            tag.putInt("working", job.working());
+            tag.putLong("sync_time", job.syncTime());
+            tag.putString("reason", job.reason());
+            posts.add(tag);
+        }
+        return posts;
     }
 
     /**

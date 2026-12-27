@@ -109,6 +109,10 @@ Formal Charcoal Pit tests cover direct finalization after airflow, access to the
 
 Matching puzzle checks use `frostedresearch_matching` (`MatchingDifficultyGameTests`):
 `./gradlew runGameTestServer -PgameTestNamespaces=frostedresearch_matching`.
+
+`frostedresearch_energy` checks the [timed completion prices](../../docs/research/player-energy.md), cancellation, restored airflow and cylinder solutions, and one paid five-numeral board across a reroll and duplicate finish. The second win and required labor remain outstanding.
+
+Run `frostedresearch_desk,frostedresearch_energy,frostedheart_institute` together for [drawing desk commissions](../../docs/research/player-energy.md#城镇代做). `DeskCommissionGameTests` exercises menu handover and cancellation. `DeskAssignmentGameTests` covers competing posts, partial crews and unloaded desks. `ResearchEnergyGameTests.townOffersFollowTheLoadedDatapack` covers the staffing and duration table.
 They play 256 seeds for each of the eight difficulties (2048 boards) through ordinary legal moves after NBT restoration, including the final tile; no `forceWin` is used. Separate cases force the bounded fallback, check the full difficulty comparison matrix and legacy tool tiers, load the shipped opt-in debug project to verify discovery, per-task credits and persistence, and exercise actual desk starts, charcoal pencil durability, paper consumption and ordinary win credit. The player route is documented under [debug research](../../docs/research/gameplay-and-integrations.md#debug-research).
 
 Idea-link puzzle checks use the existing `frostedresearch_m2` namespace. They now verify route-specific auxiliary groups, auxiliary tray selections (including inherited/overridden groups, tags and overlapping predicates), mandatory-only session witnesses, 0–7 number boards, ordinary win settlement, fixed difficulty and reset recalculation, no timer payload, cancellation/close/logout, loss of a selected input and already-received outputs. Old timing claims in historical diaries describe the previous implementation.
