@@ -31,6 +31,8 @@ TWR 在 underground_ores 阶段用三个 biome modifier 添加粘土，砾石对
 
 `LayeredDiskFeature` 逐列把跨度内最高的匹配方块换成上层，再把它正下方的匹配方块换成下层。`vertical_span` 只限制上层，下层可以比跨度低一格。正下方不是 `target` 时只有上层。
 
+`clay_permafrost` 挖掘后掉落 2–4 个粘土球和 1–3 个 `ice_chip`，精准采集保留方块。掉落表由 `FHBlocks` 生成。营火解冻完整方块得到 4 个粘土球，配方在 TWR 的 `defrost/melt_clay.json`。
+
 铺雪在 top_layer_modification 阶段进行，斑块表面通常会被雪盖住。按高度图统计，岸边斑块约七成有侧面露出。`ImprovedFreezeTopLayerFeature` 用雪替换可替换的植物，不可替换的植物会保留。
 
 ## 垃圾堆斑块

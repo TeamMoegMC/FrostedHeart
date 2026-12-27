@@ -1158,6 +1158,13 @@ public class FHBlocks {
                         .modelForState().modelFile(prov.models().getExistingFile(prov.modLoc("block/" + ctx.getName() + "_snow")))
                         .addModel();
             })
+            // Clay balls and ice chips; silk touch keeps the block, which defrosts into four clay balls
+            .loot((lt, block) -> lt.add(block, RegistrateBlockLootTables.createSilkTouchDispatchTable(block,
+                            lt.applyExplosionDecay(block, LootItem.lootTableItem(Items.CLAY_BALL)
+                                    .apply(SetItemCountFunction.setCount(UniformGenerator.between(2, 4)))))
+                    .withPool(LootPool.lootPool().when(FHLootGen.HAS_NO_SILK_TOUCH)
+                            .add(lt.applyExplosionDecay(block, LootItem.lootTableItem(FHItems.ICE_CHIP.get())
+                                    .apply(SetItemCountFunction.setCount(UniformGenerator.between(1, 3))))))))
             .tag(FHTags.Blocks.PERMAFROST.tag)
             .item()
             .tag(FHTags.Items.PERMAFROST.tag)
