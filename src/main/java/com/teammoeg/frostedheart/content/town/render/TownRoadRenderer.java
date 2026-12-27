@@ -11,7 +11,10 @@ import com.teammoeg.frostedheart.content.town.network.TownRoadViewPacket;
 import com.teammoeg.frostedheart.content.town.network.TownRoadViewRequestPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
@@ -87,9 +90,21 @@ public final class TownRoadRenderer {
             var matrix = pose.last().pose();
             BlockPos center = event.getCamera().getBlockPosition();
             floors.forEach((pos, status) -> {
-                if (pos.distSqr(center) <= 96 * 96)
-                    RoomZoneRenderer.renderDoubleFloorFace(shapes, matrix, pos.getX(), pos.getY() + 0.09f, pos.getZ(),
-                            status == 2 ? ROAD_TOWER : status == 1 ? ROAD_LARGEST : ROAD_OTHER);
+                if (pos.distSqr(center) > 96 * 96) return;
+                var cover = mc.level.getBlockState(pos);
+                float offset;
+                if (cover.is(Blocks.SNOW)) {
+                    offset = cover.getValue(SnowLayerBlock.LAYERS) / 8.0f + 0.01f;
+                } else {
+                    BlockPos below = pos.below();
+                    var support = mc.level.getBlockState(below);
+                    // The outline includes the top snow layer omitted by the collision shape.
+                    var shape = support.getShape(mc.level, below);
+                    float top = shape.isEmpty() ? 1.0f : (float) shape.max(Direction.Axis.Y);
+                    offset = top == 1.0f && !support.is(Blocks.SNOW) ? 0.09f : top - 1.0f + 0.01f;
+                }
+                RoomZoneRenderer.renderDoubleFloorFace(shapes, matrix, pos.getX(), pos.getY() + offset, pos.getZ(),
+                        status == 2 ? ROAD_TOWER : status == 1 ? ROAD_LARGEST : ROAD_OTHER);
             });
             town.getTownBuildings().forEach((pos, building) -> {
                 // Buildings off the road network, such as mines, get no road verdict.

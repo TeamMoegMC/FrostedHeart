@@ -21,6 +21,9 @@ package com.teammoeg.frostedheart.content.climate.block.generator;
 
 /** Shared level-to-spherical-heat-field formulas for generators. */
 public final class GeneratorHeatFieldModel {
+    /** Uniform increase in degrees Celsius for a generator with a positive base heat field. */
+    private static final int ACTIVE_FIELD_BONUS_CELSIUS = 5;
+
     /** Extra center temperature in Celsius; the boost tapers to zero at the field boundary. */
     public static final double CENTER_BOOST_CELSIUS = 5.0D;
 
@@ -42,10 +45,12 @@ public final class GeneratorHeatFieldModel {
                 + (rangeLevel - 1.0) * additionalRadiusPerLevelBlocks);
     }
 
+    /** Temperature rise at the sphere boundary, including the uniform bonus once the field produces heat. */
     public static int temperatureCelsius(double temperatureLevel, int temperaturePerLevelCelsius) {
         if (!Double.isFinite(temperatureLevel) || temperatureLevel <= 0.0) {
             return 0;
         }
-        return (int) (temperatureLevel * temperaturePerLevelCelsius);
+        double baseRise = temperatureLevel * temperaturePerLevelCelsius;
+        return baseRise >= 1 ? (int) (baseRise + ACTIVE_FIELD_BONUS_CELSIUS) : 0;
     }
 }

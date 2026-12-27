@@ -84,16 +84,28 @@ public class CUIDebugHelper {
 		if (ele instanceof UILayer layer) {
 			for (UIElement cele : layer.getElements()) {
 				if (cele.isVisible() || shift) {
+					graphics.pose().pushPose();
+					if (cele instanceof UILayer l && l.getTransform() != null) {
+						graphics.pose().mulPoseMatrix(l.getTransform());
+					}
 					CGuiHelper.drawBox(graphics, cele.getScreenX()+ x, cele.getScreenY()+ y, cele.getWidth(), cele.getHeight(), Color.HSBtoRGB((depth+2) / 6F, 1, 1), false);
+					graphics.pose().popPose();
 				}
 			}
 		}
 		// 选中的元素
 		int color = getDepthColor(depth);
 		var bound = new Rect(ele.getScreenX()+ x, ele.getScreenY()+ y, ele.getWidth(), ele.getHeight());
+
+		graphics.pose().pushPose();
+		if (ele instanceof UILayer l && l.getTransform() != null) {
+			graphics.pose().mulPoseMatrix(l.getTransform());
+		}
 		ele.renderDebug(graphics, x, y, ele.getX(), ele.getHeight(), hint, depth+1);
 		CGuiHelper.drawRect(graphics, bound, Colors.setAlpha(color, 0.1F));
 		CGuiHelper.drawBox(graphics, bound, color, false);
+		graphics.pose().popPose();
+
 		graphics.pose().popPose();
 	}
 
@@ -109,7 +121,7 @@ public class CUIDebugHelper {
 		// debug
 		list.translateZ(1200);
 		if (!list.isEmpty())
-			list.add(net.minecraft.network.chat.Component.literal(" "));
+			list.add(Component.literal(" "));
 		var ele = UILayer.hoveredEle;
 		assert ele != null;
 		var b = ele.getBounds();
@@ -117,12 +129,12 @@ public class CUIDebugHelper {
 		var color = ChatFormatting.GOLD;
 		// 标题
 		if (!ele.getTitle().getString().isBlank()) {
-			var title = net.minecraft.network.chat.Component.literal("T: ").withStyle(gray);
+			var title = Component.literal("T: ").withStyle(gray);
 			if (font.width(ele.getTitle()) > 200) {
 				var t = FormattedText.composite(font.substrByWidth(ele.getTitle(), 200), CommonComponents.ELLIPSIS).getString();
-				title.append(net.minecraft.network.chat.Component.literal(t).withStyle(color));
+				title.append(Component.literal(t).withStyle(color));
 			} else {
-				title.append(net.minecraft.network.chat.Component.empty().append(ele.getTitle()).withStyle(color));
+				title.append(Component.empty().append(ele.getTitle()).withStyle(color));
 			}
 			list.add(title);
 		}
@@ -130,38 +142,38 @@ public class CUIDebugHelper {
 		// 类名
 		String clazz = ele.getClass().getSimpleName();
 		clazz = clazz.isBlank() ? "extends " + ele.getClass().getSuperclass().getSimpleName() : clazz;
-		list.add(net.minecraft.network.chat.Component.literal("C: ")
+		list.add(Component.literal("C: ")
 				.withStyle(gray)
-				.append(net.minecraft.network.chat.Component.literal(clazz).withStyle(color)));
+				.append(Component.literal(clazz).withStyle(color)));
 		// 父元素类名
 		if (ele.getParent() != null) {
 			list.add(Lang.builder().style(gray)
 					.text("P: ")
-					.add(net.minecraft.network.chat.Component.literal(FrostedHud.tryGetTitle(ele.getParent())).withStyle(color))
+					.add(Component.literal(FrostedHud.tryGetTitle(ele.getParent())).withStyle(color))
 					.component());
 		}
 		// X 和 Y
 		list.add(Lang.builder().style(gray)
 				.text("L: x=")
-				.add(net.minecraft.network.chat.Component.literal(String.valueOf(ele.getX())).withStyle(color))
+				.add(Component.literal(String.valueOf(ele.getX())).withStyle(color))
 				.text(", y=")
-				.add(net.minecraft.network.chat.Component.literal(String.valueOf(ele.getY())).withStyle(color))
+				.add(Component.literal(String.valueOf(ele.getY())).withStyle(color))
 				.component());
 		// 在屏幕中的 X 和 Y
 		list.add(Lang.builder().style(gray)
 				.text("S: x=")
-				.add(net.minecraft.network.chat.Component.literal(String.valueOf(b.getX())).withStyle(color))
+				.add(Component.literal(String.valueOf(b.getX())).withStyle(color))
 				.text(", y=")
-				.add(net.minecraft.network.chat.Component.literal(String.valueOf(b.getY())).withStyle(color))
+				.add(Component.literal(String.valueOf(b.getY())).withStyle(color))
 				.text(", w=")
-				.add(net.minecraft.network.chat.Component.literal(String.valueOf(b.getW())).withStyle(color))
+				.add(Component.literal(String.valueOf(b.getW())).withStyle(color))
 				.text(", h=")
-				.add(net.minecraft.network.chat.Component.literal(String.valueOf(b.getH())).withStyle(color))
+				.add(Component.literal(String.valueOf(b.getH())).withStyle(color))
 				.component());
 		// 开启和可见
-		list.add(net.minecraft.network.chat.Component.empty()
-				.append(net.minecraft.network.chat.Component.literal("Enable" ).withStyle(ele.isEnabled() ? ChatFormatting.GREEN : ChatFormatting.RED))
-				.append(net.minecraft.network.chat.Component.literal(" | "))
+		list.add(Component.empty()
+				.append(Component.literal("Enable" ).withStyle(ele.isEnabled() ? ChatFormatting.GREEN : ChatFormatting.RED))
+				.append(Component.literal(" | "))
 				.append(Component.literal("Visible").withStyle(ele.isVisible() ? ChatFormatting.GREEN : ChatFormatting.RED)));
 		UILayer.hoveredEle = null;
 	}

@@ -20,9 +20,10 @@
 package com.teammoeg.frostedheart.mixin.client.stratadrill;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.teammoeg.frostedheart.content.stratadrill.StrataDrillAssembly;
-import com.teammoeg.frostedheart.content.stratadrill.client.StrataDrillHands;
-import com.teammoeg.frostedheart.content.stratadrill.client.StrataDrillHeldRenderer;
+import com.teammoeg.frostedheart.content.handheld.firearms.client.FirstPersonRenderer;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillAssembly;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.client.StrataDrillHands;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.client.StrataDrillHeldRenderer;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
@@ -38,7 +39,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Two narrow holder-aware adapters, leaving the vanilla render pass, model and other items alone. */
+/** The drill adapters and the shared, pass-filtered first-person draw. */
 @Mixin(ItemInHandRenderer.class)
 public class ItemInHandRendererMixin_StrataDrill {
     @Shadow private ItemStack offHandItem;
@@ -57,11 +58,13 @@ public class ItemInHandRendererMixin_StrataDrill {
     // Do not move this to RenderHandEvent or HEAD; those can run ahead of the pass filter.
     @Inject(method = "renderArmWithItem", at = @At(value = "INVOKE",
             target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", ordinal = 0), cancellable = true)
-    private void fh$strataFirstPerson(AbstractClientPlayer player, float partialTick, float pitch, InteractionHand hand,
+    private void fh$handheldFirstPerson(AbstractClientPlayer player, float partialTick, float pitch, InteractionHand hand,
                                     float swing, ItemStack stack, float equip, PoseStack poses,
                                     MultiBufferSource buffers, int light, CallbackInfo callback) {
         if (StrataDrillHands.firstPerson(player, hand, stack, this.offHandItem, partialTick, equip,
-                poses, buffers, light)) {
+                poses, buffers, light)
+                || FirstPersonRenderer.firstPerson(player, hand, stack, this.offHandItem,
+                        partialTick, equip, poses, buffers, light)) {
             callback.cancel();
         }
     }

@@ -21,7 +21,6 @@ package com.teammoeg.frostedheart.content.town.network;
 
 import java.util.function.Supplier;
 
-import com.teammoeg.chorda.network.CMessage;
 import com.teammoeg.frostedheart.content.town.observation.TownOperationalStatus;
 import com.teammoeg.frostedheart.content.town.observation.TownOperationalStatusClientCache;
 
@@ -30,25 +29,28 @@ import net.minecraftforge.network.NetworkEvent;
 
 public class TownOperationalStatusResponsePacket implements TownViewPacket {
     private final TownOperationalStatus status;
+    private final boolean canEditSeal;
 
-    public TownOperationalStatusResponsePacket(TownOperationalStatus status) {
+    public TownOperationalStatusResponsePacket(TownOperationalStatus status, boolean canEditSeal) {
         this.status = status;
+        this.canEditSeal = canEditSeal;
     }
 
     public TownOperationalStatusResponsePacket(FriendlyByteBuf buffer) {
-        this.status = TownOperationalStatusPacketCodec.read(buffer);
+        this(TownOperationalStatusPacketCodec.read(buffer), buffer.readBoolean());
     }
 
     @Override
     public void encode(FriendlyByteBuf buffer) {
         TownOperationalStatusPacketCodec.write(buffer, status);
+        buffer.writeBoolean(canEditSeal);
     }
 
     @Override
     public void handle(Supplier<NetworkEvent.Context> context) {
         context.get().enqueueWork(() -> {
             if (!com.teammoeg.frostedheart.content.town.client.TownClientUpdates.canApply(context.get().getNetworkManager())) return;
-            TownOperationalStatusClientCache.accept(status);
+            TownOperationalStatusClientCache.accept(status, canEditSeal);
         });
         context.get().setPacketHandled(true);
     }

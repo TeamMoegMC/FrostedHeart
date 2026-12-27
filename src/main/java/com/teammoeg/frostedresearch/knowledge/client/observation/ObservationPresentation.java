@@ -61,7 +61,7 @@ public final class ObservationPresentation {
         if (knownNumber(o, "year") && knownNumber(o, "month") && knownNumber(o, "day")) {
             Component date = t("observation.date", integer(o, "year"), integer(o, "month"), integer(o, "day"));
             String period = string(o, "time_period");
-            if (!period.isEmpty()) date = date.copy().append(" · ").append(named("period", period));
+            if (!period.isEmpty()) date = date.copy().append("  ").append(named("period", period));
             lines.add(date);
         } else if (o.type() != Observation.Type.ITEM || !dimension.isEmpty()) lines.add(t("observation.date_unknown"));
         String climate = string(o, "climate"), temperature = string(o, "temperature_type");

@@ -1,0 +1,6 @@
+{
+  "parent": "frostedheart:block/weather_forecaster",
+  "textures": {
+    "indicator": "minecraft:block/redstone_block"
+  }
+}

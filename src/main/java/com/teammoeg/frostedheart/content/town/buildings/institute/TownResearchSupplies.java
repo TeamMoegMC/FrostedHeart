@@ -21,18 +21,12 @@ package com.teammoeg.frostedheart.content.town.buildings.institute;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
 import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionType;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActionResults;
-import com.teammoeg.frostedheart.content.town.resource.action.TownResourceActions;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
 import com.teammoeg.frostedresearch.knowledge.labor.ResearchSupplies;
 
@@ -68,34 +62,22 @@ public final class TownResearchSupplies implements ResearchSupplies {
 
     @Override
     public boolean take(List<ProjectRequirement.Material> items, List<Double> amounts) {
-        Map<ItemStackResourceKey, Double> stock = new HashMap<>(town.getResourceHolder().getAllItems());
-        List<ItemStackResourceKey> order = new ArrayList<>(stock.keySet());
-        // A stable order keeps repeated days drawing from the same stacks.
+        var holder = town.getResourceHolder();
+        List<ItemStackResourceKey> order = new ArrayList<>(holder.getAllItems().keySet());
         order.sort(Comparator.comparing((ItemStackResourceKey key) -> BuiltInRegistries.ITEM.getKey(key.getItem()).toString())
                 .thenComparing(key -> String.valueOf(key.getCompoundTag())));
-        List<Map.Entry<ItemStackResourceKey, Double>> plan = new ArrayList<>();
-        for (int i = 0; i < items.size(); i++) {
-            double wanted = amounts.get(i);
-            if (!(wanted > TeamTownResourceHolder.DELTA)) continue;
-            for (ItemStackResourceKey key : order) {
-                if (wanted <= TeamTownResourceHolder.DELTA) break;
-                double held = stock.getOrDefault(key, 0.0);
-                if (held <= TeamTownResourceHolder.DELTA || !items.get(i).matches(key.toItemStack())) continue;
-                double used = Math.min(held, wanted);
-                stock.put(key, held - used);
-                plan.add(Map.entry(key, used));
-                wanted -= used;
+        try (var tx = holder.openTransaction()) {
+            for (int i = 0; i < items.size(); i++) {
+                double wanted = amounts.get(i);
+                for (var key : order) {
+                    if (wanted <= TeamTownResourceHolder.DELTA) break;
+                    if (items.get(i).matches(key.toItemStack()))
+                        wanted -= holder.extract(key, wanted).amount();
+                }
+                if (wanted > TeamTownResourceHolder.DELTA) return false;
             }
-            if (wanted > TeamTownResourceHolder.DELTA) return false;
+            tx.commit();
+            return true;
         }
-        for (Map.Entry<ItemStackResourceKey, Double> use : plan) {
-            TownResourceActionResults.ItemResourceActionResult result = town.getActionExecutorHandler().execute(
-                    new TownResourceActions.ItemResourceAction(use.getKey().toItemStack(), ResourceActionType.COST,
-                            use.getValue(), ResourceActionMode.MAXIMIZE));
-            if (result.modifiedAmount() + TeamTownResourceHolder.DELTA < use.getValue())
-                FHMain.LOGGER.warn("Research labor took {} of {} {} that the warehouse listed", result.modifiedAmount(),
-                        use.getValue(), BuiltInRegistries.ITEM.getKey(use.getKey().getItem()));
-        }
-        return true;
     }
 }

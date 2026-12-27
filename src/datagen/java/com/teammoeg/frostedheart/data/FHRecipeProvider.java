@@ -44,6 +44,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.TagKey;
 import org.apache.poi.ss.usermodel.Cell;
 import com.teammoeg.frostedheart.content.climate.data.*;
+import com.teammoeg.frostedheart.content.climate.thermal.mesh.BlockFace;
 import com.teammoeg.frostedresearch.FRContents;
 import com.yanny.age.stone.subscribers.ItemSubscriber;
 import net.mehvahdjukaar.supplementaries.Supplementaries;
@@ -51,6 +52,8 @@ import net.mehvahdjukaar.supplementaries.reg.ModRegistry;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
@@ -319,9 +322,16 @@ public class FHRecipeProvider extends RecipeProvider {
 	private static void materialTransitions(Workbook book, Consumer<FinishedRecipe> out) {
 		ExcelHelper.forEachRowExcludingHeaders(book, row -> {
 			String block = materialText(row, "block");
-			if (block.isEmpty()) return; // Empty rows and the field guide have no block definition.
+			if (block.isEmpty()) {
+				return; // Empty rows and the field guide have no block definition.
+			}
 			String id = materialText(row, "recipe_id");
-			if (id.isEmpty()) throw new IllegalArgumentException("Missing recipe_id for material " + block);
+			if (id.isEmpty()) {
+				throw new IllegalArgumentException("Missing recipe_id for material " + block);
+			}
+			if ("minecraft/snow".equals(id)) {
+				return;
+			}
 			var data = new StateTransitionData(materialState(block),
 					ExcelHelper.getCellValueAsBoolean(row.get("all_states")),
 					materialNumber(row, "capacity_j_per_k", Double.NaN),
@@ -330,6 +340,42 @@ public class FHRecipeProvider extends RecipeProvider {
 					materialEdge(row, "heating"), materialEdge(row, "cooling"));
 			out.accept(data.toFinished(FHMain.rl("state_transition/" + id)));
 		});
+		emitSnowLayerTransitions(out);
+	}
+
+	private static void emitSnowLayerTransitions(Consumer<FinishedRecipe> out) {
+		for (int layers = 1; layers <= 8; layers++) {
+			BlockState sourceState = Blocks.SNOW.defaultBlockState()
+					.setValue(SnowLayerBlock.LAYERS, layers);
+			BlockState targetState = layers == 1
+					? Blocks.AIR.defaultBlockState()
+					: Blocks.SNOW.defaultBlockState()
+							.setValue(SnowLayerBlock.LAYERS, layers - 1);
+			double sideConductance = 0.225D * layers;
+			Map<BlockFace, Double> faceConductance = Map.of(
+					BlockFace.POSITIVE_Y, 1.5D,
+					BlockFace.NEGATIVE_Y, 0.15D,
+					BlockFace.NEGATIVE_Z, sideConductance,
+					BlockFace.POSITIVE_Z, sideConductance,
+					BlockFace.POSITIVE_X, sideConductance,
+					BlockFace.NEGATIVE_X, sideConductance);
+			StateTransitionData.Edge heating = new StateTransitionData.Edge(
+					targetState,
+					0.0D,
+					4_500.0D,
+					StateTransitionData.WorldConditions.NONE,
+					StateTransitionData.Effect.NONE);
+			StateTransitionData data = new StateTransitionData(
+					sourceState,
+					false,
+					90.0D * layers,
+					4_500.0D * (8 - layers),
+					0.30D,
+					heating,
+					null,
+					faceConductance);
+			out.accept(data.toFinished(FHMain.rl("state_transition/minecraft/snow_layer_" + layers)));
+		}
 	}
 
 	private static StateTransitionData.Edge materialEdge(Map<String, Cell> row, String direction) {

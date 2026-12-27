@@ -42,6 +42,10 @@ public class ClientClimateData {
      * The climate hour at which the next snow or storm at the player starts, from WorldClimate.getNextSnowStartHour, or -1.
      */
     public static long nextSnowStartHour = -1;
+    /**
+     * Whether at least one climate packet for the current session has populated the client climate fields.
+     */
+    public static boolean synced = false;
 
     public static void clear() {
         secs = 0;
@@ -55,6 +59,7 @@ public class ClientClimateData {
         climateTemperatureC = 0;
         lastSnowEndHour = -1;
         nextSnowStartHour = -1;
+        synced = false;
     }
 
     public static long getDate() {

@@ -1,0 +1,209 @@
+package com.teammoeg.frostedheart.content.plc;
+
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.gametest.GameTestHolder;
+import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+import java.util.List;
+
+/** Exercise disk state independently of configuration import and client sync. */
+@GameTestHolder("frostedheart_plc")
+@PrefixGameTestTemplate(false)
+public final class PlcPersistenceGameTests {
+    private static Plc start(GameTestHelper h, BlockPos pos, String code) {
+        var level = h.getLevel();
+        level.setBlockAndUpdate(pos, FHBlocks.PLC.get().defaultBlockState());
+        var plc = (Plc) level.getBlockEntity(pos);
+        var config = new CompoundTag();
+        config.putString("code", code);
+        config.putInt("budget", 8);
+        config.put("s0", new ItemStack(Items.COPPER_INGOT).save(new CompoundTag()));
+        plc.apply(config);
+        plc.control(PlcMenu.RUN);
+        return plc;
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 600)
+    public static void unloadInsideLoop(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 2, 2)).east(1024);
+        int x = pos.getX() >> 4, z = pos.getZ() >> 4;
+        level.setChunkForced(x, z, true);
+        Plc original = start(h, pos, """
+                scans = (scans ?? 0) + 1;
+                data = [2, 3];
+                function sum() {
+                  let n = 0;
+                  for (let v of data) { n += v; yield; }
+                  return n;
+                }
+                total = sum();
+                """);
+        for (int i = 0; i < 6 && original.stop != Plc.Stop.YIELD; i++) original.tick();
+        original.control(PlcMenu.PAUSE);
+        h.runAfterDelay(5, () -> level.setChunkForced(x, z, false));
+        h.startSequence().thenWaitUntil(() -> h.assertTrue(original.isRemoved() && !level.hasChunkAt(pos)
+                && level.getChunkSource().getChunkNow(x, z) == null, "Waiting for PLC chunk unload"))
+                .thenExecute(() -> {
+                    level.setChunkForced(x, z, true);
+                    try {
+                        Plc fresh = (Plc) level.getBlockEntity(pos);
+                        h.assertTrue(fresh != null && fresh != original && fresh.paused()
+                                && fresh.stop == Plc.Stop.YIELD && fresh.lastLine == original.lastLine,
+                                "Suspended PLC did not reload at yield");
+                        fresh.control(PlcMenu.RUN);
+                        int yields = 0;
+                        for (int i = 0; i < 10 && fresh.stop != Plc.Stop.END; i++) {
+                            fresh.tick();
+                            if (fresh.stop == Plc.Stop.YIELD) yields++;
+                        }
+                        h.assertTrue(yields == 1 && fresh.getExecutionData().getInt("total") == 5
+                                && fresh.getExecutionData().getInt("scans") == 1, "Loop replayed or lost locals");
+                    } finally {
+                        level.removeBlock(pos, false);
+                        level.setChunkForced(x, z, false);
+                    }
+                }).thenSucceed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 40)
+    public static void resumePendingOutputsAndFlushWhilePaused(GameTestHelper h) {
+        Plc plc = start(h, h.absolutePos(new BlockPos(2, 2, 2)), """
+                PIN[0] = 4;
+                write('east', 'first');
+                yield;
+                PIN[0] = 13;
+                write('east', 'second');
+                n = 1; n++; n++; n++; n++; n++;
+                n++;
+                """);
+        plc.tick();
+        plc.tick();
+        h.assertTrue(plc.stop == Plc.Stop.BUDGET, "Expected uncommitted writes");
+        plc.faces.receive(Direction.UP, "remote", h.getLevel().getGameTime());
+        plc.load(plc.saveWithoutMetadata());
+        long next = h.getLevel().getGameTime() + 1;
+        h.assertTrue(plc.signal(0) >> 4 == 4 && plc.faces.output(Direction.EAST, next).equals("first"),
+                "Reload published drafts");
+        plc.tick();
+        h.assertTrue(plc.stop == Plc.Stop.END && plc.getExecutionData().getInt("n") == 7
+                && plc.faces.output(Direction.EAST, next).equals("second"), "Draft or progress lost");
+        plc.control(PlcMenu.PAUSE);
+        plc.load(plc.saveWithoutMetadata());
+        h.assertTrue(plc.signal(0) >> 4 == 4, "Reload skipped the output interval");
+        h.runAfterDelay(6, () -> {
+            h.assertTrue(plc.signal(0) >> 4 == 13, "Paused PLC lost its queued update");
+            h.assertTrue(plc.call("read", List.of(StringTag.valueOf("up")))
+                    .getAsString().equals("remote"), "Last display message lost");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 40)
+    public static void executionStateStaysOnServer(GameTestHelper h) {
+        Plc plc = start(h, h.absolutePos(new BlockPos(2, 2, 2)),
+                "counter = 42; PIN[0] = 12; write('east', 'draft'); yield;");
+        plc.getExecutionData().putString("payload", "雪".repeat(24000));
+        for (int i = 0; i < 3; i++) {
+            plc.control(PlcMenu.STEP);
+            plc.tick();
+        }
+        var disk = plc.saveWithoutMetadata();
+        h.assertTrue(disk.getByteArray("state").length > 40000 && disk.contains("ports")
+                && disk.getByteArray("pending").length > 0, "Expected suspended VM and draft outputs on disk");
+        var update = plc.getUpdatePacket().getTag();
+        h.assertTrue(plc.getUpdateTag().isEmpty() && (update == null || update.isEmpty()),
+                "Chunk or block update included PLC data");
+        var inventory = FakePlayerFactory.getMinecraft(h.getLevel()).getInventory();
+        var menu = new PlcMenu(1, inventory, plc);
+        h.assertTrue(menu.initialDraft().equals(plc.config) && menu.error().isEmpty()
+                && menu.output(0) == 0 && menu.stop() == Plc.Stop.STEP, "Menu exposed more than configuration and status");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 40)
+    public static void stepAndReapply(GameTestHelper h) {
+        Plc plc = start(h, h.absolutePos(new BlockPos(2, 2, 2)), "n = 1; n++; n++;");
+        plc.control(PlcMenu.STEP);
+        plc.tick();
+        plc.load(plc.saveWithoutMetadata());
+        h.assertTrue(plc.paused() && plc.stop == Plc.Stop.STEP, "Lost step boundary");
+        plc.control(PlcMenu.STEP);
+        plc.tick();
+        h.assertTrue(plc.getExecutionData().getInt("n") == 2, "Replayed first step");
+        plc.apply(plc.config);
+        plc.load(plc.saveWithoutMetadata());
+        h.assertTrue(plc.paused() && plc.stop == Plc.Stop.NONE && !plc.getExecutionData().contains("n"),
+                "Reapplying the same source retained execution state");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", timeoutTicks = 40)
+    public static void completedScansAndLegacySave(GameTestHelper h) {
+        Plc plc = start(h, h.absolutePos(new BlockPos(2, 2, 2)), "let count = (count ?? 0) + 1;");
+        plc.tick();
+        String text = "雪".repeat(24000);
+        plc.getExecutionData().putString("longText", text);
+        var disk = plc.saveWithoutMetadata();
+        plc.tick();
+        plc.load(disk);
+        h.assertTrue(!plc.paused() && plc.getExecutionData().getInt("count") == 1
+                && text.equals(plc.getExecutionData().getString("longText")), "Globals lost or snapshot mutated");
+        plc.tick();
+        h.assertTrue(plc.getExecutionData().getInt("count") == 2, "Next scan lost count");
+        plc.control(PlcMenu.RESET);
+        h.assertTrue(plc.paused() && !plc.getExecutionData().contains("count"), "Reset retained globals");
+        var legacy = new CompoundTag();
+        legacy.put("plc", disk.getCompound("plc"));
+        plc.load(legacy);
+        plc.tick();
+        h.assertTrue(plc.getExecutionData().getInt("count") == 1, "Legacy PLC did not start normally");
+        h.succeed();
+    }
+
+    /** Run with the existing persistence test phases, retaining the seed world on the read run. */
+    @GameTestHolder("frostedheart_plc_restart")
+    @PrefixGameTestTemplate(false)
+    public static final class Restart {
+        @GameTest(template = "phase0a_empty", timeoutTicks = 200)
+        public static void resumeClosureAfterRestart(GameTestHelper h) {
+            var pos = new BlockPos(2048, 120, 2048);
+            var level = h.getLevel();
+            level.getChunkAt(pos);
+            if ("seed".equals(System.getProperty("frostedheart.persistenceTestPhase"))) {
+                Plc plc = start(h, pos, """
+                        runs = (runs ?? 0) + 1;
+                        function make(n) { return x => { n += x; yield; return n; }; }
+                        callbacks = [make(1)];
+                        PIN[0] = 7;
+                        total = callbacks[0](2) + callbacks[0](3);
+                        """);
+                for (int i = 0; i < 6 && plc.stop != Plc.Stop.YIELD; i++) plc.tick();
+                plc.control(PlcMenu.PAUSE);
+                h.assertTrue(plc.stop == Plc.Stop.YIELD && plc.signal(0) >> 4 == 7, "Seed failed " + plc.error);
+            } else {
+                Plc plc = (Plc) level.getBlockEntity(pos);
+                h.assertTrue(plc != null && plc.paused() && plc.stop == Plc.Stop.YIELD
+                        && plc.signal(0) >> 4 == 7, "Missing PLC or output after restart");
+                plc.control(PlcMenu.RUN);
+                int yields = 0;
+                for (int i = 0; i < 8 && plc.stop != Plc.Stop.END; i++) {
+                    plc.tick();
+                    if (plc.stop == Plc.Stop.YIELD) yields++;
+                }
+                h.assertTrue(yields == 1 && plc.getExecutionData().getInt("total") == 9
+                        && plc.getExecutionData().getInt("runs") == 1, "Lost closure or replayed call " + plc.error);
+            }
+            h.succeed();
+        }
+    }
+}

@@ -1,8 +1,8 @@
 # 冰霜洞穴：第二版当前实现
 
-- Status: `Partial`（本轮条带、大小晶体与矿量修订已实现，定向测试、矿量采样和实际客户端观察已完成，最终试玩验收开放；历史结果分节保留）
-- Last verified: `2026-10-22`
-- Scope: `the_winter_rescue:ice_caves` 的覆冰、地下冰湖、大型冰体、薄冰陷阱、晶体、功能冰锥及既有温泉接口
+- Status: `Partial`（初始裂纹和岩壁薄冰柱已核对源码与整合包配置，普通世界观感和频率待试玩。其余内容保留各轮验证记录）
+- Last verified: `2026-12-12`（初始裂纹与岩壁薄冰柱）
+- Scope: `the_winter_rescue:ice_caves` 的覆冰、地下冰湖、大型冰体、岩壁薄冰柱、薄冰陷阱、晶体、功能冰锥及既有温泉接口
 - Code anchors: [`FHFeatures`](../../src/main/java/com/teammoeg/frostedheart/content/world/FHFeatures.java)、`IceCaveSurfaceFeature.place`、`IceCaveIceBlobFeature.place`、`IceCaveLargeIceFeature.place`、`IceCaveSpikeFeature.place`、`IceCaveTrapFeature.tryPlace`、`IceCaveDecorationFeature.place`、`IceCaveSmallCrystalFeature.place` / `tryPlace`、`IceCaveSpringFeature.place`、`IcicleFeature.placeCaveIcicle`、`IceCaveTerrain`、`IceCaveIceBody`
 - Data anchors: TWR [`worldgen/biome/ice_caves.json`](../../../TheWinterRescue/kubejs/data/the_winter_rescue/worldgen/biome/ice_caves.json)、[`worldgen/placed_feature/cave/`](../../../TheWinterRescue/kubejs/data/the_winter_rescue/worldgen/placed_feature/cave/)
 
@@ -20,12 +20,13 @@ TWR `ice_caves.json` 的 `features` 按原版 `GenerationStep.Decoration` 执行
 | `6 / UNDERGROUND_ORES` | 冰洞专属矿物、普通岩石与原版矿物；全局 biome modifier 还可加入通用矿物 |
 | `7 / UNDERGROUND_DECORATION` | `minecraft:ore_infested` |
 | `8 / FLUID_SPRINGS` | 原版普通水、熔岩泉 |
-| `9 / VEGETAL_DECORATION` | `minecraft:glow_lichen` → `ice_cave_surface` → `ice_cave_ice_blob` → `ice_cave_large_ice` → `ice_cave_spike` → `ice_cave_trap` → `ice_cave_decoration` → `ice_cave_small_crystal` |
+| `9 / VEGETAL_DECORATION` | `minecraft:glow_lichen` → `ice_cave_thin_ice_column` → `ice_cave_surface` → `ice_cave_ice_blob` → `ice_cave_large_ice` → `ice_cave_spike` → `ice_cave_trap` → `ice_cave_decoration` → `ice_cave_small_crystal` |
 
 因此先保留温泉和矿体，再处理整体覆冰、宏观冰体、陷阱，最后放晶体及下垂冰锥。下表注册 ID 均以 `frostedheart:` 为前缀，placed feature 以 `the_winter_rescue:cave/` 为前缀，同名 JSON 内嵌 configured feature。大型冰体使用 `LargeDripstoneConfiguration.CODEC`，其余景观 feature 使用 `NoneFeatureConfiguration.CODEC`。
 
 | ID / placed feature 文件 | 每区块配置尝试 | 起点 Y，单位为方块坐标 |
 |---|---:|---|
+| `ice_cave_thin_ice_column` / `ice_cave_thin_ice_column.json` | `6` | 均匀 `-48..60`，另有 `in_square`、`biome` |
 | `ice_cave_surface` / `ice_cave_surface.json` | `placement: []`，整区块扫描一次 | 不以单一起点 Y 决定覆冰范围 |
 | `ice_cave_ice_blob` / `ice_cave_ice_blob.json` | `12` | 均匀 `-48..60`，含两端；另有 `in_square`、`biome` |
 | `ice_cave_large_ice` / `ice_cave_large_ice.json` | `10` | 同上 |
@@ -62,6 +63,14 @@ TWR `ice_caves.json` 的 `features` 按原版 `GenerationStep.Decoration` 执行
 | `L>0.62` | `minecraft:packed_ice` |
 
 这是连续片区初始参数，目标为约 `80%` 薄冰、`20%` 稳定冰；阈值不是已测比例，也不保证每湖都有完整安全路线。宏观冰体不接受薄冰或流体占位，完整候选碰到它们会放弃；稳定冰可以作支撑或变成另一稳定冰，不能据此挖穿湖面。
+
+### 薄冰的初始裂纹
+
+生成的完整薄冰复用 `ThinIceBlock.CRACK`。初始带裂纹的概率为 `60%`，裂纹 `1`、`2`、`3` 各占 `20%`，完整 `0` 占 `40%`。同一陷阱盖、同一岩壁柱各抽一次，全体共享。湖面与表面条带按世界种子和水平 `64×64` 格区域取裂纹等级。两区等级相同可以连成一片，等级不同时交界留一格普通冰，因此跨区块相连的表面薄冰初始等级一致。之后各格按既有薄冰行为受踩踏、冲击和温度影响。代码入口为 [IceCaveThinIce](../../src/main/java/com/teammoeg/frostedheart/content/world/features/IceCaveThinIce.java)。
+
+### 岩壁薄冰柱
+
+[`IceCaveThinIceColumnFeature`](../../src/main/java/com/teammoeg/frostedheart/content/world/features/IceCaveThinIceColumnFeature.java) 从洞内空气沿水平方向在最多六格内找岩壁，生成高度均匀 `4..16` 格、圆形截面直径均匀 `4..8` 格的竖柱。柱体在矿物之后、覆冰之前放置。它只替换柱形范围内合格的天然岩石，保留原洞内空气和矿格，依岩壁实际形状露出；至少四层须有朝洞内暴露的柱面才放置。柱材使用完整薄冰，露出的可踩部位会像其他薄冰一样因踩踏或落地冲击继续开裂。
 
 ## 壁内团状冰、大型冰柱与小型实体冰刺
 
@@ -111,7 +120,7 @@ TWR `ice_caves.json` 的 `features` 按原版 `GenerationStep.Decoration` 执行
 
 放置前检查完整坑盖、空腔及外部支撑：每列上方两格为空气；改动体积为自然地基、实体冰或 `forge:ores` 矿格，实际三维群系为 `ice_caves`、当前 worldgen 邻域可写，且避开温泉和干岸；每层水平四侧及下方无流体并有坚固承托面。下层洞穴、水、结构或薄冰会使候选整体放弃，不留半座坑。空腔范围内的矿格随岩体一同挖除，外部侧壁和坑底矿格保留；这与覆冰和大型冰体的保矿路径不同，避免在富矿岩体中几乎无法形成完整陷阱。
 
-仅几何检查成功后抽一次 `random.nextInt(5)==0`：`20%` 概率把整座空腔填普通源水，另 `80%` 填空气，再统一盖 `frostedheart:thin_ice`。不是逐格抽水，也不是仅坑底积水。后续候选不能把已有薄冰/空腔当自然地基挖开。
+几何检查成功后抽一次 `random.nextInt(5)==0`，以 `20%` 概率把整座空腔填普通源水，另 `80%` 填空气。坑口统一盖 `frostedheart:thin_ice`，整座盖共享一次初始裂纹抽样。后续候选绕开已生成的薄冰和空腔。
 
 薄冰继续使用既有机械和热相变行为，没有新破碎机制。断裂、邻水转水及运行时冻融以[气候系统入口](../climate/README.md)和 `ThinIceBlock` 为准；初始干湿比例不保证运行中永远不变。
 

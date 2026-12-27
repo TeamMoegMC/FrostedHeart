@@ -39,7 +39,7 @@ public class HUDDialog implements IScenarioDialog{
 	}
 	public void render(GuiGraphics matrixStack, int mouseX, int mouseY, float partialTicks) {
 		//AbstractGui.fill(matrixStack, 0, 0, width, height, 0xffffffff);
-		getPrimary().render(new RenderParams(this,matrixStack,mouseX,mouseY,partialTicks));
+		getPrimary().render(new RenderParams(matrixStack, partialTicks));
 	}
 	@Override
 	public void tickDialog() {
@@ -59,6 +59,7 @@ public class HUDDialog implements IScenarioDialog{
 
 	@Override
 	public void closeDialog() {
+		primary.close();
 		ClientScene.INSTANCE.dialog=null;
 		ClientScene.INSTANCE.onTransitionComplete.setFinished();
 	}

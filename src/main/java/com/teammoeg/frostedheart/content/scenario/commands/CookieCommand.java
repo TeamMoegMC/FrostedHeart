@@ -18,6 +18,7 @@
  */
 
 package com.teammoeg.frostedheart.content.scenario.commands;
+import com.teammoeg.chorda.kscript.ScriptValues;
 
 import java.util.ArrayList;
 
@@ -36,11 +37,11 @@ public class CookieCommand {
 	public void setCookie(ScenarioCommandContext runner,@Param("k")String key,@Param("exp")String exp,@Param("var")String var,@Param("str")String str) {
 		CompoundTag tag=(CompoundTag) runner.context().getCommandData().computeIfAbsent("set_cookie", t->new CompoundTag());
 		if (var != null) {
-			tag.put(key, runner.context().getVarData().evalPath(var));
+			tag.put(key, java.util.Objects.requireNonNullElseGet(runner.value(var), ScriptValues::nil));
         } else if (str != null) {
         	tag.putString(key, str);
         } else {
-            tag.putDouble(key, runner.eval(exp));
+            tag.put(key, java.util.Objects.requireNonNullElseGet(runner.value(exp), ScriptValues::nil));
         }
 			
 	}
@@ -60,8 +61,8 @@ public class CookieCommand {
 	public void requestCookie(ScenarioCommandContext runner) {
 		Object obj= runner.context().getCommandData().remove("get_cookie");
 		if(obj instanceof ArrayList tag) {
-			FHNetwork.INSTANCE.sendPlayer((ServerPlayer) runner.context().player(), new S2CRequestCookieMessage(runner.thread().getRunId(),tag));
 			runner.thread().setStatus(RunStatus.WAITNETWORK);
+			FHNetwork.INSTANCE.sendPlayer((ServerPlayer) runner.context().player(), new S2CRequestCookieMessage(runner.thread().responseId(),tag));
 		}
 	}
 	

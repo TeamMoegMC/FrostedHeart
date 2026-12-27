@@ -23,7 +23,8 @@ import com.teammoeg.chorda.client.cui.base.UIElement;
 import com.teammoeg.chorda.client.cui.base.UILayer;
 import com.teammoeg.chorda.text.Components;
 import com.teammoeg.frostedheart.content.ui.archive.ArchiveCategory;
-import com.teammoeg.frostedheart.content.ui.tips.TipHelper;
+import com.teammoeg.frostedheart.content.ui.tips.ServerTipHelper;
+
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 
@@ -188,7 +189,7 @@ public class CategoryHelper {
                 main.add(new Entry(main, ele.getTitle()) {
                     @Override
                     public String getIdentifier() {
-                        return TipHelper.randomString();
+                        return ServerTipHelper.randomString();
                     }
                 });
             }

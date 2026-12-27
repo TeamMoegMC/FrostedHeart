@@ -22,13 +22,22 @@ package com.teammoeg.frostedheart.content.climate.thermal.radiation.minecraft;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.RadiationService;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.RadiationService.MutableTrace;
 import com.teammoeg.frostedheart.content.climate.thermal.radiation.RadiationService.TraceStatus;
-import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPageManager;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.SectionResidencyManager;
+import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.ThermalSectionTracker;
 
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CarpetBlock;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
@@ -36,10 +45,15 @@ import java.util.Objects;
 
 /** Loaded-only block-grid DDA and physical-source radiation revision table. */
 public final class MinecraftRadiationOcclusion implements RadiationService.OcclusionTracer {
+    public static final byte OCCLUSION_TRANSPARENT = 0;
+    public static final byte OCCLUSION_BOTTOM_HALF = 1;
+    public static final byte OCCLUSION_TOP_HALF = 2;
+    public static final byte OCCLUSION_FULL_OPAQUE = 3;
+
     private static final double TIE_EPSILON = 1.0e-12D;
 
     private final ServerLevel level;
-    private final MinecraftPageManager pages;
+    private final SectionResidencyManager residency;
     private final int maximumTrackedSections;
     private final Long2LongOpenHashMap sectionRevisions =
             new Long2LongOpenHashMap();
@@ -50,11 +64,11 @@ public final class MinecraftRadiationOcclusion implements RadiationService.Occlu
 
     public MinecraftRadiationOcclusion(
             ServerLevel level,
-            MinecraftPageManager pages,
+            SectionResidencyManager residency,
             int maximumTrackedSections
     ) {
         this.level = Objects.requireNonNull(level, "level");
-        this.pages = Objects.requireNonNull(pages, "pages");
+        this.residency = Objects.requireNonNull(residency, "residency");
         if (maximumTrackedSections <= 0) {
             throw new IllegalArgumentException("maximumTrackedSections must be positive");
         }
@@ -104,9 +118,9 @@ public final class MinecraftRadiationOcclusion implements RadiationService.Occlu
         int targetBlockX = floorInt(targetX);
         int targetBlockY = floorInt(targetY);
         int targetBlockZ = floorInt(targetZ);
-        int stepX = Integer.signum(Double.compare(deltaX, 0.0D));
-        int stepY = Integer.signum(Double.compare(deltaY, 0.0D));
-        int stepZ = Integer.signum(Double.compare(deltaZ, 0.0D));
+        int stepX = deltaX > 0.0D ? 1 : (deltaX < 0.0D ? -1 : 0);
+        int stepY = deltaY > 0.0D ? 1 : (deltaY < 0.0D ? -1 : 0);
+        int stepZ = deltaZ > 0.0D ? 1 : (deltaZ < 0.0D ? -1 : 0);
         double tDeltaX = stepX == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0D / deltaX);
         double tDeltaY = stepY == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0D / deltaY);
         double tDeltaZ = stepZ == 0 ? Double.POSITIVE_INFINITY : Math.abs(1.0D / deltaZ);
@@ -132,9 +146,10 @@ public final class MinecraftRadiationOcclusion implements RadiationService.Occlu
             return;
         }
 
+        double tEnter = 0.0D;
         for (int steps = 0; steps < maximumSteps; steps++) {
             double next = Math.min(tMaxX, Math.min(tMaxY, tMaxZ));
-            if (!Double.isFinite(next)) {
+            if (!Double.isFinite(next) || next >= 1.0D - TIE_EPSILON) {
                 result.finish(TraceStatus.VISIBLE);
                 return;
             }
@@ -150,6 +165,8 @@ public final class MinecraftRadiationOcclusion implements RadiationService.Occlu
                 blockZ += stepZ;
                 tMaxZ += tDeltaZ;
             }
+            tEnter = next;
+            double cellExitT = Math.min(1.0D, Math.min(tMaxX, Math.min(tMaxY, tMaxZ)));
             int nextSectionX = blockX >> 4;
             int nextSectionY = blockY >> 4;
             int nextSectionZ = blockZ >> 4;
@@ -168,7 +185,9 @@ public final class MinecraftRadiationOcclusion implements RadiationService.Occlu
                     return;
                 }
             }
-            BlockStatus status = blockStatus(blockX, blockY, blockZ);
+            double yEnter = sourceY + deltaY * Math.min(1.0D, tEnter);
+            double yExit = sourceY + deltaY * cellExitT;
+            BlockStatus status = blockStatus(blockX, blockY, blockZ, yEnter, yExit);
             if (status == BlockStatus.OCCLUDED) {
                 result.finish(TraceStatus.BLOCKED);
                 return;
@@ -243,8 +262,8 @@ public final class MinecraftRadiationOcclusion implements RadiationService.Occlu
                 && sectionRevisions.size() >= maximumTrackedSections) {
             return RadiationService.NO_SECTION_REVISION;
         }
-        MinecraftPageManager.SectionOwner owner =
-                pages.loadedSectionOrAttach(sectionKey);
+        ThermalSectionTracker owner =
+                residency.attachSectionIfLoaded(sectionKey);
         boolean loaded = owner != null;
         traceSection = loaded ? owner.section() : null;
         if (revision == RadiationService.NO_SECTION_REVISION) {
@@ -284,7 +303,7 @@ public final class MinecraftRadiationOcclusion implements RadiationService.Occlu
                 ? chunk.getSections()[index] : null;
     }
 
-    private BlockStatus blockStatus(int blockX, int blockY, int blockZ) {
+    private BlockStatus blockStatus(int blockX, int blockY, int blockZ, double yEnter, double yExit) {
         if (level.isOutsideBuildHeight(blockY)) {
             return BlockStatus.UNRESOLVED;
         }
@@ -295,8 +314,18 @@ public final class MinecraftRadiationOcclusion implements RadiationService.Occlu
                 blockX & 15,
                 blockY & 15,
                 blockZ & 15);
-        return blocksRadiation(state)
-                ? BlockStatus.OCCLUDED : BlockStatus.TRANSPARENT;
+        byte mode = occlusionMode(state);
+        if (mode == OCCLUSION_TRANSPARENT) {
+            return BlockStatus.TRANSPARENT;
+        }
+        if (mode == OCCLUSION_FULL_OPAQUE) {
+            return BlockStatus.OCCLUDED;
+        }
+        double splitY = blockY + 0.5D;
+        if (mode == OCCLUSION_BOTTOM_HALF) {
+            return Math.min(yEnter, yExit) < splitY ? BlockStatus.OCCLUDED : BlockStatus.TRANSPARENT;
+        }
+        return Math.max(yEnter, yExit) > splitY ? BlockStatus.OCCLUDED : BlockStatus.TRANSPARENT;
     }
 
     private void updateChunkState(LevelChunk chunk, boolean loaded) {
@@ -340,8 +369,49 @@ public final class MinecraftRadiationOcclusion implements RadiationService.Occlu
                 : (coordinate - Math.floor(coordinate)) / -delta;
     }
 
+    public static byte occlusionMode(BlockState state) {
+        if (state.isAir() || state.getBlock().hasDynamicShape()) {
+            return OCCLUSION_TRANSPARENT;
+        }
+        Block block = state.getBlock();
+        if (block instanceof CarpetBlock) {
+            return OCCLUSION_TRANSPARENT;
+        }
+        if (block instanceof SlabBlock) {
+            return switch (state.getValue(BlockStateProperties.SLAB_TYPE)) {
+                case BOTTOM -> OCCLUSION_BOTTOM_HALF;
+                case TOP -> OCCLUSION_TOP_HALF;
+                case DOUBLE -> OCCLUSION_FULL_OPAQUE;
+            };
+        }
+        if (block instanceof SnowLayerBlock) {
+            int layers = state.getValue(SnowLayerBlock.LAYERS);
+            if (layers >= 8) {
+                return OCCLUSION_FULL_OPAQUE;
+            }
+            if (layers >= 4) {
+                return OCCLUSION_BOTTOM_HALF;
+            }
+            return OCCLUSION_TRANSPARENT;
+        }
+        if (block instanceof DoorBlock) {
+            return state.getValue(BlockStateProperties.OPEN)
+                    ? OCCLUSION_TRANSPARENT
+                    : OCCLUSION_FULL_OPAQUE;
+        }
+        if (block instanceof TrapDoorBlock) {
+            if (state.getValue(BlockStateProperties.OPEN)) {
+                return OCCLUSION_TRANSPARENT;
+            }
+            return state.getValue(BlockStateProperties.HALF) == Half.TOP
+                    ? OCCLUSION_TOP_HALF
+                    : OCCLUSION_BOTTOM_HALF;
+        }
+        return state.canOcclude() ? OCCLUSION_FULL_OPAQUE : OCCLUSION_TRANSPARENT;
+    }
+
     public static boolean blocksRadiation(BlockState state) {
-        return !state.getBlock().hasDynamicShape() && state.canOcclude();
+        return occlusionMode(state) == OCCLUSION_FULL_OPAQUE;
     }
 
     private enum BlockStatus {

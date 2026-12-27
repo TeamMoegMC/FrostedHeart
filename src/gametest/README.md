@@ -200,6 +200,8 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 `frostedresearch_offline` 覆盖区块卸载期间的班次、计时、入档、回场交付，以及场地被改动、末次实验竞争、拆除和恢复，还有作弊模式跳过等待（`cheatSkipFinishesARunAtOnce`）。规则见[实验台](../../docs/knowledge/experiment-table.md#开工后的计时)。
 
+测试服平时全速走刻。用到远处实验室的用例共用 `ExperimentOfflineRunGameTests.Fixture`，它打开期间由 `RealTimeTicks` 把测试服放慢到接近每秒 20 刻，让区块加载、光照和城镇扫描跟得上。新写这类用例时沿用这个场地类，用完要 `close()`。
+
 ```bash
 ./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_offline -PgameTestDirectory=build/experiment-offline
 ```

@@ -1,5 +1,6 @@
 package com.teammoeg.frostedheart.content.agriculture.tree;
 
+import com.teammoeg.frostedheart.content.agriculture.PlantGenes;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -57,15 +58,17 @@ public final class CultivatedGiantTree {
         var tree = profile.atHeight(level, random, height, true, group.origin());
         if (tree == null) return "profile";
         List<BlockState> states = new ArrayList<>(), soils = new ArrayList<>();
+        CompoundTag genes = new CompoundTag();
         List<CompoundTag> ledgers = new ArrayList<>();
         for (BlockPos pos : group.members()) {
             if (!(level.getBlockEntity(pos) instanceof CultivatedOakBlockEntity sapling)) return "space";
             states.add(level.getBlockState(pos));
             soils.add(level.getBlockState(pos.below()));
+            PlantGenes.merge(genes, sapling.genes());
             ledgers.add(sapling.saveWithFullMetadata());
         }
         for (BlockPos pos : group.members()) level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
-        boolean success = Feature.TREE.place(tree, level, level.getChunkSource().getGenerator(), random, group.origin());
+        boolean success = PlantGenes.grow(level, genes, () -> Feature.TREE.place(tree, level, level.getChunkSource().getGenerator(), random, group.origin()));
         // Preserve all four roots; settle the legacy four-unit cost only at the generation origin after success.
         for (int i = 0; i < 4; i++) level.setBlock(group.members().get(i).below(), soils.get(i), 3);
         if (success) {

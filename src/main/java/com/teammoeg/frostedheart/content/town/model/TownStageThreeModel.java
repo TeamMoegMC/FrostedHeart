@@ -39,7 +39,7 @@ import com.teammoeg.frostedheart.content.town.resident.ResidentNutritionSupportM
 import com.teammoeg.frostedheart.content.town.resident.ResidentPublicMenuModel;
 import com.teammoeg.frostedheart.content.town.resource.TownFoodInventoryModel;
 import com.teammoeg.frostedheart.content.town.resource.TownFoodProcessingModel;
-import com.teammoeg.frostedheart.content.town.resource.action.ResourceActionMode;
+import com.teammoeg.frostedheart.content.town.resource.TownInventoryModel.Mode;
 
 /** Exact day-order stage-3 transition built from gameplay-owned pure kernels. */
 public final class TownStageThreeModel {
@@ -409,7 +409,7 @@ public final class TownStageThreeModel {
             meals.put(resident, meal);
         }
         for (Map.Entry<String, Double> use : usedItems.entrySet()) {
-            state.cost(use.getKey(), use.getValue(), ResourceActionMode.MAXIMIZE);
+            state.cost(use.getKey(), use.getValue(), Mode.MAXIMIZE);
             flows.add(new ResourceFlow(state.day(), "house", "consume", use.getKey(),
                     use.getValue(), use.getValue(), 0.0));
         }
@@ -516,7 +516,7 @@ public final class TownStageThreeModel {
         for (TownStageZeroModel.WeightedResource resource : resources) {
             double amount = MiningDailyModel.weightedShare(requested, resource.weight(), totalWeight);
             TownStageThreeState.InventoryMutation mutation = state.add(
-                    resource.item(), amount, ResourceActionMode.ATTEMPT);
+                    resource.item(), amount, Mode.ATTEMPT);
             double accepted = mutation.result().modifiedAmount();
             acceptedOre += accepted;
             if ("minecraft:coal".equals(resource.item())) {
@@ -572,7 +572,7 @@ public final class TownStageThreeModel {
                 .sorted(Map.Entry.comparingByKey()).toList();
         for (Map.Entry<String, Integer> entry : ordered) {
             TownStageThreeState.InventoryMutation mutation = state.add(
-                    entry.getKey(), entry.getValue(), ResourceActionMode.MAXIMIZE);
+                    entry.getKey(), entry.getValue(), Mode.MAXIMIZE);
             double accepted = mutation.result().modifiedAmount();
             TownStageOneTwoData.FoodDefinition food = data.foods().get(entry.getKey());
             if (food != null) {
@@ -601,8 +601,8 @@ public final class TownStageThreeModel {
         double coalProcessed = Math.min(
                 state.amount("minecraft:coal"), scenario.processing().coalToCokeItemsPerDay());
         if (coalProcessed > TownFoodInventoryModel.RESOURCE_EPSILON) {
-            state.cost("minecraft:coal", coalProcessed, ResourceActionMode.ATTEMPT);
-            state.add(scenario.processing().cokeItem(), coalProcessed, ResourceActionMode.ATTEMPT);
+            state.cost("minecraft:coal", coalProcessed, Mode.ATTEMPT);
+            state.add(scenario.processing().cokeItem(), coalProcessed, Mode.ATTEMPT);
             flows.add(new ResourceFlow(state.day(), "processing", "consume",
                     "minecraft:coal", coalProcessed, coalProcessed, 0.0));
             flows.add(new ResourceFlow(state.day(), "processing", "produce",
@@ -622,8 +622,8 @@ public final class TownStageThreeModel {
             double after = processing.remainingRaw().getOrDefault(meat.rawItem(), 0.0);
             double converted = Math.max(0.0, before - after);
             if (converted <= TownFoodInventoryModel.RESOURCE_EPSILON) continue;
-            state.cost(meat.rawItem(), converted, ResourceActionMode.ATTEMPT);
-            state.add(meat.cookedItem(), converted, ResourceActionMode.ATTEMPT);
+            state.cost(meat.rawItem(), converted, Mode.ATTEMPT);
+            state.add(meat.cookedItem(), converted, Mode.ATTEMPT);
             foodGain += converted * meat.foodGainPerItem();
             flows.add(new ResourceFlow(state.day(), "processing", "consume",
                     meat.rawItem(), converted, converted, 0.0));
@@ -642,7 +642,7 @@ public final class TownStageThreeModel {
         for (TownStageThreeScenario.InventoryItem supply
                 : scenario.warehouse().dailySupplies()) {
             TownStageThreeState.InventoryMutation mutation = state.add(
-                    supply.item(), supply.amountItems(), ResourceActionMode.MAXIMIZE);
+                    supply.item(), supply.amountItems(), Mode.MAXIMIZE);
             flows.add(new ResourceFlow(
                     state.day(), "external_supply", "produce", supply.item(),
                     supply.amountItems(), mutation.result().modifiedAmount(),
@@ -678,7 +678,7 @@ public final class TownStageThreeModel {
                 GeneratorFuelModel.settleFiniteProcessDemand(
                         effectiveTicks, requestedPerBatch, requested,
                         state.towerProcessBalanceTicks(), availableItems);
-        state.cost(item, settlement.loadedFuelItems(), ResourceActionMode.ATTEMPT);
+        state.cost(item, settlement.loadedFuelItems(), Mode.ATTEMPT);
         state.setTowerProcessBalanceTicks(settlement.remainingProcessTicks());
         double rawCoalDemand = (double) requested / effectiveTicks;
         state.addRawCoalDemand(rawCoalDemand);

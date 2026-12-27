@@ -66,6 +66,7 @@ public class TownCommonEvents {
         if (event.getEntity() instanceof ServerPlayer player) {
             com.teammoeg.frostedheart.content.town.TownSync.requestFull(player, "login");
             com.teammoeg.frostedheart.content.town.ui.TownUiMode.onLogin(player);
+            com.teammoeg.frostedheart.infrastructure.command.TownSealCommand.onLogin(player);
         }
     }
 

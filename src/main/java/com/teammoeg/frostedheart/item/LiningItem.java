@@ -43,12 +43,19 @@ public class LiningItem extends FHBaseItem {
             pTooltipComponents.add(Component.empty());
             pTooltipComponents.add(Component.translatable("item.frostedheart.modifiers.hands").withStyle(ChatFormatting.GRAY));
             float insulation = data.getInsulation();
+            float weight = data.weight();
             float heat = data.getHeatProof();
             float fluid = data.getFluidResistance();
             if (insulation != 0) {
                 var text = Component.literal((insulation>0?"+":"") + ItemStack.ATTRIBUTE_MODIFIER_FORMAT.format(insulation) + " ")
                         .append(Component.translatable("attribute." + FHMain.MODID + ".insulation"))
                         .withStyle(insulation > 0 ? ChatFormatting.BLUE : ChatFormatting.RED);
+                pTooltipComponents.add(text);
+            }
+            if (weight != 0) {
+                var text = Component.literal((fluid>0?"+":"") + ItemStack.ATTRIBUTE_MODIFIER_FORMAT.format(weight) + " ")
+                        .append(Component.translatable("attribute." + FHMain.MODID + ".weight"))
+                        .withStyle(fluid > 0 ? ChatFormatting.BLUE : ChatFormatting.RED);
                 pTooltipComponents.add(text);
             }
             if (fluid != 0) {

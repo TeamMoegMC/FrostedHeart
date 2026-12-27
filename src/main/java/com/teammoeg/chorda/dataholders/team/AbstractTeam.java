@@ -41,6 +41,9 @@ public interface AbstractTeam {
 	 */
 	Collection<ServerPlayer> getOnlineMembers();
 
+    /** Current roster, including offline members. The default represents a solo team. */
+    default Collection<UUID> getMemberIds() { return java.util.List.of(getOwner()); }
+
 	/**
 	 * 获取团队的唯一标识符。
 	 * <p>
@@ -67,4 +70,9 @@ public interface AbstractTeam {
 	 * @return 所有者 UUID / the owner's UUID
 	 */
 	UUID getOwner();
+
+    /** Whether this player manages the team. Solo teams have only an owner. */
+    default boolean isOwnerOrAdmin(UUID playerId) {
+        return playerId.equals(getOwner());
+    }
 }

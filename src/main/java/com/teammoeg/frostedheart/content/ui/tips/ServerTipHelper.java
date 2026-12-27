@@ -19,10 +19,17 @@
 
 package com.teammoeg.frostedheart.content.ui.tips;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonSyntaxException;
+import com.mojang.serialization.JsonOps;
+import com.teammoeg.chorda.math.Colors;
 import com.teammoeg.chorda.util.CDistHelper;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.content.ui.tips.network.DisplayCustomTipPacket;
 import com.teammoeg.frostedheart.content.ui.tips.network.DisplayTipPacket;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
@@ -34,6 +41,12 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.common.util.FakePlayer;
 
+import java.util.UUID;
+
+import static com.teammoeg.frostedheart.content.ui.tips.Tip.GSON;
+import static com.teammoeg.frostedheart.content.ui.tips.Tip.LOGGER;
+
+/** Shared tip parsing and server delivery. Must not load client editors or action handlers. */
 @Mod.EventBusSubscriber(modid = "frostedheart")
 public class ServerTipHelper {
     private static final TagKey<Block> STEAM_DRIVE = BlockTags.create(new ResourceLocation("frostedheart:steam_drive"));
@@ -43,6 +56,35 @@ public class ServerTipHelper {
     public static void onPlaced(BlockEvent.EntityPlaceEvent event) {
         if (event.getEntity() instanceof ServerPlayer player && !(player instanceof FakePlayer)
                 && event.getPlacedBlock().is(STEAM_DRIVE)) sendGeneral("steam_drive", player);
+    }
+
+    public static String randomString() {
+        return Long.toHexString(UUID.randomUUID().getMostSignificantBits());
+    }
+
+    public static Tip parse(String jsonString) {
+        try {
+            return parse(GSON.fromJson(jsonString, JsonElement.class).getAsJsonObject());
+        } catch (JsonSyntaxException | IllegalStateException e) {
+            LOGGER.warn("Unable to parse json: {}", jsonString, e);
+            return loadError("tips.frostedheart.error.load.invalid_json", jsonString, e.getMessage()).build();
+        }
+    }
+
+    public static Tip parse(JsonObject json) {
+        return Tip.CODEC.parse(JsonOps.INSTANCE, json).resultOrPartial(LOGGER::error).orElseGet(() -> loadError("tips.frostedheart.error.load.invalid_json", json.toString()).build());
+    }
+
+    public static Tip parse(CompoundTag nbt) {
+        return Tip.CODEC.parse(NbtOps.INSTANCE, nbt).resultOrPartial(LOGGER::error).orElseGet(() -> loadError("tips.frostedheart.error.load.invalid_nbt", nbt.toString()).build());
+    }
+
+    private static Tip.Builder loadError(String... messages) {
+        return Tip.builder("/error/" + randomString())
+                .contents("tips.frostedheart.error.load")
+                .contents(messages)
+                .contents("tips.frostedheart.error.desc")
+                .fontColor(Colors.RED).alwaysVisible().hide().pin().temporary();
     }
 
 

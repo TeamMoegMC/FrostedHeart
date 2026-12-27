@@ -29,7 +29,11 @@ public final class TownBuildingTypes {
             new Type<>("mineBase", MineBaseBuilding.class, () -> MineBaseBuilding.MAP_CODEC, () -> MineBaseBuilding.MiningDailyReport.CODEC),
             new Type<>("warehouse", WarehouseBuilding.class, () -> WarehouseBuilding.MAP_CODEC, null),
             new Type<>("transportStation", TransportStationBuilding.class, () -> TransportStationBuilding.MAP_CODEC, () -> TransportStationBuilding.TransportStationDailyReport.CODEC),
-            new Type<>("researchInstitute", ResearchInstituteBuilding.class, () -> ResearchInstituteBuilding.MAP_CODEC, () -> ResearchInstituteBuilding.InstituteDailyReport.CODEC));
+            new Type<>("researchInstitute", ResearchInstituteBuilding.class, () -> ResearchInstituteBuilding.MAP_CODEC, () -> ResearchInstituteBuilding.InstituteDailyReport.CODEC),
+            new Type<>("craftingWorkshop", com.teammoeg.frostedheart.content.town.buildings.workshop.CraftingWorkshopBuilding.class,
+                () -> com.teammoeg.frostedheart.content.town.buildings.workshop.CraftingWorkshopBuilding.MAP_CODEC, null),
+            new Type<>("blacksmith", com.teammoeg.frostedheart.content.town.buildings.workshop.BlacksmithBuilding.class,
+                () -> com.teammoeg.frostedheart.content.town.buildings.workshop.BlacksmithBuilding.MAP_CODEC, null));
     private static final List<String> LEGACY = List.of("house", "huntingBase", "mine", "mineBase", "warehouse", "transportStation");
 
     private TownBuildingTypes() {}

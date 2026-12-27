@@ -86,7 +86,7 @@ public final class TownHallPresenter {
     public record Law(TownCareLaw law, Component name, Component description, boolean active, boolean pending) {
     }
 
-    public record Laws(Component title, List<Law> laws, Component state, Tone stateTone, boolean locked, List<Component> help) {
+    public record Laws(Component title, List<Law> laws, Component state, Tone stateTone, long cooldownDays, List<Component> help) {
     }
 
     public record TownHallView(Header header, List<Stat> stats, List<Chip> conditions, List<Note> notes, List<Note> talk,
@@ -122,7 +122,7 @@ public final class TownHallPresenter {
         if (town == null || in.data() == null) {
             Header header = new Header(t("no_town"), Component.empty(), Status.STOPPED, List.of(t("no_town.hint")), 0);
             return new TownHallView(header, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
-                    new Laws(t("laws.title"), List.of(), Component.empty(), Tone.MUTED, true, List.of()));
+                    new Laws(t("laws.title"), List.of(), Component.empty(), Tone.MUTED, 0L, List.of()));
         }
         TownOperationalStatus status = in.status();
         Map<BlockPos, AbstractTownBuilding> buildings = town.getTownBuildings();
@@ -168,7 +168,7 @@ public final class TownHallPresenter {
         int healthShown = (int) Math.floor(health), mentalShown = (int) Math.floor(mental);
         Tone wellTone = Math.min(healthShown, mentalShown) < 30 ? Tone.BAD : Math.min(healthShown, mentalShown) < 50 ? Tone.WARN : Tone.GOOD;
         Stat wellbeing = empty ? new Stat(t("stat.wellbeing"), b("work.stat.none"), t("stat.wellbeing.nobody"), Tone.MUTED, List.of(t("stat.wellbeing.tooltip")), TAB_RESIDENTS)
-                : new Stat(t("stat.wellbeing"), Component.literal(healthShown + " · " + mentalShown), t("stat.wellbeing.sub"), wellTone,
+                : new Stat(t("stat.wellbeing"), Component.literal(healthShown + "  " + mentalShown), t("stat.wellbeing.sub"), wellTone,
                 status == null ? List.of(t("stat.wellbeing.tooltip"))
                         : List.of(t("stat.wellbeing.tooltip"), t("stat.wellbeing.weakest", (int) Math.floor(status.p10Health()), (int) Math.floor(status.p10Mental()))),
                 TAB_RESIDENTS);
@@ -368,6 +368,18 @@ public final class TownHallPresenter {
             } else if (building instanceof ResearchInstituteBuilding institute) {
                 header = InstituteViewPresenter.present(new InstituteViewPresenter.Inputs(institute, pos, workers, town, null, name, day)).header();
                 icon = net.minecraft.world.item.Items.BOOK;
+            } else if (building instanceof com.teammoeg.frostedheart.content.town.buildings.workshop.CraftingWorkshopBuilding workshop) {
+                int employed = town == null ? 0 : workshop.availableWorkers(town);
+                Status workshopStatus = !workshop.isBuildingWorkable() ? Status.STOPPED : employed == 0 ? Status.LIMITED : Status.RUNNING;
+                header = new Header(TownBuildingLabels.name(buildings, pos, building), Component.empty(), workshopStatus,
+                    List.of(Component.translatable("gui.frostedheart.crafting_workshop.staffing", employed, workshop.getMaxResidents())), 0);
+                icon = net.minecraft.world.item.Items.CRAFTING_TABLE;
+            } else if (building instanceof com.teammoeg.frostedheart.content.town.buildings.workshop.BlacksmithBuilding workshop) {
+                int employed = town == null ? 0 : workshop.availableWorkers(town);
+                Status workshopStatus = !workshop.isBuildingWorkable() ? Status.STOPPED : employed == 0 ? Status.LIMITED : Status.RUNNING;
+                header = new Header(TownBuildingLabels.name(buildings, pos, building), Component.empty(), workshopStatus,
+                    List.of(Component.translatable("gui.frostedheart.blacksmith.staffing", employed, workshop.getMaxResidents())), 0);
+                icon = net.minecraft.world.item.Items.BLAST_FURNACE;
             } else continue;
             Component line = header.reasons().isEmpty() ? t("building.fine") : header.reasons().get(0);
             cards.add(new BuildingCard(new ItemStack(icon), TownBuildingLabels.name(buildings, pos, building), header.status(),
@@ -442,6 +454,6 @@ public final class TownHallPresenter {
         }
         Component line = state.hasPendingChanges() ? t("laws.pending") : cooldown > 0 ? t("laws.cooldown", cooldown) : t("laws.ready");
         return new Laws(t("laws.title"), laws, line, state.hasPendingChanges() ? Tone.WARN : cooldown > 0 ? Tone.MUTED : Tone.GOOD,
-                cooldown > 0, List.of(t("laws.help.cooldown"), t("laws.help.next")));
+                cooldown, List.of(t("laws.help.cooldown"), t("laws.help.next")));
     }
 }

@@ -1,8 +1,21 @@
 {
   "block.frostedheart.labor_dispatch": "劳动力派遣机构",
   "container.frostedheart.labor_dispatch": "劳动力派遣机构",
-  "gui.frostedheart.labor_dispatch.workers": "可用基础工人：%s",
+  "gui.frostedheart.labor_dispatch.workers": "合格在岗：%s",
   "gui.frostedheart.labor_dispatch.slots": "工位：%s",
   "gui.frostedheart.town_manager.building.LaborDispatchBuilding": "劳动力派遣机构",
-  "gui.frostedheart.board.doc_mark.LaborDispatchBuilding": "派"
+  "gui.frostedheart.board.doc_mark.LaborDispatchBuilding": "派",
+  "gui.frostedheart.labor_dispatch.overview": "概览",
+  "gui.frostedheart.labor_dispatch.staff": "在岗人员",
+  "gui.frostedheart.labor_dispatch.wardrobes": "衣柜",
+  "gui.frostedheart.labor_dispatch.missing": "请在房间内放置完整衣柜。",
+  "gui.frostedheart.labor_dispatch.pair": "需要两名合格居民在岗。",
+  "gui.frostedheart.labor_dispatch.short": "部分职位暂无合格人员在岗。",
+  "gui.frostedheart.labor_dispatch.capacity": "每个完整衣柜提供两个职位。",
+  "gui.frostedheart.labor_dispatch.roster": "查看名册",
+  "gui.frostedheart.labor_dispatch.labor": "劳动力",
+  "gui.frostedheart.labor_dispatch.morning": "早晨结算",
+  "gui.frostedheart.labor_dispatch.rule": "每天早晨，本机构每两名合格在岗居民提供一点劳动力。",
+  "gui.frostedheart.labor_dispatch.guide": "派遣说明",
+  "gui.frostedheart.labor_dispatch.empty": "暂无派遣人员"
 }

@@ -2,9 +2,10 @@ package com.teammoeg.frostedresearch.knowledge.experiment;
 
 import com.simibubi.create.content.fluids.pipes.FluidPipeBlock;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
+import com.teammoeg.frostedheart.content.climate.WorldTemperature;
 import com.teammoeg.frostedheart.content.climate.block.campfire.CampfireGameplay;
 import com.teammoeg.frostedheart.util.mixin.ICampfireExtra;
-import com.teammoeg.frostedheart.content.climate.block.sensor.TemperatureSensorBlockEntity;
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticField;
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalFieldKey;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftGameplayFields;
@@ -133,7 +134,7 @@ public final class SteamHeatTrial {
         if (axis == null || !boiler.relative(axis).equals(inlet) || !inlet.relative(axis, 5).equals(outlet)
                 || !probe.equals(outlet.above()) || !fire.equals(inlet.below()) || !burner.equals(boiler.below())
                 || !(level.getBlockEntity(boiler) instanceof BoilerTileEntity pot)
-                || !(level.getBlockEntity(probe) instanceof TemperatureSensorBlockEntity sensor))
+                || !level.getBlockState(probe).is(FHBlocks.TEMPERATURE_SENSOR.get()))
             return pause(level, session, "rig_obstructed", inlet);
         for (int i = 1; i <= 4; i++) {
             var p = inlet.relative(axis,i);
@@ -149,12 +150,12 @@ public final class SteamHeatTrial {
             if (manual) return pause(level, session, sampled ? "heat_open" : "heat_close", inlet);
             level.setBlockAndUpdate(inlet, valve.setValue(BlockStateProperties.OPEN, sampled));
         }
-        if (sensor.sampledAt() < 0 || now - sensor.sampledAt() > INTERVAL) return pause(level, session, "heat_steam", probe);
-        current = sensor.getTemperature();
+        // The air in the thermometer's own cell: the thermometer may be set to show the block in front of it.
+        current = (float) WorldTemperature.getTempAtBlock(level, probe, WorldTemperature.BlockTemperatureUse.SURROUNDINGS);
         // Settle the previous dose before drawing any more steam or supplies.
         boolean lit = CampfireBlock.isLitCampfire(level.getBlockState(fire));
         if (lastDose >= 0) {
-            boolean warm = lit && sensor.sampledAt() >= lastDose && current >= baseline + RISE;
+            boolean warm = lit && current >= baseline + RISE;
             progress = warm ? progress + INTERVAL : REFERENCE;
             if (progress >= DURATION) {
                 stop(level, session);

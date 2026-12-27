@@ -1,0 +1,8 @@
+{
+  "name": "与方块交互一次",
+  "condition": {
+    "type": "interact",
+    "display": "与方块交互一次",
+    "icon": "minecraft:lever"
+  }
+}

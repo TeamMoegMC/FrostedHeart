@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "frostedheart:block/transport_station",
+    "down": "minecraft:block/spruce_planks",
+    "up": "minecraft:block/crafting_table_top",
+    "north": "frostedheart:block/transport_station",
+    "south": "frostedheart:block/transport_station",
+    "east": "frostedheart:block/transport_station",
+    "west": "frostedheart:block/transport_station"
+  }
+}

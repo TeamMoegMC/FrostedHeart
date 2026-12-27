@@ -19,11 +19,14 @@
 
 package com.teammoeg.frostedheart.content.town.client.board;
 
+import java.util.BitSet;
 import java.util.List;
 
 import com.mojang.math.Axis;
 import com.teammoeg.chorda.client.icon.CIcons.CTextureIcon;
 import com.teammoeg.chorda.client.ui.CGuiHelper;
+import com.teammoeg.frostedheart.content.town.TeamTownData;
+import com.teammoeg.frostedheart.content.town.client.TownClientUpdates;
 import com.teammoeg.frostedheart.content.town.ui.view.BoardView.Tone;
 
 import net.minecraft.client.Minecraft;
@@ -288,11 +291,36 @@ public final class BoardDraw {
         CGuiHelper.resetGuiDrawing();
     }
 
-    /** The town's square seal: the first two characters of its name and 镇印, read right to left. */
+    /** Read the current mask at paint time so even live tabs see a teammate's new seal. */
     public static void seal(GuiGraphics g, String townName, int x, int y, int size) {
+        BitSet pixels = TownClientUpdates.currentTown().map(TeamTownData::getSeal).orElse(null);
+        if (pixels == null || pixels.isEmpty()) nameSeal(g, townName, x, y, size);
+        else TownSealAtlas.INSTANCE.draw(g, pixels, x, y, size);
+    }
+
+    /** Draw transient canvas and preview pixels directly, without changing the saved seal's atlas slot. */
+    public static void pixelSeal(GuiGraphics g, BitSet pixels, int x, int y, int size) {
+        if (pixels.isEmpty()) return;
+        int side = TeamTownData.SEAL_SIZE;
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0);
+        g.pose().scale((float) size / side, (float) size / side, 1);
+        g.drawManaged(() -> {
+            for (int i = pixels.nextSetBit(0); i >= 0; ) {
+                int row = i / side;
+                int end = Math.min(pixels.nextClearBit(i), (row + 1) * side);
+                g.fill(i % side, row, end - row * side, row + 1, NoticeBoardTheme.RED);
+                i = pixels.nextSetBit(end);
+            }
+        });
+        g.pose().popPose();
+    }
+
+    /** The first two characters of the town's name and 镇印, read right to left. */
+    public static void nameSeal(GuiGraphics g, String townName, int x, int y, int size) {
         String[] marks = sealMarks(townName);
         String a = marks[0], b = marks[1];
-        NoticeBoardIcons.STAMP_SQUARE.drawTinted(g, x, y, size, size, NoticeBoardTheme.RED);
+        TownSealAtlas.INSTANCE.draw(g, null, x, y, size);
         Font font = font();
         int half = size / 2;
         g.pose().pushPose();

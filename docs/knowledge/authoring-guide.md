@@ -82,7 +82,7 @@
 | 让玩家知道还缺什么 | [自动随想](definitions.md#自动随想) | 普通联络可直接省略规则与想法的 `hints`。若要讲解原理，可像机械冷成型一样手写分级提示覆盖默认内容。 |
 | 行为获取想法 | [field_idea](example-datapack/data/example/frostedresearch/knowledge/ideas/field_idea.json) | acquisition.required/optional/triggers；学习条件仍是 understanding |
 | 知识影响下一阶段提示 | [耐火砖](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/refractory_brick.json) | 有序 variants、参考知识与默认路径；进入阶段时固定 |
-| 可选任务减少后续任务 | [阶段格式](stages-and-airflow.md)、[可执行的阶段测试](../../src/gametest/java/com/teammoeg/frostedresearch/knowledge/StageResearchGameTests.java) | when.tasks_all 与 omit_tasks；不改变最终成果 |
+| 可选任务减少后续任务 | [阶段格式](stages-and-airflow.md)、[可执行的阶段测试](../../src/gametest/suites/research/com/teammoeg/frostedresearch/knowledge/StageResearchGameTests.java) | when.tasks_all 与 omit_tasks；不改变最终成果 |
 
 按下文的[系统能力参考](#系统能力参考)确定哪些可纯数据配置、哪些要接到已有 Java 事件、哪些要新增机制。正式项目优先从已投入使用的路线复制。旧 `trial_kiln` sample 来自需要单独加载的示例包，演示消耗实物的提交。选用范例时核对目标设备能否承载所需任务。
 

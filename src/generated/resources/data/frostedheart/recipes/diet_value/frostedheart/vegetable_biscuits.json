@@ -1,0 +1,10 @@
+{
+  "type": "frostedheart:diet_override",
+  "group": {
+    "carbohydrate": 22000.0,
+    "fat": 0.0,
+    "protein": 0.0,
+    "vegetable": 7085.7144
+  },
+  "item": "frostedheart:vegetable_biscuits"
+}

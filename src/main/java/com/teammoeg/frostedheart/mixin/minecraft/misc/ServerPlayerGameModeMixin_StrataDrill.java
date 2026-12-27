@@ -20,10 +20,10 @@
 package com.teammoeg.frostedheart.mixin.minecraft.misc;
 
 import com.teammoeg.frostedheart.FHNetwork;
-import com.teammoeg.frostedheart.content.stratadrill.StrataDrillAssembly;
-import com.teammoeg.frostedheart.content.stratadrill.StrataDrillPower;
-import com.teammoeg.frostedheart.content.stratadrill.StrataDrillWorkAccess;
-import com.teammoeg.frostedheart.content.stratadrill.StrataDrillWorkPacket;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillAssembly;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillPower;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillWorkAccess;
+import com.teammoeg.frostedheart.content.handheld.stratadrill.StrataDrillWorkPacket;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;

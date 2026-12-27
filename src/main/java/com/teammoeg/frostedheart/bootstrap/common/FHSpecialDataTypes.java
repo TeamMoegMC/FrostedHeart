@@ -23,10 +23,20 @@ import com.teammoeg.chorda.dataholders.SpecialDataType;
 import com.teammoeg.frostedheart.content.climate.block.generator.GeneratorData;
 import com.teammoeg.frostedheart.content.robotics.labor.MachineLevelManager;
 import com.teammoeg.frostedheart.content.scenario.client.ClientStoredFlags;
+import com.teammoeg.frostedheart.content.scenario.objectives.TeamObjectives;
 import com.teammoeg.frostedheart.content.town.TeamTownData;
 import com.teammoeg.frostedheart.content.world.dimensionalseed.DimensionalSeed;
 
 public class FHSpecialDataTypes {
+    public static final SpecialDataType<com.teammoeg.frostedheart.content.space.station.TeamStations> STATIONS =
+        new SpecialDataType<>("space_stations",holder->new com.teammoeg.frostedheart.content.space.station.TeamStations(),
+            com.teammoeg.frostedheart.content.space.station.TeamStations.CODEC);
+    public static final SpecialDataType<com.teammoeg.frostedheart.content.space.airdrop.StationAirdropQueue> AIRDROP_QUEUE =
+        new SpecialDataType<>("station_airdrops",holder->new com.teammoeg.frostedheart.content.space.airdrop.StationAirdropQueue(),
+            com.teammoeg.frostedheart.content.space.airdrop.StationAirdropQueue.CODEC);
+    public static final SpecialDataType<com.teammoeg.frostedheart.content.space.communications.StationCredits> STATION_CREDITS =
+        new SpecialDataType<>("station_credits", holder -> new com.teammoeg.frostedheart.content.space.communications.StationCredits(),
+            com.teammoeg.frostedheart.content.space.communications.StationCredits.CODEC);
 
 
 	public static final SpecialDataType<GeneratorData> GENERATOR_DATA=new SpecialDataType<>("generator",GeneratorData::new,GeneratorData.CODEC);
@@ -36,6 +46,8 @@ public class FHSpecialDataTypes {
 	/** Legacy API name for the same component; holders key components by identity. */
 	public static final SpecialDataType<ClientStoredFlags> COOKIES=SCENARIO_COOKIES;
 	public static final SpecialDataType<DimensionalSeed> SEED=new SpecialDataType<>("seed",DimensionalSeed::new,DimensionalSeed.CODEC);
+    public static final SpecialDataType<TeamObjectives> TEAM_OBJECTIVES =
+        new SpecialDataType<>("team_objectives", holder -> new TeamObjectives(), TeamObjectives.CODEC);
 	
 	public static void init() {}
 }

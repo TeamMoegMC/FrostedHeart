@@ -1,7 +1,7 @@
 # 世界气候与环境温度
 
 - Status: `Current`
-- Last verified: `2026-11-20`（第5、8节和气温计小节的取温接口），`2026-11-19`（统一背景、材料读数、固体接触与相变），`2026-11-17`（第7节：能量塔中心额外5°C、到边缘归零的平滑增温及消费者接线）；`2026-11-15`（第4–6节：连续海拔、覆盖层气候滞后、逐格热场背景；`2026-11-08`红外接收驱动分片、渐进GPU显示、真实双客户端限速与单慢观察者；`2026-11-07`核对编码去重与窗口重叠；`2026-11-06`核对区域退出；`2026-11-05`核对预报栏和同步接线）
+- Last verified: `2026-12-20` (sections 6 and 7: open-sky `20 W/K` + lateral `12 W/K` far-field cooling with `1.0..2.5x` wind scaling, explicit per-tile `skyY`, spatially-bucketed order-preserving analytic field index, and decoupled `1,800 s` sensible / `30 s` phase dormant half-lives); `2026-11-28` (section 3, the wind), `2026-11-20`（第5、8节和气温计小节的取温接口），`2026-11-19`（统一背景、材料读数、固体接触与相变），`2026-11-17`（第7节：能量塔中心额外5°C、到边缘归零的平滑增温及消费者接线）；`2026-11-15`（第4–6节：连续海拔、覆盖层气候滞后、逐格热场背景）
 - Scope: 逻辑气候时钟、长期事件、局部白幕、覆盖层气候滞后、自然/mesh/analytic 温度合成、红外视野、方块状态消费者
 - Primary code anchors: `WorldClockSource`, `WorldClimate`, `CoveredClimateHistory`, `ClimateCover`, `ClimateCoverColumns`, `LevelChunkMixin_ClimateCover`, `NaturalProfile`, `MinecraftEnvironmentCapture.naturalProfile`, `ClimateEventModel`, `ClimateEventTrack`, `InterpolationClimateEvent`, `WhiteCurtainDescriptor`, `WhiteCurtainFieldModel`, `WhiteCurtainInfo`, `WorldTemperature.getTempAtBlock/naturalAir`, `ThermalAnalyticField`, `ThermalAnalyticFieldIndex`, `MinecraftThermalInput.sampleAirTemperature`, `MinecraftThermalInput.captureInfraredSnapshot`, `BlockScanner.RoomData.calculateTemperature`, `TownThermalProjection`, `MinecraftThermalInput.sampleWeightedAirTemperature`, `InfraredViewRenderer`
 
@@ -77,13 +77,13 @@ C_hour = max + min
 
 每日湿度由前一日值叠加标准差 `5` 的高斯随机游走，并限制在 `[0,50]`。`dayNoise` 同样在 `[-5,5]` 随机游走，但 `generateDay` 当前明确没有把它加到小时温度。
 
-风速按天气获得基础值：`NONE=0`、`SUN=30`、`CLOUDY=40`、`SNOW=50`、`BLIZZARD=70`、`SNOW_BLIZZARD=90`。随后执行：
+The wind level (0 to 100, where 100 is 19.444 m/s in `PlayerThermalModel`) has a base value by climate type: `NONE=0`, `SUN=30`, `CLOUDY=40`, `SNOW=50`, `SNOW_BLIZZARD=65`, `BLIZZARD=90`. The core of a blizzard event (`BLIZZARD`) is the windiest weather, and its snowy shoulders (`SNOW_BLIZZARD`) blow less. Each hour then takes:
 
 ```text
-wind = clamp(0.5 * baseWind + 0.5 * previousWind + gaussian(0,3), 0, 100)
+wind(h) = clamp((int) (0.5 * baseWind(h) + 0.5 * wind(h - 1)) + (int) (gaussian * 3), 0, 100)
 ```
 
-这里使用新建的 `java.util.Random`，不使用世界种子，因此风噪声不具备固定种子复现性。生成一日的 24 个小时都传入上一日最后一小时风速，而不是逐小时把本日上一小时结果继续传递。
+`wind(h - 1)` is the previous hour of the same day, and for hour 0 the last hour of the day before, so the gap to the base halves every climate hour and the wind builds up and dies down over a few hours. The noise comes from a fork of the day's `generateDay` random source, taken after the hourly temperatures and types are computed, so it does not change them. That source is seeded from the climate clock, so a day generated at the same clock time gets the same winds.
 
 `WhiteCurtainDescriptor` 保存矩形走廊、水平传播方向和局部 `ClimateEvent`；`WhiteCurtainInfo` 是保留预报缓存和旧 Codec 外形的运行时包装器。`WhiteCurtainFieldModel` 统一计算四方向传播，延迟为每区块 `6` 个气候小时，即 `300 logical seconds/chunk`。查询某区块时：
 
@@ -92,7 +92,9 @@ local climate type = merge(global type, white-curtain type)
 local climate temp = min(global temp, white-curtain temp)
 ```
 
-相交白幕不会被创建，含末端区块也不能与另一走廊共享。白幕在事件结束并完全越过影响矩形后移除。区块结果继续按整气候小时采样；`WorldClimate.whitecurtainCache` 会在该区块下一玩法相位精确过期，并在创建、清除、载入和自然移除时通过 generation 立即失效。`getTemp(BlockPos)` 的 cache hit 直接从 block 坐标计算 packed chunk key，只在 miss 时构造 `ChunkPos`。客户端连续视觉场不反向参与这里的温度、作物或玩法查询，具体见 [weather-rendering.md](weather-rendering.md)。
+权限等级 2 可用 `/climate white_curtain query` 按玩法优先级查询当前区块全部白幕走廊、方向、相位、最低温和到达时间。用 `/climate white_curtain add [x y z] [strength <5..8>] [delay <seconds>]` 创建。省略位置使用执行位置，T5–T8 最低温依次为 −40、−50、−60、−70°C。delay 为目标区块首次进入 BLIZZARD 前的非负气候秒数（每气候小时 50 秒），0 表示立即到达。省略参数沿用原生成规则。将 add 换成 force 可保留已有白幕并插入列表首位，重叠区玩法采样优先使用新走廊，即使它尚未到达。
+
+普通创建拒绝相交，含末端区块也不能与另一走廊共享。白幕在事件结束并完全越过影响矩形后移除。区块结果继续按整气候小时采样；`WorldClimate.whitecurtainCache` 会在该区块下一玩法相位精确过期，并在创建、清除、载入和自然移除时通过 generation 立即失效。`getTemp(BlockPos)` 的 cache hit 直接从 block 坐标计算 packed chunk key，只在 miss 时构造 `ChunkPos`。客户端连续视觉场不反向参与这里的温度、作物或玩法查询，具体见 [weather-rendering.md](weather-rendering.md)。
 
 ## 4. 世界温度分层
 
@@ -176,7 +178,7 @@ float位），不进入网络包；`addInitTempEvent` 清空历史。没有历�
 
 | 入口 | 用途与结果 |
 |---|---|
-| `getTempAtBlock(level, pos, SURROUNDINGS)` | 降雪和冰体热裂按当地空气判断。气温计用它读取本格气温并控制红石输出，背包蓄热物品用它与空气换热。`SURROUNDINGS` 来自 `WorldTemperature.BlockTemperatureUse`。 |
+| `getTempAtBlock(level, pos, SURROUNDINGS)` | 降雪和冰体热裂按当地空气判断。气温计默认读取本格气温，背包蓄热物品用它与空气换热。`SURROUNDINGS` 来自 `WorldTemperature.BlockTemperatureUse`。 |
 | `getTempAtBlock(level, pos, PHASE_CHANGE)` | 冰体相变、生长和滴水读取材料温度。确实没有记录的已加载材料采用位置环境估算，归属待发布或存档不匹配时返回 `NaN` 并等待下次采样。 |
 | `getTempAtBlock(level, pos, materialSample)` | 与两参数入口取同一个温度。土壤温度计用 `MaterialSample.Source` 标明读数来自材料记录（`LIVE` 或 `STORED`）还是当地环境气温（`UNAVAILABLE` 表示没有可读材料记录）。 |
 | `getTempAtBlock(serverLevel, pos, biomeView)` | 城镇按室内坐标取环境温度，通过 `LoadedTownWorld` 查询群系，服务端世界提供覆盖、海拔、维度与热场。 |
@@ -191,9 +193,7 @@ T_natural = max(absoluteZero, D + B + A + C_c)
 
 空气与材料共用自然背景。`C_c` 是覆盖层影响下到达该处的气候温差，单位 K。位置读数采用完整的 `C_c`。旧配置 `blockMaximumClimateAffection` 和 `blockHeatApplicationMultiplier` 已移除。空气探针与气温计使用同一无随机扰动的环境查询。
 
-**热场的自然背景。** 固定温场在每一格保存绝对焓，但只模拟相对自然背景的扰动：每个被捕获的方块
-（空气和材料都一样）都有自己的背景 `T_natural_air`，各种换热都按“与各自背景之差”计算，静止时每格停在
-自己的背景上，背景不同的相邻格之间没有热流。场的合同见[运行时控制](thermal-runtime-control.md#自然背景)。
+**热场的自然背景。** 活跃空气和材料按实际温差换热。自然背景用于初始化、环境边界、驻留及保存判定，见[运行时控制](thermal-runtime-control.md#自然背景)。
 背景由主线程按 Section 发布为 `NaturalProfile`，由 `MinecraftEnvironmentCapture.naturalProfile` 在 Page
 capture 时生成：
 
@@ -219,20 +219,14 @@ NaturalProfile.at(block) = max(absoluteZero, brickBase[b] + A(y) + climate[min(c
 调用 `MinecraftEnvironmentCapture.markCoverColumn`，每 tick 最多处理
 `MAX_COVER_COLUMNS_PER_TICK = 64` 列，复制并更新该列经过的已跟踪 Section 的 `cover` 数组
 （`NaturalProfile.withCover`），再发布。新 profile 经 `NaturalProfiles` 交给 worker，在下一个推进边界生效
-（`TiledThermalField.refreshNaturalProfiles`）：每格保留与背景之差，跟随新背景移动，移动所需能量记为外部能量。
+（`TiledThermalField.refreshNaturalProfiles`）：每格保留实际焓，刷新自然背景不会注入或移除热量。
 几何、coverage slot、Air 邻接都不重建。
 
 全维度风力仍每 `200` ticks采样一次，作为一个有界 FarField scale 输入交给 worker；不会遍历房间或全局连通集合。
 天空截面不做周期全 Page 重采样：方块 mutation 在 heightmap 更新完成后于 tick-end 合并查询实际变化的 XZ 列，
 每 tick 最多处理 `64` 列；积压列留到后续 tick，并只重编该列穿过的 Brick open fragment。
 
-当前 gameplay runtime 为各维度安装同一空气 open-space FarField 阻抗，FarField 的外部温度是暴露格自己的背景，
-维度只通过背景起作用。Page capture 还封存每个 XZ 列首个天空暴露 local Y；拓扑编译只在当前 Brick
-及其已 admission 的相邻 Brick 中生成 Air pair。真实天空暴露才会生成完整 FarField；开放方向
-数量不作为室外证明。物理source播种其出口Brick，worker根据热残差请求相邻驻留Brick；
-缺失的非天空邻居没有合成FarField散热项，也没有旧的一层continuation扫描。
-当前FarField由顶层Brick上方缺失邻Page且该列真实天空暴露的方块面生成，按通风率缩放。
-全局风力把calm导纳连续缩放到`1.0..1.8`倍。玩家、作物和显示查询不直接admission Page。
+The gameplay runtime installs the same open-space far-field conductance model across dimensions, using each exposed cell's own natural temperature as the bath temperature so dimensions act through their natural background. Each `Tile` stores an explicit per-column sky-exposure height `byte[256] skyY` (never inferred from missing/inactive neighbors, so covered bricks never leak heat to the sky). True sky-exposed top faces use `farFieldConductanceWPerK` (default `640.0 W/K` per `32 m^2`, i.e., `20.0 W/K` per column), and sky-exposed (`localY >= skyY`) lateral open-frontier air faces additionally exchange at `lateralSkyConductance = airMixingWPerBlockK / 8` (default `12.0 W/K`), while indoor and solid frontiers remain adiabatic. `MinecraftEnvironmentCapture.WIND_GAIN = 1.5` scales far-field conductance continuously from `1.0x` to `2.5x` across wind levels `0..100`. Player, crop, and display queries do not directly admit sections.
 
 ## 7. Analytic control fields
 
@@ -245,7 +239,7 @@ field 可为
 创建 Page，也不参与 `H/C/P/G` 守恒账本。键为 `ThermalFieldKey(provider, ownerHigh, ownerLow, channel)`：
 generator 使用团队数据完整 UUID，Curiosity 使用实体完整 UUID，命令使用独立命名空间内的位置。
 更新 map 与有序列表引用同一 Entry；重复球形报告不创建定义，不排序；仅新增、删除、mode/priority
-变化需要移动列表。普通点查询仍按列表进行 O(F) 扫描。
+变化需要移动列表。`ThermalAnalyticFieldIndex` spatially buckets entries by chunk/section while preserving exact mode/priority/key composition order, so queries scan only matching buckets.
 
 合成发生在 natural/mesh 选择之后，固定顺序为：
 
@@ -261,7 +255,7 @@ FLOOR_FROM_NATURAL -> OVERRIDE -> MAX_HEAT -> MIN_COOL -> ADD_DELTA
 
 Generator 的半径/温差来自 `GeneratorData.getRadius/getTempMod` 和 `GeneratorHeatFieldModel`：
 默认半径为 `floor(16 * Lr)`（`0 < Lr <= 1`）或 `floor(16 + 8 * (Lr - 1))`（`Lr > 1`）个方块，
-默认基础温差为 `floor(10 * Lt)`。配置属于 `FHConfig.SERVER.TOWN.GENERATOR_T1` 的
+按默认配置，令 `q = floor(10 * Lt)`。`q ≥ 1` 时边界温升为 `q + 5°C`，`q = 0` 时为零。这个固定的 5°C 增温覆盖整个球体，普通与超频模式共用。配置属于 `FHConfig.SERVER.TOWN.GENERATOR_T1` 的
 `baseRadiusBlocks`、`additionalRadiusPerLevelBlocks`、`temperaturePerLevelCelsius`。
 令 `R` 为该塔半径、`d` 为查询点到球心的三维欧氏距离，单位均为方块，`D0 = getTempMod()` 为基础温差，
 范围内的有效温差为 `D(d) = D0 + B * (1 - d²/R²)²`（`0 <= d <= R`）。
@@ -271,7 +265,7 @@ T1、T2 共用 `GeneratorData.publishGameplayHeat`，均使用这一规则。
 中心额外5°C，半径一半处额外2.8125°C，边缘额外0°C；增益在中心和边缘的斜率均为零。
 `ThermalAnalyticField.temperatureCAt` 合并范围判断与增温取值，复用一次距离平方计算；半径平方的倒数
 在定义创建时预计算，查询无需除法或开平方，未变化的塔报告继续复用原定义。
-原半径和边缘基础温差保留，范围外不应用保底。多个塔按各自在查询点的 `D(d)` 取最大值，不相加。
+温度保底只在球体范围内生效。多个塔按各自在查询点的 `D(d)` 取最大值，不相加。
 例如 N=-40、D0=30 时，中心保底是-5°C，半径一半处为-7.1875°C，边缘仍为-10°C；
 室内物理温度超过当地保底后可继续提高合成温度。
 城镇阶段四推演对建筑各格取相同的球内升温，再计算建筑均值。
@@ -291,11 +285,10 @@ T1、T2 共用 `GeneratorData.publishGameplayHeat`，均使用这一规则。
 活动Brick优先使用当前材料发布；未驻留的Brick可直接读取已加载Chunk中
 `DormantChunkThermalState.materials`的既有材料记录，并验证当前BlockState一致。
 这与温度计使用同一`MaterialSectionState.read`关系。活动Page正在更新时不以旧记录覆盖它。
-活动模拟关闭后，保存的材料温度按`DormantThermalCooling`投影后显示；不创建新Page或第二份H。
-空气与普通材料共用源码默认30游戏秒温差半衰期，相变材料保留潜热平台；旧配置中的显式值仍优先。
+默认直接读取有效保存值。重启启用 `enableDormantThermalDecay` 后才按原采样时间投影，普通材料和空气默认半衰期 1800 游戏秒，相变材料默认 30 游戏秒。薄冰冷裂修复继续使用相变半衰期。
 普通余温低于0.5°C后由捕获/有限维护释放，相变和未消费输入继续按其责任保留。
 具体退出、保存与红外删除合同见[余温生命周期](thermal-residual-lifecycle.md)。
-休眠查询朝方块自己当前的自然温度（`WorldTemperature.naturalAir`，含覆盖层滞后）衰减，
+启用衰减时，休眠查询朝方块自己当前的自然温度（`WorldTemperature.naturalAir`，含覆盖层滞后）衰减，
 不回放休眠期间的背景变化，也不累计服务器停止的现实时间。
 
 局部几何变化不等于材料温度消失。红外和`sampleMaterialTemperature`读取`ThermalPageHandle.lastPublication()`
@@ -410,7 +403,7 @@ RGB使用预乘`ONE, ONE_MINUS_SRC_ALPHA`，alpha使用`ZERO, ONE`保留目标al
 D24/D32F快照通常按4P bytes计，总预算6P bytes（P为屏幕像素数）；比此前未处理实体遮挡的2P多4P。
 快照是GPU→GPU复制，没有CPU整屏读回；实体环境取色每个遮挡像素最多增加一次3D纹理读取。
 关闭并完成缩圈后释放屏幕附件；资源重载重建program，卸载时删除自有资源，不删除借用附件。
-本轮范围是固定Embeddium整合包且不启用光影；特殊BE和实体的独立热状态留待以后。
+逐面温度图只在不启用光影时可用，光影包下改为整屏深度重建，见[红外视图](infrared-view.md#光影包)；特殊BE和实体的独立热状态留待以后。
 Campfire、Generator 和蒸汽喷泉仍由 `PhysicalSourceSpatialIndex` 注册为显式功率 source。
 T1/T2 Generator 从底座中心偏移 `(±2, 2, 0)`、`(0, 2, ±2)` 的四个水平出口排热，
 T1每口固定6,000W、T2每口固定8,000W，两种塔的辐射功率均固定2,000W；
@@ -457,11 +450,17 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 ## 气温计（2026-11-16）
 
 - Status: `Current`（实现已核对，验证结果见开发日记）
-- Last verified: `2026-12-26`（气温计名称），`2026-11-20`（取温接口），`2026-11-16`（客户端界面与操作）
+- Last verified: `2026-12-26`（气温计名称），`2026-12-18`（本格气温、通风与镂空模型），`2026-11-16`（客户端界面与操作）
 - Scope: `frostedheart:temperature_sensor` 方块、菜单、保存、红石与配方。
-- Code anchors: `TemperatureSensorBlock`, `TemperatureSensorBlockEntity`, `TemperatureSensorMenu`, `TemperatureSensorScreen`, `WorldTemperature.getTempAtBlock`。
+- Code anchors: `TemperatureSensorBlock`, `TemperatureSensorBlockEntity.refresh`, `TemperatureSensorMenu`, `TemperatureSensorScreen`, `WorldTemperature.getTempAtBlock`, `GameplayMaterial.classDefault`, `GameplayMaterial.OPEN_FRAME`, `StateStaticThermalResolver.ventilation`。
 
-气温计通过 `WorldTemperature.getTempAtBlock(level, worldPosition, SURROUNDINGS)` 在自身坐标读取环境气温，包含可用的空气数据、自然背景回退和局部解析热场。空气与外壳因热容或接触导热产生温差时，界面和红石输出以气温为准。摄氏目标温度默认为 `0`，支持负值和小数。主手右键（不潜行）打开 GUI，输入目标值后点击“应用”；模式按钮切换正常/反转。界面显示当前温度与输出强度。
+气温计默认通过 `WorldTemperature.getTempAtBlock(level, worldPosition, SURROUNDINGS)` 读取镂空框架所在格的气温。取不到空气数据时使用当地自然气温，随后叠加局部解析热场。界面与红石输出共用这个读数。上方可以紧贴天花板。
+
+放置时探头沿被点击面的方向朝外，支持六向，方块状态 `facing` 默认为 `up`。点击读数旁的探头图标切换到方块模式，通过 `WorldTemperature.getTempAtBlock(level, worldPosition.relative(facing))` 测量探头正前方相邻格。点击石头图标切回本格气温。方块实体以布尔字段 `MeasureBlock` 保存选择，缺省为 false。切换后立即刷新读数与红石输出。
+
+通电和断电时，气温计在热模拟中都与空气共用同一套参数。通风率为 100%，框架不单独蓄热，也不遮挡热辐射。方块保留整格碰撞。要保持房间密封，请将气温计放在室内，直接用它代替一格外墙会漏热。模型 `temperature_sensor_on.json` 复用 `temperature_sensor.json`，输出信号时顶框变红。
+
+摄氏目标温度默认为 `0`，支持负值和小数。主手右键（不潜行）打开 GUI，输入目标值后点击“应用”。模式按钮切换正常/反转。界面显示当前温度与输出强度。
 
 服务端首次 tick 和随后每 20 tick 采样一次，修改配置立即采样。正常模式 `T >= target` 输出 15，反转模式 `T < target` 输出 15，其余输出 0。六面均提供强、弱红石信号。输出变化和拆除会通知邻居。区块卸载期间不采样，重新加载后首次 tick 重算。此比较不设置回差。
 
@@ -479,10 +478,53 @@ publication，未命中时使用已加载 chunk 的 dormant 温度，再回退 `
 
 ### 气温计原版风格界面（2026-11-16）
 
-`TemperatureSensorScreen` 使用 196×124 的紧凑布局，直接调用 Chorda `VanillaTheme.INSTANCE.drawUIBackground` 和主题文字配色/阴影设置，不改变 `AbstractContainerScreen`、菜单、数据槽或消息。`Theme` 绘制接口接受 `GuiGraphics` 与坐标，不依赖 `UIElement`，因此可用于原版容器屏幕；这是主题绘制层复用，不会接入 CUI 元素树或其自动主题继承。
+`TemperatureSensorScreen` 使用 180×90（气温计）和 180×134（天气预报器）的紧凑布局，直接调用 Chorda `VanillaTheme.INSTANCE.drawUIBackground` 和主题文字配色/阴影设置，不改变 `AbstractContainerScreen`、菜单、数据槽或消息。`Theme` 绘制接口接受 `GuiGraphics` 与坐标，不依赖 `UIElement`，因此可用于原版容器屏幕；这是主题绘制层复用，不会接入 CUI 元素树或其自动主题继承。
 
-温度计物品图标表示当前温度；“目标温度”标注目标输入，`✓` 应用；模式按钮显示“红石反转：关/开”，悬停说明当前模式的输出温度条件、15级信号/无信号效果及点击切换动作；红石火把图标旁显示 `0 / 15` 或 `15 / 15`。说明文本保留在悬停提示，输入框和按钮仍复用原版控件。界面不新增纹理或图标文件，复用已有温度计物品与原版红石火把。
+温度计物品图标表示当前温度；“目标温度”标注目标输入，`✓` 应用；反转图标按钮用上升阶梯表示正常输出、下降阶梯表示反转输出，悬停说明当前模式的输出温度条件、有无信号及点击切换动作；两个界面均在温度读数同一行的右侧从左到右显示输出指示灯和模式按钮，模式按钮与下方确认按钮对齐。指示灯通电亮红、断电暗灰，悬停显示红石输出开关状态。说明文本保留在悬停提示，输入框和按钮仍复用原版控件。界面不新增纹理或图标文件，复用已有温度计物品。
 
 `./gradlew --offline assemble` 构建通过；使用 `./gradlew --offline runClient -I Scripts/dev_client_bridge.init.gradle` 启动真实图形客户端，在已有创造测试世界右键打开界面、输入并应用目标值、切换模式，确认布局和图标正常。原始 1280×720 截图：`run/agent/screenshots/01794842807532683100-temperature-sensor-vanilla-final.png`。客户端通过 bridge `quit` 正常退出，Gradle 成功结束。
 
 2026-11-16 文案排版补充：目标标签改为“目标温度”，输入框右移并缩窄；反转开/关提示中的点击动作说明使用显式换行。已离线构建并在中文真实客户端悬停验收，截图 `run/agent/screenshots/01794843699030940000-temperature-sensor-target-label-tooltip-newline-zh.png`。
+
+
+## 材料热物性完整表
+
+The block registry, its values and its precedence are current in [Material registration and precedence](heat-production-and-network.md#material-registration-and-precedence). The table below keeps its dated provenance.
+
+本节状态：`Transitional`；最后源码核验：`2026-12-02`。范围：材料默认分类、热容换算与数据覆盖；源码锚点：[MinecraftThermalProfiles](../../src/main/java/com/teammoeg/frostedheart/content/climate/thermal/profile/minecraft/MinecraftThermalProfiles.java) 的 `GameplayMaterial`、`classify`、`bodyCapacity`、`prepare`，同目录 `MinecraftMaterialLawCompiler`，以及 `StateTransitionData.updateCache`。
+
+以下均为源码默认值，不是现实材料常数。G 是每个完整面/接触使用的导纳（W/K），不是 W/(m·K) 的导热系数；实际接触还受几何面积与两端材料组合影响。枚举的 `capacity` 是热容基数 c；普通材料实际热容为 **C = 6 × c × V**（J/K），V 为相对整方块的占用体积分数。整方块 V=1；`occupiedOctants` 可用时 V=占用八分体数/8，否则取 1。不能把枚举 capacity 直接当作方块热容。
+
+| 类别 | G（W/K） | 枚举 c → 整方块 C（J/K） | 主要归类依据（先命中优先） |
+|---|---:|---:|---|
+| `INSULATING_FABRIC` | 0.12 | 120 → 720 | LeavesBlock、树叶、树苗、花、可替换植物；羊毛与羊毛地毯 |
+| `CROP` | 2.5 | 120 → 720 | `minecraft:crops` |
+| `WOOD` | 0.45 | 450 → 2700 | 木质机器、原木、木板及下述木材标签 |
+| `CAMPFIRE` | 3.0 | 150 → 900 | 原版营火、灵魂营火；有效热格具有六个换热面 |
+| `EARTH` | 1.0 | 1100 → 6600 | `FHTags.Blocks.SOIL`、泥土、沙、Forge 砾石、铲类可挖 |
+| `MASONRY` | 1.4 | 900 → 5400 | `FHTags.Blocks.STONE`、石砖、陶瓦、主世界/下界基岩类、Forge 石头/圆石/末地石/下界岩/黑曜石/砂岩、镐类可挖 |
+| `GLASS` | 0.8 | 250 → 1500 | Forge `glass`、`glass_panes` |
+| `METAL` | 6.0 | 700 → 4200 | 金属机器、铁砧、铁/金/铜/下界合金储存块及粗铁/粗金/粗铜储存块 |
+| `GENERIC_SOLID` | 1.0 | 650 → 3900 | 未被前述规则命中的通用材料回退 |
+
+判定顺序为：**空气/特殊方块 → 作物 → 植物羊毛 → 玻璃 → 营火 → 金属 → 木材 → 土 → 砖石 → 通用固体**，先命中优先。空气、`BaseFireBlock`、下界传送门、末地传送门、末地折跃门、结构空位和光源方块返回无材料，不属于第十类。
+
+木材判定使用 `FHTags.Blocks.WOODEN_MACHINES`（`frostedheart:machines/wooden`）及 `minecraft:logs`、`minecraft:planks`、`minecraft:wooden_doors`、`minecraft:wooden_stairs`、`minecraft:wooden_slabs`、`minecraft:wooden_fences`、`minecraft:wooden_trapdoors`、`minecraft:mineable/axe`。因此木板和原木属于 WOOD，不能按 earth/masonry 两档理解；同时命中更早类别的方块仍以前者为准。
+
+热容特殊处理：`LiquidBlock` 使用 `6600 × fluidAmount/8` J/K；非液体的含水状态在几何缩放后额外加 `1650 J/K`。作物与营火按有效热格解释，不能用外观大小直接推算 V。
+
+### 配方与数据包覆盖优先级
+
+`frostedheart:state_transition` 数据的有限显式 `conductance_w_per_k` 覆盖类别 G；未提供则保留默认值。显式 `capacity_j_per_k` 覆盖默认 C，单位已经是 J/K，**不再乘 6**。精确状态声明直接使用该值；`all_states` 声明按 `quantity = 当前状态默认热容 / 声明基准状态默认热容` 缩放显式热容（`offset_j` 也同样缩放）。这保留状态间体积/流体数量差异，不是再机械乘一次 V。无材料、默认热容为零的特殊状态不会因此凭空获得材料热容。
+
+同一状态的数据选择由 `StateTransitionData.updateCache` 决定：精确状态声明优先于 `all_states`；同层声明按配方 ID 字符串升序写入，后写覆盖前写。选择的是整条定义，不逐字段合并；获选定义省略的字段回退类别默认，不继承另一配方字段。数据包先经 Minecraft 配方加载得到有效配方，再执行此规则。是否有升温/降温相变边不改变导纳优先级。
+
+### 验证边界
+
+完整九类表、木材标签与 ×6 换算本次依据源码逐项核对，未发现覆盖全部九类数值的参数化自动测试。已有 `ThermalCropGameTests` 对作物/植物导纳与 720 J/K 有断言，`ThermalTransitionDataGameTests` 对显式配方导纳覆盖有断言；这不是完整表的自动测试证明。本次仅改文档，未运行 GameTest 或构建，也未新增测试。
+
+### 天气预报器 `frostedheart:weather_forecaster`
+
+气温计与时钟无序合成。右键打开界面，拖动同一条时间轴上的两个滑块设置相对当前气候小时的起止偏移 A、B（0 ≤ A ≤ B ≤ 48，默认 0～48，步长 1 小时，松手生效）。两端都计入，A=B 只查一个小时。输入摄氏温度后点 ✓，默认 0°C。
+
+`TemperatureSensorBlockEntity.forecast()` 每 20 tick 或设置变化时读取 `WorldClimate.getFutureTemp(int)` 的世界逐小时气温，不含局部热源。默认最高气温严格大于目标时六面输出 15，切换后最低气温严格小于目标时输出 15，否则输出 0。界面显示所选极值。模式按钮与气温计共用阶梯图标，上升表示最高气温，下降表示最低气温，悬停可查看输出条件和切换说明。存档用 StartHour、EndHour、TargetTemperature 和 Inverted。

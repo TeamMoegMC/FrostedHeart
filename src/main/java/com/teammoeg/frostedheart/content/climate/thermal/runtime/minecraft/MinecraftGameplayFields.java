@@ -45,6 +45,11 @@ public final class MinecraftGameplayFields {
         return LEVELS.get(level);
     }
 
+    public static long revision(ServerLevel level) {
+        ThermalAnalyticFieldIndex index = existing(level);
+        return index == null ? 0L : index.revision();
+    }
+
     /** Main-thread phase queries use explicit floors; additive fields alone cannot force a phase. */
     public static double guaranteedFloor(ServerLevel level, BlockPos position) {
         var fields = existing(level);

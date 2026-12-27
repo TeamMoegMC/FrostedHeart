@@ -19,8 +19,6 @@
 
 package com.teammoeg.chorda.client;
 
-import com.mojang.serialization.Codec;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.teammoeg.chorda.Chorda;
 import com.teammoeg.chorda.CompatModule;
 import com.teammoeg.chorda.client.cui.editor.Editor;
@@ -30,6 +28,7 @@ import com.teammoeg.chorda.client.popup.PopupOverlay;
 import com.teammoeg.chorda.compat.ftb.FTBQCompat;
 import com.teammoeg.chorda.compat.jei.JEICompat;
 import com.teammoeg.chorda.math.Colors;
+import com.teammoeg.chorda.text.ClickAction;
 import com.teammoeg.chorda.text.Components;
 import com.teammoeg.chorda.util.CRegistryHelper;
 import net.minecraft.Util;
@@ -52,29 +51,19 @@ import static com.teammoeg.frostedheart.FHMain.LOGGER;
 
 public class ClickActions {
     private static final Map<ResourceLocation, Action> ACTIONS = new HashMap<>();
-    private static final Action EMPTY = new Action(Chorda.rl("empty"), "tips.frostedheart.click_action.empty", s -> {});
-    public static final ClickAction NO_ACTION = new ClickAction(EMPTY.location, "");
-
-    public static final Codec<ClickAction> CODEC = RecordCodecBuilder.create(i -> i.group(
-            ResourceLocation.CODEC.fieldOf("clickAction").forGetter(ClickAction::action),
-            Codec.STRING.fieldOf("clickActionContent").forGetter(ClickAction::content)
-    ).apply(i, ClickAction::new));
+    private static final Action EMPTY = new Action(ClickAction.NO_ACTION.action(), "tips.frostedheart.click_action.empty", s -> {});
     public static final Editor<ClickAction> EDITOR = EditorDialogBuilder.create(b -> b
             .add(Editors.RESOURCELOCATION.withName(Component.literal("Action Name")).forGetter(ClickAction::action))
             .add(Editors.STRING.withName(Component.literal("Context")).forGetter(ClickAction::content))
             .apply(ClickAction::new)
     );
-    public record ClickAction(ResourceLocation action, String content) {
-        public void run() {
-            ClickActions.run(ClickActions.get(action), content);
-        }
 
-        public MutableComponent getDesc() {
-            return Component.translatable(ClickActions.get(action).description, content);
-        }
+    public static MutableComponent getDesc(ClickAction action) {
+        return Component.translatable(get(action.action()).description, action.content());
     }
-    public static ClickAction create(ResourceLocation action, String content) {
-        return new ClickAction(action, content);
+
+    public static void run(ClickAction action) {
+        run(action.action(), action.content());
     }
 
     static {

@@ -338,8 +338,10 @@ public final class BoardWidgets {
     }
 
     /**
-     * 员工页：左侧照片墙（空位画虚线框），右侧选中者的人事卡。
-     * The workers tab: a photo wall on the left with dashed empty posts, and the selected person's card on the right.
+     * 居民和员工页：按选中人员所在的页显示照片墙，右侧显示其人事卡。
+     * <p>
+     * Builds only the page containing the selected person. Page buttons select the first person on the adjacent
+     * page through {@code onSelect}, so the screen's existing selection also preserves the page across rebuilds.
      */
     public static void workers(UILayer layer, int x, int y, int w, int h, Component headline, List<Person> people, Component slotsLine,
                                int emptySlots, UUID selected, Consumer<UUID> onSelect, Component emptyText, List<Component> efficiencyTooltip) {
@@ -367,35 +369,63 @@ public final class BoardWidgets {
             layer.add(empty);
             return;
         }
-        UUID chosen = people.stream().anyMatch(p -> p.id().equals(selected)) ? selected : people.get(0).id();
+        int selectedIndex = 0;
+        if (selected != null) {
+            for (int i = 0; i < people.size(); i++) {
+                if (people.get(i).id().equals(selected)) {
+                    selectedIndex = i;
+                    break;
+                }
+            }
+        }
+        Person person = people.get(selectedIndex);
         int columns = w >= 470 ? 3 : 2;
         int photoW = 48, photoH = 58, gapX = 8, gapY = 10;
         int wallW = columns * photoW + (columns - 1) * gapX;
         int rows = Math.max(1, (h - 18 - 14) / (photoH + gapY));
+        int pageSize = rows * columns;
+        int page = selectedIndex / pageSize;
+        int pageStart = page * pageSize;
+        int pageEnd = pageStart + Math.min(pageSize, people.size() - pageStart);
+        List<Person> pagePeople = people.subList(pageStart, pageEnd);
         float[] tilts = {-3f, 2.5f, 1.5f, -2f, 2f, -1f};
-        int index = 0;
-        for (Person person : people) {
-            if (index >= rows * columns) break;
+        for (int index = 0; index < pagePeople.size(); index++) {
+            Person member = pagePeople.get(index);
             int col = index % columns, row = index / columns;
-            PhotoCard photo = new PhotoCard(layer, person, tilts[index % tilts.length], () -> person.id().equals(chosen), () -> onSelect.accept(person.id()));
-            photo.caption(PhotoCard.captionFor(person, people));
+            PhotoCard photo = new PhotoCard(layer, member, tilts[index % tilts.length],
+                    () -> member == person, () -> onSelect.accept(member.id()));
+            photo.caption(PhotoCard.captionFor(member, pagePeople));
             photo.setPosAndSize(x + col * (photoW + gapX) + 4, y + 18 + row * (photoH + gapY), photoW, photoH);
             layer.add(photo);
-            index++;
         }
-        if (emptySlots > 0 && index < rows * columns) {
-            int col = index % columns, row = index / columns;
+        if (emptySlots > 0 && pagePeople.size() < pageSize) {
+            int col = pagePeople.size() % columns, row = pagePeople.size() / columns;
             layer.add(new HitArea(layer, x + col * (photoW + gapX) + 4, y + 18 + row * (photoH + gapY), photoW, photoH)
                     .painter((g, px, py, pw, ph) -> {
                         dashed(g, px, py, pw, ph, NoticeBoardTheme.ON_WOOD);
                         BoardDraw.textCentered(g, b("workers.slot"), px + pw / 2, py + ph / 2 - 4, NoticeBoardTheme.ON_WOOD);
                     }).tooltip(List.of(slotsLine)));
         }
-        if (emptySlots == 0)
+        if (people.size() > pageSize) {
+            int footerX = x + 4, footerY = y + h - 14, buttonW = 22;
+            int pageCount = (people.size() - 1) / pageSize + 1;
+            Component pageNumber = Component.literal((page + 1) + " / " + pageCount);
+            layer.add(new HitArea(layer, footerX + buttonW, footerY, wallW - buttonW * 2, 14)
+                    .painter((g, px, py, pw, ph) -> BoardDraw.textCentered(g, pageNumber, px + pw / 2, py + 3, NoticeBoardTheme.ON_WOOD))
+                    .tooltip(List.of(slotsLine)));
+            if (pageStart > 0) {
+                UUID previous = people.get(pageStart - pageSize).id();
+                workerPageButton(layer, footerX, footerY, buttonW, "←", b("workers.previous_page"), () -> onSelect.accept(previous));
+            }
+            if (pageEnd < people.size()) {
+                UUID next = people.get(pageEnd).id();
+                workerPageButton(layer, footerX + wallW - buttonW, footerY, buttonW, "→", b("workers.next_page"), () -> onSelect.accept(next));
+            }
+        } else if (emptySlots == 0) {
             layer.add(new HitArea(layer, x + 4, y + h - 10, wallW, 10).painter((g, px, py, pw, ph) ->
                     BoardDraw.textOnWood(g, slotsLine, px, py, pw, NoticeBoardTheme.ON_WOOD)));
+        }
 
-        Person person = people.stream().filter(p -> p.id().equals(chosen)).findFirst().orElse(people.get(0));
         // A personnel card reads best at index-card width; on a wide board it sits centred in the space left.
         int room = w - wallW - 22;
         int cardW = Math.min(room, PERSONNEL_MAX_W);
@@ -407,6 +437,15 @@ public final class BoardWidgets {
                 });
         card.setPosAndSize(cardX, y + 16, cardW, Math.min(h - 18, personnelHeight(person, cardW)));
         layer.add(card);
+    }
+
+    /** Places one of the roster navigation buttons in the photo wall footer. */
+    private static void workerPageButton(UILayer layer, int x, int y, int w, String arrow, Component tooltip, Runnable action) {
+        Component label = Component.literal(arrow);
+        layer.add(new HitArea(layer, x, y, w, 14).painter((g, px, py, pw, ph) -> {
+            NoticeBoardIcons.TAG.draw(g, px, py, pw, ph);
+            BoardDraw.textCentered(g, label, px + pw / 2, py + 3, NoticeBoardTheme.INK);
+        }).tooltip(List.of(tooltip)).onClick(action));
     }
 
     public static void dashed(GuiGraphics g, int x, int y, int w, int h, int color) {

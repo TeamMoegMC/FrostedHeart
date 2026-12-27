@@ -274,12 +274,20 @@ public abstract class NoticeBoardBuildingScreen<C extends CBlockEntityMenu<? ext
         return super.onInit();
     }
 
+    protected int boardWidth(int available) {
+        return Math.max(260, Math.min(MAX_W, available));
+    }
+
+    protected int boardHeight(int available) {
+        return Math.max(200, Math.min(MAX_H, available));
+    }
+
     private boolean resizeToWindow() {
         int guiW = Minecraft.getInstance().getWindow().getGuiScaledWidth();
         int guiH = Minecraft.getInstance().getWindow().getGuiScaledHeight();
         // The layer holds the plaque column and the board, so centering keeps the plaques on screen.
-        int w = Math.max(260, Math.min(MAX_W, guiW - 12 - PLAQUE_COLUMN)) + PLAQUE_COLUMN;
-        int h = Math.max(200, Math.min(MAX_H, guiH - 12));
+        int w = boardWidth(guiW - 12 - PLAQUE_COLUMN) + PLAQUE_COLUMN;
+        int h = boardHeight(guiH - 12);
         if (w == getWidth() && h == getHeight()) return false;
         setSize(w, h);
         return true;

@@ -213,7 +213,7 @@ public class ClimateCommonEvents {
 
             float growTimeGameDays = PlantTemperature.DEFAULT_GROW_TIME_GAME_DAYS;
 
-            growTimeGameDays = data.growTimeDays();
+            growTimeGameDays = CropFertilization.growthTime(level, pos, data.growTimeDays());
             if (CropFertilization.fertilized(farmlandBlockState)) {
                 if (farmlandBlockState.hasProperty(FertilizedDirt.FERTILIZER) && farmlandBlockState.getValue(FertilizedDirt.FERTILIZER) == Fertilizer.FertilizerType.ACCELERATED) {
                     float p2 = 1;

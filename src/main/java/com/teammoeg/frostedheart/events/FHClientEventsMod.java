@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.events;
 import com.teammoeg.frostedheart.content.assembly.AssemblyTableRenderer;
 import blusunrize.immersiveengineering.api.EnumMetals;
 import blusunrize.immersiveengineering.common.register.IEBlocks;
+import com.mojang.math.Axis;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.foundation.item.ItemDescription;
 import com.simibubi.create.foundation.item.KineticStats;
@@ -31,6 +32,7 @@ import com.teammoeg.chorda.CompatModule;
 import com.teammoeg.chorda.client.cui.screenadapter.CUIOverlay;
 import com.teammoeg.chorda.client.ui.CGuiHelper;
 import com.teammoeg.chorda.util.ShaderCompatHelper;
+import com.teammoeg.frostedheart.content.climate.block.stove.client.CassetteStoveRenderer;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.client.FHKeyMappings;
 import com.teammoeg.frostedheart.bootstrap.client.FHScreens;
@@ -38,6 +40,9 @@ import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.bootstrap.common.FHEntityTypes;
 import com.teammoeg.frostedheart.bootstrap.common.FHItems;
+import com.teammoeg.frostedheart.content.town.pattern.PatternItem;
+import net.minecraft.nbt.Tag;
+import net.minecraft.world.item.ItemStack;
 import com.teammoeg.frostedheart.bootstrap.common.FHMultiblocks;
 import com.teammoeg.frostedheart.bootstrap.reference.FHParticleTypes;
 import com.teammoeg.frostedheart.compat.charcoalpit.CharcoalPitClient;
@@ -55,7 +60,7 @@ import com.teammoeg.frostedheart.content.climate.tooltips.EquipmentTempStats;
 import com.teammoeg.frostedheart.content.climate.tooltips.FoodTempStats;
 import com.teammoeg.frostedheart.content.climate.tooltips.PlantTempStats;
 import com.teammoeg.frostedheart.content.health.tooltip.FoodNutritionStats;
-import com.teammoeg.frostedheart.content.scenario.client.gui.layered.font.KGlyphProvider;
+import com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl.GLLayerContent;
 import com.teammoeg.frostedheart.content.steamenergy.charger.client.ChargerDockRenderer;
 import com.teammoeg.frostedheart.content.town.citizen.client.FakeCitizenRenderer;
 import com.teammoeg.frostedheart.content.town.render.SpaceOutlineRenderer;
@@ -100,6 +105,30 @@ import static com.teammoeg.frostedheart.FHMain.*;
  */
 @Mod.EventBusSubscriber(modid = FHMain.MODID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public class FHClientEventsMod {
+    @SubscribeEvent
+    public static void registerPatternPreview(RegisterItemDecorationsEvent event) {
+        event.register(FHItems.TOWN_PATTERN.get(), (graphics, font, stack, x, y) -> {
+            var data = stack.getTagElement(PatternItem.DATA);
+            if (data == null) return false;
+            var outputs = data.getList("Outputs", Tag.TAG_COMPOUND);
+            if (outputs.isEmpty()) return false;
+            var result = ItemStack.of(outputs.getCompound(0));
+            if (result.isEmpty()) return false;
+            var pose = graphics.pose();
+            pose.pushPose();
+            try {
+                // Align the output with the paper's 2:1 pixel slope in town_pattern.png.
+                pose.translate(x + 8, y + 8, 100);
+                pose.mulPose(Axis.ZP.rotationDegrees(-26.565f));
+                pose.scale(0.5f, 0.5f, 1);
+                graphics.renderItem(result, -8, -8);
+            } finally {
+                pose.popPose();
+            }
+            return true;
+        });
+    }
+
     @SubscribeEvent
     public static void setup(FMLClientSetupEvent event) {
         LOGGER.info(CLIENT_SETUP, "FML Client setup event started");
@@ -334,7 +363,8 @@ public class FHClientEventsMod {
     }
     @SubscribeEvent
     public static void registerReloadListeners(RegisterClientReloadListenersEvent event) {
-        event.registerReloadListener(KGlyphProvider.INSTANCE);
+        event.registerReloadListener(com.teammoeg.frostedheart.content.town.client.board.TownSealAtlas.INSTANCE);
+        event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> GLLayerContent.invalidateResources());
         event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> LightPillarSources.clearColors());
     }
     
@@ -343,6 +373,7 @@ public class FHClientEventsMod {
 	public static void registerKeys(RegisterKeyMappingsEvent ev) {
 
 		ev.register(FHKeyMappings.key_skipDialog.get());
+        ev.register(FHKeyMappings.objectives.get());
 		if(CompatModule.isLdLibLoaded())
 			ev.register(FHKeyMappings.key_InfraredView.get());
         ev.register(FHKeyMappings.key_health.get());
@@ -369,6 +400,7 @@ public class FHClientEventsMod {
         event.registerBlockEntityRenderer(FHMultiblocks.Registration.GENERATOR_T2.masterBE().get(), T2GeneratorRenderer::new);
         event.registerBlockEntityRenderer(FHBlockEntityTypes.ASSEMBLY_TABLE.get(), AssemblyTableRenderer::new);
         event.registerBlockEntityRenderer(FHBlockEntityTypes.CHARGER.get(), ChargerDockRenderer::new);
+        event.registerBlockEntityRenderer(FHBlockEntityTypes.CASSETTE_STOVE.get(), CassetteStoveRenderer::new);
         
         
         /*event.registerBlockEntityRenderer(FHBlockEntityTypes.HOUSE.get(), SpaceOutlineRenderer::new);
@@ -462,6 +494,7 @@ public class FHClientEventsMod {
 
     @SubscribeEvent
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerEntityRenderer(FHEntityTypes.SUPPLY_AIRDROP.get(), com.teammoeg.frostedheart.content.space.airdrop.client.SupplyAirdropRenderer::new);
         event.registerEntityRenderer(FHEntityTypes.CURIOSITY.get(), CuriosityEntityRenderer::new);
         event.registerEntityRenderer(FHEntityTypes.CURIOSITY_MOUND.get(), CuriosityMoundRenderer::new);
         event.registerEntityRenderer(FHEntityTypes.WANDERING_REFUGEE.get(), WanderingRefugeeRenderer::new);

@@ -31,10 +31,6 @@ gradle.beforeProject { project ->
             destinationDirectory.set(project.layout.buildDirectory.dir('town-scheduling-test-classes'))
         }
         project.sourceSets.gameTest.output.classesDirs.setFrom(project.layout.buildDirectory.dir('town-scheduling-test-classes'))
-        // This town-only run has no thermal GameTest observer classes.
-        project.minecraft.runs.gameTestServer.args.removeAll {
-            it == '-mixin.config=frostedheart.native-ticket-return.mixins.json'
-        }
         def catalog = project.tasks.register('prepareTownSchedulingCatalog', Sync) {
             from new File(project.rootDir, 'src/gametest/catalog')
             into new File(project.rootDir, 'build/town-scheduling-client-run/config/fhresearches')

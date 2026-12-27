@@ -28,11 +28,13 @@ import java.util.Set;
 /** Frozen physical defaults used by the Minecraft thermal runtime. */
 public final class MinecraftPhysicalSourceProfile {
     private static final double SHARE_TOLERANCE = 1.0e-12D;
-    private static final double CAMPFIRE_BODY_SHARE_OF_THERMAL_POWER = 0.25D;
+    /** Shares the existing heat budget; calibrated with the campfire's effective mean-temperature law. */
+    private static final double CAMPFIRE_BODY_SHARE_OF_THERMAL_POWER = 0.375D;
 
     private final int profileId;
     private final double ratedPowerW;
     private final Port[] ports;
+    private final boolean hasAirMixingOutlets;
     private final double radiativePowerShare;
     private final double radiationOffsetX;
     private final double radiationOffsetY;
@@ -115,7 +117,7 @@ public final class MinecraftPhysicalSourceProfile {
     public static final MinecraftPhysicalSourceProfile RADIATOR =
             new MinecraftPhysicalSourceProfile(
                     4,
-                    4_000.0D,
+                    16_000.0D,
                     new Port[]{
                             Port.airFace(
                                     0, 0.9D,
@@ -125,6 +127,45 @@ public final class MinecraftPhysicalSourceProfile {
                     },
                     0.5D, 0.5D, 0.5D, 1.0D);
 
+    /** Cast-iron stove: heat the air above and the iron body, without direct radiation. */
+    public static final MinecraftPhysicalSourceProfile STOVE =
+            new MinecraftPhysicalSourceProfile(6, 10_000.0D, new Port[]{
+                    Port.airFace(0, 0.9D, 0, 1, 0, BlockFace.NEGATIVE_Y),
+                    Port.sourceMaterial(1, 0.1D)
+            }, 0.5D, 0.875D, 0.5D, 1.0D, false);
+
+    /** Cassette stove: all paid power reaches the upward air outlet; no direct radiation port. */
+    public static final MinecraftPhysicalSourceProfile CASSETTE_STOVE =
+            new MinecraftPhysicalSourceProfile(7, 2_000.0D, new Port[]{
+                    Port.airFace(0, 1.0D, 0, 1, 0, BlockFace.NEGATIVE_Y)
+            }, 0.5D, 0.875D, 0.5D, 1.0D);
+
+    /** Identifies profiles whose active interval is renewed by a stove's paid server tick. */
+    public static boolean isPaidStoveProfile(int profileId) {
+        return profileId == STOVE.profileId() || profileId == CASSETTE_STOVE.profileId();
+    }
+
+    /** Vanilla furnace output while its fuel is burning. */
+    public static final MinecraftPhysicalSourceProfile FURNACE = selfHeating(8, 1_500.0D);
+
+    /** Self-heating output shared by the three Steam Powered boiler burner tiers. */
+    public static final MinecraftPhysicalSourceProfile STEAM_BURNER = selfHeating(9, 3_000.0D);
+
+    /**
+     * Pottery kiln while its straw and logs burn: about 300 kJ over the 100 s firing. The fire block on top
+     * already radiates to players, so this source only heats the air above and the kiln body.
+     */
+    public static final MinecraftPhysicalSourceProfile KILN =
+            new MinecraftPhysicalSourceProfile(10, 3_000.0D, new Port[]{
+                    Port.airFace(0, 0.7D, 0, 1, 0, BlockFace.NEGATIVE_Y),
+                    Port.sourceMaterial(1, 0.3D)
+            }, 0.5D, 0.5D, 0.5D, 1.0D);
+
+    private static MinecraftPhysicalSourceProfile selfHeating(int profileId, double ratedPowerW) {
+        return new MinecraftPhysicalSourceProfile(profileId, ratedPowerW,
+                new Port[]{Port.sourceMaterial(0, 1.0D)}, 0.5D, 0.5D, 0.5D, 1.0D);
+    }
+
     public static MinecraftPhysicalSourceProfile byId(int profileId) {
         return switch (profileId) {
             case 1 -> CAMPFIRE;
@@ -132,6 +173,11 @@ public final class MinecraftPhysicalSourceProfile {
             case 3 -> FOUNTAIN;
             case 4 -> RADIATOR;
             case 5 -> GENERATOR_T2;
+            case 6 -> STOVE;
+            case 7 -> CASSETTE_STOVE;
+            case 8 -> FURNACE;
+            case 9 -> STEAM_BURNER;
+            case 10 -> KILN;
             default -> throw new IllegalArgumentException(
                     "unknown Minecraft physical source profile: " + profileId);
         };
@@ -145,6 +191,21 @@ public final class MinecraftPhysicalSourceProfile {
             double radiationOffsetY,
             double radiationOffsetZ,
             double radiationDirectionalUpperBound
+    ) {
+        this(profileId, ratedPowerW, ports, radiationOffsetX, radiationOffsetY, radiationOffsetZ,
+                radiationDirectionalUpperBound, true);
+    }
+
+    /** Defines a source whose air outlets may be excluded from the local mixing boost. */
+    private MinecraftPhysicalSourceProfile(
+            int profileId,
+            double ratedPowerW,
+            Port[] ports,
+            double radiationOffsetX,
+            double radiationOffsetY,
+            double radiationOffsetZ,
+            double radiationDirectionalUpperBound,
+            boolean allowAirMixing
     ) {
         if (profileId < 0) {
             throw new IllegalArgumentException("profileId must be non-negative");
@@ -169,12 +230,14 @@ public final class MinecraftPhysicalSourceProfile {
         Set<Integer> portIds = new HashSet<>();
         double share = 0.0D;
         double radiationShare = 0.0D;
+        boolean hasAirOutlet = false;
         for (Port port : ports) {
             Objects.requireNonNull(port, "ports contains null");
             if (!portIds.add(port.portId())) {
                 throw new IllegalArgumentException("duplicate portId: " + port.portId());
             }
             share += port.powerShare();
+            hasAirOutlet |= port.kind() == PortKind.AIR_FACE && port.powerShare() > 0;
             if (port.kind() == PortKind.RADIATION_LOSS) {
                 radiationShare += port.powerShare();
             }
@@ -185,6 +248,7 @@ public final class MinecraftPhysicalSourceProfile {
         this.profileId = profileId;
         this.ratedPowerW = ratedPowerW;
         this.ports = ports;
+        this.hasAirMixingOutlets = allowAirMixing && hasAirOutlet;
         this.radiativePowerShare = radiationShare;
         this.radiationOffsetX = radiationOffsetX;
         this.radiationOffsetY = radiationOffsetY;
@@ -192,6 +256,9 @@ public final class MinecraftPhysicalSourceProfile {
         this.radiationDirectionalUpperBound =
                 radiationDirectionalUpperBound;
     }
+
+    /** Whether this source defines a positive-power outlet eligible for local air mixing. */
+    public boolean hasAirMixingOutlets() { return hasAirMixingOutlets; }
 
     public int profileId() { return profileId; }
     public double ratedPowerW() { return ratedPowerW; }

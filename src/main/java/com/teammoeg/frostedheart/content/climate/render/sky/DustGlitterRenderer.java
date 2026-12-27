@@ -28,6 +28,10 @@ import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.logging.LogUtils;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.bootstrap.client.FHShaders;
+import com.teammoeg.frostedheart.content.climate.render.fog.ClientLampLight;
+import com.teammoeg.frostedheart.content.climate.render.fog.LampLightBinding;
+import com.teammoeg.frostedheart.content.climate.render.fog.LampLightField;
+import com.teammoeg.frostedheart.content.climate.render.fog.WeatherFogRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.util.Mth;
@@ -40,7 +44,6 @@ import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL20;
@@ -59,8 +62,8 @@ import java.util.Locale;
  * vertex data, and diamond_dust.glsl places, moves, and lights each point's glint from its index with the sky's halo
  * profile and halo maps and the light's beam at the eye, so the moon's glints need nothing more. A glint shows only
  * above its column's first open height in DustColumns' texture, where its crystal could have fallen. Torches and lamps
- * light glints from the block light in DustLights' texture, also at night when the sky gives no beam. Each glint is a
- * round sprite with a Gaussian core of dustGlitterSize, which widens where it saturates and near the eye. They draw into
+ * light glints from the block light of ClientLampLight's field, also at night when the sky gives no beam. Each glint is
+ * a round sprite with a Gaussian core of dustGlitterSize, which widens where it saturates and near the eye. They draw into
  * the main target with its depth test, so the scene hides them, add to it with a screen blend, and write no depth. They
  * fade with the rain level. The clock of their lives follows time, stands still while the game is paused, and stays at
  * 0 while the screenshot harness takes shots. Render thread only.
@@ -76,10 +79,11 @@ public final class DustGlitterRenderer {
     private static final int HIGH_HALO_MAP_UNIT = 2;
     private static final int COLUMN_HEIGHTS_UNIT = 3;
     /**
-     * The units below this one hold the 2D textures. This one holds the 3D texture of the block light.
+     * The units below this one hold the 2D textures. The cascades of the lamp light field start at this one.
      */
     private static final int TEXTURE_UNITS = 4;
-    private static final int BLOCK_LIGHT_UNIT = TEXTURE_UNITS;
+    private static final int FIRST_LAMP_UNIT = TEXTURE_UNITS;
+    private static final int FOG_EXCESS_UNIT = FIRST_LAMP_UNIT + LampLightField.CASCADE_COUNT;
     /**
      * The clock advances by at most this many seconds a frame, so it does not jump after a stall.
      */
@@ -155,8 +159,8 @@ public final class DustGlitterRenderer {
         double clearShare = 1.0 - frame.rainLevel();
         double gain = DustGlitterField.CALIBRATED_BRIGHTNESS * SkySetting.DUST_GLITTER_BRIGHTNESS.get() * clearShare;
         Vec3 camera = event.getCamera().getPosition();
-        double lampGain = DustLights.covers(Mth.floor(camera.x), Mth.floor(camera.y), Mth.floor(camera.z))
-                ? SkySetting.DUST_LAMP_GLITTER.get() * clearShare : 0.0;
+        LampLightField lampField = ClientLampLight.field(level);
+        double lampGain = lampField != null ? SkySetting.DUST_LAMP_GLITTER.get() * clearShare : 0.0;
         SkyState state = CalculatedSkyRenderer.drawnState();
         if (!(extinctionShare > 0.0) || Double.isNaN(dustBottomY) || !(gain > 0.0 || lampGain > 0.0)
                 || state == null) {
@@ -172,8 +176,7 @@ public final class DustGlitterRenderer {
         timer.begin();
         try {
             int columnHeights = DustColumns.texture();
-            int blockLight = lampGain > 0.0 ? DustLights.texture() : 0;
-            draw(state, frame, camera, columnHeights, blockLight, count, (float) extinctionShare,
+            draw(state, frame, camera, columnHeights, lampGain > 0.0 ? lampField : null, count, (float) extinctionShare,
                     (float) (dustBottomY - camera.y), gain, (float) lampGain);
         } finally {
             timer.end();
@@ -212,8 +215,9 @@ public final class DustGlitterRenderer {
      * changes is set back after, with the framebuffer bound before, and vanilla's next immediate draw binds its own
      * vertex array again.
      */
-    private static void draw(SkyState state, SkyFrame frame, Vec3 camera, int columnHeights, int blockLight,
-            int count, float extinctionShare, float dustBottomHeight, double gain, float lampGain) {
+    private static void draw(SkyState state, SkyFrame frame, Vec3 camera, int columnHeights,
+            @Nullable LampLightField lampField, int count, float extinctionShare, float dustBottomHeight, double gain,
+            float lampGain) {
         RenderTarget mainTarget = Minecraft.getInstance().getMainRenderTarget();
         int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         int previousFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
@@ -240,8 +244,9 @@ public final class DustGlitterRenderer {
             RenderSystem.activeTexture(GL13.GL_TEXTURE0 + unit);
             previousTextures[unit] = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         }
-        RenderSystem.activeTexture(GL13.GL_TEXTURE0 + BLOCK_LIGHT_UNIT);
-        int previousBlockLight = GL11.glGetInteger(GL12.GL_TEXTURE_BINDING_3D);
+        RenderSystem.activeTexture(GL13.GL_TEXTURE0 + FOG_EXCESS_UNIT);
+        int previousExcessTexture = GL11.glGetInteger(GL30.GL_TEXTURE_BINDING_2D_ARRAY);
+        program.lamps.save();
         try {
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, mainTarget.frameBufferId);
             RenderSystem.viewport(0, 0, mainTarget.width, mainTarget.height);
@@ -256,11 +261,15 @@ public final class DustGlitterRenderer {
             bindTexture(LOW_HALO_MAP_UNIT, CalculatedSkyRenderer.haloMapTexture(0));
             bindTexture(HIGH_HALO_MAP_UNIT, CalculatedSkyRenderer.haloMapTexture(1));
             bindTexture(COLUMN_HEIGHTS_UNIT, columnHeights);
-            RenderSystem.activeTexture(GL13.GL_TEXTURE0 + BLOCK_LIGHT_UNIT);
-            GL11.glBindTexture(GL12.GL_TEXTURE_3D, blockLight);
+            boolean hasWeatherFog = WeatherFogRenderer.isDrawnThisFrame() && WeatherFogRenderer.excessTexture() != 0;
+            if (hasWeatherFog) {
+                RenderSystem.activeTexture(GL13.GL_TEXTURE0 + FOG_EXCESS_UNIT);
+                GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, WeatherFogRenderer.excessTexture());
+            }
             program.use(FHShaders.getDiamondDustVertex(), FHShaders.getDiamondDustFragment());
             program.setFrameUniforms(state, frame, camera, extinctionShare, dustBottomHeight, gain, lampGain,
-                    mainTarget.width, mainTarget.height);
+                    mainTarget.width, mainTarget.height, hasWeatherFog);
+            program.lamps.bind(lampField, camera, ClientLampLight.fade());
             if (vertexArray == 0) {
                 vertexArray = GL30.glGenVertexArrays();
             }
@@ -292,8 +301,9 @@ public final class DustGlitterRenderer {
                 RenderSystem.activeTexture(GL13.GL_TEXTURE0 + unit);
                 RenderSystem.bindTexture(previousTextures[unit]);
             }
-            RenderSystem.activeTexture(GL13.GL_TEXTURE0 + BLOCK_LIGHT_UNIT);
-            GL11.glBindTexture(GL12.GL_TEXTURE_3D, previousBlockLight);
+            RenderSystem.activeTexture(GL13.GL_TEXTURE0 + FOG_EXCESS_UNIT);
+            GL11.glBindTexture(GL30.GL_TEXTURE_2D_ARRAY, previousExcessTexture);
+            program.lamps.restore();
             RenderSystem.activeTexture(activeTexture);
             GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, previousFramebuffer);
         }
@@ -309,6 +319,7 @@ public final class DustGlitterRenderer {
      * It is made again when a resource reload replaced its stages.
      */
     private static final class GlitterProgram {
+        private final LampLightBinding lamps = new LampLightBinding(FIRST_LAMP_UNIT);
         @Nullable
         private ShaderProgram program;
         @Nullable
@@ -343,9 +354,16 @@ public final class DustGlitterRenderer {
         private int eyeInWindowUniform;
         private int eyeFractionUniform;
         private int eyeYUniform;
-        private int volumeOriginUniform;
-        private int eyeInVolumeUniform;
         private int lampGainUniform;
+        private int hasWeatherFogUniform;
+        private int fogEyeExtinctionUniform;
+        private int fogHeightScaleUniform;
+        private int fogScreenSizeUniform;
+        private int fogColumnCountUniform;
+        private int fogRowCountUniform;
+        private int fogSliceCountUniform;
+        private int fogRangeDistanceUniform;
+        private int fogDivisorUniform;
 
         private void use(Shader newVertex, Shader newFragment) {
             if (program == null || vertex != newVertex || fragment != newFragment) {
@@ -382,9 +400,9 @@ public final class DustGlitterRenderer {
             GL20.glUniform1i(GL20.glGetUniformLocation(programId, "lowHaloMap"), LOW_HALO_MAP_UNIT);
             GL20.glUniform1i(GL20.glGetUniformLocation(programId, "highHaloMap"), HIGH_HALO_MAP_UNIT);
             GL20.glUniform1i(GL20.glGetUniformLocation(programId, "columnHeights"), COLUMN_HEIGHTS_UNIT);
+            GL20.glUniform1i(GL20.glGetUniformLocation(programId, "excesses"), FOG_EXCESS_UNIT);
             GL20.glUniform1i(GL20.glGetUniformLocation(programId, "windowSize"), DustColumnWindow.SIZE);
-            GL20.glUniform1i(GL20.glGetUniformLocation(programId, "blockLight"), BLOCK_LIGHT_UNIT);
-            GL20.glUniform1i(GL20.glGetUniformLocation(programId, "volumeSize"), DustLightVolume.SIZE);
+            lamps.locate(programId);
             GL20.glUniform1f(GL20.glGetUniformLocation(programId, "haloLowestElevation"),
                     (float) IceHaloMap.LOWEST_ELEVATION);
             GL20.glUniform1f(GL20.glGetUniformLocation(programId, "haloElevationSpan"),
@@ -461,9 +479,16 @@ public final class DustGlitterRenderer {
             eyeInWindowUniform = GL20.glGetUniformLocation(programId, "eyeInWindow");
             eyeFractionUniform = GL20.glGetUniformLocation(programId, "eyeFraction");
             eyeYUniform = GL20.glGetUniformLocation(programId, "eyeY");
-            volumeOriginUniform = GL20.glGetUniformLocation(programId, "volumeOrigin");
-            eyeInVolumeUniform = GL20.glGetUniformLocation(programId, "eyeInVolume");
             lampGainUniform = GL20.glGetUniformLocation(programId, "lampGain");
+            hasWeatherFogUniform = GL20.glGetUniformLocation(programId, "hasWeatherFog");
+            fogEyeExtinctionUniform = GL20.glGetUniformLocation(programId, "fogEyeExtinction");
+            fogHeightScaleUniform = GL20.glGetUniformLocation(programId, "fogHeightScale");
+            fogScreenSizeUniform = GL20.glGetUniformLocation(programId, "fogScreenSize");
+            fogColumnCountUniform = GL20.glGetUniformLocation(programId, "columnCount");
+            fogRowCountUniform = GL20.glGetUniformLocation(programId, "rowCount");
+            fogSliceCountUniform = GL20.glGetUniformLocation(programId, "sliceCount");
+            fogRangeDistanceUniform = GL20.glGetUniformLocation(programId, "rangeDistance");
+            fogDivisorUniform = GL20.glGetUniformLocation(programId, "divisor");
         }
 
         /**
@@ -473,7 +498,8 @@ public final class DustGlitterRenderer {
          * light's elevation.
          */
         private void setFrameUniforms(SkyState state, SkyFrame frame, Vec3 camera, float extinctionShare,
-                float dustBottomHeight, double gain, float lampGain, int windowWidth, int windowHeight) {
+                float dustBottomHeight, double gain, float lampGain, int windowWidth, int windowHeight,
+                boolean hasWeatherFog) {
             viewProjection.get(matrixBuffer);
             GL20.glUniformMatrix4fv(viewProjectionUniform, false, matrixBuffer);
             GL20.glUniform3f(eyeOffsetUniform, (float) DustGlitterField.cellOffset(camera.x),
@@ -534,14 +560,18 @@ public final class DustGlitterRenderer {
                 eyeY = (float) camera.y;
             }
             GL20.glUniform1f(eyeYUniform, eyeY);
-            int volumeOriginX = DustLights.originX();
-            int volumeOriginY = DustLights.originY();
-            int volumeOriginZ = DustLights.originZ();
-            GL20.glUniform3i(volumeOriginUniform, DustLightVolume.texel(volumeOriginX),
-                    DustLightVolume.texel(volumeOriginY), DustLightVolume.texel(volumeOriginZ));
-            GL20.glUniform3f(eyeInVolumeUniform, (float) (camera.x - volumeOriginX), (float) (camera.y - volumeOriginY),
-                    (float) (camera.z - volumeOriginZ));
             GL20.glUniform1f(lampGainUniform, lampGain);
+            GL20.glUniform1i(hasWeatherFogUniform, hasWeatherFog ? 1 : 0);
+            if (hasWeatherFog) {
+                GL20.glUniform1f(fogEyeExtinctionUniform, (float) WeatherFogRenderer.eyeExtinction());
+                GL20.glUniform1f(fogHeightScaleUniform, (float) WeatherFogRenderer.heightScale());
+                GL20.glUniform2f(fogScreenSizeUniform, (float) windowWidth, (float) windowHeight);
+                GL20.glUniform1i(fogColumnCountUniform, WeatherFogRenderer.froxelColumnCount());
+                GL20.glUniform1i(fogRowCountUniform, WeatherFogRenderer.froxelRowCount());
+                GL20.glUniform1i(fogSliceCountUniform, WeatherFogRenderer.froxelSliceCount());
+                GL20.glUniform1f(fogRangeDistanceUniform, (float) WeatherFogRenderer.froxelRangeDistance());
+                GL20.glUniform1i(fogDivisorUniform, WeatherFogRenderer.froxelDivisor());
+            }
         }
     }
 

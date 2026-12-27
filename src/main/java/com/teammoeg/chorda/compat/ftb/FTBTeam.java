@@ -48,6 +48,15 @@ public record FTBTeam(Team team) implements AbstractTeam {
 	public Collection<ServerPlayer> getOnlineMembers() {
 		return team.getOnlineMembers();
 	}
+
+    @Override
+    public Collection<UUID> getMemberIds() { return team.getMembers(); }
+
+    @Override
+    public boolean isOwnerOrAdmin(UUID playerId) {
+        return team.getRankForPlayer(playerId).isOfficerOrBetter();
+    }
+
 	/**
 	 * 获取队伍的唯一标识符。
 	 * <p>

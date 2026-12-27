@@ -1,127 +1,277 @@
-/* Copyright (c) 2026 TeamMoeg */
+/*
+ * Copyright (c) 2026 TeamMoeg
+ *
+ * This file is part of Frosted Heart.
+ *
+ * Frosted Heart is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * Frosted Heart is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+
 package com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft;
 
-import com.teammoeg.frostedheart.content.climate.thermal.source.SpatialHeatInput;
 import com.teammoeg.frostedheart.content.climate.thermal.persistence.DormantThermalCooling;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
-import java.util.LinkedHashMap;
-import java.util.function.LongToIntFunction;
 
 /** Finite, signed, unconsumed energy in world coordinates. Contains no live solver addresses. */
 public final class PendingHeatCheckpoint {
-    public static final PendingHeatCheckpoint EMPTY = new PendingHeatCheckpoint(SpatialHeatInput.EMPTY);
-    private final SpatialHeatInput input;
-    private final long referenceTick;
-    private PendingHeatCheckpoint(SpatialHeatInput input) { this(input, Long.MAX_VALUE); }
-    private PendingHeatCheckpoint(SpatialHeatInput input, long referenceTick) { this.input = input; this.referenceTick = referenceTick; }
-    public int size() { return input.size(); }
-    public long retainedBytes() { return input.retainedBytes(); }
-    public boolean empty() { return input.size() == 0; }
-    public long position(int index) { return input.position(index); }
+    public static final PendingHeatCheckpoint EMPTY = new PendingHeatCheckpoint(
+            new long[0], new long[0], new long[0], new double[0], new byte[0], new int[0], Long.MAX_VALUE);
 
-    public static PendingHeatCheckpoint capture(SpatialHeatInput source, LongToIntFunction materialState, long referenceTick) {
-        if (source.size() == 0) return EMPTY;
-        SpatialHeatInput.Builder changed = null;
-        for (int index = 0; index < source.size(); index++) {
-            if (source.isAir(index) || source.materialStateId(index) >= 0) continue;
-            changed = new SpatialHeatInput.Builder(); changed.reserve(source.size());
-            break;
-        }
-        if (changed == null) return new PendingHeatCheckpoint(source, referenceTick);
-        for (int index = 0; index < source.size(); index++) {
-            var old = source.target(index);
-            int state = old.materialStateId() >= 0 ? old.materialStateId() : materialState.applyAsInt(old.incarnation());
-            changed.appendAt(source, index, new SpatialHeatInput.Target(old.position(), old.face(), old.materialSlot(),
-                    old.generation(), old.materialProfile(), old.incarnation(), old.sourceId(), old.sourceGeneration(), state,
-                    old.minimumPageGeneration()));
-        }
-        return new PendingHeatCheckpoint(changed.freeze(), referenceTick);
+    private final long[] positions;
+    private final long[] fromTicks;
+    private final long[] toTicks;
+    private final double[] joules;
+    private final byte[] faces;
+    private final int[] materialStateIds;
+    private final long referenceTick;
+
+    private PendingHeatCheckpoint(
+            long[] positions,
+            long[] fromTicks,
+            long[] toTicks,
+            double[] joules,
+            byte[] faces,
+            int[] materialStateIds,
+            long referenceTick) {
+        this.positions = positions;
+        this.fromTicks = fromTicks;
+        this.toTicks = toTicks;
+        this.joules = joules;
+        this.faces = faces;
+        this.materialStateIds = materialStateIds;
+        this.referenceTick = referenceTick;
     }
+
+    public int size() {
+        return positions.length;
+    }
+
+    public boolean empty() {
+        return positions.length == 0;
+    }
+
+    public static PendingHeatCheckpoint merge(
+            PendingHeatCheckpoint first, PendingHeatCheckpoint second) {
+        boolean firstEmpty = first == null || first.empty();
+        boolean secondEmpty = second == null || second.empty();
+        if (firstEmpty) {
+            return secondEmpty ? EMPTY : second;
+        }
+        if (secondEmpty) {
+            return first;
+        }
+        Builder builder = new Builder(first.size() + second.size());
+        appendClampedToReference(builder, first);
+        appendClampedToReference(builder, second);
+        long ref;
+        if (first.referenceTick == Long.MAX_VALUE || second.referenceTick == Long.MAX_VALUE) {
+            ref = Long.MAX_VALUE;
+        } else {
+            ref = Math.max(first.referenceTick, second.referenceTick);
+        }
+        return builder.build(ref);
+    }
+
+    private static void appendClampedToReference(Builder builder, PendingHeatCheckpoint source) {
+        long sourceRef = source.referenceTick;
+        for (int index = 0; index < source.size(); index++) {
+            long from = source.fromTicks[index];
+            long to = source.toTicks[index];
+            if (sourceRef != Long.MAX_VALUE) {
+                long middle = from + (to - from) / 2L;
+                if (middle > sourceRef) {
+                    from = sourceRef;
+                    to = sourceRef;
+                }
+            }
+            builder.add(
+                    source.positions[index],
+                    source.faces[index],
+                    source.materialStateIds[index],
+                    from,
+                    to,
+                    source.joules[index]);
+        }
+    }
+
+    public long retainedBytes() {
+        return positions.length == 0 ? 0L : 96L + positions.length * 37L;
+    }
+
+    public long referenceTick() {
+        return referenceTick;
+    }
+
+    public long position(int index) {
+        return positions[index];
+    }
+
+    public long fromTick(int index) {
+        return fromTicks[index];
+    }
+
+    public long toTick(int index) {
+        return toTicks[index];
+    }
+
+    public double energyJ(int index) {
+        return joules[index];
+    }
+
+    public byte face(int index) {
+        return faces[index];
+    }
+
+    public int materialStateId(int index) {
+        return materialStateIds[index];
+    }
+
+    public boolean isAir(int index) {
+        return faces[index] >= 0 || materialStateIds[index] < 0;
+    }
+
+    public double cooledEnergyJ(int index, long targetTick, double halfLifeSeconds) {
+        double rate = DormantThermalCooling.rate(halfLifeSeconds);
+        long middle = fromTicks[index] + (toTicks[index] - fromTicks[index]) / 2L;
+        return joules[index] * DormantThermalCooling.factor(Math.min(middle, referenceTick), targetTick, rate);
+    }
+
     public CompoundTag encode() {
         CompoundTag tag = new CompoundTag();
-        if (referenceTick != Long.MAX_VALUE) tag.putLong("reference_tick", referenceTick);
-        int size = input.size();
-        long[] positions = new long[size], from = new long[size], to = new long[size], energy = new long[size];
-        byte[] faces = new byte[size]; int[] states = new int[size];
-        var paletteIndexes = new LinkedHashMap<Integer, Integer>();
-        var palette = new ListTag();
+        if (referenceTick != Long.MAX_VALUE) {
+            tag.putLong("reference_tick", referenceTick);
+        }
+        int size = positions.length;
+        long[] encodedEnergy = new long[size];
+        int[] states = new int[size];
+        LinkedHashMap<Integer, Integer> paletteIndexes = new LinkedHashMap<>();
+        ListTag palette = new ListTag();
         for (int index = 0; index < size; index++) {
-            positions[index] = input.position(index); from[index] = input.fromTick(index); to[index] = input.toTick(index);
-            energy[index] = Double.doubleToRawLongBits(input.energyJ(index)); faces[index] = input.face(index);
-            int stateId = input.materialStateId(index); states[index] = -1;
-            if (!input.isAir(index) && stateId >= 0) {
+            encodedEnergy[index] = Double.doubleToRawLongBits(joules[index]);
+            int stateId = materialStateIds[index];
+            states[index] = -1;
+            if (!isAir(index) && stateId >= 0) {
                 Integer selected = paletteIndexes.get(stateId);
                 if (selected == null) {
-                    selected = paletteIndexes.size(); paletteIndexes.put(stateId, selected);
+                    selected = paletteIndexes.size();
+                    paletteIndexes.put(stateId, selected);
                     palette.add(NbtUtils.writeBlockState(Block.BLOCK_STATE_REGISTRY.byId(stateId)));
                 }
                 states[index] = selected;
             }
         }
-        tag.putLongArray("positions", positions); tag.putLongArray("from", from); tag.putLongArray("to", to);
-        tag.putLongArray("joules", energy); tag.putByteArray("faces", faces); tag.putIntArray("states", states);
+        tag.putLongArray("positions", positions.clone());
+        tag.putLongArray("from", fromTicks.clone());
+        tag.putLongArray("to", toTicks.clone());
+        tag.putLongArray("joules", encodedEnergy);
+        tag.putByteArray("faces", faces.clone());
+        tag.putIntArray("states", states);
         tag.put("palette", palette);
         return tag;
     }
+
     public static PendingHeatCheckpoint decode(CompoundTag tag) {
-        long[] positions = tag.getLongArray("positions"), from = tag.getLongArray("from"), to = tag.getLongArray("to"), energy = tag.getLongArray("joules");
-        byte[] faces = tag.getByteArray("faces"); int[] states = tag.getIntArray("states");
+        long[] positions = tag.getLongArray("positions");
+        long[] from = tag.getLongArray("from");
+        long[] to = tag.getLongArray("to");
+        long[] energy = tag.getLongArray("joules");
+        byte[] faces = tag.getByteArray("faces");
+        int[] states = tag.getIntArray("states");
         int size = positions.length;
-        if (from.length != size || to.length != size || energy.length != size || faces.length != size || states.length != size) return EMPTY;
+        if (size == 0 || from.length != size || to.length != size
+                || energy.length != size || faces.length != size || states.length != size) {
+            return EMPTY;
+        }
         ListTag palette = tag.getList("palette", Tag.TAG_COMPOUND);
         int[] stateIds = new int[palette.size()];
-        for (int index = 0; index < stateIds.length; index++) stateIds[index] = Block.getId(
-                NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), palette.getCompound(index)));
-        var builder = new SpatialHeatInput.Builder(); builder.reserve(size);
-        for (int index = 0; index < size; index++) {
-            double joules = Double.longBitsToDouble(energy[index]);
-            if (!Double.isFinite(joules) || from[index] < 0 || to[index] < from[index] || faces[index] < -1 || faces[index] >= 12) continue;
-            int state = states[index] >= 0 && states[index] < stateIds.length ? stateIds[states[index]] : -1;
-            builder.appendAggregate(new SpatialHeatInput.Target(positions[index], faces[index], -1, 0, 0, 0, 0, 0, state),
-                    from[index], to[index], joules);
+        for (int index = 0; index < stateIds.length; index++) {
+            stateIds[index] = Block.getId(
+                    NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), palette.getCompound(index)));
         }
-        return new PendingHeatCheckpoint(builder.freeze(), tag.contains("reference_tick") ? tag.getLong("reference_tick") : Long.MAX_VALUE);
+        Builder builder = new Builder(size);
+        for (int index = 0; index < size; index++) {
+            double value = Double.longBitsToDouble(energy[index]);
+            if (!Double.isFinite(value) || value == 0.0D || from[index] < 0L || to[index] < from[index]
+                    || faces[index] < -1 || faces[index] >= 12) {
+                continue;
+            }
+            int state = states[index] >= 0 && states[index] < stateIds.length ? stateIds[states[index]] : -1;
+            builder.add(positions[index], faces[index], state, from[index], to[index], value);
+        }
+        long ref = tag.contains("reference_tick") ? tag.getLong("reference_tick") : Long.MAX_VALUE;
+        return builder.build(ref);
     }
 
-    public record Restored(SpatialHeatInput heat, double originalJ, double coolingLossJ, double unacceptedJ) { }
-    /** One restore fragment fits the existing intake slice; offline production is never invented. */
-    public Restored restore(int start, int end, long tick, double halfLifeSeconds, long minimumPageGeneration) {
-        return restore(start, end, ignored -> tick, halfLifeSeconds, minimumPageGeneration);
-    }
-    public Restored restore(int start, int end, java.util.function.LongUnaryOperator recipientTick,
-            double halfLifeSeconds, long minimumPageGeneration) {
-        var builder = new SpatialHeatInput.Builder(); builder.reserve(end - start);
-        double original = 0, loss = 0, unaccepted = 0;
-        double rate = DormantThermalCooling.rate(halfLifeSeconds);
-        for (int index = start; index < end; index++) {
-            long tick = recipientTick.applyAsLong(input.position(index));
-            double joules = input.energyJ(index); original += joules;
-            long middle = input.fromTick(index) + (input.toTick(index) - input.fromTick(index)) / 2;
-            double remaining = joules * DormantThermalCooling.factor(Math.min(middle, referenceTick), tick, rate); loss += joules - remaining;
-            if (!input.isAir(index) && input.materialStateId(index) < 0) { unaccepted += remaining; continue; }
-            var target = new SpatialHeatInput.Target(input.position(index), input.face(index), -1, 0, 0, 0,
-                    0, 0, input.materialStateId(index), minimumPageGeneration);
-            // A finite delivery interval avoids a temperature jump from dumping a
-            // large archive into one zero-duration publication. It contains only
-            // energy already produced before saving, not additional source power.
-            long duration = Math.min(160, Math.max(20, input.toTick(index) - input.fromTick(index)));
-            builder.appendAggregate(target, tick, tick + duration, remaining);
+    public static final class Builder {
+        private long[] positions;
+        private long[] fromTicks;
+        private long[] toTicks;
+        private double[] joules;
+        private byte[] faces;
+        private int[] materialStateIds;
+        private int count;
+
+        public Builder(int initialCapacity) {
+            int cap = Math.max(4, initialCapacity);
+            positions = new long[cap];
+            fromTicks = new long[cap];
+            toTicks = new long[cap];
+            joules = new double[cap];
+            faces = new byte[cap];
+            materialStateIds = new int[cap];
         }
-        return new Restored(builder.freeze(), original, loss, unaccepted);
-    }
-    public void collectRemainingForSave(int start, long tick, double halfLifeSeconds,
-            com.teammoeg.frostedheart.content.climate.thermal.source.SpatialHeatStore.RecordConsumer consumer) {
-        double rate = DormantThermalCooling.rate(halfLifeSeconds);
-        for (int index = start; index < size(); index++) {
-            long middle = input.fromTick(index) + (input.toTick(index) - input.fromTick(index)) / 2;
-            double joules = input.energyJ(index) * DormantThermalCooling.factor(Math.min(middle, referenceTick), tick, rate);
-            long duration = Math.min(160, Math.max(20, input.toTick(index) - input.fromTick(index)));
-            if (joules != 0) consumer.accept(input.target(index), tick, tick + duration, joules);
+
+        public void add(long position, byte face, int materialStateId, long fromTick, long toTick, double energyJ) {
+            if (!Double.isFinite(energyJ) || energyJ == 0.0D) {
+                return;
+            }
+            if (count == positions.length) {
+                int next = positions.length * 2;
+                positions = Arrays.copyOf(positions, next);
+                fromTicks = Arrays.copyOf(fromTicks, next);
+                toTicks = Arrays.copyOf(toTicks, next);
+                joules = Arrays.copyOf(joules, next);
+                faces = Arrays.copyOf(faces, next);
+                materialStateIds = Arrays.copyOf(materialStateIds, next);
+            }
+            positions[count] = position;
+            faces[count] = face;
+            materialStateIds[count] = materialStateId;
+            fromTicks[count] = fromTick;
+            toTicks[count] = Math.max(fromTick, toTick);
+            joules[count] = energyJ;
+            count++;
+        }
+
+        public PendingHeatCheckpoint build(long referenceTick) {
+            if (count == 0) {
+                return EMPTY;
+            }
+            return new PendingHeatCheckpoint(
+                    Arrays.copyOf(positions, count),
+                    Arrays.copyOf(fromTicks, count),
+                    Arrays.copyOf(toTicks, count),
+                    Arrays.copyOf(joules, count),
+                    Arrays.copyOf(faces, count),
+                    Arrays.copyOf(materialStateIds, count),
+                    referenceTick);
         }
     }
 }

@@ -374,7 +374,11 @@ public class WorldClimate implements NBTSerializable {
      * @return temperature at current hour
      */
     public static float getTemp(LevelAccessor world,BlockPos pos) {
-        return getCapability(world).map(t->t.getTemp(pos)).orElse(0f);
+        WorldClimate data = getCapability(world).orElse(null);
+        if (data == null) {
+            return 0f;
+        }
+        return data.getTemp(pos);
     }
 
     /**
@@ -384,7 +388,11 @@ public class WorldClimate implements NBTSerializable {
      * {@link #getTemp(LevelAccessor, BlockPos)}.
      */
     public static float getCoveredTemp(LevelAccessor world, BlockPos pos, int cover) {
-        return getCapability(world).map(t -> t.getCoveredTemp(pos, cover)).orElse(0f);
+        WorldClimate data = getCapability(world).orElse(null);
+        if (data == null) {
+            return 0f;
+        }
+        return data.getCoveredTemp(pos, cover);
     }
 
     /**
@@ -586,11 +594,17 @@ public class WorldClimate implements NBTSerializable {
 
             dtd.setTemp(i, max+min); // Removed daynoise
             dtd.setType(i, finalClimate);
-            dtd.setWind(i, getWind(lastWind,finalClimate,max+min));
+        }
+        // Forked after the hours so the wind noise leaves the temperatures and climate types unchanged.
+        RandomSource windRandom = rnd.fork();
+        int wind = lastWind;
+        for (int i = 0; i < 24; i++) {
+            wind = getWind(windRandom, wind, dtd.getType(i), dtd.getTemp(i));
+            dtd.setWind(i, wind);
         }
         return dtd;
     }
-    private int getWind(int lastWind,ClimateType climate,float temp) {
+    private int getWind(RandomSource rnd,int lastWind,ClimateType climate,float temp) {
         int baseWind = 0;
         switch (climate) {
             case NONE: {
@@ -610,15 +624,14 @@ public class WorldClimate implements NBTSerializable {
                 break;
             }
             case BLIZZARD: {
-                baseWind = 70;
+                baseWind = 90;
                 break;
             }
             case SNOW_BLIZZARD: {
-                baseWind = 90;
+                baseWind = 65;
             }
         }
 
-        Random rnd = new Random();
         int noise = (int) (rnd.nextGaussian() * 3);
         int wind = (int) (baseWind * 0.5 + lastWind * 0.5);
         wind += noise;
@@ -1134,6 +1147,27 @@ public class WorldClimate implements NBTSerializable {
 		}
 		return added;
 	}
+
+    /** Add a debug curtain with optional target-chunk delay in climate seconds. */
+    public boolean addDebugCurtain(ServerLevel level, BlockPos center, boolean force, int tier, Integer delay) {
+        var info = WhiteCurtainInfo.generateWhiteCurtain(level.random, getSec(), center);
+        if (tier != 0 || delay != null) {
+            var descriptor = info.descriptor();
+            var event = (InterpolationClimateEvent) descriptor.climate();
+            Long arrival = delay == null ? null : getSec() + delay
+                    - WhiteCurtainFieldModel.deltaSeconds(descriptor, new ChunkPos(center));
+            info = new WhiteCurtainInfo(descriptor.affectedArea(), descriptor.moveDirection(),
+                    event.forDebugCurtain(tier, arrival));
+        }
+        if (force) {
+            whitecurtains.add(0, info);
+            invalidateWhiteCurtainCache();
+        } else if (!tryAddWhiteCurtain(info)) {
+            return false;
+        }
+        syncWhiteCurtains(level);
+        return true;
+    }
 
 	public void syncWhiteCurtains(ServerLevel level) {
 		FHWhiteCurtainSnapshotPacket snapshot = new FHWhiteCurtainSnapshotPacket(this, level);

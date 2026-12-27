@@ -1,0 +1,13 @@
+{
+  "flag": "player_start",
+  "name": "移动或与世界交互",
+  "progress": "已移动 {distance} 格",
+  "label": "*st",
+  "condition": {
+    "type": "any",
+    "conditions": [
+      { "type": "move", "distance": 0.5 },
+      { "type": "interact" }
+    ]
+  }
+}

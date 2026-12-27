@@ -19,9 +19,6 @@
 
 package com.teammoeg.frostedheart.content.ui.tips;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonSyntaxException;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
@@ -45,14 +42,12 @@ import com.teammoeg.chorda.client.icon.FlatIcon;
 import com.teammoeg.chorda.client.popup.PopupOverlay;
 import com.teammoeg.chorda.io.FileUtil;
 import com.teammoeg.chorda.math.Colors;
+import com.teammoeg.chorda.text.ClickAction;
 import com.teammoeg.frostedheart.content.ui.archive.ArchiveCategory;
 import com.teammoeg.frostedheart.infrastructure.command.TipClientCommand;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
@@ -61,9 +56,11 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
+import static com.teammoeg.frostedheart.content.ui.tips.ServerTipHelper.randomString;
 import static com.teammoeg.frostedheart.content.ui.tips.Tip.GSON;
 import static com.teammoeg.frostedheart.content.ui.tips.Tip.LOGGER;
 
+/** Client-side tip editing, storage and presentation. */
 public class TipHelper {
     static final Editor<Tip.Display> DISPLAY_EDITOR = EditorDialogBuilder.create(b -> b
             .add(Editors.openDialog(Editors.STACK_LIST).withName("Display Items").forGetter(Tip.Display::displayItems))
@@ -80,7 +77,7 @@ public class TipHelper {
     public static final Editor<Tip> EDITOR = EditorDialogBuilder.create(b -> b
                     .add(Editors.STRING_ID.withName(Component.literal("ID")).forGetter(Tip::id))
                     .add(Editors.openDialog(EditListDialog.STRING_LIST).withName(Component.literal("Contents")).forGetter(Tip::contents))
-                    .add(Editors.STRING.withName(Component.literal("Category")).forGetter(Tip::category))
+                    .add(Editors.STRING.withName(Component.literal("Category (use / for subcategories)")).forGetter(Tip::category))
                     .add(Editors.RESOURCELOCATION.withName(Component.literal("Image Location")).forGetter(Tip::image))
                     .add(Editors.STRING.withName(Component.literal("Next Tip")).forGetter(Tip::nextTip))
                     .add(Editors.openDialog(EditListDialog.STRING_LIST).withName(Component.literal("Unlocks")).forGetter(Tip::unlocks))
@@ -184,7 +181,7 @@ public class TipHelper {
         LOGGER.debug("Loading tip '{}'", filePath.getName());
         if (filePath.exists()) {
             try {
-                return parse(FileUtil.readString(filePath));
+                return ServerTipHelper.parse(FileUtil.readString(filePath));
             } catch (Exception e) {
                 LOGGER.error("Unable to load file '{}'", filePath, e);
                 return Error.LOAD.create(filePath.toString().replace("\\", "\\\\"), e.getMessage()).build();
@@ -193,23 +190,6 @@ public class TipHelper {
             LOGGER.error("File does not exist '{}'", filePath);
             return Error.LOAD.create("tips.frostedheart.error.load.file_not_exists", filePath.toString().replace("\\", "\\\\")).build();
         }
-    }
-
-    public static Tip parse(String jsonString) {
-        try {
-            return parse(GSON.fromJson(jsonString, JsonElement.class).getAsJsonObject());
-        } catch (JsonSyntaxException | IllegalStateException e) {
-            LOGGER.warn("Unable to parse json: {}", jsonString, e);
-            return Error.LOAD.create("tips.frostedheart.error.load.invalid_json", jsonString, e.getMessage()).build();
-        }
-    }
-
-    public static Tip parse(JsonObject json) {
-        return Tip.CODEC.parse(JsonOps.INSTANCE, json).resultOrPartial(LOGGER::error).orElse(Error.LOAD.create("tips.frostedheart.error.load.invalid_json", json.toString()).build());
-    }
-
-    public static Tip parse(CompoundTag nbt) {
-        return Tip.CODEC.parse(NbtOps.INSTANCE, nbt).resultOrPartial(LOGGER::error).orElse(Error.LOAD.create("tips.frostedheart.error.load.invalid_nbt", nbt.toString()).build());
     }
 
     public enum Error {
@@ -258,16 +238,12 @@ public class TipHelper {
         TipManager.display().general(tip);
     }
 
-    public static void display(Tip tip, ServerPlayer player) {
-        ServerTipHelper.sendCustom(tip, player);
-    }
-
     public static boolean hasNext(Tip tip) {
         return tip != null && tip.nextTip() != null && !tip.nextTip().isBlank();
     }
 
     public static boolean hasClickAction(Tip tip) {
-        return tip != null && tip.clickAction() != ClickActions.NO_ACTION;
+        return tip != null && !ClickAction.NO_ACTION.equals(tip.clickAction());
     }
 
     public static boolean hasImage(Tip tip) {
@@ -276,7 +252,7 @@ public class TipHelper {
 
     public static void runClickAction(Tip tip) {
         if (hasClickAction(tip)) {
-            tip.clickAction().run();
+            ClickActions.run(tip.clickAction());
         }
     }
 
@@ -284,6 +260,7 @@ public class TipHelper {
         return id.matches(FileUtil.ILLEGAL_CHARS_REGEX);
     }
 
+    /** 按 / 分隔分类路径，各级名称独立翻译，忽略空路径段。 */
     public static Category getCategory(UILayer parent) {
         Category category = new Category(parent, Component.translatable("gui.frostedheart.archive.category.tips"));
         List<Tip> unlockedTips = TipManager.INSTANCE.getUnlockedTips();
@@ -293,30 +270,27 @@ public class TipHelper {
                 .flatMap(tip -> tip.children().stream())
                 .collect(Collectors.toSet());
 
-        // 2. 准备子分类映射和主分类条目列表
-        Map<String, Category> subTipCategory = new HashMap<>();
+        record CategoryKey(Category parent, String name) {}
+        Map<CategoryKey, Category> categories = new HashMap<>();
         List<ArchiveCategory.TipEntry> mainCategoryEntries = new ArrayList<>();
 
-        // 3. 再次遍历，填充分类和条目
         for (Tip tip : unlockedTips) {
-            // 跳过隐藏的提示
-            if (tip.display().hide()) continue;
-            // 跳过子提示和空提示
-            if (tip.contents().isEmpty() || childTipIds.contains(tip.id())) continue;
+            if (tip.display().hide() || tip.contents().isEmpty() || childTipIds.contains(tip.id())) continue;
 
-            String categoryName = tip.category();
-            if (!categoryName.isBlank()) {
-                // 获取或创建子分类
-                Category subCategory = subTipCategory.computeIfAbsent(categoryName,
-                        name -> new Category(category, Component.translatable(name)));
-                subCategory.add(new ArchiveCategory.TipEntry(subCategory, tip.id()));
-            } else {
-                // 无分类的提示放入主分类
-                mainCategoryEntries.add(new ArchiveCategory.TipEntry(category, tip.id()));
+            Category target = category;
+            for (String segment : tip.category().split("/")) {
+                String name = segment.strip();
+                if (name.isEmpty()) continue;
+                target = categories.computeIfAbsent(new CategoryKey(target, name),
+                        key -> new Category(key.parent(), Component.translatable(key.name())));
             }
+
+            var entry = new ArchiveCategory.TipEntry(target, tip.id());
+            if (target == category) mainCategoryEntries.add(entry);
+            else target.add(entry);
         }
 
-        // 4. 将所有主分类条目添加到主分类
+        // 未分类提示仍排在根目录的所有子分类之后。
         category.addAll(mainCategoryEntries);
         return category;
     }
@@ -386,9 +360,5 @@ public class TipHelper {
                 builder.suggest(tip.id(), Component.translatable(getTitle(tip)))
         );
         return builder.buildFuture();
-    }
-
-    public static String randomString() {
-        return Long.toHexString(UUID.randomUUID().getMostSignificantBits());
     }
 }

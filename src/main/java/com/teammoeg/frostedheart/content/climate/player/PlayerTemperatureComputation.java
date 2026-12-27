@@ -170,9 +170,10 @@ public final class PlayerTemperatureComputation {
         if (totalWeight > 10.0D) {
             int level = Mth.floor((totalWeight - 10.0D) / 5.0D);
             var current = player.getEffect(FHMobEffects.HEAVY_LOAD.get());
-            if (current == null || current.getAmplifier() != level) {
+            // A visible instance comes from an older save and still emits particles.
+            if (current == null || current.getAmplifier() != level || current.isVisible()) {
                 player.removeEffect(FHMobEffects.HEAVY_LOAD.get());
-                player.addEffect(new MobEffectInstance(FHMobEffects.HEAVY_LOAD.get(), -1, level));
+                player.addEffect(new MobEffectInstance(FHMobEffects.HEAVY_LOAD.get(), -1, level, false, false, true));
             }
         } else if (player.hasEffect(FHMobEffects.HEAVY_LOAD.get())) {
             player.removeEffect(FHMobEffects.HEAVY_LOAD.get());

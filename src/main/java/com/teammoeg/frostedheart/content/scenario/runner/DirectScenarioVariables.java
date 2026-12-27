@@ -25,6 +25,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 
 public class DirectScenarioVariables implements  IScenarioVaribles  {
+    private final java.util.Map<String, Tag> functions = new java.util.HashMap<>();
+    @Override public java.util.Map<String, Tag> functions() { return functions; }
     CompoundTag extraData;
     
     public DirectScenarioVariables() {
@@ -40,7 +42,8 @@ public class DirectScenarioVariables implements  IScenarioVaribles  {
     }
     @Override
 	public void load(CompoundTag data) {
-    	extraData=data;
+        functions.clear();
+        extraData=data;
     }
     @Override
 	public void restoreSnapshot() {

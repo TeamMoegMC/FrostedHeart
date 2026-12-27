@@ -18,36 +18,31 @@
  */
 
 package com.teammoeg.frostedheart.content.scenario.parser;
+import com.teammoeg.chorda.kscript.ScriptValues;
+import com.teammoeg.chorda.kscript.ScriptProgram;
 
 import java.util.Map;
 
-import com.teammoeg.frostedheart.content.scenario.runner.ScenarioCommandContext;
+import com.teammoeg.frostedheart.content.scenario.runner.*;
 
 public class EmbNode implements Node {
-    String exp;
-    String pat;
-    String format;
+    private final String exp;
+    private final ScriptProgram program;
 
     public EmbNode(String command, Map<String, String> params) {
-        super();
         exp = params.get("exp");
-        pat = params.get("var");
-        format = params.getOrDefault("format", "%s");
+        program = ScriptProgram.compileValue(exp);
     }
 
     @Override
     public String getLiteral(ScenarioCommandContext runner) {
-        Object dat = "";
-        if (exp != null)
-            dat = runner.eval(exp);
-        else if (pat != null)
-            dat = runner.context().getVarData().evalPathString(pat);
-        return String.format(format, dat);
+        var value = runner.thread().executeScript(runner, program);
+        return value == null ? "" : ScriptValues.text(value);
     }
 
     @Override
     public String getText() {
-        return "@emb exp=\"" + exp.replaceAll("\"", "\"") + "\"";
+        return "@emb exp=\"" + exp + "\"";
     }
 
     @Override

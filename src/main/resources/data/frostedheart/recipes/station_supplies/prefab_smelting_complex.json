@@ -1,0 +1,9 @@
+{
+  "type": "frostedheart:station_supply",
+  "station": "columbiat",
+  "price": 320,
+  "stock": 10,
+  "prefabs": {
+    "frostedheart:smelting_complex@1": 1
+  }
+}

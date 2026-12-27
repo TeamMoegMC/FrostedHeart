@@ -21,87 +21,56 @@ package com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl;
 
 import java.util.List;
 
-import com.teammoeg.frostedheart.content.scenario.client.ClientScene;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.RenderParams;
-import com.teammoeg.frostedheart.content.scenario.client.gui.layered.RenderableContent;
 
-import net.minecraft.client.gui.components.ComponentRenderUtils;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.Mth;
 
-public class GLTextContent extends GLLayerContent{
-	
-	public GLTextContent(Component text, float x, float y, float w, float h, boolean b) {
-		super(x, y, w, h);
-		this.shadow = b;
+/** Minecraft glyphs laid out in logical pixels, independent of GUI scale and window size. */
+public final class GLTextContent extends GLLayerContent {
+	private final Component text;
+	private final float x, y, w, h, opacity;
+	private final boolean shadow;
+	private final int size;
+	private List<FormattedCharSequence> lines;
+	private int version;
+
+	public GLTextContent(Component text, float x, float y, float w, float h, int z, boolean shadow, int size, float opacity) {
+		super(z);
 		this.text = text;
+		this.x = x;
+		this.y = y;
+		this.w = width(w);
+		this.h = height(h);
+		this.shadow = shadow;
+		this.size = size > 0 ? size : 9;
+		this.opacity = Mth.clamp(opacity, 0, 1);
 	}
 
 	@Override
-	public RenderableContent copy() {
-		return new GLTextContent(text,x, y, width, height, z, shadow,resize);
-	}
-	public GLTextContent(Component text,float x, float y, float width, float height, int z, boolean shadow, float resize) {
-		super(x, y, width, height, z);
-		this.shadow = shadow;
-		this.resize = resize;
-		this.text = text;
-	}
-	boolean shadow=false;
-	float resize=1;
-	public boolean centerH;
-	public boolean centerV;
-	public int color=0xFFFFFF;
-	public boolean isShadow() {
-		return shadow;
-	}
-	public void setShadow(boolean shadow) {
-		this.shadow = shadow;
-	}
-	public Component text;
-	@Override
-	public void renderContents(RenderParams params) {
-		
-		List<FormattedCharSequence> li=ComponentRenderUtils.wrapComponents(text,params.getContentWidth() ,params.getMinecraft().font);
-
-		int y=0;
-		int ty=params.getContentY();
-		if(centerV)
-			ty=Math.max((int) ((params.getContentHeight()-li.size()*9*resize)/2),0)+params.getContentY();
-		// RenderSystem.enableBlend();
-		 //RenderSystem.enableAlphaTest();
-		 params.getMatrixStack().pushPose();
-		 params.getMatrixStack().translate(params.getContentX(),ty, 0);
-		 params.getMatrixStack().scale(resize, resize, resize);
-		for(FormattedCharSequence i:li) {
-			int w=params.getFont().width(ClientScene.toString(i));
-			int tx=0;
-			if(centerH) {
-				tx=(int) Math.max(0,(params.getContentWidth()/resize-w)/2);
-			}
-			if(shadow)
-				params.getGuiGraphics().drawString(params.getFont(), i, tx, y, color|(((int)(0xFF*params.getOpacity()))<<24));
-				//params.getMinecraft().font.drawShadow(params.getMatrixStack(), i, tx, y, color|(((int)(0xFF*params.getOpacity()))<<24));
-			else
-				params.getGuiGraphics().drawString(params.getFont(), i, tx, y, color|(((int)(0xFF*params.getOpacity()))<<24),false);
-			y+=9;
-			if(y>params.getContentHeight()+params.getContentY())break;
+	protected void renderContents(RenderParams params) {
+		int alpha = Math.round(255 * opacity * params.opacity);
+		// Font treats alpha values below four as an omitted alpha channel.
+		if (alpha < 4 || w <= 0 || h <= 0) return;
+		var font = Minecraft.getInstance().font;
+		float scale = (float) size / font.lineHeight;
+		if (lines == null || version != resourceVersion) {
+			lines = font.split(text, Math.max(1, (int) (w / scale)));
+			version = resourceVersion;
 		}
-		params.getMatrixStack().popPose();
-		 
-		//RenderSystem.disableBlend();
+		params.clip(x, y, x + w, y + h);
+		try {
+			var pose = params.graphics.pose();
+			pose.translate(x, y, 0);
+			pose.scale(scale, scale, 1);
+			int color = (alpha << 24) | 0xFFFFFF;
+			for (int i = 0; i < lines.size() && i * size < h; i++) {
+				params.graphics.drawString(font, lines.get(i), 0, i * font.lineHeight, color, shadow);
+			}
+		} finally {
+			params.graphics.disableScissor();
+		}
 	}
-	@Override
-	public void tick() {
-	}
-	public float getResize() {
-		return resize;
-	}
-	public void setResize(float resize) {
-		this.resize = resize;
-	}
-
-
-
-	
 }

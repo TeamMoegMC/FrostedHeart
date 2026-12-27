@@ -32,7 +32,7 @@ Finding `the_winter_rescue:winter_nutrition` 给视野 `frostedheart:food_nutrit
 
 模组提供 `frostedheart:nutrition/{carbohydrate,protein,vegetable,fat}` 四个物品标签，TWR 的 `research/{staple,protein,vegetable,fat}_foods` 分别引用它们。观察、炖煮实验的材料和居民试吃取料用的是同一套标签。
 
-- **重新生成：** 膳食数据（`src/generated/resources/data/frostedheart/recipes/diet_value`）改了以后，运行 `python3 Scripts/derived_tags.py` 重新生成标签。
+- **重新生成：** 膳食数据（`src/generated/resources` 与 `src/main/resources` 下的 `data/frostedheart/recipes/diet_value`）改了以后，运行 `python3 Scripts/derived_tags.py` 重新生成标签。
 - **一致性检查：** `NutritionTagGameTests`（命名空间 `frostedheart_nutrition_config`）检查标签与已加载的膳食数据是否一致。
 
 炖汤仍用 TWR 的 `research/stews` 标签。早先的四类标签是手写清单，漏了苹果、干海带等，这些观察在来件区显示「先留着」、无法整理，2026-12-13 改为按膳食数据划分。

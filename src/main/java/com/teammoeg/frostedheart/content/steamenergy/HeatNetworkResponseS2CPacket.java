@@ -21,8 +21,7 @@ package com.teammoeg.frostedheart.content.steamenergy;
 
 import com.teammoeg.chorda.io.SerializeUtil;
 import com.teammoeg.chorda.network.CMessage;
-import com.teammoeg.frostedheart.content.climate.render.TemperatureGoogleRenderer;
-
+import com.teammoeg.frostedheart.content.climate.render.goggle.TemperatureGoggleRenderer;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -60,7 +59,7 @@ public class HeatNetworkResponseS2CPacket implements CMessage {
     public void handle(Supplier<NetworkEvent.Context> context) {
         context.get().enqueueWork(() -> {
             // on the client side, update HeatNetwork's fields
-            TemperatureGoogleRenderer.setHeatNetworkData(data);
+            TemperatureGoggleRenderer.setHeatNetworkData(data);
         });
         context.get().setPacketHandled(true);
     }

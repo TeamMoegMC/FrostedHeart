@@ -166,7 +166,7 @@ loss_i = hungerLost * nutritionConsumptionRate
 四项合计不下降的必要条件：P >= 100
 ```
 
-这只是总量的必要条件，各通道长期维持还要求分别满足摄入。当前 `src/generated/resources/data/frostedheart/recipes/diet_value` 的 `110` 份静态画像中，`107` 份总量低于 `100`，其余 `3` 份（蛋糕、`stone_age:cooked_fat`、`supplementaries:pancake`）均不提供蔬果。只依赖这组静态画像，无法同时长期维持四项正储备；Caupona 动态汤/餐盘和其他数据包必须按实际组成另外计算，不能把这个结论扩大为所有动态食物都无法维持营养。
+这只是总量的必要条件，各通道长期维持还要求分别满足摄入。当前 `src/generated/resources/data/frostedheart/recipes/diet_value` 的 `112` 份静态画像中，`109` 份总量低于 `100`，其余 `3` 份（蛋糕、`stone_age:cooked_fat`、`supplementaries:pancake`）均不提供蔬果。只依赖这组静态画像，无法同时长期维持四项正储备；Caupona 动态汤/餐盘和其他数据包必须按实际组成另外计算，不能把这个结论扩大为所有动态食物都无法维持营养。
 
 实际服务端周期验证：四项初始 `70`，真实消耗 `8` hunger 后各为约 `69.76`；随后吃一块熟牛肉恢复到满 hunger，蛋白质变为约 `70.336`，另外三项仍约 `69.76`。蛋白质确实增加，但四项总和净减少约 `0.384`。因此“进食事件正常”并不等于当前普通饮食收支已经平衡。
 

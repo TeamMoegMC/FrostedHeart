@@ -3,7 +3,7 @@ package com.teammoeg.frostedresearch.knowledge.experiment;
 import com.mojang.serialization.Codec;
 import com.simibubi.create.content.fluids.pump.PumpBlockEntity;
 import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
-import com.teammoeg.frostedheart.content.climate.block.sensor.TemperatureSensorBlockEntity;
+import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedresearch.FRMain;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
@@ -122,7 +122,7 @@ final class FieldMeasurement {
         }
         if (role.equals("sensor")) {
             if (rotation == null) return "heat_inlet";
-            return pos.equals(heatLine(task).get("sensor")) && level.getBlockEntity(pos) instanceof TemperatureSensorBlockEntity
+            return pos.equals(heatLine(task).get("sensor")) && level.getBlockState(pos).is(FHBlocks.TEMPERATURE_SENSOR.get())
                     ? "" : "heat_sensor";
         }
         if (!(level.getBlockState(pos).getBlock() instanceof TrialExchangerBlock)

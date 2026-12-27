@@ -44,12 +44,8 @@ public record C2SRenderingStatusMessage(int thread,boolean isTransComplete) impl
 	public void handle(Supplier<Context> context) {
 		context.get().enqueueWork(()->{
 			ScenarioConductor conductor=FHScenario.get(context.get().getSender());
-			Act act=conductor.getById(thread);
-			if(act.getStatus()==RunStatus.WAITRENDER&&!isTransComplete) {
-				act.setStatus(RunStatus.RUNNING);
-			}else if(act.getStatus()==RunStatus.WAITTRANS&&isTransComplete) {
-				act.setStatus(RunStatus.RUNNING);
-			}
+			Act act = conductor.pending(thread, isTransComplete ? RunStatus.WAITTRANS : RunStatus.WAITRENDER);
+            if (act != null) act.setStatus(RunStatus.RUNNING);
 		});
 		context.get().setPacketHandled(true);
 	}

@@ -21,58 +21,64 @@ package com.teammoeg.frostedheart.content.robotics.logistics.core;
 
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.MenuPrimaryLayer;
-import com.teammoeg.chorda.client.cui.widgets.LimitedTextField;
-import com.teammoeg.chorda.text.Components;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import com.teammoeg.frostedheart.content.robotics.labor.LaborInterface;
 import com.teammoeg.frostedheart.content.robotics.labor.LaborType;
 
 import net.minecraft.client.gui.GuiGraphics;
 
-public class LogisticCoreScreen extends MenuPrimaryLayer<LogisticCoreMenu>{
-	LimitedTextField effeciency;
-	LaborInterface spinner;
-	LimitedTextField netStat;
-	
-	public LogisticCoreScreen(LogisticCoreMenu menu) {
-		super(menu);
-		spinner=new LaborInterface(this,menu.laborSlot,this::setValue);
-		effeciency=new LimitedTextField(this,Components.empty(),180);
-		effeciency.setTitle(Components.literal("Effeciency"));
-		netStat=new LimitedTextField(this,Components.empty(),180);
-		menu.taskSize.bind(n->this.updateQueueSize(n, menu.workerSize.getValue(), menu.networkSize.getValue()));
-		menu.workerSize.bind(n->this.updateQueueSize(menu.taskSize.getValue(), n, menu.networkSize.getValue()));
-		menu.networkSize.bind(n->this.updateQueueSize(menu.taskSize.getValue(), menu.workerSize.getValue(), n));
-	}
-	public void setValue(LaborType type,int value) {
-		menu.sendMessage(LaborType.registry.idOf(type), value);
-	}
-	public void updateQueueSize(int queue,int worker,int size) {
-		netStat.setTitle(Components.literal("queued:"+queue+" working:"+worker+" terminals:"+size));
-	}
-	@Override
-	public boolean onInit() {
-		
-		return super.onInit();
-	}
-	
-	@Override
-	public void addChildUIElements() {
-		super.addChildUIElements();
-		this.add(effeciency);
-		this.add(spinner);
-		this.add(netStat);
-		
-	}
+/** Displays live network counts and the existing labor level controls. */
+public class LogisticCoreScreen extends MenuPrimaryLayer<LogisticCoreMenu> {
+    private final LaborInterface spinner;
 
-	@Override
-	public void alignWidgets() {
-		this.align(true);
-		this.setSize(176, 200);
-	}
-
+    public LogisticCoreScreen(LogisticCoreMenu menu) {
+        super(menu);
+        spinner = new LaborInterface(this, menu.laborSlot,
+                (type, value) -> menu.sendMessage(LaborType.registry.idOf(type), value));
+    }
 
     @Override
-    public void drawBackground(GuiGraphics matrixStack, int x, int y, int w, int h, RenderingHint hint) {
-    	hint.theme(this).drawUIBackground(matrixStack, x-5, y-5, w+10, h+10);
+    public void addChildUIElements() {
+        super.addChildUIElements();
+        add(spinner);
+    }
+
+    @Override
+    public void alignWidgets() {
+        int width = Math.max(184, spinner.getWidth() + 20);
+        setSize(width, 108 + spinner.getHeight());
+        spinner.setPos((width - spinner.getWidth()) / 2, 98);
+    }
+
+    private static Component label(String key) {
+        return Component.translatable("gui.frostedheart.logistic_core." + key);
+    }
+
+    @Override
+    public void drawBackground(GuiGraphics g, int x, int y, int w, int h, RenderingHint hint) {
+        g.fill(x - 5, y - 5, x + w + 5, y + h + 5, 0xFF081119);
+        g.fill(x - 4, y - 4, x + w + 4, y + h + 4, 0xFF435765);
+        g.fill(x - 4, y - 4, x + w + 4, y - 3, 0xFF607785);
+        g.fill(x - 2, y - 2, x + w + 2, y + h + 2, 0xFF111C24);
+        g.fill(x, y + 96, x + w, y + h, 0xFF223039);
+        var font = Minecraft.getInstance().font;
+        g.fill(x, y, x + w, y + 20, 0xFF273943);
+        g.fill(x, y + 19, x + w, y + 20, 0xFFCB984D);
+        g.drawString(font, label("title"), x + 9, y + 6, 0xFFFFE4AD, false);
+        drawRow(g, x, y + 23, w, "queued", menu.taskSize.getValue(), 0xFFFFCB78);
+        drawRow(g, x, y + 41, w, "working", menu.workerSize.getValue(), 0xFF99E3CC);
+        drawRow(g, x, y + 59, w, "terminals", menu.networkSize.getValue(), 0xFFACD9FF);
+        g.fill(x, y + 80, x + w, y + 96, 0xFF374952);
+        g.drawString(font, label("efficiency"), x + 9, y + 84, 0xFFFFE4AD, false);
+    }
+
+    private static void drawRow(GuiGraphics g, int x, int y, int w, String key, int count, int accent) {
+        var font = Minecraft.getInstance().font;
+        String value = Integer.toString(count);
+        g.fill(x, y, x + w, y + 17, 0xFF223039);
+        g.fill(x, y, x + 3, y + 17, accent);
+        g.drawString(font, label(key), x + 9, y + 4, 0xFFE1E9EC, false);
+        g.drawString(font, value, x + w - 9 - font.width(value), y + 4, accent, false);
     }
 }

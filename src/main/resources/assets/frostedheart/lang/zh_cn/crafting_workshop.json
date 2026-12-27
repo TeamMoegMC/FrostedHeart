@@ -1,0 +1,6 @@
+{
+  "block.frostedheart.crafting_workshop": "合成工坊",
+  "gui.frostedheart.town_manager.building.CraftingWorkshopBuilding": "合成工坊",
+  "gui.frostedheart.board.doc_mark.CraftingWorkshopBuilding": "坊",
+  "gui.frostedheart.crafting_workshop.staffing": "在岗 %s / 岗位 %s"
+}

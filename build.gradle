@@ -37,7 +37,8 @@ sourceSets {
         }
     }
     gameTest {
-        java.srcDirs = ["$rootDir/src/gametest/java"]
+        // Each suite is a Java source root so package-private fixtures keep their package access.
+        java.srcDirs = file('src/gametest/suites').listFiles().findAll { it.isDirectory() }.sort { it.name }
         resources.srcDirs = ["$rootDir/src/gametest/resources"]
         compileClasspath += main.output + main.compileClasspath
         runtimeClasspath += output + main.runtimeClasspath
@@ -58,6 +59,18 @@ sourceSets {
 }
 
 def gameTestRunDirectory = file(providers.gradleProperty('gameTestDirectory').getOrElse('run-gametest'))
+def defaultGameTestNamespaces = 'frostedresearch,frostedheart,frostedresearch_knowledge_login,frostedresearch_observation,frostedheart_thin_ice,frostedheart_icicle,frostedheart_thermal_behavior'
+def consolidatedGameTestNamespaces = [
+        'frostedheart_cultivated_oak',
+        'frostedheart_thermal_behavior',
+        'frostedheart_town_connectivity',
+        'frostedheart_section_cache',
+        'frostedheart_infrared_network',
+        'frostedheart_calculated_sky',
+].join(',')
+def selectedGameTestNamespaces = providers.gradleProperty('gameTestNamespaces').getOrElse(
+        providers.gradleProperty('consolidatedGameTests').isPresent() ? consolidatedGameTestNamespaces : defaultGameTestNamespaces)
+
 
 tasks.named('compileGameTestJava') {
     options.encoding = 'UTF-8'
@@ -70,6 +83,10 @@ minecraft {
     runs {
         client {
             workingDirectory project.file('run')
+            // JDK 17 on Windows can fail to connect Netty's selector pipe in the user temp directory.
+            if (System.getProperty('os.name').startsWith('Windows')) {
+                property 'jdk.net.unixdomain.tmpdir', buildDir.absolutePath
+            }
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${buildDir}/createSrgToMcp/output.srg"
 
@@ -186,17 +203,12 @@ minecraft {
                 jvmArg "-XX:ActiveProcessorCount=${providers.gradleProperty('thermalTestProcessors').get()}"
             }
             property 'frostedheart.persistenceTestPhase', providers.gradleProperty('teamTownPersistencePhase').getOrElse('read')
-            arg '-mixin.config=frostedheart.native-ticket-return.mixins.json'
-            if (providers.gradleProperty('geometryInputObservation').isPresent()) {
-                arg '-mixin.config=frostedheart.geometry-input-observation.mixins.json'
-            }
             if (providers.gradleProperty('thermalJfrFile').isPresent()) {
                 jvmArg "-XX:StartFlightRecording=settings=profile,dumponexit=true,maxsize=${providers.gradleProperty('thermalJfrMaxSize').getOrElse('128m')},filename=${file(providers.gradleProperty('thermalJfrFile').get()).absolutePath}"
             }
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${buildDir}/createSrgToMcp/output.srg"
-            property 'forge.enabledGameTestNamespaces',
-                    providers.gradleProperty('gameTestNamespaces').getOrElse('frostedresearch,frostedheart,frostedresearch_knowledge_login,frostedresearch_observation,frostedheart_thin_ice,frostedheart_icicle')
+            property 'forge.enabledGameTestNamespaces', selectedGameTestNamespaces
             property 'forge.logging.console.level', 'info'
             arg "-mixin.config=frostedheart.mixins.json"
             arg "-mixin.config=frostedresearch.mixins.json"
@@ -218,6 +230,10 @@ minecraft {
             property 'forge.logging.markers', 'REGISTRIES'
             property 'forge.logging.console.level', 'info'
             args "-mixin.config=" + "frostedheart.mixins.json",'--mod', 'frostedheart','--all','--output', file('src/generated/resources/'), 'validate', '--existing', file('src/main/resources/')
+            // Weapon models live beside their art sources, as in sourceSets.main.resources below.
+            fileTree('art/weapons').matching { include '*/weapon.json' }.each { definition ->
+                args '--existing', new File(definition.parentFile, 'generated')
+            }
             arg "-mixin.config=" + "frostedresearch.mixins.json"
             arg "-mixin.config=" + "chorda.mixins.json"
             mods {
@@ -232,6 +248,9 @@ minecraft {
 
 sourceSets.main.resources {
     srcDir 'src/generated/resources'
+    fileTree('art/weapons').matching { include '*/weapon.json' }.each { definition ->
+        srcDir new File(definition.parentFile, 'generated')
+    }
 }
 
 tasks.register('validateResearchCatalog', JavaExec) {
@@ -241,6 +260,15 @@ tasks.register('validateResearchCatalog', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.teammoeg.frostedresearch.ResearchCatalogPreflight'
     args((findProperty('researchCatalogDir') ?: file('run/config/fhresearches').absolutePath).toString())
+}
+
+tasks.register('validateThermalInvariants', JavaExec) {
+    group = 'verification'
+    description = 'Runs headless pure-Java thermal conservation, stability, and concurrency invariant checks.'
+    dependsOn tasks.named('compileGameTestJava')
+    classpath = sourceSets.gameTest.runtimeClasspath
+    jvmArgs '-ea'
+    mainClass = 'com.teammoeg.frostedheart.gametest.thermal.ThermalHeadlessValidationMain'
 }
 
 tasks.matching { it.name == 'runResearchUiClient' }.configureEach {
@@ -401,6 +429,26 @@ repositories {
 def includeJeiRuntime = !project.hasProperty('withoutJei')
 def includeFtbRuntime = !project.hasProperty('withoutFtb')
 
+// Stone Age ships tree-stump recipes under vanilla crafting IDs. Keep both recipes
+// in the development runs without changing the companion jar or published data.
+def stoneAgeDev = configurations.create('stoneAgeDev') {
+    canBeConsumed = false
+    transitive = false
+}
+def stoneAgeDevJar = tasks.register('stoneAgeDevJar', Zip) {
+    archiveFileName = 'stone-age-dev.jar'
+    destinationDirectory = layout.buildDirectory.dir('dev-mods')
+    from({ zipTree(stoneAgeDev.singleFile) }) {
+        filesMatching('data/minecraft/recipes/*_planks.json') {
+            path = "data/stone_age/recipes/tree_stump/$name"
+        }
+    }
+}
+
+tasks.matching { it.name in ['runClient', 'runServer', 'runResearchUiClient'] }.configureEach {
+    dependsOn stoneAgeDevJar
+}
+
 dependencies {
     compileOnly 'org.projectlombok:lombok:1.18.36'
     annotationProcessor 'org.projectlombok:lombok:1.18.36'
@@ -410,12 +458,15 @@ dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
 //    implementation fileTree(include: ['*.jar'], dir: 'libs')
 
+    add('stoneAgeDev', fg.deobf("local.devmods:stone-age-1.20.1:1.6.8"))
+    clientRuntimeOnly files(stoneAgeDevJar)
+    serverRuntimeOnly files(stoneAgeDevJar)
+
     // Companion catalogue registry providers needed by the local client and dedicated-server runs:
     // run/config/fhresearches references their items, and the research catalogue rejects unknown items.
     // gameTestServer does not include sourceSets.server, so GameTests stay independent of these mods.
     [
             "curse.maven:immersive-industry-542053:7530803",
-            "local.devmods:stone-age-1.20.1:1.6.8",
             "curse.maven:charcoal-pit-reloaded-534602:7748097",
             "curse.maven:kubejs-238086:5853326",
             // KubeJS hard dependency; a library, not a KubeJS addon.
@@ -494,6 +545,9 @@ dependencies {
     // oculus
     compileOnly fg.deobf("maven.modrinth:oculus:${oculus_version}")
     clientRuntimeOnly fg.deobf("maven.modrinth:oculus:${oculus_version}")
+
+    // Jade
+    compileOnly fg.deobf("maven.modrinth:jade:11.12.2+forge")
 
     // embeddium
     implementation fg.deobf("org.embeddedt:embeddium-${minecraft_version}:${embeddium_version}")

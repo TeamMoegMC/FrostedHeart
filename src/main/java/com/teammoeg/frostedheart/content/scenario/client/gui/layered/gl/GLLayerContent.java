@@ -19,98 +19,53 @@
 
 package com.teammoeg.frostedheart.content.scenario.client.gui.layered.gl;
 
-import com.teammoeg.chorda.client.ClientUtils;
-import com.teammoeg.frostedheart.content.scenario.client.gui.layered.OrderedRenderableContent;
-import com.teammoeg.frostedheart.content.scenario.client.gui.layered.PrerenderParams;
 import com.teammoeg.frostedheart.content.scenario.client.gui.layered.RenderParams;
 
-public abstract class GLLayerContent extends OrderedRenderableContent {
+/** A drawable in the layer's 2048 by 1152 coordinate system. */
+public abstract class GLLayerContent {
+	private final int z;
+	protected static int resourceVersion;
 
-
-	protected float x,y;
-	protected float width;
-	protected float height;
-	protected float opacity=1;
-	public GLLayerContent() {
-		this(0,0,-1,-1);
-	}
-	public GLLayerContent(float x, float y, float w, float h) {
-		super();
-		this.x = x;
-		this.y = y;
-		if(w<0) {
-			w=ClientUtils.getMc().getWindow().getGuiScaledWidth();
-		}
-		this.width = w;
-		if(h<0) {
-			h=ClientUtils.getMc().getWindow().getGuiScaledHeight();
-		}
-		this.height = h;
-	}
-
-	protected GLLayerContent(float x, float y, float width, float height, int z) {
-		super();
-		this.x = x;
-		this.y = y;
-		this.width = width;
-		this.height = height;
+	protected GLLayerContent(int z) {
 		this.z = z;
 	}
-	@Override
+
+	/** Invalidate texture dimensions and wrapped lines on the next draw after resource reload. */
+	public static void invalidateResources() {
+		resourceVersion++;
+	}
+
+	public final int getZ() {
+		return z;
+	}
+
+	protected static float width(float value) {
+		return value < 0 ? RenderParams.WIDTH : value;
+	}
+
+	protected static float height(float value) {
+		return value < 0 ? RenderParams.HEIGHT : value;
+	}
+
+	public void tick() {
+	}
+
+	/** Release resources when the last visible snapshot using this element retires. */
+	public void close() {
+	}
+
+	/** Draw in logical units, restoring the parent pose even when a resource fails to draw. */
 	public void render(RenderParams params) {
-		params=params.copyWithCurrent(this);
-		params.getGuiGraphics().enableScissor( params.getX(), params.getY(), params.getX()+params.getWidth(), params.getY()+params.getHeight());
-		this.renderContents(params);
-		params.getGuiGraphics().disableScissor();
-	}
-	public float getOpacity() {
-		return opacity;
-	}
-	public void setOpacity(float opacity) {
-		this.opacity = opacity;
-	}
-	public abstract void renderContents(RenderParams params);
-
-	
-
-	public void setWidth(float width) {
-		if(width<0) {
-			width=1;
+		var pose = params.graphics.pose();
+		pose.pushPose();
+		try {
+			pose.translate(params.x, params.y, 0);
+			pose.scale(params.width / RenderParams.WIDTH, params.height / RenderParams.HEIGHT, 1);
+			renderContents(params);
+		} finally {
+			pose.popPose();
 		}
-		this.width = width;
 	}
 
-
-
-	public void setHeight(float height) {
-		if(height<0) {
-			height=1;
-		}
-		this.height = height;
-	}
-
-	@Override
-	public void prerender(PrerenderParams params) {
-	}
-	public float getX() {
-		return x;
-	}
-	public void setX(float x) {
-		this.x = x;
-	}
-	public float getY() {
-		return y;
-	}
-	public void setY(float y) {
-		this.y = y;
-	}
-	public float getWidth() {
-		return width;
-	}
-	public float getHeight() {
-		return height;
-	}
-
-
-
+	protected abstract void renderContents(RenderParams params);
 }

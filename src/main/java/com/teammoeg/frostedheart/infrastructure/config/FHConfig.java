@@ -23,13 +23,12 @@ import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import com.teammoeg.chorda.client.cui.screenadapter.OverlayPositioner;
 import com.teammoeg.chorda.math.Colors;
 import com.teammoeg.frostedheart.content.climate.FHTemperatureDifficulty;
-import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
-import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.ClimateEventModel;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClockSource;
+import com.teammoeg.frostedheart.content.climate.render.sky.SkySetting;
+import com.teammoeg.frostedheart.content.climate.sound.WeatherSoundSetting;
+import com.teammoeg.frostedheart.content.climate.render.weather.WeatherRenderingMode;
 import com.teammoeg.frostedheart.content.town.model.TownModelParameters;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.biome.Biomes;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.config.ModConfig;
@@ -38,7 +37,6 @@ import net.minecraftforge.fml.event.config.ModConfigEvent;
 import java.time.MonthDay;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Stream;
 
 public class FHConfig {
 	/**
@@ -46,6 +44,8 @@ public class FHConfig {
 	 * 
 	 */
 	public static class Client {
+		public static final double DEFAULT_CROSSHAIR_THRESHOLD = 0.08;
+		public final ForgeConfigSpec.DoubleValue firearmCrosshairThreshold;
 		public final ForgeConfigSpec.BooleanValue enablesTemperatureOrb;
 		public final ForgeConfigSpec.BooleanValue enableUI;
 		public final ForgeConfigSpec.IntValue tempOrbOffsetX;
@@ -76,9 +76,6 @@ public class FHConfig {
 		public final ForgeConfigSpec.BooleanValue windSounds;
 		public final ForgeConfigSpec.BooleanValue skyRenderChanges;
 		public final ForgeConfigSpec.BooleanValue calculatedSky;
-		public final ForgeConfigSpec.IntValue scenarioRenderQuality;
-		public final ForgeConfigSpec.IntValue scenarioRenderThread;
-		public final ForgeConfigSpec.BooleanValue scenarioAntiAliasing;
 		public final ForgeConfigSpec.IntValue wheelMenuRadius;
 		public final ForgeConfigSpec.IntValue themeColor;
 		public final ForgeConfigSpec.BooleanValue enableWheelMenuCursor;
@@ -89,6 +86,10 @@ public class FHConfig {
 		public final ForgeConfigSpec.IntValue maxDetailedCitizenEntities;
 
 		Client(ForgeConfigSpec.Builder builder) {
+			builder.push("firearms").push("frostedheart:bolt_action_rifle");
+			firearmCrosshairThreshold = builder.comment("Hide the crosshair above this ADS weight. Set 1 to always show it.")
+					.defineInRange("hideCrosshairAbove", DEFAULT_CROSSHAIR_THRESHOLD, 0, 1);
+			builder.pop(2);
 			builder.push("Frosted HUD");
 			enableUI = builder
 				.comment("Enables The Winter Rescue HUD. THIS IS MODPACK CORE FEATURE, DISABLING IS NOT RECOMMENDED. ")
@@ -208,6 +209,10 @@ public class FHConfig {
 			SkySetting.define(builder);
 			builder.pop();
 
+			builder.push("WeatherSound");
+			WeatherSoundSetting.define(builder);
+			builder.pop();
+
 
 
 			builder.push("Scenario");
@@ -219,13 +224,6 @@ public class FHConfig {
 				.defineInRange("autoModeInterval", 40, 0, 500);
 			textSpeed = builder.comment("Base text appear speed, actual speed may change by scenario if necessary, speed 1 is 0.5 character per tick.")
 				.defineInRange("textSpeed", 1d, 0.000001, 100000);
-			scenarioRenderQuality = builder
-				.comment("Scenario 2d content rendering quality, internal resolution=2^(config value)*1024, 2d contents are rendered on cpu, higher quality may cause slower rendering")
-				.defineInRange("scenarioRenderQuality", 2, 0, 16);
-			scenarioRenderThread = builder.comment("Scenario rendering thread, Scenario screen are pre-rendered in seperate pool to prevent lag")
-				.defineInRange("scenarioRenderThread", 2, 1, 16);
-			scenarioAntiAliasing = builder.comment("Scenario rendering Antialiasing, turn off to higher performance")
-				.define("scenarioAntiAliasing", true);
 			builder.pop();
 
 
@@ -235,9 +233,6 @@ public class FHConfig {
 				.define("enableTooltips", true);
 		}
 
-		public int getScenarioScale() {
-			return 1 << scenarioRenderQuality.get();
-		}
 	}
 
 	/**
@@ -245,7 +240,6 @@ public class FHConfig {
 	 * 
 	 */
 	public static class Common {
-		public final ForgeConfigSpec.IntValue sledGroundTransitionTicks;
 		public static class ThermalRuntime {
 			public final ForgeConfigSpec.DoubleValue airHeatCapacityJPerBlockK;
 			public final ForgeConfigSpec.BooleanValue continuousAirNativeCheckpoint;
@@ -254,6 +248,7 @@ public class FHConfig {
 			public final ForgeConfigSpec.IntValue thermalMemoryTargetMiB;
 
 			public final ForgeConfigSpec.DoubleValue airMixingWPerBlockK;
+			public final ForgeConfigSpec.BooleanValue enableHeatSourceAirMixing;
 			public final ForgeConfigSpec.DoubleValue farFieldConductanceWPerK;
 			public final ForgeConfigSpec.DoubleValue campfirePowerW;
 			public final ForgeConfigSpec.DoubleValue campfireRadiationShare;
@@ -262,7 +257,10 @@ public class FHConfig {
 			public final ForgeConfigSpec.DoubleValue effectiveLavaEmissivity;
 			public final ForgeConfigSpec.DoubleValue radiationReferenceTemperatureC;
 			public final ForgeConfigSpec.DoubleValue fireRadiantPowerW;
+			public final ForgeConfigSpec.DoubleValue boundaryConductanceScale;
+			public final ForgeConfigSpec.BooleanValue enableDormantThermalDecay;
 			public final ForgeConfigSpec.DoubleValue dormantTemperatureHalfLifeSeconds;
+			public final ForgeConfigSpec.DoubleValue dormantPhaseMaterialHalfLifeSeconds;
 
 			ThermalRuntime(ForgeConfigSpec.Builder builder) {
 				builder.comment(
@@ -287,9 +285,12 @@ public class FHConfig {
 				airMixingWPerBlockK = builder
 					.comment("Effective Air mixing conductance in W/(block*K).")
 					.defineInRange("airMixingWPerBlockK", 96.0D, 0.001D, 1_000_000.0D);
+				enableHeatSourceAirMixing = builder
+					.comment("Enable the local 4x air mixing boost around eligible heat source outlets.")
+					.define("enableHeatSourceAirMixing", true);
 				farFieldConductanceWPerK = builder
-					.comment("Base conductance from exposed Air boundaries to natural temperature in W/K.")
-					.defineInRange("farFieldConductanceWPerK", 7_747.2298793470545D, 0.001D, 1.0e9D);
+					.comment("Base conductance from exposed Air boundaries to natural temperature in W/K (divided by 32 m^2 reference opening area; default 640 gives 20 W/K per open-sky face).")
+					.defineInRange("farFieldConductanceWPerK", 640.0D, 0.001D, 1.0e9D);
 				campfirePowerW = builder
 					.comment("Total thermal power of a lit campfire in W.")
 					.defineInRange("campfirePowerW", 8_000.0D, 0.0D, 1.0e9D);
@@ -311,9 +312,18 @@ public class FHConfig {
 				fireRadiantPowerW = builder
 					.comment("Direct radiant power of an ordinary fire block in W.")
 					.defineInRange("fireRadiantPowerW", 1_000.0D, 0.0D, 1.0e9D);
+				boundaryConductanceScale = builder
+					.comment("Fraction of self-contact conductance at ordinary open simulation faces.")
+					.defineInRange("boundaryConductanceScale", 0.25D, 0.0D, 1.0D);
+				enableDormantThermalDecay = builder
+					.comment("Apply elapsed-time cooling to stored heat. Re-enabling includes time since the saved sample.")
+					.define("enableDormantThermalDecay", false);
 				dormantTemperatureHalfLifeSeconds = builder
-					.comment("Sensible temperature half-life in game seconds for dormant Air and materials approaching natural temperature. Material latent heat is retained; no offline source simulation.")
-					.defineInRange("dormantTemperatureHalfLifeSeconds", 30.0D, 1.0D, 604_800.0D);
+					.comment("Sensible temperature half-life in game seconds for dormant Air, pending heat, and non-phase solid materials approaching natural temperature. Material latent heat is retained; no offline source simulation.")
+					.defineInRange("dormantTemperatureHalfLifeSeconds", 1_800.0D, 1.0D, 604_800.0D);
+				dormantPhaseMaterialHalfLifeSeconds = builder
+					.comment("Temperature and latent-progress half-life in game seconds for dormant phase-active materials (ice, thin ice, water, snow, icicles, lava, magma, and latent transition plateaus) and thin-ice cold crack repair.")
+					.defineInRange("dormantPhaseMaterialHalfLifeSeconds", 30.0D, 1.0D, 604_800.0D);
 				builder.pop();
 			}
 		}
@@ -325,11 +335,6 @@ public class FHConfig {
 		public final ForgeConfigSpec.ConfigValue<Boolean> enableUpdateReminder;
 
 		Common(ForgeConfigSpec.Builder builder) {
-			builder.push("Sled");
-			sledGroundTransitionTicks = builder
-				.comment("Ticks to smoothly transition sled ground friction and forward acceleration. 20 ticks = 1 second; 0 switches immediately.")
-				.defineInRange("sledGroundTransitionTicks", 10, 0, Integer.MAX_VALUE);
-			builder.pop();
 			THERMAL_RUNTIME = new ThermalRuntime(builder);
 
 			builder.push("Miscellaneous");
@@ -666,6 +671,7 @@ public class FHConfig {
 			public final ForgeConfigSpec.BooleanValue enableSnowAccumulationDuringWeather;
 			public final ForgeConfigSpec.IntValue snowAccumulationDifficulty;
 			public final ForgeConfigSpec.BooleanValue enableSnowAccumulationDuringWorldgen;
+			public final ForgeConfigSpec.BooleanValue enableSnowStructureDrifts;
 
 			WorldGen(ForgeConfigSpec.Builder builder) {
 				builder.push("Worldgen");
@@ -675,6 +681,8 @@ public class FHConfig {
 					.defineInRange("snowAccumulationDifficulty", 16, 1, Integer.MAX_VALUE);
 				enableSnowAccumulationDuringWorldgen = builder.comment("Enables snow accumulation during world generation.")
 					.define("enableSnowAccumulationDuringWorldgen", false);
+				enableSnowStructureDrifts = builder.comment("Enables directional snowdrifts that bank up against tall structure walls and cliffs.")
+					.define("enableSnowStructureDrifts", true);
 				builder.pop();
 
 			}
@@ -2212,8 +2220,10 @@ public class FHConfig {
 			public final ForgeConfigSpec.BooleanValue keepEquipments;
 			public final ForgeConfigSpec.BooleanValue fixEssJeiIssue;
 			public final ForgeConfigSpec.ConfigValue<List<? extends String>> developers;
+			public final ForgeConfigSpec.IntValue sledGroundTransitionTicks;
 			public final ForgeConfigSpec.ConfigValue<Boolean> enablePlayerPooping;
 			public final ForgeConfigSpec.BooleanValue enableDailyKitchen;
+			public final ForgeConfigSpec.IntValue scenarioNodesPerTick;
 			public final ForgeConfigSpec.ConfigValue<Boolean> enableScenario;
 			public final ForgeConfigSpec.ConfigValue<Boolean> specialMode;
 
@@ -2230,34 +2240,25 @@ public class FHConfig {
 				developers = builder
 					.comment("Special array of players")
 					.defineList("Player Whitelist", DEFAULT_WHITELIST, s -> true);
+				builder.push("Sled");
+				sledGroundTransitionTicks = builder
+						.comment("Ticks to smoothly transition sled ground friction and forward acceleration. 20 ticks = 1 second; 0 switches immediately.")
+						.defineInRange("sledGroundTransitionTicks", 20, 0, Integer.MAX_VALUE);
+				builder.pop();
 				enablePlayerPooping = builder
 					.comment("Enables the pooping mechanic through shifting.")
 					.define("enablePlayerPooping", true);
 				enableDailyKitchen = builder
 					.comment("Enables sending wanted food message. ")
 					.define("enableDailyKitchen", true);
+				scenarioNodesPerTick = builder.comment("Maximum scenario nodes per player per tick.")
+					.defineInRange("scenarioNodesPerTick", 1000, 1, 1000000);
 				enableScenario = builder
 					.comment("Enables the scenario system. ")
 					.define("enableScenario", true);
 				specialMode = builder
 						.comment("Enables a very special mode when the time is right.")
 						.define("specialMode", true);
-				builder.pop();
-			}
-		}
-
-		public static class StorageDrawers {
-			public final ForgeConfigSpec.IntValue inputCooldownTicks;
-			public final ForgeConfigSpec.IntValue outputCooldownTicks;
-
-			StorageDrawers(ForgeConfigSpec.Builder builder) {
-				builder.push("Storage Drawers");
-				inputCooldownTicks = builder
-						.comment("Minimum ticks between successful automated item insertions into a drawer controller or slave.")
-						.defineInRange("inputCooldownTicks", 10, 1, Integer.MAX_VALUE);
-				outputCooldownTicks = builder
-						.comment("Minimum ticks between successful automated item extractions from a drawer controller or slave.")
-						.defineInRange("outputCooldownTicks", 40, 1, Integer.MAX_VALUE);
 				builder.pop();
 			}
 		}
@@ -2376,11 +2377,21 @@ public class FHConfig {
 		public final WorldGen WORLDGEN;
 		public final FireIgnition FIRE_IGNITION;
 		public final Town TOWN;
-		public final StorageDrawers STORAGE_DRAWERS;
 		public final Misc MISC;
 		public final Curiosity CURIOSITY;
 
+        public final ForgeConfigSpec.IntValue plcMaxCodeLength;
+        public final ForgeConfigSpec.IntValue plcMaxInstructions;
+        public final ForgeConfigSpec.IntValue plcOutputIntervalTicks;
+        public final ForgeConfigSpec.IntValue plcVariableMemoryKiB;
 		Server(ForgeConfigSpec.Builder builder) {
+            plcMaxCodeLength = builder.comment("Maximum PLC source length in UTF-16 units.")
+                    .defineInRange("plcMaxCodeLength", 64000, 1, 262144);
+            plcVariableMemoryKiB = builder.comment("Estimated live variable and execution state budget per PLC in KiB.")
+                    .defineInRange("plcVariableMemoryKiB", 1024, 16, 16384);
+            plcOutputIntervalTicks = builder.comment("Minimum game ticks between redstone output updates per PLC.")
+                    .defineInRange("plcOutputIntervalTicks", 4, 1, Integer.MAX_VALUE);
+            plcMaxInstructions = builder.defineInRange("plcMaxInstructions", 128, 8, 65536);
 			WEATHER_FORECAST = new WeatherForecast(builder);
 			INFRARED_VIEW = new InfraredView(builder);
 			CLIMATE = new Climate(builder);
@@ -2390,7 +2401,6 @@ public class FHConfig {
 			WORLDGEN = new WorldGen(builder);
 			FIRE_IGNITION = new FireIgnition(builder);
 			TOWN = new Town(builder);
-			STORAGE_DRAWERS = new StorageDrawers(builder);
 			MISC = new Misc(builder);
 			CURIOSITY = new Curiosity(builder);
 		}

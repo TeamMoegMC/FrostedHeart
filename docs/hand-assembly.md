@@ -37,4 +37,4 @@
 
 装配台无单独研究。[蒸汽动力](knowledge/steam-power.md)演算后临时开放青铜两件，定稿后可手工装配或动力合成三种材质的六件设备。使用材料或工具时检查本队 `ResearchHooks.canUseRecipe`。完成时调用 `SteamTrial.crafted`，试制记录和动力合成器共用，装好设备后仍须真正带动同轮飞轮。
 
-Forge 测试使用 `-PgameTestNamespaces=frostedheart_assembly,frostedresearch_steam`，见 [HandAssemblyGameTests](../src/gametest/java/com/teammoeg/frostedresearch/knowledge/HandAssemblyGameTests.java)。
+Forge 测试使用 `-PgameTestNamespaces=frostedheart_assembly,frostedresearch_steam`，见 [HandAssemblyGameTests](../src/gametest/suites/research/com/teammoeg/frostedresearch/knowledge/HandAssemblyGameTests.java)。

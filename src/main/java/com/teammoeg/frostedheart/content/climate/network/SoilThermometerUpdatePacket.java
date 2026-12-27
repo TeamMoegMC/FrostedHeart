@@ -23,7 +23,7 @@ import com.teammoeg.chorda.network.CMessage;
 import com.teammoeg.frostedheart.content.agriculture.tree.CultivatedOakBlockEntity;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
 import com.teammoeg.frostedheart.content.climate.data.PlantTempData;
-import com.teammoeg.frostedheart.content.climate.render.TemperatureGoogleRenderer;
+import com.teammoeg.frostedheart.content.climate.render.goggle.TemperatureGoggleRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -78,7 +78,7 @@ public record SoilThermometerUpdatePacket(BlockPos pos, float temperature, boole
 
     @Override
     public void handle(Supplier<NetworkEvent.Context> context) {
-        context.get().enqueueWork(() -> TemperatureGoogleRenderer.receivePlantReadout(
+        context.get().enqueueWork(() -> TemperatureGoggleRenderer.receivePlantReadout(
                 pos, temperature, exposedToBadWeather, plantInfo, treeInfo));
         context.get().setPacketHandled(true);
     }

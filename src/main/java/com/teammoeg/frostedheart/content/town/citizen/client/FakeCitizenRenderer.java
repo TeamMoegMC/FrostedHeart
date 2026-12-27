@@ -44,6 +44,8 @@ public class FakeCitizenRenderer extends MobRenderer<FakeCitizenEntity, PlayerMo
 		super(ctx, new PlayerModel<FakeCitizenEntity>(ctx.bakeLayer(ModelLayers.PLAYER), false) {
             @Override public void setupAnim(FakeCitizenEntity entity, float swing, float amount, float age, float yaw, float pitch) {
                 super.setupAnim(entity, swing, amount, age, yaw, pitch);
+                if (!entity.isInvisible())
+                    CitizenHitTest.rendered(entity);
                 if (entity.roadClimbing) {
                     float phase = (float) Math.sin(entity.level().getGameTime() * .2) * .15f;
                     leftArm.xRot = -2.2f + phase; rightArm.xRot = -2.2f - phase;

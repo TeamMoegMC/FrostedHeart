@@ -28,11 +28,14 @@ public class CommandNode implements Node {
     String command;
     Map<String, String> params;
     String origText;
+    private final ScriptParameters arguments;
     public CommandNode(String command, Map<String, String> params,String origText) {
         super();
         this.command = command.toLowerCase();
         this.params = params;
         this.origText=origText;
+        // eval is compiled directly as a script, including any literal $ or @ in its strings.
+        arguments = this.command.equals("eval") ? null : new ScriptParameters(params);
     }
 
     @Override
@@ -53,7 +56,8 @@ public class CommandNode implements Node {
     @Override
     public void run(ScenarioCommandContext runner) {
     	try {
-    		runner.callCommand(command, params);
+            var resolved = arguments == null ? params : arguments.resolve(runner);
+            if (resolved != null) runner.callCommand(command, resolved);
     	}catch(CommandNotFoundException ex) {
 			runner.thread().appendLiteral(origText);
 		} 

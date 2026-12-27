@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import com.teammoeg.chorda.client.ClickActions;
+import com.teammoeg.chorda.text.ClickAction;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.StringTextComponentParser;
 import com.teammoeg.chorda.client.cui.base.MouseButton;
@@ -155,8 +156,8 @@ public class TextLine extends Line<TextLine> {
         return this;
     }
 
-    public TextLine button(ClickActions.ClickAction clickAction) {
-        return clickAction == ClickActions.NO_ACTION ? this : button(clickAction.getDesc(), b -> clickAction.run());
+    public TextLine button(ClickAction clickAction) {
+        return ClickAction.NO_ACTION.equals(clickAction) ? this : button(ClickActions.getDesc(clickAction), b -> ClickActions.run(clickAction));
     }
 
     public TextLine button(Component title, Consumer<MouseButton> clickAction) {

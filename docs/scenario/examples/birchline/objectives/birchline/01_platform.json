@@ -1,0 +1,51 @@
+{
+  "name": "一 · 站台下的敲击声",
+  "category": "白桦站末班车",
+  "icon": "minecraft:bell",
+  "description": "末班车停在进站信号外。站台下传来两短一长的敲击声，是扳道工的暗号。",
+  "hint": "右键方块敲钟回应，或离开站台起点超过 12 格寻找扳道工。",
+  "initial": "choose",
+  "stages": {
+    "choose": {
+      "description": "决定如何联系扳道工",
+      "triggers": [
+        {
+          "id": "bell", "name": "留在站台敲钟", "icon": "minecraft:bell",
+          "trigger": "birchline:handle", "priority": 10,
+          "script": "birchline#bell", "next": "echo"
+        },
+        {
+          "id": "search", "name": "沿铁轨寻找", "progress": "{distance} 格",
+          "condition": {"type": "move", "distance": 12},
+          "script": "birchline#search", "next": "hatch"
+        }
+      ]
+    },
+    "echo": {
+      "description": "等回声消失，再敲一次",
+      "triggers": [
+        {
+          "id": "reply", "name": "等待 9 秒后右键", "progress": "{count}/{required}",
+          "condition": {"type": "and", "conditions": [
+            {"type": "delay", "ticks": 180, "display": "等回声消失"},
+            {"trigger": "birchline:handle"}
+          ]},
+          "script": "birchline#found"
+        }
+      ]
+    },
+    "hatch": {
+      "description": "找到检修口",
+      "triggers": [
+        {
+          "id": "open", "name": "沿铁缝寻找检修口并右键", "progress": "{count}/{required}",
+          "condition": {"type": "all", "accumulate": true, "conditions": [
+            {"type": "move", "distance": 6, "display": "沿铁缝前进"},
+            {"trigger": "birchline:handle"}
+          ]},
+          "script": "birchline#found"
+        }
+      ]
+    }
+  }
+}
