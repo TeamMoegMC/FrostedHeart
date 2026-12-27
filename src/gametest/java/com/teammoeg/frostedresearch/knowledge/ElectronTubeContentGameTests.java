@@ -4,6 +4,9 @@ import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.AllItems;
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlockEntity;
+import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
 import com.teammoeg.frostedresearch.FHRegistry;
 import com.teammoeg.frostedresearch.FHResearch;
 import com.teammoeg.frostedresearch.api.ResearchDataAPI;
@@ -11,6 +14,7 @@ import com.teammoeg.frostedresearch.knowledge.definition.KnowledgeDefinitions;
 import com.teammoeg.frostedresearch.knowledge.definition.ProjectRequirement;
 import com.teammoeg.frostedresearch.knowledge.experiment.CircuitQuestion;
 import com.teammoeg.frostedresearch.knowledge.experiment.ExperimentBenches;
+import com.teammoeg.frostedresearch.knowledge.game.FoldlineGame;
 import com.teammoeg.frostedresearch.knowledge.game.NestingGame;
 import com.teammoeg.frostedresearch.knowledge.item.ItemRetrieval;
 import com.teammoeg.frostedresearch.knowledge.link.LinkMatcher;
@@ -18,17 +22,28 @@ import com.teammoeg.frostedresearch.knowledge.link.TagLookup;
 import com.teammoeg.frostedresearch.knowledge.model.KnowledgeElement;
 import com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey;
 import com.teammoeg.frostedresearch.knowledge.model.Observation;
+import com.teammoeg.frostedresearch.mixinutil.IOwnerTile;
 import com.teammoeg.frostedresearch.research.Research;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.AABB;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
@@ -37,6 +52,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -54,6 +70,8 @@ public final class ElectronTubeContentGameTests {
     private static final ResourceLocation MINIATURE = id("redstone_miniaturization");
     private static final ResourceLocation TUBE = id(OLD);
     private static final ResourceLocation HANDLING = id("mechanical_handling");
+    private static final ResourceLocation CRAFTER = id("mechanical_crafter");
+    private static final ResourceLocation GEAR = id("bronze_cogwheel_design");
     private static final List<String> CHILDREN = List.of("mechanical_crafter", "precision_mechanism");
 
     private record Design(String nonce, ResourceLocation result, ResourceLocation recipe) {}
@@ -63,6 +81,8 @@ public final class ElectronTubeContentGameTests {
             new ResourceLocation("create:crafting/kinetics/deployer"));
     private static final Design ARM = new Design("41c6c03849954567", id("mechanical_arm_design"),
             new ResourceLocation("create:crafting/kinetics/mechanical_arm"));
+    private static final Design CRAFTING = new Design("b9e9e9c71b7d416e", id("mechanical_crafter_design"),
+            new ResourceLocation("create:crafting/kinetics/mechanical_crafter"));
     private static final Set<Design> DESIGNS = Set.of(ELECTRON, DEPLOYER, ARM);
 
     /** Install the live pack JSON for one synchronous test. Keep the original registry and its numeric IDs intact. */
@@ -176,6 +196,11 @@ public final class ElectronTubeContentGameTests {
     /** Run the actual bench allocator with exact inputs, including a damaged sheet of sandpaper. */
     private static void lab(GameTestHelper h, KnowledgeService service, UUID run, String task, List<ItemStack> inputs,
                             Set<Item> retained, Item product) {
+        lab(h, service, run, task, inputs, retained, product, 1);
+    }
+
+    private static void lab(GameTestHelper h, KnowledgeService service, UUID run, String task, List<ItemStack> inputs,
+                            Set<Item> retained, Item product, int count) {
         var experiment = service.experimentRequirement(run, task).orElseThrow();
         h.assertTrue(experiment.duration() == 200 && experiment.space().exposure() == ProjectRequirement.Exposure.ENCLOSED
                 && ExperimentBenches.atLeast(experiment) == inputs.size(), "short enclosed lab " + task);
@@ -192,7 +217,7 @@ public final class ElectronTubeContentGameTests {
                     "consume or return the correct material " + use.stack());
         var outputs = plan.held().stream().map(ExperimentBenches.Use::output).filter(s -> !s.isEmpty()).toList();
         h.assertTrue(product == Items.AIR ? outputs.isEmpty() :
-                outputs.size() == 1 && outputs.get(0).is(product) && outputs.get(0).getCount() == 1,
+                outputs.size() == 1 && outputs.get(0).is(product) && outputs.get(0).getCount() == count,
                 "deliver exactly the planned prototype on a freed bench " + task);
         h.assertTrue(service.recordExperiment(run, task).succeeded() && !service.recordExperiment(run, task).succeeded(),
                 "settle the laboratory work once");
@@ -263,6 +288,166 @@ public final class ElectronTubeContentGameTests {
                 access(h, player, Set.of(ELECTRON), true);
                 service.finishResearch(handling);
                 access(h, player, DESIGNS, true);
+            }
+        });
+    }
+
+    /** The workbench can suggest automation before electronics, but cannot start the study on its own. */
+    @GameTest(template = "empty", batch = "tube_content")
+    public static void crafterDiscoveryAndOpening(GameTestHelper h) throws IOException {
+        withContent(h, () -> {
+            var table = observation(Observation.Type.BLOCK, "minecraft:crafting_table", Map.of());
+            var trigger = KnowledgeDefinitions.current().ideas().get(CRAFTER).acquisition().triggers().iterator().next();
+            var interaction = trigger.interaction().orElseThrow();
+            var signals = List.of(new IdeaAcquisitionService.Signal(IdeaAcquisitionService.BLOCK_INTERACTED,
+                    Optional.of(table), Set.of(interaction)));
+            var idea = KnowledgeKey.idea(CRAFTER);
+            try (var actor = new TrialKilnGameTests.PlayerFixture(h)) {
+                var service = KnowledgeService.forPlayer(actor.player);
+                var pos = actor.player.blockPosition();
+                h.assertTrue(interaction.matches(actor.player, pos, Blocks.CRAFTING_TABLE.defaultBlockState(), ItemStack.EMPTY)
+                        && !interaction.matches(actor.player, pos, Blocks.CHEST.defaultBlockState(), ItemStack.EMPTY), "only a workbench");
+                IdeaAcquisitionService.fire(service, signals, () -> 0);
+                h.assertTrue(!service.isActive(idea), "no discovery before gears");
+                service.produce(KnowledgeElement.result(GEAR), SOURCE);
+                IdeaAcquisitionService.fire(service, signals, () -> 0.00051);
+                h.assertTrue(!service.isActive(idea), "base chance is 0.05 percent");
+                IdeaAcquisitionService.fire(service, signals, () -> 0.00049);
+                h.assertTrue(service.isActive(idea) && service.startResearch(CRAFTER).isEmpty(), "early idea waits for tubes");
+                service.produce(KnowledgeElement.result(ELECTRON.result), SOURCE);
+                h.assertTrue(service.startResearch(CRAFTER).isPresent(), "no need to observe the workbench after discovery");
+            }
+            try (var actor = new TrialKilnGameTests.PlayerFixture(h)) {
+                var service = KnowledgeService.forPlayer(actor.player);
+                service.produce(KnowledgeElement.result(GEAR), SOURCE);
+                service.produce(KnowledgeElement.result(ELECTRON.result), SOURCE);
+                IdeaAcquisitionService.fire(service, signals, () -> 0.02051);
+                h.assertTrue(!service.isActive(idea), "tube design alone does not give this idea");
+                IdeaAcquisitionService.fire(service, signals, () -> 0.02049);
+                h.assertTrue(service.isActive(idea), "two percentage points added");
+            }
+        });
+    }
+
+    /** Mesh a powered cogwheel with the lower crafter and collect the actual output above the pair. */
+    private static void craftShafts(GameTestHelper h, UUID team, String metal, int count) {
+        var bottom = new BlockPos(2, 1, 2);
+        var rod = BuiltInRegistries.ITEM.get(new ResourceLocation("frostedheart", metal + "_rod"));
+        var machines = new ArrayList<MechanicalCrafterBlockEntity>();
+        for (var pos : List.of(bottom, bottom.above())) {
+            h.setBlock(pos, AllBlocks.MECHANICAL_CRAFTER.getDefaultState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
+            var machine = (MechanicalCrafterBlockEntity) h.getBlockEntity(pos);
+            IOwnerTile.trySetOwner(machine, team);
+            machines.add(machine);
+        }
+        var cog = bottom.west();
+        h.setBlock(cog, AllBlocks.COGWHEEL.getDefaultState().setValue(BlockStateProperties.AXIS, Direction.Axis.Z));
+        h.setBlock(cog.south(), AllBlocks.CREATIVE_MOTOR.getDefaultState()
+                .setValue(BlockStateProperties.FACING, Direction.NORTH));
+        var motor = (CreativeMotorBlockEntity) h.getBlockEntity(cog.south());
+        var drive = (KineticBlockEntity) h.getBlockEntity(cog);
+        motor.tick();
+        drive.tick();
+        machines.forEach(MechanicalCrafterBlockEntity::tick);
+        h.assertTrue(machines.stream().allMatch(m -> m.getSpeed() != 0), "both crafters powered by the motor via cogwheel: "
+                + motor.getSpeed() + " / " + drive.getSpeed() + " / " + machines.stream().map(KineticBlockEntity::getSpeed).toList());
+        for (var machine : machines)
+            h.assertTrue(machine.getInventory().insertItem(0, new ItemStack(rod), false).isEmpty(), "insert one rod");
+        for (int tick = 0; tick < 400; tick++) machines.forEach(MechanicalCrafterBlockEntity::tick);
+        var products = h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(h.absolutePos(bottom.above())).inflate(2),
+                drop -> drop.getItem().is(AllBlocks.SHAFT.asItem()) && drop.getItem().getCount() == count);
+        h.assertTrue(products.size() == 1, "expected " + count + " shafts from " + metal + ", found " + products.size()
+                + " at " + machines.get(1).saveWithoutMetadata() + " nearby "
+                + h.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(h.absolutePos(bottom)).inflate(3))
+                .stream().map(ItemEntity::getItem).toList());
+        products.get(0).discard();
+        h.setBlock(cog.south(), Blocks.AIR);
+        h.setBlock(cog, Blocks.AIR);
+        h.setBlock(bottom.above(), Blocks.AIR);
+        h.setBlock(bottom, Blocks.AIR);
+    }
+
+    /** Link, route, assemble and prove a shaft recipe in the owning team's machine before drafting. */
+    @GameTest(template = "empty", batch = "tube_content")
+    public static void crafterTrialAndPermanentDesign(GameTestHelper h) throws IOException {
+        withContent(h, () -> {
+            var manager = h.getLevel().getRecipeManager();
+            var original = List.copyOf(manager.getRecipes());
+            try (var actor = new TrialKilnGameTests.PlayerFixture(h); var other = new TrialKilnGameTests.PlayerFixture(h)) {
+                // The dedicated GameTest server does not load the pack's two KubeJS shaped recipes.
+                var recipes = new ArrayList<Recipe<?>>(original);
+                for (var metal : List.of("iron", "cast_iron")) {
+                    var rod = Ingredient.of(BuiltInRegistries.ITEM.get(new ResourceLocation("frostedheart", metal + "_rod")));
+                    recipes.add(new ShapedRecipe(id("research/shaft_from_" + metal + "_rods"), "", CraftingBookCategory.MISC,
+                            1, 2, NonNullList.of(Ingredient.EMPTY, rod, rod), AllBlocks.SHAFT.asStack(metal.equals("iron") ? 8 : 12), true));
+                }
+                manager.replaceRecipes(recipes);
+                var team = ResearchDataAPI.getData(actor.player).team();
+                var service = KnowledgeService.forPlayer(actor.player);
+                var table = observation(Observation.Type.BLOCK, "minecraft:crafting_table", Map.of());
+                service.produce(table, SOURCE);
+                service.produce(KnowledgeElement.result(GEAR), SOURCE);
+                service.produce(KnowledgeElement.result(ELECTRON.result), SOURCE);
+                service.produce(KnowledgeElement.result(id("shaft_design")), SOURCE);
+                var inputs = List.of(table.key(), KnowledgeKey.result(GEAR), KnowledgeKey.result(ELECTRON.result));
+                for (var input : inputs)
+                    h.assertTrue(service.matchLink(CRAFTER, inputs.stream().filter(k -> !k.equals(input)).toList()).isEmpty(),
+                            "missing link input " + input);
+                h.assertTrue(service.link(CRAFTER, inputs).succeeded(), "workbench plus both designs");
+                var run = service.startResearch(CRAFTER).orElseThrow();
+                h.assertTrue(service.experimentRequirement(run, "assemble").isEmpty()
+                        && service.minigameLevel(run, "route", FoldlineGame.ID).orElseThrow() == 1
+                        && service.recordMinigameWin(run, "route", FoldlineGame.ID).succeeded()
+                        && service.advanceStage(run, "layout").succeeded(), "one level 1 mirror puzzle opens assembly");
+                h.assertTrue(!TechnologyAccessResolver.project(team).recipe(CRAFTING.recipe).allowed(), "recipe locked before assembly");
+                lab(h, service, run, "assemble", List.of(AllItems.ELECTRON_TUBE.asStack(), AllBlocks.BRASS_CASING.asStack(),
+                        new ItemStack(Items.CRAFTING_TABLE)), Set.of(), AllBlocks.MECHANICAL_CRAFTER.asItem(), 3);
+                h.assertTrue(service.advanceStage(run, "assembly").succeeded()
+                        && TechnologyAccessResolver.project(team).recipe(CRAFTING.recipe).allowed()
+                        && !service.isActive(KnowledgeKey.result(CRAFTING.result)), "trial replacements only");
+                KnowledgeBehaviorBridge.obtained(actor.player, List.of(AllBlocks.SHAFT.asStack(8)));
+                var second = KnowledgeService.forPlayer(other.player);
+                second.produce(KnowledgeElement.result(id("shaft_design")), SOURCE);
+                craftShafts(h, second.teamId(), "cast_iron", 12);
+                h.assertTrue(!service.requirementsMet(run)
+                        && service.finishResearch(run).get(0).status() == KnowledgeService.Status.REQUIREMENTS_UNMET,
+                        "inventory and another team's output do not count");
+                craftShafts(h, team.getId(), "iron", 8);
+                h.assertTrue(service.requirementsMet(run) && !LegacyResearchBridge.isPrerequisiteCompleted(team, "mechanical_crafter"),
+                        "shaft output counts before the final draft");
+                service.finishResearch(run);
+                h.assertTrue(service.isActive(KnowledgeKey.result(CRAFTING.result))
+                        && TechnologyAccessResolver.project(team).recipe(CRAFTING.recipe).allowed()
+                        && LegacyResearchBridge.isPrerequisiteCompleted(team, "mechanical_crafter"), "permanent recipe and legacy parent");
+            } finally {
+                manager.replaceRecipes(original);
+            }
+        });
+    }
+
+    /** A paid 0.6 study gives the idea. Finished teams keep the recipe without receiving three more machines. */
+    @GameTest(template = "empty", batch = "tube_content")
+    public static void legacyCrafterProgress(GameTestHelper h) throws IOException {
+        withContent(h, () -> {
+            var old = "mechanical_crafter";
+            h.assertTrue(CRAFTER.equals(LegacyResearchBridge.replacements().get(old))
+                    && FHResearch.getResearch(old).getEffects().stream().anyMatch(e -> CRAFTING.nonce.equals(e.getNonce())),
+                    "original crafter effect mapped");
+            for (boolean finished : List.of(false, true)) {
+                try (var actor = new TrialKilnGameTests.PlayerFixture(h)) {
+                    var data = ResearchDataAPI.getData(actor.player);
+                    var service = KnowledgeService.forPlayer(actor.player);
+                    var raw = data.get().getData(old);
+                    raw.setActive();
+                    if (finished) raw.setFinished(true);
+                    LegacyResearchBridge.reconcile(data.team(), service);
+                    h.assertTrue(service.isActive(KnowledgeKey.idea(CRAFTER)) == !finished
+                            && service.isActive(KnowledgeKey.result(CRAFTING.result)) == finished
+                            && TechnologyAccessResolver.project(data.team()).recipe(CRAFTING.recipe).allowed() == finished
+                            && service.legacyCompleted(CRAFTER) == finished && service.state().research().isEmpty(),
+                            "only completed studies retain the recipe");
+                }
             }
         });
     }

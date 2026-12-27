@@ -9,7 +9,7 @@
 
 在灶台烧水时观察[汤锅](observations-and-notes.md#汤锅里的水正在沸腾)。绘图台联络这次观察和「手摇曲柄设计」，风箱观察可以降低难度。成功操作手摇曲柄也能产生想法。按 25,000 点精力计算，每次被接受的交互有 0.02% 基础概率，队伍记录水沸腾后加 1 个百分点，有风箱观察再加 0.05 个百分点。见[想法](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/ideas/steam_powerd.json)和[联络](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/steam_powerd.json)。
 
-有想法和手摇曲柄设计即可开题。机械传动还授予曲柄滑块研究所需的齿轮设计。流体管道直接开放，简易高炉提供铸铁。动力合成器的旧配置只保留电子管前置。
+有想法和手摇曲柄设计即可开题。机械传动还授予曲柄滑块研究所需的齿轮设计。流体管道直接开放，简易高炉提供铸铁。[动力合成器](electron-tube.md#动力合成器)有想法和电子管设计即可开题，可以先于蒸汽动力完成。
 
 ## 绘图台
 

@@ -19,11 +19,14 @@
 
 package com.teammoeg.frostedresearch.mixin.create;
 
+import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlockEntity;
 import com.simibubi.create.content.kinetics.crafter.RecipeGridHandler;
 import com.simibubi.create.content.kinetics.crafter.RecipeGridHandler.GroupedItems;
 import com.teammoeg.frostedresearch.ResearchHooks;
+import com.teammoeg.frostedresearch.knowledge.experiment.SteamTrial;
 import com.teammoeg.frostedresearch.mixinutil.IOwnerTile;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
@@ -43,7 +46,11 @@ public abstract class MechanicalCrafterBlockEntityMixin {
         MechanicalCrafterBlockEntity self = (MechanicalCrafterBlockEntity) (Object) this;
         var owner = IOwnerTile.getOwner(self);
         var output = ResearchHooks.withRecipeOwner(owner, () -> RecipeGridHandler.tryToApplyRecipe(level, items));
-        return level instanceof net.minecraft.server.level.ServerLevel server && output != null
-                ? com.teammoeg.frostedresearch.knowledge.experiment.SteamTrial.crafted(server, owner, output) : output;
+        if (!(level instanceof ServerLevel server) || output == null || output.isEmpty()) return output;
+        if (output.is(AllBlocks.SHAFT.asItem())) {
+            ResearchHooks.onMechanicallyCraftedShaft(owner, server.getGameTime());
+            return output;
+        }
+        return SteamTrial.crafted(server, owner, output);
     }
 }

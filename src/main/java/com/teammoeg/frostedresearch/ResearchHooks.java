@@ -46,6 +46,7 @@ import com.teammoeg.frostedresearch.data.TeamResearchData;
 import com.teammoeg.frostedresearch.data.UnlockListType;
 import com.teammoeg.frostedresearch.events.PopulateUnlockListEvent;
 import com.teammoeg.frostedresearch.recipe.InspireRecipe;
+import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.ResearchResultCatalog;
 import com.teammoeg.frostedresearch.knowledge.ResearchResultCatalogLoader;
 import com.teammoeg.frostedresearch.knowledge.TechnologyAccessResolver;
@@ -82,6 +83,7 @@ public class ResearchHooks {
 	public final static Map<UnlockListType<?>,UnlockList<?>> locklists=new IdentityHashMap<>(10);
 
 	private static final ThreadLocal<RecipeOwnerContext> RECIPE_OWNER = new ThreadLocal<>();
+	private static final ResourceLocation SHAFT_TRIAL = new ResourceLocation("frostedresearch", "mechanical_crafter_shaft");
 	private static ListenerList<TickListenerClue> tickClues = new ListenerList<>();
 	private static ListenerList<KillClue> killClues = new ListenerList<>();
 
@@ -173,6 +175,16 @@ public class ResearchHooks {
 	public static UUID currentRecipeOwner() {
 		RecipeOwnerContext context = RECIPE_OWNER.get();
 		return context == null ? null : context.owner();
+	}
+
+	/** Credits the output crafter's team only while its shaft trial is open. Ordinary crafting never calls this hook. */
+	public static void onMechanicallyCraftedShaft(UUID owner, long gameTime) {
+		if (owner == null) return;
+		var team = CTeamDataManager.INSTANCE.get(owner);
+		if (team == null) return;
+		var service = KnowledgeService.forTeam(team, gameTime);
+		for (var target : service.observationTargets(SHAFT_TRIAL))
+			service.recordObservationTask(target.run(), target.requirement());
 	}
 
 	public static boolean commitGameLevel(ServerPlayer s, int lvl) {

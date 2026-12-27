@@ -1,9 +1,9 @@
-# 玫瑰石英、电子管与实验记录本
+# 玫瑰石英、电子管与后续机械
 
 - 状态　Current
-- 核对日期　2026-12-24 核对机械手与动力臂，2026-12-21 按源码核对现场记录本操作
-- 范围　《冬季救援》的材料对比、现场电路、电子管试制、机械手后继、研究员操作和 0.6 旧档
-- 实现　[三个项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/)、[实验记录本](../../src/main/java/com/teammoeg/frostedresearch/knowledge/item/ExperimentNotebookItem.java)、[FieldExperiments](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldExperiments.java)、[CircuitTrial](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/CircuitTrial.java)、[StaffedCircuit](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/StaffedCircuit.java)
+- 核对日期　2026-12-26 核对动力合成器，2026-12-24 核对机械手与动力臂，2026-12-21 按源码核对现场记录本操作
+- 范围　《冬季救援》的材料对比、现场电路、电子管试制、机械手与动力臂、动力合成器、研究员操作和 0.6 旧档
+- 实现　[研究项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/)、[实验记录本](../../src/main/java/com/teammoeg/frostedresearch/knowledge/item/ExperimentNotebookItem.java)、[FieldExperiments](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/FieldExperiments.java)、[CircuitTrial](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/CircuitTrial.java)、[StaffedCircuit](../../src/main/java/com/teammoeg/frostedresearch/knowledge/experiment/StaffedCircuit.java)、`ResearchHooks.onMechanicallyCraftedShaft`
 
 ## 玫瑰石英的红石特性
 
@@ -39,6 +39,17 @@
 1. 在绘图台开题，完成一次用完零件的方块拼图（`layout` 阶段的 `frostedresearch:nesting_pack`）。所有零件都要放入凹槽，可以留空格。拼图不消耗材料。
 2. 在封闭的 5×5×5 实验室内，三张实验桌各放一支电子管、一个铸铁机壳和一个黄铜手部零件。在实验台启动装配，200 游戏刻后消耗三件材料，交付一台机械手。
 3. 回绘图台定稿，解锁机械手和动力臂配方。制作动力臂仍需要精密构件。
+
+## 动力合成器
+
+「自动合成与装配」有两种获取方式。可在绘图台[联络](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/links/mechanical_crafter.json)已放置的工作台观察、齿轮设计和电子管设计。也可以在掌握齿轮设计后使用工作台。按 25,000 点[精力](../research/player-energy.md)计算，每次服务端接受的工作台交互有 0.05% 概率产生[想法](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/ideas/mechanical_crafter.json)，掌握电子管设计后提高到 2.05%。提前想到也要等掌握电子管设计才能在绘图台[开题](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/mechanical_crafter.json)。
+
+1. 在绘图台完成一局转镜子（`frostedresearch:foldline`，`level: 1`），进入装配阶段。
+2. 在封闭的 5×5×5 实验室中，三张实验桌各放一支电子管、一个黄铜机壳和一张工作台。启动实验台，200 游戏刻后消耗材料并交付三台动力合成器。此时临时开放 `create:crafting/kinetics/mechanical_crafter`，丢失时可以补做。
+3. 进入试验阶段后，取两台上下排列、正面同向的动力合成器。示例搭法为两台箭头都朝上，在下方合成器旁放前后轴向的小齿轮，给小齿轮接入动力。上下各放一根铁棒可制得 8 根传动杆，各放一根铸铁棒可制得 12 根。两条配方均由[传动机械](transmission-machinery.md)开放，整合包默认启用 `allowRegularCraftingInCrafter`。
+4. [MechanicalCrafterBlockEntityMixin](../../src/main/java/com/teammoeg/frostedresearch/mixin/create/MechanicalCrafterBlockEntityMixin.java) 在输出端合成 `create:shaft` 时通知 [ResearchHooks](../../src/main/java/com/teammoeg/frostedresearch/ResearchHooks.java)，只为该机器所属队伍当前开放的 `frostedresearch:mechanical_crafter_shaft` 试验记一次成功。无需登记设备或提交成品。手工合成、取出现货和其他队伍的机器均不计。回绘图台定稿后永久开放动力合成器配方，保留试验设备和传动杆。
+
+T2 任务要求收齐 9 台，首批 3 台可以计入。任务与研究分别判定。蒸汽动力和机械手均不作为开题条件。
 
 ## 委托研究员
 
