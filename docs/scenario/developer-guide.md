@@ -161,7 +161,7 @@ continue 的注册当前使用字面量 chapter/act，却读取同名字符串�
 
 剧情文字写入原版聊天栏。`FrostedHud.chatLift` 计算聊天栏需要上移的 GUI 单位，`FHClientEvents.liftChat` 用于绘制，`ChatComponentMixin` 用于鼠标命中，两者必须一致，`[link]` 选项才能点中。
 
-`FHKeyMappings.objectives` 与 `key_skipDialog` 通过 `KeyMapping.getTranslatedKeyMessage` 显示当前绑定。`ClientScene.hasHudDialogue` 覆盖 HUD 对话框和聊天栏中正在播放的剧情，跳过提示不依赖追踪状态。`ImageScreenDialog.render` 单独在右上角绘制提示。普通游戏内由 `FHKeyHandler` 消费键盘和鼠标按键，全屏由 `ImageScreenDialog.keyPressed` 和 `mouseClicked` 匹配绑定与修饰键，点击选项优先。跳过沿用 `ClientScene.sendContinuePacket(true)`，由服务端决定是否继续。
+`FHKeyMappings.objectives` 与 `key_skipDialog` 通过 `KeyMapping.getTranslatedKeyMessage` 显示当前绑定。`ClientScene.hasHudDialogue` 覆盖 HUD 对话框和聊天栏中正在播放的剧情，跳过提示不依赖追踪状态。`ImageScreenDialog.render` 通过 ObjectiveScreen.drawFullScreenShortcuts 在右上角并排绘制 ESC 关闭和跳过提示。escapes 从 MAX_ESCAPE（5）递减，tickDialog 在 20 刻超时后恢复默认提示。普通游戏内由 `FHKeyHandler` 消费键盘和鼠标按键，全屏由 `ImageScreenDialog.keyPressed` 和 `mouseClicked` 匹配绑定与修饰键，点击选项优先。跳过沿用 `ClientScene.sendContinuePacket(true)`，由服务端决定是否继续。
 
 `ObjectiveManager.snapshot` 在调试模式下向任务和当前阶段的触发器下发 `reset` 按钮标识。客户端通过 `ObjectivePackets.Action` 回传，`ObjectiveManager.debugAction` 按当前视图和阶段处理。整项重置替换该玩家的任务状态并清空对应 `Act` 的局部变量，下一次 `advance` 重新检查显示条件。
 
