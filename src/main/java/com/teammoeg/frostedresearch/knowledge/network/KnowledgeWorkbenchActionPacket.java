@@ -45,6 +45,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -56,7 +57,7 @@ import net.minecraftforge.network.NetworkEvent;
  */
 public final class KnowledgeWorkbenchActionPacket implements CMessage {
     public enum Action {
-        REFRESH, LEARN, DELETE, PREVIEW_LINK, LINK, CANCEL_LINK, RETRIEVE, EXPORT, DREAM_TOPIC, DISCUSS, PONDER,
+        REFRESH, LEARN, DELETE, PREVIEW_LINK, LINK, CANCEL_LINK, RETRIEVE, TAKE_APART, EXPORT, DREAM_TOPIC, DISCUSS, PONDER,
         START_RESEARCH, SUBMIT_EVIDENCE, CALCULATE, STOP_CALCULATION, COMPLETE_RESEARCH, ABANDON_RESEARCH, SUBMIT_SAMPLE, ADVANCE_STAGE, START_AIRFLOW, ROTATE_AIRFLOW, RESET_AIRFLOW, DIG_AIRFLOW,
         START_FOLDLINE, EDIT_FOLDLINE, STAMP_FOLDLINE, REROLL_FOLDLINE,
         START_NESTING, EDIT_NESTING, STAMP_NESTING, REROLL_NESTING,
@@ -188,6 +189,10 @@ public final class KnowledgeWorkbenchActionPacket implements CMessage {
                     response.putString("link_state", cancelled ? "cancelled" : "idle");
                 }
                 case RETRIEVE -> retrieve(player, desk, service, results, response);
+                case TAKE_APART -> desk.takeApart(player).ifPresentOrElse(hint -> {
+                    response.putString("message", hint.succeeded() ? "take_apart.hint" : "take_apart.done");
+                    if (hint.succeeded()) response.putString("hint", Component.Serializer.toJson(hint.hintMessage()));
+                }, () -> response.putString("message", "retrieve.empty"));
                 case EXPORT -> export(desk, service, results, response);
                 case DREAM_TOPIC -> {
                     if (keys.size() == 1)

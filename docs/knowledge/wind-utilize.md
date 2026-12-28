@@ -1,7 +1,7 @@
 # 风力利用
 
 - Status: Current（按源码和正式数据核对）
-- Last verified: 2026-12-24
+- Last verified: 2026-12-28（正式配方的固定 ID 和同图配方，其余核对于 2026-12-24）
 - Scope: 《冬季救援》T2 风力利用、原地改进、布质风机试转与 0.6 旧档承接
 - Code anchors: `the_winter_rescue:wind_utilize`、`the_winter_rescue:mechanical_design_basics`、`VawtTrials`、`VAWTBlockEntity`、`ResearchStages.next`、`LegacyResearchBridge`
 
@@ -17,6 +17,8 @@
 
 ## 试制配方与验收
 
+- 正式配方是 `the_winter_rescue:research/fabric_vawt`、`research/metal_vawt` 和 `research/alloy_vawt`，在整合包的 `shaped/new.js` 里写了固定 ID，加减别的配方不会让它们换号。
+- 一号机 `the_winter_rescue:research/vawt_prototype_one` 和布质风机在工作台上的摆法相同。工作台给出队伍现在能用的那一张：研究期间是一号机，定稿以后是布质风机（`CraftingMenuMixin_Research`，GameTest `VAWTNetworkGameTests.sharedGridOffersTheRecipeThePlayerMayUse`）。
 - 一号机物品 `frostedheart:vawt_prototype_one` 放置为 `frostedheart:mechanical_prototype`。风向和出力沿用风力涡轮的判定。一号机的结构损坏发生于带动传动杆时，现场没有可用研究记录也会停机。
 - 临时配方 `the_winter_rescue:research/vawt_direct_trial` 直接产出 `frostedheart:fabric_vawt`，物品用 `WindDirectTrial` 标记可以参与直制试转。普通配方生产的布质风机按自身的正常磨损与动力规则运行。
 - 放置试件时关联队伍的研究记录。已有多项可用记录时，可在试转前空手右击切换。若装配已通过、还没点进下一阶段，一号机仍能保留下轴试转的结果。正下方传动杆必须竖直、正在旋转，并以试件为动力源。普通空转与外部动力带动的传动杆都不会记分。

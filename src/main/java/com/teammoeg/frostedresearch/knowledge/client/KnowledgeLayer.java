@@ -35,6 +35,7 @@ import com.teammoeg.frostedresearch.knowledge.model.*;
 import com.teammoeg.frostedresearch.knowledge.network.KnowledgeWorkbenchActionPacket;
 import com.teammoeg.frostedresearch.knowledge.network.KnowledgeWorkbenchActionPacket.Action;
 import com.teammoeg.frostedresearch.network.FHEffectTriggerPacket;
+import com.teammoeg.frostedresearch.recipe.InspireRecipe;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.locale.Language;
@@ -104,7 +105,7 @@ public final class KnowledgeLayer extends UILayer {
     private KnowledgeLayout layout;
     private Language language;
     private long snapshotSerial = -1;
-    private JournalButton learn, remove, combine, retrieve, ponder;
+    private JournalButton learn, remove, combine, retrieve, takeApart, ponder;
     private final JournalText toolSelection;
     private ItemStack inspectedStack = ItemStack.EMPTY;
     private KnowledgeKey inspectedKey;
@@ -269,7 +270,7 @@ public final class KnowledgeLayer extends UILayer {
 
     @Override
     public void addUIElements() {
-        learn = remove = combine = retrieve = ponder = null;
+        learn = remove = combine = retrieve = takeApart = ponder = null;
         if (mode == Mode.TOOLS) {
             buildTools();
             return;
@@ -372,9 +373,10 @@ public final class KnowledgeLayer extends UILayer {
         boolean wide = layout.wide();
         int openRuns = (int) data.runs.stream().filter(KnowledgeJournalData.Run::open).count();
         int rightEdge = getWidth() - 12;
-        int deskW = wide ? 60 : 45;
         int toolsW = wide ? 60 : 46;
-        int rightButtonsW = readOnly() ? 48 : (deskW + 4 + toolsW);
+        // Only creative players can open the list of every study.
+        int catalogueW = !readOnly() && Minecraft.getInstance().player.isCreative() ? wide ? 66 : 46 : 0;
+        int rightButtonsW = readOnly() ? 48 : catalogueW > 0 ? catalogueW + 4 + toolsW : toolsW;
         int toolsX = rightEdge - rightButtonsW;
         int desiredEnergyW = getWidth() >= 580 ? 112 : getWidth() >= 500 ? 94 : getWidth() >= 420 ? 74 : getWidth() >= 340 ? 54 : 0;
         int energyReserve = desiredEnergyW > 0 ? desiredEnergyW + 8 : 0;
@@ -408,9 +410,9 @@ public final class KnowledgeLayer extends UILayer {
             add(meter);
         }
         if (!readOnly()) {
-            button(rightEdge - deskW, 2, deskW, 17, t("back"), true, back)
-                    .style(JournalButton.Style.PAPER)
-                    .icon(wide ? JournalIcons.EMBLEM_DESK : null, 10);
+            if (catalogueW > 0) button(rightEdge - catalogueW, 2, catalogueW, 17, t("catalogue"), true, () -> {
+                if (getParent() instanceof DrawDeskScreen desk) desk.showCatalogue();
+            }).style(JournalButton.Style.PAPER).icon(wide ? JournalIcons.EMBLEM_DESK : null, 10);
             button(toolsX, 2, toolsW, 17, t("tools"), true, this::openTools)
                     .style(JournalButton.Style.PAPER)
                     .icon(wide ? JournalIcons.EMBLEM_TOOLS : null, 10);
@@ -1546,6 +1548,9 @@ public final class KnowledgeLayer extends UILayer {
         retrieve = button(x + 6, 66, w - 12, 19, t("tools.read"), false, () -> send(Action.RETRIEVE, List.of(), "", "", ""))
                 .icon(JournalIcons.EMBLEM_OBSERVATION, 11)
                 .tooltip(t("tools.read_help"));
+        takeApart = button(x + 6, 66, w - 12, 19, t("tools.take_apart"), false, () -> send(Action.TAKE_APART, List.of(), "", "", ""))
+                .icon(JournalIcons.EMBLEM_TOOLS, 11)
+                .tooltip(t("tools.take_apart.help"));
 
         // Left upper specimen preview card over the wooden inventory
         var entry = data.entry(focused);
@@ -1802,6 +1807,13 @@ public final class KnowledgeLayer extends UILayer {
         retrieve.label(t(retrievePending ? "tools.reading" : same && present ? "tools.recorded" : note ? "tools.read_note" : "tools.read"));
         retrieve.tooltip(t(blank ? "tools.note_not_observable" : "tools.read_help"));
         retrieve.setEnabled(!retrievePending && !input.isEmpty() && !blank && !(same && present));
+        // Old machinery can also be taken apart; the second button then shares the row.
+        boolean scrap = InspireRecipe.find(input).isPresent();
+        int row = getWidth() - 184, half = (row - 4) / 2;
+        retrieve.setWidth(scrap ? half : row);
+        takeApart.setPosAndSize(retrieve.getX() + row - half, retrieve.getY(), half, retrieve.getHeight());
+        takeApart.setVisible(scrap);
+        takeApart.setEnabled(scrap);
     }
 
     private void refreshInspectedPresence() {
@@ -1829,6 +1841,7 @@ public final class KnowledgeLayer extends UILayer {
             return;
         }
         boolean retrieval = payload.getString("action").equals("RETRIEVE");
+        boolean atTools = retrieval || payload.getString("action").equals("TAKE_APART");
         boolean research = RESEARCH_ACTIONS.contains(payload.getString("action"));
         if (retrieval && payload.hasUUID("request") && payload.getUUID("request").equals(retrievalRequest)) {
             retrievePending = false;
@@ -1852,8 +1865,10 @@ public final class KnowledgeLayer extends UILayer {
         }
         if (payload.contains("message")) {
             Component message = payload.getString("message").equals("retrieve.unavailable") && !feedback.isEmpty()
-                    ? feedback.get(0) : message(payload.getString("message"));
-            if (retrieval) {
+                    ? feedback.get(0) : payload.contains("hint")
+                    ? t("tools.took_apart_hint", Component.Serializer.fromJson(payload.getString("hint")))
+                    : message(payload.getString("message"));
+            if (atTools) {
                 feedback.add(0, message);
                 toolFeedback = message;
             } else if (research) {
@@ -1904,6 +1919,12 @@ public final class KnowledgeLayer extends UILayer {
         rebuild();
     }
 
+    /** The desk's last calculation is solved; the page it was started from opens again and says so. */
+    public void calculationSolved() {
+        notice = t("research.msg.calculation_solved");
+        noticeTicks = 100;
+    }
+
     private static Component message(String token) {
         if (token.equals("research.start.legacy_completed"))
             return Component.translatable("knowledge.frostedresearch.research.legacy_completed");
@@ -1914,6 +1935,7 @@ public final class KnowledgeLayer extends UILayer {
             case "note.unreadable" -> "tools.unreadable";
             case "note.exported" -> "tools.written";
             case "retrieve.empty" -> "tools.empty";
+            case "take_apart.done" -> "tools.took_apart";
             case "note.output_full" -> "tools.output_full";
             case "note.blank_required" -> "tools.blank_required";
             case "note.not_exportable" -> "tools.no_item_notes";
@@ -2158,6 +2180,7 @@ public final class KnowledgeLayer extends UILayer {
         JournalIcons.PAGE.draw(g, x + 144, y + 6, Math.max(40, w - 150), h - 12);
         // Left wooden desk inventory aligned cleanly with DrawDeskContainer slots
         DESK_INVENTORY.draw(g, x, y, 140, 203);
+        DrawDeskIcons.BARE_WOOD.draw(g, x + 113, y + 110, 18, 17);  // over the painted examine button
         g.drawString(getFont(), t("tools.current_note"), x + 21, y + 20, MUTED, false);
         var opened = data.entry(focused);
         if (opened != null) {

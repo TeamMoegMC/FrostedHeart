@@ -25,13 +25,8 @@ import com.simibubi.create.content.equipment.goggles.IHaveGoggleInformation;
 import com.simibubi.create.content.kinetics.base.IRotate;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.teammoeg.chorda.block.entity.CTickableBlockEntity;
-import com.teammoeg.chorda.dataholders.team.TeamDataClosure;
-import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.frostedresearch.Lang;
 import com.teammoeg.frostedresearch.FRContents;
-import com.teammoeg.frostedresearch.api.ResearchDataAPI;
-import com.teammoeg.frostedresearch.data.TeamResearchData;
-import com.teammoeg.frostedresearch.mixinutil.IOwnerTile;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -40,17 +35,19 @@ import net.minecraft.core.Direction.Axis;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
-import net.minecraftforge.common.util.FakePlayer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 
-public class MechCalcTileEntity extends KineticBlockEntity implements IHaveGoggleInformation,CTickableBlockEntity,ComputeMachine {
+/**
+ * Counts to a hundred while it is turned, rings its bell now and then, and rests when it is full; a click clears the
+ * count. Studies are calculated by hand at the drawing desk, so nothing takes the count for now.
+ */
+public class MechCalcTileEntity extends KineticBlockEntity implements IHaveGoggleInformation,CTickableBlockEntity {
     public int process = 0;
     int processMax = 6400;
     int currentPoints = 0;
@@ -83,7 +80,7 @@ public class MechCalcTileEntity extends KineticBlockEntity implements IHaveGoggl
             flag = false;
         }
         if (this.currentPoints >= maxPoints) {
-            tooltip.add(Lang.translateTooltip("mechanical_calculator.full").withStyle(ChatFormatting.RED));
+            tooltip.add(Lang.translateTooltip("mechanical_calculator.full").withStyle(ChatFormatting.GOLD));
             flag = false;
         }
         if (flag && spd > 0)
@@ -127,13 +124,13 @@ public class MechCalcTileEntity extends KineticBlockEntity implements IHaveGoggl
         return this.getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING);
     }
 
-    public InteractionResult onClick(Player pe) {
-        if (!pe.level().isClientSide && pe instanceof ServerPlayer serverPlayer && canAccess(serverPlayer)) {
-            TeamDataClosure<TeamResearchData> trd = ResearchDataAPI.getData(serverPlayer);
-            currentPoints = (int) trd.get().doResearch(trd.team(), currentPoints);
+    /** Clears the count, so the machine starts over. */
+    public InteractionResult onClick(Player player) {
+        if (!player.level().isClientSide) {
+            currentPoints = 0;
             updatePoints();
         }
-        return InteractionResult.sidedSuccess(pe.level().isClientSide);
+        return InteractionResult.sidedSuccess(player.level().isClientSide);
     }
 
     @Override
@@ -203,38 +200,4 @@ public class MechCalcTileEntity extends KineticBlockEntity implements IHaveGoggl
         if (!doProduct)
             tag.putBoolean("prod", doProduct);
     }
-
-	@Override
-	public int fetchPoint(java.util.UUID teamId, int max) {
-		if (max <= 0 || !canExtract(teamId)) return 0;
-		int ret = Math.min(max, currentPoints);
-		currentPoints -= ret;
-		updatePoints();
-		return ret;
-	}
-
-	@Override
-	public int getFetchablePoints(java.util.UUID teamId) {
-		return canExtract(teamId) ? currentPoints : 0;
-	}
-
-    /** Extraction uses the bound team's identity and never claims an ownerless machine. */
-    private boolean canExtract(java.util.UUID teamId) {
-        return teamId != null && teamId.equals(IOwnerTile.getOwner(this));
-    }
-
-	private boolean canAccess(ServerPlayer player) {
-        if (player instanceof FakePlayer) return false;
-		var team = CTeamDataManager.get(player);
-		if (team == null) return false;
-		java.util.UUID owner = IOwnerTile.getOwner(this);
-		if (owner == null) {
-			if (player instanceof FakePlayer) return false;
-			IOwnerTile.trySetOwner(this, team.getId());
-			owner = IOwnerTile.getOwner(this);
-			setChanged();
-			notifyUpdate();
-		}
-		return team.getId().equals(owner);
-	}
 }

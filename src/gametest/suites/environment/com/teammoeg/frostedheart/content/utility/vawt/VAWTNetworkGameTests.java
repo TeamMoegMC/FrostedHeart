@@ -24,6 +24,7 @@ import net.minecraft.world.level.block.Blocks;
 
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
@@ -38,8 +39,13 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.BlockHitResult;
@@ -196,6 +202,35 @@ public final class VAWTNetworkGameTests {
         }
     }
 
+    /** The prototype and the turbine it leads to share one grid. The table offers whichever the player may make. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 100)
+    public static void sharedGridOffersTheRecipeThePlayerMayUse(GameTestHelper helper) {
+        var manager = helper.getLevel().getRecipeManager();
+        var before = List.copyOf(manager.getRecipes());
+        var prototype = (ShapedRecipe) manager.byKey(PROTOTYPE_RECIPE).orElseThrow();
+        var recipes = new ArrayList<Recipe<?>>(before);
+        recipes.add(new ShapedRecipe(id("research/fabric_vawt"), "", CraftingBookCategory.MISC, prototype.getWidth(),
+                prototype.getHeight(), prototype.getIngredients(), new ItemStack(FHBlocks.FABRIC_VAWT.get())));
+        manager.replaceRecipes(recipes);
+        try {
+            try (var fixture = new WindResearch(helper, "WindSharedTrial")) {
+                helper.assertTrue(fixture.crafted(prototype).isEmpty(), "both recipes start locked");
+                fixture.begin(false);
+                helper.assertTrue(fixture.crafted(prototype).is(FHItems.VAWT_PROTOTYPE_ONE.get()),
+                        "the open study offers the prototype");
+            }
+            try (var fixture = new WindResearch(helper, "WindSharedDesign")) {
+                fixture.service.produce(KnowledgeElement.result(id("fabric_vawt_design")), new AcquisitionSource(
+                        "fixture", Optional.of(fixture.player.getUUID()), helper.getLevel().getGameTime()));
+                helper.assertTrue(fixture.crafted(prototype).is(FHBlocks.FABRIC_VAWT.get().asItem()),
+                        "the learned design offers the fabric turbine");
+            }
+            helper.succeed();
+        } finally {
+            manager.replaceRecipes(before);
+        }
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void theoryMakesAndTestsAnActualFabricTurbine(GameTestHelper helper) {
         try (var fixture = new WindResearch(helper, "WindDirect")) {
@@ -334,6 +369,18 @@ public final class VAWTNetworkGameTests {
 
         boolean allowed(ResourceLocation recipe) {
             return TechnologyAccessResolver.project(CTeamDataManager.get(player)).recipe(recipe).allowed();
+        }
+
+        /** Lays a recipe out at a crafting table and returns what the output slot offers. */
+        ItemStack crafted(ShapedRecipe recipe) {
+            var table = new CraftingMenu(0, player.getInventory(),
+                    ContainerLevelAccess.create(player.level(), player.blockPosition()));
+            for (int i = 0; i < recipe.getIngredients().size(); i++) {
+                var options = recipe.getIngredients().get(i).getItems();
+                if (options.length > 0)
+                    table.getSlot(1 + i / recipe.getWidth() * 3 + i % recipe.getWidth()).set(options[0].copy());
+            }
+            return table.getSlot(0).getItem().copy();
         }
 
         ItemStack result(ResourceLocation id) {

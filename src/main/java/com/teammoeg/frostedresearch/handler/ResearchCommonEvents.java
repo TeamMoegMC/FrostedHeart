@@ -23,7 +23,6 @@ import blusunrize.immersiveengineering.api.multiblocks.MultiblockHandler;
 import com.teammoeg.chorda.events.PlayerTeamChangedEvent;
 import com.teammoeg.chorda.events.TeamCreatedEvent;
 import com.teammoeg.chorda.events.TeamLoadedEvent;
-import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedheart.content.climate.player.PlayerTemperatureData;
 import com.teammoeg.frostedresearch.FHResearch;
 import com.teammoeg.frostedresearch.FRMain;
@@ -51,7 +50,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.AddReloadListenerEvent;
 import net.minecraftforge.event.TickEvent;
@@ -161,16 +159,8 @@ public class ResearchCommonEvents {
      */
     @SubscribeEvent
     public static void onItemTooltip(ItemTooltipEvent event) {
-        final ItemStack stack = event.getItemStack();
-        if (!stack.isEmpty()) {
-            for (InspireRecipe ir : CUtils.filterRecipes(null, InspireRecipe.TYPE)) {
-                if (ir.item.test(stack)) {
-                    event.getToolTip().add(Lang.translateTooltip("inspire_item").withStyle(ChatFormatting.GRAY));
-                    break;
-                }
-            }
-        }
-
+        if (InspireRecipe.find(event.getItemStack()).isPresent())
+            event.getToolTip().add(Lang.translateTooltip("inspire_item").withStyle(ChatFormatting.GRAY));
     }
 
 	@SubscribeEvent

@@ -25,7 +25,7 @@ public interface ResearchNavigationController {
 
     void openClue(String researchId, String clueNonce);
 
-    void goToDrawingDesk(ResearchWorkspaceState.DrawDeskFocusTarget target);
+    void goToDrawingDesk();
 
     void returnToWorld();
 

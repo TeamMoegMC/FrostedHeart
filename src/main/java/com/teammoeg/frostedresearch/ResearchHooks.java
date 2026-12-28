@@ -19,7 +19,6 @@
 
 package com.teammoeg.frostedresearch;
 
-import com.teammoeg.frostedresearch.gui.drawdesk.game.GenerateInfo;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -34,18 +33,13 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.chorda.dataholders.team.TeamDataClosure;
-import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.chorda.util.CDistHelper;
 import com.teammoeg.chorda.util.CRegistryHelper;
-import com.teammoeg.chorda.util.CUtils;
-import com.teammoeg.frostedresearch.api.ClientResearchDataAPI;
 import com.teammoeg.frostedresearch.api.ClientKnowledgeDataAPI;
 import com.teammoeg.frostedresearch.api.ResearchDataAPI;
-import com.teammoeg.frostedresearch.blocks.RubbingTool;
 import com.teammoeg.frostedresearch.data.TeamResearchData;
 import com.teammoeg.frostedresearch.data.UnlockListType;
 import com.teammoeg.frostedresearch.events.PopulateUnlockListEvent;
-import com.teammoeg.frostedresearch.recipe.InspireRecipe;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.ResearchResultCatalog;
 import com.teammoeg.frostedresearch.knowledge.ResearchResultCatalogLoader;
@@ -53,9 +47,7 @@ import com.teammoeg.frostedresearch.knowledge.TechnologyAccessResolver;
 import com.teammoeg.frostedresearch.research.Research;
 import com.teammoeg.frostedresearch.research.clues.Clue;
 import com.teammoeg.frostedresearch.research.clues.ClueClosure;
-import com.teammoeg.frostedresearch.research.clues.ItemClue;
 import com.teammoeg.frostedresearch.research.clues.KillClue;
-import com.teammoeg.frostedresearch.research.clues.MinigameClue;
 import com.teammoeg.frostedresearch.research.clues.TickListenerClue;
 
 import blusunrize.immersiveengineering.api.multiblocks.MultiblockHandler;
@@ -68,7 +60,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.block.Block;
@@ -99,36 +90,6 @@ public class ResearchHooks {
 		}
 		return (UnlockList<T>) locklists.get(name);
 	}
-	@OnlyIn(Dist.CLIENT)
-	public static boolean canExamine(ItemStack i) {
-		if (i.isEmpty()) return false;
-		TeamResearchData data = ClientResearchDataAPI.getData().get();
-		Research current = data.getCurrentResearchValue();
-		if (current != null) {
-			for (Clue clue : current.getClues()) {
-				if (clue instanceof ItemClue itemClue
-						&& !data.isClueCompleted(current, clue) && itemClue.matches(i)) {
-					return true;
-				}
-			}
-		}
-		if (i.getItem() instanceof RubbingTool) {
-			if (RubbingTool.getTeam(i) == null) {
-				return current != null && RubbingTool.getPoint(i) <= 0;
-			}
-			Research bound = FHResearch.getResearch(RubbingTool.getResearch(i));
-			return ClientResearchDataAPI.getData().team().getId().equals(RubbingTool.getTeam(i))
-					&& bound != null && RubbingTool.getPoint(i) > 0
-					&& data.getData(bound).canResearch() && !data.getData(bound).isCompleted();
-		}
-		for (InspireRecipe ir : CUtils.filterRecipes(null, InspireRecipe.TYPE)) {
-			if (ir.item.test(i)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
 	public static boolean canUseBlock(Player player, Block b) {
 		ResourceLocation id = ForgeRegistries.BLOCKS.getKey(b);
 		if (id == null) return true;
@@ -185,59 +146,6 @@ public class ResearchHooks {
 		var service = KnowledgeService.forTeam(team, gameTime);
 		for (var target : service.observationTargets(SHAFT_TRIAL))
 			service.recordObservationTask(target.run(), target.requirement());
-	}
-
-	public static boolean commitGameLevel(ServerPlayer s, int lvl) {
-		TeamDataClosure<TeamResearchData> data = ResearchDataAPI.getData(s);
-		Supplier<Research> cur = data.get().getCurrentResearch();
-		Research rs = cur.get();
-		if (rs != null) {
-			for (Clue cl : rs.getClues()) {
-				if (data.get().isClueCompleted(rs, cl)) continue;
-				if (cl instanceof MinigameClue) {
-					if (GenerateInfo.atLeast(lvl, ((MinigameClue) cl).getLevel())) {
-						data.get().setClueCompleted(data.team(), rs, cl, true);
-						return true;
-					}
-				}
-			}
-		}
-
-		return false;
-	}
-
-	@OnlyIn(Dist.CLIENT)
-	public static int fetchGameLevel() {
-		TeamDataClosure<TeamResearchData> trd = ClientResearchDataAPI.getData();
-		Supplier<Research> cur = trd.get().getCurrentResearch();
-		Research rs = cur.get();
-		if (rs != null) {
-			for (Clue cl : rs.getClues()) {
-				if (trd.get().isClueCompleted(rs, cl)) continue;
-				if (cl instanceof MinigameClue) {
-					return ((MinigameClue) cl).getLevel();
-				}
-			}
-		}
-
-		return -1;
-	}
-
-	public static int fetchGameLevel(ServerPlayer s) {
-		TeamDataHolder data = CTeamDataManager.get(s);
-		TeamResearchData trd = data.getData(FRSpecialDataTypes.RESEARCH_DATA);
-		Supplier<Research> cur = trd.getCurrentResearch();
-		Research rs = cur.get();
-		if (rs != null) {
-			for (Clue cl : rs.getClues()) {
-				if (trd.isClueCompleted(rs, cl)) continue;
-				if (cl instanceof MinigameClue mgc) {
-					return mgc.getLevel();
-				}
-			}
-		}
-
-		return -1;
 	}
 
 	public static ListenerList<KillClue> getKillClues() {
@@ -335,61 +243,6 @@ public class ResearchHooks {
 		CTeamDataManager.INSTANCE.forAllData(FRSpecialDataTypes.RESEARCH_DATA, TeamResearchData::sendUpdate);
 		TechnologyAccessResolver.invalidateAll();
 	}
-	public static void onAreaVisited(ServerPlayer s,int index) {
-		TeamDataClosure<TeamResearchData> trd = ResearchDataAPI.getData(s);
-		trd.get().onAreaVisited(trd.team(), index);
-	}
-
-	public static ItemStack submitItem(ServerPlayer s, ItemStack i) {
-		TeamDataClosure<TeamResearchData> trd = ResearchDataAPI.getData(s);
-        if (i.getItem() instanceof RubbingTool) {
-            var boundTeam = RubbingTool.getTeam(i);
-            if (boundTeam == null) {
-                Research current = trd.get().getCurrentResearchValue();
-                if (RubbingTool.getPoint(i) <= 0 && current != null
-                        && trd.get().getData(current).canResearch() && !trd.get().getData(current).isCompleted())
-                    RubbingTool.bind(i, current.getId(), trd.team().getId());
-                return i;
-            }
-            if (!trd.team().getId().equals(boundTeam)) return i;
-        }
-		Supplier<Research> curr = trd.get().getCurrentResearch();
-		Research rs=curr.get();
-		if (rs!=null)
-			for (Clue c : rs.getClues())
-				if (c instanceof ItemClue ic)
-					i.shrink(ic.test(trd.team(), rs, i));
-		if (!i.isEmpty() && i.getCount() > 0) {
-			if (i.getItem() instanceof RubbingTool) {
-				if (RubbingTool.hasResearch(i)) {
-					int pts = RubbingTool.getPoint(i);
-					Research rssubmit = FHResearch.getResearch(RubbingTool.getResearch(i));
-					if (rssubmit != null && pts > 0
-							&& trd.get().getData(rssubmit).canResearch()
-							&& !trd.get().getData(rssubmit).isCompleted()) {
-						trd.get().doResearch(trd.team(),rssubmit, pts);
-						return new ItemStack(FRContents.Items.rubbing_pad.get());
-					}
-					return i;
-				}
-				if(rs!=null) {
-					RubbingTool.bind(i, rs.getId(), trd.team().getId());
-					return i;
-				}
-			}
-			for (InspireRecipe ir : CUtils.filterRecipes(s.level().getRecipeManager(), InspireRecipe.TYPE)) {
-				if (ir.item.test(i)) {
-					i.shrink(1);
-					trd.get().addInsight(trd.team(), ir.inspire);
-
-					return i;
-				}
-			}
-
-		}
-		return i;
-	}
-
 	public static void tick(ServerPlayer s) {
 		if (tickClues.isEmpty()) return;
 		TeamDataClosure<TeamResearchData> data = ResearchDataAPI.getData(s);

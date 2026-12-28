@@ -30,7 +30,6 @@ import com.teammoeg.chorda.client.cui.widgets.Button;
 import com.teammoeg.chorda.client.cui.widgets.TextField;
 import com.teammoeg.chorda.text.Components;
 import com.teammoeg.frostedresearch.Lang;
-import com.teammoeg.frostedresearch.ResearchHooks;
 import com.teammoeg.frostedresearch.blocks.DrawingDeskTileEntity;
 import com.teammoeg.frostedresearch.gui.TechIcons;
 import com.teammoeg.frostedresearch.gui.drawdesk.game.CardStat;
@@ -61,7 +60,7 @@ class MainGamePanel extends UILayer {
 		reset = new Button(this, DrawDeskIcons.RESET) {
 
 			@Override public boolean isEnabled() {
-				return !townCalculating() && super.isEnabled();
+				return (ot.dd.isLinkGameOpen() || p.getTile().hasCalculation()) && !townCalculating() && super.isEnabled();
 			}
 
 			@Override
@@ -202,11 +201,9 @@ class MainGamePanel extends UILayer {
 			DrawDeskIcons.DIALOG_FRAME.draw(matrixStack, x + 7, y + 53, 137, 52);
 			status.render(matrixStack, x + status.getX(), y + status.getY(), status.getWidth(), status.getHeight(), hint);
 		}
-		if (ResearchHooks.fetchGameLevel() == -1 && !ot.dd.getTile().hasCalculation()) {
-			tell(4, "no_clue");
-			return;
-		}
 		DrawingDeskTileEntity tile = ot.dd.getTile();
+		// The solved board is on its way back to the journal.
+		if (!tile.hasCalculation()) return;
 		boolean fine = tile.needsFineTools();
 		if (!tile.isInkSatisfied(reset.isMouseOver() ? 5 : 1)) {
 			tell(fine ? 6 : 2, fine ? "need_quill" : "no_ink");

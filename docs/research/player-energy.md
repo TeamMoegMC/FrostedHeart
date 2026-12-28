@@ -1,16 +1,16 @@
 # 个人精力与绘图台
 
-状态　2026-12-28 核对演算等级与纸笔。2026-12-26 核对小游戏一键完成、演算与研究员委托的源码。其余内容核对于 2026-12-06。范围包括服务器端个人精力、事件想法、绘图台一键完成、绘图台细想深化和 Tab 健康信息。
+状态　2026-12-28 核对演算等级、纸笔和「拆开看看」。2026-12-26 核对小游戏一键完成、演算与研究员委托的源码。其余内容核对于 2026-12-06。范围包括服务器端个人精力、事件想法、绘图台一键完成、绘图台细想深化和 Tab 健康信息。
 
 代码入口：[PlayerEnergy](../../src/main/java/com/teammoeg/frostedheart/content/health/energy/PlayerEnergy.java)、[HealthCommonEvents](../../src/main/java/com/teammoeg/frostedheart/content/health/handler/HealthCommonEvents.java)、[IdeaAcquisitionService.chance](../../src/main/java/com/teammoeg/frostedresearch/knowledge/IdeaAcquisitionService.java)、[KnowledgeService.ponderDetailed](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)、[JournalEnergyMeter](../../src/main/java/com/teammoeg/frostedresearch/knowledge/client/ui/JournalEnergyMeter.java)、[FRConfig](../../src/main/java/com/teammoeg/frostedresearch/FRConfig.java)、[DeskCompletion](../../src/main/java/com/teammoeg/frostedresearch/knowledge/game/DeskCompletion.java)、[DrawDeskContainer.autoComplete](../../src/main/java/com/teammoeg/frostedresearch/gui/drawdesk/DrawDeskContainer.java)。
 
 ## 使用精力
 
-按住 Tab 指向「健康信息」可看到当前精力、事件想法概率倍率和基准刻度，打开后也能查看；知识札记顶栏「抄录台」左侧的精力槽（`JournalEnergyMeter`）同样实时展示当前精力与恢复提示。初始值为 25,000 点。普通事件想法的概率乘以触发者精力 / 25,000，最终最多 100%。精力为 0 时仍可主动联络、手动解题和推进研究。显式必得的行为想法照常发放。检验旧零件得到的团队研究灵感由旧研究系统管理。
+按住 Tab 指向「健康信息」可看到当前精力、事件想法概率倍率和基准刻度，打开后也能查看；知识札记顶栏「抄录台」左侧的精力槽（`JournalEnergyMeter`）同样实时展示当前精力与恢复提示。初始值为 25,000 点。普通事件想法的概率乘以触发者精力 / 25,000，最终最多 100%。精力为 0 时仍可主动联络、手动解题和推进研究。显式必得的行为想法照常发放。在抄录台「拆开看看」旧零件不用精力，得到经验和一条提示，见[抄录台](../knowledge/workbench.md#同一界面内抄录)。
 
 ## 绘图台一键完成
 
-手动开局、重开、连线及盖章都免精力。绘图台的 `minigame` 任务点「一键完成」，`calculation` 牌局点「代做一局」，由 `DeskCompletionChoices` 提供「消耗精力」与「城镇代做」。个人精力不足时仍能选择城镇。只有已经用纸笔开局的演算才能交给研究员。旧研究线索和想法联络的牌局不使用这两个选项。
+手动开局、重开、连线及盖章都免精力。绘图台的 `minigame` 任务点「一键完成」，`calculation` 牌局点「代做一局」，由 `DeskCompletionChoices` 提供「消耗精力」与「城镇代做」。个人精力不足时仍能选择城镇。只有已经用纸笔开局的演算才能交给研究员。想法联络的牌局不使用这两个选项。
 
 ### 消耗精力
 

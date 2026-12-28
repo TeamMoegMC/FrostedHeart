@@ -1,7 +1,7 @@
 # Research State, Persistence, And Synchronization
 
 - Status: `Current`
-- Last verified: `2026-11-12` (M3-B replacement bridge; older sections retain their existing scope)
+- Last verified: `2026-12-28` for insight numbers and login gifts, `2026-11-12` for the M3-B replacement bridge; older sections retain their existing scope
 - Scope: Legacy research state and synchronization, plus its integration with the independent schema-5 knowledge
   component
 - Code anchors: [`TeamResearchData`](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java), [`TeamKnowledgeData`](../../src/main/java/com/teammoeg/frostedresearch/data/TeamKnowledgeData.java), [`KnowledgeSyncSnapshot`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeSyncSnapshot.java), [`KnowledgeSnapshotPacket`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/network/KnowledgeSnapshotPacket.java), [`ResearchNetworkCodec`](../../src/main/java/com/teammoeg/frostedresearch/network/ResearchNetworkCodec.java), [`FRNetwork`](../../src/main/java/com/teammoeg/frostedresearch/FRNetwork.java)
@@ -21,8 +21,7 @@ TeamDataHolder
     │       ├── clueData: Map<clue nonce, ClueData>
     │       └── effectData: Map<effect nonce, boolean>
     ├── activeResearchId: research string ID, or absent/empty
-    ├── insight / usedInsightLevel
-    └── visitedArea: BitSet
+    └── insight / usedInsightLevel
 └── data.frostedresearch:knowledge: TeamKnowledgeData
     ├── schema_version: 2
     ├── archive / inbox: KnowledgeEntry records keyed by KnowledgeKey
@@ -68,9 +67,8 @@ When FTB Teams is absent, `SinglePlayerTeam#getOnlineMembers` returns the associ
 | `insight` | yes | yes | total insight points earned |
 | `usedInsightLevel` | yes | yes | levels already spent on activation |
 | `insightLevel` | no | no | calculated from `insight` |
-| `visitedArea` | yes | **no** | server-only exploration-sector bitset |
 
-The full network codec uses the same stable string-keyed project, clue-nonce, and effect-nonce maps as persistence. It intentionally omits `visitedArea`.
+The full network codec uses the same stable string-keyed project, clue-nonce, and effect-nonce maps as persistence.
 
 ## Experiment-Point Formula
 
@@ -167,26 +165,7 @@ available levels = L(I) - usedInsightLevel
 
 Research activation consumes levels by increasing `usedInsightLevel`; it does not subtract insight points. The used value is clamped by its setter to the calculated level, while low-level APIs can still supply negative total insight.
 
-Insight sources are:
-
-- exploration via `InsightHandler`;
-- `InspireRecipe` item submission at the drawing desk;
-- FTB Quests' insight reward when that integration is loaded;
-- permission-level-2 commands or API calls.
-
-### Exploration Sector Mapping
-
-Every 20 ticks, `InsightHandler` maps the player's horizontal position into a radial sector:
-
-```text
-R = server config insightAreaRange, default 128 blocks, minimum 1
-n = floor(sqrt(x^2 + z^2) / R)
-sector count on ring n = 2n + 1
-ring rotation = 7 degrees * n
-visited index = n^2 + angular sector m
-```
-
-The team's `visitedArea` bitset awards one insight on first entry. The key does not include dimension, so equal mapped coordinates in different dimensions share the same visited bit.
+Nothing in play adds insight any more: exploring, quests and the desk no longer do. The numbers stay in old saves, and permission-level-2 commands and API calls can still change them for work on the old archive.
 
 ## Persistence Files
 

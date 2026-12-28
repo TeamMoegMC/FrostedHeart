@@ -64,6 +64,8 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
     private Component linkTitle = Component.empty();
     private int linkNumbers, linkMissing;
     private boolean cancellingLink;
+    /** The card board was serving a calculation on the last tick. */
+    private boolean calculating;
 	private final Map<AbstractWidget, WidgetState> hiddenExternalWidgets = new IdentityHashMap<>();
 
 	public DrawDeskScreen(DrawDeskContainer cx) {
@@ -101,11 +103,6 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
 		return menu.getBlock();
 	}
 
-	public void hideTechTree() {
-		workspaceState.setSurface(ResearchWorkspaceState.Surface.DRAWING_DESK);
-		applyWorkspaceSurface();
-	}
-
 	@Override
 	public boolean onInit() {
 		this.setSize(DRAWING_DESK_WIDTH, DRAWING_DESK_HEIGHT);
@@ -130,6 +127,7 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
 		super.openDialog(dialog, refresh);
 	}
 
+	/** The former archive, kept as a catalogue for creative players; survival play has no way in. */
 	public void showTechTree() {
         knowledgeOpen = false;
 		workspaceState.setSurface(ResearchWorkspaceState.Surface.RESEARCH_ARCHIVE);
@@ -137,13 +135,25 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
 		applyWorkspaceSurface();
 	}
 
+	/** Creative players choose any study here to read, start or finish it at once. */
+	public void showCatalogue() {
+		showTechTree();
+		archive.showCreativeCatalogue();
+	}
+
 	private void ensureArchive() {
 		if (archive != null) {
 			return;
 		}
 		archive = new ResearchArchiveLayer(
-			this, openContext, workspaceState, navigation, this::applyWorkspaceSurface);
+			this, openContext, workspaceState, navigation, this::archiveChanged);
 		refreshElements();
+	}
+
+	/** Leaving the archive opens the journal: the card board only serves games started from there. */
+	private void archiveChanged() {
+		if (workspaceState.surface() == ResearchWorkspaceState.Surface.DRAWING_DESK) showKnowledge();
+		else applyWorkspaceSurface();
 	}
 
     public void showKnowledge() {
@@ -257,6 +267,11 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
         if (deskGame == null) return;
         deskGame.flushPending();
         deskGame = null;
+        returnToJournal();
+    }
+
+    /** Back to the page the player left, where {@link #showKnowledge} would turn to the running study. */
+    private void returnToJournal() {
         knowledgeOpen = true;
         p.refresh();
         if (knowledge != null) knowledge.refreshSnapshot();
@@ -348,7 +363,6 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
 			restoreExternalWidgets();
 			setSize(DRAWING_DESK_WIDTH, DRAWING_DESK_HEIGHT);
 			p.setPosAndSize(0, 0, DRAWING_DESK_WIDTH, DRAWING_DESK_HEIGHT);
-			p.focusTarget(workspaceState.consumeDrawDeskFocusTarget());
 		}
 	}
 
@@ -373,6 +387,13 @@ public class DrawDeskScreen extends MenuPrimaryLayer<DrawDeskContainer> implemen
         else if (workspaceState.surface() == ResearchWorkspaceState.Surface.RESEARCH_ARCHIVE) {
 			resizeArchiveToWindow();
 		}
+		boolean onBoard = p.isVisible() && deskGame == null && !isLinkGameOpen() && getTile().hasCalculation();
+		// The last board is solved, by this player, a teammate or the institute: nothing is left to do here.
+		if (calculating && !onBoard && p.isVisible() && deskGame == null && !isLinkGameOpen()) {
+			returnToJournal();
+			if (knowledge != null) knowledge.calculationSolved();
+		}
+		calculating = onBoard;
 		super.tick();
         if (knowledgeOpen || workspaceState.surface() == ResearchWorkspaceState.Surface.RESEARCH_ARCHIVE) {
 			hideExternalWidgets();

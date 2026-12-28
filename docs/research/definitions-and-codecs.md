@@ -80,7 +80,7 @@ The effective schema from `Research.CODEC` is:
 | `keepShow` | boolean | no | `false` | keep the project showable after normal transitions |
 | `infinite` | boolean | no | `false` | allow repeat levels after every effect is granted |
 | `points` | integer | **yes** | — | required experiment points |
-| `insight` | integer | no | `1` | insight-level activation cost |
+| `insight` | integer | no | `1` | insight-level activation cost, only paid in the creative catalogue |
 
 Although the Java member holding required points is initialized to `1000`, `Research.CODEC` makes `points` mandatory. Omitting it from JSON is a decode error, not a `1000` default. Whole-catalogue validation additionally requires `points > 0`, `insight >= 0`, and positive ingredient counts.
 

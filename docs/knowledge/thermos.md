@@ -19,4 +19,4 @@
 - `chance=0.05`，`optional_bonus=0.45`。队伍档案中一条或多条 `#frostedheart:thermos` 实物观察都只计一个加成，最终概率为 50%。联络只使用 `the_winter_rescue:research/wooden_drinking_cups` 对应的木杯观察。开启条件只有构想。
 - 新开项目的 `drawing` 阶段包含必做任务 `thermos_drawing`，使用 「用完零件的拼图」`frostedresearch:nesting_pack`。既有研究记录沿用保存的阶段顺序，已进入 `main` 的队伍可继续试制。
 - `the_winter_rescue:thermos_design` 授予 `the_winter_rescue:research/thermos` 和 `frostedheart:crafting/thermos_from_dyed`。实验台交付实物，绘图台完成项目后授予设计。热饮补水沿用原流体规则。
-- 旧 `thermos_T1` 完成承接设计和二级父项。完成但漏领旧赠杯的队伍可在旧研究档案中领取，使用原效果回执。旧部分进度授予构想，保存原投入。旧 `thermos_T2` 由[高级保温杯](survival-gear.md)接替，它要先学会保温杯设计和电解槽设计。
+- 旧 `thermos_T1` 完成承接设计和二级父项。完成但漏领旧赠杯的队伍登录时会收到。旧部分进度授予构想，保存原投入。旧 `thermos_T2` 由[高级保温杯](survival-gear.md)接替，它要先学会保温杯设计和电解槽设计。

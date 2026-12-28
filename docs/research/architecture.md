@@ -1,7 +1,7 @@
 # Research System Architecture
 
 - Status: `Current`
-- Last verified: `2026-09-08` (knowledge integration verified against source)
+- Last verified: `2026-12-28` for the closed old archive, `2026-09-08` for the rest (knowledge integration verified against source)
 - Scope: Runtime ownership, legacy progression, knowledge/result access integration, lifecycle, and the shortest path
   through the implementation
 - Code anchors: [`FRSpecialDataTypes`](../../src/main/java/com/teammoeg/frostedresearch/FRSpecialDataTypes.java), [`FHResearch`](../../src/main/java/com/teammoeg/frostedresearch/FHResearch.java), [`ResearchResultCatalog`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResultCatalog.java), [`TeamResearchData`](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java), [`TeamKnowledgeData`](../../src/main/java/com/teammoeg/frostedresearch/data/TeamKnowledgeData.java), [`TechnologyAccessResolver`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/TechnologyAccessResolver.java), [`ResearchHooks`](../../src/main/java/com/teammoeg/frostedresearch/ResearchHooks.java)
@@ -10,7 +10,7 @@
 
 A server retains the legacy `Research` graph and its `TeamResearchData`, alongside the independent knowledge archive and
 inbox. `TeamKnowledgeData` now extends `KnowledgeState`; `KnowledgeService` owns learning and forgetting, and
-`TechnologyAccessResolver` combines active result knowledge with legacy effects in the existing default-open projection.
+`TechnologyAccessResolver` builds the default-open access projection from active result knowledge alone; legacy effects neither lock nor unlock.
 The complete knowledge model and lifecycle live in [Knowledge](../knowledge/README.md).
 
 ## Ownership Layers
@@ -77,7 +77,7 @@ Important registry IDs include:
 | `knowledge`                | observations, definitions, links, team state, service/events, knowledge UI/notes, plus existing result projections | `KnowledgeService`, `KnowledgeState`, `KnowledgeDefinitions`, `TechnologyAccessResolver`; [knowledge docs](../knowledge/README.md) |
 | `network`                  | definition, full-state, delta-state, and player-intent messages                                                    | `FRNetwork`, packet classes                                                                                                        |
 | `handler` and `events`     | Forge lifecycle, trigger routing, locks, reload and team events                                                    | `FHServerEvents`, `ResearchCommonEvents`, `ResearchHooks`                                                                          |
-| `blocks`, `item`, `recipe` | drawing desk, calculator, tools, paper/inspiration recipes                                                         | `DrawingDeskTileEntity`, `MechanicalCalculatorTileEntity`, `RubbingTool`                                                           |
+| `blocks`, `item`, `recipe` | drawing desk, calculator, pens, paper recipes, recipes for old machinery to take apart                              | `DrawingDeskTileEntity`, `MechCalcTileEntity`, `InspireRecipe`                                                                      |
 | `gui`                      | drawing-desk screen, archive, graph, project workspace                                                             | `DrawDeskScreen`, `ResearchArchiveLayer`                                                                                           |
 | `api`                      | team-data lookup, mutation service and client/server helper boundary                                               | `ResearchDataAPI`, `KnowledgeDataAPI`, `TeamResearchService`                                                                       |
 | `compat`                   | JEI, FTB Quests/Teams, Tetra, Create and IE integration                                                            | each compat package                                                                                                                |
@@ -115,13 +115,14 @@ reading `data/<namespace>/frostedresearch/topics/<path>.json` and `.../prototype
 valid and a rejected candidate leaves the previous snapshot available. The independent `KnowledgeDefinitions` loader
 reads `data/<namespace>/frostedresearch/knowledge/` for ideas, results, links, retrieval rules, project references, and
 initial knowledge. See [knowledge documentation](../knowledge/README.md) for those contracts. The companion pack remains
-the production source of the playable legacy research catalogue.
+the source of the legacy research catalogue, kept for old saves.
 
 ## Runtime Control Flow
 
-The common player flow is:
+Players use the [knowledge flow](../knowledge/README.md). The legacy flow below still runs for creative players in the
+catalogue and for `/research` commands:
 
-1. A player opens a team-owned drawing desk.
+1. A creative player opens a team-owned drawing desk and presses **Catalogue** in the journal.
 2. The client selects a definition from the synchronized catalogue.
 3. `FHResearchControlPacket(COMMIT_ITEM)` asks the server to pay required items and insight levels and activate the project.
 4. `TeamResearchData` may hold several activated or paused `ResearchData` records, but `activeResearchId` selects at most one current project for listener/item/game routing.

@@ -30,19 +30,18 @@ public class DrawDeskIcons {
 	public static final CTextureIcon ALL = CIcons.getIcon(LOCATION);
 	public static final CTextureIcon Background = ALL.withUV(0, 0, 387, 203, 512, 512);
 	public static final CTextureIcon DIALOG = ALL.withUV(388, 0, 124, 124, 512, 512).toNineSlice(12);
+	/** A stretch of bare wood, for covering what the background paints but a game does not use. */
+	public static final CTextureIcon BARE_WOOD = ALL.withUV(113, 128, 18, 30, 512, 512);
 	public static final CTextureIcon HELP = ALL.withUV(0, 267, 243, 170, 512, 512);
 	public static final CTextureIcon[] icons = new CTextureIcon[16];
 	public static final CTextureIcon[] icons_grey = new CTextureIcon[16];
 	public static final CTextureIcon SELECTED = ALL.withUV(16 * 16, 203, 16, 16, 512, 512);
-	public static final CTextureIcon TECH = ALL.withUV(17 * 16, 203, 16, 16, 512, 512);
 	public static final CTextureIcon RESET = ALL.withUV(16 * 16, 219, 16, 16, 512, 512);
-	public static final CTextureIcon STOP = ALL.withUV(17 * 16, 219, 16, 16, 512, 512);
 
 	// public static final CTextureIcon STAT_FRAME=ALL.withUV(0,235,15,28,512,512);
 	public static final CTextureIcon DIALOG_FRAME = ALL.withUV(243, 267, 137, 52, 512, 512);
 	public static final CTextureIcon ORDER_FRAME = ALL.withUV(16, 235, 16, 16, 512, 512);
 	public static final CTextureIcon ORDER_ARROW = ALL.withUV(16, 235 + 16, 16, 12, 512, 512);
-	public static final CTextureIcon EXAMINE = ALL.withUV(32, 235, 18, 18, 512, 512);
 
 	static {
 		for (int i = 0; i < 16; i++) {

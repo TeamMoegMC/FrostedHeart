@@ -60,7 +60,6 @@ public final class ResearchWorkspaceState {
     private boolean typeListExpanded = true;
     private final Map<String, Integer> typeListScrollByType = new HashMap<>();
     private final Map<String, Camera> cameraByResearchType = new HashMap<>();
-    private DrawDeskFocusTarget drawDeskFocusTarget = DrawDeskFocusTarget.NONE;
 
     public ResearchWorkspaceState(ResearchOpenContext context) {
         Objects.requireNonNull(context, "context");
@@ -195,16 +194,6 @@ public final class ResearchWorkspaceState {
                 Objects.requireNonNull(camera, "camera").clamped(MIN_ZOOM, MAX_ZOOM));
     }
 
-    public DrawDeskFocusTarget consumeDrawDeskFocusTarget() {
-        DrawDeskFocusTarget target = drawDeskFocusTarget;
-        drawDeskFocusTarget = DrawDeskFocusTarget.NONE;
-        return target;
-    }
-
-    public void setDrawDeskFocusTarget(DrawDeskFocusTarget drawDeskFocusTarget) {
-        this.drawDeskFocusTarget = Objects.requireNonNull(drawDeskFocusTarget, "drawDeskFocusTarget");
-    }
-
     /** Reconciles definition-backed state after a reload without resetting valid camera or list state. */
     public void retainDefinitions(
             Collection<String> researchIds,
@@ -253,12 +242,6 @@ public final class ResearchWorkspaceState {
         DETAIL,
         THEORY,
         EXPERIMENT
-    }
-
-    public enum DrawDeskFocusTarget {
-        NONE,
-        ITEM_EXAMINE,
-        THEORY_GAME
     }
 
 }

@@ -21,6 +21,7 @@ package com.teammoeg.frostedresearch.recipe;
 
 import com.google.gson.JsonObject;
 import com.teammoeg.chorda.recipe.DataRecipe;
+import com.teammoeg.chorda.util.CUtils;
 
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.FriendlyByteBuf;
@@ -31,16 +32,26 @@ import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraftforge.registries.RegistryObject;
 
+import java.util.Optional;
+
+/** Items worth taking apart at the copying desk: each one used up gives experience and may bring a hint. */
 public class InspireRecipe extends DataRecipe {
     public static RegistryObject<RecipeType<InspireRecipe>> TYPE;
     public static RegistryObject<RecipeSerializer<InspireRecipe>> SERIALIZER;
     public Ingredient item;
+    /** Experience points for one item. */
     public int inspire;
 
     public InspireRecipe(ResourceLocation id, Ingredient item, int inspire) {
         super(id);
         this.item = item;
         this.inspire = inspire;
+    }
+
+    /** What taking this item apart is worth, on either side; empty for ordinary items. */
+    public static Optional<InspireRecipe> find(ItemStack stack) {
+        if (stack.isEmpty()) return Optional.empty();
+        return CUtils.filterRecipes(null, TYPE).stream().filter(recipe -> recipe.item.test(stack)).findFirst();
     }
 
     @Override

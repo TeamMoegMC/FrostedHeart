@@ -21,12 +21,10 @@ package com.teammoeg.frostedresearch;
 
 import java.util.function.Function;
 
-import com.teammoeg.chorda.CompatModule;
 import com.teammoeg.chorda.client.cui.base.PrimaryLayer;
 import com.teammoeg.chorda.client.cui.screenadapter.CUIMenuScreenWrapper;
 import com.teammoeg.chorda.client.model.DynamicBlockModelReference;
 import com.teammoeg.frostedresearch.blocks.MechCalcRenderer;
-import com.teammoeg.frostedresearch.compat.ftb.FTBQCompat;
 import com.teammoeg.frostedresearch.gui.drawdesk.DrawDeskScreen;
 
 import net.minecraft.client.gui.screens.MenuScreens;
@@ -47,8 +45,6 @@ public class FRClient {
 	@SubscribeEvent
 	public static void setup(FMLClientSetupEvent event) {
 		MechCalcRenderer.MODEL = DynamicBlockModelReference.getModelCached(FRMain.MODID, "block/mechanical_calculator_movable").register();
-		if (CompatModule.isFTBQLoaded())
-			FTBQCompat.setRewardGuiProviders();
 	}
 
 	@SubscribeEvent

@@ -55,11 +55,6 @@ public class FHDrawingDeskOperationPacket implements CMessage {
         this(pos, 2, p1, p2);
     }
 
-    public FHDrawingDeskOperationPacket(BlockPos pos, int op) {
-        this(pos, op, null, null);
-
-    }
-
     public static FHDrawingDeskOperationPacket linkReset(BlockPos pos) {
         return new FHDrawingDeskOperationPacket(pos, 4, null, null);
     }
@@ -121,7 +116,6 @@ public class FHDrawingDeskOperationPacket implements CMessage {
                 case 0 -> tile.initGame(sender);
                 case 1 -> changed = tile.tryCombine(sender, pos1, null);
                 case 2 -> changed = tile.tryCombine(sender, pos1, pos2);
-                case 3 -> tile.submitItem(sender);
                 default -> changed = false;
             }
             if (changed) {
@@ -158,7 +152,7 @@ public class FHDrawingDeskOperationPacket implements CMessage {
 
     static boolean isOperationShapeValid(byte operation, CardPos first, CardPos second) {
         return switch (operation) {
-            case 0, 3, 4 -> first == null && second == null;
+            case 0, 4 -> first == null && second == null;
             case 1, 5 -> first != null && first.isWithinBoard() && second == null;
             case 2, 6 -> first != null && first.isWithinBoard()
                     && second != null && second.isWithinBoard();

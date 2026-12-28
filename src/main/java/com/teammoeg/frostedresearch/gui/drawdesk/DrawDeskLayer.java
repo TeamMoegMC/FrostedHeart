@@ -22,23 +22,13 @@ package com.teammoeg.frostedresearch.gui.drawdesk;
 import com.teammoeg.chorda.client.CInputHelper;
 import com.teammoeg.chorda.client.RenderingHint;
 import com.teammoeg.chorda.client.cui.base.MouseButton;
-import com.teammoeg.chorda.client.cui.base.TooltipBuilder;
 import com.teammoeg.chorda.client.cui.base.UILayer;
 import com.teammoeg.chorda.client.cui.widgets.Button;
-import com.teammoeg.frostedresearch.FRNetwork;
-import com.teammoeg.frostedresearch.Lang;
-import com.teammoeg.frostedresearch.ResearchHooks;
-import com.teammoeg.frostedresearch.api.ClientResearchDataAPI;
-import com.teammoeg.frostedresearch.blocks.DrawingDeskTileEntity;
-import com.teammoeg.frostedresearch.gui.archive.ResearchWorkspaceState;
 import com.teammoeg.frostedresearch.knowledge.game.DeskCompletion;
-import com.teammoeg.frostedresearch.network.FHDrawingDeskOperationPacket;
-import com.teammoeg.frostedresearch.network.FHResearchControlPacket;
-import com.teammoeg.frostedresearch.network.FHResearchControlPacket.Operator;
-import com.teammoeg.frostedresearch.research.Research;
 
 import net.minecraft.client.gui.GuiGraphics;
 
+/** The desk's board: number cards of a calculation or of linking notes, or one of the other desk games. */
 public class DrawDeskLayer extends UILayer {
 	DrawDeskScreen dd;
 	MainGamePanel mgp;
@@ -46,10 +36,6 @@ public class DrawDeskLayer extends UILayer {
 	private int calculationRound;
 
 	boolean showHelp;
-	private ResearchWorkspaceState.DrawDeskFocusTarget focusTarget =
-		ResearchWorkspaceState.DrawDeskFocusTarget.NONE;
-	private int focusTicks;
-
 
 	public DrawDeskLayer(DrawDeskScreen p) {
 		super(p);
@@ -85,17 +71,6 @@ public class DrawDeskLayer extends UILayer {
 		p.setPosAndSize(14, 19, 111, 68);
 		add(p);
 
-		Button techTree = new Button(this, DrawDeskIcons.TECH) {
-
-			@Override
-			public void onClicked(MouseButton arg0) {
-				dd.showTechTree();
-			}
-
-		};
-		techTree.setPosAndSize(16, 68, 36, 19);
-		techTree.setEnabled(!dd.isLinkGameOpen());
-
 		var desk = dd.getTile();
 		if (desk.hasCalculation() && !desk.getGame().isEmpty() && !dd.isLinkGameOpen()) {
 			// Card moves refresh this layer. Only a fresh board should discard its countdown.
@@ -110,7 +85,6 @@ public class DrawDeskLayer extends UILayer {
 		} else {
 			cancelCalculationWait();
 			calculation = null;
-			add(techTree);
 		}
         Button knowledge = new com.teammoeg.chorda.client.cui.widgets.TextButton(this, net.minecraft.network.chat.Component.translatable("gui.frostedresearch.journal.title"), com.teammoeg.chorda.client.icon.CIcons.nop()) {
             @Override
@@ -121,47 +95,6 @@ public class DrawDeskLayer extends UILayer {
         knowledge.setTitle(net.minecraft.network.chat.Component.translatable("gui.frostedresearch.journal.title"));
         knowledge.setPosAndSize(78, 68, 49, 19);
         add(knowledge);
-		Button techStop = new Button(this, DrawDeskIcons.STOP) {
-
-			@Override
-			public void onClicked(MouseButton arg0) {
-				Research current = ClientResearchDataAPI.getData().get().getCurrentResearch().get();
-				if (current != null)
-					FRNetwork.INSTANCE.sendToServer(new FHResearchControlPacket(Operator.PAUSE, current));
-			}
-		};
-		techStop.setPosAndSize(55, 68, 19, 19);
-		techStop.setEnabled(!dd.isLinkGameOpen());
-		if (calculation == null) add(techStop);
-		Button itemSubmit = new Button(this) {
-
-			@Override
-			public void getTooltip(TooltipBuilder list) {
-				super.getTooltip(list);
-				if (!ResearchHooks.canExamine(dd.getTile().getInventory().getStackInSlot(DrawingDeskTileEntity.EXAMINE_SLOT)))
-					list.accept(Lang.translateGui("draw_desk.unable_examine"));
-				else
-					list.accept(Lang.translateGui("draw_desk.examine"));
-			}
-
-			@Override
-			public void render(GuiGraphics matrixStack, int x, int y, int w, int h,RenderingHint hint) {
-				if (isMouseOver() || !ResearchHooks.canExamine(dd.getTile().getInventory().getStackInSlot(DrawingDeskTileEntity.EXAMINE_SLOT)))
-					DrawDeskIcons.EXAMINE.draw(matrixStack, x, y, w, h);
-			}
-
-			@Override
-			public void onClicked(MouseButton arg0) {
-				if (ResearchHooks.canExamine(
-						dd.getTile().getInventory().getStackInSlot(DrawingDeskTileEntity.EXAMINE_SLOT))) {
-					FRNetwork.INSTANCE.sendToServer(new FHDrawingDeskOperationPacket(dd.getTile().getBlockPos(), 3));
-				}
-			}
-
-		};
-		itemSubmit.setPosAndSize(113, 109, 18, 18);
-		itemSubmit.setEnabled(!dd.isLinkGameOpen());
-		add(itemSubmit);
 		int sw = 387;
 		int sh = 203;
 		this.setSize(sw, sh);
@@ -179,6 +112,10 @@ public class DrawDeskLayer extends UILayer {
 	@Override
 	public void drawBackground(GuiGraphics matrixStack, int x, int y, int w, int h, RenderingHint hint) {
 		DrawDeskIcons.Background.draw(matrixStack, x, y, w, h);
+		// The background still paints the old examine button. Games without paper and pen need no slots either.
+		boolean slots = dd.getDeskGame() == null && !dd.isLinkGameOpen();
+		DrawDeskIcons.BARE_WOOD.draw(matrixStack, x + 113, y + (slots ? 110 : 92), 18, slots ? 17 : 35);
+		if (!slots) DrawDeskIcons.BARE_WOOD.draw(matrixStack, x + 113, y + 160, 18, 35);
 		if (dd.getDeskGame() != null) {
 			// The matching-game grid is baked into Background; other games use the blank parchment.
 			DrawDeskIcons.DIALOG.draw(matrixStack, x + 160, y + 19, 215, 170);
@@ -192,11 +129,6 @@ public class DrawDeskLayer extends UILayer {
 			return true;
 		}
 		return super.onKeyPressed(keyCode, scanCode, modifier);
-	}
-
-	public void focusTarget(ResearchWorkspaceState.DrawDeskFocusTarget target) {
-		focusTarget = target;
-		focusTicks = target == ResearchWorkspaceState.DrawDeskFocusTarget.NONE ? 0 : 50;
 	}
 
 	void cancelCalculationWait() {
@@ -215,34 +147,7 @@ public class DrawDeskLayer extends UILayer {
 				refresh();
 			else calculation.tick(DeskCompletion.forCalculation(desk.getGame().getLvl()));
 		}
-		if (focusTicks > 0) {
-			focusTicks--;
-			if (focusTicks == 0) {
-				focusTarget = ResearchWorkspaceState.DrawDeskFocusTarget.NONE;
-			}
-		}
 		super.tick();
-	}
-
-	@Override
-	public void afterDrawElements(
-			GuiGraphics graphics, int parentX, int parentY, int contentX, int contentY, int width, int height) {
-		if (focusTicks <= 0) {
-			return;
-		}
-		if (focusTarget == ResearchWorkspaceState.DrawDeskFocusTarget.ITEM_EXAMINE) {
-			drawFocusFrame(graphics, parentX + 110, parentY + 89, 24, 42);
-		} else if (focusTarget == ResearchWorkspaceState.DrawDeskFocusTarget.THEORY_GAME) {
-			drawFocusFrame(graphics, parentX + 162, parentY + 22, 224, 170);
-		}
-	}
-
-	private static void drawFocusFrame(GuiGraphics graphics, int x, int y, int width, int height) {
-		int color = 0xFFE1B95B;
-		graphics.fill(x, y, x + width, y + 2, color);
-		graphics.fill(x, y + height - 2, x + width, y + height, color);
-		graphics.fill(x, y, x + 2, y + height, color);
-		graphics.fill(x + width - 2, y, x + width, y + height, color);
 	}
 
 	public void openHelp() {

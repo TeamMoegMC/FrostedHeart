@@ -23,7 +23,6 @@ import com.teammoeg.chorda.client.ClientUtils;
 import com.teammoeg.frostedresearch.FRMain;
 import com.teammoeg.frostedresearch.compat.ResearchJeiBridge;
 import com.teammoeg.frostedresearch.events.ClientResearchStatusEvent;
-import com.teammoeg.frostedresearch.gui.InsightOverlay;
 import com.teammoeg.frostedresearch.gui.ResearchToast;
 import com.teammoeg.frostedresearch.research.effects.Effect;
 import com.teammoeg.frostedresearch.research.effects.EffectCrafting;
@@ -32,7 +31,6 @@ import com.teammoeg.frostedresearch.knowledge.client.LockedRecipeIndex;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.event.entity.player.ItemTooltipEvent;
-import net.minecraftforge.event.TickEvent.ClientTickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -55,12 +53,6 @@ public class ResearchClientEvents {
             }
     }
     @SubscribeEvent
-    public static void tickClient(ClientTickEvent event) {
-    	if(ClientUtils.getPlayer()!=null&&InsightOverlay.INSTANCE!=null) {
-    		InsightOverlay.INSTANCE.tick();
-    	}
-    }
-    @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         LockedRecipeIndex.reset();
     }
@@ -71,12 +63,5 @@ public class ResearchClientEvents {
     @SubscribeEvent
     public static void onItemTooltip(ItemTooltipEvent event) {
         LockedRecipeIndex.find(event.getItemStack()).ifPresent(entry -> entry.appendTooltip(event.getToolTip()));
-    }
-
-    @SubscribeEvent
-    public static void fireLogin(ClientPlayerNetworkEvent.LoggingIn event) {
-        if(InsightOverlay.INSTANCE!=null)
-        	InsightOverlay.INSTANCE.reset();
-
     }
 }

@@ -33,7 +33,6 @@ import com.teammoeg.frostedresearch.Lang;
 import com.teammoeg.frostedresearch.blocks.DrawingDeskTileEntity;
 import com.teammoeg.frostedresearch.gui.DrawDeskTheme;
 import com.teammoeg.frostedresearch.gui.TechIcons;
-import com.teammoeg.frostedresearch.gui.tech.ResearchProgressPanel;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeClientState;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeJournalData;
 import net.minecraft.client.gui.GuiGraphics;
@@ -43,9 +42,9 @@ import net.minecraft.world.item.Items;
 import java.util.Objects;
 
 /**
- * 绘图台左上角的研究栏：桌子有知识研究的演算目标时，显示纸牌局计入的项目与进度，否则显示旧研究的进度。
- * The desk's top-left research corner. While the desk calculates for a knowledge research it shows the project the
- * games count toward and their progress; otherwise the legacy research progress.
+ * 绘图台左上角的研究栏：演算时显示纸牌局计入的项目与进度，推导想法时显示正在想的是什么。
+ * The desk's top-left research corner: the project a calculation counts toward and its progress, or the idea being
+ * worked out from linked notes.
  */
 public class DeskProgressPanel extends UILayer {
     private static final CIcon PAPER = CIcons.getIcon(Items.PAPER);
@@ -91,12 +90,7 @@ public class DeskProgressPanel extends UILayer {
 
     @Override
     public void addUIElements() {
-        if (target == null && !dd.isLinkGameOpen()) {
-            ResearchProgressPanel legacy = new ResearchProgressPanel(this);
-            legacy.setPosAndSize(0, 0, getWidth(), getHeight());
-            add(legacy);
-            return;
-        }
+        if (target == null && !dd.isLinkGameOpen()) return;
         TextField title = new TextField(this);
         title.setMaxWidth(71).setMaxLines(2).setPos(40, 15);
         title.setText(dd.isLinkGameOpen() ? dd.linkTitle() : target.project());

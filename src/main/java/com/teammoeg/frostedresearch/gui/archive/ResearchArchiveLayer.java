@@ -240,7 +240,8 @@ public final class ResearchArchiveLayer extends UILayer {
 
     boolean creativeCatalogueOpen() { return creativeCatalogueOpen; }
 
-    void showCreativeCatalogue() {
+    /** Turns to the list of every study, which creative players read, start or finish at once. */
+    public void showCreativeCatalogue() {
         if (!CreativeProjectCatalogue.available()) return;
         state.setProjectWorkspaceOpen(false);
         creativeCatalogueOpen = true;
@@ -321,7 +322,7 @@ public final class ResearchArchiveLayer extends UILayer {
         int localX = (int) getMouseX();
         int localY = (int) getMouseY();
         if (localY <= HEADER_HEIGHT && localX >= getWidth() - HEADER_ACTION_WIDTH) {
-            navigation.goToDrawingDesk(ResearchWorkspaceState.DrawDeskFocusTarget.NONE);
+            navigation.goToDrawingDesk();
             onNavigationChanged();
             return true;
         }

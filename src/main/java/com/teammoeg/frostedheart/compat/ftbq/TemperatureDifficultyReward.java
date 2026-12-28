@@ -111,14 +111,14 @@ public class TemperatureDifficultyReward extends Reward {
             data.setDifficulty(temperatureDifficulty);
         });
         if (notify) {
-            new DisplayRewardToastMessage(id, Lang.questReward("insight").text(": +" + temperatureDifficulty.name()).style(ChatFormatting.GREEN).component(), Color4I.empty()).sendTo(player);
+            new DisplayRewardToastMessage(id, Lang.questReward("temperature_difficulty").text(": +" + temperatureDifficulty.name()).style(ChatFormatting.GREEN).component(), Color4I.empty()).sendTo(player);
         }
     }
 
     @Override
     @OnlyIn(Dist.CLIENT)
     public MutableComponent getAltTitle() {
-        return Lang.questReward("insight").text(": +" + temperatureDifficulty.name()).style(ChatFormatting.GREEN).component();
+        return Lang.questReward("temperature_difficulty").text(": +" + temperatureDifficulty.name()).style(ChatFormatting.GREEN).component();
     }
 
     @Override

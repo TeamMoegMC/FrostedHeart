@@ -56,9 +56,7 @@ import com.teammoeg.frostedheart.content.ui.waypoint.waypoints.AbstractWaypoint;
 import com.teammoeg.frostedheart.content.water.capability.WaterLevelCapability;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.mixin.client.BossHealthOverlayAccess;
-import com.teammoeg.frostedresearch.api.ClientResearchDataAPI;
 import com.teammoeg.frostedresearch.data.ResearchVariant;
-import com.teammoeg.frostedresearch.data.TeamResearchData;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.AttackIndicatorStatus;
@@ -466,35 +464,6 @@ public class FrostedHud {
             RenderSystem.disableBlend();
         }
 
-        mc.getProfiler().pop();
-    }
-
-    public static void renderInsight(GuiGraphics stack, int x, int y, Minecraft mc, LocalPlayer player) {
-        mc.getProfiler().push("frostedheart_insight");
-        TeamResearchData data = ClientResearchDataAPI.getData().get();
-        float progress = data.getInsightProgress();
-        int level = data.getInsightLevel();
-        try(TextureTesselator tex=TesselateHelper.getTextureTesselator(FrostedHud.HUD_ELEMENTS)){
-	        HUDElements.exp_bar_frame.tesselateAt(tex, stack, x, y, BasePos.exp_bar);
-	        if (progress > 0) {
-	            HUDElements.exp_bar.tesselate(tex, stack, x, y, BarPos.exp_bar, Transition.RIGHT, progress);
-	        }
-        }
-        if (level > 0) {
-        	RenderSystem.enableBlend();
-            String s = "" + level;
-            int i1 = (x * 2 - mc.font.width(s)) / 2;
-            int j1 = y - 29;
-
-            stack.drawString(mc.font, s, i1 + 1, j1, 0, false);
-            stack.drawString(mc.font, s, i1 - 1, j1, 0, false);
-            stack.drawString(mc.font, s, i1, j1 + 1, 0, false);
-            stack.drawString(mc.font, s, i1, j1 - 1, 0, false);
-            stack.drawString(mc.font, s, i1, j1, 8453920, false);
-            RenderSystem.disableBlend();
-        }
-
-        
         mc.getProfiler().pop();
     }
 

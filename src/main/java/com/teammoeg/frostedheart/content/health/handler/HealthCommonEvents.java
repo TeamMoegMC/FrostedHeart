@@ -147,8 +147,6 @@ public class HealthCommonEvents {
 
 	@SubscribeEvent
 	public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
-		// InsightHandler.onPlayerTick(event);
-
 		Player player = event.player;
 		if (!(player instanceof ServerPlayer serverPlayer) || !player.isAlive() || player.isRemoved())
             return;

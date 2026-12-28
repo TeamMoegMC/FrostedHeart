@@ -1,23 +1,29 @@
 # Research Gameplay And Integrations
 
 - Status: `Current`
-- Last verified: `2026-12-26` (drawing desk commissions, with theory card levels and equipment tiers checked on 2026-12-12)
-- Scope: Player entry points, legacy progression, the knowledge experiment table, V2 result command/prototype shell, unified unlock enforcement, APIs, events, commands, and compatibility modules
+- Last verified: `2026-12-28` (old archive closed to players, desk operations, dismantling, calculator; the rest as of 2026-12-26)
+- Scope: Player entry points, what is left of the legacy progression, the knowledge experiment table, V2 result command/prototype shell, unified unlock enforcement, APIs, events, commands, and compatibility modules
 - Code anchors: [`ResearchHooks`](../../src/main/java/com/teammoeg/frostedresearch/ResearchHooks.java), [`TechnologyAccessResolver`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/TechnologyAccessResolver.java), [`TeamResearchService`](../../src/main/java/com/teammoeg/frostedresearch/api/TeamResearchService.java), [`UpgradePrototypeItem`](../../src/main/java/com/teammoeg/frostedresearch/item/UpgradePrototypeItem.java), [`ResearchCommand`](../../src/main/java/com/teammoeg/frostedresearch/ResearchCommand.java), [`JEICompat`](../../src/main/java/com/teammoeg/frostedresearch/compat/JEICompat.java)
 
 ## Player-Facing Loop
 
-The implemented loop is:
+Players research in the [knowledge system](../knowledge/README.md): they collect notes, get ideas, run studies and
+apply results. Start with the [player guide](../knowledge/player-guide.md).
 
-1. Earn insight from exploration, inspiration items, rewards, or commands.
-2. Open a team-owned drawing desk and browse the archive.
-3. Pay a research's item and insight-level cost to activate it.
-4. Accumulate direct experiment points and complete clue-specific activities.
-5. Meet both the point target and all required-clue gates.
-6. Receive team unlocks/attributes automatically and claim player-bound rewards.
-7. Use the resulting recipe, block, multiblock, JEI-category, generator, forecast, or villager behavior.
+The old tech tree is closed to them. What is left of it:
 
-The archive is a view/controller over this loop. Detailed layout and navigation behavior live in [research-ui.md](research-ui.md).
+- `config/fhresearches/*.json` and `TeamResearchData` stay, so old saves load and `LegacyResearchBridge` can carry their
+  progress over. See [what became of each old study](legacy-content-disposition.md).
+- Only creative players can open the old archive, with the button **Catalogue** in the journal header
+  (`DrawDeskScreen.showCatalogue`). `/research` commands reach the same data.
+- Old studies lock and unlock nothing. The numbers their `EffectStats` left on a team still count, see
+  [stats](#stats-and-cross-system-variants).
+- Items and experience of finished old studies that nobody had collected go to the first team member who logs in
+  (`LegacyResearchBridge.handOverGifts`).
+- There are no insight points to earn. Quests give experience instead, and old machinery is
+  [taken apart](#taking-machinery-apart) for experience and hints. The stored numbers and `/research insight` remain.
+
+Layout and navigation of the archive are described in [research-ui.md](research-ui.md).
 
 ## Drawing Desk Entry
 
@@ -47,33 +53,32 @@ The client sends `FHDrawingDeskOperationPacket` operations against the desk's `B
 
 | `op` | Server action |
 |---:|---|
-| `0` | initialize a card game |
+| `0` | start a card game for the calculation this desk was opened for |
 | `1` | flip/select one card position |
 | `2` | try to combine two card positions |
-| `3` | submit the examine-slot item |
 | `4` | reset the current idea-link matching puzzle |
 | `5` | select the final tile of the idea-link puzzle |
 | `6` | combine two tiles of the idea-link puzzle |
 
-`ClientResearchGame` performs interaction/display checks but does not authoritatively advance the game. `DrawingDeskTileEntity` owns game state, consumes paper/pen durability, checks matches, synchronizes its NBT, and completes a `MinigameClue` on success.
+`ClientResearchGame` performs interaction/display checks but does not authoritatively advance the game. `DrawingDeskTileEntity` owns game state, consumes paper/pen durability, checks matches, synchronizes its NBT, and records the calculation on success.
 
-The packet endpoint treats its position and card coordinates as untrusted. Before executing an operation, `FHDrawingDeskOperationPacket#handle` requires the sender's current menu to be a `DrawDeskContainer` bound to that exact loaded tile, in the sender's server level, no farther than 8 blocks from the tile center, with an `IOwnerTile` owner equal to the sender's current Chorda team UUID. Operations `0`, `3` and `4` accept no card positions; operations `1` and `5` accept exactly one, and `2` and `6` exactly two; every supplied position must be inside the `9 x 9` board.
+The packet endpoint treats its position and card coordinates as untrusted. Before executing an operation, `FHDrawingDeskOperationPacket#handle` requires the sender's current menu to be a `DrawDeskContainer` bound to that exact loaded tile, in the sender's server level, no farther than 8 blocks from the tile center, with an `IOwnerTile` owner equal to the sender's current Chorda team UUID. Operations `0` and `4` accept no card positions; operations `1` and `5` accept exactly one, and `2` and `6` exactly two; every supplied position must be inside the `9 x 9` board.
 
 ## Theory Card Game
 
-`ResearchHooks#fetchGameLevel` chooses the first unfinished `MinigameClue` in the current research and returns its configured level.
+The board serves the calculations of knowledge studies. The journal's research page sends `CALCULATE`, which stores a target on the desk: `calculation_run`, `calculation_requirement` and `calculation_numbers` in the block entity NBT, synchronized to clients. Without a target the desk has no game.
 
-Starting a game requires:
+Starting a game (operation `0`) requires:
 
-- a current unfinished minigame clue;
-- one paper matched by a `ResearchPaperRecipe` whose tier meets `GenerateInfo.toolLevel(clue level)`;
+- a target whose requirement still needs a game (`KnowledgeService#calculationLevel`);
+- one paper matched by a `ResearchPaperRecipe` whose tier meets `GenerateInfo.toolLevel(level)`;
 - an `IPen` whose tier meets that same tool level and which can pay `5` durability/uses.
 
-The desk consumes one paper and the initial pen cost, then creates a server-side `ResearchGame` using `GenerateInfo.all[level]`. Each successful combine attempt costs another `1` pen use. When the board finishes, `ResearchHooks#commitGameLevel` completes the first unfinished minigame clue whose required number count is no greater than that of the won game.
+The desk consumes one paper and the initial pen cost, then creates a server-side `ResearchGame` using `GenerateInfo.all[level]`. Each successful combine attempt costs another `1` pen use. A win calls `KnowledgeService#recordCalculation`.
 
-The same board also serves knowledge research calculations. The journal's research page sends `CALCULATE`, which stores a target on the desk: `calculation_run`, `calculation_requirement` and `calculation_numbers` in the block entity NBT, synchronized to clients. While the target's requirement still needs a game (`KnowledgeService#calculationLevel`), operation `0` starts a game at that level with the same paper and pen rules, and a win calls `KnowledgeService#recordCalculation` instead of `commitGameLevel`. The target clears itself once the requirement is satisfied or its run is no longer open, and `STOP_CALCULATION` clears it explicitly; either way the desk returns to the legacy clue level. `MainGamePanel` treats a desk with a target as playable even when the current legacy research has no minigame clue. While a target is set, the desk's top-left research corner, `DeskProgressPanel`, shows the knowledge project the games count toward, the wins out of `count` and the number count derived from the client knowledge snapshot instead of the legacy research progress; it rebuilds when the target or the snapshot serial changes.
+The target clears itself once the requirement is satisfied or its run is no longer open, and `STOP_CALCULATION` clears it explicitly. When the last game is won, the screen returns to the journal by itself and says 「算好了。」. While a target is set, the desk's top-left corner, `DeskProgressPanel`, shows the project the games count toward, the wins out of `count` and the number count, derived from the client knowledge snapshot; it rebuilds when the target or the snapshot serial changes.
 
-Testing shortcut: a player with permission level `2` or higher (cheats allowed in singleplayer, or an operator) can click the final card at the board centre, `ResearchGame.FINAL_CARD` = `(4, 4)`, while a game is running. The client shows a hand cursor and a tooltip and sends the ordinary single-card operation `1`. `DrawingDeskTileEntity#tryCombine` checks the permission again and calls `ResearchGame#forceWin`, which clears the board and marks the game won without spending pen uses. The win is then credited exactly like a normal one: a knowledge calculation target or the legacy minigame clue.
+Testing shortcut: a player with permission level `2` or higher (cheats allowed in singleplayer, or an operator) can click the final card at the board centre, `ResearchGame.FINAL_CARD` = `(4, 4)`, while a game is running. The client shows a hand cursor and a tooltip and sends the ordinary single-card operation `1`. `DrawingDeskTileEntity#tryCombine` checks the permission again and calls `ResearchGame#forceWin`, which clears the board and marks the game won without spending pen uses. The win is then credited exactly like a normal one.
 
 The built-in recipe JSON shape is:
 
@@ -120,46 +125,36 @@ Run the `frostedresearch_matching` GameTests for seeded generation, legal comple
 
 Idea links and knowledge calculations both open the original drawing-desk surface and its shared `MainGamePanel`, including the grid, statistics, order widgets, help and reset. The top-left corner shows the active idea while linking; Esc (after closing help) or the journal button cancels and returns to the previous journal view. Completion also returns there. `KnowledgeLinkSessions` owns that per-player transient board, and operations `4..6` act only on it. Its number count is the missing optional-knowledge count, capped at the supported seven numbers. It has no timer, paper/pen cost or research-calculation credit. The [knowledge workbench](../knowledge/workbench.md#桌面上的联络) owns its candidate selection, cancellation and settlement rules.
 
-## Examine-Slot Submission
+## Taking Machinery Apart
 
-`ResearchHooks#submitItem` evaluates the submitted stack in this order:
+The upper holder (`EXAMINE_SLOT`) takes notes and items to inspect on the [copy desk](../knowledge/workbench.md). When the item in it matches a `frostedresearch:inspire` recipe, a second button **Take it apart** (「拆开看看」) appears beside the inspection. It sends the workbench action `TAKE_APART`, and `DrawingDeskTileEntity.takeApart`:
 
-1. Every `ItemClue` on the current research tests the stack; a consuming clue shrinks it by the matched count and marks itself complete.
-2. A `RubbingTool` already carrying `research` and positive `points` NBT submits those points to the bound research ID, even if it is not the current selection, and becomes a `rubbing_pad`.
-3. An unbound `RubbingTool` records the current research ID and remains in the slot.
-4. The first matching `InspireRecipe` consumes one item and adds its configured insight amount.
-
-Because the loop visits all item clues, a stack matching several current clues can be tested/consumed several times as long as items remain.
-
-An inspiration recipe uses:
+1. uses up one item;
+2. gives the player `amount` experience points;
+3. moves the team's next hint up one level, like pondering but without its daily limit and energy cost. When there is nothing left to hint at, the experience is all.
 
 ```json
 {
   "type": "frostedresearch:inspire",
   "item": { "item": "namespace:item" },
-  "amount": 1
+  "amount": 50
 }
 ```
 
-`ResearchHooks#canExamine` is the side-effect-free model shared by the button affordance and server action rules. It returns true only for an unfinished matching item clue, an unbound rubbing tool with a current research, a bound positive-point rubbing whose target is active and unfinished, or a matching inspiration recipe. Ordinary items and invalid/empty rubbings therefore do not enable the button or send an operation packet.
+`InspireRecipe.find(ItemStack)` is the one test for the button, the action and the tooltip line. The pack's list is `kubejs/server_scripts/src/recipes_types/frostedheart/inspire.js`: intelligence, broken electronics and robots, and the ferrocerium fire starter.
 
 ## Mechanical Calculator
 
-When Create is loaded, `frostedresearch:mechanical_calculator` produces cached experiment points from kinetic speed:
+`frostedresearch:mechanical_calculator` (`MechCalcTileEntity`) counts while Create turns it. Its recipe is public and nothing takes the count for now; studies are calculated by hand at the desk.
 
 | Property | Source value/behavior |
 |---|---|
-| accepted absolute speed | `0 < speed <= 64` RPM units as exposed by Create |
-| processing target | `6400` accumulated speed-ticks |
-| output per completed cycle | `20` experiment points |
-| point cache | maximum normal production `100` |
-| stress impact while able to work | `64` |
+| accepted absolute speed | `0 < speed <= 64` RPM as exposed by Create |
+| one step | `20` counts per `6400` accumulated speed-ticks |
+| full at | `100` counts, then it rests |
+| stress impact while counting | `64` |
 
-Each server tick adds the integer absolute speed to `process`. When it reaches `6400`, the machine resets process and adds `20` cached points. Clicking transfers as many cached points as the current research accepts through `TeamResearchData#doResearch`, leaving any unused amount in the machine.
-
-The calculator records the placing real player's current team in the existing `IOwnerTile` NBT. A legacy ownerless calculator is claimed by the first direct or rubbing interaction from a real `ServerPlayer`. `ComputeMachine.getFetchablePoints(UUID)` and `fetchPoint(UUID, int)` authorize the tool-bound Chorda team UUID against the machine owner, independently of the operator. Missing/wrong UUIDs and ownerless machines cannot extract. Real players claim legacy ownerless machines by ordinary click; fake-player clicks remain rejected. Extraction is capped by the requested maximum and cached balance.
-
-`RubbingTool` extracts through the player-authorized `ComputeMachine` interface. `fetchPoint(ServerPlayer,max)` returns zero for `max <= 0` or an unauthorized player; otherwise it removes exactly `min(max,currentPoints)`. The current rubbing workflow waits for at least `100` authorized points and extracts exactly `100`, retaining any excess machine cache.
+A right click clears the count. The goggle tooltip shows the count and says when the machine is full or turns too fast. It has no owner and gives no points.
 
 ## Knowledge Experiment Table
 
@@ -199,7 +194,7 @@ This is an integration contract, not a global interception mechanism. Every reci
 | Resource | Enforcement path | Important boundary |
 |---|---|---|
 | block use | Forge `PlayerInteractEvent.RightClickBlock` via `ResearchHooks#canUseBlock` | restricts right-click interaction, not placement, breaking, capability access, or every automation path |
-| vanilla crafting | `RecipeManager`/result-container mixins and crafting-player context | absent/fake player fails closed for locked recipes |
+| vanilla crafting | `RecipeManager`/result-container mixins and crafting-player context; `CraftingMenuMixin_Research` names the player while the grid looks for its recipe | absent/fake player fails closed for locked recipes. When two recipes share one grid, the player is offered the one the team may use |
 | campfire | player passed into the real campfire placement recipe path | follows the same player-team rule |
 | Create mechanical crafting | `MechanicalCrafterBlockEntityMixin` scopes persisted owner around `tryToApplyRecipe`; recipe-grid and recipe `matches` read it | nested, exception-safe `ThreadLocal`; ownerless locked recipes fail closed |
 | IE multiblocks | player formation event plus persisted owner UUID for machine/server checks | FakePlayer formation is rejected; ownerless locked targets fail closed |
@@ -303,10 +298,9 @@ The valid names are `/research edit true` or `/frostedheart research edit true`;
 | Mod | Registration/ID | Behavior |
 |---|---|---|
 | JEI | plugin UID `frostedresearch:jei_plugin` | hides locked recipes/categories, supplies research info and tooltips, resyncs on relevant effect progress |
-| FTB Quests | reward type `frostedheart:insight` | claiming directly adds insight to the player's team |
 | FTB Teams | Chorda team backend | Chorda's event bridge is the sole contract for join, leave, creation/deletion, ownership transfer, data transfer, and `PlayerTeamChangedEvent`; Frosted Research has no duplicate FTB event registration |
 | Tetra | crafting requirement `frostedheart:research` | JSON field `research`; calls `ResearchDataAPI.isResearchComplete` |
-| Create | calculator, stress registration, mechanical-crafting mixins | required by the product; produces points and gates owner-team recipes |
+| Create | calculator, stress registration, mechanical-crafting mixins | required by the product; gates owner-team recipes |
 | Immersive Engineering | event/mixin hooks | required by the product; gates player/team multiblock formation and owner-team assembler recipes |
 
 Ordinary research code accesses JEI through `ResearchJeiBridge`, so no-JEI startup does not load the annotated plugin class. FTB-specific mixins are gated by class presence and the sidebar mixin is `@Pseudo`. The Forge GameTest run supports `-PwithoutJei -PwithoutFtb`; both that combination and the full runtime have passed dedicated-server startup plus the calculator, listener lifecycle, orphan, non-current completion, and reversible-effect tests. Create and IE remain required in the product and their absence is outside the supported matrix.
@@ -320,7 +314,3 @@ Ordinary research code accesses JEI through `ResearchJeiBridge`, so no-JEI start
 5. Add full-load/relogin behavior, not only incremental event behavior.
 6. Test no-team fallback, FTB team changes, `/reload`, and an existing saved team.
 7. Document identifiers, units, defaults, bypasses, and revocation/reset behavior here.
-
-### Rubbing tool team binding
-
-`RubbingTool` stores `research` (string), `points` (int), and `team` (UUID IntArrayTag). Binding at the drawing desk records both the current research and Chorda team UUID. Collection uses the tool-bound team UUID and requires that team to have an active, unfinished bound research; the operator identity does not determine extraction ownership; submission checks the team before consuming anything. Points cannot be transferred to another team. Calculator ownership checks remain independent. Empty legacy tools without `team` may rebind at the desk to the current research/team. Legacy tools with positive points and no team retain their data but cannot collect or submit, because the original team cannot be recovered. No world migration guesses ownership.

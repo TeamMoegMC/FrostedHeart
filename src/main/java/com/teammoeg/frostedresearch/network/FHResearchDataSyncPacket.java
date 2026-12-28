@@ -29,7 +29,6 @@ import com.teammoeg.frostedresearch.FRSpecialDataTypes;
 import com.teammoeg.frostedresearch.ResearchUtils;
 import com.teammoeg.frostedresearch.compat.ResearchJeiBridge;
 import com.teammoeg.frostedresearch.data.TeamResearchData;
-import com.teammoeg.frostedresearch.gui.InsightOverlay;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.nbt.CompoundTag;
@@ -69,7 +68,6 @@ public class FHResearchDataSyncPacket implements CMessage {
 
                  TeamDataClosure<TeamResearchData> closure = CClientTeamDataManager.INSTANCE.getInstance().getDataHolder(FRSpecialDataTypes.RESEARCH_DATA);
                  closure.get().initResearch(closure.team());
-                 DistExecutor.safeRunWhenOn(Dist.CLIENT, ()->InsightOverlay::initOverlay);
                  DistExecutor.safeRunWhenOn(Dist.CLIENT, ()->ResearchUtils::notifyResearchDataReplaced);
             } catch (Exception e) {
                 FRMain.LOGGER.error("Failed to load data when syncing research data", e);

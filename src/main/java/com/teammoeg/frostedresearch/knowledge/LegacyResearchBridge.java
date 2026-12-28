@@ -10,6 +10,7 @@ import com.teammoeg.frostedresearch.data.ClueData;
 import com.teammoeg.frostedresearch.knowledge.definition.*;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource;
+import com.teammoeg.frostedresearch.research.effects.EffectExperience;
 import com.teammoeg.frostedresearch.research.effects.EffectItemReward;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.nbt.*;
@@ -219,8 +220,7 @@ public final class LegacyResearchBridge {
         if (research == null) return List.of();
         var existing = team.getData(FRSpecialDataTypes.RESEARCH_DATA).getExistingData(old);
         if (existing.filter(raw -> raw.isCompleted()).isEmpty()
-                && (mapping(definition, old).legacyRewardsOnly()
-                || !ResearchRuns.completed(team.getData(FRSpecialDataTypes.KNOWLEDGE_DATA), project))) return List.of();
+                && !ResearchRuns.completed(team.getData(FRSpecialDataTypes.KNOWLEDGE_DATA), project)) return List.of();
         return research.getEffects().stream().filter(EffectItemReward.class::isInstance)
                 .map(EffectItemReward.class::cast)
                 .filter(reward -> existing.filter(raw -> raw.isEffectGranted(reward)).isEmpty())
@@ -237,6 +237,29 @@ public final class LegacyResearchBridge {
         pending.forEach(reward -> data.grantEffect(team, research, reward, player));
         TeamResearchService.sync(team);
     }
+
+    /**
+     * Gives the player what the team's finished old studies still owe. The old archive page had a button for this;
+     * without it, the first team member to log in receives the items and experience nobody had collected.
+     *
+     * @return whether there was anything to give
+     */
+    public static boolean handOverGifts(TeamDataHolder team, ServerPlayer player) {
+        var data = team.getData(FRSpecialDataTypes.RESEARCH_DATA);
+        boolean given = false;
+        for (var research : FHResearch.getAllResearch()) {
+            var old = data.getExistingData(research.getId()).orElse(null);
+            if (old == null || !old.isCompleted()) continue;
+            for (var effect : research.getEffects()) {
+                if (!(effect instanceof EffectItemReward || effect instanceof EffectExperience) || old.isEffectGranted(effect)) continue;
+                data.grantEffect(team, research, effect, player);
+                given = true;
+            }
+        }
+        if (given) TeamResearchService.sync(team);
+        return given;
+    }
+
     /** Union this subkey alone, keeping unrelated variables and raw legacy progress. */
     public static void mergeReceipts(TeamResearchData target, TeamResearchData source) {
         CompoundTag root = target.getVariants().getCompound(RECEIPTS).copy(), incoming = source.getVariants().getCompound(RECEIPTS);

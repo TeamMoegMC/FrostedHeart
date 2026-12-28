@@ -215,6 +215,26 @@ public final class LegacyResearchBridgeGameTests {
         return new Research(OLD,"Old kiln",0,100,com.teammoeg.chorda.client.icon.CIcons.nop(),ResearchCategory.RESCUE,List.of(),List.of(),List.of(),List.of(),List.of(),List.of(crafting,building),List.of(new ItemClue("old_clue","Inspect stone","","",0.5f,false,com.mojang.datafixers.util.Pair.of(net.minecraft.world.item.crafting.Ingredient.of(net.minecraft.world.item.Items.STONE),1),false)),true,false,false,false,false,false);
     }
 
+    /** The archive's claim button is gone: logging in hands over what a finished old study still owes, exactly once. */
+    @GameTest(batch="m3_bridge_gifts",template="empty",timeoutTicks=80)
+    public static void loginHandsOverUnclaimedGifts(GameTestHelper h) {
+        var books=new EffectItemReward(new Effect.BaseData("",List.of(),Optional.empty(),"00000000000000b1",false,List.of()),List.of(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BOOK,6)));
+        var experience=new EffectExperience(new Effect.BaseData("",List.of(),Optional.empty(),"00000000000000e1",false,List.of()),250);
+        var study=new Research("bridge_gift","Old gift",0,100,com.teammoeg.chorda.client.icon.CIcons.nop(),ResearchCategory.RESCUE,List.of(),List.of(),List.of(),List.of(),List.of(),List.of(books,experience),List.of(),true,false,false,false,false,false);
+        FHResearch.register(study);
+        try (var a=new Actor(h)) {
+            Runnable login=() -> KnowledgeRuntime.login(new net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent(a.player));
+            var old=a.legacy.getData(study);
+            java.util.function.IntSupplier held=() -> a.player.getInventory().countItem(net.minecraft.world.item.Items.BOOK);
+            login.run();
+            h.assertTrue(held.getAsInt()==0 && a.player.totalExperience==0,"an unfinished study owes nothing");
+            old.setFinished(true); old.setEffectGranted("00000000000000e1",true);
+            login.run(); login.run();
+            h.assertTrue(held.getAsInt()==6 && a.player.totalExperience==0 && old.isEffectGranted(books),"only what was never collected, exactly once: "+held.getAsInt());
+            h.succeed();
+        } finally { FHResearch.researches.remove(study); FHResearch.clearCache(); }
+    }
+
     @GameTest(batch="m3_bridge_combined",template="empty",timeoutTicks=80)
     public static void multipleLegacyEntriesAndAlreadyCompletedRun(GameTestHelper h) {
         var previous = KnowledgeDefinitions.current();

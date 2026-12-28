@@ -1,15 +1,16 @@
 # Frosted Research
 
 - Status: `Current`
-- Last verified: `2026-11-12` (legacy catalogue and new-project boundaries verified against source)
+- Last verified: `2026-12-28` for who sees the old tree, `2026-11-12` for the rest (legacy catalogue and new-project boundaries verified against source)
 - Scope: Legacy research progression, result catalogue, technology access projections, physical prototype shell, and the
   integration with the independent knowledge system
 - Code anchors: [`FHResearch`](../../src/main/java/com/teammoeg/frostedresearch/FHResearch.java), [`ResearchCatalog`](../../src/main/java/com/teammoeg/frostedresearch/ResearchCatalog.java), [`ResearchResultCatalog`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResultCatalog.java), [`TeamResearchData`](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java), [`TeamKnowledgeData`](../../src/main/java/com/teammoeg/frostedresearch/data/TeamKnowledgeData.java), [`TechnologyAccessResolver`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/TechnologyAccessResolver.java), [`ResearchHooks`](../../src/main/java/com/teammoeg/frostedresearch/ResearchHooks.java)
 
 ## What Is This System?
 
-Frosted Research contains the existing team research progression and an
-independent [knowledge system](../knowledge/README.md). The configuration catalogue owns the retained legacy research
+Players research in the [knowledge system](../knowledge/README.md). The former tech tree is closed to them: it keeps old
+saves readable and opens only for creative players, see
+[gameplay](gameplay-and-integrations.md#player-facing-loop). The configuration catalogue owns the retained legacy research
 graph; datapack projects now provide staged research and physical experiments. Knowledge supplies observations, ideas,
 results, the shared inbox/archive, linking, notes, and hints; its active results and temporary project grants feed the existing technology access projection. These research documents own the legacy project workflow
 and its integration points.

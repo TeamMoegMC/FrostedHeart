@@ -1,7 +1,7 @@
 # Research System Known Risks And Validation Gaps
 
 - Status: `Current`
-- Last verified: `2026-08-25`
+- Last verified: `2026-12-28` for the retired calculator points, rubbing tool and examine slot, `2026-08-25` for the rest
 - Scope: Resolved legacy issues, implemented V2 Phase 1 boundaries, and remaining integrated/manual validation
 - Code anchors: [`ResearchCatalog`](../../src/main/java/com/teammoeg/frostedresearch/ResearchCatalog.java), [`ResearchResultCatalog`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResearchResultCatalog.java), [`TeamKnowledgeData`](../../src/main/java/com/teammoeg/frostedresearch/data/TeamKnowledgeData.java), [`TechnologyAccessResolver`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/TechnologyAccessResolver.java), [`ResearchHooks`](../../src/main/java/com/teammoeg/frostedresearch/ResearchHooks.java)
 
@@ -47,11 +47,9 @@ The new binary packet format is intentionally incompatible with older clients. `
 
 | Resolved | Former risk | Current contract | Automated evidence |
 |---|---|---|---|
-| 2026-08-23 | calculator points could be redirected across teams and extraction ignored `max` | placement/first-real-interaction establishes persistent team owner; real cross-team access fails; rubbing queries/extraction match the bound team UUID to machine owner independently of player identity, without extraction claims; bounded extraction retains the remainder | `ResearchGameTests` Forge GameTest |
-| 2026-08-23 | machine APIs could bypass ownership | `ComputeMachine` query/extraction requires `ServerPlayer`; click and rubbing use the same authorization | full and no-FTB/no-JEI GameTest runs |
+| 2026-12-28 | the calculator, the rubbing tool and the desk's examine slot moved research points between machines and teams, with ownership rules of their own | nothing moves points any more: the calculator only counts and a click clears it, the rubbing tool has no recipe, and the desk takes old machinery apart for experience and a hint | `ResearchGameTests.calculatorClearsAndOldStudiesStillLoad`, `KnowledgeGuidanceGameTests.takingMachineryApartTeachesAndHints` |
 | 2026-08-23 | static Create owner leaked across executions | actual Create recipe execution is wrapped in nested, exception-safe `ThreadLocal` owner context | nested/exception/double-thread `ResearchHooksTest`; successful mixin startup |
 | 2026-08-23 | absent/fake/ownerless automation could pass locked content | player paths use current real-player team; machine paths use persisted owner; locked content fails closed without a valid authority | entry-point source audit and GameTest |
-| 2026-08-23 | every nonempty item appeared examinable | side-effect-free eligibility exactly models unfinished item clue, valid rubbing, or inspiration actions | UI predicate and server submission now share the same conditions |
 | 2026-08-23 | duplicate/dead Frosted Research FTB event bridge | only Chorda forwards FTB team create/change/delete/transfer events; Frosted Research consumes the Chorda event | no-FTB startup plus Chorda bridge source contract |
 | 2026-08-23 | ordinary research code loaded JEI/FTB client classes when absent | neutral JEI bridge, class-gated FTB mixins, and optional pseudo sidebar mixin isolate optional dependencies | `runGameTestServer -PwithoutFtb -PwithoutJei` |
 | 2026-08-23 | advancement/kill/`always` listeners could leak, duplicate, or cross team boundaries across reload/removal | team listeners use exact team IDs, `always` remains global per triggering team, and reload/removal rebuilds from a cleared listener registry | two-team real-event lifecycle assertions in `ResearchGameTests` |

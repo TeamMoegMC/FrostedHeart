@@ -308,7 +308,6 @@ public class FHClientEvents {
                 } else {
                     // TODO: Provide some method to render both
                     FrostedHud.renderExperience(stack, anchorX, anchorY, mc, clientPlayer);
-//                    FrostedHud.renderInsight(stack, anchorX, anchorY, mc, clientPlayer);
                 }
                 event.setCanceled(true);
             }

@@ -19,6 +19,8 @@
 
 package com.teammoeg.frostedresearch.blocks;
 
+import com.teammoeg.frostedresearch.knowledge.KnowledgeGuidance;
+import com.teammoeg.frostedresearch.knowledge.KnowledgeRuntime;
 import com.teammoeg.frostedresearch.knowledge.KnowledgeService;
 import com.teammoeg.frostedresearch.knowledge.experiment.DeskAssignments;
 import com.teammoeg.frostedresearch.knowledge.experiment.ResearchSampleBinding;
@@ -44,11 +46,11 @@ import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
 import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedresearch.Lang;
 import com.teammoeg.frostedresearch.FRContents;
-import com.teammoeg.frostedresearch.ResearchHooks;
 import com.teammoeg.frostedresearch.gui.drawdesk.DrawDeskContainer;
 import com.teammoeg.frostedresearch.gui.drawdesk.game.CardPos;
 import com.teammoeg.frostedresearch.gui.drawdesk.game.GenerateInfo;
 import com.teammoeg.frostedresearch.gui.drawdesk.game.ResearchGame;
+import com.teammoeg.frostedresearch.recipe.InspireRecipe;
 import com.teammoeg.frostedresearch.recipe.ResearchPaperRecipe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
@@ -56,6 +58,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Inventory;
@@ -314,6 +318,25 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         return view;
     }
 
+    /**
+     * Uses up one piece of old machinery from the upper holder. The player gains experience, and while some idea is
+     * still in reach the team's next hint comes up, as if someone had pondered.
+     *
+     * @return the hint step, which fails once there is nothing left to hint at; empty when the item teaches nothing
+     */
+    public Optional<KnowledgeGuidance.GuidanceResult> takeApart(ServerPlayer player) {
+        ItemStack machinery = inventory.getStackInSlot(EXAMINE_SLOT);
+        var worth = InspireRecipe.find(machinery);
+        if (worth.isEmpty()) return Optional.empty();
+        machinery.shrink(1);
+        setChanged();
+        syncData();
+        player.giveExperiencePoints(worth.get().inspire);
+        player.playNotifySound(SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.5F, 1.0F);
+        return Optional.of(KnowledgeGuidance.advance(KnowledgeService.forPlayer(player), null, KnowledgeRuntime.day(player), null,
+                new KnowledgeGuidance.Options(false, false, Integer.MAX_VALUE, true, false)));
+    }
+
     private UUID calculationRun;
     private String calculationRequirement = "";
     private int calculationLevel = -1;
@@ -423,7 +446,7 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
 
 
     /**
-     * Starts a game for the knowledge calculation target while it still needs one, otherwise for the legacy research.
+     * Starts a game for the calculation this desk was opened for, while the study still needs one.
      */
     public boolean initGame(ServerPlayer player) {
         if (isTownCalculating() || inventory.getStackInSlot(PAPER_SLOT).isEmpty()) return false;
@@ -440,13 +463,12 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
     }
 
     private int gameLevel(ServerPlayer player) {
-        if (calculationRun != null) {
-            OptionalInt level = com.teammoeg.frostedresearch.knowledge.KnowledgeService.forPlayer(player)
-                    .calculationLevel(calculationRun, calculationRequirement);
-            if (level.isPresent()) return calculationLevel = level.getAsInt();
-            clearCalculation();
-        }
-        return ResearchHooks.fetchGameLevel(player);
+        if (calculationRun == null) return -1;
+        OptionalInt level = com.teammoeg.frostedresearch.knowledge.KnowledgeService.forPlayer(player)
+                .calculationLevel(calculationRun, calculationRequirement);
+        if (level.isPresent()) return calculationLevel = level.getAsInt();
+        clearCalculation();
+        return -1;
     }
 
     /**
@@ -460,7 +482,7 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
     }
 
     /**
-     * Returns the desk to legacy research calculation and discards any unfinished game.
+     * Clears the desk's calculation and discards any unfinished game.
      */
     public void stopCalculation() {
         clearCalculation();
@@ -490,15 +512,10 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         return run != null && run.equals(calculationRun) && requirement.equals(calculationRequirement);
     }
 
-    @OnlyIn(Dist.CLIENT)
-    private int clientGameLevel() {
-        return calculationRun != null ? calculationLevel : ResearchHooks.fetchGameLevel();
-    }
-
     /** Whether the calculation on this desk is beyond a charcoal pencil and a stone slab. */
     @OnlyIn(Dist.CLIENT)
     public boolean needsFineTools() {
-        return GenerateInfo.toolLevel(clientGameLevel()) > 0;
+        return GenerateInfo.toolLevel(calculationLevel) > 0;
     }
 
     @OnlyIn(Dist.CLIENT)
@@ -506,15 +523,15 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
         ItemStack is = inventory.getStackInSlot(INK_SLOT);
         if (is.isEmpty() || !(is.getItem() instanceof IPen)) return false;
         IPen pen = (IPen) is.getItem();
-        return pen.getLevel(is, ClientUtils.getPlayer()) >= GenerateInfo.toolLevel(clientGameLevel()) && pen.canUse(ClientUtils.getPlayer(), is, val);
+        return pen.getLevel(is, ClientUtils.getPlayer()) >= GenerateInfo.toolLevel(calculationLevel) && pen.canUse(ClientUtils.getPlayer(), is, val);
     }
 
     @OnlyIn(Dist.CLIENT)
     public boolean isPaperSatisfied() {
         ItemStack is = inventory.getStackInSlot(PAPER_SLOT);
         if (is.isEmpty()) return false;
-        int lvl = clientGameLevel();
-        return CUtils.filterRecipes(this.getLevel().getRecipeManager(), ResearchPaperRecipe.TYPE).stream().anyMatch(r -> r.maxlevel >= GenerateInfo.toolLevel(lvl) && r.paper.test(is));
+        return CUtils.filterRecipes(this.getLevel().getRecipeManager(), ResearchPaperRecipe.TYPE).stream()
+                .anyMatch(r -> r.maxlevel >= GenerateInfo.toolLevel(calculationLevel) && r.paper.test(is));
     }
 
 
@@ -550,10 +567,6 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
 
     }
 
-    public void submitItem(ServerPlayer sender) {
-        inventory.setStackInSlot(EXAMINE_SLOT, ResearchHooks.submitItem(sender, inventory.getStackInSlot(EXAMINE_SLOT)));
-    }
-
     public boolean tryCombine(ServerPlayer player, CardPos cp1, CardPos cp2) {
         if (isTownCalculating()) return false;
         // Testing shortcut: a player allowed to cheat finishes a running game by clicking its final card.
@@ -583,14 +596,9 @@ public class DrawingDeskTileEntity extends CBlockEntity implements MenuProvider 
     }
 
     public void updateGame(ServerPlayer player) {
-        if (game.isFinished()) {
-            if (calculationRun != null) {
-                finishCalculation(KnowledgeService.forPlayer(player));
-            } else {
-                ResearchHooks.commitGameLevel(player, game.getLvl());
-                game.reset();
-            }
-        }
+        if (!game.isFinished()) return;
+        if (calculationRun != null) finishCalculation(KnowledgeService.forPlayer(player));
+        else game.reset();
     }
 
     @Override

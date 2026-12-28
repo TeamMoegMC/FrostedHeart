@@ -20,7 +20,6 @@
 package com.teammoeg.frostedresearch.data;
 
 import java.util.ArrayList;
-import java.util.BitSet;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -62,7 +61,6 @@ import com.teammoeg.frostedresearch.research.effects.EffectUse;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.ExtraCodecs;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.api.distmarker.OnlyIn;
 import net.minecraftforge.common.MinecraftForge;
@@ -88,8 +86,7 @@ public class TeamResearchData implements SpecialData {
 		ACTIVE_ID_CODEC.optionalFieldOf("active", Either.right("")).forGetter(
 				o -> Either.right(o.activeResearchId == null ? "" : o.activeResearchId)),
 		Codec.INT.optionalFieldOf("insight",0).forGetter(o -> o.insight),
-		Codec.INT.optionalFieldOf("usedInsightLevel",0).forGetter(o -> o.usedInsightLevel),
-		ExtraCodecs.BIT_SET.optionalFieldOf("visitedArea").forGetter(o->Optional.of(o.visitedArea))
+		Codec.INT.optionalFieldOf("usedInsightLevel",0).forGetter(o -> o.usedInsightLevel)
 	// BlockUnlockList.CODEC.optionalFieldOf("blockUnlockList", new
 	// BlockUnlockList()).forGetter(o -> o.block),
 	// RecipeUnlockList.CODEC.optionalFieldOf("recipeUnlockList", new
@@ -139,10 +136,6 @@ public class TeamResearchData implements SpecialData {
 	 * The variants.<br>
 	 */
 	CompoundTag variants = new CompoundTag();
-	/**
-	 * visited area
-	 * */
-	BitSet visitedArea=new BitSet();
 	boolean isInited;;
 	public TeamResearchData() {
 		super();
@@ -153,7 +146,7 @@ public class TeamResearchData implements SpecialData {
 	}
 
 	public TeamResearchData(int schemaVersion, CompoundTag variants, Map<String, ResearchData> rdata,
-		Either<Integer, String> activeResearchId, int insight, int usedInsightLevel, Optional<BitSet> visited) {
+		Either<Integer, String> activeResearchId, int insight, int usedInsightLevel) {
 		this();
 		this.rdata.clear();
 		this.rdata.putAll(rdata);
@@ -167,15 +160,12 @@ public class TeamResearchData implements SpecialData {
 		this.insightLevel = computeLevelFromInsight(insight);
 		this.usedInsightLevel = usedInsightLevel;
 		this.variants = variants;
-		visited.ifPresent(t->visitedArea=t
-			);
-
 	}
 
 	/** Legacy constructor retained for tests and source compatibility. */
 	public TeamResearchData(CompoundTag variants, Map<String, ResearchData> rdata, int activeResearchId,
-		int insight, int usedInsightLevel, Optional<BitSet> visited) {
-		this(0, variants, rdata, Either.left(activeResearchId), insight, usedInsightLevel, visited);
+		int insight, int usedInsightLevel) {
+		this(0, variants, rdata, Either.left(activeResearchId), insight, usedInsightLevel);
 	}
 
 	public TeamResearchData(CompoundTag variants, List<ResearchData> rdata, int activeResearchId,
@@ -404,12 +394,6 @@ public class TeamResearchData implements SpecialData {
 	public void grantAllEffects(TeamDataHolder holder) {
 		for (Research rs : FHResearch.getAllResearch()) {
 			grantEffects(holder, null, rs);
-		}
-	}
-	public void onAreaVisited(TeamDataHolder holder,int index) {
-		if(!visitedArea.get(index)) {
-			visitedArea.set(index);
-			this.addInsight(holder, 1);
 		}
 	}
 	private void sendClueProgressPacket(TeamDataHolder team, Research par, int clue, boolean trig) {

@@ -1,11 +1,13 @@
 # Research Progress And UI
 
 - Status: `Current`
-- Last verified: `2026-11-27` (creative catalogue actions; native-label and rigid-panning visual evidence remains from November 5; creative-catalogue visual acceptance pending)
+- Last verified: `2026-12-28` for who opens the archive and where it leads back, `2026-11-27` for the rest (creative catalogue actions; native-label and rigid-panning visual evidence remains from November 5; creative-catalogue visual acceptance pending)
 - Scope: Implemented research completion semantics, responsive drawing-desk archive, continuous graph zoom, readable localized names, project dialog, clue routing, and refresh boundaries
 - Code anchors: [`Research`](../../src/main/java/com/teammoeg/frostedresearch/research/Research.java), [`ResearchData`](../../src/main/java/com/teammoeg/frostedresearch/data/ResearchData.java), [`TeamResearchData`](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java), [`DrawDeskScreen`](../../src/main/java/com/teammoeg/frostedresearch/gui/drawdesk/DrawDeskScreen.java), [`ResearchArchiveLayer`](../../src/main/java/com/teammoeg/frostedresearch/gui/archive/ResearchArchiveLayer.java), [`ResearchArchiveViewCache`](../../src/main/java/com/teammoeg/frostedresearch/gui/archive/ResearchArchiveViewCache.java), [`ResearchGraphViewport`](../../src/main/java/com/teammoeg/frostedresearch/gui/archive/ResearchGraphViewport.java), [`ResearchProjectWorkspace`](../../src/main/java/com/teammoeg/frostedresearch/gui/archive/ResearchProjectWorkspace.java), [`ResearchGraphLayoutEngine`](../../src/main/java/com/teammoeg/frostedresearch/gui/archive/graph/ResearchGraphLayoutEngine.java), [`CIconBatch`](../../src/main/java/com/teammoeg/chorda/client/icon/CIconBatch.java), `PanZoomViewport`, `UILayer`
 
 ## Current Player Surface
+
+A survival player sees the [knowledge journal](../knowledge/workbench.md) and nothing of the archive described here. The archive is the old tech tree's workspace. Only creative players open it, with the button **Catalogue** (「研究目录」) in the journal header: `DrawDeskScreen.showCatalogue` turns straight to `CreativeProjectCatalogue`. The card board has no button for it.
 
 The legacy workspace and [datapack project details](../knowledge/workbench.md) now share `ResearchProjectFrame.drawPanel`, `drawTab`, `HEADER_HEIGHT = 35` and `TAB_HEIGHT = 20`. This reuses the original `TechIcons.DIALOG` artwork and tab styling without adapting new staged projects into legacy `Research` objects. The legacy dialog retains its detail/theory/experiment semantics, fixed preferred size, graph navigation, control packets and progress model. New projects use their own description/knowledge/stage-task tabs in the larger journal-sized area.
 
@@ -15,11 +17,11 @@ Creative players have an additional book-icon **New research (Creative)** tab in
 
 `DrawDeskScreen` keeps independent drawing-desk and research archive CUI layers, plus the lazily
 created [knowledge journal layer](../knowledge/workbench.md). In drawing-desk mode, its root remains `387 x 203`;
-`DrawDeskLayer` owns the drawing game, help, progress summary, item examination action, and inventory slots. In archive
+`DrawDeskLayer` owns the drawing game, help, progress summary, and inventory slots. In archive
 mode, `DrawDeskScreen#resizeArchiveToWindow` expands the root to the scaled window minus a `12` pixel margin and hides
 container slots without moving them.
 
-`ResearchArchiveLayer` is the active player-facing archive. It contains:
+`ResearchArchiveLayer` is that archive. It contains:
 
 - `ResearchFieldTabBar`, which reuses the original technology tree's five icon tabs plus an all-fields tab in the same `31` pixel top header as the archive title and drawing-desk action;
 - a search box directly above the project index on the left;
@@ -102,8 +104,8 @@ The factory also adds `$experiment_points`, a read-only system row backed by `ge
 
 | Clue | Drawing-desk context | Read-only context |
 |---|---|---|
-| `ItemClue` | item examination area | drawing desk required |
-| current eligible `MinigameClue` | theory game | drawing desk required |
+| `ItemClue` | journal | drawing desk required |
+| current eligible `MinigameClue` | journal | drawing desk required |
 | kill/advancement/tick clue | return to world | return to world |
 | unknown `CustomClue` | details only | details only |
 
@@ -113,15 +115,15 @@ A destination never submits an item, starts or settles the theory game, grants p
 
 ## Archive State And Navigation
 
-`ResearchWorkspaceState` is client-only and is not serialized into team data. It retains surface, normalized research type, search text, selected research/clue, project tab, bookmarks, list expansion/scroll, per-type camera/zoom, and a one-shot drawing-desk focus target. Zoom is clamped to `0.15-1.75`.
+`ResearchWorkspaceState` is client-only and is not serialized into team data. It retains surface, normalized research type, search text, selected research/clue, project tab, bookmarks, list expansion/scroll, and per-type camera/zoom. Zoom is clamped to `0.15-1.75`.
 
 `StatefulResearchNavigationController` implements the current route contract without depending on `FRNetwork`:
 
 ```text
-project workspace -> full archive -> drawing desk -> close
+project workspace -> full archive -> journal -> close
 ```
 
-The drawing-desk step is omitted for `BROWSE` context. Definition reconciliation keeps valid cameras and list scroll, removes invalid bookmarks, and falls back from a removed selection to the active or first visible research.
+The journal step is omitted for `BROWSE` context. Definition reconciliation keeps valid cameras and list scroll, removes invalid bookmarks, and falls back from a removed selection to the active or first visible research.
 
 ## Graph Foundation
 
@@ -179,7 +181,7 @@ Full-state `FHResearchDataSyncPacket` replacement calls the dedicated `ResearchU
 
 ## Drawing-Desk Routing And Actions
 
-`StatefulResearchNavigationController#goToDrawingDesk` only changes client surface state and records a one-shot `DrawDeskFocusTarget`. `DrawDeskLayer#focusTarget` briefly frames the item-examination controls or theory game; it does not click a control, move an item, start a paper, or send a packet. World destinations close the menu and leave completion to existing world hooks.
+`StatefulResearchNavigationController#goToDrawingDesk` only changes client surface state. `DrawDeskScreen.archiveChanged` then opens the journal, since the card board only serves games started from there. World destinations close the menu and leave completion to existing world hooks.
 
 The project dialog is the only new component that sends research action packets, and it reuses the existing calls:
 
@@ -190,7 +192,7 @@ The project dialog is the only new component that sends research action packets,
 | pause | `FHResearchControlPacket(PAUSE, research)` |
 | claim effects | `FHEffectTriggerPacket(research)` |
 
-The back order in drawing-desk context is project dialog, archive, drawing desk, then close. `Esc` and mouse button 4 use the same state machine. The drawing-desk and archive layer instances remain mounted while visibility and input are switched, preserving both sides' client UI state.
+The back order in drawing-desk context is project dialog, archive, journal, then close. `Esc` and mouse button 4 use the same state machine. The drawing-desk and archive layer instances remain mounted while visibility and input are switched, preserving both sides' client UI state.
 
 ## Validation
 

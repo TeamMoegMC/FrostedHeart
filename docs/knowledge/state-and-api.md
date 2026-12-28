@@ -397,7 +397,8 @@ ServerStarted 也刷新最终目标，ServerStopped 清理静态缓存。配方�
 旧定义 JSON 可以继续保留，桥接不删除定义或旧记录。
 
 - 旧 raw finished=true：使用正常 `KnowledgeService.learn` 和来源 `legacy_research:<旧ID>` 承接两成果，
-  不要求旧 effectData 已领取；不会调用 grantEffects、发旧实物奖励或创建 ResearchHistory。
+  不要求旧 effectData 已领取；不会调用 grantEffects 或创建 ResearchHistory。
+- 旧研究附送的物品和经验（`EffectItemReward`、`EffectExperience`）完成后没领的，由 `LegacyResearchBridge.handOverGifts` 在 `KnowledgeRuntime.login` 里交给队伍中先登录的人，写入旧效果的领取记录，只给一次。
 - 仅有某个 effectData=true：只导入对应成果，不宣告项目完成。
 - 未完成但 active=true、committed>0 或有已完成 clue：原材料投入、点数和线索全保留，一次 produce 新想法，
   正常入档失败时保留来件；不折算为实验、样品或新项目完成。

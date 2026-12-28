@@ -81,7 +81,6 @@ import com.teammoeg.frostedheart.content.utility.seld.SledModel;
 import com.teammoeg.frostedheart.content.world.entities.CuriosityEntityModel;
 import com.teammoeg.frostedheart.content.world.entities.CuriosityEntityRenderer;
 import com.teammoeg.frostedheart.content.world.entities.CuriosityMoundRenderer;
-import com.teammoeg.frostedresearch.gui.InsightOverlay;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.world.level.block.Blocks;
@@ -356,7 +355,6 @@ public class FHClientEventsMod {
     @SubscribeEvent
     public static void registerGuiOverlays(RegisterGuiOverlaysEvent event) {
         event.registerAboveAll("key_hint", new CUIOverlay(KeyHintOverlay.INSTANCE));
-    	event.registerAboveAll("insight", new InsightOverlay());
         event.registerAboveAll("wheel_menu", WheelMenuRenderer.OVERLAY);
         event.registerAboveAll("dialogue", new CUIOverlay(DialogueOverlay.INSTANCE, true, CUIOverlay.whenScreenOpened));
         event.registerAboveAll("twr_tip", new CUIOverlay(TipOverlay.INSTANCE, true, CUIOverlay.whenScreenOpened));

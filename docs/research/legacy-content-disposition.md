@@ -1,13 +1,19 @@
 # 旧研究目录与新项目衔接
 
 - Status: `Verified`（目录与现行替换映射）
-- Last verified: `2026-12-28`（粉碎轮至 T3 工业机器、能量塔改良、八项支线、五项故事研究）
+- Last verified: `2026-12-28`（粉碎轮至 T3 工业机器、能量塔改良、八项支线、五项故事研究、旧档案页关闭）
 - Scope: TWR 旧研究的当前处置、旧存档承接与验证边界。
 - Code anchors: [LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)、[TeamResearchData](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java)、[KnowledgeService](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
 ## 当前规则
 
-正式旧目录现有79份JSON。新数据包有效时，下表所列项目的旧推进入口由新项目接替。`banner` 保持隐藏，继续封锁四个多方块。`improve_energy`（论文练习）已退役，玩家精力使用个人基础参数。
+旧目录还留着 79 份 JSON，只用来读旧存档和翻看。其中 65 份由下表的新项目接替，其余 14 份不再需要，去向见[逐项处置](#逐项处置)。旧研究自己的锁全部作废：配方、多方块和工作台只有被新成果或新阶段列出时才锁，见[技术权限](results-and-access.md#projection-and-default-open-rule)。`banner` 也一样，它以前封住的挖掘机、避雷针、精炼厂和柴油发电机现在没有研究锁。
+
+玩家的研究书里没有旧档案的入口。创造模式的玩家可以在札记页眉点「研究目录」翻看，也只有这里和 `/research` 命令还能推进旧研究。
+
+旧研究附送过物品或经验，队伍完成了却没领，那么队伍里先登录的人会在登录时收到，聊天栏写「翻旧档案时找到几件一直没领的东西，都放进背包了。」。每一份只给一次，由 `LegacyResearchBridge.handOverGifts` 在 `KnowledgeRuntime.login` 里处理。下表不再逐项重复这条规则。
+
+`improve_energy`（论文练习）已退役，玩家精力使用个人基础参数。
 
 `millstone` 已退役，所有队伍都可在工作台合成石磨。已有队伍研究记录由 `TeamResearchData` 保留，已领取的木炭粉仍是普通物品。石磨任务改在工作台后开放。
 
@@ -17,12 +23,12 @@
 | iron | the_winter_rescue:iron_bloomery | c520be3259914225→iron_bloomery_design，含主冶铁炉和正常鼓风口两配方 |
 | geology_understanding | the_winter_rescue:prospecting | e1b61496f49f4857→prospecting_method |
 | hand_warmer | the_winter_rescue:hand_warmer | 69684c4aa1f4d7a→hand_stove_design。两种炭棒配方公开 |
-| thermos_T1 | the_winter_rescue:thermos | 915e5759ba344d58→thermos_design。旧档案仍可领取完成后未领的实物奖励 |
-| generator_T1 | the_winter_rescue:generator_t1 | 158adfb5d2a649d0→generator_t1_design，91c6a3ae87914f7a→generator_t1_construction。实物奖励沿用原领取状态 |
+| thermos_T1 | the_winter_rescue:thermos | 915e5759ba344d58→thermos_design |
+| generator_T1 | the_winter_rescue:generator_t1 | 158adfb5d2a649d0→generator_t1_design，91c6a3ae87914f7a→generator_t1_construction。附送的能量核心跟着新项目走：完成「能量核心再利用」后在研究页按「领取奖励」，领过的不再给 |
 | transmission_machinery | the_winter_rescue:transmission_machinery | 6aa606dd64b94197→shaft_design，7866174699b54cd8→hand_crank_design，afbec057af9c49af→bronze_cogwheel_design，a6ea06ff08b4a27→bronze_cogwheel_design |
 | fluid_transport | the_winter_rescue:fluid_transport | 管道已直接开放。9bb14fc7e47640d6→mechanical_pump_design，31145c0bc7d4435b→fluid_tank_design。完整研究另授转子设计 |
-| steam_powerd | the_winter_rescue:steam_powerd | 青铜、铸铁和钢的引擎与飞轮六项逐项映射。旧完成档补领缺少的实物，见[蒸汽动力](../knowledge/steam-power.md) |
-| mixer | the_winter_rescue:material_mixing | ffd2c74f98494956→mechanical_mixer_design。工作盆配方公开，原工作盆奖励保留在旧档案 |
+| steam_powerd | the_winter_rescue:steam_powerd | 青铜、铸铁和钢的引擎与飞轮六项逐项映射，见[蒸汽动力](../knowledge/steam-power.md) |
+| mixer | the_winter_rescue:material_mixing | ffd2c74f98494956→mechanical_mixer_design。工作盆配方公开 |
 | simple_machines | the_winter_rescue:powered_millstone、the_winter_rescue:encased_fan | dc0086f2b0a04669→动力石磨设计，3d71b57970614d47→鼓风机设计。动力石磨承担旧前置。旧项目完成时同时取得转子设计 |
 | electron_tube | the_winter_rescue:electron_tube、the_winter_rescue:mechanical_handling | b57d5551a07844b1→电子管，7f09f15f3749468c→机械手，41c6c03849954567→动力臂。电子管承担旧前置。旧投入引出玫瑰石英想法 |
 | mechanical_crafter | the_winter_rescue:mechanical_crafter | b9e9e9c71b7d416e→动力合成器设计。旧投入引出「自动合成与装配」想法，已完成的队伍保留配方和后继资格，不补发试制设备 |
@@ -38,7 +44,7 @@
 | electrolyzer | the_winter_rescue:electrolysis | 3f1dfd24a4324bae→electrolyzer_design |
 | multiblock_structure | the_winter_rescue:industrial_structure | d16d016f4df84131→light_engineering_design，ee10ccb46fc6449e→redstone_engineering_design |
 | precision_mechanism | the_winter_rescue:precision_mechanism | a342be80757547d6→precision_mechanism_design，d0ec6c32ebb544e0→speed_controller_design |
-| steam_heater | the_winter_rescue:steam_heater | 6931e12b7a594fea→steam_heater_construction。附送的康铜板金属在旧档案领取 |
+| steam_heater | the_winter_rescue:steam_heater | 6931e12b7a594fea→steam_heater_construction |
 | blast_furnace_upgrade | the_winter_rescue:improved_blast_furnace | e0f18345940740b9→improved_blast_furnace_construction，6b44c4c45ae54c3e→reinforced_blast_brick_design |
 | metal_press | the_winter_rescue:metal_press | b8375949ae8044af→metal_press_construction |
 | squeezer、fermenter | the_winter_rescue:squeezing_and_fermenting | 4d8ca58a1d414fb2→squeezer_construction，2c104e5484a04ea7→fermenter_construction |
@@ -56,16 +62,16 @@
 | generator_efficiency_1 | the_winter_rescue:generator_air_supply | a6e3c0fcab7f4839→generator_air_supply，效率 +0.1 |
 | generator_efficiency_2 | the_winter_rescue:generator_insulation | 6e7419551dce4fec→generator_insulation，效率再 +0.1 |
 | generator_heat_1 | the_winter_rescue:generator_heat_recovery | 64580f6865d14082→generator_heat_recovery，送进热网的热 +0.2 |
-| stering_generator | the_winter_rescue:steam_core | 260547b9b7d048a4→steam_core_design。附送的蒸汽核心在旧档案领取 |
+| stering_generator | the_winter_rescue:steam_core | 260547b9b7d048a4→steam_core_design |
 | lining_upgrade | the_winter_rescue:fur_clothing | 狼、狐狸、北极熊三种皮的 15 项→fur_clothing_design。另外 11 项（兔毛衣物和内衬）的配方公开 |
-| incubator | the_winter_rescue:incubator | 9fd1d3f9fcde4f04→incubator_design。附送的棕蘑菇菌床在旧档案领取 |
-| heat_incubator | the_winter_rescue:steam_incubator | c2e507a8822b40d2→steam_incubator_design。附送的蒸汽培养箱在旧档案领取 |
+| incubator | the_winter_rescue:incubator | 9fd1d3f9fcde4f04→incubator_design |
+| heat_incubator | the_winter_rescue:steam_incubator | c2e507a8822b40d2→steam_incubator_design |
 | heating_vest | the_winter_rescue:heating_vest | eede9e221b03433f→heating_vest_design |
-| sauna_vent | the_winter_rescue:sauna | aa6927e4f2164989→sauna_vent_design。使用权限公开，附送实物在旧档案领取 |
+| sauna_vent | the_winter_rescue:sauna | aa6927e4f2164989→sauna_vent_design。使用权限公开 |
 | thermos_T2 | the_winter_rescue:advanced_thermos | 2859cb96ccf842e2→advanced_thermos_design |
-| animal_cage | the_winter_rescue:animal_cage | 5acc6356a60b4822→animal_cage_design。附送的笼子在旧档案领取 |
+| animal_cage | the_winter_rescue:animal_cage | 5acc6356a60b4822→animal_cage_design |
 | create_structure | the_winter_rescue:moving_structures | 7 项→moving_structures_design |
-| villager_language | the_winter_rescue:refugee_language | eeab036539724864→refugee_language。附送的 6 本书只发给完成过旧研究的队伍 |
+| villager_language | the_winter_rescue:refugee_language | eeab036539724864→refugee_language。新研究不送书，旧研究附送的 6 本书只发给完成过它的队伍 |
 | rescue_plan_initiated | the_winter_rescue:relief_supplies | 64a6d42356b84621→relief_supplies，好感 +10 |
 | propaganda | the_winter_rescue:memorial | 62f73ac0febc4571→memorial，原谅 5 人 |
 | changing_mask | the_winter_rescue:changing_mask | bca5e148a828478b→changing_mask，原谅 5 人 |
@@ -94,7 +100,7 @@
 | `assembler` | 由装配机新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/assembler.json) |
 | `assembly_line` | 由电路底板接替，伺服器控制器归伺服控制 | [现行流程](../knowledge/circuits-and-electrolysis.md) · [原定义](../../../TheWinterRescue/config/fhresearches/assembly_line.json) |
 | `auto_workbench` | 由自动化工程师装配台新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/auto_workbench.json) |
-| `banner` | 保持既有隐藏/封锁 | [原定义](../../../TheWinterRescue/config/fhresearches/banner.json) |
+| `banner` | 隐藏，没有接替项目，原来的四项封锁随旧锁作废 | [原定义](../../../TheWinterRescue/config/fhresearches/banner.json) |
 | `better_fluid_transport` | 由流体泵与灌装新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/better_fluid_transport.json) |
 | `big_mixer` | 由搅拌机新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/big_mixer.json) |
 | `blast_furnace` | 由简易高炉新项目接替 | [现行流程](../knowledge/blast-furnace.md) · [原定义](../../../TheWinterRescue/config/fhresearches/blast_furnace.json) |
@@ -111,10 +117,10 @@
 | `electrolyzer` | 由电解新项目接替 | [现行流程](../knowledge/circuits-and-electrolysis.md#电解) · [原定义](../../../TheWinterRescue/config/fhresearches/electrolyzer.json) |
 | `electromagnetics` | 由感应发电接替，小型马达归伺服控制 | [现行流程](../knowledge/power-and-steel.md#感应发电) · [原定义](../../../TheWinterRescue/config/fhresearches/electromagnetics.json) |
 | `electron_tube` | [玫瑰石英、电子管和机械手](../knowledge/electron-tube.md) | [原定义](../../../TheWinterRescue/config/fhresearches/electron_tube.json) |
-| `enchantment_table` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/enchantment_table.json) |
+| `enchantment_table` | 不再需要，附魔台的配方和使用公开 | [原定义](../../../TheWinterRescue/config/fhresearches/enchantment_table.json) |
 | `fermenter` | 由挤压与发酵新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/fermenter.json) |
 | `fluid_transport` | 由新流体运输项目接替 | [现行流程](../knowledge/fluid-transport.md) · [旧定义](../../../TheWinterRescue/config/fhresearches/fluid_transport.json) |
-| `gain_experience` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/gain_experience.json) |
+| `gain_experience` | 已退役。经验改由任务和「拆开看看」给出 | [原定义](../../../TheWinterRescue/config/fhresearches/gain_experience.json) |
 | `generator_efficiency_1` | 由二次送风接替 | [现行流程](../knowledge/tower-upgrades.md) · [原定义](../../../TheWinterRescue/config/fhresearches/generator_efficiency_1.json) |
 | `generator_efficiency_2` | 由炉壁保温接替 | [现行流程](../knowledge/tower-upgrades.md) · [原定义](../../../TheWinterRescue/config/fhresearches/generator_efficiency_2.json) |
 | `generator_heat_1` | 由余热回收接替 | [现行流程](../knowledge/tower-upgrades.md) · [原定义](../../../TheWinterRescue/config/fhresearches/generator_heat_1.json) |
@@ -133,12 +139,12 @@
 | `iron` | 由冶铁炉新项目接替 | [原定义](../../../TheWinterRescue/config/fhresearches/iron.json) |
 | `lining_upgrade` | 由毛皮大衣新项目接替，兔毛衣物和内衬公开 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/lining_upgrade.json) |
 | `mechanical_bellows` | 已迁移 | [机械风箱研究](../knowledge/mechanical-bellows.md) |
-| `mechanical_calculator` | 移出主线，机械计算器配方公开，实物在旧档案领取 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_calculator.json) |
+| `mechanical_calculator` | 移出主线，机械计算器的配方和使用公开，见[机械计算器](gameplay-and-integrations.md#mechanical-calculator) | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_calculator.json) |
 | `mechanical_crafter` | [动力合成器](../knowledge/electron-tube.md#动力合成器) | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_crafter.json) |
 | `mechanical_press` | 由[机械冷成型](../knowledge/mechanical-press.md)接替 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_press.json) |
 | `mechanical_saw` | 由动力锯装配接替 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanical_saw.json) |
-| `mechanics_measurement` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanics_measurement.json) |
-| `mechanics_tools` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanics_tools.json) |
+| `mechanics_measurement` | 不再需要，转速表和应力表的配方公开 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanics_measurement.json) |
+| `mechanics_tools` | 不再需要，扳手和工程师护目镜的配方公开 | [原定义](../../../TheWinterRescue/config/fhresearches/mechanics_tools.json) |
 | `metal_press` | 由金属冲压机新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/metal_press.json) |
 | `millstone` | 退役，石磨配方公开 | [工作台配方](../../../TheWinterRescue/kubejs/server_scripts/src/recipes/shaped/new.js) |
 | `mixer` | 由新材料混合项目接替 | [现行流程](../knowledge/material-mixing.md) · [旧定义](../../../TheWinterRescue/config/fhresearches/mixer.json) |
@@ -149,7 +155,7 @@
 | `rescue_plan_initiated` | 由救援物资新项目接替 | [现行流程](../knowledge/refugees-and-stories.md) · [原定义](../../../TheWinterRescue/config/fhresearches/rescue_plan_initiated.json) |
 | `revolver` | 由左轮手枪新项目接替 | [现行流程](../knowledge/refugees-and-stories.md) · [原定义](../../../TheWinterRescue/config/fhresearches/revolver.json) |
 | `rotary_kiln` | 由工业窑炉新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/rotary_kiln.json) |
-| `rubbing_tool` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/rubbing_tool.json) |
+| `rubbing_tool` | 已退役，拓印工具和拓印底板没有配方，旧存档里的留作纪念 | [原定义](../../../TheWinterRescue/config/fhresearches/rubbing_tool.json) |
 | `sauna_vent` | 由桑拿新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/sauna_vent.json) |
 | `sawmill` | 由破碎与锯切新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/sawmill.json) |
 | `simple_machines` | 分别由动力石磨装配和鼓风机研究承接 | [原定义](../../../TheWinterRescue/config/fhresearches/simple_machines.json) |
@@ -159,9 +165,9 @@
 | `steam_powerd` | [蒸汽动力](../knowledge/steam-power.md) | [新项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/steam_powerd.json) |
 | `steam_turbine` | 由工业蒸汽轮机新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/steam_turbine.json) |
 | `stering_generator` | 由蒸汽核心接替 | [现行流程](../knowledge/tower-upgrades.md#蒸汽核心) · [原定义](../../../TheWinterRescue/config/fhresearches/stering_generator.json) |
-| `storage_bucket` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/storage_bucket.json) |
-| `storage_drawers` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/storage_drawers.json) |
-| `tetra` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/tetra.json) |
+| `storage_bucket` | 不再需要，木桶的配方公开 | [原定义](../../../TheWinterRescue/config/fhresearches/storage_bucket.json) |
+| `storage_drawers` | 不再需要，压缩抽屉的配方公开 | [原定义](../../../TheWinterRescue/config/fhresearches/storage_drawers.json) |
+| `tetra` | 不再需要，Tetra 加工台的使用公开 | [原定义](../../../TheWinterRescue/config/fhresearches/tetra.json) |
 | `thermos_T1` | 由基础隔热容器新项目接替 | [正式流程](../knowledge/thermos.md) |
 | `thermos_T2` | 由高级保温杯新项目接替 | [现行流程](../knowledge/survival-gear.md) · [原定义](../../../TheWinterRescue/config/fhresearches/thermos_T2.json) |
 | `transmission_machinery` | 接续为阶段研究，保留旧成果映射 | [传动机械](../knowledge/transmission-machinery.md) · [原定义](../../../TheWinterRescue/config/fhresearches/transmission_machinery.json) |

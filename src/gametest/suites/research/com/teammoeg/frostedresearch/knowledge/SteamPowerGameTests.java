@@ -271,7 +271,7 @@ public final class SteamPowerGameTests {
             service.finishResearch(run);
             h.assertTrue(targets.stream().allMatch(id -> TechnologyAccessResolver.project(team).recipe(id).allowed())
                     && LegacyResearchBridge.isPrerequisiteCompleted(team, "steam_powerd"), "six recipes and old prerequisite");
-            LegacyResearchBridge.claimItemRewards(team, actor.player, "steam_powerd");
+            h.assertTrue(!LegacyResearchBridge.handOverGifts(team, actor.player), "nothing is owed for the new study");
             var wheel = BuiltInRegistries.ITEM.get(SteamTrial.WHEEL);
             var engine = BuiltInRegistries.ITEM.get(SteamTrial.ENGINE);
             h.assertTrue(actor.player.getInventory().countItem(wheel) == 0 && actor.player.getInventory().countItem(engine) == 0,
@@ -281,8 +281,8 @@ public final class SteamPowerGameTests {
             legacy.setFinished(true);
             legacy.setEffectGranted("57f02c832f354f6f", true);
             LegacyResearchBridge.reconcile(data.team(), KnowledgeService.forPlayer(old.player));
-            LegacyResearchBridge.claimItemRewards(data.team(), old.player, "steam_powerd");
-            LegacyResearchBridge.claimItemRewards(data.team(), old.player, "steam_powerd");
+            h.assertTrue(LegacyResearchBridge.handOverGifts(data.team(), old.player)
+                    && !LegacyResearchBridge.handOverGifts(data.team(), old.player), "the login gives what is owed, once");
             h.assertTrue(old.player.getInventory().countItem(wheel) == 1 && old.player.getInventory().countItem(engine) == 0,
                     "only the missing wheel, exactly once: " + legacy.getEffectData() + " inventory " + old.player.getInventory().items);
             h.succeed();

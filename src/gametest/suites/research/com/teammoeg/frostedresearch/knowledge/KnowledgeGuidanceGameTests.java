@@ -25,6 +25,8 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 import com.teammoeg.frostedheart.bootstrap.common.FHCapabilities;
 import com.teammoeg.frostedheart.content.health.energy.PlayerEnergy;
+import com.teammoeg.frostedresearch.FRContents;
+import com.teammoeg.frostedresearch.blocks.DrawingDeskTileEntity;
 import com.teammoeg.frostedresearch.knowledge.client.KnowledgeJournalData;
 import com.teammoeg.frostedresearch.knowledge.definition.*;
 import com.teammoeg.frostedresearch.knowledge.labor.LaborReport;
@@ -33,7 +35,9 @@ import com.teammoeg.frostedresearch.knowledge.link.LinkRule;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import com.teammoeg.frostedresearch.knowledge.state.AcquisitionSource;
 import com.teammoeg.frostedresearch.knowledge.state.KnowledgeState;
+import com.teammoeg.frostedresearch.recipe.InspireRecipe;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
@@ -43,6 +47,10 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -136,6 +144,46 @@ public final class KnowledgeGuidanceGameTests {
         List<String> errs = KnowledgeDefinitions.validate(snap);
         if (!errs.isEmpty()) throw new IllegalStateException("Invalid test snapshot: " + errs);
         return snap;
+    }
+
+    /** Old machinery taken apart at the desk is used up; it gives experience, and hints for as long as there are any. */
+    @GameTest(template = "trial_kiln_empty", batch = "take_apart")
+    public static void takingMachineryApartTeachesAndHints(GameTestHelper h) {
+        var previous = KnowledgeDefinitions.current();
+        var manager = h.getLevel().getRecipeManager();
+        var recipes = List.copyOf(manager.getRecipes());
+        try (var actor = new TrialKilnGameTests.PlayerFixture(h)) {
+            KnowledgeDefinitions.install(twoTierPack());
+            var withClock = new ArrayList<Recipe<?>>(recipes);
+            withClock.add(new InspireRecipe(id("clock"), Ingredient.of(Items.CLOCK), 40));
+            manager.replaceRecipes(withClock);
+            h.setBlock(new BlockPos(1, 1, 1), FRContents.Blocks.DRAWING_DESK.get());
+            var desk = (DrawingDeskTileEntity) h.getBlockEntity(new BlockPos(1, 1, 1));
+            var player = actor.player;
+            var state = KnowledgeService.forPlayer(player).state();
+            desk.getInventory().setStackInSlot(DrawingDeskTileEntity.EXAMINE_SLOT, new ItemStack(Items.STONE));
+            h.assertTrue(desk.takeApart(player).isEmpty() && player.totalExperience == 0
+                    && desk.getInventory().getStackInSlot(DrawingDeskTileEntity.EXAMINE_SLOT).getCount() == 1, "a stone teaches nothing");
+            desk.getInventory().setStackInSlot(DrawingDeskTileEntity.EXAMINE_SLOT, new ItemStack(Items.CLOCK, 5));
+            var said = new ArrayList<String>();
+            for (int taken = 1; taken <= 4; taken++) {
+                int before = state.hints().values().stream().mapToInt(List::size).sum();
+                var hint = desk.takeApart(player).orElseThrow();
+                int after = state.hints().values().stream().mapToInt(List::size).sum();
+                h.assertTrue(player.totalExperience == 40 * taken
+                        && desk.getInventory().getStackInSlot(DrawingDeskTileEntity.EXAMINE_SLOT).getCount() == 5 - taken,
+                        "one clock used up for its experience each time: " + taken);
+                h.assertTrue(after == before + (hint.succeeded() ? 1 : 0), "one hint at a time");
+                if (hint.succeeded()) said.add(hint.hintMessage().getString());
+            }
+            h.assertTrue(!said.isEmpty() && said.equals(List.of("smelt.h1", "smelt.h2", "smelt.h3").subList(3 - said.size(), 3))
+                    && desk.takeApart(player).orElseThrow().status() == KnowledgeService.Status.NO_HINT,
+                    "the hints come in order and run out: " + said);
+            h.succeed();
+        } finally {
+            manager.replaceRecipes(recipes);
+            KnowledgeDefinitions.install(previous);
+        }
     }
 
     /** An idea that only some players' deeds bring about may opt out of hints; forgetting to write them is still reported. */

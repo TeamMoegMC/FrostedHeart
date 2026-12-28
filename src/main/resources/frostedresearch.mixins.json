@@ -18,6 +18,7 @@
     "minecraft.research.BlockEntityMixin_Research",
     "minecraft.research.OwnerBlockMixin_Research",
     "minecraft.research.RecipeManagerMixin_Research",
+    "minecraft.research.CraftingMenuMixin_Research",
     "minecraft.research.ResultContainerMixin_Research",
     "minecraft.research.KnowledgeMenuAcquisitionMixin",
     "minecraft.research.KnowledgeUseAcquisitionMixin",

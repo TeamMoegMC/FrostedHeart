@@ -25,7 +25,6 @@ import org.apache.logging.log4j.Logger;
 
 import com.teammoeg.chorda.CompatModule;
 import com.teammoeg.frostedresearch.compat.CreateCompat;
-import com.teammoeg.frostedresearch.compat.ftb.FRRewardTypes;
 import com.teammoeg.frostedresearch.compat.tetra.TetraCompat;
 
 import net.minecraft.resources.ResourceLocation;
@@ -52,8 +51,6 @@ public class FRMain {
         mod.addListener(this::setup);
         if(CompatModule.isTetraLoaded())
         	TetraCompat.init();
-        if(CompatModule.isFTBQLoaded())
-        	FRRewardTypes.init();
         if(CompatModule.isCreateLoaded())
         	CreateCompat.init();
         

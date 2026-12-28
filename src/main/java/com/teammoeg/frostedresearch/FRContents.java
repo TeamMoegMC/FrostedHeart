@@ -36,7 +36,6 @@ import com.teammoeg.frostedresearch.blocks.FHBasePen;
 import com.teammoeg.frostedresearch.blocks.FHReusablePen;
 import com.teammoeg.frostedresearch.blocks.MechCalcBlock;
 import com.teammoeg.frostedresearch.blocks.MechCalcTileEntity;
-import com.teammoeg.frostedresearch.blocks.RubbingTool;
 import com.teammoeg.frostedresearch.gui.drawdesk.DrawDeskContainer;
 import com.teammoeg.frostedresearch.item.FRBaseItem;
 import com.teammoeg.frostedresearch.item.UpgradePrototypeItem;
@@ -165,8 +164,9 @@ public class FRContents {
 		public static final DeferredRegister<Item> REGISTER = DeferredRegister.create(
 			ForgeRegistries.ITEMS, FRMain.MODID);
 		public static final RegistryObject<Item> CRACKED_REFRACTORY_BRICK = REGISTER.register("cracked_refractory_brick", () -> new Item(new Item.Properties()));
-		public static RegistryObject<RubbingTool> rubbing_tool = REGISTER
-			.register("rubbing_tool", () -> new RubbingTool(new Item.Properties().durability(5).setNoRepair()));
+		/** With {@link #rubbing_pad}, a record book of the former research: no use any more, kept for worlds that have one. */
+		public static RegistryObject<FRBaseItem> rubbing_tool = REGISTER
+			.register("rubbing_tool", () -> new FRBaseItem(new Item.Properties().stacksTo(1)));
 		public static RegistryObject<FHBasePen> charcoal = REGISTER.register("charcoal", () -> new FHBasePen(new Item.Properties().durability(50).setNoRepair()));
 		public static RegistryObject<FHReusablePen> quill_and_ink = REGISTER.register("quill_and_ink", () -> new FHReusablePen(new Item.Properties().durability(101).setNoRepair(), 1));
 	    public static RegistryObject<FRBaseItem> rubbing_pad = REGISTER

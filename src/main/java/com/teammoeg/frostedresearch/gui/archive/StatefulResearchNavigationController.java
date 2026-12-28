@@ -50,11 +50,10 @@ public final class StatefulResearchNavigationController implements ResearchNavig
     }
 
     @Override
-    public void goToDrawingDesk(ResearchWorkspaceState.DrawDeskFocusTarget target) {
+    public void goToDrawingDesk() {
         if (openContext.mode() != ResearchOpenContext.Mode.DRAWING_DESK) {
             return;
         }
-        state.setDrawDeskFocusTarget(target);
         state.setSurface(ResearchWorkspaceState.Surface.DRAWING_DESK);
     }
 

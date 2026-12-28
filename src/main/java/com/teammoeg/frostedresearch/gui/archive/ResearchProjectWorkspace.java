@@ -496,12 +496,8 @@ final class ResearchProjectWorkspace extends UIElement {
 
     private void followDestination(ClueDestination destination) {
         switch (destination) {
-            case ITEM_EXAMINE -> {
-                navigation.goToDrawingDesk(ResearchWorkspaceState.DrawDeskFocusTarget.ITEM_EXAMINE);
-                navigationChanged.run();
-            }
-            case THEORY_GAME -> {
-                navigation.goToDrawingDesk(ResearchWorkspaceState.DrawDeskFocusTarget.THEORY_GAME);
+            case ITEM_EXAMINE, THEORY_GAME -> {
+                navigation.goToDrawingDesk();
                 navigationChanged.run();
             }
             case WORLD -> navigation.returnToWorld();
