@@ -27,6 +27,7 @@ import com.teammoeg.frostedheart.util.client.FHClientUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.Containers;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -77,6 +78,15 @@ public class SaunaBlock extends CBlock implements CEntityBlock<SaunaTileEntity> 
             return ((SaunaTileEntity) te).onClick(player);
         }
         return superResult;
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
+        if (!state.is(newState.getBlock()) && level.getBlockEntity(pos) instanceof SaunaTileEntity sauna) {
+            Containers.dropContents(level, pos, sauna.getInventory());
+        }
+        super.onRemove(state, level, pos, newState, isMoving);
     }
 
     @Override

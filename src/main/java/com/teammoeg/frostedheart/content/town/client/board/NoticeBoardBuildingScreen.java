@@ -282,6 +282,11 @@ public abstract class NoticeBoardBuildingScreen<C extends CBlockEntityMenu<? ext
         return Math.max(200, Math.min(MAX_H, available));
     }
 
+    /** Whether the player is dragging a widget that a rebuild would replace. */
+    protected boolean isDragging() {
+        return false;
+    }
+
     private boolean resizeToWindow() {
         int guiW = Minecraft.getInstance().getWindow().getGuiScaledWidth();
         int guiH = Minecraft.getInstance().getWindow().getGuiScaledHeight();
@@ -354,6 +359,12 @@ public abstract class NoticeBoardBuildingScreen<C extends CBlockEntityMenu<? ext
             dirty = false;
             refreshElements();
         }
+    }
+
+    /** Runs a requested rebuild. New widgets would drop a drag in progress, so the request waits for the release. */
+    @Override
+    public void onBeforeRender() {
+        if (!isDragging()) super.onBeforeRender();
     }
 
     @Override

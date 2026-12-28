@@ -108,7 +108,8 @@ public class BodyPartData {
     }
 
 	void fillClothData(Player player, BodyPart part, PartClothData result) {
-		ItemStack equipment = player.getItemBySlot(part.slot);
+		// The hands' slot is the main hand; a held item is not a layer over the gloves.
+		ItemStack equipment = part.slot.isArmor() ? player.getItemBySlot(part.slot) : ItemStack.EMPTY;
 		int layerCount = equipment.isEmpty() ? 0 : 1;
 		for (int slot = 0; slot < clothes.getSlots(); slot++) {
 			ItemStack stack = clothes.getStackInSlot(slot);

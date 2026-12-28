@@ -113,6 +113,7 @@ public class WarehouseInteractPacket implements CMessage {
 		buffer.writeEnum(this.action);
 		buffer.writeBoolean(this.isShift);
 		buffer.writeInt(this.button);
-		buffer.writeItem(this.targetItem);
+		// writeItem sends the share tag, which crates strip of their contents; the server matches the full tag.
+		buffer.writeItemStack(this.targetItem, false);
 	}
 }

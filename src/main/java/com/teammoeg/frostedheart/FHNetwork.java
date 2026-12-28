@@ -166,6 +166,7 @@ public class FHNetwork extends CBaseNetwork {
         registerMessage("town_name_update", TownNameUpdatePacket.class);
         registerMessage("town_tower_update", com.teammoeg.frostedheart.content.town.network.TownTowerUpdatePacket.class);
         registerMessage("town_ui_mode", com.teammoeg.frostedheart.content.town.ui.TownUiModeS2CPacket.class);
+        registerMessage("town_manager_open", com.teammoeg.frostedheart.content.town.network.TownManagerOpenPacket.class, toClient);
         registerMessage("town_building_rename", com.teammoeg.frostedheart.content.town.network.TownBuildingRenameRequestPacket.class);
         registerMessage("town_resident_name_edit_request", TownResidentNameEditRequestPacket.class);
         registerMessage("town_signal_notification", TownSignalNotificationPacket.class);

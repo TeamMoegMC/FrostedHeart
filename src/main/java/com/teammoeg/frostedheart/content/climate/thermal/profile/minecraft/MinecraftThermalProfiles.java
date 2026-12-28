@@ -270,6 +270,14 @@ public final class MinecraftThermalProfiles {
         return currentOrPrepare().tuning().dormantPhaseMaterialHalfLifeSeconds();
     }
 
+    /**
+     * Blocks whose cooling edge is a chance by surrounding temperature. They are placed at the natural temperature,
+     * already below that edge, so an energy law would convert them on their first random tick.
+     */
+    public static boolean coolsByAmbientChance(BlockState state) {
+        return state == Blocks.LAVA.defaultBlockState() || state.is(Blocks.MAGMA_BLOCK);
+    }
+
     private static boolean isDormantPhaseMaterialState(BlockState state) {
         if (state == null) {
             return false;

@@ -270,6 +270,6 @@ store 以 `changeVersion` 与 `encodedVersion` 判断单栋缓存是否过期。
 
 ## 镇长印章的房间快捷入口
 
-`TownManagerItem.use` 在服务端按玩家脚部方块匹配本队建筑的 `OccupiedZoneInfo`，复用已加载核心的菜单打开房间界面；没有匹配时保留城镇总览。不主动加载区块。
+`TownManagerItem.use` 在服务端按玩家脚部方块匹配本队建筑的 `OccupiedZoneInfo`，复用已加载核心的菜单打开房间界面；没有匹配时服务端发 `TownManagerOpenPacket`，客户端再打开城镇总览，两个界面不会同时弹出。在房间内潜行右键可直接打开总览。不主动加载区块。
 
 通过镇长印章创建的 `CBlockEntityMenu` 在菜单初始化前设置 `openedByMayorsSeal`，公共校验器与 `WorkshopMenu.stillValid` 跳过距离限制，仍检查核心存续与维度。直接点击核心打开的菜单保持原有距离限制；标记仅属于当前菜单实例。

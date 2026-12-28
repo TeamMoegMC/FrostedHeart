@@ -305,6 +305,34 @@ public final class PlayerThermalReleaseGameTests {
         }
     }
 
+    @GameTest(template = TEMPLATE, batch = "player_release", timeoutTicks = 40)
+    public static void heldItemIsNotAClothingLayerOverTheGloves(GameTestHelper helper) {
+        try (Fixture fixture = player(helper)) {
+            var data = new PlayerTemperatureData();
+            var bare = data.clothesOfParts.get(BodyPart.HANDS).getClothData(fixture.player, BodyPart.HANDS);
+            // No slot on the modifiers: they answer for the main hand as well, as thermal enchantments do.
+            ItemStack held = new ItemStack(Items.LEATHER_CHESTPLATE);
+            for (var attribute : new net.minecraft.world.entity.ai.attributes.Attribute[] {
+                    FHAttributes.EQUIPMENT_WEIGHT.get(), FHAttributes.INSULATION.get()}) {
+                held.addAttributeModifier(attribute, new AttributeModifier(
+                        UUID.randomUUID(), "held load", 64.0D, AttributeModifier.Operation.ADDITION), null);
+            }
+            fixture.player.setItemSlot(EquipmentSlot.MAINHAND, held);
+            var holding = data.clothesOfParts.get(BodyPart.HANDS).getClothData(fixture.player, BodyPart.HANDS);
+            near(helper, bare.weight, holding.weight, 0.0D, "a held item adds no worn weight");
+            near(helper, bare.environmentExchangeFactor, holding.environmentExchangeFactor, 0.0D, "a held item does not insulate the hands");
+            PlayerTemperatureComputation.updatePlayer(fixture.player, data, 20);
+            helper.assertTrue(!fixture.player.hasEffect(FHMobEffects.HEAVY_LOAD.get()),
+                    "holding a heavy item gives no heavy load");
+            fixture.player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            fixture.player.setItemSlot(EquipmentSlot.CHEST, held);
+            PlayerTemperatureComputation.updatePlayer(fixture.player, data, 20);
+            helper.assertTrue(fixture.player.hasEffect(FHMobEffects.HEAVY_LOAD.get()),
+                    "wearing the same item still counts");
+            helper.succeed();
+        }
+    }
+
     private static void assertHeavyLoadShowsOnlyIcon(GameTestHelper helper, ServerPlayer player) {
         var load = player.getEffect(FHMobEffects.HEAVY_LOAD.get());
         helper.assertTrue(load.getAmplifier() == 1 && !load.isVisible() && load.showIcon(),

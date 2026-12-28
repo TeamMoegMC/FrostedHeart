@@ -23,6 +23,7 @@ import static com.teammoeg.frostedheart.content.climate.WorldTemperature.BlockTe
 
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
+import com.teammoeg.frostedheart.content.climate.block.CooledMagmaBlock;
 import com.teammoeg.frostedheart.content.climate.block.IcicleBlock;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialBoundaryRegistry;
@@ -118,10 +119,14 @@ public final class MinecraftPhaseController {
         int signature = profiles.states().signatureId(state);
         int profileId = profiles.signatures().materialProfileId(signature);
         MaterialBoundaryRegistry.Profile profile = profiles.materials().profileOrNull(profileId);
+        if (MinecraftThermalProfiles.coolsByAmbientChance(state)) {
+            PhaseAttempt cooling = tryAmbientCooling(level, position, state);
+            if (cooling == PhaseAttempt.CHANGED) {
+                return cooling;
+            }
+        }
         if (profile == null) {
-            return state == Blocks.LAVA.defaultBlockState()
-                    ? tryCoolLava(level, position, state)
-                    : PhaseAttempt.GAMEPLAY;
+            return PhaseAttempt.GAMEPLAY;
         }
         MaterialThermalLaw law = profile.thermalLaw();
         if (law.heating() == null && law.cooling() == null) {
@@ -215,37 +220,53 @@ public final class MinecraftPhaseController {
                 : PhaseAttempt.DEFERRED;
     }
 
-    /** Chance per sampled source, linearly interpolated at 20°C intervals below freezing. */
-    private static final double[] LAVA_COOLING_CHANCE = {0, .02, .05, .10, .20, .30};
+    /** Chance per sampled block, linearly interpolated at 20°C intervals below freezing. */
+    private static final double[] AMBIENT_COOLING_CHANCE = {0, .02, .05, .10, .20, .30};
 
-    /** Ambient cooling is independent of solver residency and does not transfer heat to basalt. */
-    private static PhaseAttempt tryCoolLava(ServerLevel level, BlockPos position, BlockState state) {
+    /**
+     * Rolls a block that {@link MinecraftThermalProfiles#coolsByAmbientChance} against the surrounding temperature.
+     * The roll is independent of solver residency. Lava hands no heat to basalt. Magma keeps its body temperature.
+     */
+    private static PhaseAttempt tryAmbientCooling(ServerLevel level, BlockPos position, BlockState state) {
         StateTransitionData data = StateTransitionData.getData(state);
         StateTransitionData.Edge edge = data == null ? null : data.cooling();
         if (edge == null || worldVetoReason(level, position, state, edge.worldConditions(), true) != VETO_NONE) {
             return PhaseAttempt.GAMEPLAY;
         }
-        double chance = lavaCoolingChance(WorldTemperature.getTempAtBlock(level, position, SURROUNDINGS));
-        if (chance == 0 || level.random.nextDouble() >= chance || !level.setBlockAndUpdate(position, edge.target())) {
+        double chance = ambientCoolingChance(WorldTemperature.getTempAtBlock(level, position, SURROUNDINGS));
+        if (chance == 0 || level.random.nextDouble() >= chance) {
+            return PhaseAttempt.GAMEPLAY;
+        }
+        byte cause = MaterialSectionState.CAUSE_REPLACE;
+        if (state.is(Blocks.MAGMA_BLOCK)) {
+            // Lava supplies no heat to the solver, so contact with it is checked here.
+            if (CooledMagmaBlock.isTouchingLava(level, position)
+                    || MinecraftThermalInput.sampleMaterialTemperature(level, position, MATERIAL_SAMPLE)
+                            && MATERIAL_SAMPLE.temperatureC() > edge.temperatureC()) {
+                return PhaseAttempt.GAMEPLAY;
+            }
+            cause = MaterialSectionState.CAUSE_GAMEPLAY_TRANSITION;
+        }
+        if (!setMaterialBlock(level, position, state, edge.target(), cause)) {
             return PhaseAttempt.GAMEPLAY;
         }
         playEffect(level, position, edge.effect());
         return PhaseAttempt.CHANGED;
     }
 
-    /** Probability that one eligible source turns to basalt at the sampled air temperature in °C. */
-    public static double lavaCoolingChance(double temperatureC) {
+    /** Probability that one eligible block cools at the sampled air temperature in °C. */
+    public static double ambientCoolingChance(double temperatureC) {
         if (!(temperatureC < 0)) {
             return 0;
         }
         double band = -temperatureC / 20;
         int lower = (int) band;
-        int last = LAVA_COOLING_CHANCE.length - 1;
+        int last = AMBIENT_COOLING_CHANCE.length - 1;
         if (lower >= last) {
-            return LAVA_COOLING_CHANCE[last];
+            return AMBIENT_COOLING_CHANCE[last];
         }
-        double start = LAVA_COOLING_CHANCE[lower];
-        return start + (band - lower) * (LAVA_COOLING_CHANCE[lower + 1] - start);
+        double start = AMBIENT_COOLING_CHANCE[lower];
+        return start + (band - lower) * (AMBIENT_COOLING_CHANCE[lower + 1] - start);
     }
 
     public static byte materialChangeCause(BlockState before, BlockState after, int x, int y, int z) {

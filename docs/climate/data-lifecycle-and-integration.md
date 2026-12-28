@@ -307,7 +307,7 @@ BlockState，坠落使用 vanilla falling-block NBT。规则与验证入口见 [
 选一列，以MOTION_BLOCKING高度图定位，只让命中的表面水调用同一入口；冻结不要求降水。
 `StateTransitionData.hasRandomTransitions`使水不增加方块随机资格，也不在其他方块
 开启的Section中进入通用相变抽样；重载资格变化比较使用同一判断。独立水温/目标算法没有恢复。
-地表积雪/降水与岩浆原生点火继续执行。岩浆源按环境温度随机凝固。
+地表积雪/降水与岩浆原生点火继续执行。岩浆源和岩浆块按环境温度随机冷却。
 Natural freezing of a block without a record converts it on the random tick and stores nothing.
 Other transitions without a record (heating, `thin_ice`) initialize enthalpy from the
 local environment and store unfinished latent progress in the chunk attachment.

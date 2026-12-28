@@ -1,10 +1,13 @@
 /* Copyright (c) 2026 TeamMoeg */
 package com.teammoeg.frostedheart.content.town;
 
+import blusunrize.immersiveengineering.common.register.IEBlocks;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import com.teammoeg.frostedheart.content.town.buildings.warehouse.SimpleItemKey;
 import com.teammoeg.frostedheart.content.town.buildings.warehouse.VirtualItemStack;
+import com.teammoeg.frostedheart.content.town.network.WarehouseInteractPacket;
 import com.teammoeg.frostedheart.content.town.network.WarehouseUpdatePacket;
+import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
 import io.netty.buffer.Unpooled;
 import java.util.List;
 import net.minecraft.gametest.framework.GameTest;
@@ -13,6 +16,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -47,6 +51,26 @@ public final class WarehouseNetworkGameTests {
         checkPacket(helper, false, List.of(new VirtualItemStack(plain, 64), new VirtualItemStack(tagged, quantity)));
         checkPacket(helper, true, List.of(new VirtualItemStack(tagged, 7), new VirtualItemStack(plain, 0)));
         checkPacket(helper, false, List.of());
+        helper.succeed();
+    }
+
+    /** IE crates leave their contents out of the share tag, but the server finds the stored item by its full tag. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 40)
+    public static void takingAFilledCrateNamesItsContents(GameTestHelper helper) {
+        ItemStack crate = new ItemStack(IEBlocks.WoodenDevices.CRATE);
+        crate.setTag(nestedTag());
+        helper.assertTrue(!crate.getShareTag().contains("Items"), "the crate still hides its contents from the share tag");
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            new WarehouseInteractPacket(WarehouseInteractPacket.Action.EXTRACT, true, 1, crate).encode(buffer);
+            helper.assertTrue(buffer.readEnum(WarehouseInteractPacket.Action.class) == WarehouseInteractPacket.Action.EXTRACT
+                    && buffer.readBoolean() && buffer.readInt() == 1, "the request header survives");
+            helper.assertTrue(new ItemStackResourceKey(crate).equals(new ItemStackResourceKey(buffer.readItem())),
+                    "the requested crate matches the stored one");
+            helper.assertTrue(!buffer.isReadable(), "the request leaves no unread tail");
+        } finally {
+            buffer.release();
+        }
         helper.succeed();
     }
 

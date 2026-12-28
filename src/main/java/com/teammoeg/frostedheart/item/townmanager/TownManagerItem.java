@@ -20,7 +20,7 @@
 package com.teammoeg.frostedheart.item.townmanager;
 
 import com.teammoeg.frostedheart.FHNetwork;
-import com.teammoeg.frostedheart.content.town.network.TeamTownDataS2CPacket;
+import com.teammoeg.frostedheart.content.town.network.TownManagerOpenPacket;
 import com.teammoeg.frostedheart.item.FHBaseItem;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -28,8 +28,6 @@ import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
 import org.jetbrains.annotations.NotNull;
 
 public class TownManagerItem extends FHBaseItem {
@@ -37,8 +35,8 @@ public class TownManagerItem extends FHBaseItem {
         super(properties);
     }
 
-    /** Opens the loaded building whose scanned room contains the player's feet. */
-    private void openCurrentRoom(Level level, ServerPlayer player) {
+    /** Opens the loaded building whose scanned room contains the player's feet, or returns false. */
+    private boolean openCurrentRoom(Level level, ServerPlayer player) {
         var feet = player.blockPosition();
         var cell = new com.teammoeg.frostedheart.content.town.block.blockscanner.RoomPathfinder.OccupiedCell(feet, 1);
         for (var entry : com.teammoeg.frostedheart.content.town.TeamTown.from(player).getTownBuildings().entrySet()) {
@@ -58,21 +56,22 @@ public class TownManagerItem extends FHBaseItem {
                     return menu;
                 }, provider.getDisplayName());
                 net.minecraftforge.network.NetworkHooks.openScreen(player, sealProvider, pos);
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     @Override
     public @NotNull InteractionResultHolder<ItemStack> use(Level level, Player player, @NotNull InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
 
-        if (level.isClientSide) {
-            DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> TownManagerClientHelper::openScreen);
-        } else if (player instanceof ServerPlayer serverPlayer) {
-            openCurrentRoom(level, serverPlayer);
+        if (player instanceof ServerPlayer serverPlayer) {
+            // Sneaking reaches the overview from inside a room.
+            boolean overview = player.isSecondaryUseActive() || !openCurrentRoom(level, serverPlayer);
             // The standalone CUI shares the same baseline as building menus.
             com.teammoeg.frostedheart.content.town.TownSync.ensureCurrent(serverPlayer);
+            if (overview) FHNetwork.INSTANCE.sendPlayer(serverPlayer, new TownManagerOpenPacket());
         }
 
         return InteractionResultHolder.success(stack);

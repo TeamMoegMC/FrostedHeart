@@ -71,6 +71,11 @@ public class VirtualItemGridElement extends UIElement{
         return cols * 18 + 2 + 12;
     }
 
+    /** Whether the player is holding the scroll bar. */
+    public boolean isDraggingScrollBar() {
+        return isScrolling;
+    }
+
     private static final int MIN_RULED_ROWS = 3;
     private boolean compactRows;
 

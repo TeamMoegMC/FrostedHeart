@@ -45,7 +45,9 @@ public class WaterClientEvents {
             if (mc.hitResult instanceof BlockHitResult bhr) {
                 var pos = bhr.getBlockPos();
                 if (!containsWater(pos)) {
-                    if (!containsWater(pos.relative(bhr.getDirection()))) {
+                    // Through shallow water the crosshair hits the bed; drink from the block in front of it.
+                    pos = pos.relative(bhr.getDirection());
+                    if (!containsWater(pos)) {
                         return;
                     }
                 }

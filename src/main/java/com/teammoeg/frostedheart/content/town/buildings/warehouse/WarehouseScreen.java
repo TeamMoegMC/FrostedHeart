@@ -144,6 +144,11 @@ public class WarehouseScreen extends NoticeBoardBuildingScreen<WarehouseMenu> {
     }
 
     @Override
+    protected boolean isDragging() {
+        return grid != null && grid.isDraggingScrollBar();
+    }
+
+    @Override
     protected long dataSerial() {
         TownOperationalStatus status = TownOperationalStatusClientCache.get();
         return status == null ? 0 : status.serverGameTime();

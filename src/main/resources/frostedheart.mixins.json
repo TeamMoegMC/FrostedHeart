@@ -97,7 +97,6 @@
     "minecraft.temperature.CowMixin",
     "minecraft.temperature.EntityMixin_ThinIceLanding",
     "minecraft.temperature.FallingBlockEntityMixin_Icicle",
-    "minecraft.temperature.MagmaBlockMixin",
     "minecraft.temperature.MooshroomMixin",
     "minecraft.temperature.MushroomBlockMixin",
     "minecraft.temperature.PigMixin",

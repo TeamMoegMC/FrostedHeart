@@ -28,6 +28,7 @@ import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.content.climate.thermal.mesh.MaterialSample;
+import com.teammoeg.frostedheart.content.climate.WorldTemperature;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.thermal.profile.minecraft.MinecraftThermalProfiles;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.input.MinecraftPhaseController;
@@ -103,6 +104,10 @@ public final class ThermalTransitionDataGameTests {
             for (boolean hot : new boolean[]{true, false}) {
                 var definition = hot ? data.heating() : data.cooling();
                 var edge = hot ? law.heating() : law.cooling();
+                if (!hot && MinecraftThermalProfiles.coolsByAmbientChance(state)) {
+                    helper.assertTrue(definition != null && edge == null, "ambient cooling stays out of the energy law: " + state);
+                    continue;
+                }
                 helper.assertTrue((definition == null) == (edge == null), "only explicit directions compile: " + state);
                 if (edge == null) continue;
                 helper.assertTrue(edge.heating() == hot, "latent energy has the declared sign: " + state);
@@ -254,9 +259,9 @@ public final class ThermalTransitionDataGameTests {
                 "source lava retains the declared height and basalt target");
         double[] expected = {0, .02, .05, .10, .20, .30, .30};
         for (int i = 0; i < expected.length; i++)
-            near(helper, expected[i], MinecraftPhaseController.lavaCoolingChance(-20 * i), "ambient band " + i);
-        near(helper, .01, MinecraftPhaseController.lavaCoolingChance(-10), "intermediate temperatures interpolate");
-        near(helper, 0, MinecraftPhaseController.lavaCoolingChance(15), "warm surroundings prevent cooling");
+            near(helper, expected[i], MinecraftPhaseController.ambientCoolingChance(-20 * i), "ambient band " + i);
+        near(helper, .01, MinecraftPhaseController.ambientCoolingChance(-10), "intermediate temperatures interpolate");
+        near(helper, 0, MinecraftPhaseController.ambientCoolingChance(15), "warm surroundings prevent cooling");
 
         var anchor = helper.absolutePos(new BlockPos(2, 2, 2));
         var pos = new BlockPos(anchor.getX(), -55, anchor.getZ());
@@ -304,6 +309,94 @@ public final class ThermalTransitionDataGameTests {
         helper.assertTrue(MinecraftThermalProfiles.materialLaw(Blocks.WATER.defaultBlockState()).cooling() != null,
                 "sampling policy must not remove water's physical freezing law");
         helper.succeed();
+    }
+
+    /** A placed magma block starts at the natural temperature, so only the chance by air temperature may cool it. */
+    @GameTest(template = "phase0a_empty", batch = "thermal_fresh_magma", timeoutTicks = 100)
+    public static void magmaCoolsByChanceInColdAir(GameTestHelper helper) {
+        var level = helper.getLevel();
+        MinecraftThermalInput.closeActiveLevel(level);
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        var magma = Blocks.MAGMA_BLOCK.defaultBlockState();
+        var cooled = com.teammoeg.frostedheart.bootstrap.common.FHBlocks.COOLED_MAGMA_BLOCK.get().defaultBlockState();
+        var definition = StateTransitionData.getData(magma).cooling();
+        helper.assertTrue(definition != null && definition.target() == cooled, "the recipe names the cooled block");
+        var law = MinecraftThermalProfiles.materialLaw(magma);
+        near(helper, 800, law.heating().transitionTemperatureC(), "magma still melts to lava");
+
+        pinSurroundings(helper, pos, -30);
+        int changed = 0;
+        for (int placed = 0; placed < 200; placed++) {
+            level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(pos, magma);
+            if (magmaAttempts(level, pos, 1) == 1) changed++;
+        }
+        helper.assertTrue(changed < 40, "3.5% of fresh blocks may cool on their first sample at -30 C, not " + changed + " of 200");
+
+        pinSurroundings(helper, pos, 5);
+        level.setBlockAndUpdate(pos, magma);
+        helper.assertTrue(magmaAttempts(level, pos, 200) == 0, "magma must not cool above freezing");
+
+        pinSurroundings(helper, pos, -100);
+        level.setBlock(pos.east(), Blocks.LAVA.defaultBlockState(), 2);
+        helper.assertTrue(magmaAttempts(level, pos, 200) == 0, "magma beside lava must not cool");
+        level.setBlock(pos.east(), Blocks.AIR.defaultBlockState(), 2);
+        helper.assertTrue(magmaAttempts(level, pos, 200) > 0 && level.getBlockState(pos) == cooled, "magma must cool in cold air");
+        level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+        helper.succeed();
+    }
+
+    /** Magma that a heat source has warmed keeps that heat: too hot, it does not cool, and cooling loses none of it. */
+    @GameTest(template = "phase0a_empty", batch = "thermal_fresh_magma", timeoutTicks = 100)
+    public static void heatedMagmaKeepsItsTemperature(GameTestHelper helper) {
+        var level = helper.getLevel();
+        MinecraftThermalInput.closeActiveLevel(level);
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        var attachment = (com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.MinecraftThermalChunkAttachment)
+                (Object) level.getChunkAt(pos);
+        var previous = attachment.frostedheart$getDormantThermalState();
+        try {
+            pinSurroundings(helper, pos, -100);
+            for (double bodyC : new double[]{500, 200}) {
+                attachment.frostedheart$setDormantThermalState(null);
+                level.setBlockAndUpdate(pos, Blocks.MAGMA_BLOCK.defaultBlockState());
+                int section = pos.getY() >> 4;
+                var stored = new com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.DormantChunkThermalState(section, 1);
+                stored.replaceMaterials(section, ThermalStoredFixtureSupport.storedBrick(helper, pos, bodyC));
+                attachment.frostedheart$setDormantThermalState(stored);
+                int attempts = magmaAttempts(level, pos, 200);
+                helper.assertTrue(bodyC > 300 ? attempts == 0 : attempts > 0,
+                        "magma at " + bodyC + " C against the 300 C cooling temperature: changed at sample " + attempts);
+                var sample = new MaterialSample();
+                helper.assertTrue(MinecraftThermalInput.sampleMaterialTemperature(level, pos, sample), "the body keeps its record");
+                near(helper, bodyC, sample.temperatureC(), "body temperature after sampling " + level.getBlockState(pos));
+            }
+        } finally {
+            attachment.frostedheart$setDormantThermalState(previous);
+            level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+        }
+        helper.succeed();
+    }
+
+    private static void pinSurroundings(GameTestHelper helper, BlockPos pos, float temperatureC) {
+        com.teammoeg.frostedheart.gametest.thermal.NaturalClimatePin.pin(helper.getLevel(), pos, temperatureC);
+        double sampled = WorldTemperature.getTempAtBlock(helper.getLevel(), pos, WorldTemperature.BlockTemperatureUse.SURROUNDINGS);
+        helper.assertTrue(Math.abs(sampled - temperatureC) < 1, "surroundings pinned to " + temperatureC + " read " + sampled);
+    }
+
+    /** Samples the block until it stops being magma. Returns that sample's number, or 0 if it never changed. */
+    private static int magmaAttempts(ServerLevel level, BlockPos pos, int limit) {
+        var chunk = level.getChunkAt(pos);
+        for (int attempt = 1; attempt <= limit; attempt++) {
+            MinecraftThermalInput.tryMaterialPhaseAtRandomTick(level, chunk, pos, level.getBlockState(pos));
+            if (!level.getBlockState(pos).is(Blocks.MAGMA_BLOCK)) return attempt;
+        }
+        return 0;
+    }
+
+    @net.minecraft.gametest.framework.AfterBatch(batch = "thermal_fresh_magma")
+    public static void releaseMagmaClimate(ServerLevel level) {
+        com.teammoeg.frostedheart.gametest.thermal.NaturalClimatePin.release(level);
     }
 
     @GameTest(template = "phase0a_empty", batch = "thermal_water_surface_tick", timeoutTicks = 100)

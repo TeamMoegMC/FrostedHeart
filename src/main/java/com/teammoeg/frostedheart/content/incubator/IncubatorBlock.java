@@ -34,6 +34,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.Containers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.level.Level;
@@ -67,6 +68,15 @@ public class IncubatorBlock extends CGuiBlock {
         if (FluidUtil.interactWithFluidHandler(player, hand, world, pos, hit.getDirection()))
             return InteractionResult.SUCCESS;
         return super.use(state, world, pos, player, hand, hit);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
+        if (!state.is(newState.getBlock()) && level.getBlockEntity(pos) instanceof IncubatorTileEntity incubator) {
+            Containers.dropContents(level, pos, incubator.getInventory());
+        }
+        super.onRemove(state, level, pos, newState, isMoving);
     }
 
 	@Override

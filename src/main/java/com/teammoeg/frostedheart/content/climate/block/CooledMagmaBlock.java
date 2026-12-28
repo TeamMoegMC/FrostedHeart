@@ -54,7 +54,7 @@ public class CooledMagmaBlock extends Block {
         level.scheduleTick(pos, this, HEATING_CHECK_INTERVAL);
 
         // Check for cooling condition
-        if (frostedHeart$isTouchingLava(level, pos)) {
+        if (isTouchingLava(level, pos)) {
             // Check temperature condition (you may want additional conditions)
             if (random.nextFloat() < HEATING_CHANCE) {
                 // Transform to cooled magma block
@@ -75,7 +75,7 @@ public class CooledMagmaBlock extends Block {
     /**
      * Helper method to check if a block is touching lava on any side
      */
-    private boolean frostedHeart$isTouchingLava(Level level, BlockPos pos) {
+    public static boolean isTouchingLava(Level level, BlockPos pos) {
         for (Direction dir : Direction.values()) {
             BlockPos neighborPos = pos.relative(dir);
             BlockState neighborState = level.getBlockState(neighborPos);

@@ -503,7 +503,8 @@ The effect shows its icon but no particles (verified 2026-12-26 by GameTest); an
 older saved instance that still has particles is replaced on the next update.
 Iron plus full hay/wool is approximately 9.7515; hide plus wool 9.3555; hide plus
 rabbit 13.518; reversed rabbit plus hide 15.75 (one lining glove,
-using the inner set glove and an empty main hand; hands cannot wear two lining gloves); polar bear alone 11.2.
+using the inner set glove; hands cannot wear two lining gloves); polar bear alone 11.2.
+Held items are not a clothing layer: they change neither the gloves' weight nor their protection.
 
 Direct severe-exposure injury uses `getExposureTemperatureC` and clothing
 transmission, preserving the ±100/150/200/250°C bands. The expected hit count

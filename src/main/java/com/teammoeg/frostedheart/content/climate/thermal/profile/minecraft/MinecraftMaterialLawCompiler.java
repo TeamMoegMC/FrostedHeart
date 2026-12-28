@@ -64,7 +64,8 @@ final class MinecraftMaterialLawCompiler {
         var base = references.get(state);
         if (base == null || data == null || !data.hasTransitions()) return base;
         return new MaterialThermalLaw(base.capacityJPerK(), base.offsetJ(),
-                compileEdge(state, base, data.heating(), true), compileEdge(state, base, data.cooling(), false));
+                compileEdge(state, base, data.heating(), true),
+                MinecraftThermalProfiles.coolsByAmbientChance(state) ? null : compileEdge(state, base, data.cooling(), false));
     }
 
     private MaterialThermalLaw.Transition compileEdge(

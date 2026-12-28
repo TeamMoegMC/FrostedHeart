@@ -582,15 +582,25 @@ flow and repeated pickup supply no heat to Air or solids and require no Brick ac
 Player surface radiation retains its separate `lavaRadiationTemperatureC` setting.
 `MaterialSectionState.decode` skips previously saved lava rows in v7 checkpoints.
 
-`MinecraftPhaseController.tryCoolLava` runs on existing climate random samples, including
+`MinecraftPhaseController.tryAmbientCooling` runs on existing climate random samples, including
 in active Bricks. Only a source above Y = −55 is eligible with shipped
 `state_transition/minecraft/lava_level_0.json`. The cooling definition supplies the
 world conditions, target and effect. The former 700°C threshold has no role in this roll.
-`lavaCoolingChance` uses `WorldTemperature.getTempAtBlock(..., SURROUNDINGS)`.
+`ambientCoolingChance` uses `WorldTemperature.getTempAtBlock(..., SURROUNDINGS)`.
 Each eligible sample has a 0%, 2%, 5%, 10%, 20% or 30% chance at 0, −20, −40,
 −60, −80 or −100°C respectively. Linear interpolation applies between points,
 with 0% above and 30% below the range. Basalt enters as an ordinary replacement
 at its natural background temperature. No heat transfers from the old lava.
+
+Magma blocks cool to `cooled_magma_block` through the same roll and the same chances
+(`MinecraftThermalProfiles.coolsByAmbientChance`). A placed block enters at the natural
+background temperature, always below its 300°C cooling temperature, so an energy edge would
+convert it on its first random tick. `MinecraftMaterialLawCompiler` therefore leaves the
+cooling edge out of the magma law. Magma has a physical body, unlike lava, which adds two rules:
+a body that a heat source has warmed above 300°C does not cool, and cooling keeps the body's
+temperature. Magma that touches lava does not cool either, because lava supplies no heat.
+Melting to lava at 800°C stays an energy edge. The reverse change is a timer in
+`CooledMagmaBlock`: one check per 24,000 ticks, 50% when lava touches the block.
 
 This contract covers declared material transitions. Cauldron drip collection and
 player ice-breaking are separate interactions and retain their existing rules.

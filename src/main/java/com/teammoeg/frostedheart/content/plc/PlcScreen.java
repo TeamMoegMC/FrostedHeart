@@ -539,7 +539,8 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
     }
 
     private void drawStatus(GuiGraphics g) {
-        g.drawString(font, title, 11, 12, 0xffe1e9ec, false);
+        // The tabs start at x = 40, so the corner carries the short name instead of the menu title.
+        g.drawString(font, "PLC", 11, 12, 0xffe1e9ec, false);
         String msg = message();
         if (tab == 0) {
             var lines = font.split(Component.literal(msg), 94);
