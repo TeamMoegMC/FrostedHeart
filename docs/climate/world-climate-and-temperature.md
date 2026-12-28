@@ -525,6 +525,8 @@ The block registry, its values and its precedence are current in [Material regis
 
 ### 天气预报器 `frostedheart:weather_forecaster`
 
+`models/block/weather_forecaster.json` 使用宽 12 像素、水平截面为十字形的白色阶梯雷达罩，罩体贴图为 16×16 的 `textures/block/weather_radome.png`。输出红石信号时，2 像素高的氧化铜外壳四面下沿的指示灯变红。
+
 温度传感器与时钟无序合成。右键打开界面，拖动同一条时间轴上的两个滑块设置相对当前气候小时的起止偏移 A、B（0 ≤ A ≤ B ≤ 48，默认 0～48，步长 1 小时，松手生效）。两端都计入，A=B 只查一个小时。输入摄氏温度后点 ✓，默认 0°C。
 
 `TemperatureSensorBlockEntity.forecast()` 每 20 tick 或设置变化时读取 `WorldClimate.getFutureTemp(int)` 的世界逐小时气温，不含局部热源。默认最高气温严格大于目标时六面输出 15，切换后最低气温严格小于目标时输出 15，否则输出 0。界面显示所选极值。模式按钮与温度传感器共用阶梯图标，上升表示最高气温，下降表示最低气温，悬停可查看输出条件和切换说明。存档用 StartHour、EndHour、TargetTemperature 和 Inverted。

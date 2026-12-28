@@ -1,7 +1,26 @@
 {
-  "parent": "frostedheart:block/temperature_sensor",
+  "parent": "minecraft:block/block",
   "textures": {
+    "steel": "minecraft:block/polished_deepslate",
     "copper": "minecraft:block/oxidized_copper",
-    "iron": "minecraft:block/lapis_block"
-  }
+    "indicator": "minecraft:block/gray_concrete",
+    "particle": "#copper",
+    "cover": "frostedheart:block/weather_radome"
+  },
+  "elements": [
+    {"from": [0, 0, 0], "to": [16, 1, 16], "faces": {"up": {"texture": "#steel"}, "down": {"texture": "#steel"}, "north": {"texture": "#steel"}, "south": {"texture": "#steel"}, "east": {"texture": "#steel"}, "west": {"texture": "#steel"}}},
+    {"from": [1, 1, 1], "to": [15, 3, 15], "faces": {"up": {"texture": "#copper"}, "down": {"texture": "#copper"}, "north": {"texture": "#copper"}, "south": {"texture": "#copper"}, "east": {"texture": "#copper"}, "west": {"texture": "#copper"}}},
+    {"from": [2, 3, 2], "to": [14, 4, 14], "faces": {"up": {"texture": "#steel"}, "down": {"texture": "#steel"}, "north": {"texture": "#steel"}, "south": {"texture": "#steel"}, "east": {"texture": "#steel"}, "west": {"texture": "#steel"}}},
+    {"from": [7, 1, 0.75], "to": [9, 2, 1], "faces": {"up": {"texture": "#indicator"}, "down": {"texture": "#indicator"}, "north": {"texture": "#indicator"}, "south": {"texture": "#indicator"}, "east": {"texture": "#indicator"}, "west": {"texture": "#indicator"}}},
+    {"from": [0.75, 1, 7], "to": [1, 2, 9], "faces": {"up": {"texture": "#indicator"}, "down": {"texture": "#indicator"}, "north": {"texture": "#indicator"}, "south": {"texture": "#indicator"}, "east": {"texture": "#indicator"}, "west": {"texture": "#indicator"}}},
+    {"from": [7, 1, 15], "to": [9, 2, 15.25], "faces": {"up": {"texture": "#indicator"}, "down": {"texture": "#indicator"}, "north": {"texture": "#indicator"}, "south": {"texture": "#indicator"}, "east": {"texture": "#indicator"}, "west": {"texture": "#indicator"}}},
+    {"from": [15, 1, 7], "to": [15.25, 2, 9], "faces": {"up": {"texture": "#indicator"}, "down": {"texture": "#indicator"}, "north": {"texture": "#indicator"}, "south": {"texture": "#indicator"}, "east": {"texture": "#indicator"}, "west": {"texture": "#indicator"}}},
+    {"from": [2, 4, 5], "to": [14, 10, 11], "faces": {"up": {"texture": "#cover"}, "down": {"texture": "#cover"}, "north": {"texture": "#cover"}, "south": {"texture": "#cover"}, "east": {"texture": "#cover"}, "west": {"texture": "#cover"}}},
+    {"from": [5, 4, 2], "to": [11, 10, 5], "faces": {"up": {"texture": "#cover"}, "down": {"texture": "#cover"}, "north": {"texture": "#cover"}, "south": {"texture": "#cover"}, "east": {"texture": "#cover"}, "west": {"texture": "#cover"}}},
+    {"from": [5, 4, 11], "to": [11, 10, 14], "faces": {"up": {"texture": "#cover"}, "down": {"texture": "#cover"}, "north": {"texture": "#cover"}, "south": {"texture": "#cover"}, "east": {"texture": "#cover"}, "west": {"texture": "#cover"}}},
+    {"from": [3, 10, 5], "to": [13, 12, 11], "faces": {"up": {"texture": "#cover"}, "down": {"texture": "#cover"}, "north": {"texture": "#cover"}, "south": {"texture": "#cover"}, "east": {"texture": "#cover"}, "west": {"texture": "#cover"}}},
+    {"from": [5, 10, 3], "to": [11, 12, 5], "faces": {"up": {"texture": "#cover"}, "down": {"texture": "#cover"}, "north": {"texture": "#cover"}, "south": {"texture": "#cover"}, "east": {"texture": "#cover"}, "west": {"texture": "#cover"}}},
+    {"from": [5, 10, 11], "to": [11, 12, 13], "faces": {"up": {"texture": "#cover"}, "down": {"texture": "#cover"}, "north": {"texture": "#cover"}, "south": {"texture": "#cover"}, "east": {"texture": "#cover"}, "west": {"texture": "#cover"}}},
+    {"from": [5, 12, 5], "to": [11, 14, 11], "faces": {"up": {"texture": "#cover"}, "down": {"texture": "#cover"}, "north": {"texture": "#cover"}, "south": {"texture": "#cover"}, "east": {"texture": "#cover"}, "west": {"texture": "#cover"}}}
+  ]
 }
