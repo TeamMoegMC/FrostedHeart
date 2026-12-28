@@ -1,0 +1,71 @@
+/*
+ * Copyright (c) 2026 TeamMoeg
+ *
+ * This file is part of Frosted Heart.
+ *
+ * Frosted Heart is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * Frosted Heart is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Frosted Heart. If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+
+package com.teammoeg.frostedheart.content.research;
+
+import com.teammoeg.chorda.dataholders.SpecialDataHolder;
+import com.teammoeg.chorda.dataholders.team.TeamDataHolder;
+import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedresearch.FRSpecialDataTypes;
+import com.teammoeg.frostedresearch.data.ResearchVariant;
+import com.teammoeg.frostedresearch.knowledge.KnowledgeProjection;
+import com.teammoeg.frostedresearch.knowledge.ResearchResult;
+import com.teammoeg.frostedresearch.knowledge.TechnologyAccessResolver;
+import net.minecraft.resources.ResourceLocation;
+
+/**
+ * The tower's numbers that a team's upgrades raise. Each key is the one a {@link ResearchResult.Prototype} names in its
+ * {@code modifiers}; amounts of several upgrades add up.
+ *
+ * <p>A team that finished the old study of the same upgrade keeps its {@link ResearchVariant}. The larger of the two
+ * counts and they are never added together, because old progress is also carried over into the new results.</p>
+ */
+public final class KnowledgeModifiers {
+    /** Added to {@code baseFuelDurationMultiplier}: how much longer one fuel item burns. */
+    public static final ResourceLocation GENERATOR_EFFICIENCY = new ResourceLocation(FHMain.MODID, "generator_efficiency");
+    /** Added to 1: heat that a tier two tower sends out for the same fuel, and the most it can send at once. */
+    public static final ResourceLocation GENERATOR_HEAT = new ResourceLocation(FHMain.MODID, "generator_heat");
+    /** Added to 1: how fast the overdrive gauge falls. */
+    public static final ResourceLocation OVERDRIVE_RECOVER = new ResourceLocation(FHMain.MODID, "overdrive_recover");
+
+    private KnowledgeModifiers() {
+    }
+
+    /** @return the team's bonus for {@link #GENERATOR_EFFICIENCY}, 0 without any upgrade */
+    public static double generatorEfficiency(SpecialDataHolder<?> team) {
+        return value(team, GENERATOR_EFFICIENCY, ResearchVariant.GENERATOR_EFFICIENCY);
+    }
+
+    /** @return the team's bonus for {@link #GENERATOR_HEAT}, 0 without any upgrade */
+    public static double generatorHeat(SpecialDataHolder<?> team) {
+        return value(team, GENERATOR_HEAT, ResearchVariant.GENERATOR_HEAT);
+    }
+
+    /** @return the team's bonus for {@link #OVERDRIVE_RECOVER}, 0 without any upgrade */
+    public static double overdriveRecover(SpecialDataHolder<?> team) {
+        return value(team, OVERDRIVE_RECOVER, ResearchVariant.OVERDRIVE_RECOVER);
+    }
+
+    private static double value(SpecialDataHolder<?> team, ResourceLocation key, ResearchVariant old) {
+        double legacy = team.getData(FRSpecialDataTypes.RESEARCH_DATA).getVariantDouble(old);
+        if (!(team instanceof TeamDataHolder holder)) return legacy;
+        KnowledgeProjection knowledge = TechnologyAccessResolver.projectKnowledge(holder);
+        return Math.max(legacy, knowledge.modifier(key));
+    }
+}

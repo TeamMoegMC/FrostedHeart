@@ -10,10 +10,9 @@
 
 The five existing `ResearchResult` payloads are reused by the independent [knowledge system](../knowledge/README.md).
 Observations, ideas, results, inbox learning, linking, notes, and hints are implemented there. This document owns the
-result/access bridge and the existing topic/prototype formats. Existing `config/fhresearches/*.json`, including
-`generator_efficiency_1` and its `generator_effi` stats effect, retain their legacy behavior. Evidence/experiment
-execution, research-institute work scheduling, and installed numerical upgrades remain outside the implemented knowledge
-core.
+result/access bridge and the existing topic/prototype formats. Existing `config/fhresearches/*.json` keep their legacy
+behavior; a `generator_effi` or `generator_heat` number they left on a team is compared with the team's
+[improvements](../knowledge/tower-upgrades.md) and the larger one counts.
 
 Five result definitions exist:
 
@@ -23,7 +22,7 @@ Five result definitions exist:
 | `design`       | `id`, nonempty `recipes`       |                      yes | recipe access                                                                                                           |
 | `construction` | `id`, nonempty `multiblocks`   |                      yes | multiblock formation access                                                                                             |
 | `procedure`    | `id`, nonempty `usable_blocks` |                      yes | right-click block access                                                                                                |
-| `prototype`    | `id`, `profile`                | yes, as result knowledge | no numerical upgrade consumer yet; the existing `/research result grant` command separately fabricates a physical shell |
+| `prototype`    | `id`, `modifiers` (knowledge results) or `profile` (compatibility topics) | yes, as result knowledge | `KnowledgeProjection#modifier` sums `modifiers`, read by `KnowledgeModifiers` for the towers; the existing `/research result grant` command separately fabricates a physical shell |
 
 Construction and Procedure are intentionally separate. Construction cannot declare `usable_blocks`; Procedure cannot declare `multiblocks`. Procedure currently means exactly the `RightClickBlock` permission already enforced by `ResearchHooks#canUseBlock`; it does not claim placement, breaking, capability, automation, maintenance, or numerical behavior.
 
@@ -210,7 +209,7 @@ owner_team: Chorda team UUID
 Every fabrication creates a new serial. `ItemHandlerHelper#giveItemToPlayer` supplies the existing
 inventory-or-nearby-drop delivery path. Uninitialized or damaged shells remain items and expose no valid identity. The
 shell has no host, socket, installation, contribution, tint, overlay, or upgrade GUI behavior. Learning a Prototype
-knowledge element does not fabricate another shell or stack numerical effects.
+knowledge element does not fabricate another shell; its `modifiers` apply to the team once.
 
 ## Command And Synchronization
 
@@ -281,7 +280,7 @@ sent.
 ## Current Limits
 
 - Topic presentation currently compiles only its icon; workflow fields are ignored.
-- Prototype profiles are identity/revision declarations only (numeric modifier consumption is deferred to M0.2).
+- Prototype profiles of the compatibility topics are identity/revision declarations only. Numbers come from the `modifiers` of knowledge results.
 - Ordinary knowledge gameplay can import result notes and learn them after satisfying independent understanding
   requirements. Full new research execution remains a separate integration; the knowledge API records starts/completions
   and preserves produced results.

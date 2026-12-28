@@ -279,7 +279,7 @@ Q_{tower}(l_T)=\begin{cases}0,&\lfloor10l_T\rfloor=0\\\lfloor10l_T\rfloor+5,&\lf
 
 - \(D_{recipe,f}\)：燃料 `f` 在 FH generator recipe 中的基础时长，单位燃料过程 tick。当前煤为 `1600`，焦煤为 `3200`。
 - \(m_{base}\)：代码中硬编码的基础燃料时长倍率，当前 `0.7`。它没有进一步物理意义；数值上意味着无研究时只获得配方时长的 70%。后续命名为 `baseFuelDurationMultiplier` 并暴露。
-- \(e_{generator}\)：`ResearchVariant.GENERATOR_EFFICIENCY` 的累计研究加成，无量纲。TWR 当前取值为 `0`、完成一级后 `0.1`、完成两级后 `0.2`。
+- \(e_{generator}\)：`KnowledgeModifiers.generatorEfficiency`，学会的[能量塔改良](../knowledge/tower-upgrades.md)之和与旧研究数值中较大的一个，无量纲。TWR 当前取值为 `0`、学会二次送风后 `0.1`、再学会炉壁保温后 `0.2`。
 - \(D_{effective,f}\)：一件燃料实际加入的燃料过程 tick。
 
 \[
@@ -342,7 +342,7 @@ R\leftarrow R-b
 | `heatBufferPerSteamLevel` | `25` | 每 1.0 蒸汽等级对应的目标网络热缓冲 |
 | `networkHeatPerFuelBatch` | `25` | 一批网络燃料换算所生成的热量；当前恰好与上一参数共用常数 25，但逻辑意义不同 |
 | `networkFuelProcessTicksPerBatch` | `8` | 生成上一批热量所需的燃料过程 tick |
-| `generatorHeatResearchBonus` | `0` 或 `0.2` | `ResearchVariant.GENERATOR_HEAT` 累计研究加成 |
+| `generatorHeatResearchBonus` | `0` 或 `0.2` | `KnowledgeModifiers.generatorHeat`，来自余热回收或旧研究 |
 | `generatorEndpointMaxOutputPerTick` | `2000` | 塔热端点每 tick 最大输出 |
 | `generatorEndpointCapacity` | `8000` | 当前 provider 端点内部容量 |
 | `radiatorHeatIntakePerTick` | `4` | 加热器端点每 tick 最大输入，也是激活时尝试消耗量 |
@@ -358,7 +358,7 @@ R\leftarrow R-b
 - \(C_{network}\)：本次补充需要额外消耗的燃料过程 tick。
 
 \[
-P_{target}=s\cdot heatBufferPerSteamLevel
+P_{target}=s\cdot heatBufferPerSteamLevel\cdot(1+e_{heat})
 \]
 
 \[
@@ -369,7 +369,7 @@ C_{network}=\left\lfloor
 \right\rfloor
 \]
 
-研究加成的效果是：同样的缓冲缺口需要更少燃料过程 tick。
+加成同时抬高目标和每个过程 tick 买到的热。满负荷的塔用同样的燃料每 tick 多送两成热；没用满的塔补同样的缺口，用的燃料更少。目标随加成升高是 2026-12-28 改的，之前固定为 25，满负荷时反而送不满。
 
 ### 5.4 T2 网络实际结算
 

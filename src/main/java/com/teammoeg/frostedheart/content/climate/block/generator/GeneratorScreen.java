@@ -295,6 +295,12 @@ public class GeneratorScreen<R extends GeneratorState, T extends GeneratorLogic<
 				addLine.accept(Lang.translateGui("generator.steam.fulfilled"));
 			}
 		}
+		if (isMouseIn(mouseX, mouseY, generatorPos.getX(), generatorPos.getY(), 24, 48)) {
+			if (menu.fuelBonus.getValue() > 0)
+				addLine.accept(Lang.translateGui("generator.fuel_bonus", menu.fuelBonus.getValue()));
+			if (menu.getTank() != null && menu.heatBonus.getValue() > 0)
+				addLine.accept(Lang.translateGui("generator.heat_bonus", menu.heatBonus.getValue()));
+		}
 		if (isMouseIn(mouseX, mouseY, 75, 116, 26, 18)) {
 			costStr.forEach(addLine);
 			isUpgradeHovered = true;

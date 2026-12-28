@@ -108,9 +108,10 @@ public final class ResultIcons {
     }
 
     private static ItemStack prototype(ResearchResult.Prototype prototype) {
-        var profile = ResearchResultCatalog.current().profile(prototype.profile());
-        if (profile == null) return ItemStack.EMPTY;
-        return FRContents.Items.UPGRADE_PROTOTYPE.get().create(prototype.profile(), profile.revision(), new UUID(0, 0));
+        return prototype.profile().map(id -> {
+            var profile = ResearchResultCatalog.current().profile(id);
+            return profile == null ? null : FRContents.Items.UPGRADE_PROTOTYPE.get().create(id, profile.revision(), new UUID(0, 0));
+        }).orElse(ItemStack.EMPTY);
     }
 
     private static ItemStack block(ResourceLocation id) {

@@ -32,6 +32,7 @@ import com.teammoeg.frostedheart.content.climate.block.generator.GeneratorRecipe
 import com.teammoeg.frostedheart.content.climate.block.generator.t1.T1GeneratorState;
 import com.teammoeg.frostedheart.content.climate.block.generator.t2.T2GeneratorState;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WeatherForecast;
+import com.teammoeg.frostedheart.content.research.KnowledgeModifiers;
 import com.teammoeg.frostedheart.content.town.TeamTown;
 import com.teammoeg.frostedheart.content.town.building.AbstractTownBuilding;
 import com.teammoeg.frostedheart.content.town.building.ITownTemperatureBuilding;
@@ -41,8 +42,6 @@ import com.teammoeg.frostedheart.content.town.resident.Resident;
 import com.teammoeg.frostedheart.content.town.resource.ItemResourceType;
 import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
-import com.teammoeg.frostedresearch.FRSpecialDataTypes;
-import com.teammoeg.frostedresearch.data.ResearchVariant;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -201,8 +200,7 @@ public final class TownOperationalStatusProvider {
     ) {
         if (generator == null) return TownOperationalStatus.Metric.unavailable();
         List<GeneratorRecipe> recipes = CUtils.filterRecipes(world.getRecipeManager(), GeneratorRecipe.TYPE);
-        double researchBonus = teamData.getData(FRSpecialDataTypes.RESEARCH_DATA)
-                .getVariantDouble(ResearchVariant.GENERATOR_EFFICIENCY);
+        double researchBonus = KnowledgeModifiers.generatorEfficiency(teamData);
         double baseMultiplier = FHConfig.SERVER.TOWN.GENERATOR_T1.baseFuelDurationMultiplier.get();
         List<TownOperationalStatusModel.FuelStock> stocks = new ArrayList<>();
 

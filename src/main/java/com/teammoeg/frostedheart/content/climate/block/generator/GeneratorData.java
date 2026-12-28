@@ -38,9 +38,8 @@ import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalAnalyticFi
 import com.teammoeg.frostedheart.content.climate.thermal.field.ThermalFieldKey;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftGameplayFields;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
+import com.teammoeg.frostedheart.content.research.KnowledgeModifiers;
 import com.teammoeg.frostedheart.content.town.observation.TownSignalEvent;
-import com.teammoeg.frostedresearch.FRSpecialDataTypes;
-import com.teammoeg.frostedresearch.data.ResearchVariant;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -248,8 +247,7 @@ public class GeneratorData implements SpecialData {
     }
 
     protected double getEfficiencyResearchBonus(SpecialDataHolder<?> teamData) {
-        return teamData.getData(FRSpecialDataTypes.RESEARCH_DATA)
-                .getVariantDouble(ResearchVariant.GENERATOR_EFFICIENCY);
+        return KnowledgeModifiers.generatorEfficiency(teamData);
     }
 
 	public GeneratorRecipe getRecipe(Level w,ItemStack stack) {
@@ -342,7 +340,7 @@ public class GeneratorData implements SpecialData {
         int lastOverdrive=overdriveLevel;
         if (isBroken)
             return false;
-        overdriveLevel -= 5 * ticks * (teamData.getData(FRSpecialDataTypes.RESEARCH_DATA).getVariantDouble(ResearchVariant.OVERDRIVE_RECOVER) + 1);
+        overdriveLevel -= 5 * ticks * (KnowledgeModifiers.overdriveRecover(teamData) + 1);
 
         boolean paidBase = false;
         
@@ -386,12 +384,16 @@ public class GeneratorData implements SpecialData {
         }
     }
 
-    /** Buys only missing pressure in a live T2 outlet, separately from its already settled base burn. */
+    /**
+     * Buys only missing pressure in a live T2 outlet, separately from its already settled base burn. A heat upgrade raises
+     * what one process tick buys and what the outlet holds alike, so a tower at full load burns no more and sends more.
+     */
     public float buyOutletHeat(Level world, SpecialDataHolder<?> team, float remainingHeat) {
         if (!isActive || !isWorking || isBroken) return 0;
-        float deficit = steamLevel * 25F - remainingHeat;
+        double efficiency = getHeatEfficiency(team);
+        double deficit = steamLevel * 25D * efficiency - remainingHeat;
         if (deficit <= 0) return 0;
-        double heatPerProcess = getHeatEfficiency(team) * 25D / 8D;
+        double heatPerProcess = efficiency * 25D / 8D;
         int requested = Mth.floor(deficit / heatPerProcess);
         if (requested <= 0) return 0;
         loadFuelFor(world, team, requested);
@@ -420,8 +422,7 @@ public class GeneratorData implements SpecialData {
     }
 
     protected double getHeatEfficiency(SpecialDataHolder<?> teamData) {
-
-        return 1 + teamData.getData(FRSpecialDataTypes.RESEARCH_DATA).getVariantDouble(ResearchVariant.GENERATOR_HEAT);
+        return 1 + KnowledgeModifiers.generatorHeat(teamData);
     }
 
     public float getMaxTemperatureLevel() {

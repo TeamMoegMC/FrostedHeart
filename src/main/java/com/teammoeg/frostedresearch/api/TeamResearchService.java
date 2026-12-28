@@ -57,10 +57,11 @@ public final class TeamResearchService {
         TeamDataClosure<TeamKnowledgeData> closure = KnowledgeDataAPI.getData(player);
         ResearchResult result = entry.result();
         if (result instanceof ResearchResult.Prototype prototype) {
-            PrototypeProfileDefinition profile = ResearchResultCatalog.current().profile(prototype.profile());
+            ResourceLocation profileId = prototype.profile().orElse(null);
+            PrototypeProfileDefinition profile = profileId == null ? null : ResearchResultCatalog.current().profile(profileId);
             if (profile == null) return new GrantResult(Status.UNKNOWN_PROFILE, resultId, null);
             UpgradePrototypeItem item = FRContents.Items.UPGRADE_PROTOTYPE.get();
-            ItemStack stack = item.create(prototype.profile(), profile.revision(), closure.team().getId());
+            ItemStack stack = item.create(profileId, profile.revision(), closure.team().getId());
             ItemHandlerHelper.giveItemToPlayer(player, stack);
             return new GrantResult(Status.FABRICATED, resultId,
                     UpgradePrototypeItem.identity(stack).orElse(null));
@@ -129,7 +130,7 @@ public final class TeamResearchService {
         ResearchResultCatalog.ResultEntry entry = catalog.result(resultId);
         OptionalInt profileRevision = OptionalInt.empty();
         if (entry != null && entry.result() instanceof ResearchResult.Prototype prototype) {
-            PrototypeProfileDefinition profile = catalog.profile(prototype.profile());
+            PrototypeProfileDefinition profile = prototype.profile().map(catalog::profile).orElse(null);
             if (profile != null) profileRevision = OptionalInt.of(profile.revision());
         }
         return new ResultInfo(closure.team().getId(), resultId,

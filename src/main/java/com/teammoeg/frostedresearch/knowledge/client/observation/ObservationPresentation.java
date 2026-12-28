@@ -27,6 +27,7 @@ import com.teammoeg.frostedresearch.knowledge.experiment.TrialKilnVariant;
 import com.teammoeg.frostedresearch.knowledge.model.*;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.*;
 
@@ -71,9 +72,8 @@ public final class ObservationPresentation {
         if (!temperature.isEmpty()) lines.add(named("temperature", temperature));
         String lit = string(o, "block_state.lit"), open = string(o, "block_state.open");
         // A town building core is lit while steam heats it, not while a fire burns in it.
-        boolean steamHeated = !string(o, "context.town_building").isEmpty();
-        if (!lit.isEmpty()) lines.add(t(lit.equals("true") ? steamHeated ? "observation.heated" : "observation.lit"
-                : steamHeated ? "observation.unheated" : "observation.unlit"));
+        if (!lit.isEmpty()) lines.add(string(o, "context.town_building").isEmpty() ? litLine(o.object(), lit.equals("true"))
+                : t(lit.equals("true") ? "observation.heated" : "observation.unheated"));
         if (open.equals("true")) lines.add(t("observation.open"));
         String heating = string(o, "context.heating");
         if (!heating.isEmpty()) lines.add(t(heating.equals("active") ? "observation.heated" : "observation.unheated"));
@@ -81,6 +81,16 @@ public final class ObservationPresentation {
                 ? t("observation.machine_new") : t("observation.machine_runs", integer(o, "field.machine_runs")));
         if ("boiling_water".equals(string(o, "context.stew_pot"))) lines.add(t("observation.boiling_water"));
         return List.copyOf(lines);
+    }
+
+    /**
+     * What the {@code lit} state of a block meant. A block that glows without a fire brings its own pair of lines,
+     * {@code observation.lit.<namespace>.<path>} and {@code observation.unlit.<namespace>.<path>}; any other block had
+     * a fire in it.
+     */
+    private static Component litLine(ResourceLocation block, boolean lit) {
+        String key = lit ? "observation.lit" : "observation.unlit", own = key + "." + block.toLanguageKey();
+        return t(Language.getInstance().has("gui.frostedresearch.journal." + own) ? own : key);
     }
 
     /** Put the material ratio and the visible effect of firing before the general weather notes. */

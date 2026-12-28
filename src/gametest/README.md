@@ -131,6 +131,7 @@ owns the formula and units.
 The heat-network check uses `-PgameTestNamespaces=frostedheart_heat_pipe_revalidation,frostedheart_t2_pressure`.
 It covers fallback visits on real pipes, merge/removal/reconnect callbacks,
 an actual absent/reloaded adjacent chunk, and the independent T2 pressure ledger.
+`heatUpgradeSendsMoreFromTheSameFuel` compares a tower at full load with and without the heat upgrade.
 
 For infrared transport and actual GL display, run [`Scripts/run-infrared-network-e2e.py`](../../Scripts/run-infrared-network-e2e.py) with Java 17. It starts an isolated dedicated server, two rendering clients and an ordered TCP delay/rate proxy; the [infrared reference](../../docs/climate/infrared-view.md) owns its scenarios, invocation and verification limits.
 
@@ -237,8 +238,10 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 成果是搭建许可的研究使用 `frostedresearch_machine_content`（`MachineContentGameTests`），逐项检查蒸汽加热器和 [T3 的十四项研究](../../docs/knowledge/industrial-machines.md)：想法来源、研究期间借出的搭建权限、放弃后收回、别的队伍用不到、试机的判定和旧档的三种进度。它还照标注画完冲压模具和汽轮机转子两张图纸。[蒸汽加热器](../../docs/knowledge/precision-and-steam-heating.md#蒸汽加热器)另搭一台真的，从冷到热检视两次，再让研究判定。权限按多方块唯一名核对，测试服没装的模组也能查。Immersive Industry 的机器只查权限，旧档承接要等它装上才生效，所以在这里跳过。
 
+[能量塔改良与蒸汽核心](../../docs/knowledge/tower-upgrades.md)使用 `frostedresearch_tower_upgrades`（`TowerUpgradeGameTests`）。它检查想法的两种来源、塔边的场地和研究员、改良的相加和与旧数值取大、一级塔里一块煤的真实时长、城镇燃料天数、旧档承接，以及蒸汽核心配方的借出和收回。
+
 ```bash
-./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_mainline_content,frostedresearch_machine_content,frostedresearch_electron_content,frostedresearch_guidance -PgameTestDirectory=build/mainline-tests/run
+./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedresearch_mainline_content,frostedresearch_machine_content,frostedresearch_tower_upgrades,frostedresearch_electron_content,frostedresearch_guidance -PgameTestDirectory=build/mainline-tests/run
 ```
 
 自动随想用例还覆盖无手写文案时的三级提示、档案变化与读档、手写覆盖、另一个可获得的想法、并行规则及同一份记录不能重复计数。

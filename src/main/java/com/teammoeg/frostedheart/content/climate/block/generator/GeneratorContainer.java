@@ -34,6 +34,8 @@ import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.chorda.util.IERecipeUtils;
 import com.teammoeg.chorda.util.struct.LazyTickWorker;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
+import com.teammoeg.frostedheart.content.research.KnowledgeModifiers;
+import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedresearch.ResearchHooks;
 
 import blusunrize.immersiveengineering.api.IEProperties;
@@ -82,6 +84,10 @@ public abstract class GeneratorContainer<R extends GeneratorState, T extends Gen
 	public CDataSlot<Boolean> isWorking = CCustomMenuSlot.SLOT_BOOL.create(this);
 	public CDataSlot<Boolean> isOverdrive = CCustomMenuSlot.SLOT_BOOL.create(this);
 	public CDataSlot<Boolean> validStructure = CCustomMenuSlot.SLOT_BOOL.create(this);
+	/** How much longer each fuel item burns thanks to the team's upgrades, in percent. */
+	public CDataSlot<Integer> fuelBonus = CCustomMenuSlot.SLOT_INT.create(this);
+	/** How much more heat the same fuel sends out thanks to the team's upgrades, in percent. */
+	public CDataSlot<Integer> heatBonus = CCustomMenuSlot.SLOT_INT.create(this);
 	private final List<IngredientWithSize> repair = Arrays.asList(
 			new IngredientWithSize(Ingredient.of(ItemTags.create(new ResourceLocation("forge", "ingots/copper"))), 32),
 			new IngredientWithSize(Ingredient.of(ItemTags.create(new ResourceLocation("forge", "stone"))), 8));
@@ -116,6 +122,9 @@ public abstract class GeneratorContainer<R extends GeneratorState, T extends Gen
 				data.isWorking = t;
 			});
 			isOverdrive.bind(() -> data.isOverdrive, t -> data.isOverdrive = t);
+			fuelBonus.bind(() -> percent(state.getTeamData().map(KnowledgeModifiers::generatorEfficiency).orElse(0D)
+					/ FHConfig.SERVER.TOWN.GENERATOR_T1.baseFuelDurationMultiplier.get()));
+			heatBonus.bind(() -> percent(state.getTeamData().map(KnowledgeModifiers::generatorHeat).orElse(0D)));
 			/*material.bind(() -> {
 
 				if (data.isBroken)
@@ -134,6 +143,10 @@ public abstract class GeneratorContainer<R extends GeneratorState, T extends Gen
 		IItemHandler handler = state.getData(master).map(t -> t.inventory).orElseGet(() -> null);
 		createSlots(handler, inventoryPlayer);
 		updateStructureState();
+	}
+
+	private static int percent(double share) {
+		return (int) Math.round(share * 100);
 	}
 
 	public void updateStructureState() {

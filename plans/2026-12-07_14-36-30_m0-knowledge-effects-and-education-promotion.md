@@ -2,7 +2,7 @@
 
 - Time: `2026-12-07 14:36:30 -06:00`
 - Authors: 项目所有者确认 M0.1 全部细则；Antigravity（Gemini 4 Neon）实施 M0.1，M0.2 / M0.3 暂缓待续。
-- Status: `partial`（**M0.1 已完成并验证**；M0.2 与 M0.3 明确暂缓至后续评审）
+- Status: `partial`（**M0.1、M0.2 已完成并验证**；M0.3 明确暂缓至后续评审）
 - Scope: `FrostedHeart` 知识投影与权限解析（`com.teammoeg.frostedresearch.knowledge`）、客户端信息消费端（`FrostedHud`、`PlantTempStats`、`FoodNutritionStats`、`FHKeyHandler` / `InfraredViewRenderer` / `FHRequestInfraredViewDataSyncPacket`）、能量塔与状态预测（`GeneratorData`、`TownOperationalStatusProvider`）、城镇研究所与居民持久化/界面（`Resident`、`ResearchInstituteDailyModel`、`TownResearchSettlement`、`InstituteViewPresenter`、`TownModelParameters`、`FHConfig`）。
 - Related: [研究—城镇大闭环总路线图](2026-12-07_00-43-52_research-town-closed-loop-roadmap.md) · [技术权限与成果](../docs/research/results-and-access.md) · [城镇数值模型](../docs/town/town-model.md) · [玩家与居民营养](../docs/nutrition/nutrition-player-resident.md) · [作物温度与肥料](../docs/climate/crop-fertilization.md) · [红外视图](../docs/climate/infrared-view.md)
 
@@ -149,4 +149,9 @@
   - `frostedheart` 实现 `KnowledgeViews` / `ClientKnowledgeViews` 并接入四大消费端：天气预报去旧 `HAS_FORECAST` 门禁 + 1/3/5 天分级裁剪与方案 A 霜雾遮罩、作物耐寒通配/标签/单方块系列与田间定性保底、食物营养定性分级与住宅四通道缺口诊断/仓库推荐菜单、红外热成像 8/16/32/64 四档平滑半径（`FHConfig.SERVER.INFRARED_VIEW`）；未声明视野默认保持原样。
   - 验证：`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_knowledge_views,frostedresearch,frostedresearch_knowledge_login,frostedresearch_locked_hints -PgameTestDirectory=build/m0-1-views-gametest` **24/24 全通过**（`BUILD SUCCESSFUL`）；同时 `TownUiGameTests#houseViewSpeaksPlainlyInEveryState` 通过。
   - 文档与日记同步：`docs/research/results-and-access.md`、`docs/knowledge/state-and-api.md`、`docs/climate/crop-fertilization.md`、`docs/climate/infrared-view.md`、`src/gametest/README.md` 与 `diary/2026-12-07_16-33-00_m0-1-finding-views-and-info-locks.md`。
-- **M0.2 / M0.3**：按项目所有者要求暂缓，待后续拍板再实施。
+- **M0.2（2026-12-28 完成，Claude Code / Claude Opus 5.6）**：项目所有者在[剩余研究迁移方案](2026-12-26_23-10-09_remaining-research-migration-mainline-first.md#已确认的决定)里确认，随第六批实施。
+  - 数值直接写在 `ResearchResult.Prototype#modifiers`，没有动 `PrototypeProfileDefinition`；`KnowledgeProjection#modifier` 给出本队各项改良之和，`KnowledgeModifiers` 再与旧 `ResearchVariant` 取较大者。
+  - 只接了草案首批的三个键。城镇生产类的键没有埋，等有研究要用时再加。
+  - 二级塔的产热加成同时抬高塔口的上限，满负荷的塔也能多送，草案里没有写到。
+  - 行为与检查见[能量塔改良与蒸汽核心](../docs/knowledge/tower-upgrades.md)。
+- **M0.3**：按项目所有者要求暂缓，待后续拍板再实施。

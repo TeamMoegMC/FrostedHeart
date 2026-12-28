@@ -1,7 +1,7 @@
 # 旧研究目录与新项目衔接
 
 - Status: `Verified`（目录与现行替换映射）
-- Last verified: `2026-12-28`（粉碎轮至 T3 工业机器）
+- Last verified: `2026-12-28`（粉碎轮至 T3 工业机器、能量塔改良）
 - Scope: TWR 旧研究的当前处置、旧存档承接与验证边界。
 - Code anchors: [LegacyResearchBridge](../../src/main/java/com/teammoeg/frostedresearch/knowledge/LegacyResearchBridge.java)、[TeamResearchData](../../src/main/java/com/teammoeg/frostedresearch/data/TeamResearchData.java)、[KnowledgeService](../../src/main/java/com/teammoeg/frostedresearch/knowledge/KnowledgeService.java)。
 
@@ -53,8 +53,14 @@
 | crusher、sawmill | the_winter_rescue:crushing_and_sawing | 300abf6dd77f4079→crusher_construction，f18bfec4c4454459→sawmill_construction |
 | arc_furnace | the_winter_rescue:arc_furnace | d98ea7faad0f4a5d→arc_furnace_construction |
 | auto_workbench | the_winter_rescue:auto_workbench | 2942779bc1684ae8→auto_workbench_construction |
+| generator_efficiency_1 | the_winter_rescue:generator_air_supply | a6e3c0fcab7f4839→generator_air_supply，效率 +0.1 |
+| generator_efficiency_2 | the_winter_rescue:generator_insulation | 6e7419551dce4fec→generator_insulation，效率再 +0.1 |
+| generator_heat_1 | the_winter_rescue:generator_heat_recovery | 64580f6865d14082→generator_heat_recovery，送进热网的热 +0.2 |
+| stering_generator | the_winter_rescue:steam_core | 260547b9b7d048a4→steam_core_design。附送的蒸汽核心在旧档案领取 |
 
 两项旧研究合成一个新项目时，两项都完成过才算新项目完成。只完成过一项的队伍得到那一台机器和新项目的想法，例如旧档只做过工业挤压，就直接会搭挤压机，发酵机从「挤压与发酵」取得。
+
+能量塔的三项升级接成改良成果。旧研究写进队伍记录的数值还在，塔取新旧两边较大的一个，不相加，见[数值怎样算](../knowledge/tower-upgrades.md#数值怎样算)。
 
 一个旧项目拆成多项研究时，如果旧档已领取主项目映射的全部效果，且主项目的所有成果仍有效，`LegacyResearchBridge.isPrerequisiteCompleted` 允许继续后继研究。这种情况只取得后继资格，仍保留旧项目原有的完成状态。只领取机械手或动力臂的队伍须另行取得电子管设计。伺服控制没有同名旧研究，用 `import_only` 接收 `electromagnetics` 的小型马达和 `assembly_line` 的伺服器控制器。完成过其中一项的队伍直接拥有小型马达设计，跳过伺服控制。
 
@@ -96,10 +102,10 @@
 | `fermenter` | 由挤压与发酵新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/fermenter.json) |
 | `fluid_transport` | 由新流体运输项目接替 | [现行流程](../knowledge/fluid-transport.md) · [旧定义](../../../TheWinterRescue/config/fhresearches/fluid_transport.json) |
 | `gain_experience` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/gain_experience.json) |
-| `generator_efficiency_1` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/generator_efficiency_1.json) |
-| `generator_efficiency_2` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/generator_efficiency_2.json) |
-| `generator_heat_1` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/generator_heat_1.json) |
-| `generator_regain` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/generator_regain.json) |
+| `generator_efficiency_1` | 由二次送风接替 | [现行流程](../knowledge/tower-upgrades.md) · [原定义](../../../TheWinterRescue/config/fhresearches/generator_efficiency_1.json) |
+| `generator_efficiency_2` | 由炉壁保温接替 | [现行流程](../knowledge/tower-upgrades.md) · [原定义](../../../TheWinterRescue/config/fhresearches/generator_efficiency_2.json) |
+| `generator_heat_1` | 由余热回收接替 | [现行流程](../knowledge/tower-upgrades.md) · [原定义](../../../TheWinterRescue/config/fhresearches/generator_heat_1.json) |
+| `generator_regain` | 改成公开配方 `the_winter_rescue:energy_core` | [能量核心](../knowledge/tower-upgrades.md#能量核心) · [原定义](../../../TheWinterRescue/config/fhresearches/generator_regain.json) |
 | `generator_T1` | 接续为阶段研究，保留塔芯配方、搭建权限和核心奖励 | [能量核心再利用](../knowledge/generator-t1.md) · [原定义](../../../TheWinterRescue/config/fhresearches/generator_T1.json) |
 | `generator_T2` | [蒸汽能量塔](../knowledge/generator-t2.md) | [新项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/generator_t2.json) |
 | `geology_understanding` | 由探矿镐使用研究接替 | [正式流程](../knowledge/prospecting.md) |
@@ -139,7 +145,7 @@
 | `steam_heater` | 由蒸汽加热器新项目接替 | [现行流程](../knowledge/precision-and-steam-heating.md#蒸汽加热器) · [原定义](../../../TheWinterRescue/config/fhresearches/steam_heater.json) |
 | `steam_powerd` | [蒸汽动力](../knowledge/steam-power.md) | [新项目](../../../TheWinterRescue/kubejs/data/the_winter_rescue/frostedresearch/knowledge/projects/steam_powerd.json) |
 | `steam_turbine` | 由工业蒸汽轮机新项目接替 | [现行流程](../knowledge/industrial-machines.md) · [原定义](../../../TheWinterRescue/config/fhresearches/steam_turbine.json) |
-| `stering_generator` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/stering_generator.json) |
+| `stering_generator` | 由蒸汽核心接替 | [现行流程](../knowledge/tower-upgrades.md#蒸汽核心) · [原定义](../../../TheWinterRescue/config/fhresearches/stering_generator.json) |
 | `storage_bucket` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/storage_bucket.json) |
 | `storage_drawers` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/storage_drawers.json) |
 | `tetra` | 沿用原研究 | [原定义](../../../TheWinterRescue/config/fhresearches/tetra.json) |

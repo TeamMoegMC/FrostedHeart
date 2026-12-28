@@ -30,6 +30,8 @@ import com.teammoeg.frostedheart.content.climate.block.generator.t2.T2GeneratorS
 import com.teammoeg.frostedheart.content.steamenergy.HeatEndpoint;
 import com.teammoeg.frostedheart.content.steamenergy.HeatNetwork;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
+import com.teammoeg.frostedresearch.FRSpecialDataTypes;
+import com.teammoeg.frostedresearch.data.ResearchVariant;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -42,7 +44,10 @@ import net.minecraft.world.level.Level;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
-/** Real town/base settlement, T2 state, recipe, and native network. The station sink continuously drains 5 heat/tick. */
+/**
+ * Real town/base settlement, T2 state, recipe, and native network. The station sink continuously drains 5 heat/tick unless a
+ * test asks for more.
+ */
 @GameTestHolder("frostedheart_t2_pressure")
 @PrefixGameTestTemplate(false)
 public final class T2PressureGameTests {
@@ -55,7 +60,8 @@ public final class T2PressureGameTests {
         final ServerLevel level;
         final BlockPos master;
         final TeamDataHolder team = new TeamDataHolder(UUID.randomUUID(), null);
-        final HeatEndpoint station = HeatEndpoint.consumer(-10, 5);
+        final int demand;
+        final HeatEndpoint station;
         final HeatNetwork network = new HeatNetwork();
         T2GeneratorState tower;
         GeneratorData data;
@@ -63,6 +69,12 @@ public final class T2PressureGameTests {
         int baseSpent;
 
         Rig(GameTestHelper h, int process) {
+            this(h, process, 5);
+        }
+
+        Rig(GameTestHelper h, int process, int demand) {
+            this.demand = demand;
+            station = HeatEndpoint.consumer(-10, demand);
             level = h.getLevel();
             master = h.absolutePos(BlockPos.ZERO);
             data = team.getData(FHSpecialDataTypes.GENERATOR_DATA);
@@ -86,7 +98,7 @@ public final class T2PressureGameTests {
             // Production T2GeneratorLogic: network extracts/returns actual unused pressure BEFORE GeneratorState.tickData.
             network.tick(level);
             tower.tickData(level, master);
-            delivered += station.drainHeat(5);
+            delivered += station.drainHeat(demand);
         }
 
         void town() {
@@ -270,6 +282,31 @@ public final class T2PressureGameTests {
                     near(h, 15, r.delivered, "only one legacy balance was delivered");
                     h.succeed();
                 }
+            });
+        }
+    }
+
+    /**
+     * A heat upgrade sends a fifth more from the same fuel, also at full load, where the outlet itself is the limit. Without
+     * demand it costs nothing more.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 60)
+    public static void heatUpgradeSendsMoreFromTheSameFuel(GameTestHelper h) {
+        Rig plain = new Rig(h, 4000, 60), better = new Rig(h, 4000, 60), idle = new Rig(h, 4000, 60);
+        for (Rig r : List.of(better, idle))
+            r.team.getData(FRSpecialDataTypes.RESEARCH_DATA).putVariantDouble(ResearchVariant.GENERATOR_HEAT, .2);
+        idle.network.setEndpoints(List.of(idle.tower.endpoint));
+        for (int i = 1; i <= 20; i++) {
+            final int tick = i;
+            h.runAfterDelay(i, () -> {
+                for (Rig r : List.of(plain, better, idle)) r.step();
+                h.assertTrue(plain.data.process == 4000 - 9 * tick && better.data.process == plain.data.process,
+                        "one base tick and eight for pressure either way, tick " + tick + ": " + plain.data.process + " and " + better.data.process);
+                near(h, 25 * tick, plain.allHeat(), "a plain tower sends 25 a tick, tick " + tick);
+                near(h, 30 * tick, better.allHeat(), "a better one sends 30, tick " + tick);
+                near(h, 30, idle.tower.endpoint.getHeat(), "an idle outlet stays full");
+                h.assertTrue(idle.data.process == 4000 - 8 - tick, "an idle outlet buys only once");
+                if (tick == 20) h.succeed();
             });
         }
     }

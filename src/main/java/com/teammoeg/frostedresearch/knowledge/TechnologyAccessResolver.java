@@ -64,15 +64,19 @@ public final class TechnologyAccessResolver {
     public static KnowledgeProjection projectKnowledge(TeamKnowledgeData data) {
         Set<ResourceLocation> managedViews = collectManagedViews();
         List<KnowledgeProjection.FindingEntry> findings = new ArrayList<>();
+        Map<ResourceLocation, Double> modifiers = new LinkedHashMap<>();
         if (data != null) {
             for (var acquired : data.archive().entries().keySet()) {
                 if (acquired.kind() != com.teammoeg.frostedresearch.knowledge.model.KnowledgeKey.Kind.RESULT) continue;
                 ResourceLocation resultId = new ResourceLocation(acquired.id());
-                if (KnowledgeAvailability.result(resultId) instanceof ResearchResult.Finding finding)
+                ResearchResult result = KnowledgeAvailability.result(resultId);
+                if (result instanceof ResearchResult.Finding finding)
                     findings.add(new KnowledgeProjection.FindingEntry(finding.id(), finding.views(), resultSource(finding)));
+                else if (result instanceof ResearchResult.Prototype prototype)
+                    prototype.modifiers().forEach((key, amount) -> modifiers.merge(key, amount, Double::sum));
             }
         }
-        return new KnowledgeProjection(findings, managedViews);
+        return new KnowledgeProjection(findings, managedViews, modifiers);
     }
 
     private static Set<ResourceLocation> collectManagedViews() {

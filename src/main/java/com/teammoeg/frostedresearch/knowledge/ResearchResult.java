@@ -30,6 +30,8 @@ import com.mojang.datafixers.util.Pair;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 /** Stable, data-authored outcomes produced by the generative research system. */
 public sealed interface ResearchResult permits ResearchResult.Finding, ResearchResult.Design,
@@ -176,11 +178,27 @@ public sealed interface ResearchResult permits ResearchResult.Finding, ResearchR
         }
     }
 
-    record Prototype(ResourceLocation id, ResourceLocation profile) implements ResearchResult {
+    /**
+     * An improvement to something the team already has. Once learned it raises each number named in {@code modifiers} by
+     * its amount, for the whole team; the machine that owns the number reads the sum from {@link KnowledgeProjection}.
+     * A {@code profile} belongs to the compatibility topics, which hand out a prototype item instead.
+     */
+    record Prototype(ResourceLocation id, Optional<ResourceLocation> profile,
+                     Map<ResourceLocation, Double> modifiers) implements ResearchResult {
         static final MapCodec<Prototype> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
                 ResourceLocation.CODEC.fieldOf("id").forGetter(Prototype::id),
-                ResourceLocation.CODEC.fieldOf("profile").forGetter(Prototype::profile)
+                ResourceLocation.CODEC.optionalFieldOf("profile").forGetter(Prototype::profile),
+                Codec.unboundedMap(ResourceLocation.CODEC, Codec.doubleRange(0, 100)).optionalFieldOf("modifiers", Map.of())
+                        .forGetter(Prototype::modifiers)
         ).apply(instance, Prototype::new));
+
+        public Prototype(ResourceLocation id, ResourceLocation profile) {
+            this(id, Optional.of(profile), Map.of());
+        }
+
+        public Prototype {
+            modifiers = Map.copyOf(modifiers);
+        }
 
         @Override
         public ResultType type() {

@@ -157,6 +157,8 @@ public final class KnowledgeDefinitions {
         });
         s.results.forEach((id, result) -> {
             if (!id.equals(result.result().id())) errors.add(id + ": embedded result id must equal resource path");
+            if (result.result() instanceof ResearchResult.Prototype prototype && prototype.modifiers().isEmpty())
+                errors.add(id + ": a prototype needs modifiers, each a number from 0 to 100");
             validateKeys(id, result.understanding(), s, errors);
         });
         s.projects.forEach((id, p) -> {

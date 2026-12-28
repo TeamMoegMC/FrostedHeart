@@ -51,6 +51,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import java.util.stream.Stream;
 
 /**
  * Verifies the idea liveness invariant, frontier guidance, strengthened dream/discuss/ponder flows,
@@ -448,9 +449,11 @@ public final class KnowledgeGuidanceGameTests {
             var snap = new KnowledgeDefinitions.Snapshot(0, ideas, results, links, Map.of(), projects, initial);
             var iconErrors = KnowledgeDefinitions.iconErrors(snap);
             h.assertTrue(iconErrors.isEmpty(), "TWR knowledge icons: " + iconErrors);
-            boolean hasCharcoalPit = ModList.get().isLoaded("charcoal_pit");
+            // The test server may run without these mods of the pack. What a definition names from them is checked in the pack.
+            List<String> absent = Stream.of("charcoal_pit", "immersiveindustry").filter(mod -> !ModList.get().isLoaded(mod)).toList();
             List<String> structural = KnowledgeDefinitions.validate(snap).stream()
-                    .filter(err -> hasCharcoalPit || !err.contains("unknown space block charcoal_pit:"))
+                    .filter(err -> absent.stream().noneMatch(mod ->
+                            err.contains("unknown space block " + mod + ":") || err.contains("unknown material item " + mod + ":")))
                     .toList();
             h.assertTrue(structural.isEmpty(), "TWR knowledge structural errors: " + structural);
             List<String> liveness = KnowledgeLivenessValidator.validate(snap);

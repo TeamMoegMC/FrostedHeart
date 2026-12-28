@@ -161,6 +161,20 @@ subject 描述当次行为载荷，required / optional 查询有效档案；不�
 `finding`、`design`、`construction`、`procedure`、`prototype` 五类结构，嵌入的 `id` 必须等于资源路径标识。它不需要嵌在旧
 research topic 内。类型效果结构见 [成果与权限](../research/results-and-access.md)。
 
+#### 改良成果
+
+`prototype` 让队伍已有的东西变好。`modifiers` 写明提高哪些数值、各提高多少，至少一项，每项在 0 到 100 之间，缺了就报错。学会后全队生效，忘记后收回。
+
+```json
+"result": {
+  "type": "prototype",
+  "id": "example:better_draught",
+  "modifiers": { "frostedheart:generator_efficiency": 0.1 }
+}
+```
+
+同一个键上，学会的改良相加（`KnowledgeProjection.modifier`）。键由使用数值的机器定义，没有机器读的键不起作用。现有的三个键见[能量塔改良](tower-upgrades.md#数值怎样算)。
+
 **图标必填。** 数据包里的想法、成果与研究项目都要写 `icon`，加载数据包时缺了就报错，本次知识定义整个不生效，保留上一份（见 [`KnowledgeDefinitions#iconErrors`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/definition/KnowledgeDefinitions.java)）。物品 ID 不存在只记警告，界面画占位图标。代码里构造的定义不受此限，没写图标的成果按效果推断（设计取第一张配方的产物，建造取多方块触发位置的方块，工法取第一个可用方块，没有方块时取能做该动作的工具，原型取原型物品，见 [`ResultIcons`](../../src/main/java/com/teammoeg/frostedresearch/knowledge/ResultIcons.java)）。
 
 - 想法：一个或两个物品，写成字符串或列表，最多两个。第一个画在左上，第二个叠在右下，表示想法是联络出来的。只写一个时右下画想法徽记。两个物品不必和具体的联络有关。

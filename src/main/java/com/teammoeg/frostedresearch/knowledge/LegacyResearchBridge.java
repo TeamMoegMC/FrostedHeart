@@ -70,7 +70,9 @@ public final class LegacyResearchBridge {
             } else if (d.result() instanceof ResearchResult.Procedure r) {
                 if (r.toolActions().isEmpty() || r.toolActions().stream().anyMatch(String::isBlank))
                     return "requires a Procedure with a tool action: " + id;
-            } else return "requires Design, Construction or a tool Procedure: " + id;
+            } else if (d.result() instanceof ResearchResult.Prototype r) {
+                if (r.modifiers().isEmpty()) return "requires a Prototype with modifiers: " + id;
+            } else return "requires Design, Construction, a tool Procedure or a Prototype: " + id;
         }
         return null;
     }

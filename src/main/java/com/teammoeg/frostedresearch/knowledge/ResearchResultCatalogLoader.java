@@ -188,8 +188,9 @@ public final class ResearchResultCatalogLoader {
             for (ResourceLocation block : procedure.usableBlocks()) {
                 if (!ForgeRegistries.BLOCKS.containsKey(block)) diagnostics.add(owner + ": unknown block " + block);
             }
-        } else if (result instanceof ResearchResult.Prototype prototype && !profiles.containsKey(prototype.profile())) {
-            diagnostics.add(owner + ": unknown prototype profile " + prototype.profile());
+        } else if (result instanceof ResearchResult.Prototype prototype
+                && prototype.profile().filter(profiles::containsKey).isEmpty()) {
+            diagnostics.add(owner + ": unknown prototype profile " + prototype.profile().map(ResourceLocation::toString).orElse(""));
         }
     }
 

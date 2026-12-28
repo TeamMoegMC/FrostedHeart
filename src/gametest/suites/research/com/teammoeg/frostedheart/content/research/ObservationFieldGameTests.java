@@ -202,6 +202,8 @@ public final class ObservationFieldGameTests {
                     "an empty house records its capacity and temperature: " + empty);
             helper.assertTrue(!empty.get("field.town_lowest_nutrition").known(), "an empty house has no lowest nutrition");
 
+            // The room takes the test world's own weather, which may be too cold for anyone to move in.
+            house.setTemperature(20.0);
             Resident resident = new Resident("Mina", "Frost");
             helper.assertTrue(town.addResident(resident) && house.getResidentsID().contains(resident.getUUID()),
                     "a new resident moves into the only house");

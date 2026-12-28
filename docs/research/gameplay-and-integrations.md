@@ -222,9 +222,9 @@ The enum `ResearchVariant` documents common tokens but does not constrain `Effec
 
 | Token | Current consumers |
 |---|---|
-| `generator_effi` | generator fuel/efficiency calculations |
-| `generator_heat` | generator heat calculations |
-| `overdrive_recover` | generator overdrive recovery / town operational status |
+| `generator_effi` | generator fuel duration, through `KnowledgeModifiers`; the larger of this and the learned [improvements](../knowledge/tower-upgrades.md) counts |
+| `generator_heat` | heat a tier two tower sends out, compared the same way |
+| `overdrive_recover` | generator overdrive recovery, compared the same way; also the town operational status |
 | `has_forecast` | no current consumer; forecast availability now comes from the `frostedheart:weather_forecast/days_1` Finding view |
 | `vlg_relationship` | villager relationship behavior |
 | `vlg_forgive` | villager forgiveness behavior |

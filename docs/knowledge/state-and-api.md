@@ -231,8 +231,7 @@ KnowledgeLinkSessions 是每玩家临时联络棋盘，不写存档。关闭绘�
 `count`（可以为 0）且人力达到一份。实验不接受 `labor`（读取时舍去），只按实验台完成的次数与 `count` 比较；需要研究员的实验写
 `space.researchers`，由研究所的实验操作岗位完成，见[实验台与实验空间](experiment-table.md#研究所的实验操作岗位)。
 
-每个启动记录只有一个实际来源知识列表 `origins`，完成重复调用不会重新产出。获得成果失败时保留来件，研究关系仍属于实际历史。原型数值升级尚未实现，
-见 [研究项目执行计划](../../plans/2026-10-18_23-42-16_knowledge-research-project-execution.md)。
+每个启动记录只有一个实际来源知识列表 `origins`，完成重复调用不会重新产出。获得成果失败时保留来件，研究关系仍属于实际历史。改良成果的数值见[定义与联络规则](definitions.md#改良成果)。
 
 ### 研究所人力
 
@@ -298,7 +297,7 @@ KnowledgeLinkSessions 是每玩家临时联络棋盘，不写存档。关闭绘�
 
 现有 `ResearchResultCatalog` 的成果仍可作为定义后备；同 ID 的新 `ResultDefinition` 优先，明确停用会覆盖后备。旧研究的效果、完成条件和小游戏没有改为新知识前提。
 
-新 Prototype 是可以学习和传播的成果身份，重复学习幂等。本轮没有实现数值升级、叠加或安装。已有 `/research result grant`
+新 Prototype 学会后提高队伍的数值，重复学习只算一次。`TechnologyAccessResolver.projectKnowledge` 把各项相加，放进按队伍缓存的 `KnowledgeProjection`，机器每刻读取只查一次表。旧研究留下的同类数值由 `KnowledgeModifiers` 比较，取较大的一个。已有 `/research result grant`
 的旧物理原型制造分支仍独立保留；`/knowledge grant result <id>` 授予知识身份，不制造额外原型物品。
 
 ## 生命周期、同步与命令

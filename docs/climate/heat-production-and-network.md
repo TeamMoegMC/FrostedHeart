@@ -620,8 +620,12 @@ This is a call count for stable pipes, not a server-tick speedup measurement.
 
 **T2 outlet inventory.** `HeatNetwork.tick` transfers from the provider and returns
 unused heat before the generator refills. `T2GeneratorState.updateOutlet` buys
-only the deficit below `25 × steamLevel` using whole extra fuel process ticks
-at `(1 + GENERATOR_HEAT bonus) × 25/8` heat per tick actually paid.
+only the deficit below `25 × steamLevel × (1 + heat bonus)` using whole extra fuel process ticks
+at `(1 + heat bonus) × 25/8` heat per tick actually paid. The bonus is
+`KnowledgeModifiers.generatorHeat`, 0 or 0.2 in the pack, see
+[tower upgrades](../knowledge/tower-upgrades.md#数值怎样算). It raises price and
+ceiling alike, so a tower at full load sends 30 instead of 25 heat per tick for the
+same fuel. Until 2026-12-28 only the price rose, and the ceiling stayed at 25.
 The native provider is the only live balance and the master saves it as
 `outletHeat`; switching off, breaking or running out of fuel permits a final
 discharge of existing heat, not another offer of its previous value. A tower

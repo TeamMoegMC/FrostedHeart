@@ -35,7 +35,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Read model for acquired findings and declared finding views. Orphan result IDs are intentionally absent.
+ * Read model for acquired findings, declared finding views and the numbers that acquired prototypes raise. Orphan result IDs
+ * are intentionally absent.
  *
  * <p>Views follow the same default-open contract as technology access: any view not declared by an enabled
  * {@link ResearchResult.Finding} is unmanaged and therefore allowed by default.</p>
@@ -45,7 +46,9 @@ public final class KnowledgeProjection {
             FindingEntry.CODEC.listOf().optionalFieldOf("findings", List.of())
                     .forGetter(projection -> new ArrayList<>(projection.findings.values())),
             ResourceLocation.CODEC.listOf().optionalFieldOf("managed_views", List.of())
-                    .forGetter(projection -> new ArrayList<>(projection.managedViews))
+                    .forGetter(projection -> new ArrayList<>(projection.managedViews)),
+            Codec.unboundedMap(ResourceLocation.CODEC, Codec.DOUBLE).optionalFieldOf("modifiers", Map.of())
+                    .forGetter(projection -> projection.modifiers)
     ).apply(instance, KnowledgeProjection::new));
 
     public static final Codec<KnowledgeProjection> CODEC = Codec.either(OBJECT_CODEC, FindingEntry.CODEC.listOf()).xmap(
@@ -57,12 +60,18 @@ public final class KnowledgeProjection {
     private final Map<ResourceLocation, FindingEntry> findings;
     private final Set<ResourceLocation> managedViews;
     private final Set<ResourceLocation> acquiredViews;
+    private final Map<ResourceLocation, Double> modifiers;
 
     public KnowledgeProjection(List<FindingEntry> findings) {
         this(findings, Set.of());
     }
 
     public KnowledgeProjection(List<FindingEntry> findings, Collection<ResourceLocation> managedViews) {
+        this(findings, managedViews, Map.of());
+    }
+
+    public KnowledgeProjection(List<FindingEntry> findings, Collection<ResourceLocation> managedViews,
+            Map<ResourceLocation, Double> modifiers) {
         Map<ResourceLocation, FindingEntry> byId = new LinkedHashMap<>();
         Set<ResourceLocation> acquired = new LinkedHashSet<>();
         for (FindingEntry entry : findings) {
@@ -72,6 +81,12 @@ public final class KnowledgeProjection {
         this.findings = Collections.unmodifiableMap(byId);
         this.managedViews = Collections.unmodifiableSet(new LinkedHashSet<>(managedViews));
         this.acquiredViews = Collections.unmodifiableSet(acquired);
+        this.modifiers = Map.copyOf(modifiers);
+    }
+
+    /** What this team's acquired {@link ResearchResult.Prototype prototypes} add to {@code key} together, 0 for none. */
+    public double modifier(ResourceLocation key) {
+        return modifiers.getOrDefault(key, 0D);
     }
 
     public boolean hasFinding(ResourceLocation id) {

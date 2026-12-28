@@ -415,7 +415,7 @@ public class ResearchCommand {
         } else if (result instanceof ResearchResult.Procedure procedure) {
             payload = "usable_blocks=" + procedure.usableBlocks() + ", tool_actions=" + procedure.toolActions();
         } else if (result instanceof ResearchResult.Prototype prototype) {
-            payload = "profile=" + prototype.profile() + " profile_revision="
+            payload = "profile=" + prototype.profile().map(ResourceLocation::toString).orElse("none") + " profile_revision="
                     + (info.profileRevision().isPresent() ? info.profileRevision().getAsInt() : "missing");
         } else {
             payload = "";
