@@ -178,11 +178,19 @@ public final class ObjectiveScreen extends PrimaryLayer {
         g.drawString(font, text, x + 5, y + 3, PAPER);
     }
 
-    /** Draw above the full-screen scene, which covers the normal in-world HUD. */
-    public static void drawFullScreenSkip(GuiGraphics g, Font font) {
+    /** Keep skip anchored to the right as the ESC countdown changes width. */
+    public static void drawFullScreenShortcuts(GuiGraphics g, Font font, Component close) {
         var skip = shortcut(FHKeyMappings.key_skipDialog.get());
-        int width = font.width(skip) + 10;
-        drawShortcut(g, font, skip, width, g.guiWidth() - width - 6, 6);
+        int skipWidth = font.width(skip) + 10;
+        int closeWidth = font.width(close) + 10;
+        int rowWidth = closeWidth + 4 + skipWidth;
+        float scale = Math.min(1f, (g.guiWidth() - 12f) / rowWidth);
+        g.pose().pushPose();
+        g.pose().translate(g.guiWidth() - 6, 6, 0);
+        g.pose().scale(scale, scale, 1);
+        drawShortcut(g, font, close, closeWidth, -rowWidth, 0);
+        drawShortcut(g, font, skip, skipWidth, -skipWidth, 0);
+        g.pose().popPose();
     }
 
     /** Lets other overlays, such as Jade's tooltip, keep clear of the tracker. Null while nothing is shown. */

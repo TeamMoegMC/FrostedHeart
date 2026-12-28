@@ -2363,7 +2363,7 @@ public class FHConfig {
             plcMaxCodeLength = builder.comment("Maximum PLC source length in UTF-16 units.")
                     .defineInRange("plcMaxCodeLength", 64000, 1, 262144);
             plcVariableMemoryKiB = builder.comment("Estimated live variable and execution state budget per PLC in KiB.")
-                    .defineInRange("plcVariableMemoryKiB", 1024, 16, 16384);
+                    .defineInRange("plcVariableMemoryKiB", 128, 16, 128);
             plcOutputIntervalTicks = builder.comment("Minimum game ticks between redstone output updates per PLC.")
                     .defineInRange("plcOutputIntervalTicks", 4, 1, Integer.MAX_VALUE);
             plcMaxInstructions = builder.defineInRange("plcMaxInstructions", 128, 8, 65536);

@@ -1,6 +1,7 @@
 package com.teammoeg.frostedheart.content.plc;
 
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
+import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClimate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -30,6 +31,47 @@ public final class PlcPersistenceGameTests {
         plc.apply(config);
         plc.control(PlcMenu.RUN);
         return plc;
+    }
+
+    @GameTest(template = "phase0a_empty")
+    public static void memoryOverflowPausesUntilReset(GameTestHelper h) {
+        Plc plc = start(h, h.absolutePos(new BlockPos(2, 2, 2)), """
+                PIN[0] = 4;
+                yield;
+                PIN[0] = 13;
+                write('east', 'draft');
+                data = 'x'.repeat(65535);
+                yield;
+                """);
+        plc.tick();
+        plc.tick();
+        String error = plc.error;
+        h.assertTrue(plc.paused() && plc.stop == Plc.Stop.ERROR && !plc.hasProgram()
+                && error.startsWith("gui.frostedheart.plc.error.memory\t")
+                && error.endsWith("\t" + plc.variableMemoryLimit() / 1024), "Missing memory error " + error);
+        h.assertTrue(plc.signal(0) >> 4 == 4 && plc.faces.output(Direction.EAST,
+                h.getLevel().getGameTime() + 1).isEmpty(), "Memory fault published drafts");
+        var saved = plc.saveWithoutMetadata();
+        saved.putBoolean("paused", false); // Older saves could record RUN after a fault.
+        plc.load(saved);
+        h.assertTrue(plc.paused() && plc.stop == Plc.Stop.ERROR, "Reload cleared fault pause");
+        plc.control(PlcMenu.RUN);
+        plc.control(PlcMenu.STEP);
+        plc.tick();
+        h.assertTrue(plc.paused() && plc.error.equals(error) && !plc.hasProgram(), "Fault resumed");
+        plc.control(PlcMenu.RESET);
+        h.assertTrue(plc.paused() && plc.error.isEmpty() && plc.hasProgram(), "Reset failed");
+        h.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty")
+    public static void scriptClock(GameTestHelper h) {
+        var plc = start(h, h.absolutePos(new BlockPos(2, 2, 2)), "sample = time(); yield;");
+        plc.tick();
+        var data = plc.getExecutionData();
+        h.assertTrue(data.contains("sample") && data.getLong("sample") == WorldClimate.getSec(h.getLevel()),
+                "PLC did not sample the world climate clock");
+        h.succeed();
     }
 
     @GameTest(template = "phase0a_empty", timeoutTicks = 600)

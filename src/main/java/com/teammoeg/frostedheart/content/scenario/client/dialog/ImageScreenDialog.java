@@ -109,10 +109,9 @@ public class ImageScreenDialog extends Screen implements IScenarioDialog {
 		matrixStack.pose().popPose();
         var vote = ObjectiveScreen.teamNotice();
         if (vote != null) matrixStack.drawCenteredString(font, vote, width / 2, 24, 0xffffce83);
-        ObjectiveScreen.drawFullScreenSkip(matrixStack, font);
-		if(escapes!=MAX_ESCAPE) {
-			matrixStack.drawString(this.minecraft.font, Lang.translateMessage("escape_count",escapes), 10, 10, 0xFFAAAAAA);
-		}
+        var close = escapes == MAX_ESCAPE ? Lang.translateMessage("escape_close")
+                : Lang.translateMessage("escape_count", escapes);
+        ObjectiveScreen.drawFullScreenShortcuts(matrixStack, font, close);
 	}
 
 

@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.events;
 
 import com.teammoeg.chorda.CompatModule;
+import com.teammoeg.chorda.client.CapturableMouseHandler;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.bootstrap.client.FHKeyMappings;
@@ -31,6 +32,8 @@ import com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveScreen;
 import com.teammoeg.frostedheart.content.town.render.RoomZoneRenderer;
 import com.teammoeg.frostedheart.content.town.render.SpaceOutlineRenderer;
 import com.teammoeg.frostedheart.content.ui.wheelmenu.WheelMenuRenderer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -51,8 +54,20 @@ public class FHKeyHandler {
         return false;
     }
 
+    /** Consume auto-repeat clicks too, so holding the binding only toggles once. */
+    private static void handleRdpKey(int action) {
+        if (!FHKeyMappings.key_rdpMode.get().consumeClick() || action != GLFW.GLFW_PRESS) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.screen != null) return;
+        boolean enabled = ((CapturableMouseHandler) mc.mouseHandler).toggleRdpMode();
+        mc.gui.getChat().addMessage(Component.translatable(enabled
+                ? "message.frostedheart.rdp_mode.enabled" : "message.frostedheart.rdp_mode.disabled"));
+    }
+
     @SubscribeEvent
-    public static void onScenarioMouse(InputEvent.MouseButton.Post event) {
+    public static void onClientMouse(InputEvent.MouseButton.Post event) {
+        if (FHKeyMappings.key_rdpMode.get().matchesMouse(event.getButton()))
+            handleRdpKey(event.getAction());
         if (event.getAction() == GLFW.GLFW_PRESS && (FHKeyMappings.objectives.get().matchesMouse(event.getButton())
                 || FHKeyMappings.key_skipDialog.get().matchesMouse(event.getButton())))
             handleScenarioClick();
@@ -60,6 +75,8 @@ public class FHKeyHandler {
 
     @SubscribeEvent
     public static void onClientKey(InputEvent.Key event) {
+        if (FHKeyMappings.key_rdpMode.get().matches(event.getKey(), event.getScanCode()))
+            handleRdpKey(event.getAction());
         if (event.getAction() == GLFW.GLFW_PRESS) {
             if (handleScenarioClick()) return;
 

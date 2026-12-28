@@ -28,6 +28,7 @@ import java.util.Base64;
 
 /** Client draft shared by all three tabs. */
 public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
+    private static final int PANEL_HEIGHT = 234, TAB_Y = 19;
     private int helpPage, helpNav;
     private TextButton stepButton;
     private CodeEditor editor;
@@ -77,7 +78,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
         super(new Panel(), menu, inventory, title);
         ((Panel) getPrimaryLayer()).owner = this;
         imageWidth = 284;
-        imageHeight = 222;
+        imageHeight = PANEL_HEIGHT;
 
     }
 
@@ -102,7 +103,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
     private TextButton button(int left, int top, int w, String label, Runnable action, int controlId) {
         var control = new TextButton(getPrimaryLayer(), Component.literal(label), CIcons.nop()) {
             @Override public void render(GuiGraphics g, int x, int y, int width, int h, RenderingHint hint) {
-                boolean active = top == 7 && !isEnabled();
+                boolean active = top == TAB_Y && !isEnabled();
                 boolean hover = isEnabled() && isMouseOver();
                 int edge = active ? 0xffcb984d : hover ? 0xff99e3cc : 0xff435765;
                 int color = active ? 0xffffe4ad : !isEnabled() ? 0xff81919b : 0xffe1e9ec;
@@ -172,9 +173,9 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
     private void buildPage() {
         if (tab == 2) {
             int lines = font.split(Component.literal(PlcHelp.PAGES.get(helpPage).body()), 262).size();
-            helpNav = 60 + lines * font.lineHeight;
+            helpNav = 72 + lines * font.lineHeight;
         }
-        imageHeight = tab == 2 ? helpNav + 62 : 222;
+        imageHeight = tab == 2 ? helpNav + 62 : PANEL_HEIGHT;
         topPos = (height - imageHeight) / 2;
         x = leftPos;
         y = topPos;
@@ -183,28 +184,28 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
         menu.setSlotVisible(draft != null && tab == 0);
         if (draft == null) return;
         String[] names = {tr("io"), tr("script"), tr("help")};
-        for (int i=0; i<3; i++) {
+        for (int i=0; i<names.length; i++) {
             int index = i;
-            button(40+i*79, 7, 77, names[i], () -> { noticeUntil=0; tab=index; rebuildWidgets(); }).setEnabled(tab != i);
+            button(10 + i * 89, TAB_Y, 86, names[i], () -> { noticeUntil=0; tab=index; rebuildWidgets(); }).setEnabled(tab != i);
         }
         if (tab == 0) {
             for (int i = 0; i < 32; i++) getPrimaryLayer().add(new Channel(i));
-            button(180, 121, 94, page==0 ? "PIN 16–31  >" : "<  PIN 00–15", () -> { page ^= 1; rebuildWidgets(); });
+            button(180, 133, 94, page==0 ? "PIN 16–31  >" : "<  PIN 00–15", () -> { page ^= 1; rebuildWidgets(); });
         } else if (tab == 1) {
             // Reserve six pixels for the vanilla scroll bar outside the text widget.
-            editor = addRenderableWidget(new CodeEditor(x+10, y+31, 264, 104));
+            editor = addRenderableWidget(new CodeEditor(x+10, y+43, 264, 104));
             editor.setCharacterLimit(Math.max(Plc.codeLimit(), draft.getString("code").length()));
             editor.setValue(draft.getString("code"));
             editor.setValueListener(s -> draft.putString("code", s));
             getPrimaryLayer().add(new Budget());
-            button(10,173,28,menu.paused() ? tr("run") : tr("pause"),
+            button(10,185,28,menu.paused() ? tr("run") : tr("pause"),
                     () -> control(menu.paused() ? PlcMenu.RUN : PlcMenu.PAUSE), PlcMenu.RUN);
-            stepButton = button(42,173,28,tr("step"), () -> control(PlcMenu.STEP), PlcMenu.STEP);
+            stepButton = button(42,185,28,tr("step"), () -> control(PlcMenu.STEP), PlcMenu.STEP);
             stepButton.setEnabled(menu.hasProgram());
-            button(74,173,28,tr("reset"), () -> control(PlcMenu.RESET), PlcMenu.RESET);
-            button(106,173,24,tr("format"),editor::formatCode, FORMAT);
-            button(134,173,68,tr("copy"),this::copy);
-            button(206,173,68,tr("paste"),this::paste);
+            button(74,185,28,tr("reset"), () -> control(PlcMenu.RESET), PlcMenu.RESET);
+            button(106,185,24,tr("format"),editor::formatCode, FORMAT);
+            button(134,185,68,tr("copy"),this::copy);
+            button(206,185,68,tr("paste"),this::paste);
         } else {
             button(10,helpNav,76,tr("previous"), () -> { helpPage--; rebuildWidgets(); }).setEnabled(helpPage > 0);
             button(198,helpNav,76,tr("next"), () -> { helpPage++; rebuildWidgets(); }).setEnabled(helpPage+1 < PlcHelp.PAGES.size());
@@ -214,7 +215,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             });
             button(144,helpNav+22,130,tr("open"),this::reference);
         }
-        if (tab == 1) button(180,194,94,tr("apply"),this::apply);
+        if (tab == 1) button(180,206,94,tr("apply"),this::apply);
     }
     private final class Channel extends UIElement {
         private final int index;
@@ -248,7 +249,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
 
         Budget() {
             super(PlcScreen.this.getPrimaryLayer());
-            setPosAndSize(10, 151, 264, 18);
+            setPosAndSize(10, 163, 264, 18);
         }
 
         private void adjust() {
@@ -492,7 +493,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
         } catch (Exception e) { noticeUntil=0; status=PlcSource.diagnostic(PlcSource.message(e)).getString(); }
     }
     private int left(int i) { return x + 33 + i / 2 % 4 * 67 + i % 2 * 18; }
-    private int top(int i) { return y + 32 + i / 8 * 21; }
+    private int top(int i) { return y + 44 + i / 8 * 21; }
     private String key(int i) { return "s" + (page * 32 + i); }
 
     /** Enumerate only visible frequency slots, in screen coordinates, for optional item browsers. */
@@ -539,14 +540,13 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
     }
 
     private void drawStatus(GuiGraphics g) {
-        // The tabs start at x = 40, so the corner carries the short name instead of the menu title.
-        g.drawString(font, "PLC", 11, 12, 0xffe1e9ec, false);
+        g.drawString(font, font.substrByWidth(title, imageWidth - 20).getString(), 10, 6, 0xffe1e9ec, false);
         String msg = message();
         if (tab == 0) {
             var lines = font.split(Component.literal(msg), 94);
             int color = menu.error().isEmpty() ? 0xffffcb78 : 0xffffab93;
             for (int i = 0; i < Math.min(4, lines.size()); i++)
-                g.drawString(font, lines.get(i), 180, 177 + i * font.lineHeight, color, false);
+                g.drawString(font, lines.get(i), 180, 189 + i * font.lineHeight, color, false);
         } else {
             g.drawString(font, font.plainSubstrByWidth(msg, 166), 10, imageHeight-15, 0xffffcb78, false);
         }
@@ -561,20 +561,19 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
     }
 
     private void drawPanel(GuiGraphics g, int x, int y) {
-        var theme = getPrimaryLayer().theme();
         int right = x + imageWidth, bottom = y + imageHeight;
         g.fill(x-5,y-5,right+5,bottom+5,0xff081119);
         g.fill(x-4,y-4,right+4,bottom+4,0xff435765);
         g.fill(x-4,y-4,right+4,y-3,0xff607785);
         g.fill(x-2,y-2,right+2,bottom+2,0xff111c24);
-        g.fill(x,y,right,y+27,0xff273943);
-        g.fill(x,y+27,right,y+28,0xffcb984d);
-        g.fill(x,y+(tab == 0 ? 117 : tab == 1 ? 149 : helpNav-4),right,bottom,0xff223039);
+        g.fill(x,y,right,y+39,0xff273943);
+        g.fill(x,y+39,right,y+40,0xffcb984d);
+        g.fill(x,y+(tab == 0 ? 129 : tab == 1 ? 161 : helpNav-4),right,bottom,0xff223039);
         if (tab == 2) {
             var pageText = PlcHelp.PAGES.get(helpPage);
-            g.drawString(font, pageText.title(), x+11, y+33, 0xffffe4ad, false);
-            g.fill(x+10,y+46,x+274,y+47,0xff435765);
-            g.drawWordWrap(font, Component.literal(pageText.body()), x+11, y+52, 262, 0xffe1e9ec);
+            g.drawString(font, pageText.title(), x+11, y+45, 0xffffe4ad, false);
+            g.fill(x+10,y+58,x+274,y+59,0xff435765);
+            g.drawWordWrap(font, Component.literal(pageText.body()), x+11, y+64, 262, 0xffe1e9ec);
             String counter = (helpPage+1) + " / " + PlcHelp.PAGES.size();
             g.drawString(font, counter, x+142-font.width(counter)/2, y+helpNav+5, 0xffe1e9ec, false);
         }
@@ -590,11 +589,15 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
             g.fill(a-20, b+14, a-20+menu.output(pin), b+16, 0xffffc052);
             g.drawString(font, pin < 10 ? "0"+pin : ""+pin, a-18, b+4, 0xfff0cd86, false);
         }
-        g.fill(x+9, y+116, x+275, y+117, 0xff435765);
-        g.drawString(font, playerInventoryTitle, x+10, y+123, 0xffe1e9ec, false);
-        for (var slot : menu.slots) theme.drawSlot(g, x+slot.x, y+slot.y, 16, 16);
-        g.drawString(font, tr("set"), x+180, y+146, 0xffe1e9ec, false);
-        g.drawString(font, tr("clear"), x+180, y+159, 0xffe1e9ec, false);
+        g.fill(x+9, y+128, x+275, y+129, 0xff435765);
+        g.drawString(font, playerInventoryTitle, x+10, y+135, 0xffe1e9ec, false);
+        for (var slot : menu.slots) {
+            int sx = x + slot.x, sy = y + slot.y;
+            g.fill(sx-1, sy-1, sx+17, sy+17, 0xff435765);
+            g.fill(sx, sy, sx+16, sy+16, 0xff111c24);
+        }
+        g.drawString(font, tr("set"), x+180, y+158, 0xffe1e9ec, false);
+        g.drawString(font, tr("clear"), x+180, y+171, 0xffe1e9ec, false);
     }
 
     @Override
@@ -620,7 +623,7 @@ public class PlcScreen extends CUIMenuScreenWrapper<PlcMenu> {
                 break;
             }
         }
-        if (!message().isEmpty() && (tab == 0 ? isHovering(180, 176, 94, 40, mx, my)
+        if (!message().isEmpty() && (tab == 0 ? isHovering(180, 188, 94, 40, mx, my)
                 : isHovering(10, imageHeight-20, 166, 18, mx, my)))
             g.renderComponentTooltip(font, java.util.List.of(Component.literal(message())), mx, my);
     }

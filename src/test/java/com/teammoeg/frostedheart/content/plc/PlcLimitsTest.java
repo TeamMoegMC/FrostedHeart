@@ -13,13 +13,13 @@ public final class PlcLimitsTest {
         if (!condition) throw new AssertionError();
     }
 
-    private static void reject(Runnable action, String message) {
+    private static void reject(Runnable action, String key) {
         try { action.run(); }
-        catch (IllegalArgumentException ex) {
-            if (ex.getMessage().contains(message)) return;
+        catch (ScriptException ex) {
+            if (ex.key.equals(key)) return;
             throw ex;
         }
-        throw new AssertionError("Expected rejection: " + message);
+        throw new AssertionError("Expected rejection: " + key);
     }
 
     private static void run(String code, int budget) {
@@ -53,8 +53,8 @@ public final class PlcLimitsTest {
         PlcSource.fragments(data, parts::add);
         var upload = new PlcSource.Upload();
         check(upload.accept(parts.get(0)) == null);
-        reject(() -> upload.accept(parts.get(2)), "分包");
-        reject(() -> upload.accept(parts.get(1)), "分包");
+        reject(() -> upload.accept(parts.get(2)), "sequence");
+        reject(() -> upload.accept(parts.get(1)), "sequence");
         int up = 0;
         CompoundTag result = null;
         for (var part : parts) {
@@ -71,10 +71,10 @@ public final class PlcLimitsTest {
         NbtIo.writeCompressed(PlcSource.pack(data), bytes);
         check(data.equals(PlcSource.clipboard("PLC1:" + Base64.getEncoder().encodeToString(bytes.toByteArray()))));
         data.putString("code", code + "x");
-        reject(() -> PlcSource.channels(data), "源码");
+        reject(() -> PlcSource.channels(data), "source");
         data.putString("code", "");
         slot.putByteArray("payload", new byte[131072]);
-        reject(() -> PlcSource.fragments(data, part -> { throw new AssertionError(); }), "128 KiB");
+        reject(() -> PlcSource.fragments(data, part -> { throw new AssertionError(); }), "channels");
         bytes.reset();
         slot.putByteArray("payload", new byte[2097152]);
         NbtIo.writeCompressed(data, bytes);
@@ -88,7 +88,7 @@ public final class PlcLimitsTest {
             public int variableMemoryLimit() { return 16384; }
         };
         for (String assignment : List.of("a[65534]=1;", "a.length=65535;")) {
-            reject(() -> ScriptProgram.compile("a=[];" + assignment).run(sparse, 8), "变量内存");
+            reject(() -> ScriptProgram.compile("a=[];" + assignment).run(sparse, 8), "memory");
             check(((ListTag) sparse.resolve("a")).isEmpty());
         }
         run("function f(n){if(n<2)return 1;return n*f(n-1);} a=f(5);yield a;return a;", 16384);
@@ -97,7 +97,10 @@ public final class PlcLimitsTest {
                 "function f(n){return x=>n+x;} a=f('a'.repeat(4500));b=f('b'.repeat(4500));",
                 "for(let k in 'x'.repeat(1000)){yield k;}",
                 "a='x'.repeat(1000).matchAll('x');", "a='x'.repeat(1000).split('');"))
-            reject(() -> run(script, 16384), "变量内存");
+            reject(() -> run(script, 16384), "memory");
+        // Empty host (496), binding a (82), string (48 + 2 per UTF-16 unit).
+        run("a='x'.repeat(65223);", 128 * 1024);
+        reject(() -> run("a='x'.repeat(65224);", 128 * 1024), "memory");
         run("a='x'.repeat(9000);", 32768);
         run("a='x'.repeat(9000);", 0);
         System.out.println("menu fields=" + down + ", largest upload=" + up + ", parts=" + parts.size());

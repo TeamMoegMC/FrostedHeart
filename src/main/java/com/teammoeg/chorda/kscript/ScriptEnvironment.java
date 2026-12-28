@@ -19,6 +19,7 @@ public interface ScriptEnvironment extends IEnvironment {
     default Tag property(Tag parent, String key) { return ScriptValues.read(parent, key); }
     /** Dispatch only methods explicitly exposed by the host. The receiver is the original script value. */
     default Tag callMethod(Tag receiver, String name, List<Tag> args) {
+        if (receiver instanceof NumericTag n) return ScriptNumbers.format(n.getAsDouble(), name, args);
         if (receiver instanceof StringTag s) return ScriptStrings.call(s.getAsString(), name, args, variableMemoryLimit());
         if (receiver instanceof ListTag list) return ScriptArrays.call(list, name, args, variableMemoryLimit());
         throw new ScriptException("receiver_method", name, ScriptValues.type(receiver));

@@ -2,7 +2,7 @@
 
 PLC 是面向玩家的自动化功能方块，目前处于测试阶段。玩家可以用 KScript 读取 Create 无线红石信号，按自定义逻辑控制设备。
 
-状态为源码核对，2026-12-26。范围为 `frostedheart:plc` 的 `Plc.tick`、`Plc.writeCustomNBT`、`Plc.readCustomNBT`、`PlcFaces`、`PlcMenu`、`PlcScreen` 和 `FHConfig.Server`。
+状态为源码核对，2026-12-27。范围为 `frostedheart:plc` 的 `Plc.tick`、`Plc.call`、`ScriptNumbers`、`ScriptBuiltins`、`ScriptMemory`、`Plc.writeCustomNBT`、`Plc.readCustomNBT`、`PlcFaces`、`PlcMenu`、`PlcScreen` 和 `FHConfig.Server`。
 
 每台 PLC 的 Plc.Buffer 可从六面接收最多 200 FE，按 energy 字段存盘。每个服务端 tick 依次检查六面紧邻的已加载 PLC，向电量较低者转移差值的一半（向下取整）。暂停或无程序时也分电。外部设备不能抽取 FE，每次执行前 8 条指令免费，之后按实际执行量每条消耗 1/16 FE。Plc.Buffer.charge 将已扣整 FE 的剩余额度存入 energyCredit（0–15）。电量不足时缩减当刻指令预算，余下指令下一刻续跑。无电时每刻仍能执行 8 条，调试单步免费。
 
@@ -48,9 +48,46 @@ PlcSource.message 将 ScriptException 的翻译键、源码位置和参数以制
 
 频道与指令预算合计最多 128 KiB（按 NBT 序列化计算），编码后的错误信息最多 512 个 UTF-16 代码单元。客户端和服务端都检查频道，超限时保留原配置。旧配置超过同步上限时，菜单提示无法同步。上传分包按顺序重组，配置和剪贴板解压数据最多 2 MiB，另有 NBT 解码额度。
 
-世界配置 `serverconfig/frostedheart-server.toml` 中的 `plcVariableMemoryKiB` 按每台 PLC 计，默认 1024，范围 16–16384。估算包括 PIN、变量、容器、闭包、调用帧、循环和暂停现场。容器按值计费，共享作用域按身份去重。变量嵌套最多 128 层。源码、编译结果和 JVM 临时分配不计入这项预算。
+世界配置 `serverconfig/frostedheart-server.toml` 中的 `plcVariableMemoryKiB` 按每台 PLC 计，默认 128 KiB，范围 16–128 KiB。估算包括 PIN、变量、容器、闭包、调用帧、循环和暂停现场。容器按值计费，共享作用域按身份去重。变量嵌套最多 128 层。源码、编译结果和 JVM 临时分配不计入这项预算。
 
 超限时当前 PLC 停止运行并释放变量和暂停现场，丢弃未提交的 PIN 写入。源码、频道和已发送的信号保持不变。修改脚本后重新编译，或调整配置后重置 PLC。
+
+超出运行内存上限时，PLC 立即暂停，显示“运行内存超出上限”，清除运行现场并丢弃未提交的 PIN 和文本写入。已提交的输出仍按原规则发送。重载后保留暂停状态和错误信息，运行或单步无法解除错误。重置或重新编译应用可清除错误，若程序仍然超限，运行时会再次暂停。
+
+### 函数的变量预算
+
+已有顶层作用域中，每个独立声明的普通函数增加 `256 + 2 × 名称的 UTF-16 长度` 字节。按 `ScriptMemory.value` 和 `scope`，函数收取 96 字节，空 CompoundTag 收取 80 字节，名称绑定收取 80 字节加名称长度费。`function f(){}` 增加 258 字节。参数列表和函数体属于编译结果，不随定义计入变量预算。
+
+闭包保留的作用域按身份去重，每个额外作用域 96 字节，另计绑定和值。调用时每个活动帧基础 320 字节，另计局部作用域、参数、游标和表达式现场。这些数字用于 PLC 限额，不能用来推算 JVM 实际堆占用或存档长度。
+
+## 游戏时钟和数值处理
+
+`time()` 仅在 PLC 上提供。每次调用通过 `WorldClimate.getSec(level)` 读取 `WorldClockSource.getTimeSecs()` 的累计秒数。每游戏小时 50 秒，每游戏日 1200 秒。睡觉跳时会推进时钟。用 `Math.floor(Math.mod(time(),1200)/50)` 取当天小时。时钟能力不可用时沿用宿主返回的 0。
+
+| 用途 | 写法与边界 |
+|---|---|
+| 端口读取 | `Number.parseFloat('23.5°C')` 得 23.5，支持指数。`Number.parseInt(s,radix)` 支持 2～36 进制，默认十进制，自动识别 0x。两者跳过前导空白，读到数字前缀结束，空串或无数字返回 NaN。 |
+| 判断 | `Number.isNaN(x)`、`Number.isFinite(x)`、`Number.isInteger(x)` 不转换字符串，返回 1 或 0。 |
+| 显示 | `x.toFixed(n)`、`x.toExponential(n)` 的小数位为 0～20，默认分别为 0、6。`x.toPrecision(n)` 有效位为 1～20，默认 6。采用 Locale.ROOT 的 f、e、g 格式。`x.toString(radix)` 默认十进制，其他进制取整数部分。 |
+| 模板 | `String.format('%s %.1f%%','Power',75)` 得 Power 75.0%。支持 %%、%s、%d、%x、%X、%f、%e、%g，浮点可指定精度，结果最多 4096 个 UTF-16 代码单元。 |
+| 映射 | `Math.clamp(x,min,max)` 限幅。`Math.lerp(a,b,t)` 插值，`Math.inverseLerp(a,b,x)` 归一化，`Math.map(x,a,b,c,d)` 将 a～b 映射到 c～d，三者允许外推。`Math.smoothstep(a,b,x)` 将归一化值 t 限制到 0～1 后返回 t²(3−2t)。归一化和映射的输入区间长度为零时返回 NaN。 |
+| 比较和周期 | `Math.isClose(a,b,eps)` 判断绝对差是否不超过 eps，默认 1e-9。`Math.mod(x,m)` 取正模，m 非正返回 NaN。 |
+| 滤波 | `Math.mean(a)` 和 `Math.median(a)` 接受最多 4096 个数字，空数组返回 NaN。中值使用副本排序，偶数个样本取中间两数平均。内建调用同步完成，窗口越大单次计算越慢。 |
+
+下面的脚本从西侧读取温度。有效样本用一阶低通滤波后映射到 PIN[1]，无数据时保持原输出。历史值 y 随脚本快照保存。
+
+```js
+let y = 0;
+while (true) {
+    let x = Number.parseFloat(read('west'));
+    if (Number.isFinite(x)) {
+        y = Math.lerp(y, x, 0.2);
+        PIN[1] = Math.round(Math.clamp(Math.map(y, 0, 100, 0, 15), 0, 15));
+        write('up', String.format('T %.1f°C', y));
+    }
+    yield;
+}
+```
 
 ## 外观和语言
 

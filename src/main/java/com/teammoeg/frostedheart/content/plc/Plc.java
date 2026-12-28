@@ -6,6 +6,7 @@ import com.simibubi.create.content.redstone.link.RedstoneLinkNetworkHandler.Freq
 import com.simibubi.create.foundation.utility.Couple;
 import com.teammoeg.chorda.kscript.*;
 import com.teammoeg.frostedheart.FHMain;
+import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClimate;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.minecraft.core.BlockPos;
@@ -112,6 +113,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
     void control(int action) {
         switch (action) {
             case PlcMenu.RUN, PlcMenu.PAUSE -> {
+                if (action == PlcMenu.RUN && program == null) return;
                 paused = action == PlcMenu.PAUSE;
                 requestedSteps = 0;
                 setChanged();
@@ -245,6 +247,7 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
 
     @Override public Tag call(String name, List<Tag> args) {
         return switch (name) {
+            case "time" -> LongTag.valueOf(WorldClimate.getSec(level));
             case "read", "write" ->
                     faces.call(name, args, level.getGameTime(), face -> PlcDisplay.adjacent(this, face));
             default -> ScriptEnvironment.super.call(name, args);
@@ -385,7 +388,10 @@ public class Plc extends CBlockEntity implements CTickableBlockEntity, ScriptEnv
         faces.load(tag);
         for (Stop value : Stop.values()) if (value.name().equals(tag.getString("stop"))) stop = value;
         lastLine = tag.getInt("line");
-        if (stop == Stop.ERROR) return;
+        if (stop == Stop.ERROR) {
+            paused = true;
+            return;
+        }
         String code = config.getString("code");
         try {
             checkLength(code);

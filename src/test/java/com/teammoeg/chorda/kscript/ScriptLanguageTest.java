@@ -19,7 +19,45 @@ public final class ScriptLanguageTest {
             throw new AssertionError(source + " => " + actual + ", expected " + expected);
     }
 
+    private static void memoryBoundary(String source, int bytes) {
+        var program = ScriptProgram.compile(source);
+        for (int limit : new int[]{bytes - 1, bytes}) {
+            var env = new ScriptEnvironment() {
+                final CompoundTag globals = new CompoundTag();
+                public CompoundTag getExecutionData() { return globals; }
+                public int variableMemoryLimit() { return limit; }
+            };
+            try {
+                if (!program.run(env, 10).finished() || limit < bytes) throw new AssertionError(source);
+            } catch (ScriptException e) {
+                if (!e.key.equals("memory") || limit == bytes) throw e;
+            }
+        }
+    }
+
+    private static void error(String source, String key) {
+        try {
+            check(source, "");
+            throw new AssertionError(source);
+        } catch (ScriptException e) {
+            if (!key.equals(e.key)) throw e;
+        }
+    }
+
     public static void main(String[] args) {
+        error("return String.format('%999d',1);", "format_field");
+        error("return String.format('%.21f',1);", "number_precision");
+        error("return Math.mean(['x']);", "filter_samples");
+        error("return Math.median(Array.from('0'.repeat(4097)));", "filter_length");
+        check("let y=0; yield; y=Math.lerp(y,10,0.2); yield; return Math.lerp(y,12,0.2);","4");
+        memoryBoundary(";", 496);
+        memoryBoundary("function f(){}", 754);
+        memoryBoundary("function f(a,b){return a+b;} function avg(){}", 1016);
+        check("return [Number.isNaN(NaN),Number.isNaN('x'),Number.isFinite(Infinity),Number.isInteger(1.2),Number.isInteger(3)];","1,0,0,0,1");
+        check("return [Number.parseInt(' -0xff!'),Number.parseInt('1012',2),Number.parseFloat(' +.5e2°C'),Number.parseFloat(''),Number.parseFloat('2e+')];","-255,5,50,NaN,2");
+        check("let x=15; return [x.toFixed(2),x.toExponential(1),x.toPrecision(3),x.toString(16),String.format('%s %.1f%% %d %X','T',x,x,x)];","15.00,1.5e+01,15.0,f,T 15.0% 15 F");
+        check("return [Math.clamp(22,0,15),Math.lerp(2,6,.5),Math.map(50,0,100,0,15),Math.inverseLerp(5,1,3),Math.smoothstep(0,1,.5),Math.mod(-1,16),Math.isClose(1,1.1,.2)];","15,4,7.5,0.5,0.5,15,1");
+        check("let a=[4,1,2,3]; yield; return [Math.mean(a),Math.median(a),a[0],Math.median([1,3,2]),Math.mean([]),Math.map(1,0,0,0,15)];","2.5,2.5,4,2,NaN,NaN");
         check("/* test\n block */ return [0xFf,0XA,2**3**2,2^3,~0,1|2&4,1+2<<2,-1>>>0];", "255,10,512,1,-1,1,12,4294967295");
         check("let a=3,b=2; a**=b; a<<=2; a>>=1; a|=1; a^=2; a&=31; a>>>=1; return a;", "8");
         check("a=1; b=c=2; return [a++,++a,a--,--a,(b+=2,c*=2,b+c),1?3:4];", "1,3,3,1,8,3");
